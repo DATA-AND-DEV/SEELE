@@ -41,12 +41,10 @@ pub enum LinkTrust {
     Verified,
 }
 
-/// Quanto se espera para ter certeza de que a recusa dos MODs chegou.
-///
-/// Curto porque é tempo gasto por quem já decidiu não entrar, e existe porque
-/// uma recusa não confirmada é indistinguível de uma conexão que caiu — ver
-/// onde ela é usada.
-const ESPERA_DA_RECUSA: std::time::Duration = std::time::Duration::from_secs(1);
+/// Quanto se espera para ter certeza de que a recusa dos MODs chegou — ver
+/// onde ela é usada. Mora em `seele_sessao::prazos`, de onde a página também a
+/// lê.
+const ESPERA_DA_RECUSA: std::time::Duration = crate::prazos::ESPERA_DA_RECUSA;
 
 /// Why a connection did not happen.
 ///
@@ -3654,13 +3652,9 @@ mod como_este_build_se_apresenta {
 }
 
 /// **A folga do prazo do toque** (tarefa 16 da F7): o que quem liga espera além
-/// do `prazo_s` que a sala mandou no `Tocando`.
-///
-/// A sala manda «ninguém atendeu» no instante em que o prazo vence, e a razão
-/// ainda tem de atravessar a rede. Sem folga, quem liga desistiria no mesmo
-/// instante em que ela está a caminho, e a tela diria «tempo esgotado» onde a
-/// sala disse por quê.
-const FOLGA_DO_TOQUE: std::time::Duration = std::time::Duration::from_secs(5);
+/// do `prazo_s` que a sala mandou no `Tocando`. O porquê está em
+/// `seele_sessao::prazos::FOLGA_DO_TOQUE`, de onde a página também a lê.
+const FOLGA_DO_TOQUE: std::time::Duration = crate::prazos::FOLGA_DO_TOQUE;
 
 /// O prazo de quem ouviu `Tocando { prazo_s }`: o do toque, mais a
 /// [`FOLGA_DO_TOQUE`].

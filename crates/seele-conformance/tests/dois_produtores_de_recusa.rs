@@ -252,9 +252,11 @@ fn o_apelido_grande_demais_e_o_do_desktop() {
 }
 
 /// **Quem atendeu uma ligação pelo código não é o dono dele** (ADR 0068): a
-/// página confere a apresentação da sala no `.wasm`, e o desktop no
-/// `ConfereCodigo`. A mesma apresentação tem de dar a mesma recusa nos dois, com
-/// os mesmos campos, porque a frase da casca sai deles.
+/// conta é uma só (`seele_sessao::confere_codigo`), mas cada lado passa o
+/// Ed25519 dele e traduz a recusa: o desktop pelo `classify_connect_failure` da
+/// FFI, a página pelo JSON de `Ligacao::apresentada`. A mesma apresentação tem
+/// de dar a mesma recusa nos dois, com os mesmos campos, porque a frase da
+/// casca sai deles.
 #[test]
 fn quem_atendeu_nao_e_o_dono_do_codigo_da_a_mesma_recusa_nos_dois() {
     use ed25519_dalek::{Signer, SigningKey};

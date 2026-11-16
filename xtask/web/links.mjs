@@ -75,6 +75,24 @@ if (!doRust) {
   }
 }
 
+// O texto colado é lido pela função do desktop dentro do `.wasm`
+// (`entrada_ler`), e não por uma cópia em JavaScript: um convite do app é
+// convite, e não endereço, também na página; e o link da página, para ela, é
+// endereço (quem o separa é a casca, pelo `analisar_link`).
+for (const [texto, esperado] of [
+  [`seele://192.168.0.7:8383?fp=${"ab".repeat(32)}`, "Convite"],
+  ["seele://@CSM7-NBFR-CAYQ-EV4Y", "Codigo"],
+  ["casa.exemplo:8383", "Endereco"],
+  [bom.texto, "Endereco"],
+]) {
+  const codigo = comTexto(texto, (p, n) => e.entrada_ler(p, n));
+  const lida = saida();
+  if (codigo !== 0 || !(esperado in lida)) falhas.push(`entrada_ler(${texto}): esperava ${esperado}, veio ${JSON.stringify(lida)}`);
+}
+if (comTexto("csm7nbfrcayqev4z", (p, n) => e.entrada_ler(p, n)) !== 0 || saida() !== "CodigoComErro") {
+  falhas.push(`entrada_ler não disse o erro de digitação: ${JSON.stringify(saida())}`);
+}
+
 if (casos.length < 12) falhas.push(`a tabela encolheu para ${casos.length} casos; este guarda ficou cego`);
 if (falhas.length) {
   console.error(`links da F1 no .wasm: ${falhas.length} falha(s)\n  ${falhas.join("\n  ")}`);

@@ -719,6 +719,24 @@ async function lerOLink(texto) {
 }
 
 /**
+ * O que um texto colado é, pela função do desktop dentro do `.wasm` da página
+ * (`seele_web::entrada_lida`): `{Endereco}`, `{Convite}`, `{Codigo}` ou
+ * `"CodigoComErro"`.
+ */
+async function lerAEntrada(texto) {
+  const w = (await carregarOWasmDaPagina()).instancia.exports;
+  const bytes = new TextEncoder().encode(texto);
+  const p = w.alocar(bytes.length);
+  new Uint8Array(w.memory.buffer).set(bytes, p);
+  try {
+    w.entrada_ler(p, bytes.length);
+  } finally {
+    w.liberar(p, bytes.length);
+  }
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.saida_ptr(), w.saida_len()).slice()));
+}
+
+/**
  * **O `connect` da casca larga**: um endereço em texto, como o desktop o
  * recebe. A chave e os hashes estão com a identidade: o link colado que ainda
  * espera, a tentativa que ela tem aberta (a volta depois do aceite de MODs), ou
@@ -3097,18 +3115,27 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     return sairDaSessaoDaPonte(sessao).then(() => true);
   },
   // **A entrada pela casca larga** (D-web-3): o SERVIDORES e o link colado.
-  // Um link do produto é convite; o resto, endereço, que o `connect` só aceita
-  // de um servidor deste aparelho.
+  // Quem lê é a função do desktop, dentro do `.wasm` (`entrada_ler`): um
+  // `seele://` é convite, e o `analisar_convite` diz que não é link do
+  // navegador. Daqui só o que a página sabe e o desktop não: o seu código, o
+  // nome da agenda, o `@CÓDIGO` escrito com a arroba, e o link da página, que
+  // para a função do desktop é endereço e aqui é convite. O resto é endereço,
+  // que o `connect` só aceita de um servidor deste aparelho.
   ler_entrada: async ({ texto } = {}) => {
     const escrito = String(texto ?? "").trim();
-    let codigo;
-    try { codigo = await codigoPessoalWebLido(escrito.replace(/^seele:\/\/@/, "")); }
-    catch (falha) { if (falha === "CodigoComErro" || escrito.startsWith("seele://@")) return "CodigoComErro"; }
-    if (codigo) {
+    let lida = await lerAEntrada(escrito);
+    if (lida.Endereco !== undefined && escrito.startsWith("@")) {
+      const semArroba = await lerAEntrada(escrito.slice(1));
+      if (semArroba === "CodigoComErro" || semArroba.Codigo !== undefined) lida = semArroba;
+    }
+    if (lida === "CodigoComErro") return "CodigoComErro";
+    if (lida.Codigo !== undefined) {
+      const codigo = lida.Codigo;
       if (codigo === await meuCodigoPessoalWeb()) return "SeuCodigo";
       const contato = (await contatosPessoaisWeb()).find(c => c.codigo === codigo);
       return { Codigo: { codigo, alvo: `@${codigo}`, nome: contato?.nome || null } };
     }
+    if (lida.Convite !== undefined) return { Convite: escrito };
     const lido = await lerOLink(escrito);
     return lido.erro === "OutraOrigem" ? { Endereco: escrito } : { Convite: escrito };
   },

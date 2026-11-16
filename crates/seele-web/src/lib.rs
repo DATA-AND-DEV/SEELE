@@ -134,6 +134,39 @@ pub fn link_do_navegador(texto: &str, origem: &str) -> serde_json::Value {
     }
 }
 
+/// O que um texto colado é, pela função do desktop
+/// (`seele_sessao::entrada::ler_entrada`, a mesma que o `seele-core`
+/// reexporta), para a casca: `{"Endereco": "…"}`, `{"Convite": "…"}`,
+/// `{"Codigo": "XXXX-XXXX-XXXX-XXXX"}` ou `"CodigoComErro"`.
+///
+/// «É o seu código?» e o nome da agenda não são daqui, como no desktop: quem
+/// chama compara o código com o desta página.
+#[must_use]
+pub fn entrada_lida(texto: &str) -> serde_json::Value {
+    use seele_sessao::entrada::{ler_entrada, Entrada};
+    match ler_entrada(texto) {
+        Entrada::Endereco(endereco) => serde_json::json!({ "Endereco": endereco }),
+        Entrada::Convite(convite) => serde_json::json!({ "Convite": convite }),
+        Entrada::Codigo(codigo) => serde_json::json!({ "Codigo": codigo.to_string() }),
+        Entrada::CodigoComErro => serde_json::json!("CodigoComErro"),
+    }
+}
+
+/// Os prazos da sessão que a página conta com o `setTimeout`, em
+/// milissegundos: os do desktop (`seele_sessao::prazos`), e não cópias em
+/// `sessao-web.js`.
+#[must_use]
+pub fn prazos_da_sessao() -> serde_json::Value {
+    use seele_sessao::prazos;
+    let ms = |prazo: std::time::Duration| u64::try_from(prazo.as_millis()).unwrap_or(u64::MAX);
+    serde_json::json!({
+        "volta_da_medida_ms": ms(prazos::VOLTA_DA_MEDIDA),
+        "prazo_do_aperto_ms": ms(prazos::PRAZO_DO_APERTO),
+        "espera_da_recusa_ms": ms(prazos::ESPERA_DA_RECUSA),
+        "folga_do_toque_ms": ms(prazos::FOLGA_DO_TOQUE),
+    })
+}
+
 /// O corpo do `POST /sinal/1` que a página manda ao ponto do convite (contrato
 /// da 0.17, D7): `SEELE-SINAL/1 CHAMA <servidor> <escuta> <U> <candidatos>`,
 /// com as marcas tiradas da impressão (`Marcas::do_servidor`), como o
@@ -253,6 +286,51 @@ pub fn sinal_resposta(corpo: &str) -> serde_json::Value {
 mod o_sinal {
     #![allow(clippy::indexing_slicing, reason = "num teste, o pânico é o relatório")]
     use super::*;
+
+    #[test]
+    fn os_prazos_que_a_pagina_conta_sao_os_do_desktop() {
+        assert_eq!(
+            prazos_da_sessao(),
+            serde_json::json!({
+                "volta_da_medida_ms": 250,
+                "prazo_do_aperto_ms": 10_000,
+                "espera_da_recusa_ms": 1_000,
+                "folga_do_toque_ms": 5_000,
+            })
+        );
+    }
+
+    #[test]
+    fn o_texto_colado_e_lido_pela_funcao_do_desktop() {
+        let fp = "ab".repeat(32);
+        let origem = seele_proto::uri::ORIGEM_DO_NAVEGADOR;
+        // Um convite do app é convite também aqui: a página diz que não é um
+        // link do navegador, e não «endereço sozinho».
+        let do_app = format!("seele://192.168.0.7:8383?fp={fp}");
+        assert_eq!(
+            entrada_lida(&do_app),
+            serde_json::json!({ "Convite": do_app })
+        );
+        assert_eq!(
+            entrada_lida(" seele://@CSM7-NBFR-CAYQ-EV4Y "),
+            serde_json::json!({ "Codigo": "CSM7-NBFR-CAYQ-EV4Y" })
+        );
+        assert_eq!(
+            entrada_lida("csm7nbfrcayqev4z"),
+            serde_json::json!("CodigoComErro")
+        );
+        assert_eq!(
+            entrada_lida("casa.exemplo:8383"),
+            serde_json::json!({ "Endereco": "casa.exemplo:8383" })
+        );
+        // O link da página é endereço para a função do desktop: quem o separa
+        // de um endereço é a casca, pelo `analisar_link`.
+        let da_pagina = format!("https://{origem}/#host?fp={fp}");
+        assert_eq!(
+            entrada_lida(&da_pagina),
+            serde_json::json!({ "Endereco": da_pagina })
+        );
+    }
 
     #[test]
     fn o_erro_de_dominio_aposentado_chega_ao_javascript() {

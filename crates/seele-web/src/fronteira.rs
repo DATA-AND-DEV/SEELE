@@ -345,6 +345,28 @@ pub unsafe extern "C" fn analisar_link(ptr: *const u8, len: usize) -> u32 {
     ))
 }
 
+/// O que um texto colado é ([`crate::entrada_lida`]): a função do desktop,
+/// e não uma cópia em JavaScript. Devolve sempre 0, com o JSON na saída.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn entrada_ler(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lida = crate::entrada_lida(std::str::from_utf8(bytes).unwrap_or(""));
+    dizer(lida.to_string().into_bytes(), 0)
+}
+
+/// Os prazos da sessão ([`crate::prazos_da_sessao`]), em milissegundos, para
+/// `sessao-web.js` contar com os números do desktop. Devolve sempre 0, com o
+/// JSON na saída.
+#[no_mangle]
+pub extern "C" fn sessao_prazos() -> u32 {
+    dizer(crate::prazos_da_sessao().to_string().into_bytes(), 0)
+}
+
 /// Intenções locais e verificações estritas da chamada pessoal, em JSON.
 ///
 /// # Safety

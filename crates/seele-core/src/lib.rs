@@ -63,6 +63,10 @@ pub use seele_sessao::midia_de_mod;
 /// validação por campo, a conferência da imagem e o portão de versão, de onde
 /// o desktop e o navegador os leem. Os tipos do fio vêm de `perfil_do_fio`.
 pub use seele_sessao::perfil;
+/// Os prazos da sessão que o desktop e o navegador contam igual (a volta da
+/// medida, o aperto, a espera da recusa e a folga do toque), de onde a FFI os
+/// lê: ela não vê o `seele-sessao`.
+pub use seele_sessao::prazos;
 /// A redução de uma imagem de MOD ao uso, com a feature `reducao`.
 #[cfg(feature = "reducao")]
 pub use seele_sessao::reducao;
@@ -86,7 +90,9 @@ pub mod de_fora;
 pub use seele_sessao::despedida;
 pub mod encontro;
 pub mod enlace;
-pub mod entrada;
+/// O que um texto colado em CONECTAR é: mora no `seele-sessao` para o navegador
+/// ler pela mesma função (pelo `.wasm`).
+pub use seele_sessao::entrada;
 pub mod frame;
 pub mod identity;
 pub mod mods;
@@ -166,10 +172,13 @@ pub use seele_audio::gate::{
 };
 /// O volume padrão do toque: audível, e longe do teto da escala.
 pub use seele_audio::toque::VOLUME as VOLUME_DO_TOQUE;
-/// As medidas de um degrau na proporção da fonte e o teto de banda da prova:
-/// o navegador compartilha a tela com cópias deles (`seele_web::tela`, Tarefa
-/// 3.10 da F4), e a conformidade as confere por aqui, que é por onde a regra de
-/// dependências deixa um teste ver o `seele-video`.
+/// Os degraus da tela e da câmera, a tabela e as contas, num lugar só: o
+/// navegador os lê pelo `seele-web` (`seele_web::tela`), e a FFI por aqui, que
+/// não vê o `seele-proto` (ADR 0002): o teto da câmera, o codec que a casca
+/// codifica e o teto de banda dela.
+pub use seele_proto::degraus;
+/// As medidas de um degrau na proporção da fonte e o teto de banda da prova,
+/// pelo `seele-video`, que os lê de `seele_proto::degraus`.
 pub use seele_video::codec::{medidas_para, TETO_DA_PROVA_BPS};
 /// O módulo do Cisco e os degraus que a pessoa escolhe.
 ///

@@ -63,15 +63,6 @@ function esperarEtapaDaEntrada(fazer, { sinal, ate = Infinity, motivo = "Prepara
   });
 }
 
-/** O prazo do aperto de mão: o `HANDSHAKE_TIMEOUT` do desktop. */
-const PRAZO_DO_APERTO_MS = 10_000;
-
-/** O prazo para a recusa chegar antes de largar a conexão (`ESPERA_DA_RECUSA`). */
-const ESPERA_DA_RECUSA_MS = 1_000;
-
-/** A volta da medida: o `TICK` do desktop. */
-const VOLTA_DA_MEDIDA_MS = 250;
-
 /** As funções da ligação no `.wasm` da sessão, com a memória por bloco. */
 function fronteiraDaLigacao(w) {
   const codificador = new TextEncoder();
@@ -91,6 +82,14 @@ function fronteiraDaLigacao(w) {
   const comJson = (valor, fazer) => comBytes(codificador.encode(JSON.stringify(valor)), fazer);
   const passos = (codigo) => (codigo === 0 ? saidaEmJson().passos : []);
   return {
+    /**
+     * **Os prazos do desktop** (`seele_sessao::prazos`), em milissegundos, e
+     * não cópias aqui: `volta_da_medida_ms` (o `TICK`), `prazo_do_aperto_ms`
+     * (o `HANDSHAKE_TIMEOUT`), `espera_da_recusa_ms` (a recusa chegar antes
+     * de largar a conexão) e `folga_do_toque_ms` (além do `prazo_s` do
+     * `Tocando`).
+     */
+    prazos: () => (w.sessao_prazos(), saidaEmJson()),
     semente: (numero) => w.ligacao_semente(numero),
     /** `null`, ou o que recusou (`{recusa}` ou `{erro}`). */
     abrir: (pedido) => (comJson(pedido, (p, n) => w.ligacao_abrir(p, n)) === 0 ? null : saidaEmJson()),
@@ -295,8 +294,11 @@ function abrirOEnlace({ alvos, alvo, preparo, sinal, aoMudar }) {
   });
 }
 
-/** Uma campainha autenticada pode trocar o prazo uma única vez. */
-function prazoDoAperto() {
+/**
+ * Uma campainha autenticada pode trocar o prazo uma única vez. `prazos` são os
+ * do `.wasm` (`ligacao.prazos()`).
+ */
+function prazoDoAperto(prazos) {
   let relogio;
   let tocou = false;
   let terminou = false;
@@ -306,13 +308,13 @@ function prazoDoAperto() {
     clearTimeout(relogio);
     relogio = setTimeout(() => { terminou = true; rejeitar("HandshakeTimeout"); }, ms);
   }
-  armar(PRAZO_DO_APERTO_MS);
+  armar(prazos.prazo_do_aperto_ms);
   return {
     tocar(prazo_s) {
       if (terminou || tocou || !Number.isInteger(prazo_s) || prazo_s < 1 || prazo_s > 45) return false;
       tocou = true;
-      // A mesma folga de cinco segundos do cliente nativo.
-      armar((prazo_s + 5) * 1_000);
+      // A mesma folga do cliente nativo (`FOLGA_DO_TOQUE`).
+      armar(prazo_s * 1_000 + prazos.folga_do_toque_ms);
       return true;
     },
     esperar(promessa) {
@@ -499,7 +501,7 @@ async function abrirASessaoDoNavegador({
     pedido.impressao_dtls = novoPreparo.impressao;
     return transporte({ alvos: alvosDaVolta, alvo, preparo: novoPreparo, sinal, aoMudar: () => {} });
   };
-  const prazo = prazoDoAperto();
+  const prazo = prazoDoAperto(ligacao.prazos());
   const aoTocar = prazo_s => {
     if (prazo.tocar(prazo_s)) etapa({ Tocando: { prazo_s } });
   };
@@ -549,6 +551,7 @@ async function abrirASessaoDoNavegador({
  * atrasado, um fluxo que termina) não mexe na sessão do novo.
  */
 function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emitir, aoAcabar, podeUsarAVoz = () => true, aoTocar = () => {} }) {
+  const prazos = ligacao.prazos();
   let wt = null;
   let geracao = 0;
   let escritor = null;
@@ -812,14 +815,14 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     try {
       if (voltaSegura) throw "Unreachable";
       novo = await reabrir();
-      await comPrazo(novo.ready, PRAZO_DO_APERTO_MS, "HandshakeTimeout");
+      await comPrazo(novo.ready, prazos.prazo_do_aperto_ms, "HandshakeTimeout");
       if (acabou) return;
       const recusa = ligacao.retomar(pedido, sessao.escolhas());
       if (recusa) throw recusa.recusa ?? "Unreachable";
       // A volta de uma ligação pelo código confere de novo quem atendeu, na
       // conexão nova, antes do `Hello` dela; o pino é a chave da entrada.
       if (alvo.codigo) conferirQuemAtendeuPeloCodigo(ligacao, novo, { ...alvo, pino: sessao.chaveDeQuemAtendeu ?? alvo.pino ?? null });
-      const prazo = prazoDoAperto();
+      const prazo = prazoDoAperto(prazos);
       const esperando = new Promise((resolver, rejeitar) => {
         volta = { resolver, rejeitar, prazo };
       });
@@ -1005,7 +1008,7 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     /** O que a ponte faz a cada volta da medida (os volumes, a voz). */
     aCadaVolta: null,
     comecarAMedir() {
-      medindo = setInterval(umaVolta, VOLTA_DA_MEDIDA_MS);
+      medindo = setInterval(umaVolta, prazos.volta_da_medida_ms);
     },
     /** O enlace como o `Snapshot` o diz: `"Online"`, ou a bateria. */
     enlace: () => ligacao.enlace(performance.now()),
@@ -1121,7 +1124,7 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
           await comPrazo((async () => {
             await escreverOQueEspera();
             if (!acabou) await deste.close();
-          })(), ESPERA_DA_RECUSA_MS, "prazo");
+          })(), prazos.espera_da_recusa_ms, "prazo");
         } catch {
           // A recusa que não chegou no prazo: largamos mesmo assim.
         }

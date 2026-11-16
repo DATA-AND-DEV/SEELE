@@ -617,8 +617,9 @@ fn assentar_o_padrao_do_microfone_com(
     }
 }
 
-/// How often measurements are refreshed.
-const TICK: Duration = Duration::from_millis(250);
+/// How often measurements are refreshed: a volta da medida
+/// (`seele_core::prazos::VOLTA_DA_MEDIDA`), a mesma que a página lê do `.wasm`.
+const TICK: Duration = seele_core::prazos::VOLTA_DA_MEDIDA;
 
 /// How many messages of history to ask for when a channel opens.
 const HISTORY_PAGE: u16 = 50;
@@ -5241,19 +5242,11 @@ const fn permissao_daqui(resposta: seele_core::PermissaoDeTela) -> PermissaoDeTe
 ///
 /// **Para baixo, sempre**: a escolha é teto, então um número entre dois degraus
 /// vira o degrau de baixo, e um número abaixo do menor vira o menor — que é o
-/// piso da lista e não uma quarta opção. Arredondar para cima seria a ponte
-/// entregando mais do que a pessoa pediu, que é o §5 ao contrário.
+/// piso da lista e não uma quarta opção. A regra é a do navegador, a mesma
+/// função (`seele_core::degraus::indice_do_degrau`, por `Resolucao::ate`).
 fn limites_do_nucleo(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
-    let resolucao = seele_core::Resolucao::TODAS
-        .into_iter()
-        .rev()
-        .find(|degrau| u32::try_from(degrau.altura()).unwrap_or(u32::MAX) <= limites.altura_maxima)
-        .unwrap_or(seele_core::Resolucao::P540);
-    let cadencia = seele_core::Cadencia::TODAS
-        .into_iter()
-        .rev()
-        .find(|degrau| degrau.hz() <= limites.quadros_maximos)
-        .unwrap_or(seele_core::Cadencia::Q8);
+    let resolucao = seele_core::Resolucao::ate(limites.altura_maxima);
+    let cadencia = seele_core::Cadencia::ate(limites.quadros_maximos);
     let prioridade = match limites.prioridade {
         crate::types::Prioridade::Movimento => seele_core::tela::Prioridade::Movimento,
         crate::types::Prioridade::Nitidez => seele_core::tela::Prioridade::Nitidez,
@@ -5270,11 +5263,11 @@ fn limites_do_nucleo(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
 /// **O H.264 que a casca codifica**, na forma que o `VideoEncoder` pede:
 /// Baseline, nível 4.0 — o `ScreenCodec::H264Baseline` que a abertura anuncia.
 ///
-/// Mora aqui, e não na casca: quem decide o perfil é quem escreve a abertura,
-/// e a casca não escreve perfil nenhum à mão. É o mesmo texto do
-/// `seele_web::tela::CODEC_DO_NAVEGADOR`, e a conformidade
-/// (`camera.rs`) prende um ao outro.
-pub const CODEC_DA_CAMERA: &str = "avc1.42E028";
+/// Mora no núcleo, e não na casca: quem decide o perfil é quem escreve a
+/// abertura, e a casca não escreve perfil nenhum à mão. É o
+/// `seele_core::degraus::CODEC_H264_DA_CASCA`, o mesmo do
+/// `seele_web::tela::CODEC_DO_NAVEGADOR`.
+pub const CODEC_DA_CAMERA: &str = seele_core::degraus::CODEC_H264_DA_CASCA;
 
 /// O teto de banda de uma câmera quando ninguém escolheu um: o da prova, o
 /// mesmo da tela (`seele_core::TETO_DA_PROVA_BPS`).
@@ -5354,11 +5347,13 @@ fn medidas_da_camera(largura: u32, altura: u32) -> Result<(u16, u16), Connection
 /// **Movimento, e sem som**, qualquer que seja o que a casca mandou nesses
 /// dois campos: uma câmera é um rosto que se mexe, e o som de quem fala já vai
 /// pela voz. A resolução e a cadência são tetos como os da tela, e nunca acima
-/// de 720p a 30 — é o que a casca codifica.
+/// de 720p a 30 (`seele_core::degraus::TETO_DA_CAMERA`, o mesmo do navegador)
+/// — é o que a casca codifica.
 fn limites_da_camera(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
+    let (altura, quadros) = seele_core::degraus::TETO_DA_CAMERA;
     let mut do_nucleo = limites_do_nucleo(LimitesDeTela {
-        altura_maxima: limites.altura_maxima.min(720),
-        quadros_maximos: limites.quadros_maximos.min(30),
+        altura_maxima: limites.altura_maxima.min(altura),
+        quadros_maximos: limites.quadros_maximos.min(quadros),
         ..limites
     });
     do_nucleo.prioridade = seele_core::tela::Prioridade::Movimento;
@@ -5371,8 +5366,14 @@ fn limites_da_camera(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
     // codificador o encheu, e quem assistia viu 55% do tempo congelado. O
     // codificador da tela para de gastar quando a imagem para; o de uma câmera
     // gasta o que lhe derem.
-    let teto = teto_de_banda_da_camera(do_nucleo.resolucao);
-    do_nucleo.banda_bps = Some(do_nucleo.banda_bps.map_or(teto, |pedida| pedida.min(teto)));
+    //
+    // **Diferença conhecida, à espera de decisão do dono**: a página não passa
+    // teto nenhum (`seele_web::tela::limites_da_camera`); a conta é a mesma
+    // (`seele_core::degraus::banda_da_camera`), e o teto é o parâmetro.
+    do_nucleo.banda_bps = seele_core::degraus::banda_da_camera(
+        do_nucleo.banda_bps,
+        Some(teto_de_banda_da_camera(do_nucleo.resolucao)),
+    );
     do_nucleo
 }
 

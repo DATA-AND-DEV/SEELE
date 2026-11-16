@@ -22382,12 +22382,6 @@ fn nenhum_teto_do_fio_dos_campos_e_escrito_a_mao_na_ui() {
              tempo, e não tamanho de campo",
         ),
         (
-            "sessao-web.js",
-            "const VOLTA_DA_MEDIDA_MS = 250;",
-            "a volta da medida do enlace do navegador, em milissegundos (o `TICK` do \
-             desktop, Tarefa 2.6 da F4): é tempo, e não tamanho de campo",
-        ),
-        (
             "rtc-web.js",
             "const MAX_APRESENTACAO = 512;",
             "o corpo máximo da apresentação (0x03) do envelope do enlace, e não campo \
@@ -23427,6 +23421,59 @@ fn as_constantes_do_enlace_da_pagina_sao_as_do_seele_enlace() {
     assert!(
         without_comments(&read("ui/sessao-web.js")).contains("ligacao_fluxo_acabou_com"),
         "a sessão web não passa mais o código do fechamento ao `.wasm`"
+    );
+}
+
+/// **A página conta os prazos da sessão com os números do desktop, e lê o
+/// texto colado pela função do desktop**, os dois pelo `.wasm`: os prazos de
+/// `seele_sessao::prazos` (`sessao_prazos`) e o `seele_sessao::entrada`
+/// (`entrada_ler`). Antes `sessao-web.js` tinha cópias à mão do `TICK`, do
+/// `HANDSHAKE_TIMEOUT`, da `ESPERA_DA_RECUSA` e da `FOLGA_DO_TOQUE`, e a ponte,
+/// uma `ler_entrada` própria que dizia «endereço sozinho» a um convite do app.
+#[test]
+fn os_prazos_e_o_texto_colado_da_pagina_vem_do_wasm() {
+    let fronteira = without_comments(&read("../../crates/seele-web/src/fronteira.rs"));
+    for exportada in [
+        "pub extern \"C\" fn sessao_prazos(",
+        "pub unsafe extern \"C\" fn entrada_ler(",
+    ] {
+        assert!(
+            fronteira.contains(exportada),
+            "o `.wasm` não exporta mais `{exportada}`, e a página o chama"
+        );
+    }
+    let sessao = without_comments(&read("ui/sessao-web.js"));
+    assert!(
+        sessao.contains("w.sessao_prazos()"),
+        "a sessão web não lê mais os prazos do `.wasm`"
+    );
+    for copia in [
+        "VOLTA_DA_MEDIDA_MS",
+        "PRAZO_DO_APERTO_MS",
+        "ESPERA_DA_RECUSA_MS",
+        "(prazo_s + 5)",
+        "armar(10_000)",
+    ] {
+        assert!(
+            !sessao.contains(copia),
+            "`sessao-web.js` voltou a escrever um prazo do desktop à mão (`{copia}`): ele vem do `.wasm`"
+        );
+    }
+    let ponte = without_comments(&read("ui/ponte-web.js"));
+    assert!(
+        ponte.contains("w.entrada_ler("),
+        "a ponte não lê mais o texto colado pela função do desktop"
+    );
+    let ler_entrada = ponte
+        .split_once("ler_entrada: async")
+        .expect("o `ler_entrada` da ponte")
+        .1;
+    let ler_entrada = ler_entrada
+        .split_once("\n  },")
+        .map_or(ler_entrada, |(a, _)| a);
+    assert!(
+        !ler_entrada.contains("codigoPessoalWebLido") && !ler_entrada.contains("seele:\\/\\/@"),
+        "o `ler_entrada` da ponte voltou a reconhecer o código à mão: {ler_entrada}"
     );
 }
 

@@ -30,8 +30,9 @@
 //! apresentação conferir**: a ligação nasce em `Etapa::Apresentacao`, com a
 //! fila de saída vazia, e [`Ligacao::apresentada`] confere a assinatura da sala
 //! sobre a impressão DTLS desta conexão, o código contra a chave e o pino da
-//! chave inteira. É a conta do `seele_core::confere_codigo::ConfereCodigo`, com
-//! os mesmos 96 bytes de apresentação. Uma chave que não bate acaba a entrada
+//! chave inteira. É a mesma função do desktop
+//! (`seele_sessao::confere_codigo::confere_apresentacao`), com os mesmos 96
+//! bytes de apresentação. Uma chave que não bate acaba a entrada
 //! sem que nada do que a página diria chegue a quem atendeu.
 //!
 //! Uma recusa sai no JSON do `seele_ffi::ConnectionError`, com as mesmas
@@ -48,6 +49,7 @@ use seele_proto::quadro::{enquadrar, Desenquadrador};
 use seele_proto::version::{
     confere_o_carimbo, linha_de, linha_do_protocolo, Linha, FAIXA, VERSAO_MINIMA,
 };
+use seele_sessao::confere_codigo::FalhaDoCodigo;
 use seele_sessao::retrato::EndReason;
 use seele_sessao::SessionInfo;
 use serde_json::{json, Value};
@@ -65,9 +67,16 @@ pub fn quem_sou_eu() -> String {
     )
 }
 
-/// Os bytes da apresentação de uma sala pessoal: a chave Ed25519 e a
-/// assinatura (o `APRESENTACAO_DA_SALA_LEN` do desktop).
-pub const APRESENTACAO_DA_SALA_LEN: usize = 32 + 64;
+/// O `verify_strict` do Ed25519 que a conferência do código
+/// (`seele_sessao::confere_codigo`) pede: uma chave que não é ponto válido
+/// também não confere.
+fn assinatura_confere(chave: &[u8; 32], mensagem: &[u8], assinatura: &[u8; 64]) -> bool {
+    ed25519_dalek::VerifyingKey::from_bytes(chave).is_ok_and(|verificadora| {
+        verificadora
+            .verify_strict(mensagem, &ed25519_dalek::Signature::from_bytes(assinatura))
+            .is_ok()
+    })
+}
 
 /// O que a página sabe antes de discar.
 #[derive(Debug, Clone)]
@@ -423,42 +432,31 @@ impl Ligacao {
         let Some(esperado) = pedido.codigo else {
             return Err(json!("Unreachable"));
         };
-        let nao_bate = |veio: Option<Codigo>| {
-            json!({ "CodigoNaoBate": {
+        // A conta é a do desktop, a mesma função (`seele_sessao::confere_codigo`);
+        // aqui só o Ed25519 que ela pede e o JSON da recusa. O pino da página é
+        // a chave inteira, e a conta compara impressões da chave: a mesma
+        // comparação.
+        let pino = pino.map(|pino| seele_proto::transport::key_fingerprint(pino));
+        let chave = seele_sessao::confere_codigo::confere_apresentacao(
+            esperado,
+            pino.as_deref(),
+            apresentacao,
+            impressao_dtls,
+            assinatura_confere,
+        )
+        .map_err(|falha| match falha {
+            FalhaDoCodigo::NaoEhChaveDePessoa { esperado } => json!({ "CodigoNaoBate": {
                 "esperado": esperado.to_string(),
-                "veio": veio.map(|codigo| codigo.to_string()),
-            } })
-        };
-        let Some((chave, assinatura)) = apresentacao
-            .split_at_checked(32)
-            .filter(|_| apresentacao.len() == APRESENTACAO_DA_SALA_LEN)
-            .and_then(|(chave, assinatura)| {
-                Some((
-                    <[u8; 32]>::try_from(chave).ok()?,
-                    <[u8; 64]>::try_from(assinatura).ok()?,
-                ))
-            })
-        else {
-            return Err(nao_bate(None));
-        };
-        let provada = ed25519_dalek::VerifyingKey::from_bytes(&chave).is_ok_and(|verificadora| {
-            verificadora
-                .verify_strict(
-                    &seele_proto::assinatura::apresentacao_da_sala(impressao_dtls),
-                    &ed25519_dalek::Signature::from_bytes(&assinatura),
-                )
-                .is_ok()
-        });
-        if !provada {
-            return Err(nao_bate(None));
-        }
-        let veio = Codigo::da_chave(&chave);
-        if veio != esperado {
-            return Err(nao_bate(Some(veio)));
-        }
-        if pino.is_some_and(|pino| *pino != chave) {
-            return Err(json!({ "SePassouPorCodigo": { "codigo": esperado.to_string() } }));
-        }
+                "veio": null,
+            } }),
+            FalhaDoCodigo::CodigoNaoBate { esperado, veio } => json!({ "CodigoNaoBate": {
+                "esperado": esperado.to_string(),
+                "veio": veio.to_string(),
+            } }),
+            FalhaDoCodigo::SePassouPor { codigo } => {
+                json!({ "SePassouPorCodigo": { "codigo": codigo.to_string() } })
+            }
+        })?;
         // A impressão que a prova amarra é a da chave da sala, como no desktop
         // (`conferir_quem_atendeu`): a sala confere pela dela, e não pelo DTLS
         // efêmero.

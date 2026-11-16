@@ -1,9 +1,12 @@
 //! O que um texto colado em CONECTAR é: um endereço, um convite, ou o código de
 //! uma pessoa.
 //!
-//! Spec de 23/09, «Como um texto colado é classificado»: **uma função só, no
-//! núcleo**, e a casca manda todo texto a ela (o `startsWith` de
-//! `camada-servidores.js` sai com a tarefa 6g). As quatro regras, nesta ordem:
+//! Spec de 23/09, «Como um texto colado é classificado»: **uma função só**, e a
+//! casca manda todo texto a ela (o `startsWith` de `camada-servidores.js` sai
+//! com a tarefa 6g). Ela morava no núcleo (`seele_core::entrada`, que a
+//! reexporta); mora aqui para o navegador ler pela mesma função, pelo `.wasm`
+//! (`entrada_ler`, em `seele_web::fronteira`), e não por uma cópia em
+//! JavaScript. As quatro regras, nesta ordem:
 //!
 //! 1. `seele://@…` é código;
 //! 2. `seele://…` é convite;

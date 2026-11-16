@@ -5840,6 +5840,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-video-toolbox",
  "screencapturekit",
+ "seele-proto",
  "sha2 0.11.0",
  "shiguredo_openh264",
  "tracing",

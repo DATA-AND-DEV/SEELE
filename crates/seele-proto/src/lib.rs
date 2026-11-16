@@ -28,6 +28,7 @@ pub mod cargos;
 pub mod chamada;
 pub mod codigo;
 pub mod control;
+pub mod degraus;
 pub mod encontro;
 pub mod ids;
 pub mod imagem;

@@ -7,11 +7,12 @@
 //! (`seele_proto::screen`), e as medidas e a cadência que os limites pedidos
 //! dão, pelos degraus do desktop.
 //!
-//! **Os degraus são cópias** dos do `seele_video::codec` (as três resoluções,
-//! as quatro cadências e o `medidas_para`), porque aquele crate é nativo — ele
-//! carrega o módulo do Cisco — e não vai para o `wasm`. A conformidade
-//! (`degraus_da_tela.rs`) as prende ao original.
+//! **Os degraus são os do desktop, e não cópias**: as três resoluções, as
+//! quatro cadências, o teto da prova, o `medidas_para`, o codec e o teto da
+//! câmera moram em `seele_proto::degraus`, de onde o `seele_video::codec` (que
+//! é nativo e não vai para o `wasm`) também os lê.
 
+use seele_proto::degraus;
 use seele_proto::ids::ScreenId;
 use seele_proto::screen::{
     cabecalho_de_quadro, ScreenCodec, ScreenHeader, ScreenSource, TipoDeQuadro, SCREEN_HEADER_LEN,
@@ -20,71 +21,35 @@ use seele_proto::stream::StreamType;
 use seele_sessao::retrato::LimitesDeTela;
 use serde_json::{json, Value};
 
-/// As três resoluções do §5 do desenho da tela, da menor para a maior: a
-/// `Resolucao::TODAS` do `seele_video`, em (largura, altura).
-pub const DEGRAUS: [(u32, u32); 3] = [(960, 540), (1280, 720), (1920, 1080)];
-
-/// As quatro cadências, da menor para a maior: a `Cadencia::TODAS`.
-pub const CADENCIAS: [u32; 4] = [8, 15, 30, 60];
-
-/// **O H.264 que o navegador codifica**, na forma que o `VideoEncoder` pede:
-/// Baseline (`42`, `profile_idc` 66), com as restrições que o fazem decodificar
-/// em qualquer leitor de Baseline (`E0`), no nível 4.0 (`28`). É o
-/// `ScreenCodec::H264Baseline` que a abertura anuncia, medido no Chromium e no
-/// Safari, e o OpenH264 do desktop o decodifica.
+/// **O H.264 que o navegador codifica**: o
+/// `seele_proto::degraus::CODEC_H264_DA_CASCA`, o mesmo da câmera do app.
 ///
-/// **Mora aqui, e não na página**: quem decide o perfil é quem codifica, e a
-/// casca não escreve perfil nenhum à mão (o guarda
+/// Quem decide o perfil é quem codifica, e a casca não escreve perfil nenhum à
+/// mão (o guarda
 /// `the_decoder_profile_is_read_from_the_stream_and_never_spelled_out`). Quem
 /// decodifica lê o perfil do SPS, como sempre.
-pub const CODEC_DO_NAVEGADOR: &str = "avc1.42E028";
+pub const CODEC_DO_NAVEGADOR: &str = seele_proto::degraus::CODEC_H264_DA_CASCA;
 
 /// O teto de banda quando quem compartilha não escolheu um: o
-/// `TETO_DA_PROVA_BPS` do `seele_video`, o que a medida do §5 usou.
-pub const TETO_PADRAO_BPS: u32 = 1_200_000;
-
-/// As medidas que um degrau ganha na proporção da fonte, com o mesmo orçamento
-/// de pixels, os dois lados pares: o `medidas_para` do `seele_video`.
-#[must_use]
-pub fn medidas_para(degrau: (u32, u32), fonte_largura: u32, fonte_altura: u32) -> (u32, u32) {
-    if fonte_largura == 0 || fonte_altura == 0 {
-        return degrau;
-    }
-    let area = f64::from(degrau.0) * f64::from(degrau.1);
-    let proporcao = f64::from(fonte_largura) / f64::from(fonte_altura);
-    let altura = (area / proporcao).sqrt();
-    let largura = altura * proporcao;
-    let escala = (f64::from(seele_proto::screen::MAX_SCREEN_SIDE) / largura.max(altura)).min(1.0);
-    let (largura, altura) = (largura * escala, altura * escala);
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "medidas de tela, positivas e muito abaixo do teto do u32"
-    )]
-    let par = |valor: f64| ((valor as u32) / 2 * 2).max(2);
-    (par(largura), par(altura))
-}
+/// `seele_proto::degraus::TETO_DA_PROVA_BPS`, o que a medida do §5 usou.
+pub const TETO_PADRAO_BPS: u32 = seele_proto::degraus::TETO_DA_PROVA_BPS;
 
 /// O que o codificador do navegador recebe: as medidas, a cadência e o teto de
-/// banda, pelos degraus do desktop (`limites_do_nucleo` da FFI): o maior degrau
+/// banda, pelos degraus do desktop (a mesma regra do `limites_do_nucleo` da
+/// FFI, `seele_proto::degraus::degrau_ate` e `cadencia_ate`): o maior degrau
 /// que cabe na altura pedida, a maior cadência que cabe nos quadros pedidos, e
 /// nunca acima do que a fonte tem.
 #[must_use]
 pub fn codificacao(limites: &LimitesDeTela, fonte_largura: u32, fonte_altura: u32) -> Value {
-    let degrau = DEGRAUS
-        .into_iter()
-        .rev()
-        .find(|(_, altura)| *altura <= limites.altura_maxima)
-        .unwrap_or(DEGRAUS[0]);
-    let quadros = CADENCIAS
-        .into_iter()
-        .rev()
-        .find(|hz| *hz <= limites.quadros_maximos)
-        .unwrap_or(CADENCIAS[0]);
-    let (largura, altura) = medidas_para(degrau, fonte_largura, fonte_altura);
-    // Nunca ampliar: uma janela pequena vai do tamanho dela.
+    let degrau = degraus::degrau_ate(limites.altura_maxima);
+    let quadros = degraus::cadencia_ate(limites.quadros_maximos);
+    let (largura, altura) = degraus::medidas_para(degrau, fonte_largura, fonte_altura);
+    // Nunca ampliar: uma janela pequena vai do tamanho dela. **Não é a conta
+    // do app** (`seele_ffi::codificacao_da_camera` arredonda a fonte para par,
+    // sem refazer a proporção): para uma fonte de lado ímpar as duas podem
+    // diferir em 2 pixels. Ficou como estava.
     let (largura, altura) = if fonte_largura > 0 && fonte_altura > 0 && fonte_altura < altura {
-        medidas_para(
+        degraus::medidas_para(
             (fonte_largura / 2 * 2, fonte_altura / 2 * 2),
             fonte_largura,
             fonte_altura,
@@ -126,20 +91,22 @@ pub fn fonte_de(nome: &str) -> Option<ScreenSource> {
     .find(|fonte| nome_da_fonte(*fonte) == nome)
 }
 
-/// **O teto da câmera**: 720p a 30 quadros. Uma câmera é um rosto, e não um
-/// texto a ler; acima disso o custo é de banda, e quem paga é a voz da sala.
-pub const TETO_DA_CAMERA: (u32, u32) = (720, 30);
-
-/// Os limites de uma câmera: os pedidos, nunca acima do [`TETO_DA_CAMERA`], e
-/// sem som — a voz de quem fala já vai pela voz.
+/// Os limites de uma câmera: os pedidos, nunca acima do teto da câmera
+/// (`seele_proto::degraus::TETO_DA_CAMERA`, 720p a 30, o mesmo do app), e sem
+/// som — a voz de quem fala já vai pela voz.
 #[must_use]
 pub fn limites_da_camera(limites: &LimitesDeTela) -> LimitesDeTela {
+    let (altura, quadros) = degraus::TETO_DA_CAMERA;
     LimitesDeTela {
-        altura_maxima: limites.altura_maxima.min(TETO_DA_CAMERA.0),
-        quadros_maximos: limites.quadros_maximos.min(TETO_DA_CAMERA.1),
+        altura_maxima: limites.altura_maxima.min(altura),
+        quadros_maximos: limites.quadros_maximos.min(quadros),
         prioridade: seele_sessao::retrato::Prioridade::Movimento,
         com_som: false,
-        banda_bps: limites.banda_bps,
+        // **Sem teto de banda: diferença conhecida, à espera de decisão do
+        // dono.** O app passa o teto que a medida de 10/11/2026 pediu
+        // (`seele_ffi::teto_de_banda_da_camera`); a página passa `None`, e o
+        // pedido segue como veio. A conta é a mesma, e o teto é o parâmetro.
+        banda_bps: degraus::banda_da_camera(limites.banda_bps, None),
     }
 }
 
@@ -238,8 +205,6 @@ mod tests {
             codificacao(&limites(1080, 60, None), 800, 600)["altura"],
             600
         );
-        // A tela do MacBook: o orçamento de 720p, sem tarja.
-        assert_eq!(medidas_para((1280, 720), 3024, 1964), (1190, 772));
     }
 
     #[test]
@@ -304,7 +269,7 @@ mod tests {
         let da_camera = limites_da_camera(&pedidos);
         assert_eq!(
             (da_camera.altura_maxima, da_camera.quadros_maximos),
-            TETO_DA_CAMERA
+            degraus::TETO_DA_CAMERA
         );
         assert!(!da_camera.com_som);
         assert_eq!(da_camera.banda_bps, Some(900_000));
