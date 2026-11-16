@@ -91,6 +91,9 @@ pub mod confere_codigo;
 pub mod conhecidos;
 pub mod de_fora;
 pub use seele_sessao::despedida;
+/// A dobra de uma mensagem do servidor no `Room`, e os eventos da casca que
+/// saem dela: mora no `seele-sessao` para a página dobrar pela mesma função.
+pub use seele_sessao::dobra;
 pub mod encontro;
 pub mod enlace;
 /// O que um texto colado em CONECTAR é: mora no `seele-sessao` para o navegador

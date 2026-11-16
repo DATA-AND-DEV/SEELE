@@ -1,6 +1,6 @@
 // As funções da projeção que estes testes chamam sozinhas moram no
 // `seele_core::retrato` desde a fase 2 da Tarefa 2.2 da F4.
-use seele_core::retrato::{lines_of, tela_por_id, voice_rooms_of};
+use seele_core::retrato::{lines_of, minha_tela_de, tela_por_id, voice_rooms_of};
 #[test]
 fn a_chave_de_mensagem_nao_comeca_num_valor_fixo() {
     // Pendência 19, a metade do app. Aqui o contador é do processo, e era
@@ -2984,6 +2984,8 @@ fn um_pedido_recusado_nao_vira_memoria() {
 
 #[test]
 fn o_roster_redesenha_a_tela_so_quando_ha_tela() {
+    // A regra mora no `seele_core::dobra`, de onde o `fold` a usa.
+    use seele_core::dobra::a_tela_mudou;
     // §5.1: a contagem de espectadores é o N que divide o teto, e ela anda
     // quando alguém entra ou sai — sem nenhuma mensagem de tela chegar. Uma
     // casca que só redesenhasse em `ScreenShareStarted` escreveria

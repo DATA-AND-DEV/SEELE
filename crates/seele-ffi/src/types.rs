@@ -2215,6 +2215,50 @@ impl From<seele_core::recusa::Recusa> for ConnectionError {
     }
 }
 
+/// **O evento que o desktop e o navegador dobram igual**, na variante de mesmo
+/// nome e mesmos campos (`seele_core::dobra`). O `match` é exaustivo: um
+/// evento novo na dobra não compila sem a variante dele aqui, e o JSON dos
+/// dois é o mesmo (`dois_produtores_de_eventos.rs`).
+impl From<seele_core::dobra::Evento> for Event {
+    fn from(evento: seele_core::dobra::Evento) -> Self {
+        use seele_core::dobra::Evento;
+        match evento {
+            Evento::ModReply {
+                request,
+                part,
+                total,
+                payload,
+            } => Self::ModReply {
+                request,
+                part,
+                total,
+                payload,
+            },
+            Evento::ModAviso {
+                mod_id,
+                canal,
+                carga,
+            } => Self::ModAviso {
+                mod_id,
+                canal,
+                carga,
+            },
+            Evento::RosterChanged => Self::RosterChanged,
+            Evento::MessagesChanged => Self::MessagesChanged,
+            Evento::ChannelsChanged => Self::ChannelsChanged,
+            Evento::ServerChanged => Self::ServerChanged,
+            Evento::CargosChanged { marca } => Self::CargosChanged { marca },
+            Evento::PerfisChanged { marca } => Self::PerfisChanged { marca },
+            Evento::PerfilRecusado { motivo, campos } => Self::PerfilRecusado { motivo, campos },
+            Evento::BanidosChanged => Self::BanidosChanged,
+            Evento::TelemetryChanged => Self::TelemetryChanged,
+            Evento::NoticeRaised { notice } => Self::NoticeRaised { notice },
+            Evento::ScreenChanged => Self::ScreenChanged,
+            Evento::Ended { reason } => Self::Ended { reason },
+        }
+    }
+}
+
 // ------------------------------------------------------------ o túnel de jogo
 
 /// A porta em que o jogo de quem joga deve ligar (`127.0.0.1:porta`).

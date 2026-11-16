@@ -64,7 +64,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use seele_core::enlace::Enlace;
-use seele_core::retrato::{aviso_de, foto_da_sala, minha_tela_de, transmissoes_de};
+use seele_core::retrato::{aviso_de, foto_da_sala};
 use seele_core::{
     identity, ChannelId, ClientMessageId, FilePinStore, MediaChannel, MessageId, PersonId, Room,
     Signal, SignalBand, Ssrc, SyncInputs, Voice, VoiceRoomId,
@@ -5607,20 +5607,6 @@ fn evento_da_queda(
     }
 }
 
-/// Se o painel da tela precisa ser redesenhado.
-///
-/// Duas causas e não uma, e a segunda é o §5.1: a contagem de espectadores é um
-/// campo de [`TelaEmCurso`] e ela anda quando o **roster** anda, sem nenhuma
-/// mensagem de tela ter chegado. Sem ela, uma quinta pessoa entrando muda o que
-/// está saindo e a tela continua escrevendo o número de antes.
-///
-/// `ha_tela` é lido **depois** de a mensagem ser dobrada, e por isso uma
-/// transmissão que acabou de acabar ainda acende o evento: `changed.telas` é a
-/// primeira parcela e não depende dele.
-const fn a_tela_mudou(changed: seele_core::Changed, ha_tela: bool) -> bool {
-    changed.telas || (changed.roster && ha_tela)
-}
-
 /// Maps a wire refusal onto this crate's own.
 fn refusal_of(reason: seele_core::AttachmentRefusal) -> AttachmentRefusal {
     match reason {
@@ -7989,46 +7975,6 @@ fn remember_media(shared: &Arc<Shared>, media: MediaChannel, ssrc: Ssrc) {
     }
 }
 
-/// Dobra uma mensagem do servidor no `Room`, e leva junto o volume de quem
-/// trocou de nome. `None` com o cadeado do `Room` envenenado.
-///
-/// **A troca de nome muda a chave do volume** (M-4 da rodada 1 do lote I-b). O
-/// volume é por apelido, e é isso que o faz sobreviver à volta, quando a pessoa
-/// ganha outra sessão e outro `ssrc`. `PersonRenamed` traz o `PersonId` e o nome
-/// novo, e o nome de antes é o que o `Room` tem para o mesmo `PersonId` —
-/// lido antes de o `Room` aprender o novo.
-///
-/// O volume muda de chave **depois** de soltar o `Room`: a ordem dos cadeados
-/// é voz, volumes, `Room` (`VozDaSala::seguir_os_volumes`), e segurar o `Room`
-/// enquanto se pega os volumes a inverteria.
-fn dobrar_no_room<V>(
-    room: &Mutex<Room>,
-    voz: &VozDaSala<V>,
-    message: &seele_core::ServerMessage,
-) -> Option<seele_core::Changed> {
-    let (mudou, renomeada) = {
-        let mut room = room.lock().ok()?;
-        let renomeada = renomeacao(&room, message);
-        (room.apply(message), renomeada)
-    };
-    if let Some((antes, agora)) = renomeada {
-        voz.renomear_volume(&antes, &agora);
-    }
-    Some(mudou)
-}
-
-/// O nome de antes e o de agora de quem o servidor anunciou que trocou de nome.
-///
-/// `None` para qualquer outra mensagem, para uma pessoa que o `Room` não
-/// conhece, e para um nome que não mudou.
-fn renomeacao(room: &Room, message: &seele_core::ServerMessage) -> Option<(String, String)> {
-    let seele_core::ServerMessage::PersonRenamed { person, nickname } = message else {
-        return None;
-    };
-    let antes = &room.people.get(person)?.nickname;
-    (antes != nickname).then(|| (antes.clone(), nickname.clone()))
-}
-
 /// Folds a server message into the room and tells the shell what moved.
 /// Uma mensagem do servidor, dobrada no `Room` — menos a resposta a uma
 /// pergunta, que vai a quem perguntou.
@@ -8067,211 +8013,107 @@ fn receber(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
     fold(shared, message);
 }
 
-fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
-    if let seele_core::ServerMessage::ModReply {
-        request,
-        part,
-        total,
-        payload,
-    } = message
-    {
-        shared.notify(&Event::ModReply {
-            request: *request,
-            part: *part,
-            total: *total,
-            payload: payload.clone(),
-        });
-        return;
+/// Dobra uma mensagem do servidor no `Room`, pela mesma função da página
+/// (`seele_core::dobra::dobrar`), e leva junto o volume de quem trocou de
+/// nome. Devolve os efeitos, na ordem, para o [`fold`] aplicar o resto.
+///
+/// **A troca de nome muda a chave do volume** (M-4 da rodada 1 do lote I-b). O
+/// volume é por apelido, e é isso que o faz sobreviver à volta, quando a pessoa
+/// ganha outra sessão e outro `ssrc`. O nome de antes é o que o `Room` tinha
+/// para o mesmo `PersonId`, lido antes de ele aprender o novo
+/// ([`Efeito::Renomeou`](seele_core::dobra::Efeito::Renomeou)).
+///
+/// O volume muda de chave **depois** de soltar o `Room`: a ordem dos cadeados
+/// é voz, volumes, `Room` (`VozDaSala::seguir_os_volumes`), e segurar o `Room`
+/// enquanto se pega os volumes a inverteria.
+///
+/// Com o cadeado do `Room` envenenado, só a resposta e o aviso de um MOD saem:
+/// eles não são estado da sala.
+fn dobrar_no_room<V>(
+    room: &Mutex<Room>,
+    voz: &VozDaSala<V>,
+    message: &seele_core::ServerMessage,
+) -> Vec<seele_core::dobra::Efeito> {
+    use seele_core::dobra::{self, Efeito};
+    // A resposta e o aviso de um MOD não são estado da sala e nunca esperaram
+    // pelo cadeado dela: saem antes de ele ser pedido, como sempre saíram.
+    if let Some(evento) = dobra::evento_sem_sala(message) {
+        return vec![Efeito::Evento(evento)];
     }
-    // O aviso da metade de servidor de um MOD, pelo mesmo caminho da resposta
-    // de um pedido: a casca o entrega às janelas daquele MOD (rascunho da API
-    // 6, §7.3). O `Room` não o guarda — ele não é estado da sala.
-    if let seele_core::ServerMessage::ModAviso {
-        mod_id,
-        canal,
-        carga,
-    } = message
-    {
-        shared.notify(&Event::ModAviso {
-            mod_id: mod_id.clone(),
-            canal: canal.map(|canal| canal.0),
-            carga: carga.clone(),
-        });
-        return;
-    }
-    let Some(changed) = dobrar_no_room(&shared.room, &shared.voice, message) else {
-        return;
+    let efeitos = match room.lock() {
+        Ok(mut room) => dobra::dobrar(&mut room, message),
+        Err(_) => Vec::new(),
     };
+    for efeito in &efeitos {
+        if let Efeito::Renomeou { antes, agora } = efeito {
+            voz.renomear_volume(antes, agora);
+        }
+    }
+    efeitos
+}
 
-    // A malha do ADR 0036, ligada aqui e não dentro do `Room`.
-    //
-    // O `Room` é o que se sabe do **servidor**, e encolher o próprio microfone é
-    // decisão do lado do áudio; ele não conhece o `Voice` e não deveria. Este é
-    // o único lugar que segura os dois.
-    //
-    // Um servidor v1 nunca manda este quadro, e então nada disto acontece: a
-    // faixa fica onde nasceu, que é o teto, e o comportamento é o de antes.
-    if let seele_core::ServerMessage::UplinkLoss { fraction } = message {
-        if let Ok(voice) = shared.voice.lock() {
-            if let Some(voice) = voice.as_ref() {
-                if let Some(bps) = voice.observar_perda(*fraction, std::time::Instant::now()) {
-                    // Registrado só quando **muda**, que é o que a malha
-                    // devolve. Uma linha por medida seriam sessenta por minuto
-                    // por sessão, dizendo quase sempre a mesma coisa.
-                    tracing::info!(
-                        bps,
-                        perda = fraction,
-                        "a faixa de bitrate mudou por perda de subida"
-                    );
+/// **A dobra da sessão viva**: a mensagem no `Room` ([`dobrar_no_room`]), e
+/// cada efeito que volta aplicado aqui, na ordem em que veio. O que é só do
+/// desktop mora aqui: a malha da perda de subida, as escolhas de tela da
+/// `Connection` e os contadores atômicos do `Snapshot`. O `Room` já foi solto
+/// quando o primeiro efeito é aplicado: os ouvintes podem voltar à
+/// `Connection`.
+fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
+    use seele_core::dobra::{Contador, Efeito};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    for efeito in dobrar_no_room(&shared.room, &shared.voice, message) {
+        match efeito {
+            // Já aplicado por `dobrar_no_room`, antes de qualquer outro.
+            Efeito::Renomeou { .. } => {}
+            // A malha do ADR 0036, ligada aqui e não dentro do `Room`: encolher
+            // o próprio microfone é decisão do lado do áudio, e este é o único
+            // lugar que segura os dois. Um servidor v1 nunca manda este quadro.
+            Efeito::PerdeuNaSubida { fracao } => {
+                if let Ok(voice) = shared.voice.lock() {
+                    if let Some(voice) = voice.as_ref() {
+                        if let Some(bps) = voice.observar_perda(fracao, std::time::Instant::now()) {
+                            // Registrado só quando **muda**, que é o que a
+                            // malha devolve: uma linha por medida seriam
+                            // sessenta por minuto por sessão.
+                            tracing::info!(
+                                bps,
+                                perda = fracao,
+                                "a faixa de bitrate mudou por perda de subida"
+                            );
+                        }
+                    }
                 }
             }
+            // Cada revisão sobe **antes** do aviso que a faz reler: uma casca
+            // que reage ao evento leria o número velho e concluiria que não há
+            // nada novo para buscar. A dos retratos das pessoas sobe com o
+            // `PersonIconChanged`, que marca o roster e não o servidor.
+            Efeito::Sobe(contador) => {
+                let revisao = match contador {
+                    Contador::ForaDoAr => &shared.fora_do_ar_revision,
+                    Contador::RetratosDasPessoas => &shared.person_icons_revision,
+                    Contador::Conversa => &shared.messages_revision,
+                    Contador::RetratoDoServidor => &shared.icon_revision,
+                };
+                revisao.fetch_add(1, Relaxed);
+            }
+            Efeito::TelasAndaram { a_propria_saiu } => {
+                // O que foi pedido morre com a transmissão desta pessoa. Sem
+                // isto, a próxima vez que ela compartilhasse mostraria o que
+                // está saindo agora ao lado de um teto escolhido noutra ocasião.
+                if a_propria_saiu {
+                    shared.gravar_pedido_da_tela(None);
+                    shared.esquecer_a_parada_da_tela();
+                    // E o codificador com ele: o nome é o daquela transmissão.
+                    shared.gravar_codificador_da_tela(None);
+                }
+                // E a escolha de assistir é esquecida quando a tela escolhida
+                // sai do ar (ADR 0054).
+                shared.esquecer_tela_que_saiu();
+            }
+            Efeito::Evento(evento) => shared.notify(&Event::from(evento)),
         }
-    }
-
-    // **Antes do `RosterChanged`**, pelo motivo da revisão dos retratos logo
-    // abaixo: a casca relê o FORA DO AR pelo número quando o evento chega, e um
-    // número que sobe depois do aviso é um número que ela pode ler velho.
-    if changed.membros {
-        shared
-            .fora_do_ar_revision
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    if changed.roster {
-        // **A revisão dos retratos sobe aqui, e não no ramo do servidor.**
-        //
-        // Ela nasceu ao lado da revisão do retrato **do servidor**, por
-        // semelhança — as duas fazem a mesma coisa pelo mesmo motivo. Mas o
-        // `ServerIconChanged` marca `changed.server` e o `PersonIconChanged`
-        // marca `changed.roster`: são partes diferentes do estado, e o ramo em
-        // que a subida morava nunca rodava para ela.
-        //
-        // O efeito era completo e silencioso. A revisão ficava parada, o cache
-        // de retratos da casca nunca invalidava, e **nenhuma** superfície
-        // mudava: nem o bloco do operador, nem a grade da chamada, nem a
-        // mensagem, e nem para as outras pessoas — o cliente delas tinha o
-        // mesmo ramo morto. Só a prévia do próprio diálogo acompanhava, porque
-        // ela lê o arquivo desta máquina e não passa por aqui.
-        //
-        // Antes do aviso, como a do servidor e pelo mesmo motivo: uma casca que
-        // reage ao evento leria o número velho e concluiria que não há imagem
-        // nova para buscar.
-        if matches!(message, seele_core::ServerMessage::PersonIconChanged { .. }) {
-            shared
-                .person_icons_revision
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        shared.notify(&Event::RosterChanged);
-    }
-    if changed.messages {
-        shared.messages_changed();
-    }
-    if changed.channels {
-        shared.notify(&Event::ChannelsChanged);
-    }
-    if changed.server {
-        // A revisão sobe **antes** do aviso, como em `messages_changed` e pelo
-        // mesmo motivo: uma casca que reage ao evento leria o número velho e
-        // concluiria que não há imagem nova para buscar.
-        //
-        // Só quando foi a imagem que mudou. Um nome novo já viaja inteiro no
-        // `Snapshot`, e mexer no número faria toda casca rebuscar 8 KiB por
-        // causa de uma string que ela acabou de receber.
-        if matches!(message, seele_core::ServerMessage::ServerIconChanged { .. }) {
-            shared
-                .icon_revision
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        // E o das pessoas, pela mesma razão e com a mesma ordem: antes do aviso.
-        shared.notify(&Event::ServerChanged);
-    }
-    // **Os cargos desta sessão** (ADR 0064): o evento leva a marca nova, que o
-    // `Room` já subiu ao dobrar a mensagem — é por ela, e não por um laço de
-    // leituras, que a camada de cargos sabe quando reler `cargos_na_tela`.
-    if changed.cargos {
-        let marca = shared.room.lock().map_or(0, |room| room.cargos.marca());
-        shared.notify(&Event::CargosChanged { marca });
-    }
-    // **Os perfis públicos** (0.19, protocolo 12): a marca já subiu no `Room`,
-    // antes do aviso, e vai no evento — a casca relê `Connection::perfis` por
-    // ela. As recusas saem uma a uma, da mais antiga à mais nova, e a fila fica
-    // vazia (duas recusas no ar não se apagam).
-    if changed.perfis {
-        let marca = shared.room.lock().map_or(0, |room| room.perfis_marca);
-        shared.notify(&Event::PerfisChanged { marca });
-    }
-    if changed.recusa_de_perfil {
-        let recusas = shared
-            .room
-            .lock()
-            .map(|mut room| std::mem::take(&mut room.recusas_de_perfil))
-            .unwrap_or_default();
-        for recusa in recusas {
-            shared.notify(&Event::PerfilRecusado {
-                motivo: recusa.motivo,
-                campos: recusa.campos,
-            });
-        }
-    }
-    if changed.banidos {
-        shared.notify(&Event::BanidosChanged);
-    }
-    if changed.telemetry {
-        shared.notify(&Event::TelemetryChanged);
-    }
-    if changed.notice {
-        let notice = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| room.notice.as_ref().map(aviso_de));
-        if let Some(notice) = notice {
-            shared.notify(&Event::NoticeRaised { notice });
-        }
-    }
-    // Lido do `Room` de novo, e depois da dobra: o que decide entre «acendeu» e
-    // «não acendeu» quando só o roster andou é se há transmissão **agora**.
-    if changed.telas || changed.roster {
-        // **A própria**, por identidade, e não «a da sala». Ver o ADR 0054: a
-        // pergunta desta linha é sobre a transmissão desta pessoa, e pegar a
-        // primeira da sala respondia com a de outra.
-        let minha = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| minha_tela_de(&room, None));
-        let ha_transmissao = shared
-            .room
-            .lock()
-            .ok()
-            .is_some_and(|room| !transmissoes_de(&room, None).is_empty());
-        // O que foi pedido morre com a transmissão. Sem esta linha, a próxima
-        // vez que esta pessoa compartilhasse mostraria o que está saindo agora
-        // ao lado de um teto que ela escolheu noutra ocasião — dois números
-        // lado a lado, o da direita mentindo, e nada na tela dizendo qual.
-        if minha.is_none() {
-            shared.gravar_pedido_da_tela(None);
-            shared.esquecer_a_parada_da_tela();
-            // E o codificador com ele: o nome é o daquela transmissão.
-            shared.gravar_codificador_da_tela(None);
-        }
-        // **E a escolha de assistir é esquecida quando a tela escolhida sai do
-        // ar.** ADR 0054: sem isto, a escolha ficaria apontando para uma
-        // transmissão que já não existe, e a próxima a começar com o mesmo
-        // `ScreenId` seria recusada por uma decisão sobre outra tela.
-        shared.esquecer_tela_que_saiu();
-        if a_tela_mudou(changed, ha_transmissao) {
-            shared.notify(&Event::ScreenChanged);
-        }
-    }
-    if changed.ended {
-        let reason = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| room.ended)
-            .map_or(EndReason::LinkLost, |end| end.reason.into());
-        shared.notify(&Event::Ended { reason });
     }
 }
 

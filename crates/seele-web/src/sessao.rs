@@ -17,9 +17,9 @@ use std::collections::BTreeMap;
 
 use seele_proto::control::{decode_da_lista, Lido, ServerMessage};
 use seele_proto::ids::ScreenId;
+use seele_sessao::dobra::{self, Contador, Efeito};
 use seele_sessao::retrato::{
-    assistida_no_retrato, aviso_de, foto_da_sala, minha_tela_de, transmissoes_de, EndReason,
-    LimitesDeTela, RetratoDaSala, TelaLigada,
+    assistida_no_retrato, foto_da_sala, LimitesDeTela, RetratoDaSala, TelaLigada,
 };
 use seele_sessao::state::Room;
 use seele_sessao::SessionInfo;
@@ -44,6 +44,17 @@ pub struct Contados {
 }
 
 impl Contados {
+    /// Sobe o número que a dobra mandou subir.
+    pub fn subir(&mut self, contador: Contador) {
+        let numero = match contador {
+            Contador::RetratoDoServidor => &mut self.icon_revision,
+            Contador::RetratosDasPessoas => &mut self.person_icons_revision,
+            Contador::Conversa => &mut self.messages_revision,
+            Contador::ForaDoAr => &mut self.fora_do_ar_revision,
+        };
+        *numero += 1;
+    }
+
     /// Os quatro, com os nomes de campo do `Snapshot`.
     #[must_use]
     pub fn em_json(&self) -> Value {
@@ -168,135 +179,49 @@ impl Sessao {
     }
 
     /// **Uma mensagem do servidor, dobrada, e os eventos que a casca recebe**,
-    /// no JSON do `seele_ffi::Event`: o mesmo `fold` da FFI, flag por flag, com
-    /// os contadores subindo antes do aviso (a casca relê o número quando o
-    /// evento chega).
+    /// no JSON do `seele_ffi::Event`: a mesma função do `fold` da FFI
+    /// (`seele_sessao::dobra::dobrar`), com os contadores subindo antes do
+    /// aviso (a casca relê o número quando o evento chega), e cada evento
+    /// serializado como veio. O que é desta ponta fica aqui: o volume
+    /// escolhido de quem trocou de nome, as escolhas de tela e as recusas de
+    /// transferência, drenadas no fim.
     ///
     /// O `ModReply` e o `ModAviso` não são estado da sala: vão direto à casca,
     /// sem passar pelo `Room`, como na FFI.
     pub fn dobrar_com_eventos(&mut self, mensagem: &ServerMessage) -> Vec<Value> {
-        match mensagem {
-            ServerMessage::ModReply {
-                request,
-                part,
-                total,
-                payload,
-            } => {
-                let mut eventos = vec![json!({ "ModReply": {
-                    "request": request, "part": part, "total": total, "payload": payload,
-                } })];
-                eventos.extend(self.transferencias());
-                return eventos;
-            }
-            ServerMessage::ModAviso {
-                mod_id,
-                canal,
-                carga,
-            } => {
-                let mut eventos = vec![json!({ "ModAviso": {
-                    "mod_id": mod_id, "canal": canal.map(|canal| canal.0), "carga": carga,
-                } })];
-                eventos.extend(self.transferencias());
-                return eventos;
-            }
-            _ => {}
-        }
-        // O volume escolhido segue quem trocou de nome, como no `dobrar_no_room`
-        // da FFI: o nome de antes é lido antes de o `Room` o trocar.
-        if let ServerMessage::PersonRenamed { person, nickname } = mensagem {
-            if let Some(antes) = self
-                .room
-                .people
-                .get(person)
-                .map(|pessoa| pessoa.nickname.clone())
-            {
-                if antes != *nickname {
-                    self.renomear_volume(&antes, nickname);
+        let mut eventos = Vec::new();
+        for efeito in dobra::dobrar(&mut self.room, mensagem) {
+            match efeito {
+                // O volume escolhido segue quem trocou de nome, como no
+                // `dobrar_no_room` da FFI.
+                Efeito::Renomeou { antes, agora } => self.renomear_volume(&antes, &agora),
+                // A malha do ADR 0036 é do áudio do app: a página não encolhe
+                // o próprio microfone pela perda que o servidor contou.
+                Efeito::PerdeuNaSubida { .. } => {}
+                Efeito::Sobe(contador) => self.contados.subir(contador),
+                Efeito::TelasAndaram { a_propria_saiu } => {
+                    // As duas escolhas desta ponta seguem a sala, como as da
+                    // FFI: o teto pedido some com a transmissão própria, e a
+                    // tela escolhida, com a transmissão dela.
+                    if a_propria_saiu {
+                        self.pedido = None;
+                    }
+                    if self
+                        .escolha
+                        .tela()
+                        .is_some_and(|escolhida| !self.room.telas.contains_key(&escolhida))
+                    {
+                        self.escolha = EscolhaDeTela::NinguemEscolheu;
+                    }
+                    // E a que o servidor ligou também morre com a transmissão.
+                    self.tela_ligada.esquecer_se_saiu(&self.room);
+                }
+                // Serializar o evento não falha (nenhum mapa de chave não
+                // textual, nenhum número fora do JSON); o `Null` só fecha o tipo.
+                Efeito::Evento(evento) => {
+                    eventos.push(serde_json::to_value(evento).unwrap_or(Value::Null));
                 }
             }
-        }
-        let mudou = self.room.apply(mensagem);
-        let mut eventos = Vec::new();
-        if mudou.membros {
-            self.contados.fora_do_ar_revision += 1;
-        }
-        if mudou.roster {
-            if matches!(mensagem, ServerMessage::PersonIconChanged { .. }) {
-                self.contados.person_icons_revision += 1;
-            }
-            eventos.push(json!("RosterChanged"));
-        }
-        if mudou.messages {
-            self.a_conversa_mudou(&mut eventos);
-        }
-        if mudou.channels {
-            eventos.push(json!("ChannelsChanged"));
-        }
-        if mudou.server {
-            if matches!(mensagem, ServerMessage::ServerIconChanged { .. }) {
-                self.contados.icon_revision += 1;
-            }
-            eventos.push(json!("ServerChanged"));
-        }
-        // **Os cargos desta sessão** (ADR 0064), na ordem da FFI: depois do
-        // `ServerChanged` e antes do `TelemetryChanged`, com a marca que o
-        // `Room` já subiu ao dobrar a mensagem (o `cargos_revision` do retrato).
-        if mudou.cargos {
-            eventos.push(json!({ "CargosChanged": { "marca": self.room.cargos.marca() } }));
-        }
-        // **Os perfis públicos** (0.19, protocolo 12), na ordem da FFI: a marca
-        // já subiu no `Room`, e as recusas saem uma a uma, da mais antiga à mais
-        // nova, esvaziando a fila.
-        if mudou.perfis {
-            eventos.push(json!({ "PerfisChanged": { "marca": self.room.perfis_marca } }));
-        }
-        if mudou.recusa_de_perfil {
-            for recusa in std::mem::take(&mut self.room.recusas_de_perfil) {
-                eventos.push(json!({ "PerfilRecusado": {
-                    "motivo": recusa.motivo, "campos": recusa.campos,
-                } }));
-            }
-        }
-        // A lista de banidos (protocolo 13), na ordem da FFI.
-        if mudou.banidos {
-            eventos.push(json!("BanidosChanged"));
-        }
-        if mudou.telemetry {
-            eventos.push(json!("TelemetryChanged"));
-        }
-        if mudou.notice {
-            if let Some(notice) = self.room.notice.as_ref() {
-                eventos.push(json!({ "NoticeRaised": { "notice": aviso_de(notice) } }));
-            }
-        }
-        if mudou.telas || mudou.roster {
-            // As duas escolhas desta ponta seguem a sala, como as da FFI: o teto
-            // pedido some com a transmissão própria, e a tela escolhida, com a
-            // transmissão dela.
-            if minha_tela_de(&self.room, None).is_none() {
-                self.pedido = None;
-            }
-            if self
-                .escolha
-                .tela()
-                .is_some_and(|escolhida| !self.room.telas.contains_key(&escolhida))
-            {
-                self.escolha = EscolhaDeTela::NinguemEscolheu;
-            }
-            // E a que o servidor ligou também morre com a transmissão.
-            self.tela_ligada.esquecer_se_saiu(&self.room);
-            let ha_transmissao = !transmissoes_de(&self.room, None).is_empty();
-            if mudou.telas || (mudou.roster && ha_transmissao) {
-                eventos.push(json!("ScreenChanged"));
-            }
-        }
-        if mudou.ended {
-            let motivo = self
-                .room
-                .ended
-                .as_ref()
-                .map_or(EndReason::LinkLost, |fim| fim.reason.into());
-            eventos.push(json!({ "Ended": { "reason": motivo } }));
         }
         eventos.extend(self.transferencias());
         eventos

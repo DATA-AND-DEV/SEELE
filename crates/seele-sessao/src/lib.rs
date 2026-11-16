@@ -44,6 +44,7 @@ pub mod cargos;
 pub mod catalogo;
 pub mod confere_codigo;
 pub mod despedida;
+pub mod dobra;
 pub mod entrada;
 pub mod escolhidos;
 pub mod mencao;
