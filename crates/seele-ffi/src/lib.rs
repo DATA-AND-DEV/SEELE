@@ -2338,10 +2338,9 @@ impl Connection {
                 teto = seele_core::MAX_NICKNAME_LEN,
                 "o apelido passa do teto do fio, em bytes: o Hello não o leva, e a conexão não abre"
             );
-            return Err(ConnectionError::ApelidoGrandeDemais {
-                limite_bytes: seele_core::MAX_NICKNAME_LEN as u64,
-            }
-            .into());
+            return Err(
+                ConnectionError::from(seele_core::recusa::Recusa::apelido_grande_demais()).into(),
+            );
         }
         // **Um código, e não um endereço** (tarefa 30 da F7): não há o que
         // resolver, e quem diz onde a sala mora é o ponto de encontro. Cada
@@ -9451,33 +9450,23 @@ fn caiu_com_motivo(mensagem: &seele_core::ServerMessage) -> Option<Event> {
 /// A relabel and nothing more: the core already decided *what* went wrong, and
 /// it decided it from typed causes rather than from the text of somebody else's
 /// error message.
+///
+/// **O que veio do servidor** (a despedida, o carimbo de outra linha, o anúncio
+/// de MODs, a resposta fora de hora) e a conferência do código viram a
+/// [`seele_core::recusa::Recusa`] que o navegador monta pelas mesmas funções
+/// (`seele_web::ligacao`); o que é só do desktop — o transporte, o TLS, o
+/// ponto de encontro, o cancelamento — fica aqui.
 fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError {
+    use seele_core::recusa::Recusa;
     match error {
         seele_core::ConnectError::LocalEndpoint | seele_core::ConnectError::Unreachable => {
             ConnectionError::Unreachable
         }
+        // O TLS recusado não é do protocolo, e a casca o lê igual à violação.
         seele_core::ConnectError::TlsRefused | seele_core::ConnectError::ProtocolViolation => {
-            ConnectionError::Refused {
-                reason: EndReason::Incompatible,
-            }
+            Recusa::violacao().into()
         }
-        seele_core::ConnectError::OutraLinha { numero } => {
-            // **A relação, e não só o nome.** A versão só vai quando é uma que
-            // o launcher abre, uma de antes desta build; acima dela, a tabela
-            // diria «1» de um servidor que não é uma 1.x (ver o campo).
-            let linha = seele_core::linha_de(*numero);
-            ConnectionError::OutraLinha {
-                numero: *numero,
-                // Na 0.17 a linha 1 (o 9) também é anterior: é a que o
-                // launcher abre ao lado (`Linha::e_anterior`, versao.md).
-                servidor: if linha.is_some_and(|linha| linha.e_anterior()) {
-                    seele_core::linha_do_protocolo(*numero).map(str::to_owned)
-                } else {
-                    None
-                },
-                mais_nova: matches!(linha, Some(seele_core::Linha::Posterior { .. })),
-            }
-        }
+        seele_core::ConnectError::OutraLinha { numero } => Recusa::outra_linha(*numero).into(),
         seele_core::ConnectError::PinChanged { pinned, offered } => ConnectionError::PinChanged {
             pinned: pinned.clone(),
             offered: offered.clone(),
@@ -9488,25 +9477,7 @@ fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError
                 offered: offered.clone(),
             }
         }
-        seele_core::ConnectError::CodigoNaoConfere(falha) => match falha {
-            seele_core::confere_codigo::FalhaDoCodigo::NaoEhChaveDePessoa { esperado } => {
-                ConnectionError::CodigoNaoBate {
-                    esperado: esperado.to_string(),
-                    veio: None,
-                }
-            }
-            seele_core::confere_codigo::FalhaDoCodigo::CodigoNaoBate { esperado, veio } => {
-                ConnectionError::CodigoNaoBate {
-                    esperado: esperado.to_string(),
-                    veio: Some(veio.to_string()),
-                }
-            }
-            seele_core::confere_codigo::FalhaDoCodigo::SePassouPor { codigo } => {
-                ConnectionError::SePassouPorCodigo {
-                    codigo: codigo.to_string(),
-                }
-            }
-        },
+        seele_core::ConnectError::CodigoNaoConfere(falha) => Recusa::do_codigo(falha).into(),
         seele_core::ConnectError::NaoLocalizou(falha) => ConnectionError::NaoLocalizou {
             motivo: (*falha).into(),
         },
@@ -9521,29 +9492,12 @@ fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError
             mods,
             conjunto,
             plataformas,
-        } => ConnectionError::ModsNaoAceitos {
-            mods: mods
-                .iter()
-                .cloned()
-                .map(|anunciado| {
-                    // A marca vem do quadro que o servidor 12 manda antes do
-                    // anúncio, juntada pelo hash; sem o quadro (servidor 11) ou
-                    // sem o hash nele, o campo fica ausente.
-                    let plataformas = plataformas
-                        .as_deref()
-                        .and_then(|lista| lista.iter().find(|p| p.hash == anunciado.hash));
-                    crate::types::ModExigido::from(anunciado).com_plataformas(plataformas)
-                })
-                .collect(),
-            conjunto: conjunto.clone(),
-        },
+        } => Recusa::mods_nao_aceitos(mods, conjunto, plataformas.as_deref()).into(),
         seele_core::ConnectError::HandshakeTimeout => ConnectionError::HandshakeTimeout,
         seele_core::ConnectError::SemResposta => ConnectionError::SemResposta,
         seele_core::ConnectError::NatNaoAbriu => ConnectionError::NatNaoAbriu,
         seele_core::ConnectError::LinhaLegada => ConnectionError::LinhaLegada,
-        seele_core::ConnectError::Refused { reason } => ConnectionError::Refused {
-            reason: (*reason).into(),
-        },
+        seele_core::ConnectError::Refused { reason } => Recusa::do_servidor(*reason).into(),
     }
 }
 

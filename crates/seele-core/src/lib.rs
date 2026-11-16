@@ -67,6 +67,9 @@ pub use seele_sessao::perfil;
 /// medida, o aperto, a espera da recusa e a folga do toque), de onde a FFI os
 /// lê: ela não vê o `seele-sessao`.
 pub use seele_sessao::prazos;
+/// A recusa de uma entrada como a casca a lê, e o `ModExigido` dela, de onde
+/// a FFI a lê: o navegador monta a mesma, pelas mesmas funções.
+pub use seele_sessao::recusa;
 /// A redução de uma imagem de MOD ao uso, com a feature `reducao`.
 #[cfg(feature = "reducao")]
 pub use seele_sessao::reducao;

@@ -3,11 +3,16 @@
 //! Tarefa 2.6 da F4.
 //!
 //! A casca diz uma frase por recusa (`frases.js`), lendo o JSON do
-//! `ConnectionError`. Se o navegador montasse o JSON por conta própria, uma
-//! variante nova, um campo renomeado ou uma regra do `OutraLinha` trocada
-//! dariam ao celular a frase errada — ou nenhuma — sem que nada reprovasse.
-//! Aqui a ligação do navegador recebe, pelo fio, o que faria o desktop
-//! recusar, e os dois JSONs têm de ser o mesmo.
+//! `ConnectionError`. O JSON de cada recusa mora num lugar só desde o pacote 2
+//! da unificação (`seele_sessao::recusa`, com os literais fixados nos testes
+//! de lá): os dois lados montam a mesma `Recusa` pelas mesmas funções.
+//!
+//! O que fica para conferir aqui é o que cada lado ainda decide por conta
+//! própria: **em que etapa do aperto** a ligação do navegador recusa, e com
+//! qual recusa, contra o `ConnectError` que o núcleo do desktop daria no mesmo
+//! ponto; e a conversão da FFI (`From<Recusa> for ConnectionError`), que não
+//! pode renomear um campo no caminho. A ligação do navegador recebe, pelo fio,
+//! o que faria o desktop recusar, e os dois JSONs têm de ser o mesmo.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use seele_core::ConnectError;

@@ -26,7 +26,9 @@
 //! ADR 0068), que o desktop e o navegador faziam cada um com uma cópia da
 //! conta: os dois chamam a mesma função, com o Ed25519 deles. E o que um
 //! texto colado é (`entrada`), que a página relia em JavaScript, e os prazos
-//! que a página copiava à mão (`prazos`).
+//! que a página copiava à mão (`prazos`). E a recusa de uma entrada como a
+//! casca a lê (`recusa`), que a FFI traduzia por uma regra e a página montava
+//! à mão num JSON igual.
 
 #![cfg_attr(
     test,
@@ -52,6 +54,7 @@ pub mod nome_do_anexo;
 pub mod perfil;
 pub mod prazos;
 pub mod preview;
+pub mod recusa;
 #[cfg(feature = "reducao")]
 pub mod reducao;
 pub mod retrato;

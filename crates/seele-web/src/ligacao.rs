@@ -35,22 +35,21 @@
 //! bytes de apresentação. Uma chave que não bate acaba a entrada
 //! sem que nada do que a página diria chegue a quem atendeu.
 //!
-//! Uma recusa sai no JSON do `seele_ffi::ConnectionError`, com as mesmas
-//! regras do `classify_connect_failure` da FFI: a casca diz a mesma frase nas
-//! duas, e a conformidade (`dois_produtores_de_recusa.rs`) confere.
+//! Uma recusa é a `seele_sessao::recusa::Recusa`, montada pelas mesmas funções
+//! que o `classify_connect_failure` da FFI chama, e sai no mesmo JSON do
+//! `seele_ffi::ConnectionError`: a casca diz a mesma frase nas duas. O que
+//! fica aqui é **quando** recusar (a etapa do aperto), e a conformidade
+//! (`dois_produtores_de_recusa.rs`) confere que é a mesma do desktop.
 
 use seele_proto::codigo::Codigo;
 use seele_proto::control::{
     decode, decode_da_lista, encode_em, ClientMessage, ControlError, Lido, ServerMessage,
     MAX_NICKNAME_LEN, NONCE_LEN,
 };
-use seele_proto::mods::{ModAnunciado, Plataforma, PlataformasDoMod};
+use seele_proto::mods::PlataformasDoMod;
 use seele_proto::quadro::{enquadrar, Desenquadrador};
-use seele_proto::version::{
-    confere_o_carimbo, linha_de, linha_do_protocolo, Linha, FAIXA, VERSAO_MINIMA,
-};
-use seele_sessao::confere_codigo::FalhaDoCodigo;
-use seele_sessao::retrato::EndReason;
+use seele_proto::version::{confere_o_carimbo, FAIXA, VERSAO_MINIMA};
+use seele_sessao::recusa::Recusa;
 use seele_sessao::SessionInfo;
 use serde_json::{json, Value};
 
@@ -351,7 +350,7 @@ impl Ligacao {
     /// saiu.
     pub fn abrir(pedido: Pedido) -> Result<Self, Value> {
         if pedido.apelido.len() > MAX_NICKNAME_LEN {
-            return Err(json!({ "ApelidoGrandeDemais": { "limite_bytes": MAX_NICKNAME_LEN } }));
+            return Err(em_json(&Recusa::apelido_grande_demais()));
         }
         let mut ligacao = Self {
             etapa: Etapa::Desafio,
@@ -426,11 +425,11 @@ impl Ligacao {
             Etapa::Apresentacao(pedido) => pedido,
             outra => {
                 self.etapa = outra;
-                return Err(json!("Unreachable"));
+                return Err(em_json(&Recusa::Unreachable));
             }
         };
         let Some(esperado) = pedido.codigo else {
-            return Err(json!("Unreachable"));
+            return Err(em_json(&Recusa::Unreachable));
         };
         // A conta é a do desktop, a mesma função (`seele_sessao::confere_codigo`);
         // aqui só o Ed25519 que ela pede e o JSON da recusa. O pino da página é
@@ -444,19 +443,7 @@ impl Ligacao {
             impressao_dtls,
             assinatura_confere,
         )
-        .map_err(|falha| match falha {
-            FalhaDoCodigo::NaoEhChaveDePessoa { esperado } => json!({ "CodigoNaoBate": {
-                "esperado": esperado.to_string(),
-                "veio": null,
-            } }),
-            FalhaDoCodigo::CodigoNaoBate { esperado, veio } => json!({ "CodigoNaoBate": {
-                "esperado": esperado.to_string(),
-                "veio": veio.to_string(),
-            } }),
-            FalhaDoCodigo::SePassouPor { codigo } => {
-                json!({ "SePassouPorCodigo": { "codigo": codigo.to_string() } })
-            }
-        })?;
+        .map_err(|falha| em_json(&Recusa::do_codigo(&falha)))?;
         // A impressão que a prova amarra é a da chave da sala, como no desktop
         // (`conferir_quem_atendeu`): a sala confere pela dela, e não pelo DTLS
         // efêmero.
@@ -476,7 +463,7 @@ impl Ligacao {
             join_secret: pedido.convite,
             material_e2ee: None,
         })
-        .map_err(|_| json!("Unreachable"))
+        .map_err(|_| em_json(&Recusa::Unreachable))
     }
 
     /// **O enlace caiu, e a página vai tentar voltar**: a sessão fica guardada
@@ -641,7 +628,7 @@ impl Ligacao {
             proof: assinatura.to_vec(),
         };
         if self.escrever(&resposta).is_err() {
-            return self.recusar(json!("Unreachable"));
+            return self.recusar(Recusa::Unreachable);
         }
         self.etapa = Etapa::Resposta;
         // Uma conexão nova (ou a volta): nada do que a anterior disse vale.
@@ -712,7 +699,7 @@ impl Ligacao {
             | Etapa::Assinando
             | Etapa::Resposta
             | Etapa::Anuncio
-            | Etapa::Tocando => self.recusar(json!("Unreachable")),
+            | Etapa::Tocando => self.recusar(Recusa::Unreachable),
         }
     }
 
@@ -739,29 +726,29 @@ impl Ligacao {
         match std::mem::replace(&mut self.etapa, Etapa::Fim) {
             // Quem atendeu falou antes de ser conferido: a página nem disse
             // `Hello`, e não há o que responder a isto.
-            Etapa::Apresentacao(_) => self.recusar(classificar_protocolo()),
+            Etapa::Apresentacao(_) => self.recusar(Recusa::violacao()),
             Etapa::Desafio => self.desafio(quadro),
             Etapa::Assinando => {
                 // O servidor não fala antes da prova: o desktop nem leria.
-                self.recusar(classificar_protocolo())
+                self.recusar(Recusa::violacao())
             }
             Etapa::Tocando => match decode::<ServerMessage>(quadro) {
                 Ok(
                     resposta
                     @ (ServerMessage::Session { .. } | ServerMessage::Disconnecting { .. }),
                 ) => self.resposta(resposta),
-                _ => self.recusar(classificar_protocolo()),
+                _ => self.recusar(Recusa::violacao()),
             },
             Etapa::Resposta => match decode::<ServerMessage>(quadro) {
                 Ok(resposta) => self.resposta(resposta),
-                Err(_) => self.recusar(json!("Unreachable")),
+                Err(_) => self.recusar(Recusa::Unreachable),
             },
             // Depois das plataformas só o anúncio é legítimo: a sessão sem ele, ou
             // uma segunda lista, é violação — o desktop faz o mesmo.
             Etapa::Anuncio => match decode::<ServerMessage>(quadro) {
                 Ok(anuncio @ ServerMessage::ModsExigidos { .. }) => self.resposta(anuncio),
-                Ok(_) => self.recusar(classificar_protocolo()),
-                Err(_) => self.recusar(json!("Unreachable")),
+                Ok(_) => self.recusar(Recusa::violacao()),
+                Err(_) => self.recusar(Recusa::Unreachable),
             },
             Etapa::Dentro(mut sessao) => {
                 let mut buraco = None;
@@ -852,17 +839,17 @@ impl Ligacao {
     /// A primeira resposta: o carimbo antes do `decode`, e o desafio.
     fn desafio(&mut self, quadro: &[u8]) -> Vec<Passo> {
         let Some(&numero) = quadro.first() else {
-            return self.recusar(json!("Unreachable"));
+            return self.recusar(Recusa::Unreachable);
         };
         match confere_o_carimbo(numero) {
             Ok(carimbo) => self.carimbo = carimbo,
-            Err(_) => return self.recusar(outra_linha(numero)),
+            Err(_) => return self.recusar(Recusa::outra_linha(numero)),
         }
         match decode::<ServerMessage>(quadro) {
             Ok(ServerMessage::Challenge { nonce }) => {
                 // O nonce tem exatamente 32 bytes, ou o cliente não assina.
                 let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce.as_slice()) else {
-                    return self.recusar(classificar_protocolo());
+                    return self.recusar(Recusa::violacao());
                 };
                 self.etapa = Etapa::Assinando;
                 // A prova D5 (contrato da 0.17): presa à impressão do servidor
@@ -875,9 +862,11 @@ impl Ligacao {
                     &nonce,
                 ))]
             }
-            Ok(ServerMessage::Disconnecting { reason }) => self.recusar(recusada(reason.into())),
-            Ok(_) => self.recusar(classificar_protocolo()),
-            Err(_) => self.recusar(json!("Unreachable")),
+            Ok(ServerMessage::Disconnecting { reason }) => {
+                self.recusar(Recusa::do_servidor(reason))
+            }
+            Ok(_) => self.recusar(Recusa::violacao()),
+            Err(_) => self.recusar(Recusa::Unreachable),
         }
     }
 
@@ -904,7 +893,7 @@ impl Ligacao {
                         })
                         .is_err()
                     {
-                        return self.recusar(json!("Unreachable"));
+                        return self.recusar(Recusa::Unreachable);
                     }
                     // Aceito uma vez: um segundo anúncio na mesma ligação não
                     // se aceita sozinho.
@@ -915,7 +904,7 @@ impl Ligacao {
                     // **Recusa explícita, e não sumir**: quem hospeda distingue
                     // «leu e não quis» de «a conexão caiu».
                     let _ = self.escrever(&ClientMessage::RecusarMods);
-                    self.recusar(mods_nao_aceitos(
+                    self.recusar(Recusa::mods_nao_aceitos(
                         &mods,
                         &conjunto,
                         self.plataformas.as_deref(),
@@ -953,19 +942,19 @@ impl Ligacao {
                 self.etapa = Etapa::Dentro(Box::new(Sessao::adotar(&info, &self.apelido)));
                 vec![Passo::Entrou]
             }
-            ServerMessage::Disconnecting { reason } => self.recusar(recusada(reason.into())),
-            _ => self.recusar(classificar_protocolo()),
+            ServerMessage::Disconnecting { reason } => self.recusar(Recusa::do_servidor(reason)),
+            _ => self.recusar(Recusa::violacao()),
         }
     }
 
-    fn recusar(&mut self, motivo: Value) -> Vec<Passo> {
+    fn recusar(&mut self, motivo: Recusa) -> Vec<Passo> {
         self.etapa = Etapa::Fim;
         // Uma volta recusada devolve a sessão à guarda: a página decide se tenta
         // de novo ou encerra.
         if let Some((sessao, _)) = self.voltando.take() {
             self.guardada = Some(sessao);
         }
-        vec![Passo::Recusada(motivo)]
+        vec![Passo::Recusada(em_json(&motivo))]
     }
 
     fn perder(&mut self, erro: &ControlError) -> Vec<Passo> {
@@ -976,7 +965,7 @@ impl Ligacao {
             }
             outra => {
                 self.etapa = outra;
-                self.recusar(json!("Unreachable"))
+                self.recusar(Recusa::Unreachable)
             }
         }
     }
@@ -1008,73 +997,11 @@ fn peso_recusado(sessao: &mut Sessao, mensagem: &ServerMessage) -> Option<Passo>
     }
 }
 
-/// `Refused { reason }`, no JSON do `ConnectionError`.
-fn recusada(motivo: EndReason) -> Value {
-    json!({ "Refused": { "reason": motivo } })
-}
-
-/// A violação de protocolo do desktop: `Refused { reason: Incompatible }`.
-fn classificar_protocolo() -> Value {
-    recusada(EndReason::Incompatible)
-}
-
-/// `OutraLinha`, com a versão do servidor quando ela é de uma linha anterior
-/// (o Servidor 1, a 0.16, ou antes: `Linha::e_anterior`) e o aviso de que é
-/// mais nova: as regras do `classify_connect_failure`.
-fn outra_linha(numero: u8) -> Value {
-    let linha = linha_de(numero);
-    let servidor = if linha.is_some_and(Linha::e_anterior) {
-        linha_do_protocolo(numero)
-    } else {
-        None
-    };
-    json!({ "OutraLinha": {
-        "numero": numero,
-        "servidor": servidor,
-        "mais_nova": matches!(linha, Some(Linha::Posterior { .. })),
-    } })
-}
-
-/// `ModsNaoAceitos`, com os MODs no JSON do `ModExigido` (o anúncio sem a
-/// `api`, e com `plataformas` quando o servidor 12 as disse para aquele hash).
-fn mods_nao_aceitos(
-    mods: &[ModAnunciado],
-    conjunto: &str,
-    plataformas: Option<&[PlataformasDoMod]>,
-) -> Value {
-    let mods: Vec<Value> = mods
-        .iter()
-        .map(|anunciado| {
-            let mut item = json!({
-                "id": anunciado.id,
-                "version": anunciado.version,
-                "hash": anunciado.hash,
-                "repo": anunciado.repo,
-                "reach": anunciado.reach,
-                "no_servidor": anunciado.no_servidor,
-                "tema": anunciado.tema,
-            });
-            // Ausente, e não vazio, quando o servidor não disse (um 11): é o
-            // mesmo contrato do `ModExigido` do desktop.
-            if let Some(dita) =
-                plataformas.and_then(|lista| lista.iter().find(|dita| dita.hash == anunciado.hash))
-            {
-                let nomes: Vec<&str> = dita
-                    .plataformas
-                    .iter()
-                    .map(|p| match p {
-                        Plataforma::App => "app",
-                        Plataforma::Navegador => "navegador",
-                    })
-                    .collect();
-                if let Some(campos) = item.as_object_mut() {
-                    campos.insert("plataformas".into(), json!(nomes));
-                }
-            }
-            item
-        })
-        .collect();
-    json!({ "ModsNaoAceitos": { "mods": mods, "conjunto": conjunto } })
+/// A recusa no JSON que a casca lê: o do `ConnectionError` do desktop, pelo
+/// mesmo tipo. Serializar a `Recusa` não falha (não há mapa de chave não
+/// textual nem número fora do JSON); o `Null` só fecha o tipo.
+fn em_json(recusa: &Recusa) -> Value {
+    serde_json::to_value(recusa).unwrap_or(Value::Null)
 }
 
 #[cfg(test)]
@@ -1084,6 +1011,7 @@ mod tests {
     use super::*;
     use seele_proto::control::{decode as decodificar, DisconnectReason, Permission};
     use seele_proto::ids::{PersonId, SessionId, Ssrc};
+    use seele_proto::mods::ModAnunciado;
     use seele_proto::version::PROTOCOL_VERSION;
 
     fn pedido() -> Pedido {
@@ -1789,7 +1717,7 @@ mod tests {
         use seele_proto::mods::Plataforma;
         let dita = plataformas_de(0xa1, vec![Plataforma::App]);
         let (anuncio, conjunto) = anuncio_de(vec![um_anunciado(0xa1)]);
-        let violacao = |passos: &[Passo]| matches!(passos, [Passo::Recusada(m)] if *m == classificar_protocolo());
+        let violacao = |passos: &[Passo]| matches!(passos, [Passo::Recusada(m)] if *m == json!({ "Refused": { "reason": "Incompatible" } }));
 
         let mut ligacao = depois_da_prova(None);
         ligacao.chegou(&do_servidor(&dita));
