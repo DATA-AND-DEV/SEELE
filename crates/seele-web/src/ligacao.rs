@@ -9,11 +9,13 @@
 //! do desktop: **nenhuma linha do protocolo em JavaScript**
 //! (`specs/06-clientes-gui.md:19`).
 //!
-//! O aperto é o do desktop (`seele_core::client::handshake` e `concluir`):
-//! o `Hello` com a mínima desta build, o carimbo da primeira resposta conferido
+//! O aperto é o do desktop, pela mesma máquina (`seele_sessao::aperto`): o
+//! `Hello` com a mínima desta build, o carimbo da primeira resposta conferido
 //! antes do `decode` (ADR 0058), a prova sobre a impressão **que a conexão
 //! conferiu** (o `fp=` do link, que é o certificado longo: medição 3 do ADR
 //! 0057), o anúncio de MODs comparado com o que já foi aceito, e a sessão.
+//! Aqui fica o que é da página: o fio em bytes, a assinatura pela WebCrypto, e
+//! a volta por cima da sessão guardada.
 //!
 //! **A chave não passa por aqui.** A identidade do navegador é uma chave
 //! Ed25519 da WebCrypto que não se exporta (`identidade-web.js`): a ligação
@@ -38,17 +40,16 @@
 //! Uma recusa é a `seele_sessao::recusa::Recusa`, montada pelas mesmas funções
 //! que o `classify_connect_failure` da FFI chama, e sai no mesmo JSON do
 //! `seele_ffi::ConnectionError`: a casca diz a mesma frase nas duas. O que
-//! fica aqui é **quando** recusar (a etapa do aperto), e a conformidade
-//! (`dois_produtores_de_recusa.rs`) confere que é a mesma do desktop.
+//! decide **quando** recusar é a máquina do aperto, a mesma do desktop, e a
+//! conformidade (`dois_produtores_de_recusa.rs`) confere o JSON dos dois.
 
 use seele_proto::codigo::Codigo;
 use seele_proto::control::{
-    decode, decode_da_lista, encode_em, ClientMessage, ControlError, Lido, ServerMessage,
-    MAX_NICKNAME_LEN, NONCE_LEN,
+    decode_da_lista, encode_em, ClientMessage, ControlError, Lido, ServerMessage, MAX_NICKNAME_LEN,
 };
-use seele_proto::mods::PlataformasDoMod;
 use seele_proto::quadro::{enquadrar, Desenquadrador};
-use seele_proto::version::{confere_o_carimbo, FAIXA, VERSAO_MINIMA};
+use seele_proto::version::{FAIXA, VERSAO_MINIMA};
+use seele_sessao::aperto::{Aperto, Casca, FalhaDoAperto};
 use seele_sessao::recusa::Recusa;
 use seele_sessao::SessionInfo;
 use serde_json::{json, Value};
@@ -179,17 +180,10 @@ enum Etapa {
     /// Uma ligação pelo código: o `Hello` está guardado, e nada sai antes de a
     /// apresentação da sala conferir ([`Ligacao::apresentada`]).
     Apresentacao(Box<Pedido>),
-    /// O `Hello` saiu; a primeira resposta é o desafio.
-    Desafio,
-    /// O desafio chegou; a página está assinando.
-    Assinando,
-    /// A prova saiu; vem a sessão, o anúncio de MODs ou uma recusa.
-    Resposta,
-    /// As plataformas dos MODs chegaram (protocolo 12); só o anúncio pode vir
-    /// agora.
-    Anuncio,
-    /// Aguarda uma única decisão da campainha, sem renovar o prazo.
-    Tocando,
+    /// O `Hello` saiu: o desafio, a prova, a campainha, o anúncio de MODs, até
+    /// a sessão ou a recusa. O que cada quadro quer dizer é da máquina do
+    /// aperto (`seele_sessao::aperto`), a mesma do desktop.
+    Aperto(Box<Aperto>),
     /// A sessão está aberta.
     Dentro(Box<Sessao>),
     /// Acabou, por recusa ou por erro: nada mais se lê.
@@ -227,7 +221,7 @@ pub enum Passo {
     /// A entrada não aconteceu: o motivo no JSON do `ConnectionError`. Depois
     /// dele, a página escreve o que estiver em [`Ligacao::para_o_fio`], fecha
     /// o envio e espera um pouco antes de largar a conexão (a recusa que não
-    /// chega não é uma recusa: `seele_core::client::concluir`).
+    /// chega não é uma recusa: `seele_sessao::aperto::Passo::PedirAceite`).
     Recusada(Value),
     /// O fluxo de controle se perdeu (um quadro torto ou grande demais): a
     /// sessão acabou. O motivo, para o registro.
@@ -295,15 +289,12 @@ impl Passo {
 /// O aperto de mão e a sessão de uma conexão do navegador.
 #[derive(Debug)]
 pub struct Ligacao {
-    /// O código de quem se chama, numa ligação pelo código.
-    codigo: Option<Codigo>,
     etapa: Etapa,
     apelido: String,
     impressao: [u8; 32],
     /// A impressão DTLS desta página na conexão de agora: a volta traz a da
     /// conexão nova ([`Ligacao::retomar`]).
     impressao_dtls: [u8; 32],
-    aceito: Option<String>,
     /// O número que toda escrita leva: a mínima até a primeira resposta, e o
     /// carimbo dela depois.
     carimbo: u8,
@@ -321,12 +312,6 @@ pub struct Ligacao {
     /// quadro, ou pelo código do fechamento): o outro não conta duas vezes.
     /// Volta a `false` a cada conexão nova ([`Ligacao::retomar`]).
     ficou_para_tras: bool,
-    /// O que o servidor 12 disse sobre onde cada MOD roda, antes do anúncio.
-    /// Fica `None` com um servidor 11, que não manda o quadro.
-    plataformas: Option<Vec<PlataformasDoMod>>,
-    /// O anúncio desta conexão já passou: as plataformas que chegassem agora
-    /// não valem para ele, e são violação de protocolo.
-    anuncio_visto: bool,
 }
 
 /// O sinal desta ponta: o `Signal` do `seele-proto`, alimentado a cada volta
@@ -353,12 +338,10 @@ impl Ligacao {
             return Err(em_json(&Recusa::apelido_grande_demais()));
         }
         let mut ligacao = Self {
-            etapa: Etapa::Desafio,
-            codigo: pedido.codigo,
+            etapa: Etapa::Fim,
             apelido: pedido.apelido.clone(),
             impressao: pedido.impressao,
             impressao_dtls: pedido.impressao_dtls,
-            aceito: pedido.aceito.clone(),
             carimbo: VERSAO_MINIMA,
             entrada: Desenquadrador::default(),
             saida: Vec::new(),
@@ -367,8 +350,6 @@ impl Ligacao {
             voltando: None,
             relogio: std::time::Duration::ZERO,
             ficou_para_tras: false,
-            plataformas: None,
-            anuncio_visto: false,
         };
         ligacao.comecar(pedido)?;
         Ok(ligacao)
@@ -381,7 +362,6 @@ impl Ligacao {
             self.etapa = Etapa::Apresentacao(Box::new(pedido));
             return Ok(());
         }
-        self.etapa = Etapa::Desafio;
         self.dizer_ola(pedido)
     }
 
@@ -448,12 +428,20 @@ impl Ligacao {
         // (`conferir_quem_atendeu`): a sala confere pela dela, e não pelo DTLS
         // efêmero.
         self.impressao = seele_proto::transport::certificate_digest(&chave);
-        self.etapa = Etapa::Desafio;
         self.dizer_ola(*pedido)?;
         Ok(chave)
     }
 
+    /// O `Hello`, e a máquina do aperto desta conexão, que nasce com ele.
     fn dizer_ola(&mut self, pedido: Pedido) -> Result<(), Value> {
+        self.etapa = Etapa::Aperto(Box::new(Aperto::novo(seele_sessao::aperto::Pedido {
+            casca: Casca::Pagina,
+            // Na página, só a ligação pelo código chega a uma sala provada.
+            sala_pessoal: pedido.codigo.is_some(),
+            impressao: self.impressao,
+            impressao_dtls_local: self.impressao_dtls,
+            aceito: pedido.aceito.clone(),
+        })));
         self.escrever(&ClientMessage::Hello {
             faixa: FAIXA,
             apis_de_mod: seele_proto::mods::APIS_ACEITAS.to_vec(),
@@ -498,11 +486,9 @@ impl Ligacao {
             Etapa::Dentro(sessao) => sessao,
             _ => self.guardada.take().ok_or_else(|| json!("NotConnected"))?,
         };
-        self.codigo = pedido.codigo;
         self.apelido.clone_from(&pedido.apelido);
         self.impressao = pedido.impressao;
         self.impressao_dtls = pedido.impressao_dtls;
-        self.aceito.clone_from(&pedido.aceito);
         self.carimbo = VERSAO_MINIMA;
         self.entrada = Desenquadrador::default();
         self.saida.clear();
@@ -621,20 +607,16 @@ impl Ligacao {
     /// Fora da hora (sem desafio pendente), não faz nada: a página não manda
     /// prova que ninguém pediu.
     pub fn assinado(&mut self, assinatura: &[u8]) -> Vec<Passo> {
-        if !matches!(self.etapa, Etapa::Assinando) {
-            return Vec::new();
+        match std::mem::replace(&mut self.etapa, Etapa::Fim) {
+            Etapa::Aperto(mut aperto) => {
+                let passo = aperto.assinado(assinatura.to_vec());
+                self.do_aperto(aperto, passo)
+            }
+            outra => {
+                self.etapa = outra;
+                Vec::new()
+            }
         }
-        let resposta = ClientMessage::Response {
-            proof: assinatura.to_vec(),
-        };
-        if self.escrever(&resposta).is_err() {
-            return self.recusar(Recusa::Unreachable);
-        }
-        self.etapa = Etapa::Resposta;
-        // Uma conexão nova (ou a volta): nada do que a anterior disse vale.
-        self.plataformas = None;
-        self.anuncio_visto = false;
-        Vec::new()
     }
 
     /// Bytes do fluxo de controle, como chegaram: em qualquer pedaço.
@@ -694,12 +676,14 @@ impl Ligacao {
                 }
                 vec![Passo::Perdida("o fluxo de controle acabou".into())]
             }
-            Etapa::Apresentacao(_)
-            | Etapa::Desafio
-            | Etapa::Assinando
-            | Etapa::Resposta
-            | Etapa::Anuncio
-            | Etapa::Tocando => self.recusar(Recusa::Unreachable),
+            Etapa::Apresentacao(_) => self.recusar(Recusa::Unreachable),
+            Etapa::Aperto(_) => {
+                if let Etapa::Aperto(mut aperto) = std::mem::replace(&mut self.etapa, Etapa::Fim) {
+                    let passo = aperto.caiu();
+                    return self.do_aperto(aperto, passo);
+                }
+                Vec::new()
+            }
         }
     }
 
@@ -727,29 +711,10 @@ impl Ligacao {
             // Quem atendeu falou antes de ser conferido: a página nem disse
             // `Hello`, e não há o que responder a isto.
             Etapa::Apresentacao(_) => self.recusar(Recusa::violacao()),
-            Etapa::Desafio => self.desafio(quadro),
-            Etapa::Assinando => {
-                // O servidor não fala antes da prova: o desktop nem leria.
-                self.recusar(Recusa::violacao())
+            Etapa::Aperto(mut aperto) => {
+                let passo = aperto.chegou(quadro);
+                self.do_aperto(aperto, passo)
             }
-            Etapa::Tocando => match decode::<ServerMessage>(quadro) {
-                Ok(
-                    resposta
-                    @ (ServerMessage::Session { .. } | ServerMessage::Disconnecting { .. }),
-                ) => self.resposta(resposta),
-                _ => self.recusar(Recusa::violacao()),
-            },
-            Etapa::Resposta => match decode::<ServerMessage>(quadro) {
-                Ok(resposta) => self.resposta(resposta),
-                Err(_) => self.recusar(Recusa::Unreachable),
-            },
-            // Depois das plataformas só o anúncio é legítimo: a sessão sem ele, ou
-            // uma segunda lista, é violação — o desktop faz o mesmo.
-            Etapa::Anuncio => match decode::<ServerMessage>(quadro) {
-                Ok(anuncio @ ServerMessage::ModsExigidos { .. }) => self.resposta(anuncio),
-                Ok(_) => self.recusar(Recusa::violacao()),
-                Err(_) => self.recusar(Recusa::Unreachable),
-            },
             Etapa::Dentro(mut sessao) => {
                 let mut buraco = None;
                 let passo = match decode_da_lista::<ServerMessage>(quadro) {
@@ -836,115 +801,61 @@ impl Ligacao {
         }
     }
 
-    /// A primeira resposta: o carimbo antes do `decode`, e o desafio.
-    fn desafio(&mut self, quadro: &[u8]) -> Vec<Passo> {
-        let Some(&numero) = quadro.first() else {
-            return self.recusar(Recusa::Unreachable);
-        };
-        match confere_o_carimbo(numero) {
-            Ok(carimbo) => self.carimbo = carimbo,
-            Err(_) => return self.recusar(Recusa::outra_linha(numero)),
-        }
-        match decode::<ServerMessage>(quadro) {
-            Ok(ServerMessage::Challenge { nonce }) => {
-                // O nonce tem exatamente 32 bytes, ou o cliente não assina.
-                let Ok(nonce) = <[u8; NONCE_LEN]>::try_from(nonce.as_slice()) else {
-                    return self.recusar(Recusa::violacao());
-                };
-                self.etapa = Etapa::Assinando;
-                // A prova D5 (contrato da 0.17): presa à impressão do servidor
-                // e à do certificado DTLS desta conexão, que o servidor confere
-                // com o que viu. Quem repassa o desafio por outra conexão não
-                // tem o certificado desta.
-                vec![Passo::Assinar(seele_proto::assinatura::prova_de_cliente_2(
-                    &self.impressao,
-                    &self.impressao_dtls,
-                    &nonce,
-                ))]
+    /// **O passo da máquina do aperto, feito pela página**: o que escrever, o
+    /// que pedir à página (assinar, a campainha), e a sessão ou a recusa.
+    fn do_aperto(
+        &mut self,
+        mut aperto: Box<Aperto>,
+        passo: seele_sessao::aperto::Passo,
+    ) -> Vec<Passo> {
+        use seele_sessao::aperto::Passo as DoAperto;
+        // A mínima até a primeira resposta, e o carimbo dela depois.
+        self.carimbo = aperto.carimbo();
+        match passo {
+            DoAperto::Esperar => {
+                self.etapa = Etapa::Aperto(aperto);
+                Vec::new()
             }
-            Ok(ServerMessage::Disconnecting { reason }) => {
-                self.recusar(Recusa::do_servidor(reason))
+            DoAperto::Assinar(bytes) => {
+                self.etapa = Etapa::Aperto(aperto);
+                vec![Passo::Assinar(bytes)]
             }
-            Ok(_) => self.recusar(Recusa::violacao()),
-            Err(_) => self.recusar(Recusa::Unreachable),
+            DoAperto::Enviar(mensagem) => {
+                if self.escrever(&mensagem).is_err() {
+                    let passo = aperto.caiu();
+                    return self.do_aperto(aperto, passo);
+                }
+                self.etapa = Etapa::Aperto(aperto);
+                Vec::new()
+            }
+            DoAperto::Tocando { prazo_s } => {
+                self.etapa = Etapa::Aperto(aperto);
+                vec![Passo::Tocando { prazo_s }]
+            }
+            DoAperto::PedirAceite(pedidos) => {
+                // **Recusa explícita, e não sumir**: quem hospeda distingue
+                // «leu e não quis» de «a conexão caiu».
+                let _ = self.escrever(&ClientMessage::RecusarMods);
+                self.recusar(FalhaDoAperto::ModsNaoAceitos(pedidos).recusa())
+            }
+            DoAperto::Concluido(info) => self.entrar(&info),
+            DoAperto::Recusado(falha) => self.recusar(falha.recusa()),
         }
     }
 
-    /// Depois da prova: o anúncio de MODs, a sessão, ou a recusa.
-    fn resposta(&mut self, resposta: ServerMessage) -> Vec<Passo> {
-        match resposta {
-            ServerMessage::Tocando { prazo_s }
-                if self.codigo.is_some() && (1..=45).contains(&prazo_s) =>
-            {
-                self.etapa = Etapa::Tocando;
-                vec![Passo::Tocando { prazo_s }]
+    /// A sessão abriu: a primeira, ou a volta por cima da sala velha.
+    fn entrar(&mut self, info: &SessionInfo) -> Vec<Passo> {
+        if let Some((mut sessao, escolhas)) = self.voltando.take() {
+            let restabelecer = sessao.readotar(info, escolhas, self.relogio);
+            self.etapa = Etapa::Dentro(sessao);
+            for mensagem in &restabelecer {
+                // O que não cabe no fio não sai, como o motor do desktop.
+                let _ = self.escrever(mensagem);
             }
-            ServerMessage::PlataformasDosMods { mods } if !self.anuncio_visto => {
-                self.plataformas = Some(mods);
-                self.etapa = Etapa::Anuncio;
-                Vec::new()
-            }
-            ServerMessage::ModsExigidos { mods, conjunto } => {
-                self.anuncio_visto = true;
-                if self.aceito.as_deref() == Some(conjunto.as_str()) {
-                    if self
-                        .escrever(&ClientMessage::AceitarMods {
-                            conjunto: conjunto.clone(),
-                        })
-                        .is_err()
-                    {
-                        return self.recusar(Recusa::Unreachable);
-                    }
-                    // Aceito uma vez: um segundo anúncio na mesma ligação não
-                    // se aceita sozinho.
-                    self.aceito = None;
-                    self.etapa = Etapa::Resposta;
-                    Vec::new()
-                } else {
-                    // **Recusa explícita, e não sumir**: quem hospeda distingue
-                    // «leu e não quis» de «a conexão caiu».
-                    let _ = self.escrever(&ClientMessage::RecusarMods);
-                    self.recusar(Recusa::mods_nao_aceitos(
-                        &mods,
-                        &conjunto,
-                        self.plataformas.as_deref(),
-                    ))
-                }
-            }
-            ServerMessage::Session {
-                id,
-                person,
-                ssrc,
-                server,
-                voice_rooms,
-                channels,
-                permissions,
-                ..
-            } => {
-                let info = SessionInfo {
-                    id,
-                    person,
-                    ssrc,
-                    server,
-                    voice_rooms,
-                    channels,
-                    permissions,
-                };
-                if let Some((mut sessao, escolhas)) = self.voltando.take() {
-                    let restabelecer = sessao.readotar(&info, escolhas, self.relogio);
-                    self.etapa = Etapa::Dentro(sessao);
-                    for mensagem in &restabelecer {
-                        // O que não cabe no fio não sai, como o motor do desktop.
-                        let _ = self.escrever(mensagem);
-                    }
-                    return vec![Passo::Voltou];
-                }
-                self.etapa = Etapa::Dentro(Box::new(Sessao::adotar(&info, &self.apelido)));
-                vec![Passo::Entrou]
-            }
-            ServerMessage::Disconnecting { reason } => self.recusar(Recusa::do_servidor(reason)),
-            _ => self.recusar(Recusa::violacao()),
+            return vec![Passo::Voltou];
         }
+        self.etapa = Etapa::Dentro(Box::new(Sessao::adotar(info, &self.apelido)));
+        vec![Passo::Entrou]
     }
 
     fn recusar(&mut self, motivo: Recusa) -> Vec<Passo> {

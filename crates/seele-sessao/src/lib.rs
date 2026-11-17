@@ -28,7 +28,9 @@
 //! texto colado é (`entrada`), que a página relia em JavaScript, e os prazos
 //! que a página copiava à mão (`prazos`). E a recusa de uma entrada como a
 //! casca a lê (`recusa`), que a FFI traduzia por uma regra e a página montava
-//! à mão num JSON igual.
+//! à mão num JSON igual. E o aperto de mão de quem entra (`aperto`): o que
+//! cada quadro do servidor quer dizer em cada ponto, que o desktop e a página
+//! decidiam cada um com a sua cópia da ordem.
 
 #![cfg_attr(
     test,
@@ -37,6 +39,7 @@
 
 use seele_proto::ids::{PersonId, SessionId, Ssrc};
 
+pub mod aperto;
 pub mod assento;
 pub mod base64;
 pub mod battery;
@@ -66,7 +69,7 @@ pub mod transferencia;
 pub mod volta;
 
 /// Everything the server told us on the way in.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SessionInfo {
     /// Session identifier.
     pub id: SessionId,
