@@ -3276,14 +3276,14 @@
           <div id="porta-reserva-config" hidden>
             <p id="porta-reserva-nota-config" class="nota"></p>
             <div id="porta-reserva-convite-config" class="porta-linha">
-              <span class="rotulo">CONVITE COMPLETO</span>
+              <span id="porta-rotulo-completo-config" class="rotulo">CONVITE COMPLETO</span>
               <input id="porta-link-completo-config" class="convite-link" readonly spellcheck="false" aria-label="Convite completo">
-              <button id="porta-copiar-completo-config" class="botao-fantasma" type="button">copiar convite completo</button>
+              <button id="porta-copiar-completo-config" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-completo-config">copiar</button>
             </div>
             <div id="porta-reserva-navegador-config" class="porta-linha">
-              <span class="rotulo">LINK COMPLETO DO NAVEGADOR</span>
+              <span id="porta-rotulo-navegador-completo-config" class="rotulo">LINK COMPLETO DO NAVEGADOR</span>
               <input id="porta-link-navegador-completo-config" class="convite-link" readonly spellcheck="false" aria-label="Link completo do navegador">
-              <button id="porta-copiar-navegador-completo-config" class="botao-fantasma" type="button">copiar link completo do navegador</button>
+              <button id="porta-copiar-navegador-completo-config" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-navegador-completo-config">copiar</button>
             </div>
           </div>
           <p id="porta-senha-aviso-config" class="nota" hidden></p>
@@ -4783,14 +4783,14 @@
       <div id="porta-reserva" hidden>
         <p id="porta-reserva-nota" class="nota"></p>
         <div id="porta-reserva-convite" class="porta-linha">
-          <span class="rotulo">CONVITE COMPLETO</span>
+          <span id="porta-rotulo-completo" class="rotulo">CONVITE COMPLETO</span>
           <input id="porta-link-completo" class="convite-link" readonly spellcheck="false" aria-label="Convite completo">
-          <button id="porta-copiar-completo" class="botao-fantasma" type="button">copiar convite completo</button>
+          <button id="porta-copiar-completo" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-completo">copiar</button>
         </div>
         <div id="porta-reserva-navegador" class="porta-linha">
-          <span class="rotulo">LINK COMPLETO DO NAVEGADOR</span>
+          <span id="porta-rotulo-navegador-completo" class="rotulo">LINK COMPLETO DO NAVEGADOR</span>
           <input id="porta-link-navegador-completo" class="convite-link" readonly spellcheck="false" aria-label="Link completo do navegador">
-          <button id="porta-copiar-navegador-completo" class="botao-fantasma" type="button">copiar link completo do navegador</button>
+          <button id="porta-copiar-navegador-completo" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-navegador-completo">copiar</button>
         </div>
       </div>
       <!-- A senha vai à parte (ADR 0006): só com senha (`mostrarOAvisoDaSenha`). -->
