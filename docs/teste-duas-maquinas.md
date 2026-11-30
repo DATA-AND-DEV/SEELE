@@ -105,13 +105,16 @@ conectar e o firewall estiver liberado, é a suspeita seguinte.
 Escolha o apelido no perfil, no rodapé da entrada. Depois **CONECTAR**, cole o
 link que o `seeled` imprimiu no campo de baixo e **ENTRAR**.
 
-Na primeira vez a sessão abre dizendo `PRIMEIRO CONTATO VERIFICADO — O CONVITE
-CONFIRMOU A CHAVE`, com a impressão digital embaixo: o app comparou a do link
-com a que o servidor apresentou, e elas bateram. Se em vez do link você colar o
-endereço cru, a frase é `PRIMEIRO CONTATO — CHAVE FIXADA`, e aí **confira a
-impressão contra a que o `seeled` imprimiu.** Se conferir, é esse servidor. Se
-não conferir, alguém está no meio — e é exatamente para esse momento que o
-ADR 0003 existe.
+Na primeira vez a sessão abre calada, pelo link ou pelo endereço cru, e a
+impressão digital não aparece nesse momento. Pelo link, o app compara a
+impressão do link com a que o servidor apresentou antes de entrar, e recusa a
+que não confere. Pelo endereço cru, a chave é fixada sem aviso, e a troca dela
+nas entradas seguintes é recusada — é para esse momento que o ADR 0003 existe.
+Até 30/11/2026 a sessão dizia `PRIMEIRO CONTATO VERIFICADO — O CONVITE CONFIRMOU
+A CHAVE` (pelo link) ou `PRIMEIRO CONTATO — CHAVE FIXADA` (pelo endereço cru, com
+a impressão para conferir contra a que o `seeled` imprimiu); as duas frases
+saíram por decisão do dono, ao ver o app rodando: «tira a mensagem de primeiro
+contato».
 
 Conecte também na máquina A, com **apelido diferente**: no app dela,
 **CONECTAR** e `127.0.0.1:8383`.

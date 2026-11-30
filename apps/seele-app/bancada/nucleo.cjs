@@ -90,8 +90,10 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
       $('tela-boot').hidden = true;
       $('tela-sessao').hidden = false;
       desenhar(r);
-      // O veredito de um primeiro contato, para a faixa estar à vista.
-      mostrarVeredito({ FirstContact: { fingerprint: 'SHA256:aa:bb:cc' } });
+      // Um veredito que acende a faixa, para ela estar à vista: o link que não
+      // corresponde ao servidor. O primeiro contato, que era o exemplo, não
+      // acende mais (decisão do dono de 30/11/2026).
+      mostrarVeredito({ InviteDisagrees: { expected: 'SHA256:dd:ee:ff', offered: 'SHA256:aa:bb:cc' } });
     }, retrato());
 
     // As peças do núcleo, e a cor de cada uma: o texto, a borda e o fundo

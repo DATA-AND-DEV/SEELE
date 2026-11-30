@@ -323,8 +323,12 @@ function blocos(pct, total) {
  * `Known` não vira frase de propósito: repetir "a chave é a mesma de sempre" a
  * cada entrada é ensinar a não ler a linha no dia em que ela não for.
  *
+ * **O primeiro contato também não vira frase** (`FirstContact` e
+ * `FirstContactVerified`): ver a decisão de 30/11/2026 logo abaixo.
+ *
  * A recusa de um convite que aponta para outra chave não chega como veredito —
- * ela derruba a conexão, e a frase dela vive em `fraseDeErro`.
+ * ela derruba a conexão, e a frase dela vive em `fraseDeErro`. A da chave
+ * trocada (`PinChanged`) também.
  *
  * `deOnde` diz de onde veio a impressão que o `connect` conferiu (`"Link"` ou
  * `"Lista"`) e se a lista guardou a aceita (`deOndeVeio`, em `tela-boot.js`).
@@ -336,26 +340,29 @@ function blocos(pct, total) {
 function fraseDoVeredito(veredito, deOnde = null) {
   if (!veredito || veredito === "Known") return null;
 
-  // `tofu.rs`: a casca tem que dizer o que acabou de confiar. Fixar em
-  // silêncio é fixar sem ninguém saber que havia o que conferir.
-  if (veredito.FirstContact) {
-    return (
-      "PRIMEIRO CONTATO — A IDENTIFICAÇÃO DESTE SERVIDOR FOI GUARDADA\n" +
-      "Ninguém confirmou que é ele. Compare o código abaixo com o dono do servidor, por outro meio.\n" +
-      veredito.FirstContact.fingerprint
-    );
-  }
-  // É para produzir exatamente isto que o link do ADR 0006 existe. Não há nada
-  // a fazer, e por isso a frase não pede nada. Quem volta pela lista a um
-  // endereço sem pino tem a chave confirmada pela impressão que a lista
-  // guardou, e não por um convite: a frase diz quem confirmou.
-  if (veredito.FirstContactVerified) {
-    const quem = deOnde?.origem === "Lista" ? "A LISTA" : "O CONVITE";
-    return (
-      `PRIMEIRO CONTATO VERIFICADO — ${quem} CONFIRMOU A CHAVE\n` +
-      veredito.FirstContactVerified.fingerprint
-    );
-  }
+  // **O primeiro contato entra calado** (decisão do dono, 30/11/2026, ao ver o
+  // app rodando: «tira a mensagem de primeiro contato»). Antes, `tofu.rs`
+  // pedia que a casca dissesse o que acabou de confiar: «fixar em silêncio é
+  // fixar sem ninguém saber que havia o que conferir». A faixa acendia no topo
+  // da sessão a cada primeira entrada — inclusive no servidor que a própria
+  // pessoa acabara de hospedar — e saiu, nas duas formas:
+  //
+  // - `FirstContact` («PRIMEIRO CONTATO — A IDENTIFICAÇÃO DESTE SERVIDOR FOI
+  //   GUARDADA», com a impressão para comparar por outro meio);
+  // - `FirstContactVerified` («PRIMEIRO CONTATO VERIFICADO — O CONVITE (ou A
+  //   LISTA) CONFIRMOU A CHAVE»).
+  //
+  // **A consequência, com franqueza**: o primeiro contato sem confirmação — quem
+  // entra por um endereço digitado, sem link nem lista — passa a ser
+  // silencioso, e a impressão do servidor deixa de aparecer nesse momento.
+  // Quem quiser comparar a impressão por outro meio não é mais convidado a
+  // isso. O que protege continua igual e fora desta função: o veredito vem do
+  // Rust, o pino é gravado e conferido nas entradas seguintes, a chave trocada
+  // (`PinChanged`) e o convite que aponta para outra chave (`InviteMismatch`)
+  // continuam derrubando a entrada, e o `InviteDisagrees` continua acendendo a
+  // faixa abaixo.
+  if (veredito.FirstContact || veredito.FirstContactVerified) return null;
+
   // O servidor é o mesmo de sempre, e quem discorda do pino é a impressão.
   // Ressalva, não queda. `InviteDisagrees` só nasce num alvo de escopo
   // público, onde o endereço é o mesmo em qualquer rede e o pino prova o

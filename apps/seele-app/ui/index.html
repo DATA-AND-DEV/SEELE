@@ -1177,13 +1177,19 @@
     manda a casca dizer o que acabou de confiar, e o `connection` no terminal já diz;
     esta janela fixava em silêncio.
 
+    **Emenda de 30/11/2026** (decisão do dono, ao ver o app rodando: «tira a
+    mensagem de primeiro contato»): o primeiro contato, confirmado ou não, não
+    acende mais esta faixa (`fraseDoVeredito`, em `tela-sessao.js`). O único
+    veredito que ainda a acende é o convite (ou a lista) que não corresponde ao
+    servidor de sempre (`InviteDisagrees`).
+
     Laranja e `role="status"`, nunca o vermelho do banner: `specs/08-seguranca.md`
     reserva o tratamento impossível-de-ignorar à **troca** de chave, que é o que
     impede de entrar. Um primeiro contato e um convite que não corresponde não
     impedem nada — gastar o alerta neles é ensinar a fechar sem ler.
 
     Na sessão e não na tela de entrada, que é onde a ressalva laranja ficava:
-    os três vereditos que têm frase nascem de uma conexão que **deu certo**, e
+    os vereditos que têm frase nascem de uma conexão que **deu certo**, e
     `#tela-boot` é escondida no mesmo instante. Escrito lá, o veredito seria
     escrito para ninguém. O que sobra para a entrada é o `#boot-erro`, que é
     onde a recusa de um convite é lida, porque essa impede de entrar.

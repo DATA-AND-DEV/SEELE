@@ -79,12 +79,20 @@ desfazer nada. A frase da recusa diz o remédio: confirmar o link com quem o
 mandou, ou, para um servidor da lista, colar de novo o link dele ou removê-lo
 da lista. É o adendo de 2026-09-29 ao ADR 0003.
 
-Primeiro contato — verificado ou cego — também aparece: o app diz o que acabou
-de fixar, porque fixar em silêncio é fixar sem ninguém saber que havia o que
-conferir. Só o servidor já
-conhecido, sem nada que o contradiga, não vira frase; repetir "a chave é a
-mesma de sempre" a cada entrada ensina a não ler a linha no dia em que ela não
-for.
+Primeiro contato — verificado ou cego — não vira frase: o app fixa calado, e a
+impressão do servidor não é mostrada nesse momento. O servidor já conhecido,
+sem nada que o contradiga, também não; repetir "a chave é a mesma de sempre" a
+cada entrada ensina a não ler a linha no dia em que ela não for. Viram frase a
+recusa da chave trocada e a do convite que aponta para outra chave, que impedem
+de entrar, e a faixa do convite (ou da lista) que não corresponde ao servidor
+de sempre. A tela de entrar ainda mostra «O CONVITE (ou A LISTA) JÁ CONFIRMOU A
+CHAVE DESTE SERVIDOR», com a impressão, quando para no aperto
+(`dizerSeOConviteJaConferiu`, em `tela-auth.js`).
+
+Até 30/11/2026 o primeiro contato aparecia, porque «fixar em silêncio é fixar
+sem ninguém saber que havia o que conferir». Saiu por decisão do dono, ao ver o
+app rodando: «tira a mensagem de primeiro contato». A consequência: o primeiro
+contato cego (o endereço digitado, sem link nem lista) é silencioso.
 
 Nenhuma frase dessas é escrita em Rust e nenhuma comparação é feita em
 JavaScript — a fronteira é a mesma de sempre: o núcleo decide, a casca desenha.

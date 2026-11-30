@@ -1538,10 +1538,17 @@ fn o_aviso_do_aparelho_nao_fica_solto_do_desenho_da_tela() {
 }
 
 #[test]
-fn every_verdict_the_bridge_can_send_has_its_own_sentence_in_the_page() {
-    // A variant with no sentence is a blank screen at the moment it most needs
+fn every_verdict_the_bridge_can_send_is_handled_by_name_in_the_page() {
+    // A variant nobody handles is a blank screen at the moment it most needs
     // to say something — and this shell spent its whole life pinning keys in
     // silence, so the failure is not hypothetical.
+    //
+    // **Handled, not necessarily spoken** (owner's decision of 30/11/2026,
+    // «tira a mensagem de primeiro contato»): `FirstContact` and
+    // `FirstContactVerified` are now handled on purpose as silence, by name, in
+    // `fraseDoVeredito`. What each verdict *shows* is proved by
+    // `o_primeiro_contato_nao_acende_a_faixa_e_os_alarmes_continuam`; this
+    // test still catches a variant renamed in Rust and left unhandled here.
     //
     // It serialises the real `Trust` rather than listing strings, so renaming a
     // variant breaks this instead of leaving a dead branch behind. Comments are
@@ -1581,6 +1588,106 @@ fn every_verdict_the_bridge_can_send_has_its_own_sentence_in_the_page() {
              screen that says nothing"
         );
     }
+}
+
+/// **O primeiro contato não acende a faixa, e os alarmes continuam** (decisão
+/// do dono de 30/11/2026, ao ver o app rodando: «tira a mensagem de primeiro
+/// contato»). As funções reais, no app, na página e no celular, que usam as
+/// mesmas: `fraseDoVeredito`, `mostrarVeredito` e `pintarVeredito` da
+/// `tela-sessao.js`, o registro do aperto (`verificarIdentidade`, da
+/// `tela-auth.js`) e a `fraseDeErro` da `frases.js`.
+///
+/// - `FirstContact` e `FirstContactVerified`, do link ou da lista: sem frase,
+///   a faixa apagada e vazia, e o registro do aperto sem «nada mudou desde a
+///   última entrada», que seria falso numa primeira entrada;
+/// - a faixa de um `InviteDisagrees` não fica acesa quando a entrada seguinte
+///   é um primeiro contato;
+/// - `InviteDisagrees` (o link e as duas da lista) continua acendendo, com os
+///   dois códigos, e o registro do aperto continua com a frase dele;
+/// - `Known` continua sem faixa, e o aperto continua dizendo que conferiu;
+/// - a chave trocada (`PinChanged`) e o convite que aponta para outra chave
+///   (`InviteMismatch`) continuam com a frase de recusa, e os dois códigos.
+#[test]
+fn o_primeiro_contato_nao_acende_a_faixa_e_os_alarmes_continuam() {
+    rodar_node(
+        "o primeiro contato calado, os alarmes acesos",
+        r##"
+const A = "a".repeat(64), B = "b".repeat(64);
+const m = mundo({ snapshot: () => Promise.reject("sem snapshot nesta prova") });
+carregar(m, "frases.js");
+const registro = [];
+Object.assign(m.ctx, {
+  registrar: (texto, tom) => registro.push({ texto, tom }),
+  desenharPadrao: () => {}, desenharServerDaEntrada: () => {},
+});
+vm.runInContext([
+  funcao("tela-sessao.js", "fraseDoVeredito"),
+  funcao("tela-sessao.js", "mostrarVeredito"),
+  funcao("tela-sessao.js", "pintarVeredito"),
+  "let aperto = null;",
+  funcao("tela-auth.js", "verificarIdentidade"),
+].join("\n"), m.ctx);
+const frase = (v, deOnde = null) => vm.runInContext(`fraseDoVeredito(${JSON.stringify(v)}, ${JSON.stringify(deOnde)})`, m.ctx);
+const mostrar = (v, deOnde = null) => vm.runInContext(`mostrarVeredito(${JSON.stringify(v)}, ${JSON.stringify(deOnde)})`, m.ctx);
+const acesa = () => !m.$("veredito").hidden;
+const texto = () => m.$("veredito-texto").textContent;
+const conferir = async (v, deOnde = null) => {
+  registro.length = 0;
+  vm.runInContext(`aperto = { veredito: ${JSON.stringify(v)}, deOnde: ${JSON.stringify(deOnde)} };`, m.ctx);
+  const velho = console.warn; console.warn = () => {};
+  try { await vm.runInContext("verificarIdentidade()", m.ctx); } finally { console.warn = velho; }
+  return registro.map((r) => r.texto).join("\n");
+};
+
+const primeiros = [
+  [{ FirstContact: { fingerprint: A } }, null],
+  [{ FirstContact: { fingerprint: A } }, { origem: "Lista", aListaGuardou: true }],
+  [{ FirstContactVerified: { fingerprint: A } }, null],
+  [{ FirstContactVerified: { fingerprint: A } }, { origem: "Link" }],
+  [{ FirstContactVerified: { fingerprint: A } }, { origem: "Lista", aListaGuardou: true }],
+];
+const alarmes = [
+  [{ InviteDisagrees: { expected: A, offered: B } }, null, "O LINK NÃO CORRESPONDE A ESTE SERVIDOR"],
+  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: true }, "A LISTA GUARDAVA OUTRA IDENTIFICAÇÃO"],
+  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: false }, "A LISTA GUARDA OUTRA IDENTIFICAÇÃO"],
+];
+
+for (const [v, deOnde] of primeiros) {
+  const nome = Object.keys(v)[0] + " " + JSON.stringify(deOnde);
+  confere(`${nome}: o primeiro contato ainda tem frase`, frase(v, deOnde) === null);
+  // A faixa de um alarme anterior não fica acesa na entrada seguinte.
+  mostrar(alarmes[0][0]);
+  confere(`${nome}: o alarme anterior não acendeu (a prova não prova)`, acesa());
+  mostrar(v, deOnde);
+  confere(`${nome}: a faixa ficou acesa, ou com texto`, !acesa() && texto() === "");
+  const dito = await conferir(v, deOnde);
+  confere(`${nome}: o aperto ainda escreve o primeiro contato: ${dito}`, !/PRIMEIRO CONTATO|CONFIRMOU A CHAVE/.test(dito) && !dito.includes(A));
+  confere(`${nome}: o aperto diz «nada mudou» numa primeira entrada: ${dito}`, !/NADA MUDOU/.test(dito));
+}
+
+for (const [v, deOnde, titulo] of alarmes) {
+  const nome = titulo;
+  const dita = frase(v, deOnde);
+  confere(`${nome}: o alarme perdeu a frase ou um dos códigos: ${dita}`, typeof dita === "string" && dita.startsWith(titulo) && dita.includes(A) && dita.includes(B));
+  mostrar({ FirstContact: { fingerprint: A } }, null);
+  mostrar(v, deOnde);
+  confere(`${nome}: a faixa não acendeu com o texto do alarme`, acesa() && texto() === dita);
+  const dito = await conferir(v, deOnde);
+  confere(`${nome}: o aperto não escreveu o alarme em atenção`, registro.some((r) => r.texto === dita && r.tom === "atencao"));
+}
+
+confere("Known ganhou frase", frase("Known") === null);
+mostrar("Known");
+confere("Known acendeu a faixa", !acesa());
+confere("o aperto do Known não diz que conferiu", (await conferir("Known")).includes("CHAVE CONFERIDA — NADA MUDOU DESDE A ÚLTIMA ENTRADA"));
+
+const recusa = (erro) => vm.runInContext(`fraseDeErro(${JSON.stringify(erro)}, null, null)`, m.ctx);
+const trocada = recusa({ PinChanged: { pinned: A, offered: B } });
+confere(`a chave trocada perdeu a recusa: ${trocada}`, trocada.startsWith("A IDENTIFICAÇÃO DESTE SERVIDOR NÃO É A DE ANTES.") && trocada.includes(A) && trocada.includes(B));
+const outra = recusa({ InviteMismatch: { expected: A, offered: B } });
+confere(`o convite de outra chave perdeu a recusa: ${outra}`, typeof outra === "string" && outra.includes(A) && outra.includes(B) && !/ALGO FALHOU/.test(outra));
+"##,
+    );
 }
 
 #[test]
@@ -1823,59 +1930,50 @@ fn o_primeiro_contato_verificado_diz_quem_confirmou_a_chave() {
     // Quem volta pela lista a um endereço sem pino (o que o quarto devolveu, por
     // exemplo) tem a chave confirmada pela impressão que a lista guardou, e não
     // por um convite. «O CONVITE CONFIRMOU A CHAVE» é falso ali: é a mesma
-    // classe da faixa acima, e as duas telas que dizem isso (a faixa e a tela de
-    // autenticação) dizem quem confirmou.
+    // classe da faixa acima, e a tela que diz isso (a de autenticação) diz quem
+    // confirmou.
     //
-    // Na faixa, só o ramo do `FirstContactVerified`: os outros ramos também
-    // falam da lista, e um guarda que casasse com eles não diria nada deste.
-    let faixa = js_function(&read("ui/tela-sessao.js"), "function fraseDoVeredito(");
-    let Some(ramo) = faixa
-        .split("if (veredito.FirstContactVerified)")
-        .nth(1)
-        .and_then(|resto| resto.split("\n  }\n").next())
-    else {
-        panic!("`fraseDoVeredito` não trata mais `FirstContactVerified`:\n{faixa}");
-    };
+    // **Só a tela de autenticação** (decisão do dono de 30/11/2026, «tira a
+    // mensagem de primeiro contato»): a faixa da sessão não diz mais nada no
+    // primeiro contato, e o silêncio dela é provado por
+    // `o_primeiro_contato_nao_acende_a_faixa_e_os_alarmes_continuam`. A linha
+    // `auth-conferido` do aperto ficou (é a tela de conferir, fora do pedido).
     let autenticacao = js_function(
         &read("ui/tela-auth.js"),
         "function dizerSeOConviteJaConferiu(",
     );
-    for (onde, corpo) in [
-        ("a faixa da sessão", ramo),
-        ("a tela de autenticação", autenticacao.as_str()),
-    ] {
-        assert!(
-            corpo.contains("deOnde?.origem === \"Lista\"")
-                && corpo.contains("A LISTA")
-                && corpo.contains("O CONVITE"),
-            "{onde} diz que o convite confirmou a chave mesmo quando quem a confirmou foi \
-             a lista:\n{corpo}"
-        );
-        // As três procuras de cima não olham a ordem dos ramos: com o ternário
-        // invertido, as três palavras continuam lá, e a chave que a lista
-        // confirmou volta a sair como «O CONVITE CONFIRMOU A CHAVE» (C-M2 do 1B).
-        // Por isso o ternário inteiro, na ordem certa. Os espaços são
-        // normalizados, para um ternário quebrado em linhas valer o mesmo.
-        let normalizado = corpo.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(
-            normalizado.contains("origem === \"Lista\" ? \"A LISTA\" : \"O CONVITE\""),
-            "{onde} não escolhe quem confirmou com `origem === \"Lista\" ? \"A LISTA\" : \
-             \"O CONVITE\"`, nessa ordem: com os ramos trocados (ou a condição negada), a \
-             chave que a lista confirmou sai como «O CONVITE CONFIRMOU A CHAVE», e a do \
-             convite sai como confirmada pela lista:\n{corpo}"
-        );
-        // O ternário sozinho não basta: a frase tem de **usar** o que ele
-        // escolheu. Um texto com «O CONVITE» fixo ao lado de um ternário que
-        // ninguém lê passaria pelas três procuras de cima, e diria de novo que o
-        // convite confirmou uma chave que a lista confirmou.
-        assert!(
-            (corpo.contains("${quem} CONFIRMOU") || corpo.contains("${quem} JÁ CONFIRMOU"))
-                && corpo.matches("O CONVITE").count() == 1,
-            "{onde} tem o ternário de quem confirmou, mas a frase não o usa, ou diz «O \
-             CONVITE» fora dele: com a impressão vinda da lista, ela continua dizendo que o \
-             convite confirmou a chave:\n{corpo}"
-        );
-    }
+    let corpo = autenticacao.as_str();
+    assert!(
+        corpo.contains("deOnde?.origem === \"Lista\"")
+            && corpo.contains("A LISTA")
+            && corpo.contains("O CONVITE"),
+        "a tela de autenticação diz que o convite confirmou a chave mesmo quando quem a confirmou foi \
+         a lista:\n{corpo}"
+    );
+    // As três procuras de cima não olham a ordem dos ramos: com o ternário
+    // invertido, as três palavras continuam lá, e a chave que a lista
+    // confirmou volta a sair como «O CONVITE CONFIRMOU A CHAVE» (C-M2 do 1B).
+    // Por isso o ternário inteiro, na ordem certa. Os espaços são
+    // normalizados, para um ternário quebrado em linhas valer o mesmo.
+    let normalizado = corpo.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        normalizado.contains("origem === \"Lista\" ? \"A LISTA\" : \"O CONVITE\""),
+        "a tela de autenticação não escolhe quem confirmou com `origem === \"Lista\" ? \"A LISTA\" : \
+         \"O CONVITE\"`, nessa ordem: com os ramos trocados (ou a condição negada), a \
+         chave que a lista confirmou sai como «O CONVITE CONFIRMOU A CHAVE», e a do \
+         convite sai como confirmada pela lista:\n{corpo}"
+    );
+    // O ternário sozinho não basta: a frase tem de **usar** o que ele
+    // escolheu. Um texto com «O CONVITE» fixo ao lado de um ternário que
+    // ninguém lê passaria pelas três procuras de cima, e diria de novo que o
+    // convite confirmou uma chave que a lista confirmou.
+    assert!(
+        (corpo.contains("${quem} CONFIRMOU") || corpo.contains("${quem} JÁ CONFIRMOU"))
+            && corpo.matches("O CONVITE").count() == 1,
+        "a tela de autenticação tem o ternário de quem confirmou, mas a frase não o usa, ou diz «O \
+         CONVITE» fora dele: com a impressão vinda da lista, ela continua dizendo que o \
+         convite confirmou a chave:\n{corpo}"
+    );
 }
 
 #[test]
@@ -28056,12 +28154,16 @@ corpoAcabou = true;
     );
 }
 
-/// A impressão digital do aviso do celular («ver inteira») nunca fica presa a um valor que o texto vigente não tem.
+/// A impressão digital do aviso do celular («ver inteira») nunca fica presa a um valor que o texto vigente não tem, e trata TODOS os códigos.
 ///
-/// O valor que o botão revela é o 64-hexadecimal do texto de AGORA. Cenários: A curta → expandir → o texto vira B sem `hidden` observável →
-/// expandir e ocultar mostram B; A expandida → um aviso sem impressão → o botão some e o estado é limpo; esconder e mostrar na mesma tarefa
-/// com outro texto. **A prova contra a regressão está no próprio teste**: o mesmo cenário roda contra dois MUTANTES do código (guardar o valor
-/// fora do texto; não descartar o estado sem impressão), e cada um tem de reprovar. Um guarda que passa com o conserto revertido não guarda nada.
+/// O que o botão revela é o texto de AGORA, com todas as impressões inteiras. Os textos são as frases REAIS de `fraseDoVeredito` para o
+/// `InviteDisagrees` — a única faixa que sobrou depois da decisão do dono de 30/11/2026 —, nas três formas (o link, a lista que guardou, a
+/// lista que não guardou), cada uma com DOIS códigos (o esperado e o recebido): os dois saem abreviados, e «ver inteira» mostra os dois
+/// (revisão de 30/11/2026: a rotina tratava só o primeiro, e o «ver inteira» revelava só o segundo). Cenários: X curto → expandir → o texto
+/// vira Y sem `hidden` observável → expandir e ocultar mostram Y; Y expandido → um aviso sem impressão → o botão some e o estado é limpo;
+/// esconder e mostrar na mesma tarefa com outro texto. **A prova contra a regressão está no próprio teste**: o mesmo cenário roda contra três
+/// MUTANTES do código (guardar o valor fora do texto; não descartar o estado sem impressão; abreviar só o primeiro código), e cada um tem de
+/// reprovar. Um guarda que passa com o conserto revertido não guarda nada.
 #[test]
 fn a_impressao_do_aviso_segue_o_texto_vigente_e_nao_um_valor_guardado() {
     rodar_node(
@@ -28073,9 +28175,22 @@ if (inicio < 0) { console.log("sumiu a faixaDeAvisos de celular-ajustes.js"); pr
 const faixa = codigoDoArquivo.slice(inicio);
 const A = "a".repeat(8) + "1".repeat(48) + "b".repeat(8);
 const B = "c".repeat(8) + "2".repeat(48) + "d".repeat(8);
+const C = "e".repeat(8) + "3".repeat(48) + "f".repeat(8);
+const D = "0".repeat(8) + "4".repeat(48) + "9".repeat(8);
 const curta = (h) => h.slice(0, 8) + "…" + h.slice(-8);
+// As frases reais da faixa, de `fraseDoVeredito`.
+const frases = vm.createContext({});
+vm.runInContext(funcao("tela-sessao.js", "fraseDoVeredito"), frases);
+const frase = (expected, offered, deOnde) =>
+  vm.runInContext(`fraseDoVeredito(${JSON.stringify({ InviteDisagrees: { expected, offered } })}, ${JSON.stringify(deOnde)})`, frases);
+const FORMAS = [null, { origem: "Lista", aListaGuardou: true }, { origem: "Lista", aListaGuardou: false }];
+for (const deOnde of FORMAS) {
+  const f = frase(A, B, deOnde);
+  if (typeof f !== "string" || !f.includes(A) || !f.includes(B)) { console.log("a frase real não traz os dois códigos: " + f); process.exit(1); }
+}
 
-async function cenario(codigo) {
+async function cenario(codigo, deOnde) {
+  const X = frase(A, B, deOnde), Y = frase(C, D, deOnde);
   const reg = {};
   const obs = { cb: null };
   class No extends El {
@@ -28093,7 +28208,7 @@ async function cenario(codigo) {
   const mk = (id, hidden, texto = "") => { const n = new No(); n.id = id; n.hidden = hidden; n.textContent = texto; return n; };
   const sessao = mk("tela-sessao", false);
   const veredito = mk("veredito", false);
-  const texto = mk("veredito-texto", false, "PRIMEIRO CONTATO VERIFICADO — " + A);
+  const texto = mk("veredito-texto", false, X);
   veredito.children.push(texto, mk("veredito-fechar", false, "dispensar"));
   mk("aviso-fone", true); mk("aviso-audio", true); mk("cel-aviso-persistencia", true);
   const ctx = vm.createContext({
@@ -28106,53 +28221,64 @@ async function cenario(codigo) {
   const erros = [];
   const chk = (caso, ok) => { if (!ok) erros.push(caso); };
   const dispara = () => obs.cb([{ target: texto }]);
+  // Curto: os dois códigos abreviados, nenhum inteiro. Inteiro: o texto real, com os dois.
+  const curtoDe = (t, um, outro) => t.includes(curta(um)) && t.includes(curta(outro)) && !t.includes(um) && !t.includes(outro);
+  const inteiroDe = (t, frase) => t === frase;
 
-  // 1. A curta; o botão existe e está recolhido.
-  chk("A abreviada", texto.textContent.includes(curta(A)) && !texto.textContent.includes(A));
+  // 1. X curto; o botão existe e está recolhido.
+  chk("X com os dois códigos abreviados", curtoDe(texto.textContent, A, B));
   const botao = reg["veredito-ver-inteira"];
   chk("o botão existe", Boolean(botao));
   if (!botao) return erros;
   chk("recolhido: aria-expanded=false", botao.getAttribute("aria-expanded") === "false");
   chk("o nome acessível diz que está abreviada", /abreviada/.test(botao.getAttribute("aria-label") ?? ""));
-  // 2. Expandir mostra A; o texto passa a B SEM esconder o aviso: a reconciliação é pelo texto.
-  await botao.click();
-  chk("A inteira ao expandir", texto.textContent.includes(A) && botao.getAttribute("aria-expanded") === "true");
-  texto.textContent = "PRIMEIRO CONTATO VERIFICADO — " + B;
+  // O observador roda de novo sobre o texto já curto: nada muda, e os dois continuam ligados ao botão.
   dispara();
-  chk("B abreviada, e nada de A", texto.textContent.includes(curta(B)) && !texto.textContent.includes(B) && !texto.textContent.includes(A));
+  chk("uma segunda passada mexeu no texto curto", curtoDe(texto.textContent, A, B));
+  // 2. Expandir mostra X inteiro, com os DOIS códigos; o texto passa a Y SEM esconder o aviso: a reconciliação é pelo texto.
+  await botao.click();
+  chk("X inteiro ao expandir, com os dois códigos", inteiroDe(texto.textContent, X) && botao.getAttribute("aria-expanded") === "true");
+  dispara();
+  chk("X expandido continua inteiro depois do observador", inteiroDe(texto.textContent, X));
+  texto.textContent = Y;
+  dispara();
+  chk("Y abreviado, e nada de X", curtoDe(texto.textContent, C, D) && !texto.textContent.includes(curta(A)) && !texto.textContent.includes(curta(B)));
   chk("o botão voltou a recolhido", botao.getAttribute("aria-expanded") === "false");
   await botao.click();
-  chk("expandir mostra B, e não A", texto.textContent.includes(B) && !texto.textContent.includes(A));
+  chk("expandir mostra Y inteiro, e não X", inteiroDe(texto.textContent, Y));
   await botao.click();
-  chk("ocultar volta a B abreviada", texto.textContent.includes(curta(B)) && !texto.textContent.includes(B));
-  // 3. B expandida, e o aviso passa a um texto SEM impressão: o botão some e o estado é limpo.
+  chk("ocultar volta a Y abreviado", curtoDe(texto.textContent, C, D));
+  // 3. Y expandido, e o aviso passa a um texto SEM impressão: o botão some e o estado é limpo.
   await botao.click();
   texto.textContent = "UM AVISO SEM IMPRESSÃO NENHUMA";
   dispara();
   chk("o botão some sem impressão", botao.hidden === true);
   chk("o estado é limpo", !("impressao" in sessao.dataset) && !("inteira" in texto.dataset));
   // 4. Esconder e mostrar na mesma tarefa, com outro texto: nada do valor anterior sobrevive.
-  texto.textContent = "X " + A;
+  texto.textContent = X;
   dispara();
   await botao.click();
-  chk("A expandida de novo", texto.textContent.includes(A));
+  chk("X expandido de novo", inteiroDe(texto.textContent, X));
   veredito.hidden = true;
   veredito.hidden = false;
-  texto.textContent = "Y " + B;
+  texto.textContent = Y;
   obs.cb([{ target: veredito }]);
-  chk("depois de esconder e mostrar: B abreviada, e recolhida", texto.textContent.includes(curta(B)) && !texto.textContent.includes(A) && botao.getAttribute("aria-expanded") === "false");
+  chk("depois de esconder e mostrar: Y abreviado, e recolhido", curtoDe(texto.textContent, C, D) && !texto.textContent.includes(A) && botao.getAttribute("aria-expanded") === "false");
   return erros;
 }
 
-const reais = await cenario(faixa);
-confere("o código real passa: " + reais.join("; "), reais.length === 0);
+for (const deOnde of FORMAS) {
+  const reais = await cenario(faixa, deOnde);
+  confere("o código real passa (" + JSON.stringify(deOnde) + "): " + reais.join("; "), reais.length === 0);
+}
 const mutantes = [
-  ["guardar o valor fora do texto vigente", faixa.replace("texto.dataset.inteira === valor", "true")],
+  ["guardar o valor fora do texto vigente", faixa.replace("texto.dataset.inteira === vigente", "true")],
   ["não descartar o estado de um texto sem impressão", faixa.replace("if (!valor) return descartarAImpressao(texto, botao);", "if (!valor) return;")],
+  ["abreviar só o primeiro código", faixa.replace("const HEX64_TODOS = /[0-9a-fA-F]{64}/g;", "const HEX64_TODOS = /[0-9a-fA-F]{64}/;")],
 ];
 for (const [nome, codigo] of mutantes) {
   if (codigo === faixa) { falhas.push("o mutante «" + nome + "» não mudou o código: o guarda ficou cego"); continue; }
-  const r = await cenario(codigo);
+  const r = await cenario(codigo, FORMAS[0]);
   confere("o mutante «" + nome + "» tinha de reprovar o cenário", r.length > 0);
 }
 "##,

@@ -365,7 +365,7 @@
 // ------------------------------------------------- a faixa de avisos do pé
 
 /**
- * Os avisos do pé da sessão no celular (o primeiro contato, o fone, o áudio, a identidade) eram quatro faixas fixas, cada uma com o texto inteiro
+ * Os avisos do pé da sessão no celular (o veredito de identidade, o fone, o áudio, a identidade guardada) eram quatro faixas fixas, cada uma com o texto inteiro
  * e o `dispensar`: três juntas tomavam ~40% da altura e a impressão digital inteira ia ao painel principal. Agora:
  *
  *   - quem protege (o veredito de identidade, e a resposta de persistência que alerta) fica SEMPRE à vista, em resumo de uma linha;
@@ -379,19 +379,25 @@
   const f = FRASES_AVISOS_DO_CELULAR;
   const ids = ["veredito", "aviso-audio", "cel-aviso-persistencia"];
 
-  // A IMPRESSÃO DIGITAL nunca inteira no painel principal: no aviso do veredito ela vira «começo…fim», e o botão «ver inteira» (no próprio aviso,
-  // com aria-expanded e aria-controls) a mostra e a oculta. O texto do produto não muda; só a apresentação.
+  // A IMPRESSÃO DIGITAL nunca inteira no painel principal: no aviso do veredito CADA uma vira «começo…fim», e o botão «ver inteira» (no
+  // próprio aviso, com aria-expanded e aria-controls) mostra e oculta o texto com TODAS inteiras. O texto do produto não muda; só a
+  // apresentação. **Todas, e não a primeira** (revisão de 30/11/2026): a única faixa que sobrou, a do `InviteDisagrees`, traz dois códigos
+  // (o esperado e o recebido), e quem compara precisa dos dois.
   //
-  // **A verdade é o texto VIGENTE do aviso.** Nada é guardado fora dele: o valor que o botão revela é o 64-hexadecimal que o texto de agora
-  // tinha quando foi abreviado (`texto.dataset.inteira`), e só vale enquanto a forma curta dele continua no texto. Se o texto trocou para
-  // outra impressão, ela é reconciliada do zero (curta de novo, botão ligado ao valor novo); se trocou para um texto sem impressão, o estado
-  // é descartado e o botão some. A forma curta NUNCA é apresentada como a impressão: o botão diz que ela está abreviada.
+  // **A verdade é o texto VIGENTE do aviso.** Nada é guardado fora dele: o que o botão revela é o texto que estava no aviso quando foi
+  // abreviado (`texto.dataset.inteira`), e só vale enquanto o texto do aviso continua sendo a forma curta dele (`texto.dataset.curta`) ou
+  // ele mesmo. Se o texto trocou para outro com impressões, ele é reconciliado do zero (curto de novo, botão ligado ao texto novo); se
+  // trocou para um texto sem impressão, o estado é descartado e o botão some. A forma curta NUNCA é apresentada como a impressão: o botão
+  // diz que ela está abreviada.
   //
-  // Escreve só quando a forma muda: depois de abreviada, o texto não casa mais com os 64 hexadecimais, e o observador não tem o que reescrever.
+  // Escreve só quando a forma muda: depois de abreviado, o texto não casa mais com 64 hexadecimais, e o observador não tem o que reescrever.
   const HEX64 = /[0-9a-fA-F]{64}/;
+  const HEX64_TODOS = /[0-9a-fA-F]{64}/g;
   const curta = (h) => `${h.slice(0, 8)}…${h.slice(-8)}`;
+  const abreviar = (texto) => texto.replace(HEX64_TODOS, curta);
   function descartarAImpressao(texto, botao) {
     if (texto && "inteira" in texto.dataset) delete texto.dataset.inteira;
+    if (texto && "curta" in texto.dataset) delete texto.dataset.curta;
     if ("impressao" in sessao.dataset) delete sessao.dataset.impressao;
     if (botao && !botao.hidden) botao.hidden = true;
   }
@@ -402,18 +408,18 @@
     const botao = document.getElementById("veredito-ver-inteira");
     if (aviso.hidden) return descartarAImpressao(texto, botao);
     const vigente = texto.textContent;
-    const achou = HEX64.exec(vigente);
     let valor = null;
-    if (achou) {
-      // O texto vigente traz a impressão inteira: é dele que vem o valor. Expandida só se a pessoa pediu para ESTA impressão.
-      valor = achou[0];
-      if (!(sessao.dataset.impressao === "inteira" && texto.dataset.inteira === valor)) {
-        texto.dataset.inteira = valor;
+    if (HEX64.test(vigente)) {
+      // O texto vigente traz impressões inteiras: é dele que vem o valor. Expandido só se a pessoa pediu para ESTE texto.
+      valor = vigente;
+      if (!(sessao.dataset.impressao === "inteira" && texto.dataset.inteira === vigente)) {
+        texto.dataset.inteira = vigente;
+        texto.dataset.curta = abreviar(vigente);
         delete sessao.dataset.impressao;
-        texto.textContent = vigente.replace(valor, curta(valor));
+        texto.textContent = texto.dataset.curta;
       }
-    } else if (texto.dataset.inteira && vigente.includes(curta(texto.dataset.inteira))) {
-      valor = texto.dataset.inteira; // ainda a mesma impressão, abreviada
+    } else if (texto.dataset.inteira && vigente === texto.dataset.curta) {
+      valor = texto.dataset.inteira; // ainda o mesmo texto, abreviado
     }
     if (!valor) return descartarAImpressao(texto, botao);
     let b = botao;
@@ -424,15 +430,16 @@
       b.className = "botao-fantasma";
       b.setAttribute("aria-controls", "veredito-texto");
       b.addEventListener("click", () => {
-        const v = texto.dataset.inteira;
-        if (!v) return;
+        const { inteira: v, curta: c } = texto.dataset;
+        if (!v || !c) return;
         const inteira = sessao.dataset.impressao === "inteira";
-        // Troca só dentro do texto vigente: se ele não traz a forma esperada, não há o que mostrar e o estado é reconciliado.
-        const de = inteira ? v : curta(v);
-        const para = inteira ? curta(v) : v;
-        if (!texto.textContent.includes(de)) return organizar(null);
-        texto.textContent = texto.textContent.replace(de, para);
+        // Troca só o texto vigente: se ele não é a forma esperada, não há o que mostrar e o estado é reconciliado.
+        const de = inteira ? v : c;
+        const para = inteira ? c : v;
+        if (texto.textContent !== de) return organizar(null);
+        // A marca antes do texto: o observador que a escrita dispara já acha o texto inteiro pedido.
         sessao.dataset.impressao = inteira ? "curta" : "inteira";
+        texto.textContent = para;
         organizar(null);
       });
       aviso.insertBefore(b, document.getElementById("veredito-fechar"));

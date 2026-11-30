@@ -29,8 +29,12 @@ cd apps/seele-app && cargo tauri build      # gera .app e .dmg em target/release
 
 Escolha o apelido no perfil, no rodapé da entrada. Depois **CONECTAR**, digite
 `127.0.0.1:8383` no campo de baixo e **ENTRAR**. Na primeira vez a sessão abre
-dizendo `PRIMEIRO CONTATO — CHAVE FIXADA`, com a impressão digital: confira
-contra a que o `seeled` imprimiu.
+calada: o app fixa a chave do servidor sem dizer nada e sem mostrar a impressão
+digital, e recusa a troca dela nas entradas seguintes. Até 30/11/2026 a sessão
+abria dizendo `PRIMEIRO CONTATO — CHAVE FIXADA`, com a impressão para conferir
+contra a que o `seeled` imprimiu; a frase saiu por decisão do dono, ao ver o app
+rodando: «tira a mensagem de primeiro contato». Para conferir o servidor, entre
+pelo link abaixo, que o app confere sozinho.
 
 Com o `seeled` escutando em `[::]` ou em `0.0.0.0`, em vez de `127.0.0.1`, ele
 imprime também um link `seele://…?fp=…` para colar no mesmo campo. O link leva a

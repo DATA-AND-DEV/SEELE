@@ -463,12 +463,16 @@ async function verificarIdentidade() {
   const frase = fraseDoVeredito(aperto?.veredito, aperto?.deOnde);
   if (frase) {
     registrar(frase, "atencao");
-  } else {
+  } else if (aperto?.veredito === "Known") {
     // `Known` não vira frase de propósito (`tela-sessao.js`): repetir "a chave é
     // a mesma de sempre" a cada entrada é ensinar a não ler a linha no dia em
     // que ela não for. O que se diz é que a conferência aconteceu.
     registrar("CHAVE CONFERIDA — NADA MUDOU DESDE A ÚLTIMA ENTRADA");
   }
+  // O primeiro contato (`FirstContact`, `FirstContactVerified`) não escreve
+  // nada aqui: este registro repetia a faixa da sessão, que saiu por decisão
+  // do dono em 30/11/2026 (`fraseDoVeredito`). E «nada mudou desde a última
+  // entrada» seria falso numa primeira entrada.
 
   // O estado da conexão pode ter mudado entre o `connect` e agora; o valor
   // volta a ser lido em vez de deduzido. `atualizar()` não serve porque desenha a sessão.
