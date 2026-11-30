@@ -63,6 +63,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use seele_core::comandos::{salas, texto, Casca, Pedido};
 use seele_core::enlace::Enlace;
 use seele_core::retrato::{aviso_de, foto_da_sala};
 use seele_core::{
@@ -1366,6 +1367,42 @@ enum Command {
     /// com a resposta, ela sai depois desse olhar. Ver [`foco::FocoDeVoz::focar`].
     OlharAVoz(Option<std::sync::mpsc::Sender<()>>),
     Shutdown,
+}
+
+/// **O pedido que a regra comum conferiu, na fila do motor**
+/// (`seele_core::comandos`, pacote 5): cada verbo vira o comando dele. O
+/// `match` é exaustivo: um verbo novo lá não compila sem o braço dele aqui.
+impl From<Pedido> for Command {
+    fn from(pedido: Pedido) -> Self {
+        match pedido {
+            Pedido::CriarSala {
+                nome,
+                lugares,
+                linha,
+            } => Self::CreateVoiceRoom {
+                name: nome,
+                limit: lugares,
+                channel: linha,
+            },
+            Pedido::CriarLinha { nome } => Self::CreateChannel { name: nome },
+            Pedido::RenomearSala { sala, nome } => Self::RenameVoiceRoom {
+                voice_room: sala,
+                name: nome,
+            },
+            Pedido::RenomearLinha { linha, nome } => Self::RenameChannel {
+                channel: linha,
+                name: nome,
+            },
+            Pedido::RenomearServidor { nome } => Self::RenameServer { name: nome },
+            Pedido::ApagarSala { sala } => Self::DeleteVoiceRoom { voice_room: sala },
+            Pedido::ApagarLinha { linha } => Self::DeleteChannel { channel: linha },
+            Pedido::RemoverMensagem { mensagem } => Self::RemoveMessage { message: mensagem },
+            Pedido::EditarMensagem { mensagem, corpo } => Self::EditMessage {
+                message: mensagem,
+                body: corpo,
+            },
+        }
+    }
 }
 
 /// Qual transmissão esta sessão escolheu assistir. ADR 0054.
@@ -2749,7 +2786,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn send_message(&self, channel: u32, body: String) -> Result<String, ConnectionError> {
-        self.enviar(channel, body, None)
+        self.enviar(channel, &body, None)
     }
 
     /// Diz alguma coisa **em resposta a uma mensagem** do mesmo canal.
@@ -2771,43 +2808,43 @@ impl Connection {
         body: String,
         replies_to: u64,
     ) -> Result<String, ConnectionError> {
-        if replies_to == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        self.enviar(channel, body, Some(MessageId(replies_to)))
+        self.enviar(channel, &body, Some(replies_to))
     }
 
     /// O envio, com ou sem resposta: o corpo de [`Self::send_message`].
+    ///
+    /// A conta — o que se apara, o zero da resposta (conferido **antes** de
+    /// aparar, no app) e o teto — é a de
+    /// [`seele_core::comandos::texto::enviar`], a mesma da página.
     fn enviar(
         &self,
         channel: u32,
-        body: String,
-        replies_to: Option<MessageId>,
+        body: &str,
+        replies_to: Option<u64>,
     ) -> Result<String, ConnectionError> {
-        let corpo = body.trim().to_owned();
-        if corpo.is_empty() {
+        let Some(envio) = texto::enviar(Casca::App, body, replies_to)? else {
             return Ok(String::new());
-        }
+        };
         let id = ClientMessageId(next_client_message_id());
         let channel = ChannelId(channel);
-        self.anotar_pendente(channel, id, corpo.clone(), replies_to);
+        self.anotar_pendente(channel, id, envio.corpo.clone(), envio.responde_a);
 
-        // **O teto é conferido aqui**, e não descoberto quando o quadro se
-        // recusa a ser codificado. Ver [`Self::limite_da_mensagem`]: o caminho
-        // antigo encerrava a sessão.
+        // **O teto é conferido antes de sair**, e não descoberto quando o
+        // quadro se recusa a ser codificado. Ver [`Self::limite_da_mensagem`]:
+        // o caminho antigo encerrava a sessão.
         //
         // Pela mesma conferência que a repetição da volta usa
         // (`volta::grande_demais`): uma pendente grande demais que chegasse lá
         // derrubaria o enlace a cada volta, para sempre.
-        if let Some(recusa) = volta::grande_demais(&corpo) {
+        if let Some(recusa) = envio.recusa {
             self.recusar_pendente(id, recusa);
             return Ok(id.get().to_string());
         }
 
         self.command(Command::Send {
             channel,
-            body: corpo,
-            replies_to,
+            body: envio.corpo,
+            replies_to: envio.responde_a,
             id,
         })?;
         Ok(id.get().to_string())
@@ -2828,12 +2865,11 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn reenviar_mensagem(&self, client_message_id: &str) -> Result<bool, ConnectionError> {
-        let Ok(chave) = client_message_id.parse::<u64>() else {
+        let Some(id) = texto::chave_da_pendente(client_message_id) else {
             // Uma chave que não é número não é de nenhuma pendente. `false` é a
             // mesma resposta de «essa já foi confirmada», e é a honesta.
             return Ok(false);
         };
-        let id = ClientMessageId(chave);
         let Some((channel, corpo, replies_to)) = self.shared.room.lock().ok().and_then(|room| {
             room.pendentes
                 .iter()
@@ -2870,13 +2906,8 @@ impl Connection {
     /// desistência que apagasse o texto seria o R05 de novo, por outra porta.
     #[must_use]
     pub fn descartar_mensagem(&self, client_message_id: &str) -> Option<String> {
-        let chave = client_message_id.parse::<u64>().ok()?;
-        let corpo = self
-            .shared
-            .room
-            .lock()
-            .ok()?
-            .descartar_envio(ClientMessageId(chave));
+        let chave = texto::chave_da_pendente(client_message_id)?;
+        let corpo = self.shared.room.lock().ok()?.descartar_envio(chave);
         if corpo.is_some() {
             self.shared.messages_changed();
         }
@@ -3213,14 +3244,13 @@ impl Connection {
         limit: u16,
         channel: Option<u32>,
     ) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::CreateVoiceRoom {
-            name,
-            limit,
-            channel: channel.map(ChannelId),
-        })
+        self.pedir(salas::criar_sala(name, limit, channel))
+    }
+
+    /// Põe na fila o pedido que a regra comum conferiu
+    /// (`seele_core::comandos`), ou nada quando ela não deu pedido nenhum.
+    fn pedir(&self, pedido: Option<Pedido>) -> Result<(), ConnectionError> {
+        pedido.map_or(Ok(()), |pedido| self.command(Command::from(pedido)))
     }
 
     /// Asks the server to make o canal.
@@ -3229,10 +3259,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn create_channel(&self, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::CreateChannel { name })
+        self.pedir(salas::criar_linha(name))
     }
 
     /// Asks the server to rename a voice room.
@@ -3241,13 +3268,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_voice_room(&self, voice_room: u32, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameVoiceRoom {
-            voice_room: VoiceRoomId(voice_room),
-            name,
-        })
+        self.pedir(salas::renomear_sala(voice_room, name))
     }
 
     /// Asks the server to rename o canal.
@@ -3256,13 +3277,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_channel(&self, channel: u32, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameChannel {
-            channel: ChannelId(channel),
-            name,
-        })
+        self.pedir(salas::renomear_linha(channel, name))
     }
 
     /// Asks the server to rename itself.
@@ -3285,10 +3300,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_server(&self, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameServer { name })
+        self.pedir(salas::renomear_servidor(name))
     }
 
     /// Asks the server to change its picture, or `None` to have none.
@@ -3555,12 +3567,7 @@ impl Connection {
     /// [`ConnectionError::NotConnected`] once the session is over, or
     /// [`ConnectionError::UnknownMessage`] for a message the server never saw.
     pub fn remove_message(&self, message: u64) -> Result<(), ConnectionError> {
-        if message == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        self.command(Command::RemoveMessage {
-            message: MessageId(message),
-        })
+        self.pedir(Some(texto::remover_mensagem(message)?))
     }
 
     /// **O portão de versão**: um verbo só entra na fila para um servidor que
@@ -3610,27 +3617,10 @@ impl Connection {
     ///   13, e nada foi escrito;
     /// - [`ConnectionError::NotConnected`] once the session is over.
     pub fn edit_message(&self, message: u64, body: String) -> Result<(), ConnectionError> {
-        if message == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        let corpo = body.trim().to_owned();
-        if corpo.is_empty() {
-            return Err(ConnectionError::MensagemVazia);
-        }
-        if volta::grande_demais(&corpo).is_some() {
-            return Err(ConnectionError::MensagemGrandeDemais {
-                limite_bytes: seele_core::MAX_BODY_LEN as u64,
-            });
-        }
-        let message = MessageId(message);
-        self.portao_de_versao(&seele_core::ClientMessage::EditMessage {
-            id: message,
-            body: corpo.clone(),
-        })?;
-        self.command(Command::EditMessage {
-            message,
-            body: corpo,
-        })
+        // As recusas desta ponta, na ordem, são as da página: a mesma função.
+        let pedido = texto::editar_mensagem(message, &body)?;
+        self.portao_de_versao(&seele_core::ClientMessage::from(pedido.clone()))?;
+        self.pedir(Some(pedido))
     }
 
     /// **Tira o banimento de uma conta** — protocolo 13, a mesma permissão e
@@ -3711,9 +3701,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn delete_voice_room(&self, voice_room: u32) -> Result<(), ConnectionError> {
-        self.command(Command::DeleteVoiceRoom {
-            voice_room: VoiceRoomId(voice_room),
-        })
+        self.pedir(Some(salas::apagar_sala(voice_room)))
     }
 
     /// Asks the server to destroy the channel, and everything written in it —
@@ -3723,9 +3711,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn delete_channel(&self, channel: u32) -> Result<(), ConnectionError> {
-        self.command(Command::DeleteChannel {
-            channel: ChannelId(channel),
-        })
+        self.pedir(Some(salas::apagar_linha(channel)))
     }
 
     /// Asks what destroying the channel would cost, and waits for the answer.

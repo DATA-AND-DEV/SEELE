@@ -2215,6 +2215,23 @@ impl From<seele_core::recusa::Recusa> for ConnectionError {
     }
 }
 
+/// **A recusa de um comando que o desktop e o navegador decidem igual**, na
+/// variante de mesmo nome e mesmos campos (`seele_core::comandos`, pacote 5).
+/// O `match` é exaustivo: um erro novo lá não compila sem a variante dele
+/// aqui, e o JSON dos dois é o mesmo (`o_erro_do_comando_vira_o_mesmo_json`).
+impl From<seele_core::comandos::ErroDoComando> for ConnectionError {
+    fn from(erro: seele_core::comandos::ErroDoComando) -> Self {
+        use seele_core::comandos::ErroDoComando;
+        match erro {
+            ErroDoComando::UnknownMessage => Self::UnknownMessage,
+            ErroDoComando::MensagemVazia => Self::MensagemVazia,
+            ErroDoComando::MensagemGrandeDemais { limite_bytes } => {
+                Self::MensagemGrandeDemais { limite_bytes }
+            }
+        }
+    }
+}
+
 /// **O evento que o desktop e o navegador dobram igual**, na variante de mesmo
 /// nome e mesmos campos (`seele_core::dobra`). O `match` é exaustivo: um
 /// evento novo na dobra não compila sem a variante dele aqui, e o JSON dos
@@ -2434,6 +2451,23 @@ mod tests {
         for recusa in todas {
             let comum = serde_json::to_value(&recusa).unwrap();
             let da_ffi = serde_json::to_value(ConnectionError::from(recusa)).unwrap();
+            assert_eq!(da_ffi, comum);
+        }
+    }
+
+    /// **O erro de um comando é o mesmo JSON nos dois clientes** (pacote 5):
+    /// a página serializa o `ErroDoComando` direto, o desktop o converte no
+    /// `ConnectionError`. Um de cada variante.
+    #[test]
+    fn o_erro_do_comando_vira_o_mesmo_json() {
+        use seele_core::comandos::ErroDoComando;
+        for erro in [
+            ErroDoComando::UnknownMessage,
+            ErroDoComando::MensagemVazia,
+            ErroDoComando::mensagem_grande_demais(),
+        ] {
+            let comum = serde_json::to_value(&erro).unwrap();
+            let da_ffi = serde_json::to_value(ConnectionError::from(erro)).unwrap();
             assert_eq!(da_ffi, comum);
         }
     }

@@ -25,10 +25,9 @@ use seele_proto::cargos::{PedidoDeCargo, Permissao};
 use seele_proto::control::{
     check_server_icon, AlertReason, AlertSeverity, ClientMessage, ControlError, MAX_NICKNAME_LEN,
 };
-use seele_proto::ids::{
-    ChannelId, ClientMessageId, MessageId, PersonId, RoleId, ScreenId, VoiceRoomId,
-};
+use seele_proto::ids::{ChannelId, ClientMessageId, PersonId, RoleId, ScreenId, VoiceRoomId};
 use seele_sessao::assento::carimbo_da_entrada;
+use seele_sessao::comandos::{salas, texto, Casca, ErroDoComando, Pedido};
 use seele_sessao::retrato::aviso_de;
 use seele_sessao::search::Search;
 use seele_sessao::state::Notice;
@@ -215,6 +214,19 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
 struct Saida {
     mensagens: Vec<ClientMessage>,
     eventos: Vec<Value>,
+}
+
+impl Saida {
+    /// O pedido conferido por `seele_sessao::comandos`, se houver um.
+    fn pedir(&mut self, pedido: Option<Pedido>) {
+        self.mensagens.extend(pedido.map(ClientMessage::from));
+    }
+}
+
+/// A recusa de um comando, no JSON que a página entregava ao JavaScript: o
+/// mesmo do `ConnectionError` do desktop.
+fn erro(erro: ErroDoComando) -> Value {
+    json!(erro)
 }
 
 /// Atende um comando da casca, com a ligação desta página se houver uma.
@@ -473,41 +485,42 @@ fn atender_na_sessao(
         }
         "send_message" => {
             let channel = ChannelId(a.u32("channel")?);
-            let corpo = a.texto("body")?.trim().to_owned();
-            if corpo.is_empty() {
+            let corpo = a.texto("body")?;
+            // `repliesTo`, opcional: a mensagem a que esta responde (o
+            // `send_reply` do desktop). A conta (o que se apara, o zero, o
+            // teto) é a de `seele_sessao::comandos::texto::enviar`.
+            // O corpo em branco responde a chave vazia antes de o `repliesTo`
+            // ser lido, como sempre: um `repliesTo` torto não vira erro aqui.
+            if corpo.trim().is_empty() {
                 return Ok(json!(""));
             }
-            // `repliesTo`, opcional: a mensagem a que esta responde (o
-            // `send_reply` do desktop). Zero não é mensagem nenhuma: uma
-            // pendente não tem id de servidor.
-            let replies_to = match a.u64_opcional("repliesTo")? {
-                Some(0) => return Err(json!("UnknownMessage")),
-                outro => outro.map(MessageId),
+            let replies_to = a.u64_opcional("repliesTo")?;
+            let Some(envio) = texto::enviar(Casca::Pagina, &corpo, replies_to).map_err(erro)?
+            else {
+                return Ok(json!(""));
             };
             let chave = pagina.chaves.tirar();
-            sessao
-                .room
-                .anotar_resposta(channel, chave, corpo.clone(), replies_to, agora_s);
+            sessao.room.anotar_resposta(
+                channel,
+                chave,
+                envio.corpo.clone(),
+                envio.responde_a,
+                agora_s,
+            );
             sessao.a_conversa_mudou(&mut saida.eventos);
-            if let Some(recusa) = grande_demais(&corpo) {
+            if let Some(recusa) = envio.recusa {
                 if sessao.room.recusar_envio(chave, recusa) {
                     sessao.a_conversa_mudou(&mut saida.eventos);
                 }
                 return Ok(json!(chave.get().to_string()));
             }
-            saida.mensagens.push(ClientMessage::SendMessage {
-                channel,
-                body: corpo,
-                replies_to,
-                client_message_id: chave,
-            });
+            saida.mensagens.push(envio.mensagem(channel, chave));
             Ok(json!(chave.get().to_string()))
         }
         "reenviar_mensagem" => {
-            let Ok(chave) = a.texto("clientMessageId")?.parse::<u64>() else {
+            let Some(chave) = texto::chave_da_pendente(&a.texto("clientMessageId")?) else {
                 return Ok(json!(false));
             };
-            let chave = ClientMessageId(chave);
             let Some((channel, corpo, replies_to)) = sessao
                 .room
                 .pendentes
@@ -537,47 +550,33 @@ fn atender_na_sessao(
             Ok(json!(true))
         }
         "descartar_mensagem" => {
-            let Ok(chave) = a.texto("clientMessageId")?.parse::<u64>() else {
+            let Some(chave) = texto::chave_da_pendente(&a.texto("clientMessageId")?) else {
                 return Ok(Value::Null);
             };
-            let corpo = sessao.room.descartar_envio(ClientMessageId(chave));
+            let corpo = sessao.room.descartar_envio(chave);
             if corpo.is_some() {
                 sessao.a_conversa_mudou(&mut saida.eventos);
             }
             Ok(json!(corpo))
         }
+        // Uma pendente não tem id de servidor: não há o que remover lá
+        // (`seele_sessao::comandos::texto::remover_mensagem`).
         "remover_mensagem" => {
-            let message = a.u64("message")?;
-            // Uma pendente não tem id de servidor: não há o que remover lá.
-            if message == 0 {
-                return Err(json!("UnknownMessage"));
-            }
-            saida.mensagens.push(ClientMessage::RemoveMessage {
-                message: MessageId(message),
-            });
+            let pedido = texto::remover_mensagem(a.u64("message")?).map_err(erro)?;
+            saida.mensagens.push(pedido.into());
             Ok(Value::Null)
         }
-        // **Editar a própria mensagem** (protocolo 13): as mesmas quatro
-        // recusas locais do desktop (`Connection::edit_message`), com os
-        // mesmos nomes, e o portão de versão é o de toda mensagem.
+        // **Editar a própria mensagem** (protocolo 13): as recusas locais do
+        // desktop, com os mesmos nomes, pela mesma função
+        // (`seele_sessao::comandos::texto::editar_mensagem`); o portão de
+        // versão é o de toda mensagem.
         "editar_mensagem" => {
             let message = a.u64("message")?;
-            if message == 0 {
-                return Err(json!("UnknownMessage"));
-            }
-            let corpo = a.texto("body")?.trim().to_owned();
-            if corpo.is_empty() {
-                return Err(json!("MensagemVazia"));
-            }
-            if grande_demais(&corpo).is_some() {
-                return Err(json!({ "MensagemGrandeDemais": {
-                    "limite_bytes": seele_proto::control::MAX_BODY_LEN,
-                } }));
-            }
-            saida.mensagens.push(ClientMessage::EditMessage {
-                id: MessageId(message),
-                body: corpo,
-            });
+            // O zero é recusado antes de o corpo ser lido, como sempre: sem
+            // `body`, editar o zero ainda é `UnknownMessage`.
+            texto::remover_mensagem(message).map_err(erro)?;
+            let pedido = texto::editar_mensagem(message, &a.texto("body")?).map_err(erro)?;
+            saida.mensagens.push(pedido.into());
             Ok(Value::Null)
         }
         "desbanir_pessoa" => {
@@ -757,51 +756,34 @@ fn atender_na_sessao(
         }
 
         // ---------------------------------------------- o que se modera
+        //
+        // As salas, os canais e o nome do servidor: o nome em branco não sai,
+        // pela regra de `seele_sessao::comandos::salas`.
         "criar_voice_room" => {
             let name = a.texto("name")?;
             let limit = a.u16("limit")?;
-            let channel = a.u32_opcional("channel")?.map(ChannelId);
-            if !name.trim().is_empty() {
-                saida.mensagens.push(ClientMessage::CreateVoiceRoom {
-                    name,
-                    limit,
-                    channel,
-                });
-            }
+            let channel = a.u32_opcional("channel")?;
+            saida.pedir(salas::criar_sala(name, limit, channel));
             Ok(Value::Null)
         }
         "criar_linha" => {
-            let name = a.texto("name")?;
-            if !name.trim().is_empty() {
-                saida.mensagens.push(ClientMessage::CreateChannel { name });
-            }
+            saida.pedir(salas::criar_linha(a.texto("name")?));
             Ok(Value::Null)
         }
         "renomear_voice_room" => {
-            let voice_room = VoiceRoomId(a.u32("voiceRoom")?);
+            let voice_room = a.u32("voiceRoom")?;
             let name = a.texto("name")?;
-            if !name.trim().is_empty() {
-                saida
-                    .mensagens
-                    .push(ClientMessage::RenameVoiceRoom { voice_room, name });
-            }
+            saida.pedir(salas::renomear_sala(voice_room, name));
             Ok(Value::Null)
         }
         "renomear_linha" => {
-            let channel = ChannelId(a.u32("channel")?);
+            let channel = a.u32("channel")?;
             let name = a.texto("name")?;
-            if !name.trim().is_empty() {
-                saida
-                    .mensagens
-                    .push(ClientMessage::RenameChannel { channel, name });
-            }
+            saida.pedir(salas::renomear_linha(channel, name));
             Ok(Value::Null)
         }
         "renomear_server" => {
-            let name = a.texto("name")?;
-            if !name.trim().is_empty() {
-                saida.mensagens.push(ClientMessage::RenameServer { name });
-            }
+            saida.pedir(salas::renomear_servidor(a.texto("name")?));
             Ok(Value::Null)
         }
         "expulsar_pessoa" => {
@@ -826,15 +808,11 @@ fn atender_na_sessao(
             Ok(Value::Null)
         }
         "apagar_voice_room" => {
-            saida.mensagens.push(ClientMessage::DeleteVoiceRoom {
-                voice_room: VoiceRoomId(a.u32("voiceRoom")?),
-            });
+            saida.pedir(Some(salas::apagar_sala(a.u32("voiceRoom")?)));
             Ok(Value::Null)
         }
         "apagar_linha" => {
-            saida.mensagens.push(ClientMessage::DeleteChannel {
-                channel: ChannelId(a.u32("channel")?),
-            });
+            saida.pedir(Some(salas::apagar_linha(a.u32("channel")?)));
             Ok(Value::Null)
         }
         // A resposta é o `ChannelWeighed`, e quem espera por ela é a ponte.
@@ -1323,7 +1301,7 @@ mod tests {
     use crate::ligacao::{Passo, Pedido};
     use seele_proto::control::MAX_BODY_LEN;
     use seele_proto::control::{decode, encode_em, ChannelInfo, Permission, ServerMessage};
-    use seele_proto::ids::{SessionId, Ssrc};
+    use seele_proto::ids::{MessageId, SessionId, Ssrc};
     use seele_proto::quadro::{enquadrar, Desenquadrador};
     use seele_proto::version::PROTOCOL_VERSION;
 
@@ -2947,6 +2925,25 @@ mod tests {
             ),
             Some(Err(json!("UnknownMessage")))
         );
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// **A diferença que ficou** (pacote 5): responder ao zero com o corpo em
+    /// branco é a chave vazia aqui, e `UnknownMessage` no app — a página
+    /// apara antes de olhar o zero. Preservada, e não igualada: ver
+    /// `seele_sessao::comandos::texto::enviar`.
+    #[test]
+    fn responder_ao_zero_em_branco_e_a_chave_vazia_na_pagina() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "send_message",
+            json!({ "channel": 1, "body": "   ", "repliesTo": 0 }),
+        );
+        assert_eq!(feito.resposta, json!(""));
+        assert!(feito.eventos.is_empty());
         assert!(escritos(&mut ligacao).is_empty());
     }
 

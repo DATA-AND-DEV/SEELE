@@ -51,6 +51,9 @@ pub const PRAZO_MAXIMO_DO_TOQUE: u16 = 45;
 /// 2. **O `Tocando` depois de os MODs serem aceitos.** A página o aceita (numa
 ///    ligação pelo código, com o prazo certo); o app só o aceita como a
 ///    primeira resposta depois da prova, e ali ele é violação.
+///
+/// Os comandos da sessão (`crate::comandos`, pacote 5) usam o mesmo tipo, para
+/// as diferenças deles: cada uma está descrita na função que a recebe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Casca {
     /// O desktop: `seele_core::client`.

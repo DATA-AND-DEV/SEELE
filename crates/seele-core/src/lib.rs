@@ -50,6 +50,10 @@ pub use seele_sessao::cargos;
 /// O catálogo de MODs sem a rede: a assinatura, a leitura, o plano e o
 /// conjunto, de onde o desktop e o navegador os leem (Tarefa 2.6 da F4).
 pub use seele_sessao::catalogo;
+/// Os comandos da sessão na parte que o desktop e o navegador decidem igual
+/// (pacote 5): o que cada pedido confere, engole ou recusa antes de sair, e
+/// qual mensagem sai, de onde a FFI os lê: ela não vê o `seele-sessao`.
+pub use seele_sessao::comandos;
 /// Os arquivos que uma pessoa escolheu para um MOD: as regras do seletor e o
 /// guarda, de onde o desktop e o navegador os leem.
 pub use seele_sessao::escolhidos;
