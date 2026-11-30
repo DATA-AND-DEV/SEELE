@@ -170,6 +170,33 @@ pub(crate) enum FalhaAoAbrirVersao {
     ListaDeRevogacaoRecusada,
     /// O sistema recusou iniciar o processo, e o que ele disse.
     NaoIniciou(String),
+    /// **O link que ia à outra versão é um link curto que não abre** (ADR
+    /// 0069): o código cortado, com um símbolo trocado, misturado com um
+    /// endereço. O motivo é o do `ler_entrada`, e a frase é a dele.
+    LinkComErro(seele_ffi::entrada::MotivoDoCodigoDoServidor),
+    /// **O link curto aponta para uma versão do servidor anterior à que entra
+    /// por código** ([`PRIMEIRA_LINHA_QUE_ENTRA_POR_CODIGO`]): o SEELE dela
+    /// leria `seele://CÓDIGO` como o nome de uma máquina e o mandaria ao DNS.
+    NaoEntraPorCodigo,
+}
+
+/// **A primeira linha de servidor que entra por código** (ADR 0069): a 2. O
+/// `v=` de um link curto ou de um convite curto que diz uma linha anterior não
+/// vai ao launcher: o SEELE dessa linha não lê o código.
+///
+/// A conta é pela linha (o número antes do primeiro ponto do `v=`), e não pela
+/// versão: o catálogo não diz de que versão em diante a linha 2 lê o código, e
+/// um `v=` de link curto só sai de um servidor que já o lê. Uma versão da linha
+/// 2 de antes do código, aberta à mão, ainda leria o link como nome de máquina.
+pub(crate) const PRIMEIRA_LINHA_QUE_ENTRA_POR_CODIGO: u32 = 2;
+
+/// Se o `v=` de um link curto é de uma linha que entra por código.
+pub(crate) fn versao_entra_por_codigo(versao: &str) -> bool {
+    versao
+        .split('.')
+        .next()
+        .and_then(|linha| linha.parse::<u32>().ok())
+        .is_some_and(|linha| linha >= PRIMEIRA_LINHA_QUE_ENTRA_POR_CODIGO)
 }
 
 impl From<Recusa> for FalhaAoAbrirVersao {

@@ -857,10 +857,14 @@ $("portaria-ligar").addEventListener("click", () => {
  * pode não estar mais no ar, com uma impressão digital que pode ter mudado.
  */
 function guardarOLinkDaPorta(link) {
-  for (const campo of ["porta-link", "porta-link-config"]) {
-    const onde = $(campo);
-    if (onde) onde.value = link;
-  }
+  // O convite completo; o curto, quando vier, toma o lugar dele na linha
+  // CONVITE, e ele vai para a reserva (`pintarOsLinksDaPorta`).
+  linksDaPorta.convite = link;
+  // Os de um convite anterior saem antes dos pedidos: nenhum botão copia um
+  // link que não é mais o da porta.
+  linksDaPorta.navegador = null;
+  linksDaPorta.curto = null;
+  pintarOsLinksDaPorta();
   $("secao-porta-item").hidden = false;
   escreverOLinkDoNavegador(link);
   escreverOLinkCurto(link);
@@ -903,36 +907,110 @@ const LUGARES_DO_LINK_DO_NAVEGADOR = Object.freeze([
 ]);
 
 /**
- * Os dois lugares do link curto (ADR 0069), como os do link do navegador, logo
- * acima dele.
+ * **O que a porta mostra agora** (ADR 0069, emenda de 30/11/2026): o convite
+ * completo, o link completo do navegador e a resposta do `link_curto_do_convite`.
+ * Cada um chega por um pedido próprio, e quem decide o que vai em cada linha é
+ * [`pintarOsLinksDaPorta`], uma vez, com os três na mão: nenhum pedido que volta
+ * escreve por cima do que outro escreveu.
  */
-const LUGARES_DO_LINK_CURTO = Object.freeze([
-  Object.freeze({ linha: "porta-curto", campo: "porta-link-curto", botao: "porta-copiar-curto", codigo: "porta-curto-codigo", nota: "porta-curto-nota" }),
-  Object.freeze({ linha: "porta-curto-config", campo: "porta-link-curto-config", botao: "porta-copiar-curto-config", codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config" }),
+const linksDaPorta = { convite: null, navegador: null, curto: null };
+
+/** Os dois lugares da porta: o diálogo que sobe com a rede e a configuração. */
+const LUGARES_DA_PORTA = Object.freeze([
+  Object.freeze({
+    convite: "porta-link", copiarConvite: "porta-copiar",
+    navegador: "porta-navegador", campoDoNavegador: "porta-link-navegador", copiarNavegador: "porta-copiar-navegador",
+    codigo: "porta-curto-codigo", nota: "porta-curto-nota",
+    reserva: "porta-reserva", notaDaReserva: "porta-reserva-nota",
+    linhaDoCompleto: "porta-reserva-convite", linhaDoNavegadorCompleto: "porta-reserva-navegador",
+    completo: "porta-link-completo", copiarCompleto: "porta-copiar-completo",
+    navegadorCompleto: "porta-link-navegador-completo", copiarNavegadorCompleto: "porta-copiar-navegador-completo",
+  }),
+  Object.freeze({
+    convite: "porta-link-config", copiarConvite: "porta-copiar-config",
+    navegador: "porta-navegador-config", campoDoNavegador: "porta-link-navegador-config", copiarNavegador: "porta-copiar-navegador-config",
+    codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config",
+    reserva: "porta-reserva-config", notaDaReserva: "porta-reserva-nota-config",
+    linhaDoCompleto: "porta-reserva-convite-config", linhaDoNavegadorCompleto: "porta-reserva-navegador-config",
+    completo: "porta-link-completo-config", copiarCompleto: "porta-copiar-completo-config",
+    navegadorCompleto: "porta-link-navegador-completo-config", copiarNavegadorCompleto: "porta-copiar-navegador-completo-config",
+  }),
 ]);
+
+/** Um campo de link com o texto dado, e o botão dele de volta ao rótulo de sempre se o texto mudou. */
+function escreverNoCampo(campo, botao, texto) {
+  if (!campo) return;
+  const mudou = campo.value !== texto;
+  campo.value = texto;
+  if (botao && mudou) {
+    botao.dataset.rotulo ??= botao.textContent;
+    botao.textContent = botao.dataset.rotulo;
+  }
+}
+
+/**
+ * **As linhas da porta, com os curtos primeiro** (ADR 0069, emenda de
+ * 30/11/2026).
+ *
+ * - **Com link curto** (o convite curto e o link curto do navegador): a linha
+ *   CONVITE mostra e copia `seele://CÓDIGO?convite=…`, a NAVEGADOR mostra e
+ *   copia `https://<origem>/#CÓDIGO?convite=…`, o código sozinho vem logo
+ *   abaixo, para ditar, e os completos ficam à vista em «se o curto não abrir»,
+ *   copiáveis.
+ * - **Sem link curto**: as linhas mostram os completos, como antes do link
+ *   curto, a reserva some, e só o `ForaDoPontoPadrao` deixa uma linha
+ *   discreta. Os outros motivos são de um convite que já saiu da tela, e vão
+ *   ao console.
+ */
+function pintarOsLinksDaPorta() {
+  const { convite, curto } = linksDaPorta;
+  const comCurto = typeof curto?.curto === "string" && typeof curto?.convite_curto === "string";
+  // O link completo do navegador chega por outro pedido (`link_do_navegador`),
+  // e a resposta do curto já o traz (`completo`): o que chegar primeiro serve,
+  // e a reserva nunca mostra uma linha vazia.
+  const navegador = linksDaPorta.navegador ?? (typeof curto?.completo === "string" ? curto.completo : null);
+  const codigo = comCurto && curto.codigo ? LINK_CURTO.codigo(curto.codigo) : "";
+  const nota = !comCurto && curto?.sem_curto === "ForaDoPontoPadrao" ? LINK_CURTO.ForaDoPontoPadrao : "";
+  for (const lugar of LUGARES_DA_PORTA) {
+    escreverNoCampo($(lugar.convite), $(lugar.copiarConvite), comCurto ? curto.convite_curto : (convite ?? ""));
+    const doNavegador = comCurto ? curto.curto : (navegador ?? "");
+    escreverNoCampo($(lugar.campoDoNavegador), $(lugar.copiarNavegador), doNavegador);
+    if ($(lugar.navegador)) $(lugar.navegador).hidden = doNavegador === "";
+    if ($(lugar.codigo)) {
+      $(lugar.codigo).textContent = codigo;
+      $(lugar.codigo).hidden = codigo === "";
+    }
+    if ($(lugar.nota)) {
+      $(lugar.nota).textContent = nota;
+      $(lugar.nota).hidden = nota === "";
+    }
+    if ($(lugar.reserva)) {
+      const completo = comCurto ? (convite ?? "") : "";
+      const navegadorCompleto = comCurto ? (navegador ?? "") : "";
+      // Cada linha da reserva só com o que copiar: nenhum botão copia vazio.
+      $(lugar.reserva).hidden = completo === "" && navegadorCompleto === "";
+      $(lugar.notaDaReserva).textContent = comCurto ? LINK_CURTO.reserva : "";
+      escreverNoCampo($(lugar.completo), $(lugar.copiarCompleto), completo);
+      $(lugar.linhaDoCompleto).hidden = completo === "";
+      escreverNoCampo($(lugar.navegadorCompleto), $(lugar.copiarNavegadorCompleto), navegadorCompleto);
+      $(lugar.linhaDoNavegadorCompleto).hidden = navegadorCompleto === "";
+    }
+  }
+}
 
 /** Qual pedido do link curto vale: um convite mais novo invalida os de antes. */
 let vezDoLinkCurto = 0;
 
 /**
- * **O link curto do convite que a porta mostra** (ADR 0069), pelo
- * `link_curto_do_convite`: o link curto primeiro, o código sozinho para ditar,
- * e a nota de que o link do navegador, logo abaixo, é a reserva. Sem link
- * curto (`sem_curto`), a linha some, e só o `ForaDoPontoPadrao` deixa uma nota
- * discreta: os outros motivos são de um convite que já saiu da tela, e vão ao
- * console. Quem não hospeda (a página) recebe a recusa da ponte, e nada aparece.
+ * **O link curto e o convite curto do convite que a porta mostra** (ADR 0069),
+ * pelo `link_curto_do_convite`. O curto do convite anterior sai **antes** da
+ * espera: nenhum botão copia um curto que não é mais o da porta. Quem não
+ * hospeda (a página) recebe a recusa da ponte, e a porta fica com os completos.
  */
 async function escreverOLinkCurto(convite) {
   const vez = ++vezDoLinkCurto;
-  // O do convite anterior sai antes da espera: o botão não copia um link que
-  // não é mais o da porta.
-  for (const lugar of LUGARES_DO_LINK_CURTO) {
-    if (!$(lugar.linha)) continue;
-    $(lugar.linha).hidden = true;
-    $(lugar.campo).value = "";
-    $(lugar.codigo).hidden = true;
-    $(lugar.nota).hidden = true;
-  }
+  linksDaPorta.curto = null;
+  pintarOsLinksDaPorta();
   let resposta = null;
   if (convite) {
     try {
@@ -942,25 +1020,11 @@ async function escreverOLinkCurto(convite) {
     }
   }
   if (vez !== vezDoLinkCurto) return;
-  const curto = typeof resposta?.curto === "string" ? resposta.curto : null;
-  if (!curto && resposta?.sem_curto && resposta.sem_curto !== "ForaDoPontoPadrao") {
+  if (!resposta?.curto && resposta?.sem_curto && resposta.sem_curto !== "ForaDoPontoPadrao") {
     console.warn("link curto: sem link curto para este convite:", resposta.sem_curto);
   }
-  const nota = curto ? LINK_CURTO.reserva : resposta?.sem_curto === "ForaDoPontoPadrao" ? LINK_CURTO.ForaDoPontoPadrao : "";
-  const codigo = curto && resposta.codigo ? LINK_CURTO.codigo(resposta.codigo) : "";
-  for (const lugar of LUGARES_DO_LINK_CURTO) {
-    const linha = $(lugar.linha);
-    if (!linha) continue;
-    $(lugar.campo).value = curto ?? "";
-    const botao = $(lugar.botao);
-    botao.dataset.rotulo ??= botao.textContent;
-    botao.textContent = botao.dataset.rotulo;
-    linha.hidden = !curto;
-    $(lugar.codigo).textContent = codigo;
-    $(lugar.codigo).hidden = codigo === "";
-    $(lugar.nota).textContent = nota;
-    $(lugar.nota).hidden = nota === "";
-  }
+  linksDaPorta.curto = resposta ?? null;
+  pintarOsLinksDaPorta();
 }
 
 /** Qual pedido do link do navegador vale: um convite mais novo invalida os de antes. */
@@ -1028,14 +1092,14 @@ async function escreverOLinkDoNavegador(convite) {
     ? fraseDoLinkDoNavegador(link, data, hora, typeof alcanceDoConvite === "undefined" ? null : alcanceDoConvite)
     : { aviso: "", nota: falha === "SemJanelas" ? LINK_DO_NAVEGADOR.SemJanelas : "" };
   const alcancaDeFora = link?.alcance === "Alcanca";
+  // O link completo vai ao estado da porta, e quem decide se ele fica na linha
+  // NAVEGADOR ou na reserva (com o link curto na linha) é
+  // `pintarOsLinksDaPorta`.
+  linksDaPorta.navegador = link ? link.link : null;
+  pintarOsLinksDaPorta();
   for (const lugar of LUGARES_DO_LINK_DO_NAVEGADOR) {
     const linha = $(lugar.linha);
     if (!linha) continue;
-    $(lugar.campo).value = link ? link.link : "";
-    const botao = $(lugar.botao);
-    botao.dataset.rotulo ??= botao.textContent;
-    botao.textContent = botao.dataset.rotulo;
-    linha.hidden = !link;
     const oAviso = $(lugar.aviso);
     oAviso.textContent = aviso;
     oAviso.hidden = aviso === "";
@@ -1068,10 +1132,10 @@ async function escreverOLinkDoNavegador(convite) {
  * que pode não existir mais — e copiá-lo é a única coisa que se faz com ele.
  */
 function esquecerOLinkDaPorta() {
-  for (const campo of ["porta-link", "porta-link-config"]) {
-    const onde = $(campo);
-    if (onde) onde.value = "";
-  }
+  linksDaPorta.convite = null;
+  linksDaPorta.navegador = null;
+  linksDaPorta.curto = null;
+  pintarOsLinksDaPorta();
   const alcance = $("convite-alcance");
   alcance.textContent = "";
   alcance.hidden = true;
@@ -1128,6 +1192,8 @@ function fecharPorta() {
  * hospedar, e o da configuração, onde ele mora depois disso.
  */
 async function copiarLink(campo, botao) {
+  // Um campo vazio não tem o que copiar, e o botão não diz «copiado».
+  if (!campo.value) return;
   campo.select();
 
   // **Três caminhos, e o segundo existe porque o primeiro não vale em toda
@@ -1189,10 +1255,18 @@ $("porta-copiar-config").addEventListener("click", () => {
   copiarLink($("porta-link-config"), $("porta-copiar-config"));
 });
 
-for (const lugar of [...LUGARES_DO_LINK_DO_NAVEGADOR, ...LUGARES_DO_LINK_CURTO]) {
+for (const lugar of LUGARES_DO_LINK_DO_NAVEGADOR) {
   $(lugar.botao).addEventListener("click", () => {
     copiarLink($(lugar.campo), $(lugar.botao));
   });
+}
+
+// Os completos da reserva (ADR 0069, emenda de 30/11/2026), copiáveis como os
+// de cima.
+for (const lugar of LUGARES_DA_PORTA) {
+  $(lugar.copiarCompleto).addEventListener("click", () => copiarLink($(lugar.completo), $(lugar.copiarCompleto)));
+  $(lugar.copiarNavegadorCompleto).addEventListener("click", () =>
+    copiarLink($(lugar.navegadorCompleto), $(lugar.copiarNavegadorCompleto)));
 }
 
 // `Escape` fecha, em fase de captura: com ele aberto, é a coisa mais de cima.

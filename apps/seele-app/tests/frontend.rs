@@ -14297,6 +14297,11 @@ fn no_script_calls_a_function_that_no_script_declares() {
         "CSS",
         "matchMedia",
         "getComputedStyle",
+        // A seleção do texto que a cópia recusada deixa marcado
+        // (`diagnostico-rede.js`). Ela sempre esteve lá; o guarda não a via
+        // porque o `\/\/` de uma expressão regular, lido como comentário,
+        // escondia o resto daquele arquivo (revisão do pacote C).
+        "getSelection",
         "DOMParser",
         "XMLHttpRequest",
         "WebSocket",
@@ -33266,11 +33271,30 @@ console.log(JSON.stringify([
     ) else {
         return;
     };
-    let todas: Vec<String> = serde_json::from_str(&todas).expect("o JSON das frases do link curto");
+    let mut todas: Vec<String> =
+        serde_json::from_str(&todas).expect("o JSON das frases do link curto");
     assert!(
         todas.len() >= 19,
         "as frases do link curto não foram lidas: {todas:?}"
     );
+    // As do launcher (revisão do pacote C): o link curto que não abre leva a
+    // frase do motivo, e o de uma versão anterior ao código tem a sua.
+    let versoes = read("ui/camada-versoes.js");
+    assert!(
+        versoes
+            .contains("if (falha.LinkComErro) return fraseDoCodigoDoServidor(falha.LinkComErro);"),
+        "o `LinkComErro` do launcher não leva a frase do motivo"
+    );
+    let nao_entra = versoes
+        .split("NaoEntraPorCodigo: \"")
+        .nth(1)
+        .and_then(|resto| resto.split('"').next())
+        .unwrap_or_else(|| panic!("o `NaoEntraPorCodigo` saiu do `FRASES_DA_VERSAO`"));
+    assert_eq!(
+        nao_entra,
+        "Esta versão do SEELE não entra por código. Peça o convite completo a quem te mandou."
+    );
+    todas.push(nao_entra.to_owned());
     for frase in &todas {
         let minuscula = frase.to_lowercase();
         assert!(!minuscula.is_empty(), "uma frase do link curto está vazia");
@@ -33281,6 +33305,13 @@ console.log(JSON.stringify([
             "dtls",
             "verificador",
             "chave",
+            // Uma palavra por coisa (revisão do pacote C): quem recebe lê
+            // «convite», «link do navegador» e os dois «completos», e nunca os
+            // nomes de dentro.
+            "link curto",
+            "convite curto",
+            "link do app",
+            "navegador completo",
         ] {
             assert!(
                 !minuscula.contains(jargao),
@@ -33288,4 +33319,215 @@ console.log(JSON.stringify([
             );
         }
     }
+}
+
+/// **O teste da conexão pede o convite completo a quem cola um curto**
+/// (revisão do pacote C): o convite curto e o link curto do navegador não têm a
+/// impressão, os endereços nem o ponto de encontro pelos quais o teste mede. Um
+/// convite completo, mesmo de uma máquina sem ponto no nome, segue medindo.
+#[test]
+fn o_teste_da_conexao_pede_o_convite_completo_a_quem_cola_um_curto() {
+    rodar_node(
+        "o teste da conexão com um convite curto",
+        r##"
+const m = mundo({});
+m.ctx.URL = URL;
+const fonte = ler("diagnostico-rede.js");
+const frase = fonte.match(/const FRASE_DO_CONVITE_CURTO =\s*"([^"]+)"/);
+confere("a frase do convite curto sumiu", Boolean(frase));
+vm.runInContext([funcao("diagnostico-rede.js", "corpoDoConvite"), funcao("diagnostico-rede.js", "eConviteCurto")].join("\n"), m.ctx);
+const curto = (texto) => vm.runInContext(`eConviteCurto(corpoDoConvite(${JSON.stringify(texto)}))`, m.ctx);
+for (const texto of [
+  "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4M&v=2.0",
+  "seele://7JYFP0GJV9SRZ2E1AVFY",
+  "https://exemplo.invalid/#7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4M",
+]) confere("não reconheceu o curto " + texto, curto(texto));
+for (const texto of [
+  "seele://203.0.113.9:8383/?fp=" + "ab".repeat(32),
+  "https://exemplo.invalid/#casa.exemplo:8383?fp=" + "ab".repeat(32),
+  "seele://[2001:db8::1]:8383?fp=" + "ab".repeat(32),
+]) confere("tomou por curto o completo " + texto, !curto(texto));
+// A conferência só vale sem a impressão: o `lerConvite` pergunta primeiro por ela.
+confere("o `lerConvite` não pergunta pela impressão antes do curto",
+  /const temImpressao = [^\n]*\n\s*if \(!temImpressao && eConviteCurto\(hash\)\) throw new Error\(FRASE_DO_CONVITE_CURTO\);/.test(fonte));
+const texto = frase ? frase[1].toLowerCase() : "";
+for (const jargao of ["impressão", "ponto de encontro", "fragmento", "link curto", "convite curto", "código"]) {
+  confere(`«${jargao}» na frase do convite curto do teste da conexão`, !texto.includes(jargao));
+}
+"##,
+    );
+}
+
+/// **A reserva da porta nunca tem uma linha vazia**, em qualquer ordem de
+/// chegada (revisão do pacote C): o curto antes do link completo do navegador,
+/// o link completo do navegador que não vem, respostas do curto fora de ordem,
+/// o pedido recusado, uma resposta com o link curto e sem o convite curto. E o
+/// botão de copiar de um campo vazio não diz «copiado». As funções reais de
+/// `camada-portaria.js`.
+#[test]
+fn a_reserva_da_porta_nunca_mostra_uma_linha_vazia() {
+    rodar_node(
+        "a reserva da porta em qualquer ordem",
+        r##"
+const CONVITE = "seele://203.0.113.9:8383/?fp=" + "ab".repeat(32) + "&convite=7K4M";
+const NAVEGADOR = "https://exemplo.invalid/#203.0.113.9:8383?fp=" + "ab".repeat(32) + "&convite=7K4M";
+const CODIGO = "7JYFP-0GJV9-SRZ2E-1AVFY";
+const curto = (extra) => ({ curto: "https://exemplo.invalid/#" + CODIGO + "?convite=7K4M",
+  convite_curto: "seele://" + CODIGO + "?convite=7K4M", codigo: CODIGO, sem_curto: null, ...extra });
+// Cada pedido fica numa fila, e o teste decide quando e como cada um volta.
+const fila = [];
+const m = mundo({ link_curto_do_convite: () => new Promise((ok, nao) => { fila.push({ ok, nao }); }) });
+carregar(m, "frases.js");
+const fonte = ler("camada-portaria.js");
+const pedaco = (re) => { const achado = fonte.match(re); if (!achado) { console.log("sumiu " + re); process.exit(1); } return achado[0]; };
+vm.runInContext([
+  pedaco(/const linksDaPorta = [^\n]*\n/),
+  pedaco(/const LUGARES_DA_PORTA = Object\.freeze\(\[[\s\S]*?\n\]\);\n/),
+  funcao("camada-portaria.js", "escreverNoCampo"),
+  funcao("camada-portaria.js", "pintarOsLinksDaPorta"),
+  "let vezDoLinkCurto = 0;",
+  funcao("camada-portaria.js", "escreverOLinkCurto"),
+  funcao("camada-portaria.js", "copiarLink"),
+].join("\n"), m.ctx);
+const v = (id) => m.$(id).value;
+const ve = (id) => !m.$(id).hidden;
+const pedir = () => vm.runInContext(`escreverOLinkCurto(${JSON.stringify(CONVITE)})`, m.ctx);
+const comecar = (navegador) => vm.runInContext(
+  `linksDaPorta.convite = ${JSON.stringify(CONVITE)}; linksDaPorta.navegador = ${JSON.stringify(navegador)}; linksDaPorta.curto = null;`, m.ctx);
+// Nenhuma linha visível da reserva sem o que copiar, nos dois lugares.
+const semLinhaVazia = (caso) => {
+  for (const sufixo of ["", "-config"]) {
+    if (ve("porta-reserva" + sufixo)) {
+      confere(`${caso}${sufixo}: a reserva aparece sem nada`, v("porta-link-completo" + sufixo) !== "" || v("porta-link-navegador-completo" + sufixo) !== "");
+    }
+    confere(`${caso}${sufixo}: a linha do convite completo aparece vazia`, !ve("porta-reserva-convite" + sufixo) || v("porta-link-completo" + sufixo) !== "");
+    confere(`${caso}${sufixo}: a linha do link completo do navegador aparece vazia`, !ve("porta-reserva-navegador" + sufixo) || v("porta-link-navegador-completo" + sufixo) !== "");
+    confere(`${caso}${sufixo}: a linha NAVEGADOR aparece vazia`, !ve("porta-navegador" + sufixo) || v("porta-link-navegador" + sufixo) !== "");
+  }
+};
+
+// 1. O curto chega antes do link completo do navegador: a resposta já traz o
+//    completo, e a reserva o usa.
+comecar(null);
+let pedido = pedir(); await tick();
+fila.shift().ok(curto({ completo: NAVEGADOR })); await pedido; await tick();
+semLinhaVazia("curto antes do navegador");
+confere("curto antes do navegador: a reserva não usou o completo da resposta", v("porta-link-navegador-completo") === NAVEGADOR && ve("porta-reserva-navegador"));
+// O link completo do navegador chega depois: o mesmo texto, nada muda de lugar.
+vm.runInContext(`linksDaPorta.navegador = ${JSON.stringify(NAVEGADOR)}; pintarOsLinksDaPorta();`, m.ctx);
+confere("o navegador chegou depois: a linha NAVEGADOR deixou de ter o link curto", v("porta-link-navegador") === curto().curto);
+
+// 2. O link completo do navegador não vem, e a resposta não traz o completo:
+//    só a linha do convite completo na reserva.
+comecar(null);
+pedido = pedir(); await tick();
+fila.shift().ok(curto({})); await pedido; await tick();
+semLinhaVazia("navegador nulo");
+confere("navegador nulo: a linha do link completo do navegador não sumiu", !ve("porta-reserva-navegador") && ve("porta-reserva-convite") && ve("porta-reserva"));
+
+// 3. Fora de ordem: o primeiro pedido volta depois do segundo, e não vale.
+comecar(NAVEGADOR);
+const primeiro = pedir(); await tick();
+const segundo = pedir(); await tick();
+fila[1].ok({ curto: null, convite_curto: null, codigo: null, sem_curto: "ForaDoPontoPadrao" }); await segundo; await tick();
+fila[0].ok(curto({ completo: NAVEGADOR })); await primeiro; await tick();
+fila.length = 0;
+semLinhaVazia("fora de ordem");
+confere("fora de ordem: a resposta velha escreveu por cima da nova", v("porta-link") === CONVITE && !ve("porta-reserva") && !ve("porta-curto-codigo"));
+
+// 4. O pedido recusado: os completos nas linhas, sem reserva, sem nota.
+comecar(NAVEGADOR);
+pedido = pedir(); await tick();
+fila.shift().nao("SemServidor"); await pedido; await tick();
+semLinhaVazia("recusado");
+confere("recusado: a porta não ficou com os completos", v("porta-link") === CONVITE && v("porta-link-navegador") === NAVEGADOR
+  && !ve("porta-reserva") && !ve("porta-curto-nota") && !ve("porta-curto-codigo"));
+
+// 5. O link curto sem o convite curto: não é curto, e a porta fica com os completos.
+comecar(NAVEGADOR);
+pedido = pedir(); await tick();
+fila.shift().ok(curto({ convite_curto: null })); await pedido; await tick();
+semLinhaVazia("sem convite curto");
+confere("sem convite curto: meia resposta foi para as linhas", v("porta-link") === CONVITE && v("porta-link-navegador") === NAVEGADOR && !ve("porta-reserva"));
+
+// 6. Copiar um campo vazio não faz nada: nem seleção, nem «copiado».
+const botao = { textContent: "copiar", dataset: {} };
+let selecionou = false;
+await vm.runInContext("copiarLink", m.ctx)({ value: "", select() { selecionou = true; } }, botao);
+confere("um campo vazio foi copiado", botao.textContent === "copiar" && !selecionou);
+"##,
+    );
+}
+
+/// **A porta mostra os curtos primeiro, e os completos de reserva** (ADR 0069,
+/// emenda de 30/11/2026). Com link curto, a linha CONVITE leva o convite curto
+/// `seele://CÓDIGO`, a NAVEGADOR o link curto, o código sozinho aparece, e os
+/// completos ficam à vista em «se o curto não abrir». Sem link curto, as linhas
+/// levam os completos, como antes, a reserva some, e só o `ForaDoPontoPadrao`
+/// deixa uma linha discreta. E o curto de um convite anterior sai antes de o
+/// pedido do novo voltar. As funções reais de `camada-portaria.js`, as frases
+/// reais de `frases.js`.
+#[test]
+fn a_porta_mostra_os_curtos_primeiro_e_os_completos_de_reserva() {
+    rodar_node(
+        "a porta com e sem link curto",
+        r##"
+const CONVITE = "seele://203.0.113.9:8383/?fp=" + "ab".repeat(32) + "&convite=7K4M";
+const NAVEGADOR = "https://exemplo.invalid/#203.0.113.9:8383?fp=" + "ab".repeat(32) + "&convite=7K4M";
+const CURTO = { curto: "https://exemplo.invalid/#7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4M",
+  convite_curto: "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4M", codigo: "7JYFP-0GJV9-SRZ2E-1AVFY", sem_curto: null };
+let resposta = CURTO;
+let liberar = null;
+const m = mundo({ link_curto_do_convite: () => new Promise((ok) => { liberar = () => ok(resposta); }) });
+carregar(m, "frases.js");
+const fonte = ler("camada-portaria.js");
+const pedaco = (re) => { const achado = fonte.match(re); if (!achado) { console.log("sumiu " + re); process.exit(1); } return achado[0]; };
+vm.runInContext([
+  pedaco(/const linksDaPorta = [^\n]*\n/),
+  pedaco(/const LUGARES_DA_PORTA = Object\.freeze\(\[[\s\S]*?\n\]\);\n/),
+  funcao("camada-portaria.js", "escreverNoCampo"),
+  funcao("camada-portaria.js", "pintarOsLinksDaPorta"),
+  "let vezDoLinkCurto = 0;",
+  funcao("camada-portaria.js", "escreverOLinkCurto"),
+].join("\n"), m.ctx);
+const v = (id) => m.$(id).value;
+const ve = (id) => !m.$(id).hidden;
+
+// Com link curto: os curtos nas linhas, os completos na reserva.
+vm.runInContext(`linksDaPorta.convite = ${JSON.stringify(CONVITE)}; linksDaPorta.navegador = ${JSON.stringify(NAVEGADOR)};`, m.ctx);
+let pedido = vm.runInContext(`escreverOLinkCurto(${JSON.stringify(CONVITE)})`, m.ctx);
+await tick(); liberar(); await pedido; await tick();
+for (const sufixo of ["", "-config"]) {
+  confere(`${sufixo}: a linha CONVITE não leva o convite curto`, v("porta-link" + sufixo) === CURTO.convite_curto);
+  confere(`${sufixo}: a linha NAVEGADOR não leva o link curto`, v("porta-link-navegador" + sufixo) === CURTO.curto && ve("porta-navegador" + sufixo));
+  confere(`${sufixo}: o código sozinho não aparece`, ve("porta-curto-codigo" + sufixo) && m.$("porta-curto-codigo" + sufixo).textContent.includes(CURTO.codigo));
+  confere(`${sufixo}: a reserva não aparece`, ve("porta-reserva" + sufixo) && m.$("porta-reserva-nota" + sufixo).textContent !== "");
+  confere(`${sufixo}: a reserva não leva o convite completo`, v("porta-link-completo" + sufixo) === CONVITE);
+  confere(`${sufixo}: a reserva não leva o link completo do navegador`, v("porta-link-navegador-completo" + sufixo) === NAVEGADOR);
+  confere(`${sufixo}: a linha discreta aparece com link curto`, !ve("porta-curto-nota" + sufixo));
+}
+
+// Um convite novo: o curto do anterior sai antes de o pedido voltar.
+pedido = vm.runInContext(`escreverOLinkCurto(${JSON.stringify(CONVITE)})`, m.ctx);
+await tick();
+confere("o convite curto anterior ficou na linha enquanto o novo pedido voava", v("porta-link") === CONVITE && !ve("porta-reserva"));
+resposta = { curto: null, convite_curto: null, codigo: null, sem_curto: "ForaDoPontoPadrao" };
+liberar(); await pedido; await tick();
+
+// Sem link curto: os completos nas linhas, como antes, e a linha discreta.
+for (const sufixo of ["", "-config"]) {
+  confere(`${sufixo}: sem link curto, a linha CONVITE não leva o completo`, v("porta-link" + sufixo) === CONVITE);
+  confere(`${sufixo}: sem link curto, a linha NAVEGADOR não leva o completo`, v("porta-link-navegador" + sufixo) === NAVEGADOR);
+  confere(`${sufixo}: sem link curto, a reserva aparece`, !ve("porta-reserva" + sufixo));
+  confere(`${sufixo}: sem link curto, o código aparece`, !ve("porta-curto-codigo" + sufixo));
+  confere(`${sufixo}: fora do ponto padrão, a linha discreta não aparece`, ve("porta-curto-nota" + sufixo)
+    && m.$("porta-curto-nota" + sufixo).textContent === LINK_CURTO_TEXTO);
+}
+"##
+        .replace(
+            "LINK_CURTO_TEXTO",
+            "vm.runInContext(\"LINK_CURTO.ForaDoPontoPadrao\", m.ctx)",
+        )
+        .as_str(),
+    );
 }

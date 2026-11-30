@@ -52,6 +52,8 @@ const FRASES_DA_VERSAO = {
     "A LISTA DE VERSÕES REVOGADAS QUE CHEGOU NÃO CONFERE.\nTente de novo mais tarde.",
   CatalogoNaoRespondeu:
     "A LISTA DE VERSÕES NÃO RESPONDEU.\nConfira a conexão e tente de novo daqui a pouco.",
+  // O link curto aponta para uma versão anterior ao código do servidor (ADR 0069).
+  NaoEntraPorCodigo: "Esta versão do SEELE não entra por código. Peça o convite completo a quem te mandou.",
 };
 
 /** A frase de uma recusa do launcher, ou a de sempre quando não é dele. */
@@ -60,6 +62,8 @@ function fraseDaVersao(falha) {
     return FRASES_DA_VERSAO[falha];
   }
   if (falha && typeof falha === "object") {
+    // O link curto que não abre (ADR 0069): a frase do motivo, a do `ler_entrada`.
+    if (falha.LinkComErro) return fraseDoCodigoDoServidor(falha.LinkComErro);
     if (falha.LinhaNaoPublicada) {
       return `NÃO HÁ VERSÃO PUBLICADA DO SERVIDOR ${falha.LinhaNaoPublicada}.`;
     }

@@ -99,9 +99,17 @@
 //! código (só letras, números, hífen e espaço, com pelo menos dez símbolos) é
 //! um link curto, mesmo cortado ou com um símbolo errado, e o erro diz isso;
 //! com `fp=`, é o convite de sempre, de um servidor cujo nome de máquina
-//! parece um código. Não há forma `seele://`
-//! para o código de um servidor: o link `https` serve ao navegador e ao app, e
-//! o código puro serve para digitar.
+//! parece um código.
+//!
+//! **O convite curto** `seele://XXXXX-XXXXX-XXXXX-XXXXX?convite=…` (emenda de
+//! 30/11/2026 ao ADR 0069, pedida pelo dono: «o link curto também deveria
+//! estar no convite, não só para o navegador»): o mesmo [`LinkCurto`], escrito
+//! por [`LinkCurto::link_do_app`] e lido por [`convite_curto_do_texto`] (que
+//! [`link_curto_do_texto`] chama). A regra que o separa de um convite comum
+//! está lá, e é estreita: com `fp=`, `alt=`, `enc=`, porta ou ponto, é sempre o
+//! convite de sempre. [`analisar`] não muda: para ele, `seele://CÓDIGO` continua
+//! sendo um convite sem impressão para uma máquina com esse nome, e quem quer o
+//! convite curto pergunta antes.
 
 use std::fmt;
 
@@ -772,6 +780,12 @@ pub enum ErroDoLinkCurto {
     /// Um campo da consulta não passa na regra que ele tem no convite (o
     /// `convite=` e o `room=`).
     Convite(ErroDeUri),
+    /// **Um código do servidor que fecha, misturado com um endereço**: um
+    /// `seele://CÓDIGO` com porta, ou com `fp=`, `alt=` ou `enc=` (emenda de
+    /// 30/11/2026 ao ADR 0069). O convite comum leria o código como um nome de
+    /// máquina e o mandaria ao DNS; a leitura recusa, e a frase pede o link de
+    /// novo.
+    MisturaComEndereco,
 }
 
 impl fmt::Display for ErroDoLinkCurto {
@@ -830,7 +844,6 @@ impl LinkCurto {
     /// [`ErroDoLinkCurto::Convite`] com [`ErroDeUri::TokenInvalido`] para um
     /// token que a leitura recusaria: o link escrito sempre se lê de volta.
     pub fn no_navegador(&self, origem: &str, caminho: &str) -> Result<String, ErroDoLinkCurto> {
-        use fmt::Write as _;
         if origem_aposentada(origem) {
             return Err(ErroDoLinkCurto::DominioDescontinuado);
         }
@@ -840,6 +853,33 @@ impl LinkCurto {
             format!("/{caminho}")
         };
         let mut link = format!("https://{origem}{caminho}#{}", self.codigo);
+        self.escrever_a_consulta(&mut link)?;
+        Ok(link)
+    }
+
+    /// **O convite curto** (ADR 0069, emenda de 30/11/2026):
+    /// `seele://XXXXX-XXXXX-XXXXX-XXXXX?convite=…&room=…&v=…`.
+    ///
+    /// O mesmo link curto, no esquema do app: o código na forma de exibição,
+    /// com os hífens, no lugar do endereço, e a mesma consulta, na mesma
+    /// ordem. Sem `fp=`, sem `alt=`, sem `enc=` e sem a senha. A leitura é a
+    /// de [`link_curto_do_texto`]: escrever e ler de volta dá o mesmo
+    /// `LinkCurto`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoLinkCurto::Convite`] com [`ErroDeUri::TokenInvalido`] para um
+    /// token que a leitura recusaria.
+    pub fn link_do_app(&self) -> Result<String, ErroDoLinkCurto> {
+        let mut link = format!("{ESQUEMA}{}", self.codigo);
+        self.escrever_a_consulta(&mut link)?;
+        Ok(link)
+    }
+
+    /// A consulta das duas formas: o token, a sala e a versão, nesta ordem.
+    /// Uma versão que a leitura ignoraria não é escrita.
+    fn escrever_a_consulta(&self, link: &mut String) -> Result<(), ErroDoLinkCurto> {
+        use fmt::Write as _;
         let mut separador = '?';
         if let Some(token) = &self.token {
             validar_token(token).map_err(ErroDoLinkCurto::Convite)?;
@@ -853,7 +893,7 @@ impl LinkCurto {
         if let Some(versao) = self.versao.as_deref().filter(|v| versao_serve(v)) {
             let _ = write!(link, "{separador}v={versao}");
         }
-        Ok(link)
+        Ok(())
     }
 
     /// **O link curto que o produto escreve**: na origem do produto
@@ -870,7 +910,8 @@ impl LinkCurto {
 
 /// O link curto que `texto` é, se ele é um (ADR 0069).
 ///
-/// - `None` quando o texto **não é link curto**: não é `https://`, não tem
+/// - `None` quando o texto **não é link curto**: não é `https://` nem o convite
+///   curto `seele://CÓDIGO` (ver [`convite_curto_do_texto`]), não tem
 ///   fragmento, o fragmento traz `fp=` — esse é o convite de sempre, de um
 ///   servidor com um nome de máquina que parece um código, e quem o lê é
 ///   [`analisar`] ou [`analisar_no_navegador`] —, ou a cabeça do fragmento não
@@ -897,12 +938,18 @@ impl LinkCurto {
 /// `enc=` que alguém acrescente não vira endereço nenhum, porque o link curto
 /// acha o servidor pelo código. `origem` é a de [`analisar_no_navegador`]: a
 /// página passa a dela, e o app passa [`origem_do_link`].
+///
+/// **E o convite curto `seele://CÓDIGO`** (emenda de 30/11/2026), lido por
+/// [`convite_curto_do_texto`] com as regras dele, que não dependem da origem.
 #[must_use]
 pub fn link_curto_do_texto(
     texto: &str,
     origem: &str,
 ) -> Option<Result<LinkCurto, ErroDoLinkCurto>> {
     let texto = texto.trim();
+    if texto.starts_with(ESQUEMA) {
+        return convite_curto_do_texto(texto);
+    }
     if !texto.starts_with("https://") {
         return None;
     }
@@ -946,6 +993,113 @@ fn candidata_a_codigo(cabeca: &str) -> bool {
     so_de_codigo && simbolos >= MINIMO_DE_SIMBOLOS_DO_CANDIDATO
 }
 
+/// **O convite curto** `seele://XXXXX-XXXXX-XXXXX-XXXXX[?convite=…&room=…&v=…]`
+/// que `texto` é, se ele é um (ADR 0069, emenda de 30/11/2026).
+///
+/// O esquema é o dos convites, e a regra que separa o código de um nome de
+/// máquina é estreita de propósito, para nenhum convite de antes mudar de
+/// leitura sem motivo:
+///
+/// - `seele://@CÓDIGO` é a sala pessoal ([`codigo_do_link`]): `None`;
+/// - com `fp=`, `alt=` ou `enc=` na consulta, ou com porta, é o convite de
+///   sempre ([`analisar`]): `None`. **Menos quando a autoridade, sem a porta, é
+///   um código do servidor que fecha** (20 símbolos, verificador certo, sem
+///   separador ou na forma de exibição): aí é
+///   [`ErroDoLinkCurto::MisturaComEndereco`], porque o convite comum mandaria o
+///   código ao DNS;
+/// - uma autoridade com `.`, `:` (a porta), `[`, `]`, `%` ou outro caractere que
+///   não é letra, número ou hífen é endereço: `None`;
+/// - **sem separador**, só 20 símbolos do alfabeto são código: com o
+///   verificador certo, o código; com ele errado, código com erro. Outro
+///   tamanho, ou um caractere fora do alfabeto (o `u`), é endereço: `None`;
+/// - **com hífen**, só a forma de exibição
+///   ([`crate::codigo_do_servidor::na_forma_de_exibicao`], a mesma regra do
+///   código solto): 20 símbolos que fecham são código, e o resto (17 a 19 ou
+///   21 ou mais símbolos, um caractere estranho, o verificador) é código com
+///   erro. Fora dela, endereço: `None`.
+///
+/// Maiúsculas ou minúsculas, como o código solto. Sem consulta, a pontuação
+/// que um chat cola no fim sai antes da leitura. A consulta é a do link curto
+/// (`convite=`, `room=`, `v=`; o resto é ignorado), e a senha nunca vem (ADR
+/// 0006).
+///
+/// **O que muda de leitura** em relação a antes desta emenda: um
+/// `seele://<nome>` sem `fp=` e sem porta, cujo nome é um rótulo só, sem `u`,
+/// com exatamente 20 letras e números, ou de quatro ou mais grupos de cinco
+/// separados por hífen. Antes era um convite sem impressão para essa máquina.
+/// Nenhum outro convite muda.
+#[must_use]
+pub fn convite_curto_do_texto(texto: &str) -> Option<Result<LinkCurto, ErroDoLinkCurto>> {
+    use crate::codigo_do_servidor::{
+        na_forma_de_exibicao, CodigoDoServidor, CodigoDoServidorInvalido,
+    };
+    let texto = texto.trim();
+    if texto.starts_with(ESQUEMA_DA_SALA) {
+        return None;
+    }
+    let resto = texto.strip_prefix(ESQUEMA)?;
+    let (antes, consulta) = resto.split_once('?').unwrap_or((resto, ""));
+    let com_endereco = consulta.split('&').any(|parte| {
+        let chave = parte.split_once('=').map_or(parte, |(chave, _)| chave);
+        matches!(chave, "fp" | "alt" | "enc")
+    });
+    // **Um código que fecha, misturado com um endereço** (a porta, ou `fp=`,
+    // `alt=`, `enc=`): o convite comum leria o código como nome de máquina e o
+    // resolveria no DNS. Só com o código inteiro e o verificador certo; outra
+    // autoridade continua sendo o convite de sempre.
+    let (sem_porta, com_porta) = match antes.trim_end_matches('/').rsplit_once(':') {
+        Some((maquina, porta))
+            if !porta.is_empty() && porta.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            (maquina, true)
+        }
+        _ => (antes.trim_end_matches('/'), false),
+    };
+    if com_endereco || com_porta {
+        let forma = !sem_porta.contains('-') || na_forma_de_exibicao(sem_porta);
+        let so_de_codigo = sem_porta
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if so_de_codigo && forma && CodigoDoServidor::ler(sem_porta).is_ok() {
+            return Some(Err(ErroDoLinkCurto::MisturaComEndereco));
+        }
+        return None;
+    }
+    let autoridade = if consulta.is_empty() {
+        antes.trim_end_matches(|c: char| c == '/' || PONTUACAO_DE_CHAT.contains(&c))
+    } else {
+        antes.trim_end_matches('/')
+    };
+    if autoridade.is_empty()
+        || !autoridade
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return None;
+    }
+    let lido = CodigoDoServidor::ler(autoridade);
+    let codigo = if autoridade.contains('-') {
+        if !na_forma_de_exibicao(autoridade) {
+            return None;
+        }
+        lido
+    } else {
+        match lido {
+            Ok(codigo) => Ok(codigo),
+            Err(CodigoDoServidorInvalido::Verificador) => {
+                Err(CodigoDoServidorInvalido::Verificador)
+            }
+            // Outro tamanho, ou o `u`: um nome de máquina de um rótulo só.
+            Err(_) => return None,
+        }
+    };
+    Some(
+        codigo
+            .map_err(ErroDoLinkCurto::Codigo)
+            .and_then(|codigo| ler_a_consulta(LinkCurto::novo(codigo), consulta)),
+    )
+}
+
 /// O resto de [`link_curto_do_texto`], para um texto que já é link curto.
 fn ler_link_curto(
     texto: &str,
@@ -960,7 +1114,12 @@ fn ler_link_curto(
     })?;
     let codigo = crate::codigo_do_servidor::CodigoDoServidor::ler(codigo)
         .map_err(ErroDoLinkCurto::Codigo)?;
-    let mut link = LinkCurto::novo(codigo);
+    ler_a_consulta(LinkCurto::novo(codigo), consulta)
+}
+
+/// A consulta das duas formas do link curto: `convite=`, `room=` e `v=`, com as
+/// regras do convite; parâmetro desconhecido é ignorado.
+fn ler_a_consulta(mut link: LinkCurto, consulta: &str) -> Result<LinkCurto, ErroDoLinkCurto> {
     for parte in consulta.split('&').filter(|parte| !parte.is_empty()) {
         let (chave, valor) = parte.split_once('=').unwrap_or((parte, ""));
         match chave {
@@ -2676,7 +2835,8 @@ mod o_link_curto {
             // O código puro, sem link: é para digitar, e quem o classifica é
             // quem chamou (`CodigoDoServidor::ler`).
             CODIGO.to_owned(),
-            format!("seele://{CODIGO}"),
+            // `seele://CÓDIGO` era `None` aqui até a emenda de 30/11/2026: hoje
+            // é o convite curto (`o_convite_curto_vai_e_volta_com_token_sala_e_versao`).
             format!("seele://@{CODIGO}"),
             "seele://@CSM7-NBFR-CAYQ-EV4Y".to_owned(),
             // Endereços: com `.`, `:` ou colchetes não é candidato a código.
@@ -2905,5 +3065,233 @@ mod o_link_curto {
                 .unwrap(),
             link(CODIGO)
         );
+    }
+
+    /// **Um código que fecha, misturado com um endereço** (revisão do pacote C):
+    /// a porta, ou `fp=`, `alt=` ou `enc=`, em qualquer posição da consulta.
+    /// O convite comum mandaria o código ao DNS; a leitura recusa.
+    #[test]
+    fn o_codigo_misturado_com_um_endereco_e_recusado() {
+        for texto in [
+            format!("seele://{CODIGO}?fp={FP}"),
+            format!("seele://{CODIGO}?fp"),
+            format!("seele://{CODIGO}?convite=7K4M&fp={FP}"),
+            format!("seele://{CODIGO}?alt=10.0.0.2:8383"),
+            format!("seele://{CODIGO}?enc=encontro.exemplo:8384/203.0.113.7:8383"),
+            format!("seele://{}:8383", CODIGO.replace('-', "")),
+            format!("seele://{CODIGO}:8383/?convite=7K4M"),
+            format!("seele://{}?fp={FP}", CODIGO.to_lowercase()),
+        ] {
+            assert_eq!(
+                convite_curto_do_texto(&texto),
+                Some(Err(ErroDoLinkCurto::MisturaComEndereco)),
+                "{texto:?}"
+            );
+            // O `analisar` não muda: ele lê o convite comum (e recusa o `fp`
+            // sem valor, como sempre recusou).
+            assert_eq!(
+                analisar(&texto).is_ok(),
+                !texto.ends_with("?fp"),
+                "{texto:?}"
+            );
+        }
+    }
+
+    /// **Os casos de borda da consulta e do esquema**, cada um com o que é.
+    #[test]
+    fn os_casos_de_borda_do_convite_curto() {
+        // Um parâmetro desconhecido (`token=`) é ignorado, como no convite.
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}?token=7K4M")),
+            Some(Ok(LinkCurto::novo(codigo())))
+        );
+        // A sala torta é dita, como no link curto.
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}?room=abc")),
+            Some(Err(ErroDoLinkCurto::Convite(ErroDeUri::VoiceRoomInvalido)))
+        );
+        // Com consulta, a pontuação do fim é da consulta: o convite chega torto.
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}?convite=7K4M.")),
+            Some(Err(ErroDoLinkCurto::Convite(ErroDeUri::TokenInvalido)))
+        );
+        // Um `#` não é de código nem de endereço: não é convite curto.
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}#frag")),
+            None
+        );
+        // O esquema em maiúsculas não é o do SEELE, nem para o `analisar`.
+        assert_eq!(convite_curto_do_texto(&format!("SEELE://{CODIGO}")), None);
+        assert!(analisar(&format!("SEELE://{CODIGO}")).is_err());
+    }
+
+    /// **Nenhum convite que o `analisar` lê com impressão, outros endereços,
+    /// bilhete ou porta vira código**: ou continua `None`, ou, com um código
+    /// que fecha na autoridade, é a mistura. A propriedade, numa tabela.
+    #[test]
+    fn nenhum_convite_com_endereco_vira_codigo() {
+        let alvos = [
+            CODIGO.to_owned(),
+            CODIGO.replace('-', ""),
+            "7JYFP-0GJV9-SRZ2E-1AVFZ".to_owned(),
+            "servidordecasa".to_owned(),
+            "casa.exemplo".to_owned(),
+            "192.168.0.7".to_owned(),
+        ];
+        let consultas = [
+            format!("?fp={FP}"),
+            "?alt=10.0.0.2:8383".to_owned(),
+            "?enc=encontro.exemplo:8384/203.0.113.7:8383".to_owned(),
+            format!("?convite=7K4M&fp={FP}"),
+        ];
+        for alvo in &alvos {
+            for porta in ["", ":8383"] {
+                for consulta in consultas.iter().map(String::as_str).chain([""]) {
+                    let texto = format!("seele://{alvo}{porta}{consulta}");
+                    let Ok(convite) = analisar(&texto) else {
+                        continue;
+                    };
+                    let com_endereco = convite.impressao_digital.is_some()
+                        || !convite.alternativos.is_empty()
+                        || convite.bilhete.is_some()
+                        || convite.alvo.contains(':');
+                    if !com_endereco {
+                        continue;
+                    }
+                    assert!(
+                        matches!(
+                            link_curto_do_texto(&texto, ORIGEM),
+                            None | Some(Err(ErroDoLinkCurto::MisturaComEndereco))
+                        ),
+                        "{texto:?} virou código"
+                    );
+                }
+            }
+        }
+    }
+
+    // ---------------------------------- o convite curto `seele://CÓDIGO`
+
+    #[test]
+    fn o_convite_curto_vai_e_volta_com_token_sala_e_versao() {
+        let curto = LinkCurto::novo(codigo())
+            .com_token(TOKEN)
+            .com_voice_room(3)
+            .com_versao("1.2.0");
+        let texto = curto.link_do_app().unwrap();
+        assert_eq!(
+            texto,
+            format!("seele://{CODIGO}?convite={TOKEN}&room=3&v=1.2.0"),
+            "o convite curto não é o esquema, o código com hífens e a consulta do link curto"
+        );
+        assert_eq!(convite_curto_do_texto(&texto), Some(Ok(curto.clone())));
+        assert_eq!(link_curto_do_texto(&texto, ORIGEM), Some(Ok(curto)));
+        let so = LinkCurto::novo(codigo());
+        assert_eq!(so.link_do_app().unwrap(), format!("seele://{CODIGO}"));
+        assert!(!so.link_do_app().unwrap().contains("fp="));
+    }
+
+    #[test]
+    fn o_convite_curto_e_lido_de_qualquer_jeito_que_uma_pessoa_o_cola() {
+        for texto in [
+            format!("seele://{CODIGO}"),
+            format!("seele://{}", CODIGO.to_lowercase()),
+            format!("seele://{}", CODIGO.replace('-', "")),
+            format!("seele://{CODIGO}/"),
+            format!("  seele://{CODIGO}  "),
+            format!("seele://{CODIGO}."),
+            format!("seele://{CODIGO})"),
+            format!("seele://{CODIGO}»"),
+        ] {
+            assert_eq!(
+                convite_curto_do_texto(&texto),
+                Some(Ok(LinkCurto::novo(codigo()))),
+                "{texto:?}"
+            );
+        }
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}/?convite=7k4m")),
+            Some(Ok(LinkCurto::novo(codigo()).com_token("7K4M")))
+        );
+    }
+
+    #[test]
+    fn o_convite_curto_que_nao_abre_diz_o_motivo() {
+        let com_erro = |erro| Some(Err(ErroDoLinkCurto::Codigo(erro)));
+        assert_eq!(
+            convite_curto_do_texto("seele://7JYFP-0GJV9-SRZ2E-1AVF"),
+            com_erro(CodigoDoServidorInvalido::Tamanho { simbolos: 19 })
+        );
+        assert_eq!(
+            convite_curto_do_texto("seele://7JYFP-0GJV9-SRZ2E-1AVFY-X"),
+            com_erro(CodigoDoServidorInvalido::Tamanho { simbolos: 21 })
+        );
+        assert_eq!(
+            convite_curto_do_texto("seele://7JYFP-0GJV9-SRZ2E-1AVFZ"),
+            com_erro(CodigoDoServidorInvalido::Verificador)
+        );
+        assert_eq!(
+            convite_curto_do_texto("seele://7jyfp0gjv9srz2e1avfz"),
+            com_erro(CodigoDoServidorInvalido::Verificador)
+        );
+        assert_eq!(
+            convite_curto_do_texto("seele://7JYFP-0GJV9-SRZ2E-1AVFU"),
+            com_erro(CodigoDoServidorInvalido::Simbolo { caractere: 'U' })
+        );
+        assert_eq!(
+            convite_curto_do_texto(&format!("seele://{CODIGO}?convite=a-b")),
+            Some(Err(ErroDoLinkCurto::Convite(ErroDeUri::TokenInvalido)))
+        );
+    }
+
+    /// **Nenhum convite de antes muda de leitura fora do caso estreito**: com
+    /// `fp=`, `alt=`, `enc=`, porta, ponto, colchetes, a sala pessoal, um nome
+    /// com `u`, outro tamanho sem separador, ou hífens fora dos grupos de cinco,
+    /// o convite curto diz «não sou eu», e o [`analisar`] lê como sempre leu.
+    #[test]
+    fn os_convites_de_antes_continuam_convites() {
+        for texto in [
+            // Uma autoridade que não é um código que fecha, com endereço: o
+            // convite comum, como sempre.
+            format!("seele://7JYFP-0GJV9-SRZ2E-1AVFZ?fp={FP}"),
+            format!("seele://7JYFP-0GJV9-SRZ2E-1AVF?fp={FP}"),
+            "seele://7JYFP0GJV9SRZ2E1AVFZ:8383".to_owned(),
+            format!("seele://servidordecasa?fp={FP}"),
+            format!("seele://casa.exemplo:8383?convite=7K4M&fp={FP}"),
+            format!("seele://{CODIGO}.local"),
+            "seele://192.168.0.7:8383?fp=ab".to_owned(),
+            "seele://casa.exemplo".to_owned(),
+            "seele://[::1]:8383".to_owned(),
+            "seele://servidor".to_owned(),
+            "seele://casa-do-alexandre-01".to_owned(),
+            "seele://my-home-media-server-001".to_owned(),
+            "seele://meuservidordecasa2026".to_owned(),
+            "seele://7JYFP0GJV9SRZ2E1AVF".to_owned(),
+            "seele://7JYFP0GJV9SRZ2E1AVFYX".to_owned(),
+            "seele://7JYF-P0GJ-V9SR-Z2E1-AVFY".to_owned(),
+            "seele://@CSM7-NBFR-CAYQ-EV4Y".to_owned(),
+            "seele://".to_owned(),
+            format!("seele://{}%20", CODIGO),
+        ] {
+            assert_eq!(
+                convite_curto_do_texto(&texto),
+                None,
+                "{texto:?} virou código"
+            );
+            assert_eq!(
+                link_curto_do_texto(&texto, ORIGEM),
+                None,
+                "{texto:?} virou código"
+            );
+        }
+        // E o `analisar` não muda para nenhum convite, nem para o curto, nem
+        // para o misturado: ele continua um convite para uma máquina com esse
+        // nome; quem lê o texto colado pergunta pelo convite curto antes.
+        let lido = analisar(&format!("seele://{CODIGO}?convite={TOKEN}")).unwrap();
+        assert_eq!(lido.alvo, CODIGO);
+        assert_eq!(lido.impressao_digital, None);
+        assert_eq!(lido.token.as_deref(), Some(TOKEN));
+        let comum = analisar(&format!("seele://{CODIGO}?fp={FP}")).unwrap();
+        assert_eq!(comum.impressao_digital.as_deref(), Some(FP));
     }
 }

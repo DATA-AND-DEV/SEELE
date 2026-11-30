@@ -215,10 +215,11 @@
     } catch { /* o analisador de convite explica a entrada inválida abaixo */ }
     if (!texto) return;
     if (!identidade) return colar(PALAVRAS.desfechos["sem-identidade"]);
-    if (/^seele:/i.test(texto)) return colar(PALAVRAS.colado.doApp);
-    // O código de um servidor colado solto (ADR 0069) abre a entrada como um
-    // link; um endereço sozinho, não.
+    // O código de um servidor (ADR 0069), colado solto ou no convite curto
+    // `seele://CÓDIGO`, abre a entrada como um link: ele entra pelo navegador.
+    // Um `seele://` de um convite comum e um endereço sozinho, não.
     const doCodigo = identidade.pareceCodigoDoServidor?.(texto) ?? false;
+    if (!doCodigo && /^seele:/i.test(texto)) return colar(PALAVRAS.colado.doApp);
     if (!doCodigo && !texto.includes("://") && !texto.includes("#")) return colar(PALAVRAS.colado.soEndereco);
     entrarEm(await identidade.abrir(texto));
   }

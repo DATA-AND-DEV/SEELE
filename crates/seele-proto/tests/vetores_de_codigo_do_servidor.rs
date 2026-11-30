@@ -145,8 +145,65 @@ fn montar_json() -> String {
             marcas.servidor().texto()
         );
     }
+    // **Os convites curtos** (emenda de 30/11/2026 ao ADR 0069): vetores novos
+    // de link, à parte, sem tocar nos de código acima, que são congelados. Só a
+    // forma `seele://`: a do navegador leva a origem, que mora num lugar só.
+    texto.push_str("  ],\n  \"convites_curtos\": [\n");
+    let links = convites_curtos();
+    for (indice, (nome, link)) in links.iter().enumerate() {
+        let virgula = if indice + 1 == links.len() { "" } else { "," };
+        let _ = writeln!(
+            texto,
+            "    {{ \"nome\": {nome:?}, \"link\": {link:?} }}{virgula}"
+        );
+    }
     texto.push_str("  ]\n}\n");
     texto
+}
+
+/// Os convites curtos dos vetores: o código sozinho e com o convite, a sala e a
+/// versão, de cada impressão dos casos.
+fn convites_curtos() -> Vec<(String, String)> {
+    use seele_proto::uri::LinkCurto;
+    let mut links = Vec::new();
+    for (nome, impressao) in casos() {
+        let codigo = CodigoDoServidor::da_impressao(&impressao);
+        let so = LinkCurto::novo(codigo)
+            .link_do_app()
+            .expect("sem token, não falha");
+        let tudo = LinkCurto::novo(codigo)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_voice_room(2)
+            .com_versao("2.0")
+            .link_do_app()
+            .expect("o token é do alfabeto");
+        links.push((nome.to_owned(), so));
+        links.push((format!("{nome}-com-convite"), tudo));
+    }
+    links
+}
+
+/// **Cada convite curto dos vetores se lê de volta** no código dele, e o mesmo
+/// código com `fp=` é recusado como mistura de código e endereço.
+#[test]
+fn os_convites_curtos_se_leem_de_volta() {
+    for ((nome, impressao), par) in casos().into_iter().zip(convites_curtos().chunks(2)) {
+        let codigo = CodigoDoServidor::da_impressao(&impressao);
+        for (_, link) in par {
+            let lido = seele_proto::uri::convite_curto_do_texto(link)
+                .unwrap_or_else(|| panic!("{nome}: {link} não é convite curto"))
+                .unwrap_or_else(|erro| panic!("{nome}: {link} não abre: {erro:?}"));
+            assert_eq!(lido.codigo, codigo, "{nome}");
+        }
+        // O código que fecha, com o `fp=`, é a mistura que a leitura recusa
+        // (revisão do pacote C), e nunca um convite curto que abre.
+        let misturado = format!("seele://{codigo}?fp={}", hex(&impressao));
+        assert_eq!(
+            seele_proto::uri::convite_curto_do_texto(&misturado),
+            Some(Err(seele_proto::uri::ErroDoLinkCurto::MisturaComEndereco)),
+            "{nome}"
+        );
+    }
 }
 
 fn caminho_do_arquivo() -> PathBuf {
@@ -166,10 +223,52 @@ fn os_vetores_comitados_batem_com_esta_implementacao() {
         panic!(
             "vetores-de-codigo-do-servidor.json estava diferente e foi reescrito em {}.\n\
              Se o arquivo ainda não existia, comite-o. Se ele existia, o código de \
-             alguma impressão mudou: isso invalida todo código de servidor já \
-             distribuído, e a mudança tem de ser desfeita (ADR 0069, «forma \
-             congelada»).",
+             alguma impressão, ou a forma de um convite curto, mudou: isso invalida \
+             todo código e todo convite curto já distribuídos, e a mudança tem de \
+             ser desfeita (ADR 0069, «forma congelada»). A regravação não conserta: \
+             `os_vetores_fixos_nao_mudam` falha sempre que a forma muda.",
             caminho.display()
+        );
+    }
+}
+
+/// **A forma congelada, em literais** (revisão do pacote C): o teste de cima
+/// regrava o JSON e só falha na primeira rodada; este falha sempre que o código
+/// ou o convite curto de uma impressão mudar.
+#[test]
+fn os_vetores_fixos_nao_mudam() {
+    use seele_proto::uri::LinkCurto;
+    let fixos = [
+        (
+            [0_u8; 32],
+            "00000-00000-00000-00000",
+            "seele://00000-00000-00000-00000?convite=7K4MNPQRSTVWXYZ23456&room=2&v=2.0",
+        ),
+        (
+            seele_proto::codigo_do_servidor::impressao_de_hex(
+                "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9",
+            )
+            .expect("a impressão do exemplo"),
+            "7JYFP-0GJV9-SRZ2E-1AVFY",
+            "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4MNPQRSTVWXYZ23456&room=2&v=2.0",
+        ),
+    ];
+    for (impressao, codigo, convite) in fixos {
+        let calculado = CodigoDoServidor::da_impressao(&impressao);
+        assert_eq!(calculado.to_string(), codigo, "o código congelado mudou");
+        assert_eq!(
+            LinkCurto::novo(calculado)
+                .com_token("7K4MNPQRSTVWXYZ23456")
+                .com_voice_room(2)
+                .com_versao("2.0")
+                .link_do_app()
+                .expect("o token é do alfabeto"),
+            convite,
+            "a forma congelada do convite curto mudou"
+        );
+        assert_eq!(
+            LinkCurto::novo(calculado).link_do_app().expect("sem token"),
+            format!("seele://{codigo}")
         );
     }
 }

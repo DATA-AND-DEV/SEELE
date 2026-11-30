@@ -360,6 +360,43 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
         .expect("o token é do alfabeto")
         .into_bytes(),
     );
+    // O convite curto (emenda de 30/11/2026 ao ADR 0069): o mesmo link curto,
+    // no esquema do app.
+    convites.insert(
+        "convite_curto".to_owned(),
+        uri::LinkCurto::novo(
+            seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(IMPRESSAO)
+                .expect("a impressão é um SHA-256 em hexadecimal"),
+        )
+        .com_token("7K4MNPQRSTVWXYZ23456")
+        .com_voice_room(2)
+        .com_versao("2.0")
+        .link_do_app()
+        .expect("o token é do alfabeto")
+        .into_bytes(),
+    );
+    // E os convites curtos que não abrem (revisão do pacote C): o verificador
+    // errado, o código cortado, e o código que fecha misturado com o `fp=`. O
+    // `analisar` os lê como convite comum, e o fuzz parte deles para a regra
+    // que os separa.
+    let do_servidor =
+        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(IMPRESSAO)
+            .expect("a impressão é um SHA-256 em hexadecimal")
+            .to_string();
+    let (corpo, ultimo) = do_servidor.split_at(do_servidor.len() - 1);
+    let trocado = if ultimo == "0" { "1" } else { "0" };
+    convites.insert(
+        "convite_curto_verificador".to_owned(),
+        format!("seele://{corpo}{trocado}").into_bytes(),
+    );
+    convites.insert(
+        "convite_curto_cortado".to_owned(),
+        format!("seele://{corpo}").into_bytes(),
+    );
+    convites.insert(
+        "convite_curto_misturado".to_owned(),
+        format!("seele://{do_servidor}?fp={IMPRESSAO}").into_bytes(),
+    );
     todas.insert("uri", convites);
 
     let marcas = Marcas::do_servidor(IMPRESSAO).expect("a impressão forma marcas");

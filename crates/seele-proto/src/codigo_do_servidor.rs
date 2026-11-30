@@ -186,6 +186,45 @@ impl fmt::Display for CodigoDoServidor {
     }
 }
 
+/// Quantos símbolos, no mínimo, um texto na forma de exibição precisa ter
+/// para o comprimento errado ser dito como erro de código de servidor: um a
+/// mais que o código de uma pessoa (16), que tem a leitura dele.
+pub const MINIMO_DO_CODIGO_ERRADO: usize = 17;
+
+/// Se `texto` está na forma em que o produto escreve um código de servidor
+/// (`XXXXX-XXXXX-XXXXX-XXXXX`), com qualquer número de símbolos a partir de
+/// [`MINIMO_DO_CODIGO_ERRADO`]: grupos separados por hífen ou espaço (os
+/// separadores que a leitura do código ignora), feitos só de letras e números
+/// ASCII, pelo menos quatro grupos, e todos de exatamente cinco menos o último,
+/// que tem de um a cinco.
+///
+/// **A regra única** de quando um texto com separador é lido como código de
+/// servidor (com erro, se for o caso), e não como nome de máquina: a do texto
+/// colado solto (`seele_sessao::entrada`) e a do convite curto
+/// `seele://CÓDIGO` ([`crate::uri::link_curto_do_texto`]). Um nome de máquina
+/// com quatro ou mais grupos de exatamente cinco é raro o bastante para a
+/// frase certa valer mais. Só letras e números ASCII nos grupos: um texto com
+/// `.`, `:`, `[`, `]` ou `/` nunca está nesta forma.
+#[must_use]
+pub fn na_forma_de_exibicao(texto: &str) -> bool {
+    let grupos: Vec<&str> = texto
+        .split(|c: char| c == '-' || c.is_whitespace())
+        .filter(|grupo| !grupo.is_empty())
+        .collect();
+    let Some((ultimo, antes)) = grupos.split_last() else {
+        return false;
+    };
+    let so_de_codigo = grupos
+        .iter()
+        .all(|grupo| grupo.chars().all(|c| c.is_ascii_alphanumeric()));
+    let simbolos: usize = grupos.iter().map(|grupo| grupo.len()).sum();
+    grupos.len() >= 4
+        && so_de_codigo
+        && antes.iter().all(|grupo| grupo.len() == POR_GRUPO)
+        && (1..=POR_GRUPO).contains(&ultimo.len())
+        && simbolos >= MINIMO_DO_CODIGO_ERRADO
+}
+
 /// Os 95 primeiros bits de `impressao`, alinhados à direita.
 fn noventa_e_cinco_bits(impressao: &[u8; 32]) -> u128 {
     let mut primeiros = [0_u8; 16];

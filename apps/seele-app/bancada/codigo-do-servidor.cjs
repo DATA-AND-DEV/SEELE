@@ -50,6 +50,9 @@
 //     acha a impressão (não é `EnderecoInvalido`);
 // 13. **o código no celular**: o código solto parece código (e um endereço,
 //     não), e o código cortado abre a tentativa com o motivo inteiro.
+// 14. **o convite curto `seele://CÓDIGO` colado** (emenda de 30/11/2026):
+//     chega à tela como o link curto, entra pelo código, e cortado diz o
+//     motivo inteiro.
 //
 // **Não prova** MODs obrigatórios de verdade na primeira entrada pelo código
 // (o mesmo caminho da portaria, que o caso 12 cobre), nem a tela do celular
@@ -413,6 +416,21 @@ const invocar = (aba, comando, args) =>
       `veio: ${JSON.stringify(peloHash.erro ?? peloHash.ok?.veredito)}`);
     await sair(doProduto);
 
+    // ===================== F: o convite curto `seele://CÓDIGO` colado
+    const doApp = await abaNova();
+    const coladoDoApp = `seele://${CODIGO}?convite=7k4m`;
+    const lidoDoApp = (await invocar(doApp, "ler_entrada", { texto: coladoDoApp })).ok;
+    confere("14 o convite curto colado chega à tela como o link curto",
+      lidoDoApp?.CodigoDoServidor?.alvo === `#${CODIGO}` && lidoDoApp.CodigoDoServidor.token === "7K4M", JSON.stringify(lidoDoApp));
+    const peloConviteCurto = await entrarPor(doApp, coladoDoApp);
+    confere("14 e entra pelo código", peloConviteCurto.ok?.veredito?.FirstContactVerified?.fingerprint === IMPRESSAO,
+      `veio: ${JSON.stringify(peloConviteCurto.erro ?? peloConviteCurto.ok?.veredito)} · console: ${doApp.doConsole.slice(-6).join(" | ")}`);
+    await sair(doApp);
+    const cortadoDoApp = (await invocar(doApp, "ler_entrada", { texto: `seele://${CODIGO.slice(0, -1)}` })).ok;
+    confere("14 o convite curto cortado diz o motivo inteiro",
+      cortadoDoApp?.CodigoDoServidorComErro?.motivo === "Tamanho" && cortadoDoApp.CodigoDoServidorComErro.simbolos === 19,
+      JSON.stringify(cortadoDoApp));
+
     // ================================== D: a portaria na primeira entrada
     const comPortaria = await subirOGuardado(ponto, ["--portaria", "--convites"]);
     processos.push(comPortaria.processo);
@@ -435,11 +453,14 @@ const invocar = (aba, comando, args) =>
       const lido = await identidade.abrir(cortado);
       return {
         codigo: identidade.pareceCodigoDoServidor(codigo),
+        conviteCurto: identidade.pareceCodigoDoServidor(`seele://${codigo}`),
+        conviteComum: identidade.pareceCodigoDoServidor("seele://casa.exemplo:8383"),
         endereco: identidade.pareceCodigoDoServidor("casa.exemplo:8383"),
         estado: lido?.estado, motivo: lido?.motivo?.CodigoDoServidor ?? null,
       };
     }, { codigo: CODIGO, cortado: CODIGO.slice(0, -1) });
-    confere("13 no celular, o código solto parece código, e um endereço não", peloCelular.codigo === true && peloCelular.endereco === false,
+    confere("13 no celular, o código solto e o convite curto parecem código, e um endereço e um convite comum não",
+      peloCelular.codigo === true && peloCelular.conviteCurto === true && peloCelular.endereco === false && peloCelular.conviteComum === false,
       JSON.stringify(peloCelular));
     confere("13 o código cortado abre a tentativa com o motivo inteiro", peloCelular.estado === "incompleto" && peloCelular.motivo?.motivo === "Tamanho" && peloCelular.motivo.simbolos === 19,
       JSON.stringify(peloCelular));

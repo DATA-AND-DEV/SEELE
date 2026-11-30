@@ -355,9 +355,11 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   // versão, é ele que leva o SEELE daquela versão já ao servidor
   // (`entrarPelaRecusa`). Um endereço cru não tem link. **Quem diz o que é
   // link é o `ler_entrada`** (tarefa 30 da F7), e não um `startsWith` aqui.
-  // O link curto desce também (o `abrir_versao` o aceita); o código digitado
-  // solto, não: ele não é link, e a outra versão não tem o que abrir.
-  const linkColado = lida?.Convite || (doCodigo && escrito.startsWith("https://")) ? escrito : null;
+  // O link curto e o convite curto descem também (o `abrir_versao` os
+  // aceita); o código digitado solto, não: ele não é link, e a outra versão
+  // não tem o que abrir.
+  const eLink = escrito.startsWith("https:") || escrito.startsWith("seele:");
+  const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
   irParaOServidor(alvo, null, token, undefined, linkColado);
 });
 

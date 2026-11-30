@@ -830,4 +830,39 @@ mod o_sinal {
             serde_json::json!({ "erro": "json" })
         );
     }
+
+    /// **O convite curto `seele://CÓDIGO`** (emenda de 30/11/2026) entra na
+    /// página como o link curto, e o convite comum continua convite.
+    #[test]
+    fn a_pagina_le_o_convite_curto_como_o_link_curto() {
+        let origem = seele_proto::uri::ORIGEM_DO_NAVEGADOR;
+        let curto = format!("seele://{DO_SERVIDOR}?convite=7k4m&room=2");
+        assert_eq!(
+            entrada_lida(&curto),
+            entrada_lida(&format!(
+                "https://{origem}/#{DO_SERVIDOR}?convite=7k4m&room=2"
+            ))
+        );
+        assert_eq!(
+            entrada_lida(&curto)["CodigoDoServidor"]["codigo"],
+            DO_SERVIDOR
+        );
+        assert_eq!(link_curto(&curto, origem)["link_curto"]["convite"], "7K4M");
+        assert_eq!(
+            entrada_lida("seele://7JYFP-0GJV9-SRZ2E-1AVF")["CodigoDoServidorComErro"]["simbolos"],
+            19
+        );
+        // O código válido com um endereço é a mistura que a leitura recusa
+        // (revisão do pacote C), e não um convite para uma máquina com esse nome.
+        assert_eq!(
+            entrada_lida(&format!("seele://{DO_SERVIDOR}?fp={FP}"))["CodigoDoServidorComErro"]
+                ["motivo"],
+            "MisturaComEndereco"
+        );
+        let comum = format!("seele://casa.exemplo:8383?fp={FP}");
+        assert_eq!(
+            entrada_lida(&comum),
+            serde_json::json!({ "Convite": comum })
+        );
+    }
 }

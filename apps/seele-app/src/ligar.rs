@@ -394,6 +394,36 @@ mod a_entrada_colada {
         );
     }
 
+    /// **O convite curto `seele://CÓDIGO`** (emenda de 30/11/2026) chega à tela
+    /// como o link curto, e o convite comum continua convite.
+    #[test]
+    fn o_convite_curto_vai_a_tela_como_o_link_curto() {
+        let curto = format!("seele://{DO_SERVIDOR}?convite=7k4m&room=3&v=1.2.0");
+        let pelo_navegador = format!(
+            "https://{}/#{DO_SERVIDOR}?convite=7k4m&room=3&v=1.2.0",
+            seele_ffi::ORIGEM_DO_NAVEGADOR
+        );
+        assert_eq!(
+            ler_entrada_em(&curto, None, sem_nome),
+            ler_entrada_em(&pelo_navegador, None, sem_nome)
+        );
+        assert!(matches!(
+            ler_entrada_em(&curto, None, sem_nome),
+            EntradaColada::CodigoDoServidor { ref alvo, .. } if alvo == &format!("#{DO_SERVIDOR}")
+        ));
+        // O código válido com um endereço é a mistura recusada (revisão do
+        // pacote C), e o convite comum de uma máquina continua convite.
+        assert!(matches!(
+            ler_entrada_em(&format!("seele://{DO_SERVIDOR}?fp={}", "ab".repeat(32)), None, sem_nome),
+            EntradaColada::CodigoDoServidorComErro(ref motivo) if motivo.motivo == "MisturaComEndereco"
+        ));
+        let comum = format!("seele://casa.exemplo:8383?fp={}", "ab".repeat(32));
+        assert_eq!(
+            ler_entrada_em(&comum, None, sem_nome),
+            EntradaColada::Convite(comum.clone())
+        );
+    }
+
     /// O código de servidor que não abre diz o motivo pelo nome, e o código de
     /// uma pessoa não muda por causa dele.
     #[test]

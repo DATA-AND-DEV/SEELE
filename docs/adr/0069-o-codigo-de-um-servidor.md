@@ -99,8 +99,9 @@ https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX?convite=<token>&room=<n>&v=<versão>
 - **`analisar` e `analisar_no_navegador` não mudam** para os links que já
   existem, e para eles um link curto continua sendo um convite sem `fp=`,
   recusado como sempre. Quem quer o link curto pergunta por ele antes.
-- **Não há forma `seele://` para o código de um servidor.** O link `https`
-  serve ao navegador e ao app, e o código puro serve para digitar.
+- ~~**Não há forma `seele://` para o código de um servidor.**~~ **Mudou em
+  30/11/2026**: há o convite curto `seele://CÓDIGO` (ver «Emenda de
+  30/11/2026: o convite curto», abaixo).
 
 **Emenda ao 0006**: é mais uma forma de link, e a primeira sem endereço. O que
 o 0006 diz sobre a senha e sobre o parâmetro desconhecido vale para ela.
@@ -216,9 +217,83 @@ decisão própria.
 3. **Um encurtador de link num serviço nosso.** Recusada: guardaria o link
    inteiro, com o endereço de quem hospeda, num servidor central, e quem
    abrisse confiaria nele.
-4. **Uma forma `seele://` para o código.** Recusada: o link `https` já serve ao
-   app e ao navegador, e um terceiro formato seria mais uma coisa a classificar
-   num texto colado.
+4. **Uma forma `seele://` para o código.** Recusada na decisão original — o
+   link `https` já servia ao app e ao navegador, e um terceiro formato seria
+   mais uma coisa a classificar num texto colado — e **aceita na emenda de
+   30/11/2026** (abaixo), quando o dono viu a tela de compartilhar.
+
+## Emenda de 30/11/2026: o convite curto `seele://CÓDIGO`
+
+Decidida por quem responde pelo projeto, depois de ver a tela de
+compartilhar com o link curto só do navegador: «o link curto também deveria
+estar no convite, não só para o navegador» e «deveria ser
+seele://{código-encurtado}».
+
+**O que muda.** O convite do app também fica curto:
+
+```text
+seele://XXXXX-XXXXX-XXXXX-XXXXX?convite=<token>&room=<n>&v=<versão>
+```
+
+É o mesmo `LinkCurto`, escrito por `LinkCurto::link_do_app` e lido por
+`uri::convite_curto_do_texto` (que `link_curto_do_texto` chama), num lugar só,
+com a consulta do link curto (o `convite=`, o `room=` e o `v=`; parâmetro
+desconhecido é ignorado; a senha nunca vem, pelo 0006). Quem hospeda o
+recebe nas mesmas condições do link curto (`Hospedagem::convite_curto`, com
+o mesmo `SemLinkCurto`), e a tela de compartilhar mostra o convite curto na
+linha CONVITE e o link curto na NAVEGADOR, com o código sozinho para ditar e
+os completos de reserva, à vista, logo abaixo.
+
+**A regra que separa o convite curto de um convite comum**, estreita de
+propósito:
+
+- `seele://@CÓDIGO` continua sendo a sala pessoal (0060);
+- com `.`, `[`, `]` ou `%` na autoridade, é **sempre** o convite de sempre;
+- com `fp=`, `alt=` ou `enc=`, ou com porta (`seele://CÓDIGO:8383`): se a
+  máquina, sem a porta, é um código **válido** (20 símbolos com o verificador
+  certo, sem hífen ou na forma de exibição), é a **mistura de um código com um
+  endereço**, recusada (`ErroDoLinkCurto::MisturaComEndereco`, com frase
+  própria: «Este link mistura um código do servidor com outro endereço. Peça o
+  link de novo a quem te mandou.»). Nenhum convite legítimo leva um código no
+  lugar da máquina, e discá-lo seria mandar o código ao DNS como nome. Se a
+  máquina não é um código válido, é o convite de sempre, como antes;
+- sem separador, só 20 símbolos do alfabeto são código (com o verificador
+  errado, código com erro); outro tamanho, ou um `u`, é nome de máquina;
+- com hífen, só a forma de exibição (grupos de cinco, a regra do código solto,
+  `codigo_do_servidor::na_forma_de_exibicao`) é código, com erro se o tamanho,
+  um caractere ou o verificador não fecharem; fora dela, nome de máquina.
+
+O que muda de leitura em relação a antes: um `seele://<nome>` sem `fp=` e sem
+porta cujo nome é um rótulo só, sem `u`, com exatamente 20 letras e números,
+ou em quatro ou mais grupos de cinco separados por hífen. Antes era um convite
+sem impressão para essa máquina; hoje é o código de um servidor. E um
+`seele://<código válido>` com `fp=`, `alt=`, `enc=` ou porta: antes era um
+convite para uma máquina com esse nome; hoje é recusado como mistura (revisão
+de 30/11/2026). `analisar` não muda: para ele, `seele://CÓDIGO` continua sendo
+esse convite sem impressão, e quem quer o convite curto pergunta antes. Quem
+garante que nenhum convite com endereço vira código que abre são o alvo de
+fuzz `uri` e as sementes `convite_curto*` (`convite_curto_misturado` entre
+elas).
+
+**Uma versão anterior ao código não recebe o convite curto.** O launcher
+(ADR 0046) confere o link antes de passá-lo a outra versão: um link curto que
+não abre é recusado com a frase do motivo, e um cujo `v=` é de uma linha
+anterior à primeira que entra por código (`PRIMEIRA_LINHA_QUE_ENTRA_POR_CODIGO`,
+a 2, em `apps/seele-app/src/versoes.rs`) é recusado com «Esta versão do SEELE
+não entra por código. Peça o convite completo a quem te mandou.». A conta é
+pela linha, e não pela versão: uma versão da linha 2 de antes desta emenda,
+escolhida à mão, ainda leria o convite curto como nome de máquina.
+
+**O que não muda**: o código (a derivação, o verificador, a exibição, a
+leitura, os vetores, que só ganharam convites curtos à parte), as marcas, o
+ponto padrão, o fio (0058) e a conferência do certificado, de 95 bits na
+primeira entrada e da impressão inteira daí em diante.
+
+**Como o `seele://` chega ao app.** Não há registro do esquema `seele://` no
+sistema: nem `CFBundleURLTypes` no macOS, nem o plugin de deep link do Tauri,
+nem os `deep_link_protocols` do instalador do Windows. O link chega colado em
+CONECTAR (`ler_entrada`, `analisar_convite`) ou pelo `--entrar` que o
+launcher passa a outra versão (ADR 0046), e os dois leem o convite curto.
 
 ## Consequências
 

@@ -608,12 +608,17 @@ const CODIGO_DO_SERVIDOR_COM_ERRO = Object.freeze({
       ? `O código do servidor não usa o caractere «${caractere}». Confira com quem te mandou.`
       : "Este código do servidor tem um caractere que não é de código. Confira com quem te mandou.",
   Verificador: "Este código do servidor tem um símbolo trocado. Confira com quem te mandou.",
-  DominioDescontinuado: "Este link curto é de um endereço do SEELE que saiu de uso. Peça um link novo a quem te mandou.",
-  OutraOrigem: "Este link curto não é do endereço do SEELE. Peça o link de novo a quem te mandou.",
-  ConsultaForaDoFragmento: "Este link curto chegou partido. Copie-o de novo, inteiro.",
-  TokenInvalido: "O convite deste link curto chegou alterado. Copie o link de novo, inteiro.",
-  VoiceRoomInvalido: "A sala deste link curto chegou alterada. Copie o link de novo, inteiro.",
-  Convite: "Este link curto chegou incompleto ou alterado. Copie-o de novo, inteiro.",
+  // Quem recebe não sabe de «link curto»: para ele, é o link que colou (o
+  // `seele://` ou o `https`).
+  DominioDescontinuado: "Este link é de um endereço do SEELE que saiu de uso. Peça um link novo a quem te mandou.",
+  OutraOrigem: "Este link não é do endereço do SEELE. Peça o link de novo a quem te mandou.",
+  ConsultaForaDoFragmento: "Este link chegou partido. Copie-o de novo, inteiro.",
+  TokenInvalido: "O convite deste link chegou alterado. Copie o link de novo, inteiro.",
+  VoiceRoomInvalido: "A sala deste link chegou alterada. Copie o link de novo, inteiro.",
+  Convite: "Este link chegou incompleto ou alterado. Copie-o de novo, inteiro.",
+  // Um código do servidor que fecha, misturado com um endereço (`fp=`, `alt=`,
+  // `enc=` ou a porta): o link foi montado à mão, ou chegou alterado.
+  MisturaComEndereco: "Este link mistura um código do servidor com outro endereço. Peça o link de novo a quem te mandou.",
 });
 
 /** A frase de um `{motivo, simbolos, caractere}` do código do servidor. */
@@ -3625,7 +3630,7 @@ const LINK_DO_NAVEGADOR = Object.freeze({
     // CHAMA pelo HTTPS do ponto): quem está fora entra como pelo convite, e o
     // caminho pode não abrir entre duas redes do tipo que muda o endereço.
     SoPeloEncontro: (porta) =>
-      "QUEM ESTÁ FORA DA SUA REDE ENTRA PELO PONTO DE ENCONTRO, como pelo link do app.\n" +
+      "QUEM ESTÁ FORA DA SUA REDE ENTRA PELO PONTO DE ENCONTRO, como pelo convite.\n" +
       "Em algumas redes (celular, empresa), a conexão pode não abrir. " +
       `Para garantir, libere a porta ${porta} (UDP) no roteador, ou ligue o IPv6 nele, se o seu provedor oferecer.`,
     SoNaRede: () => "COMO O CONVITE, ESTE LINK SÓ FUNCIONA NA SUA REDE.",
@@ -3644,12 +3649,15 @@ const LINK_DO_NAVEGADOR = Object.freeze({
  * `index.html`; aqui, o que muda com ele.
  */
 const LINK_CURTO = Object.freeze({
-  // Abaixo do link curto, quando ele existe.
-  reserva: "Se o link curto não abrir, mande o link do navegador, logo abaixo.",
+  // O título da reserva, com o convite e o link do navegador completos logo
+  // abaixo (emenda de 30/11/2026: com link curto, as linhas de cima são as
+  // curtas).
+  reserva: "Se o convite ou o link do navegador acima não abrir, mande um destes, completos:",
   // O código sozinho, para ditar ou digitar no SEELE.
   codigo: (codigo) => `Código do servidor: ${codigo}. Dá para ditar, ou digitar no SEELE.`,
-  // Sem link curto, uma linha só, discreta: o link do navegador continua.
-  ForaDoPontoPadrao: "Este servidor está sem link curto. Mande o link do navegador.",
+  // Sem link curto, uma linha só, discreta: o convite e o link do navegador,
+  // completos, continuam nas linhas de cima.
+  ForaDoPontoPadrao: "Para este servidor, o convite e o link do navegador acima são os completos: não há outros mais curtos.",
 });
 
 /**
@@ -4003,8 +4011,8 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Sua senha e seu convite não foram enviados. Confira o código com quem te mandou, por um meio em que você confia."]),
       // O código do servidor achou o servidor, e o serviço que apresenta vocês
       // é de uma versão anterior: a página não tem como conferir a chave dele.
-      "servidor-sem-impressao": Object.freeze(["ESTE LINK CURTO AINDA NÃO ENTRA PELO NAVEGADOR",
-        "Peça o link do navegador a quem te mandou, ou entre pelo app do SEELE."]),
+      "servidor-sem-impressao": Object.freeze(["ESTE LINK AINDA NÃO ENTRA PELO NAVEGADOR",
+        "Peça o link completo do navegador a quem te mandou, ou entre pelo app do SEELE."]),
       // A PA-53: o navegador não separa servidor fora do ar de chave trocada.
       "sem-rede": Object.freeze(["NÃO DEU PARA CONECTAR AO SERVIDOR",
         "Ele pode estar desligado, ou o link ser antigo. Tente de novo; se continuar, peça um link novo ao dono do servidor."]),
@@ -4131,8 +4139,8 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
     // O servidor do código foi achado, e o serviço que apresenta vocês é de
     // uma versão anterior: sem a chave dele, a página não tem como conferir.
     ServidorSemImpressao:
-      "ESTE LINK CURTO AINDA NÃO ENTRA PELO NAVEGADOR.\n" +
-      "Peça o link do navegador a quem te mandou, ou entre pelo app do SEELE.",
+      "ESTE LINK AINDA NÃO ENTRA PELO NAVEGADOR.\n" +
+      "Peça o link completo do navegador a quem te mandou, ou entre pelo app do SEELE.",
     CaminhoNaoAbriu:
       "A SUA INTERNET E A DO SERVIDOR NÃO CONSEGUIRAM SE CONECTAR DIRETO.\n" +
       "Tente por outra rede (ex.: dados do celular), ou peça ao dono do servidor para liberar a porta UDP no roteador.",

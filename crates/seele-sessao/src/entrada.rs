@@ -9,13 +9,16 @@
 //! JavaScript. As regras, nesta ordem:
 //!
 //! 1. `seele://@…` é código de pessoa;
-//! 2. `seele://…` é convite;
-//! 3. **o link curto de um servidor** (ADR 0069), `https://<origem>/#CÓDIGO…` (a origem do produto,
-//!    `ORIGEM_DO_NAVEGADOR`),
-//!    é código de servidor, lido por [`link_curto_do_texto`]: com o código que
-//!    fecha, código de servidor; com o código cortado, um símbolo estranho, o
-//!    verificador errado, outra origem ou um campo torto, código de servidor
-//!    com erro, e o motivo diz qual;
+//! 2. **o link curto de um servidor** (ADR 0069), `https://<origem>/#CÓDIGO…` (a
+//!    origem do produto, `ORIGEM_DO_NAVEGADOR`), **e o convite curto
+//!    `seele://CÓDIGO…`** (emenda de 30/11/2026), é código de servidor, lido por
+//!    [`link_curto_do_texto`]: com o código que fecha, código de servidor; com o
+//!    código cortado, um símbolo estranho, o verificador errado, outra origem ou
+//!    um campo torto, código de servidor com erro, e o motivo diz qual. A regra
+//!    que separa o convite curto de um convite comum é a de
+//!    `seele_proto::uri::convite_curto_do_texto`: com `fp=`, `alt=`, `enc=`,
+//!    porta ou ponto, é sempre convite;
+//! 3. `seele://…` é convite;
 //! 4. um texto sem `.`, `:`, `[`, `]` nem `/` que normaliza para 16 símbolos de
 //!    base32 Crockford é código de pessoa, com o verificador certo, ou erro de
 //!    digitação, com o verificador errado;
@@ -62,7 +65,9 @@
 //! chama compara o [`Entrada::Codigo`] com o código desta máquina.
 
 use seele_proto::codigo::{Codigo, CodigoInvalido};
-use seele_proto::codigo_do_servidor::{CodigoDoServidor, CodigoDoServidorInvalido};
+use seele_proto::codigo_do_servidor::{
+    na_forma_de_exibicao, CodigoDoServidor, CodigoDoServidorInvalido,
+};
 use seele_proto::uri::{link_curto_do_texto, ErroDeUri, ErroDoLinkCurto, LinkCurto};
 
 /// O que um texto colado é.
@@ -99,16 +104,18 @@ pub fn ler_entrada(texto: &str) -> Entrada {
     if let Some(lido) = seele_proto::uri::codigo_do_link(texto) {
         return lido.map_or(Entrada::CodigoComErro, Entrada::Codigo);
     }
-    // 2. Um convite.
-    if texto.starts_with(seele_proto::uri::ESQUEMA) {
-        return Entrada::Convite(texto.to_owned());
-    }
-    // 3. O link curto de um servidor (ADR 0069). Um texto `https://` nunca
-    //    chega às regras de código abaixo (tem `:` e `/`), e era endereço; o
-    //    que [`link_curto_do_texto`] não reconhece (sem fragmento, com `fp=`,
-    //    um fragmento que não é candidato a código) continua sendo.
+    // 2. O link curto de um servidor (ADR 0069), e o convite curto
+    //    `seele://CÓDIGO`. Um texto `https://` nunca chega às regras de código
+    //    abaixo (tem `:` e `/`), e era endereço; o que [`link_curto_do_texto`]
+    //    não reconhece (sem fragmento, com `fp=`, um fragmento que não é
+    //    candidato a código; um `seele://` de um convite comum) continua sendo
+    //    o que era.
     if let Some(lido) = link_curto_do_texto(texto, seele_proto::uri::ORIGEM_DO_NAVEGADOR) {
         return lido.map_or_else(Entrada::CodigoDoServidorComErro, Entrada::CodigoDoServidor);
+    }
+    // 3. Um convite.
+    if texto.starts_with(seele_proto::uri::ESQUEMA) {
+        return Entrada::Convite(texto.to_owned());
     }
     // 4. A forma de um código de pessoa. A leitura do código só ignora hífen e
     //    espaço, então um texto com `.`, `:`, `[`, `]` ou `/` nunca chega aqui
@@ -145,39 +152,6 @@ pub fn ler_entrada(texto: &str) -> Entrada {
     Entrada::Endereco(texto.to_owned())
 }
 
-/// Quantos símbolos, no mínimo, um texto na forma de exibição precisa ter
-/// para o comprimento errado ser dito como erro de código de servidor: um a
-/// mais que o código de uma pessoa, que a regra 4 já tomou.
-const MINIMO_DO_CODIGO_ERRADO: usize = 17;
-
-/// Se `texto` está na forma em que o produto escreve um código de servidor
-/// (`XXXXX-XXXXX-XXXXX-XXXXX`), com qualquer número de símbolos a partir de
-/// [`MINIMO_DO_CODIGO_ERRADO`]: grupos separados por hífen ou espaço (os
-/// separadores que a leitura do código ignora), feitos só de letras e números
-/// ASCII, pelo menos quatro grupos, e todos de exatamente cinco menos o último,
-/// que tem de um a cinco.
-///
-/// Só letras e números ASCII nos grupos: um texto com `.`, `:`, `[`, `]` ou
-/// `/` continua endereço, como na regra 4.
-fn na_forma_de_exibicao(texto: &str) -> bool {
-    let grupos: Vec<&str> = texto
-        .split(|c: char| c == '-' || c.is_whitespace())
-        .filter(|grupo| !grupo.is_empty())
-        .collect();
-    let Some((ultimo, antes)) = grupos.split_last() else {
-        return false;
-    };
-    let so_de_codigo = grupos
-        .iter()
-        .all(|grupo| grupo.chars().all(|c| c.is_ascii_alphanumeric()));
-    let simbolos: usize = grupos.iter().map(|grupo| grupo.len()).sum();
-    grupos.len() >= 4
-        && so_de_codigo
-        && antes.iter().all(|grupo| grupo.len() == 5)
-        && (1..=5).contains(&ultimo.len())
-        && simbolos >= MINIMO_DO_CODIGO_ERRADO
-}
-
 /// Por que um código de servidor, ou um link curto, não abre, num formato
 /// estável para as cascas: o JSON do comando `ler_entrada` do app e do
 /// `entrada_ler` da página.
@@ -185,7 +159,8 @@ fn na_forma_de_exibicao(texto: &str) -> bool {
 /// `motivo` é o nome estável de cada caso, e a frase que a pessoa lê é da casca
 /// (`ui/frases.js`, ADR 0012): `"Tamanho"` (com `simbolos`), `"Simbolo"` (com
 /// `caractere`), `"Verificador"`, `"DominioDescontinuado"`, `"OutraOrigem"`,
-/// `"ConsultaForaDoFragmento"`, `"TokenInvalido"` e `"VoiceRoomInvalido"`. Um
+/// `"ConsultaForaDoFragmento"`, `"MisturaComEndereco"`, `"TokenInvalido"` e
+/// `"VoiceRoomInvalido"`. Um
 /// campo da consulta com outro defeito que o convite pudesse dizer sai como
 /// `"Convite"`, que a leitura de hoje não produz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -220,6 +195,7 @@ impl MotivoDoCodigoDoServidor {
             ErroDoLinkCurto::DominioDescontinuado => so("DominioDescontinuado"),
             ErroDoLinkCurto::OutraOrigem => so("OutraOrigem"),
             ErroDoLinkCurto::ConsultaForaDoFragmento => so("ConsultaForaDoFragmento"),
+            ErroDoLinkCurto::MisturaComEndereco => so("MisturaComEndereco"),
             ErroDoLinkCurto::Convite(ErroDeUri::TokenInvalido) => so("TokenInvalido"),
             ErroDoLinkCurto::Convite(ErroDeUri::VoiceRoomInvalido) => so("VoiceRoomInvalido"),
             ErroDoLinkCurto::Convite(
@@ -603,6 +579,61 @@ mod tests {
         assert_eq!(
             motivo(&format!("https://{ORIGEM}/#{DO_SERVIDOR}?room=x")).motivo,
             "VoiceRoomInvalido"
+        );
+    }
+
+    /// **O convite curto `seele://CÓDIGO`** (emenda de 30/11/2026) é código de
+    /// servidor, com as mesmas frases de erro; um convite comum continua
+    /// convite.
+    #[test]
+    fn o_convite_curto_e_codigo_de_servidor_e_o_comum_continua_convite() {
+        assert_eq!(
+            ler_entrada(&format!("seele://{DO_SERVIDOR}?convite=7k4m&room=3")),
+            Entrada::CodigoDoServidor(
+                LinkCurto::novo(do_servidor())
+                    .com_token("7K4M")
+                    .com_voice_room(3)
+            )
+        );
+        assert_eq!(
+            ler_entrada(&format!("seele://{}", DO_SERVIDOR.to_lowercase())),
+            Entrada::CodigoDoServidor(LinkCurto::novo(do_servidor()))
+        );
+        assert_eq!(
+            ler_entrada("seele://7JYFP-0GJV9-SRZ2E-1AVF"),
+            com_erro(CodigoDoServidorInvalido::Tamanho { simbolos: 19 })
+        );
+        assert_eq!(
+            ler_entrada(&format!("seele://{DO_SERVIDOR_TORTO}")),
+            com_erro(CodigoDoServidorInvalido::Verificador)
+        );
+        // O código que fecha, misturado com um endereço, é recusado com o
+        // motivo dele (revisão do pacote C), e não lido como convite.
+        assert_eq!(
+            ler_entrada(&format!("seele://{DO_SERVIDOR}?fp={}", "ab".repeat(32))),
+            Entrada::CodigoDoServidorComErro(ErroDoLinkCurto::MisturaComEndereco)
+        );
+        assert_eq!(
+            MotivoDoCodigoDoServidor::de(&ErroDoLinkCurto::MisturaComEndereco).motivo,
+            "MisturaComEndereco"
+        );
+        for convite in [
+            format!("seele://7JYFP-0GJV9-SRZ2E-1AVFZ?fp={}", "ab".repeat(32)),
+            "seele://192.168.0.7:8383?fp=ab".to_owned(),
+            "seele://casa.exemplo".to_owned(),
+            "seele://servidor".to_owned(),
+            "seele://my-home-media-server-001".to_owned(),
+            "seele://7JYFP0GJV9SRZ2E1AVF".to_owned(),
+        ] {
+            assert_eq!(
+                ler_entrada(&convite),
+                Entrada::Convite(convite.clone()),
+                "{convite}"
+            );
+        }
+        assert_eq!(
+            ler_entrada("seele://@CSM7-NBFR-CAYQ-EV4Y"),
+            Entrada::Codigo(zeros())
         );
     }
 }

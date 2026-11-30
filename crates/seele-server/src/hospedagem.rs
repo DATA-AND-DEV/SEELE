@@ -185,12 +185,51 @@ pub enum SemLinkCurto {
 /// `onde_quem_liga_pergunta`, o ponto em que quem abre o link curto pergunta:
 /// em produção, sempre o [`seele_proto::encontro::PONTO_PADRAO`]
 /// ([`Hospedagem::link_curto`]), e nos testes um ponto local.
+#[cfg(test)]
 fn link_curto_de(
     convite: &str,
     impressao_deste: &str,
     registrado_em: Option<&str>,
     onde_quem_liga_pergunta: Option<&str>,
 ) -> Result<String, SemLinkCurto> {
+    curto_de(
+        convite,
+        impressao_deste,
+        registrado_em,
+        onde_quem_liga_pergunta,
+    )?
+    .link_do_navegador()
+    .map_err(|_| SemLinkCurto::ConviteInvalido)
+}
+
+/// O convite curto `seele://CÓDIGO?convite=…&v=…` de um convite deste
+/// servidor (emenda de 30/11/2026 ao ADR 0069): a mesma regra de
+/// [`link_curto_de`], no esquema do app.
+#[cfg(test)]
+fn convite_curto_de(
+    convite: &str,
+    impressao_deste: &str,
+    registrado_em: Option<&str>,
+    onde_quem_liga_pergunta: Option<&str>,
+) -> Result<String, SemLinkCurto> {
+    curto_de(
+        convite,
+        impressao_deste,
+        registrado_em,
+        onde_quem_liga_pergunta,
+    )?
+    .link_do_app()
+    .map_err(|_| SemLinkCurto::ConviteInvalido)
+}
+
+/// O [`seele_proto::uri::LinkCurto`] de um convite deste servidor, nas
+/// condições do link curto: as duas formas saem dele, e só dele.
+fn curto_de(
+    convite: &str,
+    impressao_deste: &str,
+    registrado_em: Option<&str>,
+    onde_quem_liga_pergunta: Option<&str>,
+) -> Result<seele_proto::uri::LinkCurto, SemLinkCurto> {
     let convite = seele_proto::uri::analisar(convite).map_err(|_| SemLinkCurto::ConviteInvalido)?;
     let deste = convite
         .impressao_digital
@@ -212,9 +251,7 @@ fn link_curto_de(
         .com_versao(seele_proto::version::VERSAO_DO_SERVIDOR);
     curto.token = convite.token;
     curto.voice_room = convite.voice_room;
-    curto
-        .link_do_navegador()
-        .map_err(|_| SemLinkCurto::ConviteInvalido)
+    Ok(curto)
 }
 
 /// Se os dois textos nomeiam o mesmo ponto de encontro: a mesma máquina (sem
@@ -861,6 +898,38 @@ impl Hospedagem {
         self.link_curto_esperando(convite, seele_proto::encontro::PONTO_PADRAO)
     }
 
+    /// **O convite curto de um convite deste servidor** (emenda de 30/11/2026
+    /// ao ADR 0069): `seele://XXXXX-XXXXX-XXXXX-XXXXX?convite=…&v=…`, nas
+    /// mesmas condições e com o mesmo [`SemLinkCurto`] de [`Self::link_curto`].
+    ///
+    /// É o convite que a tela de compartilhar mostra primeiro quando há link
+    /// curto; o convite completo continua sendo a reserva.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::link_curto`].
+    pub fn convite_curto(&self, convite: &str) -> Result<String, SemLinkCurto> {
+        self.curto_do_convite(convite)?
+            .link_do_app()
+            .map_err(|_| SemLinkCurto::ConviteInvalido)
+    }
+
+    /// **O link curto de um convite deste servidor, uma conta só** (ADR 0069):
+    /// o [`seele_proto::uri::LinkCurto`] de onde saem as duas formas, o link
+    /// curto do navegador (`link_do_navegador`) e o convite curto
+    /// (`link_do_app`). Quem mostra as duas pede este, e escreve as duas dele:
+    /// pedidas em separado, elas poderiam discordar.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::link_curto`].
+    pub fn curto_do_convite(
+        &self,
+        convite: &str,
+    ) -> Result<seele_proto::uri::LinkCurto, SemLinkCurto> {
+        self.curto_esperando(convite, seele_proto::encontro::PONTO_PADRAO)
+    }
+
     /// [`Self::link_curto`], com o ponto em que quem abre o link pergunta
     /// dado por quem chama: o teste da hospedagem usa um ponto local.
     fn link_curto_esperando(
@@ -868,6 +937,18 @@ impl Hospedagem {
         convite: &str,
         onde_quem_liga_pergunta: &str,
     ) -> Result<String, SemLinkCurto> {
+        self.curto_esperando(convite, onde_quem_liga_pergunta)?
+            .link_do_navegador()
+            .map_err(|_| SemLinkCurto::ConviteInvalido)
+    }
+
+    /// O [`seele_proto::uri::LinkCurto`] das duas formas, nas condições do
+    /// link curto.
+    fn curto_esperando(
+        &self,
+        convite: &str,
+        onde_quem_liga_pergunta: &str,
+    ) -> Result<seele_proto::uri::LinkCurto, SemLinkCurto> {
         if self.recepcao().is_some() {
             return Err(SemLinkCurto::SalaPessoal);
         }
@@ -876,7 +957,7 @@ impl Hospedagem {
             .as_ref()
             .and_then(crate::alcance::Escada::bilhete)
             .map(|bilhete| bilhete.ponto);
-        link_curto_de(
+        curto_de(
             convite,
             self.impressao_digital(),
             registrado_em.as_deref(),
@@ -1595,6 +1676,49 @@ mod o_link_curto {
             .com_token("7K4MNPQRSTVWXYZ23456")
             .com_voice_room(2)
             .to_string()
+    }
+
+    /// **O convite curto sai nas mesmas condições do link curto** (emenda de
+    /// 30/11/2026): `seele://CÓDIGO?convite=…&room=…&v=…`, com o mesmo token,
+    /// a mesma sala e a mesma versão, e o mesmo motivo quando não sai.
+    #[test]
+    fn o_convite_curto_sai_quando_o_link_curto_sai_e_diz_o_mesmo_quando_nao() {
+        let curto = convite_curto_de(&convite(FP), FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL))
+            .expect("registrado onde quem liga pergunta, há convite curto");
+        let codigo = CodigoDoServidor::da_impressao_hex(FP).unwrap();
+        assert!(
+            curto.starts_with(&format!(
+                "seele://{codigo}?convite=7K4MNPQRSTVWXYZ23456&room=2"
+            )),
+            "{curto}"
+        );
+        assert!(!curto.contains("fp=") && !curto.contains("enc=") && !curto.contains("alt="));
+        let lido = seele_proto::uri::convite_curto_do_texto(&curto)
+            .expect("é convite curto")
+            .expect("e abre");
+        let do_navegador = link_curto_do_texto(
+            &link_curto_de(&convite(FP), FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL)).unwrap(),
+            ORIGEM_DO_NAVEGADOR,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            lido, do_navegador,
+            "as duas formas não dizem o mesmo link curto"
+        );
+        for (registrado, perguntado) in [
+            (None, Some(PONTO_LOCAL)),
+            (Some("10.0.0.1:8384"), Some(PONTO_LOCAL)),
+        ] {
+            assert_eq!(
+                convite_curto_de(&convite(FP), FP, registrado, perguntado),
+                Err(SemLinkCurto::ForaDoPontoPadrao)
+            );
+        }
+        assert_eq!(
+            convite_curto_de("não é convite", FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL)),
+            Err(SemLinkCurto::ConviteInvalido)
+        );
     }
 
     /// **Registrado no ponto em que quem liga pergunta, o link curto sai**,

@@ -499,9 +499,11 @@ direta, que a 0.19.6 ainda atende. Página com página não depende disto.
 
 ### Antes de mandar links curtos: a impressão do servidor guardado (ADR 0069)
 
-O link curto de um servidor (`https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX`) não
-leva o `fp=`: quem o abre acha o servidor pelas marcas que o código dá, e
-precisa da impressão para fechar o DTLS. Por isso:
+O link curto de um servidor (`https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX`), e o
+convite curto do app (`seele://XXXXX-XXXXX-XXXXX-XXXXX`, emenda de 30/11/2026),
+não levam o `fp=`: quem os abre acha o servidor pelas marcas que o código dá. O
+app confere o certificado que o DTLS mostra contra o código, pelo ENC/3; a
+página precisa da impressão no `AQUI` do sinal para fechar o DTLS. Por isso:
 
 | quem fala | o que mudou | o que o antigo faz com isso |
 |---|---|---|

@@ -15,7 +15,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use seele_proto::uri::{
-    analisar, analisar_no_navegador, codigo_do_link, link_curto_do_texto, LIMITE_DE_ALVOS,
+    analisar, analisar_no_navegador, codigo_do_link, link_curto_do_texto, ErroDoLinkCurto,
+    LIMITE_DE_ALVOS,
 };
 
 /// A origem dos testes, de mentira, e não a do produto
@@ -42,6 +43,37 @@ fuzz_target!(|dados: &[u8]| {
             .expect("o link curto que o SEELE escreve é um link curto")
             .expect("e ele se abre");
         assert_eq!(relido, lido);
+        // E o convite curto (emenda de 30/11/2026): o mesmo link curto, no
+        // esquema do app, também volta igual.
+        let do_app = lido
+            .link_do_app()
+            .expect("o link curto aceito tem um token que a leitura aceita");
+        let relido = link_curto_do_texto(&do_app, ORIGEM)
+            .expect("o convite curto que o SEELE escreve é um link curto")
+            .expect("e ele se abre");
+        assert_eq!(relido, lido);
+    }
+
+    // **Nenhum convite com endereço vira código** (revisão do pacote C): um
+    // `seele://` que o `analisar` lê com impressão, outros endereços, bilhete
+    // ou porta, ou não é link curto, ou é o código misturado com o endereço,
+    // que a leitura recusa.
+    if texto.trim().starts_with("seele://") {
+        if let Ok(convite) = analisar(texto) {
+            let com_endereco = convite.impressao_digital.is_some()
+                || !convite.alternativos.is_empty()
+                || convite.bilhete.is_some()
+                || convite.alvo.contains(':');
+            if com_endereco {
+                assert!(
+                    matches!(
+                        link_curto_do_texto(texto, ORIGEM),
+                        None | Some(Err(ErroDoLinkCurto::MisturaComEndereco))
+                    ),
+                    "um convite com endereço virou código: {texto}"
+                );
+            }
+        }
     }
 
     // A forma do navegador (ADR 0057; desde a 0.17, sem `wh=` nem `ate=`,

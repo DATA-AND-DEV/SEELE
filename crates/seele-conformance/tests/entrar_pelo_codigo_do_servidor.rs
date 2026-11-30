@@ -358,3 +358,67 @@ async fn o_convite_nao_chega_a_quem_atende_com_outro_certificado() {
     drop(entrou);
     impostor.shutdown();
 }
+
+/// **O convite curto `seele://CÓDIGO`, colado, entra pela ponte** (ADR 0069,
+/// emenda de 30/11/2026): a leitura do texto colado (`ler_entrada`) dá o
+/// código, o alvo `#CÓDIGO` e o convite, e a ponte entra com eles, conferindo
+/// o certificado pelo código.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_convite_curto_colado_entra_pela_ponte() {
+    let _vaga = vaga::minha();
+    let ponto = subir_o_ponto();
+    let (daemon, _encontro) = registrado(ponto, None).await;
+    let codigo = CodigoDoServidor::ler(&o_que_se_manda(daemon.fingerprint())).unwrap();
+    let colado = seele_proto::uri::LinkCurto::novo(codigo)
+        .com_token("7K4MNPQRSTVWXYZ23456")
+        .link_do_app()
+        .unwrap();
+    assert!(
+        colado.starts_with("seele://") && !colado.contains("fp="),
+        "{colado}"
+    );
+
+    let seele_ffi::entrada::Entrada::CodigoDoServidor(curto) =
+        seele_ffi::entrada::ler_entrada(&colado)
+    else {
+        panic!("o convite curto colado não foi lido como código do servidor: {colado}");
+    };
+    assert_eq!(curto.codigo, codigo);
+    assert_eq!(curto.token.as_deref(), Some("7K4MNPQRSTVWXYZ23456"));
+
+    let casa = tempfile::tempdir().unwrap();
+    std::fs::write(casa.path().join("identity.key"), [3_u8; 32]).unwrap();
+    let home = casa.path().display().to_string();
+    let _ponto_da_casa =
+        seele_ffi::costura_de_teste::usar_o_ponto_nesta_casa(&home, &ponto.to_string());
+    let config = seele_ffi::ConnectConfig {
+        server: seele_ffi::alvo_do_codigo_do_servidor(&curto.codigo),
+        alternate_servers: Vec::new(),
+        nickname: "visita".into(),
+        home: home.clone(),
+        join_secret: curto.token.clone(),
+        expected_fingerprint: None,
+        codigo_esperado: None,
+        bilhete: None,
+        audio: false,
+        capture_device: None,
+        playback_device: None,
+    };
+    let (conexao, confianca) =
+        tokio::task::spawn_blocking(move || seele_ffi::Connection::connect(config))
+            .await
+            .unwrap()
+            .unwrap_or_else(|falha| panic!("o convite curto não entrou pela ponte: {falha:?}"));
+    assert_eq!(
+        confianca,
+        seele_ffi::Trust::FirstContactVerified {
+            fingerprint: daemon.fingerprint().to_owned()
+        }
+    );
+    let saiu =
+        tokio::task::spawn_blocking(move || conexao.encerrar_e_esperar(Duration::from_secs(5)))
+            .await
+            .unwrap();
+    assert!(saiu, "a entrada pelo convite curto não se despediu em 5 s");
+    daemon.shutdown();
+}
