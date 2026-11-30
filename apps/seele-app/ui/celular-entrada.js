@@ -237,8 +237,9 @@
     const doEstado = PALAVRAS.estados[estado];
     const bloqueia = BLOQUEIAM.includes(estado);
     // Um desfecho que encerrou a tentativa (o convite gasto ou vencido, a
-    // recusa) não deixa ENTRAR de novo: o mesmo link não serve mais.
-    const encerrou = desfecho && !["apelido-tomado", "sem-rede", "espera-de-admissao", "pede-apelido", "preparacao-expirada", "armazenamento-indisponivel", "segredo-recusado"].includes(desfecho.erro);
+    // recusa) não deixa ENTRAR de novo: o mesmo link não serve mais. Uma
+    // recusa que passa (lotado, manutenção: `passa`, da identidade) deixa.
+    const encerrou = desfecho && !["apelido-tomado", "sem-rede", "espera-de-admissao", "pede-apelido", "preparacao-expirada", "armazenamento-indisponivel", "segredo-recusado"].includes(desfecho.erro) && !desfecho.passa;
 
     const avisoDoEstado = doEstado && aviso(
       [typeof doEstado.titulo === "function" ? doEstado.titulo(dia(lido.valeAte)) : doEstado.titulo, doEstado.corpo],
@@ -312,7 +313,7 @@
     const avisoDoDesfecho = !naPortaria && desfecho && desfecho.erro && aviso(fraseDoDesfecho(desfecho), {
       erro: !naPortaria,
       extra: (desfecho.erro === "recusado" && desfecho.razao !== AINDA_NAO_NO_NAVEGADOR && desfecho.razao
-        && h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? desfecho.razao }))
+        && h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao] ?? desfecho.razao }))
         || testeDeConexaoPara(desfecho),
     });
 

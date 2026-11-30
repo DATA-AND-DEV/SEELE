@@ -25555,6 +25555,240 @@ confere("a espera apagou o apelido guardado: " + JSON.stringify(e.registros.get(
     );
 }
 
+/// **O link aberto não se perde numa falha que passa, e a frase do endereço
+/// sozinho é só de quem nunca teve um link** (relato do dono, 29/11/2026).
+///
+/// Um amigo recebeu o link do navegador de um servidor com senha, não entrou, e
+/// a página disse «no navegador se entra pelo link do servidor: um endereço
+/// sozinho não traz a chave que confere quem atendeu». O CONECTAR da casca
+/// larga manda só o endereço (`entrarPeloEndereco`, em `ponte-web.js`), e quem
+/// tem a chave é a tentativa da identidade: uma primeira falha que a encerrava
+/// fazia o segundo CONECTAR cair naquela frase, que escondia a falha de verdade.
+///
+/// A identidade REAL (`identidade-web.js`, sobre um IndexedDB de mentira) e o
+/// `entrarPeloEndereco` REAL, com as frases dele, extraídos da fonte:
+///
+/// 1. a falha de rede (e as recusas que passam) seguida de CONECTAR de novo
+///    volta ao servidor com o mesmo link, e não cai na frase do endereço;
+/// 2. a senha recusada, seguida da senha, entra, e a senha vai no lugar do
+///    convite;
+/// 3. um endereço digitado sem link continua recusado, sem conectar, com a
+///    frase nova;
+/// 4. o que encerra por segurança (a conexão segura que não se verificou)
+///    continua encerrando, e o CONECTAR seguinte diz que o link não está mais
+///    aberto, sem conectar.
+#[test]
+fn o_link_aberto_sobrevive_a_falha_que_passa_e_o_endereco_sozinho_tem_frase_propria() {
+    rodar_node(
+        "o link aberto e o endereço sozinho",
+        r##"
+const ponte = ler("ponte-web.js");
+const pedaco = (re, nome) => { const m = ponte.match(re); if (!m) { console.log("sumiu " + nome + " de ponte-web.js"); process.exit(1); } return m[0]; };
+const DA_PONTE = [
+  "let linkColadoDaPonte = null;\n",
+  pedaco(/const FRASES_DA_IDENTIDADE = Object\.freeze\(\{[\s\S]*?\n\}\);\n/, "FRASES_DA_IDENTIDADE"),
+  pedaco(/const RECUSA_ENDERECO_SOZINHO =\n[^\n]*\n/, "RECUSA_ENDERECO_SOZINHO"),
+  pedaco(/const RECUSA_DO_LINK_QUE_SE_FOI =\n[^\n]*\n/, "RECUSA_DO_LINK_QUE_SE_FOI"),
+  funcao("ponte-web.js", "entrarPeloEndereco"),
+].join("\n");
+const ENDERECO = "192.0.2.10:8383";
+const IMPRESSAO = "ab".repeat(32);
+
+/** Uma página com a identidade real e o `connect` da casca larga; `roteiro` é o que cada `conectar` faz. */
+const pagina = (roteiro) => {
+  const registros = new Map();
+  const banco = () => ({
+    close() {},
+    transaction: () => {
+      const t = {};
+      const entrega = (resultado) => { setTimeout(() => t.oncomplete && t.oncomplete(), 0); return { result: resultado }; };
+      t.objectStore = () => ({
+        get: (k) => entrega(registros.get(k)),
+        getAll: () => entrega([...registros.values()]),
+        put: (v) => { registros.set(v.impressao, { ...v, chave: null }); return entrega(v.impressao); },
+        delete: (k) => { registros.delete(k); return entrega(undefined); },
+      });
+      return t;
+    },
+  });
+  const ctx = vm.createContext({
+    console: { warn() {}, log() {} }, setTimeout, clearTimeout, AbortController, Date, TextEncoder, TextDecoder, crypto: require("crypto").webcrypto,
+    indexedDB: { open: () => { const pedido = { result: banco() }; setTimeout(() => pedido.onsuccess && pedido.onsuccess(), 0); return pedido; } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    window: { addEventListener() {}, location: { hash: "", href: "https://exemplo.invalido/" }, matchMedia: () => ({ matches: false }) },
+    history: { replaceState() {} },
+    navigator: { storage: { persist: async () => true } },
+    PONTE_NO_LUGAR_DO_TAURI: false,
+    invocarNaPonte: async () => null,
+    carregarOWasmDaPagina: async () => ({}),
+    guardadoNaOrigem: () => null,
+    CHAVES_DA_ORIGEM: { apelido: "seele.apelido" },
+  });
+  carregar({ ctx }, "sessao-web.js", "identidade-web.js");
+  vm.runInContext(DA_PONTE, ctx, { filename: "ponte-web.js (extraído)" });
+  const conexoes = [];
+  const id = ctx.criarIdentidadeDoNavegador({
+    analisar: (texto) => texto === "o link do dono"
+      ? { link: { alvo: ENDERECO, impressao: IMPRESSAO, versao: "2.0.0", convite: "token-do-link" } }
+      : { erro: "OutraOrigem" },
+    conectar: async (alvo, apelido, segredo) => {
+      conexoes.push({ endereco: alvo.endereco, segredo });
+      const passo = roteiro.shift();
+      if (passo && "falha" in passo) throw passo.falha;
+      return { geracao: conexoes.length };
+    },
+    agora: () => Date.now(), instalado: () => true, casca: () => "larga",
+  });
+  ctx.identidadeDaPagina = async () => id;
+  const connect = async (args) => {
+    try { return { ok: await ctx.entrarPeloEndereco({ nickname: "ana", ...args }) }; } catch (erro) { return { erro }; }
+  };
+  return { ctx, id, conexoes, connect };
+};
+
+// 1. A falha que passa não apaga o link: o CONECTAR seguinte volta ao servidor.
+for (const falha of [
+  "Unreachable", "HandshakeTimeout", { FalhaDoEnlace: { motivo: "CaminhoNaoAbriu", detalhe: null } },
+  "NatNaoAbriu", { Refused: { reason: "Timeout" } }, { Refused: { reason: "ServerFull" } }, "Cancelada",
+]) {
+  const nome = JSON.stringify(falha);
+  const p = pagina([{ falha }, {}]);
+  await p.id.abrir("o link do dono");
+  const primeira = await p.connect({ server: ENDERECO });
+  confere(nome + ": a primeira tentativa não disse a falha dela: " + JSON.stringify(primeira), JSON.stringify(primeira.erro) === JSON.stringify(falha));
+  confere(nome + ": a falha apagou o link aberto", p.id.ler() && p.id.ler().endereco === ENDERECO);
+  const segunda = await p.connect({ server: ENDERECO });
+  confere(nome + ": o CONECTAR de novo caiu numa recusa da ponte: " + JSON.stringify(segunda), !(segunda.erro && segunda.erro.RecusaDaPonte));
+  confere(nome + ": o CONECTAR de novo não chegou ao servidor: " + p.conexoes.length, p.conexoes.length === 2 && Boolean(segunda.ok));
+  confere(nome + ": a volta não levou o mesmo link", p.conexoes[1] && p.conexoes[1].segredo === "token-do-link");
+}
+// A recusa que passa chega à casca do celular marcada, e ela deixa o ENTRAR na tela.
+{
+  const p = pagina([{ falha: { Refused: { reason: "ServerFull" } } }]);
+  await p.id.abrir("o link do dono");
+  const r = await p.id.entrar("ana");
+  confere("a recusa que passa não chegou marcada: " + JSON.stringify(r), r.erro === "recusado" && r.razao === "ServerFull" && r.passa === true);
+  confere("a casca do celular encerra a recusa que passa", /\.includes\(desfecho\.erro\) && !desfecho\.passa;/.test(ler("celular-entrada.js")));
+}
+
+// 2. A senha recusada, e a senha: entra, e a senha vai no lugar do convite.
+{
+  const p = pagina([{ falha: { Refused: { reason: "CredentialRejected" } } }, {}]);
+  await p.id.abrir("o link do dono");
+  const recusada = await p.connect({ server: ENDERECO });
+  confere("a senha que faltou não chegou como a recusa da credencial: " + JSON.stringify(recusada),
+    recusada.erro && recusada.erro.Refused && recusada.erro.Refused.reason === "CredentialRejected");
+  confere("a recusa da credencial não pede a senha", p.id.ler() && p.id.ler().credencialRecusada === true);
+  const comASenha = await p.connect({ server: ENDERECO, joinSecret: "a senha do dono" });
+  confere("a senha não entrou: " + JSON.stringify(comASenha), Boolean(comASenha.ok) && p.conexoes.length === 2);
+  confere("a senha não foi no lugar do convite: " + JSON.stringify(p.conexoes[1]), p.conexoes[1] && p.conexoes[1].segredo === "a senha do dono");
+}
+
+// 3. Um endereço digitado, sem link nenhum nesta página: recusado, sem conectar, com a frase nova.
+const SOZINHO = vm.runInContext("RECUSA_ENDERECO_SOZINHO", pagina([]).ctx);
+const SE_FOI = vm.runInContext("RECUSA_DO_LINK_QUE_SE_FOI", pagina([]).ctx);
+confere("a frase do endereço sozinho não manda abrir o link: " + SOZINHO, /abra o link/.test(SOZINHO) && /só o endereço não basta/.test(SOZINHO));
+confere("a frase do link que se foi não manda abrir de novo: " + SE_FOI, /abra de novo o link/.test(SE_FOI));
+for (const frase of [SOZINHO, SE_FOI]) {
+  confere("a frase voltou ao jargão: " + frase, !/chave|confere|impressão|fragmento|quem atendeu/.test(frase));
+}
+{
+  const p = pagina([{}]);
+  const r = await p.connect({ server: "203.0.113.5:8383" });
+  confere("o endereço sem link não foi recusado com a frase dele: " + JSON.stringify(r),
+    r.erro && r.erro.RecusaDaPonte && r.erro.RecusaDaPonte.frase === SOZINHO);
+  confere("o endereço sem link chegou a conectar", p.conexoes.length === 0);
+  // Outro endereço, com um link aberto para este: ainda é «só o endereço».
+  await p.id.abrir("o link do dono");
+  const outro = await p.connect({ server: "203.0.113.5:8383" });
+  confere("outro endereço, com um link aberto, não ficou com a frase do endereço sozinho: " + JSON.stringify(outro),
+    outro.erro && outro.erro.RecusaDaPonte && outro.erro.RecusaDaPonte.frase === SOZINHO && p.conexoes.length === 0);
+}
+
+// 4. O que encerra por segurança continua encerrando; o CONECTAR seguinte diz que o link se foi.
+for (const falha of [
+  { FalhaDoEnlace: { motivo: "VerificacaoDaConexaoSegura", detalhe: null } },
+  { PinChanged: { pinned: "aa", offered: "bb" } },
+  { InviteMismatch: { expected: "aa", offered: "bb" } },
+  { Refused: { reason: "AdmissionDenied" } },
+  { Refused: { reason: "Banned" } },
+  { Refused: { reason: "Kicked" } },
+  { Refused: { reason: "Incompatible" } },
+]) {
+  const nome = JSON.stringify(falha);
+  const p = pagina([{ falha }, {}]);
+  await p.id.abrir("o link do dono");
+  const primeira = await p.connect({ server: ENDERECO });
+  confere(nome + ": a primeira tentativa não disse a falha dela: " + JSON.stringify(primeira), JSON.stringify(primeira.erro) === JSON.stringify(falha));
+  confere(nome + ": a tentativa não encerrou", p.id.ler() === null);
+  const segunda = await p.connect({ server: ENDERECO });
+  confere(nome + ": o CONECTAR depois do link encerrado não disse que o link se foi: " + JSON.stringify(segunda),
+    segunda.erro && segunda.erro.RecusaDaPonte && segunda.erro.RecusaDaPonte.frase === SE_FOI);
+  confere(nome + ": o CONECTAR depois do link encerrado conectou", p.conexoes.length === 1);
+}
+"##,
+    );
+}
+
+/// **Quem hospeda com senha lê, junto do link de copiar, que a senha vai à
+/// parte** (relato do dono, 29/11/2026; ADR 0006). Só a portaria avisava, e
+/// quem copia o link na hora de mandar não passa por ela. O aviso mora nos dois
+/// lugares do link (o diálogo da porta e CONFIGURAÇÕES · A PORTA) e aparece só
+/// com senha. As funções reais de `camada-portaria.js`, a frase real de
+/// `frases.js`.
+#[test]
+fn o_aviso_da_senha_aparece_junto_do_link_so_com_senha() {
+    let html = read("ui/index.html");
+    for id in ["porta-senha-aviso", "porta-senha-aviso-config"] {
+        assert!(
+            html.contains(&format!("<p id=\"{id}\" class=\"nota\" hidden></p>")),
+            "`{id}` sumiu de index.html: o aviso da senha não tem onde aparecer"
+        );
+    }
+    let portaria = without_comments(&read("ui/camada-portaria.js"));
+    assert!(
+        js_function(&portaria, "function guardarOLinkDaPorta(")
+            .contains("avisarDaSenhaJuntoDoLink();"),
+        "o link guardado não pergunta se o servidor tem senha"
+    );
+    assert!(
+        js_function(&portaria, "function desenharCamadas(")
+            .contains("mostrarOAvisoDaSenha(Boolean(estado.tem_senha));"),
+        "a senha posta ou tirada na portaria não muda o aviso junto do link"
+    );
+    rodar_node(
+        "o aviso da senha junto do link",
+        r##"
+let estado = { tem_senha: true };
+const els = {};
+const ctx = vm.createContext({
+  console: { warn() {} },
+  $: (id) => (els[id] ??= { id, hidden: true, textContent: "" }),
+  invoke: async (cmd) => { if (cmd !== "estado_da_porta") throw "sem-comando"; if (estado instanceof Error) throw estado; return estado; },
+});
+carregar({ ctx }, "frases.js");
+vm.runInContext([funcao("camada-portaria.js", "mostrarOAvisoDaSenha"), funcao("camada-portaria.js", "avisarDaSenhaJuntoDoLink")].join("\n"), ctx);
+const LUGARES = ["porta-senha-aviso", "porta-senha-aviso-config"];
+const avisar = () => vm.runInContext("avisarDaSenhaJuntoDoLink()", ctx);
+
+await avisar();
+for (const id of LUGARES) {
+  confere(id + ": com senha, o aviso não aparece", els[id].hidden === false);
+  confere(id + ": o aviso não diz que a senha vai à parte: " + els[id].textContent,
+    /tem senha/.test(els[id].textContent) && /à parte/.test(els[id].textContent) && /não vai no link/.test(els[id].textContent));
+}
+estado = { tem_senha: false };
+await avisar();
+for (const id of LUGARES) confere(id + ": sem senha, o aviso ficou", els[id].hidden === true && els[id].textContent === "");
+estado = { tem_senha: true };
+await avisar();
+estado = new Error("o banco não respondeu");
+await avisar();
+for (const id of LUGARES) confere(id + ": sem resposta, o aviso afirmou uma senha que ninguém confirmou", els[id].hidden === true);
+"##,
+    );
+}
+
 /// **Toda falha do enlace da página chega à tela com a frase dela.**
 ///
 /// O enlace WebRTC da página falha com `{ FalhaDoEnlace: { motivo, detalhe } }`

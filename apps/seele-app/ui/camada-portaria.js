@@ -229,6 +229,8 @@ function desenharCamadas(estado) {
   $("portaria-estado-senha").textContent = estado.tem_senha
     ? "definida"
     : "nenhuma — a senha não fecha nada";
+  // A senha posta ou tirada aqui muda o aviso junto do link.
+  mostrarOAvisoDaSenha(Boolean(estado.tem_senha));
   $("portaria-estado-convites").textContent = estado.aceita_convites
     ? "há convites emitidos"
     : "nenhum convite emitido";
@@ -861,6 +863,33 @@ function guardarOLinkDaPorta(link) {
   }
   $("secao-porta-item").hidden = false;
   escreverOLinkDoNavegador(link);
+  avisarDaSenhaJuntoDoLink();
+}
+
+/**
+ * **A senha vai à parte, e a tela de copiar o diz** (ADR 0006: a senha nunca
+ * viaja no link). Só a portaria avisava, e quem copia o link na hora de mandar
+ * não passa por ela: o amigo do relato de 29/11 recebeu o link de um servidor
+ * com senha, sem a senha, e não entrou. Nos dois lugares do link, só com senha.
+ */
+function mostrarOAvisoDaSenha(temSenha) {
+  for (const id of ["porta-senha-aviso", "porta-senha-aviso-config"]) {
+    const onde = $(id);
+    if (!onde) continue;
+    onde.textContent = temSenha ? FRASES_DA_PORTA_AO_HOSPEDAR.senhaAParte : "";
+    onde.hidden = !temSenha;
+  }
+}
+
+/** Pergunta ao servidor daqui se ele tem senha, e avisa junto do link. */
+async function avisarDaSenhaJuntoDoLink() {
+  let estado = null;
+  try {
+    estado = await invoke("estado_da_porta");
+  } catch (falha) {
+    console.warn("estado_da_porta, o aviso da senha:", falha);
+  }
+  mostrarOAvisoDaSenha(Boolean(estado?.tem_senha));
 }
 
 /**
@@ -986,6 +1015,8 @@ function esquecerOLinkDaPorta() {
   alcance.hidden = true;
   $("secao-porta-item").hidden = true;
   escreverOLinkDoNavegador(null);
+  // O aviso da senha é do link que saiu: o do próximo servidor vem com o link dele.
+  mostrarOAvisoDaSenha(false);
 }
 
 /** Para onde o teclado volta quando o diálogo da porta fecha. */

@@ -686,7 +686,9 @@ const entradaEmCurso = { cancelar: null };
 /** As frases dos links que o navegador não abre, pelo erro do `analisar_link`. */
 const FRASES_DO_LINK = Object.freeze({
   DominioDescontinuado: "Este endereço foi aposentado. Peça um novo convite.",
-  OutraOrigem: "este não é um link do navegador para o SEELE: peça a quem hospeda o link do navegador",
+  // Um `seele://` (o link do app) ou o de outra página: o que a pessoa faz é
+  // pedir o outro link, e a frase diz só isso (relato do dono, 29/11).
+  OutraOrigem: "este link não abre no navegador: peça ao dono do servidor o link do navegador",
   // O navegador fala só a linha atual do servidor: um link de uma antiga
   // chega como `OutraLinha` (`seele_proto::uri::ErroDoNavegador`), e não mais
   // como falta de hashes.
@@ -739,9 +741,12 @@ async function lerAEntrada(texto) {
 /**
  * **O `connect` da casca larga**: um endereço em texto, como o desktop o
  * recebe. A chave e os hashes estão com a identidade: o link colado que ainda
- * espera, a tentativa que ela tem aberta (a volta depois do aceite de MODs), ou
- * um servidor deste aparelho. Um endereço que ela não conhece não traz a chave
- * que confere quem atendeu, e é recusado com a frase.
+ * espera, a tentativa que ela tem aberta (a volta depois do aceite de MODs, ou
+ * de uma falha de rede, ou da senha recusada), ou um servidor deste aparelho.
+ * Um endereço que ela não conhece não traz a chave que confere quem atendeu, e
+ * é recusado. A frase separa dois casos: o link deste endereço já esteve
+ * aberto nesta página e a tentativa acabou (`RECUSA_DO_LINK_QUE_SE_FOI`), ou
+ * nunca houve link (`RECUSA_ENDERECO_SOZINHO`).
  */
 async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   // **Uma pessoa, e não um servidor** (ADR 0068): `@CÓDIGO` entra na sala
@@ -771,7 +776,8 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   } else {
     const conhecido = (await identidade.conhecidos()).find((servidor) => servidor.endereco === server);
     if (!conhecido) {
-      return Promise.reject({ RecusaDaPonte: { comando: "connect", frase: RECUSA_ENDERECO_SOZINHO } });
+      const frase = identidade.jaAbriuOLinkDe?.(server) ? RECUSA_DO_LINK_QUE_SE_FOI : RECUSA_ENDERECO_SOZINHO;
+      return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
     }
     resultado = await identidade.entrarNoConhecido(conhecido.impressao, apelido);
   }
@@ -804,9 +810,22 @@ const FONTE_DO_NAVEGADOR = "a tela ou a janela que o navegador oferecer";
 /** A captura que o navegador não deu (a pessoa fechou o seletor, ou a permissão está negada). */
 const RECUSA_DA_CAPTURA = "o navegador não deu a tela a esta página: escolha a tela ou a janela no seletor dele";
 
-/** Um endereço digitado não traz a chave do servidor: no navegador se entra pelo link. */
+/**
+ * Um endereço digitado ou colado que nunca veio de um link nesta página: sem o
+ * link não há a chave do servidor, e no navegador se entra por ele. Era «um
+ * endereço sozinho não traz a chave que confere quem atendeu», e o dono, que
+ * criou o produto, não entendeu (relato de 29/11): a frase diz o que fazer.
+ */
 const RECUSA_ENDERECO_SOZINHO =
-  "no navegador se entra pelo link do servidor: um endereço sozinho não traz a chave que confere quem atendeu";
+  "para entrar pelo navegador, abra o link que o dono do servidor mandou: só o endereço não basta";
+
+/**
+ * O link deste endereço esteve aberto nesta página, e a tentativa acabou (o
+ * link venceu, quem hospeda recusou, a conexão segura não se verificou, ou a
+ * pessoa desistiu dele): o que falta é abri-lo de novo.
+ */
+const RECUSA_DO_LINK_QUE_SE_FOI =
+  "este link não vale mais aqui: abra de novo o link que você recebeu ou peça um link novo ao dono do servidor";
 
 /**
  * **O `connect` do navegador**: o alvo que a identidade montou
@@ -3137,7 +3156,11 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     }
     if (lida.Convite !== undefined) return { Convite: escrito };
     const lido = await lerOLink(escrito);
-    return lido.erro === "OutraOrigem" ? { Endereco: escrito } : { Convite: escrito };
+    // Um endereço cru é `OutraOrigem` para o `analisar_link`, e segue como
+    // endereço. Um link com esquema (`https://` de outra página) segue como
+    // link, e o `analisar_convite` diz que ele não abre aqui: como endereço,
+    // ele caía na frase de quem digitou só o endereço.
+    return lido.erro === "OutraOrigem" && !escrito.includes("://") ? { Endereco: escrito } : { Convite: escrito };
   },
   analisar_convite: async ({ link } = {}) => {
     const texto = String(link ?? "").trim();

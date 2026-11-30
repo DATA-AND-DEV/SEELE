@@ -34,7 +34,10 @@ const MOTIVOS = {
   Incompatible:
     "VERSÃO INCOMPATÍVEL COM ESTE SERVIDOR.\n" +
     "Um dos dois lados está desatualizado — atualize o SEELE nas duas máquinas e tente de novo.",
-  CredentialRejected: "CREDENCIAL RECUSADA",
+  // Era «CREDENCIAL RECUSADA», palavra de quem fez o protocolo. O servidor
+  // recusa igual a senha errada, a que faltou e o convite gasto (spec 08): a
+  // frase diz o que ele pede, sem afirmar qual dos dois faltou.
+  CredentialRejected: "ESTE SERVIDOR PEDE UMA SENHA OU UM CONVITE VÁLIDO",
   // **Esta é o servidor dizendo que desistiu de esperar por nós.** Ela chega
   // pelo fio, num `Disconnecting`, então o outro lado recebeu o que mandamos e
   // decidiu parar — o oposto do `SemResposta` da tabela de baixo, onde nada
@@ -2043,6 +2046,9 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
   regra: (minimo) =>
     (Number.isFinite(minimo) ? `Pelo menos ${minimo} caracteres. ` : "") +
     "A senha não viaja no link: passe-a às pessoas por fora. Dá para trocá-la depois, em CONFIGURAÇÕES · A PORTA.",
+  // Junto dos links de copiar (`mostrarOAvisoDaSenha`, em `camada-portaria.js`),
+  // só com senha: quem copia o link na hora de mandar é quem precisa ler isto.
+  senhaAParte: "Este servidor tem senha. Mande a senha à parte: ela não vai no link.",
   mostrar: "MOSTRAR",
   ocultar: "OCULTAR",
   recusas: Object.freeze({
@@ -2068,7 +2074,9 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
  * ele tem senha.
  */
 const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
-  nota: "Se este servidor tem senha, digite-a aqui. Ela não vem no link: quem hospeda é quem a passa.",
+  // Quem tem a senha é o dono do servidor, e a nota diz a quem pedir: o amigo
+  // do relato de 29/11 não sabia que faltava a senha, nem com quem ela estava.
+  nota: "Se este servidor tem senha, peça-a ao dono do servidor e digite-a aqui. Ela nunca vem no link.",
   // Os dois rótulos, para a entrada pelo link do navegador (`celular-entrada.js`);
   // na entrada do app eles estão na marcação.
   rotulo: "SENHA DO SERVIDOR",
@@ -3707,10 +3715,12 @@ const FRASES_DO_CELULAR = Object.freeze({
     }),
     // O que o COLAR UM LINK recusa antes de abrir a «ENTRAR EM».
     colado: Object.freeze({
-      soEndereco: Object.freeze(["UM ENDEREÇO SOZINHO NÃO ABRE CONEXÃO NO NAVEGADOR",
-        "O link traz a chave do servidor, e sem ela o navegador não conecta. Peça o link a quem hospeda."]),
+      // As mesmas palavras do `connect` da casca larga (`RECUSA_ENDERECO_SOZINHO`,
+      // em `ponte-web.js`), sem «chave» nem «conferir» (relato do dono, 29/11).
+      soEndereco: Object.freeze(["SÓ O ENDEREÇO NÃO BASTA",
+        "Para entrar pelo navegador, abra o link que o dono do servidor mandou."]),
       doApp: Object.freeze(["ESTE LINK É PARA O APP DO SEELE",
-        "No navegador ele não traz o que confere o servidor. Peça a quem hospeda o link do navegador."]),
+        "Ele não abre no navegador. Abra-o no app, ou peça ao dono do servidor o link do navegador."]),
     }),
     entrarEm: Object.freeze({
       titulo: "ENTRAR EM",
@@ -3803,7 +3813,7 @@ const FRASES_DO_CELULAR = Object.freeze({
       // e a tela não sabe qual foi: diz as duas, e o campo da senha vem junto.
       // Era «ESTE CONVITE JÁ FOI USADO», que num servidor com senha era falso.
       "segredo-recusado": Object.freeze(["O SERVIDOR NÃO ACEITOU ESTA ENTRADA",
-        "Ou este convite já foi usado, ou o servidor tem senha. Com a senha, digite-a abaixo; sem ela, peça um link novo a quem hospeda."]),
+        "Ou o servidor tem senha, ou este convite já foi usado. Se tem senha, peça-a ao dono do servidor e digite-a abaixo; se não tem, peça a ele um link novo."]),
       "convite-vencido": Object.freeze(["ESTE CONVITE VENCEU",
         "Peça um link novo a quem hospeda."]),
       // A PA-53: o navegador não separa servidor fora do ar de chave trocada.

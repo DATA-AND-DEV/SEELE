@@ -13,8 +13,9 @@
 // na memória da tentativa. Ele vai ao `conectar` e a nenhum outro lugar: nem ao
 // armazenamento da origem, nem ao console, nem à tela. É esquecido ao entrar,
 // no `agoraNao()` e em todo desfecho que encerra a tentativa. O
-// `apelido-tomado`, o `mods-a-aceitar` e o `sem-rede` não a encerram: o convite
-// não foi gasto, e a volta precisa dele. É o contrato do lote R da F5
+// `apelido-tomado`, o `mods-a-aceitar`, o `sem-rede`, o `segredo-recusado` e as
+// recusas que passam (`RECUSAS_QUE_PASSAM`) não a encerram: o convite não foi
+// gasto, e a volta precisa dele. É o contrato do lote R da F5
 // (`a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta`, em
 // `tests/frontend.rs`), e cada linha daqui que o toca está na lista dele.
 //
@@ -58,8 +59,29 @@ const BANCO_DA_IDENTIDADE = Object.freeze({ nome: "seele-identidade", versao: 1,
 /** O sim aos MODs de cada servidor, pela impressão (`aceitarOsMods`). */
 const CHAVE_DOS_ACEITES_DE_MODS = "seele.aceites-de-mods";
 
-/** Os erros de rede: a tentativa segue, porque o convite não foi gasto. */
-const SEM_REDE = Object.freeze(["Unreachable", "UnresolvableHost", "HandshakeTimeout", "SemResposta", "LinkLost"]);
+/**
+ * Os erros de rede: a tentativa segue, porque o convite não foi gasto. O
+ * `NatNaoAbriu` (o caminho direto que não abriu) e o `Timeout` (o enlace que
+ * caiu no aperto) também são rede: encerrá-los apagava o link aberto, e o
+ * CONECTAR seguinte caía na frase do endereço sem link (relato do dono, 29/11).
+ */
+const SEM_REDE = Object.freeze(["Unreachable", "UnresolvableHost", "HandshakeTimeout", "SemResposta", "LinkLost", "NatNaoAbriu", "Timeout"]);
+
+/**
+ * **As recusas que passam**: o servidor recusou antes de gastar o convite, e
+ * tentar de novo pelo mesmo link pode entrar. Lotado, em manutenção, desligando
+ * ou com o limite estourado passa com o tempo; a pessoa que cancelou, ou que
+ * já está neste servidor noutra sessão, volta pelo mesmo link. A tentativa
+ * segue, com a frase do motivo.
+ *
+ * O que fica de fora encerra de propósito: a conexão segura que não se
+ * verificou e as chaves que não conferem (quem atendeu pode não ser o servidor
+ * do link), o link vencido, a recusa de quem hospeda, o banimento, a versão que
+ * não conversa e o que esta página não sabe nomear.
+ */
+const RECUSAS_QUE_PASSAM = Object.freeze([
+  "ServerFull", "ScheduledMaintenance", "ServerShuttingDown", "RateLimited", "Cancelada", "AlreadyConnected",
+]);
 
 let linkDaCarga = lerEApagarOFragmento();
 
@@ -332,6 +354,12 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
   /** Quantas vezes a tentativa mudou: quem espera confere se ainda é a vez dele. */
   let vez = 0;
   let operacaoAtual = null;
+  /**
+   * Os endereços dos links que esta página abriu, só o endereço e só na
+   * memória. Com a tentativa acabada, o CONECTAR da casca larga diz «este link
+   * não está mais aberto», e não a frase de quem nunca teve um link.
+   */
+  const enderecosDosLinks = new Set();
 
   function esquecer() {
     segredos.credencial = null;
@@ -406,7 +434,13 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     segredos.link = texto;
     tentativa = { lido, conhecido, bancoIndisponivel, chave: null, persistencia: null, apelido: null, motivo: null };
     tentativa.estado = estadoDaTentativa();
+    if (lido.alvo) enderecosDosLinks.add(lido.alvo);
     return ler();
+  }
+
+  /** Se esta página já abriu um link deste endereço, com a tentativa aberta ou não. */
+  function jaAbriuOLinkDe(endereco) {
+    return enderecosDosLinks.has(endereco);
   }
 
   /** Repete só a leitura que falhou. Não cria chave e não abre conexão. */
@@ -475,6 +509,8 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       if (venceu(tentativa.lido)) return { erro: "convite-vencido" };
       return { erro: "segredo-recusado", segue: true };
     }
+    // `passa` vai à casca do celular, que deixa o ENTRAR na tela.
+    if (RECUSAS_QUE_PASSAM.includes(razao)) return { erro: "recusado", razao, passa: true, segue: true };
     return { erro: "recusado", razao: typeof razao === "string" ? razao : JSON.stringify(razao) };
   }
 
@@ -796,6 +832,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     lembrarAAparencia,
     lembrarOsHashes,
     esquecerOServidor,
+    jaAbriuOLinkDe,
   };
 }
 
