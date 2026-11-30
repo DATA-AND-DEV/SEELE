@@ -239,8 +239,8 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
     // alguém lê depois para entender por onde a janela andou, e um degrau
     // que não deixa rastro é um degrau que ninguém consegue investigar.
     if (!liberado) {
-      registrar(daCasca?.registro ?? "SERVIDOR DESTA MÁQUINA — ENTRANDO", "azul");
-      anunciar(daCasca?.anuncio ?? "Servidor desta máquina. Entrando.");
+      registrar(daCasca?.registro ?? "SERVIDOR DESTE COMPUTADOR — ENTRANDO", "azul");
+      anunciar(daCasca?.anuncio ?? "Servidor deste computador. Entrando.");
       entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
       return;
     }
@@ -722,7 +722,7 @@ function levarParaAEspera(falha, endereco, tentativa) {
   tela.dataset.foco = "auth-voltar";
   $("auth-parede").hidden = !recusado;
   $("auth-parede").textContent = recusado
-    ? "Tentar de novo dá na mesma. Só quem hospeda pode mudar essa resposta."
+    ? "Tentar de novo dá na mesma. Só o dono do servidor pode mudar essa resposta."
     : "";
 
   if (chegando) {

@@ -20,5 +20,5 @@ relatar("caixa: " + dita.split("\n")[0]);
 exigir(dita.startsWith("Não foi possível contar as mensagens de #") && dita.includes("não foi apagado"),
   "a caixa não diz que não deu para contar: " + dita);
 exigir(dita.includes("O SERVIDOR NÃO CONSEGUIU."), "a caixa não diz por quê: " + dita);
-exigir(dita.includes("quem hospeda acha o motivo no registro do servidor"), "a caixa não diz o que fazer: " + dita);
-exigir(!dita.includes("ALGO FALHOU"), "a recusa caiu no ALGO FALHOU: " + dita);
+exigir(dita.includes("o dono do servidor acha o motivo no registro do servidor"), "a caixa não diz o que fazer: " + dita);
+exigir(!dita.includes("ALGO DEU ERRADO"), "a recusa caiu no ALGO DEU ERRADO: " + dita);

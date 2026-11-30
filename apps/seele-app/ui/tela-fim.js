@@ -103,7 +103,7 @@ function mostrarFim(motivo) {
   etiqueta.hidden = partes.length === 0;
 
   const frase = MOTIVOS[motivo] ?? null;
-  $("fim-motivo").textContent = frase ?? "ENLACE ENCERRADO";
+  $("fim-motivo").textContent = frase ?? "CONEXÃO ENCERRADA";
   // **O enlace que caiu e não voltou tem um caminho além de RECONECTAR**
   // (lacuna 8 da análise para a 1.0): o TESTAR A CONEXÃO, só para os motivos
   // que são da rede (`falhaDeRede`). Uma expulsão, um banimento ou uma
@@ -113,8 +113,8 @@ function mostrarFim(motivo) {
   // motivo: quem não vê a tela precisa do porquê junto, ou fica com um botão
   // RECONECTAR focado e nenhuma explicação de por que ele apareceu. Sem motivo
   // nomeado, o `data-anuncio` da tela já diz o que há para dizer — repeti-lo
-  // aqui seria anunciar «enlace encerrado» duas vezes na mesma frase.
-  abrirTela("tela-fim", frase ? `Enlace encerrado. ${frase}` : undefined);
+  // aqui seria anunciar «conexão encerrada» duas vezes na mesma frase.
+  abrirTela("tela-fim", frase ? `Conexão encerrada. ${frase}` : undefined);
   if (motivo === "ModsMudaram" && alvoDoFim !== null) {
     voltarSozinhoSeOConjuntoEMeu(alvoDoFim).catch((falha) => {
       console.warn("a volta depois de salvar o conjunto falhou:", falha);

@@ -279,7 +279,7 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
       && c.rotulo === "SENHA DO SERVIDOR" && (c.botoes ?? []).includes("ENTRAR COM A SENHA"),
     oCelularDevolveOCampoVazio: c.vazioDepoisDaErrada === true,
     oCelularEntra: c.entrou,
-    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /PEDE UMA SENHA OU UM CONVITE VÁLIDO/.test(l.frase ?? "") && l.rotulo === "SENHA DO SERVIDOR" && /^Se este servidor tem senha/.test(l.nota ?? ""),
+    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /O SERVIDOR NÃO ACEITOU A SUA ENTRADA/.test(l.frase ?? "") && l.rotulo === "SENHA DO SERVIDOR" && /^Se este servidor tem senha/.test(l.nota ?? ""),
     aLargaDevolveOCampoVazio: l.vazioDepoisDaErrada === true,
     aLargaEntra: l.entrou,
     aSenhaNaoFicaEmLugarNenhum: i.semASenha && c.semASenha && l.semASenha,

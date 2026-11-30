@@ -109,10 +109,10 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     // Na 0.17 o navegador também passa pelo ponto de encontro (D7): o aviso
     // diz que quem está fora entra por ele, e o caso em que o caminho não abre.
     assert.match(tela.aviso ?? '', /ENTRA PELO PONTO DE ENCONTRO/, `o aviso não diz por onde quem está fora entra: ${tela.aviso}`);
-    assert.match(tela.aviso, /mudam o endereço a cada destino/, `o aviso não diz quando o caminho pode não abrir: ${tela.aviso}`);
+    assert.match(tela.aviso, /a conexão pode não abrir/, `o aviso não diz quando o caminho pode não abrir: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /NAT/, `o aviso voltou a falar em NAT, jargão que a 0.19 tirou da tela: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /não usa o encontro/, `o aviso repete a frase da 0.16, falsa na 0.17: ${tela.aviso}`);
-    assert.match(tela.aviso, /porta UDP 8383/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
+    assert.match(tela.aviso, /porta 8383 \(UDP\)/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
     assert.match(tela.aviso, /IPv6/, `o aviso não oferece o IPv6: ${tela.aviso}`);
     assert.equal(tela.curto, true, 'o aviso de quem só alcança pelo encontro não tem a cor do alcance curto');
 
@@ -142,9 +142,9 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     await page.evaluate(() => mostrarAlcance('SoEstaMaquina', null, null, null, null));
     tela = await comAlcance(resposta('SoNaRede'));
     const doConvite = await page.evaluate(() => $('convite-alcance').textContent);
-    assert.match(doConvite, /SÓ FUNCIONA NESTA MÁQUINA/, `o convite não diz «nesta máquina»: ${doConvite}`);
+    assert.match(doConvite, /SÓ FUNCIONA NESTE COMPUTADOR/, `o convite não diz «neste computador»: ${doConvite}`);
     assert.doesNotMatch(doConvite, /SoEstaMaquina|SUA REDE/, `o convite mostra o nome cru ou promete a rede: ${doConvite}`);
-    assert.match(tela.aviso ?? '', /SÓ FUNCIONA NESTA MÁQUINA/, `o link não diz «nesta máquina»: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /SÓ FUNCIONA NESTE COMPUTADOR/, `o link não diz «neste computador»: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso ?? '', /SUA REDE/, `o link promete a rede com o servidor só aqui: ${tela.aviso}`);
     await page.evaluate(() => mostrarAlcance('SoRedeLocal', null, null, null, null));
 

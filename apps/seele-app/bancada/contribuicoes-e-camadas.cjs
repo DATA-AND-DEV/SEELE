@@ -2477,7 +2477,7 @@ function anotando(...anotadas) {
       const linhaDaRecusada = anotadasDoRoteador.find(([, texto]) => String(texto).includes("nao.existe"));
       confere(
         "R2 · a recusa no registro",
-        linhaDaRecusada !== undefined && !String(linhaDaRecusada[1]).includes("ALGO FALHOU"),
+        linhaDaRecusada !== undefined && !String(linhaDaRecusada[1]).includes("ALGO DEU ERRADO"),
         "a linha da contribuição recusada levou ao seele.log a frase de tela de `fraseDeErro`, "
           + `e não só o motivo: ${JSON.stringify(linhaDaRecusada)}`,
       );

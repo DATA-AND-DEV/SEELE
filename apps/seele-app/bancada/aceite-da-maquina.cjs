@@ -292,19 +292,19 @@ async function caso(motor, numero, prova) {
           // **Sem jogo de pé, nada «segue rodando»**: a faixa dizia as duas
           // coisas ao mesmo tempo («não está rodando» e «segue rodando aqui»).
           assert.doesNotMatch(faixa, /segue rodando aqui/, `${motor}: 4b · «segue rodando» sem jogo: ${faixa}`);
-          assert.match(faixa, /quem hospeda o SEELE saiu, e o jogo não está rodando aqui; se ele não chamar esta máquina de volta em 10 minutos, ela é desligada/, `${motor}: 4b · sem jogo: ${faixa}`);
+          assert.match(faixa, /o dono do servidor saiu, e o jogo não está rodando aqui; se ele não chamar esta máquina de volta em 10 minutos, ela é desligada/, `${motor}: 4b · sem jogo: ${faixa}`);
           assert.match(faixa, /DESLIGAR/, `${motor}: 4b · a órfã não oferece DESLIGAR`);
           // Com o jogo de pé, ele segue rodando, e quem joga pelo direto também.
           await pagina.evaluate(() => emitir("maquina-jogo", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", rodando: true }));
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /quem hospeda o SEELE saiu: o jogo segue rodando aqui/, `${motor}: 4b · com jogo: ${faixa}`);
+          assert.match(faixa, /o dono do servidor saiu: o jogo segue rodando aqui/, `${motor}: 4b · com jogo: ${faixa}`);
           assert.doesNotMatch(faixa, /ela é desligada/, `${motor}: 4b · com jogo: ${faixa}`);
           const cor = await pagina.evaluate(() => getComputedStyle(document.querySelector(".maquina-bloco")).borderTopColor);
           assert.notEqual(cor, "rgba(0, 0, 0, 0)", `${motor}: 4b · sem borda`);
           if (process.env.SEELE_RETRATO_DA_FAIXA) await pagina.screenshot({ path: `${process.env.SEELE_RETRATO_DA_FAIXA}-${motor}-orfa.png` });
           // A volta religa: a faixa volta ao verde, sem o aviso.
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: true }));
-          assert.doesNotMatch(await pagina.evaluate(() => faixaDeMaquinas()), /quem hospeda o SEELE saiu/, `${motor}: 4b · o aviso ficou depois da volta`);
+          assert.doesNotMatch(await pagina.evaluate(() => faixaDeMaquinas()), /o dono do servidor saiu/, `${motor}: 4b · o aviso ficou depois da volta`);
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: false, motivo: "sem-volta" }));
           assert.match(await pagina.evaluate(() => faixaDeMaquinas()), /não chamou esta máquina de volta em 10 minutos; o jogo foi salvo e parado/, `${motor}: 4b · sem-volta`);
           assert.equal(await pagina.evaluate(() => document.querySelector(".maquina-bloco").dataset.motivo), "sem-volta");

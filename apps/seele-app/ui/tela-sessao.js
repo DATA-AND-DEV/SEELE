@@ -340,9 +340,9 @@ function fraseDoVeredito(veredito, deOnde = null) {
   // silêncio é fixar sem ninguém saber que havia o que conferir.
   if (veredito.FirstContact) {
     return (
-      "PRIMEIRO CONTATO — CHAVE FIXADA\n" +
-      `${veredito.FirstContact.fingerprint}\n` +
-      "Ninguém confirmou que é esta. Confira com quem hospeda, por outro canal."
+      "PRIMEIRO CONTATO — A IDENTIFICAÇÃO DESTE SERVIDOR FOI GUARDADA\n" +
+      "Ninguém confirmou que é ele. Compare o código abaixo com o dono do servidor, por outro meio.\n" +
+      veredito.FirstContact.fingerprint
     );
   }
   // É para produzir exatamente isto que o link do ADR 0006 existe. Não há nada
@@ -361,9 +361,8 @@ function fraseDoVeredito(veredito, deOnde = null) {
   // público, onde o endereço é o mesmo em qualquer rede e o pino prova o
   // servidor (`TofuVerifier::decide`): «servidor de sempre» é verdade ali.
   if (veredito.InviteDisagrees) {
-    const comparacao =
-      `esperada: ${veredito.InviteDisagrees.expected}\n` +
-      `ofertada: ${veredito.InviteDisagrees.offered}\n`;
+    // Os dois códigos vão depois do texto para gente, para quem compara.
+    const recebido = `\ncódigo recebido: ${veredito.InviteDisagrees.offered}`;
     // **Da lista, não há link a acusar.** A lista guardava outra impressão
     // para este servidor (a de uma lista gravada pela 0.15.0, que guardava a
     // do link qualquer que fosse o veredito), e o `connect` grava a ofertada
@@ -377,21 +376,24 @@ function fraseDoVeredito(veredito, deOnde = null) {
     if (deOnde?.origem === "Lista") {
       if (deOnde.aListaGuardou) {
         return (
-          "A LISTA GUARDAVA OUTRA IMPRESSÃO PARA ESTE SERVIDOR.\n" +
-          comparacao +
-          "Você entrou no servidor de sempre, e a lista passou a guardar a impressão dele."
+          "A LISTA GUARDAVA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
+          "Você entrou no servidor de sempre, e a lista passou a guardar a identificação dele.\n" +
+          `código na lista: ${veredito.InviteDisagrees.expected}` +
+          recebido
         );
       }
       return (
-        "A LISTA GUARDA OUTRA IMPRESSÃO PARA ESTE SERVIDOR.\n" +
-        comparacao +
-        "Você entrou no servidor de sempre, mas a lista continua com a impressão antiga."
+        "A LISTA GUARDA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
+        "Você entrou no servidor de sempre, mas a lista continua com a identificação antiga.\n" +
+        `código na lista: ${veredito.InviteDisagrees.expected}` +
+        recebido
       );
     }
     return (
-      "O CONVITE NÃO CORRESPONDE A ESTE SERVIDOR.\n" +
-      comparacao +
-      "Você entrou no servidor de sempre. O link é que não leva a ele."
+      "O LINK NÃO CORRESPONDE A ESTE SERVIDOR.\n" +
+      "Você entrou no servidor de sempre. O link é que não leva a ele.\n" +
+      `código no link: ${veredito.InviteDisagrees.expected}` +
+      recebido
     );
   }
   return null;
@@ -2323,7 +2325,7 @@ function seloDoEnvio(mensagem) {
       elemento(
         "span",
         "envio-frase",
-        "o enlace caiu antes da resposta — pode ter sido gravada",
+        "a conexão caiu antes da resposta — pode ter sido gravada",
       ),
     );
   } else {

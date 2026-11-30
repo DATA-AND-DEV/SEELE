@@ -18,6 +18,8 @@ function instalarConversasPessoaisWeb() {
   let apelidoDaConversa = "";
   // A mesma frase da sala (`frases.js`, carregado antes deste script).
   const FRASE_DO_MICROFONE_FECHADO = FRASE_DO_SO_OUVINDO;
+  /** O texto técnico de uma falha, curto, para ir entre parênteses depois da frase para gente. */
+  const tecnicoCurto = (erro) => String(erro?.message || erro || "erro").slice(0, 80);
   let diagnosticoDaConexao = null;
   let fase = "livre", linkDeEntrada = null, conviteNoServico = null, recebendoCodigo = true;
   let estadoDoCodigoDireto = { estado: "Subindo" }, criandoLink = false, preparoDoConvite = null;
@@ -186,7 +188,7 @@ function instalarConversasPessoaisWeb() {
       if (capturaDoGesto === aberta) capturaDoGesto = null;
       // Trocada por outra tentativa ou pela saída: quem a trocou é que fala.
       if (erro?.vozTrocada) return;
-      vista.falha(erro?.etapaDaVoz === "microfone" ? FRASE_DO_MICROFONE_FECHADO : `Não foi possível abrir a escuta: ${erro.message || erro}`);
+      vista.falha(erro?.etapaDaVoz === "microfone" ? FRASE_DO_MICROFONE_FECHADO : `NÃO DEU PARA OUVIR A LIGAÇÃO. Recarregue a página e tente de novo (${tecnicoCurto(erro)}).`);
     });
   }
   async function abrirAVozQueAindaNasce() {
@@ -279,7 +281,7 @@ function instalarConversasPessoaisWeb() {
         ["saída de áudio", typeof AudioContext === "function" && typeof AudioWorkletNode === "function"],
         ["captura de áudio", typeof navigator.mediaDevices?.getUserMedia === "function"]].filter(([, existe]) => !existe).map(([nome]) => nome);
       if (faltam.length) {
-        const erro = new Error(`Este navegador do sistema não oferece ${faltam.join(", ")}. Atualize o sistema ou o componente de navegação para conversar com voz.`);
+        const erro = new Error(`ESTE NAVEGADOR NÃO CONSEGUE FAZER LIGAÇÕES DE VOZ. Abra no Chrome, Edge, Firefox ou Safari atualizados (falta: ${faltam.join(", ")}).`);
         erro.capacidadeAusente = true; throw erro;
       }
       return criarServicoDeChamadasWeb({
@@ -392,7 +394,7 @@ function instalarConversasPessoaisWeb() {
         if (erro.status === 404 || String(erro.message).endsWith("SemRegistro")) {
           vista.fechar(); return { ausente: true };
         }
-        vista.falha(String(erro.message || erro)); throw erro;
+        vista.falha(`NÃO DEU PARA LIGAR. Tente de novo daqui a pouco (${tecnicoCurto(erro)}).`); throw erro;
       }
     },
     atender: () => { abrirAudioNoGesto(); return servico?.atender({ apelido: nomeLocal() }); }, recusar: () => servico?.recusar(), encerrar: terminar,
@@ -436,7 +438,7 @@ function instalarConversasPessoaisWeb() {
   const retomarRecepcao = () => {
     if (servico || preparando) return;
     void preferenciaDeReceberPessoalWeb()
-      .then(receber => window.seelePessoalWeb.receber(receber)).catch(erro => vista.falha(String(erro.message || erro)));
+      .then(receber => window.seelePessoalWeb.receber(receber)).catch(erro => vista.falha(`NÃO DEU PARA VOLTAR A RECEBER LIGAÇÕES. Recarregue a página (${tecnicoCurto(erro)}).`));
   };
   window.addEventListener("pageshow", retomarRecepcao);
   document.addEventListener("resume", retomarRecepcao);

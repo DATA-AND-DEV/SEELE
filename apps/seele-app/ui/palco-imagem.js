@@ -358,7 +358,7 @@ async function armarPeloSps(bytes) {
       console.warn("esta janela não decodifica", config.codec);
       // O código do perfil junto: é ele que diz a quem conserta **qual**
       // formato esta máquina recusou, e sem ele a frase não ajuda ninguém.
-      naoDeuParaMostrar(`ESTA MÁQUINA NÃO DECODIFICA ${config.codec}`);
+      naoDeuParaMostrar(`ESTE APARELHO NÃO DECODIFICA ${config.codec}`);
       return;
     }
 
@@ -420,7 +420,7 @@ async function armarPeloSps(bytes) {
   } catch (falha) {
     console.warn("armar o decodificador:", falha);
     // A falha de uma armação velha não fala por cima da abertura nova.
-    if (aindaDoPalco(minha)) naoDeuParaMostrar("NÃO CONSEGUI PREPARAR O VÍDEO NESTA MÁQUINA");
+    if (aindaDoPalco(minha)) naoDeuParaMostrar("NÃO CONSEGUI PREPARAR O VÍDEO NESTE APARELHO");
   } finally {
     // Só a armação de pé solta a marca: a velha que termina depois não
     // destrava a nova no meio da espera dela.

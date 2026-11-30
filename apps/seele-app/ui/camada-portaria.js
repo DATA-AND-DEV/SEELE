@@ -205,8 +205,8 @@ async function desenharPortaria() {
     estado.hospedando && nomeDaPorta ? `A porta de ${nomeDaPorta}` : "A porta deste servidor";
   if (qual) {
     qual.textContent = estado.hospedando
-      ? `A PORTA DE ${(portariaAberta.nome ?? meuServidorNoAr?.nome ?? "O SEU SERVIDOR").toLocaleUpperCase("pt-BR")}, hospedado nesta máquina`
-      : "Esta máquina não está hospedando agora.";
+      ? `A PORTA DE ${(portariaAberta.nome ?? meuServidorNoAr?.nome ?? "O SEU SERVIDOR").toLocaleUpperCase("pt-BR")}, hospedado neste computador`
+      : "Este computador não está hospedando agora.";
   }
   desenharFila(pedidos, estado);
 }
@@ -254,8 +254,8 @@ function desenharCamadas(estado) {
   chip.textContent = rotuloDaPorta(estado);
   chip.dataset.batendo = String(estado.pendentes > 0);
   $("portaria-eyebrow").textContent = estado.hospedando
-    ? "HOSPEDADO NESTA MÁQUINA"
-    : "ESTA MÁQUINA NÃO ESTÁ HOSPEDANDO";
+    ? "HOSPEDADO NESTE COMPUTADOR"
+    : "ESTE COMPUTADOR NÃO ESTÁ HOSPEDANDO";
 }
 
 /** O que o botão de abrir esta camada diz sobre a porta. */
@@ -370,7 +370,7 @@ function perguntarEDecidir(pedido, admitir, hospedagem = portariaAberta) {
       `Você está decidindo sobre a impressão digital, e não sobre o nome: ` +
       `${agrupar(pedido.impressao)}\n` +
       `Confira por outro canal antes, porque depois disto ninguém pergunta de novo.`
-    : `A chave que se diz ${nome} não entra, e vai ler que quem hospeda recusou.\n` +
+    : `A chave que se diz ${nome} não entra, e vai ler que o dono do servidor recusou.\n` +
       `Não é banimento: você pode voltar atrás aqui mesmo, e ela pode bater de novo. ` +
       `Quem já está dentro não é derrubado por isto.`;
 

@@ -304,7 +304,7 @@ function resumoDoDiagnostico(relatorio, erroVisto) {
     copia.textContent = ""; delete copia.dataset.tipo;
     try {
       await navigator.clipboard.writeText(texto);
-      copia.textContent = "Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com quem hospeda.";
+      copia.textContent = "Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com o dono do servidor.";
       // Inteira na tela: num celular o botão fica no fim da janela, e a frase nasceria abaixo dela.
       copia.scrollIntoView({ block: "nearest" });
     } catch {

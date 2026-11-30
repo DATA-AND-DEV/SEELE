@@ -141,7 +141,7 @@ function linhaDeMod(mod, indice) {
       elemento(
         "p",
         "mods-servidor",
-        "Roda na máquina de quem hospeda: rede de saída, relógio e registro.",
+        "Roda no computador do dono do servidor: rede de saída, relógio e registro.",
       ),
     );
   }
@@ -460,7 +460,7 @@ async function obterOConjunto(mods) {
       if (falha?.NaoEstaNoCatalogo) {
         dizer(
           `${m.id} ${m.version} não foi publicado no catálogo, e não há de onde baixá-lo. ` +
-            "Peça a pasta do MOD a quem hospeda e escolha-a em INSTALAR DA PASTA " +
+            "Peça a pasta do MOD ao dono do servidor e escolha-a em INSTALAR DA PASTA " +
             `(o servidor exige a revisão ${String(m.hash ?? "").slice(0, 8)}), ou recuse a entrada.`,
         );
         return "fora-do-catalogo";
@@ -741,9 +741,9 @@ function linhaDeModInstalado(mod, hospedando) {
   const remover = elemento("button", "botao-fantasma", "APAGAR MOD");
   remover.type = "button";
   remover.disabled = mod.enabled || modsExigidos.get(mod.id) === mod.hash;
-  remover.title = remover.disabled ? "Desligue o MOD e salve antes de apagar." : "Apagar o pacote desta máquina";
+  remover.title = remover.disabled ? "Desligue o MOD e salve antes de apagar." : "Apagar o pacote deste computador";
   remover.addEventListener("click", () => abrirConfirmacao(
-    "APAGAR MOD?", `Apagar ${mod.id} desta máquina? Os dados dos servidores serão preservados.`,
+    "APAGAR MOD?", `Apagar ${mod.id} deste computador? Os dados dos servidores serão preservados.`,
     "APAGAR MOD", async () => {
       try {
         await invoke("apagar_pacote_do_cache", { hash: mod.hash });
@@ -790,7 +790,7 @@ function linhaDeModInstalado(mod, hospedando) {
   }
   if (mod.server) {
     texto.append(
-      elemento("span", "mods-servidor", "roda na máquina de quem hospeda"),
+      elemento("span", "mods-servidor", "roda no computador do dono do servidor"),
     );
   }
   // **A porta do tema, numa linha própria** (rascunho da API 6, §9): um MOD
@@ -1310,11 +1310,11 @@ function aLinhaDoTemaDoServidor(tema, escolha) {
   // aplicou (pisos, tabela), e o SEELE desenha.
   const recusado = tema.desfecho?.estado === "recusado";
   const estado = nativa
-    ? `o SEELE desenha, por escolha desta máquina; ${de}, não vale aqui`
+    ? `o SEELE desenha, por escolha deste aparelho; ${de}, não vale aqui`
     : recusado
-      ? `${de}, foi recusado nesta máquina: o SEELE desenha`
+      ? `${de}, foi recusado neste aparelho: o SEELE desenha`
       : `pintada pelo ${de.slice(2)}`;
-  const nota = recusado && !nativa ? "O motivo está no seele.log desta máquina." : "";
+  const nota = recusado && !nativa ? "O motivo está no seele.log deste computador." : "";
   const botoes = nativa
     ? [{ rotulo: "USAR O TEMA DO SERVIDOR", escolha: "" }]
     : [{ rotulo: "USAR APRESENTAÇÃO DO SEELE", escolha: APRESENTACAO_NATIVA }];
@@ -1396,8 +1396,8 @@ function fraseDaPreferencia(linha) {
     ? "o SEELE desenha"
     : linha.preferencia || "automática — a prioridade decide";
   return linha.herdada
-    ? `preferência desta máquina: a de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» — ${dita}`
-    : `preferência desta máquina: ${dita}`;
+    ? `preferência deste aparelho: a de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» — ${dita}`
+    : `preferência deste aparelho: ${dita}`;
 }
 
 /**
@@ -1486,7 +1486,7 @@ function frasesDeQuemPinta(linha) {
         : `você escolheu ${linha.escolhidoNaoSubstitui}, que está de pé e não substitui este lugar: `
           + "o SEELE desenha");
     } else if (linha.nativa) {
-      frases.push("o SEELE desenha, por escolha desta máquina");
+      frases.push("o SEELE desenha, por escolha deste aparelho");
     } else if (linha.substitui.length > 1) {
       frases.push(`desenhado por ${linha.substitui.join(" e ")}, cada um para quem declarou${osOutros}`);
     } else if (linha.substitui.length === 1) {
@@ -2214,7 +2214,7 @@ async function desenharMods() {
     // lista. Dizer «o servidor de sempre» é mais honesto que inventar um nome.
     alvo.textContent = nome
       ? `Estas escolhas valem para: ${nome}`
-      : "Estas escolhas valem para o servidor de sempre desta máquina";
+      : "Estas escolhas valem para o servidor de sempre deste computador";
     alvo.hidden = false;
   } else {
     alvo.hidden = true;
@@ -2262,7 +2262,7 @@ async function desenharMods() {
         "li",
         "server-dispositivos-vazio",
         instalados.length === 0
-          ? "NENHUM MOD INSTALADO NESTA MÁQUINA"
+          ? "NENHUM MOD INSTALADO NESTE COMPUTADOR"
           : "NENHUM MOD PARA ESTE SERVIDOR AINDA: INSTALE PELO CATÁLOGO. AS VERSÕES ANTIGAS ESTÃO NA MANUTENÇÃO LOCAL.",
       ),
     ]);

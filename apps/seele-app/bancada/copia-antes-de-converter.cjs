@@ -133,7 +133,7 @@ const LINHAS = [
     assert.equal(pedidos[0].args.servidor, "srv-16", "o hospedar foi de outro servidor");
     t = await ler();
     assert.equal(t.bloqueado, "true", "com a cópia que não ficou pronta, o CTA ficou aceso");
-    assert.match(t.texto, /NÃO FICOU PRONTA/, `a falha da cópia não é dita: ${t.texto}`);
+    assert.match(t.texto, /NÃO DEU PARA FAZER A CÓPIA DE SEGURANÇA/, `a falha da cópia não é dita: ${t.texto}`);
     assert.match(t.texto, /O disco recusou a cópia/, `a etapa não é dita: ${t.texto}`);
     assert.deepEqual(t.acoes, ["TENTAR A CÓPIA DE NOVO"], `não há TENTAR DE NOVO: ${t.acoes}`);
     assert.match(t.motivo, /Bloqueado: a cópia de segurança falhou/, `o motivo do bloqueio não está ao lado do botão: ${t.motivo}`);
@@ -168,7 +168,7 @@ const LINHAS = [
       verificado: false, motivo: "permission denied (os error 13)", acoes: ["tentar-de-novo", "abrir-a-pasta"],
       converte: false, vai_copiar: false, copias: [] });
     assert.equal(t.estado, "resolva", `um banco não verificado virou ${t.estado}`);
-    assert.match(t.texto, /NÃO FOI POSSÍVEL VERIFICAR OS DADOS/);
+    assert.match(t.texto, /NÃO DEU PARA CONFERIR OS DADOS DESTE SERVIDOR/);
     assert.match(t.texto, /permission denied/, "o motivo não aparece");
     assert.equal(t.bloqueado, "true", "sem verificar, o CTA ficou aceso");
     assert.deepEqual(t.acoes, ["VERIFICAR DE NOVO"]);
@@ -193,7 +193,7 @@ const LINHAS = [
     await page.waitForTimeout(150);
     t = await ler();
     assert.equal(t.bloqueado, "true", "DadosNaoVerificados deixou o CTA aceso");
-    assert.match(t.texto, /NÃO FOI POSSÍVEL VERIFICAR OS DADOS/);
+    assert.match(t.texto, /NÃO DEU PARA CONFERIR OS DADOS DESTE SERVIDOR/);
     assert.match(t.texto, /file is not a database/);
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);

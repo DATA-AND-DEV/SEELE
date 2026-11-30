@@ -381,7 +381,7 @@
       </button>
       <button id="botao-server" class="botao-fantasma" type="button"
               aria-label="Abrir configurações"
-              title="configuração local desta máquina"
+              title="configuração local deste aparelho"
               ><svg class="boot-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
     </div>
 
@@ -544,7 +544,7 @@
       <aside class="boot-coluna boot-dir" aria-label="Hospedar">
         <div class="boot-painel-cabeca">
           <span class="rotulo boot-hospedar-titulo">HOSPEDAR</span>
-          <h2 class="boot-painel-titulo"><span class="boot-so-app">Seu servidor, nesta máquina</span><span class="boot-so-web">Só pelo app</span></h2>
+          <h2 class="boot-painel-titulo"><span class="boot-so-app">Seu servidor, neste computador</span><span class="boot-so-web">Só pelo app</span></h2>
         </div>
         <p class="boot-hospedar-frase boot-so-app">Seus amigos conectam direto aqui. Sem conta e sem ninguém no meio.</p>
 
@@ -617,7 +617,7 @@
 -->
 <section id="tela-servidores" class="tela" tabindex="-1" hidden
          data-foco="servidores-novo" aria-labelledby="hospedar-titulo"
-         data-anuncio="Os servidores desta máquina.">
+         data-anuncio="Os servidores deste aparelho.">
   <div class="boot-caixa area">
     <header class="area-cabeca">
       <p class="hospedagem-etapa">Hospedagem / Seus servidores</p>
@@ -950,7 +950,7 @@
         <div class="portaria-titulos">
           <!-- Em cima do título, como no desenho; escrito por `desenharPortaria`
                porque «hospedado nesta máquina» só vale com a hospedagem no ar. -->
-          <span id="portaria-eyebrow" class="portaria-eyebrow" aria-hidden="true">HOSPEDADO NESTA MÁQUINA</span>
+          <span id="portaria-eyebrow" class="portaria-eyebrow" aria-hidden="true">HOSPEDADO NESTE COMPUTADOR</span>
           <h2 id="portaria-titulo" class="portaria-titulo">A porta deste servidor</h2>
         </div>
         <span id="portaria-chip" class="portaria-chip" aria-hidden="true" hidden></span>
@@ -1633,7 +1633,7 @@
           <button id="botao-surdo" class="operador-glifo" type="button"></button>
           <button id="botao-server-sessao" class="operador-config" type="button"
                   aria-label="Abrir configurações"
-                  title="configuração local desta máquina"
+                  title="configuração local deste aparelho"
                   data-glifo="engrenagem"></button>
         </div>
         <!--
@@ -2570,7 +2570,7 @@
       lê para saber se a voz está chegando.
     -->
     <span id="telemetria-mods" class="telemetria-mods" hidden></span>
-    <span id="tel-local" class="falha-local" hidden title="a máquina, não a rede">
+    <span id="tel-local" class="falha-local" hidden title="o aparelho, não a rede">
       ÁUDIO LOCAL FALHANDO
     </span>
     <!--
@@ -2583,7 +2583,7 @@
       verdade. Quem puxa o fone no meio de uma conversa lia «falha local» por
       alguns segundos e depois tinha silêncio limpo, sem nada na tela.
     -->
-    <span id="tel-aparelho" class="falha-local" hidden title="o aparelho de áudio desta máquina"></span>
+    <span id="tel-aparelho" class="falha-local" hidden title="o microfone ou a saída de som deste aparelho"></span>
     <!--
       Aqui ficavam as três luzes PERMISSIONS · MEDIA · PERSISTENCE, e elas saíram.
 
@@ -2786,7 +2786,7 @@
           <p id="auth-espera-frase" class="auth-espera-frase"></p>
           <ul class="auth-espera-fatos">
             <li>Esta tela verifica a aprovação automaticamente enquanto estiver aberta.</li>
-            <li>Seu pedido fica guardado. Você pode voltar mais tarde ou avisar quem hospeda por outro canal.</li>
+            <li>Seu pedido fica guardado. Você pode voltar mais tarde ou avisar o dono do servidor por outro canal.</li>
           </ul>
 
           <!--
@@ -3007,7 +3007,7 @@
           <button id="secao-audio" class="server-secao" type="button"
                   data-painel="painel-audio"
                   data-titulo="MICROFONE E SOM"
-                  data-sub="Escolha o microfone e a saída desta máquina">
+                  data-sub="Escolha o microfone e a saída deste aparelho">
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
               <!-- `MICROFONE E SOM` é o nome que a comp da 0.9.0 dá, e é o
@@ -3080,7 +3080,7 @@
           <button id="secao-mods" class="server-secao" type="button"
                   data-painel="painel-mods"
                   data-titulo="MODS"
-                  data-sub="O que está instalado nesta máquina e a quem você já disse sim">
+                  data-sub="O que está instalado neste aparelho e a quem você já disse sim">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
               <span class="server-secao-nome">MODs</span>
@@ -3145,7 +3145,7 @@
           <button id="secao-versoes" class="server-secao" type="button"
                   data-painel="painel-versoes"
                   data-titulo="VERSÕES"
-                  data-sub="As versões guardadas nesta máquina, lado a lado">
+                  data-sub="As versões guardadas neste computador, lado a lado">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
               <span class="server-secao-nome">VERSÕES</span>
@@ -3998,7 +3998,7 @@
                 diferentes, e a que discorda.
               -->
               <p id="server-identidade-frase" class="server-frase"></p>
-              <p class="server-frase">A identidade fica nesta máquina. Perder a chave cria outra identidade;
+              <p class="server-frase">A identidade fica neste aparelho. Perder a chave cria outra identidade;
                 um administrador de cada servidor precisará devolver seus acessos.</p>
             </div>
           </div>
@@ -4091,7 +4091,7 @@
 
           <div class="server-bloco">
             <div class="server-bloco-topo">
-              <h3 class="server-bloco-nome">MODS DESTA MÁQUINA</h3>
+              <h3 class="server-bloco-nome">MODS DESTE APARELHO</h3>
 
             </div>
             <div class="server-bloco-corpo">
@@ -4105,7 +4105,7 @@
                 <div class="mods-instalados-grade">
                 <div class="mods-instalados-lista">
                 <ul id="lista-mods" class="server-dispositivos mods-rolagem"></ul>
-                <p id="mods-sem-hospedar" class="nota" hidden>Somente quem hospeda pode alterar os MODs.</p>
+                <p id="mods-sem-hospedar" class="nota" hidden>Somente o dono do servidor pode alterar os MODs.</p>
                 <!--
                   **O rascunho, e o ato único que o aplica.**
 
@@ -4319,7 +4319,7 @@
                   <input id="mods-modo-desenvolvedor" type="checkbox">
                   <span>contornar na tela cada lugar onde um MOD pode entrar</span>
                 </label>
-                <p class="server-frase">Mostra os nomes dos pontos de MOD, só nesta máquina.
+                <p class="server-frase">Mostra os nomes dos pontos de MOD, só neste aparelho.
                   Os contornos não interferem nos cliques nem no teclado.</p>
               </div>
             </div>
@@ -4406,7 +4406,7 @@
                  aria-labelledby="secao-versoes" hidden>
           <div class="server-bloco">
             <div class="server-bloco-topo">
-              <h3 class="server-bloco-nome">GUARDADAS NESTA MÁQUINA</h3>
+              <h3 class="server-bloco-nome">GUARDADAS NESTE COMPUTADOR</h3>
               <p class="nota">Cada versão do servidor tem as conversas dela, em separado</p>
             </div>
             <div class="server-bloco-corpo">
@@ -4650,12 +4650,12 @@
 -->
 <section id="tela-fim" class="tela" tabindex="-1" hidden
          data-foco="botao-voltar"
-         data-anuncio="Enlace encerrado.">
+         data-anuncio="Conexão encerrada.">
   <div class="boot">
     <!-- A marca sem ligação: o nó cheio, o nó vazado e o traço entre eles partido. Cores pela folha da tela (`tela-fim.css`). -->
     <svg class="fim-simbolo" viewBox="0 0 96 96" preserveAspectRatio="xMinYMid meet" width="72" height="72" aria-hidden="true" focusable="false"><rect class="fim-no-cheio" x="12" y="12" width="24" height="24"/><rect class="fim-no-vazio" x="62" y="62" width="20" height="20"/><path class="fim-traco" d="M34 34L42 42M54 54L62 62"/></svg>
     <p id="fim-etiqueta" class="fim-etiqueta" hidden></p>
-    <h1 class="fim-titulo">ENLACE ENCERRADO</h1>
+    <h1 class="fim-titulo">CONEXÃO ENCERRADA</h1>
     <p id="fim-motivo" class="fim-motivo"></p>
     <button id="botao-voltar" class="botao" type="button">VOLTAR À ENTRADA</button>
     <!--
@@ -5286,12 +5286,12 @@
         «Baixar um componente» não é uma pergunta que dê para responder.
       -->
       <div id="compartilhar-modulo" class="compartilhar-modulo" hidden>
-        <p class="compartilhar-modulo-diz">FALTA O MÓDULO DE VÍDEO.</p>
+        <p class="compartilhar-modulo-diz">FALTA UM COMPONENTE DE VÍDEO PARA COMPARTILHAR A TELA.</p>
         <p class="nota">
-          Baixe o módulo de vídeo do Cisco para compartilhar. O download é feito uma vez.
+          Baixe o componente de vídeo da Cisco: cerca de 1 MB, uma vez só.
         </p>
         <p id="compartilhar-modulo-onde" class="compartilhar-modulo-onde"></p>
-        <button id="compartilhar-baixar" class="botao" type="button">BAIXAR O MÓDULO</button>
+        <button id="compartilhar-baixar" class="botao" type="button">BAIXAR O COMPONENTE</button>
       </div>
 
       <div class="compartilhar-escolha">
@@ -5304,7 +5304,7 @@
         -->
         <div class="compartilhar-fontes-caixa">
           <ul id="compartilhar-fontes" class="compartilhar-fontes"
-              aria-label="telas e janelas desta máquina"></ul>
+              aria-label="telas e janelas deste computador"></ul>
         </div>
       </div>
 
@@ -5408,7 +5408,7 @@
     </div>
     <div class="mods-corpo-geral">
       <p class="mods-prosa"><b>MODs são parte deste servidor.</b> Eles executam
-        código nesta máquina e podem mudar a janela inteira. Leia o que cada um
+        código neste aparelho e podem mudar a janela inteira. Leia o que cada um
         alcança antes de entrar.</p>
       <p class="mods-servidor-alvo">Servidor: <span id="mods-alvo" class="mods-alvo"></span></p>
       <ul id="mods-lista" class="mods-lista"></ul>
@@ -5706,7 +5706,7 @@
             <p id="moderar-motivo-erro" class="erro" role="alert" hidden></p>
             <button id="moderar-banir" class="moderar-verbo" type="button">BANIR</button>
             <span class="nota">Encerra a sessão e barra a volta. O motivo fica
-              com quem hospeda e nunca chega a quem foi banido.</span>
+              com o dono do servidor e nunca chega a quem foi banido.</span>
           </div>
 
           <div id="moderar-acao-mover" class="moderar-acao">

@@ -60,7 +60,7 @@ function caminhoEmTexto(caminho) {
   if (caminho?.tipo === "direto") {
     return caminho.apelido ? `ligação direta com ${caminho.apelido}` : "ligação direta";
   }
-  return "pela estrela (via o anfitrião)";
+  return "pela estrela (via o computador do dono do servidor)";
 }
 
 function elementoDaFaixa(tag, classe, texto) {

@@ -1682,8 +1682,8 @@ fn a_recusa_pela_impressao_diz_que_o_convite_a_senha_e_o_apelido_nao_chegaram_a_
     };
 
     assert!(
-        do_link.contains("ESTE NÃO É O SERVIDOR DO CONVITE")
-            && do_link.contains("Confirme o link com quem o mandou"),
+        do_link.contains("ESTE NÃO É O SERVIDOR DO LINK")
+            && do_link.contains("Peça o link de novo a quem o mandou"),
         "a recusa de uma impressão que veio do link perdeu a frase própria:\n{do_link}"
     );
     let titulo_da_lista = da_lista.split('"').nth(1).unwrap_or_default();
@@ -1698,13 +1698,13 @@ fn a_recusa_pela_impressao_diz_que_o_convite_a_senha_e_o_apelido_nao_chegaram_a_
         da_lista.contains("link")
             && da_lista.contains("de novo")
             && da_lista.contains("remova")
-            && !da_lista.contains("Confirme o link com quem o mandou"),
+            && !da_lista.contains("a quem o mandou"),
         "com a impressão vinda da lista, a recusa não diz o remédio (colar o link do \
          servidor de novo, ou removê-lo da lista), ou manda confirmar um link que não \
          existe:\n{da_lista}"
     );
     assert!(
-        da_lista.contains("Se a chave do servidor mudou, ou a lista guardou a errada")
+        da_lista.contains("Se a identificação do servidor mudou, ou a lista guardou a errada")
             && !da_lista.to_lowercase().contains("corrigir"),
         "com a impressão vinda da lista, o remédio afirma que a lista está errada, ou não \
          diz quando colar o link de novo: numa colisão de LAN ou num quarto hostil a lista \
@@ -1712,7 +1712,7 @@ fn a_recusa_pela_impressao_diz_que_o_convite_a_senha_e_o_apelido_nao_chegaram_a_
     );
     for (origem, frase) in [("da lista", da_lista), ("do link", do_link)] {
         assert!(
-            frase.contains("O convite, a senha e o apelido não chegaram a ele"),
+            frase.contains("O link, a senha e o apelido não chegaram a ele"),
             "a recusa da impressão {origem} não diz que o convite, a senha e o apelido \
              não chegaram a ele, e quem lê vai pedir outro convite sem precisar:\n{frase}"
         );
@@ -1778,7 +1778,7 @@ fn a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio() {
     };
 
     assert!(
-        do_link.contains("O CONVITE NÃO CORRESPONDE A ESTE SERVIDOR")
+        do_link.contains("O LINK NÃO CORRESPONDE A ESTE SERVIDOR")
             && do_link.contains("Você entrou no servidor de sempre. O link é que não leva a ele."),
         "a faixa de uma impressão que veio do link perdeu a frase de sempre:\n{do_link}"
     );
@@ -1805,7 +1805,7 @@ fn a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio() {
     );
     assert!(
         !nao_guardou.contains("passou a guardar")
-            && nao_guardou.contains("continua com a impressão antiga")
+            && nao_guardou.contains("continua com a identificação antiga")
             && !nao_guardou.contains("não conseguiu"),
         "quando a lista não gravou, a faixa promete que gravou, ou não diz que a lista \
          continua com a impressão antiga, ou diz que a gravação «não conseguiu», que é \
@@ -7393,7 +7393,7 @@ console.log(JSON.stringify({
     for (falha, frase) in v["falhas"].as_object().expect("as falhas") {
         let frase = frase.as_str().unwrap_or_default();
         assert!(
-            !frase.contains("ALGO FALHOU") && frase != falha && !frase.contains('{'),
+            !frase.contains("ALGO DEU ERRADO") && frase != falha && !frase.contains('{'),
             "a falha `{falha}` da edição chega à tela sem frase: {frase}"
         );
         assert!(
@@ -9526,7 +9526,7 @@ fn o_motor_que_caiu_tem_frase_e_ela_nao_culpa_a_rede() {
              pânico derruba a sessão e a tela de fim não diz o que houve"
         );
     };
-    for dito in ["SESSÃO CAIU", "seele.log"] {
+    for dito in ["CONEXÃO CAIU", "seele.log"] {
         assert!(
             frase.contains(dito),
             "a frase de `{nome}` não diz «{dito}»:\n{frase}"
@@ -9594,8 +9594,11 @@ fn a_volta_recusada_so_diz_o_que_vale_para_toda_origem_e_todo_motivo() {
     );
 
     let chave = frase_de("ChaveMudouNaVolta");
+    // «Identificação do servidor» é a palavra da tela para a chave dele
+    // (glossário dos textos da interface, 30/11): o alarme continua dizendo
+    // que foi ela que mudou.
     assert!(
-        chave.contains("CHAVE"),
+        chave.contains("IDENTIFICAÇÃO DO SERVIDOR MUDOU"),
         "a frase de `ChaveMudouNaVolta` não fala da chave, e o alarme de chave trocada do \
          ADR 0003 se lê como outra recusa: {chave}"
     );
@@ -9628,7 +9631,7 @@ fn quem_nao_prova_a_chave_tem_frase_propria_e_nao_a_de_versao_incompativel() {
         );
     };
     assert!(
-        frase.contains("NÃO PROVOU"),
+        frase.contains("NÃO CONSEGUIU PROVAR QUE É O SERVIDOR"),
         "a frase de `{nome}` não diz que quem atendeu não provou ser o servidor, e se lê \
          como outra recusa: {frase}"
     );
@@ -12505,7 +12508,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ("ponte-web.js", "let linkColadoDaPonte = null;"),
         (
             "ponte-web.js",
-            "\"convite-vencido\": \"este link venceu: peça a quem hospeda um link novo\",",
+            "\"convite-vencido\": \"este link venceu: peça ao dono do servidor um link novo\",",
         ),
         ("ponte-web.js", "if (linkColadoDaPonte?.alvo === server) {"),
         ("ponte-web.js", "const { texto } = linkColadoDaPonte;"),
@@ -15772,9 +15775,19 @@ fn os_pacotes_que_nao_voltam_nao_se_chamam_sincronizacao() {
         "a falha de «nada voltou» perdeu a frase dela, e volta a se chamar \
          sincronização"
     );
+    // Desde os textos da interface de 30/11 ela diz o efeito em palavras de
+    // quem usa («o servidor não respondeu»), e não o mecanismo («os pacotes
+    // saíram e nada voltou»): o que se guarda é que continua dizendo que nada
+    // voltou, e não que algo demorou ou sincronizou.
+    let sem_resposta = frases
+        .split("SemResposta:")
+        .nth(1)
+        .and_then(|resto| resto.split("\",\n").next())
+        .unwrap_or_default();
     assert!(
-        frases.contains("OS PACOTES SAÍRAM E NADA VOLTOU"),
-        "a frase deixou de dizer o que de fato aconteceu"
+        sem_resposta.contains("O SERVIDOR NÃO RESPONDEU")
+            && !sem_resposta.to_lowercase().contains("sincroniz"),
+        "a frase deixou de dizer o que de fato aconteceu:\n{sem_resposta}"
     );
     // **Duas máquinas podem calar este caminho, e a frase precisa das duas.**
     //
@@ -15790,7 +15803,7 @@ fn os_pacotes_que_nao_voltam_nao_se_chamam_sincronizacao() {
     // a recusa de gravar tela, e pela mesma razão: os sistemas negam coisas
     // diferentes, e quem lê está num deles.
     assert!(
-        frases.contains("porta UDP de quem hospeda"),
+        frases.contains("o dono do servidor confere se ele está ligado e a porta UDP dele"),
         "a frase não diz o que fazer no lado de quem hospeda, e a porta \
          fechada continua sendo uma das duas causas"
     );
@@ -15814,7 +15827,7 @@ fn os_pacotes_que_nao_voltam_nao_se_chamam_sincronizacao() {
         .unwrap_or_default()
         .to_owned();
     assert!(
-        motivos.contains("O SERVIDOR DESISTIU DE ESPERAR"),
+        motivos.contains("DESISTIU DE ESPERAR"),
         "o motivo que vem pelo fio voltou a se chamar sincronização, e some a \
          diferença entre «ele desistiu» e «nada chegou»:\n{motivos}"
     );
@@ -15826,7 +15839,7 @@ fn os_pacotes_que_nao_voltam_nao_se_chamam_sincronizacao() {
         .unwrap_or_default()
         .to_owned();
     assert!(
-        tabela.contains("RECEBEU E NÃO RESPONDEU"),
+        tabela.contains("O SERVIDOR RECEBEU O PEDIDO, MAS DEMOROU"),
         "a frase do aperto de mão não diz que o servidor recebeu, que é a \
          única coisa que a separa da outra:\n{tabela}"
     );
@@ -19319,7 +19332,7 @@ fn a_gestao_de_mods_nomeia_o_servidor_em_que_esta_mexendo() {
     // E o caso do legado é dito, em vez de aparecer como um nome vazio: a
     // máquina que já hospedava antes de haver lista não tem identificador.
     assert!(
-        desenhar.contains("servidor de sempre desta máquina"),
+        desenhar.contains("servidor de sempre deste computador"),
         "o servidor legado deixou de ser nomeado, e a linha some ou fica vazia \
          justamente para quem hospeda há mais tempo: {desenhar}"
     );
@@ -20364,7 +20377,7 @@ fn entrada_da_abertura(dicionario: &str, nome: &str) -> String {
 /// nenhuma das três a escreve por conta própria.
 #[test]
 fn fora_de_sala_a_tela_nao_diz_sem_audio_e_a_frase_de_quando_nao_abriu_sai_do_estado() {
-    const FRASE: &str = "O ÁUDIO NÃO ABRIU. A conversa por escrito funciona; \
+    const FRASE: &str = "O ÁUDIO NÃO ABRIU. O canal de texto continua funcionando; \
                          para tentar a voz, saia da sala e entre de novo.";
     let frases = read("ui/frases.js");
     let dicionario = js_function(&frases, "const ABERTURA_DO_AUDIO = ");
@@ -24046,7 +24059,7 @@ const erro = recusada.$("ligacao-fora-erro");
 confere("(iii) a falha abriu a grade", so(recusada, "abrirChamada").length === 0);
 confere("(iii) a falha não ofereceu o ENTRAR NA SALA", recusada.$("ligacao-entrar").hidden === false);
 confere("(iii) a falha não disse por quê: " + erro.textContent, erro.hidden === false
-  && /^Não deu para entrar na chamada sozinho\. SEM CONEXÃO\. Toque em ENTRAR NA SALA para tentar de novo\.$/.test(erro.textContent));
+  && /^Não deu para entrar na chamada sozinho\. VOCÊ NÃO ESTÁ CONECTADO AGORA\. Toque em ENTRAR NA SALA para tentar de novo\.$/.test(erro.textContent));
 // E o navegador que negou o microfone do clique de LIGAR: nem tenta entrar, e diz.
 const semMicrofone = montar(false);
 semMicrofone.ctx.conferirOAudioDaLigacao = async () => "microfone";
@@ -24958,7 +24971,7 @@ c = cenario({ connect: () => Promise.reject({ NaoLocalizou: { motivo: "SemImpres
 await ligar(c);
 confere("sem a impressão da sala, a direta não foi tentada: " + c.ordem, c.ordem.join() === SALA_E_DIRETA);
 confere("sem a impressão da sala, a frase não orienta: " + c.m.$("boot-erro").textContent,
-  /ANA ESTÁ NO AR, MAS ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO/.test(c.m.$("boot-erro").textContent));
+  /ANA ESTÁ ONLINE, MAS ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO/.test(c.m.$("boot-erro").textContent));
 "##,
     );
 }
@@ -26065,7 +26078,7 @@ await entrar().onclick({});
 await tick(); await tick();
 confere("a espera da portaria caiu em «RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/RECUSOU A ENTRADA/.test(corpo.texto()));
 // Desde 31/10 (decisão do dono), o título da espera diz que só falta a aprovação.
-confere("a espera não diz que só espera a aprovação de quem hospeda: " + corpo.texto().slice(0, 160), /Esperando a aprovação de quem hospeda/.test(corpo.texto()));
+confere("a espera não diz que só espera a aprovação do dono do servidor: " + corpo.texto().slice(0, 160), /Esperando a aprovação do dono do servidor/.test(corpo.texto()));
 confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /ENTRAR de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
 confere("a espera tirou o ENTRAR", Boolean(entrar()));
 
@@ -26074,7 +26087,7 @@ desfecho = { erro: "admissao-recusada" };
 if (!entrar()) { await entrada.usar(identidadeFalsa, { conhecidos: async () => [], entrarNoConhecido: null }); await tick(); }
 await entrar().onclick({});
 await tick(); await tick();
-confere("a recusa da portaria caiu em «O SERVIDOR RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/O SERVIDOR RECUSOU/.test(corpo.texto()));
+confere("a recusa da portaria caiu em «O SERVIDOR RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/O SERVIDOR RECUSOU A ENTRADA/.test(corpo.texto()));
 confere("a recusa da portaria não tem frase dela: " + corpo.texto().slice(0, 160), /RECUSOU ESTA ENTRADA/.test(corpo.texto()));
 confere("a recusa da portaria não encerrou (o ENTRAR continua)", !entrar());
 "##
@@ -26402,11 +26415,11 @@ carregar(m, "frases.js");
 const frase = (erro) => vm.runInContext("fraseDeErro(" + JSON.stringify(erro) + ")", m.ctx);
 for (const motivo of motivos) {
   const dita = frase({ FalhaDoEnlace: { motivo, detalhe: { ice: "failed", conexao: "failed" } } });
-  confere(motivo + " chega à tela como «" + dita.split("\n")[0] + "»", !/ALGO FALHOU/.test(dita) && !dita.includes("FalhaDoEnlace") && dita.length > 20);
+  confere(motivo + " chega à tela como «" + dita.split("\n")[0] + "»", !/ALGO DEU ERRADO/.test(dita) && !dita.includes("FalhaDoEnlace") && dita.length > 20);
 }
 // Um motivo que este arquivo não conhece continua dizendo o que era, em vez de sumir.
 const nova = frase({ FalhaDoEnlace: { motivo: "UmMotivoQueAindaNaoExiste", detalhe: null } });
-confere("um motivo desconhecido ficou sem dizer o que era: " + nova, /ALGO FALHOU/.test(nova) && nova.includes("UmMotivoQueAindaNaoExiste"));
+confere("um motivo desconhecido ficou sem dizer o que era: " + nova, /ALGO DEU ERRADO/.test(nova) && nova.includes("UmMotivoQueAindaNaoExiste"));
 "##,
     );
 }
@@ -31387,7 +31400,7 @@ fn sair_de_uma_espera_pendente_pergunta_antes_e_diz_que_nada_deu_errado() {
         "a pergunta deixou de dizer que nada deu errado e que sair não cancela o pedido"
     );
     assert!(
-        espera.contains("\"Esperando a aprovação de quem hospeda\"")
+        espera.contains("\"Esperando a aprovação do dono do servidor\"")
             && espera.contains("Não é carregamento nem erro"),
         "a sala de espera deixou de dizer, no título, que só espera a aprovação de quem hospeda"
     );
@@ -31866,7 +31879,7 @@ console.log(JSON.stringify({
     for (falha, frase) in v["falhas"].as_object().expect("as falhas") {
         let frase = frase.as_str().unwrap_or_default();
         assert!(
-            !frase.contains("ALGO FALHOU") && frase != falha && !frase.contains('{'),
+            !frase.contains("ALGO DEU ERRADO") && frase != falha && !frase.contains('{'),
             "a falha `{falha}` da câmera chega à tela sem frase: {frase}"
         );
         assert!(

@@ -519,7 +519,7 @@ async function noServidorAntigo(navegador, servidor, motor, medida) {
   assert.deepEqual([b.escondido, b.desligado, b.dica], [false, "true", "este servidor é de antes da 1.0 e ainda não tem câmera"]);
   await clicar(pagina);
   await pagina.waitForFunction(() => Boolean(olhos.frase()));
-  assert.match((await estado(pagina)).texto, /^ESTE SERVIDOR É DE ANTES DA 1\.0 E AINDA NÃO TEM CÂMERA\.\nA câmera chega quando quem hospeda atualizar o SEELE\./);
+  assert.match((await estado(pagina)).texto, /^ESTE SERVIDOR É DE ANTES DA 1\.0 E AINDA NÃO TEM CÂMERA\.\nA câmera chega quando o dono do servidor atualizar o SEELE\./);
   assert.equal(await pagina.evaluate(() => banca.pedidosDeMidia), 0, "num servidor antigo a câmera foi pedida ao sistema");
   assert.equal((await chamadasDe(pagina, "compartilhar_camera")).length + (await chamadasDe(pagina, "codificacao_da_camera")).length, 0);
   assert.equal(await pagina.evaluate(() => banca.quadros.length), 0);

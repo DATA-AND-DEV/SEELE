@@ -89,7 +89,7 @@ const PONTE_NO_LUGAR_DO_TAURI = !("__TAURI_INTERNALS__" in globalThis) && !("__T
 // ------------------------------------------------------------------- as frases
 
 const RECUSA_HOSPEDAR = "hospedar é do app do SEELE: o navegador não hospeda";
-const RECUSA_PORTARIA = "a portaria mora no app de quem hospeda este servidor";
+const RECUSA_PORTARIA = "a portaria mora no app do dono deste servidor";
 const RECUSA_REDE = "o navegador não abre porta nem aceita conexão de entrada";
 const RECUSA_MODS = "MODs se instalam, se ligam e se aplicam pelo app do SEELE que hospeda o servidor";
 const RECUSA_VERSOES = "as versões do servidor moram no app do SEELE";
@@ -698,7 +698,7 @@ const FRASES_DO_LINK = Object.freeze({
     "este link é de um servidor antigo: abra no app do SEELE",
   SemFragmento: "o link chegou sem o servidor: copie-o de novo, inteiro",
   ConsultaForaDoFragmento: "o link chegou partido: copie-o de novo, inteiro",
-  SemImpressaoDigital: "o link chegou sem a impressão do servidor: copie-o de novo, inteiro",
+  SemImpressaoDigital: "o link chegou sem a identificação do servidor: copie-o de novo, inteiro",
   Convite: "o link chegou incompleto ou alterado: copie-o de novo, inteiro",
 });
 
@@ -706,14 +706,14 @@ const FRASES_DO_LINK = Object.freeze({
 const FRASES_DA_IDENTIDADE = Object.freeze({
   "preparacao-expirada": "o navegador não concluiu a preparação da entrada a tempo; tente de novo nesta página",
   "armazenamento-indisponivel": "o navegador não guardou a identidade; mantenha esta página aberta e tente de novo",
-  "link-vencido": "o link deste servidor venceu, e ele não trouxe um novo: peça a quem hospeda um link novo",
-  "convite-vencido": "este link venceu: peça a quem hospeda um link novo",
-  "sem-tentativa": "outra entrada começou no meio desta",
+  "link-vencido": "o link deste servidor venceu, e ele não trouxe um novo: peça ao dono do servidor um link novo",
+  "convite-vencido": "este link venceu: peça ao dono do servidor um link novo",
+  "sem-tentativa": "você começou outra entrada enquanto esta ainda estava abrindo; tente de novo",
   // A portaria de quem hospeda (browser-signaling, 0.17): a batida do navegador
   // fica na fila dele, como a do app.
   "espera-de-admissao":
-    "quem hospeda ainda não decidiu: a sua batida está na porta do servidor, e esta página entra quando ele admitir",
-  "admissao-recusada": "quem hospeda recusou esta entrada: fale com ele por outro canal se for engano",
+    "o dono do servidor ainda não decidiu: a sua batida está na porta do servidor, e esta página entra quando ele admitir",
+  "admissao-recusada": "o dono do servidor recusou esta entrada: fale com ele por outro canal se for engano",
 });
 
 /** O link lido pelo `.wasm` da página, com as regras do produto. */
@@ -790,7 +790,16 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   }
   if (resultado.ok) return resultado.resposta;
   if (resultado.motivo !== undefined) return Promise.reject(resultado.motivo);
-  const frase = FRASES_DA_IDENTIDADE[resultado.erro] ?? resultado.razao ?? resultado.erro;
+  // A recusa do servidor com nome conhecido (`Banned`, `ServerFull`…) sai como
+  // a do desktop, e `fraseDeErro` escreve a frase de `MOTIVOS` para ela.
+  if (resultado.erro === "recusado" && typeof resultado.razao === "string"
+    && typeof MOTIVOS !== "undefined" && Object.hasOwn(MOTIVOS, resultado.razao)) {
+    return Promise.reject({ Refused: { reason: resultado.razao } });
+  }
+  // Um desfecho sem frase não vai cru para a tela: a frase para gente vem
+  // primeiro, e o nome que a identidade deu fica entre parênteses, para quem relata.
+  const frase = FRASES_DA_IDENTIDADE[resultado.erro]
+    ?? `a entrada não deu certo, e o SEELE não sabe dizer por quê; tente de novo (${resultado.razao ?? resultado.erro})`;
   return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
 }
 
@@ -2116,14 +2125,14 @@ function fraseDoMicrofoneQueNaoAbriu(erro) {
   if (nome === "NotAllowedError") {
     return "O navegador não deu o microfone a esta página. Permita o microfone nos ajustes do site e tente de novo.";
   }
-  if (nome === "NotFoundError") return "Esta máquina não mostrou nenhum microfone ao navegador.";
+  if (nome === "NotFoundError") return "Este aparelho não mostrou nenhum microfone ao navegador.";
   if (nome === "SeeleCapturaEncerrada") {
     return "O microfone abriu e parou na mesma hora: o sistema não entregou o som ao navegador. Tente de novo; se repetir, reinicie o navegador.";
   }
   if (nome === "NotReadableError") {
     return "O microfone não abriu: outro programa pode estar com ele, ou o sistema não o entregou ao navegador.";
   }
-  return `O microfone não abriu (${nome ?? "erro"}: ${erro && erro.message ? erro.message : erro}).`;
+  return `O microfone não abriu, e o navegador não disse por quê. Feche outros programas que usam o microfone, recarregue a página e tente de novo (${nome ?? "erro"}).`;
 }
 
 /**
@@ -2139,7 +2148,7 @@ async function abrirOTesteNaPonte() {
   try {
     voz = await aVozDaPonte();
   } catch (erro) {
-    return Promise.reject(`A voz desta página não carregou (${erro && erro.message ? erro.message : erro}).`);
+    return Promise.reject(`A voz não carregou nesta página. Recarregue a página e tente de novo (${erro && erro.name ? erro.name : "erro"}).`);
   }
   const supressao = milesimosGuardados(CHAVES_DA_ORIGEM.reducao) ?? CONSTANTES_DO_DESKTOP.controles_da_voz.supressao;
   const escolhida = milesimosGuardados(CHAVES_DA_ORIGEM.sensibilidade);
@@ -2252,7 +2261,7 @@ function enderecoQuePodeSair(bruto) {
   if (!minusculo.startsWith("http://") && !minusculo.startsWith("https://")) {
     return {
       recusa:
-        "só abro endereços `http` e `https`: qualquer outro esquema é um programa que alguém de fora escolheu iniciar nesta máquina",
+        "só abro endereços `http` e `https`: qualquer outro esquema é um programa que alguém de fora escolheu iniciar neste aparelho",
     };
   }
   if (/[\s\p{Cc}]/u.test(url)) return { recusa: "endereço com espaço ou caractere de controle" };

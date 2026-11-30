@@ -2857,7 +2857,7 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
     if (escolha.nativa) {
       throw new Error(
         "a aparência deste servidor está no desenho do SEELE por escolha de quem "
-        + "usa esta máquina; mude em CONFIGURAÇÕES › MODS › QUEM DESENHA O QUE",
+        + "usa este aparelho; mude em CONFIGURAÇÕES › MODS › QUEM DESENHA O QUE",
       );
     }
     if (escolha.escolhida.mod !== id) {

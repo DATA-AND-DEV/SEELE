@@ -36,12 +36,12 @@
 const FRASES_DA_VERSAO = {
   IdentificadorInvalido: "ESTE PEDIDO NÃO DIZ UMA VERSÃO QUE SE POSSA ABRIR.",
   SemCatalogo:
-    "AINDA NÃO HÁ A LISTA DE VERSÕES NESTA MÁQUINA.\nConecte-se à internet uma vez para buscá-la.",
+    "AINDA NÃO HÁ A LISTA DE VERSÕES NESTE COMPUTADOR.\nConecte-se à internet uma vez para buscá-la.",
   NaoPublicada: "ESTA VERSÃO NÃO ESTÁ NA LISTA DE VERSÕES PUBLICADAS.",
   LinhaNaoDeclarada: "A LISTA DE VERSÕES NÃO DIZ QUE SERVIDOR ESTA VERSÃO FALA.",
   InstalacaoIncompleta:
     "A CÓPIA GUARDADA DESTA VERSÃO NÃO TERMINOU DE INSTALAR.\nBaixe de novo.",
-  ExecutavelAusente: "O PROGRAMA DESTA VERSÃO SUMIU DA MÁQUINA.\nBaixe de novo.",
+  ExecutavelAusente: "O PROGRAMA DESTA VERSÃO SUMIU DO COMPUTADOR.\nBaixe de novo.",
   ExecutavelNaoDeclarado:
     "A LISTA DE VERSÕES NÃO DIZ QUAL PROGRAMA ABRIR NESTE SISTEMA.",
   ExecutavelInvalido:
@@ -73,7 +73,7 @@ function fraseDaVersao(falha) {
     }
     if (falha.NaoInstalada) {
       return falha.NaoInstalada.tem_pacote
-        ? "ESTA VERSÃO AINDA NÃO ESTÁ NESTA MÁQUINA."
+        ? "ESTA VERSÃO AINDA NÃO ESTÁ NESTE COMPUTADOR."
         : "NÃO HÁ PACOTE DESTA VERSÃO PARA ESTE SISTEMA.";
     }
     if (falha.SemPacoteParaEsteSistema) {
@@ -103,7 +103,7 @@ function confirmarOutraVersao(servidor, perdeConversas, vaiBaixar) {
   $("versoes-confirmar-frase").textContent =
     `Este servidor é de outra versão. Ele abre noutra janela do SEELE, ` +
     `com as conversas dele. ${CONVERSAS_NAO_PASSAM}` +
-    (perdeConversas ? " Nesta máquina ele ainda não tem conversa nenhuma." : "");
+    (perdeConversas ? " Neste computador ele ainda não tem conversa nenhuma." : "");
   $("versoes-confirmar-estado").textContent = "";
   sim.textContent = vaiBaixar ? "BAIXAR E ABRIR" : "ABRIR";
   sim.hidden = false;
@@ -155,7 +155,7 @@ async function entrarPelaLinha(decisao, link, aoVoltar) {
   if (decisao.LinhaNaoOferecida) {
     recusarServidor(
       `Este servidor roda o Servidor ${decisao.LinhaNaoOferecida.linha}, que ` +
-        "deixou de ser oferecido. Peça a quem hospeda para passar a uma versão mais nova.",
+        "deixou de ser oferecido. Peça ao dono do servidor para passar a uma versão mais nova.",
     );
     return;
   }

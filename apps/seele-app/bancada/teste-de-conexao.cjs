@@ -132,7 +132,7 @@ const REVERSOES = {
   // A cópia volta a ser a de antes: o JSON, e uma frase que não diz que falhou.
   "copia-diz": {
     arquivo: "diagnostico-rede.js",
-    de: "    const texto = resumo.textContent;\n    if (!texto) return;\n    copia.textContent = \"\"; delete copia.dataset.tipo;\n    try {\n      await navigator.clipboard.writeText(texto);\n      copia.textContent = \"Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com quem hospeda.\";\n      // Inteira na tela: num celular o botão fica no fim da janela, e a frase nasceria abaixo dela.\n      copia.scrollIntoView({ block: \"nearest\" });\n    } catch {\n      copia.dataset.tipo = \"erro\";\n      copia.textContent = \"Não foi copiado: o navegador recusou a área de transferência. O texto do quadro acima ficou selecionado: copie com Ctrl+C, ou com o toque longo.\";\n",
+    de: "    const texto = resumo.textContent;\n    if (!texto) return;\n    copia.textContent = \"\"; delete copia.dataset.tipo;\n    try {\n      await navigator.clipboard.writeText(texto);\n      copia.textContent = \"Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com o dono do servidor.\";\n      // Inteira na tela: num celular o botão fica no fim da janela, e a frase nasceria abaixo dela.\n      copia.scrollIntoView({ block: \"nearest\" });\n    } catch {\n      copia.dataset.tipo = \"erro\";\n      copia.textContent = \"Não foi copiado: o navegador recusou a área de transferência. O texto do quadro acima ficou selecionado: copie com Ctrl+C, ou com o toque longo.\";\n",
     para: "    try { await navigator.clipboard.writeText(resultado.textContent); estado.textContent = \"Diagnóstico copiado.\"; return; }\n    catch { estado.textContent = \"Selecione e copie o diagnóstico abaixo.\";\n",
   },
   // O resumo copia o JSON inteiro em vez do texto curto.
@@ -284,7 +284,7 @@ async function noApp(navegador, url) {
   // 1. A falha de rede oferece o caminho, à vista, debaixo da frase dela.
   await tentar({ error: "NatNaoAbriu", trail: [] });
   const frase = await pagina.evaluate(() => $("boot-erro").textContent);
-  assert.match(frase, /^O CAMINHO DIRETO ATÉ QUEM HOSPEDA NÃO ABRIU/, `a entrada diz: ${frase}`);
+  assert.match(frase, /^UMA DAS INTERNETS BLOQUEOU A CONEXÃO DIRETA COM O SERVIDOR/, `a entrada diz: ${frase}`);
   assert.ok(await aVista(pagina, botao), "A1: a falha de rede da entrada não oferece TESTAR A CONEXÃO à vista");
   assert.equal(await pagina.locator(botao).textContent(), "TESTAR A CONEXÃO");
   assert.match(await pagina.locator("#boot-teste-de-conexao .teste-de-conexao-nota").textContent(), /Abre no navegador/,
@@ -356,7 +356,7 @@ async function noApp(navegador, url) {
   // 7. A tela de fim: o enlace perdido oferece, a expulsão não.
   const doFim = "#fim-teste-de-conexao .teste-de-conexao-abrir";
   await pagina.evaluate(() => mostrarFim("LinkLost"));
-  assert.equal(await pagina.evaluate(() => $("fim-motivo").textContent), "ENLACE PERDIDO");
+  assert.equal(await pagina.evaluate(() => $("fim-motivo").textContent), "A CONEXÃO COM O SERVIDOR CAIU E NÃO VOLTOU.\nConfira a sua internet e entre de novo.");
   assert.ok(await aVista(pagina, doFim), "A7: o enlace perdido não oferece TESTAR A CONEXÃO na tela de fim");
   const antes = (await pedidos()).length;
   await pagina.locator(doFim).click();
@@ -406,7 +406,7 @@ async function naPaginaLarga(navegador, url) {
     await conectar("192.0.2.1:8383", "ana");
   })()`);
   const frase = await pagina.evaluate(() => ($("boot-erro").hidden ? null : $("boot-erro").textContent));
-  assert.match(String(frase), /^AS DUAS REDES NÃO SE ALCANÇARAM\./,
+  assert.match(String(frase), /^A SUA INTERNET E A DO SERVIDOR NÃO CONSEGUIRAM SE CONECTAR DIRETO\./,
     `B: a falha do enlace chegou à entrada da página como «${frase}»`);
   const botao = "#boot-teste-de-conexao .teste-de-conexao-abrir";
   assert.ok(await aVista(pagina, botao), "B: a falha do enlace não oferece TESTAR A CONEXÃO na casca larga da página");
@@ -461,7 +461,7 @@ async function noCelular(navegador, url) {
 
   // A falta de rede oferece, dentro do aviso, com alvo de toque.
   const pagina = await entrarEFalhar(ENLACE_FALHOU("SinalMudo"));
-  assert.equal(await pagina.locator(".cel-entrada-aviso-titulo").first().textContent(), "O SERVIDOR NÃO ABRIU A CONEXÃO");
+  assert.equal(await pagina.locator(".cel-entrada-aviso-titulo").first().textContent(), "NÃO DEU PARA CONECTAR AO SERVIDOR");
   assert.ok(await desenhado(pagina, botao), "C: o `sem-rede` da entrada do celular não oferece TESTAR A CONEXÃO");
   await pagina.locator(botao).scrollIntoViewIfNeeded();
   assert.ok(await aVista(pagina, botao), "C: o TESTAR A CONEXÃO do celular não fica à vista");

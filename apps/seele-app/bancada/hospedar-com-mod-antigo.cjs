@@ -87,7 +87,7 @@ assert.match(misturados, /hospede pelo Servidor 0\.15/, `com um MOD da API ${DEN
 // 2. Sem a API: o pacote não está aqui, e nenhum número.
 const semApi = frase([["x/sumido", null]]);
 assert.match(semApi, /x\/sumido/, `a frase sem API não diz qual MOD: ${semApi}`);
-assert.match(semApi, /o pacote deste MOD não está nesta máquina/, `a frase sem API não diz que o pacote falta: ${semApi}`);
+assert.match(semApi, /o pacote deste MOD não está neste computador/, `a frase sem API não diz que o pacote falta: ${semApi}`);
 assert.doesNotMatch(semApi, /API \d/, `a frase sem API escreveu um número de API: ${semApi}`);
 assert.match(semApi, /baixe-o de novo/, `a frase sem API não oferece baixar o pacote: ${semApi}`);
 assert.match(semApi, /desligue o MOD/, `a frase sem API não oferece desligar o MOD: ${semApi}`);
@@ -96,7 +96,7 @@ assert.match(semApi, /desligue o MOD/, `a frase sem API não oferece desligar o 
 // que chegasse por outro caminho não pode virar «API 0» na tela.
 const zero = frase([["x/zero", 0]]);
 assert.doesNotMatch(zero, /API 0/, `um zero virou «API 0» na frase: ${zero}`);
-assert.match(zero, /o pacote deste MOD não está nesta máquina/, `o zero não foi dito como «não sei»: ${zero}`);
+assert.match(zero, /o pacote deste MOD não está neste computador/, `o zero não foi dito como «não sei»: ${zero}`);
 
 // E os dois juntos: cada MOD com a sua linha.
 const juntos = frase([["seele/estilo", 4], ["x/sumido", null]]);
@@ -116,7 +116,7 @@ const recusas = {
 };
 for (const [nome, esperadas] of Object.entries(recusas)) {
   const dita = contexto.fraseDeErro(nome);
-  assert.doesNotMatch(dita, /ALGO FALHOU/, `«${nome}» caiu no recuo: ${dita}`);
+  assert.doesNotMatch(dita, /ALGO DEU ERRADO/, `«${nome}» caiu no recuo: ${dita}`);
   for (const esperada of esperadas) assert.match(dita, esperada, `a frase de «${nome}» não diz ${esperada}: ${dita}`);
 }
 const outroMod = contexto.fraseDeErro({ PacoteNaoServe: "conteudo-de-outro-mod" });
@@ -146,7 +146,7 @@ const apiVelha = contexto.fraseDeErro({ PacoteNaoServe: "api-too-old" });
 // abri-lo deixa quem lê sem o caminho.
 assert.match(apiVelha, /use o Servidor 0\.15 pelo launcher/, `a recusa da API velha não aponta o launcher: ${apiVelha}`);
 const banco = contexto.fraseDeErro({ BancoNaoRespondeu: "database is locked" });
-assert.doesNotMatch(banco, /ALGO FALHOU|BancoNaoRespondeu/, `a falha do banco caiu no recuo: ${banco}`);
+assert.doesNotMatch(banco, /ALGO DEU ERRADO|BancoNaoRespondeu/, `a falha do banco caiu no recuo: ${banco}`);
 assert.match(banco, /database is locked/, `a falha do banco não diz o que o banco disse: ${banco}`);
 assert.match(banco, /continua como estava/, `a falha do banco não diz que nada mudou: ${banco}`);
 
@@ -214,10 +214,10 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
     const dita = contexto.fraseDeErro({ ManifestoRecusado: codigo });
     assert.match(dita, /Nada foi instalado/, `a recusa do «mod.json» deixou de dizer que nada foi instalado: ${dita}`);
   }
-  // E um código que o dicionário ainda não tem continua aparecendo cru, como
-  // no resto das frases: feio, e honesto.
+  // E um código que o dicionário ainda não tem continua aparecendo, entre
+  // parênteses depois de «motivo desconhecido»: dito para gente, e honesto.
   const novo = contexto.fraseDeErro({ ManifestoRecusado: "um-codigo-novo" });
-  assert.match(novo, /DESTA PASTA: um-codigo-novo\./, `um código sem frase sumiu da recusa: ${novo}`);
+  assert.match(novo, /DESTA PASTA: motivo desconhecido \(um-codigo-novo\)\./, `um código sem frase sumiu da recusa: ${novo}`);
 
   // 5b. **A recusa local de um MOD do catálogo diz a recusa de instalar**
   //     (item 9; `FalhaNoCatalogo::NaoInstalou`, em `src/catalogo.rs`), e não
@@ -231,7 +231,7 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
     { TemAtalho: "/tmp/x/atalho" },
   ]) {
     const dita = contexto.fraseDeErro({ NaoInstalou: recusa });
-    assert.doesNotMatch(dita, /CATÁLOGO|Avise quem publica|sua rede|ALGO FALHOU|NaoInstalou/,
+    assert.doesNotMatch(dita, /CATÁLOGO|Avise quem publica|sua rede|ALGO DEU ERRADO|NaoInstalou/,
       `a recusa local de um MOD do catálogo culpa o catálogo ou a rede, ou caiu no recuo: ${dita}`);
     if (recusa.ManifestoRecusado) {
       // **Um MOD do catálogo não vem de pasta nenhuma** (rodada 1, I1): a de
