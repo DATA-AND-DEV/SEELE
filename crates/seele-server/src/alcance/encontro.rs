@@ -244,9 +244,11 @@ pub struct Convocacao {
     /// Quem assina o registro: só a sala pessoal tem (`MORO3`). Um servidor
     /// guardado registra pelo `MORA3`, sem assinatura.
     pub assinante: Option<Assinante>,
-    /// A impressão do certificado DTLS com que a sala atende, que vai no
-    /// `ATENDE` (ADR 0068). `None` num servidor guardado: a dele é a do
-    /// convite. Ver [`Self::com_a_impressao_dtls`].
+    /// A impressão do certificado DTLS com que este anfitrião atende, que vai
+    /// no `ATENDE`. Na sala, a do DTLS efêmero (ADR 0068), dada por
+    /// [`Self::com_a_impressao_dtls`]. No servidor guardado, a do certificado
+    /// longo, que é a do `fp=` ([`Self::para_servidor`], ADR 0069): é o que
+    /// quem tem só o código do servidor não tem, e o ponto repassa a ele.
     pub impressao_dtls: Option<[u8; 32]>,
 }
 
@@ -274,9 +276,10 @@ impl Convocacao {
     /// **A impressão DTLS que esta sala diz ao atender um chamado** (ADR
     /// 0068). O DTLS da sala é efêmero, e o navegador só o fecha com a
     /// impressão escrita antes: ela vai no `ATENDE`, e o ponto a repassa a quem
-    /// ligou pelo sinal. **Só a sala a diz**: numa convocação que não é
+    /// ligou pelo sinal. **Só muda a da sala**: numa convocação que não é
     /// assinada isto não muda nada, porque a impressão de um servidor guardado
-    /// já está no convite.
+    /// é a do certificado longo dele, que [`Self::para_servidor`] já tirou da
+    /// impressão digital, e ninguém a troca por outra.
     #[must_use]
     pub fn com_a_impressao_dtls(mut self, impressao: Option<[u8; 32]>) -> Self {
         if self.assinada() {
@@ -298,6 +301,13 @@ impl Convocacao {
     /// A convocação de um servidor guardado, com as marcas tiradas da
     /// impressão digital.
     ///
+    /// **A impressão vai também no `ATENDE`** (ADR 0069): quem entra só com o
+    /// código do servidor não tem o `fp=`, e o ponto lhe repassa a impressão
+    /// que o servidor disse, para ele conferir contra o código. É a impressão
+    /// digital em bytes, a mesma `a=fingerprint` do DTLS (ADR 0063); um texto
+    /// que não é uma impressão de 64 caracteres hexadecimais (só os testes o
+    /// passam) forma marcas e não diz impressão nenhuma.
+    ///
     /// Devolve `None` quando a impressão digital não forma marca: sem marca não
     /// há o que registrar, e o degrau não é tentado.
     #[must_use]
@@ -313,7 +323,7 @@ impl Convocacao {
             ponto: ponto.into(),
             escuta,
             assinante: None,
-            impressao_dtls: None,
+            impressao_dtls: seele_proto::codigo_do_servidor::impressao_de_hex(impressao_digital),
         })
     }
 
@@ -429,7 +439,8 @@ struct Registro {
     marcas: Marcas,
     escuta: super::Escuta,
     assinante: Option<Assinante>,
-    /// A impressão DTLS que a sala diz no `ATENDE` (ADR 0068).
+    /// A impressão DTLS que o anfitrião diz no `ATENDE`: a da sala (ADR
+    /// 0068), ou a do servidor guardado (ADR 0069).
     impressao_dtls: Option<[u8; 32]>,
     /// O estado que a casca lê, só na sala.
     estado: Option<tokio::sync::watch::Sender<EstadoDoRegistro>>,
@@ -1094,8 +1105,10 @@ fn atender_chamado(
         id: chamado.id,
         endereco: publico,
         dicas: registro.dicas(),
-        // Só a sala a tem (ADR 0068). Vai numa segunda linha do datagrama, que
-        // um ponto de antes da 1.0 não lê: para ele, é o `ATENDE` de sempre.
+        // A sala diz a do DTLS efêmero (ADR 0068), e o servidor guardado a do
+        // certificado longo, para quem chega só com o código dele (ADR 0069).
+        // Vai numa segunda linha do datagrama, que um ponto de antes da 1.0
+        // não lê: para ele, é o `ATENDE` de sempre.
         impressao: registro.impressao_dtls,
     };
     if let Err(erro) = ponta.enviar_bruto(origem, &encontro::atende(&atende)) {
@@ -1151,7 +1164,7 @@ async fn atender(
     clippy::indexing_slicing,
     reason = "num teste, o pânico é o relatório"
 )]
-mod testes {
+pub(crate) mod testes {
     use super::*;
     use crate::alcance::{Escuta, Pilha};
     use seele_proto::encontro::{Pedido3, PORTA_PADRAO};
@@ -1181,12 +1194,15 @@ mod testes {
         Escuta::nova(pelo.ponta.local_addr().port(), Pilha::Dupla)
     }
 
-    type Caderno = Arc<std::sync::Mutex<Vec<(Pedido3, SocketAddr)>>>;
+    pub(crate) type Caderno = Arc<std::sync::Mutex<Vec<(Pedido3, SocketAddr)>>>;
 
     /// Um ponto de teste do ENC/3: a um registro sem o [`COOKIE`] responde
     /// `DESAFIO`; com ele, `MOROU` com o endereço visto, ou o que `recusar`
     /// disser. Anota tudo o que chega, com quem mandou.
-    async fn ponto_de_teste(
+    ///
+    /// `pub(crate)` para o teste do link curto na hospedagem de verdade
+    /// (`hospedagem::o_link_curto`), que precisa de um ponto local.
+    pub(crate) async fn ponto_de_teste(
         recusar: Option<encontro::Motivo>,
     ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno) {
         let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
@@ -1540,11 +1556,13 @@ mod testes {
         );
     }
 
-    /// **A sala diz a impressão DTLS dela no `ATENDE`, e um servidor guardado
-    /// não** (ADR 0068). É por ela que o navegador fecha o DTLS com a sala,
-    /// cujo certificado é efêmero; a de um servidor guardado já vai no convite.
+    /// **A sala diz a impressão DTLS dela no `ATENDE`, e o servidor guardado
+    /// diz a do certificado longo dele** (ADR 0068 e ADR 0069). É por ela que o
+    /// navegador fecha o DTLS com a sala, cujo certificado é efêmero, e que
+    /// quem chega só com o código de um servidor confere contra o código. Até
+    /// o ADR 0069 este teste afirmava que o servidor guardado não a dizia.
     #[tokio::test]
-    async fn a_sala_diz_a_impressao_dtls_no_atende_e_o_servidor_guardado_nao() {
+    async fn a_sala_e_o_servidor_guardado_dizem_cada_um_a_sua_impressao_no_atende() {
         const DTLS: [u8; 32] = [0x5A; 32];
         let alvo = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let candidato = alvo.local_addr().unwrap();
@@ -1577,7 +1595,8 @@ mod testes {
             "a sala atendeu sem dizer a impressão DTLS: o navegador não fecha o DTLS com ela"
         );
 
-        // O servidor guardado, mesmo que alguém lhe dê uma: ele não a diz.
+        // O servidor guardado diz a dele, a do `fp=`, mesmo que alguém lhe dê
+        // outra: a impressão de um servidor não se troca.
         let pelo_do_guardado = pelo().await;
         let (ponto, onde, caderno) = ponto_de_teste(None).await;
         let convocacao = Convocacao::para_servidor(
@@ -1599,9 +1618,12 @@ mod testes {
         let _ = contar_indicacoes(&alvo, Duration::from_millis(1500)).await;
         let do_guardado = atendes(&caderno);
         assert_eq!(do_guardado.len(), 1, "{do_guardado:?}");
+        assert!(do_guardado[0].impressao.is_some());
         assert_eq!(
-            do_guardado[0].impressao, None,
-            "um servidor guardado disse uma impressão DTLS no ATENDE"
+            do_guardado[0].impressao,
+            seele_proto::codigo_do_servidor::impressao_de_hex(IMPRESSAO),
+            "o servidor guardado não disse a impressão do certificado dele no ATENDE: quem \
+             chega só com o código não tem contra o que fechar o DTLS"
         );
     }
 

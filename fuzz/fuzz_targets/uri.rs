@@ -14,7 +14,9 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use seele_proto::uri::{analisar, analisar_no_navegador, codigo_do_link, LIMITE_DE_ALVOS};
+use seele_proto::uri::{
+    analisar, analisar_no_navegador, codigo_do_link, link_curto_do_texto, LIMITE_DE_ALVOS,
+};
 
 /// A origem dos testes, de mentira, e não a do produto
 /// (`ORIGEM_DO_NAVEGADOR`). Precisa ser a mesma de `fuzz/sementes/uri/navegador`.
@@ -29,6 +31,18 @@ fuzz_target!(|dados: &[u8]| {
 
     // O link da sala: só não pode entrar em pânico.
     let _ = codigo_do_link(texto);
+
+    // O link curto (ADR 0069): o que o SEELE escreve dele é lido de volta
+    // igual.
+    if let Some(Ok(lido)) = link_curto_do_texto(texto, ORIGEM) {
+        let escrito = lido
+            .no_navegador(ORIGEM, "/")
+            .expect("o link curto aceito tem um token que a leitura aceita");
+        let relido = link_curto_do_texto(&escrito, ORIGEM)
+            .expect("o link curto que o SEELE escreve é um link curto")
+            .expect("e ele se abre");
+        assert_eq!(relido, lido);
+    }
 
     // A forma do navegador (ADR 0057; desde a 0.17, sem `wh=` nem `ate=`,
     // ADR 0063): o que o SEELE escreve dela é lido de volta igual.

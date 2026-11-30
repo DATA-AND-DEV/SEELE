@@ -153,6 +153,93 @@ pub enum SemLinkDoNavegador {
     SalaPessoal,
 }
 
+/// Por que um convite não deu link curto ([`Hospedagem::link_curto`], ADR
+/// 0069).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SemLinkCurto {
+    /// O texto não é um convite.
+    ConviteInvalido,
+    /// O convite leva a impressão de outro servidor.
+    OutroServidor,
+    /// A sala pessoal: ela tem o código de uma pessoa, e não o de um servidor.
+    SalaPessoal,
+    /// **Este servidor não está registrado no ponto de produção**
+    /// ([`seele_proto::encontro::PONTO_PADRAO`]).
+    ///
+    /// O link curto é sempre `https://seele.sh/#…`, e a página dessa origem
+    /// pergunta ao ponto de produção, e a nenhum outro: o `$SEELE_ENCONTRO` de
+    /// quem hospeda não chega a quem abre o link. O código não carrega ponto
+    /// nenhum. Fora do ponto de produção — o degrau 4 desligado, um ponto que
+    /// recusou ou não respondeu, outro ponto escolhido pela variável, ou uma
+    /// máquina com IPv4 global, que de propósito não se registra
+    /// (`alcance.rs`) —, o link completo continua valendo, e é ele que se
+    /// manda.
+    ForaDoPontoPadrao,
+}
+
+/// O link curto de um convite deste servidor: a regra de
+/// [`Hospedagem::link_curto`] sem a hospedagem, para ser provada com pontos
+/// de mentira.
+///
+/// `registrado_em` é o ponto do bilhete do degrau 4, quando há um;
+/// `onde_quem_liga_pergunta`, o ponto em que quem abre o link curto pergunta:
+/// em produção, sempre o [`seele_proto::encontro::PONTO_PADRAO`]
+/// ([`Hospedagem::link_curto`]), e nos testes um ponto local.
+fn link_curto_de(
+    convite: &str,
+    impressao_deste: &str,
+    registrado_em: Option<&str>,
+    onde_quem_liga_pergunta: Option<&str>,
+) -> Result<String, SemLinkCurto> {
+    let convite = seele_proto::uri::analisar(convite).map_err(|_| SemLinkCurto::ConviteInvalido)?;
+    let deste = convite
+        .impressao_digital
+        .as_deref()
+        .is_some_and(|impressao| impressao.eq_ignore_ascii_case(impressao_deste));
+    if !deste {
+        return Err(SemLinkCurto::OutroServidor);
+    }
+    let achavel = registrado_em
+        .zip(onde_quem_liga_pergunta)
+        .is_some_and(|(registrado, perguntado)| mesmo_ponto(registrado, perguntado));
+    if !achavel {
+        return Err(SemLinkCurto::ForaDoPontoPadrao);
+    }
+    let codigo =
+        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(impressao_deste)
+            .ok_or(SemLinkCurto::ConviteInvalido)?;
+    let mut curto = seele_proto::uri::LinkCurto::novo(codigo)
+        .com_versao(seele_proto::version::VERSAO_DO_SERVIDOR);
+    curto.token = convite.token;
+    curto.voice_room = convite.voice_room;
+    curto
+        .link_do_navegador()
+        .map_err(|_| SemLinkCurto::ConviteInvalido)
+}
+
+/// Se os dois textos nomeiam o mesmo ponto de encontro: a mesma máquina (sem
+/// diferença de caixa nem do ponto final, e um IP pela forma canônica) e a
+/// mesma porta, com a porta padrão do ponto onde não há uma escrita
+/// (`uri::separar_ponto`). `rendzvous.seele.sh` e `rendzvous.seele.sh:8384`
+/// são o mesmo; o mesmo nome noutra porta, não.
+fn mesmo_ponto(um: &str, outro: &str) -> bool {
+    let (Ok(um), Ok(outro)) = (
+        seele_proto::uri::separar_ponto(um.trim()),
+        seele_proto::uri::separar_ponto(outro.trim()),
+    ) else {
+        return false;
+    };
+    let maquina = |texto: &str| texto.trim_end_matches('.').to_ascii_lowercase();
+    let mesma_maquina = match (
+        um.maquina.parse::<std::net::IpAddr>(),
+        outro.maquina.parse::<std::net::IpAddr>(),
+    ) {
+        (Ok(a), Ok(b)) => a.to_canonical() == b.to_canonical(),
+        _ => maquina(um.maquina) == maquina(outro.maquina),
+    };
+    mesma_maquina && um.porta == outro.porta
+}
+
 /// Um servidor rodando dentro deste processo.
 ///
 /// Descartar isto encerra o servidor e derruba quem estiver conectado. É o
@@ -725,6 +812,76 @@ impl Hospedagem {
             link,
             alcance: alcance_do_navegador(self.alcance().map(crate::alcance::Alcance::degrau)),
         })
+    }
+
+    /// **O código deste servidor** (ADR 0069): os 95 primeiros bits da
+    /// impressão digital, na forma `XXXXX-XXXXX-XXXXX-XXXXX`. É a identidade
+    /// do servidor, e existe sempre num servidor guardado; ele **só acha o
+    /// servidor** onde [`Self::link_curto`] dá certo, porque é lá que o
+    /// servidor está registrado.
+    ///
+    /// `None` na sala pessoal, que tem o código de uma pessoa
+    /// (`seele_proto::codigo`), e não o de um servidor.
+    #[must_use]
+    pub fn codigo_do_servidor(&self) -> Option<seele_proto::codigo_do_servidor::CodigoDoServidor> {
+        if self.recepcao().is_some() {
+            return None;
+        }
+        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(
+            self.impressao_digital(),
+        )
+    }
+
+    /// **O link curto de um convite deste servidor** (ADR 0069):
+    /// `https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX`, com **o mesmo** token e a
+    /// mesma sala do convite, e o `v=` deste servidor. Sem endereço, `alt=`,
+    /// `enc=` nem `fp=`: quem o abre acha o servidor pelo código, no ponto
+    /// padrão, e confere contra o código a impressão que o ponto devolve.
+    ///
+    /// Recebe o convite que a casca mostra, como [`Self::link_do_navegador`],
+    /// e não monta outro. O link completo continua existindo e continua sendo
+    /// a reserva: é ele que se manda quando este dá erro.
+    ///
+    /// # Errors
+    ///
+    /// [`SemLinkCurto`]: a sala pessoal, um convite que não se lê, um de outro
+    /// servidor, ou este servidor fora do ponto em que quem liga pergunta
+    /// ([`SemLinkCurto::ForaDoPontoPadrao`]). **Quando o degrau 4 é tentado
+    /// não muda por isto**: um servidor guardado com IPv4 global na placa
+    /// continua sem se registrar, e não tem link curto.
+    ///
+    /// **É um instantâneo do registro.** Ele diz que o servidor estava
+    /// registrado no ponto de produção quando o link foi pedido; se o ponto
+    /// cair depois e a renovação falhar, o link continua sendo oferecido, e
+    /// quem o abrir não acha ninguém até o registro voltar.
+    pub fn link_curto(&self, convite: &str) -> Result<String, SemLinkCurto> {
+        // **Sem ler o ambiente**: o link curto é da origem do produto, e a
+        // página de lá pergunta ao ponto de produção. Um `$SEELE_ENCONTRO` de
+        // quem hospeda não chega a quem abre o link.
+        self.link_curto_esperando(convite, seele_proto::encontro::PONTO_PADRAO)
+    }
+
+    /// [`Self::link_curto`], com o ponto em que quem abre o link pergunta
+    /// dado por quem chama: o teste da hospedagem usa um ponto local.
+    fn link_curto_esperando(
+        &self,
+        convite: &str,
+        onde_quem_liga_pergunta: &str,
+    ) -> Result<String, SemLinkCurto> {
+        if self.recepcao().is_some() {
+            return Err(SemLinkCurto::SalaPessoal);
+        }
+        let registrado_em = self
+            .escada
+            .as_ref()
+            .and_then(crate::alcance::Escada::bilhete)
+            .map(|bilhete| bilhete.ponto);
+        link_curto_de(
+            convite,
+            self.impressao_digital(),
+            registrado_em.as_deref(),
+            Some(onde_quem_liga_pergunta),
+        )
     }
 
     /// Numa sala, a linha de resumo da campainha no log: quantos tocaram e
@@ -1413,5 +1570,251 @@ mod tests {
         let ambiente = crate::ambiente_de_teste::AmbienteDoEncontro::guardar();
         ambiente.pedir(crate::alcance::encontro::REDE_DO_PADRAO[1]);
         let _ = Hospedagem::iniciar(0, Location::Memory, "Casa", None, |_| Ok(())).await;
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "num teste, o pânico é o relatório"
+)]
+mod o_link_curto {
+    //! O código de um servidor e o link curto de um convite (ADR 0069).
+    use super::*;
+    use seele_proto::codigo_do_servidor::CodigoDoServidor;
+    use seele_proto::uri::{link_curto_do_texto, ORIGEM_DO_NAVEGADOR};
+
+    const FP: &str = "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9";
+    const PONTO_LOCAL: &str = "127.0.0.1:18384";
+
+    fn convite(fp: &str) -> String {
+        seele_proto::uri::Convite::novo("198.51.100.7:8383")
+            .com_alternativos(["[2001:db8::7]:8383"])
+            .com_impressao_digital(fp)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_voice_room(2)
+            .to_string()
+    }
+
+    /// **Registrado no ponto em que quem liga pergunta, o link curto sai**,
+    /// com o mesmo token e a mesma sala, e lido de volta dá o código desta
+    /// impressão. Com um ponto local, como o dos testes: nada fala com a
+    /// produção.
+    #[test]
+    fn registrado_onde_quem_liga_pergunta_o_link_curto_sai_com_o_token_e_a_sala() {
+        let link = link_curto_de(&convite(FP), FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL))
+            .expect("o link curto");
+        let lido = link_curto_do_texto(&link, ORIGEM_DO_NAVEGADOR)
+            .expect("é link curto")
+            .expect("e se abre");
+        assert_eq!(lido.codigo, CodigoDoServidor::da_impressao_hex(FP).unwrap());
+        assert_eq!(lido.token.as_deref(), Some("7K4MNPQRSTVWXYZ23456"));
+        assert_eq!(lido.voice_room, Some(2));
+        assert_eq!(
+            lido.versao.as_deref(),
+            Some(seele_proto::version::VERSAO_DO_SERVIDOR)
+        );
+        for endereco in ["198.51.100.7", "2001:db8::7", "fp=", "enc="] {
+            assert!(
+                !link.contains(endereco),
+                "«{endereco}» no link curto: {link}"
+            );
+        }
+        // A mesma impressão em maiúsculas é o mesmo servidor.
+        assert_eq!(
+            link_curto_de(
+                &convite(&FP.to_ascii_uppercase()),
+                FP,
+                Some(PONTO_LOCAL),
+                Some(PONTO_LOCAL)
+            ),
+            Ok(link)
+        );
+    }
+
+    /// **Fora do ponto em que quem liga pergunta, não há link curto**: o
+    /// código não carrega ponto, e só acha o servidor lá. Sem registro (o
+    /// degrau 4 desligado, recusado, ou não tentado por um IPv4 global), num
+    /// ponto que não é o perguntado, ou sem ponto perguntado nenhum.
+    #[test]
+    fn fora_do_ponto_em_que_quem_liga_pergunta_nao_ha_link_curto() {
+        for (registrado, perguntado) in [
+            (None, Some(PONTO_LOCAL)),
+            (Some(PONTO_LOCAL), None),
+            (None, None),
+            (Some("127.0.0.1:18385"), Some(PONTO_LOCAL)),
+            (
+                Some("ponto.exemplo:8384"),
+                Some(seele_proto::encontro::PONTO_PADRAO),
+            ),
+        ] {
+            assert_eq!(
+                link_curto_de(&convite(FP), FP, registrado, perguntado),
+                Err(SemLinkCurto::ForaDoPontoPadrao),
+                "{registrado:?} × {perguntado:?}"
+            );
+        }
+    }
+
+    /// O bilhete escreve a porta do ponto, e o ponto escolhido pode não a
+    /// escrever: os dois nomeiam o mesmo ponto. Só texto, e nenhuma consulta:
+    /// o nome de produção não sai daqui.
+    #[test]
+    fn o_ponto_com_e_sem_a_porta_padrao_e_o_mesmo() {
+        let padrao = seele_proto::encontro::PONTO_PADRAO;
+        for (um, outro) in [
+            (format!("{padrao}:8384"), padrao.to_owned()),
+            (
+                format!("{}.:8384", padrao.to_ascii_uppercase()),
+                padrao.to_owned(),
+            ),
+            ("127.0.0.1".to_owned(), "127.0.0.1:8384".to_owned()),
+            (
+                "[::ffff:127.0.0.1]:9000".to_owned(),
+                "127.0.0.1:9000".to_owned(),
+            ),
+        ] {
+            assert!(mesmo_ponto(&um, &outro), "{um} × {outro}");
+        }
+        for (um, outro) in [
+            (format!("{padrao}:9000"), padrao.to_owned()),
+            ("127.0.0.1:9000".to_owned(), "127.0.0.2:9000".to_owned()),
+            ("tem espaço".to_owned(), "tem espaço".to_owned()),
+            (String::new(), String::new()),
+        ] {
+            assert!(!mesmo_ponto(&um, &outro), "{um} × {outro}");
+        }
+    }
+
+    #[test]
+    fn um_convite_que_nao_se_le_ou_de_outro_servidor_nao_da_link_curto() {
+        assert_eq!(
+            link_curto_de("não é convite", FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL)),
+            Err(SemLinkCurto::ConviteInvalido)
+        );
+        let outro = "ab".repeat(32);
+        assert_eq!(
+            link_curto_de(&convite(&outro), FP, Some(PONTO_LOCAL), Some(PONTO_LOCAL)),
+            Err(SemLinkCurto::OutroServidor)
+        );
+        // Um convite sem `fp=` não é deste servidor, nem de nenhum.
+        assert_eq!(
+            link_curto_de(
+                "seele://198.51.100.7:8383",
+                FP,
+                Some(PONTO_LOCAL),
+                Some(PONTO_LOCAL)
+            ),
+            Err(SemLinkCurto::OutroServidor)
+        );
+    }
+
+    /// Pela hospedagem de verdade: o código é o da impressão do convite, a sala
+    /// pessoal não tem código de servidor nem link curto, e um servidor sem
+    /// degrau 4 não tem link curto (o completo continua valendo).
+    #[tokio::test]
+    async fn a_hospedagem_da_o_codigo_e_recusa_o_link_curto_sem_registro() {
+        // Sem degrau 4, e com a trava: ver `crate::ambiente_de_teste`.
+        let _ambiente = crate::ambiente_de_teste::AmbienteDoEncontro::sem_degrau_4();
+        let guardado = Hospedagem::iniciar(0, Location::Memory, "Casa", None, |_| Ok(()))
+            .await
+            .expect("o guardado");
+        let convite = guardado.convite();
+        let codigo = guardado
+            .codigo_do_servidor()
+            .expect("um guardado tem código");
+        assert!(codigo.confere_impressao_hex(guardado.impressao_digital()));
+        assert_eq!(
+            guardado.link_curto(&convite),
+            Err(SemLinkCurto::ForaDoPontoPadrao),
+            "sem degrau 4 o servidor não está em ponto nenhum, e o link curto não o acharia"
+        );
+        assert!(
+            guardado.link_do_navegador(&convite).is_ok(),
+            "o link completo deixou de valer onde o curto não vale"
+        );
+        assert_eq!(
+            guardado.link_curto("não é convite"),
+            Err(SemLinkCurto::ConviteInvalido)
+        );
+        assert_eq!(
+            guardado.link_curto(&self::convite(&"ab".repeat(32))),
+            Err(SemLinkCurto::OutroServidor)
+        );
+        guardado.encerrar().await;
+
+        let sala = Hospedagem::iniciar_sala(0, &[3; 32], "dona", None)
+            .await
+            .expect("a sala");
+        assert_eq!(sala.codigo_do_servidor(), None);
+        assert_eq!(
+            sala.link_curto(&sala.convite()),
+            Err(SemLinkCurto::SalaPessoal)
+        );
+        sala.encerrar().await;
+    }
+
+    /// **Pela hospedagem de verdade, registrada num ponto local, o link curto
+    /// sai**, e o de produção não: o servidor está registrado no ponto local, e
+    /// a página de `seele.sh` pergunta ao de produção. É o mesmo servidor
+    /// visto pelas duas perguntas, e só o ponto esperado muda
+    /// ([`Hospedagem::link_curto_esperando`]).
+    ///
+    /// # Quando este teste pula
+    ///
+    /// Como os de `seele-conformance/tests/quarto_pelo_link.rs`: o degrau 4 de
+    /// um servidor guardado só é tentado numa máquina sem IPv4 global
+    /// (`alcance.rs`, `tem_ipv4_global`). Se o convite não leva bilhete **e** a
+    /// escada não guardou recusa nenhuma, o degrau nem foi tentado, e o teste
+    /// escreve `PULADO` no stderr em vez de fingir que mediu. Uma recusa
+    /// guardada, com o ponto local no ar, é **falha**.
+    #[tokio::test]
+    async fn registrada_num_ponto_local_a_hospedagem_da_o_link_curto_esperando_por_ele() {
+        let (_ponto, onde, _caderno) = crate::alcance::encontro::testes::ponto_de_teste(None).await;
+        let ambiente = crate::ambiente_de_teste::AmbienteDoEncontro::guardar();
+        ambiente.pedir(&onde.to_string());
+        let guardado = Hospedagem::iniciar(0, Location::Memory, "Casa", None, |_| Ok(()))
+            .await
+            .expect("o guardado");
+        let convite = guardado.convite();
+        if seele_proto::uri::analisar(&convite)
+            .expect("o convite se lê")
+            .bilhete
+            .is_none()
+        {
+            let recusa = guardado
+                .alcance()
+                .and_then(crate::alcance::Alcance::encontro_recusado)
+                .map(str::to_owned);
+            guardado.encerrar().await;
+            assert!(
+                recusa.is_none(),
+                "o degrau 4 foi tentado com o ponto local no ar e não deu: {recusa:?}"
+            );
+            eprintln!(
+                "PULADO: o degrau 4 não foi tentado nesta máquina (IPv4 global), e não há \
+                 registro para o link curto medir"
+            );
+            return;
+        }
+
+        let link = guardado
+            .link_curto_esperando(&convite, &onde.to_string())
+            .expect("registrado no ponto esperado, o link curto sai");
+        let lido = link_curto_do_texto(&link, ORIGEM_DO_NAVEGADOR)
+            .expect("é link curto")
+            .expect("e se abre");
+        assert_eq!(Some(lido.codigo), guardado.codigo_do_servidor());
+        assert!(lido
+            .codigo
+            .confere_impressao_hex(guardado.impressao_digital()));
+        assert_eq!(
+            guardado.link_curto(&convite),
+            Err(SemLinkCurto::ForaDoPontoPadrao),
+            "registrado num ponto local, o servidor ganhou um link curto que a página de \
+             produção não acharia"
+        );
+        guardado.encerrar().await;
     }
 }

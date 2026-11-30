@@ -14,9 +14,12 @@
 //!   dito: o `CHAMA` de [`seele_proto::encontro::pedido_do_sinal`]. A resposta é
 //!   `200` com uma das quatro linhas de
 //!   [`seele_proto::encontro::RespostaDoSinal`], que chega depois do `ATENDE`
-//!   ou no fim de [`crate::enc3::PRAZO_DA_CHAMADA`]. **O `AQUI` de uma sala
-//!   pessoal leva a impressão DTLS que ela disse no `ATENDE`** (ADR 0068), como
-//!   um terceiro campo: o navegador precisa dela antes de fechar o DTLS;
+//!   ou no fim de [`crate::enc3::PRAZO_DA_CHAMADA`]. **O `AQUI` leva a
+//!   impressão DTLS que o anfitrião disse no `ATENDE`**, como um terceiro
+//!   campo: a sala pessoal a diz (ADR 0068), e o servidor guardado também
+//!   (ADR 0069). O navegador precisa dela antes de fechar o DTLS, e quem
+//!   chegou só com o código de um servidor a confere contra ele. Um anfitrião
+//!   que não a diz ganha a linha de dois campos de sempre;
 //! - `OPTIONS /sinal/1`, a pergunta prévia do CORS, que o navegador só faz se
 //!   a página mandar um cabeçalho que não é «simples» (ela não manda);
 //! - o resto ouve `404`, `405`, `400` ou `413`, sem corpo útil.

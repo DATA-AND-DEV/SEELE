@@ -1,0 +1,10 @@
+{
+  "gerado_por": "seele-proto CodigoDoServidor::da_impressao",
+  "vetores": [
+    { "nome": "zeros", "impressao": "0000000000000000000000000000000000000000000000000000000000000000", "codigo": "00000-00000-00000-00000", "aviso": "0000000000000000", "escuta": "0000000000000000e", "servidor": "0000000000000000s" },
+    { "nome": "ff", "impressao": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "codigo": "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZK", "aviso": "ffffffffffffffff", "escuta": "ffffffffffffffffe", "servidor": "ffffffffffffffffs" },
+    { "nome": "uns", "impressao": "0101010101010101010101010101010101010101010101010101010101010101", "codigo": "040G2-08104-0G208-1040A", "aviso": "0101010101010101", "escuta": "0101010101010101e", "servidor": "0101010101010101s" },
+    { "nome": "contagem", "impressao": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "codigo": "000G4-0R40M-30E20-9185Y", "aviso": "0001020304050607", "escuta": "0001020304050607e", "servidor": "0001020304050607s" },
+    { "nome": "exemplo", "impressao": "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9", "codigo": "7JYFP-0GJV9-SRZ2E-1AVFY", "aviso": "3cbcfb0212da738f", "escuta": "3cbcfb0212da738fe", "servidor": "3cbcfb0212da738fs" }
+  ]
+}

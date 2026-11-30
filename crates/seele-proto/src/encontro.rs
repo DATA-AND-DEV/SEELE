@@ -391,8 +391,9 @@ impl std::fmt::Display for Marca {
 /// Com os campos públicos, quem estivesse fora deste módulo montava
 /// `Marcas { escuta: aviso.clone(), … }` sem passar por [`Marcas::do_servidor`],
 /// e a escuta com a marca do aviso é exatamente o eco que vira furo contra si
-/// mesmo. O único jeito de ter `Marcas` é [`Marcas::do_servidor`], e o que se
-/// lê delas sai por [`Marcas::aviso`], [`Marcas::escuta`] e
+/// mesmo. O único jeito de ter `Marcas` é [`Marcas::do_servidor`] (ou as
+/// duas derivações irmãs dela: [`Marcas::do_codigo_do_servidor`], que dá as
+/// mesmas, e [`Marcas::da_sala`]), e o que se lê delas sai por [`Marcas::aviso`], [`Marcas::escuta`] e
 /// [`Marcas::servidor`].
 ///
 /// O exemplo abaixo é o guarda disto: ele **não pode compilar**, e o teste de
@@ -483,6 +484,30 @@ impl Marcas {
             escuta: Marca::nova(&format!("{prefixo}e"))?,
             servidor: Marca::nova(&format!("{prefixo}s"))?,
         })
+    }
+
+    /// As marcas de um servidor guardado, tiradas do **código** dele (ADR
+    /// 0069): as mesmas de [`Self::do_servidor`] com a impressão inteira.
+    ///
+    /// O código é a impressão truncada nos 95 primeiros bits, e os 64 de cima
+    /// são os dezesseis caracteres hexadecimais do aviso. Quem tem só o código
+    /// pergunta ao quarto pelas marcas com que o servidor sempre se registrou,
+    /// sem verbo novo. Em minúsculas, como o servidor escreve a impressão: o
+    /// ponto compara a marca byte a byte. O teste
+    /// `as_marcas_do_codigo_sao_as_da_impressao_inteira` (em
+    /// `codigo_do_servidor`) confere as duas derivações uma contra a outra.
+    ///
+    /// Não falha: dezesseis caracteres hexadecimais e uma letra cabem em
+    /// [`LIMITE_DA_MARCA`], e nenhum começa com o `p` das salas
+    /// ([`e_marca_de_sala`]).
+    #[must_use]
+    pub fn do_codigo_do_servidor(codigo: &crate::codigo_do_servidor::CodigoDoServidor) -> Self {
+        let aviso = codigo.prefixo_das_marcas();
+        Self {
+            escuta: Marca(format!("{aviso}e")),
+            servidor: Marca(format!("{aviso}s")),
+            aviso: Marca(aviso),
+        }
     }
 
     /// As marcas da sala pessoal de quem tem este código (spec de 23/09/2026,
@@ -1291,13 +1316,29 @@ fn ler_dicas(texto: &str) -> Option<Vec<SocketAddr>> {
 //   datagrama ([`ROTULO_DA_IMPRESSAO`]). Toda leitura deste fio, desde o ENC/1,
 //   pára na primeira quebra de linha: um ponto de antes da 1.0 lê o `ATENDE` de
 //   sempre e ignora o resto, e um ponto novo aceita o `ATENDE` sem a segunda
-//   linha (um anfitrião de antes da 1.0, ou um servidor guardado);
-// - o ponto a repassa **só** no `AQUI` do sinal, como um terceiro campo, e só
-//   para uma marca de sala. O `AQUI` do ENC/3 não muda.
+//   linha (um anfitrião que não a diz);
+// - o ponto a repassa **só** no `AQUI` do sinal, como um terceiro campo. O
+//   `AQUI` do ENC/3 não muda.
 //
 // **É pista, e não prova.** Quem autentica a sala é a apresentação `0x03`: a
 // chave Ed25519 dela assina a impressão do DTLS daquela conexão, e quem liga
 // confere a assinatura e o código antes do `Hello`.
+//
+// # A impressão do servidor guardado (ADR 0069)
+//
+// Desde o código de um servidor, o servidor guardado também diz a impressão
+// no `ATENDE`, pela mesma segunda linha: a do certificado longo dele, os 32
+// bytes do `fp=` (que é a mesma `a=fingerprint`, ADR 0063). E o ponto a
+// repassa no `AQUI` do sinal **para qualquer marca**, e não mais só para as de
+// sala. O fio não muda: a segunda linha e o terceiro campo já existiam.
+//
+// É o que deixa entrar quem tem só o código: ele não tem o `fp=`, acha o
+// servidor pelas marcas que o código dá
+// ([`crate::codigo_do_servidor::CodigoDoServidor::marcas`]) e recebe do ponto
+// a impressão inteira. **Continua pista**: quem liga confere os 95 bits dela
+// contra o código ([`crate::codigo_do_servidor::CodigoDoServidor::confere_impressao`])
+// e escreve a impressão inteira como a do DTLS, que recusa outro certificado.
+// O ponto não decide em quem se confia.
 
 /// O que todo datagrama do ENC/3 começa dizendo.
 pub const MAGIA3: &str = "SEELE-ENC/3";
@@ -1421,10 +1462,12 @@ pub struct Atende {
     /// As dicas de rede local do anfitrião ([`serve_de_dica`]).
     pub dicas: Vec<SocketAddr>,
     /// A impressão (SHA-256 do DER) do certificado DTLS com que este anfitrião
-    /// atende, quando ele a diz: a sala pessoal, cujo DTLS é efêmero. Vai numa
-    /// segunda linha do datagrama ([`ROTULO_DA_IMPRESSAO`]), que um ponto de
-    /// antes da 1.0 não lê. `None` num servidor guardado (a impressão dele é a
-    /// do convite) e num anfitrião de antes da 1.0.
+    /// atende, quando ele a diz: a sala pessoal, cujo DTLS é efêmero (ADR
+    /// 0068), e o servidor guardado, cuja impressão é a do convite e é o que
+    /// quem tem só o código não tem (ADR 0069). Vai numa segunda linha do
+    /// datagrama ([`ROTULO_DA_IMPRESSAO`]), que um ponto de antes da 1.0 não
+    /// lê. `None` num anfitrião que não a diz (os de antes da 1.0, e o servidor
+    /// guardado de antes do ADR 0069).
     pub impressao: Option<[u8; 32]>,
 }
 
@@ -1768,10 +1811,13 @@ pub enum RespostaDoSinal {
         endereco: SocketAddr,
         /// As dicas de rede local.
         dicas: Vec<SocketAddr>,
-        /// A impressão DTLS que a sala pessoal disse no `ATENDE`
+        /// A impressão DTLS que o anfitrião disse no `ATENDE`
         /// ([`Atende::impressao`]): um terceiro campo da linha, que só existe
-        /// para uma marca de sala. **Pista, e não prova** (ADR 0068): quem
-        /// autentica é a apresentação `0x03`.
+        /// quando ele a disse — a sala pessoal (ADR 0068) e o servidor guardado
+        /// (ADR 0069). **Pista, e não prova**: na sala, quem autentica é a
+        /// apresentação `0x03`; no servidor, quem liga confere a impressão
+        /// contra o código, ou contra o `fp=`, e o DTLS recusa outro
+        /// certificado.
         impressao: Option<[u8; 32]>,
     },
     /// Ninguém mora nas marcas do convite neste ponto.
@@ -3151,26 +3197,39 @@ mod enc3 {
     }
 
     /// O maior `ATENDE` possível, com a impressão, cabe no datagrama: se não
-    /// coubesse, o `encher2` cortaria a segunda linha calado.
+    /// coubesse, o `encher2` cortaria a segunda linha calado. Com a maior
+    /// marca que o fio aceita, que é maior que a de qualquer anfitrião, e com
+    /// as duas marcas de escuta que existem de fato: a de uma sala (ADR 0068)
+    /// e a de um servidor guardado, que também diz a impressão desde o ADR
+    /// 0069.
     #[test]
     fn o_maior_atende_com_a_impressao_cabe() {
-        let maior = Atende {
-            escuta: marca(&"p".repeat(LIMITE_DA_MARCA)),
-            id: [0xFF; BYTES_DO_ID],
-            endereco: de("[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535"),
-            dicas: vec![
-                de("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:fffe]:65535"),
-                de("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535"),
-            ],
-            impressao: Some([0xFF; 32]),
-        };
-        let datagrama = atende(&maior);
-        assert_eq!(datagrama.len(), TAMANHO3);
-        assert_eq!(
-            analisar3(&datagrama),
-            Some(Pedido3::Atende(maior)),
-            "o maior ATENDE com a impressão não coube inteiro no datagrama"
-        );
+        let da_sala = Marcas::da_sala(&crate::codigo::Codigo::da_chave(&[0xFF; 32]));
+        let do_servidor = Marcas::do_servidor(&"f".repeat(64)).unwrap();
+        for escuta in [
+            marca(&"p".repeat(LIMITE_DA_MARCA)),
+            marca(&"f".repeat(LIMITE_DA_MARCA)),
+            da_sala.escuta().clone(),
+            do_servidor.escuta().clone(),
+        ] {
+            let maior = Atende {
+                escuta: escuta.clone(),
+                id: [0xFF; BYTES_DO_ID],
+                endereco: de("[ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535"),
+                dicas: vec![
+                    de("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:fffe]:65535"),
+                    de("[fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]:65535"),
+                ],
+                impressao: Some([0xFF; 32]),
+            };
+            let datagrama = atende(&maior);
+            assert_eq!(datagrama.len(), TAMANHO3);
+            assert_eq!(
+                analisar3(&datagrama),
+                Some(Pedido3::Atende(maior)),
+                "o maior ATENDE com a impressão, na escuta {escuta}, não coube inteiro no datagrama"
+            );
+        }
     }
 
     /// O `AQUI` do sinal com a impressão é a linha de sempre e mais um campo; e

@@ -345,6 +345,21 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
         "sala".to_owned(),
         uri::link_da_sala(&seele_proto::codigo::Codigo::da_chave(&[0; 32])).into_bytes(),
     );
+    // O link curto do ADR 0069, na origem dos testes: o código de um servidor,
+    // com o token, a sala e a versão no fragmento.
+    convites.insert(
+        "link_curto".to_owned(),
+        uri::LinkCurto::novo(
+            seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(IMPRESSAO)
+                .expect("a impressão é um SHA-256 em hexadecimal"),
+        )
+        .com_token("7K4MNPQRSTVWXYZ23456")
+        .com_voice_room(2)
+        .com_versao("2.0")
+        .no_navegador(ORIGEM_DOS_TESTES, "/")
+        .expect("o token é do alfabeto")
+        .into_bytes(),
+    );
     todas.insert("uri", convites);
 
     let marcas = Marcas::do_servidor(IMPRESSAO).expect("a impressão forma marcas");
@@ -749,9 +764,13 @@ fn toda_semente_e_uma_entrada_que_o_alvo_aceita() {
         assert!(
             uri::analisar(texto).is_ok()
                 || uri::analisar_no_navegador(texto, ORIGEM_DOS_TESTES).is_ok()
-                || matches!(uri::codigo_do_link(texto), Some(Ok(_))),
-            "a semente uri/{nome} não é um convite, um link do navegador nem um link \
-             da sala que se leia: {texto}"
+                || matches!(uri::codigo_do_link(texto), Some(Ok(_)))
+                || matches!(
+                    uri::link_curto_do_texto(texto, ORIGEM_DOS_TESTES),
+                    Some(Ok(_))
+                ),
+            "a semente uri/{nome} não é um convite, um link do navegador, um link da \
+             sala nem um link curto que se leia: {texto}"
         );
     }
     for (nome, bytes) in do_alvo(&todas, "datagrama_do_encontro") {

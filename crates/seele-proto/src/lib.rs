@@ -27,6 +27,7 @@ pub mod attachment;
 pub mod cargos;
 pub mod chamada;
 pub mod codigo;
+pub mod codigo_do_servidor;
 pub mod control;
 pub mod degraus;
 pub mod encontro;
