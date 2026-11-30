@@ -1,5 +1,6 @@
 //! **Os degraus da tela e da câmera**: as três resoluções, as quatro cadências,
-//! o teto de banda padrão e as contas puras sobre eles, num lugar só.
+//! o teto de banda padrão, a régua de bits por quadro e as contas puras sobre
+//! eles (a cadência que um teto paga), num lugar só.
 //!
 //! Nada daqui cruza o fio. Mora neste crate porque é o único que os dois
 //! lados que codificam podem ver (`xtask/src/check_deps.rs`): o
@@ -42,6 +43,113 @@ pub const CODEC_H264_DA_CASCA: &str = "avc1.42E028";
 /// rosto, e não um texto a ler; acima disso o custo é de banda, e quem paga é
 /// a voz da sala.
 pub const TETO_DA_CAMERA: (u32, u32) = (720, 30);
+
+/// **Quantos bits um quadro de cada degrau precisa para não sair borrado**, na
+/// ordem de [`DEGRAUS`]: 540p, 720p, 1080p.
+///
+/// **0,10 bit por pixel**, que é onde a borda de uma fonte para de virar
+/// bloco, vezes os pixels do degrau, arredondado **para cima** (207 000 num
+/// quadro de 1080p seriam 0,0998 bpp, e um piso que o próprio piso não alcança
+/// não guarda nada):
+///
+/// ```text
+/// 1080p  2 073 600 px × 0,10 = 207 360 → 208 000
+///  720p    921 600 px × 0,10 =  92 160 →  93 000
+///  540p    518 400 px × 0,10 =  51 840 →  52 000
+/// ```
+///
+/// De onde o 0,10 vem, e por que não é o que o OpenH264 gastou na prova, está
+/// em `seele_core::tela::bits_por_quadro`, que lê esta tabela. Mora aqui
+/// porque a página (`seele_web::tela`) precisa da mesma régua para escolher a
+/// cadência que o teto paga, e antes ela não a tinha: mandava 60 quadros de
+/// 720p num teto de 1,2 Mbps, uns 0,022 bit por pixel.
+pub const BITS_POR_QUADRO: [u32; 3] = [52_000, 93_000, 208_000];
+
+/// A cadência contra a qual um orçamento de referência é medido: **30, o
+/// padrão do §5**. Uma frase sobre bits por pixel só vira banda depois de
+/// alguém dizer a quantos quadros, e é este número que diz. O
+/// `seele_core::tela::CADENCIA_DE_REFERENCIA` é este.
+pub const CADENCIA_DE_REFERENCIA: u32 = 30;
+
+/// Os bits por quadro de um degrau, pelo índice de [`DEGRAUS`] (o de
+/// [`indice_do_degrau`]). Um índice além do último é o último, como na
+/// escolha «para baixo» do desktop (`seele_video::codec::Resolucao::ate`).
+#[must_use]
+pub const fn bits_por_quadro(indice_do_degrau: usize) -> u32 {
+    let [p540, p720, p1080] = BITS_POR_QUADRO;
+    match indice_do_degrau {
+        0 => p540,
+        1 => p720,
+        _ => p1080,
+    }
+}
+
+/// **Os bits por quadro de um quadro destas medidas**: 0,10 bit por pixel,
+/// arredondado para cima ao milhar, a mesma regra de [`BITS_POR_QUADRO`] — nas
+/// medidas de um degrau dá exatamente o número dele.
+///
+/// Existe para quem codifica menos pixels que o degrau: uma janela de 800×600
+/// com 720p escolhidos sai em 800×600 (nunca se amplia), e cobrar dela os bits
+/// de 720p daria 0,19 bit por pixel e um teto padrão maior do que a imagem
+/// precisa. A página cobra pelo que de fato sai (`seele_web::tela::codificacao`).
+#[must_use]
+pub fn bits_por_quadro_das_medidas(largura: u32, altura: u32) -> u32 {
+    let pixels = u64::from(largura) * u64::from(altura);
+    u32::try_from(pixels.div_ceil(10).div_ceil(1_000) * 1_000).unwrap_or(u32::MAX)
+}
+
+/// **O preço de um quadro quando o que se protege é o movimento**: três
+/// quartos do de nitidez.
+///
+/// Não é preferência: abaixo de um certo orçamento por quadro o codificador do
+/// sistema para de respeitar o teto (medido no VideoToolbox: de 0,010 a 0,048
+/// bit por pixel ele entregou 118% a 157% do teto; de 0,077 para cima, 91% a
+/// 92%), e um teto furado congestiona o fluxo e atrasa a voz. Três quartos de
+/// 0,10 é o ponto medido limpo. O porquê inteiro está em
+/// `seele_core::tela::cadencia_para`, que chama esta.
+#[must_use]
+pub const fn bits_por_quadro_em_movimento(bits_por_quadro: u32) -> u32 {
+    bits_por_quadro / 4 * 3
+}
+
+/// **O orçamento de referência de um degrau**, em bits por segundo: os bits
+/// por quadro dele a [`CADENCIA_DE_REFERENCIA`] quadros. 540p 1,56 Mbps, 720p
+/// 2,79 Mbps, 1080p 6,24 Mbps.
+///
+/// É exatamente o limiar a partir do qual o desktop diz que o teto compra o
+/// degrau (`seele_core::tela::TETO_ESTIMADO_PARA_720P_BPS` e o de 1080p), e por
+/// isso é um produto e não um número escrito: dois arredondamentos feitos em
+/// separado já tinham quebrado a invariante «nos limiares, a cadência cheia
+/// cabe» uma vez.
+#[must_use]
+pub const fn orcamento_de_referencia(indice_do_degrau: usize) -> u32 {
+    bits_por_quadro(indice_do_degrau) * CADENCIA_DE_REFERENCIA
+}
+
+/// **A maior cadência de [`CADENCIAS`] que um teto paga**, a este preço por
+/// quadro, e nunca acima da escolha — a metade «o quadro cede» do §2: a
+/// resolução segura, e o que o teto não paga sai em quadros, e não em nitidez.
+///
+/// A escolha é teto, como tudo no §5, e cai no degrau de baixo pela regra de
+/// [`cadencia_ate`]: quem escolheu 8 quadros continua em 8 numa fibra. Abaixo
+/// do menor degrau não há cadência a escolher, e o menor é o menor: quem manda
+/// parar é outro (o piso de banda), e não esta conta. Um preço zero não limita
+/// nada.
+///
+/// É a conta do `seele_core::tela::cadencia_para` (que passa o preço de
+/// nitidez ou o de [`bits_por_quadro_em_movimento`]) e a da página
+/// (`seele_web::tela::codificacao`).
+#[must_use]
+pub fn cadencia_que_cabe(teto_bps: u32, bits_por_quadro: u32, escolha_hz: u32) -> u32 {
+    let cabe = teto_bps.checked_div(bits_por_quadro).unwrap_or(u32::MAX);
+    let maior = CADENCIAS
+        .iter()
+        .rev()
+        .find(|hz| **hz <= cabe)
+        .copied()
+        .unwrap_or(CADENCIAS[0]);
+    maior.min(cadencia_ate(escolha_hz))
+}
 
 /// O degrau de [`DEGRAUS`] que uma altura máxima escolhida dá, pelo índice.
 ///
@@ -151,6 +259,87 @@ mod testes {
         assert_eq!(TETO_DA_CAMERA, (720, 30));
         assert_eq!(medidas_para((960, 540), 2560, 1600), (910, 568));
         assert_eq!(medidas_para((1280, 720), 800, 600), (1108, 830));
+    }
+
+    /// **A régua do quadro e o orçamento, à mão.** Os mesmos números que o
+    /// desktop usava desde a calibração de 0,10 bit por pixel; mudar um deles
+    /// muda o app e a página juntos, e quem segura é este teste.
+    #[test]
+    fn a_regua_do_quadro_e_o_orcamento_sao_os_de_antes() {
+        assert_eq!(BITS_POR_QUADRO, [52_000, 93_000, 208_000]);
+        assert_eq!(CADENCIA_DE_REFERENCIA, 30);
+        assert_eq!(bits_por_quadro(0), 52_000);
+        assert_eq!(bits_por_quadro(1), 93_000);
+        assert_eq!(bits_por_quadro(2), 208_000);
+        assert_eq!(bits_por_quadro(9), 208_000, "além do último é o último");
+        assert_eq!(bits_por_quadro_em_movimento(93_000), 69_750);
+        assert_eq!(bits_por_quadro_em_movimento(208_000), 156_000);
+        assert_eq!(orcamento_de_referencia(0), 1_560_000);
+        assert_eq!(orcamento_de_referencia(1), 2_790_000);
+        assert_eq!(orcamento_de_referencia(2), 6_240_000);
+        // Pelas medidas: nas do degrau, o número do degrau; abaixo, menos.
+        for (indice, (largura, altura)) in DEGRAUS.iter().enumerate() {
+            assert_eq!(
+                bits_por_quadro_das_medidas(*largura, *altura),
+                bits_por_quadro(indice)
+            );
+        }
+        assert_eq!(bits_por_quadro_das_medidas(800, 600), 48_000);
+        assert_eq!(bits_por_quadro_das_medidas(1190, 772), 92_000);
+        assert_eq!(bits_por_quadro_das_medidas(0, 0), 0);
+    }
+
+    /// **Cada régua passa o piso de 0,10 bit por pixel no próprio degrau**: o
+    /// arredondamento é para cima.
+    #[test]
+    fn cada_regua_alcanca_o_piso_de_nitidez() {
+        for (indice, (largura, altura)) in DEGRAUS.iter().enumerate() {
+            let pixels = u64::from(*largura) * u64::from(*altura);
+            assert!(
+                u64::from(bits_por_quadro(indice)) * 10 >= pixels,
+                "o degrau {largura}×{altura} ficou abaixo de 0,10 bit por pixel"
+            );
+        }
+    }
+
+    #[test]
+    fn a_cadencia_que_cabe_e_a_maior_que_o_teto_paga_e_nunca_passa_da_escolha() {
+        // O defeito da página: 720p a 60 quadros em 1,2 Mbps. O teto paga 12
+        // quadros de 93 000 bits, e o degrau de baixo é 8.
+        assert_eq!(cadencia_que_cabe(1_200_000, 93_000, 60), 8);
+        // No orçamento de referência, a cadência de referência cabe inteira.
+        for indice in 0..DEGRAUS.len() {
+            assert_eq!(
+                cadencia_que_cabe(orcamento_de_referencia(indice), bits_por_quadro(indice), 60),
+                30
+            );
+            assert_eq!(
+                cadencia_que_cabe(
+                    orcamento_de_referencia(indice) - 1,
+                    bits_por_quadro(indice),
+                    60
+                ),
+                15,
+                "um bit abaixo do limiar ainda pagou 30 quadros"
+            );
+        }
+        assert_eq!(cadencia_que_cabe(8_000_000, 93_000, 60), 60);
+        assert_eq!(
+            cadencia_que_cabe(8_000_000, 93_000, 15),
+            15,
+            "passou da escolha"
+        );
+        assert_eq!(
+            cadencia_que_cabe(8_000_000, 93_000, 25),
+            15,
+            "a escolha não caiu para baixo"
+        );
+        assert_eq!(
+            cadencia_que_cabe(100_000, 208_000, 60),
+            8,
+            "abaixo do menor é o menor"
+        );
+        assert_eq!(cadencia_que_cabe(1, 0, 30), 30, "um preço zero limitou");
     }
 
     #[test]

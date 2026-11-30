@@ -909,6 +909,31 @@ pub extern "C" fn tela_quadro(tipo: u32, tamanho: u32) -> u32 {
     }
 }
 
+/// **Um passo do recuo da tela que sobe** ([`crate::tela::recuo_pela_fronteira`]):
+/// o JSON `{ degraus, estado, agora_ms, fila_ms }` na entrada, e 0 com
+/// `{ estado, quadros, banda_bps, mudou }` na saída, ou 1 para um pedido fora
+/// do formato. A decisão é toda daqui; a página só mede a fila e aplica.
+///
+/// Exportada depois do resto: uma página com um `.wasm` antigo em cache não a
+/// encontra, e fica sem recuo, como era.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn tela_recuo(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let pedido = unsafe { entrada(ptr, len) };
+    let pedido: serde_json::Value = match serde_json::from_slice(pedido) {
+        Ok(pedido) => pedido,
+        Err(e) => return erro(&ErroDaPonte::Json(e.to_string())),
+    };
+    match crate::tela::recuo_pela_fronteira(&pedido) {
+        Some(resposta) => dizer(resposta.to_string().into_bytes(), 0),
+        None => dizer(br#"{"erro":"recuo"}"#.to_vec(), 1),
+    }
+}
+
 // ------------------------------------------- os fluxos que o servidor abre
 
 fn dizer_os_passos_do_fluxo(passos: &[crate::fluxos::Passo]) -> u32 {

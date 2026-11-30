@@ -100,7 +100,7 @@ use std::process::ExitCode;
 /// As bancadas, por nome e não por um laço sobre a pasta: um rascunho guardado
 /// em `bancada/` não pode passar a reprovar os três lugares que a chamam, e as
 /// de navegador moram na mesma pasta.
-const BANCADAS: [&str; 22] = [
+const BANCADAS: [&str; 23] = [
     "chamada-web-configuracao.cjs",
     "ciclo-captura-web.cjs",
     "ciclo-do-executor.cjs",
@@ -127,6 +127,9 @@ const BANCADAS: [&str; 22] = [
     // O fecho de um "b": a página não fecha o canal que o anfitrião fecha (o
     // `caiu` do caso 14 da `sessao-no-navegador`, CI de 12/11).
     "rtc-fecho-do-b.cjs",
+    // O orçamento e o recuo da tela da página: o `VideoEncoder` configurado
+    // com o que o `.wasm` devolve, e o recuo aplicado no mesmo codificador.
+    "recuo-da-tela.cjs",
 ];
 
 fn raiz() -> PathBuf {

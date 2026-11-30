@@ -675,7 +675,10 @@ fn a_codificacao_da_camera_e_a_mesma_no_aplicativo_e_no_navegador() {
             let do_aplicativo =
                 serde_json::to_value(seele_ffi::codificacao_da_camera(largura, altura, pedidos))
                     .unwrap();
-            let do_navegador = seele_web::tela::codificacao(
+            // A câmera da página sai por `codificacao_como_pedida` (o
+            // `codificacao_da_tela` com a fonte `camera`, em `comandos.rs`): a
+            // régua e o recuo da tela não a alcançam.
+            let do_navegador = seele_web::tela::codificacao_como_pedida(
                 &seele_web::tela::limites_da_camera(&pedidos),
                 largura,
                 altura,

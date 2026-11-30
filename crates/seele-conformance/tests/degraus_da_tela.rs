@@ -29,7 +29,10 @@ fn os_enums_do_desktop_dizem_a_tabela_unica() {
     let cadencias: Vec<u32> = Cadencia::TODAS.iter().map(|c| c.hz()).collect();
     assert_eq!(degraus::CADENCIAS.to_vec(), cadencias);
     assert_eq!(seele_core::TETO_DA_PROVA_BPS, degraus::TETO_DA_PROVA_BPS);
-    assert_eq!(seele_web::tela::TETO_PADRAO_BPS, degraus::TETO_DA_PROVA_BPS);
+    assert_eq!(
+        seele_web::tela::PISO_DE_BANDA_BPS,
+        degraus::TETO_DA_PROVA_BPS
+    );
     assert_eq!(
         seele_ffi::CODEC_DA_CAMERA,
         seele_web::tela::CODEC_DO_NAVEGADOR

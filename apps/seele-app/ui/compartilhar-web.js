@@ -27,6 +27,18 @@
 // quadro de verdade sair do codificador, num prazo (`sondarATela`). O som da
 // tela sai só quando a captura entrega 48 kHz (o Opus do produto); em outra
 // taxa, a imagem segue e o console diz por quê.
+//
+// # A cadência e a banda são as que o `.wasm` paga, e descem com a fila
+//
+// A cadência que vai ao `VideoEncoder` não é a pedida: é a maior que o teto
+// paga com os bits por quadro do degrau (`seele_web::tela::codificacao`, a
+// régua do desktop em `seele_proto::degraus`), e o teto sem escolha sobe com o
+// degrau (720p: 2,79 Mbps, em vez dos 1,2 Mbps fixos de antes, que davam
+// 60 quadros borrados). O vídeo vai por um canal confiável (ADR 0066), e banda
+// de menos ali é atraso que cresce, e não perda: a página mede a idade da
+// escrita mais velha na fila do fluxo e o `.wasm` decide (`tela_recuo`) se a
+// tela desce um degrau da escada (primeiro a cadência, depois a banda, nunca
+// abaixo de 1,2 Mbps a 8 quadros) ou volta a subir. A câmera não recua.
 
 /** O prazo para a sonda tirar um quadro do codificador. */
 const PRAZO_DA_SONDA_MS = 3_000;
@@ -36,6 +48,44 @@ const FILA_DA_TELA = 8;
 
 /** O quadro de som da tela: 20 ms, o do produto. */
 const QUADRO_DO_SOM_DA_TELA_US = 20_000;
+
+/**
+ * De quanto em quanto tempo a imagem mede a fila e pergunta ao recuo: a cada
+ * quadro que chega, no máximo isto, e por um relógio próprio quando não chega
+ * quadro nenhum (a tela parada, ou a escrita presa).
+ */
+const VOLTA_DO_RECUO_MS = 200;
+
+/** Quantas respostas ruins seguidas do recuo antes de desligá-lo. */
+const FALHAS_DO_RECUO = 3;
+
+/** O relógio da página, em milissegundos. */
+function agoraMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+}
+
+/**
+ * **Um passo do recuo da tela** (`seele_web::tela::passo_do_recuo`, pelo
+ * `tela_recuo` do `.wasm`): `{ degraus, estado, agora_ms, fila_ms }` →
+ * `{ estado, quadros, banda_bps, mudou }`. A decisão é do `.wasm`; daqui sai só
+ * a medida. `null` quando o `.wasm` não tem o export (um `.wasm` antigo em
+ * cache: a tela fica como abriu, como era antes do recuo) ou recusou o pedido.
+ */
+function decidirORecuo(wasm, pedido) {
+  if (typeof wasm?.tela_recuo !== "function" || typeof wasm.alocar !== "function") return null;
+  const bytes = new TextEncoder().encode(JSON.stringify(pedido));
+  const ptr = wasm.alocar(bytes.length);
+  let codigo;
+  try {
+    new Uint8Array(wasm.memory.buffer).set(bytes, ptr);
+    codigo = wasm.tela_recuo(ptr, bytes.length);
+  } finally {
+    wasm.liberar(ptr, bytes.length);
+  }
+  if (codigo !== 0) return null;
+  const saida = new Uint8Array(wasm.memory.buffer, wasm.saida_ptr(), wasm.saida_len()).slice();
+  return JSON.parse(new TextDecoder().decode(saida));
+}
 
 let sondaDaTela = null;
 let sondaDoCodificador = null;
@@ -268,12 +318,8 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     const fonte = estaVez.camera ? "camera" : ajustes.displaySurface === "window" ? "window" : "monitor";
     // Uma câmera é movimento: o navegador cede a nitidez antes do quadro.
     if (estaVez.camera && "contentHint" in trilha) trilha.contentHint = "motion";
-    const medidas = pedir("codificacao_da_tela", {
-      limites: estaVez.limites,
-      fonte,
-      largura: ajustes.width ?? 0,
-      altura: ajustes.height ?? 0,
-    });
+    const pedidoDaCodificacao = { fonte, largura: ajustes.width ?? 0, altura: ajustes.height ?? 0 };
+    const medidas = pedir("codificacao_da_tela", { limites: estaVez.limites, ...pedidoDaCodificacao });
     const abertura = pedir("abertura_da_tela", {
       tela: estaVez.tela,
       fonte,
@@ -285,7 +331,18 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
       escritor.close().catch(() => {});
       return;
     }
-    const fluxo = { escritor, escrita: Promise.resolve(), naFila: 0, chave: true, medidas, codificadores: [], leitores: [] };
+    // `pendentes` guarda quando cada escrita entrou na fila, na ordem: a idade
+    // da mais velha é o atraso que o canal confiável acumula (ADR 0066), e é
+    // o que o recuo lê. `quadros` é a cadência de agora, que o recuo muda.
+    // `descartou` diz que, desde a última medida, um quadro foi jogado fora
+    // com a fila no teto (`FILA_DA_TELA`): o recuo o conta como fila cheia,
+    // porque o descarte segura a idade abaixo do limiar dele. `base` é o que a
+    // codificação deu, para `ajustar` saber se algo mudou.
+    const fluxo = {
+      escritor, escrita: Promise.resolve(), naFila: 0, pendentes: [], descartou: false, chave: true, medidas,
+      pedidoDaCodificacao, quadros: medidas.quadros, base: baseDe(medidas), recuo: recuoDe(estaVez, medidas),
+      relogioDoRecuo: null, codificadores: [], leitores: [],
+    };
     estaVez.fluxo = fluxo;
     escrever(fluxo, new Uint8Array(abertura));
     emitir({ ScreenOpened: { screen: estaVez.tela, width: medidas.largura, height: medidas.altura, source: fonte } });
@@ -302,6 +359,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     };
     fluxo.recuperacoesVideo = 0;
     criarCodificadorDaImagem(estaVez, fluxo);
+    armarORecuo(fluxo);
     lerAImagem(estaVez, trilha).catch(falha => {
       console.warn("tela: falha ao ler a imagem:", falha);
       if (viva === estaVez && estaVez.fluxo === fluxo) parar(fraseDaTransmissaoQueParou(estaVez, "ler"));
@@ -313,10 +371,115 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     else if (som && !temSomDaTelaParaCodificar()) som.stop();
   }
 
+  /**
+   * **O recuo da tela**, quando há: a escada que o `.wasm` mandou com a
+   * codificação, e o estado da máquina. Sem recuo, `null`, e a tela fica como
+   * abriu: a câmera (que não muda), a chamada pessoal e um `.wasm` antigo, que
+   * não mandam escada, ou um `.wasm` sem o `tela_recuo`.
+   */
+  function recuoDe(estaVez, medidas) {
+    const degraus = medidas?.recuo?.degraus;
+    if (estaVez.camera || !Array.isArray(degraus) || degraus.length < 2 || typeof wasm?.tela_recuo !== "function") return null;
+    return { degraus, estado: null, visto: -Infinity, falhas: 0, desfazer: null };
+  }
+
+  /** O que a codificação deu, na forma que `ajustar` compara. */
+  function baseDe(medidas) {
+    return JSON.stringify([medidas?.quadros, medidas?.banda_bps, medidas?.recuo?.degraus ?? null]);
+  }
+
+  /**
+   * O relógio do recuo: a fila é medida também quando não chega quadro (a
+   * tela parada não entrega quadro nenhum, e uma escrita presa não deixa o
+   * laço da imagem andar). Só lê a fila; para quando o fluxo deixa de ser o
+   * do ar, quando o recuo desliga, e em todo fim (`desligarORecuo`).
+   */
+  function armarORecuo(fluxo) {
+    if (!fluxo.recuo || fluxo.relogioDoRecuo !== null || typeof setInterval !== "function") return;
+    fluxo.relogioDoRecuo = setInterval(() => {
+      if (viva?.fluxo !== fluxo || !fluxo.recuo) desligarORecuo(fluxo);
+      else recuar(fluxo, fluxo.codificadorVideo);
+    }, VOLTA_DO_RECUO_MS);
+  }
+
+  /** Desliga o recuo deste fluxo e o relógio dele; `motivo` vai ao console. */
+  function desligarORecuo(fluxo, motivo = null) {
+    if (fluxo.relogioDoRecuo !== null) clearInterval(fluxo.relogioDoRecuo);
+    fluxo.relogioDoRecuo = null;
+    if (motivo && fluxo.recuo) console.warn(`tela: o recuo desligou (${motivo}); a tela fica como está`);
+    fluxo.recuo = null;
+  }
+
+  /**
+   * **Mede a fila e aplica o que o recuo decidiu.** A medida é a idade da
+   * escrita mais velha que ainda espera, e se houve descarte por fila cheia; a
+   * decisão (descer um degrau com a fila cheia, subir com folga, a histerese, o
+   * teto e o piso) é do `.wasm`. Uma troca muda a cadência na hora e
+   * reconfigura o mesmo codificador com a banda e a cadência do degrau: o
+   * fluxo, a abertura e as medidas ficam.
+   *
+   * **Sem quadro-chave forçado depois do `configure`, de propósito.** O recuo
+   * desce com a fila cheia, e uma chave ali é o quadro mais caro no pior
+   * momento. Um codificador que só troca a taxa continua a mesma sequência; um
+   * que reinicia por dentro (há codec de hardware que reinicia) começa por uma
+   * chave sozinho, porque um codificador novo não tem referência para um
+   * quadro comum. Os dois casos decodificam do outro lado.
+   *
+   * Um `configure` que lança, ou que erra depois (`recuperarCodificadorDaImagem`
+   * com uma troca ainda não confirmada por um quadro), volta à configuração de
+   * antes e desliga o recuo: a tela segue no degrau em que estava.
+   */
+  function recuar(fluxo, codificador) {
+    const recuo = fluxo.recuo;
+    if (!recuo) return;
+    const agora = agoraMs();
+    if (agora - recuo.visto < VOLTA_DO_RECUO_MS) return;
+    recuo.visto = agora;
+    const fila = fluxo.pendentes.length > 0 ? Math.max(0, agora - fluxo.pendentes[0]) : 0;
+    let decisao = null;
+    try {
+      decisao = decidirORecuo(wasm, {
+        degraus: recuo.degraus, estado: recuo.estado, agora_ms: agora, fila_ms: fila, descartou: fluxo.descartou,
+      });
+    } catch (falha) {
+      console.warn("tela: o recuo não respondeu:", falha);
+    }
+    const valida = decisao && Number(decisao.quadros) > 0 && Number(decisao.banda_bps) > 0;
+    if (!valida) {
+      // Uma resposta torta é contada; três seguidas desligam o recuo.
+      recuo.falhas += 1;
+      console.warn(`tela: o recuo respondeu fora do formato (${recuo.falhas} de ${FALHAS_DO_RECUO})`);
+      if (recuo.falhas >= FALHAS_DO_RECUO) desligarORecuo(fluxo, "respostas fora do formato");
+      return;
+    }
+    recuo.falhas = 0;
+    fluxo.descartou = false;
+    const antes = { estado: recuo.estado, quadros: fluxo.quadros, configuracao: fluxo.configuracaoVideo };
+    recuo.estado = decisao.estado;
+    if (!decisao.mudou) return;
+    fluxo.quadros = decisao.quadros;
+    fluxo.configuracaoVideo = { ...fluxo.configuracaoVideo, bitrate: decisao.banda_bps, framerate: decisao.quadros };
+    if (codificador?.state !== "configured") return;
+    try {
+      codificador.configure(fluxo.configuracaoVideo);
+      recuo.desfazer = { ...antes, desde: null };
+    } catch (falha) {
+      fluxo.quadros = antes.quadros;
+      fluxo.configuracaoVideo = antes.configuracao;
+      recuo.estado = antes.estado;
+      console.warn("tela: o codificador recusou a troca do recuo:", falha);
+      desligarORecuo(fluxo, "o codificador recusou a troca");
+    }
+  }
+
   function criarCodificadorDaImagem(estaVez, fluxo) {
     const codificador = new VideoEncoder({
       output: pedaco => {
-        if (fluxo.codificadorVideo === codificador) quadro(estaVez, pedaco.type === "key" ? 1 : 0, bytesDoPedaco(pedaco));
+        if (fluxo.codificadorVideo !== codificador) return;
+        // Um quadro codificado depois da troca do recuo saiu: a troca vale.
+        const desfazer = fluxo.recuo?.desfazer;
+        if (desfazer && desfazer.desde !== null && pedaco.timestamp >= desfazer.desde) fluxo.recuo.desfazer = null;
+        quadro(estaVez, pedaco.type === "key" ? 1 : 0, bytesDoPedaco(pedaco));
       },
       error: falha => recuperarCodificadorDaImagem(estaVez, fluxo, codificador, falha),
     });
@@ -330,6 +493,19 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     if (viva !== estaVez || estaVez.fluxo !== fluxo || fluxo.codificadorVideo !== codificador) return;
     if (codificador.state !== "closed") codificador.close();
     fluxo.codificadores = fluxo.codificadores.filter(item => item !== codificador);
+    // A troca do recuo que ainda não saiu em quadro nenhum é a suspeita: a
+    // configuração de antes volta, o recuo desliga, e o codec é refeito com ela.
+    const desfazer = fluxo.recuo?.desfazer;
+    if (desfazer) {
+      fluxo.quadros = desfazer.quadros;
+      fluxo.configuracaoVideo = desfazer.configuracao;
+      console.warn("tela: o codificador errou depois da troca do recuo:", falha);
+      desligarORecuo(fluxo, "o codificador errou depois da troca");
+      if (fluxo.recuperacoesVideo++ < 2) {
+        try { criarCodificadorDaImagem(estaVez, fluxo); return; }
+        catch (erro) { console.warn("tela: não foi possível recuperar o codificador:", erro); }
+      }
+    }
     // O navegador pode recolher recursos do codec. Reutilizar um encoder
     // fechado deixa a UI no ar, mas sem imagem. A captura e o fluxo seguem;
     // apenas o codec é substituído, com chave, por no máximo duas tentativas.
@@ -343,6 +519,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
 
   function escrever(fluxo, bytes) {
     fluxo.naFila += 1;
+    fluxo.pendentes.push(agoraMs());
     fluxo.escrita = fluxo.escrita
       .then(() => fluxo.escritor.write(bytes))
       .catch((falha) => {
@@ -352,6 +529,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
       })
       .finally(() => {
         fluxo.naFila -= 1;
+        fluxo.pendentes.shift();
       });
   }
 
@@ -369,17 +547,16 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     if (tipo !== 2 && !estaVez.camera) emitir({ ScreenFrame: { screen: estaVez.tela, key: tipo === 1, data: base64DosBytes(bytes) } });
   }
 
-  /** A imagem da captura, na cadência e nas medidas do degrau. */
+  /** A imagem da captura, nas medidas do degrau e na cadência de agora (a do recuo). */
   async function lerAImagem(estaVez, trilha) {
     const fluxo = estaVez.fluxo;
-    const { largura, altura, quadros } = fluxo.medidas;
+    const { largura, altura } = fluxo.medidas;
     const leitor = typeof MediaStreamTrackProcessor === "function"
       ? new MediaStreamTrackProcessor({ track: trilha }).readable.getReader()
       : leitorDeVideoSemProcessador(trilha);
     fluxo.leitores.push(leitor);
     const tela = new OffscreenCanvas(largura, altura);
     const contexto = tela.getContext("2d");
-    const intervaloUs = 1_000_000 / quadros;
     let ultimo = -Infinity;
     for (;;) {
       let lido;
@@ -398,10 +575,15 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
       const original = lido.value;
       const codificador = fluxo.codificadorVideo;
       const agora = original.timestamp;
-      // A cadência pedida, e a fila de escrita: um quadro que não cabe agora
+      recuar(fluxo, codificador);
+      const intervaloUs = 1_000_000 / fluxo.quadros;
+      // A cadência de agora, e a fila de escrita: um quadro que não cabe agora
       // é descartado, e o próximo sai como chave.
       if (agora - ultimo < intervaloUs || fluxo.naFila > FILA_DA_TELA || codificador.encodeQueueSize > 2) {
-        if (fluxo.naFila > FILA_DA_TELA) fluxo.chave = true;
+        if (fluxo.naFila > FILA_DA_TELA) {
+          fluxo.chave = true;
+          fluxo.descartou = true;
+        }
         original.close();
         continue;
       }
@@ -418,6 +600,9 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
       const quadroNovo = new VideoFrame(tela, { timestamp: agora });
       try {
         codificador.encode(quadroNovo, { keyFrame: fluxo.chave });
+        // O primeiro quadro depois da troca do recuo: quando ele sair, a
+        // troca vale (`criarCodificadorDaImagem`).
+        if (fluxo.recuo?.desfazer && fluxo.recuo.desfazer.desde === null) fluxo.recuo.desfazer.desde = agora;
         fluxo.chave = false;
       } catch (falha) {
         recuperarCodificadorDaImagem(estaVez, fluxo, codificador, falha);
@@ -483,6 +668,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     if (!estaVez) return;
     const fluxo = estaVez.fluxo;
     if (fluxo) {
+      desligarORecuo(fluxo);
       for (const leitor of fluxo.leitores) leitor.cancel().catch(() => {});
       for (const codificador of fluxo.codificadores) {
         if (codificador.state !== "closed") codificador.close();
@@ -523,6 +709,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     const mudouAMedida = antes.altura_maxima !== limites.altura_maxima || antes.quadros_maximos !== limites.quadros_maximos;
     if (mudouAMedida) {
       const estaVez = viva;
+      desligarORecuo(fluxo);
       for (const leitor of fluxo.leitores) leitor.cancel().catch(() => {});
       for (const codificador of fluxo.codificadores) if (codificador.state !== "closed") codificador.close();
       fluxo.escrita.finally(() => fluxo.escritor.close().catch(() => {}));
@@ -534,6 +721,27 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
       return;
     }
     const imagem = fluxo.codificadores.find((codificador) => codificador instanceof VideoEncoder);
+    // A tela que abriu com o orçamento do `.wasm` (a que traz a escada do
+    // recuo) refaz a conta com os limites novos (a banda, a prioridade): a
+    // cadência é a que a banda paga. **Só uma conta diferente mexe**: os mesmos
+    // números reenviados não reconfiguram, não pedem chave e não devolvem a
+    // tela ao topo da escada, que numa rede ruim jogaria fora a memória do
+    // recuo. Uma conta nova reconfigura, com chave (é a pessoa que mudou), e o
+    // recuo recomeça na escada nova. As medidas não mudam, e o fluxo fica.
+    if (imagem && imagem.state === "configured" && fluxo.medidas?.recuo) {
+      const medidas = pedir("codificacao_da_tela", { limites, ...fluxo.pedidoDaCodificacao });
+      const base = baseDe(medidas);
+      if (base === fluxo.base || !(Number(medidas?.quadros) > 0 && Number(medidas?.banda_bps) > 0)) return;
+      fluxo.base = base;
+      fluxo.quadros = medidas.quadros;
+      desligarORecuo(fluxo);
+      fluxo.recuo = recuoDe(viva, medidas);
+      fluxo.configuracaoVideo = { ...fluxo.configuracaoVideo, bitrate: medidas.banda_bps, framerate: medidas.quadros };
+      imagem.configure(fluxo.configuracaoVideo);
+      fluxo.chave = true;
+      armarORecuo(fluxo);
+      return;
+    }
     if (imagem && imagem.state === "configured" && limites.banda_bps) {
       fluxo.configuracaoVideo = { ...fluxo.configuracaoVideo, bitrate: limites.banda_bps };
       imagem.configure(fluxo.configuracaoVideo);

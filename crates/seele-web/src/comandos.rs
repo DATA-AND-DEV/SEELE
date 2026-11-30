@@ -984,17 +984,19 @@ fn atender_na_sessao(
         }
         "codificacao_da_tela" => {
             let limites = a.limites("limites")?;
-            // Uma câmera tem o teto dela, peça a página o que pedir.
-            let limites = if a.fonte("fonte")? == seele_proto::screen::ScreenSource::Camera {
-                crate::tela::limites_da_camera(&limites)
+            let (largura, altura) = (a.u32("largura")?, a.u32("altura")?);
+            // Uma câmera tem o teto dela, peça a página o que pedir, e fica
+            // com a codificação de antes (a cadência e a banda como pedidas):
+            // a régua da tela não a alcança, à espera de decisão do dono.
+            if a.fonte("fonte")? == seele_proto::screen::ScreenSource::Camera {
+                Ok(crate::tela::codificacao_como_pedida(
+                    &crate::tela::limites_da_camera(&limites),
+                    largura,
+                    altura,
+                ))
             } else {
-                limites
-            };
-            Ok(crate::tela::codificacao(
-                &limites,
-                a.u32("largura")?,
-                a.u32("altura")?,
-            ))
+                Ok(crate::tela::codificacao(&limites, largura, altura))
+            }
         }
         "abertura_da_tela" => {
             let lado = |nome: &str| -> Result<u16, Value> { a.u16(nome) };
@@ -2759,6 +2761,46 @@ mod tests {
             ),
             Some(Err(_))
         ));
+    }
+
+    /// **A tela pede o orçamento coerente, e a câmera fica com o de antes**,
+    /// pelo mesmo verbo: o pedido padrão da casca (720p, 60 quadros, sem banda)
+    /// sai a 30 quadros em 2,79 Mbps com a escada do recuo; a câmera, a 30 em
+    /// 1,2 Mbps e sem escada — a página não recua a câmera.
+    #[test]
+    fn a_tela_sai_com_o_orcamento_coerente_e_a_camera_como_antes() {
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let mut ligacao = dentro();
+        let limites = json!({ "banda_bps": null, "altura_maxima": 720, "quadros_maximos": 60 });
+        let tela = atender(
+            &mut ligacao,
+            &mut chaves,
+            "codificacao_da_tela",
+            json!({ "limites": limites, "fonte": "monitor", "largura": 1920, "altura": 1080 }),
+        );
+        assert_eq!(
+            (&tela.resposta["quadros"], &tela.resposta["banda_bps"]),
+            (&json!(30), &json!(2_790_000)),
+            "{}",
+            tela.resposta
+        );
+        assert!(tela.resposta["recuo"]["degraus"].is_array());
+        let camera = atender(
+            &mut ligacao,
+            &mut chaves,
+            "codificacao_da_tela",
+            json!({ "limites": limites, "fonte": "camera", "largura": 1920, "altura": 1080 }),
+        );
+        assert_eq!(
+            (&camera.resposta["quadros"], &camera.resposta["banda_bps"]),
+            (&json!(30), &json!(1_200_000)),
+            "{}",
+            camera.resposta
+        );
+        assert!(
+            camera.resposta.get("recuo").is_none(),
+            "a câmera ganhou recuo"
+        );
     }
 
     /// **Nenhum verbo do protocolo 13 sai para um servidor 12**, e o erro
