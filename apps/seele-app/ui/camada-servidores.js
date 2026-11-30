@@ -435,11 +435,56 @@ function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, li
   // Esta leitura morava aqui, e era a **única** porta que a fazia: quem
   // hospedava não passava por ela e conectava sem nome. Ela desceu para o
   // `conectar`, que é por onde toda conexão passa.
+  // **Quem liga entra na chamada direto depois do atendimento** (pedido do
+  // dono), e no navegador o áudio só abre dentro de um gesto: é este clique de
+  // LIGAR que o abre, antes de qualquer espera (`abrirOAudioDaLigacaoNoGesto`,
+  // em `ponte-web.js`). A entrada na sala, depois, o reaproveita; se ele não
+  // abriu, a vista diz por quê e oferece o ENTRAR NA SALA. No app, nada: o
+  // áudio nativo não pede gesto. A ligação que não abre sessão solta o que
+  // abriu; a que abre o entrega à sessão dela, que o solta se acabar fora da
+  // sala.
+  const audio = ligar && typeof abrirOAudioDaLigacaoNoGesto === "function" ? abrirOAudioDaLigacaoNoGesto(alvo) : null;
+  // **Só o LIGAR (e o ATENDER) pedem a entrada sozinha na sala**: a ligação
+  // aberta por uma linha da lista, ou pela trilha, não. Ver
+  // `armarAEntradaSozinha`, em `camada-sessoes.js`.
+  const armada = ligar && typeof armarAEntradaSozinha === "function" ? armarAEntradaSozinha(alvo) : null;
+  const antes = typeof vistaDaJanela === "object" ? vistaDaJanela.sessao : null;
+  if (audio) avisarDoMicrofoneDaLigacao(audio);
   // Numa ligação, o nome de quem é chamado vai junto: é dele que saem o
   // CHAMANDO e as frases de quem liga (tarefa 28 da F7).
-  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null).catch((falha) =>
-    console.warn("conectar:", falha),
-  );
+  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null)
+    .catch((falha) => console.warn("conectar:", falha))
+    .finally(() => {
+      if (audio) {
+        avisarDoMicrofoneDaLigacao(null);
+        soltarOAudioDaLigacao(audio);
+      }
+      // Sem sessão nova na vista, a tentativa não abriu nada: o pedido cai.
+      if (armada && (typeof vistaDaJanela !== "object" || vistaDaJanela.sessao === antes)) desarmarAEntradaSozinha(armada);
+    });
+}
+
+/**
+ * **A pessoa sabe que o microfone abre no LIGAR** (na página): na tela
+ * CHAMANDO, uma linha diz que o navegador pede o microfone agora e que ele só
+ * é usado depois que atenderem. Se o navegador negar ali mesmo, a linha diz
+ * na hora o que fazer, em vez de a pessoa só descobrir depois do atendimento.
+ * `null` apaga a linha.
+ */
+let pedidoDoMicrofoneAvisado = null;
+function avisarDoMicrofoneDaLigacao(audio) {
+  const linha = $("boot-ligacao-microfone");
+  if (!linha) return;
+  const pedido = audio?.pedido ?? null;
+  pedidoDoMicrofoneAvisado = pedido;
+  linha.hidden = pedido === null;
+  linha.textContent = pedido === null ? "" : FRASES_DAS_SESSOES.microfoneNoLigar.pedido;
+  if (pedido === null) return;
+  // Só a linha deste LIGAR: a de um LIGAR mais novo não é reescrita pela recusa de um velho.
+  pedido.catch((falha) => {
+    if (pedidoDoMicrofoneAvisado !== pedido || falha?.etapaDaVoz !== "microfone") return;
+    linha.textContent = FRASES_DAS_SESSOES.microfoneNoLigar.negado;
+  });
 }
 
 // --------------------------------------------------------------------------

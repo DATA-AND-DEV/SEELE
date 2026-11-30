@@ -23921,25 +23921,52 @@ fn a_vista_da_ligacao_pessoal_vem_do_metadado_e_nao_do_nome() {
     rodar_node(
         "a vista pessoal",
         r##"
-const montar = (sentado) => {
-  const m = mundo({ snapshot: { voice_rooms: [{ id: 1, occupied_by_us: sentado }] }, enter_voice_room: null });
+// `entrada`: o que o `enter_voice_room` faz (o padrão senta a pessoa na sala).
+// `outras`: as outras sessões abertas, como `sessoes()` as dá (uma numa sala
+// de voz é `na_sala_de_voz`).
+const montar = (sentado, entrada, outras = []) => {
+  const quadro = { voice_rooms: [{ id: 1, occupied_by_us: sentado }] };
+  const m = mundo({
+    snapshot: () => JSON.parse(JSON.stringify(quadro)),
+    enter_voice_room: entrada ?? (() => { quadro.voice_rooms[0].occupied_by_us = true; return null; }),
+    sessoes: () => outras,
+  });
+  m.quadro = quadro;
   carregar(m, "frases.js");
   Object.assign(m.ctx, {
     abrirChamada: async () => { m.chamadas.push({ cmd: "abrirChamada" }); },
     fecharChamada: () => { m.chamadas.push({ cmd: "fecharChamada" }); },
-    mostrarOQueFicaForaDaGrade: () => { m.chamadas.push({ cmd: "painelDeFora" }); },
+    // O painel de fora de verdade (`desenharForaDaSala`), contado.
+    mostrarOQueFicaForaDaGrade: () => { m.chamadas.push({ cmd: "painelDeFora" }); m.ctx.desenharForaDaSala(); },
     fecharOChat: () => { m.chamadas.push({ cmd: "fecharOChat" }); },
+    clearTimeout,
+    // Os relógios do produto (o vencimento do pedido, 15 s) não seguram o node.
+    setTimeout: (f, ms) => { const r = setTimeout(f, ms); r.unref?.(); return r; },
+    // A ponte da página: a abertura do LIGAR de cada ligação, solta por sessão.
+    soltarOAudioDaLigacaoDaSessao: (sessao) => { m.chamadas.push({ cmd: "soltarOAudio", args: sessao }); },
   });
   vm.runInContext(`
     let sessoesNaTela = null;
     let vistaPessoalAberta = null;
     let aberturasDaVistaPessoal = 0;
+    let leiturasDoFora = 0;
+    let epocaDaVista = 0;
+    // A vista da janela acompanha a pessoal, como na troca pela trilha.
+    const vistaDaJanela = { get sessao() { return vistaPessoalAberta; }, geracao: 1 };
+    let entradaArmada = null;
+    const PRAZO_DA_ARMADA_MS = 5 * 60 * 1000;
+    let PRAZO_DO_PEDIDO_MS = 15 * 1000;
+    let prazoDaEntradaSozinhaMs = 12 * 1000;
+    let entradaSozinha = null;
+    let falhaDaEntradaSozinha = null;
     const variasSessoes = () => Array.isArray(sessoesNaTela);
     const nomeDaSessao = (s) => (s?.nome ?? "").trim() || s?.endereco || "servidor sem nome";
-    ${funcao("camada-sessoes.js", "vistaDaSessao")}
-    ${funcao("camada-sessoes.js", "desenharAVistaPessoal")}
-    ${funcao("camada-sessoes.js", "desenharACabecaDaLigacao")}
-    ${funcao("camada-sessoes.js", "abrirAVistaPessoal")}
+    const aoMudarUmaSessao = () => {};
+    ${["vistaDaSessao", "desenharAVistaPessoal", "desenharACabecaDaLigacao", "abrirAVistaPessoal", "desenharForaDaSala",
+      "entrarNaSalaDaLigacao", "armarAEntradaSozinha", "desarmarAEntradaSozinha", "entradaEstaArmada", "gastarAEntradaArmada",
+      "soltarOAudioDoLigarDe", "largarOPedidoDeEntrar", "pedidoDeEntrarValendo", "marcarAEntradaSozinha",
+      "avisarQueNaoEntrouSozinho", "outraSalaDeVoz", "fraseDaFalhaDaSala", "fraseDaEntradaSozinha", "entrarSozinhoNaSala"]
+      .map((nome) => funcao("camada-sessoes.js", nome)).join("\n")}
   `, m.ctx);
   return m;
 };
@@ -23968,16 +23995,575 @@ vm.runInContext("desenharAVistaPessoal()", m.ctx);
 confere("voltar ao servidor não fechou a grade da ligação", so(m, "fecharChamada").length === 1);
 confere("a vista de servidor ficou pessoal", m.$("tela-sessao").dataset.vista === "servidor" && m.$("sessao-ligacao").hidden === true);
 
-// A ligação recém-conectada, FORA da sala: o painel de fora, e a grade NÃO abre,
-// nada entra sozinho.
+// Uma ligação FORA da sala SEM o pedido da entrada (a pessoa saiu da sala, ou
+// volta a ela pela trilha): o painel de fora, e a grade NÃO abre, nada entra
+// sozinho. Só a ligação que acabou de conectar entra (os casos de baixo).
 const fora = montar(false);
-vm.runInContext(`sessoesNaTela = [
-  { carimbo: { sessao: 2 }, nome: "Ana", endereco: "@K9", na_vista: true, ligacao: "K9P2-CSM7-NBFR-AYQ3" }]`, fora.ctx);
+const ANA = `sessoesNaTela = [
+  { carimbo: { sessao: 2 }, nome: "Ana", endereco: "@K9", na_vista: true, ligacao: "K9P2-CSM7-NBFR-AYQ3" }]`;
+vm.runInContext(ANA, fora.ctx);
 vm.runInContext("desenharAVistaPessoal()", fora.ctx);
 await tick();
 confere("fora da sala não mostrou o painel de fora", so(fora, "painelDeFora").length === 1);
 confere("fora da sala abriu a grade vazia", so(fora, "abrirChamada").length === 0);
 confere("fora da sala entrou sozinha", so(fora, "enter_voice_room").length === 0);
+
+// (i) **Quem LIGOU entra direto depois do atendimento** (pedido do dono): a
+// entrada pede (`marcarAEntradaSozinha`, do `inserirPlug`) antes de a vista
+// abrir; a vista entra na sala de voz da ligação, SEM clique, e abre a grade.
+const ligou = montar(false);
+vm.runInContext(ANA, ligou.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", ligou.ctx);
+vm.runInContext("desenharAVistaPessoal()", ligou.ctx);
+await tick();
+const entrou = so(ligou, "enter_voice_room");
+confere("(i) quem ligou não entrou na sala sozinho: " + JSON.stringify(ligou.chamadas), entrou.length === 1 && entrou[0].args.voiceRoom === 1);
+confere("(i) quem ligou entrou e a grade não abriu", so(ligou, "abrirChamada").length === 1);
+confere("(i) a entrada que deu certo deixou uma falha", vm.runInContext("falhaDaEntradaSozinha", ligou.ctx) === null);
+confere("(i) o pedido não foi gasto", vm.runInContext("entradaSozinha", ligou.ctx) === null);
+
+// (ii) **Quem ATENDEU entra direto e vê a chamada**, também quando a vista já
+// tinha aberto com o painel de fora (a corrida que deixava o painel na tela).
+const atendeu = montar(false);
+vm.runInContext(`sessoesNaTela = [
+  { carimbo: { sessao: 5 }, nome: "Beto", endereco: "127.0.0.1:9000", na_vista: true, onde: "Pessoal", ligacao: null }]`, atendeu.ctx);
+vm.runInContext("desenharAVistaPessoal()", atendeu.ctx);
+await tick();
+confere("(ii) a vista de quem atendeu não abriu no painel de fora", so(atendeu, "abrirChamada").length === 0 && so(atendeu, "painelDeFora").length === 1);
+vm.runInContext("marcarAEntradaSozinha(5)", atendeu.ctx);
+await tick();
+confere("(ii) quem atendeu não entrou na sala sozinho", so(atendeu, "enter_voice_room").length === 1);
+confere("(ii) quem atendeu entrou e a grade não abriu", so(atendeu, "abrirChamada").length === 1);
+
+// (iii) **A falha da entrada sozinha aparece**: o painel de fora, com o ENTRAR
+// NA SALA e a frase do porquê — nada sumido num aviso do console.
+const recusada = montar(false, () => Promise.reject("NotConnected"));
+vm.runInContext(ANA, recusada.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", recusada.ctx);
+vm.runInContext("desenharAVistaPessoal()", recusada.ctx);
+await tick();
+const erro = recusada.$("ligacao-fora-erro");
+confere("(iii) a falha abriu a grade", so(recusada, "abrirChamada").length === 0);
+confere("(iii) a falha não ofereceu o ENTRAR NA SALA", recusada.$("ligacao-entrar").hidden === false);
+confere("(iii) a falha não disse por quê: " + erro.textContent, erro.hidden === false
+  && /^Não deu para entrar na chamada sozinho\. SEM CONEXÃO\. Toque em ENTRAR NA SALA para tentar de novo\.$/.test(erro.textContent));
+// E o navegador que negou o microfone do clique de LIGAR: nem tenta entrar, e diz.
+const semMicrofone = montar(false);
+semMicrofone.ctx.conferirOAudioDaLigacao = async () => "microfone";
+vm.runInContext(ANA, semMicrofone.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", semMicrofone.ctx);
+vm.runInContext("desenharAVistaPessoal()", semMicrofone.ctx);
+await tick();
+confere("(iii) sem microfone, entrou mesmo assim", so(semMicrofone, "enter_voice_room").length === 0 && so(semMicrofone, "abrirChamada").length === 0);
+confere("(iii) sem microfone, o painel não disse o porquê", semMicrofone.$("ligacao-fora-erro").hidden === false
+  && /não liberou o microfone/.test(semMicrofone.$("ligacao-fora-erro").textContent)
+  && semMicrofone.$("ligacao-entrar").hidden === false);
+
+// (iv) **Quem SAI da sala não é reposto sozinho**: depois da entrada sozinha, a
+// saída (o painel redesenhado) e a volta à mesma ligação pela trilha não
+// pedem a sala de novo. Sair foi escolha da pessoa.
+ligou.quadro.voice_rooms[0].occupied_by_us = false;
+vm.runInContext("desenharForaDaSala()", ligou.ctx);
+await tick();
+vm.runInContext(`sessoesNaTela[0].na_vista = false;`, ligou.ctx);
+vm.runInContext("desenharAVistaPessoal()", ligou.ctx);
+vm.runInContext(ANA, ligou.ctx);
+vm.runInContext("desenharAVistaPessoal()", ligou.ctx);
+await tick();
+confere("(iv) quem saiu da sala foi reposto nela sozinho", so(ligou, "enter_voice_room").length === 1);
+confere("(iv) quem saiu não ficou com o ENTRAR", ligou.$("ligacao-entrar").hidden === false);
+confere("(i) a entrada que deu certo soltou o áudio da sala", so(ligou, "soltarOAudio").length === 0);
+
+// **Toda entrada sozinha que termina fora da sala solta o áudio do LIGAR** (na
+// página; aqui, a ponte de mentira conta). A recusa e o microfone negado, acima:
+confere("(iii) a recusa não soltou o áudio do LIGAR da ligação", so(recusada, "soltarOAudio").some((c) => c.args === 2));
+confere("(iii) o microfone negado não soltou o áudio do LIGAR", so(semMicrofone, "soltarOAudio").some((c) => c.args === 2));
+
+// A ligação sem sala de voz no retrato: a frase em português, e não `SemSalaDaLigacao`.
+const semSala = montar(false);
+semSala.quadro.voice_rooms.length = 0;
+vm.runInContext(ANA, semSala.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", semSala.ctx);
+vm.runInContext("desenharAVistaPessoal()", semSala.ctx);
+await tick();
+const ditoSemSala = semSala.$("ligacao-fora-erro").textContent;
+confere("sem sala, a frase saiu crua: " + ditoSemSala, /Esta ligação está sem sala de voz agora\./.test(ditoSemSala) && !/SemSalaDaLigacao/.test(ditoSemSala));
+
+// (c) **O painel não fica preso em «Entrando…»**: com a entrada em curso, a
+// pessoa vai a outra sessão pela trilha e volta; quando a sala responde, a
+// vista de volta segue a ocupação real e abre a grade.
+let soltarEntrada;
+const ida = montar(false, () => new Promise((pronto) => { soltarEntrada = pronto; }));
+vm.runInContext(ANA, ida.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", ida.ctx);
+vm.runInContext("desenharAVistaPessoal()", ida.ctx);
+await tick();
+confere("(c) a entrada não ficou em curso", typeof soltarEntrada === "function" && /^Entrando na sala/.test(ida.$("ligacao-fora-estado").textContent));
+vm.runInContext("sessoesNaTela[0].na_vista = false; desenharAVistaPessoal();", ida.ctx);
+vm.runInContext(ANA + "; desenharAVistaPessoal();", ida.ctx);
+await tick();
+ida.quadro.voice_rooms[0].occupied_by_us = true;
+soltarEntrada(null);
+await tick(); await tick();
+confere("(c) depois de ir e voltar, a grade não abriu: " + JSON.stringify(ida.chamadas.map((c) => c.cmd)), so(ida, "abrirChamada").length === 1);
+// E a entrada que falha depois de ir e voltar: o painel com o ENTRAR, não «Entrando…».
+let recusarEntrada;
+const ida2 = montar(false, () => new Promise((_, nao) => { recusarEntrada = nao; }));
+vm.runInContext(ANA, ida2.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", ida2.ctx);
+vm.runInContext("desenharAVistaPessoal()", ida2.ctx);
+await tick();
+vm.runInContext("sessoesNaTela[0].na_vista = false; desenharAVistaPessoal();", ida2.ctx);
+vm.runInContext(ANA + "; desenharAVistaPessoal();", ida2.ctx);
+await tick();
+recusarEntrada("NotConnected");
+await tick(); await tick();
+confere("(c) a falha depois de ir e voltar deixou o painel preso: " + ida2.$("ligacao-fora-estado").textContent,
+  !/^Entrando/.test(ida2.$("ligacao-fora-estado").textContent) && ida2.$("ligacao-entrar").hidden === false && ida2.$("ligacao-fora-erro").hidden === false);
+
+// (d) **O prazo**: a sala que não responde vira falha — painel, ENTRAR, frase.
+const lenta = montar(false, () => new Promise(() => {}));
+vm.runInContext("prazoDaEntradaSozinhaMs = 40;" + ANA, lenta.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", lenta.ctx);
+vm.runInContext("desenharAVistaPessoal()", lenta.ctx);
+await tick(); await tick(); await tick(); await tick(); await tick();
+confere("(d) o prazo não virou falha: " + lenta.$("ligacao-fora-erro").textContent, lenta.$("ligacao-fora-erro").hidden === false
+  && /a sala não respondeu a tempo/.test(lenta.$("ligacao-fora-erro").textContent) && lenta.$("ligacao-entrar").hidden === false);
+confere("(d) o prazo abriu a grade", so(lenta, "abrirChamada").length === 0);
+// O prazo esperando o microfone do navegador: a frase dele, o áudio solto, e a
+// entrada NÃO acontece depois, quando o navegador enfim responde.
+let liberarMicrofone;
+const naPergunta = montar(false);
+naPergunta.ctx.conferirOAudioDaLigacao = () => new Promise((pronto) => { liberarMicrofone = pronto; });
+vm.runInContext("prazoDaEntradaSozinhaMs = 40;" + ANA, naPergunta.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", naPergunta.ctx);
+vm.runInContext("desenharAVistaPessoal()", naPergunta.ctx);
+await tick(); await tick(); await tick(); await tick(); await tick();
+confere("(d) o prazo do microfone não foi dito: " + naPergunta.$("ligacao-fora-erro").textContent,
+  /não liberou o microfone a tempo/.test(naPergunta.$("ligacao-fora-erro").textContent) && naPergunta.$("ligacao-entrar").hidden === false);
+confere("(d) o prazo do microfone não soltou o áudio", so(naPergunta, "soltarOAudio").some((c) => c.args === 2));
+liberarMicrofone(null);
+await tick(); await tick();
+confere("(d) depois do prazo, a pessoa entrou mesmo assim", so(naPergunta, "enter_voice_room").length === 0);
+
+// (e) **O pedido vencido não repõe**: a vista da ligação abre depois do prazo
+// do pedido (a pessoa foi a outro lugar e voltou bem depois): nada entra, e o
+// áudio do LIGAR é solto.
+const velho = montar(false);
+vm.runInContext(`sessoesNaTela = [{ carimbo: { sessao: 1 }, nome: "Casa", endereco: "a:1", na_vista: true }]`, velho.ctx);
+vm.runInContext("marcarAEntradaSozinha(2); entradaSozinha.ate = Date.now() - 1;", velho.ctx);
+vm.runInContext(ANA + "; desenharAVistaPessoal();", velho.ctx);
+await tick();
+confere("(e) o pedido vencido entrou sozinho", so(velho, "enter_voice_room").length === 0 && so(velho, "painelDeFora").length === 1);
+confere("(e) o pedido vencido não soltou o áudio do LIGAR", so(velho, "soltarOAudio").some((c) => c.args === 2));
+
+// A entrada que nem começou (a lista das sessões não respondeu duas vezes):
+// a frase fica para o painel da ligação, com o ENTRAR.
+const semConfirmar = montar(false);
+vm.runInContext(ANA, semConfirmar.ctx);
+vm.runInContext("desenharAVistaPessoal()", semConfirmar.ctx);
+await tick();
+vm.runInContext("avisarQueNaoEntrouSozinho(2, FRASES_DAS_SESSOES.naoEntrouSozinho.semConfirmar)", semConfirmar.ctx);
+await tick();
+confere("sem confirmar a ligação, o painel ficou sem frase ou sem botão", semConfirmar.$("ligacao-fora-erro").hidden === false
+  && /não foi possível confirmar/.test(semConfirmar.$("ligacao-fora-erro").textContent) && semConfirmar.$("ligacao-entrar").hidden === false);
+
+// B2 **O pedido que nasce com a pessoa já noutra sessão vence sozinho**: a
+// vista da ligação nunca abre, e mesmo assim o pedido cai no prazo, com o
+// áudio do LIGAR; voltar depois não repõe ninguém.
+const longe = montar(false);
+vm.runInContext(`PRAZO_DO_PEDIDO_MS = 30; sessoesNaTela = [{ carimbo: { sessao: 1 }, nome: "Casa", endereco: "a:1", na_vista: true }]`, longe.ctx);
+vm.runInContext("desenharAVistaPessoal(); marcarAEntradaSozinha(2);", longe.ctx);
+await tick(); await tick(); await tick(); await tick();
+confere("(B2) o pedido nascido fora da vista não venceu sozinho", vm.runInContext("entradaSozinha", longe.ctx) === null);
+confere("(B2) o pedido vencido sozinho não soltou o áudio do LIGAR", so(longe, "soltarOAudio").some((c) => c.args === 2));
+vm.runInContext(ANA + "; desenharAVistaPessoal();", longe.ctx);
+await tick();
+confere("(B2) voltar depois do prazo repôs a pessoa na sala", so(longe, "enter_voice_room").length === 0);
+
+// C1 **Quem está numa sala de voz de outra sessão não é tirado dela**: a
+// ligação atendida não entra sozinha, e o painel diz por quê, com o ENTRAR.
+const falando = montar(false, undefined, [
+  { carimbo: { sessao: 1 }, nome: "Casa do Lago", na_vista: false, na_sala_de_voz: "Sala principal", foco_de_voz: true },
+  { carimbo: { sessao: 2 }, nome: "Ana", na_vista: true, na_sala_de_voz: null, ligacao: "K9P2-CSM7-NBFR-AYQ3" }]);
+vm.runInContext(ANA, falando.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", falando.ctx);
+vm.runInContext("desenharAVistaPessoal()", falando.ctx);
+await tick(); await tick();
+confere("(C1) a ligação tirou a pessoa da sala de outra sessão", so(falando, "enter_voice_room").length === 0 && so(falando, "abrirChamada").length === 0);
+confere("(C1) o painel não disse que ela está em outra sala: " + falando.$("ligacao-fora-erro").textContent,
+  falando.$("ligacao-fora-erro").hidden === false && falando.$("ligacao-entrar").hidden === false
+  && falando.$("ligacao-fora-erro").textContent === "Você está em outra sala de voz (Casa do Lago). Toque em ENTRAR NA SALA para trocar para esta ligação.");
+// A lista que não responde não deixa entrar sem saber.
+const semLista = montar(false, undefined, () => { throw "Caiu"; });
+semLista.ctx.invoke = ((de) => async (c, a) => (c === "sessoes" ? Promise.reject("Caiu") : de(c, a)))(semLista.ctx.invoke);
+vm.runInContext(ANA, semLista.ctx);
+vm.runInContext("marcarAEntradaSozinha(2)", semLista.ctx);
+vm.runInContext("desenharAVistaPessoal()", semLista.ctx);
+await tick(); await tick();
+confere("(C1) sem a lista das sessões, entrou sem saber se havia outra sala", so(semLista, "enter_voice_room").length === 0 && semLista.$("ligacao-entrar").hidden === false);
+
+// C2 **A troca de vista durante a espera do microfone não entra em sala
+// nenhuma** (o `enter_voice_room` iria, carimbado, à sessão da vista nova), e
+// solta o áudio do LIGAR. Pela trilha (a vista pessoal muda), e pela troca em
+// curso (só a época sobe).
+for (const como of ["trilha", "época"]) {
+  let liberar;
+  const trocou = montar(false);
+  trocou.ctx.conferirOAudioDaLigacao = () => new Promise((pronto) => { liberar = pronto; });
+  vm.runInContext(ANA, trocou.ctx);
+  vm.runInContext("marcarAEntradaSozinha(2)", trocou.ctx);
+  vm.runInContext("desenharAVistaPessoal()", trocou.ctx);
+  await tick();
+  if (como === "trilha") vm.runInContext(`sessoesNaTela = [{ carimbo: { sessao: 7 }, nome: "Teo", endereco: "@T", na_vista: true, ligacao: "T" }]; desenharAVistaPessoal();`, trocou.ctx);
+  else vm.runInContext("epocaDaVista += 1", trocou.ctx);
+  liberar(null);
+  await tick(); await tick();
+  confere(`(C2 ${como}) a troca no meio entrou numa sala: ` + JSON.stringify(trocou.chamadas.map((c) => c.cmd)), so(trocou, "enter_voice_room").length === 0);
+  confere(`(C2 ${como}) a troca no meio não soltou o áudio do LIGAR`, so(trocou, "soltarOAudio").some((c) => c.args === 2));
+}
+
+// (g) **Só o gesto arma**: a armada é do alvo discado, vence, e cai.
+const armas = montar(false);
+const js = (c) => vm.runInContext(c, armas.ctx);
+confere("(g) armou sem gesto nenhum", js("entradaEstaArmada('@K9')") === false);
+js("var a1 = armarAEntradaSozinha('@K9')");
+confere("(g) a armada de outro alvo valeu", js("entradaEstaArmada('10.0.0.2:8383')") === false && js("entradaEstaArmada('@K9')") === true);
+js("desarmarAEntradaSozinha(a1)");
+confere("(g) a tentativa que não abriu deixou a armada", js("entradaEstaArmada('@K9')") === false);
+js("var a2 = armarAEntradaSozinha('@K9'); a2.ate = Date.now() - 1;");
+confere("(g) a armada vencida valeu", js("gastarAEntradaArmada('@K9')") === false);
+js("armarAEntradaSozinha('@K9')");
+confere("(g) a armada não foi gasta uma vez só", js("gastarAEntradaArmada('@K9')") === true && js("gastarAEntradaArmada('@K9')") === false);
+"##,
+    );
+}
+
+/// **Só a ligação de um LIGAR ou ATENDER entra direto na sala; o servidor
+/// comum, não** (pedido do dono, e a regra de sempre para o servidor de outra
+/// pessoa). A entrada lê se a sessão que conectou é uma ligação pelo metadado do
+/// Rust (`ligacao`, ou `onde: "Pessoal"`); só o gesto (LIGAR, ATENDER) arma o
+/// pedido, pelo alvo que disca; e o aperto só é pulado com o veredito que o
+/// código conferiu. Tudo por comportamento: as funções reais, com a tela de
+/// mentira.
+#[test]
+fn so_a_ligacao_entra_direto_na_sala_e_o_servidor_comum_nao() {
+    rodar_node(
+        "só a ligação entra direto",
+        r##"
+const SESSOES = [
+  { carimbo: { sessao: 1 }, nome: "Casa", endereco: "10.0.0.2:8383", onde: "Outro", ligacao: null },
+  { carimbo: { sessao: 2 }, nome: "Ana", endereco: "@K9P2-CSM7-NBFR-AYQ3", onde: "Outro", ligacao: "K9P2-CSM7-NBFR-AYQ3" },
+  { carimbo: { sessao: 3 }, nome: "Minha sala", endereco: "127.0.0.1:9000", onde: "Pessoal", ligacao: null },
+  { carimbo: { sessao: 4 }, nome: "Meu servidor", endereco: "127.0.0.1:8383", onde: "Guardado", ligacao: null },
+  { carimbo: { sessao: 5 }, nome: "LIGAÇÃO PESSOAL", endereco: "@K9P2-CSM7-NBFR-AYQ3", onde: "Outro", ligacao: null }];
+const ARMAR = `let entradaArmada = null; const PRAZO_DA_ARMADA_MS = 300000;` +
+  ["armarAEntradaSozinha", "desarmarAEntradaSozinha", "entradaEstaArmada", "gastarAEntradaArmada"].map((n) => funcao("camada-sessoes.js", n)).join("\n");
+const m = mundo({ sessoes: SESSOES });
+vm.runInContext(funcao("camada-sessoes.js", "vistaDaSessao") + funcao("tela-auth.js", "lerALigacaoDaEntrada"), m.ctx);
+const ler = (n) => vm.runInContext(`lerALigacaoDaEntrada(${n})`, m.ctx);
+confere("o servidor comum virou ligação", (await ler(1)) === null);
+confere("o servidor desta máquina virou ligação", (await ler(4)) === null);
+confere("o nome ou o endereço viraram ligação", (await ler(5)) === null);
+confere("a ligação feita daqui não foi lida", (await ler(2))?.sessao === 2);
+confere("a ligação atendida na minha sala não foi lida", (await ler(3))?.sessao === 3);
+confere("uma sessão sem número virou ligação", (await ler(null)) === null);
+// A pergunta que falha não vira «não é ligação» calada: volta marcada, e a
+// entrada diz por quê (`inserirPlug`, `avisarQueNaoEntrouSozinho`).
+const falhou = mundo({ sessoes: () => Promise.reject("Caiu") });
+vm.runInContext(funcao("camada-sessoes.js", "vistaDaSessao") + funcao("tela-auth.js", "lerALigacaoDaEntrada"), falhou.ctx);
+const lidoNaFalha = await vm.runInContext("lerALigacaoDaEntrada(3)", falhou.ctx);
+confere("a pergunta que falhou não ficou marcada", lidoNaFalha?.sessao === 3 && lidoNaFalha?.semLeitura === true);
+
+// (f) **O aperto só é pulado com o veredito conferido, e só para a ligação
+// armada**: `FirstContact` (ninguém confirmou a chave), `InviteDisagrees`,
+// um veredito desconhecido como `PinChanged`, a ligação sem gesto e o servidor
+// comum continuam no aperto, esperando o clique.
+const aperto = (veredito, { ligacao = { sessao: 2 }, endereco = "@K9", armar = true, clicado = false } = {}) => {
+  const a = mundo({});
+  carregar(a, "frases.js");
+  const entrou = [];
+  Object.assign(a.ctx, { registrar: () => {}, anunciar: () => {}, entrarNoServidor: async () => { entrou.push(1); } });
+  vm.runInContext(`let aperto = null;` + ARMAR + funcao("tela-auth.js", "seALigacaoEntrarDireto"), a.ctx);
+  a.$("tela-auth").hidden = false;
+  a.$("tela-auth").dataset.modo = "aperto";
+  a.$("auth-botao").disabled = clicado;
+  if (armar) vm.runInContext(`armarAEntradaSozinha("@K9")`, a.ctx);
+  a.ctx.__aperto = { veredito, endereco, ligacao: Promise.resolve(ligacao) };
+  vm.runInContext("aperto = __aperto; seALigacaoEntrarDireto(aperto);", a.ctx);
+  return { entrou };
+};
+const casos = [
+  ["Known", {}, 1], [{ FirstContactVerified: { fingerprint: "ab" } }, {}, 1],
+  [{ FirstContact: { fingerprint: "ab" } }, {}, 0], [{ PinChanged: { expected: "a", offered: "b" } }, {}, 0],
+  [{ InviteDisagrees: { expected: "a", offered: "b" } }, {}, 0], [null, {}, 0],
+  ["Known", { ligacao: null, endereco: "10.0.0.2:8383" }, 0],
+  ["Known", { armar: false }, 0],
+  ["Known", { endereco: "@OUTRO" }, 0],
+  ["Known", { ligacao: { sessao: 2, semLeitura: true } }, 0],
+  ["Known", { clicado: true }, 0],
+];
+const resultados = casos.map(([v, op]) => aperto(v, op));
+await tick();
+casos.forEach(([v, op, esperado], i) => confere(`(f) o aperto com ${JSON.stringify(v)} ${JSON.stringify(op)} entrou ${resultados[i].entrou.length} vez(es)`, resultados[i].entrou.length === esperado));
+
+// (g) **Só o LIGAR arma** (o ATENDER arma em `entrarNaSalaAoAtender`): a
+// linha da lista de servidores, com o mesmo `irParaOServidorNativo`, não; e a
+// tentativa que não abre sessão desarma.
+const ir = (ligar, abre) => {
+  const g = mundo({});
+  Object.assign(g.ctx, {
+    vistaDaJanela: { sessao: 1 }, variasSessoes: () => true, irParaAEntradaSemSair: () => {},
+    pedirTrocaDeServidor: () => {},
+    conectar: async () => { if (abre) g.ctx.vistaDaJanela.sessao = 9; },
+  });
+  g.$("tela-sessao").hidden = true;
+  vm.runInContext(ARMAR + funcao("camada-servidores.js", "irParaOServidorNativo"), g.ctx);
+  g.ctx.irParaOServidorNativo("@K9", null, null, "Ana", null, ligar);
+  return g;
+};
+const daLista = ir(false, true);
+await tick();
+confere("(g) a linha da lista armou a entrada sozinha", vm.runInContext(`entradaEstaArmada("@K9")`, daLista.ctx) === false);
+const ligou = ir(true, true);
+await tick();
+confere("(g) o LIGAR que abriu a ligação não ficou armado", vm.runInContext(`entradaEstaArmada("@K9")`, ligou.ctx) === true);
+const naoAbriu = ir(true, false);
+await tick();
+confere("(g) o LIGAR que não abriu nada ficou armado", vm.runInContext(`entradaEstaArmada("@K9")`, naoAbriu.ctx) === false);
+"##,
+    );
+    // E o ATENDER arma pelo alvo dele, e desarma quando não entrou na sala.
+    let toque = without_comments(&read("ui/camada-toque.js"));
+    let atender = body_of(&toque, "async function entrarNaSalaAoAtender");
+    let arma = atender.find("armarAEntradaSozinha(alvo)");
+    let conecta = atender.find("await conectar(alvo);");
+    assert!(
+        matches!((arma, conecta), (Some(a), Some(c)) if a < c) && atender.contains("desarmarAEntradaSozinha(armada)"),
+        "o ATENDER não arma a entrada sozinha antes do `conectar`, ou não a desarma na falha:\n{atender}"
+    );
+    // E a entrada só pede com a armada gasta (o guarda de `inserirPlug` sem
+    // `enter_voice_room` continua provando que o servidor comum não entra).
+    let plug = body_of(
+        &without_comments(&read("ui/tela-auth.js")),
+        "async function inserirPlug",
+    );
+    assert!(
+        plug.contains("gastarAEntradaArmada(esteAperto?.endereco)")
+            && plug.contains("else if (armada && ligacao) marcarAEntradaSozinha(ligacao.sessao);"),
+        "a entrada pede a sala sem o gesto de LIGAR ou ATENDER:\n{plug}"
+    );
+}
+
+/// **O áudio de quem liga abre no clique de LIGAR, e tem dono** (no navegador
+/// o `AudioContext`, o `play()` e o microfone só valem dentro de um gesto, e a
+/// entrada na sala vem sozinha depois do atendimento). As peças reais da
+/// `ponte-web.js`, sobre uma voz de mentira: (a) o clique abre na hora; (b) a
+/// conferência diz o porquê; (c) a abertura é solta em todo caminho em que o
+/// dono acaba fora da sala — a ligação que não abriu, a sessão dela que termina
+/// (DESLIGAR, o outro lado encerrou, a queda, a entrada sozinha que não deu) —
+/// e nunca a voz de outra sala; (d) duas tentativas seguidas e uma sessão de
+/// outro servidor no meio não soltam nem retêm a abertura errada; (e) no app,
+/// nada. E a tela CHAMANDO diz que o microfone é pedido agora, e diz na hora
+/// quando o navegador nega.
+#[test]
+fn o_audio_de_quem_liga_abre_no_clique_de_ligar_e_e_solto_se_a_ligacao_nao_abre() {
+    let servidores = without_comments(&read("ui/camada-servidores.js"));
+    let ir = body_of(&servidores, "function irParaOServidorNativo");
+    let (antes, depois) = ir
+        .split_once("conectar(alvo")
+        .unwrap_or_else(|| panic!("o LIGAR não passa pelo `conectar`:\n{ir}"));
+    assert!(
+        antes.contains("abrirOAudioDaLigacaoNoGesto(alvo)") && !antes.contains("await"),
+        "o LIGAR não abre o áudio da ligação no clique, antes de qualquer espera:\n{ir}"
+    );
+    assert!(
+        depois.contains("soltarOAudioDaLigacao(audio)"),
+        "a ligação que não abre sessão deixa o microfone do clique aberto:\n{ir}"
+    );
+    // Os caminhos de fim da sessão, na ponte: a saída (DESLIGAR, SAIR DESTA
+    // LIGAÇÃO, a tentativa largada), o fim pelo outro lado ou pela queda, e o
+    // vínculo da abertura à sessão da ligação pelo código.
+    let ponte = without_comments(&read("ui/ponte-web.js"));
+    let saida = body_of(&ponte, "async function sairDaSessaoDaPonte");
+    assert!(
+        saida.contains("soltarOAudioDaLigacaoDaSessao(id);"),
+        "sair de uma ligação fora da sala deixa o microfone do LIGAR aberto:\n{saida}"
+    );
+    let fim = ponte
+        .split("aoAcabar: (motivo) => {")
+        .nth(1)
+        .and_then(|resto| resto.split("avisarAsSessoes(id, \"encerrada\")").next())
+        .unwrap_or_default();
+    assert!(
+        fim.contains("soltarOAudioDaLigacaoDaSessao(id);"),
+        "a ligação que acaba antes da sala deixa o microfone do LIGAR aberto:\n{fim}"
+    );
+    assert!(
+        ponte.contains("vincularOAudioDaLigacao(server, entrada?.carimbo?.sessao);"),
+        "a abertura do LIGAR não passa à sessão da ligação"
+    );
+    // A passagem da abertura ao ENTRAR (o da ligação, ou o de outra sala) é
+    // provada por comportamento: o caso 10d de
+    // `o_microfone_da_pagina_e_solto_ao_sair_da_sala_e_a_renovacao_do_numero_o_mantem`.
+    rodar_node(
+        "o áudio de quem liga",
+        r##"
+const ponte = ler("ponte-web.js");
+const fn = (nome) => { const m = ponte.match(new RegExp("(?:async )?function " + nome + "\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n")); return m ? m[0] : ""; };
+const pecas = [(ponte.match(/const audioDaLigacao = \{[^\n]*\};\n/) || [""])[0],
+  (ponte.match(/const TETO_DO_AUDIO_DO_LIGAR_MS = [^\n]*\n/) || [""])[0],
+  (ponte.match(/const PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS = [^\n]*\n/) || [""])[0],
+  ...["armarORelogioDoDono", "abrirOAudioDaLigacaoNoGesto", "vincularOAudioDaLigacao", "soltarODonoDaLigacao", "soltarOAudioDaLigacao",
+    "soltarOAudioDaLigacaoDaSessao", "conferirOAudioDaLigacao"].map(fn)];
+confere("faltam peças do áudio da ligação no ponte-web.js: " + pecas.map((p) => p.length), pecas.every(Boolean));
+const montar = (naPagina = true) => {
+  const conta = { ligar: 0, soltar: 0 };
+  // O relógio de mentira: os prazos só vencem quando o teste manda.
+  const relogios = [];
+  const ctx = vm.createContext({ console, PONTE_NO_LUGAR_DO_TAURI: naPagina, vozDaSessao: { dentro: false, ligando: null, aberturaFalhou: false },
+    sessoesDaPonte: new Map([[7, { acabou: false }], [5, { acabou: false }], [6, { acabou: false }], [8, { acabou: false }]]),
+    setTimeout: (f, ms) => { relogios.push({ f, ms, vivo: true }); return relogios.length; },
+    clearTimeout: (id) => { if (relogios[id - 1]) relogios[id - 1].vivo = false; } });
+  // Vence todos os relógios vivos de `ms` (o teto, ou o prazo da ligação aberta).
+  const vencer = (ms) => { for (const r of relogios) if (r.vivo && r.ms === ms) { r.vivo = false; r.f(); } };
+  // Como o de verdade: uma abertura de pé (e que não falhou) não se repete.
+  ctx.ligarOAudioNoGesto = () => {
+    conta.ligar += 1;
+    if (ctx.vozDaSessao.ligando && !ctx.vozDaSessao.aberturaFalhou) return;
+    ctx.vozDaSessao.ligando = ctx.abertura ?? Promise.resolve();
+  };
+  ctx.soltarOMicrofoneDaVoz = () => { conta.soltar += 1; ctx.vozDaSessao.ligando = null; };
+  vm.runInContext(pecas.join("\n"), ctx);
+  const roda = (js) => vm.runInContext(js, ctx);
+  return { ctx, conta, roda, vencer, teto: roda("TETO_DO_AUDIO_DO_LIGAR_MS"), curto: roda("PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS"), relogios };
+};
+// (a) e (b): abre no clique, na hora, e a abertura é desta tentativa.
+const a = montar();
+a.ctx.abertura = Promise.resolve();
+const ta = a.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+confere("(a) o clique não abriu o áudio", a.conta.ligar === 1 && ta?.pedido === a.ctx.abertura);
+confere("(b) a abertura boa não serviu", (await a.roda("conferirOAudioDaLigacao()")) === null);
+const negado = montar();
+negado.ctx.abertura = Promise.reject(Object.assign(new Error("negado"), { name: "NotAllowedError", etapaDaVoz: "microfone" }));
+negado.ctx.abertura.catch(() => {});
+negado.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+confere("(b) o microfone negado não foi dito", (await negado.roda("conferirOAudioDaLigacao()")) === "microfone");
+const semSom = montar();
+semSom.ctx.abertura = Promise.reject(Object.assign(new Error("play"), { name: "NotAllowedError", etapaDaVoz: "saida" }));
+semSom.ctx.abertura.catch(() => {});
+semSom.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+confere("(b) o som que não abriu não foi dito", (await semSom.roda("conferirOAudioDaLigacao()")) === "som");
+const nada = montar();
+confere("(b) sem abertura nenhuma, a entrada seguiu", (await nada.roda("conferirOAudioDaLigacao()")) === "som");
+nada.roda("vozDaSessao.dentro = true");
+confere("(b) com a voz de pé noutra sala, a entrada não seguiu", (await nada.roda("conferirOAudioDaLigacao()")) === null);
+
+// (c) A ligação que não abriu sessão (recusada, cancelada, ninguém atendeu).
+const caiu = montar();
+const tc = caiu.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+caiu.ctx.__t = tc; caiu.roda("soltarOAudioDaLigacao(__t)");
+confere("(c) a ligação que não abriu deixou o microfone aberto", caiu.conta.soltar === 1);
+// A que abriu fica com a sessão; o fim dela (DESLIGAR, o outro lado encerrou,
+// a queda, a entrada sozinha que não deu: todos chamam o mesmo) solta.
+const abriu = montar();
+abriu.ctx.__t = abriu.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+abriu.roda("vincularOAudioDaLigacao('@K9', 7); soltarOAudioDaLigacao(__t)");
+confere("(c) a ligação que abriu perdeu o microfone no fim do conectar", abriu.conta.soltar === 0);
+abriu.roda("soltarOAudioDaLigacaoDaSessao(8)");
+confere("(c) o fim de outra sessão soltou o microfone desta ligação", abriu.conta.soltar === 0);
+abriu.roda("soltarOAudioDaLigacaoDaSessao(7)");
+confere("(c) o fim da ligação fora da sala deixou o microfone aberto", abriu.conta.soltar === 1 && abriu.roda("audioDaLigacao.dono") === null);
+// Com a pessoa numa sala (de outra sessão, ou desta depois de entrar), nada solta.
+const naSala = montar();
+naSala.ctx.__t = naSala.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+naSala.roda("vincularOAudioDaLigacao('@K9', 7); vozDaSessao.dentro = true; soltarOAudioDaLigacaoDaSessao(7); soltarOAudioDaLigacao(__t)");
+confere("(c) a voz em uso numa sala foi solta", naSala.conta.soltar === 0);
+const outraSala = montar();
+outraSala.roda("vozDaSessao.dentro = true; vozDaSessao.ligando = Promise.resolve();");
+outraSala.ctx.__t = outraSala.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+outraSala.roda("vozDaSessao.dentro = false; soltarOAudioDaLigacao(__t)");
+confere("(c) a ligação tomou a abertura da sala de outra sessão", outraSala.conta.ligar === 0 && outraSala.conta.soltar === 0 && outraSala.ctx.__t.pedido === null);
+
+// (d) Duas tentativas de LIGAR seguidas: a segunda herda a abertura, e a
+// primeira, ao terminar, não a solta; nem a sessão da primeira a toma.
+const duas = montar();
+duas.ctx.__t1 = duas.roda("abrirOAudioDaLigacaoNoGesto('@A')");
+duas.ctx.__t2 = duas.roda("abrirOAudioDaLigacaoNoGesto('@B')");
+duas.roda("vincularOAudioDaLigacao('@A', 5); soltarOAudioDaLigacao(__t1); soltarOAudioDaLigacaoDaSessao(5)");
+confere("(d) a primeira tentativa soltou a abertura da segunda", duas.conta.soltar === 0 && duas.ctx.__t2.pedido !== null);
+duas.roda("soltarOAudioDaLigacao(__t2)");
+confere("(d) a segunda tentativa, que não abriu, deixou o microfone aberto", duas.conta.soltar === 1);
+// Uma sessão de outro servidor aberta no intervalo não retém a abertura.
+const outro = montar();
+outro.ctx.__t = outro.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+outro.roda("vincularOAudioDaLigacao('casa.exemplo:8383', 6); soltarOAudioDaLigacao(__t)");
+confere("(d) a sessão de outro servidor reteve o microfone da ligação que falhou", outro.conta.soltar === 1);
+
+// (D) A sessão que já acabou quando a ligação abre não fica com a abertura: é solta.
+const acabada = montar();
+acabada.roda("sessoesDaPonte.get(7).acabou = true");
+acabada.ctx.__t = acabada.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+acabada.roda("vincularOAudioDaLigacao('@K9', 7)");
+confere("(D) a sessão acabada ficou com a abertura do LIGAR", acabada.conta.soltar === 1 && acabada.roda("audioDaLigacao.dono") === null);
+const fora = montar();
+fora.ctx.__t = fora.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+fora.roda("vincularOAudioDaLigacao('@K9', 99)");
+confere("(D) uma sessão fora do registro ficou com a abertura do LIGAR", fora.conta.soltar === 1);
+
+// (relógio i) Sem sessão vinculada até o teto (a pergunta do nome parada, a
+// entrada que não volta), a abertura é solta; antes do teto, não.
+const parado = montar();
+parado.roda("abrirOAudioDaLigacaoNoGesto('@K9')");
+confere("(relógio i) o teto não cobre a preparação e o toque inteiros: " + parado.teto, parado.teto >= 75000);
+parado.vencer(parado.curto);
+confere("(relógio i) o prazo curto soltou uma ligação que ainda toca", parado.conta.soltar === 0);
+parado.vencer(parado.teto);
+confere("(relógio i) o teto venceu e o microfone do LIGAR ficou aberto", parado.conta.soltar === 1 && parado.roda("audioDaLigacao.dono") === null);
+// (relógio ii) Vinculada, a ligação tem o prazo curto: o aperto parado, a
+// entrada que lançou antes de pedir, o pedido nunca gasto — nada passa dele.
+const semEntrar = montar();
+semEntrar.roda("abrirOAudioDaLigacaoNoGesto('@K9'); vincularOAudioDaLigacao('@K9', 7)");
+semEntrar.vencer(semEntrar.teto);
+confere("(relógio ii) o teto da tentativa continuou valendo depois do vínculo", semEntrar.conta.soltar === 0);
+semEntrar.vencer(semEntrar.curto);
+confere("(relógio ii) a ligação aberta e fora da sala ficou com o microfone depois do prazo", semEntrar.conta.soltar === 1 && semEntrar.roda("audioDaLigacao.dono") === null);
+// Não solta quem entrou na sala (a abertura passou à sala), nem a voz de outra sala.
+const entrou = montar();
+entrou.roda("abrirOAudioDaLigacaoNoGesto('@K9'); vincularOAudioDaLigacao('@K9', 7)");
+entrou.roda("clearTimeout(audioDaLigacao.dono.relogio); audioDaLigacao.dono = null; vozDaSessao.dentro = true;");
+entrou.vencer(entrou.curto); entrou.vencer(entrou.teto);
+confere("(relógio) o relógio soltou a voz de quem entrou na sala", entrou.conta.soltar === 0);
+const outraSalaNoRelogio = montar();
+outraSalaNoRelogio.roda("abrirOAudioDaLigacaoNoGesto('@K9'); vincularOAudioDaLigacao('@K9', 7); vozDaSessao.dentro = true;");
+outraSalaNoRelogio.vencer(outraSalaNoRelogio.curto);
+confere("(relógio) o relógio soltou a voz em uso numa sala", outraSalaNoRelogio.conta.soltar === 0);
+// O relógio de um dono solto por evento não solta a abertura de um LIGAR novo.
+const doisRelogios = montar();
+doisRelogios.ctx.__t = doisRelogios.roda("abrirOAudioDaLigacaoNoGesto('@A')");
+doisRelogios.roda("soltarOAudioDaLigacao(__t)");
+doisRelogios.roda("abrirOAudioDaLigacaoNoGesto('@B')");
+const vivos = doisRelogios.relogios.filter((r) => r.vivo).length;
+confere("(relógio) o relógio do dono solto por evento continuou armado: " + vivos, vivos === 1 && doisRelogios.conta.soltar === 1);
+
+// (e) No app (ou sob um duble), nada.
+const app = montar(false);
+confere("(e) no app o clique abriu áudio da página", app.roda("abrirOAudioDaLigacaoNoGesto('@K9')") === null && app.conta.ligar === 0);
+confere("(e) no app a conferência barrou a entrada", (await app.roda("conferirOAudioDaLigacao()")) === null);
+
+// A tela CHAMANDO: a linha do microfone pedido agora, e a recusa dita na hora.
+const tela = mundo({});
+carregar(tela, "frases.js");
+vm.runInContext(funcao("camada-servidores.js", "avisarDoMicrofoneDaLigacao").replace("function avisarDoMicrofoneDaLigacao", "let pedidoDoMicrofoneAvisado = null;\nfunction avisarDoMicrofoneDaLigacao"), tela.ctx);
+const linha = tela.$("boot-ligacao-microfone");
+const recusa = Promise.reject(Object.assign(new Error("negado"), { etapaDaVoz: "microfone" }));
+recusa.catch(() => {});
+tela.ctx.avisarDoMicrofoneDaLigacao({ pedido: recusa });
+confere("(CHAMANDO) a linha do microfone não apareceu: " + linha.textContent, linha.hidden === false && /pede o microfone agora\. Ele só é usado depois que atenderem\./.test(linha.textContent));
+await tick();
+confere("(CHAMANDO) a recusa do navegador não foi dita na hora: " + linha.textContent, /não liberou o microfone/.test(linha.textContent));
+tela.ctx.avisarDoMicrofoneDaLigacao(null);
+confere("(CHAMANDO) a linha ficou depois da ligação", linha.hidden === true);
 "##,
     );
 }
@@ -24082,7 +24668,7 @@ function cenario(connect) {
     },
     voltarParaTela: () => {}, desenharSessoesNaEntrada: () => {}, guardarOEstadoDaVista: () => m.chamadas.push({ cmd: "guardar" }),
     fecharOQueEDaSessao: () => {}, esquecerOEstadoDaSessao: () => {}, vistaDaJanela: { sessao: 1 },
-    desenharToque: async () => {}, esperarOConectarEmVoo: async () => {}, sentarNaSalaDaLigacao: async () => {},
+    desenharToque: async () => {}, esperarOConectarEmVoo: async () => {},
     encerrarALigacao: async () => {}, atendendo: false, atendimentoFalho: null,
     variasSessoes: () => true, pedirTrocaDeServidor: (...a) => m.chamadas.push({ cmd: "pedirTroca", args: a }),
   });
@@ -28132,7 +28718,9 @@ async function cenarios(pecas) {
       ganhosAplicados: { clear() {} }, recusaDoMicrofone: { nestaPagina: false },
       focoDaPonte: 1, sessoesDaPonte: new Map(), avisarAsSessoes() {},
       comASessao: (fn) => fn(sessao), pelaSessao: () => async () => ({}), pelaSessaoDe: (s, nome) => (a) => ctx.__remoto(nome, a),
-      focarAVozNaPonte: async () => {},
+      focarAVozNaPonte: async () => {}, clearTimeout,
+      // A abertura do LIGAR de uma ligação (nenhuma aqui): o `enter_voice_room` a passa à sala.
+      audioDaLigacao: { dono: null },
     });
     ctx.__recusar = false;
     ctx.__remoto = async (nome) => { if (ctx.__recusar && nome === "enter_voice_room") throw "Recusada"; return {}; };
@@ -28292,6 +28880,33 @@ async function cenarios(pecas) {
     c.pôrSala("Sala 1", 1);
     r2.r({}); await e2; c.aberturas[0].r(); await tick(); await tick();
     chk("10. a segunda segue viva e «dentro»", c.vivas() === 1 && c.ctx.__estado().dentro === true && c.faixas[0].readyState === "live"); }
+
+  // 10b. **A entrada que a sala recusa DEPOIS** (o `enter_voice_room` já voltou, com a sala desejada; a recusa chega por evento e desfaz o
+  //      desejado no Rust): o microfone do gesto é solto, e não fica aberto fora da sala sem dono.
+  { const c = montar();
+    const p = c.ctx.__M.enter_voice_room({}); c.pôrSala(null, 1, "Sala 1"); await p;
+    c.aberturas[0].r(); await tick(); await tick();
+    chk("10b. pedida e ainda não confirmada: a captura fica", c.vivas() === 1 && c.ctx.__estado().ligando === true);
+    c.pôrSala(null, 1, null); c.conferir(); await tick();
+    chk("10b. a recusa tardia deixou o microfone aberto fora da sala", c.vivas() === 0 && c.chamadas.includes("desligar") && c.ctx.__estado().ligando === false); }
+  // 10c. Mas um retrato sem sala nem desejada que chega COM o `enter_voice_room` ainda em voo não solta a captura que o gesto acabou de abrir.
+  { const c = montar();
+    const remoto = deferido();
+    c.ctx.__remoto = (nome) => (nome === "enter_voice_room" ? remoto.p : Promise.resolve({}));
+    const p = c.ctx.__M.enter_voice_room({});
+    await tick(); c.conferir(); await tick();
+    chk("10c. o retrato do meio soltou a captura da entrada em voo", c.ctx.__estado().ligando === true && !c.chamadas.includes("desligar"));
+    c.pôrSala("Sala 1", 1); remoto.r({}); await p; c.aberturas[0].r(); await tick(); await tick();
+    chk("10c. a entrada em voo não chegou à sala", c.vivas() === 1 && c.ctx.__estado().dentro === true); }
+
+  // 10d. (C3) **LIGAR para Y e, com Y tocando, ENTRAR numa sala de X**: o ENTRAR reaproveita a abertura do LIGAR e passa a ser o dono dela;
+  //      o fim de Y (que solta só o que ainda é da ligação) não a tira de X.
+  { const c = montar();
+    c.ctx.__ligar();
+    vm.runInContext("audioDaLigacao.dono = { abertura: vozDaSessao.ligando, sessao: 9, relogio: null };", c.ctx);
+    const p = c.ctx.__M.enter_voice_room({}); c.pôrSala("Sala 1", 1); await p;
+    chk("10d. o ENTRAR em X não tomou a abertura do LIGAR para si", vm.runInContext("audioDaLigacao.dono", c.ctx) === null);
+    chk("10d. o ENTRAR em X abriu outra captura em vez de reaproveitar a do LIGAR", c.aberturas.length === 1); }
 
   // 11. O FOCO recusado (a troca de sessão falha antes da entrada): nenhuma captura órfã.
   { const c = montar();

@@ -504,9 +504,12 @@ const MEDIDOR = `
     assert.deepEqual(s.anotado.filter((c) => /encerrar/.test(c)), ["Beto:encerrar"], `a saída tocou noutra sessão: ${s.anotado}`);
     assert.deepEqual(s.sessoes, ["Casa do Lago"], `as outras sessões não continuam: ${s.sessoes}`);
 
-    // 7. O cenário do CUA: a ligação recém-conectada, com o retrato FORA da sala.
-    //    A vista decide pela ocupação real: painel de fora com ENTRAR e DESLIGAR,
-    //    sem a grade vazia, sem entrar sozinha e sem mexer no foco de voz.
+    // 7. Uma ligação aberta, com o retrato FORA da sala, mostrada pela troca de
+    //    vista (`verSessao`, o caminho da trilha) e SEM o pedido da entrada: a
+    //    vista decide pela ocupação real — painel de fora com ENTRAR e DESLIGAR,
+    //    sem a grade vazia, sem entrar sozinha e sem mexer no foco de voz. Só a
+    //    ligação que ACABOU de conectar entra sozinha (o passo 11, pelo caminho
+    //    da entrada); voltar a uma ligação de que se saiu não repõe ninguém.
     const nova = async (nome, codigo, dentro = false) => {
       await page.evaluate(async ([nome, codigo, dentro]) => {
         const { falsa, pessoa } = window.fabricar;
@@ -634,6 +637,170 @@ const MEDIDOR = `
     assert.ok(/fora da sala da ligação com Eva/.test(final) && !/continua na sala|Conferindo/.test(final), `(9) a resposta da primeira visita foi aceita na segunda, ou travou: ${final}`);
     assert.ok(await visivel("#ligacao-entrar") && !(await visivel("#ligacao-reabrir")), "(9) a segunda visita ficou sem ENTRAR, ou com o botão da primeira");
     await page.screenshot({ path: path.join(capturas, `a-b-a-resposta-velha-descartada-${navegador}-${tam}.png`) });
+
+    // 11. **A ligação que ACABOU de conectar entra direto na chamada** (pedido do
+    //     dono: «A partir do momento que você atendeu, já deveria entrar na
+    //     chamada automaticamente»). O caminho real da entrada: `depoisDeConectar`
+    //     com a resposta do `connect`, o aperto (pulado: é ligação, com o veredito
+    //     conferido), o `inserirPlug` e o pedido à vista pessoal, que entra na
+    //     sala de voz SEM clique. O áudio do clique de LIGAR é simulado (a bancada
+    //     não tem áudio): a conferência dele responde que abriu, ou que o
+    //     navegador negou o microfone.
+    const conferirDeVerdade = await page.evaluate(() => { window.__conferirOAudio = window.conferirOAudioDaLigacao; return typeof window.conferirOAudioDaLigacao; });
+    assert.equal(conferirDeVerdade, "function", "(11) a ponte não tem a conferência do áudio de quem liga");
+    const conectou = async (nome, codigo, { onde = null, veredito = "Known", audio = null, gesto = true, emSala = null } = {}) => {
+      await page.evaluate(([nome, codigo, onde, audio, emSala]) => {
+        window.conferirOAudioDaLigacao = async () => audio;
+        // Ninguém está numa sala de voz de outra sessão, a não ser a pedida
+        // (`emSala`, pelo nome do servidor): a entrada sozinha não tira a
+        // pessoa de uma sala onde ela está (C1).
+        for (const s of sessoesDaPonte.values()) {
+          const sala = s.retrato?.()?.sala?.voice_rooms?.[0];
+          if (sala) sala.occupied_by_us = s.alvo?.impressao === emSala;
+        }
+        const { falsa, pessoa } = window.fabricar;
+        const d = falsa(nome, { sala: "Ligação", endereco: codigo ? `@${codigo}` : `${nome.toLowerCase()}.exemplo:8383`, ligacao: onde ? null : codigo }, [pessoa(2, nome)]);
+        d.retrato().sala.voice_rooms[0].occupied_by_us = false;
+        if (onde) d.onde = onde;
+        sessaoDaPonte.atual = d;
+        window.__nova = d.idDaPonte;
+        passou.length = 0; anotado.length = 0;
+      }, [nome, codigo, onde, audio, emSala]);
+      // O gesto (LIGAR, ATENDER) arma a entrada sozinha pelo alvo que disca, e a
+      // resposta do `connect`, como a ponte a devolve, segue pelo passo de
+      // sucesso real. Sem o gesto (uma linha da lista), nada é armado.
+      await page.evaluate(([alvo, veredito, gesto]) => {
+        if (gesto) armarAEntradaSozinha(alvo);
+        const d = sessoesDaPonte.get(window.__nova);
+        const carimbo = carimboDaPonte(d);
+        depoisDeConectar({ carimbo, vista: carimbo.geracao, geracao: carimbo.geracao, snapshot: d.snapshot(), veredito }, alvo, false);
+      }, [codigo ? `@${codigo}` : "servidor.exemplo:8383", veredito, gesto]);
+    };
+    const doConectado = () => page.evaluate(() => ({
+      passou: passou.slice(), anotado: anotado.map((a) => `${a.sessao}:${a.comando}`),
+      auth: !$("tela-auth").hidden, sessao: !$("tela-sessao").hidden, vista: $("tela-sessao").dataset.vista,
+      erro: $("ligacao-fora-erro").hidden ? null : $("ligacao-fora-erro").textContent, estado: $("ligacao-fora-estado").textContent,
+    }));
+    // (i) Quem LIGOU: atendido, entra na sala sem clique nenhum e vê a grade.
+    await conectou("Iara", "4III-AAAA-BBBB-CCCC");
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("vista-chamada").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 i) quem ligou não chegou à grade sozinho: ${JSON.stringify(await doConectado())}`));
+    await page.waitForTimeout(300);
+    let c = await doConectado();
+    assert.ok(c.anotado.includes("Iara:enter_voice_room"), `(11 i) quem ligou não entrou na sala da ligação sozinho: ${JSON.stringify(c)}`);
+    assert.equal(c.passou.filter((x) => x === "enter_voice_room").length, 1, `(11 i) a entrada sozinha pediu a sala mais de uma vez: ${c.passou}`);
+    assert.ok(!c.auth && c.sessao && c.vista === "ligacao", `(11 i) o aperto ficou na tela, ou a vista não é a da ligação: ${JSON.stringify(c)}`);
+    assert.ok(await visivel("#chamada-grade") && !(await visivel("#vista-ligacao-fora")), "(11 i) quem ligou ficou no painel de fora, e não na chamada");
+    await page.screenshot({ path: path.join(capturas, `ligacao-entra-direto-${navegador}-${tam}.png`) });
+    // (iv) SAIR DA SALA: o painel de fora, com ENTRAR, e ninguém é reposto
+    //      sozinho — nem na hora, nem trocando de sessão e voltando.
+    await page.evaluate(() => { passou.length = 0; anotado.length = 0; window.__iara = window.__nova; });
+    await page.click("#operador-sair");
+    await page.waitForTimeout(600);
+    await foraDaSala("(11 iv) saiu da ligação que entrou sozinha", true);
+    await page.evaluate(() => verSessao(1));
+    await page.waitForFunction(() => $("tela-sessao").dataset.vista === "servidor");
+    await page.evaluate(() => verSessao(window.__iara));
+    await page.waitForFunction(() => vistaPessoalAberta === window.__iara);
+    await page.waitForTimeout(700);
+    c = await doConectado();
+    assert.ok(!c.passou.includes("enter_voice_room"), `(11 iv) quem saiu da sala foi reposto nela sozinho: ${c.passou}`);
+    await foraDaSala("(11 iv) a volta à ligação de que se saiu", true);
+    // (ii) Quem ATENDEU (a sessão da minha sala, `onde: "Pessoal"`): entra
+    //      sozinho, e a vista mostra a chamada, e não o painel de fora.
+    await conectou("Jonas", "", { onde: "Pessoal" });
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("vista-chamada").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 ii) quem atendeu não chegou à grade sozinho: ${JSON.stringify(await doConectado())}`));
+    c = await doConectado();
+    assert.ok(c.anotado.includes("Jonas:enter_voice_room") && !c.auth, `(11 ii) quem atendeu não entrou sozinho: ${JSON.stringify(c)}`);
+    assert.ok(!(await visivel("#vista-ligacao-fora")), "(11 ii) quem atendeu ficou no painel de fora");
+    // (iii) A entrada sozinha que FALHA: o painel de fora, com ENTRAR NA SALA e a
+    //       frase do porquê; o ENTRAR, depois, entra.
+    await page.evaluate(() => { window.falharEntrada = true; });
+    await conectou("Kika", "5KKK-AAAA-BBBB-CCCC");
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("ligacao-fora-erro").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 iii) a falha da entrada sozinha não apareceu: ${JSON.stringify(await doConectado())}`));
+    c = await doConectado();
+    const fraseDaRecusa = await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.recusada(fraseDeErro("SalaCheia")));
+    assert.equal(c.erro, fraseDaRecusa, `(11 iii) a falha não diz que não deu para entrar sozinho, e por quê: ${JSON.stringify(c)}`);
+    assert.match(c.erro, /^Não deu para entrar na chamada sozinho\. .+ Toque em ENTRAR NA SALA para tentar de novo\.$/, "(11 iii) a frase da falha não é a do produto");
+    await foraDaSala("(11 iii) a entrada sozinha que falhou", true);
+    await page.screenshot({ path: path.join(capturas, `ligacao-entrada-sozinha-falhou-${navegador}-${tam}.png`) });
+    await page.evaluate(() => { window.falharEntrada = false; });
+    await page.click("#ligacao-entrar");
+    await page.waitForTimeout(700);
+    assert.ok(await visivel("#chamada-grade") && !(await visivel("#ligacao-fora-erro")), "(11 iii) o ENTRAR depois da falha não abriu a grade, ou a frase ficou");
+    // (C1) Quem está FALANDO numa sala de outra sessão (o servidor aberto) não
+    //      é tirado dela pela ligação atendida: o painel diz por quê, com o
+    //      ENTRAR NA SALA, e a sala do servidor continua ocupada.
+    await conectou("Pia", "3PPP-AAAA-BBBB-CCCC", { emSala: "Casa do Lago" });
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("ligacao-fora-erro").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 C1) a ligação com a pessoa em outra sala não mostrou o painel: ${JSON.stringify(await doConectado())}`));
+    c = await doConectado();
+    assert.ok(!c.passou.includes("enter_voice_room") && !c.passou.includes("leave_voice_room"), `(11 C1) a ligação tirou a pessoa da sala do servidor: ${c.passou}`);
+    assert.equal(c.erro, await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.outraSala("Casa do Lago")), `(11 C1) o painel não diz que ela está em outra sala: ${JSON.stringify(c)}`);
+    assert.equal(await page.evaluate(() => [...sessoesDaPonte.values()].find((s) => s.alvo?.impressao === "Casa do Lago").retrato().sala.voice_rooms[0].occupied_by_us), true,
+      "(11 C1) a sala do servidor deixou de estar ocupada");
+    await foraDaSala("(11 C1) a pessoa em outra sala", true);
+    // (iii) O navegador negou o microfone pedido no clique de LIGAR: nem tenta
+    //       entrar, e o painel diz o porquê com o ENTRAR à mão.
+    await conectou("Lua", "6LLL-AAAA-BBBB-CCCC", { audio: "microfone" });
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("ligacao-fora-erro").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 iii) o microfone negado não apareceu: ${JSON.stringify(await doConectado())}`));
+    c = await doConectado();
+    assert.ok(!c.passou.includes("enter_voice_room"), `(11 iii) sem o microfone, entrou mesmo assim: ${c.passou}`);
+    assert.equal(c.erro, await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.semMicrofone), `(11 iii) o microfone negado não foi dito: ${JSON.stringify(c)}`);
+    await foraDaSala("(11 iii) o microfone negado", true);
+    // (v) Um SERVIDOR COMUM pelo mesmo caminho: o aperto espera o clique, e
+    //     depois dele ninguém entra em sala de voz nenhuma sozinho.
+    await conectou("Oficina", null);
+    await page.waitForTimeout(500);
+    c = await doConectado();
+    assert.ok(c.auth, `(11 v) o servidor comum pulou o aperto: ${JSON.stringify(c)}`);
+    await page.click("#auth-botao");
+    await page.waitForFunction(() => !$("tela-sessao").hidden && $("tela-auth").hidden, null, { timeout: 5000 });
+    // A vista vem da lista das sessões, relida pelo aviso (ou pelo laço de 2 s).
+    await page.waitForFunction(() => $("tela-sessao").dataset.vista === "servidor", null, { timeout: 5000 });
+    await page.waitForTimeout(800);
+    c = await doConectado();
+    assert.ok(c.vista === "servidor" && !c.passou.includes("enter_voice_room"), `(11 v) o servidor comum entrou numa sala de voz sozinho: ${JSON.stringify(c)}`);
+    // (g) A mesma ligação aberta SEM o gesto (uma linha da lista de servidores,
+    //     ou a trilha): o aperto espera o clique, e depois dele o painel com o
+    //     ENTRAR, sem entrar sozinha.
+    await conectou("Mara", "7MMM-AAAA-BBBB-CCCC", { gesto: false });
+    await page.waitForTimeout(500);
+    c = await doConectado();
+    assert.ok(c.auth, `(11 g) a ligação sem o gesto pulou o aperto: ${JSON.stringify(c)}`);
+    await page.click("#auth-botao");
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova, null, { timeout: 5000 });
+    await page.waitForTimeout(800);
+    c = await doConectado();
+    assert.ok(!c.passou.includes("enter_voice_room"), `(11 g) a ligação sem o gesto entrou na sala sozinha: ${c.passou}`);
+    await foraDaSala("(11 g) a ligação aberta sem o gesto", true);
+    // (f) A ligação armada com um veredito que pede leitura (`FirstContact`:
+    //     ninguém confirmou a chave): o aperto NÃO é pulado.
+    await conectou("Nina", "8NNN-AAAA-BBBB-CCCC", { veredito: { FirstContact: { fingerprint: "9f2c8a1140de77b31c05e6f92a84db30" } } });
+    await page.waitForTimeout(600);
+    c = await doConectado();
+    assert.ok(c.auth && !c.passou.includes("enter_voice_room"), `(11 f) o FirstContact pulou o aperto: ${JSON.stringify(c)}`);
+    await page.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; $("tela-sessao").hidden = false; });
+    // (d) O prazo: a sala que não responde vira falha, com o painel, o ENTRAR e
+    //     a frase (o prazo de verdade é de 12 s; aqui, curto), e a pessoa não
+    //     entra depois, quando o retrato atrasado enfim chega.
+    await page.evaluate(() => { window.__prazoAntes = prazoDaEntradaSozinhaMs; prazoDaEntradaSozinhaMs = 300; });
+    await conectou("Olga", "9OOO-AAAA-BBBB-CCCC");
+    // O retrato lento (900 ms, o mesmo atraso do passo 5) passa do prazo curto.
+    await page.evaluate(() => { window.__atrasar = true; });
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("ligacao-fora-erro").hidden, null, { timeout: 6000 })
+      .catch(async () => assert.fail(`(11 d) o prazo da entrada sozinha não virou falha: ${JSON.stringify(await doConectado())}`));
+    c = await doConectado();
+    assert.equal(c.erro, await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.prazo), `(11 d) o prazo não diz a frase: ${JSON.stringify(c)}`);
+    await foraDaSala("(11 d) o prazo da entrada sozinha", true);
+    await page.waitForTimeout(1500);
+    c = await doConectado();
+    assert.ok(!c.passou.includes("enter_voice_room"), `(11 d) depois do prazo, a pessoa entrou mesmo assim: ${c.passou}`);
+    await page.evaluate(() => { prazoDaEntradaSozinhaMs = window.__prazoAntes; window.__atrasar = false; });
+    await page.evaluate(() => { window.conferirOAudioDaLigacao = window.__conferirOAudio; });
 
     // 10. A organização v2 da ligação: sem a coluna intermediária SÓ nesta vista,
     //     a barra com os controles reais, o chat sobreposto acessível, o foco de

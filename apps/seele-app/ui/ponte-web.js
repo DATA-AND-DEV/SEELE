@@ -650,6 +650,8 @@ async function sairDaSessaoDaPonte(sessao = sessaoDaPonte.atual) {
   sessao.pedidoDeCaptura = (sessao.pedidoDeCaptura ?? 0) + 1;
   const id = sessao.idDaPonte;
   sessoesDaPonte.delete(id);
+  // A ligação que sai sem ter entrado na sala solta o áudio do clique de LIGAR.
+  soltarOAudioDaLigacaoDaSessao(id);
   if (vistaDaPonte === id) vistaDaPonte = [...sessoesDaPonte.keys()].pop() ?? 0;
   // O foco, pela cadeia: a saída espera a troca em curso, e a solta depois.
   await naCadeiaDoFoco(() => {
@@ -756,6 +758,11 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     const alvo = await alvoDaSalaPessoalWeb(server);
     const apelido = (nickname ?? "").trim() || guardadoNaOrigem(CHAVES_DA_ORIGEM.apelido) || "pessoa";
     return abrirASessaoPelaPonte({ alvo, nickname: apelido })
+      .then((entrada) => {
+        // O áudio aberto no clique de LIGAR para este alvo passa a ser desta sessão.
+        vincularOAudioDaLigacao(server, entrada?.carimbo?.sessao);
+        return entrada;
+      })
       .catch((erro) => Promise.reject(motivoDaLigacaoPeloCodigoWeb(erro, alvo.codigo)));
   }
   const identidade = await identidadeDaPagina();
@@ -902,6 +909,9 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
         // Os arquivos escolhidos para os MODs saem com a sessão, como no
         // desktop, acabe ela por quem acabar.
         soltarOsEscolhidosDa(geracao).catch(() => {});
+        // A ligação que acaba (o outro lado encerrou, a conexão caiu) antes de
+        // a pessoa entrar na sala solta o áudio do clique de LIGAR.
+        soltarOAudioDaLigacaoDaSessao(id);
         const aberta = sessoesDaPonte.get(id);
         if (!aberta) return;
         aberta.motivoDoFim = motivo ?? aberta.motivoDoFim ?? "LinkLost";
@@ -1123,6 +1133,12 @@ const vozDaSessao = {
    */
   pedido: 0,
   /**
+   * Um `enter_voice_room` em voo (o número do pedido dele), ou `0`. Enquanto ele
+   * anda, a sala ainda não é nem desejada: a abertura que ele acabou de fazer
+   * no gesto não é solta por um retrato que chega no meio.
+   */
+  pedindoSala: 0,
+  /**
    * Quantas vezes a voz abriu ou fechou. O que uma abertura deixou pendente (os
    * callbacks de `conferirAVozDaSessao`) só vale se o número que ela viu é o de
    * agora: uma abertura velha que termina depois de outra nascer não escreve o
@@ -1169,7 +1185,9 @@ const BYTE_DO_MODO = Object.freeze({ PushToTalk: 0, VoiceActivated: 1, Open: 2 }
 /**
  * **Liga o áudio dentro do gesto** de quem pediu a sala: o `AudioContext` e o
  * `play()` do iOS só valem ali. A voz da página já nasceu com a sessão, então
- * nada espera antes do `ligar`.
+ * nada espera antes do `ligar`. O gesto é o ENTRAR numa sala, ou, numa ligação
+ * pessoal, o clique de LIGAR (`abrirOAudioDaLigacaoNoGesto`): a entrada na sala
+ * da ligação vem sozinha depois do atendimento, e reaproveita esta abertura.
  */
 function ligarOAudioNoGesto() {
   // Uma abertura de pé, ou a caminho, não se repete. A que **falhou** dá lugar
@@ -1202,6 +1220,157 @@ function ligarOAudioNoGesto() {
 }
 
 /**
+ * **O áudio de quem LIGA, aberto no clique de LIGAR** (pedido do dono: depois
+ * do atendimento, quem ligou entra na chamada direto). A entrada na sala vem
+ * sem gesto nenhum, quando a outra pessoa atende, e o `AudioContext`, o
+ * `play()` do iOS e o pedido do microfone só valem dentro de um. Então quem
+ * abre é o clique de LIGAR (`irParaOServidorNativo`, em `camada-servidores.js`),
+ * pelo mesmo `ligarOAudioNoGesto` do ENTRAR; o `enter_voice_room` automático
+ * reaproveita essa abertura, porque ele não abre outra enquanto ela está de pé.
+ *
+ * **Nada sai daqui antes da sala**: a captura fica local até o servidor
+ * confirmar a entrada e a voz ganhar o transporte (`conferirAVozDaSessao` →
+ * `voz.entrar`); sem transporte, o `voz-web.js` descarta o que codifica.
+ *
+ * **A abertura tem dono** (`dono`): o token do clique que a abriu, o alvo
+ * discado e, quando a ligação abre, o `SessaoId` dela
+ * (`vincularOAudioDaLigacao`, no `connect` pelo código). E é solta em todo
+ * caminho em que esse dono acaba sem a pessoa estar na sala: a ligação que não
+ * abre sessão (`soltarOAudioDaLigacao`), a sessão dela que termina, cai ou é
+ * largada (`soltarOAudioDaLigacaoDaSessao`, em `sairDaSessaoDaPonte` e no
+ * `aoAcabar`), e a entrada sozinha que não deu (a vista pessoal chama o
+ * mesmo). Entrar na sala passa a abertura à sala (`enter_voice_room`), e daí
+ * em diante quem a solta é a saída da sala, como sempre. **Nunca** a voz de
+ * outra sala em uso: com a pessoa dentro de uma sala, nada aqui solta nada.
+ * Fora da página (o app, ou um duble de bancada), nada: o áudio nativo não
+ * pede gesto.
+ */
+const audioDaLigacao = { dono: null };
+
+/**
+ * **O relógio do dono**, além dos eventos: nenhum caminho que a casca não
+ * previu (o aperto parado, uma entrada que lança no meio, um pedido que nunca
+ * é gasto, a pergunta do nome sem prazo) deixa o microfone do LIGAR aberto por
+ * tempo indefinido. Aberto no clique, o teto é o da tentativa inteira: a
+ * preparação da entrada (`PRAZO_DA_PREPARACAO_DA_ENTRADA_MS`, 30 s, em
+ * `sessao-web.js`) mais o toque (`PRAZO_DO_TOQUE`, 45 s, em
+ * `seele-server/src/campainha.rs`) mais a folga do toque (5 s,
+ * `seele-sessao/src/prazos.rs`). Vinculado à sessão da ligação, o prazo é o
+ * de entrar na sala depois do atendimento (a entrada sozinha desiste aos 12 s).
+ * Vencido, a abertura é solta se ainda é do dono e a pessoa não está numa sala;
+ * quem ainda ia entrar cai no painel com o ENTRAR NA SALA, um gesto novo.
+ */
+const TETO_DO_AUDIO_DO_LIGAR_MS = 30_000 + 45_000 + 5_000;
+const PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS = 20_000;
+
+/** (Re)arma o relógio do dono: vencido, solta. */
+function armarORelogioDoDono(dono, ms) {
+  clearTimeout(dono.relogio);
+  dono.relogio = setTimeout(() => {
+    if (audioDaLigacao.dono === dono) soltarODonoDaLigacao(dono);
+  }, ms);
+}
+
+/**
+ * Abre o áudio da ligação para `alvo` dentro do clique de LIGAR. Devolve o
+ * token desta tentativa (`pedido` é a abertura, quando ela é desta ligação), ou
+ * `null` fora da página. Com a voz já numa sala de outra sessão, nada é aberto
+ * nem tomado: a entrada nesta reaproveita aquela, como pelo botão.
+ */
+function abrirOAudioDaLigacaoNoGesto(alvo) {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return null;
+  const token = { alvo: String(alvo ?? ""), pedido: null };
+  if (vozDaSessao.dentro) return token;
+  const antes = vozDaSessao.ligando;
+  const velho = audioDaLigacao.dono;
+  ligarOAudioNoGesto();
+  const abertura = vozDaSessao.ligando;
+  // Nova, ou a de um LIGAR anterior que ainda não abriu ligação nenhuma: esta
+  // tentativa passa a ser a dona, e a anterior não a solta mais.
+  const herdada = abertura === antes && velho && velho.sessao === null && velho.abertura === abertura;
+  if (abertura && (abertura !== antes || herdada)) {
+    if (velho) clearTimeout(velho.relogio);
+    const dono = { token, abertura, alvo: token.alvo, sessao: null, relogio: null };
+    audioDaLigacao.dono = dono;
+    armarORelogioDoDono(dono, TETO_DO_AUDIO_DO_LIGAR_MS);
+    token.pedido = abertura;
+  }
+  return token;
+}
+
+/**
+ * A ligação para `alvo` abriu a sessão `sessao`: a abertura do clique passa a
+ * ser dela, com o prazo curto de entrar na sala. Uma sessão que já acabou (ou
+ * nem está no registro) não fica com ela: a abertura é solta.
+ */
+function vincularOAudioDaLigacao(alvo, sessao) {
+  const dono = audioDaLigacao.dono;
+  if (!dono || dono.sessao !== null || dono.alvo !== String(alvo ?? "") || typeof sessao !== "number") return;
+  const aberta = sessoesDaPonte.get(sessao);
+  if (!aberta || aberta.acabou) {
+    soltarODonoDaLigacao(dono);
+    return;
+  }
+  dono.sessao = sessao;
+  armarORelogioDoDono(dono, PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS);
+}
+
+/** Solta a abertura de um dono que acabou, se ela ainda é dele e ninguém está numa sala. */
+function soltarODonoDaLigacao(dono) {
+  clearTimeout(dono.relogio);
+  if (audioDaLigacao.dono === dono) audioDaLigacao.dono = null;
+  if (dono.abertura && vozDaSessao.ligando === dono.abertura && !vozDaSessao.dentro) soltarOMicrofoneDaVoz();
+}
+
+/**
+ * O `conectar` do LIGAR terminou: se a tentativa `token` não abriu ligação
+ * (recusada, cancelada, ninguém atendeu, substituída, ou o recuo para a
+ * conversa direta, que abre o áudio dela), a abertura dela é solta. A que abriu
+ * fica com a sessão.
+ */
+function soltarOAudioDaLigacao(token) {
+  if (!PONTE_NO_LUGAR_DO_TAURI || !token) return;
+  const dono = audioDaLigacao.dono;
+  if (dono && dono.token === token && dono.sessao === null) soltarODonoDaLigacao(dono);
+}
+
+/**
+ * A ligação `sessao` acabou, ou a entrada sozinha nela terminou sem a pessoa na
+ * sala: a abertura do clique de LIGAR, se é dela, é solta. Um ENTRAR NA SALA
+ * depois é um gesto novo, e abre outra.
+ */
+function soltarOAudioDaLigacaoDaSessao(sessao) {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return;
+  const dono = audioDaLigacao.dono;
+  if (dono && dono.sessao !== null && dono.sessao === sessao) soltarODonoDaLigacao(dono);
+}
+
+/**
+ * Depois do atendimento: o áudio aberto no clique de LIGAR serve para entrar
+ * sozinho na sala? `null` quando serve (e fora da página), ou o porquê quando
+ * não: `"microfone"` (o navegador negou, ou não abriu, o microfone) ou `"som"`
+ * (o som da página não abriu: o gesto já tinha passado, ou nada foi aberto
+ * nele). Espera a abertura terminar: a pergunta do microfone pode estar à vista
+ * (quem chama põe o prazo). Quem chama é a vista pessoal
+ * (`entrarSozinhoNaSala`), que cai no painel com o ENTRAR NA SALA quando não
+ * serve — o toque nele é um gesto novo.
+ */
+async function conferirOAudioDaLigacao() {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return null;
+  // A sala de outra sessão já tem o áudio de pé, e entrar nesta o mantém
+  // (`focarAVozNaPonte(…, true)`), como pelo botão.
+  if (vozDaSessao.dentro) return null;
+  const abertura = vozDaSessao.ligando;
+  if (!abertura) return "som";
+  try {
+    await abertura;
+  } catch (falha) {
+    return falha?.etapaDaVoz === "microfone" ? "microfone" : "som";
+  }
+  return vozDaSessao.ligando === abertura || vozDaSessao.dentro ? null : "som";
+}
+
+/**
  * **A voz segue a sala confirmada**, como a `PortaDaVoz` do desktop: abre
  * quando o servidor já não pode recusar a entrada (o `Pong` do `Ping`
  * marcado), e fecha quando a pessoa sai.
@@ -1219,8 +1388,20 @@ function conferirAVozDaSessao(sessao) {
     // o microfone é solto. Quem ainda não entrou (o `ligar` do gesto espera
     // a confirmação do servidor) mantém a abertura pendente: soltá-la agora
     // derrubaria a entrada que acabou de ser pedida.
-    if (vozDaSessao.dentro) sairDaVozDaSessao();
-    else mudarAAbertura("fora_de_sala");
+    if (vozDaSessao.dentro) {
+      sairDaVozDaSessao();
+      return;
+    }
+    // **A entrada que a sala recusou depois** (o `enter_voice_room` já tinha
+    // voltado, e a recusa chega por evento: a sala desejada se desfaz no Rust).
+    // Sem pedido de sala em voo, sem sala desejada e fora de sala, a abertura
+    // não é de ninguém — a não ser a do clique de LIGAR, que tem dono e relógio
+    // (`audioDaLigacao`) —, e o microfone não fica aberto fora da sala.
+    if (vozDaSessao.ligando && !vozDaSessao.pedindoSala && audioDaLigacao.dono?.abertura !== vozDaSessao.ligando) {
+      soltarOMicrofoneDaVoz();
+      return;
+    }
+    mudarAAbertura("fora_de_sala");
     return;
   }
   // A conexão nova da volta tem outro número de voz: a voz sai e entra com ele, e o microfone FICA (outra captura pediria a permissão de novo).
@@ -3622,8 +3803,18 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       const pedido = ++vozDaSessao.pedido;
       // O que este pedido abriu (o microfone do gesto) é dele até a entrada ser confirmada: qualquer saída por erro, ANTES ou DEPOIS do `await` da
       // entrada (o foco recusado, a entrada recusada), solta a captura, e só se nenhum pedido mais novo a tomou para si.
+      vozDaSessao.pedindoSala = pedido;
       try {
         ligarOAudioNoGesto();
+        // **A abertura do clique de LIGAR passa a este ENTRAR** (o da ligação, ou
+        // o de outra sala que a reaproveitou): daqui em diante quem a solta é a
+        // recusa desta entrada, ou a saída da sala, e não o fim da ligação nem o
+        // relógio dela.
+        const daLigacao = audioDaLigacao.dono;
+        if (daLigacao && daLigacao.abertura === vozDaSessao.ligando) {
+          clearTimeout(daLigacao.relogio);
+          audioDaLigacao.dono = null;
+        }
         if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) await focarAVozNaPonte(sessao.idDaPonte, true);
         const resposta = await pelaSessaoDe(sessao, "enter_voice_room")(args);
         if (focoDaPonte === sessao.idDaPonte || !sessao.idDaPonte) conferirAVozDaSessao(sessao);
@@ -3631,6 +3822,8 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       } catch (falha) {
         if (pedido === vozDaSessao.pedido && !vozDaSessao.dentro) soltarOMicrofoneDaVoz();
         throw falha;
+      } finally {
+        if (vozDaSessao.pedindoSala === pedido) vozDaSessao.pedindoSala = 0;
       }
     }),
   leave_voice_room: (args) =>

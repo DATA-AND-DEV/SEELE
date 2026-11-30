@@ -2546,6 +2546,52 @@ const FRASES_DAS_SESSOES = Object.freeze({
   aindaNaSala: (quem) =>
     `A grade da chamada está fechada, mas você continua na sala${quem ? ` da ligação com ${quem}` : ""}: o microfone segue como estava.`,
   semLeitura: "Não deu para ler se você está na sala da ligação.",
+  // **A ligação entra direto na chamada** (pedido do dono): depois de LIGAR e
+  // a outra pessoa atender, ou de ATENDER, a casca entra sozinha na sala de
+  // voz da ligação (`entrarSozinhoNaSala`, em `camada-sessoes.js`). Enquanto
+  // entra, o painel diz isto, sem botão; se não der, diz por quê, e o ENTRAR
+  // NA SALA fica para a pessoa tentar com um toque.
+  entrandoNaSala: (quem) => `Entrando na sala${quem ? ` da ligação com ${quem}` : " da ligação"}…`,
+  // A ligação sem sala de voz no retrato (`SemSalaDaLigacao`, do ENTRAR e da
+  // entrada sozinha), que não tem frase do Rust.
+  semSalaDaLigacao: "Esta ligação está sem sala de voz agora.",
+  // Na página, na tela CHAMANDO: o microfone é pedido no clique de LIGAR, e só
+  // é usado depois do atendimento (`avisarDoMicrofoneDaLigacao`).
+  microfoneNoLigar: Object.freeze({
+    pedido: "O navegador pede o microfone agora. Ele só é usado depois que atenderem.",
+    negado:
+      "O navegador não liberou o microfone. Se atenderem, libere o microfone desta página e toque em ENTRAR NA SALA para entrar na chamada.",
+  }),
+  naoEntrouSozinho: Object.freeze({
+    // O navegador negou (ou não abriu) o microfone pedido no clique de LIGAR.
+    semMicrofone:
+      "Não deu para entrar na chamada sozinho: o navegador não liberou o microfone desta página. Libere o microfone e toque em ENTRAR NA SALA.",
+    // O som da página não abriu: o navegador só o deixa começar dentro de um
+    // toque, e o do LIGAR já tinha passado (ou nada foi aberto nele).
+    semSom:
+      "Não deu para entrar na chamada sozinho: o navegador só deixa o som da chamada começar depois de um toque na página. Toque em ENTRAR NA SALA.",
+    // O prazo da entrada sozinha passou: esperando o microfone do navegador,
+    // ou a sala que não respondeu.
+    prazoDoMicrofone:
+      "Não deu para entrar na chamada sozinho: o navegador não liberou o microfone a tempo. Libere o microfone e toque em ENTRAR NA SALA.",
+    prazo: "Não deu para entrar na chamada sozinho: a sala não respondeu a tempo. Toque em ENTRAR NA SALA para tentar de novo.",
+    // A pessoa está numa sala de voz de outra sessão: a casca não a tira de lá
+    // sozinha, e o ENTRAR NA SALA é a troca.
+    outraSala: (nome) =>
+      `Você está em outra sala de voz${nome ? ` (${nome})` : ""}. Toque em ENTRAR NA SALA para trocar para esta ligação.`,
+    // A pessoa foi a outra conversa enquanto a chamada abria: nada entrou.
+    outraVista: "Você saiu desta ligação enquanto a chamada abria, e ela não entrou sozinha. Toque em ENTRAR NA SALA.",
+    // A leitura de que a conversa é uma ligação falhou (a lista das sessões
+    // não respondeu): sem ela a casca não entra sozinha, e diz isso.
+    semConfirmar:
+      "Não deu para entrar na chamada sozinho: não foi possível confirmar que esta conversa é uma ligação. Toque em ENTRAR NA SALA.",
+    // A entrada foi recusada: a frase do produto para o motivo, no meio.
+    recusada: (porque) => {
+      const dito = String(porque ?? "").replace(/\s*\n\s*/g, ". ").trim();
+      const comPonto = dito === "" || /[.!?…]$/.test(dito) ? dito : `${dito}.`;
+      return `Não deu para entrar na chamada sozinho. ${comPonto} Toque em ENTRAR NA SALA para tentar de novo.`.replace(/\s+/g, " ");
+    },
+  }),
   // Os dois fazem o mesmo, e só isto: saem DESTA sessão (`encerrar_sessao`).
   // Nenhum fecha a sala pessoal desta máquina nem toca em outra sessão.
   desligar: "DESLIGAR",

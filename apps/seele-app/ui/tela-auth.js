@@ -194,6 +194,14 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   pararDeBater();
 
   aperto = { snapshot, veredito, deOnde };
+  // **Se a sessão que entrou é uma ligação pessoal** (pedido do dono: a
+  // ligação entra direto na chamada). Lido do metadado do Rust, como a vista
+  // pessoal o lê, e não do endereço: `{ sessao }`, ou `null`. Quem usa é o
+  // aperto abaixo e o `inserirPlug`, que pede a entrada sozinha na sala.
+  aperto.ligacao = lerALigacaoDaEntrada(vistaDaJanela.sessao);
+  // E o alvo discado: só a entrada de um LIGAR ou ATENDER para ele entra sozinha
+  // (`entradaEstaArmada`, em `camada-sessoes.js`).
+  aperto.endereco = endereco;
 
   // Só faz sentido vindo da entrada. Numa liberação o foco já está nesta tela,
   // e não há foco da tela de entrada para guardar.
@@ -255,6 +263,57 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   // No fim, e não junto do `hidden`: o alvo é o `auth-botao`, e ele acabou de
   // ser reescrito e reabilitado duas dúzias de linhas acima.
   abrirTela("tela-auth");
+  seALigacaoEntrarDireto(aperto);
+}
+
+/**
+ * **A ligação pessoal não para no aperto** (pedido do dono: depois de LIGAR e
+ * a outra pessoa atender, ou de ATENDER, a pessoa entra direto na chamada).
+ * Quem liga já escolheu o contato pelo código, e o código foi conferido contra
+ * a chave dentro do TLS (`confere_codigo`): o veredito chega `Known` ou
+ * `FirstContactVerified`, e a tela de conferir não tem o que perguntar — a
+ * mesma regra da entrada direta do celular (`CASCA.entradaDireta`). Quem atende
+ * entra na própria sala, conferindo o próprio código.
+ *
+ * Só para a ligação, e só com esse veredito: um servidor comum continua no
+ * aperto como sempre, e um veredito que pede leitura também. O que pede
+ * decisão antes de entrar (o aceite de MODs, o apelido tomado, a espera da
+ * portaria) nem chega aqui: é recusa do `connect`, com a tela dela. Quem já
+ * apertou o ENTRAR NO SERVIDOR, ou saiu da tela, não é empurrado de novo.
+ */
+function seALigacaoEntrarDireto(esteAperto) {
+  const tela = $("tela-auth");
+  Promise.resolve(esteAperto?.ligacao).then((ligacao) => {
+    if (!ligacao || ligacao.semLeitura || aperto !== esteAperto) return;
+    if (tela.hidden || tela.dataset.modo !== "aperto" || $("auth-botao").disabled) return;
+    // Só a ligação de um LIGAR ou ATENDER: a aberta por uma linha da lista para.
+    if (typeof entradaEstaArmada !== "function" || !entradaEstaArmada(esteAperto.endereco)) return;
+    const veredito = esteAperto.veredito;
+    if (!(veredito === "Known" || veredito?.FirstContactVerified)) return;
+    registrar("LIGAÇÃO ATENDIDA — ENTRANDO NA CHAMADA", "azul");
+    anunciar("Ligação atendida. Entrando na chamada.");
+    entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
+  });
+}
+
+/**
+ * A sessão `sessao` (o `SessaoId` da entrada) é uma ligação pessoal? Pela lista
+ * das sessões: `ligacao` (feita daqui) ou `onde: "Pessoal"` (atendida na minha
+ * sala), a mesma regra de `vistaDaSessao`. `{ sessao }`, ou `null` quando não
+ * é (uma ponte sem o contrato das sessões responde `null`, como antes). Se a
+ * pergunta falhou, `{ sessao, semLeitura: true }`: ninguém entra sozinho, e
+ * quem fez o gesto ouve por quê (`inserirPlug`).
+ */
+async function lerALigacaoDaEntrada(sessao) {
+  if (typeof sessao !== "number") return null;
+  let lidas;
+  try {
+    lidas = await invoke("sessoes");
+  } catch {
+    return { sessao, semLeitura: true };
+  }
+  const esta = Array.isArray(lidas) ? lidas.find((s) => s?.carimbo?.sessao === sessao) : null;
+  return esta && vistaDaSessao(esta) === "ligacao" ? { sessao } : null;
 }
 
 /**
@@ -453,8 +512,18 @@ function tomDoPadrao(snapshot) {
  *
  * É o que torna seguro entrar sozinho quando a espera é liberada: o que
  * acontece sem clique nenhum é passivo do começo ao fim.
+ *
+ * **A exceção é a ligação pessoal** (pedido do dono: «A partir do momento que
+ * você atendeu, já deveria entrar na chamada automaticamente»). Ali a conversa
+ * foi escolhida: o clique de LIGAR para aquele contato, ou o de ATENDER, é o
+ * gesto de entrar nela, e a sala da ligação é só dela. Então a sessão que
+ * acabou de conectar como ligação pede à vista pessoal a entrada sozinha na
+ * sala de voz (`marcarAEntradaSozinha`, em `camada-sessoes.js`). Num servidor
+ * comum, de qualquer pessoa, a regra acima continua: nenhuma sala sem clique.
  */
 async function inserirPlug() {
+  // O aperto desta entrada: uma entrada nova o troca enquanto esta espera.
+  const esteAperto = aperto;
   try {
     // **Lido agora, e não o do aperto de mão.** `aperto.snapshot` é o retrato
     // de quando a conexão foi feita, e a lista de Linhas chega do servidor
@@ -509,6 +578,19 @@ async function inserirPlug() {
     // `<section>`. Ver a marcação dela — focar o compositor aqui desligaria o
     // push-to-talk no primeiro segundo de sessão.
     abrirTela("tela-sessao");
+    // **A ligação pessoal entra direto na chamada** (pedido do dono): o
+    // pedido vai à vista pessoal, que entra na sala de voz da ligação e abre a
+    // grade, ou mostra a falha no painel de fora. Um servidor comum não chega
+    // aqui com `ligacao`, e continua sem sala de voz nenhuma.
+    // Só a entrada de um LIGAR ou ATENDER (a armada, gasta aqui) pede: a ligação
+    // aberta por uma linha da lista, ou pela trilha, mostra o painel com o
+    // ENTRAR, como antes.
+    let ligacao = await esteAperto?.ligacao;
+    const armada = typeof gastarAEntradaArmada === "function" && gastarAEntradaArmada(esteAperto?.endereco);
+    // A pergunta falhou: mais uma vez, agora; se falhar de novo, a frase.
+    if (armada && ligacao?.semLeitura) ligacao = await lerALigacaoDaEntrada(ligacao.sessao);
+    if (armada && ligacao?.semLeitura) avisarQueNaoEntrouSozinho(ligacao.sessao, FRASES_DAS_SESSOES.naoEntrouSozinho.semConfirmar);
+    else if (armada && ligacao) marcarAEntradaSozinha(ligacao.sessao);
   } catch (falha) {
     registrar(fraseDeErro(falha), "atencao");
   }
