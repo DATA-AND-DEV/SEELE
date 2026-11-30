@@ -232,6 +232,13 @@ pub use seele_audio::telemetry::{AudioTelemetry, LocalTelemetry, SourceTelemetry
 /// guarda na agenda e o passa à campainha da sala, e o ADR 0002 não a deixa ver
 /// `seele-proto`. Tipado até a borda: lido uma vez só, por [`Codigo::ler`].
 pub use seele_proto::codigo::{Codigo, CodigoInvalido};
+/// O código de um servidor (ADR 0069): o link curto de um convite.
+///
+/// Reexportado pela mesma razão do [`Codigo`]: a casca entra num servidor pelo
+/// código, mostra o link curto de quem hospeda e guarda o alvo `#CÓDIGO` na
+/// lista de servidores, e o ADR 0002 não a deixa ver `seele-proto`. Tipado até
+/// a borda: lido uma vez só, por [`CodigoDoServidor::ler`].
+pub use seele_proto::codigo_do_servidor::{CodigoDoServidor, CodigoDoServidorInvalido};
 pub use seele_proto::control::{
     // Reexportados porque a casca escreve a frase de um
     // `AlertReason::PedidoRecusado` pelo nome do pedido e pela causa, e o ADR

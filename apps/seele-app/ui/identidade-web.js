@@ -161,8 +161,9 @@ function identidadeDaPagina() {
   if (!identidadePrometida) {
     identidadePrometida = carregarOWasmDaPagina().then(async ({ instancia }) => {
       const identidade = criarIdentidadeDoNavegador({
-        analisar: analisadorDoWasm(instancia.exports),
+        analisar: analisadorDaIdentidade(instancia.exports),
         conectar: conectarPelaPonte,
+        confere: conferidorDoWasm(instancia.exports),
       });
       const daCarga = tomarOLinkDaCarga();
       if (daCarga !== null) await identidade.abrir(daCarga);
@@ -188,6 +189,84 @@ function analisadorDoWasm(w) {
     }
     return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.saida_ptr(), w.saida_len()).slice()));
   };
+}
+
+/** Uma função de texto do `.wasm` da página, com o JSON da saída. */
+function chamarOWasmComTexto(w, funcao, texto) {
+  const bytes = new TextEncoder().encode(texto);
+  const p = w.alocar(bytes.length);
+  new Uint8Array(w.memory.buffer).set(bytes, p);
+  try {
+    funcao(p, bytes.length);
+  } finally {
+    w.liberar(p, bytes.length);
+  }
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.saida_ptr(), w.saida_len()).slice()));
+}
+
+/**
+ * **O que a identidade abre**: o link do navegador (`analisar_link`), e também
+ * o link curto `https://<origem>/#CÓDIGO…` e o código do servidor solto (ADR
+ * 0069), lidos pelo `.wasm` (`link_curto_ler`, `entrada_ler`).
+ *
+ * O link curto vira um link sem endereço nem impressão: o alvo é o `#CÓDIGO`
+ * (o do desktop), e `codigoDoServidor` diz à entrada que o servidor é achado
+ * pelo ponto. Um link curto de outra linha (`desta_linha: false`) sai como o
+ * `OutraLinha` do link completo; um que não abre, como
+ * `{erro: "CodigoDoServidor", motivo}`, com o motivo do `.wasm`.
+ */
+function analisadorDaIdentidade(w) {
+  const doLink = analisadorDoWasm(w);
+  /** O código do servidor que o texto é, pelo `.wasm`: `null` quando não é. */
+  const doCodigo = (escrito) => {
+    const curto = chamarOWasmComTexto(w, w.link_curto_ler, escrito);
+    if (curto.erro) return { erro: "CodigoDoServidor", motivo: curto.erro };
+    if (curto.link_curto) return { lido: curto.link_curto };
+    if (escrito.includes("://")) return null;
+    const entrada = chamarOWasmComTexto(w, w.entrada_ler, escrito);
+    if (entrada.CodigoDoServidorComErro) return { erro: "CodigoDoServidor", motivo: entrada.CodigoDoServidorComErro };
+    return entrada.CodigoDoServidor ? { lido: entrada.CodigoDoServidor } : null;
+  };
+  return (texto) => {
+    const escrito = String(texto ?? "").trim();
+    // **Um `.wasm` de antes** (em cache) não tem a exportação do link curto:
+    // o link completo segue como era, e o código só não é reconhecido.
+    let doTexto = null;
+    if (typeof w.link_curto_ler === "function") {
+      try {
+        doTexto = doCodigo(escrito);
+      } catch (falha) {
+        console.warn("identidade: o link curto não foi lido; segue como link do navegador:", falha);
+      }
+    }
+    if (doTexto?.erro) return doTexto;
+    const lido = doTexto?.lido ?? null;
+    if (!lido) return doLink(escrito);
+    if (lido.desta_linha === false) return { erro: "OutraLinha", versao: lido.versao ?? null };
+    return {
+      link: {
+        alvo: `#${lido.codigo}`,
+        alternativos: [],
+        impressao: null,
+        convite: lido.convite ?? null,
+        sala: lido.sala ?? null,
+        versao: lido.versao ?? null,
+        bilhete: null,
+        codigoDoServidor: lido.codigo,
+      },
+    };
+  };
+}
+
+/**
+ * Onde a página chama o servidor de um código (ADR 0069): `{ ponto }`, o ponto
+ * padrão do produto, o mesmo da ligação pelo código de uma pessoa
+ * (`chamada::Configuracao::do_produto`, pelo `.wasm`). O sinal é o desse
+ * ponto (`urlDoSinalDoPonto`). A bancada troca esta função pela do ponto local
+ * dela, com `urlDoSinal`, como troca o `alvoDaSalaPessoalWeb`.
+ */
+async function pontoDoCodigoDoServidor() {
+  return { ponto: (await operarPessoalWeb({ acao: "configuracao" })).ponto };
 }
 
 // ------------------------------------------------------------- o banco
@@ -247,6 +326,45 @@ function noBanco(modo, fazer, { sinal } = {}) {
 
 /** O servidor que esta origem já conhece por esta impressão, com a chave dele. */
 const servidorConhecido = (impressao, opcoes) => noBanco("readonly", (servidores) => servidores.get(impressao), opcoes);
+
+/**
+ * O servidor que esta origem já conhece por um código (ADR 0069): o banco é por
+ * impressão, e o código só a diz depois de entrar. Guardado com o
+ * `codigoDoServidor`, ele é achado por ele.
+ */
+async function servidorDoCodigo(codigo, confere, opcoes) {
+  const todos = await noBanco("readonly", (servidores) => servidores.getAll(), opcoes);
+  const registros = todos ?? [];
+  // **O mesmo servidor guardado por um link completo** (revisão do B2): o
+  // código confere a impressão dele, e a identidade é a mesma. Sem isso, a
+  // entrada pelo código nasceria com outra chave e apagaria a guardada.
+  return registros.find((registro) => registro.codigoDoServidor === codigo)
+    ?? registros.find((registro) => typeof registro.impressao === "string" && confere(codigo, registro.impressao))
+    ?? null;
+}
+
+/** O servidor conhecido de um link lido: pelo código, ou pela impressão. */
+function conhecidoDoLido(lido, confere, opcoes) {
+  return lido.codigoDoServidor
+    ? servidorDoCodigo(lido.codigoDoServidor, confere, opcoes)
+    : servidorConhecido(lido.impressao, opcoes);
+}
+
+/**
+ * Se o código de um servidor confere uma impressão, pela conta do desktop no
+ * `.wasm` (`codigo_do_servidor_confere`). Um `.wasm` de antes não a tem, e
+ * nada confere: a entrada pelo código segue como a de um servidor novo.
+ */
+function conferidorDoWasm(w) {
+  return (codigo, impressao) => {
+    if (typeof w.codigo_do_servidor_confere !== "function") return false;
+    try {
+      return chamarOWasmComTexto(w, w.codigo_do_servidor_confere, JSON.stringify({ codigo_do_servidor: codigo, impressao })).confere === true;
+    } catch {
+      return false;
+    }
+  };
+}
 
 const guardarOServidor = (registro, opcoes) => noBanco("readwrite", (servidores) => servidores.put(registro), opcoes);
 
@@ -341,7 +459,7 @@ function nascerAChave() {
  * - `agora()`, `instalado()` e `casca()`: o relógio e o lugar, trocados na
  *   bancada.
  */
-function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPonte, agora = relogioDaPagina, instalado = estaInstalado, casca = cascaDaPagina }) {
+function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPonte, agora = relogioDaPagina, instalado = estaInstalado, casca = cascaDaPagina, pontoDoCodigo = () => pontoDoCodigoDoServidor(), confere = () => false }) {
   /**
    * O que é segredo nesta tentativa, e só aqui: o token e o link que o carrega,
    * e a senha do servidor que a pessoa digitou depois de uma recusa (1.1.1). A
@@ -416,17 +534,23 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       // Um link da 0.16 (Servidor 1) ou anterior diz a versão dele, quando a
       // traz: a tela diz «abra a 0.16», e não «link incompleto».
       const lido = estado === "outra-linha" ? { versao: resposta.versao ?? null } : null;
-      tentativa = { estado, motivo: estado === "incompleto" ? resposta.erro : null, lido, persistencia: null };
+      // O código do servidor que não abre (ADR 0069) leva o motivo dele, para
+      // a tela dizer a frase do código, e não só «incompleto».
+      const motivo = estado !== "incompleto" ? null
+        : resposta.erro === "CodigoDoServidor" ? { CodigoDoServidor: resposta.motivo ?? null } : resposta.erro;
+      tentativa = { estado, motivo, lido, persistencia: null };
       return ler();
     }
     const { convite, ...lido } = resposta.link;
     let conhecido = null;
     let bancoIndisponivel = false;
     try {
-      conhecido = (await servidorConhecido(lido.impressao)) ?? null;
+      conhecido = (await conhecidoDoLido(lido, confere)) ?? null;
     } catch {
       bancoIndisponivel = true;
     }
+    // O servidor de um código já guardado: a volta confere a impressão inteira.
+    if (lido.codigoDoServidor && conhecido?.impressao) lido.impressao = conhecido.impressao;
     // Outro link aberto enquanto o banco respondia: a tentativa é a dele, e o
     // token deste não vai a ela.
     if (vez !== minha) return ler();
@@ -436,6 +560,20 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     tentativa.estado = estadoDaTentativa();
     if (lido.alvo) enderecosDosLinks.add(lido.alvo);
     return ler();
+  }
+
+  /**
+   * Se o texto colado é o código de um servidor, ou um link curto, com ou sem
+   * erro (ADR 0069): o celular o leva ao `abrir`, em vez de dizer que só o
+   * endereço não basta. Nada abre aqui.
+   */
+  function pareceCodigoDoServidor(texto) {
+    try {
+      const lido = analisar(texto);
+      return Boolean(lido?.link?.codigoDoServidor) || lido?.erro === "CodigoDoServidor";
+    } catch {
+      return false;
+    }
   }
 
   /** Se esta página já abriu um link deste endereço, com a tentativa aberta ou não. */
@@ -452,7 +590,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     const controle = new AbortController();
     operacaoAtual = controle;
     try {
-      const conhecido = await servidorConhecido(esta.lido.impressao, { sinal: controle.signal });
+      const conhecido = await conhecidoDoLido(esta.lido, confere, { sinal: controle.signal });
       if (vez !== minha || operacaoAtual !== controle) return ler();
       esta.conhecido = conhecido ?? null;
       esta.bancoIndisponivel = false;
@@ -487,6 +625,11 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     if (erro && erro.FalhaDoEnlace) {
       const { motivo } = erro.FalhaDoEnlace;
       if (motivo === "VerificacaoDaConexaoSegura") return { erro: "verificacao-falhou", falha: motivo };
+      // O servidor de um código (ADR 0069): quem respondeu não tem a chave que
+      // o código promete (encerra, como a verificação que falhou), ou o ponto
+      // é de antes e não disse a chave (encerra: insistir não muda isso).
+      if (motivo === "CodigoDoServidorNaoConfere") return { erro: "codigo-nao-confere", falha: motivo };
+      if (motivo === "ServidorSemImpressao") return { erro: "servidor-sem-impressao", falha: motivo };
       return { erro: "sem-rede", falha: motivo, segue: true };
     }
     if (erro === "PreparacaoExpirada") return { erro: "preparacao-expirada", segue: true };
@@ -571,32 +714,73 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         encerrar();
         return { erro: "recusado", razao: `a chave não nasceu: ${falha && falha.message ? falha.message : falha}` };
       }
+      // O servidor de um código (ADR 0069) é chamado pelo ponto padrão, na
+      // entrada e na volta: o link curto não traz bilhete nenhum, e o ponto
+      // em que ele se acha é sempre esse.
+      let bilhete = lido.codigoDoServidor ? null : bilheteQueVale();
+      let urlDoSinal = null;
+      if (lido.codigoDoServidor) {
+        try {
+          const doPonto = await esperarEtapaDaEntrada(() => pontoDoCodigo(), preparo);
+          bilhete = { ponto: doPonto.ponto };
+          urlDoSinal = doPonto.urlDoSinal ?? null;
+        } catch (falha) {
+          if (substituida()) return { erro: "sem-tentativa" };
+          if (falha === "PreparacaoExpirada") return { erro: "preparacao-expirada" };
+          return { erro: "sem-rede", segue: true, motivo: falha };
+        }
+        if (substituida()) return { erro: "sem-tentativa" };
+      }
       const alvo = {
         endereco: lido.alvo,
         alternativos: lido.alternativos ?? [],
         impressao: lido.impressao,
-        bilhete: bilheteQueVale(),
+        bilhete,
         chave: esta.chave,
         conhecido: Boolean(esta.conhecido),
+        ...(lido.codigoDoServidor ? { codigoDoServidor: lido.codigoDoServidor } : {}),
+        ...(urlDoSinal ? { urlDoSinal } : {}),
       };
       const credencial = segredos.senha ?? (esta.conhecido ? null : segredos.credencial);
+      // **O mesmo servidor pelos dois caminhos** (revisão do B2): entrar pelo
+      // código num servidor guardado por um link completo mantém o endereço, os
+      // outros caminhos e o bilhete dele, e só acrescenta o código; entrar por
+      // um link completo num guardado pelo código troca o endereço pelo do link
+      // e mantém o código. A chave, o nome e o ícone ficam sempre.
+      const conhecido = esta.conhecido;
+      const peloCodigoNumDoLink = Boolean(lido.codigoDoServidor && conhecido && !String(conhecido.endereco ?? "").startsWith("#"));
+      const codigoDoServidor = lido.codigoDoServidor ?? conhecido?.codigoDoServidor ?? null;
       const registro = {
         impressao: lido.impressao,
-        endereco: lido.alvo,
-        alternativos: lido.alternativos ?? [],
-        bilhete: alvo.bilhete,
-        versao: lido.versao ?? null,
+        endereco: peloCodigoNumDoLink ? conhecido.endereco : lido.alvo,
+        alternativos: peloCodigoNumDoLink ? (conhecido.alternativos ?? []) : (lido.alternativos ?? []),
+        bilhete: peloCodigoNumDoLink ? (conhecido.bilhete ?? null) : alvo.bilhete,
+        versao: lido.versao ?? conhecido?.versao ?? null,
         chave: esta.chave,
-        nome: esta.conhecido?.nome ?? null,
-        icone: esta.conhecido?.icone ?? null,
-        apelido: esta.apelido || esta.conhecido?.apelido || null,
+        nome: conhecido?.nome ?? null,
+        icone: conhecido?.icone ?? null,
+        apelido: esta.apelido || conhecido?.apelido || null,
         visto: agora(),
+        ...(codigoDoServidor ? { codigoDoServidor } : {}),
+      };
+      // O servidor de um código só tem a impressão depois do enlace: é a que o
+      // código conferiu, que a sessão escreve no próprio alvo
+      // (`abrirASessaoDoNavegador`), **também quando o servidor recusa depois
+      // do enlace** (os MODs a aceitar, a portaria, a senha). Ela passa à
+      // tentativa e ao registro, para o aceite, a espera e a volta usarem a
+      // chave certa.
+      const comAImpressaoConferida = (entrada = null) => {
+        const conferida = alvo.impressao ?? entrada?.veredito?.FirstContactVerified?.fingerprint ?? null;
+        if (!lido.codigoDoServidor || !conferida) return;
+        if (!registro.impressao) registro.impressao = conferida;
+        if (!lido.impressao) lido.impressao = conferida;
       };
       try {
         // O retorno tardio pertence à operação antiga: fecha mesmo se o
         // cancelamento já fez a espera da tela terminar.
         const ligando = Promise.resolve(conectar(alvo, apelido, credencial, preparo)).then((entrada) => {
           resposta = entrada;
+          comAImpressaoConferida(entrada);
           if (controle.signal.aborted || substituida()) {
             soltarEsta();
             guardarOServidorSeAusente(registro).catch((falha) => console.warn("identidade: a chave da entrada tardia não ficou guardada:", falha));
@@ -608,8 +792,11 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         await esperarEtapaDaEntrada(() => ligando, { sinal: controle.signal });
       } catch (erro) {
         if (substituida()) return { erro: "sem-tentativa" };
+        comAImpressaoConferida();
         const { segue, guardar: deveGuardar, ...resultado } = desfecho(erro);
-        if (deveGuardar) {
+        // Sem impressão (o servidor de um código que recusou antes do enlace)
+        // não há chave no banco para a espera: a volta entra pelo código.
+        if (deveGuardar && registro.impressao) {
           try {
             await guardar({ ...registro, naPortaria: true });
           } catch {
@@ -629,7 +816,9 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       }
       // A sessão já existe: cancelar a espera do banco a solta imediatamente.
       try {
-        await guardar(registro);
+        // Sem impressão (um servidor de código cuja entrada não a disse) não
+        // há chave no banco: a sessão segue, e a próxima entra pelo código.
+        if (registro.impressao) await guardar(registro);
       } catch {
         soltarEsta();
         if (substituida()) return { erro: "sem-tentativa" };
@@ -721,6 +910,11 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         impressao: registro.impressao,
         bilhete: registro.bilhete ?? null,
         versao: registro.versao ?? null,
+        // Só o guardado **pelo código** volta pelo código: o que também tem um
+        // endereço de link completo volta por ele, com os outros caminhos.
+        ...(registro.codigoDoServidor && String(registro.endereco ?? "").startsWith("#")
+          ? { codigoDoServidor: registro.codigoDoServidor }
+          : {}),
       },
       conhecido: registro,
       chave: null,
@@ -833,6 +1027,8 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     lembrarOsHashes,
     esquecerOServidor,
     jaAbriuOLinkDe,
+    pareceCodigoDoServidor,
+    conferirOCodigo: confere,
   };
 }
 

@@ -863,6 +863,7 @@ function guardarOLinkDaPorta(link) {
   }
   $("secao-porta-item").hidden = false;
   escreverOLinkDoNavegador(link);
+  escreverOLinkCurto(link);
   avisarDaSenhaJuntoDoLink();
 }
 
@@ -900,6 +901,67 @@ const LUGARES_DO_LINK_DO_NAVEGADOR = Object.freeze([
   Object.freeze({ linha: "porta-navegador", campo: "porta-link-navegador", botao: "porta-copiar-navegador", aviso: "porta-navegador-aviso", nota: "porta-navegador-nota" }),
   Object.freeze({ linha: "porta-navegador-config", campo: "porta-link-navegador-config", botao: "porta-copiar-navegador-config", aviso: "porta-navegador-aviso-config", nota: "porta-navegador-nota-config" }),
 ]);
+
+/**
+ * Os dois lugares do link curto (ADR 0069), como os do link do navegador, logo
+ * acima dele.
+ */
+const LUGARES_DO_LINK_CURTO = Object.freeze([
+  Object.freeze({ linha: "porta-curto", campo: "porta-link-curto", botao: "porta-copiar-curto", codigo: "porta-curto-codigo", nota: "porta-curto-nota" }),
+  Object.freeze({ linha: "porta-curto-config", campo: "porta-link-curto-config", botao: "porta-copiar-curto-config", codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config" }),
+]);
+
+/** Qual pedido do link curto vale: um convite mais novo invalida os de antes. */
+let vezDoLinkCurto = 0;
+
+/**
+ * **O link curto do convite que a porta mostra** (ADR 0069), pelo
+ * `link_curto_do_convite`: o link curto primeiro, o código sozinho para ditar,
+ * e a nota de que o link do navegador, logo abaixo, é a reserva. Sem link
+ * curto (`sem_curto`), a linha some, e só o `ForaDoPontoPadrao` deixa uma nota
+ * discreta: os outros motivos são de um convite que já saiu da tela, e vão ao
+ * console. Quem não hospeda (a página) recebe a recusa da ponte, e nada aparece.
+ */
+async function escreverOLinkCurto(convite) {
+  const vez = ++vezDoLinkCurto;
+  // O do convite anterior sai antes da espera: o botão não copia um link que
+  // não é mais o da porta.
+  for (const lugar of LUGARES_DO_LINK_CURTO) {
+    if (!$(lugar.linha)) continue;
+    $(lugar.linha).hidden = true;
+    $(lugar.campo).value = "";
+    $(lugar.codigo).hidden = true;
+    $(lugar.nota).hidden = true;
+  }
+  let resposta = null;
+  if (convite) {
+    try {
+      resposta = await invoke("link_curto_do_convite", { convite });
+    } catch (motivo) {
+      console.warn("link curto:", motivo);
+    }
+  }
+  if (vez !== vezDoLinkCurto) return;
+  const curto = typeof resposta?.curto === "string" ? resposta.curto : null;
+  if (!curto && resposta?.sem_curto && resposta.sem_curto !== "ForaDoPontoPadrao") {
+    console.warn("link curto: sem link curto para este convite:", resposta.sem_curto);
+  }
+  const nota = curto ? LINK_CURTO.reserva : resposta?.sem_curto === "ForaDoPontoPadrao" ? LINK_CURTO.ForaDoPontoPadrao : "";
+  const codigo = curto && resposta.codigo ? LINK_CURTO.codigo(resposta.codigo) : "";
+  for (const lugar of LUGARES_DO_LINK_CURTO) {
+    const linha = $(lugar.linha);
+    if (!linha) continue;
+    $(lugar.campo).value = curto ?? "";
+    const botao = $(lugar.botao);
+    botao.dataset.rotulo ??= botao.textContent;
+    botao.textContent = botao.dataset.rotulo;
+    linha.hidden = !curto;
+    $(lugar.codigo).textContent = codigo;
+    $(lugar.codigo).hidden = codigo === "";
+    $(lugar.nota).textContent = nota;
+    $(lugar.nota).hidden = nota === "";
+  }
+}
 
 /** Qual pedido do link do navegador vale: um convite mais novo invalida os de antes. */
 let vezDoLinkDoNavegador = 0;
@@ -1015,6 +1077,7 @@ function esquecerOLinkDaPorta() {
   alcance.hidden = true;
   $("secao-porta-item").hidden = true;
   escreverOLinkDoNavegador(null);
+  escreverOLinkCurto(null);
   // O aviso da senha é do link que saiu: o do próximo servidor vem com o link dele.
   mostrarOAvisoDaSenha(false);
 }
@@ -1126,7 +1189,7 @@ $("porta-copiar-config").addEventListener("click", () => {
   copiarLink($("porta-link-config"), $("porta-copiar-config"));
 });
 
-for (const lugar of LUGARES_DO_LINK_DO_NAVEGADOR) {
+for (const lugar of [...LUGARES_DO_LINK_DO_NAVEGADOR, ...LUGARES_DO_LINK_CURTO]) {
   $(lugar.botao).addEventListener("click", () => {
     copiarLink($(lugar.campo), $(lugar.botao));
   });

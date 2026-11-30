@@ -166,9 +166,9 @@ pub enum SemLinkCurto {
     /// **Este servidor não está registrado no ponto de produção**
     /// ([`seele_proto::encontro::PONTO_PADRAO`]).
     ///
-    /// O link curto é sempre `https://seele.sh/#…`, e a página dessa origem
-    /// pergunta ao ponto de produção, e a nenhum outro: o `$SEELE_ENCONTRO` de
-    /// quem hospeda não chega a quem abre o link. O código não carrega ponto
+    /// O link curto é sempre `https://<origem do produto>/#…`, e a página dessa
+    /// origem pergunta ao ponto de produção, e a nenhum outro: o
+    /// `$SEELE_ENCONTRO` de quem hospeda não chega a quem abre o link. O código não carrega ponto
     /// nenhum. Fora do ponto de produção — o degrau 4 desligado, um ponto que
     /// recusou ou não respondeu, outro ponto escolhido pela variável, ou uma
     /// máquina com IPv4 global, que de propósito não se registra
@@ -833,8 +833,8 @@ impl Hospedagem {
     }
 
     /// **O link curto de um convite deste servidor** (ADR 0069):
-    /// `https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX`, com **o mesmo** token e a
-    /// mesma sala do convite, e o `v=` deste servidor. Sem endereço, `alt=`,
+    /// `https://<origem do produto>/#XXXXX-XXXXX-XXXXX-XXXXX`, com **o mesmo**
+    /// token e a mesma sala do convite, e o `v=` deste servidor. Sem endereço, `alt=`,
     /// `enc=` nem `fp=`: quem o abre acha o servidor pelo código, no ponto
     /// padrão, e confere contra o código a impressão que o ponto devolve.
     ///
@@ -1757,7 +1757,7 @@ mod o_link_curto {
 
     /// **Pela hospedagem de verdade, registrada num ponto local, o link curto
     /// sai**, e o de produção não: o servidor está registrado no ponto local, e
-    /// a página de `seele.sh` pergunta ao de produção. É o mesmo servidor
+    /// a página da origem do produto pergunta ao de produção. É o mesmo servidor
     /// visto pelas duas perguntas, e só o ponto esperado muda
     /// ([`Hospedagem::link_curto_esperando`]).
     ///

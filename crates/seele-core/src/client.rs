@@ -2911,6 +2911,25 @@ pub(crate) fn conferir_quem_atendeu(
         let a_pinar = pino.is_none().then_some((*codigo, chave));
         return Ok((decisao, a_pinar, impressao_da_sala));
     }
+    // **O código de um servidor** (ADR 0069): antes de qualquer pino, a
+    // impressão do DTLS tem de começar pelos 95 bits do código. Quem ocupou as
+    // marcas do código no ponto e atendeu com outro certificado para aqui,
+    // antes do `Hello`, com a recusa de uma impressão que não confere: o
+    // «esperado» é o código, que é o que a pessoa tem na mão.
+    if let Some(crate::enlace::Esperada::CodigoDoServidor(codigo)) = esperada {
+        if !codigo.confere_impressao(impressao_dtls) {
+            tracing::warn!(
+                chave = %pin_key,
+                ofertada = %hex(impressao_dtls),
+                "a impressão de quem atendeu não começa pelos bits do código do servidor: \
+                 recusado dentro do TLS, antes do `Hello`, e nada foi fixado"
+            );
+            return Err(ConnectError::InviteMismatch {
+                expected: codigo.to_string(),
+                offered: hex(impressao_dtls),
+            });
+        }
+    }
     // **A sala atendeu um endereço, e entra pelo TOFU da chave dela** (como na
     // 0.16: a decisão de 16/10 e o ADR 0060, «o dono entra na própria sala por
     // `127.0.0.1:8385`, e o pino do TOFU é por endereço»).
@@ -2942,7 +2961,12 @@ pub(crate) fn conferir_quem_atendeu(
         pin_key.to_owned(),
         esperada.and_then(|esperada| match esperada {
             crate::enlace::Esperada::Certificado(impressao) => Some(impressao.clone()),
-            crate::enlace::Esperada::Codigo(_) => None,
+            // O código do servidor já conferiu os 95 bits, logo acima; daqui
+            // em diante é o TOFU sem impressão inteira esperada, pela chave de
+            // pino do destino, e o primeiro contato fixa os 256 bits.
+            crate::enlace::Esperada::Codigo(_) | crate::enlace::Esperada::CodigoDoServidor(_) => {
+                None
+            }
         }),
         o_pino_prova_o_servidor,
     );
@@ -3040,6 +3064,63 @@ mod quem_atendeu_e_conferido_antes_do_hello {
             pins.pinned("casa:8383"),
             None,
             "a recusa fixou a chave errada"
+        );
+    }
+
+    /// **O código de um servidor** (ADR 0069): a impressão que não começa
+    /// pelos 95 bits do código é recusada antes do `Hello` e nada é fixado; a
+    /// que começa passa, e o primeiro contato fixa os 256 bits sob a chave do
+    /// destino, que a volta seguinte confere inteira.
+    #[test]
+    fn o_codigo_do_servidor_confere_os_95_bits_e_o_pino_fixa_o_resto() {
+        use seele_proto::codigo_do_servidor::CodigoDoServidor;
+        let pins = loja();
+        let verdadeira = [0x3c_u8; 32];
+        let codigo = CodigoDoServidor::da_impressao(&verdadeira);
+        let esperada = crate::enlace::Esperada::CodigoDoServidor(codigo);
+        let chave = format!("#{codigo}");
+
+        // Um impostor com outra impressão: recusado, sem pino.
+        let impostora = [0x5a_u8; 32];
+        assert_eq!(
+            conferir_quem_atendeu(&[], &impostora, &chave, Some(&esperada), false, &pins)
+                .map(|_| ()),
+            Err(ConnectError::InviteMismatch {
+                expected: codigo.to_string(),
+                offered: hex(&impostora),
+            })
+        );
+        assert_eq!(pins.pinned(&chave), None, "a recusa fixou a chave errada");
+
+        // O servidor de verdade: primeiro contato, e o pino fica com a
+        // impressão inteira.
+        let (decisao, a_pinar, amarrada) =
+            conferir_quem_atendeu(&[], &verdadeira, &chave, Some(&esperada), false, &pins)
+                .expect("a impressão do código");
+        assert_eq!(
+            decisao,
+            PinDecision::FirstContact {
+                fingerprint: hex(&verdadeira)
+            }
+        );
+        assert!(a_pinar.is_none(), "um servidor não pina chave de pessoa");
+        assert_eq!(amarrada, verdadeira);
+        assert_eq!(pins.pinned(&chave), Some(hex(&verdadeira)));
+
+        // Outro certificado com os mesmos 95 bits (o resto diferente) passa
+        // na conferência do código, e o pino o recusa como chave trocada.
+        let mut gemea = verdadeira;
+        gemea[20] ^= 0xff;
+        assert!(
+            codigo.confere_impressao(&gemea),
+            "o caso de teste devia conferir"
+        );
+        assert_eq!(
+            conferir_quem_atendeu(&[], &gemea, &chave, Some(&esperada), false, &pins).map(|_| ()),
+            Err(ConnectError::PinChanged {
+                pinned: hex(&verdadeira),
+                offered: hex(&gemea),
+            })
         );
     }
 

@@ -216,7 +216,10 @@
     if (!texto) return;
     if (!identidade) return colar(PALAVRAS.desfechos["sem-identidade"]);
     if (/^seele:/i.test(texto)) return colar(PALAVRAS.colado.doApp);
-    if (!texto.includes("://") && !texto.includes("#")) return colar(PALAVRAS.colado.soEndereco);
+    // O código de um servidor colado solto (ADR 0069) abre a entrada como um
+    // link; um endereço sozinho, não.
+    const doCodigo = identidade.pareceCodigoDoServidor?.(texto) ?? false;
+    if (!doCodigo && !texto.includes("://") && !texto.includes("#")) return colar(PALAVRAS.colado.soEndereco);
     entrarEm(await identidade.abrir(texto));
   }
 
@@ -234,7 +237,12 @@
     if (!lido) return inicio();
     const f = PALAVRAS.entrarEm;
     const estado = lido.estado;
-    const doEstado = PALAVRAS.estados[estado];
+    // O código do servidor que não abre (ADR 0069) diz a frase do motivo dele,
+    // e não só «incompleto».
+    const doCodigo = lido.motivo?.CodigoDoServidor;
+    const doEstado = doCodigo
+      ? { titulo: PALAVRAS.codigoDoServidor.titulo, corpo: fraseDoCodigoDoServidor(doCodigo) }
+      : PALAVRAS.estados[estado];
     const bloqueia = BLOQUEIAM.includes(estado);
     // Um desfecho que encerrou a tentativa (o convite gasto ou vencido, a
     // recusa) não deixa ENTRAR de novo: o mesmo link não serve mais. Uma

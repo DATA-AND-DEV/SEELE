@@ -359,6 +359,46 @@ pub unsafe extern "C" fn entrada_ler(ptr: *const u8, len: usize) -> u32 {
     dizer(lida.to_string().into_bytes(), 0)
 }
 
+/// **O link curto do endereço da página** (ADR 0069, [`crate::link_curto`]),
+/// lido contra a origem do produto, como o [`analisar_link`]: o fragmento
+/// `#XXXXX-XXXXX-XXXXX-XXXXX?convite=…&room=…&v=…`. Devolve 0 com
+/// `{"link_curto": {"codigo", "convite", "sala", "versao", "desta_linha"}}`,
+/// ou 1 com `{"erro": {"motivo", "simbolos", "caractere"}}` (o link curto que
+/// não abre) ou `{"nao_e_link_curto": true}` (todo o resto, inclusive o link
+/// completo com `fp=`, que é do [`analisar_link`]).
+///
+/// **Sem parâmetro de origem**, pela razão do [`analisar_link`].
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn link_curto_ler(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let texto = std::str::from_utf8(bytes).unwrap_or("");
+    let lido = crate::link_curto(texto, seele_proto::uri::origem_do_link(texto));
+    let codigo = u32::from(lido.get("link_curto").is_none());
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
+/// Se o `v=` de um link é da linha desta página
+/// ([`crate::versao_desta_linha`]): devolve 0 com `{"desta_linha": true}`, ou
+/// 1 com `{"desta_linha": false}`. O link curto não recusa outra linha na
+/// leitura (ADR 0069), e a página pergunta aqui antes de discar.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn versao_desta_linha(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::versao_desta_linha(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("desta_linha") != Some(&serde_json::Value::Bool(true)));
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
 /// Os prazos da sessão ([`crate::prazos_da_sessao`]), em milissegundos, para
 /// `sessao-web.js` contar com os números do desktop. Devolve sempre 0, com o
 /// JSON na saída.
@@ -381,8 +421,9 @@ pub unsafe extern "C" fn chamada_operar(ptr: *const u8, len: usize) -> u32 {
 }
 
 /// O corpo do `POST /sinal/1` (contrato da 0.17, D7): `pedido` é
-/// `{"impressao", "credencial", "candidatos"}`. Devolve 0 com `{"corpo": …}`,
-/// ou 1 com `{"erro": …}`. Ver [`crate::sinal_chama`].
+/// `{"impressao", "credencial", "candidatos"}`, com `"codigo"` (a sala de uma
+/// pessoa) ou `"codigo_do_servidor"` (ADR 0069) no lugar da impressão. Devolve
+/// 0 com `{"corpo": …}`, ou 1 com `{"erro": …}`. Ver [`crate::sinal_chama`].
 ///
 /// # Safety
 ///
@@ -408,6 +449,43 @@ pub unsafe extern "C" fn sinal_resposta(ptr: *const u8, len: usize) -> u32 {
     let bytes = unsafe { entrada(ptr, len) };
     let lido = crate::sinal_resposta(std::str::from_utf8(bytes).unwrap_or(""));
     let codigo = u32::from(lido.get("erro").is_some());
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
+/// Se o código de um servidor confere uma impressão (ADR 0069,
+/// [`crate::codigo_do_servidor_confere`]): `pedido` é `{"codigo_do_servidor",
+/// "impressao"}`. Devolve 0 com `{"confere": true}`, e 1 com `{"confere":
+/// false}` ou `{"erro": …}`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn codigo_do_servidor_confere(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::codigo_do_servidor_confere(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("confere") != Some(&serde_json::Value::Bool(true)));
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
+/// A resposta do ponto a quem chamou pelo código de um servidor, conferida
+/// contra o código (ADR 0069, [`crate::sinal_resposta_do_servidor`]): `pedido`
+/// é `{"corpo", "codigo_do_servidor"}`. Devolve 0 com `{"aqui": {"endereco",
+/// "dicas", "impressao"}}` quando a impressão confere, e 1 com o resto:
+/// `{"sem_impressao": true}` (um ponto de antes do ADR 0069, sem endereço),
+/// `{"nao_confere": {"impressao"}}` (quem ocupou as marcas), as respostas de
+/// [`crate::sinal_resposta`] e `{"erro": …}`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn sinal_resposta_do_servidor(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::sinal_resposta_do_servidor(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("aqui").is_none());
     dizer(lido.to_string().into_bytes(), codigo)
 }
 

@@ -195,6 +195,12 @@ async function oferecerOLinkDoNavegador() {
   await abrirServidores();
   if (minha !== vezDoLinkNaCascaLarga) return;
   $("servidores-endereco").value = lido.endereco ?? "";
+  // O link curto que não abre (ADR 0069) diz a frase do código, e não só
+  // «incompleto».
+  if (lido.motivo?.CodigoDoServidor) {
+    recusarServidor(fraseDoCodigoDoServidor(lido.motivo.CodigoDoServidor));
+    return;
+  }
   if (!["pronto", "ja-conhecido", "numa-aba"].includes(lido.estado)) {
     const frase = FRASES_DO_CELULAR.entrada.estados[lido.estado];
     recusarServidor(frase?.corpo ?? FRASES_DO_CELULAR.entrada.desfechos.recusado[1]);
@@ -291,6 +297,13 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
     recusarServidor(ENTRADA_COLADA[lida]);
     return;
   }
+  // **O código do servidor que não abre** (ADR 0069): cortado, com um símbolo
+  // trocado, de outro endereço. O motivo vem inteiro do `ler_entrada`, com o
+  // número de símbolos e o caractere, e a frase é a dele.
+  if (lida?.CodigoDoServidorComErro) {
+    recusarServidor(fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro));
+    return;
+  }
   if (lida?.Codigo) {
     // Ligar: o nome é o que a agenda dá a quem tem esse código, e sem ele o
     // código, que é o que a pessoa colou.
@@ -302,7 +315,13 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
 
   let alvo = lida?.Endereco ?? escrito;
   let token = null;
-  if (lida?.Convite) {
+  // **O código do servidor** (ADR 0069), pelo link curto ou solto, segue como
+  // um convite comum: o `analisar_convite` dá o alvo `#CÓDIGO`, o convite de
+  // uso único e a versão, nas duas cascas (no navegador, a ponte guarda o link
+  // para a identidade abrir no `connect`). A senha, quando o servidor tem, é
+  // pedida como sempre, depois da recusa.
+  const doCodigo = Boolean(lida?.CodigoDoServidor);
+  if (lida?.Convite || doCodigo) {
     try {
       const convite = await invoke("analisar_convite", { link: escrito });
       alvo = convite.alvo;
@@ -336,7 +355,10 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   // versão, é ele que leva o SEELE daquela versão já ao servidor
   // (`entrarPelaRecusa`). Um endereço cru não tem link. **Quem diz o que é
   // link é o `ler_entrada`** (tarefa 30 da F7), e não um `startsWith` aqui.
-  irParaOServidor(alvo, null, token, undefined, lida?.Convite ? escrito : null);
+  // O link curto desce também (o `abrir_versao` o aceita); o código digitado
+  // solto, não: ele não é link, e a outra versão não tem o que abrir.
+  const linkColado = lida?.Convite || (doCodigo && escrito.startsWith("https://")) ? escrito : null;
+  irParaOServidor(alvo, null, token, undefined, linkColado);
 });
 
 $("servidores-fechar").addEventListener("click", fecharServidores);

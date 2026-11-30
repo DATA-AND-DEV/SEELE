@@ -157,6 +157,18 @@ const FALHA_DO_ENLACE = Object.freeze({
    * não fecha a conexão segura com a sala.
    */
   salaSemImpressao: "SalaSemImpressao",
+  /**
+   * O código de um servidor (ADR 0069): o ponto achou o servidor e não disse a
+   * impressão dele. O ponto é de antes do ADR 0069, e sem ela o navegador não
+   * fecha a conexão segura: o link completo, ou o app, entram.
+   */
+  servidorSemImpressao: "ServidorSemImpressao",
+  /**
+   * O código de um servidor (ADR 0069): quem atendeu disse uma impressão que
+   * não começa pelos bits do código (ou, na volta, que não é a guardada): quem
+   * ocupou as marcas no ponto. Nada é discado.
+   */
+  codigoNaoConfere: "CodigoDoServidorNaoConfere",
   /** Tudo respondeu, e o caminho direto não abriu: NAT simétrico, provavelmente. */
   caminhoNaoAbriu: "CaminhoNaoAbriu",
   /** O aperto passou do prazo por outro motivo. */
@@ -964,6 +976,13 @@ function resumirCaminhoRtc(estatisticas) {
  *   descrição do anfitrião é escrita (`descreverASala`). **A impressão que o
  *   ponto dá é pista**: quem a autentica é a apresentação, que a sessão confere
  *   contra o código antes do `Hello` (`impressaoDoAnfitriao`);
+ * - `codigoDoServidor`: o código de um servidor (ADR 0069), também no lugar
+ *   dos `alvos`. A `impressao`, quando vem, é a inteira que a página guardou
+ *   depois da primeira entrada. O ponto diz onde o servidor está e com que
+ *   impressão atende; o `.wasm` a confere contra o código
+ *   (`sinal_resposta_do_servidor`), e na volta ela tem de ser a guardada. Só
+ *   então a descrição do anfitrião é escrita, com ela como o `a=fingerprint`:
+ *   o DTLS recusa outro certificado;
  * - `certificado`: o de [`prepararCertificadoDtls`];
  * - `bilhete`: `{ ponto, aviso }` do `enc=`, ou `null`. Sem ele não há STUN
  *   nem sinal, e só o caminho direto é tentado;
@@ -977,6 +996,7 @@ function criarEnlaceRtc({
   alvos,
   impressao,
   codigo = null,
+  codigoDoServidor = null,
   certificado,
   bilhete = null,
   sinal = null,
@@ -991,6 +1011,9 @@ function criarEnlaceRtc({
   // (`no_script_calls_a_function_that_no_script_declares`) lê por linha, e não
   // vê a desestruturação de várias linhas.
   const enderecoDoSinal = urlDoSinal;
+  // Sem endereço de antes: a sala de uma pessoa e o servidor de um código. O
+  // ponto diz onde, e a descrição do anfitrião só é escrita depois.
+  const semEndereco = Boolean(codigo || codigoDoServidor);
   const credencial = sortearCredencialIce();
   // A impressão com que o DTLS foi (ou vai ser) conferido: a do convite, ou, na
   // sala pessoal, a que o ponto disse (`descreverASala`).
@@ -1265,7 +1288,7 @@ function criarEnlaceRtc({
     // **A sala pessoal**: sem convite não há endereço nem impressão para a
     // descrição do anfitrião. Ela só é escrita depois de o ponto dizer as duas
     // coisas (`descreverASala`); até lá o agente só colhe os próprios candidatos.
-    if (codigo) {
+    if (semEndereco) {
       aoMudar({ Discando: { candidatos: 0 } });
       return mid;
     }
@@ -1343,7 +1366,11 @@ function criarEnlaceRtc({
       visto.sinal = { semSinal: true };
       return;
     }
-    const montado = sinal.montar(codigo ? { codigo, credencial, candidatos } : { impressao, credencial, candidatos });
+    const montado = sinal.montar(
+      codigoDoServidor
+        ? { codigo_do_servidor: codigoDoServidor, credencial, candidatos }
+        : codigo ? { codigo, credencial, candidatos } : { impressao, credencial, candidatos },
+    );
     if (!montado.corpo) {
       visto.sinal = { erro: montado.erro };
       return;
@@ -1380,12 +1407,28 @@ function criarEnlaceRtc({
       if (requisicaoDoSinal === abortador) requisicaoDoSinal = null;
     }
     if (fechado) return;
-    const lido = sinal.ler(texto);
+    // O código de um servidor: o `.wasm` confere a impressão do `AQUI` contra
+    // o código, e diz os três desfechos (confere, sem impressão, não confere).
+    const lido = codigoDoServidor ? lerDoServidor(texto) : sinal.ler(texto);
     visto.sinal = lido;
     if (!lido.aqui) return;
     const achados = [lido.aqui.endereco, ...(lido.aqui.dicas ?? [])];
-    if (codigo && !pc.remoteDescription) await descreverASala(mid, lido.aqui, achados);
+    if (semEndereco && !pc.remoteDescription) await descreverASala(mid, lido.aqui, achados);
     else await somarCandidatos(mid, achados);
+  }
+
+  /**
+   * A resposta do ponto a quem chamou pelo código de um servidor, no
+   * vocabulário do `visto.sinal`: `{aqui}` só quando a impressão confere (e, na
+   * volta, é a guardada), `{semImpressao}` para um ponto de antes do ADR 0069,
+   * `{naoConfere}` para quem ocupou as marcas, e o resto como o `sinal.ler`.
+   */
+  function lerDoServidor(texto) {
+    const lido = sinal.lerDoServidor(texto, codigoDoServidor);
+    if (lido.sem_impressao) return { semImpressao: true };
+    if (lido.nao_confere) return { naoConfere: true };
+    if (lido.aqui && impressao && lido.aqui.impressao !== String(impressao).toLowerCase()) return { naoConfere: true };
+    return lido;
   }
 
   /**
@@ -1441,7 +1484,7 @@ function criarEnlaceRtc({
         visto.chamadasAoPonto = chamadas;
         visto.candidatosAnunciados = anunciados.size;
         await anunciarPeloPonto(mid, url, candidatos);
-        if (visto.sinal?.ninguem || visto.sinal?.recusa || visto.sinal?.erro || visto.sinal?.semSinal || visto.sinal?.semImpressao) return;
+        if (visto.sinal?.ninguem || visto.sinal?.recusa || visto.sinal?.erro || visto.sinal?.semSinal || visto.sinal?.semImpressao || visto.sinal?.naoConfere) return;
       }
       if (fechado || performance.now() >= ate || anunciados.size >= LIMITE_DE_ANUNCIADOS) return;
       // Depois de complete ainda podemos ter recebido um candidato durante
@@ -1466,7 +1509,8 @@ function criarEnlaceRtc({
     if (s?.ninguem) return FALHA_DO_ENLACE.ninguemNoPonto;
     if (s?.calado) return FALHA_DO_ENLACE.anfitriaoCalado;
     if (s?.recusa) return FALHA_DO_ENLACE.pontoRecusou;
-    if (s?.semImpressao) return FALHA_DO_ENLACE.salaSemImpressao;
+    if (s?.naoConfere) return FALHA_DO_ENLACE.codigoNaoConfere;
+    if (s?.semImpressao) return codigoDoServidor ? FALHA_DO_ENLACE.servidorSemImpressao : FALHA_DO_ENLACE.salaSemImpressao;
     if (!visto.refletido) return FALHA_DO_ENLACE.semRefletido;
     if (s?.mudo || s?.semSinal || s?.erro || s?.pendente) return FALHA_DO_ENLACE.sinalMudo;
     return FALHA_DO_ENLACE.caminhoNaoAbriu;
@@ -1495,7 +1539,7 @@ function criarEnlaceRtc({
         if (bilhete) {
           // Uma sala pessoal não tem caminho direto para esperar: sem o ponto
           // não há endereço nem impressão, e a chamada sai na hora.
-          const direto = codigo ? false : await Promise.race([
+          const direto = semEndereco ? false : await Promise.race([
             aberto.then(
               () => true,
               () => true,
@@ -1506,7 +1550,7 @@ function criarEnlaceRtc({
           // Sem a descrição da sala não há o que esperar abrir: o ponto não a
           // achou, não respondeu, ou não disse a impressão. A falha sai agora,
           // com o que o sinal disse (`classificar`), e não no fim do prazo.
-          if (codigo && !pc.remoteDescription) throw "sala-sem-descricao";
+          if (semEndereco && !pc.remoteDescription) throw "sala-sem-descricao";
         }
         await aberto;
       })();

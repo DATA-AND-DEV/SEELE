@@ -688,6 +688,10 @@ fn every_command_the_frontend_calls_is_registered() {
 //
 // `cancelar_ligacao` (tarefa 28 da F7) também, e saiu quando o CANCELAR do
 // CHAMANDO passou a chamá-lo. A lista voltou a ser vazia.
+//
+// `link_curto_do_convite` (ADR 0069) esteve aqui entre o Rust do link curto e a
+// porta, e saiu quando `camada-portaria.js` passou a mostrar o link curto
+// antes do link do navegador.
 const AGUARDANDO_TELA: &[&str] = &[
     // E3 da 0.17 (multi-sessão): o `encerrar_sessao` já é chamado pela casca
     // (`base.js`) e saiu daqui, e o `desfazer_escolha_de_mod` do P1 também
@@ -12545,6 +12549,11 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
             "ponte-web.js",
             "return { alvo: lido.link.alvo, token: lido.link.convite ?? null, versao: lido.link.versao ?? null, para_entrar: \"Aqui\" };",
         ),
+        // O link curto (ADR 0069): o convite do link curto vai à tela como o
+        // `token` do `ler_entrada` do desktop, e o link fica guardado como o
+        // link colado, até o `connect` o entregar à identidade.
+        ("ponte-web.js", "token: lido.convite ?? null,"),
+        ("ponte-web.js", "linkColadoDaPonte = { texto, alvo, impressao: null };"),
         ("sessao-web.js", "convite = null,"),
         // O pedido da volta é o mesmo sem ele: o convite é de uso único.
         (
@@ -33106,4 +33115,177 @@ fn a_porta_de_um_servidor_novo_e_um_grupo_de_opcoes_e_a_senha_so_vai_ao_hospedar
         3,
         "a senha de um servidor novo passou a ser lida em mais um lugar de tela-boot.js"
     );
+}
+
+/// **A página que chama pelo código de um servidor só disca o que o código
+/// conferiu** (ADR 0069; revisão do B1).
+///
+/// O `AQUI` de quem chamou pelo código passa pelo `sinal_resposta_do_servidor`
+/// do `.wasm`, que confere a impressão contra o código e não devolve endereço
+/// nem quando ela falta (um ponto antigo) nem quando ela não confere (quem
+/// ocupou as marcas). O `sinal_resposta` genérico devolve o endereço sem
+/// conferir nada: lido nesse caminho, ele faria a página discar para um
+/// impostor. Os três elos: o `.wasm` (a fronteira da sessão), o enlace (que
+/// escolhe a leitura pelo código) e a regra do lado do Rust.
+#[test]
+fn a_pagina_so_le_o_aqui_do_codigo_do_servidor_pela_conferencia_do_codigo() {
+    let sessao = without_comments(&read("ui/sessao-web.js"));
+    let sinal = body_of(&sessao, "function fronteiraDoSinal(w) {");
+    let ler_do_servidor = sinal
+        .split("lerDoServidor:")
+        .nth(1)
+        .unwrap_or_else(|| panic!("a fronteira do sinal não tem mais o `lerDoServidor`: {sinal}"));
+    assert!(
+        ler_do_servidor.contains("w.sinal_resposta_do_servidor"),
+        "o `lerDoServidor` da página não lê pelo `sinal_resposta_do_servidor`: {sinal}"
+    );
+
+    let rtc: String = without_comments(&read("ui/rtc-web.js"))
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(
+        rtc.contains("constlido=codigoDoServidor?lerDoServidor(texto):sinal.ler(texto);"),
+        "o enlace não escolhe a leitura conferida pelo código quando chama pelo código do \
+         servidor: o `sinal.ler` genérico daria à página um endereço sem conferir a impressão"
+    );
+    let ler = rtc
+        .split("functionlerDoServidor(texto){")
+        .nth(1)
+        .and_then(|resto| resto.split("returnlido;}").next())
+        .unwrap_or_else(|| panic!("o enlace não tem mais o `lerDoServidor`"));
+    assert!(
+        ler.contains("sinal.lerDoServidor(texto,codigoDoServidor)")
+            && !ler.contains("sinal.ler(texto)"),
+        "o `lerDoServidor` do enlace não passa pela conferência do código"
+    );
+    assert!(
+        ler.contains("if(lido.sem_impressao)return{semImpressao:true};")
+            && ler.contains("if(lido.nao_confere)return{naoConfere:true};"),
+        "o enlace não trata os dois desfechos sem endereço do código do servidor"
+    );
+
+    // E o Rust: nem o `sem_impressao` nem o `nao_confere` levam endereço.
+    let web = without_comments(&read("../../crates/seele-web/src/lib.rs"));
+    let regra = web
+        .split("pub fn sinal_resposta_do_servidor(")
+        .nth(1)
+        .and_then(|resto| resto.split("\n}\n").next())
+        .unwrap_or_else(|| panic!("o `seele-web` não tem mais o `sinal_resposta_do_servidor`"));
+    assert!(
+        regra.contains("None => serde_json::json!({ \"sem_impressao\": true }),"),
+        "o `sem_impressao` voltou a levar endereço: a página não pode discar sem impressão \
+         conferida"
+    );
+}
+
+/// **Todo motivo do código do servidor tem frase, e a frase é a do motivo
+/// inteiro nas duas portas** (ADR 0069): o `ler_entrada` (o objeto
+/// `{motivo, simbolos, caractere}`) e o `analisar_convite` do app (o nome com o
+/// detalhe depois de `:`). Um motivo novo no Rust sem frase aqui reprova.
+#[test]
+fn o_codigo_do_servidor_que_nao_abre_tem_a_frase_do_motivo_inteiro() {
+    let entrada = read("../../crates/seele-sessao/src/entrada.rs");
+    let regra = entrada
+        .split("pub fn de(erro: &ErroDoLinkCurto) -> Self {")
+        .nth(1)
+        .and_then(|resto| resto.split("\n}\n").next())
+        .unwrap_or_else(|| panic!("o `MotivoDoCodigoDoServidor::de` saiu de `entrada.rs`"));
+    let nomes: BTreeSet<String> = regra
+        .split("so(\"")
+        .skip(1)
+        .filter_map(|pedaco| pedaco.split('"').next())
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        nomes.len() >= 9,
+        "os motivos do Rust não foram lidos: {nomes:?}"
+    );
+    let frases = without_comments(&read("ui/frases.js"));
+    let bloco = frases
+        .split("const CODIGO_DO_SERVIDOR_COM_ERRO = Object.freeze({")
+        .nth(1)
+        .and_then(|resto| resto.split("\n});").next())
+        .unwrap_or_else(|| panic!("o `CODIGO_DO_SERVIDOR_COM_ERRO` saiu de `frases.js`"));
+    for nome in &nomes {
+        assert!(
+            bloco.contains(&format!("\n  {nome}:")),
+            "o motivo `{nome}` do código do servidor não tem frase no `CODIGO_DO_SERVIDOR_COM_ERRO`"
+        );
+    }
+
+    let Some(saida) = no_node(
+        "as frases do código do servidor",
+        &read("ui/frases.js"),
+        r#"
+console.log(JSON.stringify({
+  faltam: fraseDoCodigoDoServidor({ motivo: "Tamanho", simbolos: 19, caractere: null }),
+  sobram: fraseDoCodigoDoServidor({ motivo: "Tamanho", simbolos: 22, caractere: null }),
+  simbolo: fraseDoCodigoDoServidor({ motivo: "Simbolo", simbolos: null, caractere: "U" }),
+  pelaPortaDoApp: [fraseDeErro("CodigoDoServidorTamanho:19"), fraseDeErro("CodigoDoServidorTamanho:22"),
+    fraseDeErro("CodigoDoServidorSimbolo:U"), fraseDeErro("CodigoDoServidorVerificador")],
+  verificador: fraseDoCodigoDoServidor({ motivo: "Verificador", simbolos: null, caractere: null }),
+}));
+"#,
+    ) else {
+        return;
+    };
+    let v: serde_json::Value = serde_json::from_str(&saida).expect("o JSON das frases");
+    assert!(
+        v["faltam"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Faltam símbolos"),
+        "{v}"
+    );
+    assert!(v["sobram"].as_str().unwrap_or("").contains("22"), "{v}");
+    assert!(v["simbolo"].as_str().unwrap_or("").contains("«U»"), "{v}");
+    assert_eq!(
+        v["pelaPortaDoApp"],
+        serde_json::json!([v["faltam"], v["sobram"], v["simbolo"], v["verificador"]]),
+        "a porta do `analisar_convite` do app perdeu o detalhe do motivo"
+    );
+    // Sem o jargão do glossário, em **todas** as frases do link curto (revisão
+    // do B2): os motivos, a porta, as duas do transporte e os desfechos e o
+    // título do celular. A pessoa lê «código do servidor» e «link curto».
+    let Some(todas) = no_node(
+        "as frases do link curto, sem jargão",
+        &read("ui/frases.js"),
+        r#"
+const motivos = Object.keys(CODIGO_DO_SERVIDOR_COM_ERRO).map((motivo) =>
+  fraseDoCodigoDoServidor({ motivo, simbolos: motivo === "Tamanho" ? 22 : null, caractere: motivo === "Simbolo" ? "U" : null }));
+console.log(JSON.stringify([
+  ...motivos,
+  fraseDoCodigoDoServidor({ motivo: "Tamanho", simbolos: 19, caractere: null }),
+  LINK_CURTO.reserva, LINK_CURTO.codigo("7JYFP-0GJV9-SRZ2E-1AVFY"), LINK_CURTO.ForaDoPontoPadrao,
+  FRASES_DO_TRANSPORTE.falha.CodigoDoServidorNaoConfere, FRASES_DO_TRANSPORTE.falha.ServidorSemImpressao,
+  ...FRASES_DO_CELULAR.entrada.desfechos["codigo-nao-confere"], ...FRASES_DO_CELULAR.entrada.desfechos["servidor-sem-impressao"],
+  FRASES_DO_CELULAR.entrada.codigoDoServidor.titulo,
+]));
+"#,
+    ) else {
+        return;
+    };
+    let todas: Vec<String> = serde_json::from_str(&todas).expect("o JSON das frases do link curto");
+    assert!(
+        todas.len() >= 19,
+        "as frases do link curto não foram lidas: {todas:?}"
+    );
+    for frase in &todas {
+        let minuscula = frase.to_lowercase();
+        assert!(!minuscula.is_empty(), "uma frase do link curto está vazia");
+        for jargao in [
+            "impressão",
+            "fragmento",
+            "ponto de encontro",
+            "dtls",
+            "verificador",
+            "chave",
+        ] {
+            assert!(
+                !minuscula.contains(jargao),
+                "«{jargao}» numa frase do link curto: {frase}"
+            );
+        }
+    }
 }

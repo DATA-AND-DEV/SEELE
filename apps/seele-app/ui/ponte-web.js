@@ -149,6 +149,8 @@ const RECUSAS_NOMEADAS = new Map([
   // O link do navegador é do servidor que esta máquina hospeda (D-web-6), e o
   // navegador não hospeda.
   ["link_do_navegador", RECUSA_HOSPEDAR],
+  // O link curto do convite (ADR 0069) também é do servidor desta máquina.
+  ["link_curto_do_convite", RECUSA_HOSPEDAR],
   ["mod_nativo_ativar", RECUSA_NATIVO],
   ["mod_nativo_colher", RECUSA_NATIVO],
   ["mod_nativo_encerrar", RECUSA_NATIVO],
@@ -723,9 +725,49 @@ async function lerOLink(texto) {
 }
 
 /**
+ * O código de um servidor que o `.wasm` leu (`{codigo, convite, sala, versao,
+ * desta_linha}`), no formato do comando `ler_entrada` do desktop:
+ * `{CodigoDoServidor: {codigo, alvo, token, sala, versao}}`.
+ */
+function entradaDoCodigoDoServidor(lido) {
+  return {
+    CodigoDoServidor: {
+      codigo: lido.codigo,
+      alvo: `#${lido.codigo}`,
+      token: lido.convite ?? null,
+      sala: lido.sala ?? null,
+      versao: lido.versao ?? null,
+    },
+  };
+}
+
+/**
+ * O `analisar_convite` do link curto, ou do código do servidor solto (ADR
+ * 0069): `null` quando o texto não é nenhum dos dois. O formato é o do comando
+ * do desktop (`{alvo, token, versao, para_entrar}`), e a recusa leva a frase do
+ * motivo inteiro (`fraseDoCodigoDoServidor`). Um link curto de outra linha é
+ * recusado aqui, com a frase do link completo de outra linha: a leitura não o
+ * recusa, e a página confere antes de discar.
+ */
+async function analisarOCodigoDoServidor(texto) {
+  const lida = await lerAEntrada(texto);
+  if (lida.CodigoDoServidorComErro !== undefined) {
+    const frase = fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro);
+    return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase } });
+  }
+  if (lida.CodigoDoServidor === undefined) return null;
+  if (lida.CodigoDoServidor.desta_linha === false) {
+    return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase: FRASES_DO_LINK.OutraLinha } });
+  }
+  const { alvo, token, versao } = entradaDoCodigoDoServidor(lida.CodigoDoServidor).CodigoDoServidor;
+  linkColadoDaPonte = { texto, alvo, impressao: null };
+  return { alvo, token, versao, para_entrar: "Aqui" };
+}
+
+/**
  * O que um texto colado é, pela função do desktop dentro do `.wasm` da página
- * (`seele_web::entrada_lida`): `{Endereco}`, `{Convite}`, `{Codigo}` ou
- * `"CodigoComErro"`.
+ * (`seele_web::entrada_lida`): `{Endereco}`, `{Convite}`, `{Codigo}`,
+ * `"CodigoComErro"`, `{CodigoDoServidor}` ou `{CodigoDoServidorComErro}`.
  */
 async function lerAEntrada(texto) {
   const w = (await carregarOWasmDaPagina()).instancia.exports;
@@ -782,11 +824,24 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null);
   } else {
     const conhecido = (await identidade.conhecidos()).find((servidor) => servidor.endereco === server);
-    if (!conhecido) {
+    // **O `#CÓDIGO` de um servidor** (ADR 0069) que esta página ainda não
+    // guardou, vindo do diálogo ou da lista: o código basta para entrar, e a
+    // identidade abre a tentativa por ele, sem convite.
+    if (!conhecido && typeof server === "string" && server.startsWith("#")) {
+      const doCodigo = await lerAEntrada(server.slice(1));
+      if (doCodigo.CodigoDoServidor !== undefined) {
+        await identidade.abrir(server.slice(1));
+        resultado = await identidade.entrar(apelido);
+      }
+    }
+    if (resultado) {
+      // Entrou (ou não) pelo código: o desfecho é lido abaixo, como os outros.
+    } else if (!conhecido) {
       const frase = identidade.jaAbriuOLinkDe?.(server) ? RECUSA_DO_LINK_QUE_SE_FOI : RECUSA_ENDERECO_SOZINHO;
       return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
+    } else {
+      resultado = await identidade.entrarNoConhecido(conhecido.impressao, apelido);
     }
-    resultado = await identidade.entrarNoConhecido(conhecido.impressao, apelido);
   }
   if (resultado.ok) return resultado.resposta;
   if (resultado.motivo !== undefined) return Promise.reject(resultado.motivo);
@@ -814,6 +869,11 @@ async function impressaoDoEndereco(alvo) {
   if (linkColadoDaPonte?.alvo === alvo) return linkColadoDaPonte.impressao;
   try {
     const identidade = await identidadeDaPagina();
+    // **A tentativa aberta** (revisão do B2): a primeira entrada pelo código
+    // (`#CÓDIGO`) que o servidor recusou depois do enlace (os MODs a aceitar)
+    // já sabe a impressão que o código conferiu, e o aceite vai por ela.
+    const aberta = identidade.ler();
+    if (aberta?.endereco === alvo && aberta.impressao) return aberta.impressao;
     return (await identidade.conhecidos()).find((servidor) => servidor.endereco === alvo)?.impressao ?? null;
   } catch {
     return null;
@@ -857,7 +917,21 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   // **Várias sessões** (E3): uma entrada nova soma, e não recusa. Só duas
   // entradas no MESMO servidor ao mesmo tempo são recusadas, como no desktop.
-  if ([...sessoesDaPonte.values()].some((s) => !s.acabou && s.alvo?.impressao === alvo.impressao)) {
+  // **O mesmo servidor pelos dois caminhos** (ADR 0069; revisão do B2): pela
+  // impressão quando os dois a sabem; e, quando um é o código de um servidor
+  // que ainda não disse a impressão, pela conta do código contra a impressão
+  // do outro (`codigo_do_servidor_confere`, no `.wasm`). Sem impressão nem
+  // código, pelo endereço.
+  const conferir = alvo.codigoDoServidor ? conferidorDoWasm((await carregarOWasmDaPagina()).instancia.exports) : null;
+  const mesmoServidor = (outro) => {
+    if (!outro) return false;
+    if (outro.impressao && alvo.impressao) return outro.impressao === alvo.impressao;
+    const codigo = alvo.codigoDoServidor ?? outro.codigoDoServidor;
+    const impressao = alvo.impressao ?? outro.impressao;
+    if (codigo && impressao && conferir) return conferir(codigo, impressao);
+    return (outro.impressao ?? outro.endereco) === (alvo.impressao ?? alvo.endereco);
+  };
+  if ([...sessoesDaPonte.values()].some((s) => !s.acabou && mesmoServidor(s.alvo))) {
     // (Uma ligação pelo código registra `@CÓDIGO` como a impressão do alvo.)
     return Promise.reject("AlreadyConnected");
   }
@@ -950,7 +1024,11 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   sessao.idDaPonte = id;
   sessao.geracao = geracao;
-  sessao.alvo = alvo;
+  // O servidor de um código: a impressão que o código conferiu passa a ser a
+  // do alvo, para os aceites de MODs e o «já estou neste servidor».
+  sessao.alvo = alvo.codigoDoServidor && sessao.impressaoDeQuemAtendeu && !alvo.impressao
+    ? { ...alvo, impressao: sessao.impressaoDeQuemAtendeu }
+    : alvo;
   // Uma ligação pelo código (ADR 0068): a vista é a da ligação, e a chave de
   // quem atendeu fica fixada para a próxima.
   if (alvo.codigo) {
@@ -3338,6 +3416,12 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       if (semArroba === "CodigoComErro" || semArroba.Codigo !== undefined) lida = semArroba;
     }
     if (lida === "CodigoComErro") return "CodigoComErro";
+    // **O código de um servidor** (ADR 0069): o link curto ou o código solto,
+    // no formato do comando do desktop (`ligar::EntradaColada`), para a tela
+    // ter um caminho só. O `.wasm` diz `convite` e não o alvo; o alvo é o
+    // `#CÓDIGO` do desktop (`seele_ffi::alvo_do_codigo_do_servidor`).
+    if (lida.CodigoDoServidor !== undefined) return entradaDoCodigoDoServidor(lida.CodigoDoServidor);
+    if (lida.CodigoDoServidorComErro !== undefined) return { CodigoDoServidorComErro: lida.CodigoDoServidorComErro };
     if (lida.Codigo !== undefined) {
       const codigo = lida.Codigo;
       if (codigo === await meuCodigoPessoalWeb()) return "SeuCodigo";
@@ -3360,7 +3444,14 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       // (`{ OutraLinha: { versao } }`): a frase é a do nome, nos dois.
       const nome = typeof lido.erro === "object" && lido.erro ? Object.keys(lido.erro)[0] : lido.erro;
       const detalhe = lido.detalhe ?? lido.erro?.Convite;
-      const frase = FRASES_DO_LINK[detalhe === "DominioDescontinuado" ? detalhe : nome] ?? FRASES_DO_LINK.Convite;
+      const aposentado = detalhe === "DominioDescontinuado" || nome === "DominioDescontinuado";
+      // **O link curto, ou o código do servidor solto** (ADR 0069), que o
+      // `analisar_link` não abre (ele não traz endereço nem impressão): fica
+      // guardado como o link colado, e o `connect` o entrega à identidade pelo
+      // `#CÓDIGO`. A origem aposentada tem a frase de sempre.
+      const doCodigo = aposentado ? null : await analisarOCodigoDoServidor(texto);
+      if (doCodigo) return doCodigo;
+      const frase = FRASES_DO_LINK[aposentado && detalhe === "DominioDescontinuado" ? detalhe : nome] ?? FRASES_DO_LINK.Convite;
       return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase } });
     }
     linkColadoDaPonte = { texto, alvo: lido.link.alvo, impressao: lido.link.impressao };

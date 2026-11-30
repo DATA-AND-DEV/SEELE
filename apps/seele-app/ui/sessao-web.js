@@ -259,6 +259,15 @@ function fronteiraDoSinal(w) {
   return {
     montar: (pedido) => chamar(w.sinal_chama, JSON.stringify(pedido)),
     ler: (texto) => chamar(w.sinal_resposta, texto),
+    // O código de um servidor (ADR 0069): a resposta conferida contra o código
+    // (`seele_web::sinal_resposta_do_servidor`).
+    // Um `.wasm` de antes (em cache) não tem a exportação: o caminho do código
+    // falha com a frase de que o link curto ainda não entra pelo navegador, e
+    // os outros caminhos seguem como eram.
+    lerDoServidor: (texto, codigo) =>
+      typeof w.sinal_resposta_do_servidor === "function"
+        ? chamar(w.sinal_resposta_do_servidor, JSON.stringify({ corpo: texto, codigo_do_servidor: codigo }))
+        : { sem_impressao: true },
   };
 }
 
@@ -286,6 +295,9 @@ function abrirOEnlace({ alvos, alvo, preparo, sinal, aoMudar }) {
     // A sala pessoal de um código (ADR 0068): sem alvos nem impressão, que o
     // ponto de encontro diz.
     codigo: alvo.codigo ?? null,
+    // O servidor de um código (ADR 0069): também sem alvos, e com a impressão
+    // inteira só na volta, quando a página já a guardou.
+    codigoDoServidor: alvo.codigoDoServidor ?? null,
     certificado: preparo,
     bilhete: alvo.bilhete ?? null,
     sinal,
@@ -435,9 +447,17 @@ async function abrirASessaoDoNavegador({
     // Com um código, o `.wasm` segura o `Hello` até a apresentação conferir.
     ...(alvo.codigo ? { codigo: alvo.codigo } : {}),
   };
-  const recusa = ligacao.abrir({ ...pedido, convite });
-  if (recusa) throw recusa.recusa ?? "Unreachable";
-  ligacao.bateriaNova();
+  // **O servidor de um código** (ADR 0069) só diz a impressão no `AQUI`, e o
+  // `Hello` leva a prova amarrada a ela: a ligação abre depois do enlace, com
+  // a impressão que o código conferiu. O `Hello` espera no `.wasm` do mesmo
+  // jeito; só nasce mais tarde.
+  const depoisDoEnlace = Boolean(alvo.codigoDoServidor);
+  const abrirALigacao = () => {
+    const recusa = ligacao.abrir({ ...pedido, convite });
+    if (recusa) throw recusa.recusa ?? "Unreachable";
+    ligacao.bateriaNova();
+  };
+  if (!depoisDoEnlace) abrirALigacao();
 
   const alvos = [alvo.endereco, ...(alvo.alternativos ?? [])];
   etapa({ Parada: { candidatos: alvos.length, com_bilhete_e_impressao: Boolean(alvo.bilhete) } });
@@ -476,6 +496,31 @@ async function abrirASessaoDoNavegador({
     ligacao.fechar();
     throw cancelada();
   }
+  // O servidor de um código: a impressão é a que o código conferiu e o DTLS
+  // aceitou, e daqui em diante ela é a do alvo (a volta a confere inteira).
+  // **No mesmo objeto do alvo**, e não numa cópia: quem pediu a entrada (a
+  // identidade) lê a impressão dele também quando o servidor recusa depois do
+  // enlace (os MODs a aceitar, a portaria, a senha), para guardar o aceite, a
+  // espera e a volta pela chave certa.
+  if (depoisDoEnlace) {
+    const conferida = wt.impressaoDoAnfitriao;
+    if (typeof conferida !== "string" || !/^[0-9a-f]{64}$/.test(conferida)) {
+      wt.close();
+      ligacao.fechar();
+      etapa({ Desistiu: { motivo: "Unreachable" } });
+      throw "Unreachable";
+    }
+    pedido.impressao = conferida;
+    alvo.impressao = conferida;
+    try {
+      abrirALigacao();
+    } catch (motivo) {
+      wt.close();
+      ligacao.fechar();
+      etapa({ Desistiu: { motivo: typeof motivo === "string" ? motivo : "Unreachable" } });
+      throw motivo;
+    }
+  }
   // **Antes do `Hello`**: numa ligação pelo código, quem atendeu prova que é o
   // dono dele, ou a entrada acaba aqui, sem nada dito a quem atendeu.
   let quemAtendeu = null;
@@ -510,7 +555,9 @@ async function abrirASessaoDoNavegador({
   // A chave provada de quem atendeu pelo código, para a casca a fixar depois
   // de uma ligação completa, e a impressão dela, para o veredito.
   sessao.chaveDeQuemAtendeu = quemAtendeu?.chave ?? null;
-  sessao.impressaoDeQuemAtendeu = quemAtendeu?.impressao ?? null;
+  // No servidor de um código, a impressão conferida, para o veredito e para a
+  // página guardar o servidor por ela.
+  sessao.impressaoDeQuemAtendeu = quemAtendeu?.impressao ?? (depoisDoEnlace ? alvo.impressao : null);
   const desistiu = new Promise((_, rejeitar) => {
     cancelamento.aoCancelar = () => rejeitar("Cancelada");
   });

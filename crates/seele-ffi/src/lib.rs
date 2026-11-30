@@ -151,6 +151,11 @@ pub use seele_core::aparelho_de_mentira;
 /// o usa, e cada leitura é um lugar para errar o verificador.
 pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
 
+/// O código de um servidor (ADR 0069), pela mesma razão do [`Codigo`]: a casca
+/// entra num servidor por ele, guarda o alvo `#CÓDIGO` na lista de servidores
+/// e mostra o link curto de quem hospeda. Tipado até a borda.
+pub use seele_core::{CodigoDoServidor, CodigoDoServidorInvalido};
+
 /// O número do fio, a versão de servidor e a linha de cada número, para quem
 /// confere o manifesto do launcher contra esta build. Pelo `seele-core`, e não
 /// direto do `seele-proto`: o ADR 0002 deixa este crate ver só o núcleo.
@@ -449,6 +454,52 @@ pub fn alvo_do_codigo(codigo: &Codigo) -> String {
 /// de [`alvo_do_codigo`], e a única leitura dela.
 fn codigo_do_alvo(alvo: &str) -> Option<Codigo> {
     Codigo::ler(alvo.trim().strip_prefix('@')?).ok()
+}
+
+/// **O alvo canônico de quem entra num servidor pelo código dele**: `#CÓDIGO`
+/// (ADR 0069), o gêmeo do `@CÓDIGO` de [`alvo_do_codigo`].
+///
+/// Ele se basta sozinho: é o que a casca põe no `server` do [`ConnectConfig`],
+/// e a ponte chama o servidor pelo ponto de encontro com as marcas que o
+/// código dá. É também a chave do servidor na lista de conhecidos, no pino e
+/// no aceite dos MODs: o servidor é o mesmo por qualquer endereço que o ponto
+/// devolva, e o `#` não deixa a chave se confundir com um `host:porta` nem com
+/// o `@` de uma pessoa. Sem o convite de uso único, que é de uma entrada só.
+#[must_use]
+pub fn alvo_do_codigo_do_servidor(codigo: &CodigoDoServidor) -> String {
+    format!("#{codigo}")
+}
+
+/// O código de servidor de um alvo `#CÓDIGO`, ou nada quando o alvo é outra
+/// coisa. A volta de [`alvo_do_codigo_do_servidor`], e a única leitura dela.
+fn codigo_do_servidor_do_alvo(alvo: &str) -> Option<CodigoDoServidor> {
+    CodigoDoServidor::ler(alvo.trim().strip_prefix('#')?).ok()
+}
+
+/// O ponto de encontro em que uma entrada pelo código de um servidor chama
+/// (ADR 0069).
+///
+/// **O [`seele_core::encontro::PONTO_PADRAO`], e nenhum outro**: o link curto
+/// é da origem do produto, e quem hospeda só o oferece quando está registrado
+/// no ponto padrão (`Hospedagem::link_curto`), sem ler o `$SEELE_ENCONTRO`
+/// dele. Um `$SEELE_ENCONTRO` que aponta para outro ponto não muda onde o
+/// código é procurado, porque não muda onde quem hospeda se registrou. **Um
+/// `$SEELE_ENCONTRO` que desliga o ponto vale**: quem desligou não fala com
+/// ponto nenhum, e a entrada desiste com `FalhaAoLocalizar::SemPonto`.
+///
+/// Com a feature `costura-de-teste`, o ponto dito para esta casa vem antes,
+/// como na ligação pelo código de uma pessoa.
+fn ponto_do_codigo_do_servidor(home: &str) -> Option<String> {
+    #[cfg(feature = "costura-de-teste")]
+    if let Some(ponto) = costura_de_teste::ponto_da_casa(home) {
+        return Some(ponto);
+    }
+    let _ = home;
+    seele_core::encontro::ponto_do_codigo_do_servidor_com(
+        std::env::var(seele_core::encontro::VARIAVEL)
+            .ok()
+            .as_deref(),
+    )
 }
 
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
@@ -2384,9 +2435,16 @@ impl Connection {
         // candidato que ele der confere o código dentro do TLS: é a
         // `Chegada::para_o_codigo` quem monta os destinos, e não o
         // `build_destino`, então o `codigo_esperado` não entra aqui.
-        let alvo = match codigo_do_alvo(&config.server) {
-            Some(codigo) => Alvo::Codigo(codigo),
-            None => {
+        let alvo = match (
+            codigo_do_alvo(&config.server),
+            codigo_do_servidor_do_alvo(&config.server),
+        ) {
+            (Some(codigo), _) => Alvo::Codigo(codigo),
+            // **O código de um servidor** (ADR 0069): também sem endereço a
+            // resolver. Quem diz onde o servidor está é o ponto, pelo `CHAMA`
+            // do degrau 4 com as marcas do código.
+            (None, Some(codigo)) => Alvo::CodigoDoServidor(codigo),
+            (None, None) => {
                 let (address, server_name, pin_key) = resolve(&config.server)?;
                 // The invite's other addresses, resolved here so the driver
                 // thread gets values. An alternative that does not resolve is
@@ -2410,7 +2468,7 @@ impl Connection {
         // vai para a `Chegada::para_o_codigo` é o que a conexão vai dizer.
         let ligacao = match &alvo {
             Alvo::Codigo(codigo) => Some(*codigo),
-            Alvo::Enderecos { .. } => None,
+            Alvo::Enderecos { .. } | Alvo::CodigoDoServidor(_) => None,
         };
         if config.codigo_esperado.is_some() && config.expected_fingerprint.is_some() {
             tracing::warn!(
@@ -5734,8 +5792,17 @@ fn resolve(target: &str) -> Result<(SocketAddr, String, String), ConnectionError
 ///
 /// Devolve `None` quando o alvo não é um endereço — o mesmo caso em que
 /// `resolve` devolve [`ConnectionError::UnresolvableHost`].
+///
+/// **O alvo `#CÓDIGO` de um servidor** (ADR 0069) é a própria chave, na forma
+/// canônica de [`alvo_do_codigo_do_servidor`]: ele não é `host:porta`, e passá-lo
+/// pelo `separar` lhe acrescentaria a porta padrão. O aceite dos MODs gravado
+/// pela casca e o lido pela conexão (`modelo_do_codigo_do_servidor`) têm de ser
+/// a mesma chave, ou o sim dado não seria achado na entrada seguinte.
 #[must_use]
 pub fn chave_do_servidor(alvo: &str) -> Option<String> {
+    if let Some(codigo) = codigo_do_servidor_do_alvo(alvo) {
+        return Some(alvo_do_codigo_do_servidor(&codigo));
+    }
     let alvo = seele_core::uri::separar(alvo).ok()?;
     // `maquina` só contém `:` quando veio de dentro de colchetes: `separar`
     // recusa um IPv6 escrito cru e corta a porta em qualquer outro caso. Então
@@ -5808,7 +5875,14 @@ fn quarto_de(config: &ConnectConfig, chave_do_aceite: &str) -> Option<seele_core
                 move |endereco| candidato_do_quarto(&config_do_quarto, endereco, &aceite),
             ))
         }
-        Some(seele_core::enlace::Esperada::Codigo(_)) | None => None,
+        // `esperada_de` nunca dá o código de um servidor (quem entra por ele
+        // monta o modelo em `modelo_do_codigo_do_servidor`); o braço mantém o
+        // `match` exaustivo.
+        Some(
+            seele_core::enlace::Esperada::Codigo(_)
+            | seele_core::enlace::Esperada::CodigoDoServidor(_),
+        )
+        | None => None,
     }
 }
 
@@ -5893,6 +5967,64 @@ enum Alvo {
     /// O código de uma pessoa (tarefa 30 da F7): quem diz onde a sala mora é o
     /// ponto de encontro.
     Codigo(Codigo),
+    /// O código de um servidor (ADR 0069): quem diz onde ele está é o ponto
+    /// de encontro padrão, pelo `CHAMA` com as marcas do código.
+    CodigoDoServidor(CodigoDoServidor),
+}
+
+/// O que uma entrada pelo código de um servidor confere de quem atende.
+///
+/// **A impressão inteira, quando a conexão traz uma que o código confere**: é a
+/// que a lista de servidores guardou depois da primeira entrada (o `connect`
+/// do app a passa em `expected_fingerprint`, pela regra de sempre,
+/// `impressao_a_conferir`), e daí em diante a conferência é de 256 bits, como a
+/// de um link completo. **O código, senão**: a primeira entrada, em que só se
+/// sabem os 95 bits.
+///
+/// Uma impressão que o código **não** confere não é usada: seria uma lista que
+/// guardou outro servidor sob este código, ou um link de outro servidor, e o
+/// código é o que a pessoa tem na mão. O `seele.log` diz.
+fn esperada_do_codigo_do_servidor(
+    config: &ConnectConfig,
+    codigo: CodigoDoServidor,
+) -> seele_core::enlace::Esperada {
+    match config.expected_fingerprint.as_deref() {
+        Some(impressao) if codigo.confere_impressao_hex(impressao) => {
+            seele_core::enlace::Esperada::Certificado(impressao.to_ascii_lowercase())
+        }
+        Some(_) => {
+            tracing::warn!(
+                "a impressão que veio com o código do servidor não começa pelos bits dele: vale \
+                 o código, e a impressão não é conferida"
+            );
+            seele_core::enlace::Esperada::CodigoDoServidor(codigo)
+        }
+        None => seele_core::enlace::Esperada::CodigoDoServidor(codigo),
+    }
+}
+
+/// O modelo dos candidatos de uma entrada pelo código de um servidor: o que
+/// [`build_destino`] monta para um endereço, com o alvo `#CÓDIGO` como chave
+/// do pino e do aceite, e o que [`esperada_do_codigo_do_servidor`] decide.
+///
+/// O endereço do modelo não é discado (`Chegada::para_o_codigo_do_servidor`):
+/// os candidatos são os do `AQUI`, e cada um herda daqui as regras. O pino
+/// dele não prova o servidor, como o de todo candidato que ninguém escolheu.
+fn modelo_do_codigo_do_servidor(
+    config: &ConnectConfig,
+    codigo: CodigoDoServidor,
+) -> seele_core::enlace::Destino {
+    let chave = alvo_do_codigo_do_servidor(&codigo);
+    let mut modelo = build_destino(
+        config,
+        SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, 0)),
+        "localhost",
+        &chave,
+        &chave,
+    );
+    modelo.esperada = Some(esperada_do_codigo_do_servidor(config, codigo));
+    modelo.o_pino_prova_o_servidor = false;
+    modelo
 }
 
 /// The driver: connects, then pumps until told to stop.
@@ -5927,6 +6059,14 @@ async fn drive(
             codigo,
             ponto_de_quem_liga_desta_casa(&config.home),
             config.nickname.clone(),
+        ),
+        // **O código de um servidor** (ADR 0069): a `Chegada` chama o servidor
+        // pelo ponto padrão, com as marcas do código, e os endereços do `AQUI`
+        // viram os candidatos, cada um conferindo dentro do TLS o que o modelo
+        // espera.
+        Alvo::CodigoDoServidor(codigo) => seele_core::chegada::Chegada::para_o_codigo_do_servidor(
+            modelo_do_codigo_do_servidor(&config, codigo),
+            ponto_do_codigo_do_servidor(&config.home),
         ),
         Alvo::Enderecos {
             address,
@@ -9953,6 +10093,38 @@ pub fn impressao_a_guardar(
         // `ConnectionError::InviteMismatch`. O braço mantém o `match` exaustivo.
         Trust::InviteRefused { .. } => None,
     }
+}
+
+/// **A impressão que a lista guarda sob um alvo `#CÓDIGO`** (ADR 0069), depois
+/// de [`impressao_a_guardar`].
+///
+/// O código de um servidor só aceita uma impressão que comece pelos bits dele.
+/// Uma guardada (ou de link) que o código recusa não vale para esta entrada
+/// (`esperada_do_codigo_do_servidor` a ignora), e devolvê-la à lista num
+/// `Known` a regravaria para sempre, com o aviso no log a cada volta. Aqui:
+///
+/// - fora de um alvo `#CÓDIGO`, `aceita` como veio;
+/// - num alvo `#CÓDIGO`, `aceita` só se o código a confere; senão, `vista` (a
+///   impressão que o DTLS mostrou, `Connection::impressao_do_servidor`), se o
+///   código a confere — a entrada só existe porque ela passou pela conferência
+///   do código, ou pelo pino que o primeiro contato conferido escreveu. É isso
+///   que cura uma lista que guardou outra impressão.
+#[must_use]
+pub fn impressao_do_codigo_a_guardar(
+    alvo: &str,
+    aceita: Option<String>,
+    vista: Option<&str>,
+) -> Option<String> {
+    let Some(codigo) = codigo_do_servidor_do_alvo(alvo) else {
+        return aceita;
+    };
+    aceita
+        .filter(|impressao| codigo.confere_impressao_hex(impressao))
+        .or_else(|| {
+            vista
+                .filter(|impressao| codigo.confere_impressao_hex(impressao))
+                .map(str::to_ascii_lowercase)
+        })
 }
 
 #[path = "testes/a_lista_guarda_a_impressao_aceita.rs"]

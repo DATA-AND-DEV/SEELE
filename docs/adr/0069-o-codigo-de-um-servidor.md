@@ -135,13 +135,24 @@ e escreve a impressão inteira como a do DTLS, que recusa outro certificado.
   ter o certificado dela passa na conferência e cai no DTLS: o prejuízo é «não
   entra». Os dois casos estão provados de ponta a ponta em
   `crates/seele-conformance/tests/codigo_do_servidor.rs`.
-- **Nada nesta fundação fixa a impressão.** Quem a fixará, depois da primeira
-  entrada pelo código, é a casca que abre o link curto, no trabalho seguinte:
-  daí em diante a conferência será de 256 bits, como a de um link completo, e
-  não de 95. **Até lá, a barreira é a de 95 bits mais o DTLS preso à impressão
-  conferida**: quem não tem um certificado com aqueles 95 bits não passa da
-  conferência, e quem diz a impressão certa sem o certificado dela não passa
-  do DTLS.
+- **A fundação não fixa a impressão; quem abre o link curto fixa.** Na
+  **primeira** entrada pelo código, a barreira é a de 95 bits mais o DTLS
+  preso à impressão conferida: quem não tem um certificado com aqueles 95 bits
+  não passa da conferência, e quem diz a impressão certa sem o certificado
+  dela não passa do DTLS. Depois dela, a impressão inteira fica guardada, e as
+  voltas conferem 256 bits, como as de um link completo:
+  - **no app**, o primeiro contato conferido pelo código grava o pino da
+    impressão inteira sob o alvo `#CÓDIGO` (`client::conferir_quem_atendeu`), e
+    a lista de servidores guarda a impressão sob o mesmo alvo
+    (`seele_ffi::impressao_a_guardar` e `impressao_do_codigo_a_guardar`); a
+    volta confere a guardada (`Esperada::Certificado`) e o pino, e uma
+    guardada que o código recusa não é usada nem regravada;
+  - **na página**, o servidor fica guardado pela impressão que o código
+    conferiu, com o código ao lado, e a volta exige que o `AQUI` diga essa
+    mesma impressão (`rtc-web.js`).
+
+  Provado de ponta a ponta no app em
+  `crates/seele-conformance/tests/entrar_pelo_codigo_do_servidor.rs`.
 
 ## Limites
 

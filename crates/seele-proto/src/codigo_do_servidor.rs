@@ -132,10 +132,12 @@ impl CodigoDoServidor {
     /// dele.
     ///
     /// São 95 bits, e não a impressão inteira. O ADR 0069 diz o que isso custa
-    /// a quem tenta se passar por um servidor. Fixar a impressão inteira
-    /// depois da primeira entrada, para conferir 256 bits daí em diante, é de
-    /// quem abre o link (a casca), e ainda não está feito: até lá, a barreira
-    /// é esta conferência mais o DTLS preso à impressão conferida.
+    /// a quem tenta se passar por um servidor. É a conferência da **primeira**
+    /// entrada pelo código; depois dela, quem abre o link fixa a impressão
+    /// inteira, e as voltas conferem 256 bits (no app, o pino sob o alvo
+    /// `#CÓDIGO` e a impressão guardada na lista de servidores; na página, o
+    /// servidor guardado pela impressão). Na primeira, a barreira é esta
+    /// conferência mais o DTLS preso à impressão conferida.
     #[must_use]
     pub fn confere_impressao(&self, impressao: &[u8; 32]) -> bool {
         Self::da_impressao(impressao) == *self

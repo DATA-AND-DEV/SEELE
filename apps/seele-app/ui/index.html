@@ -3258,6 +3258,14 @@
             <input id="porta-link-config" class="convite-link" readonly spellcheck="false">
             <button id="porta-copiar-config" class="botao-fantasma" type="button">copiar</button>
           </div>
+          <!-- O link curto (ADR 0069) vem antes do link do navegador, que fica de reserva. -->
+          <div id="porta-curto-config" class="porta-linha" hidden>
+            <span class="rotulo">LINK CURTO</span>
+            <input id="porta-link-curto-config" class="convite-link" readonly spellcheck="false" aria-label="Link curto do servidor">
+            <button id="porta-copiar-curto-config" class="botao-fantasma" type="button">copiar link curto</button>
+          </div>
+          <p id="porta-curto-codigo-config" class="nota" hidden></p>
+          <p id="porta-curto-nota-config" class="nota" hidden></p>
           <!-- O link do navegador mora aqui também, como o convite (D-web-6). -->
           <div id="porta-navegador-config" class="porta-linha" hidden>
             <span class="rotulo">NAVEGADOR</span>
@@ -4743,6 +4751,18 @@
         até quando ele vale, porque os certificados que ele nomeia vencem; antes
         disso, `escreverOLinkDoNavegador` já põe aqui o seguinte.
       -->
+      <!--
+        **O link curto, antes do link do navegador** (ADR 0069): o código do
+        servidor num link que cabe numa conversa. O do navegador fica logo
+        abaixo, de reserva, e o código sozinho vem junto, para ditar.
+      -->
+      <div id="porta-curto" class="porta-linha" hidden>
+        <span class="rotulo">LINK CURTO</span>
+        <input id="porta-link-curto" class="convite-link" readonly spellcheck="false" aria-label="Link curto do servidor">
+        <button id="porta-copiar-curto" class="botao-fantasma" type="button">copiar link curto</button>
+      </div>
+      <p id="porta-curto-codigo" class="nota" hidden></p>
+      <p id="porta-curto-nota" class="nota" hidden></p>
       <div id="porta-navegador" class="porta-linha" hidden>
         <span class="rotulo">NAVEGADOR</span>
         <input id="porta-link-navegador" class="convite-link" readonly spellcheck="false">

@@ -589,6 +589,40 @@ const ENTRADA_COLADA = {
   SeuCodigo: "ESSE É O SEU CÓDIGO",
 };
 
+/**
+ * **Por que um código do servidor, ou um link curto, não abre** (ADR 0069),
+ * dito sem consultar a rede. Quem lê é o Rust (`ler_entrada`, a variante
+ * `CodigoDoServidorComErro`), e o motivo chega pelo nome
+ * (`seele_sessao::entrada::MotivoDoCodigoDoServidor`), com `simbolos` no
+ * `Tamanho` e `caractere` no `Simbolo`. As mesmas frases na página, que lê pelo
+ * `.wasm` com a mesma função.
+ */
+const CODIGO_DO_SERVIDOR_COM_ERRO = Object.freeze({
+  // O link cortado na conversa, que é o caso que motivou o link curto.
+  Tamanho: (simbolos) =>
+    Number.isInteger(simbolos) && simbolos > 20
+      ? `Este código do servidor tem símbolos a mais. Ele tem 20, e este tem ${simbolos}; confira com quem te mandou.`
+      : "Faltam símbolos neste código do servidor. Ele tem 20; confira se veio inteiro.",
+  Simbolo: (caractere) =>
+    caractere
+      ? `O código do servidor não usa o caractere «${caractere}». Confira com quem te mandou.`
+      : "Este código do servidor tem um caractere que não é de código. Confira com quem te mandou.",
+  Verificador: "Este código do servidor tem um símbolo trocado. Confira com quem te mandou.",
+  DominioDescontinuado: "Este link curto é de um endereço do SEELE que saiu de uso. Peça um link novo a quem te mandou.",
+  OutraOrigem: "Este link curto não é do endereço do SEELE. Peça o link de novo a quem te mandou.",
+  ConsultaForaDoFragmento: "Este link curto chegou partido. Copie-o de novo, inteiro.",
+  TokenInvalido: "O convite deste link curto chegou alterado. Copie o link de novo, inteiro.",
+  VoiceRoomInvalido: "A sala deste link curto chegou alterada. Copie o link de novo, inteiro.",
+  Convite: "Este link curto chegou incompleto ou alterado. Copie-o de novo, inteiro.",
+});
+
+/** A frase de um `{motivo, simbolos, caractere}` do código do servidor. */
+function fraseDoCodigoDoServidor(erro) {
+  const frase = CODIGO_DO_SERVIDOR_COM_ERRO[erro?.motivo] ?? CODIGO_DO_SERVIDOR_COM_ERRO.Convite;
+  if (typeof frase !== "function") return frase;
+  return erro.motivo === "Tamanho" ? frase(erro.simbolos) : frase(erro.caractere);
+}
+
 const ETAPAS = {
   Parada: "LENDO O CONVITE",
   // Também numa ligação por código, que a 7f disca: `fraseDaEtapaDaLigacao`
@@ -1090,6 +1124,18 @@ function fraseDeErro(erro, apelido, deOnde) {
   // para quem relata. Um texto com espaço já é frase (a ponte do navegador
   // rejeita com algumas), e passa como veio.
   if (typeof erro === "string") {
+    // **O código do servidor que não abre** (ADR 0069), pelo `analisar_convite`
+    // do app: `CodigoDoServidorTamanho:19`, com o detalhe depois de `:`. A
+    // frase é a do motivo inteiro, a mesma do `ler_entrada`.
+    const doCodigo = /^CodigoDoServidor([A-Za-z]+)(?::(.+))?$/.exec(erro);
+    if (doCodigo) {
+      const [, motivo, detalhe] = doCodigo;
+      return fraseDoCodigoDoServidor({
+        motivo,
+        simbolos: motivo === "Tamanho" && detalhe ? Number(detalhe) : null,
+        caractere: motivo === "Simbolo" ? (detalhe ?? null) : null,
+      });
+    }
     return FRASES[erro] ?? (/^[\w:.-]+$/.test(erro) ? desconhecida(erro) : erro);
   }
   if (erro && typeof erro === "object") {
@@ -3592,6 +3638,21 @@ const LINK_DO_NAVEGADOR = Object.freeze({
 });
 
 /**
+ * **O link curto na porta de quem hospeda** (ADR 0069): `https://<origem>/#` e
+ * o código do servidor, para mandar numa conversa. Ele vem primeiro, e o link
+ * do navegador fica logo abaixo como reserva. O rótulo e o botão estão no
+ * `index.html`; aqui, o que muda com ele.
+ */
+const LINK_CURTO = Object.freeze({
+  // Abaixo do link curto, quando ele existe.
+  reserva: "Se o link curto não abrir, mande o link do navegador, logo abaixo.",
+  // O código sozinho, para ditar ou digitar no SEELE.
+  codigo: (codigo) => `Código do servidor: ${codigo}. Dá para ditar, ou digitar no SEELE.`,
+  // Sem link curto, uma linha só, discreta: o link do navegador continua.
+  ForaDoPontoPadrao: "Este servidor está sem link curto. Mande o link do navegador.",
+});
+
+/**
  * O que a porta escreve junto do link do navegador: o aviso de quem entra por
  * ele e a nota de até quando vale. `link` é a resposta do `link_do_navegador`
  * (`{ alcance, porta, ate }`), e `data`/`hora` a validade já escrita no relógio
@@ -3829,6 +3890,11 @@ const FRASES_DO_CELULAR = Object.freeze({
       hospedar: "Só no computador.",
     }),
     // O que o COLAR UM LINK recusa antes de abrir a «ENTRAR EM».
+    // O código do servidor que não abre (ADR 0069): o título da «ENTRAR EM»;
+    // o corpo é a frase do motivo (`fraseDoCodigoDoServidor`).
+    codigoDoServidor: Object.freeze({
+      titulo: "ESTE CÓDIGO DO SERVIDOR NÃO ABRE",
+    }),
     colado: Object.freeze({
       // As mesmas palavras do `connect` da casca larga (`RECUSA_ENDERECO_SOZINHO`,
       // em `ponte-web.js`), sem «chave» nem «conferir» (relato do dono, 29/11).
@@ -3931,6 +3997,14 @@ const FRASES_DO_CELULAR = Object.freeze({
         "Ou o servidor tem senha, ou este convite já foi usado. Se tem senha, peça-a ao dono do servidor e digite-a abaixo; se não tem, peça a ele um link novo."]),
       "convite-vencido": Object.freeze(["ESTE CONVITE VENCEU",
         "Peça um link novo ao dono do servidor."]),
+      // O código do servidor (ADR 0069): quem respondeu não tem a chave que o
+      // código promete. Encerra, como a chave que não confere.
+      "codigo-nao-confere": Object.freeze(["NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR DO CÓDIGO",
+        "Sua senha e seu convite não foram enviados. Confira o código com quem te mandou, por um meio em que você confia."]),
+      // O código do servidor achou o servidor, e o serviço que apresenta vocês
+      // é de uma versão anterior: a página não tem como conferir a chave dele.
+      "servidor-sem-impressao": Object.freeze(["ESTE LINK CURTO AINDA NÃO ENTRA PELO NAVEGADOR",
+        "Peça o link do navegador a quem te mandou, ou entre pelo app do SEELE."]),
       // A PA-53: o navegador não separa servidor fora do ar de chave trocada.
       "sem-rede": Object.freeze(["NÃO DEU PARA CONECTAR AO SERVIDOR",
         "Ele pode estar desligado, ou o link ser antigo. Tente de novo; se continuar, peça um link novo ao dono do servidor."]),
@@ -4008,7 +4082,7 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
     // O texto é da ui-ux (o tom); a chave é do browser-signaling.
     ImpressaoDiferente:
       "NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR CERTO.\n" +
-      "Nada seu foi enviado a ele. O link pode ser de outro servidor ou estar velho: " +
+      "Sua senha e seu convite não foram enviados. O link pode ser de outro servidor ou estar velho: " +
       "peça um link novo ao dono do servidor, por um meio em que você confia.",
     // O nome do motivo que o `rtc-web.js` dá (`FALHA_DO_ENLACE.verificacaoFalhou`):
     // a mesma frase, sem acusar.
@@ -4046,6 +4120,19 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
     SalaSemImpressao:
       "ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO DESTA PESSOA.\n" +
       "O SEELE do outro lado, ou o serviço de encontro, é de uma versão anterior. Peça para a pessoa atualizar o SEELE, ou ligue pelo app.",
+    // **O código do servidor** (ADR 0069): quem respondeu pelo código não é o
+    // servidor dele. A mesma gravidade da conexão que não se verifica: o pedido
+    // ao serviço de encontro já saiu, e o convite e a senha, não (nenhum
+    // `Hello`), e a tentativa acaba.
+    CodigoDoServidorNaoConfere:
+      "NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR DO CÓDIGO.\n" +
+      "Quem respondeu não é o servidor deste código. Sua senha e seu convite não foram enviados. " +
+      "Confira o código com quem te mandou, por um meio em que você confia.",
+    // O servidor do código foi achado, e o serviço que apresenta vocês é de
+    // uma versão anterior: sem a chave dele, a página não tem como conferir.
+    ServidorSemImpressao:
+      "ESTE LINK CURTO AINDA NÃO ENTRA PELO NAVEGADOR.\n" +
+      "Peça o link do navegador a quem te mandou, ou entre pelo app do SEELE.",
     CaminhoNaoAbriu:
       "A SUA INTERNET E A DO SERVIDOR NÃO CONSEGUIRAM SE CONECTAR DIRETO.\n" +
       "Tente por outra rede (ex.: dados do celular), ou peça ao dono do servidor para liberar a porta UDP no roteador.",
