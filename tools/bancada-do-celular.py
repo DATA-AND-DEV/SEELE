@@ -1790,7 +1790,10 @@ def ajustes_e_avisos(pg: Page) -> list[str]:
     for aviso, mostrar, tirar in (
         ("aviso-fone", "foneJaAvisado = false", "document.getElementById('aviso-fone').hidden = true"),
         ("aviso-audio", "SEELE_QUADRO.abertura_do_audio = 'nao_abriu_no_prazo'", "SEELE_QUADRO.abertura_do_audio = 'aberto'"),
-        ("veredito", "mostrarVeredito({ FirstContact: { fingerprint: '3cbc fb02 3cbc fb02' } })", None),
+        # Um veredito que ainda acende a faixa: o link que não corresponde ao
+        # servidor. O primeiro contato, que era o exemplo, não acende mais
+        # (decisão do dono de 30/11/2026, 2b56e981), como nas bancadas da área útil.
+        ("veredito", "mostrarVeredito({ InviteDisagrees: { expected: 'SHA256:dd:ee:ff', offered: 'SHA256:aa:bb:cc' } })", None),
     ):
         pg.evaluate(mostrar)
         esperar_quadro(pg)
