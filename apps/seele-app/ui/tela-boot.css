@@ -1545,12 +1545,56 @@
 }
 #tela-boot .boot-perfil:hover { background: var(--seele-controle-hover); color: var(--seele-osso); border-color: var(--seele-controle-borda); }
 #tela-boot .boot-perfil:hover .operador-inicial { color: var(--seele-laranja-nerv); border-color: transparent; }
+/* O botão do perfil: **a foto na bolinha, a capa no contorno do botão**
+   (pedido do dono: «na bolinha a foto atual, e no contorno o banner
+   escolhido»). O contorno é o do botão inteiro — a pílula com a foto e o
+   nome e, abaixo de 700 px, o botão redondo que só tem a bolinha. Sem capa,
+   o contorno é a cor do perfil; sem padrão legível, o laranja da marca. O
+   `desenharPerfilDaEntrada` (`tela-boot.js`) só escreve as variáveis, no
+   botão; a bolinha as herda.
+
+   O anel é um `::before` mascarado (a borda que sobra entre a caixa e o
+   miolo), e não a borda do botão: o fundo translúcido da pílula fica como
+   está, e a capa não vaza por baixo dele. */
+#tela-boot .boot-perfil {
+  --entrada-contorno-padrao: linear-gradient(
+    var(--entrada-contorno-cor, var(--seele-laranja-nerv)),
+    var(--entrada-contorno-cor, var(--seele-laranja-nerv)));
+  position: relative;
+  isolation: isolate;
+  border-color: transparent;
+}
+#tela-boot .boot-perfil:hover { border-color: transparent; }
+#tela-boot .boot-perfil::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  padding: 2px;
+  border-radius: inherit;
+  background: var(--entrada-contorno, var(--entrada-contorno-padrao)) center / cover no-repeat border-box;
+  -webkit-mask: linear-gradient(var(--seele-negro-absoluto) 0 0) content-box, linear-gradient(var(--seele-negro-absoluto) 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(var(--seele-negro-absoluto) 0 0) content-box exclude, linear-gradient(var(--seele-negro-absoluto) 0 0);
+  pointer-events: none;
+}
+
+/* A bolinha: a foto coberta, ou a inicial no tom da marca.
+
+   Num `background` só, e com a especificidade desta regra: o
+   `[data-com-retrato="sim"]` geral (`tela-sessao.css`) perdia para o
+   `background` que estava aqui, que zerava o `cover` — a foto saía no
+   tamanho natural, e a bolinha mostrava só o canto de cima dela, quase
+   sempre claro (o branco depois de trocar a foto). */
 #tela-boot .boot-perfil .operador-inicial {
+  --entrada-miolo-padrao: linear-gradient(
+    color-mix(in srgb, var(--seele-laranja-nerv) 18%, transparent),
+    color-mix(in srgb, var(--seele-laranja-nerv) 18%, transparent));
   width: 32px; height: 32px; flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--seele-laranja-nerv) 18%, transparent);
+  background: var(--entrada-miolo, var(--entrada-miolo-padrao)) center / cover no-repeat;
   color: var(--seele-laranja-nerv);
   font-weight: 700;
   font-size: 14px;
