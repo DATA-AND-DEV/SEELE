@@ -12,7 +12,10 @@ async function caso(tipo) {
   const motivo = { Refused: { reason: 'AdmissionPending' } };
   const escritor = { write() { writes++; pronta.resolve(); return gate.promise; }, close() { closes++; return tipo === 'close-pendente' ? new Promise(() => {}) : Promise.resolve(); } };
   let bytes = true;
+  // Os prazos vêm do `.wasm` desde 7af89c2f (`seele-sessao/src/prazos.rs`); o
+  // duble os dá curtos, como antes as trocas de texto davam às constantes.
   const ligacao = { semente() {}, abrir() {}, bateriaNova() {}, fechar() { liberadas++; },
+    prazos: () => ({ prazo_do_aperto_ms: 60, espera_da_recusa_ms: 25, folga_do_toque_ms: 25, volta_da_medida_ms: 250 }),
     paraOFio() { const b = bytes; bytes = false; return new Uint8Array(b ? [1] : []); },
     chegou() { bytes = true; return [{ recusada: motivo }]; }, controleAcabou() { return []; } };
   const pendente = { getReader: () => ({ read: () => new Promise(() => {}) }) };
@@ -23,9 +26,7 @@ async function caso(tipo) {
   const contexto = vm.createContext({ console, setTimeout, clearTimeout, clearInterval, performance, TextEncoder, TextDecoder, Uint8Array, Uint32Array,
     crypto: { getRandomValues: a => a, subtle: { exportKey: async () => new ArrayBuffer(32) } },
     prepararCertificadoDtls: async () => ({ impressao: 'teste' }), hexDe: () => 'teste', ligacao, wt });
-  let fonte = fs.readFileSync(path.join(__dirname, '../ui/sessao-web.js'), 'utf8')
-    .replace('PRAZO_DO_APERTO_MS = 10_000', 'PRAZO_DO_APERTO_MS = 60')
-    .replace('ESPERA_DA_RECUSA_MS = 1_000', 'ESPERA_DA_RECUSA_MS = 25');
+  let fonte = fs.readFileSync(path.join(__dirname, '../ui/sessao-web.js'), 'utf8');
   if (process.argv.includes('--reverter-flush')) fonte = fonte.replace(
     'const deste = escritor;\n        try {',
     'const deste = escritor;\n        await escreverOQueEspera();\n        try {');
