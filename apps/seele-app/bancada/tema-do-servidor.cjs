@@ -327,7 +327,7 @@ const CLARO = { fundo: '#f2ece0', painel: '#e6dfd0', texto: '#12100e', apagado: 
     assert.deepEqual(await tokens(), {}, '«o SEELE desenha» só tirou o tema do servidor no retrato seguinte');
     assert.equal((await ultimoEvento())?.estado, 'nativo', 'o MOD não soube, na hora, que quem vê escolheu o SEELE');
     linhaDaAparencia = await aparencia();
-    assert.match(linhaDaAparencia.texto, /o SEELE desenha, por escolha desta máquina/);
+    assert.match(linhaDaAparencia.texto, /o SEELE desenha, por escolha deste aparelho/);
     assert.deepEqual(linhaDaAparencia.botoes, ['USAR O TEMA DO SERVIDOR']);
     assert.ok(linhaDaAparencia.ligado, 'o seletor da aparência está desligado, e voltar ao tema não se escolhe');
     await apertar('USAR O TEMA DO SERVIDOR');
@@ -336,7 +336,7 @@ const CLARO = { fundo: '#f2ece0', painel: '#e6dfd0', texto: '#12100e', apagado: 
     // O recusado é dito, e não dado como aplicado.
     await desenharCom({ mod_id: 'seele/estilo', valores: JSON.stringify({ ...CLARO, acento: CLARO.fundo }) });
     linhaDaAparencia = await aparencia();
-    assert.match(linhaDaAparencia.texto, /tema deste servidor, de seele\/estilo, foi recusado nesta máquina/,
+    assert.match(linhaDaAparencia.texto, /tema deste servidor, de seele\/estilo, foi recusado neste aparelho/,
       `um tema recusado aparece como se pintasse: ${linhaDaAparencia.texto}`);
     // Sem tema do servidor, sem a linha.
     await desenharCom(null);

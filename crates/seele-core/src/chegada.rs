@@ -606,6 +606,20 @@ pub struct Chegada {
     /// Na volta a um servidor guardado, o quarto perguntado **junto** com a
     /// corrida. Ver [`Chegada::com_o_quarto`].
     quarto: Option<Quarto>,
+    /// Na entrada pelo código de um servidor, o modelo dos candidatos e o
+    /// ponto a quem chamar. Consumido por [`Chegada::chegar`]. Ver
+    /// [`Chegada::para_o_codigo_do_servidor`].
+    pelo_ponto: Option<PeloPonto>,
+}
+
+/// O que a entrada pelo código de um servidor sabe antes do `AQUI` (ADR
+/// 0069): como os endereços que o ponto der viram candidatos, e a quem chamar.
+struct PeloPonto {
+    /// O destino cujas regras os endereços do `AQUI` herdam. O endereço dele
+    /// não é discado.
+    modelo: Destino,
+    /// O ponto de encontro; `None` quando `$SEELE_ENCONTRO` o desligou.
+    ponto: Option<String>,
 }
 
 /// O quarto do ponto de encontro, para quem volta a um servidor guardado: com
@@ -653,6 +667,7 @@ impl std::fmt::Debug for Chegada {
             .field("passos", &self.trilha.len())
             .field("pelo_codigo", &self.pelo_codigo.is_some())
             .field("quarto", &self.quarto.is_some())
+            .field("pelo_ponto", &self.pelo_ponto.is_some())
             .finish()
     }
 }
@@ -688,6 +703,7 @@ impl Chegada {
             estado,
             pelo_codigo: None,
             quarto: None,
+            pelo_ponto: None,
         }
     }
 
@@ -733,6 +749,29 @@ impl Chegada {
             ponto,
             apelido,
         });
+        chegada
+    }
+
+    /// **A entrada pelo código de um servidor** (ADR 0069), parada: ainda sem
+    /// endereço nenhum.
+    ///
+    /// Nasce em [`Etapa::Parada`] com zero candidatos, como uma ligação. Em
+    /// [`Chegada::chegar`], [`Etapa::Localizando`] chama o servidor pelo ponto
+    /// (o `CHAMA` do degrau 4, com as marcas que `modelo` dá) e os endereços
+    /// do `AQUI` viram os candidatos, cada um herdando as regras de `modelo`:
+    /// a esperada ([`Esperada::CodigoDoServidor`] na primeira entrada, ou
+    /// [`Esperada::Certificado`] com a impressão inteira na volta), a chave de
+    /// pino, o apelido, o segredo e o aceite. O endereço do modelo não é
+    /// discado. É o caminho de um convite com bilhete, sem os endereços do
+    /// convite ([`Enlace::conectar_pelo_ponto`]).
+    ///
+    /// `ponto` é o [`crate::encontro::PONTO_PADRAO`] na produção, e o do teste
+    /// nos testes. `None` desiste com [`FalhaAoLocalizar::SemPonto`], sem
+    /// perguntar a ninguém.
+    #[must_use]
+    pub fn para_o_codigo_do_servidor(modelo: Destino, ponto: Option<String>) -> Self {
+        let mut chegada = Self::nova(Vec::new(), None);
+        chegada.pelo_ponto = Some(PeloPonto { modelo, ponto });
         chegada
     }
 
@@ -810,6 +849,34 @@ impl Chegada {
         cancelado: impl std::future::Future<Output = ()>,
     ) -> Result<Chegado, Frustrada> {
         tokio::pin!(cancelado);
+        // O código de um servidor: a corrida inteira é a do degrau 4, sem
+        // endereço nenhum de antes.
+        if let Some(PeloPonto { modelo, ponto }) = self.pelo_ponto.take() {
+            let Some(ponto) = ponto else {
+                return Err(self.desistir(ConnectError::NaoLocalizou(FalhaAoLocalizar::SemPonto)));
+            };
+            self.marcar(Etapa::Localizando {
+                ponto: ponto.clone(),
+            });
+            let (contando, mut tentativas) = tokio::sync::mpsc::unbounded_channel();
+            let mut de = 0_u8;
+            let conectando = Enlace::conectar_pelo_ponto(modelo, &ponto, chave, pins, contando);
+            tokio::pin!(conectando);
+            let resultado = loop {
+                tokio::select! {
+                    // `biased` pela razão da corrida de baixo: o passo sai ao
+                    // vivo, e o esvaziamento garante que nenhum se perde.
+                    biased;
+                    Some(andamento) = tentativas.recv() => self.andou(andamento, &mut de),
+                    () = &mut cancelado => break None,
+                    resultado = &mut conectando => break Some(resultado),
+                }
+            };
+            while let Ok(andamento) = tentativas.try_recv() {
+                self.andou(andamento, &mut de);
+            }
+            return self.terminar(resultado);
+        }
         // Numa ligação, o quarto vem antes da corrida: é ele quem dá os
         // candidatos. A consulta em paralelo com a rede local é dos servidores
         // guardados (a pendência 55), e não daqui.
@@ -908,6 +975,15 @@ impl Chegada {
         while let Ok(andamento) = tentativas.try_recv() {
             self.andou(andamento, &mut de);
         }
+        self.terminar(resultado)
+    }
+
+    /// O fim de uma corrida: `None` é quem liga que desistiu, e o resto é a
+    /// sessão ou o motivo de não haver.
+    fn terminar(
+        mut self,
+        resultado: Option<Result<Enlace, ConnectError>>,
+    ) -> Result<Chegado, Frustrada> {
         let Some(resultado) = resultado else {
             return Err(self.cancelar());
         };
@@ -1970,5 +2046,138 @@ mod tests {
             &*olhos.borrow(),
             Etapa::Tentando { candidato: 0, .. }
         ));
+    }
+
+    /// O modelo da entrada pelo código de um servidor: o destino de sempre,
+    /// esperando o código. O endereço não é discado.
+    fn modelo_do_codigo() -> (seele_proto::codigo_do_servidor::CodigoDoServidor, Destino) {
+        let codigo = seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao(&[0x3c; 32]);
+        let mut modelo = destino(9);
+        modelo.esperada = Some(Esperada::CodigoDoServidor(codigo));
+        modelo.chave_do_pin = format!("#{codigo}");
+        modelo.o_pino_prova_o_servidor = false;
+        (codigo, modelo)
+    }
+
+    /// Um ponto de mentira que responde a todo `CHAMA` com `resposta`, e
+    /// guarda a marca de servidor que o `CHAMA` trouxe.
+    fn ponto_que_responde(
+        resposta: fn(seele_proto::encontro::Marca) -> seele_proto::encontro::Resposta3,
+    ) -> (
+        SocketAddr,
+        std::sync::mpsc::Receiver<seele_proto::encontro::Marca>,
+    ) {
+        let Ok(socket) = std::net::UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0))) else {
+            panic!("o ponto de mentira não abriu");
+        };
+        let Ok(onde) = socket.local_addr() else {
+            panic!("o ponto de mentira não sabe onde está");
+        };
+        let (viu, marcas) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut balde = [0_u8; 2048];
+            while let Ok((n, de)) = socket.recv_from(&mut balde) {
+                let Some(datagrama) = balde.get(..n) else {
+                    continue;
+                };
+                if let Some(seele_proto::encontro::Pedido3::Chama(chama)) =
+                    seele_proto::encontro::analisar3(datagrama)
+                {
+                    let _ = viu.send(chama.servidor.clone());
+                    let _ = socket.send_to(
+                        &seele_proto::encontro::resposta3(&resposta(chama.servidor)),
+                        de,
+                    );
+                }
+            }
+        });
+        (onde, marcas)
+    }
+
+    #[tokio::test]
+    async fn sem_ponto_o_codigo_do_servidor_desiste_sem_perguntar_a_ninguem() {
+        let (_, modelo) = modelo_do_codigo();
+        let Err(frustrada) = Chegada::para_o_codigo_do_servidor(modelo, None)
+            .chegar(
+                SigningKey::from_bytes(&[7; 32]),
+                Arc::new(crate::tofu::MemoryPinStore::new()),
+            )
+            .await
+        else {
+            panic!("uma entrada pelo código sem ponto entrou em algum lugar");
+        };
+        assert_eq!(
+            frustrada.motivo(),
+            &ConnectError::NaoLocalizou(FalhaAoLocalizar::SemPonto)
+        );
+        let nomes: Vec<&str> = frustrada.trilha().iter().map(|p| p.etapa.nome()).collect();
+        assert_eq!(nomes, ["Parada", "Desistiu"]);
+    }
+
+    /// **Ninguém registrado com a marca, e o servidor que não respondeu**: os
+    /// erros que já existem para o degrau 4 de um convite com bilhete, e o
+    /// `CHAMA` levou as marcas que saem do código.
+    #[tokio::test]
+    async fn o_codigo_do_servidor_chama_pelo_ponto_com_as_marcas_do_codigo() {
+        for (resposta, motivo) in [
+            (
+                (|marca| seele_proto::encontro::Resposta3::Ninguem { marca })
+                    as fn(_) -> seele_proto::encontro::Resposta3,
+                FalhaAoLocalizar::NinguemMora,
+            ),
+            (
+                |marca| seele_proto::encontro::Resposta3::Calado { marca },
+                FalhaAoLocalizar::AnfitriaoCalado,
+            ),
+        ] {
+            let (codigo, modelo) = modelo_do_codigo();
+            let (ponto, marcas_vistas) = ponto_que_responde(resposta);
+            let Err(frustrada) =
+                Chegada::para_o_codigo_do_servidor(modelo, Some(ponto.to_string()))
+                    .chegar(
+                        SigningKey::from_bytes(&[7; 32]),
+                        Arc::new(crate::tofu::MemoryPinStore::new()),
+                    )
+                    .await
+            else {
+                panic!("um ponto que diz {motivo:?} deixou alguém entrar");
+            };
+            assert_eq!(frustrada.motivo(), &ConnectError::NaoLocalizou(motivo));
+            let nomes: Vec<&str> = frustrada.trilha().iter().map(|p| p.etapa.nome()).collect();
+            assert_eq!(nomes, ["Parada", "Localizando", "Desistiu"], "{motivo:?}");
+            assert_eq!(
+                marcas_vistas.try_recv().ok().as_ref(),
+                Some(codigo.marcas().servidor()),
+                "o CHAMA não levou a marca de servidor que o código dá"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelar_a_entrada_pelo_codigo_do_servidor_acaba_em_cancelada() {
+        let (ponto, _) = mudo();
+        let Ok(onde) = ponto.local_addr() else {
+            panic!("o ponto mudo não sabe onde está");
+        };
+        let (_, modelo) = modelo_do_codigo();
+        let comeco = Instant::now();
+        let Err(frustrada) = Chegada::para_o_codigo_do_servidor(modelo, Some(onde.to_string()))
+            .chegar_ate(
+                SigningKey::from_bytes(&[7; 32]),
+                Arc::new(crate::tofu::MemoryPinStore::new()),
+                tokio::time::sleep(Duration::from_millis(200)),
+            )
+            .await
+        else {
+            panic!("um ponto mudo deixou alguém entrar");
+        };
+        assert_eq!(frustrada.motivo(), &ConnectError::Cancelada);
+        let nomes: Vec<&str> = frustrada.trilha().iter().map(|p| p.etapa.nome()).collect();
+        assert_eq!(nomes, ["Parada", "Localizando", "Cancelada"]);
+        assert!(
+            comeco.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            comeco.elapsed()
+        );
     }
 }

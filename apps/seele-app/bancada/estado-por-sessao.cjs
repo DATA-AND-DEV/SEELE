@@ -12,8 +12,9 @@
 // 3. **Busca**: aberta com um termo em A, fechada em B, e de volta em A.
 // 4. **A pergunta dos MODs** aberta numa entrada a partir de A não aparece em
 //    B, e não há como confirmá-la lá.
-// 5. **A faixa do veredito** (PRIMEIRO CONTATO) de A não aparece em B nem em
-//    C, e a de B não aparece em A.
+// 5. **A faixa do veredito** (o link que não corresponde ao servidor) de A
+//    não aparece em B nem em C, a de B não aparece em A, e a entrada de C por
+//    primeiro contato não acende faixa nenhuma (decisão do dono de 30/11/2026).
 //
 // Não há citação nem resposta a mensagem neste produto (procurado em `ui/`):
 // quando houver, ela entra no `guardarOEstadoDaVista` e aqui.
@@ -159,14 +160,20 @@ const sessao = (id, nome) => ({
     assert.equal(await page.evaluate(() => $("anexo-pendente").hidden), true, "C herdou o anexo de A");
 
     // 5. **A faixa do veredito é da sessão** (achado do CUA com três sessões:
-    //    na vista de A, PRIMEIRO CONTATO mostrava a impressão de B, a última a
-    //    entrar). A entra com a dela, B com a dela, e voltar a A mostra a de A.
+    //    na vista de A, a faixa mostrava a impressão de B, a última a entrar).
+    //    A entra com a dela, B com a dela, e voltar a A mostra a de A. O
+    //    veredito é o `InviteDisagrees`, que ainda acende a faixa: o primeiro
+    //    contato, que era o exemplo desta cena, não acende mais (decisão do
+    //    dono de 30/11/2026, «tira a mensagem de primeiro contato»), e é a
+    //    entrada de C.
     const faixa = () => page.evaluate(() => ({ visivel: !$("veredito").hidden, texto: $("veredito-texto").textContent }));
     await page.evaluate(async () => {
       await verSessao(1);
-      mostrarVeredito({ FirstContact: { fingerprint: "b36b4e-impressao-de-A" } });
+      mostrarVeredito({ InviteDisagrees: { expected: "aaaa-guardada", offered: "b36b4e-impressao-de-A" } });
       await verSessao(2);
-      mostrarVeredito({ FirstContact: { fingerprint: "767940-impressao-de-B" } });
+      mostrarVeredito({ InviteDisagrees: { expected: "aaaa-guardada", offered: "767940-impressao-de-B" } });
+      await verSessao(3);
+      mostrarVeredito({ FirstContact: { fingerprint: "c0ffee-impressao-de-C" } });
       await verSessao(1);
     });
     const vereditoEmA = await faixa();
@@ -174,7 +181,9 @@ const sessao = (id, nome) => ({
     assert.ok(vereditoEmA.texto.includes("b36b4e"), `na vista de A, a faixa não diz a impressão de A: ${vereditoEmA.texto}`);
     assert.ok(!vereditoEmA.texto.includes("767940"), `na vista de A, a faixa diz a impressão de B: ${vereditoEmA.texto}`);
     await page.evaluate(() => verSessao(3));
-    assert.equal((await faixa()).visivel, false, "C, que não teve veredito, mostra a faixa de outra sessão");
+    const emC = await faixa();
+    assert.equal(emC.visivel, false, `C, que entrou por primeiro contato, mostra uma faixa: ${emC.texto}`);
+    assert.ok(!emC.texto.includes("c0ffee") && !emC.texto.includes("b36b4e"), `a faixa escondida de C guarda texto: ${emC.texto}`);
     await page.evaluate(() => verSessao(2));
     assert.ok((await faixa()).texto.includes("767940"), "a faixa de B não voltou com B");
 

@@ -173,8 +173,8 @@ async function oBolsoDosAnexosTemTetoDeImagens(navegador, url) {
   assert.ok(
     recusas[0].includes("PIXELS DEMAIS") && recusas[0].includes("9000 × 5000") && recusas[0].includes("36 MEGAPIXELS"),
     `a recusa por pixels não diz as medidas e o máximo: «${recusas[0]}»`);
-  assert.ok(recusas[1].includes("NÃO ABRIU"), `a imagem ilegível não tem a frase dela: «${recusas[1]}»`);
-  assert.ok(recusas.every((r) => !r.includes("FALHA NÃO IDENTIFICADA") && !r.includes("undefined")),
+  assert.ok(recusas[1].includes("PARECE UMA IMAGEM, MAS NÃO ABRE"), `a imagem ilegível não tem a frase dela: «${recusas[1]}»`);
+  assert.ok(recusas.every((r) => !r.includes("não é conhecido por esta versão") && !r.includes("A PRÉVIA DESTE ARQUIVO NÃO ABRIU") && !r.includes("undefined")),
     `uma recusa de prévia chegou à tela sem frase: ${JSON.stringify(recusas)}`);
 
   // 1. Até o teto, todas ficam.

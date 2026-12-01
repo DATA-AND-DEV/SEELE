@@ -58,7 +58,11 @@ function corpoDoConvite(texto) {
   if (!colado) throw new Error("Cole o convite do servidor antes de testar.");
   // O `seele://máquina:porta/?…` com a barra antes da consulta é o mesmo
   // convite (`uri.rs` lê os dois), e o fragmento do navegador não a tem.
-  if (/^seele:\/\//i.test(colado)) return colado.slice("seele://".length).replace(/\/(?=\?)/, "");
+  // Sem `\/\/` numa expressão regular: o guarda dos scripts lê `//` como
+  // comentário e perdia o resto do arquivo (o mesmo de `camada-servidores.js`).
+  if (colado.slice(0, "seele://".length).toLowerCase() === "seele://") {
+    return colado.slice("seele://".length).replace(/\/(?=\?)/, "");
+  }
   let url;
   try {
     url = new URL(colado);
@@ -68,6 +72,21 @@ function corpoDoConvite(texto) {
   if (url.protocol !== "https:") throw new Error("Isto não é um convite do SEELE. Cole o link inteiro, como você o recebeu.");
   return url.hash.slice(1);
 }
+
+/**
+ * **Se o corpo colado é o de um convite curto** (ADR 0069): o código do
+ * servidor no lugar da máquina, sem a impressão. O teste mede pela impressão,
+ * pelos endereços e pelo ponto de encontro, que só o convite completo traz.
+ * Só é perguntado quando falta a impressão, e então um nome de máquina sem
+ * ponto de 20 letras não é confundido com um código num convite que mede.
+ */
+function eConviteCurto(corpo) {
+  const maquina = corpo.split("?")[0].replace(/-/g, "");
+  return /^[0-9a-z]{20}$/i.test(maquina);
+}
+
+const FRASE_DO_CONVITE_CURTO =
+  "O teste da conexão precisa do convite completo ou do link completo do navegador. Peça um deles a quem te mandou.";
 
 /**
  * **O texto curto que o botão copia**: o resultado da medida e a falha que a
@@ -181,6 +200,8 @@ function resumoDoDiagnostico(relatorio, erroVisto) {
   }
   function lerConvite(texto) {
     const hash = corpoDoConvite(texto), corte = hash.indexOf("?");
+    const temImpressao = /(^|[?&])fp=[a-f0-9]{64}(&|$)/i.test(hash);
+    if (!temImpressao && eConviteCurto(hash)) throw new Error(FRASE_DO_CONVITE_CURTO);
     if (corte < 0) throw new Error("Convite incompleto: falta a parte depois do endereço. Cole o link inteiro.");
     const dados = new URLSearchParams(hash.slice(corte + 1));
     const impressao = dados.get("fp");
@@ -304,7 +325,7 @@ function resumoDoDiagnostico(relatorio, erroVisto) {
     copia.textContent = ""; delete copia.dataset.tipo;
     try {
       await navigator.clipboard.writeText(texto);
-      copia.textContent = "Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com quem hospeda.";
+      copia.textContent = "Copiado: o texto do quadro acima, inteiro e só ele. Cole na conversa com o dono do servidor.";
       // Inteira na tela: num celular o botão fica no fim da janela, e a frase nasceria abaixo dela.
       copia.scrollIntoView({ block: "nearest" });
     } catch {

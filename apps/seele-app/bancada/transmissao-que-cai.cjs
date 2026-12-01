@@ -217,7 +217,11 @@ const retratoCom = (server, tela, extra = {}) => retrato({
       const ditas = new Set([QUEDAS.Captura, QUEDAS.Fluxo, QUEDAS.Codificador, QUEDAS.desconhecida]);
       assert.equal(ditas.size, 4, "dois motivos dizem a mesma frase");
       for (const frase of ditas) {
-        assert.match(frase, /CAIU/, `a frase não diz que a transmissão caiu: ${frase}`);
+        // Desde a reescrita dos textos (6b423e85) a queda se diz «PAROU», a mesma
+        // palavra em todo o app; o que a separa de uma parada, que volta sozinha,
+        // é dizer que ninguém está vendo.
+        assert.match(frase, /PAROU/, `a frase não diz que a transmissão parou: ${frase}`);
+        assert.match(frase, /Ninguém está vendo a sua tela/, `a frase não diz que ninguém está vendo: ${frase}`);
         assert.doesNotMatch(frase, /volta sozinha/i, `a frase promete uma volta que não existe: ${frase}`);
       }
     });

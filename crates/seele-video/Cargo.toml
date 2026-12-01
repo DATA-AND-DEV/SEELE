@@ -10,13 +10,13 @@ license.workspace = true
 # `specs/01-arquitetura.md`, regra de dependência: este crate vê `seele-proto` e
 # mais nada. Guardado por `cargo xtask check-deps` (ADR 0002).
 #
-# **A aresta para `seele-proto` está permitida e ainda não é usada.** O que a
-# fará existir é o §3.6 da spec do compartilhamento de tela — o cabeçalho do
-# fluxo unidirecional, versionado pelo primeiro byte como todo frame de
-# controle. Ele é o passo 3 da ordem de construção; este crate é o passo 1.
-# Declarar a dependência antes de haver o que importar seria uma linha que
-# ninguém consegue explicar.
+# **A aresta para `seele-proto` existe pelos degraus**: as três resoluções, as
+# quatro cadências, o teto da prova e o `medidas_para` moram em
+# `seele_proto::degraus`, o único lugar que este crate e o `seele-web` (o
+# `wasm`, que não pode ver este) enxergam. Antes o `seele-web` tinha cópias, e
+# a conformidade as prendia a estes.
 [dependencies]
+seele-proto = { path = "../seele-proto" }
 # A escolha do §2 da spec, e a árvore de execução dela é uma linha só: ele
 # mesmo. Não compila C — gera as bindings com `bindgen` e faz `dlopen` do módulo
 # do Cisco em tempo de execução, que é o que mantém a patente respondida em vez

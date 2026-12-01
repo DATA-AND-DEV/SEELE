@@ -18,8 +18,9 @@
  * português, porque é o mesmo produto.
  */
 const MOTIVOS = {
-  PreparacaoExpirada: "O NAVEGADOR NÃO CONCLUIU A PREPARAÇÃO. TENTE DE NOVO NESTA PÁGINA.",
-  ArmazenamentoIndisponivel: "O NAVEGADOR NÃO GUARDOU A IDENTIDADE. MANTENHA ESTA PÁGINA ABERTA E TENTE DE NOVO.",
+  PreparacaoExpirada: "A ENTRADA DEMOROU DEMAIS E PAROU.\nTente de novo, nesta mesma página.",
+  ArmazenamentoIndisponivel:
+    "O NAVEGADOR NÃO CONSEGUIU GUARDAR A SUA IDENTIDADE.\nDeixe esta página aberta e tente de novo.",
   // **A frase diz o que fazer, e passou a dizer na v0.11.0.**
   //
   // Ela era só «VERSÃO INCOMPATÍVEL COM ESTE SERVIDOR» — verdadeira, e sem
@@ -32,22 +33,37 @@ const MOTIVOS = {
   // como `Incompatible`. Uma frase que mandasse *você* atualizar estaria errada
   // metade das vezes, e erraria justamente com quem já está atualizado.
   Incompatible:
-    "VERSÃO INCOMPATÍVEL COM ESTE SERVIDOR.\n" +
-    "Um dos dois lados está desatualizado — atualize o SEELE nas duas máquinas e tente de novo.",
-  CredentialRejected: "CREDENCIAL RECUSADA",
+    "ESTA VERSÃO DO SEELE NÃO CONVERSA COM A DO SERVIDOR.\n" +
+    "Um dos dois está desatualizado: atualize o SEELE aqui e peça ao dono do servidor que atualize o dele.",
+  // Era «CREDENCIAL RECUSADA», palavra de quem fez o protocolo. O servidor
+  // recusa igual a senha errada, a que faltou e o convite gasto (spec 08): a
+  // frase diz o que ele pede, sem afirmar qual dos dois faltou.
+  CredentialRejected:
+    "O SERVIDOR NÃO ACEITOU A SUA ENTRADA.\n" +
+    "A senha faltou ou está errada, ou o link já foi usado. Peça ao dono do servidor a senha ou um link novo.",
   // **Esta é o servidor dizendo que desistiu de esperar por nós.** Ela chega
   // pelo fio, num `Disconnecting`, então o outro lado recebeu o que mandamos e
   // decidiu parar — o oposto do `SemResposta` da tabela de baixo, onde nada
   // chegou a lugar nenhum. As duas diziam a mesma frase, e ela descrevia só uma.
-  HandshakeTimeout: "O SERVIDOR DESISTIU DE ESPERAR O NOSSO APERTO DE MÃO",
-  Kicked: "DESCONECTADO POR UM OPERADOR",
-  Banned: "ACESSO BARRADO POR UM OPERADOR",
-  ServerFull: "SERVIDOR LOTADO",
-  ScheduledMaintenance: "MANUTENÇÃO PROGRAMADA",
-  ServerShuttingDown: "O SERVIDOR ESTÁ ENCERRANDO",
-  Timeout: "ENLACE PERDIDO",
-  ProtocolViolation: "PROTOCOLO VIOLADO",
-  RateLimited: "LIMITE DE MENSAGENS EXCEDIDO",
+  HandshakeTimeout:
+    "O SERVIDOR RECEBEU A SUA ENTRADA E DESISTIU DE ESPERAR QUE ELA TERMINASSE.\n" +
+    "Tente de novo; se repetir, avise o dono do servidor.",
+  // Expulsar não barra a volta («A pessoa pode voltar em seguida», nos cargos);
+  // banir barra.
+  Kicked: "VOCÊ FOI EXPULSO DO SERVIDOR POR QUEM MODERA.\nVocê pode entrar de novo.",
+  Banned:
+    "VOCÊ FOI BANIDO DESTE SERVIDOR.\n" +
+    "Não adianta tentar de novo: só quem modera o servidor pode desfazer o banimento.",
+  ServerFull: "O SERVIDOR ESTÁ CHEIO.\nTente de novo mais tarde.",
+  ScheduledMaintenance: "O SERVIDOR ESTÁ EM MANUTENÇÃO.\nVolte mais tarde.",
+  ServerShuttingDown: "O SERVIDOR ESTÁ SENDO DESLIGADO.\nTente entrar de novo mais tarde.",
+  Timeout: "A CONEXÃO COM O SERVIDOR CAIU E NÃO VOLTOU.\nConfira a sua internet e entre de novo.",
+  ProtocolViolation:
+    "O SEELE E O SERVIDOR NÃO SE ENTENDERAM, E A CONEXÃO FOI ENCERRADA.\n" +
+    "Atualize o SEELE e entre de novo; se repetir, avise o dono do servidor.",
+  RateLimited:
+    "VOCÊ MANDOU COISAS DEMAIS EM POUCO TEMPO, E O SERVIDOR CORTOU A CONEXÃO.\n" +
+    "Espere um pouco e entre de novo.",
 
   // Faltava, e a falta era silenciosa: a ponte manda `FellBehind` desde que a
   // pendência #1 foi fechada, e a tela de fim não tinha frase para ele — o
@@ -58,7 +74,7 @@ const MOTIVOS = {
   // quer saber se perdeu alguma coisa. Perdeu, e voltar é o que a traz de volta
   // — «repõe o que faltou» diz as duas coisas numa frase só.
   FellBehind:
-    "ESTE ENLACE FICOU PARA TRÁS DO SERVIDOR.",
+    "A SUA CONEXÃO NÃO ACOMPANHOU O SERVIDOR E CAIU.\nEntre de novo: o que você perdeu volta.",
 
   // ---- a portaria do ADR 0030 ----
   //
@@ -74,13 +90,13 @@ const MOTIVOS = {
   // mesmo instante, e o que ficou de pé é o pedido, do outro lado. Uma frase
   // que dissesse «aguarde» descreveria uma barra girando que não existe.
   AdmissionPending:
-    "AGUARDANDO APROVAÇÃO DE QUEM HOSPEDA.\n" +
+    "AGUARDANDO APROVAÇÃO DO DONO DO SERVIDOR.\n" +
     "Seu pedido está guardado no servidor.",
   // «Não foi a senha nem o convite» fica porque muda o que a pessoa faz: sem
   // ela, a primeira reação é conferir os dois, e não há nada errado com eles.
   AdmissionDenied:
-    "QUEM HOSPEDA RECUSOU A SUA ENTRADA.\n" +
-    "Não foi a senha nem o convite: fale com quem hospeda por outro canal.",
+    "O DONO DO SERVIDOR RECUSOU A SUA ENTRADA.\n" +
+    "Não foi a senha nem o convite: fale com ele por outro canal.",
 
   // A única recusa desta lista que a pessoa conserta sozinha, e a que mais
   // custou até ganhar frase própria: ela vestia CREDENCIAL RECUSADA, e o
@@ -114,7 +130,7 @@ const MOTIVOS = {
   // está no log da máquina dele.
   ModsIndisponiveis:
     "ESTE SERVIDOR EXIGE MODS QUE ELE NÃO CONSEGUE DESCREVER.\n" +
-    "Não é a sua entrada: avise quem hospeda.",
+    "Não é a sua entrada: avise o dono do servidor.",
   // A sala pessoal (spec de 23/09, «Erros e frases»), **sem o nome**. Na hora
   // de ligar, quem escreve é `fraseDaLigacao`, com o nome de quem foi chamado
   // («ALICE NÃO ATENDEU»); estas ficam para onde o nome não chega: a tela de fim
@@ -152,12 +168,12 @@ const MOTIVOS = {
   // atravessam a ponte aqui (o motivo do fim é um nome só), e ficam no
   // `seele.log`, na linha da volta recusada.
   ServidorTrocouNaVolta:
-    "QUEM ATENDEU NA VOLTA NÃO É O SERVIDOR DESTA SESSÃO.\n" +
-    "O convite, a senha e o apelido não chegaram a ele. " +
-    "Confirme com quem hospeda, por outro canal, antes de entrar de novo.",
+    "QUEM ATENDEU NA VOLTA NÃO É O MESMO SERVIDOR.\n" +
+    "Pode ser alguém no lugar dele; senha e apelido não chegaram a ele. " +
+    "Não volte sem confirmar com o dono do servidor por outro meio.",
   ChaveMudouNaVolta:
-    "A CHAVE DO SERVIDOR MUDOU DURANTE A SESSÃO.\n" +
-    "Confirme por outro canal antes de entrar de novo.",
+    "A IDENTIFICAÇÃO DO SERVIDOR MUDOU ENQUANTO VOCÊ ESTAVA NELE.\n" +
+    "Pode ser alguém no lugar dele. Não entre de novo sem confirmar com o dono do servidor por outro meio.",
 
   // ---- o motor deste app que morreu ----
   //
@@ -166,24 +182,32 @@ const MOTIVOS = {
   // a causa na rede nem em quem hospeda. Era silêncio: a tela seguia mostrando
   // uma sessão de pé, muda. O que o pânico disse fica no `seele.log`.
   MotorCaiu:
-    "O SEELE FALHOU POR DENTRO, E ESTA SESSÃO CAIU.\n" +
-    "Não é a sua rede nem o servidor. Entre de novo; o motivo está no seele.log.",
+    "O SEELE TEVE UM DEFEITO, E A CONEXÃO CAIU.\n" +
+    "Não foi a sua internet nem o servidor. Entre de novo; o motivo fica anotado no arquivo seele.log.",
 
-  LinkLost: "ENLACE PERDIDO",
+  LinkLost: "A CONEXÃO COM O SERVIDOR CAIU E NÃO VOLTOU.\nConfira a sua internet e entre de novo.",
 };
 
 const AVISOS = {
   Mentioned: "VOCÊ FOI CHAMADO",
-  SubsystemChanged: "UM SUBSISTEMA MUDOU DE ESTADO",
-  SyncDegraded: "SINAL EM QUEDA",
-  VoiceRoomEntryRefused: "ENTRADA NA SALA DE VOZ RECUSADA",
-  PermissionDenied: "PERMISSÃO NEGADA",
-  VoiceRoomFull: "SALA DE VOZ LOTADA",
-  OperatorNotice: "AVISO DO OPERADOR",
+  // Nenhum servidor de hoje manda este aviso (o protocolo o declara, e nada no
+  // servidor o constrói); a frase fica para um que um dia mande.
+  SubsystemChanged: "UMA PARTE DO SERVIDOR MUDOU DE ESTADO",
+  SyncDegraded: "A CONEXÃO COM O SERVIDOR ESTÁ FRACA. Mensagens e voz podem atrasar.",
+  // O servidor recusa a sala por três motivos e manda o mesmo aviso nos três:
+  // a permissão de entrar em sala, a senha da sala, e a sala que deixou de
+  // existir no caminho. A frase diz os dois que a pessoa pode conferir.
+  VoiceRoomEntryRefused:
+    "NÃO DEU PARA ENTRAR NA SALA DE VOZ. A senha dela pode estar errada, ou você não tem permissão para entrar nela.",
+  PermissionDenied:
+    "VOCÊ NÃO TEM PERMISSÃO PARA ISSO NESTE SERVIDOR. Peça ao dono do servidor ou a quem modera.",
+  VoiceRoomFull: "A SALA DE VOZ ESTÁ CHEIA. Tente de novo quando alguém sair.",
+  OperatorNotice: "AVISO DE QUEM MODERA",
   // O aviso que o servidor manda **antes** de derrubar. É o único da lista que
   // pede uma mudança de comportamento de quem o lê, e por isso ele existe:
   // derrubar sem ter avisado é o que faz o produto parecer quebrado.
-  RateLimited: "VOCÊ ESTÁ FALANDO RÁPIDO DEMAIS PARA O SERVIDOR",
+  RateLimited:
+    "VOCÊ ESTÁ MANDANDO COISAS DEMAIS DE UMA VEZ. Vá mais devagar, ou o servidor corta a sua conexão.",
 
   // Uma transmissão de tela por sala de voz. Chega como aviso a quem tentou
   // começar a segunda, e a frase é a mesma da recusa em `FRASES` sem a segunda
@@ -198,7 +222,8 @@ const AVISOS = {
   // própria conexão, que está boa. Não manda tentar de novo — o que mudaria a
   // resposta é a sala esvaziar, e isso não está na mão de quem lê.
   ScreenShareOverHostUplink:
-    "A TELA PAROU: A SALA CRESCEU ALÉM DA CONEXÃO DE QUEM HOSPEDA O SERVIDOR",
+    "A SUA TELA PAROU: HÁ GENTE DEMAIS ASSISTINDO PARA A INTERNET DO DONO DO SERVIDOR. " +
+    "Com menos gente assistindo, dá para compartilhar de novo.",
 
   // Alguém com a permissão de mover pessoas pôs esta numa sala de voz. Sem a
   // frase, a pessoa se via numa sala sem saber por quê — indistinguível de um
@@ -315,7 +340,7 @@ const CAUSAS_DE_RECUSA = {
   },
   FalhaDoServidor: {
     causa: "O SERVIDOR NÃO CONSEGUIU",
-    fazer: "Tente de novo. Se repetir, quem hospeda acha o motivo no registro do servidor.",
+    fazer: "Tente de novo. Se repetir, o dono do servidor acha o motivo no registro do servidor.",
   },
 };
 
@@ -363,7 +388,7 @@ function fraseDoPedidoRecusado(pedido, causa) {
  */
 const PERMISSAO_DE_MICROFONE = {
   NegadaNaMaquina: {
-    diz: "O MICROFONE ESTÁ BLOQUEADO NESTA MÁQUINA.",
+    diz: "O MICROFONE ESTÁ BLOQUEADO NESTE COMPUTADOR.",
     nota:
       "O bloqueio é de administrador e vale para todas as contas — ligar nos " +
       "seus ajustes não vai pegar. Quem consegue mudar é quem administra este " +
@@ -374,10 +399,10 @@ const PERMISSAO_DE_MICROFONE = {
     nota: "Ligue «acesso ao microfone» na página que o botão abaixo abre.",
   },
   NegadaParaAreaDeTrabalho: {
-    diz: "O WINDOWS BLOQUEIA O MICROFONE PARA APLICATIVOS COMO ESTE.",
+    diz: "O WINDOWS BLOQUEIA O MICROFONE PARA OS APLICATIVOS DE ÁREA DE TRABALHO, COMO O SEELE.",
     nota:
-      "O microfone está ligado, e o interruptor separado dos aplicativos de " +
-      "área de trabalho não — ele fica no fim da mesma página, depois da lista.",
+      "Na página que o botão abaixo abre, role até o fim, depois da lista de " +
+      "aplicativos, e ligue a opção dos aplicativos da área de trabalho.",
   },
   // **Só no navegador**, e não do Rust: a ponte da F4 a devolve quando a
   // Permissions API diz que o navegador negou o microfone a esta página (matriz
@@ -447,7 +472,7 @@ const ABERTURA_DO_AUDIO = {
   nao_abriu_no_prazo: {
     rodape: "SEM ÁUDIO",
     medidor: "— SEM ÁUDIO NESTA SALA",
-    frase: "O ÁUDIO NÃO ABRIU. A conversa por escrito funciona; para tentar a voz, saia da sala e entre de novo.",
+    frase: "O ÁUDIO NÃO ABRIU. O canal de texto continua funcionando; para tentar a voz, saia da sala e entre de novo.",
   },
   // **Ouvindo, sem o microfone** (0.19): a saída abriu e a captura não. A
   // pessoa ouve a sala; a frase diz que ninguém a ouve e o que fazer.
@@ -563,6 +588,45 @@ const ENTRADA_COLADA = {
   CodigoComErro: "ESSE CÓDIGO TEM UM ERRO DE DIGITAÇÃO",
   SeuCodigo: "ESSE É O SEU CÓDIGO",
 };
+
+/**
+ * **Por que um código do servidor, ou um link curto, não abre** (ADR 0069),
+ * dito sem consultar a rede. Quem lê é o Rust (`ler_entrada`, a variante
+ * `CodigoDoServidorComErro`), e o motivo chega pelo nome
+ * (`seele_sessao::entrada::MotivoDoCodigoDoServidor`), com `simbolos` no
+ * `Tamanho` e `caractere` no `Simbolo`. As mesmas frases na página, que lê pelo
+ * `.wasm` com a mesma função.
+ */
+const CODIGO_DO_SERVIDOR_COM_ERRO = Object.freeze({
+  // O link cortado na conversa, que é o caso que motivou o link curto.
+  Tamanho: (simbolos) =>
+    Number.isInteger(simbolos) && simbolos > 20
+      ? `Este código do servidor tem símbolos a mais. Ele tem 20, e este tem ${simbolos}; confira com quem te mandou.`
+      : "Faltam símbolos neste código do servidor. Ele tem 20; confira se veio inteiro.",
+  Simbolo: (caractere) =>
+    caractere
+      ? `O código do servidor não usa o caractere «${caractere}». Confira com quem te mandou.`
+      : "Este código do servidor tem um caractere que não é de código. Confira com quem te mandou.",
+  Verificador: "Este código do servidor tem um símbolo trocado. Confira com quem te mandou.",
+  // Quem recebe não sabe de «link curto»: para ele, é o link que colou (o
+  // `seele://` ou o `https`).
+  DominioDescontinuado: "Este link é de um endereço do SEELE que saiu de uso. Peça um link novo a quem te mandou.",
+  OutraOrigem: "Este link não é do endereço do SEELE. Peça o link de novo a quem te mandou.",
+  ConsultaForaDoFragmento: "Este link chegou partido. Copie-o de novo, inteiro.",
+  TokenInvalido: "O convite deste link chegou alterado. Copie o link de novo, inteiro.",
+  VoiceRoomInvalido: "A sala deste link chegou alterada. Copie o link de novo, inteiro.",
+  Convite: "Este link chegou incompleto ou alterado. Copie-o de novo, inteiro.",
+  // Um código do servidor que fecha, misturado com um endereço (`fp=`, `alt=`,
+  // `enc=` ou a porta): o link foi montado à mão, ou chegou alterado.
+  MisturaComEndereco: "Este link mistura um código do servidor com outro endereço. Peça o link de novo a quem te mandou.",
+});
+
+/** A frase de um `{motivo, simbolos, caractere}` do código do servidor. */
+function fraseDoCodigoDoServidor(erro) {
+  const frase = CODIGO_DO_SERVIDOR_COM_ERRO[erro?.motivo] ?? CODIGO_DO_SERVIDOR_COM_ERRO.Convite;
+  if (typeof frase !== "function") return frase;
+  return erro.motivo === "Tamanho" ? frase(erro.simbolos) : frase(erro.caractere);
+}
 
 const ETAPAS = {
   Parada: "LENDO O CONVITE",
@@ -699,19 +763,21 @@ const PARADAS = {
  */
 const QUEDAS = {
   Codificador:
-    "A TRANSMISSÃO DA SUA TELA CAIU: O CODIFICADOR RECUSOU A IMAGEM.\n" +
+    "O COMPARTILHAMENTO DA SUA TELA PAROU: O SEELE NÃO CONSEGUIU PREPARAR A IMAGEM.\n" +
     "Ninguém está vendo a sua tela. Compartilhe de novo para recomeçar.",
+  // A captura recusou entregar a imagem, ao começar ou ao recomeçar
+  // (`MotivoDeQueda::Captura`): quem a entrega é o sistema.
   Captura:
-    "A TRANSMISSÃO DA SUA TELA CAIU: A CAPTURA PAROU.\n" +
+    "O COMPARTILHAMENTO DA SUA TELA PAROU: O SISTEMA DEIXOU DE ENTREGAR A IMAGEM.\n" +
     "Ninguém está vendo a sua tela. Confira se a janela continua aberta e compartilhe de novo.",
   Fluxo:
-    "A TRANSMISSÃO DA SUA TELA CAIU: A CONEXÃO DELA FECHOU.\n" +
+    "O COMPARTILHAMENTO DA SUA TELA PAROU: A CONEXÃO DELE CAIU.\n" +
     "Ninguém está vendo a sua tela; a voz continua. Compartilhe de novo para recomeçar.",
 };
 
 /** A queda cujo motivo esta janela não conhece: diz o que sabe, e não inventa a causa. */
 const QUEDA_DESCONHECIDA =
-  "A TRANSMISSÃO DA SUA TELA CAIU.\nNinguém está vendo a sua tela. Compartilhe de novo para recomeçar.";
+  "O COMPARTILHAMENTO DA SUA TELA PAROU.\nNinguém está vendo a sua tela. Compartilhe de novo para recomeçar.";
 
 /**
  * A frase de uma transmissão desta pessoa que caiu, pelo que ela mostrava
@@ -886,7 +952,7 @@ const RECUSAS_DE_PACOTE = {
   "poder-repetido":
     "a lista de poderes que ele declara repete um poder; quem publica precisa corrigi-la",
   "poderes-exigem-so-o-app":
-    "ele declara poderes, que abrem conexões na máquina de quem usa, mas não diz que roda só no app; quem publica precisa declarar plataformas como [\"app\"], porque o navegador não tem como",
+    "ele declara poderes, que abrem conexões no computador de quem usa, mas não diz que roda só no app; quem publica precisa declarar plataformas como [\"app\"], porque o navegador não tem como",
   "maquina-fora-do-pacote":
     "a metade de máquina que ele declara aponta para fora da pasta do pacote; quem publica precisa apontar para um arquivo de dentro dela",
   "maquina-sem-poderes":
@@ -896,7 +962,7 @@ const RECUSAS_DE_PACOTE = {
   "poderes-sem-maquina":
     "ele declara poderes, mas não a metade de máquina que os exerceria, e assim a porta nunca abriria; quem publica precisa declarar a metade de máquina ou tirar os poderes",
   "maquina-sem-servidor":
-    "ele declara uma metade de máquina, mas não a metade de servidor que a liga e a oferece a quem hospeda; quem publica precisa declarar a metade de servidor",
+    "ele declara uma metade de máquina, mas não a metade de servidor que a liga e a oferece ao dono do servidor; quem publica precisa declarar a metade de servidor",
   "api-too-old": `ele é de uma API mais velha que a 6, a mais velha que este app roda; procure a versão dele para a API ${APIS_ACEITAS_DITAS_OU}, ou use o Servidor 0.15 pelo launcher, que roda as APIs ${APIS_DO_SERVIDOR_0_15_DITAS}`,
   "malformed-id": "o identificador dele não é «autor/nome»",
   "empty": "ele não declara nem a metade de janela nem a de servidor, e não faria nada",
@@ -944,9 +1010,9 @@ function nomeNaFrase(nome) {
  * quem liga), com o nome de quem foi chamado, ou `null` quando o desfecho não é
  * de uma ligação e a frase de sempre (`fraseDeErro`) serve.
  *
- * A trilha decide uma linha só: «está no ar, mas o caminho não abriu» é quando o
- * ponto de encontro deu onde a sala mora (houve tentativa) e nenhum candidato
- * respondeu.
+ * A trilha decide uma linha só: «parece estar online, mas a conexão direta não
+ * abriu» é quando o ponto de encontro deu onde a sala mora (houve tentativa) e
+ * nenhum candidato respondeu.
  */
 function fraseDaLigacao(erro, nome, trilha) {
   const quem = nomeNaFrase(nome);
@@ -959,8 +1025,8 @@ function fraseDaLigacao(erro, nome, trilha) {
   const localizar = erro?.NaoLocalizou?.motivo;
   if (localizar === "PontoMudo" || localizar === "PontoNaoResolve") {
     return (
-      "O PONTO DE ENCONTRO NÃO RESPONDEU: sem ele, código não funciona; " +
-      "link com endereço continua funcionando"
+      "NÃO DEU PARA LIGAR PELO CÓDIGO: o serviço que acha o código não respondeu. " +
+      "Tente de novo daqui a pouco; links de servidor continuam funcionando"
     );
   }
   if (localizar === "NinguemMora") {
@@ -977,31 +1043,47 @@ function fraseDaLigacao(erro, nome, trilha) {
   }
   // O ponto achou a sala, e ela não respondeu ao chamado dele a tempo.
   if (localizar === "AnfitriaoCalado" || localizar === "SoAEscuta") {
-    return `${quem} ESTÁ NO AR, MAS NÃO RESPONDEU AO PONTO DE ENCONTRO: tente de novo em alguns segundos`;
+    return `${quem} PARECE ESTAR ONLINE, MAS NÃO ATENDEU A TEMPO: tente de novo em alguns segundos`;
   }
   if (localizar === "PontoRecusou") {
-    return "O PONTO DE ENCONTRO RECUSOU A CHAMADA POR EXCESSO: espere um pouco e ligue de novo";
+    return "MUITAS TENTATIVAS DE LIGAÇÃO EM POUCO TEMPO: espere um pouco e ligue de novo";
   }
+  // Desligado por `$SEELE_ENCONTRO`, e não por um ajuste da tela: não há
+  // botão para religar, e a frase não promete um.
   if (localizar === "SemPonto") {
-    return "O PONTO DE ENCONTRO ESTÁ DESLIGADO NESTE COMPUTADOR: sem ele, código não funciona";
+    return "LIGAR PELO CÓDIGO ESTÁ DESLIGADO NESTE COMPUTADOR: links de servidor continuam funcionando";
   }
   // Só na página (ADR 0068): o ponto achou a sala e não disse com que
   // certificado ela atende, e sem isso o navegador não fecha a conexão segura.
   if (localizar === "SemImpressao") {
     return (
-      `${quem} ESTÁ NO AR, MAS ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO: ` +
-      "o SEELE do outro lado, ou o ponto de encontro, é de uma versão anterior. " +
+      `${quem} ESTÁ ONLINE, MAS ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO: ` +
+      "o SEELE do outro lado, ou o serviço de encontro, é de uma versão anterior. " +
       "Peça para a pessoa atualizar o SEELE, ou ligue pelo app"
     );
   }
-  if (erro?.CodigoNaoBate) return "QUEM ATENDEU NÃO É O DONO DESTE CÓDIGO. Nada foi enviado.";
-  if (erro?.SePassouPorCodigo) return `ALGUÉM TENTOU SE PASSAR POR ${quem}`;
-  if (erro?.OutraLinha) return `${quem} USA UMA VERSÃO QUE NÃO CONVERSA COM A SUA`;
+  if (erro?.CodigoNaoBate) {
+    return (
+      "QUEM ATENDEU NÃO É QUEM TEM ESSE CÓDIGO. Nada foi enviado, e a ligação foi cortada. " +
+      "Confirme o código com a pessoa por outro meio."
+    );
+  }
+  if (erro?.SePassouPorCodigo) {
+    return `ALGUÉM TENTOU SE PASSAR POR ${quem}, e a ligação foi cortada. Confirme com a pessoa por outro meio antes de ligar de novo.`;
+  }
+  if (erro?.OutraLinha) {
+    return `${quem} USA UMA VERSÃO DO SEELE QUE NÃO CONVERSA COM A SUA. Peça para a pessoa atualizar o SEELE, ou atualize o seu.`;
+  }
   const semCaminho = erro === "Unreachable" || erro === "SemResposta" || erro === "HandshakeTimeout";
   const tentou =
     Array.isArray(trilha) &&
     trilha.some((passo) => passo?.etapa && typeof passo.etapa === "object" && passo.etapa.Tentando);
-  if (semCaminho && tentou) return `${quem} ESTÁ NO AR, MAS O CAMINHO NÃO ABRIU`;
+  if (semCaminho && tentou) {
+    return (
+      `NÃO DEU PARA CONECTAR COM ${quem}: a pessoa parece estar online, mas a conexão direta ` +
+      "entre as duas internets não abriu. Tentem por outra rede (ex.: dados do celular)."
+    );
+  }
   return null;
 }
 
@@ -1029,16 +1111,38 @@ function fraseDeErro(erro, apelido, deOnde) {
   if (erro === "SemResposta") {
     const ambiente = ambienteDasInstrucoes();
     const orientacao = {
-      web: "Confira o endereço de quem hospeda e as permissões de rede deste navegador.",
-      macos: "Confira o endereço e a porta UDP de quem hospeda, e a permissão de rede local do SEELE em Ajustes do Sistema.",
-      windows: "Confira o endereço e a porta UDP de quem hospeda, e se o Firewall do Windows permite a conexão do SEELE.",
+      web: "Confira o link e as permissões de rede deste navegador; o dono do servidor confere se ele está ligado.",
+      macos:
+        "Ligue a permissão de rede local do SEELE em Ajustes do Sistema › Privacidade e Segurança; " +
+        "o dono do servidor confere se ele está ligado e a porta UDP dele.",
+      windows:
+        "Confira se o Firewall do Windows deixa o SEELE se conectar; " +
+        "o dono do servidor confere se ele está ligado e a porta UDP dele.",
     };
-    return orientacao[ambiente] ? "OS PACOTES SAÍRAM E NADA VOLTOU\n" + orientacao[ambiente] : FRASES.SemResposta;
+    return orientacao[ambiente] ? "O SERVIDOR NÃO RESPONDEU.\n" + orientacao[ambiente] : FRASES.SemResposta;
   }
   if (erro === "ScreenShareUnavailable" && ambienteDasInstrucoes() === "web") {
-    return "NÃO FOI POSSÍVEL COMPARTILHAR A TELA.\nTente selecionar a tela novamente e confira a permissão de captura deste navegador.";
+    return "NÃO DEU PARA COMPARTILHAR A TELA.\nEscolha de novo a tela ou janela, e confira se este navegador tem permissão para gravar a tela.";
   }
-  if (typeof erro === "string") return FRASES[erro] ?? erro;
+  // Um nome que este arquivo não conhece (`SomeNewVariant`) vai à
+  // `desconhecida`, que diz a frase para gente e põe o nome cru depois dela,
+  // para quem relata. Um texto com espaço já é frase (a ponte do navegador
+  // rejeita com algumas), e passa como veio.
+  if (typeof erro === "string") {
+    // **O código do servidor que não abre** (ADR 0069), pelo `analisar_convite`
+    // do app: `CodigoDoServidorTamanho:19`, com o detalhe depois de `:`. A
+    // frase é a do motivo inteiro, a mesma do `ler_entrada`.
+    const doCodigo = /^CodigoDoServidor([A-Za-z]+)(?::(.+))?$/.exec(erro);
+    if (doCodigo) {
+      const [, motivo, detalhe] = doCodigo;
+      return fraseDoCodigoDoServidor({
+        motivo,
+        simbolos: motivo === "Tamanho" && detalhe ? Number(detalhe) : null,
+        caractere: motivo === "Simbolo" ? (detalhe ?? null) : null,
+      });
+    }
+    return FRASES[erro] ?? (/^[\w:.-]+$/.test(erro) ? desconhecida(erro) : erro);
+  }
   if (erro && typeof erro === "object") {
     // **A resposta de outra sessão** (E3 da 0.17; `invoke`, em `base.js`): o
     // pedido foi feito noutro servidor, e a resposta chegou depois de a janela
@@ -1075,7 +1179,7 @@ function fraseDeErro(erro, apelido, deOnde) {
         "nao-esta-aqui": "Este pacote já não estava no cache.",
         "nao-apaguei": "O disco não deixou apagar este pacote, e o motivo está no seele.log. Feche o que usa o MOD e tente de novo.",
         "hash-torto": "Este pedido não nomeia um pacote do cache, e nada foi apagado.",
-      }[motivo] ?? motivo;
+      }[motivo] ?? `Não deu certo, e o SEELE não sabe dizer por quê (${motivo}).`;
     }
     // **Um MOD ligado que este app não roda** (o corte da API 6; tarefa 13 do
     // plano da F3, Step 5b): o servidor não sobe calado. Cada MOD com o nome e
@@ -1094,7 +1198,7 @@ function fraseDeErro(erro, apelido, deOnde) {
       const ditos = mods.map(([id, api]) => (MODS_INCORPORADOS_AO_PRODUTO.has(id)
         ? FRASES_ANTES_DE_HOSPEDAR.modIncorporado(id, MODS_INCORPORADOS_AO_PRODUTO.get(id))
         : !api
-        ? `${id}: o pacote deste MOD não está nesta máquina — baixe-o de novo, ou desligue o MOD.`
+        ? `${id}: o pacote deste MOD não está neste computador — baixe-o de novo, ou desligue o MOD.`
         : APIS_DO_SERVIDOR_0_15.includes(api)
           ? `${id}: feito para a API ${api}, que roda no Servidor 0.15.`
           : `${id}: feito para a API ${api}, que nenhum servidor de hoje roda.`));
@@ -1119,7 +1223,7 @@ function fraseDeErro(erro, apelido, deOnde) {
       const porque = {
         "conteudo-de-outro-mod": "o pacote baixado é de outro MOD",
         "conteudo-nao-bate": "o conteúdo do pacote não é o que o catálogo publicou",
-      }[motivo] ?? RECUSAS_DE_PACOTE[motivo] ?? motivo;
+      }[motivo] ?? RECUSAS_DE_PACOTE[motivo] ?? `motivo desconhecido (${motivo})`;
       return `A VERSÃO NOVA DESTE MOD NÃO SERVE: ${porque}.\nO MOD continua como estava.`;
     }
     // **A portaria de outra hospedagem** (E7): o ato foi aberto para um
@@ -1179,11 +1283,11 @@ function fraseDeErro(erro, apelido, deOnde) {
     // O portão da conversão do `hospedar` (E2 da 0.17): nada subiu e nada foi
     // convertido. A tela ANTES DE HOSPEDAR mostra os dois com a ação.
     if (erro.DadosNaoVerificados) {
-      return `${FRASES_ANTES_DE_HOSPEDAR.dadosNaoVerificados}\nNada subiu e nada foi convertido.`;
+      return `${FRASES_ANTES_DE_HOSPEDAR.dadosNaoVerificados}\nNada ligou e nada foi alterado.`;
     }
     if (erro.CopiaDeSeguranca) {
       const etapa = erro.CopiaDeSeguranca.falha?.etapa;
-      return `A CÓPIA DE SEGURANÇA NÃO FICOU PRONTA.\n${FRASES_ANTES_DE_HOSPEDAR.copiaParou[etapa] ?? FRASES_ANTES_DE_HOSPEDAR.copiaParouSemEtapa}`;
+      return `NÃO DEU PARA FAZER A CÓPIA DE SEGURANÇA.\n${FRASES_ANTES_DE_HOSPEDAR.copiaParou[etapa] ?? FRASES_ANTES_DE_HOSPEDAR.copiaParouSemEtapa}`;
     }
     if (erro.EstaVersaoRevogada) {
       const { defeito, corrigida_em: corrigida } = erro.EstaVersaoRevogada;
@@ -1215,12 +1319,15 @@ function fraseDeErro(erro, apelido, deOnde) {
       const frase = FRASES_DO_TRANSPORTE.falha[erro.FalhaDoEnlace.motivo];
       if (typeof frase === "string") return frase;
     }
+    // O alarme do ADR 0003, em palavras de quem usa: o texto para gente
+    // primeiro, e os dois códigos depois, para quem compara.
     if (erro.PinChanged) {
       return (
-        "A CHAVE DO SERVIDOR MUDOU.\n" +
-        `fixada:   ${erro.PinChanged.pinned}\n` +
-        `ofertada: ${erro.PinChanged.offered}\n` +
-        "Confirme por outro canal antes de continuar."
+        "A IDENTIFICAÇÃO DESTE SERVIDOR NÃO É A DE ANTES.\n" +
+        "Pode ser que o dono do servidor o tenha reinstalado, ou que alguém esteja no lugar dele. " +
+        "Não entre antes de confirmar com o dono do servidor, por outro meio.\n" +
+        `código guardado: ${erro.PinChanged.pinned}\n` +
+        `código recebido: ${erro.PinChanged.offered}`
       );
     }
     // **O apelido gravado que o `Hello` não leva** (pendência 58, item 55;
@@ -1231,8 +1338,8 @@ function fraseDeErro(erro, apelido, deOnde) {
     if (erro.ApelidoGrandeDemais) {
       const teto = erro.ApelidoGrandeDemais.limite_bytes;
       return (
-        `SEU APELIDO PASSA DE ${teto} BYTES.\n` +
-        "Abra o PERFIL, encurte o apelido e entre de novo: uma letra acentuada ocupa dois bytes, e um ideograma, três."
+        "SEU APELIDO É LONGO DEMAIS PARA ESTE SERVIDOR.\n" +
+        `Abra o PERFIL, encurte o apelido e entre de novo: cabem ${teto} letras sem acento; acento e emoji ocupam mais.`
       );
     }
     // A impressão prometia uma chave e quem atendeu ofertou outra. Não é
@@ -1274,22 +1381,22 @@ function fraseDeErro(erro, apelido, deOnde) {
     // servidor dela. Por isso ele diz quando colar o link. Sem `deOnde`, a
     // frase é a do link.
     if (erro.InviteMismatch) {
-      const comparacao =
-        `esperada: ${erro.InviteMismatch.expected}\n` +
-        `ofertada: ${erro.InviteMismatch.offered}\n`;
+      const recebido = `código recebido: ${erro.InviteMismatch.offered}`;
       if (deOnde?.origem === "Lista") {
         return (
-          "ESTE NÃO É O SERVIDOR QUE A LISTA GUARDOU.\n" +
-          comparacao +
-          "O convite, a senha e o apelido não chegaram a ele.\n" +
-          "Se a chave do servidor mudou, ou a lista guardou a errada, cole de novo o link dele; ou remova-o da lista."
+          "O SERVIDOR QUE ATENDEU NÃO É O QUE VOCÊ SALVOU NA LISTA.\n" +
+          "O link, a senha e o apelido não chegaram a ele. " +
+          "Se a identificação do servidor mudou, ou a lista guardou a errada, peça o link ao dono do servidor e cole de novo; ou remova o servidor da lista.\n" +
+          `código na lista: ${erro.InviteMismatch.expected}\n` +
+          recebido
         );
       }
       return (
-        "ESTE NÃO É O SERVIDOR DO CONVITE.\n" +
-        comparacao +
-        "O convite, a senha e o apelido não chegaram a ele.\n" +
-        "Confirme o link com quem o mandou."
+        "ESTE NÃO É O SERVIDOR DO LINK QUE VOCÊ USOU.\n" +
+        "Pode ser alguém se passando por ele, ou o link estar errado. O link, a senha e o apelido não chegaram a ele. " +
+        "Peça o link de novo a quem o mandou, por outro meio.\n" +
+        `código no link: ${erro.InviteMismatch.expected}\n` +
+        recebido
       );
     }
     // **O servidor fala uma versão que este app não fala** (P8 do plano F1b;
@@ -1354,7 +1461,7 @@ function fraseDeErro(erro, apelido, deOnde) {
           );
           if (mod.no_servidor) {
             linhas.push(
-              "  roda na máquina de quem hospeda: rede de saída, relógio e registro",
+              "  roda no computador do dono do servidor: rede de saída, relógio e registro",
             );
           }
           if (mod.tema) {
@@ -1382,7 +1489,7 @@ function fraseDeErro(erro, apelido, deOnde) {
       // já foi apagada, e «desta pasta» apontaria para lugar nenhum.
       if (dentro.ManifestoRecusado) {
         return (
-          `ESTE SEELE RECUSOU O «mod.json» DESTE MOD: ${RECUSAS_DE_PACOTE[dentro.ManifestoRecusado] ?? dentro.ManifestoRecusado}.\n` +
+          `ESTE SEELE RECUSOU O «mod.json» DESTE MOD: ${RECUSAS_DE_PACOTE[dentro.ManifestoRecusado] ?? `motivo desconhecido (${dentro.ManifestoRecusado})`}.\n` +
           "Nada foi instalado."
         );
       }
@@ -1436,7 +1543,7 @@ function fraseDeErro(erro, apelido, deOnde) {
         : "\nAinda não há versão corrigida.";
       return (
         "ESTA VERSÃO FOI RETIRADA DE CIRCULAÇÃO.\n" +
-        `Motivo: ${MOTIVOS_DE_REVOGACAO[erro.Revogada.motivo] ?? erro.Revogada.motivo}` +
+        `Motivo: ${MOTIVOS_DE_REVOGACAO[erro.Revogada.motivo] ?? `não informado nesta versão (${erro.Revogada.motivo})`}` +
         conserto
       );
     }
@@ -1459,7 +1566,7 @@ function fraseDeErro(erro, apelido, deOnde) {
     }
     if (erro.ManifestoRecusado) {
       return (
-        `ESTE SEELE RECUSOU O «mod.json» DESTA PASTA: ${RECUSAS_DE_PACOTE[erro.ManifestoRecusado] ?? erro.ManifestoRecusado}.\n` +
+        `ESTE SEELE RECUSOU O «mod.json» DESTA PASTA: ${RECUSAS_DE_PACOTE[erro.ManifestoRecusado] ?? `motivo desconhecido (${erro.ManifestoRecusado})`}.\n` +
         "Nada foi instalado."
       );
     }
@@ -1497,7 +1604,7 @@ function fraseDeErro(erro, apelido, deOnde) {
           "Não é o convite nem a senha: escolha outro apelido e entre de novo."
         );
       }
-      return MOTIVOS[erro.Refused.reason] ?? "SESSÃO RECUSADA";
+      return MOTIVOS[erro.Refused.reason] ?? "O SERVIDOR RECUSOU A ENTRADA E NÃO DISSE POR QUÊ.\nTente de novo; se repetir, fale com o dono do servidor.";
     }
   }
   // **O que a página do navegador não faz**, com a frase que a ponte já manda
@@ -1547,7 +1654,7 @@ function desconhecida(erro) {
   // Sem a palavra «linha» aqui: neste produto ela é o canal de texto, e o
   // guarda do ADR 0033 reprova o uso coloquial — com razão, porque quem lê
   // aprendeu o outro sentido na tela ao lado.
-  return `ALGO FALHOU E ESTE APP NÃO SABE EXPLICAR O QUÊ.\nSe for relatar, copie o texto abaixo:\n${detalhe}`;
+  return `ALGO DEU ERRADO, E O SEELE NÃO SABE DIZER O QUÊ.\nTente de novo. Se repetir e for relatar, copie o texto abaixo:\n${detalhe}`;
 }
 
 /**
@@ -1570,10 +1677,12 @@ function fraseDoTeto(teto, bytes) {
  * nenhuma mensagem para gente é escrita em Rust.
  */
 const FRASES = {
-    NotConnected: "SEM CONEXÃO",
-    AlreadyConnected: "JÁ HÁ UMA SESSÃO ABERTA",
-    UnresolvableHost: "NÃO CONSEGUI RESOLVER ESSE ENDEREÇO",
-    Unreachable: "NADA RESPONDEU NESSE ENDEREÇO",
+    NotConnected: "VOCÊ NÃO ESTÁ CONECTADO AGORA.",
+    AlreadyConnected: "VOCÊ JÁ ESTÁ CONECTADO.",
+    UnresolvableHost: "ESTE ENDEREÇO NÃO EXISTE OU ESTÁ ESCRITO ERRADO.\nConfira o link ou o endereço que você recebeu.",
+    Unreachable:
+        "O SERVIDOR NÃO RESPONDEU.\n" +
+        "Ele pode estar desligado, ou o endereço está errado. Confira o link; se continuar, fale com o dono do servidor.",
     // **Duas frases onde havia uma.**
     //
     // As duas falhas usavam esta, e ela descreve bem só a primeira: um servidor
@@ -1587,15 +1696,17 @@ const FRASES = {
     // Windows, quem hospeda precisa da regra de firewall, e ela nasce
     // desmarcada no instalador.
     HandshakeTimeout:
-        "O SERVIDOR RECEBEU E NÃO RESPONDEU A TEMPO\n" +
-        "Ele está no ar e demorou. Tente de novo.",
+        "O SERVIDOR RECEBEU O PEDIDO, MAS DEMOROU DEMAIS PARA RESPONDER.\n" +
+        "Tente de novo; se repetir, avise o dono do servidor.",
     // **Dois sistemas numa frase só**, pela mesma razão que a recusa de gravar
     // tela nomeia os dois: eles negam coisas diferentes, e quem lê está num
     // deles. Antes esta linha nomeava só o firewall de quem hospeda, e mandava
     // consertar a máquina certa metade das vezes — no macOS o silêncio no
     // caminho da LAN é desta máquina, que recusa calada o que sai daqui para a
     // própria casa até alguém dizer que sim nos Ajustes.
-    SemResposta: "OS PACOTES SAÍRAM E NADA VOLTOU\nConfira o endereço, a porta UDP de quem hospeda e as permissões de rede.",
+    SemResposta:
+        "O SERVIDOR NÃO RESPONDEU.\n" +
+        "Confira o link e as permissões de rede; o dono do servidor confere se ele está ligado e a porta UDP dele.",
 
     // **O impostor que repete o certificado do servidor**, e que chegava aqui
     // como versão incompatível: a frase mandava atualizar o SEELE nas duas
@@ -1607,14 +1718,18 @@ const FRASES = {
     // foi ela quem cancelou; a frase existe para nunca sair o nome cru.
     Cancelada: "VOCÊ CANCELOU A LIGAÇÃO",
     ChaveNaoProvada:
-        "QUEM ATENDEU NÃO PROVOU SER ESTE SERVIDOR.\n" +
-        "Ele mostrou o certificado do servidor sem a chave que o assina. " +
-        "O convite, a senha e o apelido não chegaram a ele.",
-    IdentityUnavailable: "NÃO CONSEGUI LER OU GRAVAR A IDENTIDADE EM DISCO",
-    NoAudioDevice: "SEM DISPOSITIVO DE ÁUDIO",
+        "QUEM ATENDEU NÃO CONSEGUIU PROVAR QUE É O SERVIDOR.\n" +
+        "Pode ser alguém se passando por ele, e sua senha não chegou a ele. " +
+        "Confirme o link com o dono do servidor por outro meio.",
+    IdentityUnavailable:
+        "O SEELE NÃO CONSEGUIU LER NEM GRAVAR A SUA IDENTIDADE NESTE COMPUTADOR.\n" +
+        "Tente de novo; se repetir, o motivo fica anotado no arquivo seele.log.",
+    NoAudioDevice:
+        "O SEELE NÃO ACHOU MICROFONE OU SAÍDA DE SOM QUE FUNCIONE.\n" +
+        "Ligue um fone ou uma caixa de som e tente de novo.",
     UnknownPerson: "NÃO CONHEÇO ESSA PESSOA",
     UnknownChannel: "NÃO CONHEÇO ESSE CANAL",
-    LinkLost: "ENLACE PERDIDO",
+    LinkLost: "A CONEXÃO COM O SERVIDOR CAIU.\nConfira a sua internet e tente de novo.",
     UnknownMessage: "NÃO CONHEÇO ESSA MENSAGEM",
     MensagemVazia: "A MENSAGEM FICOU VAZIA\nEscreva alguma coisa, ou apague a mensagem.",
     // As duas falhas com campo da mesa de texto da 1.0 (`fraseDeErro` as lê
@@ -1624,7 +1739,7 @@ const FRASES = {
     MensagemGrandeDemais: "A MENSAGEM FICOU LONGA DEMAIS\nCorte o texto e salve de novo.",
     ServidorAntigo:
         "ESTE SERVIDOR É DE ANTES DA 1.0 E AINDA NÃO FAZ ISSO\n" +
-        "Editar mensagem e desbanir chegam quando quem hospeda atualizar o SEELE.",
+        "Editar mensagem e desbanir chegam quando o dono do servidor atualizar o SEELE.",
 
     // **As falhas que chegavam à tela com o nome cru** (revisão de 09/11/2026):
     // variantes unitárias de `ConnectionError` sem entrada aqui. O guarda
@@ -1635,19 +1750,18 @@ const FRASES = {
     // insistir, porque insistir não muda um NAT, e diz as duas coisas que
     // mudam: outra rede deste lado, ou a porta aberta do lado de quem hospeda.
     NatNaoAbriu:
-        "O CAMINHO DIRETO ATÉ QUEM HOSPEDA NÃO ABRIU\n" +
-        "As duas redes não deixaram a conexão passar. " +
-        "Tente por outra rede, ou peça a quem hospeda que abra a porta UDP no roteador.",
+        "UMA DAS INTERNETS BLOQUEOU A CONEXÃO DIRETA COM O SERVIDOR.\n" +
+        "Tente por outra rede (ex.: dados do celular), ou peça ao dono do servidor para liberar a porta UDP no roteador.",
     LinhaLegada:
         "ESTE É UM SERVIDOR 1.0\n" +
         "Esta versão não conversa com ele. Abra o Servidor 1.0 pelo launcher para entrar.",
     // Diferentes de `NoAudioDevice`: a máquina tem dispositivo, o que sumiu foi
     // o escolhido, e há uma lista para escolher de novo.
     CaptureDeviceGone:
-        "O MICROFONE ESCOLHIDO NÃO ESTÁ MAIS NESTA MÁQUINA\n" +
+        "O MICROFONE ESCOLHIDO NÃO ESTÁ MAIS NESTE COMPUTADOR\n" +
         "Escolha outro em Configurações.",
     PlaybackDeviceGone:
-        "A SAÍDA DE ÁUDIO ESCOLHIDA NÃO ESTÁ MAIS NESTA MÁQUINA\n" +
+        "A SAÍDA DE ÁUDIO ESCOLHIDA NÃO ESTÁ MAIS NESTE COMPUTADOR\n" +
         "Escolha outra em Configurações.",
     // A mesma frase de `fraseDeIcone` (tela-server.js), para os caminhos que
     // não passam por ela.
@@ -1676,7 +1790,9 @@ const FRASES = {
       "Parte da imagem ficou para trás; ela se refaz sozinha no quadro seguinte.",
     CameraBadSize: "ESTA CÂMERA ENTREGA UMA IMAGEM QUE O SEELE NÃO TRANSMITE.\nEscolha outra câmera no sistema e ligue de novo.",
 
-    ScreenShareUnavailable: "NÃO FOI POSSÍVEL COMPARTILHAR A TELA.\nConfira a permissão de captura do SEELE e escolha novamente uma tela ou janela disponível.",
+    ScreenShareUnavailable:
+      "NÃO DEU PARA COMPARTILHAR A TELA.\n" +
+      "Confira se o SEELE tem permissão para gravar a tela, nos ajustes do sistema, e escolha de novo a tela ou janela.",
 
     // As saídas de quem teve a gravação de tela negada pelo macOS
     // (`gravacao_de_tela.rs`, `FalhaNaGravacaoDeTela`). Cada uma diz o caminho
@@ -1696,9 +1812,8 @@ const FRASES = {
     // resolve às vezes, e por isso é a única que manda tentar — e, quando não
     // resolver, a frase já diz onde olhar em vez de deixar a pessoa procurando.
     ScreenModuleRefused:
-      "O MÓDULO DE VÍDEO NÃO INSTALOU.\n" +
-      "Ou o download veio quebrado, ou a pasta de configuração não aceitou o arquivo. " +
-      "Tente de novo; se insistir, é a pasta.",
+      "O COMPONENTE DE VÍDEO NÃO FOI INSTALADO.\n" +
+      "Tente de novo; se repetir, confira se há espaço no disco e se o SEELE pode gravar na pasta de dados dele.",
 
     // Separada da de cima porque elas mandam a pessoa fazer coisas diferentes,
     // e enquanto foram uma só quem lia parava de tentar: a de cima diz que o
@@ -1709,15 +1824,20 @@ const FRASES = {
     // tamanho porque um megabyte é uma decisão fácil de tomar, e «baixar algo
     // da internet» sem número é uma difícil.
     ScreenModuleMissing:
-      "FALTA O MÓDULO DE VÍDEO.\n" +
-      "Baixe o módulo de vídeo para compartilhar a tela. São cerca de 1 MB, uma vez só.",
+      "FALTA UM COMPONENTE DE VÍDEO PARA COMPARTILHAR A TELA.\n" +
+      "Baixe o componente de vídeo da Cisco: cerca de 1 MB, uma vez só.",
 
     // Por que um texto colado não é um convite. O Rust devolve o nome da
     // falha; a frase é daqui, como todas as outras.
-    DominioDescontinuado: "Este endereço foi aposentado. Peça um novo convite.",
-    EsquemaDesconhecido: "ISTO NÃO PARECE UM CONVITE SEELE",
-    SemEndereco: "ESTE CONVITE NÃO TRAZ ENDEREÇO NENHUM",
-    EnderecoInvalido: "O ENDEREÇO DENTRO DESTE CONVITE NÃO É UM ENDEREÇO",
+    DominioDescontinuado: "Este endereço foi aposentado. Peça um link novo.",
+    EsquemaDesconhecido: "ISTO NÃO PARECE UM LINK DO SEELE.\nCopie o link inteiro da mensagem que você recebeu.",
+    // As variantes de um link que chegou estragado dizem a mesma coisa a quem
+    // lê: ninguém distingue o endereço, a impressão, o convite ou a sala de
+    // dentro do link, e o remédio é o mesmo.
+    SemEndereco:
+      "ESTE LINK ESTÁ INCOMPLETO OU FOI ALTERADO.\nCopie-o de novo, inteiro, da mensagem original; se continuar assim, peça outro.",
+    EnderecoInvalido:
+      "ESTE LINK ESTÁ INCOMPLETO OU FOI ALTERADO.\nCopie-o de novo, inteiro, da mensagem original; se continuar assim, peça outro.",
     // Frase própria, e não o `EnderecoInvalido` acima, porque esta falha tem
     // conserto na mão de quem lê: falta pontuação, não falta endereço. Mandar
     // procurar um caractere errado seria mandar procurar o que não existe.
@@ -1727,30 +1847,33 @@ const FRASES = {
     // não `EnderecoInvalido` porque o que falta é outra coisa, e porque o resto
     // do link continua bom — o que se perde é o furo de NAT, não o servidor.
     BilheteInvalido:
-      "ESTE CONVITE CHEGOU CORTADO NO FIM.\n" +
-      "Dá para entrar por ele na mesma rede; de fora, peça o link inteiro de novo.",
-    ImpressaoDigitalInvalida: "ESTE CONVITE CHEGOU CORTADO OU ADULTERADO",
-    TokenInvalido: "O CONVITE DENTRO DESTE LINK NÃO É UM CONVITE",
-    VoiceRoomInvalido: "A SALA DE VOZ DESTE CONVITE NÃO É UM NÚMERO",
+      "ESTE LINK CHEGOU CORTADO NO FIM.\n" +
+      "Na mesma rede ainda dá para entrar por ele; de fora, peça o link inteiro de novo.",
+    ImpressaoDigitalInvalida:
+      "ESTE LINK ESTÁ INCOMPLETO OU FOI ALTERADO.\nCopie-o de novo, inteiro, da mensagem original; se continuar assim, peça outro.",
+    TokenInvalido:
+      "ESTE LINK ESTÁ INCOMPLETO OU FOI ALTERADO.\nCopie-o de novo, inteiro, da mensagem original; se continuar assim, peça outro.",
+    VoiceRoomInvalido:
+      "ESTE LINK ESTÁ INCOMPLETO OU FOI ALTERADO.\nCopie-o de novo, inteiro, da mensagem original; se continuar assim, peça outro.",
 
     // Hospedar aqui dentro.
     JaHospedando: "JÁ ESTOU HOSPEDANDO NESTA JANELA",
     PortaOcupada:
       "A PORTA 8383 JÁ ESTÁ EM USO.\nQuase sempre é outro SEELE aberto — feche o outro e tente de novo.",
-    NaoSubiu: "NÃO CONSEGUI SUBIR O SERVIDOR AQUI",
+    NaoSubiu: "O SERVIDOR NÃO LIGOU NESTE COMPUTADOR.\nTente de novo.",
     // A senha de um servidor novo chegou a um servidor que já tinha a porta
     // dele (uma senha, ou a portaria decidida): o Rust recusa e não muda nada.
     PortaJaEscolhida:
-      "ESTE SERVIDOR JÁ TINHA A PORTA DELE, E A SENHA ESCOLHIDA NÃO FOI GRAVADA.\n" +
-      "Nada subiu. Hospede-o pela lista e troque a senha em CONFIGURAÇÕES · A PORTA.",
+      "ESTE SERVIDOR JÁ TINHA A REGRA DE ENTRADA DELE, E A SENHA NOVA NÃO FOI GRAVADA.\n" +
+      "Nada ligou. Hospede-o pela lista e troque a senha em CONFIGURAÇÕES · A PORTA.",
     // ADR 0046: a lista de revogação que chegou não abriu, ou é mais velha que
     // a guardada nesta máquina — a forma de alguém esconder uma revogação é
     // servir uma lista antiga. O ato para em vez de seguir calado. A outra
     // recusa, a da versão revogada, traz o defeito e o conserto e é montada em
     // `fraseDeErro`, que é onde as recusas com campos são lidas.
     ListaDeRevogacaoRecusada:
-      "A LISTA DE VERSÕES REVOGADAS QUE CHEGOU NÃO CONFERE.\n" +
-      "Ela não abriu, ou é mais antiga que a que esta máquina já viu. Tente de novo mais tarde.",
+      "NÃO DEU PARA CONFERIR SE ESTA VERSÃO DO SEELE É SEGURA.\n" +
+      "A lista de segurança que chegou não abriu, ou é mais antiga que a que este computador já viu. Tente de novo mais tarde.",
 
     // O catálogo de MODs — ADR 0045.
     //
@@ -1770,7 +1893,7 @@ const FRASES = {
       "PARE A HOSPEDAGEM PRIMEIRO.\n" +
       "Com um servidor no ar nesta janela, o SEELE não atualiza nem desliga MOD de servidor guardado.",
     ServidorDesconhecido:
-      "ESTE SERVIDOR NÃO ESTÁ ENTRE OS GUARDADOS DESTA MÁQUINA.\nNada foi mudado.",
+      "ESTE SERVIDOR NÃO ESTÁ ENTRE OS GUARDADOS DESTE COMPUTADOR.\nNada foi mudado.",
     NaoEDeApiAntiga:
       "ESTE MOD JÁ NÃO IMPEDE DE HOSPEDAR.\nNada foi mudado: tente hospedar de novo.",
     // Um MOD incorporado ao produto (0.19) não se atualiza nem se desliga por
@@ -1795,7 +1918,7 @@ const FRASES = {
     // procurando o que fez de errado.
     NaoEstaHospedando:
       "ESTA JANELA NÃO ESTÁ HOSPEDANDO NENHUM SERVIDOR.",
-    BancoNaoRespondeu: "O SERVIDOR DESTA MÁQUINA NÃO RESPONDEU",
+    BancoNaoRespondeu: "O SERVIDOR DESTE COMPUTADOR NÃO RESPONDEU",
 
     // Até onde o convite chega — a escada do ADR 0022. Vai junto do link, e não
     // numa tela de diagnóstico, porque é aí que a informação vale: um link que
@@ -1819,9 +1942,9 @@ const FRASES = {
     // FUNCIONA NA SUA REDE», que manda encaminhar a porta num roteador que não
     // existe, embaixo de um link que alcança o mundo inteiro.
     EnderecoDireto:
-      "ESTA MÁQUINA TEM ENDEREÇO PRÓPRIO.",
+      "ESTE LINK DEVE FUNCIONAR DE QUALQUER LUGAR: este computador tem endereço próprio na internet.",
     PortaNoRoteador:
-      "O ROTEADOR ABRIU A PORTA.",
+      "ESTE LINK DEVE FUNCIONAR DE QUALQUER LUGAR: o roteador liberou a porta para o SEELE.",
     // Degrau 4, o que faz «manda o link e funciona» valer numa casa com CGNAT
     // ou com o UPnP desligado. «Deve funcionar» como as outras: com NAT
     // simétrico dos dois lados o furo não abre, e o ADR 0022 deixou
@@ -1850,9 +1973,9 @@ const FRASES = {
     // aponta para o vazio — sem ninguém ser avisado. Três amigos bateram numa
     // porta morta enquanto o servidor estava no ar ao lado.
     FuroDeNat:
-      "UM PONTO DE ENCONTRO ABRIU O CAMINHO: SABE QUEM FALOU, NUNCA O QUE FOI DITO, " +
-      "E DÁ PARA APONTAR PARA OUTRO.\n" +
-      "O link vale enquanto o app estiver aberto; se fechar, gere outro.",
+      "DEVE FUNCIONAR DE FORA, PELO PONTO DE ENCONTRO.\n" +
+      "Ele sabe quem se conectou, nunca o que foi dito; dá para apontar para outro. " +
+      "Só vale com o SEELE aberto: se fechar, gere outro.",
     // Enquanto a pendência 26 estiver aberta, esta é a única frase da escada
     // que anunciava alcance sem ter alcance. A medição de 2026-08-24 mostrou o
     // firewall do roteador barrando a entrada, e o anfitrião não tem como saber
@@ -1868,20 +1991,20 @@ const FRASES = {
     // A frase dizia também o que fazer («desligue a VPN»); essa metade saiu em
     // 2026-08-20, com as segundas linhas de toda a escada.
     RedeLocalOuVpn:
-      "ESTE LINK SÓ ALCANÇA A SUA REDE, OU QUEM ESTIVER NA MESMA VPN.",
+      "ESTE LINK SÓ FUNCIONA PARA QUEM ESTÁ NA SUA REDE (O MESMO WI-FI) OU NA MESMA VPN.",
     SoRedeLocal:
-      "ESTE LINK SÓ FUNCIONA NA SUA REDE.",
+      "ESTE LINK SÓ FUNCIONA NA SUA REDE (O MESMO WI-FI): quem está fora dela não entra.",
     // O servidor escutando só em 127.0.0.1 (o modo local da build de teste,
     // E9): nem a sua rede alcança — só esta máquina. Dizer «na sua rede» seria
     // prometer o que o endereço não entrega (achado do Codex no app nativo).
     SoEstaMaquina:
-      "ESTE LINK SÓ FUNCIONA NESTA MÁQUINA: o servidor está escutando só aqui, e ninguém de outro aparelho entra.",
+      "ESTE LINK SÓ FUNCIONA NESTE COMPUTADOR: o servidor está escutando só aqui, e ninguém de outro aparelho entra.",
 
     // Escolher microfone **ou saída de som**, no Terminal Server. Duas frases e
     // não uma porque pedem coisas diferentes de quem lê: a primeira não tem
     // conserto na tela, e a segunda tem — a lista está logo acima, e o que
     // falhou pode ser trocado por outro sem sair daqui.
-    NaoGravei: "NÃO CONSEGUI GRAVAR ESSE AJUSTE NESTA MÁQUINA",
+    NaoGravei: "NÃO CONSEGUI GRAVAR ESSE AJUSTE NESTE COMPUTADOR",
     // **Ela deixou de falar só de microfone, e deixou de falar só de sumiço.**
     //
     // O mesmo desfecho cobre a saída de som, e cobre um segundo caso que antes
@@ -1914,11 +2037,11 @@ const FRASES = {
     // inventava. Por que o pacote é conferido inteiro antes de qualquer arquivo
     // ser tocado: `docs/assinatura-e-atualizacao.md`.
     NaoConfigurado:
-      "ESTE SEELE SAIU SEM CHAVE DE ATUALIZAÇÃO.\n" +
-      "Não adianta tentar de novo: baixe a versão nova da página de releases.",
+      "ESTA CÓPIA DO SEELE NÃO SABE SE ATUALIZAR SOZINHA.\n" +
+      "Não adianta tentar de novo: baixe a versão nova em get.seele.sh.",
     NaoAlcancei:
-      "NÃO CONSEGUI PERGUNTAR SE HÁ VERSÃO NOVA.\n" +
-      "A página de releases não respondeu; tente de novo daqui a pouco.",
+      "NÃO DEU PARA VER SE HÁ VERSÃO NOVA.\n" +
+      "Confira a sua internet e tente de novo daqui a pouco.",
     // Separada da de cima, e a diferença é tudo para quem lê: ali a rede
     // falhou e tentar de novo faz sentido; aqui a rede funcionou e a resposta
     // foi «não há nada publicado». Mandar conferir a conexão seria mandar
@@ -1928,13 +2051,13 @@ const FRASES = {
       "AINDA NÃO HÁ VERSÃO PUBLICADA PARA BAIXAR.\n" +
       "Não é a sua conexão, e não adianta tentar de novo: este app é o mais recente que existe.",
     SemPacoteParaEsteSistema:
-      "HÁ VERSÃO NOVA, MAS NÃO PARA ESTE SISTEMA NEM PARA ESTE PROCESSADOR.",
+      "HÁ VERSÃO NOVA, MAS NÃO PARA ESTE COMPUTADOR (O SISTEMA OU O TIPO DE PROCESSADOR DELE).",
     AssinaturaRecusada:
-      "O PACOTE BAIXADO NÃO FOI ASSINADO POR ESTE PROJETO.\n" +
-      "Ele foi jogado fora, e não é para tentar de novo: baixe da página de releases.",
+      "O ARQUIVO DA ATUALIZAÇÃO NÃO PASSOU NA CONFERÊNCIA DE SEGURANÇA E FOI DESCARTADO.\n" +
+      "Não tente de novo: baixe o SEELE direto em get.seele.sh.",
     NaoInstalei:
-      "A TROCA DOS ARQUIVOS FALHOU, E NÃO HÁ MEIA INSTALAÇÃO.\n" +
-      "Feche outras cópias do SEELE e tente de novo.",
+      "A ATUALIZAÇÃO NÃO FOI INSTALADA, E O SEELE CONTINUA COMO ESTAVA.\n" +
+      "Feche qualquer outro SEELE aberto e tente de novo.",
     NadaEscolhido:
       "NÃO HÁ VERSÃO NOVA ESCOLHIDA PARA INSTALAR.\n" + "Procure de novo antes de instalar.",
     // Spec 0.16, D-linha-1: esta versão foi aberta pelo launcher de outra
@@ -1976,7 +2099,7 @@ const FRASES_DA_CONVERSA_DIRETA = Object.freeze({
   semCaminho:
     "NÃO DEU PARA CONECTAR. As redes de vocês dois não deixam passar uma conexão direta entre elas, o que é comum em rede de celular e de empresa. " +
     "O SEELE não passa a conversa por um servidor no meio: tente com um dos dois em outra rede.",
-  semCombinar: "NÃO DEU PARA CONECTAR. A ligação foi atendida, mas os dois lados não terminaram de combinar a conexão a tempo. Ligue de novo.",
+  semCombinar: "NÃO DEU PARA CONECTAR. A ligação foi atendida, mas a conexão não ficou pronta a tempo. Ligue de novo.",
   caiu: "A CONEXÃO CAIU e não voltou. Ligue de novo.",
 });
 
@@ -2043,6 +2166,9 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
   regra: (minimo) =>
     (Number.isFinite(minimo) ? `Pelo menos ${minimo} caracteres. ` : "") +
     "A senha não viaja no link: passe-a às pessoas por fora. Dá para trocá-la depois, em CONFIGURAÇÕES · A PORTA.",
+  // Junto dos links de copiar (`mostrarOAvisoDaSenha`, em `camada-portaria.js`),
+  // só com senha: quem copia o link na hora de mandar é quem precisa ler isto.
+  senhaAParte: "Este servidor tem senha. Mande a senha à parte: ela não vai no link.",
   mostrar: "MOSTRAR",
   ocultar: "OCULTAR",
   recusas: Object.freeze({
@@ -2068,7 +2194,9 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
  * ele tem senha.
  */
 const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
-  nota: "Se este servidor tem senha, digite-a aqui. Ela não vem no link: quem hospeda é quem a passa.",
+  // Quem tem a senha é o dono do servidor, e a nota diz a quem pedir: o amigo
+  // do relato de 29/11 não sabia que faltava a senha, nem com quem ela estava.
+  nota: "Se este servidor tem senha, peça-a ao dono do servidor e digite-a aqui. Ela nunca vem no link.",
   // Os dois rótulos, para a entrada pelo link do navegador (`celular-entrada.js`);
   // na entrada do app eles estão na marcação.
   rotulo: "SENHA DO SERVIDOR",
@@ -2099,20 +2227,20 @@ const FRASES_DA_ESPERA = Object.freeze({
   // A cabeça da sala de espera, acima de tudo (decisão do dono, 31/10): só
   // falta a aprovação de quem hospeda — não é carregamento, nem erro.
   rotulo: "SALA DE ESPERA",
-  titulo: "Esperando a aprovação de quem hospeda",
-  naoEErro: "Não é carregamento nem erro: o seu pedido chegou ao servidor, e só falta quem hospeda aprovar.",
+  titulo: "Esperando a aprovação do dono do servidor",
+  naoEErro: "Não é carregamento nem erro: o seu pedido chegou ao servidor, e só falta o dono do servidor aprovar.",
   // A «ENTRAR EM» do celular não confere sozinha.
-  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto. Quando quem hospeda aprovar, toque ENTRAR de novo.",
+  naoEErroCelular: "Não é erro: o pedido chegou ao servidor, e o convite não foi gasto. Quando o dono do servidor aprovar, toque ENTRAR de novo.",
   // A caixa de sair.
   tituloSair: "Você só está esperando a aprovação",
-  nadaErrado: "Nada deu errado. O pedido chegou, e quem hospeda só ainda não decidiu.",
+  nadaErrado: "Nada deu errado. O pedido chegou, e o dono do servidor só ainda não decidiu.",
   // O desktop e a casca larga: a `#tela-auth` bate de novo sozinha.
   sair: "Sair não cancela o pedido: ele fica guardado no servidor, e esta tela só para de conferir.",
   fechar: "Fechar o SEELE não cancela o pedido: ele fica guardado no servidor.",
   voltar: "Para entrar depois, use o mesmo link ou endereço neste computador. Se já tiver sido admitido, você entra sem pedir de novo.",
   // O celular: a «ENTRAR EM» não bate sozinha, e o servidor fica na lista do aparelho.
   sairCelular: "Sair não cancela o pedido: ele fica na porta do servidor, e o servidor fica na lista deste aparelho.",
-  voltarCelular: "Volte por ela, ou pelo mesmo link, depois que quem hospeda admitir: você entra sem pedir de novo.",
+  voltarCelular: "Volte por ela, ou pelo mesmo link, depois que o dono do servidor admitir: você entra sem pedir de novo.",
   ficar: "CONTINUAR ESPERANDO",
   sairMesmo: "SAIR MESMO ASSIM",
   fecharMesmo: "FECHAR O SEELE",
@@ -2128,9 +2256,9 @@ const FRASES_DO_CATALOGO = Object.freeze({
   aplicadoAqui: (id, versao) =>
     `${id} ${versao} instalado e aplicado neste servidor. Quem estava dentro precisa entrar de novo e aceitar — o conjunto mudou.`,
   naoLigadoAqui: (id, versao) =>
-    `${id} ${versao} está nesta máquina. Este servidor não o tem ligado: ligue quando quiser que ele valha aqui.`,
+    `${id} ${versao} está neste computador. Este servidor não o tem ligado: ligue quando quiser que ele valha aqui.`,
   soNestaMaquina: (id, versao) =>
-    `${id} ${versao} está nesta máquina, e nenhum servidor mudou. Um servidor guardado que já usa este MOD continua ` +
+    `${id} ${versao} está neste computador, e nenhum servidor mudou. Um servidor guardado que já usa este MOD continua ` +
     "com a versão que tinha: hospede-o e atualize aqui com ele no ar — ou, se ele recusar subir por este MOD, " +
     "escolha ATUALIZAR na tela ANTES DE HOSPEDAR, que aplica junto da subida.",
 });
@@ -2164,7 +2292,7 @@ const FRASES_DO_TUNEL = Object.freeze({
     "maquina-saiu": "a máquina do jogo saiu do servidor enquanto o pedido andava",
     "tuneis-demais": "o servidor já tem portas de jogo demais abertas",
     "canais-esgotados": "não há mais canais livres para o seu jogo neste servidor",
-    "servidor-antigo": "este servidor é de uma versão que não leva jogo; peça a quem hospeda para atualizá-lo",
+    "servidor-antigo": "este servidor é de uma versão que não leva jogo; peça ao dono do servidor para atualizá-lo",
     "porta-local-ocupada":
       "nenhuma das portas perto da do jogo está livre neste computador; feche o que as usa e tente de novo",
     "sem-resposta": "o servidor não respondeu a tempo",
@@ -2182,7 +2310,7 @@ const FRASES_DO_TUNEL = Object.freeze({
     "fechado": "a conexão foi fechada",
     "sem-canais": "o servidor não tinha mais canais livres para o seu jogo e cortou uma conexão",
     "porta-falhou": "este computador não conseguiu aceitar a conexão do jogo na porta (talvez falte arquivo aberto livre); feche programas e tente de novo",
-    "anfitriao-saiu": "quem hospeda o SEELE saiu; quem passava por ele caiu",
+    "anfitriao-saiu": "o dono do servidor saiu; quem passava por ele caiu",
   }),
   // **O fim de um túnel inteiro** (`encerrado` do último relatório). Quase todo
   // motivo diz a mesma coisa que diz como queda; `fechado` aqui é o túnel que
@@ -2198,7 +2326,7 @@ const FRASES_DO_TUNEL = Object.freeze({
   // seguem pelo anfitrião até acabar, e a faixa não pode dizer «direto» sem
   // dizer quantas ainda passam por ele.
   aindaPeloAnfitriao: (n) =>
-    n === 1 ? "1 conexão ainda pelo anfitrião" : `${n} conexões ainda pelo anfitrião`,
+    n === 1 ? "1 conexão ainda pelo computador do dono do servidor" : `${n} conexões ainda pelo computador do dono do servidor`,
 });
 
 /**
@@ -2223,7 +2351,7 @@ const FRASES_DO_TUNEL = Object.freeze({
 const FRASES_DA_BARRA_DE_JOGOS = Object.freeze({
   rodando: "RODANDO",
   pronto: "PRONTO",
-  esperando: "ESPERANDO O ANFITRIÃO",
+  esperando: "ESPERANDO O DONO DO SERVIDOR",
   desligado: "DESLIGADO",
   parou: "PAROU",
   sobrou: "SOBROU",
@@ -2299,16 +2427,16 @@ const FRASES_DA_MAQUINA = Object.freeze({
   }),
   desligar: "DESLIGAR",
   revogar: "REVOGAR",
-  semAnfitriao: "quem hospeda o SEELE saiu: o jogo segue rodando aqui, e quem joga pela ligação direta continua jogando; se ele não chamar esta máquina de volta em 10 minutos, o jogo é salvo e parado",
+  semAnfitriao: "o dono do servidor saiu: o jogo segue rodando aqui, e quem joga pela ligação direta continua jogando; se ele não chamar esta máquina de volta em 10 minutos, o jogo é salvo e parado",
   // **Sem jogo de pé, não há o que siga rodando** (a reserva que esperava, o
   // jogo que caiu): a faixa diz o que acontece com a máquina, e não com um
   // jogo que não existe.
-  semAnfitriaoSemJogo: "quem hospeda o SEELE saiu, e o jogo não está rodando aqui; se ele não chamar esta máquina de volta em 10 minutos, ela é desligada",
+  semAnfitriaoSemJogo: "o dono do servidor saiu, e o jogo não está rodando aqui; se ele não chamar esta máquina de volta em 10 minutos, ela é desligada",
   paradas: Object.freeze({ "pelo-dono": "desligado por você", "revogada": "aceite revogado por você", "app-fechou": "o app fechou",
     "metade-falhou": "a metade de máquina do MOD falhou; veja o registro", "mod-desligado": "o MOD foi desligado no servidor",
     "outro-pedido": "o servidor passou este jogo para outra máquina", "sem-aceite": "o servidor não reconhece mais o seu aceite",
     "servidor-saiu": "você saiu do servidor",
-    "sem-volta": "quem hospeda o SEELE não chamou esta máquina de volta em 10 minutos; o jogo foi salvo e parado",
+    "sem-volta": "o dono do servidor não chamou esta máquina de volta em 10 minutos; o jogo foi salvo e parado",
     "dispensa-desconhecida": "o servidor parou esta máquina por um motivo que este app não conhece; veja o registro",
     "pacote-diferente": "o pacote do MOD não confere com o que você aceitou" }),
   campos: Object.freeze({ titulo: "o nome do jogo", receita: "a receita", versao_da_receita: "a versão da receita",
@@ -2464,7 +2592,7 @@ const FRASES_DA_CAMERA = Object.freeze({
     "Falta o codificador H.264 do sistema. A sua câmera não vai para a sala; assistir às dos outros funciona.",
   servidorAntigo:
     "ESTE SERVIDOR É DE ANTES DA 1.0 E AINDA NÃO TEM CÂMERA.\n" +
-    "A câmera chega quando quem hospeda atualizar o SEELE. Compartilhar a tela funciona.",
+    "A câmera chega quando o dono do servidor atualizar o SEELE. Compartilhar a tela funciona.",
   dicaDoServidorAntigo: "este servidor é de antes da 1.0 e ainda não tem câmera",
   semConfirmacao: "O SERVIDOR NÃO CONFIRMOU A CÂMERA.\nEla foi desligada. Confira se você pode compartilhar nesta sala e ligue de novo.",
   encerrada: "A CÂMERA FOI DESLIGADA.\nA transmissão acabou do lado do servidor, ou a conexão caiu. Ligue de novo quando quiser.",
@@ -2538,6 +2666,52 @@ const FRASES_DAS_SESSOES = Object.freeze({
   aindaNaSala: (quem) =>
     `A grade da chamada está fechada, mas você continua na sala${quem ? ` da ligação com ${quem}` : ""}: o microfone segue como estava.`,
   semLeitura: "Não deu para ler se você está na sala da ligação.",
+  // **A ligação entra direto na chamada** (pedido do dono): depois de LIGAR e
+  // a outra pessoa atender, ou de ATENDER, a casca entra sozinha na sala de
+  // voz da ligação (`entrarSozinhoNaSala`, em `camada-sessoes.js`). Enquanto
+  // entra, o painel diz isto, sem botão; se não der, diz por quê, e o ENTRAR
+  // NA SALA fica para a pessoa tentar com um toque.
+  entrandoNaSala: (quem) => `Entrando na sala${quem ? ` da ligação com ${quem}` : " da ligação"}…`,
+  // A ligação sem sala de voz no retrato (`SemSalaDaLigacao`, do ENTRAR e da
+  // entrada sozinha), que não tem frase do Rust.
+  semSalaDaLigacao: "Esta ligação está sem sala de voz agora.",
+  // Na página, na tela CHAMANDO: o microfone é pedido no clique de LIGAR, e só
+  // é usado depois do atendimento (`avisarDoMicrofoneDaLigacao`).
+  microfoneNoLigar: Object.freeze({
+    pedido: "O navegador pede o microfone agora. Ele só é usado depois que atenderem.",
+    negado:
+      "O navegador não liberou o microfone. Se atenderem, libere o microfone desta página e toque em ENTRAR NA SALA para entrar na chamada.",
+  }),
+  naoEntrouSozinho: Object.freeze({
+    // O navegador negou (ou não abriu) o microfone pedido no clique de LIGAR.
+    semMicrofone:
+      "Não deu para entrar na chamada sozinho: o navegador não liberou o microfone desta página. Libere o microfone e toque em ENTRAR NA SALA.",
+    // O som da página não abriu: o navegador só o deixa começar dentro de um
+    // toque, e o do LIGAR já tinha passado (ou nada foi aberto nele).
+    semSom:
+      "Não deu para entrar na chamada sozinho: o navegador só deixa o som da chamada começar depois de um toque na página. Toque em ENTRAR NA SALA.",
+    // O prazo da entrada sozinha passou: esperando o microfone do navegador,
+    // ou a sala que não respondeu.
+    prazoDoMicrofone:
+      "Não deu para entrar na chamada sozinho: o navegador não liberou o microfone a tempo. Libere o microfone e toque em ENTRAR NA SALA.",
+    prazo: "Não deu para entrar na chamada sozinho: a sala não respondeu a tempo. Toque em ENTRAR NA SALA para tentar de novo.",
+    // A pessoa está numa sala de voz de outra sessão: a casca não a tira de lá
+    // sozinha, e o ENTRAR NA SALA é a troca.
+    outraSala: (nome) =>
+      `Você está em outra sala de voz${nome ? ` (${nome})` : ""}. Toque em ENTRAR NA SALA para trocar para esta ligação.`,
+    // A pessoa foi a outra conversa enquanto a chamada abria: nada entrou.
+    outraVista: "Você saiu desta ligação enquanto a chamada abria, e ela não entrou sozinha. Toque em ENTRAR NA SALA.",
+    // A leitura de que a conversa é uma ligação falhou (a lista das sessões
+    // não respondeu): sem ela a casca não entra sozinha, e diz isso.
+    semConfirmar:
+      "Não deu para entrar na chamada sozinho: não foi possível confirmar que esta conversa é uma ligação. Toque em ENTRAR NA SALA.",
+    // A entrada foi recusada: a frase do produto para o motivo, no meio.
+    recusada: (porque) => {
+      const dito = String(porque ?? "").replace(/\.?\s*\n\s*/g, ". ").trim();
+      const comPonto = dito === "" || /[.!?…]$/.test(dito) ? dito : `${dito}.`;
+      return `Não deu para entrar na chamada sozinho. ${comPonto} Toque em ENTRAR NA SALA para tentar de novo.`.replace(/\s+/g, " ");
+    },
+  }),
   // Os dois fazem o mesmo, e só isto: saem DESTA sessão (`encerrar_sessao`).
   // Nenhum fecha a sala pessoal desta máquina nem toca em outra sessão.
   desligar: "DESLIGAR",
@@ -2578,10 +2752,10 @@ const FRASES_DAS_SESSOES = Object.freeze({
     FRASES_DAS_SESSOES.enlace[enlace] ?? enlace,
     naVista ? "na tela agora" : null,
     naoLidas > 0 ? `${naoLidas} ${naoLidas === 1 ? "mensagem nova" : "mensagens novas"}` : null,
-    voz ? `com a voz desta máquina${sala ? `, na sala ${sala}` : ""}` : null,
-    aqui ? "hospedado nesta máquina" : null,
+    voz ? `com a voz deste aparelho${sala ? `, na sala ${sala}` : ""}` : null,
+    aqui ? "hospedado neste computador" : null,
   ].filter(Boolean).join(" · "),
-  hospedando: (nome) => `${nome}: hospedado nesta máquina, no ar. Sair das conversas não o tira do ar.`,
+  hospedando: (nome) => `${nome}: hospedado neste computador, no ar. Sair das conversas não o tira do ar.`,
   vozAqui: (sala) => `A VOZ ESTÁ AQUI${sala ? ` (${sala})` : ""}.`,
   // Curta: a linha de cima do operador já diz aonde a tecla vai e que aqui não
   // se fala nem se ouve.
@@ -2625,7 +2799,7 @@ const FRASES_DAS_SESSOES = Object.freeze({
 function ondeFicaACopia(caminho) {
   return caminho
     ? `Ela fica em ${caminho}.`
-    : "Ela fica nos dados do SEELE desta máquina, separada deste servidor.";
+    : "Ela fica nos dados do SEELE deste computador, separada deste servidor.";
 }
 
 /** Uma data do Rust (segundos), para gente: «24/10/2026». */
@@ -2773,13 +2947,13 @@ const FRASES_ANTES_DE_HOSPEDAR = Object.freeze({
     `depois disso, o Servidor ${de} não os abre mais. As conversas, os canais e os dados dos MODs continuam.`,
   dadosConverteSemDetalhe: (criadoNa) =>
     `Criado na ${criadoNa}. Hospedar por uma versão mais nova converte os dados para o formato dela.`,
-  dadosSemVersao: "O servidor de sempre desta máquina.",
+  dadosSemVersao: "O servidor de sempre deste computador.",
   dadosDoFuturo: () =>
     "Gravados por uma versão mais nova do SEELE: esta não os abre, para não estragá-los. Atualize e hospede de novo.",
   // **A leitura falhou, e isso não é «nada a fazer»**: a pré-conferência só
   // lê, e sem ela não se sabe se há conversão nem cópia.
   dadosNaoVerificados:
-    "NÃO FOI POSSÍVEL VERIFICAR OS DADOS. Sem a verificação, não dá para saber se hospedar converte o banco " +
+    "NÃO DEU PARA CONFERIR OS DADOS DESTE SERVIDOR. Sem isso, não dá para saber se hospedar muda o formato deles " +
     "nem se há cópia de segurança.",
   verificarDeNovo: "VERIFICAR DE NOVO",
   // **«Do estado atual» só com a comprovação**: a cópia que o backend criou e
@@ -2802,7 +2976,7 @@ const FRASES_ANTES_DE_HOSPEDAR = Object.freeze({
     "verifica; sem ela verificada, nada é convertido.",
   copiaNaoDeu: (servidor) =>
     // A segunda linha (`copiaParou`, pela etapa) diz que nada foi convertido.
-    `A CÓPIA DE SEGURANÇA PARA O SERVIDOR ${servidor} NÃO FICOU PRONTA, E NADA É CONVERTIDO SEM ELA.`,
+    `NÃO DEU PARA FAZER A CÓPIA DE SEGURANÇA PARA A VERSÃO ${servidor}, ENTÃO NADA FOI ALTERADO.`,
   tentarACopiaDeNovo: "TENTAR A CÓPIA DE NOVO",
   criandoCopia: "criando a cópia de segurança e conferindo…",
   copiaCriada: (caminho, data) =>
@@ -2810,12 +2984,11 @@ const FRASES_ANTES_DE_HOSPEDAR = Object.freeze({
   // A etapa em que a cópia parou (`FalhaNaCopia.etapa`, do backend); o motivo
   // cru vai a «Detalhes técnicos» e ao seele.log.
   copiaParou: Object.freeze({
-    Conferir: "O banco não pôde ser lido para copiar. Nada foi copiado nem convertido.",
-    Copiar: "O disco recusou a cópia (espaço, permissão ou trava). Nada foi convertido; libere espaço ou feche o que " +
-      "usa a pasta e tente de novo.",
-    Verificar: "A cópia foi escrita e não passou na verificação. Ela foi descartada; nada foi convertido. Tente de novo.",
+    Conferir: "Não deu para ler os dados do servidor. Nada foi copiado nem alterado.",
+    Copiar: "O disco recusou a cópia: libere espaço ou feche o que usa a pasta e tente de novo. Nada foi alterado.",
+    Verificar: "A cópia foi escrita e não passou na verificação. Ela foi descartada; nada foi alterado. Tente de novo.",
   }),
-  copiaParouSemEtapa: "A cópia não ficou pronta. Nada foi convertido; tente de novo.",
+  copiaParouSemEtapa: "A cópia não ficou pronta. Nada foi alterado; tente de novo.",
   ondeFica: (caminho) => ondeFicaACopia(caminho),
   detalhes: "Detalhes técnicos",
   detalhe: Object.freeze({
@@ -2933,7 +3106,7 @@ const FRASES_DA_TRAVESSIA = Object.freeze({
 const ANEXOS = {
   NotAllowed:
     "VOCÊ NÃO PODE ANEXAR ARQUIVO NESTE SERVIDOR.\n" +
-    "Peça a permissão a quem hospeda.",
+    "Peça a permissão ao dono do servidor.",
   TooLarge:
     "ESTE ARQUIVO É GRANDE DEMAIS PARA ESTE SERVIDOR.\n" +
     "Tentar de novo com o mesmo arquivo dá no mesmo.",
@@ -2944,8 +3117,8 @@ const ANEXOS = {
     "O ARQUIVO NÃO CHEGOU INTEIRO, E NADA FOI PUBLICADO NO CANAL.\n" +
     "Mandar de novo manda o arquivo inteiro outra vez, do começo.",
   HashDidNotMatch:
-    "O QUE CHEGOU NÃO É O QUE SAIU DAQUI, E O SERVIDOR RECUSOU.\n" +
-    "Nada foi publicado no canal.",
+    "O ARQUIVO CHEGOU DIFERENTE DO QUE FOI ENVIADO, E O SERVIDOR O RECUSOU.\n" +
+    "Nada foi publicado no canal. Tente de novo.",
   RateLimited:
     "VOCÊ ESTÁ MANDANDO ARQUIVO MAIS RÁPIDO DO QUE ESTE SERVIDOR ACEITA.\n" +
     "Espere um pouco e mande de novo.",
@@ -2955,8 +3128,8 @@ const ANEXOS = {
     "ESTE ARQUIVO EXPIROU, E O SERVIDOR APAGOU OS BYTES PARA ABRIR ESPAÇO.\n" +
     "Peça a quem mandou para mandar de novo.",
   Malformed:
-    "O SERVIDOR NÃO ENTENDEU O PEDIDO DE ARQUIVO, E NADA FOI PUBLICADO NO CANAL.\n" +
-    "Se acontecer de novo, as duas pontas podem estar em versões diferentes.",
+    "O SERVIDOR NÃO ENTENDEU O ENVIO DO ARQUIVO, E NADA FOI PUBLICADO NO CANAL.\n" +
+    "Atualize o SEELE, peça ao dono do servidor que atualize o dele, e tente de novo.",
 };
 
 /**
@@ -2990,10 +3163,10 @@ const NAO_SALVOS = {
     "NO WINDOWS, NO MAC NEM NO LINUX, E NADA FOI SALVO.\n" +
     "Peça a quem mandou que mande de novo com outro nome.",
   AnexoDesconhecido:
-    "ESTE ARQUIVO NÃO ESTÁ NA CONVERSA QUE ESTA JANELA CARREGOU, E NADA FOI GRAVADO.",
+    "O SEELE NÃO ACHOU ESTE ARQUIVO NO CANAL ABERTO, E NADA FOI SALVO.",
   SemPasta:
-    "O SEELE NÃO ACHOU ONDE GRAVAR — NEM A PASTA DE DOWNLOADS, NEM A SUA PASTA PESSOAL —, " +
-    "E NADA FOI GRAVADO.",
+    "O SEELE NÃO ACHOU ONDE SALVAR, E NADA FOI SALVO.\n" +
+    "Nem a pasta Downloads nem a sua pasta pessoal estão disponíveis.",
   Falhou:
     "NÃO DEU PARA SALVAR O ARQUIVO.\n" +
     "O SEELE apaga o que começou a gravar e, se não conseguir, diz no seele.log; tente de novo.",
@@ -3045,7 +3218,7 @@ function fraseDeNaoSalvo(recusa) {
       `demais. Para gravar em ${recusa.folder}, peça outro nome a quem mandou.`
     );
   }
-  return NAO_SALVOS[motivo] ?? `FALHA NÃO IDENTIFICADA (${motivo})`;
+  return NAO_SALVOS[motivo] ?? `NÃO DEU PARA SALVAR O ARQUIVO.\nO motivo não é conhecido por esta versão; tente de novo. (${motivo})`;
 }
 
 /**
@@ -3074,8 +3247,8 @@ const PREVIAS = {
     "ESTA IMAGEM TEM PIXELS DEMAIS PARA UMA PRÉVIA.\n" +
     "Salve-a e abra no seu sistema, fora daqui.",
   Unreadable:
-    "ESTA IMAGEM NÃO ABRIU.\n" +
-    "Os bytes dela começam como os de uma imagem e não formam uma. Ela continua aqui, para salvar.",
+    "ESTE ARQUIVO PARECE UMA IMAGEM, MAS NÃO ABRE COMO UMA.\n" +
+    "Ele pode estar estragado. Continua aqui para você salvar.",
   NotAPicture:
     "ESTE ARQUIVO NÃO É UMA DAS IMAGENS QUE ESTA JANELA DESENHA.\n" +
     "Ele continua aqui, com nome e tamanho, para salvar.",
@@ -3119,7 +3292,7 @@ function fraseDePrevia(previa) {
       `: ELA TEM ${razao.width} × ${razao.height}, E O MÁXIMO É ${megapixels} MEGAPIXELS.\n`,
     );
   }
-  return PREVIAS[nome] ?? `FALHA NÃO IDENTIFICADA (${nome})`;
+  return PREVIAS[nome] ?? `A PRÉVIA DESTE ARQUIVO NÃO ABRIU.\nEle continua aqui para você salvar. (${nome})`;
 }
 
 /**
@@ -3133,13 +3306,13 @@ function fraseDeAnexo(razao) {
   if (razao && typeof razao === "object") {
     const nome = Object.keys(razao)[0];
     const base = ANEXOS[nome];
-    if (!base) return `FALHA NÃO IDENTIFICADA (${nome})`;
+    if (!base) return `O SERVIDOR RECUSOU O ARQUIVO.\nO motivo não é conhecido por esta versão. (${nome})`;
     if (nome === "TooLarge" && typeof razao[nome]?.limit === "number") {
       return base.replace(".\n", `: O LIMITE É ${emBytes(razao[nome].limit)} POR ARQUIVO.\n`);
     }
     return base;
   }
-  return ANEXOS[razao] ?? `FALHA NÃO IDENTIFICADA (${razao})`;
+  return ANEXOS[razao] ?? `O SERVIDOR RECUSOU O ARQUIVO.\nO motivo não é conhecido por esta versão. (${razao})`;
 }
 
 /**
@@ -3246,19 +3419,20 @@ const SALA_PESSOAL = Object.freeze({
     PortaOcupada:
       "Ligações pelo código paradas: a porta 8385 está em uso, talvez por outro SEELE aberto neste computador.",
     IdentidadeIndisponivel:
-      "Ligações pelo código paradas: a chave deste computador não abriu.",
+      "Ligações pelo código paradas: o SEELE não conseguiu abrir a sua identidade neste computador.",
+    // A sala sobe com o app: fechá-lo e abrir de novo é a nova tentativa.
     NaoSubiu:
-      "Ligações pelo código paradas. O motivo está no seele.log.",
+      "Ligações pelo código paradas: a recepção não ligou. Feche e abra o SEELE para tentar de novo.",
   }),
 
   /**
    * `Registro`: se quem liga pelo código acha este computador. A frase é
    * «SEU CÓDIGO NÃO ESTÁ ACHÁVEL AGORA» e o motivo (`fraseDaSala`).
    */
-  naoAchavel: "SEU CÓDIGO NÃO ESTÁ ACHÁVEL AGORA",
+  naoAchavel: "NINGUÉM CONSEGUE LIGAR PARA VOCÊ PELO CÓDIGO AGORA",
   registro: Object.freeze({
     SemPonto:
-      "o ponto de encontro está desligado neste computador, e só quem está na mesma rede chega até você",
+      "o serviço de encontro está desligado neste computador, e só quem está na mesma rede chega até você",
     Esperando: null,
     Registrado: null,
     // O sinal diz para que lado: positivo, o relógio daqui está adiantado.
@@ -3269,15 +3443,15 @@ const SALA_PESSOAL = Object.freeze({
     },
     // O motivo como o fio o escreve (`Motivo::texto`).
     Recusado: Object.freeze({
-      velho: "outro computador com a sua chave registrou o seu código depois deste",
-      cheio: "o ponto de encontro está cheio agora",
-      taxa: "esta rede pediu demais ao ponto de encontro, e ele volta a aceitar em instantes",
+      velho: "outro computador com a sua identidade passou a receber as ligações no lugar deste",
+      cheio: "o serviço de encontro está cheio agora",
+      taxa: "a sua rede fez pedidos demais ao serviço de encontro, e ele volta a aceitar em instantes",
       relogio: "o relógio deste computador está fora da hora",
     }),
     CookieRecusado:
-      "esta rede sai para a internet por mais de um endereço, e o ponto de encontro não consegue confirmá-la",
+      "a sua internet usa mais de um endereço ao mesmo tempo, e o serviço de encontro não consegue confirmar você (tente outra rede)",
     SemResposta:
-      "o ponto de encontro não respondeu. Ele pode estar fora do ar, ou ainda não conhecer este jeito de registrar",
+      "o serviço de encontro não respondeu. Ele pode estar fora do ar, ou ser de uma versão anterior",
   }),
 
   /**
@@ -3310,15 +3484,15 @@ const SALA_PESSOAL = Object.freeze({
     const quem = nome ? `${nome} («${apelido}»)` : `«${apelido}»`;
     return `A LIGAÇÃO ESTÁ CHEIA (6 PESSOAS): ${quem} não entrou. Alguém precisa sair antes.`;
   },
-  semSom: "SEM SOM: nenhuma saída de áudio abriu, e este aviso é o único.",
+  semSom: "SEM SOM DE TOQUE: nenhuma saída de som abriu, então esta faixa é o único aviso da ligação.",
   atenderSaiDe: (daqui) => `ATENDER SAI DE ${daqui}`,
-  naoEntrou: "VOCÊ ATENDEU, MAS NÃO CONSEGUIU ENTRAR NA SUA SALA",
+  naoEntrou: "VOCÊ ATENDEU, MAS A LIGAÇÃO NÃO ABRIU NESTE COMPUTADOR. Tente de novo.",
   tentarDeNovo: "TENTAR DE NOVO",
   encerrada: "A LIGAÇÃO FOI ENCERRADA: você não conseguiu entrar na sua sala, e ninguém ficou lá sozinho.",
 
   /** `FalhaAoAtender`. */
   aoAtender: Object.freeze({
-    SemSala: "A SUA SALA NÃO ESTÁ NO AR",
+    SemSala: "VOCÊ NÃO ESTÁ RECEBENDO LIGAÇÕES AGORA",
     JaParou: "ESSA LIGAÇÃO JÁ PAROU DE TOCAR",
   }),
 
@@ -3457,15 +3631,33 @@ const LINK_DO_NAVEGADOR = Object.freeze({
     // caminho pode não abrir entre duas redes do tipo que muda o endereço.
     SoPeloEncontro: (porta) =>
       "QUEM ESTÁ FORA DA SUA REDE ENTRA PELO PONTO DE ENCONTRO, como pelo convite.\n" +
-      "Entre duas redes que mudam o endereço a cada destino, o caminho pode não abrir. " +
-      `Para garantir, abra a porta UDP ${porta} no roteador, ou ligue o IPv6 nele, se o seu provedor oferecer.`,
+      "Em algumas redes (celular, empresa), a conexão pode não abrir. " +
+      `Para garantir, libere a porta ${porta} (UDP) no roteador, ou ligue o IPv6 nele, se o seu provedor oferecer.`,
     SoNaRede: () => "COMO O CONVITE, ESTE LINK SÓ FUNCIONA NA SUA REDE.",
     // Só 127.0.0.1: o navegador de outro aparelho não chega, nem na sua rede.
-    SoEstaMaquina: () => "COMO O CONVITE, ESTE LINK SÓ FUNCIONA NESTA MÁQUINA.",
+    SoEstaMaquina: () => "COMO O CONVITE, ESTE LINK SÓ FUNCIONA NESTE COMPUTADOR.",
     NaoSeSabe: () =>
       "ESTE LINK PODE NÃO ABRIR DE FORA DA SUA REDE.\n" +
       "O roteador pode bloquear a entrada. Teste com alguém de fora da sua rede antes de contar com ele.",
   }),
+});
+
+/**
+ * **O link curto na porta de quem hospeda** (ADR 0069): `https://<origem>/#` e
+ * o código do servidor, para mandar numa conversa. Ele vem primeiro, e o link
+ * do navegador fica logo abaixo como reserva. O rótulo e o botão estão no
+ * `index.html`; aqui, o que muda com ele.
+ */
+const LINK_CURTO = Object.freeze({
+  // O título da reserva, com o convite e o link do navegador completos logo
+  // abaixo (emenda de 30/11/2026: com link curto, as linhas de cima são as
+  // curtas).
+  reserva: "Se o convite ou o link do navegador acima não abrir, mande um destes, completos:",
+  // O código sozinho, para ditar ou digitar no SEELE.
+  codigo: (codigo) => `Código do servidor: ${codigo}. Dá para ditar, ou digitar no SEELE.`,
+  // Sem link curto, uma linha só, discreta: o convite e o link do navegador,
+  // completos, continuam nas linhas de cima.
+  ForaDoPontoPadrao: "Para este servidor, o convite e o link do navegador acima são os completos: não há outros mais curtos.",
 });
 
 /**
@@ -3536,8 +3728,8 @@ const AVISO_DO_MICROFONE_POR_VOZ_NO_CELULAR = "";
  */
 const SO_NO_APP_DO_SEELE = (aparelho) => Object.freeze({
   hospedar: ["HOSPEDAR UM SERVIDOR", "Disponível só no app do SEELE, instalado num computador.", true],
-  portaria: ["A PORTARIA DO SEU SERVIDOR", "Disponível só no app do SEELE de quem hospeda: aprovar quem bate, a senha e os convites."],
-  mods: ["INSTALAR E LIGAR MODS", "Disponível só no app do SEELE de quem hospeda: instalar, ligar, desligar e aplicar MODs."],
+  portaria: ["A PORTARIA DO SEU SERVIDOR", "Disponível só no app do SEELE do dono do servidor: aprovar quem bate, a senha e os convites."],
+  mods: ["INSTALAR E LIGAR MODS", "Disponível só no app do SEELE do dono do servidor: instalar, ligar, desligar e aplicar MODs."],
   pacotes: ["PACOTES DE MOD", "Disponível só no app do SEELE."],
   codigo: ["LIGAR PELO CÓDIGO", "Disponível só no app do SEELE."],
   receber: ["RECEBER LIGAÇÕES PELO SEU CÓDIGO", "Disponível só no app do SEELE."],
@@ -3581,7 +3773,7 @@ const FRASES_DO_CELULAR = Object.freeze({
     mic: "MIC",
     mudo: "MUDO",
     som: "SOM",
-    surdo: "SURDO",
+    surdo: "SEM SOM",
     sair: "SAIR",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
     abrirChamada: (nome) => `${nome}: abrir a chamada`,
@@ -3706,17 +3898,24 @@ const FRASES_DO_CELULAR = Object.freeze({
       hospedar: "Só no computador.",
     }),
     // O que o COLAR UM LINK recusa antes de abrir a «ENTRAR EM».
+    // O código do servidor que não abre (ADR 0069): o título da «ENTRAR EM»;
+    // o corpo é a frase do motivo (`fraseDoCodigoDoServidor`).
+    codigoDoServidor: Object.freeze({
+      titulo: "ESTE CÓDIGO DO SERVIDOR NÃO ABRE",
+    }),
     colado: Object.freeze({
-      soEndereco: Object.freeze(["UM ENDEREÇO SOZINHO NÃO ABRE CONEXÃO NO NAVEGADOR",
-        "O link traz a chave do servidor, e sem ela o navegador não conecta. Peça o link a quem hospeda."]),
+      // As mesmas palavras do `connect` da casca larga (`RECUSA_ENDERECO_SOZINHO`,
+      // em `ponte-web.js`), sem «chave» nem «conferir» (relato do dono, 29/11).
+      soEndereco: Object.freeze(["SÓ O ENDEREÇO NÃO BASTA",
+        "Para entrar pelo navegador, abra o link que o dono do servidor mandou."]),
       doApp: Object.freeze(["ESTE LINK É PARA O APP DO SEELE",
-        "No navegador ele não traz o que confere o servidor. Peça a quem hospeda o link do navegador."]),
+        "Ele não abre no navegador. Abra-o no app, ou peça ao dono do servidor o link do navegador."]),
     }),
     entrarEm: Object.freeze({
       titulo: "ENTRAR EM",
       endereco: "ENDEREÇO",
       impressao: "IMPRESSÃO DO SERVIDOR",
-      impressaoNota: "É a mesma que o SEELE de quem hospeda mostra. Quem atender com outra é recusado.",
+      impressaoNota: "É a mesma que o SEELE do dono do servidor mostra. Quem atender com outra é recusado.",
       versao: "VERSÃO",
       vale: "O LINK VALE ATÉ",
       apelido: "COMO OS OUTROS VÃO TE CHAMAR",
@@ -3756,8 +3955,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     // Os estados da tentativa, antes do ENTRAR: [título, corpo].
     estados: Object.freeze({
       "armazenamento-indisponivel": Object.freeze({
-        titulo: "O NAVEGADOR NÃO LEU A IDENTIDADE",
-        corpo: "A leitura deste aparelho não terminou. Tente ler de novo antes de entrar; nenhuma identidade nova foi criada.",
+        titulo: "O NAVEGADOR NÃO ABRIU A SUA IDENTIDADE GUARDADA",
+        corpo: "Toque TENTAR LER DE NOVO antes de entrar. Nada foi perdido nem criado de novo.",
         tentar: "TENTAR LER DE NOVO",
       }),
       "numa-aba": Object.freeze({
@@ -3772,19 +3971,19 @@ const FRASES_DO_CELULAR = Object.freeze({
       }),
       vencido: Object.freeze({
         titulo: (data) => `ESTE LINK VENCEU EM ${data}`,
-        corpo: "Peça um link novo a quem hospeda.",
+        corpo: "Peça um link novo ao dono do servidor.",
       }),
       "servidor-0.15": Object.freeze({
         titulo: SERVIDOR_ANTIGO.titulo,
         corpo: SERVIDOR_ANTIGO.corpo,
       }),
       incompleto: Object.freeze({
-        titulo: "LINK INCOMPLETO",
-        corpo: "Faltam dados do servidor, e sem eles não há como conferir quem responde. Peça o link de novo, copiado inteiro.",
+        titulo: "O LINK ESTÁ INCOMPLETO",
+        corpo: "Copie-o de novo, inteiro, da mensagem original; se continuar assim, peça o link de novo.",
       }),
       "outra-origem": Object.freeze({
-        titulo: "ESTE LINK É DE OUTRA PÁGINA DO SEELE",
-        corpo: "A sua identidade mora nesta página. Entrar pela outra cria outra pessoa, sem o que você tem aqui.",
+        titulo: "ESTE LINK É DE OUTRO ENDEREÇO DO SEELE NO NAVEGADOR",
+        corpo: "Cada endereço guarda uma identidade diferente: entrando pelo outro, você seria outra pessoa, sem os seus acessos daqui.",
       }),
       "ja-conhecido": Object.freeze({
         titulo: "ESTE APARELHO JÁ ENTRA NESTE SERVIDOR",
@@ -3797,40 +3996,48 @@ const FRASES_DO_CELULAR = Object.freeze({
         "A preparação da entrada demorou demais. Tente de novo nesta página."]),
       "armazenamento-indisponivel": Object.freeze(["O NAVEGADOR NÃO GUARDOU A IDENTIDADE",
         "A entrada parou para não perder sua chave. Mantenha esta página aberta e toque ENTRAR de novo."]),
-      "apelido-tomado": Object.freeze(["ESTE APELIDO JÁ É DE OUTRA CHAVE NESTE SERVIDOR",
-        "Se for outra pessoa, escolha outro. Se for você, este aparelho perdeu a identidade, e quem hospeda libera o nome. O convite continua valendo."]),
+      "apelido-tomado": Object.freeze(["ESTE APELIDO JÁ ESTÁ EM USO NESTE SERVIDOR",
+        "Escolha outro. Se o apelido era seu, este aparelho perdeu a sua identidade: peça ao dono do servidor para liberar o apelido. O link continua valendo."]),
       // O servidor recusa igual o convite já usado e a senha errada (spec 08),
       // e a tela não sabe qual foi: diz as duas, e o campo da senha vem junto.
       // Era «ESTE CONVITE JÁ FOI USADO», que num servidor com senha era falso.
       "segredo-recusado": Object.freeze(["O SERVIDOR NÃO ACEITOU ESTA ENTRADA",
-        "Ou este convite já foi usado, ou o servidor tem senha. Com a senha, digite-a abaixo; sem ela, peça um link novo a quem hospeda."]),
+        "Ou o servidor tem senha, ou este convite já foi usado. Se tem senha, peça-a ao dono do servidor e digite-a abaixo; se não tem, peça a ele um link novo."]),
       "convite-vencido": Object.freeze(["ESTE CONVITE VENCEU",
-        "Peça um link novo a quem hospeda."]),
+        "Peça um link novo ao dono do servidor."]),
+      // O código do servidor (ADR 0069): quem respondeu não tem a chave que o
+      // código promete. Encerra, como a chave que não confere.
+      "codigo-nao-confere": Object.freeze(["NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR DO CÓDIGO",
+        "Sua senha e seu convite não foram enviados. Confira o código com quem te mandou, por um meio em que você confia."]),
+      // O código do servidor achou o servidor, e o serviço que apresenta vocês
+      // é de uma versão anterior: a página não tem como conferir a chave dele.
+      "servidor-sem-impressao": Object.freeze(["ESTE LINK AINDA NÃO ENTRA PELO NAVEGADOR",
+        "Peça o link completo do navegador a quem te mandou, ou entre pelo app do SEELE."]),
       // A PA-53: o navegador não separa servidor fora do ar de chave trocada.
-      "sem-rede": Object.freeze(["O SERVIDOR NÃO ABRIU A CONEXÃO",
-        "Ele pode estar fora do ar, ou este link não é mais dele. O convite continua valendo: tente de novo."]),
+      "sem-rede": Object.freeze(["NÃO DEU PARA CONECTAR AO SERVIDOR",
+        "Ele pode estar desligado, ou o link ser antigo. Tente de novo; se continuar, peça um link novo ao dono do servidor."]),
       recusado: Object.freeze(["O SERVIDOR RECUSOU A ENTRADA", "O motivo que ele deu:"]),
       // A portaria de quem hospeda (ADR 0030): a batida ficou na fila dele. A
       // espera NÃO encerra a tentativa: o convite não foi gasto, e o ENTRAR
       // continua na tela.
-      "espera-de-admissao": Object.freeze(["QUEM HOSPEDA AINDA NÃO DECIDIU",
+      "espera-de-admissao": Object.freeze(["O DONO DO SERVIDOR AINDA NÃO DECIDIU",
         "Nada deu errado: o seu pedido está na porta do servidor. Quando ele admitir, toque ENTRAR de novo: o convite não foi gasto."]),
-      "admissao-recusada": Object.freeze(["QUEM HOSPEDA RECUSOU ESTA ENTRADA",
+      "admissao-recusada": Object.freeze(["O DONO DO SERVIDOR RECUSOU ESTA ENTRADA",
         "Fale com ele por outro canal se for engano."]),
       // Um servidor da lista cujo apelido este aparelho não guardou: a entrada
       // não conecta com o nome vazio, e pede o apelido no mesmo campo da «ENTRAR EM».
       "pede-apelido": Object.freeze(["ESCOLHA UM APELIDO PARA ENTRAR",
-        "Este aparelho não guardou o seu apelido neste servidor. Digite o que quer usar e toque ENTRAR: a sua chave é a mesma."]),
+        "Este aparelho não guardou o seu apelido neste servidor. Digite o que quer usar e toque ENTRAR: a sua identidade é a mesma."]),
       // Os hashes guardados de um servidor deste aparelho venceram (os
       // certificados do navegador são curtos), e a sessão não trouxe novos.
       "link-vencido": Object.freeze(["O LINK DESTE SERVIDOR VENCEU",
-        "Este aparelho só entra com um link em dia. Peça um link novo a quem hospeda, e cole aqui."]),
+        "Este aparelho só entra com um link em dia. Peça um link novo ao dono do servidor, e cole aqui."]),
       "sem-tentativa": Object.freeze(["ESTE LINK NÃO ESTÁ MAIS ABERTO",
         "Abra o link de novo, ou cole-o na tela de início."]),
       // Enquanto a página não cria a identidade dela (a 3.4 e a 2.6 da F4), um
       // link colado não tem onde abrir.
-      "sem-identidade": Object.freeze(["ESTA PÁGINA AINDA NÃO ENTRA EM SERVIDOR",
-        "A entrada pelo navegador ainda não está pronta nesta versão. Use o app do SEELE."]),
+      "sem-identidade": Object.freeze(["ESTA PÁGINA NÃO CONSEGUIU ABRIR A ENTRADA",
+        "Recarregue a página e tente de novo; se continuar, entre pelo app do SEELE."]),
     }),
     conectando: "CONECTANDO A",
     // Na espera da portaria, o que o celular faz com ela (spec §2.1).
@@ -3882,29 +4089,29 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
     // mediu; ela lista as causas possíveis, sem escolher uma, e diz o que fazer.
     // O texto é da ui-ux (o tom); a chave é do browser-signaling.
     ImpressaoDiferente:
-      "NÃO FOI POSSÍVEL VERIFICAR A CONEXÃO SEGURA COM ESTE SERVIDOR.\n" +
-      "Nada foi enviado a ele. O link pode ser de outro servidor ou estar desatualizado: " +
-      "peça a quem hospeda um link novo, por um canal em que você confia.",
+      "NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR CERTO.\n" +
+      "Sua senha e seu convite não foram enviados. O link pode ser de outro servidor ou estar velho: " +
+      "peça um link novo ao dono do servidor, por um meio em que você confia.",
     // O nome do motivo que o `rtc-web.js` dá (`FALHA_DO_ENLACE.verificacaoFalhou`):
     // a mesma frase, sem acusar.
     get VerificacaoDaConexaoSegura() {
       return this.ImpressaoDiferente;
     },
     SemCaminho:
-      "NENHUM ENDEREÇO DO LINK RESPONDEU.\n" +
-      "O servidor pode estar fora do ar ou numa rede que não aceita conexão de fora. Peça um link novo a quem hospeda.",
+      "O SERVIDOR NÃO RESPONDEU.\n" +
+      "Ele pode estar desligado, ou a internet dele não aceita conexão de fora. Peça um link novo ao dono do servidor.",
     // O link só tinha nomes (um DNS dinâmico, por exemplo), e nenhum ponto de
     // encontro: a página não sabe se o nome não resolveu ou se o servidor não
     // respondeu nele, e diz as duas.
     NomeSemResposta:
       "ESTE LINK USA UM NOME, E NADA RESPONDEU NELE.\n" +
-      "Peça um link novo a quem hospeda, copiado do app do SEELE.",
+      "Peça um link novo ao dono do servidor, copiado do app do SEELE.",
     SemRefletido:
       "ESTA REDE BLOQUEOU A CONEXÃO.\n" +
       "Tente de outra rede, como a do celular.",
     NinguemNoPonto:
-      "O PONTO DE ENCONTRO NÃO CONHECE ESTE SERVIDOR AGORA.\n" +
-      "Ou ele está fora do ar, ou quem hospeda não usa este ponto. Confira com quem hospeda.",
+      "O SERVIDOR NÃO ESTÁ DISPONÍVEL AGORA.\n" +
+      "Ele pode estar desligado, ou o link ser de outro serviço de encontro. Pergunte ao dono do servidor se ele está no ar e peça um link novo.",
     AnfitriaoCalado:
       "O SERVIDOR NÃO ATENDEU.\n" +
       "Ele pode ter acabado de fechar. Tente de novo em alguns segundos.",
@@ -3912,25 +4119,38 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
       "O PONTO DE ENCONTRO RECUSOU A CHAMADA POR EXCESSO.\n" +
       "Outras pessoas da sua rede podem estar usando o mesmo limite. Espere um pouco e tente de novo.",
     SinalMudo:
-      "O PONTO DE ENCONTRO NÃO RESPONDEU À PÁGINA.\n" +
-      "Ele pode estar fora do ar. O caminho direto do link também não abriu.",
+      "NÃO DEU PARA ACHAR O SERVIDOR.\n" +
+      "O serviço que apresenta vocês não respondeu, e a conexão direta também não abriu. Tente mais tarde, ou de outra rede.",
     // A sala pessoal de um código (ADR 0068): o ponto a achou e não disse a
     // impressão DTLS dela. A casca troca este motivo pelo `NaoLocalizou` de
     // quem liga (`motivoDaLigacaoPeloCodigoWeb`); a frase fica para quem o ler
     // cru.
     SalaSemImpressao:
       "ESTA PÁGINA NÃO CONSEGUE ENTRAR NA LIGAÇÃO DESTA PESSOA.\n" +
-      "O SEELE do outro lado, ou o ponto de encontro, é de uma versão anterior.",
+      "O SEELE do outro lado, ou o serviço de encontro, é de uma versão anterior. Peça para a pessoa atualizar o SEELE, ou ligue pelo app.",
+    // **O código do servidor** (ADR 0069): quem respondeu pelo código não é o
+    // servidor dele. A mesma gravidade da conexão que não se verifica: o pedido
+    // ao serviço de encontro já saiu, e o convite e a senha, não (nenhum
+    // `Hello`), e a tentativa acaba.
+    CodigoDoServidorNaoConfere:
+      "NÃO DEU PARA CONFIRMAR QUE ESTE É O SERVIDOR DO CÓDIGO.\n" +
+      "Quem respondeu não é o servidor deste código. Sua senha e seu convite não foram enviados. " +
+      "Confira o código com quem te mandou, por um meio em que você confia.",
+    // O servidor do código foi achado, e o serviço que apresenta vocês é de
+    // uma versão anterior: sem a chave dele, a página não tem como conferir.
+    ServidorSemImpressao:
+      "ESTE LINK AINDA NÃO ENTRA PELO NAVEGADOR.\n" +
+      "Peça o link completo do navegador a quem te mandou, ou entre pelo app do SEELE.",
     CaminhoNaoAbriu:
-      "AS DUAS REDES NÃO SE ALCANÇARAM.\n" +
-      "Quem hospeda pode abrir a porta no roteador.",
+      "A SUA INTERNET E A DO SERVIDOR NÃO CONSEGUIRAM SE CONECTAR DIRETO.\n" +
+      "Tente por outra rede (ex.: dados do celular), ou peça ao dono do servidor para liberar a porta UDP no roteador.",
     // A mesma situação de `AnfitriaoCalado`: o servidor não atendeu.
     get HandshakeTimeout() {
       return this.AnfitriaoCalado;
     },
     ProtocoloDoEnlace:
-      "ESTE SERVIDOR É DE OUTRA VERSÃO.\n" +
-      "Peça um link novo a quem hospeda.",
+      "ESTE SERVIDOR USA UMA VERSÃO DO SEELE QUE ESTA PÁGINA NÃO ENTENDE.\n" +
+      "Recarregue a página; se continuar, avise o dono do servidor.",
     SemWebRtc:
       "ESTE NAVEGADOR NÃO TEM OS RECURSOS DE CONEXÃO QUE A PÁGINA PRECISA.\n" +
       "Abra num Chrome, Edge, Firefox ou Safari atualizado.",
@@ -4022,10 +4242,10 @@ const FRASES_DO_TESTE_DE_CONEXAO = Object.freeze({
   nota: Object.freeze({
     noApp:
       "Abre no navegador um teste do caminho até o servidor. Leve o convite: ele pede para colar. " +
-      "O resultado sai num texto para copiar e mandar a quem hospeda.",
+      "O resultado sai num texto para copiar e mandar ao dono do servidor.",
     naPagina:
       "Abre numa aba nova um teste do caminho até o servidor. Leve o link do servidor: ele pede para colar. " +
-      "O resultado sai num texto para copiar e mandar a quem hospeda.",
+      "O resultado sai num texto para copiar e mandar ao dono do servidor.",
   }),
   abriu: Object.freeze({
     noApp: "O teste abriu no navegador.",
@@ -4122,7 +4342,7 @@ const FRASES_DOS_CARGOS = Object.freeze({
   permissoes: Object.freeze({
     ReadChannel: ["LER OS CANAIS", "Ver o que foi escrito nos canais de texto."],
     WriteChannel: ["ESCREVER NOS CANAIS", "Mandar mensagens nos canais de texto."],
-    AttachFile: ["ANEXAR ARQUIVOS", "Pôr arquivos no disco de quem hospeda, junto das mensagens."],
+    AttachFile: ["ANEXAR ARQUIVOS", "Pôr arquivos no disco do dono do servidor, junto das mensagens."],
     ViewVoiceRoom: ["VER AS SALAS DE VOZ", "Saber que a sala existe e quem está dentro dela."],
     EnterVoiceRoom: ["ENTRAR NAS SALAS DE VOZ", "Entrar numa sala e ouvir quem fala nela."],
     Speak: ["FALAR", "Mandar a própria voz para a sala em que está."],
@@ -4229,13 +4449,13 @@ const FRASES_DOS_CARGOS = Object.freeze({
   semSessao: "Sem servidor na tela: os cargos são de um servidor, e esta janela não está em nenhum.",
   naoLeu: "NÃO FOI POSSÍVEL LER OS CARGOS DESTE SERVIDOR.",
   semCargos:
-    "ESTE SERVIDOR NÃO RESPONDE SOBRE CARGOS.\nEle pode ser de uma versão sem cargos. Quem hospeda decide quando atualizar.",
+    "ESTE SERVIDOR NÃO RESPONDE SOBRE CARGOS.\nEle pode ser de uma versão sem cargos. O dono do servidor decide quando atualizar.",
   /** O verbo foi mandado e o servidor não respondeu nem aceitando nem recusando. */
   semConfirmacao:
     "O SERVIDOR NÃO CONFIRMOU A MUDANÇA.\nEla pode ter entrado ou não: a lista foi relida. Confira antes de tentar de novo.",
   confirmando: "mandado ao servidor; esperando a resposta…",
   semDono:
-    "ESTE SERVIDOR NÃO TEM PROPRIETÁRIO DECLARADO. Quem hospeda o declara pela máquina que hospeda.",
+    "ESTE SERVIDOR NÃO TEM PROPRIETÁRIO DECLARADO. O dono do servidor o declara pelo computador onde o servidor roda.",
   pessoaSemNome: (id) => `pessoa nº ${id}`,
   /**
    * As recusas que o servidor nomeia (`seele_proto::cargos::RecusaDeCargo`),
@@ -4344,7 +4564,7 @@ const FRASES_DOS_PERFIS = Object.freeze({
     ServidorAntigo: "Este servidor ainda não tem perfis (é anterior à 0.19).",
     NotConnected: "Sem conexão com o servidor.",
     RecusaDesconhecida: "O servidor recusou a imagem.",
-    NaoGravei: "Não deu para guardar nesta máquina.",
+    NaoGravei: "Não deu para guardar neste aparelho.",
     Mudou: "A imagem mudou no meio. Tente de novo.",
   }),
   // As recusas de campo, ao lado de cada campo.

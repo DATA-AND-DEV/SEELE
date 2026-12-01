@@ -195,6 +195,12 @@ async function oferecerOLinkDoNavegador() {
   await abrirServidores();
   if (minha !== vezDoLinkNaCascaLarga) return;
   $("servidores-endereco").value = lido.endereco ?? "";
+  // O link curto que não abre (ADR 0069) diz a frase do código, e não só
+  // «incompleto».
+  if (lido.motivo?.CodigoDoServidor) {
+    recusarServidor(fraseDoCodigoDoServidor(lido.motivo.CodigoDoServidor));
+    return;
+  }
   if (!["pronto", "ja-conhecido", "numa-aba"].includes(lido.estado)) {
     const frase = FRASES_DO_CELULAR.entrada.estados[lido.estado];
     recusarServidor(frase?.corpo ?? FRASES_DO_CELULAR.entrada.desfechos.recusado[1]);
@@ -291,6 +297,13 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
     recusarServidor(ENTRADA_COLADA[lida]);
     return;
   }
+  // **O código do servidor que não abre** (ADR 0069): cortado, com um símbolo
+  // trocado, de outro endereço. O motivo vem inteiro do `ler_entrada`, com o
+  // número de símbolos e o caractere, e a frase é a dele.
+  if (lida?.CodigoDoServidorComErro) {
+    recusarServidor(fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro));
+    return;
+  }
   if (lida?.Codigo) {
     // Ligar: o nome é o que a agenda dá a quem tem esse código, e sem ele o
     // código, que é o que a pessoa colou.
@@ -302,7 +315,13 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
 
   let alvo = lida?.Endereco ?? escrito;
   let token = null;
-  if (lida?.Convite) {
+  // **O código do servidor** (ADR 0069), pelo link curto ou solto, segue como
+  // um convite comum: o `analisar_convite` dá o alvo `#CÓDIGO`, o convite de
+  // uso único e a versão, nas duas cascas (no navegador, a ponte guarda o link
+  // para a identidade abrir no `connect`). A senha, quando o servidor tem, é
+  // pedida como sempre, depois da recusa.
+  const doCodigo = Boolean(lida?.CodigoDoServidor);
+  if (lida?.Convite || doCodigo) {
     try {
       const convite = await invoke("analisar_convite", { link: escrito });
       alvo = convite.alvo;
@@ -336,7 +355,12 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   // versão, é ele que leva o SEELE daquela versão já ao servidor
   // (`entrarPelaRecusa`). Um endereço cru não tem link. **Quem diz o que é
   // link é o `ler_entrada`** (tarefa 30 da F7), e não um `startsWith` aqui.
-  irParaOServidor(alvo, null, token, undefined, lida?.Convite ? escrito : null);
+  // O link curto e o convite curto descem também (o `abrir_versao` os
+  // aceita); o código digitado solto, não: ele não é link, e a outra versão
+  // não tem o que abrir.
+  const eLink = escrito.startsWith("https:") || escrito.startsWith("seele:");
+  const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
+  irParaOServidor(alvo, null, token, undefined, linkColado);
 });
 
 $("servidores-fechar").addEventListener("click", fecharServidores);
@@ -435,11 +459,56 @@ function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, li
   // Esta leitura morava aqui, e era a **única** porta que a fazia: quem
   // hospedava não passava por ela e conectava sem nome. Ela desceu para o
   // `conectar`, que é por onde toda conexão passa.
+  // **Quem liga entra na chamada direto depois do atendimento** (pedido do
+  // dono), e no navegador o áudio só abre dentro de um gesto: é este clique de
+  // LIGAR que o abre, antes de qualquer espera (`abrirOAudioDaLigacaoNoGesto`,
+  // em `ponte-web.js`). A entrada na sala, depois, o reaproveita; se ele não
+  // abriu, a vista diz por quê e oferece o ENTRAR NA SALA. No app, nada: o
+  // áudio nativo não pede gesto. A ligação que não abre sessão solta o que
+  // abriu; a que abre o entrega à sessão dela, que o solta se acabar fora da
+  // sala.
+  const audio = ligar && typeof abrirOAudioDaLigacaoNoGesto === "function" ? abrirOAudioDaLigacaoNoGesto(alvo) : null;
+  // **Só o LIGAR (e o ATENDER) pedem a entrada sozinha na sala**: a ligação
+  // aberta por uma linha da lista, ou pela trilha, não. Ver
+  // `armarAEntradaSozinha`, em `camada-sessoes.js`.
+  const armada = ligar && typeof armarAEntradaSozinha === "function" ? armarAEntradaSozinha(alvo) : null;
+  const antes = typeof vistaDaJanela === "object" ? vistaDaJanela.sessao : null;
+  if (audio) avisarDoMicrofoneDaLigacao(audio);
   // Numa ligação, o nome de quem é chamado vai junto: é dele que saem o
   // CHAMANDO e as frases de quem liga (tarefa 28 da F7).
-  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null).catch((falha) =>
-    console.warn("conectar:", falha),
-  );
+  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null)
+    .catch((falha) => console.warn("conectar:", falha))
+    .finally(() => {
+      if (audio) {
+        avisarDoMicrofoneDaLigacao(null);
+        soltarOAudioDaLigacao(audio);
+      }
+      // Sem sessão nova na vista, a tentativa não abriu nada: o pedido cai.
+      if (armada && (typeof vistaDaJanela !== "object" || vistaDaJanela.sessao === antes)) desarmarAEntradaSozinha(armada);
+    });
+}
+
+/**
+ * **A pessoa sabe que o microfone abre no LIGAR** (na página): na tela
+ * CHAMANDO, uma linha diz que o navegador pede o microfone agora e que ele só
+ * é usado depois que atenderem. Se o navegador negar ali mesmo, a linha diz
+ * na hora o que fazer, em vez de a pessoa só descobrir depois do atendimento.
+ * `null` apaga a linha.
+ */
+let pedidoDoMicrofoneAvisado = null;
+function avisarDoMicrofoneDaLigacao(audio) {
+  const linha = $("boot-ligacao-microfone");
+  if (!linha) return;
+  const pedido = audio?.pedido ?? null;
+  pedidoDoMicrofoneAvisado = pedido;
+  linha.hidden = pedido === null;
+  linha.textContent = pedido === null ? "" : FRASES_DAS_SESSOES.microfoneNoLigar.pedido;
+  if (pedido === null) return;
+  // Só a linha deste LIGAR: a de um LIGAR mais novo não é reescrita pela recusa de um velho.
+  pedido.catch((falha) => {
+    if (pedidoDoMicrofoneAvisado !== pedido || falha?.etapaDaVoz !== "microfone") return;
+    linha.textContent = FRASES_DAS_SESSOES.microfoneNoLigar.negado;
+  });
 }
 
 // --------------------------------------------------------------------------

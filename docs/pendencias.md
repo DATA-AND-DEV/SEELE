@@ -2238,7 +2238,7 @@ fixa a chave que a impressão esperada desmente, e o convite, a senha e o apelid
 não chegam a quem atendeu com a chave errada. A recusa não grava pino. Sem pino,
 sem link e sem impressão guardada na lista para esse endereço, a visita seguinte
 volta a ser PRIMEIRO CONTATO, dito como tal na tela («CHAVE FIXADA… Ninguém
-confirmou»), e entra se a pessoa digitar o endereço: é o TOFU do ADR 0003, e não
+confirmou»; calado desde a emenda de 30/11/2026, abaixo), e entra se a pessoa digitar o endereço: é o TOFU do ADR 0003, e não
 uma entrada calada num servidor já recusado. Com impressão guardada, a visita
 seguinte confere por ela e é recusada de novo. Duas limpezas de pino sobraram
 para o aperto que falha por outro motivo, depois de fixar:
@@ -2284,6 +2284,15 @@ ele fica sem conexão de pé, com o convite inteiro e a portaria vazia.
 desenhada para um humano — é a mesma ausência da pendência 13, e é lá que ela
 está contada.
 
+**Emenda de 30/11/2026** (decisão do dono de 30/11/2026, ao ver o app rodando: «tira a mensagem de primeiro contato»): o primeiro contato, cego ou verificado, não
+é mais dito na tela. A faixa «PRIMEIRO CONTATO…» saiu da sessão
+(`fraseDoVeredito`, em `apps/seele-app/ui/tela-sessao.js`), e o registro do
+aperto não a repete. No mesmo dia saiu também a linha «O CONVITE (ou A LISTA)
+JÁ CONFIRMOU A CHAVE DESTE SERVIDOR» da tela de conferir («Sim, tirar», do
+dono): a impressão do servidor não aparece em lugar nenhum na primeira entrada.
+O que está escrito acima sobre a recusa, o pino e a impressão guardada continua
+valendo: só as frases saíram.
+
 ## 13 · As três telas novas do app nunca foram vistas por ninguém
 
 **Sintoma.** Não há sintoma relatado, e é justamente esse o problema. Três
@@ -2306,6 +2315,10 @@ papel, se a faixa de veredito aparece onde alguém vai ler.
 **O que ficou tentado.** Nada — e a ausência é o registro. `specs/06-clientes-gui.md`
 já descreve as três como prontas, e é essa diferença entre "descrito" e "visto"
 que esta entrada existe para não deixar passar calada.
+
+Emenda de 30/11/2026: a faixa de veredito só acende, desde a decisão do dono de 30/11/2026, ao ver o app rodando: «tira a mensagem de primeiro contato», para o
+convite ou a lista que não corresponde ao servidor de sempre (`InviteDisagrees`);
+o primeiro contato não a acende mais.
 
 **Por que não foi resolvido.** Precisa de uma máquina com tela e de alguém na
 frente dela. Não é tarefa de código, e fingir que um teste de texto substitui

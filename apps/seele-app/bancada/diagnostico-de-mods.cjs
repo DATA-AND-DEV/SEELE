@@ -416,19 +416,19 @@ async function quemPintaCadaLugar(navegador, servidor) {
   let cartao = await linha("pessoa.cartao");
   assert.match(cartao, /desenhado por mod\/a/, `sem preferência, quem vale é o de maior prioridade: ${cartao}`);
   assert.match(cartao, /pediram e não receberam: mod\/b/, `quem perdeu a disputa não foi dito: ${cartao}`);
-  assert.match(cartao, /preferência desta máquina: automática/, `a preferência automática não foi dita: ${cartao}`);
+  assert.match(cartao, /preferência deste aparelho: automática/, `a preferência automática não foi dita: ${cartao}`);
 
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", "mod/b"));
   cartao = await linha("pessoa.cartao");
   assert.match(cartao, /desenhado por mod\/b/, `com mod/b escolhido, ele não foi dito como quem desenha: ${cartao}`);
   assert.match(cartao, /pediram e não receberam: mod\/a/, `com mod/b escolhido, mod/a não foi dito como quem perdeu: ${cartao}`);
-  assert.match(cartao, /preferência desta máquina: mod\/b/, `a escolha desta máquina não foi dita: ${cartao}`);
+  assert.match(cartao, /preferência deste aparelho: mod\/b/, `a escolha desta máquina não foi dita: ${cartao}`);
   await esperarALinha(pagina, "pessoa.cartao", /mídia: \d+ carregando$/, "o cartão de mod/b, escolhido, não montou a mídia dele");
 
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", APRESENTACAO_NATIVA));
   cartao = await linha("pessoa.cartao");
-  assert.match(cartao, /o SEELE desenha, por escolha desta máquina/, `o SEELE escolhido não foi dito como quem desenha: ${cartao}`);
-  assert.match(cartao, /preferência desta máquina: o SEELE desenha/, `o valor reservado «o SEELE desenha» não foi dito: ${cartao}`);
+  assert.match(cartao, /o SEELE desenha, por escolha deste aparelho/, `o SEELE escolhido não foi dito como quem desenha: ${cartao}`);
+  assert.match(cartao, /preferência deste aparelho: o SEELE desenha/, `o valor reservado «o SEELE desenha» não foi dito: ${cartao}`);
   // **A mídia é de quem pinta.** O cartão de mod/b continua montado, com a
   // mídia a caminho, e quem pinta é o SEELE.
   assert.match(

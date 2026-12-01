@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
-"""Gera os ícones do app a partir dos desenhos de ícone da marca.
+"""Gera as cópias da marca em `ui/`, a cartela e, com `--simbolo`, os ícones
+do app a partir dos desenhos de ícone do símbolo.
 
-    python3 design/marca/gerar-icones.py
+    python3 design/marca/gerar-icones.py              # cópias em ui/ e cartela
+    python3 design/marca/gerar-icones.py --simbolo    # e volta o app ao ícone do símbolo
+
+**Desde a 1.2 os ícones do aplicativo são o mascote**, escritos por
+`design/mascote/gerar-icones.py`. Sem `--simbolo` este arquivo não toca em
+`apps/seele-app/icons/`.
 
 Ferramenta de humano, rodada quando a marca muda — **não** entra em build nem em
 CI. O que o build usa são os arquivos que isto escreve, e eles estão versionados.
@@ -524,33 +530,37 @@ def main() -> None:
             "Os ícones já estão versionados; só rode se a marca mudar."
         )
 
-    DESTINO.mkdir(parents=True, exist_ok=True)
+    # Os ícones do app são o mascote desde a 1.2 (design/mascote/gerar-icones.py);
+    # o do símbolo só volta a eles com --simbolo.
+    simbolo = "--simbolo" in sys.argv[1:]
+    if simbolo:
+        DESTINO.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        trabalho = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp:
+            trabalho = Path(tmp)
 
-        # O que o macOS pede por dentro do `.icns`, e o que o Tauri, o Windows e
-        # o Linux pedem em PNG e em `.ico`.
-        recortada = familia(True, [16, 32, 64, 128, 256, 512, 1024], trabalho)
-        quadrada = familia(False, [16, 32, 48, 64, 128, 256, 512], trabalho)
+            # O que o macOS pede por dentro do `.icns`, e o que o Tauri, o Windows e
+            # o Linux pedem em PNG e em `.ico`.
+            recortada = familia(True, [16, 32, 64, 128, 256, 512, 1024], trabalho)
+            quadrada = familia(False, [16, 32, 48, 64, 128, 256, 512], trabalho)
 
-        (DESTINO / "32x32.png").write_bytes(quadrada[32])
-        (DESTINO / "128x128.png").write_bytes(quadrada[128])
-        (DESTINO / "128x128@2x.png").write_bytes(quadrada[256])
-        (DESTINO / "icon.png").write_bytes(quadrada[512])
+            (DESTINO / "32x32.png").write_bytes(quadrada[32])
+            (DESTINO / "128x128.png").write_bytes(quadrada[128])
+            (DESTINO / "128x128@2x.png").write_bytes(quadrada[256])
+            (DESTINO / "icon.png").write_bytes(quadrada[512])
 
-        escrever_ico(DESTINO / "icon.ico", {l: quadrada[l] for l in (16, 32, 48, 64, 128, 256)})
+            escrever_ico(DESTINO / "icon.ico", {l: quadrada[l] for l in (16, 32, 48, 64, 128, 256)})
 
-        # `.icns` via iconutil, que quer um diretório com nomes exatos.
-        conjunto = trabalho / "SEELE.iconset"
-        conjunto.mkdir()
-        for base in (16, 32, 128, 256, 512):
-            (conjunto / f"icon_{base}x{base}.png").write_bytes(recortada[base])
-            (conjunto / f"icon_{base}x{base}@2x.png").write_bytes(recortada[base * 2])
-        subprocess.run(
-            ["iconutil", "-c", "icns", str(conjunto), "-o", str(DESTINO / "icon.icns")],
-            check=True,
-        )
+            # `.icns` via iconutil, que quer um diretório com nomes exatos.
+            conjunto = trabalho / "SEELE.iconset"
+            conjunto.mkdir()
+            for base in (16, 32, 128, 256, 512):
+                (conjunto / f"icon_{base}x{base}.png").write_bytes(recortada[base])
+                (conjunto / f"icon_{base}x{base}@2x.png").write_bytes(recortada[base * 2])
+            subprocess.run(
+                ["iconutil", "-c", "icns", str(conjunto), "-o", str(DESTINO / "icon.icns")],
+                check=True,
+            )
 
     # O app carrega a marca de dentro da própria pasta `ui/` — a CSP dele só
     # aceita `'self'`, e um caminho para fora de `ui/` não é servido. As cópias
@@ -564,8 +574,9 @@ def main() -> None:
 
     cartela()
 
-    for arquivo in sorted(DESTINO.iterdir()):
-        print(f"  {arquivo.name:20} {arquivo.stat().st_size:>8} bytes")
+    if simbolo:
+        for arquivo in sorted(DESTINO.iterdir()):
+            print(f"  {arquivo.name:20} {arquivo.stat().st_size:>8} bytes")
     print("  ui/marca-simbolo.svg, ui/marca-assinatura.svg, ui/marca-muda.svg")
 
 

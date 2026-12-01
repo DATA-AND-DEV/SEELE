@@ -57,10 +57,10 @@ exigir(
   "a porta ocupada não foi dita no perfil (ou a entrada falou): «" + texto("perfil-sala-estado") + "»",
 );
 sala({ estado: "NoAr", registro: { registro: "SemResposta" }, firewall: null });
-await ate(() => texto("perfil-sala-estado").startsWith("SEU CÓDIGO NÃO ESTÁ ACHÁVEL AGORA"), 1000);
+await ate(() => texto("perfil-sala-estado").startsWith("NINGUÉM CONSEGUE LIGAR PARA VOCÊ PELO CÓDIGO AGORA"), 1000);
 relatar("sem resposta: " + texto("perfil-sala-estado"));
 exigir(
-  texto("perfil-sala-estado").startsWith("SEU CÓDIGO NÃO ESTÁ ACHÁVEL AGORA") && !naEntrada(),
+  texto("perfil-sala-estado").startsWith("NINGUÉM CONSEGUE LIGAR PARA VOCÊ PELO CÓDIGO AGORA") && !naEntrada(),
   "o código não achável não foi dito no perfil: «" + texto("perfil-sala-estado") + "»",
 );
 

@@ -41,12 +41,10 @@ pub enum LinkTrust {
     Verified,
 }
 
-/// Quanto se espera para ter certeza de que a recusa dos MODs chegou.
-///
-/// Curto porque é tempo gasto por quem já decidiu não entrar, e existe porque
-/// uma recusa não confirmada é indistinguível de uma conexão que caiu — ver
-/// onde ela é usada.
-const ESPERA_DA_RECUSA: std::time::Duration = std::time::Duration::from_secs(1);
+/// Quanto se espera para ter certeza de que a recusa dos MODs chegou — ver
+/// onde ela é usada. Mora em `seele_sessao::prazos`, de onde a página também a
+/// lê.
+const ESPERA_DA_RECUSA: std::time::Duration = crate::prazos::ESPERA_DA_RECUSA;
 
 /// Why a connection did not happen.
 ///
@@ -702,42 +700,32 @@ impl Client {
         // resposta depois da prova, e dela até a sessão, os 10 s de sempre,
         // contados do começo. Numa sala pessoal essa resposta pode ser
         // `Tocando`: quem recebe ainda vai decidir, e dali em diante o prazo é o
-        // do toque ([`prazo_do_toque`]), contado de quando ele chegou.
-        let fim_do_aperto = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
-        let (resposta, carimbo) = tokio::time::timeout_at(
-            fim_do_aperto,
-            handshake(
-                &mut send,
-                &mut recv,
-                nickname,
-                signing_key,
-                &impressao,
-                &connection.impressao_dtls_local(),
-                join_secret,
-            ),
+        // do toque ([`prazo_do_toque`]), contado de quando ele chegou. O que cada
+        // quadro quer dizer é do `seele_sessao::aperto`, o mesmo da página.
+        let aperto = seele_sessao::aperto::Aperto::novo(seele_sessao::aperto::Pedido {
+            casca: seele_sessao::aperto::Casca::App,
+            // **Quem atendeu provou ser uma sala pessoal**: a ligação pelo
+            // código, ou a sala que atendeu um endereço e se apresentou (a
+            // decisão de 16/10). Os 96 bytes da apresentação, depois de
+            // `conferir_quem_atendeu` passar, são uma assinatura conferida sobre
+            // este DTLS; um servidor manda a apresentação vazia.
+            sala_pessoal: matches!(esperada, Some(crate::enlace::Esperada::Codigo(_)))
+                || connection.apresentacao().len()
+                    == crate::confere_codigo::APRESENTACAO_DA_SALA_LEN,
+            impressao,
+            impressao_dtls_local: connection.impressao_dtls_local(),
+            aceito: aceito.map(str::to_owned),
+        });
+        let (session, carimbo) = handshake(
+            &mut send,
+            &mut recv,
+            aperto,
+            nickname,
+            signing_key,
+            join_secret,
+            tocou.as_ref(),
         )
-        .await
-        .map_err(|_| ConnectError::HandshakeTimeout)??;
-        let (session, carimbo) = if let ServerMessage::Tocando { prazo_s } = resposta {
-            tracing::info!(prazo_s, "tocando: quem recebe vai decidir");
-            // Um `send` recusado é quem ouvia ter desistido, e o aperto segue.
-            if let Some(tocou) = &tocou {
-                let _ = tocou.send(prazo_s);
-            }
-            tokio::time::timeout(
-                prazo_do_toque(prazo_s),
-                depois_do_toque(&mut send, &mut recv, carimbo, aceito),
-            )
-            .await
-            .map_err(|_| ConnectError::HandshakeTimeout)??
-        } else {
-            tokio::time::timeout_at(
-                fim_do_aperto,
-                concluir(&mut send, &mut recv, carimbo, aceito, resposta),
-            )
-            .await
-            .map_err(|_| ConnectError::HandshakeTimeout)??
-        };
+        .await?;
 
         // **A chave inteira fica pinada depois da primeira ligação completa**
         // (ADR 0060, «Força»): daqui em diante, a conferência daquele código usa
@@ -2923,6 +2911,25 @@ pub(crate) fn conferir_quem_atendeu(
         let a_pinar = pino.is_none().then_some((*codigo, chave));
         return Ok((decisao, a_pinar, impressao_da_sala));
     }
+    // **O código de um servidor** (ADR 0069): antes de qualquer pino, a
+    // impressão do DTLS tem de começar pelos 95 bits do código. Quem ocupou as
+    // marcas do código no ponto e atendeu com outro certificado para aqui,
+    // antes do `Hello`, com a recusa de uma impressão que não confere: o
+    // «esperado» é o código, que é o que a pessoa tem na mão.
+    if let Some(crate::enlace::Esperada::CodigoDoServidor(codigo)) = esperada {
+        if !codigo.confere_impressao(impressao_dtls) {
+            tracing::warn!(
+                chave = %pin_key,
+                ofertada = %hex(impressao_dtls),
+                "a impressão de quem atendeu não começa pelos bits do código do servidor: \
+                 recusado dentro do TLS, antes do `Hello`, e nada foi fixado"
+            );
+            return Err(ConnectError::InviteMismatch {
+                expected: codigo.to_string(),
+                offered: hex(impressao_dtls),
+            });
+        }
+    }
     // **A sala atendeu um endereço, e entra pelo TOFU da chave dela** (como na
     // 0.16: a decisão de 16/10 e o ADR 0060, «o dono entra na própria sala por
     // `127.0.0.1:8385`, e o pino do TOFU é por endereço»).
@@ -2954,7 +2961,12 @@ pub(crate) fn conferir_quem_atendeu(
         pin_key.to_owned(),
         esperada.and_then(|esperada| match esperada {
             crate::enlace::Esperada::Certificado(impressao) => Some(impressao.clone()),
-            crate::enlace::Esperada::Codigo(_) => None,
+            // O código do servidor já conferiu os 95 bits, logo acima; daqui
+            // em diante é o TOFU sem impressão inteira esperada, pela chave de
+            // pino do destino, e o primeiro contato fixa os 256 bits.
+            crate::enlace::Esperada::Codigo(_) | crate::enlace::Esperada::CodigoDoServidor(_) => {
+                None
+            }
         }),
         o_pino_prova_o_servidor,
     );
@@ -3052,6 +3064,63 @@ mod quem_atendeu_e_conferido_antes_do_hello {
             pins.pinned("casa:8383"),
             None,
             "a recusa fixou a chave errada"
+        );
+    }
+
+    /// **O código de um servidor** (ADR 0069): a impressão que não começa
+    /// pelos 95 bits do código é recusada antes do `Hello` e nada é fixado; a
+    /// que começa passa, e o primeiro contato fixa os 256 bits sob a chave do
+    /// destino, que a volta seguinte confere inteira.
+    #[test]
+    fn o_codigo_do_servidor_confere_os_95_bits_e_o_pino_fixa_o_resto() {
+        use seele_proto::codigo_do_servidor::CodigoDoServidor;
+        let pins = loja();
+        let verdadeira = [0x3c_u8; 32];
+        let codigo = CodigoDoServidor::da_impressao(&verdadeira);
+        let esperada = crate::enlace::Esperada::CodigoDoServidor(codigo);
+        let chave = format!("#{codigo}");
+
+        // Um impostor com outra impressão: recusado, sem pino.
+        let impostora = [0x5a_u8; 32];
+        assert_eq!(
+            conferir_quem_atendeu(&[], &impostora, &chave, Some(&esperada), false, &pins)
+                .map(|_| ()),
+            Err(ConnectError::InviteMismatch {
+                expected: codigo.to_string(),
+                offered: hex(&impostora),
+            })
+        );
+        assert_eq!(pins.pinned(&chave), None, "a recusa fixou a chave errada");
+
+        // O servidor de verdade: primeiro contato, e o pino fica com a
+        // impressão inteira.
+        let (decisao, a_pinar, amarrada) =
+            conferir_quem_atendeu(&[], &verdadeira, &chave, Some(&esperada), false, &pins)
+                .expect("a impressão do código");
+        assert_eq!(
+            decisao,
+            PinDecision::FirstContact {
+                fingerprint: hex(&verdadeira)
+            }
+        );
+        assert!(a_pinar.is_none(), "um servidor não pina chave de pessoa");
+        assert_eq!(amarrada, verdadeira);
+        assert_eq!(pins.pinned(&chave), Some(hex(&verdadeira)));
+
+        // Outro certificado com os mesmos 95 bits (o resto diferente) passa
+        // na conferência do código, e o pino o recusa como chave trocada.
+        let mut gemea = verdadeira;
+        gemea[20] ^= 0xff;
+        assert!(
+            codigo.confere_impressao(&gemea),
+            "o caso de teste devia conferir"
+        );
+        assert_eq!(
+            conferir_quem_atendeu(&[], &gemea, &chave, Some(&esperada), false, &pins).map(|_| ()),
+            Err(ConnectError::PinChanged {
+                pinned: hex(&verdadeira),
+                offered: hex(&gemea),
+            })
         );
     }
 
@@ -3654,13 +3723,9 @@ mod como_este_build_se_apresenta {
 }
 
 /// **A folga do prazo do toque** (tarefa 16 da F7): o que quem liga espera além
-/// do `prazo_s` que a sala mandou no `Tocando`.
-///
-/// A sala manda «ninguém atendeu» no instante em que o prazo vence, e a razão
-/// ainda tem de atravessar a rede. Sem folga, quem liga desistiria no mesmo
-/// instante em que ela está a caminho, e a tela diria «tempo esgotado» onde a
-/// sala disse por quê.
-const FOLGA_DO_TOQUE: std::time::Duration = std::time::Duration::from_secs(5);
+/// do `prazo_s` que a sala mandou no `Tocando`. O porquê está em
+/// `seele_sessao::prazos::FOLGA_DO_TOQUE`, de onde a página também a lê.
+const FOLGA_DO_TOQUE: std::time::Duration = crate::prazos::FOLGA_DO_TOQUE;
 
 /// O prazo de quem ouviu `Tocando { prazo_s }`: o do toque, mais a
 /// [`FOLGA_DO_TOQUE`].
@@ -3668,262 +3733,174 @@ fn prazo_do_toque(prazo_s: u16) -> std::time::Duration {
     std::time::Duration::from_secs(u64::from(prazo_s)) + FOLGA_DO_TOQUE
 }
 
-/// O aperto de mão até a prova da chave, e a primeira resposta depois dela, com
-/// o número da sessão.
+/// **O aperto de mão**, do `Hello` à sessão: a E/S, os prazos e a chave deste
+/// lado, e a decisão de cada quadro no [`seele_sessao::aperto::Aperto`], que a
+/// página também segue.
 ///
-/// A resposta é a sessão, o anúncio de MODs, uma recusa, ou, numa sala pessoal,
-/// `Tocando`: quem chama decide o prazo do resto, e o resto é [`concluir`].
+/// O prazo começa nos 10 s do aperto ([`HANDSHAKE_TIMEOUT`], contados daqui), e
+/// troca pelo do toque ([`prazo_do_toque`], contado de quando ele chegou) se a
+/// sala pessoal mandar `Tocando`. Vencido, [`ConnectError::HandshakeTimeout`].
 async fn handshake(
     send: &mut crate::transporte::Envio,
     recv: &mut crate::transporte::Recebe,
+    mut aperto: seele_sessao::aperto::Aperto,
     nickname: &str,
     signing_key: &SigningKey,
-    impressao: &[u8; 32],
-    impressao_dtls_local: &[u8; 32],
     join_secret: Option<&str>,
-) -> Result<(ServerMessage, u8), ConnectError> {
+    tocou: Option<&tokio::sync::mpsc::UnboundedSender<u16>>,
+) -> Result<(SessionInfo, u8), ConnectError> {
+    use seele_sessao::aperto::Passo;
+
+    let mut prazo = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
+    let vencido = |_| ConnectError::HandshakeTimeout;
+
     // **O `Hello` sai com a mínima desta build** (adendo de 08/10/2026, §4):
     // é o número que qualquer servidor da mesma linha lê. O da sessão é o que o
-    // servidor carimbar na primeira resposta, logo abaixo.
-    frame::write_em(
-        send,
-        seele_proto::version::VERSAO_MINIMA,
-        &ClientMessage::Hello {
-            faixa: seele_proto::version::FAIXA,
-            // As APIs de MOD que esta build roda (D-fio-7). O servidor ainda
-            // não as lê; quem lê é a sessão do Plano 3.
-            apis_de_mod: seele_proto::mods::APIS_ACEITAS.to_vec(),
-            client: quem_sou_eu().into(),
-            nickname: nickname.to_owned(),
-            public_key: signing_key.verifying_key().to_bytes().to_vec(),
-            join_secret: join_secret.map(str::to_owned),
-            material_e2ee: None,
-        },
-    )
-    .await
-    .map_err(|error| {
-        tracing::warn!(%error, "could not send Hello");
-        ConnectError::Unreachable
-    })?;
-
-    // **A primeira resposta é lida bruta**, e o byte 0 dela é conferido antes
-    // do `decode` (ADR 0058). O `decode` recusaria um número de fora sem dizer
-    // qual veio, e o erro virava `Unreachable`: a tela dizia «não foi possível
-    // alcançar o servidor» de um servidor que tinha respondido — e respondido
-    // justamente o que a pessoa precisava saber, a versão dele.
-    let primeira = frame::ler_bruto(recv).await.map_err(|error| {
-        tracing::warn!(%error, "no Challenge came back");
-        ConnectError::Unreachable
-    })?;
-    let Some(&numero) = primeira.first() else {
-        // `ler_bruto` recusa o quadro vazio antes; isto só fecha o `match`.
-        return Err(ConnectError::ProtocolViolation);
-    };
-    // Aceito, o número é o da sessão: toda escrita daqui em diante sai com ele.
-    let carimbo = seele_proto::version::confere_o_carimbo(numero).map_err(|recusa| {
-        tracing::warn!(
-            numero,
-            %recusa,
-            "o servidor respondeu num número de protocolo que esta build não fala"
-        );
-        ConnectError::OutraLinha { numero }
-    })?;
-    let challenge = seele_proto::control::decode::<ServerMessage>(&primeira).map_err(|error| {
-        tracing::warn!(%error, "no Challenge came back");
-        ConnectError::Unreachable
-    })?;
-    let nonce = match challenge {
-        ServerMessage::Challenge { nonce } => nonce,
-        // specs/02-protocolo.md: the reason is enumerated and specific, and it
-        // survives all the way to the shell that has to explain it.
-        ServerMessage::Disconnecting { reason } => {
-            return Err(ConnectError::Refused { reason });
-        }
-        other => {
-            tracing::warn!(?other, "expected Challenge");
-            return Err(ConnectError::ProtocolViolation);
-        }
-    };
-
-    // **O cliente nunca assina bytes vindos do fio** (o S2, adendo de
-    // 08/10/2026, §9). O nonce tem de ter exatamente 32 bytes, e o que se
-    // assina é a mensagem que o `seele-proto` monta: o rótulo, a impressão do
-    // servidor que esta conexão conferiu, a impressão DTLS **desta** ponta e o
-    // nonce (D5 da 0.17). A impressão local amarra a prova a esta sessão DTLS:
-    // o servidor confere que ela é a do certificado que viu, e uma prova
-    // repassada por quem está no meio não vale noutra conexão.
-    let Ok(nonce) = <[u8; seele_proto::control::NONCE_LEN]>::try_from(nonce.as_slice()) else {
-        tracing::warn!(
-            tamanho = nonce.len(),
-            "o desafio não tem 32 bytes; o cliente não assina"
-        );
-        return Err(ConnectError::ProtocolViolation);
-    };
-    let assinada =
-        seele_proto::assinatura::prova_de_cliente_2(impressao, impressao_dtls_local, &nonce);
-    frame::write_em(
-        send,
-        carimbo,
-        &ClientMessage::Response {
-            proof: signing_key.sign(&assinada).to_bytes().to_vec(),
-        },
-    )
-    .await
-    .map_err(|error| {
-        tracing::warn!(%error, "could not send the challenge response");
-        ConnectError::Unreachable
-    })?;
-
-    let answer = frame::read::<ServerMessage>(recv).await.map_err(|error| {
-        tracing::warn!(%error, "no Session came back");
-        ConnectError::Unreachable
-    })?;
-    Ok((answer, carimbo))
-}
-
-/// Depois de `Tocando`: a decisão de quem recebe, e o resto do aperto.
-///
-/// Atendida, a sala segue para a sessão; recusada ou vencida, ela manda a
-/// razão (`ChamadaRecusada`, `NinguemAtendeu`), que [`concluir`] devolve como
-/// [`ConnectError::Refused`].
-async fn depois_do_toque(
-    send: &mut crate::transporte::Envio,
-    recv: &mut crate::transporte::Recebe,
-    carimbo: u8,
-    aceito: Option<&str>,
-) -> Result<(SessionInfo, u8), ConnectError> {
-    let answer = frame::read::<ServerMessage>(recv).await.map_err(|error| {
-        tracing::warn!(%error, "nada veio depois do Tocando");
-        ConnectError::Unreachable
-    })?;
-    concluir(send, recv, carimbo, aceito, answer).await
-}
-
-/// O fim do aperto de mão: o anúncio de MODs, quando há, e a sessão.
-async fn concluir(
-    send: &mut crate::transporte::Envio,
-    recv: &mut crate::transporte::Recebe,
-    carimbo: u8,
-    aceito: Option<&str>,
-    mut answer: ServerMessage,
-) -> Result<(SessionInfo, u8), ConnectError> {
-    // **As plataformas dos MODs, quando o servidor as diz** (protocolo 12): vêm
-    // imediatamente antes do anúncio, e só dele. Guardá-las e ler o quadro
-    // seguinte; qualquer coisa que não seja o anúncio ali — a sessão, uma
-    // segunda lista — é violação de protocolo, e não um silêncio que escolheria
-    // uma das listas. Uma lista que chegasse DEPOIS do anúncio cai no
-    // `ProtocolViolation` do fim desta função, no lugar em que se espera a sessão.
-    let mut plataformas = None;
-    if let ServerMessage::PlataformasDosMods { mods } = answer {
-        plataformas = Some(mods);
-        answer = frame::read::<ServerMessage>(recv).await.map_err(|error| {
-            tracing::warn!(%error, "no announcement came back after the MOD platforms");
-            ConnectError::Unreachable
-        })?;
-        if !matches!(answer, ServerMessage::ModsExigidos { .. }) {
-            tracing::warn!(
-                ?answer,
-                "expected ModsExigidos right after PlataformasDosMods"
-            );
-            return Err(ConnectError::ProtocolViolation);
-        }
-    }
-
-    // O anúncio de MODs, quando o servidor exige algum. ADR 0045.
-    //
-    // # Por que a decisão não é tomada aqui
-    //
-    // Aceitar é de uma pessoa, e um aperto de mão não tem como perguntar a
-    // ninguém: ele corre dentro de um prazo, sem tela e sem ninguém olhando.
-    // O que este código faz é comparar com o que **já foi** aceito, e devolver
-    // a lista para a casca quando não bate.
-    //
-    // É a mesma forma do TOFU dos pins (ADR 0003): o núcleo confere contra o
-    // que está guardado, e quem decide o que guardar é quem tem uma tela.
-    if let ServerMessage::ModsExigidos { mods, conjunto } = answer {
-        if aceito == Some(conjunto.as_str()) {
-            frame::write_em(
-                send,
-                carimbo,
-                &ClientMessage::AceitarMods {
-                    conjunto: conjunto.clone(),
-                },
-            )
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "could not send AceitarMods");
-                ConnectError::Unreachable
-            })?;
-            answer = frame::read::<ServerMessage>(recv).await.map_err(|error| {
-                tracing::warn!(%error, "no Session came back after accepting the MODs");
-                ConnectError::Unreachable
-            })?;
-        } else {
-            // **Recusa explícita, e não sumir.** Quem hospeda precisa distinguir
-            // «leu e não quis» de «a conexão caiu» — ver
-            // `ClientMessage::RecusarMods`. O erro devolvido não é uma queixa:
-            // é a pergunta, com o que a casca precisa para fazê-la.
-            let _ = frame::write_em(send, carimbo, &ClientMessage::RecusarMods).await;
-            // **E uma recusa que não chega não é uma recusa.**
-            //
-            // Escrever não é entregar: logo abaixo esta função devolve erro, e
-            // quem a chamou larga o `Endpoint` — que é dono do socket. O quadro
-            // escrito e não confirmado morre com ele, e quem hospeda vê um
-            // aperto de mão que sumiu no meio, que é a leitura errada.
-            //
-            // Encontrado por teste, e não por leitura: o servidor de mentira de
-            // `aceite_dos_mods.rs` recebia a recusa numa corrida e não na
-            // outra. No QUIC, `stopped` voltava quando o outro lado confirmava
-            // tudo depois do `finish`. O canal do enlace não tem essa
-            // confirmação, então se espera a **reação** de quem hospeda: ele
-            // lê a recusa e encerra o `ctl`, e o fim (ou a queda) chega aqui.
-            // O prazo existe para que um servidor que não lê nunca prenda quem
-            // está saindo.
-            let _ = send.finish();
-            let _ = tokio::time::timeout(ESPERA_DA_RECUSA, async {
-                let mut sobra = [0_u8; 64];
-                while let Ok(Some(_)) = recv.read(&mut sobra).await {}
-            })
-            .await;
-            tracing::info!(
-                %conjunto,
-                quantos = mods.len(),
-                "o servidor exige um conjunto de MODs que esta máquina não aceitou"
-            );
-            return Err(ConnectError::ModsNaoAceitos {
-                mods,
-                conjunto,
-                plataformas,
-            });
-        }
-    }
-
-    match answer {
-        ServerMessage::Session {
-            id,
-            person,
-            ssrc,
-            server,
-            voice_rooms,
-            channels,
-            permissions,
-            ..
-        } => Ok((
-            SessionInfo {
-                id,
-                person,
-                ssrc,
-                server,
-                voice_rooms,
-                channels,
-                permissions,
+    // servidor carimbar na primeira resposta, e o aperto o guarda.
+    let ola = tokio::time::timeout_at(
+        prazo,
+        frame::write_em(
+            send,
+            seele_proto::version::VERSAO_MINIMA,
+            &ClientMessage::Hello {
+                faixa: seele_proto::version::FAIXA,
+                // As APIs de MOD que esta build roda (D-fio-7). O servidor ainda
+                // não as lê; quem lê é a sessão do Plano 3.
+                apis_de_mod: seele_proto::mods::APIS_ACEITAS.to_vec(),
+                client: quem_sou_eu().into(),
+                nickname: nickname.to_owned(),
+                public_key: signing_key.verifying_key().to_bytes().to_vec(),
+                join_secret: join_secret.map(str::to_owned),
+                material_e2ee: None,
             },
-            carimbo,
-        )),
-        ServerMessage::Disconnecting { reason } => Err(ConnectError::Refused { reason }),
-        other => {
-            tracing::warn!(?other, "expected Session");
-            Err(ConnectError::ProtocolViolation)
+        ),
+    )
+    .await
+    .map_err(vencido)?;
+    let mut passo = match ola {
+        Ok(()) => Passo::Esperar,
+        Err(error) => {
+            tracing::warn!(%error, "could not send Hello");
+            aperto.caiu()
+        }
+    };
+
+    loop {
+        passo = match passo {
+            // **Cada quadro é lido bruto**, e o aperto confere o byte 0 da
+            // primeira resposta antes do `decode` (ADR 0058): o `decode`
+            // recusaria um número de fora sem dizer qual veio, e a tela diria
+            // «não foi possível alcançar o servidor» de um servidor que tinha
+            // respondido justamente a versão dele.
+            Passo::Esperar => {
+                match tokio::time::timeout_at(prazo, frame::ler_bruto(recv))
+                    .await
+                    .map_err(vencido)?
+                {
+                    Ok(quadro) => aperto.chegou(&quadro),
+                    Err(error) => {
+                        tracing::warn!(%error, "o aperto de mão não recebeu resposta");
+                        aperto.caiu()
+                    }
+                }
+            }
+            // **O cliente nunca assina bytes vindos do fio** (o S2, adendo de
+            // 08/10/2026, §9): o aperto devolve a mensagem que o `seele-proto`
+            // monta, presa à impressão conferida e ao DTLS desta ponta (D5).
+            Passo::Assinar(mensagem) => {
+                aperto.assinado(signing_key.sign(&mensagem).to_bytes().to_vec())
+            }
+            Passo::Enviar(mensagem) => {
+                match tokio::time::timeout_at(
+                    prazo,
+                    frame::write_em(send, aperto.carimbo(), &mensagem),
+                )
+                .await
+                .map_err(vencido)?
+                {
+                    Ok(()) => Passo::Esperar,
+                    Err(error) => {
+                        tracing::warn!(%error, "uma mensagem do aperto de mão não saiu");
+                        aperto.caiu()
+                    }
+                }
+            }
+            Passo::Tocando { prazo_s } => {
+                tracing::info!(prazo_s, "tocando: quem recebe vai decidir");
+                // Um `send` recusado é quem ouvia ter desistido, e o aperto segue.
+                if let Some(tocou) = tocou {
+                    let _ = tocou.send(prazo_s);
+                }
+                prazo = tokio::time::Instant::now() + prazo_do_toque(prazo_s);
+                Passo::Esperar
+            }
+            Passo::PedirAceite(pedidos) => {
+                // **Recusa explícita, e não sumir.** Quem hospeda precisa
+                // distinguir «leu e não quis» de «a conexão caiu» — ver
+                // `ClientMessage::RecusarMods`. O erro devolvido não é uma
+                // queixa: é a pergunta, com o que a casca precisa para fazê-la.
+                tokio::time::timeout_at(prazo, recusar_os_mods(send, recv, aperto.carimbo()))
+                    .await
+                    .map_err(vencido)?;
+                tracing::info!(
+                    conjunto = %pedidos.conjunto,
+                    quantos = pedidos.mods.len(),
+                    "o servidor exige um conjunto de MODs que esta máquina não aceitou"
+                );
+                return Err(seele_sessao::aperto::FalhaDoAperto::ModsNaoAceitos(pedidos).into());
+            }
+            Passo::Concluido(session) => return Ok((session, aperto.carimbo())),
+            Passo::Recusado(falha) => {
+                tracing::warn!(?falha, "o aperto de mão não chegou à sessão");
+                return Err(falha.into());
+            }
+        };
+    }
+}
+
+/// A recusa dos MODs, e a espera de que ela chegue.
+///
+/// **Uma recusa que não chega não é uma recusa.** Escrever não é entregar: logo
+/// depois disto o aperto devolve erro, e quem o chamou larga o `Endpoint` — que
+/// é dono do socket. O quadro escrito e não confirmado morre com ele, e quem
+/// hospeda vê um aperto de mão que sumiu no meio, que é a leitura errada.
+///
+/// Encontrado por teste, e não por leitura: o servidor de mentira de
+/// `aceite_dos_mods.rs` recebia a recusa numa corrida e não na outra. No QUIC,
+/// `stopped` voltava quando o outro lado confirmava tudo depois do `finish`. O
+/// canal do enlace não tem essa confirmação, então se espera a **reação** de
+/// quem hospeda: ele lê a recusa e encerra o `ctl`, e o fim (ou a queda) chega
+/// aqui. O prazo existe para que um servidor que não lê nunca prenda quem está
+/// saindo.
+async fn recusar_os_mods(
+    send: &mut crate::transporte::Envio,
+    recv: &mut crate::transporte::Recebe,
+    carimbo: u8,
+) {
+    let _ = frame::write_em(send, carimbo, &ClientMessage::RecusarMods).await;
+    let _ = send.finish();
+    let _ = tokio::time::timeout(ESPERA_DA_RECUSA, async {
+        let mut sobra = [0_u8; 64];
+        while let Ok(Some(_)) = recv.read(&mut sobra).await {}
+    })
+    .await;
+}
+
+impl From<seele_sessao::aperto::FalhaDoAperto> for ConnectError {
+    /// A falha do aperto como o núcleo a diz, com a razão inteira da despedida
+    /// e o anúncio com a `api`: a FFI a traduz depois (`classify_connect_failure`).
+    fn from(falha: seele_sessao::aperto::FalhaDoAperto) -> Self {
+        use seele_sessao::aperto::FalhaDoAperto;
+        match falha {
+            FalhaDoAperto::Inalcancavel => Self::Unreachable,
+            FalhaDoAperto::Violacao => Self::ProtocolViolation,
+            FalhaDoAperto::Despedida(reason) => Self::Refused { reason },
+            FalhaDoAperto::OutraLinha(numero) => Self::OutraLinha { numero },
+            FalhaDoAperto::ModsNaoAceitos(pedidos) => Self::ModsNaoAceitos {
+                mods: pedidos.mods,
+                conjunto: pedidos.conjunto,
+                plataformas: pedidos.plataformas,
+            },
         }
     }
 }

@@ -105,18 +105,10 @@ impl Codigo {
     ///
     /// [`CodigoInvalido`], que diz qual dos três casos é.
     pub fn ler(texto: &str) -> Result<Self, CodigoInvalido> {
-        let mut valores = [0_u8; SIMBOLOS];
-        let mut quantos = 0_usize;
-        for caractere in texto.chars().filter(|c| *c != '-' && !c.is_whitespace()) {
-            let valor = valor_do_simbolo(caractere).ok_or(CodigoInvalido::Simbolo { caractere })?;
-            if let Some(lugar) = valores.get_mut(quantos) {
-                *lugar = valor;
-            }
-            quantos += 1;
-        }
-        if quantos != SIMBOLOS {
-            return Err(CodigoInvalido::Tamanho { simbolos: quantos });
-        }
+        let valores = ler_simbolos::<SIMBOLOS>(texto).map_err(|falha| match falha {
+            Leitura::Simbolo(caractere) => CodigoInvalido::Simbolo { caractere },
+            Leitura::Tamanho(simbolos) => CodigoInvalido::Tamanho { simbolos },
+        })?;
         if !luhn_confere(&valores) {
             return Err(CodigoInvalido::Verificador);
         }
@@ -157,8 +149,13 @@ impl fmt::Display for Codigo {
     }
 }
 
+// O alfabeto, a leitura tolerante e o Luhn abaixo são também os do código de
+// um servidor (`crate::codigo_do_servidor`, ADR 0069), que os chama daqui em
+// vez de ter uma cópia: uma regra de leitura que divergisse entre os dois
+// faria a mesma pessoa digitar do mesmo jeito e ouvir respostas diferentes.
+
 /// O caractere de um valor de 0 a 31.
-fn simbolo(valor: u8) -> char {
+pub(crate) fn simbolo(valor: u8) -> char {
     ALFABETO
         .get(usize::from(valor))
         .map_or('?', |byte| char::from(*byte))
@@ -178,6 +175,35 @@ fn valor_do_simbolo(caractere: char) -> Option<u8> {
         .and_then(|indice| u8::try_from(indice).ok())
 }
 
+/// Por que um texto digitado não tem os `N` símbolos de um código: cada
+/// código diz isso com o próprio tipo de erro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Leitura {
+    /// O primeiro caractere que não é do alfabeto.
+    Simbolo(char),
+    /// Quantos símbolos o texto tem, quando não são `N`.
+    Tamanho(usize),
+}
+
+/// Os valores dos símbolos de `texto`, como uma pessoa o digita: ignorando
+/// hífen e espaço, sem diferença de caixa, O como 0, I e L como 1. Não
+/// confere o verificador.
+pub(crate) fn ler_simbolos<const N: usize>(texto: &str) -> Result<[u8; N], Leitura> {
+    let mut valores = [0_u8; N];
+    let mut quantos = 0_usize;
+    for caractere in texto.chars().filter(|c| *c != '-' && !c.is_whitespace()) {
+        let valor = valor_do_simbolo(caractere).ok_or(Leitura::Simbolo(caractere))?;
+        if let Some(lugar) = valores.get_mut(quantos) {
+            *lugar = valor;
+        }
+        quantos += 1;
+    }
+    if quantos != N {
+        return Err(Leitura::Tamanho(quantos));
+    }
+    Ok(valores)
+}
+
 /// A soma do Luhn mod 32, da direita para a esquerda, com o fator começando
 /// em `fator`.
 fn luhn_soma(valores: &[u8], mut fator: u32) -> u32 {
@@ -191,13 +217,13 @@ fn luhn_soma(valores: &[u8], mut fator: u32) -> u32 {
 }
 
 /// O símbolo verificador de `dado`.
-fn luhn_gerar(dado: &[u8]) -> u8 {
+pub(crate) fn luhn_gerar(dado: &[u8]) -> u8 {
     let resto = luhn_soma(dado, 2) % BASE;
     u8::try_from((BASE - resto) % BASE).unwrap_or(0)
 }
 
-/// Se os 16 valores, com o verificador no fim, fecham.
-fn luhn_confere(valores: &[u8; SIMBOLOS]) -> bool {
+/// Se os valores, com o verificador no fim, fecham.
+pub(crate) fn luhn_confere(valores: &[u8]) -> bool {
     luhn_soma(valores, 1).is_multiple_of(BASE)
 }
 

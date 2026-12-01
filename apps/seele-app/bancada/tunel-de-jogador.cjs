@@ -441,14 +441,14 @@ async function caso(motor, numero, prova) {
           } } });
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(1, 2));
           let faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /minecraft-17 \(x\/jogo\) · ligação direta com Fulano · 2 conexões ainda pelo anfitrião · 34 ms/, `${motor}: 17 · ${faixa}`);
+          assert.match(faixa, /minecraft-17 \(x\/jogo\) · ligação direta com Fulano · 2 conexões ainda pelo computador do dono do servidor · 34 ms/, `${motor}: 17 · ${faixa}`);
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(1, 1));
           faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /ligação direta com Fulano · 1 conexão ainda pelo anfitrião · 34 ms/, `${motor}: 17 · ${faixa}`);
+          assert.match(faixa, /ligação direta com Fulano · 1 conexão ainda pelo computador do dono do servidor · 34 ms/, `${motor}: 17 · ${faixa}`);
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(2, 0));
           faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
           assert.match(faixa, /minecraft-17 \(x\/jogo\) · ligação direta com Fulano · 34 ms/, `${motor}: 17 · ${faixa}`);
-          assert.doesNotMatch(faixa, /ainda pelo anfitrião/, `${motor}: 17 · nenhuma conexão na estrela e a faixa ainda diz que há: ${faixa}`);
+          assert.doesNotMatch(faixa, /ainda pelo computador do dono do servidor/, `${motor}: 17 · nenhuma conexão na estrela e a faixa ainda diz que há: ${faixa}`);
         });
 
         // 18. O servidor cortou uma conexão por falta de canal depois de

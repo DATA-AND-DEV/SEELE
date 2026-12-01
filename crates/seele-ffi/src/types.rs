@@ -150,87 +150,11 @@ impl From<seele_core::encontro::FalhaAoLocalizar> for FalhaAoLocalizar {
     }
 }
 
-/// Um MOD que um servidor exige, como a tela de aceite o lê. ADR 0045.
-///
-/// # O que cada campo responde, e por que `no_servidor` não pode faltar
-///
-/// Os três primeiros são identidade — quem é, qual versão, quais bytes. O
-/// `hash` é o que uma pessoa compara a olho com o que o indexador publica, e é
-/// o que o cliente confere antes de servir um arquivo sob `mod://`.
-///
-/// `repo` e `reach` são o que o ADR 0045 manda mostrar **antes** de qualquer
-/// byte ser baixado: de onde o código veio, e o que ele declara alcançar.
-///
-/// `no_servidor` é a linha que a tela não pode omitir. Um MOD com metade de
-/// servidor roda na máquina de **quem hospeda**, e alcança o bloco `world` do
-/// `api/v1.json`: rede de saída, relógio e log. Em português de tela, é a
-/// diferença entre um MOD que repinta uma janela e um que abre conexões a
-/// partir da casa de outra pessoa — e o plano do runtime nomeia isso como «a
-/// parte que a tela de aceite tem de dizer em voz alta».
-///
-/// Quem escreve a frase é o `frases.js`, como sempre: aqui só atravessam
-/// campos (ADR 0012).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct ModExigido {
-    /// `autor/nome`.
-    pub id: String,
-    /// A versão que o autor declara.
-    pub version: String,
-    /// O hash do conteúdo, em hexadecimal minúsculo.
-    pub hash: String,
-    /// O repositório público.
-    pub repo: String,
-    /// O que este MOD declara alcançar.
-    pub reach: Vec<String>,
-    /// Se ele roda na máquina de quem hospeda, com o alcance do bloco `world`.
-    pub no_servidor: bool,
-    /// Se ele pode pintar a aparência do servidor inteiro (D-api-8): a linha
-    /// que a tela de aceite diz, porque quem aceita tem de saber.
-    pub tema: bool,
-    /// Onde ele roda (`"app"`, `"navegador"`), como o servidor 12 disse antes do
-    /// anúncio. **Ausente**, e não vazia, quando o servidor não disse (um 11): a
-    /// casca lê ausente como «as duas» e baixa tudo, como sempre.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub plataformas: Option<Vec<String>>,
-}
-
-impl ModExigido {
-    /// Junta o que o servidor disse sobre onde este MOD roda.
-    #[must_use]
-    pub fn com_plataformas(mut self, dita: Option<&seele_core::mods::PlataformasDoMod>) -> Self {
-        self.plataformas = dita.map(|dita| {
-            dita.plataformas
-                .iter()
-                .map(|p| nome_da_plataforma(*p).to_owned())
-                .collect()
-        });
-        self
-    }
-}
-
-/// O nome da plataforma como a casca o lê, o mesmo do manifesto.
-#[must_use]
-pub fn nome_da_plataforma(plataforma: seele_core::mods::Plataforma) -> &'static str {
-    match plataforma {
-        seele_core::mods::Plataforma::App => "app",
-        seele_core::mods::Plataforma::Navegador => "navegador",
-    }
-}
-
-impl From<seele_core::mods::ModAnunciado> for ModExigido {
-    fn from(anunciado: seele_core::mods::ModAnunciado) -> Self {
-        Self {
-            id: anunciado.id,
-            version: anunciado.version,
-            hash: anunciado.hash,
-            repo: anunciado.repo,
-            reach: anunciado.reach,
-            no_servidor: anunciado.no_servidor,
-            tema: anunciado.tema,
-            plataformas: None,
-        }
-    }
-}
+/// Um MOD que um servidor exige, como a tela de aceite o lê (ADR 0045), e o
+/// nome da plataforma como a casca o lê. Moram no `seele-sessao` desde que a
+/// página monta a mesma recusa pelas mesmas funções (`seele_core::recusa`);
+/// reexportados aqui, o caminho deles na casca não mudou.
+pub use seele_core::recusa::{nome_da_plataforma, ModExigido};
 
 /// What the server's certificate turned out to be. ADR 0003, ADR 0006.
 ///
@@ -2262,6 +2186,96 @@ impl std::fmt::Display for ConnectionError {
 
 impl std::error::Error for ConnectionError {}
 
+/// **A recusa que o desktop e o navegador decidem igual**, na variante de mesmo
+/// nome e mesmos campos (`seele_core::recusa`). O `match` é exaustivo: uma
+/// recusa nova não compila sem a variante dela aqui, e o JSON das duas é o
+/// mesmo (`a_recusa_comum_vira_o_mesmo_json`).
+impl From<seele_core::recusa::Recusa> for ConnectionError {
+    fn from(recusa: seele_core::recusa::Recusa) -> Self {
+        use seele_core::recusa::Recusa;
+        match recusa {
+            Recusa::ModsNaoAceitos { mods, conjunto } => Self::ModsNaoAceitos { mods, conjunto },
+            Recusa::Unreachable => Self::Unreachable,
+            Recusa::CodigoNaoBate { esperado, veio } => Self::CodigoNaoBate { esperado, veio },
+            Recusa::SePassouPorCodigo { codigo } => Self::SePassouPorCodigo { codigo },
+            Recusa::ApelidoGrandeDemais { limite_bytes } => {
+                Self::ApelidoGrandeDemais { limite_bytes }
+            }
+            Recusa::Refused { reason } => Self::Refused { reason },
+            Recusa::OutraLinha {
+                numero,
+                servidor,
+                mais_nova,
+            } => Self::OutraLinha {
+                numero,
+                servidor,
+                mais_nova,
+            },
+        }
+    }
+}
+
+/// **A recusa de um comando que o desktop e o navegador decidem igual**, na
+/// variante de mesmo nome e mesmos campos (`seele_core::comandos`, pacote 5).
+/// O `match` é exaustivo: um erro novo lá não compila sem a variante dele
+/// aqui, e o JSON dos dois é o mesmo (`o_erro_do_comando_vira_o_mesmo_json`).
+impl From<seele_core::comandos::ErroDoComando> for ConnectionError {
+    fn from(erro: seele_core::comandos::ErroDoComando) -> Self {
+        use seele_core::comandos::ErroDoComando;
+        match erro {
+            ErroDoComando::UnknownMessage => Self::UnknownMessage,
+            ErroDoComando::MensagemVazia => Self::MensagemVazia,
+            ErroDoComando::MensagemGrandeDemais { limite_bytes } => {
+                Self::MensagemGrandeDemais { limite_bytes }
+            }
+        }
+    }
+}
+
+/// **O evento que o desktop e o navegador dobram igual**, na variante de mesmo
+/// nome e mesmos campos (`seele_core::dobra`). O `match` é exaustivo: um
+/// evento novo na dobra não compila sem a variante dele aqui, e o JSON dos
+/// dois é o mesmo (`dois_produtores_de_eventos.rs`).
+impl From<seele_core::dobra::Evento> for Event {
+    fn from(evento: seele_core::dobra::Evento) -> Self {
+        use seele_core::dobra::Evento;
+        match evento {
+            Evento::ModReply {
+                request,
+                part,
+                total,
+                payload,
+            } => Self::ModReply {
+                request,
+                part,
+                total,
+                payload,
+            },
+            Evento::ModAviso {
+                mod_id,
+                canal,
+                carga,
+            } => Self::ModAviso {
+                mod_id,
+                canal,
+                carga,
+            },
+            Evento::RosterChanged => Self::RosterChanged,
+            Evento::MessagesChanged => Self::MessagesChanged,
+            Evento::ChannelsChanged => Self::ChannelsChanged,
+            Evento::ServerChanged => Self::ServerChanged,
+            Evento::CargosChanged { marca } => Self::CargosChanged { marca },
+            Evento::PerfisChanged { marca } => Self::PerfisChanged { marca },
+            Evento::PerfilRecusado { motivo, campos } => Self::PerfilRecusado { motivo, campos },
+            Evento::BanidosChanged => Self::BanidosChanged,
+            Evento::TelemetryChanged => Self::TelemetryChanged,
+            Evento::NoticeRaised { notice } => Self::NoticeRaised { notice },
+            Evento::ScreenChanged => Self::ScreenChanged,
+            Evento::Ended { reason } => Self::Ended { reason },
+        }
+    }
+}
+
 // ------------------------------------------------------------ o túnel de jogo
 
 /// A porta em que o jogo de quem joga deve ligar (`127.0.0.1:porta`).
@@ -2395,6 +2409,68 @@ pub const fn nome_da_recusa_do_tunel(recusa: seele_core::tunel::RecusaDeTunel) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A recusa comum vira, no `ConnectionError`, o mesmo JSON**: os nomes e
+    /// os campos das variantes de mesmo nome não podem se afastar, porque a
+    /// casca lê os dois (o desktop pela FFI, o navegador direto da
+    /// `seele_core::recusa::Recusa`). Uma de cada variante, com campos cheios.
+    #[test]
+    fn a_recusa_comum_vira_o_mesmo_json() {
+        use seele_core::recusa::Recusa;
+        let anunciado = seele_core::mods::ModAnunciado {
+            id: "seele/enquete".into(),
+            version: "1.2.0".into(),
+            hash: "a".repeat(64),
+            repo: "https://example.invalid/enquete".into(),
+            reach: vec!["chat".into()],
+            no_servidor: true,
+            api: 6,
+            tema: false,
+        };
+        let ditas = [seele_core::mods::PlataformasDoMod {
+            hash: "a".repeat(64),
+            plataformas: vec![seele_core::mods::Plataforma::App],
+        }];
+        let todas = [
+            Recusa::mods_nao_aceitos(&[anunciado], "c0ffee", Some(&ditas)),
+            Recusa::Unreachable,
+            Recusa::CodigoNaoBate {
+                esperado: "a".into(),
+                veio: Some("b".into()),
+            },
+            Recusa::CodigoNaoBate {
+                esperado: "a".into(),
+                veio: None,
+            },
+            Recusa::SePassouPorCodigo { codigo: "c".into() },
+            Recusa::apelido_grande_demais(),
+            Recusa::do_servidor(seele_core::DisconnectReason::Banned),
+            Recusa::outra_linha(8),
+            Recusa::outra_linha(255),
+        ];
+        for recusa in todas {
+            let comum = serde_json::to_value(&recusa).unwrap();
+            let da_ffi = serde_json::to_value(ConnectionError::from(recusa)).unwrap();
+            assert_eq!(da_ffi, comum);
+        }
+    }
+
+    /// **O erro de um comando é o mesmo JSON nos dois clientes** (pacote 5):
+    /// a página serializa o `ErroDoComando` direto, o desktop o converte no
+    /// `ConnectionError`. Um de cada variante.
+    #[test]
+    fn o_erro_do_comando_vira_o_mesmo_json() {
+        use seele_core::comandos::ErroDoComando;
+        for erro in [
+            ErroDoComando::UnknownMessage,
+            ErroDoComando::MensagemVazia,
+            ErroDoComando::mensagem_grande_demais(),
+        ] {
+            let comum = serde_json::to_value(&erro).unwrap();
+            let da_ffi = serde_json::to_value(ConnectionError::from(erro)).unwrap();
+            assert_eq!(da_ffi, comum);
+        }
+    }
 
     /// **Os nomes do túnel que a casca lê não mudam sem aviso**: a faixa e o
     /// MOD os recebem em kebab-case, e `api/v8.json` os lista em `recusas.tunel`.

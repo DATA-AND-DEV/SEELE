@@ -245,7 +245,8 @@ window.addEventListener("keydown", (evento) => {
 });
 
 /**
- * O miolo da ligação FORA DA SALA (saiu pelo SAIR DA SALA ou pelo Escape): o
+ * O miolo da ligação FORA DA SALA (saiu pelo SAIR DA SALA ou pelo Escape, ou a
+ * entrada sozinha da ligação recém-conectada está em curso, ou não deu): o
  * estado dela e as três saídas. A ligação continua aberta; sem este painel a
  * grade fechada deixava o miolo vazio.
  */
@@ -264,6 +265,12 @@ async function desenharForaDaSala() {
   // não promete encerrar para todos, que é o `encerrar_a_ligacao`, da sala.
   $("ligacao-encerrar").textContent =
     naVista?.ligacao != null ? FRASES_DAS_SESSOES.desligar : FRASES_DAS_SESSOES.sairDestaLigacao;
+  // **A entrada sozinha em curso** (`entrarSozinhoNaSala`): o painel diz que
+  // está entrando, e não oferece ENTRAR por cima dela. DESLIGAR e VOLTAR ficam.
+  if (entradaSozinha?.estado === "entrando" && entradaSozinha.sessao === vistaPessoalAberta) {
+    $("ligacao-fora-estado").textContent = FRASES_DAS_SESSOES.entrandoNaSala(quem);
+    return;
+  }
   $("ligacao-fora-estado").textContent = FRASES_DAS_SESSOES.lendoASala;
   // **A ocupação REAL**, lida do retrato: o painel não supõe que saiu.
   let sentado = null;
@@ -290,6 +297,14 @@ async function desenharForaDaSala() {
   // se sabe) volta à grade, sem entrar de novo.
   $("ligacao-entrar").hidden = sentado !== false;
   $("ligacao-reabrir").hidden = sentado === false;
+  // **A entrada sozinha que não deu** diz por quê, ao lado do ENTRAR: a falha
+  // não some num aviso do console. Quem já está sentado não a vê mais.
+  const falhou = falhaDaEntradaSozinha?.sessao === vistaPessoalAberta ? falhaDaEntradaSozinha.frase : null;
+  if (sentado === true && falhou) falhaDaEntradaSozinha = null;
+  if (sentado !== true && falhou) {
+    $("ligacao-fora-erro").textContent = falhou;
+    $("ligacao-fora-erro").hidden = false;
+  }
 }
 
 /** Entra na sala da ligação (a sala tem uma só); a falha SOBE, e quem chama a mostra. */
@@ -300,14 +315,281 @@ async function entrarNaSalaDaLigacao() {
   await invoke("enter_voice_room", { voiceRoom: sala.id, senha: null });
 }
 
+// ------------------------------------------- a ligação entra direto na chamada
+//
+// **Pedido do dono**: «A partir do momento que você atendeu, já deveria entrar
+// na chamada automaticamente.» Quem LIGOU (depois de a outra pessoa atender) e
+// quem ATENDEU entram sozinhos na sala de voz da ligação, sem a parada no
+// painel «fora da sala». O clique de LIGAR ou de ATENDER é o gesto de entrar
+// na conversa; num servidor comum a regra de sempre continua (`inserirPlug`,
+// em `tela-auth.js`: o canal abre sozinho, a sala de voz não).
+//
+// Três passos, e cada um tem dono:
+//
+// 1. **O gesto arma** (`armarAEntradaSozinha`): só o LIGAR
+//    (`irParaOServidorNativo` com `ligar`) e o ATENDER (`entrarNaSalaAoAtender`),
+//    pelo alvo que eles discam. Uma ligação aberta por uma linha da lista de
+//    servidores, ou pela trilha, não arma nada.
+// 2. **A entrada pede** (`inserirPlug` → `marcarAEntradaSozinha`), quando a
+//    sessão que conectou naquele alvo é uma ligação. O pedido vale por pouco
+//    tempo (`PRAZO_DO_PEDIDO_MS`) e cai se a pessoa vai a outra sessão antes
+//    de a vista da ligação abrir: voltar mais tarde não repõe ninguém.
+// 3. **A vista entra** (`entrarSozinhoNaSala`), quando abre para essa sessão,
+//    ou na hora, se já estava aberta com o painel de fora. O pedido é gasto na
+//    primeira tentativa: quem SAI da sala depois continua na ligação, com o
+//    painel e o ENTRAR, e não é reposto sozinho, porque sair foi escolha dela.
+//
+// A entrada é a mesma do ENTRAR NA SALA (`entrarNaSalaDaLigacao`): o foco de
+// voz muda como muda pelo botão, e nada além disso. Ela tem prazo
+// (`prazoDaEntradaSozinhaMs`), e a falha — ou o prazo — aparece no painel, com
+// a frase e o botão para tentar de novo; na página, o áudio aberto no LIGAR é
+// solto quando a entrada termina sem a pessoa na sala.
+
+/** O LIGAR ou o ATENDER que acabou de acontecer: `{ alvo, ate }`, ou `null`. */
+let entradaArmada = null;
+
+/** Quanto a armada espera a ligação abrir: o tempo de tocar, com folga. */
+const PRAZO_DA_ARMADA_MS = 5 * 60 * 1000;
+
+/** Quanto o pedido espera a vista da ligação abrir. */
+const PRAZO_DO_PEDIDO_MS = 15 * 1000;
+
+/** Quanto a entrada sozinha espera (a sala, e na página o microfone) antes de desistir. */
+let prazoDaEntradaSozinhaMs = 12 * 1000;
+
+/** O pedido de entrar sozinho: `{ sessao, estado: "pendente" | "entrando", ate }`, ou `null`. */
+let entradaSozinha = null;
+
+/** A última entrada sozinha que não deu: `{ sessao, frase }`, para o painel de fora; ou `null`. */
+let falhaDaEntradaSozinha = null;
+
+/** O gesto (LIGAR, ATENDER) que vai discar `alvo` arma a entrada sozinha. Devolve a armada. */
+function armarAEntradaSozinha(alvo) {
+  entradaArmada = { alvo: String(alvo ?? ""), ate: Date.now() + PRAZO_DA_ARMADA_MS };
+  return entradaArmada;
+}
+
+/** A tentativa da armada terminou sem abrir sessão: ela cai. */
+function desarmarAEntradaSozinha(armada) {
+  if (entradaArmada === armada) entradaArmada = null;
+}
+
+/** A entrada que terminou em `endereco` veio de um LIGAR ou ATENDER ainda valendo? */
+function entradaEstaArmada(endereco) {
+  return entradaArmada !== null && entradaArmada.alvo === String(endereco ?? "") && Date.now() <= entradaArmada.ate;
+}
+
+/** Gasta a armada da entrada em `endereco`: responde se ela existia. */
+function gastarAEntradaArmada(endereco) {
+  if (!entradaEstaArmada(endereco)) return false;
+  entradaArmada = null;
+  return true;
+}
+
+/** Solta, na página, o áudio do LIGAR da ligação `sessao` (no app, nada). */
+function soltarOAudioDoLigarDe(sessao) {
+  if (typeof soltarOAudioDaLigacaoDaSessao === "function") soltarOAudioDaLigacaoDaSessao(sessao);
+}
+
+/** O pedido que cai sem ter entrado (venceu, ou a pessoa foi a outra sessão). */
+function largarOPedidoDeEntrar() {
+  const pedido = entradaSozinha;
+  if (!pedido || pedido.estado !== "pendente") return;
+  entradaSozinha = null;
+  soltarOAudioDoLigarDe(pedido.sessao);
+}
+
+/** O pedido ainda vale para a vista aberta? Vencido, cai aqui. */
+function pedidoDeEntrarValendo() {
+  const pedido = entradaSozinha;
+  if (!pedido || pedido.estado !== "pendente") return false;
+  if (Date.now() > pedido.ate) {
+    largarOPedidoDeEntrar();
+    return false;
+  }
+  return pedido.sessao === vistaPessoalAberta;
+}
+
+/**
+ * Pede a entrada sozinha na sala de voz da ligação `sessao` (o `SessaoId`),
+ * que acabou de conectar por um LIGAR ou ATENDER. Com a vista pessoal já aberta
+ * nela, entra agora; senão, a abertura da vista entra (`abrirAVistaPessoal`), e
+ * a lista é relida para ela abrir já.
+ */
+function marcarAEntradaSozinha(sessao) {
+  if (typeof sessao !== "number") return;
+  const pedido = { sessao, estado: "pendente", ate: Date.now() + PRAZO_DO_PEDIDO_MS };
+  entradaSozinha = pedido;
+  // O pedido vence sozinho, mesmo que a vista da ligação nunca abra (a pessoa
+  // já estava noutra sessão): ele cai, e o áudio do LIGAR com ele.
+  setTimeout(() => {
+    if (entradaSozinha === pedido) largarOPedidoDeEntrar();
+  }, PRAZO_DO_PEDIDO_MS);
+  if (falhaDaEntradaSozinha?.sessao === sessao) falhaDaEntradaSozinha = null;
+  if (vistaPessoalAberta === sessao) {
+    entrarSozinhoNaSala(aberturasDaVistaPessoal).catch((falha) => console.warn("entrar sozinho na sala:", falha));
+  } else {
+    aoMudarUmaSessao();
+  }
+}
+
+/**
+ * A entrada sozinha nem começou, e a pessoa precisa saber: a frase fica para o
+ * painel de fora da ligação `sessao` (se a vista dela é mesmo a pessoal).
+ */
+function avisarQueNaoEntrouSozinho(sessao, frase) {
+  if (typeof sessao !== "number") return;
+  soltarOAudioDoLigarDe(sessao);
+  falhaDaEntradaSozinha = { sessao, frase };
+  if (vistaPessoalAberta === sessao) desenharForaDaSala();
+}
+
+/**
+ * A sala de voz em que a pessoa está noutra sessão, `{ nome }`, ou `null`. Pela
+ * lista das sessões (`na_sala_de_voz`), no app e na página. Sem o contrato das
+ * sessões há uma sessão só, e `null`; a pergunta que falha não deixa entrar
+ * sem saber (a falha sobe, e o painel diz por quê).
+ */
+async function outraSalaDeVoz(sessao) {
+  const lidas = await invoke("sessoes");
+  if (!Array.isArray(lidas)) return null;
+  const outra = lidas.find((s) => s?.carimbo?.sessao !== sessao && s?.na_sala_de_voz);
+  return outra ? { nome: nomeDaSessao(outra) } : null;
+}
+
+/** A frase de uma falha de entrar na sala da ligação (do ENTRAR, e da entrada sozinha). */
+function fraseDaFalhaDaSala(falha) {
+  return falha === "SemSalaDaLigacao" ? FRASES_DAS_SESSOES.semSalaDaLigacao : fraseDeErro(falha);
+}
+
+/** A frase do painel para uma entrada sozinha que não deu. */
+function fraseDaEntradaSozinha(falha) {
+  const frases = FRASES_DAS_SESSOES.naoEntrouSozinho;
+  if (falha?.semAudio === "microfone") return frases.semMicrofone;
+  if (falha?.semAudio) return frases.semSom;
+  if (falha?.outraSala !== undefined) return frases.outraSala(falha.outraSala);
+  if (falha?.outraVista) return frases.outraVista;
+  if (falha?.prazo === "conferindo") return frases.prazoDoMicrofone;
+  if (falha?.prazo) return frases.prazo;
+  return frases.recusada(fraseDaFalhaDaSala(falha));
+}
+
+/**
+ * **Entra sozinho na sala da ligação na vista**, se ela tem o pedido. Já
+ * sentado, só abre a grade. No navegador, antes, confere o áudio aberto no
+ * clique de LIGAR (`conferirOAudioDaLigacao`, em `ponte-web.js`): sem ele a
+ * entrada não acontece, e o painel diz por quê.
+ *
+ * Com prazo: a leitura, a pergunta do microfone do navegador e a resposta da
+ * sala não esperam para sempre. Estourado, é falha como as outras (painel,
+ * frase, ENTRAR). Uma entrada que o servidor confirma depois do prazo redesenha
+ * o painel pela ocupação real («continua na sala», VOLTAR À CHAMADA).
+ *
+ * No fim, se a vista aberta ainda é a desta ligação — mesmo que a pessoa tenha
+ * ido a outra sessão e voltado no meio —, a tela segue a ocupação real: a grade
+ * com a pessoa dentro, o painel com o ENTRAR sem ela.
+ */
+async function entrarSozinhoNaSala(abertura) {
+  const pedido = entradaSozinha;
+  if (!pedido || pedido.estado !== "pendente" || pedido.sessao !== vistaPessoalAberta) return;
+  pedido.estado = "entrando";
+  // O painel com «Entrando na sala…» (nunca o miolo vazio), sem o ENTRAR.
+  mostrarOQueFicaForaDaGrade();
+  let etapa = "lendo";
+  // O prazo que estoura antes do pedido à sala para o trabalho ali: a pessoa
+  // não entra depois de a tela ter dito que não entrou.
+  let desistiu = false;
+  // **A sala é a da sessão do pedido, e de mais nenhuma** (o `invoke` carimba
+  // cada comando com a vista do instante, `base.js`): depois de cada espera, a
+  // vista e a época têm de ser as do começo. A pessoa que foi a outra sessão,
+  // ou à entrada, no meio não entra em sala nenhuma.
+  const epoca = epocaDaVista;
+  const naVistaAinda = () =>
+    epocaDaVista === epoca && vistaDaJanela.sessao === pedido.sessao && vistaPessoalAberta === pedido.sessao;
+  const trabalho = (async () => {
+    const quadro = await invoke("snapshot");
+    if (desistiu) return;
+    if (!naVistaAinda()) throw { outraVista: true };
+    if ((quadro?.voice_rooms ?? []).some((sala) => sala.occupied_by_us)) return;
+    const sala = quadro?.voice_rooms?.[0];
+    if (!sala) throw "SemSalaDaLigacao";
+    etapa = "conferindo";
+    const semAudio = typeof conferirOAudioDaLigacao === "function" ? await conferirOAudioDaLigacao() : null;
+    if (desistiu) return;
+    if (semAudio) throw { semAudio };
+    // **Quem está numa sala de voz de outra sessão não é tirado dela sozinho**:
+    // entrar aqui levaria a voz para cá e a tiraria de lá (fronteiras §5), e é
+    // a pessoa quem troca, pelo ENTRAR NA SALA.
+    const outra = await outraSalaDeVoz(pedido.sessao);
+    if (desistiu) return;
+    if (outra) throw { outraSala: outra.nome };
+    if (!naVistaAinda()) throw { outraVista: true };
+    etapa = "entrando";
+    // Sem espera nenhuma entre a conferência acima e o carimbo deste comando.
+    await invoke("enter_voice_room", { voiceRoom: sala.id, senha: null });
+  })();
+  let relogio = null;
+  const prazo = new Promise((_, estourou) => {
+    relogio = setTimeout(() => {
+      if (etapa !== "entrando") desistiu = true;
+      estourou({ prazo: etapa });
+    }, prazoDaEntradaSozinhaMs);
+  });
+  let falha = null;
+  try {
+    await Promise.race([trabalho, prazo]);
+  } catch (erro) {
+    falha = erro ?? "SemSalaDaLigacao";
+  } finally {
+    clearTimeout(relogio);
+  }
+  // Gasto: uma segunda entrada só pelo ENTRAR NA SALA.
+  if (entradaSozinha === pedido) entradaSozinha = null;
+  if (falha !== null) {
+    console.warn("a entrada sozinha na sala da ligação não deu:", falha);
+    falhaDaEntradaSozinha = { sessao: pedido.sessao, frase: fraseDaEntradaSozinha(falha) };
+    if (falha?.prazo === "entrando") {
+      // O pedido à sala já saiu: se ela confirmar depois, a abertura é da sala
+      // (e se recusar, a ponte a solta); o painel segue a ocupação real.
+      trabalho.then(
+        () => { if (vistaPessoalAberta === pedido.sessao) desenharForaDaSala(); },
+        () => {},
+      );
+    } else {
+      trabalho.catch(() => {});
+      // Na página, a abertura do LIGAR não fica de pé sem a pessoa na sala.
+      soltarOAudioDoLigarDe(pedido.sessao);
+    }
+  }
+  // A vista é outra sessão: a volta a esta lê a ocupação na abertura dela.
+  if (vistaPessoalAberta !== pedido.sessao) return;
+  if (falha !== null) {
+    desenharForaDaSala();
+    return;
+  }
+  // A grade abre pela abertura da vista de agora (a de antes, ou a da volta).
+  if (abertura !== aberturasDaVistaPessoal) {
+    const quadro = await invoke("snapshot").catch(() => null);
+    if (vistaPessoalAberta !== pedido.sessao) return;
+    if (!(quadro?.voice_rooms ?? []).some((sala) => sala.occupied_by_us)) {
+      desenharForaDaSala();
+      return;
+    }
+  }
+  await abrirChamada();
+}
+
 $("ligacao-entrar").addEventListener("click", async () => {
   const erro = $("ligacao-fora-erro");
   erro.hidden = true;
+  // O clique é a pessoa tentando: a frase da entrada sozinha já foi lida.
+  falhaDaEntradaSozinha = null;
+  entradaSozinha = null;
   // A grade abre SÓ se a entrada deu certo; a falha aparece aqui, com a frase.
   try {
     await entrarNaSalaDaLigacao();
   } catch (falha) {
-    erro.textContent = fraseDeErro(falha);
+    erro.textContent = fraseDaFalhaDaSala(falha);
     erro.hidden = false;
     return;
   }
@@ -421,11 +703,20 @@ $("ligacao-voltar").addEventListener("click", () => {
 
 /**
  * Abre a vista pessoal pela OCUPAÇÃO REAL da sala: a grade só abre com a pessoa
- * sentada numa sala de voz desta sessão. Fora dela (a ligação recém-conectada),
- * o painel de fora, com ENTRAR NA SALA e DESLIGAR: sem auto-entrar e sem mexer
- * no foco de voz. Os guardas são os de sempre: a época e a sessão da vista.
+ * sentada numa sala de voz desta sessão.
+ *
+ * **A ligação que acabou de ser feita ou atendida entra direto** (pedido do
+ * dono): com o pedido da entrada (`marcarAEntradaSozinha`), a vista entra na
+ * sala sozinha e abre a grade (`entrarSozinhoNaSala`). Sem o pedido — a pessoa
+ * saiu da sala, ou volta a uma ligação aberta pela trilha —, o painel de fora,
+ * com ENTRAR NA SALA e DESLIGAR, sem entrar sozinha e sem mexer no foco de voz.
+ * Os guardas são os de sempre: a época e a sessão da vista.
  */
 async function abrirAVistaPessoal(abertura) {
+  if (pedidoDeEntrarValendo()) {
+    await entrarSozinhoNaSala(abertura);
+    return;
+  }
   // Primeiro o painel (nunca o miolo vazio); a grade o substitui se a leitura
   // confirmar que a pessoa está na sala.
   mostrarOQueFicaForaDaGrade();
@@ -761,6 +1052,9 @@ function fecharOQueEDaSessao() {
  */
 async function verSessao(sessao) {
   const esta = ++trocasDeVista;
+  // Ir a outra sessão antes de a vista da ligação abrir larga o pedido de
+  // entrar sozinho nela: a volta, mais tarde, não repõe ninguém.
+  if (entradaSozinha?.estado === "pendente" && entradaSozinha.sessao !== sessao) largarOPedidoDeEntrar();
   // **O estado da que sai é guardado UMA vez, no começo da primeira troca**
   // (revisão do Codex, defeito 3). Um segundo clique antes de a primeira troca
   // responder (A → B → C) achava a tela já vazia e sobrescrevia o rascunho

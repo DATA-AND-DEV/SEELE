@@ -96,7 +96,7 @@ exigir(itens.length === ANUNCIADOS.length,
 // **Item por item, na ordem do anúncio, e tudo o que a pessoa lê para decidir**
 // (lote W3, rodada 1): quem é, de onde veio, o que alcança, e se roda na máquina
 // de quem hospeda. Uma contagem não diz em qual item cada coisa está — a linha
-// de «roda na máquina de quem hospeda» no MOD errado tem a mesma contagem.
+// de «roda no computador do dono do servidor» no MOD errado tem a mesma contagem.
 ANUNCIADOS.forEach((mod, i) => {
   const item = itens[i];
   const nome = `o item ${i + 1} (${mod.id})`;
@@ -123,12 +123,12 @@ ANUNCIADOS.forEach((mod, i) => {
   exigir(JSON.stringify(alcance) === JSON.stringify(mod.reach),
     `${nome} mostra o alcance ${lista(alcance)}, e o anúncio trouxe ${lista(mod.reach)}`);
 
-  // «Roda na máquina de quem hospeda», **no item certo**: só no que tem
+  // «Roda no computador do dono do servidor», **no item certo**: só no que tem
   // `no_servidor`, e não nos outros.
   const naMaquina = item.querySelectorAll(".mods-servidor").length;
-  relatar(`${nome}: linhas de «roda na máquina de quem hospeda» ${naMaquina}`);
+  relatar(`${nome}: linhas de «roda no computador do dono do servidor» ${naMaquina}`);
   exigir(naMaquina === (mod.no_servidor ? 1 : 0),
-    `${nome} ${naMaquina > 0 ? "traz" : "não traz"} a linha «roda na máquina de quem hospeda», ` +
+    `${nome} ${naMaquina > 0 ? "traz" : "não traz"} a linha «roda no computador do dono do servidor», ` +
       `e o anúncio ${mod.no_servidor ? "marca" : "não marca"} no_servidor nele`);
 });
 const contagem = document.getElementById("mods-contagem").textContent;

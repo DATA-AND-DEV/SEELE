@@ -449,7 +449,7 @@ mais, **só no sinal HTTP**: a impressão do certificado DTLS que a sala disse.
 | quem fala | o que mudou | o que o antigo faz com isso |
 |---|---|---|
 | a sala (app 1.0), no `ATENDE` | uma segunda linha no mesmo datagrama: `DTLS <impressão em base64url>` | o ponto antigo lê só a primeira linha (toda leitura do fio para na primeira quebra de linha) e responde como sempre |
-| o ponto novo, no `AQUI` do **sinal** | um terceiro campo, a impressão, só quando a marca chamada é de sala e a sala a disse | uma página antiga só chama servidores guardados, e nunca recebe o terceiro campo |
+| o ponto novo, no `AQUI` do **sinal** | um terceiro campo, a impressão, quando quem atendeu a disse (na 1.0, só as salas a diziam, e o ponto só a repassava para marca de sala; desde o ADR 0069, para qualquer marca: ver a seção seguinte) | uma página antiga só chama servidores guardados; até o ADR 0069 ela nunca recebia o terceiro campo |
 | o ponto novo, no `AQUI` do ENC/3 (UDP) | nada | — |
 
 O ponto não guarda nada novo: a impressão chega com o `ATENDE` e sai com a
@@ -497,6 +497,40 @@ a impressão: ela diz que a pessoa está no ar e que não consegue entrar na
 ligação, e não entra. A página que liga para um app 0.19.6 cai na conversa
 direta, que a 0.19.6 ainda atende. Página com página não depende disto.
 
+### Antes de mandar links curtos: a impressão do servidor guardado (ADR 0069)
+
+O link curto de um servidor (`https://seele.sh/#XXXXX-XXXXX-XXXXX-XXXXX`), e o
+convite curto do app (`seele://XXXXX-XXXXX-XXXXX-XXXXX`, emenda de 30/11/2026),
+não levam o `fp=`: quem os abre acha o servidor pelas marcas que o código dá. O
+app confere o certificado que o DTLS mostra contra o código, pelo ENC/3; a
+página precisa da impressão no `AQUI` do sinal para fechar o DTLS. Por isso:
+
+| quem fala | o que mudou | o que o antigo faz com isso |
+|---|---|---|
+| o servidor guardado, no `ATENDE` | a mesma segunda linha `DTLS <impressão>` da sala, com a impressão do certificado longo dele (a do `fp=`) | o ponto antigo lê só a primeira linha e responde como sempre |
+| o ponto novo, no `AQUI` do **sinal** | o terceiro campo passa a ir **para qualquer marca**, e não mais só para as de sala | uma página anterior ao commit `56860fd4` (toda pré-1.0; as publicadas são a v0.19.5 e a v0.19.6), aberta por cache HTTP ou numa aba que ficou aberta (não há service worker), recebe um campo a mais e não o lê: não entra num servidor guardado novo **quando só o ponto o alcança**, e ainda entra por um endereço direto do convite. A v1.0.0, a v1.1.0 e a v1.1.1 leem os dois formatos. Nenhum app nativo é afetado |
+| o ponto novo, no `AQUI` do ENC/3 (UDP) | nada | — |
+
+O fio não muda: a segunda linha e o terceiro campo já existiam. O ponto
+continua sem guardar nada e sem conferir nada: **quem confere é quem liga**,
+os 95 primeiros bits da impressão contra o código, e o DTLS recusa outro
+certificado. Quem ocupa as marcas de outro servidor pode dizer a impressão que
+quiser, e é pego ali (`crates/seele-conformance/tests/codigo_do_servidor.rs`).
+
+**A ordem:** reimplantar o ponto antes de a casca passar a mandar links
+curtos. Com o ponto antigo no ar, o `AQUI` do sinal de um servidor guardado
+vem sem a impressão, e quem só tem o código não entra pela página; o link
+completo continua entrando.
+
+O link curto é sempre de `https://seele.sh`, e a página dessa origem pergunta
+a este ponto, o de produção: o servidor só ganha link curto quando está
+registrado aqui, seja qual for o `$SEELE_ENCONTRO` de quem hospeda. Um
+servidor guardado com IPv4 global na placa não se registra aqui, e não tem
+link curto: para ele vale o link completo. E o link curto oferecido é um
+instantâneo do registro: se este ponto cair depois e a renovação falhar, o
+link continua sendo oferecido, e quem o abrir não acha ninguém até o registro
+voltar.
+
 ## O que ele **não** resolve
 
 **NAT simétrico dos dois lados não fura.** Nesse caso o mapeamento do roteador
@@ -529,8 +563,9 @@ alguém mexer:
 - **O ponto de encontro nunca copia bytes de um pedido para uma resposta.** A
   resposta é montada campo a campo. O que reaparece é lido e escrito de novo,
   na forma canônica: a marca, que é alfanumérica e curta justamente por isso;
-  o endereço e as dicas do `ATENDE`; e, só no sinal, a impressão DTLS de uma
-  sala (32 bytes, ADR 0068).
+  o endereço e as dicas do `ATENDE`; e, só no sinal, a impressão DTLS que
+  quem atendeu disse (32 bytes): a de uma sala (ADR 0068) ou a de um servidor
+  guardado (ADR 0069).
 - **Todo datagrama do ENC/1 tem 96 bytes, e todo do ENC/2 e do ENC/3 tem 384:
   pedido e resposta, sempre do mesmo tamanho.** Um refletor que responde mais
   do que recebe é uma arma apontada para quem nunca ouviu falar deste

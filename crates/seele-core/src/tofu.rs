@@ -52,9 +52,11 @@ use std::sync::{Arc, Mutex};
 pub enum PinDecision {
     /// Nothing was pinned for this host. The key has now been recorded.
     ///
-    /// `specs/08-seguranca.md` wants explicit acceptance UX here. The connection
+    /// `specs/08-seguranca.md` wanted explicit acceptance UX here. The connection
     /// proceeds because refusing every first contact would make the product
-    /// unusable, but the shell should say what it just trusted.
+    /// unusable. The decision is handed to the shell, which chooses what to
+    /// say; since 30/11/2026 (the owner's call: «tira a mensagem de primeiro
+    /// contato») the shell says nothing on a first contact.
     FirstContact {
         /// The fingerprint now pinned.
         fingerprint: String,
@@ -110,8 +112,10 @@ pub enum PinDecision {
 pub enum Verdict {
     /// Nothing was pinned and no invite vouched for anything. Pinned blind.
     ///
-    /// `specs/08-seguranca.md` wants this stated rather than accepted in
-    /// silence — the shell must say what it just trusted.
+    /// `specs/08-seguranca.md` wanted this stated rather than accepted in
+    /// silence. The verdict is handed to the shell, which chooses what to say;
+    /// since 30/11/2026 (the owner's call: «tira a mensagem de primeiro
+    /// contato») the shell says nothing on a first contact, blind or verified.
     FirstContact {
         /// What was pinned.
         fingerprint: String,

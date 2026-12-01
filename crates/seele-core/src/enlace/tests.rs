@@ -491,6 +491,52 @@ fn um_primeiro_contato_pelo_codigo_e_conferido_e_nao_cego() {
     assert!(matches!(depois, Ok(Verdict::Known)), "{depois:?}");
 }
 
+/// **O código de um servidor** (ADR 0069): sem impressão inteira esperada,
+/// com as marcas que o código dá, a bateria de um servidor, e o primeiro
+/// contato conferido — é por ele ser conferido que a casca guarda a impressão
+/// inteira na lista, para a volta conferir os 256 bits.
+#[test]
+fn o_codigo_de_um_servidor_espera_marcas_bateria_e_primeiro_contato_de_servidor() {
+    const FP: &str = "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9";
+    let codigo = seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(FP)
+        .expect("o vetor é uma impressão");
+    let mut destino = destino_de_teste(None);
+    destino.esperada = Some(Esperada::CodigoDoServidor(codigo));
+
+    assert_eq!(destino.impressao_esperada(), None);
+    assert_eq!(destino.marcas(), crate::encontro::Marcas::do_servidor(FP));
+
+    let agora = Duration::from_secs(100);
+    let mut bateria = bateria_de(&destino);
+    bateria.on_connection_lost(agora);
+    assert_eq!(
+        bateria.remaining(agora),
+        Some(seele_proto::transport::SESSION_GRACE),
+        "um servidor achado pelo código ganhou a bateria de uma ligação"
+    );
+
+    let loja = crate::tofu::MemoryPinStore::new();
+    let primeiro = conferir(
+        &destino,
+        &PinDecision::FirstContact {
+            fingerprint: FP.into(),
+        },
+        &loja,
+    );
+    assert!(
+        matches!(&primeiro, Ok(Verdict::FirstContactVerified { fingerprint }) if fingerprint == FP),
+        "{primeiro:?}"
+    );
+    let depois = conferir(
+        &destino,
+        &PinDecision::Matches {
+            fingerprint: FP.into(),
+        },
+        &loja,
+    );
+    assert!(matches!(depois, Ok(Verdict::Known)), "{depois:?}");
+}
+
 #[test]
 fn um_veredito_que_nao_recusa_deixa_o_pin_onde_esta() {
     let loja = crate::tofu::MemoryPinStore::new();

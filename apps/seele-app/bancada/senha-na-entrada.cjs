@@ -106,7 +106,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       await tentar(page, RECUSADA);
       let o = await oferta(page);
       assert.equal(o.aVista, true, `${tamanho}: a credencial recusada não ofereceu o campo da senha`);
-      assert.match(o.frase, /CREDENCIAL RECUSADA/);
+      assert.match(o.frase, /O SERVIDOR NÃO ACEITOU A SUA ENTRADA/);
       assert.deepEqual([o.rotulo, o.tipo, o.descrito], ["SENHA DO SERVIDOR", "password", "boot-senha-nota"], `${tamanho}: o campo não tem rótulo, ou não é de senha`);
       assert.match(o.nota, /^Se este servidor tem senha/, `${tamanho}: a nota afirma o que o app não sabe: ${o.nota}`);
 

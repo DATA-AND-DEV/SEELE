@@ -1552,41 +1552,92 @@ $("botao-conectar").addEventListener("click", () => {
   abrirServidores().catch((falha) => console.warn("abrir servidores:", falha));
 });
 
-/** Desenha o perfil no rodapé da entrada: a inicial e o nome desta máquina. */
+/**
+ * A vez de cada desenho do perfil da entrada. Ele é pedido de vários lugares
+ * (a carga, a leitura do padrão, a troca de imagem, o fechar do «Seu perfil»),
+ * e cada um espera a ponte: um desenho antigo que chega depois de um novo não
+ * pode pôr de volta a foto de antes.
+ */
+let vezDoPerfilDaEntrada = 0;
+
+/** Um valor de `url()` seguro para o estilo, ou `null`. */
+function urlDoFundoDaEntrada(url) {
+  return typeof url === "string" && url !== "" ? `url("${url.replace(/["\\\n\r]/g, "")}")` : null;
+}
+
+/** O que `porNoEstiloDaEntrada` escreveu por último, por propriedade. */
+const pintadoNaEntrada = new Map();
+
+/**
+ * Escreve (ou tira) uma propriedade do estilo só quando ela mudou. A
+ * comparação é com o que foi escrito aqui, e não com o estilo lido de volta:
+ * reler (e reescrever) um `data:` custa (`pintarOFundo`, `tela-sessao.js`).
+ */
+function porNoEstiloDaEntrada(alvo, nome, valor) {
+  if ((pintadoNaEntrada.get(nome) ?? null) === valor) return;
+  pintadoNaEntrada.set(nome, valor);
+  if (valor) alvo.style.setProperty(nome, valor);
+  else alvo.style.removeProperty(nome);
+}
+
+/**
+ * Desenha o perfil no rodapé da entrada: o nome, e a bolinha — **a foto no
+ * miolo e a capa no contorno**, ou, sem capa, a cor do perfil no contorno
+ * (o pedido do dono: «na bolinha a foto atual, e no contorno o banner
+ * escolhido»). O desenho é do `tela-boot.css`; aqui só se escrevem as
+ * imagens e a cor que ele lê.
+ */
 async function desenharPerfilDaEntrada() {
+  const vez = ++vezDoPerfilDaEntrada;
   let apelido = "";
   try {
     apelido = (await invoke("apelido_local")) ?? "";
   } catch (falha) {
     console.warn("apelido_local:", falha);
   }
-  // Sem nome escolhido, o travessão — e não um exemplo. Um nome de exemplo no
-  // rodapé é um nome que a pessoa acha que já é o dela.
-  $("boot-perfil-nome").textContent = apelido || "—";
 
   // E o retrato, no mesmo quadrado. Ele é desta máquina e não do servidor —
   // ver `meu_retrato` no `main.rs` —, então a entrada mostra o mesmo rosto que
   // a sessão vai mostrar. Um rodapé que só sabe a inicial enquanto o diálogo
   // que ele abre mostra a foto é o mesmo desencontro que este trabalho
   // consertou um nível acima.
-  const quadrado = $("boot-perfil-inicial");
-  quadrado.textContent = (apelido || "?").trim().charAt(0).toUpperCase();
   // **A foto do perfil padrão vem primeiro** (0.19, `perfil-padrao.js`): é o
   // rosto que o «Seu perfil» desta tela edita, e o que cada servidor novo vai
   // mostrar. Sem ela, o retrato desta máquina, como sempre.
-  let retrato = typeof perfilPadraoAtual === "function" ? (perfilPadraoAtual()?.foto?.url || null) : null;
+  const padrao = typeof perfilPadraoAtual === "function" ? perfilPadraoAtual() : null;
+  let retrato = padrao?.foto?.url || null;
   try {
-    retrato ??= await invoke("meu_retrato");
+    retrato ??= (await invoke("meu_retrato")) || null;
   } catch (falha) {
     console.warn("meu_retrato:", falha);
   }
-  if (retrato) {
-    quadrado.style.backgroundImage = `url(${retrato})`;
+  // Um desenho mais novo já começou: ele é quem pinta.
+  if (vez !== vezDoPerfilDaEntrada) return;
+
+  // Sem nome escolhido, o travessão — e não um exemplo. Um nome de exemplo no
+  // rodapé é um nome que a pessoa acha que já é o dela.
+  $("boot-perfil-nome").textContent = apelido || "—";
+
+  // As variáveis vão no botão: o contorno é o dele, e a bolinha herda o miolo.
+  const botao = $("boot-perfil");
+  const quadrado = $("boot-perfil-inicial");
+  const miolo = urlDoFundoDaEntrada(retrato);
+  // O contorno: a capa do padrão; sem ela, a cor dele; sem padrão legível, a
+  // cor de sempre (o `tela-boot.css` cai no laranja da marca).
+  const contorno = urlDoFundoDaEntrada(padrao?.capa?.url);
+  const cor = /^#[0-9a-fA-F]{6}$/.test(padrao?.cor ?? "") ? padrao.cor.toLowerCase() : null;
+  // O que ficou de antes desta versão: a imagem escrita direto no fundo.
+  quadrado.style.removeProperty("background-image");
+  porNoEstiloDaEntrada(botao, "--entrada-miolo", miolo);
+  porNoEstiloDaEntrada(botao, "--entrada-contorno", contorno);
+  porNoEstiloDaEntrada(botao, "--entrada-contorno-cor", cor);
+  botao.dataset.contorno = contorno ? "capa" : "cor";
+  if (miolo) {
     quadrado.dataset.comRetrato = "sim";
     quadrado.textContent = "";
   } else {
-    quadrado.style.removeProperty("background-image");
     delete quadrado.dataset.comRetrato;
+    quadrado.textContent = (apelido || "?").trim().charAt(0).toUpperCase();
   }
 }
 

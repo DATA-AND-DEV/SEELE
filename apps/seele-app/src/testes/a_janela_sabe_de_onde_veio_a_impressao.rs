@@ -102,7 +102,12 @@ fn a_janela_le_o_que_o_rust_manda() {
         panic!("a origem tem de serializar como texto");
     };
     let comparacao = format!("=== \"{lista}\"");
-    for nome in ["frases.js", "tela-sessao.js", "tela-auth.js"] {
+    // O `tela-auth.js` saiu desta lista em 30/11/2026: a única frase dele que
+    // distinguia a lista do convite era a linha «JÁ CONFIRMOU A CHAVE DESTE
+    // SERVIDOR», que o dono mandou tirar. Ele só repassa a origem adiante
+    // (`fraseDoVeredito(aperto?.veredito, aperto?.deOnde)`), e quem a compara é
+    // o `tela-sessao.js`.
+    for nome in ["frases.js", "tela-sessao.js"] {
         assert!(
             ler(nome).contains(&comparacao),
             "`{nome}` não compara a origem com `\"{lista}\"`, que é como o Rust a manda: \

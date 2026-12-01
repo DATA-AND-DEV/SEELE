@@ -63,8 +63,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use seele_core::comandos::{salas, texto, Casca, Pedido};
 use seele_core::enlace::Enlace;
-use seele_core::retrato::{aviso_de, foto_da_sala, minha_tela_de, transmissoes_de};
+use seele_core::retrato::{aviso_de, foto_da_sala};
 use seele_core::{
     identity, ChannelId, ClientMessageId, FilePinStore, MediaChannel, MessageId, PersonId, Room,
     Signal, SignalBand, Ssrc, SyncInputs, Voice, VoiceRoomId,
@@ -149,6 +150,11 @@ pub use seele_core::aparelho_de_mentira;
 /// vez só, na borda. Um código em `String` seria lido de novo em cada lugar que
 /// o usa, e cada leitura é um lugar para errar o verificador.
 pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
+
+/// O código de um servidor (ADR 0069), pela mesma razão do [`Codigo`]: a casca
+/// entra num servidor por ele, guarda o alvo `#CÓDIGO` na lista de servidores
+/// e mostra o link curto de quem hospeda. Tipado até a borda.
+pub use seele_core::{CodigoDoServidor, CodigoDoServidorInvalido};
 
 /// O número do fio, a versão de servidor e a linha de cada número, para quem
 /// confere o manifesto do launcher contra esta build. Pelo `seele-core`, e não
@@ -450,6 +456,52 @@ fn codigo_do_alvo(alvo: &str) -> Option<Codigo> {
     Codigo::ler(alvo.trim().strip_prefix('@')?).ok()
 }
 
+/// **O alvo canônico de quem entra num servidor pelo código dele**: `#CÓDIGO`
+/// (ADR 0069), o gêmeo do `@CÓDIGO` de [`alvo_do_codigo`].
+///
+/// Ele se basta sozinho: é o que a casca põe no `server` do [`ConnectConfig`],
+/// e a ponte chama o servidor pelo ponto de encontro com as marcas que o
+/// código dá. É também a chave do servidor na lista de conhecidos, no pino e
+/// no aceite dos MODs: o servidor é o mesmo por qualquer endereço que o ponto
+/// devolva, e o `#` não deixa a chave se confundir com um `host:porta` nem com
+/// o `@` de uma pessoa. Sem o convite de uso único, que é de uma entrada só.
+#[must_use]
+pub fn alvo_do_codigo_do_servidor(codigo: &CodigoDoServidor) -> String {
+    format!("#{codigo}")
+}
+
+/// O código de servidor de um alvo `#CÓDIGO`, ou nada quando o alvo é outra
+/// coisa. A volta de [`alvo_do_codigo_do_servidor`], e a única leitura dela.
+fn codigo_do_servidor_do_alvo(alvo: &str) -> Option<CodigoDoServidor> {
+    CodigoDoServidor::ler(alvo.trim().strip_prefix('#')?).ok()
+}
+
+/// O ponto de encontro em que uma entrada pelo código de um servidor chama
+/// (ADR 0069).
+///
+/// **O [`seele_core::encontro::PONTO_PADRAO`], e nenhum outro**: o link curto
+/// é da origem do produto, e quem hospeda só o oferece quando está registrado
+/// no ponto padrão (`Hospedagem::link_curto`), sem ler o `$SEELE_ENCONTRO`
+/// dele. Um `$SEELE_ENCONTRO` que aponta para outro ponto não muda onde o
+/// código é procurado, porque não muda onde quem hospeda se registrou. **Um
+/// `$SEELE_ENCONTRO` que desliga o ponto vale**: quem desligou não fala com
+/// ponto nenhum, e a entrada desiste com `FalhaAoLocalizar::SemPonto`.
+///
+/// Com a feature `costura-de-teste`, o ponto dito para esta casa vem antes,
+/// como na ligação pelo código de uma pessoa.
+fn ponto_do_codigo_do_servidor(home: &str) -> Option<String> {
+    #[cfg(feature = "costura-de-teste")]
+    if let Some(ponto) = costura_de_teste::ponto_da_casa(home) {
+        return Some(ponto);
+    }
+    let _ = home;
+    seele_core::encontro::ponto_do_codigo_do_servidor_com(
+        std::env::var(seele_core::encontro::VARIAVEL)
+            .ok()
+            .as_deref(),
+    )
+}
+
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
 fn codigo_com(home: &str, variavel: Option<&str>) -> Result<Codigo, ConnectionError> {
     let chave = chave_com(home, variavel)?;
@@ -617,8 +669,9 @@ fn assentar_o_padrao_do_microfone_com(
     }
 }
 
-/// How often measurements are refreshed.
-const TICK: Duration = Duration::from_millis(250);
+/// How often measurements are refreshed: a volta da medida
+/// (`seele_core::prazos::VOLTA_DA_MEDIDA`), a mesma que a página lê do `.wasm`.
+const TICK: Duration = seele_core::prazos::VOLTA_DA_MEDIDA;
 
 /// How many messages of history to ask for when a channel opens.
 const HISTORY_PAGE: u16 = 50;
@@ -1365,6 +1418,42 @@ enum Command {
     /// com a resposta, ela sai depois desse olhar. Ver [`foco::FocoDeVoz::focar`].
     OlharAVoz(Option<std::sync::mpsc::Sender<()>>),
     Shutdown,
+}
+
+/// **O pedido que a regra comum conferiu, na fila do motor**
+/// (`seele_core::comandos`, pacote 5): cada verbo vira o comando dele. O
+/// `match` é exaustivo: um verbo novo lá não compila sem o braço dele aqui.
+impl From<Pedido> for Command {
+    fn from(pedido: Pedido) -> Self {
+        match pedido {
+            Pedido::CriarSala {
+                nome,
+                lugares,
+                linha,
+            } => Self::CreateVoiceRoom {
+                name: nome,
+                limit: lugares,
+                channel: linha,
+            },
+            Pedido::CriarLinha { nome } => Self::CreateChannel { name: nome },
+            Pedido::RenomearSala { sala, nome } => Self::RenameVoiceRoom {
+                voice_room: sala,
+                name: nome,
+            },
+            Pedido::RenomearLinha { linha, nome } => Self::RenameChannel {
+                channel: linha,
+                name: nome,
+            },
+            Pedido::RenomearServidor { nome } => Self::RenameServer { name: nome },
+            Pedido::ApagarSala { sala } => Self::DeleteVoiceRoom { voice_room: sala },
+            Pedido::ApagarLinha { linha } => Self::DeleteChannel { channel: linha },
+            Pedido::RemoverMensagem { mensagem } => Self::RemoveMessage { message: mensagem },
+            Pedido::EditarMensagem { mensagem, corpo } => Self::EditMessage {
+                message: mensagem,
+                body: corpo,
+            },
+        }
+    }
 }
 
 /// Qual transmissão esta sessão escolheu assistir. ADR 0054.
@@ -2337,19 +2426,25 @@ impl Connection {
                 teto = seele_core::MAX_NICKNAME_LEN,
                 "o apelido passa do teto do fio, em bytes: o Hello não o leva, e a conexão não abre"
             );
-            return Err(ConnectionError::ApelidoGrandeDemais {
-                limite_bytes: seele_core::MAX_NICKNAME_LEN as u64,
-            }
-            .into());
+            return Err(
+                ConnectionError::from(seele_core::recusa::Recusa::apelido_grande_demais()).into(),
+            );
         }
         // **Um código, e não um endereço** (tarefa 30 da F7): não há o que
         // resolver, e quem diz onde a sala mora é o ponto de encontro. Cada
         // candidato que ele der confere o código dentro do TLS: é a
         // `Chegada::para_o_codigo` quem monta os destinos, e não o
         // `build_destino`, então o `codigo_esperado` não entra aqui.
-        let alvo = match codigo_do_alvo(&config.server) {
-            Some(codigo) => Alvo::Codigo(codigo),
-            None => {
+        let alvo = match (
+            codigo_do_alvo(&config.server),
+            codigo_do_servidor_do_alvo(&config.server),
+        ) {
+            (Some(codigo), _) => Alvo::Codigo(codigo),
+            // **O código de um servidor** (ADR 0069): também sem endereço a
+            // resolver. Quem diz onde o servidor está é o ponto, pelo `CHAMA`
+            // do degrau 4 com as marcas do código.
+            (None, Some(codigo)) => Alvo::CodigoDoServidor(codigo),
+            (None, None) => {
                 let (address, server_name, pin_key) = resolve(&config.server)?;
                 // The invite's other addresses, resolved here so the driver
                 // thread gets values. An alternative that does not resolve is
@@ -2373,7 +2468,7 @@ impl Connection {
         // vai para a `Chegada::para_o_codigo` é o que a conexão vai dizer.
         let ligacao = match &alvo {
             Alvo::Codigo(codigo) => Some(*codigo),
-            Alvo::Enderecos { .. } => None,
+            Alvo::Enderecos { .. } | Alvo::CodigoDoServidor(_) => None,
         };
         if config.codigo_esperado.is_some() && config.expected_fingerprint.is_some() {
             tracing::warn!(
@@ -2749,7 +2844,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn send_message(&self, channel: u32, body: String) -> Result<String, ConnectionError> {
-        self.enviar(channel, body, None)
+        self.enviar(channel, &body, None)
     }
 
     /// Diz alguma coisa **em resposta a uma mensagem** do mesmo canal.
@@ -2771,43 +2866,43 @@ impl Connection {
         body: String,
         replies_to: u64,
     ) -> Result<String, ConnectionError> {
-        if replies_to == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        self.enviar(channel, body, Some(MessageId(replies_to)))
+        self.enviar(channel, &body, Some(replies_to))
     }
 
     /// O envio, com ou sem resposta: o corpo de [`Self::send_message`].
+    ///
+    /// A conta — o que se apara, o zero da resposta (conferido **antes** de
+    /// aparar, no app) e o teto — é a de
+    /// [`seele_core::comandos::texto::enviar`], a mesma da página.
     fn enviar(
         &self,
         channel: u32,
-        body: String,
-        replies_to: Option<MessageId>,
+        body: &str,
+        replies_to: Option<u64>,
     ) -> Result<String, ConnectionError> {
-        let corpo = body.trim().to_owned();
-        if corpo.is_empty() {
+        let Some(envio) = texto::enviar(Casca::App, body, replies_to)? else {
             return Ok(String::new());
-        }
+        };
         let id = ClientMessageId(next_client_message_id());
         let channel = ChannelId(channel);
-        self.anotar_pendente(channel, id, corpo.clone(), replies_to);
+        self.anotar_pendente(channel, id, envio.corpo.clone(), envio.responde_a);
 
-        // **O teto é conferido aqui**, e não descoberto quando o quadro se
-        // recusa a ser codificado. Ver [`Self::limite_da_mensagem`]: o caminho
-        // antigo encerrava a sessão.
+        // **O teto é conferido antes de sair**, e não descoberto quando o
+        // quadro se recusa a ser codificado. Ver [`Self::limite_da_mensagem`]:
+        // o caminho antigo encerrava a sessão.
         //
         // Pela mesma conferência que a repetição da volta usa
         // (`volta::grande_demais`): uma pendente grande demais que chegasse lá
         // derrubaria o enlace a cada volta, para sempre.
-        if let Some(recusa) = volta::grande_demais(&corpo) {
+        if let Some(recusa) = envio.recusa {
             self.recusar_pendente(id, recusa);
             return Ok(id.get().to_string());
         }
 
         self.command(Command::Send {
             channel,
-            body: corpo,
-            replies_to,
+            body: envio.corpo,
+            replies_to: envio.responde_a,
             id,
         })?;
         Ok(id.get().to_string())
@@ -2828,12 +2923,11 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn reenviar_mensagem(&self, client_message_id: &str) -> Result<bool, ConnectionError> {
-        let Ok(chave) = client_message_id.parse::<u64>() else {
+        let Some(id) = texto::chave_da_pendente(client_message_id) else {
             // Uma chave que não é número não é de nenhuma pendente. `false` é a
             // mesma resposta de «essa já foi confirmada», e é a honesta.
             return Ok(false);
         };
-        let id = ClientMessageId(chave);
         let Some((channel, corpo, replies_to)) = self.shared.room.lock().ok().and_then(|room| {
             room.pendentes
                 .iter()
@@ -2870,13 +2964,8 @@ impl Connection {
     /// desistência que apagasse o texto seria o R05 de novo, por outra porta.
     #[must_use]
     pub fn descartar_mensagem(&self, client_message_id: &str) -> Option<String> {
-        let chave = client_message_id.parse::<u64>().ok()?;
-        let corpo = self
-            .shared
-            .room
-            .lock()
-            .ok()?
-            .descartar_envio(ClientMessageId(chave));
+        let chave = texto::chave_da_pendente(client_message_id)?;
+        let corpo = self.shared.room.lock().ok()?.descartar_envio(chave);
         if corpo.is_some() {
             self.shared.messages_changed();
         }
@@ -3213,14 +3302,13 @@ impl Connection {
         limit: u16,
         channel: Option<u32>,
     ) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::CreateVoiceRoom {
-            name,
-            limit,
-            channel: channel.map(ChannelId),
-        })
+        self.pedir(salas::criar_sala(name, limit, channel))
+    }
+
+    /// Põe na fila o pedido que a regra comum conferiu
+    /// (`seele_core::comandos`), ou nada quando ela não deu pedido nenhum.
+    fn pedir(&self, pedido: Option<Pedido>) -> Result<(), ConnectionError> {
+        pedido.map_or(Ok(()), |pedido| self.command(Command::from(pedido)))
     }
 
     /// Asks the server to make o canal.
@@ -3229,10 +3317,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn create_channel(&self, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::CreateChannel { name })
+        self.pedir(salas::criar_linha(name))
     }
 
     /// Asks the server to rename a voice room.
@@ -3241,13 +3326,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_voice_room(&self, voice_room: u32, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameVoiceRoom {
-            voice_room: VoiceRoomId(voice_room),
-            name,
-        })
+        self.pedir(salas::renomear_sala(voice_room, name))
     }
 
     /// Asks the server to rename o canal.
@@ -3256,13 +3335,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_channel(&self, channel: u32, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameChannel {
-            channel: ChannelId(channel),
-            name,
-        })
+        self.pedir(salas::renomear_linha(channel, name))
     }
 
     /// Asks the server to rename itself.
@@ -3285,10 +3358,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn rename_server(&self, name: String) -> Result<(), ConnectionError> {
-        if name.trim().is_empty() {
-            return Ok(());
-        }
-        self.command(Command::RenameServer { name })
+        self.pedir(salas::renomear_servidor(name))
     }
 
     /// Asks the server to change its picture, or `None` to have none.
@@ -3555,12 +3625,7 @@ impl Connection {
     /// [`ConnectionError::NotConnected`] once the session is over, or
     /// [`ConnectionError::UnknownMessage`] for a message the server never saw.
     pub fn remove_message(&self, message: u64) -> Result<(), ConnectionError> {
-        if message == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        self.command(Command::RemoveMessage {
-            message: MessageId(message),
-        })
+        self.pedir(Some(texto::remover_mensagem(message)?))
     }
 
     /// **O portão de versão**: um verbo só entra na fila para um servidor que
@@ -3610,27 +3675,10 @@ impl Connection {
     ///   13, e nada foi escrito;
     /// - [`ConnectionError::NotConnected`] once the session is over.
     pub fn edit_message(&self, message: u64, body: String) -> Result<(), ConnectionError> {
-        if message == 0 {
-            return Err(ConnectionError::UnknownMessage);
-        }
-        let corpo = body.trim().to_owned();
-        if corpo.is_empty() {
-            return Err(ConnectionError::MensagemVazia);
-        }
-        if volta::grande_demais(&corpo).is_some() {
-            return Err(ConnectionError::MensagemGrandeDemais {
-                limite_bytes: seele_core::MAX_BODY_LEN as u64,
-            });
-        }
-        let message = MessageId(message);
-        self.portao_de_versao(&seele_core::ClientMessage::EditMessage {
-            id: message,
-            body: corpo.clone(),
-        })?;
-        self.command(Command::EditMessage {
-            message,
-            body: corpo,
-        })
+        // As recusas desta ponta, na ordem, são as da página: a mesma função.
+        let pedido = texto::editar_mensagem(message, &body)?;
+        self.portao_de_versao(&seele_core::ClientMessage::from(pedido.clone()))?;
+        self.pedir(Some(pedido))
     }
 
     /// **Tira o banimento de uma conta** — protocolo 13, a mesma permissão e
@@ -3711,9 +3759,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn delete_voice_room(&self, voice_room: u32) -> Result<(), ConnectionError> {
-        self.command(Command::DeleteVoiceRoom {
-            voice_room: VoiceRoomId(voice_room),
-        })
+        self.pedir(Some(salas::apagar_sala(voice_room)))
     }
 
     /// Asks the server to destroy the channel, and everything written in it —
@@ -3723,9 +3769,7 @@ impl Connection {
     ///
     /// [`ConnectionError::NotConnected`] once the session is over.
     pub fn delete_channel(&self, channel: u32) -> Result<(), ConnectionError> {
-        self.command(Command::DeleteChannel {
-            channel: ChannelId(channel),
-        })
+        self.pedir(Some(salas::apagar_linha(channel)))
     }
 
     /// Asks what destroying the channel would cost, and waits for the answer.
@@ -5241,19 +5285,11 @@ const fn permissao_daqui(resposta: seele_core::PermissaoDeTela) -> PermissaoDeTe
 ///
 /// **Para baixo, sempre**: a escolha é teto, então um número entre dois degraus
 /// vira o degrau de baixo, e um número abaixo do menor vira o menor — que é o
-/// piso da lista e não uma quarta opção. Arredondar para cima seria a ponte
-/// entregando mais do que a pessoa pediu, que é o §5 ao contrário.
+/// piso da lista e não uma quarta opção. A regra é a do navegador, a mesma
+/// função (`seele_core::degraus::indice_do_degrau`, por `Resolucao::ate`).
 fn limites_do_nucleo(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
-    let resolucao = seele_core::Resolucao::TODAS
-        .into_iter()
-        .rev()
-        .find(|degrau| u32::try_from(degrau.altura()).unwrap_or(u32::MAX) <= limites.altura_maxima)
-        .unwrap_or(seele_core::Resolucao::P540);
-    let cadencia = seele_core::Cadencia::TODAS
-        .into_iter()
-        .rev()
-        .find(|degrau| degrau.hz() <= limites.quadros_maximos)
-        .unwrap_or(seele_core::Cadencia::Q8);
+    let resolucao = seele_core::Resolucao::ate(limites.altura_maxima);
+    let cadencia = seele_core::Cadencia::ate(limites.quadros_maximos);
     let prioridade = match limites.prioridade {
         crate::types::Prioridade::Movimento => seele_core::tela::Prioridade::Movimento,
         crate::types::Prioridade::Nitidez => seele_core::tela::Prioridade::Nitidez,
@@ -5270,11 +5306,11 @@ fn limites_do_nucleo(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
 /// **O H.264 que a casca codifica**, na forma que o `VideoEncoder` pede:
 /// Baseline, nível 4.0 — o `ScreenCodec::H264Baseline` que a abertura anuncia.
 ///
-/// Mora aqui, e não na casca: quem decide o perfil é quem escreve a abertura,
-/// e a casca não escreve perfil nenhum à mão. É o mesmo texto do
-/// `seele_web::tela::CODEC_DO_NAVEGADOR`, e a conformidade
-/// (`camera.rs`) prende um ao outro.
-pub const CODEC_DA_CAMERA: &str = "avc1.42E028";
+/// Mora no núcleo, e não na casca: quem decide o perfil é quem escreve a
+/// abertura, e a casca não escreve perfil nenhum à mão. É o
+/// `seele_core::degraus::CODEC_H264_DA_CASCA`, o mesmo do
+/// `seele_web::tela::CODEC_DO_NAVEGADOR`.
+pub const CODEC_DA_CAMERA: &str = seele_core::degraus::CODEC_H264_DA_CASCA;
 
 /// O teto de banda de uma câmera quando ninguém escolheu um: o da prova, o
 /// mesmo da tela (`seele_core::TETO_DA_PROVA_BPS`).
@@ -5354,11 +5390,13 @@ fn medidas_da_camera(largura: u32, altura: u32) -> Result<(u16, u16), Connection
 /// **Movimento, e sem som**, qualquer que seja o que a casca mandou nesses
 /// dois campos: uma câmera é um rosto que se mexe, e o som de quem fala já vai
 /// pela voz. A resolução e a cadência são tetos como os da tela, e nunca acima
-/// de 720p a 30 — é o que a casca codifica.
+/// de 720p a 30 (`seele_core::degraus::TETO_DA_CAMERA`, o mesmo do navegador)
+/// — é o que a casca codifica.
 fn limites_da_camera(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
+    let (altura, quadros) = seele_core::degraus::TETO_DA_CAMERA;
     let mut do_nucleo = limites_do_nucleo(LimitesDeTela {
-        altura_maxima: limites.altura_maxima.min(720),
-        quadros_maximos: limites.quadros_maximos.min(30),
+        altura_maxima: limites.altura_maxima.min(altura),
+        quadros_maximos: limites.quadros_maximos.min(quadros),
         ..limites
     });
     do_nucleo.prioridade = seele_core::tela::Prioridade::Movimento;
@@ -5371,8 +5409,14 @@ fn limites_da_camera(limites: LimitesDeTela) -> seele_core::LimitesDeTela {
     // codificador o encheu, e quem assistia viu 55% do tempo congelado. O
     // codificador da tela para de gastar quando a imagem para; o de uma câmera
     // gasta o que lhe derem.
-    let teto = teto_de_banda_da_camera(do_nucleo.resolucao);
-    do_nucleo.banda_bps = Some(do_nucleo.banda_bps.map_or(teto, |pedida| pedida.min(teto)));
+    //
+    // **Diferença conhecida, à espera de decisão do dono**: a página não passa
+    // teto nenhum (`seele_web::tela::limites_da_camera`); a conta é a mesma
+    // (`seele_core::degraus::banda_da_camera`), e o teto é o parâmetro.
+    do_nucleo.banda_bps = seele_core::degraus::banda_da_camera(
+        do_nucleo.banda_bps,
+        Some(teto_de_banda_da_camera(do_nucleo.resolucao)),
+    );
     do_nucleo
 }
 
@@ -5607,20 +5651,6 @@ fn evento_da_queda(
     }
 }
 
-/// Se o painel da tela precisa ser redesenhado.
-///
-/// Duas causas e não uma, e a segunda é o §5.1: a contagem de espectadores é um
-/// campo de [`TelaEmCurso`] e ela anda quando o **roster** anda, sem nenhuma
-/// mensagem de tela ter chegado. Sem ela, uma quinta pessoa entrando muda o que
-/// está saindo e a tela continua escrevendo o número de antes.
-///
-/// `ha_tela` é lido **depois** de a mensagem ser dobrada, e por isso uma
-/// transmissão que acabou de acabar ainda acende o evento: `changed.telas` é a
-/// primeira parcela e não depende dele.
-const fn a_tela_mudou(changed: seele_core::Changed, ha_tela: bool) -> bool {
-    changed.telas || (changed.roster && ha_tela)
-}
-
 /// Maps a wire refusal onto this crate's own.
 fn refusal_of(reason: seele_core::AttachmentRefusal) -> AttachmentRefusal {
     match reason {
@@ -5762,8 +5792,17 @@ fn resolve(target: &str) -> Result<(SocketAddr, String, String), ConnectionError
 ///
 /// Devolve `None` quando o alvo não é um endereço — o mesmo caso em que
 /// `resolve` devolve [`ConnectionError::UnresolvableHost`].
+///
+/// **O alvo `#CÓDIGO` de um servidor** (ADR 0069) é a própria chave, na forma
+/// canônica de [`alvo_do_codigo_do_servidor`]: ele não é `host:porta`, e passá-lo
+/// pelo `separar` lhe acrescentaria a porta padrão. O aceite dos MODs gravado
+/// pela casca e o lido pela conexão (`modelo_do_codigo_do_servidor`) têm de ser
+/// a mesma chave, ou o sim dado não seria achado na entrada seguinte.
 #[must_use]
 pub fn chave_do_servidor(alvo: &str) -> Option<String> {
+    if let Some(codigo) = codigo_do_servidor_do_alvo(alvo) {
+        return Some(alvo_do_codigo_do_servidor(&codigo));
+    }
     let alvo = seele_core::uri::separar(alvo).ok()?;
     // `maquina` só contém `:` quando veio de dentro de colchetes: `separar`
     // recusa um IPv6 escrito cru e corta a porta em qualquer outro caso. Então
@@ -5836,7 +5875,14 @@ fn quarto_de(config: &ConnectConfig, chave_do_aceite: &str) -> Option<seele_core
                 move |endereco| candidato_do_quarto(&config_do_quarto, endereco, &aceite),
             ))
         }
-        Some(seele_core::enlace::Esperada::Codigo(_)) | None => None,
+        // `esperada_de` nunca dá o código de um servidor (quem entra por ele
+        // monta o modelo em `modelo_do_codigo_do_servidor`); o braço mantém o
+        // `match` exaustivo.
+        Some(
+            seele_core::enlace::Esperada::Codigo(_)
+            | seele_core::enlace::Esperada::CodigoDoServidor(_),
+        )
+        | None => None,
     }
 }
 
@@ -5921,6 +5967,64 @@ enum Alvo {
     /// O código de uma pessoa (tarefa 30 da F7): quem diz onde a sala mora é o
     /// ponto de encontro.
     Codigo(Codigo),
+    /// O código de um servidor (ADR 0069): quem diz onde ele está é o ponto
+    /// de encontro padrão, pelo `CHAMA` com as marcas do código.
+    CodigoDoServidor(CodigoDoServidor),
+}
+
+/// O que uma entrada pelo código de um servidor confere de quem atende.
+///
+/// **A impressão inteira, quando a conexão traz uma que o código confere**: é a
+/// que a lista de servidores guardou depois da primeira entrada (o `connect`
+/// do app a passa em `expected_fingerprint`, pela regra de sempre,
+/// `impressao_a_conferir`), e daí em diante a conferência é de 256 bits, como a
+/// de um link completo. **O código, senão**: a primeira entrada, em que só se
+/// sabem os 95 bits.
+///
+/// Uma impressão que o código **não** confere não é usada: seria uma lista que
+/// guardou outro servidor sob este código, ou um link de outro servidor, e o
+/// código é o que a pessoa tem na mão. O `seele.log` diz.
+fn esperada_do_codigo_do_servidor(
+    config: &ConnectConfig,
+    codigo: CodigoDoServidor,
+) -> seele_core::enlace::Esperada {
+    match config.expected_fingerprint.as_deref() {
+        Some(impressao) if codigo.confere_impressao_hex(impressao) => {
+            seele_core::enlace::Esperada::Certificado(impressao.to_ascii_lowercase())
+        }
+        Some(_) => {
+            tracing::warn!(
+                "a impressão que veio com o código do servidor não começa pelos bits dele: vale \
+                 o código, e a impressão não é conferida"
+            );
+            seele_core::enlace::Esperada::CodigoDoServidor(codigo)
+        }
+        None => seele_core::enlace::Esperada::CodigoDoServidor(codigo),
+    }
+}
+
+/// O modelo dos candidatos de uma entrada pelo código de um servidor: o que
+/// [`build_destino`] monta para um endereço, com o alvo `#CÓDIGO` como chave
+/// do pino e do aceite, e o que [`esperada_do_codigo_do_servidor`] decide.
+///
+/// O endereço do modelo não é discado (`Chegada::para_o_codigo_do_servidor`):
+/// os candidatos são os do `AQUI`, e cada um herda daqui as regras. O pino
+/// dele não prova o servidor, como o de todo candidato que ninguém escolheu.
+fn modelo_do_codigo_do_servidor(
+    config: &ConnectConfig,
+    codigo: CodigoDoServidor,
+) -> seele_core::enlace::Destino {
+    let chave = alvo_do_codigo_do_servidor(&codigo);
+    let mut modelo = build_destino(
+        config,
+        SocketAddr::from((std::net::Ipv4Addr::UNSPECIFIED, 0)),
+        "localhost",
+        &chave,
+        &chave,
+    );
+    modelo.esperada = Some(esperada_do_codigo_do_servidor(config, codigo));
+    modelo.o_pino_prova_o_servidor = false;
+    modelo
 }
 
 /// The driver: connects, then pumps until told to stop.
@@ -5955,6 +6059,14 @@ async fn drive(
             codigo,
             ponto_de_quem_liga_desta_casa(&config.home),
             config.nickname.clone(),
+        ),
+        // **O código de um servidor** (ADR 0069): a `Chegada` chama o servidor
+        // pelo ponto padrão, com as marcas do código, e os endereços do `AQUI`
+        // viram os candidatos, cada um conferindo dentro do TLS o que o modelo
+        // espera.
+        Alvo::CodigoDoServidor(codigo) => seele_core::chegada::Chegada::para_o_codigo_do_servidor(
+            modelo_do_codigo_do_servidor(&config, codigo),
+            ponto_do_codigo_do_servidor(&config.home),
         ),
         Alvo::Enderecos {
             address,
@@ -7989,46 +8101,6 @@ fn remember_media(shared: &Arc<Shared>, media: MediaChannel, ssrc: Ssrc) {
     }
 }
 
-/// Dobra uma mensagem do servidor no `Room`, e leva junto o volume de quem
-/// trocou de nome. `None` com o cadeado do `Room` envenenado.
-///
-/// **A troca de nome muda a chave do volume** (M-4 da rodada 1 do lote I-b). O
-/// volume é por apelido, e é isso que o faz sobreviver à volta, quando a pessoa
-/// ganha outra sessão e outro `ssrc`. `PersonRenamed` traz o `PersonId` e o nome
-/// novo, e o nome de antes é o que o `Room` tem para o mesmo `PersonId` —
-/// lido antes de o `Room` aprender o novo.
-///
-/// O volume muda de chave **depois** de soltar o `Room`: a ordem dos cadeados
-/// é voz, volumes, `Room` (`VozDaSala::seguir_os_volumes`), e segurar o `Room`
-/// enquanto se pega os volumes a inverteria.
-fn dobrar_no_room<V>(
-    room: &Mutex<Room>,
-    voz: &VozDaSala<V>,
-    message: &seele_core::ServerMessage,
-) -> Option<seele_core::Changed> {
-    let (mudou, renomeada) = {
-        let mut room = room.lock().ok()?;
-        let renomeada = renomeacao(&room, message);
-        (room.apply(message), renomeada)
-    };
-    if let Some((antes, agora)) = renomeada {
-        voz.renomear_volume(&antes, &agora);
-    }
-    Some(mudou)
-}
-
-/// O nome de antes e o de agora de quem o servidor anunciou que trocou de nome.
-///
-/// `None` para qualquer outra mensagem, para uma pessoa que o `Room` não
-/// conhece, e para um nome que não mudou.
-fn renomeacao(room: &Room, message: &seele_core::ServerMessage) -> Option<(String, String)> {
-    let seele_core::ServerMessage::PersonRenamed { person, nickname } = message else {
-        return None;
-    };
-    let antes = &room.people.get(person)?.nickname;
-    (antes != nickname).then(|| (antes.clone(), nickname.clone()))
-}
-
 /// Folds a server message into the room and tells the shell what moved.
 /// Uma mensagem do servidor, dobrada no `Room` — menos a resposta a uma
 /// pergunta, que vai a quem perguntou.
@@ -8067,211 +8139,107 @@ fn receber(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
     fold(shared, message);
 }
 
-fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
-    if let seele_core::ServerMessage::ModReply {
-        request,
-        part,
-        total,
-        payload,
-    } = message
-    {
-        shared.notify(&Event::ModReply {
-            request: *request,
-            part: *part,
-            total: *total,
-            payload: payload.clone(),
-        });
-        return;
+/// Dobra uma mensagem do servidor no `Room`, pela mesma função da página
+/// (`seele_core::dobra::dobrar`), e leva junto o volume de quem trocou de
+/// nome. Devolve os efeitos, na ordem, para o [`fold`] aplicar o resto.
+///
+/// **A troca de nome muda a chave do volume** (M-4 da rodada 1 do lote I-b). O
+/// volume é por apelido, e é isso que o faz sobreviver à volta, quando a pessoa
+/// ganha outra sessão e outro `ssrc`. O nome de antes é o que o `Room` tinha
+/// para o mesmo `PersonId`, lido antes de ele aprender o novo
+/// ([`Efeito::Renomeou`](seele_core::dobra::Efeito::Renomeou)).
+///
+/// O volume muda de chave **depois** de soltar o `Room`: a ordem dos cadeados
+/// é voz, volumes, `Room` (`VozDaSala::seguir_os_volumes`), e segurar o `Room`
+/// enquanto se pega os volumes a inverteria.
+///
+/// Com o cadeado do `Room` envenenado, só a resposta e o aviso de um MOD saem:
+/// eles não são estado da sala.
+fn dobrar_no_room<V>(
+    room: &Mutex<Room>,
+    voz: &VozDaSala<V>,
+    message: &seele_core::ServerMessage,
+) -> Vec<seele_core::dobra::Efeito> {
+    use seele_core::dobra::{self, Efeito};
+    // A resposta e o aviso de um MOD não são estado da sala e nunca esperaram
+    // pelo cadeado dela: saem antes de ele ser pedido, como sempre saíram.
+    if let Some(evento) = dobra::evento_sem_sala(message) {
+        return vec![Efeito::Evento(evento)];
     }
-    // O aviso da metade de servidor de um MOD, pelo mesmo caminho da resposta
-    // de um pedido: a casca o entrega às janelas daquele MOD (rascunho da API
-    // 6, §7.3). O `Room` não o guarda — ele não é estado da sala.
-    if let seele_core::ServerMessage::ModAviso {
-        mod_id,
-        canal,
-        carga,
-    } = message
-    {
-        shared.notify(&Event::ModAviso {
-            mod_id: mod_id.clone(),
-            canal: canal.map(|canal| canal.0),
-            carga: carga.clone(),
-        });
-        return;
-    }
-    let Some(changed) = dobrar_no_room(&shared.room, &shared.voice, message) else {
-        return;
+    let efeitos = match room.lock() {
+        Ok(mut room) => dobra::dobrar(&mut room, message),
+        Err(_) => Vec::new(),
     };
+    for efeito in &efeitos {
+        if let Efeito::Renomeou { antes, agora } = efeito {
+            voz.renomear_volume(antes, agora);
+        }
+    }
+    efeitos
+}
 
-    // A malha do ADR 0036, ligada aqui e não dentro do `Room`.
-    //
-    // O `Room` é o que se sabe do **servidor**, e encolher o próprio microfone é
-    // decisão do lado do áudio; ele não conhece o `Voice` e não deveria. Este é
-    // o único lugar que segura os dois.
-    //
-    // Um servidor v1 nunca manda este quadro, e então nada disto acontece: a
-    // faixa fica onde nasceu, que é o teto, e o comportamento é o de antes.
-    if let seele_core::ServerMessage::UplinkLoss { fraction } = message {
-        if let Ok(voice) = shared.voice.lock() {
-            if let Some(voice) = voice.as_ref() {
-                if let Some(bps) = voice.observar_perda(*fraction, std::time::Instant::now()) {
-                    // Registrado só quando **muda**, que é o que a malha
-                    // devolve. Uma linha por medida seriam sessenta por minuto
-                    // por sessão, dizendo quase sempre a mesma coisa.
-                    tracing::info!(
-                        bps,
-                        perda = fraction,
-                        "a faixa de bitrate mudou por perda de subida"
-                    );
+/// **A dobra da sessão viva**: a mensagem no `Room` ([`dobrar_no_room`]), e
+/// cada efeito que volta aplicado aqui, na ordem em que veio. O que é só do
+/// desktop mora aqui: a malha da perda de subida, as escolhas de tela da
+/// `Connection` e os contadores atômicos do `Snapshot`. O `Room` já foi solto
+/// quando o primeiro efeito é aplicado: os ouvintes podem voltar à
+/// `Connection`.
+fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
+    use seele_core::dobra::{Contador, Efeito};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    for efeito in dobrar_no_room(&shared.room, &shared.voice, message) {
+        match efeito {
+            // Já aplicado por `dobrar_no_room`, antes de qualquer outro.
+            Efeito::Renomeou { .. } => {}
+            // A malha do ADR 0036, ligada aqui e não dentro do `Room`: encolher
+            // o próprio microfone é decisão do lado do áudio, e este é o único
+            // lugar que segura os dois. Um servidor v1 nunca manda este quadro.
+            Efeito::PerdeuNaSubida { fracao } => {
+                if let Ok(voice) = shared.voice.lock() {
+                    if let Some(voice) = voice.as_ref() {
+                        if let Some(bps) = voice.observar_perda(fracao, std::time::Instant::now()) {
+                            // Registrado só quando **muda**, que é o que a
+                            // malha devolve: uma linha por medida seriam
+                            // sessenta por minuto por sessão.
+                            tracing::info!(
+                                bps,
+                                perda = fracao,
+                                "a faixa de bitrate mudou por perda de subida"
+                            );
+                        }
+                    }
                 }
             }
+            // Cada revisão sobe **antes** do aviso que a faz reler: uma casca
+            // que reage ao evento leria o número velho e concluiria que não há
+            // nada novo para buscar. A dos retratos das pessoas sobe com o
+            // `PersonIconChanged`, que marca o roster e não o servidor.
+            Efeito::Sobe(contador) => {
+                let revisao = match contador {
+                    Contador::ForaDoAr => &shared.fora_do_ar_revision,
+                    Contador::RetratosDasPessoas => &shared.person_icons_revision,
+                    Contador::Conversa => &shared.messages_revision,
+                    Contador::RetratoDoServidor => &shared.icon_revision,
+                };
+                revisao.fetch_add(1, Relaxed);
+            }
+            Efeito::TelasAndaram { a_propria_saiu } => {
+                // O que foi pedido morre com a transmissão desta pessoa. Sem
+                // isto, a próxima vez que ela compartilhasse mostraria o que
+                // está saindo agora ao lado de um teto escolhido noutra ocasião.
+                if a_propria_saiu {
+                    shared.gravar_pedido_da_tela(None);
+                    shared.esquecer_a_parada_da_tela();
+                    // E o codificador com ele: o nome é o daquela transmissão.
+                    shared.gravar_codificador_da_tela(None);
+                }
+                // E a escolha de assistir é esquecida quando a tela escolhida
+                // sai do ar (ADR 0054).
+                shared.esquecer_tela_que_saiu();
+            }
+            Efeito::Evento(evento) => shared.notify(&Event::from(evento)),
         }
-    }
-
-    // **Antes do `RosterChanged`**, pelo motivo da revisão dos retratos logo
-    // abaixo: a casca relê o FORA DO AR pelo número quando o evento chega, e um
-    // número que sobe depois do aviso é um número que ela pode ler velho.
-    if changed.membros {
-        shared
-            .fora_do_ar_revision
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    if changed.roster {
-        // **A revisão dos retratos sobe aqui, e não no ramo do servidor.**
-        //
-        // Ela nasceu ao lado da revisão do retrato **do servidor**, por
-        // semelhança — as duas fazem a mesma coisa pelo mesmo motivo. Mas o
-        // `ServerIconChanged` marca `changed.server` e o `PersonIconChanged`
-        // marca `changed.roster`: são partes diferentes do estado, e o ramo em
-        // que a subida morava nunca rodava para ela.
-        //
-        // O efeito era completo e silencioso. A revisão ficava parada, o cache
-        // de retratos da casca nunca invalidava, e **nenhuma** superfície
-        // mudava: nem o bloco do operador, nem a grade da chamada, nem a
-        // mensagem, e nem para as outras pessoas — o cliente delas tinha o
-        // mesmo ramo morto. Só a prévia do próprio diálogo acompanhava, porque
-        // ela lê o arquivo desta máquina e não passa por aqui.
-        //
-        // Antes do aviso, como a do servidor e pelo mesmo motivo: uma casca que
-        // reage ao evento leria o número velho e concluiria que não há imagem
-        // nova para buscar.
-        if matches!(message, seele_core::ServerMessage::PersonIconChanged { .. }) {
-            shared
-                .person_icons_revision
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        shared.notify(&Event::RosterChanged);
-    }
-    if changed.messages {
-        shared.messages_changed();
-    }
-    if changed.channels {
-        shared.notify(&Event::ChannelsChanged);
-    }
-    if changed.server {
-        // A revisão sobe **antes** do aviso, como em `messages_changed` e pelo
-        // mesmo motivo: uma casca que reage ao evento leria o número velho e
-        // concluiria que não há imagem nova para buscar.
-        //
-        // Só quando foi a imagem que mudou. Um nome novo já viaja inteiro no
-        // `Snapshot`, e mexer no número faria toda casca rebuscar 8 KiB por
-        // causa de uma string que ela acabou de receber.
-        if matches!(message, seele_core::ServerMessage::ServerIconChanged { .. }) {
-            shared
-                .icon_revision
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        // E o das pessoas, pela mesma razão e com a mesma ordem: antes do aviso.
-        shared.notify(&Event::ServerChanged);
-    }
-    // **Os cargos desta sessão** (ADR 0064): o evento leva a marca nova, que o
-    // `Room` já subiu ao dobrar a mensagem — é por ela, e não por um laço de
-    // leituras, que a camada de cargos sabe quando reler `cargos_na_tela`.
-    if changed.cargos {
-        let marca = shared.room.lock().map_or(0, |room| room.cargos.marca());
-        shared.notify(&Event::CargosChanged { marca });
-    }
-    // **Os perfis públicos** (0.19, protocolo 12): a marca já subiu no `Room`,
-    // antes do aviso, e vai no evento — a casca relê `Connection::perfis` por
-    // ela. As recusas saem uma a uma, da mais antiga à mais nova, e a fila fica
-    // vazia (duas recusas no ar não se apagam).
-    if changed.perfis {
-        let marca = shared.room.lock().map_or(0, |room| room.perfis_marca);
-        shared.notify(&Event::PerfisChanged { marca });
-    }
-    if changed.recusa_de_perfil {
-        let recusas = shared
-            .room
-            .lock()
-            .map(|mut room| std::mem::take(&mut room.recusas_de_perfil))
-            .unwrap_or_default();
-        for recusa in recusas {
-            shared.notify(&Event::PerfilRecusado {
-                motivo: recusa.motivo,
-                campos: recusa.campos,
-            });
-        }
-    }
-    if changed.banidos {
-        shared.notify(&Event::BanidosChanged);
-    }
-    if changed.telemetry {
-        shared.notify(&Event::TelemetryChanged);
-    }
-    if changed.notice {
-        let notice = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| room.notice.as_ref().map(aviso_de));
-        if let Some(notice) = notice {
-            shared.notify(&Event::NoticeRaised { notice });
-        }
-    }
-    // Lido do `Room` de novo, e depois da dobra: o que decide entre «acendeu» e
-    // «não acendeu» quando só o roster andou é se há transmissão **agora**.
-    if changed.telas || changed.roster {
-        // **A própria**, por identidade, e não «a da sala». Ver o ADR 0054: a
-        // pergunta desta linha é sobre a transmissão desta pessoa, e pegar a
-        // primeira da sala respondia com a de outra.
-        let minha = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| minha_tela_de(&room, None));
-        let ha_transmissao = shared
-            .room
-            .lock()
-            .ok()
-            .is_some_and(|room| !transmissoes_de(&room, None).is_empty());
-        // O que foi pedido morre com a transmissão. Sem esta linha, a próxima
-        // vez que esta pessoa compartilhasse mostraria o que está saindo agora
-        // ao lado de um teto que ela escolheu noutra ocasião — dois números
-        // lado a lado, o da direita mentindo, e nada na tela dizendo qual.
-        if minha.is_none() {
-            shared.gravar_pedido_da_tela(None);
-            shared.esquecer_a_parada_da_tela();
-            // E o codificador com ele: o nome é o daquela transmissão.
-            shared.gravar_codificador_da_tela(None);
-        }
-        // **E a escolha de assistir é esquecida quando a tela escolhida sai do
-        // ar.** ADR 0054: sem isto, a escolha ficaria apontando para uma
-        // transmissão que já não existe, e a próxima a começar com o mesmo
-        // `ScreenId` seria recusada por uma decisão sobre outra tela.
-        shared.esquecer_tela_que_saiu();
-        if a_tela_mudou(changed, ha_transmissao) {
-            shared.notify(&Event::ScreenChanged);
-        }
-    }
-    if changed.ended {
-        let reason = shared
-            .room
-            .lock()
-            .ok()
-            .and_then(|room| room.ended)
-            .map_or(EndReason::LinkLost, |end| end.reason.into());
-        shared.notify(&Event::Ended { reason });
     }
 }
 
@@ -9450,33 +9418,23 @@ fn caiu_com_motivo(mensagem: &seele_core::ServerMessage) -> Option<Event> {
 /// A relabel and nothing more: the core already decided *what* went wrong, and
 /// it decided it from typed causes rather than from the text of somebody else's
 /// error message.
+///
+/// **O que veio do servidor** (a despedida, o carimbo de outra linha, o anúncio
+/// de MODs, a resposta fora de hora) e a conferência do código viram a
+/// [`seele_core::recusa::Recusa`] que o navegador monta pelas mesmas funções
+/// (`seele_web::ligacao`); o que é só do desktop — o transporte, o TLS, o
+/// ponto de encontro, o cancelamento — fica aqui.
 fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError {
+    use seele_core::recusa::Recusa;
     match error {
         seele_core::ConnectError::LocalEndpoint | seele_core::ConnectError::Unreachable => {
             ConnectionError::Unreachable
         }
+        // O TLS recusado não é do protocolo, e a casca o lê igual à violação.
         seele_core::ConnectError::TlsRefused | seele_core::ConnectError::ProtocolViolation => {
-            ConnectionError::Refused {
-                reason: EndReason::Incompatible,
-            }
+            Recusa::violacao().into()
         }
-        seele_core::ConnectError::OutraLinha { numero } => {
-            // **A relação, e não só o nome.** A versão só vai quando é uma que
-            // o launcher abre, uma de antes desta build; acima dela, a tabela
-            // diria «1» de um servidor que não é uma 1.x (ver o campo).
-            let linha = seele_core::linha_de(*numero);
-            ConnectionError::OutraLinha {
-                numero: *numero,
-                // Na 0.17 a linha 1 (o 9) também é anterior: é a que o
-                // launcher abre ao lado (`Linha::e_anterior`, versao.md).
-                servidor: if linha.is_some_and(|linha| linha.e_anterior()) {
-                    seele_core::linha_do_protocolo(*numero).map(str::to_owned)
-                } else {
-                    None
-                },
-                mais_nova: matches!(linha, Some(seele_core::Linha::Posterior { .. })),
-            }
-        }
+        seele_core::ConnectError::OutraLinha { numero } => Recusa::outra_linha(*numero).into(),
         seele_core::ConnectError::PinChanged { pinned, offered } => ConnectionError::PinChanged {
             pinned: pinned.clone(),
             offered: offered.clone(),
@@ -9487,25 +9445,7 @@ fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError
                 offered: offered.clone(),
             }
         }
-        seele_core::ConnectError::CodigoNaoConfere(falha) => match falha {
-            seele_core::confere_codigo::FalhaDoCodigo::NaoEhChaveDePessoa { esperado } => {
-                ConnectionError::CodigoNaoBate {
-                    esperado: esperado.to_string(),
-                    veio: None,
-                }
-            }
-            seele_core::confere_codigo::FalhaDoCodigo::CodigoNaoBate { esperado, veio } => {
-                ConnectionError::CodigoNaoBate {
-                    esperado: esperado.to_string(),
-                    veio: Some(veio.to_string()),
-                }
-            }
-            seele_core::confere_codigo::FalhaDoCodigo::SePassouPor { codigo } => {
-                ConnectionError::SePassouPorCodigo {
-                    codigo: codigo.to_string(),
-                }
-            }
-        },
+        seele_core::ConnectError::CodigoNaoConfere(falha) => Recusa::do_codigo(falha).into(),
         seele_core::ConnectError::NaoLocalizou(falha) => ConnectionError::NaoLocalizou {
             motivo: (*falha).into(),
         },
@@ -9520,29 +9460,12 @@ fn classify_connect_failure(error: &seele_core::ConnectError) -> ConnectionError
             mods,
             conjunto,
             plataformas,
-        } => ConnectionError::ModsNaoAceitos {
-            mods: mods
-                .iter()
-                .cloned()
-                .map(|anunciado| {
-                    // A marca vem do quadro que o servidor 12 manda antes do
-                    // anúncio, juntada pelo hash; sem o quadro (servidor 11) ou
-                    // sem o hash nele, o campo fica ausente.
-                    let plataformas = plataformas
-                        .as_deref()
-                        .and_then(|lista| lista.iter().find(|p| p.hash == anunciado.hash));
-                    crate::types::ModExigido::from(anunciado).com_plataformas(plataformas)
-                })
-                .collect(),
-            conjunto: conjunto.clone(),
-        },
+        } => Recusa::mods_nao_aceitos(mods, conjunto, plataformas.as_deref()).into(),
         seele_core::ConnectError::HandshakeTimeout => ConnectionError::HandshakeTimeout,
         seele_core::ConnectError::SemResposta => ConnectionError::SemResposta,
         seele_core::ConnectError::NatNaoAbriu => ConnectionError::NatNaoAbriu,
         seele_core::ConnectError::LinhaLegada => ConnectionError::LinhaLegada,
-        seele_core::ConnectError::Refused { reason } => ConnectionError::Refused {
-            reason: (*reason).into(),
-        },
+        seele_core::ConnectError::Refused { reason } => Recusa::do_servidor(*reason).into(),
     }
 }
 
@@ -10170,6 +10093,38 @@ pub fn impressao_a_guardar(
         // `ConnectionError::InviteMismatch`. O braço mantém o `match` exaustivo.
         Trust::InviteRefused { .. } => None,
     }
+}
+
+/// **A impressão que a lista guarda sob um alvo `#CÓDIGO`** (ADR 0069), depois
+/// de [`impressao_a_guardar`].
+///
+/// O código de um servidor só aceita uma impressão que comece pelos bits dele.
+/// Uma guardada (ou de link) que o código recusa não vale para esta entrada
+/// (`esperada_do_codigo_do_servidor` a ignora), e devolvê-la à lista num
+/// `Known` a regravaria para sempre, com o aviso no log a cada volta. Aqui:
+///
+/// - fora de um alvo `#CÓDIGO`, `aceita` como veio;
+/// - num alvo `#CÓDIGO`, `aceita` só se o código a confere; senão, `vista` (a
+///   impressão que o DTLS mostrou, `Connection::impressao_do_servidor`), se o
+///   código a confere — a entrada só existe porque ela passou pela conferência
+///   do código, ou pelo pino que o primeiro contato conferido escreveu. É isso
+///   que cura uma lista que guardou outra impressão.
+#[must_use]
+pub fn impressao_do_codigo_a_guardar(
+    alvo: &str,
+    aceita: Option<String>,
+    vista: Option<&str>,
+) -> Option<String> {
+    let Some(codigo) = codigo_do_servidor_do_alvo(alvo) else {
+        return aceita;
+    };
+    aceita
+        .filter(|impressao| codigo.confere_impressao_hex(impressao))
+        .or_else(|| {
+            vista
+                .filter(|impressao| codigo.confere_impressao_hex(impressao))
+                .map(str::to_ascii_lowercase)
+        })
 }
 
 #[path = "testes/a_lista_guarda_a_impressao_aceita.rs"]

@@ -237,7 +237,7 @@ async function desenharUmLado(lado) {
   if (dispositivos.length === 0) {
     // Lista vazia é "a máquina não quis enumerar", e não "não há aparelho".
     // Quem escreve a segunda frase aqui mente para quem tem áudio funcionando.
-    const vazio = elemento("li", "server-dispositivos-vazio", "ESTA MÁQUINA NÃO LISTOU DISPOSITIVO NENHUM");
+    const vazio = elemento("li", "server-dispositivos-vazio", "ESTE APARELHO NÃO LISTOU DISPOSITIVO NENHUM");
     repovoar(lista, [vazio]);
     return;
   }
@@ -473,7 +473,7 @@ function desenharIdentidade(snapshot) {
   const frase = $("server-identidade-frase");
   if (!frase) return;
   frase.textContent = foraDeSessao
-    ? "A sua chave é desta máquina e vale em todo servidor. O apelido é de cada servidor."
+    ? "A sua chave é deste aparelho e vale em todo servidor. O apelido é de cada servidor."
     : "Neste servidor o seu apelido é preso à sua chave: ninguém mais consegue usá-lo.";
 }
 

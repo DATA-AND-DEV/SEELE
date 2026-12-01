@@ -89,7 +89,7 @@ const PONTE_NO_LUGAR_DO_TAURI = !("__TAURI_INTERNALS__" in globalThis) && !("__T
 // ------------------------------------------------------------------- as frases
 
 const RECUSA_HOSPEDAR = "hospedar é do app do SEELE: o navegador não hospeda";
-const RECUSA_PORTARIA = "a portaria mora no app de quem hospeda este servidor";
+const RECUSA_PORTARIA = "a portaria mora no app do dono deste servidor";
 const RECUSA_REDE = "o navegador não abre porta nem aceita conexão de entrada";
 const RECUSA_MODS = "MODs se instalam, se ligam e se aplicam pelo app do SEELE que hospeda o servidor";
 const RECUSA_VERSOES = "as versões do servidor moram no app do SEELE";
@@ -149,6 +149,8 @@ const RECUSAS_NOMEADAS = new Map([
   // O link do navegador é do servidor que esta máquina hospeda (D-web-6), e o
   // navegador não hospeda.
   ["link_do_navegador", RECUSA_HOSPEDAR],
+  // O link curto do convite (ADR 0069) também é do servidor desta máquina.
+  ["link_curto_do_convite", RECUSA_HOSPEDAR],
   ["mod_nativo_ativar", RECUSA_NATIVO],
   ["mod_nativo_colher", RECUSA_NATIVO],
   ["mod_nativo_encerrar", RECUSA_NATIVO],
@@ -650,6 +652,8 @@ async function sairDaSessaoDaPonte(sessao = sessaoDaPonte.atual) {
   sessao.pedidoDeCaptura = (sessao.pedidoDeCaptura ?? 0) + 1;
   const id = sessao.idDaPonte;
   sessoesDaPonte.delete(id);
+  // A ligação que sai sem ter entrado na sala solta o áudio do clique de LIGAR.
+  soltarOAudioDaLigacaoDaSessao(id);
   if (vistaDaPonte === id) vistaDaPonte = [...sessoesDaPonte.keys()].pop() ?? 0;
   // O foco, pela cadeia: a saída espera a troca em curso, e a solta depois.
   await naCadeiaDoFoco(() => {
@@ -686,7 +690,9 @@ const entradaEmCurso = { cancelar: null };
 /** As frases dos links que o navegador não abre, pelo erro do `analisar_link`. */
 const FRASES_DO_LINK = Object.freeze({
   DominioDescontinuado: "Este endereço foi aposentado. Peça um novo convite.",
-  OutraOrigem: "este não é um link do navegador para o SEELE: peça a quem hospeda o link do navegador",
+  // Um `seele://` (o link do app) ou o de outra página: o que a pessoa faz é
+  // pedir o outro link, e a frase diz só isso (relato do dono, 29/11).
+  OutraOrigem: "este link não abre no navegador: peça ao dono do servidor o link do navegador",
   // O navegador fala só a linha atual do servidor: um link de uma antiga
   // chega como `OutraLinha` (`seele_proto::uri::ErroDoNavegador`), e não mais
   // como falta de hashes.
@@ -694,7 +700,7 @@ const FRASES_DO_LINK = Object.freeze({
     "este link é de um servidor antigo: abra no app do SEELE",
   SemFragmento: "o link chegou sem o servidor: copie-o de novo, inteiro",
   ConsultaForaDoFragmento: "o link chegou partido: copie-o de novo, inteiro",
-  SemImpressaoDigital: "o link chegou sem a impressão do servidor: copie-o de novo, inteiro",
+  SemImpressaoDigital: "o link chegou sem a identificação do servidor: copie-o de novo, inteiro",
   Convite: "o link chegou incompleto ou alterado: copie-o de novo, inteiro",
 });
 
@@ -702,14 +708,14 @@ const FRASES_DO_LINK = Object.freeze({
 const FRASES_DA_IDENTIDADE = Object.freeze({
   "preparacao-expirada": "o navegador não concluiu a preparação da entrada a tempo; tente de novo nesta página",
   "armazenamento-indisponivel": "o navegador não guardou a identidade; mantenha esta página aberta e tente de novo",
-  "link-vencido": "o link deste servidor venceu, e ele não trouxe um novo: peça a quem hospeda um link novo",
-  "convite-vencido": "este link venceu: peça a quem hospeda um link novo",
-  "sem-tentativa": "outra entrada começou no meio desta",
+  "link-vencido": "o link deste servidor venceu, e ele não trouxe um novo: peça ao dono do servidor um link novo",
+  "convite-vencido": "este link venceu: peça ao dono do servidor um link novo",
+  "sem-tentativa": "você começou outra entrada enquanto esta ainda estava abrindo; tente de novo",
   // A portaria de quem hospeda (browser-signaling, 0.17): a batida do navegador
   // fica na fila dele, como a do app.
   "espera-de-admissao":
-    "quem hospeda ainda não decidiu: a sua batida está na porta do servidor, e esta página entra quando ele admitir",
-  "admissao-recusada": "quem hospeda recusou esta entrada: fale com ele por outro canal se for engano",
+    "o dono do servidor ainda não decidiu: a sua batida está na porta do servidor, e esta página entra quando ele admitir",
+  "admissao-recusada": "o dono do servidor recusou esta entrada: fale com ele por outro canal se for engano",
 });
 
 /** O link lido pelo `.wasm` da página, com as regras do produto. */
@@ -719,11 +725,72 @@ async function lerOLink(texto) {
 }
 
 /**
+ * O código de um servidor que o `.wasm` leu (`{codigo, convite, sala, versao,
+ * desta_linha}`), no formato do comando `ler_entrada` do desktop:
+ * `{CodigoDoServidor: {codigo, alvo, token, sala, versao}}`.
+ */
+function entradaDoCodigoDoServidor(lido) {
+  return {
+    CodigoDoServidor: {
+      codigo: lido.codigo,
+      alvo: `#${lido.codigo}`,
+      token: lido.convite ?? null,
+      sala: lido.sala ?? null,
+      versao: lido.versao ?? null,
+    },
+  };
+}
+
+/**
+ * O `analisar_convite` do link curto, ou do código do servidor solto (ADR
+ * 0069): `null` quando o texto não é nenhum dos dois. O formato é o do comando
+ * do desktop (`{alvo, token, versao, para_entrar}`), e a recusa leva a frase do
+ * motivo inteiro (`fraseDoCodigoDoServidor`). Um link curto de outra linha é
+ * recusado aqui, com a frase do link completo de outra linha: a leitura não o
+ * recusa, e a página confere antes de discar.
+ */
+async function analisarOCodigoDoServidor(texto) {
+  const lida = await lerAEntrada(texto);
+  if (lida.CodigoDoServidorComErro !== undefined) {
+    const frase = fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro);
+    return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase } });
+  }
+  if (lida.CodigoDoServidor === undefined) return null;
+  if (lida.CodigoDoServidor.desta_linha === false) {
+    return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase: FRASES_DO_LINK.OutraLinha } });
+  }
+  const { alvo, token, versao } = entradaDoCodigoDoServidor(lida.CodigoDoServidor).CodigoDoServidor;
+  linkColadoDaPonte = { texto, alvo, impressao: null };
+  return { alvo, token, versao, para_entrar: "Aqui" };
+}
+
+/**
+ * O que um texto colado é, pela função do desktop dentro do `.wasm` da página
+ * (`seele_web::entrada_lida`): `{Endereco}`, `{Convite}`, `{Codigo}`,
+ * `"CodigoComErro"`, `{CodigoDoServidor}` ou `{CodigoDoServidorComErro}`.
+ */
+async function lerAEntrada(texto) {
+  const w = (await carregarOWasmDaPagina()).instancia.exports;
+  const bytes = new TextEncoder().encode(texto);
+  const p = w.alocar(bytes.length);
+  new Uint8Array(w.memory.buffer).set(bytes, p);
+  try {
+    w.entrada_ler(p, bytes.length);
+  } finally {
+    w.liberar(p, bytes.length);
+  }
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.saida_ptr(), w.saida_len()).slice()));
+}
+
+/**
  * **O `connect` da casca larga**: um endereço em texto, como o desktop o
  * recebe. A chave e os hashes estão com a identidade: o link colado que ainda
- * espera, a tentativa que ela tem aberta (a volta depois do aceite de MODs), ou
- * um servidor deste aparelho. Um endereço que ela não conhece não traz a chave
- * que confere quem atendeu, e é recusado com a frase.
+ * espera, a tentativa que ela tem aberta (a volta depois do aceite de MODs, ou
+ * de uma falha de rede, ou da senha recusada), ou um servidor deste aparelho.
+ * Um endereço que ela não conhece não traz a chave que confere quem atendeu, e
+ * é recusado. A frase separa dois casos: o link deste endereço já esteve
+ * aberto nesta página e a tentativa acabou (`RECUSA_DO_LINK_QUE_SE_FOI`), ou
+ * nunca houve link (`RECUSA_ENDERECO_SOZINHO`).
  */
 async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   // **Uma pessoa, e não um servidor** (ADR 0068): `@CÓDIGO` entra na sala
@@ -733,6 +800,11 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     const alvo = await alvoDaSalaPessoalWeb(server);
     const apelido = (nickname ?? "").trim() || guardadoNaOrigem(CHAVES_DA_ORIGEM.apelido) || "pessoa";
     return abrirASessaoPelaPonte({ alvo, nickname: apelido })
+      .then((entrada) => {
+        // O áudio aberto no clique de LIGAR para este alvo passa a ser desta sessão.
+        vincularOAudioDaLigacao(server, entrada?.carimbo?.sessao);
+        return entrada;
+      })
       .catch((erro) => Promise.reject(motivoDaLigacaoPeloCodigoWeb(erro, alvo.codigo)));
   }
   const identidade = await identidadeDaPagina();
@@ -752,14 +824,37 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
     resultado = await identidade.entrar(apelido, identidade.ler().credencialRecusada ? joinSecret ?? null : null);
   } else {
     const conhecido = (await identidade.conhecidos()).find((servidor) => servidor.endereco === server);
-    if (!conhecido) {
-      return Promise.reject({ RecusaDaPonte: { comando: "connect", frase: RECUSA_ENDERECO_SOZINHO } });
+    // **O `#CÓDIGO` de um servidor** (ADR 0069) que esta página ainda não
+    // guardou, vindo do diálogo ou da lista: o código basta para entrar, e a
+    // identidade abre a tentativa por ele, sem convite.
+    if (!conhecido && typeof server === "string" && server.startsWith("#")) {
+      const doCodigo = await lerAEntrada(server.slice(1));
+      if (doCodigo.CodigoDoServidor !== undefined) {
+        await identidade.abrir(server.slice(1));
+        resultado = await identidade.entrar(apelido);
+      }
     }
-    resultado = await identidade.entrarNoConhecido(conhecido.impressao, apelido);
+    if (resultado) {
+      // Entrou (ou não) pelo código: o desfecho é lido abaixo, como os outros.
+    } else if (!conhecido) {
+      const frase = identidade.jaAbriuOLinkDe?.(server) ? RECUSA_DO_LINK_QUE_SE_FOI : RECUSA_ENDERECO_SOZINHO;
+      return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
+    } else {
+      resultado = await identidade.entrarNoConhecido(conhecido.impressao, apelido);
+    }
   }
   if (resultado.ok) return resultado.resposta;
   if (resultado.motivo !== undefined) return Promise.reject(resultado.motivo);
-  const frase = FRASES_DA_IDENTIDADE[resultado.erro] ?? resultado.razao ?? resultado.erro;
+  // A recusa do servidor com nome conhecido (`Banned`, `ServerFull`…) sai como
+  // a do desktop, e `fraseDeErro` escreve a frase de `MOTIVOS` para ela.
+  if (resultado.erro === "recusado" && typeof resultado.razao === "string"
+    && typeof MOTIVOS !== "undefined" && Object.hasOwn(MOTIVOS, resultado.razao)) {
+    return Promise.reject({ Refused: { reason: resultado.razao } });
+  }
+  // Um desfecho sem frase não vai cru para a tela: a frase para gente vem
+  // primeiro, e o nome que a identidade deu fica entre parênteses, para quem relata.
+  const frase = FRASES_DA_IDENTIDADE[resultado.erro]
+    ?? `a entrada não deu certo, e o SEELE não sabe dizer por quê; tente de novo (${resultado.razao ?? resultado.erro})`;
   return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
 }
 
@@ -774,6 +869,11 @@ async function impressaoDoEndereco(alvo) {
   if (linkColadoDaPonte?.alvo === alvo) return linkColadoDaPonte.impressao;
   try {
     const identidade = await identidadeDaPagina();
+    // **A tentativa aberta** (revisão do B2): a primeira entrada pelo código
+    // (`#CÓDIGO`) que o servidor recusou depois do enlace (os MODs a aceitar)
+    // já sabe a impressão que o código conferiu, e o aceite vai por ela.
+    const aberta = identidade.ler();
+    if (aberta?.endereco === alvo && aberta.impressao) return aberta.impressao;
     return (await identidade.conhecidos()).find((servidor) => servidor.endereco === alvo)?.impressao ?? null;
   } catch {
     return null;
@@ -786,9 +886,22 @@ const FONTE_DO_NAVEGADOR = "a tela ou a janela que o navegador oferecer";
 /** A captura que o navegador não deu (a pessoa fechou o seletor, ou a permissão está negada). */
 const RECUSA_DA_CAPTURA = "o navegador não deu a tela a esta página: escolha a tela ou a janela no seletor dele";
 
-/** Um endereço digitado não traz a chave do servidor: no navegador se entra pelo link. */
+/**
+ * Um endereço digitado ou colado que nunca veio de um link nesta página: sem o
+ * link não há a chave do servidor, e no navegador se entra por ele. Era «um
+ * endereço sozinho não traz a chave que confere quem atendeu», e o dono, que
+ * criou o produto, não entendeu (relato de 29/11): a frase diz o que fazer.
+ */
 const RECUSA_ENDERECO_SOZINHO =
-  "no navegador se entra pelo link do servidor: um endereço sozinho não traz a chave que confere quem atendeu";
+  "para entrar pelo navegador, abra o link que o dono do servidor mandou: só o endereço não basta";
+
+/**
+ * O link deste endereço esteve aberto nesta página, e a tentativa acabou (o
+ * link venceu, quem hospeda recusou, a conexão segura não se verificou, ou a
+ * pessoa desistiu dele): o que falta é abri-lo de novo.
+ */
+const RECUSA_DO_LINK_QUE_SE_FOI =
+  "este link não vale mais aqui: abra de novo o link que você recebeu ou peça um link novo ao dono do servidor";
 
 /**
  * **O `connect` do navegador**: o alvo que a identidade montou
@@ -804,7 +917,21 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   // **Várias sessões** (E3): uma entrada nova soma, e não recusa. Só duas
   // entradas no MESMO servidor ao mesmo tempo são recusadas, como no desktop.
-  if ([...sessoesDaPonte.values()].some((s) => !s.acabou && s.alvo?.impressao === alvo.impressao)) {
+  // **O mesmo servidor pelos dois caminhos** (ADR 0069; revisão do B2): pela
+  // impressão quando os dois a sabem; e, quando um é o código de um servidor
+  // que ainda não disse a impressão, pela conta do código contra a impressão
+  // do outro (`codigo_do_servidor_confere`, no `.wasm`). Sem impressão nem
+  // código, pelo endereço.
+  const conferir = alvo.codigoDoServidor ? conferidorDoWasm((await carregarOWasmDaPagina()).instancia.exports) : null;
+  const mesmoServidor = (outro) => {
+    if (!outro) return false;
+    if (outro.impressao && alvo.impressao) return outro.impressao === alvo.impressao;
+    const codigo = alvo.codigoDoServidor ?? outro.codigoDoServidor;
+    const impressao = alvo.impressao ?? outro.impressao;
+    if (codigo && impressao && conferir) return conferir(codigo, impressao);
+    return (outro.impressao ?? outro.endereco) === (alvo.impressao ?? alvo.endereco);
+  };
+  if ([...sessoesDaPonte.values()].some((s) => !s.acabou && mesmoServidor(s.alvo))) {
     // (Uma ligação pelo código registra `@CÓDIGO` como a impressão do alvo.)
     return Promise.reject("AlreadyConnected");
   }
@@ -865,6 +992,9 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
         // Os arquivos escolhidos para os MODs saem com a sessão, como no
         // desktop, acabe ela por quem acabar.
         soltarOsEscolhidosDa(geracao).catch(() => {});
+        // A ligação que acaba (o outro lado encerrou, a conexão caiu) antes de
+        // a pessoa entrar na sala solta o áudio do clique de LIGAR.
+        soltarOAudioDaLigacaoDaSessao(id);
         const aberta = sessoesDaPonte.get(id);
         if (!aberta) return;
         aberta.motivoDoFim = motivo ?? aberta.motivoDoFim ?? "LinkLost";
@@ -894,7 +1024,11 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   sessao.idDaPonte = id;
   sessao.geracao = geracao;
-  sessao.alvo = alvo;
+  // O servidor de um código: a impressão que o código conferiu passa a ser a
+  // do alvo, para os aceites de MODs e o «já estou neste servidor».
+  sessao.alvo = alvo.codigoDoServidor && sessao.impressaoDeQuemAtendeu && !alvo.impressao
+    ? { ...alvo, impressao: sessao.impressaoDeQuemAtendeu }
+    : alvo;
   // Uma ligação pelo código (ADR 0068): a vista é a da ligação, e a chave de
   // quem atendeu fica fixada para a próxima.
   if (alvo.codigo) {
@@ -1086,6 +1220,12 @@ const vozDaSessao = {
    */
   pedido: 0,
   /**
+   * Um `enter_voice_room` em voo (o número do pedido dele), ou `0`. Enquanto ele
+   * anda, a sala ainda não é nem desejada: a abertura que ele acabou de fazer
+   * no gesto não é solta por um retrato que chega no meio.
+   */
+  pedindoSala: 0,
+  /**
    * Quantas vezes a voz abriu ou fechou. O que uma abertura deixou pendente (os
    * callbacks de `conferirAVozDaSessao`) só vale se o número que ela viu é o de
    * agora: uma abertura velha que termina depois de outra nascer não escreve o
@@ -1132,7 +1272,9 @@ const BYTE_DO_MODO = Object.freeze({ PushToTalk: 0, VoiceActivated: 1, Open: 2 }
 /**
  * **Liga o áudio dentro do gesto** de quem pediu a sala: o `AudioContext` e o
  * `play()` do iOS só valem ali. A voz da página já nasceu com a sessão, então
- * nada espera antes do `ligar`.
+ * nada espera antes do `ligar`. O gesto é o ENTRAR numa sala, ou, numa ligação
+ * pessoal, o clique de LIGAR (`abrirOAudioDaLigacaoNoGesto`): a entrada na sala
+ * da ligação vem sozinha depois do atendimento, e reaproveita esta abertura.
  */
 function ligarOAudioNoGesto() {
   // Uma abertura de pé, ou a caminho, não se repete. A que **falhou** dá lugar
@@ -1165,6 +1307,157 @@ function ligarOAudioNoGesto() {
 }
 
 /**
+ * **O áudio de quem LIGA, aberto no clique de LIGAR** (pedido do dono: depois
+ * do atendimento, quem ligou entra na chamada direto). A entrada na sala vem
+ * sem gesto nenhum, quando a outra pessoa atende, e o `AudioContext`, o
+ * `play()` do iOS e o pedido do microfone só valem dentro de um. Então quem
+ * abre é o clique de LIGAR (`irParaOServidorNativo`, em `camada-servidores.js`),
+ * pelo mesmo `ligarOAudioNoGesto` do ENTRAR; o `enter_voice_room` automático
+ * reaproveita essa abertura, porque ele não abre outra enquanto ela está de pé.
+ *
+ * **Nada sai daqui antes da sala**: a captura fica local até o servidor
+ * confirmar a entrada e a voz ganhar o transporte (`conferirAVozDaSessao` →
+ * `voz.entrar`); sem transporte, o `voz-web.js` descarta o que codifica.
+ *
+ * **A abertura tem dono** (`dono`): o token do clique que a abriu, o alvo
+ * discado e, quando a ligação abre, o `SessaoId` dela
+ * (`vincularOAudioDaLigacao`, no `connect` pelo código). E é solta em todo
+ * caminho em que esse dono acaba sem a pessoa estar na sala: a ligação que não
+ * abre sessão (`soltarOAudioDaLigacao`), a sessão dela que termina, cai ou é
+ * largada (`soltarOAudioDaLigacaoDaSessao`, em `sairDaSessaoDaPonte` e no
+ * `aoAcabar`), e a entrada sozinha que não deu (a vista pessoal chama o
+ * mesmo). Entrar na sala passa a abertura à sala (`enter_voice_room`), e daí
+ * em diante quem a solta é a saída da sala, como sempre. **Nunca** a voz de
+ * outra sala em uso: com a pessoa dentro de uma sala, nada aqui solta nada.
+ * Fora da página (o app, ou um duble de bancada), nada: o áudio nativo não
+ * pede gesto.
+ */
+const audioDaLigacao = { dono: null };
+
+/**
+ * **O relógio do dono**, além dos eventos: nenhum caminho que a casca não
+ * previu (o aperto parado, uma entrada que lança no meio, um pedido que nunca
+ * é gasto, a pergunta do nome sem prazo) deixa o microfone do LIGAR aberto por
+ * tempo indefinido. Aberto no clique, o teto é o da tentativa inteira: a
+ * preparação da entrada (`PRAZO_DA_PREPARACAO_DA_ENTRADA_MS`, 30 s, em
+ * `sessao-web.js`) mais o toque (`PRAZO_DO_TOQUE`, 45 s, em
+ * `seele-server/src/campainha.rs`) mais a folga do toque (5 s,
+ * `seele-sessao/src/prazos.rs`). Vinculado à sessão da ligação, o prazo é o
+ * de entrar na sala depois do atendimento (a entrada sozinha desiste aos 12 s).
+ * Vencido, a abertura é solta se ainda é do dono e a pessoa não está numa sala;
+ * quem ainda ia entrar cai no painel com o ENTRAR NA SALA, um gesto novo.
+ */
+const TETO_DO_AUDIO_DO_LIGAR_MS = 30_000 + 45_000 + 5_000;
+const PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS = 20_000;
+
+/** (Re)arma o relógio do dono: vencido, solta. */
+function armarORelogioDoDono(dono, ms) {
+  clearTimeout(dono.relogio);
+  dono.relogio = setTimeout(() => {
+    if (audioDaLigacao.dono === dono) soltarODonoDaLigacao(dono);
+  }, ms);
+}
+
+/**
+ * Abre o áudio da ligação para `alvo` dentro do clique de LIGAR. Devolve o
+ * token desta tentativa (`pedido` é a abertura, quando ela é desta ligação), ou
+ * `null` fora da página. Com a voz já numa sala de outra sessão, nada é aberto
+ * nem tomado: a entrada nesta reaproveita aquela, como pelo botão.
+ */
+function abrirOAudioDaLigacaoNoGesto(alvo) {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return null;
+  const token = { alvo: String(alvo ?? ""), pedido: null };
+  if (vozDaSessao.dentro) return token;
+  const antes = vozDaSessao.ligando;
+  const velho = audioDaLigacao.dono;
+  ligarOAudioNoGesto();
+  const abertura = vozDaSessao.ligando;
+  // Nova, ou a de um LIGAR anterior que ainda não abriu ligação nenhuma: esta
+  // tentativa passa a ser a dona, e a anterior não a solta mais.
+  const herdada = abertura === antes && velho && velho.sessao === null && velho.abertura === abertura;
+  if (abertura && (abertura !== antes || herdada)) {
+    if (velho) clearTimeout(velho.relogio);
+    const dono = { token, abertura, alvo: token.alvo, sessao: null, relogio: null };
+    audioDaLigacao.dono = dono;
+    armarORelogioDoDono(dono, TETO_DO_AUDIO_DO_LIGAR_MS);
+    token.pedido = abertura;
+  }
+  return token;
+}
+
+/**
+ * A ligação para `alvo` abriu a sessão `sessao`: a abertura do clique passa a
+ * ser dela, com o prazo curto de entrar na sala. Uma sessão que já acabou (ou
+ * nem está no registro) não fica com ela: a abertura é solta.
+ */
+function vincularOAudioDaLigacao(alvo, sessao) {
+  const dono = audioDaLigacao.dono;
+  if (!dono || dono.sessao !== null || dono.alvo !== String(alvo ?? "") || typeof sessao !== "number") return;
+  const aberta = sessoesDaPonte.get(sessao);
+  if (!aberta || aberta.acabou) {
+    soltarODonoDaLigacao(dono);
+    return;
+  }
+  dono.sessao = sessao;
+  armarORelogioDoDono(dono, PRAZO_DO_AUDIO_DA_LIGACAO_ABERTA_MS);
+}
+
+/** Solta a abertura de um dono que acabou, se ela ainda é dele e ninguém está numa sala. */
+function soltarODonoDaLigacao(dono) {
+  clearTimeout(dono.relogio);
+  if (audioDaLigacao.dono === dono) audioDaLigacao.dono = null;
+  if (dono.abertura && vozDaSessao.ligando === dono.abertura && !vozDaSessao.dentro) soltarOMicrofoneDaVoz();
+}
+
+/**
+ * O `conectar` do LIGAR terminou: se a tentativa `token` não abriu ligação
+ * (recusada, cancelada, ninguém atendeu, substituída, ou o recuo para a
+ * conversa direta, que abre o áudio dela), a abertura dela é solta. A que abriu
+ * fica com a sessão.
+ */
+function soltarOAudioDaLigacao(token) {
+  if (!PONTE_NO_LUGAR_DO_TAURI || !token) return;
+  const dono = audioDaLigacao.dono;
+  if (dono && dono.token === token && dono.sessao === null) soltarODonoDaLigacao(dono);
+}
+
+/**
+ * A ligação `sessao` acabou, ou a entrada sozinha nela terminou sem a pessoa na
+ * sala: a abertura do clique de LIGAR, se é dela, é solta. Um ENTRAR NA SALA
+ * depois é um gesto novo, e abre outra.
+ */
+function soltarOAudioDaLigacaoDaSessao(sessao) {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return;
+  const dono = audioDaLigacao.dono;
+  if (dono && dono.sessao !== null && dono.sessao === sessao) soltarODonoDaLigacao(dono);
+}
+
+/**
+ * Depois do atendimento: o áudio aberto no clique de LIGAR serve para entrar
+ * sozinho na sala? `null` quando serve (e fora da página), ou o porquê quando
+ * não: `"microfone"` (o navegador negou, ou não abriu, o microfone) ou `"som"`
+ * (o som da página não abriu: o gesto já tinha passado, ou nada foi aberto
+ * nele). Espera a abertura terminar: a pergunta do microfone pode estar à vista
+ * (quem chama põe o prazo). Quem chama é a vista pessoal
+ * (`entrarSozinhoNaSala`), que cai no painel com o ENTRAR NA SALA quando não
+ * serve — o toque nele é um gesto novo.
+ */
+async function conferirOAudioDaLigacao() {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return null;
+  // A sala de outra sessão já tem o áudio de pé, e entrar nesta o mantém
+  // (`focarAVozNaPonte(…, true)`), como pelo botão.
+  if (vozDaSessao.dentro) return null;
+  const abertura = vozDaSessao.ligando;
+  if (!abertura) return "som";
+  try {
+    await abertura;
+  } catch (falha) {
+    return falha?.etapaDaVoz === "microfone" ? "microfone" : "som";
+  }
+  return vozDaSessao.ligando === abertura || vozDaSessao.dentro ? null : "som";
+}
+
+/**
  * **A voz segue a sala confirmada**, como a `PortaDaVoz` do desktop: abre
  * quando o servidor já não pode recusar a entrada (o `Pong` do `Ping`
  * marcado), e fecha quando a pessoa sai.
@@ -1182,8 +1475,20 @@ function conferirAVozDaSessao(sessao) {
     // o microfone é solto. Quem ainda não entrou (o `ligar` do gesto espera
     // a confirmação do servidor) mantém a abertura pendente: soltá-la agora
     // derrubaria a entrada que acabou de ser pedida.
-    if (vozDaSessao.dentro) sairDaVozDaSessao();
-    else mudarAAbertura("fora_de_sala");
+    if (vozDaSessao.dentro) {
+      sairDaVozDaSessao();
+      return;
+    }
+    // **A entrada que a sala recusou depois** (o `enter_voice_room` já tinha
+    // voltado, e a recusa chega por evento: a sala desejada se desfaz no Rust).
+    // Sem pedido de sala em voo, sem sala desejada e fora de sala, a abertura
+    // não é de ninguém — a não ser a do clique de LIGAR, que tem dono e relógio
+    // (`audioDaLigacao`) —, e o microfone não fica aberto fora da sala.
+    if (vozDaSessao.ligando && !vozDaSessao.pedindoSala && audioDaLigacao.dono?.abertura !== vozDaSessao.ligando) {
+      soltarOMicrofoneDaVoz();
+      return;
+    }
+    mudarAAbertura("fora_de_sala");
     return;
   }
   // A conexão nova da volta tem outro número de voz: a voz sai e entra com ele, e o microfone FICA (outra captura pediria a permissão de novo).
@@ -1898,14 +2203,14 @@ function fraseDoMicrofoneQueNaoAbriu(erro) {
   if (nome === "NotAllowedError") {
     return "O navegador não deu o microfone a esta página. Permita o microfone nos ajustes do site e tente de novo.";
   }
-  if (nome === "NotFoundError") return "Esta máquina não mostrou nenhum microfone ao navegador.";
+  if (nome === "NotFoundError") return "Este aparelho não mostrou nenhum microfone ao navegador.";
   if (nome === "SeeleCapturaEncerrada") {
     return "O microfone abriu e parou na mesma hora: o sistema não entregou o som ao navegador. Tente de novo; se repetir, reinicie o navegador.";
   }
   if (nome === "NotReadableError") {
     return "O microfone não abriu: outro programa pode estar com ele, ou o sistema não o entregou ao navegador.";
   }
-  return `O microfone não abriu (${nome ?? "erro"}: ${erro && erro.message ? erro.message : erro}).`;
+  return `O microfone não abriu, e o navegador não disse por quê. Feche outros programas que usam o microfone, recarregue a página e tente de novo (${nome ?? "erro"}).`;
 }
 
 /**
@@ -1921,7 +2226,7 @@ async function abrirOTesteNaPonte() {
   try {
     voz = await aVozDaPonte();
   } catch (erro) {
-    return Promise.reject(`A voz desta página não carregou (${erro && erro.message ? erro.message : erro}).`);
+    return Promise.reject(`A voz não carregou nesta página. Recarregue a página e tente de novo (${erro && erro.name ? erro.name : "erro"}).`);
   }
   const supressao = milesimosGuardados(CHAVES_DA_ORIGEM.reducao) ?? CONSTANTES_DO_DESKTOP.controles_da_voz.supressao;
   const escolhida = milesimosGuardados(CHAVES_DA_ORIGEM.sensibilidade);
@@ -2034,7 +2339,7 @@ function enderecoQuePodeSair(bruto) {
   if (!minusculo.startsWith("http://") && !minusculo.startsWith("https://")) {
     return {
       recusa:
-        "só abro endereços `http` e `https`: qualquer outro esquema é um programa que alguém de fora escolheu iniciar nesta máquina",
+        "só abro endereços `http` e `https`: qualquer outro esquema é um programa que alguém de fora escolheu iniciar neste aparelho",
     };
   }
   if (/[\s\p{Cc}]/u.test(url)) return { recusa: "endereço com espaço ou caractere de controle" };
@@ -3097,20 +3402,39 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     return sairDaSessaoDaPonte(sessao).then(() => true);
   },
   // **A entrada pela casca larga** (D-web-3): o SERVIDORES e o link colado.
-  // Um link do produto é convite; o resto, endereço, que o `connect` só aceita
-  // de um servidor deste aparelho.
+  // Quem lê é a função do desktop, dentro do `.wasm` (`entrada_ler`): um
+  // `seele://` é convite, e o `analisar_convite` diz que não é link do
+  // navegador. Daqui só o que a página sabe e o desktop não: o seu código, o
+  // nome da agenda, o `@CÓDIGO` escrito com a arroba, e o link da página, que
+  // para a função do desktop é endereço e aqui é convite. O resto é endereço,
+  // que o `connect` só aceita de um servidor deste aparelho.
   ler_entrada: async ({ texto } = {}) => {
     const escrito = String(texto ?? "").trim();
-    let codigo;
-    try { codigo = await codigoPessoalWebLido(escrito.replace(/^seele:\/\/@/, "")); }
-    catch (falha) { if (falha === "CodigoComErro" || escrito.startsWith("seele://@")) return "CodigoComErro"; }
-    if (codigo) {
+    let lida = await lerAEntrada(escrito);
+    if (lida.Endereco !== undefined && escrito.startsWith("@")) {
+      const semArroba = await lerAEntrada(escrito.slice(1));
+      if (semArroba === "CodigoComErro" || semArroba.Codigo !== undefined) lida = semArroba;
+    }
+    if (lida === "CodigoComErro") return "CodigoComErro";
+    // **O código de um servidor** (ADR 0069): o link curto ou o código solto,
+    // no formato do comando do desktop (`ligar::EntradaColada`), para a tela
+    // ter um caminho só. O `.wasm` diz `convite` e não o alvo; o alvo é o
+    // `#CÓDIGO` do desktop (`seele_ffi::alvo_do_codigo_do_servidor`).
+    if (lida.CodigoDoServidor !== undefined) return entradaDoCodigoDoServidor(lida.CodigoDoServidor);
+    if (lida.CodigoDoServidorComErro !== undefined) return { CodigoDoServidorComErro: lida.CodigoDoServidorComErro };
+    if (lida.Codigo !== undefined) {
+      const codigo = lida.Codigo;
       if (codigo === await meuCodigoPessoalWeb()) return "SeuCodigo";
       const contato = (await contatosPessoaisWeb()).find(c => c.codigo === codigo);
       return { Codigo: { codigo, alvo: `@${codigo}`, nome: contato?.nome || null } };
     }
+    if (lida.Convite !== undefined) return { Convite: escrito };
     const lido = await lerOLink(escrito);
-    return lido.erro === "OutraOrigem" ? { Endereco: escrito } : { Convite: escrito };
+    // Um endereço cru é `OutraOrigem` para o `analisar_link`, e segue como
+    // endereço. Um link com esquema (`https://` de outra página) segue como
+    // link, e o `analisar_convite` diz que ele não abre aqui: como endereço,
+    // ele caía na frase de quem digitou só o endereço.
+    return lido.erro === "OutraOrigem" && !escrito.includes("://") ? { Endereco: escrito } : { Convite: escrito };
   },
   analisar_convite: async ({ link } = {}) => {
     const texto = String(link ?? "").trim();
@@ -3120,7 +3444,14 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       // (`{ OutraLinha: { versao } }`): a frase é a do nome, nos dois.
       const nome = typeof lido.erro === "object" && lido.erro ? Object.keys(lido.erro)[0] : lido.erro;
       const detalhe = lido.detalhe ?? lido.erro?.Convite;
-      const frase = FRASES_DO_LINK[detalhe === "DominioDescontinuado" ? detalhe : nome] ?? FRASES_DO_LINK.Convite;
+      const aposentado = detalhe === "DominioDescontinuado" || nome === "DominioDescontinuado";
+      // **O link curto, ou o código do servidor solto** (ADR 0069), que o
+      // `analisar_link` não abre (ele não traz endereço nem impressão): fica
+      // guardado como o link colado, e o `connect` o entrega à identidade pelo
+      // `#CÓDIGO`. A origem aposentada tem a frase de sempre.
+      const doCodigo = aposentado ? null : await analisarOCodigoDoServidor(texto);
+      if (doCodigo) return doCodigo;
+      const frase = FRASES_DO_LINK[aposentado && detalhe === "DominioDescontinuado" ? detalhe : nome] ?? FRASES_DO_LINK.Convite;
       return Promise.reject({ RecusaDaPonte: { comando: "analisar_convite", frase } });
     }
     linkColadoDaPonte = { texto, alvo: lido.link.alvo, impressao: lido.link.impressao };
@@ -3572,8 +3903,18 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       const pedido = ++vozDaSessao.pedido;
       // O que este pedido abriu (o microfone do gesto) é dele até a entrada ser confirmada: qualquer saída por erro, ANTES ou DEPOIS do `await` da
       // entrada (o foco recusado, a entrada recusada), solta a captura, e só se nenhum pedido mais novo a tomou para si.
+      vozDaSessao.pedindoSala = pedido;
       try {
         ligarOAudioNoGesto();
+        // **A abertura do clique de LIGAR passa a este ENTRAR** (o da ligação, ou
+        // o de outra sala que a reaproveitou): daqui em diante quem a solta é a
+        // recusa desta entrada, ou a saída da sala, e não o fim da ligação nem o
+        // relógio dela.
+        const daLigacao = audioDaLigacao.dono;
+        if (daLigacao && daLigacao.abertura === vozDaSessao.ligando) {
+          clearTimeout(daLigacao.relogio);
+          audioDaLigacao.dono = null;
+        }
         if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) await focarAVozNaPonte(sessao.idDaPonte, true);
         const resposta = await pelaSessaoDe(sessao, "enter_voice_room")(args);
         if (focoDaPonte === sessao.idDaPonte || !sessao.idDaPonte) conferirAVozDaSessao(sessao);
@@ -3581,6 +3922,8 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       } catch (falha) {
         if (pedido === vozDaSessao.pedido && !vozDaSessao.dentro) soltarOMicrofoneDaVoz();
         throw falha;
+      } finally {
+        if (vozDaSessao.pedindoSala === pedido) vozDaSessao.pedindoSala = 0;
       }
     }),
   leave_voice_room: (args) =>

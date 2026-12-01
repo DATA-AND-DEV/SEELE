@@ -602,7 +602,10 @@ pub const TETO_ESTIMADO_PARA_1080P_BPS: u32 =
 /// Este é esse alguém: os limiares dizem «esta resolução cabe **a 30 quadros**»,
 /// e é [`cadencia_para`] quem trata dos outros degraus a partir do mesmo
 /// [`bits_por_quadro`].
-pub const CADENCIA_DE_REFERENCIA: u32 = 30;
+///
+/// O número mora em `seele_proto::degraus::CADENCIA_DE_REFERENCIA`, onde a
+/// página também o lê para o teto padrão dela.
+pub const CADENCIA_DE_REFERENCIA: u32 = seele_proto::degraus::CADENCIA_DE_REFERENCIA;
 
 /// A partir de quanto o orçamento compra 720p, em bits por segundo.
 ///
@@ -746,19 +749,21 @@ pub const fn bits_por_quadro(resolucao: Resolucao) -> u32 {
     // bits por pixel.
     //
     // 0,10 bpp é onde a borda de uma fonte para de virar bloco. Os três números
-    // abaixo são essa constante vezes os pixels de cada degrau, arredondados
-    // **para cima**, e nada mais. Para cima e não para o mais próximo: 207 000
-    // num quadro de 1080p são 0,0998 bpp, e um piso que o próprio piso não
-    // alcança é um piso que não guarda nada — foi o que
+    // são essa constante vezes os pixels de cada degrau, arredondados **para
+    // cima**, e nada mais. Para cima e não para o mais próximo: 207 000 num
+    // quadro de 1080p são 0,0998 bpp, e um piso que o próprio piso não alcança
+    // é um piso que não guarda nada — foi o que
     // `cada_limiar_compra_a_resolucao_que_promete` acusou.
-    match resolucao {
-        // 2 073 600 px × 0,10 = 207 360
-        Resolucao::P1080 => 208_000,
-        //   921 600 px × 0,10 = 92 160
-        Resolucao::P720 => 93_000,
-        //   518 400 px × 0,10
-        Resolucao::P540 => 52_000,
-    }
+    //
+    // **Os números moram em `seele_proto::degraus::BITS_POR_QUADRO`** (208 000,
+    // 93 000 e 52 000, com a conta escrita e um teste que os prende à mão),
+    // porque a página precisa da mesma régua para escolher a cadência que o
+    // teto dela paga.
+    seele_proto::degraus::bits_por_quadro(match resolucao {
+        Resolucao::P540 => 0,
+        Resolucao::P720 => 1,
+        Resolucao::P1080 => 2,
+    })
 }
 
 /// A cadência que este teto compra nesta resolução — a metade que faltava do §2.
@@ -809,24 +814,20 @@ pub fn cadencia_para(
     // entre 0,048 e 0,077 ninguém mediu, e escolher a borda de baixo seria
     // escolher o lado errado de uma faixa desconhecida.
     let piso = if matches!(prioridade, Prioridade::Movimento) {
-        bits_por_quadro(resolucao) / 4 * 3
+        seele_proto::degraus::bits_por_quadro_em_movimento(bits_por_quadro(resolucao))
     } else {
         bits_por_quadro(resolucao)
     };
-    let cabe = teto_bps / piso;
-    let maior = Cadencia::TODAS
-        .into_iter()
-        .rev()
-        .find(|degrau| degrau.hz() <= cabe)
-        // Abaixo do menor degrau não há cadência a escolher. Quem manda parar é
-        // o piso de banda do §2, em `TetoDeVideo`, e não esta função: aqui o
-        // menor degrau é o menor degrau.
-        .unwrap_or(Cadencia::Q8);
-    if maior.hz() <= escolha.hz() {
-        maior
-    } else {
-        escolha
-    }
+    // **A conta mora em `seele_proto::degraus::cadencia_que_cabe`**, que a
+    // página também usa: a maior cadência que o teto paga a este preço, nunca
+    // acima da escolha. Abaixo do menor degrau não há cadência a escolher.
+    // Quem manda parar é o piso de banda do §2, em `TetoDeVideo`, e não esta
+    // função: aqui o menor degrau é o menor degrau.
+    Cadencia::ate(seele_proto::degraus::cadencia_que_cabe(
+        teto_bps,
+        piso,
+        escolha.hz(),
+    ))
 }
 
 /// A escada de [`Prioridade::Movimento`]: os mesmos degraus, o dobro do preço.

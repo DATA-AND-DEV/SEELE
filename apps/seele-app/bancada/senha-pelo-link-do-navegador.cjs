@@ -20,7 +20,7 @@
 // 2. **Na casca de celular**: o ENTRAR recusado mostra as duas possibilidades (o
 //    convite, ou a senha) e o campo SENHA DO SERVIDOR; a errada devolve o campo
 //    vazio; a certa abre a sessão.
-// 3. **Na casca larga**: debaixo de CREDENCIAL RECUSADA, o mesmo campo da
+// 3. **Na casca larga**: debaixo da credencial recusada, o mesmo campo da
 //    entrada do app; a errada o devolve vazio; a certa abre a sessão.
 // 4. **A senha não fica em lugar nenhum**: nem no endereço, nem no
 //    `localStorage`, no `sessionStorage` ou no IndexedDB, nem no console, nem
@@ -279,7 +279,7 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
       && c.rotulo === "SENHA DO SERVIDOR" && (c.botoes ?? []).includes("ENTRAR COM A SENHA"),
     oCelularDevolveOCampoVazio: c.vazioDepoisDaErrada === true,
     oCelularEntra: c.entrou,
-    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /CREDENCIAL RECUSADA/.test(l.frase ?? "") && l.rotulo === "SENHA DO SERVIDOR" && /^Se este servidor tem senha/.test(l.nota ?? ""),
+    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /O SERVIDOR NÃO ACEITOU A SUA ENTRADA/.test(l.frase ?? "") && l.rotulo === "SENHA DO SERVIDOR" && /^Se este servidor tem senha/.test(l.nota ?? ""),
     aLargaDevolveOCampoVazio: l.vazioDepoisDaErrada === true,
     aLargaEntra: l.entrou,
     aSenhaNaoFicaEmLugarNenhum: i.semASenha && c.semASenha && l.semASenha,

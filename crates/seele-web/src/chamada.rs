@@ -228,9 +228,13 @@ pub fn operar(texto: &str) -> Value {
                     .and_then(|v| u32::try_from(v).ok())
             };
             match (medidas("largura"), medidas("altura")) {
-                (Some(largura), Some(altura)) => {
-                    json!({"resposta":crate::tela::codificacao(&limites, largura, altura)})
-                }
+                // **A codificação de antes**, para a tela e para a câmera: a
+                // chamada pessoal passa 1,2 Mbps escolhidos pelo padrão do
+                // JavaScript, e a régua da tela daria 8 quadros a 720p nesse
+                // teto. Ver `tela::codificacao_como_pedida`.
+                (Some(largura), Some(altura)) => json!({
+                    "resposta": crate::tela::codificacao_como_pedida(&limites, largura, altura)
+                }),
                 _ => json!({"erro":"Invalido"}),
             }
         }

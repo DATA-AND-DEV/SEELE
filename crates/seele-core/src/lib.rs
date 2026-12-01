@@ -50,6 +50,10 @@ pub use seele_sessao::cargos;
 /// O catálogo de MODs sem a rede: a assinatura, a leitura, o plano e o
 /// conjunto, de onde o desktop e o navegador os leem (Tarefa 2.6 da F4).
 pub use seele_sessao::catalogo;
+/// Os comandos da sessão na parte que o desktop e o navegador decidem igual
+/// (pacote 5): o que cada pedido confere, engole ou recusa antes de sair, e
+/// qual mensagem sai, de onde a FFI os lê: ela não vê o `seele-sessao`.
+pub use seele_sessao::comandos;
 /// Os arquivos que uma pessoa escolheu para um MOD: as regras do seletor e o
 /// guarda, de onde o desktop e o navegador os leem.
 pub use seele_sessao::escolhidos;
@@ -63,6 +67,13 @@ pub use seele_sessao::midia_de_mod;
 /// validação por campo, a conferência da imagem e o portão de versão, de onde
 /// o desktop e o navegador os leem. Os tipos do fio vêm de `perfil_do_fio`.
 pub use seele_sessao::perfil;
+/// Os prazos da sessão que o desktop e o navegador contam igual (a volta da
+/// medida, o aperto, a espera da recusa e a folga do toque), de onde a FFI os
+/// lê: ela não vê o `seele-sessao`.
+pub use seele_sessao::prazos;
+/// A recusa de uma entrada como a casca a lê, e o `ModExigido` dela, de onde
+/// a FFI a lê: o navegador monta a mesma, pelas mesmas funções.
+pub use seele_sessao::recusa;
 /// A redução de uma imagem de MOD ao uso, com a feature `reducao`.
 #[cfg(feature = "reducao")]
 pub use seele_sessao::reducao;
@@ -84,9 +95,14 @@ pub mod confere_codigo;
 pub mod conhecidos;
 pub mod de_fora;
 pub use seele_sessao::despedida;
+/// A dobra de uma mensagem do servidor no `Room`, e os eventos da casca que
+/// saem dela: mora no `seele-sessao` para a página dobrar pela mesma função.
+pub use seele_sessao::dobra;
 pub mod encontro;
 pub mod enlace;
-pub mod entrada;
+/// O que um texto colado em CONECTAR é: mora no `seele-sessao` para o navegador
+/// ler pela mesma função (pelo `.wasm`).
+pub use seele_sessao::entrada;
 pub mod frame;
 pub mod identity;
 pub mod mods;
@@ -166,10 +182,13 @@ pub use seele_audio::gate::{
 };
 /// O volume padrão do toque: audível, e longe do teto da escala.
 pub use seele_audio::toque::VOLUME as VOLUME_DO_TOQUE;
-/// As medidas de um degrau na proporção da fonte e o teto de banda da prova:
-/// o navegador compartilha a tela com cópias deles (`seele_web::tela`, Tarefa
-/// 3.10 da F4), e a conformidade as confere por aqui, que é por onde a regra de
-/// dependências deixa um teste ver o `seele-video`.
+/// Os degraus da tela e da câmera, a tabela e as contas, num lugar só: o
+/// navegador os lê pelo `seele-web` (`seele_web::tela`), e a FFI por aqui, que
+/// não vê o `seele-proto` (ADR 0002): o teto da câmera, o codec que a casca
+/// codifica e o teto de banda dela.
+pub use seele_proto::degraus;
+/// As medidas de um degrau na proporção da fonte e o teto de banda da prova,
+/// pelo `seele-video`, que os lê de `seele_proto::degraus`.
 pub use seele_video::codec::{medidas_para, TETO_DA_PROVA_BPS};
 /// O módulo do Cisco e os degraus que a pessoa escolhe.
 ///
@@ -213,6 +232,13 @@ pub use seele_audio::telemetry::{AudioTelemetry, LocalTelemetry, SourceTelemetry
 /// guarda na agenda e o passa à campainha da sala, e o ADR 0002 não a deixa ver
 /// `seele-proto`. Tipado até a borda: lido uma vez só, por [`Codigo::ler`].
 pub use seele_proto::codigo::{Codigo, CodigoInvalido};
+/// O código de um servidor (ADR 0069): o link curto de um convite.
+///
+/// Reexportado pela mesma razão do [`Codigo`]: a casca entra num servidor pelo
+/// código, mostra o link curto de quem hospeda e guarda o alvo `#CÓDIGO` na
+/// lista de servidores, e o ADR 0002 não a deixa ver `seele-proto`. Tipado até
+/// a borda: lido uma vez só, por [`CodigoDoServidor::ler`].
+pub use seele_proto::codigo_do_servidor::{CodigoDoServidor, CodigoDoServidorInvalido};
 pub use seele_proto::control::{
     // Reexportados porque a casca escreve a frase de um
     // `AlertReason::PedidoRecusado` pelo nome do pedido e pela causa, e o ADR

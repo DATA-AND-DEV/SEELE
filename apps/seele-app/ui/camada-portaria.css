@@ -578,11 +578,20 @@
   opacity: 0.8;
 }
 
+/* A caixa nunca passa da janela: com os curtos e os completos de reserva (ADR
+   0069) o conteúdo ficou mais alto que a janela no tamanho de fábrica, e o
+   título, o FECHAR e o ENTENDI saíam da tela. O cabeçalho fica parado e o
+   corpo rola. */
 .porta-caixa {
   position: relative;
   box-sizing: border-box;
   width: 100%;
   max-width: 560px;
+  /* O `vh` é a reserva de onde o `dvh` não existe; a segunda linha vence onde existe. */
+  max-height: calc(100vh - 64px);
+  max-height: calc(100dvh - 64px);
+  display: flex;
+  flex-direction: column;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
   border-radius: 28px;
@@ -590,10 +599,11 @@
 }
 
 .porta-cabeca {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 24px 24px 0;
+  padding: 24px 24px 12px;
 }
 
 .porta-titulo {
@@ -607,11 +617,17 @@
 }
 
 .porta-corpo {
-  padding: 20px 24px 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
+
+/* Os filhos do corpo não encolhem para caber: quem cede é a rolagem. */
+.porta-corpo > * { flex: 0 0 auto; }
 
 .porta-prosa {
   margin: 0;
@@ -632,6 +648,21 @@
 .porta-linha > .rotulo,
 .porta-linha > button { flex: 0 0 auto; }
 .porta-linha > input { flex: 1 1 auto; min-width: 0; }
+
+/* A reserva: o rótulo em cima do campo. Lado a lado, «LINK COMPLETO DO
+   NAVEGADOR» e o botão deixavam o campo sem largura nenhuma. */
+#porta-reserva {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#porta-reserva > .nota { margin: 0; }
+#porta-reserva .porta-linha { flex-wrap: wrap; }
+#porta-reserva .porta-linha > .rotulo { flex-basis: 100%; }
+/* A base zero deixa o campo e o `copiar` na mesma linha: com a base do próprio
+   campo, a quebra de linha mandava o botão para baixo. */
+#porta-reserva .porta-linha > input { flex: 1 1 0; width: 0; }
 
 .porta-acoes {
   display: flex;

@@ -1,0 +1,372 @@
+[
+  {
+    "pedido": {
+      "agora_ms": 1000.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "estado": null,
+      "fila_ms": 0.0
+    },
+    "resposta": {
+      "banda_bps": 2790000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 0,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": 1000.0,
+        "ultima_descida_ms": null,
+        "ultima_subida_ms": null
+      },
+      "mudou": false,
+      "quadros": 30
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 1200.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 0,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": 1000.0,
+        "ultima_descida_ms": null,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 600.0
+    },
+    "resposta": {
+      "banda_bps": 2790000,
+      "estado": {
+        "cheia_desde_ms": 1200.0,
+        "degrau": 0,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": null,
+        "ultima_subida_ms": null
+      },
+      "mudou": false,
+      "quadros": 30
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 2300.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": 1200.0,
+        "degrau": 0,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": null,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 700.0
+    },
+    "resposta": {
+      "banda_bps": 1395000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 2300.0,
+        "ultima_subida_ms": null
+      },
+      "mudou": true,
+      "quadros": 15
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 2500.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": true,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 2300.0,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 150.0
+    },
+    "resposta": {
+      "banda_bps": 1395000,
+      "estado": {
+        "cheia_desde_ms": 2500.0,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 2300.0,
+        "ultima_subida_ms": null
+      },
+      "mudou": false,
+      "quadros": 15
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 6000.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": true,
+      "estado": {
+        "cheia_desde_ms": 2500.0,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 2300.0,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 150.0
+    },
+    "resposta": {
+      "banda_bps": 1200000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 2,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": null
+      },
+      "mudou": true,
+      "quadros": 8
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 6200.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 2,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 20.0
+    },
+    "resposta": {
+      "banda_bps": 1200000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 2,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": 6200.0,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": null
+      },
+      "mudou": false,
+      "quadros": 8
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 16300.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 2,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": 6200.0,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": null
+      },
+      "fila_ms": 10.0
+    },
+    "resposta": {
+      "banda_bps": 1395000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": 16300.0
+      },
+      "mudou": true,
+      "quadros": 15
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 16500.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": 16300.0
+      },
+      "fila_ms": 200.0
+    },
+    "resposta": {
+      "banda_bps": 1395000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": 16300.0
+      },
+      "mudou": false,
+      "quadros": 15
+    }
+  },
+  {
+    "pedido": {
+      "agora_ms": 16700.0,
+      "degraus": [
+        [
+          30,
+          2790000
+        ],
+        [
+          15,
+          1395000
+        ],
+        [
+          8,
+          1200000
+        ]
+      ],
+      "descartou": false,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": null,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": 16300.0
+      },
+      "fila_ms": 0.0
+    },
+    "resposta": {
+      "banda_bps": 1395000,
+      "estado": {
+        "cheia_desde_ms": null,
+        "degrau": 1,
+        "folga_exigida_ms": 10000.0,
+        "folgada_desde_ms": 16700.0,
+        "ultima_descida_ms": 6000.0,
+        "ultima_subida_ms": 16300.0
+      },
+      "mudou": false,
+      "quadros": 15
+    }
+  }
+]

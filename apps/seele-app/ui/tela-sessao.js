@@ -323,8 +323,12 @@ function blocos(pct, total) {
  * `Known` não vira frase de propósito: repetir "a chave é a mesma de sempre" a
  * cada entrada é ensinar a não ler a linha no dia em que ela não for.
  *
+ * **O primeiro contato também não vira frase** (`FirstContact` e
+ * `FirstContactVerified`): ver a decisão de 30/11/2026 logo abaixo.
+ *
  * A recusa de um convite que aponta para outra chave não chega como veredito —
- * ela derruba a conexão, e a frase dela vive em `fraseDeErro`.
+ * ela derruba a conexão, e a frase dela vive em `fraseDeErro`. A da chave
+ * trocada (`PinChanged`) também.
  *
  * `deOnde` diz de onde veio a impressão que o `connect` conferiu (`"Link"` ou
  * `"Lista"`) e se a lista guardou a aceita (`deOndeVeio`, em `tela-boot.js`).
@@ -336,34 +340,38 @@ function blocos(pct, total) {
 function fraseDoVeredito(veredito, deOnde = null) {
   if (!veredito || veredito === "Known") return null;
 
-  // `tofu.rs`: a casca tem que dizer o que acabou de confiar. Fixar em
-  // silêncio é fixar sem ninguém saber que havia o que conferir.
-  if (veredito.FirstContact) {
-    return (
-      "PRIMEIRO CONTATO — CHAVE FIXADA\n" +
-      `${veredito.FirstContact.fingerprint}\n` +
-      "Ninguém confirmou que é esta. Confira com quem hospeda, por outro canal."
-    );
-  }
-  // É para produzir exatamente isto que o link do ADR 0006 existe. Não há nada
-  // a fazer, e por isso a frase não pede nada. Quem volta pela lista a um
-  // endereço sem pino tem a chave confirmada pela impressão que a lista
-  // guardou, e não por um convite: a frase diz quem confirmou.
-  if (veredito.FirstContactVerified) {
-    const quem = deOnde?.origem === "Lista" ? "A LISTA" : "O CONVITE";
-    return (
-      `PRIMEIRO CONTATO VERIFICADO — ${quem} CONFIRMOU A CHAVE\n` +
-      veredito.FirstContactVerified.fingerprint
-    );
-  }
+  // **O primeiro contato entra calado** (decisão do dono, 30/11/2026, ao ver o
+  // app rodando: «tira a mensagem de primeiro contato»). Antes, `tofu.rs`
+  // pedia que a casca dissesse o que acabou de confiar: «fixar em silêncio é
+  // fixar sem ninguém saber que havia o que conferir». A faixa acendia no topo
+  // da sessão a cada primeira entrada — inclusive no servidor que a própria
+  // pessoa acabara de hospedar — e saiu, nas duas formas:
+  //
+  // - `FirstContact` («PRIMEIRO CONTATO — A IDENTIFICAÇÃO DESTE SERVIDOR FOI
+  //   GUARDADA», com a impressão para comparar por outro meio);
+  // - `FirstContactVerified` («PRIMEIRO CONTATO VERIFICADO — O CONVITE (ou A
+  //   LISTA) CONFIRMOU A CHAVE»).
+  //
+  // **A consequência, com franqueza**: o primeiro contato sem confirmação — quem
+  // entra por um endereço digitado, sem link nem lista — passa a ser
+  // silencioso, e a impressão do servidor deixa de aparecer nesse momento.
+  // Quem quiser comparar a impressão por outro meio não é mais convidado a
+  // isso. No mesmo dia saiu também a linha da tela de conferir que a mostrava
+  // no primeiro contato verificado («Sim, tirar», `entrarNaAutenticacao`): a
+  // impressão não aparece em lugar nenhum na primeira entrada. O que protege continua igual e fora desta função: o veredito vem do
+  // Rust, o pino é gravado e conferido nas entradas seguintes, a chave trocada
+  // (`PinChanged`) e o convite que aponta para outra chave (`InviteMismatch`)
+  // continuam derrubando a entrada, e o `InviteDisagrees` continua acendendo a
+  // faixa abaixo.
+  if (veredito.FirstContact || veredito.FirstContactVerified) return null;
+
   // O servidor é o mesmo de sempre, e quem discorda do pino é a impressão.
   // Ressalva, não queda. `InviteDisagrees` só nasce num alvo de escopo
   // público, onde o endereço é o mesmo em qualquer rede e o pino prova o
   // servidor (`TofuVerifier::decide`): «servidor de sempre» é verdade ali.
   if (veredito.InviteDisagrees) {
-    const comparacao =
-      `esperada: ${veredito.InviteDisagrees.expected}\n` +
-      `ofertada: ${veredito.InviteDisagrees.offered}\n`;
+    // Os dois códigos vão depois do texto para gente, para quem compara.
+    const recebido = `\ncódigo recebido: ${veredito.InviteDisagrees.offered}`;
     // **Da lista, não há link a acusar.** A lista guardava outra impressão
     // para este servidor (a de uma lista gravada pela 0.15.0, que guardava a
     // do link qualquer que fosse o veredito), e o `connect` grava a ofertada
@@ -377,21 +385,24 @@ function fraseDoVeredito(veredito, deOnde = null) {
     if (deOnde?.origem === "Lista") {
       if (deOnde.aListaGuardou) {
         return (
-          "A LISTA GUARDAVA OUTRA IMPRESSÃO PARA ESTE SERVIDOR.\n" +
-          comparacao +
-          "Você entrou no servidor de sempre, e a lista passou a guardar a impressão dele."
+          "A LISTA GUARDAVA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
+          "Você entrou no servidor de sempre, e a lista passou a guardar a identificação dele.\n" +
+          `código na lista: ${veredito.InviteDisagrees.expected}` +
+          recebido
         );
       }
       return (
-        "A LISTA GUARDA OUTRA IMPRESSÃO PARA ESTE SERVIDOR.\n" +
-        comparacao +
-        "Você entrou no servidor de sempre, mas a lista continua com a impressão antiga."
+        "A LISTA GUARDA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
+        "Você entrou no servidor de sempre, mas a lista continua com a identificação antiga.\n" +
+        `código na lista: ${veredito.InviteDisagrees.expected}` +
+        recebido
       );
     }
     return (
-      "O CONVITE NÃO CORRESPONDE A ESTE SERVIDOR.\n" +
-      comparacao +
-      "Você entrou no servidor de sempre. O link é que não leva a ele."
+      "O LINK NÃO CORRESPONDE A ESTE SERVIDOR.\n" +
+      "Você entrou no servidor de sempre. O link é que não leva a ele.\n" +
+      `código no link: ${veredito.InviteDisagrees.expected}` +
+      recebido
     );
   }
   return null;
@@ -2323,7 +2334,7 @@ function seloDoEnvio(mensagem) {
       elemento(
         "span",
         "envio-frase",
-        "o enlace caiu antes da resposta — pode ter sido gravada",
+        "a conexão caiu antes da resposta — pode ter sido gravada",
       ),
     );
   } else {

@@ -26,39 +26,18 @@
 //! O `PinStore` por `host:porta` (`crate::tofu`). Uma sala é achada pelo código,
 //! em qualquer endereço, e o pino dela é a chave, sob `@CÓDIGO` — ver
 //! [`chave_do_pino`].
+//!
+//! # A conta mora no `seele-sessao`
+//!
+//! A conferência em si é [`seele_sessao::confere_codigo::confere_apresentacao`],
+//! a mesma que o navegador chama (`seele_web::ligacao`). Aqui ficam o
+//! verificador com o pino lido por quem disca, o `verify_strict` do Ed25519
+//! que ela pede, e a chave do pino. O tipo da recusa e o tamanho da
+//! apresentação são os de lá, reexportados.
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use seele_proto::codigo::Codigo;
-
-/// Os bytes da apresentação de uma sala: a chave Ed25519 e a assinatura.
-pub const APRESENTACAO_DA_SALA_LEN: usize = 32 + 64;
-
-/// Por que quem atendeu não é a sala deste código.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum FalhaDoCodigo {
-    /// A apresentação não traz uma chave Ed25519 que assine este DTLS: não é
-    /// uma sala pessoal, ou é uma que não prova estar desta conexão.
-    #[error("quem atendeu não apresentou a chave de uma pessoa; esperado {esperado}")]
-    NaoEhChaveDePessoa {
-        /// O código que quem liga digitou.
-        esperado: Codigo,
-    },
-    /// A chave de quem atendeu tem outro código.
-    #[error("quem atendeu não é o dono deste código: esperado {esperado}, veio {veio}")]
-    CodigoNaoBate {
-        /// O código que quem liga digitou.
-        esperado: Codigo,
-        /// O código da chave que quem atendeu apresentou.
-        veio: Codigo,
-    },
-    /// O código bate, e a chave não é a que ficou pinada na primeira ligação.
-    /// São 75 bits contra 256: é alguém que achou uma chave com o mesmo código.
-    #[error("alguém tentou se passar pelo dono do código {codigo}")]
-    SePassouPor {
-        /// O código de quem se passou.
-        codigo: Codigo,
-    },
-}
+pub use seele_sessao::confere_codigo::{FalhaDoCodigo, APRESENTACAO_DA_SALA_LEN};
 
 /// A chave sob a qual o pino de um código mora no arquivo de pins.
 ///
@@ -100,43 +79,24 @@ impl ConfereCodigo {
         apresentacao: &[u8],
         impressao_dtls: &[u8; 32],
     ) -> Result<[u8; 32], FalhaDoCodigo> {
-        let nao_e = FalhaDoCodigo::NaoEhChaveDePessoa {
-            esperado: self.esperado,
-        };
-        if apresentacao.len() != APRESENTACAO_DA_SALA_LEN {
-            return Err(nao_e);
-        }
-        let (chave, assinatura) = apresentacao.split_at(32);
-        let chave: [u8; 32] = chave.try_into().map_err(|_| nao_e.clone())?;
-        let assinatura: [u8; 64] = assinatura.try_into().map_err(|_| nao_e.clone())?;
-        let verificadora = VerifyingKey::from_bytes(&chave).map_err(|_| nao_e.clone())?;
-        verificadora
-            .verify_strict(
-                &seele_proto::assinatura::apresentacao_da_sala(impressao_dtls),
-                &Signature::from_bytes(&assinatura),
-            )
-            .map_err(|_| nao_e)?;
-        self.confere_chave(chave)
+        seele_sessao::confere_codigo::confere_apresentacao(
+            self.esperado,
+            self.pino.as_deref(),
+            apresentacao,
+            impressao_dtls,
+            assinatura_confere,
+        )
     }
+}
 
-    /// O código e o pino contra uma chave já provada.
-    fn confere_chave(&self, chave: [u8; 32]) -> Result<[u8; 32], FalhaDoCodigo> {
-        let veio = Codigo::da_chave(&chave);
-        if veio != self.esperado {
-            return Err(FalhaDoCodigo::CodigoNaoBate {
-                esperado: self.esperado,
-                veio,
-            });
-        }
-        // Depois da primeira ligação completa, a conferência é a chave
-        // inteira, e não os 75 bits do código (ADR 0060, «Força»).
-        if let Some(pino) = &self.pino {
-            if *pino != seele_proto::transport::key_fingerprint(&chave) {
-                return Err(FalhaDoCodigo::SePassouPor { codigo: veio });
-            }
-        }
-        Ok(chave)
-    }
+/// O `verify_strict` do Ed25519 que a conta do `seele-sessao` pede: uma chave
+/// que não é ponto válido também não confere.
+fn assinatura_confere(chave: &[u8; 32], mensagem: &[u8], assinatura: &[u8; 64]) -> bool {
+    VerifyingKey::from_bytes(chave).is_ok_and(|verificadora| {
+        verificadora
+            .verify_strict(mensagem, &Signature::from_bytes(assinatura))
+            .is_ok()
+    })
 }
 
 #[cfg(test)]

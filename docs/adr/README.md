@@ -37,7 +37,7 @@ o ganho é de estética.
 | [0003](0003-certificados-tofu.md) | TOFU como padrão de certificado | aceito por default · emendado no navegador pelo `0057` | `01`, `08` — certificados |
 | [0004](0004-autenticacao-chave-publica.md) | Autenticação por chave pública Ed25519 | aceito por default | `08` — autenticação |
 | [0005](0005-porta-padrao.md) | Porta padrão 8383/UDP | **proposto** | `01` — porta |
-| [0006](0006-esquema-de-uri.md) | Esquema de URI `seele://` | aceito · emendado no navegador pelo `0057` | — (lacuna encontrada no design) |
+| [0006](0006-esquema-de-uri.md) | Esquema de URI `seele://` | aceito · emendado no navegador pelo `0057` · o link curto pelo `0069` | — (lacuna encontrada no design) |
 | [0007](0007-sem-dsp-externo-em-v1.md) | Sem DSP externo em v1 | aceito por default · emendado no navegador pelo `0057` | `03` — AEC, AGC, supressão |
 | [0008](0008-binding-opus.md) | `shiguredo_opus` como binding do codec | **aceito** | `03` — binding do codec |
 | [0009](0009-orcamento-de-latencia.md) | Orçamento de latência boca-a-ouvido | **aceito** | — (contradição `00` × `03`) |
@@ -97,7 +97,8 @@ o ganho é de estética.
 | [0065](0065-o-app-testa-os-comandos-com-dev-dependencies.md) | O app testa os comandos de verdade: dev-dependencies nominais, produção intacta | **aceito** | — (decisão do coordenador da 0.17; emenda o `0002`) |
 | [0066](0066-a-tela-fica-no-canal-confiavel-na-1-0.md) | Na 1.0 a tela fica no canal confiável, e o quadro continua indo à janela em base64 | **aceito por default** | — (medida de 10/11/2026; RTP fica como projeto próprio depois da 1.0) |
 | [0067](0067-o-video-vai-por-rtp-na-1-0.md) | Na 1.0 o vídeo da tela e da câmera vai por RTP, e a sala passa a carregar quadros | **aceito** | substitui o 0066 na parte do canal (medidas de 10/11/2026) |
-| [0068](0068-a-conversa-pessoal-e-a-sala-pessoal.md) | A conversa pessoal é a sala pessoal; a direta sai do app e fica na página, a dois | **aceito** | emenda o 0060 (a página liga pelo código); sobre o 0059 e o 0063 (decisão de 12/11/2026) |
+| [0068](0068-a-conversa-pessoal-e-a-sala-pessoal.md) | A conversa pessoal é a sala pessoal; a direta sai do app e fica na página, a dois | **aceito** · o repasse da impressão «só para sala» emendado pelo `0069` | emenda o 0060 (a página liga pelo código); sobre o 0059 e o 0063 (decisão de 12/11/2026) |
+| [0069](0069-o-codigo-de-um-servidor.md) | O código de um servidor, e o link curto que ele dá | **aceito** · emendado em 30/11/2026 (o convite curto `seele://CÓDIGO`) | emenda o 0006 (o link curto, sem endereço) e o 0068 (o ponto repassa a impressão para qualquer marca); sobre o 0060 e o 0063 |
 
 ## O que ainda não tem ADR
 

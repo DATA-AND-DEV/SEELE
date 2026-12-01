@@ -215,8 +215,12 @@
     } catch { /* o analisador de convite explica a entrada inválida abaixo */ }
     if (!texto) return;
     if (!identidade) return colar(PALAVRAS.desfechos["sem-identidade"]);
-    if (/^seele:/i.test(texto)) return colar(PALAVRAS.colado.doApp);
-    if (!texto.includes("://") && !texto.includes("#")) return colar(PALAVRAS.colado.soEndereco);
+    // O código de um servidor (ADR 0069), colado solto ou no convite curto
+    // `seele://CÓDIGO`, abre a entrada como um link: ele entra pelo navegador.
+    // Um `seele://` de um convite comum e um endereço sozinho, não.
+    const doCodigo = identidade.pareceCodigoDoServidor?.(texto) ?? false;
+    if (!doCodigo && /^seele:/i.test(texto)) return colar(PALAVRAS.colado.doApp);
+    if (!doCodigo && !texto.includes("://") && !texto.includes("#")) return colar(PALAVRAS.colado.soEndereco);
     entrarEm(await identidade.abrir(texto));
   }
 
@@ -234,11 +238,17 @@
     if (!lido) return inicio();
     const f = PALAVRAS.entrarEm;
     const estado = lido.estado;
-    const doEstado = PALAVRAS.estados[estado];
+    // O código do servidor que não abre (ADR 0069) diz a frase do motivo dele,
+    // e não só «incompleto».
+    const doCodigo = lido.motivo?.CodigoDoServidor;
+    const doEstado = doCodigo
+      ? { titulo: PALAVRAS.codigoDoServidor.titulo, corpo: fraseDoCodigoDoServidor(doCodigo) }
+      : PALAVRAS.estados[estado];
     const bloqueia = BLOQUEIAM.includes(estado);
     // Um desfecho que encerrou a tentativa (o convite gasto ou vencido, a
-    // recusa) não deixa ENTRAR de novo: o mesmo link não serve mais.
-    const encerrou = desfecho && !["apelido-tomado", "sem-rede", "espera-de-admissao", "pede-apelido", "preparacao-expirada", "armazenamento-indisponivel", "segredo-recusado"].includes(desfecho.erro);
+    // recusa) não deixa ENTRAR de novo: o mesmo link não serve mais. Uma
+    // recusa que passa (lotado, manutenção: `passa`, da identidade) deixa.
+    const encerrou = desfecho && !["apelido-tomado", "sem-rede", "espera-de-admissao", "pede-apelido", "preparacao-expirada", "armazenamento-indisponivel", "segredo-recusado"].includes(desfecho.erro) && !desfecho.passa;
 
     const avisoDoEstado = doEstado && aviso(
       [typeof doEstado.titulo === "function" ? doEstado.titulo(dia(lido.valeAte)) : doEstado.titulo, doEstado.corpo],
@@ -312,7 +322,7 @@
     const avisoDoDesfecho = !naPortaria && desfecho && desfecho.erro && aviso(fraseDoDesfecho(desfecho), {
       erro: !naPortaria,
       extra: (desfecho.erro === "recusado" && desfecho.razao !== AINDA_NAO_NO_NAVEGADOR && desfecho.razao
-        && h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? desfecho.razao }))
+        && h("p", { class: "cel-entrada-razao", text: MOTIVOS[desfecho.razao] ?? FRASES[desfecho.razao] ?? desfecho.razao }))
         || testeDeConexaoPara(desfecho),
     });
 

@@ -401,7 +401,7 @@ async function noComputador(navegador, servidor, motor, medida) {
   await campo.fill("outra coisa");
   await campo.press("Enter");
   await pagina.waitForFunction(() => /DE ANTES DA 1\.0/.test(document.getElementById("compor-modo-erro").textContent));
-  assert.doesNotMatch(await texto(pagina, "#compor-modo-erro"), /ALGO FALHOU|ServidorAntigo/);
+  assert.doesNotMatch(await texto(pagina, "#compor-modo-erro"), /ALGO DEU ERRADO|ServidorAntigo/);
   await pagina.evaluate(() => { mesa.falhar = null; });
 
   // A edição que sai: o comando, a marca «editada», e o rascunho de volta.
@@ -625,7 +625,7 @@ async function noComputador(navegador, servidor, motor, medida) {
   await pagina.keyboard.press("Escape");
   await pagina.evaluate(() => { mesa.falhar = { listar_banidos: "NotConnected" }; });
   await abrirBanidos();
-  await pagina.waitForFunction(() => document.getElementById("moderar-banidos-estado").textContent === "SEM CONEXÃO");
+  await pagina.waitForFunction(() => document.getElementById("moderar-banidos-estado").textContent === "VOCÊ NÃO ESTÁ CONECTADO AGORA.");
   await pagina.keyboard.press("Escape");
   await pagina.evaluate(() => { mesa.falhar = null; mesa.listaMuda = false; });
 

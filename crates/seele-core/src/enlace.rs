@@ -74,6 +74,19 @@ pub enum Esperada {
     /// O código de uma pessoa: quem atende tem de ser a sala dela (ADR 0060),
     /// conferida pelo [`crate::confere_codigo::ConfereCodigo`].
     Codigo(seele_proto::codigo::Codigo),
+    /// **O código de um servidor** (ADR 0069): a impressão do certificado que o
+    /// DTLS mostrou tem de começar pelos 95 bits do código
+    /// ([`seele_proto::codigo_do_servidor::CodigoDoServidor::confere_impressao`]),
+    /// e depois disso vale o TOFU de sempre, pela chave de pino do destino.
+    ///
+    /// É a esperada da **primeira** entrada por um link curto, em que não se
+    /// sabe a impressão inteira. A conferência é de 95 bits, e o pino que o
+    /// primeiro contato escreve fixa os 256: uma volta pelo mesmo código, com
+    /// a mesma chave de pino, que ache outro certificado com os mesmos 95 bits
+    /// é recusada como chave trocada. Depois da primeira entrada a casca
+    /// guarda a impressão inteira na lista de servidores, e a volta seguinte
+    /// confere [`Esperada::Certificado`], como um link completo conferiria.
+    CodigoDoServidor(seele_proto::codigo_do_servidor::CodigoDoServidor),
 }
 
 /// Onde ficar batendo, e com que credencial.
@@ -200,7 +213,9 @@ impl Destino {
     pub fn impressao_esperada(&self) -> Option<&str> {
         match &self.esperada {
             Some(Esperada::Certificado(impressao)) => Some(impressao),
-            Some(Esperada::Codigo(_)) | None => None,
+            // O código de um servidor diz 95 bits da impressão, e não ela
+            // inteira: quem a confere é `client::conferir_quem_atendeu`.
+            Some(Esperada::Codigo(_) | Esperada::CodigoDoServidor(_)) | None => None,
         }
     }
 
@@ -220,6 +235,10 @@ impl Destino {
                 crate::encontro::Marcas::do_servidor(impressao)
             }
             Some(Esperada::Codigo(codigo)) => Some(crate::encontro::Marcas::da_sala(codigo)),
+            // As mesmas de `Marcas::do_servidor` com a impressão inteira: o
+            // código as diz (ADR 0069), e o servidor guardado continua se
+            // registrando por elas.
+            Some(Esperada::CodigoDoServidor(codigo)) => Some(codigo.marcas()),
             None => None,
         }
     }
@@ -2054,11 +2073,85 @@ impl Enlace {
             pins,
             olhos.as_ref(),
             quarto,
+            false,
+        )
+        .await
+    }
+
+    /// **A entrada sem endereço nenhum, só pelo ponto** (ADR 0069): a do
+    /// código de um servidor.
+    ///
+    /// É o degrau 4 de um convite com bilhete, sem os endereços do convite: um
+    /// link curto equivale a um convite sem endereço cujo ponto é `ponto` (em
+    /// produção, o [`crate::encontro::PONTO_PADRAO`]) e cujas marcas saem do
+    /// que `modelo` espera ([`Destino::marcas`]). O `CHAMA` sai da ponta desta
+    /// sessão, o anfitrião fura e atende, e o `AQUI` dá o endereço e as dicas
+    /// de rede local, discados com o `U` do `CHAMA` ([`Lote::PelaChamada`]),
+    /// com a segunda chamada pelo IPv6 quando o IPv4 não abre. **Nenhum verbo
+    /// novo, e o fio não muda** (ADR 0058).
+    ///
+    /// `modelo` é o destino cujas regras os endereços do `AQUI` herdam — a
+    /// esperada, a chave de pino, o apelido, o segredo, o aceite —, e o
+    /// `servidor` dele **não é discado**: é um lugar vazio, que só existe para
+    /// o tipo. Cada endereço do `AQUI` confere dentro do TLS o que o modelo
+    /// espera (o código do servidor, ou a impressão inteira na volta).
+    ///
+    /// Depois do `AQUI`, o motor da sessão recebe um bilhete com o ponto e o
+    /// endereço que o anfitrião deu ([`crate::encontro::Chamada::bilhete_da_atendida`]),
+    /// para a volta da bateria interna chamar pelo mesmo ponto.
+    ///
+    /// # Errors
+    ///
+    /// Os do degrau 4 de um convite: [`ConnectError::NaoLocalizou`] com
+    /// [`crate::encontro::FalhaAoLocalizar::NinguemMora`] quando ninguém está
+    /// registrado com as marcas, com
+    /// [`crate::encontro::FalhaAoLocalizar::AnfitriaoCalado`] quando o ponto
+    /// achou o servidor e ele não respondeu, com
+    /// [`crate::encontro::FalhaAoLocalizar::PontoRecusou`] e
+    /// [`crate::encontro::FalhaAoLocalizar::PontoMudo`] pelo ponto, e com
+    /// [`crate::encontro::FalhaAoLocalizar::PontoNaoResolve`] quando o nome do
+    /// ponto não resolve no prazo. Sem marcas no modelo, [`ConnectError::Unreachable`].
+    /// Depois do `AQUI`, os de sempre da discagem e do aperto
+    /// ([`ConnectError::NatNaoAbriu`], [`ConnectError::InviteMismatch`]…).
+    pub(crate) async fn conectar_pelo_ponto(
+        modelo: Destino,
+        ponto: &str,
+        chave: SigningKey,
+        pins: Arc<dyn PinStore>,
+        olhos: mpsc::UnboundedSender<Andamento>,
+    ) -> Result<Self, ConnectError> {
+        let Some(marcas) = modelo.marcas() else {
+            return Err(ConnectError::Unreachable);
+        };
+        // Só resolve o ponto. **Nenhum pacote sai daqui.**
+        let Some(chamada) = crate::encontro::Chamada::preparar_no_ponto(ponto, marcas).await else {
+            return Err(ConnectError::NaoLocalizou(
+                crate::encontro::FalhaAoLocalizar::PontoNaoResolve,
+            ));
+        };
+        Self::tentar_entre(
+            vec![modelo],
+            Some(chamada),
+            None,
+            chave,
+            pins,
+            Some(&olhos),
+            None,
+            true,
         )
         .await
     }
 
     /// A corrida entre os caminhos: o direto, o do degrau 4, e o do quarto.
+    ///
+    /// Com `so_pela_chamada`, o primeiro destino é só o modelo do degrau 4, e
+    /// nada é discado direto ([`Enlace::conectar_pelo_ponto`]).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "os destinos, a chamada, o bilhete, a chave, os pins, quem observa, o quarto \
+                  e se a corrida é só pela chamada: tudo que a corrida leva, e uma função \
+                  privada chamada de dois lugares"
+    )]
     async fn tentar_entre(
         destinos: Vec<Destino>,
         chamada: Option<crate::encontro::Chamada>,
@@ -2067,6 +2160,7 @@ impl Enlace {
         pins: Arc<dyn PinStore>,
         olhos: Option<&mpsc::UnboundedSender<Andamento>>,
         quarto: Option<tokio::sync::oneshot::Receiver<DoQuarto>>,
+        so_pela_chamada: bool,
     ) -> Result<Self, ConnectError> {
         // **Uma ponta por tentativa de entrar** (R5): o socket desta sessão, de
         // onde saem a discagem e o `CHAMA`, e que só ela usa.
@@ -2084,6 +2178,9 @@ impl Enlace {
             })
             .collect();
         let alvo = todos.first().cloned();
+        // Só pela chamada, o único destino é o modelo, e o endereço dele não é
+        // de ninguém: nada a discar direto, e nenhum IPv6 do convite.
+        let todos = if so_pela_chamada { Vec::new() } else { todos };
         // Os IPv6 do anfitrião que o convite trouxe: servem à segunda chamada
         // do degrau 4.
         let do_convite_v6: Vec<Candidato> = todos
@@ -2255,7 +2352,7 @@ impl Enlace {
     async fn tentar_o_lote(
         ponta: crate::transporte::PontaDaSessao,
         lote: Lote,
-        bilhete: Option<seele_proto::uri::Bilhete>,
+        mut bilhete: Option<seele_proto::uri::Bilhete>,
         chave: SigningKey,
         pins: Arc<dyn PinStore>,
         olhos: Option<mpsc::UnboundedSender<Andamento>>,
@@ -2274,6 +2371,13 @@ impl Enlace {
                     .chamar(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
                     .await
                     .map_err(falha_da_chamada)?;
+                // Quem entrou sem bilhete (o código de um servidor, ADR 0069)
+                // passa a ter um agora: o ponto desta chamada e o endereço que
+                // o anfitrião deu, para a volta da bateria. Um convite com
+                // bilhete continua com o dele.
+                if bilhete.is_none() {
+                    bilhete = chamada.bilhete_da_atendida(&atendida);
+                }
                 (
                     destinos_da_chamada(&modelo, &atendida),
                     Some(PeloChama {
@@ -7952,6 +8056,15 @@ fn conferir(
         (Some(Esperada::Codigo(_)), Verdict::FirstContact { fingerprint }) => {
             Verdict::FirstContactVerified { fingerprint }
         }
+        // **O código de um servidor conferiu dentro do TLS** (ADR 0069): a
+        // impressão começa pelos 95 bits do código, que a pessoa recebeu de
+        // quem hospeda. É um primeiro contato conferido, e não cego, e é por
+        // isso que a casca guarda a impressão inteira na lista
+        // (`seele_ffi::impressao_a_guardar`), para a volta seguinte conferir os
+        // 256 bits.
+        (Some(Esperada::CodigoDoServidor(_)), Verdict::FirstContact { fingerprint }) => {
+            Verdict::FirstContactVerified { fingerprint }
+        }
         (_, veredito) => veredito,
     };
 
@@ -8566,7 +8679,8 @@ impl FalhaAMostrar {
 fn bateria_de(destino: &Destino) -> Battery {
     match destino.esperada {
         Some(Esperada::Codigo(_)) => Battery::da_ligacao(),
-        Some(Esperada::Certificado(_)) | None => Battery::new(),
+        // Um servidor achado pelo código é um servidor: os cinco minutos.
+        Some(Esperada::Certificado(_) | Esperada::CodigoDoServidor(_)) | None => Battery::new(),
     }
 }
 

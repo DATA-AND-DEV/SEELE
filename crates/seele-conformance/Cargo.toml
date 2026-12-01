@@ -38,7 +38,7 @@ seele-core = { path = "../seele-core", features = ["recusar-encontro-de-producao
 seele-server = { path = "../seele-server", features = ["recusar-encontro-de-producao"] }
 # Com o retrato sem rede (`sem_rede::retratos`), para a conformidade dos dois
 # produtores de retrato: o desktop e o navegador, com as mesmas mensagens.
-seele-ffi = { path = "../seele-ffi", features = ["conformidade"] }
+seele-ffi = { path = "../seele-ffi", features = ["conformidade", "costura-de-teste"] }
 # O outro produtor: a sessão do navegador (`seele_web::sessao`), no nativo.
 seele-web = { path = "../seele-web" }
 # O ponto de encontro, para o teste do quarto: ele precisa das duas pontas — um

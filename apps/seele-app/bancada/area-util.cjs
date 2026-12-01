@@ -106,11 +106,16 @@ const TELAS = [
         { id: "lia/mesa", version: "1.2.0", hash: "h1a2b3c4d5e6", repo: "https://github.com/lia/mesa", api: 6 },
         { id: "lia/dados", version: "0.4.1", hash: "h2f6e5d4c3b2", repo: null, api: 7 },
         { id: "lia/estilo-do-servidor-com-um-nome-bem-longo", version: "3.0.0", hash: "h3a4b5c6d7e8", repo: "https://github.com/lia/estilo", api: 7 }], "c1", null)` } },
-  // Os avisos do pé da sessão no celular: o primeiro contato, uma falha de áudio e a identidade juntos (a captura do PWA no simulador: ~40% da altura).
+  // Os avisos do pé da sessão no celular: o veredito, uma falha de áudio e a identidade juntos (a captura do PWA no simulador: ~40% da altura).
+  // O veredito é o do link que não corresponde ao servidor (`InviteDisagrees`), com dois códigos: o primeiro contato não acende mais a faixa
+  // (decisão do dono de 30/11/2026, «tira a mensagem de primeiro contato»), e este é o veredito que ainda acende, com mais texto que ele.
+  // **É um estado montado para medir a faixa, e não um que o celular alcança hoje**: a ponte da página só devolve `Known` ou
+  // `FirstContactVerified` (`abrirASessaoPelaPonte`, em `ponte-web.js`), e então, no celular, a faixa de veredito hoje não acende. A medida
+  // fica para o dia em que a página conferir pelo pino e puder discordar dele.
   { tela: "celular-avisos", raiz: "#tela-sessao", barra: null, caixa: "#tela-sessao", so_celular: true,
     cenaPropria: {
       nome: "celular-avisos", casca: "celular", sessao: true,
-      passos: `mostrarVeredito({ FirstContactVerified: { fingerprint: "0a7311e23a170100f10f39a54da69431b106146a008868bb3674c8150fce5c87" } });
+      passos: `mostrarVeredito({ InviteDisagrees: { expected: "0a7311e23a170100f10f39a54da69431b106146a008868bb3674c8150fce5c87", offered: "9f2c8a1140de77b31c05e6f92a84db309f2c8a1140de77b31c05e6f92a84db30" } });
         document.getElementById("aviso-audio").hidden = false;
         document.getElementById("aviso-audio-texto").textContent = "Microfone bloqueado. Revise a permissão.";
         const p = document.getElementById("cel-aviso-persistencia");

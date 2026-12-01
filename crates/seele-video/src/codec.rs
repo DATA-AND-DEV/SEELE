@@ -54,7 +54,9 @@ pub const PISO_DE_QUADROS: u32 = 5;
 /// A lista de tetos que a interface vai oferecer continua **em aberto**: o §5
 /// fecha as resoluções e os quadros e diz, com todas as letras, que fixar as
 /// bandas exige medir quanto o caminho aguenta — a pergunta 2 do §8.
-pub const TETO_DA_PROVA_BPS: u32 = 1_200_000;
+///
+/// O número mora em `seele_proto::degraus`, onde o navegador também o lê.
+pub const TETO_DA_PROVA_BPS: u32 = seele_proto::degraus::TETO_DA_PROVA_BPS;
 
 /// As três resoluções que o §5 fechou, depois de `spikes/tela-no-codec` medir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,23 +84,38 @@ impl Resolucao {
     /// mantém fora tudo acima de 1080p, e a medida não mudou isso.
     pub const TODAS: [Self; 3] = [Self::P540, Self::P720, Self::P1080];
 
+    /// O degrau em (largura, altura), lido da tabela que o navegador também lê
+    /// (`seele_proto::degraus::DEGRAUS`), na mesma ordem de [`Self::TODAS`].
+    const fn medidas(self) -> (u32, u32) {
+        let [p540, p720, p1080] = seele_proto::degraus::DEGRAUS;
+        match self {
+            Self::P540 => p540,
+            Self::P720 => p720,
+            Self::P1080 => p1080,
+        }
+    }
+
     /// Largura em pixels.
     #[must_use]
     pub const fn largura(self) -> usize {
-        match self {
-            Self::P540 => 960,
-            Self::P720 => 1280,
-            Self::P1080 => 1920,
-        }
+        self.medidas().0 as usize
     }
 
     /// Altura em pixels.
     #[must_use]
     pub const fn altura(self) -> usize {
-        match self {
-            Self::P540 => 540,
-            Self::P720 => 720,
-            Self::P1080 => 1080,
+        self.medidas().1 as usize
+    }
+
+    /// O degrau que uma altura máxima escolhida dá: **para baixo, sempre**, e
+    /// nunca abaixo do piso (`seele_proto::degraus::indice_do_degrau`, a mesma
+    /// regra do navegador).
+    #[must_use]
+    pub fn ate(altura_maxima: u32) -> Self {
+        match seele_proto::degraus::indice_do_degrau(altura_maxima) {
+            0 => Self::P540,
+            1 => Self::P720,
+            _ => Self::P1080,
         }
     }
 }
@@ -142,24 +159,16 @@ pub fn medidas_para(
     fonte_largura: usize,
     fonte_altura: usize,
 ) -> (usize, usize) {
+    // A conta mora em `seele_proto::degraus`, onde o navegador também a lê.
     // Uma fonte sem lado não tem proporção: fica o degrau, que é o que a lista
     // do §5 promete e o que todo teste deste crate espera.
-    if fonte_largura == 0 || fonte_altura == 0 {
-        return (degrau.largura(), degrau.altura());
-    }
-    let area = (degrau.largura() * degrau.altura()) as f64;
-    let proporcao = fonte_largura as f64 / fonte_altura as f64;
-    // `área = l × a` e `l = proporção × a`, então `a = raiz(área / proporção)`.
-    let altura = (area / proporcao).sqrt();
-    let largura = altura * proporcao;
-    // O protocolo limita cada lado a 1920, inclusive em retrato/ultrawide.
-    let escala = (degrau_maximo_lado() as f64 / largura.max(altura)).min(1.0);
-    let (largura, altura) = (largura * escala, altura * escala);
-    // Para baixo e para par: arredondar para cima poria o quadro acima do
-    // orçamento de pixels que o degrau nomeia, e é esse orçamento que a régua
-    // de `seele_core::tela` usa para decidir a cadência.
-    let par = |v: f64| ((v as usize) / 2 * 2).max(2);
-    (par(largura), par(altura))
+    let lado = |valor: usize| u32::try_from(valor).unwrap_or(u32::MAX);
+    let (largura, altura) = seele_proto::degraus::medidas_para(
+        (lado(degrau.largura()), lado(degrau.altura())),
+        lado(fonte_largura),
+        lado(fonte_altura),
+    );
+    (largura as usize, altura as usize)
 }
 
 const fn degrau_maximo_lado() -> usize {
@@ -213,14 +222,28 @@ impl Cadencia {
     /// As quatro, da menor para a maior.
     pub const TODAS: [Self; 4] = [Self::Q8, Self::Q15, Self::Q30, Self::Q60];
 
-    /// Quadros por segundo.
+    /// Quadros por segundo, lidos da tabela que o navegador também lê
+    /// (`seele_proto::degraus::CADENCIAS`), na mesma ordem de [`Self::TODAS`].
     #[must_use]
     pub const fn hz(self) -> u32 {
+        let [q8, q15, q30, q60] = seele_proto::degraus::CADENCIAS;
         match self {
-            Self::Q8 => 8,
-            Self::Q15 => 15,
-            Self::Q30 => 30,
-            Self::Q60 => 60,
+            Self::Q8 => q8,
+            Self::Q15 => q15,
+            Self::Q30 => q30,
+            Self::Q60 => q60,
+        }
+    }
+
+    /// A cadência que um máximo de quadros escolhido dá, com a regra de
+    /// [`Resolucao::ate`] (`seele_proto::degraus::indice_da_cadencia`).
+    #[must_use]
+    pub fn ate(quadros_maximos: u32) -> Self {
+        match seele_proto::degraus::indice_da_cadencia(quadros_maximos) {
+            0 => Self::Q8,
+            1 => Self::Q15,
+            2 => Self::Q30,
+            _ => Self::Q60,
         }
     }
 }

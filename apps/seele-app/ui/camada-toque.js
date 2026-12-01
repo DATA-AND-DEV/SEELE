@@ -158,17 +158,6 @@ async function esperarOConectarEmVoo() {
   }
 }
 
-/** Senta na sala de voz da ligação: a sala tem uma só. */
-async function sentarNaSalaDaLigacao() {
-  try {
-    const quadro = await invoke("snapshot");
-    const sala = quadro?.voice_rooms?.[0];
-    if (sala) await invoke("enter_voice_room", { voiceRoom: sala.id, senha: null });
-  } catch (falha) {
-    console.warn("sentar na sala da ligação:", falha);
-  }
-}
-
 /** A falha dupla: ninguém fica sozinho na sala. */
 async function encerrarALigacao() {
   try {
@@ -184,8 +173,17 @@ async function encerrarALigacao() {
  * Entra na sala depois de atender (spec, «Atender, nesta ordem», 3): espera um
  * `conectar` em voo, leva à entrada **sem ejetar** nenhuma sessão (desde a
  * 0.17 as sessões somam), entra na sala
- * pelo `conectar` de sempre (o Rust confere a sala pelo código desta máquina) e
- * senta na sala de voz. Quem responde se entrou é o `onde_estou`, e não a tela.
+ * pelo `conectar` de sempre (o Rust confere a sala pelo código desta máquina).
+ * Quem responde se entrou é o `onde_estou`, e não a tela.
+ *
+ * **E senta na sala de voz sem mais nenhum clique** (pedido do dono: atendeu,
+ * está na chamada). O ATENDER arma o pedido (`armarAEntradaSozinha`), a
+ * entrada o faz ao terminar (`inserirPlug` → `marcarAEntradaSozinha`), e quem
+ * senta é a vista pessoal: ela espera a
+ * sessão estar na tela, entra, e só então abre a grade; se a entrada falhar, o
+ * painel de fora diz por quê, com o ENTRAR NA SALA. Antes, um `enter_voice_room`
+ * daqui corria contra a abertura da vista, que desenhava o painel de fora antes
+ * de ele terminar, e a falha dele sumia num aviso do console.
  */
 async function entrarNaSalaAoAtender(alvo, tentativa) {
   atendendo = true;
@@ -197,13 +195,16 @@ async function entrarNaSalaAoAtender(alvo, tentativa) {
     // `conectar` de sempre abre a da ligação; se ele falhar, a frase aparece
     // na entrada, e as outras sessões continuam na lista.
     if (!$("tela-sessao").hidden) irParaAEntradaSemSair();
+    // O ATENDER arma a entrada sozinha na sala (`armarAEntradaSozinha`): a
+    // sessão que abrir neste alvo pede a sala ao terminar de entrar.
+    const armada = typeof armarAEntradaSozinha === "function" ? armarAEntradaSozinha(alvo) : null;
     await conectar(alvo);
     const onde = await invoke("onde_estou").catch(() => null);
     if (onde === "Pessoal") {
       atendimentoFalho = null;
-      await sentarNaSalaDaLigacao();
       return;
     }
+    if (armada) desarmarAEntradaSozinha(armada);
     if (tentativa < 2) {
       atendimentoFalho = { alvo, tentativa };
       return;

@@ -64,6 +64,17 @@ pub fn ponto_de_quem_liga() -> Option<String> {
     encontro::ponto_escolhido(std::env::var(VARIAVEL).ok().as_deref(), Some(PONTO_PADRAO))
 }
 
+/// O ponto de quem entra pelo **código de um servidor** (ADR 0069), dado o
+/// valor de [`VARIAVEL`] (`None` sem ela): **sempre o [`PONTO_PADRAO`]**, que é
+/// onde quem hospeda se registrou para ter link curto, e `None` quando a
+/// variável desliga o ponto. Um texto que troca o ponto não troca este: ele não
+/// muda onde quem hospeda se registrou. A leitura é a de
+/// `seele_proto::encontro::ponto_escolhido`, a única.
+#[must_use]
+pub fn ponto_do_codigo_do_servidor_com(variavel: Option<&str>) -> Option<String> {
+    encontro::ponto_escolhido(variavel, Some(PONTO_PADRAO)).map(|_| PONTO_PADRAO.to_owned())
+}
+
 // A feature do guarda nunca entra num build otimizado: com ela, perguntar ao
 // ponto padrão entra em pânico, e é o que o produto faz ao ligar por código.
 // Ver o gêmeo dela no `seele-server`.
@@ -239,6 +250,51 @@ impl Chamada {
             ponto_escrito: bilhete.ponto.clone(),
             marcas,
         })
+    }
+
+    /// Resolve o ponto de uma entrada **sem bilhete nenhum**: a do código de
+    /// um servidor (ADR 0069), que não carrega endereço nem escuta, só as
+    /// marcas. **Não manda nada.**
+    ///
+    /// O ponto é o texto que quem chama escolheu (em produção, o
+    /// [`PONTO_PADRAO`]), resolvido como a pergunta ao quarto o resolve
+    /// ([`resolver_ponto`]): IPv4 primeiro, que é a família de quase todo
+    /// anfitrião. Sem o aviso de um bilhete não há família a seguir, e o
+    /// `escolher_ponto` da batida não se aplica. `None` quando o nome não
+    /// resolve no prazo.
+    pub(crate) async fn preparar_no_ponto(ponto: &str, marcas: Marcas) -> Option<Self> {
+        let achados = tokio::time::timeout(PRAZO, resolver_ponto(ponto))
+            .await
+            .ok()?;
+        let resolvido = *achados.first()?;
+        Some(Self {
+            ponto: resolvido,
+            ponto_escrito: ponto.to_owned(),
+            marcas,
+        })
+    }
+
+    /// O bilhete de uma entrada que começou sem nenhum (ADR 0069), depois do
+    /// `AQUI`: o ponto desta chamada, e como aviso o endereço que o anfitrião
+    /// deu, como a ligação pelo código de uma pessoa monta o dela
+    /// (`chegada::candidatos_da_sala`).
+    ///
+    /// É ele que vai ao motor da sessão, para a volta da bateria interna
+    /// chamar pelo mesmo ponto quando o endereço que atendeu emudecer
+    /// (`enlace::voltar`). O aviso não é lido desde a 0.17; serve à família do
+    /// ponto, que fica a do anfitrião. `None` só se o texto do ponto não couber
+    /// num bilhete, e o log diz.
+    pub(crate) fn bilhete_da_atendida(&self, atendida: &Atendida) -> Option<Bilhete> {
+        Bilhete::novo(self.ponto_escrito.clone(), atendida.endereco.to_string())
+            .inspect_err(|erro| {
+                tracing::info!(
+                    ?erro,
+                    ponto = %self.ponto_escrito,
+                    "o ponto desta chamada não coube num bilhete: a volta da bateria não \
+                     chama pelo ponto"
+                );
+            })
+            .ok()
     }
 
     /// Onde o `CHAMA` vai, para o log de quem chama.

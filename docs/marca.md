@@ -100,7 +100,27 @@ que paga o traço mais grosso, não o tamanho do nó.
 
 É a forma de favicon e a da bandeja do sistema. **Mínimo: 16 px.**
 
-### Ícone de app
+### Ícone de app: o mascote (desde a 1.2)
+
+`design/mascote/mascote.svg`, gerado por `design/mascote/gerar-icones.py`
+
+O ícone do aplicativo, do instalador e da página instalada é o **mascote**: o
+`SimboloMascote` do site, pixel art numa grade de 32, conferido a 16, 32 e 180
+px. Por ser pixel art, ele escala por múltiplos inteiros sempre que o tamanho
+deixa (a 32 px é a arte pixel a pixel) e, nos outros, por média de área, nunca
+por um filtro que borre a grade.
+
+| Onde | Arquivo | Enquadramento |
+| --- | --- | --- |
+| macOS | `icons/icon.icns` | placa negra em superelipse (824 em 1024), mascote a 20x |
+| Windows e Linux | `icons/icon.ico`, PNGs | mascote sozinho, fundo transparente, quadro inteiro |
+| Instalador do Windows | `marca-instalador.bmp` | mascote sobre o painel `#0A0806`, 24 bits |
+| Página e celular | `ui/icone-{180,192,512}.png` | placa negra opaca (o iOS pinta transparência de preto) |
+
+O mascote é ícone, não marca: o símbolo, a assinatura, o favicon do app e as
+regras abaixo continuam valendo para tudo o que não é ícone de aplicativo.
+
+### Ícone do símbolo (o ícone de app até a 1.1)
 
 `design/marca/icone-app-128.svg` e `-16`
 
@@ -273,7 +293,8 @@ marca não deveria ser editável num editor de texto.
 
 ```sh
 python3 design/marca/gerar-wordmark.py   # as formas com letra
-python3 design/marca/gerar-icones.py     # os ícones, e as cópias para ui/
+python3 design/mascote/gerar-icones.py   # os ícones do app (o mascote)
+python3 design/marca/gerar-icones.py            # as cópias para ui/ e a cartela
 ```
 
 O primeiro lê `design/marca/simbolo.svg` e a fonte embarcada em

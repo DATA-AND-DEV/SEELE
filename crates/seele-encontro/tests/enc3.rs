@@ -547,16 +547,73 @@ fn uma_sala_que_nao_diz_a_impressao_continua_achada_com_a_linha_de_sempre() {
     );
 }
 
-/// **Um servidor guardado nunca ganha o terceiro campo**, mesmo que diga uma
-/// impressão no `ATENDE`: uma página de antes da 1.0 só chama servidores
-/// guardados, e ela não lê um `AQUI` com um campo a mais.
+/// **O servidor guardado também ganha o terceiro campo** (ADR 0069): quem
+/// entra só com o código dele não tem o `fp=`, e recebe do ponto a impressão
+/// que o servidor disse no `ATENDE`, para conferir contra o código. Até o ADR
+/// 0069 este teste afirmava o contrário («nunca leva o terceiro campo»).
 #[test]
-fn o_sinal_de_um_servidor_guardado_nunca_leva_o_terceiro_campo() {
+fn o_sinal_de_um_servidor_guardado_leva_a_impressao_que_ele_disse() {
     let (ponto, quarto) = ponto_no_ar();
     let sinal = sinal_no_ar(quarto);
     let (escuta, servidor, marcas) = anfitriao(ponto);
     let do_servidor = servidor.local_addr().unwrap();
-    let atendente = atender_o_chamado(escuta, do_servidor, ponto, Some(DTLS_DA_SALA));
+    let impressao = seele_proto::codigo_do_servidor::impressao_de_hex(FP).unwrap();
+    let atendente = atender_o_chamado(escuta, do_servidor, ponto, Some(impressao));
+
+    let corpo = pedido_do_sinal(&um_chama(&marcas, vec!["127.0.0.1:51000".parse().unwrap()]));
+    let (_, resposta) = post(sinal, &corpo, &seele_encontro::sinal::origem_do_produto());
+    atendente.join().unwrap();
+    assert_eq!(
+        ler_resposta_do_sinal(&resposta),
+        Some(RespostaDoSinal::Aqui {
+            endereco: do_servidor,
+            dicas: Vec::new(),
+            impressao: Some(impressao),
+        }),
+        "o ponto não repassou a impressão de um servidor guardado: {resposta}"
+    );
+}
+
+/// **E o ponto não confere a impressão: repassa a que foi dita.** Quem ocupa
+/// as marcas de um servidor pode dizer a impressão que quiser, e quem pega é
+/// a conferência de quem liga, contra o código (ADR 0069). O ponto não decide
+/// em quem se confia, e um ponto que «corrigisse» a impressão estaria
+/// decidindo.
+#[test]
+fn o_ponto_repassa_a_impressao_dita_sem_conferir_nada() {
+    let (ponto, quarto) = ponto_no_ar();
+    let sinal = sinal_no_ar(quarto);
+    let (escuta, servidor, marcas) = anfitriao(ponto);
+    let do_servidor = servidor.local_addr().unwrap();
+    let atendente = atender_o_chamado(escuta, do_servidor, ponto, Some([0x5A; 32]));
+
+    let corpo = pedido_do_sinal(&um_chama(&marcas, vec!["127.0.0.1:51000".parse().unwrap()]));
+    let (_, resposta) = post(sinal, &corpo, &seele_encontro::sinal::origem_do_produto());
+    atendente.join().unwrap();
+    let Some(RespostaDoSinal::Aqui {
+        impressao: Some(dita),
+        ..
+    }) = ler_resposta_do_sinal(&resposta)
+    else {
+        panic!("sem a impressão dita: {resposta}");
+    };
+    assert_eq!(dita, [0x5A; 32]);
+    let codigo = seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(FP).unwrap();
+    assert!(
+        !codigo.confere_impressao(&dita),
+        "a impressão de quem ocupou as marcas passou na conferência do código"
+    );
+}
+
+/// **Um servidor guardado que não diz a impressão** (o de antes do ADR 0069)
+/// continua sendo achado, com a linha de dois campos de sempre.
+#[test]
+fn um_servidor_guardado_que_nao_diz_a_impressao_continua_com_a_linha_de_sempre() {
+    let (ponto, quarto) = ponto_no_ar();
+    let sinal = sinal_no_ar(quarto);
+    let (escuta, servidor, marcas) = anfitriao(ponto);
+    let do_servidor = servidor.local_addr().unwrap();
+    let atendente = atender_o_chamado(escuta, do_servidor, ponto, None);
 
     let corpo = pedido_do_sinal(&um_chama(&marcas, vec!["127.0.0.1:51000".parse().unwrap()]));
     let (_, resposta) = post(sinal, &corpo, &seele_encontro::sinal::origem_do_produto());
@@ -564,7 +621,34 @@ fn o_sinal_de_um_servidor_guardado_nunca_leva_o_terceiro_campo() {
     assert_eq!(
         resposta,
         format!("SEELE-SINAL/1 AQUI {do_servidor} -"),
-        "um servidor guardado ganhou um campo que uma página antiga não lê"
+        "a linha do sinal para um servidor que não diz a impressão mudou"
+    );
+}
+
+/// **O `AQUI` do ENC/3 de um servidor guardado não muda**, diga ele a
+/// impressão ou não: o fio UDP não ganhou campo.
+#[test]
+fn o_aqui_do_enc3_de_um_servidor_guardado_e_o_de_sempre_com_a_impressao_no_atende() {
+    let (ponto, _) = ponto_no_ar();
+    let (escuta, servidor, marcas) = anfitriao(ponto);
+    let do_servidor = servidor.local_addr().unwrap();
+    let impressao = seele_proto::codigo_do_servidor::impressao_de_hex(FP).unwrap();
+    let atendente = atender_o_chamado(escuta, do_servidor, ponto, Some(impressao));
+
+    let quem_liga = socket();
+    quem_liga
+        .send_to(&chama(&um_chama(&marcas, Vec::new())), ponto)
+        .unwrap();
+    let datagrama = ouvir(&quem_liga);
+    atendente.join().unwrap();
+    assert_eq!(
+        datagrama,
+        seele_proto::encontro::resposta3(&Resposta3::Aqui {
+            marca: marcas.servidor().clone(),
+            endereco: do_servidor,
+            dicas: Vec::new(),
+        }),
+        "o AQUI que o app recebe por UDP mudou de bytes"
     );
 }
 

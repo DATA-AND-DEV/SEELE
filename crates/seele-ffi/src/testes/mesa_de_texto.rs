@@ -186,6 +186,25 @@ fn a_edicao_recusa_aqui_o_que_nao_pode_sair() {
     assert!(fila.try_recv().is_err());
 }
 
+/// **A diferença que ficou** (pacote 5): responder ao zero com o corpo em
+/// branco é `UnknownMessage` aqui, e a chave vazia na página — o app olha o
+/// zero antes de aparar. Preservada, e não igualada: ver
+/// `seele_core::comandos::texto::enviar`. Nenhuma pendente nasce, e nada vai
+/// à fila.
+#[test]
+fn responder_ao_zero_em_branco_e_unknown_message_no_app() {
+    let (conexao, mut fila) = conexao(13);
+    assert_eq!(
+        conexao.send_reply(1, "   ".into(), 0),
+        Err(ConnectionError::UnknownMessage)
+    );
+    assert!(conexao.messages().is_empty());
+    assert!(fila.try_recv().is_err());
+    // Sem resposta, o corpo em branco é a chave vazia, como sempre.
+    assert_eq!(conexao.send_message(1, "   ".into()), Ok(String::new()));
+    assert!(fila.try_recv().is_err());
+}
+
 /// **Responder**: a pendente já nasce com o `replies_to`, o comando o
 /// leva, tentar de novo o mantém, e a confirmada o traz do servidor. O
 /// `send_message` de sempre continua sem resposta.

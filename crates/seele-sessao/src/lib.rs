@@ -21,6 +21,18 @@
 //! mesmo motivo, e o `seele-core` a reexporta também: o `Room` e o motor do
 //! enlace a chamam, e uma regra só não tem como discordar de si mesma
 //! (pendência 61, lote P61 da F5).
+//!
+//! E a conferência de quem atendeu uma ligação pelo código (`confere_codigo`,
+//! ADR 0068), que o desktop e o navegador faziam cada um com uma cópia da
+//! conta: os dois chamam a mesma função, com o Ed25519 deles. E o que um
+//! texto colado é (`entrada`), que a página relia em JavaScript, e os prazos
+//! que a página copiava à mão (`prazos`). E a recusa de uma entrada como a
+//! casca a lê (`recusa`), que a FFI traduzia por uma regra e a página montava
+//! à mão num JSON igual. E o aperto de mão de quem entra (`aperto`): o que
+//! cada quadro do servidor quer dizer em cada ponto, que o desktop e a página
+//! decidiam cada um com a sua cópia da ordem. E os comandos da sessão
+//! (`comandos`): o que cada pedido da casca confere, engole ou recusa antes de
+//! sair, e qual mensagem sai, que a FFI e a página escreviam cada uma de novo.
 
 #![cfg_attr(
     test,
@@ -29,12 +41,17 @@
 
 use seele_proto::ids::{PersonId, SessionId, Ssrc};
 
+pub mod aperto;
 pub mod assento;
 pub mod base64;
 pub mod battery;
 pub mod cargos;
 pub mod catalogo;
+pub mod comandos;
+pub mod confere_codigo;
 pub mod despedida;
+pub mod dobra;
+pub mod entrada;
 pub mod escolhidos;
 pub mod mencao;
 #[cfg(feature = "reducao")]
@@ -42,7 +59,9 @@ pub mod midia_de_mod;
 pub mod mods;
 pub mod nome_do_anexo;
 pub mod perfil;
+pub mod prazos;
 pub mod preview;
+pub mod recusa;
 #[cfg(feature = "reducao")]
 pub mod reducao;
 pub mod retrato;
@@ -53,7 +72,7 @@ pub mod transferencia;
 pub mod volta;
 
 /// Everything the server told us on the way in.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SessionInfo {
     /// Session identifier.
     pub id: SessionId,

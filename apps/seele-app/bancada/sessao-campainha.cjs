@@ -10,12 +10,14 @@ const assert = require('node:assert/strict');
 let fonte = fs.readFileSync(path.join(__dirname, '../ui/sessao-web.js'), 'utf8');
 if (process.argv.includes('--reverter-prazo')) fonte = fonte.replace(
   'await prazo.esperar(Promise.race([sessao.aperto, desistiu]));',
-  'await comPrazo(Promise.race([sessao.aperto, desistiu]), PRAZO_DO_APERTO_MS, "HandshakeTimeout");');
+  'await comPrazo(Promise.race([sessao.aperto, desistiu]), ligacao.prazos().prazo_do_aperto_ms, "HandshakeTimeout");');
 if (process.argv.includes('--reverter-apresentacao')) {
   const antes = fonte;
   fonte = fonte.replace('quemAtendeu = conferirQuemAtendeuPeloCodigo(ligacao, wt, alvo);', 'quemAtendeu = null;');
   assert.notEqual(fonte, antes, 'a reversão não achou a conferência da apresentação');
 }
+/** Os de `seele-sessao/src/prazos.rs`. */
+const PRAZOS = { prazo_do_aperto_ms: 10_000, espera_da_recusa_ms: 1_000, folga_do_toque_ms: 5_000, volta_da_medida_ms: 250 };
 const drenar = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 async function caso(tipo) {
   let agora = 0, id = 0, fechar = 0, liberar = 0, ler;
@@ -33,7 +35,9 @@ async function caso(tipo) {
   }
   const pendente = { getReader: () => ({ read: () => new Promise(() => {}) }) };
   let passos = [];
-  const ligacao = { semente() {}, abrir() {}, bateriaNova() {}, fechar() { liberar++; },
+  // Os prazos vêm do `.wasm` desde 7af89c2f (`seele-sessao/src/prazos.rs`): o
+  // duble dá os de produção, e o relógio virtual os percorre.
+  const ligacao = { semente() {}, abrir() {}, bateriaNova() {}, fechar() { liberar++; }, prazos: () => PRAZOS,
     paraOFio: () => new Uint8Array(), chegou: () => passos, controleAcabou: () => [] };
   const wt = { ready: Promise.resolve(), closed: new Promise(() => {}), close() { fechar++; },
     controle: () => ({ writable: { getWriter: () => ({ write: async () => {}, close: async () => {} }) },
@@ -89,7 +93,7 @@ async function pelo_codigo(tipo) {
   let id = 0, fechar = 0, liberar = 0, ler, apresentou = false;
   const pendente = { getReader: () => ({ read: () => new Promise(() => {}) }) };
   const ligacao = {
-    semente() {}, bateriaNova() {}, fechar() { liberar++; },
+    semente() {}, bateriaNova() {}, fechar() { liberar++; }, prazos: () => PRAZOS,
     abrir(pedido) { pedidos.push(pedido); return null; },
     // O `.wasm` de verdade só põe o `Hello` na fila depois da apresentação.
     paraOFio: () => (apresentou ? new Uint8Array([7]) : new Uint8Array()),

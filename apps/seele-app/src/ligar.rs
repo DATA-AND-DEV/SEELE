@@ -38,6 +38,30 @@ pub(crate) enum EntradaColada {
     CodigoComErro,
     /// O código desta máquina: «ESSE É O SEU CÓDIGO».
     SeuCodigo,
+    /// **O código de um servidor** (ADR 0069): o link curto
+    /// `https://<origem>/#CÓDIGO…` ou o código digitado solto.
+    ///
+    /// A tela segue como num convite: `alvo` vai ao `connect` como `server`,
+    /// e `token` como `join_secret`. A senha nunca vem no link (ADR 0006).
+    CodigoDoServidor {
+        /// O código, como a tela o mostra: `XXXXX-XXXXX-XXXXX-XXXXX`.
+        codigo: String,
+        /// O alvo canônico de quem entra, `#CÓDIGO`
+        /// (`seele_ffi::alvo_do_codigo_do_servidor`): ele se basta sozinho, e é
+        /// a chave do servidor na lista de servidores.
+        alvo: String,
+        /// O convite de uso único (`convite=`), quando o link trouxe um.
+        token: Option<String>,
+        /// A sala de voz a entrar (`room=`), quando o link trouxe uma.
+        sala: Option<u32>,
+        /// A versão de quem hospeda (`v=`), quando o link a trouxe: a tela a
+        /// confere como a de um convite (`analisar_convite`, `para_entrar`).
+        versao: Option<String>,
+    },
+    /// Tem a forma de um código de servidor, ou de um link curto, e não abre.
+    /// O motivo diz a frase: `{"motivo": "Tamanho", "simbolos": 19,
+    /// "caractere": null}`, ver `seele_ffi::entrada::MotivoDoCodigoDoServidor`.
+    CodigoDoServidorComErro(seele_ffi::entrada::MotivoDoCodigoDoServidor),
 }
 
 /// [`EntradaColada`] de um texto, com o código desta máquina, quando ele se
@@ -60,6 +84,18 @@ pub(crate) fn ler_entrada_em(
             alvo: seele_ffi::alvo_do_codigo(&codigo),
             nome: nome_de(&codigo),
         },
+        seele_ffi::entrada::Entrada::CodigoDoServidor(curto) => EntradaColada::CodigoDoServidor {
+            codigo: curto.codigo.to_string(),
+            alvo: seele_ffi::alvo_do_codigo_do_servidor(&curto.codigo),
+            token: curto.token,
+            sala: curto.voice_room,
+            versao: curto.versao,
+        },
+        seele_ffi::entrada::Entrada::CodigoDoServidorComErro(erro) => {
+            EntradaColada::CodigoDoServidorComErro(
+                seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
+            )
+        }
     }
 }
 
@@ -318,6 +354,107 @@ mod a_entrada_colada {
         assert_eq!(
             serde_json::to_value(EntradaColada::CodigoComErro).ok(),
             Some(serde_json::json!("CodigoComErro"))
+        );
+    }
+
+    /// O código de servidor dos vetores do `seele-proto`.
+    const DO_SERVIDOR: &str = "7JYFP-0GJV9-SRZ2E-1AVFY";
+
+    /// **O código de um servidor** (ADR 0069), pelo link curto ou solto: o
+    /// alvo `#CÓDIGO`, e o que o link trouxe, no formato que a tela lê.
+    #[test]
+    fn o_codigo_de_um_servidor_vai_a_tela_com_o_alvo_e_o_que_o_link_trouxe() {
+        let link = format!(
+            "https://{}/#{DO_SERVIDOR}?convite=7k4m&room=3&v=1.2.0",
+            seele_ffi::ORIGEM_DO_NAVEGADOR
+        );
+        assert_eq!(
+            serde_json::to_value(ler_entrada_em(&link, None, sem_nome)).ok(),
+            Some(serde_json::json!({
+                "CodigoDoServidor": {
+                    "codigo": DO_SERVIDOR,
+                    "alvo": format!("#{DO_SERVIDOR}"),
+                    "token": "7K4M",
+                    "sala": 3,
+                    "versao": "1.2.0",
+                }
+            }))
+        );
+        assert_eq!(
+            serde_json::to_value(ler_entrada_em("7jyfp 0gjv9 srz2e 1avfy", None, sem_nome)).ok(),
+            Some(serde_json::json!({
+                "CodigoDoServidor": {
+                    "codigo": DO_SERVIDOR,
+                    "alvo": format!("#{DO_SERVIDOR}"),
+                    "token": null,
+                    "sala": null,
+                    "versao": null,
+                }
+            }))
+        );
+    }
+
+    /// **O convite curto `seele://CÓDIGO`** (emenda de 30/11/2026) chega à tela
+    /// como o link curto, e o convite comum continua convite.
+    #[test]
+    fn o_convite_curto_vai_a_tela_como_o_link_curto() {
+        let curto = format!("seele://{DO_SERVIDOR}?convite=7k4m&room=3&v=1.2.0");
+        let pelo_navegador = format!(
+            "https://{}/#{DO_SERVIDOR}?convite=7k4m&room=3&v=1.2.0",
+            seele_ffi::ORIGEM_DO_NAVEGADOR
+        );
+        assert_eq!(
+            ler_entrada_em(&curto, None, sem_nome),
+            ler_entrada_em(&pelo_navegador, None, sem_nome)
+        );
+        assert!(matches!(
+            ler_entrada_em(&curto, None, sem_nome),
+            EntradaColada::CodigoDoServidor { ref alvo, .. } if alvo == &format!("#{DO_SERVIDOR}")
+        ));
+        // O código válido com um endereço é a mistura recusada (revisão do
+        // pacote C), e o convite comum de uma máquina continua convite.
+        assert!(matches!(
+            ler_entrada_em(&format!("seele://{DO_SERVIDOR}?fp={}", "ab".repeat(32)), None, sem_nome),
+            EntradaColada::CodigoDoServidorComErro(ref motivo) if motivo.motivo == "MisturaComEndereco"
+        ));
+        let comum = format!("seele://casa.exemplo:8383?fp={}", "ab".repeat(32));
+        assert_eq!(
+            ler_entrada_em(&comum, None, sem_nome),
+            EntradaColada::Convite(comum.clone())
+        );
+    }
+
+    /// O código de servidor que não abre diz o motivo pelo nome, e o código de
+    /// uma pessoa não muda por causa dele.
+    #[test]
+    fn o_codigo_de_um_servidor_que_nao_abre_diz_o_motivo() {
+        assert_eq!(
+            serde_json::to_value(ler_entrada_em(
+                &format!(
+                    "https://{}/#7JYFP-0GJV9-SRZ2E-1AVF",
+                    seele_ffi::ORIGEM_DO_NAVEGADOR
+                ),
+                None,
+                sem_nome
+            ))
+            .ok(),
+            Some(serde_json::json!({
+                "CodigoDoServidorComErro": { "motivo": "Tamanho", "simbolos": 19, "caractere": null }
+            }))
+        );
+        assert_eq!(
+            serde_json::to_value(ler_entrada_em("7JYFP-0GJV9-SRZ2E-1AVFZ", None, sem_nome)).ok(),
+            Some(serde_json::json!({
+                "CodigoDoServidorComErro": {
+                    "motivo": "Verificador",
+                    "simbolos": null,
+                    "caractere": null,
+                }
+            }))
+        );
+        assert_eq!(
+            ler_entrada_em(DE_ZEROS, Some(&zeros()), sem_nome),
+            EntradaColada::SeuCodigo
         );
     }
 }

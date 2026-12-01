@@ -12,6 +12,12 @@
 //!
 //! A sequência passa por cada evento que o `fold` manda, e o teste confere que
 //! passou: dois produtores mudos seriam iguais.
+//!
+//! A dobra em si é uma função só (`seele_sessao::dobra::dobrar`, com os
+//! literais fixados nos testes dela). O que ainda é de cada lado, e este teste
+//! continua guardando: a conversão do evento (o `From` da FFI, a serialização
+//! da página), os contadores de cada um, as recusas de transferência drenadas
+//! depois da mensagem e o peso de um canal respondido antes dela.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;

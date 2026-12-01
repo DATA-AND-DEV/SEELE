@@ -1886,6 +1886,9 @@ async fn connect<R: tauri::Runtime>(
     // Se a ponte discou um código, e qual: a ligação não é visita
     // (`ligar::anotar_a_chegada`). Lido aqui, antes de a conexão ir para o slot.
     let ligou_para = connection.codigo_da_ligacao();
+    // A impressão que o DTLS mostrou: num alvo `#CÓDIGO` (ADR 0069), é ela que
+    // cura uma lista que guardou outra (`impressao_do_codigo_a_guardar`).
+    let impressao_vista = connection.impressao_do_servidor();
 
     // **A mesma conferência, com o slot na mão.** Entre a de cima e esta há os
     // efeitos de entrada, e uma tentativa nova pode ter começado no meio. Com o
@@ -2034,6 +2037,14 @@ async fn connect<R: tauri::Runtime>(
                 &veredito,
                 esperada.as_deref(),
                 impressao_guardada.as_deref(),
+            );
+            // **Num alvo `#CÓDIGO`** (ADR 0069), só uma impressão que o código
+            // confere vai à lista: a guardada que ele recusa seria regravada a
+            // cada volta. Fora dele, a de cima.
+            let impressao_aceita = seele_ffi::impressao_do_codigo_a_guardar(
+                &alvo,
+                impressao_aceita,
+                impressao_vista.as_deref(),
             );
             match lista.anotar_caminhos(
                 &alvo,
@@ -3021,13 +3032,7 @@ async fn abrir_versao_por_dentro(
     };
     // O link é conferido antes de virar argumento de outro processo: um texto
     // que não é um `seele://` não deve ser repassado como se fosse.
-    let link = match link.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
-        Some(bruto) => match seele_ffi::uri::analisar(bruto) {
-            Ok(_) => Some(bruto.to_owned()),
-            Err(_) => return Err(versoes::FalhaAoAbrirVersao::IdentificadorInvalido),
-        },
-        None => None,
-    };
+    let link = link_para_outra_versao(link.as_deref())?;
     // Hospedar e entrar são os atos do ADR 0046, e conferem a revogação;
     // abrir para ler não confere, e não fala com a rede.
     let pedido = versoes::pedido_de(versao.as_deref(), linha.as_deref())?;
@@ -3051,6 +3056,47 @@ async fn abrir_versao_por_dentro(
         &intencao,
     )
     .await
+}
+
+/// **O link que vai a outra versão do SEELE**, conferido antes de virar
+/// argumento de outro processo: um convite que se lê, ou um link curto (ADR
+/// 0069, nas duas formas: `https://<origem>/#CÓDIGO` e o convite curto
+/// `seele://CÓDIGO`). O código digitado solto não é link.
+///
+/// A ordem importa, e é testada: o link curto é perguntado **antes** do
+/// `analisar`, que leria `seele://CÓDIGO` como o nome de uma máquina. Um link
+/// curto que não abre é recusado com o motivo dele
+/// ([`versoes::FalhaAoAbrirVersao::LinkComErro`]), e um cujo `v=` é de uma linha
+/// que não entra por código, com
+/// [`versoes::FalhaAoAbrirVersao::NaoEntraPorCodigo`].
+fn link_para_outra_versao(
+    link: Option<&str>,
+) -> Result<Option<String>, versoes::FalhaAoAbrirVersao> {
+    let Some(bruto) = link.map(str::trim).filter(|l| !l.is_empty()) else {
+        return Ok(None);
+    };
+    let e_link = bruto.starts_with("https://") || bruto.starts_with(seele_ffi::uri::ESQUEMA);
+    match seele_ffi::entrada::ler_entrada(bruto) {
+        seele_ffi::entrada::Entrada::CodigoDoServidor(curto) if e_link => {
+            if curto
+                .versao
+                .as_deref()
+                .is_some_and(|versao| !versoes::versao_entra_por_codigo(versao))
+            {
+                return Err(versoes::FalhaAoAbrirVersao::NaoEntraPorCodigo);
+            }
+            Ok(Some(bruto.to_owned()))
+        }
+        seele_ffi::entrada::Entrada::CodigoDoServidorComErro(erro) if e_link => {
+            Err(versoes::FalhaAoAbrirVersao::LinkComErro(
+                seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
+            ))
+        }
+        _ => match seele_ffi::uri::analisar(bruto) {
+            Ok(_) => Ok(Some(bruto.to_owned())),
+            Err(_) => Err(versoes::FalhaAoAbrirVersao::IdentificadorInvalido),
+        },
+    }
 }
 
 /// Confere se **esta** versão pode entrar num servidor: a lista de revogação,
@@ -12310,6 +12356,26 @@ fn analisar_convite(
     session: State<'_, Session>,
     link: String,
 ) -> Result<ConviteLido, String> {
+    // **O link curto de um servidor** (ADR 0069), ou o código dele solto: não
+    // há convite com endereço a guardar, e o alvo é o `#CÓDIGO`, que se basta
+    // sozinho. O token e a versão seguem como os de um convite; a senha nunca
+    // vem no link (ADR 0006). A leitura é a do `ler_entrada`, e a falha sai
+    // pelo nome do motivo com o prefixo `CodigoDoServidor` (por exemplo
+    // `CodigoDoServidorTamanho:19`), para não se confundir com os nomes do
+    // `ErroDeUri`. O detalhe vai depois de `:` (o número de símbolos no
+    // `Tamanho`, o caractere no `Simbolo`), para a frase ser a do motivo
+    // inteiro: `CodigoDoServidorTamanho:19` (`fraseDeErro`, em `frases.js`).
+    match seele_ffi::entrada::ler_entrada(&link) {
+        seele_ffi::entrada::Entrada::CodigoDoServidor(curto) => {
+            return Ok(ler_o_link_curto(&app, &session, curto));
+        }
+        seele_ffi::entrada::Entrada::CodigoDoServidorComErro(erro) => {
+            return Err(nome_do_erro_do_codigo_do_servidor(
+                &seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
+            ));
+        }
+        _ => {}
+    }
     let convite =
         seele_ffi::uri::analisar(&link).map_err(|erro| nome_da_falha(&erro).to_owned())?;
 
@@ -12338,6 +12404,55 @@ fn analisar_convite(
     }
 
     Ok(lido)
+}
+
+/// O nome de um código do servidor que não abre, para o `analisar_convite`:
+/// `CodigoDoServidor` e o motivo, com o detalhe depois de `:` quando há
+/// (`CodigoDoServidorTamanho:19`, `CodigoDoServidorSimbolo:U`). A frase é do
+/// JavaScript (`fraseDeErro`), e o detalhe é o que a faz dizer quantos símbolos
+/// ou qual caractere.
+fn nome_do_erro_do_codigo_do_servidor(
+    motivo: &seele_ffi::entrada::MotivoDoCodigoDoServidor,
+) -> String {
+    let detalhe = motivo
+        .simbolos
+        .map(|simbolos| simbolos.to_string())
+        .or_else(|| motivo.caractere.map(String::from));
+    match detalhe {
+        Some(detalhe) => format!("CodigoDoServidor{}:{detalhe}", motivo.motivo),
+        None => format!("CodigoDoServidor{}", motivo.motivo),
+    }
+}
+
+/// O [`ConviteLido`] de um link curto (ADR 0069): o alvo `#CÓDIGO`, o token, e
+/// a versão com o veredito de sempre (`versoes::para_entrar`).
+///
+/// O convite guardado na sessão é **largado**: ele era de outro servidor, e o
+/// que esta entrada confere sai do código, na ponte. Na primeira entrada, os
+/// 95 bits do código; da segunda em diante, a impressão inteira que a lista de
+/// servidores guardou sob o `#CÓDIGO`, que o `connect` lê como lê a de
+/// qualquer servidor da lista.
+fn ler_o_link_curto(
+    app: &AppHandle,
+    session: &Session,
+    curto: seele_ffi::uri::LinkCurto,
+) -> ConviteLido {
+    let para_entrar = versoes::para_entrar(
+        &config_dir(app),
+        versoes::atualizador_do_app(app)
+            .as_ref()
+            .map(|atualizador| &atualizador.chave),
+        curto.versao.as_deref(),
+    );
+    if let Ok(mut slot) = session.convite.lock() {
+        *slot = None;
+    }
+    ConviteLido {
+        alvo: seele_ffi::alvo_do_codigo_do_servidor(&curto.codigo),
+        token: curto.token,
+        versao: curto.versao,
+        para_entrar,
+    }
 }
 
 /// O caminho pela recusa (tarefa 13 da F6, passo 5; P8 da F1): o servidor
@@ -12787,6 +12902,109 @@ fn link_do_navegador(
     Ok(LinkDoNavegadorNaTela {
         link: link.link,
         alcance: link.alcance.nome(),
+        porta: server.endereco().port(),
+    })
+}
+
+/// Os dois links de um convite deste servidor, para a tela de compartilhar
+/// (ADR 0069): **o curto primeiro**, e o completo do navegador como reserva.
+#[derive(Debug, serde::Serialize)]
+struct LinkCurtoNaTela {
+    /// O link curto, `https://<origem>/#XXXXX-XXXXX-XXXXX-XXXXX?convite=…&v=…`,
+    /// com o mesmo token e a mesma sala do convite. `None` quando não há: ver
+    /// [`LinkCurtoNaTela::sem_curto`].
+    curto: Option<String>,
+    /// **O convite curto** (emenda de 30/11/2026 ao ADR 0069):
+    /// `seele://XXXXX-XXXXX-XXXXX-XXXXX?convite=…&v=…`, com o mesmo token e a
+    /// mesma sala do convite. Vem quando o link curto vem, e só então: é o que
+    /// a linha CONVITE mostra e copia, com o convite completo de reserva.
+    convite_curto: Option<String>,
+    /// Por que não há link curto, pelo nome de `SemLinkCurto`:
+    /// `ForaDoPontoPadrao` (o servidor não está registrado no ponto de
+    /// produção: o degrau 4 desligado, o ponto que recusou ou não respondeu,
+    /// outro ponto escolhido, ou um IPv4 global na placa), `ConviteInvalido`,
+    /// `OutroServidor` ou `SalaPessoal`. `None` quando há link curto. Nome, e
+    /// não frase: a frase é do JavaScript.
+    sem_curto: Option<&'static str>,
+    /// O código deste servidor, `XXXXX-XXXXX-XXXXX-XXXXX`, para ditar ou
+    /// digitar, **só quando há link curto**: fora do ponto padrão o código não
+    /// acha o servidor.
+    codigo: Option<String>,
+    /// O link completo do navegador, o mesmo do `link_do_navegador`: a reserva
+    /// que funciona sem ponto de encontro nenhum.
+    completo: String,
+    /// O alcance do link completo, como no `link_do_navegador`.
+    alcance: &'static str,
+    /// A porta UDP deste servidor, como no `link_do_navegador`.
+    porta: u16,
+}
+
+/// O nome estável de cada `SemLinkCurto`, para a tela.
+fn nome_sem_link_curto(sem: seele_server::hospedagem::SemLinkCurto) -> &'static str {
+    use seele_server::hospedagem::SemLinkCurto;
+    match sem {
+        SemLinkCurto::ConviteInvalido => "ConviteInvalido",
+        SemLinkCurto::OutroServidor => "OutroServidor",
+        SemLinkCurto::SalaPessoal => "SalaPessoal",
+        SemLinkCurto::ForaDoPontoPadrao => "ForaDoPontoPadrao",
+    }
+}
+
+/// **O link curto do convite que a tela mostra** (ADR 0069), junto do link
+/// completo do navegador: o curto para mandar, e o completo como reserva.
+///
+/// As contas são do `Hospedagem::link_curto` e do `Hospedagem::link_do_navegador`,
+/// sobre o mesmo convite. Sem link curto, a resposta diz por quê
+/// (`sem_curto`), e o completo continua lá. A falha do comando inteiro é a do
+/// link completo: sem ele, não há o que mostrar.
+#[tauri::command]
+fn link_curto_do_convite(
+    session: State<'_, Session>,
+    convite: String,
+) -> Result<LinkCurtoNaTela, FalhaNoLinkDoNavegador> {
+    use seele_server::hospedagem::SemLinkDoNavegador;
+
+    let hospedagens = session
+        .hospedagens
+        .lock()
+        .map_err(|_| FalhaNoLinkDoNavegador::NaoEstaHospedando)?;
+    let server = hospedagens
+        .do_guardado()
+        .ok_or(FalhaNoLinkDoNavegador::NaoEstaHospedando)?;
+    let completo = server
+        .link_do_navegador(&convite)
+        .map_err(|sem| match sem {
+            SemLinkDoNavegador::ConviteInvalido => FalhaNoLinkDoNavegador::ConviteInvalido,
+            SemLinkDoNavegador::OutroServidor => FalhaNoLinkDoNavegador::OutroServidor,
+            SemLinkDoNavegador::SalaPessoal => FalhaNoLinkDoNavegador::SalaPessoal,
+        })?;
+    // **Uma conta só**: as duas formas saem do mesmo link curto
+    // (`Hospedagem::curto_do_convite`), e as duas vêm juntas ou nenhuma vem.
+    // Um token que uma forma recusasse, a outra recusaria igual.
+    let (curto, convite_curto, sem_curto) = match server.curto_do_convite(&convite) {
+        Ok(link) => match (link.link_do_navegador(), link.link_do_app()) {
+            (Ok(curto), Ok(do_app)) => (Some(curto), Some(do_app), None),
+            _ => (
+                None,
+                None,
+                Some(nome_sem_link_curto(
+                    seele_server::hospedagem::SemLinkCurto::ConviteInvalido,
+                )),
+            ),
+        },
+        Err(sem) => (None, None, Some(nome_sem_link_curto(sem))),
+    };
+    let codigo = curto
+        .as_ref()
+        .and_then(|_| server.codigo_do_servidor())
+        .map(|codigo| codigo.to_string());
+    Ok(LinkCurtoNaTela {
+        curto,
+        convite_curto,
+        sem_curto,
+        codigo,
+        completo: completo.link,
+        alcance: completo.alcance.nome(),
         porta: server.endereco().port(),
     })
 }
@@ -14122,6 +14340,7 @@ fn main() {
             regras_da_senha_do_server,
             criar_convite_do_server,
             link_do_navegador,
+            link_curto_do_convite,
             ligar_portaria,
             pedidos_da_portaria,
             decidir_pedido,
@@ -15095,3 +15314,94 @@ mod o_tunel_de_jogo_pelo_app;
 #[path = "testes/imagem_de_perfil_para_subir_testes.rs"]
 #[cfg(test)]
 mod imagem_de_perfil_para_subir_testes;
+
+/// O nome do erro do código do servidor no `analisar_convite` (ADR 0069): o
+/// motivo, e o detalhe depois de `:`, que a frase do `frases.js` lê.
+#[cfg(test)]
+mod o_erro_do_codigo_do_servidor {
+    use super::nome_do_erro_do_codigo_do_servidor;
+    use seele_ffi::entrada::{ler_entrada, Entrada, MotivoDoCodigoDoServidor};
+
+    fn nome(texto: &str) -> String {
+        match ler_entrada(texto) {
+            Entrada::CodigoDoServidorComErro(erro) => {
+                nome_do_erro_do_codigo_do_servidor(&MotivoDoCodigoDoServidor::de(&erro))
+            }
+            outra => panic!("{texto:?} virou {outra:?}"),
+        }
+    }
+
+    #[test]
+    fn o_detalhe_do_motivo_vai_depois_dos_dois_pontos() {
+        assert_eq!(nome("7JYFP-0GJV9-SRZ2E-1AVF"), "CodigoDoServidorTamanho:19");
+        assert_eq!(nome("7JYFP-0GJV9-SRZ2E-1AVFU"), "CodigoDoServidorSimbolo:U");
+        assert_eq!(
+            nome("7JYFP-0GJV9-SRZ2E-1AVFZ"),
+            "CodigoDoServidorVerificador"
+        );
+    }
+}
+
+/// O link que vai a outra versão (ADR 0069): o link curto e o convite curto
+/// passam, o que não abre e o de uma linha anterior ao código são recusados com
+/// o motivo deles, e a ordem do `match` é a que pergunta pelo link curto antes
+/// do `analisar`.
+#[cfg(test)]
+mod o_link_para_outra_versao {
+    use super::{link_para_outra_versao, versoes::FalhaAoAbrirVersao};
+
+    const CODIGO: &str = "7JYFP-0GJV9-SRZ2E-1AVFY";
+
+    #[test]
+    fn o_link_curto_passa_e_o_que_nao_abre_e_recusado_pelo_motivo() {
+        for link in [
+            format!("seele://{CODIGO}?convite=7K4M&v=2.0"),
+            format!("https://{}/#{CODIGO}?v=2.1", seele_ffi::ORIGEM_DO_NAVEGADOR),
+            format!("seele://{CODIGO}"),
+        ] {
+            assert_eq!(
+                link_para_outra_versao(Some(&link)),
+                Ok(Some(link.clone())),
+                "{link}"
+            );
+        }
+        // O cortado: o `analisar` o aceitaria como nome de máquina, e é o
+        // link curto que tem de responder primeiro.
+        assert!(seele_ffi::uri::analisar("seele://7JYFP-0GJV9-SRZ2E-1AVF").is_ok());
+        assert!(matches!(
+            link_para_outra_versao(Some("seele://7JYFP-0GJV9-SRZ2E-1AVF")),
+            Err(FalhaAoAbrirVersao::LinkComErro(motivo)) if motivo.motivo == "Tamanho"
+        ));
+        assert!(matches!(
+            link_para_outra_versao(Some(&format!("seele://{CODIGO}?fp={}", "ab".repeat(32)))),
+            Err(FalhaAoAbrirVersao::LinkComErro(motivo)) if motivo.motivo == "MisturaComEndereco"
+        ));
+    }
+
+    #[test]
+    fn um_link_curto_de_uma_linha_anterior_ao_codigo_nao_vai_ao_launcher() {
+        for versao in ["1.1.1", "0.16.2", "0.15"] {
+            assert_eq!(
+                link_para_outra_versao(Some(&format!("seele://{CODIGO}?v={versao}"))),
+                Err(FalhaAoAbrirVersao::NaoEntraPorCodigo),
+                "{versao}"
+            );
+        }
+    }
+
+    #[test]
+    fn o_convite_comum_e_o_codigo_solto_seguem_como_eram() {
+        let comum = format!("seele://casa.exemplo:8383?fp={}", "ab".repeat(32));
+        assert_eq!(
+            link_para_outra_versao(Some(&comum)),
+            Ok(Some(comum.clone()))
+        );
+        assert_eq!(link_para_outra_versao(None), Ok(None));
+        assert_eq!(link_para_outra_versao(Some("  ")), Ok(None));
+        // O código solto não é link: o `analisar` o recusa, como antes.
+        assert_eq!(
+            link_para_outra_versao(Some(CODIGO)),
+            Err(FalhaAoAbrirVersao::IdentificadorInvalido)
+        );
+    }
+}

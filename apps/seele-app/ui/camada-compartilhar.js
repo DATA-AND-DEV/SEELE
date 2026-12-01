@@ -201,7 +201,7 @@ function telaPeloNavegador() {
 function porQueNaoHaTela() {
   if (permissaoDeTela !== "NaoSeSabe") return null;
   return telaPeloNavegador() ? FRASES_DA_TELA_NO_NAVEGADOR.palco
-    : "Compartilhamento indisponível nesta máquina.";
+    : "Compartilhamento indisponível neste computador.";
 }
 
 /**
@@ -568,7 +568,7 @@ function desenharFontesDeTela(fontes, permissao, listou) {
     vazio.hidden = !listou;
     vazio.textContent =
       permissao === "Concedida"
-        ? "Esta máquina não ofereceu nenhuma tela nem nenhuma janela para transmitir."
+        ? "Este computador não ofereceu nenhuma tela nem nenhuma janela para transmitir."
         : "A lista fica vazia enquanto o sistema não deixar gravar a tela.";
     return;
   }

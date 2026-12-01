@@ -15,14 +15,22 @@
 //!   [`PRAZO_DA_CHAMADA`], quem liga ouve `CALADO`. As chamadas pendentes são o
 //!   único estado novo, com teto ([`CHAMADAS_PENDENTES`]).
 //!
-//! # A impressão DTLS da sala (ADR 0068, 1.0)
+//! # A impressão DTLS de quem atende (ADR 0068 e ADR 0069)
 //!
 //! A sala pessoal diz no `ATENDE` a impressão do certificado DTLS dela, que é
-//! efêmero e nenhum código carrega. O ponto a repassa **só** à linha do sinal
-//! (o navegador, que precisa dela antes de fechar o DTLS), e só quando a marca
-//! chamada é de sala. Nada é guardado: ela chega com o `ATENDE` e sai com a
-//! resposta. Um `ATENDE` sem ela (um anfitrião de antes da 1.0) responde como
-//! sempre. É pista, e não prova: quem autentica é a apresentação da sala.
+//! efêmero e nenhum código carrega (ADR 0068). O servidor guardado diz a do
+//! certificado longo dele, a do `fp=`, que quem entra só com o código de um
+//! servidor não tem (ADR 0069). O ponto a repassa **só** à linha do sinal (o
+//! navegador, que precisa dela antes de fechar o DTLS), **para qualquer
+//! marca**: até o ADR 0069 era só para as de sala. Nada é guardado: ela chega
+//! com o `ATENDE` e sai com a resposta. Um `ATENDE` sem ela (um anfitrião de
+//! antes) responde como sempre, com a linha de dois campos.
+//!
+//! **É pista, e não prova**, e o ponto não confere nada nela: quem confere é
+//! quem liga. Na sala, pela apresentação assinada; no servidor, contra o
+//! código (os 95 primeiros bits) ou contra o `fp=`, e o DTLS recusa outro
+//! certificado. Quem ocupa as marcas de outro pode dizer a impressão que
+//! quiser, e é pego ali.
 //!
 //! # O que o ponto escreve a quem não pediu
 //!
@@ -142,7 +150,8 @@ impl QuemLiga {
 
     /// [`Self::entregar`], com a impressão DTLS que o `ATENDE` trouxe. **Só a
     /// linha do sinal a recebe**: o `AQUI` do ENC/3 não tem campo para ela, e
-    /// quem liga por UDP (o nativo) não precisa dela.
+    /// o fio dele não muda (ADR 0058). Quem liga por UDP (o nativo) confere o
+    /// certificado que o DTLS mostra.
     pub fn entregar_com_a_impressao(self, resposta: Resposta3, impressao: Option<[u8; 32]>) {
         match self {
             Self::Udp { socket, para } => {
@@ -225,10 +234,11 @@ impl Chamadas {
     /// `None` cala (um `id` que não existe, ou que veio de outro IP: um
     /// terceiro tentando forjar).
     ///
-    /// **A impressão só passa para uma marca de sala** (ADR 0068). Um servidor
-    /// guardado não tem por que dizê-la (a dele é a do convite), e uma página
-    /// de antes da 1.0, que só chama servidores guardados, não lê um `AQUI` com
-    /// um campo a mais.
+    /// **A impressão passa para qualquer marca** (ADR 0069): a da sala, que é
+    /// efêmera (ADR 0068), e a do servidor guardado, que quem tem só o código
+    /// dele não tem. Até o ADR 0069 era só para as marcas de sala, porque uma
+    /// página de antes da 1.0 não lê um `AQUI` com um campo a mais; o ADR diz o
+    /// que isso custa a essa página.
     pub fn atendida(
         &self,
         atende: &Atende,
@@ -249,9 +259,7 @@ impl Chamadas {
         } else {
             pendente.endereco_do_servidor
         };
-        let impressao = atende
-            .impressao
-            .filter(|_| e_marca_de_sala(&pendente.servidor));
+        let impressao = atende.impressao;
         let resposta = Resposta3::Aqui {
             marca: pendente.servidor,
             endereco,

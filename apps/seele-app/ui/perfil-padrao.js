@@ -57,6 +57,17 @@ function perfilPadraoAtual() {
 }
 
 /**
+ * **A bolinha da tela inicial acompanha o padrão** (`desenharPerfilDaEntrada`,
+ * `tela-boot.js`): a foto e a capa trocadas ou tiradas no «Seu perfil», e a
+ * cor salva, aparecem nela na hora — e não só ao reabrir o diálogo.
+ */
+function redesenharAEntradaDoPadrao() {
+  if (typeof desenharPerfilDaEntrada === "function") {
+    desenharPerfilDaEntrada().catch((falha) => console.warn("perfil da entrada:", falha));
+  }
+}
+
+/**
  * **Lê o padrão desta máquina.** `null` quando a leitura falha — dito no
  * console, e o «Seu perfil» da tela inicial abre no modo de sempre.
  */
@@ -67,6 +78,7 @@ async function lerOPerfilPadrao() {
     console.warn("perfil_padrao:", falha);
     return null;
   }
+  redesenharAEntradaDoPadrao();
   return estadoDoPadrao.atual;
 }
 
@@ -430,7 +442,10 @@ async function conferirOPadrao({ forcar = false } = {}) {
  * servidor da vista (os que seguem recebem; os outros, quando voltarem à vista).
  */
 function padraoMudou(salvo) {
-  if (salvo) estadoDoPadrao.atual = salvo;
+  if (salvo) {
+    estadoDoPadrao.atual = salvo;
+    redesenharAEntradaDoPadrao();
+  }
   conferirOPadrao().catch((falha) => console.warn("perfil padrão:", falha));
 }
 
@@ -495,12 +510,9 @@ function desenharFaixaDoPadrao() {
 
 (() => {
   // O padrão é lido uma vez na carga: a conferência da primeira lista já o
-  // tem, e a pílula da tela inicial mostra a foto dele.
-  lerOPerfilPadrao().then(() => {
-    if (typeof desenharPerfilDaEntrada === "function") {
-      desenharPerfilDaEntrada().catch((falha) => console.warn("perfil da entrada:", falha));
-    }
-  });
+  // tem, e a pílula da tela inicial mostra a foto e a capa dele (a leitura
+  // mesma pede o desenho, `redesenharAEntradaDoPadrao`).
+  lerOPerfilPadrao();
   $("perfil-padrao-usar")?.addEventListener("click", () => {
     conferirOPadrao({ forcar: true }).catch((falha) => console.warn("perfil padrão:", falha));
   });

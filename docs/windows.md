@@ -220,11 +220,14 @@ diferentes** nos dois. Depois **CONECTAR**:
 - no **PC A**, digite `127.0.0.1:8383` no campo de baixo e **ENTRAR**;
 - no **PC B**, cole o link que o `seeled` imprimiu e **ENTRAR**.
 
-No PC B, que entrou pelo link, a sessão abre dizendo `PRIMEIRO CONTATO
-VERIFICADO — O CONVITE CONFIRMOU A CHAVE`: o app conferiu a impressão do link
-sozinho. No PC A, que entrou pelo endereço cru, a frase é `PRIMEIRO CONTATO —
-CHAVE FIXADA`, com uma impressão digital. Confira contra a do passo 4. Se
-conferir, é aquele servidor.
+Os dois PCs entram calados na primeira vez, e a impressão digital não aparece
+nesse momento. O PC B, que entrou pelo link, teve a impressão do link conferida
+pelo app sozinho. O PC A, que entrou pelo endereço cru, fixou a chave sem aviso,
+e a troca dela é recusada nas entradas seguintes. Até 30/11/2026 a sessão dizia
+`PRIMEIRO CONTATO VERIFICADO — O CONVITE CONFIRMOU A CHAVE` no PC B e
+`PRIMEIRO CONTATO — CHAVE FIXADA`, com a impressão para conferir contra a do
+passo 4, no PC A; as duas frases saíram por decisão do dono, ao ver o app
+rodando: «tira a mensagem de primeiro contato».
 
 > Dois apps com o mesmo `$SEELE_HOME` são **a mesma pessoa** — o servidor
 > vincula o apelido à identidade que o reivindicou primeiro. No mesmo PC, para

@@ -79,12 +79,25 @@ desfazer nada. A frase da recusa diz o remédio: confirmar o link com quem o
 mandou, ou, para um servidor da lista, colar de novo o link dele ou removê-lo
 da lista. É o adendo de 2026-09-29 ao ADR 0003.
 
-Primeiro contato — verificado ou cego — também aparece: o app diz o que acabou
-de fixar, porque fixar em silêncio é fixar sem ninguém saber que havia o que
-conferir. Só o servidor já
-conhecido, sem nada que o contradiga, não vira frase; repetir "a chave é a
-mesma de sempre" a cada entrada ensina a não ler a linha no dia em que ela não
-for.
+Primeiro contato — verificado ou cego — não vira frase: o app fixa calado, e a
+impressão do servidor não é mostrada nesse momento. O servidor já conhecido,
+sem nada que o contradiga, também não; repetir "a chave é a mesma de sempre" a
+cada entrada ensina a não ler a linha no dia em que ela não for. Viram frase a
+recusa da chave trocada e a do convite que aponta para outra chave, que impedem
+de entrar, e a faixa do convite (ou da lista) que não corresponde ao servidor
+de sempre. A tela de entrar (o aperto) também não afirma nada sobre a chave.
+
+Até 30/11/2026 o primeiro contato aparecia, porque «fixar em silêncio é fixar
+sem ninguém saber que havia o que conferir»: na faixa da sessão e, no primeiro
+contato verificado, na linha «O CONVITE (ou A LISTA) JÁ CONFIRMOU A CHAVE DESTE
+SERVIDOR» da tela de entrar, com a impressão em grupos de quatro. As duas saíram
+por decisão do dono, no mesmo dia: a faixa ao ver o app rodando («tira a
+mensagem de primeiro contato»), e a linha da tela de entrar à pergunta de tirá-la
+também («Sim, tirar»). A consequência, com franqueza: a impressão do servidor não
+aparece em lugar nenhum na primeira entrada, e quem quiser conferi-la à mão não
+tem onde. O primeiro contato cego (o endereço digitado, sem link nem lista) é
+silencioso. O que protege é a conferência automática — o convite, o código do
+servidor, a lista e o pino —, que continua no `connect`.
 
 Nenhuma frase dessas é escrita em Rust e nenhuma comparação é feita em
 JavaScript — a fronteira é a mesma de sempre: o núcleo decide, a casca desenha.
