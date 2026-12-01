@@ -85,14 +85,19 @@ sem nada que o contradiga, também não; repetir "a chave é a mesma de sempre" 
 cada entrada ensina a não ler a linha no dia em que ela não for. Viram frase a
 recusa da chave trocada e a do convite que aponta para outra chave, que impedem
 de entrar, e a faixa do convite (ou da lista) que não corresponde ao servidor
-de sempre. A tela de entrar ainda mostra «O CONVITE (ou A LISTA) JÁ CONFIRMOU A
-CHAVE DESTE SERVIDOR», com a impressão, quando para no aperto
-(`dizerSeOConviteJaConferiu`, em `tela-auth.js`).
+de sempre. A tela de entrar (o aperto) também não afirma nada sobre a chave.
 
 Até 30/11/2026 o primeiro contato aparecia, porque «fixar em silêncio é fixar
-sem ninguém saber que havia o que conferir». Saiu por decisão do dono, ao ver o
-app rodando: «tira a mensagem de primeiro contato». A consequência: o primeiro
-contato cego (o endereço digitado, sem link nem lista) é silencioso.
+sem ninguém saber que havia o que conferir»: na faixa da sessão e, no primeiro
+contato verificado, na linha «O CONVITE (ou A LISTA) JÁ CONFIRMOU A CHAVE DESTE
+SERVIDOR» da tela de entrar, com a impressão em grupos de quatro. As duas saíram
+por decisão do dono, no mesmo dia: a faixa ao ver o app rodando («tira a
+mensagem de primeiro contato»), e a linha da tela de entrar à pergunta de tirá-la
+também («Sim, tirar»). A consequência, com franqueza: a impressão do servidor não
+aparece em lugar nenhum na primeira entrada, e quem quiser conferi-la à mão não
+tem onde. O primeiro contato cego (o endereço digitado, sem link nem lista) é
+silencioso. O que protege é a conferência automática — o convite, o código do
+servidor, a lista e o pino —, que continua no `connect`.
 
 Nenhuma frase dessas é escrita em Rust e nenhuma comparação é feita em
 JavaScript — a fronteira é a mesma de sempre: o núcleo decide, a casca desenha.

@@ -356,7 +356,9 @@ function fraseDoVeredito(veredito, deOnde = null) {
   // entra por um endereço digitado, sem link nem lista — passa a ser
   // silencioso, e a impressão do servidor deixa de aparecer nesse momento.
   // Quem quiser comparar a impressão por outro meio não é mais convidado a
-  // isso. O que protege continua igual e fora desta função: o veredito vem do
+  // isso. No mesmo dia saiu também a linha da tela de conferir que a mostrava
+  // no primeiro contato verificado («Sim, tirar», `entrarNaAutenticacao`): a
+  // impressão não aparece em lugar nenhum na primeira entrada. O que protege continua igual e fora desta função: o veredito vem do
   // Rust, o pino é gravado e conferido nas entradas seguintes, a chave trocada
   // (`PinChanged`) e o convite que aponta para outra chave (`InviteMismatch`)
   // continuam derrubando a entrada, e o `InviteDisagrees` continua acendendo a

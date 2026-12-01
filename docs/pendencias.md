@@ -2287,8 +2287,11 @@ está contada.
 **Emenda de 30/11/2026** (decisão do dono de 30/11/2026, ao ver o app rodando: «tira a mensagem de primeiro contato»): o primeiro contato, cego ou verificado, não
 é mais dito na tela. A faixa «PRIMEIRO CONTATO…» saiu da sessão
 (`fraseDoVeredito`, em `apps/seele-app/ui/tela-sessao.js`), e o registro do
-aperto não a repete. O que está escrito acima sobre a recusa, o pino e a
-impressão guardada continua valendo: só a frase saiu.
+aperto não a repete. No mesmo dia saiu também a linha «O CONVITE (ou A LISTA)
+JÁ CONFIRMOU A CHAVE DESTE SERVIDOR» da tela de conferir («Sim, tirar», do
+dono): a impressão do servidor não aparece em lugar nenhum na primeira entrada.
+O que está escrito acima sobre a recusa, o pino e a impressão guardada continua
+valendo: só as frases saíram.
 
 ## 13 · As três telas novas do app nunca foram vistas por ninguém
 

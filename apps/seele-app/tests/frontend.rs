@@ -1925,55 +1925,58 @@ fn a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio() {
     );
 }
 
+/// **A tela de conferir não afirma nada sobre a chave** (decisão do dono de
+/// 30/11/2026: «Sim, tirar», à pergunta de tirar também a linha «O CONVITE (ou A
+/// LISTA) JÁ CONFIRMOU A CHAVE DESTE SERVIDOR» da tela de conferir).
+///
+/// Este teste guardava aquela linha (`o_primeiro_contato_verificado_diz_quem_confirmou_a_chave`:
+/// que ela dissesse quem confirmou, a lista ou o convite). A linha saiu, e ele
+/// passou a guardar o silêncio: no primeiro contato, verificado ou não, a tela
+/// de conferir não mostra a impressão nem diz que alguém a confirmou. Quem
+/// confirmou continua sendo dito onde ainda há frase, na faixa do
+/// `InviteDisagrees`, e quem guarda isso é
+/// `a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio` e
+/// `o_primeiro_contato_nao_acende_a_faixa_e_os_alarmes_continuam`.
 #[test]
-fn o_primeiro_contato_verificado_diz_quem_confirmou_a_chave() {
-    // Quem volta pela lista a um endereço sem pino (o que o quarto devolveu, por
-    // exemplo) tem a chave confirmada pela impressão que a lista guardou, e não
-    // por um convite. «O CONVITE CONFIRMOU A CHAVE» é falso ali: é a mesma
-    // classe da faixa acima, e a tela que diz isso (a de autenticação) diz quem
-    // confirmou.
-    //
-    // **Só a tela de autenticação** (decisão do dono de 30/11/2026, «tira a
-    // mensagem de primeiro contato»): a faixa da sessão não diz mais nada no
-    // primeiro contato, e o silêncio dela é provado por
-    // `o_primeiro_contato_nao_acende_a_faixa_e_os_alarmes_continuam`. A linha
-    // `auth-conferido` do aperto ficou (é a tela de conferir, fora do pedido).
-    let autenticacao = js_function(
-        &read("ui/tela-auth.js"),
-        "function dizerSeOConviteJaConferiu(",
-    );
-    let corpo = autenticacao.as_str();
+fn a_tela_de_conferir_nao_afirma_nada_sobre_a_chave() {
+    let pagina = without_comments(&read("ui/index.html"));
     assert!(
-        corpo.contains("deOnde?.origem === \"Lista\"")
-            && corpo.contains("A LISTA")
-            && corpo.contains("O CONVITE"),
-        "a tela de autenticação diz que o convite confirmou a chave mesmo quando quem a confirmou foi \
-         a lista:\n{corpo}"
+        !pagina.contains("auth-conferido"),
+        "a linha `auth-conferido` voltou à tela de conferir"
     );
-    // As três procuras de cima não olham a ordem dos ramos: com o ternário
-    // invertido, as três palavras continuam lá, e a chave que a lista
-    // confirmou volta a sair como «O CONVITE CONFIRMOU A CHAVE» (C-M2 do 1B).
-    // Por isso o ternário inteiro, na ordem certa. Os espaços são
-    // normalizados, para um ternário quebrado em linhas valer o mesmo.
-    let normalizado = corpo.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        normalizado.contains("origem === \"Lista\" ? \"A LISTA\" : \"O CONVITE\""),
-        "a tela de autenticação não escolhe quem confirmou com `origem === \"Lista\" ? \"A LISTA\" : \
-         \"O CONVITE\"`, nessa ordem: com os ramos trocados (ou a condição negada), a \
-         chave que a lista confirmou sai como «O CONVITE CONFIRMOU A CHAVE», e a do \
-         convite sai como confirmada pela lista:\n{corpo}"
-    );
-    // O ternário sozinho não basta: a frase tem de **usar** o que ele
-    // escolheu. Um texto com «O CONVITE» fixo ao lado de um ternário que
-    // ninguém lê passaria pelas três procuras de cima, e diria de novo que o
-    // convite confirmou uma chave que a lista confirmou.
-    assert!(
-        (corpo.contains("${quem} CONFIRMOU") || corpo.contains("${quem} JÁ CONFIRMOU"))
-            && corpo.matches("O CONVITE").count() == 1,
-        "a tela de autenticação tem o ternário de quem confirmou, mas a frase não o usa, ou diz «O \
-         CONVITE» fora dele: com a impressão vinda da lista, ela continua dizendo que o \
-         convite confirmou a chave:\n{corpo}"
-    );
+    let scripts = without_comments(&scripts());
+    for resto in [
+        "dizerSeOConviteJaConferiu",
+        "auth-conferido",
+        "JÁ CONFIRMOU A CHAVE",
+        "CONFIRMOU A CHAVE",
+    ] {
+        assert!(
+            !scripts.contains(resto),
+            "«{resto}» voltou aos scripts: a tela de conferir (ou outra) volta a afirmar \
+             que a chave foi confirmada no primeiro contato"
+        );
+    }
+    // O que a tela desenha a partir da entrada: o veredito vai ao `aperto` (as
+    // regras que decidem por ele o leem de lá), e nada dele é escrito na tela.
+    let entrar = js_function(&read("ui/tela-auth.js"), "function entrarNaAutenticacao(");
+    let entrar = without_comments(&entrar);
+    for leitura in ["FirstContactVerified", "FirstContact", "fingerprint"] {
+        assert!(
+            !entrar.contains(leitura),
+            "`entrarNaAutenticacao` lê `{leitura}`: a tela de conferir volta a desenhar \
+             algo do primeiro contato:\n{entrar}"
+        );
+    }
+    // E o CSS que só servia à linha saiu com ela: uma regra sem elemento é a
+    // promessa de uma linha que não existe.
+    let css = without_comments(&styles());
+    for classe in [".auth-conferido", ".auth-impressao", ".auth-grupo"] {
+        assert!(
+            !css.contains(classe),
+            "o CSS ainda tem `{classe}`, da linha que saiu"
+        );
+    }
 }
 
 #[test]
@@ -2043,10 +2046,11 @@ fn a_origem_da_impressao_vai_do_connect_ate_as_frases() {
 
     let auth = read("ui/tela-auth.js");
     let entrar = js_function(&auth, "function entrarNaAutenticacao(");
+    // A origem é guardada no `aperto` e segue dele para a faixa e o registro
+    // (abaixo). A linha da tela de conferir que também a lia saiu em 30/11/2026.
     assert!(
-        entrar.contains("aperto = { snapshot, veredito, deOnde }")
-            && entrar.contains("dizerSeOConviteJaConferiu(veredito, deOnde)"),
-        "a tela de autenticação não guarda a origem, ou não a passa adiante:\n{entrar}"
+        entrar.contains("aperto = { snapshot, veredito, deOnde }"),
+        "a tela de autenticação não guarda a origem para a faixa e o registro:\n{entrar}"
     );
     for (assinatura, elo) in [
         (
@@ -2101,11 +2105,6 @@ fn a_origem_da_impressao_vai_do_connect_ate_as_frases() {
             "ui/tela-sessao.js",
             "function fraseDoVeredito(",
             vec![pela_origem.as_str(), pela_gravacao.as_str()],
-        ),
-        (
-            "ui/tela-auth.js",
-            "function dizerSeOConviteJaConferiu(",
-            vec![pela_origem.as_str()],
         ),
     ] {
         let corpo = js_function(&read(arquivo), assinatura);

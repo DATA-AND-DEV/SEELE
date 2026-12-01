@@ -958,9 +958,6 @@
 :where(:root[data-casca="celular"]) .auth-titulo { font-size: calc(48px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .auth-eyebrow { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .tela[data-modo="espera"] .auth-eyebrow { font-size: calc(48px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .auth-conferido { font-size: calc(14px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .auth-conferido-titulo { font-size: calc(16px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .auth-impressao { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .registro-linhas { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .registro-linha .registro-hora { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .auth-pares { font-size: calc(14px * var(--cel-escala)); }

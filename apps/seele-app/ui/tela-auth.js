@@ -222,7 +222,14 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   guardarAlvoDoServer(endereco);
   desenharPadrao(snapshot);
   desenharServerDaEntrada(snapshot);
-  dizerSeOConviteJaConferiu(veredito, deOnde);
+  // **A tela de conferir não afirma nada sobre a chave** (decisão do dono,
+  // 30/11/2026: «Sim, tirar», à pergunta de tirar também a linha «O CONVITE (ou
+  // A LISTA) JÁ CONFIRMOU A CHAVE DESTE SERVIDOR»). A linha `auth-conferido`
+  // saiu, com a impressão em grupos de quatro que ela mostrava no primeiro
+  // contato verificado. Desde então a impressão do servidor não aparece em
+  // lugar nenhum na primeira entrada: quem quiser conferi-la à mão não tem
+  // onde, e o que protege é a conferência automática (o convite, o código, a
+  // lista e o pino), que continua no `connect`.
 
   // Um botão, um movimento. Conferir e entrar eram dois passos deste mesmo
   // botão, e a pessoa pagava os dois para fazer uma coisa só.
@@ -331,43 +338,6 @@ function desenharPadrao(snapshot) {
   $("auth-padrao-kanji").textContent = "";
   $("auth-padrao-nota").textContent = padrao.nota;
   $("auth-botao").dataset.padrao = snapshot?.link_state ?? "Offline";
-}
-
-/**
- * Diz, antes de qualquer clique, que o convite já conferiu a identidade.
- *
- * Achado ALTO da avaliação de usabilidade, e o mesmo terreno do botão de dois
- * passos: quem colou um link do ADR 0006 **já** teve a chave conferida contra a
- * impressão digital que o link carrega, em Rust, dentro do `connect`. A tela
- * pedia mesmo assim um `VERIFICAR IDENTIDADE` — o mesmo botão, com o mesmo
- * texto de quem chega sem convite nenhum — e a conferência que ele anunciava já
- * tinha acontecido. Pedir de novo o que já foi feito ensina que o pedido não
- * significa nada.
- *
- * Agora a conferência é dita onde ela pode ser lida antes de se decidir
- * qualquer coisa, e o que sobra na tela é a entrada, direta.
- *
- * `null` esconde a linha em vez de deixá-la vazia: fora do convite verificado
- * não há nada a afirmar aqui, e uma moldura vazia afirmaria que há.
- *
- * **E diz quem confirmou.** Quem volta pela lista de servidores a um endereço
- * sem pino tem a chave confirmada pela impressão que a lista guardou, e não
- * por um convite; dizer «o convite» ali é falar de um link que ninguém colou.
- */
-function dizerSeOConviteJaConferiu(veredito, deOnde = null) {
-  const conferido = veredito?.FirstContactVerified ?? null;
-  const linha = $("auth-conferido");
-  linha.hidden = conferido === null;
-  const quem = deOnde?.origem === "Lista" ? "A LISTA" : "O CONVITE";
-  linha.replaceChildren();
-  if (!conferido) return;
-  // O título e a impressão em grupos de 4, como no desenho: 64 caracteres sem
-  // espaço são ilegíveis, e a grade deixa a pessoa comparar grupo a grupo.
-  const grupos = String(conferido.fingerprint).replace(/\s+/g, "").match(/.{1,4}/g) ?? [];
-  const impressao = elemento("span", "auth-impressao");
-  impressao.append(...grupos.map((g) => elemento("span", "auth-grupo", g)));
-  impressao.setAttribute("aria-label", String(conferido.fingerprint));
-  linha.append(elemento("span", "auth-conferido-titulo", `${quem} JÁ CONFIRMOU A CHAVE DESTE SERVIDOR`), impressao);
 }
 
 /**
@@ -692,7 +662,6 @@ function levarParaAEspera(falha, endereco, tentativa) {
   tela.dataset.modo = "espera";
   $("auth-endereco").textContent = endereco || AUSENTE;
   $("auth-espera-frase").textContent = frase;
-  $("auth-conferido").hidden = true;
 
   // O botão continua desenhado — um botão que some é um botão que a pessoa
   // procura — e aqui ele deixou de ser um caminho: é o estado. Quem espera não
