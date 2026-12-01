@@ -353,15 +353,15 @@ fn cada_faixa_de_icone_aguenta_os_pixeis_dela() {
 
 #[test]
 fn os_icones_de_windows_e_linux_sao_png_de_32_bits() {
-    // Windows e Linux recebem a **arte de placa**, de canto reto e opaca,
-    // sangrada até a borda: a mesma que o macOS recebe recortada na superelipse.
+    // Desde a 1.2 o ícone é o mascote: Windows e Linux o recebem sozinho, de
+    // fundo transparente, e o macOS sobre a placa negra em superelipse.
     // O que dá para conferir daqui sem um decodificador é o formato — assinatura
     // de PNG e tipo de cor 6 (RGBA) no byte 25, que é o que o gerador escreve
-    // para as duas famílias e o que o `.ico` embute. A garantia de pixel — canto
-    // na cor da placa, marca desenhada por cima dela — é do `conferir()` de
-    // `design/marca/gerar-icones.py`, que reprova antes de qualquer arquivo ser
-    // escrito. Foi uma falha do `qlmanage` que a pediu: tamanho certo, arte num
-    // canto, branco no resto.
+    // e o que o `.ico` embute. A garantia de pixel — a 32 px, a grade do mestre
+    // pixel a pixel — é do `conferir()` de `design/marca/gerar-icones-mascote.py`,
+    // que reprova antes de dar o trabalho por pronto. (Antes, com o símbolo, a
+    // mesma garantia era do `conferir()` de `gerar-icones.py`, pedida por uma
+    // falha do `qlmanage`: tamanho certo, arte num canto, branco no resto.)
     for arquivo in ["32x32.png", "128x128.png", "128x128@2x.png", "icon.png"] {
         let png = std::fs::read(raiz().join("apps/seele-app/icons").join(arquivo))
             .unwrap_or_else(|_| panic!("não li o ícone {arquivo}"));
