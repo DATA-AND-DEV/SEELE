@@ -64,7 +64,7 @@ await caso("o apelido gravado grande demais", async () => {
   await ate(() => visivel("boot-erro") === "VISIVEL", 600);
   const primeira = mandou("connect").at(-1)?.nickname ?? "";
   exigir(primeira === grande, `a primeira tentativa não levou o apelido gravado: «${primeira}»`);
-  exigir(visivel("boot-erro") === "VISIVEL" && texto("boot-erro").includes(`${TETO} BYTES`) &&
+  exigir(visivel("boot-erro") === "VISIVEL" && texto("boot-erro").toUpperCase().includes(`${TETO} LETRAS`) &&
       /PERFIL/i.test(texto("boot-erro")),
     `a entrada não diz o teto do apelido nem manda ao perfil: «${texto("boot-erro")}»`);
 

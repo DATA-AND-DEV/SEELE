@@ -8,8 +8,11 @@
 // 3. **ATENDER de dentro do servidor que esta janela hospeda** desmonta só o
 //    cliente (o `disconnect`, que desde a tarefa 19 nunca derruba hospedagem) e
 //    **nunca** chama o `parar_de_hospedar`, que derrubaria todo mundo que está
-//    no servidor; entra na sala pelo `connect` com o alvo que o `atender` deu, e
-//    senta na sala de voz.
+//    no servidor; entra na sala pelo `connect` com o alvo que o `atender` deu.
+//    Quem senta na sala de voz, desde a entrada direta na ligação (22c13673),
+//    é a vista pessoal, pela entrada que o ATENDER arma: este duble não abre
+//    vista nenhuma, e quem mede o sentar é `bancada/vista-pessoal-0-17.cjs`
+//    (caso 11, quem ligou e quem atendeu).
 // 4. **A falha dupla não deixa ninguém sozinho na sala**: a primeira entrada
 //    que não chega à sala oferece TENTAR DE NOVO, e a segunda encerra a ligação.
 // 5. **A faixa empurra a tela, e não a cobre** (medido pela F3, 15/10): acesa,
@@ -133,7 +136,8 @@ SEELE_RESPOSTAS.atender = { ja_na_sala: false, alvo: "127.0.0.1:8385" };
 SEELE_RESPOSTAS.onde_estou = "Pessoal";
 const antesDoAtender = window.__SEELE_HISTORICO.length;
 document.getElementById("toque-atender").click();
-await ate(() => chamados().slice(antesDoAtender).includes("enter_voice_room"), 3000);
+await ate(() => chamados().slice(antesDoAtender).lastIndexOf("onde_estou") > chamados().slice(antesDoAtender).indexOf("connect") &&
+  chamados().slice(antesDoAtender).includes("connect"), 3000);
 const ordem = chamados().slice(antesDoAtender);
 relatar("ATENDER chamou: " + ordem.join(", "));
 exigir(
@@ -144,12 +148,14 @@ const posicao = (cmd) => ordem.indexOf(cmd);
 // **Atender soma uma sessão, e não troca** (E3 da 0.17, `entrarNaSalaAoAtender`):
 // o servidor aberto não é desmontado — nem o cliente dele —, e a ligação abre a
 // sessão dela ao lado. Antes do E3, a ordem tinha um `disconnect` no meio.
+// O sentar não é mais daqui (ver o cabeçalho, item 3): o que se cobra é decidir
+// e abrir a sessão da ligação, e quem confirma se entrou é o `onde_estou`.
 exigir(
   posicao("atender") >= 0 &&
     !ordem.includes("disconnect") &&
     posicao("atender") < posicao("connect") &&
-    posicao("connect") < posicao("enter_voice_room"),
-  "ATENDER não seguiu «decidir, abrir a sessão da ligação ao lado, sentar»: " + ordem.join(", "),
+    posicao("connect") < ordem.lastIndexOf("onde_estou"),
+  "ATENDER não seguiu «decidir, abrir a sessão da ligação ao lado, conferir onde está»: " + ordem.join(", "),
 );
 exigir(
   window.__SEELE_ARGS.connect?.server === "127.0.0.1:8385",
@@ -165,10 +171,10 @@ SEELE_RESPOSTAS.onde_estou = "Outro";
 toque(RAFA);
 await ate(() => visivel("toque") === "VISIVEL", 1000);
 document.getElementById("toque-atender").click();
-await ate(() => document.getElementById("toque-texto").textContent.includes("NÃO CONSEGUIU"), 3000);
+await ate(() => document.getElementById("toque-texto").textContent.includes(SALA_PESSOAL.naoEntrou), 3000);
 relatar("primeira falha: " + document.getElementById("toque-texto").textContent);
 exigir(
-  document.getElementById("toque-texto").textContent.includes("NÃO CONSEGUIU"),
+  document.getElementById("toque-texto").textContent.includes(SALA_PESSOAL.naoEntrou),
   "a entrada que não chegou à sala não foi dita",
 );
 toque({ evento: "Parou", quem: RAFA.quem, desfecho: "atendida" });
