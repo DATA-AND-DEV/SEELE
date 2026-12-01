@@ -102,7 +102,7 @@ que paga o traço mais grosso, não o tamanho do nó.
 
 ### Ícone de app: o mascote (desde a 1.2)
 
-`design/marca/mascote.svg`, gerado por `design/marca/gerar-icones-mascote.py`
+`design/mascote/mascote.svg`, gerado por `design/mascote/gerar-icones.py`
 
 O ícone do aplicativo, do instalador e da página instalada é o **mascote**: o
 `SimboloMascote` do site, pixel art numa grade de 32, conferido a 16, 32 e 180
@@ -293,7 +293,7 @@ marca não deveria ser editável num editor de texto.
 
 ```sh
 python3 design/marca/gerar-wordmark.py   # as formas com letra
-python3 design/marca/gerar-icones-mascote.py   # os ícones do app (o mascote)
+python3 design/mascote/gerar-icones.py   # os ícones do app (o mascote)
 python3 design/marca/gerar-icones.py            # as cópias para ui/ e a cartela
 ```
 

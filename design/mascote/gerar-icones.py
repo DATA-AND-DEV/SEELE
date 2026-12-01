@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Gera os ícones do SEELE (macOS, Windows, instalador, página) a partir do
-mascote, `design/marca/mascote.svg`: pixel art numa grade inteira de 32 (só
+mascote, `design/mascote/mascote.svg`: pixel art numa grade inteira de 32 (só
 M/H/V/h/v/z e fill). O mestre é o `SimboloMascote` do site, o mesmo desenho do
 favicon de lá, conferido a 16, 32 e 180 px.
 
-    python3 design/marca/gerar-icones-mascote.py            # escreve no repositório
-    python3 design/marca/gerar-icones-mascote.py MESTRE.svg SAIDA/
+    python3 design/mascote/gerar-icones.py            # escreve no repositório
+    python3 design/mascote/gerar-icones.py MESTRE.svg SAIDA/
 
 Ferramenta de humano, rodada quando o mascote muda; **não** entra em build nem
 em CI. Precisa de macOS (`iconutil`) e de Pillow. O que o build usa são os
@@ -239,7 +239,7 @@ def conferir(base, saida):
 
 def main():
     if len(sys.argv) == 1:
-        mestre, saida = RAIZ / "design/marca/mascote.svg", RAIZ
+        mestre, saida = RAIZ / "design/mascote/mascote.svg", RAIZ
     elif len(sys.argv) == 3:
         mestre, saida = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     else:

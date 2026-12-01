@@ -358,7 +358,7 @@ fn os_icones_de_windows_e_linux_sao_png_de_32_bits() {
     // O que dá para conferir daqui sem um decodificador é o formato — assinatura
     // de PNG e tipo de cor 6 (RGBA) no byte 25, que é o que o gerador escreve
     // e o que o `.ico` embute. A garantia de pixel — a 32 px, a grade do mestre
-    // pixel a pixel — é do `conferir()` de `design/marca/gerar-icones-mascote.py`,
+    // pixel a pixel — é do `conferir()` de `design/mascote/gerar-icones.py`,
     // que reprova antes de dar o trabalho por pronto. (Antes, com o símbolo, a
     // mesma garantia era do `conferir()` de `gerar-icones.py`, pedida por uma
     // falha do `qlmanage`: tamanho certo, arte num canto, branco no resto.)

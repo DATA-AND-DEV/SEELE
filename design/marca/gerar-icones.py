@@ -6,7 +6,7 @@ do app a partir dos desenhos de ícone do símbolo.
     python3 design/marca/gerar-icones.py --simbolo    # e volta o app ao ícone do símbolo
 
 **Desde a 1.2 os ícones do aplicativo são o mascote**, escritos por
-`design/marca/gerar-icones-mascote.py`. Sem `--simbolo` este arquivo não toca em
+`design/mascote/gerar-icones.py`. Sem `--simbolo` este arquivo não toca em
 `apps/seele-app/icons/`.
 
 Ferramenta de humano, rodada quando a marca muda — **não** entra em build nem em
@@ -530,7 +530,7 @@ def main() -> None:
             "Os ícones já estão versionados; só rode se a marca mudar."
         )
 
-    # Os ícones do app são o mascote desde a 1.2 (gerar-icones-mascote.py);
+    # Os ícones do app são o mascote desde a 1.2 (design/mascote/gerar-icones.py);
     # o do símbolo só volta a eles com --simbolo.
     simbolo = "--simbolo" in sys.argv[1:]
     if simbolo:
