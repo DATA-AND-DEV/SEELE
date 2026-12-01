@@ -1401,8 +1401,14 @@ todas_as_bancadas_de_navegador() {
         printf '[package]\nname = "portaria-da-bancada"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n\n[workspace]\n\n[dependencies]\nseele-server = { path = "%s/crates/seele-server" }\nserde_json = "1"\n' "$RAIZ" > "$pasta_portaria/Cargo.toml" &&
         cargo build --quiet --manifest-path "$pasta_portaria/Cargo.toml" --target-dir target ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS portaria-da-bancada"
-    cargo build --quiet --package seele-enlace --example eco --package seele-encontro ||
-        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS eco-e-encontro"
+    # Dois builds, como no ci.yml: com `--example eco` na mesma linha, o filtro de
+    # alvo vale para os dois pacotes e o binário do `seele-encontro` não sai — só
+    # um `target/` de outra rodada o tinha, e num clone limpo as bancadas do sinal
+    # e do código caíam na mensagem de uso.
+    cargo build --quiet --package seele-enlace --example eco ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS eco"
+    cargo build --quiet --package seele-encontro ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-encontro"
     cargo build --quiet --package seele-server --example sala_da_bancada ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS sala-da-bancada"
     cargo build --quiet --package seele-server --example guardado_da_bancada ||
