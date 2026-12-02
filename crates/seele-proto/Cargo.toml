@@ -33,6 +33,14 @@ thiserror = "2.0.19"
 curve25519-dalek = "5.1.0"
 aes-gcm = { version = "0.10.3", default-features = false, features = ["aes"] }
 
+# A chave nova do grupo (`cifra_de_midia::ChaveDaEpoca::nova`), sorteada por
+# quem hospeda. Só fora do wasm: a página nunca hospeda, e o `getrandom` não
+# compila para o `wasm32-unknown-unknown` sem um recurso que liga o JavaScript.
+# Já na árvore pelo `seele-encontro`, `seele-repasse` e `seele-contas`, na
+# mesma versão.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom = "0.4"
+
 [lints]
 workspace = true
 

@@ -1,0 +1,914 @@
+//! A cifra do grupo para a voz, a tela e a câmera que passam pela nuvem
+//! (desenho «a voz e a tela pela nuvem», 02/12/2026; plano, parte N3).
+//!
+//! Com a nuvem ligada, cada quadro sai de quem transmite **cifrado depois de
+//! codificado e antes de empacotado**, com a chave do grupo da época atual, e
+//! o SFU da Cloudflare repassa sem poder ouvir nem ver. Quem hospeda entrega a
+//! chave a cada membro pelo canal de controle (`ServerMessage::ChaveDoGrupo`)
+//! e troca de época quando alguém sai ou é expulso, e a cada hora.
+//!
+//! Puro, sem E/S e sem relógio: compila para o wasm do `seele-web`, que expõe
+//! o [`Cifrador`] e o [`Decifrador`] ao worker da `RTCRtpScriptTransform` da
+//! página. O acaso da chave nova ([`ChaveDaEpoca::nova`]) só existe fora do
+//! wasm: quem sorteia é quem hospeda, e a página nunca hospeda.
+//!
+//! # O quadro cifrado
+//!
+//! ```text
+//! [ em claro ][ cifrado ][ etiqueta: 16 ][ rodapé: época u8 ‖ contador u64 BE ]
+//! ```
+//!
+//! No espírito do SFrame (RFC 9605), com o cabeçalho **no fim**, para não
+//! estragar o começo que o empacotador lê:
+//!
+//! - **AES-256-GCM**, como o resto do produto. O nonce é o remetente (u32 BE)
+//!   seguido do contador (u64 BE): cada remetente tem a própria sequência.
+//! - **O rodapé** leva o byte baixo da época (quem recebe guarda só duas, a
+//!   atual e a anterior, e duas épocas seguidas nunca têm o mesmo byte) e o
+//!   contador inteiro. Nove bytes, a forma da prova (N1).
+//! - **O que se confere sem cifrar** (os dados associados): o tipo da carga, o
+//!   rodapé e o começo em claro, de modo que um byte mudado em qualquer lugar
+//!   recusa o quadro.
+//! - **Na voz** nada fica em claro. **No vídeo**, o que [`bytes_em_claro`]
+//!   disser (até a prova dizer outra coisa: o começo do quadro até o cabeçalho
+//!   da primeira unidade NAL de fatia, inclusive). Depois do claro, a parte
+//!   cifrada do vídeo passa pela **prevenção de emulação** do H.264 (um `03`
+//!   depois de cada `00 00` seguido de `00`–`03`) e termina num `0x80` (o bit
+//!   de parada de uma RBSP), para que o empacotador do `str0m` e o do
+//!   navegador nunca achem um código de início de mentira no meio dela, nem um
+//!   zero no fim que ele possa jogar fora.
+//!
+//! # O contrato de quem chama
+//!
+//! **Um par (chave, remetente) nunca começa duas vezes.** O [`Cifrador`] conta
+//! a partir de zero, e dois cifradores com a mesma chave e o mesmo remetente
+//! repetiriam o nonce — o que no GCM entrega a chave de autenticação. Quem
+//! hospeda dá a cada sessão de cada pessoa um remetente que não repete dentro
+//! de uma época (e uma reconexão é sessão nova).
+
+use std::collections::BTreeMap;
+
+use aes_gcm::aead::AeadInPlace as _;
+use aes_gcm::{Aes256Gcm, KeyInit as _, Nonce, Tag};
+
+/// O tamanho da etiqueta do AES-GCM, no fim do que foi cifrado.
+pub const BYTES_DA_ETIQUETA: usize = 16;
+
+/// O tamanho do rodapé: o byte baixo da época e o contador (u64 BE).
+pub const BYTES_DO_RODAPE: usize = 9;
+
+/// Quantos contadores para trás de cada remetente ainda são aceitos, uma vez
+/// cada: o que chega fora de ordem pela rede, sem abrir a porta à repetição.
+pub const JANELA_CONTRA_REPETICAO: u64 = 128;
+
+/// O último byte da parte cifrada de um vídeo: o bit de parada de uma RBSP.
+/// Ver o doc do módulo.
+const PARADA: u8 = 0x80;
+
+/// O byte que a prevenção de emulação do H.264 põe depois de `00 00`.
+const EMULACAO: u8 = 0x03;
+
+/// Uma chave do grupo, numa época.
+///
+/// O `Debug` mostra a época e esconde a chave: ela não vai ao log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChaveDaEpoca {
+    /// A época: sobe a cada troca, quando alguém sai ou é expulso, e a cada
+    /// hora.
+    pub epoca: u32,
+    /// Os 32 bytes da chave AES-256.
+    pub chave: [u8; 32],
+}
+
+impl ChaveDaEpoca {
+    /// Uma chave sorteada do sistema para a época `epoca`. Só quem hospeda
+    /// sorteia, e por isso só existe fora do wasm.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDeCifra::SemAcaso`] se o sistema não entregar bytes aleatórios.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn nova(epoca: u32) -> Result<Self, ErroDeCifra> {
+        let mut chave = [0_u8; 32];
+        getrandom::fill(&mut chave).map_err(|_| ErroDeCifra::SemAcaso)?;
+        Ok(Self { epoca, chave })
+    }
+
+    /// A chave de uma época como chegou do fio (`ServerMessage::ChaveDoGrupo`).
+    #[must_use]
+    pub const fn de_bytes(epoca: u32, chave: [u8; 32]) -> Self {
+        Self { epoca, chave }
+    }
+}
+
+impl core::fmt::Debug for ChaveDaEpoca {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ChaveDaEpoca")
+            .field("epoca", &self.epoca)
+            .finish_non_exhaustive()
+    }
+}
+
+/// O que o quadro leva, e portanto o que fica em claro ([`bytes_em_claro`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Carga {
+    /// Um pacote Opus: nada em claro.
+    Voz,
+    /// Um quadro H.264 em Annex B, da tela ou da câmera.
+    Video,
+}
+
+impl Carga {
+    const fn byte(self) -> u8 {
+        match self {
+            Self::Voz => 1,
+            Self::Video => 2,
+        }
+    }
+}
+
+/// Por que um quadro não foi cifrado ou decifrado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ErroDeCifra {
+    /// Menor que a etiqueta e o rodapé: não é um quadro cifrado.
+    #[error("o quadro é curto demais para ser cifrado")]
+    Curto,
+    /// A época do rodapé não é a atual nem a anterior de quem recebe.
+    #[error("a época do quadro não é conhecida")]
+    EpocaDesconhecida,
+    /// O contador já chegou deste remetente nesta época, ou ficou para trás
+    /// da janela.
+    #[error("o quadro é repetido ou velho demais")]
+    Repetido,
+    /// A etiqueta não confere: chave errada, remetente errado ou um byte
+    /// mudado no caminho.
+    #[error("o quadro não confere")]
+    Adulterado,
+    /// O cifrador contou 2⁶⁴ quadros, ou o quadro passa do que o GCM cifra.
+    #[error("o cifrador esgotou")]
+    Esgotado,
+    /// O sistema não entregou acaso para a chave nova.
+    #[error("sem acaso do sistema")]
+    SemAcaso,
+}
+
+/// Quantos bytes do começo do `quadro` ficam em claro.
+///
+/// **A única função a trocar** quando a prova (N1) disser o que sobrevive ao
+/// empacotador do `str0m`, do navegador e à Cloudflare. Hoje:
+///
+/// - Na [`Carga::Voz`], nenhum.
+/// - Na [`Carga::Video`], tudo até o **cabeçalho da primeira unidade NAL de
+///   fatia** (tipos 1 a 5), inclusive: os códigos de início, o SPS, o PPS e o
+///   SEI de antes dela ficam como estão, e o empacotador acha a unidade e o
+///   tipo dela. Sem fatia (um quadro que não é Annex B), nenhum.
+///
+/// Quem recebe chama a mesma função no quadro cifrado e acha o mesmo número:
+/// o começo é igual, e depois dele não há código de início.
+#[must_use]
+pub fn bytes_em_claro(carga: Carga, quadro: &[u8]) -> usize {
+    match carga {
+        Carga::Voz => 0,
+        Carga::Video => unidades(quadro)
+            .find(|&(inicio, _)| {
+                quadro
+                    .get(inicio)
+                    .is_some_and(|b| matches!(b & 0x1f, 1..=5))
+            })
+            .map_or(0, |(inicio, _)| inicio + 1),
+    }
+}
+
+/// As unidades NAL de um quadro Annex B: onde cada uma começa (o byte do
+/// cabeçalho) e onde termina, sem os zeros do código de início seguinte.
+fn unidades(quadro: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let inicios: Vec<usize> = (0..quadro.len().saturating_sub(2))
+        .filter(|&i| quadro.get(i..i + 3) == Some(&[0, 0, 1][..]))
+        .map(|i| i + 3)
+        .collect();
+    let fins: Vec<usize> = inicios
+        .iter()
+        .skip(1)
+        .map(|&proximo| proximo - 3)
+        .chain(core::iter::once(quadro.len()))
+        .collect();
+    inicios.into_iter().zip(fins).map(move |(inicio, fim)| {
+        let mut fim = fim.max(inicio);
+        while fim > inicio && quadro.get(fim - 1) == Some(&0) {
+            fim -= 1;
+        }
+        (inicio, fim)
+    })
+}
+
+/// O começo em claro como entra nos dados associados. No vídeo, as unidades
+/// sem os códigos de início (cada uma com o tamanho na frente): o
+/// desempacotador devolve `00 00 00 01` onde saiu `00 00 01`, e isso não pode
+/// recusar o quadro.
+fn claro_conferido(carga: Carga, claro: &[u8]) -> Vec<u8> {
+    match carga {
+        Carga::Voz => claro.to_vec(),
+        Carga::Video => {
+            // O que vem antes do primeiro código de início, sem os zeros dele,
+            // também é conferido: só os zeros do código podem mudar.
+            let primeiro = unidades(claro).next().map_or(claro.len(), |(i, _)| i - 3);
+            let mut antes = claro.get(..primeiro).unwrap_or_default();
+            while let [resto @ .., 0] = antes {
+                antes = resto;
+            }
+            let mut saida = Vec::with_capacity(claro.len() + 16);
+            let pedacos = core::iter::once(antes)
+                .chain(unidades(claro).map(|(i, f)| claro.get(i..f).unwrap_or_default()));
+            for pedaco in pedacos {
+                let tamanho = u32::try_from(pedaco.len()).unwrap_or(u32::MAX);
+                saida.extend_from_slice(&tamanho.to_be_bytes());
+                saida.extend_from_slice(pedaco);
+            }
+            saida
+        }
+    }
+}
+
+fn dados_associados(carga: Carga, rodape: &[u8], claro: &[u8]) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(1 + rodape.len() + claro.len() + 16);
+    aad.push(carga.byte());
+    aad.extend_from_slice(rodape);
+    aad.extend_from_slice(&claro_conferido(carga, claro));
+    aad
+}
+
+fn nonce(remetente: u32, contador: u64) -> Nonce<aes_gcm::aes::cipher::consts::U12> {
+    let mut n = [0_u8; 12];
+    n[..4].copy_from_slice(&remetente.to_be_bytes());
+    n[4..].copy_from_slice(&contador.to_be_bytes());
+    Nonce::from(n)
+}
+
+/// Põe um `03` depois de cada `00 00` seguido de `00`–`03`.
+fn prevenir_emulacao(dados: &[u8], saida: &mut Vec<u8>) {
+    let mut zeros = 0;
+    for &b in dados {
+        if zeros >= 2 && b <= EMULACAO {
+            saida.push(EMULACAO);
+            zeros = 0;
+        }
+        saida.push(b);
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+    }
+}
+
+/// Tira o `03` de depois de cada `00 00`.
+fn desfazer_emulacao(dados: &[u8]) -> Vec<u8> {
+    let mut saida = Vec::with_capacity(dados.len());
+    let mut zeros = 0;
+    for &b in dados {
+        if zeros >= 2 && b == EMULACAO {
+            zeros = 0;
+            continue;
+        }
+        saida.push(b);
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+    }
+    saida
+}
+
+/// Cifra os quadros de **um** remetente numa época.
+///
+/// Uma troca de época é um cifrador novo. Ver o contrato no doc do módulo:
+/// um par (chave, remetente) nunca começa duas vezes.
+pub struct Cifrador {
+    cifra: Aes256Gcm,
+    epoca: u32,
+    remetente: u32,
+    contador: u64,
+}
+
+impl core::fmt::Debug for Cifrador {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Cifrador")
+            .field("epoca", &self.epoca)
+            .field("remetente", &self.remetente)
+            .field("contador", &self.contador)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Cifrador {
+    /// Um cifrador para `remetente`, com a chave da época.
+    #[must_use]
+    pub fn novo(chave: &ChaveDaEpoca, remetente: u32) -> Self {
+        Self {
+            cifra: Aes256Gcm::new(&chave.chave.into()),
+            epoca: chave.epoca,
+            remetente,
+            contador: 0,
+        }
+    }
+
+    /// A época da chave deste cifrador.
+    #[must_use]
+    pub const fn epoca(&self) -> u32 {
+        self.epoca
+    }
+
+    /// Cifra um quadro codificado: o que sai vai ao empacotador.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDeCifra::Esgotado`] depois de 2⁶⁴ quadros, ou com um quadro maior
+    /// que o GCM cifra (64 GiB). Nenhum dos dois acontece numa transmissão.
+    pub fn cifrar(&mut self, carga: Carga, quadro: &[u8]) -> Result<Vec<u8>, ErroDeCifra> {
+        let contador = self.contador;
+        self.contador = contador.checked_add(1).ok_or(ErroDeCifra::Esgotado)?;
+
+        let claro_len = bytes_em_claro(carga, quadro);
+        let (claro, resto) = quadro.split_at(claro_len.min(quadro.len()));
+        let mut rodape = [0_u8; BYTES_DO_RODAPE];
+        rodape[0] = self.epoca.to_be_bytes()[3];
+        rodape[1..].copy_from_slice(&contador.to_be_bytes());
+
+        let mut corpo = Vec::with_capacity(resto.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE + 1);
+        corpo.extend_from_slice(resto);
+        let etiqueta = self
+            .cifra
+            .encrypt_in_place_detached(
+                &nonce(self.remetente, contador),
+                &dados_associados(carga, &rodape, claro),
+                &mut corpo,
+            )
+            .map_err(|_| ErroDeCifra::Esgotado)?;
+        corpo.extend_from_slice(&etiqueta);
+        corpo.extend_from_slice(&rodape);
+
+        let mut saida = Vec::with_capacity(quadro.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE + 8);
+        saida.extend_from_slice(claro);
+        match carga {
+            Carga::Voz => saida.extend_from_slice(&corpo),
+            Carga::Video => {
+                corpo.push(PARADA);
+                prevenir_emulacao(&corpo, &mut saida);
+            }
+        }
+        Ok(saida)
+    }
+}
+
+/// A janela contra repetição de um remetente: o maior contador visto e quais
+/// dos [`JANELA_CONTRA_REPETICAO`] de antes dele já chegaram (o bit `i` é o
+/// `maior - i`).
+#[derive(Clone, Copy, Debug)]
+struct Janela {
+    maior: u64,
+    vistos: u128,
+}
+
+impl Janela {
+    const fn aceita(janela: Option<&Self>, contador: u64) -> bool {
+        let Some(janela) = janela else { return true };
+        if contador > janela.maior {
+            return true;
+        }
+        let atras = janela.maior - contador;
+        atras < JANELA_CONTRA_REPETICAO && janela.vistos & (1 << atras) == 0
+    }
+
+    fn marcar(janela: Option<&mut Self>, contador: u64) -> Option<Self> {
+        let Some(janela) = janela else {
+            return Some(Self {
+                maior: contador,
+                vistos: 1,
+            });
+        };
+        if contador > janela.maior {
+            let avanco = contador - janela.maior;
+            janela.vistos = if avanco >= JANELA_CONTRA_REPETICAO {
+                1
+            } else {
+                (janela.vistos << avanco) | 1
+            };
+            janela.maior = contador;
+        } else {
+            janela.vistos |= 1 << (janela.maior - contador);
+        }
+        None
+    }
+}
+
+/// Uma época que quem recebe conhece: a cifra e as janelas de cada remetente.
+struct Chaveiro {
+    epoca: u32,
+    cifra: Aes256Gcm,
+    janelas: BTreeMap<u32, Janela>,
+}
+
+impl Chaveiro {
+    fn de(chave: &ChaveDaEpoca) -> Self {
+        Self {
+            epoca: chave.epoca,
+            cifra: Aes256Gcm::new(&chave.chave.into()),
+            janelas: BTreeMap::new(),
+        }
+    }
+}
+
+/// Decifra o que chega de todos os remetentes, com a chave da época atual e a
+/// da anterior: a troca não corta quem ainda está cifrando com a velha.
+#[derive(Default)]
+pub struct Decifrador {
+    atual: Option<Chaveiro>,
+    anterior: Option<Chaveiro>,
+}
+
+impl core::fmt::Debug for Decifrador {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Decifrador")
+            .field("atual", &self.atual.as_ref().map(|c| c.epoca))
+            .field("anterior", &self.anterior.as_ref().map(|c| c.epoca))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Decifrador {
+    /// Um decifrador com as duas épocas mais novas de `chaves`, em qualquer
+    /// ordem. As mais velhas são descartadas.
+    #[must_use]
+    pub fn com_chaves(chaves: &[ChaveDaEpoca]) -> Self {
+        let mut ordenadas: Vec<&ChaveDaEpoca> = chaves.iter().collect();
+        ordenadas.sort_by_key(|c| c.epoca);
+        let mut decifrador = Self::default();
+        for chave in ordenadas {
+            decifrador.trocar_chave(chave);
+        }
+        decifrador
+    }
+
+    /// Chegou a chave de uma época nova: ela vira a atual, e a atual vira a
+    /// anterior (a de antes some, com as janelas dela). Uma época que não é
+    /// mais nova que a atual não muda nada.
+    pub fn trocar_chave(&mut self, nova: &ChaveDaEpoca) {
+        if self.atual.as_ref().is_some_and(|a| a.epoca >= nova.epoca) {
+            return;
+        }
+        self.anterior = self.atual.replace(Chaveiro::de(nova));
+    }
+
+    /// Decifra um quadro de `remetente`: o que sai vai ao decodificador.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDeCifra::Curto`], [`ErroDeCifra::EpocaDesconhecida`],
+    /// [`ErroDeCifra::Repetido`] ou [`ErroDeCifra::Adulterado`]. Um quadro
+    /// recusado não muda a janela: um forjado não cala o verdadeiro.
+    pub fn decifrar(
+        &mut self,
+        carga: Carga,
+        remetente: u32,
+        quadro: &[u8],
+    ) -> Result<Vec<u8>, ErroDeCifra> {
+        let claro_len = bytes_em_claro(carga, quadro).min(quadro.len());
+        let (claro, resto) = quadro.split_at(claro_len);
+        let mut corpo = match carga {
+            Carga::Voz => resto.to_vec(),
+            Carga::Video => {
+                let mut corpo = desfazer_emulacao(resto);
+                if corpo.pop() != Some(PARADA) {
+                    return Err(ErroDeCifra::Adulterado);
+                }
+                corpo
+            }
+        };
+        let cifrado_len = corpo
+            .len()
+            .checked_sub(BYTES_DA_ETIQUETA + BYTES_DO_RODAPE)
+            .ok_or(ErroDeCifra::Curto)?;
+        let cauda = corpo.split_off(cifrado_len);
+        let (etiqueta, rodape) = cauda.split_at(BYTES_DA_ETIQUETA);
+        let byte_da_epoca = *rodape.first().ok_or(ErroDeCifra::Curto)?;
+        let contador = u64::from_be_bytes(
+            rodape
+                .get(1..)
+                .and_then(|c| c.try_into().ok())
+                .ok_or(ErroDeCifra::Curto)?,
+        );
+
+        let chaveiro = [self.atual.as_mut(), self.anterior.as_mut()]
+            .into_iter()
+            .flatten()
+            .find(|c| c.epoca.to_be_bytes()[3] == byte_da_epoca)
+            .ok_or(ErroDeCifra::EpocaDesconhecida)?;
+        if !Janela::aceita(chaveiro.janelas.get(&remetente), contador) {
+            return Err(ErroDeCifra::Repetido);
+        }
+        chaveiro
+            .cifra
+            .decrypt_in_place_detached(
+                &nonce(remetente, contador),
+                &dados_associados(carga, rodape, claro),
+                &mut corpo,
+                Tag::from_slice(etiqueta),
+            )
+            .map_err(|_| ErroDeCifra::Adulterado)?;
+        if let Some(primeira) = Janela::marcar(chaveiro.janelas.get_mut(&remetente), contador) {
+            chaveiro.janelas.insert(remetente, primeira);
+        }
+
+        let mut saida = Vec::with_capacity(claro.len() + corpo.len());
+        saida.extend_from_slice(claro);
+        saida.extend_from_slice(&corpo);
+        Ok(saida)
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn chave(epoca: u32, semente: u8) -> ChaveDaEpoca {
+        ChaveDaEpoca::de_bytes(epoca, [semente; 32])
+    }
+
+    /// Um quadro-chave como o `seele-video` monta (`montar_annex_b`): SPS e
+    /// PPS com código de início de 4 bytes, e a fatia IDR.
+    fn quadro_chave() -> Vec<u8> {
+        let mut q = vec![0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0xda, 0x01];
+        q.extend_from_slice(&[0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80]);
+        q.extend_from_slice(&[0, 0, 0, 1, 0x65, 0x88, 0x84, 0x00, 0x00, 0x03, 0x01]);
+        q.extend((0..200_u16).map(|i| (i % 251) as u8));
+        q
+    }
+
+    /// Um quadro de fatia comum, com código de início de 3 bytes.
+    fn quadro_comum() -> Vec<u8> {
+        let mut q = vec![0, 0, 1, 0x41, 0x9a, 0x02];
+        q.extend((0..120_u16).map(|i| (i * 7 % 256) as u8));
+        q
+    }
+
+    fn opus() -> Vec<u8> {
+        (0..80_u8).collect()
+    }
+
+    #[test]
+    fn a_voz_e_o_video_vao_e_voltam() {
+        let k = chave(1, 7);
+        let mut cifrador = Cifrador::novo(&k, 42);
+        let mut decifrador = Decifrador::com_chaves(&[k]);
+        for (carga, quadro) in [
+            (Carga::Voz, opus()),
+            (Carga::Video, quadro_chave()),
+            (Carga::Video, quadro_comum()),
+            (Carga::Voz, Vec::new()),
+        ] {
+            let cifrado = cifrador.cifrar(carga, &quadro).unwrap();
+            assert_ne!(cifrado, quadro, "{carga:?} saiu em claro");
+            assert_eq!(
+                decifrador.decifrar(carga, 42, &cifrado).unwrap(),
+                quadro,
+                "{carga:?} não voltou"
+            );
+        }
+    }
+
+    #[test]
+    fn a_voz_sai_inteira_cifrada_e_o_mesmo_quadro_nunca_sai_igual() {
+        let k = chave(1, 7);
+        let mut cifrador = Cifrador::novo(&k, 42);
+        assert_eq!(bytes_em_claro(Carga::Voz, &opus()), 0);
+        let a = cifrador.cifrar(Carga::Voz, &opus()).unwrap();
+        let b = cifrador.cifrar(Carga::Voz, &opus()).unwrap();
+        assert_ne!(a, b, "o contador não andou: o nonce repetiu");
+        assert_eq!(
+            a.len(),
+            opus().len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE,
+            "a voz não ganha mais que a etiqueta e o rodapé"
+        );
+        assert!(
+            !a.windows(8).any(|j| opus().windows(8).any(|o| o == j)),
+            "um pedaço do Opus passou em claro"
+        );
+    }
+
+    #[test]
+    fn no_video_o_que_fica_em_claro_e_igual_ao_original() {
+        let k = chave(3, 9);
+        let mut cifrador = Cifrador::novo(&k, 1);
+        for quadro in [quadro_chave(), quadro_comum()] {
+            let claro = bytes_em_claro(Carga::Video, &quadro);
+            assert!(claro > 0, "o cabeçalho da unidade NAL foi cifrado");
+            let cifrado = cifrador.cifrar(Carga::Video, &quadro).unwrap();
+            assert_eq!(cifrado.get(..claro), quadro.get(..claro));
+            assert_eq!(
+                bytes_em_claro(Carga::Video, &cifrado),
+                claro,
+                "quem recebe não acha o mesmo começo em claro"
+            );
+            // A primeira unidade de fatia: o cabeçalho dela fica, o resto não.
+            assert_eq!(
+                cifrado.get(claro - 1).map(|b| b & 0x1f),
+                quadro.get(claro - 1).map(|b| b & 0x1f)
+            );
+        }
+        // SPS e PPS ficam em claro; a fatia IDR, só o cabeçalho.
+        assert_eq!(bytes_em_claro(Carga::Video, &quadro_chave()), 23);
+        assert_eq!(bytes_em_claro(Carga::Video, &quadro_comum()), 4);
+    }
+
+    #[test]
+    fn um_quadro_sem_fatia_sai_inteiro_cifrado() {
+        let sem_codigo = vec![0x65, 1, 2, 3];
+        assert_eq!(bytes_em_claro(Carga::Video, &sem_codigo), 0);
+        assert_eq!(bytes_em_claro(Carga::Video, &[0, 0, 0, 1, 0x67, 1]), 0);
+        let k = chave(1, 1);
+        let cifrado = Cifrador::novo(&k, 5)
+            .cifrar(Carga::Video, &sem_codigo)
+            .unwrap();
+        assert_eq!(
+            Decifrador::com_chaves(&[k])
+                .decifrar(Carga::Video, 5, &cifrado)
+                .unwrap(),
+            sem_codigo
+        );
+    }
+
+    /// O empacotador H.264 (o do `str0m` e o do navegador) corta o quadro nos
+    /// códigos de início. Um `00 00 01` no meio do que foi cifrado viraria uma
+    /// unidade NAL de mentira, e o quadro não voltaria igual.
+    #[test]
+    fn o_video_cifrado_nunca_tem_codigo_de_inicio_depois_do_claro() {
+        let k = chave(1, 0);
+        let mut cifrador = Cifrador::novo(&k, 0);
+        let mut decifrador = Decifrador::com_chaves(&[k]);
+        // Muitos zeros cifrados acabam dando `00 00 0x` em algum lugar, e os
+        // contadores pequenos do rodapé são quase todos zero.
+        for n in 0..300_u32 {
+            let mut quadro = vec![0, 0, 0, 1, 0x41];
+            quadro.extend(std::iter::repeat_n(0_u8, (n % 40) as usize));
+            let cifrado = cifrador.cifrar(Carga::Video, &quadro).unwrap();
+            let claro = bytes_em_claro(Carga::Video, &cifrado);
+            let resto = cifrado.get(claro..).unwrap();
+            assert!(
+                !resto
+                    .windows(3)
+                    .any(|j| j[0] == 0 && j[1] == 0 && j[2] <= 2),
+                "um `00 00 0x` no quadro {n}"
+            );
+            assert_ne!(resto.last(), Some(&0), "o quadro {n} termina em zero");
+            assert_eq!(
+                decifrador.decifrar(Carga::Video, 0, &cifrado).unwrap(),
+                quadro
+            );
+        }
+    }
+
+    /// O desempacotador devolve cada unidade com o código de início de 4
+    /// bytes, mesmo a que saiu com o de 3. O começo em claro muda de tamanho,
+    /// e a fatia continua decifrando.
+    #[test]
+    fn o_video_sobrevive_ao_codigo_de_inicio_trocado_pelo_desempacotador() {
+        let k = chave(1, 4);
+        let quadro = quadro_comum();
+        let cifrado = Cifrador::novo(&k, 9).cifrar(Carga::Video, &quadro).unwrap();
+        let mut reempacotado = vec![0];
+        reempacotado.extend_from_slice(&cifrado);
+        let mut esperado = vec![0];
+        esperado.extend_from_slice(&quadro);
+        assert_eq!(
+            Decifrador::com_chaves(&[k])
+                .decifrar(Carga::Video, 9, &reempacotado)
+                .unwrap(),
+            esperado
+        );
+    }
+
+    #[test]
+    fn um_byte_mudado_e_recusado() {
+        let k = chave(1, 7);
+        for (carga, quadro) in [(Carga::Voz, opus()), (Carga::Video, quadro_chave())] {
+            let cifrado = Cifrador::novo(&k, 3).cifrar(carga, &quadro).unwrap();
+            for i in 0..cifrado.len() {
+                let mut torto = cifrado.clone();
+                if let Some(b) = torto.get_mut(i) {
+                    *b ^= 0x10;
+                }
+                let r = Decifrador::com_chaves(std::slice::from_ref(&k)).decifrar(carga, 3, &torto);
+                assert!(r.is_err(), "{carga:?}: o byte {i} mudou e passou");
+            }
+        }
+    }
+
+    #[test]
+    fn o_remetente_e_a_carga_fazem_parte_do_que_se_confere() {
+        let k = chave(1, 7);
+        let cifrado = Cifrador::novo(&k, 3).cifrar(Carga::Voz, &opus()).unwrap();
+        assert_eq!(
+            Decifrador::com_chaves(std::slice::from_ref(&k)).decifrar(Carga::Voz, 4, &cifrado),
+            Err(ErroDeCifra::Adulterado),
+            "o quadro de 3 passou como se fosse de 4"
+        );
+        assert!(Decifrador::com_chaves(&[k])
+            .decifrar(Carga::Video, 3, &cifrado)
+            .is_err());
+    }
+
+    #[test]
+    fn o_repetido_e_recusado_e_o_atrasado_dentro_da_janela_passa() {
+        let k = chave(1, 7);
+        let mut cifrador = Cifrador::novo(&k, 8);
+        let mut decifrador = Decifrador::com_chaves(&[k]);
+        let quadros: Vec<Vec<u8>> = (0..200)
+            .map(|_| cifrador.cifrar(Carga::Voz, &opus()).unwrap())
+            .collect();
+        let primeiro = quadros.first().unwrap();
+        assert!(decifrador.decifrar(Carga::Voz, 8, primeiro).is_ok());
+        assert_eq!(
+            decifrador.decifrar(Carga::Voz, 8, primeiro),
+            Err(ErroDeCifra::Repetido)
+        );
+        // Fora de ordem dentro da janela: passa uma vez.
+        let q100 = quadros.get(100).unwrap();
+        let q50 = quadros.get(50).unwrap();
+        assert!(decifrador.decifrar(Carga::Voz, 8, q100).is_ok());
+        assert!(decifrador.decifrar(Carga::Voz, 8, q50).is_ok());
+        assert_eq!(
+            decifrador.decifrar(Carga::Voz, 8, q50),
+            Err(ErroDeCifra::Repetido)
+        );
+        // 199 chega; o 50 e o 60 ficam a 149 e 139 contadores: fora da janela
+        // de 128, recusados mesmo sem nunca terem chegado.
+        assert!(decifrador
+            .decifrar(Carga::Voz, 8, quadros.get(199).unwrap())
+            .is_ok());
+        assert_eq!(
+            decifrador.decifrar(Carga::Voz, 8, quadros.get(60).unwrap()),
+            Err(ErroDeCifra::Repetido)
+        );
+        // O 72 está a 127: ainda dentro.
+        assert!(decifrador
+            .decifrar(Carga::Voz, 8, quadros.get(72).unwrap())
+            .is_ok());
+        // A janela é de cada remetente.
+        let mut outro = Cifrador::novo(&chave(1, 7), 9);
+        assert!(decifrador
+            .decifrar(Carga::Voz, 9, &outro.cifrar(Carga::Voz, &opus()).unwrap())
+            .is_ok());
+    }
+
+    #[test]
+    fn um_quadro_adulterado_nao_gasta_o_contador() {
+        let k = chave(1, 7);
+        let cifrado = Cifrador::novo(&k, 8).cifrar(Carga::Voz, &opus()).unwrap();
+        let mut torto = cifrado.clone();
+        if let Some(b) = torto.first_mut() {
+            *b ^= 1;
+        }
+        let mut decifrador = Decifrador::com_chaves(&[k]);
+        assert_eq!(
+            decifrador.decifrar(Carga::Voz, 8, &torto),
+            Err(ErroDeCifra::Adulterado)
+        );
+        assert!(
+            decifrador.decifrar(Carga::Voz, 8, &cifrado).is_ok(),
+            "um quadro forjado com o mesmo contador calou o verdadeiro"
+        );
+    }
+
+    #[test]
+    fn a_epoca_velha_vale_so_enquanto_e_a_anterior() {
+        let (k1, k2, k3) = (chave(1, 1), chave(2, 2), chave(3, 3));
+        let de_1 = Cifrador::novo(&k1, 5).cifrar(Carga::Voz, &opus()).unwrap();
+        let de_2 = Cifrador::novo(&k2, 5).cifrar(Carga::Voz, &opus()).unwrap();
+        let de_3 = Cifrador::novo(&k3, 5).cifrar(Carga::Voz, &opus()).unwrap();
+
+        let mut d = Decifrador::com_chaves(std::slice::from_ref(&k1));
+        assert_eq!(
+            d.decifrar(Carga::Voz, 5, &de_2),
+            Err(ErroDeCifra::EpocaDesconhecida),
+            "quem não recebeu a época 2 decifrou a 2"
+        );
+        d.trocar_chave(&k2);
+        assert!(d.decifrar(Carga::Voz, 5, &de_1).is_ok());
+        assert!(d.decifrar(Carga::Voz, 5, &de_2).is_ok());
+        d.trocar_chave(&k3);
+        assert!(d.decifrar(Carga::Voz, 5, &de_3).is_ok());
+        assert_eq!(
+            d.decifrar(Carga::Voz, 5, &de_1),
+            Err(ErroDeCifra::EpocaDesconhecida),
+            "a época 1 continuou valendo depois de duas trocas"
+        );
+
+        // `com_chaves` guarda as duas mais novas, em qualquer ordem.
+        let mut d = Decifrador::com_chaves(&[k3.clone(), k1.clone(), k2.clone()]);
+        assert!(d.decifrar(Carga::Voz, 5, &de_3).is_ok());
+        assert!(d.decifrar(Carga::Voz, 5, &de_2).is_ok());
+        assert_eq!(
+            d.decifrar(Carga::Voz, 5, &de_1),
+            Err(ErroDeCifra::EpocaDesconhecida)
+        );
+
+        // Uma época mais velha que a atual chegando depois não derruba nada.
+        d.trocar_chave(&k1);
+        let r = d.decifrar(
+            Carga::Voz,
+            6,
+            &Cifrador::novo(&k3, 6).cifrar(Carga::Voz, &opus()).unwrap(),
+        );
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    /// Quem saiu ficou com a chave da época em que estava. A seguinte, que
+    /// não recebeu, não abre nada — nem quando o byte da época no rodapé
+    /// coincide (a época 257 tem o mesmo byte da 1).
+    #[test]
+    fn quem_saiu_nao_decifra_a_epoca_seguinte() {
+        let velha = chave(1, 1);
+        let nova = chave(257, 2);
+        let cifrado = Cifrador::novo(&nova, 5)
+            .cifrar(Carga::Voz, &opus())
+            .unwrap();
+        assert!(Decifrador::com_chaves(&[velha])
+            .decifrar(Carga::Voz, 5, &cifrado)
+            .is_err());
+        let cifrado = Cifrador::novo(&chave(2, 2), 5)
+            .cifrar(Carga::Voz, &opus())
+            .unwrap();
+        assert_eq!(
+            Decifrador::com_chaves(&[chave(1, 1)]).decifrar(Carga::Voz, 5, &cifrado),
+            Err(ErroDeCifra::EpocaDesconhecida)
+        );
+    }
+
+    #[test]
+    fn quadros_curtos_e_sem_chave_sao_recusados_sem_panico() {
+        let k = chave(1, 1);
+        let mut d = Decifrador::com_chaves(std::slice::from_ref(&k));
+        for n in 0..(BYTES_DA_ETIQUETA + BYTES_DO_RODAPE) {
+            assert!(d.decifrar(Carga::Voz, 1, &vec![0; n]).is_err());
+            assert!(d.decifrar(Carga::Video, 1, &vec![0; n]).is_err());
+        }
+        assert!(Decifrador::com_chaves(&[])
+            .decifrar(
+                Carga::Voz,
+                1,
+                &Cifrador::novo(&k, 1).cifrar(Carga::Voz, &opus()).unwrap()
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn a_chave_nao_aparece_no_debug() {
+        let k = chave(4, 0xab);
+        let texto = format!(
+            "{k:?} {:?} {:?}",
+            Cifrador::novo(&k, 1),
+            Decifrador::com_chaves(std::slice::from_ref(&k))
+        );
+        assert!(texto.contains('4'));
+        assert!(!texto.contains("171"), "a chave apareceu: {texto}");
+    }
+
+    proptest::proptest! {
+        /// Qualquer quadro, com zeros e códigos de início onde caírem, vai e
+        /// volta, e depois do claro o vídeo nunca tem código de início.
+        #[test]
+        fn qualquer_quadro_vai_e_volta(
+            quadro in proptest::collection::vec(
+                proptest::prop_oneof![proptest::num::u8::ANY, proptest::strategy::Just(0_u8), proptest::strategy::Just(1_u8)],
+                0..400,
+            ),
+            remetente in proptest::num::u32::ANY,
+            epoca in proptest::num::u32::ANY,
+        ) {
+            let k = chave(epoca, 0x5a);
+            let mut cifrador = Cifrador::novo(&k, remetente);
+            let mut decifrador = Decifrador::com_chaves(&[k]);
+            for carga in [Carga::Voz, Carga::Video] {
+                let cifrado = cifrador.cifrar(carga, &quadro).unwrap();
+                if carga == Carga::Video {
+                    let claro = bytes_em_claro(carga, &quadro);
+                    proptest::prop_assert_eq!(bytes_em_claro(carga, &cifrado), claro);
+                    let resto = cifrado.get(claro..).unwrap();
+                    proptest::prop_assert!(!resto.windows(3).any(|j| j[0] == 0 && j[1] == 0 && j[2] <= 2));
+                }
+                proptest::prop_assert_eq!(decifrador.decifrar(carga, remetente, &cifrado).unwrap(), quadro.clone());
+            }
+        }
+
+        /// Lixo nunca entra em pânico e nunca decifra.
+        #[test]
+        fn lixo_e_recusado_sem_panico(lixo in proptest::collection::vec(proptest::num::u8::ANY, 0..200)) {
+            let mut d = Decifrador::com_chaves(&[chave(0, 1)]);
+            proptest::prop_assert!(d.decifrar(Carga::Voz, 0, &lixo).is_err());
+            proptest::prop_assert!(d.decifrar(Carga::Video, 0, &lixo).is_err());
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_chave_nova_e_sorteada() {
+        let a = ChaveDaEpoca::nova(9).unwrap();
+        let b = ChaveDaEpoca::nova(9).unwrap();
+        assert_eq!(a.epoca, 9);
+        assert_ne!(a.chave, b.chave);
+        assert_ne!(a.chave, [0; 32]);
+    }
+}
