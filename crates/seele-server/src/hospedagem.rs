@@ -482,7 +482,33 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
     ) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, ponto, false).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            ponto,
+            false,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
+    }
+
+    /// [`Self::iniciar_sala`] com **o que a sala atende além do `CHAMADO`**
+    /// (desenho de alcance): os pedidos da ponte de um amigo, direto no socket
+    /// dela, e as consultas de aceite que o ponto novo repassa
+    /// ([`crate::alcance::encontro::AtencoesDaSala`]).
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_com_atencoes(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        atencoes: crate::alcance::encontro::AtencoesDaSala,
+    ) -> Result<Self> {
+        Self::subir_sala(porta, semente, apelido, ponto, false, atencoes).await
     }
 
     /// **O modo local** (E9) de [`Self::iniciar`]: só loopback (`127.0.0.1`),
@@ -512,7 +538,15 @@ impl Hospedagem {
     ///
     /// Os mesmos de [`Self::iniciar_sala`].
     pub async fn iniciar_sala_local(porta: u16, semente: &[u8; 32], apelido: &str) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, None, true).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            None,
+            true,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
     }
 
     async fn subir_sala(
@@ -521,6 +555,7 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
         modo_local: bool,
+        atencoes: crate::alcance::encontro::AtencoesDaSala,
     ) -> Result<Self> {
         let pessoa = ed25519_dalek::SigningKey::from_bytes(semente);
         let dono = pessoa.verifying_key().to_bytes();
@@ -556,6 +591,7 @@ impl Hospedagem {
             move |pelo, _, escuta| {
                 ponto.map(|ponto| {
                     crate::alcance::encontro::Convocacao::para_sala(pelo, escuta, pessoa, ponto)
+                        .com_atencoes(atencoes)
                 })
             },
         )

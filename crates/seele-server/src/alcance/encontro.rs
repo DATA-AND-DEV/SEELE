@@ -112,6 +112,55 @@ pub const CHAMADOS_POR_MINUTO: usize = 30;
 /// A janela de [`CHAMADOS_POR_MINUTO`].
 const JANELA_DOS_CHAMADOS: Duration = Duration::from_secs(60);
 
+/// Quantos pedidos da ponte de um amigo a sala atende por minuto (desenho de
+/// alcance, §3). Cada um custa abrir um envelope e conferir uma assinatura, e
+/// a resposta é menor que o pedido; uma ligação pede duas vezes, com
+/// repetições.
+pub const PEDIDOS_DE_REPASSE_POR_MINUTO: usize = 60;
+
+/// Quantas consultas de aceite a sala atende por minuto (desenho de alcance,
+/// decisão 7): cada uma pergunta a uma pessoa.
+pub const CONSULTAS_POR_MINUTO: usize = 6;
+
+/// Quem atende, na sala, os pedidos da ponte de um amigo
+/// (`seele_proto::repasse_de_amigo`): recebe a origem e o datagrama, e devolve
+/// a resposta, ou `None` para calar. Quem embute (o app) sabe dos amigos, da
+/// opção e do teto; aqui só se entrega.
+pub type AtendeRepasse = Arc<dyn Fn(SocketAddr, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+
+/// O que a sala responde a uma consulta de aceite: pergunta à pessoa («A
+/// ligação vai passar pelo PC de Maria, amiga de Alexandre. Aceitar?») e
+/// devolve a decisão. Sem resposta no prazo do ponto, quem liga ouve `CALADO`.
+pub type DecideAceite = Arc<
+    dyn Fn(
+            encontro::aceite::PedidoDeAceite,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = encontro::aceite::Decisao> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// **O que a sala pessoal atende além do `CHAMADO`** (desenho de alcance):
+/// os pedidos da ponte de um amigo, direto no socket, e as consultas de
+/// aceite que o ponto novo repassa. As duas opcionais: sem elas, a sala é a de
+/// sempre, e o que chega para elas é largado.
+#[derive(Clone, Default)]
+pub struct AtencoesDaSala {
+    /// Os pedidos da ponte de um amigo.
+    pub repasse: Option<AtendeRepasse>,
+    /// As consultas de aceite.
+    pub aceite: Option<DecideAceite>,
+}
+
+impl std::fmt::Debug for AtencoesDaSala {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AtencoesDaSala")
+            .field("repasse", &self.repasse.is_some())
+            .field("aceite", &self.aceite.is_some())
+            .finish()
+    }
+}
+
 /// Por que o degrau 4 não deu.
 ///
 /// Variantes, e não um texto, pelo mesmo motivo do degrau 3: o que a pessoa pode
@@ -250,6 +299,9 @@ pub struct Convocacao {
     /// longo, que é a do `fp=` ([`Self::para_servidor`], ADR 0069): é o que
     /// quem tem só o código do servidor não tem, e o ponto repassa a ele.
     pub impressao_dtls: Option<[u8; 32]>,
+    /// O que a sala atende além do `CHAMADO` ([`AtencoesDaSala`]). Só a sala
+    /// ([`Self::com_atencoes`]).
+    pub atencoes: AtencoesDaSala,
 }
 
 impl Convocacao {
@@ -270,7 +322,20 @@ impl Convocacao {
             escuta,
             assinante: Some(assinante),
             impressao_dtls: None,
+            atencoes: AtencoesDaSala::default(),
         }
+    }
+
+    /// **O que esta sala atende além do `CHAMADO`** (desenho de alcance): a
+    /// ponte de um amigo e o aceite. Numa convocação que não é assinada (um
+    /// servidor guardado) não muda nada: entrar num servidor pela ponte não
+    /// pede aceite, e quem serve de ponte é a sala.
+    #[must_use]
+    pub fn com_atencoes(mut self, atencoes: AtencoesDaSala) -> Self {
+        if self.assinada() {
+            self.atencoes = atencoes;
+        }
+        self
     }
 
     /// **A impressão DTLS que esta sala diz ao atender um chamado** (ADR
@@ -324,6 +389,7 @@ impl Convocacao {
             escuta,
             assinante: None,
             impressao_dtls: seele_proto::codigo_do_servidor::impressao_de_hex(impressao_digital),
+            atencoes: AtencoesDaSala::default(),
         })
     }
 
@@ -464,6 +530,8 @@ struct Registro {
     recusa: Option<encontro::Motivo>,
     /// O ponto recusou o cookie que deu.
     cookie_recusado: bool,
+    /// O que a sala atende além do `CHAMADO`.
+    atencoes: AtencoesDaSala,
 }
 
 impl Registro {
@@ -483,6 +551,7 @@ impl Registro {
             aviso: None,
             recusa: None,
             cookie_recusado: false,
+            atencoes: convocacao.atencoes.clone(),
         }
     }
 
@@ -1035,23 +1104,102 @@ impl RegistroNoQuarto {
 /// responde de porta efêmera, e quem consegue forjar um endereço de origem
 /// forja a porta junto. Um `CHAMADO` forjado direto neste socket, de fora do
 /// ponto, não fura nada.
+/// Atende um pedido da ponte de um amigo que chegou direto ao socket: entrega
+/// a quem embute e devolve a resposta à origem, que **nunca é maior** que o
+/// pedido. Sem quem atenda, ou acima do teto por minuto, cala.
+fn atender_repasse(
+    ponta: &Ponta,
+    origem: SocketAddr,
+    bytes: &[u8],
+    registro: &Registro,
+    janela: &mut VecDeque<tokio::time::Instant>,
+) {
+    let Some(atende) = registro.atencoes.repasse.as_ref() else {
+        return;
+    };
+    if !cabe_mais_um(janela, PEDIDOS_DE_REPASSE_POR_MINUTO) {
+        tracing::debug!("repasse de amigo: pedidos demais neste minuto; calado");
+        return;
+    }
+    let Some(resposta) = atende(origem, bytes) else {
+        return;
+    };
+    if resposta.len() > bytes.len() {
+        tracing::warn!("repasse de amigo: a resposta era maior que o pedido; não saiu");
+        return;
+    }
+    if let Err(erro) = ponta.enviar_bruto(origem, &resposta) {
+        tracing::debug!(%erro, "repasse de amigo: a resposta não saiu");
+    }
+}
+
+/// Atende um `CONSULTADO` do ponto (o aceite da ponte, cifrado): abre o
+/// envelope com a chave da sala, pergunta a quem embute (a pessoa decide) e
+/// manda o `DECIDE` ao ponto, numa tarefa à parte — a pessoa leva segundos, e
+/// o laço continua atendendo.
+fn atender_consulta(
+    ponta: &Ponta,
+    ponto: SocketAddr,
+    consultado: encontro::aceite::Consultado,
+    registro: &Registro,
+    janela: &mut VecDeque<tokio::time::Instant>,
+) {
+    let (Some(decide), Some(assinante)) = (registro.atencoes.aceite.as_ref(), &registro.assinante)
+    else {
+        return;
+    };
+    if consultado.escuta != *registro.marcas.escuta() {
+        tracing::debug!("aceite: um CONSULTADO para outra escuta; ignorado");
+        return;
+    }
+    if !cabe_mais_um(janela, CONSULTAS_POR_MINUTO) {
+        tracing::warn!("aceite: consultas demais neste minuto; esta fica sem resposta");
+        return;
+    }
+    let Ok((pedido, volta)) =
+        encontro::aceite::abrir_pedido(&assinante.chave.to_bytes(), &consultado.envelope)
+    else {
+        tracing::debug!("aceite: um envelope que não abre com esta chave; ignorado");
+        return;
+    };
+    let decidindo = decide(pedido);
+    let ponta = ponta.clone();
+    tokio::spawn(async move {
+        let decisao = decidindo.await;
+        let resposta = encontro::aceite::decide(&encontro::aceite::Decide {
+            escuta: consultado.escuta,
+            id: consultado.id,
+            decisao: encontro::aceite::selar_decisao(&volta, decisao),
+        });
+        tracing::info!(?decisao, "aceite: a sala decidiu");
+        if let Err(erro) = ponta.enviar_bruto(ponto, &resposta) {
+            tracing::debug!(%erro, "aceite: o DECIDE não saiu");
+        }
+    });
+}
+
 fn e_do_ponto(origem: SocketAddr, ponto: SocketAddr) -> bool {
     origem.ip().to_canonical() == ponto.ip().to_canonical()
 }
 
 /// Se ainda cabe um chamado na janela de um minuto (R2).
 fn cabe_mais_um_chamado(chamados: &mut VecDeque<tokio::time::Instant>) -> bool {
+    cabe_mais_um(chamados, CHAMADOS_POR_MINUTO)
+}
+
+/// Se ainda cabe mais um na janela de um minuto, com este teto.
+fn cabe_mais_um(janela: &mut VecDeque<tokio::time::Instant>, teto: usize) -> bool {
     let agora = tokio::time::Instant::now();
-    while chamados
+    while janela
         .front()
         .is_some_and(|quando| agora.duration_since(*quando) >= JANELA_DOS_CHAMADOS)
     {
-        chamados.pop_front();
+        janela.pop_front();
     }
-    if chamados.len() >= CHAMADOS_POR_MINUTO {
+    if janela.len() >= teto {
         return false;
     }
-    chamados.push_back(agora);
+    janela.push_back(agora);
     true
 }
 
@@ -1131,6 +1279,8 @@ async fn atender(
 ) {
     let mut relogio = tokio::time::interval(REAVIVAR);
     let mut chamados = VecDeque::new();
+    let mut repasses = VecDeque::new();
+    let mut consultas = VecDeque::new();
     let mut no_quarto = RegistroNoQuarto::default();
     loop {
         tokio::select! {
@@ -1140,8 +1290,19 @@ async fn atender(
             }
             recebido = caixa.recv() => {
                 let Some((origem, bytes)) = recebido else { break };
+                // A ponte de um amigo fala direto com a sala, de qualquer
+                // origem: quem pede é conferido pela assinatura e pela lista
+                // de amigos, não pelo IP.
+                if seele_proto::repasse_de_amigo::e_pedido(&bytes) {
+                    atender_repasse(&ponta, origem, &bytes, &registro, &mut repasses);
+                    continue;
+                }
                 if !e_do_ponto(origem, ponto) {
                     tracing::debug!(%origem, "ENC/3 de fora do ponto de encontro; ignorado");
+                    continue;
+                }
+                if let Some(consultado) = encontro::aceite::ler_consultado(&bytes) {
+                    atender_consulta(&ponta, ponto, consultado, &registro, &mut consultas);
                     continue;
                 }
                 let Some(resposta) = encontro::ler_resposta3(&bytes) else { continue };
@@ -1205,6 +1366,20 @@ pub(crate) mod testes {
     pub(crate) async fn ponto_de_teste(
         recusar: Option<encontro::Motivo>,
     ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno) {
+        let (socket, onde, caderno, _) = ponto_de_teste_com_resto(recusar).await;
+        (socket, onde, caderno)
+    }
+
+    /// O que o ponto de teste recebeu e não é um pedido do ENC/3 de antes (o
+    /// `DECIDE`, por exemplo), com quem mandou.
+    type Resto = Arc<std::sync::Mutex<Vec<(Vec<u8>, SocketAddr)>>>;
+
+    /// O [`ponto_de_teste`] que guarda também o [`Resto`].
+    async fn ponto_de_teste_com_resto(
+        recusar: Option<encontro::Motivo>,
+    ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno, Resto) {
+        let resto: Resto = Arc::default();
+        let sobra = Arc::clone(&resto);
         let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let onde = socket.local_addr().unwrap();
         let caderno: Caderno = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1214,6 +1389,7 @@ pub(crate) mod testes {
             let mut balde = [0_u8; encontro::TAMANHO3 + 1];
             while let Ok((lidos, de)) = servico.recv_from(&mut balde).await {
                 let Some(pedido) = balde.get(..lidos).and_then(encontro::analisar3) else {
+                    sobra.lock().unwrap().push((balde[..lidos].to_vec(), de));
                     continue;
                 };
                 anotador.lock().unwrap().push((pedido.clone(), de));
@@ -1241,7 +1417,7 @@ pub(crate) mod testes {
                 let _ = servico.send_to(&encontro::resposta3(&resposta), de).await;
             }
         });
-        (socket, onde, caderno)
+        (socket, onde, caderno, resto)
     }
 
     /// O endereço como o socket do ponto o vê, em forma canônica.
@@ -1814,5 +1990,202 @@ pub(crate) mod testes {
             assert!(cabe_mais_um_chamado(&mut chamados));
         }
         assert!(!cabe_mais_um_chamado(&mut chamados));
+    }
+
+    /// Uma sala com quem atenda a ponte de um amigo e o aceite.
+    async fn sala_com(
+        atencoes: AtencoesDaSala,
+    ) -> (
+        Encontro,
+        Arc<tokio::net::UdpSocket>,
+        Resto,
+        ed25519_dalek::SigningKey,
+    ) {
+        let pelo = pelo().await;
+        let (ponto, onde, _caderno, resto) = ponto_de_teste_com_resto(None).await;
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let convocacao =
+            Convocacao::para_sala(pelo.clone(), escuta(&pelo), chave.clone(), onde.to_string())
+                .com_atencoes(atencoes);
+        let aberto = abrir(&convocacao).await.unwrap();
+        (aberto, ponto, resto, chave)
+    }
+
+    /// **A sala entrega o pedido da ponte de um amigo, de qualquer origem, a
+    /// quem embute, e devolve a resposta**, nunca maior que o pedido (desenho
+    /// de alcance, §3).
+    #[tokio::test]
+    async fn o_pedido_da_ponte_chega_a_quem_embute_e_a_resposta_volta() {
+        use seele_proto::repasse_de_amigo::{MAGIA, TAMANHO_DA_RESPOSTA, TAMANHO_DO_PEDIDO};
+        let vistos = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let anotar = Arc::clone(&vistos);
+        let atencoes = AtencoesDaSala {
+            repasse: Some(Arc::new(move |origem, bytes: &[u8]| {
+                anotar.lock().unwrap().push(origem);
+                // O primeiro byte depois da magia diz o que responder.
+                match bytes[MAGIA.len()] {
+                    1 => Some(vec![b'S'; TAMANHO_DA_RESPOSTA]),
+                    2 => Some(vec![b'S'; TAMANHO_DO_PEDIDO + 1]),
+                    _ => None,
+                }
+            })),
+            aceite: None,
+        };
+        let (aberto, _ponto, _, _) = sala_com(atencoes).await;
+        let quem = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut pedido = vec![0_u8; TAMANHO_DO_PEDIDO];
+        pedido[..MAGIA.len()].copy_from_slice(MAGIA);
+
+        for (tipo, deve_voltar) in [(1_u8, true), (2, false), (3, false)] {
+            pedido[MAGIA.len()] = tipo;
+            quem.send_to(&pedido, canonico(aberto.publico()))
+                .await
+                .unwrap();
+            let mut balde = [0_u8; 1024];
+            let lido =
+                tokio::time::timeout(Duration::from_millis(500), quem.recv_from(&mut balde)).await;
+            match lido {
+                Ok(Ok((lidos, _))) => {
+                    assert!(deve_voltar, "tipo {tipo}: voltou o que não devia");
+                    assert_eq!(lidos, TAMANHO_DA_RESPOSTA);
+                }
+                _ => assert!(!deve_voltar, "tipo {tipo}: a resposta não voltou"),
+            }
+        }
+        let vistos = vistos.lock().unwrap();
+        assert_eq!(vistos.len(), 3);
+        assert!(vistos
+            .iter()
+            .all(|origem| origem.port() == quem.local_addr().unwrap().port()));
+    }
+
+    /// Sem quem atenda, o pedido da ponte é largado em silêncio.
+    #[tokio::test]
+    async fn sem_quem_atenda_o_pedido_da_ponte_cala() {
+        use seele_proto::repasse_de_amigo::{MAGIA, TAMANHO_DO_PEDIDO};
+        let (aberto, _ponto, _, _) = sala_com(AtencoesDaSala::default()).await;
+        let quem = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut pedido = vec![0_u8; TAMANHO_DO_PEDIDO];
+        pedido[..MAGIA.len()].copy_from_slice(MAGIA);
+        quem.send_to(&pedido, canonico(aberto.publico()))
+            .await
+            .unwrap();
+        let mut balde = [0_u8; 1024];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(400), quem.recv_from(&mut balde))
+                .await
+                .is_err()
+        );
+    }
+
+    /// **O aceite da ponte**: o `CONSULTADO` que o ponto repassa abre com a
+    /// chave da sala, quem embute decide, e o `DECIDE` volta ao ponto com a
+    /// decisão que só quem pediu abre (desenho de alcance, decisão 7).
+    #[tokio::test]
+    async fn a_consulta_do_ponto_vira_pergunta_e_a_decisao_volta_selada() {
+        use encontro::aceite::{self, Decisao, PedidoDeAceite};
+        let perguntas = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let anotar = Arc::clone(&perguntas);
+        let atencoes = AtencoesDaSala {
+            repasse: None,
+            aceite: Some(Arc::new(move |pedido: PedidoDeAceite| {
+                anotar.lock().unwrap().push(pedido.clone());
+                let decisao = if pedido.quem_repassa == "Maria" {
+                    Decisao::Aceito
+                } else {
+                    Decisao::Recusado
+                };
+                Box::pin(async move { decisao })
+            })),
+        };
+        let (aberto, ponto, resto, chave) = sala_com(atencoes).await;
+        let marcas = Assinante::novo(chave.clone()).marcas();
+
+        for (id, repassa, esperada) in [
+            (1_u8, "Maria", Decisao::Aceito),
+            (2, "Zé", Decisao::Recusado),
+        ] {
+            let pedido = PedidoDeAceite {
+                quem_liga: "Alexandre".to_owned(),
+                quem_repassa: repassa.to_owned(),
+            };
+            let (envelope, volta) =
+                aceite::selar_pedido(&chave.verifying_key().to_bytes(), [id; 32], &pedido).unwrap();
+            let consultado = aceite::consultado(&aceite::Consultado {
+                escuta: marcas.escuta().clone(),
+                id: [id; encontro::BYTES_DO_ID],
+                envelope,
+            });
+            ponto
+                .send_to(&consultado, canonico(aberto.publico()))
+                .await
+                .unwrap();
+            let ate = tokio::time::Instant::now() + Duration::from_secs(2);
+            let decide = loop {
+                let achado = resto.lock().unwrap().iter().find_map(|(bytes, _)| {
+                    match aceite::analisar(bytes) {
+                        Some(aceite::PedidoDoAceite::Decide(d))
+                            if d.id == [id; encontro::BYTES_DO_ID] =>
+                        {
+                            Some(d)
+                        }
+                        _ => None,
+                    }
+                });
+                if let Some(decide) = achado {
+                    break decide;
+                }
+                assert!(
+                    tokio::time::Instant::now() < ate,
+                    "o DECIDE não chegou ao ponto"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            assert_eq!(&decide.escuta, marcas.escuta());
+            assert_eq!(aceite::abrir_decisao(&volta, &decide.decisao), Ok(esperada));
+        }
+        assert_eq!(perguntas.lock().unwrap().len(), 2);
+    }
+
+    /// Um `CONSULTADO` que não vem do ponto não chega a quem decide.
+    #[tokio::test]
+    async fn a_consulta_de_fora_do_ponto_nao_pergunta_nada() {
+        use encontro::aceite::{self, Decisao, PedidoDeAceite};
+        let perguntou = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let p = Arc::clone(&perguntou);
+        let atencoes = AtencoesDaSala {
+            repasse: None,
+            aceite: Some(Arc::new(move |_: PedidoDeAceite| {
+                p.store(true, std::sync::atomic::Ordering::Relaxed);
+                Box::pin(async { Decisao::Aceito })
+            })),
+        };
+        let (aberto, _ponto, _, chave) = sala_com(atencoes).await;
+        let marcas = Assinante::novo(chave.clone()).marcas();
+        let pedido = PedidoDeAceite {
+            quem_liga: "A".to_owned(),
+            quem_repassa: "B".to_owned(),
+        };
+        let (envelope, _) =
+            aceite::selar_pedido(&chave.verifying_key().to_bytes(), [5; 32], &pedido).unwrap();
+        let estranho = tokio::net::UdpSocket::bind("127.0.0.2:0")
+            .await
+            .or(tokio::net::UdpSocket::bind("127.0.0.1:0").await)
+            .unwrap();
+        let consultado = aceite::consultado(&aceite::Consultado {
+            escuta: marcas.escuta().clone(),
+            id: [5; encontro::BYTES_DO_ID],
+            envelope,
+        });
+        estranho
+            .send_to(&consultado, canonico(aberto.publico()))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // No laço, o ponto e o estranho podem ter o mesmo IP (127.0.0.1): aí o
+        // teste não distingue, e só confere quando o IP é outro.
+        if estranho.local_addr().unwrap().ip() != std::net::Ipv4Addr::LOCALHOST {
+            assert!(!perguntou.load(std::sync::atomic::Ordering::Relaxed));
+        }
     }
 }
