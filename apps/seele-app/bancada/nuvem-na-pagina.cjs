@@ -22,7 +22,13 @@
 //    a conexão com o SFU abre (`NuvemAberta`).
 // 2. **Ouvir e falar**: na sala de voz, a voz de cada uma sai pela nuvem
 //    (`enviadosPelaNuvem`) e chega à outra decifrada e decodificada
-//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter.
+//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter. **A colisão é
+//    forçada** (N10): a oferta da voz do Beto segura até chegar o
+//    `NuvemAssinar` da voz da Ana, que a encontra sem resposta. Com
+//    `--colisao antes` (o padrão), a oferta segura antes de ir a quem hospeda
+//    (a janela entre o `createOffer` e o `NuvemPublicar`); com `--colisao
+//    depois`, ela vai, e quem segura é o `NuvemAssinar`, que a página só lê
+//    depois de mandar o `NuvemPublicar` (o servidor o descarta).
 // 3. **Transmitir e assistir**: Ana compartilha a tela; ela sai pela nuvem
 //    (o espelho dela vem dos quadros em claro do worker), Beto pede para
 //    assistir e a tela chega pela assinatura (`ScreenOpened` com as medidas
@@ -50,7 +56,7 @@ const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
 
 const argumentos = process.argv.slice(2);
 const opcao = (nome) => (argumentos.includes(nome) ? argumentos[argumentos.indexOf(nome) + 1] : null);
-const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && argumentos[i - 1] === "--json"));
+const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--json", "--colisao"].includes(argumentos[i - 1])));
 const [caminhoDoWasm, caminhoDaCifra, caminhoDoServidor, motor] = posicionais;
 if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => caminho && fs.existsSync(caminho)) || !["chromium", "webkit"].includes(motor)) {
   console.error(
@@ -60,6 +66,11 @@ if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => camin
   process.exit(2);
 }
 const SAIDA_JSON = opcao("--json");
+const COLISAO = opcao("--colisao") ?? "antes";
+if (!["antes", "depois"].includes(COLISAO)) {
+  console.error("--colisao: antes ou depois");
+  process.exit(2);
+}
 
 let terminou = false;
 process.on("beforeExit", () => {
@@ -116,11 +127,34 @@ function subirOServidor() {
 
 const dormir = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 
+/** O console de cada aba, para dizer onde uma aba travou. */
+const consoles = new WeakMap();
+
+/**
+ * **Uma aba que não responde vira falha, e não uma bancada pendurada**: o
+ * `evaluate` de uma página travada nunca volta. O erro diz o quê, e o fim do
+ * console da aba.
+ */
+async function naAba(aba, o_que, funcao, arg, prazoMs = 30_000) {
+  let relogio;
+  const travou = new Promise((_, rejeitar) => {
+    relogio = setTimeout(() => {
+      const fim = (consoles.get(aba) ?? []).slice(-8).map((m) => `${m.tipo}: ${m.texto}`);
+      rejeitar(new Error(`a aba travou em ${o_que} (${prazoMs} ms sem responder); o fim do console: ${JSON.stringify(fim)}`));
+    }, prazoMs);
+  });
+  try {
+    return await Promise.race([aba.evaluate(funcao, arg), travou]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
 async function esperar(aba, funcao, arg, prazoMs = 15_000) {
   const fim = Date.now() + prazoMs;
   let ultimo;
   for (;;) {
-    ultimo = await aba.evaluate(funcao, arg);
+    ultimo = await naAba(aba, "uma espera", funcao, arg);
     if (ultimo && ultimo.pronto) return ultimo;
     if (Date.now() > fim) return ultimo;
     await dormir(150);
@@ -128,7 +162,9 @@ async function esperar(aba, funcao, arg, prazoMs = 15_000) {
 }
 
 const invocar = (aba, comando, args) =>
-  aba.evaluate(
+  naAba(
+    aba,
+    `o ${comando}`,
     async ({ comando, args }) => {
       try {
         return { ok: await window.__TAURI__.core.invoke(comando, args) };
@@ -149,6 +185,7 @@ async function abrirUmaPagina(navegador, endereco, { tom, semTransformacao = fal
   const aba = await contexto.newPage();
   await contexto.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (rota) => rota.abort());
   const doConsole = [];
+  consoles.set(aba, doConsole);
   aba.on("console", (mensagem) => doConsole.push({ tipo: mensagem.type(), texto: mensagem.text() }));
   aba.on("pageerror", (erro) => doConsole.push({ tipo: "pageerror", texto: erro.message }));
   await aba.addInitScript(
@@ -216,6 +253,74 @@ async function entrarNaVoz(pagina, nome, sala) {
   confere("a sala de voz", aberto.pronto, `o áudio de ${nome} não abriu: ${aberto.abertura}`);
 }
 
+/**
+ * **Força a colisão** (N10) na próxima publicação desta página: a oferta dela
+ * e o próximo `NuvemAssinar` cruzam, seja qual for a ordem em que chegariam
+ * (no WebKit, a faixa da voz fica pronta depois da assinatura).
+ *
+ * - `antes`: o `NuvemAssinar` só é lido com a oferta segura antes do
+ *   `setLocalDescription`, e ela só segue depois de ele ser lido (a janela
+ *   entre o `createOffer` e o `NuvemPublicar`, o achado da N9).
+ * - `depois`: a oferta segura até o `NuvemAssinar` chegar (sem ser lido: o
+ *   servidor já espera a resposta), e ele só é lido depois de a página mandar
+ *   o `NuvemPublicar` (que o servidor descarta).
+ *
+ * Em `window.colisaoForcada`, se cruzou; em `window.rastroDaColisao`, a ordem.
+ */
+const forcarAColisao = (aba, quando) =>
+  aba.evaluate((quando) => {
+    window.colisaoForcada = null;
+    const t0 = performance.now();
+    window.rastroDaColisao = [];
+    const anotar = (o_que) => window.rastroDaColisao.push(`${Math.round(performance.now() - t0)} ${o_que}`);
+    const ate = async (condicao) => {
+      const fim = Date.now() + 8000;
+      while (!condicao() && Date.now() < fim) await new Promise((pronto) => setTimeout(pronto, 10));
+      return condicao();
+    };
+    const sessao = sessaoDaPonte.atual;
+    let segurando = false;
+    let publicou = false;
+    let lido = false;
+    let chegou = false;
+    const atender = sessao.atender.bind(sessao);
+    sessao.atender = (comando, args) => {
+      if (comando.startsWith("nuvem_")) anotar(comando);
+      const feito = atender(comando, args);
+      if (comando === "nuvem_publicar") publicou = true;
+      return feito;
+    };
+    const aoDobrar = sessao.aoDobrar;
+    let armada = true;
+    sessao.aoDobrar = (mensagem) => {
+      const nome = typeof mensagem === "string" ? mensagem : Object.keys(mensagem ?? {})[0] ?? "";
+      if (/^Nuvem/.test(nome)) anotar(nome);
+      if (armada && nome === "NuvemAssinar") {
+        armada = false;
+        chegou = true;
+        ate(() => (quando === "antes" ? segurando : publicou)).then((cruzou) => {
+          window.colisaoForcada = cruzou;
+          anotar("o NuvemAssinar é lido");
+          aoDobrar(mensagem);
+          lido = true;
+        });
+        return;
+      }
+      return aoDobrar(mensagem);
+    };
+    const original = RTCPeerConnection.prototype.setLocalDescription;
+    RTCPeerConnection.prototype.setLocalDescription = async function (descricao) {
+      if (descricao?.type === "offer") {
+        RTCPeerConnection.prototype.setLocalDescription = original;
+        anotar("a oferta segura");
+        segurando = true;
+        await ate(() => (quando === "antes" ? lido : chegou));
+        anotar("a oferta segue");
+      }
+      return original.call(this, descricao);
+    };
+  }, quando);
+
 /** A nuvem da sessão e a voz, de uma vez. */
 const lerANuvem = (aba) =>
   aba.evaluate(async () => {
@@ -262,6 +367,7 @@ const errosDoConsole = (pagina) =>
     // ------------------------------------------------ 2. ouvir e falar
     const sala = (await invocar(ana.aba, "snapshot", {})).ok?.voice_rooms?.[0]?.id;
     await entrarNaVoz(ana, "ana", sala);
+    await forcarAColisao(beto.aba, COLISAO);
     await entrarNaVoz(beto, "beto", sala);
     for (const [nome, pagina, outra] of [["ana", ana, "beto"], ["beto", beto, "ana"]]) {
       const ouviu = await esperar(pagina.aba, async () => {
@@ -272,6 +378,11 @@ const errosDoConsole = (pagina) =>
       medidas[`voz_${nome}`] = ouviu.voz;
       confere("2", ouviu.pronto, `${nome} não falou e ouviu ${outra} pela nuvem: ${JSON.stringify(ouviu)}`);
     }
+    const colisao = await beto.aba.evaluate(() => ({ forcada: window.colisaoForcada, contas: sessaoDaPonte.atual.nuvem.contas() }));
+    medidas.colisao = { quando: COLISAO, forcada: colisao.forcada, colisoes: colisao.contas.colisoes, publicadas: colisao.contas.publicadas, rastro: await beto.aba.evaluate(() => window.rastroDaColisao) };
+    medidas.mensagens_beto_no_caso_2 = await beto.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 20));
+    confere("2", colisao.forcada === true, `a colisão (${COLISAO}) não foi forçada: o NuvemAssinar não cruzou com a oferta do beto`);
+    confere("2", colisao.contas.colisoes === 1 && colisao.contas.publicadas === 1, `o beto não tratou a colisão (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
 
     // ---------------------------------------- 3. transmitir e assistir
     const antesNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
