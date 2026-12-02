@@ -21838,19 +21838,21 @@ fn a_semente_da_sala_nunca_atravessa_a_webview() {
         .filter(|c| !c.is_whitespace())
         .collect();
     // Duas idas, e só elas: a de sempre e a do modo local da build de teste
-    // (E9 da 0.17), que sobe a mesma sala só em loopback.
+    // (E9 da 0.17), que sobe a mesma sala só em loopback. A de sempre é a com
+    // atenções (a ponte de um amigo e o aceite, desenho de alcance §3): quem
+    // monta as atenções com a semente é o `seele-server`, e não o app.
     let idas = subir_em
-        .matches("iniciar_sala(porta,semente.bytes(),")
+        .matches("iniciar_sala_com_atencoes(porta,semente.bytes(),")
         .count()
         + subir_em
             .matches("iniciar_sala_local(porta,semente.bytes(),")
             .count();
     assert!(
         subir_em.contains("letsemente=seele_ffi::semente_da_sala(config)")
-            && subir_em.contains("iniciar_sala(porta,semente.bytes(),")
+            && subir_em.contains("iniciar_sala_com_atencoes(porta,semente.bytes(),")
             && subir_em.matches("semente.").count() == idas
             && idas <= 2,
-        "a semente faz em `sala::subir_em` outra coisa além de ir a `iniciar_sala`"
+        "a semente faz em `sala::subir_em` outra coisa além de ir a `iniciar_sala_com_atencoes`"
     );
 
     let main = read("src/main.rs");

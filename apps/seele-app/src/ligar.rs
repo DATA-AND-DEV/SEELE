@@ -230,7 +230,8 @@ fn anotar_a_ligacao_feita(config: &str, codigo: seele_ffi::Codigo) {
             erro = %format!("{erro:#}"),
             "a ligação feita não foi anotada na agenda"
         );
-    }
+    } // A troca «sou ponte» (desenho de alcance, decisão 8): só com amigo.
+    crate::repasse_de_amigo::lembrar_em_segundo_plano(config, codigo);
 }
 
 /// A entrada colada em CONECTAR (tarefa 30 da F7): a leitura do núcleo, com «é o

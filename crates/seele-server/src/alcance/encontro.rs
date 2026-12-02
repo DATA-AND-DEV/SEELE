@@ -67,6 +67,8 @@ use seele_proto::uri::Bilhete;
 use crate::transporte::Ponta;
 use crate::CaixaDoEnc;
 
+/// O pedido de aceite e a decisão, para quem embute a sala e responde.
+pub use seele_proto::encontro::aceite::{Decisao, PedidoDeAceite};
 /// O ponto de encontro do projeto, os endereços de reserva dele e a variável
 /// que o troca moram em `seele_proto::encontro`, com a leitura do ambiente
 /// (`ponto_escolhido`) e a regra que diz se um texto aponta para a produção

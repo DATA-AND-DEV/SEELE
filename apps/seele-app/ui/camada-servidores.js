@@ -914,6 +914,7 @@ function desenharAceiteDoRelay() {
 
 /** Desenha a seção REDE a partir do estado do Rust. */
 async function desenharRede() {
+  desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
   desenharAceiteDoRelay();
   $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
   $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
@@ -1002,5 +1003,79 @@ $("rede-relay-testar").addEventListener("click", () => {
   mexerNoRelay(() => invoke("testar_relay_cloudflare"), FRASES_DO_RELAY.testeOk).catch((falha) =>
     console.warn("rede:", falha),
   );
+});
+// REDE-RELAY-FIM
+
+// REDE-RELAY-INICIO — a ponte de um amigo divide com o relay o mês e os GB do
+// desenho (`mesDoRelay`, `gbDoRelay`); a regra do guarda vale aqui igual.
+// ------------------------------------------------------------------ PONTE
+//
+// «Deixar meus amigos usarem este PC como ponte» (desenho de alcance, §3), na
+// mesma seção REDE. A regra é do núcleo (`seele_core::repasse_de_amigo`): a
+// opção, o limite e o uso do mês moram lá, e cada comando devolve o estado
+// novo (`EstadoDaPonteNaTela`), que esta tela só desenha.
+
+/** O último estado que o Rust mandou. */
+let ponteDeAmigoEmMaos = null;
+
+async function desenharPonteDeAmigo() {
+  $("ponte-amigo-explicacao").textContent = FRASES_DA_PONTE_DE_AMIGO.explicacao;
+  try {
+    pintarPonteDeAmigo(await invoke("ponte_de_amigo"));
+  } catch {
+    // No navegador a ponte recusa: a página não empresta o PC.
+    $("ponte-amigo-status").textContent = FRASES_DA_PONTE_DE_AMIGO.naPagina;
+    $("ponte-amigo-ligar").disabled = true;
+    $("ponte-amigo-teto-guardar").disabled = true;
+  }
+}
+
+function pintarPonteDeAmigo(estado) {
+  if (!estado) return;
+  ponteDeAmigoEmMaos = estado;
+  const frases = FRASES_DA_PONTE_DE_AMIGO;
+  $("ponte-amigo-estado").textContent = estado.ligada ? frases.ligada : frases.desligada;
+  $("ponte-amigo-ligar").textContent = estado.ligada ? frases.botaoDesligar : frases.botaoLigar;
+  $("ponte-amigo-agora").textContent = !estado.ligada
+    ? ""
+    : estado.agora_nao
+      ? frases.agoraNao[estado.agora_nao] ?? ""
+      : frases.pronta;
+  if (document.activeElement !== $("ponte-amigo-teto")) $("ponte-amigo-teto").value = String(estado.teto_gb);
+  $("ponte-amigo-uso").textContent = frases.uso({
+    mes: mesDoRelay(estado.mes),
+    usados: gbDoRelay(estado.usados_no_mes),
+    teto: estado.teto_gb.toLocaleString("pt-BR"),
+  });
+}
+
+async function mexerNaPonteDeAmigo(pedido, frase) {
+  const status = $("ponte-amigo-status");
+  try {
+    const estado = await pedido();
+    pintarPonteDeAmigo(estado);
+    status.textContent = typeof frase === "function" ? frase(estado) : frase;
+  } catch {
+    status.textContent = FRASES_DA_PONTE_DE_AMIGO.disco;
+  }
+}
+
+$("ponte-amigo-ligar").addEventListener("click", () => {
+  const ligada = !ponteDeAmigoEmMaos?.ligada;
+  mexerNaPonteDeAmigo(() => invoke("ligar_ponte_de_amigo", { ligada }), "").catch((falha) =>
+    console.warn("ponte de amigo:", falha),
+  );
+});
+
+$("ponte-amigo-teto-guardar").addEventListener("click", () => {
+  const gb = Number($("ponte-amigo-teto").value);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 10000) {
+    $("ponte-amigo-status").textContent = FRASES_DA_PONTE_DE_AMIGO.tetoInvalido;
+    return;
+  }
+  mexerNaPonteDeAmigo(
+    () => invoke("teto_da_ponte_de_amigo", { gb }),
+    (estado) => FRASES_DA_PONTE_DE_AMIGO.tetoGuardado(estado.teto_gb.toLocaleString("pt-BR")),
+  ).catch((falha) => console.warn("ponte de amigo:", falha));
 });
 // REDE-RELAY-FIM

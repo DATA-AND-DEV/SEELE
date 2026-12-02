@@ -51,9 +51,14 @@ fn o_guardado_e_a_sala_sobem_so_em_loopback_e_sem_escada() {
         guardado.encerrar().await;
 
         let casa = tempfile::tempdir().expect("a casa");
-        let sala = super::sala::subir_em(&casa.path().display().to_string(), 0, None)
-            .await
-            .expect("a sala no modo local");
+        let sala = super::sala::subir_em(
+            &casa.path().display().to_string(),
+            0,
+            None,
+            super::sala::sem_atencoes,
+        )
+        .await
+        .expect("a sala no modo local");
         assert!(
             sala.endereco().ip().is_loopback(),
             "a sala do modo local atende fora do loopback: {}",

@@ -498,6 +498,10 @@ impl Hospedagem {
     /// dela, e as consultas de aceite que o ponto novo repassa
     /// ([`crate::alcance::encontro::AtencoesDaSala`]).
     ///
+    /// As atenções são montadas aqui, com a semente da sala (o atendente da
+    /// ponte abre os pedidos selados com ela): quem embute não precisa
+    /// carregá-la além desta chamada.
+    ///
     /// # Errors
     ///
     /// Os mesmos de [`Self::iniciar_sala`].
@@ -506,8 +510,9 @@ impl Hospedagem {
         semente: &[u8; 32],
         apelido: &str,
         ponto: Option<String>,
-        atencoes: crate::alcance::encontro::AtencoesDaSala,
+        atencoes: impl FnOnce(&[u8; 32]) -> crate::alcance::encontro::AtencoesDaSala,
     ) -> Result<Self> {
+        let atencoes = atencoes(semente);
         Self::subir_sala(porta, semente, apelido, ponto, false, atencoes).await
     }
 
