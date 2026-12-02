@@ -96,6 +96,36 @@ modelava exatamente isto: uma cópia que chega tarde é descartada.
   o lugar que o buffer manda calar sai do FEC; numa rajada achada tarde, o
   lugar que sobra sai do FEC; e o laço toca por ele e entrega a contagem.
 
+### O caminho real, nos traces da medição
+
+Os 60 traces da grade de 01/12 (5 sementes × 4 fases do relógio), passados
+por este caminho de verdade — a fala da medição codificada pelo
+`VoiceEncoder` com FEC, o `JitterBuffer` do produto, `quadro_da_vez`,
+`tem_lbrr` e `recover` —, numa bancada descartável que não entrou no
+repositório. A coluna «antes» reproduz exatamente a do relatório, o que
+confere a reprodução. Fala contínua, buffer do produto:
+
+| perfil | transporte | não tocados % | lacunas ≥ 60 ms/min | refeitos/min | SNR do lugar refeito |
+|---|---|---|---|---|---|
+| limpo | RTP | 0,00 → 0,00 | 0,0 → 0,0 | 0 | — |
+| wifi-sem-perda | RTP | 0,76 → 0,76 | 4,2 → 4,2 | 0 | — |
+| wifi1 | RTP | 1,78 → 1,38 | 8,3 → 6,9 | 12 | 1,7 → 7,5 dB |
+| wifi3 | SCTP (o de hoje) | 3,90 → 2,65 | 18,0 → 11,3 | 38 | 1,9 → 9,6 dB |
+| wifi3 | RTP | 3,81 → 2,74 | 18,3 → 12,4 | 32 | 2,0 → 8,4 dB |
+| inet+wifi2 | RTP | 3,06 → 2,24 | 14,7 → 10,6 | 25 | 1,6 → 8,5 dB |
+| aleat5 | RTP | 5,10 → 1,11 | 0,2 → 0,0 | 120 | 5,1 → 20,7 dB |
+
+- No Wi-Fi, o ganho é o que o modelo da medição previu (wifi3: 18 → 11 a 12
+  lacunas por minuto). Mais da metade dos lugares refeitos são os que o buffer
+  manda **calar**, o último de cada rajada.
+- Na perda aleatória o modelo previa 0,24%, e o real dá 1,1%: 14% dos pacotes
+  desta fala saem sem LBRR (os trechos baixos), e a perda que cai antes deles
+  volta ao PLC.
+- O lugar refeito depois de uma rajada sai pior (~9 dB) que o de uma perda
+  isolada (~20 dB), porque o decodificador chega a ele sem os quadros de antes;
+  ainda assim melhor que o silêncio (0 dB) ou o PLC de antes.
+- Sem perda (limpo, wifi-sem-perda), nada muda: o FEC nunca roda.
+
 ## Limites
 
 - **A perda esperada é fixa.** O `shiguredo_opus` só aceita `packet_loss_perc`
