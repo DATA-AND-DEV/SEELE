@@ -77,10 +77,15 @@ pub const PONTE: SessionId = SessionId(u64::MAX);
 /// De quanto em quanto tempo uma faixa sem pacotes é sondada de novo.
 pub const INTERVALO_DA_RESSONDA: Duration = Duration::from_secs(1);
 
-/// A janela das quedas: se metade ou mais dos membros de uma sala mandarem
-/// `NuvemCaiu` dentro dela, a nuvem desliga para todos (decisão do
+/// A janela das quedas: se dois ou mais membros distintos de uma sala, e
+/// metade ou mais dela, mandarem `NuvemCaiu` dentro dela, a nuvem desliga
+/// para todos (decisão do
 /// coordenador de 02/12/2026).
 pub const JANELA_DAS_QUEDAS: Duration = Duration::from_secs(5);
+
+/// Quantos membros distintos precisam cair na [`JANELA_DAS_QUEDAS`] para a
+/// nuvem desligar para todos: um só passa só ele para a ponte.
+pub const MINIMO_DE_QUEDAS: usize = 2;
 
 /// A taxa nominal de cada tipo de faixa, em bytes por segundo, para a
 /// estimativa do uso: o que a Cloudflare entrega a quem assina. Os números do
@@ -783,7 +788,10 @@ impl Conducao {
             .iter()
             .filter(|(&s, m)| s != PONTE && m.sala == Some(sala))
             .count();
-        if caidos.len() * 2 >= na_sala {
+        // Um membro sozinho nunca tira a nuvem dos outros (a pausa da voz do
+        // WebKit ao renegociar parece queda): são precisos dois distintos, e
+        // que sejam metade ou mais da sala.
+        if caidos.len() >= MINIMO_DE_QUEDAS && caidos.len() * 2 >= na_sala {
             tracing::warn!(
                 caidos = caidos.len(),
                 na_sala,
