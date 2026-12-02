@@ -280,3 +280,54 @@ pub async fn entrar(ambiente: &Ambiente, pessoa: &Pessoa, aparelho: &str) -> Str
     assert_eq!(resposta.status, 200, "{resposta:?}");
     resposta.corpo["sessao"].as_str().unwrap().to_owned()
 }
+
+impl Pessoa {
+    /// O pedido de `POST /v1/senha`, assinado com a chave desta pessoa.
+    pub fn pedido_de_senha(
+        &self,
+        desafio: &str,
+        novo_sal: &[u8],
+        novo_auth: &[u8],
+        novo_cofre: &[u8],
+    ) -> Value {
+        let chave_publica = self.chave_publica();
+        let (novo_sal, novo_auth, novo_cofre) = (b64(novo_sal), b64(novo_auth), b64(novo_cofre));
+        let assinatura = self.assinar(
+            "trocar-senha",
+            desafio,
+            &[&chave_publica, &novo_sal, &novo_auth, &novo_cofre],
+        );
+        json!({
+            "chave_publica": chave_publica,
+            "novo_sal": novo_sal,
+            "novo_auth": novo_auth,
+            "novo_cofre": novo_cofre,
+            "desafio": desafio,
+            "assinatura": assinatura,
+        })
+    }
+
+    /// O pedido de `DELETE /v1/conta`, assinado com a chave desta pessoa.
+    pub fn pedido_de_apagar(&self, desafio: &str) -> Value {
+        let chave_publica = self.chave_publica();
+        let assinatura = self.assinar("apagar-conta", desafio, &[&chave_publica]);
+        json!({ "chave_publica": chave_publica, "desafio": desafio, "assinatura": assinatura })
+    }
+}
+
+/// Quantas linhas do banco ainda falam desta chave (lido direto do arquivo).
+pub fn linhas_da_chave(ambiente: &Ambiente, chave_publica: &str) -> u64 {
+    let banco = rusqlite::Connection::open(&ambiente.servico.config().banco).unwrap();
+    ["contas", "confirmacoes", "sessoes", "itens"]
+        .iter()
+        .map(|tabela| {
+            banco
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {tabela} WHERE chave_publica = ?1"),
+                    [chave_publica],
+                    |linha| linha.get::<_, u64>(0),
+                )
+                .unwrap()
+        })
+        .sum()
+}

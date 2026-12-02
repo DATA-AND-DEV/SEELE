@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS itens (
     versao INTEGER NOT NULL,
     apagado INTEGER NOT NULL,
     cifrado TEXT NOT NULL,
+    -- O tamanho decodificado de `cifrado`, para a cota da conta.
+    bytes INTEGER NOT NULL,
     PRIMARY KEY (chave_publica, id)
 );
 CREATE INDEX IF NOT EXISTS itens_por_versao ON itens(chave_publica, versao);

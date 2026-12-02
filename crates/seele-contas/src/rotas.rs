@@ -35,6 +35,11 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
             pedido,
             caminho.trim_start_matches("/v1/aparelhos/"),
         ),
+        ("POST", "/v1/senha") => trocar_senha(servico, pedido),
+        ("GET", "/v1/listas") => ler_listas(servico, pedido),
+        ("POST", "/v1/listas") => gravar_listas(servico, pedido),
+        ("GET", "/v1/exportar") => exportar(servico, pedido),
+        ("DELETE", "/v1/conta") => apagar_conta(servico, pedido),
         _ => Err(Resposta::erro(404, "nao_encontrado")),
     };
     saida.unwrap_or_else(|erro| erro)
@@ -656,4 +661,340 @@ fn encerrar_aparelho(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
     } else {
         Err(Resposta::erro(404, "nao_encontrado"))
     }
+}
+
+// ---------------------------------------------------------------- trocar a senha
+
+#[derive(Deserialize)]
+struct TrocarSenha {
+    chave_publica: String,
+    novo_sal: String,
+    novo_auth: String,
+    novo_cofre: String,
+    desafio: String,
+    assinatura: String,
+}
+
+/// A sessão, se o pedido trouxe uma (e ela tem de valer); `None` se não trouxe.
+fn sessao_opcional(servico: &Servico, pedido: &Pedido) -> Result<Option<Sessao>, Resposta> {
+    if pedido.sessao.is_some() {
+        sessao(servico, pedido).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+/// Se veio sessão, ela tem de ser da mesma conta que a chave assinou.
+fn mesma_conta(sessao: Option<&Sessao>, chave_publica: &str) -> Result<(), Resposta> {
+    match sessao {
+        Some(s) if s.chave_publica != chave_publica => Err(Resposta::erro(403, "nao_autorizado")),
+        _ => Ok(()),
+    }
+}
+
+/// Troca a senha: um sal, uma chave de autenticação e um cofre novos. Quem
+/// autoriza é a assinatura da chave, e não a sessão: vale logado e vale pela
+/// frase de 24 palavras (decisão B do desenho). As outras sessões caem.
+fn trocar_senha(servico: &Servico, pedido: &Pedido) -> Saida {
+    limitar_ip(
+        servico,
+        pedido,
+        "assinados",
+        servico.config.limites.assinados_por_ip,
+    )?;
+    let atual = sessao_opcional(servico, pedido)?;
+    let t: TrocarSenha = ler(pedido)?;
+    let (Some(chave), Some(_), Some(auth), Some(_)) = (
+        exato::<32>(&t.chave_publica),
+        exato::<16>(&t.novo_sal),
+        exato::<32>(&t.novo_auth),
+        cripto::de_b64_ate(&t.novo_cofre, COFRE_MAXIMO),
+    ) else {
+        return Err(invalido());
+    };
+    mesma_conta(atual.as_ref(), &t.chave_publica)?;
+    conferir_assinatura(
+        servico,
+        "trocar-senha",
+        &chave,
+        &t.desafio,
+        &t.assinatura,
+        &[&t.chave_publica, &t.novo_sal, &t.novo_auth, &t.novo_cofre],
+    )?;
+    let hash = cripto::hash_auth(servico.config.argon, &auth).map_err(interno)?;
+    let agora = servico.relogio.agora();
+    let mut banco = servico.banco();
+    let tx = banco.transaction().map_err(interno)?;
+    let email: Option<String> = tx
+        .query_row(
+            "SELECT email FROM contas WHERE chave_publica = ?1",
+            params![t.chave_publica],
+            |linha| linha.get(0),
+        )
+        .optional()
+        .map_err(interno)?;
+    let Some(email) = email else {
+        return Err(Resposta::erro(404, "nao_encontrado"));
+    };
+    tx.execute(
+        "UPDATE contas SET sal = ?2, hash_auth = ?3, cofre = ?4 WHERE chave_publica = ?1",
+        params![t.chave_publica, t.novo_sal, hash, t.novo_cofre],
+    )
+    .map_err(interno)?;
+    tx.execute(
+        "DELETE FROM sessoes WHERE chave_publica = ?1 AND id IS NOT ?2",
+        params![t.chave_publica, atual.as_ref().map(|s| s.id.as_str())],
+    )
+    .map_err(interno)?;
+    enfileirar(&tx, &textos::senha_trocada(&email, &data_utc(agora)), agora).map_err(interno)?;
+    tx.commit().map_err(interno)?;
+    ok(json!({}))
+}
+
+// ---------------------------------------------------------------- listas
+
+/// O teto de um item cifrado.
+const ITEM_MAXIMO: usize = 64 * 1024;
+/// Itens por pedido.
+const ITENS_POR_PEDIDO: usize = 500;
+
+fn id_valido(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b':')
+}
+
+fn ler_listas(servico: &Servico, pedido: &Pedido) -> Saida {
+    let s = sessao(servico, pedido)?;
+    let desde = match pedido
+        .consulta
+        .as_deref()
+        .and_then(|consulta| campo(consulta, "desde"))
+    {
+        Some(texto) => texto.parse::<u64>().map_err(|_| invalido())?,
+        None => 0,
+    };
+    let banco = servico.banco();
+    let versao: u64 = banco
+        .query_row(
+            "SELECT versao FROM contas WHERE chave_publica = ?1",
+            params![s.chave_publica],
+            |linha| linha.get(0),
+        )
+        .map_err(interno)?;
+    let itens = itens_da_conta(&banco, &s.chave_publica, desde).map_err(interno)?;
+    ok(json!({ "itens": itens, "versao": versao }))
+}
+
+fn itens_da_conta(
+    banco: &rusqlite::Connection,
+    chave_publica: &str,
+    desde: u64,
+) -> rusqlite::Result<Vec<serde_json::Value>> {
+    let mut consulta = banco.prepare(
+        "SELECT id, versao, apagado, cifrado FROM itens
+         WHERE chave_publica = ?1 AND versao > ?2 ORDER BY versao",
+    )?;
+    let linhas = consulta.query_map(params![chave_publica, desde], |linha| {
+        Ok(json!({
+            "id": linha.get::<_, String>(0)?,
+            "versao": linha.get::<_, u64>(1)?,
+            "apagado": linha.get::<_, bool>(2)?,
+            "cifrado": linha.get::<_, String>(3)?,
+        }))
+    })?;
+    linhas.collect()
+}
+
+#[derive(Deserialize)]
+struct ItemNovo {
+    id: String,
+    apagado: bool,
+    cifrado: String,
+}
+
+#[derive(Deserialize)]
+struct GravarListas {
+    itens: Vec<ItemNovo>,
+}
+
+/// Grava itens. O servidor dá a cada um a próxima versão da conta, na ordem do
+/// pedido; quem decide qual mudança vence é o cliente, pela junção por item
+/// (o servidor não lê o que está cifrado). Tudo ou nada.
+fn gravar_listas(servico: &Servico, pedido: &Pedido) -> Saida {
+    let s = sessao(servico, pedido)?;
+    let g: GravarListas = ler(pedido)?;
+    if g.itens.len() > ITENS_POR_PEDIDO {
+        return Err(invalido());
+    }
+    let mut tamanhos = Vec::with_capacity(g.itens.len());
+    let mut vistos = std::collections::HashSet::new();
+    for item in &g.itens {
+        let bytes = cripto::de_b64_ate(&item.cifrado, ITEM_MAXIMO).ok_or_else(invalido)?;
+        if !id_valido(&item.id) || !vistos.insert(item.id.as_str()) {
+            return Err(invalido());
+        }
+        tamanhos.push(bytes.len() as u64);
+    }
+    let limites = &servico.config.limites;
+    let mut banco = servico.banco();
+    let tx = banco.transaction().map_err(interno)?;
+    let (mut quantos, mut bytes): (u64, u64) = tx
+        .query_row(
+            "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM itens WHERE chave_publica = ?1",
+            params![s.chave_publica],
+            |linha| Ok((linha.get(0)?, linha.get(1)?)),
+        )
+        .map_err(interno)?;
+    let mut versao: u64 = tx
+        .query_row(
+            "SELECT versao FROM contas WHERE chave_publica = ?1",
+            params![s.chave_publica],
+            |linha| linha.get(0),
+        )
+        .map_err(interno)?;
+    let mut gravados = Vec::with_capacity(g.itens.len());
+    for (item, tamanho) in g.itens.iter().zip(tamanhos) {
+        let anterior: Option<u64> = tx
+            .query_row(
+                "SELECT bytes FROM itens WHERE chave_publica = ?1 AND id = ?2",
+                params![s.chave_publica, item.id],
+                |linha| linha.get(0),
+            )
+            .optional()
+            .map_err(interno)?;
+        match anterior {
+            Some(anterior) => bytes = bytes.saturating_sub(anterior),
+            None => quantos += 1,
+        }
+        bytes += tamanho;
+        if quantos > u64::from(limites.itens_por_conta) || bytes > limites.bytes_por_conta {
+            // A transação cai sem commit: nada do pedido fica.
+            return Err(Resposta::erro(413, "cota"));
+        }
+        versao += 1;
+        tx.execute(
+            "INSERT INTO itens (chave_publica, id, versao, apagado, cifrado, bytes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(chave_publica, id) DO UPDATE SET
+                 versao = ?3, apagado = ?4, cifrado = ?5, bytes = ?6",
+            params![
+                s.chave_publica,
+                item.id,
+                versao,
+                item.apagado,
+                item.cifrado,
+                tamanho
+            ],
+        )
+        .map_err(interno)?;
+        gravados.push(json!({ "id": item.id, "versao": versao }));
+    }
+    tx.execute(
+        "UPDATE contas SET versao = ?2 WHERE chave_publica = ?1",
+        params![s.chave_publica, versao],
+    )
+    .map_err(interno)?;
+    tx.commit().map_err(interno)?;
+    ok(json!({ "versao": versao, "itens": gravados }))
+}
+
+// ---------------------------------------------------------------- exportar
+
+/// Tudo o que o servidor tem da conta (LGPD), menos o que é segredo de
+/// autenticação: o hash da chave de autenticação e as sessões (só o id e o
+/// nome de cada aparelho saem).
+fn exportar(servico: &Servico, pedido: &Pedido) -> Saida {
+    let s = sessao(servico, pedido)?;
+    let banco = servico.banco();
+    let conta = banco
+        .query_row(
+            "SELECT chave_publica, email, confirmada, criada_em, sal, cofre, versao
+             FROM contas WHERE chave_publica = ?1",
+            params![s.chave_publica],
+            |linha| {
+                Ok(json!({
+                    "chave_publica": linha.get::<_, String>(0)?,
+                    "email": linha.get::<_, String>(1)?,
+                    "confirmada": linha.get::<_, bool>(2)?,
+                    "criada_em": linha.get::<_, u64>(3)?,
+                    "sal": linha.get::<_, String>(4)?,
+                    "cofre": linha.get::<_, String>(5)?,
+                    "versao": linha.get::<_, u64>(6)?,
+                }))
+            },
+        )
+        .map_err(interno)?;
+    let aparelhos = lista_de_aparelhos(&banco, &s.chave_publica).map_err(interno)?;
+    let itens = itens_da_conta(&banco, &s.chave_publica, 0).map_err(interno)?;
+    ok(json!({ "conta": conta, "aparelhos": aparelhos, "itens": itens }))
+}
+
+// ---------------------------------------------------------------- apagar
+
+#[derive(Deserialize)]
+struct Apagar {
+    chave_publica: String,
+    desafio: String,
+    assinatura: String,
+}
+
+/// Apaga a conta e tudo dela, na hora. Autoriza a assinatura da chave, como
+/// trocar a senha. Fica só o aviso «a sua conta foi apagada» na fila de
+/// e-mail, até ser mandado.
+fn apagar_conta(servico: &Servico, pedido: &Pedido) -> Saida {
+    limitar_ip(
+        servico,
+        pedido,
+        "assinados",
+        servico.config.limites.assinados_por_ip,
+    )?;
+    let atual = sessao_opcional(servico, pedido)?;
+    let a: Apagar = ler(pedido)?;
+    let Some(chave) = exato::<32>(&a.chave_publica) else {
+        return Err(invalido());
+    };
+    mesma_conta(atual.as_ref(), &a.chave_publica)?;
+    conferir_assinatura(
+        servico,
+        "apagar-conta",
+        &chave,
+        &a.desafio,
+        &a.assinatura,
+        &[&a.chave_publica],
+    )?;
+    let agora = servico.relogio.agora();
+    let mut banco = servico.banco();
+    let tx = banco.transaction().map_err(interno)?;
+    let conta: Option<(String, String)> = tx
+        .query_row(
+            "SELECT email, email_norm FROM contas WHERE chave_publica = ?1",
+            params![a.chave_publica],
+            |linha| Ok((linha.get(0)?, linha.get(1)?)),
+        )
+        .optional()
+        .map_err(interno)?;
+    let Some((email, email_norm)) = conta else {
+        return Err(Resposta::erro(404, "nao_encontrado"));
+    };
+    // As sessões, os itens e as confirmações caem junto (ON DELETE CASCADE).
+    tx.execute(
+        "DELETE FROM contas WHERE chave_publica = ?1",
+        params![a.chave_publica],
+    )
+    .map_err(interno)?;
+    tx.execute(
+        "DELETE FROM tentativas WHERE chave = ?1",
+        params![format!("conta:{email_norm}")],
+    )
+    .map_err(interno)?;
+    tx.execute(
+        "DELETE FROM correio WHERE lower(para) = ?1",
+        params![email_norm],
+    )
+    .map_err(interno)?;
+    enfileirar(&tx, &textos::conta_apagada(&email, &data_utc(agora)), agora).map_err(interno)?;
+    tx.commit().map_err(interno)?;
+    ok(json!({}))
 }
