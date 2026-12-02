@@ -190,10 +190,14 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     // JavaScript), para a voz que chega pela nuvem entrar na recepção.
     "fonte_da_voz",
     "nuvem_abrir",
+    "nuvem_assistir_o_padrao",
     "nuvem_possivel",
     "nuvem_publicar",
+    "nuvem_reassistir",
     "nuvem_recebido",
     "nuvem_resposta",
+    "nuvem_tela",
+    "nuvem_tela_da_pessoa",
     "peso_da_linha",
     "prever_cargo",
     // Os dois da volta, que a ponte chama por dentro: o `Ping` de rotina da
@@ -1085,6 +1089,45 @@ fn atender_na_sessao(
             .get(&PersonId(a.u64("pessoa")?))
             .and_then(|pessoa| pessoa.ssrc)
             .map_or(Value::Null, |ssrc| json!(ssrc.0.to_le_bytes()))),
+        // **Qual transmissão pedir pela nuvem**: lá, assistir é sempre pedido
+        // (a sala não empurra), e sem escolha a página pede a que o servidor
+        // ligaria sozinho. A resposta é a tela pedida, ou `null`.
+        "nuvem_assistir_o_padrao" => Ok(match sessao.tela_padrao_da_nuvem() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A nuvem saiu: a transmissão que se assistia é pedida de novo pelo
+        // caminho de hoje.
+        "nuvem_reassistir" => Ok(match sessao.tela_assistida() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A imagem de uma tela abriu (ou fechou) pela nuvem: no retrato, como
+        // a que o fluxo do servidor abre.
+        "nuvem_tela" => {
+            sessao.nuvem_tela(ScreenId(a.u32("tela")?), a.booleano("aberta")?);
+            Ok(Value::Null)
+        }
+        // A transmissão de uma pessoa (a de uma faixa assinada), ou `null`.
+        "nuvem_tela_da_pessoa" => {
+            let pessoa = PersonId(a.u64("pessoa")?);
+            Ok(sessao
+                .room
+                .telas
+                .values()
+                .find(|tela| tela.person == pessoa)
+                .map_or(Value::Null, |tela| json!(tela.screen.0)))
+        }
         "nuvem_possivel" => {
             saida.mensagens.push(ClientMessage::NuvemPossivel);
             Ok(json!(true))
@@ -3128,6 +3171,139 @@ mod tests {
         );
         assert_eq!(feito.resposta, Value::Null);
         assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// Uma ligação na sala 2, com a tela 30 da pessoa 8 nela, a 31 da 9 na
+    /// sala 3, e a 32 desta pessoa (a 7) na sala 2.
+    fn na_sala_com_telas() -> Ligacao {
+        let mut ligacao = dentro();
+        let sessao = ligacao.sessao_mut().unwrap();
+        sessao.room.current_voice_room = Some(VoiceRoomId(2));
+        for (sala, pessoa, tela) in [(2, 8, 32), (3, 9, 31), (2, 7, 30)] {
+            sessao.room.apply(&ServerMessage::ScreenShareStarted {
+                voice_room: VoiceRoomId(sala),
+                person: PersonId(pessoa),
+                screen: ScreenId(tela),
+            });
+        }
+        ligacao
+    }
+
+    /// **Pela nuvem, assistir é sempre pedido** (contrato da N5): sem escolha
+    /// nenhuma, a página pede a primeira transmissão de outra pessoa na sala
+    /// dela, como o servidor ligava sozinho; com escolha, ou já assistindo,
+    /// não pede nada.
+    #[test]
+    fn a_nuvem_pede_a_transmissao_que_o_servidor_ligaria() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, json!(32));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(32)
+            }]
+        );
+        // Já assistindo a 32 (aberta pela nuvem): nada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": true }),
+        );
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+        // A 32 fechou e a pessoa escolheu não ver: nada também.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": false }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": false }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// A tela aberta pela nuvem entra no retrato como a que o fluxo abre, e a
+    /// volta ao caminho de hoje pede de novo a que se assistia.
+    #[test]
+    fn a_tela_da_nuvem_e_a_assistida_e_a_volta_pede_de_novo() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 31, "aberta": true }),
+        );
+        assert_eq!(
+            ligacao.sessao().unwrap().tela_assistida(),
+            Some(ScreenId(31))
+        );
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(31));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(31)
+            }]
+        );
+        // A escolha explícita vence a ligada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": true }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(32));
+    }
+
+    /// A transmissão de uma pessoa, pela faixa assinada que diz de quem é.
+    #[test]
+    fn a_tela_da_pessoa_e_a_que_ela_transmite() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 9 }),
+        );
+        assert_eq!(feito.resposta, json!(31));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 5 }),
+        );
+        assert_eq!(feito.resposta, Value::Null);
     }
 
     /// O que não é uma faixa (um tipo desconhecido, sem `mid`) é recusado

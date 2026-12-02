@@ -67,6 +67,10 @@ impl Contados {
     }
 }
 
+/// O número de leitura das telas abertas pela nuvem: acima de todo `u32`
+/// das alças dos fluxos do servidor.
+const LEITURA_DA_NUVEM: u64 = 1 << 40;
+
 /// A transmissão que esta pessoa escolheu, nos três estados do
 /// `EscolhaDeTela` da FFI: o «ninguém escolheu» e o «escolheu nenhuma» dão o
 /// mesmo retrato, e só se distinguem no que o `assistir(false)` faz.
@@ -430,6 +434,47 @@ impl Sessao {
         // aparece no retrato dela.
         self.voltas = self.voltas.saturating_add(1);
         self.tela_ligada.nova_geracao();
+    }
+
+    /// **A imagem de uma tela que abriu ou fechou pela nuvem** (N7): entra
+    /// na tela ligada como a leitura de um fluxo, com um número de leitura
+    /// que nenhum fluxo do servidor tem (eles são `u32`).
+    pub(crate) fn nuvem_tela(&mut self, tela: ScreenId, aberta: bool) {
+        if aberta {
+            self.tela_ligada
+                .abriu(&self.room, tela, self.voltas, LEITURA_DA_NUVEM);
+        } else {
+            let _ = self.tela_ligada.fechou(tela, LEITURA_DA_NUVEM);
+        }
+    }
+
+    /// A transmissão que esta sessão assiste: a escolhida, ou, sem escolha, a
+    /// que está ligada nesta volta do enlace.
+    #[must_use]
+    pub fn tela_assistida(&self) -> Option<ScreenId> {
+        match self.escolha {
+            EscolhaDeTela::Esta(tela) => Some(tela),
+            EscolhaDeTela::Nenhuma => None,
+            EscolhaDeTela::NinguemEscolheu => self.tela_ligada.agora(self.voltas),
+        }
+    }
+
+    /// **A transmissão que o servidor ligaria sozinho**, para a página pedir
+    /// pela nuvem: sem escolha e sem nenhuma ligada, a primeira de outra
+    /// pessoa na sala de voz confirmada.
+    #[must_use]
+    pub fn tela_padrao_da_nuvem(&self) -> Option<ScreenId> {
+        if self.escolha != EscolhaDeTela::NinguemEscolheu
+            || self.tela_ligada.agora(self.voltas).is_some()
+        {
+            return None;
+        }
+        let sala = self.room.sala_confirmada()?;
+        self.room
+            .telas
+            .values()
+            .find(|tela| tela.voice_room == sala && Some(tela.person) != self.room.me)
+            .map(|tela| tela.screen)
     }
 
     /// **Os passos de um fluxo do servidor, para a tela ligada**: o
