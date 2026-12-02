@@ -86,13 +86,18 @@ function armarOCifrador(dela) {
   if (dela.tipo === "Tela" || dela.tipo === "Camera") pedirChave(dela);
 }
 
+/**
+ * **Um quadro-chave já.** Com `generateKeyFrame` na transformação (o WebKit
+ * 26.5), aqui mesmo. Sem ele (o Chromium 151 não tem, achado da N9), quem
+ * reinicia o codificador é a página, pelo `RTCRtpSender`: o worker não tem o
+ * sender.
+ */
 function pedirChave(dela) {
-  try {
-    const pedido = dela.transformer?.generateKeyFrame?.();
-    pedido?.catch?.(() => {});
-  } catch {
-    // Um navegador sem `generateKeyFrame`: quem assiste pede pelo controle.
+  if (typeof dela.transformer?.generateKeyFrame === "function") {
+    dela.transformer.generateKeyFrame().catch(() => self.postMessage({ tipo: "chave-pelo-sender", id: dela.id }));
+    return;
   }
+  self.postMessage({ tipo: "chave-pelo-sender", id: dela.id });
 }
 
 function atender(m) {

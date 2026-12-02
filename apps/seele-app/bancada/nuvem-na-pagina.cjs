@@ -316,6 +316,23 @@ const errosDoConsole = (pagina) =>
       return { pronto: Boolean(ligada), ligada };
     });
     confere("3", desenhou.pronto, `o retrato do beto não tem a tela: ${JSON.stringify(desenhou)}`);
+    // **O pedido de quadro-chave vira chave** (achado da N9): quem assiste
+    // pede pelo controle (`KeyFrameRequested` a quem transmite), e a página da
+    // ana, num Chromium sem `generateKeyFrame` na transformação, reinicia o
+    // codificador. Cinco pedidos; cada um tem de virar chave em até 1 s.
+    const ateAChave = [];
+    for (let i = 0; i < 5; i++) {
+      await dormir(1500);
+      const marca = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+      const t0 = Date.now();
+      await invocar(beto.aba, "pedir_quadro_chave", { tela });
+      const chegou = await esperar(beto.aba, (arg) => ({
+        pronto: window.eventosDaBancada.slice(arg.marca).some((e) => e && e.ScreenFrame && e.ScreenFrame.screen === arg.tela && e.ScreenFrame.key),
+      }), { marca, tela }, 1000);
+      ateAChave.push(chegou.pronto ? Date.now() - t0 : null);
+    }
+    medidas.ate_a_chave_ms = ateAChave;
+    confere("3", ateAChave.every((t) => t !== null), `o pedido de quadro-chave não virou chave em 1 s: ${JSON.stringify(ateAChave)}`);
 
     // Até aqui, nenhuma queda: a renegociação que assina a tela faz o WebKit
     // calar a própria voz por ~1 s, e quem a assina sozinho não pode tomar
@@ -328,7 +345,76 @@ const errosDoConsole = (pagina) =>
       confere("3", contas.quedas === 0 && contas.ligada, `${nome} viu a nuvem cair sem ela ter caído: ${JSON.stringify(contas)}`);
     }
 
-    // ------------------------------------------------- 4. a nuvem cai
+    // ------------------------------------ 4. quem não está na nuvem, junto
+    // Caio entra numa página sem `RTCRtpScriptTransform`: fica no caminho de
+    // hoje. A ponte de quem hospeda entrega a voz e a tela dele, pelo caminho
+    // de hoje, a quem está na nuvem, e a deles a ele.
+    const caio = await abrirUmaPagina(doMotor, endereco, { tom: 1870, semTransformacao: true });
+    paginas.push(caio);
+    await entrar(caio, servidor.link, "caio");
+    const vozDeHoje = () => vozDaPonte.atual.contas().then((c) => c.pagina.chegados);
+    const antesDoCaio = { ana: await ana.aba.evaluate(vozDeHoje), beto: await beto.aba.evaluate(vozDeHoje) };
+    await entrarNaVoz(caio, "caio", sala);
+    const caioOuviu = await esperar(caio.aba, async () => {
+      const voz = (await vozDaPonte.atual.contas()).pagina;
+      return { pronto: voz.chegados >= 150, chegados: voz.chegados, enviadosPelaNuvem: voz.enviadosPelaNuvem };
+    }, undefined, 20_000);
+    medidas.caio_ouviu = caioOuviu;
+    confere("4", caioOuviu.pronto, `caio (fora da nuvem) não ouviu quem está nela: ${JSON.stringify(caioOuviu)}`);
+    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+      const ouviuOCaio = await esperar(pagina.aba, async (antes) => {
+        const voz = (await vozDaPonte.atual.contas()).pagina;
+        const ligada = sessaoDaPonte.atual.nuvem.contas().ligada;
+        return { pronto: voz.chegados - antes >= 100 && ligada, peloCaminhoDeHoje: voz.chegados - antes, ligada };
+      }, antesDoCaio[nome], 20_000);
+      medidas[`${nome}_ouviu_o_caio`] = ouviuOCaio;
+      confere("4", ouviuOCaio.pronto, `${nome} (na nuvem) não ouviu caio pelo caminho de hoje: ${JSON.stringify(ouviuOCaio)}`);
+    }
+    // Caio assiste a tela da ana, que vai pela nuvem: chega a ele pelo fluxo.
+    const antesNoCaio = await caio.aba.evaluate(() => window.eventosDaBancada.length);
+    confere("4", (await invocar(caio.aba, "assistir", { tela, quero: true })).ok === null, "o assistir do caio não respondeu null");
+    const caioViu = await esperar(caio.aba, (antes) => {
+      const eventos = window.eventosDaBancada.slice(antes);
+      const abriu = eventos.find((e) => e && e.ScreenOpened);
+      const quadros = eventos.filter((e) => e && e.ScreenFrame).length;
+      return { pronto: Boolean(abriu) && quadros >= 10, abriu: abriu?.ScreenOpened, quadros };
+    }, antesNoCaio, 25_000);
+    medidas.caio_viu = caioViu;
+    confere("4", caioViu.pronto, `caio (fora da nuvem) não viu a tela da ana: ${JSON.stringify(caioViu)}`);
+    // Caio transmite; beto (na nuvem) assiste pelo caminho de hoje.
+    const antesNoBeto2 = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+    const doCaio = await invocar(caio.aba, "compartilhar_tela", { fonte: 1, limites });
+    confere("4", doCaio.ok === null, `o compartilhar_tela do caio: ${JSON.stringify(doCaio)}`);
+    const duas = await esperar(beto.aba, async () => {
+      const r = await window.__TAURI__.core.invoke("snapshot");
+      return { pronto: r.transmissoes.length === 2, transmissoes: r.transmissoes };
+    }, undefined, 15_000);
+    confere("4", duas.pronto, `beto não viu a transmissão do caio: ${JSON.stringify(duas.transmissoes)}`);
+    const telaDoCaio = (duas.transmissoes ?? []).map((t) => t.tela ?? t.screen).find((t) => t !== tela);
+    confere("4", (await invocar(beto.aba, "assistir", { tela: telaDoCaio, quero: true })).ok === null, "o assistir do beto (a tela do caio) não respondeu null");
+    const betoViu = await esperar(beto.aba, (arg) => {
+      const eventos = window.eventosDaBancada.slice(arg.antes);
+      const abriu = eventos.find((e) => e && e.ScreenOpened && e.ScreenOpened.screen === arg.tela);
+      const quadros = eventos.filter((e) => e && e.ScreenFrame && e.ScreenFrame.screen === arg.tela).length;
+      return { pronto: Boolean(abriu) && quadros >= 10, abriu: abriu?.ScreenOpened, quadros, ligada: sessaoDaPonte.atual.nuvem.contas().ligada };
+    }, { antes: antesNoBeto2, tela: telaDoCaio }, 25_000);
+    medidas.beto_viu_o_caio = betoViu;
+    confere("4", betoViu.pronto && betoViu.ligada, `beto (na nuvem) não viu a tela do caio pelo caminho de hoje: ${JSON.stringify(betoViu)}`);
+    confere("4", (await invocar(caio.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar do caio não respondeu null");
+    // Beto volta à tela da ana, pela nuvem.
+    const antesDaVolta = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+    confere("4", (await invocar(beto.aba, "assistir", { tela, quero: true })).ok === null, "o assistir do beto (de volta à ana) não respondeu null");
+    const deVoltaAAna = await esperar(beto.aba, (arg) => {
+      const eventos = window.eventosDaBancada.slice(arg.antes);
+      const quadros = eventos.filter((e) => e && e.ScreenFrame && e.ScreenFrame.screen === arg.tela).length;
+      return { pronto: quadros >= 10 && sessaoDaPonte.atual.nuvem.contas().assinadas >= 2, quadros, assinadas: sessaoDaPonte.atual.nuvem.contas().assinadas };
+    }, { antes: antesDaVolta, tela }, 25_000);
+    confere("4", deVoltaAAna.pronto, `beto não voltou à tela da ana pela nuvem: ${JSON.stringify(deVoltaAAna)}`);
+    const nenhumaQueda = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas())));
+    medidas.silencio_no_caso_4 = nenhumaQueda.map((c) => c.worker?.entrada?.maiorSilencioMs ?? null);
+    confere("4", nenhumaQueda.every((c) => c.quedas === 0 && c.ligada), `com caio fora da nuvem, a nuvem caiu: ${JSON.stringify(nenhumaQueda)}`);
+
+    // ------------------------------------------------- 5. a nuvem cai
     const antesDaQuedaNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
     const vozAntes = (await lerANuvem(beto.aba)).voz;
     servidor.processo.stdin.write("derrubar-nuvem\n");
@@ -337,13 +423,13 @@ const errosDoConsole = (pagina) =>
         const contas = sessaoDaPonte.atual.nuvem.contas();
         return { pronto: !contas.ligada && contas.desligadas >= 1, contas };
       }, undefined, 45_000);
-      confere("4", caiu.pronto, `a nuvem de ${nome} não caiu: ${JSON.stringify(caiu.contas)}`);
+      confere("5", caiu.pronto, `a nuvem de ${nome} não caiu: ${JSON.stringify(caiu.contas)}`);
     }
     const vozDeVolta = await esperar(beto.aba, async (antes) => {
       const voz = (await vozDaPonte.atual.contas()).pagina;
       return { pronto: voz.chegados - antes.chegados >= 100, voz };
     }, vozAntes, 20_000);
-    confere("4", vozDeVolta.pronto, `a voz não voltou pelo caminho de hoje: antes ${JSON.stringify(vozAntes)}, depois ${JSON.stringify(vozDeVolta.voz)}`);
+    confere("5", vozDeVolta.pronto, `a voz não voltou pelo caminho de hoje: antes ${JSON.stringify(vozAntes)}, depois ${JSON.stringify(vozDeVolta.voz)}`);
     const telaDeVolta = await esperar(beto.aba, (antes) => {
       const eventos = window.eventosDaBancada.slice(antes);
       const aberturas = eventos.filter((e) => e && e.ScreenOpened).length;
@@ -353,30 +439,26 @@ const errosDoConsole = (pagina) =>
     // A queda foi vista por alguém: pelo silêncio (o vigia) ou pelo servidor.
     const quedas = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().quedas)));
     medidas.quedas_vistas = quedas;
-    confere("4", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
-    confere("4", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
+    confere("5", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
+    confere("5", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
 
     for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
       const erros = errosDoConsole(pagina);
-      confere("1-4", erros.length === 0, `o console de ${nome} teve erro: ${JSON.stringify(erros.slice(0, 5))}`);
+      confere("1-5", erros.length === 0, `o console de ${nome} teve erro: ${JSON.stringify(erros.slice(0, 5))}`);
       const avisos = pagina.doConsole.filter((m) => m.texto.startsWith("nuvem:"));
       medidas[`avisos_${nome}`] = avisos.map((m) => m.texto).slice(0, 10);
     }
 
-    // ------------------------------------------ 5. sem a transformação
-    const caio = await abrirUmaPagina(doMotor, endereco, { tom: 1870, semTransformacao: true });
-    paginas.push(caio);
-    await entrar(caio, servidor.link, "caio");
-    await entrarNaVoz(caio, "caio", sala);
+    // ------------------------------------------ 6. sem a transformação
     const semNuvem = await esperar(caio.aba, async () => {
       const voz = (await vozDaPonte.atual.contas()).pagina;
       const contas = sessaoDaPonte.atual.nuvem.contas();
       return { pronto: voz.chegados >= 50, voz: { chegados: voz.chegados, enviadosPelaNuvem: voz.enviadosPelaNuvem }, contas };
     }, undefined, 20_000);
-    confere("5", semNuvem.pronto, `sem a transformação, a voz não chegou pelo caminho de hoje: ${JSON.stringify(semNuvem.voz)}`);
-    confere("5", semNuvem.contas?.aberturas === 0 && !semNuvem.contas?.ligada && semNuvem.voz?.enviadosPelaNuvem === 0, `sem a transformação, a página usou a nuvem: ${JSON.stringify(semNuvem.contas)}`);
+    confere("6", semNuvem.pronto, `sem a transformação, a voz não chegou pelo caminho de hoje: ${JSON.stringify(semNuvem.voz)}`);
+    confere("6", semNuvem.contas?.aberturas === 0 && !semNuvem.contas?.ligada && semNuvem.voz?.enviadosPelaNuvem === 0, `sem a transformação, a página usou a nuvem: ${JSON.stringify(semNuvem.contas)}`);
     const errosDoCaio = errosDoConsole(caio).concat(caio.doConsole.filter((m) => m.texto.startsWith("nuvem:")));
-    confere("5", errosDoCaio.length === 0, `sem a transformação, o console teve erro: ${JSON.stringify(errosDoCaio.slice(0, 5))}`);
+    confere("6", errosDoCaio.length === 0, `sem a transformação, o console teve erro: ${JSON.stringify(errosDoCaio.slice(0, 5))}`);
   } catch (erro) {
     falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
   } finally {
