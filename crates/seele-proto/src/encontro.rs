@@ -153,6 +153,10 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+pub mod aceite;
+pub mod aparelho;
+pub mod linhas;
+
 /// Porta padrão de um ponto de encontro.
 ///
 /// 8384, ao lado do 8383 do servidor: quem for abrir uma no firewall vai abrir as

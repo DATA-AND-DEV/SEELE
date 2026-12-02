@@ -24,6 +24,14 @@ serde_json = "1.0.151"
 base64 = "0.22"
 sha2 = "0.11.0"
 thiserror = "2.0.19"
+# O envelope do aceite da ponte (`encontro::aceite`, alcance, decisão 7): a
+# chave Ed25519 da sala vira X25519 (`to_montgomery`) e o envelope vai em
+# AES-256-GCM. Nenhum dos dois é novo na árvore: o `curve25519-dalek` vem pelo
+# `ed25519-dalek` (mesma versão) e o `aes-gcm` pelo `seele-enlace`. Sem os
+# recursos padrão do `aes-gcm`: o `getrandom` dele não compila para o wasm do
+# `seele-web`, e a chave efêmera é sorteada por quem chama.
+curve25519-dalek = "5.1.0"
+aes-gcm = { version = "0.10.3", default-features = false, features = ["aes"] }
 
 [lints]
 workspace = true
