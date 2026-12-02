@@ -58,6 +58,9 @@ rustls-platform-verifier = "0.7.0"
 rcgen = "0.14.8"
 # A pasta do banco de cada teste. Já na árvore pelo `seele-server`.
 tempfile = "3.27.0"
+# A cripto do cliente (C2), só nos testes: o teste `com_o_cliente` prova que
+# os dois lados do contrato batem byte a byte. O produto não a conhece.
+seele-conta = { path = "../seele-conta" }
 
 [lints]
 workspace = true

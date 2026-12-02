@@ -5734,6 +5734,7 @@ dependencies = [
  "rcgen",
  "rusqlite",
  "rustls-platform-verifier",
+ "seele-conta",
  "serde",
  "serde_json",
  "sha2 0.11.0",

@@ -230,10 +230,15 @@ const RULES: &[(&str, &[&str])] = &[
 /// como dev-dependency. Dev-dependencies não chegam ao produto (resolver 2); a
 /// lista de produção do `seele-app` em `RULES` não muda, e a dependência normal
 /// ou de build nestes crates continua reprovada.
-const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[(
-    "seele-app",
-    &["seele-audio", "seele-core", "seele-proto", "seele-encontro"],
-)];
+const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[
+    (
+        "seele-app",
+        &["seele-audio", "seele-core", "seele-proto", "seele-encontro"],
+    ),
+    // O serviço de contas prova, num teste, que bate byte a byte com a cripto
+    // do cliente que fala com ele (o contrato da API). O binário não a conhece.
+    ("seele-contas", &["seele-conta"]),
+];
 
 const DEV_KIND: &str = "dev-dependency";
 
