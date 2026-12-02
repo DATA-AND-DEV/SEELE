@@ -104,6 +104,7 @@ o ganho é de estética.
 | [0072](0072-o-repasse-e-um-turn-minimo-proprio.md) | O repasse é um servidor TURN mínimo, próprio | proposto · 01/12/2026 | o TURN embutido da ponte de amigo: credencial por par de endereços, um para um, tetos, silêncio a estranhos; `seele-repasse` (parte P2 do plano de alcance e conta) |
 | [0073](0073-a-identidade-acompanha-a-pessoa-pela-conta.md) | A identidade acompanha a pessoa pela conta, e o `identity.key` continua cru | proposto · 02/12/2026 | emenda o 0061: cofre aberto só no aparelho, 24 palavras, trocar e remover arquivam, id de aparelho e a linha `APARELHO` do `MORO3` (parte C3 do plano de alcance e conta) |
 | [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md) | O relay de quem usa e a ponte de um amigo entram na escada | proposto · 02/12/2026 | emenda o 0022 e o 0063: o relay TURN da Cloudflare na conta de quem liga e a ponte do PC de um amigo (só amigos, com aceite de quem recebe, desligada por padrão); parte P5 do plano de alcance e conta |
+| [0075](0075-a-voz-e-a-tela-pela-nuvem-de-quem-hospeda.md) | A voz e a tela pela nuvem de quem hospeda | proposto · 02/12/2026 | emenda o 0067: o servidor conduz a sessão de cada membro 15 no SFU da Cloudflare de quem hospeda, entrega a chave do grupo, conta o uso, cai de volta ao caminho de hoje, e a ponte de quem hospeda leva aos membros antigos (partes N5, N6 e N7 do plano da voz e a tela pela nuvem) |
 
 ## O que ainda não tem ADR
 

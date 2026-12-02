@@ -5146,7 +5146,8 @@ async fn run_session(
                     | ClientMessage::NuvemAbrir { .. }
                     | ClientMessage::NuvemPublicar { .. }
                     | ClientMessage::NuvemResposta { .. }
-                    | ClientMessage::NuvemRecebido { .. }) => {
+                    | ClientMessage::NuvemRecebido { .. }
+                    | ClientMessage::NuvemCaiu) => {
                         if let Some(nuvem) = &server.nuvem {
                             nuvem.mensagem(session.id, m);
                         }
