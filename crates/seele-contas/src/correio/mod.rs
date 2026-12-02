@@ -5,7 +5,7 @@
 //! espera o SMTP (nem conta pelo tempo se havia e-mail a mandar), e uma queda
 //! no meio não perde a confirmação de ninguém.
 
-pub mod smtp;
+pub(crate) mod smtp;
 
 use std::future::Future;
 use std::io::Write as _;

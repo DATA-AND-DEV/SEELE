@@ -1,0 +1,163 @@
+//! O executável `seele-contas`: sobe, atende, entrega a fila de e-mail sozinho
+//! e recusa uma configuração errada.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+struct Processo(Child);
+
+impl Drop for Processo {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn post(endereco: &str, caminho: &str, corpo: &str) -> (u16, String) {
+    let mut conexao = TcpStream::connect(endereco).unwrap();
+    write!(
+        conexao,
+        "POST {caminho} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{corpo}",
+        corpo.len()
+    )
+    .unwrap();
+    let mut texto = String::new();
+    conexao.read_to_string(&mut texto).unwrap();
+    let (cabeca, corpo) = texto.split_once("\r\n\r\n").unwrap();
+    (
+        cabeca.split(' ').nth(1).unwrap().parse().unwrap(),
+        corpo.to_owned(),
+    )
+}
+
+#[test]
+fn sobe_atende_e_entrega_o_correio_no_modo_registrar() {
+    let pasta = tempfile::tempdir().unwrap();
+    let log = pasta.path().join("correio.log");
+    let mut filho = Command::new(env!("CARGO_BIN_EXE_seele-contas"))
+        .args(["--banco"])
+        .arg(pasta.path().join("contas.db"))
+        .args(["--escuta", "127.0.0.1:0"])
+        .args(["--url-publica", "https://contas.exemplo"])
+        .args(["--correio", "registrar"])
+        .arg("--registro")
+        .arg(&log)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let saida = BufReader::new(filho.stderr.take().unwrap());
+    let _processo = Processo(filho);
+    // A primeira linha diz onde ele está ouvindo.
+    let mut endereco = None;
+    for linha in saida.lines() {
+        let linha = linha.unwrap();
+        if let Some(resto) = linha.split("ouvindo em ").nth(1) {
+            endereco = Some(resto.trim().to_owned());
+            break;
+        }
+    }
+    let endereco = endereco.expect("a linha «ouvindo em …»");
+
+    let (status, corpo) = post(&endereco, "/v1/desafio", "{}");
+    assert_eq!(status, 200, "{corpo}");
+
+    // Uma conta criada põe um e-mail na fila, e o entregador do binário o
+    // escreve no registro sem ninguém pedir.
+    let desafio: serde_json::Value = serde_json::from_str(&corpo).unwrap();
+    let desafio = desafio["desafio"].as_str().unwrap();
+    let pedido = criar(desafio);
+    let (status, corpo) = post(&endereco, "/v1/contas", &pedido);
+    assert_eq!(status, 201, "{corpo}");
+    let limite = Instant::now() + Duration::from_secs(20);
+    loop {
+        let texto = std::fs::read_to_string(&log).unwrap_or_default();
+        if texto.contains("https://contas.exemplo/confirmar?token=") {
+            break;
+        }
+        assert!(Instant::now() < limite, "o e-mail não chegou ao registro");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn criar(desafio: &str) -> String {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+    use ed25519_dalek::Signer as _;
+    use sha2::Digest as _;
+    let chave = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+    let b = |x: &[u8]| URL_SAFE_NO_PAD.encode(x);
+    let (pk, email, sal, auth, cofre) = (
+        b(chave.verifying_key().as_bytes()),
+        "ana@exemplo.com".to_owned(),
+        b(&[1; 16]),
+        b(&[2; 32]),
+        b(&[3; 40]),
+    );
+    let corpo = format!("{pk}\n{email}\n{sal}\n{auth}\n{cofre}\n");
+    let resumo: String = sha2::Sha256::digest(corpo.as_bytes())
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect();
+    let mensagem = format!("SEELE-CONTA-v1\ncriar-conta\n{desafio}\n{resumo}");
+    let assinatura = b(&chave.sign(mensagem.as_bytes()).to_bytes());
+    serde_json::json!({
+        "chave_publica": pk, "email": email, "sal": sal, "hash_auth_cliente": auth,
+        "cofre": cofre, "desafio": desafio, "assinatura": assinatura,
+    })
+    .to_string()
+}
+
+#[test]
+fn recusa_configuracao_incompleta() {
+    let pasta = tempfile::tempdir().unwrap();
+    for argumentos in [
+        // Sem a URL pública não há link de confirmação.
+        vec!["--escuta", "127.0.0.1:0", "--correio", "registrar"],
+        // SMTP sem TLS para fora da máquina.
+        vec![
+            "--escuta",
+            "127.0.0.1:0",
+            "--url-publica",
+            "https://c.exemplo",
+            "--correio",
+            "smtp",
+            "--smtp-host",
+            "smtp.exemplo.com",
+            "--smtp-modo",
+            "local",
+            "--smtp-remetente",
+            "c@exemplo.com",
+        ],
+        // Correio desconhecido.
+        vec![
+            "--escuta",
+            "127.0.0.1:0",
+            "--url-publica",
+            "https://c.exemplo",
+            "--correio",
+            "pombo",
+        ],
+    ] {
+        let saida = Command::new(env!("CARGO_BIN_EXE_seele-contas"))
+            .arg("--banco")
+            .arg(pasta.path().join("contas.db"))
+            .args(&argumentos)
+            .output()
+            .unwrap();
+        assert!(!saida.status.success(), "{argumentos:?} devia falhar");
+    }
+}
+
+#[test]
+fn ajuda_sai_com_sucesso() {
+    let saida = Command::new(env!("CARGO_BIN_EXE_seele-contas"))
+        .arg("--ajuda")
+        .output()
+        .unwrap();
+    assert!(saida.status.success());
+    assert!(String::from_utf8_lossy(&saida.stdout).contains("--correio"));
+}

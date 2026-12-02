@@ -179,7 +179,11 @@ async fn ler_e_atender(
         ip,
         corpo,
     };
-    match tokio::task::spawn_blocking(move || rotas::atender(&servico, &pedido)).await {
+    let Ok(_vaga) = servico.vagas.acquire().await else {
+        return Resposta::erro(503, "interno");
+    };
+    let servico_da_rota = servico.clone();
+    match tokio::task::spawn_blocking(move || rotas::atender(&servico_da_rota, &pedido)).await {
         Ok(resposta) => resposta,
         Err(erro) => {
             eprintln!("rota: {erro}");
@@ -196,17 +200,76 @@ fn ip_de_quem_pede(
     par: SocketAddr,
     pedido: &hyper::Request<Incoming>,
 ) -> IpAddr {
+    ip_de(par, servico.config.confiar_proxy, pedido.headers())
+}
+
+fn ip_de(par: SocketAddr, confiar_proxy: bool, cabecalhos: &hyper::HeaderMap) -> IpAddr {
     let ip = par.ip();
-    if !(servico.config.confiar_proxy && ip.is_loopback()) {
+    if !(confiar_proxy && ip.is_loopback()) {
         return ip;
     }
-    pedido
-        .headers()
+    cabecalhos
         .get_all("x-forwarded-for")
         .iter()
         .filter_map(|valor| valor.to_str().ok())
         .flat_map(|valor| valor.split(','))
-        .filter_map(|parte| parte.trim().parse::<IpAddr>().ok())
-        .last()
+        // O último item, e só ele: se ele não for um IP, não se recua para um
+        // anterior, que quem pede escreveu.
+        .next_back()
+        .and_then(|parte| parte.trim().parse::<IpAddr>().ok())
         .unwrap_or(ip)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod testes {
+    use super::*;
+    use hyper::header::HeaderMap;
+
+    fn com_xff(valores: &[&str]) -> HeaderMap {
+        let mut mapa = HeaderMap::new();
+        for valor in valores {
+            mapa.append("x-forwarded-for", HeaderValue::from_str(valor).unwrap());
+        }
+        mapa
+    }
+
+    const LOCAL: &str = "127.0.0.1:5000";
+    const FORA: &str = "203.0.113.7:5000";
+
+    #[test]
+    fn atras_do_proxy_local_vale_o_ultimo_do_x_forwarded_for() {
+        let cabecalhos = com_xff(&["1.1.1.1, 198.51.100.9"]);
+        assert_eq!(
+            ip_de(LOCAL.parse().unwrap(), true, &cabecalhos),
+            "198.51.100.9".parse::<IpAddr>().unwrap()
+        );
+        let dois = com_xff(&["1.1.1.1", "198.51.100.9"]);
+        assert_eq!(
+            ip_de(LOCAL.parse().unwrap(), true, &dois),
+            "198.51.100.9".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn sem_confiar_ou_de_fora_vale_o_par() {
+        let cabecalhos = com_xff(&["198.51.100.9"]);
+        assert_eq!(
+            ip_de(LOCAL.parse().unwrap(), false, &cabecalhos),
+            "127.0.0.1".parse::<IpAddr>().unwrap()
+        );
+        assert_eq!(
+            ip_de(FORA.parse().unwrap(), true, &cabecalhos),
+            "203.0.113.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn um_ultimo_item_ruim_nao_deixa_valer_um_anterior_forjado() {
+        let cabecalhos = com_xff(&["198.51.100.9, lixo"]);
+        assert_eq!(
+            ip_de(LOCAL.parse().unwrap(), true, &cabecalhos),
+            "127.0.0.1".parse::<IpAddr>().unwrap()
+        );
+    }
 }

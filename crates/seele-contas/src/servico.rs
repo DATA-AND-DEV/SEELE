@@ -27,6 +27,11 @@ pub struct Servico {
     /// Um hash de Argon2id que não é de ninguém, para o `/v1/entrar` de um
     /// e-mail sem conta custar o mesmo que o de um com conta.
     pub(crate) hash_de_ninguem: String,
+    /// Quantas rotas rodam ao mesmo tempo. Cada Argon2id custa 19 MiB: sem
+    /// teto, uma enxurrada de `/v1/entrar` de muitos IPs abriria centenas
+    /// deles juntos e esgotaria a memória de uma VPS pequena. Os outros
+    /// pedidos esperam a vez (o SQLite já os põe em fila de qualquer jeito).
+    pub(crate) vagas: tokio::sync::Semaphore,
 }
 
 impl std::fmt::Debug for Servico {
@@ -60,7 +65,9 @@ impl Servico {
         let conexao = banco::abrir(&config.banco).map_err(erro)?;
         let segredo = segredo(&conexao).map_err(|e| ErroAoAbrir(e.to_string()))?;
         let hash_de_ninguem = cripto::hash_auth(config.argon, &[0; 32]).map_err(ErroAoAbrir)?;
+        let vagas = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 8));
         Ok(Arc::new(Servico {
+            vagas: tokio::sync::Semaphore::new(vagas),
             hash_de_ninguem,
             config,
             relogio,
