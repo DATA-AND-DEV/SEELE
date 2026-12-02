@@ -147,8 +147,9 @@ pub enum Passo {
     /// em [`Aperto::assinado`]. São a mensagem que o `seele-proto` monta, e
     /// nunca bytes vindos do fio (S2, adendo de 08/10/2026, §9).
     Assinar(Vec<u8>),
-    /// Escrever esta mensagem, com o [`Aperto::carimbo`], e esperar. Se ela não
-    /// sair, [`Aperto::caiu`].
+    /// Escrever esta mensagem, com o [`Aperto::carimbo`], e seguir com o passo
+    /// de [`Aperto::enviado`] (esperar, ou mais um quadro). Se ela não sair,
+    /// [`Aperto::caiu`].
     Enviar(ClientMessage),
     /// A sala pessoal está chamando quem recebe (tarefa 16 da F7): daqui em
     /// diante o prazo é `prazo_s` mais a folga
@@ -203,6 +204,12 @@ pub struct Aperto {
     /// O anúncio desta conexão já foi aceito: um segundo anúncio, ou
     /// plataformas agora, são violação.
     aceitou: bool,
+    /// O nome do amigo cuja ponte esta conexão usa, se usa
+    /// ([`Aperto::pela_ponte`]).
+    pela_ponte: Option<String>,
+    /// A prova, guardada enquanto a declaração da ponte sai antes dela
+    /// ([`Aperto::enviado`]).
+    prova_na_fila: Option<Vec<u8>>,
 }
 
 impl Aperto {
@@ -217,6 +224,30 @@ impl Aperto {
             tocou: false,
             logo_depois_do_toque: false,
             aceitou: false,
+            pela_ponte: None,
+            prova_na_fila: None,
+        }
+    }
+
+    /// **Esta conexão anda pela ponte de um amigo** (protocolo 14, ADR 0074):
+    /// a entrada a declara, com o nome dele, entre o desafio e a prova
+    /// ([`ClientMessage::EntroPelaPonte`]), e só a um servidor que carimbou o
+    /// desafio com o 14 ou mais. Um servidor 13 não conhece a declaração, e
+    /// recebe a entrada como antes. `None` (o caminho direto, ou o relay da
+    /// Cloudflare) não declara nada.
+    #[must_use]
+    pub fn pela_ponte(mut self, ponte: Option<String>) -> Self {
+        self.pela_ponte = ponte;
+        self
+    }
+
+    /// A casca escreveu o [`Passo::Enviar`] que tinha. Volta o próximo quadro
+    /// a escrever, quando há um (a prova, depois da declaração da ponte), ou
+    /// [`Passo::Esperar`].
+    pub fn enviado(&mut self) -> Passo {
+        match self.prova_na_fila.take() {
+            Some(proof) => Passo::Enviar(ClientMessage::Response { proof }),
+            None => Passo::Esperar,
         }
     }
 
@@ -246,6 +277,15 @@ impl Aperto {
             return Passo::Esperar;
         }
         self.etapa = Etapa::Resposta;
+        let declara = ClientMessage::EntroPelaPonte {
+            ponte: self.pela_ponte.clone().unwrap_or_default(),
+        };
+        if self.pela_ponte.is_some()
+            && self.carimbo >= seele_proto::vocabulario::desde_do_cliente(&declara)
+        {
+            self.prova_na_fila = Some(assinatura);
+            return Passo::Enviar(declara);
+        }
         Passo::Enviar(ClientMessage::Response { proof: assinatura })
     }
 
@@ -484,6 +524,88 @@ mod testes {
             Passo::Enviar(ClientMessage::Response { proof: vec![9; 64] })
         );
         aperto
+    }
+
+    /// **A declaração da ponte** (protocolo 14, ADR 0074): com o desafio
+    /// carimbado no 14, a assinatura sai depois do `EntroPelaPonte`; a casca
+    /// manda um, diz [`Aperto::enviado`] e manda a prova.
+    #[test]
+    fn quem_entra_pela_ponte_declara_antes_da_prova_a_um_servidor_14() {
+        let mut aperto =
+            Aperto::novo(pedido(Casca::App, false, None)).pela_ponte(Some("Maria".into()));
+        assert!(matches!(
+            aperto.chegou(&quadro(&ServerMessage::Challenge {
+                nonce: NONCE.to_vec(),
+            })),
+            Passo::Assinar(_)
+        ));
+        assert_eq!(
+            aperto.assinado(vec![9; 64]),
+            Passo::Enviar(ClientMessage::EntroPelaPonte {
+                ponte: "Maria".into()
+            })
+        );
+        assert_eq!(
+            aperto.enviado(),
+            Passo::Enviar(ClientMessage::Response { proof: vec![9; 64] })
+        );
+        assert_eq!(aperto.enviado(), Passo::Esperar);
+        assert!(matches!(
+            aperto.chegou(&quadro(&sessao())),
+            Passo::Concluido(_)
+        ));
+    }
+
+    /// Um servidor 13 não conhece a declaração: ela não sai, e a entrada é a
+    /// de sempre.
+    #[test]
+    fn a_um_servidor_13_a_declaracao_nao_sai() {
+        let mut aperto =
+            Aperto::novo(pedido(Casca::App, false, None)).pela_ponte(Some("Maria".into()));
+        let desafio = encode_em(
+            13,
+            &ServerMessage::Challenge {
+                nonce: NONCE.to_vec(),
+            },
+        )
+        .unwrap();
+        assert!(matches!(aperto.chegou(&desafio), Passo::Assinar(_)));
+        assert_eq!(aperto.carimbo(), 13);
+        assert_eq!(
+            aperto.assinado(vec![9; 64]),
+            Passo::Enviar(ClientMessage::Response { proof: vec![9; 64] })
+        );
+        assert_eq!(aperto.enviado(), Passo::Esperar);
+    }
+
+    /// Sem ponte, nada muda: a prova sai sozinha, e `enviado` só espera.
+    #[test]
+    fn sem_ponte_a_prova_sai_sozinha() {
+        let mut aperto = depois_da_prova(pedido(Casca::App, false, None));
+        assert_eq!(aperto.enviado(), Passo::Esperar);
+        assert!(matches!(
+            aperto.chegou(&quadro(&sessao())),
+            Passo::Concluido(_)
+        ));
+    }
+
+    /// A recusa de quem hospeda com a opção desligada chega como despedida,
+    /// com o nome dela.
+    #[test]
+    fn a_recusa_da_ponte_e_uma_despedida_com_nome() {
+        let mut aperto =
+            Aperto::novo(pedido(Casca::App, false, None)).pela_ponte(Some("Maria".into()));
+        let _ = aperto.chegou(&quadro(&ServerMessage::Challenge {
+            nonce: NONCE.to_vec(),
+        }));
+        let _ = aperto.assinado(vec![9; 64]);
+        let _ = aperto.enviado();
+        assert_eq!(
+            aperto.chegou(&quadro(&ServerMessage::Disconnecting {
+                reason: DisconnectReason::PonteRecusada
+            })),
+            Passo::Recusado(FalhaDoAperto::Despedida(DisconnectReason::PonteRecusada))
+        );
     }
 
     fn os_dois() -> [Casca; 2] {

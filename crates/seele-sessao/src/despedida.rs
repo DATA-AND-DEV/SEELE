@@ -156,6 +156,7 @@ mod tests {
             DisconnectReason::NinguemAtendeu,
             DisconnectReason::ChamadaRecusada,
             DisconnectReason::ModsDeOutraApi { apis: 1 << 7 },
+            DisconnectReason::PonteRecusada,
         ] {
             let acaba = match motivo {
                 // Alguém decidiu que esta pessoa não fica. Reconectar desfaz.
@@ -201,7 +202,10 @@ mod tests {
                 | DisconnectReason::ModsIndisponiveis
                 // A API de MOD que o cliente não roda: nasce no `Hello`, antes
                 // do convite, e não há sessão para acabar.
-                | DisconnectReason::ModsDeOutraApi { .. } => false,
+                | DisconnectReason::ModsDeOutraApi { .. }
+                // A entrada pela ponte que quem hospeda não aceita (protocolo
+                // 14): nasce entre o desafio e a prova, antes da sessão.
+                | DisconnectReason::PonteRecusada => false,
             };
             assert_eq!(
                 a_sessao_acabou_aqui(motivo),

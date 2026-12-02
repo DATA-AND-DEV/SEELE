@@ -25,6 +25,7 @@ fn pessoa(id: u64, sinal: u8, eu: bool) -> Person {
         signal: sinal,
         sync_band: faixa(sinal),
         is_self: eu,
+        pela_ponte: None,
     }
 }
 

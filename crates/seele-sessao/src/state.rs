@@ -387,6 +387,10 @@ pub struct Room {
     /// anunciada duas vezes é uma linha, porque a varredura de abertura e a
     /// difusão podem se sobrepor por um instante.
     pub presentes: Vec<PersonId>,
+    /// **Por qual ponte cada presente entrou** (protocolo 14, ADR 0074): o
+    /// nome do amigo, de quem entrou pela ponte de um. Chega na
+    /// `ServerMessage::PelaPonte`, sai com ela em `None` e na `PersonGone`.
+    pub pontes: BTreeMap<PersonId, String>,
     /// Os membros deste servidor, inteiros: a última lista de `Membros` que
     /// chegou até o `fim`, com os `MembroNovo` e sem os `MembroBanido` de
     /// depois. O FORA DO AR é ela menos quem está em [`Self::presentes`] (ver
@@ -831,6 +835,7 @@ impl Room {
         // relatado.
         self.seats.clear();
         self.presentes.clear();
+        self.pontes.clear();
         // Os pedidos da conexão que caiu não terão resposta nesta.
         self.entradas.esquecer();
         self.current_voice_room = resgatada;
@@ -1462,6 +1467,7 @@ impl Room {
 
             ServerMessage::PersonGone { person } => {
                 self.presentes.retain(|presente| presente != person);
+                self.pontes.remove(person);
                 changed.membros = true;
                 // Os assentos **não** são limpos aqui: o servidor manda um
                 // `PersonLeft` por sala que a pessoa ocupava, e limpar nos dois
@@ -2047,6 +2053,18 @@ impl Room {
             // e só vale inteira no `fim`: uma parte sem ele não troca a lista
             // anterior, que é o que a volta de uma queda reenvia sem o grupo
             // piscar vazio.
+            // A marca «entrou pela ponte de Maria» (protocolo 14, ADR 0074).
+            ServerMessage::PelaPonte { pessoa, ponte } => {
+                match ponte {
+                    Some(nome) => {
+                        self.pontes.insert(*pessoa, nome.clone());
+                    }
+                    None => {
+                        self.pontes.remove(pessoa);
+                    }
+                }
+                changed.roster = true;
+            }
             ServerMessage::IdentidadeApresentada { pessoa, base, tag } => {
                 self.identidades_apresentadas
                     .insert(pessoa.get(), (base.clone(), tag.clone()));
@@ -3065,7 +3083,7 @@ mod tests {
     }
 
     /// Toda despedida do protocolo, uma vez cada.
-    const TODAS_AS_DESPEDIDAS: [DisconnectReason; 22] = [
+    const TODAS_AS_DESPEDIDAS: [DisconnectReason; 23] = [
         DisconnectReason::Incompatible,
         DisconnectReason::CredentialRejected,
         DisconnectReason::HandshakeTimeout,
@@ -3088,6 +3106,7 @@ mod tests {
         DisconnectReason::NinguemAtendeu,
         DisconnectReason::ChamadaRecusada,
         DisconnectReason::ModsDeOutraApi { apis: 1 << 7 },
+        DisconnectReason::PonteRecusada,
     ];
 
     /// **Só as despedidas que acabam a sessão marcam o fim** (lote P61,
@@ -4561,5 +4580,71 @@ mod mesa_de_texto_testes {
             permissions: Vec::new(),
         });
         assert!(room.banidos.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pela_ponte_testes {
+    //! A marca «entrou pela ponte de Maria» (protocolo 14, ADR 0074): a
+    //! `PelaPonte` chega atrás do `PersonPresent`, vai à lista de presentes do
+    //! retrato, sai com `None` e com a `PersonGone`.
+    use super::*;
+
+    fn chega(room: &mut Room, id: u64, apelido: &str) {
+        room.apply(&ServerMessage::PersonPresent {
+            profile: seele_proto::control::PersonProfile {
+                id: PersonId(id),
+                nickname: apelido.into(),
+                roles: vec![],
+                material_e2ee: None,
+            },
+            ssrc: Ssrc(id as u32),
+        });
+    }
+
+    fn marca_de(room: &Room, id: u64) -> Option<String> {
+        crate::retrato::presentes_de(room)
+            .into_iter()
+            .find(|p| p.id == id)
+            .and_then(|p| p.pela_ponte)
+    }
+
+    #[test]
+    fn a_marca_chega_a_lista_de_presentes_e_sai_com_none() {
+        let mut room = Room::new();
+        chega(&mut room, 1, "ana");
+        chega(&mut room, 2, "bia");
+        let mudou = room.apply(&ServerMessage::PelaPonte {
+            pessoa: PersonId(2),
+            ponte: Some("Maria".into()),
+        });
+        assert!(mudou.roster, "a lista de pessoas tem de redesenhar");
+        assert_eq!(marca_de(&room, 2).as_deref(), Some("Maria"));
+        assert_eq!(marca_de(&room, 1), None, "quem entrou direto não tem marca");
+
+        room.apply(&ServerMessage::PelaPonte {
+            pessoa: PersonId(2),
+            ponte: None,
+        });
+        assert_eq!(marca_de(&room, 2), None, "voltou por outro caminho");
+    }
+
+    #[test]
+    fn quem_sai_leva_a_marca_junto() {
+        let mut room = Room::new();
+        chega(&mut room, 2, "bia");
+        room.apply(&ServerMessage::PelaPonte {
+            pessoa: PersonId(2),
+            ponte: Some("Maria".into()),
+        });
+        room.apply(&ServerMessage::PersonGone {
+            person: PersonId(2),
+        });
+        chega(&mut room, 2, "bia");
+        assert_eq!(
+            marca_de(&room, 2),
+            None,
+            "a volta direta de quem tinha saído não herda a marca da entrada anterior"
+        );
     }
 }

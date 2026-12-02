@@ -849,6 +849,12 @@ mod tests {
                                       denials     = replace(denials,     ',\"AttachFile\"', '');
                      DELETE FROM schema_version WHERE version >= 3;
 
+                     -- A migração 23 (a opção da ponte, ADR 0074), pela regra
+                     -- de baixo: ela só grava uma linha na `configuracao`, que
+                     -- é da 2 e fica. O `OR IGNORE` do replay a aceitaria de
+                     -- volta, mas a rebobinagem deixa o banco como a 22 o via.
+                     DELETE FROM configuracao WHERE chave = 'entradas_pela_ponte';
+
                      -- A migração 22 (o convite VIP, ADR 0071), pela regra de
                      -- baixo: a tabela nova sai, e as cinco colunas que ela
                      -- acrescentou a `convites` (que é da 2 e fica) também,
@@ -979,6 +985,17 @@ mod tests {
             person.contains("AttachFile"),
             "the old server was left behind"
         );
+        // E a 23 refeita: o servidor que vem de antes dela também aceita
+        // entradas pela ponte de amigos (o padrão, ADR 0074).
+        let ponte: String = persistence
+            .connection()
+            .query_row(
+                "SELECT valor FROM configuracao WHERE chave = 'entradas_pela_ponte'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(ponte, "aceitas", "a migração 23 não refez a opção da ponte");
     }
 
     #[test]

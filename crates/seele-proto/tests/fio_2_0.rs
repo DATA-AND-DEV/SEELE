@@ -519,6 +519,13 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
                 jitter_ms: None,
             }),
         ),
+        // O 14: a entrada num servidor pela ponte de um amigo (ADR 0074).
+        (
+            "EntroPelaPonte",
+            ClientMessage::EntroPelaPonte {
+                ponte: "Maria".into(),
+            },
+        ),
     ]
 }
 
@@ -1209,6 +1216,21 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 limpo: false,
             },
         ),
+        // O 14: a marca «entrou pela ponte de Maria» (ADR 0074), e a que tira.
+        (
+            "PelaPonte",
+            ServerMessage::PelaPonte {
+                pessoa: PersonId(42),
+                ponte: Some("Maria".into()),
+            },
+        ),
+        (
+            "PelaPonte.SemMarca",
+            ServerMessage::PelaPonte {
+                pessoa: PersonId(42),
+                ponte: None,
+            },
+        ),
     ]
 }
 
@@ -1245,6 +1267,18 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
             encode(&ServerMessage::Disconnecting { reason: razao }).unwrap(),
         ));
     }
+    // A do 14, com o carimbo em que ela nasceu: só sai a quem negociou o 14.
+    let ponte_recusada = ServerMessage::Disconnecting {
+        reason: DisconnectReason::PonteRecusada,
+    };
+    todos.push((
+        "motivo:PonteRecusada".to_owned(),
+        encode_em(
+            seele_proto::vocabulario::desde(&ponte_recusada),
+            &ponte_recusada,
+        )
+        .unwrap(),
+    ));
 
     let mut voz = [0_u8; seele_proto::HEADER_LEN + 2];
     let len = MediaHeader {
@@ -1621,6 +1655,7 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
                 "NinguemAtendeu",
                 "ChamadaRecusada",
                 "ModsDeOutraApi",
+                "PonteRecusada",
             ],
         ),
         (

@@ -715,7 +715,12 @@ impl Client {
             impressao,
             impressao_dtls_local: connection.impressao_dtls_local(),
             aceito: aceito.map(str::to_owned),
-        });
+        })
+        // **Pela ponte de um amigo, a entrada diz** (protocolo 14, ADR 0074):
+        // o caminho que o ICE nomeou anda pelo repasse dele. Quem hospeda
+        // decide se aceita antes da sessão existir, e a lista de pessoas marca
+        // a entrada. O relay da Cloudflare e o de quem hospeda não são ponte.
+        .pela_ponte(nome_da_ponte(connection.relay()));
         let (session, carimbo) = handshake(
             &mut send,
             &mut recv,
@@ -3741,6 +3746,15 @@ fn prazo_do_toque(prazo_s: u16) -> std::time::Duration {
     std::time::Duration::from_secs(u64::from(prazo_s)) + FOLGA_DO_TOQUE
 }
 
+/// O nome do amigo cuja ponte o caminho usa: só o repasse de um amigo é
+/// ponte (o relay da Cloudflare, de quem liga ou de quem hospeda, não é).
+fn nome_da_ponte(relay: Option<seele_enlace::OrigemDoRelay>) -> Option<String> {
+    match relay {
+        Some(seele_enlace::OrigemDoRelay::Repasse { nome }) => Some(nome),
+        Some(seele_enlace::OrigemDoRelay::SuaCloudflare) | None => None,
+    }
+}
+
 /// **O aperto de mão**, do `Hello` à sessão: a E/S, os prazos e a chave deste
 /// lado, e a decisão de cada quadro no [`seele_sessao::aperto::Aperto`], que a
 /// página também segue.
@@ -3826,7 +3840,9 @@ async fn handshake(
                 .await
                 .map_err(vencido)?
                 {
-                    Ok(()) => Passo::Esperar,
+                    // Esperar, ou mais um quadro: a prova sai depois da
+                    // declaração da ponte (protocolo 14).
+                    Ok(()) => aperto.enviado(),
                     Err(error) => {
                         tracing::warn!(%error, "uma mensagem do aperto de mão não saiu");
                         aperto.caiu()

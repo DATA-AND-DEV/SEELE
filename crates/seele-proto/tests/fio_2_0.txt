@@ -62,6 +62,7 @@ cliente:MidiaLigada	0d3b
 cliente:TelaPorMidia	0d3c01000000070000050002d0
 cliente:RelatoDeRecepcao	0d3d010000803e0100004841
 cliente:RelatoDeRecepcao.SoPerda	0d3d010000803f00
+cliente:EntroPelaPonte	0e3e054d61726961
 servidor:IdentidadeApresentada	0b33010772697473756b6f0441303031
 servidor:Challenge	0a00203333333333333333333333333333333333333333333333333333333333333333
 servidor:Session	0a01072acdd702044361736101010f53414c412d30312043454e5452414c0f000101010105676572616c010106506572736f6e020102020102
@@ -133,6 +134,8 @@ servidor:PendenciaDoPerfil	0c410101
 servidor:Banidos	0d420207066b61776f727501047370616d0180c8ceb40d012a080567656e646f00000001
 servidor:TelaPorMidia	0d430001000000070200050002d0
 servidor:FimDaTelaPorMidia	0d440000
+servidor:PelaPonte	0e452a01054d61726961
+servidor:PelaPonte.SemMarca	0e452a00
 quadro:enquadramento	000000030a0b00
 recusa:8	080b00
 recusa:9	0a0b00
@@ -141,6 +144,7 @@ motivo:ChamadaEncerrada	0a0b12
 motivo:NinguemAtendeu	0a0b13
 motivo:ChamadaRecusada	0a0b14
 motivo:ModsDeOutraApi	0a0b158001
+motivo:PonteRecusada	0e0b16
 datagrama:voz	01deadbeef123400096000fcff
 fluxo:abertura-de-tela	0100000005000007800438
 fluxo:quadro-de-tela:comum	00000000050000000141
