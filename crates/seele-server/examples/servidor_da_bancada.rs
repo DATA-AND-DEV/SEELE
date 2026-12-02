@@ -151,7 +151,9 @@ async fn main() -> Result<()> {
             seele_nuvem::credencial::ArquivoDaNuvem {
                 sfu: Some(
                     seele_nuvem::credencial::CredencialDoSfu::nova(sfu.app_id(), sfu.segredo())
-                        .map_err(|erro| anyhow::anyhow!("a credencial do SFU de teste: {erro:?}"))?,
+                        .map_err(|erro| {
+                            anyhow::anyhow!("a credencial do SFU de teste: {erro:?}")
+                        })?,
                 ),
                 aceite_nuvem: Some(seele_nuvem::credencial::VERSAO_DO_ACEITE_DA_NUVEM),
                 ..seele_nuvem::credencial::ArquivoDaNuvem::default()

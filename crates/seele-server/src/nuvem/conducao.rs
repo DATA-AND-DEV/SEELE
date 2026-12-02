@@ -51,11 +51,11 @@ use std::time::{Duration, Instant};
 use seele_nuvem::api::{nome_de_faixa, Assinatura, ErroDoSfu, IdDeSessao};
 use seele_proto::control::ServerMessage;
 use seele_proto::ids::{PersonId, ScreenId, SessionId, VoiceRoomId};
-use seele_proto::screen::SCREEN_HEADER_LEN;
 use seele_proto::nuvem::{
     FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
     MAX_FAIXAS_POR_MENSAGEM,
 };
+use seele_proto::screen::SCREEN_HEADER_LEN;
 
 use super::chave::Chaveiro;
 
@@ -342,7 +342,9 @@ enum Proposito {
     Renegociar,
     /// Fechar faixas da sessão de um membro vivo; `avisar` manda o
     /// `NuvemFechou`.
-    Fechar { mids: Vec<String> },
+    Fechar {
+        mids: Vec<String>,
+    },
     /// Fechar o que sobrou de uma sessão que não é mais de ninguém (o membro
     /// saiu, trocou de sessão, ou a nuvem desligou): ninguém espera.
     Limpar,
@@ -805,8 +807,9 @@ impl Conducao {
                 // codec do que vai decodificar.
                 let mut aberturas_novas = Vec::new();
                 for item in &itens {
-                    if let Some(abertura) =
-                        e_imagem(item.tipo).then(|| self.aberturas.get(&item.pessoa)).flatten()
+                    if let Some(abertura) = e_imagem(item.tipo)
+                        .then(|| self.aberturas.get(&item.pessoa))
+                        .flatten()
                     {
                         if !aberturas_novas.contains(abertura) {
                             aberturas_novas.push(*abertura);
@@ -861,9 +864,9 @@ impl Conducao {
 
     fn ligar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
         if self.ligada
-            || self
-                .falhou_em
-                .is_some_and(|quando| agora.saturating_duration_since(quando) < ESPERA_DEPOIS_DA_FALHA)
+            || self.falhou_em.is_some_and(|quando| {
+                agora.saturating_duration_since(quando) < ESPERA_DEPOIS_DA_FALHA
+            })
         {
             return;
         }
@@ -908,7 +911,8 @@ impl Conducao {
                 mensagem: ServerMessage::NuvemDesligada { motivo },
             });
         }
-        self.em_voo.retain(|_, (_, p)| matches!(p, Proposito::Limpar));
+        self.em_voo
+            .retain(|_, (_, p)| matches!(p, Proposito::Limpar));
         self.prontas.clear();
         self.sondando.clear();
         self.sem_pacotes.clear();
@@ -956,11 +960,9 @@ impl Conducao {
 
     fn testar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
         let alguem = self.membros.values().any(Membro::ativo);
-        let vencido = self
-            .ultimo_teste
-            .is_none_or(|quando| {
-                agora.saturating_duration_since(quando) >= self.intervalo_do_teste
-            });
+        let vencido = self.ultimo_teste.is_none_or(|quando| {
+            agora.saturating_duration_since(quando) >= self.intervalo_do_teste
+        });
         if !self.ligada || !alguem || self.testando || !vencido {
             return;
         }
@@ -1042,8 +1044,7 @@ impl Conducao {
                 .into_iter()
                 .partition(|d| self.prontas.contains(&d.origem));
             for item in a_sondar {
-                if self.sondando.contains(&item.origem) || self.sem_pacotes.contains(&item.origem)
-                {
+                if self.sondando.contains(&item.origem) || self.sem_pacotes.contains(&item.origem) {
                     continue;
                 }
                 let pedido = self.pedido();

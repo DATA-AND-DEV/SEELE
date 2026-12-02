@@ -242,7 +242,9 @@ async fn rodar(
     mut entrada: mpsc::UnboundedReceiver<Comando>,
 ) {
     let Ok(chaveiro) = Chaveiro::novo(Instant::now()) else {
-        tracing::error!("nuvem: o sistema não deu acaso para a chave do grupo; a nuvem fica desligada");
+        tracing::error!(
+            "nuvem: o sistema não deu acaso para a chave do grupo; a nuvem fica desligada"
+        );
         return;
     };
     let mut ator = Ator {
@@ -385,7 +387,9 @@ async fn chamar(cliente: &ClienteDoSfu, chamada: Chamada) -> Result<Resposta, Er
             .renegociar(&sfu, &resposta)
             .await
             .map(|()| Resposta::Feito),
-        Chamada::Fechar { sfu, mids } => cliente.fechar(&sfu, &mids).await.map(|()| Resposta::Feito),
+        Chamada::Fechar { sfu, mids } => {
+            cliente.fechar(&sfu, &mids).await.map(|()| Resposta::Feito)
+        }
         Chamada::Sondar { de } => {
             let (sonda, _) = cliente.abrir_sessao("").await?;
             sondada(cliente.assinar(&sonda, &[de]).await.map(|_| ()))

@@ -393,9 +393,14 @@ fn assistir_assina_as_faixas_da_tela_e_o_fim_da_tela_fecha() {
         screen: ScreenId(7),
         dono: PersonId(10),
     });
-    banca.publicar(1, &[("1", TipoDeFaixa::Tela), ("2", TipoDeFaixa::SomDaTela)]);
+    banca.publicar(
+        1,
+        &[("1", TipoDeFaixa::Tela), ("2", TipoDeFaixa::SomDaTela)],
+    );
     assert!(banca.assinadas(2).is_empty(), "assistir é pedido");
-    assert!(banca.conducao.assiste_pela_nuvem(SessionId(2), PersonId(10)));
+    assert!(banca
+        .conducao
+        .assiste_pela_nuvem(SessionId(2), PersonId(10)));
     banca.tratar(Evento::Assistir {
         sessao: SessionId(2),
         screen: ScreenId(7),
@@ -420,8 +425,12 @@ fn quem_nao_esta_na_nuvem_assiste_pelo_caminho_de_hoje() {
     let mut banca = Banca::nova();
     banca.membro(1, 10);
     banca.entrar(2, 20, 14);
-    assert!(!banca.conducao.assiste_pela_nuvem(SessionId(2), PersonId(10)));
-    assert!(!banca.conducao.assiste_pela_nuvem(SessionId(1), PersonId(20)));
+    assert!(!banca
+        .conducao
+        .assiste_pela_nuvem(SessionId(2), PersonId(10)));
+    assert!(!banca
+        .conducao
+        .assiste_pela_nuvem(SessionId(1), PersonId(20)));
 }
 
 #[test]
@@ -490,7 +499,11 @@ fn um_publicar_no_meio_de_uma_chamada_espera_a_vez() {
     banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
     assert_eq!(banca.em_aberto.len(), 1, "uma chamada por vez");
     banca.responder_uma();
-    assert_eq!(banca.em_aberto.len(), 1, "a segunda saiu depois da primeira");
+    assert_eq!(
+        banca.em_aberto.len(),
+        1,
+        "a segunda saiu depois da primeira"
+    );
     banca.responder_uma();
     assert_eq!(banca.remetentes(1).len(), 2);
 }
@@ -510,7 +523,10 @@ fn quem_sai_troca_a_epoca_para_quem_fica_e_e_fechado_de_todos() {
         assert_eq!(epocas, vec![1], "a época nova para {quem}");
         assert_eq!(banca.fechadas(quem).len(), 1, "a voz de 3 sai de {quem}");
     }
-    assert!(banca.caixa(3).is_empty(), "quem saiu não recebe a chave nova");
+    assert!(
+        banca.caixa(3).is_empty(),
+        "quem saiu não recebe a chave nova"
+    );
     // E o que 3 publicava e assinava é fechado na sessão dele.
     assert!(banca.chamadas.iter().any(|c| matches!(
         c,
@@ -542,7 +558,11 @@ fn a_epoca_troca_de_hora_em_hora() {
     banca.agora += Duration::from_secs(60);
     banca.tratar(Evento::Tique);
     assert_eq!(
-        banca.caixa(1).iter().filter_map(epoca_de).collect::<Vec<_>>(),
+        banca
+            .caixa(1)
+            .iter()
+            .filter_map(epoca_de)
+            .collect::<Vec<_>>(),
         vec![1]
     );
 }
@@ -594,7 +614,11 @@ fn a_cota_desliga_todos_e_fecha_o_que_estava_aberto() {
         .iter()
         .filter(|c| matches!(c, Chamada::Fechar { .. }))
         .count();
-    assert_eq!(fechadas, 2, "as duas sessões fechadas: {:?}", banca.chamadas);
+    assert_eq!(
+        fechadas, 2,
+        "as duas sessões fechadas: {:?}",
+        banca.chamadas
+    );
     // Desligada, a conta não pede nada.
     banca.esvaziar();
     banca.sala(1, Some(OUTRA_SALA));
@@ -663,7 +687,10 @@ fn a_resposta_de_quem_ja_saiu_e_esquecida() {
     });
     banca.sfu_responde = true;
     banca.responder_uma();
-    assert!(banca.caixa(1).iter().all(|m| !matches!(m, ServerMessage::NuvemAberta { .. })));
+    assert!(banca
+        .caixa(1)
+        .iter()
+        .all(|m| !matches!(m, ServerMessage::NuvemAberta { .. })));
     assert!(banca.em_aberto.is_empty(), "nada mais a chamar");
 }
 
@@ -673,7 +700,9 @@ fn nome_publicado(banca: &Banca, oferta: &str, mid: &str) -> String {
         .chamadas
         .iter()
         .find_map(|c| match c {
-            Chamada::Publicar { oferta: o, faixas, .. } if o == oferta => faixas
+            Chamada::Publicar {
+                oferta: o, faixas, ..
+            } if o == oferta => faixas
                 .iter()
                 .find(|(m, _)| m == mid)
                 .map(|(_, nome)| nome.clone()),
@@ -711,11 +740,17 @@ fn quem_pede_para_assistir_cedo_demais_nao_perde_a_voz() {
         sim: true,
     });
     assert!(
-        banca.chamadas.iter().any(|c| matches!(c, Chamada::Sondar { .. })),
+        banca
+            .chamadas
+            .iter()
+            .any(|c| matches!(c, Chamada::Sondar { .. })),
         "a faixa é sondada"
     );
     assert!(
-        !banca.chamadas.iter().any(|c| matches!(c, Chamada::Assinar { .. })),
+        !banca
+            .chamadas
+            .iter()
+            .any(|c| matches!(c, Chamada::Assinar { .. })),
         "nada se assina na sessão de 2: {:?}",
         banca.chamadas
     );
