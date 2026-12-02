@@ -96,9 +96,10 @@ pub(crate) struct CaminhoGravado {
     /// Como conectou: `rede_local`, `ipv6`, `endereco_publico` (uma porta
     /// aberta no roteador, ou um servidor com IP público), `furo_pelo_ponto`
     /// (o ponto de encontro avisou o outro lado, que furou o NAT),
-    /// `relay_cloudflare` (pelo relay da Cloudflare de quem liga) ou `ponte`
-    /// (pelo PC de um amigo, ver `ponte`). `None` quando a chegada não soube
-    /// dizer.
+    /// `relay_cloudflare` (pelo relay da Cloudflare de quem liga), `ponte`
+    /// (pelo PC de um amigo, ver `ponte`) ou `nuvem` (a voz pela nuvem de quem
+    /// hospeda, ADR 0075: sem par nem endereço, que são do caminho até quem
+    /// hospeda e não da voz). `None` quando a chegada não soube dizer.
     pub(crate) como: Option<&'static str>,
     /// `ipv4` ou `ipv6`, pelo endereço que o ICE escolheu.
     pub(crate) familia: Option<&'static str>,
@@ -118,6 +119,15 @@ pub(crate) struct CaminhoGravado {
 impl CaminhoGravado {
     /// O caminho de uma amostra.
     pub(crate) fn da(amostra: &AmostraDaVoz) -> Self {
+        if amostra.pela_nuvem {
+            return Self {
+                como: Some("nuvem"),
+                familia: None,
+                candidato: None,
+                endereco: None,
+                ponte: None,
+            };
+        }
         let como = amostra.caminho.map(como_conectou);
         let Some(par) = amostra.par else {
             return Self {
@@ -384,9 +394,15 @@ impl Chamada {
         // Só o par conta como troca: o `como` é da chegada e não muda. Um par
         // que só agora ficou conhecido não é troca, é o mesmo caminho dito
         // tarde; ele passa a valer calado.
-        if caminho.endereco.is_some() && caminho.endereco != self.caminho.endereco {
+        // Entrar na nuvem e sair dela também é troca: a voz passou a andar
+        // por outro lugar.
+        let nuvem = |c: &CaminhoGravado| c.como == Some("nuvem");
+        let trocou_a_nuvem = nuvem(&caminho) != nuvem(&self.caminho);
+        if trocou_a_nuvem
+            || (caminho.endereco.is_some() && caminho.endereco != self.caminho.endereco)
+        {
             let de = std::mem::replace(&mut self.caminho, caminho.clone());
-            if de.endereco.is_some() {
+            if de.endereco.is_some() || nuvem(&de) || (trocou_a_nuvem && de.como.is_some()) {
                 linhas.push(evento(Evento::TrocaDeCaminho { de, para: caminho }));
             }
         }

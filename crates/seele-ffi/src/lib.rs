@@ -4493,6 +4493,7 @@ impl Connection {
                 .and_then(|par| *par)
                 .map(amostra_da_voz::ParDaVoz::de),
             ponte: self.shared.ponte_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
             entrada,
             saida,
             fontes: telemetria
