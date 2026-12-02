@@ -507,3 +507,110 @@ async fn a_oferta_de_tela_leva_so_constrained_baseline() {
         "a oferta de tela leva outro perfil H.264 além do Constrained Baseline: {h264:?}"
     );
 }
+
+/// Os quadros H.264 de verdade de um Chromium 151 transmitindo a tela (a
+/// captura falsa do Playwright, 1280×720, codificada pelo navegador e
+/// gravada pelo worker da página antes da cifra; a bancada
+/// `nuvem-na-pagina.cjs`, N9 do plano «a voz e a tela pela nuvem»): um
+/// quadro-chave (SPS, PPS e uma fatia IDR) e 16 quadros P. O arquivo é cada
+/// quadro com o tamanho na frente (u32 BE).
+pub fn quadros_do_chromium() -> Vec<Arc<[u8]>> {
+    let mut resto: &[u8] = include_bytes!("fixtures/tela-do-chromium-151.quadros");
+    let mut quadros = Vec::new();
+    while let Some((tamanho, depois)) = resto.split_first_chunk::<4>() {
+        let tamanho = u32::from_be_bytes(*tamanho) as usize;
+        let (quadro, depois) = depois.split_at(tamanho);
+        quadros.push(Arc::from(quadro));
+        resto = depois;
+    }
+    assert!(seele_proto::screen::e_quadro_chave_h264(&quadros[0]));
+    assert!(quadros[1..]
+        .iter()
+        .all(|q| !seele_proto::screen::e_quadro_chave_h264(q)));
+    quadros
+}
+
+/// **Com o PLI filtrado pela Cloudflare, a chave chega em menos de 1,5 s na
+/// mediana** (N9, decisão do coordenador de 02/12/2026). Quem publica é um
+/// Chromium: o `RTCRtpScriptTransformer` dele não tem `generateKeyFrame`, e
+/// a única chave que ele gera é a do PLI que chega pela nuvem. O SFU de teste
+/// repassa 24% dos PLI, como a Cloudflare medida. Um pedido de chave de quem
+/// assina ([`seele_enlace::nuvem::RemetenteDaNuvem::pedir_chave`]) insiste
+/// no PLI até a chave chegar; um PLI só passaria uma vez a cada quatro.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn com_o_pli_filtrado_a_chave_de_um_chromium_chega_em_menos_de_1_5_s_na_mediana() {
+    assert_eq!(
+        Configuracao::default().fracao_de_pli,
+        seele_enlace::teste::sfu::FRACAO_DE_PLI_DA_CLOUDFLARE
+    );
+    let sfu = SfuDeTeste::subir().await;
+    let mut a = publicar(&sfu).await;
+    ligar_e_mandar(&mut a, 25).await;
+    esperar_pacotes(&sfu, &a).await;
+    let (mut b, _, video_em_b) = assinar(&sfu, &a.sessao).await;
+
+    // A, o Chromium: quadros P sem parar, e a chave só depois de um PLI.
+    let quadros = quadros_do_chromium();
+    let Publicado {
+        conexao: mut conexao_de_a,
+        mid_do_video,
+        ..
+    } = a;
+    let chromium = tokio::spawn(async move {
+        let ra = conexao_de_a.remetente();
+        let mut pediram = false;
+        for n in 0_u64.. {
+            while let Ok(Some(evento)) =
+                tokio::time::timeout(Duration::from_millis(1), conexao_de_a.receber()).await
+            {
+                if let EventoDaNuvem::PediramChave { mid } = evento {
+                    pediram |= mid == mid_do_video;
+                }
+            }
+            let quadro = if pediram {
+                pediram = false;
+                Arc::clone(&quadros[0])
+            } else {
+                Arc::clone(&quadros[1 + (n as usize % (quadros.len() - 1))])
+            };
+            let _ = ra.mandar(&mid_do_video, 100_000 + n * 3000, quadro);
+            tokio::time::sleep(Duration::from_millis(33)).await;
+        }
+    });
+
+    let rb = b.remetente();
+    let mut tempos = Vec::new();
+    for _ in 0..9 {
+        // Uma chave atrasada da rodada anterior não conta para esta.
+        let calma = tokio::time::Instant::now() + Duration::from_millis(500);
+        while tokio::time::Instant::now() < calma {
+            let _ = tokio::time::timeout(Duration::from_millis(50), b.receber()).await;
+        }
+        let inicio = tokio::time::Instant::now();
+        rb.pedir_chave(&video_em_b);
+        let prazo = inicio + Duration::from_secs(4);
+        let mut chegou = None;
+        while chegou.is_none() && tokio::time::Instant::now() < prazo {
+            if let Ok(Some(EventoDaNuvem::Quadro { mid, bytes, .. })) =
+                tokio::time::timeout(Duration::from_millis(50), b.receber()).await
+            {
+                if mid == video_em_b && seele_proto::screen::e_quadro_chave_h264(&bytes) {
+                    chegou = Some(inicio.elapsed());
+                }
+            }
+        }
+        tempos.push(chegou.unwrap_or(Duration::MAX));
+    }
+    chromium.abort();
+    let mut ordenados = tempos.clone();
+    ordenados.sort();
+    let mediana = ordenados[ordenados.len() / 2];
+    println!(
+        "a chave de um Chromium com 24% dos PLI: {tempos:?}; mediana {mediana:?}; PLI {:?}",
+        sfu.pedidos_de_quadro()
+    );
+    assert!(
+        mediana < Duration::from_millis(1500),
+        "a mediana da chave com o PLI filtrado: {mediana:?} ({tempos:?})"
+    );
+}

@@ -282,6 +282,7 @@ async fn rodar(
         respostas: mpsc::unbounded_channel(),
         salas: None,
         ponte: None,
+        chaves_da_ponte: None,
         ouvintes: tokio::sync::watch::Sender::new(ponte::Ouvintes::new()),
         telas,
     };
@@ -322,6 +323,13 @@ async fn rodar(
                 Ok(Event::ScreenShareStopped { screen, .. }) => {
                     ator.tratar(Evento::TelaAcabou { screen });
                 }
+                // O pedido de chave vai a quem transmite pelo controle, e
+                // também à ponte, que pede por PLI pela nuvem (N9).
+                Ok(Event::KeyFrameRequested { sharer, .. }) => {
+                    if let Some(pedidos) = ator.chaves_da_ponte.as_ref() {
+                        let _ = pedidos.try_send(sharer);
+                    }
+                }
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Lagged(quantos)) => {
                     tracing::warn!(quantos, "nuvem: o barramento passou à frente do ator");
@@ -343,6 +351,8 @@ struct Ator {
     salas: Option<Arc<crate::voice_room::VoiceRooms>>,
     /// A fila da ponte, quando ela está de pé.
     ponte: Option<mpsc::Sender<ServerMessage>>,
+    /// Os pedidos de chave à ponte, quando ela está de pé.
+    chaves_da_ponte: Option<mpsc::Sender<PersonId>>,
     ouvintes: tokio::sync::watch::Sender<ponte::Ouvintes>,
     telas: ponte::TelasDaPonte,
 }
@@ -382,6 +392,7 @@ impl Ator {
         if matches!(evento, Evento::Ponte { sim: false }) {
             self.saidas.remove(&conducao::PONTE);
             self.ponte = None;
+            self.chaves_da_ponte = None;
         }
         let efeitos = self.conducao.tratar(evento, Instant::now());
         self.executar(efeitos);
@@ -403,12 +414,13 @@ impl Ator {
             let Some(salas) = self.salas.as_ref() else {
                 return;
             };
-            let saida = ponte::subir(ponte::Partes {
+            let (saida, chaves) = ponte::subir(ponte::Partes {
                 eventos: self.respostas.0.clone(),
                 salas: Arc::clone(salas),
                 ouvintes: self.ouvintes.subscribe(),
                 telas: Arc::clone(&self.telas),
             });
+            self.chaves_da_ponte = Some(chaves);
             self.saidas.insert(conducao::PONTE, saida.clone());
             self.ponte = Some(saida);
             let efeitos = self
@@ -422,6 +434,7 @@ impl Ator {
             self.executar(efeitos);
             self.saidas.remove(&conducao::PONTE);
             self.ponte = None;
+            self.chaves_da_ponte = None;
         }
         let ouvintes = self.conducao.ouvintes_da_ponte();
         self.ouvintes.send_if_modified(|atuais| {

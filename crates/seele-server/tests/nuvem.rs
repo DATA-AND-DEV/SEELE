@@ -115,6 +115,8 @@ struct Estado {
     aberturas: Vec<[u8; SCREEN_HEADER_LEN]>,
     telas: HashMap<PersonId, ScreenId>,
     pedidos_de_chave: u64,
+    /// Os PLI que chegaram pela nuvem, de quem assina a nossa tela.
+    pli_pela_nuvem: u64,
     /// Um `NuvemAssinar` que chegou com uma oferta nossa esperando: a
     /// colisão, que os testes evitam pela ordem.
     colisoes: u64,
@@ -364,6 +366,74 @@ impl Membro {
     }
 }
 
+impl Membro {
+    /// Transmite a tela como um **Chromium**: os quadros de verdade do vetor
+    /// ([`quadros_do_chromium`]), cifrados como a página cifra, quadros P sem
+    /// parar e a chave só quando um PLI chega pela nuvem. O
+    /// `RTCRtpScriptTransformer` do Chromium não tem `generateKeyFrame`, e o
+    /// `KeyFrameRequested` pelo controle não vira chave nenhuma (N9).
+    fn transmitir_como_o_chromium(&self, mid: &str) -> tokio::task::JoinHandle<()> {
+        let remetente = self.remetente.clone();
+        let estado = Arc::clone(&self.estado);
+        let mid = mid.to_owned();
+        let quadros = quadros_do_chromium();
+        tokio::spawn(async move {
+            let mut cifrador: Option<Cifrador> = None;
+            let mut epoca = None;
+            let mut plis = 0;
+            let mut proximo_p = 1;
+            for numero in 0_u64.. {
+                let (chave, quem, agora) = {
+                    let e = estado.lock().unwrap();
+                    (e.chave(), e.publicadas.get(&mid).copied(), e.pli_pela_nuvem)
+                };
+                if let (Some(chave), Some(quem)) = (chave, quem) {
+                    if epoca != Some(chave.epoca) {
+                        epoca = Some(chave.epoca);
+                        cifrador = Some(Cifrador::novo(&chave, quem));
+                    }
+                    let claro = if agora > plis {
+                        plis = agora;
+                        &quadros[0]
+                    } else {
+                        let p = &quadros[proximo_p];
+                        proximo_p = 1 + proximo_p % (quadros.len() - 1);
+                        p
+                    };
+                    let cifrado = cifrador
+                        .as_mut()
+                        .unwrap()
+                        .cifrar(TipoDeFaixa::Tela.carga(), claro)
+                        .unwrap();
+                    if remetente
+                        .mandar(&mid, numero * 3000, cifrado.into())
+                        .is_err()
+                        && remetente.acabou()
+                    {
+                        return;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(33)).await;
+            }
+        })
+    }
+}
+
+/// Os quadros H.264 de verdade de um Chromium 151 transmitindo a tela: um
+/// quadro-chave e 16 quadros P (ver `seele-enlace/tests/nuvem.rs`, que os
+/// descreve; cada quadro com o tamanho na frente, u32 BE).
+fn quadros_do_chromium() -> Vec<Vec<u8>> {
+    let mut resto: &[u8] =
+        include_bytes!("../../seele-enlace/tests/fixtures/tela-do-chromium-151.quadros");
+    let mut quadros = Vec::new();
+    while let Some((tamanho, depois)) = resto.split_first_chunk::<4>() {
+        let (quadro, depois) = depois.split_at(u32::from_be_bytes(*tamanho) as usize);
+        quadros.push(quadro.to_vec());
+        resto = depois;
+    }
+    quadros
+}
+
 /// A tarefa de um membro: o `ctl`, os pedidos do teste e a conexão da nuvem.
 async fn conduzir(
     versao: u8,
@@ -490,7 +560,8 @@ async fn conduzir(
                             Err(_) => e.indecifraveis += 1,
                         }
                     }
-                    EventoDaNuvem::PediramChave { .. } | EventoDaNuvem::Caiu => {}
+                    EventoDaNuvem::PediramChave { .. } => estado.lock().unwrap().pli_pela_nuvem += 1,
+                    EventoDaNuvem::Caiu => {}
                 }
             }
         }
@@ -1005,5 +1076,120 @@ async fn quem_perde_a_nuvem_volta_a_ouvir_pela_ponte_em_menos_de_um_segundo() ->
         e.de(a.pessoa, TipoDeFaixa::Voz) > antes + 25
     })
     .await;
+    Ok(())
+}
+
+/// **A tela de um Chromium chega a quem assiste pela ponte** (N9; o caso 4
+/// da bancada `nuvem-na-pagina.cjs`). Quem transmite é um Chromium, que só
+/// gera quadro-chave por PLI; o membro 14 assiste pelo caminho de hoje, e a
+/// entrada da ponte pede a chave. O pedido tem de virar PLI pela nuvem (com o
+/// filtro da Cloudflare, 24%), e a chave real do navegador, cifrada como a
+/// página cifra, desempacotada pelo `str0m` de quem hospeda, chega inteira ao
+/// membro antigo e ao membro 15 que assiste pela nuvem.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn um_membro_14_ve_a_tela_de_um_chromium_que_so_gera_chave_por_pli() -> Result<()> {
+    use seele_proto::screen::{LeitorDeTela, LidoDaTela, TipoDeQuadro};
+
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let a = Membro::entrar(&casa, 1, true).await?;
+    let b = Membro::entrar(&casa, 2, true).await?;
+    let antigo = Membro::entrar_falando(&casa, 3, false, 14).await?;
+    a.na_nuvem().await;
+    b.na_nuvem().await;
+    let voz = a.publicar(&[(Trilha::Som, TipoDeFaixa::Voz)]).await;
+    let _voz = a.transmitir(&voz[0], TipoDeFaixa::Voz);
+    for membro in [&a, &b, &antigo] {
+        membro.entrar_na_sala();
+    }
+    ouvir_pelo_caminho_de_hoje(&antigo, a.ssrc, format!("voz-{}", a.pessoa).as_bytes()).await;
+
+    a.mandar(ClientMessage::StartScreenShare);
+    antigo
+        .ate("ver a tela de A anunciada", |e| {
+            e.telas.contains_key(&a.pessoa)
+        })
+        .await;
+    let screen = antigo.estado().telas[&a.pessoa];
+    let tela = a.publicar(&[(Trilha::Video, TipoDeFaixa::Tela)]).await;
+    a.mandar(ClientMessage::TelaPorMidia {
+        abertura: abertura(screen),
+    });
+    let _video = a.transmitir_como_o_chromium(&tela[0]);
+    let quadros = quadros_do_chromium();
+
+    // B assiste pela nuvem e já recebe os quadros P, que decifram inteiros.
+    b.mandar(ClientMessage::WatchScreen { screen });
+    b.ate("ver os quadros P de A pela nuvem", |e| {
+        e.de(a.pessoa, TipoDeFaixa::Tela) >= 5
+    })
+    .await;
+    let chaves_antes = b
+        .estado()
+        .recebidos
+        .iter()
+        .filter(|r| r.1 == TipoDeFaixa::Tela && r.2 == quadros[0])
+        .count();
+
+    // O antigo assiste pela ponte: o primeiro quadro tem de ser a chave do
+    // Chromium, tal como ele a codificou.
+    let pediu = tokio::time::Instant::now();
+    antigo.mandar(ClientMessage::WatchScreen { screen });
+    let mut fluxo = tokio::time::timeout(PRAZO, antigo.conexao.accept_uni()).await??;
+    let mut marca = [0_u8; 1];
+    tokio::time::timeout(PRAZO, fluxo.read_exact(&mut marca)).await??;
+    assert_eq!(marca[0], seele_proto::stream::StreamType::Screen.byte());
+    let mut leitor = LeitorDeTela::novo();
+    let mut cabecalho = None;
+    let mut recebidos = Vec::new();
+    let mut buffer = vec![0_u8; 16 * 1024];
+    while recebidos.len() < 4 {
+        let lidos = tokio::time::timeout(PRAZO, fluxo.read(&mut buffer))
+            .await
+            .expect("a tela do Chromium não chegou ao membro 14 pela ponte")?
+            .expect("o canal acabou antes dos quadros");
+        leitor.empurrar(&buffer[..lidos]).unwrap();
+        while let Some(lido) = leitor.proximo() {
+            match lido {
+                LidoDaTela::Abertura(c) => cabecalho = Some(c),
+                LidoDaTela::Quadro { tipo, bytes } => recebidos.push((tipo, bytes)),
+            }
+        }
+    }
+    println!(
+        "a chave do Chromium chegou pela ponte em {:?}",
+        pediu.elapsed()
+    );
+    assert_eq!(cabecalho.expect("a abertura").screen, screen);
+    assert_eq!(recebidos[0].0, TipoDeQuadro::Chave);
+    assert!(
+        recebidos[0].1 == quadros[0],
+        "a chave do Chromium mudou no caminho"
+    );
+    for (tipo, bytes) in &recebidos[1..] {
+        assert!(
+            *tipo == TipoDeQuadro::Chave || quadros[1..].iter().any(|q| q == bytes),
+            "um quadro P do Chromium mudou no caminho"
+        );
+    }
+
+    // A chave que a ponte pediu chegou também a B, inteira.
+    b.ate("a chave do Chromium chegar a B pela nuvem", |e| {
+        e.recebidos
+            .iter()
+            .filter(|r| r.1 == TipoDeFaixa::Tela && r.2 == quadros[0])
+            .count()
+            > chaves_antes
+    })
+    .await;
+    assert_eq!(
+        b.estado().indecifraveis,
+        0,
+        "todo quadro do Chromium decifra"
+    );
+    assert!(
+        sfu.pedidos_de_quadro().repassados >= 1,
+        "a chave veio de um PLI"
+    );
     Ok(())
 }

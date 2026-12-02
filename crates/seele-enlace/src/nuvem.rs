@@ -38,10 +38,15 @@
 //!    [`TETO_DO_RITMO_DO_VIDEO_BPS`] (a prova mediu 9 Mbit/s passando, e a
 //!    conta dá menos de 13). Os pequenos (voz, RTCP, STUN) furam a fila.
 //!
-//! O pedido de quadro-chave **não** depende do PLI pela nuvem (a Cloudflare
-//! repassa só uma fração): quem usa esta conexão pede pelo canal de controle,
-//! via quem hospeda, como no caminho de hoje. O PLI continua saindo
-//! ([`RemetenteDaNuvem::pedir_chave`]) porque, quando chega, chega antes.
+//! O pedido de quadro-chave **não** depende só do PLI pela nuvem (a
+//! Cloudflare repassa só uma fração, 24% na prova): quem usa esta conexão pede
+//! também pelo canal de controle, via quem hospeda, como no caminho de hoje.
+//! O PLI continua saindo ([`RemetenteDaNuvem::pedir_chave`]) porque, quando
+//! chega, chega antes, e porque **um Chromium só gera chave por PLI**: o
+//! `RTCRtpScriptTransformer` dele não tem `generateKeyFrame`, e o pedido pelo
+//! controle não acha com que pedir ao codificador (N9, 02/12/2026). Por isso
+//! o PLI insiste: sai de novo a cada [`PLI_DE_NOVO_A_CADA`] até a chave chegar
+//! ou [`INSISTIR_NO_PLI_POR`] passar.
 //!
 //! # Uma sessão por conexão
 //!
@@ -58,7 +63,7 @@ use std::time::{Duration, Instant};
 
 use str0m::bwe::{Bitrate, BweKind};
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
-use str0m::format::Codec;
+use str0m::format::{Codec, CodecExtra};
 use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
@@ -97,6 +102,15 @@ pub const ROTULO_DA_ABERTURA: &str = "seele-nuvem";
 
 /// Quanto o SDP que chega pode ter: o teto do fio 15.
 pub const MAX_SDP: usize = seele_proto::nuvem::MAX_SDP_LEN;
+
+/// De quanto em quanto tempo o PLI de um pedido de chave sai de novo,
+/// enquanto a chave não chega (decisão do coordenador, 02/12/2026): com 24%
+/// dos PLI passando pela Cloudflare, um passa a cada ~600 ms.
+pub const PLI_DE_NOVO_A_CADA: Duration = Duration::from_millis(150);
+
+/// Por quanto tempo um pedido de chave insiste no PLI. Depois disso, o
+/// próximo pedido de quem usa a conexão começa outra insistência.
+pub const INSISTIR_NO_PLI_POR: Duration = Duration::from_secs(3);
 
 /// Reescreve as extensões das linhas `a=candidate` na ordem que o parser do
 /// `str0m` 0.24.1 aceita (`raddr`/`rport`, `tcptype`, `generation`,
@@ -428,6 +442,7 @@ impl ConexaoDaNuvem {
             na_pendente: None,
             tipos: HashMap::new(),
             furos: HashMap::new(),
+            insistencias: HashMap::new(),
             ritmo: Ritmo::novo(TETO_DO_RITMO_DO_VIDEO_BPS, agora),
             comum: Arc::clone(&comum),
             eventos: eventos_tx,
@@ -628,6 +643,15 @@ impl RemetenteDaNuvem {
     }
 }
 
+/// Um pedido de quadro-chave que insiste no PLI ([`PLI_DE_NOVO_A_CADA`]).
+#[derive(Debug, Clone, Copy)]
+struct Insistencia {
+    /// Depois disto, desiste ([`INSISTIR_NO_PLI_POR`]).
+    ate: Instant,
+    /// Quando o PLI sai de novo.
+    proximo: Instant,
+}
+
 /// A tarefa dona do `Rtc` e do socket.
 struct Tarefa {
     rtc: Rtc,
@@ -642,6 +666,9 @@ struct Tarefa {
     /// Um quadro de vídeo da faixa foi largado por fila cheia: o próximo dela
     /// não é contíguo.
     furos: HashMap<Mid, bool>,
+    /// As faixas assinadas que esperam um quadro-chave pedido: até quando
+    /// insistir no PLI, e quando ele sai de novo.
+    insistencias: HashMap<Mid, Insistencia>,
     ritmo: Ritmo,
     comum: Arc<Comum>,
     eventos: mpsc::Sender<EventoDaNuvem>,
@@ -652,11 +679,15 @@ impl Tarefa {
         let mut buffer = vec![0_u8; 2048];
         loop {
             let agora = Instant::now();
+            self.insistir(agora);
             let _ = self.rtc.handle_input(Input::Timeout(agora));
             let Some(prazo) = self.drenar().await else {
                 break;
             };
             let mut acordar = prazo.min(agora + Duration::from_millis(100));
+            if let Some(proximo) = self.insistencias.values().map(|i| i.proximo).min() {
+                acordar = acordar.min(proximo);
+            }
             self.soltar_o_ritmo().await;
             if let Some(proximo) = self.ritmo.proximo(Instant::now()) {
                 acordar = acordar.min(proximo);
@@ -769,6 +800,9 @@ impl Tarefa {
                     return true;
                 };
                 let video = *tipo == MediaKind::Video;
+                if matches!(dados.codec_extra, CodecExtra::H264(e) if e.is_keyframe) {
+                    self.insistencias.remove(&dados.mid);
+                }
                 let furo = self.furos.entry(dados.mid).or_insert(false);
                 let evento = EventoDaNuvem::Quadro {
                     mid: dados.mid.to_string(),
@@ -798,6 +832,31 @@ impl Tarefa {
         true
     }
 
+    /// Manda um PLI na faixa assinada `mid`.
+    fn pli(&mut self, mid: Mid) {
+        if let Some(mut escritor) = self.rtc.writer(mid) {
+            let _ = escritor.request_keyframe(None, KeyframeRequestKind::Pli);
+        }
+    }
+
+    /// O PLI de novo nas faixas cuja vez chegou; as que passaram do prazo
+    /// desistem.
+    fn insistir(&mut self, agora: Instant) {
+        self.insistencias.retain(|_, i| agora < i.ate);
+        let vez: Vec<Mid> = self
+            .insistencias
+            .iter_mut()
+            .filter(|(_, i)| i.proximo <= agora)
+            .map(|(mid, i)| {
+                i.proximo = agora + PLI_DE_NOVO_A_CADA;
+                *mid
+            })
+            .collect();
+        for mid in vez {
+            self.pli(mid);
+        }
+    }
+
     /// Um pedido de quem usa. `false` para fechar.
     fn atender(&mut self, pedido: Pedido) -> bool {
         match pedido {
@@ -822,8 +881,18 @@ impl Tarefa {
                 self.escrever(mid, tempo, bytes);
             }
             Pedido::PedirChave { mid } => {
-                if let Some(mut escritor) = self.rtc.writer(mid) {
-                    let _ = escritor.request_keyframe(None, KeyframeRequestKind::Pli);
+                // Um pedido no meio de uma insistência não a estende nem
+                // manda um PLI a mais: o próximo sai na vez dele.
+                if !self.insistencias.contains_key(&mid) {
+                    let agora = Instant::now();
+                    self.pli(mid);
+                    self.insistencias.insert(
+                        mid,
+                        Insistencia {
+                            ate: agora + INSISTIR_NO_PLI_POR,
+                            proximo: agora + PLI_DE_NOVO_A_CADA,
+                        },
+                    );
                 }
             }
             Pedido::TaxaDesejada(bps) => {

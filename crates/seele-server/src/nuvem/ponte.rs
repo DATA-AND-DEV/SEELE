@@ -10,7 +10,13 @@
 //!   `TelaPorMidia` dele (`crate::midia::EntradaPorMidia::da_nuvem`), e dali
 //!   à sala como qualquer transmissão: quem assiste pelo caminho de hoje
 //!   recebe pelo canal `u` ou pela mídia RTP, e o quadro-chave que falta é
-//!   pedido a quem transmite pelo controle.
+//!   pedido a quem transmite pelo controle **e por PLI pela nuvem**: todo
+//!   `KeyFrameRequested` a quem transmite uma tela que a ponte assina vem do
+//!   ator para cá (a fila de [`subir`]) e vira
+//!   [`seele_enlace::nuvem::RemetenteDaNuvem::pedir_chave`], que insiste no
+//!   PLI até a chave chegar. Um Chromium só gera chave por PLI (o
+//!   `RTCRtpScriptTransformer` dele não tem `generateKeyFrame`): sem isso, a
+//!   tela de uma página nunca chegava a quem assiste pela ponte (N9).
 //!
 //! A voz dos antigos chega a quem está na nuvem pelo caminho de hoje, que o
 //! app 15 continua ouvindo; a ponte não publica nada.
@@ -38,6 +44,10 @@ use crate::voice_room::{VoiceRoomCommand, VoiceRooms};
 /// Quantas mensagens do ator esperam a ponte.
 const FILA_DA_PONTE: usize = 256;
 
+/// Quantos pedidos de chave esperam a ponte. Um a mais que isso é largado: a
+/// insistência do PLI já está correndo, e quem pediu pede de novo.
+const FILA_DE_PEDIDOS_DE_CHAVE: usize = 32;
+
 /// Para cada pessoa numa sala de voz, a sala e os membros antigos que a
 /// ouvem ([`super::conducao::Conducao::ouvintes_da_ponte`]).
 pub(super) type Ouvintes = BTreeMap<PersonId, (VoiceRoomId, Vec<PersonId>)>;
@@ -58,13 +68,17 @@ pub(super) struct Partes {
     pub telas: TelasDaPonte,
 }
 
-/// Sobe a ponte: devolve a fila por onde o ator lhe escreve. A ponte acaba
-/// quando a fila fecha (o ator a largou), ou quando a conexão dela com a
-/// nuvem cai (e então diz [`Evento::Ponte`] `{ sim: false }`).
-pub(super) fn subir(partes: Partes) -> mpsc::Sender<ServerMessage> {
+/// Sobe a ponte: devolve a fila por onde o ator lhe escreve, e a dos pedidos
+/// de chave (quem transmite e teve um quadro-chave pedido, o
+/// `KeyFrameRequested` do barramento: a ponte pede por PLI nas faixas de
+/// vídeo dele que assina). A ponte acaba quando a fila fecha (o ator a
+/// largou), ou quando a conexão dela com a nuvem cai (e então diz
+/// [`Evento::Ponte`] `{ sim: false }`).
+pub(super) fn subir(partes: Partes) -> (mpsc::Sender<ServerMessage>, mpsc::Sender<PersonId>) {
     let (saida, entrada) = mpsc::channel(FILA_DA_PONTE);
-    tokio::spawn(rodar(entrada, partes));
-    saida
+    let (chaves, pedidos_de_chave) = mpsc::channel(FILA_DE_PEDIDOS_DE_CHAVE);
+    tokio::spawn(rodar(entrada, pedidos_de_chave, partes));
+    (saida, chaves)
 }
 
 /// O estado da ponte entre uma mensagem e outra.
@@ -78,7 +92,11 @@ struct Ponte {
     canais: HashMap<VoiceRoomId, mpsc::Sender<VoiceRoomCommand>>,
 }
 
-async fn rodar(mut entrada: mpsc::Receiver<ServerMessage>, partes: Partes) {
+async fn rodar(
+    mut entrada: mpsc::Receiver<ServerMessage>,
+    mut pedidos_de_chave: mpsc::Receiver<PersonId>,
+    partes: Partes,
+) {
     let mut ponte = Ponte {
         partes,
         decifrador: Decifrador::default(),
@@ -93,6 +111,7 @@ async fn rodar(mut entrada: mpsc::Receiver<ServerMessage>, partes: Partes) {
                 let Some(mensagem) = mensagem else { break };
                 ponte.mensagem(mensagem, &mut conexao).await;
             }
+            Some(dono) = pedidos_de_chave.recv() => ponte.pedir_chave(dono, conexao.as_ref()),
             evento = async {
                 match conexao.as_mut() {
                     Some(conexao) => conexao.receber().await,
@@ -186,6 +205,20 @@ impl Ponte {
                 self.perdidas.clear();
             }
             _ => {}
+        }
+    }
+
+    /// O PLI pela nuvem em cada faixa de vídeo de `dono` que a ponte assina.
+    fn pedir_chave(&self, dono: PersonId, conexao: Option<&ConexaoDaNuvem>) {
+        let Some(conexao) = conexao else {
+            return;
+        };
+        let remetente = conexao.remetente();
+        for (mid, faixa) in &self.assinadas {
+            if faixa.pessoa == dono && matches!(faixa.tipo, TipoDeFaixa::Tela | TipoDeFaixa::Camera)
+            {
+                remetente.pedir_chave(mid);
+            }
         }
     }
 
