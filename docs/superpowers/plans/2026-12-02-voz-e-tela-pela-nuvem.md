@@ -1,0 +1,134 @@
+# A voz e a tela pela nuvem — plano de implementação
+
+> **Para os agentes:** cada parte abaixo é de um agente Herdr, num ramo próprio a partir de `feat/alcance-e-conta`. Use TDD. Execute só a sua parte; as outras da mesma onda rodam em paralelo.
+
+**Objetivo:** num servidor cujo anfitrião configurou o SFU da própria Cloudflare, a voz, a tela e a câmera de todos saem pela nuvem, cifradas com a chave do grupo, e voltam ao PC de quem hospeda quando a cota acaba ou a nuvem falha.
+
+**Arquitetura:** quem hospeda guarda o segredo e fala com a API HTTPS do Cloudflare Realtime SFU em nome de todos. Cada membro abre uma segunda conexão WebRTC, com a Cloudflare, negociada pelo canal de controle com quem hospeda (fio 15). Cada quadro é cifrado depois de codificado, com uma chave por época que o servidor entrega.
+
+**Tecnologia:** Rust (`str0m` com a API de SDP para a Cloudflare, `reqwest` já no `seele-core`, `aes-gcm` já no workspace), `hyper` no SFU de teste, WebRTC do navegador com `RTCRtpScriptTransform`, Playwright.
+
+**Desenho:** `docs/superpowers/specs/2026-12-02-tela-pela-nuvem-design.md` (leia inteiro; este plano argumenta a partir dele).
+
+## Regras de todas as partes
+
+- Commits locais, **sem push**, com o trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Sem deploy.
+- `cargo clippy -D warnings` e `cargo fmt --all --check` limpos no que você mexeu; `cargo xtask check-deps` passa (a regra de dependências mora em `xtask/src/check_deps.rs`; uma dependência nova entre crates é decisão que vai no seu relatório).
+- **O fio 15** segue o ADR 0058 e o que o 14 fez (onda 4 do alcance): tudo no fim das listas, dito só entre pares 15 (`vocabulario`/`entende_a_mensagem`), exemplares congelados em `fio_2_0` e sementes do fuzz regeneradas. `PROTOCOL_VERSION` passa a 15.
+- **Nenhuma chamada à Cloudflare real** em teste automático. A Cloudflare real só na prova (N1), com as credenciais do dono lidas de `SEELE_CF_SFU_APP_ID` e `SEELE_CF_SFU_SEGREDO`, **nunca** gravadas, impressas ou commitadas.
+- Frases novas em `apps/seele-app/ui/frases.js`, em bloco próprio com marcadores `NUVEM-…-INICIO/FIM`. Comandos novos do app recusados na `ponte-web.js` quando não fazem sentido na página (o guarda `todo_comando_que_a_casca_chama_esta_na_ponte_nas_duas_cascas`).
+- Bancadas Playwright: `PLAYWRIGHT=/Users/dev-alexandre/SEELE/SEELE-MOD-ESTILO/node_modules/playwright`. Bancada nova entra no `ci.yml` (com `if: ${{ !cancelled() }}` e `timeout-minutes: 5`) e no `empacotar/publicar.sh` (o guarda `toda_bancada_da_pasta_roda_em_algum_lugar`).
+- Campo novo no `Snapshot` da FFI ganha lado em `crates/seele-conformance/tests/dois_produtores_de_snapshot.rs` e entra em `CAMPOS_DO_SNAPSHOT` (`apps/seele-app/tests/frontend.rs`).
+- Ao terminar: relatório ao coordenador (o que fez, como testou, o que ficou de fora, que arquivos as outras partes também tocam) e `herdr-finish`.
+
+## O que fica para depois (não implementar)
+
+Simulcast; a sala pessoal; as máquinas do SEELE; ler o uso pela API de analytics.
+
+## Pontos de revisão (o que nenhum teste de tarefa pega sozinho, e quem prova)
+
+1. **Alguém sai ou é expulso no meio da transmissão** → não decifra nada da época seguinte (N5, teste de ponta a ponta com o SFU de teste).
+2. **A Cloudflare responde erro ou some no meio** → a tela e a voz voltam a quem hospeda; a voz com lacuna de no máximo 1 s (N5 no servidor, N6 no app).
+3. **O teto chega a 90% no meio de uma transmissão** → a nuvem desliga ali, e a conta nunca passa do teto (N4 a regra, N5 o efeito).
+4. **Um membro 14 e um membro 15 no mesmo canal** → os dois se ouvem e se veem (N5).
+5. **Um membro cai e volta** (a reconexão do enlace) → volta à nuvem com sessão nova, sem a sessão velha ficar publicando (N6).
+
+---
+
+## Onda 1 (em paralelo)
+
+### N1 — A prova · ramo `feat/nv-prova`
+
+**O que responde:** se uma voz Opus e uma tela H.264 **cifradas quadro a quadro** passam pelo SFU da Cloudflare e são decifradas e tocadas do outro lado, a partir do `str0m` e do navegador (Chromium e WebKit); e quanto atraso e quantas travadas a nuvem soma, com 0% e 3% de perda, contra o caminho de hoje na mesma máquina.
+
+**Dono de:** um exemplo `crates/seele-enlace/examples/prova_da_nuvem.rs` (sem entrar no produto), uma bancada `apps/seele-app/bancada/prova-da-nuvem.cjs` (fora do CI: entra em `SEM_LUGAR` do guarda, com o porquê — precisa de credencial) e a medida `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`.
+
+**Como:** cifra descartável dentro do exemplo (AES-256-GCM, cabeçalho de 9 bytes: época u8, contador u64), sem esperar a N3. Para o H.264, teste **as duas formas**: o quadro inteiro cifrado, e o cabeçalho de cada unidade NAL em claro com o resto cifrado. Registre qual sobrevive ao empacotador e ao desempacotador do `str0m` e do navegador, e se a Cloudflare repassa sem reclamar. Rode primeiro contra o SFU de teste da N2 se ela já tiver entregado; senão, deixe tudo pronto e **peça ao coordenador as credenciais** (ele pede ao dono). As perdas, com o `seele_voz::netsim` ou o `NatDeTeste` que já existem.
+
+**Critério de parada (do desenho):** volta ao dono se a cifra não passar, se o atraso mediano a mais passar de 100 ms na tela ou 50 ms na voz, ou se as travadas a 3% forem piores que as de hoje. A medida diz qual dos três aconteceu, ou que nenhum.
+
+**Entrega às outras partes:** na medida, a seção «Para a N3»: que bytes do H.264 ficam em claro, e o tamanho do cabeçalho que funcionou.
+
+### N2 — O SFU de teste · ramo `feat/nv-sfu-de-teste`
+
+**Dono de:** `seele_enlace::teste::sfu` (`crates/seele-enlace/src/teste/sfu.rs` e o que precisar ao lado), atrás da feature `sfu-de-teste`, como o `turn-de-teste`.
+
+**O que é:** um SFU em processo, com `str0m` (API de SDP), que fala o **subconjunto da API HTTPS do Cloudflare Realtime** que o produto usa, servido em `127.0.0.1` por `hyper`:
+- `POST /v1/apps/{app}/sessions/new` (com ou sem `sessionDescription`), `POST /v1/apps/{app}/sessions/{s}/tracks/new` (faixas `location: "local"` com `mid` e `trackName`; e `location: "remote"` com `sessionId` e `trackName`, devolvendo `requiresImmediateRenegotiation`), `PUT /v1/apps/{app}/sessions/{s}/renegotiate`, `PUT /v1/apps/{app}/sessions/{s}/tracks/close`, `GET /v1/apps/{app}/sessions/{s}`.
+- Autenticação `Authorization: Bearer <segredo>`; um segredo errado é 401.
+- Os corpos JSON com os nomes da documentação da Cloudflare (confira em developers.cloudflare.com/realtime/sfu/https-api; registre no código o dia em que conferiu).
+
+**API para os testes** (`pub`):
+- `SfuDeTeste::subir() -> SfuDeTeste`; `.url() -> String`; `.app_id() -> &str`; `.segredo() -> &str`.
+- `.bytes_entregues() -> u64` (soma do que saiu para os assinantes, para o teto).
+- `.cargas_vistas() -> Vec<Vec<u8>>` (as cargas RTP que passaram, para o teste «o SFU nunca vê nada decifrável»).
+- `.derrubar()` (passa a responder 503 e para de repassar: o ponto de revisão 2).
+
+**Teste:** dois `Rtc` do `str0m` publicam e assinam por ele (áudio e vídeo), com renegociação; 401 com segredo errado; `derrubar` corta.
+
+### N3 — A cifra do grupo e o fio 15 · ramo `feat/nv-cifra-e-fio`
+
+**Dono de:** `crates/seele-proto/src/cifra_de_midia.rs` (puro, compila para wasm: a página usa pelo `seele-web`) e as mensagens do fio 15 em `seele-proto` (só os tipos, o vocabulário e os exemplares — quem as usa é a onda 2).
+
+**A cifra** (`pub`):
+- `struct ChaveDaEpoca { epoca: u32, chave: [u8; 32] }` — `ChaveDaEpoca::nova(epoca: u32) -> Self` (aleatória).
+- `enum Carga { Voz, Video }` — define o que fica em claro: `Voz` nada; `Video` o que a N1 disser (até lá, o cabeçalho de cada unidade NAL; deixe numa função só, `bytes_em_claro(carga, quadro) -> usize`, para trocar sem mexer no resto).
+- `struct Cifrador` — `Cifrador::novo(chave: &ChaveDaEpoca, remetente: u32) -> Self`; `fn cifrar(&mut self, carga: Carga, quadro: &[u8]) -> Vec<u8>`. AES-256-GCM; nonce = remetente ‖ contador; cabeçalho no fim do quadro (época e contador), para não estragar o começo que o empacotador lê.
+- `struct Decifrador` — `fn com_chaves(chaves: &[ChaveDaEpoca]) -> Self` (guarda a atual e a anterior, para a troca não cortar); `fn decifrar(&mut self, carga: Carga, remetente: u32, quadro: &[u8]) -> Result<Vec<u8>, ErroDeCifra>`; recusa repetição (janela de 128 contadores por remetente) e época desconhecida.
+- Testes: ida e volta; época velha aceita só enquanto é a anterior; repetido recusado; um byte mudado recusado; o que fica em claro em `Video` é igual ao original.
+
+**O fio 15** (todos no fim das listas; só entre pares 15):
+- `ClientMessage::NuvemPossivel` — mandado por quem pode usar a nuvem (a página sem `RTCRtpScriptTransform` não manda).
+- `ClientMessage::NuvemAbrir { oferta: String }` · `ServerMessage::NuvemAberta { resposta: String }`
+- `ClientMessage::NuvemPublicar { oferta: String, faixas: Vec<FaixaPublicada> }` com `struct FaixaPublicada { mid: String, tipo: TipoDeFaixa }` e `enum TipoDeFaixa { Voz, Tela, Camera, SomDaTela }` · `ServerMessage::NuvemPublicada { resposta: String }`
+- `ServerMessage::NuvemAssinar { oferta: String, faixas: Vec<FaixaAssinada> }` com `struct FaixaAssinada { mid: String, pessoa: PersonId, tipo: TipoDeFaixa }` · `ClientMessage::NuvemResposta { resposta: String }`
+- `ServerMessage::NuvemFechou { mids: Vec<String> }`
+- `ServerMessage::ChaveDoGrupo { epoca: u32, chave: [u8; 32] }` (vai pelo canal de controle, que é DTLS com quem hospeda)
+- `ServerMessage::NuvemLigada` · `ServerMessage::NuvemDesligada { motivo: MotivoDaNuvem }` com `enum MotivoDaNuvem { Cota, Falha, Desligada }`
+- `ClientMessage::NuvemRecebido { bytes: u64 }` (a cada 30 s, para o teto)
+- Tetos de tamanho: SDP até 16 KiB; até 32 faixas por mensagem; `mid` até 16 bytes.
+- Testes: ida e volta de cada mensagem; um par 14 nunca recebe nenhuma; tamanhos acima do teto recusados; exemplares e sementes.
+
+### N4 — Quem hospeda: a chave, a API e o teto · ramo `feat/nv-quem-hospeda`
+
+**Dono de:** `crates/seele-core/src/nuvem/` (novo: `credencial.rs`, `api.rs`, `uso.rs`), a ligação no app (`apps/seele-app/src/rede.rs` e comandos), e a parte da Cloudflare em CONFIGURAÇÕES › REDE (`ui/`, junto da área do relay).
+
+**A credencial:** guardada no mesmo arquivo e com o mesmo cuidado da chave do relay (`relay_cloudflare.rs`: permissões, nunca no log, nunca no retrato). Duas formas de configurar, nesta ordem de preferência: **um token da API com permissão de Realtime** (o app cria o app de SFU pela API `POST /accounts/{conta}/calls/apps` e guarda o App ID e o segredo que voltam), ou **App ID e segredo colados**. Confira a API de criação na documentação e registre o dia; se ela não existir como esperado, fique só com a segunda forma e diga no relatório.
+
+**A API** (`pub`, em `api.rs`): `struct ClienteDoSfu` — `ClienteDoSfu::novo(base: Url, app_id: String, segredo: String) -> Self` (a base é a da Cloudflare no produto e a do `SfuDeTeste` nos testes); `async fn abrir_sessao(&self, oferta: &str) -> Result<(IdDeSessao, String), ErroDoSfu>`; `async fn publicar(&self, sessao: &IdDeSessao, oferta: &str, faixas: &[(String, String)]) -> Result<String, ErroDoSfu>` (mid, nome da faixa); `async fn assinar(&self, sessao: &IdDeSessao, de: &[(IdDeSessao, String)]) -> Result<Assinatura, ErroDoSfu>` (`Assinatura { oferta: Option<String>, mids: Vec<String> }`); `async fn renegociar(&self, sessao: &IdDeSessao, resposta: &str) -> Result<(), ErroDoSfu>`; `async fn fechar(&self, sessao: &IdDeSessao, mids: &[String]) -> Result<(), ErroDoSfu>`. Prazo de 5 s por chamada; nomes de faixa aleatórios (16 bytes em hex), nunca o nome de ninguém.
+
+**O uso e o teto** (`uso.rs`): o teto mensal **é um só para o TURN e o SFU** (o mesmo `definir_teto_gb` do relay; mude o texto para dizer isso). `fn somar_sfu(&self, estimado: u64, relatado: u64)` soma o **maior** dos dois; `fn nuvem_permitida(&self) -> bool` é falso a partir de **90%** do teto; o mês vira como no relay.
+
+**A tela:** em CONFIGURAÇÕES › REDE, a seção da Cloudflare ganha a nuvem de voz e tela: configurar (as duas formas), o aceite (o que a Cloudflare vê e não vê: endereços, tamanhos e horários; nunca a voz nem a tela), o teto único, o uso do mês somando os dois, e esquecer. Frases em bloco `NUVEM-REDE-INICIO/FIM`.
+
+**Testes:** a credencial nunca aparece no log nem no retrato; o cliente contra um servidor HTTP falso em processo (as respostas da documentação; 401, 503 e prazo estourado viram `ErroDoSfu` nomeado); o teto a 90%; a virada do mês; bancada `apps/seele-app/bancada/nuvem-na-rede.cjs` da tela.
+
+---
+
+## Onda 2 (depois da prova aprovada e da onda 1 integrada)
+
+### N5 — O servidor · ramo `feat/nv-servidor`
+
+**Dono de:** `crates/seele-server/src/nuvem/` (novo) e as ligações em `session.rs`, `voice_room.rs`, `tela.rs`/`midia.rs` e na hospedagem; o ADR 0075 («a voz e a tela pela nuvem de quem hospeda»), que as partes N6 e N7 completam.
+
+**O que faz:** com a credencial de quem hospeda e `nuvem_permitida()`, manda `NuvemLigada` a quem disse `NuvemPossivel` e conduz a negociação (`NuvemAbrir` → `abrir_sessao`; `NuvemPublicar` → `publicar`; quem entra num canal de voz ou começa a assistir → `assinar` e `NuvemAssinar`; `NuvemResposta` → `renegociar`). Entrega `ChaveDoGrupo` ao entrar e troca de época quando alguém sai ou é expulso e a cada 1 h. A moderação (silenciar por cargo, tirar do canal, expulsar) fecha a faixa da pessoa (`fechar`). Para cada membro que **não** disse `NuvemPossivel` (14 ou página sem transformação), quem hospeda assina as faixas da nuvem, decifra (tem a chave) e repassa pelo caminho de hoje, e publica na nuvem o que esse membro manda. Soma o uso (estimado pelas faixas que assinou × tempo, e `NuvemRecebido`) e, ao `nuvem_permitida()` ficar falso ou a API falhar, manda `NuvemDesligada` e volta todo mundo ao caminho de hoje.
+
+**O `seeled` sem janela** lê a mesma credencial de um arquivo (`--nuvem <arquivo>`, com o mesmo formato e cuidado do app), para as máquinas depois.
+
+**Testes** (com o `SfuDeTeste` e clientes `str0m` de teste): três membros 15 conversam e um transmite a tela pela nuvem; o SFU nunca viu uma carga decifrável (`cargas_vistas` contra a chave errada); expulsar troca a época e o expulso não decifra a seguinte; um membro 14 ouve e vê junto; `derrubar` → `NuvemDesligada { Falha }` e a sala continua pelo caminho de hoje; o teto a 90% → `NuvemDesligada { Cota }`.
+
+### N6 — O app · ramo `feat/nv-app`
+
+**Dono de:** a segunda conexão no `seele-core` (`crates/seele-core/src/nuvem/conexao.rs`: um `Rtc` do `str0m` com a API de SDP, ICE contra a Cloudflare), a voz (`voice.rs` publica a faixa Opus cifrada e entrega à cadeia do `seele-voz` o que chega decifrado, por remetente), a tela e a câmera (`tela.rs`/`video.rs`), «quem está falando» medido do lado de quem ouve, o registro de chamada (`como: nuvem`), a FFI (`Snapshot` com `pela_nuvem: bool`) a frase discreta «PELA NUVEM» na tela da ligação, e para quem hospeda a linha do servidor «a voz e a tela deste servidor saem pela nuvem» / «a cota da nuvem acabou: saindo do seu PC» (bloco `NUVEM-CHAMADA-INICIO/FIM`). O pedido de quadro-chave de um assinante novo (o PLI que a Cloudflare repassa) chega ao codificador de quem transmite, sem derrubar a imagem de quem já assiste.
+
+**Testes:** de ponta a ponta com o `SfuDeTeste` e o servidor real da N5: falar e ouvir, transmitir e assistir pela nuvem; a nuvem cai e a voz volta a quem hospeda com lacuna ≤ 1 s (medida no teste); a reconexão do enlace abre sessão nova e fecha a velha; o aviso de qualidade e o diagnóstico continuam medindo.
+
+### N7 — A página · ramo `feat/nv-pagina`
+
+**Dono de:** a cifra no `seele-web` (expor `Cifrador`/`Decifrador` ao JS), `apps/seele-app/ui/nuvem-web.js` (novo: `RTCPeerConnection` com a Cloudflare, negociada pelo `ctl`), o worker da `RTCRtpScriptTransform` (`ui/nuvem-cifra-worker.js`), e as ligações em `voz-web.js`, `compartilhar-web.js` e `palco-imagem.js`. Sem `RTCRtpScriptTransform`, não manda `NuvemPossivel` e segue como hoje.
+
+**Testes:** bancadas `nuvem-na-pagina.cjs` (Chromium e WebKit): ouvir, falar, assistir e transmitir pela nuvem contra o `SfuDeTeste` e um `seeled` de teste; sem a transformação, o caminho de hoje sem erro no console.
+
+## Onda 3 — integração (coordenador)
+
+Juntar, rodar a bateria consolidada do que mexeu, as bancadas novas e vizinhas, completar o ADR 0075 e o índice, e um roteiro em `docs/medidas/` para o dono provar com a Cloudflare real entre duas casas.
