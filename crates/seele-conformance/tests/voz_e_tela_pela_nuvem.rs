@@ -25,6 +25,7 @@
 )]
 
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -409,22 +410,55 @@ async fn a_nuvem_cai_e_a_voz_volta_por_quem_hospeda() -> Result<()> {
 }
 
 /// Um quadro H.264 de mentira, em Annex-B: um IDR (5) ou um comum (1).
+///
+/// O número vai em grupos de 7 bits com o bit alto ligado, e não em big
+/// endian: `256` em big endian é `00 00 01 00`, um código de início no meio do
+/// NAL, que nenhum codificador escreve (a prevenção de emulação existe para
+/// isso). O empacotador partia o quadro em dois a partir do quadro 256, e a
+/// cifra o recusava como adulterado.
 fn quadro_h264(chave: bool, n: u32) -> Vec<u8> {
     let mut quadro = vec![0, 0, 0, 1, if chave { 0x65 } else { 0x41 }];
-    quadro.extend_from_slice(&n.to_be_bytes());
+    quadro.extend([28, 21, 14, 7, 0].map(|d| 0x80 | ((n >> d) & 0x7F) as u8));
     quadro.resize(if chave { 6_000 } else { 1_200 }, 0x5A);
     quadro
 }
 
-/// **Transmitir e assistir pela nuvem, com todo PLI filtrado.** Quem começa a
-/// assistir no meio da transmissão chega entre dois quadros-chave: a cadeia
-/// dele começa quebrada, e o pedido de quadro-chave tem de chegar a quem
-/// transmite pelo controle, porque pelo SFU não passa nenhum.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() -> Result<()> {
-    let _vaga = vaga::minha();
+/// O que [`transmitir_e_assistir`] mediu.
+struct TelaMedida {
+    /// Quando a primeira chave chegou a B, contado do pedido para assistir.
+    primeira_chave: Option<Duration>,
+    /// Os quadros que B recebeu, chaves e comuns, a partir da primeira chave.
+    quadros: Vec<Instant>,
+    /// Quantas vezes A ouviu um pedido de chave depois de B assistir.
+    chaves_pedidas: usize,
+    /// Os PLI que chegaram ao SFU e os que ele repassou, durante a medida.
+    pli: (u64, u64),
+    /// Os pacotes que a perda do SFU jogou fora, durante a medida.
+    perdidos: u64,
+    /// O SFU viu a imagem em claro.
+    em_claro: bool,
+    /// Quando B parou de olhar.
+    acabou: Instant,
+}
+
+impl TelaMedida {
+    /// A maior distância entre dois quadros seguidos que B recebeu.
+    fn maior_lacuna(&self) -> Duration {
+        self.quadros
+            .windows(2)
+            .map(|par| par[1].duration_since(par[0]))
+            .max()
+            .unwrap_or_default()
+    }
+}
+
+/// A transmite (quadros de mentira a 30 por segundo, chave só quando pedida)
+/// e B, que chega no meio, assiste por `por`, com todo PLI filtrado no SFU e
+/// `perda` no repasse.
+async fn transmitir_e_assistir(perda: f64, por: Duration) -> Result<TelaMedida> {
     let sfu = SfuDeTeste::subir_com(Configuracao {
         fracao_de_pli: 0.0,
+        perda_no_repasse: perda,
         ..Configuracao::default()
     })
     .await;
@@ -442,7 +476,7 @@ async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() ->
     a.compartilhar_tela(PedidoDeTela::DeFora(quadros), LimitesDeTela::default())
         .await
         .unwrap();
-    let pediu_chave = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let pediu_chave = Arc::new(AtomicBool::new(true));
     let mandando = {
         let entrada = entrada.clone();
         let pediu_chave = Arc::clone(&pediu_chave);
@@ -450,7 +484,7 @@ async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() ->
             let mut tique = tokio::time::interval(Duration::from_millis(33));
             for n in 0_u32.. {
                 tique.tick().await;
-                let chave = pediu_chave.swap(false, std::sync::atomic::Ordering::Relaxed);
+                let chave = pediu_chave.swap(false, Ordering::Relaxed);
                 let _ = entrada.quadro(chave, quadro_h264(chave, n));
             }
         })
@@ -473,83 +507,168 @@ async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() ->
         "B não ouviu a transmissão começar"
     );
     let tela = tela.unwrap();
-    let pedidos_de_a = |aviso: &Aviso, pediu: &std::sync::atomic::AtomicBool| {
+    let pedidos_de_a = |aviso: &Aviso, pediu: &AtomicBool, contados: &AtomicUsize| {
         if let Aviso::Camera {
             sinal: seele_core::de_fora::SinalParaFora::Chave,
             ..
         } = aviso
         {
-            pediu.store(true, std::sync::atomic::Ordering::Relaxed);
+            pediu.store(true, Ordering::Relaxed);
+            contados.fetch_add(1, Ordering::Relaxed);
         }
     };
+    let nenhum = AtomicUsize::new(0);
     let _ = ate(&mut a, Duration::from_secs(2), |aviso| {
-        pedidos_de_a(aviso, &pediu_chave);
+        pedidos_de_a(aviso, &pediu_chave, &nenhum);
         false
     })
     .await;
 
     // B assiste: pela nuvem, assistir é sempre pedido.
     let pedidos_antes = sfu.pedidos_de_quadro();
+    let perdidos_antes = sfu.pacotes_perdidos();
     b.assistir(tela, true).await.unwrap();
-    let primeira_chave: Arc<Mutex<Option<Instant>>> = Arc::default();
-    let comuns_depois = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let pediu = Instant::now();
+    let chaves_pedidas = Arc::new(AtomicUsize::new(0));
     // Lê os dois lados: os pedidos de chave de A, e os quadros de B.
     let ler_a = {
         let pediu_chave = Arc::clone(&pediu_chave);
+        let chaves_pedidas = Arc::clone(&chaves_pedidas);
         tokio::spawn(async move {
-            let _ = ate(&mut a, Duration::from_secs(8), |aviso| {
-                pedidos_de_a(aviso, &pediu_chave);
+            let _ = ate(&mut a, por, |aviso| {
+                pedidos_de_a(aviso, &pediu_chave, &chaves_pedidas);
                 false
             })
             .await;
             a
         })
     };
-    let viu = ate(&mut b, Duration::from_secs(8), |aviso| {
+    let mut primeira_chave: Option<Duration> = None;
+    let mut recebidos: Vec<Instant> = Vec::new();
+    let _ = ate(&mut b, por, |aviso| {
         if let Aviso::TelaQuadro { tela: t, chave, .. } = aviso {
             if *t == tela {
-                let mut primeira = primeira_chave.lock().unwrap();
-                if *chave && primeira.is_none() {
-                    *primeira = Some(Instant::now());
-                } else if primeira.is_some() {
-                    comuns_depois.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if *chave && primeira_chave.is_none() {
+                    primeira_chave = Some(pediu.elapsed());
+                }
+                if primeira_chave.is_some() {
+                    recebidos.push(Instant::now());
                 }
             }
         }
-        comuns_depois.load(std::sync::atomic::Ordering::Relaxed) >= 30
+        false
     })
     .await;
+    let acabou = Instant::now();
     let mut a = ler_a.await.unwrap();
     mandando.abort();
 
-    let primeira = *primeira_chave.lock().unwrap();
     let pedidos = sfu.pedidos_de_quadro();
-    println!(
-        "a primeira chave chegou a B em {:?}; PLI no SFU: {} recebidos, {} repassados",
-        primeira.map(|t| t.duration_since(pediu)),
-        pedidos.recebidos - pedidos_antes.recebidos,
-        pedidos.repassados - pedidos_antes.repassados
-    );
-    assert!(
-        viu,
-        "B não viu a transmissão pela nuvem (primeira chave: {primeira:?})"
-    );
-    assert_eq!(
-        pedidos.repassados, 0,
-        "o SFU repassou um PLI com o filtro em zero"
-    );
-    // E a imagem passou cifrada: o quadro de mentira tem 0x5A repetido, e
+    // A imagem passou cifrada: o quadro de mentira tem 0x5A repetido, e
     // nenhuma carga que o SFU viu o tem em claro.
-    assert!(
-        sfu.cargas_vistas()
-            .iter()
-            .all(|carga| !contem(carga, &[0x5A; 64])),
-        "o SFU viu a imagem em claro"
-    );
+    let em_claro = sfu
+        .cargas_vistas()
+        .iter()
+        .any(|carga| contem(carga, &[0x5A; 64]));
     escoar(&mut a, Duration::from_millis(10)).await;
     a.sair().await;
     b.sair().await;
+    Ok(TelaMedida {
+        primeira_chave,
+        quadros: recebidos,
+        chaves_pedidas: chaves_pedidas.load(Ordering::Relaxed),
+        pli: (
+            pedidos.recebidos - pedidos_antes.recebidos,
+            pedidos.repassados - pedidos_antes.repassados,
+        ),
+        perdidos: sfu.pacotes_perdidos() - perdidos_antes,
+        em_claro,
+        acabou,
+    })
+}
+
+/// **Transmitir e assistir pela nuvem, com todo PLI filtrado.** Quem começa a
+/// assistir no meio da transmissão chega entre dois quadros-chave: a cadeia
+/// dele começa quebrada, e o pedido de quadro-chave tem de chegar a quem
+/// transmite pelo controle, porque pelo SFU não passa nenhum.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() -> Result<()> {
+    let _vaga = vaga::minha();
+    let medida = transmitir_e_assistir(0.0, Duration::from_secs(3)).await?;
+    println!(
+        "a primeira chave chegou a B em {:?}; {} quadros; PLI no SFU: {} recebidos, {} repassados",
+        medida.primeira_chave,
+        medida.quadros.len(),
+        medida.pli.0,
+        medida.pli.1
+    );
+    assert!(
+        medida.quadros.len() >= 30,
+        "B não viu a transmissão pela nuvem (primeira chave: {:?}, {} quadros)",
+        medida.primeira_chave,
+        medida.quadros.len()
+    );
+    assert_eq!(
+        medida.pli.1, 0,
+        "o SFU repassou um PLI com o filtro em zero"
+    );
+    assert!(!medida.em_claro, "o SFU viu a imagem em claro");
+    Ok(())
+}
+
+/// **Com 3% de perda e todo PLI filtrado, a tela se recupera** (plano, N6).
+/// A perda é a da rede entre o SFU e cada um (depois de o SFU escrever o
+/// pacote): o NACK e a retransmissão (RTX) recuperam quase tudo, e o que
+/// quebra a cadeia (a chegada no meio, uma retransmissão perdida) pede chave
+/// a quem transmite pelo controle, porque pelo SFU não passa PLI nenhum. Por
+/// 10 s a ~30 quadros por segundo: B recebe imagem até o fim, e nenhum buraco
+/// dela passa de 1 s.
+///
+/// Medido em 02/12/2026: ~30 datagramas perdidos, um pedido de chave (o da
+/// chegada), ~300 quadros, a maior lacuna ~0,1 s. Uma perda que o RTX não
+/// recupere é outra conversa (não medida aqui): quem transmite manda no
+/// máximo uma chave a cada `ENTRE_CHAVES_PELA_MIDIA` (2 s), então cada quebra
+/// pode deixar a imagem parada até ~2 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn com_tres_por_cento_de_perda_a_tela_se_recupera_pelo_controle() -> Result<()> {
+    const POR: Duration = Duration::from_secs(10);
+    let _vaga = vaga::minha();
+    let medida = transmitir_e_assistir(0.03, POR).await?;
+    let lacuna = medida.maior_lacuna();
+    let fim = medida.quadros.last().copied();
+    println!(
+        "com 3% de perda por {POR:?}: {} pacotes perdidos; {} pedidos de chave a A; {} quadros \
+         em B; a maior lacuna da imagem foi {lacuna:?}; PLI no SFU: {} recebidos, {} repassados",
+        medida.perdidos,
+        medida.chaves_pedidas,
+        medida.quadros.len(),
+        medida.pli.0,
+        medida.pli.1
+    );
+    assert!(medida.perdidos > 0, "a perda não aconteceu");
+    assert_eq!(
+        medida.pli.1, 0,
+        "o SFU repassou um PLI com o filtro em zero"
+    );
+    assert!(
+        medida.chaves_pedidas >= 1,
+        "B chegou no meio e ninguém pediu chave pelo controle"
+    );
+    // ~300 quadros mandados; o resto é folga para a perda e as chaves.
+    assert!(
+        medida.quadros.len() >= 250,
+        "B recebeu só {} quadros em {POR:?}",
+        medida.quadros.len()
+    );
+    assert!(
+        lacuna <= Duration::from_secs(1),
+        "a imagem ficou {lacuna:?} parada com 3% de perda"
+    );
+    assert!(
+        fim.is_some_and(|t| medida.acabou.duration_since(t) <= Duration::from_secs(1)),
+        "a imagem parou antes do fim"
+    );
+    assert!(!medida.em_claro, "o SFU viu a imagem em claro");
     Ok(())
 }
 
@@ -738,6 +857,74 @@ async fn tres_por_cento_de_perda_por_um_minuto_nao_e_queda() -> Result<()> {
     assert!(
         !a_saiu && !b_saiu,
         "3% de perda derrubou a nuvem (A saiu: {a_saiu}, B saiu: {b_saiu})"
+    );
+    a.sair().await;
+    b.sair().await;
+    Ok(())
+}
+
+/// **A reconexão abre sessão nova com o SFU e fecha a velha** (plano, N6). A
+/// cai sem despedida (o `drop` que uma queda de rede silenciosa produz) e
+/// volta com a mesma chave: a conexão nova abre outra sessão no SFU e publica
+/// a voz de novo, a sessão velha deixa de publicar (o servidor fechou as
+/// faixas dela), e B ouve A pela sessão nova.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reconexao_abre_sessao_nova_e_fecha_a_velha() -> Result<()> {
+    let _vaga = vaga::minha();
+    let sfu = SfuDeTeste::subir().await;
+    let pasta = tempfile::tempdir()?;
+    let (endereco, _daemon) = servidor(&sfu, pasta.path()).await?;
+
+    let mut a = pessoa(endereco, DONO).await;
+    ate_a_nuvem(&mut a, true).await;
+    sessoes_publicando(&sfu, 1).await;
+    let mut b = pessoa(endereco, 72).await;
+    ate_a_nuvem(&mut b, true).await;
+    let sessoes = sessoes_publicando(&sfu, 2).await;
+    let (velha_de_a, sessao_de_b) = (sessoes[0].clone(), sessoes[1].clone());
+
+    // A cai sem despedida, e volta.
+    drop(a);
+    let mut a = pessoa(endereco, DONO).await;
+    ate_a_nuvem(&mut a, true).await;
+
+    // A sessão velha sai das que publicam, e entra uma nova.
+    let limite = Instant::now() + PRAZO;
+    let agora = loop {
+        let agora = sfu.sessoes_que_publicam();
+        if !agora.contains(&velha_de_a) && agora.len() == 2 {
+            break agora;
+        }
+        let _ = tokio::join!(
+            escoar(&mut a, Duration::from_millis(100)),
+            escoar(&mut b, Duration::from_millis(100)),
+        );
+        assert!(
+            Instant::now() < limite,
+            "a sessão velha de A não fechou, ou a nova não abriu: {agora:?} (velha: {velha_de_a})"
+        );
+    };
+    let nova_de_a = agora
+        .iter()
+        .find(|s| **s != sessao_de_b)
+        .cloned()
+        .expect("a sessão nova de A");
+    assert_ne!(nova_de_a, velha_de_a, "A voltou na sessão velha");
+
+    // E B ouve A pela sessão nova.
+    let ssrc_de_a = a.sessao().ssrc.get();
+    let (ouvido, _ouvindo) = ouvir(b.media());
+    let fala = falar(a.media(), ssrc_de_a, 1, 100);
+    let _ = tokio::join!(
+        escoar(&mut a, Duration::from_secs(2)),
+        escoar(&mut b, Duration::from_secs(2)),
+    );
+    fala.abort();
+    let ouviu = de(&ouvido, ssrc_de_a).len();
+    println!("A voltou: sessão velha {velha_de_a} fechada, nova {nova_de_a}; B ouviu {ouviu} quadros de A");
+    assert!(
+        ouviu > 50,
+        "B não ouviu A depois da reconexão ({ouviu} quadros)"
     );
     a.sair().await;
     b.sair().await;
