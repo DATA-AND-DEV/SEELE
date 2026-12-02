@@ -36,6 +36,7 @@ use seele_core::{LimitesDeTela, MediaChannel, MemoryPinStore, PedidoDeTela, PinS
 use seele_enlace::teste::sfu::{Configuracao, SfuDeTeste};
 use seele_proto::control::ServerMessage;
 use seele_proto::ids::{PersonId, ScreenId};
+use seele_proto::nuvem::INTERVALO_DA_VOZ_CALADA_MS;
 use seele_proto::MediaHeader;
 use seele_server::nuvem::ConfigDaNuvem;
 use seele_server::persistence::Location;
@@ -694,5 +695,51 @@ async fn um_membro_perde_a_nuvem_e_segue_pela_ponte_enquanto_os_outros_ficam() -
     a.sair().await;
     b.sair().await;
     c.sair().await;
+    Ok(())
+}
+
+/// **3% de perda não é queda** (decisão do coordenador, 02/12/2026): com a
+/// voz calada a cada [`INTERVALO_DA_VOZ_CALADA_MS`] (200 ms) e o limiar de
+/// 800 ms, uma queda falsa pede quatro pacotes perdidos seguidos (~1 em um
+/// milhão a 3%). Duas pessoas caladas, cada uma assinando só a voz da outra
+/// (o caso mais magro: uma faixa só), por 60 s com 3% de perda aleatória no
+/// repasse: ninguém sai da nuvem.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tres_por_cento_de_perda_por_um_minuto_nao_e_queda() -> Result<()> {
+    const PERDA: f64 = 0.03;
+    const DURACAO: Duration = Duration::from_secs(60);
+    let _vaga = vaga::minha();
+    let sfu = SfuDeTeste::subir_com(Configuracao {
+        perda_no_repasse: PERDA,
+        ..Configuracao::default()
+    })
+    .await;
+    let pasta = tempfile::tempdir()?;
+    let (endereco, _daemon) = servidor(&sfu, pasta.path()).await?;
+    let mut a = pessoa(endereco, DONO).await;
+    ate_a_nuvem(&mut a, true).await;
+    let mut b = pessoa(endereco, 72).await;
+    ate_a_nuvem(&mut b, true).await;
+
+    let perdidos_antes = sfu.pacotes_perdidos();
+    let (a_saiu, b_saiu) = tokio::join!(
+        saiu_da_nuvem(&mut a, DURACAO),
+        saiu_da_nuvem(&mut b, DURACAO)
+    );
+    let perdidos = sfu.pacotes_perdidos() - perdidos_antes;
+    // Duas faixas de voz calada, uma a cada 200 ms: ~600 pacotes, ~18 perdidos.
+    let esperados =
+        2.0 * DURACAO.as_secs_f64() * 1000.0 / f64::from(INTERVALO_DA_VOZ_CALADA_MS) * PERDA;
+    println!("em {DURACAO:?}, o SFU perdeu {perdidos} pacotes (~{esperados:.0} esperados); A saiu: {a_saiu}; B saiu: {b_saiu}");
+    assert!(
+        perdidos >= 3,
+        "a perda não aconteceu: {perdidos} pacotes perdidos"
+    );
+    assert!(
+        !a_saiu && !b_saiu,
+        "3% de perda derrubou a nuvem (A saiu: {a_saiu}, B saiu: {b_saiu})"
+    );
+    a.sair().await;
+    b.sair().await;
     Ok(())
 }

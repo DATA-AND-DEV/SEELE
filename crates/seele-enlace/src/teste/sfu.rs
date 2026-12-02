@@ -142,6 +142,11 @@ pub struct Configuracao {
     /// Quanto todo `tracks/new` de assinatura (faixas `remote`) espera antes
     /// de responder. Zero por padrão, para os testes não ficarem lentos.
     pub demora_da_assinatura: Duration,
+    /// A fração dos pacotes de mídia que se perde no repasse, de 0 a 1,
+    /// sorteada pacote a pacote e assinante a assinante (perda aleatória,
+    /// sem rajada). Zero por padrão. Os perdidos são contados
+    /// ([`SfuDeTeste::pacotes_perdidos`]).
+    pub perda_no_repasse: f64,
 }
 
 impl Default for Configuracao {
@@ -149,6 +154,7 @@ impl Default for Configuracao {
         Self {
             fracao_de_pli: FRACAO_DE_PLI_DA_CLOUDFLARE,
             demora_da_assinatura: Duration::ZERO,
+            perda_no_repasse: 0.0,
         }
     }
 }
@@ -210,6 +216,10 @@ struct Comum {
     segredo: String,
     /// A fração de PLI em milionésimos.
     pli_por_milhao: u64,
+    /// A perda no repasse, de 0 a 1.
+    perda_no_repasse: f64,
+    /// Os pacotes de mídia que a perda no repasse jogou fora.
+    perdidos: AtomicU64,
     demora_da_assinatura: Duration,
     pli_recebidos: AtomicU64,
     pli_repassados: AtomicU64,
@@ -284,6 +294,8 @@ impl SfuDeTeste {
             segredo: segredo.clone(),
             pli_por_milhao: (configuracao.fracao_de_pli.clamp(0.0, 1.0) * UM as f64).round() as u64,
             demora_da_assinatura: configuracao.demora_da_assinatura,
+            perda_no_repasse: configuracao.perda_no_repasse.clamp(0.0, 1.0),
+            perdidos: AtomicU64::new(0),
             pli_recebidos: AtomicU64::new(0),
             pli_repassados: AtomicU64::new(0),
             midia: endereco_midia,
@@ -367,6 +379,13 @@ impl SfuDeTeste {
             recebidos: self.comum.pli_recebidos.load(Ordering::Relaxed),
             repassados: self.comum.pli_repassados.load(Ordering::Relaxed),
         }
+    }
+
+    /// Os pacotes de mídia que a [`Configuracao::perda_no_repasse`] jogou
+    /// fora até agora.
+    #[must_use]
+    pub fn pacotes_perdidos(&self) -> u64 {
+        self.comum.perdidos.load(Ordering::Relaxed)
     }
 
     /// As sessões que publicam alguma faixa, na ordem em que foram abertas
@@ -1485,7 +1504,7 @@ impl Estado {
                 break;
             }
             for repasse in &repasses {
-                self.entregar(repasse);
+                self.entregar(comum, repasse);
             }
             for pedido in &pedidos {
                 self.pedir_quadro(comum, pedido);
@@ -1494,7 +1513,7 @@ impl Estado {
         (envios, proximo)
     }
 
-    fn entregar(&mut self, repasse: &Repasse) {
+    fn entregar(&mut self, comum: &Comum, repasse: &Repasse) {
         for (id, sessao) in &mut self.sessoes {
             if *id == repasse.sessao {
                 continue;
@@ -1506,6 +1525,10 @@ impl Estado {
                 .map(|f| f.mid)
                 .collect();
             for mid in mids {
+                if comum.perda_no_repasse > 0.0 && rand::random::<f64>() < comum.perda_no_repasse {
+                    comum.perdidos.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
                 sessao.escrever(mid, repasse);
             }
         }

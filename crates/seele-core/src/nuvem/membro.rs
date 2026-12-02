@@ -66,7 +66,7 @@ pub const RELATO_DO_RECEBIDO: Duration = Duration::from_secs(30);
 pub const RABO_DA_FALA: Duration = Duration::from_millis(250);
 
 /// **Quanto silêncio da nuvem é queda** (decisão do coordenador, 02/12/2026):
-/// com a voz calada a cada 400 ms, toda faixa de voz assinada manda alguma
+/// com a voz calada a cada 200 ms, toda faixa de voz assinada manda alguma
 /// coisa; nenhuma trazer pacote por este tempo, havendo ao menos uma
 /// assinada, é a nuvem que sumiu.
 pub const SILENCIO_QUE_E_QUEDA: Duration = Duration::from_millis(800);
