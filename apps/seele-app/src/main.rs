@@ -12803,14 +12803,57 @@ async fn definir_senha_do_server(
     .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
 }
 
-/// Gera um convite de uso único e devolve o link inteiro para mandar.
+/// O que a tela da portaria escolhe para um convite novo (ADR 0071).
+///
+/// Um argumento só, com os campos em `snake_case`, e não três soltos: o Tauri
+/// renomeia argumentos de comando para camelCase do lado do JavaScript, mas
+/// não os campos de dentro de um argumento, e a tela fala a mesma grafia do
+/// Rust.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct TermosNaTela {
+    /// Quantas pessoas entram com ele. Zero vira um.
+    usos: u32,
+    /// Por quantos dias vale. `null` é sem prazo.
+    prazo_dias: Option<u32>,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    entra_direto: bool,
+}
+
+/// Os termos que vão ao servidor. **Sem termos, os do padrão do desenho**: um
+/// uso, sete dias, entra direto ([`seele_server::admissao::TermosDoConvite`]).
+fn termos_do_convite(
+    observacao: String,
+    termos: Option<TermosNaTela>,
+) -> seele_server::admissao::TermosDoConvite {
+    let padrao = seele_server::admissao::TermosDoConvite {
+        observacao,
+        ..seele_server::admissao::TermosDoConvite::default()
+    };
+    match termos {
+        None => padrao,
+        Some(termos) => seele_server::admissao::TermosDoConvite {
+            usos_maximos: termos.usos.max(1),
+            validade_s: termos
+                .prazo_dias
+                .map(|dias| i64::from(dias.max(1)) * 24 * 60 * 60),
+            entra_direto: termos.entra_direto,
+            ..padrao
+        },
+    }
+}
+
+/// Gera um convite e devolve o link inteiro para mandar.
 ///
 /// O link, e não o token cru: o token sozinho obriga quem recebe a saber o
 /// endereço por outro caminho, e é o link que a outra ponta já sabe colar.
+///
+/// `termos` é o que quem hospeda escolheu (ADR 0071): usos, prazo e se entra
+/// direto. Sem eles, o padrão do desenho.
 #[tauri::command]
 async fn criar_convite_do_server(
     session: State<'_, Session>,
     observacao: String,
+    termos: Option<TermosNaTela>,
 ) -> Result<String, FalhaNaPortaria> {
     let (persistence, ..) = {
         let hospedagens = session
@@ -12825,8 +12868,11 @@ async fn criar_convite_do_server(
 
     let token = {
         let mut persistence = persistence.lock().await;
-        seele_server::admissao::criar_convite(&mut persistence, &observacao)
-            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
+        seele_server::admissao::criar_convite_com(
+            &mut persistence,
+            &termos_do_convite(observacao, termos),
+        )
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
     };
 
     let hospedagens = session
@@ -12838,6 +12884,142 @@ async fn criar_convite_do_server(
         .ok_or(FalhaNaPortaria::NaoEstaHospedando)?;
     Ok(server.convite_com_token(&token))
 }
+
+/// Um convite, como a lista da portaria o desenha (ADR 0071).
+#[derive(Debug, serde::Serialize)]
+struct ConviteNaTela {
+    /// O token, que o REVOGAR devolve.
+    token: String,
+    /// O link inteiro, para copiar de novo.
+    link: String,
+    /// Para quem quem hospeda mandou.
+    observacao: String,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    entra_direto: bool,
+    /// Quantas pessoas já entraram com ele.
+    usos_gastos: i64,
+    /// Quantas pessoas ele deixa entrar.
+    usos_maximos: i64,
+    /// Quando foi criado, em segundos.
+    criado_em: i64,
+    /// Até quando vale. `null` é sem prazo.
+    expira_em: Option<i64>,
+    /// Quando foi revogado. `null` enquanto vale.
+    revogado_em: Option<i64>,
+    /// `valendo` | `revogado` | `vencido` | `esgotado`. Nome, e não frase: a
+    /// frase é do JavaScript.
+    estado: &'static str,
+    /// Quem entrou com ele.
+    quem_entrou: Vec<QuemEntrouNaTela>,
+}
+
+/// Uma pessoa que entrou com um convite.
+#[derive(Debug, serde::Serialize)]
+struct QuemEntrouNaTela {
+    /// SHA-256 da chave. A tela mostra o começo.
+    impressao: String,
+    /// O apelido que a pessoa pediu ao entrar.
+    apelido: String,
+    /// Quando entrou, em segundos.
+    usado_em: i64,
+}
+
+/// O estado de um convite, agora. Revogado vence vencido, que vence esgotado:
+/// é a ordem em que a porta os confere.
+fn estado_do_convite(convite: &seele_server::admissao::Convite, agora: i64) -> &'static str {
+    if convite.revogado_em.is_some() {
+        "revogado"
+    } else if convite.expira_em.is_some_and(|expira| agora > expira) {
+        "vencido"
+    } else if convite.usos_gastos >= convite.usos_maximos {
+        "esgotado"
+    } else {
+        "valendo"
+    }
+}
+
+/// Um convite do servidor, para a tela, com o link montado por `link_de`.
+fn convite_na_tela(
+    convite: seele_server::admissao::Convite,
+    agora: i64,
+    link_de: impl Fn(&str) -> String,
+) -> ConviteNaTela {
+    let estado = estado_do_convite(&convite, agora);
+    ConviteNaTela {
+        link: link_de(&convite.token),
+        estado,
+        token: convite.token,
+        observacao: convite.observacao,
+        entra_direto: convite.entra_direto,
+        usos_gastos: convite.usos_gastos,
+        usos_maximos: convite.usos_maximos,
+        criado_em: convite.criado_em,
+        expira_em: convite.expira_em,
+        revogado_em: convite.revogado_em,
+        quem_entrou: convite
+            .quem_entrou
+            .into_iter()
+            .map(|quem| QuemEntrouNaTela {
+                impressao: quem.impressao,
+                apelido: quem.apelido,
+                usado_em: quem.usado_em,
+            })
+            .collect(),
+    }
+}
+
+/// Os convites do servidor que esta janela hospeda, o mais novo primeiro.
+#[tauri::command]
+async fn convites_do_server(
+    session: State<'_, Session>,
+) -> Result<Vec<ConviteNaTela>, FalhaNaPortaria> {
+    let persistence = persistence_hospedada(&session)?;
+    let convites = {
+        let persistence = persistence.lock().await;
+        seele_server::admissao::listar_convites(&persistence)
+            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
+    };
+    let hospedagens = session
+        .hospedagens
+        .lock()
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    let server = hospedagens
+        .do_guardado()
+        .ok_or(FalhaNaPortaria::NaoEstaHospedando)?;
+    let agora = seele_server::persistence::now_seconds();
+    Ok(convites
+        .into_iter()
+        .map(|convite| convite_na_tela(convite, agora, |token| server.convite_com_token(token)))
+        .collect())
+}
+
+/// Revoga um convite, **da hospedagem em que o ato abriu**, como o
+/// [`decidir_pedido`]. Não tira ninguém de dentro: ver
+/// `seele_server::admissao::revogar_convite`.
+#[tauri::command]
+async fn revogar_convite_do_server(
+    session: State<'_, Session>,
+    token: String,
+    hospedagem: Option<HospedagemDaPorta>,
+) -> Result<(), FalhaNaPortaria> {
+    let persistence = {
+        let hospedagens = session
+            .hospedagens
+            .lock()
+            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+        persistence_do_ato(&hospedagens, hospedagem.as_ref())?
+    };
+    let mut persistence = persistence.lock().await;
+    seele_server::admissao::revogar_convite(&mut persistence, &token)
+        .map(|_| ())
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
+}
+
+/// Os termos da tela chegam ao servidor como a tela os escolheu, e o convite
+/// volta à lista com o estado certo (ADR 0071).
+#[path = "testes/o_convite_vip_na_tela.rs"]
+#[cfg(test)]
+mod o_convite_vip_na_tela;
 
 /// O link do navegador de um convite deste servidor, para a tela de quem
 /// hospeda (D-web-6).
@@ -14339,6 +14521,8 @@ fn main() {
             definir_senha_do_server,
             regras_da_senha_do_server,
             criar_convite_do_server,
+            convites_do_server,
+            revogar_convite_do_server,
             link_do_navegador,
             link_curto_do_convite,
             ligar_portaria,

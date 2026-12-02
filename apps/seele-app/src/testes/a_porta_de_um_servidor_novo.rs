@@ -344,7 +344,7 @@ fn o_servidor_com_senha_continua_com_senha_e_sem_portaria_na_subida_seguinte() {
         "a senha gravada não é a escolhida"
     );
     assert_eq!(
-        politica.avaliar(&banco, None).expect("avaliar"),
+        politica.avaliar(&banco, None, None).expect("avaliar"),
         Err(seele_server::admissao::Recusa::SegredoAusente),
         "sem a senha, a camada do segredo deixou passar"
     );

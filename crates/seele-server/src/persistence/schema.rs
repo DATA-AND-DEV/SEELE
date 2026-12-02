@@ -857,6 +857,55 @@ pub const MIGRATIONS: &[Migration] = &[
             ALTER TABLE mods ADD COLUMN plataformas TEXT;
         "#,
     },
+    // O convite VIP (ADR 0071). Colunas novas, e não uma tabela refeita: o
+    // `expira_em NOT NULL` da 2 não sai sem `DROP TABLE`, que esta lista não
+    // tem, e «sem prazo» cabe numa coluna própria sem mentir no prazo.
+    Migration {
+        version: 22,
+        description: "convites de vários usos, que podem entrar direto, com prazo opcional, revogáveis e com a lista de quem entrou",
+        sql: r#"
+            -- Quantas pessoas o convite deixa entrar. **O padrão é 1**, e é o
+            -- que todo convite que já existia era: de uso único.
+            ALTER TABLE convites ADD COLUMN usos_maximos INTEGER NOT NULL DEFAULT 1
+                CHECK (usos_maximos >= 1);
+            -- Quantas já entraram. O `UPDATE` de consumo condiciona a esta
+            -- coluna ser menor que `usos_maximos`, na mesma operação que a
+            -- soma: é o que decide a corrida pelo último uso, como o
+            -- `usado_em IS NULL` decidia a do uso único.
+            ALTER TABLE convites ADD COLUMN usos_gastos INTEGER NOT NULL DEFAULT 0;
+            -- 1 = quem chega com ele entra sem esperar a portaria (o VIP).
+            -- **O padrão da coluna é 0**, que é como os convites que já
+            -- existiam se comportam: passam pelo porteiro. O padrão de um
+            -- convite **novo** é escolha da tela, e não desta coluna.
+            ALTER TABLE convites ADD COLUMN entra_direto INTEGER NOT NULL DEFAULT 0
+                CHECK (entra_direto IN (0, 1));
+            -- 0 = sem prazo: `expira_em` fica com a hora da criação e não é
+            -- lido. Os de antes têm prazo, o deles.
+            ALTER TABLE convites ADD COLUMN tem_prazo INTEGER NOT NULL DEFAULT 1
+                CHECK (tem_prazo IN (0, 1));
+            -- Quando quem hospeda apertou REVOGAR. NULL enquanto vale.
+            ALTER TABLE convites ADD COLUMN revogado_em INTEGER;
+
+            -- Um convite já usado gastou o seu único uso.
+            UPDATE convites SET usos_gastos = 1 WHERE usado_em IS NOT NULL;
+
+            -- Quem entrou com cada convite. **O uso é por pessoa**, e a chave
+            -- primária é isso: quem já entrou com o convite e volta com ele não
+            -- gasta outro. A impressão é a da chave **provada** — a linha só é
+            -- gravada depois da assinatura —, e o apelido é o que a pessoa
+            -- pediu ao entrar, congelado como o da `portaria`.
+            --
+            -- Os convites gastos antes desta migração não têm linha aqui: não
+            -- se sabe quem os gastou, e esta migração não inventa.
+            CREATE TABLE convite_usos (
+                token     TEXT    NOT NULL REFERENCES convites(token),
+                impressao TEXT    NOT NULL,
+                apelido   TEXT    NOT NULL DEFAULT '',
+                usado_em  INTEGER NOT NULL,
+                PRIMARY KEY (token, impressao)
+            ) STRICT;
+        "#,
+    },
 ];
 
 #[cfg(test)]

@@ -998,6 +998,15 @@
           <h3 class="portaria-secao">JÁ DECIDIDOS</h3>
           <p id="portaria-decididos-vazio" class="nota" hidden>Sem decisões.</p>
           <ul id="portaria-decididos" class="portaria-lista"></ul>
+
+          <!--
+            Os convites (ADR 0071): por convite, o tipo, os usos, o prazo, quem
+            entrou com ele e o REVOGAR. Aqui dentro da rolagem pela mesma razão
+            da fila: nada limita quantos convites se geram.
+          -->
+          <h3 class="portaria-secao">CONVITES</h3>
+          <p id="portaria-convites-vazio" class="nota" hidden>Nenhum convite gerado.</p>
+          <ul id="portaria-convites" class="portaria-lista"></ul>
         </div>
 
         <!-- As três camadas, sempre as três, e sempre em palavras. -->
@@ -1012,12 +1021,48 @@
             <button id="portaria-tirar-senha" class="botao-fantasma" type="button">TIRAR</button>
           </div>
 
-          <div class="portaria-camada">
-            <span class="rotulo">Convite de uso único</span>
+          <!--
+            O convite (ADR 0071): quem cria escolhe, convite por convite, se
+            entra direto ou passa pelo porteiro — o padrão é entrar direto —,
+            quantos usos e por quanto tempo. A nota abaixo diz o preço do tipo
+            escolhido, que é o que muda o que se faz com o link.
+          -->
+          <div class="portaria-camada portaria-camada-convite">
+            <span class="rotulo">Convite</span>
             <span id="portaria-estado-convites" class="portaria-estado">——</span>
             <input id="portaria-observacao" class="portaria-observacao" type="text"
                    placeholder="para quem é este convite">
+            <label class="portaria-escolha">
+              <span class="portaria-escolha-rotulo">TIPO</span>
+              <select id="portaria-convite-tipo">
+                <option value="direto" selected>entra direto</option>
+                <option value="porteiro">passa pelo porteiro</option>
+              </select>
+            </label>
+            <label class="portaria-escolha">
+              <span class="portaria-escolha-rotulo">USOS</span>
+              <select id="portaria-convite-usos">
+                <option value="1" selected>1</option>
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="outro">outro</option>
+              </select>
+            </label>
+            <input id="portaria-convite-usos-outro" class="portaria-usos-outro" type="number"
+                   min="1" step="1" inputmode="numeric" placeholder="quantos" hidden
+                   aria-label="Quantos usos">
+            <label class="portaria-escolha">
+              <span class="portaria-escolha-rotulo">PRAZO</span>
+              <select id="portaria-convite-prazo">
+                <option value="1">1 dia</option>
+                <option value="7" selected>7 dias</option>
+                <option value="30">30 dias</option>
+                <option value="sem">sem prazo</option>
+              </select>
+            </label>
             <button id="portaria-gerar" class="botao-fantasma" type="button">GERAR</button>
+            <p id="portaria-convite-nota" class="portaria-convite-nota"></p>
           </div>
 
           <div class="portaria-camada">

@@ -98,6 +98,10 @@ observacao)` já guarda esse campo e nada o lia. «Chegou com o convite *para o
 Rafael*» é a melhor prova que existe do outro lado, e ainda assim é prova, não
 decisão: um link se encaminha. Quem decide continua sendo quem hospeda.
 
+> **Emendado pelo [0071](0071-o-convite-que-entra-direto.md)** (01/12/2026):
+> um convite que quem hospeda criou como «entra direto» aprova, em nome de quem
+> o criou, até acabarem os usos. O de «passa pelo porteiro» segue esta regra.
+
 ### A recusa não é uniforme aqui, e isto é deliberado
 
 O 0021 exige falha uniforme e tem razão: na camada do segredo, distinguir «senha
