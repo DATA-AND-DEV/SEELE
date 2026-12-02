@@ -35,6 +35,7 @@ mod despertador;
 mod dtls;
 pub mod envelope;
 mod midia;
+pub mod nuvem;
 mod ponta;
 pub mod relay;
 pub mod teste;

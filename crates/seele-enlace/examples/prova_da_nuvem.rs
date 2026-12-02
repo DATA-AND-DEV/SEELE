@@ -1987,9 +1987,21 @@ mod testes_do_caminho {
         carga.windows(agulha.len()).any(|j| j == agulha)
     }
 
+    /// O SFU de teste fiel (N8) filtra o PLI como a Cloudflare, e quem assiste
+    /// entra depois de quem transmite mandar: sem a chave pedida, os primeiros
+    /// quadros não decodificam. Estes testes provam que **a forma passa e o SFU
+    /// não lê**; as travadas são da medida, contra a Cloudflare real.
+    async fn sfu_que_repassa_todo_pli() -> seele_enlace::teste::sfu::SfuDeTeste {
+        seele_enlace::teste::sfu::SfuDeTeste::subir_com(seele_enlace::teste::sfu::Configuracao {
+            fracao_de_pli: 1.0,
+            ..Default::default()
+        })
+        .await
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn pelo_sfu_de_teste_a_forma_nal_chega_e_o_sfu_nao_le_nada() {
-        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let teste = sfu_que_repassa_todo_pli().await;
         let api = Arc::new(sfu::Api::nova(
             &teste.url(),
             teste.app_id().to_owned(),
@@ -2031,7 +2043,7 @@ mod testes_do_caminho {
         assert_eq!(hoje.indecifraveis, 0, "hoje: {hoje:?}");
         assert!(hoje.voz_perdida() < 0.02, "hoje: {hoje:?}");
 
-        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let teste = sfu_que_repassa_todo_pli().await;
         let api = Arc::new(sfu::Api::nova(
             &teste.url(),
             teste.app_id().to_owned(),
@@ -2161,6 +2173,21 @@ mod sfu {
                 panic!("{caminho}: {erro} {}", valor["errorDescription"]);
             }
             valor
+        }
+
+        /// `sessions/new` **com** uma oferta: (sessão, resposta).
+        pub(crate) async fn nova_sessao_com_oferta(&self, oferta: &str) -> (String, String) {
+            let corpo = json!({ "sessionDescription": { "type": "offer", "sdp": oferta } });
+            let v = self
+                .pedir(reqwest::Method::POST, "sessions/new", Some(corpo))
+                .await;
+            let id = v["sessionId"].as_str().expect("sessionId").to_owned();
+            self.sessoes.lock().unwrap().push((id.clone(), Vec::new()));
+            let resposta = v["sessionDescription"]["sdp"]
+                .as_str()
+                .expect("a resposta")
+                .to_owned();
+            (id, resposta)
         }
 
         pub(crate) async fn nova_sessao(&self) -> String {
@@ -2603,6 +2630,136 @@ fn forma_do_sdp(sdp: &str) -> Vec<String> {
     linhas
 }
 
+/// Espera o `Ligou` de uma conexão da nuvem: o tempo, ou `None` no prazo.
+async fn esperar_ligar(
+    conexao: &mut seele_enlace::nuvem::ConexaoDaNuvem,
+    prazo: Duration,
+) -> Option<Duration> {
+    let inicio = Instant::now();
+    tokio::time::timeout(prazo, async {
+        loop {
+            match conexao.receber().await {
+                Some(seele_enlace::nuvem::EventoDaNuvem::Ligou) => return Some(inicio.elapsed()),
+                Some(_) => {}
+                None => return None,
+            }
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// A conferência da N6 (`--conferir-abertura`): a sessão aberta **com** a
+/// oferta de abertura da `seele_enlace::nuvem` (só um canal de dados) liga, e
+/// depois uma voz publicada numa renegociação chega a quem a assina, também
+/// numa sessão aberta assim. Imprime só códigos, tempos e contagens.
+async fn conferir_abertura(api: &Arc<sfu::Api>) {
+    use seele_enlace::nuvem::{ConexaoDaNuvem, EventoDaNuvem};
+    use seele_enlace::Trilha;
+
+    println!("## Abertura só com canal de dados\n");
+    let mut a = ConexaoDaNuvem::abrir().await.unwrap();
+    let ra = a.remetente();
+    let oferta = ra.abrir().await.unwrap();
+    let linhas_m: Vec<&str> = oferta.lines().filter(|l| l.starts_with("m=")).collect();
+    println!("- oferta de abertura: {linhas_m:?}");
+    let (sessao_a, resposta) = api.nova_sessao_com_oferta(&oferta).await;
+    println!(
+        "- `sessions/new` com ela: aceita; resposta com {:?}",
+        resposta
+            .lines()
+            .filter(|l| l.starts_with("m="))
+            .collect::<Vec<_>>()
+    );
+    ra.aceitar_resposta(&resposta).await.unwrap();
+    match esperar_ligar(&mut a, Duration::from_secs(15)).await {
+        Some(t) => println!("- ICE e DTLS ligaram em {} ms", t.as_millis()),
+        None => {
+            println!("- **não ligou em 15 s**");
+            api.encerrar().await;
+            return;
+        }
+    }
+
+    println!("\n## A voz publicada numa renegociação\n");
+    let publicacao = ra.oferecer(&[Trilha::Som]).await.unwrap();
+    let mid = publicacao.mids[0].clone();
+    let nome = nome_aleatorio();
+    let resposta = api
+        .publicar(&sessao_a, &publicacao.sdp, &[(mid.clone(), nome.clone())])
+        .await;
+    ra.aceitar_resposta(&resposta).await.unwrap();
+    println!("- `tracks/new` local com a oferta da voz: aceito, resposta aceita pelo str0m");
+    let falar = tokio::spawn({
+        let ra = ra.clone();
+        let mid = mid.clone();
+        async move {
+            for n in 0..2000_u32 {
+                let _ = ra.mandar(&mid, u64::from(n) * 960, voz(n, agora_us()).into());
+                tokio::time::sleep(VOZ_A_CADA).await;
+            }
+        }
+    });
+
+    // Quem assina: outra sessão aberta igual; a assinatura recusada (a faixa
+    // ainda sem pacotes) prende a sessão, e a tentativa seguinte é noutra.
+    let inicio = Instant::now();
+    let mut tentativas = 0;
+    let (mut b, rb, assinatura, sessao_b) = loop {
+        tentativas += 1;
+        let mut b = ConexaoDaNuvem::abrir().await.unwrap();
+        let rb = b.remetente();
+        let (sessao_b, resposta) = api.nova_sessao_com_oferta(&rb.abrir().await.unwrap()).await;
+        rb.aceitar_resposta(&resposta).await.unwrap();
+        if esperar_ligar(&mut b, Duration::from_secs(15))
+            .await
+            .is_none()
+        {
+            println!("- quem assina: **não ligou em 15 s**");
+            falar.abort();
+            api.encerrar().await;
+            return;
+        }
+        match api
+            .tentar_assinar(&sessao_b, &[(sessao_a.clone(), nome.clone())])
+            .await
+        {
+            Ok(r) => break (b, rb, r, sessao_b),
+            Err(erros) if inicio.elapsed() < Duration::from_secs(20) => {
+                println!("- assinatura {tentativas} recusada: {erros:?}");
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+            Err(erros) => panic!("assinar, depois de 20 s: {erros:?}"),
+        }
+    };
+    println!(
+        "- assinada na tentativa {tentativas}, {} ms depois de a voz começar",
+        inicio.elapsed().as_millis()
+    );
+    let oferta = assinatura.oferta.expect("a nuvem não mandou oferta");
+    let resposta = rb.responder(&oferta).await.unwrap();
+    api.renegociar(&sessao_b, &resposta).await;
+    let mid_em_b = assinatura.mids[0].1.clone();
+    let mut chegaram = 0_u32;
+    let _ = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(evento) = b.receber().await {
+            if let EventoDaNuvem::Quadro { mid, bytes, .. } = evento {
+                if mid == mid_em_b && ler_voz(&bytes).is_some() {
+                    chegaram += 1;
+                }
+            }
+        }
+    })
+    .await;
+    println!("- em 3 s, {chegaram} pacotes de voz chegaram inteiros a quem assina (150 saíram)");
+    let fechou = api.fechar_a_forca(&sessao_a, &[mid]).await;
+    println!("- `tracks/close` da voz na sessão de quem publica: {fechou}");
+    falar.abort();
+    drop((a, b));
+    api.encerrar().await;
+}
+
 /// Roda as conferências e imprime o que a Cloudflare devolveu. Nunca imprime
 /// o segredo nem endereços.
 async fn conferir_api(api: &Arc<sfu::Api>) {
@@ -2825,6 +2982,7 @@ struct Argumentos {
     rodadas: u32,
     sfu_url: Option<String>,
     conferir_api: bool,
+    conferir_abertura: bool,
     servir_sfu_de_teste: bool,
     op: Opcoes,
 }
@@ -2838,6 +2996,7 @@ fn argumentos() -> Argumentos {
         rodadas: 3,
         sfu_url: None,
         conferir_api: false,
+        conferir_abertura: false,
         servir_sfu_de_teste: false,
         op: Opcoes {
             aquecimento: Duration::from_secs(3),
@@ -2907,6 +3066,11 @@ fn argumentos() -> Argumentos {
                 i += 1;
                 continue;
             }
+            "--conferir-abertura" => {
+                a.conferir_abertura = true;
+                i += 1;
+                continue;
+            }
             outro => panic!("argumento desconhecido: {outro}"),
         }
         i += 2;
@@ -2947,6 +3111,26 @@ async fn main() {
             > 0
         {}
         eprintln!("SFU de teste: {} bytes entregues", teste.bytes_entregues());
+        return;
+    }
+    if a.conferir_abertura {
+        let api = match da_cloudflare() {
+            Some(api) => api,
+            None => {
+                // Sem credencial: contra o SFU de teste fiel (N8), para provar
+                // o roteiro antes de gastar a Cloudflare.
+                let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+                let api = Arc::new(sfu::Api::nova(
+                    &teste.url(),
+                    teste.app_id().to_owned(),
+                    teste.segredo().to_owned(),
+                ));
+                conferir_abertura(&api).await;
+                drop(teste);
+                return;
+            }
+        };
+        conferir_abertura(&api).await;
         return;
     }
     if a.conferir_api {

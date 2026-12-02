@@ -406,3 +406,27 @@ As opções novas: `--correcoes` (`nada`, ou `controle`, `rtx`, `periodica` e `r
 - **O navegador sob perda** e a renovação intra gradual (ver acima).
 - **Quantas rodadas bastam:** o caminho de hoje como ele é varia muito entre lotes (de 1 travada e 0,6 s a 3 e 16,1 s em 100 s). Por isso a combinação vencedora foi medida em dois lotes, e a comparação está feita dentro de cada lote e no total. Uma diferença de uma travada em 100 s fica dentro do ruído.
 - **A estimativa de banda do produto contra a borda da Cloudflare** (se a Cloudflare devolve TWCC, e que estimativa o `str0m` faz dela): é da N6, com o requisito 1.
+
+---
+
+## A abertura só com canal de dados (N6, conferência manual)
+
+**Data:** 2026-12-02 · **Ramo:** `feat/nv-app` · **Exemplo:** `prova_da_nuvem --conferir-abertura`, com a `seele_enlace::nuvem` do produto (e não o `Rtc` cru da prova).
+
+**Por quê:** o `NuvemAbrir` do fio 15 não leva oferta vazia (`check_sdp`). Por isso a abertura do produto oferece **só um canal de dados**, que nunca leva nada (`RemetenteDaNuvem::abrir`), para o ICE e o DTLS ligarem antes de qualquer faixa. A prova abria a sessão sem oferta, então essa forma não estava provada na Cloudflare.
+
+**Resultado, contra a Cloudflare real** (credencial lida só dentro do comando, saída filtrada com o App ID e o segredo trocados por marcadores; nada gravado):
+
+- `sessions/new` com a oferta só `m=application 9 UDP/DTLS/SCTP webrtc-datachannel`: **aceita**. A resposta traz a mesma linha.
+- O ICE e o DTLS **ligaram em 437 ms**, com os candidatos da Cloudflare reescritos por `candidatos_para_o_str0m` e o candidato local IPv4.
+- **A voz publicada numa renegociação** (`tracks/new` `local` com a oferta que acrescenta a faixa Opus): aceita, e a resposta aceita pelo `str0m`.
+- Quem assina, numa sessão aberta da mesma forma: assinatura na primeira tentativa (a voz já mandava), oferta respondida pelo `renegotiate`, e **137 de 150** pacotes de voz chegaram inteiros em 3 s (os que faltam são do começo, antes da renegociação ligar).
+- `tracks/close` à força da voz, com a sessão já ligada: 200, sem pedir renegociação.
+
+**Conclusão:** a abertura com canal de dados funciona na Cloudflare, e as faixas entram depois por renegociação, nos dois sentidos. Contra o SFU de teste fiel (N8), o mesmo roteiro dá o mesmo resultado.
+
+```text
+set -a; . ~/.seele-prova-nuvem.env; set +a   # só no comando; saída filtrada
+cargo run -p seele-enlace --example prova_da_nuvem -- --conferir-abertura
+# sem as variáveis, roda contra o SFU de teste fiel
+```

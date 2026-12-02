@@ -146,24 +146,27 @@ class Sfu {
 
   // A Cloudflare só deixa assinar uma faixa quando quem publica já está ligado
   // e mandando pacotes dela: até lá, responde 200 com `not_found_track_error`
-  // dentro da faixa. Tenta de novo por até 15 s.
-  async assinar(sessao, de) {
+  // (ainda ligando) ou `empty_track_error` (ligado, sem pacotes) dentro da
+  // faixa, e a sessão que tentou fica presa (406 depois). Tenta de novo, numa
+  // sessão nova a cada vez, por até 15 s. Devolve a sessão que assinou.
+  async assinar(de) {
     const prazo = Date.now() + 15000;
-    let v;
     for (;;) {
-      v = await this.pedir("POST", `sessions/${sessao}/tracks/new`, {
+      const sessao = await this.novaSessao();
+      const v = await this.pedir("POST", `sessions/${sessao}/tracks/new`, {
         tracks: de.map(({ sessao: s, nome }) => ({ location: "remote", sessionId: s, trackName: nome })),
       });
       const erros = (v.tracks || []).filter((t) => t.errorCode);
-      if (!erros.length) break;
-      const esperar = erros.every((t) => t.errorCode === "not_found_track_error");
+      if (!erros.length) {
+        this.lembrar(sessao, v.tracks.map((t) => t.mid));
+        return { sessao, oferta: v.requiresImmediateRenegotiation ? v.sessionDescription.sdp : null, faixas: v.tracks };
+      }
+      const esperar = erros.every((t) => t.errorCode === "not_found_track_error" || t.errorCode === "empty_track_error");
       if (!esperar || Date.now() > prazo) {
         throw new Error(`assinar: ${erros.map((t) => `${t.errorCode}: ${t.errorDescription}`).join("; ")}`);
       }
       await new Promise((r) => setTimeout(r, 200));
     }
-    this.lembrar(sessao, v.tracks.map((t) => t.mid));
-    return { oferta: v.requiresImmediateRenegotiation ? v.sessionDescription.sdp : null, faixas: v.tracks };
   }
 
   async renegociar(sessao, resposta) {
@@ -701,14 +704,13 @@ async function medir(navegador, url, caminho, forma, sfu, op) {
         { mid: publicado.audio, nome: nomes.audio },
       ]);
       await quem.pagina.evaluate((r) => window.aceitarResposta(r), respostaT);
-      const sessaoE = await sfu.novaSessao();
-      const remotas = await sfu.assinar(sessaoE, [
+      const remotas = await sfu.assinar([
         { sessao: sessaoT, nome: nomes.video },
         { sessao: sessaoT, nome: nomes.audio },
       ]);
       if (!remotas.oferta) throw new Error("o SFU não mandou oferta para assinar");
       const respostaE = await vê.pagina.evaluate(([o, f]) => window.assistir(o, f), [remotas.oferta, forma]);
-      await sfu.renegociar(sessaoE, respostaE);
+      await sfu.renegociar(remotas.sessao, respostaE);
     }
     await espera(op.aquecimento * 1000);
     const inicio = await vê.pagina.evaluate(() => performance.timeOrigin + performance.now());
