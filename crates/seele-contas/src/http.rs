@@ -8,7 +8,11 @@ use std::time::Duration;
 
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::{Bytes, Incoming};
-use hyper::header::{HeaderValue, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE};
+use hyper::header::{
+    HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
+    ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_MAX_AGE, AUTHORIZATION, CACHE_CONTROL,
+    CONTENT_TYPE, ORIGIN, VARY,
+};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -95,7 +99,27 @@ async fn tratar(
     par: SocketAddr,
     pedido: hyper::Request<Incoming>,
 ) -> hyper::Response<Full<Bytes>> {
-    let resposta = ler_e_atender(servico, par, pedido).await;
+    // A página do navegador (C4) chama a API de outra origem: só as
+    // configuradas ganham os cabeçalhos de CORS.
+    let origem = pedido
+        .headers()
+        .get(ORIGIN)
+        .filter(|valor| {
+            valor
+                .to_str()
+                .is_ok_and(|texto| servico.config.origens.iter().any(|o| o == texto))
+        })
+        .cloned();
+    let resposta = if pedido.method() == hyper::Method::OPTIONS {
+        Resposta {
+            status: 204,
+            tipo: "text/plain; charset=utf-8",
+            corpo: Vec::new(),
+        }
+    } else {
+        ler_e_atender(servico, par, pedido).await
+    };
+    let preflight = resposta.status == 204;
     let mut saida = hyper::Response::new(Full::new(Bytes::from(resposta.corpo)));
     *saida.status_mut() =
         hyper::StatusCode::from_u16(resposta.status).unwrap_or(hyper::StatusCode::OK);
@@ -106,6 +130,21 @@ async fn tratar(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
     );
+    cabecalhos.insert(VARY, HeaderValue::from_static("Origin"));
+    if let Some(origem) = origem {
+        cabecalhos.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origem);
+        if preflight {
+            cabecalhos.insert(
+                ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+            );
+            cabecalhos.insert(
+                ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("authorization, content-type"),
+            );
+            cabecalhos.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+        }
+    }
     saida
 }
 

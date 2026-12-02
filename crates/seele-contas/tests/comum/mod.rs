@@ -40,17 +40,29 @@ pub async fn subir() -> Ambiente {
 }
 
 pub async fn subir_com(limites: Limites) -> Ambiente {
+    let correio = CorreioMemoria::default();
+    subir_completo(limites, Arc::new(correio.clone()), correio).await
+}
+
+pub const ORIGEM: &str = "https://seele.exemplo";
+
+/// Sobe com um correio à escolha (`memoria` é o que `emails()` lê).
+pub async fn subir_completo(
+    limites: Limites,
+    entregador: Arc<dyn seele_contas::Correio>,
+    correio: CorreioMemoria,
+) -> Ambiente {
     let pasta = tempfile::tempdir().unwrap();
     let relogio = Relogio::manual(AGORA);
-    let correio = CorreioMemoria::default();
     let config = Config {
         banco: pasta.path().join("contas.db"),
         url_publica: "https://contas.exemplo".to_owned(),
         argon: ParametrosArgon::para_teste(),
         confiar_proxy: true,
         limites,
+        origens: vec![ORIGEM.to_owned()],
     };
-    let servico = Servico::abrir(config, Arc::new(correio.clone()), relogio.clone()).unwrap();
+    let servico = Servico::abrir(config, entregador, relogio.clone()).unwrap();
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endereco = ouvinte.local_addr().unwrap();
     tokio::spawn(seele_contas::servir(ouvinte, servico.clone()));
@@ -68,6 +80,8 @@ pub async fn subir_com(limites: Limites) -> Ambiente {
 pub struct Resposta {
     pub status: u16,
     pub corpo: Value,
+    /// A cabeça da resposta, em minúsculas.
+    pub cabecalhos: String,
 }
 
 impl Resposta {
@@ -110,6 +124,19 @@ impl Ambiente {
         sessao: Option<&str>,
         ip: &str,
     ) -> Resposta {
+        self.pedir_com(metodo, caminho, corpo, sessao, ip, &[])
+            .await
+    }
+
+    pub async fn pedir_com(
+        &self,
+        metodo: &str,
+        caminho: &str,
+        corpo: &[u8],
+        sessao: Option<&str>,
+        ip: &str,
+        extras: &[(&str, &str)],
+    ) -> Resposta {
         let mut conexao = tokio::net::TcpStream::connect(self.endereco).await.unwrap();
         let mut cabecalho = format!(
             "{metodo} {caminho} HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\
@@ -118,6 +145,9 @@ impl Ambiente {
         );
         if let Some(sessao) = sessao {
             cabecalho.push_str(&format!("Authorization: Bearer {sessao}\r\n"));
+        }
+        for (nome, valor) in extras {
+            cabecalho.push_str(&format!("{nome}: {valor}\r\n"));
         }
         cabecalho.push_str("\r\n");
         conexao.write_all(cabecalho.as_bytes()).await.unwrap();
@@ -132,7 +162,11 @@ impl Ambiente {
         } else {
             serde_json::from_str(corpo).unwrap_or(Value::String(corpo.to_owned()))
         };
-        Resposta { status, corpo }
+        Resposta {
+            status,
+            corpo,
+            cabecalhos: cabeca.to_lowercase(),
+        }
     }
 
     pub async fn post(&self, caminho: &str, corpo: Value) -> Resposta {

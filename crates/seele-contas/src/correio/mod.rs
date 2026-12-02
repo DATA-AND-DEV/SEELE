@@ -176,11 +176,11 @@ pub(crate) mod textos {
     }
 }
 
-/// Uma data Unix como `2027-01-15 08:00 UTC`.
-pub(crate) fn data_utc(segundos: u64) -> String {
+/// O calendário de um instante Unix: (ano, mês, dia, dia da semana com
+/// domingo = 0, segundos do dia). O algoritmo `civil_from_days` de Howard
+/// Hinnant.
+fn calendario(segundos: u64) -> (i64, i64, i64, i64, u64) {
     let dias = (segundos / 86_400) as i64;
-    let resto = segundos % 86_400;
-    // O algoritmo `civil_from_days` de Howard Hinnant.
     let z = dias + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -190,10 +190,35 @@ pub(crate) fn data_utc(segundos: u64) -> String {
     let dia = doy - (153 * mp + 2) / 5 + 1;
     let mes = if mp < 10 { mp + 3 } else { mp - 9 };
     let ano = yoe + era * 400 + i64::from(mes <= 2);
+    // 1970-01-01 foi uma quinta-feira.
+    let semana = (dias + 4).rem_euclid(7);
+    (ano, mes, dia, semana, segundos % 86_400)
+}
+
+/// Uma data Unix como `2027-01-15 08:00 UTC`, para os textos.
+pub(crate) fn data_utc(segundos: u64) -> String {
+    let (ano, mes, dia, _, resto) = calendario(segundos);
     format!(
         "{ano:04}-{mes:02}-{dia:02} {:02}:{:02} UTC",
         resto / 3600,
         (resto % 3600) / 60
+    )
+}
+
+/// Uma data Unix no formato do cabeçalho `Date` (RFC 5322 §3.3).
+pub(crate) fn data_rfc5322(segundos: u64) -> String {
+    const SEMANA: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MESES: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let (ano, mes, dia, semana, resto) = calendario(segundos);
+    let nome_semana = SEMANA.get(semana as usize).copied().unwrap_or("Sun");
+    let nome_mes = MESES.get((mes - 1) as usize).copied().unwrap_or("Jan");
+    format!(
+        "{nome_semana}, {dia:02} {nome_mes} {ano:04} {:02}:{:02}:{:02} +0000",
+        resto / 3600,
+        (resto % 3600) / 60,
+        resto % 60
     )
 }
 
@@ -206,5 +231,14 @@ mod testes {
         assert_eq!(data_utc(0), "1970-01-01 00:00 UTC");
         assert_eq!(data_utc(951_782_400), "2000-02-29 00:00 UTC");
         assert_eq!(data_utc(1_800_000_000), "2027-01-15 08:00 UTC");
+    }
+
+    #[test]
+    fn a_data_do_cabecalho_tem_o_dia_da_semana() {
+        assert_eq!(data_rfc5322(0), "Thu, 01 Jan 1970 00:00:00 +0000");
+        assert_eq!(
+            data_rfc5322(1_800_000_000),
+            "Fri, 15 Jan 2027 08:00:00 +0000"
+        );
     }
 }

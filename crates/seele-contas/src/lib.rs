@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use correio::smtp::{ModoTls, Smtp};
-pub use correio::{Correio, CorreioMemoria, CorreioRegistro, Mensagem};
+pub use correio::{Correio, CorreioMemoria, CorreioRegistro, Entrega, Mensagem};
 pub use http::servir;
 pub use servico::Servico;
 
@@ -48,6 +48,10 @@ pub struct Config {
     pub confiar_proxy: bool,
     /// Os limites de tentativa e de tamanho.
     pub limites: Limites,
+    /// As origens de navegador que podem chamar a API (CORS), como
+    /// `https://seele.exemplo`: a página do navegador entra na conta (C4).
+    /// Vazio, nenhuma.
+    pub origens: Vec<String>,
 }
 
 /// O custo do Argon2id do servidor.
