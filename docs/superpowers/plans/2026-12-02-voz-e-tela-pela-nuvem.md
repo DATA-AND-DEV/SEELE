@@ -183,4 +183,6 @@ A prova está em `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md` (rodadas 1 e
 
 ### Onda 3 — acréscimo
 
+**Conferir o cruzado app → Safari:** o app transmite (o fluxo do `seele-video` com CABAC declara `profile_idc = 100` no SPS, negociado como 42e01f no SDP) e uma página no WebKit assiste pela nuvem. Se não decodificar, o codificador passa a Constrained Baseline estrito (CAVLC no OpenH264, `kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel`, `eAVEncH264VProfile_ConstrainedBase`), aceitando 13–16% de bytes a mais. Decisão do coordenador em 02/12: manter o CABAC até essa prova.
+
 Repetir a medida da rodada 2 **com o produto** (o ritmo real do `str0m` com a estimativa, a página sob perda, perda em rajadas) na Cloudflare real, antes de chamar a entrega de pronta.
