@@ -16,6 +16,8 @@ use tokio::time::Instant;
 
 use crate::{CertificadoDtls, Conexao, ConfigDoAnfitriao, Discagem, Pino, Ponta};
 
+#[cfg(feature = "sfu-de-teste")]
+pub mod sfu;
 #[cfg(feature = "turn-de-teste")]
 pub mod turn;
 
@@ -23,6 +25,10 @@ pub mod turn;
 // cliente TURN em loopback.
 #[cfg(all(feature = "turn-de-teste", not(debug_assertions)))]
 compile_error!("a feature `turn-de-teste` do seele-enlace é só para testes");
+
+// Nem o SFU de teste: ele imita a Cloudflare, com um segredo que o teste lê.
+#[cfg(all(feature = "sfu-de-teste", not(debug_assertions)))]
+compile_error!("a feature `sfu-de-teste` do seele-enlace é só para testes");
 
 /// Um par aberto: (quem ligou, o anfitrião), e as duas pontas, que precisam
 /// viver enquanto o par for usado.

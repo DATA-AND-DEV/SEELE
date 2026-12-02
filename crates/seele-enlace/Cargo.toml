@@ -69,16 +69,35 @@ tokio = { version = "1.53.1", features = ["net", "rt", "sync", "time", "macros",
 tokio-util = "0.7.19"
 tracing = "0.1.44"
 rand = "0.10.2"
+# O SFU de teste (`teste::sfu`, feature `sfu-de-teste`): a API HTTPS do
+# Cloudflare Realtime servida em loopback. Opcionais, só com a feature, e todos
+# já no `Cargo.lock` pelo `seele-contas`: nenhum crate novo na árvore.
+hyper = { version = "1.11", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1.20", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1.4", optional = true }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 
 [features]
 # O servidor TURN e o NAT de mentira dos testes do relay (`teste::turn`). Só a
 # `[dev-dependencies]` deste crate e a do `seele-core` a ligam; o resolvedor 2
 # não a leva ao produto, e um `compile_error!` recusa um build otimizado com ela.
 turn-de-teste = []
+# O SFU de teste (`teste::sfu`): um str0m que repassa RTP e fala o subconjunto
+# da API HTTPS do Cloudflare Realtime que o produto usa (a voz e a tela pela
+# nuvem, N2). Como o `turn-de-teste`: só em `[dev-dependencies]`, e um
+# `compile_error!` recusa um build otimizado com ela.
+sfu-de-teste = [
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:http-body-util",
+    "dep:serde",
+    "dep:serde_json",
+]
 
 [dev-dependencies]
 # Os testes de integração deste crate (`tests/relay.rs`) usam o `teste::turn`.
-seele-enlace = { path = ".", features = ["turn-de-teste"] }
+seele-enlace = { path = ".", features = ["turn-de-teste", "sfu-de-teste"] }
 # O repasse de verdade (o TURN que a ponte de um amigo embute), só no teste
 # `pelo_repasse`: prova que o cliente daqui e o servidor de lá falam o mesmo TURN.
 seele-repasse = { path = "../seele-repasse" }
@@ -86,13 +105,15 @@ ed25519-dalek = "3.0.0"
 socket2 = { workspace = true }
 tokio = { version = "1.53.1", features = ["full", "test-util"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+# Os corpos da API do SFU de teste (`tests/sfu.rs`) e o exemplo
+# `prova_da_nuvem`. Já no lock.
+serde_json = "1"
 # Só o exemplo `prova_da_nuvem` (a N1 da voz e da tela pela nuvem): falar com a
 # API HTTPS do Cloudflare Realtime SFU, ou com o SFU de teste da N2. Nenhum
-# crate novo no `Cargo.lock`: o `reqwest`, o `rustls` com `ring` e o
-# `serde_json` são os mesmos do `seele-core`, com as mesmas features.
+# crate novo no `Cargo.lock`: o `reqwest` e o `rustls` com `ring` são os mesmos
+# do `seele-core`, com as mesmas features.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "logging", "tls12"] }
-serde_json = "1.0.151"
 
 [lints]
 workspace = true
