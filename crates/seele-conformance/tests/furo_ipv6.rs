@@ -346,6 +346,7 @@ async fn duas_casas() -> Option<DuasCasas> {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     Some(DuasCasas {
         daemon,

@@ -137,6 +137,7 @@ fn connect_em(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     })
     .map(|(connection, trust)| {
         assert!(
@@ -633,6 +634,7 @@ async fn a_name_that_does_not_resolve_says_so_specifically() -> Result<()> {
             audio: false,
             capture_device: None,
             playback_device: None,
+            relays: None,
         })
     })
     .await?

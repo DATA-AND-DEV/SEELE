@@ -79,6 +79,9 @@ turn-de-teste = []
 [dev-dependencies]
 # Os testes de integração deste crate (`tests/relay.rs`) usam o `teste::turn`.
 seele-enlace = { path = ".", features = ["turn-de-teste"] }
+# O repasse de verdade (o TURN que a ponte de um amigo embute), só no teste
+# `pelo_repasse`: prova que o cliente daqui e o servidor de lá falam o mesmo TURN.
+seele-repasse = { path = "../seele-repasse" }
 ed25519-dalek = "3.0.0"
 socket2 = { workspace = true }
 tokio = { version = "1.53.1", features = ["full", "test-util"] }

@@ -70,6 +70,7 @@ async fn bater(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     tokio::time::timeout(
         Duration::from_secs(20),
@@ -191,6 +192,7 @@ async fn bater_daqui(config: &str, alvo: &str) -> Result<Arc<Connection>, Connec
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     tokio::time::timeout(
         Duration::from_secs(20),

@@ -46,6 +46,80 @@ impl RelayDoApp {
     }
 }
 
+/// **Os relays de uma ligação**, a partir do relay da Cloudflare deste app
+/// (desenho de alcance, §1–2).
+///
+/// A fonte só é chamada quando o caminho direto não abriu: aí pede à API da
+/// Cloudflare uma credencial curta (sem chave, sem aceite ou no teto, não vai
+/// à rede e a ligação segue sem relay), e o que passou soma no teto do mês no
+/// fim da sessão. O cliente TURN do enlace fala UDP: das URLs que a Cloudflare
+/// dá, valem as `turn:` de UDP, resolvidas aqui.
+pub(crate) fn relays_da_ligacao(relay: Arc<RelayCloudflare>) -> seele_ffi::RelaysDaLigacao {
+    let para_pedir = Arc::clone(&relay);
+    let fonte = seele_ffi::FonteDeRelays::nova(move || {
+        let relay = Arc::clone(&para_pedir);
+        async move {
+            let credenciais = match relay.relays_para_ligacao().await {
+                Ok(credenciais) => credenciais,
+                Err(motivo) => {
+                    tracing::info!(
+                        motivo = motivo.codigo(),
+                        "sem relay da Cloudflare para esta ligação"
+                    );
+                    return Vec::new();
+                }
+            };
+            let mut relays = Vec::new();
+            for credencial in credenciais {
+                for url in &credencial.urls {
+                    let Some(destino) = destino_udp(url) else {
+                        continue;
+                    };
+                    let Ok(enderecos) = tokio::net::lookup_host(destino.as_str()).await else {
+                        continue;
+                    };
+                    for endereco in enderecos {
+                        relays.push(seele_ffi::Relay {
+                            endereco,
+                            usuario: credencial.usuario.clone(),
+                            senha: credencial.senha.clone(),
+                            origem: seele_ffi::OrigemDoRelay::SuaCloudflare,
+                        });
+                    }
+                }
+            }
+            relays
+        }
+    });
+    seele_ffi::RelaysDaLigacao {
+        fonte,
+        somar_uso_da_cloudflare: Arc::new(move |bytes| relay.somar_uso(bytes)),
+    }
+}
+
+/// `host:porta` de uma URL `turn:` em UDP, ou `None` (`turns:`, TCP, ou uma
+/// URL que não se lê). Sem `?transport`, o padrão do TURN é UDP (RFC 7065).
+fn destino_udp(url: &str) -> Option<String> {
+    let resto = url.strip_prefix("turn:")?;
+    let (destino, parametros) = resto.split_once('?').unwrap_or((resto, ""));
+    let udp = parametros
+        .split('&')
+        .filter_map(|p| p.strip_prefix("transport="))
+        .all(|t| t.eq_ignore_ascii_case("udp"));
+    if !udp || destino.is_empty() {
+        return None;
+    }
+    if destino
+        .rsplit_once(':')
+        .is_some_and(|(_, porta)| porta.parse::<u16>().is_ok())
+        && !destino.ends_with(']')
+    {
+        Some(destino.to_owned())
+    } else {
+        Some(format!("{destino}:3478"))
+    }
+}
+
 /// Uma falha de disco, dita no registro e à tela pelo código.
 fn disco(erro: &anyhow::Error) -> String {
     tracing::warn!(erro = %format!("{erro:#}"), "o relay da Cloudflare não gravou");
@@ -198,5 +272,35 @@ mod testes {
         assert_eq!(testar(&relay).await.err().as_deref(), Some("sem_chave"));
         configurar(&relay, ID, "token").unwrap();
         assert_eq!(testar(&relay).await.err().as_deref(), Some("sem_aceite"));
+    }
+}
+
+#[cfg(test)]
+mod testes_do_destino {
+    use super::destino_udp;
+
+    #[test]
+    fn so_o_turn_de_udp_vira_destino() {
+        assert_eq!(
+            destino_udp("turn:turn.cloudflare.com:3478?transport=udp").as_deref(),
+            Some("turn.cloudflare.com:3478")
+        );
+        assert_eq!(
+            destino_udp("turn:turn.cloudflare.com:53").as_deref(),
+            Some("turn.cloudflare.com:53")
+        );
+        assert_eq!(
+            destino_udp("turn:turn.cloudflare.com").as_deref(),
+            Some("turn.cloudflare.com:3478")
+        );
+        assert_eq!(
+            destino_udp("turn:turn.cloudflare.com:3478?transport=tcp"),
+            None
+        );
+        assert_eq!(
+            destino_udp("turns:turn.cloudflare.com:5349?transport=tcp"),
+            None
+        );
+        assert_eq!(destino_udp("stun:stun.cloudflare.com:3478"), None);
     }
 }

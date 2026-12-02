@@ -104,6 +104,7 @@ fn conectar(endereco: SocketAddr, casa: &str) -> Result<Arc<Connection>, Connect
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     })
     .map(|(connection, _confianca)| connection)
 }

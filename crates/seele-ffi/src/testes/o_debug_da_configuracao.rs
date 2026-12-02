@@ -19,6 +19,7 @@ fn o_debug_da_configuracao_esconde_o_segredo_e_mostra_o_resto() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     for impresso in [format!("{config:?}"), format!("{config:#?}")] {
         assert!(

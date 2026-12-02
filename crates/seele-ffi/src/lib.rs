@@ -153,6 +153,9 @@ pub use seele_core::aparelho_de_mentira;
 /// o usa, e cada leitura é um lugar para errar o verificador.
 pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
 
+/// Os relays de uma ligação (desenho de alcance, §1): a casca monta a fonte com
+/// o relay da Cloudflare dela e a passa em [`ConnectConfig::relays`].
+pub use seele_core::enlace::{FonteDeRelays, OrigemDoRelay, Relay};
 /// O relay da Cloudflare de cada um (desenho de alcance, §2), para
 /// CONFIGURAÇÕES › REDE: a casca guarda a chave, o aceite e o teto, e a
 /// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.
@@ -756,6 +759,30 @@ pub struct ConnectConfig {
     /// and independently of it: a headset left in another room must not cost
     /// somebody the microphone they chose.
     pub playback_device: Option<String>,
+    /// **Os relays desta ligação** (desenho de alcance, §1–2): de onde pedir
+    /// quando o caminho direto não abre, e para onde somar o que passou pelos
+    /// da Cloudflare de quem liga. `None` é a escada de sempre, sem relay.
+    pub relays: Option<RelaysDaLigacao>,
+}
+
+/// **Os relays de uma ligação** (desenho de alcance, §1–2).
+///
+/// A fonte só é chamada quando o direto não abriu, e pede a credencial curta
+/// na hora (a da Cloudflare vem da API dela, e nunca é guardada). O que passou
+/// pelos relays da Cloudflare **desta** máquina é somado no fim da sessão, uma
+/// vez, para o teto do mês (nunca por pacote).
+#[derive(Clone)]
+pub struct RelaysDaLigacao {
+    /// De onde vêm os relays, quando precisar.
+    pub fonte: seele_core::enlace::FonteDeRelays,
+    /// Recebe os bytes que passaram pela Cloudflare de quem liga.
+    pub somar_uso_da_cloudflare: Arc<dyn Fn(u64) + Send + Sync>,
+}
+
+impl std::fmt::Debug for RelaysDaLigacao {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelaysDaLigacao").finish_non_exhaustive()
+    }
 }
 
 /// **O `join_secret` não sai pelo `Debug`** (lote R da F5, rodada 1).
@@ -785,6 +812,7 @@ impl std::fmt::Debug for ConnectConfig {
             .field("audio", &self.audio)
             .field("capture_device", &self.capture_device)
             .field("playback_device", &self.playback_device)
+            .field("relays", &self.relays.is_some())
             .finish()
     }
 }
@@ -6190,6 +6218,14 @@ async fn drive(
         }
     };
 
+    // **O relay entra só se o direto não abrir** (desenho de alcance, §1): a
+    // `Chegada` chama a fonte depois do prazo do direto, e uma ligação que abre
+    // direto nunca pede credencial nem conta o IP a relay nenhum.
+    let chegada = match config.relays.as_ref() {
+        Some(relays) => chegada.com_relays(relays.fonte.clone()),
+        None => chegada,
+    };
+
     // O ouvinte entra **antes** do bloqueio, que é a coisa inteira: o `watch` da
     // chegada existe desde a tarefa 8 e não tinha um só leitor em produção,
     // porque toda inscrição acontecia depois de a travessia ter terminado.
@@ -6749,7 +6785,31 @@ async fn drive(
     //   thread à parte quando ele soltar — até lá, o microfone segue aberto.
     drop(porta);
     largar_o_que_a_sessao_segurava(&shared);
+    somar_o_uso_da_cloudflare(&config, &client);
     client.sair().await;
+}
+
+/// Soma, uma vez no fim da sessão, o que passou pelos relays da Cloudflare
+/// desta máquina (o teto do mês, desenho de alcance §2). O repasse de um amigo
+/// não conta aqui: a conta dele é dele.
+fn somar_o_uso_da_cloudflare(config: &ConnectConfig, client: &seele_core::enlace::Enlace) {
+    let Some(relays) = config.relays.as_ref() else {
+        return;
+    };
+    let bytes: u64 = client
+        .uso_dos_relays()
+        .iter()
+        .filter(|uso| {
+            matches!(
+                uso.origem(),
+                seele_core::enlace::OrigemDoRelay::SuaCloudflare
+            )
+        })
+        .map(seele_core::enlace::UsoDoRelay::bytes_totais)
+        .sum();
+    if bytes > 0 {
+        (relays.somar_uso_da_cloudflare)(bytes);
+    }
 }
 
 /// O que a sessão segurava nesta máquina, largado no fim dela.

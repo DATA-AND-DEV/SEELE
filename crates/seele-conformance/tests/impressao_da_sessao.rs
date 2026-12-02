@@ -41,6 +41,7 @@ fn conectar(alvo: String, casa: String) -> Result<Arc<Connection>, ConnectionErr
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     })
     .map(|(connection, _confianca)| connection)
 }

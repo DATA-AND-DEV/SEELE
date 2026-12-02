@@ -4,6 +4,8 @@
 //! tamanhos, o cofre que volta abrindo, e as listas convergindo entre dois
 //! aparelhos.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
 mod comum;
 
 use comum::{subir, Ambiente};

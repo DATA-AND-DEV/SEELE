@@ -654,6 +654,11 @@ fn todo_crate_do_produto_pode_falar_no_log() {
         if nome == "seele_web" || nome == "seele_motor_web" {
             continue;
         }
+        // O serviço de contas roda na VPS (desenho da conta, C1), como o ponto
+        // de encontro roda fora do app: nunca entra no binário de desktop.
+        if nome == "seele_contas" {
+            continue;
+        }
         if !fonte.contains(&format!("{nome}=info")) {
             faltando.push(nome);
         }

@@ -63,6 +63,7 @@ fn every_expected_fingerprint_reaches_the_destino_it_promised() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let destino = build_destino(&with_fingerprint, address, &name, &pin, &pin);
     assert_eq!(destino.impressao_esperada(), Some("aaaa1111"));
@@ -90,6 +91,7 @@ fn config_com_esperada(alvo: &str) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 
@@ -342,6 +344,7 @@ fn um_candidato_alternativo_encontra_o_aceite_do_destino() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
 
     // O candidato que de fato responde: outro endereço, outra porta — a
@@ -447,6 +450,7 @@ fn o_aceite_e_guardado_sob_a_chave_que_a_conexao_vai_procurar() {
             audio: false,
             capture_device: None,
             playback_device: None,
+            relays: None,
         };
         let destino = build_destino(&config, address, &name, &pin, &pin);
         assert_eq!(

@@ -387,6 +387,7 @@ async fn cancelar_a_ligacao_fecha_o_quic_e_a_sala_ve_cancelada() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let cancelamento = seele_ffi::Cancelamento::novo();
     let olhos: Arc<dyn seele_ffi::EventListener> = Arc::new(CancelaAoTocar {

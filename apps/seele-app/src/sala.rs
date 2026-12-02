@@ -1078,6 +1078,7 @@ mod a_sala_pessoal {
             audio: false,
             capture_device: None,
             playback_device: None,
+            relays: None,
         };
         let (conexao, _) =
             tokio::task::spawn_blocking(move || seele_ffi::Connection::connect(config))

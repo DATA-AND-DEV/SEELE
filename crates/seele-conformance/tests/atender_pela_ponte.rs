@@ -60,6 +60,7 @@ fn atender(casa: &tempfile::TempDir, sala: SocketAddr) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

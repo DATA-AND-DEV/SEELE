@@ -163,6 +163,7 @@ async fn quem_assiste(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let (conexao, _) = tokio::task::spawn_blocking(move || Connection::connect(config))
         .await

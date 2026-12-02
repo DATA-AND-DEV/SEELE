@@ -1710,6 +1710,13 @@ async fn connect<R: tauri::Runtime>(
         // custar o microfone que a pessoa escolheu.
         playback_device: audio_de_mentira::aparelho()
             .or_else(|| preferencias(&app).and_then(|p| p.playback().map(str::to_owned))),
+        // **O relay da Cloudflare de quem liga** (desenho de alcance, §2): só é
+        // pedido se o direto não abrir. Um arquivo ilegível não impede de
+        // ligar: a ligação segue a escada de sempre.
+        relays: app
+            .try_state::<rede::RelayDoApp>()
+            .and_then(|estado| estado.relay(std::path::Path::new(&casa)).ok())
+            .map(rede::relays_da_ligacao),
     };
 
     // `connect` blocks on a QUIC handshake. Running it on the async runtime's
@@ -14113,6 +14120,7 @@ fn main() {
         "seele_app=info,seele_ffi=info,seele_core=info,\
          seele_video=info,seele_audio=info,seele_server=info,seele_proto=info,\
          seele_encontro=info,seele_lancador=info,seele_motor=info,seele_enlace=info,\
+         seele_repasse=info,seele_conta=info,\
          seele_sessao=info,seele_voz=info"
             .into()
     });

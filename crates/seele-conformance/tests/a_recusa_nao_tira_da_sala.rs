@@ -156,6 +156,7 @@ fn config(casa: &std::path::Path, endereco: SocketAddr, apelido: &str) -> Connec
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

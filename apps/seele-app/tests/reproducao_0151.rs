@@ -138,6 +138,7 @@ async fn bater(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     tokio::task::spawn_blocking(move || seele_ffi::Connection::connect(config).map(|(c, _)| c))
         .await

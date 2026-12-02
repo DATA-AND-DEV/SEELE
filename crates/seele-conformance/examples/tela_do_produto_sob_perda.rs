@@ -454,6 +454,7 @@ async fn entrar(
         audio: true,
         capture_device: Some(mentira::id(aparelho)),
         playback_device: Some(mentira::id(aparelho)),
+        relays: None,
     };
     let foco = seele_ffi::foco::FocoDeVoz::novo();
     let conexao = tokio::task::spawn_blocking(move || {

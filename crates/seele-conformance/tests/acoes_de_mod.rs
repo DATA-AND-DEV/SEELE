@@ -172,6 +172,7 @@ fn conectar(endereco: SocketAddr, home: &Path, apelido: &str, conjunto: &str) ->
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     })?;
     let ouve = Arc::new(Respostas::default());
     conexao.subscribe(Arc::clone(&ouve) as Arc<dyn EventListener>);

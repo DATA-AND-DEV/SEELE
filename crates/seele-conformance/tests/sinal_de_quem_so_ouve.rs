@@ -113,6 +113,7 @@ async fn pela_ffi(
         audio: true,
         capture_device: Some(mentira::id(aparelho)),
         playback_device: Some(mentira::id(aparelho)),
+        relays: None,
     };
     let (conexao, _) = tokio::task::spawn_blocking(move || {
         Connection::connect_com_foco(config, None, None, Some(FocoDeVoz::novo()), None)

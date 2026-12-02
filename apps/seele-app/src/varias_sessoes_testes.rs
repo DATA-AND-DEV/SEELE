@@ -120,6 +120,7 @@ async fn de_outra_maquina(alvo: SocketAddr, apelido: &str) -> (Arc<Connection>, 
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let conexao = tokio::time::timeout(
         PRAZO,
@@ -1484,6 +1485,7 @@ async fn quem_fala(alvo: SocketAddr) -> (Arc<Connection>, tempfile::TempDir) {
         audio: true,
         capture_device: Some(mentira::id("app-quem-fala")),
         playback_device: Some(mentira::id("app-quem-fala")),
+        relays: None,
     };
     let foco = seele_ffi::foco::FocoDeVoz::novo();
     let (conexao, _) = tokio::task::spawn_blocking(move || {

@@ -167,6 +167,7 @@ fn jogador(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     })?;
     let ouve = Arc::new(Relatorios::default());
     conexao.subscribe(Arc::clone(&ouve) as Arc<dyn EventListener>);

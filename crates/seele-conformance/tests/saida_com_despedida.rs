@@ -140,6 +140,7 @@ fn config(casa: &std::path::Path, endereco: SocketAddr) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

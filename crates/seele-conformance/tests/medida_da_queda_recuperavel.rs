@@ -173,6 +173,7 @@ fn config(endereco: SocketAddr, casa: &std::path::Path, aparelho: Option<&str>) 
         audio: aparelho.is_some(),
         capture_device: aparelho.map(mentira::id),
         playback_device: aparelho.map(mentira::id),
+        relays: None,
     }
 }
 
