@@ -60,9 +60,10 @@ pub const VERSAO_DO_ACEITE: u32 = 1;
 /// então o que importa da validade é só o tempo em que ela existe em memória.
 pub const VALIDADE_DA_CREDENCIAL_S: u64 = 12 * 60 * 60;
 
-/// Onde a API da Cloudflare Realtime atende: o TURN e o SFU
-/// ([`crate::nuvem::api::API_DO_SFU`]) moram na mesma raiz.
-const API_DA_CLOUDFLARE: &str = crate::nuvem::api::API_DO_SFU;
+/// Onde a API da Cloudflare Realtime atende. O TURN fica em `/v1/turn/…`, e o
+/// SFU em `/v1/apps/…` ([`crate::nuvem::api::API_DO_SFU`] é esta raiz com o
+/// `/v1`).
+const API_DA_CLOUDFLARE: &str = "https://rtc.live.cloudflare.com";
 
 /// Onde a API das contas da Cloudflare atende (a criação do app do SFU).
 const API_DAS_CONTAS: &str = "https://api.cloudflare.com/client/v4";
@@ -255,7 +256,7 @@ impl EmDisco {
 #[derive(Debug)]
 pub struct RelayCloudflare {
     caminho: PathBuf,
-    /// A raiz da API Realtime (o TURN e o SFU).
+    /// A raiz da API Realtime, sem o `/v1` (o TURN e o SFU).
     pub(crate) api: String,
     /// A raiz da API das contas (a criação do app do SFU).
     pub(crate) contas: String,

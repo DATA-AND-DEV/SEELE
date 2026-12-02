@@ -174,7 +174,12 @@ tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring
 # O servidor TURN e o NAT de mentira do `seele-enlace` (`teste::turn`), para
 # provar a volta pelo relay de ponta a ponta (`enlace/a_volta_pelo_relay.rs`).
 # Só em teste: a feature nunca chega ao produto.
-seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste", "sfu-de-teste"] }
+# O SFU de teste do `seele-enlace` (`teste::sfu`, feature `sfu-de-teste`): o
+# cliente do SFU da nuvem de quem hospeda falando com um SFU de verdade, com
+# membros `str0m` publicando e assinando (`tests/nuvem_pelo_sfu_de_teste.rs`).
+# O `str0m` é o mesmo do `seele-enlace`, na mesma versão fixa: nenhuma crate nova.
+str0m = { version = "=0.24.1", default-features = false }
 # O serviço de contas de verdade numa porta local, para o cliente da conta
 # (`tests/conta_no_aparelho.rs`) falar o contrato pelo HTTP de verdade. Só em
 # teste: o produto nunca o conhece (exceção nominal em `xtask/src/check_deps.rs`).

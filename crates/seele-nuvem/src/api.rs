@@ -11,16 +11,30 @@
 //! em <https://developers.cloudflare.com/realtime/sfu/https-api/> e no esquema
 //! `realtime-api-2024-05-21.yaml` que ela liga:
 //!
-//! - `POST /v1/apps/{app}/sessions/new` — `{"sessionDescription": {"type":
+//! A base é a raiz **com o `/v1`** ([`API_DO_SFU`]; o `SfuDeTeste` do
+//! `seele-enlace` dá a dele igual), e os caminhos vêm depois dela:
+//!
+//! - `POST {base}/apps/{app}/sessions/new` — `{"sessionDescription": {"type":
 //!   "offer", "sdp"}}` → 201 `{"sessionId", "sessionDescription"}`; sem corpo,
-//!   só o `sessionId` (é o [`ClienteDoSfu::testar`]);
-//! - `POST /v1/apps/{app}/sessions/{s}/tracks/new` — `tracks[]` todas `local`
-//!   (`mid`, `trackName`, com a oferta) ou todas `remote` (`sessionId`,
-//!   `trackName`) → `requiresImmediateRenegotiation`, `tracks[]` (com `mid`) e a
-//!   descrição (a resposta, ao publicar; uma oferta, ao assinar);
-//! - `PUT /v1/apps/{app}/sessions/{s}/renegotiate` — a resposta do membro;
-//! - `PUT /v1/apps/{app}/sessions/{s}/tracks/close` — `{"tracks": [{"mid"}],
+//!   só o `sessionId` (a sessão de quem ainda não tem o que oferecer, e o
+//!   [`ClienteDoSfu::testar`]);
+//! - `POST {base}/apps/{app}/sessions/{s}/tracks/new` — `tracks[]` todas
+//!   `local` (`mid`, `trackName`; com a oferta quando há mídia nova, sem ela
+//!   quando as faixas já foram negociadas na abertura) ou todas `remote`
+//!   (`sessionId`, `trackName`) → `requiresImmediateRenegotiation`, `tracks[]`
+//!   (com `mid`) e a descrição (a resposta, ao publicar com oferta; uma oferta,
+//!   ao assinar);
+//! - `PUT {base}/apps/{app}/sessions/{s}/renegotiate` — a resposta do membro;
+//! - `PUT {base}/apps/{app}/sessions/{s}/tracks/close` — `{"tracks": [{"mid"}],
 //!   "force": true}` (sem troca de SDP).
+//!
+//! # A descrição vazia
+//!
+//! O fio 15 leva as descrições como texto, e o `str0m` não faz uma oferta sem
+//! mudança. Por isso, em [`ClienteDoSfu::abrir_sessao`] e
+//! [`ClienteDoSfu::publicar`], **uma oferta vazia é «sem oferta»** (o pedido
+//! vai sem `sessionDescription`), e a resposta volta vazia quando a Cloudflare
+//! não mandou nenhuma.
 //!
 //! Um HTTP 200 pode trazer erro: `errorCode` no topo ou em cada faixa. Os dois
 //! viram [`ErroDoSfu::Recusado`].
@@ -44,8 +58,9 @@ use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use serde_json::json;
 
-/// Onde a API do SFU atende, no produto. Nos testes, a do SFU de teste.
-pub const API_DO_SFU: &str = "https://rtc.live.cloudflare.com";
+/// Onde a API do SFU atende, no produto, com o `/v1`. Nos testes, a
+/// `SfuDeTeste::url()` do `seele-enlace`, que termina igual.
+pub const API_DO_SFU: &str = "https://rtc.live.cloudflare.com/v1";
 
 /// O prazo de cada chamada, da conexão ao último byte da resposta.
 ///
@@ -188,7 +203,7 @@ fn mid_valido(mid: &str) -> bool {
 /// Barato de clonar (o `reqwest::Client` é um `Arc` por dentro).
 #[derive(Clone)]
 pub struct ClienteDoSfu {
-    /// A base sem `/` no fim e sem o `/v1`.
+    /// A base (com o `/v1`), sem `/` no fim.
     base: String,
     app_id: String,
     segredo: String,
@@ -211,8 +226,8 @@ impl std::fmt::Debug for ClienteDoSfu {
 }
 
 impl ClienteDoSfu {
-    /// O cliente de um app do SFU. `base` é a raiz da API ([`API_DO_SFU`] no
-    /// produto; a do SFU de teste nos testes), com ou sem o `/v1` no fim.
+    /// O cliente de um app do SFU. `base` é a raiz da API **com o `/v1`**
+    /// ([`API_DO_SFU`] no produto; a `SfuDeTeste::url()` nos testes).
     #[must_use]
     pub fn novo(base: Url, app_id: String, segredo: String) -> Self {
         let seguro = base.scheme() == "https"
@@ -225,8 +240,7 @@ impl ClienteDoSfu {
                             .parse::<std::net::IpAddr>()
                             .is_ok_and(|ip| ip.is_loopback())
                 }));
-        let texto = base.as_str().trim_end_matches('/');
-        let base = texto.strip_suffix("/v1").unwrap_or(texto).to_owned();
+        let base = base.as_str().trim_end_matches('/').to_owned();
         Self {
             base,
             app_id,
@@ -257,20 +271,24 @@ impl ClienteDoSfu {
     }
 
     /// Abre a sessão de um membro com a oferta dele, e devolve o ID da sessão e
-    /// a resposta da Cloudflare.
+    /// a resposta da Cloudflare. Com a oferta vazia, abre a sessão sem conexão
+    /// (quem só vai assinar) e a resposta volta vazia.
     ///
     /// # Errors
     ///
     /// O [`ErroDoSfu`] nomeado.
     pub async fn abrir_sessao(&self, oferta: &str) -> Result<(IdDeSessao, String), ErroDoSfu> {
-        let corpo = json!({ "sessionDescription": descricao("offer", oferta) });
-        let resposta = self
-            .chamar(Method::POST, "sessions/new", Some(corpo))
-            .await?;
+        let corpo = (!oferta.is_empty())
+            .then(|| json!({ "sessionDescription": descricao("offer", oferta) }));
+        let com_oferta = corpo.is_some();
+        let resposta = self.chamar(Method::POST, "sessions/new", corpo).await?;
         let id = resposta
             .session_id
             .and_then(IdDeSessao::novo)
             .ok_or(ErroDoSfu::RespostaEstranha)?;
+        if !com_oferta {
+            return Ok((id, String::new()));
+        }
         let sdp = resposta
             .session_description
             .filter(|d| d.tipo == "answer")
@@ -285,16 +303,13 @@ impl ClienteDoSfu {
     ///
     /// O [`ErroDoSfu`] nomeado.
     pub async fn testar(&self) -> Result<(), ErroDoSfu> {
-        let resposta = self.chamar(Method::POST, "sessions/new", None).await?;
-        resposta
-            .session_id
-            .and_then(IdDeSessao::novo)
-            .map(|_| ())
-            .ok_or(ErroDoSfu::RespostaEstranha)
+        self.abrir_sessao("").await.map(|_| ())
     }
 
     /// Publica as faixas locais de uma sessão: `faixas` são `(mid, nome)`, com
-    /// o nome de [`nome_de_faixa`]. Devolve a resposta à oferta.
+    /// o nome de [`nome_de_faixa`]. Devolve a resposta à oferta; com a oferta
+    /// vazia (as faixas já negociadas na abertura), só dá nome a elas e a
+    /// resposta volta vazia.
     ///
     /// # Errors
     ///
@@ -317,10 +332,14 @@ impl ClienteDoSfu {
             .iter()
             .map(|(mid, nome)| json!({ "location": "local", "mid": mid, "trackName": nome }))
             .collect();
-        let corpo = json!({
-            "sessionDescription": descricao("offer", oferta),
-            "tracks": tracks,
-        });
+        let corpo = if oferta.is_empty() {
+            json!({ "tracks": tracks })
+        } else {
+            json!({
+                "sessionDescription": descricao("offer", oferta),
+                "tracks": tracks,
+            })
+        };
         let resposta = self
             .chamar(
                 Method::POST,
@@ -328,6 +347,9 @@ impl ClienteDoSfu {
                 Some(corpo),
             )
             .await?;
+        if oferta.is_empty() {
+            return Ok(String::new());
+        }
         resposta
             .session_description
             .filter(|d| d.tipo == "answer")
@@ -426,7 +448,7 @@ impl ClienteDoSfu {
         .map(|_| ())
     }
 
-    /// Uma chamada: o caminho depois de `/v1/apps/{app}/`, o corpo JSON.
+    /// Uma chamada: o caminho depois de `{base}/apps/{app}/`, o corpo JSON.
     async fn chamar(
         &self,
         metodo: Method,
@@ -443,7 +465,7 @@ impl ClienteDoSfu {
             .http
             .as_ref()
             .ok_or_else(|| ErroDoSfu::SemConexao("o cliente HTTP não se construiu".to_owned()))?;
-        let url = format!("{}/v1/apps/{}/{caminho}", self.base, self.app_id);
+        let url = format!("{}/apps/{}/{caminho}", self.base, self.app_id);
         let mut pedido = http.request(metodo, url).header(
             reqwest::header::AUTHORIZATION,
             format!("Bearer {}", self.segredo),
@@ -564,9 +586,10 @@ mod testes {
     const OFERTA: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n";
     const RESPOSTA: &str = "v=0\r\no=- 9 9 IN IP4 127.0.0.1\r\ns=cf\r\n";
 
+    /// A base como a do produto e a do SFU de teste: termina em `/v1`.
     fn cliente(api: &ApiDeMentira) -> ClienteDoSfu {
         ClienteDoSfu::novo(
-            Url::parse(&api.url).unwrap(),
+            Url::parse(&format!("{}/v1", api.url)).unwrap(),
             APP.to_owned(),
             SEGREDO.to_owned(),
         )
@@ -909,8 +932,48 @@ mod testes {
         );
     }
 
+    #[test]
+    fn a_base_do_produto_e_a_da_cloudflare_com_v1() {
+        assert_eq!(API_DO_SFU, "https://rtc.live.cloudflare.com/v1");
+    }
+
     #[tokio::test]
-    async fn a_base_com_v1_no_fim_tambem_serve() {
+    async fn abrir_sem_oferta_abre_a_sessao_vazia() {
+        let corpo = serde_json::json!({ "sessionId": SESSAO });
+        let api = ApiDeMentira::sempre(201, &corpo.to_string()).await;
+        let (id, resposta) = cliente(&api).abrir_sessao("").await.unwrap();
+        assert_eq!((id.como_texto(), resposta.as_str()), (SESSAO, ""));
+        let pedido = &api.pedidos()[0];
+        assert_eq!(
+            pedido.linha,
+            format!("POST /v1/apps/{APP}/sessions/new HTTP/1.1")
+        );
+        assert!(pedido.corpo.is_empty(), "{}", pedido.corpo);
+    }
+
+    #[tokio::test]
+    async fn publicar_sem_oferta_so_da_nome_as_faixas_ja_negociadas() {
+        let nome = nome_de_faixa();
+        let corpo = serde_json::json!({
+            "requiresImmediateRenegotiation": false,
+            "tracks": [{ "trackName": nome, "mid": "0" }],
+        });
+        let api = ApiDeMentira::sempre(200, &corpo.to_string()).await;
+        let resposta = cliente(&api)
+            .publicar(&sessao(SESSAO), "", &[("0".to_owned(), nome.clone())])
+            .await
+            .unwrap();
+        assert_eq!(resposta, "");
+        assert_eq!(
+            api.pedidos()[0].json(),
+            serde_json::json!({
+                "tracks": [{ "location": "local", "mid": "0", "trackName": nome }],
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn uma_barra_no_fim_da_base_nao_muda_o_caminho() {
         let corpo = serde_json::json!({ "sessionId": SESSAO });
         let api = ApiDeMentira::sempre(201, &corpo.to_string()).await;
         let cliente = ClienteDoSfu::novo(

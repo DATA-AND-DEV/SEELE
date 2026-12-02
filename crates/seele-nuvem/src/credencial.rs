@@ -466,7 +466,10 @@ mod testes {
         escrever(&caminho, &do_app());
         let arquivo = ler(&caminho).unwrap();
         let cliente = arquivo
-            .cliente_do_sfu(Url::parse(&sfu.url).unwrap(), COMECO_DE_DEZEMBRO)
+            .cliente_do_sfu(
+                Url::parse(&format!("{}/v1", sfu.url)).unwrap(),
+                COMECO_DE_DEZEMBRO,
+            )
             .unwrap();
         cliente.testar().await.unwrap();
         let pedido = &sfu.pedidos()[0];
@@ -485,7 +488,10 @@ mod testes {
         };
         assert_eq!(
             sem_aceite
-                .cliente_do_sfu(Url::parse(&sfu.url).unwrap(), COMECO_DE_DEZEMBRO)
+                .cliente_do_sfu(
+                    Url::parse(&format!("{}/v1", sfu.url)).unwrap(),
+                    COMECO_DE_DEZEMBRO
+                )
                 .err(),
             Some(SemNuvem::SemAceite)
         );

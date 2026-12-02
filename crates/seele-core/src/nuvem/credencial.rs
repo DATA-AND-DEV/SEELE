@@ -289,7 +289,7 @@ impl RelayCloudflare {
         drop(estado);
         // A raiz já foi lida como URL ao abrir; uma que não se lê é um erro de
         // quem a escreveu, e vira «sem credencial» em vez de pânico.
-        let base = Url::parse(&self.api).map_err(|_| SemNuvem::SemCredencial)?;
+        let base = Url::parse(&format!("{}/v1", self.api)).map_err(|_| SemNuvem::SemCredencial)?;
         Ok(credencial.cliente(base))
     }
 }
