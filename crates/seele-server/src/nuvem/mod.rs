@@ -32,6 +32,7 @@ use seele_nuvem::uso::SemNuvem;
 use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{PersonId, ScreenId, SessionId, VoiceRoomId};
 use seele_proto::nuvem::MotivoDaNuvem;
+use seele_proto::screen::SCREEN_HEADER_LEN;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::server::Event;
@@ -82,6 +83,10 @@ enum Comando {
     AssistePelaNuvem {
         sessao: SessionId,
         dono: PersonId,
+        resposta: oneshot::Sender<bool>,
+    },
+    NaNuvem {
+        sessao: SessionId,
         resposta: oneshot::Sender<bool>,
     },
 }
@@ -172,6 +177,25 @@ impl Nuvem {
             dono,
             sim,
         });
+    }
+
+    /// `ClientMessage::TelaPorMidia` de quem transmite pela nuvem.
+    pub fn abertura(&self, sessao: SessionId, abertura: [u8; SCREEN_HEADER_LEN]) {
+        self.evento(Evento::Abertura { sessao, abertura });
+    }
+
+    /// Se esta conexão está na nuvem (o `TelaPorMidia` dela vai à nuvem). Com
+    /// o ator fora, `false`.
+    pub async fn na_nuvem(&self, sessao: SessionId) -> bool {
+        let (resposta, recebe) = oneshot::channel();
+        if self
+            .comandos
+            .send(Comando::NaNuvem { sessao, resposta })
+            .is_err()
+        {
+            return false;
+        }
+        recebe.await.unwrap_or(false)
     }
 
     /// Se esta conexão assiste uma transmissão de `dono` pela nuvem (e então
@@ -286,6 +310,9 @@ impl Ator {
             } => {
                 let _ = resposta.send(self.conducao.assiste_pela_nuvem(sessao, dono));
             }
+            Comando::NaNuvem { sessao, resposta } => {
+                let _ = resposta.send(self.conducao.na_nuvem(sessao));
+            }
         }
     }
 
@@ -351,12 +378,12 @@ async fn chamar(cliente: &ClienteDoSfu, chamada: Chamada) -> Result<Resposta, Er
 }
 
 /// O que a assinatura na sessão da sonda diz da faixa: passou, está pronta; a
-/// Cloudflare recusou a faixa (`not_found_track_error`, `empty_track_error`,
-/// que chegam como um erro da faixa), ainda não; o resto é a API falhando.
+/// Cloudflare recusou a faixa (`not_found_track_error`, `empty_track_error`),
+/// ainda não; o resto é a API falhando.
 fn sondada(assinatura: Result<(), ErroDoSfu>) -> Result<Resposta, ErroDoSfu> {
     match assinatura {
         Ok(()) => Ok(Resposta::Sondada { pronta: true }),
-        Err(ErroDoSfu::Recusado { .. } | ErroDoSfu::RespostaEstranha) => {
+        Err(ErroDoSfu::FaixaAindaNaoExiste | ErroDoSfu::FaixaSemPacotes) => {
             Ok(Resposta::Sondada { pronta: false })
         }
         Err(erro) => Err(erro),
@@ -488,9 +515,11 @@ mod testes {
     fn a_sonda_separa_a_faixa_sem_pacotes_da_api_fora() {
         assert_eq!(sondada(Ok(())), Ok(Resposta::Sondada { pronta: true }));
         assert_eq!(
-            sondada(Err(ErroDoSfu::Recusado {
-                codigo: "empty_track_error".into()
-            })),
+            sondada(Err(ErroDoSfu::FaixaSemPacotes)),
+            Ok(Resposta::Sondada { pronta: false })
+        );
+        assert_eq!(
+            sondada(Err(ErroDoSfu::FaixaAindaNaoExiste)),
             Ok(Resposta::Sondada { pronta: false })
         );
         assert_eq!(

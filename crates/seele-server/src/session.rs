@@ -4878,6 +4878,17 @@ async fn run_session(
                     }
 
                     ClientMessage::TelaPorMidia { abertura } => {
+                        // **Quem transmite pela nuvem** (ADR 0075): a abertura
+                        // é da nuvem, que a leva a quem assina a tela, e a
+                        // entrada RTP até quem hospeda não abre. Vale sem
+                        // `MidiaLigada`: a página não tem mídia com quem
+                        // hospeda e transmite pela nuvem do mesmo jeito.
+                        if let Some(nuvem) = &server.nuvem {
+                            if nuvem.na_nuvem(session.id).await {
+                                nuvem.abertura(session.id, abertura);
+                                continue;
+                            }
+                        }
                         // Só quem ligou a mídia (`MidiaLigada`) chega aqui com
                         // ela. De um par que não ligou, a transmissão não tem
                         // por onde subir: fica no registro.
