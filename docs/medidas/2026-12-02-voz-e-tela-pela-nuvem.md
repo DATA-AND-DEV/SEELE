@@ -8,6 +8,16 @@
 
 **Rodada 2 (N1b, no fim deste documento):** nenhuma das quatro correções do plano passa. Passa o pedido de chave pelo canal de controle junto com um ritmo de saída em quem transmite, e é isso que a N6 deve implementar. A causa das travadas é a janela de NACK do `str0m` (100 números de sequência), menor que a rajada de uma chave sem ritmo.
 
+**Onda 3 — com o produto (no fim deste documento):**
+- **(1)** A página no WebKit decodifica a tela do app em OpenH264 com CABAC (`avc1.640c1f`), sem trocar o perfil.
+- **(3)** O `not_found_track_error` não prende a sessão, se a oferta da recusa for respondida antes de qualquer outra chamada.
+- **(4)** A pausa da voz do WebKit ao assinar uma tela vai até 1063 ms.
+- **(2)** Com o produto, a 3% aleatória a nuvem empata com o caminho de hoje (1 travada de 0,2 s contra 0), e em rajadas não passa (11 travadas contra 3). A nuvem manda 2,6× menos banda.
+- **Defeitos achados:**
+  - a tela do VideoToolbox não se decifra na página (N12);
+  - a abertura de uma tela que começa cedo demais se perde;
+  - a colisão de ofertas da página falha na Cloudflare (N11).
+
 ## Conclusão
 
 1. **A cifra passa pela Cloudflare** depois de um ajuste no `bytes_em_claro` da N3 (abaixo, «Para a N3»). Passa no `str0m` (0 quadro indecifrável) e no Chromium e no WebKit (~28–29 quadros/s, 0 falha de decifração, 0 travada sem perda). A voz Opus, cifrada inteira, passa em todos os casos.
@@ -430,3 +440,241 @@ set -a; . ~/.seele-prova-nuvem.env; set +a   # só no comando; saída filtrada
 cargo run -p seele-enlace --example prova_da_nuvem -- --conferir-abertura
 # sem as variáveis, roda contra o SFU de teste fiel
 ```
+
+---
+
+# Onda 3 — com o produto
+
+**Data:** 2026-12-02 · **Ramo:** `feat/nv-medida-final` (com a onda 2 inteira: N5 a N10) · **Plano:** onda 3, medida final · **Ferramentas:** `crates/seele-conformance/examples/nuvem_real.rs` (`medir`, `assinatura`, `transmitir`), `apps/seele-app/bancada/app-para-a-pagina-pela-nuvem.cjs` e `apps/seele-app/bancada/nuvem-na-pagina.cjs --nuvem-da-cloudflare` · **Roteiro do dono:** `docs/medidas/2026-12-02-roteiro-nuvem-entre-duas-casas.md`
+
+**O que responde:** as perguntas que a onda 2 deixou para a Cloudflare real.
+
+1. Uma página no WebKit decodifica a tela do app (OpenH264 com CABAC, `profile_idc` 100 no SPS, negociado `42e01f`)?
+2. A medida da rodada 2, agora **com o produto**: o `Daemon` com `--nuvem`, o `Enlace` e a `seele_enlace::nuvem`, com o ritmo e a estimativa de verdade do `str0m`. É a perda aleatória ainda pior pelas rajadas?
+3. Uma assinatura com `not_found_track_error` prende a sessão?
+4. Quanto a voz do WebKit fica calada quando a página aplica a renegociação que assina uma tela?
+
+A credencial do dono foi lida só dentro de cada comando. O arquivo da nuvem que o servidor precisa ficou num disco de RAM, apagado na saída. A saída passou por um filtro que troca o App ID e o segredo por marcadores. Nada foi gravado, impresso ou commitado: conferido com `grep -F` pelos valores antes de cada commit.
+
+## Conclusão
+
+1. **(1) Decodifica.** O WebKit e o Chromium montam o decodificador com `avc1.640c1f`, o perfil High que o SPS do OpenH264 declara, e decodificam todos os quadros. **Não é preciso trocar o perfil por causa do WebKit.** Falta o Safari de verdade, num iPhone, que é o que o roteiro do dono responde.
+2. **Dois defeitos do produto apareceram no cruzado**, e nenhum é do perfil:
+   - **A tela do VideoToolbox não chega à página.** A chave do codificador do sistema do macOS traz um SEI antes da IDR, e o worker da página falha ao decifrar **toda** chave. Sem chave, nada decodifica, nos dois navegadores. É a N12.
+   - **A tela que começa cedo demais não abre.** Se o app transmite logo que a nuvem liga, o servidor joga fora a abertura da tela, e quem assina nunca recebe o `TelaPorMidia`.
+3. **(2) Com o produto, a perda aleatória de 3% passa quase empatada, e a perda em rajadas não passa.**
+   - Aleatória, em 100 s: 1 travada de 0,2 s pela nuvem, contra nenhuma hoje.
+   - Rajadas (Gilbert, média de 3%, ruim por 20 ms em média), em 100 s: 11 travadas e 4,8 s parados pela nuvem, contra 3 e 2,0 s hoje.
+   - O atraso a mais fica bem abaixo do teto: a mediana do quadro **cai** 6 a 7 ms, e a voz sobe +16 ms.
+   - Um segundo lote em rajadas caiu numa hora em que o caminho real até a Cloudflare travava sozinho (21 travadas em 60 s **sem** perda injetada). Ele não conta para o critério, mas mostrou que a queda e a volta ao caminho de hoje funcionam: a nuvem caiu 6 vezes, e a chamada seguiu pelo caminho de hoje.
+4. **A nuvem manda 2,6× menos banda que o caminho de hoje.**
+   - Pela Cloudflare, o teto que o produto dá ao codificador para em ~0,72 Mbit/s, ou seja, a estimativa do `str0m` fica perto de 0,85 Mbit/s. No caminho de hoje, o teto chega a ~1,95 Mbit/s com perda e a ~3,2 Mbit/s sem.
+   - Acontece também sem perda, então não é a perda que segura.
+   - O critério da banda («no máximo 20% acima») passa com folga, mas a imagem pela nuvem sai com menos bits. As travadas não são de cargas iguais.
+5. **(3) Não prende, se a oferta da recusa for respondida antes de qualquer outra chamada.**
+   - A recusa vem com HTTP 200 e uma oferta para renegociar.
+   - Respondida, a sessão segue: a assinatura seguinte passa.
+   - Chamar `tracks/new` antes de responder dá 406. Depois disso, a Cloudflare marca a sessão como desconectada (410), sem o `str0m` perceber.
+6. **(4) O maior silêncio da voz do WebKit**, em 10 rodadas, foi de **412 a 1063 ms**, abaixo do limiar de queda de 1500 ms. Nenhuma queda.
+7. **A colisão de ofertas da página falha na Cloudflare real**, no Chromium e no WebKit: o rollback do par educado esbarra no mapa de extensões que a Cloudflare reusa no mid 1. Vai para a N11, que tira a colisão do protocolo. Sem colisão forçada, a bancada da página passa nos dois motores.
+8. **Cada assinatura de uma faixa recém-publicada leva ~8 s na Cloudflare.** Em cada rodada pela nuvem, um `tracks/new` levou de 7,7 a 8,4 s, a mesma espera do `empty_track_error` medida em (3). Isso entra no tempo de abrir uma tela pela nuvem.
+
+## (1) O cruzado: o app transmite, a página assiste
+
+**A bancada** (`app-para-a-pagina-pela-nuvem.cjs`):
+- sobe o servidor da bancada na Cloudflare real (`--local --nuvem-da-cloudflare`);
+- põe Beto na página, no WebKit (e no Chromium), dentro de uma sala;
+- sobe o **app**: o `nuvem_real transmitir`, uma pessoa pelo `Enlace` do produto, que transmite pela câmera de fora um padrão em movimento (1280×720, 30 quadros/s), codificado pelo codificador do produto e seguindo o `Banda` dele.
+
+O `VideoDecoder` da página é embrulhado antes de ela carregar e conta:
+- o `codec` que o palco tirou do SPS;
+- os quadros que saíram;
+- os erros.
+
+A transmissão começa 5 s depois de a nuvem ligar (ver o defeito da abertura abaixo).
+
+| motor | codificador | SPS (`profile_idc`, restrições, nível) | `codec` montado | quadros decodificados | erros | falhas de decifração | palco | pedido de chave → chave |
+|---|---|---|---|---|---|---|---|---|
+| WebKit | OpenH264 (CABAC) | 100, `0x0C`, 31 | `avc1.640c1f` | 548/548 | 0 | 0 | desenhando, 1280×720 | 202, 1010, 1008 ms |
+| WebKit | OpenH264 (CABAC) | 100, `0x0C`, 31 | `avc1.640c1f` | 542/542 | 0 | 0 | desenhando, 1280×720 | 203, 1010, 1010 ms |
+| Chromium | OpenH264 (CABAC) | 100, `0x0C`, 31 | `avc1.640c1f` | 553/553 | 0 | 0 | desenhando, 1280×720 | 204, 1210, 1009 ms |
+| WebKit | VideoToolbox | 100, `0x00`, 31 | — | 0 | 0 | 24 (todas as chaves) | sem imagem | nenhuma chegou |
+| Chromium | VideoToolbox | 100, `0x00`, 31 | — | 0 | 0 | 22 e 25 (todas as chaves) | sem imagem | nenhuma chegou |
+
+- **O perfil passa.** A faixa da nuvem é negociada como `42e01f`, mas o decodificador da página se monta pelo SPS (`armarPeloSps`), e não pela negociação. Os dois motores aceitam o High com CABAC. O WebKit do Playwright usa o mesmo WebCodecs do Safari, mas não é o Safari de um iPhone: o decodificador de hardware de cada aparelho é o que o roteiro responde.
+- **O VideoToolbox não passa, e não é o perfil.**
+  - A chave dele chega como `SPS, PPS, SEI (6), IDR`, e o OpenH264 manda sem o SEI.
+  - Os quadros delta se decifram; só as chaves falham, cerca de uma falha por chave mandada (22 a 25 falhas para 29 a 31 chaves por rodada; parte das chaves sai antes da assinatura).
+  - Sem chave, o palco nunca se monta: 0 configurações, 0 erros, a página só não mostra nada.
+  - A suspeita: o desempacotador do navegador mexe no claro antes do SEI (o mesmo tipo de achado da N3, em «Para a N3»).
+  - É a N12 (t7m, `feat/nv-sei`), que recebeu a bancada no commit `d54cd2b5`.
+  - Enquanto ela não entra, **um app no macOS que transmite pela nuvem não aparece em nenhuma página**: o VideoToolbox é o codificador padrão lá.
+- **A abertura que chega cedo demais se perde.**
+  - Com a transmissão começando no `Aviso::PelaNuvem(true)`, o servidor recebe o `TelaPorMidia` com o membro ainda sem sessão no SFU. A condução descarta a abertura (`m.ativo()` falso em `conducao.rs`).
+  - A página assina a faixa, decifra os quadros (709 numa rodada) e não abre a tela: nenhum `TelaPorMidia`, nenhum `ScreenOpened`.
+  - Com 5 s de espera, abre sempre. A correção é do servidor: guardar a abertura e mandá-la quando o membro ligar.
+- **O pedido de chave pelo controle chega:** a primeira chave pedida vem em ~200 ms. As seguintes vêm em ~1 s, que é o intervalo mínimo entre chaves de quem transmite.
+
+## (2) A medida com o produto
+
+**O banco** (`nuvem_real medir`):
+- **O produto não muda nada.** Cada rodada sobe um `Daemon` novo e conecta Ana (dona do servidor, transmite e fala) e Beto (assiste e ouve) pelo `seele_core::enlace::Enlace`. A nuvem é a do produto (`ConfigDaNuvem`, `seele_enlace::nuvem`).
+- **A perda entra só por fora:**
+  - no enlace de cada um com quem hospeda, por um repasse UDP com perda;
+  - na Cloudflare, por um intermediário local da API que troca os candidatos da Cloudflare, nas descrições de sessão, pelos de um repasse local com perda até ela.
+  - Os dois sentidos perdem.
+- **A carga** é um codificador de mentira pela câmera de fora: segue o `Banda` do produto (85% dele), com chave de 6× o delta e chave quando pedida. Isso é diferente da rodada 2, que tinha 120 KiB de chave fixa.
+- **A voz** sai a cada 20 ms pelo `MediaHeader`.
+- **A rodada:** quem assiste assiste 1,5 s depois de a transmissão começar, espera a primeira chave, aquece 3 s, liga a perda e mede por 20 s.
+- **As métricas**, com o mesmo decodificador de mentira e a mesma travada da rodada 2 (mais de 200 ms sem quadro exibível):
+  - a banda é o fluxo que mais sobe de quem transmite e o que mais desce a quem assiste;
+  - o teto é o que o `Banda` do produto disse ao codificador.
+- **Os dois caminhos** se alternam rodada a rodada, com as mesmas sementes de perda.
+- **«Hoje» passa por quem hospeda** neste computador (RTT de ~0). A nuvem passa pela borda real da Cloudflare (a voz mostra ~16 ms a mais). Como na rodada 2, isso favorece o caminho de hoje.
+
+### As medidas
+
+5 rodadas de 20 s por linha, perda de 3% nos enlaces de fora.
+
+**Lote 1** (semente 20261203), a rede real até a Cloudflare limpa (o ensaio sem perda, logo antes, deu 0 travada nos dois caminhos):
+
+| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | recusados | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | 3,0% aleatória | 5 | 3015/3016 | 30,7 | 75,4 | 0 | 0 | 6,0% | 0,5 | 1,2 | 0 | 0 | 0 | 1946 | 1915 | 1984 | 3,00% | 0 |
+| nuvem (Cloudflare) | 3,0% aleatória | 5 | 3015/3016 | 24,1 | 98,7 | 1 | 200 | 6,7% | 16,0 | 21,5 | 0 | 0 | 0 | 743 | 712 | 714 | 3,05% | 0 |
+| hoje (anfitrião) | 3,0% rajadas (20 ms) | 5 | 2963/2963 | 30,3 | 77,4 | 3 | 2013 | 5,4% | 0,5 | 1,1 | 2 | 2 | 0 | 1977 | 1936 | 1934 | 2,77% | 0 |
+| nuvem (Cloudflare) | 3,0% rajadas (20 ms) | 5 | 2901/2904 | 23,3 | 102,0 | 11 | 4756 | 6,0% | 16,2 | 22,4 | 9 | 9 | 0 | 731 | 723 | 719 | 3,09% | 0 |
+
+Rodadas com travada: aleatória, hoje 0 de 5 e nuvem 1 de 5; rajadas, hoje 3 de 5 e nuvem 5 de 5. Nenhuma queda da nuvem.
+
+**Lote 2** (semente 20261303, só rajadas), ~15 minutos depois:
+
+| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | recusados | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | 3,0% rajadas (20 ms) | 5 | 2973/2974 | 39,7 | 90,3 | 4 | 1965 | 6,1% | 0,4 | 1,0 | 2 | 2 | 0 | 2650 | 2585 | 3002 | 3,07% | 0 |
+| nuvem (Cloudflare) | 3,0% rajadas (20 ms) | 5 | 2574/2581 | 36,0 | 328,1 | 43 | 25326 | 9,0% | 16,5 | 241,5 | 12 | 12 | 0 | 1011 | 961 | 728 | 3,12% | 6 |
+
+**O controle sem perda, logo depois do lote 2** (só a nuvem; 3 rodadas e mais 2):
+
+| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | recusados | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| nuvem (Cloudflare) | 0% | 3 | 1716/1718 | 35,0 | 581,9 | 21 | 12085 | 0,9% | 20,9 | 262,8 | 7 | 7 | 0 | 719 | 752 | 704 | 0,00% | 0 |
+| nuvem (Cloudflare) | 0% | 2 | 1088/1122 | 35,2 | 814,7 | 14 | 7196 | 1,2% | 26,6 | 757,9 | 4 | 4 | 0 | 714 | 727 | 715 | 0,00% | 0 |
+
+- **O lote 2 mede a internet, e não o produto.** Sem nenhuma perda injetada, a nuvem travou 21 vezes em 60 s, e mais 14 em 40 s no segundo controle, com a voz p95 de 263 e 758 ms (e mediana de 142 ms numa rodada). No ensaio de antes do lote 1, sem perda, foram 0 travadas. O caminho de hoje roda neste computador e não passa pela internet, por isso não sentiu.
+- A carga da máquina estava baixa (2,4), a rede é cabeada, o ping a 1.1.1.1 ficou em 18 ms sem perda, e nenhum processo local explica. **A piora estava no caminho até a borda da Cloudflare**, fora desta máquina.
+- **O produto se defendeu:** a nuvem caiu 6 vezes, nas rodadas 2, 3 e 4, as duas pessoas cada vez. Nas rodadas 2 e 3 a chamada voltou ao caminho de hoje e terminou por ele: a voz a 0,4 ms, e 1,9 Mbit/s na 3. A queda e a volta funcionam com o `Daemon` de verdade.
+
+### Contra o critério da rodada 2
+
+O critério: travar no máximo o que trava o caminho de hoje, sem passar de +100 ms na tela e +50 ms na voz, e sem a banda passar de 20% acima.
+
+Pelo lote 1, o único com a rede real limpa:
+
+| perda | travadas (nuvem → hoje) | parado (nuvem → hoje) | quadro a mais (mediana; p95) | voz a mais | banda de quem transmite contra hoje | passa? |
+|---|---|---|---|---|---|---|
+| 3% aleatória | 1 → 0 | 0,2 → 0 s | −6,6 ms; +23,3 ms | +15,5 ms | −62% | **não, na letra**: uma travada de 200 ms, a menor que conta, em 100 s |
+| 3% em rajadas | 11 → 3 | 4,8 → 2,0 s | −7,0 ms; +24,6 ms | +15,7 ms | −63% | **não** |
+
+- **A perda aleatória empata dentro do ruído.** Uma travada de 200 ms em 100 s é menos do que a rodada 2 aceitou como passando (controle + ritmo, 2,0 travadas e 2,1 s por 100 s). Mas a carga aqui é outra: ~0,7 Mbit/s pela nuvem, contra 5,4 Mbit/s fixos na rodada 2, e uma chave pequena quebra menos.
+- **As rajadas não passam.** Pela nuvem, as 5 rodadas travaram, e houve 9 chaves pedidas, contra 2 hoje.
+  - A suspeita, não medida: numa rajada de ~20 ms se perde uma sequência inteira de pacotes. O NACK pela nuvem leva a ida e volta até a borda (a voz, que faz as duas pernas, mostra +16 ms; a ida e volta de uma perna é parecida), e o do caminho de hoje, neste banco, quase nada.
+  - Entre duas casas, o caminho de hoje também cruza a internet, e essa vantagem dele diminui. Este banco não mede isso.
+- **O atraso fica longe do teto** (+100 ms na tela, +50 ms na voz). A mediana do quadro pela nuvem é **menor** que a de hoje porque os quadros são menores: menos banda, menos tempo no ritmo.
+- **A banda fica 62% abaixo**, e não 20% acima, o que passa no critério. Mas é a estimativa baixa pela nuvem (abaixo), e não economia.
+- **Com que confiança:** um lote limpo, 5 rodadas por linha. A rodada 2 precisou de dois lotes para separar 2 de 3 travadas. Aqui, 11 contra 3 nas rajadas separa; 1 contra 0 na aleatória, não. O segundo lote, que confirmaria, caiu numa hora em que a internet até a Cloudflare travava sozinha.
+
+### Por que a banda é menor pela nuvem
+
+- O `Banda` que o produto dá ao codificador é 85% da estimativa do `str0m` (`para_a_medida_do_teto`, em `enlace.rs`). A estimativa parte de 300 kbit/s (`ESTIMATIVA_INICIAL_BPS`).
+- **Pela Cloudflare, o teto para em 714 a 720 kbps** na mediana de cada lote, e também sem perda (720 kbps no ensaio de 10 s). A estimativa fica perto de 850 kbit/s.
+- **No caminho de hoje, o teto chega a ~3,2 Mbit/s sem perda** e a ~1,95 Mbit/s com perda, na mesma janela de tempo.
+- A estimativa sobe, então a Cloudflare devolve o TWCC. **A causa da parada não foi investigada.** Candidatas:
+  - o atraso e o jitter reais até a borda, que o controle por atraso do GCC lê como fila;
+  - ou o TWCC da Cloudflare medir só a perna de subida.
+- **O efeito:** pela nuvem, a imagem sai com 2,6× menos bits que pelo caminho de hoje, num enlace que aguenta mais (a rodada 2 mandou 5,4 Mbit/s fixos à Cloudflare sem perda além da injetada).
+- É um requisito novo, fora desta medida: subir a estimativa pela nuvem, ou semeá-la (`SemearEstimativa`) com a do enlace com quem hospeda.
+
+### O tempo de abrir
+
+- Nas chamadas à API de cada rodada pela nuvem, um `tracks/new` levou de **7,7 a 8,4 s**. Os outros levaram de 0,2 a 0,6 s, e `sessions/new`, `renegotiate` e `tracks/close` levaram de 0,2 a 0,4 s.
+- É a mesma espera que a Cloudflare faz numa assinatura de faixa que ainda não recebeu mídia (o `empty_track_error`, 8,3 a 9,2 s em (3)), só que aqui a mídia chega antes do prazo e a resposta é 200.
+- Quem pede essa assinatura espera até ela voltar, e por isso a tela ou a voz de quem acabou de publicar demora ~8 s para chegar a quem assina.
+
+## (3) A assinatura com `not_found_track_error`
+
+`nuvem_real assinatura`, pela API crua (`reqwest` com o segredo do app) e pela conexão do produto (`seele_enlace::nuvem`), lendo a conexão o tempo todo numa tarefa.
+
+| cenário | o que a Cloudflare responde | a sessão segue? |
+|---|---|---|
+| assinar uma faixa que não existe | HTTP 200, `errorCode: not_found_track_error`, `requiresImmediateRenegotiation: true` e uma oferta (BUNDLE com o canal de dados e um `m=audio` mid 0 `inactive`), em 0,8 a 1,6 s | — |
+| responder essa oferta (`renegotiate`) logo, ou 3 s depois, e assinar uma faixa que existe | `renegotiate` 200; a assinatura seguinte, 200 | **sim**: 100 de 100 quadros chegaram |
+| assinar de novo (`tracks/new`) **sem** responder a oferta | 406 `invalid_session_description` | **não**: a partir daí, 410 em `GET` da sessão, `renegotiate` e `tracks/new`. O `str0m` não percebe: a conexão segue «ligada» |
+| assinar uma faixa publicada que ainda não mandou mídia | HTTP 200, `empty_track_error`, com oferta, em 8,3 a 9,2 s | sim, do mesmo jeito: respondida a oferta, segue |
+| a colisão no `str0m` (assinatura chega com uma oferta local pendente; `responder_desfazendo` e publicar de novo) | aceita | sim: a voz volta |
+
+**A resposta:** `not_found_track_error` não prende a sessão, **desde que a oferta que vem com a recusa seja respondida antes de qualquer outra chamada**. A condução do servidor tem de tratar a recusa como uma assinatura normal: mandar a oferta ao membro, esperar a resposta e só então seguir.
+
+O mesmo vale para o `empty_track_error`, que além disso leva ~9 s, e por isso quem assina não deve assinar uma faixa antes de ela ter mídia.
+
+## (4) A pausa da voz do WebKit ao assinar uma tela
+
+`nuvem-na-pagina.cjs --nuvem-da-cloudflare --colisao nenhuma`, no WebKit, 10 vezes seguidas. O número é o maior silêncio que o worker de entrada de Ana mediu na voz que vem do WebKit (Beto), quando a página do WebKit aplica a renegociação que assina a tela (caso 3) e, somando, a do caso 4.
+
+| rodada | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| maior silêncio no caso 3 (ms) | 412 | 655 | 644 | 1047 | 655 | 1039 | 666 | 1063 | 663 | 1055 |
+
+- 10 de 10 verdes, nenhuma queda da nuvem. Com o caso 4 somado, o máximo continua 1063 ms.
+- O limiar de queda com uma voz só é 1500 ms, e com duas ou mais, 800 ms.
+- **Numa sala com três ou mais**, os silêncios acima de 800 ms (4 das 10 rodadas) **passariam do limiar de duas vozes**. A conta do servidor só derruba todos com dois membros distintos em 5 s e metade da sala, mas uma página no WebKit sozinha pode ver a sua nuvem cair.
+- No Chromium, a mesma pausa foi de 42 e 50 ms.
+- Os pedidos de chave viraram chave em 152 a 174 ms.
+- Nenhuma colisão natural em 12 rodadas da bancada.
+
+## A colisão de ofertas na Cloudflare real
+
+- Com a colisão forçada (o padrão da bancada, sem `--colisao nenhuma`), o rollback do par educado da página falha no Chromium e no WebKit:
+
+  ```text
+  RTP extension ID reassignment not supported (collision on active MID 1, id=1, old_uri=ssrc-audio-level, new_uri=transport-wide-cc)
+  ```
+
+- A Cloudflare reusa o mid 1 com outro mapa de extensões, e o navegador não aceita a troca numa faixa ativa.
+- No `str0m`, a mesma colisão funciona (item (3) acima).
+- A correção vai para a N11 (t7g, `feat/nv-a-vez`): quem hospeda passa a dar a vez (`NuvemQueroPublicar`/`NuvemSuaVez`), e a colisão sai do protocolo. A opção `--nuvem-da-cloudflare` da bancada, para ela, está no commit `b3d910f2`.
+
+## Como rodar
+
+```text
+# a credencial só dentro do comando; o arquivo da nuvem num disco de RAM; a saída filtrada
+set -a; . ~/.seele-prova-nuvem.env; set +a
+export SEELE_PASTA_DA_CREDENCIAL=<pasta num disco de RAM>
+cargo build -p seele-conformance --example nuvem_real
+cargo build -p seele-server --example servidor_da_bancada
+
+# (2)
+target/debug/examples/nuvem_real medir --perdas aleatoria,rajadas --perda 0.03 --rajada-ms 20 \
+    --rodadas 5 --segundos 20 [--semente 20261203] [--json <arquivo>]
+# (3)
+target/debug/examples/nuvem_real assinatura
+# (1): o app sozinho, ou pela bancada
+target/debug/examples/nuvem_real transmitir <endereço> <impressão> --codificador openh264|sistema --segundos 60 --espera-ms 5000
+ESPERA_MS=5000 node apps/seele-app/bancada/app-para-a-pagina-pela-nuvem.cjs \
+    target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm \
+    target/debug/examples/servidor_da_bancada target/debug/examples/nuvem_real webkit openh264 --json <arquivo>
+# (4)
+node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm \
+    target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada webkit \
+    --nuvem-da-cloudflare --colisao nenhuma --json <arquivo>
+```
+
+Nenhuma das três ferramentas roda no CI. A `app-para-a-pagina-pela-nuvem.cjs` está no `SEM_LUGAR` do guarda das bancadas, porque precisa da credencial do dono. O `nuvem_real` é um exemplo, que o CI compila (clippy com `--all-targets`) e nenhum teste roda.
+
+## O que ficou de fora
+
+- **O Safari de verdade** e um celular: o roteiro do dono.
+- **A tela do Media Foundation** (o codificador da placa no Windows) pela nuvem: só o OpenH264 e o VideoToolbox foram medidos.
+- **A causa da estimativa baixa pela nuvem** (acima).
+- **A perda de subida pela nuvem sem `UplinkLoss`** (pendência do ADR 0075): a medida perde nos dois sentidos, e quem transmite não recebe a perda medida pela Cloudflare. Não foi separada.
+- **Mais de duas pessoas** na medida com o produto.
