@@ -12429,7 +12429,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     const CAMINHO: &[(&str, &str)] = &[
         (
             "tela-boot.js",
-            "async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = null) {",
+            "async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = null, pelaJanela = null) {",
         ),
         // O link colado (parte 7): o caminho pela recusa por versão o leva
         // ao `abrir_versao` da outra versão, e a nenhum outro lugar.
@@ -12800,11 +12800,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     //    apelido tomado, `conectar` anexa sozinho: ver a parte 6). A credencial é
     //    o terceiro argumento; o quarto é o link colado (parte 7, da F6), e o quinto
     //    a ligação (tarefa 28 da F7), que leva só o nome de quem é chamado, e uma chamada com `undefined` ou `null`
-    //    escrito no terceiro não leva credencial nenhuma.
+    //    escrito no terceiro não leva credencial nenhuma. O sexto, na de `camada-servidores.js`, são os
+    //    ganchos do modal do `+` (desenho de 01/12), que não veem a credencial.
     const LEVAM: &[(&str, &str)] = &[
         (
             "camada-servidores.js",
-            "alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null",
+            "alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null, pelaJanela",
         ),
         (
             "tela-boot.js",
@@ -22244,12 +22245,21 @@ fn o_dialogo_de_servidores_manda_todo_texto_ao_ler_entrada() {
         !servidores.contains("startsWith(\"seele://\")"),
         "o diálogo de servidores voltou a decidir sozinho o que é convite"
     );
-    let Some(envio) = servidores
-        .split("$(\"servidores-forma\").addEventListener(\"submit\"")
-        .nth(1)
-    else {
-        panic!("o diálogo de servidores não tem mais o envio do campo");
-    };
+    // Os dois campos que aceitam um texto colado — o deste diálogo e o do `+`
+    // da trilha (desenho de 01/12) — leem pelo mesmo `lerOQueFoiColado`.
+    for forma in ["servidores-forma", "entrar-mais-forma"] {
+        let Some(envio) = servidores
+            .split(&format!("$(\"{forma}\").addEventListener(\"submit\""))
+            .nth(1)
+        else {
+            panic!("`#{forma}` não tem mais o envio do campo");
+        };
+        assert!(
+            envio.contains("await lerOQueFoiColado(escrito)"),
+            "o envio de `#{forma}` não lê o texto pelo `lerOQueFoiColado`"
+        );
+    }
+    let envio = body_of(&servidores, "async function lerOQueFoiColado");
     assert!(
         envio.contains("invoke(\"ler_entrada\", { texto: escrito })"),
         "o envio do campo não manda o texto ao `ler_entrada`"

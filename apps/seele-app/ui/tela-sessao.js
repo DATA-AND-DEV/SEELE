@@ -7160,9 +7160,11 @@ $("trilha-outros").addEventListener("click", (evento) => {
 });
 
 $("trilha-adicionar").addEventListener("click", () => {
-  // O `+` também soma: leva à entrada sem sair de nenhuma (E3 da 0.17).
+  // O `+` também soma (E3 da 0.17), e desde o desenho de 01/12 sem sair da
+  // tela: abre o modal de colar o link por cima da sessão
+  // (`abrirEntrarEmMaisUm`, em `camada-servidores.js`).
   if (typeof variasSessoes === "function" && variasSessoes()) {
-    abrirMaisUmaSessao(null);
+    abrirEntrarEmMaisUm($("trilha-adicionar"));
     return;
   }
   pedirAEntrada();

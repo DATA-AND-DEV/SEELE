@@ -4868,6 +4868,35 @@
 </div>
 
 <!--
+  **O `+` da trilha: mais um servidor, por cima da sessão** (desenho de 01/12,
+  «O + abre um modal»; `camada-servidores.js`). O `+` levava à tela inicial, e
+  «clicar em mais e voltar para a tela inicial é desconfortável»: aqui se cola
+  o link e se fica onde se estava. Entrar é o mesmo caminho da tela inicial
+  (`irParaOServidor`); a recusa aparece aqui, com as mesmas frases. Os textos
+  vêm de `FRASES_DE_ENTRAR_EM_MAIS_UM`, em `frases.js`.
+-->
+<div id="entrar-mais" class="camada-nomear" role="dialog" aria-modal="true"
+     aria-labelledby="entrar-mais-titulo" aria-describedby="entrar-mais-rotulo" tabindex="-1" hidden>
+  <div class="nomear-caixa entrar-mais-caixa">
+    <div class="nomear-cabeca">
+      <h2 id="entrar-mais-titulo" class="nomear-titulo"></h2>
+    </div>
+    <form id="entrar-mais-forma" class="nomear-corpo" autocomplete="off">
+      <label id="entrar-mais-rotulo" class="nota" for="entrar-mais-campo"></label>
+      <input id="entrar-mais-campo" name="link" spellcheck="false" autocomplete="off">
+      <p id="entrar-mais-erro" class="nomear-erro" role="alert" hidden></p>
+      <!-- A oferta do TESTAR A CONEXÃO, quando a recusa é de rede (`oferecerOTesteDeConexao`). -->
+      <div id="entrar-mais-teste" hidden></div>
+      <p id="entrar-mais-estado" class="nota" role="status"></p>
+      <div class="boot-saidas entrar-mais-saidas">
+        <button id="entrar-mais-entrar" class="nomear-confirmar" type="submit"></button>
+        <button id="entrar-mais-cancelar" class="botao-fantasma" type="button"></button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!--
   **O passo de recorte** (1.0.1, pedido do dono; `camada-recorte.js`). Depois
   de ESCOLHER a foto ou a capa no «Seu perfil», a imagem aparece atrás de uma
   moldura na proporção de destino: arrastar posiciona, o controle (a roda, a
