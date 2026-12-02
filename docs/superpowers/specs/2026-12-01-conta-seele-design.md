@@ -34,6 +34,11 @@ Hoje o SEELE funciona sem cadastro, e cada máquina é uma pessoa: a identidade 
 - **K. A mesma pessoa em dois aparelhos no mesmo servidor:** vale o que já existe — o último aparelho a entrar na voz fica com o assento (`server.rs`, `seat`). Registrado no ADR.
 - **L. Sincroniza só a linha 1** (a agenda, os conhecidos e as preferências são por linha, ADR 0061).
 
+### As duas últimas decisões do dono (01/12/2026)
+
+- **M. Dois aparelhos recebendo ligações: o ponto de encontro passa a saber o aparelho (1-a).** O registro do código leva um identificador do aparelho; vale o **último que ligou «receber ligações»**, e os outros ficam sabendo («suas ligações estão chegando no PC X») e param de disputar. Entra no mesmo ponto novo da frente de alcance (deploy do dono). Até o deploy, o app avisa, ao entrar na conta num segundo aparelho, que só um deve ficar recebendo ligações.
+- **N. A chave das listas sai da identidade (2-a):** HKDF da chave da identidade com rótulo próprio. As 24 palavras recuperam tudo (identidade e listas). Aceito: quem lê a `identity.key` do disco lê as listas — essa pessoa já se passaria pelo dono em qualquer lugar.
+
 ## O que entra nesta entrega
 
 1. **O serviço de contas** (um binário novo do workspace, ex. `seele-contas`): HTTP atrás do proxy TLS que a VPS já tem para o `--sinal`, SQLite, sem estado em memória que não possa cair. Pontos: criar conta, confirmar e-mail, entrar, sair, trocar senha, recuperar pela frase, ler/gravar o cofre, ler/gravar as listas, apagar a conta, listar e encerrar sessões (aparelhos). Limites de tentativa por IP e por conta. Envio de e-mail por SMTP configurável (o provedor e as credenciais são do dono, no deploy).
@@ -68,4 +73,4 @@ Planos pagos, máquinas e servidores na plataforma; login social; mensagens ou c
 
 ## O que fica para quem constrói
 
-O framework HTTP e o formato das mensagens; os parâmetros do Argon2id (dentro do recomendado, iguais no app e no wasm); a cifra (XChaCha20-Poly1305 ou AES-GCM); quais preferências sincronizam; a forma da junção por item; o texto final das telas (UX), no sentido acima; **o que acontece quando dois aparelhos da mesma pessoa estão «recebendo ligações» ao mesmo tempo** (sugestão: o último a registrar fica com o código, e a tela do outro diz «suas ligações estão chegando no PC X»), registrado no ADR.
+O framework HTTP e o formato das mensagens; os parâmetros do Argon2id (dentro do recomendado, iguais no app e no wasm); a cifra (XChaCha20-Poly1305 ou AES-GCM); quais preferências sincronizam; a forma da junção por item; o texto final das telas (UX), no sentido acima; o formato do identificador de aparelho no registro do ponto (decisão M).
