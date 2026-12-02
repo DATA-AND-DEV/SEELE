@@ -37,7 +37,27 @@
 //! não mandou nenhuma.
 //!
 //! Um HTTP 200 pode trazer erro: `errorCode` no topo ou em cada faixa. Os dois
-//! viram [`ErroDoSfu::Recusado`].
+//! viram um [`ErroDoSfu`]: os que a prova viu têm nome próprio, o resto é
+//! [`ErroDoSfu::Recusado`].
+//!
+//! # A Cloudflare como ela é (achados da prova, 02/12/2026; N8)
+//!
+//! A prova contra a Cloudflare real (`docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`,
+//! «Achados da Cloudflare») mostrou o que a documentação não diz, e o cliente
+//! trata cada um:
+//!
+//! - **Só se assina uma faixa que já manda.** Com quem publica ainda ligando,
+//!   a faixa volta com `not_found_track_error` ([`ErroDoSfu::FaixaAindaNaoExiste`]);
+//!   ligado e sem pacotes, `empty_track_error` ([`ErroDoSfu::FaixaSemPacotes`]),
+//!   os dois com HTTP 200.
+//! - **A sessão de uma assinatura recusada fica presa** (406
+//!   `invalid_session_description`, [`ErroDoSfu::SessaoPresa`]): tentar de
+//!   novo pede sessão nova. [`ClienteDoSfu::assinar_quando_houver`] faz isso.
+//! - **A assinatura pode passar de 5 s**: [`ClienteDoSfu::assinar`] espera
+//!   [`PRAZO_DA_ASSINATURA`] (15 s), e não o [`PRAZO_DA_CHAMADA`].
+//! - **`tracks/close` responde 425** antes de a conexão da sessão ligar
+//!   ([`ErroDoSfu::SessaoNaoLigada`]): [`ClienteDoSfu::fechar`] repete até o
+//!   prazo de uma chamada.
 //!
 //! # O segredo
 //!
@@ -67,6 +87,18 @@ pub const API_DO_SFU: &str = "https://rtc.live.cloudflare.com/v1";
 /// Quem espera é um membro entrando na voz ou começando a assistir; passado
 /// isso, a sala segue pelo caminho de hoje.
 pub const PRAZO_DA_CHAMADA: Duration = Duration::from_secs(5);
+
+/// O prazo de uma assinatura (`tracks/new` de faixas `remote`): na Cloudflare
+/// ela passou de 5 s com quem publica ainda ligando (achado 5 da prova).
+pub const PRAZO_DA_ASSINATURA: Duration = Duration::from_secs(15);
+
+/// Um prazo total razoável para [`ClienteDoSfu::assinar_quando_houver`]: o
+/// tempo de quem publica ligar e mandar, com folga (a prova esperou 20 s).
+pub const PRAZO_PARA_A_FAIXA_HAVER: Duration = Duration::from_secs(20);
+
+/// A espera entre duas tentativas: de assinar uma faixa que ainda não manda,
+/// e de fechar numa sessão que ainda não ligou.
+const ESPERA_ENTRE_TENTATIVAS: Duration = Duration::from_millis(200);
 
 /// O maior corpo de resposta que se lê. Uma descrição de sessão com 32 faixas
 /// fica bem abaixo disto.
@@ -146,6 +178,18 @@ pub enum ErroDoSfu {
     PedidoInvalido,
     /// A base é HTTP e não é esta máquina: o segredo não sai em claro.
     EnderecoInseguro,
+    /// A faixa a assinar ainda não existe para a Cloudflare: quem publica não
+    /// ligou (`not_found_track_error`, com HTTP 200). A sessão que tentou
+    /// ficou presa; tente de novo em outra.
+    FaixaAindaNaoExiste,
+    /// A faixa a assinar existe, mas ainda não mandou pacotes
+    /// (`empty_track_error`, com HTTP 200). A sessão que tentou ficou presa.
+    FaixaSemPacotes,
+    /// A sessão não aceita mais nada (406 `invalid_session_description`):
+    /// uma assinatura recusada a deixou esperando uma resposta que não vem.
+    SessaoPresa,
+    /// A conexão da sessão ainda não ligou (425).
+    SessaoNaoLigada,
 }
 
 impl ErroDoSfu {
@@ -161,6 +205,24 @@ impl ErroDoSfu {
             Self::RespostaEstranha => "resposta_estranha",
             Self::PedidoInvalido => "pedido_invalido",
             Self::EnderecoInseguro => "endereco_inseguro",
+            Self::FaixaAindaNaoExiste => "faixa_ainda_nao_existe",
+            Self::FaixaSemPacotes => "faixa_sem_pacotes",
+            Self::SessaoPresa => "sessao_presa",
+            Self::SessaoNaoLigada => "sessao_nao_ligada",
+        }
+    }
+
+    /// Se é a recusa de «a faixa ainda não manda», que passa esperando.
+    fn e_de_esperar(&self) -> bool {
+        matches!(self, Self::FaixaAindaNaoExiste | Self::FaixaSemPacotes)
+    }
+
+    /// O erro de um `errorCode` da Cloudflare.
+    fn do_codigo(codigo: String) -> Self {
+        match codigo.as_str() {
+            "not_found_track_error" => Self::FaixaAindaNaoExiste,
+            "empty_track_error" => Self::FaixaSemPacotes,
+            _ => Self::Recusado { codigo },
         }
     }
 }
@@ -208,6 +270,7 @@ pub struct ClienteDoSfu {
     app_id: String,
     segredo: String,
     prazo: Duration,
+    prazo_da_assinatura: Duration,
     /// `false` quando a base é HTTP fora desta máquina.
     seguro: bool,
     /// `None` se o cliente HTTP não se construiu (o TLS não subiu): toda
@@ -246,13 +309,22 @@ impl ClienteDoSfu {
             app_id,
             segredo,
             prazo: PRAZO_DA_CHAMADA,
+            prazo_da_assinatura: PRAZO_DA_ASSINATURA,
             seguro,
             http: None,
         }
         .com_prazo(PRAZO_DA_CHAMADA)
     }
 
-    /// O mesmo cliente com outro prazo por chamada (os testes do prazo).
+    /// O mesmo cliente com outro prazo para a assinatura (os testes do prazo).
+    #[must_use]
+    pub fn com_prazo_da_assinatura(mut self, prazo: Duration) -> Self {
+        self.prazo_da_assinatura = prazo;
+        self
+    }
+
+    /// O mesmo cliente com outro prazo por chamada (os testes do prazo). Não
+    /// muda o da assinatura ([`Self::com_prazo_da_assinatura`]).
     #[must_use]
     pub fn com_prazo(mut self, prazo: Duration) -> Self {
         // O provedor de criptografia, pelo idioma do workspace (ver
@@ -264,7 +336,6 @@ impl ClienteDoSfu {
             .https_only(false)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(prazo)
-            .timeout(prazo)
             .build()
             .ok();
         self
@@ -363,17 +434,64 @@ impl ClienteDoSfu {
     /// # Errors
     ///
     /// O [`ErroDoSfu`] nomeado; [`ErroDoSfu::PedidoInvalido`] sem ir à rede.
+    ///
+    /// A Cloudflare só deixa assinar uma faixa que já manda pacotes: antes,
+    /// volta [`ErroDoSfu::FaixaAindaNaoExiste`] ou [`ErroDoSfu::FaixaSemPacotes`]
+    /// e a sessão fica presa. Para esperar, [`Self::assinar_quando_houver`].
+    /// O prazo é o [`PRAZO_DA_ASSINATURA`].
     pub async fn assinar(
         &self,
         sessao: &IdDeSessao,
         de: &[(IdDeSessao, String)],
     ) -> Result<Assinatura, ErroDoSfu> {
-        if de.is_empty()
-            || de.len() > TETO_DE_FAIXAS
-            || !de.iter().all(|(_, nome)| e_nome_de_faixa(nome))
-        {
-            return Err(ErroDoSfu::PedidoInvalido);
+        conferir_assinatura(de)?;
+        self.assinar_em(sessao, de, self.prazo_da_assinatura).await
+    }
+
+    /// Assina as faixas `de` assim que elas mandarem: abre uma sessão vazia e
+    /// assina nela; recusada porque a faixa ainda não manda, espera um pouco e
+    /// tenta de novo **numa sessão nova** (a recusada fica presa, e expira
+    /// sozinha por nunca ter ligado), até `prazo` no total. Devolve a sessão
+    /// que assinou e a assinatura.
+    ///
+    /// # Errors
+    ///
+    /// O [`ErroDoSfu`] nomeado: no fim do prazo, a última recusa
+    /// ([`ErroDoSfu::FaixaAindaNaoExiste`] ou [`ErroDoSfu::FaixaSemPacotes`]);
+    /// qualquer outro erro, na hora. [`ErroDoSfu::PedidoInvalido`] sem ir à
+    /// rede.
+    pub async fn assinar_quando_houver(
+        &self,
+        de: &[(IdDeSessao, String)],
+        prazo: Duration,
+    ) -> Result<(IdDeSessao, Assinatura), ErroDoSfu> {
+        conferir_assinatura(de)?;
+        let fim = tokio::time::Instant::now() + prazo;
+        loop {
+            let (sessao, _) = self.abrir_sessao("").await?;
+            let resta = fim.saturating_duration_since(tokio::time::Instant::now());
+            let erro = match self
+                .assinar_em(&sessao, de, resta.min(self.prazo_da_assinatura))
+                .await
+            {
+                Ok(assinatura) => return Ok((sessao, assinatura)),
+                Err(erro) if erro.e_de_esperar() => erro,
+                Err(erro) => return Err(erro),
+            };
+            if tokio::time::Instant::now() + ESPERA_ENTRE_TENTATIVAS >= fim {
+                return Err(erro);
+            }
+            tokio::time::sleep(ESPERA_ENTRE_TENTATIVAS).await;
         }
+    }
+
+    /// Uma assinatura já conferida, com o prazo dado.
+    async fn assinar_em(
+        &self,
+        sessao: &IdDeSessao,
+        de: &[(IdDeSessao, String)],
+        prazo: Duration,
+    ) -> Result<Assinatura, ErroDoSfu> {
         let tracks: Vec<_> = de
             .iter()
             .map(|(origem, nome)| {
@@ -381,10 +499,11 @@ impl ClienteDoSfu {
             })
             .collect();
         let resposta = self
-            .chamar(
+            .chamar_com_prazo(
                 Method::POST,
                 &format!("sessions/{sessao}/tracks/new"),
                 Some(json!({ "tracks": tracks })),
+                prazo,
             )
             .await?;
         let mids: Vec<String> = resposta
@@ -428,6 +547,11 @@ impl ClienteDoSfu {
     /// Fecha faixas de uma sessão, à força (sem troca de SDP): a moderação, ou
     /// quem parou de transmitir. Sem `mids`, não faz nada.
     ///
+    /// Antes de a conexão da sessão ligar, a Cloudflare responde 425: o
+    /// pedido se repete até o prazo de uma chamada ([`PRAZO_DA_CHAMADA`]), e
+    /// então volta [`ErroDoSfu::SessaoNaoLigada`]. (Uma sessão que nunca liga
+    /// não manda nada a ninguém, e expira sozinha.)
+    ///
     /// # Errors
     ///
     /// O [`ErroDoSfu`] nomeado; [`ErroDoSfu::PedidoInvalido`] sem ir à rede.
@@ -439,21 +563,46 @@ impl ClienteDoSfu {
             return Err(ErroDoSfu::PedidoInvalido);
         }
         let tracks: Vec<_> = mids.iter().map(|mid| json!({ "mid": mid })).collect();
-        self.chamar(
-            Method::PUT,
-            &format!("sessions/{sessao}/tracks/close"),
-            Some(json!({ "tracks": tracks, "force": true })),
-        )
-        .await
-        .map(|_| ())
+        let corpo = json!({ "tracks": tracks, "force": true });
+        let fim = tokio::time::Instant::now() + self.prazo;
+        loop {
+            match self
+                .chamar(
+                    Method::PUT,
+                    &format!("sessions/{sessao}/tracks/close"),
+                    Some(corpo.clone()),
+                )
+                .await
+            {
+                Err(ErroDoSfu::SessaoNaoLigada)
+                    if tokio::time::Instant::now() + ESPERA_ENTRE_TENTATIVAS < fim =>
+                {
+                    tokio::time::sleep(ESPERA_ENTRE_TENTATIVAS).await;
+                }
+                resultado => return resultado.map(|_| ()),
+            }
+        }
     }
 
-    /// Uma chamada: o caminho depois de `{base}/apps/{app}/`, o corpo JSON.
+    /// Uma chamada: o caminho depois de `{base}/apps/{app}/`, o corpo JSON,
+    /// com o [`PRAZO_DA_CHAMADA`].
     async fn chamar(
         &self,
         metodo: Method,
         caminho: &str,
         corpo: Option<serde_json::Value>,
+    ) -> Result<RespostaDoSfu, ErroDoSfu> {
+        self.chamar_com_prazo(metodo, caminho, corpo, self.prazo)
+            .await
+    }
+
+    /// Uma chamada com o prazo dado, da conexão ao último byte.
+    async fn chamar_com_prazo(
+        &self,
+        metodo: Method,
+        caminho: &str,
+        corpo: Option<serde_json::Value>,
+        prazo: Duration,
     ) -> Result<RespostaDoSfu, ErroDoSfu> {
         if !self.seguro {
             return Err(ErroDoSfu::EnderecoInseguro);
@@ -466,7 +615,7 @@ impl ClienteDoSfu {
             .as_ref()
             .ok_or_else(|| ErroDoSfu::SemConexao("o cliente HTTP não se construiu".to_owned()))?;
         let url = format!("{}/apps/{}/{caminho}", self.base, self.app_id);
-        let mut pedido = http.request(metodo, url).header(
+        let mut pedido = http.request(metodo, url).timeout(prazo).header(
             reqwest::header::AUTHORIZATION,
             format!("Bearer {}", self.segredo),
         );
@@ -484,6 +633,12 @@ impl ClienteDoSfu {
             if status.is_server_error() {
                 return Err(ErroDoSfu::ForaDoAr(status.as_u16()));
             }
+            if status == StatusCode::NOT_ACCEPTABLE {
+                return Err(ErroDoSfu::SessaoPresa);
+            }
+            if status.as_u16() == 425 {
+                return Err(ErroDoSfu::SessaoNaoLigada);
+            }
             let mut lido = Vec::new();
             while let Some(pedaco) = resposta.chunk().await.map_err(erro_de_rede)? {
                 if lido.len().saturating_add(pedaco.len()) > TETO_DA_RESPOSTA {
@@ -493,7 +648,7 @@ impl ClienteDoSfu {
             }
             Ok((status, lido))
         };
-        let (status, lido) = tokio::time::timeout(self.prazo, ler)
+        let (status, lido) = tokio::time::timeout(prazo, ler)
             .await
             .map_err(|_| ErroDoSfu::Prazo)??;
         let resposta: Option<RespostaDoSfu> = if lido.iter().all(u8::is_ascii_whitespace) {
@@ -502,7 +657,7 @@ impl ClienteDoSfu {
             serde_json::from_slice(&lido).ok()
         };
         if let Some(codigo) = resposta.as_ref().and_then(RespostaDoSfu::primeiro_erro) {
-            return Err(ErroDoSfu::Recusado { codigo });
+            return Err(ErroDoSfu::do_codigo(codigo));
         }
         if !status.is_success() {
             return Err(ErroDoSfu::Recusado {
@@ -511,6 +666,17 @@ impl ClienteDoSfu {
         }
         resposta.ok_or(ErroDoSfu::RespostaEstranha)
     }
+}
+
+/// O que se confere numa assinatura antes de ir à rede.
+fn conferir_assinatura(de: &[(IdDeSessao, String)]) -> Result<(), ErroDoSfu> {
+    if de.is_empty()
+        || de.len() > TETO_DE_FAIXAS
+        || !de.iter().all(|(_, nome)| e_nome_de_faixa(nome))
+    {
+        return Err(ErroDoSfu::PedidoInvalido);
+    }
+    Ok(())
 }
 
 fn descricao(tipo: &str, sdp: &str) -> serde_json::Value {
@@ -576,6 +742,8 @@ impl RespostaDoSfu {
 
 #[cfg(test)]
 mod testes {
+    use std::time::Duration;
+
     use super::*;
     use crate::teste::ApiDeMentira;
 
@@ -1010,6 +1178,247 @@ mod testes {
         assert!(!texto.contains(SEGREDO) && !texto.contains(APP), "{texto}");
     }
 
+    // ---- a Cloudflare como ela é (achados da prova, N8) ----------------------
+
+    /// O corpo de uma assinatura recusada: 200, o erro dentro da faixa.
+    fn faixa_recusada(codigo: &str) -> String {
+        serde_json::json!({
+            "requiresImmediateRenegotiation": false,
+            "tracks": [{
+                "sessionId": OUTRA,
+                "trackName": "x",
+                "errorCode": codigo,
+                "errorDescription": "Track not found or has no packets",
+            }],
+        })
+        .to_string()
+    }
+
+    fn sessao_nova(id: &str) -> (u16, String) {
+        (201, serde_json::json!({ "sessionId": id }).to_string())
+    }
+
+    fn assinatura_aceita() -> (u16, String) {
+        let corpo = serde_json::json!({
+            "requiresImmediateRenegotiation": true,
+            "tracks": [{ "sessionId": OUTRA, "trackName": "x", "mid": "0" }],
+            "sessionDescription": sdp("offer", RESPOSTA),
+        });
+        (200, corpo.to_string())
+    }
+
+    #[tokio::test]
+    async fn os_erros_de_faixa_da_cloudflare_sao_nomeados() {
+        for (codigo, erro) in [
+            ("not_found_track_error", ErroDoSfu::FaixaAindaNaoExiste),
+            ("empty_track_error", ErroDoSfu::FaixaSemPacotes),
+        ] {
+            let api = ApiDeMentira::sempre(200, &faixa_recusada(codigo)).await;
+            assert_eq!(
+                cliente(&api)
+                    .assinar(&sessao(SESSAO), &[(sessao(OUTRA), nome_de_faixa())])
+                    .await,
+                Err(erro),
+                "{codigo}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sessao_presa_e_a_que_nao_ligou_sao_nomeadas() {
+        let api = ApiDeMentira::sempre(
+            406,
+            r#"{"errorCode":"invalid_session_description","errorDescription":"The current signaling state is expecting a remote answer"}"#,
+        )
+        .await;
+        assert_eq!(
+            cliente(&api)
+                .assinar(&sessao(SESSAO), &[(sessao(OUTRA), nome_de_faixa())])
+                .await,
+            Err(ErroDoSfu::SessaoPresa)
+        );
+        let api = ApiDeMentira::sempre(
+            425,
+            r#"{"errorCode":"session_error","errorDescription":"Session is not ready yet. Please ensure the PeerConnection is connected"}"#,
+        )
+        .await;
+        assert_eq!(
+            cliente(&api).renegociar(&sessao(SESSAO), RESPOSTA).await,
+            Err(ErroDoSfu::SessaoNaoLigada)
+        );
+    }
+
+    #[test]
+    fn o_prazo_da_assinatura_e_de_quinze_segundos() {
+        assert_eq!(PRAZO_DA_ASSINATURA, std::time::Duration::from_secs(15));
+        assert!(PRAZO_PARA_A_FAIXA_HAVER >= PRAZO_DA_ASSINATURA);
+    }
+
+    #[tokio::test]
+    async fn assinar_espera_mais_que_as_outras_chamadas() {
+        // A Cloudflare demora mais na assinatura (achado 5): a chamada comum
+        // estoura o prazo dela; a assinatura, com o seu, não.
+        let (_, corpo) = assinatura_aceita();
+        let api = ApiDeMentira::devagar(200, &corpo, Duration::from_millis(400)).await;
+        let cliente = cliente(&api).com_prazo(Duration::from_millis(200));
+        assert_eq!(
+            cliente.renegociar(&sessao(SESSAO), RESPOSTA).await,
+            Err(ErroDoSfu::Prazo)
+        );
+        let assinatura = cliente
+            .assinar(&sessao(SESSAO), &[(sessao(OUTRA), nome_de_faixa())])
+            .await
+            .unwrap();
+        assert_eq!(assinatura.mids, vec!["0".to_owned()]);
+        // E o da assinatura também estoura, se for menor que a demora.
+        let cliente = cliente.com_prazo_da_assinatura(Duration::from_millis(200));
+        assert_eq!(
+            cliente
+                .assinar(&sessao(SESSAO), &[(sessao(OUTRA), nome_de_faixa())])
+                .await,
+            Err(ErroDoSfu::Prazo)
+        );
+    }
+
+    #[tokio::test]
+    async fn assinar_quando_houver_tenta_de_novo_em_sessao_nova() {
+        const PRIMEIRA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const SEGUNDA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const TERCEIRA: &str = "cccccccccccccccccccccccccccccccc";
+        let api = ApiDeMentira::subir(vec![
+            sessao_nova(PRIMEIRA),
+            (200, faixa_recusada("not_found_track_error")),
+            sessao_nova(SEGUNDA),
+            (200, faixa_recusada("empty_track_error")),
+            sessao_nova(TERCEIRA),
+            assinatura_aceita(),
+        ])
+        .await;
+        let nome = nome_de_faixa();
+        let (id, assinatura) = cliente(&api)
+            .assinar_quando_houver(&[(sessao(OUTRA), nome.clone())], Duration::from_secs(10))
+            .await
+            .unwrap();
+        assert_eq!(id.como_texto(), TERCEIRA);
+        assert_eq!(assinatura.oferta.as_deref(), Some(RESPOSTA));
+        let linhas: Vec<String> = api.pedidos().into_iter().map(|p| p.linha).collect();
+        let novo = format!("POST /v1/apps/{APP}/sessions/new HTTP/1.1");
+        let faixas = |s: &str| format!("POST /v1/apps/{APP}/sessions/{s}/tracks/new HTTP/1.1");
+        assert_eq!(
+            linhas,
+            [
+                novo.clone(),
+                faixas(PRIMEIRA),
+                novo.clone(),
+                faixas(SEGUNDA),
+                novo,
+                faixas(TERCEIRA),
+            ]
+        );
+        // Cada sessão nova é aberta vazia, e cada tentativa pede a mesma faixa.
+        let pedidos = api.pedidos();
+        for (i, pedido) in pedidos.iter().enumerate() {
+            if i % 2 == 0 {
+                assert!(pedido.corpo.is_empty(), "{}", pedido.corpo);
+            } else {
+                assert_eq!(pedido.json()["tracks"][0]["trackName"], nome.as_str());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn assinar_quando_houver_para_no_prazo_total() {
+        let mut roteiro = Vec::new();
+        for _ in 0..50 {
+            roteiro.push(sessao_nova(SESSAO));
+            roteiro.push((200, faixa_recusada("empty_track_error")));
+        }
+        let api = ApiDeMentira::subir(roteiro).await;
+        let comeco = std::time::Instant::now();
+        assert_eq!(
+            cliente(&api)
+                .assinar_quando_houver(
+                    &[(sessao(OUTRA), nome_de_faixa())],
+                    Duration::from_millis(700)
+                )
+                .await,
+            Err(ErroDoSfu::FaixaSemPacotes)
+        );
+        let decorrido = comeco.elapsed();
+        assert!(decorrido >= Duration::from_millis(600), "{decorrido:?}");
+        assert!(decorrido < Duration::from_secs(3), "{decorrido:?}");
+        assert!(api.pedidos().len() < 20, "{}", api.pedidos().len());
+    }
+
+    #[tokio::test]
+    async fn assinar_quando_houver_nao_insiste_no_que_nao_e_esperar() {
+        // O segredo recusado, ou um erro que não é «a faixa ainda não existe»,
+        // volta na hora.
+        let api = ApiDeMentira::sempre(401, r#"{"errorCode":"unauthorized"}"#).await;
+        assert_eq!(
+            cliente(&api)
+                .assinar_quando_houver(&[(sessao(OUTRA), nome_de_faixa())], Duration::from_secs(10))
+                .await,
+            Err(ErroDoSfu::SegredoRecusado)
+        );
+        assert_eq!(api.pedidos().len(), 1);
+        let api = ApiDeMentira::subir(vec![
+            sessao_nova(SESSAO),
+            (200, faixa_recusada("invalid_track")),
+        ])
+        .await;
+        assert_eq!(
+            cliente(&api)
+                .assinar_quando_houver(&[(sessao(OUTRA), nome_de_faixa())], Duration::from_secs(10))
+                .await,
+            Err(ErroDoSfu::Recusado {
+                codigo: "invalid_track".to_owned()
+            })
+        );
+        assert_eq!(api.pedidos().len(), 2);
+        // Um pedido que não sai daqui não abre sessão nenhuma.
+        let api = ApiDeMentira::sempre(201, "{}").await;
+        assert_eq!(
+            cliente(&api)
+                .assinar_quando_houver(
+                    &[(sessao(OUTRA), "Maria".to_owned())],
+                    Duration::from_secs(10)
+                )
+                .await,
+            Err(ErroDoSfu::PedidoInvalido)
+        );
+        assert!(api.pedidos().is_empty());
+    }
+
+    #[tokio::test]
+    async fn fechar_repete_enquanto_a_sessao_nao_ligou() {
+        let antes =
+            r#"{"errorCode":"session_error","errorDescription":"Session is not ready yet"}"#;
+        let api = ApiDeMentira::subir(vec![
+            (425, antes.to_owned()),
+            (425, antes.to_owned()),
+            (200, r#"{"tracks":[{"mid":"0"}]}"#.to_owned()),
+        ])
+        .await;
+        cliente(&api)
+            .fechar(&sessao(SESSAO), &["0".to_owned()])
+            .await
+            .unwrap();
+        assert_eq!(api.pedidos().len(), 3);
+
+        // Sem ligar nunca: desiste no prazo de uma chamada.
+        let api = ApiDeMentira::sempre(425, antes).await;
+        let comeco = std::time::Instant::now();
+        assert_eq!(
+            cliente(&api)
+                .com_prazo(Duration::from_millis(600))
+                .fechar(&sessao(SESSAO), &["0".to_owned()])
+                .await,
+            Err(ErroDoSfu::SessaoNaoLigada)
+        );
+        assert!(comeco.elapsed() < Duration::from_secs(3));
+    }
+
     #[test]
     fn cada_erro_tem_um_codigo_estavel() {
         let codigos: Vec<&str> = [
@@ -1023,6 +1432,10 @@ mod testes {
             ErroDoSfu::RespostaEstranha,
             ErroDoSfu::PedidoInvalido,
             ErroDoSfu::EnderecoInseguro,
+            ErroDoSfu::FaixaAindaNaoExiste,
+            ErroDoSfu::FaixaSemPacotes,
+            ErroDoSfu::SessaoPresa,
+            ErroDoSfu::SessaoNaoLigada,
         ]
         .iter()
         .map(ErroDoSfu::codigo)
@@ -1038,6 +1451,10 @@ mod testes {
                 "resposta_estranha",
                 "pedido_invalido",
                 "endereco_inseguro",
+                "faixa_ainda_nao_existe",
+                "faixa_sem_pacotes",
+                "sessao_presa",
+                "sessao_nao_ligada",
             ]
         );
     }

@@ -7,6 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -41,7 +42,13 @@ pub struct ApiDeMentira {
 impl ApiDeMentira {
     /// Sobe a API com um roteiro de respostas `(status, corpo)`.
     pub async fn subir(roteiro: Vec<(u16, String)>) -> Self {
-        Self::subir_com(Some(roteiro)).await
+        Self::subir_com(Some(roteiro), Duration::ZERO).await
+    }
+
+    /// Sobe a API com uma resposta só, repetida, dada depois de `demora` (a
+    /// assinatura da Cloudflare, que passa de 5 s).
+    pub async fn devagar(status: u16, corpo: &str, demora: Duration) -> Self {
+        Self::subir_com(Some(vec![(status, corpo.to_owned())]), demora).await
     }
 
     /// Sobe a API com uma resposta só, repetida.
@@ -51,10 +58,10 @@ impl ApiDeMentira {
 
     /// Sobe uma API que aceita a conexão, lê o pedido e nunca responde.
     pub async fn muda() -> Self {
-        Self::subir_com(None).await
+        Self::subir_com(None, Duration::ZERO).await
     }
 
-    async fn subir_com(roteiro: Option<Vec<(u16, String)>>) -> Self {
+    async fn subir_com(roteiro: Option<Vec<(u16, String)>>, demora: Duration) -> Self {
         let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endereco = ouvinte.local_addr().unwrap();
         let pedidos = Arc::new(Mutex::new(Vec::new()));
@@ -76,6 +83,9 @@ impl ApiDeMentira {
                     .cloned()
                     .unwrap_or((500, String::new()));
                 vez += 1;
+                if !demora.is_zero() {
+                    tokio::time::sleep(demora).await;
+                }
                 let resposta = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{corpo}",
                     corpo.len()

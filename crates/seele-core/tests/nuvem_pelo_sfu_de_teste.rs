@@ -239,3 +239,106 @@ async fn o_sfu_que_cai_vira_erro_nomeado() {
     sfu.derrubar();
     assert_eq!(cliente.testar().await, Err(ErroDoSfu::ForaDoAr(503)));
 }
+
+/// A abre a sessão com a oferta da voz e dá nome à faixa, sem girar: ainda
+/// não ligou.
+async fn publicar_sem_ligar(
+    cliente: &ClienteDoSfu,
+    a: &mut Membro,
+) -> (seele_core::nuvem::api::IdDeSessao, Mid, String) {
+    let (oferta, mid) = a.oferecer_a_voz();
+    let (sessao, resposta) = cliente.abrir_sessao(&oferta).await.unwrap();
+    a.aceitar_resposta(&resposta);
+    let nome = nome_de_faixa();
+    cliente
+        .publicar(&sessao, "", &[(mid.to_string(), nome.clone())])
+        .await
+        .unwrap();
+    a.publicando = Some(mid);
+    (sessao, mid, nome)
+}
+
+/// A ordem da Cloudflare (N8): assinar antes de quem publica ligar é recusado
+/// e prende a sessão; `assinar_quando_houver` espera, em sessão nova, e a voz
+/// chega.
+#[tokio::test]
+async fn assinar_antes_de_quem_publica_ligar_espera_em_sessao_nova() {
+    let sfu = SfuDeTeste::subir().await;
+    let cliente = cliente(&sfu);
+    let mut a = Membro::novo().await;
+    let mut b = Membro::novo().await;
+    let (sessao_a, _, nome) = publicar_sem_ligar(&cliente, &mut a).await;
+
+    let (presa, _) = cliente.abrir_sessao("").await.unwrap();
+    let de = vec![(sessao_a.clone(), nome.clone())];
+    assert_eq!(
+        cliente.assinar(&presa, &de).await,
+        Err(ErroDoSfu::FaixaAindaNaoExiste)
+    );
+    assert_eq!(
+        cliente.assinar(&presa, &de).await,
+        Err(ErroDoSfu::SessaoPresa)
+    );
+
+    // Enquanto A liga e começa a mandar, o cliente tenta de novo.
+    let tarefa = tokio::spawn({
+        let cliente = cliente.clone();
+        let de = de.clone();
+        async move {
+            cliente
+                .assinar_quando_houver(&de, Duration::from_secs(10))
+                .await
+        }
+    });
+    assert!(
+        girar_ate(&mut [&mut a], Duration::from_secs(12), |_| tarefa
+            .is_finished())
+        .await,
+        "assinar_quando_houver não voltou"
+    );
+    let (sessao_b, assinatura) = tarefa.await.unwrap().unwrap();
+    assert_ne!(sessao_b, presa);
+    let resposta = b.responder(&assinatura.oferta.expect("a assinatura pede renegociação"));
+    cliente.renegociar(&sessao_b, &resposta).await.unwrap();
+    assert!(
+        girar_ate(&mut [&mut a, &mut b], Duration::from_secs(10), |m| {
+            m[1].recebidos >= 10
+        })
+        .await,
+        "a voz de A não chegou a B (recebidos: {})",
+        b.recebidos
+    );
+}
+
+/// O `tracks/close` antes de a sessão ligar é 425 na Cloudflare: o cliente
+/// repete até ligar; sem ligar nunca, desiste no prazo com o erro nomeado.
+#[tokio::test]
+async fn fechar_antes_de_ligar_espera_a_ligacao() {
+    let sfu = SfuDeTeste::subir().await;
+    let cliente = cliente(&sfu);
+
+    let mut parado = Membro::novo().await;
+    let (sessao, mid, _) = publicar_sem_ligar(&cliente, &mut parado).await;
+    assert_eq!(
+        cliente
+            .clone()
+            .com_prazo(Duration::from_millis(600))
+            .fechar(&sessao, &[mid.to_string()])
+            .await,
+        Err(ErroDoSfu::SessaoNaoLigada)
+    );
+
+    let mut a = Membro::novo().await;
+    let (sessao, mid, _) = publicar_sem_ligar(&cliente, &mut a).await;
+    let tarefa = tokio::spawn({
+        let cliente = cliente.clone();
+        async move { cliente.fechar(&sessao, &[mid.to_string()]).await }
+    });
+    assert!(
+        girar_ate(&mut [&mut a], Duration::from_secs(8), |_| tarefa
+            .is_finished())
+        .await,
+        "fechar não voltou"
+    );
+    tarefa.await.unwrap().unwrap();
+}
