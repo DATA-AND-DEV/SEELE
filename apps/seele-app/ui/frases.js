@@ -2188,6 +2188,64 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
 });
 
 /**
+ * **O convite, na tela da portaria** (`camada-portaria.js`; ADR 0071).
+ *
+ * Quem cria escolhe, convite por convite, se ele **entra direto** (o «VIP»: a
+ * portaria admite em nome do convite) ou **passa pelo porteiro** (como antes).
+ * A nota de cada tipo diz o preço dele, porque é o que muda o que se faz com o
+ * link: um link que entra direto, repassado, deixa entrar quem o receber, até
+ * acabarem os usos — e por isso a lista mostra quem entrou e tem o REVOGAR.
+ *
+ * Os estados têm os nomes do `estado` do `ConviteNaTela`, no Rust.
+ */
+const FRASES_DO_CONVITE = Object.freeze({
+  notaDoTipo: Object.freeze({
+    direto:
+      "Quem tiver o link entra sem esperar a sua aprovação, até acabarem os usos. " +
+      "Se o link for repassado, quem o receber também entra.",
+    porteiro: "Quem tiver o link bate à porta e espera você aprovar, como sem convite.",
+  }),
+  tipo: (direto) => (direto ? "ENTRA DIRETO" : "PASSA PELO PORTEIRO"),
+  usos: (gastos, maximo) => `${gastos} de ${maximo} ${maximo === 1 ? "uso" : "usos"}`,
+  semPrazo: "sem prazo",
+  valeAte: (quando) => `vale até ${quando}`,
+  venceu: (quando) => `venceu em ${quando}`,
+  revogadoEm: (quando) => `revogado em ${quando}`,
+  estados: Object.freeze({
+    valendo: "VALENDO",
+    revogado: "REVOGADO",
+    vencido: "VENCIDO",
+    esgotado: "ESGOTADO",
+  }),
+  semObservacao: "convite sem observação",
+  ninguemEntrou: "Ninguém entrou com ele ainda.",
+  quemEntrou: "Entraram com ele:",
+  semApelido: "sem apelido",
+  copiar: "COPIAR LINK",
+  copiado: "Link do convite copiado.",
+  naoCopiou: (comoCopiar) => `Não deu para copiar daqui. O link foi para o campo CONVITE: ${comoCopiar}.`,
+  revogar: "REVOGAR",
+  tituloRevogar: "REVOGAR O CONVITE",
+  // O que a palavra não diz sozinha: que vale para todo mundo, que não volta
+  // atrás, e que não tira ninguém de dentro.
+  consequenciaRevogar: (observacao) =>
+    `O convite ${observacao ? `«${observacao}» ` : ""}deixa de abrir a porta, para qualquer pessoa, agora. ` +
+    `Não dá para desfazer: para chamar alguém de novo, gere outro.\n` +
+    `Quem já entrou com ele continua dentro e continua admitido. ` +
+    `Para tirar alguém, use a caixa de moderação.`,
+  gerado: (direto) =>
+    direto
+      ? "Convite gerado: quem tiver o link entra direto. O link no campo CONVITE agora leva este convite."
+      : "Convite gerado: quem tiver o link passa pelo porteiro. O link no campo CONVITE agora leva este convite.",
+  usosInvalidos: "DIGITE QUANTOS USOS.\nUm número inteiro, de 1 para cima.",
+  // O estado da camada COMO SE ENTRA, em palavras.
+  camada: (valendo) =>
+    valendo === 0
+      ? "nenhum convite valendo"
+      : `${valendo} ${valendo === 1 ? "convite valendo" : "convites valendo"}`,
+});
+
+/**
  * **A senha do servidor, de quem entra** (`oferecerASenhaNaEntrada`, em
  * `tela-boot.js`): a nota debaixo de CREDENCIAL RECUSADA. O servidor recusa
  * igual a senha errada, o convite gasto e o vencido, e a nota não afirma que

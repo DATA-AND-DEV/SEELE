@@ -75,6 +75,13 @@ function agrupar(impressao) {
 
 /** Com que segredo a pessoa chegou, em palavras. */
 function comoChegou(pedido) {
+  // O convite que entra direto (ADR 0071): quem admitiu foi ele, em nome de
+  // quem o criou, e o cartão diz qual.
+  if (pedido.segredo === "convite-direto") {
+    return pedido.observacao === ""
+      ? "entrou direto com um convite"
+      : `entrou direto com o convite «${pedido.observacao}»`;
+  }
   if (pedido.segredo === "convite") {
     return pedido.observacao === ""
       ? "chegou com um convite de uso único"
@@ -185,9 +192,12 @@ async function desenharPortaria() {
 
   let estado;
   let pedidos;
+  let convites;
   try {
     estado = await invoke("estado_da_porta");
     pedidos = await invoke("pedidos_da_portaria");
+    // Sem hospedar não há convite de que falar, e o comando recusaria.
+    convites = estado.hospedando ? await invoke("convites_do_server") : [];
   } catch (falha) {
     erro.hidden = false;
     erro.textContent = fraseDeErro(falha);
@@ -209,6 +219,7 @@ async function desenharPortaria() {
       : "Este computador não está hospedando agora.";
   }
   desenharFila(pedidos, estado);
+  desenharConvites(convites ?? [], estado);
 }
 
 /** A hospedagem da porta que a camada mostra, e que os atos carregam. */
@@ -347,6 +358,167 @@ function desenharFila(pedidos, estado) {
       );
     }),
   );
+}
+
+// ----------------------------------------------------------------- convites
+
+/**
+ * Os convites, cada um com o que quem hospeda precisa para decidir se ele
+ * ainda deve valer (ADR 0071): para quem é, o tipo, os usos, o prazo, **quem
+ * entrou com ele** e o REVOGAR.
+ *
+ * Quem entrou vem com o apelido e o começo da impressão digital: o apelido é
+ * o que a pessoa pediu, e não identidade (ADR 0030), e a impressão curta é o
+ * que deixa reconhecer na lista de JÁ DECIDIDOS quem é quem.
+ */
+function desenharConvites(convites, estado) {
+  const hospedagem = hospedagemDaPorta(estado);
+  $("portaria-convites-vazio").hidden = convites.length > 0;
+  const valendo = convites.filter((convite) => convite.estado === "valendo").length;
+  $("portaria-estado-convites").textContent = FRASES_DO_CONVITE.camada(valendo);
+  repovoar(
+    $("portaria-convites"),
+    convites.map((convite) => cartaoDoConvite(convite, hospedagem)),
+  );
+}
+
+/** O cartão de um convite. */
+function cartaoDoConvite(convite, hospedagem) {
+  const linha = elemento("li", "portaria-cartao portaria-convite");
+  linha.dataset.estado = convite.estado;
+
+  const titulo = elemento("p", "portaria-apelido");
+  const observacao = String(convite.observacao ?? "").trim();
+  const vale = convite.estado === "valendo";
+  titulo.append(
+    observacao
+      ? elemento("span", "portaria-nome", `«${observacao}»`)
+      : elemento("span", "portaria-nome ausente", FRASES_DO_CONVITE.semObservacao),
+    elemento(
+      "span",
+      vale ? "portaria-veredito portaria-veredito-sim" : "portaria-veredito",
+      FRASES_DO_CONVITE.estados[convite.estado] ?? convite.estado,
+    ),
+  );
+
+  const [dia, hora] = convite.expira_em === null ? [] : diaEHora(convite.expira_em);
+  const prazo =
+    convite.revogado_em !== null
+      ? FRASES_DO_CONVITE.revogadoEm(diaEHora(convite.revogado_em).join(" "))
+      : convite.expira_em === null
+        ? FRASES_DO_CONVITE.semPrazo
+        : convite.estado === "vencido"
+          ? FRASES_DO_CONVITE.venceu(`${dia} ${hora}`)
+          : FRASES_DO_CONVITE.valeAte(`${dia} ${hora}`);
+  const meta = elemento("div", "portaria-meta");
+  meta.append(
+    elemento("p", "portaria-contexto", FRASES_DO_CONVITE.tipo(convite.entra_direto)),
+    elemento(
+      "p",
+      "portaria-quando",
+      `${FRASES_DO_CONVITE.usos(convite.usos_gastos, convite.usos_maximos)} · ${prazo}`,
+    ),
+  );
+
+  const quem = elemento("div", "portaria-quem-entrou");
+  if (convite.quem_entrou.length === 0) {
+    quem.append(elemento("p", "portaria-quem-nota", FRASES_DO_CONVITE.ninguemEntrou));
+  } else {
+    const lista = elemento("ul", "portaria-quem-lista");
+    for (const pessoa of convite.quem_entrou) {
+      const item = elemento("li", "portaria-quem");
+      const apelido = String(pessoa.apelido ?? "").trim();
+      const curta = elemento("span", "portaria-quem-impressao", agrupar(pessoa.impressao.slice(0, 16)));
+      curta.title = pessoa.impressao;
+      item.append(
+        elemento("span", apelido ? "portaria-quem-nome" : "portaria-quem-nome ausente", apelido || FRASES_DO_CONVITE.semApelido),
+        curta,
+      );
+      lista.append(item);
+    }
+    quem.append(elemento("p", "portaria-quem-nota", FRASES_DO_CONVITE.quemEntrou), lista);
+  }
+
+  const acoes = elemento("div", "portaria-acoes");
+  if (vale) {
+    acoes.append(
+      botao(FRASES_DO_CONVITE.copiar, () => copiarOConvite(convite.link)),
+      botao(FRASES_DO_CONVITE.revogar, () => perguntarERevogarOConvite(convite, hospedagem)),
+    );
+  }
+
+  const texto = elemento("div", "portaria-texto");
+  texto.append(titulo, meta);
+  const topo = elemento("div", "portaria-topo");
+  topo.append(texto, acoes);
+  linha.append(topo, quem);
+  return linha;
+}
+
+/** Copia o link de um convite da lista, pelo mesmo caminho dos campos. */
+async function copiarOConvite(link) {
+  const campo = document.createElement("textarea");
+  campo.value = link;
+  campo.setAttribute("readonly", "");
+  campo.className = "portaria-copiar-oculto";
+  document.body.append(campo);
+  const aviso = { textContent: "" };
+  try {
+    await copiarLink(campo, aviso);
+  } finally {
+    campo.remove();
+  }
+  if (aviso.textContent === "copiado") {
+    anunciar(FRASES_DO_CONVITE.copiado);
+    return;
+  }
+  // Sem área de transferência, o link vai para o campo CONVITE, de onde se
+  // copia pelo teclado — e a frase diz qual tecla.
+  guardarOLinkDaPorta(link);
+  anunciar(FRASES_DO_CONVITE.naoCopiou(aviso.textContent));
+}
+
+/**
+ * Revogar um convite passa pela caixa, ao contrário de gerar: fecha a porta,
+ * mas **não volta atrás**, e um link revogado por engano é um link que tem de
+ * ser mandado de novo a todo mundo que ainda não entrou. A frase diz também
+ * que ninguém sai de dentro por isto.
+ */
+function perguntarERevogarOConvite(convite, hospedagem = portariaAberta) {
+  abrirConfirmacao(
+    FRASES_DO_CONVITE.tituloRevogar,
+    FRASES_DO_CONVITE.consequenciaRevogar(String(convite.observacao ?? "").trim()),
+    FRASES_DO_CONVITE.revogar,
+    // Da hospedagem em que o diálogo abriu, como o REVOGAR de uma decisão.
+    () => atoDaPortaria(async () => {
+      if (!(await aindaEAMesmaHospedagem(hospedagem))) throw { HospedagemNaoConfere: { agora: null } };
+      await invoke("revogar_convite_do_server", { token: convite.token, hospedagem: hospedagemDoAto(hospedagem) });
+    }),
+  );
+}
+
+/**
+ * Os termos que a tela escolheu para o próximo convite, ou `null` se o número
+ * de usos digitado não serve. A grafia é a do `TermosNaTela`, no Rust.
+ */
+function termosDoConvite() {
+  const escolhido = $("portaria-convite-usos").value;
+  const usos = escolhido === "outro" ? Number($("portaria-convite-usos-outro").value) : Number(escolhido);
+  if (!Number.isInteger(usos) || usos < 1) return null;
+  const prazo = $("portaria-convite-prazo").value;
+  return {
+    usos,
+    prazo_dias: prazo === "sem" ? null : Number(prazo),
+    entra_direto: $("portaria-convite-tipo").value === "direto",
+  };
+}
+
+/** A nota do tipo escolhido, e o campo do «outro» número de usos. */
+function desenharEscolhasDoConvite() {
+  const tipo = $("portaria-convite-tipo").value === "direto" ? "direto" : "porteiro";
+  $("portaria-convite-nota").textContent = FRASES_DO_CONVITE.notaDoTipo[tipo];
+  const outro = $("portaria-convite-usos").value === "outro";
+  $("portaria-convite-usos-outro").hidden = !outro;
 }
 
 // --------------------------------------------------------------------- atos
@@ -807,18 +979,35 @@ $("portaria-tirar-senha").addEventListener("click", () => {
 
 $("portaria-gerar").addEventListener("click", () => {
   const observacao = $("portaria-observacao");
+  const termos = termosDoConvite();
+  if (termos === null) {
+    const erro = $("portaria-erro");
+    erro.hidden = false;
+    erro.textContent = FRASES_DO_CONVITE.usosInvalidos;
+    $("portaria-convite-usos-outro").focus();
+    return;
+  }
   fechando(async () => {
     // O link inteiro cai no campo de convite que já existe, em vez de numa
     // caixa nova: é de lá que quem hospeda já copia, e um segundo lugar para
-    // copiar um link é um lugar a mais para copiar o link errado.
+    // copiar um link é um lugar a mais para copiar o link errado. A lista de
+    // CONVITES também o tem, com o COPIAR de cada um.
     const link = await invoke("criar_convite_do_server", {
       observacao: observacao.value.trim(),
+      termos,
     });
     guardarOLinkDaPorta(link);
     observacao.value = "";
-    anunciar("Convite gerado. O link no campo CONVITE agora leva este convite.");
+    anunciar(FRASES_DO_CONVITE.gerado(termos.entra_direto));
   });
 });
+
+$("portaria-convite-tipo").addEventListener("change", desenharEscolhasDoConvite);
+$("portaria-convite-usos").addEventListener("change", () => {
+  desenharEscolhasDoConvite();
+  if ($("portaria-convite-usos").value === "outro") $("portaria-convite-usos-outro").focus();
+});
+desenharEscolhasDoConvite();
 
 $("portaria-ligar").addEventListener("click", () => {
   const ligada = $("portaria-ligar").getAttribute("aria-pressed") === "true";

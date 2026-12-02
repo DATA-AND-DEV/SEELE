@@ -693,3 +693,76 @@
 }
 
 .portaria-acoes > button { margin: 0; }
+
+/* ---------- o convite (ADR 0071) ----------
+   As três escolhas do convite novo na mesma linha do campo de observação; a
+   nota do tipo embaixo, em palavras, porque é ela que diz o preço do VIP. */
+.portaria-escolha {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portaria-escolha-rotulo {
+  font-family: var(--seele-mono);
+  font-size: 10px;
+  letter-spacing: var(--seele-tracking-rotulo);
+  color: var(--seele-rotulo-painel);
+}
+
+.portaria-usos-outro {
+  flex: 0 0 88px;
+  min-width: 0;
+}
+
+.portaria-convite-nota {
+  flex: 1 1 100%;
+  margin: 0;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
+}
+
+/* Um convite que já não abre fica apagado; a palavra do estado é quem diz. */
+.portaria-convite:not([data-estado="valendo"]) { opacity: 0.7; }
+
+.portaria-quem-entrou {
+  margin-top: 6px;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
+}
+
+.portaria-quem-nota { margin: 0; }
+
+.portaria-quem-lista {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portaria-quem {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.portaria-quem-nome { color: var(--seele-osso); }
+.portaria-quem-nome.ausente { font-style: italic; color: var(--seele-osso-apagado); }
+
+.portaria-quem-impressao {
+  font-family: var(--seele-mono);
+  font-size: 11px;
+}
+
+/* O campo de onde o COPIAR LINK de um convite da lista copia: existe só pelo
+   tempo da cópia, fora da tela. */
+.portaria-copiar-oculto {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  opacity: 0;
+}

@@ -130,6 +130,8 @@ const RECUSAS_NOMEADAS = new Map([
   ["caminho_entre_pares", RECUSA_REDE],
   ["catalogo_de_mods", RECUSA_MODS],
   ["consentir_no_caminho_entre_pares", RECUSA_REDE],
+  // A lista dos convites (ADR 0071) é do servidor que esta máquina hospeda.
+  ["convites_do_server", RECUSA_PORTARIA],
   ["criar_convite_do_server", RECUSA_PORTARIA],
   ["criar_servidor", RECUSA_HOSPEDAR],
   ["ligar_tecla_global", RECUSA_ATALHO],
@@ -177,6 +179,7 @@ const RECUSAS_NOMEADAS = new Map([
   // desta máquina, e o navegador não guarda servidor.
   ["resolver_mod_de_api_antiga", RECUSA_HOSPEDAR],
   ["revogar_admissao", RECUSA_PORTARIA],
+  ["revogar_convite_do_server", RECUSA_PORTARIA],
   ["servidor_hospedado", RECUSA_HOSPEDAR],
   ["servidores_guardados", RECUSA_HOSPEDAR]
 ]);
