@@ -365,6 +365,9 @@ pub struct JitterBuffer<T> {
     espera_do_descarte: u32,
     /// O excesso é de recuperação, e o descarte não espera pausa.
     descarte_urgente: bool,
+    /// Quadros de atraso que a última fome somou e que nenhum buraco pagou:
+    /// a travada que `pagar_a_travada` pode tirar na volta. Ver lá.
+    divida_da_travada: u64,
     metrics: JitterMetrics,
 }
 
@@ -391,6 +394,7 @@ impl<T> JitterBuffer<T> {
             descarte_devido: false,
             espera_do_descarte: 0,
             descarte_urgente: false,
+            divida_da_travada: 0,
             metrics: JitterMetrics {
                 target_ms: config.initial_target_ms,
                 ..JitterMetrics::default()
@@ -514,6 +518,21 @@ impl<T> JitterBuffer<T> {
             return Decision::Starved;
         };
 
+        // A volta de uma travada: a fome acabou sem buraco nenhum na frente, e
+        // cada tique dela virou atraso. Ver `pagar_a_travada`.
+        if self.starved_since_play > 0
+            && self
+                .queue
+                .front()
+                .is_some_and(|held| held.timestamp == next)
+        {
+            self.divida_da_travada = std::mem::take(&mut self.starved_since_play);
+        }
+        self.pagar_a_travada();
+        let Some(next) = self.next_timestamp else {
+            return Decision::Starved;
+        };
+
         let Some(front) = self.queue.front() else {
             // Nothing waiting at all: starved rather than lost. A talker who
             // stopped is not a network problem.
@@ -550,6 +569,11 @@ impl<T> JitterBuffer<T> {
         // `plan_gap` resynchronised rather than scheduling slots, so the frame at
         // the front is playable right now. Without this the tick is wasted and
         // playout stalls one slot per resync.
+        //
+        // A fome que o buraco não cobriu ainda é atraso, e sai aqui, na borda
+        // do buraco: ver `pagar_a_travada`.
+        self.pagar_a_travada();
+        let front_ts = self.queue.front().map_or(front_ts, |held| held.timestamp);
         if self.next_timestamp == Some(front_ts) {
             if let Some(held) = self.queue.pop_front() {
                 self.next_timestamp = Some(front_ts.wrapping_add(self.frame_samples()));
@@ -726,6 +750,72 @@ impl<T> JitterBuffer<T> {
         true
     }
 
+    /// **A travada se paga no próprio buraco, e não em emendas espalhadas.**
+    ///
+    /// Uma travada do rádio (Wi-Fi: 100–200 ms em que nada chega, e depois
+    /// chega tudo junto) deixa o buffer com fome, e a fome sem buraco na
+    /// sequência não anda o ponteiro: quando a rajada chega, ela toca inteira,
+    /// e cada tique de fome virou atraso. Medido na bancada de 01/12
+    /// (`docs/medidas/2026-12-01-voz-sob-wifi.md`): ~150 ms a mais a cada
+    /// travada, e a deriva tirando um quadro a cada 4–6 s, mais devagar do que
+    /// a travada seguinte chega — atraso p50 de ~130 ms com alvo de ~48 ms, e
+    /// ~15 emendas por minuto na fala contínua.
+    ///
+    /// Quem ouve já ouviu a travada como um buraco. Tirar o excesso **ali**,
+    /// na volta, junta o corte com o buraco que já houve: uma descontinuidade
+    /// só, em vez de um buraco e depois uma emenda de 20 ms a cada poucos
+    /// segundos — e a mesma quantidade de fala sai nos dois casos, porque o
+    /// atraso só volta tirando quadros. Sai só o que a fome somou
+    /// (`divida_da_travada`) e só o que passa do alvo: a fila fica no alvo,
+    /// com a folga de jitter que ele carrega, e uma fome curta de deriva (um
+    /// tique, fila rasa) não tira nada.
+    ///
+    /// Os quadros tirados chegaram depois de o lugar deles ter passado como
+    /// fome, e vão para `late_discards`: não é perda (`loss_fraction` não os
+    /// conta) nem emenda (`descartes_por_atraso`).
+    ///
+    /// Só se decide na volta, uma vez: o que não sai ali fica com a janela de
+    /// excesso, que tira o resto em emendas. Com um buraco pendente, espera o
+    /// buraco acabar (o ponteiro é dele, como em `cortar_o_mais_velho`).
+    fn pagar_a_travada(&mut self) {
+        if self.divida_da_travada == 0 || self.gap_lost_left > 0 || self.gap_comfort_left > 0 {
+            return;
+        }
+        let Some(mut vez) = self.next_timestamp else {
+            return;
+        };
+        if self.queue.front().is_none_or(|held| held.timestamp != vez) {
+            // Um buraco na frente: o `plan_gap` dele refaz a conta.
+            return;
+        }
+        let divida = std::mem::take(&mut self.divida_da_travada);
+        let quadro = self.config.frame_ms;
+        let excesso = self.depth_ms() - quadro - self.target_ms + FOLGA_DO_EXCESSO_MS;
+        if excesso < quadro {
+            return;
+        }
+        let tirar = ((excesso / quadro).floor() as u64).min(divida);
+        let passo = self.frame_samples();
+        let mut tirados = 0_u64;
+        while tirados < tirar {
+            let seguinte = vez.wrapping_add(passo);
+            let contiguo = matches!(
+                (self.queue.front(), self.queue.get(1)),
+                (Some(a), Some(b)) if a.timestamp == vez && b.timestamp == seguinte
+            );
+            if !contiguo {
+                break;
+            }
+            if let Some(held) = self.queue.pop_front() {
+                self.last_played_seq = Some(held.seq);
+            }
+            vez = seguinte;
+            tirados += 1;
+        }
+        self.next_timestamp = Some(vez);
+        self.metrics.late_discards += tirados;
+    }
+
     /// Tira da fala o quadro da vez, se o seguinte é contíguo a ele.
     ///
     /// **Só entre dois quadros que existem.** Emendar através de um buraco de
@@ -807,6 +897,9 @@ impl<T> JitterBuffer<T> {
         let spent = std::mem::take(&mut self.starved_since_play);
         let skipped = spent.min(total);
         let remaining = total - skipped;
+        // A fome mais longa que o buraco: o resto dela foi a rede segurando
+        // quadros que existem, e é atraso. Ver `pagar_a_travada`.
+        self.divida_da_travada = spent - skipped;
 
         // Move the playout pointer past what has already been heard.
         //
@@ -2173,5 +2266,170 @@ mod tests {
             do_zero.is_some_and(|quadros| quadros >= 15 * 60 * 50 - 50),
             "do zero, o mudo foi de {do_zero:?} quadros"
         );
+    }
+
+    /// Fala contínua por um cano Wi-Fi sintético, um tique a cada 20 ms: o
+    /// atraso fixo de 2 ms mais um jitter uniforme de 5 a 40 ms (o perfil wifi
+    /// da medição de 01/12), FIFO como o cano de lá, e uma **travada** — tudo o
+    /// que chegaria dentro de `[travada_ms, travada_ms + dura_ms)` chega junto
+    /// no fim dela. `perdidos` são quadros que o fio comeu.
+    ///
+    /// Devolve, por tique, a hora, o atraso do quadro tocado (da saída até o
+    /// tique, `None` se não tocou), a profundidade e o alvo depois do tique, e
+    /// as métricas do fim.
+    #[allow(clippy::type_complexity)]
+    fn fala_com_travada(
+        segundos: u32,
+        travada_ms: f64,
+        dura_ms: f64,
+        perdidos: &[u32],
+        jitter: bool,
+    ) -> (Vec<(f64, Option<f64>, f64, f64)>, JitterMetrics) {
+        let quadros = segundos * 50;
+        let mut sorteio: u64 = 0x5EE1E;
+        let mut chegadas: Vec<(f64, u32)> = Vec::new();
+        let mut anterior = 0.0_f64;
+        for indice in 0..quadros {
+            sorteio = sorteio
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let extra = if jitter {
+                5.0 + 35.0 * ((sorteio >> 33) as f64 / f64::from(1_u32 << 31))
+            } else {
+                0.0
+            };
+            let mut chegou = (f64::from(indice) * 20.0 + 2.0 + extra).max(anterior);
+            if (travada_ms..travada_ms + dura_ms).contains(&chegou) {
+                chegou = travada_ms + dura_ms;
+            }
+            anterior = chegou;
+            if !perdidos.contains(&indice) {
+                chegadas.push((chegou, indice));
+            }
+        }
+        let mut buffer = buffer();
+        let mut linhas = Vec::new();
+        let mut proxima = 0;
+        for tique in 0..quadros + 25 {
+            // A fase do relógio de quem toca, como a bancada.
+            let agora = f64::from(tique) * 20.0 + 7.5;
+            while let Some(&(chegou, indice)) = chegadas.get(proxima).filter(|c| c.0 <= agora) {
+                buffer.push(indice as u16, indice * 960, chegou, indice as u16);
+                proxima += 1;
+            }
+            let atraso = match buffer.tick() {
+                Decision::Play(indice) => Some(agora - f64::from(indice) * 20.0),
+                _ => None,
+            };
+            let m = buffer.metrics();
+            linhas.push((agora, atraso, m.depth_ms, m.target_ms));
+        }
+        (linhas, buffer.metrics())
+    }
+
+    /// O maior excesso que a janela de deriva veria, entre `de_ms` e `ate_ms`:
+    /// o piso da fila depois de tocar, menos o alvo (ver `medir_excesso`).
+    fn excesso_no_piso(linhas: &[(f64, Option<f64>, f64, f64)], de_ms: f64, ate_ms: f64) -> f64 {
+        let janela = linhas.iter().filter(|l| (de_ms..ate_ms).contains(&l.0));
+        let piso = janela.clone().map(|l| l.2).fold(f64::MAX, f64::min);
+        let alvo = janela.map(|l| l.3).fold(0.0, f64::max);
+        piso - alvo
+    }
+
+    /// **Depois de uma travada de 150 ms, a fila volta ao alvo em ≤ 1 s, sem
+    /// emenda e sem esperar pausa** (`pagar_a_travada`).
+    ///
+    /// O que a bancada de 01/12 mediu antes disto, no trace wifi-sem-perda: a
+    /// travada somava ~140 ms, e 16 s depois a fila ainda estava 80 ms acima do
+    /// alvo, tirando um quadro a cada 4–6 s — mais devagar do que a travada
+    /// seguinte (uma a cada ~8 s) chegava. Por isso o prazo tem de ser bem
+    /// menor que o intervalo entre travadas; com a correção, o excesso sai no
+    /// primeiro tique depois da rajada, e 1 s é uma janela de deriva inteira
+    /// de folga (uma rajada que chegue espalhada por alguns tiques ainda cabe).
+    #[test]
+    fn uma_travada_de_150_ms_volta_ao_alvo_em_um_segundo() {
+        let (travada, dura) = (10_000.0, 150.0);
+        let (linhas, m) = fala_com_travada(20, travada, dura, &[], true);
+        let fim = travada + dura;
+
+        // Antes: o atraso de regime, e a fila sem excesso.
+        let antes = linhas
+            .iter()
+            .filter(|l| (travada - 2_000.0..travada).contains(&l.0))
+            .filter_map(|l| l.1)
+            .fold(0.0, f64::max);
+
+        // Depois de 1 s, a janela de deriva não acha nenhum quadro sobrando.
+        let excesso = excesso_no_piso(&linhas, fim + 1_000.0, fim + 2_000.0);
+        assert!(
+            excesso < f64::from(crate::FRAME_MS),
+            "1 s depois da travada, a fila ainda {excesso:.0} ms acima do alvo"
+        );
+        // E o atraso não carregou a travada inteira: no máximo o quanto o alvo
+        // subiu com ela (a rajada entra no jitter), nunca os 150 ms.
+        let depois = linhas
+            .iter()
+            .filter(|l| (fim + 1_000.0..fim + 3_000.0).contains(&l.0))
+            .filter_map(|l| l.1)
+            .fold(0.0, f64::max);
+        assert!(
+            depois < antes + dura / 2.0,
+            "o atraso foi de {antes:.0} para {depois:.0} ms"
+        );
+        // Sem emenda na fala: o excesso saiu na borda do buraco, como tardios.
+        assert_eq!(m.descartes_por_atraso, 0, "{m:?}");
+        assert!(
+            (1..=8).contains(&m.late_discards),
+            "tirou {} quadros por uma travada de 150 ms",
+            m.late_discards
+        );
+        // E depois da volta nenhum tique ficou sem voz: a fila no alvo ainda
+        // cobre o jitter.
+        let sem_voz = linhas
+            .iter()
+            .filter(|l| (fim + 100.0..fim + 9_000.0).contains(&l.0) && l.1.is_none())
+            .count();
+        assert_eq!(sem_voz, 0, "tiques sem voz depois da volta: {sem_voz}");
+    }
+
+    /// A mesma travada com dois quadros perdidos dentro dela: o buraco paga
+    /// a parte dele da fome (`plan_gap`), e o resto ainda sai na volta.
+    #[test]
+    fn uma_travada_com_perda_dentro_tambem_volta_ao_alvo() {
+        let (travada, dura) = (10_000.0, 150.0);
+        // Os quadros que sairiam no começo da travada: 499 e 500.
+        let (linhas, m) = fala_com_travada(20, travada, dura, &[499, 500], true);
+        let fim = travada + dura;
+        let excesso = excesso_no_piso(&linhas, fim + 1_000.0, fim + 2_000.0);
+        assert!(
+            excesso < f64::from(crate::FRAME_MS),
+            "1 s depois da travada, a fila ainda {excesso:.0} ms acima do alvo"
+        );
+        assert_eq!(m.descartes_por_atraso, 0, "{m:?}");
+        assert!(m.late_discards >= 1, "{m:?}");
+        assert_eq!(
+            m.frames_concealed + m.frames_silenced,
+            2,
+            "os dois perdidos contam como perda, e só eles: {m:?}"
+        );
+    }
+
+    /// **A fome da deriva não vira descarte.** Quem fala com o relógio mais
+    /// lento manda um quadro a menos de tempos em tempos, e quem ouve passa um
+    /// tique com fome — com a fila no alvo, e não acima dele. A volta não tem
+    /// atraso a pagar: nada sai como tardio, e a perda é a mesma de sem
+    /// deriva.
+    #[test]
+    fn a_fome_da_deriva_negativa_nao_tira_quadro_nenhum() {
+        for profile in [NetworkProfile::perfect(), NetworkProfile::lan()] {
+            let (parado, ..) = fala_continua_com_deriva(profile, 0.0, 11, 10);
+            let (m, ..) = fala_continua_com_deriva(profile, -300.0, 11, 10);
+            assert_eq!(m.late_discards, parado.late_discards, "{profile:?}: {m:?}");
+            assert_eq!(m.descartes_por_atraso, 0, "{profile:?}: {m:?}");
+            assert!(
+                m.loss_fraction() <= parado.loss_fraction() + 0.001,
+                "{profile:?}: {m:?}"
+            );
+        }
     }
 }
