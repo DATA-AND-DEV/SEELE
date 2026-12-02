@@ -797,7 +797,8 @@ async function principal() {
               console.log(`| ${motor} | ${caminho} | ${forma} | falhou: ${String(falha.message).split("\n")[0]} |`);
               continue;
             }
-            console.log(linha(motor, caminho, forma, m));
+            const nome = caminho === "nuvem" ? (a.sfuDeTeste ? "SFU de teste" : "Cloudflare") : caminho;
+            console.log(linha(motor, nome, forma, m));
             if (m.erros.length) console.error(`    erros na página: ${m.erros.join(" · ")}`);
             console.error(`    PLI ${m.pli ?? "—"}, NACK ${m.nack ?? "—"}, perdidos ${m.perdidos ?? "—"}, chaves saídas ${m.chavesSaidas}, sem fatia ${m.semFatia}, decodificados ${m.decodificados ?? "—"}, codificador ${m.codificador ?? "—"}`);
             resultados.push({ motor, caminho, forma, ...m });
