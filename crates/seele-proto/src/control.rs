@@ -3319,6 +3319,10 @@ pub enum ServerMessage {
     NuvemPublicada {
         /// A resposta SDP.
         resposta: String,
+        /// O remetente de cada faixa publicada, novo a cada publicação (ver
+        /// [`crate::nuvem::RemetenteDaFaixa`]), até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        remetentes: Vec<crate::nuvem::RemetenteDaFaixa>,
     },
     /// **Assine estas faixas**: quem hospeda pediu à Cloudflare as faixas de
     /// outras pessoas para a sessão deste membro (`tracks/new`, `location:
@@ -4454,8 +4458,16 @@ impl Validate for ServerMessage {
             }
             Self::TelaPorMidia { .. } | Self::FimDaTelaPorMidia { .. } => Ok(()),
             Self::PelaPonte { ponte, .. } => ponte.as_deref().map_or(Ok(()), check_nome_da_ponte),
-            Self::NuvemAberta { resposta } | Self::NuvemPublicada { resposta } => {
-                crate::nuvem::check_sdp(resposta)
+            Self::NuvemAberta { resposta } => crate::nuvem::check_sdp(resposta),
+            Self::NuvemPublicada {
+                resposta,
+                remetentes,
+            } => {
+                crate::nuvem::check_sdp(resposta)?;
+                crate::nuvem::check_faixas(
+                    remetentes.iter().map(|r| r.mid.as_str()),
+                    remetentes.len(),
+                )
             }
             Self::NuvemAssinar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
@@ -8015,8 +8027,8 @@ mod a_nuvem {
     //! 14: só os tipos, o vocabulário e os exemplares. Quem as usa é a onda 2.
     use super::*;
     use crate::nuvem::{
-        FaixaAssinada, FaixaPublicada, MotivoDaNuvem, TipoDeFaixa, MAX_FAIXAS_POR_MENSAGEM,
-        MAX_MID_LEN, MAX_SDP_LEN,
+        FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
+        MAX_FAIXAS_POR_MENSAGEM, MAX_MID_LEN, MAX_SDP_LEN,
     };
     use crate::vocabulario::{desde, desde_do_cliente};
 
@@ -8065,6 +8077,16 @@ mod a_nuvem {
             },
             ServerMessage::NuvemPublicada {
                 resposta: "v=0 publicada".into(),
+                remetentes: vec![
+                    RemetenteDaFaixa {
+                        mid: "0".into(),
+                        remetente: 17,
+                    },
+                    RemetenteDaFaixa {
+                        mid: "1".into(),
+                        remetente: 18,
+                    },
+                ],
             },
             ServerMessage::NuvemAssinar {
                 oferta: "v=0 assine".into(),
@@ -8073,11 +8095,13 @@ mod a_nuvem {
                         mid: "3".into(),
                         pessoa: PersonId(7),
                         tipo: TipoDeFaixa::Voz,
+                        remetente: 9,
                     },
                     FaixaAssinada {
                         mid: "4".into(),
                         pessoa: PersonId(8),
                         tipo: TipoDeFaixa::Camera,
+                        remetente: 9,
                     },
                 ],
             },
@@ -8162,6 +8186,7 @@ mod a_nuvem {
         for m in [
             ServerMessage::NuvemPublicada {
                 resposta: sdp(MAX_SDP_LEN + 1),
+                remetentes: Vec::new(),
             },
             ServerMessage::NuvemAssinar {
                 oferta: sdp(MAX_SDP_LEN + 1),
@@ -8215,12 +8240,30 @@ mod a_nuvem {
                     mid: mid(i),
                     pessoa: PersonId(u64::MAX),
                     tipo: TipoDeFaixa::Tela,
+                    remetente: 9,
                 })
                 .collect(),
         };
         assert!(encode(&assinar(MAX_FAIXAS_POR_MENSAGEM)).is_ok());
         assert!(matches!(
             encode(&assinar(MAX_FAIXAS_POR_MENSAGEM + 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        let publicada = |n: usize| ServerMessage::NuvemPublicada {
+            resposta: sdp(10),
+            remetentes: (0..n)
+                .map(|i| RemetenteDaFaixa {
+                    mid: mid(i),
+                    remetente: u32::MAX,
+                })
+                .collect(),
+        };
+        assert!(encode(&publicada(MAX_FAIXAS_POR_MENSAGEM)).is_ok());
+        assert!(matches!(
+            encode(&publicada(MAX_FAIXAS_POR_MENSAGEM + 1)),
             Err(ControlError::FieldTooLong {
                 field: "faixas",
                 ..
@@ -8254,6 +8297,7 @@ mod a_nuvem {
                 mid: mid(i),
                 pessoa: PersonId(u64::MAX),
                 tipo: TipoDeFaixa::SomDaTela,
+                remetente: 9,
             })
             .collect();
         let quadros = [
@@ -8264,6 +8308,15 @@ mod a_nuvem {
             encode(&ServerMessage::NuvemAssinar {
                 oferta: sdp(MAX_SDP_LEN),
                 faixas: faixas_assinadas,
+            }),
+            encode(&ServerMessage::NuvemPublicada {
+                resposta: sdp(MAX_SDP_LEN),
+                remetentes: (0..MAX_FAIXAS_POR_MENSAGEM)
+                    .map(|i| RemetenteDaFaixa {
+                        mid: mid(i),
+                        remetente: u32::MAX,
+                    })
+                    .collect(),
             }),
         ];
         for q in quadros {

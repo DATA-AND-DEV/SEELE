@@ -142,8 +142,8 @@ servidor:FimDaTelaPorMidia	0d440000
 servidor:PelaPonte	0e452a01054d61726961
 servidor:PelaPonte.SemMarca	0e452a00
 servidor:NuvemAberta	0f4603763d30
-servidor:NuvemPublicada	0f4703763d30
-servidor:NuvemAssinar	0f4803763d300101342a01
+servidor:NuvemPublicada	0f4703763d30010131ac02
+servidor:NuvemAssinar	0f4803763d300101342a01ac02
 servidor:NuvemFechou	0f49010134
 servidor:ChaveDoGrupo	0f4aac023333333333333333333333333333333333333333333333333333333333333333
 servidor:NuvemLigada	0f4b

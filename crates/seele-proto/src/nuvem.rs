@@ -77,6 +77,28 @@ pub struct FaixaAssinada {
     pub pessoa: PersonId,
     /// O que ela leva.
     pub tipo: TipoDeFaixa,
+    /// O remetente com que quem publica cifra esta faixa: o que quem recebe
+    /// passa a [`crate::cifra_de_midia::Decifrador::decifrar`]. É o mesmo
+    /// que quem hospeda deu a quem publica em [`RemetenteDaFaixa`].
+    pub remetente: u32,
+}
+
+/// O remetente que quem hospeda deu a uma faixa publicada
+/// ([`crate::control::ServerMessage::NuvemPublicada`]): quem publica cifra a
+/// faixa com [`crate::cifra_de_midia::Cifrador::novo`] e ele.
+///
+/// **Um remetente nunca se repete sob a mesma chave.** O nonce da cifra é o
+/// remetente seguido do contador, e o contador de um cifrador novo começa do
+/// zero: reaproveitar um remetente (uma reconexão, uma tela reaberta) repetiria
+/// o nonce. Quem atribui é o
+/// [`crate::cifra_de_midia::AtribuidorDeRemetentes`] de quem hospeda, que só
+/// recomeça numa época nova.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemetenteDaFaixa {
+    /// O `mid` da faixa na oferta de quem publica.
+    pub mid: String,
+    /// O remetente dela.
+    pub remetente: u32,
 }
 
 /// Por que a nuvem saiu ([`crate::control::ServerMessage::NuvemDesligada`]).

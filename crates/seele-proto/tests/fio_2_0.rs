@@ -63,7 +63,9 @@ use seele_proto::maquina::{
     PapelDaMaquina, TermoOferecido, TunelOferecido,
 };
 use seele_proto::mods::{ModAnunciado, Plataforma, PlataformasDoMod};
-use seele_proto::nuvem::{FaixaAssinada, FaixaPublicada, MotivoDaNuvem, TipoDeFaixa};
+use seele_proto::nuvem::{
+    FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
+};
 use seele_proto::perfil::{
     CampoDoPerfil, Efeito, ErroDeCampo, ImagemDoPerfil, LadoDoPerfil, MotivoDoCampo, PerfilPublico,
     RecusaDePerfil, TipoDaImagem,
@@ -1287,6 +1289,10 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
             "NuvemPublicada",
             ServerMessage::NuvemPublicada {
                 resposta: "v=0".into(),
+                remetentes: vec![RemetenteDaFaixa {
+                    mid: "1".into(),
+                    remetente: 300,
+                }],
             },
         ),
         (
@@ -1297,6 +1303,7 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                     mid: "4".into(),
                     pessoa: PersonId(42),
                     tipo: TipoDeFaixa::Tela,
+                    remetente: 300,
                 }],
             },
         ),

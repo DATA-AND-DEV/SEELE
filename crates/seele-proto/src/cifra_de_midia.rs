@@ -40,11 +40,19 @@
 //!
 //! # O contrato de quem chama
 //!
-//! **Um par (chave, remetente) nunca começa duas vezes.** O [`Cifrador`] conta
-//! a partir de zero, e dois cifradores com a mesma chave e o mesmo remetente
-//! repetiriam o nonce — o que no GCM entrega a chave de autenticação. Quem
-//! hospeda dá a cada sessão de cada pessoa um remetente que não repete dentro
-//! de uma época (e uma reconexão é sessão nova).
+//! **Um remetente nunca se repete sob a mesma chave.** O [`Cifrador`] conta a
+//! partir de zero, e dois cifradores com a mesma chave e o mesmo remetente
+//! repetiriam o nonce — o que no GCM entrega a chave de autenticação. Por isso
+//! o remetente é **de uma faixa publicada**, e não de uma pessoa: quem hospeda
+//! dá um novo a cada faixa de cada `NuvemPublicar` (o
+//! [`AtribuidorDeRemetentes`], devolvido em `NuvemPublicada`), e quem recebe
+//! o lê em `FaixaAssinada`. Uma faixa republicada (uma reconexão, uma tela
+//! reaberta) pede remetente novo e cifrador novo, sem reaproveitar o
+//! contador. Numa época nova a chave é outra, e os remetentes recomeçam.
+//!
+//! A chave do grupo é de todos os membros: ela protege da Cloudflare e de quem
+//! saiu, e não diz qual membro escreveu um quadro (quem hospeda diz, pelo
+//! `mid`).
 
 use std::collections::BTreeMap;
 
@@ -377,6 +385,52 @@ impl Cifrador {
             }
         }
         Ok(saida)
+    }
+}
+
+/// Quem hospeda dá os remetentes das faixas publicadas
+/// ([`crate::nuvem::RemetenteDaFaixa`]): **um remetente nunca se repete sob a
+/// mesma chave**, e só recomeça numa época nova (ver o doc do módulo).
+///
+/// Puro: quem o guarda é a sala de quem hospeda, um por servidor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AtribuidorDeRemetentes {
+    epoca: u32,
+    proximo: Option<u32>,
+}
+
+impl AtribuidorDeRemetentes {
+    /// Um atribuidor para a chave da época `epoca`, a partir do remetente 0.
+    #[must_use]
+    pub const fn novo(epoca: u32) -> Self {
+        Self {
+            epoca,
+            proximo: Some(0),
+        }
+    }
+
+    /// A época da chave cujos remetentes este atribuidor dá.
+    #[must_use]
+    pub const fn epoca(&self) -> u32 {
+        self.epoca
+    }
+
+    /// Um remetente que nunca saiu sob esta chave. `None` quando os 2³²
+    /// acabaram: é hora de trocar de época ([`Self::nova_epoca`]) antes de
+    /// publicar mais.
+    pub fn atribuir(&mut self) -> Option<u32> {
+        let dado = self.proximo?;
+        self.proximo = dado.checked_add(1);
+        Some(dado)
+    }
+
+    /// A chave trocou: os remetentes recomeçam. Uma época que não é mais nova
+    /// que a atual não muda nada — recomeçar sob a mesma chave repetiria um
+    /// nonce.
+    pub fn nova_epoca(&mut self, epoca: u32) {
+        if epoca > self.epoca {
+            *self = Self::novo(epoca);
+        }
     }
 }
 
@@ -891,6 +945,50 @@ mod testes {
         );
         assert!(texto.contains('4'));
         assert!(!texto.contains("171"), "a chave apareceu: {texto}");
+    }
+
+    #[test]
+    fn o_atribuidor_nunca_repete_um_remetente_sob_a_mesma_chave() {
+        let mut a = AtribuidorDeRemetentes::novo(4);
+        let dados: Vec<u32> = (0..1000).map(|_| a.atribuir().unwrap()).collect();
+        let unicos: std::collections::BTreeSet<u32> = dados.iter().copied().collect();
+        assert_eq!(unicos.len(), dados.len(), "um remetente repetiu");
+        // Uma época velha, ou a mesma, não faz recomeçar.
+        a.nova_epoca(4);
+        a.nova_epoca(3);
+        assert!(!dados.contains(&a.atribuir().unwrap()));
+        // Uma nova faz, e é a única vez que um remetente volta.
+        a.nova_epoca(5);
+        assert_eq!(a.epoca(), 5);
+        assert_eq!(a.atribuir(), Some(0));
+    }
+
+    #[test]
+    fn o_atribuidor_esgotado_pede_epoca_nova_em_vez_de_dar_a_volta() {
+        let mut a = AtribuidorDeRemetentes {
+            epoca: 1,
+            proximo: Some(u32::MAX),
+        };
+        assert_eq!(a.atribuir(), Some(u32::MAX));
+        assert_eq!(a.atribuir(), None, "deu a volta e repetiu o 0");
+        assert_eq!(a.atribuir(), None);
+        a.nova_epoca(2);
+        assert_eq!(a.atribuir(), Some(0));
+    }
+
+    /// Duas faixas da mesma pessoa (a voz e a tela) com remetentes do
+    /// atribuidor nunca dão o mesmo quadro cifrado para o mesmo contador.
+    #[test]
+    fn duas_faixas_com_remetentes_atribuidos_nao_repetem_o_nonce() {
+        let k = chave(1, 7);
+        let mut a = AtribuidorDeRemetentes::novo(k.epoca);
+        let mut voz = Cifrador::novo(&k, a.atribuir().unwrap());
+        let mut tela = Cifrador::novo(&k, a.atribuir().unwrap());
+        let quadro = opus();
+        assert_ne!(
+            voz.cifrar(Carga::Voz, &quadro).unwrap(),
+            tela.cifrar(Carga::Voz, &quadro).unwrap()
+        );
     }
 
     proptest::proptest! {
