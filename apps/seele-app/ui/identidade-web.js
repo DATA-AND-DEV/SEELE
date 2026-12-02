@@ -731,12 +731,18 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         }
         if (substituida()) return { erro: "sem-tentativa" };
       }
+      // CONTA-WEB-INICIO — com a conta aberta (C4, decisão F), a chave dela
+      // vale em todos os servidores. O registro guardado continua com a chave
+      // desta página, que volta a valer ao sair da conta.
+      const daConta = typeof chaveDaContaNaPagina === "function" ? await chaveDaContaNaPagina() : null;
+      if (substituida()) return { erro: "sem-tentativa" };
+      // CONTA-WEB-FIM
       const alvo = {
         endereco: lido.alvo,
         alternativos: lido.alternativos ?? [],
         impressao: lido.impressao,
         bilhete,
-        chave: esta.chave,
+        chave: daConta?.chave ?? esta.chave,
         conhecido: Boolean(esta.conhecido),
         ...(lido.codigoDoServidor ? { codigoDoServidor: lido.codigoDoServidor } : {}),
         ...(urlDoSinal ? { urlDoSinal } : {}),
@@ -1070,7 +1076,16 @@ function noBancoPessoalWeb(loja, modo, fazer) {
     };
   });
 }
+// CONTA-WEB-INICIO — com a conta aberta (C4), a identidade pessoal da página
+// é a da conta: o código, a sala pessoal e a conversa direta passam a ser os
+// dela. A identidade da origem fica onde estava (e no arquivo da conta), e
+// volta ao sair.
 async function identidadePessoalDoNavegador() {
+  const daConta = typeof chaveDaContaNaPagina === "function" ? await chaveDaContaNaPagina() : null;
+  return daConta ?? identidadePessoalDaOrigem();
+}
+// CONTA-WEB-FIM
+async function identidadePessoalDaOrigem() {
   if (!identidadePessoalPrometida) {
     identidadePessoalPrometida = (async () => {
       let registro = await noBancoPessoalWeb("identidade", "readonly", loja => loja.get("pessoal"));
@@ -1135,7 +1150,12 @@ async function alterarContatoPessoalWeb(codigo, mudar) {
 async function contatosPessoaisWeb(soAmigos = false) {
   const contatos = await noBancoPessoalWeb("contatos", "readonly", loja => loja.getAll());
   // O pino de chave não atravessa a projeção da agenda.
-  return contatos.filter(c => !soAmigos || c.amigo).map(({ chavePublica, ...contato }) => contato);
+  const daPagina = contatos.filter(c => !soAmigos || c.amigo).map(({ chavePublica, ...contato }) => contato);
+  // CONTA-WEB-INICIO — os amigos da conta aberta somam aos desta página (C4).
+  const conhecidos = new Set(daPagina.map(c => c.codigo));
+  const daConta = typeof amigosDaContaNaPagina === "function" ? amigosDaContaNaPagina() : [];
+  return daPagina.concat(daConta.filter(c => !conhecidos.has(c.codigo)));
+  // CONTA-WEB-FIM
 }
 async function conferirParPessoalWeb(codigo, publica, apelido = null, direcao = null) {
   codigo = await codigoPessoalWebLido(codigo);
@@ -1226,7 +1246,8 @@ function motivoDaLigacaoPeloCodigoWeb(erro, codigo) {
 }
 
 async function preferenciaDeReceberPessoalWeb(receber) {
-  const identidade = await identidadePessoalDoNavegador();
+  // A preferência é da origem, com ou sem conta aberta (CONTA-WEB).
+  const identidade = await identidadePessoalDaOrigem();
   if (receber === undefined) return identidade.receber !== false;
   await noBancoPessoalWeb("identidade", "readwrite", loja => {
     const pedido = loja.get("pessoal");

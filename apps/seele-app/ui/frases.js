@@ -4994,3 +4994,51 @@ const FRASES_DO_RELAY = Object.freeze({
   naPagina: "O relay da Cloudflare de cada um é do app do SEELE: no navegador, a página não guarda a chave nem usa o relay.",
 });
 // REDE-RELAY-FIM
+
+// CONTA-WEB-INICIO — a conta na página (C4; desenho da conta, decisões E e F).
+// A aba CONTA do navegador: só entrar (criar conta é no app). A do app é a
+// `FRASES_DA_CONTA`, do C3; as duas não dividem chave.
+const FRASES_DA_CONTA_WEB = Object.freeze({
+  secao: "CONTA",
+  secaoNota: "Seus servidores e amigos neste navegador",
+  titulo: "ENTRAR NA SUA CONTA",
+  tituloNota: "A mesma pessoa do app, com o mesmo código",
+  email: "E-MAIL",
+  senha: "SENHA",
+  lembrar: "Lembrar neste navegador",
+  lembrarNota: "Sem marcar, a conta fecha quando você fecha esta aba.",
+  entrar: "ENTRAR",
+  entrando: "Abrindo a sua conta… (a senha leva uns segundos para virar chave, de propósito)",
+  criarNoApp: "Ainda não tem conta? Ela se cria no app do SEELE, em Configurações › Conta. Aqui no navegador só se entra.",
+  semServico: "A conta ainda não está disponível nesta página.",
+  dentroTitulo: "SUA CONTA",
+  dentro: (email) => `Você entrou como ${email}.`,
+  seuCodigo: (codigo) => `Seu código neste navegador agora é o da conta: ${codigo}.`,
+  lembrada: "Lembrada neste navegador: ela volta quando você abrir a página de novo.",
+  soNaAba: "Só nesta aba: ao fechar, o navegador esquece a conta.",
+  sair: "SAIR DA CONTA",
+  saiu: "Você saiu da conta. Este navegador voltou a ser como era antes de entrar.",
+  servidores: "SERVIDORES DA CONTA",
+  semServidores: "Nenhum servidor na conta ainda.",
+  hospedadoEm: (onde) => `hospedado no ${onde}`,
+  entrarNoServidor: "ENTRAR",
+  amigos: "AMIGOS DA CONTA",
+  semAmigos: "Nenhum amigo na conta ainda.",
+  ePonte: "ponte",
+  arquivo: "As chaves que este navegador usava antes de entrar ficam guardadas aqui, sem apagar: os amigos que você tinha nesta página foram somados aos da conta.",
+  sincronizando: "Trazendo os servidores e os amigos da conta…",
+  recusas: Object.freeze({
+    "email-vazio": "Digite o e-mail da conta.",
+    "senha-vazia": "Digite a senha.",
+    "senha-errada": "E-mail ou senha não conferem.",
+    "email-nao-confirmado": "Confirme o e-mail da conta antes de entrar: o link foi para a sua caixa de entrada.",
+    "muitas-tentativas": "Tentativas demais agora. Espere um pouco e tente de novo.",
+    "sem-rede": "O serviço de contas não respondeu. Confira a internet e tente de novo.",
+    "cofre": "A conta abriu, mas a chave guardada nela não. Entre no app do SEELE e confira a conta por lá.",
+    "pagina-antiga": "Esta página está desatualizada. Recarregue para entrar na conta.",
+    "sem-servico": "A conta ainda não está disponível nesta página.",
+    "sessao-encerrada": "A sessão desta conta foi encerrada (em outro aparelho, ou a senha mudou). Entre de novo.",
+  }),
+  desconhecida: "Não deu certo agora. Tente de novo.",
+});
+// CONTA-WEB-FIM

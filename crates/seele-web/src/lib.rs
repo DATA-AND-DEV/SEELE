@@ -19,6 +19,8 @@
 pub mod cargos;
 pub mod chamada;
 pub mod comandos;
+#[cfg(feature = "conta")]
+pub mod conta;
 pub mod fluxos;
 pub mod fronteira;
 pub mod ligacao;

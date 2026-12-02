@@ -106,7 +106,14 @@ const RULES: &[(&str, &[&str])] = &[
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo
     // atrás de uma fronteira de JSON, e nada que faça E/S. As peças sem E/S que
     // um dia saírem do `seele-core` entram aqui por nome, cada uma argumentada.
-    ("seele-web", &["seele-proto", "seele-voz", "seele-sessao"]),
+    //
+    // A conta na página (C4): entrar, abrir o cofre e as listas cifradas pelo
+    // mesmo `seele-conta` do app, para a página chegar às mesmas chaves. Ele
+    // também é sem E/S e compila para o `wasm32-unknown-unknown`.
+    (
+        "seele-web",
+        &["seele-proto", "seele-voz", "seele-sessao", "seele-conta"],
+    ),
     // A conta do lado do cliente (desenho da conta, C2): a frase, a senha, o
     // cofre e as listas cifradas, sem E/S, para o app e para o `wasm` da
     // página. Folha: não conhece o protocolo nem a sessão; quem a usa (o app,

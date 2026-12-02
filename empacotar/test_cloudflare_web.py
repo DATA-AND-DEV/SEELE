@@ -33,7 +33,7 @@ case "$*" in
   *pacote-web)
     [ "${FALHAR_PACOTE:-0}" = 0 ] || exit 42
     mkdir -p target/pacote-web
-    for f in index.html seele_web.wasm seele_motor_web.wasm _headers 404.html; do
+    for f in index.html seele_web.wasm seele_web_conta.wasm seele_motor_web.wasm _headers 404.html; do
       [ "${SEM_ARQUIVO:-}" = "$f" ] || echo teste > "target/pacote-web/$f"
     done
     [ "${MUDAR_LOCK:-0}" = 0 ] || echo alterado >> Cargo.lock

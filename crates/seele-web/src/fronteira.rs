@@ -170,6 +170,15 @@
 //! | `voz_tocar_recepcao(agora_ms, fora)` | 0 | `{"jitter_ms", "perda", "relato": {"perda", "jitter_ms"} \| null}` |
 //! | | 1 | `{"erro": …}` |
 //!
+//! **A conta na página** (C4; `crate::conta`): entrar, abrir o cofre e as
+//! listas cifradas, pelo mesmo `seele-conta` do app. Só no `.wasm` da conta
+//! (a feature `conta`, o `seele_web_conta.wasm`).
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `conta_operar(pedido)` | 0 | a resposta da ação (a tabela de [`crate::conta`]) |
+//! | | 1 | `{"erro": …}` |
+//!
 //! O som atravessa como bytes de `f32` em little-endian, e não como um
 //! `Float32Array` sobre a memória: um bloco de [`alocar`] não promete
 //! alinhamento de quatro bytes.
@@ -416,6 +425,22 @@ pub unsafe extern "C" fn chamada_operar(ptr: *const u8, len: usize) -> u32 {
     // SAFETY: repassa o contrato desta função ao de entrada.
     let bytes = unsafe { entrada(ptr, len) };
     let lido = crate::chamada::operar(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("erro").is_some());
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
+/// Uma ação da conta na página (`crate::conta`), em JSON: 0 com a
+/// resposta, ou 1 com `{"erro": …}`. Só com a feature `conta`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "conta")]
+#[no_mangle]
+pub unsafe extern "C" fn conta_operar(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::conta::operar(std::str::from_utf8(bytes).unwrap_or(""));
     let codigo = u32::from(lido.get("erro").is_some());
     dizer(lido.to_string().into_bytes(), codigo)
 }
@@ -2685,6 +2710,22 @@ pub mod prova {
             },
             Err(e) => erro(&e),
         }
+    }
+
+    /// **Só para a bancada**: o `POST /v1/contas` de uma conta de teste
+    /// (`crate::conta::criar_para_a_bancada`). A página só entra.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` e `len` como em [`entrada`].
+    #[cfg(feature = "conta")]
+    #[no_mangle]
+    pub unsafe extern "C" fn conta_prova_criar(ptr: *const u8, len: usize) -> u32 {
+        // SAFETY: repassa o contrato desta função ao de `entrada`.
+        let bytes = unsafe { entrada(ptr, len) };
+        let lido = crate::conta::criar_para_a_bancada(texto_de(bytes));
+        let codigo = u32::from(lido.get("erro").is_some());
+        dizer(lido.to_string().into_bytes(), codigo)
     }
 
     /// [`analisar_link`](super::analisar_link) com a origem dada: os casos da
