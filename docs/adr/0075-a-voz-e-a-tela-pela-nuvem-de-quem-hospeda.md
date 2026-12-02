@@ -100,10 +100,16 @@ dela é ignorado sem derrubar a sessão (registrado).
    `NuvemResposta { resposta }` (levada a `renegotiate`). **Uma de cada vez
    por membro:** o que mais houver para assinar espera a resposta e sai junto
    na assinatura seguinte.
-   **A colisão:** um `NuvemPublicar` que chega enquanto o servidor espera a
-   `NuvemResposta` é descartado (a Cloudflare não desfaz a oferta dela: 406).
+   **A colisão:** **todo `NuvemPublicar` ainda não atendido quando sai um
+   `NuvemAssinar` é nulo** (a Cloudflare não desfaz a oferta dela: 406). O que
+   chega enquanto o servidor espera a `NuvemResposta` é descartado, e o que
+   ficou guardado enquanto a chamada da assinatura voava também (N10): o
+   membro não tem como saber qual dos dois aconteceu, e publicar a guardada
+   seria publicar uma oferta que ele já desfez (o SFU a recusa e a nuvem
+   desliga por falha).
    O membro é o «par educado» da negociação perfeita: ao receber
-   `NuvemAssinar` com uma oferta própria sem resposta, desfaz a dele (no
+   `NuvemAssinar` com uma oferta própria sem resposta — na página, desde antes
+   do `createOffer`, e não só depois de o `NuvemPublicar` sair —, desfaz a dele (no
    `str0m`, o `accept_offer` invalida a `SdpPendingOffer`, e o `merge` a
    reaproveita; no navegador, o `setRemoteDescription` faz o rollback),
    responde, e manda o `NuvemPublicar` de novo. Um `NuvemPublicar` que chega
@@ -368,12 +374,24 @@ casos:
 No WebKit, a maior lacuna medida entre pacotes que chegam fica em ~1,05 s
 (a pausa da renegociação); no Chromium, em ~35 ms.
 
+**A pausa do WebKit, medida na N10** (20 rodadas no WebKit, com a colisão
+forçada e tratada em todas): o maior silêncio da voz do WebKit em quem o
+assina sozinho ficou entre 410 e 1070 ms nas 19 rodadas verdes (~1,05 s na
+maioria); em **1 de 20** a voz não voltou dentro dos 1500 ms, quem a assinava
+viu queda e **voltou pela ponte** (o recuo funcionou: a voz seguiu pelo caminho
+de hoje). O limiar não mudou. Na bancada, uma queda num caso em que quem
+assiste é o WebKit e há renegociação de tela (os casos 3 e 4) é **aviso** no
+relatório, com a medida e a conferência do recuo, e os casos seguintes, que
+dependem da nuvem, não rodam naquela rodada; qualquer outra queda continua
+falha.
+
 **A conferir na onda 3:**
 
 - Com o WebKit assistindo, duas renegociações seguidas (trocar de tela e voltar)
   já somaram uma vez mais de 1500 ms de silêncio na voz dele, e quem o assinava
   sozinho viu queda (1 em 3 rodadas).
-- Esses números são do WebKit do Playwright, e não do Safari.
+- Esses números são do WebKit do Playwright, e não do Safari: a pausa (e o
+  1 em 20 acima de 1500 ms da N10) vai à conferência no Safari real.
 
 ## O que ficou de fora
 

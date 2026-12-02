@@ -23,8 +23,11 @@
 //! assinaturas saem da conta seguinte).
 //!
 //! **A colisão** (`NuvemPublicar` do membro cruzando com um `NuvemAssinar`
-//! nosso): o servidor descarta o `NuvemPublicar` que chega enquanto espera a
-//! `NuvemResposta`. O membro, ao receber `NuvemAssinar` com uma oferta própria
+//! nosso): **todo `NuvemPublicar` ainda não atendido quando sai um
+//! `NuvemAssinar` é nulo** — o que chega enquanto o servidor espera a
+//! `NuvemResposta` é descartado, e o que ficou guardado enquanto a chamada da
+//! assinatura voava também (o membro não tem como saber qual dos dois
+//! aconteceu). O membro, ao receber `NuvemAssinar` com uma oferta própria
 //! sem resposta, desfaz a dele, responde a nossa e manda o `NuvemPublicar` de
 //! novo (é o «par educado» da negociação perfeita do WebRTC).
 //!
@@ -1007,6 +1010,15 @@ impl Conducao {
                     });
                 }
                 membro.ocupacao = Some(Ocupacao::EsperandoResposta);
+                // Um `NuvemPublicar` guardado enquanto esta assinatura voava
+                // é nulo: o membro, ao ver o `NuvemAssinar` com a oferta dele
+                // sem resposta, a desfaz e manda outra (a colisão, acima).
+                if membro.publicar_pendente.take().is_some() {
+                    tracing::info!(
+                        %sessao,
+                        "nuvem: NuvemPublicar cruzou com um NuvemAssinar; descartado (o membro manda de novo)"
+                    );
+                }
                 efeitos.push(Efeito::Mandar {
                     sessao,
                     mensagem: ServerMessage::NuvemAssinar { oferta, faixas },

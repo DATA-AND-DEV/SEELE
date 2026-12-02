@@ -22,7 +22,13 @@
 //    a conexão com o SFU abre (`NuvemAberta`).
 // 2. **Ouvir e falar**: na sala de voz, a voz de cada uma sai pela nuvem
 //    (`enviadosPelaNuvem`) e chega à outra decifrada e decodificada
-//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter.
+//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter. **A colisão é
+//    forçada** (N10): a oferta da voz do Beto segura até chegar o
+//    `NuvemAssinar` da voz da Ana, que a encontra sem resposta. Com
+//    `--colisao antes` (o padrão), a oferta segura antes de ir a quem hospeda
+//    (a janela entre o `createOffer` e o `NuvemPublicar`); com `--colisao
+//    depois`, ela vai, e quem segura é o `NuvemAssinar`, que a página só lê
+//    depois de mandar o `NuvemPublicar` (o servidor o descarta).
 // 3. **Transmitir e assistir**: Ana compartilha a tela; ela sai pela nuvem
 //    (o espelho dela vem dos quadros em claro do worker), Beto pede para
 //    assistir e a tela chega pela assinatura (`ScreenOpened` com as medidas
@@ -35,7 +41,15 @@
 //    `RTCRtpScriptTransform`): ela não diz que pode, entra e fala pelo
 //    caminho de hoje, sem erro no console.
 //
-// Sai com 1 no primeiro caso que falhar, dizendo qual.
+// **A pausa do WebKit** (ADR 0075, medida na N10): ao aplicar a renegociação
+// que assina uma tela, o WebKit cala a própria voz por ~1 s, e 1 em 20
+// rodadas passou dos 1500 ms do limiar de uma voz só. No WebKit, a queda que
+// a Ana (que assina sozinha a voz do Beto) vê nos casos 3 e 4 é **aviso**, com
+// a medida e a conferência do recuo (a voz do Beto segue chegando pela
+// ponte); os casos seguintes, que dependem da nuvem, não rodam naquela rodada.
+// Qualquer outra queda é falha.
+//
+// Sai com 1 se algum caso falhar, dizendo qual.
 
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -50,7 +64,7 @@ const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
 
 const argumentos = process.argv.slice(2);
 const opcao = (nome) => (argumentos.includes(nome) ? argumentos[argumentos.indexOf(nome) + 1] : null);
-const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && argumentos[i - 1] === "--json"));
+const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--json", "--colisao"].includes(argumentos[i - 1])));
 const [caminhoDoWasm, caminhoDaCifra, caminhoDoServidor, motor] = posicionais;
 if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => caminho && fs.existsSync(caminho)) || !["chromium", "webkit"].includes(motor)) {
   console.error(
@@ -60,6 +74,11 @@ if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => camin
   process.exit(2);
 }
 const SAIDA_JSON = opcao("--json");
+const COLISAO = opcao("--colisao") ?? "antes";
+if (!["antes", "depois"].includes(COLISAO)) {
+  console.error("--colisao: antes ou depois");
+  process.exit(2);
+}
 
 let terminou = false;
 process.on("beforeExit", () => {
@@ -70,7 +89,11 @@ process.on("beforeExit", () => {
 });
 
 const falhas = [];
-const medidas = { motor };
+const avisos = [];
+const medidas = { motor, avisos };
+
+/** A queda tolerada da pausa do WebKit: os casos seguintes não rodam. */
+class QuedaNaPausaDoWebKit extends Error {}
 const confere = (caso, condicao, detalhe) => {
   if (!condicao) falhas.push(`${caso}: ${detalhe}`);
 };
@@ -116,11 +139,34 @@ function subirOServidor() {
 
 const dormir = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 
+/** O console de cada aba, para dizer onde uma aba travou. */
+const consoles = new WeakMap();
+
+/**
+ * **Uma aba que não responde vira falha, e não uma bancada pendurada**: o
+ * `evaluate` de uma página travada nunca volta. O erro diz o quê, e o fim do
+ * console da aba.
+ */
+async function naAba(aba, o_que, funcao, arg, prazoMs = 30_000) {
+  let relogio;
+  const travou = new Promise((_, rejeitar) => {
+    relogio = setTimeout(() => {
+      const fim = (consoles.get(aba) ?? []).slice(-8).map((m) => `${m.tipo}: ${m.texto}`);
+      rejeitar(new Error(`a aba travou em ${o_que} (${prazoMs} ms sem responder); o fim do console: ${JSON.stringify(fim)}`));
+    }, prazoMs);
+  });
+  try {
+    return await Promise.race([aba.evaluate(funcao, arg), travou]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
 async function esperar(aba, funcao, arg, prazoMs = 15_000) {
   const fim = Date.now() + prazoMs;
   let ultimo;
   for (;;) {
-    ultimo = await aba.evaluate(funcao, arg);
+    ultimo = await naAba(aba, "uma espera", funcao, arg);
     if (ultimo && ultimo.pronto) return ultimo;
     if (Date.now() > fim) return ultimo;
     await dormir(150);
@@ -128,7 +174,9 @@ async function esperar(aba, funcao, arg, prazoMs = 15_000) {
 }
 
 const invocar = (aba, comando, args) =>
-  aba.evaluate(
+  naAba(
+    aba,
+    `o ${comando}`,
     async ({ comando, args }) => {
       try {
         return { ok: await window.__TAURI__.core.invoke(comando, args) };
@@ -149,6 +197,7 @@ async function abrirUmaPagina(navegador, endereco, { tom, semTransformacao = fal
   const aba = await contexto.newPage();
   await contexto.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (rota) => rota.abort());
   const doConsole = [];
+  consoles.set(aba, doConsole);
   aba.on("console", (mensagem) => doConsole.push({ tipo: mensagem.type(), texto: mensagem.text() }));
   aba.on("pageerror", (erro) => doConsole.push({ tipo: "pageerror", texto: erro.message }));
   await aba.addInitScript(
@@ -216,6 +265,74 @@ async function entrarNaVoz(pagina, nome, sala) {
   confere("a sala de voz", aberto.pronto, `o áudio de ${nome} não abriu: ${aberto.abertura}`);
 }
 
+/**
+ * **Força a colisão** (N10) na próxima publicação desta página: a oferta dela
+ * e o próximo `NuvemAssinar` cruzam, seja qual for a ordem em que chegariam
+ * (no WebKit, a faixa da voz fica pronta depois da assinatura).
+ *
+ * - `antes`: o `NuvemAssinar` só é lido com a oferta segura antes do
+ *   `setLocalDescription`, e ela só segue depois de ele ser lido (a janela
+ *   entre o `createOffer` e o `NuvemPublicar`, o achado da N9).
+ * - `depois`: a oferta segura até o `NuvemAssinar` chegar (sem ser lido: o
+ *   servidor já espera a resposta), e ele só é lido depois de a página mandar
+ *   o `NuvemPublicar` (que o servidor descarta).
+ *
+ * Em `window.colisaoForcada`, se cruzou; em `window.rastroDaColisao`, a ordem.
+ */
+const forcarAColisao = (aba, quando) =>
+  aba.evaluate((quando) => {
+    window.colisaoForcada = null;
+    const t0 = performance.now();
+    window.rastroDaColisao = [];
+    const anotar = (o_que) => window.rastroDaColisao.push(`${Math.round(performance.now() - t0)} ${o_que}`);
+    const ate = async (condicao) => {
+      const fim = Date.now() + 8000;
+      while (!condicao() && Date.now() < fim) await new Promise((pronto) => setTimeout(pronto, 10));
+      return condicao();
+    };
+    const sessao = sessaoDaPonte.atual;
+    let segurando = false;
+    let publicou = false;
+    let lido = false;
+    let chegou = false;
+    const atender = sessao.atender.bind(sessao);
+    sessao.atender = (comando, args) => {
+      if (comando.startsWith("nuvem_")) anotar(comando);
+      const feito = atender(comando, args);
+      if (comando === "nuvem_publicar") publicou = true;
+      return feito;
+    };
+    const aoDobrar = sessao.aoDobrar;
+    let armada = true;
+    sessao.aoDobrar = (mensagem) => {
+      const nome = typeof mensagem === "string" ? mensagem : Object.keys(mensagem ?? {})[0] ?? "";
+      if (/^Nuvem/.test(nome)) anotar(nome);
+      if (armada && nome === "NuvemAssinar") {
+        armada = false;
+        chegou = true;
+        ate(() => (quando === "antes" ? segurando : publicou)).then((cruzou) => {
+          window.colisaoForcada = cruzou;
+          anotar("o NuvemAssinar é lido");
+          aoDobrar(mensagem);
+          lido = true;
+        });
+        return;
+      }
+      return aoDobrar(mensagem);
+    };
+    const original = RTCPeerConnection.prototype.setLocalDescription;
+    RTCPeerConnection.prototype.setLocalDescription = async function (descricao) {
+      if (descricao?.type === "offer") {
+        RTCPeerConnection.prototype.setLocalDescription = original;
+        anotar("a oferta segura");
+        segurando = true;
+        await ate(() => (quando === "antes" ? lido : chegou));
+        anotar("a oferta segue");
+      }
+      return original.call(this, descricao);
+    };
+  }, quando);
+
 /** A nuvem da sessão e a voz, de uma vez. */
 const lerANuvem = (aba) =>
   aba.evaluate(async () => {
@@ -244,10 +361,42 @@ const errosDoConsole = (pagina) =>
     doMotor = await webkit().launch();
   }
   const paginas = [];
+  let ana;
+  let beto;
+  /**
+   * **A queda da pausa do WebKit** (ver o topo): no WebKit, se a Ana viu a
+   * nuvem cair no `caso`, a queda vira aviso — com a medida e o recuo
+   * conferido — e o que segue não roda. Volta sem nada se não houve queda da
+   * Ana, ou fora do WebKit; o recuo que não funcionou é falha.
+   */
+  async function aPausaDoWebKit(caso) {
+    if (motor !== "webkit") return;
+    const contas = await naAba(ana.aba, "a queda da ana", () => sessaoDaPonte.atual.nuvem.contas());
+    if (contas.quedas === 0) return;
+    const doBeto = await naAba(beto.aba, "o diagnóstico do beto", () => sessaoDaPonte.atual.nuvem.diagnostico());
+    const vozDoBeto = (doBeto?.faixas ?? []).find((f) => f.tipo === "outbound-rtp" && f.kind === "audio");
+    const antes = await naAba(ana.aba, "a voz da ana", () => vozDaPonte.atual.contas().then((c) => c.pagina.chegados));
+    const recuo = await esperar(ana.aba, async (antes) => {
+      const chegados = (await vozDaPonte.atual.contas()).pagina.chegados;
+      return { pronto: chegados - antes >= 50, pelaPonte: chegados - antes };
+    }, antes, 10_000);
+    const medida = {
+      caso,
+      maior_silencio_antes_da_queda_ms: contas.worker?.entrada?.maiorSilencioMs ?? null,
+      limiar_ms: 1500,
+      decifrados_da_voz_do_beto: contas.worker?.entrada?.decifrados ?? null,
+      pacotes_de_voz_que_o_beto_mandou: vozDoBeto?.pacotes ?? null,
+      recuo_pela_ponte: recuo.pelaPonte,
+    };
+    medidas.queda_na_pausa_do_webkit = medida;
+    confere(caso, recuo.pronto, `a nuvem da ana caiu na pausa do WebKit e a voz do beto não voltou pela ponte: ${JSON.stringify(medida)}`);
+    avisos.push(`${caso}: a nuvem da ana caiu na pausa do WebKit (a voz do beto passou do limiar de uma voz só), e voltou pela ponte; os casos seguintes não rodaram nesta rodada: ${JSON.stringify(medida)}`);
+    throw new QuedaNaPausaDoWebKit();
+  }
   try {
     // ------------------------------------------------------- 1. a nuvem liga
-    const ana = await abrirUmaPagina(doChromium, endereco, { tom: 470 });
-    const beto = await abrirUmaPagina(doMotor, endereco, { tom: 1130 });
+    ana = await abrirUmaPagina(doChromium, endereco, { tom: 470 });
+    beto = await abrirUmaPagina(doMotor, endereco, { tom: 1130 });
     paginas.push(ana, beto);
     await entrar(ana, servidor.link, "ana");
     await entrar(beto, servidor.link, "beto");
@@ -262,6 +411,7 @@ const errosDoConsole = (pagina) =>
     // ------------------------------------------------ 2. ouvir e falar
     const sala = (await invocar(ana.aba, "snapshot", {})).ok?.voice_rooms?.[0]?.id;
     await entrarNaVoz(ana, "ana", sala);
+    await forcarAColisao(beto.aba, COLISAO);
     await entrarNaVoz(beto, "beto", sala);
     for (const [nome, pagina, outra] of [["ana", ana, "beto"], ["beto", beto, "ana"]]) {
       const ouviu = await esperar(pagina.aba, async () => {
@@ -272,6 +422,11 @@ const errosDoConsole = (pagina) =>
       medidas[`voz_${nome}`] = ouviu.voz;
       confere("2", ouviu.pronto, `${nome} não falou e ouviu ${outra} pela nuvem: ${JSON.stringify(ouviu)}`);
     }
+    const colisao = await beto.aba.evaluate(() => ({ forcada: window.colisaoForcada, contas: sessaoDaPonte.atual.nuvem.contas() }));
+    medidas.colisao = { quando: COLISAO, forcada: colisao.forcada, colisoes: colisao.contas.colisoes, publicadas: colisao.contas.publicadas, rastro: await beto.aba.evaluate(() => window.rastroDaColisao) };
+    medidas.mensagens_beto_no_caso_2 = await beto.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 20));
+    confere("2", colisao.forcada === true, `a colisão (${COLISAO}) não foi forçada: o NuvemAssinar não cruzou com a oferta do beto`);
+    confere("2", colisao.contas.colisoes === 1 && colisao.contas.publicadas === 1, `o beto não tratou a colisão (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
 
     // ---------------------------------------- 3. transmitir e assistir
     const antesNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
@@ -285,8 +440,13 @@ const errosDoConsole = (pagina) =>
     }, undefined, 15_000);
     confere("3", transmitindo.pronto, `beto não viu a transmissão: ${JSON.stringify(transmitindo.transmissoes)}`);
     const tela = transmitindo.transmissoes?.[0]?.tela ?? transmitindo.transmissoes?.[0]?.screen;
-    const pelaNuvem = await ana.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().publicadas);
-    confere("3", pelaNuvem >= 2, `a tela da ana não foi publicada na nuvem: ${pelaNuvem} faixas`);
+    // O `ScreenShareStarted` chega a quem assiste antes de o `NuvemPublicada`
+    // da tela voltar à ana: espera-se a publicação, sem ler uma vez só.
+    const pelaNuvem = await esperar(ana.aba, () => {
+      const publicadas = sessaoDaPonte.atual.nuvem.contas().publicadas;
+      return { pronto: publicadas >= 2, publicadas };
+    }, undefined, 10_000);
+    confere("3", pelaNuvem.pronto, `a tela da ana não foi publicada na nuvem: ${pelaNuvem.publicadas} faixas`);
     confere("3", (await invocar(beto.aba, "assistir", { tela, quero: true })).ok === null, "o assistir do beto não respondeu null");
     const assistindo = await esperar(beto.aba, async (antes) => {
       const eventos = window.eventosDaBancada.slice(antes);
@@ -339,6 +499,7 @@ const errosDoConsole = (pagina) =>
     // isso por queda (`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`). A espera passa
     // do limiar, para a pausa caber inteira aqui dentro.
     await dormir(2500);
+    await aPausaDoWebKit("3");
     for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
       const contas = await pagina.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas());
       medidas[`silencio_${nome}`] = contas.worker?.entrada?.maiorSilencioMs ?? null;
@@ -399,6 +560,7 @@ const errosDoConsole = (pagina) =>
       return { pronto: Boolean(abriu) && quadros >= 10, abriu: abriu?.ScreenOpened, quadros, ligada: sessaoDaPonte.atual.nuvem.contas().ligada };
     }, { antes: antesNoBeto2, tela: telaDoCaio }, 25_000);
     medidas.beto_viu_o_caio = betoViu;
+    if (!(betoViu.pronto && betoViu.ligada)) await aPausaDoWebKit("4");
     confere("4", betoViu.pronto && betoViu.ligada, `beto (na nuvem) não viu a tela do caio pelo caminho de hoje: ${JSON.stringify(betoViu)}`);
     confere("4", (await invocar(caio.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar do caio não respondeu null");
     // Beto volta à tela da ana, pela nuvem.
@@ -409,9 +571,11 @@ const errosDoConsole = (pagina) =>
       const quadros = eventos.filter((e) => e && e.ScreenFrame && e.ScreenFrame.screen === arg.tela).length;
       return { pronto: quadros >= 10 && sessaoDaPonte.atual.nuvem.contas().assinadas >= 2, quadros, assinadas: sessaoDaPonte.atual.nuvem.contas().assinadas };
     }, { antes: antesDaVolta, tela }, 25_000);
+    if (!deVoltaAAna.pronto) await aPausaDoWebKit("4");
     confere("4", deVoltaAAna.pronto, `beto não voltou à tela da ana pela nuvem: ${JSON.stringify(deVoltaAAna)}`);
     const nenhumaQueda = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas())));
     medidas.silencio_no_caso_4 = nenhumaQueda.map((c) => c.worker?.entrada?.maiorSilencioMs ?? null);
+    await aPausaDoWebKit("4");
     confere("4", nenhumaQueda.every((c) => c.quedas === 0 && c.ligada), `com caio fora da nuvem, a nuvem caiu: ${JSON.stringify(nenhumaQueda)}`);
 
     // ------------------------------------------------- 5. a nuvem cai
@@ -460,7 +624,15 @@ const errosDoConsole = (pagina) =>
     const errosDoCaio = errosDoConsole(caio).concat(caio.doConsole.filter((m) => m.texto.startsWith("nuvem:")));
     confere("6", errosDoCaio.length === 0, `sem a transformação, o console teve erro: ${JSON.stringify(errosDoCaio.slice(0, 5))}`);
   } catch (erro) {
-    falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
+    if (erro instanceof QuedaNaPausaDoWebKit) {
+      // O console das duas, mesmo assim: um erro ali é falha.
+      for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+        const erros = errosDoConsole(pagina);
+        confere("1-4", erros.length === 0, `o console de ${nome} teve erro: ${JSON.stringify(erros.slice(0, 5))}`);
+      }
+    } else {
+      falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
+    }
   } finally {
     for (const pagina of paginas) await pagina.contexto.close().catch(() => {});
     await doChromium.close().catch(() => {});
@@ -474,6 +646,11 @@ const errosDoConsole = (pagina) =>
   if (falhas.length) {
     console.error(`nuvem-na-pagina (${motor}): ${falhas.length} falha(s)\n${falhas.join("\n")}`);
     process.exit(1);
+  }
+  if (avisos.length) {
+    console.warn(`nuvem-na-pagina (${motor}): ${avisos.length} aviso(s)\n${avisos.join("\n")}`);
+    console.log(`nuvem-na-pagina (${motor}): verde com aviso — a nuvem caiu na pausa do WebKit e voltou pela ponte`);
+    process.exit(0);
   }
   console.log(`nuvem-na-pagina (${motor}): a voz e a tela foram e voltaram pela nuvem, a queda voltou ao caminho de hoje, e sem a transformação nada mudou`);
   process.exit(0);

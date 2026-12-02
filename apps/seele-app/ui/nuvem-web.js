@@ -38,6 +38,12 @@
 //
 // Uma negociação de cada vez: as descrições de sessão entram numa fila, e a
 // oferta desta página espera a resposta antes de a seguinte começar.
+//
+// **A colisão** (ADR 0075): todo `NuvemPublicar` ainda não atendido quando
+// sai um `NuvemAssinar` é nulo para quem hospeda. Esta página é o par
+// educado: um `NuvemAssinar` que chega com uma oferta dela em curso — desde
+// antes do `createOffer`, e não só depois de o `NuvemPublicar` sair (o achado
+// da N9) — desfaz a oferta, responde à do servidor e oferece de novo.
 
 /** O worker da cifra, ao lado da página. */
 const ARQUIVO_DO_WORKER_DA_NUVEM = "nuvem-cifra-worker.js";
@@ -147,7 +153,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
   let chave = null;
   let con = null;
   let vozComASaida = null;
-  const contas = { aberturas: 0, desligadas: 0, quedas: 0, reinicios: 0, falhas: [], worker: null };
+  const contas = { aberturas: 0, desligadas: 0, quedas: 0, reinicios: 0, colisoes: 0, falhas: [], worker: null };
 
   function pedir(comando, args = {}) {
     const feito = sessao.atender(comando, args);
@@ -174,19 +180,37 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
    * Manda a oferta de agora por `comando` e espera a resposta (o
    * `NuvemAberta` ou o `NuvemPublicada`), com prazo. Sem resposta, desfaz a
    * oferta para a fila seguir.
+   *
+   * A oferta está **em curso desde antes do `createOffer`** (`esperando`): um
+   * `NuvemAssinar` que chega enquanto ela se monta ou junta os candidatos
+   * (`desfazer`) é a colisão tanto quanto um que chega depois de ela sair, e
+   * ela nem chega a ir a quem hospeda.
    */
   async function oferecer(estaCon, comando, args = () => ({})) {
     const { pc } = estaCon;
-    await pc.setLocalDescription(await pc.createOffer());
-    await candidatosJuntados(pc);
-    if (con !== estaCon) return null;
-    const resposta = new Promise((resolver, rejeitar) => {
-      estaCon.esperando = { resolver, rejeitar };
-      setTimeout(() => rejeitar(new Error(`${comando}: sem resposta de quem hospeda`)), PRAZO_DA_RESPOSTA_DA_NUVEM_MS);
-    });
-    // Os argumentos depois da descrição local: os `mid` só existem com ela.
-    pedir(comando, { oferta: pc.localDescription.sdp, ...args() });
+    const oferta = { desfeita: null, acordar: null, resolver: null, rejeitar: null };
+    oferta.desfazer = (falha) => {
+      oferta.desfeita ??= falha;
+      oferta.acordar?.();
+      oferta.rejeitar?.(falha);
+    };
+    estaCon.esperando = oferta;
     try {
+      const descricao = await pc.createOffer();
+      if (oferta.desfeita) throw oferta.desfeita;
+      await pc.setLocalDescription(descricao);
+      if (!oferta.desfeita) {
+        await Promise.race([candidatosJuntados(pc), new Promise((acordar) => (oferta.acordar = acordar))]);
+      }
+      if (oferta.desfeita) throw oferta.desfeita;
+      if (con !== estaCon) return null;
+      const resposta = new Promise((resolver, rejeitar) => {
+        oferta.resolver = resolver;
+        oferta.rejeitar = rejeitar;
+        setTimeout(() => rejeitar(new Error(`${comando}: sem resposta de quem hospeda`)), PRAZO_DA_RESPOSTA_DA_NUVEM_MS);
+      });
+      // Os argumentos depois da descrição local: os `mid` só existem com ela.
+      pedir(comando, { oferta: pc.localDescription.sdp, ...args() });
       const mensagem = await resposta;
       await pc.setRemoteDescription({ type: "answer", sdp: mensagem.resposta });
       return mensagem;
@@ -194,7 +218,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       if (pc.signalingState === "have-local-offer") await pc.setLocalDescription({ type: "rollback" }).catch(() => {});
       throw falha;
     } finally {
-      estaCon.esperando = null;
+      if (estaCon.esperando === oferta) estaCon.esperando = null;
     }
   }
 
@@ -288,7 +312,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     if (!estaCon) return;
     contas.desligadas += 1;
     clearInterval(estaCon.relogio);
-    estaCon.esperando?.rejeitar(new Error("a nuvem fechou"));
+    estaCon.esperando?.desfazer(new Error("a nuvem fechou"));
     soltarAVoz();
     for (const faixa of estaCon.assinadas.values()) fecharATelaAssinada(faixa);
     try {
@@ -671,15 +695,17 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     } else if (mensagem.NuvemDesligada) {
       fechar({ voltar: true });
     } else if (mensagem.NuvemAberta || mensagem.NuvemPublicada) {
-      con?.esperando?.resolver(mensagem.NuvemAberta ?? mensagem.NuvemPublicada);
+      con?.esperando?.resolver?.(mensagem.NuvemAberta ?? mensagem.NuvemPublicada);
     } else if (mensagem.NuvemAssinar && con) {
       const estaCon = con;
-      // Uma oferta desta página sem resposta: a colisão. Desfeita antes, para
+      // Uma oferta desta página em curso (montando-se, juntando os
+      // candidatos ou à espera da resposta): a colisão. Desfeita antes, para
       // a oferta do servidor entrar na fila na frente da reoferta.
       if (estaCon.esperando) {
         const colisao = new Error("a oferta cruzou com a do servidor");
         colisao.colisao = true;
-        estaCon.esperando.rejeitar(colisao);
+        contas.colisoes += 1;
+        estaCon.esperando.desfazer(colisao);
       }
       naFila(estaCon, () => assinar(estaCon, mensagem.NuvemAssinar));
     } else if (mensagem.NuvemFechou && con) {
