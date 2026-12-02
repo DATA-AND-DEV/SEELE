@@ -49,7 +49,8 @@ use seele_proto::ids::{PersonId, ScreenId, Ssrc};
 use seele_proto::media::MediaHeader;
 use seele_proto::nuvem::{
     e_voz_calada, FaixaAssinada, FaixaPublicada, MotivoDaNuvem, TipoDeFaixa,
-    INTERVALO_DA_VOZ_CALADA_MS, QUADRO_DA_VOZ_CALADA,
+    INTERVALO_DA_VOZ_CALADA_MS, QUADRO_DA_VOZ_CALADA, SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS,
+    SILENCIO_QUE_E_QUEDA_MS,
 };
 use seele_proto::screen::{ScreenHeader, ScreenSource};
 use tokio::sync::mpsc;
@@ -65,11 +66,22 @@ pub const RELATO_DO_RECEBIDO: Duration = Duration::from_secs(30);
 /// caminhos.
 pub const RABO_DA_FALA: Duration = Duration::from_millis(250);
 
-/// **Quanto silêncio da nuvem é queda** (decisão do coordenador, 02/12/2026):
-/// com a voz calada a cada 200 ms, toda faixa de voz assinada manda alguma
-/// coisa; nenhuma trazer pacote por este tempo, havendo ao menos uma
-/// assinada, é a nuvem que sumiu.
-pub const SILENCIO_QUE_E_QUEDA: Duration = Duration::from_millis(800);
+/// **Quanto silêncio da nuvem é queda**, com `vozes` faixas de voz assinadas
+/// (decisão do coordenador, 02/12/2026): com a voz calada a cada 200 ms,
+/// toda faixa de voz assinada manda alguma coisa. Com duas ou mais, todas
+/// caladas por [`SILENCIO_QUE_E_QUEDA_MS`] é a nuvem que sumiu; com uma só,
+/// [`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`], porque uma pessoa pode calar por
+/// conta própria (o WebKit para a própria voz por ~1 s ao assinar uma tela).
+/// Sem voz assinada, o silêncio não diz nada.
+#[must_use]
+pub fn limiar_do_silencio(vozes: usize) -> Option<Duration> {
+    let ms = match vozes {
+        0 => return None,
+        1 => SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS,
+        _ => SILENCIO_QUE_E_QUEDA_MS,
+    };
+    Some(Duration::from_millis(u64::from(ms)))
+}
 
 /// Quantos datagramas de voz da nuvem esperam a cadeia da voz. Cheia, o mais
 /// novo é largado, como a fila de voz do enlace (`seele_enlace::FILA_DE_VOZ`).
@@ -451,7 +463,7 @@ struct Ator {
     ligou: bool,
     /// O último pacote que chegou numa faixa de voz assinada (a voz calada
     /// conta), ou a última assinatura respondida: o relógio do silêncio que é
-    /// queda ([`SILENCIO_QUE_E_QUEDA`]).
+    /// queda ([`limiar_do_silencio`]).
     ultimo_sinal_da_voz: Option<Instant>,
 }
 
@@ -902,14 +914,21 @@ impl Ator {
     }
 
     /// **A nuvem sumiu, pelo silêncio**: ligada, com ao menos uma voz
-    /// assinada, e nenhum pacote dela há [`SILENCIO_QUE_E_QUEDA`].
+    /// assinada, e nenhum pacote dela há [`limiar_do_silencio`].
     fn conferir_o_silencio(&mut self) {
         if !self.ligou || self.conexao.is_none() {
             return;
         }
-        let ha_voz_assinada = self.assinadas.values().any(|f| f.tipo == TipoDeFaixa::Voz);
+        let vozes = self
+            .assinadas
+            .values()
+            .filter(|f| f.tipo == TipoDeFaixa::Voz)
+            .count();
+        let Some(limiar) = limiar_do_silencio(vozes) else {
+            return;
+        };
         let calada_ha = self.ultimo_sinal_da_voz.map(|t| t.elapsed());
-        if ha_voz_assinada && calada_ha.is_some_and(|t| t >= SILENCIO_QUE_E_QUEDA) {
+        if calada_ha.is_some_and(|t| t >= limiar) {
             self.caiu("nenhuma voz assinada trouxe pacote: a nuvem sumiu");
         }
     }
@@ -1009,6 +1028,18 @@ async fn proximo_da_nuvem(conexao: Option<&mut ConexaoDaNuvem>) -> Option<Evento
 
 #[cfg(test)]
 mod testes {
+    /// O limiar segue quantas vozes o membro assina: nenhuma, nenhum; uma,
+    /// 1500 ms; duas ou mais, 800 ms.
+    #[test]
+    fn o_limiar_do_silencio_depende_de_quantas_vozes_se_assinam() {
+        use super::limiar_do_silencio;
+        use std::time::Duration;
+        assert_eq!(limiar_do_silencio(0), None);
+        assert_eq!(limiar_do_silencio(1), Some(Duration::from_millis(1500)));
+        assert_eq!(limiar_do_silencio(2), Some(Duration::from_millis(800)));
+        assert_eq!(limiar_do_silencio(9), Some(Duration::from_millis(800)));
+    }
+
     use super::*;
 
     #[test]
