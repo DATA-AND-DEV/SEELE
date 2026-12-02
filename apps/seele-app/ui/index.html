@@ -3194,6 +3194,25 @@
             </span>
           </button>
         </li>
+<!-- REDE-RELAY-INICIO -->
+<li>
+          <!--
+            REDE — o relay da Cloudflare de cada um (desenho de alcance, §2).
+            Do aplicativo, como a MALHA: a chave, o aceite e o teto valem
+            neste PC, e o uso do mês é contado por ele.
+          -->
+          <button id="secao-rede" class="server-secao" type="button"
+                  data-painel="painel-rede"
+                  data-titulo="REDE"
+                  data-sub="Por onde a ligação passa quando o caminho direto não abre">
+            <span class="server-secao-icone" data-glifo="audio"></span>
+            <span class="server-secao-texto">
+              <span class="server-secao-nome">REDE</span>
+              <span class="nota">Seu relay da Cloudflare</span>
+            </span>
+          </button>
+        </li>
+<!-- REDE-RELAY-FIM -->
 <li>
           <button id="secao-malha" class="server-secao" type="button"
                   data-painel="painel-malha"
@@ -4436,6 +4455,85 @@
   outros*; ser servida é *aceito que o meu endereço seja entregue a quem me
   servir*. Quem aceita uma não aceita a outra por tabela.
 -->
+<!-- REDE-RELAY-INICIO -->
+<!--
+  CONFIGURAÇÕES › REDE (desenho de alcance, §2). A regra mora em
+  `seele_core::relay_cloudflare`; as frases, em `FRASES_DO_RELAY`; o desenho, em
+  `desenharRede` (`camada-servidores.js`). O token entra num campo de senha e
+  nunca volta à tela: depois de guardado, só o final do ID aparece.
+-->
+<section id="painel-rede" class="server-painel-secao"
+         aria-labelledby="secao-rede" hidden>
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">O SEU RELAY DA CLOUDFLARE</h3>
+      <p class="nota">Na sua conta, quando a ligação direta não abre</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="rede-relay-estado" class="nota">—</p>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">ID DA CHAVE TURN</span>
+          <input id="rede-relay-id" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="128">
+        </label>
+        <label class="server-nome-campo">
+          <span class="rotulo">TOKEN DA API DA CHAVE</span>
+          <input id="rede-relay-token" type="password" spellcheck="false"
+                 autocomplete="off" autocapitalize="none" maxlength="1024">
+        </label>
+        <p id="rede-relay-onde" class="nota"></p>
+        <div class="porta-linha">
+          <button id="rede-relay-guardar" class="botao-fantasma" type="button">GUARDAR A CHAVE</button>
+          <button id="rede-relay-esquecer" class="botao-fantasma" type="button" hidden>ESQUECER A CHAVE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">ANTES DE USAR</h3>
+      <p class="nota">O que a Cloudflare vê, e quem paga</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="rede-relay-aceite" class="nota"></p>
+      <div class="server-dispositivo mods-linha-gestao">
+        <span class="server-dispositivo-nome">
+          <span id="rede-relay-aceite-estado" class="mods-id">—</span>
+        </span>
+        <button id="rede-relay-aceitar" class="botao-fantasma" type="button">LI E ACEITO</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">LIMITE DO MÊS</h3>
+      <p class="nota">Ao chegar nele, o SEELE para de usar o relay</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">LIMITE EM GB</span>
+          <input id="rede-relay-teto" type="number" min="1" max="100000" step="1" inputmode="numeric">
+        </label>
+        <div class="porta-linha">
+          <button id="rede-relay-teto-guardar" class="botao-fantasma" type="button">GUARDAR O LIMITE</button>
+        </div>
+        <p id="rede-relay-uso" class="nota"></p>
+        <p id="rede-relay-por-app" class="nota"></p>
+      </div>
+      <div class="porta-linha">
+        <button id="rede-relay-testar" class="botao-fantasma" type="button">TESTAR A CHAVE</button>
+      </div>
+    </div>
+  </div>
+
+  <p id="rede-relay-status" class="nota" role="status"></p>
+</section>
+<!-- REDE-RELAY-FIM -->
+
 <section id="painel-malha" class="server-painel-secao"
          aria-labelledby="secao-malha" hidden>
   <div class="server-bloco">

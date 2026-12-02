@@ -172,6 +172,10 @@ function abrirSecao(id) {
     if (atual && botao.dataset.painel === "painel-malha") {
       desenharMalha().catch((falha) => console.warn("malha:", falha));
     }
+    // REDE pelo mesmo motivo: o uso do mês muda a cada ligação que precisou dele.
+    if (atual && botao.dataset.painel === "painel-rede") {
+      desenharRede().catch((falha) => console.warn("rede:", falha));
+    }
   }
   // Na janela estreita, abrir uma seção esconde a lista, e com ela o botão que tinha o foco: o foco vai para o título da seção (que não é
   // controle, `tabindex="-1"`), e o leitor de tela começa por ele. O SEÇÕES devolve o foco ao botão da seção que estava aberta.
