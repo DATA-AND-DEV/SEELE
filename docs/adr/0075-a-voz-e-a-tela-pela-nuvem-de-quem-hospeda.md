@@ -1,0 +1,199 @@
+# 0075 — A voz e a tela pela nuvem de quem hospeda
+
+Status: **proposto** · partes N5 (o servidor), N6 (o app) e N7 (a página) do
+plano `docs/superpowers/plans/2026-12-02-voz-e-tela-pela-nuvem.md`, desenho
+`docs/superpowers/specs/2026-12-02-tela-pela-nuvem-design.md`, prova
+`docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`
+Data: 2026-12-02
+**Emenda:** [0067](0067-a-tela-por-rtp.md) (quem distribui a tela deixa de ser
+só o PC de quem hospeda). **Depende de:** [0058](0058-o-fio-cresce-por-pares.md)
+(o fio 15 dito só entre pares 15) e [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md)
+(o teto único da Cloudflare de quem hospeda).
+
+## Contexto
+
+Hoje o PC de quem hospeda distribui a voz e a tela: uma cópia por pessoa que
+ouve ou assiste. Para um grupo de dez com uma tela de jogo, são dezenas de
+Mbit/s de subida de casa, e é aí que a tela pixeliza e trava. O dono quer a
+qualidade do Discord, de graça para quem usa, sem custo para o projeto, e com
+a privacidade na mão de quem usa.
+
+A prova (N1, rodadas 1 e 2) mostrou que uma voz Opus e uma tela H.264
+**cifradas quadro a quadro** passam pelo SFU do Cloudflare Realtime, com +65 ms
+na tela e +20 ms na voz, e que a 3% de perda a tela pela nuvem trava no máximo
+o que trava hoje **se** o pedido de quadro-chave for pelo canal de controle e o
+vídeo sair com ritmo.
+
+## Decisão
+
+Num servidor cujo anfitrião configurou o SFU da própria Cloudflare (a
+credencial, o aceite e um teto abaixo de 90%), a voz, a tela e a câmera dos
+membros que sabem saem pela nuvem, cifradas com a chave do grupo, e voltam ao
+PC de quem hospeda quando a cota acaba ou a Cloudflare falha.
+
+- **O segredo fica em quem hospeda.** O servidor fala com a API HTTPS do SFU em
+  nome de cada membro (`seele_nuvem::api::ClienteDoSfu`); os membros recebem só
+  as descrições de sessão da conexão deles.
+- **A Cloudflare não lê nada.** Cada quadro sai cifrado de quem transmite
+  (`seele_proto::cifra_de_midia`), com a chave da época que o servidor entrega
+  pelo canal de controle, que é DTLS com quem hospeda.
+- **Quem hospeda pode ver**, como hoje (decisão 5 do dono): tem a chave.
+- **Ninguém fica sem imagem nem sem voz:** o membro antigo, a página sem
+  `RTCRtpScriptTransform`, a cota no fim e a Cloudflare fora caem no caminho de
+  hoje.
+
+## O servidor (N5)
+
+O módulo é `seele_server::nuvem`. Ele tem três peças, cada uma testável
+sozinha:
+
+- `nuvem::chave` — o chaveiro do grupo: a chave da época atual, a troca, e os
+  remetentes das faixas.
+- `nuvem::conducao` — a regra inteira, pura, sem rede e sem relógio: quem
+  publica o quê, quem assina o quê, quando trocar a chave, quando desligar. Ela
+  recebe eventos (da sessão, das respostas da API, do tique) e devolve efeitos
+  (mensagens a mandar, chamadas à API).
+- `nuvem` (o ator) — uma tarefa por servidor, como a sala de voz (sem
+  `Mutex`): executa os efeitos com o `ClienteDoSfu`, uma chamada por vez **por
+  sessão do SFU** (a Cloudflare recusa uma renegociação no meio de outra), e
+  conta o uso no arquivo da nuvem, que relê a cada 30 s (o teto e a
+  credencial podem mudar com o servidor de pé). A API é testada a cada 30 s
+  com a nuvem ligada: uma Cloudflare que some sem nenhuma chamada em curso
+  também desliga a nuvem.
+- **Silenciar por cargo** fecha as assinaturas da voz da pessoa em todos (a
+  faixa dela continua publicada, sem ninguém assinando), e devolve quando ela
+  volta a poder falar; **tirar do canal** é a mesma conta (a sala mudou);
+  **expulsar** acaba a conexão: as faixas dela são fechadas na sessão dela e
+  nas de quem a assinava, e a época troca.
+
+### O contrato com os membros (o fio 15)
+
+Tudo só entre pares 15. A ordem é a que o servidor espera; o que chegar fora
+dela é ignorado sem derrubar a sessão (registrado).
+
+1. **Entrar.** O membro que sabe usar a nuvem manda `NuvemPossivel` uma vez,
+   depois da entrada. Se a nuvem vale, o servidor responde `ChaveDoGrupo` (a
+   época atual) e `NuvemLigada`. Se não vale, nada: o membro segue pelo
+   caminho de hoje. Se a nuvem passar a valer depois (o mês virou, o teto
+   subiu), o servidor manda as duas mensagens então.
+2. **Abrir.** `NuvemAbrir { oferta }` → `sessions/new` → `NuvemAberta {
+   resposta }`. Uma sessão do SFU por conexão. Um segundo `NuvemAbrir` da
+   mesma conexão troca a sessão: as faixas da velha são fechadas e as
+   assinaturas refeitas na nova.
+3. **Publicar.** `NuvemPublicar { oferta, faixas }` → `tracks/new` com nomes
+   aleatórios → `NuvemPublicada { resposta, remetentes }`. Publicar não depende
+   de permissão: quem decide o que chega a quem é a assinatura (abaixo). Cada
+   faixa ganha um remetente que **nunca se repete enquanto o servidor estiver
+   de pé**, nem numa época nova: uma faixa já publicada continua com o seu
+   remetente depois da troca de chave (só o contador recomeça, sob a chave
+   nova), e por isso o servidor não recomeça a numeração na troca.
+4. **Assinar.** Quem assina é o servidor, nunca o membro:
+   - **a voz:** cada membro pela nuvem assina a `Voz` de cada outro membro
+     pela nuvem **na mesma sala de voz**, enquanto quem fala pode falar
+     (`Permission::Speak`, relida a cada mudança de cargos);
+   - **a tela, a câmera e o som da tela:** quem pediu `WatchScreen` de uma
+     transmissão assina as faixas `Tela`, `Camera` e `SomDaTela` de quem
+     transmite. **Pela nuvem, assistir é sempre pedido**: a sala não empurra
+     a única transmissão para todo mundo.
+
+   O servidor manda `NuvemAssinar { oferta, faixas }` e espera
+   `NuvemResposta { resposta }` (levada a `renegotiate`). **Uma de cada vez
+   por membro:** o que mais houver para assinar espera a resposta e sai junto
+   na assinatura seguinte.
+   **A colisão:** um `NuvemPublicar` que chega enquanto o servidor espera a
+   `NuvemResposta` é descartado (a Cloudflare não desfaz a oferta dela: 406).
+   O membro é o «par educado» da negociação perfeita: ao receber
+   `NuvemAssinar` com uma oferta própria sem resposta, desfaz a dele (no
+   `str0m`, o `accept_offer` invalida a `SdpPendingOffer`, e o `merge` a
+   reaproveita; no navegador, o `setRemoteDescription` faz o rollback),
+   responde, e manda o `NuvemPublicar` de novo. Um `NuvemPublicar` que chega
+   com outra chamada em voo espera a vez.
+   **Só o que já tem pacotes:** a Cloudflare prende a sessão inteira de quem
+   assina uma faixa ainda sem pacotes (achados 3 e 4 da prova). Antes de
+   assinar para um membro, o servidor **sonda** a faixa numa sessão
+   descartável do SFU e repete a cada segundo até ela passar; quem pede para
+   assistir cedo demais não perde a voz.
+5. **Fechar.** `NuvemFechou { mids }` diz a um membro que faixas da sessão
+   dele foram fechadas: quem ele ouvia saiu da sala, foi silenciado ou saiu do
+   servidor; quem ele assistia parou de transmitir; ou ele mesmo foi silenciado
+   (então são os `mid` das faixas que ele publicava).
+6. **A chave.** `ChaveDoGrupo` sai para todo membro pela nuvem quando a época
+   troca: **quando sai do servidor alguém que tinha a chave** (a conexão
+   acabou, expulso, banido) e **a cada hora**. Quem entra recebe a atual, e
+   nunca as antigas. Quem nunca disse `NuvemPossivel` nunca recebe chave.
+   **Quem publica troca de chave ao recebê-la, mantendo o remetente**
+   (`Cifrador::novo(chave_nova, remetente)`), sem republicar: como o servidor
+   nunca repete um remetente, o nonce não se repete. O servidor manda a chave
+   nova a todos no mesmo instante, e o `Decifrador` aceita a atual e a
+   anterior.
+7. **O uso.** `NuvemRecebido { bytes }` a cada 30 s. O servidor soma ao mês o
+   maior entre o que estimou (as faixas que assinou × o tempo, a uma taxa
+   nominal por tipo) e o que os membros relataram, no mesmo arquivo do teto do
+   relay (`seele_nuvem::credencial::ArquivoDaNuvem::uso_sfu`).
+8. **A volta.** `NuvemDesligada { motivo }` para todo membro pela nuvem quando
+   o uso chega a 90% do teto (`Cota`), quando a API falha (`Falha`) ou quando
+   quem hospeda desliga (`Desligada`). O servidor esquece as sessões do SFU
+   (tenta fechá-las). **O membro** fecha a segunda conexão, volta a mandar a
+   voz por quem hospeda, manda de novo `WatchScreen` de cada transmissão que
+   assistia, e volta a mandar a tela que transmitia pelo caminho de hoje.
+
+### A voz calada
+
+A Cloudflare só assina uma faixa que já tem pacotes (achado 3 da prova). Com o
+portão da voz fechado, o app e a página mandam um quadro Opus mínimo (só o
+TOC, 1 byte antes da cifra) a cada 400 ms, como o DTX; quem ouve ignora, para
+«quem fala» e para o nível, uma carga decifrada de até 2 bytes (decisão do
+coordenador, 02/12/2026).
+
+### Assistir e pedir quadro-chave
+
+- `WatchScreen` de um membro pela nuvem, de uma transmissão de alguém pela
+  nuvem, **não abre o cano de quem hospeda** (e fecha o que a sala tivesse
+  aberto sozinha): vira assinatura. Nos outros casos, o caminho de hoje.
+- **A abertura da tela** (os onze bytes do `ScreenHeader`) vai sem mensagem
+  nova: quem transmite pela nuvem manda `ClientMessage::TelaPorMidia {
+  abertura }` a cada geração, **sem precisar de `MidiaLigada`** (a página não
+  tem mídia com quem hospeda), e o servidor não abre a entrada RTP; a quem
+  assiste pela nuvem ele manda `ServerMessage::TelaPorMidia { faixa: 0,
+  abertura }` logo depois do `NuvemAssinar` que traz a faixa `Tela` ou
+  `Camera` daquela pessoa, e de novo a cada geração. Nunca
+  `FimDaTelaPorMidia` nem quadros pelo cano: o fim é o `NuvemFechou` e o
+  `ScreenShareStopped` de hoje. O cliente liga a abertura à faixa da mesma
+  pessoa (`FaixaAssinada::pessoa`).
+- **O pedido de quadro-chave continua pelo controle** (`RequestKeyFrame` →
+  `KeyFrameRequested`, ADR 0067 §4), e não pelo PLI, que a Cloudflare filtra
+  (só 24% chegaram na prova).
+
+### A bancada
+
+`cargo run -p seele-server --example servidor_da_bancada -- --nuvem-de-teste`
+sobe o `SfuDeTeste` no mesmo processo, grava um arquivo da nuvem com a
+credencial dele e o aceite, e hospeda com a nuvem apontada para ele. A primeira
+linha da saída ganha `"nuvem": {"api": "http://127.0.0.1:<porta>/v1"}`; uma
+linha `derrubar-nuvem` na entrada padrão derruba o SFU de teste.
+
+### O `seeled` sem janela
+
+`seeled --nuvem <arquivo>` lê a credencial do arquivo, no mesmo formato e com o
+mesmo cuidado do app (`0o600`, o segredo nunca no registro). A hospedagem do
+app passa o caminho do arquivo dela por `Hospedagem::iniciar_guardado`
+(`OpcoesDoGuardado::nuvem`).
+
+## O app (N6)
+
+_A completar pela N6._
+
+## A página (N7)
+
+_A completar pela N7._
+
+## O que ficou de fora
+
+- Simulcast, a sala pessoal, as máquinas do SEELE, o uso pela API de
+  analytics (o plano).
+
+## Consequências
+
+- O `seele-server` passa a depender do `seele-nuvem` (folha, já permitido no
+  `check-deps`).
+- O fio 15 ganha quem o use: o servidor deixa de ignorar as mensagens da nuvem.

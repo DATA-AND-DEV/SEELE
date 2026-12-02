@@ -50,6 +50,52 @@ fn config_guardada(
     }
 }
 
+/// De onde um servidor guardado tira o ponto de encontro (o degrau 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PontoDoGuardado {
+    /// O de `$SEELE_ENCONTRO`, ou nenhum: [`Hospedagem::iniciar`].
+    DoAmbiente,
+    /// O do projeto quando a variável não existe:
+    /// [`Hospedagem::iniciar_com_o_ponto_padrao`] (o botão HOSPEDAR).
+    Padrao,
+    /// O modo local, sem escada: [`Hospedagem::iniciar_local`].
+    Local,
+}
+
+/// Tudo o que sobe um servidor guardado ([`Hospedagem::iniciar_guardado`]).
+#[derive(Debug, Clone)]
+pub struct OpcoesDoGuardado {
+    /// A porta (zero nos testes).
+    pub porta: u16,
+    /// O banco.
+    pub banco: Location,
+    /// O nome do servidor.
+    pub nome: String,
+    /// A pasta dos MODs, se houver.
+    pub pasta_dos_mods: Option<crate::RaizesDosMods>,
+    /// De onde vem o ponto de encontro.
+    pub ponto: PontoDoGuardado,
+    /// **A nuvem de quem hospeda** (ADR 0075): o arquivo da credencial do SFU
+    /// (o mesmo `relay-cloudflare` do app) e a base da API. `None`, o caminho
+    /// de hoje.
+    pub nuvem: Option<crate::nuvem::ConfigDaNuvem>,
+}
+
+impl OpcoesDoGuardado {
+    /// As opções de sempre: sem MODs, sem nuvem, ponto do ambiente.
+    #[must_use]
+    pub fn novas(porta: u16, banco: Location, nome: &str) -> Self {
+        Self {
+            porta,
+            banco,
+            nome: nome.to_owned(),
+            pasta_dos_mods: None,
+            ponto: PontoDoGuardado::DoAmbiente,
+            nuvem: None,
+        }
+    }
+}
+
 /// O PERSISTENCE de um servidor hospedado, compartilhado com quem o hospeda.
 ///
 /// Apelido, e não o tipo escrito por extenso, porque quem chama é a casca do
@@ -407,14 +453,53 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        Self::subir(
-            config_guardada(porta, banco, nome, pasta_dos_mods),
-            antes_de_aceitar,
-            |pelo, impressao, escuta| {
-                crate::alcance::encontro::Convocacao::do_ambiente(pelo, impressao, escuta)
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
             },
+            antes_de_aceitar,
         )
         .await
+    }
+
+    /// Um servidor guardado com todas as opções numa só: as três formas de
+    /// cima e a nuvem de quem hospeda (ADR 0075).
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar`].
+    pub async fn iniciar_guardado(
+        opcoes: OpcoesDoGuardado,
+        antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
+    ) -> Result<Self> {
+        let mut config = config_guardada(
+            opcoes.porta,
+            opcoes.banco,
+            &opcoes.nome,
+            opcoes.pasta_dos_mods,
+        );
+        config.nuvem = opcoes.nuvem;
+        match opcoes.ponto {
+            PontoDoGuardado::DoAmbiente => {
+                Self::subir(config, antes_de_aceitar, |pelo, impressao, escuta| {
+                    crate::alcance::encontro::Convocacao::do_ambiente(pelo, impressao, escuta)
+                })
+                .await
+            }
+            PontoDoGuardado::Padrao => {
+                Self::subir(config, antes_de_aceitar, |pelo, impressao, escuta| {
+                    crate::alcance::encontro::Convocacao::com_o_ponto_padrao(
+                        pelo, impressao, escuta,
+                    )
+                })
+                .await
+            }
+            PontoDoGuardado::Local => {
+                config.modo_local = true;
+                Self::subir(config, antes_de_aceitar, |_, _, _| None).await
+            }
+        }
     }
 
     /// [`Self::iniciar`], com o ponto de encontro do projeto quando
@@ -440,12 +525,13 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        Self::subir(
-            config_guardada(porta, banco, nome, pasta_dos_mods),
-            antes_de_aceitar,
-            |pelo, impressao, escuta| {
-                crate::alcance::encontro::Convocacao::com_o_ponto_padrao(pelo, impressao, escuta)
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ponto: PontoDoGuardado::Padrao,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
             },
+            antes_de_aceitar,
         )
         .await
     }
@@ -579,9 +665,15 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        let mut config = config_guardada(porta, banco, nome, pasta_dos_mods);
-        config.modo_local = true;
-        Self::subir(config, antes_de_aceitar, |_, _, _| None).await
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ponto: PontoDoGuardado::Local,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
+            },
+            antes_de_aceitar,
+        )
+        .await
     }
 
     /// **O modo local** (E9) da sala pessoal: só loopback, sem escada e sem

@@ -114,6 +114,15 @@ const AVISOS_DEPTH: usize = 16;
 /// acabou.
 struct AbortaAoSair(tokio::task::JoinHandle<()>);
 
+/// Tira a conexão da nuvem quando a sessão acaba, por onde for que acabe.
+struct SaiDaNuvem(crate::nuvem::Nuvem, SessionId);
+
+impl Drop for SaiDaNuvem {
+    fn drop(&mut self) {
+        self.0.saiu(self.1);
+    }
+}
+
 impl Drop for AbortaAoSair {
     fn drop(&mut self) {
         self.0.abort();
@@ -151,14 +160,20 @@ struct Midia {
     ultimo_datagrama_ms: AtomicU64,
     /// Quadros de voz que o transporte recusou nesta sessão.
     recusados: AtomicU64,
+    /// A nuvem de quem hospeda (ADR 0075) e esta conexão, quando há nuvem:
+    /// toda troca de sala passa por [`Self::entrou`], e é dali que a nuvem
+    /// sabe quem ouve quem. A guarda `toda_troca_de_sala_avisa_o_plano_de_midia`
+    /// já garante que nenhuma troca escapa.
+    nuvem: Option<(crate::nuvem::Nuvem, SessionId)>,
 }
 
 impl Midia {
-    fn nova() -> Self {
+    fn nova(nuvem: Option<(crate::nuvem::Nuvem, SessionId)>) -> Self {
         Self {
             sala: AtomicU32::new(0),
             ultimo_datagrama_ms: AtomicU64::new(u64::MAX),
             recusados: AtomicU64::new(0),
+            nuvem,
         }
     }
 
@@ -178,6 +193,9 @@ impl Midia {
     fn entrou(&self, sala: Option<VoiceRoomId>) {
         let escrito = sala.map_or(0, |id| id.get().saturating_add(1));
         self.sala.store(escrito, Ordering::Relaxed);
+        if let Some((nuvem, sessao)) = &self.nuvem {
+            nuvem.sala(*sessao, sala);
+        }
     }
 
     /// Marca que voz acabou de chegar por esta conexão.
@@ -2680,7 +2698,22 @@ async fn run_session(
 
     // A origem contra a qual o plano de mídia carimba o último datagrama.
     let inicio = Instant::now();
-    let midia = Arc::new(Midia::nova());
+    // A nuvem de quem hospeda (ADR 0075): esta conexão se apresenta ao ator,
+    // que escreve a ela pelo barramento de avisos, e sai dele quando a sessão
+    // acaba, por onde for que acabe (o `Drop` da guarda).
+    let _na_nuvem = server.nuvem.as_ref().map(|nuvem| {
+        nuvem.entrou(
+            session.id,
+            session.person,
+            session.protocol_version,
+            session.may_speak,
+            avisos_tx.clone(),
+        );
+        SaiDaNuvem(nuvem.clone(), session.id)
+    });
+    let midia = Arc::new(Midia::nova(
+        server.nuvem.clone().map(|nuvem| (nuvem, session.id)),
+    ));
 
     // O plano de mídia sai do `select!` do controle, e esta é a correção.
     //
@@ -4677,6 +4710,31 @@ async fn run_session(
                         if let (Some(dono), Some(voice_room)) = (dono, current_voice_room) {
                             let assistir =
                                 matches!(message, ClientMessage::WatchScreen { .. });
+                            // **A nuvem primeiro** (ADR 0075): quem assiste e
+                            // quem transmite estão os dois na nuvem, e então a
+                            // assinatura é dela e o cano de quem hospeda não
+                            // abre — e fecha, se a sala o abriu sozinha. Largar
+                            // vai sempre aos dois: a nuvem esquece o pedido, e
+                            // o cano de hoje fecha abaixo.
+                            let pela_nuvem = match &server.nuvem {
+                                Some(nuvem) => {
+                                    nuvem.assistir(session.id, screen, dono, assistir);
+                                    assistir && nuvem.assiste_pela_nuvem(session.id, dono).await
+                                }
+                                None => false,
+                            };
+                            if pela_nuvem {
+                                let _ = voice_rooms
+                                    .of(voice_room)
+                                    .await
+                                    .send(VoiceRoomCommand::TelaParouDeAssistir {
+                                        person: session.person,
+                                        screen,
+                                    })
+                                    .await;
+                                telas_pedidas.insert(screen);
+                                continue;
+                            }
                             // **O caminho entre pares é perguntado antes do
                             // cano do servidor**, e é o ponto inteiro da malha:
                             // quando um par assume, esta cópia não sai desta
@@ -4820,6 +4878,17 @@ async fn run_session(
                     }
 
                     ClientMessage::TelaPorMidia { abertura } => {
+                        // **Quem transmite pela nuvem** (ADR 0075): a abertura
+                        // é da nuvem, que a leva a quem assina a tela, e a
+                        // entrada RTP até quem hospeda não abre. Vale sem
+                        // `MidiaLigada`: a página não tem mídia com quem
+                        // hospeda e transmite pela nuvem do mesmo jeito.
+                        if let Some(nuvem) = &server.nuvem {
+                            if nuvem.na_nuvem(session.id).await {
+                                nuvem.abertura(session.id, abertura);
+                                continue;
+                            }
+                        }
                         // Só quem ligou a mídia (`MidiaLigada`) chega aqui com
                         // ela. De um par que não ligou, a transmissão não tem
                         // por onde subir: fica no registro.
@@ -5048,18 +5117,21 @@ async fn run_session(
                         }
                     }
 
-                    // A nuvem (protocolo 15, desenho «tela pela nuvem»): os
-                    // tipos chegaram antes de quem os usa. Este servidor ainda
-                    // não distribui pela nuvem e nunca manda `NuvemLigada`,
-                    // então um membro 15 não passa do `NuvemPossivel`; o resto
-                    // é ignorado sem derrubar a sessão, como uma pergunta a
-                    // quem não tem o que responder. A onda 2 (N5) troca isto
-                    // pela condução da sessão na Cloudflare.
-                    ClientMessage::NuvemPossivel
+                    // A nuvem (protocolo 15, ADR 0075): quem conduz é o ator
+                    // da nuvem, e a resposta volta pelo barramento de avisos.
+                    // Num servidor sem nuvem, nada: o membro nunca recebe
+                    // `NuvemLigada` e segue pelo caminho de hoje. A ordem e o
+                    // que chega fora dela são do ator, que ignora sem derrubar
+                    // a sessão.
+                    m @ (ClientMessage::NuvemPossivel
                     | ClientMessage::NuvemAbrir { .. }
                     | ClientMessage::NuvemPublicar { .. }
                     | ClientMessage::NuvemResposta { .. }
-                    | ClientMessage::NuvemRecebido { .. } => {}
+                    | ClientMessage::NuvemRecebido { .. }) => {
+                        if let Some(nuvem) = &server.nuvem {
+                            nuvem.mensagem(session.id, m);
+                        }
+                    }
 
                     // The handshake is over. Repeating it is a protocol
                     // violation, not a re-authentication.
@@ -6723,6 +6795,10 @@ pub(crate) async fn aplicar_os_cargos(
             )
         };
         voice_rooms.permissoes(pessoa, fala, compartilha).await;
+        // Na nuvem, quem não pode falar sai dos ouvidos de todos (ADR 0075).
+        if let Some(nuvem) = &server.nuvem {
+            nuvem.fala(pessoa, fala);
+        }
         if !compartilha {
             // As transmissões dela, e só elas: o que ela assiste continua.
             let encerradas = server.telas.lock().await.encerrar_de(pessoa, None);
@@ -8378,6 +8454,7 @@ mod fim_de_tela_por_sessao {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao: [0; 32],
             recepcao: None,
+            nuvem: None,
             persistence,
             events,
             writes,

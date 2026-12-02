@@ -1848,6 +1848,8 @@ pub struct Server {
     /// liga até quem recebe decidir (ADR 0059), e o app de quem recebe a assina
     /// pela hospedagem.
     pub recepcao: Option<Arc<crate::recepcao::Recepcao>>,
+    /// O ator da nuvem de quem hospeda (ADR 0075), quando configurada.
+    pub nuvem: Option<crate::nuvem::Nuvem>,
 }
 
 /// Um pacote de MOD cujo hash já foi conferido.
