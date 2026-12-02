@@ -177,6 +177,15 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // A marca «entrou pela ponte de Maria» (onda 4 do alcance, ADR 0074):
         // o 14. O 13 está publicado (v1.2.0).
         ServerMessage::PelaPonte { .. } => 14,
+        // A voz e a tela pela nuvem de quem hospeda (desenho de 02/12/2026):
+        // o 15. Um par 14 ouve e assiste pelo caminho de hoje.
+        ServerMessage::NuvemAberta { .. }
+        | ServerMessage::NuvemPublicada { .. }
+        | ServerMessage::NuvemAssinar { .. }
+        | ServerMessage::NuvemFechou { .. }
+        | ServerMessage::ChaveDoGrupo { .. }
+        | ServerMessage::NuvemLigada
+        | ServerMessage::NuvemDesligada { .. } => 15,
     }
 }
 
@@ -286,6 +295,13 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         // A declaração de quem entra pela ponte de um amigo (ADR 0074): o 14.
         // Um servidor 13 leria uma variante desconhecida no meio do aperto.
         ClientMessage::EntroPelaPonte { .. } => 14,
+        // A voz e a tela pela nuvem (desenho de 02/12/2026): o 15. Um servidor
+        // 14 não distribui pela nuvem, e leria uma variante desconhecida.
+        ClientMessage::NuvemPossivel
+        | ClientMessage::NuvemAbrir { .. }
+        | ClientMessage::NuvemPublicar { .. }
+        | ClientMessage::NuvemResposta { .. }
+        | ClientMessage::NuvemRecebido { .. } => 15,
     }
 }
 

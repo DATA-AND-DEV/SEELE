@@ -223,7 +223,21 @@ use thiserror::Error;
 /// quando o `Challenge` veio carimbado com 14 ou mais, e o servidor só manda a
 /// marca e a recusa a quem negociou o 14 ([`crate::vocabulario::desde`]). Um
 /// servidor 13 recebe a entrada pela ponte como qualquer outra, como antes.
-pub const PROTOCOL_VERSION: u8 = 14;
+///
+/// **15 desde 02/12/2026: a voz e a tela pela nuvem de quem hospeda**
+/// (desenho «tela pela nuvem»; plano, parte N3).
+///
+/// Entram, no fim das listas, a negociação da segunda conexão com o SFU da
+/// Cloudflare (`NuvemAbrir`/`NuvemAberta`, `NuvemPublicar`/`NuvemPublicada`,
+/// `NuvemAssinar`/`NuvemResposta`, `NuvemFechou`), a chave do grupo
+/// (`ChaveDoGrupo`), o estado da nuvem (`NuvemPossivel`, `NuvemLigada`,
+/// `NuvemDesligada`) e o relato para o teto (`NuvemRecebido`).
+///
+/// **Um par 14 continua entrando** e não vê nada disto: o servidor só manda a
+/// quem negociou o 15 ([`crate::vocabulario::desde`]), e um cliente 15 não
+/// manda nada disto a um servidor 14 ([`crate::vocabulario::desde_do_cliente`]).
+/// Ele ouve e assiste pelo caminho de hoje, no mesmo servidor e ao mesmo tempo.
+pub const PROTOCOL_VERSION: u8 = 15;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -520,7 +534,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 14);
+        assert_eq!(PROTOCOL_VERSION, 15);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -672,7 +686,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 14);
+        assert_eq!(PROTOCOL_VERSION, 15);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

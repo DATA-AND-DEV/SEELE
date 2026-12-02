@@ -63,6 +63,11 @@ cliente:TelaPorMidia	0d3c01000000070000050002d0
 cliente:RelatoDeRecepcao	0d3d010000803e0100004841
 cliente:RelatoDeRecepcao.SoPerda	0d3d010000803f00
 cliente:EntroPelaPonte	0e3e054d61726961
+cliente:NuvemPossivel	0f3f
+cliente:NuvemAbrir	0f4003763d30
+cliente:NuvemPublicar	0f4103763d3004013000013101013202013303
+cliente:NuvemResposta	0f4203763d30
+cliente:NuvemRecebido	0f43c0843d
 servidor:IdentidadeApresentada	0b33010772697473756b6f0441303031
 servidor:Challenge	0a00203333333333333333333333333333333333333333333333333333333333333333
 servidor:Session	0a01072acdd702044361736101010f53414c412d30312043454e5452414c0f000101010105676572616c010106506572736f6e020102020102
@@ -136,6 +141,15 @@ servidor:TelaPorMidia	0d430001000000070200050002d0
 servidor:FimDaTelaPorMidia	0d440000
 servidor:PelaPonte	0e452a01054d61726961
 servidor:PelaPonte.SemMarca	0e452a00
+servidor:NuvemAberta	0f4603763d30
+servidor:NuvemPublicada	0f4703763d30010131ac02
+servidor:NuvemAssinar	0f4803763d300101342a01ac02
+servidor:NuvemFechou	0f49010134
+servidor:ChaveDoGrupo	0f4aac023333333333333333333333333333333333333333333333333333333333333333
+servidor:NuvemLigada	0f4b
+servidor:NuvemDesligada	0f4c00
+servidor:NuvemDesligada.Falha	0f4c01
+servidor:NuvemDesligada.Desligada	0f4c02
 quadro:enquadramento	000000030a0b00
 recusa:8	080b00
 recusa:9	0a0b00

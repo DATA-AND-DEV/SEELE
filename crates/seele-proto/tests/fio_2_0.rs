@@ -45,6 +45,7 @@ use seele_proto::cargos::{
     Altura, Atribuicao, Cargo, ChaveDeMod, Permissao, PermissaoDeModNoQuadro, QuadroDeCargos,
     RecusaDeAcaoDeMod, RecusaDeCargo, SuasPermissoes,
 };
+use seele_proto::cifra_de_midia::BytesDaChave;
 use seele_proto::control::{
     encode_em, recusa_por_versao, AlertReason, AlertSeverity, AttachmentInfo, AttachmentRefusal,
     AttachmentState, Banido, CausaDaRecusa, ChannelInfo, ClientMessage, ConsentimentoDePar,
@@ -62,6 +63,9 @@ use seele_proto::maquina::{
     PapelDaMaquina, TermoOferecido, TunelOferecido,
 };
 use seele_proto::mods::{ModAnunciado, Plataforma, PlataformasDoMod};
+use seele_proto::nuvem::{
+    FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
+};
 use seele_proto::perfil::{
     CampoDoPerfil, Efeito, ErroDeCampo, ImagemDoPerfil, LadoDoPerfil, MotivoDoCampo, PerfilPublico,
     RecusaDePerfil, TipoDaImagem,
@@ -525,6 +529,49 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             ClientMessage::EntroPelaPonte {
                 ponte: "Maria".into(),
             },
+        ),
+        // O 15: a voz e a tela pela nuvem de quem hospeda (desenho de
+        // 02/12/2026).
+        ("NuvemPossivel", ClientMessage::NuvemPossivel),
+        (
+            "NuvemAbrir",
+            ClientMessage::NuvemAbrir {
+                oferta: "v=0".into(),
+            },
+        ),
+        (
+            "NuvemPublicar",
+            ClientMessage::NuvemPublicar {
+                oferta: "v=0".into(),
+                faixas: vec![
+                    FaixaPublicada {
+                        mid: "0".into(),
+                        tipo: TipoDeFaixa::Voz,
+                    },
+                    FaixaPublicada {
+                        mid: "1".into(),
+                        tipo: TipoDeFaixa::Tela,
+                    },
+                    FaixaPublicada {
+                        mid: "2".into(),
+                        tipo: TipoDeFaixa::Camera,
+                    },
+                    FaixaPublicada {
+                        mid: "3".into(),
+                        tipo: TipoDeFaixa::SomDaTela,
+                    },
+                ],
+            },
+        ),
+        (
+            "NuvemResposta",
+            ClientMessage::NuvemResposta {
+                resposta: "v=0".into(),
+            },
+        ),
+        (
+            "NuvemRecebido",
+            ClientMessage::NuvemRecebido { bytes: 1_000_000 },
         ),
     ]
 }
@@ -1231,6 +1278,67 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 ponte: None,
             },
         ),
+        // O 15: a voz e a tela pela nuvem de quem hospeda.
+        (
+            "NuvemAberta",
+            ServerMessage::NuvemAberta {
+                resposta: "v=0".into(),
+            },
+        ),
+        (
+            "NuvemPublicada",
+            ServerMessage::NuvemPublicada {
+                resposta: "v=0".into(),
+                remetentes: vec![RemetenteDaFaixa {
+                    mid: "1".into(),
+                    remetente: 300,
+                }],
+            },
+        ),
+        (
+            "NuvemAssinar",
+            ServerMessage::NuvemAssinar {
+                oferta: "v=0".into(),
+                faixas: vec![FaixaAssinada {
+                    mid: "4".into(),
+                    pessoa: PersonId(42),
+                    tipo: TipoDeFaixa::Tela,
+                    remetente: 300,
+                }],
+            },
+        ),
+        (
+            "NuvemFechou",
+            ServerMessage::NuvemFechou {
+                mids: vec!["4".into()],
+            },
+        ),
+        (
+            "ChaveDoGrupo",
+            ServerMessage::ChaveDoGrupo {
+                epoca: 300,
+                chave: BytesDaChave([0x33; 32]),
+            },
+        ),
+        ("NuvemLigada", ServerMessage::NuvemLigada),
+        (
+            "NuvemDesligada",
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Cota,
+            },
+        ),
+        (
+            "NuvemDesligada.Falha",
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Falha,
+            },
+        ),
+        (
+            "NuvemDesligada.Desligada",
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Desligada,
+            },
+        ),
     ]
 }
 
@@ -1628,7 +1736,18 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
         &'static [&'static str],
     );
 
-    let casos: [Caso; 25] = [
+    let casos: [Caso; 27] = [
+        // O 15 (a voz e a tela pela nuvem): os dois nasceram com ele.
+        (
+            "TipoDeFaixa",
+            variantes::<TipoDeFaixa>(),
+            &["Voz", "Tela", "Camera", "SomDaTela"],
+        ),
+        (
+            "MotivoDaNuvem",
+            variantes::<MotivoDaNuvem>(),
+            &["Cota", "Falha", "Desligada"],
+        ),
         (
             "DisconnectReason",
             variantes::<DisconnectReason>(),
