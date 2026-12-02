@@ -35,8 +35,10 @@
 //! # Portas
 //!
 //! Cada alocação tem um endereço repassado próprio (RFC 8656). Atrás de um
-//! roteador, quem embute abre a porta de escuta **e** a faixa de
-//! [`Config::portas`]; com IPv6 global ou IP público, não precisa de faixa.
+//! roteador, quem embute abre a faixa de [`Config::portas`] com a mesma porta
+//! de fora e de dentro (o endereço repassado anuncia a porta local); com a
+//! escuta na porta zero, a porta de escuta sai da faixa também. Com IPv6
+//! global ou IP público, não precisa de faixa.
 
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -63,7 +65,9 @@ pub struct Config {
     /// Obrigatório quando `escuta` não diz um IP (`0.0.0.0`, `::`).
     pub ip_anunciado: Option<IpAddr>,
     /// As portas dos endereços repassados, para quem abre o roteador. `None`:
-    /// o sistema escolhe.
+    /// o sistema escolhe. Com a `escuta` na porta zero, a porta de escuta
+    /// também sai daqui (a primeira livre), e a faixa é tudo o que o roteador
+    /// precisa abrir.
     pub portas: Option<RangeInclusive<u16>>,
     /// O REALM da credencial de longo prazo.
     pub realm: String,
@@ -130,7 +134,7 @@ impl Repasse {
         };
         let mut segredo = [0u8; 32];
         getrandom::fill(&mut segredo).map_err(io::Error::other)?;
-        let escuta = UdpSocket::bind(config.escuta)?;
+        let escuta = abrir_escuta(config.escuta, config.portas.as_ref())?;
         escuta.set_read_timeout(Some(servidor::ACORDAR))?;
         let endereco = escuta.local_addr()?;
         let limites = Limites {
@@ -159,6 +163,23 @@ impl Repasse {
             escuta: Some(linha),
             endereco,
         })
+    }
+}
+
+/// Abre a porta de escuta. Com a porta zero e uma faixa, a primeira porta
+/// livre da faixa: as outras ficam para os endereços repassados.
+fn abrir_escuta(escuta: SocketAddr, portas: Option<&RangeInclusive<u16>>) -> io::Result<UdpSocket> {
+    match portas {
+        Some(faixa) if escuta.port() == 0 => faixa
+            .clone()
+            .find_map(|porta| UdpSocket::bind(SocketAddr::new(escuta.ip(), porta)).ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "nenhuma porta livre na faixa do repasse",
+                )
+            }),
+        _ => UdpSocket::bind(escuta),
     }
 }
 

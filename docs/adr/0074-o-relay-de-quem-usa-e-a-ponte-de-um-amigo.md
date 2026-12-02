@@ -48,10 +48,10 @@ tela que nomeia o terceiro, segue igual).
   3. há caminho direto de fora;
   4. o uso está abaixo do teto.
 
-  O caminho direto vem da escada do anfitrião: só **IPv6 global** ou **IP
-  próprio**. Porta no roteador ainda não conta, porque o UPnP abre só a porta
-  da sala e não as portas do repasse. O furo de NAT não serve a quem chega por
-  relay.
+  O caminho direto vem da escada do anfitrião: **IPv6 global**, **IP
+  próprio** ou, desde a onda 4, **porta no roteador**, com a faixa do repasse
+  aberta no mesmo roteador quando um amigo pede (ver «As portas do repasse no
+  roteador», abaixo). O furo de NAT não serve a quem chega por relay.
 - **Quem pede** é só quem está em **AMIGOS** na agenda da ponte, e não
   bloqueado. Quem não é amigo não recebe resposta nenhuma, nem «agora não»: a
   ponte não confirma que existe.
@@ -225,6 +225,46 @@ não precisa de chave nenhuma.
   sala pessoal e do servidor guardado (`rede::relay_de_quem_hospeda`), e a
   chave colada depois de hospedar vale no próximo `CHAMADO`.
 
+### As portas do repasse no roteador (onda 4, parte B)
+
+Antes, o repasse só servia com IPv6 global ou IP próprio: atrás de um
+roteador, as portas do TURN embutido não eram mapeadas, e a porta da sala
+aberta por UPnP não bastava.
+
+- **Uma faixa fixa e pequena:** `PORTAS_DO_REPASSE`, 8390 a 8394
+  (`seele_core::repasse_de_amigo`): a porta de escuta e uma por alocação (o
+  teto do repasse é de quatro). Longe da 8383 (servidor) e da 8385 (sala). O
+  app sobe o repasse sempre nela, e quem abre o roteador à mão sabe o que
+  abrir. No `seele-repasse`, com a escuta na porta zero e uma faixa em
+  `Config::portas`, a escuta toma a primeira porta livre da faixa e as
+  alocações as outras.
+- **O mapeamento é pedido quando um amigo pede**, e só quando a sala pessoal
+  abriu a porta dela no mesmo roteador (o degrau `PortaNoRoteador`): sem IP
+  de fora, com a opção ligada e fora de rede medida, o atendente da ponte
+  pede a faixa ao roteador (`AtendenteDoRepasse::com_mapeador`, montado no
+  app com `alcance::porta::abrir_faixa`).
+  - Cada porta é pedida com a **mesma porta de fora e de dentro**, porque o
+    repasse anuncia a porta local no endereço repassado. Não há recuo para
+    «qualquer porta».
+  - Uma porta recusada desfaz as que já tinham aberto, e a falha diz qual foi.
+  - O IP público vem do roteador, conferido como global antes de mapear (o
+    mesmo cuidado do CGNAT da porta da sala). É ele o `ip_anunciado` do
+    repasse.
+- **Enquanto o roteador responde, a ponte cala.** O pedido de quem liga se
+  repete a cada 400 ms, e a repetição acha a resposta. O roteador tem 8 s;
+  depois disso, conta como recusa.
+- **Recusado, «agora não, sem caminho», como antes**, e a recusa vale por
+  5 minutos: os pedidos seguintes nem incomodam o roteador.
+- **A faixa volta ao roteador quando o repasse desce:** a sala desceu, a
+  política deixou de servir (opção desligada, teto, rede medida), ou o
+  repasse ficou ocioso por 2 minutos, sem alocação viva e sem pedido de
+  amigo (`AtendenteDoRepasse::arrumar`, na volta de fundo do app). Uma
+  credencial emitida e não usada morre junto. A volta da ligação já pede
+  outra. Devolver confere o dono de cada regra, como a porta da sala. Se o
+  app cair de mau jeito, a validade de uma hora fecha as regras sozinha.
+- **A tela de Configurações › Rede** conta a porta no roteador como caminho
+  até o roteador recusar a faixa.
+
 ## O que ficou de fora nesta entrega
 
 - **A opção de quem hospeda «aceitar entradas por ponte de amigos»** e a marca
@@ -237,13 +277,14 @@ não precisa de chave nenhuma.
 - **A troca «sou ponte» dentro do mesmo servidor.** Exigiria dizer ao servidor
   a relação de amizade, ou um verbo novo entre pares. Fica coberta pela
   ligação pessoal.
-- **UPnP das portas do repasse**, para «porta no roteador» contar como caminho
-  alcançável.
 - **O relay de quem hospeda no registro de chamada.** A tela o diz, mas o
   registro grava `como` só para o relay desta máquina (`relay_cloudflare`) e
   para a ponte. Quem entrou pelo relay do anfitrião aparece com o caminho que
   a chegada deu e com um candidato que não é `relay`. Pede um valor novo de
   `como` no formato do registro.
+- **O PCP da faixa do repasse no IPv6.** Com IPv6 global, a ponte serve como
+  antes, sem pedir ao firewall do roteador que deixe entrar na faixa: o `Ok`
+  do PCP não prova nada (`alcance::pcp`), e o IPv6 global já contava.
 - **A rede medida no Mac ligado ao Wi‑Fi de um celular** não é percebida: o
   macOS só a diz pela API do Network.framework. O texto da opção avisa.
 
