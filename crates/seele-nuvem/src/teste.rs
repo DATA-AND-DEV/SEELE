@@ -1,6 +1,10 @@
 //! Uma API HTTP de mentira, em `127.0.0.1`, para os testes da nuvem: responde
 //! o roteiro dado, em ordem (a última resposta se repete), e anota cada pedido.
 //! Muda, ela aceita a conexão e nunca responde (o prazo estourado).
+//!
+//! Só nos testes deste crate e de quem liga a feature `api-de-mentira` (o
+//! `seele-core`, o `seele-server`). Nunca no produto.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::sync::{Arc, Mutex};
 
@@ -8,18 +12,18 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Um pedido como chegou.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Pedido {
+pub struct Pedido {
     /// `POST /v1/apps/... HTTP/1.1`.
-    pub(crate) linha: String,
+    pub linha: String,
     /// O valor do cabeçalho `Authorization`.
-    pub(crate) autorizacao: Option<String>,
+    pub autorizacao: Option<String>,
     /// O corpo, como texto.
-    pub(crate) corpo: String,
+    pub corpo: String,
 }
 
 impl Pedido {
     /// O corpo lido como JSON (`Null` quando vazio).
-    pub(crate) fn json(&self) -> serde_json::Value {
+    pub fn json(&self) -> serde_json::Value {
         if self.corpo.is_empty() {
             return serde_json::Value::Null;
         }
@@ -28,24 +32,25 @@ impl Pedido {
 }
 
 /// A API de mentira: o endereço e os pedidos anotados.
-pub(crate) struct ApiDeMentira {
-    pub(crate) url: String,
+pub struct ApiDeMentira {
+    /// A raiz, `http://127.0.0.1:<porta>`.
+    pub url: String,
     pedidos: Arc<Mutex<Vec<Pedido>>>,
 }
 
 impl ApiDeMentira {
     /// Sobe a API com um roteiro de respostas `(status, corpo)`.
-    pub(crate) async fn subir(roteiro: Vec<(u16, String)>) -> Self {
+    pub async fn subir(roteiro: Vec<(u16, String)>) -> Self {
         Self::subir_com(Some(roteiro)).await
     }
 
     /// Sobe a API com uma resposta só, repetida.
-    pub(crate) async fn sempre(status: u16, corpo: &str) -> Self {
+    pub async fn sempre(status: u16, corpo: &str) -> Self {
         Self::subir(vec![(status, corpo.to_owned())]).await
     }
 
     /// Sobe uma API que aceita a conexão, lê o pedido e nunca responde.
-    pub(crate) async fn muda() -> Self {
+    pub async fn muda() -> Self {
         Self::subir_com(None).await
     }
 
@@ -86,7 +91,7 @@ impl ApiDeMentira {
     }
 
     /// Os pedidos que chegaram até agora.
-    pub(crate) fn pedidos(&self) -> Vec<Pedido> {
+    pub fn pedidos(&self) -> Vec<Pedido> {
         self.pedidos.lock().unwrap().clone()
     }
 }

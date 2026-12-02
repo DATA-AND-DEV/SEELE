@@ -5762,6 +5762,7 @@ dependencies = [
  "seele-conta",
  "seele-contas",
  "seele-enlace",
+ "seele-nuvem",
  "seele-proto",
  "seele-repasse",
  "seele-sessao",
@@ -5873,6 +5874,18 @@ version = "0.0.0"
 dependencies = [
  "seele-motor",
  "serde_json",
+]
+
+[[package]]
+name = "seele-nuvem"
+version = "0.0.0"
+dependencies = [
+ "rand 0.10.2",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -28,44 +28,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::nuvem::api::{ClienteDoSfu, Url};
 use crate::relay_cloudflare::{agora_em_segundos, mes_de, texto_do_erro, RelayCloudflare};
-
-/// A versão do texto do aceite da nuvem (`frases.js`,
-/// `FRASES_DA_NUVEM_NA_REDE.aceite`). Muda quando o texto muda de sentido, e o
-/// aceite antigo deixa de valer. É outro aceite que o do relay: o que a
-/// Cloudflare vê muda (a voz e a tela de todos do servidor passam por ela).
-pub const VERSAO_DO_ACEITE_DA_NUVEM: u32 = 1;
+pub use seele_nuvem::credencial::VERSAO_DO_ACEITE_DA_NUVEM;
+use seele_nuvem::credencial::{texto_de_segredo, CredencialDoSfu, CredencialRecusada};
+pub use seele_nuvem::uso::SemNuvem;
 
 /// O nome do app que a criação pelo token põe na conta (só quem hospeda o vê,
 /// no painel da Cloudflare).
 const NOME_DO_APP: &str = "SEELE";
-
-/// O maior App ID aceito. O da Cloudflare tem 32 caracteres.
-const TETO_DO_APP: usize = 128;
-
-/// O maior segredo (ou token) aceito. O segredo da Cloudflare tem 64.
-const TETO_DO_SEGREDO: usize = 1024;
 
 /// O maior ID de conta aceito (a referência: até 32).
 const TETO_DA_CONTA: usize = 32;
 
 /// O maior corpo de resposta da criação que se lê.
 const TETO_DA_RESPOSTA: usize = 64 * 1024;
-
-/// O App ID e o segredo do SFU, como ficam no disco.
-///
-/// **O `Debug` não mostra nada**: um `tracing::info!(?estado)` escrito amanhã
-/// grava «oculta» no log.
-#[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct CredencialDoSfu {
-    pub(crate) app_id: String,
-    pub(crate) segredo: String,
-}
-
-impl std::fmt::Debug for CredencialDoSfu {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("CredencialDoSfu(oculta)")
-    }
-}
 
 /// Por que a credencial não foi guardada. Nunca leva o texto recusado.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,6 +73,17 @@ pub enum RecusaDaNuvem {
     Disco(String),
 }
 
+impl From<CredencialRecusada> for RecusaDaNuvem {
+    fn from(recusa: CredencialRecusada) -> Self {
+        match recusa {
+            CredencialRecusada::AppVazio => Self::AppVazio,
+            CredencialRecusada::AppInvalido => Self::AppInvalido,
+            CredencialRecusada::SegredoVazio => Self::SegredoVazio,
+            CredencialRecusada::SegredoInvalido => Self::SegredoInvalido,
+        }
+    }
+}
+
 impl RecusaDaNuvem {
     /// O nome estável da recusa, para a tela escolher a frase em `frases.js`.
     #[must_use]
@@ -115,35 +101,6 @@ impl RecusaDaNuvem {
             Self::SemResposta(_) => "sem_resposta",
             Self::RespostaEstranha => "resposta_estranha",
             Self::Disco(_) => "disco",
-        }
-    }
-}
-
-/// Por que a voz e a tela deste servidor não saem pela nuvem agora.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SemNuvem {
-    /// Ninguém configurou o SFU.
-    SemCredencial,
-    /// Há credencial, mas o aceite (desta versão do texto) não foi dado.
-    SemAceite,
-    /// O uso do mês (o relay e a nuvem juntos) chegou a 90% do teto
-    /// ([`crate::nuvem::uso`]).
-    NaCota {
-        /// O que conta no teto neste mês, em bytes.
-        usados: u64,
-        /// O teto, em bytes.
-        teto: u64,
-    },
-}
-
-impl SemNuvem {
-    /// O nome estável do motivo, para a tela escolher a frase em `frases.js`.
-    #[must_use]
-    pub fn codigo(&self) -> &'static str {
-        match self {
-            Self::SemCredencial => "sem_credencial",
-            Self::SemAceite => "sem_aceite",
-            Self::NaCota { .. } => "na_cota",
         }
     }
 }
@@ -173,36 +130,6 @@ pub struct EstadoDaNuvem {
     pub mes: String,
 }
 
-/// O App ID e o segredo, aparados e conferidos.
-fn conferir(app_id: &str, segredo: &str) -> Result<CredencialDoSfu, RecusaDaNuvem> {
-    let app_id = app_id.trim();
-    let segredo = segredo.trim();
-    if app_id.is_empty() {
-        return Err(RecusaDaNuvem::AppVazio);
-    }
-    if app_id.len() > TETO_DO_APP
-        || !app_id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return Err(RecusaDaNuvem::AppInvalido);
-    }
-    if segredo.is_empty() {
-        return Err(RecusaDaNuvem::SegredoVazio);
-    }
-    if !texto_de_segredo(segredo) {
-        return Err(RecusaDaNuvem::SegredoInvalido);
-    }
-    Ok(CredencialDoSfu {
-        app_id: app_id.to_owned(),
-        segredo: segredo.to_owned(),
-    })
-}
-
-fn texto_de_segredo(texto: &str) -> bool {
-    texto.len() <= TETO_DO_SEGREDO && texto.bytes().all(|b| b.is_ascii_graphic())
-}
-
 /// A resposta da criação do app, no envelope da API das contas.
 #[derive(Deserialize)]
 struct RespostaDeCriar {
@@ -226,7 +153,7 @@ impl RelayCloudflare {
     ///
     /// A recusa diz o campo e o porquê, nunca o texto recusado.
     pub fn configurar_sfu(&self, app_id: &str, segredo: &str) -> Result<(), RecusaDaNuvem> {
-        let credencial = conferir(app_id, segredo)?;
+        let credencial = CredencialDoSfu::nova(app_id, segredo)?;
         self.guardar_sfu(credencial)
     }
 
@@ -295,10 +222,8 @@ impl RelayCloudflare {
             .filter(|r| r.success)
             .and_then(|r| r.result)
             .ok_or(RecusaDaNuvem::RespostaEstranha)?;
-        let credencial = conferir(&criado.uid, &criado.secret).map_err(|recusa| match recusa {
-            RecusaDaNuvem::Disco(_) => recusa,
-            _ => RecusaDaNuvem::RespostaEstranha,
-        })?;
+        let credencial = CredencialDoSfu::nova(&criado.uid, &criado.secret)
+            .map_err(|_| RecusaDaNuvem::RespostaEstranha)?;
         self.guardar_sfu(credencial)
     }
 
@@ -335,10 +260,7 @@ impl RelayCloudflare {
         let usados_no_mes = estado.usados_em(&mes);
         EstadoDaNuvem {
             configurado: estado.sfu.is_some(),
-            final_do_app: estado.sfu.as_ref().map(|c| {
-                let comeco = c.app_id.len().saturating_sub(4);
-                c.app_id.get(comeco..).unwrap_or_default().to_owned()
-            }),
+            final_do_app: estado.sfu.as_ref().map(CredencialDoSfu::final_do_app),
             aceito: estado.aceite_nuvem == Some(VERSAO_DO_ACEITE_DA_NUVEM),
             permitida: motivo.is_none(),
             motivo: motivo.as_ref().map(SemNuvem::codigo),
@@ -368,19 +290,15 @@ impl RelayCloudflare {
         // A raiz já foi lida como URL ao abrir; uma que não se lê é um erro de
         // quem a escreveu, e vira «sem credencial» em vez de pânico.
         let base = Url::parse(&self.api).map_err(|_| SemNuvem::SemCredencial)?;
-        Ok(ClienteDoSfu::novo(
-            base,
-            credencial.app_id,
-            credencial.segredo,
-        ))
+        Ok(credencial.cliente(base))
     }
 }
 
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::nuvem::teste::ApiDeMentira;
     use crate::relay_cloudflare::RelayCloudflare;
+    use seele_nuvem::teste::ApiDeMentira;
     use std::path::{Path, PathBuf};
 
     const APP: &str = "2a95132c15732412d22c1476fa83f27a";

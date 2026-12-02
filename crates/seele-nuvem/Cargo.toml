@@ -1,0 +1,39 @@
+[package]
+name = "seele-nuvem"
+description = "A nuvem de voz e tela de quem hospeda: o cliente do SFU da Cloudflare, a credencial e a regra do uso."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Folha, sem nenhum crate da casa (desenho «a voz e a tela pela nuvem»): fala a
+# API HTTPS do Cloudflare Realtime SFU, que é pública, e não o fio do SEELE.
+# Quem a usa é quem hospeda — o app (pelo `seele-core`, que guarda o teto único
+# do relay e da nuvem) e o `seeled` (`--nuvem <arquivo>`), que não pode ver o
+# `seele-core` (ADR 0002). Por isso mora aqui e não no núcleo.
+#
+# **0 crates novas** contra o `Cargo.lock`: todas já vêm pelo `seele-core` e pelo
+# `seele-server`, nas mesmas versões e features.
+[dependencies]
+# O cliente HTTP, como no relay (`seele_core::relay_cloudflare`): a pilha de TLS
+# é a do processo (`rustls-no-provider`), e o provedor é o `ring` de sempre.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+# Os nomes de faixa aleatórios.
+rand = "0.10.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+# O prazo de cada chamada, e a API de mentira dos testes.
+tokio = { version = "1.53.1", features = ["time", "net", "io-util", "rt", "macros"] }
+
+[features]
+# A API HTTP de mentira (`seele_nuvem::teste`), para os testes de quem usa este
+# crate (o `seele-core`, o `seele-server`). Nunca no produto.
+api-de-mentira = []
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["time", "net", "io-util", "rt", "macros", "rt-multi-thread"] }

@@ -41,6 +41,10 @@ seele-enlace = { path = "../seele-enlace" }
 # embutido sob demanda (`repasse_de_amigo::AtendenteDoRepasse`). Folha do grafo,
 # sem crate da casa (ADR 0072).
 seele-repasse = { path = "../seele-repasse" }
+# A nuvem de quem hospeda (o SFU da Cloudflare): o cliente da API, a credencial
+# e a regra do uso. Folha; o núcleo guarda o teto único do relay e da nuvem
+# (`relay_cloudflare`, `nuvem`) com ela.
+seele-nuvem = { path = "../seele-nuvem" }
 tokio = { version = "1.53.1", features = ["full"] }
 # Só por causa do `IPV6_V6ONLY`, cujo padrão difere entre Linux, macOS e
 # Windows. A ponta WebRTC de cada sessão é aberta sobre um socket nosso, de
@@ -147,6 +151,9 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+# A API HTTP de mentira da nuvem (`seele_nuvem::teste`), para os testes da
+# credencial e do uso. Só em teste.
+seele-nuvem = { path = "../seele-nuvem", features = ["api-de-mentira"] }
 # O relógio virtual do tokio, e nada além dele.
 #
 # `features = ["full"]` **não** inclui `test-util`, que é o que dá

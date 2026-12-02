@@ -555,7 +555,7 @@ impl RespostaDoSfu {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::nuvem::teste::ApiDeMentira;
+    use crate::teste::ApiDeMentira;
 
     const APP: &str = "2a95132c15732412d22c1476fa83f27a";
     const SEGREDO: &str = "66bcf64aa8907b9f9d90ac17746a77ce394c393b92b3916633dc02846e608ad4";

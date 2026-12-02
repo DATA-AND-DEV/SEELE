@@ -5,13 +5,17 @@
 //! cria as sessões e publica e assina as faixas em nome de cada membro, e conta
 //! o uso do mês. Os membros nunca recebem o segredo.
 //!
-//! - [`api`]: o cliente da API HTTPS do SFU ([`api::ClienteDoSfu`]);
+//! As peças que o `seeled` também usa moram no crate folha `seele-nuvem` (o
+//! servidor não vê o núcleo, ADR 0002); aqui fica o lado do app:
+//!
+//! - [`api`]: o cliente da API HTTPS do SFU ([`api::ClienteDoSfu`]), do
+//!   `seele-nuvem`;
 //! - [`credencial`]: o App ID e o segredo, guardados no mesmo arquivo e com o
-//!   mesmo cuidado da chave do relay ([`crate::relay_cloudflare`]), e o aceite;
-//! - [`uso`]: o uso do mês e o teto, **um só para o relay e o SFU**.
+//!   mesmo cuidado da chave do relay ([`crate::relay_cloudflare`]), o aceite e
+//!   a criação do app pelo token;
+//! - [`uso`]: o uso do mês e o teto, **um só para o relay e o SFU**, com a
+//!   regra do `seele-nuvem`.
 
-pub mod api;
+pub use seele_nuvem::api;
 pub mod credencial;
-#[cfg(test)]
-pub(crate) mod teste;
 pub mod uso;

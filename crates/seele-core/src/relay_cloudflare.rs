@@ -40,12 +40,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// O teto de quem nunca escolheu: metade da cota grátis, longe da cobrança.
-pub const TETO_PADRAO_GB: u32 = 500;
+/// O teto de quem nunca escolheu: metade da cota grátis, longe da cobrança. A
+/// regra mora no `seele-nuvem` (o teto é um só para o relay e a nuvem).
+pub const TETO_PADRAO_GB: u32 = seele_nuvem::uso::TETO_PADRAO_GB;
 
 /// O maior teto que a tela aceita. Acima da cota grátis é escolha de quem paga,
 /// mas um número sem fim seria «sem teto» com outro nome.
-pub const TETO_MAXIMO_GB: u32 = 100_000;
+pub const TETO_MAXIMO_GB: u32 = seele_nuvem::uso::TETO_MAXIMO_GB;
 
 /// A versão do texto do aceite (`frases.js`, `FRASES_DO_RELAY.aceite`). Muda
 /// quando o texto muda de sentido, e o aceite antigo deixa de valer.
@@ -58,9 +59,6 @@ pub const VERSAO_DO_ACEITE: u32 = 1;
 /// cobrem uma noite de conversa; a credencial não é guardada em lugar nenhum,
 /// então o que importa da validade é só o tempo em que ela existe em memória.
 pub const VALIDADE_DA_CREDENCIAL_S: u64 = 12 * 60 * 60;
-
-/// Um GB, como a Cloudflare conta (decimal).
-pub(crate) const BYTES_POR_GB: u64 = 1_000_000_000;
 
 /// Onde a API da Cloudflare Realtime atende: o TURN e o SFU
 /// ([`crate::nuvem::api::API_DO_SFU`]) moram na mesma raiz.
@@ -208,19 +206,7 @@ impl std::fmt::Debug for ChaveTurn {
     }
 }
 
-/// O uso de um mês.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct UsoDoMes {
-    pub(crate) mes: String,
-    pub(crate) bytes: u64,
-}
-
-impl UsoDoMes {
-    /// Os bytes, se o uso é deste mês; de outro mês vale zero.
-    pub(crate) fn em(uso: Option<&Self>, mes: &str) -> u64 {
-        uso.filter(|u| u.mes == mes).map_or(0, |u| u.bytes)
-    }
-}
+pub(crate) use seele_nuvem::uso::UsoDoMes;
 
 /// O arquivo, como ele é.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -233,7 +219,7 @@ pub(crate) struct EmDisco {
     /// O que passou pelos relays TURN neste mês.
     uso: Option<UsoDoMes>,
     /// O App ID e o segredo do SFU ([`crate::nuvem::credencial`]).
-    pub(crate) sfu: Option<crate::nuvem::credencial::CredencialDoSfu>,
+    pub(crate) sfu: Option<seele_nuvem::credencial::CredencialDoSfu>,
     /// A versão do texto aceito da nuvem; `None` é «não aceito».
     pub(crate) aceite_nuvem: Option<u32>,
     /// O que a nuvem de voz e tela entregou neste mês ([`crate::nuvem::uso`]).
@@ -242,14 +228,12 @@ pub(crate) struct EmDisco {
 
 impl EmDisco {
     pub(crate) fn teto_gb(&self) -> u32 {
-        self.teto_gb
-            .unwrap_or(TETO_PADRAO_GB)
-            .clamp(1, TETO_MAXIMO_GB)
+        seele_nuvem::uso::teto_gb(self.teto_gb)
     }
 
     /// O teto, em bytes.
     pub(crate) fn teto_em_bytes(&self) -> u64 {
-        u64::from(self.teto_gb()).saturating_mul(BYTES_POR_GB)
+        seele_nuvem::uso::teto_em_bytes(self.teto_gb)
     }
 
     /// O que passou pelos relays TURN no mês.
@@ -449,13 +433,8 @@ impl RelayCloudflare {
         if bytes == 0 {
             return;
         }
-        let mes = mes_de(agora);
         let resultado = self.mudar(|e| {
-            let antes = e.usados_pelo_relay_em(&mes);
-            e.uso = Some(UsoDoMes {
-                mes,
-                bytes: antes.saturating_add(bytes),
-            });
+            e.uso = Some(UsoDoMes::somar(e.uso.as_ref(), bytes, agora));
         });
         if let Err(erro) = resultado {
             tracing::warn!(erro = %format!("{erro:#}"), bytes, "não consegui somar o uso do relay");
@@ -616,31 +595,13 @@ fn valido(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn agora_em_segundos() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    seele_nuvem::uso::agora_em_segundos()
 }
 
-/// O mês (`AAAA-MM`, UTC) de um instante em segundos desde 1970.
-///
-/// O `days_to_civil` de Howard Hinnant, sem crate de calendário: é a única
-/// conta de data deste módulo.
+/// O mês (`AAAA-MM`, UTC) de um instante em segundos desde 1970 (a conta mora
+/// no `seele-nuvem`, junto da regra do teto).
 pub(crate) fn mes_de(segundos: i64) -> String {
-    let dias = segundos.div_euclid(86_400);
-    let z = dias + 719_468;
-    let era = z.div_euclid(146_097);
-    let dia_da_era = z - era * 146_097;
-    let ano_da_era =
-        (dia_da_era - dia_da_era / 1_460 + dia_da_era / 36_524 - dia_da_era / 146_096) / 365;
-    let dia_do_ano = dia_da_era - (365 * ano_da_era + ano_da_era / 4 - ano_da_era / 100);
-    let mes_desde_marco = (5 * dia_do_ano + 2) / 153;
-    let mes = if mes_desde_marco < 10 {
-        mes_desde_marco + 3
-    } else {
-        mes_desde_marco - 9
-    };
-    let ano = ano_da_era + era * 400 + i64::from(mes <= 2);
-    format!("{ano:04}-{mes:02}")
+    seele_nuvem::uso::mes_de(segundos)
 }
 
 #[cfg(test)]

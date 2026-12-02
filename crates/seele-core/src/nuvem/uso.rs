@@ -20,16 +20,9 @@
 //! margem de erro da conta nunca virar cobrança. O relay continua até 100%. O
 //! mês vira como no relay: um uso de outro mês vale zero.
 
-use crate::nuvem::credencial::{SemNuvem, VERSAO_DO_ACEITE_DA_NUVEM};
+use crate::nuvem::credencial::SemNuvem;
 use crate::relay_cloudflare::{agora_em_segundos, mes_de, RelayCloudflare, UsoDoMes};
-
-/// Até onde a nuvem vai, em bytes, num teto dado: 90% dele.
-#[must_use]
-pub fn limite_da_nuvem(teto: u64) -> u64 {
-    // Dividir antes não estoura; o arredondamento é para baixo, a favor de
-    // quem paga.
-    teto / 10 * 9 + teto % 10 * 9 / 10
-}
+pub use seele_nuvem::uso::limite_da_nuvem;
 
 impl RelayCloudflare {
     /// Soma ao mês o uso do SFU de um intervalo: **o maior** entre o
@@ -47,13 +40,13 @@ impl RelayCloudflare {
         if bytes == 0 {
             return;
         }
-        let mes = mes_de(agora);
         let resultado = self.mudar(|e| {
-            let antes = UsoDoMes::em(e.uso_sfu.as_ref(), &mes);
-            e.uso_sfu = Some(UsoDoMes {
-                mes,
-                bytes: antes.saturating_add(bytes),
-            });
+            e.uso_sfu = Some(UsoDoMes::somar_sfu(
+                e.uso_sfu.as_ref(),
+                estimado,
+                relatado,
+                agora,
+            ));
         });
         if let Err(erro) = resultado {
             tracing::warn!(erro = %format!("{erro:#}"), bytes, "não consegui somar o uso da nuvem");
@@ -80,24 +73,20 @@ impl RelayCloudflare {
 
     pub(crate) fn motivo_sem_nuvem_em(&self, agora: i64) -> Option<SemNuvem> {
         let estado = self.travado();
-        if estado.sfu.is_none() {
-            return Some(SemNuvem::SemCredencial);
-        }
-        if estado.aceite_nuvem != Some(VERSAO_DO_ACEITE_DA_NUVEM) {
-            return Some(SemNuvem::SemAceite);
-        }
-        let usados = estado.usados_em(&mes_de(agora));
-        let teto = estado.teto_em_bytes();
-        (usados >= limite_da_nuvem(teto)).then_some(SemNuvem::NaCota { usados, teto })
+        seele_nuvem::uso::motivo_sem_nuvem(
+            estado.sfu.is_some(),
+            estado.aceite_nuvem,
+            estado.usados_em(&mes_de(agora)),
+            estado.teto_em_bytes(),
+        )
     }
 }
 
 #[cfg(test)]
 mod testes {
-    use super::*;
     use crate::nuvem::credencial::SemNuvem;
-    use crate::nuvem::teste::ApiDeMentira;
     use crate::relay_cloudflare::{Motivo, RelayCloudflare};
+    use seele_nuvem::teste::ApiDeMentira;
     use std::path::{Path, PathBuf};
 
     /// 2026-11-30T23:59:59Z e o segundo seguinte.
@@ -264,14 +253,5 @@ mod testes {
         let relay = relay_em(&dir, "http://127.0.0.1:9");
         relay.somar_sfu(0, 0);
         assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
-    }
-
-    #[test]
-    fn a_cota_da_nuvem_e_noventa_por_cento() {
-        assert_eq!(limite_da_nuvem(GB), GB * 9 / 10);
-        assert_eq!(limite_da_nuvem(500 * GB), 450 * GB);
-        let exato = u128::from(u64::MAX) * 9 / 10;
-        assert_eq!(u128::from(limite_da_nuvem(u64::MAX)), exato);
-        assert_eq!(limite_da_nuvem(15), 13);
     }
 }
