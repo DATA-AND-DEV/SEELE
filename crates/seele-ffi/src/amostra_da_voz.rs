@@ -70,12 +70,11 @@ pub struct FonteDaVoz {
     pub travadas: u64,
     /// A mais longa dessas travadas, em milissegundos.
     pub maior_travada_ms: f64,
-    /// Lugares refeitos pelo FEC in-band do Opus.
+    /// Lugares refeitos pelo FEC in-band do Opus (ADR 0070), cumulativos:
+    /// `SourceTelemetry::recuperados_por_fec`. Estão dentro de `faltaram`.
     ///
-    /// **Sempre `None` neste ramo**: a recuperação por `decode_fec` é a parte A
-    /// do desenho, feita em paralelo. A integração liga aqui o contador que ela
-    /// criar (um campo novo da `seele_audio::telemetry::SourceTelemetry`), e a
-    /// casca já grava o campo quando ele vier.
+    /// `Option` porque o formato do registro já o grava assim: `None` fica para
+    /// uma camada de áudio que não conte (hoje toda fonte nativa conta).
     pub recuperados_por_fec: Option<u64>,
 }
 
@@ -94,7 +93,7 @@ impl FonteDaVoz {
             lacunas: fonte.sobressaltos.lacunas,
             travadas: fonte.sobressaltos.travadas,
             maior_travada_ms: fonte.sobressaltos.maior_travada_ms,
-            recuperados_por_fec: None,
+            recuperados_por_fec: Some(fonte.recuperados_por_fec),
         }
     }
 }
@@ -138,6 +137,7 @@ mod testes {
                 travadas: 3,
                 maior_travada_ms: 180.0,
             },
+            recuperados_por_fec: 4,
             ..seele_core::SourceTelemetry::default()
         };
         let lida = FonteDaVoz::da(&fonte);
@@ -146,7 +146,7 @@ mod testes {
         assert_eq!((lida.profundidade_ms, lida.alvo_ms), (80.0, 40.0));
         assert_eq!((lida.lacunas, lida.travadas), (2, 3));
         assert_eq!(lida.maior_travada_ms, 180.0);
-        assert_eq!(lida.recuperados_por_fec, None);
+        assert_eq!(lida.recuperados_por_fec, Some(4));
     }
 
     #[test]
