@@ -315,3 +315,48 @@ async fn um_convite_revogado_nao_abre() {
 
     hospedagem.encerrar().await;
 }
+
+/// **Quem já é membro não gasta uso de um link VIP** (pedido do dono em
+/// 01/12/2026): um membro que clica no convite que alguém mandou no grupo
+/// entra como sempre entrou, e o uso continua lá para quem ainda não é.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quem_ja_e_membro_entra_sem_gastar_o_uso_de_outro_convite() {
+    let (hospedagem, convites) = com_portaria().await;
+    let endereco = endereco(&hospedagem);
+
+    // A pessoa 50 vira membro pelo VIP de um uso.
+    assert_eq!(
+        desfecho(endereco, 50, Some(&convites.vip)).await,
+        Desfecho::Entrou
+    );
+    // E depois clica no VIP de dois, que circulou no grupo.
+    assert_eq!(
+        desfecho(endereco, 50, Some(&convites.vip_de_dois)).await,
+        Desfecho::Entrou,
+        "um membro com outro convite VIP não entrou"
+    );
+    {
+        let banco = hospedagem.persistence();
+        let banco = banco.lock().await;
+        let lista = admissao::listar_convites(&banco).unwrap();
+        let de_dois = lista
+            .iter()
+            .find(|c| c.token == convites.vip_de_dois)
+            .unwrap();
+        assert_eq!(
+            de_dois.usos_gastos, 0,
+            "o membro gastou um uso do convite que era para gente nova"
+        );
+        assert!(de_dois.quem_entrou.is_empty());
+    }
+
+    // Os dois usos continuam para quem ainda não é membro.
+    for semente in [51, 52] {
+        assert_eq!(
+            desfecho(endereco, semente, Some(&convites.vip_de_dois)).await,
+            Desfecho::Entrou
+        );
+    }
+
+    hospedagem.encerrar().await;
+}

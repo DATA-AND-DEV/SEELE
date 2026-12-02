@@ -1124,6 +1124,34 @@ async fn handshake(
     })
 }
 
+/// Se esta chave **já é membro** do servidor, antes de entrar agora: admitida
+/// pela portaria quando ela está ligada, ou dona de uma conta quando não está.
+///
+/// Com a portaria ligada, ter conta não basta — uma conta de antes da portaria
+/// que nunca foi admitida espera como qualquer um, e para ela o convite VIP
+/// continua valendo e gastando. Banida conta como membro aqui de propósito:
+/// sem passe ela não gasta nada, e o banimento a barra adiante como sempre.
+/// Um banco que não responde conta como **não** membro: o convite segue o
+/// caminho de sempre, e o pior caso é gastar um uso, nunca abrir uma porta.
+async fn ja_e_membro(server: &Server, impressao: &str, chave: &[u8]) -> bool {
+    use rusqlite::OptionalExtension;
+    let guard = server.persistence.lock().await;
+    match crate::portaria::ligada(&guard) {
+        Ok(true) => crate::portaria::ja_admitido(&guard, impressao).unwrap_or(false),
+        Ok(false) => guard
+            .connection()
+            .query_row(
+                "SELECT 1 FROM people WHERE public_key = ?1",
+                rusqlite::params![chave],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|conta| conta.is_some())
+            .unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
 /// Se a conta desta chave está banida agora. Para o convite que entra direto
 /// não gastar um uso nem gravar uma admissão em nome de quem não entra.
 ///
@@ -1402,6 +1430,17 @@ async fn admitir(
     // Nada espera. Um pedido pendente derruba a conexão neste instante e fica
     // gravado; ver o cabeçalho de `portaria`.
     let impressao = seele_proto::transport::key_fingerprint(&public_key);
+    // **Quem já é membro não gasta uso de convite** (ADR 0071, pedido do dono
+    // em 01/12/2026). Um link VIP circula no grupo, e o membro que clica nele
+    // entra pela porta que já tinha — a portaria que o admitiu, ou a conta
+    // num servidor sem portaria —, sem comer o uso que era para gente nova.
+    // Sem passe, nada se gasta aqui nem no fim do aperto.
+    let passe = if passe.is_some() && ja_e_membro(server, &impressao, &public_key).await {
+        tracing::info!(%impressao, "já é membro; entra sem gastar o convite");
+        None
+    } else {
+        passe
+    };
     consultar_portaria(
         server,
         impressao.clone(),

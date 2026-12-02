@@ -57,6 +57,16 @@ como a do uso único era pelo `usado_em IS NULL`: `usos_gastos = usos_gastos + 1
 WHERE usos_gastos < usos_maximos AND revogado_em IS NULL AND (prazo vale)`. Duas
 pessoas no último uso passam as duas pela conferência; só uma vê linha alterada.
 
+**Quem já é membro não gasta uso nenhum** (decisão do dono, 01/12/2026). Um link
+VIP circula no grupo, e o membro que clica nele entra pela porta que já tinha,
+sem comer o uso que era para gente nova. Membro é quem a portaria já admitiu,
+quando ela está ligada, ou quem já tem conta, quando ela está desligada: com a
+portaria ligada, uma conta de antes dela que nunca foi admitida continua usando
+(e gastando) o convite como qualquer pessoa nova. O passe do membro é largado
+depois da assinatura e antes da portaria (`session::ja_e_membro`); sem passe,
+nada se gasta na portaria nem no fim do aperto. Guarda:
+`tests/convite_vip.rs::quem_ja_e_membro_entra_sem_gastar_o_uso_de_outro_convite`.
+
 ### Entra direto
 
 Com a portaria ligada, um convite que entra direto, válido e com uso sobrando,
