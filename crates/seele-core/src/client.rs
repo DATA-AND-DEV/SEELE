@@ -257,6 +257,9 @@ pub use seele_sessao::SessionInfo;
 #[derive(Clone)]
 pub struct MediaChannel {
     connection: crate::transporte::Conexao,
+    /// A voz pela nuvem (ADR 0075): com ela ligada, a voz sai por ela, e o que
+    /// chega dela entra aqui como se tivesse vindo de quem hospeda.
+    nuvem: Option<crate::nuvem::membro::VozDaNuvem>,
 }
 
 impl MediaChannel {
@@ -271,6 +274,10 @@ impl MediaChannel {
     /// Fails if the datagram is larger than `seele_enlace::MAX_VOZ` or the
     /// connection is gone.
     pub fn send(&self, datagram: Vec<u8>) -> Result<()> {
+        if let Some(nuvem) = self.nuvem.as_ref().filter(|n| n.ligada()) {
+            nuvem.mandar(&datagram);
+            return Ok(());
+        }
         self.connection
             .send_datagram(datagram)
             .map_err(|recusa| anyhow::anyhow!("a voz não saiu: {recusa:?}"))
@@ -282,10 +289,22 @@ impl MediaChannel {
     ///
     /// Fails when the connection closes.
     pub async fn next(&self) -> Result<Vec<u8>> {
-        self.connection
-            .read_datagram()
-            .await
-            .map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"))
+        let Some(nuvem) = self.nuvem.as_ref() else {
+            return self
+                .connection
+                .read_datagram()
+                .await
+                .map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"));
+        };
+        // A voz chega por quem hospeda (os membros que não estão na nuvem, e
+        // todos quando ela está desligada) e pela nuvem. As duas esperas são
+        // seguras de cancelar: são filas.
+        tokio::select! {
+            lido = self.connection.read_datagram() => {
+                lido.map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"))
+            }
+            Some(datagrama) = nuvem.proximo() => Ok(datagrama),
+        }
     }
 }
 
@@ -496,6 +515,15 @@ pub struct Client {
     ida_e_volta_da_sonda: Option<(std::time::Duration, u64)>,
     /// A mídia RTP desta conexão (ADR 0067), quando o servidor a fala.
     midia: Option<MidiaDoCliente>,
+    /// A nuvem de voz e tela (protocolo 15, ADR 0075), quando o servidor a
+    /// fala. Ela só sai do chão se quem hospeda a ligar (`NuvemLigada`).
+    nuvem: Option<crate::nuvem::membro::NuvemDoCliente>,
+    /// As transmissões que esta sessão pediu para assistir: a volta da nuvem
+    /// pede de novo cada uma (ADR 0075, item 8).
+    assistidas: std::collections::BTreeSet<ScreenId>,
+    /// A abertura da geração atual da transmissão desta pessoa pela mídia: a
+    /// volta da nuvem a manda de novo, pelo caminho de hoje.
+    ultima_abertura: Option<[u8; seele_proto::screen::SCREEN_HEADER_LEN]>,
     /// Fluxos de tela, já aceitos e classificados pelo roteador.
     ///
     /// Atrás de um `Mutex` embora só um lugar o leia: quem o lê é um braço de
@@ -894,8 +922,21 @@ impl Client {
             None
         };
 
+        // **A nuvem (protocolo 15).** Ela recebe a tela que desce pelo mesmo
+        // destino da faixa da mídia, e diz `NuvemPossivel` pela fila dela, que
+        // o motor escreve.
+        let nuvem = (carimbo >= PROTOCOLO_DA_NUVEM).then(|| {
+            let descendo = midia.as_ref().map_or_else(DestinoDaFaixa::default, |m| {
+                std::sync::Arc::clone(&m.descendo)
+            });
+            crate::nuvem::membro::NuvemDoCliente::comecar(descendo)
+        });
+
         Ok(Self {
             midia,
+            nuvem,
+            assistidas: std::collections::BTreeSet::new(),
+            ultima_abertura: None,
             connection,
             send,
             carimbo,
@@ -1016,7 +1057,34 @@ impl Client {
     pub fn media(&self) -> MediaChannel {
         MediaChannel {
             connection: self.connection.clone(),
+            nuvem: self
+                .nuvem
+                .as_ref()
+                .map(crate::nuvem::membro::NuvemDoCliente::voz),
         }
+    }
+
+    /// A nuvem desta conexão (protocolo 15), se o servidor a fala.
+    #[must_use]
+    pub const fn nuvem(&self) -> Option<&crate::nuvem::membro::NuvemDoCliente> {
+        self.nuvem.as_ref()
+    }
+
+    /// A voz e a tela desta conexão saem pela nuvem agora.
+    #[must_use]
+    pub fn pela_nuvem(&self) -> bool {
+        self.nuvem
+            .as_ref()
+            .is_some_and(crate::nuvem::membro::NuvemDoCliente::ligada)
+    }
+
+    /// Escreve no controle o que a nuvem pediu, com o portão da versão.
+    ///
+    /// # Errors
+    ///
+    /// Se o fluxo de controle fechou, ou o servidor não fala a mensagem.
+    pub async fn escrever_da_nuvem(&mut self, mensagem: &ClientMessage) -> Result<()> {
+        self.escrever_com_portao(mensagem).await
     }
 
     /// Sends one media datagram.
@@ -1691,6 +1759,24 @@ impl Client {
             .recv()
             .await
             .ok_or_else(|| anyhow::anyhow!("o fluxo de controle fechou"))?;
+        // A nuvem lê o que é dela (e quem é quem), sem tirar nada da casca.
+        if let Some(nuvem) = &self.nuvem {
+            nuvem.ouvir(&event);
+        }
+        if let ServerMessage::ScreenShareStopped { screen, .. } = &event {
+            self.assistidas.remove(screen);
+            let minha = self
+                .ultima_abertura
+                .and_then(|a| {
+                    seele_proto::screen::ScreenHeader::decode(&a)
+                        .ok()
+                        .map(|(c, _)| c.screen)
+                })
+                .is_some_and(|minha| minha == *screen);
+            if minha {
+                self.parou_de_transmitir();
+            }
+        }
         // O tempo de ida e volta é medido aqui, e não na tarefa que lê: o
         // `Ping` é enviado por este objeto, e só ele sabe quando.
         if let ServerMessage::Pong { timestamp } = event {
@@ -1977,6 +2063,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn stop_screen_share(&mut self) -> Result<()> {
+        self.parou_de_transmitir();
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2023,6 +2110,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn watch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.insert(screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2042,6 +2130,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn unwatch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.remove(&screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2148,6 +2237,10 @@ impl Client {
             Some(midia) => escoadouro.pela_midia(crate::bomba::SaidaDeMidia {
                 remetente: midia.remetente.clone(),
                 avisos: midia.avisos.clone(),
+                nuvem: self
+                    .nuvem
+                    .as_ref()
+                    .map(crate::nuvem::membro::NuvemDoCliente::tela),
             }),
             None => escoadouro,
         }
@@ -2179,8 +2272,57 @@ impl Client {
         &mut self,
         abertura: [u8; seele_proto::screen::SCREEN_HEADER_LEN],
     ) -> Result<()> {
+        self.ultima_abertura = Some(abertura);
+        // Com a nuvem ligada, a tela (ou a câmera) e o som dela são publicados.
+        if let (Some(nuvem), Ok((cabecalho, _))) = (
+            &self.nuvem,
+            seele_proto::screen::ScreenHeader::decode(&abertura),
+        ) {
+            nuvem.transmitir(Some(cabecalho.source));
+        }
         self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
             .await
+    }
+
+    /// A transmissão desta pessoa acabou: a volta da nuvem não a reabre.
+    fn parou_de_transmitir(&mut self) {
+        self.ultima_abertura = None;
+        if let Some(nuvem) = &self.nuvem {
+            nuvem.transmitir(None);
+        }
+    }
+
+    /// **A volta da nuvem** (ADR 0075, item 8): a voz já voltou sozinha (o
+    /// [`MediaChannel`] olha a cada envio); aqui, o que se pede de novo ao
+    /// servidor pelo caminho de hoje: cada tela assistida (`WatchScreen`) e a
+    /// abertura da transmissão desta pessoa, se há uma. O quadro-chave que a
+    /// segue é pedido por quem chama.
+    ///
+    /// # Errors
+    ///
+    /// Se o fluxo de controle fechou.
+    pub async fn voltar_da_nuvem(&mut self) -> Result<()> {
+        for screen in self.assistidas.clone() {
+            frame::write_em(
+                &mut self.send,
+                self.carimbo,
+                &ClientMessage::WatchScreen { screen },
+            )
+            .await?;
+        }
+        if let Some(abertura) = self.ultima_abertura {
+            self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// A fila do que a nuvem pede ao motor, se o servidor a fala.
+    #[must_use]
+    pub fn fila_da_nuvem(&self) -> Option<crate::nuvem::membro::FilaDaNuvem> {
+        self.nuvem
+            .as_ref()
+            .map(crate::nuvem::membro::NuvemDoCliente::fila)
     }
 
     /// Uma transmissão alheia passa a descer pela faixa da mídia
@@ -2215,6 +2357,11 @@ impl Client {
         }
     }
 }
+
+/// O protocolo em que a voz e a tela podem sair pela nuvem (ADR 0075): o
+/// primeiro que fala o `NuvemPossivel`.
+pub const PROTOCOLO_DA_NUVEM: u8 =
+    seele_proto::vocabulario::desde_do_cliente(&ClientMessage::NuvemPossivel);
 
 /// A variável de ambiente que mantém o vídeo no canal `u` mesmo com um
 /// servidor que fala RTP (ADR 0067). Com qualquer valor.
@@ -2253,7 +2400,7 @@ const ENTRE_PEDIDOS_DE_CHAVE: std::time::Duration = std::time::Duration::from_se
 const QUADROS_GUARDADOS: usize = 64;
 const VALIDADE_DOS_GUARDADOS: std::time::Duration = std::time::Duration::from_secs(2);
 
-type DestinoDaFaixa = std::sync::Arc<
+pub(crate) type DestinoDaFaixa = std::sync::Arc<
     std::sync::Mutex<
         Option<(
             u64,
@@ -2261,6 +2408,117 @@ type DestinoDaFaixa = std::sync::Arc<
         )>,
     >,
 >;
+
+/// O leitor da transmissão que desce por uma faixa: a cadeia de quadros desde
+/// o último quadro-chave, os quadros que chegam antes da abertura e o pedido
+/// de chave quando a cadeia quebra. O mesmo para a faixa da mídia de quem
+/// hospeda e para a faixa da nuvem (`crate::nuvem::membro`): só muda por onde
+/// a chave é pedida.
+#[derive(Debug, Default)]
+pub(crate) struct LeitorDaFaixa {
+    /// A cadeia do vídeo que desce está quebrada: os comuns são largados até
+    /// o próximo quadro-chave, que é pedido.
+    espera_chave: bool,
+    ultimo_pedido: Option<std::time::Instant>,
+    /// Para quem os quadros iam, da última vez: uma transmissão nova na faixa
+    /// recomeça numa chave.
+    geracao_anterior: u64,
+    /// Os quadros que chegaram sem destino, desde o último quadro-chave, e
+    /// quando ele chegou.
+    guardados: Vec<crate::tela::QuadroRecebido>,
+    guardados_desde: Option<std::time::Instant>,
+}
+
+impl LeitorDaFaixa {
+    /// Um quadro da faixa. `pedir_chave` é chamado quando a cadeia quebrou,
+    /// no máximo uma vez a cada [`ENTRE_PEDIDOS_DE_CHAVE`].
+    pub(crate) fn chegou(
+        &mut self,
+        descendo: &DestinoDaFaixa,
+        trilha: crate::transporte::Trilha,
+        contiguo: bool,
+        bytes: &[u8],
+        pedir_chave: impl FnOnce(),
+    ) {
+        use crate::tela::{QuadroRecebido, TipoDeQuadro};
+        use crate::transporte::Trilha;
+
+        let destino = descendo.lock().ok().and_then(|d| d.clone());
+        let Some((geracao, destino)) = destino else {
+            // A abertura ainda não chegou pelo controle: a cadeia desde o
+            // último quadro-chave espera.
+            let chave = trilha == Trilha::Video && seele_proto::screen::e_quadro_chave_h264(bytes);
+            if chave {
+                self.guardados.clear();
+                self.guardados_desde = Some(std::time::Instant::now());
+            } else if self.guardados.is_empty()
+                || !contiguo
+                || self.guardados.len() >= QUADROS_GUARDADOS
+            {
+                self.guardados.clear();
+                self.guardados_desde = None;
+                return;
+            }
+            self.guardados.push(QuadroRecebido {
+                tipo: match trilha {
+                    Trilha::Som => TipoDeQuadro::Som,
+                    Trilha::Video if chave => TipoDeQuadro::Chave,
+                    Trilha::Video => TipoDeQuadro::Comum,
+                },
+                bytes: bytes.to_vec(),
+            });
+            return;
+        };
+        if geracao != self.geracao_anterior {
+            self.espera_chave = true;
+            self.geracao_anterior = geracao;
+            // O que esperava pela abertura vai na frente, e a cadeia segue
+            // dele: não se pede chave.
+            let valem = self
+                .guardados_desde
+                .take()
+                .is_some_and(|desde| desde.elapsed() <= VALIDADE_DOS_GUARDADOS);
+            let esperavam = std::mem::take(&mut self.guardados);
+            if valem && !esperavam.is_empty() {
+                for quadro in esperavam {
+                    let _ = destino.send(quadro);
+                }
+                self.espera_chave = false;
+            }
+        }
+        let tipo = match trilha {
+            Trilha::Som => TipoDeQuadro::Som,
+            Trilha::Video => {
+                let chave = seele_proto::screen::e_quadro_chave_h264(bytes);
+                if !contiguo && !chave {
+                    self.espera_chave = true;
+                }
+                if self.espera_chave && !chave {
+                    // **Um quadro comum sem a cadeia inteira não vai ao
+                    // decodificador**: ele desenharia lixo. Pede-se a chave.
+                    let agora = std::time::Instant::now();
+                    if !self.ultimo_pedido.is_some_and(|antes| {
+                        agora.saturating_duration_since(antes) < ENTRE_PEDIDOS_DE_CHAVE
+                    }) {
+                        self.ultimo_pedido = Some(agora);
+                        pedir_chave();
+                    }
+                    return;
+                }
+                self.espera_chave = false;
+                if chave {
+                    TipoDeQuadro::Chave
+                } else {
+                    TipoDeQuadro::Comum
+                }
+            }
+        };
+        let _ = destino.send(QuadroRecebido {
+            tipo,
+            bytes: bytes.to_vec(),
+        });
+    }
+}
 
 /// A mídia RTP de uma conexão, do lado do cliente.
 struct MidiaDoCliente {
@@ -2286,8 +2544,8 @@ impl Drop for MidiaDoCliente {
 
 impl MidiaDoCliente {
     fn ligar(mut leitura: crate::transporte::Midia) -> Self {
-        use crate::tela::{QuadroRecebido, TipoDeQuadro, FAIXA_DE_SAIDA};
-        use crate::transporte::{EventoDeMidia, Trilha};
+        use crate::tela::FAIXA_DE_SAIDA;
+        use crate::transporte::EventoDeMidia;
 
         let remetente = leitura.remetente();
         let (avisos, fila) = tokio::sync::mpsc::unbounded_channel();
@@ -2297,17 +2555,7 @@ impl MidiaDoCliente {
             let descendo = std::sync::Arc::clone(&descendo);
             let remetente = remetente.clone();
             async move {
-                // A cadeia do vídeo que desce está quebrada: os comuns são
-                // largados até o próximo quadro-chave, que é pedido ao par.
-                let mut espera_chave = false;
-                let mut ultimo_pedido: Option<std::time::Instant> = None;
-                // Para quem os quadros iam, da última vez: uma transmissão
-                // nova na faixa recomeça numa chave.
-                let mut geracao_anterior = 0_u64;
-                // Os quadros que chegaram sem destino, desde o último
-                // quadro-chave, e quando ele chegou.
-                let mut guardados: Vec<QuadroRecebido> = Vec::new();
-                let mut guardados_desde: Option<std::time::Instant> = None;
+                let mut leitor = LeitorDaFaixa::default();
                 while let Some(evento) = leitura.receber().await {
                     match evento {
                         EventoDeMidia::PediramChave {
@@ -2322,81 +2570,8 @@ impl MidiaDoCliente {
                             bytes,
                             ..
                         } => {
-                            let destino = descendo.lock().ok().and_then(|d| d.clone());
-                            let Some((geracao, destino)) = destino else {
-                                // A abertura ainda não chegou pelo controle:
-                                // a cadeia desde o último quadro-chave espera.
-                                let chave = trilha == Trilha::Video
-                                    && seele_proto::screen::e_quadro_chave_h264(&bytes);
-                                if chave {
-                                    guardados.clear();
-                                    guardados_desde = Some(std::time::Instant::now());
-                                } else if guardados.is_empty()
-                                    || !contiguo
-                                    || guardados.len() >= QUADROS_GUARDADOS
-                                {
-                                    guardados.clear();
-                                    guardados_desde = None;
-                                    continue;
-                                }
-                                guardados.push(QuadroRecebido {
-                                    tipo: match trilha {
-                                        Trilha::Som => TipoDeQuadro::Som,
-                                        Trilha::Video if chave => TipoDeQuadro::Chave,
-                                        Trilha::Video => TipoDeQuadro::Comum,
-                                    },
-                                    bytes: bytes.to_vec(),
-                                });
-                                continue;
-                            };
-                            if geracao != geracao_anterior {
-                                espera_chave = true;
-                                geracao_anterior = geracao;
-                                // O que esperava pela abertura vai na frente,
-                                // e a cadeia segue dele: não se pede chave.
-                                let valem = guardados_desde
-                                    .take()
-                                    .is_some_and(|desde| desde.elapsed() <= VALIDADE_DOS_GUARDADOS);
-                                let esperavam = std::mem::take(&mut guardados);
-                                if valem && !esperavam.is_empty() {
-                                    for quadro in esperavam {
-                                        let _ = destino.send(quadro);
-                                    }
-                                    espera_chave = false;
-                                }
-                            }
-                            let tipo = match trilha {
-                                Trilha::Som => TipoDeQuadro::Som,
-                                Trilha::Video => {
-                                    let chave = seele_proto::screen::e_quadro_chave_h264(&bytes);
-                                    if !contiguo && !chave {
-                                        espera_chave = true;
-                                    }
-                                    if espera_chave && !chave {
-                                        // **Um quadro comum sem a cadeia
-                                        // inteira não vai ao decodificador**:
-                                        // ele desenharia lixo. Pede-se a chave.
-                                        let agora = std::time::Instant::now();
-                                        if !ultimo_pedido.is_some_and(|antes| {
-                                            agora.saturating_duration_since(antes)
-                                                < ENTRE_PEDIDOS_DE_CHAVE
-                                        }) {
-                                            ultimo_pedido = Some(agora);
-                                            remetente.pedir_chave(FAIXA_DE_SAIDA);
-                                        }
-                                        continue;
-                                    }
-                                    espera_chave = false;
-                                    if chave {
-                                        TipoDeQuadro::Chave
-                                    } else {
-                                        TipoDeQuadro::Comum
-                                    }
-                                }
-                            };
-                            let _ = destino.send(QuadroRecebido {
-                                tipo,
-                                bytes: bytes.to_vec(),
+                            leitor.chegou(&descendo, trilha, contiguo, &bytes, || {
+                                remetente.pedir_chave(FAIXA_DE_SAIDA);
                             });
                         }
                         // As outras faixas não levam nada ainda.

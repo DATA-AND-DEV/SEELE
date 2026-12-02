@@ -73,6 +73,10 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls-no-provider",
 ] }
 seele-proto = { path = "../seele-proto" }
+# A nuvem de quem hospeda (ADR 0075): o cliente da API do SFU da Cloudflare, a
+# credencial e a regra do uso. Folha, já permitida no `check-deps`; **0 crates
+# novas** (tudo dela já vem pelo `reqwest`, `rustls` e `tokio` daqui).
+seele-nuvem = { path = "../seele-nuvem" }
 # O índice de um `.mrpack` (API 8 parte 6, `mods::pack`): o deflate do zip.
 # **0 crates novas**: o `seele-core` já traz esta versão e o `miniz_oxide`
 # (Rust puro) pelo `desempacotar` do Java. O SHA-512 do pack, pelo `sha2` que
@@ -150,7 +154,11 @@ tempfile = "3.27.0"
 # O servidor TURN de teste do `seele-enlace` (`teste::turn`), para provar o
 # relay de quem hospeda de ponta a ponta (`alcance/encontro/relay_de_quem_hospeda.rs`).
 # Só em teste: a feature nunca chega ao produto.
-seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
+#
+# E o SFU de teste (`teste::sfu`, feature `sfu-de-teste`), que imita a
+# Cloudflare Realtime: a nuvem de quem hospeda de ponta a ponta (ADR 0075,
+# `tests/nuvem.rs`) e o `--nuvem-de-teste` do `servidor_da_bancada`.
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste", "sfu-de-teste"] }
 # O `test-util`, para o `#[tokio::test(start_paused = true)]`: provar que a sala
 # diz «o ponto não respondeu ao ENC/2» depois de dois reavivamentos de 15 s
 # exigiria, sem ele, esperar meio minuto de verdade. Mesmo crate, já na árvore,

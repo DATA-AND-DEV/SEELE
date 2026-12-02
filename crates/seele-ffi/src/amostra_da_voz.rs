@@ -33,6 +33,9 @@ pub struct AmostraDaVoz {
     /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
     /// de um amigo («pela ponte de Maria»).
     pub ponte: Option<String>,
+    /// A voz sai e chega pela nuvem de quem hospeda (ADR 0075), e não pelo
+    /// caminho acima.
+    pub pela_nuvem: bool,
     /// O microfone aberto, pelo nome que o sistema dá.
     pub entrada: Option<String>,
     /// A saída aberta, pelo nome que o sistema dá.

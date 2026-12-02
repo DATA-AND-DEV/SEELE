@@ -5942,6 +5942,7 @@ dependencies = [
  "rusqlite",
  "rustls",
  "seele-enlace",
+ "seele-nuvem",
  "seele-proto",
  "serde",
  "serde_json",

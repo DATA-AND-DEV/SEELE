@@ -52,10 +52,17 @@ async fn main() -> Result<()> {
     // `--proprietario <impressão>`: o dono deste servidor (ADR 0064), pela
     // impressão da chave dele, a mesma que a portaria mostra.
     let mut proprietario = None;
+    let mut nuvem = None;
     let mut posicionais = Vec::new();
     let mut resto = argumentos.iter();
     while let Some(argumento) = resto.next() {
-        if argumento == "--proprietario" {
+        if argumento == "--nuvem" {
+            nuvem = Some(std::path::PathBuf::from(
+                resto
+                    .next()
+                    .context("`--nuvem` precisa do arquivo da nuvem")?,
+            ));
+        } else if argumento == "--proprietario" {
             proprietario = Some(
                 resto
                     .next()
@@ -87,6 +94,7 @@ async fn main() -> Result<()> {
         // histórico" — só passava nos testes, que pedem arquivo explicitamente.
         database: banco(),
         proprietario,
+        nuvem: nuvem.map(conferir_a_nuvem).transpose()?,
         ..seele_server::ServerConfig::default()
     };
 
@@ -272,11 +280,36 @@ fn versao() -> &'static str {
     option_env!("SEELE_VERSAO").unwrap_or("local (sem versão carimbada)")
 }
 
+/// `--nuvem <arquivo>` (ADR 0075): o arquivo é lido já aqui, para o operador
+/// saber na hora se ele não abre ou está aberto demais (`chmod 600`), e o que
+/// a nuvem vale agora. O segredo nunca é impresso.
+fn conferir_a_nuvem(
+    arquivo: std::path::PathBuf,
+) -> anyhow::Result<seele_server::nuvem::ConfigDaNuvem> {
+    let lido = seele_nuvem::credencial::ler(&arquivo)
+        .map_err(|erro| anyhow::anyhow!("--nuvem {}: {erro}", arquivo.display()))?;
+    match lido.motivo_sem_nuvem_em(seele_nuvem::uso::agora_em_segundos()) {
+        None => println!(
+            "nuvem: a voz e a tela saem pela nuvem (app …{})",
+            lido.sfu
+                .as_ref()
+                .map(|c| c.final_do_app())
+                .unwrap_or_default()
+        ),
+        Some(motivo) => println!(
+            "nuvem: desligada por enquanto ({}); o arquivo é relido a cada 30 s",
+            motivo.codigo()
+        ),
+    }
+    Ok(seele_server::nuvem::ConfigDaNuvem::da_cloudflare(arquivo))
+}
+
 fn uso() {
     println!("seeled — o servidor SEELE (um servidor)");
     println!();
     println!("  seeled [endereço]              sobe o servidor (padrão [::]:8383)");
     println!("  seeled --proprietario <impressão>  declara o dono (a impressão da chave dele)");
+    println!("  seeled --nuvem <arquivo>       a voz e a tela pela nuvem (o arquivo da Cloudflare do app)");
     println!("  seeled senha <senha>           exige esta senha para entrar");
     println!("  seeled senha --remover         volta a aceitar qualquer um");
     println!("  seeled convite [para quem]     gera um convite de uso único");

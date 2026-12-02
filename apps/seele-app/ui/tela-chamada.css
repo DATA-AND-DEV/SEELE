@@ -996,6 +996,16 @@ body[data-vendo-tela="sim"] .varredura {
 }
 .chamada-por-onde[hidden] { display: none; }
 
+/* A linha do servidor, para quem hospeda (N6): «a voz e a tela deste servidor
+   saem pela nuvem» ou a cota no fim. Nota, como o caminho: um tom abaixo. */
+.chamada-nuvem-do-servidor {
+  margin: 0;
+  padding: 2px 16px 6px;
+  color: var(--seele-osso-apagado);
+  font-size: 12px;
+}
+.chamada-nuvem-do-servidor[hidden] { display: none; }
+
 /* A tela compartilhada. */
 .chamada-palco[data-transmitindo="sim"] { flex: 1 1 40%; }
 .chamada-palco-cabeca .chamada-titulo {

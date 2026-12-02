@@ -18,4 +18,5 @@
 
 pub use seele_nuvem::api;
 pub mod credencial;
+pub mod membro;
 pub mod uso;

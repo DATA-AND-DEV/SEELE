@@ -44,6 +44,13 @@
 //! (`instalar_de_pasta`) e ligado antes da subida, para a subida carregar a
 //! metade de servidor. A saída ganha `"mod": {"id", "version", "hash"}`.
 //!
+//! **`--nuvem-de-teste`** (ADR 0075): sobe o `SfuDeTeste` do `seele-enlace`
+//! no mesmo processo, grava na pasta temporária um arquivo da nuvem com a
+//! credencial dele e o aceite, e hospeda com a nuvem apontada para ele. A
+//! saída ganha `"nuvem": {"api": "http://127.0.0.1:<porta>/v1"}` (`null` sem a
+//! opção). Uma linha `derrubar-nuvem` na entrada padrão derruba o SFU de teste
+//! (`SfuDeTeste::derrubar`), para provar a volta ao caminho de hoje.
+//!
 //! **Não é o `seeled`**, nem o app inteiro: sem arquivo de configuração, sem
 //! ponto de encontro (`iniciar`, e não o `iniciar_com_o_ponto_padrao` do
 //! botão HOSPEDAR), e com a portaria desligada, como num banco novo.
@@ -51,11 +58,10 @@
 #![allow(clippy::print_stdout, reason = "a saída é o contrato com a bancada")]
 
 use anyhow::Result;
-use seele_server::hospedagem::Hospedagem;
+use seele_server::hospedagem::{Hospedagem, OpcoesDoGuardado, PontoDoGuardado};
 use seele_server::mods::instalar::{instalar_de_pasta, raizes_de_um_mundo};
 use seele_server::persistence::mods::{enable, EnabledMod};
 use seele_server::persistence::{Location, Persistence};
-use std::io::Read as _;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -71,6 +77,7 @@ async fn main() -> Result<()> {
     let mut proprietario: Option<String> = None;
     let mut origem = None;
     let mut local = false;
+    let mut nuvem_de_teste = false;
     let mut senha: Option<String> = None;
     let mut argumentos = std::env::args_os().skip(1);
     while let Some(argumento) = argumentos.next() {
@@ -95,6 +102,8 @@ async fn main() -> Result<()> {
             proprietario = Some(impressao);
         } else if argumento == "--local" {
             local = true;
+        } else if argumento == "--nuvem-de-teste" {
+            nuvem_de_teste = true;
         } else {
             origem = Some(argumento);
         }
@@ -131,11 +140,43 @@ async fn main() -> Result<()> {
         }
         Ok(())
     };
-    let hospedagem = if local {
-        Hospedagem::iniciar_local(0, banco, "Bancada", raizes, antes_de_aceitar).await?
+    let sfu = if nuvem_de_teste {
+        Some(seele_enlace::teste::sfu::SfuDeTeste::subir().await)
     } else {
-        Hospedagem::iniciar(0, banco, "Bancada", raizes, antes_de_aceitar).await?
+        None
     };
+    let nuvem = match &sfu {
+        Some(sfu) => {
+            let arquivo = pasta.join("nuvem.json");
+            seele_nuvem::credencial::ArquivoDaNuvem {
+                sfu: Some(
+                    seele_nuvem::credencial::CredencialDoSfu::nova(sfu.app_id(), sfu.segredo())
+                        .map_err(|erro| {
+                            anyhow::anyhow!("a credencial do SFU de teste: {erro:?}")
+                        })?,
+                ),
+                aceite_nuvem: Some(seele_nuvem::credencial::VERSAO_DO_ACEITE_DA_NUVEM),
+                ..seele_nuvem::credencial::ArquivoDaNuvem::default()
+            }
+            .gravar(&arquivo)?;
+            Some(seele_server::nuvem::ConfigDaNuvem::nova(
+                arquivo,
+                seele_nuvem::api::Url::parse(&sfu.url())?,
+            ))
+        }
+        None => None,
+    };
+    let opcoes = OpcoesDoGuardado {
+        pasta_dos_mods: raizes,
+        ponto: if local {
+            PontoDoGuardado::Local
+        } else {
+            PontoDoGuardado::DoAmbiente
+        },
+        nuvem,
+        ..OpcoesDoGuardado::novas(0, banco, "Bancada")
+    };
+    let hospedagem = Hospedagem::iniciar_guardado(opcoes, antes_de_aceitar).await?;
     let convite = hospedagem.convite_com_nome(None);
     let link = hospedagem
         .link_do_navegador(&convite)
@@ -152,15 +193,27 @@ async fn main() -> Result<()> {
             "mod": exigido,
             "proprietario": proprietario,
             "local": local,
+            "nuvem": sfu.as_ref().map(|sfu| serde_json::json!({ "api": sfu.url() })),
         })
     );
 
-    // Até a bancada fechar o tubo.
-    tokio::task::spawn_blocking(|| {
-        let mut resto = Vec::new();
-        let _ = std::io::stdin().read_to_end(&mut resto);
-    })
-    .await?;
+    // Até a bancada fechar o tubo. Cada linha é um pedido: hoje, só
+    // `derrubar-nuvem`.
+    let (linhas, mut pedidos) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let leitora = tokio::task::spawn_blocking(move || {
+        for linha in std::io::stdin().lines() {
+            let Ok(linha) = linha else { break };
+            let _ = linhas.send(linha);
+        }
+    });
+    while let Some(pedido) = pedidos.recv().await {
+        if pedido.trim() == "derrubar-nuvem" {
+            if let Some(sfu) = &sfu {
+                sfu.derrubar();
+            }
+        }
+    }
+    leitora.await?;
     hospedagem.encerrar().await;
     let _ = std::fs::remove_dir_all(&pasta);
     Ok(())

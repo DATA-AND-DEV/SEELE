@@ -1241,6 +1241,8 @@ pub struct SaidaDeMidia {
     pub remetente: crate::transporte::RemetenteDeMidia,
     /// A fila do que a mídia diz ao motor.
     pub avisos: tokio::sync::mpsc::UnboundedSender<crate::client::DaMidia>,
+    /// A nuvem da conexão (ADR 0075), quando o servidor a fala.
+    pub nuvem: Option<crate::nuvem::membro::TelaNaNuvem>,
 }
 
 impl std::fmt::Debug for Escoadouro {
@@ -1444,6 +1446,7 @@ pub async fn escoar_com_espelho(
                             teto_bps,
                             Instant::now(),
                         )?;
+                        let nova = nova.pela_nuvem(saida.nuvem.clone());
                         // A abertura vai pelo controle, e quem escreve nele é
                         // o motor. Sem motor para ouvir, a transmissão acabou.
                         saida

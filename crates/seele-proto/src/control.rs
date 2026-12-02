@@ -2273,6 +2273,13 @@ pub enum ClientMessage {
         /// Os bytes recebidos do SFU desde o último relato.
         bytes: u64,
     },
+    /// **A nuvem caiu para mim** (ADR 0075): nenhuma faixa assinada trouxe
+    /// pacote por 800 ms (com a voz calada a cada 400 ms, toda voz assinada
+    /// manda algo), ou o ICE com a nuvem caiu. Quem manda já voltou ao caminho
+    /// de hoje; quem hospeda passa a assinar por ele (a ponte dos membros
+    /// antigos) sem derrubar a nuvem dos outros, e a desliga para todos se
+    /// metade da sala cair em 5 s.
+    NuvemCaiu,
 }
 
 /// Server to client.
@@ -3493,7 +3500,7 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 68;
+    const CONHECIDAS: u32 = 69;
 }
 
 impl ListaDeCima for ServerMessage {
@@ -4121,7 +4128,7 @@ impl Validate for ClientMessage {
             // aplica sem derrubar a sessão. Ver a variante.
             | Self::RelatoDeRecepcao(_) => Ok(()),
             Self::EntroPelaPonte { ponte } => check_nome_da_ponte(ponte),
-            Self::NuvemPossivel | Self::NuvemRecebido { .. } => Ok(()),
+            Self::NuvemPossivel | Self::NuvemRecebido { .. } | Self::NuvemCaiu => Ok(()),
             Self::NuvemAbrir { oferta } => crate::nuvem::check_sdp(oferta),
             Self::NuvemResposta { resposta } => crate::nuvem::check_sdp(resposta),
             Self::NuvemPublicar { oferta, faixas } => {
@@ -6213,8 +6220,10 @@ mod o_vocabulario_e_a_versao {
         // E o fim de cada lista, contado pelo fio: é esta metade que dispara
         // quando alguém acrescenta, e é a que faltava.
         assert_eq!(
+            // 68: o `NuvemCaiu`, no fim do 15 ainda não publicado (decisão do
+            // coordenador de 02/12/2026; ADR 0075).
             ultima_variante::<ClientMessage>(),
-            67,
+            68,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -7012,7 +7021,8 @@ mod mesa_de_texto {
                     "NuvemAbrir",
                     "NuvemPublicar",
                     "NuvemResposta",
-                    "NuvemRecebido"
+                    "NuvemRecebido",
+                    "NuvemCaiu"
                 ][..]
             )
         );
@@ -8067,6 +8077,7 @@ mod a_nuvem {
                 resposta: "v=0 resposta".into(),
             },
             ClientMessage::NuvemRecebido { bytes: 123_456_789 },
+            ClientMessage::NuvemCaiu,
         ]
     }
 

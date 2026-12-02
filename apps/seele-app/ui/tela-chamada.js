@@ -504,6 +504,7 @@ function desenharBarraDaChamada(snapshot, voice_room) {
     palavra.textContent = naBateria ? "CONEXÃO CAIU" : "CONEXÃO NO AR";
   }
   desenharPorOnde(snapshot);
+  desenharANuvemDeQuemHospeda(snapshot);
 
   // `duracao` no comp é o tempo de chamada. O protocolo não carrega quando a
   // pessoa entrou na sala, e um cronômetro que começasse a contar ao abrir esta
@@ -539,11 +540,59 @@ function desenharPorOnde(snapshot) {
   const alvo = $("chamada-por-onde");
   if (!alvo) return;
   const naBateria = Boolean(snapshot?.link) && snapshot.link !== "Online";
-  const frase = !snapshot || naBateria ? "" : fraseDoRelayDoCaminho(snapshot.relay_do_caminho, snapshot.server);
+  // Pela nuvem (NUVEM-CHAMADA), a voz e a tela não andam por este caminho:
+  // a frase é a da nuvem.
+  const frase =
+    !snapshot || naBateria
+      ? ""
+      : fraseDaNuvemNaChamada(snapshot) || fraseDoRelayDoCaminho(snapshot.relay_do_caminho, snapshot.server);
   if (alvo.textContent !== frase) alvo.textContent = frase;
   if (alvo.hidden !== !frase) alvo.hidden = !frase;
 }
 // REDE-RELAY-FIM
+
+// NUVEM-CHAMADA-INICIO — a linha de quem hospeda (N6, ADR 0075).
+
+/** O que a linha mostrou da última vez, e quando perguntou ao Rust. */
+const nuvemDeQuemHospeda = { pelaNuvem: null, perguntouEm: 0, pedindo: false };
+
+/** De quanto em quanto a linha relê o estado da nuvem (a cota muda devagar). */
+const RELEITURA_DA_NUVEM_MS = 15_000;
+
+/**
+ * **A linha do servidor, só para quem hospeda a ligação**: «a voz e a tela
+ * deste servidor saem pela nuvem» ou «a cota da nuvem acabou: saindo do seu
+ * PC». Pergunta ao Rust quando o `pela_nuvem` muda e a cada
+ * `RELEITURA_DA_NUVEM_MS`, e não a cada retrato: a tela redesenha duas vezes
+ * por segundo. No navegador, que não hospeda, a ponte recusa `onde_estou`, e
+ * a linha fica escondida.
+ */
+function desenharANuvemDeQuemHospeda(snapshot) {
+  const alvo = $("chamada-nuvem-do-servidor");
+  if (!alvo || nuvemDeQuemHospeda.pedindo) return;
+  const pelaNuvem = snapshot?.pela_nuvem === true;
+  const agora = Date.now();
+  if (pelaNuvem === nuvemDeQuemHospeda.pelaNuvem && agora - nuvemDeQuemHospeda.perguntouEm < RELEITURA_DA_NUVEM_MS) {
+    return;
+  }
+  nuvemDeQuemHospeda.pelaNuvem = pelaNuvem;
+  nuvemDeQuemHospeda.perguntouEm = agora;
+  nuvemDeQuemHospeda.pedindo = true;
+  (async () => {
+    let linha = "";
+    if (snapshot && (await invoke("onde_estou").catch(() => null)) === "Guardado") {
+      const estado = await invoke("nuvem_cloudflare").catch(() => null);
+      linha = linhaDaNuvemDeQuemHospeda(pelaNuvem, estado);
+    }
+    if (alvo.textContent !== linha) alvo.textContent = linha;
+    if (alvo.hidden !== !linha) alvo.hidden = !linha;
+  })()
+    .catch((falha) => console.warn("a linha da nuvem:", falha))
+    .finally(() => {
+      nuvemDeQuemHospeda.pedindo = false;
+    });
+}
+// NUVEM-CHAMADA-FIM
 
 /**
  * Um cartão por pessoa, ou a frase do vazio.

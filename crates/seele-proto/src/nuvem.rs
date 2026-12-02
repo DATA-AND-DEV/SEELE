@@ -137,6 +137,35 @@ pub(crate) fn check_faixas<'a>(
     Ok(())
 }
 
+/// **A voz calada que mantém a faixa viva na nuvem** (N7; decisão do
+/// coordenador, 02/12/2026, vale para a página e para o app).
+///
+/// A Cloudflare só assina uma faixa que já tem pacotes (`empty_track_error`),
+/// e a voz do produto passa por um portão: com aperte-para-falar, quem não
+/// fala não manda nada, e ninguém conseguiria assiná-lo. Com o portão fechado,
+/// quem publica a voz manda este quadro (cifrado como qualquer outro) a cada
+/// [`INTERVALO_DA_VOZ_CALADA_MS`], como o DTX do Opus faz.
+///
+/// É um pacote Opus só com o byte de configuração (TOC: CELT, banda cheia,
+/// 20 ms, mono, um quadro), sem quadro nenhum: a RFC 6716 (§3.2.1) diz que um
+/// quadro de tamanho zero é DTX ou perda, e o decodificador oculta.
+pub const QUADRO_DA_VOZ_CALADA: [u8; 1] = [0xF8];
+
+/// De quanto em quanto tempo sai a [`QUADRO_DA_VOZ_CALADA`] com o portão
+/// fechado. Metade do intervalo do DTX do Opus (400 ms), porque quem ouve
+/// toma 800 ms sem pacote em nenhuma voz assinada por queda da nuvem: a 200
+/// ms, uma queda falsa pede quatro pacotes perdidos seguidos (~1 em um milhão
+/// a 3% de perda), e a 400 ms bastava um (decisão do coordenador,
+/// 02/12/2026). O custo: ~0,1 GB/h numa sala de 10 calados.
+pub const INTERVALO_DA_VOZ_CALADA_MS: u32 = 200;
+
+/// Se um quadro de voz decifrado é a voz calada (ou um DTX de até dois
+/// bytes): quem recebe não o toca nem acende «quem está falando» por ele.
+#[must_use]
+pub const fn e_voz_calada(opus: &[u8]) -> bool {
+    opus.len() <= 2
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -148,6 +177,17 @@ mod testes {
         assert_eq!(TipoDeFaixa::SomDaTela.carga(), Carga::Voz);
         assert_eq!(TipoDeFaixa::Tela.carga(), Carga::Video);
         assert_eq!(TipoDeFaixa::Camera.carga(), Carga::Video);
+    }
+
+    #[test]
+    fn a_voz_calada_e_um_pacote_opus_sem_quadro_e_a_fala_nao_e_calada() {
+        assert!(e_voz_calada(&QUADRO_DA_VOZ_CALADA));
+        assert!(e_voz_calada(&[]));
+        // O TOC diz um quadro só (código 0): sem bytes depois dele, o quadro
+        // tem tamanho zero.
+        assert_eq!(QUADRO_DA_VOZ_CALADA[0] & 0b11, 0);
+        // Um Opus de fala tem dezenas de bytes.
+        assert!(!e_voz_calada(&[0x78, 1, 2, 3, 4, 5, 6, 7]));
     }
 
     #[test]
