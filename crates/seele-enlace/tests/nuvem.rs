@@ -374,3 +374,107 @@ async fn o_sdp_ruim_e_recusado_sem_derrubar() {
     assert!(r.oferecer(&[Trilha::Som]).await.is_ok());
     assert!(!r.acabou());
 }
+
+/// **A colisão** (ADR 0075, o «par educado»): com uma oferta de publicação
+/// desta conexão esperando resposta, chega a oferta da nuvem (uma assinatura).
+/// A conexão desfaz a dela, responde a da nuvem, e oferece de novo o que
+/// estava na desfeita — e as duas coisas funcionam.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn na_colisao_a_conexao_desfaz_a_oferta_dela_e_oferece_de_novo() {
+    let sfu = SfuDeTeste::subir().await;
+    let mut a = publicar(&sfu).await;
+    ligar_e_mandar(&mut a, 25).await;
+    esperar_pacotes(&sfu, &a).await;
+
+    // B abre e deixa uma oferta de voz pendente (o `NuvemPublicar` que cruzou).
+    let mut b = ConexaoDaNuvem::abrir().await.unwrap();
+    let rb = b.remetente();
+    let sessao_b = abrir_com_oferta(&sfu, &b).await;
+    let pendente = rb.oferecer(&[Trilha::Som]).await.unwrap();
+    // A nuvem oferece a assinatura da voz de A.
+    let (codigo, corpo) = pedir(
+        &sfu,
+        "POST",
+        &format!("sessions/{sessao_b}/tracks/new"),
+        Some(
+            &json!({"tracks": [{"location": "remote", "sessionId": a.sessao, "trackName": "voz"}]}),
+        ),
+    )
+    .await;
+    assert_eq!(codigo, 200, "{corpo}");
+    let voz_de_a_em_b = corpo["tracks"][0]["mid"].as_str().unwrap().to_owned();
+    let oferta_da_nuvem = corpo["sessionDescription"]["sdp"].as_str().unwrap();
+    // Sem desfazer, recusa.
+    assert_eq!(
+        rb.responder(oferta_da_nuvem).await,
+        Err(ErroDaNuvem::OfertaPendente)
+    );
+    let (resposta, desfeitas) = rb.responder_desfazendo(oferta_da_nuvem).await.unwrap();
+    assert_eq!(desfeitas, vec![Trilha::Som]);
+    let (codigo, corpo) = pedir(
+        &sfu,
+        "PUT",
+        &format!("sessions/{sessao_b}/renegotiate"),
+        Some(&json!({"sessionDescription": {"type": "answer", "sdp": resposta}})),
+    )
+    .await;
+    assert_eq!(codigo, 200, "{corpo}");
+    // A resposta da oferta desfeita não vale mais.
+    assert_eq!(
+        rb.aceitar_resposta("v=0").await,
+        Err(ErroDaNuvem::SemOferta)
+    );
+
+    // A voz de novo, numa oferta nova.
+    let nova = rb.oferecer(&desfeitas).await.unwrap();
+    assert_ne!(
+        nova.mids, pendente.mids,
+        "o mid da oferta desfeita não volta"
+    );
+    let (codigo, corpo) = pedir(
+        &sfu,
+        "POST",
+        &format!("sessions/{sessao_b}/tracks/new"),
+        Some(&json!({
+            "sessionDescription": {"type": "offer", "sdp": nova.sdp},
+            "tracks": [{"location": "local", "mid": nova.mids[0], "trackName": "voz-de-b"}],
+        })),
+    )
+    .await;
+    assert_eq!(codigo, 200, "{corpo}");
+    rb.aceitar_resposta(corpo["sessionDescription"]["sdp"].as_str().unwrap())
+        .await
+        .unwrap();
+
+    // B ouve A, e a voz de B chega à nuvem.
+    let ra = a.conexao.remetente();
+    let voz_de_a = a.mid_da_voz.clone();
+    let falar = tokio::spawn(async move {
+        for n in 100..400_u32 {
+            let _ = ra.mandar(&voz_de_a, u64::from(n) * 960, quadro_de_voz(n));
+            let _ = rb.mandar(&nova.mids[0], u64::from(n) * 960, quadro_de_voz(n));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let mut ouviu = 0;
+    let ate = tokio::time::Instant::now() + Duration::from_secs(5);
+    while ouviu < 10 && tokio::time::Instant::now() < ate {
+        if let Ok(Some(EventoDaNuvem::Quadro { mid, .. })) =
+            tokio::time::timeout(Duration::from_millis(200), b.receber()).await
+        {
+            if mid == voz_de_a_em_b {
+                ouviu += 1;
+            }
+        }
+    }
+    assert!(ouviu >= 10, "B não ouviu A depois da colisão ({ouviu})");
+    let ate = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !sfu.faixa_tem_pacotes(&sessao_b, "voz-de-b") {
+        assert!(
+            tokio::time::Instant::now() < ate,
+            "a voz de B não chegou à nuvem"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    falar.abort();
+}
