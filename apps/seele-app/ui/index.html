@@ -9,6 +9,11 @@
   (medido na F8; docs/evidencias/f8-tarefa-16/).
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- CONTA-WEB-INICIO — o serviço de contas da página (C4): o endereço é do
+     deploy do dono. Vazio, a aba CONTA do navegador diz que a conta ainda não
+     está aqui. A origem desta página tem de estar no `--origem` do serviço. -->
+<meta name="seele-servico-de-contas" content="">
+<!-- CONTA-WEB-FIM -->
 <title>SEELE</title>
 <!--
   **A página instalável** (o celular da 1.0 é web, sem loja). O manifesto dá o
@@ -3104,6 +3109,25 @@
             </span>
           </button>
         </li>
+<!-- CONTA-WEB-INICIO -->
+<li hidden>
+          <!--
+            CONTA no navegador (C4; desenho da conta, decisões E e F): só
+            entrar. Nasce escondida e só a página a mostra (`conta-web.js`);
+            no app, a conta é a aba do C3 (`secao-conta`).
+          -->
+          <button id="secao-conta-web" class="server-secao" type="button"
+                  data-painel="painel-conta-web"
+                  data-titulo="CONTA"
+                  data-sub="Seus servidores e amigos neste navegador">
+            <span class="server-secao-icone" data-glifo="chave"></span>
+            <span class="server-secao-texto">
+              <span class="server-secao-nome">CONTA</span>
+              <span class="nota">Entrar na sua conta</span>
+            </span>
+          </button>
+        </li>
+<!-- CONTA-WEB-FIM -->
       </ul>
       <p class="server-grupo" id="server-grupo-mods">MODS</p>
       <ul class="server-secoes" aria-labelledby="server-grupo-mods">
@@ -4439,6 +4463,82 @@
           </div>
           </div>
         </section>
+
+<!-- CONTA-WEB-INICIO -->
+<!--
+  CONFIGURAÇÕES › CONTA no navegador (C4). A regra mora em `conta-web.js` e no
+  `.wasm` (`conta_operar`); as frases, em `FRASES_DA_CONTA_WEB`. A senha entra
+  num campo de senha, vai ao `.wasm` e sai do campo logo depois.
+-->
+<section id="painel-conta-web" class="server-painel-secao"
+         aria-labelledby="secao-conta-web" hidden>
+  <div id="conta-web-fora" class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">ENTRAR NA SUA CONTA</h3>
+      <p class="nota">A mesma pessoa do app, com o mesmo código</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <form id="conta-web-form" class="server-campo" autocomplete="on">
+        <label class="server-nome-campo">
+          <span class="rotulo">E-MAIL</span>
+          <input id="conta-web-email" type="email" autocomplete="email"
+                 spellcheck="false" autocapitalize="none" maxlength="254">
+        </label>
+        <label class="server-nome-campo">
+          <span class="rotulo">SENHA</span>
+          <input id="conta-web-senha" type="password" autocomplete="current-password"
+                 maxlength="1024">
+        </label>
+        <label class="server-dispositivo">
+          <input id="conta-web-lembrar" type="checkbox">
+          <span>Lembrar neste navegador</span>
+        </label>
+        <p class="nota">Sem marcar, a conta fecha quando você fecha esta aba.</p>
+        <div class="porta-linha">
+          <button id="conta-web-entrar" class="botao-fantasma" type="submit">ENTRAR</button>
+        </div>
+      </form>
+      <p id="conta-web-sem-servico" class="nota" hidden>A conta ainda não está disponível nesta página.</p>
+      <p class="nota">Ainda não tem conta? Ela se cria no app do SEELE, em Configurações › Conta. Aqui no navegador só se entra.</p>
+    </div>
+  </div>
+
+  <div id="conta-web-dentro" hidden>
+    <div class="server-bloco">
+      <div class="server-bloco-topo">
+        <h3 class="server-bloco-nome">SUA CONTA</h3>
+        <p id="conta-web-quem" class="nota"></p>
+      </div>
+      <div class="server-bloco-corpo">
+        <p id="conta-web-codigo" class="nota"></p>
+        <p id="conta-web-lembrada" class="nota"></p>
+        <p class="nota">As chaves que este navegador usava antes de entrar ficam guardadas aqui, sem apagar: os amigos que você tinha nesta página foram somados aos da conta.</p>
+        <div class="porta-linha">
+          <button id="conta-web-sair" class="botao-fantasma" type="button">SAIR DA CONTA</button>
+        </div>
+      </div>
+    </div>
+    <div class="server-bloco">
+      <div class="server-bloco-topo">
+        <h3 class="server-bloco-nome">SERVIDORES DA CONTA</h3>
+      </div>
+      <div class="server-bloco-corpo">
+        <ul id="conta-web-servidores" class="server-dispositivos"></ul>
+      </div>
+    </div>
+    <div class="server-bloco">
+      <div class="server-bloco-topo">
+        <h3 class="server-bloco-nome">AMIGOS DA CONTA</h3>
+      </div>
+      <div class="server-bloco-corpo">
+        <ul id="conta-web-amigos" class="server-dispositivos"></ul>
+      </div>
+    </div>
+  </div>
+
+  <p id="conta-web-status" class="nota" role="status"></p>
+</section>
+<!-- CONTA-WEB-FIM -->
 
         <!-- ------------------------------------------------------- VERSÕES -->
         <!--
@@ -6304,6 +6404,9 @@
 <script src="celular-cinema.js"></script>
 <script src="celular-entrada.js"></script>
 <script src="larga-casca.js"></script>
+<!-- CONTA-WEB-INICIO -->
+<script src="conta-web.js"></script>
+<!-- CONTA-WEB-FIM -->
 <script src="compartilhar-pessoal-web.js"></script>
 <script src="pessoal-web.js"></script>
 <script src="pessoal-web-entrada.js"></script>

@@ -1,0 +1,624 @@
+// CONTA-WEB-INICIO
+// A conta na página (C4; `docs/superpowers/specs/2026-12-01-conta-seele-design.md`,
+// decisões E e F).
+//
+// # O que a página faz com a conta
+//
+// **Só entra.** Criar conta é no app: as chaves desta página são do WebCrypto e
+// não exportáveis (`identidade-web.js`), então não viram cofre nem 24 palavras.
+// Entrar é o caminho da senha do desenho, e nada dele passa pelo servidor de
+// contas às claras:
+//
+// 1. `POST /v1/sal` dá o sal do e-mail;
+// 2. o `.wasm` deriva a senha (Argon2id com os parâmetros fixos, o mesmo
+//    `seele-conta` do app) e devolve só a chave de autenticação; a do cofre
+//    fica dentro dele para o passo 4;
+// 3. `POST /v1/entrar` dá a sessão e o cofre;
+// 4. o `.wasm` abre o cofre e confere a chave pública da conta, e a chave da
+//    identidade vem uma vez em PKCS#8, que o WebCrypto importa **não
+//    exportável**. É ela que assina, enquanto a conta está aberta, em todos os
+//    servidores e na sala pessoal (`chaveDaContaNaPagina`, lida pela
+//    `identidade-web.js`).
+//
+// # Onde a chave mora
+//
+// Na memória da aba, e só nela, salvo «lembrar neste navegador». Lembrada, o
+// banco `seele-conta-web` guarda o par do WebCrypto (não exportável, clonado
+// pelo IndexedDB) e os 32 bytes da identidade cifrados com uma chave AES-GCM
+// também não exportável, nascida aqui (as listas precisam dos bytes: a chave
+// delas sai da identidade, decisão N). Sair apaga a lembrança.
+//
+// # As chaves antigas da página
+//
+// Ao entrar, as chaves que a página usava (a identidade pessoal do
+// `seele-pessoal` e a de cada servidor do `seele-identidade`) são copiadas para
+// o arquivo (`seele-conta-web`, loja `arquivo`), e **nada é apagado**: os
+// registros ficam onde estavam, e a página volta a eles ao sair da conta. O
+// arquivo só ganha o que ainda não tinha: a primeira cópia de cada chave vale.
+//
+// # As listas
+//
+// A página lê os servidores e os amigos da conta (`GET /v1/listas`, abertos
+// no `.wasm`), e, **ao entrar**, soma os amigos desta página aos da conta
+// (`listas_mudar` + `POST /v1/listas`). Só ao entrar: somar a cada volta
+// ressuscitaria o amigo que a pessoa apagou da conta noutro aparelho. Com a
+// conta aberta, a agenda da página mostra os amigos da conta junto dos dela
+// (`amigosDaContaNaPagina`).
+//
+// # O serviço
+//
+// O endereço vem do `<meta name="seele-servico-de-contas">` do `index.html`,
+// que o deploy preenche; vazio, a aba diz que a conta ainda não está aqui. O
+// serviço só responde a esta origem se ela estiver no `--origem` dele (CORS).
+
+/** O banco da conta nesta origem: a lembrança e o arquivo das chaves antigas. */
+const BANCO_DA_CONTA_WEB = Object.freeze({ nome: "seele-conta-web", versao: 1 });
+const PRAZO_DO_BANCO_DA_CONTA_MS = 3_000;
+const PRAZO_DO_PEDIDO_DA_CONTA_MS = 15_000;
+/** O nome deste aparelho na lista de aparelhos da conta. */
+const APARELHO_DA_PAGINA = "Navegador";
+/** Bytes de acaso por item que sobe (o nonce do selo). */
+const ACASO_POR_ITEM = 12;
+
+function noBancoDaContaWeb(loja, modo, fazer) {
+  return new Promise((resolve, reject) => {
+    let banco, transacao, terminou = false;
+    const concluir = (falhou, valor) => {
+      if (terminou) return;
+      terminou = true;
+      clearTimeout(prazo);
+      if (falhou) { try { transacao?.abort(); } catch { /* já concluída */ } }
+      banco?.close();
+      if (falhou) reject(valor); else resolve(valor);
+    };
+    const prazo = setTimeout(() => concluir(true, "ArmazenamentoIndisponivel"), PRAZO_DO_BANCO_DA_CONTA_MS);
+    let pedido;
+    try { pedido = indexedDB.open(BANCO_DA_CONTA_WEB.nome, BANCO_DA_CONTA_WEB.versao); }
+    catch (falha) { concluir(true, falha); return; }
+    pedido.onupgradeneeded = () => {
+      if (terminou) { pedido.transaction.abort(); return; }
+      pedido.result.createObjectStore("lembrada", { keyPath: "id" });
+      pedido.result.createObjectStore("arquivo", { keyPath: "id" });
+    };
+    pedido.onerror = () => concluir(true, pedido.error);
+    pedido.onsuccess = () => {
+      banco = pedido.result;
+      if (terminou) { banco.close(); return; }
+      banco.onversionchange = () => banco.close();
+      try {
+        transacao = banco.transaction(loja, modo);
+        const resultado = fazer(transacao.objectStore(loja));
+        transacao.oncomplete = () => concluir(false, resultado?.result);
+        transacao.onerror = () => concluir(true, transacao.error);
+        transacao.onabort = () => concluir(true, transacao.error || "NaoGravou");
+      } catch (falha) { concluir(true, falha); }
+    };
+  });
+}
+
+/** O endereço do serviço de contas desta origem, ou `null` sem ele. */
+function urlDoServicoDeContas() {
+  const meta = typeof document === "object" ? document.querySelector('meta[name="seele-servico-de-contas"]') : null;
+  const url = String(meta?.content ?? "").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[^/\s]+/.test(url) ? url : null;
+}
+
+const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deBase64url = (texto) => Uint8Array.from(atob(texto.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+/** Um `.wasm` novo para a conta: o Argon2id cresce a memória dele, e ela some com ele. */
+async function wasmNovoDaConta() {
+  const w = await instanciarOWasmDaSessao();
+  if (typeof w.conta_operar !== "function") throw "pagina-antiga";
+  return (pedido) => chamarOWasmComTexto(w, w.conta_operar, JSON.stringify(pedido));
+}
+
+/** As chaves antigas desta página, para o arquivo: a pessoal e as dos servidores. */
+async function chavesAntigasDaPagina() {
+  const antigas = [];
+  try {
+    const pessoal = await noBancoPessoalWeb("identidade", "readonly", (loja) => loja.get("pessoal"));
+    if (pessoal?.chave) antigas.push({ id: "pessoal", tipo: "pessoal", registro: pessoal });
+  } catch (falha) {
+    console.warn("conta: a identidade pessoal da página não foi lida para o arquivo:", falha);
+  }
+  try {
+    const servidores = (await noBanco("readonly", (loja) => loja.getAll())) ?? [];
+    for (const registro of servidores) {
+      if (registro?.chave && registro.impressao) antigas.push({ id: `servidor:${registro.impressao}`, tipo: "servidor", registro });
+    }
+  } catch (falha) {
+    console.warn("conta: as chaves dos servidores da página não foram lidas para o arquivo:", falha);
+  }
+  return antigas;
+}
+
+/**
+ * A conta desta página.
+ *
+ * - `servico`: o endereço do serviço de contas (sem ele, `entrar` recusa);
+ * - `wasm()`: um operador novo da conta no `.wasm` (`conta_operar`);
+ * - `buscar`, `acaso(n)`, `agora()`, `antigas()`, `amigosDaPagina()`: o
+ *   `fetch`, o `crypto.getRandomValues`, o relógio, as chaves antigas e os
+ *   amigos desta página, trocados na bancada.
+ */
+function criarContaDaPagina({
+  servico = urlDoServicoDeContas(),
+  wasm = wasmNovoDaConta,
+  buscar = (...args) => fetch(...args),
+  acaso = (n) => crypto.getRandomValues(new Uint8Array(n)),
+  agora = () => Date.now(),
+  antigas = chavesAntigasDaPagina,
+  amigosDaPagina = () => contatosPessoaisWeb(true),
+} = {}) {
+  /** A conta aberta, só na memória: `null` fora dela. */
+  let aberta = null;
+  /** O operador das listas: um `.wasm` leve, sem o Argon2id. */
+  let operadorDasListas = null;
+  let ultimoMotivo = null;
+  let sincronizando = null;
+
+  const avisar = () => {
+    if (typeof document === "object") document.dispatchEvent(new CustomEvent("seele:conta-web"));
+  };
+
+  async function pedir(metodo, caminho, corpo, sessao = null) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), PRAZO_DO_PEDIDO_DA_CONTA_MS);
+    let resposta;
+    try {
+      resposta = await buscar(`${servico}${caminho}`, {
+        method: metodo,
+        headers: {
+          ...(corpo !== undefined ? { "content-type": "application/json" } : {}),
+          ...(sessao ? { authorization: `Bearer ${sessao}` } : {}),
+        },
+        body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+        credentials: "omit",
+        signal: controle.signal,
+      });
+    } catch {
+      throw "sem-rede";
+    } finally {
+      clearTimeout(relogio);
+    }
+    let lido = null;
+    try { lido = await resposta.json(); } catch { lido = null; }
+    if (resposta.ok) return lido ?? {};
+    throw { status: resposta.status, erro: lido?.erro ?? null };
+  }
+
+  function motivoDaRecusa(falha) {
+    if (typeof falha === "string") return falha;
+    if (falha?.status === 401) return "senha-errada";
+    if (falha?.status === 403 && falha.erro === "email_nao_confirmado") return "email-nao-confirmado";
+    if (falha?.status === 429) return "muitas-tentativas";
+    return "desconhecida";
+  }
+
+  async function listas() {
+    if (!operadorDasListas) operadorDasListas = await wasm();
+    return operadorDasListas;
+  }
+
+  /** Importa a identidade aberta no WebCrypto: a privada não sai mais dele. */
+  async function parDoWebCrypto(pkcs8, publica) {
+    const privateKey = await crypto.subtle.importKey("pkcs8", deBase64url(pkcs8), { name: "Ed25519" }, false, ["sign"]);
+    const publicKey = await crypto.subtle.importKey("raw", Uint8Array.from(publica), { name: "Ed25519" }, true, ["verify"]);
+    return { privateKey, publicKey };
+  }
+
+  async function arquivarAsChavesAntigas() {
+    const copias = await antigas();
+    if (copias.length === 0) return;
+    const quando = agora();
+    await noBancoDaContaWeb("arquivo", "readwrite", (loja) => {
+      for (const copia of copias) {
+        const pedido = loja.get(copia.id);
+        pedido.onsuccess = () => { if (!pedido.result) loja.put({ ...copia, arquivadaEm: quando }); };
+      }
+      return null;
+    });
+  }
+
+  async function lembrar() {
+    const embrulho = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const iv = acaso(12);
+    const cifrada = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, embrulho, deBase64url(aberta.identidade));
+    await noBancoDaContaWeb("lembrada", "readwrite", (loja) => loja.put({
+      id: "conta",
+      email: aberta.email,
+      sessao: aberta.sessao,
+      publica: aberta.publica,
+      chave: aberta.chave,
+      embrulho,
+      iv,
+      identidadeCifrada: cifrada,
+      lista: aberta.lista,
+    }));
+  }
+
+  async function regravarALembranca() {
+    if (!aberta?.lembrada) return;
+    try {
+      await noBancoDaContaWeb("lembrada", "readwrite", (loja) => {
+        const pedido = loja.get("conta");
+        pedido.onsuccess = () => { if (pedido.result) loja.put({ ...pedido.result, lista: aberta.lista }); };
+        return pedido;
+      });
+    } catch (falha) {
+      console.warn("conta: a lista lembrada não foi regravada:", falha);
+    }
+  }
+
+  function aplicar(resposta) {
+    aberta.lista = resposta.lista;
+    aberta.servidores = resposta.servidores ?? [];
+    aberta.amigos = resposta.amigos ?? [];
+  }
+
+  /** Sobe o que mudou aqui e ainda não subiu. */
+  async function enviar(operar) {
+    const enviada = aberta.lista;
+    let envio = operar({ acao: "listas_enviar", identidade: aberta.identidade, lista: enviada, acaso: base64url(acaso(ACASO_POR_ITEM * 16)) });
+    if (envio.erro === "acaso-curto") {
+      envio = operar({ acao: "listas_enviar", identidade: aberta.identidade, lista: enviada, acaso: base64url(acaso(envio.precisa)) });
+    }
+    if (envio.erro) throw envio.erro;
+    if (envio.pedido.itens.length === 0) return;
+    const sessao = aberta.sessao;
+    const gravou = await pedir("POST", "/v1/listas", envio.pedido, sessao);
+    if (!aberta || aberta.sessao !== sessao) return;
+    const depois = operar({ acao: "listas_enviado", identidade: aberta.identidade, lista: aberta.lista, enviada, resposta: gravou });
+    if (depois.erro) throw depois.erro;
+    aplicar(depois);
+  }
+
+  /** Traz o que mudou na conta; ao entrar, soma os amigos desta página. */
+  async function sincronizar({ somarAmigosDaPagina = false } = {}) {
+    if (!aberta) return;
+    if (sincronizando) return sincronizando;
+    sincronizando = (async () => {
+      const sessao = aberta.sessao;
+      const operar = await listas();
+      const desde = aberta.lista?.versao ?? 0;
+      let veio;
+      try {
+        veio = await pedir("GET", `/v1/listas?desde=${desde}`, undefined, sessao);
+      } catch (falha) {
+        if (falha?.status === 401) {
+          await fechar("sessao-encerrada");
+          return;
+        }
+        throw falha;
+      }
+      if (!aberta || aberta.sessao !== sessao) return;
+      const juntou = operar({ acao: "listas_juntar", identidade: aberta.identidade, lista: aberta.lista, resposta: veio });
+      if (juntou.erro) throw juntou.erro;
+      aplicar(juntou);
+      if (somarAmigosDaPagina) {
+        let daPagina = [];
+        try { daPagina = await amigosDaPagina(); } catch { daPagina = []; }
+        const naConta = new Set(aberta.amigos.map((amigo) => amigo.codigo));
+        for (const contato of daPagina) {
+          if (!contato?.codigo || naConta.has(contato.codigo)) continue;
+          const nome = String(contato.nome || contato.apelido || contato.codigo);
+          const mudou = operar({
+            acao: "listas_mudar", identidade: aberta.identidade, lista: aberta.lista,
+            conteudo: { tipo: "amigo", codigo: contato.codigo, nome }, agora_ms: agora(), aparelho: APARELHO_DA_PAGINA,
+          });
+          if (mudou.erro) continue;
+          aplicar(mudou);
+          naConta.add(contato.codigo);
+        }
+      }
+      await enviar(operar);
+      await regravarALembranca();
+      avisar();
+    })().finally(() => { sincronizando = null; });
+    return sincronizando;
+  }
+
+  async function fechar(motivo) {
+    aberta = null;
+    operadorDasListas = null;
+    ultimoMotivo = motivo;
+    try {
+      await noBancoDaContaWeb("lembrada", "readwrite", (loja) => loja.delete("conta"));
+    } catch (falha) {
+      console.warn("conta: a lembrança não foi apagada:", falha);
+    }
+    avisar();
+  }
+
+  /** Entra na conta. `{ok: true}` ou `{erro}`, com os códigos de `FRASES_DA_CONTA_WEB.recusas`. */
+  async function entrar({ email, senha, lembrar: lembrarNoNavegador = false }) {
+    email = String(email ?? "").trim();
+    if (!servico) return { erro: "sem-servico" };
+    if (!email) return { erro: "email-vazio" };
+    if (!senha) return { erro: "senha-vazia" };
+    let operar;
+    try {
+      operar = await wasm();
+      const { sal } = await pedir("POST", "/v1/sal", { email });
+      const derivou = operar({ acao: "derivar", senha, sal });
+      if (derivou.erro) return { erro: derivou.erro === "senha-vazia" ? "senha-vazia" : "desconhecida" };
+      const entrou = await pedir("POST", "/v1/entrar", { email, auth: derivou.auth, aparelho: APARELHO_DA_PAGINA });
+      const aberto = operar({ acao: "abrir", cofre: entrou.cofre, chave_publica: entrou.chave_publica });
+      if (aberto.erro) {
+        // A sessão abriu e a chave não: ela não fica aberta à toa.
+        pedir("POST", "/v1/sair", {}, entrou.sessao).catch(() => {});
+        return { erro: "cofre" };
+      }
+      const chave = await parDoWebCrypto(aberto.pkcs8, aberto.publica);
+      try {
+        await arquivarAsChavesAntigas();
+      } catch (falha) {
+        console.warn("conta: as chaves antigas não foram para o arquivo:", falha);
+      }
+      aberta = {
+        email,
+        sessao: entrou.sessao,
+        identidade: aberto.identidade,
+        publica: aberto.publica,
+        chave,
+        lista: null,
+        servidores: [],
+        amigos: [],
+        lembrada: false,
+      };
+      ultimoMotivo = null;
+    } catch (falha) {
+      return { erro: motivoDaRecusa(falha) };
+    } finally {
+      // O `.wasm` do Argon2id (64 MiB) vai embora com o operador.
+      operar = null;
+    }
+    if (lembrarNoNavegador) {
+      try {
+        await lembrar();
+        aberta.lembrada = true;
+      } catch (falha) {
+        console.warn("conta: não deu para lembrar neste navegador:", falha);
+      }
+    }
+    avisar();
+    sincronizar({ somarAmigosDaPagina: true }).catch((falha) => console.warn("conta: as listas não sincronizaram:", falha));
+    return { ok: true };
+  }
+
+  /** Volta à conta lembrada neste navegador, se houver. */
+  async function retomar() {
+    if (aberta) return true;
+    let lembrada = null;
+    try {
+      lembrada = await noBancoDaContaWeb("lembrada", "readonly", (loja) => loja.get("conta"));
+    } catch {
+      return false;
+    }
+    if (!lembrada?.chave?.privateKey || lembrada.chave.privateKey.extractable) return false;
+    let identidade;
+    try {
+      const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: lembrada.iv }, lembrada.embrulho, lembrada.identidadeCifrada);
+      identidade = base64url(new Uint8Array(bytes));
+    } catch (falha) {
+      console.warn("conta: a conta lembrada não abriu:", falha);
+      return false;
+    }
+    if (aberta) return true;
+    aberta = {
+      email: lembrada.email,
+      sessao: lembrada.sessao,
+      identidade,
+      publica: lembrada.publica,
+      chave: lembrada.chave,
+      lista: lembrada.lista ?? null,
+      servidores: [],
+      amigos: [],
+      lembrada: true,
+    };
+    try {
+      const operar = await listas();
+      const vista = operar({ acao: "listas_juntar", identidade, lista: aberta.lista, resposta: { itens: [], versao: 0 } });
+      if (!vista.erro) aplicar(vista);
+    } catch (falha) {
+      console.warn("conta: a lista lembrada não foi lida:", falha);
+    }
+    avisar();
+    sincronizar().catch((falha) => console.warn("conta: as listas não sincronizaram:", falha));
+    return true;
+  }
+
+  /** Sai: avisa o serviço (sem esperar por ele), esquece a chave e a lembrança. */
+  async function sair() {
+    const sessao = aberta?.sessao;
+    if (sessao) pedir("POST", "/v1/sair", {}, sessao).catch(() => {});
+    await fechar(null);
+    return { ok: true };
+  }
+
+  /** O que a tela lê. Nunca a chave nem a sessão. */
+  function ler() {
+    if (!aberta) return { estado: "fora", servico: Boolean(servico), motivo: ultimoMotivo };
+    return {
+      estado: "dentro",
+      email: aberta.email,
+      publica: aberta.publica,
+      lembrada: aberta.lembrada,
+      servidores: aberta.servidores,
+      amigos: aberta.amigos,
+    };
+  }
+
+  /** A chave da conta aberta, como a `identidade-web.js` usa a dela; `null` fora. */
+  function chaveAberta() {
+    return aberta ? { id: "conta", chave: aberta.chave, publica: aberta.publica } : null;
+  }
+
+  return { entrar, retomar, sair, sincronizar, ler, chaveAberta, arquivo: () => noBancoDaContaWeb("arquivo", "readonly", (loja) => loja.getAll()) };
+}
+
+// ------------------------------------------------- a conta desta página
+
+let contaDaPaginaAtual = null;
+let contaRetomada = null;
+
+/** A conta desta página, uma só, com a lembrada já retomada. */
+function contaDaPagina() {
+  if (!contaDaPaginaAtual) {
+    contaDaPaginaAtual = criarContaDaPagina();
+    contaRetomada = contaDaPaginaAtual.retomar().catch(() => false);
+  }
+  return contaDaPaginaAtual;
+}
+
+/**
+ * A chave da conta aberta nesta página, para a `identidade-web.js` assinar com
+ * ela; `null` sem conta (e no app, onde a conta é do C3).
+ */
+async function chaveDaContaNaPagina() {
+  if (!PONTE_NO_LUGAR_DO_TAURI) return null;
+  const conta = contaDaPagina();
+  await contaRetomada;
+  return conta.chaveAberta();
+}
+
+/** Os amigos da conta aberta, na forma dos contatos da página; `[]` sem conta. */
+function amigosDaContaNaPagina() {
+  if (!PONTE_NO_LUGAR_DO_TAURI || !contaDaPaginaAtual) return [];
+  const lido = contaDaPaginaAtual.ler();
+  if (lido.estado !== "dentro") return [];
+  return lido.amigos.map((amigo) => ({
+    codigo: amigo.codigo,
+    nome: amigo.nome || null,
+    apelido: null,
+    visto_em: null,
+    direcao: null,
+    bloqueado: false,
+    amigo: true,
+    alvo: `@${amigo.codigo}`,
+    daConta: true,
+    ePonte: Boolean(amigo.e_ponte),
+  }));
+}
+
+// ------------------------------------------------------------ a aba CONTA
+
+function desenharContaWeb() {
+  const painel = document.getElementById("painel-conta-web");
+  if (!painel) return;
+  const conta = contaDaPagina();
+  const lido = conta.ler();
+  const fora = document.getElementById("conta-web-fora");
+  const dentro = document.getElementById("conta-web-dentro");
+  fora.hidden = lido.estado !== "fora";
+  dentro.hidden = lido.estado !== "dentro";
+  const status = document.getElementById("conta-web-status");
+  if (lido.estado === "fora") {
+    document.getElementById("conta-web-entrar").disabled = !lido.servico;
+    document.getElementById("conta-web-sem-servico").hidden = lido.servico;
+    if (lido.motivo) status.textContent = FRASES_DA_CONTA_WEB.recusas[lido.motivo] ?? FRASES_DA_CONTA_WEB.desconhecida;
+    return;
+  }
+  document.getElementById("conta-web-quem").textContent = FRASES_DA_CONTA_WEB.dentro(lido.email);
+  document.getElementById("conta-web-lembrada").textContent = lido.lembrada ? FRASES_DA_CONTA_WEB.lembrada : FRASES_DA_CONTA_WEB.soNaAba;
+  const codigo = document.getElementById("conta-web-codigo");
+  operarCodigoPessoalWeb({ acao: "codigo_da_chave", chave: lido.publica })
+    .then((texto) => { codigo.textContent = FRASES_DA_CONTA_WEB.seuCodigo(texto); })
+    .catch(() => { codigo.textContent = ""; });
+
+  const servidores = document.getElementById("conta-web-servidores");
+  servidores.replaceChildren(...(lido.servidores.length === 0
+    ? [itemSimples(FRASES_DA_CONTA_WEB.semServidores)]
+    : lido.servidores.map(itemDoServidorDaConta)));
+  const amigos = document.getElementById("conta-web-amigos");
+  amigos.replaceChildren(...(lido.amigos.length === 0
+    ? [itemSimples(FRASES_DA_CONTA_WEB.semAmigos)]
+    : lido.amigos.map(itemDoAmigoDaConta)));
+}
+
+function itemSimples(texto) {
+  const li = elemento("li", "server-dispositivo");
+  li.append(elemento("span", "nota", texto));
+  return li;
+}
+
+function itemDoServidorDaConta(servidor) {
+  const li = elemento("li", "server-dispositivo mods-linha-gestao");
+  li.dataset.servidorDaConta = servidor.chave;
+  const nome = elemento("span", "server-dispositivo-nome", servidor.nome || servidor.chave);
+  if (servidor.hospedado_em) nome.append(elemento("span", "nota", ` · ${FRASES_DA_CONTA_WEB.hospedadoEm(servidor.hospedado_em)}`));
+  li.append(nome);
+  const caminho = servidor.convite || servidor.endereco;
+  if (caminho) {
+    const botao = elemento("button", "botao-fantasma", FRASES_DA_CONTA_WEB.entrarNoServidor);
+    botao.type = "button";
+    botao.addEventListener("click", async () => {
+      try {
+        const identidade = await identidadeDaPagina();
+        await identidade.abrir(caminho);
+        document.dispatchEvent(new Event("seele:link-do-navegador"));
+      } catch (falha) {
+        console.warn("conta: o servidor da conta não abriu:", falha);
+      }
+    });
+    li.append(botao);
+  }
+  return li;
+}
+
+function itemDoAmigoDaConta(amigo) {
+  const li = elemento("li", "server-dispositivo");
+  li.dataset.amigoDaConta = amigo.codigo;
+  const nome = elemento("span", "server-dispositivo-nome", amigo.nome || amigo.codigo);
+  nome.append(elemento("span", "mods-id", ` ${amigo.codigo}${amigo.e_ponte ? ` · ${FRASES_DA_CONTA_WEB.ePonte}` : ""}`));
+  li.append(nome);
+  return li;
+}
+
+function ligarAAbaContaWeb() {
+  const secao = document.getElementById("secao-conta-web");
+  const painel = document.getElementById("painel-conta-web");
+  if (!secao || !painel) return;
+  if (!PONTE_NO_LUGAR_DO_TAURI) {
+    // No app, a conta é a aba CONTA do C3 (`painel-conta`).
+    secao.closest("li")?.remove();
+    painel.remove();
+    return;
+  }
+  secao.closest("li").hidden = false;
+  const status = document.getElementById("conta-web-status");
+  const botao = document.getElementById("conta-web-entrar");
+  const senha = document.getElementById("conta-web-senha");
+  document.getElementById("conta-web-form").addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    botao.disabled = true;
+    status.textContent = FRASES_DA_CONTA_WEB.entrando;
+    const resposta = await contaDaPagina().entrar({
+      email: document.getElementById("conta-web-email").value,
+      senha: senha.value,
+      lembrar: document.getElementById("conta-web-lembrar").checked,
+    });
+    // A senha não fica no campo, dê certo ou não.
+    senha.value = "";
+    botao.disabled = false;
+    status.textContent = resposta.ok ? FRASES_DA_CONTA_WEB.sincronizando : (FRASES_DA_CONTA_WEB.recusas[resposta.erro] ?? FRASES_DA_CONTA_WEB.desconhecida);
+    desenharContaWeb();
+  });
+  document.getElementById("conta-web-sair").addEventListener("click", async () => {
+    await contaDaPagina().sair();
+    status.textContent = FRASES_DA_CONTA_WEB.saiu;
+    desenharContaWeb();
+  });
+  document.addEventListener("seele:conta-web", () => {
+    if (contaDaPagina().ler().estado === "dentro" && status.textContent === FRASES_DA_CONTA_WEB.sincronizando) status.textContent = "";
+    desenharContaWeb();
+  });
+  desenharContaWeb();
+}
+
+if (typeof document === "object") {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ligarAAbaContaWeb);
+  else ligarAAbaContaWeb();
+}
+// CONTA-WEB-FIM

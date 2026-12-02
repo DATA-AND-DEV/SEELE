@@ -4743,6 +4743,9 @@ fn every_section_of_the_settings_screen_carries_the_panel_and_the_heading_it_ope
             // dizer — onde o contraste mora —, e por isso existe.
             "secao-aparencia",
             "secao-identidade",
+            // CONTA no navegador (C4): só a página a mostra (`conta-web.js`), e
+            // o app a tira; entrar na conta muda a pessoa **deste aparelho**.
+            "secao-conta-web",
             // ---- MODS: o que está no disco, e a quem se disse sim ----
             //
             // Grupo próprio e não dentro de «este dispositivo», embora seja

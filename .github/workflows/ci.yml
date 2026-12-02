@@ -903,6 +903,15 @@ jobs:
       - run: node apps/seele-app/bancada/identidade-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A conta na página (C4): a aba CONTA contra o `seele-contas` de verdade,
+      # com o `--origem` desta página (o CORS de produção). A conta de teste
+      # nasce pela `prova` do mesmo `.wasm`; a página só entra. O mesmo teste
+      # de ordem segura esta.
+      - run: cargo build --quiet --package seele-contas
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/seele-contas
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # O passo de recorte da foto e da capa do perfil (1.0.1), com o mesmo
       # `.wasm`: a página inteira, com a ponte, escolhe uma imagem gerada na
       # hora, recorta, e confere pelos pixels do que o perfil padrão guardou
