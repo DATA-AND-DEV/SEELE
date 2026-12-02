@@ -63,15 +63,20 @@ pub enum Resposta {
 ///
 /// Prova exibida a quem decide, e nunca decisão por si: o ADR 0030 recusa
 /// aprovar sozinho quem traz convite válido, porque um link se encaminha e
-/// porque isso transformaria a camada mais forte na mais fraca.
+/// porque isso transformaria a camada mais forte na mais fraca. **A exceção é
+/// do ADR 0071**: o convite que quem hospeda criou dizendo «entra direto» — e
+/// aí quem decidiu foi quem hospeda, ao criá-lo, e não o convite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Segredo {
     /// O servidor não pedia nenhum.
     Aberto,
     /// A senha do servidor.
     Senha,
-    /// Um convite de uso único, que esta batida gastou.
+    /// Um convite que passa pelo porteiro.
     Convite,
+    /// Um convite que entra direto: a decisão `admitido` foi gravada em nome
+    /// dele ([`entrar_pelo_convite`]).
+    ConviteDireto,
 }
 
 impl Segredo {
@@ -82,6 +87,7 @@ impl Segredo {
             Self::Aberto => "aberto",
             Self::Senha => "senha",
             Self::Convite => "convite",
+            Self::ConviteDireto => "convite-direto",
         }
     }
 }
@@ -306,6 +312,82 @@ pub fn bater(
             Ok(Resposta::Pendente)
         }
     }
+}
+
+/// Quem chega com um convite que **entra direto** (o VIP do ADR 0071).
+///
+/// Chamada no lugar de [`bater`], com a impressão já provada, quando o
+/// [`Passe`](crate::admissao::Passe) diz que o convite entra direto:
+///
+/// - **portaria desligada**: entra, como em [`bater`]; o uso é gasto depois,
+///   no fim do aperto, como o de qualquer convite;
+/// - **já decidido**: a decisão de quem hospeda vale. Admitido entra;
+///   **recusado continua recusado** — um link VIP encaminhado não desfaz um
+///   «não» que quem hospeda já deu sobre esta chave. Para perguntar de novo há
+///   o revogar da portaria;
+/// - **desconhecido ou pendente**: gasta o uso **agora** e grava `admitido`
+///   em nome do convite, com a observação dele, e entra. Gastar aqui, e não só
+///   no fim do aperto, é o que impede quem perde a corrida pelo último uso de
+///   sair daqui com uma admissão durável e sem uso nenhum. Quem cair depois
+///   disto (MODs, apelido, rede) volta com o mesmo link sem gastar outro: o
+///   uso é por pessoa.
+///
+/// O banimento é de quem chama: é sobre a conta, e não sobre a chave na
+/// porta, e `session.rs` o confere antes de chegar aqui.
+///
+/// Perder a corrida pelo último uso, ou o convite revogado no meio do aperto,
+/// é `Ok(Err(recusa))`: a recusa uniforme de sempre para quem está de fora.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn entrar_pelo_convite(
+    persistence: &mut Persistence,
+    passe: &crate::admissao::Passe,
+    impressao: &str,
+    apelido: &str,
+) -> Result<std::result::Result<Resposta, crate::admissao::Recusa>> {
+    if !ligada(persistence)? {
+        return Ok(Ok(Resposta::Entra));
+    }
+
+    let decidido: Option<String> = persistence
+        .connection()
+        .query_row(
+            "SELECT veredito FROM portaria
+              WHERE impressao = ?1 AND decidido_em IS NOT NULL",
+            params![impressao],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    match decidido.as_deref() {
+        Some("admitido") => return Ok(Ok(Resposta::Entra)),
+        Some(_) => return Ok(Ok(Resposta::Recusado)),
+        None => {}
+    }
+
+    if let Err(recusa) = crate::admissao::gastar(persistence, passe, impressao, apelido)? {
+        return Ok(Err(recusa));
+    }
+
+    let agora = now_seconds();
+    persistence.connection().execute(
+        "INSERT INTO portaria
+             (impressao, veredito, apelido, segredo, observacao, bateu_em, decidido_em)
+         VALUES (?1, 'admitido', ?2, ?3, ?4, ?5, ?5)
+         ON CONFLICT(impressao) DO UPDATE
+            SET veredito = 'admitido', decidido_em = ?5, apelido = excluded.apelido,
+                segredo = excluded.segredo, observacao = excluded.observacao,
+                batidas = batidas + 1",
+        params![
+            impressao,
+            apelido,
+            Segredo::ConviteDireto.nome(),
+            passe.observacao().unwrap_or(""),
+            agora
+        ],
+    )?;
+    Ok(Ok(Resposta::Entra))
 }
 
 /// Admite de saída quem hospeda, no próprio servidor.
@@ -805,6 +887,7 @@ mod a_volta_de_quem_ja_foi_aprovado {
     use crate::persistence::Location;
 
     const MARCELA: &str = "aaaa1111";
+    const PIRES: &str = "bbbb2222";
 
     /// Relatado em campo: «aprovei a entrada de alguém e deu como credencial
     /// recusada».
@@ -830,7 +913,7 @@ mod a_volta_de_quem_ja_foi_aprovado {
         // A chegada: o convite vale, a portaria põe em espera.
         let politica = Politica::carregar(&persistence).expect("política");
         let passe = politica
-            .avaliar(&persistence, Some(&token))
+            .avaliar(&persistence, Some(&token), Some(MARCELA))
             .expect("avaliar")
             .expect("o convite vale na chegada");
         let (segredo, observacao) = como_chegou(&persistence, politica.aberto(), Some(&token));
@@ -847,21 +930,28 @@ mod a_volta_de_quem_ja_foi_aprovado {
             bater(&mut persistence, MARCELA, "rafa", segredo, &observacao).expect("bater"),
             Resposta::Entra
         );
-        gastar(&mut persistence, &passe)
+        gastar(&mut persistence, &passe, MARCELA, "rafa")
             .expect("gastar")
             .expect("o convite é gasto na entrada");
 
         // E ela volta no dia seguinte, com o mesmo link — que é o único que
-        // ela tem. A política **recusa**, e isso está certo: o convite é de uso
-        // único e foi gasto. Não é aqui que o conserto mora.
+        // ela tem. Para **qualquer outra pessoa** a política recusa, e isso
+        // está certo: o convite é de uso único e foi gasto.
         let politica = Politica::carregar(&persistence).expect("política");
         assert!(
             politica
-                .avaliar(&persistence, Some(&token))
+                .avaliar(&persistence, Some(&token), Some(PIRES))
                 .expect("avaliar")
                 .is_err(),
             "o convite de uso único deixou de ser de uso único"
         );
+        // Para ela, desde o ADR 0071, o mesmo link ainda abre: o uso é por
+        // pessoa. Mas a volta **sem** convite nenhum — a batida da espera, ou
+        // o app que não o lembra — continua dependendo da composição abaixo.
+        assert!(politica
+            .avaliar(&persistence, Some(&token), Some(MARCELA))
+            .expect("avaliar")
+            .is_ok());
 
         // O conserto é a composição: `session::serve` guarda essa recusa em vez
         // de devolvê-la, e a descarta depois da assinatura se esta chave já
@@ -881,6 +971,184 @@ mod a_volta_de_quem_ja_foi_aprovado {
             !ja_admitido(&persistence, MARCELA).expect("perguntar"),
             "com a portaria desligada alguém continua contando como admitido, \
              e o perdão da recusa vira uma porta escancarada"
+        );
+    }
+}
+
+/// O convite que entra direto (ADR 0071): a portaria grava a decisão em nome
+/// dele, e só dele.
+#[cfg(test)]
+mod o_convite_vip {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "num teste, o pânico é o relatório"
+    )]
+
+    use super::*;
+    use crate::admissao::Politica;
+    use crate::persistence::Location;
+
+    const MARCELA: &str = "aaaa1111";
+    const PIRES: &str = "bbbb2222";
+
+    fn persistence() -> Persistence {
+        Persistence::open(&Location::Memory).expect("banco em memória")
+    }
+
+    fn vip(banco: &mut Persistence, usos: u32) -> (crate::admissao::Politica, String) {
+        let token = crate::admissao::criar_convite_com(
+            banco,
+            &crate::admissao::TermosDoConvite {
+                observacao: "para a turma".into(),
+                usos_maximos: usos,
+                ..crate::admissao::TermosDoConvite::default()
+            },
+        )
+        .expect("criar");
+        (Politica::carregar(banco).expect("política"), token)
+    }
+
+    fn passe_de(
+        banco: &Persistence,
+        politica: &crate::admissao::Politica,
+        token: &str,
+        quem: &str,
+    ) -> crate::admissao::Passe {
+        politica
+            .avaliar(banco, Some(token), Some(quem))
+            .expect("avaliar")
+            .expect("o convite vale")
+    }
+
+    #[test]
+    fn um_convite_vip_entra_sem_esperar_e_fica_registrado_em_nome_dele() {
+        let mut banco = persistence();
+        ligar(&mut banco, true).unwrap();
+        let (politica, token) = vip(&mut banco, 1);
+        let passe = passe_de(&banco, &politica, &token, MARCELA);
+        assert!(passe.entra_direto());
+
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &passe, MARCELA, "rei").unwrap(),
+            Ok(Resposta::Entra)
+        );
+        // A decisão ficou gravada, com o tipo e a observação do convite: quem
+        // hospeda vê, em JÁ DECIDIDOS, que foi o convite que admitiu.
+        let fila = pedidos(&banco).unwrap();
+        assert_eq!(fila.len(), 1);
+        assert!(fila[0].admitido && fila[0].decidido_em.is_some());
+        assert_eq!(fila[0].segredo, "convite-direto");
+        assert_eq!(fila[0].observacao, "para a turma");
+        assert_eq!(fila[0].apelido, "rei");
+        assert_eq!(pendentes(&banco).unwrap(), 0);
+        // E vale para a volta, sem convite nenhum.
+        assert!(ja_admitido(&banco, MARCELA).unwrap());
+        assert_eq!(
+            bater(&mut banco, MARCELA, "rei", Segredo::Aberto, "").unwrap(),
+            Resposta::Entra
+        );
+    }
+
+    #[test]
+    fn um_convite_que_passa_pelo_porteiro_continua_esperando() {
+        // O convite de antes, e o que quem cria escolhe quando quer olhar
+        // cada um: a portaria pergunta, como sempre.
+        let mut banco = persistence();
+        ligar(&mut banco, true).unwrap();
+        let token = crate::admissao::criar_convite(&mut banco, "visita").unwrap();
+        let politica = Politica::carregar(&banco).unwrap();
+        let passe = passe_de(&banco, &politica, &token, MARCELA);
+        assert!(!passe.entra_direto());
+
+        let (segredo, observacao) = como_chegou(&banco, politica.aberto(), Some(&token));
+        assert_eq!(
+            bater(&mut banco, MARCELA, "rei", segredo, &observacao).unwrap(),
+            Resposta::Pendente
+        );
+        assert_eq!(pedidos(&banco).unwrap()[0].segredo, "convite");
+    }
+
+    #[test]
+    fn quem_perde_a_corrida_pelo_ultimo_uso_vip_nao_sai_admitido() {
+        // Gastar na portaria, e não só no fim do aperto, é o que impede quem
+        // perde de sair com uma admissão durável e sem uso nenhum.
+        let mut banco = persistence();
+        ligar(&mut banco, true).unwrap();
+        let (politica, token) = vip(&mut banco, 1);
+        let da_marcela = passe_de(&banco, &politica, &token, MARCELA);
+        let do_pires = passe_de(&banco, &politica, &token, PIRES);
+
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &da_marcela, MARCELA, "rei").unwrap(),
+            Ok(Resposta::Entra)
+        );
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &do_pires, PIRES, "pires").unwrap(),
+            Err(crate::admissao::Recusa::ConviteGasto)
+        );
+        assert!(!ja_admitido(&banco, PIRES).unwrap());
+        assert_eq!(pedidos(&banco).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn um_convite_vip_nao_desfaz_uma_recusa_ja_dada() {
+        // Um link VIP encaminhado não desfaz um «não» que quem hospeda já deu
+        // sobre esta chave, e o uso não é gasto à toa.
+        let mut banco = persistence();
+        ligar(&mut banco, true).unwrap();
+        bater(&mut banco, PIRES, "indesejada", Segredo::Aberto, "").unwrap();
+        decidir(&mut banco, PIRES, false).unwrap();
+        let (politica, token) = vip(&mut banco, 1);
+        let passe = passe_de(&banco, &politica, &token, PIRES);
+
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &passe, PIRES, "indesejada").unwrap(),
+            Ok(Resposta::Recusado)
+        );
+        let convites = crate::admissao::listar_convites(&banco).unwrap();
+        assert_eq!(
+            convites[0].usos_gastos, 0,
+            "a recusa gastou o uso do convite"
+        );
+    }
+
+    #[test]
+    fn um_convite_vip_aprova_quem_ja_estava_esperando() {
+        let mut banco = persistence();
+        ligar(&mut banco, true).unwrap();
+        bater(&mut banco, MARCELA, "rei", Segredo::Aberto, "").unwrap();
+        let (politica, token) = vip(&mut banco, 1);
+        let passe = passe_de(&banco, &politica, &token, MARCELA);
+
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &passe, MARCELA, "rei").unwrap(),
+            Ok(Resposta::Entra)
+        );
+        let fila = pedidos(&banco).unwrap();
+        assert_eq!(
+            fila.len(),
+            1,
+            "virou linha nova em vez de decidir a que esperava"
+        );
+        assert!(fila[0].admitido);
+        assert_eq!(fila[0].batidas, 2);
+    }
+
+    #[test]
+    fn com_a_portaria_desligada_o_vip_entra_sem_gravar_nada() {
+        let mut banco = persistence();
+        let (politica, token) = vip(&mut banco, 1);
+        let passe = passe_de(&banco, &politica, &token, MARCELA);
+        assert_eq!(
+            entrar_pelo_convite(&mut banco, &passe, MARCELA, "rei").unwrap(),
+            Ok(Resposta::Entra)
+        );
+        assert!(pedidos(&banco).unwrap().is_empty());
+        // O uso fica para o fim do aperto, como o de qualquer convite.
+        assert_eq!(
+            crate::admissao::listar_convites(&banco).unwrap()[0].usos_gastos,
+            0
         );
     }
 }

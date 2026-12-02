@@ -1003,8 +1003,18 @@ async fn handshake(
         // segredo errado, e o balde por endereço do ADR 0025 já limita quantas
         // vezes por minuto. É mais barato que o Argon2 que o caminho da senha
         // pagaria, e o que se compra com ele é quem foi aprovado poder voltar.
-        let avaliado =
-            politica.avaliar_com_a_senha_conferida(&guard, join_secret.as_deref(), senha_confere);
+        //
+        // A impressão que vai junto é a que o `Hello` **diz**, ainda sem prova:
+        // serve só para um convite de vários usos reconhecer quem já entrou com
+        // ele (ADR 0071). Quem afirma uma chave alheia passa daqui e cai na
+        // assinatura, logo abaixo; o uso só é gravado com a chave provada.
+        let declarada = seele_proto::transport::key_fingerprint(&public_key);
+        let avaliado = politica.avaliar_com_a_senha_conferida(
+            &guard,
+            join_secret.as_deref(),
+            Some(&declarada),
+            senha_confere,
+        );
         let (passe, recusa_adiada) = match avaliado {
             Ok(Ok(passe)) => (Some(passe), None),
             Ok(Err(recusa)) => (None, Some(format!("admissão recusada: {recusa:?}"))),
@@ -1114,6 +1124,36 @@ async fn handshake(
     })
 }
 
+/// Se a conta desta chave está banida agora. Para o convite que entra direto
+/// não gastar um uso nem gravar uma admissão em nome de quem não entra.
+///
+/// Uma chave sem conta não está banida — banir é sobre a conta. **Um banco
+/// que não responde conta como banida**: falha fechada, como o resto da
+/// porta; o convite fica intacto e a pessoa tenta de novo.
+fn chave_banida(persistence: &crate::persistence::Persistence, chave: &[u8]) -> bool {
+    use rusqlite::OptionalExtension;
+    let pessoa: rusqlite::Result<Option<i64>> = persistence
+        .connection()
+        .query_row(
+            "SELECT id FROM people WHERE public_key = ?1",
+            rusqlite::params![chave],
+            |linha| linha.get(0),
+        )
+        .optional();
+    match pessoa {
+        Ok(None) => false,
+        Ok(Some(id)) => u64::try_from(id).map_or(true, |id| {
+            Permissions::new(persistence)
+                .is_banned(PersonId(id))
+                .unwrap_or(true)
+        }),
+        Err(error) => {
+            tracing::error!(%error, "não consegui ver se a chave está banida; recusando o convite");
+            true
+        }
+    }
+}
+
 /// A batida pode esperar o disco (SQLite/FULL e disputa com outra conexão).
 /// O mutex é adquirido sem bloquear o executor, antes de despachar a escrita:
 /// só uma tarefa de banco ocupa o pool, e a voz continua durante essa espera.
@@ -1123,10 +1163,57 @@ async fn consultar_portaria(
     nickname: String,
     recusa_adiada: Option<String>,
     chegada: (crate::portaria::Segredo, String),
+    convite_direto: Option<(crate::admissao::Passe, Vec<u8>)>,
 ) -> std::result::Result<(), Refusal> {
     let mut guard = Arc::clone(&server.persistence).lock_owned().await;
     tokio::task::spawn_blocking(move || {
         let (segredo, observacao) = chegada;
+
+        // **O convite que entra direto** (ADR 0071): quem hospeda disse, ao
+        // criá-lo, que quem o trouxer não espera a portaria. A decisão
+        // `admitido` é gravada em nome dele — ver `portaria::entrar_pelo_convite`.
+        //
+        // **O banimento vem antes**, e é a terceira camada continuando a
+        // valer: a conta banida seria barrada adiante, no `is_banned`, mas só
+        // depois de o convite ter gasto um uso e gravado uma admissão em nome
+        // de quem não entra. Uma recusa por banimento aqui não gasta nada.
+        if let Some((passe, chave)) = convite_direto {
+            if chave_banida(&guard, &chave) {
+                return Err(Refusal {
+                    reason: DisconnectReason::Banned,
+                    detail: format!("portaria: {impressao} está banida; o convite não vale"),
+                });
+            }
+            return match crate::portaria::entrar_pelo_convite(
+                &mut guard, &passe, &impressao, &nickname,
+            ) {
+                Ok(Ok(crate::portaria::Resposta::Entra)) => {
+                    tracing::info!(%impressao, %nickname, "entrou direto pelo convite");
+                    Ok(())
+                }
+                Ok(Ok(crate::portaria::Resposta::Recusado)) => Err(Refusal {
+                    reason: DisconnectReason::AdmissionDenied,
+                    detail: format!("portaria: {impressao} foi recusada; o convite não desfaz"),
+                }),
+                Ok(Ok(crate::portaria::Resposta::Pendente)) => Err(Refusal {
+                    reason: DisconnectReason::AdmissionPending,
+                    detail: format!("portaria: {impressao} aguarda decisão"),
+                }),
+                // Perdeu a corrida pelo último uso, ou o convite foi revogado
+                // no meio do aperto: a recusa uniforme de sempre.
+                Ok(Err(recusa)) => Err(Refusal {
+                    reason: DisconnectReason::CredentialRejected,
+                    detail: format!("admissão recusada ao gastar: {recusa:?}"),
+                }),
+                Err(error) => {
+                    tracing::error!(%error, "could not admit by the invite");
+                    Err(Refusal {
+                        reason: DisconnectReason::AdmissionPending,
+                        detail: format!("could not admit by the invite: {error}"),
+                    })
+                }
+            };
+        }
 
         // Aqui a impressão digital **está provada**: a assinatura sobre o nonce
         // foi conferida acima. É o primeiro ponto do aperto de mão onde dá para
@@ -1314,12 +1401,17 @@ async fn admitir(
     //
     // Nada espera. Um pedido pendente derruba a conexão neste instante e fica
     // gravado; ver o cabeçalho de `portaria`.
+    let impressao = seele_proto::transport::key_fingerprint(&public_key);
     consultar_portaria(
         server,
-        seele_proto::transport::key_fingerprint(&public_key),
+        impressao.clone(),
         nickname.clone(),
         recusa_adiada,
         chegada,
+        passe
+            .as_ref()
+            .filter(|passe| passe.entra_direto())
+            .map(|passe| (passe.clone(), public_key.clone())),
     )
     .await?;
 
@@ -1449,7 +1541,10 @@ async fn admitir(
     // mesmo convite no mesmo instante — e a recusa dele continua uniforme.
     if let Some(passe) = passe.as_ref() {
         let mut guard = server.persistence.lock().await;
-        match crate::admissao::gastar(&mut guard, passe) {
+        // Por pessoa (ADR 0071): quem entrou direto já gastou o uso na
+        // portaria, e quem volta com o convite com que já entrou não gasta
+        // outro — as duas coisas são a mesma linha de `convite_usos`.
+        match crate::admissao::gastar(&mut guard, passe, &impressao, &nickname) {
             Ok(Ok(())) => {}
             Ok(Err(recusa)) => {
                 return Err(Refusal {
@@ -8749,6 +8844,7 @@ mod batida_com_disco_ocupado {
             "Pessoa".into(),
             None,
             (crate::portaria::Segredo::Aberto, String::new()),
+            None,
         )
         .await;
         let transcorrido = inicio.elapsed();
