@@ -868,9 +868,18 @@ fn the_page_loads_only_files_that_are_shipped() {
         "a voz-web.js deixou de carregar o voz-worklet.js, e a exceção abaixo \
          passou a esconder um arquivo que ninguém carrega"
     );
+    // **O worker da cifra da nuvem também** (N7): ele roda num `Worker`, dentro
+    // das `RTCRtpScriptTransform`, e quem o carrega é a `nuvem-web.js`.
+    let nuvem = read("ui/nuvem-web.js");
+    assert!(
+        nuvem.contains("ARQUIVO_DO_WORKER_DA_NUVEM = \"nuvem-cifra-worker.js\"")
+            && nuvem.contains("new Worker(ARQUIVO_DO_WORKER_DA_NUVEM)"),
+        "a nuvem-web.js deixou de carregar o nuvem-cifra-worker.js, e a exceção \
+         abaixo passou a esconder um arquivo que ninguém carrega"
+    );
     for (extension, loaded) in [(".css", &stylesheets), (".js", &sources)] {
         for shipped in ui_files(extension) {
-            if shipped == "voz-worklet.js" {
+            if shipped == "voz-worklet.js" || shipped == "nuvem-cifra-worker.js" {
                 continue;
             }
             assert!(
@@ -14482,6 +14491,9 @@ fn no_script_calls_a_function_that_no_script_declares() {
         // fluxos de bytes com que `rtc-web.js` dá a cada canal a forma que a
         // sessão lê. A `WebTransport` saiu da página com a 0.17.
         "RTCPeerConnection",
+        // A voz e a tela pela nuvem (N7): a transformação dos quadros
+        // codificados, que roda o worker da cifra em cada faixa.
+        "RTCRtpScriptTransform",
         "ReadableStream",
         "WritableStream",
         "TransformStream",

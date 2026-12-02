@@ -7,8 +7,10 @@
 //!    pelo JavaScript (`xtask/web/ouro.mjs`); e os casos do link do navegador
 //!    da F1 passam pela fronteira (`xtask/web/links.mjs`); e a voz pela fronteira
 //!    manda os pacotes e separa as fontes das sequências fixas que o desktop
-//!    grava (`xtask/web/voz.mjs`); e a imagem que declara pixels demais é
-//!    recusada com as medidas, e a grande chega reduzida
+//!    grava (`xtask/web/voz.mjs`); e a cifra do grupo, no terceiro `.wasm`
+//!    (`seele_web_cifra.wasm`, o do worker da nuvem), e a voz da nuvem na
+//!    página, que não leva a cifra (`xtask/web/nuvem.mjs`); e a imagem que
+//!    declara pixels demais é recusada com as medidas, e a grande chega reduzida
 //!    (`xtask/web/imagens.mjs`); e a conta na página, no segundo `.wasm`
 //!    (`seele_web_conta.wasm`, a feature `conta`), chega às chaves do app
 //!    pelo vetor fixo do `seele-conta`, e o da página não a leva
@@ -232,6 +234,19 @@ pub(crate) fn run() -> ExitCode {
             "prova",
         ]))),
     ));
+    // O terceiro `.wasm` (N7): a cifra do grupo, só para o worker da nuvem.
+    let cifra = raiz.join("target/wasm32-unknown-unknown/release/seele_web_cifra.wasm");
+    passos.push((
+        "seele-web-cifra para wasm32-unknown-unknown (o seele_web_cifra.wasm do worker)",
+        deu_certo(rodar(cargo().args([
+            "build",
+            "--release",
+            "-p",
+            "seele-web-cifra",
+            "--target",
+            "wasm32-unknown-unknown",
+        ]))),
+    ));
     passos.push((
         "seele-sessao para wasm32-unknown-unknown (o Room que o navegador dobra)",
         deu_certo(rodar(cargo().args([
@@ -278,6 +293,19 @@ pub(crate) fn run() -> ExitCode {
         "a voz do desktop pela fronteira, dentro do .wasm (xtask/web/voz.mjs)",
         deu_certo(rodar(
             Command::new("node").arg("xtask/web/voz.mjs").arg(&web),
+        )),
+    ));
+
+    // A cifra do grupo e a voz que chega pela nuvem (N7): os workers da
+    // `RTCRtpScriptTransform` no `.wasm` da cifra, e a página que toca no dela,
+    // que não leva a cifra.
+    passos.push((
+        "a cifra do grupo e a voz da nuvem dentro dos .wasm (xtask/web/nuvem.mjs)",
+        deu_certo(rodar(
+            Command::new("node")
+                .arg("xtask/web/nuvem.mjs")
+                .arg(&cifra)
+                .arg(&web),
         )),
     ));
 

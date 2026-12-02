@@ -16,6 +16,7 @@ members = [
     "crates/seele-lancador",
     "crates/seele-motor",
     "crates/seele-web",
+    "crates/seele-web-cifra",
     "crates/seele-conta",
     "crates/seele-motor-web",
     "apps/seele-app",

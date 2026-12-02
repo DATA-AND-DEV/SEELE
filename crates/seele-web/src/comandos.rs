@@ -182,6 +182,25 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "pedir_cargos",
     "pedir_quadro_chave",
     "perfis",
+    // A voz e a tela pela nuvem (protocolo 15; `nuvem-web.js`): a página diz
+    // que pode, leva as descrições de sessão da segunda conexão a quem
+    // hospeda, e relata o que recebeu. `nuvem_possivel` e `nuvem_recebido` não
+    // são erro diante de um servidor que negociou menos (respondem `false`).
+    // Uma consulta da ponte: a fonte da voz de uma pessoa (opaca para o
+    // JavaScript), para a voz que chega pela nuvem entrar na recepção.
+    "fonte_da_voz",
+    "nuvem_abrir",
+    "nuvem_abertura_da_tela",
+    "nuvem_assistir_o_padrao",
+    "nuvem_caiu",
+    "nuvem_ler_abertura",
+    "nuvem_possivel",
+    "nuvem_publicar",
+    "nuvem_reassistir",
+    "nuvem_recebido",
+    "nuvem_resposta",
+    "nuvem_tela",
+    "nuvem_tela_da_pessoa",
     "peso_da_linha",
     "prever_cargo",
     // Os dois da volta, que a ponte chama por dentro: o `Ping` de rotina da
@@ -376,6 +395,20 @@ impl Ligacao {
                 nao_saiu: None,
             }));
         }
+        // **A nuvem não é erro quando não sai**, pelo mesmo motivo do relato:
+        // a página pergunta `nuvem_possivel` a todo servidor e relata o que
+        // recebeu a cada 30 s; um servidor que negociou menos que o 15 (ou a
+        // bateria, sem fio) ouve um `false`, e a voz e a tela seguem pelo
+        // caminho de hoje.
+        if matches!(comando, "nuvem_possivel" | "nuvem_recebido" | "nuvem_caiu")
+            && (self.sessao_mut().is_none() || !o_servidor_ouve_a_nuvem(self.carimbo()))
+        {
+            return Some(Ok(Feito {
+                resposta: json!(false),
+                eventos: Vec::new(),
+                nao_saiu: None,
+            }));
+        }
         let mut saida = Saida::default();
         if self.sessao_mut().is_none() {
             // **Na bateria**, como o motor do desktop sem cliente: o comando
@@ -433,6 +466,12 @@ fn o_servidor_ouve_o_relato(negociado: u8) -> bool {
         jitter_ms: None,
     });
     seele_sessao::perfil::portao_do_cliente(&relato, negociado).is_ok()
+}
+
+/// Se um servidor que negociou `negociado` distribui pela nuvem (protocolo
+/// 15): a mesma tabela do portão de versão, pelo `NuvemPossivel`.
+fn o_servidor_ouve_a_nuvem(negociado: u8) -> bool {
+    seele_sessao::perfil::portao_do_cliente(&ClientMessage::NuvemPossivel, negociado).is_ok()
 }
 
 /// A frase do registro para uma mensagem que o fio não levou.
@@ -1039,6 +1078,130 @@ fn atender_na_sessao(
                 None => Ok(json!(false)),
             }
         }
+        // ----------------------------------- a nuvem (protocolo 15)
+        //
+        // A página só carrega as descrições de sessão da segunda conexão (a
+        // com o SFU da Cloudflare): quem fala com a API é quem hospeda.
+        // **A fonte da voz de uma pessoa**, para a voz que chega pela nuvem
+        // (`voz_chegou_da_nuvem`, na instância da página): um bloco que o
+        // JavaScript não lê e só repassa, como o dos ganhos — a SSRC não vira
+        // número que ele use. `null` para quem a sala não conhece.
+        "fonte_da_voz" => Ok(sessao
+            .room
+            .people
+            .get(&PersonId(a.u64("pessoa")?))
+            .and_then(|pessoa| pessoa.ssrc)
+            .map_or(Value::Null, |ssrc| json!(ssrc.0.to_le_bytes()))),
+        // **Qual transmissão pedir pela nuvem**: lá, assistir é sempre pedido
+        // (a sala não empurra), e sem escolha a página pede a que o servidor
+        // ligaria sozinho. A resposta é a tela pedida, ou `null`.
+        // **A abertura da transmissão que sobe pela nuvem** (proposta da N6):
+        // o `TelaPorMidia` de hoje, com os onze bytes que abririam o fluxo, a
+        // cada geração; quem hospeda a repassa a quem assiste.
+        "nuvem_abertura_da_tela" => {
+            let lado = |nome: &str| -> Result<u16, Value> { a.u16(nome) };
+            let fluxo = crate::tela::abertura(
+                a.u32("tela")?,
+                a.fonte("fonte")?,
+                lado("largura")?,
+                lado("altura")?,
+            )
+            .map_err(|motivo| json!(format!("a abertura da tela: {motivo}")))?;
+            // O fluxo começa pelo byte do tipo; a abertura é o resto.
+            let abertura = fluxo
+                .get(1..)
+                .and_then(|resto| resto.try_into().ok())
+                .ok_or_else(|| json!("a abertura da tela: sem os onze bytes"))?;
+            saida
+                .mensagens
+                .push(ClientMessage::TelaPorMidia { abertura });
+            Ok(Value::Null)
+        }
+        // A abertura que chegou num `TelaPorMidia` a quem assiste pela nuvem:
+        // de que tela é, a fonte e as medidas.
+        "nuvem_ler_abertura" => {
+            let bytes = a.bytes("abertura")?;
+            let (abertura, _) = seele_proto::screen::ScreenHeader::decode(&bytes)
+                .map_err(|erro| a.invalido("abertura", &format!("os onze bytes ({erro})")))?;
+            Ok(json!({
+                "tela": abertura.screen.0,
+                "fonte": crate::tela::nome_da_fonte(abertura.source),
+                "largura": abertura.width,
+                "altura": abertura.height,
+            }))
+        }
+        "nuvem_assistir_o_padrao" => Ok(match sessao.tela_padrao_da_nuvem() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A nuvem saiu: a transmissão que se assistia é pedida de novo pelo
+        // caminho de hoje.
+        "nuvem_reassistir" => Ok(match sessao.tela_assistida() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A imagem de uma tela abriu (ou fechou) pela nuvem: no retrato, como
+        // a que o fluxo do servidor abre.
+        "nuvem_tela" => {
+            sessao.nuvem_tela(ScreenId(a.u32("tela")?), a.booleano("aberta")?);
+            Ok(Value::Null)
+        }
+        // A transmissão de uma pessoa (a de uma faixa assinada), ou `null`.
+        "nuvem_tela_da_pessoa" => {
+            let pessoa = PersonId(a.u64("pessoa")?);
+            Ok(sessao
+                .room
+                .telas
+                .values()
+                .find(|tela| tela.person == pessoa)
+                .map_or(Value::Null, |tela| json!(tela.screen.0)))
+        }
+        "nuvem_possivel" => {
+            saida.mensagens.push(ClientMessage::NuvemPossivel);
+            Ok(json!(true))
+        }
+        "nuvem_abrir" => {
+            saida.mensagens.push(ClientMessage::NuvemAbrir {
+                oferta: a.texto("oferta")?,
+            });
+            Ok(Value::Null)
+        }
+        "nuvem_publicar" => {
+            saida.mensagens.push(ClientMessage::NuvemPublicar {
+                oferta: a.texto("oferta")?,
+                faixas: a.faixas("faixas")?,
+            });
+            Ok(Value::Null)
+        }
+        "nuvem_resposta" => {
+            saida.mensagens.push(ClientMessage::NuvemResposta {
+                resposta: a.texto("resposta")?,
+            });
+            Ok(Value::Null)
+        }
+        "nuvem_recebido" => {
+            saida.mensagens.push(ClientMessage::NuvemRecebido {
+                bytes: a.u64("bytes")?,
+            });
+            Ok(json!(true))
+        }
+        // **A página viu a nuvem cair** (decisão do coordenador): nenhuma
+        // faixa assinada trouxe pacote no limiar, ou o ICE caiu. Ela já voltou
+        // ao caminho de hoje; quem hospeda passa a assinar por ela.
+        "nuvem_caiu" => {
+            saida.mensagens.push(ClientMessage::NuvemCaiu);
+            Ok(json!(true))
+        }
         "pedir_quadro_chave" => {
             saida.mensagens.push(ClientMessage::RequestKeyFrame {
                 screen: ScreenId(a.u32("tela")?),
@@ -1276,6 +1439,15 @@ impl Args<'_> {
             .cloned()
             .and_then(|valor| serde_json::from_value(valor).ok())
             .ok_or_else(|| self.invalido(nome, "um PedidoDeCargo"))
+    }
+
+    /// As faixas de um `NuvemPublicar`: `[{"mid", "tipo"}]`, com o tipo pelo
+    /// nome da variante de `TipoDeFaixa`.
+    fn faixas(&self, nome: &str) -> Result<Vec<seele_proto::nuvem::FaixaPublicada>, Value> {
+        self.campo(nome)
+            .cloned()
+            .and_then(|valor| serde_json::from_value(valor).ok())
+            .ok_or_else(|| self.invalido(nome, "uma lista de {mid, tipo}"))
     }
 
     fn permissoes(&self, nome: &str) -> Result<Vec<Permissao>, Value> {
@@ -2931,6 +3103,317 @@ mod tests {
         assert!(escritos(&mut ligacao).is_empty());
         assert!(!o_servidor_ouve_o_relato(0));
         assert!(o_servidor_ouve_o_relato(13));
+    }
+
+    /// **Os verbos da nuvem (protocolo 15) saem como o fio os diz**: a página
+    /// só move as descrições de sessão, opacas, e diz o que cada `mid` leva.
+    #[test]
+    fn os_verbos_da_nuvem_saem_no_fio_15() {
+        use seele_proto::nuvem::{FaixaPublicada, TipoDeFaixa};
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let possivel = atender(&mut ligacao, &mut chaves, "nuvem_possivel", json!({}));
+        assert_eq!(possivel.resposta, json!(true));
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_abrir",
+            json!({ "oferta": "v=0 a" }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_publicar",
+            json!({ "oferta": "v=0 b", "faixas": [
+                { "mid": "0", "tipo": "Voz" },
+                { "mid": "1", "tipo": "Tela" },
+                { "mid": "2", "tipo": "SomDaTela" },
+            ] }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_resposta",
+            json!({ "resposta": "v=0 c" }),
+        );
+        let recebido = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_recebido",
+            json!({ "bytes": 4096 }),
+        );
+        assert_eq!(recebido.resposta, json!(true));
+        let caiu = atender(&mut ligacao, &mut chaves, "nuvem_caiu", json!({}));
+        assert_eq!(caiu.resposta, json!(true));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![
+                ClientMessage::NuvemPossivel,
+                ClientMessage::NuvemAbrir {
+                    oferta: "v=0 a".into()
+                },
+                ClientMessage::NuvemPublicar {
+                    oferta: "v=0 b".into(),
+                    faixas: vec![
+                        FaixaPublicada {
+                            mid: "0".into(),
+                            tipo: TipoDeFaixa::Voz
+                        },
+                        FaixaPublicada {
+                            mid: "1".into(),
+                            tipo: TipoDeFaixa::Tela
+                        },
+                        FaixaPublicada {
+                            mid: "2".into(),
+                            tipo: TipoDeFaixa::SomDaTela
+                        },
+                    ],
+                },
+                ClientMessage::NuvemResposta {
+                    resposta: "v=0 c".into()
+                },
+                ClientMessage::NuvemRecebido { bytes: 4096 },
+                ClientMessage::NuvemCaiu,
+            ]
+        );
+    }
+
+    /// **Um servidor 14 não ouve falar da nuvem, e isso não é erro**: a página
+    /// pergunta uma vez, depois da entrada, e segue pelo caminho de hoje. O
+    /// relato do que recebeu também não sai (sem nuvem não há o que relatar).
+    #[test]
+    fn um_servidor_catorze_nao_recebe_a_nuvem_e_nao_e_erro() {
+        let mut ligacao = dentro_em(14);
+        let mut chaves = DaPagina::nova(SEMENTE);
+        for comando in ["nuvem_possivel", "nuvem_recebido", "nuvem_caiu"] {
+            let feito = atender(&mut ligacao, &mut chaves, comando, json!({ "bytes": 1 }));
+            assert_eq!(feito.resposta, json!(false), "{comando}");
+        }
+        assert!(escritos(&mut ligacao).is_empty());
+        // Os da negociação, que a página nunca chama sem `NuvemLigada`, são
+        // recusados pelo portão de versão, como todo verbo novo.
+        let recusado = ligacao
+            .atender("nuvem_abrir", &json!({ "oferta": "v=0" }), &mut chaves, 1)
+            .unwrap();
+        assert!(recusado.is_err());
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// A fonte da voz de quem a sala conhece, opaca, e `null` de quem não.
+    #[test]
+    fn a_fonte_da_voz_e_a_ssrc_da_pessoa_num_bloco() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "fonte_da_voz",
+            json!({ "pessoa": 7 }),
+        );
+        assert_eq!(feito.resposta, json!(700_u32.to_le_bytes()));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "fonte_da_voz",
+            json!({ "pessoa": 99 }),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// Uma ligação na sala 2, com a tela 30 da pessoa 8 nela, a 31 da 9 na
+    /// sala 3, e a 32 desta pessoa (a 7) na sala 2.
+    fn na_sala_com_telas() -> Ligacao {
+        let mut ligacao = dentro();
+        let sessao = ligacao.sessao_mut().unwrap();
+        sessao.room.current_voice_room = Some(VoiceRoomId(2));
+        for (sala, pessoa, tela) in [(2, 8, 32), (3, 9, 31), (2, 7, 30)] {
+            sessao.room.apply(&ServerMessage::ScreenShareStarted {
+                voice_room: VoiceRoomId(sala),
+                person: PersonId(pessoa),
+                screen: ScreenId(tela),
+            });
+        }
+        ligacao
+    }
+
+    /// **Pela nuvem, assistir é sempre pedido** (contrato da N5): sem escolha
+    /// nenhuma, a página pede a primeira transmissão de outra pessoa na sala
+    /// dela, como o servidor ligava sozinho; com escolha, ou já assistindo,
+    /// não pede nada.
+    #[test]
+    fn a_nuvem_pede_a_transmissao_que_o_servidor_ligaria() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, json!(32));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(32)
+            }]
+        );
+        // Já assistindo a 32 (aberta pela nuvem): nada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": true }),
+        );
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+        // A 32 fechou e a pessoa escolheu não ver: nada também.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": false }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": false }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// A tela aberta pela nuvem entra no retrato como a que o fluxo abre, e a
+    /// volta ao caminho de hoje pede de novo a que se assistia.
+    #[test]
+    fn a_tela_da_nuvem_e_a_assistida_e_a_volta_pede_de_novo() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 31, "aberta": true }),
+        );
+        assert_eq!(
+            ligacao.sessao().unwrap().tela_assistida(),
+            Some(ScreenId(31))
+        );
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(31));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(31)
+            }]
+        );
+        // A escolha explícita vence a ligada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": true }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(32));
+    }
+
+    /// A transmissão de uma pessoa, pela faixa assinada que diz de quem é.
+    #[test]
+    fn a_tela_da_pessoa_e_a_que_ela_transmite() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 9 }),
+        );
+        assert_eq!(feito.resposta, json!(31));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 5 }),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+    }
+
+    /// **A abertura de quem transmite pela nuvem vai pelo controle**
+    /// (proposta da N6, aceita): o `TelaPorMidia` com os mesmos onze bytes que
+    /// abririam o fluxo; e a que chega a quem assiste se lê com as medidas.
+    #[test]
+    fn a_abertura_da_tela_pela_nuvem_vai_e_volta_pelo_controle() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_abertura_da_tela",
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 }),
+        );
+        let escritos = escritos(&mut ligacao);
+        let [ClientMessage::TelaPorMidia { abertura }] = escritos.as_slice() else {
+            panic!("saiu {escritos:?}");
+        };
+        let lida = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_ler_abertura",
+            json!({ "abertura": abertura.to_vec() }),
+        );
+        assert_eq!(
+            lida.resposta,
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 })
+        );
+        let torta = ligacao
+            .atender(
+                "nuvem_ler_abertura",
+                &json!({ "abertura": [1, 2, 3] }),
+                &mut chaves,
+                1,
+            )
+            .unwrap();
+        assert!(torta.is_err());
+    }
+
+    /// O que não é uma faixa (um tipo desconhecido, sem `mid`) é recusado
+    /// antes de sair, com o texto de argumento inválido.
+    #[test]
+    fn uma_faixa_torta_nao_sai() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        for faixas in [
+            json!([{ "mid": "0", "tipo": "Fumaça" }]),
+            json!([{ "tipo": "Voz" }]),
+            json!(3),
+        ] {
+            let feito = ligacao
+                .atender(
+                    "nuvem_publicar",
+                    &json!({ "oferta": "v=0", "faixas": faixas }),
+                    &mut chaves,
+                    1,
+                )
+                .unwrap();
+            assert!(feito.is_err(), "{faixas}");
+        }
+        assert!(escritos(&mut ligacao).is_empty());
     }
 
     /// O que a edição recusa aqui, com os nomes do `ConnectionError` do

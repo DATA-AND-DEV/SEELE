@@ -6008,6 +6008,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "seele-web-cifra"
+version = "0.0.0"
+dependencies = [
+ "seele-proto",
+]
+
+[[package]]
 name = "selectors"
 version = "0.36.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

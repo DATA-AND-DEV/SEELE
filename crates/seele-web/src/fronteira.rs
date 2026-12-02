@@ -140,6 +140,18 @@
 //! | `voz_esquecer(agora_ms)` | quantas alças | cada alça esquecida, u32 em little-endian |
 //! | `voz_ganhos()` | 0 | `[[alça, ganho], …]`: os volumes escolhidos na sessão, pela alça (Tarefa 2.6) |
 //!
+//! **A voz que chega pela nuvem** (N7), na instância da página: o quadro já
+//! decifrado, pela fonte opaca que o comando `fonte_da_voz` da sessão deu.
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `voz_chegou_da_nuvem(fonte, seq, carimbo, opus, agora_ms)` | 0 | como o `voz_chegou` |
+//! | | 2 | nada: a própria voz, ou a voz calada |
+//! | | 1 | `{"erro": …}` |
+//!
+//! **A cifra do grupo** (N7) não mora aqui: quem cifra e decifra quadro é o
+//! worker da `RTCRtpScriptTransform`, com o `.wasm` dele (`seele-web-cifra`).
+//!
 //! **O teste do microfone do PC** (lote C), na instância da página, à parte da
 //! voz da sala:
 //!
@@ -2429,6 +2441,53 @@ pub unsafe extern "C" fn voz_chegou(ptr: *const u8, len: usize, agora_ms: f64) -
             }
             Ok(None) => dizer(Vec::new(), 2),
             Err(falha) => erro_da_voz(&falha.to_string()),
+        }
+    })
+}
+
+/// **Um quadro de voz que chegou pela nuvem**, já decifrado
+/// ([`Recepcao::chegou_da_nuvem`]): `fonte` é o bloco do comando
+/// `fonte_da_voz` da sessão (a SSRC em little-endian, que o JavaScript não
+/// lê). A saída é a do [`voz_chegou`].
+///
+/// # Safety
+///
+/// `fonte_ptr`/`fonte_len` e `opus_ptr`/`opus_len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn voz_chegou_da_nuvem(
+    fonte_ptr: *const u8,
+    fonte_len: usize,
+    seq: u32,
+    carimbo: u32,
+    opus_ptr: *const u8,
+    opus_len: usize,
+    agora_ms: f64,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`, bloco a bloco.
+    let (fonte, opus) = unsafe { (entrada(fonte_ptr, fonte_len), entrada(opus_ptr, opus_len)) };
+    let Ok(fonte) = <[u8; 4]>::try_from(fonte) else {
+        return erro_da_voz("a fonte da voz não tem quatro bytes");
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a sequência do RTP tem 16 bits; o JavaScript a passa num u32"
+    )]
+    let seq = seq as u16;
+    RECEPCAO.with(|r| {
+        let mut recepcao = r.borrow_mut();
+        let Some(recepcao) = recepcao.as_mut() else {
+            return erro_da_voz("a voz não tem recepção");
+        };
+        match recepcao.chegou_da_nuvem(u32::from_le_bytes(fonte), seq, carimbo, opus, agora_ms) {
+            Some(chegado) => {
+                let mut saida = Vec::with_capacity(10 + chegado.opus.len());
+                saida.extend_from_slice(&chegado.alca.to_le_bytes());
+                saida.extend_from_slice(&chegado.seq.to_le_bytes());
+                saida.extend_from_slice(&chegado.carimbo.to_le_bytes());
+                saida.extend_from_slice(chegado.opus);
+                dizer(saida, 0)
+            }
+            None => dizer(Vec::new(), 2),
         }
     })
 }

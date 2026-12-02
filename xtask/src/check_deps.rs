@@ -130,6 +130,10 @@ const RULES: &[(&str, &[&str])] = &[
         "seele-web",
         &["seele-proto", "seele-voz", "seele-sessao", "seele-conta"],
     ),
+    // A cifra do grupo no worker da página (N7, ADR 0075): o terceiro `.wasm`,
+    // só com o AES-GCM de `seele_proto::cifra_de_midia`, para o `seele_web.wasm`
+    // não o levar (o teto dele). Vê o protocolo e mais nada.
+    ("seele-web-cifra", &["seele-proto"]),
     // A conta do lado do cliente (desenho da conta, C2): a frase, a senha, o
     // cofre e as listas cifradas, sem E/S, para o app e para o `wasm` da
     // página. Folha: não conhece o protocolo nem a sessão; quem a usa (o app,

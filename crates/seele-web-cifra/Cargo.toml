@@ -1,0 +1,38 @@
+[package]
+name = "seele-web-cifra"
+description = "A cifra do grupo no worker da página: o terceiro .wasm, só com o AES-GCM da voz e da tela pela nuvem (ADR 0075)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# **Um `.wasm` só para o worker da `RTCRtpScriptTransform`** (N7; decisão do
+# coordenador, 02/12/2026): cifrar e decifrar quadro é tudo o que ele faz, e o
+# AES-GCM no `seele_web.wasm` somava ~43 KB ao `.wasm` da página, que tem teto
+# (`TETO_DO_WASM_DA_PAGINA`). Este sai à parte, com teto próprio
+# (`TETO_DO_WASM_DA_CIFRA`), e a página só o baixa quando a nuvem liga. A
+# cifra é a de `seele_proto::cifra_de_midia`, a mesma do app.
+[dependencies]
+seele-proto = { path = "../seele-proto" }
+
+# Um `.wasm` para o worker (`cdylib`) e o crate para os testes nativos (`rlib`).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# **A folha de lints é copiada, e não herdada**, como a do `seele-web` (ADR
+# 0057, emenda de 08/10/2026): exportar uma função de um `.wasm` pede
+# `unsafe`. Aqui é `deny`, e o `allow` mora só em `src/fronteira.rs`. O
+# `xtask/tests/folha_de_lints.rs` confere que esta é a única diferença, e o
+# `xtask/tests/fronteira_do_celular.rs`, que o `allow` não saiu da fronteira.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+indexing_slicing = "warn"
