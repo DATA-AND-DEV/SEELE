@@ -229,3 +229,14 @@ Protocolo 15 ainda não publicado: as mensagens novas entram nele (vocabulário,
 **Dono de:** o diagnóstico com rastro (os bytes em claro dos dois lados de um quadro que falha), e a correção onde ela couber (`crates/seele-proto/src/cifra_de_midia.rs`, o worker da página, ou o lado que remonta). Um vetor de quadros reais do VideoToolbox gravado como fixture.
 
 **Teste:** o vetor do VideoToolbox decifra no worker da página e no `str0m`; a bancada `app-para-a-pagina-pela-nuvem.cjs` com o VideoToolbox decodifica no Chromium e no WebKit (contra o `SfuDeTeste` e, se der, contra a Cloudflare real com a opção da bancada, credencial só dentro do comando).
+
+### N13 — A banda, as rajadas e o tempo de abrir pela Cloudflare · ramo `feat/nv-banda`
+
+**O que a medida com o produto achou (seção «Onda 3 — com o produto» da medida):**
+1. **Banda:** pela Cloudflare a estimativa do `str0m` para em ~0,85 Mbit/s (teto do codificador ~0,72), também **sem perda**, contra ~1,95 Mbit/s com perda e ~3,2 sem perda no caminho de hoje. A imagem pela nuvem sai com 2,6× menos bits. Isso contraria o motivo da nuvem («a qualidade vai sempre ser a melhor»).
+2. **Rajadas** (Gilbert, média de 3%, 20 ms ruins): 11 travadas e 4,8 s parados por 100 s pela nuvem, contra 3 e 2,0 s hoje.
+3. **Tempo de abrir:** cada `tracks/new` de assinatura de uma faixa recém-publicada leva 7,7–9,2 s (a espera do `empty_track_error`).
+
+**Dono de:** o diagnóstico com evidência e as correções em `crates/seele-enlace/src/nuvem.rs` (estimativa, sondagem/padding, RTX/NACK, ritmo), na condução do servidor quanto ao **momento** de assinar (sem mexer na vez da N11 além do necessário; avise o coordenador), e no `seele-nuvem` se a API pedir. Hipóteses a conferir, não a assumir: o `str0m` sem sondagem (padding) não sobe a estimativa; o feedback TWCC da Cloudflare chega diferente; o teto inicial; a janela de NACK (`MAX_MISORDER` = 100, achado da rodada 2) sob rajadas; o servidor assinando cedo e esperando o `empty_track` com recuo longo.
+
+**Critério, com o produto na Cloudflare real** (exemplo `nuvem_real` e bancadas da medida, credencial só dentro do comando, disco de RAM): a estimativa sem perda passa de 2,5 Mbit/s e com 3% de perda chega perto da de hoje (no mínimo 80%); em rajadas, as travadas pela nuvem não passam das de hoje (contagem e segundos parados, 5×20 s); a tela pela nuvem abre em menos de 2 s na mediana depois de quem transmite começar. O atraso continua dentro dos tetos (+100 ms tela, +50 ms voz). Se algum critério não for alcançável, a medida diz por quê com evidência.
