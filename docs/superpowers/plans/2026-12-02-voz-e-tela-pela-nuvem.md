@@ -196,3 +196,13 @@ Repetir a medida da rodada 2 **com o produto** (o ritmo real do `str0m` com a es
 **Dono de:** o diagnóstico (com rastro no `servidor_da_bancada` e um teste que reproduz com quadros reais de navegador gravados como vetor), e a correção onde ela couber — no `bytes_em_claro`/AAD da `cifra_de_midia` (normalizar o começo em claro, por exemplo comparar NAL a NAL sem códigos de início nem agregação), ou no lado que remonta. Sem mexer no que a N7 ainda está fazendo na página além do necessário para a bancada.
 
 **Teste:** o caso 4 da bancada passa no Chromium e no WebKit (a tela da Ana chega ao Caio pela ponte); um teste de ponta a ponta com um vetor de quadros H.264 reais de navegador, cifrados como a página cifra, decifra no `str0m` (ponte e membro app).
+
+### N10 — A colisão da oferta na página · ramo `feat/nv-colisao-na-pagina`
+
+**O defeito (achado da N9, 1 de 8 no WebKit, caso 2 da bancada, voz):** o servidor registrou «NuvemPublicar cruzou com um NuvemAssinar; descartado» e o Beto nunca publicou. Em `apps/seele-app/ui/nuvem-web.js`, `oferecer()` só arma o estado de espera **depois** de `setLocalDescription` e de juntar os candidatos; um `NuvemAssinar` que chega nessa janela não é visto como colisão, a página põe a assinatura atrás da publicação, manda um `NuvemPublicar` que o servidor descarta e espera `NuvemPublicada` até o prazo. O servidor não guarda a oferta: é a página que desfaz.
+
+**Dono de:** `apps/seele-app/ui/nuvem-web.js` (e o que precisar na bancada). Marcar «ofertando» **antes** do `createOffer`; um `NuvemAssinar` nesse estado é colisão (a página é o par educado: desfaz a oferta, responde à da nuvem e reoferece depois), como o app faz em `RemetenteDaNuvem::responder_desfazendo`.
+
+**Também:** uma rodada do WebKit travou em `entrarNaVoz`, sem rastro no servidor. Investigue se é a mesma família; se não for, diga o que achou.
+
+**Teste:** a bancada `nuvem-na-pagina.cjs` com um caso que força a colisão (o servidor de teste atrasa a resposta da publicação para o `NuvemAssinar` cair na janela); 10 rodadas no WebKit e 5 no Chromium, todas verdes.
