@@ -355,13 +355,18 @@ mod tests {
     ///   da N2 (que o exemplo `prova_da_nuvem` sobe com `cargo`), o que prova a
     ///   bancada e não a nuvem. A medida é
     ///   `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`.
-    const SEM_LUGAR: [&str; 6] = [
+    /// - `app-para-a-pagina-pela-nuvem.cjs` é o cruzado da onda 3 (o app
+    ///   transmite pela câmera de fora com o codificador do produto, a página
+    ///   assiste): só existe contra a Cloudflare real, com a credencial do
+    ///   dono e o módulo do OpenH264, que o CI não tem. Mesma medida.
+    const SEM_LUGAR: [&str; 7] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",
         "previa-ui-v2.cjs",
         "mods-oficiais-na-ui.cjs",
         "tela-cheia-nativa.cjs",
         "prova-da-nuvem.cjs",
+        "app-para-a-pagina-pela-nuvem.cjs",
     ];
 
     /// Os jobs do `ci.yml` que rodam bancadas de navegador: o `bancadas`, de
