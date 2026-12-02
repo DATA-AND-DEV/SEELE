@@ -46,9 +46,11 @@ use conducao::{Chamada, Conducao, Efeito, Evento, Resposta};
 /// desenho: os membros relatam a cada 30 s).
 pub const INTERVALO_DA_CONTA: Duration = Duration::from_secs(30);
 
-/// O tique da condução: a sonda das faixas sem pacotes, o teste da API, a
-/// troca de época.
-const INTERVALO_DO_TIQUE: Duration = Duration::from_secs(1);
+/// O tique da condução: o teste da API, a troca de época, e a sonda das
+/// faixas sem pacotes (esta a cada segundo,
+/// [`conducao::INTERVALO_DA_RESSONDA`]). 200 ms, para a voz de quem cai para a
+/// ponte voltar em menos de 1 s (decisão do coordenador de 02/12/2026).
+const INTERVALO_DO_TIQUE: Duration = Duration::from_millis(200);
 
 /// Onde a nuvem de um servidor mora: o arquivo da credencial e a base da API.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,6 +197,7 @@ impl Nuvem {
             },
             ClientMessage::NuvemResposta { resposta } => Evento::Resposta { sessao, resposta },
             ClientMessage::NuvemRecebido { bytes } => Evento::Recebido { sessao, bytes },
+            ClientMessage::NuvemCaiu => Evento::Caiu { sessao },
             _ => return,
         };
         self.evento(evento);

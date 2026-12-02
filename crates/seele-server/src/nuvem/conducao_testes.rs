@@ -756,8 +756,10 @@ fn quem_pede_para_assistir_cedo_demais_nao_perde_a_voz() {
     );
     assert!(banca.fechadas(2).is_empty(), "a voz de 1 continua");
     assert!(banca.conducao.ligada());
-    // Sem pacotes ainda, o tique sonda de novo, e só de novo.
+    // Sem pacotes ainda, o tique sonda de novo, e só de novo: a cada
+    // segundo, embora o tique seja de 200 ms.
     banca.esvaziar();
+    banca.agora += INTERVALO_DA_RESSONDA;
     banca.tratar(Evento::Tique);
     assert_eq!(
         banca
@@ -768,9 +770,20 @@ fn quem_pede_para_assistir_cedo_demais_nao_perde_a_voz() {
         1
     );
     assert!(banca.assinadas(2).is_empty());
-    // A tela começou a mandar: no tique seguinte, 2 assina.
+    banca.esvaziar();
+    banca.agora += Duration::from_millis(200);
+    banca.tratar(Evento::Tique);
+    assert!(
+        !banca
+            .chamadas
+            .iter()
+            .any(|c| matches!(c, Chamada::Sondar { .. })),
+        "dentro do segundo, nenhuma sonda a mais"
+    );
+    // A tela começou a mandar: na ressonda seguinte, 2 assina.
     banca.sem_pacotes.clear();
     banca.esvaziar();
+    banca.agora += INTERVALO_DA_RESSONDA;
     banca.tratar(Evento::Tique);
     let assinadas = banca.assinadas(2);
     assert_eq!(assinadas.len(), 1, "{:?}", banca.caixa(2));
@@ -978,4 +991,108 @@ fn a_ponte_assina_a_tela_que_o_antigo_assiste() {
     let da_ponte = banca.assinadas(PONTE.0);
     assert_eq!(da_ponte.len(), 1, "{da_ponte:?}");
     assert_eq!(da_ponte[0].tipo, TipoDeFaixa::Tela);
+}
+
+fn desligadas(banca: &Banca, sessao: u64) -> usize {
+    banca
+        .caixa(sessao)
+        .iter()
+        .filter(|m| matches!(m, ServerMessage::NuvemDesligada { .. }))
+        .count()
+}
+
+#[test]
+fn quem_cai_passa_para_a_ponte_sem_derrubar_os_outros() {
+    let mut banca = Banca::nova();
+    for (sessao, pessoa) in [(1, 10), (2, 20), (3, 30)] {
+        banca.falante(sessao, pessoa);
+    }
+    let sfu_de_3 = "sfu-oferta-3";
+    banca.esvaziar();
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(3),
+    });
+    assert!(banca.conducao.ligada(), "um só não derruba a nuvem");
+    for quem in [1, 2, 3] {
+        assert_eq!(desligadas(&banca, quem), 0);
+    }
+    // A voz de 3 sai dos ouvidos dos outros (ele fala pelo caminho de hoje).
+    for quem in [1, 2] {
+        assert_eq!(banca.fechadas(quem).len(), 1, "a voz de 3 sai de {quem}");
+    }
+    // O que 3 tinha na nuvem é fechado, e a época não troca: ele segue membro.
+    assert!(banca.chamadas.iter().any(|c| matches!(
+        c,
+        Chamada::Fechar { sfu, .. } if sfu.como_texto() == sfu_de_3
+    )));
+    assert_eq!(banca.conducao.epoca(), 0);
+    // E ele vira um antigo: a ponte assina por ele.
+    assert!(!banca.conducao.na_nuvem(SessionId(3)));
+    assert!(banca.conducao.precisa_da_ponte());
+    let ouvintes = banca.conducao.ouvintes_da_ponte();
+    assert_eq!(
+        ouvintes.get(&PersonId(10)),
+        Some(&(SALA, vec![PersonId(30)]))
+    );
+    assert_eq!(
+        ouvintes.get(&PersonId(20)),
+        Some(&(SALA, vec![PersonId(30)]))
+    );
+}
+
+#[test]
+fn metade_da_sala_caindo_em_cinco_segundos_desliga_a_nuvem_de_todos() {
+    let mut banca = Banca::nova();
+    for (sessao, pessoa) in [(1, 10), (2, 20), (3, 30), (4, 40)] {
+        banca.falante(sessao, pessoa);
+    }
+    banca.esvaziar();
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(3),
+    });
+    banca.agora += Duration::from_secs(4);
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(4),
+    });
+    assert!(!banca.conducao.ligada());
+    for quem in [1, 2] {
+        assert_eq!(
+            banca.caixa(quem).last(),
+            Some(&ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Falha
+            })
+        );
+    }
+}
+
+#[test]
+fn quedas_espalhadas_nao_desligam_a_nuvem() {
+    let mut banca = Banca::nova();
+    for (sessao, pessoa) in [(1, 10), (2, 20), (3, 30), (4, 40)] {
+        banca.falante(sessao, pessoa);
+    }
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(3),
+    });
+    banca.agora += Duration::from_secs(6);
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(4),
+    });
+    assert!(banca.conducao.ligada(), "uma de cada vez, fora da janela");
+}
+
+#[test]
+fn quem_caiu_pode_voltar_dizendo_nuvem_possivel() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.falante(3, 30);
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(3),
+    });
+    banca.esvaziar();
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(3),
+    });
+    assert_eq!(banca.caixa(3).last(), Some(&ServerMessage::NuvemLigada));
 }

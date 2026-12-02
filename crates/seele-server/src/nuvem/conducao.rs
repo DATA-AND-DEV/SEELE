@@ -74,6 +74,14 @@ pub const INTERVALO_DO_TESTE: Duration = Duration::from_secs(30);
 /// (`super::ponte`). Para a condução é um membro como os outros, sem pessoa.
 pub const PONTE: SessionId = SessionId(u64::MAX);
 
+/// De quanto em quanto tempo uma faixa sem pacotes é sondada de novo.
+pub const INTERVALO_DA_RESSONDA: Duration = Duration::from_secs(1);
+
+/// A janela das quedas: se metade ou mais dos membros de uma sala mandarem
+/// `NuvemCaiu` dentro dela, a nuvem desliga para todos (decisão do
+/// coordenador de 02/12/2026).
+pub const JANELA_DAS_QUEDAS: Duration = Duration::from_secs(5);
+
 /// A taxa nominal de cada tipo de faixa, em bytes por segundo, para a
 /// estimativa do uso: o que a Cloudflare entrega a quem assina. Os números do
 /// desenho: a tela de jogo a 6 Mbit/s, a voz a ~32 kbit/s (com folga para os
@@ -203,6 +211,13 @@ pub enum Evento {
     /// hora em hora, a sonda de novo das faixas ainda sem pacotes, o teste da
     /// API.
     Tique,
+    /// `NuvemCaiu`: a nuvem caiu para este membro, que já voltou ao caminho
+    /// de hoje. Ele passa para a ponte; metade da sala em
+    /// [`JANELA_DAS_QUEDAS`] desliga a nuvem de todos.
+    Caiu {
+        /// Quem.
+        sessao: SessionId,
+    },
     /// A ponte entra (`sim`) ou sai. Sair não troca a época: quem hospeda é
     /// quem faz a chave.
     Ponte {
@@ -377,6 +392,9 @@ struct Membro {
     tem_chave: bool,
     /// Recebeu `NuvemLigada` e ainda não `NuvemDesligada`.
     ligado: bool,
+    /// Mandou `NuvemCaiu`: está no caminho de hoje, e a ponte assina por ele
+    /// até ele dizer `NuvemPossivel` de novo ou a nuvem religar.
+    caiu: bool,
     sfu: Option<IdDeSessao>,
     sala: Option<VoiceRoomId>,
     assiste: BTreeSet<ScreenId>,
@@ -423,6 +441,12 @@ pub struct Conducao {
     ultimo_teste: Option<Instant>,
     /// Um teste da API em voo.
     testando: bool,
+    /// As quedas recentes: quando, quem e em que sala.
+    quedas: Vec<(Instant, SessionId, VoiceRoomId)>,
+    /// Quando as faixas sem pacotes foram sondadas de novo pela última vez:
+    /// o tique é de 200 ms, e a sonda (duas chamadas à API) segue a cada
+    /// segundo.
+    ultima_ressonda: Option<Instant>,
 }
 
 impl Conducao {
@@ -444,6 +468,8 @@ impl Conducao {
             aberturas: BTreeMap::new(),
             intervalo_do_teste: INTERVALO_DO_TESTE,
             ultimo_teste: None,
+            quedas: Vec::new(),
+            ultima_ressonda: None,
             testando: false,
         }
     }
@@ -460,7 +486,7 @@ impl Conducao {
     fn antigos(&self) -> impl Iterator<Item = (&SessionId, &Membro)> {
         self.membros
             .iter()
-            .filter(|(&s, m)| s != PONTE && !m.possivel && m.pessoa.is_some())
+            .filter(|(&s, m)| s != PONTE && (!m.possivel || m.caiu) && m.pessoa.is_some())
     }
 
     /// Se a ponte é necessária agora: a nuvem ligada, alguém publicando nela,
@@ -582,6 +608,7 @@ impl Conducao {
                 membro.fala = fala;
             }
             Evento::Saiu { sessao } => self.saiu(sessao, agora, &mut efeitos),
+            Evento::Caiu { sessao } => self.caiu(sessao, agora, &mut efeitos),
             Evento::Ponte { sim: true } => {
                 let membro = self.membros.entry(PONTE).or_default();
                 membro.versao = seele_proto::PROTOCOL_VERSION;
@@ -663,7 +690,12 @@ impl Conducao {
                 if self.chaveiro.venceu(agora) {
                     self.trocar_chave(agora, &mut efeitos);
                 }
-                self.sem_pacotes.clear();
+                if self.ultima_ressonda.is_none_or(|quando| {
+                    agora.saturating_duration_since(quando) >= INTERVALO_DA_RESSONDA
+                }) {
+                    self.ultima_ressonda = Some(agora);
+                    self.sem_pacotes.clear();
+                }
                 self.testar(agora, &mut efeitos);
             }
         }
@@ -677,10 +709,11 @@ impl Conducao {
         let Some(membro) = self.membros.get_mut(&sessao) else {
             return;
         };
-        if membro.versao < 15 || membro.possivel {
+        if membro.versao < 15 || (membro.possivel && !membro.caiu) {
             return;
         }
         membro.possivel = true;
+        membro.caiu = false;
         if ligada {
             ligar_membro(sessao, membro, &chave, efeitos);
         }
@@ -702,6 +735,62 @@ impl Conducao {
         if membro.tem_chave && sessao != PONTE {
             // Quem saiu levou a chave: a próxima época não é dele.
             self.trocar_chave(agora, efeitos);
+        }
+    }
+
+    /// [`Evento::Caiu`]: o membro sai da nuvem sem sair do grupo (a época não
+    /// troca), o que ele tinha nela é fechado, e ele vira um antigo para a
+    /// ponte. Metade da sala caindo em [`JANELA_DAS_QUEDAS`] é a nuvem, e não
+    /// o membro: desliga para todos.
+    fn caiu(&mut self, sessao: SessionId, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        let Some(membro) = self
+            .membros
+            .get_mut(&sessao)
+            .filter(|m| m.ligado && !m.caiu && sessao != PONTE)
+        else {
+            return;
+        };
+        tracing::info!(%sessao, "nuvem: um membro disse que a nuvem caiu para ele; passa para a ponte");
+        membro.caiu = true;
+        membro.ligado = false;
+        membro.ocupacao = None;
+        membro.abrir_pendente = None;
+        membro.publicar_pendente = None;
+        let sala = membro.sala;
+        if let Some(sfu) = membro.sfu.take() {
+            let mids: Vec<String> = membro
+                .publicadas
+                .drain(..)
+                .map(|p| p.mid)
+                .chain(membro.assinadas.drain(..).map(|a| a.mid))
+                .collect();
+            self.limpar(sfu, mids, efeitos);
+        }
+        let Some(sala) = sala else {
+            return;
+        };
+        self.quedas
+            .retain(|(quando, _, _)| agora.saturating_duration_since(*quando) < JANELA_DAS_QUEDAS);
+        self.quedas.push((agora, sessao, sala));
+        let caidos: BTreeSet<SessionId> = self
+            .quedas
+            .iter()
+            .filter(|(_, s, sl)| *sl == sala && self.membros.contains_key(s))
+            .map(|(_, s, _)| *s)
+            .collect();
+        let na_sala = self
+            .membros
+            .iter()
+            .filter(|(&s, m)| s != PONTE && m.sala == Some(sala))
+            .count();
+        if caidos.len() * 2 >= na_sala {
+            tracing::warn!(
+                caidos = caidos.len(),
+                na_sala,
+                "nuvem: metade da sala caiu em poucos segundos; a nuvem desliga para todos"
+            );
+            self.quedas.clear();
+            self.desligar(MotivoDaNuvem::Falha, agora, efeitos);
         }
     }
 
@@ -1241,6 +1330,7 @@ fn ligar_membro(
     if membro.ligado {
         return;
     }
+    membro.caiu = false;
     membro.tem_chave = true;
     membro.ligado = true;
     efeitos.push(Efeito::Mandar {

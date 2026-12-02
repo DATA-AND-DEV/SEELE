@@ -118,6 +118,8 @@ struct Estado {
     /// Um `NuvemAssinar` que chegou com uma oferta nossa esperando: a
     /// colisão, que os testes evitam pela ordem.
     colisoes: u64,
+    /// Quando chegou o último quadro decifrado pela nuvem.
+    ultimo_da_nuvem: Option<std::time::Instant>,
 }
 
 impl Estado {
@@ -375,6 +377,7 @@ async fn conduzir(
     let mut decifrador = Decifrador::default();
     let mut tipos_a_publicar: HashMap<String, TipoDeFaixa> = HashMap::new();
     let mut pendentes: Vec<String> = Vec::new();
+    let mut nuvem_viva = true;
     loop {
         tokio::select! {
             mensagem = mensagens.recv() => {
@@ -468,15 +471,22 @@ async fn conduzir(
                     }
                 }
             }
-            evento = nuvem.receber() => {
-                let Some(evento) = evento else { return };
+            evento = nuvem.receber(), if nuvem_viva => {
+                // A conexão com a nuvem acabou: o membro segue no `ctl`.
+                let Some(evento) = evento else {
+                    nuvem_viva = false;
+                    continue;
+                };
                 match evento {
                     EventoDaNuvem::Ligou => estado.lock().unwrap().ligou = true,
                     EventoDaNuvem::Quadro { mid, bytes, .. } => {
                         let mut e = estado.lock().unwrap();
                         let Some(faixa) = e.assinadas.get(&mid).cloned() else { continue };
                         match decifrador.decifrar(faixa.tipo.carga(), faixa.remetente, &bytes) {
-                            Ok(claro) => e.recebidos.push((faixa.pessoa, faixa.tipo, claro)),
+                            Ok(claro) => {
+                                e.ultimo_da_nuvem = Some(std::time::Instant::now());
+                                e.recebidos.push((faixa.pessoa, faixa.tipo, claro));
+                            }
                             Err(_) => e.indecifraveis += 1,
                         }
                     }
@@ -951,5 +961,49 @@ async fn um_membro_14_ouve_e_ve_quem_esta_na_nuvem() -> Result<()> {
         &quadros[0].1,
         format!("video-{}", a.pessoa).as_bytes()
     ));
+    Ok(())
+}
+
+/// **Quem perde a nuvem passa para a ponte, e a voz volta em menos de 1 s**
+/// (decisão do coordenador): C perde a conexão com a nuvem, espera os 800 ms
+/// de silêncio que o membro usa para notar, manda `NuvemCaiu`, e passa a
+/// ouvir A pelo caminho de hoje, pela ponte de quem hospeda. A nuvem dos
+/// outros não cai.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quem_perde_a_nuvem_volta_a_ouvir_pela_ponte_em_menos_de_um_segundo() -> Result<()> {
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let (membros, _vozes) = tres_na_sala(&casa).await;
+    let (a, b, c) = (&membros[0], &membros[1], &membros[2]);
+
+    c.remetente.fechar();
+    // O último quadro que chegou pela nuvem, depois que ela parou de vez.
+    let fim = tokio::time::Instant::now() + PRAZO;
+    let ultimo = loop {
+        let ultimo = c.estado().ultimo_da_nuvem.unwrap();
+        if ultimo.elapsed() >= Duration::from_millis(100) {
+            break ultimo;
+        }
+        assert!(tokio::time::Instant::now() < fim, "a nuvem de C não parou");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let notar = Duration::from_millis(800).saturating_sub(ultimo.elapsed());
+    tokio::time::sleep(notar).await;
+    c.mandar(ClientMessage::NuvemCaiu);
+    ouvir_pelo_caminho_de_hoje(c, a.ssrc, format!("voz-{}", a.pessoa).as_bytes()).await;
+    let lacuna = ultimo.elapsed();
+    println!("a lacuna da voz de quem caiu: {lacuna:?}");
+    assert!(
+        lacuna <= Duration::from_secs(1),
+        "a lacuna da voz: {lacuna:?}"
+    );
+
+    // Os outros seguem pela nuvem.
+    assert_eq!(b.estado().desligada, None);
+    let antes = b.estado().de(a.pessoa, TipoDeFaixa::Voz);
+    b.ate("B seguir ouvindo A pela nuvem", |e| {
+        e.de(a.pessoa, TipoDeFaixa::Voz) > antes + 25
+    })
+    .await;
     Ok(())
 }
