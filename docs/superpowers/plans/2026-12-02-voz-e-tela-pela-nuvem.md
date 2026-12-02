@@ -132,3 +132,23 @@ Simulcast; a sala pessoal; as máquinas do SEELE; ler o uso pela API de analytic
 ## Onda 3 — integração (coordenador)
 
 Juntar, rodar a bateria consolidada do que mexeu, as bancadas novas e vizinhas, completar o ADR 0075 e o índice, e um roteiro em `docs/medidas/` para o dono provar com a Cloudflare real entre duas casas.
+
+---
+
+### N1b — A prova, rodada 2: as travadas sob perda · ramo `feat/nv-prova-2`
+
+**Por quê:** a rodada 1 (`docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`) disparou o critério (c): a 3% de perda, a tela pela Cloudflare trava mais que a de hoje, porque só 24% dos PLI de quem assiste chegam a quem transmite, e a chave de ~120 KiB perdida demora segundos para ser reposta. O dono escolheu medir as correções antes da onda 2.
+
+**Dono de:** o exemplo `crates/seele-enlace/examples/prova_da_nuvem.rs`, a bancada `prova-da-nuvem.cjs` se precisar, e a seção nova «Rodada 2» na mesma medida. **Sem código de produto**: o que a rodada achar vira requisito da N6.
+
+**O que medir**, pelo `str0m`, a 3% de perda, contra a Cloudflare real e contra o caminho de hoje, **5 rodadas de 20 s** em cada caso (a rodada 1 usou 3; mantenha os mesmos números de comparação):
+1. **O pedido de chave por fora da Cloudflare**, como o produto já faz (ADR 0067 §4, `KeyFrameRequested` pelo canal de controle via quem hospeda): quem assiste avisa quem transmite por um canal à parte, com o atraso de ida e volta típico até quem hospeda. Leia como o produto pede a chave hoje e imite isso, sem depender do PLI pela Cloudflare.
+2. **Mais retransmissão**: o teto de RTX/NACK do `str0m` maior para o vídeo.
+3. **Chave periódica** (por exemplo a cada 2 s) e, se o codificador do produto (`seele-video`) permitir, **renovação intra gradual** em vez de uma chave grande.
+4. **As três juntas.**
+
+Meça também o caminho de hoje com as mesmas correções, só como referência.
+
+**Critério:** a tela pela Cloudflare, com a melhor combinação, trava **no máximo** o mesmo que o caminho de hoje **como ele é** (contagem e duração somada), sem passar dos limites de atraso (100 ms na tela, 50 ms na voz) e sem a banda média passar de 20% acima da de hoje. A medida diz qual combinação passou e qual a N6 deve implementar, ou que nenhuma passou.
+
+**Credencial:** a mesma de antes, lida só de `~/.seele-prova-nuvem.env` no comando, com a saída filtrada.
