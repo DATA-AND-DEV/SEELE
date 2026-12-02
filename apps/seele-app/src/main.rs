@@ -59,6 +59,7 @@ mod notificacao;
 mod perfil_padrao;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
+mod registro_de_chamada;
 // A redução de imagem de MOD mora no `seele-sessao` desde a Tarefa 2.6 da F4.
 use seele_ffi::reducao;
 mod sala;
@@ -1269,6 +1270,16 @@ impl<R: tauri::Runtime> EventListener for Bridge<R> {
             tracing::debug!(geracao = morta, "sessão revogada pelo fim que chegou");
         }
     }
+}
+
+/// **COPIAR DIAGNÓSTICO**: o texto do registro da última chamada, para a página
+/// pôr na área de transferência; `None` quando nenhuma chamada foi gravada.
+/// Ver [`registro_de_chamada`].
+#[tauri::command]
+fn diagnostico_da_ultima_chamada<R: tauri::Runtime>(app: AppHandle<R>) -> Option<String> {
+    registro_de_chamada::ultimo_registro_em(
+        &std::path::PathBuf::from(config_dir(&app)).join(registro_de_chamada::PASTA),
+    )
 }
 
 #[path = "testes/a_etapa_leva_a_tentativa.rs"]
@@ -13968,6 +13979,10 @@ fn main() {
                 ajustes.as_ref().and_then(|p| p.push_to_talk_key()),
             );
 
+            // O registro local de cada chamada: o vigia que grava, uma vez por
+            // segundo, a voz de quem está numa sala (`registro_de_chamada.rs`).
+            registro_de_chamada::iniciar(app.handle());
+
             // **Os pacotes do layout antigo, levados uma vez.**
             //
             // Quem já tem MODs instalados os tem em `mods/<autor>/<nome>/`, e a
@@ -14179,6 +14194,7 @@ fn main() {
             membros_fora_do_ar,
             enter_voice_room,
             leave_voice_room,
+            diagnostico_da_ultima_chamada,
             open_channel,
             send_message,
             ajustar_reducao_de_ruido,

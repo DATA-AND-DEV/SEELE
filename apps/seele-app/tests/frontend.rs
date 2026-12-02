@@ -5199,7 +5199,13 @@ fn the_settings_screen_omits_what_the_product_lacks_instead_of_drawing_it_dead()
     // grava `seele.alertas.v1` e muda o ganho do contexto dos alertas
     // (`alertas-sonoros.js`; as preferências têm guarda próprio, `as_preferencias_dos_alertas...`). O que
     // continua sem existir é um volume de **saída da voz** nesta tela.
-    for absent in ["TEMA", "GANHO", "GERAR", "COPIAR"] {
+    //
+    // **`COPIAR` saiu desta lista em 01/12/2026, pelo mesmo motivo.** O botão
+    // é o COPIAR DIAGNÓSTICO (desenho «Voz que aguenta Wi-Fi», objetivo 3), e
+    // ele tem o que carregar: o comando `diagnostico_da_ultima_chamada` lê o
+    // registro local da última chamada (`src/registro_de_chamada.rs`) e
+    // `copiarDiagnostico`, em `tela-server.js`, o põe na área de transferência.
+    for absent in ["TEMA", "GANHO", "GERAR"] {
         assert!(
             !names(&server, absent),
             "the settings screen draws `{absent}`, which nothing in this product \

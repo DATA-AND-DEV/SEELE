@@ -3603,6 +3603,38 @@
           </div>
 
           <!--
+            **DIAGNÓSTICO DAS CHAMADAS** (desenho de 01/12/2026, objetivo 3).
+            Cada chamada de voz grava um registro local, e nada sai do
+            computador sozinho: COPIAR DIAGNÓSTICO põe o da última chamada na
+            área de transferência (`registro_de_chamada.rs`). Aqui, e não na
+            tela da ligação, porque uma chamada que acabou bem não passa por
+            tela de fim nenhuma, e é depois dela que a pessoa vem procurar.
+            A explicação diz o que entra e o que não entra, porque é o que
+            alguém pergunta antes de colar um texto técnico numa conversa. A
+            frase do que o clique fez é de `FRASES_DO_DIAGNOSTICO`, em `frases.js`.
+          -->
+          <div class="server-bloco" id="diagnostico-bloco">
+            <div class="server-bloco-topo">
+              <h3 class="server-bloco-nome">DIAGNÓSTICO DAS CHAMADAS</h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <div class="server-campo">
+                <p class="server-frase">
+                  Cada chamada de voz deixa um registro neste computador: a qualidade
+                  da rede, segundo a segundo. Nunca a sua voz nem as mensagens. Nada
+                  sai daqui sozinho.
+                </p>
+                <div class="server-regua">
+                  <button id="diagnostico-copiar" class="server-lista-acao" type="button">
+                    COPIAR DIAGNÓSTICO
+                  </button>
+                </div>
+                <p id="diagnostico-copia" class="server-frase" role="status"></p>
+              </div>
+            </div>
+          </div>
+
+          <!--
             **ALERTAS SONOROS** (0.19). Sons curtos e macios para o que acontece
             fora do olhar: a ligação que chega, quem entra na sala, a conexão
             que cai, a batida na porta. São desta máquina (`seele.alertas.v1`),

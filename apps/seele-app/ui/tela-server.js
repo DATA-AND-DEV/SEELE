@@ -2278,3 +2278,65 @@ $("server-ao-indice").addEventListener("click", () => {
   vistaDoServer("indice");
   (document.querySelector('.server-secao[aria-current="true"]') ?? document.querySelector(".server-secao"))?.focus();
 });
+
+// ------------------------------------------------------ COPIAR DIAGNÓSTICO
+
+/**
+ * Põe um texto na área de transferência. A API moderna primeiro; onde o
+ * WKWebView a recusa, o comando antigo sobre um campo escondido, como em
+ * `camada-portaria.js`. Devolve se copiou.
+ */
+async function copiarTexto(texto) {
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    } catch (falha) {
+      console.warn("copiar o diagnóstico pela área de transferência:", falha);
+    }
+  }
+  const campo = document.createElement("textarea");
+  campo.value = texto;
+  campo.setAttribute("readonly", "");
+  campo.style.position = "fixed";
+  campo.style.opacity = "0";
+  document.body.append(campo);
+  campo.select();
+  try {
+    return document.execCommand("copy");
+  } catch (falha) {
+    console.warn("copiar o diagnóstico pelo comando antigo:", falha);
+    return false;
+  } finally {
+    campo.remove();
+  }
+}
+
+/** COPIAR DIAGNÓSTICO: o registro da última chamada, e uma frase curta do que houve. */
+async function copiarDiagnostico() {
+  const frase = $("diagnostico-copia");
+  frase.textContent = "";
+  let texto;
+  try {
+    texto = await invoke("diagnostico_da_ultima_chamada");
+  } catch (falha) {
+    console.warn("ler o registro da última chamada:", falha);
+    frase.textContent = FRASES_DO_DIAGNOSTICO.naoLeu;
+    return;
+  }
+  if (typeof texto !== "string" || !texto) {
+    frase.textContent = FRASES_DO_DIAGNOSTICO.nenhuma;
+    return;
+  }
+  frase.textContent = (await copiarTexto(texto))
+    ? FRASES_DO_DIAGNOSTICO.copiado
+    : FRASES_DO_DIAGNOSTICO.naoCopiou;
+}
+
+$("diagnostico-copiar")?.addEventListener("click", copiarDiagnostico);
+// **Só no app.** A página do navegador não grava chamada nenhuma (o registro é
+// do `seele-app`), e o bloco diria «cada chamada deixa um registro neste
+// computador» sobre um computador em que isso não acontece.
+if (typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI && $("diagnostico-bloco")) {
+  $("diagnostico-bloco").hidden = true;
+}

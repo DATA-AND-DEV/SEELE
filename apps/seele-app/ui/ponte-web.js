@@ -283,6 +283,8 @@ const COMANDOS_DA_PONTE = new Set([
   "salvar_do_mod",
   // A máquina de jogo é do aplicativo, como o túnel: aqui o pedido é recusado pelo nome.
   "maquina_aceitar", "maquina_recusar", "maquina_desligar", "maquina_revogar", "maquinas_aceitas", "maquinas_sobras",
+  // O registro das chamadas é do aplicativo: aqui não há chamada gravada.
+  "diagnostico_da_ultima_chamada",
   // O perfil público (0.19, `perfis.js`): a lista e os dois verbos pelo `.wasm`
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
@@ -3780,6 +3782,11 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   maquina_recusar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_desligar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_revogar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
+  // **O registro das chamadas é do app** (`registro_de_chamada.rs`): a página
+  // não grava chamada nenhuma, e o COPIAR DIAGNÓSTICO nem aparece aqui
+  // (`tela-server.js`). Se alguém o chamar mesmo assim, a resposta é a verdade:
+  // nenhuma chamada gravada neste navegador.
+  diagnostico_da_ultima_chamada: async () => null,
   maquinas_aceitas: async () => [],
   maquinas_sobras: async () => [],
   // **O seletor do MOD**: a pessoa escolhe, e o MOD recebe um número e lê os
