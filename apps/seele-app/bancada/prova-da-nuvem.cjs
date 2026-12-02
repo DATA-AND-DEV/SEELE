@@ -144,10 +144,24 @@ class Sfu {
     return v.sessionDescription.sdp;
   }
 
+  // A Cloudflare só deixa assinar uma faixa quando quem publica já está ligado
+  // e mandando pacotes dela: até lá, responde 200 com `not_found_track_error`
+  // dentro da faixa. Tenta de novo por até 15 s.
   async assinar(sessao, de) {
-    const v = await this.pedir("POST", `sessions/${sessao}/tracks/new`, {
-      tracks: de.map(({ sessao: s, nome }) => ({ location: "remote", sessionId: s, trackName: nome })),
-    });
+    const prazo = Date.now() + 15000;
+    let v;
+    for (;;) {
+      v = await this.pedir("POST", `sessions/${sessao}/tracks/new`, {
+        tracks: de.map(({ sessao: s, nome }) => ({ location: "remote", sessionId: s, trackName: nome })),
+      });
+      const erros = (v.tracks || []).filter((t) => t.errorCode);
+      if (!erros.length) break;
+      const esperar = erros.every((t) => t.errorCode === "not_found_track_error");
+      if (!esperar || Date.now() > prazo) {
+        throw new Error(`assinar: ${erros.map((t) => `${t.errorCode}: ${t.errorDescription}`).join("; ")}`);
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
     this.lembrar(sessao, v.tracks.map((t) => t.mid));
     return { oferta: v.requiresImmediateRenegotiation ? v.sessionDescription.sdp : null, faixas: v.tracks };
   }

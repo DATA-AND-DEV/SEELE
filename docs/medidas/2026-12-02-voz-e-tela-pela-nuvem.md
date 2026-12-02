@@ -4,26 +4,28 @@
 
 **O que responde:** se uma voz Opus e uma tela H.264 **cifradas quadro a quadro** passam por um SFU com a API do Cloudflare Realtime e são decifradas e tocadas do outro lado, a partir do `str0m` e do navegador (Chromium e WebKit); que bytes do H.264 precisam ficar em claro; e quanto atraso e quantas travadas a nuvem soma, com 0% e 3% de perda, contra o caminho de hoje.
 
-**Estado:** **a cifra passa** pelo `str0m`, pelo Chromium e pelo WebKit e pelo SFU de teste da N2 (que repassa RTP pacote a pacote, como a Cloudflare), **depois de um ajuste no `bytes_em_claro` da N3** (abaixo, «Para a N3»). **Falta a Cloudflare real:** a credencial do dono ainda não chegou, e com ela faltam o atraso e as travadas contra a nuvem de verdade e as duas respostas que a N2 pediu. Tudo está pronto para rodar (ver «Como rodar»); esta medida ganha as seções da Cloudflare quando a credencial existir.
+**Estado:** completa. A Cloudflare real foi medida em 02/12/2026, com a credencial do dono lida só do ambiente, nunca impressa nem gravada. **O critério de parada (c) disparou:** a 3% de perda, as travadas pela Cloudflare são piores que as do caminho de hoje. A cifra não tem culpa, porque a forma clara trava igual, e a causa medida está em «Por que trava mais». (a) e (b) passam.
 
 ## Conclusão
 
-1. **O quadro inteiro cifrado não passa** em lugar nenhum (nem no `str0m`, nem nos navegadores, com ou sem SFU). O H.264 precisa de um começo em claro.
-2. **Só o cabeçalho da unidade NAL em claro (a regra da N3 até aqui) passa no `str0m` e não passa nos navegadores:** o desempacotador do Chromium e do WebKit lê o começo do cabeçalho da fatia antes da transformação que decifra. Com esse começo em claro (o `first_mb_in_slice`, o `slice_type` e o `pic_parameter_set_id`, de 1 a 2 bytes), **passa tudo**: ~28 quadros/s, 0 falha de decifração, 0 travada, nos dois motores, pelo caminho direto e pelo SFU de teste. O `bytes_em_claro` foi ajustado assim (commit `9e0ee4d8`, com o aval do coordenador).
-3. **A voz Opus cifrada inteira passa** em todos os casos (50 pacotes/s decifrados, nenhuma falha).
-4. **O SFU de teste nunca leu nada:** nem a marca que vai dentro de cada quadro nem o enchimento da voz aparecem nas cargas que ele viu, e na forma clara aparecem (o teste `a_forma_da_n3_passa_pelo_str0m_e_pelo_sfu_de_teste_sem_ser_lida`).
-5. **Local, o salto a mais custa pouco:** pelo SFU de teste, contra o caminho de hoje na mesma máquina, o quadro soma 2–4 ms de mediana sem perda e ~9 ms a 3%, a voz ~1,5 ms, e as travadas a 3% **não pioram** (0 contra 1 em 3 rodadas de 20 s, na forma da N3). O número que decide (b) e (c) do critério é o da Cloudflare, que falta.
+1. **A cifra passa pela Cloudflare** depois de um ajuste no `bytes_em_claro` da N3 (abaixo, «Para a N3»). Passa no `str0m` (0 quadro indecifrável) e no Chromium e no WebKit (~28–29 quadros/s, 0 falha de decifração, 0 travada sem perda). A voz Opus, cifrada inteira, passa em todos os casos.
+2. **O quadro inteiro cifrado não passa em lugar nenhum.** Com só o cabeçalho da unidade NAL em claro (a regra antiga da N3), passa no `str0m` mas não nos navegadores. O desempacotador deles lê o começo do cabeçalho da fatia antes da transformação que decifra. Com esse começo em claro (1 ou 2 bytes, até o `pic_parameter_set_id`), passa tudo. O ajuste está no commit `9e0ee4d8`, feito com o aval do coordenador.
+3. **O atraso a mais fica bem abaixo do teto.** No `str0m`, pela forma N3, o quadro custa +21 ms a 0% e +58 ms a 3%, e a voz +20 ms. Nos navegadores, +22 ms no quadro e +15 ms na voz. O teto é 100 ms na tela e 50 ms na voz.
+4. **A 3% de perda, o caminho pela Cloudflare trava mais que o de hoje:** na forma N3, 3 travadas e 9,3 s parados em 60 s, contra 1 travada e 5,4 s; na clara, 2 e 16,1 s, contra 0. Cinco das seis rodadas pela Cloudflare travaram, contra uma de seis hoje. A causa medida: pela Cloudflare, só **24%** dos pedidos de quadro-chave (PLI) de quem assiste chegam a quem transmite (31 de 130), contra 100% hoje (35 de 35). Com o teto de retransmissão do `str0m`, uma chave perdida fica sem reposição por segundos. **É o critério (c).**
+5. **Sete achados da API e do `str0m` com a Cloudflare**, que o SFU de teste não mostra, viram trabalho do produto. O maior: o `str0m` 0.24.1 não lê os candidatos ICE da Cloudflare (ver «Achados da Cloudflare»).
+6. **O SFU de teste nunca leu nada.** Nem a marca dentro de cada quadro nem o enchimento da voz aparecem nas cargas que ele viu. Na forma clara, aparecem.
 
 ## O critério de parada do desenho
 
 O desenho volta ao dono se (a) a cifra não passar pelo SFU, (b) o atraso mediano a mais, contra o caminho de hoje na mesma rede, passar de **100 ms na tela ou 50 ms na voz**, ou (c) as travadas a 3% de perda forem piores que as de hoje.
 
-- **(a) A cifra passa pelo SFU:** **sim** no SFU de teste (o `str0m` e os dois navegadores), com o `bytes_em_claro` ajustado. Na Cloudflare: **pendente** (a credencial).
-- **(b) O atraso a mais:** local, muito abaixo do teto (tela +2 a +9 ms, voz +1,5 ms). Na Cloudflare: **pendente**.
-- **(c) As travadas a 3%:** local, não pioram. Na Cloudflare: **pendente**.
+- **(a) A cifra passa pelo SFU: passa**, na Cloudflare e no SFU de teste, no `str0m` e nos dois navegadores, com o `bytes_em_claro` ajustado.
+- **(b) O atraso mediano a mais: dentro do teto.** No `str0m`, pela forma N3: tela +21,1 ms a 0% (12,4 → 33,5) e +58,4 ms a 3% (35,6 → 94,0); voz +19,7 ms (0,4 → 20,1) e +20,1 ms. Nos navegadores, só a 0%: tela +22 ms, voz +15 a +16 ms.
+- **(c) As travadas a 3%: piores que as de hoje. DISPAROU.** Pelo `str0m`, em 3 rodadas de 20 s: na forma N3, 3 travadas e 9,3 s parados, contra 1 e 5,4 s hoje; na clara, 2 e 16,1 s, contra 0. A causa e o que a mudaria estão em «Por que trava mais». Ela vale para qualquer SFU que não repasse cada PLI, e não para a cifra.
 
 ## Para a N3
 
+- **Na Cloudflare:** a forma exata da N3 **com** o ajuste abaixo passa no `str0m` (1797/1800 quadros, 0 indecifrável, sem perda) e nos dois navegadores (~28–29 quadros/s, 0 falha). **Sem** o ajuste (a regra de antes, `n3-antiga`), passa no `str0m` e não nos navegadores: menos de 1 quadro/s.
 - **O que fica em claro no H.264** (o `bytes_em_claro` de `seele_proto::cifra_de_midia`, ajustado nesta parte com o aval do coordenador, commit `9e0ee4d8`): tudo até o cabeçalho da primeira unidade NAL de fatia (tipos 1 a 5), inclusive — os códigos de início, o SPS, o PPS e o SEI de antes dela —, **e o começo do cabeçalho da fatia até o `pic_parameter_set_id`** (`first_mb_in_slice`, `slice_type`, `pic_parameter_set_id`, em Exp-Golomb, 7.3.3 do H.264, pulando o `03` da prevenção de emulação), estendido até um byte que não é zero. Na prática, 1 ou 2 bytes depois do cabeçalho da unidade: `0x9a` numa fatia P do OpenH264, `0x88 0x84` numa IDR com `slice_type` 7.
 - **Por quê:** o desempacotador H.264 do Chromium (151) e do WebKit (26.5) lê o começo do cabeçalho da fatia **antes** da `RTCRtpScriptTransform` de quem assiste. Com só o byte do cabeçalho da unidade em claro (a regra de antes), cerca de metade dos quadros não chega à transformação e quase nada decodifica (1 a 9 quadros apresentados em 5 s, contra ~140), no caminho direto e pelo SFU; com o cabeçalho da unidade e mais 1 byte, ou mais, passa tudo (tabela abaixo). O `str0m` não olha dentro da fatia, e passa com qualquer uma das formas NAL.
 - **O que esses bytes dizem:** que a primeira fatia começa no macrobloco 0, se é I ou P, e o número do PPS (quase sempre 0). Nada da imagem. O SPS e o PPS (resolução, perfil) já estavam em claro.
@@ -51,6 +53,12 @@ cargo run -p seele-enlace --example prova_da_nuvem -- --conferir-api
 PLAYWRIGHT=…/node_modules/playwright node apps/seele-app/bancada/prova-da-nuvem.cjs --sfu-de-teste
 PLAYWRIGHT=… SEELE_CF_SFU_APP_ID=… SEELE_CF_SFU_SEGREDO=… node apps/seele-app/bancada/prova-da-nuvem.cjs
 ```
+
+**O que a prova faz por causa da Cloudflare** (ver «Achados da Cloudflare»):
+- reescreve as extensões dos candidatos para o `str0m`;
+- escolhe o IP local por IPv4;
+- liga quem transmite e começa a mandar antes de quem assiste assinar, tentando de novo, numa sessão nova, enquanto a resposta for `not_found_track_error` ou `empty_track_error`;
+- espera até 20 s por resposta.
 
 **Sem `--release`:** a feature `turn-de-teste`, que a dev-dependency do próprio `seele-enlace` liga, tem um `compile_error!` contra build otimizado. O perfil de desenvolvimento do workspace já compila o `str0m`, o AES-GCM e o DTLS com `opt-level = 3`. (O mesmo vale hoje para `rtp_sob_perda` e `tela_sob_perda`, que os comentários deles ainda mandam rodar com `--release`.)
 
@@ -148,16 +156,98 @@ Nas formas que não passam, a decifração nunca falha (0 «falhas»): os quadro
 
 Da tabela acima, forma `n3`: no Chromium, o quadro 10,3 → 13,2 ms e a voz 0,3 → 1,6 ms; no WebKit, 1 → 7 ms e 0 → 3 ms. Nenhuma travada em nenhum dos dois caminhos. (O «direto» do navegador é página com página, sem anfitrião: é o piso, e não o caminho de hoje do produto, que passa por quem hospeda.)
 
-### Na Cloudflare
+### Na Cloudflare, no `str0m`: o caminho de hoje × a Cloudflare
 
-**Pendente** (a credencial).
+São 3 rodadas de 20 s, depois de 3 s de aquecimento. As latências juntam as três rodadas; as travadas e o tempo parado são a soma delas (60 s por linha). As duas pontas estão na mesma máquina, com casa e Wi-Fi de verdade até a borda da Cloudflare. Como os dois lados usam o mesmo enlace, o «a mais» inclui a ida e a volta até a borda.
+
+| caminho | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | N3 | 0,0% | 1800/1800 | 0 | 12,4 | 14,9 | 0 | 0,0 | 0,0% | 0,4 | 9,0 |
+| hoje (anfitrião) | N3 | 3,0% | 1654/1797 | 0 | 35,6 | 87,7 | 1 | 5394,7 | 6,2% | 0,5 | 9,1 |
+| hoje (anfitrião) | claro | 0,0% | 1800/1803 | 0 | 11,7 | 16,5 | 0 | 0,0 | 0,0% | 0,5 | 10,6 |
+| hoje (anfitrião) | claro | 3,0% | 1800/1803 | 0 | 33,2 | 84,1 | 0 | 0,0 | 6,1% | 0,5 | 9,9 |
+| nuvem (Cloudflare) | N3 | 0,0% | 1797/1800 | 0 | 33,5 | 37,8 | 0 | 0,0 | 0,0% | 20,1 | 30,7 |
+| nuvem (Cloudflare) | N3 | 3,0% | 1521/1798 | 0 | 94,0 | 137,9 | 3 | 9329,7 | 6,3% | 20,6 | 32,2 |
+| nuvem (Cloudflare) | claro | 0,0% | 1782/1800 | 0 | 30,8 | 33,8 | 1 | 653,9 | 0,1% | 19,1 | 30,8 |
+| nuvem (Cloudflare) | claro | 3,0% | 1344/1800 | 0 | 85,4 | 136,9 | 2 | 16076,0 | 6,2% | 19,7 | 30,6 |
+
+As formas que não passam, numa rodada de 10 s sem perda:
+
+| caminho | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| nuvem (Cloudflare) | inteiro | 0,0% | 0/300 | 246 | — | — | 1 | 10001,0 | 0,0% | 19,2 | 31,0 |
+| nuvem (Cloudflare) | NAL | 0,0% | 300/301 | 0 | 34,0 | 42,0 | 0 | 0,0 | 0,0% | 21,7 | 32,1 |
+
+### Por que trava mais
+
+Cada rodada imprime, depois da tabela, quantas vezes a cadeia de quadros quebrou e quantos pedidos de quadro-chave (PLI) quem assiste fez e quantos chegaram a quem transmite. A 3% de perda:
+
+| caminho | forma | rodadas com travada | PLI feitos → chegaram |
+|---|---|---|---|
+| hoje | claro | 0 de 3 | 4 → 4 |
+| hoje | N3 | 1 de 3 | 31 → 31 |
+| Cloudflare | claro | 2 de 3 | 73 → 17 |
+| Cloudflare | N3 | 3 de 3 | 57 → 14 |
+
+- **A Cloudflare não repassa cada PLI:** só um em cada quatro chega a quem transmite. O anfitrião de hoje repassa todos. Quem assiste repete o pedido a cada 300 ms, e o pedido só se cumpre quando um deles passa (e só se passaram 300 ms desde a última chave). Ao que parece, a Cloudflare junta ou limita os PLI de quem assiste. A documentação não diz.
+- **O que quebra a cadeia é a chave de 120 KiB.** A 3% de perda nos dois enlaces, uma chave de ~90 pacotes quase sempre perde algum. O `str0m` limita a retransmissão a 15% do que mandou no último segundo (`DEFAULT_RTX_RATIO_CAP`), e a chave fica incompleta (ver «O que ficou de fora»). Hoje, o pedido de chave seguinte chega logo; pela Cloudflare, demora segundos.
+- **Sem perda, a Cloudflare não trava:** 0 travadas na forma N3. A forma clara teve 1 travada de 0,65 s, em 60 s.
+- **O que poderia mudar o resultado**, a medir pela N5 e pela N6, e não por esta parte:
+  - quem transmite manda uma chave periódica (a cada 2–3 s), sem depender do PLI;
+  - chaves menores, ou fatiadas;
+  - um teto de retransmissão maior no `str0m` para o vídeo;
+  - o FIR, ou o canal de dados da sessão, para pedir a chave fora do caminho que a Cloudflare filtra.
+
+  O critério é do desenho, e quem decide é o dono.
+
+### Na Cloudflare, no navegador: o caminho direto × a Cloudflare
+
+Sem perda simulada, 15 s depois de 3 s de aquecimento, uma rodada por célula. Nas formas que passam, a diferença entre «decifrados» e «saídos» na Cloudflare são os quadros que quem transmite mandou antes de quem assiste conseguir assinar (ver o achado 3).
+
+| motor | caminho | forma | apresentados | decifrados/saídos | falhas | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | freezeCount | PLI | voz decifrada | falhas da voz | voz mediana (ms) | voz p95 (ms) | imagem | kbps |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| chromium | direto | claro | 439 (29,3/s) | 529/521 | 0 | 9,8 | 17,1 | 0 | 0,0 | 0 | 0 | 50,0/s | 0 | 0,4 | 0,7 | 1280×720 | 2049 |
+| chromium | Cloudflare | claro | 441 (29,4/s) | 516/562 | 0 | 31,5 | 40,5 | 0 | 0,0 | 0 | 2 | 50,0/s | 0 | 15,8 | 21,4 | 1280×720 | 2656 |
+| chromium | direto | inteiro | 0 (0,0/s) | 0/520 | 0 | — | — | 1 | 15001,2 | 0 | 40 | 50,0/s | 0 | 0,2 | 0,4 | — | 0 |
+| chromium | Cloudflare | inteiro | 0 (0,0/s) | 0/645 | 0 | — | — | 1 | 15001,4 | 0 | 35 | 50,0/s | 0 | 14,9 | 19,6 | — | 0 |
+| chromium | direto | nal1 | 6 (0,4/s) | 187/513 | 0 | 10,0 | 17,2 | 6 | 14961,0 | 0 | 10 | 50,0/s | 0 | 0,4 | 0,7 | 1280×720 | 2017 |
+| chromium | Cloudflare | nal1 | 13 (0,9/s) | 194/554 | 0 | 30,2 | 39,1 | 6 | 14651,6 | 1 | 8 | 50,0/s | 0 | 14,9 | 21,1 | 1280×720 | 2588 |
+| chromium | direto | n3-antiga | 11 (0,7/s) | 230/516 | 0 | 9,8 | 17,4 | 7 | 14827,9 | 1 | 7 | 50,1/s | 0 | 0,4 | 0,7 | 1280×720 | 2044 |
+| chromium | Cloudflare | n3-antiga | 13 (0,9/s) | 239/548 | 0 | 33,0 | 41,4 | 7 | 14768,8 | 0 | 11 | 50,0/s | 0 | 16,8 | 22,7 | 1280×720 | 2558 |
+| chromium | direto | n3 | 437 (29,1/s) | 519/516 | 0 | 9,7 | 17,1 | 0 | 0,0 | 0 | 0 | 50,1/s | 0 | 0,3 | 0,6 | 1280×720 | 2043 |
+| chromium | Cloudflare | n3 | 437 (29,1/s) | 504/555 | 0 | 32,0 | 41,3 | 0 | 0,0 | 0 | 1 | 50,0/s | 0 | 16,0 | 22,6 | 1280×720 | 2600 |
+| webkit | direto | claro | 414 (27,6/s) | 490/493 | 0 | 1,0 | 2,0 | 0 | 0,0 | 0 | 0 | 49,4/s | 0 | 1,0 | 1,0 | 1280×720 | 1146 |
+| webkit | Cloudflare | claro | 416 (27,7/s) | 488/522 | 0 | 24,0 | 27,0 | 0 | 0,0 | 0 | 1 | 50,4/s | 0 | 16,0 | 22,0 | 1280×720 | 2504 |
+| webkit | direto | inteiro | 0 (0,0/s) | 0/495 | 0 | — | — | 1 | 15005,0 | 0 | 41 | 50,5/s | 0 | 0,0 | 1,0 | — | 0 |
+| webkit | Cloudflare | inteiro | 0 (0,0/s) | 0/613 | 0 | — | — | 1 | 15005,0 | 0 | 34 | 50,5/s | 0 | 16,0 | 21,0 | — | 0 |
+| webkit | direto | nal1 | 5 (0,3/s) | 200/495 | 0 | 2,0 | 2,0 | 5 | 14953,0 | 0 | 6 | 50,5/s | 0 | 0,0 | 1,0 | 1280×720 | 1150 |
+| webkit | Cloudflare | nal1 | 6 (0,4/s) | 192/519 | 0 | 23,0 | 27,0 | 5 | 14936,0 | 0 | 13 | 50,4/s | 0 | 15,0 | 21,0 | 1280×720 | 2466 |
+| webkit | direto | n3-antiga | 12 (0,8/s) | 271/495 | 0 | 2,0 | 2,0 | 7 | 14804,0 | 0 | 4 | 50,5/s | 0 | 1,0 | 1,0 | 1280×720 | 1151 |
+| webkit | Cloudflare | n3-antiga | 13 (0,9/s) | 257/524 | 0 | 24,0 | 28,0 | 6 | 14721,0 | 3 | 6 | 50,5/s | 0 | 16,0 | 22,0 | 1280×720 | 2494 |
+| webkit | direto | n3 | 414 (27,6/s) | 492/495 | 0 | 1,0 | 2,0 | 0 | 0,0 | 0 | 0 | 50,5/s | 0 | 0,0 | 1,0 | 1280×720 | 1152 |
+| webkit | Cloudflare | n3 | 415 (27,7/s) | 489/533 | 0 | 23,0 | 28,0 | 0 | 0,0 | 0 | 2 | 49,5/s | 0 | 15,0 | 21,0 | 1280×720 | 2561 |
+
+- Pela forma `n3`: no Chromium, o quadro vai de 9,7 para 32,0 ms (+22,3) e a voz de 0,3 para 16,0 ms (+15,7); no WebKit, o quadro de 1 para 23 ms (+22) e a voz de 0 para 15 ms (+15). Nenhuma travada nos dois motores.
+- `inteiro` não passa; `nal1` e `n3-antiga` dão menos de 1 quadro/s. É o mesmo resultado do SFU de teste.
 
 ## Para a N2 (o que ela pediu para conferir na Cloudflare)
 
-**Pendente** (a credencial). O exemplo já faz as duas conferências (`--conferir-api`) e imprime só a forma das descrições (sem endereços nem segredo):
+Com `--conferir-api`, contra `https://rtc.live.cloudflare.com/v1` (02/12/2026):
 
-1. **O que a Cloudflare devolve com um segredo errado** no `sessions/new` (o estado HTTP e o corpo). O SFU de teste dá 401 com `errorCode`.
-2. **Todas as mídias de quem assiste paradas:** fecha à força as duas faixas assinadas, lê a sessão (`GET`), assina de novo e diz se a oferta nova tem o `a=group` e se o `str0m` a aceita. No SFU de teste a conferência roda inteira (teste `a_conferencia_da_api_roda_inteira_contra_o_sfu_de_teste`): depois do fechamento a sessão fica sem faixas, e a oferta nova mantém as mídias velhas como `sendonly` (não paradas), com o `a=group` das quatro, e o `str0m` aceita.
+1. **Segredo errado** no `sessions/new`: **HTTP 401**, corpo `{"errorCode":"unauthorized","errorDescription":"Invalid bearer token, please ensure the token is current and not expired"}`.
+2. **Todas as mídias de quem assiste paradas: não acontece.** Quem assiste liga e recebe. Depois, um `tracks/close` com `force` das duas faixas dele responde `{"requiresImmediateRenegotiation":false,"tracks":[{"mid":"0"},{"mid":"1"}]}`. O `GET` da sessão continua listando as duas faixas, com `"status":"inactive"`. Assinar de novo devolve uma oferta com **quatro** mídias: as duas velhas continuam `sendonly`, não `port 0`, e há `a=group:BUNDLE 0 1 2 3`. O `str0m` aceita a oferta, e a mídia volta a chegar (20 de 20 pacotes conferidos).
+
+## Achados da Cloudflare (para a N2, a N4, a N5, a N6 e a N7)
+
+Nada disto aparece no SFU de teste, e cada item travou a prova até ser contornado no exemplo:
+
+1. **O `str0m` 0.24.1 não lê os candidatos da Cloudflare.** Ela escreve `a=candidate:… typ host ufrag <u> generation 0`. O parser do `str0m` só aceita as extensões na ordem `generation`, `network-id`, `ufrag`, `network-cost`, e exige o fim da linha logo depois. Na ordem da Cloudflare, a linha inteira vira um atributo desconhecido. O `str0m` fica sem nenhum candidato remoto, não envia uma verificação sequer, e o ICE fica em `Checking` para sempre. A prova reescreve as extensões na ordem do `str0m` antes de entregar o SDP a ele (`candidatos_para_o_str0m`, com teste). **O produto precisa do mesmo**, ou de uma correção no `str0m`. O SFU de teste poderia escrever os candidatos na ordem da Cloudflare para pegar isso.
+2. **Os candidatos ICE da Cloudflare são só IPv4 UDP** (dois, `typ host`), mas `rtc.live.cloudflare.com` resolve primeiro para IPv6. Um candidato local escolhido pela rota até a API sai IPv6 e não forma par com nenhum. A prova prefere IPv4.
+3. **Só se assina uma faixa que já tem pacotes.** Com quem publica ainda ligando, a resposta é `not_found_track_error`; ligado e ainda sem mandar, é `empty_track_error`. As duas vêm com HTTP 200 e o erro **dentro** da faixa, em `tracks[i].errorCode`, e não no topo da resposta. Uma vez que quem publica manda, a assinatura passou em menos de 1 s (753 ms na conferência). Quem assiste precisa esperar ou tentar de novo.
+4. **A sessão de uma assinatura recusada não serve mais.** A próxima chamada responde 406 `invalid_session_description` ("The current signaling state is expecting a remote answer"). A nova tentativa precisa de uma sessão nova.
+5. **O `tracks/new` de assinatura pode ficar parado por mais de 5 s** enquanto quem publica está ligando, antes de responder `empty_track_error`. O cliente HTTP da prova espera até 20 s.
+6. **O `tracks/close` responde 425** (`session_error`, "Session is not ready yet. Please ensure the PeerConnection is connected") enquanto a conexão daquela sessão ainda não ligou.
+7. As respostas trazem `a=ice-lite`. Na publicação, a Cloudflare escolhe o H.264 `profile-level-id=42e01f`, `packetization-mode=1`; na assinatura, a oferta lista vários tipos de carga de vídeo, com o H.264 primeiro.
 
 ## O que ficou de fora
 

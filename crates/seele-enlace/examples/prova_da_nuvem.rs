@@ -653,6 +653,11 @@ enum Pedido {
         dados: Vec<u8>,
     },
     PedirChave,
+    /// Aceita uma oferta nova (renegociação) e devolve a resposta.
+    AceitarOferta {
+        oferta: String,
+        resposta: tokio::sync::oneshot::Sender<Result<String, String>>,
+    },
 }
 
 /// O que a ponta conta para cima.
@@ -753,6 +758,12 @@ impl Ponta {
                                 })
                             }
                             Event::KeyframeRequest(_) => Some(Aviso::PedidoDeChave),
+                            Event::IceConnectionStateChange(estado) => {
+                                if std::env::var_os("PROVA_DETALHE").is_some() {
+                                    eprintln!("      {}: ICE {estado:?}", self.local.port());
+                                }
+                                None
+                            }
                             _ => None,
                         };
                         if let Some(aviso) = aviso {
@@ -761,7 +772,10 @@ impl Ponta {
                             }
                         }
                     }
-                    Err(_) => return,
+                    Err(e) => {
+                        eprintln!("      {}: o str0m parou: {e}", self.local.port());
+                        return;
+                    }
                 }
             };
             let acordar = prazo.min(agora + Duration::from_millis(20));
@@ -795,6 +809,15 @@ impl Ponta {
                                     }
                                 }
                             }
+                        }
+                        Pedido::AceitarOferta { oferta, resposta } => {
+                            let r = str0m::change::SdpOffer::from_sdp_string(&oferta)
+                                .map_err(|e| e.to_string())
+                                .and_then(|o| {
+                                    self.rtc.sdp_api().accept_offer(o).map_err(|e| e.to_string())
+                                })
+                                .map(|r| r.to_sdp_string());
+                            let _ = resposta.send(r);
                         }
                         Pedido::PedirChave => {
                             if let Some(mid) = self.mid_de(MediaKind::Video) {
@@ -1220,13 +1243,29 @@ struct Montado {
         mpsc::UnboundedSender<Pedido>,
         mpsc::UnboundedReceiver<Aviso>,
     ),
-    espectador: (
+    /// Na nuvem, `None` até quem transmite estar mandando: a Cloudflare só
+    /// deixa assinar uma faixa que já tem pacotes (ver [`assinar_na_nuvem`]).
+    espectador: Option<(
         mpsc::UnboundedSender<Pedido>,
         mpsc::UnboundedReceiver<Aviso>,
-    ),
+    )>,
     /// Quantos `Ligou` esperar antes de transmitir.
     ligacoes: usize,
     ligados: mpsc::UnboundedReceiver<Aviso>,
+    ligados_tx: mpsc::UnboundedSender<Aviso>,
+    publicado: Option<Publicado>,
+}
+
+/// O que quem assiste precisa para assinar, na nuvem.
+struct Publicado {
+    sessao: String,
+    /// A resposta do SFU à publicação (a conferência mostra a forma dela).
+    resposta: String,
+    nome_v: String,
+    nome_a: String,
+    ip: IpAddr,
+    perda: f64,
+    semente: u64,
 }
 
 /// Uma oferta de `a` (só envio) aceita por `b`: devolve os mids de vídeo e voz.
@@ -1284,12 +1323,14 @@ async fn montar_hoje(perda: f64, semente: u64) -> Montado {
     let (ligados_tx, ligados) = mpsc::unbounded_channel();
     tokio::spawn(repassar(la, ca, ligados_tx.clone()));
     let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
-    let e = (e.0, separar_ligado(e.1, ligados_tx));
+    let e = (e.0, separar_ligado(e.1, ligados_tx.clone()));
     Montado {
         transmissor: t,
-        espectador: e,
+        espectador: Some(e),
         ligacoes: 4,
         ligados,
+        ligados_tx,
+        publicado: None,
     }
 }
 
@@ -1341,22 +1382,39 @@ async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medid
             .expect("uma ponta caiu antes de ligar");
     }
     let painel = Arc::new(Painel::default());
+    let tarefas = [tokio::spawn(transmitir(
+        montado.transmissor.0,
+        montado.transmissor.1,
+        forma,
+        op.carga,
+        Arc::clone(&painel),
+    ))];
+    painel.transmitir.store(true, Ordering::Release);
+    let espectador = match (montado.espectador.take(), &montado.publicado, caminho) {
+        (Some(e), _, _) => e,
+        (None, Some(p), Caminho::Nuvem(api, _)) => {
+            let e = assinar_na_nuvem(api, p, montado.ligados_tx.clone()).await;
+            tokio::time::timeout_at(
+                tokio::time::Instant::now() + Duration::from_secs(15),
+                montado.ligados.recv(),
+            )
+            .await
+            .expect("quem assiste não ligou em 15 s")
+            .expect("quem assiste caiu antes de ligar");
+            e
+        }
+        _ => unreachable!("sem quem assiste"),
+    };
+    let [transmissao] = tarefas;
     let tarefas = [
-        tokio::spawn(transmitir(
-            montado.transmissor.0,
-            montado.transmissor.1,
-            forma,
-            op.carga,
-            Arc::clone(&painel),
-        )),
+        transmissao,
         tokio::spawn(assistir(
-            montado.espectador.0,
-            montado.espectador.1,
+            espectador.0,
+            espectador.1,
             forma,
             Arc::clone(&painel),
         )),
     ];
-    painel.transmitir.store(true, Ordering::Release);
     tokio::time::sleep(op.aquecimento).await;
     let inicio = agora_us();
     let gerados_antes = painel.gerados.load(Ordering::Relaxed);
@@ -1406,6 +1464,18 @@ mod testes_do_caminho {
         );
         // A voz é toda cifrada nas duas formas, e o Opus não olha dentro.
         assert!(inteiro.voz_perdida() < 0.02, "inteiro: {inteiro:?}");
+    }
+
+    #[test]
+    fn o_candidato_da_cloudflare_vira_um_que_o_str0m_le() {
+        let da_cloudflare = "v=0\r\na=candidate:1 1 udp 2130706431 203.0.113.7 3478 typ host ufrag ab12 generation 0\r\na=mid:0\r\n";
+        let normalizado = candidatos_para_o_str0m(da_cloudflare);
+        assert_eq!(
+            normalizado,
+            "v=0\r\na=candidate:1 1 udp 2130706431 203.0.113.7 3478 typ host generation 0 ufrag ab12\r\na=mid:0\r\n"
+        );
+        // Uma linha que não é candidato passa como está.
+        assert_eq!(candidatos_para_o_str0m("a=mid:0\n"), "a=mid:0\n");
     }
 
     fn tem(carga: &[u8], agulha: &[u8]) -> bool {
@@ -1538,7 +1608,9 @@ mod sfu {
             let _ = rustls::crypto::ring::default_provider().install_default();
             let http = reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(5))
+                // A Cloudflare segura um `tracks/new` de assinatura enquanto
+                // quem publica está ligando (mais de 5 s, na prova).
+                .timeout(Duration::from_secs(20))
                 .build()
                 .expect("o cliente HTTP");
             Self {
@@ -1567,10 +1639,15 @@ mod sfu {
                     .header("content-type", "application/json")
                     .body(corpo.to_string());
             }
-            let resposta = pedido
-                .send()
-                .await
-                .unwrap_or_else(|e| panic!("{caminho}: {e}"));
+            let resposta = pedido.send().await.unwrap_or_else(|e| {
+                let mut causas = Vec::new();
+                let mut fonte = std::error::Error::source(&e);
+                while let Some(f) = fonte {
+                    causas.push(f.to_string());
+                    fonte = f.source();
+                }
+                panic!("{caminho}: {e} ({})", causas.join(" ← "))
+            });
             let estado = resposta.status();
             let texto = resposta.text().await.unwrap_or_default();
             assert!(estado.is_success(), "{caminho}: HTTP {estado}: {texto}");
@@ -1623,14 +1700,25 @@ mod sfu {
                 )
                 .await;
             self.lembrar_mids(sessao, faixas.iter().map(|(m, _)| m.clone()));
-            v["sessionDescription"]["sdp"]
-                .as_str()
-                .expect("a resposta")
-                .to_owned()
+            super::candidatos_para_o_str0m(
+                v["sessionDescription"]["sdp"].as_str().expect("a resposta"),
+            )
         }
 
         /// Assina as faixas `(sessão de quem publica, nome)`.
         pub(crate) async fn assinar(&self, sessao: &str, de: &[(String, String)]) -> Remotas {
+            self.tentar_assinar(sessao, de)
+                .await
+                .unwrap_or_else(|erros| panic!("assinar: {erros:?}"))
+        }
+
+        /// Como [`Api::assinar`], mas devolve os erros de cada faixa (a
+        /// Cloudflare responde 200 e põe o erro dentro da faixa).
+        pub(crate) async fn tentar_assinar(
+            &self,
+            sessao: &str,
+            de: &[(String, String)],
+        ) -> Result<Remotas, Vec<String>> {
             let corpo = json!({
                 "tracks": de.iter().map(|(s, nome)| json!({
                     "location": "remote", "sessionId": s, "trackName": nome,
@@ -1643,9 +1731,19 @@ mod sfu {
                     Some(corpo),
                 )
                 .await;
-            let mids: Vec<(String, String)> = v["tracks"]
-                .as_array()
-                .expect("tracks")
+            let faixas = v["tracks"].as_array().expect("tracks");
+            // A Cloudflare responde 200 e põe o erro de cada faixa dentro dela.
+            let erros: Vec<String> = faixas
+                .iter()
+                .filter_map(|t| {
+                    t.get("errorCode")
+                        .map(|e| format!("{e}: {}", t["errorDescription"]))
+                })
+                .collect();
+            if !erros.is_empty() {
+                return Err(erros);
+            }
+            let mids: Vec<(String, String)> = faixas
                 .iter()
                 .map(|t| {
                     (
@@ -1656,12 +1754,11 @@ mod sfu {
                 .collect();
             self.lembrar_mids(sessao, mids.iter().map(|(_, m)| m.clone()));
             let oferta = (v["requiresImmediateRenegotiation"].as_bool() == Some(true)).then(|| {
-                v["sessionDescription"]["sdp"]
-                    .as_str()
-                    .expect("a oferta")
-                    .to_owned()
+                super::candidatos_para_o_str0m(
+                    v["sessionDescription"]["sdp"].as_str().expect("a oferta"),
+                )
             });
-            Remotas { oferta, mids }
+            Ok(Remotas { oferta, mids })
         }
 
         pub(crate) async fn renegociar(&self, sessao: &str, resposta: &str) {
@@ -1758,10 +1855,15 @@ async fn endereco_do_sfu(api: &sfu::Api) -> SocketAddr {
     } else {
         format!("{sem_esquema}:443")
     };
-    tokio::net::lookup_host(com_porta)
-        .await
-        .unwrap()
-        .next()
+    // IPv4 primeiro: o `rtc.live.cloudflare.com` também tem IPv6, mas os
+    // candidatos ICE da Cloudflare são só IPv4 (achado da prova, 02/12/2026), e
+    // um candidato local IPv6 não forma par com nenhum.
+    let enderecos: Vec<SocketAddr> = tokio::net::lookup_host(com_porta).await.unwrap().collect();
+    enderecos
+        .iter()
+        .find(|e| e.is_ipv4())
+        .or_else(|| enderecos.first())
+        .copied()
         .expect("o endereço do SFU")
 }
 
@@ -1770,7 +1872,6 @@ async fn endereco_do_sfu(api: &sfu::Api) -> SocketAddr {
 async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Montado {
     let ip = ip_ate(endereco_do_sfu(api).await);
     let (s_t, e_t) = socket_em(ip).await;
-    let (s_e, e_e) = socket_em(ip).await;
     let agora = Instant::now();
 
     // Quem transmite.
@@ -1783,7 +1884,7 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
     let nome_v = nome_aleatorio();
     let nome_a = nome_aleatorio();
     let sessao_t = api.nova_sessao().await;
-    let resposta = api
+    let resposta_do_sfu = api
         .publicar(
             &sessao_t,
             &oferta.to_sdp_string(),
@@ -1797,23 +1898,86 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
         .sdp_api()
         .accept_answer(
             pendente,
-            str0m::change::SdpAnswer::from_sdp_string(&resposta).unwrap(),
+            str0m::change::SdpAnswer::from_sdp_string(&resposta_do_sfu).unwrap(),
         )
         .unwrap();
 
-    // Quem assiste.
-    let mut espectador = configuracao().build(agora);
+    let t = ligar(Ponta {
+        rtc: transmissor,
+        socket: s_t,
+        local: e_t,
+        perda: Perda::nova(perda, semente),
+        tipos: HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]),
+    });
+    let (ligados_tx, ligados) = mpsc::unbounded_channel();
+    let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
+    Montado {
+        transmissor: t,
+        espectador: None,
+        ligacoes: 1,
+        ligados,
+        ligados_tx,
+        publicado: Some(Publicado {
+            sessao: sessao_t,
+            resposta: resposta_do_sfu,
+            nome_v,
+            nome_a,
+            ip,
+            perda,
+            semente,
+        }),
+    }
+}
+
+/// Abre uma sessão e assina as faixas de quem publica; recusada, tenta de
+/// novo **numa sessão nova**. A Cloudflare só deixa assinar uma faixa quando
+/// quem publica já está ligado e mandando pacotes dela: antes de ligar,
+/// responde `not_found_track_error`; ligado e sem pacotes ainda,
+/// `empty_track_error` (os dois com 200, o erro dentro da faixa). E a sessão
+/// da tentativa recusada fica esperando uma resposta SDP, e não serve mais
+/// (`invalid_session_description`). Achados da prova, 02/12/2026; o SFU de
+/// teste da N2 deixa assinar antes.
+async fn assinar_com_espera(api: &sfu::Api, de: &[(String, String)]) -> (String, sfu::Remotas) {
+    let prazo = Instant::now() + Duration::from_secs(20);
+    loop {
+        let sessao = api.nova_sessao().await;
+        match api.tentar_assinar(&sessao, de).await {
+            Ok(r) => return (sessao, r),
+            Err(erros) if Instant::now() < prazo => {
+                assert!(
+                    erros
+                        .iter()
+                        .all(|e| e.contains("not_found_track_error")
+                            || e.contains("empty_track_error")),
+                    "assinar: {erros:?}"
+                );
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            Err(erros) => panic!("assinar, depois de 20 s: {erros:?}"),
+        }
+    }
+}
+
+/// Quem assiste: uma sessão nova que assina as faixas de quem já transmite.
+async fn assinar_na_nuvem(
+    api: &Arc<sfu::Api>,
+    p: &Publicado,
+    ligados: mpsc::UnboundedSender<Aviso>,
+) -> (
+    mpsc::UnboundedSender<Pedido>,
+    mpsc::UnboundedReceiver<Aviso>,
+) {
+    let (s_e, e_e) = socket_em(p.ip).await;
+    let mut espectador = configuracao().build(Instant::now());
     espectador.add_local_candidate(Candidate::host(e_e, "udp").unwrap());
-    let sessao_e = api.nova_sessao().await;
-    let remotas = api
-        .assinar(
-            &sessao_e,
-            &[
-                (sessao_t.clone(), nome_v.clone()),
-                (sessao_t, nome_a.clone()),
-            ],
-        )
-        .await;
+    let (sessao_e, remotas) = assinar_com_espera(
+        api,
+        &[
+            (p.sessao.clone(), p.nome_v.clone()),
+            (p.sessao.clone(), p.nome_a.clone()),
+        ],
+    )
+    .await;
     let oferta = remotas
         .oferta
         .expect("o SFU não mandou oferta para assinar");
@@ -1824,49 +1988,92 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
     api.renegociar(&sessao_e, &resposta.to_sdp_string()).await;
     let mut tipos_e = HashMap::new();
     for (nome, mid) in &remotas.mids {
-        let tipo = if *nome == nome_v {
+        let tipo = if *nome == p.nome_v {
             MediaKind::Video
         } else {
             MediaKind::Audio
         };
         tipos_e.insert(Mid::from(mid.as_str()), tipo);
     }
-
-    let t = ligar(Ponta {
-        rtc: transmissor,
-        socket: s_t,
-        local: e_t,
-        perda: Perda::nova(perda, semente),
-        tipos: HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]),
-    });
     let e = ligar(Ponta {
         rtc: espectador,
         socket: s_e,
         local: e_e,
-        perda: Perda::nova(perda, semente ^ 0xE5),
+        perda: Perda::nova(p.perda, p.semente ^ 0xE5),
         tipos: tipos_e,
     });
-    let (ligados_tx, ligados) = mpsc::unbounded_channel();
-    let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
-    let e = (e.0, separar_ligado(e.1, ligados_tx));
-    Montado {
-        transmissor: t,
-        espectador: e,
-        ligacoes: 2,
-        ligados,
-    }
+    (e.0, separar_ligado(e.1, ligados))
 }
 
 // ---- o que a N2 pediu para conferir na Cloudflare real ----------------------------------
+
+/// Reescreve as extensões das linhas `a=candidate` na ordem que o parser do
+/// str0m 0.24.1 aceita (`raddr`/`rport`, `tcptype`, `generation`,
+/// `network-id`, `ufrag`, `network-cost`), e tira as que ele não conhece.
+///
+/// A Cloudflare escreve `… typ host ufrag <u> generation 0`: o RFC 8839 deixa
+/// as extensões em qualquer ordem, mas o str0m exige a dele e o fim da linha
+/// logo depois; com a ordem da Cloudflare a linha inteira deixa de ser
+/// candidato, o str0m fica sem par nenhum e o ICE nunca sai de `Checking`
+/// (achado da prova, 02/12/2026; o SFU de teste da N2 escreve na ordem do
+/// str0m, por isso não aparecia).
+fn candidatos_para_o_str0m(sdp: &str) -> String {
+    const ORDEM: [&str; 7] = [
+        "raddr",
+        "rport",
+        "tcptype",
+        "generation",
+        "network-id",
+        "ufrag",
+        "network-cost",
+    ];
+    let mut saida = String::with_capacity(sdp.len());
+    for linha in sdp.split_inclusive('\n') {
+        let corpo = linha.trim_end_matches(['\r', '\n']);
+        let fim = &linha[corpo.len()..];
+        let partes: Vec<&str> = corpo.split(' ').collect();
+        let typ = partes.iter().position(|p| *p == "typ");
+        match typ {
+            Some(t) if corpo.starts_with("a=candidate:") && partes.len() > t + 1 => {
+                let mut nova: Vec<&str> = partes[..=t + 1].to_vec();
+                let extras: Vec<(&str, &str)> = partes[t + 2..]
+                    .chunks(2)
+                    .filter_map(|par| Some((*par.first()?, *par.get(1)?)))
+                    .collect();
+                for chave in ORDEM {
+                    if let Some((k, v)) = extras.iter().find(|(k, _)| *k == chave) {
+                        nova.push(k);
+                        nova.push(v);
+                    }
+                }
+                saida.push_str(&nova.join(" "));
+                saida.push_str(fim);
+            }
+            _ => saida.push_str(linha),
+        }
+    }
+    saida
+}
 
 /// As linhas de um SDP que dizem a forma dele, sem endereços: o grupo, as
 /// mídias (com a porta: 0 é mídia parada), a direção, o ICE-lite e os codecs.
 fn forma_do_sdp(sdp: &str) -> Vec<String> {
     let mut linhas = Vec::new();
-    let mut candidatos = 0;
+    let mut candidatos = Vec::new();
     for l in sdp.lines() {
         if l.starts_with("a=candidate") {
-            candidatos += 1;
+            // `a=candidate:<f> <c> <transporte> <prioridade> <endereço> <porta> typ <tipo>`
+            let c: Vec<&str> = l.split_whitespace().collect();
+            let familia = match c.get(4).map(|e| e.parse::<IpAddr>()) {
+                Some(Ok(IpAddr::V4(_))) => "IPv4",
+                Some(Ok(IpAddr::V6(_))) => "IPv6",
+                _ => "nome",
+            };
+            candidatos.push(format!(
+                "{} {familia} {}",
+                c.get(2).unwrap_or(&"?").to_lowercase(),
+                c.get(7).unwrap_or(&"?")
+            ));
         } else if l.starts_with("a=group")
             || l.starts_with("m=")
             || l.starts_with("a=ice-lite")
@@ -1878,7 +2085,7 @@ fn forma_do_sdp(sdp: &str) -> Vec<String> {
             linhas.push(l.to_owned());
         }
     }
-    linhas.push(format!("({candidatos} candidatos)"));
+    linhas.push(format!("(candidatos: {})", candidatos.join(", ")));
     linhas
 }
 
@@ -1890,61 +2097,77 @@ async fn conferir_api(api: &Arc<sfu::Api>) {
     println!("`POST sessions/new` com um segredo errado: HTTP {estado}, corpo `{corpo}`\n");
 
     println!("## 2. Publicar e assinar (as respostas da Cloudflare)\n");
-    let agora = Instant::now();
-    let ip = ip_ate(endereco_do_sfu(api).await);
-    let (_s, e) = socket_em(ip).await;
-    let mut transmissor = configuracao().build(agora);
-    transmissor.add_local_candidate(Candidate::host(e, "udp").unwrap());
-    let mut mudanca = transmissor.sdp_api();
-    let v = mudanca.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
-    let a = mudanca.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
-    let (oferta, pendente) = mudanca.apply().unwrap();
-    let (nome_v, nome_a) = (nome_aleatorio(), nome_aleatorio());
-    let sessao_t = api.nova_sessao().await;
-    let resposta = api
-        .publicar(
-            &sessao_t,
-            &oferta.to_sdp_string(),
-            &[
-                (v.to_string(), nome_v.clone()),
-                (a.to_string(), nome_a.clone()),
-            ],
-        )
-        .await;
+    let mut montado = montar_na_nuvem(api, 0.0, 1).await;
+    let p = montado.publicado.take().expect("publicado");
     println!(
-        "A resposta à publicação:\n\n```\n{}\n```\n",
-        forma_do_sdp(&resposta).join("\n")
+        "A resposta à publicação (o str0m aceitou):\n\n```\n{}\n```\n",
+        forma_do_sdp(&p.resposta).join("\n")
     );
-    let aceita = transmissor.sdp_api().accept_answer(
-        pendente,
-        str0m::change::SdpAnswer::from_sdp_string(&resposta).unwrap(),
+    let (sessao_t, nome_v, nome_a) = (p.sessao.clone(), p.nome_v.clone(), p.nome_a.clone());
+    let de = [
+        (sessao_t.clone(), nome_v.clone()),
+        (sessao_t.clone(), nome_a.clone()),
+    ];
+    let descartavel = api.nova_sessao().await;
+    match api.tentar_assinar(&descartavel, &de).await {
+        Ok(_) => println!("Assinar antes de quem publica ligar: aceito.\n"),
+        Err(erros) => println!("Assinar antes de quem publica ligar: recusado, `{erros:?}`\n"),
+    }
+    tokio::time::timeout(Duration::from_secs(15), montado.ligados.recv())
+        .await
+        .expect("quem transmite não ligou em 15 s");
+    let painel = Arc::new(Painel::default());
+    let transmissao = tokio::spawn(transmitir(
+        montado.transmissor.0,
+        montado.transmissor.1,
+        Forma::Claro,
+        Carga {
+            delta: 4 * 1024,
+            chave: 16 * 1024,
+        },
+        Arc::clone(&painel),
+    ));
+    painel.transmitir.store(true, Ordering::Release);
+    let antes = Instant::now();
+    let (sessao_e, remotas) = assinar_com_espera(api, &de).await;
+    println!(
+        "Depois de quem publica ligar e mandar: aceito em {} ms.\n",
+        antes.elapsed().as_millis()
     );
-    println!("O str0m aceita a resposta: {}\n", aceita.is_ok());
-
-    let mut espectador = configuracao().build(agora);
-    espectador.add_local_candidate(Candidate::host(e, "udp").unwrap());
-    let sessao_e = api.nova_sessao().await;
-    let remotas = api
-        .assinar(
-            &sessao_e,
-            &[
-                (sessao_t.clone(), nome_v.clone()),
-                (sessao_t.clone(), nome_a.clone()),
-            ],
-        )
-        .await;
-    let oferta = remotas.oferta.expect("a oferta para assinar");
+    let oferta = remotas.oferta.clone().expect("a oferta para assinar");
     println!(
         "A oferta para assinar:\n\n```\n{}\n```\n",
         forma_do_sdp(&oferta).join("\n")
     );
+    let mut espectador = configuracao().build(Instant::now());
+    let (s_e, e) = socket_em(p.ip).await;
+    espectador.add_local_candidate(Candidate::host(e, "udp").unwrap());
     let resposta = espectador
         .sdp_api()
-        .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap());
+        .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap())
+        .map(|r| r.to_sdp_string());
     println!("O str0m aceita a oferta: {}\n", resposta.is_ok());
-    if let Ok(r) = resposta {
-        api.renegociar(&sessao_e, &r.to_sdp_string()).await;
+    let resposta = resposta.expect("o str0m recusou a oferta");
+    api.renegociar(&sessao_e, &resposta).await;
+    let (pedidos_e, mut avisos_e) = ligar(Ponta {
+        rtc: espectador,
+        socket: s_e,
+        local: e,
+        perda: Perda::nova(0.0, 2),
+        tipos: HashMap::new(),
+    });
+    let mut chegou = 0_u32;
+    let ate = tokio::time::Instant::now() + Duration::from_secs(15);
+    let mut ligou = false;
+    while chegou < 20 {
+        match tokio::time::timeout_at(ate, avisos_e.recv()).await {
+            Ok(Some(Aviso::Ligou)) => ligou = true,
+            Ok(Some(Aviso::Midia { .. })) => chegou += 1,
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => break,
+        }
     }
+    println!("Quem assiste ligou: {ligou}; mídias recebidas: {chegou}\n");
 
     println!("## 3. Todas as mídias de quem assiste paradas, e assinar de novo\n");
     let mids: Vec<String> = remotas.mids.iter().map(|(_, m)| m.clone()).collect();
@@ -1964,16 +2187,37 @@ async fn conferir_api(api: &Arc<sfu::Api>) {
                 "A oferta nova:\n\n```\n{}\n```\n",
                 forma_do_sdp(&oferta).join("\n")
             );
-            let aceita = espectador
-                .sdp_api()
-                .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap());
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            pedidos_e
+                .send(Pedido::AceitarOferta {
+                    oferta: candidatos_para_o_str0m(&oferta),
+                    resposta: tx,
+                })
+                .ok();
+            let aceita = rx.await.expect("a ponta de quem assiste");
             println!(
-                "O str0m aceita a oferta nova: {:?}\n",
-                aceita.err().map(|e| e.to_string())
+                "O str0m aceita a oferta nova: {}\n",
+                aceita
+                    .as_ref()
+                    .map_or_else(|e| format!("não, `{e}`"), |_| "sim".to_owned())
             );
+            if let Ok(r) = aceita {
+                api.renegociar(&sessao_e, &r).await;
+                let mut chegou = 0_u32;
+                let ate = tokio::time::Instant::now() + Duration::from_secs(10);
+                while chegou < 20 {
+                    match tokio::time::timeout_at(ate, avisos_e.recv()).await {
+                        Ok(Some(Aviso::Midia { .. })) => chegou += 1,
+                        Ok(Some(_)) => {}
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+                println!("Mídias recebidas depois de assinar de novo: {chegou}\n");
+            }
         }
         None => println!("Sem oferta nova (requiresImmediateRenegotiation falso).\n"),
     }
+    transmissao.abort();
     api.encerrar().await;
 }
 
@@ -2083,6 +2327,12 @@ fn argumentos() -> Argumentos {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
+    if std::env::var_os("RUST_LOG").is_some() {
+        tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .with_writer(std::io::stderr)
+            .init();
+    }
     let a = argumentos();
     let da_cloudflare = || {
         let app = std::env::var("SEELE_CF_SFU_APP_ID").ok()?;
