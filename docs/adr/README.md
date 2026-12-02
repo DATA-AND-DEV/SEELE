@@ -101,6 +101,7 @@ o ganho é de estética.
 | [0069](0069-o-codigo-de-um-servidor.md) | O código de um servidor, e o link curto que ele dá | **aceito** · emendado em 30/11/2026 (o convite curto `seele://CÓDIGO`) | emenda o 0006 (o link curto, sem endereço) e o 0068 (o ponto repassa a impressão para qualquer marca); sobre o 0060 e o 0063 |
 | [0070](0070-o-fec-da-voz-liga.md) | O FEC da voz liga, e quem recebe usa o pacote que já tem | **aceito** | emenda o 0010 (FEC ligado na voz, `decode_fec` no receptor nativo, sem quadro a mais no buffer); medição de 01/12/2026 |
 | [0071](0071-o-convite-que-entra-direto.md) | O convite que entra direto, de vários usos, por pessoa | **aceito** · 01/12/2026 | emenda o 0030 (o convite aprova quando quem o criou disse que pode) e o 0021 (vários usos, por pessoa, prazo opcional) |
+| [0072](0072-o-repasse-e-um-turn-minimo-proprio.md) | O repasse é um servidor TURN mínimo, próprio | proposto · 01/12/2026 | o TURN embutido da ponte de amigo: credencial por par de endereços, um para um, tetos, silêncio a estranhos; `seele-repasse` (parte P2 do plano de alcance e conta) |
 
 ## O que ainda não tem ADR
 

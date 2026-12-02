@@ -88,6 +88,11 @@ const RULES: &[(&str, &[&str])] = &[
     // os labels e a impressão) e mais nada. Se um dia precisar do `seele-core`
     // ou do `seele-server`, a regra de quem conhece quem quebrou por baixo.
     ("seele-enlace", &["seele-proto"]),
+    // O repasse (ADR 0072): o servidor TURN que o app de um amigo embute para
+    // servir de ponte. Folha, sem crate nenhum da casa: fala o TURN do RFC
+    // 8656, que é público, e não o fio do SEELE. Quem o embute é que sabe de
+    // amigos, de ligação e de teto escolhido.
+    ("seele-repasse", &[]),
     (
         "seele-core",
         &[
