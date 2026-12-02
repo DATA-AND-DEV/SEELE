@@ -1,0 +1,497 @@
+//! **A ponte de um amigo** (desenho de alcance, §3), dos dois lados.
+//!
+//! No código, «repasse de amigo»: «ponte» já é a ponte FFI/Tauri.
+//!
+//! # O lado da ponte: [`AtendenteDoRepasse`]
+//!
+//! O app de quem deixou o PC servir de ponte atende, no socket da sala pessoal
+//! dele, os pedidos do fio [`seele_proto::repasse_de_amigo`]. Para cada um:
+//!
+//! 1. abre o envelope com a semente da identidade; o que não abre, cala;
+//! 2. confere o instante (dois minutos para cada lado) e a assinatura Ed25519
+//!    de quem pede; o que não confere, cala;
+//! 3. **só atende amigo**: a chave de quem pede tem de dar o código de alguém
+//!    na lista de AMIGOS (`amigos`, dado por quem embute); quem não é, não
+//!    ouve nada, nem «agora não»;
+//! 4. confere a política ([`PoliticaDoRepasse::pode_servir`]): a opção
+//!    ligada, fora de rede medida, alcançável de fora, abaixo do teto;
+//! 5. responde «sirvo» à pergunta sem destino, ou, ao pedido com destino, sobe
+//!    o TURN embutido (o `seele-repasse`, só quando alguém pede) e emite a
+//!    credencial para **o par**: o IP de quem pediu, como a ponte o vê, e o IP
+//!    do destino, os dois com porta zero (qualquer porta daquele IP: o lado
+//!    atrás de NAT simétrico chega por uma porta que ninguém conhece antes).
+//!
+//! Nada de clique na ponte: a opção ligada é o consentimento dela.
+//!
+//! # O lado de quem liga: [`procurar`] e [`credencial_para`]
+//!
+//! Quando o direto (e a Cloudflare, se houver) não abriu, quem liga pergunta
+//! **em paralelo** a cada amigo **lembrado como ponte** (a agenda,
+//! [`crate::agenda::Agenda::amigos_que_repassam`]) se ele pode servir agora:
+//! acha a sala dele pelo código no ponto ([`crate::encontro::localizar_a_sala`],
+//! que traz e confere a chave), e manda a pergunta **direto** à sala. Entre os
+//! que dizem «sirvo», vale o de menor atraso. Depois do aceite de quem recebe,
+//! e só então, pede à escolhida a credencial para aquele destino.
+//!
+//! A credencial nunca passa pelo ponto de encontro, e a ponte não vê o IP de
+//! quem recebe antes do aceite.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
+use seele_proto::codigo::Codigo;
+use seele_proto::repasse_de_amigo as fio;
+
+pub use fio::{AgoraNao, CredencialDoRepasse, Pergunta, Resposta};
+
+/// Quanto vale a credencial que a ponte emite. O repasse não renova depois
+/// dela (ADR 0072), então ela cobre a ligação inteira.
+pub const VALIDADE_DA_CREDENCIAL: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// Quanto quem liga espera uma ponte responder, pedido repetido incluído.
+pub const PRAZO_DA_PERGUNTA: Duration = Duration::from_millis(1500);
+
+/// De quanto em quanto o pedido se repete enquanto a ponte não responde.
+const INTERVALO_DA_PERGUNTA: Duration = Duration::from_millis(400);
+
+/// Quantas pontes, no máximo, são perguntadas numa ligação.
+pub const LIMITE_DE_PONTES: usize = 8;
+
+/// O que decide se esta ponte pode servir agora. Quem embute a monta a cada
+/// pedido, com o que sabe da hora.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PoliticaDoRepasse {
+    /// A opção «Deixar meus amigos usarem este PC como ponte».
+    pub ligada: bool,
+    /// O teto do mês, em bytes (entrada e saída de cada pacote repassado).
+    pub teto_bytes: u64,
+    /// O que já passou neste mês, guardado por quem embute.
+    pub usado_no_mes: u64,
+    /// Se a rede deste PC é móvel ou medida. `None`: não se sabe, e na dúvida
+    /// não serve.
+    pub rede_medida: Option<bool>,
+    /// O IP por onde este PC é alcançável de fora (porta no roteador, IPv6
+    /// global, IP público). `None`: sem caminho.
+    pub ip_publico: Option<IpAddr>,
+}
+
+impl PoliticaDoRepasse {
+    /// Se a ponte pode servir agora, e por qual IP. A ordem dos motivos é a
+    /// da frase: primeiro o que a pessoa escolheu, depois a rede, o caminho e
+    /// o teto.
+    ///
+    /// # Errors
+    ///
+    /// O [`AgoraNao`] que impede.
+    pub fn pode_servir(&self) -> Result<IpAddr, AgoraNao> {
+        if !self.ligada {
+            return Err(AgoraNao::Desligada);
+        }
+        if self.rede_medida != Some(false) {
+            return Err(AgoraNao::RedeMedida);
+        }
+        let ip = self.ip_publico.ok_or(AgoraNao::SemCaminho)?;
+        if self.usado_no_mes >= self.teto_bytes {
+            return Err(AgoraNao::NoTeto);
+        }
+        Ok(ip)
+    }
+}
+
+type EAmigo = Arc<dyn Fn(&Codigo) -> bool + Send + Sync>;
+type Politica = Arc<dyn Fn() -> PoliticaDoRepasse + Send + Sync>;
+type Relogio = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// O repasse que está de pé, e o IP com que subiu.
+struct DePe {
+    alca: seele_repasse::Alca,
+    ip: IpAddr,
+}
+
+/// **O lado da ponte**: atende os pedidos de quem liga (ver o módulo).
+pub struct AtendenteDoRepasse {
+    semente: [u8; 32],
+    amigos: EAmigo,
+    politica: Politica,
+    relogio: Relogio,
+    portas: Option<std::ops::RangeInclusive<u16>>,
+    repasse: Mutex<Option<DePe>>,
+}
+
+impl std::fmt::Debug for AtendenteDoRepasse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AtendenteDoRepasse").finish_non_exhaustive()
+    }
+}
+
+impl AtendenteDoRepasse {
+    /// Um atendente com a semente da identidade desta máquina, a pergunta
+    /// «este código é meu amigo?» e a política da hora.
+    pub fn novo(
+        semente: [u8; 32],
+        amigos: impl Fn(&Codigo) -> bool + Send + Sync + 'static,
+        politica: impl Fn() -> PoliticaDoRepasse + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            semente,
+            amigos: Arc::new(amigos),
+            politica: Arc::new(politica),
+            relogio: Arc::new(agora_ms),
+            portas: None,
+            repasse: Mutex::new(None),
+        }
+    }
+
+    /// Troca o relógio (ms Unix). Para os testes.
+    #[must_use]
+    pub fn com_relogio(mut self, relogio: impl Fn() -> u64 + Send + Sync + 'static) -> Self {
+        self.relogio = Arc::new(relogio);
+        self
+    }
+
+    /// A faixa de portas do repasse, para quem abriu o roteador por UPnP.
+    #[must_use]
+    pub fn com_portas(mut self, portas: std::ops::RangeInclusive<u16>) -> Self {
+        self.portas = Some(portas);
+        self
+    }
+
+    /// Atende um datagrama que chegou de `origem`. `None`: não é para cá, não
+    /// confere, ou quem pede não é amigo — e então nada sai.
+    pub fn atender(&self, origem: SocketAddr, datagrama: &[u8]) -> Option<Vec<u8>> {
+        let aberto = fio::abrir_pedido(&self.semente, datagrama).ok()?;
+        let agora = (self.relogio)();
+        if agora.abs_diff(aberto.instante_ms) > fio::TOLERANCIA_DO_INSTANTE_MS {
+            tracing::debug!("repasse de amigo: pedido fora do relógio, calado");
+            return None;
+        }
+        let chave = VerifyingKey::from_bytes(&aberto.quem_pede).ok()?;
+        chave
+            .verify_strict(
+                &aberto.mensagem_assinada,
+                &Signature::from_bytes(&aberto.assinatura),
+            )
+            .ok()?;
+        let codigo = Codigo::da_chave(&aberto.quem_pede);
+        if !(self.amigos)(&codigo) {
+            tracing::info!("repasse de amigo: pedido de quem não é amigo, calado");
+            return None;
+        }
+        let resposta = self.responder(origem, aberto.pergunta);
+        tracing::info!(?resposta, "repasse de amigo: respondido a um amigo");
+        fio::selar_resposta(&aberto.volta, rand::random(), &resposta)
+            .ok()
+            .map(|selada| selada.to_vec())
+    }
+
+    fn responder(&self, origem: SocketAddr, pergunta: Pergunta) -> Resposta {
+        let politica = (self.politica)();
+        let ip = match politica.pode_servir() {
+            Ok(ip) => ip,
+            Err(motivo) => {
+                self.parar_se_nao_serve();
+                return Resposta::AgoraNao(motivo);
+            }
+        };
+        let Pergunta::CredencialPara(destino) = pergunta else {
+            return Resposta::Sirvo;
+        };
+        let destino = destino.to_canonical();
+        let de_quem = origem.ip().to_canonical();
+        if destino.is_ipv4() != ip.is_ipv4() || de_quem.is_ipv4() != ip.is_ipv4() {
+            // O repasse não cruza famílias (ADR 0072).
+            return Resposta::AgoraNao(AgoraNao::SemCaminho);
+        }
+        let mut repasse = self.repasse.lock().unwrap_or_else(PoisonError::into_inner);
+        if repasse.as_ref().is_some_and(|de_pe| de_pe.ip != ip) {
+            // O IP de fora mudou: o repasse sobe de novo com o novo.
+            *repasse = None;
+        }
+        if repasse.is_none() {
+            match self.subir(ip, &politica) {
+                Ok(alca) => *repasse = Some(DePe { alca, ip }),
+                Err(erro) => {
+                    tracing::warn!(%erro, "repasse de amigo: o TURN embutido não subiu");
+                    return Resposta::AgoraNao(AgoraNao::Ocupada);
+                }
+            }
+        }
+        let Some(de_pe) = repasse.as_ref() else {
+            return Resposta::AgoraNao(AgoraNao::Ocupada);
+        };
+        let (usuario, senha) = de_pe.alca.emitir(
+            [SocketAddr::new(de_quem, 0), SocketAddr::new(destino, 0)],
+            VALIDADE_DA_CREDENCIAL,
+        );
+        Resposta::Credencial(CredencialDoRepasse {
+            endereco: SocketAddr::new(ip, de_pe.alca.endereco().port()),
+            usuario,
+            senha,
+            validade_s: u32::try_from(VALIDADE_DA_CREDENCIAL.as_secs()).unwrap_or(u32::MAX),
+        })
+    }
+
+    fn subir(
+        &self,
+        ip: IpAddr,
+        politica: &PoliticaDoRepasse,
+    ) -> std::io::Result<seele_repasse::Alca> {
+        let todos = if ip.is_ipv4() {
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        } else {
+            IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+        };
+        let mut config = seele_repasse::Config::nova(SocketAddr::new(todos, 0));
+        config.ip_anunciado = Some(ip);
+        config.portas.clone_from(&self.portas);
+        config.teto_mes = politica.teto_bytes;
+        config.usado_no_mes = politica.usado_no_mes;
+        seele_repasse::Repasse::subir(config)
+    }
+
+    /// Desce o repasse quando a política diz que não serve mais e nenhuma
+    /// ligação passa por ele: a opção desligada não deixa porta aberta.
+    fn parar_se_nao_serve(&self) {
+        let mut repasse = self.repasse.lock().unwrap_or_else(PoisonError::into_inner);
+        if repasse
+            .as_ref()
+            .is_some_and(|de_pe| de_pe.alca.uso().alocacoes == 0)
+        {
+            *repasse = None;
+        }
+    }
+
+    /// O que passou pelo repasse no mês (contado a partir do
+    /// [`PoliticaDoRepasse::usado_no_mes`] da subida), se ele está de pé.
+    /// Guardar e virar o mês é de quem embute.
+    pub fn usado_no_mes(&self) -> Option<u64> {
+        self.repasse
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|de_pe| de_pe.alca.uso().usado_no_mes)
+    }
+
+    /// Desce o repasse, se estava de pé, e devolve o que passou no mês.
+    pub fn encerrar(&self) -> Option<u64> {
+        self.repasse
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .map(|de_pe| de_pe.alca.encerrar().usado_no_mes)
+    }
+}
+
+/// Um amigo lembrado como ponte, como quem liga o conhece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmigoQueRepassa {
+    /// O código dele.
+    pub codigo: Codigo,
+    /// Como quem liga o chama (o nome da agenda, ou o apelido visto).
+    pub nome: String,
+}
+
+/// Uma ponte que disse «sirvo».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Oferta {
+    /// Quem é.
+    pub amigo: AmigoQueRepassa,
+    /// Onde a sala dele atende.
+    pub sala: SocketAddr,
+    /// A chave dele, conferida contra o código.
+    pub chave: [u8; 32],
+    /// Quanto a resposta levou (o pedido que a teve, não o primeiro enviado).
+    pub atraso: Duration,
+}
+
+/// Por que uma pergunta a uma ponte não deu resposta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum FalhaDaPergunta {
+    /// Nada voltou no prazo (não é amigo dela, está fora, ou o caminho não
+    /// abre).
+    #[error("a ponte não respondeu")]
+    Calada,
+    /// A chave da ponte não serve para selar.
+    #[error("a chave da ponte não serve")]
+    Chave,
+    /// O socket não abriu.
+    #[error("o socket não abriu")]
+    Rede,
+}
+
+/// Pergunta uma vez (com repetições) a uma ponte, de um socket novo, e espera
+/// a resposta que abre com a volta deste pedido. Devolve a resposta e quanto
+/// ela levou.
+///
+/// # Errors
+///
+/// [`FalhaDaPergunta`].
+pub async fn perguntar(
+    sala: SocketAddr,
+    chave_da_ponte: &[u8; 32],
+    minha: &SigningKey,
+    pergunta: Pergunta,
+    prazo: Duration,
+) -> Result<(Resposta, Duration), FalhaDaPergunta> {
+    let todos = if sala.is_ipv4() {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+    };
+    let socket = tokio::net::UdpSocket::bind(SocketAddr::new(todos, 0))
+        .await
+        .map_err(|_| FalhaDaPergunta::Rede)?;
+    let publica = minha.verifying_key().to_bytes();
+    let (pedido, volta) = fio::selar_pedido(
+        chave_da_ponte,
+        rand::random(),
+        &publica,
+        pergunta,
+        agora_ms(),
+        |mensagem| minha.sign(mensagem).to_bytes(),
+    )
+    .map_err(|_| FalhaDaPergunta::Chave)?;
+
+    let comecou = tokio::time::Instant::now();
+    let ate = comecou + prazo;
+    let mut enviado_em = comecou;
+    let mut proximo = comecou;
+    let mut buffer = [0_u8; fio::TAMANHO_DO_PEDIDO];
+    loop {
+        if tokio::time::Instant::now() >= proximo {
+            enviado_em = tokio::time::Instant::now();
+            let _ = socket.send_to(&pedido, sala).await;
+            proximo = enviado_em + INTERVALO_DA_PERGUNTA;
+        }
+        let espera = proximo.min(ate);
+        if let Ok(Ok((tamanho, de))) =
+            tokio::time::timeout_at(espera, socket.recv_from(&mut buffer)).await
+        {
+            let da_ponte = de.ip().to_canonical() == sala.ip().to_canonical();
+            if da_ponte {
+                if let Ok(resposta) =
+                    fio::abrir_resposta(&volta, buffer.get(..tamanho).unwrap_or_default())
+                {
+                    return Ok((resposta, enviado_em.elapsed()));
+                }
+            }
+        }
+        if tokio::time::Instant::now() >= ate {
+            return Err(FalhaDaPergunta::Calada);
+        }
+    }
+}
+
+/// **A descoberta, «perguntar na hora»**: acha a sala de cada amigo lembrado
+/// como ponte pelo código no ponto, pergunta a todas em paralelo se podem
+/// servir agora, e devolve as que disseram «sirvo», da de menor atraso para a
+/// de maior. Até [`LIMITE_DE_PONTES`] amigos, na ordem dada.
+pub async fn procurar(
+    ponto: &str,
+    amigos: Vec<AmigoQueRepassa>,
+    minha: &SigningKey,
+    prazo: Duration,
+) -> Vec<Oferta> {
+    let mut perguntas = tokio::task::JoinSet::new();
+    for amigo in amigos.into_iter().take(LIMITE_DE_PONTES) {
+        let minha = minha.clone();
+        let ponto = ponto.to_owned();
+        perguntas.spawn(async move { perguntar_a_um(&ponto, amigo, &minha, prazo).await });
+    }
+    let mut ofertas = Vec::new();
+    while let Some(resultado) = perguntas.join_next().await {
+        if let Ok(Some(oferta)) = resultado {
+            ofertas.push(oferta);
+        }
+    }
+    ofertas.sort_by_key(|oferta| oferta.atraso);
+    ofertas
+}
+
+async fn perguntar_a_um(
+    ponto: &str,
+    amigo: AmigoQueRepassa,
+    minha: &SigningKey,
+    prazo: Duration,
+) -> Option<Oferta> {
+    let Some((sala, chave)) =
+        crate::encontro::localizar_a_sala(ponto, &amigo.codigo, crate::encontro::PRAZO_DO_QUARTO)
+            .await
+    else {
+        tracing::info!("repasse de amigo: a sala de um amigo não foi achada com a chave");
+        return None;
+    };
+    match perguntar(sala, &chave, minha, Pergunta::PodeServir, prazo).await {
+        Ok((Resposta::Sirvo, atraso)) => Some(Oferta {
+            amigo,
+            sala,
+            chave,
+            atraso,
+        }),
+        Ok((outra, _)) => {
+            tracing::info!(?outra, "repasse de amigo: um amigo não pode servir agora");
+            None
+        }
+        Err(falha) => {
+            tracing::info!(%falha, "repasse de amigo: um amigo não respondeu");
+            None
+        }
+    }
+}
+
+/// Por que a credencial não veio.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FalhaDaCredencial {
+    /// A ponte disse «agora não».
+    #[error("a ponte não pode servir agora")]
+    AgoraNao(AgoraNao),
+    /// A ponte não respondeu, ou respondeu outra coisa.
+    #[error("a ponte não deu a credencial")]
+    Pergunta(#[from] FalhaDaPergunta),
+}
+
+/// Pede à ponte escolhida a credencial para o destino, **depois do aceite**,
+/// e a devolve como um relay do enlace (`OrigemDoRelay::Repasse` com o nome
+/// do amigo).
+///
+/// # Errors
+///
+/// [`FalhaDaCredencial`].
+pub async fn credencial_para(
+    oferta: &Oferta,
+    destino: IpAddr,
+    minha: &SigningKey,
+    prazo: Duration,
+) -> Result<seele_enlace::Relay, FalhaDaCredencial> {
+    let (resposta, _) = perguntar(
+        oferta.sala,
+        &oferta.chave,
+        minha,
+        Pergunta::CredencialPara(destino),
+        prazo,
+    )
+    .await?;
+    match resposta {
+        Resposta::Credencial(credencial) => Ok(seele_enlace::Relay {
+            endereco: credencial.endereco,
+            usuario: credencial.usuario,
+            senha: credencial.senha,
+            origem: seele_enlace::OrigemDoRelay::Repasse {
+                nome: oferta.amigo.nome.clone(),
+            },
+        }),
+        Resposta::AgoraNao(motivo) => Err(FalhaDaCredencial::AgoraNao(motivo)),
+        Resposta::Sirvo => Err(FalhaDaCredencial::Pergunta(FalhaDaPergunta::Calada)),
+    }
+}
+
+fn agora_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+#[cfg(test)]
+mod testes;

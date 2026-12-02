@@ -5759,6 +5759,7 @@ dependencies = [
  "seele-audio",
  "seele-enlace",
  "seele-proto",
+ "seele-repasse",
  "seele-sessao",
  "seele-video",
  "serde",

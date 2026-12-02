@@ -101,6 +101,9 @@ const RULES: &[(&str, &[&str])] = &[
             "seele-audio",
             "seele-video",
             "seele-enlace",
+            // A ponte de um amigo sobe o TURN embutido (desenho de alcance,
+            // §3). O `seele-repasse` é folha: não vê nada da casa.
+            "seele-repasse",
         ],
     ),
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo
