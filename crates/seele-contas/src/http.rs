@@ -1,0 +1,173 @@
+//! O HTTP/1.1: aceita, lê o pedido com teto de tamanho e entrega às rotas, que
+//! rodam fora do executor (o Argon2id e o SQLite bloqueiam).
+
+use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use http_body_util::{BodyExt as _, Full, Limited};
+use hyper::body::{Bytes, Incoming};
+use hyper::header::{HeaderValue, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use tokio::net::TcpListener;
+
+use crate::rotas;
+use crate::Servico;
+
+/// O teto do corpo de um pedido comum.
+const CORPO_COMUM: usize = 64 * 1024;
+/// O teto do corpo de `POST /v1/listas`.
+pub(crate) const CORPO_DAS_LISTAS: usize = 4 * 1024 * 1024;
+
+/// Um pedido já lido.
+#[derive(Debug)]
+pub(crate) struct Pedido {
+    pub(crate) metodo: String,
+    pub(crate) caminho: String,
+    pub(crate) consulta: Option<String>,
+    pub(crate) sessao: Option<String>,
+    pub(crate) ip: IpAddr,
+    pub(crate) corpo: Vec<u8>,
+}
+
+/// Uma resposta.
+#[derive(Debug)]
+pub(crate) struct Resposta {
+    pub(crate) status: u16,
+    pub(crate) tipo: &'static str,
+    pub(crate) corpo: Vec<u8>,
+}
+
+impl Resposta {
+    pub(crate) fn json(status: u16, valor: &serde_json::Value) -> Self {
+        Resposta {
+            status,
+            tipo: "application/json; charset=utf-8",
+            corpo: serde_json::to_vec(valor).unwrap_or_default(),
+        }
+    }
+
+    pub(crate) fn erro(status: u16, codigo: &str) -> Self {
+        Self::json(status, &serde_json::json!({ "erro": codigo }))
+    }
+
+    pub(crate) fn html(status: u16, html: String) -> Self {
+        Resposta {
+            status,
+            tipo: "text/html; charset=utf-8",
+            corpo: html.into_bytes(),
+        }
+    }
+}
+
+/// Atende conexões em `ouvinte` até o fim do processo.
+pub async fn servir(ouvinte: TcpListener, servico: Arc<Servico>) {
+    loop {
+        let (conexao, par) = match ouvinte.accept().await {
+            Ok(aceita) => aceita,
+            Err(erro) => {
+                // Falta de descritores e afins: espera um pouco em vez de girar.
+                eprintln!("aceitar: {erro}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let servico = servico.clone();
+        tokio::spawn(async move {
+            let atendimento = service_fn(move |pedido| {
+                let servico = servico.clone();
+                async move { Ok::<_, Infallible>(tratar(servico, par, pedido).await) }
+            });
+            let _ = http1::Builder::new()
+                .timer(TokioTimer::new())
+                .header_read_timeout(Duration::from_secs(10))
+                .serve_connection(TokioIo::new(conexao), atendimento)
+                .await;
+        });
+    }
+}
+
+async fn tratar(
+    servico: Arc<Servico>,
+    par: SocketAddr,
+    pedido: hyper::Request<Incoming>,
+) -> hyper::Response<Full<Bytes>> {
+    let resposta = ler_e_atender(servico, par, pedido).await;
+    let mut saida = hyper::Response::new(Full::new(Bytes::from(resposta.corpo)));
+    *saida.status_mut() =
+        hyper::StatusCode::from_u16(resposta.status).unwrap_or(hyper::StatusCode::OK);
+    let cabecalhos = saida.headers_mut();
+    cabecalhos.insert(CONTENT_TYPE, HeaderValue::from_static(resposta.tipo));
+    cabecalhos.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    cabecalhos.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    saida
+}
+
+async fn ler_e_atender(
+    servico: Arc<Servico>,
+    par: SocketAddr,
+    pedido: hyper::Request<Incoming>,
+) -> Resposta {
+    let ip = ip_de_quem_pede(&servico, par, &pedido);
+    let (partes, corpo) = pedido.into_parts();
+    let caminho = partes.uri.path().to_owned();
+    let teto = if caminho == "/v1/listas" {
+        CORPO_DAS_LISTAS
+    } else {
+        CORPO_COMUM
+    };
+    let corpo = match Limited::new(corpo, teto).collect().await {
+        Ok(corpo) => corpo.to_bytes().to_vec(),
+        Err(_) => return Resposta::erro(413, "grande_demais"),
+    };
+    let sessao = partes
+        .headers
+        .get(AUTHORIZATION)
+        .and_then(|valor| valor.to_str().ok())
+        .and_then(|valor| valor.strip_prefix("Bearer "))
+        .map(|valor| valor.trim().to_owned());
+    let pedido = Pedido {
+        metodo: partes.method.as_str().to_owned(),
+        caminho,
+        consulta: partes.uri.query().map(str::to_owned),
+        sessao,
+        ip,
+        corpo,
+    };
+    match tokio::task::spawn_blocking(move || rotas::atender(&servico, &pedido)).await {
+        Ok(resposta) => resposta,
+        Err(erro) => {
+            eprintln!("rota: {erro}");
+            Resposta::erro(500, "interno")
+        }
+    }
+}
+
+/// O IP de quem pede: o do par, ou, atrás do proxy local em que confiamos, o
+/// último endereço do `X-Forwarded-For` (o que o proxy viu; os anteriores quem
+/// pede pode inventar).
+fn ip_de_quem_pede(
+    servico: &Servico,
+    par: SocketAddr,
+    pedido: &hyper::Request<Incoming>,
+) -> IpAddr {
+    let ip = par.ip();
+    if !(servico.config.confiar_proxy && ip.is_loopback()) {
+        return ip;
+    }
+    pedido
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|valor| valor.to_str().ok())
+        .flat_map(|valor| valor.split(','))
+        .filter_map(|parte| parte.trim().parse::<IpAddr>().ok())
+        .last()
+        .unwrap_or(ip)
+}
