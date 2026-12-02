@@ -1,6 +1,7 @@
 # 0021 — Quem entra num Dogma: convite de uso único, senha como alternativa
 
-Status: aceito
+Status: aceito · o convite de uso único virou de vários usos, contados por
+pessoa e com prazo opcional, pelo [0071](0071-o-convite-que-entra-direto.md)
 
 > **Vocabulário.** Esta página é anterior ao [ADR
 > 0035](0035-o-codigo-deixa-de-falar-evangelion.md) e diz `Dogma` onde o

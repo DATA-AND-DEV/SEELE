@@ -52,7 +52,7 @@ o ganho é de estética.
 | [0018](0018-seele-ffi-sem-uniffi-por-enquanto.md) | `seele-ffi` com a forma que o `uniffi` exige, sem a dependência | aceito · emendado pelo `0057`: o `uniffi` não entra em M6 | `01` — ponte para o app |
 | [0019](0019-frontend-sem-framework-e-sem-npm.md) | Frontend do desktop sem framework e sem npm | aceito · emendado no navegador pelo `0057` | `05` — frontend desktop |
 | [0020](0020-o-que-o-tauri-traz-junto.md) | O que o Tauri traz junto, e por que aceitamos | aceito | `01` — dependências do app |
-| [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito | `08` — admissão |
+| [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito · o convite de vários usos, por pessoa, emendado pelo `0071` | `08` — admissão |
 | [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026) | `01` — alcance fora da rede local |
 | [0023](0023-idioma-dentro-do-seele-core.md) | Idioma dentro do `seele-core` | aceito | `10` — idioma |
 | [0024](0024-faixas-de-sincronia-em-tres-e-a-media-no-core.md) | Faixas do sinal em três, e a média da sala no core | aceito | `03` — sincronia |
@@ -61,7 +61,7 @@ o ganho é de estética.
 | [0027](0027-anexos-com-teto-e-o-mais-velho-sai.md) | Anexos com teto total, e o mais velho sai | aceito | `02` — política de anexos (D14) |
 | [0028](0028-a-reserva-do-anel-de-reproducao.md) | A reserva do anel de reprodução, e o que ela custa de latência | aceito | — (pendência 2, e revisão do `0009`) |
 | [0029](0029-mods-declaram-valores-e-o-produto-mede.md) | MODs: declaram valores, e o produto mede antes de aplicar | **substituído pelo `0045`** · nada construído | — (pedido do dono; desfaz metade do não-objetivo de `00`) |
-| [0030](0030-quem-bate-a-porta.md) | Quem bate à porta: TOFU aplicado a gente, e a portaria de quem hospeda | **aceito** · construído 18/08 | — (pedido do dono; estende o `0021`) |
+| [0030](0030-quem-bate-a-porta.md) | Quem bate à porta: TOFU aplicado a gente, e a portaria de quem hospeda | **aceito** · construído 18/08 · «um convite não aprova» emendado pelo `0071` | — (pedido do dono; estende o `0021`) |
 | [0031](0031-varios-dogmas-ao-mesmo-tempo.md) | Vários servidores ao mesmo tempo: a sessão é do servidor, o microfone é da máquina | **proposto** · nada construído | — (pedido do dono; o `+` da trilha) |
 | [0032](0032-personalizacao-de-um-dogma.md) | Personalização de um servidor: nome, cor e ícone | **aceito** · nome e ícone construídos; a cor foi absorvida pelo `0045` | — (pedido do dono; reusa a resolução do `0029`) |
 | [0033](0033-o-vocabulario-sai-da-interface-a-estetica-fica.md) | O vocabulário de Evangelion sai da interface; a estética fica | aceito | `07` — o vocabulário na tela |
@@ -99,6 +99,7 @@ o ganho é de estética.
 | [0067](0067-o-video-vai-por-rtp-na-1-0.md) | Na 1.0 o vídeo da tela e da câmera vai por RTP, e a sala passa a carregar quadros | **aceito** | substitui o 0066 na parte do canal (medidas de 10/11/2026) |
 | [0068](0068-a-conversa-pessoal-e-a-sala-pessoal.md) | A conversa pessoal é a sala pessoal; a direta sai do app e fica na página, a dois | **aceito** · o repasse da impressão «só para sala» emendado pelo `0069` | emenda o 0060 (a página liga pelo código); sobre o 0059 e o 0063 (decisão de 12/11/2026) |
 | [0069](0069-o-codigo-de-um-servidor.md) | O código de um servidor, e o link curto que ele dá | **aceito** · emendado em 30/11/2026 (o convite curto `seele://CÓDIGO`) | emenda o 0006 (o link curto, sem endereço) e o 0068 (o ponto repassa a impressão para qualquer marca); sobre o 0060 e o 0063 |
+| [0071](0071-o-convite-que-entra-direto.md) | O convite que entra direto, de vários usos, por pessoa | **aceito** · 01/12/2026 | emenda o 0030 (o convite aprova quando quem o criou disse que pode) e o 0021 (vários usos, por pessoa, prazo opcional) |
 
 ## O que ainda não tem ADR
 
