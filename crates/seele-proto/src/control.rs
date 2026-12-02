@@ -2232,6 +2232,47 @@ pub enum ClientMessage {
         /// O nome do amigo que repassa.
         ponte: String,
     },
+
+    /// **Este membro pode receber e mandar a voz e a tela pela nuvem**
+    /// (protocolo 15, desenho «tela pela nuvem»): ele sabe abrir a segunda
+    /// conexão, com o SFU da Cloudflare, e cifrar cada quadro com a chave do
+    /// grupo.
+    ///
+    /// Sai uma vez, depois da entrada. A página sem `RTCRtpScriptTransform`
+    /// **não** manda, e quem hospeda segue com ela pelo caminho de hoje. Só
+    /// quem mandou recebe [`ServerMessage::NuvemLigada`].
+    NuvemPossivel,
+    /// **Abra a minha sessão na nuvem**: a oferta da segunda conexão. Quem
+    /// hospeda a leva à API da Cloudflare (`sessions/new`) e devolve a
+    /// resposta em [`ServerMessage::NuvemAberta`].
+    NuvemAbrir {
+        /// A oferta SDP, até [`crate::nuvem::MAX_SDP_LEN`] bytes.
+        oferta: String,
+    },
+    /// **Publique estas faixas** da minha sessão (a voz, a tela, a câmera, o
+    /// som da tela). Quem hospeda as publica (`tracks/new`, `location:
+    /// "local"`) com nomes aleatórios e devolve a resposta em
+    /// [`ServerMessage::NuvemPublicada`].
+    NuvemPublicar {
+        /// A oferta SDP com as faixas novas.
+        oferta: String,
+        /// O que cada `mid` da oferta leva, até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        faixas: Vec<crate::nuvem::FaixaPublicada>,
+    },
+    /// A resposta a um [`ServerMessage::NuvemAssinar`]: quem hospeda a leva à
+    /// API (`renegotiate`).
+    NuvemResposta {
+        /// A resposta SDP.
+        resposta: String,
+    },
+    /// **Quanto recebi da nuvem**, em bytes, desde o último relato (a cada
+    /// 30 s): a metade do teto que quem hospeda não vê. Ele soma o maior entre
+    /// o que estima e o que os membros relatam.
+    NuvemRecebido {
+        /// Os bytes recebidos do SFU desde o último relato.
+        bytes: u64,
+    },
 }
 
 /// Server to client.
@@ -3266,6 +3307,58 @@ pub enum ServerMessage {
         /// a marca.
         ponte: Option<String>,
     },
+
+    /// A resposta da Cloudflare ao [`ClientMessage::NuvemAbrir`] (protocolo
+    /// 15): a sessão deste membro na nuvem está aberta.
+    NuvemAberta {
+        /// A resposta SDP.
+        resposta: String,
+    },
+    /// A resposta da Cloudflare ao [`ClientMessage::NuvemPublicar`]: as faixas
+    /// estão publicadas.
+    NuvemPublicada {
+        /// A resposta SDP.
+        resposta: String,
+    },
+    /// **Assine estas faixas**: quem hospeda pediu à Cloudflare as faixas de
+    /// outras pessoas para a sessão deste membro (`tracks/new`, `location:
+    /// "remote"`), e esta é a oferta da renegociação. A resposta volta em
+    /// [`ClientMessage::NuvemResposta`].
+    NuvemAssinar {
+        /// A oferta SDP da renegociação.
+        oferta: String,
+        /// De quem é e o que leva cada `mid` novo, até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`]: é o que diz a quem
+        /// recebe que remetente decifrar e para onde mandar.
+        faixas: Vec<crate::nuvem::FaixaAssinada>,
+    },
+    /// Estas faixas da sessão deste membro foram fechadas na nuvem: a pessoa
+    /// parou de transmitir, saiu do canal, foi silenciada por cargo ou
+    /// expulsa.
+    NuvemFechou {
+        /// Os `mid`s fechados, até [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        mids: Vec<String>,
+    },
+    /// **A chave do grupo de uma época** (protocolo 15). Vai pelo canal de
+    /// controle, que é DTLS com quem hospeda, ao entrar e a cada troca: quando
+    /// alguém sai ou é expulso, e a cada hora. Quem entra recebe a atual e
+    /// nunca as antigas. Ver [`crate::cifra_de_midia`].
+    ChaveDoGrupo {
+        /// A época.
+        epoca: u32,
+        /// A chave AES-256. O `Debug` a esconde.
+        chave: crate::cifra_de_midia::BytesDaChave,
+    },
+    /// **A voz e a tela deste servidor saem pela nuvem**: abra a segunda
+    /// conexão ([`ClientMessage::NuvemAbrir`]). Só para quem mandou
+    /// [`ClientMessage::NuvemPossivel`].
+    NuvemLigada,
+    /// **A nuvem saiu**: a voz e a tela voltam ao caminho de hoje, por quem
+    /// hospeda. Feche a segunda conexão.
+    NuvemDesligada {
+        /// Por quê.
+        motivo: crate::nuvem::MotivoDaNuvem,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3396,11 +3489,11 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 63;
+    const CONHECIDAS: u32 = 68;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 70;
+    const CONHECIDAS: u32 = 77;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -4024,6 +4117,13 @@ impl Validate for ClientMessage {
             // aplica sem derrubar a sessão. Ver a variante.
             | Self::RelatoDeRecepcao(_) => Ok(()),
             Self::EntroPelaPonte { ponte } => check_nome_da_ponte(ponte),
+            Self::NuvemPossivel | Self::NuvemRecebido { .. } => Ok(()),
+            Self::NuvemAbrir { oferta } => crate::nuvem::check_sdp(oferta),
+            Self::NuvemResposta { resposta } => crate::nuvem::check_sdp(resposta),
+            Self::NuvemPublicar { oferta, faixas } => {
+                crate::nuvem::check_sdp(oferta)?;
+                crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
+            }
         }
     }
 }
@@ -4354,6 +4454,30 @@ impl Validate for ServerMessage {
             }
             Self::TelaPorMidia { .. } | Self::FimDaTelaPorMidia { .. } => Ok(()),
             Self::PelaPonte { ponte, .. } => ponte.as_deref().map_or(Ok(()), check_nome_da_ponte),
+            Self::NuvemAberta { resposta } | Self::NuvemPublicada { resposta } => {
+                crate::nuvem::check_sdp(resposta)
+            }
+            Self::NuvemAssinar { oferta, faixas } => {
+                crate::nuvem::check_sdp(oferta)?;
+                crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
+            }
+            Self::NuvemFechou { mids } => {
+                crate::nuvem::check_faixas(mids.iter().map(String::as_str), mids.len()).map_err(
+                    |e| match e {
+                        ControlError::FieldTooLong {
+                            field: "faixas",
+                            len,
+                            limit,
+                        } => ControlError::FieldTooLong {
+                            field: "mids",
+                            len,
+                            limit,
+                        },
+                        outro => outro,
+                    },
+                )
+            }
+            Self::ChaveDoGrupo { .. } | Self::NuvemLigada | Self::NuvemDesligada { .. } => Ok(()),
         }
     }
 }
@@ -6078,14 +6202,14 @@ mod o_vocabulario_e_a_versao {
         // quando alguém acrescenta, e é a que faltava.
         assert_eq!(
             ultima_variante::<ClientMessage>(),
-            62,
+            67,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
             ultima_variante::<ServerMessage>(),
-            69,
+            76,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6225,9 +6349,16 @@ mod o_vocabulario_e_a_versao {
         // servidor, que foi de 69 para 70. Um par 13 não recebe a marca nem a
         // recusa nova (`vocabulario::desde`), e um cliente 14 só declara a um
         // servidor que carimbou o desafio com 14 (`desde_do_cliente`).
+        //
+        // **15 em 02/12/2026: a voz e a tela pela nuvem de quem hospeda**
+        // (desenho «tela pela nuvem», plano N3). Cinco no fim da lista do
+        // cliente, que foi de 63 para 68, e sete no fim da do servidor, que
+        // foi de 70 para 77. Nenhuma sai para um par 14 (`vocabulario::desde`),
+        // e um cliente 15 não manda nenhuma a um servidor 14
+        // (`desde_do_cliente`).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            14,
+            15,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -6863,14 +6994,34 @@ mod mesa_de_texto {
                     "TelaPorMidia",
                     "RelatoDeRecepcao",
                     // O 14 (a ponte no servidor, ADR 0074), depois.
-                    "EntroPelaPonte"
+                    "EntroPelaPonte",
+                    // O 15 (a voz e a tela pela nuvem), depois.
+                    "NuvemPossivel",
+                    "NuvemAbrir",
+                    "NuvemPublicar",
+                    "NuvemResposta",
+                    "NuvemRecebido"
                 ][..]
             )
         );
         let do_servidor = crate::vocabulario::variantes::<ServerMessage>().unwrap();
         assert_eq!(
             do_servidor.get(66..),
-            Some(&["Banidos", "TelaPorMidia", "FimDaTelaPorMidia", "PelaPonte"][..])
+            Some(
+                &[
+                    "Banidos",
+                    "TelaPorMidia",
+                    "FimDaTelaPorMidia",
+                    "PelaPonte",
+                    "NuvemAberta",
+                    "NuvemPublicada",
+                    "NuvemAssinar",
+                    "NuvemFechou",
+                    "ChaveDoGrupo",
+                    "NuvemLigada",
+                    "NuvemDesligada"
+                ][..]
+            )
         );
     }
 
@@ -7740,8 +7891,7 @@ mod a_ponte_no_servidor {
     use crate::vocabulario::{desde, desde_a_razao, desde_do_cliente};
 
     #[test]
-    fn as_tres_sao_do_14_e_o_14_e_o_desta_build() {
-        assert_eq!(PROTOCOL_VERSION, 14);
+    fn as_tres_sao_do_14() {
         assert_eq!(
             desde_do_cliente(&ClientMessage::EntroPelaPonte {
                 ponte: "Maria".into()
@@ -7830,6 +7980,8 @@ mod a_ponte_no_servidor {
         );
     }
 
+    /// Nasceram no fim das listas, nos ordinais 62 e 69, e ficam lá: o 15
+    /// acrescentou depois deles.
     #[test]
     fn estao_no_fim_das_listas() {
         assert_eq!(
@@ -7839,7 +7991,7 @@ mod a_ponte_no_servidor {
                 })
                 .unwrap()
             ),
-            Some(ClientMessage::CONHECIDAS - 1)
+            Some(62)
         );
         assert_eq!(
             ordinal_do_quadro(
@@ -7849,7 +8001,299 @@ mod a_ponte_no_servidor {
                 })
                 .unwrap()
             ),
-            Some(ServerMessage::CONHECIDAS - 1)
+            Some(69)
+        );
+    }
+}
+
+#[cfg(test)]
+mod a_nuvem {
+    //! **O protocolo 15: a voz e a tela pela nuvem de quem hospeda** (desenho
+    //! de 02/12/2026, plano N3).
+    //!
+    //! Doze variantes novas, todas no fim das listas, e nenhuma sai para um par
+    //! 14: só os tipos, o vocabulário e os exemplares. Quem as usa é a onda 2.
+    use super::*;
+    use crate::nuvem::{
+        FaixaAssinada, FaixaPublicada, MotivoDaNuvem, TipoDeFaixa, MAX_FAIXAS_POR_MENSAGEM,
+        MAX_MID_LEN, MAX_SDP_LEN,
+    };
+    use crate::vocabulario::{desde, desde_do_cliente};
+
+    fn sdp(len: usize) -> String {
+        "v".repeat(len)
+    }
+
+    fn mid(n: usize) -> String {
+        format!("{n:0>width$}", width = MAX_MID_LEN)
+    }
+
+    fn do_cliente() -> Vec<ClientMessage> {
+        vec![
+            ClientMessage::NuvemPossivel,
+            ClientMessage::NuvemAbrir {
+                oferta: "v=0 oferta".into(),
+            },
+            ClientMessage::NuvemPublicar {
+                oferta: "v=0 publica".into(),
+                faixas: vec![
+                    FaixaPublicada {
+                        mid: "0".into(),
+                        tipo: TipoDeFaixa::Voz,
+                    },
+                    FaixaPublicada {
+                        mid: "1".into(),
+                        tipo: TipoDeFaixa::Tela,
+                    },
+                    FaixaPublicada {
+                        mid: "2".into(),
+                        tipo: TipoDeFaixa::SomDaTela,
+                    },
+                ],
+            },
+            ClientMessage::NuvemResposta {
+                resposta: "v=0 resposta".into(),
+            },
+            ClientMessage::NuvemRecebido { bytes: 123_456_789 },
+        ]
+    }
+
+    fn do_servidor() -> Vec<ServerMessage> {
+        vec![
+            ServerMessage::NuvemAberta {
+                resposta: "v=0 aberta".into(),
+            },
+            ServerMessage::NuvemPublicada {
+                resposta: "v=0 publicada".into(),
+            },
+            ServerMessage::NuvemAssinar {
+                oferta: "v=0 assine".into(),
+                faixas: vec![
+                    FaixaAssinada {
+                        mid: "3".into(),
+                        pessoa: PersonId(7),
+                        tipo: TipoDeFaixa::Voz,
+                    },
+                    FaixaAssinada {
+                        mid: "4".into(),
+                        pessoa: PersonId(8),
+                        tipo: TipoDeFaixa::Camera,
+                    },
+                ],
+            },
+            ServerMessage::NuvemFechou {
+                mids: vec!["3".into(), "4".into()],
+            },
+            ServerMessage::ChaveDoGrupo {
+                epoca: 3,
+                chave: crate::cifra_de_midia::BytesDaChave([0x42; 32]),
+            },
+            ServerMessage::NuvemLigada,
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Cota,
+            },
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Falha,
+            },
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Desligada,
+            },
+        ]
+    }
+
+    #[test]
+    fn todas_sao_do_15_e_o_15_e_o_desta_build() {
+        assert_eq!(PROTOCOL_VERSION, 15);
+        for m in do_cliente() {
+            assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
+        }
+        for m in do_servidor() {
+            assert_eq!(desde(&m), 15, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn cada_uma_vai_e_volta() {
+        for m in do_cliente() {
+            assert_eq!(decode::<ClientMessage>(&encode(&m).unwrap()).unwrap(), m);
+        }
+        for m in do_servidor() {
+            assert_eq!(decode::<ServerMessage>(&encode(&m).unwrap()).unwrap(), m);
+        }
+    }
+
+    /// Um par 14 não lê nenhuma: o carimbo 14 de cada uma é recusado por quem
+    /// manda (o portão é `desde`), e o ordinal fica além do que o 14 conhece.
+    #[test]
+    fn um_par_14_nunca_recebe_nenhuma() {
+        for m in do_servidor() {
+            assert!(desde(&m) > 14, "{m:?} sairia para um par 14");
+            let ordinal = *encode(&m).unwrap().get(1).unwrap();
+            assert!(u32::from(ordinal) >= 70, "{m:?} pegou um ordinal do 14");
+        }
+        for m in do_cliente() {
+            assert!(
+                desde_do_cliente(&m) > 14,
+                "{m:?} sairia para um servidor 14"
+            );
+            let ordinal = *encode(&m).unwrap().get(1).unwrap();
+            assert!(u32::from(ordinal) >= 63, "{m:?} pegou um ordinal do 14");
+        }
+    }
+
+    #[test]
+    fn o_sdp_tem_teto_e_nao_e_vazio() {
+        assert!(encode(&ClientMessage::NuvemAbrir {
+            oferta: sdp(MAX_SDP_LEN)
+        })
+        .is_ok());
+        assert!(matches!(
+            encode(&ClientMessage::NuvemAbrir {
+                oferta: sdp(MAX_SDP_LEN + 1)
+            }),
+            Err(ControlError::FieldTooLong { field: "sdp", .. })
+        ));
+        assert!(matches!(
+            encode(&ServerMessage::NuvemAberta {
+                resposta: String::new()
+            }),
+            Err(ControlError::FieldOutOfRange { field: "sdp" })
+        ));
+        for m in [
+            ServerMessage::NuvemPublicada {
+                resposta: sdp(MAX_SDP_LEN + 1),
+            },
+            ServerMessage::NuvemAssinar {
+                oferta: sdp(MAX_SDP_LEN + 1),
+                faixas: Vec::new(),
+            },
+        ] {
+            assert!(matches!(
+                encode(&m),
+                Err(ControlError::FieldTooLong { field: "sdp", .. })
+            ));
+        }
+        assert!(matches!(
+            encode(&ClientMessage::NuvemResposta {
+                resposta: sdp(MAX_SDP_LEN + 1)
+            }),
+            Err(ControlError::FieldTooLong { field: "sdp", .. })
+        ));
+    }
+
+    #[test]
+    fn as_faixas_e_os_mids_tem_teto() {
+        let publicada = |n: usize, mid_len: usize| ClientMessage::NuvemPublicar {
+            oferta: sdp(10),
+            faixas: (0..n)
+                .map(|_| FaixaPublicada {
+                    mid: "m".repeat(mid_len),
+                    tipo: TipoDeFaixa::Voz,
+                })
+                .collect(),
+        };
+        assert!(encode(&publicada(MAX_FAIXAS_POR_MENSAGEM, MAX_MID_LEN)).is_ok());
+        assert!(matches!(
+            encode(&publicada(MAX_FAIXAS_POR_MENSAGEM + 1, 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        assert!(matches!(
+            encode(&publicada(1, MAX_MID_LEN + 1)),
+            Err(ControlError::FieldTooLong { field: "mid", .. })
+        ));
+        assert!(matches!(
+            encode(&publicada(1, 0)),
+            Err(ControlError::FieldOutOfRange { field: "mid" })
+        ));
+        let assinar = |n: usize| ServerMessage::NuvemAssinar {
+            oferta: sdp(10),
+            faixas: (0..n)
+                .map(|i| FaixaAssinada {
+                    mid: mid(i),
+                    pessoa: PersonId(u64::MAX),
+                    tipo: TipoDeFaixa::Tela,
+                })
+                .collect(),
+        };
+        assert!(encode(&assinar(MAX_FAIXAS_POR_MENSAGEM)).is_ok());
+        assert!(matches!(
+            encode(&assinar(MAX_FAIXAS_POR_MENSAGEM + 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        let fechou = |mids: Vec<String>| ServerMessage::NuvemFechou { mids };
+        assert!(encode(&fechou((0..MAX_FAIXAS_POR_MENSAGEM).map(mid).collect())).is_ok());
+        assert!(matches!(
+            encode(&fechou((0..=MAX_FAIXAS_POR_MENSAGEM).map(mid).collect())),
+            Err(ControlError::FieldTooLong { field: "mids", .. })
+        ));
+        assert!(matches!(
+            encode(&fechou(vec!["m".repeat(MAX_MID_LEN + 1)])),
+            Err(ControlError::FieldTooLong { field: "mid", .. })
+        ));
+    }
+
+    /// O pior caso de cada mensagem com SDP — o SDP no teto e as 32 faixas
+    /// com o `mid` no teto e a maior pessoa — cabe num quadro: o teto do SDP
+    /// é o que sobra de [`MAX_FRAME_LEN`].
+    #[test]
+    fn o_pior_caso_cabe_num_quadro() {
+        let faixas_publicadas: Vec<FaixaPublicada> = (0..MAX_FAIXAS_POR_MENSAGEM)
+            .map(|i| FaixaPublicada {
+                mid: mid(i),
+                tipo: TipoDeFaixa::SomDaTela,
+            })
+            .collect();
+        let faixas_assinadas: Vec<FaixaAssinada> = (0..MAX_FAIXAS_POR_MENSAGEM)
+            .map(|i| FaixaAssinada {
+                mid: mid(i),
+                pessoa: PersonId(u64::MAX),
+                tipo: TipoDeFaixa::SomDaTela,
+            })
+            .collect();
+        let quadros = [
+            encode(&ClientMessage::NuvemPublicar {
+                oferta: sdp(MAX_SDP_LEN),
+                faixas: faixas_publicadas,
+            }),
+            encode(&ServerMessage::NuvemAssinar {
+                oferta: sdp(MAX_SDP_LEN),
+                faixas: faixas_assinadas,
+            }),
+        ];
+        for q in quadros {
+            assert!(q.unwrap().len() <= MAX_FRAME_LEN);
+        }
+    }
+
+    /// A chave do grupo vai no fio e **não** no log: o `Debug` da mensagem a
+    /// esconde.
+    #[test]
+    fn a_chave_do_grupo_nao_aparece_no_debug() {
+        let m = ServerMessage::ChaveDoGrupo {
+            epoca: 9,
+            chave: crate::cifra_de_midia::BytesDaChave([0xab; 32]),
+        };
+        let texto = format!("{m:?}");
+        assert!(texto.contains('9'));
+        assert!(!texto.contains("171"), "{texto}");
+    }
+
+    /// Os dois enums novos que viajam dentro das mensagens, na ordem do fio.
+    #[test]
+    fn os_enums_novos_tem_a_ordem_do_desenho() {
+        assert_eq!(
+            crate::vocabulario::variantes::<TipoDeFaixa>(),
+            Some(&["Voz", "Tela", "Camera", "SomDaTela"][..])
+        );
+        assert_eq!(
+            crate::vocabulario::variantes::<MotivoDaNuvem>(),
+            Some(&["Cota", "Falha", "Desligada"][..])
         );
     }
 }

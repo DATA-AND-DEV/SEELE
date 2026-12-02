@@ -2187,6 +2187,19 @@ impl Room {
             // palco. O estado da sala não muda.
             ServerMessage::TelaPorMidia { .. } | ServerMessage::FimDaTelaPorMidia { .. } => {}
 
+            // E para a nuvem (protocolo 15, desenho «tela pela nuvem»): a
+            // negociação da segunda conexão, a chave do grupo e o estado da
+            // nuvem são do transporte, e quem os lê é a conexão da nuvem do
+            // núcleo (onda 2). Se a interface vier a mostrar «pela nuvem», é
+            // ela quem decide onde guardar; até lá, o estado da sala não muda.
+            ServerMessage::NuvemAberta { .. }
+            | ServerMessage::NuvemPublicada { .. }
+            | ServerMessage::NuvemAssinar { .. }
+            | ServerMessage::NuvemFechou { .. }
+            | ServerMessage::ChaveDoGrupo { .. }
+            | ServerMessage::NuvemLigada
+            | ServerMessage::NuvemDesligada { .. } => {}
+
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —
             // ver `client::handshake`. Um `Room` só existe depois do `Session`,

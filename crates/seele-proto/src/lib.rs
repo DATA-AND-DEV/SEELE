@@ -38,6 +38,7 @@ pub mod maquina;
 pub mod media;
 pub mod midia_de_mod;
 pub mod mods;
+pub mod nuvem;
 pub mod pack;
 pub mod perfil;
 pub mod prefixo;

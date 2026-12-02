@@ -109,6 +109,33 @@ impl core::fmt::Debug for ChaveDaEpoca {
     }
 }
 
+/// Os 32 bytes de uma chave como viajam no fio
+/// (`ServerMessage::ChaveDoGrupo`): no postcard, os mesmos 32 bytes de um
+/// `[u8; 32]`. Existe para o `Debug` da mensagem esconder a chave.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct BytesDaChave(pub [u8; 32]);
+
+impl core::fmt::Debug for BytesDaChave {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("BytesDaChave(..)")
+    }
+}
+
+impl ChaveDaEpoca {
+    /// Como ela vai no fio: a época e os bytes.
+    #[must_use]
+    pub const fn para_o_fio(&self) -> (u32, BytesDaChave) {
+        (self.epoca, BytesDaChave(self.chave))
+    }
+
+    /// Como ela chega do fio.
+    #[must_use]
+    pub const fn do_fio(epoca: u32, chave: BytesDaChave) -> Self {
+        Self::de_bytes(epoca, chave.0)
+    }
+}
+
 /// O que o quadro leva, e portanto o que fica em claro ([`bytes_em_claro`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carga {
