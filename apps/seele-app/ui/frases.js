@@ -4864,6 +4864,23 @@ const FRASES_DOS_BANIDOS = Object.freeze({
     "abaixo da lista de pessoas.",
 });
 
+/**
+ * **COPIAR DIAGNÓSTICO** (desenho de 01/12/2026, «Voz que aguenta Wi-Fi»,
+ * objetivo 3), nas configurações de áudio (`tela-server.js`).
+ *
+ * Cada chamada de voz grava um registro local (`registro_de_chamada.rs`), e
+ * nada sai do computador sozinho: este botão põe o da última chamada na área
+ * de transferência, para a pessoa mandar a quem vai investigar. O título, o
+ * botão e a explicação são fixos e moram na marcação, como os outros blocos
+ * das configurações; aqui fica a frase curta do que o clique fez.
+ */
+const FRASES_DO_DIAGNOSTICO = Object.freeze({
+  copiado: "Copiado: o registro da última chamada. Cole na conversa com quem vai investigar.",
+  nenhuma: "Ainda não há chamada gravada neste computador.",
+  naoLeu: "O registro da última chamada não pôde ser lido.",
+  naoCopiou: "Não foi copiado: o sistema recusou a área de transferência. Tente de novo.",
+});
+
 /** A frase de um `ErroDoPerfil` (ou de um `PerfilRecusado`) para uma imagem. */
 function fraseDaImagemDoPerfil(erro) {
   const f = FRASES_DOS_PERFIS.imagem;

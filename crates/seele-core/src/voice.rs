@@ -35,6 +35,7 @@ use seele_audio::pacing::RingPacer;
 use seele_audio::playout::PlayoutClock;
 use seele_audio::relogio::{carimbo_do_quadro, RelogioDeMidia};
 use seele_audio::resample::RateConverter;
+use seele_audio::sobressaltos::Sobressaltos;
 use seele_audio::supervisor::{AvisoDeAparelho, CicloDoAparelho, DeviceState, Reabertura};
 use seele_audio::telemetry::{
     AudioTelemetry, CabecalhosRecusados, FalhaLocal, LocalTelemetry, SourceTelemetry,
@@ -1723,6 +1724,9 @@ struct Source {
     /// Lugares que faltaram e saíram refeitos pelo FEC: ver
     /// [`Source::tocar_um_lugar`] e `SourceTelemetry::recuperados_por_fec`.
     recuperados_por_fec: u64,
+    /// As lacunas e as travadas desta fonte, para o registro da chamada
+    /// (`seele_audio::sobressaltos`): vê cada chegada e cada lugar tocado.
+    sobressaltos: Sobressaltos,
 }
 
 impl Source {
@@ -1740,15 +1744,30 @@ impl Source {
     /// **Não espera o pacote seguinte.** O FEC usa o que já chegou, e o buffer
     /// não segura um quadro a mais por causa dele: na LAN limpa nada muda, que
     /// era o custo que fez o ADR 0010 desligá-lo.
+    ///
+    /// Cada lugar também passa pelos sobressaltos do registro da chamada: é
+    /// voz o quadro que chegou e decodificou **e** o que o FEC refez, porque
+    /// quem ouve não ouviu falta ali.
     fn tocar_um_lugar(&mut self) -> Option<Vec<f32>> {
-        match self.buffer.tick() {
-            Decision::Play(payload) => self.decoder.decode(&payload).ok(),
-            Decision::Conceal => self
-                .refazer_pelo_fec()
-                .or_else(|| self.decoder.conceal().ok()),
-            Decision::Silence => self.refazer_pelo_fec(),
-            Decision::Comfort | Decision::Starved => None,
-        }
+        let decisao = self.buffer.tick();
+        let (amostras, voz) = match &decisao {
+            Decision::Play(payload) => {
+                let amostras = self.decoder.decode(payload).ok();
+                let voz = amostras.is_some();
+                (amostras, voz)
+            }
+            Decision::Conceal => match self.refazer_pelo_fec() {
+                Some(refeito) => (Some(refeito), true),
+                None => (self.decoder.conceal().ok(), false),
+            },
+            Decision::Silence => match self.refazer_pelo_fec() {
+                Some(refeito) => (Some(refeito), true),
+                None => (None, false),
+            },
+            Decision::Comfort | Decision::Starved => (None, false),
+        };
+        self.sobressaltos.tocou(&decisao, voz);
+        amostras
     }
 
     /// O lugar que acabou de faltar, refeito da cópia que o pacote da vez leva,
@@ -2339,12 +2358,16 @@ async fn pipeline(
                     drift: DriftTracker::new(),
                     decoder,
                     recuperados_por_fec: 0,
+                    sobressaltos: Sobressaltos::novo(),
                 })
             }) else {
                 continue;
             };
             let sent_ms = f64::from(header.timestamp) / f64::from(SAMPLE_RATE_HZ) * 1000.0;
             source.drift.observe(arrival_ms - sent_ms, arrival_ms);
+            source
+                .sobressaltos
+                .chegou(header.seq, header.timestamp, arrival_ms);
             source
                 .buffer
                 .push(header.seq, header.timestamp, arrival_ms, payload.to_vec());
@@ -2693,6 +2716,7 @@ async fn pipeline(
                     .map(|(de_quem, source)| {
                         SourceTelemetry::assemble(de_quem, source.buffer.metrics())
                             .com_recuperados_por_fec(source.recuperados_por_fec)
+                            .com_sobressaltos(source.sobressaltos.contagem())
                     })
                     .collect(),
             };
@@ -4223,7 +4247,7 @@ mod jitter_de_chegada {
     //! [`a_replica_e_o_laco_de_hoje`] confere que cada instrução repetida está
     //! no `pipeline`, com o mesmo texto. Do outro lado, o `seele-ffi` prova que
     //! um jitter de chegada na telemetria chega à tela (`medir_a_volta`).
-    use super::{ler_o_datagrama, CabecalhosRecusados, Source, TabelaDeFontes};
+    use super::{ler_o_datagrama, CabecalhosRecusados, Sobressaltos, Source, TabelaDeFontes};
     use seele_audio::codec::VoiceDecoder;
     use seele_audio::drift::DriftTracker;
     use seele_audio::jitter::{JitterBuffer, JitterConfig};
@@ -4261,6 +4285,7 @@ mod jitter_de_chegada {
                     drift: DriftTracker::new(),
                     decoder,
                     recuperados_por_fec: 0,
+                    sobressaltos: Sobressaltos::novo(),
                 })
             }) else {
                 continue;

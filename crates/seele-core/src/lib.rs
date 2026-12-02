@@ -214,6 +214,8 @@ pub use voice::{
     PlaybackDevice, TrocaFeita, Voice, VoiceMode,
 };
 
+/// As lacunas e travadas de cada fonte, para o registro local da chamada.
+pub use seele_audio::sobressaltos;
 /// The surface a shell is allowed to see.
 ///
 /// ADR 0002 keeps `seele-ffi` from depending on `seele-proto` or
