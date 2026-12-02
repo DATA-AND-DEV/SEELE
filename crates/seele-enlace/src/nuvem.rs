@@ -83,6 +83,9 @@ pub const FOLGA_DO_RITMO: Duration = Duration::from_millis(5);
 /// O pacote de vídeo do `str0m` tem perto de 1.200 bytes.
 pub const PEQUENO_PARA_O_RITMO: usize = 400;
 
+/// O rótulo do canal de dados da oferta de abertura ([`RemetenteDaNuvem::abrir`]).
+pub const ROTULO_DA_ABERTURA: &str = "seele-nuvem";
+
 /// Quanto o SDP que chega pode ter: o teto do fio 15.
 pub const MAX_SDP: usize = seele_proto::nuvem::MAX_SDP_LEN;
 
@@ -294,6 +297,9 @@ pub struct OfertaDaNuvem {
 }
 
 enum Pedido {
+    Abrir {
+        resposta: oneshot::Sender<Result<String, ErroDaNuvem>>,
+    },
     Oferecer {
         trilhas: Vec<Trilha>,
         resposta: oneshot::Sender<Result<OfertaDaNuvem, ErroDaNuvem>>,
@@ -431,6 +437,19 @@ impl RemetenteDaNuvem {
             .send(pedido(tx))
             .map_err(|_| ErroDaNuvem::Fechada)?;
         rx.await.map_err(|_| ErroDaNuvem::Fechada)?
+    }
+
+    /// A oferta de abertura da sessão (o `NuvemAbrir`): só um canal de dados,
+    /// que nunca leva nada. Ela existe para o ICE e o DTLS com a nuvem ligarem
+    /// logo na abertura, antes de qualquer faixa: o fio 15 não leva uma oferta
+    /// vazia, e a Cloudflare recusa fechar faixas (425) de uma sessão ainda
+    /// não ligada. Fica esperando [`Self::aceitar_resposta`] (o `NuvemAberta`).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDaNuvem::OfertaPendente`] se outra oferta ainda espera resposta.
+    pub async fn abrir(&self) -> Result<String, ErroDaNuvem> {
+        self.perguntar(|resposta| Pedido::Abrir { resposta }).await
     }
 
     /// Uma oferta que acrescenta uma faixa de saída para cada trilha pedida
@@ -723,6 +742,9 @@ impl Tarefa {
     /// Um pedido de quem usa. `false` para fechar.
     fn atender(&mut self, pedido: Pedido) -> bool {
         match pedido {
+            Pedido::Abrir { resposta } => {
+                let _ = resposta.send(self.abrir());
+            }
             Pedido::Oferecer { trilhas, resposta } => {
                 let _ = resposta.send(self.oferecer(&trilhas));
             }
@@ -753,6 +775,17 @@ impl Tarefa {
             Pedido::Fechar => return false,
         }
         true
+    }
+
+    fn abrir(&mut self) -> Result<String, ErroDaNuvem> {
+        if self.pendente.is_some() {
+            return Err(ErroDaNuvem::OfertaPendente);
+        }
+        let mut mudanca = self.rtc.sdp_api();
+        mudanca.add_channel(ROTULO_DA_ABERTURA.to_owned());
+        let (oferta, pendente) = mudanca.apply().ok_or(ErroDaNuvem::NadaAOferecer)?;
+        self.pendente = Some(pendente);
+        Ok(oferta.to_sdp_string())
     }
 
     fn oferecer(&mut self, trilhas: &[Trilha]) -> Result<OfertaDaNuvem, ErroDaNuvem> {

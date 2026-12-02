@@ -56,12 +56,6 @@ async fn pedir(sfu: &SfuDeTeste, metodo: &str, resto: &str, corpo: Option<&Value
     (codigo, json)
 }
 
-async fn sessao_nova(sfu: &SfuDeTeste) -> String {
-    let (codigo, corpo) = pedir(sfu, "POST", "sessions/new", None).await;
-    assert_eq!(codigo, 201, "{corpo}");
-    corpo["sessionId"].as_str().unwrap().to_owned()
-}
-
 /// Um quadro H.264 de mentira em Annex B: um SPS, um PPS e uma fatia IDR com
 /// a marca (só ASCII sem zero, para nunca formar um começo de NAL).
 fn quadro_de_video(numero: u32) -> Arc<[u8]> {
@@ -79,6 +73,26 @@ fn quadro_de_voz(numero: u32) -> Arc<[u8]> {
     q.into()
 }
 
+/// A abertura do produto (o `NuvemAbrir`): a sessão nasce com a oferta de
+/// abertura da conexão, e a resposta volta a ela.
+async fn abrir_com_oferta(sfu: &SfuDeTeste, conexao: &ConexaoDaNuvem) -> String {
+    let oferta = conexao.remetente().abrir().await.unwrap();
+    let (codigo, corpo) = pedir(
+        sfu,
+        "POST",
+        "sessions/new",
+        Some(&json!({"sessionDescription": {"type": "offer", "sdp": oferta}})),
+    )
+    .await;
+    assert_eq!(codigo, 201, "{corpo}");
+    conexao
+        .remetente()
+        .aceitar_resposta(corpo["sessionDescription"]["sdp"].as_str().unwrap())
+        .await
+        .unwrap();
+    corpo["sessionId"].as_str().unwrap().to_owned()
+}
+
 /// Quem publica: uma conexão que oferece voz e vídeo; a sessão dela na nuvem
 /// recebe a oferta com as faixas nomeadas, e a resposta volta à conexão.
 struct Publicado {
@@ -91,7 +105,7 @@ struct Publicado {
 async fn publicar(sfu: &SfuDeTeste) -> Publicado {
     let conexao = ConexaoDaNuvem::abrir().await.unwrap();
     let r = conexao.remetente();
-    let sessao = sessao_nova(sfu).await;
+    let sessao = abrir_com_oferta(sfu, &conexao).await;
     let oferta = r.oferecer(&[Trilha::Som, Trilha::Video]).await.unwrap();
     assert_eq!(oferta.mids.len(), 2);
     // Uma negociação por vez.
@@ -129,7 +143,7 @@ async fn publicar(sfu: &SfuDeTeste) -> Publicado {
 /// oferece e a conexão responde. Devolve a conexão e os mids (voz, vídeo).
 async fn assinar(sfu: &SfuDeTeste, de: &str) -> (ConexaoDaNuvem, String, String) {
     let conexao = ConexaoDaNuvem::abrir().await.unwrap();
-    let sessao = sessao_nova(sfu).await;
+    let sessao = abrir_com_oferta(sfu, &conexao).await;
     let (codigo, corpo) = pedir(
         sfu,
         "POST",
