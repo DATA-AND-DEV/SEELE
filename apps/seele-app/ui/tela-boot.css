@@ -1545,17 +1545,27 @@
 }
 #tela-boot .boot-perfil:hover { background: var(--seele-controle-hover); color: var(--seele-osso); border-color: var(--seele-controle-borda); }
 #tela-boot .boot-perfil:hover .operador-inicial { color: var(--seele-laranja-nerv); border-color: transparent; }
-/* O botão do perfil: **a foto na bolinha, a capa no contorno do botão**
-   (pedido do dono: «na bolinha a foto atual, e no contorno o banner
-   escolhido»). O contorno é o do botão inteiro — a pílula com a foto e o
-   nome e, abaixo de 700 px, o botão redondo que só tem a bolinha. Sem capa,
-   o contorno é a cor do perfil; sem padrão legível, o laranja da marca. O
-   `desenharPerfilDaEntrada` (`tela-boot.js`) só escreve as variáveis, no
-   botão; a bolinha as herda.
+/* O botão do perfil: **a foto na bolinha, a capa enchendo o botão**.
 
-   O anel é um `::before` mascarado (a borda que sobra entre a caixa e o
-   miolo), e não a borda do botão: o fundo translúcido da pílula fica como
-   está, e a capa não vaza por baixo dele. */
+   O pedido de antes era «na bolinha a foto atual, e no contorno o banner
+   escolhido», e a capa virou um anel em volta do fundo escuro da pílula. Na
+   1.2 o dono viu o resultado — um anel com a capa e um fundo preto atrás de
+   «Alexandre» — e pediu a capa em 100% do botão: coberta e centralizada, com
+   a bolinha da foto por cima e o nome em branco (`--seele-osso`) com um
+   contorno preto, que o deixa legível sobre qualquer capa. O botão é a pílula
+   com a foto e o nome e, abaixo de 700 px, o botão redondo que só tem a
+   bolinha (ali a capa aparece na folga em volta dela).
+
+   Sem capa, fica o desenho de antes: o anel na cor do perfil — sem padrão
+   legível, no laranja da marca — em volta do fundo translúcido da pílula.
+   O `desenharPerfilDaEntrada` (`tela-boot.js`) só escreve as variáveis e o
+   `data-contorno` («capa» ou «cor»), no botão; a bolinha as herda.
+
+   As duas camadas são um `::before` atrás do conteúdo: mascarado (só a borda
+   entre a caixa e o miolo) quando é a cor, e sem máscara quando é a capa. Ele
+   pinta por cima do fundo do próprio botão (o `isolation` faz do botão o
+   contexto, e o filho de `z-index` negativo vem depois do fundo dele), então a
+   capa cobre o translúcido em vez de vazar por baixo dele. */
 #tela-boot .boot-perfil {
   --entrada-contorno-padrao: linear-gradient(
     var(--entrada-contorno-cor, var(--seele-laranja-nerv)),
@@ -1577,6 +1587,19 @@
   -webkit-mask-composite: xor;
   mask: linear-gradient(var(--seele-negro-absoluto) 0 0) content-box exclude, linear-gradient(var(--seele-negro-absoluto) 0 0);
   pointer-events: none;
+}
+/* Com capa, sem máscara: ela enche o botão. O hover de sempre muda o fundo do
+   botão, que a capa agora cobre; o retorno passa a ser um véu claro por cima
+   dela (uma camada a mais no mesmo `background`, que não muda o tamanho nem o
+   recorte da capa). */
+#tela-boot .boot-perfil[data-contorno="capa"]::before {
+  -webkit-mask: none;
+  mask: none;
+}
+#tela-boot .boot-perfil[data-contorno="capa"]:hover::before {
+  background:
+    linear-gradient(color-mix(in srgb, var(--seele-osso) 16%, transparent), color-mix(in srgb, var(--seele-osso) 16%, transparent)) border-box,
+    var(--entrada-contorno) center / cover no-repeat border-box;
 }
 
 /* A bolinha: a foto coberta, ou a inicial no tom da marca.
@@ -1601,6 +1624,20 @@
 }
 #tela-boot .boot-perfil .operador-rotulo { display: none; }
 #tela-boot .boot-perfil .operador-nome, #tela-boot #boot-perfil-nome { font-size: 14px; color: var(--seele-osso); letter-spacing: 0; text-transform: none; }
+/* O contorno preto do nome, para ele se ler sobre qualquer capa (e, sem
+   capa, ele some no fundo escuro). Sombras em oito direções, de 1 px, e uma
+   difusa de 2 px por baixo que fecha os cantos: desenham igual no WebKit do
+   macOS e no WebView2 do Windows. O `-webkit-text-stroke` seria o caminho
+   curto, mas o traço é centrado no desenho da letra e, sozinho, come metade
+   dela por dentro; o conserto (`paint-order: stroke fill`) depende de o motor
+   aplicá-lo a texto HTML, e a sombra não depende de nada. */
+#tela-boot .boot-perfil #boot-perfil-nome {
+  text-shadow:
+    -1px -1px 0 var(--seele-negro-absoluto), 0 -1px 0 var(--seele-negro-absoluto), 1px -1px 0 var(--seele-negro-absoluto),
+    -1px 0 0 var(--seele-negro-absoluto), 1px 0 0 var(--seele-negro-absoluto),
+    -1px 1px 0 var(--seele-negro-absoluto), 0 1px 0 var(--seele-negro-absoluto), 1px 1px 0 var(--seele-negro-absoluto),
+    0 0 2px var(--seele-negro-absoluto);
+}
 #tela-boot .boot-topo .boot-rodape > .botao-fantasma {
   width: 44px; height: 44px;
   border-radius: 50%;

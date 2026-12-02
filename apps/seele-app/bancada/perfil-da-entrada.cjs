@@ -1,17 +1,24 @@
-// A bolinha do perfil na tela inicial (pedido do dono: «na bolinha a foto
-// atual, sem branco depois de trocar, e no contorno o banner escolhido»), com o
-// HTML, o CSS e o desenho reais; só a ponte nativa é simulada, e ela guarda o
-// perfil padrão como o `perfil_padrao.rs` (foto e capa em `data:`).
+// O botão do perfil na tela inicial (pedidos do dono: «na bolinha a foto
+// atual, sem branco depois de trocar», e, depois da 1.2, a capa **enchendo** o
+// botão — não só um anel em volta de um fundo preto — com o nome em branco de
+// contorno preto), com o HTML, o CSS e o desenho reais; só a ponte nativa é
+// simulada, e ela guarda o perfil padrão como o `perfil_padrao.rs` (foto e
+// capa em `data:`).
 //
 // # O que ela mede, pelos pixels da tela
 //
 // 1. **A foto no miolo, inteira e coberta**: a foto de teste é branca nas
 //    bordas e vermelha no meio. O defeito pintava a foto no tamanho natural, e
 //    a bolinha mostrava o canto de cima — branco.
-// 2. **A capa no contorno**: azul no anel, e não no miolo.
+// 2. **A capa cheia**: azul na borda e no interior do botão inteiro — atrás
+//    do nome também —, com a foto por cima na bolinha.
+// 2b. **O nome legível sobre qualquer capa**: sobre uma capa branca, o nome
+//    (creme) só aparece pelo contorno preto; sem ele não há pixel escuro.
+// 2c. **O hover responde** também com a capa cheia (que cobre o fundo do
+//    botão, onde o hover de antes mudava a cor).
 // 3. **Trocar a foto vale na hora**, com o «Seu perfil» aberto, sem reabrir.
-// 4. **Tirar a capa** (REMOVER, no diálogo de verdade): o contorno passa à cor
-//    do perfil.
+// 4. **Tirar a capa** (REMOVER, no diálogo de verdade): volta o desenho sem
+//    capa — o anel na cor do perfil, e o interior com o fundo de sempre.
 // 5. **Reabertura**: a página recarregada desenha o mesmo.
 // 6. **Os recuos**: sem foto no padrão, o retrato desta máquina; sem nenhum,
 //    a inicial; sem padrão legível, o contorno no laranja da marca.
@@ -134,6 +141,9 @@ function initScript(estado) {
         ladoDaBolinha: [borda, clip.height / 2],
         ladoDoNome: [clip.width - borda, clip.height / 2],
         dentro: [clip.width / 2, m + 3.5],
+        // No recuo à direita do nome (o botão tem 18 px de recuo ali): o que
+        // era o fundo preto atrás de «Alexandre».
+        atrasDoNome: [clip.width - m - 8, clip.height / 2],
       });
     };
     const perto = (lido, esperado, onde) => {
@@ -145,6 +155,36 @@ function initScript(estado) {
       assert.ok(d > 80, `${onde}: não devia ser ${esperado}, li ${lido}`);
     };
     const naoBranco = (lido, onde) => assert.ok(Math.min(...lido) < 200, `${onde}: branco (${lido})`);
+    /** A capa enchendo o botão: borda e interior na cor dela. */
+    const capaCheia = (c, cor, onde, { comNome = true } = {}) => {
+      perto(c.topo, cor, `${onde} (borda de cima)`);
+      perto(c.ladoDaBolinha, cor, `${onde} (lado da bolinha)`);
+      perto(c.ladoDoNome, cor, `${onde} (lado do nome)`);
+      perto(c.dentro, cor, `${onde} (o interior do botão)`);
+      if (comNome) perto(c.atrasDoNome, cor, `${onde} (atrás do nome)`);
+    };
+    /**
+     * Pixels escuros e claros na caixa do nome: o contorno preto e a letra
+     * creme. Sobre uma capa branca, sem contorno, não há pixel escuro nenhum.
+     */
+    const tintasDoNome = async (page) => {
+      const caixa = await page.locator('#boot-perfil-nome').boundingBox();
+      const clip = { x: caixa.x - 2, y: caixa.y - 2, width: caixa.width + 4, height: caixa.height + 4 };
+      const png = await page.screenshot({ clip });
+      return page.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        let escuros = 0;
+        for (let i = 0; i < d.length; i += 4) if (Math.max(d[i], d[i + 1], d[i + 2]) < 70) escuros++;
+        return { escuros, total: d.length / 4 };
+      }, png.toString('base64'));
+    };
     /** O contorno do botão inteiro numa cor, e o miolo do botão sem ela. */
     const contornoInteiro = (c, cor, onde) => {
       perto(c.topo, cor, `${onde} (borda de cima)`);
@@ -159,8 +199,30 @@ function initScript(estado) {
     let c = await cores(page, 'foto-e-capa');
     perto(c.miolo, VERMELHO, 'miolo com a foto');
     naoBranco(c.alto, 'o alto do miolo');
-    contornoInteiro(c, AZUL, 'contorno com a capa');
+    capaCheia(c, AZUL, 'a capa enche o botão');
     assert.equal(await page.locator('#boot-perfil-inicial').textContent(), '', 'sem inicial por cima da foto');
+    assert.equal(await page.locator('#boot-perfil-nome').evaluate((n) => getComputedStyle(n).color),
+      'rgb(234, 227, 207)', 'o nome segue no creme (--seele-osso)');
+
+    // 2c. O hover, com a capa cheia: o interior muda.
+    await page.hover('#boot-perfil');
+    await page.waitForTimeout(400);
+    const comHover = await cores(page, 'foto-e-capa-hover');
+    const mudou = Math.max(...comHover.dentro.map((v, i) => Math.abs(v - c.dentro[i])));
+    assert.ok(mudou >= 20, `o hover responde sobre a capa (antes ${c.dentro}, com hover ${comHover.dentro})`);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await page.close();
+
+    // 2b. Sobre uma capa branca, o nome creme só se lê pelo contorno preto.
+    page = await abrir({ foto: foto('#ff0000'), capa: capa('#ffffff'), cor: '#6bffb6', retrato: null });
+    c = await cores(page, 'capa-branca');
+    capaCheia(c, [255, 255, 255], 'a capa branca enche o botão');
+    const tintas = await tintasDoNome(page);
+    assert.ok(tintas.escuros >= 40, `o nome tem contorno escuro sobre a capa branca (${tintas.escuros} de ${tintas.total} pixels escuros)`);
+    await page.close();
+
+    page = await abrir({ foto: foto('#ff0000'), capa: capa('#0000ff'), cor: '#6bffb6', retrato: null });
 
     // 3. Trocar a foto com o «Seu perfil» aberto: vale na hora (o véu do
     // diálogo cobre a entrada, então aqui a conferência é pelo estilo, e os
@@ -171,7 +233,7 @@ function initScript(estado) {
     await page.evaluate((nova) => { estadoDaBancada.foto = nova; return lerOPerfilPadrao(); }, verde);
     await page.waitForFunction((nova) => document.getElementById('boot-perfil').style.getPropertyValue('--entrada-miolo').includes(nova.slice(-40)), verde);
 
-    // 4. REMOVER a capa no diálogo de verdade: o contorno vira a cor do perfil.
+    // 4. REMOVER a capa no diálogo de verdade: volta o anel na cor do perfil.
     await page.click('#perfil-capa-remover');
     await page.waitForFunction(() => document.getElementById('boot-perfil').dataset.contorno === 'cor');
     // E fechar não desfaz nada.
@@ -199,7 +261,7 @@ function initScript(estado) {
     assert.ok(!(await page.locator('#boot-perfil-nome').isVisible()), 'estreito, sem o nome');
     c = await cores(page, 'estreita');
     perto(c.miolo, VERMELHO, 'estreito, a foto');
-    contornoInteiro(c, AZUL, 'estreito, o contorno do botão com a capa');
+    capaCheia(c, AZUL, 'estreito, a capa no botão redondo', { comNome: false });
     await page.close();
 
     // 6. Os recuos.
@@ -235,7 +297,7 @@ function initScript(estado) {
     await page.close();
 
     assert.deepEqual(falhas, [], 'nenhum erro de página');
-    console.log('perfil-da-entrada: ok (foto coberta, capa no contorno, troca na hora, remover, reabertura, recuos, corrida)');
+    console.log('perfil-da-entrada: ok (foto coberta, capa cheia, nome contornado, hover, troca na hora, remover, reabertura, recuos, corrida)');
   } finally {
     await browser.close();
     server.close();

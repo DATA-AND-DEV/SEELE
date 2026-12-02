@@ -1581,11 +1581,11 @@ function porNoEstiloDaEntrada(alvo, nome, valor) {
 }
 
 /**
- * Desenha o perfil no rodapé da entrada: o nome, e a bolinha — **a foto no
- * miolo e a capa no contorno**, ou, sem capa, a cor do perfil no contorno
- * (o pedido do dono: «na bolinha a foto atual, e no contorno o banner
- * escolhido»). O desenho é do `tela-boot.css`; aqui só se escrevem as
- * imagens e a cor que ele lê.
+ * Desenha o perfil no rodapé da entrada: o nome, e o botão — **a foto na
+ * bolinha e a capa enchendo o botão** (o pedido do dono depois da 1.2, no
+ * lugar do anel com a capa em volta de um fundo preto), ou, sem capa, a cor
+ * do perfil no contorno. O desenho é do `tela-boot.css`; aqui só se escrevem
+ * as imagens, a cor e o `data-contorno` que ele lê.
  */
 async function desenharPerfilDaEntrada() {
   const vez = ++vezDoPerfilDaEntrada;
@@ -1622,8 +1622,8 @@ async function desenharPerfilDaEntrada() {
   const botao = $("boot-perfil");
   const quadrado = $("boot-perfil-inicial");
   const miolo = urlDoFundoDaEntrada(retrato);
-  // O contorno: a capa do padrão; sem ela, a cor dele; sem padrão legível, a
-  // cor de sempre (o `tela-boot.css` cai no laranja da marca).
+  // A capa do padrão (que enche o botão); sem ela, a cor dele no contorno; sem
+  // padrão legível, a cor de sempre (o `tela-boot.css` cai no laranja da marca).
   const contorno = urlDoFundoDaEntrada(padrao?.capa?.url);
   const cor = /^#[0-9a-fA-F]{6}$/.test(padrao?.cor ?? "") ? padrao.cor.toLowerCase() : null;
   // O que ficou de antes desta versão: a imagem escrita direto no fundo.
