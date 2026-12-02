@@ -441,14 +441,13 @@ fn subir_sem_ip_para_anunciar_e_erro() {
 
 #[test]
 fn faixa_de_portas_para_quem_abre_o_roteador() {
-    let livre = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let porta = livre.local_addr().unwrap().port();
-    drop(livre);
+    // Duas portas: a escuta toma uma, e a outra é a única alocação.
+    let faixa = faixa_livre(2);
     let mut c = config();
-    c.portas = Some(porta..=porta);
+    c.portas = Some(faixa.clone());
     let alca = Repasse::subir(c).unwrap();
     let (_a, _b, repassado) = par_alocado(&alca);
-    assert_eq!(repassado.port(), porta);
+    assert!(faixa.contains(&repassado.port()));
     // Faixa cheia: a próxima alocação não tem porta.
     let x = soquete();
     let y = soquete();
@@ -491,4 +490,47 @@ fn a_credencial_de_um_par_nao_serve_a_outro_par() {
     cliente_c.senha = de_ab.1.clone();
     assert!(cliente_c.alocar().unwrap_err().nada());
     assert_eq!(alca.uso().alocacoes, 0);
+}
+
+/// Uma faixa de `tamanho` portas seguidas livres no laço.
+fn faixa_livre(tamanho: u16) -> std::ops::RangeInclusive<u16> {
+    for _ in 0..64 {
+        let primeira = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let inicio = primeira.local_addr().unwrap().port();
+        let Some(fim) = inicio.checked_add(tamanho - 1) else {
+            continue;
+        };
+        drop(primeira);
+        if (inicio..=fim).all(|p| std::net::UdpSocket::bind(("127.0.0.1", p)).is_ok()) {
+            return inicio..=fim;
+        }
+    }
+    panic!("nenhuma faixa livre no laço");
+}
+
+#[test]
+fn com_faixa_e_escuta_sem_porta_a_escuta_sobe_dentro_da_faixa() {
+    // Quem abre o roteador abre uma faixa só: a porta de escuta e as dos
+    // endereços repassados. Com a escuta na porta zero, ela sai da faixa.
+    let faixa = faixa_livre(2);
+    let mut c = config();
+    c.portas = Some(faixa.clone());
+    let alca = Repasse::subir(c).unwrap();
+    assert!(
+        faixa.contains(&alca.endereco().port()),
+        "a escuta {} fora da faixa {faixa:?}",
+        alca.endereco()
+    );
+    let (_a, _b, repassado) = par_alocado(&alca);
+    assert!(faixa.contains(&repassado.port()), "o repassado na faixa");
+    assert_ne!(repassado.port(), alca.endereco().port());
+}
+
+#[test]
+fn faixa_toda_tomada_nao_sobe() {
+    let faixa = faixa_livre(1);
+    let _tomada = std::net::UdpSocket::bind(("127.0.0.1", *faixa.start())).unwrap();
+    let mut c = config();
+    c.portas = Some(faixa);
+    assert!(Repasse::subir(c).is_err(), "sem porta na faixa, não sobe");
 }
