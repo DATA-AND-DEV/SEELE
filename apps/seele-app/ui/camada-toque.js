@@ -299,3 +299,45 @@ invoke("toques_agora")
     return desenharToque();
   })
   .catch(() => {});
+
+// ------------------------------------------------------------------ ACEITE
+//
+// A pergunta da ponte de um amigo a quem recebe (desenho de alcance, §3): uma
+// ligação que só abre pelo PC de um amigo de quem liga chega aqui antes de
+// passar. A resposta volta ao Rust (`responder_aceite_da_ponte`); sem resposta
+// no prazo, o Rust recusa sozinho, e a faixa some na próxima pergunta.
+
+/** A pergunta na faixa agora, `{ id, quem_liga, quem_repassa }`. */
+let aceiteNaFaixa = null;
+
+function desenharAceiteDaPonte() {
+  const faixa = $("aceite-da-ponte");
+  faixa.hidden = !aceiteNaFaixa;
+  if (!aceiteNaFaixa) return;
+  $("aceite-da-ponte-texto").textContent = FRASES_DA_PONTE_DE_AMIGO.aceite({
+    quemLiga: aceiteNaFaixa.quem_liga,
+    quemRepassa: aceiteNaFaixa.quem_repassa,
+  });
+}
+
+async function responderAceiteDaPonte(aceito) {
+  const pergunta = aceiteNaFaixa;
+  aceiteNaFaixa = null;
+  desenharAceiteDaPonte();
+  if (!pergunta) return;
+  const valeu = await invoke("responder_aceite_da_ponte", { id: pergunta.id, aceito });
+  if (!valeu && aceito) anunciar(FRASES_DA_PONTE_DE_AMIGO.aceiteCaducou);
+}
+
+$("aceite-da-ponte-aceitar").addEventListener("click", () => {
+  responderAceiteDaPonte(true).catch((falha) => console.warn("ACEITAR:", falha));
+});
+$("aceite-da-ponte-recusar").addEventListener("click", () => {
+  responderAceiteDaPonte(false).catch((falha) => console.warn("RECUSAR:", falha));
+});
+
+listen("seele://aceite-da-ponte", ({ payload }) => {
+  if (!payload || typeof payload.id !== "number") return;
+  aceiteNaFaixa = payload;
+  desenharAceiteDaPonte();
+}).catch((falha) => console.warn("seele://aceite-da-ponte:", falha));

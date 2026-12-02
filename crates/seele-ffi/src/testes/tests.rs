@@ -2446,6 +2446,7 @@ fn a_pong_wakes_nobody() {
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
         par_escolhido: Mutex::new(None),
+        ponte_do_caminho: Mutex::new(None),
         perda_na_subida: std::sync::atomic::AtomicU32::new(
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),
@@ -2616,6 +2617,7 @@ pub(super) fn compartilhado_de_teste() -> Arc<Shared> {
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
         par_escolhido: Mutex::new(None),
+        ponte_do_caminho: Mutex::new(None),
         perda_na_subida: std::sync::atomic::AtomicU32::new(
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),

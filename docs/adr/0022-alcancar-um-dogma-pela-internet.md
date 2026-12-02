@@ -3,6 +3,12 @@
 **Estado:** aceito — **o degrau 5 foi emendado pelo [ADR 0045](0045-mods-o-produto-base-tem-regras-e-um-mod-nao.md)** em 2026-09-05
 **Data:** 2026-08-10
 
+> **Emendado pelo [ADR 0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md)
+> (proposto, 02/12/2026):** a retransmissão entra no fim da escada quando é
+> **de quem usa** (o relay TURN da Cloudflare na conta de quem liga) ou **de um
+> amigo** (a ponte, com aceite de quem recebe). O relay do projeto e o de
+> desconhecidos continuam fora.
+
 > **Retransmissão de terceiro deixou de estar fora de escopo por completo.** O
 > 0045 permite que um MOD abra túnel — playit.gg, ngrok e afins —, com uma tela
 > que nomeia o terceiro e diz que todo o áudio e o texto daquele servidor passam

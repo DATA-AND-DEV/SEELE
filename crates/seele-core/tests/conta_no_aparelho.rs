@@ -517,6 +517,67 @@ mod listas {
         assert!(!casa.arquivo("agenda").exists());
     }
 
+    /// **As duas frentes se encontram aqui**: a ponte de um amigo (desenho de
+    /// alcance §3) guarda na agenda quem disse que é ponte, e a conta leva essa
+    /// lembrança a outro aparelho. O notebook, que nunca falou com a Maria, já
+    /// sabe procurá-la como ponte; e uma lembrança de verdade dele não é
+    /// trocada pela da conta.
+    #[tokio::test]
+    async fn a_lembranca_e_ponte_viaja_pela_conta_e_nao_apaga_a_daqui() {
+        let servidor = Servidor::subir().await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(&servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+
+        let mut agenda_pc = Agenda::abrir(pc.arquivo("agenda")).unwrap();
+        agenda_pc.adicionar_amigo(maria(), "Maria").unwrap();
+        assert!(agenda_pc.lembrar_repasse(maria(), true, 1_000).unwrap());
+        drop(agenda_pc);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Vec::new()))
+            .await
+            .unwrap();
+
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Vec::new()))
+            .await
+            .unwrap();
+        let agenda_nb = Agenda::abrir(nb.arquivo("agenda")).unwrap();
+        let lembranca = agenda_nb.buscar(&maria()).and_then(|c| c.repasse);
+        assert_eq!(
+            lembranca.map(|l| l.repassa),
+            Some(true),
+            "o notebook não ficou sabendo que a Maria é ponte"
+        );
+        assert_eq!(
+            agenda_nb.amigos_que_repassam().len(),
+            1,
+            "a Maria tem de entrar na busca de pontes do notebook"
+        );
+        drop(agenda_nb);
+
+        // O notebook fala com a Maria e ela diz que não serve mais: a lembrança
+        // dele vale, e uma sincronização não a desfaz.
+        let mut agenda_nb = Agenda::abrir(nb.arquivo("agenda")).unwrap();
+        assert!(agenda_nb.lembrar_repasse(maria(), false, 2_000).unwrap());
+        drop(agenda_nb);
+        conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Vec::new()))
+            .await
+            .unwrap();
+        let agenda_nb = Agenda::abrir(nb.arquivo("agenda")).unwrap();
+        assert_eq!(
+            agenda_nb
+                .buscar(&maria())
+                .and_then(|c| c.repasse)
+                .map(|l| l.repassa),
+            Some(false)
+        );
+    }
+
     #[tokio::test]
     async fn quem_ja_tinha_amigos_soma_aos_da_conta() {
         let servidor = Servidor::subir().await;

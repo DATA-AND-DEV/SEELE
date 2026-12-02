@@ -37,6 +37,10 @@ seele-video = { path = "../seele-video" }
 # duplo. O ADR 0002 é emendado por este crate comum (os dois setups QUIC
 # diferentes que o justificavam deixaram de existir).
 seele-enlace = { path = "../seele-enlace" }
+# A ponte de um amigo (desenho de alcance, §3): o app do amigo sobe o TURN
+# embutido sob demanda (`repasse_de_amigo::AtendenteDoRepasse`). Folha do grafo,
+# sem crate da casa (ADR 0072).
+seele-repasse = { path = "../seele-repasse" }
 tokio = { version = "1.53.1", features = ["full"] }
 # Só por causa do `IPV6_V6ONLY`, cujo padrão difere entre Linux, macOS e
 # Windows. A ponta WebRTC de cada sessão é aberta sobre um socket nosso, de

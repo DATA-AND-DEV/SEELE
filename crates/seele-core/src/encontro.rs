@@ -835,7 +835,7 @@ fn escolher_ponto(achados: &[SocketAddr], aviso: SocketAddr) -> Option<SocketAdd
 /// Cada lista vazia daqui deixa a causa no `seele.log` (que só grava `info`), e
 /// quem lê o log distingue um texto que não é endereço de um nome que não
 /// resolve.
-async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
+pub(crate) async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
     // Nos testes, antes do DNS: ver [`recusar_a_producao`].
     recusar_a_producao(ponto, "encontro::resolver_ponto, antes do DNS");
     let alvo = match seele_proto::uri::separar_ponto(ponto) {
@@ -1760,6 +1760,10 @@ struct PeloQuem3<'m> {
     marcas: &'m Marcas,
     servidor: Option<encontro::Resposta3>,
     escuta: Option<encontro::Resposta3>,
+    /// A chave da sala que o `AQUI` do servidor disse (ponto novo,
+    /// `encontro::linhas::chave`). **Pista**: só [`localizar_a_sala`] a usa, e
+    /// a confere contra o código.
+    chave: Option<[u8; 32]>,
 }
 
 impl<'m> PeloQuem3<'m> {
@@ -1768,6 +1772,7 @@ impl<'m> PeloQuem3<'m> {
             marcas,
             servidor: None,
             escuta: None,
+            chave: None,
         }
     }
 }
@@ -1827,6 +1832,9 @@ impl Consulta for PeloQuem3<'_> {
         let resposta = encontro::ler_resposta3(datagrama)?;
         let marca = marca_da_resposta3(&resposta).cloned();
         if marca.as_ref() == Some(self.marcas.servidor()) {
+            if matches!(resposta, encontro::Resposta3::Aqui { .. }) {
+                self.chave = encontro::linhas::chave(datagrama);
+            }
             self.servidor = Some(resposta);
         } else if marca.as_ref() == Some(self.marcas.escuta()) {
             self.escuta = Some(resposta);
@@ -1885,6 +1893,90 @@ impl Consulta for PeloQuem3<'_> {
     fn nao_resolve() -> Localizacao {
         Localizacao::PontoNaoResolve
     }
+}
+
+/// O [`PeloQuem3`] que devolve também a chave que o ponto novo disse.
+struct PeloQuem3ComChave<'m>(PeloQuem3<'m>);
+
+impl std::fmt::Debug for PeloQuem3ComChave<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// O que [`PeloQuem3ComChave`] conclui: a localização e a chave dita, sem a
+/// chave no log.
+struct ComChave(Localizacao, Option<[u8; 32]>);
+
+impl std::fmt::Debug for ComChave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ComChave")
+            .field(&self.0)
+            .field(&self.1.is_some())
+            .finish()
+    }
+}
+
+impl Consulta for PeloQuem3ComChave<'_> {
+    type Resposta = ComChave;
+
+    fn pedidos(&self, sonda: &Marca) -> [Vec<u8>; 3] {
+        self.0.pedidos(sonda)
+    }
+
+    fn ler(&mut self, datagrama: &[u8], sonda: &Marca) -> Option<Lido> {
+        self.0.ler(datagrama, sonda)
+    }
+
+    fn completa(&self) -> bool {
+        self.0.completa()
+    }
+
+    fn espera_mais(&self) -> bool {
+        self.0.espera_mais()
+    }
+
+    fn concluir(self, no_ar: bool) -> ComChave {
+        let chave = self.0.chave;
+        ComChave(self.0.concluir(no_ar), chave)
+    }
+
+    fn mudo() -> ComChave {
+        ComChave(Localizacao::PontoMudo, None)
+    }
+
+    fn nao_resolve() -> ComChave {
+        ComChave(Localizacao::PontoNaoResolve, None)
+    }
+}
+
+/// **Onde a sala deste código atende, e a chave dela, conferida** (desenho de
+/// alcance): o que quem liga precisa para falar direto com a sala de um amigo
+/// que é ponte ([`crate::repasse_de_amigo`]) e para selar o aceite para quem
+/// recebe. `None` sem endereço do servidor, ou sem a linha `CHAVE` (ponto de
+/// antes: nada disso se usa nele), ou com uma chave que o código não confere.
+pub async fn localizar_a_sala(
+    ponto: &str,
+    codigo: &seele_proto::codigo::Codigo,
+    prazo: Duration,
+) -> Option<(SocketAddr, [u8; 32])> {
+    let marcas = Marcas::da_sala(codigo);
+    let ComChave(localizacao, chave) = consultar_o_ponto(
+        ponto,
+        || PeloQuem3ComChave(PeloQuem3::nova(&marcas)),
+        prazo,
+        "quarto: a sala e a chave de um código (ENC/3)",
+    )
+    .await;
+    let Localizacao::Achada {
+        servidor: Some(servidor),
+        ..
+    } = localizacao
+    else {
+        return None;
+    };
+    let chave = chave.filter(|chave| codigo.confere_chave(chave))?;
+    Some((servidor, chave))
 }
 
 /// Onde um anfitrião 0.17 mora agora, pelo ENC/3 (`QUEM3`).

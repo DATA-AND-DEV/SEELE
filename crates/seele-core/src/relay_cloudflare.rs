@@ -559,7 +559,7 @@ fn valido(bytes: &[u8]) -> bool {
     serde_json::from_slice::<EmDisco>(bytes).is_ok()
 }
 
-fn agora_em_segundos() -> i64 {
+pub(crate) fn agora_em_segundos() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -569,7 +569,7 @@ fn agora_em_segundos() -> i64 {
 ///
 /// O `days_to_civil` de Howard Hinnant, sem crate de calendário: é a única
 /// conta de data deste módulo.
-fn mes_de(segundos: i64) -> String {
+pub(crate) fn mes_de(segundos: i64) -> String {
     let dias = segundos.div_euclid(86_400);
     let z = dias + 719_468;
     let era = z.div_euclid(146_097);

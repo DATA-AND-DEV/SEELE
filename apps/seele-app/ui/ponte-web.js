@@ -110,6 +110,9 @@ const RECUSA_SALA = "este comando controla a sala nativa; no navegador a convers
 // (`FRASES_DO_RELAY.naPagina`).
 const RECUSA_RELAY = "o relay da Cloudflare de cada um é do app do SEELE: a página não guarda a chave nem usa o relay";
 // REDE-RELAY-FIM
+// A ponte de um amigo (desenho de alcance, §3): quem empresta o PC e quem
+// aceita a ligação por ela é o app instalado, com a sala pessoal no ar.
+const RECUSA_PONTE_DE_AMIGO = "a ponte de um amigo é do app do SEELE: a página não empresta o PC nem atende pela ponte";
 // CONTA-APP-INICIO — a conta do app (CONFIGURAÇÕES › CONTA, `camada-conta.js`):
 // a identidade e o cofre moram no disco do PC. A página fala com o serviço de
 // contas pela seção dela (CONTA-WEB, `conta-web.js`), não por estes comandos.
@@ -203,6 +206,11 @@ const RECUSAS_NOMEADAS = new Map([
   ["testar_relay_cloudflare", RECUSA_RELAY],
   ["teto_do_relay_cloudflare", RECUSA_RELAY],
   // REDE-RELAY-FIM
+  // A ponte de um amigo (CONFIGURAÇÕES › REDE e o aceite na tela).
+  ["ligar_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  ["ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  ["responder_aceite_da_ponte", RECUSA_PONTE_DE_AMIGO],
+  ["teto_da_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
   // CONTA-APP-INICIO
   ["conta_apagar", RECUSA_CONTA_DO_APP],
   ["conta_aparelhos", RECUSA_CONTA_DO_APP],

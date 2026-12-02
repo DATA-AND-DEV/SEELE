@@ -94,19 +94,25 @@ impl Papel {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct CaminhoGravado {
     /// Como conectou: `rede_local`, `ipv6`, `endereco_publico` (uma porta
-    /// aberta no roteador, ou um servidor com IP público) ou `furo_pelo_ponto`
-    /// (o ponto de encontro avisou o outro lado, que furou o NAT). `None`
-    /// quando a chegada não soube dizer.
+    /// aberta no roteador, ou um servidor com IP público), `furo_pelo_ponto`
+    /// (o ponto de encontro avisou o outro lado, que furou o NAT),
+    /// `relay_cloudflare` (pelo relay da Cloudflare de quem liga) ou `ponte`
+    /// (pelo PC de um amigo, ver `ponte`). `None` quando a chegada não soube
+    /// dizer.
     pub(crate) como: Option<&'static str>,
     /// `ipv4` ou `ipv6`, pelo endereço que o ICE escolheu.
     pub(crate) familia: Option<&'static str>,
     /// O tipo do candidato do outro lado, em termos de ICE: `host` (endereço
     /// da própria máquina: rede local ou IPv6), `srflx` (o endereço IPv4
-    /// público como o mundo o vê) ou `prflx` (o outro lado respondeu de um
-    /// endereço que ninguém discou). Ver `seele_core::enlace::ParEscolhido`.
+    /// público como o mundo o vê), `prflx` (o outro lado respondeu de um
+    /// endereço que ninguém discou) ou `relay` (o endereço de um relay). Ver `seele_core::enlace::ParEscolhido`.
     pub(crate) candidato: Option<&'static str>,
     /// O endereço do outro lado, como o ICE o usa.
     pub(crate) endereco: Option<String>,
+    /// O nome do amigo cujo PC repassou a voz, quando `como` é `ponte`
+    /// (desenho de alcance, §3). Fora do arquivo quando não há.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ponte: Option<String>,
 }
 
 impl CaminhoGravado {
@@ -119,10 +125,23 @@ impl CaminhoGravado {
                 familia: None,
                 candidato: None,
                 endereco: None,
+                ponte: None,
             };
         };
         let ip = par.endereco.ip().to_canonical();
         let familia = if ip.is_ipv4() { "ipv4" } else { "ipv6" };
+        // **Por um relay** (desenho de alcance): o candidato é `relay`, e o
+        // `como` diz de quem — o relay da Cloudflare de quem liga ou a ponte
+        // de um amigo, com o nome dele.
+        if let Some(relay) = par.relay {
+            return Self {
+                como: Some(relay),
+                familia: Some(familia),
+                candidato: Some("relay"),
+                endereco: Some(par.endereco.to_string()),
+                ponte: amostra.ponte.clone().filter(|_| relay == "ponte"),
+            };
+        }
         let candidato = if par.fora_dos_discados {
             "prflx"
         } else if ip.is_ipv6() || !e_publico(ip) {
@@ -135,6 +154,7 @@ impl CaminhoGravado {
             familia: Some(familia),
             candidato: Some(candidato),
             endereco: Some(par.endereco.to_string()),
+            ponte: None,
         }
     }
 }

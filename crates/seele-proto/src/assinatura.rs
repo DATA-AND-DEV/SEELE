@@ -44,7 +44,7 @@ pub const ROTULO_PROVA_DE_CLIENTE_2: &[u8] = b"SEELE/2 prova-de-cliente\0";
 pub const ROTULO_APRESENTACAO_DA_SALA: &[u8] = b"SEELE/2 apresentacao-da-sala\0";
 
 /// Todos os rótulos, para o guarda de que eles não se encontram.
-pub const ROTULOS: [&[u8]; 7] = [
+pub const ROTULOS: [&[u8]; 8] = [
     ROTULO_PROVA_DE_CLIENTE,
     ROTULO_MORO2,
     ROTULO_PROVA_DE_CLIENTE_2,
@@ -52,7 +52,37 @@ pub const ROTULOS: [&[u8]; 7] = [
     crate::encontro::ROTULO_MORO3,
     ROTULO_CONVITE_PESSOAL,
     ROTULO_PEDIDO_PESSOAL,
+    ROTULO_PEDIDO_DE_REPASSE,
 ];
+
+/// O pedido de quem liga ao app de um amigo que serve de ponte (desenho de
+/// alcance, §3): a mensagem é [`pedido_de_repasse`].
+pub const ROTULO_PEDIDO_DE_REPASSE: &[u8] = b"SEELE-REPASSE/1 pedido\0";
+
+/// O que a chave de quem liga assina num pedido à ponte de um amigo
+/// ([`crate::repasse_de_amigo`]): `ROTULO_PEDIDO_DE_REPASSE ‖ efêmera ‖ chave
+/// do amigo ‖ tipo ‖ destino ‖ instante`. A efêmera é a X25519 pública do
+/// envelope, a chave do amigo é a Ed25519 da ponte, o destino vai em 17 bytes
+/// (família e IP, zeros sem destino) e o instante em ms Unix, `u64`
+/// big-endian. Tudo de tamanho fixo: dois pedidos diferentes nunca dão a mesma
+/// mensagem, e a menor tem 113 bytes (nenhuma cabe nos 32 de um nonce).
+#[must_use]
+pub fn pedido_de_repasse(
+    efemera: &[u8; 32],
+    chave_do_amigo: &[u8; 32],
+    tipo: u8,
+    destino: &[u8; 17],
+    instante_ms: u64,
+) -> Vec<u8> {
+    let mut mensagem = Vec::with_capacity(ROTULO_PEDIDO_DE_REPASSE.len() + 32 + 32 + 1 + 17 + 8);
+    mensagem.extend_from_slice(ROTULO_PEDIDO_DE_REPASSE);
+    mensagem.extend_from_slice(efemera);
+    mensagem.extend_from_slice(chave_do_amigo);
+    mensagem.push(tipo);
+    mensagem.extend_from_slice(destino);
+    mensagem.extend_from_slice(&instante_ms.to_be_bytes());
+    mensagem
+}
 
 /// O convite pessoal compartilhado fora do ponto de encontro.
 pub const ROTULO_CONVITE_PESSOAL: &[u8] = b"SEELE-CHAMADA/1 convite\0";

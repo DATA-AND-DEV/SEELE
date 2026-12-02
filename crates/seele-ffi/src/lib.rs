@@ -155,11 +155,14 @@ pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
 
 /// Os relays de uma ligação (desenho de alcance, §1): a casca monta a fonte com
 /// o relay da Cloudflare dela e a passa em [`ConnectConfig::relays`].
-pub use seele_core::enlace::{FonteDeRelays, OrigemDoRelay, Relay};
+pub use seele_core::enlace::{DestinoDoRelay, FonteDeRelays, OrigemDoRelay, Relay};
 /// O relay da Cloudflare de cada um (desenho de alcance, §2), para
 /// CONFIGURAÇÕES › REDE: a casca guarda a chave, o aceite e o teto, e a
 /// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.
 pub use seele_core::relay_cloudflare;
+/// A ponte de um amigo (desenho de alcance, §3): a opção, o atendente da sala
+/// e a fonte de relays de quem liga.
+pub use seele_core::repasse_de_amigo;
 
 /// A conta SEELE no aparelho (C3), para CONFIGURAÇÕES › CONTA: criar, entrar,
 /// trocar de pessoa, a frase, os aparelhos e a sincronização das listas. A
@@ -639,6 +642,41 @@ pub fn semente_da_sala(home: &str) -> Result<SementeDaSala, ConnectionError> {
     semente_com(home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref())
 }
 
+/// **A ponte de um amigo como último degrau de uma ligação** (desenho de
+/// alcance, §3): a fonte de relays que procura os `amigos` lembrados como
+/// ponte, pede o aceite a `aceite_de` (a ligação pessoal) e a credencial ao
+/// primeiro que serve. Assinada com a chave desta máquina, que não sai daqui.
+///
+/// # Errors
+///
+/// A identidade não abriu.
+pub fn fonte_da_ponte(
+    home: &str,
+    ponto: String,
+    amigos: Vec<seele_core::repasse_de_amigo::AmigoQueRepassa>,
+    meu_nome: &str,
+    aceite_de: Option<Codigo>,
+) -> Result<seele_core::enlace::FonteDeRelays, ConnectionError> {
+    let semente = semente_da_sala(home)?;
+    Ok(seele_core::repasse_de_amigo::PonteDaLigacao {
+        ponto,
+        amigos,
+        minha: semente.0,
+        meu_nome: meu_nome.to_owned(),
+        aceite_de,
+        ao_desfecho: None,
+    }
+    .fonte())
+}
+
+/// **A troca «sou ponte»** (decisão 8): pergunta à sala de `amigo` se a ponte
+/// dele está ligada, assinando com a chave desta máquina. `None` quando não
+/// deu para saber. Ver `seele_core::repasse_de_amigo::perguntar_se_repassa`.
+pub async fn perguntar_se_repassa(home: &str, ponto: &str, amigo: &Codigo) -> Option<bool> {
+    let semente = semente_da_sala(home).ok()?;
+    seele_core::repasse_de_amigo::perguntar_se_repassa(ponto, amigo, &semente.0).await
+}
+
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
 fn semente_com(home: &str, variavel: Option<&str>) -> Result<SementeDaSala, ConnectionError> {
     chave_com(home, variavel).map(SementeDaSala)
@@ -816,6 +854,14 @@ pub struct ConnectConfig {
     /// quando o caminho direto não abre, e para onde somar o que passou pelos
     /// da Cloudflare de quem liga. `None` é a escada de sempre, sem relay.
     pub relays: Option<RelaysDaLigacao>,
+}
+
+/// O nome de quem repassa, quando o caminho anda pela ponte de um amigo.
+fn nome_da_ponte(origem: Option<seele_core::enlace::OrigemDoRelay>) -> Option<String> {
+    match origem? {
+        seele_core::enlace::OrigemDoRelay::Repasse { nome } => Some(nome),
+        seele_core::enlace::OrigemDoRelay::SuaCloudflare => None,
+    }
 }
 
 /// **Os relays de uma ligação** (desenho de alcance, §1–2).
@@ -1680,6 +1726,9 @@ struct Shared {
     /// O par que o ICE escolheu, lido do enlace a cada volta de medição. Só o
     /// registro local da chamada o lê ([`Connection::amostra_da_voz`]).
     par_escolhido: Mutex<Option<seele_core::enlace::ParEscolhido>>,
+    /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
+    /// de um amigo (desenho de alcance, §3). Lido junto do par.
+    ponte_do_caminho: Mutex<Option<String>>,
     /// A última perda de subida que o servidor mandou, em bits de `f32`
     /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
     /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
@@ -2614,6 +2663,7 @@ impl Connection {
             jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
             caminho: Mutex::new(None),
             par_escolhido: Mutex::new(None),
+            ponte_do_caminho: Mutex::new(None),
             perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
@@ -4368,6 +4418,12 @@ impl Connection {
                 .ok()
                 .and_then(|par| *par)
                 .map(amostra_da_voz::ParDaVoz::de),
+            ponte: self
+                .shared
+                .ponte_do_caminho
+                .lock()
+                .ok()
+                .and_then(|ponte| ponte.clone()),
             entrada,
             saida,
             fontes: telemetria
@@ -6343,6 +6399,9 @@ async fn drive(
     // uma troca de caminho falsa na volta de medição.
     if let Ok(mut par) = shared.par_escolhido.lock() {
         *par = client.par_escolhido();
+    }
+    if let Ok(mut ponte) = shared.ponte_do_caminho.lock() {
+        *ponte = nome_da_ponte(client.relay_do_caminho());
     }
     shared.gravar_impressao(client.pin_decision());
     // O protocolo que o `Hello` negociou: é com ele que `Connection` decide se
@@ -8542,6 +8601,9 @@ fn measure(sync: &mut Signal, client: &Enlace, shared: &Arc<Shared>) -> bool {
     // O par do ICE, para o registro da chamada: lido como o resto, sem aviso.
     if let Ok(mut par) = shared.par_escolhido.lock() {
         *par = client.par_escolhido();
+    }
+    if let Ok(mut ponte) = shared.ponte_do_caminho.lock() {
+        *ponte = nome_da_ponte(client.relay_do_caminho());
     }
     // Diagnóstico só da build de teste do CUA (`SEELE_AUDIO_DE_MENTIRA=1`):
     // sobre a cópia acima, com o lock da voz já solto. Ver `diagnostico_da_voz`.

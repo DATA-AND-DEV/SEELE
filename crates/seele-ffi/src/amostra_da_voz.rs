@@ -30,6 +30,9 @@ pub struct AmostraDaVoz {
     pub caminho: Option<&'static str>,
     /// O par que o ICE escolheu (`seele_core::enlace::ParEscolhido`).
     pub par: Option<ParDaVoz>,
+    /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
+    /// de um amigo («pela ponte de Maria»).
+    pub ponte: Option<String>,
     /// O microfone aberto, pelo nome que o sistema dá.
     pub entrada: Option<String>,
     /// A saída aberta, pelo nome que o sistema dá.
@@ -45,6 +48,10 @@ pub struct ParDaVoz {
     pub endereco: SocketAddr,
     /// O endereço não era nenhum dos discados: candidato refletido pelo par.
     pub fora_dos_discados: bool,
+    /// O caminho anda por um relay: `relay_cloudflare` (o relay da Cloudflare
+    /// de quem liga) ou `ponte` (o repasse do PC de um amigo). `None` é
+    /// direto.
+    pub relay: Option<&'static str>,
 }
 
 /// O que esta ponta contou de uma pessoa que ela ouve. Cumulativo.
@@ -105,6 +112,10 @@ impl ParDaVoz {
         Self {
             endereco: par.endereco,
             fora_dos_discados: par.fora_dos_discados,
+            relay: par.relay.map(|relay| match relay {
+                seele_core::enlace::TipoDeRelay::SuaCloudflare => "relay_cloudflare",
+                seele_core::enlace::TipoDeRelay::Repasse => "ponte",
+            }),
         }
     }
 }

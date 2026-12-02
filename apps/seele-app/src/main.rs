@@ -62,7 +62,11 @@ mod recorte;
 // CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
 mod conta;
 mod rede;
+// A ponte de um amigo (desenho de alcance, §3): a opção, o lado da sala e o
+// último degrau de uma ligação. A rede medida é dela.
+mod rede_medida;
 mod registro_de_chamada;
+mod repasse_de_amigo;
 // A redução de imagem de MOD mora no `seele-sessao` desde a Tarefa 2.6 da F4.
 use seele_ffi::reducao;
 mod sala;
@@ -1685,6 +1689,22 @@ async fn connect<R: tauri::Runtime>(
     // certificado dela. Com o código, vale ele
     // (`seele_ffi::ConnectConfig::codigo_esperado`).
     let codigo_da_sala = sala::codigo_se_for_a_sala(&session, &server, &home);
+    // **A ponte de um amigo, o último degrau** (desenho de alcance, §3): só
+    // numa ligação pessoal (`@CÓDIGO`) para outra pessoa, e só com o aceite
+    // dela. Sem amigo lembrado como ponte, nada muda.
+    let codigo_ligado = server
+        .trim()
+        .strip_prefix('@')
+        .and_then(|codigo| seele_ffi::Codigo::ler(codigo).ok())
+        .filter(|_| codigo_da_sala.is_none());
+    let ponte_da_ligacao = codigo_ligado.and_then(|codigo| {
+        repasse_de_amigo::fonte_da_ligacao(
+            &home,
+            seele_ffi::ponto_de_encontro(),
+            &nickname,
+            Some(codigo),
+        )
+    });
     let config = ConnectConfig {
         server,
         alternate_servers: alternativos,
@@ -1715,10 +1735,12 @@ async fn connect<R: tauri::Runtime>(
         // **O relay da Cloudflare de quem liga** (desenho de alcance, §2): só é
         // pedido se o direto não abrir. Um arquivo ilegível não impede de
         // ligar: a ligação segue a escada de sempre.
-        relays: app
-            .try_state::<rede::RelayDoApp>()
-            .and_then(|estado| estado.relay(std::path::Path::new(&casa)).ok())
-            .map(rede::relays_da_ligacao),
+        relays: repasse_de_amigo::com_a_ponte(
+            app.try_state::<rede::RelayDoApp>()
+                .and_then(|estado| estado.relay(std::path::Path::new(&casa)).ok())
+                .map(rede::relays_da_ligacao),
+            ponte_da_ligacao,
+        ),
     };
 
     // `connect` blocks on a QUIC handshake. Running it on the async runtime's
@@ -12615,6 +12637,74 @@ async fn conta_apagar(
 }
 // ── fim de CONFIGURAÇÕES › CONTA ─────────────────────────────────────────
 
+// ── A ponte de um amigo (desenho de alcance, §3) ───────────────────────────
+
+/// CONFIGURAÇÕES › REDE: «Deixar meus amigos usarem este PC como ponte», como
+/// está agora, e por que não serve, quando não serve.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    repasse.estado(std::path::Path::new(&config_dir(&app)))
+}
+
+/// Liga ou desliga a ponte. Desligar desce o repasse sem ligação no próximo
+/// pedido, e nenhuma credencial nova sai.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn ligar_ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    ligada: bool,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    let pasta = config_dir(&app);
+    let pasta = std::path::Path::new(&pasta);
+    repasse
+        .opcao(pasta)?
+        .ligar(ligada)
+        .map_err(|_| "disco".to_owned())?;
+    repasse.estado(pasta)
+}
+
+/// Troca o teto do mês da ponte, em GB.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn teto_da_ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    gb: u32,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    let pasta = config_dir(&app);
+    let pasta = std::path::Path::new(&pasta);
+    repasse
+        .opcao(pasta)?
+        .definir_teto_gb(gb)
+        .map_err(|_| "disco".to_owned())?;
+    repasse.estado(pasta)
+}
+
+/// A resposta da pessoa à pergunta «aceitar a ligação pela ponte de …?»
+/// (`aceite-da-ponte`). `false` quando a pergunta já tinha caducado.
+#[tauri::command]
+fn responder_aceite_da_ponte(
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    id: u64,
+    aceito: bool,
+) -> bool {
+    repasse.responder_aceite(id, aceito)
+}
+
 fn preferencias<R: tauri::Runtime>(
     app: &AppHandle<R>,
 ) -> Option<seele_ffi::preferences::Preferences> {
@@ -14612,6 +14702,11 @@ fn main() {
         .manage(rede::RelayDoApp::default())
         // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
         .manage(conta::ContaDoApp::default())
+        // A ponte de um amigo: a opção, o atendente da sala e os aceites que
+        // esperam a pessoa (`repasse_de_amigo.rs`).
+        .manage(std::sync::Arc::new(
+            repasse_de_amigo::RepasseDoApp::default(),
+        ))
         // A janela vir à frente devolve a tecla ao sistema, e sair da frente a
         // pede; fechada, devolve. Só avisa: este fecho roda na thread principal.
         .on_window_event(|janela, evento| {
@@ -14874,6 +14969,10 @@ fn main() {
             conta_sincronizar,
             conta_exportar,
             conta_apagar,
+            ponte_de_amigo,
+            ligar_ponte_de_amigo,
+            teto_da_ponte_de_amigo,
+            responder_aceite_da_ponte,
             versoes_instaladas,
             servidores_guardados,
             criar_servidor,

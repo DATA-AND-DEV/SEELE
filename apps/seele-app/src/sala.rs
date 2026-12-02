@@ -19,6 +19,8 @@
 //! - **Uma porta 8385 ocupada é dita**, e não engolida: [`FalhaDaSala::PortaOcupada`]
 //!   vira a frase «NINGUÉM CONSEGUE TE LIGAR AGORA».
 
+use std::sync::Arc;
+
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// O canal por onde o estado da sala chega à casca.
@@ -134,11 +136,16 @@ pub(crate) fn registro_de(
 /// `config`, na `porta`, registrando no `ponto` quando há.
 ///
 /// Separada de [`subir`] para o teste subir uma sala de verdade sem janela:
-/// porta zero e sem ponto.
+/// porta zero e sem ponto (`sem_atencoes`).
+///
+/// `atencoes` monta o que a sala atende além do `CHAMADO` (a ponte de um amigo
+/// e o aceite: `crate::repasse_de_amigo`); quem a chama com a semente é a
+/// própria subida da sala, no `seele-server`.
 pub(crate) async fn subir_em(
     config: &str,
     porta: u16,
     ponto: Option<String>,
+    atencoes: impl FnOnce(&[u8; 32]) -> seele_server::alcance::encontro::AtencoesDaSala,
 ) -> Result<seele_server::hospedagem::Hospedagem, FalhaDaSala> {
     let semente = seele_ffi::semente_da_sala(config).map_err(|erro| {
         tracing::warn!(
@@ -172,12 +179,13 @@ pub(crate) async fn subir_em(
                     .map_or(0, |d| d.as_secs()),
             }
         });
-        seele_server::hospedagem::Hospedagem::iniciar_sala_do_aparelho(
+        seele_server::hospedagem::Hospedagem::iniciar_sala_completa(
             porta,
             semente.bytes(),
             apelido,
             ponto,
             aparelho,
+            atencoes,
         )
         .await
     };
@@ -189,6 +197,12 @@ pub(crate) async fn subir_em(
         tracing::warn!(?falha, erro = %format!("{erro:#}"), "a sala pessoal não subiu");
         falha
     })
+}
+
+/// A sala sem a ponte de um amigo nem o aceite: a dos testes.
+#[cfg(test)]
+pub(crate) fn sem_atencoes(_: &[u8; 32]) -> seele_server::alcance::encontro::AtencoesDaSala {
+    seele_server::alcance::encontro::AtencoesDaSala::default()
 }
 
 /// O nome com que a sala sobe: o apelido gravado, **cortado na última fronteira
@@ -262,13 +276,26 @@ pub(crate) async fn subir<R: Runtime>(app: AppHandle<R>, subida: Subida) {
 /// até ela cair.
 pub(crate) async fn subir_agora<R: Runtime>(app: AppHandle<R>, subida: Subida) {
     anunciar(&app, EstadoDaSala::Subindo);
-    let sala = match subir_em(&subida.config, subida.porta, subida.ponto).await {
+    let repasse = app
+        .try_state::<Arc<crate::repasse_de_amigo::RepasseDoApp>>()
+        .map(|estado| Arc::clone(&estado));
+    let atencoes = |semente: &[u8; 32]| {
+        repasse.as_ref().map_or_else(Default::default, |repasse| {
+            repasse.atencoes(&app, &subida.config, *semente)
+        })
+    };
+    let sala = match subir_em(&subida.config, subida.porta, subida.ponto, atencoes).await {
         Ok(sala) => sala,
         Err(motivo) => {
             anunciar(&app, EstadoDaSala::Falhou { motivo });
             return;
         }
     };
+    // A ponte de um amigo só serve com caminho alcançável: o IP de fora sai
+    // do alcance desta sala.
+    if let Some(repasse) = &repasse {
+        repasse.anotar_alcance(sala.alcance());
+    }
     let registro = sala.registro_no_quarto();
     let recepcao = sala.recepcao();
     // **Os bloqueados da agenda, antes de tudo o mais.** A sala já aceita
@@ -358,6 +385,10 @@ pub(crate) async fn desligar<R: Runtime>(app: &AppHandle<R>) {
     anunciar(app, EstadoDaSala::Desligada);
     if let Some(sala) = sala {
         sala.hospedagem.encerrar().await;
+    }
+    // A ponte desce com a sala, e o que passou no mês fica guardado.
+    if let Some(repasse) = app.try_state::<Arc<crate::repasse_de_amigo::RepasseDoApp>>() {
+        repasse.sala_desceu(std::path::Path::new(&crate::config_dir(app)));
     }
 }
 
@@ -684,7 +715,7 @@ mod a_sala_pessoal {
     #[tokio::test]
     async fn a_sala_sobe_com_a_chave_desta_maquina_e_com_a_campainha() {
         let casa = casa_com_a_chave(3);
-        let sala = subir_em(casa.path().to_str().unwrap(), 0, None)
+        let sala = subir_em(casa.path().to_str().unwrap(), 0, None, super::sem_atencoes)
             .await
             .expect("a sala não subiu");
         // **A impressão da sala é a da chave da pessoa** desde o enlace da 0.17
@@ -720,7 +751,14 @@ mod a_sala_pessoal {
         // «a porta 8385 está em uso».
         let casa = casa_com_a_chave(3);
         let outra_casa = casa_com_a_chave(4);
-        let Ok(outra) = subir_em(outra_casa.path().to_str().unwrap(), 0, None).await else {
+        let Ok(outra) = subir_em(
+            outra_casa.path().to_str().unwrap(),
+            0,
+            None,
+            super::sem_atencoes,
+        )
+        .await
+        else {
             panic!("a primeira sala não subiu");
         };
         let porta = outra.endereco().port();
@@ -745,7 +783,13 @@ mod a_sala_pessoal {
                 so_seis.local_addr().unwrap().as_socket().unwrap().port(),
             ),
         ] {
-            let subida = subir_em(casa.path().to_str().unwrap(), porta, None).await;
+            let subida = subir_em(
+                casa.path().to_str().unwrap(),
+                porta,
+                None,
+                super::sem_atencoes,
+            )
+            .await;
             assert_eq!(
                 subida.as_ref().err(),
                 Some(&FalhaDaSala::PortaOcupada),
@@ -764,7 +808,13 @@ mod a_sala_pessoal {
     async fn sem_a_identidade_a_sala_diz_por_que() {
         // A pasta de dados é um arquivo: a chave não tem onde ser criada.
         let arquivo = tempfile::NamedTempFile::new().unwrap();
-        let subida = subir_em(arquivo.path().to_str().unwrap(), 0, None).await;
+        let subida = subir_em(
+            arquivo.path().to_str().unwrap(),
+            0,
+            None,
+            super::sem_atencoes,
+        )
+        .await;
         assert_eq!(subida.err(), Some(FalhaDaSala::IdentidadeIndisponivel));
     }
 
@@ -915,7 +965,7 @@ mod a_sala_pessoal {
         let sessao = app.state::<crate::Session>();
 
         *sessao.sala.lock().unwrap() = EstadoDaSala::Desligada;
-        let sala = subir_em(casa.path().to_str().unwrap(), 0, None)
+        let sala = subir_em(casa.path().to_str().unwrap(), 0, None, super::sem_atencoes)
             .await
             .unwrap();
         let Some(largada) = guardar_se_ainda_subindo(&sessao, sala) else {
@@ -925,7 +975,7 @@ mod a_sala_pessoal {
         assert!(!no_ar(&app));
 
         *sessao.sala.lock().unwrap() = EstadoDaSala::Subindo;
-        let sala = subir_em(casa.path().to_str().unwrap(), 0, None)
+        let sala = subir_em(casa.path().to_str().unwrap(), 0, None, super::sem_atencoes)
             .await
             .unwrap();
         assert!(
@@ -943,7 +993,7 @@ mod a_sala_pessoal {
     ) -> (std::sync::Arc<seele_server::recepcao::Recepcao>, u16) {
         let sessao = app.state::<crate::Session>();
         *sessao.sala.lock().unwrap() = EstadoDaSala::Subindo;
-        let sala = subir_em(casa.path().to_str().unwrap(), 0, None)
+        let sala = subir_em(casa.path().to_str().unwrap(), 0, None, super::sem_atencoes)
             .await
             .unwrap();
         let porta = sala.endereco().port();
@@ -1269,7 +1319,9 @@ mod a_sala_pessoal {
     async fn seu_codigo_e_o_do_dono_da_sala_desta_maquina() {
         let casa = casa_com_a_chave(4);
         let config = casa.path().to_str().unwrap();
-        let sala = subir_em(config, 0, None).await.unwrap();
+        let sala = subir_em(config, 0, None, super::sem_atencoes)
+            .await
+            .unwrap();
         let dono = sala.recepcao().unwrap().sala().dono;
         assert_eq!(
             meu_codigo_em(config),

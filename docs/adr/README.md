@@ -53,7 +53,7 @@ o ganho é de estética.
 | [0019](0019-frontend-sem-framework-e-sem-npm.md) | Frontend do desktop sem framework e sem npm | aceito · emendado no navegador pelo `0057` | `05` — frontend desktop |
 | [0020](0020-o-que-o-tauri-traz-junto.md) | O que o Tauri traz junto, e por que aceitamos | aceito | `01` — dependências do app |
 | [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito · o convite de vários usos, por pessoa, emendado pelo `0071` | `08` — admissão |
-| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026) | `01` — alcance fora da rede local |
+| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026), e pelo `0074` (o relay de quem usa e a ponte de um amigo, proposto) | `01` — alcance fora da rede local |
 | [0023](0023-idioma-dentro-do-seele-core.md) | Idioma dentro do `seele-core` | aceito | `10` — idioma |
 | [0024](0024-faixas-de-sincronia-em-tres-e-a-media-no-core.md) | Faixas do sinal em três, e a média da sala no core | aceito | `03` — sincronia |
 | [0025](0025-limitacao-de-taxa-em-dois-baldes.md) | Limitação de taxa: dois baldes, e um aviso antes da porta | aceito | `08` — limitação de taxa |
@@ -103,6 +103,7 @@ o ganho é de estética.
 | [0071](0071-o-convite-que-entra-direto.md) | O convite que entra direto, de vários usos, por pessoa | **aceito** · 01/12/2026 | emenda o 0030 (o convite aprova quando quem o criou disse que pode) e o 0021 (vários usos, por pessoa, prazo opcional) |
 | [0072](0072-o-repasse-e-um-turn-minimo-proprio.md) | O repasse é um servidor TURN mínimo, próprio | proposto · 01/12/2026 | o TURN embutido da ponte de amigo: credencial por par de endereços, um para um, tetos, silêncio a estranhos; `seele-repasse` (parte P2 do plano de alcance e conta) |
 | [0073](0073-a-identidade-acompanha-a-pessoa-pela-conta.md) | A identidade acompanha a pessoa pela conta, e o `identity.key` continua cru | proposto · 02/12/2026 | emenda o 0061: cofre aberto só no aparelho, 24 palavras, trocar e remover arquivam, id de aparelho e a linha `APARELHO` do `MORO3` (parte C3 do plano de alcance e conta) |
+| [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md) | O relay de quem usa e a ponte de um amigo entram na escada | proposto · 02/12/2026 | emenda o 0022 e o 0063: o relay TURN da Cloudflare na conta de quem liga e a ponte do PC de um amigo (só amigos, com aceite de quem recebe, desligada por padrão); parte P5 do plano de alcance e conta |
 
 ## O que ainda não tem ADR
 

@@ -232,7 +232,9 @@ impl FontesLocais for FontesDaLinha {
             itens.push(Conteudo::Amigo(Amigo {
                 codigo: contato.codigo.to_string(),
                 nome: contato.nome.clone().unwrap_or_default(),
-                e_ponte: false,
+                // A lembrança «é ponte» da ponte de um amigo (desenho de
+                // alcance §3): o que o amigo disse da última vez que se falaram.
+                e_ponte: contato.repasse.is_some_and(|lembranca| lembranca.repassa),
             }));
         }
         let conhecidos =
@@ -282,7 +284,16 @@ impl FontesLocais for FontesDaLinha {
             match item {
                 Conteudo::Amigo(amigo) => {
                     if let Ok(codigo) = Codigo::ler(&amigo.codigo) {
-                        agenda.adicionar_amigo(codigo, &amigo.nome)?;
+                        agenda.adicionar_amigo(codigo.clone(), &amigo.nome)?;
+                        // O «é ponte» que outro aparelho aprendeu só preenche o
+                        // que esta agenda não sabe: com o instante zero, uma
+                        // lembrança daqui (de uma conversa de verdade) sempre
+                        // vence (`Agenda::lembrar_repasse`).
+                        let sem_lembranca =
+                            agenda.buscar(&codigo).is_some_and(|c| c.repasse.is_none());
+                        if sem_lembranca && amigo.e_ponte {
+                            agenda.lembrar_repasse(codigo, true, 0)?;
+                        }
                     }
                 }
                 Conteudo::Servidor(servidor) if servidor.hospedado_em.is_none() => {
@@ -307,10 +318,18 @@ impl FontesLocais for FontesDaLinha {
 
     fn completar(&self, local: Conteudo, na_conta: Option<&Conteudo>) -> Conteudo {
         match (local, na_conta) {
-            // A agenda ainda não sabe quem é ponte (P5): vale o que a conta
-            // tem, até a agenda saber.
+            // Um amigo de quem esta agenda ainda não tem lembrança «é ponte»
+            // fica com o que a conta tem: um aparelho que nunca falou com ele
+            // não apaga o que outro aprendeu. Com lembrança, vale a daqui.
             (Conteudo::Amigo(mut amigo), Some(Conteudo::Amigo(da_conta))) => {
-                amigo.e_ponte = da_conta.e_ponte;
+                let sem_lembranca = Agenda::abrir(self.agenda.clone()).is_ok_and(|agenda| {
+                    Codigo::ler(&amigo.codigo).is_ok_and(|codigo| {
+                        agenda.buscar(&codigo).is_some_and(|c| c.repasse.is_none())
+                    })
+                });
+                if sem_lembranca {
+                    amigo.e_ponte = da_conta.e_ponte;
+                }
                 Conteudo::Amigo(amigo)
             }
             (local, _) => local,

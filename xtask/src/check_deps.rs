@@ -104,6 +104,9 @@ const RULES: &[(&str, &[&str])] = &[
             // A conta (C3): o cliente HTTP do serviço de contas mora no núcleo,
             // e a cripto pura dele é o `seele-conta`.
             "seele-conta",
+            // A ponte de um amigo sobe o TURN embutido (desenho de alcance,
+            // §3). O `seele-repasse` é folha: não vê nada da casa.
+            "seele-repasse",
         ],
     ),
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo

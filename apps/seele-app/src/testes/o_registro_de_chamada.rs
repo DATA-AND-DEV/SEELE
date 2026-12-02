@@ -35,7 +35,9 @@ fn amostra(fontes: Vec<FonteDaVoz>) -> AmostraDaVoz {
         par: Some(ParDaVoz {
             endereco: "203.0.113.7:8383".parse().expect("um endereço"),
             fora_dos_discados: false,
+            relay: None,
         }),
+        ponte: None,
         entrada: Some("Microfone USB".into()),
         saida: Some("Fones".into()),
         fontes,
@@ -120,6 +122,7 @@ fn o_tipo_do_candidato_sai_do_endereco_e_dos_discados() {
         a.par = Some(ParDaVoz {
             endereco: endereco.parse().expect("endereço"),
             fora_dos_discados: fora,
+            relay: None,
         });
         CaminhoGravado::da(&a)
     };
@@ -149,6 +152,38 @@ fn o_tipo_do_candidato_sai_do_endereco_e_dos_discados() {
         (sem.familia, sem.candidato, sem.endereco),
         (None, None, None)
     );
+}
+
+#[test]
+fn pelo_relay_o_candidato_e_relay_e_o_como_diz_de_quem() {
+    let pelo = |relay: &'static str, ponte: Option<&str>| {
+        let mut a = amostra(vec![]);
+        a.par = Some(ParDaVoz {
+            endereco: "198.51.100.30:50000".parse().expect("endereço"),
+            fora_dos_discados: false,
+            relay: Some(relay),
+        });
+        a.ponte = ponte.map(str::to_owned);
+        CaminhoGravado::da(&a)
+    };
+    let cloudflare = pelo("relay_cloudflare", None);
+    assert_eq!(
+        (cloudflare.como, cloudflare.candidato, cloudflare.ponte),
+        (Some("relay_cloudflare"), Some("relay"), None)
+    );
+    let ponte = pelo("ponte", Some("Maria"));
+    assert_eq!(
+        (ponte.como, ponte.candidato, ponte.ponte.as_deref()),
+        (Some("ponte"), Some("relay"), Some("Maria"))
+    );
+    let gravado = serde_json::to_value(&ponte).expect("json");
+    assert_eq!(gravado["ponte"], "Maria");
+    // Sem ponte, o campo nem aparece: o arquivo de antes continua igual.
+    let direto = CaminhoGravado::da(&amostra(vec![]));
+    assert!(serde_json::to_value(&direto)
+        .expect("json")
+        .get("ponte")
+        .is_none());
 }
 
 #[test]
@@ -210,6 +245,7 @@ fn os_eventos_saem_do_que_mudou() {
     agora.par = Some(ParDaVoz {
         endereco: "198.51.100.4:61000".parse().expect("endereço"),
         fora_dos_discados: true,
+        relay: None,
     });
     agora.entrada = Some("Microfone do notebook".into());
     let linhas: Vec<serde_json::Value> = chamada.segundo(1000, &agora).iter().map(json).collect();
@@ -336,6 +372,7 @@ fn o_registro_nao_leva_conteudo() {
     agora.par = Some(ParDaVoz {
         endereco: "198.51.100.4:1".parse().expect("endereço"),
         fora_dos_discados: false,
+        relay: None,
     });
     let mut linhas = vec![cabecalho];
     linhas.extend(chamada.segundo(1000, &agora));
@@ -544,6 +581,7 @@ fn o_par_que_chega_tarde_nao_e_troca() {
     outro.par = Some(ParDaVoz {
         endereco: "198.51.100.4:1".parse().expect("endereço"),
         fora_dos_discados: false,
+        relay: None,
     });
     let linhas = chamada.segundo(2000, &outro);
     assert!(linhas

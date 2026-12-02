@@ -5153,3 +5153,52 @@ const FRASES_DA_CONTA = Object.freeze({
   naPagina: "Esta é a conta do app do SEELE. No navegador, use a seção CONTA desta página.",
 });
 // CONTA-APP-FIM
+
+// --- a ponte de um amigo (CONFIGURAÇÕES › REDE e o aceite na tela) ---
+
+/**
+ * **A ponte de um amigo** (desenho de alcance, §3). A regra é do núcleo
+ * (`seele_core::repasse_de_amigo`); aqui, o texto.
+ *
+ * A opção nasce desligada. Ligada, o PC empresta a internet **só a quem está
+ * em AMIGOS**, só numa rede que não é medida, só com caminho direto de fora
+ * (IPv6 ou IP próprio), e até o limite do mês. Quem recebe a ligação aceita
+ * na hora (`aceite`): nada passa por um terceiro sem que ele saiba.
+ *
+ * `agoraNao` tem uma frase por código que o Rust devolve
+ * (`repasse_de_amigo::codigo_do_motivo`).
+ */
+const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
+  explicacao:
+    "Ligada, quando a ligação de um amigo seu não abre de jeito nenhum, ela pode passar por este PC. " +
+    "A conversa continua criptografada de ponta a ponta: este PC só repassa, não ouve nem guarda nada, " +
+    "mas vê os endereços IP das duas pontas. Só quem está em AMIGOS pode pedir, e quem recebe a ligação aceita antes.",
+  ligada: "Ligada: seus amigos podem usar este PC como ponte.",
+  desligada: "Desligada: ninguém usa este PC como ponte.",
+  botaoLigar: "LIGAR A PONTE",
+  botaoDesligar: "DESLIGAR A PONTE",
+  agoraNao: Object.freeze({
+    desligada: "",
+    rede_medida:
+      "Agora não serve: a rede parece móvel ou medida, ou o SEELE não conseguiu saber. " +
+      "Num Mac ligado ao Wi‑Fi de um celular, o SEELE não percebe: desligue a ponte nessa hora.",
+    sem_caminho:
+      "Agora não serve: ninguém de fora alcança este PC direto (falta IPv6 ou IP próprio). " +
+      "A ponte só funciona com a sua sala pessoal no ar e alcançável.",
+    no_teto: "Agora não serve: o uso do mês chegou ao limite. Volta quando o mês virar, ou subindo o limite.",
+    ocupada: "Agora não serve: este PC já está repassando o que pode.",
+  }),
+  pronta: "Pronta: se um amigo precisar agora, este PC serve de ponte.",
+  uso: ({ mes, usados, teto }) => `Em ${mes}, passaram ${usados} GB pela ponte, de ${teto} GB.`,
+  tetoGuardado: (gb) => `Limite da ponte guardado: ${gb} GB por mês.`,
+  tetoInvalido: "Escreva o limite em GB, um número inteiro de 1 a 10.000.",
+  disco: "Não consegui guardar neste PC. Confira o espaço em disco e tente de novo.",
+  naPagina: "A ponte de um amigo é do app do SEELE: no navegador, a página não empresta o PC.",
+  // A pergunta a quem recebe, na hora da ligação.
+  aceite: ({ quemLiga, quemRepassa }) =>
+    `${quemLiga} está ligando, e a ligação direta não abre. Ela pode passar pelo PC de ${quemRepassa}, ` +
+    "que não ouve a conversa, mas vê o seu IP. Aceitar?",
+  botaoAceitar: "ACEITAR",
+  botaoRecusar: "RECUSAR",
+  aceiteCaducou: "A pergunta da ponte já tinha passado do prazo: a ligação não abriu.",
+});

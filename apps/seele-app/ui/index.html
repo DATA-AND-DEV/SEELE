@@ -264,6 +264,15 @@
   <button id="toque-recusar" class="botao-fantasma" type="button">RECUSAR</button>
   <p id="toque-nota" class="toque-nota" hidden></p>
 </div>
+<!-- A pergunta da ponte de um amigo a quem recebe (desenho de alcance, §3):
+     «aceitar que a ligação passe pelo PC de …?». Sem resposta no prazo, é
+     recusada. Frases em `FRASES_DA_PONTE_DE_AMIGO`; o desenho, em
+     `camada-toque.js`. -->
+<div id="aceite-da-ponte" class="toque" data-sala-pessoal hidden>
+  <p id="aceite-da-ponte-texto" class="toque-texto"></p>
+  <button id="aceite-da-ponte-aceitar" class="botao" type="button">ACEITAR</button>
+  <button id="aceite-da-ponte-recusar" class="botao-fantasma" type="button">RECUSAR</button>
+</div>
 
 <!--
   A composição é a mesma do `connection` de propósito. `specs/06-clientes-gui.md`:
@@ -4648,6 +4657,39 @@
       </div>
     </div>
   </div>
+
+  <!-- PONTE-DE-AMIGO-INICIO: «Deixar meus amigos usarem este PC como ponte»
+       (desenho de alcance, §3). A regra mora em `seele_core::repasse_de_amigo`;
+       as frases, em `FRASES_DA_PONTE_DE_AMIGO`; o desenho, em
+       `desenharPonteDeAmigo` (`camada-servidores.js`). -->
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">DEIXAR MEUS AMIGOS USAREM ESTE PC COMO PONTE</h3>
+      <p class="nota">Desligada por padrão</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="ponte-amigo-explicacao" class="nota"></p>
+      <div class="server-dispositivo mods-linha-gestao">
+        <span class="server-dispositivo-nome">
+          <span id="ponte-amigo-estado" class="mods-id">—</span>
+        </span>
+        <button id="ponte-amigo-ligar" class="botao-fantasma" type="button">LIGAR A PONTE</button>
+      </div>
+      <p id="ponte-amigo-agora" class="nota"></p>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">LIMITE DA PONTE EM GB</span>
+          <input id="ponte-amigo-teto" type="number" min="1" max="10000" step="1" inputmode="numeric">
+        </label>
+        <div class="porta-linha">
+          <button id="ponte-amigo-teto-guardar" class="botao-fantasma" type="button">GUARDAR O LIMITE</button>
+        </div>
+        <p id="ponte-amigo-uso" class="nota"></p>
+      </div>
+      <p id="ponte-amigo-status" class="nota" role="status"></p>
+    </div>
+  </div>
+  <!-- PONTE-DE-AMIGO-FIM -->
 
   <p id="rede-relay-status" class="nota" role="status"></p>
 </section>

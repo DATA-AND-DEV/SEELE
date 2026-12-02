@@ -482,7 +482,16 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
     ) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, ponto, false, None).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            ponto,
+            false,
+            None,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
     }
 
     /// [`Self::iniciar_sala`], dizendo **este aparelho** no registro do ponto
@@ -501,7 +510,58 @@ impl Hospedagem {
         ponto: Option<String>,
         aparelho: Option<crate::alcance::encontro::Aparelho>,
     ) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, ponto, false, aparelho).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            ponto,
+            false,
+            aparelho,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
+    }
+
+    /// [`Self::iniciar_sala`] com **o que a sala atende além do `CHAMADO`**
+    /// (desenho de alcance): os pedidos da ponte de um amigo, direto no socket
+    /// dela, e as consultas de aceite que o ponto novo repassa
+    /// ([`crate::alcance::encontro::AtencoesDaSala`]).
+    ///
+    /// As atenções são montadas aqui, com a semente da sala (o atendente da
+    /// ponte abre os pedidos selados com ela): quem embute não precisa
+    /// carregá-la além desta chamada.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_com_atencoes(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        atencoes: impl FnOnce(&[u8; 32]) -> crate::alcance::encontro::AtencoesDaSala,
+    ) -> Result<Self> {
+        Self::iniciar_sala_completa(porta, semente, apelido, ponto, None, atencoes).await
+    }
+
+    /// A sala do app: **este aparelho** no registro (conta SEELE, decisão M)
+    /// **e** as atenções da ponte de um amigo e do aceite (desenho de alcance).
+    /// É [`Self::iniciar_sala_do_aparelho`] e [`Self::iniciar_sala_com_atencoes`]
+    /// juntas.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_completa(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
+        atencoes: impl FnOnce(&[u8; 32]) -> crate::alcance::encontro::AtencoesDaSala,
+    ) -> Result<Self> {
+        let atencoes = atencoes(semente);
+        Self::subir_sala(porta, semente, apelido, ponto, false, aparelho, atencoes).await
     }
 
     /// **O modo local** (E9) de [`Self::iniciar`]: só loopback (`127.0.0.1`),
@@ -531,7 +591,16 @@ impl Hospedagem {
     ///
     /// Os mesmos de [`Self::iniciar_sala`].
     pub async fn iniciar_sala_local(porta: u16, semente: &[u8; 32], apelido: &str) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, None, true, None).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            None,
+            true,
+            None,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
     }
 
     async fn subir_sala(
@@ -541,6 +610,7 @@ impl Hospedagem {
         ponto: Option<String>,
         modo_local: bool,
         aparelho: Option<crate::alcance::encontro::Aparelho>,
+        atencoes: crate::alcance::encontro::AtencoesDaSala,
     ) -> Result<Self> {
         let pessoa = ed25519_dalek::SigningKey::from_bytes(semente);
         let dono = pessoa.verifying_key().to_bytes();
@@ -577,6 +647,7 @@ impl Hospedagem {
                 ponto.map(|ponto| {
                     crate::alcance::encontro::Convocacao::para_sala(pelo, escuta, pessoa, ponto)
                         .com_o_aparelho(aparelho)
+                        .com_atencoes(atencoes)
                 })
             },
         )

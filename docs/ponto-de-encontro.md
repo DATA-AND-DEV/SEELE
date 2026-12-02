@@ -647,9 +647,25 @@ endereço por onde o outro lado chegaria. É por isso que a frase do degrau 4 di
 degraus de baixo com as saídas de sempre — encaminhar a porta à mão, ou uma VPN
 de rede entre os dois.
 
-A resposta a esse caso seria **retransmissão**: o tráfego passando pela máquina
-de um terceiro. O ADR 0022 põe isso fora de escopo por decisão, e não é falta de
-tempo — é o que separa este produto do que ele existe para não ser.
+A resposta a esse caso é **retransmissão**: o tráfego passando pela máquina de
+um terceiro. O ADR 0022 punha isso fora de escopo por decisão. O **ADR 0074**
+emenda: a retransmissão entra no fim da escada, no app, **só de dois
+terceiros**, e o ponto de encontro não é nenhum deles:
+
+- **o relay TURN da Cloudflare na conta de quem liga** (a chave é da pessoa, e
+  ela aceita o que a Cloudflare vê e quem paga acima da cota);
+- **a ponte de um amigo**: o PC de um amigo de quem liga, com a opção ligada,
+  repassa os pacotes cifrados pelo repasse embutido (ADR 0072). Na ligação
+  pessoal, quem recebe aceita antes, pela consulta cifrada do ponto novo.
+
+O que o ponto vê não muda com isso. Ele não repassa voz, não emite credencial e
+não fica sabendo quem é a ponte. Da consulta do aceite, ele sabe só que houve
+uma: o pedido e a decisão vão selados. A credencial da ponte vai direto entre
+quem liga e a sala do amigo. **Um ponto antigo desliga a ponte sozinho** (falta
+a linha `CHAVE` no `QUEM3`), e a ligação segue como antes.
+
+Continua fora o relay do projeto, ou de um desconhecido: é o que separa este
+produto do que ele existe para não ser.
 
 ## Se você for mexer no código
 
