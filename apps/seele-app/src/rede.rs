@@ -56,45 +56,75 @@ impl RelayDoApp {
 /// dá, valem as `turn:` de UDP, resolvidas aqui.
 pub(crate) fn relays_da_ligacao(relay: Arc<RelayCloudflare>) -> seele_ffi::RelaysDaLigacao {
     let para_pedir = Arc::clone(&relay);
-    let fonte = seele_ffi::FonteDeRelays::nova(move || {
-        let relay = Arc::clone(&para_pedir);
-        async move {
-            let credenciais = match relay.relays_para_ligacao().await {
-                Ok(credenciais) => credenciais,
-                Err(motivo) => {
-                    tracing::info!(
-                        motivo = motivo.codigo(),
-                        "sem relay da Cloudflare para esta ligação"
-                    );
-                    return Vec::new();
-                }
-            };
-            let mut relays = Vec::new();
-            for credencial in credenciais {
-                for url in &credencial.urls {
-                    let Some(destino) = destino_udp(url) else {
-                        continue;
-                    };
-                    let Ok(enderecos) = tokio::net::lookup_host(destino.as_str()).await else {
-                        continue;
-                    };
-                    for endereco in enderecos {
-                        relays.push(seele_ffi::Relay {
-                            endereco,
-                            usuario: credencial.usuario.clone(),
-                            senha: credencial.senha.clone(),
-                            origem: seele_ffi::OrigemDoRelay::SuaCloudflare,
-                        });
-                    }
-                }
-            }
-            relays
-        }
-    });
+    let fonte = seele_ffi::FonteDeRelays::nova(move || pedir_relays(Arc::clone(&para_pedir)));
     seele_ffi::RelaysDaLigacao {
         fonte,
         somar_uso_da_cloudflare: Arc::new(move |bytes| relay.somar_uso(bytes)),
     }
+}
+
+/// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): a mesma
+/// Cloudflare deste app, agora do lado de quem recebe. A sala pessoal e o
+/// HOSPEDAR AQUI a usam para quem entra pelo ponto sem caminho direto: a
+/// credencial é pedida na hora, só na segunda chamada da mesma tentativa (sem
+/// chave, sem aceite ou no teto, não vai à rede e nada aloca), e o uso soma
+/// no mesmo teto do mês das ligações que esta pessoa faz.
+pub(crate) fn relay_de_quem_hospeda(
+    relay: Arc<RelayCloudflare>,
+) -> seele_server::alcance::encontro::RelayDoAnfitriao {
+    let para_pedir = Arc::clone(&relay);
+    seele_server::alcance::encontro::RelayDoAnfitriao::novo(
+        move || pedir_relays(Arc::clone(&para_pedir)),
+        move |bytes| relay.somar_uso(bytes),
+    )
+}
+
+/// O relay de quem hospeda deste app, se o relay da Cloudflare abre. Um
+/// arquivo ilegível não impede de hospedar: quem entra segue a escada de
+/// sempre.
+pub(crate) fn relay_de_quem_hospeda_do_app<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<seele_server::alcance::encontro::RelayDoAnfitriao> {
+    use tauri::Manager as _;
+    let pasta = crate::config_dir(app);
+    app.try_state::<RelayDoApp>()
+        .and_then(|estado| estado.relay(Path::new(&pasta)).ok())
+        .map(relay_de_quem_hospeda)
+}
+
+/// Os relays que a Cloudflare dá agora: uma credencial curta, só os `turn:`
+/// de UDP, resolvidos. Vazio sem chave, sem aceite ou no teto.
+async fn pedir_relays(relay: Arc<RelayCloudflare>) -> Vec<seele_ffi::Relay> {
+    let credenciais = match relay.relays_para_ligacao().await {
+        Ok(credenciais) => credenciais,
+        Err(motivo) => {
+            tracing::info!(
+                motivo = motivo.codigo(),
+                "sem relay da Cloudflare para esta ligação"
+            );
+            return Vec::new();
+        }
+    };
+    let mut relays = Vec::new();
+    for credencial in credenciais {
+        for url in &credencial.urls {
+            let Some(destino) = destino_udp(url) else {
+                continue;
+            };
+            let Ok(enderecos) = tokio::net::lookup_host(destino.as_str()).await else {
+                continue;
+            };
+            for endereco in enderecos {
+                relays.push(seele_ffi::Relay {
+                    endereco,
+                    usuario: credencial.usuario.clone(),
+                    senha: credencial.senha.clone(),
+                    origem: seele_ffi::OrigemDoRelay::SuaCloudflare,
+                });
+            }
+        }
+    }
+    relays
 }
 
 /// `host:porta` de uma URL `turn:` em UDP, ou `None` (`turns:`, TCP, ou uma

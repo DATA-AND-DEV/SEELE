@@ -3301,7 +3301,7 @@ async fn hospedar(
 ) -> Result<Anfitriao, FalhaAoHospedar> {
     let config = config_dir(&app);
     let atualizador = versoes::atualizador_do_app(&app);
-    hospedar_em(
+    let anfitriao = hospedar_em(
         &session,
         &config,
         atualizador.as_ref(),
@@ -3313,7 +3313,17 @@ async fn hospedar(
         PORTA_PADRAO,
         modo_local(),
     )
-    .await
+    .await?;
+    // **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    // entra pelo ponto sem caminho direto passa pela Cloudflare de quem hospeda.
+    if let Ok(hospedagens) = session.hospedagens.lock() {
+        if let Some(guardado) = hospedagens.guardado.as_ref() {
+            guardado
+                .hospedagem
+                .usar_o_relay(rede::relay_de_quem_hospeda_do_app(&app));
+        }
+    }
+    Ok(anfitriao)
 }
 
 /// O que quem hospeda pediu ao `hospedar`: os três argumentos do comando.

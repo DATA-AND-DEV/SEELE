@@ -296,6 +296,9 @@ pub(crate) async fn subir_agora<R: Runtime>(app: AppHandle<R>, subida: Subida) {
     if let Some(repasse) = &repasse {
         repasse.anotar_alcance(sala.alcance());
     }
+    // **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    // liga sem caminho direto entra pela Cloudflare de quem recebe.
+    sala.usar_o_relay(crate::rede::relay_de_quem_hospeda_do_app(&app));
     let registro = sala.registro_no_quarto();
     let recepcao = sala.recepcao();
     // **Os bloqueados da agenda, antes de tudo o mais.** A sala já aceita
