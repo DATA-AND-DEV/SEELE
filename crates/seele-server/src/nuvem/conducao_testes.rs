@@ -1149,3 +1149,72 @@ fn dois_membros_distintos_que_sao_a_metade_desligam() {
     });
     assert!(!banca.conducao.ligada(), "dois de três, em 5 s");
 }
+
+/// **A colisão com a assinatura em voo** (N10): o `NuvemPublicar` chega
+/// enquanto a chamada que assina para o membro ainda voa (`Chamando`), e fica
+/// guardado; quando ela volta, sai o `NuvemAssinar`, e o membro, que vê a
+/// oferta dele sem resposta, a desfaz e manda de novo. A guardada é nula:
+/// publicá-la seria publicar uma oferta desfeita.
+#[test]
+fn um_publicar_guardado_durante_a_assinatura_em_voo_e_nulo_quando_ela_sai() {
+    let mut banca = Banca::nova();
+    banca.membros_respondem = false;
+    banca.falante(1, 10);
+    banca.membro(2, 20);
+    banca.publicar(2, &[("0", TipoDeFaixa::Voz)]);
+    banca.sfu_responde = false;
+    banca.esvaziar();
+    banca.sala(2, Some(SALA));
+    // A sonda passa; a assinatura de 1 (a voz de 2) fica em voo.
+    let sfu_de_1 = IdDeSessao::novo("sfu-oferta-1").unwrap();
+    while !matches!(
+        banca.em_aberto.front(),
+        Some((_, Chamada::Assinar { sfu, .. })) if *sfu == sfu_de_1
+    ) {
+        banca.responder_uma();
+    }
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.responder_uma();
+    assert!(
+        banca
+            .caixa(1)
+            .iter()
+            .any(|m| matches!(m, ServerMessage::NuvemAssinar { .. })),
+        "{:?}",
+        banca.caixa(1)
+    );
+    // O membro desfez a dele, responde e oferece de novo.
+    banca.tratar(Evento::Resposta {
+        sessao: SessionId(1),
+        resposta: "r".into(),
+    });
+    // O `renegotiate` volta antes de a oferta nova chegar.
+    while !banca.em_aberto.is_empty() {
+        banca.responder_uma();
+    }
+    banca.tratar(Evento::Publicar {
+        sessao: SessionId(1),
+        oferta: "a oferta nova".into(),
+        faixas: vec![FaixaPublicada {
+            mid: "1".into(),
+            tipo: TipoDeFaixa::Tela,
+        }],
+    });
+    while !banca.em_aberto.is_empty() {
+        banca.responder_uma();
+    }
+    let publicacoes: Vec<&String> = banca
+        .chamadas
+        .iter()
+        .filter_map(|c| match c {
+            Chamada::Publicar { sfu, oferta, .. } if *sfu == sfu_de_1 => Some(oferta),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        publicacoes,
+        ["a oferta nova"],
+        "uma vez só, com a oferta nova"
+    );
+    assert_eq!(banca.remetentes(1).len(), 1);
+}

@@ -100,10 +100,16 @@ dela é ignorado sem derrubar a sessão (registrado).
    `NuvemResposta { resposta }` (levada a `renegotiate`). **Uma de cada vez
    por membro:** o que mais houver para assinar espera a resposta e sai junto
    na assinatura seguinte.
-   **A colisão:** um `NuvemPublicar` que chega enquanto o servidor espera a
-   `NuvemResposta` é descartado (a Cloudflare não desfaz a oferta dela: 406).
+   **A colisão:** **todo `NuvemPublicar` ainda não atendido quando sai um
+   `NuvemAssinar` é nulo** (a Cloudflare não desfaz a oferta dela: 406). O que
+   chega enquanto o servidor espera a `NuvemResposta` é descartado, e o que
+   ficou guardado enquanto a chamada da assinatura voava também (N10): o
+   membro não tem como saber qual dos dois aconteceu, e publicar a guardada
+   seria publicar uma oferta que ele já desfez (o SFU a recusa e a nuvem
+   desliga por falha).
    O membro é o «par educado» da negociação perfeita: ao receber
-   `NuvemAssinar` com uma oferta própria sem resposta, desfaz a dele (no
+   `NuvemAssinar` com uma oferta própria sem resposta — na página, desde antes
+   do `createOffer`, e não só depois de o `NuvemPublicar` sair —, desfaz a dele (no
    `str0m`, o `accept_offer` invalida a `SdpPendingOffer`, e o `merge` a
    reaproveita; no navegador, o `setRemoteDescription` faz o rollback),
    responde, e manda o `NuvemPublicar` de novo. Um `NuvemPublicar` que chega

@@ -118,8 +118,16 @@ struct Estado {
     /// Os PLI que chegaram pela nuvem, de quem assina a nossa tela.
     pli_pela_nuvem: u64,
     /// Um `NuvemAssinar` que chegou com uma oferta nossa esperando: a
-    /// colisão, que os testes evitam pela ordem.
+    /// colisão (desfeita e oferecida de novo), que os testes evitam pela
+    /// ordem, menos o que a provoca.
     colisoes: u64,
+    /// Um `NuvemAssinar` que a conexão da nuvem recusou.
+    recusadas: u64,
+    /// Quantos `NuvemPublicada` chegaram.
+    publicacoes: u64,
+    /// Quanto o membro espera para oferecer de novo depois de uma colisão
+    /// (a página espera juntar os candidatos; o app, nada).
+    demora_da_reoferta: Duration,
     /// Quando chegou o último quadro decifrado pela nuvem.
     ultimo_da_nuvem: Option<std::time::Instant>,
 }
@@ -445,8 +453,8 @@ async fn conduzir(
 ) {
     let remetente = nuvem.remetente();
     let mut decifrador = Decifrador::default();
-    let mut tipos_a_publicar: HashMap<String, TipoDeFaixa> = HashMap::new();
-    let mut pendentes: Vec<String> = Vec::new();
+    // As faixas da oferta de publicação que ainda espera o `NuvemPublicada`.
+    let mut sem_resposta: Vec<(Trilha, TipoDeFaixa)> = Vec::new();
     let mut nuvem_viva = true;
     loop {
         tokio::select! {
@@ -469,15 +477,19 @@ async fn conduzir(
                     }
                     ServerMessage::NuvemPublicada { resposta, remetentes } => {
                         remetente.aceitar_resposta(&resposta).await.unwrap();
+                        sem_resposta.clear();
                         let mut e = estado.lock().unwrap();
+                        e.publicacoes += 1;
                         for r in remetentes {
-                            pendentes.retain(|m| *m != r.mid);
                             e.publicadas.insert(r.mid, r.remetente);
                         }
                     }
+                    // O «par educado», como o app: uma oferta nossa sem
+                    // resposta é desfeita, a da nuvem respondida, e a nossa
+                    // volta numa oferta nova.
                     ServerMessage::NuvemAssinar { oferta, faixas } => {
-                        match remetente.responder(&oferta).await {
-                            Ok(resposta) => {
+                        match remetente.responder_desfazendo(&oferta).await {
+                            Ok((resposta, desfeitas)) => {
                                 {
                                     let mut e = estado.lock().unwrap();
                                     for faixa in faixas {
@@ -485,8 +497,17 @@ async fn conduzir(
                                     }
                                 }
                                 let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemResposta { resposta }).await;
+                                if !desfeitas.is_empty() {
+                                    let demora = {
+                                        let mut e = estado.lock().unwrap();
+                                        e.colisoes += 1;
+                                        e.demora_da_reoferta
+                                    };
+                                    tokio::time::sleep(demora).await;
+                                    publicar(&remetente, &mut envio, versao, &sem_resposta).await;
+                                }
                             }
-                            Err(_) => estado.lock().unwrap().colisoes += 1,
+                            Err(_) => estado.lock().unwrap().recusadas += 1,
                         }
                     }
                     ServerMessage::NuvemFechou { mids } => {
@@ -520,24 +541,8 @@ async fn conduzir(
                         let _ = frame::write_em(&mut envio, versao, &mensagem).await;
                     }
                     Pedido::Publicar(faixas) => {
-                        let trilhas: Vec<Trilha> = faixas.iter().map(|(t, _)| *t).collect();
-                        let oferta = remetente.oferecer(&trilhas).await.unwrap();
-                        let faixas: Vec<FaixaPublicada> = oferta
-                            .mids
-                            .iter()
-                            .zip(&faixas)
-                            .map(|(mid, (_, tipo))| {
-                                tipos_a_publicar.insert(mid.clone(), *tipo);
-                                pendentes.push(mid.clone());
-                                FaixaPublicada { mid: mid.clone(), tipo: *tipo }
-                            })
-                            .collect();
-                        let _ = frame::write_em(
-                            &mut envio,
-                            versao,
-                            &ClientMessage::NuvemPublicar { oferta: oferta.sdp, faixas },
-                        )
-                        .await;
+                        publicar(&remetente, &mut envio, versao, &faixas).await;
+                        sem_resposta = faixas;
                     }
                 }
             }
@@ -566,6 +571,35 @@ async fn conduzir(
             }
         }
     }
+}
+
+/// Oferece as trilhas e manda o `NuvemPublicar`.
+async fn publicar(
+    remetente: &RemetenteDaNuvem,
+    envio: &mut seele_enlace::Envio,
+    versao: u8,
+    faixas: &[(Trilha, TipoDeFaixa)],
+) {
+    let trilhas: Vec<Trilha> = faixas.iter().map(|(t, _)| *t).collect();
+    let oferta = remetente.oferecer(&trilhas).await.unwrap();
+    let faixas: Vec<FaixaPublicada> = oferta
+        .mids
+        .iter()
+        .zip(faixas)
+        .map(|(mid, (_, tipo))| FaixaPublicada {
+            mid: mid.clone(),
+            tipo: *tipo,
+        })
+        .collect();
+    let _ = frame::write_em(
+        envio,
+        versao,
+        &ClientMessage::NuvemPublicar {
+            oferta: oferta.sdp,
+            faixas,
+        },
+    )
+    .await;
 }
 
 /// Um quadro de voz com a marca de quem fala (ASCII, nunca um zero).
@@ -1366,5 +1400,69 @@ async fn quem_transmite_cai_sozinho_da_nuvem_e_quem_assiste_continua_vendo() -> 
     )
     .await;
     pelo_fluxo.abort();
+    Ok(())
+}
+
+/// **A colisão com a assinatura em voo** (N10; ADR 0075, «a colisão»): Beto
+/// entra na sala e publica a voz logo em seguida. O `NuvemPublicar` chega com
+/// a assinatura dele (a voz de Ana e a de Caio) ainda voando na Cloudflare
+/// (a `demora_da_assinatura`), e o `NuvemAssinar` que sai depois o encontra
+/// sem resposta: Beto, o par educado, desfaz a oferta, responde e oferece de
+/// novo. O servidor publica uma vez só, a oferta nova, e Ana ouve Beto.
+///
+/// Beto oferece de novo só depois do `renegotiate` da resposta dele (como a
+/// página, que junta os candidatos antes): uma oferta nova que chegasse com o
+/// `renegotiate` em voo tomaria o lugar da guardada e esconderia o defeito.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn publicar_com_a_assinatura_em_voo_vale_uma_vez_com_a_oferta_nova() -> Result<()> {
+    let sfu = SfuDeTeste::subir_com(Configuracao {
+        demora_da_assinatura: Duration::from_millis(1500),
+        ..Configuracao::default()
+    })
+    .await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    // Ana e Caio já se ouvem: as vozes deles já passaram pela sonda, e a
+    // assinatura de Beto sai sem sondar.
+    let ana = Membro::entrar(&casa, 1, true).await?;
+    let caio = Membro::entrar(&casa, 2, true).await?;
+    let mut vozes = Vec::new();
+    for membro in [&ana, &caio] {
+        membro.na_nuvem().await;
+        let mid = membro.publicar(&[(Trilha::Som, TipoDeFaixa::Voz)]).await;
+        vozes.push(membro.transmitir(&mid[0], TipoDeFaixa::Voz));
+        membro.entrar_na_sala();
+    }
+    ana.ate("ouvir caio", |e| e.de(caio.pessoa, TipoDeFaixa::Voz) >= 5)
+        .await;
+    let beto = Membro::entrar(&casa, 3, true).await?;
+    beto.na_nuvem().await;
+    beto.estado().demora_da_reoferta = Duration::from_millis(500);
+    beto.entrar_na_sala();
+    let _ = beto
+        .pedidos
+        .send(Pedido::Publicar(vec![(Trilha::Som, TipoDeFaixa::Voz)]));
+    beto.ate("a publicação depois da colisão", |e| {
+        !e.publicadas.is_empty()
+    })
+    .await;
+    let mid = beto.estado().publicadas.keys().next().cloned().unwrap();
+    vozes.push(beto.transmitir(&mid, TipoDeFaixa::Voz));
+    ana.ate("ouvir beto", |e| e.de(beto.pessoa, TipoDeFaixa::Voz) >= 5)
+        .await;
+    beto.ate("ouvir ana e caio", |e| {
+        e.de(ana.pessoa, TipoDeFaixa::Voz) >= 5 && e.de(caio.pessoa, TipoDeFaixa::Voz) >= 5
+    })
+    .await;
+    // A espera passa da demora: uma publicação velha teria chegado.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let e = beto.estado();
+    assert_eq!(
+        e.colisoes, 1,
+        "a colisão aconteceu (o caso que este teste força)"
+    );
+    assert_eq!(e.publicacoes, 1, "uma publicação só, a da oferta nova");
+    assert_eq!(e.publicadas.len(), 1, "{:?}", e.publicadas);
+    assert_eq!(e.recusadas, 0);
+    assert!(e.desligada.is_none(), "{:?}", e.desligada);
     Ok(())
 }
