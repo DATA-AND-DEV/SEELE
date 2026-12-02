@@ -373,6 +373,10 @@ jobs:
       - run: node apps/seele-app/bancada/caminho-na-tela.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A ponte de um amigo na entrada num servidor: a opção e a marca (onda 4, parte A).
+      - run: node apps/seele-app/bancada/ponte-no-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/conta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

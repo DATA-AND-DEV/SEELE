@@ -126,6 +126,7 @@ mod com_o_recurso {
                     buraco_pulado: 3,
                     recuperados_por_fec: 0,
                     rtt_ms: None,
+                    ..seele_core::SourceTelemetry::default()
                 },
                 seele_core::SourceTelemetry {
                     ssrc: 8,

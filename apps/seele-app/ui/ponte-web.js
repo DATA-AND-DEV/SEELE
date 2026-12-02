@@ -211,6 +211,10 @@ const RECUSAS_NOMEADAS = new Map([
   ["ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
   ["responder_aceite_da_ponte", RECUSA_PONTE_DE_AMIGO],
   ["teto_da_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  // A opção de quem hospeda «aceitar entradas por ponte de amigos» (A PORTA):
+  // a página não hospeda.
+  ["aceitar_entradas_pela_ponte", RECUSA_HOSPEDAR],
+  ["entradas_pela_ponte", RECUSA_HOSPEDAR],
   // CONTA-APP-INICIO
   ["conta_apagar", RECUSA_CONTA_DO_APP],
   ["conta_aparelhos", RECUSA_CONTA_DO_APP],

@@ -313,6 +313,7 @@
 :where(:root[data-casca="celular"]) .mencoes-fora { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mencoes-vazio { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .roster-banidos { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #lista-roster li.pessoa .pessoa-pela-ponte { font-size: calc(12px * var(--cel-escala)); }
 
 /* camada-alerta.css */
 :where(:root[data-casca="celular"]) .alerta-fechar { font-size: calc(20px * var(--cel-escala)); }
