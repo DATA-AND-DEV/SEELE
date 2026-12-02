@@ -301,7 +301,8 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::NuvemAbrir { .. }
         | ClientMessage::NuvemPublicar { .. }
         | ClientMessage::NuvemResposta { .. }
-        | ClientMessage::NuvemRecebido { .. } => 15,
+        | ClientMessage::NuvemRecebido { .. }
+        | ClientMessage::NuvemCaiu => 15,
     }
 }
 

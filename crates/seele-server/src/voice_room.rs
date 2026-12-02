@@ -96,6 +96,22 @@ pub enum VoiceRoomCommand {
         /// anterior seja qual for a sessão que o pôs ali.
         sessao: Option<SessionId>,
     },
+    /// **A voz que veio da nuvem, para os membros antigos** (ADR 0075): a
+    /// ponte de quem hospeda assinou a voz de `from` na nuvem e a decifrou.
+    /// Vai como datagrama de hoje, com o `ssrc` de `from` nesta sala, só a
+    /// `para` — quem está na nuvem já a recebe de lá.
+    VozDaPonte {
+        /// Quem falou (na nuvem).
+        from: PersonId,
+        /// Os membros antigos desta sala que a ouvem.
+        para: Vec<PersonId>,
+        /// A sequência RTP do quadro na nuvem.
+        seq: u16,
+        /// O instante do quadro (48 kHz).
+        timestamp: u32,
+        /// O Opus, decifrado.
+        carga: Vec<u8>,
+    },
     /// A datagram arrived from a connection.
     Datagram {
         /// Which connection sent it. Taken from the connection, **never** from
@@ -654,6 +670,13 @@ impl VoiceRoom {
                 self.reconferir_o_teto();
             }
             VoiceRoomCommand::Datagram { from, bytes } => self.forward(from, &bytes, now),
+            VoiceRoomCommand::VozDaPonte {
+                from,
+                para,
+                seq,
+                timestamp,
+                carga,
+            } => self.voz_da_ponte(from, &para, seq, timestamp, &carga),
             VoiceRoomCommand::TelaAbriu {
                 from,
                 screen,
@@ -1259,6 +1282,50 @@ impl VoiceRoom {
     /// be checked against each other. Without this channel a person could put
     /// somebody else's `ssrc` in their own datagrams and every listener would
     /// attribute the audio to the wrong person.
+    /// [`VoiceRoomCommand::VozDaPonte`]: as mesmas perguntas de
+    /// [`Self::forward`] sobre quem fala (é membro, pode falar), e o datagrama
+    /// de hoje com o `ssrc` dele.
+    fn voz_da_ponte(
+        &mut self,
+        from: PersonId,
+        para: &[PersonId],
+        seq: u16,
+        timestamp: u32,
+        carga: &[u8],
+    ) {
+        let Some(member) = self.members.get(&from) else {
+            self.drops.not_a_member += 1;
+            return;
+        };
+        if !member.may_speak {
+            self.drops.not_permitted += 1;
+            return;
+        }
+        let cabecalho = seele_proto::MediaHeader {
+            ssrc: member.ssrc.get(),
+            seq,
+            timestamp,
+        };
+        let mut bytes = vec![0_u8; seele_proto::MAX_DATAGRAM_LEN];
+        let Ok(tamanho) = cabecalho.encode_datagram(carga, &mut bytes) else {
+            self.drops.malformed += 1;
+            return;
+        };
+        bytes.truncate(tamanho);
+        for quem in para {
+            if *quem == from {
+                continue;
+            }
+            let Some(subscriber) = self.members.get(quem) else {
+                continue;
+            };
+            match subscriber.outbound.try_send(bytes.clone()) {
+                Ok(()) => self.forwarded += 1,
+                Err(_) => self.drops.subscriber_lagging += 1,
+            }
+        }
+    }
+
     fn forward(&mut self, from: Ssrc, bytes: &[u8], now: Instant) {
         let Some(person) = self.by_ssrc.get(&from).copied() else {
             self.drops.not_a_member += 1;

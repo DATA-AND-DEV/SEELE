@@ -269,6 +269,10 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             resumo: "3c".repeat(32),
         }),
     );
+    controle.insert(
+        "cliente-nuvem-caiu".to_owned(),
+        quadro(&ClientMessage::NuvemCaiu),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

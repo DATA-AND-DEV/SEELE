@@ -291,7 +291,10 @@ fn conferir_a_nuvem(
     match lido.motivo_sem_nuvem_em(seele_nuvem::uso::agora_em_segundos()) {
         None => println!(
             "nuvem: a voz e a tela saem pela nuvem (app …{})",
-            lido.sfu.as_ref().map(|c| c.final_do_app()).unwrap_or_default()
+            lido.sfu
+                .as_ref()
+                .map(|c| c.final_do_app())
+                .unwrap_or_default()
         ),
         Some(motivo) => println!(
             "nuvem: desligada por enquanto ({}); o arquivo é relido a cada 30 s",
