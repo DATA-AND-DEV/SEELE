@@ -65,6 +65,12 @@ pub const RELATO_DO_RECEBIDO: Duration = Duration::from_secs(30);
 /// caminhos.
 pub const RABO_DA_FALA: Duration = Duration::from_millis(250);
 
+/// **Quanto silêncio da nuvem é queda** (decisão do coordenador, 02/12/2026):
+/// com a voz calada a cada 400 ms, toda faixa de voz assinada manda alguma
+/// coisa; nenhuma trazer pacote por este tempo, havendo ao menos uma
+/// assinada, é a nuvem que sumiu.
+pub const SILENCIO_QUE_E_QUEDA: Duration = Duration::from_millis(800);
+
 /// Quantos datagramas de voz da nuvem esperam a cadeia da voz. Cheia, o mais
 /// novo é largado, como a fila de voz do enlace (`seele_enlace::FILA_DE_VOZ`).
 pub const FILA_DA_VOZ_DA_NUVEM: usize = 256;
@@ -287,6 +293,8 @@ impl NuvemDoCliente {
             transmitindo: None,
             recebidos_relatados: 0,
             falando: HashMap::new(),
+            ligou: false,
+            ultimo_sinal_da_voz: None,
         };
         let tarefa = tokio::spawn(ator.rodar(entradas_rx));
         Self {
@@ -439,6 +447,12 @@ struct Ator {
     recebidos_relatados: u64,
     /// Quem falou pela nuvem, e quando foi o último quadro.
     falando: HashMap<PersonId, Instant>,
+    /// A conexão com a nuvem ligou (o ICE e o DTLS).
+    ligou: bool,
+    /// O último pacote que chegou numa faixa de voz assinada (a voz calada
+    /// conta), ou a última assinatura respondida: o relógio do silêncio que é
+    /// queda ([`SILENCIO_QUE_E_QUEDA`]).
+    ultimo_sinal_da_voz: Option<Instant>,
 }
 
 impl Ator {
@@ -462,6 +476,7 @@ impl Ator {
                 _ = tique.tick() => {
                     self.voz_calada();
                     self.calar_quem_parou();
+                    self.conferir_o_silencio();
                 }
                 _ = relato.tick() => self.relatar(),
             }
@@ -725,6 +740,8 @@ impl Ator {
             Ok(resposta) => {
                 for faixa in faixas {
                     self.assinadas.insert(faixa.mid.clone(), faixa);
+                    // A faixa nova tem o prazo inteiro para o primeiro pacote.
+                    self.ultimo_sinal_da_voz = Some(Instant::now());
                 }
                 self.dizer(ParaOMotor::Escrever(ClientMessage::NuvemResposta {
                     resposta,
@@ -775,8 +792,12 @@ impl Ator {
 
     fn da_nuvem(&mut self, evento: EventoDaNuvem) {
         match evento {
-            EventoDaNuvem::Ligou => tracing::debug!("a conexão com a nuvem ligou"),
-            EventoDaNuvem::Caiu => self.desligar(MotivoDaNuvem::Falha),
+            EventoDaNuvem::Ligou => {
+                tracing::debug!("a conexão com a nuvem ligou");
+                self.ligou = true;
+                self.ultimo_sinal_da_voz = Some(Instant::now());
+            }
+            EventoDaNuvem::Caiu => self.caiu("o ICE da conexão com a nuvem caiu"),
             EventoDaNuvem::PediramChave { mid } => {
                 if travar(&self.comum.video)
                     .as_ref()
@@ -808,6 +829,9 @@ impl Ator {
         let Some(faixa) = self.assinadas.get(mid) else {
             return;
         };
+        if faixa.tipo == TipoDeFaixa::Voz {
+            self.ultimo_sinal_da_voz = Some(Instant::now());
+        }
         let (pessoa, tipo) = (faixa.pessoa, faixa.tipo);
         let Ok(claro) = self
             .decifrador
@@ -877,6 +901,41 @@ impl Ator {
         let _ = saida.mandar(tempo, &QUADRO_DA_VOZ_CALADA);
     }
 
+    /// **A nuvem sumiu, pelo silêncio**: ligada, com ao menos uma voz
+    /// assinada, e nenhum pacote dela há [`SILENCIO_QUE_E_QUEDA`].
+    fn conferir_o_silencio(&mut self) {
+        if !self.ligou || self.conexao.is_none() {
+            return;
+        }
+        let ha_voz_assinada = self.assinadas.values().any(|f| f.tipo == TipoDeFaixa::Voz);
+        let calada_ha = self.ultimo_sinal_da_voz.map(|t| t.elapsed());
+        if ha_voz_assinada && calada_ha.is_some_and(|t| t >= SILENCIO_QUE_E_QUEDA) {
+            self.caiu("nenhuma voz assinada trouxe pacote: a nuvem sumiu");
+        }
+    }
+
+    /// **A queda notada por este membro** (o silêncio ou o ICE): ele volta ao
+    /// caminho de hoje sozinho, sem esperar o servidor, e o diz a ele
+    /// (`NuvemCaiu`, decisão do coordenador de 02/12/2026), que passa este
+    /// membro para a ponte de quem hospeda.
+    fn caiu(&mut self, porque: &str) {
+        if self.conexao.is_none() {
+            return;
+        }
+        tracing::warn!(
+            porque,
+            "a conexão com a nuvem caiu; a voz e a tela voltam por quem hospeda"
+        );
+        self.dizer_ao_servidor_que_caiu();
+        self.desligar(MotivoDaNuvem::Falha);
+    }
+
+    /// O `NuvemCaiu` ao servidor. **Espera a mensagem no fio 15** (dona: a
+    /// N5): até ela existir, a volta é só deste lado, e o servidor a nota pelo
+    /// teste da API.
+    #[allow(clippy::unused_self, reason = "ganha corpo com o NuvemCaiu da N5")]
+    const fn dizer_ao_servidor_que_caiu(&self) {}
+
     fn dizer_quem_fala(&self) {
         self.dizer(ParaOMotor::Falando(self.falando.keys().copied().collect()));
     }
@@ -917,6 +976,8 @@ impl Ator {
         self.pulados.clear();
         self.recebidos_relatados = 0;
         self.leitor = LeitorDaFaixa::default();
+        self.ligou = false;
+        self.ultimo_sinal_da_voz = None;
         if !self.falando.is_empty() {
             self.falando.clear();
             self.dizer_quem_fala();

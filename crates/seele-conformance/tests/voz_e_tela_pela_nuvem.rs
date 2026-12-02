@@ -12,8 +12,8 @@
 //! - falar e ouvir pela nuvem, cifrado (o SFU não vê a voz em claro);
 //! - a voz calada: quem está calado não chega a quem ouve, e a faixa dele
 //!   continua assinável (o primeiro quadro depois do silêncio chega);
-//! - a nuvem cai e a voz volta por quem hospeda: a volta deste lado em até
-//!   300 ms, e a lacuna inteira (com a detecção do servidor) medida;
+//! - a nuvem cai e a voz volta por quem hospeda com lacuna de no máximo 1 s
+//!   (o membro nota o silêncio das vozes assinadas em 800 ms);
 //! - transmitir e assistir pela nuvem, com todo PLI filtrado: quem chega no
 //!   meio pede o quadro-chave pelo controle, e a imagem começa.
 
@@ -316,10 +316,10 @@ async fn fala_e_ouve_pela_nuvem_e_o_calado_continua_assinavel() -> Result<()> {
     Ok(())
 }
 
-/// **A nuvem cai e a voz volta por quem hospeda.** Duas medidas: a volta,
-/// deste lado (de quando o membro sabe ao primeiro quadro pelo caminho de
-/// hoje), e a lacuna inteira, que tem dentro a detecção do servidor (o teste
-/// da API, conferido no tique de 1 s da condução da N5).
+/// **A nuvem cai e a voz volta por quem hospeda.** Duas medidas: a volta
+/// (de quando o membro sabe ao primeiro quadro pelo caminho de hoje), e a
+/// lacuna inteira, de no máximo 1 s, com a detecção dentro: o membro nota o
+/// silêncio das vozes assinadas em 800 ms.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_nuvem_cai_e_a_voz_volta_por_quem_hospeda() -> Result<()> {
     let _vaga = vaga::minha();
@@ -379,8 +379,9 @@ async fn a_nuvem_cai_e_a_voz_volta_por_quem_hospeda() -> Result<()> {
         .map(|(t, _)| t.duration_since(soube));
     let depois = chegou.iter().filter(|(t, _)| *t >= soube).count();
     println!(
-        "a nuvem caiu; o servidor a desligou em {:?} (o tique dele é de 1 s); a voz voltou {:?} \
-         depois; a maior lacuna da voz foi {lacuna:?}; {depois} quadros depois da volta",
+        "a nuvem caiu; os dois souberam em {:?} (pelo silêncio das vozes assinadas, 800 ms, \
+         ou pelo servidor); a voz voltou {:?} depois; a maior lacuna da voz foi {lacuna:?}; \
+         {depois} quadros depois da volta",
         soube.duration_since(queda),
         volta
     );
@@ -393,10 +394,11 @@ async fn a_nuvem_cai_e_a_voz_volta_por_quem_hospeda() -> Result<()> {
         volta <= Duration::from_millis(300),
         "a voz levou {volta:?} para voltar por quem hospeda depois de a nuvem sair"
     );
-    // **A lacuna inteira**, com a detecção do servidor dentro: o teste da API a
-    // cada 200 ms, conferido no tique de 1 s da condução.
+    // **A lacuna inteira** (a meta do plano: 1 s), com a detecção dentro: o
+    // silêncio de 800 ms das vozes assinadas (a voz calada as mantém vivas),
+    // conferido a cada 100 ms.
     assert!(
-        lacuna <= Duration::from_millis(1_500),
+        lacuna <= Duration::from_secs(1),
         "a voz ficou {lacuna:?} sem chegar na volta da nuvem"
     );
     fala.abort();
