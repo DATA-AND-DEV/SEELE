@@ -85,6 +85,9 @@ const PRAZO_DOS_CANDIDATOS_MS = 3_000;
  */
 const TETO_DA_TELA_NA_NUVEM_BPS = 5_000_000;
 
+/** O menor intervalo entre dois reinícios do codificador por quadro-chave. */
+const INTERVALO_DO_REINICIO_MS = 300;
+
 /** Se este navegador sabe usar a nuvem: a transformação de quadros codificados. */
 function aNuvemEPossivel() {
   return typeof RTCPeerConnection === "function" && typeof RTCRtpScriptTransform === "function" && typeof Worker === "function";
@@ -144,7 +147,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
   let chave = null;
   let con = null;
   let vozComASaida = null;
-  const contas = { aberturas: 0, desligadas: 0, quedas: 0, falhas: [], worker: null };
+  const contas = { aberturas: 0, desligadas: 0, quedas: 0, reinicios: 0, falhas: [], worker: null };
 
   function pedir(comando, args = {}) {
     const feito = sessao.atender(comando, args);
@@ -586,6 +589,35 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     }
   }
 
+  /**
+   * **O quadro-chave sem `generateKeyFrame`** (o Chromium 151, achado da
+   * N9): desligar e religar a codificação (`encodings[0].active`) reinicia o
+   * codificador, e o primeiro quadro depois é chave. Medido no Chromium 151:
+   * 2–9 ms até a chave (`replaceTrack` não faz nada; mudar a escala também
+   * serve, mas muda a medida). Um por vez, e no máximo um a cada
+   * `INTERVALO_DO_REINICIO_MS`: o `KeyFrameRequested` vem em rajada.
+   */
+  function reiniciarOCodificador(publicada) {
+    const agora = performance.now();
+    if (publicada.reiniciando || agora - (publicada.reiniciadoEm ?? -Infinity) < INTERVALO_DO_REINICIO_MS) return;
+    publicada.reiniciando = true;
+    publicada.reiniciadoEm = agora;
+    const sender = publicada.transceptor.sender;
+    const ativa = async (ativo) => {
+      const parametros = sender.getParameters();
+      if (!parametros.encodings?.length) return;
+      parametros.encodings[0].active = ativo;
+      await sender.setParameters(parametros);
+    };
+    contas.reinicios += 1;
+    ativa(false)
+      .then(() => ativa(true))
+      .catch((falha) => console.warn("nuvem: o codificador não reiniciou para o quadro-chave:", falha))
+      .finally(() => {
+        publicada.reiniciando = false;
+      });
+  }
+
   // ------------------------------------------------- o que o worker diz
 
   function doWorker(estaCon, lado, m) {
@@ -604,6 +636,10 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     }
     const faixa = estaCon.porId.get(m.id);
     if (!faixa) return;
+    if (m.tipo === "chave-pelo-sender") {
+      reiniciarOCodificador(faixa);
+      return;
+    }
     if (m.tipo === "espelho") {
       faixa.aoEspelho?.(m.chave, new Uint8Array(m.dados));
       return;
