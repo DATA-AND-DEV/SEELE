@@ -150,6 +150,10 @@ tokio = { version = "1.53.1", features = ["test-util"] }
 # `Cargo.lock` (o `rcgen` pelo `seele-server`, o `tokio-rustls` pelo `reqwest`).
 rcgen = "0.14.8"
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
+# O servidor TURN e o NAT de mentira do `seele-enlace` (`teste::turn`), para
+# provar a volta pelo relay de ponta a ponta (`enlace/a_volta_pelo_relay.rs`).
+# Só em teste: a feature nunca chega ao produto.
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
 
 # **A folha do workspace, com uma troca só: `unsafe_code` em `deny`, e não em
 # `forbid`** (decisão W3). O `forbid` não se derruba com `allow`, e a árvore

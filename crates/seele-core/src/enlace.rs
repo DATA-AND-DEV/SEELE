@@ -1371,6 +1371,44 @@ pub struct ParEscolhido {
     /// O endereço não era nenhum dos que a sessão discou: o outro lado
     /// respondeu de um endereço refletido (prflx).
     pub fora_dos_discados: bool,
+    /// O caminho anda por um relay, e de que tipo; `None` é direto. O nome de
+    /// quem repassa está em [`Enlace::relay_do_caminho`] (este tipo é `Copy`).
+    pub relay: Option<TipoDeRelay>,
+}
+
+/// De que tipo é o relay de um caminho (o candidato `relay`). Ver
+/// [`Enlace::relay_do_caminho`] para a origem inteira, com o nome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeRelay {
+    /// O relay TURN da Cloudflare, na conta de quem liga.
+    SuaCloudflare,
+    /// O repasse do app de um amigo.
+    Repasse,
+}
+
+impl TipoDeRelay {
+    fn de(origem: &OrigemDoRelay) -> Self {
+        match origem {
+            OrigemDoRelay::SuaCloudflare => Self::SuaCloudflare,
+            OrigemDoRelay::Repasse { .. } => Self::Repasse,
+        }
+    }
+}
+
+/// O par como o motor o leu: o endereço e, se for o caso, o relay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParVisto {
+    endereco: SocketAddr,
+    relay: Option<OrigemDoRelay>,
+}
+
+impl ParVisto {
+    fn da(conexao: &crate::transporte::Conexao) -> Self {
+        Self {
+            endereco: conexao.remote_address(),
+            relay: conexao.relay(),
+        }
+    }
 }
 
 /// A sessão com um servidor, viva através de quedas.
@@ -1395,7 +1433,10 @@ pub struct Enlace {
     rtt: Arc<std::sync::atomic::AtomicU64>,
     /// O par que o ICE escolheu, como o motor o leu no último `Pong`. Ver
     /// [`Enlace::par_escolhido`].
-    par: Arc<std::sync::Mutex<Option<SocketAddr>>>,
+    par: Arc<std::sync::Mutex<Option<ParVisto>>>,
+    /// O uso dos relays por onde esta sessão entrou (a volta pelo relay).
+    /// Ver [`Enlace::uso_dos_relays`].
+    relays_usados: Arc<std::sync::Mutex<Vec<UsoDoRelay>>>,
     /// Os endereços que esta sessão discou, para dizer se o par escolhido era
     /// um deles. Ver [`Enlace::par_escolhido`].
     discados: Arc<std::sync::Mutex<Vec<SocketAddr>>>,
@@ -1951,12 +1992,13 @@ fn alvos_da_segunda_volta(
 /// discagem da primeira dar em silêncio, e sem este dobro ela nasceria com o
 /// prazo do lote já gasto. Quem não tem IPv6 global não a faz, e o lote acaba
 /// na hora de sempre: isto é um teto, e não uma espera.
-fn prazo_do_lote(pela_chamada: bool) -> Duration {
+fn prazo_do_lote(pela_chamada: bool, com_relay: bool) -> Duration {
     let uma_volta = crate::encontro::PRAZO_DA_CHAMADA + PRAZO_DA_DISCAGEM_NA_CORRIDA;
-    if pela_chamada {
-        uma_volta * 2
-    } else {
-        uma_volta
+    match (pela_chamada, com_relay) {
+        (false, _) => uma_volta,
+        (true, false) => uma_volta * 2,
+        // A volta pelo relay: a alocação e mais uma chamada com a discagem.
+        (true, true) => uma_volta * 3 + seele_enlace::relay::PRAZO_DA_ALOCACAO,
     }
 }
 
@@ -2018,7 +2060,7 @@ impl Enlace {
         chave: SigningKey,
         pins: Arc<dyn PinStore>,
     ) -> Result<Self, ConnectError> {
-        Self::entre(destinos, bilhete, chave, pins, None, None).await
+        Self::entre(destinos, bilhete, chave, pins, None, None, None).await
     }
 
     /// O mesmo, contando cada candidato a quem observa.
@@ -2036,7 +2078,7 @@ impl Enlace {
         pins: Arc<dyn PinStore>,
         olhos: mpsc::UnboundedSender<Andamento>,
     ) -> Result<Self, ConnectError> {
-        Self::entre(destinos, bilhete, chave, pins, Some(olhos), None).await
+        Self::entre(destinos, bilhete, chave, pins, Some(olhos), None, None).await
     }
 
     /// O mesmo, com o quarto do ponto de encontro correndo **junto** com a
@@ -2050,6 +2092,9 @@ impl Enlace {
     /// Quem passa `quarto` responde por ele chegar: a corrida não acaba sem ele.
     /// Um remetente largado vale como um quarto que não trouxe nada.
     ///
+    /// Com `relays`, a volta pelo relay entra depois de o direto não abrir
+    /// ([`FonteDeRelays`]).
+    ///
     /// # Errors
     ///
     /// O mesmo de [`Enlace::conectar_entre`].
@@ -2060,8 +2105,9 @@ impl Enlace {
         pins: Arc<dyn PinStore>,
         olhos: mpsc::UnboundedSender<Andamento>,
         quarto: Option<tokio::sync::oneshot::Receiver<DoQuarto>>,
+        relays: Option<FonteDeRelays>,
     ) -> Result<Self, ConnectError> {
-        Self::entre(destinos, bilhete, chave, pins, Some(olhos), quarto).await
+        Self::entre(destinos, bilhete, chave, pins, Some(olhos), quarto, relays).await
     }
 
     /// A preparação que os três compartilham, e o laço.
@@ -2072,6 +2118,7 @@ impl Enlace {
         pins: Arc<dyn PinStore>,
         olhos: Option<mpsc::UnboundedSender<Andamento>>,
         quarto: Option<tokio::sync::oneshot::Receiver<DoQuarto>>,
+        relays: Option<FonteDeRelays>,
     ) -> Result<Self, ConnectError> {
         // Só resolve o ponto. **Nenhum pacote sai daqui.**
         let chamada = match &bilhete {
@@ -2090,6 +2137,7 @@ impl Enlace {
             olhos.as_ref(),
             quarto,
             false,
+            relays,
         )
         .await
     }
@@ -2135,6 +2183,7 @@ impl Enlace {
         chave: SigningKey,
         pins: Arc<dyn PinStore>,
         olhos: mpsc::UnboundedSender<Andamento>,
+        relays: Option<FonteDeRelays>,
     ) -> Result<Self, ConnectError> {
         let Some(marcas) = modelo.marcas() else {
             return Err(ConnectError::Unreachable);
@@ -2154,6 +2203,7 @@ impl Enlace {
             Some(&olhos),
             None,
             true,
+            relays,
         )
         .await
     }
@@ -2164,9 +2214,9 @@ impl Enlace {
     /// nada é discado direto ([`Enlace::conectar_pelo_ponto`]).
     #[expect(
         clippy::too_many_arguments,
-        reason = "os destinos, a chamada, o bilhete, a chave, os pins, quem observa, o quarto \
-                  e se a corrida é só pela chamada: tudo que a corrida leva, e uma função \
-                  privada chamada de dois lugares"
+        reason = "os destinos, a chamada, o bilhete, a chave, os pins, quem observa, o quarto, \
+                  se a corrida é só pela chamada e os relays: tudo que a corrida leva, e uma \
+                  função privada chamada de dois lugares"
     )]
     async fn tentar_entre(
         destinos: Vec<Destino>,
@@ -2177,6 +2227,7 @@ impl Enlace {
         olhos: Option<&mpsc::UnboundedSender<Andamento>>,
         quarto: Option<tokio::sync::oneshot::Receiver<DoQuarto>>,
         so_pela_chamada: bool,
+        relays: Option<FonteDeRelays>,
     ) -> Result<Self, ConnectError> {
         // **Uma ponta por tentativa de entrar** (R5): o socket desta sessão, de
         // onde saem a discagem e o `CHAMA`, e que só ela usa.
@@ -2258,8 +2309,10 @@ impl Enlace {
                 let para_a_corrida = para_a_corrida.clone();
                 let bilhete = bilhete.clone();
                 let numeracao = Arc::clone(&numeracao);
+                let relays = relays.clone();
                 async move {
                     let (tocou, mut ouviu) = mpsc::unbounded_channel();
+                    let com_relay = relays.is_some();
                     let tentativa = Self::tentar_o_lote(
                         ponta,
                         lote,
@@ -2274,12 +2327,13 @@ impl Enlace {
                         } else {
                             PRAZO_DA_DISCAGEM_NA_CORRIDA
                         },
+                        relays,
                     );
                     // Um lote sozinho não tem prazo além do da discagem e do
                     // aperto: é o caminho de antes para um link de um endereço.
                     // O degrau 4 soma o prazo da chamada ao da discagem, e pode
                     // fazê-lo duas vezes ([`prazo_do_lote`]).
-                    let prazo = (!corrida_de_um).then(|| prazo_do_lote(pela_chamada));
+                    let prazo = (!corrida_de_um).then(|| prazo_do_lote(pela_chamada, com_relay));
                     match ate_o_prazo_ou_o_toque(
                         prazo,
                         tentativa,
@@ -2363,7 +2417,8 @@ impl Enlace {
     #[expect(
         clippy::too_many_arguments,
         reason = "o que cada lote leva para dentro da tarefa dele: a ponta, o lote, o \
-                  bilhete, a chave, os pins, quem observa, a numeração, o toque e o prazo"
+                  bilhete, a chave, os pins, quem observa, a numeração, o toque, o prazo e \
+                  os relays"
     )]
     async fn tentar_o_lote(
         ponta: crate::transporte::PontaDaSessao,
@@ -2375,6 +2430,7 @@ impl Enlace {
         numeracao: Arc<std::sync::atomic::AtomicU8>,
         tocou: mpsc::UnboundedSender<(u8, u16)>,
         prazo_da_discagem: Duration,
+        relays: Option<FonteDeRelays>,
     ) -> Result<(Self, String), ConnectError> {
         let (candidatos, pelo_chama, segunda) = match lote {
             Lote::Direto(candidatos) => (candidatos, None, None),
@@ -2394,13 +2450,15 @@ impl Enlace {
                 if bilhete.is_none() {
                     bilhete = chamada.bilhete_da_atendida(&atendida);
                 }
+                let ips = pelo_relay::ips_do_anfitriao(&atendida);
                 (
                     destinos_da_chamada(&modelo, &atendida),
                     Some(PeloChama {
                         credencial: atendida.credencial,
                         espera_checagem_ipv6: false,
+                        relays: Vec::new(),
                     }),
-                    Some((chamada, modelo, do_convite_v6)),
+                    Some((chamada, modelo, do_convite_v6, ips)),
                 )
             }
         };
@@ -2433,7 +2491,7 @@ impl Enlace {
             prazo_da_discagem,
         )
         .await;
-        let Some((chamada, modelo, do_convite_v6)) = segunda else {
+        let Some((chamada, modelo, do_convite_v6, ips_do_anfitriao)) = segunda else {
             return primeira;
         };
         match primeira {
@@ -2454,40 +2512,70 @@ impl Enlace {
             .iter()
             .map(|candidato| candidato.destino.servidor)
             .collect();
-        let Some(Ok(atendida)) = chamada
+        // Sem IPv6 global para dizer, ou o ponto não atendeu desta vez: segue
+        // para o relay, se houver, e senão é a falha de antes, com o nome de
+        // antes.
+        if let Some(Ok(atendida)) = chamada
             .chamar_pelo_ipv6(
                 ponta.ponta(),
                 crate::encontro::PRAZO_DA_CHAMADA,
                 &enderecos_v6,
             )
             .await
-        else {
-            // Sem IPv6 global para dizer, ou o ponto não atendeu desta vez: é
-            // a falha de antes, com o nome de antes.
-            return Err(ConnectError::NatNaoAbriu);
-        };
-        Self::discar_o_lote(
-            &ponta,
-            numerar(destinos_da_segunda_chamada(
-                &modelo,
-                &atendida,
-                &do_convite_v6,
-            )),
-            Some(PeloChama {
-                credencial: atendida.credencial,
-                espera_checagem_ipv6: true,
-            }),
-            bilhete,
-            chave,
-            pins,
-            tocou,
-            prazo_da_discagem,
-        )
-        .await
-        .map_err(|erro| match erro {
-            ConnectError::SemResposta => ConnectError::NatNaoAbriu,
-            outro => outro,
-        })
+        {
+            let pelo_ipv6 = Self::discar_o_lote(
+                &ponta,
+                numerar(destinos_da_segunda_chamada(
+                    &modelo,
+                    &atendida,
+                    &do_convite_v6,
+                )),
+                Some(PeloChama {
+                    credencial: atendida.credencial,
+                    espera_checagem_ipv6: true,
+                    relays: Vec::new(),
+                }),
+                bilhete.clone(),
+                chave.clone(),
+                Arc::clone(&pins),
+                tocou.clone(),
+                prazo_da_discagem,
+            )
+            .await;
+            match pelo_ipv6 {
+                Err(ConnectError::SemResposta) if relays.is_some() => {}
+                outro => {
+                    return outro.map_err(|erro| match erro {
+                        ConnectError::SemResposta => ConnectError::NatNaoAbriu,
+                        outro => outro,
+                    });
+                }
+            }
+        }
+        // **A volta pelo relay** ([`pelo_relay`]): o último degrau, só agora.
+        if let Some(fonte) = &relays {
+            let volta = pelo_relay::VoltaPeloRelay {
+                ponta: &ponta,
+                chamada: &chamada,
+                modelo: &modelo,
+                ips_do_anfitriao,
+                fonte,
+            };
+            if let Some(resultado) = Self::tentar_pelo_relay(
+                volta,
+                &numerar,
+                bilhete,
+                chave,
+                pins,
+                tocou,
+                prazo_da_discagem,
+            )
+            .await
+            {
+                return resultado;
+            }
+        }
+        Err(ConnectError::NatNaoAbriu)
     }
 
     /// Disca os endereços de um lote num agente ICE e faz o aperto do
@@ -2711,9 +2799,9 @@ impl Enlace {
         let sessao = cliente.session().clone();
         let media = cliente.media();
         let rtt = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let par = Arc::new(std::sync::Mutex::new(Some(
-            cliente.conexao().remote_address(),
-        )));
+        let par = Arc::new(std::sync::Mutex::new(Some(ParVisto::da(
+            &cliente.conexao(),
+        ))));
         let discados = Arc::new(std::sync::Mutex::new(Vec::new()));
         let caminho_medido = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let protocolo = Arc::new(std::sync::atomic::AtomicU8::new(cliente.versao_negociada()));
@@ -2796,6 +2884,7 @@ impl Enlace {
             veredito,
             rtt,
             par,
+            relays_usados: Arc::new(std::sync::Mutex::new(Vec::new())),
             discados,
             caminho_medido,
             protocolo,
@@ -2902,16 +2991,48 @@ impl Enlace {
     /// A lista dos discados fica vazia numa sessão que não foi aberta por uma
     /// discagem conhecida, e aí `fora_dos_discados` é `false`: sem lista não há
     /// como afirmar o prflx.
+    ///
+    /// Pelo relay, o endereço é o do outro lado como o relay o vê, e `relay`
+    /// diz de que tipo é ([`Enlace::relay_do_caminho`] dá a origem inteira).
     #[must_use]
     pub fn par_escolhido(&self) -> Option<ParEscolhido> {
-        let endereco = (*self.par.lock().ok()?)?;
+        let visto = self.par.lock().ok()?.clone()?;
+        let endereco = visto.endereco;
         let fora_dos_discados = self.discados.lock().ok().is_some_and(|discados| {
             !discados.is_empty() && !discados.iter().any(|d| mesmo_endereco(*d, endereco))
         });
         Some(ParEscolhido {
             endereco,
             fora_dos_discados,
+            relay: visto.relay.as_ref().map(TipoDeRelay::de),
         })
+    }
+
+    /// **O relay por onde o caminho anda**, com a origem inteira (o nome de
+    /// quem repassa), para o registro de chamada e a tela («pelo seu relay»,
+    /// «pela ponte de Maria»). `None` é caminho direto.
+    #[must_use]
+    pub fn relay_do_caminho(&self) -> Option<OrigemDoRelay> {
+        self.par.lock().ok()?.as_ref()?.relay.clone()
+    }
+
+    /// **O uso dos relays por onde esta sessão entrou**: a origem e os bytes
+    /// de cada um, legíveis mesmo depois de a alocação ser liberada. É o que
+    /// soma no teto mensal de quem paga o relay (o teto é por app: só conta o
+    /// que esta máquina alocou). Vazio quando a sessão entrou direto.
+    #[must_use]
+    pub fn uso_dos_relays(&self) -> Vec<UsoDoRelay> {
+        self.relays_usados
+            .lock()
+            .map(|usos| usos.clone())
+            .unwrap_or_default()
+    }
+
+    /// Anota os relays por onde a discagem desta sessão entrou.
+    fn anotar_os_relays(&self, usos: Vec<UsoDoRelay>) {
+        if let Ok(mut usados) = self.relays_usados.lock() {
+            usados.extend(usos);
+        }
     }
 
     /// Anota os endereços que a discagem desta sessão tentou.
@@ -4269,7 +4390,7 @@ struct Motor {
     rtt: Arc<std::sync::atomic::AtomicU64>,
     /// O par escolhido pelo ICE, o mesmo de [`Enlace`]: relido a cada `Pong`,
     /// junto do ida-e-volta.
-    par: Arc<std::sync::Mutex<Option<SocketAddr>>>,
+    par: Arc<std::sync::Mutex<Option<ParVisto>>>,
     caminho_medido: Arc<std::sync::atomic::AtomicU32>,
     /// O protocolo negociado, o mesmo átomo de [`Enlace`].
     protocolo: Arc<std::sync::atomic::AtomicU8>,
@@ -4950,7 +5071,7 @@ impl Motor {
                             // ida-e-volta.
                             if let Some(cliente) = self.cliente.as_ref() {
                                 if let Ok(mut par) = self.par.lock() {
-                                    *par = Some(cliente.conexao().remote_address());
+                                    *par = Some(ParVisto::da(&cliente.conexao()));
                                 }
                             }
                         }
@@ -8507,6 +8628,7 @@ async fn voltar(
                 Some(PeloChama {
                     credencial: atendida.credencial,
                     espera_checagem_ipv6: false,
+                    relays: Vec::new(),
                 }),
                 PRAZO_POR_CANDIDATO,
             )
@@ -8533,6 +8655,7 @@ async fn voltar(
                         Some(PeloChama {
                             credencial: atendida.credencial,
                             espera_checagem_ipv6: true,
+                            relays: Vec::new(),
                         }),
                         PRAZO_POR_CANDIDATO,
                     )
@@ -8881,8 +9004,15 @@ fn vale_insistir(erro: &ConnectError) -> bool {
 /// prova nenhuma, e o doc dela dizia que tinha.
 mod a_corrida;
 
+mod pelo_relay;
+pub use pelo_relay::FonteDeRelays;
+pub use seele_enlace::{OrigemDoRelay, Relay, UsoDoRelay};
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod a_volta_pelo_relay;
 
 #[cfg(test)]
 mod o_debug_do_destino;

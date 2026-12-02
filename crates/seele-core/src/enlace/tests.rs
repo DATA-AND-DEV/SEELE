@@ -1176,6 +1176,7 @@ async fn quem_esta_na_mesma_casa_comeca_sem_esperar_o_quarto() {
         Arc::new(crate::tofu::MemoryPinStore::new()),
         olhos,
         Some(quarto),
+        None,
     ));
     let primeira = tokio::time::timeout(Duration::from_millis(500), tentativas.recv()).await;
     // E quem precisa de furo continua esperando o quarto, que não veio.
@@ -1452,11 +1453,18 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
 
     // E a segunda chamada cabe no prazo do lote: sem o dobro, ela nasceria
     // com o prazo já gasto pela discagem da primeira.
-    assert_eq!(prazo_do_lote(true), prazo_do_lote(false) * 2);
+    assert_eq!(prazo_do_lote(true, false), prazo_do_lote(false, false) * 2);
     assert_eq!(
-        prazo_do_lote(false),
+        prazo_do_lote(false, false),
         crate::encontro::PRAZO_DA_CHAMADA + PRAZO_DA_DISCAGEM_NA_CORRIDA
     );
+    // E a volta pelo relay também: a alocação e mais uma chamada com a
+    // discagem, depois das duas de antes.
+    assert_eq!(
+        prazo_do_lote(true, true),
+        prazo_do_lote(false, false) * 3 + seele_enlace::relay::PRAZO_DA_ALOCACAO
+    );
+    assert_eq!(prazo_do_lote(false, true), prazo_do_lote(false, false));
 }
 
 #[test]
@@ -1583,7 +1591,7 @@ impl PinStore for LojaComVizinho {
 
 /// Destino de teste: `nome_tls` de sempre, a chave de pino que o teste
 /// escolhe, e a impressão esperada que ele quiser.
-fn destino_na_chave(onde: SocketAddr, chave: &str, esperada: Option<&str>) -> Destino {
+pub(super) fn destino_na_chave(onde: SocketAddr, chave: &str, esperada: Option<&str>) -> Destino {
     Destino {
         servidor: onde,
         nome_tls: "localhost".into(),
