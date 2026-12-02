@@ -70,6 +70,7 @@
 //! passo barato se aparecer descoberta de gateway sem esse custo.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use igd_next::aio::tokio::Tokio;
@@ -115,6 +116,9 @@ pub enum Papel {
     /// (ADR 0060), e não por uma porta guardada num link. Recuar para a
     /// [`PORTA_CANONICA`] roubaria a regra do servidor guardado desta casa.
     Sala,
+    /// A faixa do repasse, quando este PC serve de ponte a um amigo (ADR
+    /// 0074). Sem âncora e sem recuo: ver [`abrir_faixa`].
+    Repasse,
 }
 
 impl Papel {
@@ -126,6 +130,7 @@ impl Papel {
         match self {
             Self::Servidor => "SEELE servidor",
             Self::Sala => "SEELE sala",
+            Self::Repasse => "SEELE ponte de amigo",
         }
     }
 
@@ -133,7 +138,7 @@ impl Papel {
     fn ancora(self) -> Option<u16> {
         match self {
             Self::Servidor => Some(PORTA_CANONICA),
-            Self::Sala => None,
+            Self::Sala | Self::Repasse => None,
         }
     }
 }
@@ -361,6 +366,36 @@ pub async fn abrir(
     porta: u16,
     papel: Papel,
 ) -> Result<PortaAberta, FalhaAoAbrir> {
+    let (roteador, externo, interno) = achar_o_roteador(candidatos).await?;
+    let interno = SocketAddr::new(interno, porta);
+
+    let mapeamento = mapear(&roteador, interno, papel).await?;
+    let externo = SocketAddr::new(externo, mapeamento.porta);
+    tracing::info!(
+        %externo,
+        %interno,
+        canonica = mapeamento.canonica,
+        ?papel,
+        "o roteador abriu a porta"
+    );
+
+    let renovacao = tokio::spawn(renovar(roteador.clone(), interno, mapeamento.porta, papel));
+
+    Ok(PortaAberta {
+        roteador,
+        externo,
+        interno,
+        renovacao,
+        papel,
+        canonica: mapeamento.canonica,
+    })
+}
+
+/// Acha o roteador, pergunta o endereço externo dele e escolhe o endereço
+/// desta máquina na rede dele: o começo comum de [`abrir`] e [`abrir_faixa`].
+async fn achar_o_roteador(
+    candidatos: &[super::interfaces::Achado],
+) -> Result<(Gateway<Tokio>, IpAddr, IpAddr), FalhaAoAbrir> {
     let opcoes = SearchOptions {
         timeout: Some(PROCURA),
         single_search_timeout: Some(PROCURA),
@@ -390,28 +425,163 @@ pub async fn abrir(
             roteador: endereco_do_roteador,
         }
     })?;
-    let interno = SocketAddr::new(interno, porta);
+    Ok((roteador, externo, interno))
+}
 
-    let mapeamento = mapear(&roteador, interno, papel).await?;
-    let externo = SocketAddr::new(externo, mapeamento.porta);
-    tracing::info!(
-        %externo,
-        %interno,
-        canonica = mapeamento.canonica,
-        ?papel,
-        "o roteador abriu a porta"
-    );
+/// A maior faixa que [`abrir_faixa`] pede. O repasse precisa de uma porta de
+/// escuta e uma por alocação (o teto é de quatro); uma faixa maior que isto é
+/// engano de quem chama, e não vai ao roteador de ninguém.
+pub const MAIOR_FAIXA: usize = 16;
 
-    let renovacao = tokio::spawn(renovar(roteador.clone(), interno, mapeamento.porta, papel));
+/// A faixa do repasse aberta no roteador, e a tarefa que a mantém aberta.
+///
+/// Como a [`PortaAberta`]: descartar só para de renovar, e o prazo da
+/// [`VALIDADE`] fecha as regras sozinho; [`FaixaAberta::fechar`] devolve na
+/// hora.
+pub struct FaixaAberta {
+    roteador: Gateway<Tokio>,
+    externo: IpAddr,
+    interno: IpAddr,
+    portas: RangeInclusive<u16>,
+    renovacao: tokio::task::JoinHandle<()>,
+}
 
-    Ok(PortaAberta {
+impl std::fmt::Debug for FaixaAberta {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FaixaAberta")
+            .field("externo", &self.externo)
+            .field("portas", &self.portas)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FaixaAberta {
+    /// O IP público do roteador, conferido como global antes de mapear: é o
+    /// que o repasse anuncia (`ip_anunciado`). As portas de fora são as de
+    /// dentro.
+    #[must_use]
+    pub fn externo(&self) -> IpAddr {
+        self.externo
+    }
+
+    /// As portas abertas.
+    #[must_use]
+    pub fn portas(&self) -> RangeInclusive<u16> {
+        self.portas.clone()
+    }
+
+    /// Devolve as regras da faixa que ainda são desta máquina.
+    pub async fn fechar(self) {
+        self.renovacao.abort();
+        devolver_faixa(&self.roteador, self.interno, &self.portas).await;
+    }
+}
+
+impl Drop for FaixaAberta {
+    fn drop(&mut self) {
+        self.renovacao.abort();
+    }
+}
+
+/// Pede ao roteador que abra **a faixa inteira** do repasse (porta de escuta e
+/// endereços repassados) para esta máquina, cada porta de fora igual à de
+/// dentro.
+///
+/// Diferente de [`abrir`], sem recuo para «qualquer porta»: o repasse anuncia
+/// a porta local no endereço repassado, e uma porta de fora diferente
+/// mandaria o outro lado bater onde ninguém atende. Uma porta recusada desfaz
+/// as que já abriram e diz qual foi.
+///
+/// # Errors
+///
+/// [`FalhaAoAbrir`], como em [`abrir`].
+pub async fn abrir_faixa(
+    candidatos: &[super::interfaces::Achado],
+    portas: RangeInclusive<u16>,
+) -> Result<FaixaAberta, FalhaAoAbrir> {
+    let (roteador, externo, interno) = achar_o_roteador(candidatos).await?;
+    mapear_faixa(&roteador, interno, &portas).await?;
+    tracing::info!(%externo, %interno, ?portas, "o roteador abriu a faixa do repasse");
+    let renovacao = tokio::spawn(renovar_faixa(roteador.clone(), interno, portas.clone()));
+    Ok(FaixaAberta {
         roteador,
         externo,
         interno,
+        portas,
         renovacao,
-        papel,
-        canonica: mapeamento.canonica,
     })
+}
+
+/// Pede porta a porta, a mesma de fora e de dentro. Na primeira recusa, apaga
+/// as que já tinham aberto (acabaram de ser pedidas por esta máquina: não há
+/// dono a conferir) e diz qual porta foi.
+async fn mapear_faixa<R: Roteador>(
+    roteador: &R,
+    interno: IpAddr,
+    portas: &RangeInclusive<u16>,
+) -> Result<(), FalhaAoAbrir> {
+    if portas.clone().count() > MAIOR_FAIXA {
+        return Err(FalhaAoAbrir::RoteadorRecusou(format!(
+            "faixa {portas:?} maior que {MAIOR_FAIXA} portas"
+        )));
+    }
+    let validade = u32::try_from(VALIDADE.as_secs()).unwrap_or(u32::MAX);
+    let descricao = Papel::Repasse.descricao();
+    let mut abertas = Vec::new();
+    for porta in portas.clone() {
+        let alvo = SocketAddr::new(interno, porta);
+        let pedido = match roteador.add_port(porta, alvo, validade, descricao).await {
+            Err(igd_next::AddPortError::OnlyPermanentLeasesSupported) => {
+                roteador.add_port(porta, alvo, 0, descricao).await
+            }
+            outro => outro,
+        };
+        if let Err(erro) = pedido {
+            for aberta in abertas {
+                if let Err(erro) = roteador.remover(aberta).await {
+                    tracing::warn!(%erro, porta = aberta, "não deu para desfazer a faixa pela metade");
+                }
+            }
+            return Err(FalhaAoAbrir::RoteadorRecusou(format!(
+                "porta {porta}: {erro}"
+            )));
+        }
+        abertas.push(porta);
+    }
+    Ok(())
+}
+
+/// Devolve cada porta da faixa que ainda aponta para `interno` (ver
+/// [`devolver`]).
+async fn devolver_faixa<R: Roteador>(roteador: &R, interno: IpAddr, portas: &RangeInclusive<u16>) {
+    for porta in portas.clone() {
+        let devolucao = devolver(roteador, porta, SocketAddr::new(interno, porta)).await;
+        tracing::info!(porta, ?devolucao, "porta da faixa do repasse devolvida");
+    }
+}
+
+/// Mantém a faixa viva, como [`renovar`].
+async fn renovar_faixa(roteador: Gateway<Tokio>, interno: IpAddr, portas: RangeInclusive<u16>) {
+    let validade = u32::try_from(VALIDADE.as_secs()).unwrap_or(u32::MAX);
+    let mut relogio = tokio::time::interval(RENOVACAO);
+    relogio.tick().await;
+    loop {
+        relogio.tick().await;
+        for porta in portas.clone() {
+            if let Err(erro) = roteador
+                .add_port(
+                    PortMappingProtocol::UDP,
+                    porta,
+                    SocketAddr::new(interno, porta),
+                    validade,
+                    Papel::Repasse.descricao(),
+                )
+                .await
+            {
+                tracing::warn!(%erro, porta, "não deu para renovar a faixa do repasse");
+            }
+        }
+    }
 }
 
 /// O que [`mapear`] devolve: a porta que o roteador deu, e se é a
@@ -852,6 +1022,7 @@ mod testes {
     struct RoteadorFalso {
         ocupadas: Vec<u16>,
         externas_pedidas: std::sync::Mutex<Vec<u16>>,
+        internos_pedidos: std::sync::Mutex<Vec<SocketAddr>>,
         descricoes: std::sync::Mutex<Vec<String>>,
         qualquer_porta_pedida: std::sync::atomic::AtomicUsize,
         regras: Option<Vec<(u16, &'static str)>>,
@@ -862,11 +1033,12 @@ mod testes {
         async fn add_port(
             &self,
             externa: u16,
-            _interno: SocketAddr,
+            interno: SocketAddr,
             _validade: u32,
             descricao: &str,
         ) -> Result<(), igd_next::AddPortError> {
             self.externas_pedidas.lock().unwrap().push(externa);
+            self.internos_pedidos.lock().unwrap().push(interno);
             self.descricoes.lock().unwrap().push(descricao.to_owned());
             if self.ocupadas.contains(&externa) {
                 Err(igd_next::AddPortError::PortInUse)
@@ -1264,5 +1436,99 @@ mod testes {
                 porta.fechar().await;
             }
         }
+    }
+
+    // ---- A faixa do repasse (plano de alcance, onda 4, parte B) ----
+
+    const INTERNO: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 0, 30));
+
+    #[tokio::test]
+    async fn a_faixa_do_repasse_abre_porta_a_porta_com_a_mesma_porta_de_fora_e_de_dentro() {
+        // O repasse anuncia o endereço repassado com a porta local: a porta de
+        // fora tem de ser a mesma, e nada de «qualquer porta».
+        let roteador = RoteadorFalso::default();
+        mapear_faixa(&roteador, INTERNO, &(8390..=8392))
+            .await
+            .expect("o roteador aceitou tudo");
+        assert_eq!(
+            *roteador.externas_pedidas.lock().unwrap(),
+            vec![8390, 8391, 8392]
+        );
+        let internos = roteador.internos_pedidos.lock().unwrap().clone();
+        assert_eq!(
+            internos,
+            vec![
+                SocketAddr::new(INTERNO, 8390),
+                SocketAddr::new(INTERNO, 8391),
+                SocketAddr::new(INTERNO, 8392),
+            ]
+        );
+        assert!(roteador
+            .descricoes
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|d| d == "SEELE ponte de amigo"));
+        assert_eq!(
+            roteador
+                .qualquer_porta_pedida
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "outra porta de fora não serve ao repasse"
+        );
+    }
+
+    #[tokio::test]
+    async fn uma_porta_da_faixa_recusada_desfaz_as_outras_e_diz_qual() {
+        let roteador = RoteadorFalso {
+            ocupadas: vec![8391],
+            ..Default::default()
+        };
+        let falha = mapear_faixa(&roteador, INTERNO, &(8390..=8392))
+            .await
+            .expect_err("a 8391 está tomada");
+        assert!(
+            matches!(&falha, FalhaAoAbrir::RoteadorRecusou(motivo) if motivo.contains("8391")),
+            "{falha:?}"
+        );
+        assert_eq!(
+            *roteador.apagadas.lock().unwrap(),
+            vec![8390],
+            "a faixa pela metade não fica no roteador"
+        );
+        assert_eq!(
+            *roteador.externas_pedidas.lock().unwrap(),
+            vec![8390, 8391],
+            "parou na recusada"
+        );
+    }
+
+    #[tokio::test]
+    async fn uma_faixa_grande_demais_nem_e_pedida() {
+        let roteador = RoteadorFalso::default();
+        assert!(mapear_faixa(&roteador, INTERNO, &(8000..=9000))
+            .await
+            .is_err());
+        assert!(roteador.externas_pedidas.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn devolver_a_faixa_apaga_so_as_regras_desta_maquina() {
+        let roteador = RoteadorFalso {
+            regras: Some(vec![
+                (8390, "192.168.0.30"),
+                (8391, "192.168.0.99"),
+                (8392, "192.168.0.30"),
+            ]),
+            ..Default::default()
+        };
+        devolver_faixa(&roteador, INTERNO, &(8390..=8392)).await;
+        assert_eq!(*roteador.apagadas.lock().unwrap(), vec![8390, 8392]);
+    }
+
+    #[test]
+    fn a_ponte_tem_o_seu_nome_e_nenhuma_ancora() {
+        assert_eq!(Papel::Repasse.descricao(), "SEELE ponte de amigo");
+        assert_eq!(Papel::Repasse.ancora(), None);
     }
 }
