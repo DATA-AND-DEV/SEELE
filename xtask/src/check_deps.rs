@@ -102,6 +102,11 @@ const RULES: &[(&str, &[&str])] = &[
     // atrás de uma fronteira de JSON, e nada que faça E/S. As peças sem E/S que
     // um dia saírem do `seele-core` entram aqui por nome, cada uma argumentada.
     ("seele-web", &["seele-proto", "seele-voz", "seele-sessao"]),
+    // A conta do lado do cliente (desenho da conta, C2): a frase, a senha, o
+    // cofre e as listas cifradas, sem E/S, para o app e para o `wasm` da
+    // página. Folha: não conhece o protocolo nem a sessão; quem a usa (o app,
+    // a página) é quem fala com o serviço de contas.
+    ("seele-conta", &[]),
     // A volta de um MOD da janela: o QuickJS do cliente, sem thread e sem E/S.
     // Folha: não conhece o protocolo nem o manifesto, e as capacidades de uma
     // API entram como lista. O desktop e o celular a embrulham, cada um com a
