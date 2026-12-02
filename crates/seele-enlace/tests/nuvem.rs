@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use seele_enlace::nuvem::{ConexaoDaNuvem, ErroDaNuvem, EventoDaNuvem};
-use seele_enlace::teste::sfu::SfuDeTeste;
+use seele_enlace::teste::sfu::{Configuracao, SfuDeTeste};
 use seele_enlace::Trilha;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -194,11 +194,29 @@ async fn ligar_e_mandar(p: &mut Publicado, quadros: u32) {
     assert!(ligou, "quem publica não ligou com a nuvem");
 }
 
+/// A Cloudflare só deixa assinar uma faixa que já mandou pacotes.
+async fn esperar_pacotes(sfu: &SfuDeTeste, p: &Publicado) {
+    let ate = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !(sfu.faixa_tem_pacotes(&p.sessao, "voz") && sfu.faixa_tem_pacotes(&p.sessao, "tela")) {
+        assert!(
+            tokio::time::Instant::now() < ate,
+            "as faixas não mandaram pacotes"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn publica_e_assina_voz_e_video_pela_conexao_da_nuvem() {
-    let sfu = SfuDeTeste::subir().await;
+    // Todo PLI passa aqui: o filtro da Cloudflare tem o teste dele no app.
+    let sfu = SfuDeTeste::subir_com(Configuracao {
+        fracao_de_pli: 1.0,
+        ..Configuracao::default()
+    })
+    .await;
     let mut a = publicar(&sfu).await;
     ligar_e_mandar(&mut a, 25).await;
+    esperar_pacotes(&sfu, &a).await;
     let (mut b, voz_em_b, video_em_b) = assinar(&sfu, &a.sessao).await;
     let ra = a.conexao.remetente();
     let rb = b.remetente();
@@ -279,6 +297,7 @@ async fn largar_a_conexao_para_de_publicar() {
     let sfu = SfuDeTeste::subir().await;
     let mut a = publicar(&sfu).await;
     ligar_e_mandar(&mut a, 25).await;
+    esperar_pacotes(&sfu, &a).await;
     let (mut b, _, _) = assinar(&sfu, &a.sessao).await;
     let ra = a.conexao.remetente();
     let (voz, video) = (a.mid_da_voz.clone(), a.mid_do_video.clone());
