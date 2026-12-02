@@ -199,15 +199,48 @@ não precisa de chave nenhuma.
   sala pessoal e do servidor guardado (`rede::relay_de_quem_hospeda`), e a
   chave colada depois de hospedar vale no próximo `CHAMADO`.
 
+### A ponte de um amigo na entrada num servidor (onda 4, parte A)
+
+A ponte deixa de ser só da ligação pessoal. Quem entra num servidor hospedado
+e não abre pelo direto, pela Cloudflare nem pelo relay de quem hospeda tenta a
+ponte de um amigo lembrado, como último degrau. **Sem aceite a cada entrada**:
+quem hospeda decidiu de antemão, pela opção «aceitar entradas por ponte de
+amigos», ligada por padrão (decisão 6 do desenho).
+
+- **Protocolo 14.** Três itens novos, todos no fim das listas (ADR 0058):
+  `ClientMessage::EntroPelaPonte { ponte }`, `ServerMessage::PelaPonte { pessoa,
+  ponte }` e `DisconnectReason::PonteRecusada`. O nome da ponte tem até 64
+  bytes, sem controle (`MAX_NOME_DA_PONTE_LEN`).
+- **A declaração vai entre o desafio e a prova**, e não no `Hello`. O `Hello` é
+  posicional e sai carimbado com a mínima: quem entra só sabe a versão
+  negociada pelo carimbo do `Challenge`. O `Aperto` (seele-sessao) declara só
+  quando o carimbo é 14 ou mais e o caminho que o enlace escolheu é a ponte de
+  um amigo (`OrigemDoRelay::Repasse { nome }`). A prova segue logo depois
+  (`Aperto::enviado`).
+- **O servidor** aceita a declaração como segundo quadro só num aperto 14; num
+  aperto 13 ela é `ProtocolViolation`. Depois da prova conferida, com a opção
+  desligada, recusa com `PonteRecusada` antes de existir sessão: ninguém lá
+  dentro vê a pessoa chegar.
+- **A opção mora no banco do servidor**, na tabela `configuracao`, chave
+  `entradas_pela_ponte` (`aceitas`/`recusadas`). A migração 23 grava
+  `aceitas`, e a falta da chave também vale como aceita
+  (`seele_server::entradas_pela_ponte`). Mudar a opção vale na próxima entrada:
+  quem já está dentro fica.
+- **A marca na lista.** O servidor guarda, por presente, a ponte que a conexão
+  vigente declarou (`Presentes::marcar_a_ponte`). Quem está dentro recebe
+  `PelaPonte` logo atrás do `PersonPresent` de quem chegou. Quem chega depois
+  recebe a marca na fotografia do começo, atrás do `PersonPresent` de cada
+  presente. Uma reconexão por outro caminho troca a marca (ou a tira, com
+  `ponte: None`). Pares 13 não recebem nada disso (`entende_a_mensagem`).
+- **No app**, a mesma `PonteDaLigacao` entra na entrada num servidor com
+  `aceite_de: None` (`repasse_de_amigo::ponte_na_entrada`); a sala desta
+  própria máquina não a usa. A opção fica em A PORTA, bloco PONTE DE AMIGOS
+  (`entradas_pela_ponte` e `aceitar_entradas_pela_ponte`). A marca «entrou pela
+  ponte de Maria» aparece na linha da pessoa, na sala de voz e fora das salas.
+  A recusa diz quem pode mudar (`MOTIVOS.PonteRecusada`).
+
 ## O que ficou de fora nesta entrega
 
-- **A opção de quem hospeda «aceitar entradas por ponte de amigos»** e a marca
-  «entrou pela ponte de Maria» na lista de pessoas. Hoje a ponte só entra na
-  ligação **pessoal** (`@CÓDIGO`), sempre com aceite, e a entrada num servidor
-  não a usa. Para servidores, quem liga precisa declarar que entra por ponte.
-  Isso pede um campo versionado no `Hello` ou um verbo novo, e a marca na
-  lista pede um campo novo no fio da lista de pessoas. Fica para a próxima
-  versão do protocolo de controle.
 - **A troca «sou ponte» dentro do mesmo servidor.** Exigiria dizer ao servidor
   a relação de amizade, ou um verbo novo entre pares. Fica coberta pela
   ligação pessoal.
