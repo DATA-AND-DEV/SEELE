@@ -238,6 +238,7 @@ async fn publica_e_assina_voz_e_video_pela_conexao_da_nuvem() {
     let mut video = 0;
     let mut ligou = false;
     let mut pediu = false;
+    let mut ultima_da_voz: Option<u64> = None;
     let ate = tokio::time::Instant::now() + Duration::from_secs(5);
     while (voz < 10 || video < 10 || !ligou) && tokio::time::Instant::now() < ate {
         let Ok(Some(evento)) = tokio::time::timeout(Duration::from_millis(200), b.receber()).await
@@ -247,9 +248,16 @@ async fn publica_e_assina_voz_e_video_pela_conexao_da_nuvem() {
         match evento {
             EventoDaNuvem::Ligou => ligou = true,
             EventoDaNuvem::Quadro {
-                mid, trilha, bytes, ..
+                mid,
+                trilha,
+                bytes,
+                sequencia,
+                ..
             } => {
                 if mid == voz_em_b {
+                    // Um pacote por quadro de voz: a sequência só anda.
+                    assert!(ultima_da_voz.is_none_or(|u| sequencia > u), "{sequencia}");
+                    ultima_da_voz = Some(sequencia);
                     assert_eq!(trilha, Trilha::Som);
                     assert!(bytes.windows(4).any(|j| j == b"voz-"));
                     voz += 1;

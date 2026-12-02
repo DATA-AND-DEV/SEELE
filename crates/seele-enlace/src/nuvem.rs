@@ -248,6 +248,10 @@ pub enum EventoDaNuvem {
         trilha: Trilha,
         /// O instante do quadro, no relógio da mídia (90 kHz o vídeo, 48 kHz o som).
         tempo: u64,
+        /// O número de sequência RTP do último pacote do quadro, estendido (não
+        /// volta a zero). Na voz, um pacote por quadro: um salto é perda, e o
+        /// silêncio (DTX) não salta.
+        sequencia: u64,
         /// **Nada se perdeu entre o quadro anterior desta faixa e este.**
         contiguo: bool,
         /// Os bytes do quadro.
@@ -716,6 +720,7 @@ impl Tarefa {
                     mid: dados.mid.to_string(),
                     trilha: if video { Trilha::Video } else { Trilha::Som },
                     tempo: dados.time.numer(),
+                    sequencia: **dados.seq_range.end(),
                     contiguo: dados.contiguous && !(*furo && video),
                     bytes: dados.data,
                 };
