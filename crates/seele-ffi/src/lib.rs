@@ -153,6 +153,11 @@ pub use seele_core::aparelho_de_mentira;
 /// o usa, e cada leitura é um lugar para errar o verificador.
 pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
 
+/// O relay da Cloudflare de cada um (desenho de alcance, §2), para
+/// CONFIGURAÇÕES › REDE: a casca guarda a chave, o aceite e o teto, e a
+/// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.
+pub use seele_core::relay_cloudflare;
+
 /// O código de um servidor (ADR 0069), pela mesma razão do [`Codigo`]: a casca
 /// entra num servidor por ele, guarda o alvo `#CÓDIGO` na lista de servidores
 /// e mostra o link curto de quem hospeda. Tipado até a borda.

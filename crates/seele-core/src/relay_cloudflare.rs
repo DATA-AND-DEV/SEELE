@@ -43,7 +43,7 @@ pub const TETO_PADRAO_GB: u32 = 500;
 /// mas um número sem fim seria «sem teto» com outro nome.
 pub const TETO_MAXIMO_GB: u32 = 100_000;
 
-/// A versão do texto do aceite (`frases.js`, `relayCloudflare.aceite`). Muda
+/// A versão do texto do aceite (`frases.js`, `FRASES_DO_RELAY.aceite`). Muda
 /// quando o texto muda de sentido, e o aceite antigo deixa de valer.
 pub const VERSAO_DO_ACEITE: u32 = 1;
 
