@@ -242,6 +242,7 @@ thread_local! {
     static RECEPCAO: RefCell<Option<Recepcao>> = const { RefCell::new(None) };
     static REPRODUCAO: RefCell<Option<Reproducao>> = const { RefCell::new(None) };
     static TESTE: RefCell<Option<TesteDoMicrofone>> = const { RefCell::new(None) };
+    #[cfg(not(feature = "conta"))]
     static CIFRA: RefCell<Option<crate::nuvem::CifraDaPagina>> = const { RefCell::new(None) };
 }
 
@@ -2508,6 +2509,10 @@ pub unsafe extern "C" fn voz_chegou_da_nuvem(
 }
 
 /// A cifra desta instância, criada no primeiro uso.
+///
+/// **Fora do `seele_web_conta.wasm`**: a página da conta não abre sessão, e o
+/// AES-GCM a empurraria acima do teto dela (`TETO_DO_WASM_DA_CONTA`).
+#[cfg(not(feature = "conta"))]
 fn com_a_cifra<T>(f: impl FnOnce(&mut crate::nuvem::CifraDaPagina) -> T) -> T {
     CIFRA.with(|c| {
         f(c.borrow_mut()
@@ -2520,6 +2525,7 @@ fn com_a_cifra<T>(f: impl FnOnce(&mut crate::nuvem::CifraDaPagina) -> T) -> T {
 /// # Safety
 ///
 /// `ptr` e `len` como em [`entrada`].
+#[cfg(not(feature = "conta"))]
 #[no_mangle]
 pub unsafe extern "C" fn nuvem_chave(epoca: u32, ptr: *const u8, len: usize) -> u32 {
     // SAFETY: repassa o contrato desta função ao de `entrada`.
@@ -2532,6 +2538,7 @@ pub unsafe extern "C" fn nuvem_chave(epoca: u32, ptr: *const u8, len: usize) -> 
 }
 
 /// Um cifrador para uma faixa publicada: a alça, ou 0 com o erro na saída.
+#[cfg(not(feature = "conta"))]
 #[no_mangle]
 pub extern "C" fn nuvem_cifrador(remetente: u32, tipo: u32) -> u32 {
     let Some(tipo) = crate::nuvem::tipo_de(tipo) else {
@@ -2548,6 +2555,7 @@ pub extern "C" fn nuvem_cifrador(remetente: u32, tipo: u32) -> u32 {
 }
 
 /// Esquece o cifrador de uma faixa que saiu.
+#[cfg(not(feature = "conta"))]
 #[no_mangle]
 pub extern "C" fn nuvem_soltar(alca: u32) {
     com_a_cifra(|cifra| cifra.soltar(alca));
@@ -2558,6 +2566,7 @@ pub extern "C" fn nuvem_soltar(alca: u32) {
 /// # Safety
 ///
 /// `ptr` e `len` como em [`entrada`].
+#[cfg(not(feature = "conta"))]
 #[no_mangle]
 pub unsafe extern "C" fn nuvem_cifrar(alca: u32, ptr: *const u8, len: usize) -> u32 {
     // SAFETY: repassa o contrato desta função ao de `entrada`.
@@ -2573,6 +2582,7 @@ pub unsafe extern "C" fn nuvem_cifrar(alca: u32, ptr: *const u8, len: usize) -> 
 /// # Safety
 ///
 /// `ptr` e `len` como em [`entrada`].
+#[cfg(not(feature = "conta"))]
 #[no_mangle]
 pub unsafe extern "C" fn nuvem_decifrar(
     tipo: u32,
