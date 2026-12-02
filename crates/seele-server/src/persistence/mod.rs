@@ -849,6 +849,17 @@ mod tests {
                                       denials     = replace(denials,     ',\"AttachFile\"', '');
                      DELETE FROM schema_version WHERE version >= 3;
 
+                     -- A migração 22 (o convite VIP, ADR 0071), pela regra de
+                     -- baixo: a tabela nova sai, e as cinco colunas que ela
+                     -- acrescentou a `convites` (que é da 2 e fica) também,
+                     -- senão o replay para com «duplicate column name».
+                     DROP TABLE convite_usos;
+                     ALTER TABLE convites DROP COLUMN usos_maximos;
+                     ALTER TABLE convites DROP COLUMN usos_gastos;
+                     ALTER TABLE convites DROP COLUMN entra_direto;
+                     ALTER TABLE convites DROP COLUMN tem_prazo;
+                     ALTER TABLE convites DROP COLUMN revogado_em;
+
                      -- A parte da migração 18 (os cargos, ADR 0064), pela
                      -- regra de baixo. Antes da 17, porque o gatilho dela sobe
                      -- a marca da 17. (cargos-backend F, 24/10/2026.)

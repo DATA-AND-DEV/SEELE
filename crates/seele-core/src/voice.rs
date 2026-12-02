@@ -4604,6 +4604,7 @@ mod fec_no_receptor {
             drift: DriftTracker::new(),
             decoder: VoiceDecoder::new().expect("decoder"),
             recuperados_por_fec: 0,
+            sobressaltos: seele_audio::sobressaltos::Sobressaltos::novo(),
         }
     }
 
