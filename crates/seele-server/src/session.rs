@@ -4762,6 +4762,7 @@ async fn run_session(
                                 VoiceRoomCommand::TelaAssistir {
                                     person: session.person,
                                     screen,
+                                    anunciada_por: Some(dono),
                                 }
                             } else {
                                 // **Desligado, e não «não ligado».** Quem entra
@@ -5135,6 +5136,7 @@ async fn run_session(
                                 .send(VoiceRoomCommand::TelaAssistir {
                                     person: session.person,
                                     screen,
+                                    anunciada_por: None,
                                 })
                                 .await;
                         }
@@ -6441,6 +6443,7 @@ async fn devolver_ao_servidor(
             .send(VoiceRoomCommand::TelaAssistir {
                 person: repasse.assiste,
                 screen: repasse.screen,
+                anunciada_por: None,
             })
             .await;
     }

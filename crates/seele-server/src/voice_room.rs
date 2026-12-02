@@ -175,6 +175,12 @@ pub enum VoiceRoomCommand {
         person: PersonId,
         /// O quê.
         screen: ScreenId,
+        /// Quem a anunciou, quando a sessão conferiu (o `WatchScreen`): o
+        /// anúncio (`ScreenShareStarted`) sai antes de o fluxo de quem
+        /// transmite abrir na sala, e quem pede nesse intervalo é ligado
+        /// quando ele abrir, em vez de perdido (N9). `None` para uma tela que
+        /// já estava na sala (a volta ao servidor depois de um par).
+        anunciada_por: Option<PersonId>,
     },
     /// Alguém fechou a janela de uma transmissão.
     TelaParouDeAssistir {
@@ -700,7 +706,11 @@ impl VoiceRoom {
                 fim,
             } => self.tela_abriu(from, screen, abertura, fim),
             VoiceRoomCommand::TelaBytes { from, bytes } => self.tela_bytes(from, &bytes, now),
-            VoiceRoomCommand::TelaAssistir { person, screen } => self.assistir(person, screen),
+            VoiceRoomCommand::TelaAssistir {
+                person,
+                screen,
+                anunciada_por,
+            } => self.assistir(person, screen, anunciada_por),
             VoiceRoomCommand::TelaParouDeAssistir { person, screen } => {
                 self.parar_de_assistir(person, screen);
             }
@@ -1022,7 +1032,7 @@ impl VoiceRoom {
     ///
     /// O teto é reconferido **depois**, porque a cópia nova entra na conta: uma
     /// pessoa a mais assistindo pode ser a que não cabe.
-    fn assistir(&mut self, person: PersonId, screen: ScreenId) {
+    fn assistir(&mut self, person: PersonId, screen: ScreenId, anunciada_por: Option<PersonId>) {
         let Some(curso) = self.telas.values_mut().find(|curso| curso.screen == screen) else {
             // **No meio de uma troca de geração, o pedido vale**: entra na
             // lista que a geração seguinte religa.
@@ -1031,6 +1041,29 @@ impl VoiceRoom {
                 .values_mut()
                 .find(|(tela, _)| *tela == screen)
             {
+                if !assistiam.contains(&person) {
+                    assistiam.push(person);
+                }
+                return;
+            }
+            // **Anunciada e ainda não aberta, o pedido também vale** (o
+            // terceiro sintoma da N9, no WebKit): todos recebem o
+            // `ScreenShareStarted` e pedem logo, e o fluxo de quem transmite
+            // pode abrir na sala depois. A primeira geração liga quem pediu,
+            // pela mesma lista da troca de geração.
+            if let Some(dono) = anunciada_por.filter(|dono| {
+                *dono != person && self.members.contains_key(dono) && !self.telas.contains_key(dono)
+            }) {
+                let (tela, assistiam) = self
+                    .entre_geracoes
+                    .entry(dono)
+                    .or_insert_with(|| (screen, Vec::new()));
+                if *tela != screen {
+                    // Um anúncio velho da mesma pessoa que nunca abriu: vale o
+                    // de agora, que a sessão acabou de conferir.
+                    *tela = screen;
+                    assistiam.clear();
+                }
                 if !assistiam.contains(&person) {
                     assistiam.push(person);
                 }
@@ -1838,6 +1871,7 @@ mod tests {
         sala.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(2),
             screen: ScreenId(7),
+            anunciada_por: None,
         });
         assert_eq!(
             pedidos_de_chave(&mut ouvinte),
@@ -2104,6 +2138,49 @@ mod tests {
     }
 
     #[test]
+    fn quem_pede_uma_tela_anunciada_antes_de_ela_abrir_e_ligado_quando_abre() {
+        // N9, o terceiro sintoma (WebKit, 1 em 4 na bancada): o anúncio
+        // (`ScreenShareStarted`) sai antes de o fluxo de quem transmite abrir
+        // na sala, e o `WatchScreen` de quem já ia assistir chegava primeiro e
+        // caía em `tela_sem_dono`: zero quadros, para sempre. Com a sessão
+        // dizendo quem anunciou, o pedido espera a primeira geração.
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _a = espectador(&mut voice_room, 1);
+        let _c = espectador(&mut voice_room, 2);
+        let mut b = espectador(&mut voice_room, 3);
+        let _da_a = compartilhar(&mut voice_room, 1, 10);
+        assert_eq!(b.try_recv().map(|c| c.screen.0).ok(), Some(10));
+
+        // A tela de C foi anunciada; B pede antes de o fluxo dela abrir.
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(20),
+            anunciada_por: Some(PersonId(2)),
+        });
+        assert_eq!(
+            voice_room.drops().tela_sem_dono,
+            0,
+            "o pedido do intervalo valeu"
+        );
+        assert!(b.try_recv().is_err());
+
+        let _da_c = compartilhar(&mut voice_room, 2, 20);
+        assert_eq!(
+            b.try_recv().map(|c| c.screen.0).ok(),
+            Some(20),
+            "a primeira geração ligou quem pediu antes dela"
+        );
+
+        // Sem quem anunciou, uma tela que não está na sala continua sem dono.
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(99),
+            anunciada_por: None,
+        });
+        assert_eq!(voice_room.drops().tela_sem_dono, 1);
+    }
+
+    #[test]
     fn trocar_de_caminho_nao_tira_ninguem_dos_espectadores() {
         // N9: a mesma transmissão muda de caminho sem mudar de nome (quem
         // transmite cai da nuvem e volta pelo canal `u`). A geração velha
@@ -2120,6 +2197,7 @@ mod tests {
         voice_room.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(3),
             screen: ScreenId(10),
+            anunciada_por: None,
         });
         let telas_de = |rx: &mut mpsc::Receiver<AberturaDeTela>| {
             let mut telas = Vec::new();
@@ -2144,6 +2222,7 @@ mod tests {
         voice_room.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(4),
             screen: ScreenId(10),
+            anunciada_por: None,
         });
         assert_eq!(
             voice_room.drops().tela_sem_dono,
@@ -2577,6 +2656,7 @@ mod tests {
         voice_room.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(3),
             screen: ScreenId(8),
+            anunciada_por: None,
         });
         assert!(
             carol.try_recv().is_err(),
@@ -3330,6 +3410,7 @@ mod tests {
         sala.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(2),
             screen: ScreenId(7),
+            anunciada_por: None,
         });
         let _ = pedidos_de_chave(&mut ouvinte);
         let tarde = agora + VOLTA_DO_CORTADO + Duration::from_secs(2);
