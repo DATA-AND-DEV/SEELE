@@ -1363,6 +1363,16 @@ impl EsperaDoPedidoDaMaquina {
     }
 }
 
+/// O par que o ICE escolheu para esta sessão. Ver [`Enlace::par_escolhido`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParEscolhido {
+    /// O endereço do outro lado, como o ICE o usa agora.
+    pub endereco: SocketAddr,
+    /// O endereço não era nenhum dos que a sessão discou: o outro lado
+    /// respondeu de um endereço refletido (prflx).
+    pub fora_dos_discados: bool,
+}
+
 /// A sessão com um servidor, viva através de quedas.
 pub struct Enlace {
     comandos: mpsc::Sender<Comando>,
@@ -1383,6 +1393,12 @@ pub struct Enlace {
     /// segundo, e transformar cada medição num aviso encheria a fila de coisas
     /// que ninguém precisa ver acontecer — só ver o valor atual.
     rtt: Arc<std::sync::atomic::AtomicU64>,
+    /// O par que o ICE escolheu, como o motor o leu no último `Pong`. Ver
+    /// [`Enlace::par_escolhido`].
+    par: Arc<std::sync::Mutex<Option<SocketAddr>>>,
+    /// Os endereços que esta sessão discou, para dizer se o par escolhido era
+    /// um deles. Ver [`Enlace::par_escolhido`].
+    discados: Arc<std::sync::Mutex<Vec<SocketAddr>>>,
     /// O caminho de subida que a sonda mediu, em bits por segundo. Zero é
     /// «ninguém mediu ainda».
     ///
@@ -2503,7 +2519,7 @@ impl Enlace {
                 .collect();
             let conexao = match crate::client::discar(
                 ponta.ponta(),
-                alvos,
+                alvos.clone(),
                 pelo_chama.clone(),
                 prazo,
             )
@@ -2544,6 +2560,9 @@ impl Enlace {
                 Some(tocou_aqui),
             )
             .await;
+            if let Ok(enlace) = &resultado {
+                enlace.anotar_os_discados(&alvos);
+            }
             repasse.abort();
             match resultado {
                 Ok(enlace) => return Ok((enlace, chave_do_pin)),
@@ -2584,7 +2603,9 @@ impl Enlace {
             seele_proto::transport::HANDSHAKE_TIMEOUT,
         )
         .await?;
+        let discado = destino.servidor;
         let enlace = Self::conectar_sobre(ponta, conexao, None, destino, chave, pins, None).await?;
+        enlace.anotar_os_discados(&[discado]);
         let _ = enlace.declarar_identidade_de_par().await;
         Ok(enlace)
     }
@@ -2690,6 +2711,10 @@ impl Enlace {
         let sessao = cliente.session().clone();
         let media = cliente.media();
         let rtt = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let par = Arc::new(std::sync::Mutex::new(Some(
+            cliente.conexao().remote_address(),
+        )));
+        let discados = Arc::new(std::sync::Mutex::new(Vec::new()));
         let caminho_medido = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let protocolo = Arc::new(std::sync::atomic::AtomicU8::new(cliente.versao_negociada()));
 
@@ -2724,6 +2749,7 @@ impl Enlace {
             isolamento: false,
             avisos: avisos_tx,
             rtt: Arc::clone(&rtt),
+            par: Arc::clone(&par),
             caminho_medido: Arc::clone(&caminho_medido),
             protocolo: Arc::clone(&protocolo),
             tela_pedida: None,
@@ -2769,6 +2795,8 @@ impl Enlace {
             pin,
             veredito,
             rtt,
+            par,
+            discados,
             caminho_medido,
             protocolo,
             maquina,
@@ -2858,6 +2886,40 @@ impl Enlace {
     pub fn caminho_medido(&self) -> u32 {
         self.caminho_medido
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// **O par que o ICE escolheu**, para o registro local da chamada: o
+    /// endereço do outro lado, e se ele estava entre os que esta sessão discou.
+    ///
+    /// Fora da lista é o candidato **refletido pelo par** (prflx): o outro lado
+    /// respondeu de um endereço que ninguém deu, o que acontece atrás de um NAT
+    /// que muda a porta conforme o destino. Dentro dela, quem diz se era rede
+    /// local, IPv6 ou IPv4 público é `crate::chegada::Caminho`, pela forma do
+    /// endereço. Todo candidato deste produto entra no str0m como `host` (não
+    /// há SDP), então o tipo do str0m não diria nada; é por isso que a conta é
+    /// esta.
+    ///
+    /// A lista dos discados fica vazia numa sessão que não foi aberta por uma
+    /// discagem conhecida, e aí `fora_dos_discados` é `false`: sem lista não há
+    /// como afirmar o prflx.
+    #[must_use]
+    pub fn par_escolhido(&self) -> Option<ParEscolhido> {
+        let endereco = (*self.par.lock().ok()?)?;
+        let fora_dos_discados = self.discados.lock().ok().is_some_and(|discados| {
+            !discados.is_empty() && !discados.iter().any(|d| mesmo_endereco(*d, endereco))
+        });
+        Some(ParEscolhido {
+            endereco,
+            fora_dos_discados,
+        })
+    }
+
+    /// Anota os endereços que a discagem desta sessão tentou.
+    fn anotar_os_discados(&self, alvos: &[SocketAddr]) {
+        if let Ok(mut discados) = self.discados.lock() {
+            discados.clear();
+            discados.extend_from_slice(alvos);
+        }
     }
 
     /// O último tempo de ida e volta medido.
@@ -4205,6 +4267,9 @@ struct Motor {
     isolamento: bool,
     avisos: mpsc::UnboundedSender<Aviso>,
     rtt: Arc<std::sync::atomic::AtomicU64>,
+    /// O par escolhido pelo ICE, o mesmo de [`Enlace`]: relido a cada `Pong`,
+    /// junto do ida-e-volta.
+    par: Arc<std::sync::Mutex<Option<SocketAddr>>>,
     caminho_medido: Arc<std::sync::atomic::AtomicU32>,
     /// O protocolo negociado, o mesmo átomo de [`Enlace`].
     protocolo: Arc<std::sync::atomic::AtomicU8>,
@@ -4878,6 +4943,15 @@ impl Motor {
                                 let micros = u64::try_from(medido.as_micros()).unwrap_or(u64::MAX);
                                 self.rtt
                                     .store(micros.max(1), std::sync::atomic::Ordering::Relaxed);
+                            }
+                            // O par do ICE pode trocar no meio da sessão (o str0m
+                            // relê o caminho a cada estatística), e uma reconexão
+                            // sai de um socket novo: relido aqui, na mesma vez do
+                            // ida-e-volta.
+                            if let Some(cliente) = self.cliente.as_ref() {
+                                if let Ok(mut par) = self.par.lock() {
+                                    *par = Some(cliente.conexao().remote_address());
+                                }
                             }
                         }
                         // A despedida que não é queda — ver `a_sessao_acabou_aqui`.

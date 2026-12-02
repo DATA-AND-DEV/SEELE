@@ -35,6 +35,7 @@
 
 /// O foco de voz: no máximo uma conexão desta máquina tem o microfone (E3 da
 /// 0.17, multi-sessão).
+pub mod amostra_da_voz;
 pub mod cargos;
 pub mod foco;
 pub mod mods;
@@ -1589,6 +1590,13 @@ struct Shared {
     /// por causa de um `send_to` que falhou num soluço de rede seria movimento
     /// sem informação.
     caminho: Mutex<Option<&'static str>>,
+    /// O par que o ICE escolheu, lido do enlace a cada volta de medição. Só o
+    /// registro local da chamada o lê ([`Connection::amostra_da_voz`]).
+    par_escolhido: Mutex<Option<seele_core::enlace::ParEscolhido>>,
+    /// A última perda de subida que o servidor mandou, em bits de `f32`
+    /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
+    /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
+    perda_na_subida: std::sync::atomic::AtomicU32,
     /// A impressão do certificado que o aperto de mão conferiu, gravada antes
     /// de a casca poder perguntar. Ver [`Connection::impressao_do_servidor`].
     ///
@@ -2508,6 +2516,8 @@ impl Connection {
             rtt_micros: std::sync::atomic::AtomicU64::new(0),
             jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
             caminho: Mutex::new(None),
+            par_escolhido: Mutex::new(None),
+            perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
             running: AtomicBool::new(false),
@@ -4218,6 +4228,56 @@ impl Connection {
     /// a voz que abrir veste.
     pub fn vestir_as_escolhas_gravadas(&self, ajustes: &preferences::Preferences) {
         vestir_com_o_disco(&self.shared.voice, ajustes);
+    }
+
+    /// **Uma amostra da voz desta sessão**, para o registro local da chamada
+    /// ([`amostra_da_voz`]). `None` quando não há voz aberta: fora de uma sala
+    /// de voz, ou numa sessão sem áudio. É o «a chamada está de pé» da casca.
+    ///
+    /// Barato: uma cópia da telemetria que o laço de voz já publica e alguns
+    /// átomos. A casca chama uma vez por segundo.
+    #[must_use]
+    pub fn amostra_da_voz(&self) -> Option<amostra_da_voz::AmostraDaVoz> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (telemetria, bitrate_bps, entrada, saida) = {
+            let voice = self.shared.voice.lock().ok()?;
+            let voice = voice.as_ref()?;
+            (
+                voice.telemetry(),
+                voice.bitrate_bps(),
+                voice.capture().map(|aparelho| aparelho.name),
+                voice.playback().map(|aparelho| aparelho.name),
+            )
+        };
+        let rtt_micros = self.shared.rtt_micros.load(Relaxed);
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "microssegundos de ida-e-volta cabem com folga num f64"
+        )]
+        let rtt_ms = (rtt_micros > 0).then(|| rtt_micros as f64 / 1000.0);
+        Some(amostra_da_voz::AmostraDaVoz {
+            rtt_ms,
+            bitrate_bps,
+            perda_na_subida: amostra_da_voz::perda_na_subida_de(
+                self.shared.perda_na_subida.load(Relaxed),
+            ),
+            reconectando: self.shared.link_battery.load(Relaxed),
+            caminho: self.shared.caminho(),
+            par: self
+                .shared
+                .par_escolhido
+                .lock()
+                .ok()
+                .and_then(|par| *par)
+                .map(amostra_da_voz::ParDaVoz::de),
+            entrada,
+            saida,
+            fontes: telemetria
+                .sources
+                .iter()
+                .map(amostra_da_voz::FonteDaVoz::da)
+                .collect(),
+        })
     }
 
     /// Os controles de voz desta sessão, como a casca os desenha. F01 e F02.
@@ -6167,6 +6227,12 @@ async fn drive(
     registrar_trilha(&chegado.trilha);
     shared.gravar_caminho(chegado.caminho());
     let mut client = chegado.enlace;
+    // O par do ICE junto do caminho, pelo mesmo motivo: o registro da chamada
+    // que abre no segundo seguinte já o encontra, e não lê um `None` que viraria
+    // uma troca de caminho falsa na volta de medição.
+    if let Ok(mut par) = shared.par_escolhido.lock() {
+        *par = client.par_escolhido();
+    }
     shared.gravar_impressao(client.pin_decision());
     // O protocolo que o `Hello` negociou: é com ele que `Connection` decide se
     // um verbo do perfil (protocolo 12) pode sair.
@@ -8196,6 +8262,7 @@ fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
             // o próprio microfone é decisão do lado do áudio, e este é o único
             // lugar que segura os dois. Um servidor v1 nunca manda este quadro.
             Efeito::PerdeuNaSubida { fracao } => {
+                shared.perda_na_subida.store(fracao.to_bits(), Relaxed);
                 if let Ok(voice) = shared.voice.lock() {
                     if let Some(voice) = voice.as_ref() {
                         if let Some(bps) = voice.observar_perda(fracao, std::time::Instant::now()) {
@@ -8337,6 +8404,10 @@ fn measure(sync: &mut Signal, client: &Enlace, shared: &Arc<Shared>) -> bool {
         client.caminho_medido(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    // O par do ICE, para o registro da chamada: lido como o resto, sem aviso.
+    if let Ok(mut par) = shared.par_escolhido.lock() {
+        *par = client.par_escolhido();
+    }
     // Diagnóstico só da build de teste do CUA (`SEELE_AUDIO_DE_MENTIRA=1`):
     // sobre a cópia acima, com o lock da voz já solto. Ver `diagnostico_da_voz`.
     #[cfg(all(debug_assertions, feature = "aparelho-de-mentira"))]

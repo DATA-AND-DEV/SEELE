@@ -35,6 +35,7 @@ use seele_audio::pacing::RingPacer;
 use seele_audio::playout::PlayoutClock;
 use seele_audio::relogio::{carimbo_do_quadro, RelogioDeMidia};
 use seele_audio::resample::RateConverter;
+use seele_audio::sobressaltos::Sobressaltos;
 use seele_audio::supervisor::{AvisoDeAparelho, CicloDoAparelho, DeviceState, Reabertura};
 use seele_audio::telemetry::{
     AudioTelemetry, CabecalhosRecusados, FalhaLocal, LocalTelemetry, SourceTelemetry,
@@ -1720,6 +1721,9 @@ struct Source {
     buffer: JitterBuffer<Vec<u8>>,
     drift: DriftTracker,
     decoder: VoiceDecoder,
+    /// As lacunas e as travadas desta fonte, para o registro da chamada
+    /// (`seele_audio::sobressaltos`): vê cada chegada e cada lugar tocado.
+    sobressaltos: Sobressaltos,
 }
 
 /// Quem reabre os aparelhos por conta do laço.
@@ -2296,12 +2300,16 @@ async fn pipeline(
                     buffer: JitterBuffer::new(JitterConfig::default()),
                     drift: DriftTracker::new(),
                     decoder,
+                    sobressaltos: Sobressaltos::novo(),
                 })
             }) else {
                 continue;
             };
             let sent_ms = f64::from(header.timestamp) / f64::from(SAMPLE_RATE_HZ) * 1000.0;
             source.drift.observe(arrival_ms - sent_ms, arrival_ms);
+            source
+                .sobressaltos
+                .chegou(header.seq, header.timestamp, arrival_ms);
             source
                 .buffer
                 .push(header.seq, header.timestamp, arrival_ms, payload.to_vec());
@@ -2543,11 +2551,17 @@ async fn pipeline(
             for _ in 0..vencidos {
                 let mut decoded: Vec<(u32, Vec<f32>)> = Vec::new();
                 for (de_quem, source) in sources.iter_mut() {
-                    let samples = match source.buffer.tick() {
-                        Decision::Play(payload) => source.decoder.decode(&payload).ok(),
+                    let decisao = source.buffer.tick();
+                    let samples = match &decisao {
+                        Decision::Play(payload) => source.decoder.decode(payload).ok(),
                         Decision::Conceal => source.decoder.conceal().ok(),
                         Decision::Silence | Decision::Comfort | Decision::Starved => None,
                     };
+                    // Voz de verdade é o quadro que chegou e decodificou. Um
+                    // lugar refeito pelo FEC (parte A do desenho de 01/12) também
+                    // é voz, e entra aqui como `true` quando a integração ligar.
+                    let voz = matches!(decisao, Decision::Play(_)) && samples.is_some();
+                    source.sobressaltos.tocou(&decisao, voz);
                     if let Some(samples) = samples {
                         decoded.push((de_quem, samples));
                     }
@@ -2653,6 +2667,7 @@ async fn pipeline(
                     .iter()
                     .map(|(de_quem, source)| {
                         SourceTelemetry::assemble(de_quem, source.buffer.metrics())
+                            .com_sobressaltos(source.sobressaltos.contagem())
                     })
                     .collect(),
             };
@@ -4183,7 +4198,7 @@ mod jitter_de_chegada {
     //! [`a_replica_e_o_laco_de_hoje`] confere que cada instrução repetida está
     //! no `pipeline`, com o mesmo texto. Do outro lado, o `seele-ffi` prova que
     //! um jitter de chegada na telemetria chega à tela (`medir_a_volta`).
-    use super::{ler_o_datagrama, CabecalhosRecusados, Source, TabelaDeFontes};
+    use super::{ler_o_datagrama, CabecalhosRecusados, Sobressaltos, Source, TabelaDeFontes};
     use seele_audio::codec::VoiceDecoder;
     use seele_audio::drift::DriftTracker;
     use seele_audio::jitter::{JitterBuffer, JitterConfig};
@@ -4220,6 +4235,7 @@ mod jitter_de_chegada {
                     buffer: JitterBuffer::new(JitterConfig::default()),
                     drift: DriftTracker::new(),
                     decoder,
+                    sobressaltos: Sobressaltos::novo(),
                 })
             }) else {
                 continue;

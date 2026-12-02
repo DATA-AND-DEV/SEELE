@@ -3151,6 +3151,7 @@ fn motor_de_teste() -> Motor {
         isolamento: false,
         avisos,
         rtt: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        par: Arc::new(std::sync::Mutex::new(None)),
         tela_pedida: None,
         tela_viva: None,
         faixa: FAIXA_INICIAL,
