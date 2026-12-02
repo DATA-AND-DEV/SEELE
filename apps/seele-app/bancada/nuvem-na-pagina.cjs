@@ -1,0 +1,380 @@
+// A voz e a tela pela nuvem, na página (N7 do plano «a voz e a tela pela
+// nuvem»; ADR 0075).
+//
+//     node apps/seele-app/bancada/nuvem-na-pagina.cjs \
+//       target/wasm32-unknown-unknown/release/seele_web.wasm \
+//       target/debug/examples/servidor_da_bancada \
+//       <chromium|webkit> [--json <arquivo>]
+//
+// A página inteira (`ui/`) contra o servidor de verdade, hospedado com a
+// nuvem apontada para o SFU de teste (`servidor_da_bancada --nuvem-de-teste`,
+// o `SfuDeTeste` do `seele-enlace`, fiel à API da Cloudflare). **Nada chama a
+// Cloudflare de verdade**, e nenhuma credencial entra aqui: a do SFU de teste
+// nasce e morre no processo do servidor.
+//
+// Duas pessoas: **Ana**, sempre num Chromium (é ela quem transmite: o WebKit
+// não tem a captura da tela que a página codifica), e **Beto**, no navegador
+// pedido. As duas falam, cada uma com o seu tom no lugar do microfone (o
+// portão, o codificador e a cifra são os do produto).
+//
+// 1. **A nuvem liga**: as duas páginas dizem que podem (`NuvemPossivel`), e
+//    a conexão com o SFU abre (`NuvemAberta`).
+// 2. **Ouvir e falar**: na sala de voz, a voz de cada uma sai pela nuvem
+//    (`enviadosPelaNuvem`) e chega à outra decifrada e decodificada
+//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter.
+// 3. **Transmitir e assistir**: Ana compartilha a tela; ela sai pela nuvem
+//    (o espelho dela vem dos quadros em claro do worker), Beto pede para
+//    assistir e a tela chega pela assinatura (`ScreenOpened` com as medidas
+//    da abertura, quadros-chave e quadros).
+// 4. **A nuvem cai** (`derrubar-nuvem`): as duas páginas voltam ao caminho de
+//    hoje, a voz volta pelo datagrama e a tela, pelo fluxo até quem hospeda.
+// 5. **Sem a transformação** (uma terceira página, no mesmo navegador, sem
+//    `RTCRtpScriptTransform`): ela não diz que pode, entra e fala pelo
+//    caminho de hoje, sem erro no console.
+//
+// Sai com 1 no primeiro caso que falhar, dizendo qual.
+
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline");
+
+const raiz = path.resolve(__dirname, "..");
+const { chromium, webkit } = require("./playwright.cjs");
+const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
+
+const argumentos = process.argv.slice(2);
+const opcao = (nome) => (argumentos.includes(nome) ? argumentos[argumentos.indexOf(nome) + 1] : null);
+const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && argumentos[i - 1] === "--json"));
+const [caminhoDoWasm, caminhoDoServidor, motor] = posicionais;
+if (![caminhoDoWasm, caminhoDoServidor].every((caminho) => caminho && fs.existsSync(caminho)) || !["chromium", "webkit"].includes(motor)) {
+  console.error(
+    "uso: node apps/seele-app/bancada/nuvem-na-pagina.cjs <seele_web.wasm> <servidor_da_bancada> <chromium|webkit> [--json <arquivo>]\n" +
+      "  (cargo xtask web; cargo build -p seele-server --example servidor_da_bancada)",
+  );
+  process.exit(2);
+}
+const SAIDA_JSON = opcao("--json");
+
+let terminou = false;
+process.on("beforeExit", () => {
+  if (!terminou) {
+    console.error("nuvem-na-pagina: não chegou ao fim — uma promessa ficou pendurada");
+    process.exitCode = 1;
+  }
+});
+
+const falhas = [];
+const medidas = { motor };
+const confere = (caso, condicao, detalhe) => {
+  if (!condicao) falhas.push(`${caso}: ${detalhe}`);
+};
+
+const TIPOS = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
+
+function servirAPagina() {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "nuvem-na-pagina-"));
+  fs.cpSync(path.join(raiz, "ui"), pasta, { recursive: true });
+  fs.copyFileSync(caminhoDoWasm, path.join(pasta, "seele_web.wasm"));
+  const servidor = http.createServer((pedido, resposta) => {
+    const nome = decodeURIComponent(new URL(pedido.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
+    const arquivo = path.join(pasta, nome);
+    if (!arquivo.startsWith(pasta) || !fs.existsSync(arquivo) || fs.statSync(arquivo).isDirectory()) {
+      resposta.writeHead(404).end();
+      return;
+    }
+    resposta.writeHead(200, { ...cabecalhosDaOrigem(`/${nome}`), "content-type": TIPOS[path.extname(nome)] ?? "application/octet-stream" });
+    resposta.end(fs.readFileSync(arquivo));
+  });
+  return { servidor, pasta };
+}
+
+/** O servidor com a nuvem de teste, e a primeira linha que ele diz. */
+function subirOServidor() {
+  const processo = spawn(caminhoDoServidor, ["--nuvem-de-teste"], { stdio: ["pipe", "pipe", "inherit"] });
+  return new Promise((resolver, rejeitar) => {
+    const linhas = readline.createInterface({ input: processo.stdout });
+    linhas.once("line", (linha) => resolver({ processo, ...JSON.parse(linha) }));
+    processo.once("exit", (codigo) => rejeitar(new Error(`o servidor da bancada saiu com ${codigo} antes de dizer o link`)));
+  });
+}
+
+const dormir = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
+
+async function esperar(aba, funcao, arg, prazoMs = 15_000) {
+  const fim = Date.now() + prazoMs;
+  let ultimo;
+  for (;;) {
+    ultimo = await aba.evaluate(funcao, arg);
+    if (ultimo && ultimo.pronto) return ultimo;
+    if (Date.now() > fim) return ultimo;
+    await dormir(150);
+  }
+}
+
+const invocar = (aba, comando, args) =>
+  aba.evaluate(
+    async ({ comando, args }) => {
+      try {
+        return { ok: await window.__TAURI__.core.invoke(comando, args) };
+      } catch (erro) {
+        return { erro };
+      }
+    },
+    { comando, args },
+  );
+
+/**
+ * Uma página da casca, com um tom no lugar do microfone. `semTransformacao`
+ * apaga a `RTCRtpScriptTransform` antes de a página carregar: um navegador
+ * que não a tem.
+ */
+async function abrirUmaPagina(navegador, endereco, { tom, semTransformacao = false }) {
+  const contexto = await navegador.newContext({ permissions: ["microphone"] });
+  const aba = await contexto.newPage();
+  await contexto.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (rota) => rota.abort());
+  const doConsole = [];
+  aba.on("console", (mensagem) => doConsole.push({ tipo: mensagem.type(), texto: mensagem.text() }));
+  aba.on("pageerror", (erro) => doConsole.push({ tipo: "pageerror", texto: erro.message }));
+  await aba.addInitScript(
+    ({ tom, semTransformacao }) => {
+      window.eventosDaBancada = [];
+      if (semTransformacao) delete window.RTCRtpScriptTransform;
+      AudioContext.prototype.createMediaStreamSource = function () {
+        const oscilador = this.createOscillator();
+        oscilador.frequency.value = tom;
+        const ganho = this.createGain();
+        ganho.gain.value = 0.25;
+        oscilador.connect(ganho);
+        oscilador.start();
+        return ganho;
+      };
+    },
+    { tom, semTransformacao },
+  );
+  await aba.goto(`${endereco}index.html`);
+  await aba.evaluate(() =>
+    window.__TAURI__.event.listen("seele://event", ({ payload }) =>
+      window.eventosDaBancada.push(payload && typeof payload === "object" && "sessao" in payload && "evento" in payload ? payload.evento : payload),
+    ),
+  );
+  return { contexto, aba, doConsole };
+}
+
+
+async function entrar(pagina, link, apelido) {
+  const entrada = await pagina.aba.evaluate(
+    async ({ link, apelido }) => {
+      const identidade = await identidadeDaPagina();
+      const lido = await identidade.abrir(link);
+      const entrada = await identidade.entrar(apelido);
+      // O que a nuvem desta página ouviu, pelo nome (sem as descrições nem a
+      // chave): o que se lê quando um caso falha.
+      window.mensagensDaNuvem = [];
+      const sessao = sessaoDaPonte.atual;
+      const antes = sessao.aoDobrar;
+      sessao.aoDobrar = (mensagem) => {
+        const nome = typeof mensagem === "string" ? mensagem : Object.keys(mensagem ?? {})[0];
+        if (/^(Nuvem|ChaveDoGrupo|TelaPorMidia|ScreenShare|KeyFrame)/.test(nome ?? "")) {
+          const corpo = mensagem[nome];
+          window.mensagensDaNuvem.push(
+            nome === "NuvemAssinar" ? `${nome} ${JSON.stringify(corpo.faixas)}` : nome === "TelaPorMidia" || nome === "NuvemFechou" || nome === "NuvemDesligada" ? `${nome} ${JSON.stringify(corpo)}` : nome,
+          );
+        }
+        return antes(mensagem);
+      };
+      return { lido, entrada };
+    },
+    { link, apelido },
+  );
+  confere("a entrada", entrada.lido?.estado === "pronto", `${apelido}: ${JSON.stringify(entrada.lido)}`);
+}
+
+async function entrarNaVoz(pagina, nome, sala) {
+  await invocar(pagina.aba, "set_voice_mode", { mode: "Open" });
+  const entrou = await invocar(pagina.aba, "enter_voice_room", { voiceRoom: sala, senha: null });
+  confere("a sala de voz", entrou.ok === null, `${nome}: ${JSON.stringify(entrou)}`);
+  const aberto = await esperar(pagina.aba, async () => {
+    const r = await window.__TAURI__.core.invoke("snapshot");
+    return { pronto: r.abertura_do_audio === "aberto", abertura: r.abertura_do_audio };
+  });
+  confere("a sala de voz", aberto.pronto, `o áudio de ${nome} não abriu: ${aberto.abertura}`);
+}
+
+/** A nuvem da sessão e a voz, de uma vez. */
+const lerANuvem = (aba) =>
+  aba.evaluate(async () => {
+    const nuvem = sessaoDaPonte.atual?.nuvem?.contas() ?? null;
+    const voz = vozDaPonte.atual ? (await vozDaPonte.atual.contas()).pagina : null;
+    return {
+      nuvem: nuvem && { ...nuvem, falhas: nuvem.falhas.slice(-5) },
+      voz: voz && { chegados: voz.chegados, decodificados: voz.decodificados, enviadosPelaNuvem: voz.enviadosPelaNuvem, chegadosDaNuvem: voz.chegadosDaNuvem, tortos: voz.tortos },
+    };
+  });
+
+/** O que o console disse de errado, menos a rede de fora que a bancada recusa. */
+const errosDoConsole = (pagina) =>
+  pagina.doConsole.filter((m) => (m.tipo === "error" || m.tipo === "pageerror") && !/Failed to load resource|net::ERR_FAILED|ERR_BLOCKED/i.test(m.texto));
+
+(async () => {
+  const servidorDaPagina = servirAPagina();
+  await new Promise((resolve) => servidorDaPagina.servidor.listen(0, "127.0.0.1", resolve));
+  const endereco = `http://localhost:${servidorDaPagina.servidor.address().port}/`;
+  const servidor = await subirOServidor();
+  confere("0", servidor.nuvem && typeof servidor.nuvem.api === "string", `o servidor não subiu com a nuvem de teste: ${JSON.stringify(servidor.nuvem)}`);
+  const argsDoChromium = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"];
+  const doChromium = await chromium().launch({ args: argsDoChromium });
+  let doMotor = doChromium;
+  if (motor === "webkit") {
+    doMotor = await webkit().launch();
+  }
+  const paginas = [];
+  try {
+    // ------------------------------------------------------- 1. a nuvem liga
+    const ana = await abrirUmaPagina(doChromium, endereco, { tom: 470 });
+    const beto = await abrirUmaPagina(doMotor, endereco, { tom: 1130 });
+    paginas.push(ana, beto);
+    await entrar(ana, servidor.link, "ana");
+    await entrar(beto, servidor.link, "beto");
+    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+      const ligada = await esperar(pagina.aba, () => {
+        const contas = sessaoDaPonte.atual?.nuvem?.contas();
+        return { pronto: Boolean(contas?.ligada), contas };
+      }, undefined, 20_000);
+      confere("1", ligada.pronto, `a nuvem de ${nome} não ligou: ${JSON.stringify(ligada.contas)}`);
+    }
+
+    // ------------------------------------------------ 2. ouvir e falar
+    const sala = (await invocar(ana.aba, "snapshot", {})).ok?.voice_rooms?.[0]?.id;
+    await entrarNaVoz(ana, "ana", sala);
+    await entrarNaVoz(beto, "beto", sala);
+    for (const [nome, pagina, outra] of [["ana", ana, "beto"], ["beto", beto, "ana"]]) {
+      const ouviu = await esperar(pagina.aba, async () => {
+        const voz = (await vozDaPonte.atual.contas()).pagina;
+        const publicadas = sessaoDaPonte.atual.nuvem.contas().publicadas;
+        return { pronto: voz.chegadosDaNuvem >= 100 && voz.enviadosPelaNuvem >= 100 && publicadas >= 1, voz, publicadas };
+      }, undefined, 25_000);
+      medidas[`voz_${nome}`] = ouviu.voz;
+      confere("2", ouviu.pronto, `${nome} não falou e ouviu ${outra} pela nuvem: ${JSON.stringify(ouviu)}`);
+    }
+
+    // ---------------------------------------- 3. transmitir e assistir
+    const antesNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+    const antesNaAna = await ana.aba.evaluate(() => window.eventosDaBancada.length);
+    const limites = { banda_bps: null, altura_maxima: 720, quadros_maximos: 15, prioridade: "nitidez", com_som: false };
+    const compartilhou = await invocar(ana.aba, "compartilhar_tela", { fonte: 1, limites });
+    confere("3", compartilhou.ok === null, `o compartilhar_tela da ana: ${JSON.stringify(compartilhou)}`);
+    const transmitindo = await esperar(beto.aba, async () => {
+      const r = await window.__TAURI__.core.invoke("snapshot");
+      return { pronto: r.transmissoes.length === 1, transmissoes: r.transmissoes };
+    }, undefined, 15_000);
+    confere("3", transmitindo.pronto, `beto não viu a transmissão: ${JSON.stringify(transmitindo.transmissoes)}`);
+    const tela = transmitindo.transmissoes?.[0]?.tela ?? transmitindo.transmissoes?.[0]?.screen;
+    const pelaNuvem = await ana.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().publicadas);
+    confere("3", pelaNuvem >= 2, `a tela da ana não foi publicada na nuvem: ${pelaNuvem} faixas`);
+    confere("3", (await invocar(beto.aba, "assistir", { tela, quero: true })).ok === null, "o assistir do beto não respondeu null");
+    const assistindo = await esperar(beto.aba, async (antes) => {
+      const eventos = window.eventosDaBancada.slice(antes);
+      const abriu = eventos.find((evento) => evento && evento.ScreenOpened);
+      const chaves = eventos.filter((evento) => evento && evento.ScreenFrame && evento.ScreenFrame.key).length;
+      const quadros = eventos.filter((evento) => evento && evento.ScreenFrame).length;
+      const assinadas = sessaoDaPonte.atual.nuvem.contas().assinadas;
+      return { pronto: Boolean(abriu) && chaves >= 1 && quadros >= 10 && assinadas >= 2, abriu: abriu?.ScreenOpened, chaves, quadros, assinadas };
+    }, antesNoBeto, 25_000);
+    medidas.tela_pela_nuvem = assistindo;
+    medidas.nuvem_beto = await lerANuvem(beto.aba);
+    medidas.diagnostico_beto = await beto.aba.evaluate(() => sessaoDaPonte.atual.nuvem.diagnostico());
+    medidas.diagnostico_ana = await ana.aba.evaluate(() => sessaoDaPonte.atual.nuvem.diagnostico());
+    medidas.mensagens_beto = await beto.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 40));
+    medidas.mensagens_ana = await ana.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 40));
+    confere("3", assistindo.pronto, `a tela não chegou ao beto pela nuvem: ${JSON.stringify(assistindo)}`);
+    confere("3", assistindo.abriu?.width > 0 && assistindo.abriu?.height > 0, `a abertura não trouxe as medidas: ${JSON.stringify(assistindo.abriu)}`);
+    const espelho = await esperar(ana.aba, (antes) => {
+      const eventos = window.eventosDaBancada.slice(antes);
+      return { pronto: eventos.some((e) => e && e.ScreenOpened) && eventos.filter((e) => e && e.ScreenFrame).length >= 5 };
+    }, antesNaAna);
+    confere("3", espelho.pronto, "ana não viu a própria tela (o espelho pela nuvem)");
+    // O palco de quem assiste desenhou (a imagem decodificou de verdade).
+    const desenhou = await esperar(beto.aba, async () => {
+      const r = await window.__TAURI__.core.invoke("snapshot");
+      const ligada = (r.transmissoes ?? []).find((t) => (t.tela ?? t.screen) !== undefined);
+      return { pronto: Boolean(ligada), ligada };
+    });
+    confere("3", desenhou.pronto, `o retrato do beto não tem a tela: ${JSON.stringify(desenhou)}`);
+
+    // ------------------------------------------------- 4. a nuvem cai
+    const antesDaQuedaNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+    const vozAntes = (await lerANuvem(beto.aba)).voz;
+    servidor.processo.stdin.write("derrubar-nuvem\n");
+    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+      const caiu = await esperar(pagina.aba, () => {
+        const contas = sessaoDaPonte.atual.nuvem.contas();
+        return { pronto: !contas.ligada && contas.desligadas >= 1, contas };
+      }, undefined, 45_000);
+      confere("4", caiu.pronto, `a nuvem de ${nome} não caiu: ${JSON.stringify(caiu.contas)}`);
+    }
+    const vozDeVolta = await esperar(beto.aba, async (antes) => {
+      const voz = (await vozDaPonte.atual.contas()).pagina;
+      return { pronto: voz.chegados - antes.chegados >= 100, voz };
+    }, vozAntes, 20_000);
+    confere("4", vozDeVolta.pronto, `a voz não voltou pelo caminho de hoje: antes ${JSON.stringify(vozAntes)}, depois ${JSON.stringify(vozDeVolta.voz)}`);
+    const telaDeVolta = await esperar(beto.aba, (antes) => {
+      const eventos = window.eventosDaBancada.slice(antes);
+      const aberturas = eventos.filter((e) => e && e.ScreenOpened).length;
+      const quadros = eventos.filter((e) => e && e.ScreenFrame).length;
+      return { pronto: aberturas >= 1 && quadros >= 10, aberturas, quadros };
+    }, antesDaQuedaNoBeto, 30_000);
+    confere("4", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
+    confere("4", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
+
+    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+      const erros = errosDoConsole(pagina);
+      confere("1-4", erros.length === 0, `o console de ${nome} teve erro: ${JSON.stringify(erros.slice(0, 5))}`);
+      const avisos = pagina.doConsole.filter((m) => m.texto.startsWith("nuvem:"));
+      medidas[`avisos_${nome}`] = avisos.map((m) => m.texto).slice(0, 10);
+    }
+
+    // ------------------------------------------ 5. sem a transformação
+    const caio = await abrirUmaPagina(doMotor, endereco, { tom: 1870, semTransformacao: true });
+    paginas.push(caio);
+    await entrar(caio, servidor.link, "caio");
+    await entrarNaVoz(caio, "caio", sala);
+    const semNuvem = await esperar(caio.aba, async () => {
+      const voz = (await vozDaPonte.atual.contas()).pagina;
+      const contas = sessaoDaPonte.atual.nuvem.contas();
+      return { pronto: voz.chegados >= 50, voz: { chegados: voz.chegados, enviadosPelaNuvem: voz.enviadosPelaNuvem }, contas };
+    }, undefined, 20_000);
+    confere("5", semNuvem.pronto, `sem a transformação, a voz não chegou pelo caminho de hoje: ${JSON.stringify(semNuvem.voz)}`);
+    confere("5", semNuvem.contas?.aberturas === 0 && !semNuvem.contas?.ligada && semNuvem.voz?.enviadosPelaNuvem === 0, `sem a transformação, a página usou a nuvem: ${JSON.stringify(semNuvem.contas)}`);
+    const errosDoCaio = errosDoConsole(caio).concat(caio.doConsole.filter((m) => m.texto.startsWith("nuvem:")));
+    confere("5", errosDoCaio.length === 0, `sem a transformação, o console teve erro: ${JSON.stringify(errosDoCaio.slice(0, 5))}`);
+  } catch (erro) {
+    falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
+  } finally {
+    for (const pagina of paginas) await pagina.contexto.close().catch(() => {});
+    await doChromium.close().catch(() => {});
+    if (doMotor !== doChromium) await doMotor.close().catch(() => {});
+    servidor.processo.kill();
+    servidorDaPagina.servidor.close();
+    fs.rmSync(servidorDaPagina.pasta, { recursive: true, force: true });
+  }
+  if (SAIDA_JSON) fs.writeFileSync(SAIDA_JSON, JSON.stringify({ medidas, falhas }, null, 2));
+  terminou = true;
+  if (falhas.length) {
+    console.error(`nuvem-na-pagina (${motor}): ${falhas.length} falha(s)\n${falhas.join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`nuvem-na-pagina (${motor}): a voz e a tela foram e voltaram pela nuvem, a queda voltou ao caminho de hoje, e sem a transformação nada mudou`);
+  process.exit(0);
+})();

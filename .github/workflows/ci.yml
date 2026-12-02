@@ -960,6 +960,18 @@ jobs:
       - run: node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A voz e a tela pela nuvem na página (N7, ADR 0075): ouvir, falar,
+      # transmitir e assistir pelo SFU de teste que o `servidor_da_bancada`
+      # sobe com `--nuvem-de-teste` (nenhuma chamada à Cloudflare, nenhuma
+      # credencial), a queda de volta ao caminho de hoje, e a página sem
+      # `RTCRtpScriptTransform` sem erro. Quem assiste e fala no Chromium e no
+      # WebKit (este job instala os dois); quem transmite é sempre o Chromium.
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # As bancadas da 0.17 que usam o `.wasm` e o `servidor_da_bancada` do
       # passo acima, no Chromium: os cargos pela tela e no navegador, o que
       # fica para trás, as três sessões na mesma página e a vista com dois

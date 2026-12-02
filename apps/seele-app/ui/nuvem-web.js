@@ -90,7 +90,13 @@ function candidatosJuntados(pc) {
 function preferirOH264(transceptor) {
   if (typeof transceptor.setCodecPreferences !== "function" || typeof RTCRtpReceiver?.getCapabilities !== "function") return;
   const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs ?? [];
-  const h264 = codecs.filter((c) => /h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || ""));
+  // **Só o Constrained Baseline (`42e01f`)**, quando há: é o que todo
+  // navegador decodifica. O Chromium lista o Baseline (`42001f`) antes, quem
+  // responde pode escolhê-lo, e o WebKit recebe os pacotes dele sem montar
+  // quadro nenhum (a bancada `nuvem-na-pagina.cjs`, no WebKit).
+  const todos = codecs.filter((c) => /h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || ""));
+  const restrito = todos.filter((c) => /profile-level-id=42e0/i.test(c.sdpFmtpLine || ""));
+  const h264 = restrito.length > 0 ? restrito : todos;
   if (h264.length === 0) return;
   const resto = codecs.filter((c) => /rtx|red|ulpfec/i.test(c.mimeType));
   try {
@@ -184,6 +190,8 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
       assinadas: new Map(),
       /** As faixas pelo id da transformação. */
       porId: new Map(),
+      /** As aberturas das telas assinadas (`TelaPorMidia`), pela tela. */
+      aberturas: new Map(),
       voz: null,
       relogio: null,
       recebidos: 0,
@@ -426,12 +434,13 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
       const faixa = faixas.find((f) => f.mid === transceptor.mid);
       if (!faixa || estaCon.assinadas.has(faixa.mid)) continue;
       const id = novaTransformacao(estaCon, transceptor.receiver, "entrada");
-      const assinada = { id, mid: faixa.mid, pessoa: faixa.pessoa, faixa: faixa.tipo, remetente: faixa.remetente, tela: null, fonte: null };
+      const assinada = { id, mid: faixa.mid, pessoa: faixa.pessoa, faixa: faixa.tipo, remetente: faixa.remetente, tela: null, fonte: null, aberta: null };
       if (faixa.tipo === "Voz") assinada.fonte = fonteDaVoz(faixa.pessoa);
       if (faixa.tipo === "SomDaTela") assinada.tela = telaDaPessoa(faixa.pessoa);
       estaCon.assinadas.set(faixa.mid, assinada);
       estaCon.porId.set(id, assinada);
       estaCon.worker.postMessage({ tipo: "assinada", id, remetente: faixa.remetente, faixa: faixa.tipo });
+      abrirATelaAssinada(estaCon, assinada);
     }
     await pc.setLocalDescription(await pc.createAnswer());
     await candidatosJuntados(pc);
@@ -456,7 +465,12 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
     }
   }
 
-  /** A abertura de uma tela assinada chegou (`TelaPorMidia`): o palco abre. */
+  /**
+   * A abertura de uma tela assinada chegou (`TelaPorMidia`): o palco abre.
+   * Ela vem logo depois da `NuvemAssinar`, quando a faixa ainda pode estar na
+   * fila da negociação: fica guardada, pela tela, e a faixa que chega a lê
+   * (`abrirATelaAssinada`). Uma abertura nova (outra geração) reabre.
+   */
   function abriuATela(estaCon, abertura) {
     let lida;
     try {
@@ -465,22 +479,28 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
       falhou("abertura", falha);
       return;
     }
-    for (const assinada of estaCon.assinadas.values()) {
-      if (assinada.faixa !== "Tela" && assinada.faixa !== "Camera") continue;
-      if (telaDaPessoa(assinada.pessoa) !== lida.tela) continue;
-      assinada.tela = lida.tela;
-      emitir({ ScreenOpened: { screen: lida.tela, width: lida.largura, height: lida.altura, source: lida.fonte } });
-      try {
-        pedir("nuvem_tela", { tela: lida.tela, aberta: true });
-      } catch (falha) {
-        falhou("tela", falha);
-      }
-      // A chave que abre a imagem: pelo controle, que a Cloudflare não filtra.
-      try {
-        pedir("pedir_quadro_chave", { tela: lida.tela });
-      } catch {
-        // Sem sessão: nada a pedir.
-      }
+    estaCon.aberturas.set(lida.tela, lida);
+    for (const assinada of estaCon.assinadas.values()) abrirATelaAssinada(estaCon, assinada);
+  }
+
+  function abrirATelaAssinada(estaCon, assinada) {
+    if (assinada.faixa !== "Tela" && assinada.faixa !== "Camera") return;
+    const tela = telaDaPessoa(assinada.pessoa);
+    const lida = tela === null ? null : estaCon.aberturas.get(tela);
+    if (!lida || assinada.aberta === lida) return;
+    assinada.aberta = lida;
+    assinada.tela = lida.tela;
+    emitir({ ScreenOpened: { screen: lida.tela, width: lida.largura, height: lida.altura, source: lida.fonte } });
+    try {
+      pedir("nuvem_tela", { tela: lida.tela, aberta: true });
+    } catch (falha) {
+      falhou("tela", falha);
+    }
+    // A chave que abre a imagem: pelo controle, que a Cloudflare não filtra.
+    try {
+      pedir("pedir_quadro_chave", { tela: lida.tela });
+    } catch {
+      // Sem sessão: nada a pedir.
     }
   }
 
@@ -488,6 +508,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
     if ((assinada.faixa !== "Tela" && assinada.faixa !== "Camera") || assinada.tela === null) return;
     const tela = assinada.tela;
     assinada.tela = null;
+    assinada.aberta = null;
     emitir({ ScreenClosed: { screen: tela } });
     try {
       pedir("nuvem_tela", { tela, aberta: false });
@@ -604,6 +625,30 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => nul
     /** Se a voz e a tela desta sessão estão saindo pela nuvem. */
     get ligada() {
       return Boolean(con?.aberta);
+    },
+    /**
+     * O que a conexão diz de cada faixa que chega e sai (o codec, os pacotes,
+     * os quadros): o diagnóstico de uma tela que não abre. `null` sem a nuvem.
+     */
+    async diagnostico() {
+      if (!con) return null;
+      const relatorio = await con.pc.getStats();
+      const codecs = new Map();
+      for (const e of relatorio.values()) if (e.type === "codec") codecs.set(e.id, `${e.mimeType} ${e.sdpFmtpLine ?? ""}`.trim());
+      const faixas = [];
+      for (const e of relatorio.values()) {
+        if (e.type !== "inbound-rtp" && e.type !== "outbound-rtp") continue;
+        faixas.push({
+          tipo: e.type,
+          kind: e.kind,
+          mid: e.mid,
+          codec: codecs.get(e.codecId) ?? null,
+          pacotes: e.packetsReceived ?? e.packetsSent ?? 0,
+          quadros: e.framesReceived ?? e.framesEncoded ?? null,
+          decodificados: e.framesDecoded ?? null,
+        });
+      }
+      return { conexao: con.pc.connectionState, faixas };
     },
     contas: () => ({ ...contas, ligada: Boolean(con?.aberta), assinadas: con ? con.assinadas.size : 0, publicadas: con ? con.publicadas.size : 0 }),
   };

@@ -1401,6 +1401,10 @@ todas_as_bancadas_de_navegador() {
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS servidor_da_bancada"
     uma_bancada node apps/seele-app/bancada/sessao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
     uma_bancada node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
+    # A voz e a tela pela nuvem (N7, ADR 0075), contra o SFU de teste que o
+    # mesmo servidor sobe com `--nuvem-de-teste`: nada chama a Cloudflare.
+    uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
+    uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
     # A portaria-da-bancada, fora do workspace, como o passo do ci.yml a monta.
     # **O binário é o recém-montado, e a falta do fonte é vermelho.** Um
     # `target/debug/portaria-da-bancada` de outra rodada seria executado e
