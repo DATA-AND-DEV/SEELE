@@ -610,6 +610,9 @@ pub struct Chegada {
     /// ponto a quem chamar. Consumido por [`Chegada::chegar`]. Ver
     /// [`Chegada::para_o_codigo_do_servidor`].
     pelo_ponto: Option<PeloPonto>,
+    /// Quem dá os relays, quando o caminho direto não abrir. Ver
+    /// [`Chegada::com_relays`].
+    relays: Option<crate::enlace::FonteDeRelays>,
 }
 
 /// O que a entrada pelo código de um servidor sabe antes do `AQUI` (ADR
@@ -704,6 +707,7 @@ impl Chegada {
             pelo_codigo: None,
             quarto: None,
             pelo_ponto: None,
+            relays: None,
         }
     }
 
@@ -727,6 +731,20 @@ impl Chegada {
     #[must_use]
     pub fn com_o_quarto(mut self, quarto: Quarto) -> Self {
         self.quarto = Some(quarto);
+        self
+    }
+
+    /// **Esta chegada pode passar por um relay** (desenho de alcance): quando o
+    /// anfitrião atendeu pelo ponto e nem o caminho que o ponto viu nem o IPv6
+    /// abriram, `relays` é chamada, o primeiro relay que alocar é usado, e quem
+    /// liga chama de novo com o endereço nele (a volta pelo relay,
+    /// `enlace::pelo_relay`). Uma chegada que abre direto nunca chama `relays`.
+    ///
+    /// Vale para o que passa pelo ponto: a ligação pelo código de uma pessoa, a
+    /// entrada pelo código de um servidor e o convite com bilhete.
+    #[must_use]
+    pub fn com_relays(mut self, relays: crate::enlace::FonteDeRelays) -> Self {
+        self.relays = Some(relays);
         self
     }
 
@@ -860,7 +878,14 @@ impl Chegada {
             });
             let (contando, mut tentativas) = tokio::sync::mpsc::unbounded_channel();
             let mut de = 0_u8;
-            let conectando = Enlace::conectar_pelo_ponto(modelo, &ponto, chave, pins, contando);
+            let conectando = Enlace::conectar_pelo_ponto(
+                modelo,
+                &ponto,
+                chave,
+                pins,
+                contando,
+                self.relays.clone(),
+            );
             tokio::pin!(conectando);
             let resultado = loop {
                 tokio::select! {
@@ -933,8 +958,15 @@ impl Chegada {
             }
         };
         tokio::pin!(perguntando);
-        let conectando =
-            Enlace::conectar_entre_com_o_quarto(destinos, bilhete, chave, pins, contando, recebe);
+        let conectando = Enlace::conectar_entre_com_o_quarto(
+            destinos,
+            bilhete,
+            chave,
+            pins,
+            contando,
+            recebe,
+            self.relays.clone(),
+        );
         tokio::pin!(conectando);
 
         let resultado = loop {

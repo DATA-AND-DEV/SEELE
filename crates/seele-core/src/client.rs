@@ -2782,6 +2782,9 @@ pub(crate) struct PeloChama {
     /// peer-reflexive do ICE. A discagem da primeira chamada não a aceita, e
     /// continua a de sempre.
     pub(crate) espera_checagem_ipv6: bool,
+    /// As alocações TURN desta ponta que entram como candidato `relay` (a
+    /// volta pelo relay, `enlace::pelo_relay`). Vazio nas outras.
+    pub(crate) relays: Vec<seele_enlace::Alocacao>,
 }
 
 /// Disca um anfitrião pela ponta desta sessão: todos os `alvos` num agente ICE
@@ -2809,16 +2812,21 @@ pub(crate) async fn discar(
 ) -> Result<crate::transporte::Conexao, ConnectError> {
     let quantos = alvos.len();
     let mut discagem = crate::transporte::Discagem::nova(alvos, crate::transporte::Pino::Qualquer);
+    let mut relays = Vec::new();
     if let Some(pelo_chama) = pelo_chama {
         discagem.credencial = Some(pelo_chama.credencial);
         discagem.espera_checagem_ipv6 = pelo_chama.espera_checagem_ipv6;
+        relays = pelo_chama.relays;
     }
     discagem.prazo = prazo;
-    ponta.discar(discagem).await.map_err(|falha| {
-        let erro = classificar_a_discagem(&falha);
-        tracing::warn!(?falha, ?erro, candidatos = quantos, "a discagem não abriu");
-        erro
-    })
+    ponta
+        .discar_com_relays(discagem, relays)
+        .await
+        .map_err(|falha| {
+            let erro = classificar_a_discagem(&falha);
+            tracing::warn!(?falha, ?erro, candidatos = quantos, "a discagem não abriu");
+            erro
+        })
 }
 
 /// O que uma discagem que falhou foi, com nome.

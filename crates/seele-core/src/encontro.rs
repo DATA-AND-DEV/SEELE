@@ -358,6 +358,29 @@ impl Chamada {
         Some(self.chamar_com(ponta, prazo, candidatos).await)
     }
 
+    /// **A chamada com o relay** (desenho de alcance, decisão 9): de novo pelo
+    /// ponto, agora com o endereço no relay de quem liga como candidato. O
+    /// `CHAMA` já reserva o lugar de um candidato de TURN
+    /// ([`encontro::LIMITE_DE_CANDIDATOS`]) e o ponto de hoje o repassa: nada
+    /// muda no fio. O anfitrião o checa como checa qualquer candidato. Um `U`
+    /// novo, como na segunda chamada pelo IPv6.
+    ///
+    /// # Errors
+    ///
+    /// [`FalhaDaChamada`], como em [`Chamada::chamar`].
+    pub(crate) async fn chamar_pelo_relay(
+        &self,
+        ponta: &seele_enlace::Ponta,
+        prazo: Duration,
+        relayed: SocketAddr,
+    ) -> Result<Atendida, FalhaDaChamada> {
+        tracing::info!(
+            ponto = %self.ponto_escrito,
+            "chamando de novo pelo ponto, agora com o endereço no relay de quem liga"
+        );
+        self.chamar_com(ponta, prazo, vec![relayed]).await
+    }
+
     /// O `CHAMA` e a espera pelo `AQUI`, com os candidatos dados.
     async fn chamar_com(
         &self,
