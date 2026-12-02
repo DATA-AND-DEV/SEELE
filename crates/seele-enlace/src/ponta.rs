@@ -1321,8 +1321,10 @@ impl Motor {
                     self.entregar(id, agora, entrada, bytes.len(), None);
                     return;
                 }
-                // Pelo relay só passam as conexões que esta ponta discou: um
-                // Binding com um U desconhecido vindo por ele não cria par.
+                // Pelo relay só passam as conexões que esta ponta discou, ou
+                // que ela esperava (o `CHAMADO` com a alocação do anfitrião,
+                // cujo U já está em `credenciais`): um Binding com um U
+                // desconhecido vindo por ele não cria par.
                 if self.anfitriao.is_none() || pelo_relay {
                     return;
                 }

@@ -154,6 +154,51 @@ Outras regras da volta:
   quem recebe não condiciona o candidato da ponte a uma consulta nova, e o
   aceite foi dado para esta ligação e esta ponte.
 
+### O relay de quem hospeda (onda 3, parte H)
+
+A sala pessoal e o HOSPEDAR AQUI alocam na Cloudflare de quem hospeda, e quem
+entra pelo ponto sem caminho direto passa pelo relay do anfitrião. Quem liga
+não precisa de chave nenhuma.
+
+- **Só quando o direto não abriu.** Na primeira chamada ninguém aloca. Quem
+  liga, depois do prazo da discagem, chama de novo pelo ponto, também sem relay
+  próprio (`Chamada::chamar_de_novo`), e é no segundo `CHAMADO` da mesma
+  tentativa que o anfitrião aloca.
+- **Como o anfitrião reconhece a segunda chamada**, sem campo novo no fio: um
+  `CHAMADO` com um `U` ainda não visto e algum candidato em comum com um
+  `CHAMADO` atendido nos últimos 30 s. O ponto põe por último o endereço que
+  viu de quem liga, e a segunda chamada sai do mesmo socket. Quando a segunda
+  chamada é a do IPv6 ou a do relay de quem liga, o endereço visto também se
+  repete, e o relay do anfitrião vai no mesmo `AQUI`.
+- **A alocação sai em até 2 s** (o ponto espera o `ATENDE` por 3 s), numa
+  tarefa à parte. Os `CHAMADO`s que chegam enquanto ela sai esperam a mesma
+  resposta. O anfitrião põe a alocação como candidato `relay` local do par do
+  `CHAMADO` (`Ponta::chamado_com_relays`) e manda o endereço numa linha `RELAY`
+  do `ATENDE`. O ponto novo a repassa no `AQUI`.
+- **Uma alocação, dividida.** O TURN dá uma alocação por 5-tupla (RFC 8656 §5),
+  e o anfitrião atende por um socket só. `Ponta::alocar` devolve a alocação
+  viva que a ponta já tem naquele servidor, com permissão para os IPs novos, e
+  um pedido que chega enquanto a primeira sai espera por ela. Isso vale também
+  para a volta da parte R. O uso de uma alocação dividida soma uma vez só
+  (`UsoDoRelay::mesma_alocacao`).
+- **Tetos.** Uma alocação por tentativa (a mesma, dividida); no máximo 6
+  tentativas servidas ao mesmo tempo e 6 novas por minuto (cada uma pede uma
+  credencial à fonte: na Cloudflare, uma chamada à API). O uso soma no teto do
+  mês de quem hospeda a cada reavivamento do registro e quando o encontro para.
+  O teto do mês é o da própria `RelayCloudflare`: no teto, a fonte não dá
+  relay e nada aloca.
+- **Com o ponto antigo, nada muda.** Ele descarta a linha `RELAY`. Quem liga
+  faz uma ida e volta a mais ao ponto e recebe a falha de antes
+  (`NatNaoAbriu`).
+- **A volta da bateria** faz o mesmo. Depois do direto, do `CHAMA`, do IPv6 e
+  do relay de quem liga, se nenhuma segunda chamada foi atendida, chama de
+  novo pelo ponto (`voltar_pelo_relay_de_quem_hospeda`). Uma sessão que entrou
+  pelo relay do anfitrião chama pelo ponto na volta, como a que entrou pelo
+  relay de quem liga.
+- **No app**, a mesma `RelayDoApp` das ligações vira o `RelayDoAnfitriao` da
+  sala pessoal e do servidor guardado (`rede::relay_de_quem_hospeda`), e a
+  chave colada depois de hospedar vale no próximo `CHAMADO`.
+
 ## O que ficou de fora nesta entrega
 
 - **A opção de quem hospeda «aceitar entradas por ponte de amigos»** e a marca
@@ -163,12 +208,6 @@ Outras regras da volta:
   Isso pede um campo versionado no `Hello` ou um verbo novo, e a marca na
   lista pede um campo novo no fio da lista de pessoas. Fica para a próxima
   versão do protocolo de controle.
-- **O relay de quem hospeda** (a linha `RELAY` no `ATENDE`). O ponto novo já
-  repassa a linha (P4), mas o enlace do anfitrião ainda não aceita uma conexão
-  que chega pelo relay dele: «pelo relay só passam as conexões que esta ponta
-  discou». Falta o anfitrião alocar quando chega o `CHAMADO`, dar permissão ao
-  IP de quem liga e pôr o candidato `relay` no próprio ICE. Até lá, só quem
-  liga usa relay, e a ligação ainda fecha quando um dos lados tem relay.
 - **A troca «sou ponte» dentro do mesmo servidor.** Exigiria dizer ao servidor
   a relação de amizade, ou um verbo novo entre pares. Fica coberta pela
   ligação pessoal.
