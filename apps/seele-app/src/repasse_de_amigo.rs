@@ -8,8 +8,9 @@
 //! - a opção guardada (Configurações › Rede), uma instância por app;
 //! - **o lado da ponte**: o que a sala pessoal atende quando um amigo pede
 //!   (`AtencoesDaSala::repasse`), com a lista de AMIGOS da agenda, a rede
-//!   medida e o IP de fora (só com caminho alcançável: IPv6 direto ou IP
-//!   próprio);
+//!   medida e o caminho de fora: o IP de fora (IPv6 direto ou IP próprio) ou,
+//!   quando a sala abriu porta no roteador, a faixa fixa do repasse aberta no
+//!   mesmo roteador por UPnP quando um amigo pede (onda 4, parte B);
 //! - **o aceite de quem recebe**: a consulta cifrada vira a pergunta na tela
 //!   (`aceite-da-ponte`), e a resposta volta pelo comando
 //!   `responder_aceite_da_ponte`; sem resposta no prazo, é «recusado»;
@@ -25,7 +26,8 @@ use std::time::Duration;
 
 use seele_ffi::repasse_de_amigo::opcao::{EstadoDaOpcao, OpcaoDoRepasse};
 use seele_ffi::repasse_de_amigo::{
-    AgoraNao, AmigoQueRepassa, AtendenteDoRepasse, PoliticaDoRepasse,
+    AgoraNao, AmigoQueRepassa, AtendenteDoRepasse, PedidoDePortas, PoliticaDoRepasse,
+    PortasNoRoteador, PORTAS_DO_REPASSE,
 };
 use seele_server::alcance::encontro::{AtencoesDaSala, AtendeRepasse, DecideAceite};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -96,6 +98,42 @@ pub(crate) fn ip_de_fora(
         .find(|ip| ip.is_ipv6() == quer_v6)
 }
 
+/// Se a sala abriu porta no roteador por UPnP: então o mesmo roteador é
+/// perguntado pela faixa do repasse quando um amigo pede.
+pub(crate) fn porta_no_roteador(degrau: seele_server::alcance::Degrau) -> bool {
+    degrau == seele_server::alcance::Degrau::PortaNoRoteador
+}
+
+/// **O pedido da faixa do repasse ao roteador** (onda 4, parte B): só quando
+/// a sala abriu a porta dela no mesmo roteador (`sala_no_roteador`), pela
+/// UPnP do `seele-server`, com a porta de fora igual à de dentro. Devolver
+/// despacha a devolução numa tarefa do runtime em que a faixa abriu.
+fn mapeador(
+    sala_no_roteador: Arc<Mutex<bool>>,
+) -> impl Fn(std::ops::RangeInclusive<u16>) -> PedidoDePortas + Send + Sync + 'static {
+    move |portas| {
+        let sala_no_roteador = *sala_no_roteador
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Box::pin(async move {
+            if !sala_no_roteador {
+                return Err("a sala não abriu porta no roteador".to_owned());
+            }
+            let achados = tokio::task::spawn_blocking(seele_server::alcance::interfaces::descobrir)
+                .await
+                .map_err(|erro| erro.to_string())?;
+            let faixa = seele_server::alcance::porta::abrir_faixa(&achados, portas)
+                .await
+                .map_err(|falha| falha.to_string())?;
+            let ip = faixa.externo();
+            let tokio = tokio::runtime::Handle::current();
+            Ok(PortasNoRoteador::novas(ip, move || {
+                tokio.spawn(faixa.fechar());
+            }))
+        })
+    }
+}
+
 /// O estado da ponte neste app: a opção, o atendente da sala de pé, o que
 /// a casca sabe da rede, e os aceites esperando resposta.
 #[derive(Default)]
@@ -103,6 +141,8 @@ pub(crate) struct RepasseDoApp {
     opcao: Mutex<Option<Arc<OpcaoDoRepasse>>>,
     atendente: Mutex<Option<Arc<AtendenteDoRepasse>>>,
     ip_de_fora: Arc<Mutex<Option<IpAddr>>>,
+    /// Se a sala de pé abriu porta no roteador ([`porta_no_roteador`]).
+    sala_no_roteador: Arc<Mutex<bool>>,
     rede_medida: Arc<Mutex<Option<bool>>>,
     aceites: Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<bool>>>>,
     proximo: Arc<AtomicU64>,
@@ -135,10 +175,24 @@ impl RepasseDoApp {
     /// `"disco"`.
     pub(crate) fn estado(&self, pasta: &Path) -> Result<EstadoDaPonteNaTela, String> {
         let opcao = self.opcao(pasta)?;
-        let politica = self.politica_com(&opcao);
+        let atendente = self
+            .atendente
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let sala_no_roteador = *self
+            .sala_no_roteador
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        // Com a sala de pé e porta no roteador, o atendente sabe se a faixa
+        // abriu ou foi recusada; sem porta, vale o IP de fora.
+        let agora = match atendente {
+            Some(atendente) if sala_no_roteador => atendente.pode_servir_agora(),
+            _ => self.politica_com(&opcao).pode_servir().map(|_| ()),
+        };
         Ok(EstadoDaPonteNaTela {
             opcao: opcao.estado(),
-            agora_nao: politica.pode_servir().err().map(codigo_do_motivo),
+            agora_nao: agora.err().map(codigo_do_motivo),
         })
     }
 
@@ -162,6 +216,11 @@ impl RepasseDoApp {
             .ip_de_fora
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = ip;
+        *self
+            .sala_no_roteador
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) =
+            alcance.is_some_and(|alcance| porta_no_roteador(alcance.degrau()));
     }
 
     /// A sala desceu: o repasse desce junto, e o uso é guardado.
@@ -180,6 +239,10 @@ impl RepasseDoApp {
             .ip_de_fora
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
+        *self
+            .sala_no_roteador
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = false;
     }
 
     /// Responde a um aceite que a tela mostrou. `false` quando ele já não
@@ -213,15 +276,7 @@ impl RepasseDoApp {
                     .is_some_and(|contato| contato.amigo && !contato.bloqueado)
             })
         };
-        let estado = Arc::clone(self);
-        let opcao_da_politica = Arc::clone(&opcao);
-        let atendente = Arc::new(AtendenteDoRepasse::novo(semente, e_amigo, move || {
-            estado.politica_com(&opcao_da_politica)
-        }));
-        *self
-            .atendente
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&atendente));
+        let atendente = self.montar_atendente(semente, &opcao, e_amigo);
         self.volta_de_fundo(&atendente, &opcao);
 
         let atendendo = Arc::clone(&atendente);
@@ -276,8 +331,34 @@ impl RepasseDoApp {
         }
     }
 
+    /// O atendente da sala: a política da hora, a faixa fixa do repasse e o
+    /// pedido dela ao roteador. Fica guardado para a tela e para descer com a
+    /// sala.
+    fn montar_atendente(
+        self: &Arc<Self>,
+        semente: [u8; 32],
+        opcao: &Arc<OpcaoDoRepasse>,
+        e_amigo: impl Fn(&seele_ffi::Codigo) -> bool + Send + Sync + 'static,
+    ) -> Arc<AtendenteDoRepasse> {
+        let estado = Arc::clone(self);
+        let opcao_da_politica = Arc::clone(opcao);
+        let atendente = Arc::new(
+            AtendenteDoRepasse::novo(semente, e_amigo, move || {
+                estado.politica_com(&opcao_da_politica)
+            })
+            .com_portas(PORTAS_DO_REPASSE)
+            .com_mapeador(mapeador(Arc::clone(&self.sala_no_roteador))),
+        );
+        *self
+            .atendente
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&atendente));
+        atendente
+    }
+
     /// Lê a rede medida agora e de minuto em minuto, e guarda o uso do
-    /// repasse, enquanto o atendente viver.
+    /// repasse, enquanto o atendente viver. A cada volta, o atendente se
+    /// arruma: o repasse ocioso desce e a faixa volta ao roteador.
     fn volta_de_fundo(&self, atendente: &Arc<AtendenteDoRepasse>, opcao: &Arc<OpcaoDoRepasse>) {
         let Ok(tokio) = tokio::runtime::Handle::try_current() else {
             return;
@@ -298,6 +379,8 @@ impl RepasseDoApp {
                 if let Some(total) = atendente.usado_no_mes() {
                     let _ = opcao.anotar_total_do_mes(total);
                 }
+                // O uso já ficou guardado acima: o repasse ocioso pode descer.
+                atendente.arrumar();
                 drop(atendente);
                 tokio::time::sleep(VOLTA_DE_FUNDO).await;
             }
@@ -450,6 +533,57 @@ mod testes {
         );
         *estado.ip_de_fora.lock().unwrap() = Some("203.0.113.5".parse().unwrap());
         assert_eq!(estado.estado(&pasta).unwrap().agora_nao, None);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn so_a_porta_no_roteador_pede_a_faixa_ao_roteador() {
+        use seele_server::alcance::Degrau;
+        assert!(porta_no_roteador(Degrau::PortaNoRoteador));
+        for degrau in [
+            Degrau::EnderecoDireto,
+            Degrau::Ipv6Direto,
+            Degrau::FuroDeNat,
+            Degrau::RedeLocalOuVpn,
+            Degrau::SoRedeLocal,
+            Degrau::SoEstaMaquina,
+        ] {
+            assert!(!porta_no_roteador(degrau), "{degrau:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn sem_a_sala_no_roteador_o_roteador_nem_e_perguntado() {
+        let pedir = mapeador(Arc::new(Mutex::new(false)));
+        let recusa = pedir(PORTAS_DO_REPASSE).await.unwrap_err();
+        assert!(recusa.contains("roteador"), "{recusa}");
+    }
+
+    #[tokio::test]
+    async fn a_tela_conta_a_porta_no_roteador_como_caminho() {
+        let pasta =
+            std::env::temp_dir().join(format!("seele-app-ponte-roteador-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let estado = Arc::new(RepasseDoApp::default());
+        let opcao = estado.opcao(&pasta).unwrap();
+        opcao.ligar(true).unwrap();
+        *estado.rede_medida.lock().unwrap() = Some(false);
+        let atendente = estado.montar_atendente([0x51; 32], &opcao, |_| true);
+        assert_eq!(
+            estado.estado(&pasta).unwrap().agora_nao,
+            Some("sem_caminho"),
+            "a sala sem porta no roteador"
+        );
+        *estado.sala_no_roteador.lock().unwrap() = true;
+        assert_eq!(
+            estado.estado(&pasta).unwrap().agora_nao,
+            None,
+            "a faixa vai ser pedida ao mesmo roteador"
+        );
+        estado.sala_desceu(&pasta);
+        assert!(!*estado.sala_no_roteador.lock().unwrap());
+        assert_eq!(atendente.usado_no_mes(), None);
         let _ = std::fs::remove_dir_all(&pasta);
     }
 
