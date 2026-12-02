@@ -6,6 +6,8 @@
 
 **Estado:** completa. A Cloudflare real foi medida em 02/12/2026, com a credencial do dono lida só do ambiente, nunca impressa nem gravada. **O critério de parada (c) disparou:** a 3% de perda, as travadas pela Cloudflare são piores que as do caminho de hoje. A cifra não tem culpa, porque a forma clara trava igual, e a causa medida está em «Por que trava mais». (a) e (b) passam.
 
+**Rodada 2 (N1b, no fim deste documento):** nenhuma das quatro correções do plano passa. Passa o pedido de chave pelo canal de controle junto com um ritmo de saída em quem transmite, e é isso que a N6 deve implementar. A causa das travadas é a janela de NACK do `str0m` (100 números de sequência), menor que a rajada de uma chave sem ritmo.
+
 ## Conclusão
 
 1. **A cifra passa pela Cloudflare** depois de um ajuste no `bytes_em_claro` da N3 (abaixo, «Para a N3»). Passa no `str0m` (0 quadro indecifrável) e no Chromium e no WebKit (~28–29 quadros/s, 0 falha de decifração, 0 travada sem perda). A voz Opus, cifrada inteira, passa em todos os casos.
@@ -255,3 +257,152 @@ Nada disto aparece no SFU de teste, e cada item travou a prova até ser contorna
 - **A perda no navegador** (ver «O banco»).
 - **O teto de retransmissão do `str0m`** (`DEFAULT_RTX_RATIO_CAP`, 15% dos bytes do último segundo, já descrito em `2026-11-10-rtp-sob-perda.md`): uma chave de 120 KiB a 3% de perda muitas vezes não se completa e a imagem fica parada até a próxima. Aparece igual na forma clara e na cifrada (5 rodadas de 10 s a 3%: 4 travadas e 3,3 s congelados na clara, 2 e 1,9 s na NAL), então não é da cifra; mas pesa nas travadas dos dois caminhos.
 - Simulcast, a sala pessoal, as máquinas do SEELE (fora do plano).
+
+---
+
+# Rodada 2: as travadas sob perda (N1b)
+
+**Data:** 2026-12-02 · **Ramo:** `feat/nv-prova-2` · **Plano:** parte N1b · **Exemplo:** `crates/seele-enlace/examples/prova_da_nuvem.rs`
+
+**O que responde:** com que correções a tela pela Cloudflare, a 3% de perda, trava no máximo o que o caminho de hoje trava **como ele é** (contagem e tempo parado somado), sem passar de 100 ms a mais na tela e 50 ms a mais na voz, e sem a banda média passar de 20% acima da de hoje.
+
+**Veredito: nenhuma das quatro combinações do plano passa. Passa o pedido de chave pelo controle junto com um ritmo de saída em quem transmite, correção que não estava na lista.** É ela que a N6 deve implementar (ver «Para a N6»). O ritmo sozinho chega perto e não passa. Medido na Cloudflare real, com a credencial do dono lida só do ambiente, nunca impressa nem gravada.
+
+## Conclusão
+
+1. **Nenhuma das quatro combinações do plano passa.** Em 5 rodadas de 20 s a 3% (100 s por linha), o caminho de hoje como ele é travou 1 vez (0,6 s). Pela Cloudflare: sem correção, 5 travadas e 24,1 s parados; com o pedido de chave pelo controle, 5 e 16,9 s; com o RTX sem teto, 5 e 31,3 s; com a chave a cada 2 s, 17 e 61,1 s; com as três juntas, 25 e 55,7 s.
+2. **O pedido pelo controle faz o que promete e não basta.** Pela Cloudflare, chegam 100% dos pedidos de chave (89 de 89, contra 30 de 117 pelo PLI). Mas a chave pedida também quebra: o que falta não é o pedido, é a chave chegar inteira.
+3. **A chave periódica piora tudo**, nos dois caminhos. O caminho de hoje vai de 1 travada para 22, e a Cloudflare de 5 para 17. Cada chave de 120 KiB é mais uma chance de quebrar a cadeia.
+4. **A causa é a janela de NACK do `str0m` de quem recebe, e não o teto de RTX de quem manda.** O `str0m` só acompanha os últimos 100 números de sequência (`MAX_MISORDER`, em `register_nack.rs`), e manda NACK a cada 33 ms. Sem ritmo, uma chave de 120 KiB (cerca de 100 pacotes) sai numa rajada só. Quando o primeiro NACK sairia, um pacote perdido no começo dela já saiu da janela, e nunca é pedido. No *trace* do `str0m`, numa rodada de 10 s do caminho de hoje que travou, 116 pacotes saem da janela: 95 sem nenhum NACK, 21 com um. Por isso tirar o teto de RTX (correção 2) não muda nada: o pacote nem chega a ser pedido. A rodada 1 atribuía as travadas ao teto. Ele pesa menos do que se dizia, e a janela pesa mais.
+5. **O ritmo de saída resolve a maior parte.** Um ritmo de 9 Mbit/s em quem manda vídeo espalha a chave em cerca de 110 ms, e o NACK alcança o que se perdeu. Pela Cloudflare, em 10 rodadas (dois lotes), o ritmo sozinho dá 5 travadas e 6,4 s parados, contra 18 e 116,8 s sem correção em 20 rodadas. No caminho de hoje, 1 travada de 0,2 s em 10 rodadas.
+6. **O ritmo com o pedido pelo controle passa no critério.** Em cada um dos dois lotes em que rodou, travou menos que o caminho de hoje como ele é, no mesmo lote: 2 travadas e 2,5 s contra 3 e 4,6 s; 2 e 1,7 s contra 3 e 16,1 s. Também trava menos que o caminho de hoje somado nos quatro lotes: 2,0 travadas e 2,1 s por 100 s, contra 2,3 e 6,7 s. Atraso a mais de +65 a +66 ms no quadro e +20 ms na voz; banda igual à de hoje ou menor. O ritmo sozinho passa num lote e não no outro (4 travadas contra 2), e no total perde em contagem (2,5 por 100 s contra 2,3). O pedido pelo controle cobre o que o ritmo deixa: pela Cloudflare, mesmo com ritmo, só metade dos PLI chega (19 de 37 nos dois lotes de ritmo sozinho; 45 de 45 com o controle).
+7. **O produto já tem ritmo, e a bancada não tinha.** O `midia::configurar` do enlace liga a estimativa de banda, e o `str0m` ritma a 1,1 × a estimativa. A bancada da rodada 1, e a do `rtp_sob_perda`, não ligam a estimativa (taxa fixa), e por isso não têm ritmo. Logo, a rodada 1 media a nuvem num pior caso que o produto não tem. Mas o ritmo do produto acompanha a estimativa: num enlace rápido, a estimativa alta deixa a chave sair de novo em rajada (ver «Para a N6»).
+
+## O critério
+
+A tela pela Cloudflare, com a melhor combinação, trava **no máximo** o mesmo que o caminho de hoje **como ele é** (contagem e duração somada), sem passar de 100 ms a mais na tela e 50 ms na voz (a mediana, contra o caminho de hoje), e sem a banda média passar de 20% acima da de hoje.
+
+O caminho de hoje como ele é varia muito de lote para lote: 1 travada e 0,6 s, 3 e 4,6 s, 2 e 5,4 s, 3 e 16,1 s, sempre em 100 s. Por isso a comparação vale dentro de cada lote (as mesmas sementes de perda, minutos de diferença) e também contra os quatro lotes somados.
+
+| combinação, pela Cloudflare | travadas (no lote → hoje no lote) | parado (no lote → hoje no lote) | por 100 s, somado (hoje: 2,3 e 6,7 s) | quadro a mais | voz a mais | banda contra hoje | passa? |
+|---|---|---|---|---|---|---|---|
+| nenhuma | 5 → 1; 5 → 3; 4 → 2; 4 → 3 | 24,1 → 0,6; 35,8 → 4,6; 9,8 → 5,4; 47,1 → 16,1 s | 4,5 e 29,2 s | +59 a +61 ms | +20 ms | +0 a +3% | não |
+| controle | 5 → 1 | 16,9 → 0,6 s | 5,0 e 16,9 s | +60 ms | +20 ms | +5% | não |
+| RTX sem teto | 5 → 1 | 31,3 → 0,6 s | 5,0 e 31,3 s | +59 ms | +20 ms | +4% | não |
+| chave a cada 2 s | 17 → 1 | 61,1 → 0,6 s | 17 e 61,1 s | +60 ms | +20 ms | +11% | não |
+| as três | 25 → 1 | 55,7 → 0,6 s | 25 e 55,7 s | +62 ms | +20 ms | +17% | não |
+| ritmo (fora do plano) | 1 → 3; 4 → 2 | 0,8 → 4,6; 5,5 → 5,4 s | 2,5 e 3,2 s | +65 a +68 ms | +20 ms | 0% | não (contagem) |
+| **controle + ritmo** | **2 → 3; 2 → 3** | **2,5 → 4,6; 1,7 → 16,1 s** | **2,0 e 2,1 s** | **+65 a +66 ms** | **+20 ms** | **+0,4% e −3%** | **sim** |
+| controle + RTX sem teto + ritmo | 3 → 3 | 2,4 → 4,6 s | 3,0 e 2,4 s | +64 ms | +20 ms | 0% | empata (um lote só) |
+
+«Banda contra hoje»: o que sai de quem transmite, na média, contra o caminho de hoje sem correção no mesmo lote. O que chega a quem assiste fica igual ou menor em todas as linhas. O atraso a mais é a mediana do quadro e da voz contra a do caminho de hoje sem correção no mesmo lote.
+
+**Com que confiança:** são 2 travadas contra 3 em cada lote, 10 rodadas da combinação e 20 do caminho de hoje. Isso separa com folga o que piora muito (as do plano, o sem correção) e mostra que controle + ritmo fica no nível do caminho de hoje ou abaixo. Não prova que ele é melhor. O critério pede «no máximo o mesmo», e é isso que foi medido.
+
+## As correções no banco
+
+Tudo pelo `str0m`, forma N3 (a cifra de verdade), 3% de perda nos dois enlaces de fora, com a mesma carga e o mesmo decodificador de mentira da rodada 1 (chave de 120 KiB, deltas de 20 KiB, 30 quadros/s; travada = mais de 200 ms sem quadro exibível). A rodada 1 usou 3 rodadas; esta, 5 rodadas de 20 s por célula, depois de 3 s de aquecimento. A banda é o que saiu do enlace de quem transmite (antes da perda) e o que chegou ao de quem assiste, em kbit/s, na média das rodadas.
+
+1. **O pedido de chave pelo controle** (`--correcoes controle`). O produto pede a chave assim hoje (ADR 0067 §4). Quem assiste manda o PLI pela perna dele a quem hospeda, e quem hospeda manda `KeyFrameRequested` pelo canal de controle a quem transmite. Com a nuvem, a perna de quem assiste vai à Cloudflare, e o pedido tem de ir pelo controle desde quem assiste. A bancada imita esse caminho, no lugar do PLI, com dois saltos (quem assiste → quem hospeda → quem transmite). Cada salto leva 25 ms de ida (50 ms de ida e volta até quem hospeda) e roda sobre um fluxo confiável. Cada tentativa some com a perda da medida, e a seguinte sai 100 ms depois (o PTO de um QUIC com essa ida e volta). Quem transmite trata o pedido como um PLI: chave, se a última saiu há mais de 300 ms.
+2. **Mais retransmissão** (`--correcoes rtx --teto-rtx sem`). O teto de RTX do `str0m` (`DEFAULT_RTX_RATIO_CAP`, 15% dos bytes do último segundo) é tirado do vídeo de quem manda: quem transmite e, no caminho de hoje, quem hospeda. É o `StreamTx::set_rtx_cache` pela `direct_api`, com o mesmo cache. Uma rodada exploratória com teto de 50% deu o mesmo que sem teto.
+3. **A chave periódica** (`--correcoes periodica`), a cada 2 s contados da última chave, pedida ou não, como o GOP de um codificador.
+   - **A renovação intra gradual não foi medida: os codificadores do produto não a oferecem.** O OpenH264 (`shiguredo_openh264`, o padrão e a reserva) não tem o parâmetro. O VideoToolbox do macOS não tem chave de propriedade para isso (`objc2-video-toolbox` 0.3.2: só `MaxKeyFrameInterval`). Só o Media Foundation tem um `CODECAPI_AVEncVideoGradualIntraRefresh`, opcional, que só alguns codificadores de hardware respeitam. Não serve de requisito para a N6.
+4. **As três juntas** (`--correcoes controle+rtx+periodica`).
+5. **Fora do plano: o ritmo de saída** (`--correcoes ritmo --ritmo-kbps 9000`). É um balde de fichas na saída do socket de quem manda vídeo, a 9 Mbit/s, com 5 ms de folga, em que os datagramas pequenos (voz, RTCP, ICE) furam a fila, como a voz no ritmo do `str0m`. O valor: o produto põe o vídeo a 60% do caminho estimado e ritma a 1,1 × a estimativa, o que dá cerca de 1,8 × a carga (4,9 Mbit/s). Entrou porque a medida das quatro mostrou a janela de NACK (item 4 da conclusão). Pela Cloudflare, o ritmo fica só em quem transmite, porque a quem assiste quem manda é a Cloudflare. No caminho de hoje, fica em quem transmite e em quem hospeda.
+
+## As medidas
+
+### As quatro do plano, e o caminho de hoje com as mesmas
+
+5 rodadas de 20 s por linha; latências de todas as rodadas juntas; travadas, tempo parado, chaves e pedidos somados; banda pela média.
+
+| caminho | correções | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos → chegaram | kbps de quem transmite | kbps de quem assiste |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | — | N3 | 3,0% | 2995/3001 | 0 | 33,7 | 82,2 | 1 | 594,2 | 5,4% | 0,5 | 8,6 | 17 | 22 → 21 | 5380 | 5236 |
+| nuvem (Cloudflare) | — | N3 | 3,0% | 2299/2988 | 1 | 92,5 | 136,3 | 5 | 24072,9 | 5,8% | 20,1 | 31,6 | 32 | 117 → 30 | 5535 | 5295 |
+| hoje (anfitrião) | controle | N3 | 3,0% | 2827/2999 | 0 | 32,9 | 85,8 | 1 | 5919,2 | 5,9% | 0,5 | 8,9 | 25 | 38 → 38 | 5456 | 5244 |
+| nuvem (Cloudflare) | controle | N3 | 3,0% | 2519/2985 | 0 | 93,9 | 136,4 | 5 | 16894,9 | 5,9% | 20,2 | 32,2 | 54 | 89 → 89 | 5641 | 5395 |
+| hoje (anfitrião) | RTX sem teto | N3 | 3,0% | 2816/3001 | 1 | 33,3 | 86,1 | 2 | 6969,1 | 6,3% | 0,5 | 8,9 | 32 | 54 → 50 | 5467 | 5259 |
+| nuvem (Cloudflare) | RTX sem teto | N3 | 3,0% | 2085/2989 | 0 | 92,4 | 143,4 | 5 | 31334,0 | 6,4% | 20,4 | 32,1 | 40 | 153 → 36 | 5569 | 5329 |
+| hoje (anfitrião) | chave a cada 2,0 s | N3 | 3,0% | 1526/2995 | 3 | 40,7 | 356,8 | 22 | 57022,0 | 5,7% | 0,6 | 16,9 | 121 | 181 → 164 | 6271 | 5519 |
+| nuvem (Cloudflare) | chave a cada 2,0 s | N3 | 3,0% | 1239/2970 | 3 | 94,1 | 159,4 | 17 | 61102,2 | 6,8% | 20,1 | 35,3 | 93 | 224 → 58 | 5986 | 5720 |
+| hoje (anfitrião) | controle + RTX sem teto + chave a cada 2,0 s | N3 | 3,0% | 1199/2998 | 3 | 43,5 | 319,6 | 22 | 65946,9 | 5,8% | 0,5 | 18,0 | 139 | 223 → 223 | 6380 | 5557 |
+| nuvem (Cloudflare) | controle + RTX sem teto + chave a cada 2,0 s | N3 | 3,0% | 1459/2959 | 0 | 95,3 | 206,3 | 25 | 55668,2 | 6,0% | 20,1 | 36,8 | 135 | 194 → 192 | 6272 | 6004 |
+
+### O ritmo, sozinho e com as outras
+
+Outro lote, logo depois, com as mesmas sementes. A linha do caminho de hoje sem correção se repete para comparar dentro do lote.
+
+| caminho | correções | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos → chegaram | kbps de quem transmite | kbps de quem assiste |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | — | N3 | 3,0% | 2903/2997 | 0 | 34,3 | 87,4 | 3 | 4580,3 | 5,9% | 0,5 | 9,1 | 27 | 44 → 43 | 5427 | 5285 |
+| nuvem (Cloudflare) | — | N3 | 3,0% | 1948/2986 | 1 | 94,0 | 142,6 | 5 | 35803,9 | 5,9% | 20,5 | 32,6 | 40 | 164 → 37 | 5572 | 5334 |
+| hoje (anfitrião) | ritmo 9,0 Mbit/s | N3 | 3,0% | 2999/3000 | 0 | 68,3 | 119,3 | 0 | 0,0 | 5,8% | 0,9 | 5,8 | 5 | 0 → 0 | 5371 | 5203 |
+| nuvem (Cloudflare) | ritmo 9,0 Mbit/s | N3 | 3,0% | 2984/3001 | 0 | 98,9 | 147,6 | 1 | 833,7 | 5,8% | 20,8 | 30,0 | 11 | 14 → 8 | 5429 | 5198 |
+| hoje (anfitrião) | controle + ritmo 9,0 Mbit/s | N3 | 3,0% | 3004/3001 | 0 | 67,5 | 123,4 | 0 | 0,0 | 5,9% | 0,8 | 5,7 | 5 | 0 → 0 | 5371 | 5210 |
+| nuvem (Cloudflare) | controle + ritmo 9,0 Mbit/s | N3 | 3,0% | 2938/2999 | 0 | 99,7 | 158,3 | 2 | 2457,4 | 6,5% | 20,8 | 30,0 | 13 | 22 → 22 | 5447 | 5214 |
+| hoje (anfitrião) | controle + RTX sem teto + ritmo 9,0 Mbit/s | N3 | 3,0% | 2998/3000 | 0 | 67,8 | 123,5 | 0 | 0,0 | 6,3% | 0,8 | 5,9 | 5 | 0 → 0 | 5370 | 5206 |
+| nuvem (Cloudflare) | controle + RTX sem teto + ritmo 9,0 Mbit/s | N3 | 3,0% | 2945/3000 | 0 | 98,5 | 151,0 | 3 | 2426,8 | 5,8% | 20,5 | 29,9 | 13 | 20 → 20 | 5443 | 5213 |
+
+### A confirmação: mais dois lotes
+
+O caminho de hoje sem correção contra o ritmo (semente 20261302) e contra controle + ritmo (semente 20261402), 5 rodadas de 20 s cada.
+
+| caminho | correções | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos → chegaram | kbps de quem transmite | kbps de quem assiste |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | — | N3 | 3,0% | 2851/2999 | 0 | 30,7 | 81,6 | 2 | 5425,2 | 6,1% | 0,4 | 8,5 | 25 | 39 → 35 | 5442 | 5209 |
+| nuvem (Cloudflare) | — | N3 | 3,0% | 2717/2996 | 0 | 91,9 | 133,2 | 4 | 9786,6 | 5,7% | 20,1 | 30,7 | 25 | 63 → 20 | 5474 | 5249 |
+| hoje (anfitrião) | ritmo 9,0 Mbit/s | N3 | 3,0% | 2996/3000 | 0 | 63,9 | 116,0 | 1 | 203,2 | 5,8% | 0,7 | 5,3 | 5 | 0 → 0 | 5362 | 5198 |
+| nuvem (Cloudflare) | ritmo 9,0 Mbit/s | N3 | 3,0% | 2871/2999 | 0 | 98,4 | 150,6 | 4 | 5518,4 | 6,2% | 20,5 | 29,3 | 15 | 23 → 11 | 5451 | 5232 |
+| hoje (anfitrião) | — | N3 | 3,0% | 2547/2999 | 0 | 33,0 | 88,4 | 3 | 16081,0 | 6,1% | 0,5 | 9,5 | 37 | 64 → 59 | 5585 | 5264 |
+| nuvem (Cloudflare) | — | N3 | 3,0% | 1592/2984 | 2 | 93,7 | 138,1 | 4 | 47142,1 | 5,9% | 20,3 | 31,0 | 41 | 200 → 37 | 5607 | 5365 |
+| hoje (anfitrião) | controle + ritmo 9,0 Mbit/s | N3 | 3,0% | 3001/3000 | 0 | 67,3 | 123,4 | 2 | 440,6 | 6,0% | 0,9 | 6,2 | 5 | 0 → 0 | 5368 | 5207 |
+| nuvem (Cloudflare) | controle + ritmo 9,0 Mbit/s | N3 | 3,0% | 2956/3001 | 0 | 99,2 | 148,0 | 2 | 1688,6 | 6,5% | 21,0 | 30,7 | 16 | 23 → 23 | 5427 | 5202 |
+
+### Por que as do plano não bastam
+
+| caminho | correções | rodadas com travada | PLI ou pedidos feitos → chegaram |
+|---|---|---|---|
+| hoje (anfitrião) | — | 1 de 5 | 22 → 21 |
+| nuvem (Cloudflare) | — | 4 de 5 | 117 → 30 |
+| hoje (anfitrião) | controle | 1 de 5 | 38 → 38 |
+| nuvem (Cloudflare) | controle | 3 de 5 | 89 → 89 |
+| hoje (anfitrião) | RTX sem teto | 2 de 5 | 54 → 50 |
+| nuvem (Cloudflare) | RTX sem teto | 5 de 5 | 153 → 36 |
+| hoje (anfitrião) | chave a cada 2,0 s | 5 de 5 | 181 → 164 |
+| nuvem (Cloudflare) | chave a cada 2,0 s | 5 de 5 | 224 → 58 |
+| hoje (anfitrião) | controle + RTX sem teto + chave a cada 2,0 s | 5 de 5 | 223 → 223 |
+| nuvem (Cloudflare) | controle + RTX sem teto + chave a cada 2,0 s | 5 de 5 | 194 → 192 |
+
+- **O pedido pelo controle chega todo**, e a Cloudflare continua a filtrar o PLI: 30 de 117 chegam (26%, como os 24% da rodada 1). Mesmo assim, a chave que o pedido traz quebra igual.
+- **Uma chave quebrada com o RTX sem teto** mostra que o teto não é o limite. No *trace* do `str0m` (`RUST_LOG=str0m::streams=trace`, `Seq no … missing after N attempts`), os pacotes perdidos saem da janela com 0 ou 1 NACK, e nunca com o teto de 5.
+- **Com o ritmo**, quem assiste quase não pede chave (0 pedidos no caminho de hoje; 14 a 23 pela Cloudflare em 100 s), e 5 a 16 chaves bastam para 100 s.
+- **O que ainda trava com ritmo, pela Cloudflare,** é a chave que se perde mesmo assim e cujo pedido, pelo PLI, não chega (metade não chega). Com o pedido pelo controle, todos chegam.
+
+## Para a N6 (requisitos que a rodada achou)
+
+1. **O vídeo que vai à nuvem precisa sair com ritmo, e o ritmo precisa segurar a chave abaixo do que a janela de NACK de quem recebe aguenta.** A conta: 100 pacotes de ~1.200 bytes precisam levar mais que um intervalo de NACK (33 ms) mais a ida e volta até a borda (~40 ms), ou seja, menos de cerca de 13 Mbit/s durante a chave. Medido: 9 Mbit/s passa. O ritmo do `str0m` com a estimativa ligada (`midia::configurar`) é 1,1 × a estimativa. Num enlace de 50 Mbit/s a estimativa sobe, e a chave sai de novo em rajada. A N6 precisa de um teto no ritmo do vídeo (ou de chaves fatiadas) e de medir isso com a estimativa de verdade, num enlace rápido. Uma correção no `str0m` (janela de NACK maior que 100) resolveria na raiz, e vale como pedido ao projeto dele.
+2. **O pedido de chave pelo controle**, como o produto já faz no caminho de hoje (`KeyFrameRequested` via quem hospeda), e não pelo PLI, que a Cloudflare filtra. Sozinho ele não passa, mas com o ritmo é o que fecha o critério: pela Cloudflare, só 25% dos PLI chegam sem ritmo e cerca de metade com ritmo; pelo controle, todos.
+3. **Sem chave periódica.** Ela piora nos dois caminhos com chaves deste tamanho, e confirma o §3.3 (chave só sob demanda).
+4. **O teto de RTX pode ficar como está.** Tirá-lo não mudou nada medido.
+5. **O atraso da nuvem a 3%** fica em +60 a +65 ms no quadro (o teto é 100). Parte vem do ritmo, uns 15 ms por delta de 20 KiB a 9 Mbit/s. A voz fica em +20 ms (o teto é 50).
+
+## Como rodar
+
+```text
+set -a; . ~/.seele-prova-nuvem.env; set +a   # só no comando; nunca impressa
+cargo run -p seele-enlace --example prova_da_nuvem -- --caminhos hoje,nuvem --formas n3 --perdas 0.03 \
+    --correcoes nada,controle,rtx,periodica,controle+rtx+periodica --teto-rtx sem --rodadas 5 --segundos 20
+cargo run -p seele-enlace --example prova_da_nuvem -- --caminhos hoje,nuvem --formas n3 --perdas 0.03 \
+    --correcoes nada,ritmo,controle+ritmo,controle+rtx+ritmo --teto-rtx sem --rodadas 5 --segundos 20
+```
+
+As opções novas: `--correcoes` (`nada`, ou `controle`, `rtx`, `periodica` e `ritmo` juntas por `+`, separadas por vírgula entre células), `--controle-ms` (a ida de cada salto, 25), `--teto-rtx` (uma razão, ou `sem`; 0,5 por padrão), `--chave-a-cada-ms` (2000) e `--ritmo-kbps` (9000). A tabela ganhou as colunas de correções, de chaves, de pedidos feitos e chegados, e de banda.
+
+## O que ficou de fora
+
+- **O ritmo de verdade do `str0m`** (a estimativa de banda ligada) não foi medido: com a carga de taxa fixa da bancada, a estimativa só faria a fila crescer. A bancada põe um ritmo fixo no socket, que é o efeito que importa aqui (espalhar a chave).
+- **A perda em rajadas**: a perda é independente por datagrama, como na rodada 1.
+- **O navegador sob perda** e a renovação intra gradual (ver acima).
+- **Quantas rodadas bastam:** o caminho de hoje como ele é varia muito entre lotes (de 1 travada e 0,6 s a 3 e 16,1 s em 100 s). Por isso a combinação vencedora foi medida em dois lotes, e a comparação está feita dentro de cada lote e no total. Uma diferença de uma travada em 100 s fica dentro do ruído.
+- **A estimativa de banda do produto contra a borda da Cloudflare** (se a Cloudflare devolve TWCC, e que estimativa o `str0m` faz dela): é da N6, com o requisito 1.
