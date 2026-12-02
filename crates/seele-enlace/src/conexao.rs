@@ -303,6 +303,9 @@ pub(crate) enum Comando {
     Chamado {
         credencial: String,
         candidatos: Vec<std::net::SocketAddr>,
+        /// As alocações do anfitrião que este par usa como candidato `relay`
+        /// local (`Ponta::chamado_com_relays`); vazio é o `CHAMADO` de sempre.
+        relays: Vec<crate::Alocacao>,
     },
     Anfitriao(Option<Box<crate::ConfigDoAnfitriao>>),
     /// Aloca num relay TURN (`Ponta::alocar`).

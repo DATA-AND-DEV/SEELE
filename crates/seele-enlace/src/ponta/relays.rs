@@ -323,4 +323,66 @@ impl Motor {
         }
         enderecos
     }
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): as
+    /// alocações deste anfitrião entram no par do `CHAMADO` como candidato
+    /// `relay` local, com a permissão para os IPs dos candidatos de quem liga.
+    ///
+    /// Só num anfitrião ainda no aperto, e só as que o par ainda não tem: o
+    /// `CHAMADO` repetido não junta o candidato duas vezes. O par segura as
+    /// alocações enquanto vive, como o de quem liga segura as da discagem.
+    pub(super) fn juntar_relays_locais(
+        &mut self,
+        id: usize,
+        agora: Instant,
+        relays: Vec<crate::Alocacao>,
+        candidatos: &[SocketAddr],
+    ) {
+        let novas: Vec<crate::Alocacao> = {
+            let Some(par) = self.pares.get(&id) else {
+                return;
+            };
+            if par.papel != Papel::Anfitriao || par.pronto {
+                return;
+            }
+            relays
+                .into_iter()
+                .filter(|alocacao| !par.relays.contains(alocacao))
+                .collect()
+        };
+        if novas.is_empty() {
+            return;
+        }
+        // A permissão de cada alocação só para os candidatos da família dela:
+        // o servidor TURN recusa um pedido com um IP da outra família inteiro.
+        let mut locais: Vec<(SocketAddr, SocketAddr)> = Vec::new();
+        for alocacao in &novas {
+            let familia = alocacao.relayed().is_ipv4();
+            let da_familia: Vec<SocketAddr> = candidatos
+                .iter()
+                .copied()
+                .filter(|candidato| candidato.ip().to_canonical().is_ipv4() == familia)
+                .collect();
+            for relayed in
+                self.candidatos_dos_relays(agora, std::slice::from_ref(alocacao), &da_familia)
+            {
+                locais.push((relayed, self.virtual_local(relayed.is_ipv4())));
+            }
+        }
+        let Some(par) = self.pares.get_mut(&id) else {
+            return;
+        };
+        for (relayed, base) in locais {
+            match Candidate::relayed(relayed, base, "udp") {
+                Ok(candidato) => {
+                    par.rtc.add_local_candidate(candidato);
+                    tracing::info!(
+                        conexao = id,
+                        "o relay de quem hospeda entrou no par do CHAMADO como candidato local"
+                    );
+                }
+                Err(erro) => tracing::debug!(%erro, "candidato relay recusado pelo str0m"),
+            }
+        }
+        par.relays.extend(novas);
+    }
 }

@@ -681,11 +681,45 @@ impl Ponta {
         )
     }
 
+    /// **O `CHAMADO` com o relay de quem hospeda** (plano de alcance, onda 3,
+    /// parte H): o [`Ponta::chamado`], e o par nasce (ou recebe, se já existe
+    /// pelo U) também o candidato `relay` **local** de cada alocação desta
+    /// ponta, com a permissão pedida para os IPs dos candidatos.
+    ///
+    /// Quem liga disca o endereço no relay ([`crate::Alocacao::relayed`]) como
+    /// um candidato qualquer; o que chega por ele vem desembrulhado e passa
+    /// pelos mesmos portões de qualquer datagrama, e o que este lado manda pelo
+    /// candidato `relay` sai embrulhado para o servidor. O par segura a
+    /// alocação enquanto vive. Sem alocação, é o [`Ponta::chamado`].
+    pub fn chamado_com_relays(
+        &self,
+        credencial: &str,
+        candidatos: &[SocketAddr],
+        relays: Vec<crate::Alocacao>,
+    ) -> usize {
+        self.chamado_com_tudo(
+            credencial,
+            candidatos,
+            relays,
+            seele_proto::encontro::serve_de_candidato,
+        )
+    }
+
     /// O [`Ponta::chamado`] com o filtro dado: o teste usa um que aceita loopback.
     fn chamado_com(
         &self,
         credencial: &str,
         candidatos: &[SocketAddr],
+        serve: fn(SocketAddr) -> bool,
+    ) -> usize {
+        self.chamado_com_tudo(credencial, candidatos, Vec::new(), serve)
+    }
+
+    fn chamado_com_tudo(
+        &self,
+        credencial: &str,
+        candidatos: &[SocketAddr],
+        relays: Vec<crate::Alocacao>,
         serve: fn(SocketAddr) -> bool,
     ) -> usize {
         let furados = self.furar_com(candidatos, serve);
@@ -701,6 +735,7 @@ impl Ponta {
         let _ = self.interno.cmd.send(Comando::Chamado {
             credencial: credencial.to_owned(),
             candidatos: validos,
+            relays,
         });
         furados
     }
@@ -1706,7 +1741,20 @@ impl Motor {
     /// Se o U já tem par (o Binding direto chegou antes, ou o `CHAMADO` veio
     /// repetido), os candidatos entram nele, e nenhum par novo nasce. Um U em
     /// lápide não nasce de novo. O resto são os mesmos portões do Binding.
+    #[cfg(test)]
     fn chamado(&mut self, agora: Instant, u: String, candidatos: Vec<SocketAddr>) {
+        self.chamado_com_relays(agora, u, candidatos, Vec::new());
+    }
+
+    /// O [`Self::chamado`] com as alocações deste anfitrião como candidato
+    /// `relay` local ([`Ponta::chamado_com_relays`]).
+    fn chamado_com_relays(
+        &mut self,
+        agora: Instant,
+        u: String,
+        candidatos: Vec<SocketAddr>,
+        relays: Vec<crate::Alocacao>,
+    ) {
         if self.anfitriao.is_none() || !crate::credencial_valida(&u) {
             return;
         }
@@ -1741,6 +1789,7 @@ impl Motor {
             );
             id
         };
+        self.juntar_relays_locais(id, agora, relays, &candidatos);
         self.juntar_candidatos(id, agora, &candidatos);
     }
 
@@ -2210,7 +2259,8 @@ impl Motor {
             Comando::Chamado {
                 credencial,
                 candidatos,
-            } => self.chamado(agora, credencial, candidatos),
+                relays,
+            } => self.chamado_com_relays(agora, credencial, candidatos, relays),
             Comando::Anfitriao(config) => {
                 // Desarmar não derruba quem já entrou: só para de criar pares novos.
                 self.anfitriao = config.map(|c| *c);
