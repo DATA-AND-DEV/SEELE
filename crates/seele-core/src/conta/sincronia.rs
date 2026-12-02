@@ -284,7 +284,7 @@ impl FontesLocais for FontesDaLinha {
             match item {
                 Conteudo::Amigo(amigo) => {
                     if let Ok(codigo) = Codigo::ler(&amigo.codigo) {
-                        agenda.adicionar_amigo(codigo.clone(), &amigo.nome)?;
+                        agenda.adicionar_amigo(codigo, &amigo.nome)?;
                         // O «é ponte» que outro aparelho aprendeu só preenche o
                         // que esta agenda não sabe: com o instante zero, uma
                         // lembrança daqui (de uma conversa de verdade) sempre

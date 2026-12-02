@@ -364,7 +364,12 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/convite-vip.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/relay-da-cloudflare.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/conta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # **Estas três não rodaram em lugar nenhum até 01/10/2026.** Entraram em
