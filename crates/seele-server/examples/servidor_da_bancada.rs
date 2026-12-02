@@ -65,6 +65,15 @@ use seele_server::persistence::{Location, Persistence};
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // **O rastro**, só com `RUST_LOG` (por exemplo
+    // `RUST_LOG=seele_server::nuvem=debug`), no stderr, que a bancada herda:
+    // o que se lê quando um caso falha (N9). Sem a variável, nada muda.
+    if std::env::var_os("RUST_LOG").is_some() {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .with_writer(std::io::stderr)
+            .try_init();
+    }
     // O banco e os anexos numa pasta própria, apagada ao sair: os anexos
     // nascem ao lado do banco, e sem eles o servidor recusa todo anexo com
     // `Unavailable`, e a bancada não provaria a subida.
