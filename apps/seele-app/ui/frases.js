@@ -2204,6 +2204,25 @@ const FRASES_DA_SENHA_NA_ENTRADA = Object.freeze({
 });
 
 /**
+ * **O `+` da trilha: entrar em mais um servidor sem sair deste** (desenho de
+ * 01/12, «O + abre um modal»; `camada-servidores.js`). O modal fica por cima
+ * da sessão, e nada fecha: a frase diz isso, porque o `+` de antes saía para a
+ * tela inicial e quem o conhece pode achar que vai perder a conversa.
+ *
+ * As recusas não moram aqui: o modal diz as mesmas frases da tela inicial
+ * (`fraseDeErro`, `ENTRADA_COLADA`, `fraseDoCodigoDoServidor`).
+ */
+const FRASES_DE_ENTRAR_EM_MAIS_UM = Object.freeze({
+  titulo: "ENTRAR EM MAIS UM SERVIDOR",
+  rotulo: "Cole o link ou o código do servidor. Os servidores abertos continuam abertos.",
+  exemplo: "link seele:// ou código do servidor",
+  entrar: "ENTRAR",
+  cancelar: "CANCELAR",
+  entrando: "Entrando…",
+  abriu: "Entrar em mais um servidor. Escape fecha.",
+});
+
+/**
  * A frase de uma senha de servidor recusada.
  *
  * `recusa` é o nome da recusa, quando quem recusou foi a tela (com o `minimo`

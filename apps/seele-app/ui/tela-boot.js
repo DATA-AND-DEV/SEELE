@@ -233,7 +233,11 @@ function largarAEntrada(alvo, geracao, porque) {
   );
 }
 
-async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = null) {
+async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = null, pelaJanela = null) {
+  // `pelaJanela`: os ganchos do modal do `+` da trilha (`ganchosDoModal`, em
+  // `camada-servidores.js`), quando a tentativa saiu de lá, por cima de uma
+  // sessão. Ele é avisado antes de a sessão nova tomar a tela, e diz a recusa
+  // simples dentro dele; o resto desta função não muda.
   // O `seele://` colado, quando esta tentativa veio de um. Como a credencial,
   // **não** é lembrado: ele pode levar o convite de uso único, e só serve à
   // recusa por versão desta tentativa (`entrarPelaRecusa`).
@@ -442,6 +446,7 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
       largarAEntrada(alvo, resposta?.geracao, esta !== tentativas ? "outra a substituiu" : "a pessoa saiu da espera");
       return;
     }
+    pelaJanela?.entrou();
     depoisDeConectar(resposta, alvo, nossoServidor);
   } catch (falha) {
     // `connect` responde por `FalhaDaEntrada` (em `main.rs`): o erro de sempre
@@ -523,6 +528,10 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
         `a tentativa a ${alvo} voltou recusada depois que outra a substituiu, e a tela não a mostra: ${dito}`,
         "aviso",
       );
+    } else if (pelaJanela?.recusou(motivo, () => fraseDeErro(motivo, apelido, deOndeVeio(falha)))) {
+      // A frase ficou no modal, e a sessão de onde ele abriu continua na
+      // frente. Quando o modal responde `false`, ele já levou à entrada (sem
+      // sair de sessão nenhuma), e a recusa segue pelos ramos de baixo.
     } else if (levarParaOAceiteDeMods(motivo, alvo, credencial ?? null)) {
       // Nada de linha vermelha: quem manda agora é o diálogo.
     } else if (!levarParaAEspera(motivo, ultimoAlvo ?? "", esta)) {

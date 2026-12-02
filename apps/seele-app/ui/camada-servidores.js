@@ -254,63 +254,35 @@ new MutationObserver(() => {
 }).observe($("tela-boot"), { attributes: true, attributeFilter: ["hidden"] });
 lerOsServidoresDaEntrada();
 
-// O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
-//
-// **Quem lê é o Rust** (`ler_entrada`, tarefa 30 da F7; spec de 23/09, «Como um
-// texto colado é classificado»): todo texto vai a ele, e a tela segue pela
-// variante. O código com erro de digitação e o próprio código são ditos aqui,
-// sem consultar a rede; o código de outra pessoa vira o alvo `@CÓDIGO`, que se
-// basta sozinho.
-//
-// O link é resolvido **antes** de conectar, e não depois: ele carrega a
-// impressão digital do certificado, e é ela que faz quem recebe não precisar
-// conferi-la por outro canal. Tratá-lo como endereço perderia essa metade.
-$("servidores-forma").addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  const escrito = $("servidores-endereco").value.trim();
-  if (escrito === "") return;
-  // **O campo é zerado quando o link segue para uma tentativa** (lote R da F5,
-  // rodada 1). Um `seele://` colado aqui carrega o convite de uso único, e o
-  // campo só era zerado ao reabrir o diálogo: quem colava, entrava ou desistia
-  // deixava o token escrito num campo da página até a próxima vez. Por isso as
-  // duas saídas que levam o link adiante — `entrarPelaLinha` e
-  // `irParaOServidor`, logo abaixo — o zeram antes; dali em diante ele vive só
-  // em `escrito`, e segue o caminho da credencial da tentativa.
-  //
-  // O link que `analisar_convite` recusa **fica**: ele não inicia tentativa
-  // nenhuma e nada sai com ele, e mantê-lo deixa a pessoa corrigir o erro de
-  // digitação em vez de colar tudo de novo.
-  const consumirOCampo = () => {
-    $("servidores-endereco").value = "";
-  };
-  $("servidores-erro").hidden = true;
-
+/**
+ * **O que um texto colado pede**, para o campo deste diálogo e para o do `+`
+ * da trilha (o modal de baixo): os dois aceitam o mesmo e recusam com as
+ * mesmas frases, e por isso leem pelo mesmo caminho. Nada conecta aqui; quem
+ * chama decide o que fazer com cada desfecho:
+ *
+ * - `{ recusa }`: a frase, e nada sai com o texto;
+ * - `{ ligar: { alvo, nome } }`: o código de uma pessoa;
+ * - `{ outraLinha }`: o servidor é de outra linha (`entrarPelaLinha`);
+ * - `{ entrar: { alvo, token, linkColado } }`: um servidor, com o convite
+ *   quando o link trouxe um.
+ */
+async function lerOQueFoiColado(escrito) {
   let lida;
   try {
     lida = await invoke("ler_entrada", { texto: escrito });
   } catch (falha) {
     console.warn("ler_entrada:", falha);
-    recusarServidor(fraseDeErro(falha));
-    return;
+    return { recusa: fraseDeErro(falha) };
   }
-  if (lida === "CodigoComErro" || lida === "SeuCodigo") {
-    recusarServidor(ENTRADA_COLADA[lida]);
-    return;
-  }
+  if (lida === "CodigoComErro" || lida === "SeuCodigo") return { recusa: ENTRADA_COLADA[lida] };
   // **O código do servidor que não abre** (ADR 0069): cortado, com um símbolo
   // trocado, de outro endereço. O motivo vem inteiro do `ler_entrada`, com o
   // número de símbolos e o caractere, e a frase é a dele.
-  if (lida?.CodigoDoServidorComErro) {
-    recusarServidor(fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro));
-    return;
-  }
+  if (lida?.CodigoDoServidorComErro) return { recusa: fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro) };
   if (lida?.Codigo) {
     // Ligar: o nome é o que a agenda dá a quem tem esse código, e sem ele o
     // código, que é o que a pessoa colou.
-    consumirOCampo();
-    fecharServidores();
-    irParaOServidor(lida.Codigo.alvo, null, null, lida.Codigo.nome ?? lida.Codigo.codigo, null, true);
-    return;
+    return { ligar: { alvo: lida.Codigo.alvo, nome: lida.Codigo.nome ?? lida.Codigo.codigo } };
   }
 
   let alvo = lida?.Endereco ?? escrito;
@@ -335,22 +307,15 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
       // Perguntado antes de conectar de propósito: um servidor de outra linha
       // fala um protocolo que este cliente não alcança, e seria recusado sem
       // dizer uma palavra sobre si. O link chega antes disso. O Rust decide
-      // (`versoes::para_entrar`); `camada-versoes.js` conduz o resto, aqui
-      // mesmo, com a frase das conversas antes de abrir.
+      // (`versoes::para_entrar`); `camada-versoes.js` conduz o resto, com a
+      // frase das conversas antes de abrir.
       const ir = convite.para_entrar;
-      if (ir && typeof ir === "object") {
-        consumirOCampo();
-        entrarPelaLinha(ir, escrito);
-        return;
-      }
+      if (ir && typeof ir === "object") return { outraLinha: ir };
     } catch (falha) {
       console.warn("analisar_convite:", falha);
-      recusarServidor(fraseDeErro(falha));
-      return;
+      return { recusa: fraseDeErro(falha) };
     }
   }
-  consumirOCampo();
-  fecharServidores();
   // O link desce com a tentativa: se o servidor recusar por falar outra
   // versão, é ele que leva o SEELE daquela versão já ao servidor
   // (`entrarPelaRecusa`). Um endereço cru não tem link. **Quem diz o que é
@@ -360,6 +325,59 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   // não tem o que abrir.
   const eLink = escrito.startsWith("https:") || escrito.startsWith("seele:");
   const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
+  return { entrar: { alvo, token, linkColado } };
+}
+
+// O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
+//
+// **Quem lê é o Rust** (`ler_entrada`, tarefa 30 da F7; spec de 23/09, «Como um
+// texto colado é classificado»): todo texto vai a ele, e a tela segue pela
+// variante (`lerOQueFoiColado`, logo acima). O código com erro de digitação e o
+// próprio código são ditos aqui, sem consultar a rede; o código de outra pessoa
+// vira o alvo `@CÓDIGO`, que se basta sozinho.
+//
+// O link é resolvido **antes** de conectar, e não depois: ele carrega a
+// impressão digital do certificado, e é ela que faz quem recebe não precisar
+// conferi-la por outro canal. Tratá-lo como endereço perderia essa metade.
+$("servidores-forma").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const escrito = $("servidores-endereco").value.trim();
+  if (escrito === "") return;
+  // **O campo é zerado quando o link segue para uma tentativa** (lote R da F5,
+  // rodada 1). Um `seele://` colado aqui carrega o convite de uso único, e o
+  // campo só era zerado ao reabrir o diálogo: quem colava, entrava ou desistia
+  // deixava o token escrito num campo da página até a próxima vez. Por isso as
+  // duas saídas que levam o link adiante — `entrarPelaLinha` e
+  // `irParaOServidor`, logo abaixo — o zeram antes; dali em diante ele vive só
+  // em `escrito`, e segue o caminho da credencial da tentativa.
+  //
+  // O link que `analisar_convite` recusa **fica**: ele não inicia tentativa
+  // nenhuma e nada sai com ele, e mantê-lo deixa a pessoa corrigir o erro de
+  // digitação em vez de colar tudo de novo.
+  const consumirOCampo = () => {
+    $("servidores-endereco").value = "";
+  };
+  $("servidores-erro").hidden = true;
+
+  const lido = await lerOQueFoiColado(escrito);
+  if (lido.recusa) {
+    recusarServidor(lido.recusa);
+    return;
+  }
+  if (lido.ligar) {
+    consumirOCampo();
+    fecharServidores();
+    irParaOServidor(lido.ligar.alvo, null, null, lido.ligar.nome, null, true);
+    return;
+  }
+  if (lido.outraLinha) {
+    consumirOCampo();
+    entrarPelaLinha(lido.outraLinha, escrito);
+    return;
+  }
+  const { alvo, token, linkColado } = lido.entrar;
+  consumirOCampo();
+  fecharServidores();
   irParaOServidor(alvo, null, token, undefined, linkColado);
 });
 
@@ -373,6 +391,247 @@ window.addEventListener(
     evento.preventDefault();
     evento.stopPropagation();
     fecharServidores();
+  },
+  true,
+);
+
+// ------------------------------------------- o `+` da trilha: mais um servidor
+//
+// **Entrar em mais um servidor sem sair deste** (desenho de 01/12, «O + abre um
+// modal»). O `+` levava à tela inicial sem fechar nada, e mesmo assim tirava a
+// conversa da frente: «clicar em mais e voltar para a tela inicial é
+// desconfortável». Agora ele abre este modal por cima da sessão: cola-se o link
+// ou o código, ENTRAR, e a sessão nova abre na trilha ao lado das outras.
+//
+// **O caminho é o da tela inicial**, e não um novo: o texto é lido por
+// `lerOQueFoiColado`, como no diálogo de cima, e a entrada é `irParaOServidor`,
+// com os ganchos deste modal. Quem decide o que é sucesso e o que é recusa
+// continua sendo o `conectar` (`tela-boot.js`); daqui só se escolhe ONDE a
+// recusa é dita:
+//
+// - **a recusa simples** (o link que não abre, o servidor fora do ar, a chave
+//   que não confere…) fica no modal, com a frase de sempre, e a sessão de baixo
+//   continua na vista;
+// - **a recusa que tem tela própria** — a espera da portaria, a pergunta dos
+//   MODs, o campo da senha, a outra versão — vai à entrada sem sair de nenhuma
+//   sessão (`irParaAEntradaSemSair`), que é onde ela sabe se desenhar. Escrevê-la
+//   numa tela escondida atrás da sessão é o defeito que `trocarDeServidor`
+//   (`tela-sessao.js`) já conta.
+
+/** Para onde o teclado volta quando o modal fecha: o `+`. */
+let focoAntesDeEntrarEmMaisUm = null;
+/** A tentativa do modal em curso (os ganchos que o `conectar` chama), ou `null`. */
+let entradaPeloModal = null;
+
+/** Os textos do modal, de `frases.js`, postos uma vez. */
+function escreverEntrarEmMaisUm() {
+  const frases = FRASES_DE_ENTRAR_EM_MAIS_UM;
+  $("entrar-mais-titulo").textContent = frases.titulo;
+  $("entrar-mais-rotulo").textContent = frases.rotulo;
+  $("entrar-mais-campo").placeholder = frases.exemplo;
+  $("entrar-mais-entrar").textContent = frases.entrar;
+  $("entrar-mais-cancelar").textContent = frases.cancelar;
+}
+escreverEntrarEmMaisUm();
+
+/** Abre o modal, com o campo vazio e sob o cursor. */
+function abrirEntrarEmMaisUm(voltarPara = document.activeElement) {
+  focoAntesDeEntrarEmMaisUm = voltarPara;
+  $("entrar-mais-erro").hidden = true;
+  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
+  $("entrar-mais-campo").value = "";
+  mostrarQueEstaEntrando(false);
+  $("entrar-mais").hidden = false;
+  $("entrar-mais-campo").focus();
+  anunciar(FRASES_DE_ENTRAR_EM_MAIS_UM.abriu);
+}
+
+/**
+ * Fecha o modal. O campo sai vazio: um link colado pode levar o convite de uso
+ * único, e não fica escrito numa página escondida (a regra do diálogo de cima).
+ */
+function fecharEntrarEmMaisUm(devolverOFoco = true) {
+  if ($("entrar-mais").hidden) return;
+  $("entrar-mais").hidden = true;
+  $("entrar-mais-campo").value = "";
+  mostrarQueEstaEntrando(false);
+  if (devolverOFoco && focavel(focoAntesDeEntrarEmMaisUm)) focoAntesDeEntrarEmMaisUm.focus();
+  focoAntesDeEntrarEmMaisUm = null;
+}
+
+/** Enquanto a tentativa anda: ENTRAR apagado, e a linha diz que está entrando. */
+function mostrarQueEstaEntrando(sim) {
+  $("entrar-mais-entrar").disabled = sim;
+  $("entrar-mais-campo").readOnly = sim;
+  $("entrar-mais-estado").textContent = sim ? FRASES_DE_ENTRAR_EM_MAIS_UM.entrando : "";
+}
+
+/** A frase da recusa, dentro do modal, e o teclado de volta ao campo. */
+function recusarNoModal(frase, motivo = null) {
+  mostrarQueEstaEntrando(false);
+  const erro = $("entrar-mais-erro");
+  erro.hidden = false;
+  erro.textContent = frase;
+  // A falha de rede ganha o TESTAR A CONEXÃO, como na entrada.
+  oferecerOTesteDeConexao($("entrar-mais-teste"), motivo);
+  $("entrar-mais-campo").focus();
+}
+
+/**
+ * **A recusa que tem tela própria**, e por isso não cabe no modal: a espera da
+ * portaria (`levarParaAEspera`), a pergunta dos MODs (`levarParaOAceiteDeMods`),
+ * o campo da senha debaixo de CREDENCIAL RECUSADA (`oferecerASenhaNaEntrada`) e
+ * a outra versão (`entrarPelaRecusa`) moram na entrada.
+ */
+function recusaTemTelaPropria(motivo) {
+  const razao = motivo?.Refused?.reason;
+  return Boolean(
+    motivo?.ModsNaoAceitos || motivo?.OutraLinha?.servidor ||
+      razao === "AdmissionPending" || razao === "CredentialRejected",
+  );
+}
+
+/**
+ * **O que a tela mostrava fica guardado com a sessão de antes**, como numa
+ * troca pela trilha (`verSessao`). Quando o `connect` responde, `invoke` já pôs
+ * a sessão nova na vista; por isso a guarda é feita com a vista de antes, posta
+ * e tirada sem espera nenhuma no meio, para nada sair carimbado com a errada.
+ */
+function guardarAVistaDeAntes(antes) {
+  if (antes.sessao === null || $("tela-sessao").hidden) return;
+  const nova = { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao };
+  vistaDaJanela.sessao = antes.sessao;
+  vistaDaJanela.geracao = antes.geracao;
+  try {
+    guardarOEstadoDaVista(antes.sessao);
+    fecharOQueEDaSessao();
+    esquecerOEstadoDaSessao();
+  } finally {
+    vistaDaJanela.sessao = nova.sessao;
+    vistaDaJanela.geracao = nova.geracao;
+  }
+}
+
+/**
+ * Os ganchos de uma tentativa do modal, que o `conectar` chama no desfecho.
+ *
+ * `largada` é a tentativa que a pessoa deixou de esperar aqui (CANCELAR ou
+ * Escape com ela no ar): ela não tem como ser desfeita, e o desfecho dela
+ * aparece onde apareceria sem o modal — a sessão nova abre; a recusa, na entrada.
+ */
+function ganchosDoModal() {
+  const tentativa = {
+    antes: { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao },
+    largada: false,
+    /** Entrou: o modal fecha e a tela é da sessão nova (`depoisDeConectar`). */
+    entrou() {
+      if (entradaPeloModal === tentativa) entradaPeloModal = null;
+      if (!tentativa.largada) fecharEntrarEmMaisUm(false);
+      guardarAVistaDeAntes(tentativa.antes);
+    },
+    /**
+     * Recusou: diz no modal e responde `true`, ou leva à entrada e responde
+     * `false`, para o `conectar` seguir pelo caminho de sempre.
+     */
+    recusou(motivo, frase) {
+      if (entradaPeloModal === tentativa) entradaPeloModal = null;
+      if (!tentativa.largada && !recusaTemTelaPropria(motivo)) {
+        recusarNoModal(frase(), motivo);
+        // O `connect` revogou a vista no Rust (os MODs dela param); a sessão de
+        // antes volta a ela pelo mesmo caminho da trilha.
+        if (tentativa.antes.sessao !== null && typeof verSessao === "function") {
+          verSessao(tentativa.antes.sessao).catch((falha) => console.warn("ver sessão:", falha));
+        }
+        return true;
+      }
+      fecharEntrarEmMaisUm(false);
+      irParaAEntradaSemSair();
+      return false;
+    },
+  };
+  return tentativa;
+}
+
+/** CANCELAR, Escape e o clique no véu. */
+function desistirDeEntrarEmMaisUm() {
+  const emCurso = entradaPeloModal;
+  if (emCurso) {
+    emCurso.largada = true;
+    entradaPeloModal = null;
+  }
+  fecharEntrarEmMaisUm();
+}
+
+$("entrar-mais-forma").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (entradaPeloModal) return;
+  const escrito = $("entrar-mais-campo").value.trim();
+  if (escrito === "") return;
+  $("entrar-mais-erro").hidden = true;
+  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
+  mostrarQueEstaEntrando(true);
+  const lido = await lerOQueFoiColado(escrito);
+  // Fechado enquanto lia: nada segue.
+  if ($("entrar-mais").hidden) return;
+  if (lido.recusa) {
+    // O texto recusado fica, como no diálogo de cima: nada saiu com ele, e a
+    // pessoa corrige em vez de colar de novo.
+    recusarNoModal(lido.recusa);
+    return;
+  }
+  // Daqui em diante o texto segue para uma tentativa, e sai do campo.
+  $("entrar-mais-campo").value = "";
+  if (lido.ligar) {
+    // O código de uma pessoa liga, e ligar já soma uma sessão pela entrada,
+    // com o CHAMANDO e a recusa dela (`irParaOServidorNativo`).
+    fecharEntrarEmMaisUm(false);
+    irParaOServidor(lido.ligar.alvo, null, null, lido.ligar.nome, null, true);
+    return;
+  }
+  if (lido.outraLinha) {
+    // A pergunta da outra versão mora no diálogo de servidores.
+    fecharEntrarEmMaisUm(false);
+    await abrirServidores($("trilha-adicionar"));
+    entrarPelaLinha(lido.outraLinha, escrito);
+    return;
+  }
+  const { alvo, token, linkColado } = lido.entrar;
+  const tentativa = ganchosDoModal();
+  entradaPeloModal = tentativa;
+  await irParaOServidor(alvo, null, token, undefined, linkColado, false, tentativa);
+  // Uma tentativa que nem chegou ao desfecho (outra a substituiu): o modal não
+  // fica preso em «entrando».
+  if (entradaPeloModal === tentativa) {
+    entradaPeloModal = null;
+    mostrarQueEstaEntrando(false);
+  }
+});
+
+$("entrar-mais-cancelar").addEventListener("click", desistirDeEntrarEmMaisUm);
+fecharAoClicarFora("entrar-mais", desistirDeEntrarEmMaisUm);
+
+window.addEventListener(
+  "keydown",
+  (evento) => {
+    if ($("entrar-mais").hidden) return;
+    if (evento.key === "Escape") {
+      evento.preventDefault();
+      evento.stopPropagation();
+      desistirDeEntrarEmMaisUm();
+      return;
+    }
+    // O Tab dá a volta dentro do modal: atrás dele está a sessão.
+    if (evento.key !== "Tab") return;
+    const caixa = $("entrar-mais");
+    const lista = [...caixa.querySelectorAll("input, button")].filter((n) => !n.disabled && !n.hidden && n.offsetParent !== null);
+    if (lista.length === 0) return;
+    const primeiro = lista[0];
+    const ultimo = lista[lista.length - 1];
+    const ativo = document.activeElement;
+    if (!caixa.contains(ativo) || (evento.shiftKey && ativo === primeiro) || (!evento.shiftKey && ativo === ultimo)) {
+      evento.preventDefault();
+      (evento.shiftKey ? ultimo : primeiro).focus();
+    }
   },
   true,
 );
@@ -394,8 +653,13 @@ window.addEventListener(
  * `linkColado` é o `seele://` colado, quando houve um, para a recusa por versão o
  * levar à outra (`entrarPelaRecusa`). De dentro de uma sessão ele não segue: a
  * troca pergunta antes, e volta pelo alvo.
+ *
+ * `pelaJanela` é a terceira origem: o modal do `+` da trilha
+ * (`entrarEmMaisUm`, logo abaixo), que soma uma sessão **por cima** da que está
+ * na vista. Ele traz os ganchos que o `conectar` chama no desfecho, e a resposta
+ * é a promessa da tentativa.
  */
-function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = false) {
+function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = false, pelaJanela = null) {
   // **`@CÓDIGO` disca a sala pessoal primeiro, nas duas cascas** (ADR 0068). A
   // conversa direta vinha antes, e entre dois apps ela sempre respondia: a sala,
   // que é o caminho com o motor nativo e com até seis pessoas, nunca era usada.
@@ -404,7 +668,7 @@ function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = 
   // só na página, como recuo de um código sem sala
   // (`recuarParaAConversaDireta`), e quem a chama é o `catch` do `conectar`,
   // com o motivo na mão.
-  return irParaOServidorNativo(alvo, apelido, token, nome, linkColado, ligar);
+  return irParaOServidorNativo(alvo, apelido, token, nome, linkColado, ligar, pelaJanela);
 }
 
 /** A conversa direta não chegou a começar: a frase, na linha de erro da entrada. */
@@ -440,9 +704,16 @@ function recuarParaAConversaDireta(alvo, apelido, motivo, dizer) {
   return true;
 }
 
-function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, ligar = false) {
+function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, ligar = false, pelaJanela = null) {
   const naSessao = !$("tela-sessao").hidden;
-  if (naSessao && ligar && typeof variasSessoes === "function" && variasSessoes()) {
+  if (pelaJanela) {
+    // **O modal do `+` soma por cima da sessão** (desenho de 01/12): nem a
+    // entrada, nem a caixa da troca. A sessão da vista fica na tela enquanto a
+    // tentativa anda; o desfecho é do `conectar`, pelos ganchos do modal — a
+    // sessão nova abre, a recusa simples fica no modal, e o que tem tela própria
+    // (a espera da portaria, a pergunta dos MODs, a senha) leva à entrada sem
+    // sair de nenhuma, como o `+` levava antes.
+  } else if (naSessao && ligar && typeof variasSessoes === "function" && variasSessoes()) {
     // Ligar soma uma sessão (E3 da 0.17): as abertas continuam, e não há o que
     // confirmar. A entrada mostra o CHAMANDO e a recusa.
     irParaAEntradaSemSair();
@@ -476,7 +747,7 @@ function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, li
   if (audio) avisarDoMicrofoneDaLigacao(audio);
   // Numa ligação, o nome de quem é chamado vai junto: é dele que saem o
   // CHAMANDO e as frases de quem liga (tarefa 28 da F7).
-  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null)
+  return conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null, pelaJanela)
     .catch((falha) => console.warn("conectar:", falha))
     .finally(() => {
       if (audio) {
