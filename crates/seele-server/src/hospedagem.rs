@@ -292,6 +292,64 @@ pub struct Hospedagem {
     /// e o socket UDP só é devolvido ao sistema quando a **última** referência
     /// some. Sem esperá-la, encerrar e reabrir na mesma porta falha.
     aceitando: Option<tokio::task::JoinHandle<()>>,
+    /// A pasta das imagens dos perfis da sala pessoal ([`PastaDaSala`]), que
+    /// some com ela. `None` num servidor guardado: a dele é `perfis/` ao lado
+    /// do banco, e fica.
+    pasta_da_sala: Option<PastaDaSala>,
+}
+
+/// **A pasta temporária das imagens dos perfis da sala pessoal** (ADR 0068).
+///
+/// A sala é um servidor de banco em memória, e um banco em memória não tem
+/// pasta: sem esta, todo envio de foto e de capa voltava `SemPastaDePerfis`, o
+/// perfil padrão de quem entra chegava sem as imagens, e o cartão da ligação
+/// pessoal saía sem a capa que o mesmo cartão tem num servidor.
+///
+/// **Temporária, e não na pasta de dados do app**: a sala não guarda nada de
+/// uma ligação para a outra (o banco é de memória pelo mesmo motivo), e as
+/// imagens são de quem entrou, não de quem hospeda. Ela nasce vazia com a sala
+/// e é apagada quando a [`Hospedagem`] cai — no SAIR, na saída do app ou no
+/// `drop`. Só uma queda do processo a deixa para trás, na pasta temporária do
+/// sistema, que é dele limpar. O teto é o do perfil: duas imagens de
+/// [`seele_proto::perfil::TETO_DA_IMAGEM`] por pessoa, para no máximo
+/// [`crate::campainha::TETO_DA_LIGACAO`] pessoas.
+#[derive(Debug)]
+struct PastaDaSala {
+    caminho: std::path::PathBuf,
+}
+
+impl PastaDaSala {
+    /// Cria uma pasta nova e vazia em `std::env::temp_dir()`. O nome leva o
+    /// processo, um contador e o relógio: duas salas no mesmo processo (os
+    /// testes) e um processo novo com o mesmo número não caem na mesma pasta.
+    fn criar() -> Result<Self> {
+        static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let relogio = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |desde| desde.as_nanos());
+        let caminho = std::env::temp_dir().join(format!(
+            "seele-sala-perfis-{}-{}-{relogio}",
+            std::process::id(),
+            CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&caminho).map_err(|erro| {
+            anyhow::anyhow!(
+                "não deu para criar a pasta das imagens da sala em {}: {erro}",
+                caminho.display()
+            )
+        })?;
+        Ok(Self { caminho })
+    }
+}
+
+impl Drop for PastaDaSala {
+    fn drop(&mut self) {
+        if let Err(erro) = std::fs::remove_dir_all(&self.caminho) {
+            if erro.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(pasta = %self.caminho.display(), %erro, "a pasta das imagens da sala ficou para trás");
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for Hospedagem {
@@ -466,11 +524,15 @@ impl Hospedagem {
     ) -> Result<Self> {
         let pessoa = ed25519_dalek::SigningKey::from_bytes(semente);
         let dono = pessoa.verifying_key().to_bytes();
+        // A foto e a capa de quem entra moram aqui enquanto a sala está no ar
+        // (`PastaDaSala`); o banco continua de memória.
+        let pasta_da_sala = PastaDaSala::criar()?;
         let config = ServerConfig {
             name: apelido.to_owned(),
             mods_dir: None,
             listen: SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, porta)),
             database: Location::Memory,
+            perfis: Some(pasta_da_sala.caminho.clone()),
             identidade: Some(crate::tls::Identity::da_semente(semente)?),
             voice_room_limit: u16::try_from(crate::campainha::TETO_DA_LIGACAO).unwrap_or(u16::MAX),
             sala: Some(crate::recepcao::Sala::de(dono)),
@@ -478,7 +540,7 @@ impl Hospedagem {
             ..ServerConfig::default()
         };
         let apelido = apelido.to_owned();
-        Self::subir(
+        let mut hospedagem = Self::subir(
             config,
             move |persistence| {
                 // A dona da sala é a proprietária (ADR 0064): declarada pela
@@ -497,7 +559,9 @@ impl Hospedagem {
                 })
             },
         )
-        .await
+        .await?;
+        hospedagem.pasta_da_sala = Some(pasta_da_sala);
+        Ok(hospedagem)
     }
 
     /// A recepção da sala pessoal, para o app assinar o toque e decidir. `None`
@@ -598,6 +662,7 @@ impl Hospedagem {
             endereco,
             escada: Some(escada),
             aceitando: Some(aceitando),
+            pasta_da_sala: None,
         })
     }
 
@@ -631,6 +696,14 @@ impl Hospedagem {
             mensagens_desconhecidas: desconhecidas.mensagens(),
             sessoes_com_desconhecidas: desconhecidas.sessoes(),
         }
+    }
+
+    /// Onde moram as imagens dos perfis deste servidor
+    /// ([`crate::diretorio_de_perfis`]); na sala pessoal, a pasta temporária
+    /// dela. `None` quando não há onde guardá-las.
+    #[must_use]
+    pub fn pasta_dos_perfis(&self) -> Option<&std::path::Path> {
+        self.server.server().perfis.as_deref()
     }
 
     /// Onde o servidor está escutando.
@@ -1167,6 +1240,57 @@ mod tests {
     }
 
     use super::*;
+
+    /// **A sala pessoal sobe com a pasta das imagens dos perfis, e ela some
+    /// com a sala** (ADR 0068). Sem ela o banco de memória recusava toda foto e
+    /// toda capa (`SemPastaDePerfis`), e o cartão da ligação saía sem a capa.
+    /// Um servidor guardado de banco em memória continua sem pasta: nenhuma
+    /// brota no diretório de onde o processo subiu. Que a pasta guarda e
+    /// entrega a capa é o teste de `tests/perfis.rs`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_sala_pessoal_tem_a_pasta_dos_perfis_e_ela_some_com_a_sala() {
+        let sala = Hospedagem::iniciar_sala_local(0, &[7; 32], "Alexandre")
+            .await
+            .unwrap();
+        let pasta = sala
+            .pasta_dos_perfis()
+            .expect("a sala subiu sem a pasta das imagens dos perfis")
+            .to_path_buf();
+        assert!(
+            pasta.is_dir(),
+            "a pasta da sala não existe: {}",
+            pasta.display()
+        );
+        assert!(
+            std::fs::read_dir(&pasta).unwrap().next().is_none(),
+            "a sala nasceu com imagens de outra ligação"
+        );
+        // Uma imagem que alguém mandou durante a ligação.
+        std::fs::write(pasta.join("capa-de-alguem"), b"png").unwrap();
+
+        // Duas salas no mesmo processo não dividem a pasta.
+        let outra = Hospedagem::iniciar_sala_local(0, &[8; 32], "Rafa")
+            .await
+            .unwrap();
+        assert_ne!(outra.pasta_dos_perfis(), Some(pasta.as_path()));
+        let da_outra = outra.pasta_dos_perfis().unwrap().to_path_buf();
+
+        sala.encerrar().await;
+        assert!(
+            !pasta.exists(),
+            "a pasta da sala ficou depois do SAIR: {}",
+            pasta.display()
+        );
+        // E no `drop`, sem o SAIR.
+        drop(outra);
+        assert!(!da_outra.exists(), "a pasta da sala ficou depois do drop");
+
+        let guardado = Hospedagem::iniciar_local(0, Location::Memory, "Casa", None, |_| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(guardado.pasta_dos_perfis(), None);
+        guardado.encerrar().await;
+    }
 
     /// **O modo local (E9): só loopback, e a escada não sobe.** Com o ponto
     /// de encontro **pedido** pelo ambiente (um endereço de documentação, que

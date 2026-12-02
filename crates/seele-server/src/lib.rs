@@ -207,6 +207,16 @@ pub struct ServerConfig {
     /// whatever directory the process happened to start in. Tests that want
     /// attachments say where.
     pub anexos: Option<std::path::PathBuf>,
+    /// Onde moram as imagens dos perfis (foto e capa; 0.19,
+    /// `docs/0.19/perfis-oficiais.md` §2).
+    ///
+    /// `None` deriva, como os [`Self::anexos`]: `perfis/` ao lado do banco, e
+    /// nada num banco em memória — o envio é recusado com `SemPastaDePerfis`.
+    /// **A sala pessoal diz a dela** (ADR 0068): o banco é de memória, mas sem
+    /// pasta nenhuma imagem de perfil subia, e o cartão de quem está na
+    /// ligação saía sem a capa que o mesmo cartão tem num servidor. A pasta é
+    /// temporária e da sala ([`hospedagem::Hospedagem::iniciar_sala`]).
+    pub perfis: Option<std::path::PathBuf>,
     /// Quanto a subida desta máquina carrega, em bits por segundo.
     ///
     /// O §5.1 do desenho de compartilhamento de tela pôs este número no meio do
@@ -350,6 +360,7 @@ impl Default for ServerConfig {
             // para um servidor que nunca ouviu falar deles. ADR 0045.
             mods_dir: None,
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             durabilidade: crate::persistence::Durabilidade::default(),
@@ -467,9 +478,13 @@ pub fn diretorio_de_anexos(config: &ServerConfig) -> Option<std::path::PathBuf> 
 /// O mesmo padrão de [`diretorio_de_anexos`], e pela mesma razão: ao lado, e não
 /// dentro do banco. Um banco em memória não tem pasta, e diz isso em vez de
 /// adivinhar — o envio é recusado com `SemPastaDePerfis`, e a migração marca a
-/// imagem como `falhou:nao-gravada`.
+/// imagem como `falhou:nao-gravada`. A não ser que a configuração diga uma
+/// ([`ServerConfig::perfis`], a da sala pessoal): essa vence.
 #[must_use]
 pub fn diretorio_de_perfis(config: &ServerConfig) -> Option<std::path::PathBuf> {
+    if let Some(escolhida) = &config.perfis {
+        return Some(escolhida.clone());
+    }
     match &config.database {
         persistence::Location::File(path) => Some(
             path.parent()
@@ -738,7 +753,10 @@ impl Daemon {
             // A varredura dos órfãos de `perfis/` **depois** da migração:
             // antes, ela apagaria o que a migração copiou e ainda não gravou.
             // Uma falha só deixa arquivos sobrando, e é dita.
-            if let Err(erro) = perfis::imagens::varrer_orfaos(&persistence) {
+            if let Err(erro) = perfis::imagens::varrer_orfaos(
+                diretorio_de_perfis(&config).as_deref(),
+                &persistence,
+            ) {
                 tracing::error!(%erro, "perfis: a varredura das imagens órfãs falhou");
             }
         }
@@ -836,6 +854,7 @@ impl Daemon {
             malha_para_tuneis: config.malha_para_tuneis,
             prazo_da_maquina_sumida: config.prazo_da_maquina_sumida,
             anexos,
+            perfis: diretorio_de_perfis(&config),
             caminho_bps: config.caminho_bps,
             versao_do_anuncio: config.versao_do_anuncio,
             esperas: Arc::new(std::sync::Mutex::new(mods::volume::Esperas::default())),

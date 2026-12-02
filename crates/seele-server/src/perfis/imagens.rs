@@ -41,7 +41,6 @@ use seele_proto::perfil::{
 };
 
 use crate::persistence::perfis as banco;
-use crate::persistence::perfis::PASTA_DAS_IMAGENS;
 use crate::persistence::Persistence;
 use crate::server::{Event, Server};
 use crate::taxa::Vazao;
@@ -101,22 +100,6 @@ pub const fn nome_da_recusa(recusa: RecusaDePerfil) -> &'static str {
 // ---------------------------------------------------------------------------
 // A pasta e o estado por pasta
 // ---------------------------------------------------------------------------
-
-/// A pasta das imagens deste servidor, ou `None` quando o banco é o de memória.
-#[must_use]
-pub fn pasta_das_imagens(persistence: &Persistence) -> Option<PathBuf> {
-    let arquivo = Path::new(persistence.connection().path()?);
-    if arquivo.as_os_str().is_empty() {
-        return None;
-    }
-    Some(
-        arquivo
-            .parent()
-            .filter(|pai| !pai.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .join(PASTA_DAS_IMAGENS),
-    )
-}
 
 /// O que se compartilha entre os envios de uma mesma pasta.
 #[derive(Default)]
@@ -333,11 +316,10 @@ pub async fn enviar(
     declarado: u64,
     fonte: &mut impl Fonte,
 ) -> Result<(), Falha> {
-    let pasta = {
-        let db = server.persistence.lock().await;
-        pasta_das_imagens(&db)
-    }
-    .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
     // Antes de qualquer byte, e antes de tocar o disco.
     if declarado > TETO_DA_IMAGEM as u64 {
         return Err(RecusaDePerfil::GrandeDemais.into());
@@ -427,10 +409,7 @@ pub async fn enviar(
 ///
 /// Falha se o banco não responder.
 pub async fn tirar(server: &Server, pessoa: PersonId, lado: LadoDoPerfil) -> Result<()> {
-    let pasta = {
-        let db = server.persistence.lock().await;
-        pasta_das_imagens(&db)
-    };
+    let pasta = server.perfis.clone();
     let estado = pasta.as_deref().map(estado_de);
     let guarda = match &estado {
         Some(estado) => Some(estado.guarda.lock().await),
@@ -469,12 +448,10 @@ pub async fn abrir(
     lado: LadoDoPerfil,
     hash: [u8; 32],
 ) -> Result<(tokio::fs::File, u64), String> {
-    let (pasta, perfil) = {
+    let pasta = server.perfis.clone();
+    let perfil = {
         let db = server.persistence.lock().await;
-        (
-            pasta_das_imagens(&db),
-            banco::ler(&db, pessoa).map_err(|erro| erro.to_string())?,
-        )
+        banco::ler(&db, pessoa).map_err(|erro| erro.to_string())?
     };
     let atual = perfil.and_then(|perfil| match lado {
         LadoDoPerfil::Foto => perfil.foto,
@@ -508,17 +485,18 @@ pub async fn abrir(
 ///
 /// Chamada na subida, **depois** de a migração dos perfis do MOD acabar: antes
 /// disso ela apagaria o que a migração acabou de copiar e ainda não gravou.
-/// Devolve quantos arquivos saíram. Sem pasta (banco em memória ou pasta ainda
+/// `pasta` é a de [`crate::diretorio_de_perfis`]. Devolve quantos arquivos
+/// saíram. Sem pasta (banco em memória sem pasta dita, ou pasta ainda
 /// inexistente), não há o que varrer.
 ///
 /// # Errors
 ///
 /// Falha se o banco ou a pasta não responderem.
-pub fn varrer_orfaos(persistence: &Persistence) -> Result<usize> {
-    let Some(pasta) = pasta_das_imagens(persistence) else {
+pub fn varrer_orfaos(pasta: Option<&Path>, persistence: &Persistence) -> Result<usize> {
+    let Some(pasta) = pasta else {
         return Ok(0);
     };
-    let entradas = match std::fs::read_dir(&pasta) {
+    let entradas = match std::fs::read_dir(pasta) {
         Ok(entradas) => entradas,
         Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(erro) => return Err(erro).context("não deu para ler a pasta das imagens de perfil"),

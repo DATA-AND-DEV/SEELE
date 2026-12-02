@@ -8160,6 +8160,7 @@ mod fim_de_tela_por_sessao {
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             telas: Arc::new(Mutex::new(Telas::default())),
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             // Nenhum destes testes executa MOD: eles medem o fim de tela. Sem
             // pasta, um pedido de MOD é recusado antes de chegar ao runtime, que
