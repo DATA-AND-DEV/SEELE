@@ -27,10 +27,11 @@
 // 2. A abertura: uma oferta só com o canal de dados `seele-nuvem` (nunca
 //    usado), para o ICE e o DTLS ligarem antes das faixas; `NuvemAberta`.
 // 3. A voz: ao entrar numa sala de voz com microfone, uma faixa de áudio
-//    (um silêncio, em que o worker põe o Opus do portão) em `NuvemPublicar`.
+//    (um silêncio, em que o worker põe o Opus do portão) em `NuvemPublicar`,
+//    depois da vez (abaixo).
 // 4. A tela: o `ScreenShareStarted` de hoje, e a tela publicada em
-//    `NuvemPublicar` no lugar do fluxo até quem hospeda; a abertura vai em
-//    `TelaPorMidia`.
+//    `NuvemPublicar` (também depois da vez) no lugar do fluxo até quem
+//    hospeda; a abertura vai em `TelaPorMidia`.
 // 5. Assistir é sempre pedido (`WatchScreen`): o servidor assina e manda
 //    `NuvemAssinar`; a abertura da tela chega em `TelaPorMidia`.
 // 6. `NuvemFechou` fecha faixas; `NuvemDesligada` fecha a conexão, e a voz e a
@@ -39,11 +40,15 @@
 // Uma negociação de cada vez: as descrições de sessão entram numa fila, e a
 // oferta desta página espera a resposta antes de a seguinte começar.
 //
-// **A colisão** (ADR 0075): todo `NuvemPublicar` ainda não atendido quando
-// sai um `NuvemAssinar` é nulo para quem hospeda. Esta página é o par
-// educado: um `NuvemAssinar` que chega com uma oferta dela em curso — desde
-// antes do `createOffer`, e não só depois de o `NuvemPublicar` sair (o achado
-// da N9) — desfaz a oferta, responde à do servidor e oferece de novo.
+// **A vez de oferecer** (N11, ADR 0075): a página nunca oferece por conta
+// própria. Com faixa nova, ela pede a vez (`nuvem_quero_publicar`, sem SDP)
+// e só cria a oferta com o `NuvemSuaVez`; quem hospeda não lhe manda
+// `NuvemAssinar` enquanto a vez está com ela. Assim a oferta dela e a do
+// servidor nunca cruzam, e ninguém desfaz nada: na Cloudflare, o rollback de
+// uma oferta deixava o `mid` dela ativo no navegador, e a oferta seguinte da
+// Cloudflare o reusava com outro mapa de extensões (o `setRemoteDescription`
+// recusava). O pedido de vez fica **fora** da fila: um `NuvemAssinar` que
+// chega antes da vez é respondido na hora (é por ele que a vez espera).
 
 /** O worker da cifra, ao lado da página. */
 const ARQUIVO_DO_WORKER_DA_NUVEM = "nuvem-cifra-worker.js";
@@ -153,7 +158,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
   let chave = null;
   let con = null;
   let vozComASaida = null;
-  const contas = { aberturas: 0, desligadas: 0, quedas: 0, reinicios: 0, colisoes: 0, falhas: [], worker: null };
+  const contas = { aberturas: 0, desligadas: 0, quedas: 0, reinicios: 0, colisoes: 0, vezes: 0, falhas: [], worker: null };
 
   function pedir(comando, args = {}) {
     const feito = sessao.atender(comando, args);
@@ -239,6 +244,12 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       workers,
       fila: Promise.resolve(),
       esperando: null,
+      /** As publicações que esperam a vez, em ordem. */
+      querem: [],
+      /** O `nuvem_quero_publicar` saiu e o `NuvemSuaVez` ainda não veio. */
+      pedindoAVez: false,
+      /** A vez está com esta página: a publicação dela está na fila. */
+      comAVez: false,
       aberta: false,
       proximoId: 1,
       /** As faixas que esta página publica, pelo `mid`. */
@@ -359,23 +370,59 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
   }
 
   /**
-   * Publica faixas: os transceptores novos, a oferta, e o remetente de cada
-   * uma ao worker. `faixas`: `[{ faixa, transceptor, espelho }]`.
+   * Publica faixas (`[{ faixa, transceptor, espelho }]`, os transceptores já
+   * acrescentados): pede a vez, e a oferta sai com ela (`publicarComAVez`).
    */
-  async function publicar(estaCon, faixas) {
+  function publicar(estaCon, faixas) {
+    estaCon.querem.push(faixas);
+    pedirAVez(estaCon);
+  }
+
+  /** O pedido de vez, um de cada vez, se há o que publicar. */
+  function pedirAVez(estaCon) {
+    if (con !== estaCon || estaCon.pedindoAVez || estaCon.comAVez || estaCon.querem.length === 0) return;
+    estaCon.pedindoAVez = true;
+    try {
+      pedir("nuvem_quero_publicar");
+    } catch (falha) {
+      estaCon.pedindoAVez = false;
+      falhou("pedir a vez", falha);
+    }
+  }
+
+  /** `NuvemSuaVez`: a publicação mais antiga entra na fila, e a oferta sai. */
+  function suaVez(estaCon) {
+    if (!estaCon.pedindoAVez) return;
+    estaCon.pedindoAVez = false;
+    contas.vezes += 1;
+    const faixas = estaCon.querem.shift();
+    // Nada a publicar: a vez vence no servidor.
+    if (!faixas) return;
+    estaCon.comAVez = true;
+    naFila(estaCon, async () => {
+      try {
+        await publicarComAVez(estaCon, faixas);
+      } finally {
+        estaCon.comAVez = false;
+        pedirAVez(estaCon);
+      }
+    });
+  }
+
+  /** A oferta da publicação, com a vez, e o remetente de cada faixa ao worker. */
+  async function publicarComAVez(estaCon, faixas) {
     let mensagem;
     try {
       mensagem = await oferecer(estaCon, "nuvem_publicar", () => ({
         faixas: faixas.map(({ faixa, transceptor }) => ({ mid: transceptor.mid, tipo: faixa })),
       }));
     } catch (falha) {
-      // **A colisão** (ADR 0075, «uma coisa de cada vez por membro»): o
-      // servidor mandou uma `NuvemAssinar` com esta oferta em voo e descartou
-      // a `NuvemPublicar`. Esta página é o par educado: a oferta dela já foi
-      // desfeita, a do servidor entra na fila antes, e a publicação volta
-      // depois com uma oferta nova.
+      // **Só defesa** (ADR 0075, «a vez»): um `NuvemAssinar` com esta oferta
+      // em curso só chega se a vez venceu no servidor antes de ela sair (e
+      // ele recusou o `NuvemPublicar`). A oferta já foi desfeita; a
+      // publicação pede a vez de novo.
       if (falha?.colisao && con === estaCon) {
-        naFila(estaCon, () => publicar(estaCon, faixas));
+        estaCon.querem.unshift(faixas);
         return;
       }
       throw falha;
@@ -422,7 +469,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       if (!trilha) return;
       const publicada = addTransceptor(estaCon, "Voz", trilha);
       estaCon.voz = publicada;
-      naFila(estaCon, () => publicar(estaCon, [publicada]));
+      publicar(estaCon, [publicada]);
       return;
     }
     const publicada = estaCon.voz;
@@ -487,7 +534,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       if (Number(altura) > 0 && Number(capturada) > Number(altura)) codificacao.scaleResolutionDownBy = Number(capturada) / Number(altura);
       daImagem.transceptor.sender.setParameters(parametros).catch((falha) => falhou("a banda da tela", falha));
     }
-    naFila(estaCon, () => publicar(estaCon, publicadas));
+    publicar(estaCon, publicadas);
     return {
       pedirChave() {
         if (con === estaCon) estaCon.workers.saida.postMessage({ tipo: "pedir-chave", id: daImagem.id });
@@ -688,6 +735,11 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       abrir().catch((falha) => falhou("abrir", falha));
       return;
     }
+    // `NuvemSuaVez` também não tem campos.
+    if (mensagem === "NuvemSuaVez") {
+      if (con) suaVez(con);
+      return;
+    }
     if (!mensagem || typeof mensagem !== "object") return;
     if (mensagem.ChaveDoGrupo) {
       chave = { epoca: mensagem.ChaveDoGrupo.epoca, chave: mensagem.ChaveDoGrupo.chave };
@@ -699,8 +751,10 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     } else if (mensagem.NuvemAssinar && con) {
       const estaCon = con;
       // Uma oferta desta página em curso (montando-se, juntando os
-      // candidatos ou à espera da resposta): a colisão. Desfeita antes, para
-      // a oferta do servidor entrar na fila na frente da reoferta.
+      // candidatos ou à espera da resposta): com a vez, não acontece — o
+      // servidor não assina para quem tem a vez. Fica como defesa, se a vez
+      // venceu: desfeita antes, para a oferta do servidor entrar na fila na
+      // frente, e a publicação pede a vez de novo.
       if (estaCon.esperando) {
         const colisao = new Error("a oferta cruzou com a do servidor");
         colisao.colisao = true;
