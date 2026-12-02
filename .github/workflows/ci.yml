@@ -351,6 +351,21 @@ jobs:
       - run: node apps/seele-app/bancada/diagnostico-de-mods.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # As quatro do desenho de 01/12/2026 (voz e diagnóstico; o + e o convite
+      # VIP): o aviso de qualidade na ligação, o COPIAR DIAGNÓSTICO, o modal do
+      # + e a tela do convite que entra direto.
+      - run: node apps/seele-app/bancada/aviso-de-qualidade.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/copiar-diagnostico.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/entrar-em-mais-um.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/convite-vip.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # **Estas três não rodaram em lugar nenhum até 01/10/2026.** Entraram em
       # 21/09/2026 (`ajustes-v013.cjs` e `gif-na-conversa.cjs` em `970cb67`,
       # `escolha-de-versao-de-mod.cjs` em `0018e71`), e nenhum workflow nem a

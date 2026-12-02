@@ -1360,6 +1360,10 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/qualidade-da-voz.cjs
     uma_bancada node apps/seele-app/bancada/avatares-do-mod.cjs
     uma_bancada node apps/seele-app/bancada/diagnostico-de-mods.cjs
+    uma_bancada node apps/seele-app/bancada/aviso-de-qualidade.cjs
+    uma_bancada node apps/seele-app/bancada/copiar-diagnostico.cjs
+    uma_bancada node apps/seele-app/bancada/entrar-em-mais-um.cjs
+    uma_bancada node apps/seele-app/bancada/convite-vip.cjs
     uma_bancada node apps/seele-app/bancada/ajustes-v013.cjs
     uma_bancada node apps/seele-app/bancada/escolha-de-versao-de-mod.cjs
     uma_bancada node apps/seele-app/bancada/gif-na-conversa.cjs
