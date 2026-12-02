@@ -6675,6 +6675,13 @@
 -->
 <script src="compartilhar-web.js"></script>
 <!--
+  A voz e a tela pela nuvem (N7, ADR 0075): a segunda conexão da página, com o
+  SFU de quem hospeda, cifrada quadro a quadro. Na carga só declara; quem a
+  usa é a sessão da ponte. O worker da cifra (`nuvem-cifra-worker.js`) não
+  entra aqui: é ela quem o carrega.
+-->
+<script src="nuvem-web.js"></script>
+<!--
   A identidade do navegador, o link e o convite (Tarefa 3.4 da F4): o que a
   tela «ENTRAR EM» lê. Na carga, no navegador, ela lê o fragmento e o apaga da
   barra; no desktop só declara.

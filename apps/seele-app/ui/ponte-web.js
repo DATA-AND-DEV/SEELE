@@ -736,6 +736,7 @@ async function sairDaSessaoDaPonte(sessao = sessaoDaPonte.atual) {
     }
   });
   if (sessoesDaPonte.size === 0) ALCAS_DA_PONTE.clear();
+  sessao.nuvem?.fechar();
   sessao.transmissao?.fechar();
   await sessao.encerrar?.();
   avisarAsSessoes(id, "saiu");
@@ -1071,6 +1072,7 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
         const aberta = sessoesDaPonte.get(id);
         if (!aberta) return;
         aberta.motivoDoFim = motivo ?? aberta.motivoDoFim ?? "LinkLost";
+        aberta.nuvem?.fechar();
         aberta.transmissao?.fechar();
         // A voz fecha só se era desta; o foco fica vazio, e ninguém o ganha
         // sozinho (fronteiras §5). **Pela mesma cadeia do foco** (achado do
@@ -1109,18 +1111,33 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
     if (sessao.chaveDeQuemAtendeu) void fixarQuemAtendeuPeloCodigoWeb(alvo.codigo, sessao.chaveDeQuemAtendeu);
   }
   sessao.snapshot = () => retratoDaSessao(sessao);
+  const emitirSeAberta = (evento) => {
+    if (sessoesDaPonte.has(id)) emitirDaSessao(evento);
+  };
+  // **A voz e a tela pela nuvem** (N7, ADR 0075): uma por sessão. A voz que
+  // ela leva e traz é a da página, e só na sessão com o foco, como hoje.
+  sessao.nuvem = criarANuvemDaPagina({
+    sessao,
+    bytesDoWasm: async () => (await carregarOWasmDaPagina()).bytes,
+    voz: () => (focoDaPonte === id && vozDaSessao.dentro ? vozDaPonte.atual : null),
+    transmissao: () => sessao.transmissao,
+    emitir: (evento) => {
+      if (evento && evento.ScreenClosed && focoDaPonte === id) vozDaPonte.atual?.esquecerOSomDaTela(evento.ScreenClosed.screen);
+      emitirSeAberta(evento);
+    },
+  });
   sessao.transmissao = criarATransmissaoDoNavegador({
     sessao,
     wasm,
     eu: () => sessao.retrato()?.sala?.me ?? null,
-    emitir: (evento) => {
-      if (sessoesDaPonte.has(id)) emitirDaSessao(evento);
-    },
+    emitir: emitirSeAberta,
+    nuvem: () => sessao.nuvem,
   });
   // A voz da página segue a sala confirmada só na sessão com o foco: as
   // outras ficam no texto, na presença e na tela, sem som.
   sessao.aoDobrar = (mensagem) => {
     if (focoDaPonte === id) conferirAVozDaSessao(sessao);
+    sessao.nuvem?.aoDobrar(mensagem);
     sessao.transmissao.aoDobrar(mensagem);
     // **A despedida recuperável, dita à casca** como o desktop a diz (o
     // `CaiuComMotivo` do ffi do B, carimbado pela geração que caiu): a
@@ -1135,6 +1152,7 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   };
   sessao.aCadaVolta = () => {
     seguirOsVolumes().catch((falha) => console.warn("volumes na mistura:", falha));
+    sessao.nuvem?.aCadaVolta();
     // A recepção é medida na mistura, que toca só a sessão da voz: é ela que
     // pede, a cada volta, e é ela que relata (`aRecepcaoMediu`).
     if (vozDaSessao.dentro && aSessaoDaVoz() === sessao) {
@@ -1154,9 +1172,14 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   // que o servidor não resgatou fecha e abre de novo pelo `aoDobrar`, e um
   // número de voz novo faz a voz entrar com ele (`conferirAVozDaSessao`).
   sessao.escolhas = () => ({ mudo: vozDaSessao.mudo, isolado: vozDaSessao.isolado });
-  sessao.aoCair = () => sessao.transmissao.fechar();
+  // A nuvem é da conexão: cai com ela, e a volta a pede de novo.
+  sessao.aoCair = () => {
+    sessao.nuvem?.fechar();
+    sessao.transmissao.fechar();
+  };
   sessao.aoVoltar = () => {
     if (focoDaPonte === id) conferirAVozDaSessao(sessao);
+    sessao.nuvem?.iniciar();
   };
   // O som da tela vai à mistura; a tela que fecha leva o dela.
   sessao.aoSomDaTela = (tela, opus) => {
@@ -1170,6 +1193,7 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   const retrato = bytesDoDataUri(guardadoNaOrigem(CHAVES_DA_ORIGEM.retrato));
   if (retrato) sessao.atender("minha_imagem", { icone: Array.from(retrato) });
   aVozDaPonte().catch((falha) => console.warn("ponte: a voz da página não carregou:", falha));
+  sessao.nuvem?.iniciar();
   return {
     // A `Entrada` do app (fronteiras §2): o carimbo da sessão nova, e a época
     // da vista, que os MODs conferem como `geracao`.

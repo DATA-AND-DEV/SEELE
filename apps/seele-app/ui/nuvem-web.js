@@ -1,0 +1,610 @@
+// A voz e a tela pela nuvem, na página (N7 do plano «a voz e a tela pela
+// nuvem»; ADR 0075). Num servidor cujo anfitrião configurou o SFU da
+// Cloudflare, a página abre uma **segunda conexão**, com a Cloudflare, e por
+// ela saem e chegam a voz, a tela, a câmera e o som da tela, cada quadro
+// cifrado com a chave do grupo. Sem `RTCRtpScriptTransform`, a página não diz
+// que pode (`nuvem_possivel`) e segue pelo caminho de hoje, sem erro.
+//
+// # Quem faz o quê
+//
+// - **Quem hospeda** fala com a API da Cloudflare em nome desta página: a
+//   negociação (as descrições de sessão) vai e volta pelo canal de controle,
+//   pelos comandos `nuvem_*` do `.wasm` da sessão (`seele_web::comandos`).
+// - **O worker da transformação** (`nuvem-cifra-worker.js`) cifra o que sai e
+//   decifra o que chega, pela cifra do `.wasm` (`seele_web::nuvem`).
+// - **Daqui** sai só o encanamento: o `RTCPeerConnection`, as faixas e para
+//   onde vai cada quadro decifrado. A voz vai à recepção e à mistura de hoje
+//   (`voz-web.js`: o buffer de jitter, os volumes, quem fala); a tela, ao
+//   palco de hoje (`palco-imagem.js`, pelos mesmos `ScreenOpened`,
+//   `ScreenFrame` e `ScreenClosed` do fluxo de quem hospeda); o pedido de
+//   quadro-chave, pelo controle, como hoje (a Cloudflare filtra o PLI: a
+//   prova, rodada 2).
+//
+// # A ordem (contrato com a N5)
+//
+// 1. Depois da entrada, `NuvemPossivel`. Se a nuvem vale, chegam a
+//    `ChaveDoGrupo` e o `NuvemLigada`.
+// 2. A abertura: uma oferta só com o canal de dados `seele-nuvem` (nunca
+//    usado), para o ICE e o DTLS ligarem antes das faixas; `NuvemAberta`.
+// 3. A voz: ao entrar numa sala de voz com microfone, uma faixa de áudio
+//    (um silêncio, em que o worker põe o Opus do portão) em `NuvemPublicar`.
+// 4. A tela: o `ScreenShareStarted` de hoje, e a tela publicada em
+//    `NuvemPublicar` no lugar do fluxo até quem hospeda; a abertura vai em
+//    `TelaPorMidia`.
+// 5. Assistir é sempre pedido (`WatchScreen`): o servidor assina e manda
+//    `NuvemAssinar`; a abertura da tela chega em `TelaPorMidia`.
+// 6. `NuvemFechou` fecha faixas; `NuvemDesligada` fecha a conexão, e a voz e a
+//    tela voltam ao caminho de hoje.
+//
+// Uma negociação de cada vez: as descrições de sessão entram numa fila, e a
+// oferta desta página espera a resposta antes de a seguinte começar.
+
+/** O worker da cifra, ao lado da página. */
+const ARQUIVO_DO_WORKER_DA_NUVEM = "nuvem-cifra-worker.js";
+
+/** O canal de dados da oferta de abertura: só para o ICE e o DTLS ligarem. */
+const ROTULO_DO_CANAL_DA_NUVEM = "seele-nuvem";
+
+/** De quanto em quanto tempo a página diz quanto recebeu da nuvem (o teto). */
+const INTERVALO_DO_RELATO_DA_NUVEM_MS = 30_000;
+
+/** Quanto se espera a resposta de quem hospeda a uma oferta desta página. */
+const PRAZO_DA_RESPOSTA_DA_NUVEM_MS = 20_000;
+
+/** Quanto se espera o ICE juntar os candidatos (as descrições vão inteiras). */
+const PRAZO_DOS_CANDIDATOS_MS = 3_000;
+
+/**
+ * **O teto da banda da tela na nuvem.** O navegador ritma a saída a cerca de
+ * 2,5 × a banda pedida, e a prova (rodada 2) mediu que acima de ~13 Mbit/s a
+ * chave sai numa rajada que a janela de NACK de quem recebe não cobre: com
+ * 5 Mbit/s, o ritmo fica em ~12,5.
+ */
+const TETO_DA_TELA_NA_NUVEM_BPS = 5_000_000;
+
+/** Se este navegador sabe usar a nuvem: a transformação de quadros codificados. */
+function aNuvemEPossivel() {
+  return typeof RTCPeerConnection === "function" && typeof RTCRtpScriptTransform === "function" && typeof Worker === "function";
+}
+
+/** Base64 de uns bytes, para o `data` do `ScreenFrame` que o palco lê. */
+function base64DaNuvem(bytes) {
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binario);
+}
+
+/** Espera o ICE juntar os candidatos, com prazo. */
+function candidatosJuntados(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((pronto) => {
+    const ver = () => {
+      if (pc.iceGatheringState === "complete") pronto();
+    };
+    pc.addEventListener("icegatheringstatechange", ver);
+    setTimeout(pronto, PRAZO_DOS_CANDIDATOS_MS);
+  });
+}
+
+/** O H.264 que a Cloudflare repassa (`packetization-mode=1`) primeiro. */
+function preferirOH264(transceptor) {
+  if (typeof transceptor.setCodecPreferences !== "function" || typeof RTCRtpReceiver?.getCapabilities !== "function") return;
+  const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs ?? [];
+  const h264 = codecs.filter((c) => /h264/i.test(c.mimeType) && /packetization-mode=1/.test(c.sdpFmtpLine || ""));
+  if (h264.length === 0) return;
+  const resto = codecs.filter((c) => /rtx|red|ulpfec/i.test(c.mimeType));
+  try {
+    transceptor.setCodecPreferences([...h264, ...resto]);
+  } catch (falha) {
+    console.warn("nuvem: o H.264 não ficou na frente:", falha);
+  }
+}
+
+/**
+ * A nuvem de uma sessão da ponte.
+ *
+ * - `sessao`: a da ponte (`atender`);
+ * - `bytesDoWasm()`: a promessa dos bytes do `.wasm` da página;
+ * - `voz()`: a voz da página, quando é desta sessão e está na sala; `null`
+ *   nas outras (a voz é da sessão em foco);
+ * - `transmissao()`: a transmissão desta sessão (`compartilhar-web.js`);
+ * - `emitir(evento)`: o canal da casca (o palco ouve os eventos da tela).
+ */
+function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => null, emitir }) {
+  let chave = null;
+  let con = null;
+  let vozComASaida = null;
+  const contas = { aberturas: 0, desligadas: 0, falhas: [], worker: null };
+
+  function pedir(comando, args = {}) {
+    const feito = sessao.atender(comando, args);
+    if (!feito || "erro" in feito) throw feito?.erro ?? "NotConnected";
+    return feito.resposta;
+  }
+
+  function falhou(onde, falha) {
+    const registro = `${onde}: ${falha?.message ?? falha}`;
+    contas.falhas.push(registro);
+    if (contas.falhas.length > 20) contas.falhas.shift();
+    console.warn("nuvem:", registro);
+  }
+
+  // ------------------------------------------------------------- a conexão
+
+  /** Põe uma negociação na fila: uma de cada vez. */
+  function naFila(estaCon, tarefa) {
+    estaCon.fila = estaCon.fila.then(() => (con === estaCon ? tarefa() : null)).catch((falha) => falhou("negociação", falha));
+    return estaCon.fila;
+  }
+
+  /**
+   * Manda a oferta de agora por `comando` e espera a resposta (o
+   * `NuvemAberta` ou o `NuvemPublicada`), com prazo. Sem resposta, desfaz a
+   * oferta para a fila seguir.
+   */
+  async function oferecer(estaCon, comando, args = () => ({})) {
+    const { pc } = estaCon;
+    await pc.setLocalDescription(await pc.createOffer());
+    await candidatosJuntados(pc);
+    if (con !== estaCon) return null;
+    const resposta = new Promise((resolver, rejeitar) => {
+      estaCon.esperando = { resolver, rejeitar };
+      setTimeout(() => rejeitar(new Error(`${comando}: sem resposta de quem hospeda`)), PRAZO_DA_RESPOSTA_DA_NUVEM_MS);
+    });
+    // Os argumentos depois da descrição local: os `mid` só existem com ela.
+    pedir(comando, { oferta: pc.localDescription.sdp, ...args() });
+    try {
+      const mensagem = await resposta;
+      await pc.setRemoteDescription({ type: "answer", sdp: mensagem.resposta });
+      return mensagem;
+    } catch (falha) {
+      if (pc.signalingState === "have-local-offer") await pc.setLocalDescription({ type: "rollback" }).catch(() => {});
+      throw falha;
+    } finally {
+      estaCon.esperando = null;
+    }
+  }
+
+  async function abrir() {
+    if (con || !aNuvemEPossivel()) return;
+    const bytes = await bytesDoWasm();
+    if (con) return;
+    const pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
+    const worker = new Worker(ARQUIVO_DO_WORKER_DA_NUVEM);
+    const estaCon = {
+      pc,
+      worker,
+      fila: Promise.resolve(),
+      esperando: null,
+      aberta: false,
+      proximoId: 1,
+      /** As faixas que esta página publica, pelo `mid`. */
+      publicadas: new Map(),
+      /** As que ela assina, pelo `mid`. */
+      assinadas: new Map(),
+      /** As faixas pelo id da transformação. */
+      porId: new Map(),
+      voz: null,
+      relogio: null,
+      recebidos: 0,
+    };
+    con = estaCon;
+    contas.aberturas += 1;
+    worker.onmessage = ({ data }) => doWorker(estaCon, data);
+    worker.onerror = (falha) => falhou("worker", falha.message ?? falha);
+    const copia = bytes.slice(0);
+    worker.postMessage({ tipo: "wasm", bytes: copia }, [copia]);
+    if (chave) worker.postMessage({ tipo: "chave", ...chave });
+    pc.createDataChannel(ROTULO_DO_CANAL_DA_NUVEM);
+    pc.addEventListener("connectionstatechange", () => {
+      if (con === estaCon && pc.connectionState === "failed") falhou("conexão", "a conexão com a nuvem caiu");
+    });
+    await naFila(estaCon, async () => {
+      await oferecer(estaCon, "nuvem_abrir");
+      if (con !== estaCon) return;
+      estaCon.aberta = true;
+      estaCon.relogio = setInterval(() => relatar(estaCon), INTERVALO_DO_RELATO_DA_NUVEM_MS);
+      // Pela nuvem, assistir é sempre pedido: a sala não empurra.
+      try {
+        pedir("nuvem_assistir_o_padrao");
+      } catch (falha) {
+        falhou("assistir", falha);
+      }
+      conferirAVoz();
+    });
+  }
+
+  /** Quanto chegou da nuvem desde o último relato, para o teto de quem hospeda. */
+  async function relatar(estaCon) {
+    if (con !== estaCon) return;
+    let total = 0;
+    try {
+      for (const estatistica of (await estaCon.pc.getStats()).values()) {
+        if (estatistica.type === "transport" && Number.isFinite(estatistica.bytesReceived)) total += estatistica.bytesReceived;
+      }
+    } catch {
+      return;
+    }
+    const bytes = Math.max(0, total - estaCon.recebidos);
+    estaCon.recebidos = total;
+    try {
+      pedir("nuvem_recebido", { bytes });
+    } catch (falha) {
+      falhou("relato", falha);
+    }
+  }
+
+  /**
+   * Fecha a conexão com a nuvem. `voltar` diz que a nuvem saiu e a sessão
+   * continua: a tela que se assistia é pedida de novo pelo caminho de hoje, e
+   * a que se transmite volta ao fluxo até quem hospeda.
+   */
+  function fechar({ voltar = false } = {}) {
+    const estaCon = con;
+    con = null;
+    if (!estaCon) return;
+    contas.desligadas += 1;
+    clearInterval(estaCon.relogio);
+    estaCon.esperando?.rejeitar(new Error("a nuvem fechou"));
+    soltarAVoz();
+    for (const faixa of estaCon.assinadas.values()) fecharATelaAssinada(faixa);
+    try {
+      estaCon.pc.close();
+    } catch {
+      // Já fechada.
+    }
+    estaCon.worker.terminate();
+    if (voltar) {
+      transmissao()?.aNuvemSaiu?.();
+      try {
+        pedir("nuvem_reassistir");
+      } catch (falha) {
+        if (falha !== "NotConnected") falhou("reassistir", falha);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------- as faixas
+
+  function novaTransformacao(estaCon, alvo, lado) {
+    const id = estaCon.proximoId++;
+    alvo.transform = new RTCRtpScriptTransform(estaCon.worker, { id, lado });
+    return id;
+  }
+
+  /**
+   * Publica faixas: os transceptores novos, a oferta, e o remetente de cada
+   * uma ao worker. `faixas`: `[{ faixa, transceptor, espelho }]`.
+   */
+  async function publicar(estaCon, faixas) {
+    let mensagem;
+    try {
+      mensagem = await oferecer(estaCon, "nuvem_publicar", () => ({
+        faixas: faixas.map(({ faixa, transceptor }) => ({ mid: transceptor.mid, tipo: faixa })),
+      }));
+    } catch (falha) {
+      // **A colisão** (ADR 0075, «uma coisa de cada vez por membro»): o
+      // servidor mandou uma `NuvemAssinar` com esta oferta em voo e descartou
+      // a `NuvemPublicar`. Esta página é o par educado: a oferta dela já foi
+      // desfeita, a do servidor entra na fila antes, e a publicação volta
+      // depois com uma oferta nova.
+      if (falha?.colisao && con === estaCon) {
+        naFila(estaCon, () => publicar(estaCon, faixas));
+        return;
+      }
+      throw falha;
+    }
+    if (!mensagem || con !== estaCon) return;
+    for (const publicada of faixas) {
+      const remetente = mensagem.remetentes.find((r) => r.mid === publicada.transceptor.mid)?.remetente;
+      if (remetente === undefined) {
+        falhou("publicar", `sem remetente para a faixa ${publicada.transceptor.mid}`);
+        continue;
+      }
+      publicada.remetente = remetente;
+      estaCon.publicadas.set(publicada.transceptor.mid, publicada);
+      estaCon.worker.postMessage({ tipo: "publicada", id: publicada.id, remetente, faixa: publicada.faixa, espelho: publicada.espelho });
+    }
+  }
+
+  function addTransceptor(estaCon, faixa, trilha, espelho = false) {
+    const transceptor = estaCon.pc.addTransceiver(trilha, { direction: "sendonly" });
+    if (faixa === "Tela" || faixa === "Camera") preferirOH264(transceptor);
+    const id = novaTransformacao(estaCon, transceptor.sender, "saida");
+    const publicada = { id, faixa, transceptor, espelho, remetente: null, fechada: false };
+    estaCon.porId.set(id, publicada);
+    return publicada;
+  }
+
+  // ------------------------------------------------------------- a voz
+
+  /**
+   * **A voz pela nuvem** segue a voz da página: com ela na sala (com o
+   * microfone), a faixa é publicada uma vez, e o Opus do portão passa a sair
+   * por ela; fora da sala, ou com a faixa fechada, volta a sair por quem
+   * hospeda.
+   */
+  function conferirAVoz() {
+    const estaCon = con;
+    const v = voz();
+    if (!estaCon?.aberta || !v) {
+      soltarAVoz();
+      return;
+    }
+    if (!estaCon.voz) {
+      const trilha = v.faixaDaNuvem?.();
+      if (!trilha) return;
+      const publicada = addTransceptor(estaCon, "Voz", trilha);
+      estaCon.voz = publicada;
+      naFila(estaCon, () => publicar(estaCon, [publicada]));
+      return;
+    }
+    const publicada = estaCon.voz;
+    if (publicada.remetente === null || publicada.fechada) {
+      soltarAVoz();
+      return;
+    }
+    // O áudio da voz foi desligado e religado: a faixa publicada leva o
+    // silêncio novo (o velho acabou com o contexto dele).
+    if (publicada.transceptor.sender.track?.readyState !== "live") {
+      const trilha = v.faixaDaNuvem?.();
+      if (!trilha) return;
+      publicada.transceptor.sender.replaceTrack(trilha).catch((falha) => falhou("a faixa da voz", falha));
+    }
+    if (vozComASaida !== v) {
+      soltarAVoz();
+      vozComASaida = v;
+      v.nuvem({
+        enviarVoz(opus) {
+          if (con !== estaCon || publicada.fechada) return false;
+          const copia = Uint8Array.from(opus);
+          estaCon.worker.postMessage({ tipo: "voz", id: publicada.id, opus: copia.buffer }, [copia.buffer]);
+          return true;
+        },
+      });
+    }
+  }
+
+  function soltarAVoz() {
+    vozComASaida?.nuvem(null);
+    vozComASaida = null;
+  }
+
+  // ------------------------------------------------------------ a tela
+
+  /**
+   * **Publica a transmissão desta página na nuvem**, no lugar do fluxo até
+   * quem hospeda. `midia` é a captura; `camera` diz que é a câmera; `banda` e
+   * `quadros` são os do degrau (`codificacao_da_tela`), com a banda no teto
+   * da nuvem; `altura` a medida pedida. `aoEspelho(chave, bytes)` recebe os
+   * quadros em claro, para o espelho de quem transmite. Devolve
+   * `{ pedirChave, parar }`, ou `null` sem a nuvem aberta.
+   */
+  function publicarTela({ midia, camera, banda, quadros, altura, aoEspelho }) {
+    const estaCon = con;
+    if (!estaCon?.aberta) return null;
+    const imagem = midia.getVideoTracks()[0];
+    if (!imagem) return null;
+    const publicadas = [addTransceptor(estaCon, camera ? "Camera" : "Tela", imagem, !camera && typeof aoEspelho === "function")];
+    const som = camera ? null : midia.getAudioTracks()[0];
+    if (som) publicadas.push(addTransceptor(estaCon, "SomDaTela", som));
+    const [daImagem] = publicadas;
+    daImagem.aoEspelho = aoEspelho;
+    const parametros = daImagem.transceptor.sender.getParameters();
+    if (parametros.encodings?.[0]) {
+      const codificacao = parametros.encodings[0];
+      codificacao.maxBitrate = Math.min(Number(banda) > 0 ? Number(banda) : TETO_DA_TELA_NA_NUVEM_BPS, TETO_DA_TELA_NA_NUVEM_BPS);
+      if (Number(quadros) > 0) codificacao.maxFramerate = Number(quadros);
+      // §5: a resolução da tela fica e a cadência cede; a câmera é movimento.
+      parametros.degradationPreference = camera ? "maintain-framerate" : "maintain-resolution";
+      const capturada = imagem.getSettings?.().height;
+      if (Number(altura) > 0 && Number(capturada) > Number(altura)) codificacao.scaleResolutionDownBy = Number(capturada) / Number(altura);
+      daImagem.transceptor.sender.setParameters(parametros).catch((falha) => falhou("a banda da tela", falha));
+    }
+    naFila(estaCon, () => publicar(estaCon, publicadas));
+    return {
+      pedirChave() {
+        if (con === estaCon) estaCon.worker.postMessage({ tipo: "pedir-chave", id: daImagem.id });
+      },
+      parar() {
+        for (const publicada of publicadas) {
+          publicada.fechada = true;
+          if (con !== estaCon) continue;
+          estaCon.worker.postMessage({ tipo: "fechou", id: publicada.id });
+          publicada.transceptor.sender.replaceTrack(null).catch(() => {});
+        }
+      },
+    };
+  }
+
+  // ---------------------------------------------------- o que se assina
+
+  async function assinar(estaCon, { oferta, faixas }) {
+    const { pc } = estaCon;
+    await pc.setRemoteDescription({ type: "offer", sdp: oferta });
+    for (const transceptor of pc.getTransceivers()) {
+      const faixa = faixas.find((f) => f.mid === transceptor.mid);
+      if (!faixa || estaCon.assinadas.has(faixa.mid)) continue;
+      const id = novaTransformacao(estaCon, transceptor.receiver, "entrada");
+      const assinada = { id, mid: faixa.mid, pessoa: faixa.pessoa, faixa: faixa.tipo, remetente: faixa.remetente, tela: null, fonte: null };
+      if (faixa.tipo === "Voz") assinada.fonte = fonteDaVoz(faixa.pessoa);
+      if (faixa.tipo === "SomDaTela") assinada.tela = telaDaPessoa(faixa.pessoa);
+      estaCon.assinadas.set(faixa.mid, assinada);
+      estaCon.porId.set(id, assinada);
+      estaCon.worker.postMessage({ tipo: "assinada", id, remetente: faixa.remetente, faixa: faixa.tipo });
+    }
+    await pc.setLocalDescription(await pc.createAnswer());
+    await candidatosJuntados(pc);
+    if (con !== estaCon) return;
+    pedir("nuvem_resposta", { resposta: pc.localDescription.sdp });
+  }
+
+  function fonteDaVoz(pessoa) {
+    try {
+      const fonte = pedir("fonte_da_voz", { pessoa });
+      return Array.isArray(fonte) ? Uint8Array.from(fonte) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function telaDaPessoa(pessoa) {
+    try {
+      return pedir("nuvem_tela_da_pessoa", { pessoa });
+    } catch {
+      return null;
+    }
+  }
+
+  /** A abertura de uma tela assinada chegou (`TelaPorMidia`): o palco abre. */
+  function abriuATela(estaCon, abertura) {
+    let lida;
+    try {
+      lida = pedir("nuvem_ler_abertura", { abertura });
+    } catch (falha) {
+      falhou("abertura", falha);
+      return;
+    }
+    for (const assinada of estaCon.assinadas.values()) {
+      if (assinada.faixa !== "Tela" && assinada.faixa !== "Camera") continue;
+      if (telaDaPessoa(assinada.pessoa) !== lida.tela) continue;
+      assinada.tela = lida.tela;
+      emitir({ ScreenOpened: { screen: lida.tela, width: lida.largura, height: lida.altura, source: lida.fonte } });
+      try {
+        pedir("nuvem_tela", { tela: lida.tela, aberta: true });
+      } catch (falha) {
+        falhou("tela", falha);
+      }
+      // A chave que abre a imagem: pelo controle, que a Cloudflare não filtra.
+      try {
+        pedir("pedir_quadro_chave", { tela: lida.tela });
+      } catch {
+        // Sem sessão: nada a pedir.
+      }
+    }
+  }
+
+  function fecharATelaAssinada(assinada) {
+    if ((assinada.faixa !== "Tela" && assinada.faixa !== "Camera") || assinada.tela === null) return;
+    const tela = assinada.tela;
+    assinada.tela = null;
+    emitir({ ScreenClosed: { screen: tela } });
+    try {
+      pedir("nuvem_tela", { tela, aberta: false });
+    } catch {
+      // Sem sessão: o retrato some com ela.
+    }
+  }
+
+  function fecharMids(estaCon, mids) {
+    for (const mid of mids) {
+      const assinada = estaCon.assinadas.get(mid);
+      if (assinada) {
+        fecharATelaAssinada(assinada);
+        estaCon.assinadas.delete(mid);
+        estaCon.worker.postMessage({ tipo: "fechou", id: assinada.id });
+      }
+      const publicada = estaCon.publicadas.get(mid);
+      if (publicada) {
+        // Esta página foi silenciada, ou a faixa dela saiu: para de mandar.
+        publicada.fechada = true;
+        estaCon.worker.postMessage({ tipo: "fechou", id: publicada.id });
+        if (publicada === estaCon.voz) soltarAVoz();
+      }
+    }
+  }
+
+  // ------------------------------------------------- o que o worker diz
+
+  function doWorker(estaCon, m) {
+    if (con !== estaCon) return;
+    if (m.tipo === "contas") {
+      contas.worker = m.contas;
+      return;
+    }
+    if (m.tipo === "falha") {
+      falhou("worker", m.texto);
+      return;
+    }
+    const faixa = estaCon.porId.get(m.id);
+    if (!faixa) return;
+    if (m.tipo === "espelho") {
+      faixa.aoEspelho?.(m.chave, new Uint8Array(m.dados));
+      return;
+    }
+    if (m.tipo !== "quadro") return;
+    const bytes = new Uint8Array(m.dados);
+    if (faixa.faixa === "Voz") {
+      if (faixa.fonte) voz()?.chegouDaNuvem?.(faixa.fonte, m.seq, m.carimbo, bytes);
+    } else if (faixa.faixa === "SomDaTela") {
+      if (faixa.tela !== null) voz()?.somDaTela?.(faixa.tela, bytes);
+    } else if (faixa.tela !== null) {
+      emitir({ ScreenFrame: { screen: faixa.tela, key: m.chave, data: base64DaNuvem(bytes) } });
+    }
+  }
+
+  // ------------------------------------------------- o que a sessão diz
+
+  /** As mensagens da sessão que mexem na nuvem. */
+  function aoDobrar(mensagem) {
+    // `NuvemLigada` não tem campos: o JSON dela é o nome, uma string.
+    if (mensagem === "NuvemLigada") {
+      abrir().catch((falha) => falhou("abrir", falha));
+      return;
+    }
+    if (!mensagem || typeof mensagem !== "object") return;
+    if (mensagem.ChaveDoGrupo) {
+      chave = { epoca: mensagem.ChaveDoGrupo.epoca, chave: mensagem.ChaveDoGrupo.chave };
+      con?.worker.postMessage({ tipo: "chave", ...chave });
+    } else if (mensagem.NuvemDesligada) {
+      fechar({ voltar: true });
+    } else if (mensagem.NuvemAberta || mensagem.NuvemPublicada) {
+      con?.esperando?.resolver(mensagem.NuvemAberta ?? mensagem.NuvemPublicada);
+    } else if (mensagem.NuvemAssinar && con) {
+      const estaCon = con;
+      // Uma oferta desta página sem resposta: a colisão. Desfeita antes, para
+      // a oferta do servidor entrar na fila na frente da reoferta.
+      if (estaCon.esperando) {
+        const colisao = new Error("a oferta cruzou com a do servidor");
+        colisao.colisao = true;
+        estaCon.esperando.rejeitar(colisao);
+      }
+      naFila(estaCon, () => assinar(estaCon, mensagem.NuvemAssinar));
+    } else if (mensagem.NuvemFechou && con) {
+      fecharMids(con, mensagem.NuvemFechou.mids ?? []);
+    } else if (mensagem.TelaPorMidia && con) {
+      abriuATela(con, mensagem.TelaPorMidia.abertura);
+    } else if (mensagem.ScreenShareStarted && con?.aberta) {
+      try {
+        pedir("nuvem_assistir_o_padrao");
+      } catch {
+        // Sem sessão.
+      }
+    }
+    conferirAVoz();
+  }
+
+  return {
+    /** Depois da entrada e de cada volta: diz a quem hospeda que pode. */
+    iniciar() {
+      fechar();
+      chave = null;
+      if (!aNuvemEPossivel()) return false;
+      try {
+        return pedir("nuvem_possivel") === true;
+      } catch {
+        return false;
+      }
+    },
+    aoDobrar,
+    /** A cada volta da medida: a voz segue a sala. */
+    aCadaVolta: conferirAVoz,
+    publicarTela,
+    fechar,
+    /** Se a voz e a tela desta sessão estão saindo pela nuvem. */
+    get ligada() {
+      return Boolean(con?.aberta);
+    },
+    contas: () => ({ ...contas, ligada: Boolean(con?.aberta), assinadas: con ? con.assinadas.size : 0, publicadas: con ? con.publicadas.size : 0 }),
+  };
+}

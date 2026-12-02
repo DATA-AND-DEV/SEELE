@@ -186,6 +186,10 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     semCarimbo: 0,
     enviados: 0,
     recusadosPeloTransporte: 0,
+    /** Os quadros de Opus que saíram pela nuvem (N7), e não por quem hospeda. */
+    enviadosPelaNuvem: 0,
+    /** Os que chegaram decifrados da nuvem. */
+    chegadosDaNuvem: 0,
     dtx: 0,
     chegados: 0,
     daPropriaVoz: 0,
@@ -239,6 +243,10 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     decoders: new Map(),
     transporte: null,
     pararDeOuvir: null,
+    /** A saída da voz pela nuvem (`nuvem-web.js`), ou `null`. */
+    nuvem: null,
+    /** O silêncio que a faixa da voz da nuvem leva (o worker troca o conteúdo). */
+    silencioDaNuvem: null,
     dentro: false,
     falando: false,
     reproducaoPronta: null,
@@ -299,6 +307,14 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
         }
         const opus = new Uint8Array(pedaco.byteLength);
         pedaco.copyTo(opus);
+        // **Pela nuvem** (N7), quando a voz desta sessão sai por lá: o Opus do
+        // mesmo portão e do mesmo codificador vai ao worker da cifra, e não a
+        // quem hospeda. Sem a faixa pronta, `enviarVoz` diz que não, e a voz
+        // segue por quem hospeda.
+        if (opus.length > 0 && vivo.nuvem?.enviarVoz(opus)) {
+          contas.enviadosPelaNuvem++;
+          return;
+        }
         const codigo = comBytes(opus, (p, n) => w.voz_empacotar(carimbo, p, n));
         if (codigo === 2) {
           contas.dtx++;
@@ -503,6 +519,75 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
       contas.tropecosDaEscuta++;
       falha(`decodificador da alça ${alca}`, erro);
     }
+  }
+
+  /**
+   * **Um quadro de voz que chegou pela nuvem** (N7), já decifrado pelo worker:
+   * `fonte` é o bloco que a sessão deu para a pessoa da faixa
+   * (`fonte_da_voz`), opaco daqui; `seq` e `carimbo` são os do RTP. Entra na
+   * mesma recepção do datagrama de quem hospeda: a mesma alça, o mesmo volume,
+   * o mesmo buffer de jitter. A voz calada não chega à mistura.
+   */
+  function chegouDaNuvem(fonte, seq, carimbo, opus) {
+    if (!vivo.dentro) return;
+    const agora = performance.now();
+    const pf = w.alocar(fonte.length);
+    const po = w.alocar(opus.length);
+    let codigo;
+    try {
+      new Uint8Array(w.memory.buffer).set(fonte, pf);
+      new Uint8Array(w.memory.buffer).set(opus, po);
+      codigo = w.voz_chegou_da_nuvem(pf, fonte.length, seq >>> 0, carimbo >>> 0, po, opus.length, agora);
+    } finally {
+      w.liberar(pf, fonte.length);
+      w.liberar(po, opus.length);
+    }
+    if (codigo === 2) return;
+    if (codigo !== 0) {
+      contas.tortos++;
+      return;
+    }
+    contas.chegadosDaNuvem++;
+    const bytes = saida();
+    const vista = new DataView(bytes.buffer);
+    const alca = vista.getUint32(0, true);
+    try {
+      decodificar(alca, { seq: vista.getUint16(4, true), carimbo: vista.getUint32(6, true), chegada: agora }, bytes.subarray(10));
+    } catch (erro) {
+      contas.tropecosDaEscuta++;
+      falha(`decodificador da alça ${alca}`, erro);
+    }
+  }
+
+  /**
+   * **A faixa que a voz publica na nuvem**: um silêncio do `AudioContext` da
+   * voz, e não o microfone — o navegador nunca codifica o microfone para a
+   * nuvem; o worker troca cada quadro pelo Opus do portão de hoje. `null`
+   * sem áudio ligado, ou fora da sala.
+   */
+  function faixaDaNuvem() {
+    if (!vivo.ctx || !vivo.dentro || !vivo.faixa) return null;
+    if (!vivo.silencioDaNuvem) {
+      const destino = vivo.ctx.createMediaStreamDestination();
+      const fonte = vivo.ctx.createConstantSource();
+      fonte.offset.value = 0;
+      fonte.connect(destino);
+      fonte.start();
+      vivo.silencioDaNuvem = { destino, fonte };
+    }
+    return vivo.silencioDaNuvem.destino.stream.getAudioTracks()[0] ?? null;
+  }
+
+  function soltarOSilencioDaNuvem() {
+    const silencio = vivo.silencioDaNuvem;
+    vivo.silencioDaNuvem = null;
+    if (!silencio) return;
+    try {
+      silencio.fonte.stop();
+    } catch {
+      // Já parada.
+    }
+    for (const trilha of silencio.destino.stream.getTracks()) trilha.stop();
   }
 
   // ------------------------------------------- o som da tela (R17, ADR 0054)
@@ -1126,6 +1211,8 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     geracaoDoAudio += 1;
     pararDeEscutarAPagina();
     sair();
+    vivo.nuvem = null;
+    soltarOSilencioDaNuvem();
     // A faixa de agora deixa de ser «a de agora» ANTES do `stop()`: um navegador
     // que dispare `ended` no nosso próprio `stop()` não conta isso como a
     // captura perdida (o `onended` só age na faixa de agora).
@@ -1243,6 +1330,12 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     pedirARecepcao,
     /** Quantas vezes esta página estragou a voz que chegou (`contas.tropecosDaEscuta`). */
     tropecosDaEscuta: () => contas.tropecosDaEscuta,
+    /** A voz pela nuvem (N7): `{ enviarVoz(opus) → bool }`, ou `null` para voltar a quem hospeda. */
+    nuvem(saidaDaNuvem) {
+      vivo.nuvem = saidaDaNuvem ?? null;
+    },
+    chegouDaNuvem,
+    faixaDaNuvem,
     /** A promessa do `.wasm` compilado no worklet (`false` se falhou). */
     reproducaoPronta: () => vivo.reproducaoPronta,
     abrirTeste,

@@ -252,7 +252,7 @@ function base64DosBytes(bytes) {
  * `wasm` as exportações da página (o `tela_quadro`), `eu()` a pessoa desta
  * sessão, e `emitir(evento)` o canal da casca.
  */
-function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
+function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => null }) {
   const memoria = () => new Uint8Array(wasm.memory.buffer);
   const cabecalhoDoQuadro = (tipo, tamanho) =>
     wasm.tela_quadro(tipo, tamanho) === 0 ? memoria().slice(wasm.saida_ptr(), wasm.saida_ptr() + wasm.saida_len()) : null;
@@ -276,7 +276,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
    */
   function comecar(midia, limites, { camera = false } = {}) {
     if (viva) fechar({ avisar: false });
-    viva = { midia, limites, tela: null, fluxo: null, camera };
+    viva = { midia, limites, tela: null, fluxo: null, camera, pelaNuvem: null };
     const estaVez = viva;
     for (const trilha of midia.getVideoTracks()) {
       // Só o vídeo encerra a transmissão; áudio pode acabar separadamente.
@@ -298,6 +298,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     if (comecou && comecou.person === eu() && viva.tela === null) {
       viva.tela = comecou.screen;
       const estaVez = viva;
+      if (abrirPelaNuvem()) return;
       abrir().catch((falha) => {
         console.warn("tela: o fluxo da transmissão não abriu:", falha);
         if (viva === estaVez) parar(fraseDaTransmissaoQueParou(estaVez, "abrir"));
@@ -305,8 +306,70 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     }
     const chave = mensagem.KeyFrameRequested;
     if (chave && chave.screen === viva.tela && viva.fluxo) viva.fluxo.chave = true;
+    if (chave && chave.screen === viva.tela && viva.pelaNuvem) viva.pelaNuvem.pedirChave();
     const parou = mensagem.ScreenShareStopped;
     if (parou && parou.screen === viva.tela) fechar({ avisar: false });
+  }
+
+  /**
+   * **A transmissão pela nuvem** (N7, ADR 0075): com a nuvem desta sessão
+   * ligada, a captura é publicada lá, cifrada quadro a quadro, e o fluxo até
+   * quem hospeda não abre. As medidas e a banda são as do degrau de hoje
+   * (`codificacao_da_tela`); a abertura vai pelo controle (`TelaPorMidia`),
+   * e quem hospeda a repassa a quem assiste. O espelho da própria tela são os
+   * quadros em claro que o worker devolve, como os do codificador de hoje.
+   * `false` sem a nuvem: o caminho de hoje.
+   */
+  function abrirPelaNuvem() {
+    const daNuvem = nuvem();
+    if (!daNuvem?.ligada) return false;
+    const estaVez = viva;
+    const trilha = estaVez.midia.getVideoTracks()[0];
+    const ajustes = trilha.getSettings();
+    const fonte = estaVez.camera ? "camera" : ajustes.displaySurface === "window" ? "window" : "monitor";
+    trilha.contentHint = estaVez.camera ? "motion" : "detail";
+    let medidas;
+    try {
+      medidas = pedir("codificacao_da_tela", { limites: estaVez.limites, fonte, largura: ajustes.width ?? 0, altura: ajustes.height ?? 0 });
+      pedir("nuvem_abertura_da_tela", { tela: estaVez.tela, fonte, largura: medidas.largura, altura: medidas.altura });
+    } catch (falha) {
+      console.warn("tela: a abertura pela nuvem falhou; vai por quem hospeda:", falha);
+      return false;
+    }
+    const som = estaVez.midia.getAudioTracks()[0];
+    if (som && estaVez.limites.com_som === false) som.stop();
+    const tela = estaVez.tela;
+    const publicada = daNuvem.publicarTela({
+      midia: estaVez.midia,
+      camera: estaVez.camera,
+      banda: medidas.banda_bps,
+      quadros: medidas.quadros,
+      altura: medidas.altura,
+      aoEspelho: estaVez.camera
+        ? null
+        : (chave, bytes) => {
+            if (viva === estaVez) emitir({ ScreenFrame: { screen: tela, key: chave, data: base64DosBytes(bytes) } });
+          },
+    });
+    if (!publicada) return false;
+    estaVez.pelaNuvem = publicada;
+    emitir({ ScreenOpened: { screen: tela, width: medidas.largura, height: medidas.altura, source: fonte } });
+    return true;
+  }
+
+  /**
+   * A nuvem saiu (`NuvemDesligada`) com a transmissão no ar: ela volta ao
+   * fluxo até quem hospeda, como era antes da nuvem.
+   */
+  function aNuvemSaiu() {
+    const estaVez = viva;
+    if (!estaVez?.pelaNuvem) return;
+    estaVez.pelaNuvem = null;
+    if (estaVez.tela !== null) emitir({ ScreenClosed: { screen: estaVez.tela } });
+    abrir().catch((falha) => {
+      console.warn("tela: o fluxo não abriu na volta da nuvem:", falha);
+      if (viva === estaVez) parar(fraseDaTransmissaoQueParou(estaVez, "abrir"));
+    });
   }
 
   /** O fluxo da tela: a abertura, e os quadros da imagem e do som. */
@@ -666,6 +729,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     const estaVez = viva;
     viva = null;
     if (!estaVez) return;
+    estaVez.pelaNuvem?.parar();
     const fluxo = estaVez.fluxo;
     if (fluxo) {
       desligarORecuo(fluxo);
@@ -679,7 +743,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     // Com o erro vai o que a transmissão mostrava: a queda da tela é dita ao
     // lado do COMPARTILHAR (`camada-compartilhar.js`), e a da câmera, no
     // controle dela (`camera.js`).
-    if (estaVez.tela !== null && (avisar || fluxo)) {
+    if (estaVez.tela !== null && (avisar || fluxo || estaVez.pelaNuvem)) {
       emitir({ ScreenClosed: { screen: estaVez.tela, ...(erro ? { erro, camera: estaVez.camera } : {}) } });
     }
   }
@@ -704,6 +768,9 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     if (!viva) return;
     const antes = viva.limites;
     viva.limites = limites;
+    // Pela nuvem, os limites novos valem na próxima abertura: o navegador
+    // já ritma a banda da faixa pelo que a rede aguenta.
+    if (viva.pelaNuvem) return;
     const fluxo = viva.fluxo;
     if (!fluxo) return;
     const mudouAMedida = antes.altura_maxima !== limites.altura_maxima || antes.quadros_maximos !== limites.quadros_maximos;
@@ -755,6 +822,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir }) {
     parar,
     ajustar,
     fechar,
+    aNuvemSaiu,
     get noAr() {
       return viva !== null;
     },
