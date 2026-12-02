@@ -73,6 +73,10 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls-no-provider",
 ] }
 seele-proto = { path = "../seele-proto" }
+# A nuvem de quem hospeda (ADR 0075): o cliente da API do SFU da Cloudflare, a
+# credencial e a regra do uso. Folha, já permitida no `check-deps`; **0 crates
+# novas** (tudo dela já vem pelo `reqwest`, `rustls` e `tokio` daqui).
+seele-nuvem = { path = "../seele-nuvem" }
 # O índice de um `.mrpack` (API 8 parte 6, `mods::pack`): o deflate do zip.
 # **0 crates novas**: o `seele-core` já traz esta versão e o `miniz_oxide`
 # (Rust puro) pelo `desempacotar` do Java. O SHA-512 do pack, pelo `sha2` que

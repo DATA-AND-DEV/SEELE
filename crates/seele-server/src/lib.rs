@@ -42,6 +42,7 @@ pub mod hospedagem;
 pub mod maquinas;
 pub mod midia;
 pub mod mods;
+pub mod nuvem;
 pub mod pares;
 pub mod perda_de_subida;
 pub mod perfis;

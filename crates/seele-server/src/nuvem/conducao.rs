@@ -1,0 +1,944 @@
+//! **A condução da nuvem** (ADR 0075): a regra inteira, sem rede e sem
+//! relógio próprio. Recebe [`Evento`]s — da sessão de cada membro, das
+//! respostas da API do SFU, do tique — e devolve [`Efeito`]s: mensagens a
+//! mandar a um membro e chamadas à API. Quem executa é o ator
+//! ([`super::Nuvem`]).
+//!
+//! # O que cada membro assina sai de uma conta, e não de uma fila
+//!
+//! A cada evento, a condução recalcula o que cada membro **deveria** assinar
+//! ([`Conducao::desejadas`]) e compara com o que ele assina: o que sobra é
+//! fechado, o que falta é assinado. Entrar e sair de sala, pedir e largar uma
+//! tela, perder e ganhar a permissão de falar, alguém sair do servidor — tudo
+//! vira a mesma conta. Uma fila de «assine isto», «feche aquilo» erraria na
+//! primeira corrida entre duas mudanças.
+//!
+//! # Uma coisa de cada vez por membro
+//!
+//! A sessão de um membro no SFU é uma conexão WebRTC: uma renegociação no
+//! meio de outra é recusada (a Cloudflare responde 406). Por isso cada membro
+//! tem no máximo **uma** coisa em aberto ([`Ocupacao`]): uma chamada à API, ou
+//! um `NuvemAssinar` esperando a `NuvemResposta`. O que chega enquanto isso
+//! espera a vez (`NuvemAbrir` e `NuvemPublicar` ficam guardados; as
+//! assinaturas saem da conta seguinte).
+//!
+//! **A colisão** (`NuvemPublicar` do membro cruzando com um `NuvemAssinar`
+//! nosso): o servidor descarta o `NuvemPublicar` que chega enquanto espera a
+//! `NuvemResposta`. O membro, ao receber `NuvemAssinar` com uma oferta própria
+//! sem resposta, desfaz a dele, responde a nossa e manda o `NuvemPublicar` de
+//! novo (é o «par educado» da negociação perfeita do WebRTC).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::time::{Duration, Instant};
+
+use seele_nuvem::api::{nome_de_faixa, Assinatura, ErroDoSfu, IdDeSessao};
+use seele_proto::control::ServerMessage;
+use seele_proto::ids::{PersonId, ScreenId, SessionId, VoiceRoomId};
+use seele_proto::nuvem::{
+    FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
+    MAX_FAIXAS_POR_MENSAGEM,
+};
+
+use super::chave::Chaveiro;
+
+/// Depois de uma falha da API, quanto tempo a nuvem fica desligada antes de
+/// tentar de novo. A cota e o desligar de quem hospeda não têm espera: voltam
+/// quando o arquivo diz que vale.
+pub const ESPERA_DEPOIS_DA_FALHA: Duration = Duration::from_secs(10 * 60);
+
+/// A taxa nominal de cada tipo de faixa, em bytes por segundo, para a
+/// estimativa do uso: o que a Cloudflare entrega a quem assina. Os números do
+/// desenho: a tela de jogo a 6 Mbit/s, a voz a ~32 kbit/s (com folga para os
+/// cabeçalhos).
+#[must_use]
+pub const fn bytes_por_segundo(tipo: TipoDeFaixa) -> u64 {
+    match tipo {
+        TipoDeFaixa::Voz | TipoDeFaixa::SomDaTela => 40_000 / 8,
+        TipoDeFaixa::Tela | TipoDeFaixa::Camera => 6_000_000 / 8,
+    }
+}
+
+/// O que acontece, visto pela condução.
+#[derive(Debug)]
+pub enum Evento {
+    /// Uma conexão entrou no servidor.
+    Entrou {
+        /// A conexão.
+        sessao: SessionId,
+        /// De quem.
+        pessoa: PersonId,
+        /// O protocolo que ela negociou.
+        versao: u8,
+        /// Se pode falar agora.
+        fala: bool,
+    },
+    /// A conexão acabou (saiu, caiu, expulsa, banida).
+    Saiu {
+        /// A conexão.
+        sessao: SessionId,
+    },
+    /// `ClientMessage::NuvemPossivel`.
+    Possivel {
+        /// Quem mandou.
+        sessao: SessionId,
+    },
+    /// `ClientMessage::NuvemAbrir`.
+    Abrir {
+        /// Quem mandou.
+        sessao: SessionId,
+        /// A oferta.
+        oferta: String,
+    },
+    /// `ClientMessage::NuvemPublicar`.
+    Publicar {
+        /// Quem mandou.
+        sessao: SessionId,
+        /// A oferta.
+        oferta: String,
+        /// As faixas.
+        faixas: Vec<FaixaPublicada>,
+    },
+    /// `ClientMessage::NuvemResposta`.
+    Resposta {
+        /// Quem mandou.
+        sessao: SessionId,
+        /// A resposta.
+        resposta: String,
+    },
+    /// `ClientMessage::NuvemRecebido`.
+    Recebido {
+        /// Quem mandou.
+        sessao: SessionId,
+        /// Os bytes relatados.
+        bytes: u64,
+    },
+    /// A conexão mudou de sala de voz (`None`: saiu de todas).
+    Sala {
+        /// A conexão.
+        sessao: SessionId,
+        /// A sala de agora.
+        sala: Option<VoiceRoomId>,
+    },
+    /// A permissão de falar desta pessoa mudou (os cargos).
+    Fala {
+        /// A pessoa.
+        pessoa: PersonId,
+        /// Se pode falar agora.
+        fala: bool,
+    },
+    /// `WatchScreen` (`sim`) ou `UnwatchScreen` (`!sim`), já conferido contra
+    /// as telas da sala pela sessão.
+    Assistir {
+        /// Quem quer assistir.
+        sessao: SessionId,
+        /// A transmissão.
+        screen: ScreenId,
+        /// De quem ela é.
+        dono: PersonId,
+        /// Assistir ou largar.
+        sim: bool,
+    },
+    /// Uma transmissão de tela começou (o barramento).
+    TelaComecou {
+        /// A transmissão.
+        screen: ScreenId,
+        /// De quem.
+        dono: PersonId,
+    },
+    /// Uma transmissão de tela acabou (o barramento).
+    TelaAcabou {
+        /// A transmissão.
+        screen: ScreenId,
+    },
+    /// Uma chamada à API voltou.
+    Respondeu {
+        /// O número do pedido ([`Efeito::Chamar`]).
+        pedido: u64,
+        /// O que voltou.
+        resultado: Result<Resposta, ErroDoSfu>,
+    },
+    /// O que o arquivo da nuvem diz agora: `None` é «vale»; `Some` é o motivo
+    /// de não valer.
+    Valer {
+        /// O motivo de não valer, se houver.
+        motivo: Option<MotivoDaNuvem>,
+    },
+    /// O tique periódico: a troca de época de hora em hora.
+    Tique,
+}
+
+/// Uma chamada à API do SFU.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Chamada {
+    /// `sessions/new` com a oferta.
+    Abrir {
+        /// A oferta.
+        oferta: String,
+    },
+    /// `tracks/new` local.
+    Publicar {
+        /// A sessão de quem publica.
+        sfu: IdDeSessao,
+        /// A oferta.
+        oferta: String,
+        /// `(mid, nome)`.
+        faixas: Vec<(String, String)>,
+    },
+    /// `tracks/new` remota.
+    Assinar {
+        /// A sessão de quem assina.
+        sfu: IdDeSessao,
+        /// `(sessão de quem publica, nome)`.
+        de: Vec<(IdDeSessao, String)>,
+    },
+    /// `renegotiate`.
+    Renegociar {
+        /// A sessão.
+        sfu: IdDeSessao,
+        /// A resposta do membro.
+        resposta: String,
+    },
+    /// `tracks/close`.
+    Fechar {
+        /// A sessão.
+        sfu: IdDeSessao,
+        /// Os `mid`s.
+        mids: Vec<String>,
+    },
+}
+
+/// O que uma chamada devolveu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resposta {
+    /// De [`Chamada::Abrir`].
+    Aberta {
+        /// A sessão aberta.
+        sfu: IdDeSessao,
+        /// A resposta SDP.
+        sdp: String,
+    },
+    /// De [`Chamada::Publicar`].
+    Publicada {
+        /// A resposta SDP.
+        sdp: String,
+    },
+    /// De [`Chamada::Assinar`].
+    Assinada(Assinatura),
+    /// De [`Chamada::Renegociar`] e [`Chamada::Fechar`].
+    Feito,
+}
+
+/// O que a condução manda fazer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Efeito {
+    /// Escrever esta mensagem a esta conexão.
+    Mandar {
+        /// A conexão.
+        sessao: SessionId,
+        /// A mensagem.
+        mensagem: ServerMessage,
+    },
+    /// Chamar a API; a resposta volta em [`Evento::Respondeu`] com o mesmo
+    /// `pedido`.
+    Chamar {
+        /// O número do pedido.
+        pedido: u64,
+        /// A chamada.
+        chamada: Chamada,
+    },
+}
+
+/// Uma faixa que um membro publica.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Publicada {
+    mid: String,
+    nome: String,
+    tipo: TipoDeFaixa,
+    remetente: u32,
+}
+
+/// O que identifica uma faixa publicada para quem assina: a conexão de quem
+/// publica e o nome aleatório.
+type Origem = (SessionId, String);
+
+/// Uma faixa que um membro assina.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Assinada {
+    mid: String,
+    origem: Origem,
+    tipo: TipoDeFaixa,
+}
+
+/// Uma faixa a assinar, com o que o membro precisa saber dela.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AAssinar {
+    origem: Origem,
+    sfu_de_quem_publica: IdDeSessao,
+    pessoa: PersonId,
+    tipo: TipoDeFaixa,
+    remetente: u32,
+}
+
+/// A coisa que um membro tem em aberto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Ocupacao {
+    /// Uma chamada à API, ainda sem resposta.
+    Chamando(u64),
+    /// Um `NuvemAssinar` mandado, esperando a `NuvemResposta`.
+    EsperandoResposta,
+}
+
+/// Para que foi uma chamada em voo.
+#[derive(Debug, Clone)]
+enum Proposito {
+    Abrir,
+    Publicar(Vec<Publicada>),
+    Assinar(Vec<AAssinar>),
+    Renegociar,
+    /// Fechar faixas da sessão de um membro vivo; `avisar` manda o
+    /// `NuvemFechou`.
+    Fechar { mids: Vec<String> },
+    /// Fechar o que sobrou de uma sessão que não é mais de ninguém (o membro
+    /// saiu, trocou de sessão, ou a nuvem desligou): ninguém espera.
+    Limpar,
+}
+
+#[derive(Debug, Default)]
+struct Membro {
+    pessoa: Option<PersonId>,
+    versao: u8,
+    fala: bool,
+    possivel: bool,
+    /// Recebeu a chave do grupo (e recebe as trocas).
+    tem_chave: bool,
+    /// Recebeu `NuvemLigada` e ainda não `NuvemDesligada`.
+    ligado: bool,
+    sfu: Option<IdDeSessao>,
+    sala: Option<VoiceRoomId>,
+    assiste: BTreeSet<ScreenId>,
+    publicadas: Vec<Publicada>,
+    assinadas: Vec<Assinada>,
+    ocupacao: Option<Ocupacao>,
+    abrir_pendente: Option<String>,
+    publicar_pendente: Option<(String, Vec<FaixaPublicada>)>,
+    /// O que este membro relatou desde o último [`Conducao::tomar_uso`].
+    relatado: u64,
+}
+
+impl Membro {
+    fn ativo(&self) -> bool {
+        self.ligado && self.sfu.is_some()
+    }
+}
+
+/// A condução da nuvem de um servidor.
+#[derive(Debug)]
+pub struct Conducao {
+    chaveiro: Chaveiro,
+    /// A nuvem vale e está ligada.
+    ligada: bool,
+    /// Quando a API falhou pela última vez (a espera para religar).
+    falhou_em: Option<Instant>,
+    membros: BTreeMap<SessionId, Membro>,
+    /// Transmissão → dono.
+    telas: BTreeMap<ScreenId, PersonId>,
+    proximo_pedido: u64,
+    em_voo: HashMap<u64, (Option<SessionId>, Proposito)>,
+}
+
+impl Conducao {
+    /// Uma condução desligada, com o chaveiro dado. Liga no primeiro
+    /// [`Evento::Valer`] sem motivo.
+    #[must_use]
+    pub fn nova(chaveiro: Chaveiro) -> Self {
+        Self {
+            chaveiro,
+            ligada: false,
+            falhou_em: None,
+            membros: BTreeMap::new(),
+            telas: BTreeMap::new(),
+            proximo_pedido: 1,
+            em_voo: HashMap::new(),
+        }
+    }
+
+    /// Se a nuvem está ligada.
+    #[must_use]
+    pub fn ligada(&self) -> bool {
+        self.ligada
+    }
+
+    /// A época atual da chave do grupo.
+    #[must_use]
+    pub fn epoca(&self) -> u32 {
+        self.chaveiro.epoca()
+    }
+
+    /// O chaveiro (para quem hospeda decifrar o que repassa).
+    #[must_use]
+    pub fn chaveiro(&self) -> &Chaveiro {
+        &self.chaveiro
+    }
+
+    /// Se `WatchScreen` desta conexão, de uma transmissão de `dono`, vai pela
+    /// nuvem: quem assiste e quem transmite estão os dois na nuvem. Senão, o
+    /// caminho de hoje.
+    #[must_use]
+    pub fn assiste_pela_nuvem(&self, sessao: SessionId, dono: PersonId) -> bool {
+        self.ligada
+            && self.membros.get(&sessao).is_some_and(Membro::ativo)
+            && self
+                .membros
+                .values()
+                .any(|m| m.pessoa == Some(dono) && m.ativo())
+    }
+
+    /// O uso estimado de `intervalo` (as faixas assinadas agora × o tempo, à
+    /// taxa nominal de cada tipo) e o relatado pelos membros desde a última
+    /// vez, que zera.
+    pub fn tomar_uso(&mut self, intervalo: Duration) -> (u64, u64) {
+        let mut estimado: u64 = 0;
+        let mut relatado: u64 = 0;
+        for membro in self.membros.values_mut() {
+            for faixa in &membro.assinadas {
+                let bytes = u128::from(bytes_por_segundo(faixa.tipo))
+                    .saturating_mul(intervalo.as_millis())
+                    / 1000;
+                estimado = estimado.saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+            }
+            relatado = relatado.saturating_add(std::mem::take(&mut membro.relatado));
+        }
+        (estimado, relatado)
+    }
+
+    /// Trata um evento e devolve o que fazer, na ordem.
+    pub fn tratar(&mut self, evento: Evento, agora: Instant) -> Vec<Efeito> {
+        let mut efeitos = Vec::new();
+        match evento {
+            Evento::Entrou {
+                sessao,
+                pessoa,
+                versao,
+                fala,
+            } => {
+                let membro = self.membros.entry(sessao).or_default();
+                membro.pessoa = Some(pessoa);
+                membro.versao = versao;
+                membro.fala = fala;
+            }
+            Evento::Saiu { sessao } => self.saiu(sessao, agora, &mut efeitos),
+            Evento::Possivel { sessao } => self.possivel(sessao, &mut efeitos),
+            Evento::Abrir { sessao, oferta } => {
+                if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
+                    membro.abrir_pendente = Some(oferta);
+                }
+            }
+            Evento::Publicar {
+                sessao,
+                oferta,
+                faixas,
+            } => {
+                if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
+                    if membro.ocupacao == Some(Ocupacao::EsperandoResposta) {
+                        tracing::info!(
+                            %sessao,
+                            "nuvem: NuvemPublicar cruzou com um NuvemAssinar; descartado (o membro manda de novo)"
+                        );
+                    } else {
+                        membro.publicar_pendente = Some((oferta, faixas));
+                    }
+                }
+            }
+            Evento::Resposta { sessao, resposta } => {
+                self.resposta(sessao, resposta, &mut efeitos);
+            }
+            Evento::Recebido { sessao, bytes } => {
+                if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
+                    membro.relatado = membro.relatado.saturating_add(bytes);
+                }
+            }
+            Evento::Sala { sessao, sala } => {
+                if let Some(membro) = self.membros.get_mut(&sessao) {
+                    membro.sala = sala;
+                }
+            }
+            Evento::Fala { pessoa, fala } => {
+                for membro in self.membros.values_mut() {
+                    if membro.pessoa == Some(pessoa) {
+                        membro.fala = fala;
+                    }
+                }
+            }
+            Evento::Assistir {
+                sessao,
+                screen,
+                dono,
+                sim,
+            } => {
+                if sim {
+                    self.telas.insert(screen, dono);
+                }
+                if let Some(membro) = self.membros.get_mut(&sessao) {
+                    if sim {
+                        membro.assiste.insert(screen);
+                    } else {
+                        membro.assiste.remove(&screen);
+                    }
+                }
+            }
+            Evento::TelaComecou { screen, dono } => {
+                self.telas.insert(screen, dono);
+            }
+            Evento::TelaAcabou { screen } => self.tela_acabou(screen),
+            Evento::Respondeu { pedido, resultado } => {
+                self.respondeu(pedido, resultado, agora, &mut efeitos);
+            }
+            Evento::Valer { motivo } => match motivo {
+                None => self.ligar(agora, &mut efeitos),
+                Some(motivo) => self.desligar(motivo, agora, &mut efeitos),
+            },
+            Evento::Tique => {
+                if self.chaveiro.venceu(agora) {
+                    self.trocar_chave(agora, &mut efeitos);
+                }
+            }
+        }
+        self.reconciliar(&mut efeitos);
+        efeitos
+    }
+
+    fn possivel(&mut self, sessao: SessionId, efeitos: &mut Vec<Efeito>) {
+        let ligada = self.ligada;
+        let chave = self.chaveiro.para_o_fio();
+        let Some(membro) = self.membros.get_mut(&sessao) else {
+            return;
+        };
+        if membro.versao < 15 || membro.possivel {
+            return;
+        }
+        membro.possivel = true;
+        if ligada {
+            ligar_membro(sessao, membro, &chave, efeitos);
+        }
+    }
+
+    fn saiu(&mut self, sessao: SessionId, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        let Some(membro) = self.membros.remove(&sessao) else {
+            return;
+        };
+        if let Some(sfu) = membro.sfu {
+            let mids: Vec<String> = membro
+                .publicadas
+                .iter()
+                .map(|p| p.mid.clone())
+                .chain(membro.assinadas.iter().map(|a| a.mid.clone()))
+                .collect();
+            self.limpar(sfu, mids, efeitos);
+        }
+        if membro.tem_chave {
+            // Quem saiu levou a chave: a próxima época não é dele.
+            self.trocar_chave(agora, efeitos);
+        }
+    }
+
+    fn tela_acabou(&mut self, screen: ScreenId) {
+        self.telas.remove(&screen);
+        for membro in self.membros.values_mut() {
+            membro.assiste.remove(&screen);
+        }
+    }
+
+    fn resposta(&mut self, sessao: SessionId, resposta: String, efeitos: &mut Vec<Efeito>) {
+        let pedido = self.pedido();
+        let Some(membro) = self.membros.get_mut(&sessao) else {
+            return;
+        };
+        if membro.ocupacao != Some(Ocupacao::EsperandoResposta) {
+            tracing::debug!(%sessao, "nuvem: NuvemResposta sem NuvemAssinar em aberto");
+            return;
+        }
+        let Some(sfu) = membro.sfu.clone() else {
+            return;
+        };
+        membro.ocupacao = Some(Ocupacao::Chamando(pedido));
+        self.em_voo
+            .insert(pedido, (Some(sessao), Proposito::Renegociar));
+        efeitos.push(Efeito::Chamar {
+            pedido,
+            chamada: Chamada::Renegociar { sfu, resposta },
+        });
+    }
+
+    fn respondeu(
+        &mut self,
+        pedido: u64,
+        resultado: Result<Resposta, ErroDoSfu>,
+        agora: Instant,
+        efeitos: &mut Vec<Efeito>,
+    ) {
+        let Some((sessao, proposito)) = self.em_voo.remove(&pedido) else {
+            return;
+        };
+        let falha = match (&proposito, &resultado) {
+            // Fechar é melhor esforço: a faixa sai da conta mesmo assim.
+            (Proposito::Fechar { .. } | Proposito::Limpar, _) => false,
+            (_, Err(_)) => true,
+            (Proposito::Assinar(_), Ok(Resposta::Assinada(a))) => a.oferta.is_none(),
+            _ => false,
+        };
+        if let Err(erro) = &resultado {
+            tracing::warn!(codigo = erro.codigo(), "nuvem: a API do SFU respondeu erro");
+        }
+        // A conexão saiu, ou a nuvem desligou, enquanto a chamada voava: o que
+        // voltou não é de ninguém. Uma sessão aberta para ninguém não tem faixa
+        // a fechar, e a Cloudflare a esquece sozinha (nunca conectou).
+        let vivo = sessao.and_then(|s| {
+            self.membros
+                .get(&s)
+                .filter(|m| m.ligado && m.ocupacao == Some(Ocupacao::Chamando(pedido)))
+                .map(|_| s)
+        });
+        let Some(sessao) = vivo else {
+            return;
+        };
+        if falha {
+            self.desligar(MotivoDaNuvem::Falha, agora, efeitos);
+            return;
+        }
+        let mut limpar = None;
+        let Some(membro) = self.membros.get_mut(&sessao) else {
+            return;
+        };
+        membro.ocupacao = None;
+        match (proposito, resultado) {
+            (Proposito::Abrir, Ok(Resposta::Aberta { sfu, sdp })) => {
+                if let Some(velha) = membro.sfu.replace(sfu) {
+                    let mids = membro
+                        .publicadas
+                        .drain(..)
+                        .map(|p| p.mid)
+                        .chain(membro.assinadas.drain(..).map(|a| a.mid))
+                        .collect();
+                    limpar = Some((velha, mids));
+                }
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: ServerMessage::NuvemAberta { resposta: sdp },
+                });
+            }
+            (Proposito::Publicar(novas), Ok(Resposta::Publicada { sdp })) => {
+                let remetentes = novas
+                    .iter()
+                    .map(|p| RemetenteDaFaixa {
+                        mid: p.mid.clone(),
+                        remetente: p.remetente,
+                    })
+                    .collect();
+                for nova in novas {
+                    membro.publicadas.retain(|p| p.mid != nova.mid);
+                    membro.publicadas.push(nova);
+                }
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: ServerMessage::NuvemPublicada {
+                        resposta: sdp,
+                        remetentes,
+                    },
+                });
+            }
+            (Proposito::Assinar(itens), Ok(Resposta::Assinada(assinatura))) => {
+                let Some(oferta) = assinatura.oferta else {
+                    return;
+                };
+                let faixas = itens
+                    .iter()
+                    .zip(&assinatura.mids)
+                    .map(|(item, mid)| FaixaAssinada {
+                        mid: mid.clone(),
+                        pessoa: item.pessoa,
+                        tipo: item.tipo,
+                        remetente: item.remetente,
+                    })
+                    .collect();
+                for (item, mid) in itens.into_iter().zip(assinatura.mids) {
+                    membro.assinadas.push(Assinada {
+                        mid,
+                        origem: item.origem,
+                        tipo: item.tipo,
+                    });
+                }
+                membro.ocupacao = Some(Ocupacao::EsperandoResposta);
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: ServerMessage::NuvemAssinar { oferta, faixas },
+                });
+            }
+            (Proposito::Fechar { mids }, _) => {
+                membro.assinadas.retain(|a| !mids.contains(&a.mid));
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: ServerMessage::NuvemFechou { mids },
+                });
+            }
+            _ => {}
+        }
+        if let Some((sfu, mids)) = limpar {
+            self.limpar(sfu, mids, efeitos);
+        }
+    }
+
+    fn ligar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        if self.ligada
+            || self
+                .falhou_em
+                .is_some_and(|quando| agora.saturating_duration_since(quando) < ESPERA_DEPOIS_DA_FALHA)
+        {
+            return;
+        }
+        self.ligada = true;
+        let chave = self.chaveiro.para_o_fio();
+        for (&sessao, membro) in &mut self.membros {
+            if membro.possivel {
+                ligar_membro(sessao, membro, &chave, efeitos);
+            }
+        }
+    }
+
+    fn desligar(&mut self, motivo: MotivoDaNuvem, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        if motivo == MotivoDaNuvem::Falha {
+            self.falhou_em = Some(agora);
+        }
+        if !self.ligada {
+            return;
+        }
+        self.ligada = false;
+        let mut limpar = Vec::new();
+        for (&sessao, membro) in &mut self.membros {
+            if !membro.ligado {
+                continue;
+            }
+            membro.ligado = false;
+            membro.ocupacao = None;
+            membro.abrir_pendente = None;
+            membro.publicar_pendente = None;
+            if let Some(sfu) = membro.sfu.take() {
+                let mids: Vec<String> = membro
+                    .publicadas
+                    .drain(..)
+                    .map(|p| p.mid)
+                    .chain(membro.assinadas.drain(..).map(|a| a.mid))
+                    .collect();
+                limpar.push((sfu, mids));
+            }
+            efeitos.push(Efeito::Mandar {
+                sessao,
+                mensagem: ServerMessage::NuvemDesligada { motivo },
+            });
+        }
+        self.em_voo.retain(|_, (_, p)| matches!(p, Proposito::Limpar));
+        // Com a API fora, fechar só falharia de novo. Na cota e no desligar,
+        // fechar é o que para de gastar.
+        if motivo != MotivoDaNuvem::Falha {
+            for (sfu, mids) in limpar {
+                self.limpar(sfu, mids, efeitos);
+            }
+        }
+    }
+
+    fn trocar_chave(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        if self.chaveiro.trocar(agora).is_err() {
+            tracing::error!("nuvem: sem acaso para a chave nova; a nuvem desliga");
+            self.desligar(MotivoDaNuvem::Falha, agora, efeitos);
+            return;
+        }
+        let chave = self.chaveiro.para_o_fio();
+        for (&sessao, membro) in &self.membros {
+            if membro.tem_chave {
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: chave.clone(),
+                });
+            }
+        }
+    }
+
+    /// Fecha o que sobrou de uma sessão do SFU que não é mais de ninguém.
+    fn limpar(&mut self, sfu: IdDeSessao, mids: Vec<String>, efeitos: &mut Vec<Efeito>) {
+        for lote in mids.chunks(MAX_FAIXAS_POR_MENSAGEM) {
+            let pedido = self.pedido();
+            self.em_voo.insert(pedido, (None, Proposito::Limpar));
+            efeitos.push(Efeito::Chamar {
+                pedido,
+                chamada: Chamada::Fechar {
+                    sfu: sfu.clone(),
+                    mids: lote.to_vec(),
+                },
+            });
+        }
+    }
+
+    fn pedido(&mut self) -> u64 {
+        let pedido = self.proximo_pedido;
+        self.proximo_pedido = self.proximo_pedido.wrapping_add(1);
+        pedido
+    }
+
+    /// O que `sessao` deveria assinar agora: a voz de quem está na mesma sala
+    /// e pode falar, e as faixas de tela de quem ela pediu para assistir.
+    fn desejadas(&self, sessao: SessionId) -> Vec<AAssinar> {
+        let Some(eu) = self.membros.get(&sessao).filter(|m| m.ativo()) else {
+            return Vec::new();
+        };
+        let donos: BTreeSet<PersonId> = eu
+            .assiste
+            .iter()
+            .filter_map(|screen| self.telas.get(screen).copied())
+            .collect();
+        let mut desejadas = Vec::new();
+        for (&outra, membro) in &self.membros {
+            if outra == sessao || !membro.ativo() || membro.pessoa == eu.pessoa {
+                continue;
+            }
+            let (Some(sfu), Some(pessoa)) = (membro.sfu.as_ref(), membro.pessoa) else {
+                continue;
+            };
+            for faixa in &membro.publicadas {
+                let quer = match faixa.tipo {
+                    TipoDeFaixa::Voz => membro.fala && eu.sala.is_some() && eu.sala == membro.sala,
+                    TipoDeFaixa::Tela | TipoDeFaixa::Camera | TipoDeFaixa::SomDaTela => {
+                        donos.contains(&pessoa)
+                    }
+                };
+                if quer {
+                    desejadas.push(AAssinar {
+                        origem: (outra, faixa.nome.clone()),
+                        sfu_de_quem_publica: sfu.clone(),
+                        pessoa,
+                        tipo: faixa.tipo,
+                        remetente: faixa.remetente,
+                    });
+                }
+            }
+        }
+        desejadas
+    }
+
+    /// Para cada membro sem nada em aberto, a próxima coisa: abrir, publicar,
+    /// fechar o que sobra, assinar o que falta.
+    fn reconciliar(&mut self, efeitos: &mut Vec<Efeito>) {
+        if !self.ligada {
+            return;
+        }
+        let sessoes: Vec<SessionId> = self.membros.keys().copied().collect();
+        for sessao in sessoes {
+            let desejadas = self.desejadas(sessao);
+            let pedido = self.proximo_pedido;
+            let Some(membro) = self.membros.get_mut(&sessao) else {
+                continue;
+            };
+            if !membro.ligado || membro.ocupacao.is_some() {
+                continue;
+            }
+            let Some((chamada, proposito)) = proxima(membro, desejadas, &mut self.chaveiro) else {
+                continue;
+            };
+            membro.ocupacao = Some(Ocupacao::Chamando(pedido));
+            self.proximo_pedido = self.proximo_pedido.wrapping_add(1);
+            self.em_voo.insert(pedido, (Some(sessao), proposito));
+            efeitos.push(Efeito::Chamar { pedido, chamada });
+        }
+    }
+}
+
+/// A próxima chamada de um membro sem nada em aberto, se houver.
+fn proxima(
+    membro: &mut Membro,
+    desejadas: Vec<AAssinar>,
+    chaveiro: &mut Chaveiro,
+) -> Option<(Chamada, Proposito)> {
+    if let Some(oferta) = membro.abrir_pendente.take() {
+        return Some((Chamada::Abrir { oferta }, Proposito::Abrir));
+    }
+    let sfu = membro.sfu.clone()?;
+    if let Some((oferta, faixas)) = membro.publicar_pendente.take() {
+        let mut novas = Vec::with_capacity(faixas.len());
+        for faixa in faixas {
+            let Some(remetente) = chaveiro.remetente() else {
+                tracing::error!("nuvem: os remetentes acabaram");
+                return None;
+            };
+            novas.push(Publicada {
+                mid: faixa.mid,
+                nome: nome_de_faixa(),
+                tipo: faixa.tipo,
+                remetente,
+            });
+        }
+        let pares = novas
+            .iter()
+            .map(|p| (p.mid.clone(), p.nome.clone()))
+            .collect();
+        return Some((
+            Chamada::Publicar {
+                sfu,
+                oferta,
+                faixas: pares,
+            },
+            Proposito::Publicar(novas),
+        ));
+    }
+    let sobram: Vec<String> = membro
+        .assinadas
+        .iter()
+        .filter(|a| !desejadas.iter().any(|d| d.origem == a.origem))
+        .map(|a| a.mid.clone())
+        .take(MAX_FAIXAS_POR_MENSAGEM)
+        .collect();
+    if !sobram.is_empty() {
+        return Some((
+            Chamada::Fechar {
+                sfu,
+                mids: sobram.clone(),
+            },
+            Proposito::Fechar { mids: sobram },
+        ));
+    }
+    let faltam: Vec<AAssinar> = desejadas
+        .into_iter()
+        .filter(|d| !membro.assinadas.iter().any(|a| a.origem == d.origem))
+        .take(MAX_FAIXAS_POR_MENSAGEM)
+        .collect();
+    if faltam.is_empty() {
+        return None;
+    }
+    let de = faltam
+        .iter()
+        .map(|d| (d.sfu_de_quem_publica.clone(), d.origem.1.clone()))
+        .collect();
+    Some((Chamada::Assinar { sfu, de }, Proposito::Assinar(faltam)))
+}
+
+fn ligar_membro(
+    sessao: SessionId,
+    membro: &mut Membro,
+    chave: &ServerMessage,
+    efeitos: &mut Vec<Efeito>,
+) {
+    if membro.ligado {
+        return;
+    }
+    membro.tem_chave = true;
+    membro.ligado = true;
+    efeitos.push(Efeito::Mandar {
+        sessao,
+        mensagem: chave.clone(),
+    });
+    efeitos.push(Efeito::Mandar {
+        sessao,
+        mensagem: ServerMessage::NuvemLigada,
+    });
+}
+
+#[cfg(test)]
+#[path = "conducao_testes.rs"]
+mod testes;

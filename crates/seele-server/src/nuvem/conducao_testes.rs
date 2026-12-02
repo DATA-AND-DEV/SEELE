@@ -1,0 +1,648 @@
+//! Os testes da condução: uma banca faz o papel do SFU (responde cada
+//! chamada como a Cloudflare responderia) e, quando pedido, dos membros
+//! (responde cada `NuvemAssinar`).
+
+use std::collections::VecDeque;
+
+use super::*;
+
+const SALA: VoiceRoomId = VoiceRoomId(1);
+const OUTRA_SALA: VoiceRoomId = VoiceRoomId(2);
+
+struct Banca {
+    conducao: Conducao,
+    agora: Instant,
+    /// O que cada conexão recebeu, em ordem.
+    caixas: BTreeMap<SessionId, Vec<ServerMessage>>,
+    /// As chamadas que a banca respondeu, em ordem.
+    chamadas: Vec<Chamada>,
+    /// Chamadas ainda sem resposta (quando a banca não responde sozinha).
+    em_aberto: VecDeque<(u64, Chamada)>,
+    /// A banca responde as chamadas sozinha.
+    sfu_responde: bool,
+    /// Os membros respondem `NuvemAssinar` sozinhos.
+    membros_respondem: bool,
+    /// O próximo `mid` que o SFU dá numa assinatura.
+    proximo_mid: u32,
+    /// O erro que a próxima assinatura recebe.
+    erro_na_assinatura: Option<ErroDoSfu>,
+}
+
+impl Banca {
+    fn nova() -> Self {
+        let agora = Instant::now();
+        let mut banca = Self {
+            conducao: Conducao::nova(Chaveiro::novo(agora).unwrap()),
+            agora,
+            caixas: BTreeMap::new(),
+            chamadas: Vec::new(),
+            em_aberto: VecDeque::new(),
+            sfu_responde: true,
+            membros_respondem: true,
+            proximo_mid: 100,
+            erro_na_assinatura: None,
+        };
+        banca.tratar(Evento::Valer { motivo: None });
+        banca
+    }
+
+    fn tratar(&mut self, evento: Evento) {
+        let mut fila = VecDeque::from([evento]);
+        while let Some(evento) = fila.pop_front() {
+            for efeito in self.conducao.tratar(evento, self.agora) {
+                match efeito {
+                    Efeito::Mandar { sessao, mensagem } => {
+                        if self.membros_respondem
+                            && matches!(mensagem, ServerMessage::NuvemAssinar { .. })
+                        {
+                            fila.push_back(Evento::Resposta {
+                                sessao,
+                                resposta: format!("resposta de {sessao}"),
+                            });
+                        }
+                        self.caixas.entry(sessao).or_default().push(mensagem);
+                    }
+                    Efeito::Chamar { pedido, chamada } => {
+                        if self.sfu_responde {
+                            let resultado = self.responder(&chamada);
+                            self.chamadas.push(chamada);
+                            fila.push_back(Evento::Respondeu { pedido, resultado });
+                        } else {
+                            self.em_aberto.push_back((pedido, chamada));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Responde a mais antiga chamada em aberto.
+    fn responder_uma(&mut self) {
+        let (pedido, chamada) = self.em_aberto.pop_front().expect("uma chamada em aberto");
+        let resultado = self.responder(&chamada);
+        self.chamadas.push(chamada);
+        self.tratar(Evento::Respondeu { pedido, resultado });
+    }
+
+    fn responder(&mut self, chamada: &Chamada) -> Result<Resposta, ErroDoSfu> {
+        Ok(match chamada {
+            Chamada::Abrir { oferta } => Resposta::Aberta {
+                sfu: IdDeSessao::novo(format!("sfu-{}", oferta.replace(' ', "-"))).unwrap(),
+                sdp: format!("resposta a {oferta}"),
+            },
+            Chamada::Publicar { oferta, .. } => Resposta::Publicada {
+                sdp: format!("resposta a {oferta}"),
+            },
+            Chamada::Assinar { de, .. } => {
+                if let Some(erro) = self.erro_na_assinatura.take() {
+                    return Err(erro);
+                }
+                let mids = de
+                    .iter()
+                    .map(|_| {
+                        self.proximo_mid += 1;
+                        self.proximo_mid.to_string()
+                    })
+                    .collect();
+                Resposta::Assinada(Assinatura {
+                    oferta: Some("oferta do sfu".into()),
+                    mids,
+                })
+            }
+            Chamada::Renegociar { .. } | Chamada::Fechar { .. } => Resposta::Feito,
+        })
+    }
+
+    fn caixa(&self, sessao: u64) -> &[ServerMessage] {
+        self.caixas
+            .get(&SessionId(sessao))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn esvaziar(&mut self) {
+        self.caixas.clear();
+        self.chamadas.clear();
+    }
+
+    /// Uma conexão 15 que entra, diz que pode e abre a sessão no SFU.
+    fn membro(&mut self, sessao: u64, pessoa: u64) {
+        self.entrar(sessao, pessoa, 15);
+        self.tratar(Evento::Possivel {
+            sessao: SessionId(sessao),
+        });
+        self.tratar(Evento::Abrir {
+            sessao: SessionId(sessao),
+            oferta: format!("oferta {sessao}"),
+        });
+    }
+
+    fn entrar(&mut self, sessao: u64, pessoa: u64, versao: u8) {
+        self.tratar(Evento::Entrou {
+            sessao: SessionId(sessao),
+            pessoa: PersonId(pessoa),
+            versao,
+            fala: true,
+        });
+    }
+
+    fn publicar(&mut self, sessao: u64, faixas: &[(&str, TipoDeFaixa)]) {
+        self.tratar(Evento::Publicar {
+            sessao: SessionId(sessao),
+            oferta: format!("publicar {sessao}"),
+            faixas: faixas
+                .iter()
+                .map(|(mid, tipo)| FaixaPublicada {
+                    mid: (*mid).to_owned(),
+                    tipo: *tipo,
+                })
+                .collect(),
+        });
+    }
+
+    fn sala(&mut self, sessao: u64, sala: Option<VoiceRoomId>) {
+        self.tratar(Evento::Sala {
+            sessao: SessionId(sessao),
+            sala,
+        });
+    }
+
+    /// Um membro com a voz publicada, na sala.
+    fn falante(&mut self, sessao: u64, pessoa: u64) {
+        self.membro(sessao, pessoa);
+        self.publicar(sessao, &[("0", TipoDeFaixa::Voz)]);
+        self.sala(sessao, Some(SALA));
+    }
+
+    /// As `FaixaAssinada` que a conexão recebeu, de todas as `NuvemAssinar`.
+    fn assinadas(&self, sessao: u64) -> Vec<FaixaAssinada> {
+        self.caixa(sessao)
+            .iter()
+            .filter_map(|m| match m {
+                ServerMessage::NuvemAssinar { faixas, .. } => Some(faixas.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    fn fechadas(&self, sessao: u64) -> Vec<String> {
+        self.caixa(sessao)
+            .iter()
+            .filter_map(|m| match m {
+                ServerMessage::NuvemFechou { mids } => Some(mids.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    fn remetentes(&self, sessao: u64) -> Vec<u32> {
+        self.caixa(sessao)
+            .iter()
+            .filter_map(|m| match m {
+                ServerMessage::NuvemPublicada { remetentes, .. } => Some(remetentes.clone()),
+                _ => None,
+            })
+            .flatten()
+            .map(|r| r.remetente)
+            .collect()
+    }
+}
+
+fn epoca_de(mensagem: &ServerMessage) -> Option<u32> {
+    match mensagem {
+        ServerMessage::ChaveDoGrupo { epoca, .. } => Some(*epoca),
+        _ => None,
+    }
+}
+
+#[test]
+fn quem_pode_recebe_a_chave_e_depois_a_nuvem_ligada() {
+    let mut banca = Banca::nova();
+    banca.entrar(1, 10, 15);
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(1),
+    });
+    let caixa = banca.caixa(1);
+    assert_eq!(caixa.len(), 2, "{caixa:?}");
+    assert_eq!(epoca_de(&caixa[0]), Some(0));
+    assert_eq!(caixa[1], ServerMessage::NuvemLigada);
+}
+
+#[test]
+fn um_par_14_nunca_recebe_nada_da_nuvem() {
+    let mut banca = Banca::nova();
+    banca.entrar(1, 10, 14);
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(1),
+    });
+    banca.falante(2, 20);
+    banca.sala(1, Some(SALA));
+    assert!(banca.caixa(1).is_empty(), "{:?}", banca.caixa(1));
+}
+
+#[test]
+fn com_a_nuvem_desligada_ninguem_e_ligado_ate_ela_valer() {
+    let mut banca = Banca::nova();
+    banca.tratar(Evento::Valer {
+        motivo: Some(MotivoDaNuvem::Cota),
+    });
+    banca.entrar(1, 10, 15);
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(1),
+    });
+    assert!(banca.caixa(1).is_empty());
+    banca.tratar(Evento::Valer { motivo: None });
+    assert_eq!(banca.caixa(1).last(), Some(&ServerMessage::NuvemLigada));
+}
+
+#[test]
+fn abrir_leva_a_oferta_a_api_e_devolve_a_resposta() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    assert_eq!(
+        banca.chamadas,
+        vec![Chamada::Abrir {
+            oferta: "oferta 1".into()
+        }]
+    );
+    assert_eq!(
+        banca.caixa(1).last(),
+        Some(&ServerMessage::NuvemAberta {
+            resposta: "resposta a oferta 1".into()
+        })
+    );
+}
+
+#[test]
+fn publicar_da_nomes_aleatorios_e_remetentes_que_nunca_se_repetem() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.membro(2, 20);
+    banca.publicar(1, &[("0", TipoDeFaixa::Voz), ("1", TipoDeFaixa::Tela)]);
+    banca.publicar(2, &[("0", TipoDeFaixa::Voz)]);
+    let nomes: Vec<String> = banca
+        .chamadas
+        .iter()
+        .filter_map(|c| match c {
+            Chamada::Publicar { faixas, .. } => Some(faixas.clone()),
+            _ => None,
+        })
+        .flatten()
+        .map(|(_, nome)| nome)
+        .collect();
+    assert_eq!(nomes.len(), 3);
+    for nome in &nomes {
+        assert_eq!(nome.len(), 32, "o nome é o aleatório da API: {nome}");
+    }
+    let mut remetentes = banca.remetentes(1);
+    remetentes.extend(banca.remetentes(2));
+    let unicos: BTreeSet<u32> = remetentes.iter().copied().collect();
+    assert_eq!(unicos.len(), 3, "{remetentes:?}");
+}
+
+#[test]
+fn quem_esta_na_mesma_sala_assina_a_voz_do_outro() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    let de_1 = banca.assinadas(1);
+    let de_2 = banca.assinadas(2);
+    assert_eq!(de_1.len(), 1, "{de_1:?}");
+    assert_eq!(de_1[0].pessoa, PersonId(20));
+    assert_eq!(de_1[0].tipo, TipoDeFaixa::Voz);
+    assert_eq!(de_1[0].remetente, banca.remetentes(2)[0]);
+    assert_eq!(de_2.len(), 1);
+    assert_eq!(de_2[0].pessoa, PersonId(10));
+    // A resposta de cada membro foi levada à API.
+    assert_eq!(
+        banca
+            .chamadas
+            .iter()
+            .filter(|c| matches!(c, Chamada::Renegociar { .. }))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn salas_diferentes_nao_se_ouvem_e_mudar_de_sala_fecha_e_assina() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.membro(3, 30);
+    banca.publicar(3, &[("0", TipoDeFaixa::Voz)]);
+    banca.sala(3, Some(OUTRA_SALA));
+    assert!(banca.assinadas(3).is_empty());
+
+    banca.esvaziar();
+    banca.sala(2, Some(OUTRA_SALA));
+    // 1 perde a voz de 2; 2 perde a de 1 e ganha a de 3; 3 ganha a de 2.
+    assert_eq!(banca.fechadas(1).len(), 1);
+    assert_eq!(banca.fechadas(2).len(), 1);
+    assert_eq!(banca.assinadas(2)[0].pessoa, PersonId(30));
+    assert_eq!(banca.assinadas(3)[0].pessoa, PersonId(20));
+}
+
+#[test]
+fn quem_perde_a_permissao_de_falar_sai_dos_ouvidos_e_volta_quando_ganha() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.esvaziar();
+    banca.tratar(Evento::Fala {
+        pessoa: PersonId(20),
+        fala: false,
+    });
+    assert_eq!(banca.fechadas(1).len(), 1);
+    assert!(banca.fechadas(2).is_empty(), "2 continua ouvindo 1");
+    banca.esvaziar();
+    banca.tratar(Evento::Fala {
+        pessoa: PersonId(20),
+        fala: true,
+    });
+    assert_eq!(banca.assinadas(1)[0].pessoa, PersonId(20));
+}
+
+#[test]
+fn assistir_assina_as_faixas_da_tela_e_o_fim_da_tela_fecha() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.membro(2, 20);
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(7),
+        dono: PersonId(10),
+    });
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela), ("2", TipoDeFaixa::SomDaTela)]);
+    assert!(banca.assinadas(2).is_empty(), "assistir é pedido");
+    assert!(banca.conducao.assiste_pela_nuvem(SessionId(2), PersonId(10)));
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(7),
+        dono: PersonId(10),
+        sim: true,
+    });
+    let tipos: BTreeSet<_> = banca
+        .assinadas(2)
+        .iter()
+        .map(|f| format!("{:?}", f.tipo))
+        .collect();
+    assert_eq!(tipos, BTreeSet::from(["SomDaTela".into(), "Tela".into()]));
+    banca.esvaziar();
+    banca.tratar(Evento::TelaAcabou {
+        screen: ScreenId(7),
+    });
+    assert_eq!(banca.fechadas(2).len(), 2);
+}
+
+#[test]
+fn quem_nao_esta_na_nuvem_assiste_pelo_caminho_de_hoje() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.entrar(2, 20, 14);
+    assert!(!banca.conducao.assiste_pela_nuvem(SessionId(2), PersonId(10)));
+    assert!(!banca.conducao.assiste_pela_nuvem(SessionId(1), PersonId(20)));
+}
+
+#[test]
+fn uma_assinatura_de_cada_vez_e_o_resto_sai_junto_na_seguinte() {
+    let mut banca = Banca::nova();
+    banca.membros_respondem = false;
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.falante(3, 30);
+    banca.falante(4, 40);
+    // 1 recebeu a voz de 2 e espera; 3 e 4 publicaram depois.
+    let mensagens = |banca: &Banca| {
+        banca
+            .caixa(1)
+            .iter()
+            .filter(|m| matches!(m, ServerMessage::NuvemAssinar { .. }))
+            .count()
+    };
+    assert_eq!(mensagens(&banca), 1);
+    banca.tratar(Evento::Resposta {
+        sessao: SessionId(1),
+        resposta: "r".into(),
+    });
+    assert_eq!(mensagens(&banca), 2);
+    let ultima = banca.caixa(1).iter().rev().find_map(|m| match m {
+        ServerMessage::NuvemAssinar { faixas, .. } => Some(faixas.len()),
+        _ => None,
+    });
+    assert_eq!(ultima, Some(2), "a voz de 3 e a de 4 numa assinatura só");
+}
+
+#[test]
+fn um_publicar_que_cruza_com_um_assinar_e_descartado() {
+    let mut banca = Banca::nova();
+    banca.membros_respondem = false;
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.esvaziar();
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    assert!(
+        !banca
+            .chamadas
+            .iter()
+            .any(|c| matches!(c, Chamada::Publicar { .. })),
+        "{:?}",
+        banca.chamadas
+    );
+    // Depois da resposta, o membro manda de novo e passa.
+    banca.tratar(Evento::Resposta {
+        sessao: SessionId(1),
+        resposta: "r".into(),
+    });
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    assert!(banca
+        .chamadas
+        .iter()
+        .any(|c| matches!(c, Chamada::Publicar { .. })));
+}
+
+#[test]
+fn um_publicar_no_meio_de_uma_chamada_espera_a_vez() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.sfu_responde = false;
+    banca.publicar(1, &[("0", TipoDeFaixa::Voz)]);
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    assert_eq!(banca.em_aberto.len(), 1, "uma chamada por vez");
+    banca.responder_uma();
+    assert_eq!(banca.em_aberto.len(), 1, "a segunda saiu depois da primeira");
+    banca.responder_uma();
+    assert_eq!(banca.remetentes(1).len(), 2);
+}
+
+#[test]
+fn quem_sai_troca_a_epoca_para_quem_fica_e_e_fechado_de_todos() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.falante(3, 30);
+    banca.esvaziar();
+    banca.tratar(Evento::Saiu {
+        sessao: SessionId(3),
+    });
+    for quem in [1, 2] {
+        let epocas: Vec<u32> = banca.caixa(quem).iter().filter_map(epoca_de).collect();
+        assert_eq!(epocas, vec![1], "a época nova para {quem}");
+        assert_eq!(banca.fechadas(quem).len(), 1, "a voz de 3 sai de {quem}");
+    }
+    assert!(banca.caixa(3).is_empty(), "quem saiu não recebe a chave nova");
+    // E o que 3 publicava e assinava é fechado na sessão dele.
+    assert!(banca.chamadas.iter().any(|c| matches!(
+        c,
+        Chamada::Fechar { sfu, mids } if sfu.como_texto() == "sfu-oferta-3" && mids.len() == 3
+    )));
+}
+
+#[test]
+fn quem_nunca_teve_a_chave_sai_sem_trocar_a_epoca() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.entrar(2, 20, 14);
+    banca.esvaziar();
+    banca.tratar(Evento::Saiu {
+        sessao: SessionId(2),
+    });
+    assert!(banca.caixa(1).iter().all(|m| epoca_de(m).is_none()));
+    assert_eq!(banca.conducao.epoca(), 0);
+}
+
+#[test]
+fn a_epoca_troca_de_hora_em_hora() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.esvaziar();
+    banca.agora += Duration::from_secs(59 * 60);
+    banca.tratar(Evento::Tique);
+    assert!(banca.caixa(1).is_empty());
+    banca.agora += Duration::from_secs(60);
+    banca.tratar(Evento::Tique);
+    assert_eq!(
+        banca.caixa(1).iter().filter_map(epoca_de).collect::<Vec<_>>(),
+        vec![1]
+    );
+}
+
+#[test]
+fn a_api_falhando_desliga_todos_e_religa_so_depois_da_espera() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.membro(2, 20);
+    banca.erro_na_assinatura = Some(ErroDoSfu::ForaDoAr(503));
+    banca.sala(2, Some(SALA));
+    for quem in [1, 2] {
+        assert_eq!(
+            banca.caixa(quem).last(),
+            Some(&ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Falha
+            })
+        );
+    }
+    assert!(!banca.conducao.ligada());
+    banca.esvaziar();
+    banca.agora += Duration::from_secs(60);
+    banca.tratar(Evento::Valer { motivo: None });
+    assert!(banca.caixa(1).is_empty(), "ainda na espera");
+    banca.agora += ESPERA_DEPOIS_DA_FALHA;
+    banca.tratar(Evento::Valer { motivo: None });
+    assert_eq!(banca.caixa(1).last(), Some(&ServerMessage::NuvemLigada));
+}
+
+#[test]
+fn a_cota_desliga_todos_e_fecha_o_que_estava_aberto() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.esvaziar();
+    banca.tratar(Evento::Valer {
+        motivo: Some(MotivoDaNuvem::Cota),
+    });
+    for quem in [1, 2] {
+        assert_eq!(
+            banca.caixa(quem),
+            &[ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Cota
+            }]
+        );
+    }
+    let fechadas = banca
+        .chamadas
+        .iter()
+        .filter(|c| matches!(c, Chamada::Fechar { .. }))
+        .count();
+    assert_eq!(fechadas, 2, "as duas sessões fechadas: {:?}", banca.chamadas);
+    // Desligada, a conta não pede nada.
+    banca.esvaziar();
+    banca.sala(1, Some(OUTRA_SALA));
+    assert!(banca.chamadas.is_empty());
+}
+
+#[test]
+fn o_uso_estimado_conta_as_faixas_assinadas_e_o_relatado_zera() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.tratar(Evento::Recebido {
+        sessao: SessionId(1),
+        bytes: 1_000,
+    });
+    banca.tratar(Evento::Recebido {
+        sessao: SessionId(2),
+        bytes: 500,
+    });
+    let (estimado, relatado) = banca.conducao.tomar_uso(Duration::from_secs(30));
+    assert_eq!(estimado, 2 * bytes_por_segundo(TipoDeFaixa::Voz) * 30);
+    assert_eq!(relatado, 1_500);
+    assert_eq!(banca.conducao.tomar_uso(Duration::ZERO), (0, 0));
+}
+
+#[test]
+fn abrir_de_novo_troca_a_sessao_e_refaz_as_assinaturas() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.esvaziar();
+    banca.tratar(Evento::Abrir {
+        sessao: SessionId(2),
+        oferta: "outra oferta".into(),
+    });
+    // A sessão velha de 2 é limpa; 1 perde a voz de 2 (que não existe mais).
+    assert!(banca.chamadas.iter().any(|c| matches!(
+        c,
+        Chamada::Fechar { sfu, .. } if sfu.como_texto() == "sfu-oferta-2"
+    )));
+    assert_eq!(banca.fechadas(1).len(), 1);
+    // 2 publica de novo na sessão nova, e 1 volta a ouvir, com remetente novo.
+    let velho = banca.assinadas(1);
+    assert!(velho.is_empty());
+    banca.publicar(2, &[("0", TipoDeFaixa::Voz)]);
+    let novo = banca.assinadas(1);
+    assert_eq!(novo.len(), 1);
+    // E 2 assina a voz de 1 na sessão nova.
+    assert_eq!(banca.assinadas(2)[0].pessoa, PersonId(10));
+}
+
+#[test]
+fn a_resposta_de_quem_ja_saiu_e_esquecida() {
+    let mut banca = Banca::nova();
+    banca.entrar(1, 10, 15);
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(1),
+    });
+    banca.sfu_responde = false;
+    banca.tratar(Evento::Abrir {
+        sessao: SessionId(1),
+        oferta: "o".into(),
+    });
+    banca.tratar(Evento::Saiu {
+        sessao: SessionId(1),
+    });
+    banca.sfu_responde = true;
+    banca.responder_uma();
+    assert!(banca.caixa(1).iter().all(|m| !matches!(m, ServerMessage::NuvemAberta { .. })));
+    assert!(banca.em_aberto.is_empty(), "nada mais a chamar");
+}
