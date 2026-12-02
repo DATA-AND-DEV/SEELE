@@ -112,6 +112,10 @@ const RULES: &[(&str, &[&str])] = &[
     // página. Folha: não conhece o protocolo nem a sessão; quem a usa (o app,
     // a página) é quem fala com o serviço de contas.
     ("seele-conta", &[]),
+    // O serviço de contas (desenho da conta, C1): roda na VPS, atrás do proxy
+    // TLS. Folha: guarda blocos cifrados e confere assinaturas Ed25519, sem
+    // conhecer o protocolo do SEELE.
+    ("seele-contas", &[]),
     // A volta de um MOD da janela: o QuickJS do cliente, sem thread e sem E/S.
     // Folha: não conhece o protocolo nem o manifesto, e as capacidades de uma
     // API entram como lista. O desktop e o celular a embrulham, cada um com a
