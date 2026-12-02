@@ -402,6 +402,8 @@ pub struct Conducao {
     /// A abertura da geração atual da tela de cada pessoa que transmite pela
     /// nuvem: vai a quem assina a faixa da tela dela.
     aberturas: BTreeMap<PersonId, [u8; SCREEN_HEADER_LEN]>,
+    /// De quanto em quanto tempo a API é testada.
+    intervalo_do_teste: Duration,
     /// Quando a API foi testada pela última vez (ou a nuvem ligou).
     ultimo_teste: Option<Instant>,
     /// Um teste da API em voo.
@@ -425,9 +427,17 @@ impl Conducao {
             sondando: BTreeSet::new(),
             sem_pacotes: BTreeSet::new(),
             aberturas: BTreeMap::new(),
+            intervalo_do_teste: INTERVALO_DO_TESTE,
             ultimo_teste: None,
             testando: false,
         }
+    }
+
+    /// A mesma condução, testando a API a cada `intervalo` (os testes).
+    #[must_use]
+    pub fn com_teste_a_cada(mut self, intervalo: Duration) -> Self {
+        self.intervalo_do_teste = intervalo;
+        self
     }
 
     /// Se a nuvem está ligada.
@@ -948,7 +958,9 @@ impl Conducao {
         let alguem = self.membros.values().any(Membro::ativo);
         let vencido = self
             .ultimo_teste
-            .is_none_or(|quando| agora.saturating_duration_since(quando) >= INTERVALO_DO_TESTE);
+            .is_none_or(|quando| {
+                agora.saturating_duration_since(quando) >= self.intervalo_do_teste
+            });
         if !self.ligada || !alguem || self.testando || !vencido {
             return;
         }

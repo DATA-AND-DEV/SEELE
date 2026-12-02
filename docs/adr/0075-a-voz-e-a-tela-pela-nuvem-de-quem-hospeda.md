@@ -56,7 +56,15 @@ sozinha:
 - `nuvem` (o ator) — uma tarefa por servidor, como a sala de voz (sem
   `Mutex`): executa os efeitos com o `ClienteDoSfu`, uma chamada por vez **por
   sessão do SFU** (a Cloudflare recusa uma renegociação no meio de outra), e
-  conta o uso no arquivo da nuvem.
+  conta o uso no arquivo da nuvem, que relê a cada 30 s (o teto e a
+  credencial podem mudar com o servidor de pé). A API é testada a cada 30 s
+  com a nuvem ligada: uma Cloudflare que some sem nenhuma chamada em curso
+  também desliga a nuvem.
+- **Silenciar por cargo** fecha as assinaturas da voz da pessoa em todos (a
+  faixa dela continua publicada, sem ninguém assinando), e devolve quando ela
+  volta a poder falar; **tirar do canal** é a mesma conta (a sala mudou);
+  **expulsar** acaba a conexão: as faixas dela são fechadas na sessão dela e
+  nas de quem a assinava, e a época troca.
 
 ### O contrato com os membros (o fio 15)
 
@@ -92,6 +100,19 @@ dela é ignorado sem derrubar a sessão (registrado).
    `NuvemResposta { resposta }` (levada a `renegotiate`). **Uma de cada vez
    por membro:** o que mais houver para assinar espera a resposta e sai junto
    na assinatura seguinte.
+   **A colisão:** um `NuvemPublicar` que chega enquanto o servidor espera a
+   `NuvemResposta` é descartado (a Cloudflare não desfaz a oferta dela: 406).
+   O membro é o «par educado» da negociação perfeita: ao receber
+   `NuvemAssinar` com uma oferta própria sem resposta, desfaz a dele (no
+   `str0m`, o `accept_offer` invalida a `SdpPendingOffer`, e o `merge` a
+   reaproveita; no navegador, o `setRemoteDescription` faz o rollback),
+   responde, e manda o `NuvemPublicar` de novo. Um `NuvemPublicar` que chega
+   com outra chamada em voo espera a vez.
+   **Só o que já tem pacotes:** a Cloudflare prende a sessão inteira de quem
+   assina uma faixa ainda sem pacotes (achados 3 e 4 da prova). Antes de
+   assinar para um membro, o servidor **sonda** a faixa numa sessão
+   descartável do SFU e repete a cada segundo até ela passar; quem pede para
+   assistir cedo demais não perde a voz.
 5. **Fechar.** `NuvemFechou { mids }` diz a um membro que faixas da sessão
    dele foram fechadas: quem ele ouvia saiu da sala, foi silenciado ou saiu do
    servidor; quem ele assistia parou de transmitir; ou ele mesmo foi silenciado
@@ -129,6 +150,16 @@ coordenador, 02/12/2026).
 - `WatchScreen` de um membro pela nuvem, de uma transmissão de alguém pela
   nuvem, **não abre o cano de quem hospeda** (e fecha o que a sala tivesse
   aberto sozinha): vira assinatura. Nos outros casos, o caminho de hoje.
+- **A abertura da tela** (os onze bytes do `ScreenHeader`) vai sem mensagem
+  nova: quem transmite pela nuvem manda `ClientMessage::TelaPorMidia {
+  abertura }` a cada geração, **sem precisar de `MidiaLigada`** (a página não
+  tem mídia com quem hospeda), e o servidor não abre a entrada RTP; a quem
+  assiste pela nuvem ele manda `ServerMessage::TelaPorMidia { faixa: 0,
+  abertura }` logo depois do `NuvemAssinar` que traz a faixa `Tela` ou
+  `Camera` daquela pessoa, e de novo a cada geração. Nunca
+  `FimDaTelaPorMidia` nem quadros pelo cano: o fim é o `NuvemFechou` e o
+  `ScreenShareStopped` de hoje. O cliente liga a abertura à faixa da mesma
+  pessoa (`FaixaAssinada::pessoa`).
 - **O pedido de quadro-chave continua pelo controle** (`RequestKeyFrame` →
   `KeyFrameRequested`, ADR 0067 §4), e não pelo PLI, que a Cloudflare filtra
   (só 24% chegaram na prova).
@@ -145,7 +176,8 @@ linha `derrubar-nuvem` na entrada padrão derruba o SFU de teste.
 
 `seeled --nuvem <arquivo>` lê a credencial do arquivo, no mesmo formato e com o
 mesmo cuidado do app (`0o600`, o segredo nunca no registro). A hospedagem do
-app passa o caminho do arquivo dela.
+app passa o caminho do arquivo dela por `Hospedagem::iniciar_guardado`
+(`OpcoesDoGuardado::nuvem`).
 
 ## O app (N6)
 

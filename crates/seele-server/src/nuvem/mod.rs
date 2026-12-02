@@ -55,9 +55,26 @@ pub struct ConfigDaNuvem {
     /// A base da API com o `/v1`: a da Cloudflare no produto, a do
     /// `SfuDeTeste` nos testes.
     pub base: Url,
+    /// De quanto em quanto tempo o uso é somado e o arquivo relido
+    /// ([`INTERVALO_DA_CONTA`] no produto; curto nos testes).
+    pub intervalo_da_conta: Duration,
+    /// De quanto em quanto tempo a API é testada com a nuvem ligada
+    /// ([`conducao::INTERVALO_DO_TESTE`] no produto; curto nos testes).
+    pub intervalo_do_teste: Duration,
 }
 
 impl ConfigDaNuvem {
+    /// A nuvem com este arquivo e esta base, com os intervalos do produto.
+    #[must_use]
+    pub fn nova(arquivo: PathBuf, base: Url) -> Self {
+        Self {
+            arquivo,
+            base,
+            intervalo_da_conta: INTERVALO_DA_CONTA,
+            intervalo_do_teste: conducao::INTERVALO_DO_TESTE,
+        }
+    }
+
     /// A nuvem da Cloudflare, com a credencial deste arquivo.
     ///
     /// # Panics
@@ -66,10 +83,10 @@ impl ConfigDaNuvem {
     #[must_use]
     #[allow(clippy::expect_used, reason = "a constante é uma URL válida")]
     pub fn da_cloudflare(arquivo: PathBuf) -> Self {
-        Self {
+        Self::nova(
             arquivo,
-            base: Url::parse(API_DO_SFU).expect("a base da Cloudflare"),
-        }
+            Url::parse(API_DO_SFU).expect("a base da Cloudflare"),
+        )
     }
 }
 
@@ -229,14 +246,14 @@ async fn rodar(
         return;
     };
     let mut ator = Ator {
-        conducao: Conducao::nova(chaveiro),
+        conducao: Conducao::nova(chaveiro).com_teste_a_cada(config.intervalo_do_teste),
         saidas: HashMap::new(),
         cliente: None,
         respostas: mpsc::unbounded_channel(),
     };
     let mut tique = tokio::time::interval(INTERVALO_DO_TIQUE);
     tique.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut conta = tokio::time::interval(INTERVALO_DA_CONTA);
+    let mut conta = tokio::time::interval(config.intervalo_da_conta);
     conta.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut ultima_conta = Instant::now();
     let mut barramento_aberto = true;

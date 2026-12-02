@@ -157,10 +157,10 @@ async fn main() -> Result<()> {
                 ..seele_nuvem::credencial::ArquivoDaNuvem::default()
             }
             .gravar(&arquivo)?;
-            Some(seele_server::nuvem::ConfigDaNuvem {
+            Some(seele_server::nuvem::ConfigDaNuvem::nova(
                 arquivo,
-                base: seele_nuvem::api::Url::parse(&sfu.url())?,
-            })
+                seele_nuvem::api::Url::parse(&sfu.url())?,
+            ))
         }
         None => None,
     };
