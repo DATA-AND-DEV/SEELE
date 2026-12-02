@@ -478,3 +478,32 @@ async fn na_colisao_a_conexao_desfaz_a_oferta_dela_e_oferece_de_novo() {
     }
     falar.abort();
 }
+
+/// **O vídeo sai em Constrained Baseline** (42e01f): o WebKit não monta quadro
+/// H.264 de uma faixa negociada em Baseline (42001f), e quem assiste pelo
+/// Safari não veria a tela do app (achado da N7, 02/12/2026). A oferta da tela
+/// leva só o 42e01f, com packetization-mode=1.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_oferta_de_tela_leva_so_constrained_baseline() {
+    let conexao = ConexaoDaNuvem::abrir().await.unwrap();
+    let oferta = conexao
+        .remetente()
+        .oferecer(&[Trilha::Video])
+        .await
+        .unwrap();
+    let h264: Vec<&str> = oferta
+        .sdp
+        .lines()
+        .filter(|l| l.starts_with("a=fmtp:") && l.contains("profile-level-id"))
+        .collect();
+    assert!(
+        !h264.is_empty(),
+        "a oferta de tela não tem H.264: {}",
+        oferta.sdp
+    );
+    assert!(
+        h264.iter()
+            .all(|l| l.contains("profile-level-id=42e01f") && l.contains("packetization-mode=1")),
+        "a oferta de tela leva outro perfil H.264 além do Constrained Baseline: {h264:?}"
+    );
+}
