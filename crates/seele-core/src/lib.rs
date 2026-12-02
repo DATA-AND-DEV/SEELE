@@ -110,6 +110,9 @@ pub mod par;
 pub mod preferences;
 pub mod programa;
 pub mod recepcao;
+/// O relay TURN da Cloudflare **na conta de quem usa** (desenho de alcance, §2):
+/// a chave, o aceite, o teto do mês e as credenciais curtas.
+pub mod relay_cloudflare;
 /// O juiz das prévias mora no `seele-sessao` desde a Tarefa 2.6 da F4, como a
 /// busca: é a mesma regra no desktop e no navegador.
 pub use seele_sessao::preview;
