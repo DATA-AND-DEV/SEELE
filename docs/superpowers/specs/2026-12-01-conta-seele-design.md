@@ -19,10 +19,20 @@ Hoje o SEELE funciona sem cadastro, e cada máquina é uma pessoa: a identidade 
 ## Decisões do coordenador (a conferir pelo dono)
 
 - **A. As listas também vão cifradas.** Servidores, amigos e preferências sincronizados viajam e moram na VPS cifrados com uma chave que só os aparelhos da pessoa têm. A VPS sabe que a conta existe, o e-mail, a chave pública e o tamanho do que guarda — não em quais servidores a pessoa está nem quem são os amigos dela (o mesmo cuidado com metadado do ADR 0022 e da ponte de amigo).
-- **B. Trocar a senha pelo e-mail não abre o cofre.** «Esqueci a senha» pede as 24 palavras (ou um aparelho já conectado, que confirma). Um link por e-mail sozinho **não** redefine a senha da conta: quem tomasse o e-mail de alguém tomaria a conta junto. O e-mail serve para confirmar o endereço e avisar de cada entrada nova.
+- **B. Trocar a senha pelo e-mail não abre o cofre.** «Esqueci a senha» pede as 24 palavras (o aparelho que confirma fica para depois, item I). Um link por e-mail sozinho **não** redefine a senha da conta: quem tomasse o e-mail de alguém tomaria a conta junto. O e-mail serve para confirmar o endereço e avisar de cada entrada nova.
 - **C. Entrar num aparelho que já tem identidade diferente** pergunta: «Este aparelho já é **outra pessoa** (código XXXX-…). Trocar para a pessoa da conta? A identidade deste aparelho fica guardada e pode ser recuperada pela frase dela.» A identidade antiga é **arquivada**, nunca apagada.
 - **D. Criar conta num aparelho que já tem identidade** usa **a identidade dele** (o código não muda). Sem identidade, cria uma.
 - **E. A página do navegador** entra na mesma conta: a chave é aberta na página (Argon2id e a cifra rodam no wasm que ela já tem) e fica só na memória da aba, a não ser que a pessoa marque «lembrar neste navegador». A página continua sem hospedar (ADR 0063) e sem agenda própria: com conta, ela mostra os servidores e os amigos da conta.
+
+### Depois da revisão de construtor (coordenador, a conferir)
+
+- **F. A página só entra; criar conta é no app.** As chaves da página são do WebCrypto e **não exportáveis** (`identidade-web.js`), então a identidade do navegador não vai para o cofre nem vira 24 palavras. Quem só usa a página e cria conta por ela ganha uma identidade nova (um código novo). Ao entrar na conta pela página, a chave da conta passa a valer em todos os servidores; as chaves por servidor e a identidade pessoal antigas ficam **arquivadas** no IndexedDB (não apagadas), e os contatos da página **somam** aos amigos da conta.
+- **G. Trocar a identidade do aparelho (C) é trocar de pessoa por inteiro, com aviso.** É o mesmo humano, então: os servidores hospedados ali **passam** para a pessoa da conta na próxima subida, e a tela de troca lista quais antes de confirmar; amigos, servidores em que entra e bloqueados **somam** às listas da conta; a chave antiga vai para um arquivo de identidades (com a frase dela à mão para recuperar).
+- **H. Sair não troca de pessoa.** Sair para a sincronização e apaga a sessão e o cofre aberto deste aparelho; a `identity.key` fica (o arquivo cru é contrato da linha legada, ADR 0061), e o aparelho continua sendo a pessoa. Quem quer que ele deixe de ser marca «remover minha identidade deste aparelho» (a chave vai para o arquivo e nasce uma nova). **Encerrar um aparelho perdido** pela lista só corta a sincronização dele, e a tela diz com essas palavras que quem tem o aparelho continua com a chave; o remédio de verdade é trocar de chave (um código novo) ou, no futuro, a chave por aparelho (opção 3).
+- **I. Confirmar por um aparelho já conectado fica para depois.** Nesta entrega, «esqueci a senha» é só pelas 24 palavras, e a tela diz isso.
+- **J. O desafio do serviço de contas é assinado com rótulo próprio e mais de 32 bytes**, para que um servidor 0.15 malicioso (que assina qualquer desafio de 32 bytes, ADR 0061) não consiga uma assinatura que valha na conta.
+- **K. A mesma pessoa em dois aparelhos no mesmo servidor:** vale o que já existe — o último aparelho a entrar na voz fica com o assento (`server.rs`, `seat`). Registrado no ADR.
+- **L. Sincroniza só a linha 1** (a agenda, os conhecidos e as preferências são por linha, ADR 0061).
 
 ## O que entra nesta entrega
 
