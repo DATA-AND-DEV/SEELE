@@ -206,3 +206,18 @@ Repetir a medida da rodada 2 **com o produto** (o ritmo real do `str0m` com a es
 **Também:** uma rodada do WebKit travou em `entrarNaVoz`, sem rastro no servidor. Investigue se é a mesma família; se não for, diga o que achou.
 
 **Teste:** a bancada `nuvem-na-pagina.cjs` com um caso que força a colisão (o servidor de teste atrasa a resposta da publicação para o `NuvemAssinar` cair na janela); 10 rodadas no WebKit e 5 no Chromium, todas verdes.
+
+### N11 — Sem colisão: quem hospeda dá a vez · ramo `feat/nv-a-vez`
+
+**O defeito (achado da medida na Cloudflare real, t7c):** a colisão tratada pelo par educado (N10) falha na Cloudflare real nos dois motores: depois do rollback, o `setRemoteDescription` da oferta da Cloudflare dá `RTP extension ID reassignment not supported (collision on active MID 1, old_uri=ssrc-audio-level, new_uri=transport-wide-cc)`. A Cloudflare reusa o mid que a página desfez com outro mapa de extensões, e o navegador ainda o considera ativo. O `SfuDeTeste` não reproduz (mapa de extensões do `str0m`).
+
+**Decisão do coordenador:** tirar a colisão do protocolo em vez de tratá-la. Quem hospeda já faz «uma coisa por membro»; passa a **dar a vez** antes de qualquer oferta do membro:
+- o membro manda `NuvemQueroPublicar` (sem SDP) quando tem faixa nova; quem hospeda responde `NuvemSuaVez` só quando aquele membro não tem assinatura em andamento, e **não manda `NuvemAssinar` a esse membro** até a publicação terminar (`NuvemPublicada` ou erro);
+- só com `NuvemSuaVez` o membro cria a oferta e manda `NuvemPublicar`; nunca há duas ofertas cruzadas, e ninguém faz rollback;
+- um `NuvemPublicar` sem vez é recusado; o prazo da vez é curto (por exemplo 5 s) para um membro que sumiu não travar as assinaturas dos outros.
+
+Protocolo 15 ainda não publicado: as mensagens novas entram nele (vocabulário, exemplar, sementes do fuzz). A regra «todo NuvemPublicar ainda não atendido quando sai um NuvemAssinar é nulo» e o par educado da página e do app saem (ou ficam só como defesa, sem rollback de transceptor já ligado). ADR 0075 atualizado.
+
+**Dono de:** `seele-proto` (mensagens), `seele-server/src/nuvem/conducao.rs` e testes, `seele-core/src/nuvem/membro.rs`, `seele-enlace/src/nuvem.rs` se precisar, `apps/seele-app/ui/nuvem-web.js`, a bancada `nuvem-na-pagina.cjs`.
+
+**Teste:** unidade na condução (pedido de vez com assinatura em andamento espera; assinatura com vez dada espera; prazo da vez); ponta a ponta com o `SfuDeTeste` (as duas ordens que antes colidiam); a bancada com `--colisao antes|depois` verde no Chromium e no WebKit **contra a Cloudflare real** (credencial lida só de `~/.seele-prova-nuvem.env` dentro do comando, saída filtrada, nada gravado) e contra o `SfuDeTeste`.
