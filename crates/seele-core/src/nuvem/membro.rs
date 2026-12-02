@@ -59,6 +59,12 @@ use crate::client::{DestinoDaFaixa, LeitorDaFaixa};
 /// De quanto em quanto o membro diz quanto recebeu da nuvem.
 pub const RELATO_DO_RECEBIDO: Duration = Duration::from_secs(30);
 
+/// Por quanto tempo depois do último quadro de voz (que não seja a voz
+/// calada) a pessoa ainda conta como falando: o mesmo rabo do servidor
+/// (`SPEAKING_TAIL`, 250 ms), para a marca acender e apagar igual pelos dois
+/// caminhos.
+pub const RABO_DA_FALA: Duration = Duration::from_millis(250);
+
 /// Quantos datagramas de voz da nuvem esperam a cadeia da voz. Cheia, o mais
 /// novo é largado, como a fila de voz do enlace (`seele_enlace::FILA_DE_VOZ`).
 pub const FILA_DA_VOZ_DA_NUVEM: usize = 256;
@@ -76,6 +82,10 @@ pub enum ParaOMotor {
     PedirChaveDe(ScreenId),
     /// A nuvem saiu: a voz e a tela voltaram ao caminho de hoje.
     Desligou(MotivoDaNuvem),
+    /// Quem está falando pela nuvem, medido aqui, do lado de quem ouve: o
+    /// servidor decide o `speaking` pelos datagramas que passam por ele, e a
+    /// voz pela nuvem não passa. Sai a cada mudança.
+    Falando(std::collections::BTreeSet<PersonId>),
 }
 
 /// A fila do que o ator diz ao motor. Um punho, como a fila da mídia.
@@ -276,6 +286,7 @@ impl NuvemDoCliente {
             pulados: HashMap::new(),
             transmitindo: None,
             recebidos_relatados: 0,
+            falando: HashMap::new(),
         };
         let tarefa = tokio::spawn(ator.rodar(entradas_rx));
         Self {
@@ -426,6 +437,8 @@ struct Ator {
     pulados: HashMap<String, u64>,
     transmitindo: Option<ScreenSource>,
     recebidos_relatados: u64,
+    /// Quem falou pela nuvem, e quando foi o último quadro.
+    falando: HashMap<PersonId, Instant>,
 }
 
 impl Ator {
@@ -446,7 +459,10 @@ impl Ator {
                     Some(evento) => self.da_nuvem(evento),
                     None => self.desligar(MotivoDaNuvem::Falha),
                 },
-                _ = tique.tick() => self.voz_calada(),
+                _ = tique.tick() => {
+                    self.voz_calada();
+                    self.calar_quem_parou();
+                }
                 _ = relato.tick() => self.relatar(),
             }
         }
@@ -808,10 +824,13 @@ impl Ator {
                     *pulados += 1;
                     return;
                 }
+                let seq = sequencia_da_voz(sequencia, *pulados);
+                if self.falando.insert(pessoa, Instant::now()).is_none() {
+                    self.dizer_quem_fala();
+                }
                 let Some(ssrc) = self.ssrc_de.get(&pessoa).copied() else {
                     return;
                 };
-                let seq = sequencia_da_voz(sequencia, *pulados);
                 if let Some(datagrama) = datagrama_da_voz(ssrc, seq, tempo, &claro) {
                     let _ = self.voz.try_send(datagrama);
                 }
@@ -858,6 +877,20 @@ impl Ator {
         let _ = saida.mandar(tempo, &QUADRO_DA_VOZ_CALADA);
     }
 
+    fn dizer_quem_fala(&self) {
+        self.dizer(ParaOMotor::Falando(self.falando.keys().copied().collect()));
+    }
+
+    /// Apaga a marca de quem não manda voz há [`RABO_DA_FALA`].
+    fn calar_quem_parou(&mut self) {
+        let antes = self.falando.len();
+        self.falando
+            .retain(|_, quando| quando.elapsed() < RABO_DA_FALA);
+        if self.falando.len() != antes {
+            self.dizer_quem_fala();
+        }
+    }
+
     fn relatar(&mut self) {
         let Some(remetente) = self.remetente() else {
             return;
@@ -884,6 +917,10 @@ impl Ator {
         self.pulados.clear();
         self.recebidos_relatados = 0;
         self.leitor = LeitorDaFaixa::default();
+        if !self.falando.is_empty() {
+            self.falando.clear();
+            self.dizer_quem_fala();
+        }
     }
 
     fn desligar(&mut self, motivo: MotivoDaNuvem) {

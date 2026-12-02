@@ -35,7 +35,7 @@ use seele_core::nuvem::api::Url;
 use seele_core::{LimitesDeTela, MediaChannel, MemoryPinStore, PedidoDeTela, PinStore};
 use seele_enlace::teste::sfu::{Configuracao, SfuDeTeste};
 use seele_proto::control::ServerMessage;
-use seele_proto::ids::ScreenId;
+use seele_proto::ids::{PersonId, ScreenId};
 use seele_proto::MediaHeader;
 use seele_server::nuvem::ConfigDaNuvem;
 use seele_server::persistence::Location;
@@ -153,6 +153,19 @@ async fn escoar(enlace: &mut Enlace, por: Duration) {
     let _ = ate(enlace, por, |_| false).await;
 }
 
+/// Esvazia os avisos e devolve, em ordem, cada «quem fala pela nuvem» dito.
+async fn falas(enlace: &mut Enlace, por: Duration) -> Vec<Vec<PersonId>> {
+    let mut ditas = Vec::new();
+    let _ = ate(enlace, por, |aviso| {
+        if let Aviso::FalandoPelaNuvem(quem) = aviso {
+            ditas.push(quem.iter().copied().collect());
+        }
+        false
+    })
+    .await;
+    ditas
+}
+
 /// Um quadro de voz de hoje: o cabeçalho e um Opus com o marcador em claro.
 fn quadro_de_voz(ssrc: u32, n: u16) -> Vec<u8> {
     let mut opus = vec![0xFC];
@@ -237,11 +250,16 @@ async fn fala_e_ouve_pela_nuvem_e_o_calado_continua_assinavel() -> Result<()> {
 
     // **Calado desde o começo.** Sem a voz calada, a faixa de A não teria
     // pacote nenhum, e a nuvem não deixaria B assiná-la.
+    let pessoa_a = a.sessao().person;
     escoar(&mut a, Duration::from_secs(3)).await;
-    escoar(&mut b, Duration::from_millis(10)).await;
+    let no_silencio = falas(&mut b, Duration::from_millis(10)).await;
     assert!(
         de(&ouvido, ssrc_de_a).is_empty(),
         "a voz calada chegou a quem ouve como fala"
+    );
+    assert!(
+        no_silencio.iter().all(|quem| !quem.contains(&pessoa_a)),
+        "a voz calada acendeu «quem fala»: {no_silencio:?}"
     );
     let entregue_no_silencio = sfu.bytes_entregues();
     assert!(
@@ -255,7 +273,14 @@ async fn fala_e_ouve_pela_nuvem_e_o_calado_continua_assinavel() -> Result<()> {
     let antes = Instant::now();
     falar(a.media(), ssrc_de_a, 1, 100).await?;
     escoar(&mut a, Duration::from_millis(500)).await;
-    escoar(&mut b, Duration::from_millis(10)).await;
+    // **Quem fala, medido do lado de quem ouve**: a marca de A acendeu com a
+    // fala e apagou depois dela (o servidor não vê a voz pela nuvem).
+    let na_fala = falas(&mut b, Duration::from_millis(10)).await;
+    assert_eq!(
+        na_fala,
+        vec![vec![pessoa_a], vec![]],
+        "«quem fala» pela nuvem não acendeu e apagou com a fala de A"
+    );
     let chegou = de(&ouvido, ssrc_de_a);
     let primeiro = chegou.iter().find(|(_, n)| *n == 1);
     assert!(

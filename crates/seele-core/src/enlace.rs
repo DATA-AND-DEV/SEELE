@@ -381,6 +381,10 @@ pub enum Aviso {
     /// hospeda, ou voltaram a sair por quem hospeda** (ADR 0075). A casca
     /// mostra «PELA NUVEM» enquanto `true`.
     PelaNuvem(bool),
+    /// **Quem está falando pela nuvem**, medido deste lado (o servidor não vê
+    /// a voz que vai pela nuvem). A casca acende a marca de quem está aqui
+    /// além de quem o `PersonState` diz.
+    FalandoPelaNuvem(std::collections::BTreeSet<seele_proto::ids::PersonId>),
     /// A transmissão que estava chegando acabou.
     ///
     /// **Sai também quando a leitura é abortada** (a guarda `FimDaLeitura`):
@@ -545,6 +549,7 @@ impl std::fmt::Debug for Aviso {
                 .field("motivo", motivo)
                 .finish(),
             Self::PelaNuvem(ligada) => f.debug_tuple("PelaNuvem").field(ligada).finish(),
+            Self::FalandoPelaNuvem(quem) => f.debug_tuple("FalandoPelaNuvem").field(quem).finish(),
             // Pelo mesmo motivo do quadro: os bytes viram um número.
             Self::TelaSom {
                 tela,
@@ -4989,6 +4994,7 @@ impl Motor {
             // E a fila da nuvem (ADR 0075), pelo mesmo motivo.
             let fila_da_nuvem = self.cliente.as_ref().and_then(Client::fila_da_nuvem);
             let mut a_nuvem_mudou = false;
+            let mut quem_fala_pela_nuvem = None;
             // E o fim com erro da transmissão desta pessoa, pelo mesmo motivo
             // de `resultados_do_par`: um campo próprio, disjunto do cliente.
             // Encerrar a transmissão precisa do `self` inteiro, então o braço
@@ -5057,6 +5063,7 @@ impl Motor {
                                 pediram_chave_pela_midia = true;
                                 a_nuvem_mudou = true;
                             }
+                            ParaOMotor::Falando(quem) => quem_fala_pela_nuvem = Some(quem),
                         }
                         None
                     }
@@ -5137,6 +5144,9 @@ impl Motor {
             }
             if a_nuvem_mudou {
                 self.avisar_a_nuvem();
+            }
+            if let Some(quem) = quem_fala_pela_nuvem {
+                let _ = self.avisos.send(Aviso::FalandoPelaNuvem(quem));
             }
             if let Some(fim) = a_tela_caiu {
                 self.a_tela_caiu(fim).await;
