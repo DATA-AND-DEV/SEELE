@@ -1036,6 +1036,78 @@ fn a_abertura_da_tela_segue_a_assinatura_e_cada_geracao() {
     assert!(banca.conducao.na_nuvem(SessionId(1)));
 }
 
+/// Quem transmite logo que a nuvem liga, antes de a sessão do SFU abrir.
+fn transmite_antes_de_abrir(banca: &mut Banca) {
+    banca.entrar(1, 10, 15);
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(7),
+        dono: PersonId(10),
+    });
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(1),
+    });
+    assert!(
+        banca.conducao.na_nuvem(SessionId(1)),
+        "ligado, a tela dele já é da nuvem (a sessão ainda vai abrir)"
+    );
+    banca.sfu_responde = false;
+    banca.tratar(Evento::Abrir {
+        sessao: SessionId(1),
+        oferta: "oferta 1".into(),
+    });
+    banca.tratar(Evento::Abertura {
+        sessao: SessionId(1),
+        abertura: [1; 11],
+    });
+}
+
+/// **A abertura que chega antes da sessão** (achado B da medida na
+/// Cloudflare real): o app que transmite logo que a nuvem liga manda o
+/// `TelaPorMidia` com a sessão do SFU ainda abrindo. Ela fica guardada e vale
+/// quando a sessão abre: quem assina a tela recebe a abertura.
+#[test]
+fn a_abertura_que_chega_antes_da_sessao_vale_quando_ela_abre() {
+    let mut banca = Banca::nova();
+    transmite_antes_de_abrir(&mut banca);
+    banca.responder_uma();
+    banca.sfu_responde = true;
+    banca.membro(2, 20);
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(7),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert_eq!(aberturas(&banca, 2), vec![[1; 11]], "{:?}", banca.caixa(2));
+}
+
+/// A guardada de quem parou de transmitir antes de a sessão abrir é
+/// descartada: não vale para a tela seguinte.
+#[test]
+fn a_abertura_guardada_de_quem_parou_de_transmitir_e_descartada() {
+    let mut banca = Banca::nova();
+    transmite_antes_de_abrir(&mut banca);
+    banca.tratar(Evento::TelaAcabou {
+        screen: ScreenId(7),
+    });
+    banca.responder_uma();
+    banca.sfu_responde = true;
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(8),
+        dono: PersonId(10),
+    });
+    banca.membro(2, 20);
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(8),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert!(aberturas(&banca, 2).is_empty(), "{:?}", banca.caixa(2));
+}
+
 #[test]
 fn a_voz_sozinha_nao_leva_abertura_e_a_tela_que_acaba_esquece_a_dela() {
     let mut banca = Banca::nova();

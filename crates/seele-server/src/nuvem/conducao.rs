@@ -430,6 +430,10 @@ struct Membro {
     publicar_pendente: Option<(String, Vec<FaixaPublicada>)>,
     /// O que este membro relatou desde o último [`Conducao::tomar_uso`].
     relatado: u64,
+    /// A abertura da tela que chegou antes de a sessão do SFU abrir (achado
+    /// B da medida na Cloudflare: o app que transmite logo que a nuvem liga):
+    /// vale quando a sessão abre, e some se a pessoa parar de transmitir.
+    abertura_pendente: Option<[u8; SCREEN_HEADER_LEN]>,
 }
 
 impl Membro {
@@ -578,12 +582,14 @@ impl Conducao {
         &self.chaveiro
     }
 
-    /// Se esta conexão está na nuvem (ligada, com a sessão do SFU aberta): a
-    /// tela que ela transmite sobe pela nuvem, e o `TelaPorMidia` dela é da
-    /// nuvem, e não da mídia RTP até quem hospeda.
+    /// Se esta conexão está na nuvem (recebeu `NuvemLigada`, e a sessão do
+    /// SFU está aberta ou abrindo): a tela que ela transmite sobe pela nuvem,
+    /// e o `TelaPorMidia` dela é da nuvem, e não da mídia RTP até quem
+    /// hospeda. O membro transmite pela nuvem assim que a vê ligada, antes de
+    /// a sessão abrir (achado B): a abertura fica guardada até ela abrir.
     #[must_use]
     pub fn na_nuvem(&self, sessao: SessionId) -> bool {
-        self.ligada && self.membros.get(&sessao).is_some_and(Membro::ativo)
+        self.ligada && self.membros.get(&sessao).is_some_and(|m| m.ligado)
     }
 
     /// Se `WatchScreen` desta conexão, de uma transmissão de `dono`, vai pela
@@ -791,6 +797,7 @@ impl Conducao {
         membro.quer_vez = false;
         membro.abrir_pendente = None;
         membro.publicar_pendente = None;
+        membro.abertura_pendente = None;
         let sala = membro.sala;
         if let Some(sfu) = membro.sfu.take() {
             let mids: Vec<String> = membro
@@ -838,14 +845,17 @@ impl Conducao {
         abertura: [u8; SCREEN_HEADER_LEN],
         efeitos: &mut Vec<Efeito>,
     ) {
-        let Some(pessoa) = self
-            .membros
-            .get(&sessao)
-            .filter(|m| m.ativo())
-            .and_then(|m| m.pessoa)
-        else {
+        let Some(membro) = self.membros.get_mut(&sessao) else {
             return;
         };
+        let Some(pessoa) = membro.pessoa else {
+            return;
+        };
+        if !membro.ativo() {
+            // A sessão do SFU ainda não abriu: vale quando abrir.
+            membro.abertura_pendente = Some(abertura);
+            return;
+        }
         self.aberturas.insert(pessoa, abertura);
         // A geração nova, a quem já assina a tela desta pessoa.
         let de_quem: BTreeSet<SessionId> = self
@@ -872,6 +882,11 @@ impl Conducao {
         if let Some(dono) = self.telas.remove(&screen) {
             if !self.telas.values().any(|d| *d == dono) {
                 self.aberturas.remove(&dono);
+                for membro in self.membros.values_mut() {
+                    if membro.pessoa == Some(dono) {
+                        membro.abertura_pendente = None;
+                    }
+                }
             }
         }
         for membro in self.membros.values_mut() {
@@ -958,12 +973,14 @@ impl Conducao {
             return;
         }
         let mut limpar = None;
+        let mut abertura_guardada = None;
         let Some(membro) = self.membros.get_mut(&sessao) else {
             return;
         };
         membro.ocupacao = None;
         match (proposito, resultado) {
             (Proposito::Abrir, Ok(Resposta::Aberta { sfu, sdp })) => {
+                abertura_guardada = membro.abertura_pendente.take();
                 if let Some(velha) = membro.sfu.replace(sfu) {
                     let mids = membro
                         .publicadas
@@ -1060,6 +1077,9 @@ impl Conducao {
         if let Some((sfu, mids)) = limpar {
             self.limpar(sfu, mids, efeitos);
         }
+        if let Some(abertura) = abertura_guardada {
+            self.abertura(sessao, abertura, efeitos);
+        }
     }
 
     fn ligar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
@@ -1096,6 +1116,7 @@ impl Conducao {
             membro.ligado = false;
             membro.ocupacao = None;
             membro.quer_vez = false;
+            membro.abertura_pendente = None;
             membro.abrir_pendente = None;
             membro.publicar_pendente = None;
             if let Some(sfu) = membro.sfu.take() {

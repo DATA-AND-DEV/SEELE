@@ -129,6 +129,9 @@ struct Estado {
     demora_da_oferta: Duration,
     /// A ordem do que chegou da negociação: `vez`, `assinar`, `publicada`.
     ordem: Vec<&'static str>,
+    /// A abertura que sai no `NuvemLigada`, antes do `NuvemAbrir`: quem
+    /// transmite logo que a nuvem liga (achado B).
+    abertura_ao_ligar: Option<[u8; SCREEN_HEADER_LEN]>,
     /// Quando chegou o último quadro decifrado pela nuvem.
     ultimo_da_nuvem: Option<std::time::Instant>,
 }
@@ -474,7 +477,14 @@ async fn conduzir(
                         estado.lock().unwrap().chaves.push(chave);
                     }
                     ServerMessage::NuvemLigada => {
-                        estado.lock().unwrap().ligada = true;
+                        let abertura = {
+                            let mut e = estado.lock().unwrap();
+                            e.ligada = true;
+                            e.abertura_ao_ligar.take()
+                        };
+                        if let Some(abertura) = abertura {
+                            let _ = frame::write_em(&mut envio, versao, &ClientMessage::TelaPorMidia { abertura }).await;
+                        }
                         let oferta = remetente.abrir().await.unwrap();
                         let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemAbrir { oferta }).await;
                     }
@@ -1440,6 +1450,44 @@ async fn quem_transmite_cai_sozinho_da_nuvem_e_quem_assiste_continua_vendo() -> 
     )
     .await;
     pelo_fluxo.abort();
+    Ok(())
+}
+
+/// **Transmitir no mesmo instante em que a nuvem liga** (achado B da
+/// medida na Cloudflare real): A já transmite quando diz `NuvemPossivel`, e
+/// manda o `TelaPorMidia` logo que recebe o `NuvemLigada`, antes do
+/// `NuvemAbrir`. A abertura fica guardada até a sessão dele abrir, e B, que
+/// assiste, a recebe com a assinatura.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transmitir_quando_a_nuvem_liga_leva_a_abertura_a_quem_assiste() -> Result<()> {
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let b = Membro::entrar(&casa, 2, true).await?;
+    b.na_nuvem().await;
+    let a = Membro::entrar(&casa, 1, false).await?;
+    b.entrar_na_sala();
+    a.entrar_na_sala();
+    a.mandar(ClientMessage::StartScreenShare);
+    b.ate("ver a tela de A anunciada", |e| {
+        e.telas.contains_key(&a.pessoa)
+    })
+    .await;
+    let screen = b.estado().telas[&a.pessoa];
+    a.estado().abertura_ao_ligar = Some(abertura(screen));
+    a.mandar(ClientMessage::NuvemPossivel);
+    a.na_nuvem().await;
+    let tela = a.publicar(&[(Trilha::Video, TipoDeFaixa::Tela)]).await;
+    let _video = a.transmitir(&tela[0], TipoDeFaixa::Tela);
+    b.mandar(ClientMessage::WatchScreen { screen });
+    b.ate("ver a tela de A pela nuvem", |e| {
+        e.de(a.pessoa, TipoDeFaixa::Tela) >= 10
+    })
+    .await;
+    assert_eq!(
+        b.estado().aberturas,
+        vec![abertura(screen)],
+        "a abertura guardada"
+    );
     Ok(())
 }
 
