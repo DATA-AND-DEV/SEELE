@@ -86,6 +86,13 @@ ed25519-dalek = "3.0.0"
 socket2 = { workspace = true }
 tokio = { version = "1.53.1", features = ["full", "test-util"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+# Só o exemplo `prova_da_nuvem` (a N1 da voz e da tela pela nuvem): falar com a
+# API HTTPS do Cloudflare Realtime SFU, ou com o SFU de teste da N2. Nenhum
+# crate novo no `Cargo.lock`: o `reqwest`, o `rustls` com `ring` e o
+# `serde_json` são os mesmos do `seele-core`, com as mesmas features.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+serde_json = "1.0.151"
 
 [lints]
 workspace = true

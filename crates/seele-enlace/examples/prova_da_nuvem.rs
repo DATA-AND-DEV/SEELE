@@ -1,0 +1,1828 @@
+//! A prova da nuvem (parte N1 do plano `2026-12-02-voz-e-tela-pela-nuvem`).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::too_many_lines,
+    missing_docs,
+    reason = "bancada de medida: falha é pânico, e os números cabem nas conversões"
+)]
+
+// ---- a cifra descartável ------------------------------------------------------
+
+/// A cifra de quadro da prova: AES-256-GCM, um quadro por vez, com um
+/// cabeçalho de 9 bytes (época `u8`, contador `u64`) **no fim** do quadro, para
+/// não estragar o começo que o empacotador lê. Descartável: a de verdade é a
+/// da N3 (`seele_proto::cifra_de_midia`), e esta existe só para responder que
+/// forma passa pelo SFU.
+mod cifra {
+    /// Como o quadro de vídeo é cifrado.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Forma {
+        /// Sem cifra: o caminho de hoje.
+        Claro,
+        /// O quadro Annex-B inteiro cifrado, começos de NAL incluídos.
+        Inteiro,
+        /// O começo de cada NAL e os primeiros `claro` bytes de cada fatia
+        /// (NAL 1 a 5) em claro, SPS e PPS inteiros em claro, o resto cifrado
+        /// e **escapado** (a prevenção de emulação do H.264: nenhum `00 00 0x`
+        /// com x ≤ 3 dentro do que foi cifrado).
+        Nal { claro: usize },
+    }
+
+    use aes_gcm::aead::{Aead, KeyInit, Payload};
+    use aes_gcm::Aes256Gcm;
+
+    pub const CABECALHO: usize = 9;
+    pub const ETIQUETA: usize = 16;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Erro {
+        Curto,
+        Autenticacao,
+        SemFatia,
+    }
+
+    pub struct Cifrador {
+        pub epoca: u8,
+        pub remetente: u32,
+        contador: u64,
+        aead: Aes256Gcm,
+    }
+
+    fn nonce(remetente: u32, contador: u64) -> [u8; 12] {
+        let mut n = [0_u8; 12];
+        n[..4].copy_from_slice(&remetente.to_be_bytes());
+        n[4..].copy_from_slice(&contador.to_be_bytes());
+        n
+    }
+
+    fn e_fatia(nal: &[u8]) -> bool {
+        matches!(nal.first().map(|b| b & 0x1F), Some(1..=5))
+    }
+
+    /// Quantos zeros terminam `dados` (até 2: é o que a regra de escape olha).
+    fn zeros_no_fim(dados: &[u8]) -> usize {
+        dados.iter().rev().take(2).take_while(|b| **b == 0).count()
+    }
+
+    /// A prevenção de emulação do H.264 (7.4.1): depois de dois zeros, um byte
+    /// ≤ 3 ganha um `03` antes. `zeros` é quantos zeros vieram logo antes de
+    /// `dados`. O fim leva `0x80`, como o `rbsp_stop_one_bit`: assim o trecho
+    /// nunca termina em zero, que o próximo começo de NAL engoliria.
+    fn escapar(dados: &[u8], mut zeros: usize, saida: &mut Vec<u8>) {
+        for &b in dados {
+            if zeros >= 2 && b <= 3 {
+                saida.push(3);
+                zeros = 0;
+            }
+            saida.push(b);
+            zeros = if b == 0 { zeros + 1 } else { 0 };
+        }
+        saida.push(0x80);
+    }
+
+    fn desescapar(dados: &[u8], mut zeros: usize) -> Option<Vec<u8>> {
+        let (&fim, dados) = dados.split_last()?;
+        if fim != 0x80 {
+            return None;
+        }
+        let mut saida = Vec::with_capacity(dados.len());
+        for &b in dados {
+            if zeros >= 2 && b == 3 {
+                zeros = 0;
+                continue;
+            }
+            saida.push(b);
+            zeros = if b == 0 { zeros + 1 } else { 0 };
+        }
+        Some(saida)
+    }
+
+    impl Cifrador {
+        pub fn novo(chave: [u8; 32], epoca: u8, remetente: u32) -> Self {
+            Self {
+                epoca,
+                remetente,
+                contador: 0,
+                aead: Aes256Gcm::new(&chave.into()),
+            }
+        }
+
+        fn cabecalho(&self) -> [u8; CABECALHO] {
+            let mut c = [0_u8; CABECALHO];
+            c[0] = self.epoca;
+            c[1..].copy_from_slice(&self.contador.to_be_bytes());
+            c
+        }
+
+        /// Cifra `claro` com `aad` = cabeçalho ‖ `extra`, e devolve cifra ‖
+        /// etiqueta ‖ cabeçalho. O contador anda.
+        fn selar(&mut self, segredo: &[u8], extra: &[u8]) -> Vec<u8> {
+            let cabecalho = self.cabecalho();
+            let mut aad = cabecalho.to_vec();
+            aad.extend_from_slice(extra);
+            let n = nonce(self.remetente, self.contador);
+            let mut saida = self
+                .aead
+                .encrypt(
+                    &n.into(),
+                    Payload {
+                        msg: segredo,
+                        aad: &aad,
+                    },
+                )
+                .expect("AES-GCM não falha ao cifrar");
+            saida.extend_from_slice(&cabecalho);
+            self.contador += 1;
+            saida
+        }
+
+        /// A voz (e o vídeo na forma `Inteiro`): tudo cifrado.
+        pub fn cifrar_tudo(&mut self, quadro: &[u8]) -> Vec<u8> {
+            self.selar(quadro, &[])
+        }
+
+        pub fn cifrar_video(&mut self, forma: Forma, quadro: &[u8]) -> Vec<u8> {
+            let claro = match forma {
+                Forma::Claro => return quadro.to_vec(),
+                Forma::Inteiro => return self.cifrar_tudo(quadro),
+                Forma::Nal { claro } => claro,
+            };
+            let unidades = nals(quadro);
+            // (o que fica em claro, o que é cifrado) de cada NAL.
+            let partes: Vec<(&[u8], Option<&[u8]>)> = unidades
+                .iter()
+                .map(|nal| {
+                    if e_fatia(nal) && nal.len() > claro {
+                        (&nal[..claro], Some(&nal[claro..]))
+                    } else {
+                        (*nal, None)
+                    }
+                })
+                .collect();
+            let Some(ultima) = partes.iter().rposition(|(_, s)| s.is_some()) else {
+                return quadro.to_vec();
+            };
+            let em_claro: Vec<u8> = partes.iter().flat_map(|(c, _)| c.iter().copied()).collect();
+            let segredo: Vec<u8> = partes
+                .iter()
+                .filter_map(|(_, s)| *s)
+                .flatten()
+                .copied()
+                .collect();
+            let selado = self.selar(&segredo, &em_claro);
+            let mut resto = selado.as_slice();
+            let mut saida = Vec::with_capacity(quadro.len() + 64);
+            for (i, (c, s)) in partes.iter().enumerate() {
+                saida.extend_from_slice(&[0, 0, 0, 1]);
+                saida.extend_from_slice(c);
+                if let Some(s) = s {
+                    let tamanho = if i == ultima { resto.len() } else { s.len() };
+                    let (este, depois) = resto.split_at(tamanho);
+                    escapar(este, zeros_no_fim(c), &mut saida);
+                    resto = depois;
+                }
+            }
+            saida
+        }
+    }
+
+    pub struct Decifrador {
+        aead: Aes256Gcm,
+    }
+
+    impl Decifrador {
+        pub fn novo(chave: [u8; 32]) -> Self {
+            Self {
+                aead: Aes256Gcm::new(&chave.into()),
+            }
+        }
+
+        fn abrir(&self, remetente: u32, selado: &[u8], extra: &[u8]) -> Result<Vec<u8>, Erro> {
+            if selado.len() < ETIQUETA + CABECALHO {
+                return Err(Erro::Curto);
+            }
+            let (cifra, cabecalho) = selado.split_at(selado.len() - CABECALHO);
+            let contador = u64::from_be_bytes(cabecalho[1..].try_into().unwrap());
+            let mut aad = cabecalho.to_vec();
+            aad.extend_from_slice(extra);
+            self.aead
+                .decrypt(
+                    &nonce(remetente, contador).into(),
+                    Payload {
+                        msg: cifra,
+                        aad: &aad,
+                    },
+                )
+                .map_err(|_| Erro::Autenticacao)
+        }
+
+        pub fn decifrar_tudo(&self, remetente: u32, quadro: &[u8]) -> Result<Vec<u8>, Erro> {
+            self.abrir(remetente, quadro, &[])
+        }
+
+        pub fn decifrar_video(
+            &self,
+            forma: Forma,
+            remetente: u32,
+            quadro: &[u8],
+        ) -> Result<Vec<u8>, Erro> {
+            let claro = match forma {
+                Forma::Claro => return Ok(quadro.to_vec()),
+                Forma::Inteiro => return self.decifrar_tudo(remetente, quadro),
+                Forma::Nal { claro } => claro,
+            };
+            let unidades = nals(quadro);
+            let mut em_claro = Vec::new();
+            let mut selado = Vec::new();
+            // (o que ficou em claro, quanto do segredo é desta NAL).
+            let mut partes: Vec<(&[u8], Option<usize>)> = Vec::new();
+            for nal in &unidades {
+                if e_fatia(nal) && nal.len() > claro {
+                    let (c, s) = nal.split_at(claro);
+                    let s = desescapar(s, zeros_no_fim(c)).ok_or(Erro::Autenticacao)?;
+                    em_claro.extend_from_slice(c);
+                    partes.push((c, Some(s.len())));
+                    selado.extend_from_slice(&s);
+                } else {
+                    em_claro.extend_from_slice(nal);
+                    partes.push((nal, None));
+                }
+            }
+            if partes.iter().all(|(_, s)| s.is_none()) {
+                return Err(Erro::SemFatia);
+            }
+            let aberto = self.abrir(remetente, &selado, &em_claro)?;
+            let ultima = partes.iter().rposition(|(_, s)| s.is_some()).unwrap();
+            let mut resto = aberto.as_slice();
+            let mut saida = Vec::with_capacity(aberto.len() + em_claro.len() + 32);
+            for (i, (c, s)) in partes.iter().enumerate() {
+                saida.extend_from_slice(&[0, 0, 0, 1]);
+                saida.extend_from_slice(c);
+                if let Some(s) = s {
+                    let tamanho = if i == ultima { resto.len() } else { *s };
+                    let (este, depois) = resto.split_at(tamanho.min(resto.len()));
+                    saida.extend_from_slice(este);
+                    resto = depois;
+                }
+            }
+            Ok(saida)
+        }
+    }
+
+    /// As NALs de um quadro Annex-B, sem os começos (`00 00 01` ou
+    /// `00 00 00 01`) e sem os zeros que sobram no fim de cada uma.
+    pub fn nals(quadro: &[u8]) -> Vec<&[u8]> {
+        let mut comecos = Vec::new();
+        let mut i = 0;
+        while i + 2 < quadro.len() {
+            if quadro[i] == 0 && quadro[i + 1] == 0 && quadro[i + 2] == 1 {
+                comecos.push((i, i + 3));
+                i += 3;
+            } else {
+                i += 1;
+            }
+        }
+        comecos
+            .iter()
+            .enumerate()
+            .map(|(k, &(_, inicio))| {
+                let fim = comecos.get(k + 1).map_or(quadro.len(), |&(p, _)| p);
+                let mut nal = &quadro[inicio..fim];
+                while let Some((&0, antes)) = nal.split_last() {
+                    nal = antes;
+                }
+                nal
+            })
+            .filter(|nal| !nal.is_empty())
+            .collect()
+    }
+
+    #[cfg(test)]
+    mod testes {
+        use super::*;
+
+        const CHAVE: [u8; 32] = [7; 32];
+
+        fn quadro_de_teste() -> Vec<u8> {
+            let mut q = vec![
+                0, 0, 0, 1, 0x67, 0x42, 0xC0, 0x1F, 0, 0, 0, 1, 0x68, 0xCE, 0x3C, 0x80,
+            ];
+            q.extend_from_slice(&[0, 0, 0, 1, 0x65]);
+            q.extend((0..5000_u32).map(|i| (i * 31 % 251) as u8));
+            q.extend_from_slice(&[0, 0, 1, 0x65]);
+            q.extend((0..300_u32).map(|i| (i * 17 % 253) as u8));
+            q
+        }
+
+        #[test]
+        fn a_voz_vai_e_volta_e_leva_o_cabecalho_no_fim() {
+            let mut c = Cifrador::novo(CHAVE, 3, 42);
+            let voz = [0xF8_u8; 120];
+            let cifrada = c.cifrar_tudo(&voz);
+            assert_eq!(cifrada.len(), 120 + ETIQUETA + CABECALHO);
+            assert_eq!(cifrada[cifrada.len() - CABECALHO], 3, "a época");
+            assert_eq!(&cifrada[cifrada.len() - 8..], &0_u64.to_be_bytes());
+            assert_ne!(&cifrada[..120], &voz[..]);
+            let d = Decifrador::novo(CHAVE);
+            assert_eq!(d.decifrar_tudo(42, &cifrada).unwrap(), voz);
+            // O contador anda.
+            let segunda = c.cifrar_tudo(&voz);
+            assert_eq!(&segunda[segunda.len() - 8..], &1_u64.to_be_bytes());
+        }
+
+        #[test]
+        fn um_byte_mudado_ou_outro_remetente_e_recusado() {
+            let mut c = Cifrador::novo(CHAVE, 0, 1);
+            let mut cifrada = c.cifrar_tudo(b"ola");
+            let d = Decifrador::novo(CHAVE);
+            assert_eq!(d.decifrar_tudo(2, &cifrada), Err(Erro::Autenticacao));
+            cifrada[0] ^= 1;
+            assert_eq!(d.decifrar_tudo(1, &cifrada), Err(Erro::Autenticacao));
+            assert_eq!(d.decifrar_tudo(1, &[1, 2, 3]), Err(Erro::Curto));
+        }
+
+        #[test]
+        fn as_nals_saem_sem_os_comecos() {
+            let q = quadro_de_teste();
+            let n = nals(&q);
+            assert_eq!(n.len(), 4);
+            assert_eq!(n[0], &[0x67, 0x42, 0xC0, 0x1F]);
+            assert_eq!(n[1], &[0x68, 0xCE, 0x3C, 0x80]);
+            assert_eq!(n[2].len(), 5001);
+            assert_eq!(n[3].len(), 301);
+        }
+
+        #[test]
+        fn na_forma_nal_os_cabecalhos_e_os_parametros_ficam_em_claro() {
+            let q = quadro_de_teste();
+            let mut c = Cifrador::novo(CHAVE, 1, 9);
+            let forma = Forma::Nal { claro: 3 };
+            let cifrado = c.cifrar_video(forma, &q);
+            let antes = nals(&q);
+            let depois = nals(&cifrado);
+            assert_eq!(depois.len(), antes.len(), "nenhuma NAL nova nem perdida");
+            assert_eq!(depois[0], antes[0], "SPS em claro");
+            assert_eq!(depois[1], antes[1], "PPS em claro");
+            assert_eq!(&depois[2][..3], &antes[2][..3], "os 3 primeiros da fatia");
+            assert_eq!(&depois[3][..3], &antes[3][..3]);
+            assert_ne!(&depois[2][3..40], &antes[2][3..40], "o resto, cifrado");
+            let d = Decifrador::novo(CHAVE);
+            let decifrado = d.decifrar_video(forma, 9, &cifrado).unwrap();
+            assert_eq!(nals(&decifrado), antes);
+        }
+
+        #[test]
+        fn o_que_foi_cifrado_nunca_forma_um_comeco_de_nal() {
+            // Muitos quadros: o contador passa por 1 (`… 00 00 01` no
+            // cabeçalho) e por 256, e a cifra sorteia zeros à vontade.
+            let mut c = Cifrador::novo(CHAVE, 0, 0);
+            let d = Decifrador::novo(CHAVE);
+            let forma = Forma::Nal { claro: 1 };
+            let mut fatia = vec![0, 0, 0, 1, 0x41];
+            fatia.extend(std::iter::repeat_n(0_u8, 2000));
+            // Uma NAL de verdade nunca termina em zero (o `rbsp_stop_one_bit`).
+            fatia.push(0x80);
+            for _ in 0..600 {
+                let cifrado = c.cifrar_video(forma, &fatia);
+                assert_eq!(nals(&cifrado).len(), 1, "a fatia continua uma só");
+                assert_ne!(cifrado.last(), Some(&0), "nunca termina em zero");
+                assert_eq!(d.decifrar_video(forma, 0, &cifrado).unwrap(), fatia);
+            }
+        }
+
+        #[test]
+        fn a_forma_inteira_e_a_clara_vao_e_voltam() {
+            let q = quadro_de_teste();
+            let d = Decifrador::novo(CHAVE);
+            let mut c = Cifrador::novo(CHAVE, 0, 5);
+            let inteiro = c.cifrar_video(Forma::Inteiro, &q);
+            assert_ne!(&inteiro[..4], &[0, 0, 0, 1]);
+            assert_eq!(d.decifrar_video(Forma::Inteiro, 5, &inteiro).unwrap(), q);
+            // O começo de 3 bytes do quadro de teste volta como era: a forma
+            // inteira não olha dentro do quadro.
+            assert_eq!(c.cifrar_video(Forma::Claro, &q), q);
+            assert_eq!(d.decifrar_video(Forma::Claro, 5, &q).unwrap(), q);
+        }
+
+        #[test]
+        fn sem_fatia_a_forma_nal_recusa() {
+            let so_parametros = [0, 0, 0, 1, 0x67, 1, 2, 3];
+            let mut c = Cifrador::novo(CHAVE, 0, 0);
+            let cifrado = c.cifrar_video(Forma::Nal { claro: 1 }, &so_parametros);
+            let d = Decifrador::novo(CHAVE);
+            assert_eq!(
+                d.decifrar_video(Forma::Nal { claro: 1 }, 0, &cifrado),
+                Err(Erro::SemFatia)
+            );
+        }
+    }
+}
+
+// ---- o quadro e a voz de mentira ------------------------------------------------
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use cifra::{Cifrador, Decifrador, Forma};
+use rand::{RngExt, SeedableRng};
+use seele_enlace::teste::config_de_rtc_cru;
+use str0m::format::Codec;
+use str0m::media::{Direction, KeyframeRequestKind, MediaKind, MediaTime, Mid};
+use str0m::net::{Protocol, Receive};
+use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
+use tokio::net::UdpSocket;
+use tokio::sync::mpsc;
+
+const QUADROS_POR_SEGUNDO: u32 = 30;
+const VOZ: usize = 120;
+const VOZ_A_CADA: Duration = Duration::from_millis(20);
+const CONGELADO: Duration = Duration::from_millis(200);
+const REPETIR_O_PEDIDO: Duration = Duration::from_millis(300);
+const ENTRE_CHAVES: Duration = Duration::from_millis(300);
+/// O que o produto espera por uma retransmissão (`midia::ESPERA_PELA_RETRANSMISSAO`).
+const ESPERA_PELA_RETRANSMISSAO: Duration = Duration::from_millis(500);
+/// Quem transmite cifra voz e vídeo com **um** contador: o nonce é remetente ‖
+/// contador, e dois contadores com o mesmo remetente repetiriam nonces.
+const REMETENTE: u32 = 0x5EE1_0001;
+const CHAVE_DO_GRUPO: [u8; 32] = [0x42; 32];
+
+const SPS: [u8; 8] = [0x67, 0x42, 0xC0, 0x1F, 0x8C, 0x8D, 0x40, 0x50];
+const PPS: [u8; 4] = [0x68, 0xCE, 0x3C, 0x80];
+const INICIO_DE_NAL: [u8; 4] = [0, 0, 0, 1];
+const MARCA: &[u8; 4] = b"SEEL";
+/// A marca e três campos em hexadecimal: id (8), instante (16), tamanho (8).
+/// Em texto para não haver `00 00 01` dentro do NAL.
+const CAMPOS: usize = 4 + 8 + 16 + 8;
+
+/// O relógio da medida: um só no processo, lido pelos dois lados.
+fn agora_us() -> u64 {
+    static ZERO: OnceLock<Instant> = OnceLock::new();
+    ZERO.get_or_init(Instant::now).elapsed().as_micros() as u64
+}
+
+/// Um quadro com forma de H.264 Annex-B, com `tamanho` bytes ao todo: a chave
+/// é SPS + PPS + NAL 5, o delta um NAL 1, e o fim do NAL é `0x80`, como o
+/// `rbsp_stop_one_bit` de um quadro de verdade.
+fn quadro_h264(chave: bool, id: u32, instante_us: u64, tamanho: usize) -> Vec<u8> {
+    let minimo = INICIO_DE_NAL.len() * 3 + SPS.len() + PPS.len() + 2 + CAMPOS;
+    let tamanho = tamanho.max(minimo);
+    let mut q = Vec::with_capacity(tamanho);
+    if chave {
+        q.extend_from_slice(&INICIO_DE_NAL);
+        q.extend_from_slice(&SPS);
+        q.extend_from_slice(&INICIO_DE_NAL);
+        q.extend_from_slice(&PPS);
+    }
+    q.extend_from_slice(&INICIO_DE_NAL);
+    q.push(if chave { 0x65 } else { 0x41 });
+    q.extend_from_slice(MARCA);
+    q.extend_from_slice(format!("{id:08x}{instante_us:016x}{tamanho:08x}").as_bytes());
+    q.resize(tamanho - 1, 0xA5);
+    q.push(0x80);
+    q
+}
+
+/// O que o receptor lê de volta: (é chave, id, instante, tamanho declarado).
+fn ler_quadro_h264(dados: &[u8]) -> Option<(bool, u32, u64, usize)> {
+    let onde = dados
+        .get(..96.min(dados.len()))?
+        .windows(MARCA.len())
+        .position(|j| j == MARCA)?;
+    let nal = *dados.get(onde.checked_sub(1)?)?;
+    let campos = std::str::from_utf8(dados.get(onde + 4..onde + CAMPOS)?).ok()?;
+    let id = u32::from_str_radix(campos.get(0..8)?, 16).ok()?;
+    let instante = u64::from_str_radix(campos.get(8..24)?, 16).ok()?;
+    let tamanho = usize::from_str_radix(campos.get(24..32)?, 16).ok()?;
+    Some((nal & 0x1F == 5, id, instante, tamanho))
+}
+
+fn voz(numero: u32, instante_us: u64) -> Vec<u8> {
+    let mut pacote = Vec::with_capacity(VOZ);
+    pacote.push(0xF8);
+    pacote.extend_from_slice(&numero.to_be_bytes());
+    pacote.extend_from_slice(&instante_us.to_be_bytes());
+    pacote.resize(VOZ, 0x5A);
+    pacote
+}
+
+fn ler_voz(dados: &[u8]) -> Option<(u32, u64)> {
+    if dados.len() != VOZ {
+        return None;
+    }
+    Some((
+        u32::from_be_bytes(dados.get(1..5)?.try_into().ok()?),
+        u64::from_be_bytes(dados.get(5..13)?.try_into().ok()?),
+    ))
+}
+
+// ---- uma ponta: um `Rtc`, um socket e a perda ------------------------------------
+
+/// O que a lógica de cima pede a uma ponta.
+enum Pedido {
+    Escrever {
+        tipo: MediaKind,
+        tempo: MediaTime,
+        dados: Vec<u8>,
+    },
+    PedirChave,
+}
+
+/// O que a ponta conta para cima.
+enum Aviso {
+    Ligou,
+    Midia {
+        tipo: MediaKind,
+        dados: Vec<u8>,
+        tempo: MediaTime,
+        contiguo: bool,
+    },
+    PedidoDeChave,
+}
+
+/// A perda de um enlace: cada datagrama RTP ou RTCP (o primeiro byte entre
+/// 128 e 191, RFC 7983) que entra ou sai some com a probabilidade `p`. ICE e
+/// DTLS passam sempre, para a medida não depender da sorte da ligação.
+struct Perda {
+    p: f64,
+    sorte: rand::rngs::StdRng,
+}
+
+impl Perda {
+    fn nova(p: f64, semente: u64) -> Self {
+        Self {
+            p,
+            sorte: rand::rngs::StdRng::seed_from_u64(semente),
+        }
+    }
+
+    fn some(&mut self, datagrama: &[u8]) -> bool {
+        self.p > 0.0
+            && datagrama.first().is_some_and(|b| (128..=191).contains(b))
+            && self.sorte.random_bool(self.p)
+    }
+}
+
+struct Ponta {
+    rtc: Rtc,
+    socket: UdpSocket,
+    local: SocketAddr,
+    perda: Perda,
+    tipos: HashMap<Mid, MediaKind>,
+}
+
+fn pt_de(rtc: &mut Rtc, mid: Mid, tipo: MediaKind) -> Option<str0m::format::PayloadParams> {
+    let codec = if tipo == MediaKind::Video {
+        Codec::H264
+    } else {
+        Codec::Opus
+    };
+    let escritor = rtc.writer(mid)?;
+    let pt = escritor
+        .payload_params()
+        .find(|p| p.spec().codec == codec)
+        .copied();
+    pt
+}
+
+impl Ponta {
+    fn mid_de(&self, tipo: MediaKind) -> Option<Mid> {
+        self.tipos
+            .iter()
+            .find(|(_, t)| **t == tipo)
+            .map(|(m, _)| *m)
+    }
+
+    async fn rodar(
+        mut self,
+        mut pedidos: mpsc::UnboundedReceiver<Pedido>,
+        avisos: mpsc::UnboundedSender<Aviso>,
+    ) {
+        let mut buffer = vec![0_u8; 2000];
+        loop {
+            let agora = Instant::now();
+            let _ = self.rtc.handle_input(Input::Timeout(agora));
+            let prazo = loop {
+                match self.rtc.poll_output() {
+                    Ok(Output::Timeout(quando)) => break quando,
+                    Ok(Output::Transmit(t)) => {
+                        if !self.perda.some(&t.contents) {
+                            let _ = self.socket.send_to(&t.contents, t.destination).await;
+                        }
+                    }
+                    Ok(Output::Event(evento)) => {
+                        let aviso = match evento {
+                            Event::Connected => Some(Aviso::Ligou),
+                            Event::MediaAdded(m) => {
+                                self.tipos.insert(m.mid, m.kind);
+                                None
+                            }
+                            Event::MediaData(d) => {
+                                self.tipos.get(&d.mid).map(|tipo| Aviso::Midia {
+                                    tipo: *tipo,
+                                    tempo: d.time,
+                                    contiguo: d.contiguous,
+                                    dados: d.data.to_vec(),
+                                })
+                            }
+                            Event::KeyframeRequest(_) => Some(Aviso::PedidoDeChave),
+                            _ => None,
+                        };
+                        if let Some(aviso) = aviso {
+                            if avisos.send(aviso).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                    Err(_) => return,
+                }
+            };
+            let acordar = prazo.min(agora + Duration::from_millis(20));
+            tokio::select! {
+                pronto = self.socket.readable() => {
+                    if pronto.is_err() {
+                        return;
+                    }
+                    for _ in 0..64 {
+                        let Ok((tamanho, de)) = self.socket.try_recv_from(&mut buffer) else {
+                            break;
+                        };
+                        let dados = &buffer[..tamanho];
+                        if self.perda.some(dados) {
+                            continue;
+                        }
+                        if let Ok(recebido) = Receive::new(Protocol::Udp, de, self.local, dados) {
+                            let _ = self.rtc.handle_input(Input::Receive(Instant::now(), recebido));
+                        }
+                    }
+                }
+                pedido = pedidos.recv() => {
+                    let Some(pedido) = pedido else { return };
+                    let agora = Instant::now();
+                    match pedido {
+                        Pedido::Escrever { tipo, tempo, dados } => {
+                            if let Some(mid) = self.mid_de(tipo) {
+                                if let Some(pt) = pt_de(&mut self.rtc, mid, tipo) {
+                                    if let Some(w) = self.rtc.writer(mid) {
+                                        let _ = w.write(pt.pt(), agora, tempo, dados);
+                                    }
+                                }
+                            }
+                        }
+                        Pedido::PedirChave => {
+                            if let Some(mid) = self.mid_de(MediaKind::Video) {
+                                if let Some(mut w) = self.rtc.writer(mid) {
+                                    let _ = w.request_keyframe(None, KeyframeRequestKind::Pli);
+                                }
+                            }
+                        }
+                    }
+                }
+                () = tokio::time::sleep_until(tokio::time::Instant::from_std(acordar)) => {}
+            }
+        }
+    }
+}
+
+/// Liga uma ponta numa tarefa e devolve os dois lados dela.
+fn ligar(
+    ponta: Ponta,
+) -> (
+    mpsc::UnboundedSender<Pedido>,
+    mpsc::UnboundedReceiver<Aviso>,
+) {
+    let (pedidos, pedidos_rx) = mpsc::unbounded_channel();
+    let (avisos_tx, avisos) = mpsc::unbounded_channel();
+    tokio::spawn(ponta.rodar(pedidos_rx, avisos_tx));
+    (pedidos, avisos)
+}
+
+fn configuracao() -> RtcConfig {
+    // A do produto (`midia::configurar`), sem a estimativa de banda: a carga
+    // daqui é de taxa fixa, igual nos dois caminhos.
+    config_de_rtc_cru()
+        .clear_codecs()
+        .enable_h264(true)
+        .enable_opus(true, false)
+        .set_reordering_timeout_video(Some(ESPERA_PELA_RETRANSMISSAO))
+        .set_reordering_size_audio(0)
+}
+
+/// O endereço desta máquina no caminho até `destino` (o truque do `connect`
+/// num socket UDP: nada sai, e o sistema escolhe a interface).
+fn ip_ate(destino: SocketAddr) -> IpAddr {
+    let s = std::net::UdpSocket::bind(SocketAddr::new(
+        if destino.is_ipv4() {
+            IpAddr::from([0, 0, 0, 0])
+        } else {
+            IpAddr::from([0_u16; 8])
+        },
+        0,
+    ))
+    .unwrap();
+    s.connect(destino).unwrap();
+    s.local_addr().unwrap().ip()
+}
+
+async fn socket_em(ip: IpAddr) -> (UdpSocket, SocketAddr) {
+    let socket = UdpSocket::bind(SocketAddr::new(ip, 0)).await.unwrap();
+    let _ = socket2::SockRef::from(&socket).set_recv_buffer_size(4 * 1024 * 1024);
+    let _ = socket2::SockRef::from(&socket).set_send_buffer_size(1024 * 1024);
+    let local = socket.local_addr().unwrap();
+    (socket, local)
+}
+
+// ---- o que se mede ----------------------------------------------------------------
+
+#[derive(Default)]
+struct Painel {
+    /// Quem transmite gera só depois que as duas pontas estão ligadas.
+    transmitir: AtomicBool,
+    gerados: AtomicU64,
+    chaves: AtomicU64,
+    pedidos_recebidos: AtomicU64,
+    voz_enviada: Mutex<Vec<u64>>,
+    /// (quando ficou exibível, latência), em µs.
+    exibidos: Mutex<Vec<(u64, u64)>>,
+    /// (quando saiu, latência), em µs.
+    voz_chegou: Mutex<Vec<(u64, u64)>>,
+    quadros_entregues: AtomicU64,
+    indecifraveis: AtomicU64,
+    voz_indecifravel: AtomicU64,
+    quebras: AtomicU64,
+    pedidos: AtomicU64,
+}
+
+/// O resultado de uma rodada, já recortado na janela.
+#[derive(Debug, Clone)]
+struct Medida {
+    gerados: u64,
+    entregues: u64,
+    exibidos: u64,
+    indecifraveis: u64,
+    quebras: u64,
+    pedidos: u64,
+    latencias_ms: Vec<f64>,
+    congelado_ms: f64,
+    travadas: u64,
+    voz_enviada: u64,
+    voz_latencias_ms: Vec<f64>,
+    voz_indecifravel: u64,
+    chaves: u64,
+    pedidos_recebidos: u64,
+}
+
+impl Medida {
+    fn mediana(v: &[f64]) -> f64 {
+        percentil(v, 0.5)
+    }
+
+    fn voz_perdida(&self) -> f64 {
+        if self.voz_enviada == 0 {
+            return 0.0;
+        }
+        1.0 - self.voz_latencias_ms.len() as f64 / self.voz_enviada as f64
+    }
+}
+
+fn percentil(v: &[f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return f64::NAN;
+    }
+    let mut o = v.to_vec();
+    o.sort_by(f64::total_cmp);
+    o[((o.len() - 1) as f64 * p).round() as usize]
+}
+
+/// Corta o painel na janela `[inicio, fim)` (µs do relógio da medida).
+fn recortar(painel: &Painel, inicio: u64, fim: u64, gerados: (u64, u64)) -> Medida {
+    let exibidos: Vec<(u64, u64)> = painel
+        .exibidos
+        .lock()
+        .unwrap()
+        .iter()
+        .copied()
+        .filter(|(t, _)| (inicio..fim).contains(t))
+        .collect();
+    let mut congelado = 0_u64;
+    let mut travadas = 0_u64;
+    let mut anterior = inicio;
+    for t in exibidos.iter().map(|(t, _)| *t).chain([fim]) {
+        let buraco = t.saturating_sub(anterior);
+        if buraco > CONGELADO.as_micros() as u64 {
+            congelado += buraco;
+            travadas += 1;
+        }
+        anterior = t;
+    }
+    let enviadas: Vec<u64> = painel
+        .voz_enviada
+        .lock()
+        .unwrap()
+        .iter()
+        .copied()
+        .filter(|t| (inicio..fim).contains(t))
+        .collect();
+    let voz: Vec<f64> = painel
+        .voz_chegou
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(saiu, _)| (inicio..fim).contains(saiu))
+        .map(|(_, l)| *l as f64 / 1000.0)
+        .collect();
+    Medida {
+        gerados: gerados.1 - gerados.0,
+        entregues: painel.quadros_entregues.load(Ordering::Relaxed),
+        exibidos: exibidos.len() as u64,
+        indecifraveis: painel.indecifraveis.load(Ordering::Relaxed),
+        quebras: painel.quebras.load(Ordering::Relaxed),
+        pedidos: painel.pedidos.load(Ordering::Relaxed),
+        latencias_ms: exibidos.iter().map(|(_, l)| *l as f64 / 1000.0).collect(),
+        congelado_ms: congelado as f64 / 1000.0,
+        travadas,
+        voz_enviada: enviadas.len() as u64,
+        voz_latencias_ms: voz,
+        voz_indecifravel: painel.voz_indecifravel.load(Ordering::Relaxed),
+        chaves: painel.chaves.load(Ordering::Relaxed),
+        pedidos_recebidos: painel.pedidos_recebidos.load(Ordering::Relaxed),
+    }
+}
+
+// ---- quem transmite, quem assiste, e o anfitrião de hoje ----------------------------
+
+#[derive(Debug, Clone, Copy)]
+struct Carga {
+    delta: usize,
+    chave: usize,
+}
+
+async fn transmitir(
+    pedidos: mpsc::UnboundedSender<Pedido>,
+    mut avisos: mpsc::UnboundedReceiver<Aviso>,
+    forma: Forma,
+    carga: Carga,
+    painel: Arc<Painel>,
+) {
+    let mut cifrador = Cifrador::novo(CHAVE_DO_GRUPO, 0, REMETENTE);
+    let periodo = Duration::from_secs(1) / QUADROS_POR_SEGUNDO;
+    let mut quadro = tokio::time::interval(periodo);
+    quadro.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut fala = tokio::time::interval(VOZ_A_CADA);
+    fala.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut id = 0_u32;
+    let mut numero_da_voz = 0_u32;
+    let mut quer_chave = true;
+    let mut ultima_chave: Option<Instant> = None;
+    let mut zero_us: Option<u64> = None;
+    loop {
+        tokio::select! {
+            aviso = avisos.recv() => match aviso {
+                None => return,
+                Some(Aviso::PedidoDeChave) => {
+                    painel.pedidos_recebidos.fetch_add(1, Ordering::Relaxed);
+                    if ultima_chave.is_none_or(|c| c.elapsed() >= ENTRE_CHAVES) {
+                        quer_chave = true;
+                    }
+                }
+                Some(_) => {}
+            },
+            _ = quadro.tick() => {
+                if !painel.transmitir.load(Ordering::Acquire) {
+                    continue;
+                }
+                let instante = agora_us();
+                let zero = *zero_us.get_or_insert(instante);
+                let chave = quer_chave;
+                let dados = quadro_h264(chave, id, instante, if chave { carga.chave } else { carga.delta });
+                let dados = cifrador.cifrar_video(forma, &dados);
+                if chave && std::env::var_os("PROVA_DETALHE").is_some() {
+                    eprintln!("      t={}ms chave {id} de {} bytes sai", agora_us() / 1000, dados.len());
+                }
+                let tempo = MediaTime::from_90khz((instante - zero) * 9 / 100);
+                if pedidos.send(Pedido::Escrever { tipo: MediaKind::Video, tempo, dados }).is_err() {
+                    return;
+                }
+                id += 1;
+                painel.gerados.fetch_add(1, Ordering::Relaxed);
+                if chave {
+                    quer_chave = false;
+                    ultima_chave = Some(Instant::now());
+                    painel.chaves.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            _ = fala.tick() => {
+                if !painel.transmitir.load(Ordering::Acquire) {
+                    continue;
+                }
+                let instante = agora_us();
+                let mut dados = voz(numero_da_voz, instante);
+                if forma != Forma::Claro {
+                    dados = cifrador.cifrar_tudo(&dados);
+                }
+                let tempo = MediaTime::new(
+                    u64::from(numero_da_voz) * 960,
+                    str0m::media::Frequency::FORTY_EIGHT_KHZ,
+                );
+                numero_da_voz += 1;
+                if pedidos.send(Pedido::Escrever { tipo: MediaKind::Audio, tempo, dados }).is_err() {
+                    return;
+                }
+                painel.voz_enviada.lock().unwrap().push(instante);
+            }
+        }
+    }
+}
+
+/// O decodificador de mentira de `rtp_sob_perda.rs`: um delta só é exibível se
+/// a cadeia desde a última chave está inteira; quebrada, pede chave (PLI) e
+/// repete o pedido a cada 300 ms.
+async fn assistir(
+    pedidos: mpsc::UnboundedSender<Pedido>,
+    mut avisos: mpsc::UnboundedReceiver<Aviso>,
+    forma: Forma,
+    painel: Arc<Painel>,
+) {
+    let decifrador = Decifrador::novo(CHAVE_DO_GRUPO);
+    let mut ultimo: Option<u32> = None;
+    let mut quebrada = false;
+    let mut ultimo_pedido: Option<Instant> = None;
+    let mut vozes: HashSet<u32> = HashSet::new();
+    let mut relogio = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        tokio::select! {
+            aviso = avisos.recv() => match aviso {
+                None => return,
+                Some(Aviso::Midia { tipo: MediaKind::Video, dados, .. }) => {
+                    painel.quadros_entregues.fetch_add(1, Ordering::Relaxed);
+                    let aberto = decifrador.decifrar_video(forma, REMETENTE, &dados);
+                    let lido = aberto.as_deref().ok().and_then(ler_quadro_h264);
+                    if aberto.is_err() {
+                        painel.indecifraveis.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let exibivel = lido.filter(|(chave, id, _, tamanho)| {
+                        let inteiro = aberto.as_ref().is_ok_and(|a| a.len() == *tamanho);
+                        let segue = ultimo.is_some_and(|u| *id == u + 1);
+                        inteiro && (*chave || (segue && !quebrada))
+                    });
+                    if std::env::var_os("PROVA_DETALHE").is_some() && (quebrada || exibivel.is_none()) {
+                        eprintln!(
+                            "      t={}ms quadro {:?} tamanho {} aberto {:?} último {:?} quebrada {quebrada}",
+                            agora_us() / 1000,
+                            lido.map(|(c, id, _, t)| (c, id, t)),
+                            dados.len(),
+                            aberto.as_ref().map(Vec::len),
+                            ultimo,
+                        );
+                    }
+                    match (lido, exibivel) {
+                        (Some((_, id, _, _)), _) if ultimo.is_some_and(|u| id <= u) => {}
+                        (_, Some((_, id, instante, _))) => {
+                            let agora = agora_us();
+                            painel.exibidos.lock().unwrap().push((agora, agora.saturating_sub(instante)));
+                            ultimo = Some(id);
+                            quebrada = false;
+                        }
+                        _ => {
+                            if !quebrada {
+                                quebrada = true;
+                                ultimo_pedido = None;
+                                painel.quebras.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
+                Some(Aviso::Midia { tipo: MediaKind::Audio, dados, .. }) => {
+                    let aberto = if forma == Forma::Claro {
+                        Ok(dados)
+                    } else {
+                        decifrador.decifrar_tudo(REMETENTE, &dados)
+                    };
+                    match aberto.ok().as_deref().and_then(ler_voz) {
+                        Some((n, saiu)) => {
+                            if vozes.insert(n) {
+                                painel.voz_chegou.lock().unwrap().push((saiu, agora_us().saturating_sub(saiu)));
+                            }
+                        }
+                        None => {
+                            painel.voz_indecifravel.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+                Some(_) => {}
+            },
+            _ = relogio.tick() => {}
+        }
+        if quebrada && ultimo_pedido.is_none_or(|q| q.elapsed() >= REPETIR_O_PEDIDO) {
+            ultimo_pedido = Some(Instant::now());
+            painel.pedidos.fetch_add(1, Ordering::Relaxed);
+            if pedidos.send(Pedido::PedirChave).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+/// O anfitrião de hoje (ADR 0067): recebe o quadro de quem transmite e o
+/// repassa, quadro a quadro, a quem assiste; o pedido de chave de quem assiste
+/// vai a quem transmite. Não abre nada: com cifra, repassa a cifra.
+async fn repassar(
+    de_quem_transmite: (
+        mpsc::UnboundedSender<Pedido>,
+        mpsc::UnboundedReceiver<Aviso>,
+    ),
+    a_quem_assiste: (
+        mpsc::UnboundedSender<Pedido>,
+        mpsc::UnboundedReceiver<Aviso>,
+    ),
+    avisos_de_ligado: mpsc::UnboundedSender<Aviso>,
+) {
+    let (a_transmissor, mut do_transmissor) = de_quem_transmite;
+    let (ao_espectador, mut do_espectador) = a_quem_assiste;
+    loop {
+        tokio::select! {
+            aviso = do_transmissor.recv() => match aviso {
+                None => return,
+                Some(Aviso::Midia { tipo, dados, tempo, contiguo }) => {
+                    if std::env::var_os("PROVA_DETALHE").is_some()
+                        && tipo == MediaKind::Video
+                        && cifra::nals(&dados).iter().any(|n| n.first().is_some_and(|b| b & 0x1F == 5))
+                    {
+                        eprintln!("      anfitrião: chave de {} bytes, contígua {contiguo}", dados.len());
+                    }
+                    let _ = ao_espectador.send(Pedido::Escrever { tipo, tempo, dados });
+                }
+                Some(Aviso::Ligou) => {
+                    let _ = avisos_de_ligado.send(Aviso::Ligou);
+                }
+                Some(_) => {}
+            },
+            aviso = do_espectador.recv() => match aviso {
+                None => return,
+                Some(Aviso::PedidoDeChave) => {
+                    let _ = a_transmissor.send(Pedido::PedirChave);
+                }
+                Some(Aviso::Ligou) => {
+                    let _ = avisos_de_ligado.send(Aviso::Ligou);
+                }
+                Some(_) => {}
+            },
+        }
+    }
+}
+
+/// Repassa os avisos de uma ponta a quem a usa, contando os `Ligou` à parte.
+fn separar_ligado(
+    mut avisos: mpsc::UnboundedReceiver<Aviso>,
+    ligados: mpsc::UnboundedSender<Aviso>,
+) -> mpsc::UnboundedReceiver<Aviso> {
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(aviso) = avisos.recv().await {
+            let r = if matches!(aviso, Aviso::Ligou) {
+                ligados.send(aviso)
+            } else {
+                tx.send(aviso)
+            };
+            if r.is_err() {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+// ---- os caminhos --------------------------------------------------------------------
+
+/// As pontas de quem transmite e de quem assiste, já com o caminho montado.
+struct Montado {
+    transmissor: (
+        mpsc::UnboundedSender<Pedido>,
+        mpsc::UnboundedReceiver<Aviso>,
+    ),
+    espectador: (
+        mpsc::UnboundedSender<Pedido>,
+        mpsc::UnboundedReceiver<Aviso>,
+    ),
+    /// Quantos `Ligou` esperar antes de transmitir.
+    ligacoes: usize,
+    ligados: mpsc::UnboundedReceiver<Aviso>,
+}
+
+/// Uma oferta de `a` (só envio) aceita por `b`: devolve os mids de vídeo e voz.
+fn negociar(a: &mut Rtc, b: &mut Rtc, direcao: Direction) -> (Mid, Mid) {
+    let mut mudanca = a.sdp_api();
+    let video = mudanca.add_media(MediaKind::Video, direcao, None, None, None);
+    let audio = mudanca.add_media(MediaKind::Audio, direcao, None, None, None);
+    let (oferta, pendente) = mudanca.apply().unwrap();
+    let resposta = b.sdp_api().accept_offer(oferta).unwrap();
+    a.sdp_api().accept_answer(pendente, resposta).unwrap();
+    (video, audio)
+}
+
+/// O caminho de hoje: quem transmite → o anfitrião → quem assiste, tudo nesta
+/// máquina, com a perda nos dois enlaces de fora (o de quem transmite e o de
+/// quem assiste), como na nuvem.
+async fn montar_hoje(perda: f64, semente: u64) -> Montado {
+    let ip = IpAddr::from([127, 0, 0, 1]);
+    let (s_t, e_t) = socket_em(ip).await;
+    let (s_a1, e_a1) = socket_em(ip).await;
+    let (s_a2, e_a2) = socket_em(ip).await;
+    let (s_e, e_e) = socket_em(ip).await;
+    let agora = Instant::now();
+    let mut transmissor = configuracao().build(agora);
+    let mut anfitriao_de_la = configuracao().build(agora);
+    let mut anfitriao_de_ca = configuracao().build(agora);
+    let mut espectador = configuracao().build(agora);
+    let (v1, a1) = negociar(&mut transmissor, &mut anfitriao_de_la, Direction::SendOnly);
+    let (v2, a2) = negociar(&mut anfitriao_de_ca, &mut espectador, Direction::SendOnly);
+    transmissor.add_local_candidate(Candidate::host(e_t, "udp").unwrap());
+    anfitriao_de_la.add_local_candidate(Candidate::host(e_a1, "udp").unwrap());
+    transmissor.add_remote_candidate(Candidate::host(e_a1, "udp").unwrap());
+    anfitriao_de_ca.add_local_candidate(Candidate::host(e_a2, "udp").unwrap());
+    espectador.add_local_candidate(Candidate::host(e_e, "udp").unwrap());
+    anfitriao_de_ca.add_remote_candidate(Candidate::host(e_e, "udp").unwrap());
+    let tipos = |v: Mid, a: Mid| HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]);
+    let ponta = |rtc, socket, local, p, s, t| Ponta {
+        rtc,
+        socket,
+        local,
+        perda: Perda::nova(p, s),
+        tipos: t,
+    };
+    let t = ligar(ponta(transmissor, s_t, e_t, perda, semente, tipos(v1, a1)));
+    let la = ligar(ponta(anfitriao_de_la, s_a1, e_a1, 0.0, 0, tipos(v1, a1)));
+    let ca = ligar(ponta(anfitriao_de_ca, s_a2, e_a2, 0.0, 0, tipos(v2, a2)));
+    let e = ligar(ponta(
+        espectador,
+        s_e,
+        e_e,
+        perda,
+        semente ^ 0xE5,
+        tipos(v2, a2),
+    ));
+    let (ligados_tx, ligados) = mpsc::unbounded_channel();
+    tokio::spawn(repassar(la, ca, ligados_tx.clone()));
+    let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
+    let e = (e.0, separar_ligado(e.1, ligados_tx));
+    Montado {
+        transmissor: t,
+        espectador: e,
+        ligacoes: 4,
+        ligados,
+    }
+}
+
+// ---- a medida de uma célula ----------------------------------------------------------
+
+#[derive(Debug, Clone)]
+enum Caminho {
+    Hoje,
+    Nuvem(Arc<sfu::Api>),
+}
+
+impl Caminho {
+    fn nome(&self) -> &'static str {
+        match self {
+            Self::Hoje => "hoje (anfitrião)",
+            Self::Nuvem(_) => "nuvem (SFU)",
+        }
+    }
+}
+
+const fn nome_da_forma(forma: Forma) -> &'static str {
+    match forma {
+        Forma::Claro => "claro",
+        Forma::Inteiro => "inteiro",
+        Forma::Nal { .. } => "NAL",
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Opcoes {
+    aquecimento: Duration,
+    janela: Duration,
+    carga: Carga,
+    semente: u64,
+}
+
+async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medida {
+    let mut montado = match caminho {
+        Caminho::Hoje => montar_hoje(perda, op.semente).await,
+        Caminho::Nuvem(api) => montar_na_nuvem(api, perda, op.semente).await,
+    };
+    let prazo = tokio::time::Instant::now() + Duration::from_secs(15);
+    for _ in 0..montado.ligacoes {
+        tokio::time::timeout_at(prazo, montado.ligados.recv())
+            .await
+            .expect("as pontas não ligaram em 15 s")
+            .expect("uma ponta caiu antes de ligar");
+    }
+    let painel = Arc::new(Painel::default());
+    let tarefas = [
+        tokio::spawn(transmitir(
+            montado.transmissor.0,
+            montado.transmissor.1,
+            forma,
+            op.carga,
+            Arc::clone(&painel),
+        )),
+        tokio::spawn(assistir(
+            montado.espectador.0,
+            montado.espectador.1,
+            forma,
+            Arc::clone(&painel),
+        )),
+    ];
+    painel.transmitir.store(true, Ordering::Release);
+    tokio::time::sleep(op.aquecimento).await;
+    let inicio = agora_us();
+    let gerados_antes = painel.gerados.load(Ordering::Relaxed);
+    tokio::time::sleep(op.janela).await;
+    let fim = agora_us();
+    let gerados_depois = painel.gerados.load(Ordering::Relaxed);
+    painel.transmitir.store(false, Ordering::Release);
+    // A voz e os quadros dos últimos instantes ainda chegam.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for t in tarefas {
+        t.abort();
+    }
+    if let Caminho::Nuvem(api) = caminho {
+        api.encerrar().await;
+    }
+    recortar(&painel, inicio, fim, (gerados_antes, gerados_depois))
+}
+
+#[cfg(test)]
+mod testes_do_caminho {
+    use super::*;
+
+    fn rapido() -> Opcoes {
+        Opcoes {
+            aquecimento: Duration::from_millis(500),
+            janela: Duration::from_secs(3),
+            carga: Carga {
+                delta: 6 * 1024,
+                chave: 40 * 1024,
+            },
+            semente: 1,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn pelo_caminho_de_hoje_a_forma_nal_chega_e_a_inteira_nao() {
+        let nal = medir(&Caminho::Hoje, Forma::Nal { claro: 1 }, 0.0, rapido()).await;
+        assert!(nal.gerados >= 80, "{nal:?}");
+        assert!(nal.exibidos * 100 >= nal.gerados * 95, "NAL: {nal:?}");
+        assert_eq!(nal.indecifraveis, 0, "NAL: {nal:?}");
+        assert!(nal.voz_perdida() < 0.02, "NAL: {nal:?}");
+
+        let inteiro = medir(&Caminho::Hoje, Forma::Inteiro, 0.0, rapido()).await;
+        assert!(
+            inteiro.exibidos * 2 < inteiro.gerados,
+            "inteiro: {inteiro:?}"
+        );
+        // A voz é toda cifrada nas duas formas, e o Opus não olha dentro.
+        assert!(inteiro.voz_perdida() < 0.02, "inteiro: {inteiro:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn com_perda_o_caminho_de_hoje_recupera_a_forma_nal() {
+        let m = medir(&Caminho::Hoje, Forma::Nal { claro: 1 }, 0.03, rapido()).await;
+        assert!(m.exibidos * 100 >= m.gerados * 80, "{m:?}");
+        assert_eq!(m.indecifraveis, 0, "{m:?}");
+    }
+}
+
+// ---- a nuvem ---------------------------------------------------------------------------
+
+/// O subconjunto da API HTTPS do Cloudflare Realtime SFU que a prova usa
+/// (conferido em developers.cloudflare.com/realtime/sfu/https-api em
+/// 02/12/2026): `sessions/new`, `tracks/new` (local e remota),
+/// `renegotiate` e `tracks/close`. A base é a da Cloudflare
+/// (`https://rtc.live.cloudflare.com/v1`) ou a do SFU de teste da N2.
+mod sfu {
+    use serde_json::{json, Value};
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    pub const BASE_DA_CLOUDFLARE: &str = "https://rtc.live.cloudflare.com/v1";
+
+    pub struct Api {
+        base: String,
+        app: String,
+        segredo: String,
+        http: reqwest::Client,
+        /// As sessões abertas nesta célula, para fechar no fim.
+        sessoes: Mutex<Vec<(String, Vec<String>)>>,
+    }
+
+    impl std::fmt::Debug for Api {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            // O segredo nunca sai daqui.
+            f.debug_struct("Api")
+                .field("base", &self.base)
+                .finish_non_exhaustive()
+        }
+    }
+
+    pub struct Remotas {
+        pub oferta: Option<String>,
+        /// (nome da faixa, mid desta sessão).
+        pub mids: Vec<(String, String)>,
+    }
+
+    impl Api {
+        pub fn nova(base: &str, app: String, segredo: String) -> Self {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            let http = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(5))
+                .build()
+                .expect("o cliente HTTP");
+            Self {
+                base: base.trim_end_matches('/').to_owned(),
+                app,
+                segredo,
+                http,
+                sessoes: Mutex::new(Vec::new()),
+            }
+        }
+
+        pub fn base(&self) -> &str {
+            &self.base
+        }
+
+        async fn pedir(
+            &self,
+            metodo: reqwest::Method,
+            caminho: &str,
+            corpo: Option<Value>,
+        ) -> Value {
+            let url = format!("{}/apps/{}/{caminho}", self.base, self.app);
+            let mut pedido = self.http.request(metodo, &url).bearer_auth(&self.segredo);
+            if let Some(corpo) = corpo {
+                pedido = pedido
+                    .header("content-type", "application/json")
+                    .body(corpo.to_string());
+            }
+            let resposta = pedido
+                .send()
+                .await
+                .unwrap_or_else(|e| panic!("{caminho}: {e}"));
+            let estado = resposta.status();
+            let texto = resposta.text().await.unwrap_or_default();
+            assert!(estado.is_success(), "{caminho}: HTTP {estado}: {texto}");
+            let valor: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
+            if let Some(erro) = valor.get("errorCode") {
+                panic!("{caminho}: {erro} {}", valor["errorDescription"]);
+            }
+            valor
+        }
+
+        pub async fn nova_sessao(&self) -> String {
+            let v = self
+                .pedir(reqwest::Method::POST, "sessions/new", None)
+                .await;
+            let id = v["sessionId"].as_str().expect("sessionId").to_owned();
+            self.sessoes.lock().unwrap().push((id.clone(), Vec::new()));
+            id
+        }
+
+        fn lembrar_mids(&self, sessao: &str, mids: impl IntoIterator<Item = String>) {
+            if let Some((_, m)) = self
+                .sessoes
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .find(|(s, _)| s == sessao)
+            {
+                m.extend(mids);
+            }
+        }
+
+        /// Publica as faixas `(mid, nome)` da oferta e devolve a resposta.
+        pub async fn publicar(
+            &self,
+            sessao: &str,
+            oferta: &str,
+            faixas: &[(String, String)],
+        ) -> String {
+            let corpo = json!({
+                "sessionDescription": { "type": "offer", "sdp": oferta },
+                "tracks": faixas.iter().map(|(mid, nome)| json!({
+                    "location": "local", "mid": mid, "trackName": nome,
+                })).collect::<Vec<_>>(),
+            });
+            let v = self
+                .pedir(
+                    reqwest::Method::POST,
+                    &format!("sessions/{sessao}/tracks/new"),
+                    Some(corpo),
+                )
+                .await;
+            self.lembrar_mids(sessao, faixas.iter().map(|(m, _)| m.clone()));
+            v["sessionDescription"]["sdp"]
+                .as_str()
+                .expect("a resposta")
+                .to_owned()
+        }
+
+        /// Assina as faixas `(sessão de quem publica, nome)`.
+        pub async fn assinar(&self, sessao: &str, de: &[(String, String)]) -> Remotas {
+            let corpo = json!({
+                "tracks": de.iter().map(|(s, nome)| json!({
+                    "location": "remote", "sessionId": s, "trackName": nome,
+                })).collect::<Vec<_>>(),
+            });
+            let v = self
+                .pedir(
+                    reqwest::Method::POST,
+                    &format!("sessions/{sessao}/tracks/new"),
+                    Some(corpo),
+                )
+                .await;
+            let mids: Vec<(String, String)> = v["tracks"]
+                .as_array()
+                .expect("tracks")
+                .iter()
+                .map(|t| {
+                    (
+                        t["trackName"].as_str().unwrap_or_default().to_owned(),
+                        t["mid"].as_str().expect("mid").to_owned(),
+                    )
+                })
+                .collect();
+            self.lembrar_mids(sessao, mids.iter().map(|(_, m)| m.clone()));
+            let oferta = (v["requiresImmediateRenegotiation"].as_bool() == Some(true)).then(|| {
+                v["sessionDescription"]["sdp"]
+                    .as_str()
+                    .expect("a oferta")
+                    .to_owned()
+            });
+            Remotas { oferta, mids }
+        }
+
+        pub async fn renegociar(&self, sessao: &str, resposta: &str) {
+            let corpo = json!({ "sessionDescription": { "type": "answer", "sdp": resposta } });
+            self.pedir(
+                reqwest::Method::PUT,
+                &format!("sessions/{sessao}/renegotiate"),
+                Some(corpo),
+            )
+            .await;
+        }
+
+        /// Fecha as faixas de todas as sessões desta célula (`force`, sem SDP).
+        pub async fn encerrar(&self) {
+            let sessoes = std::mem::take(&mut *self.sessoes.lock().unwrap());
+            for (sessao, mids) in sessoes {
+                if mids.is_empty() {
+                    continue;
+                }
+                let corpo = json!({
+                    "tracks": mids.iter().map(|m| json!({ "mid": m })).collect::<Vec<_>>(),
+                    "force": true,
+                });
+                let url = format!(
+                    "{}/apps/{}/sessions/{sessao}/tracks/close",
+                    self.base, self.app
+                );
+                // O fim não reprova a medida: a sessão expira sozinha.
+                let _ = self
+                    .http
+                    .put(&url)
+                    .bearer_auth(&self.segredo)
+                    .header("content-type", "application/json")
+                    .body(corpo.to_string())
+                    .send()
+                    .await;
+            }
+        }
+    }
+}
+
+/// Um nome de faixa aleatório (16 bytes em hex), nunca o nome de ninguém.
+fn nome_aleatorio() -> String {
+    let bytes: [u8; 16] = rand::rng().random();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// O endereço do SFU, para escolher a interface do candidato local.
+async fn endereco_do_sfu(api: &sfu::Api) -> SocketAddr {
+    let sem_esquema = api
+        .base()
+        .split("://")
+        .nth(1)
+        .unwrap_or(api.base())
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let com_porta = if sem_esquema.contains(':') {
+        sem_esquema
+    } else {
+        format!("{sem_esquema}:443")
+    };
+    tokio::net::lookup_host(com_porta)
+        .await
+        .unwrap()
+        .next()
+        .expect("o endereço do SFU")
+}
+
+/// A nuvem: quem transmite publica uma sessão no SFU, quem assiste abre outra e
+/// assina as duas faixas. A perda fica nos dois enlaces, como em `montar_hoje`.
+async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Montado {
+    let ip = ip_ate(endereco_do_sfu(api).await);
+    let (s_t, e_t) = socket_em(ip).await;
+    let (s_e, e_e) = socket_em(ip).await;
+    let agora = Instant::now();
+
+    // Quem transmite.
+    let mut transmissor = configuracao().build(agora);
+    transmissor.add_local_candidate(Candidate::host(e_t, "udp").unwrap());
+    let mut mudanca = transmissor.sdp_api();
+    let v = mudanca.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
+    let a = mudanca.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let (oferta, pendente) = mudanca.apply().unwrap();
+    let nome_v = nome_aleatorio();
+    let nome_a = nome_aleatorio();
+    let sessao_t = api.nova_sessao().await;
+    let resposta = api
+        .publicar(
+            &sessao_t,
+            &oferta.to_sdp_string(),
+            &[
+                (v.to_string(), nome_v.clone()),
+                (a.to_string(), nome_a.clone()),
+            ],
+        )
+        .await;
+    transmissor
+        .sdp_api()
+        .accept_answer(
+            pendente,
+            str0m::change::SdpAnswer::from_sdp_string(&resposta).unwrap(),
+        )
+        .unwrap();
+
+    // Quem assiste.
+    let mut espectador = configuracao().build(agora);
+    espectador.add_local_candidate(Candidate::host(e_e, "udp").unwrap());
+    let sessao_e = api.nova_sessao().await;
+    let remotas = api
+        .assinar(
+            &sessao_e,
+            &[
+                (sessao_t.clone(), nome_v.clone()),
+                (sessao_t, nome_a.clone()),
+            ],
+        )
+        .await;
+    let oferta = remotas
+        .oferta
+        .expect("o SFU não mandou oferta para assinar");
+    let resposta = espectador
+        .sdp_api()
+        .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap())
+        .unwrap();
+    api.renegociar(&sessao_e, &resposta.to_sdp_string()).await;
+    let mut tipos_e = HashMap::new();
+    for (nome, mid) in &remotas.mids {
+        let tipo = if *nome == nome_v {
+            MediaKind::Video
+        } else {
+            MediaKind::Audio
+        };
+        tipos_e.insert(Mid::from(mid.as_str()), tipo);
+    }
+
+    let t = ligar(Ponta {
+        rtc: transmissor,
+        socket: s_t,
+        local: e_t,
+        perda: Perda::nova(perda, semente),
+        tipos: HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]),
+    });
+    let e = ligar(Ponta {
+        rtc: espectador,
+        socket: s_e,
+        local: e_e,
+        perda: Perda::nova(perda, semente ^ 0xE5),
+        tipos: tipos_e,
+    });
+    let (ligados_tx, ligados) = mpsc::unbounded_channel();
+    let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
+    let e = (e.0, separar_ligado(e.1, ligados_tx));
+    Montado {
+        transmissor: t,
+        espectador: e,
+        ligacoes: 2,
+        ligados,
+    }
+}
+
+// ---- o relatório -------------------------------------------------------------------------
+
+fn uma_casa(v: f64) -> String {
+    if v.is_nan() {
+        "—".to_owned()
+    } else {
+        format!("{v:.1}").replace('.', ",")
+    }
+}
+
+fn linha(caminho: &str, forma: Forma, perda: f64, m: &Medida) -> String {
+    format!(
+        "| {caminho} | {} | {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} |",
+        nome_da_forma(forma),
+        uma_casa(perda * 100.0) + "%",
+        m.exibidos,
+        m.gerados,
+        m.indecifraveis,
+        uma_casa(Medida::mediana(&m.latencias_ms)),
+        uma_casa(percentil(&m.latencias_ms, 0.95)),
+        m.travadas,
+        uma_casa(m.congelado_ms),
+        uma_casa(m.voz_perdida() * 100.0) + "%",
+        uma_casa(Medida::mediana(&m.voz_latencias_ms)),
+        uma_casa(percentil(&m.voz_latencias_ms, 0.95)),
+    )
+}
+
+const CABECALHO_DA_TABELA: &str = "| caminho | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) |\n|---|---|---|---|---|---|---|---|---|---|---|---|";
+
+struct Argumentos {
+    caminhos: Vec<String>,
+    formas: Vec<Forma>,
+    perdas: Vec<f64>,
+    rodadas: u32,
+    sfu_url: Option<String>,
+    op: Opcoes,
+}
+
+fn argumentos() -> Argumentos {
+    let mut a = Argumentos {
+        caminhos: vec!["hoje".into(), "nuvem".into()],
+        formas: vec![Forma::Claro, Forma::Inteiro, Forma::Nal { claro: 1 }],
+        perdas: vec![0.0, 0.03],
+        rodadas: 3,
+        sfu_url: None,
+        op: Opcoes {
+            aquecimento: Duration::from_secs(3),
+            janela: Duration::from_secs(20),
+            carga: Carga {
+                delta: 20 * 1024,
+                chave: 120 * 1024,
+            },
+            semente: 20_261_202,
+        },
+    };
+    let lista: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < lista.len() {
+        let valor = || lista.get(i + 1).cloned().expect("falta o valor");
+        match lista[i].as_str() {
+            "--caminhos" => a.caminhos = valor().split(',').map(str::to_owned).collect(),
+            "--formas" => {
+                a.formas = valor()
+                    .split(',')
+                    .map(|f| match f {
+                        "claro" => Forma::Claro,
+                        "inteiro" => Forma::Inteiro,
+                        nal if nal.starts_with("nal") => Forma::Nal {
+                            claro: nal.trim_start_matches("nal").parse().unwrap_or(1),
+                        },
+                        outra => panic!("forma desconhecida: {outra}"),
+                    })
+                    .collect();
+            }
+            "--perdas" => a.perdas = valor().split(',').map(|p| p.parse().unwrap()).collect(),
+            "--rodadas" => a.rodadas = valor().parse().unwrap(),
+            "--segundos" => a.op.janela = Duration::from_secs(valor().parse().unwrap()),
+            "--delta-kib" => a.op.carga.delta = valor().parse::<usize>().unwrap() * 1024,
+            "--chave-kib" => a.op.carga.chave = valor().parse::<usize>().unwrap() * 1024,
+            "--semente" => a.op.semente = valor().parse().unwrap(),
+            "--sfu-url" => a.sfu_url = Some(valor()),
+            outro => panic!("argumento desconhecido: {outro}"),
+        }
+        i += 2;
+    }
+    a
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
+async fn main() {
+    let a = argumentos();
+    let mut caminhos = Vec::new();
+    for c in &a.caminhos {
+        match c.as_str() {
+            "hoje" => caminhos.push(Caminho::Hoje),
+            "nuvem" => {
+                let app = std::env::var("SEELE_CF_SFU_APP_ID").ok();
+                let segredo = std::env::var("SEELE_CF_SFU_SEGREDO").ok();
+                match (app, segredo) {
+                    (Some(app), Some(segredo)) => {
+                        let base = a.sfu_url.as_deref().unwrap_or(sfu::BASE_DA_CLOUDFLARE);
+                        eprintln!("nuvem: {base}");
+                        caminhos.push(Caminho::Nuvem(Arc::new(sfu::Api::nova(base, app, segredo))));
+                    }
+                    _ => eprintln!(
+                        "nuvem: sem SEELE_CF_SFU_APP_ID e SEELE_CF_SFU_SEGREDO no ambiente; só o caminho de hoje"
+                    ),
+                }
+            }
+            outro => panic!("caminho desconhecido: {outro}"),
+        }
+    }
+    println!(
+        "carga: vídeo {} quadros/s, delta {} KiB, chave {} KiB; voz {} bytes a cada {} ms; janela {} s depois de {} s; {} rodada(s)\n",
+        QUADROS_POR_SEGUNDO,
+        a.op.carga.delta / 1024,
+        a.op.carga.chave / 1024,
+        VOZ,
+        VOZ_A_CADA.as_millis(),
+        a.op.janela.as_secs(),
+        a.op.aquecimento.as_secs(),
+        a.rodadas,
+    );
+    println!("{CABECALHO_DA_TABELA}");
+    let mut resumo: BTreeMap<(String, &'static str, String), Vec<Medida>> = BTreeMap::new();
+    for rodada in 0..a.rodadas {
+        for perda in &a.perdas {
+            for forma in &a.formas {
+                for caminho in &caminhos {
+                    let op = Opcoes {
+                        semente: a.op.semente + u64::from(rodada),
+                        ..a.op
+                    };
+                    let m = medir(caminho, *forma, *perda, op).await;
+                    println!("{}", linha(caminho.nome(), *forma, *perda, &m));
+                    eprintln!(
+                        "    entregues {}, quebras {}, pedidos {} (chegaram {}), chaves {}",
+                        m.entregues, m.quebras, m.pedidos, m.pedidos_recebidos, m.chaves
+                    );
+                    resumo
+                        .entry((
+                            caminho.nome().to_owned(),
+                            nome_da_forma(*forma),
+                            uma_casa(perda * 100.0),
+                        ))
+                        .or_default()
+                        .push(m);
+                }
+            }
+        }
+    }
+    if a.rodadas > 1 {
+        println!(
+            "\nAs rodadas juntas (latências de todas as rodadas; travadas e congelado somados):\n"
+        );
+        println!("{CABECALHO_DA_TABELA}");
+        for ((caminho, forma, perda), ms) in &resumo {
+            let junta = Medida {
+                gerados: ms.iter().map(|m| m.gerados).sum(),
+                entregues: ms.iter().map(|m| m.entregues).sum(),
+                exibidos: ms.iter().map(|m| m.exibidos).sum(),
+                indecifraveis: ms.iter().map(|m| m.indecifraveis).sum(),
+                quebras: ms.iter().map(|m| m.quebras).sum(),
+                pedidos: ms.iter().map(|m| m.pedidos).sum(),
+                latencias_ms: ms
+                    .iter()
+                    .flat_map(|m| m.latencias_ms.iter().copied())
+                    .collect(),
+                congelado_ms: ms.iter().map(|m| m.congelado_ms).sum(),
+                travadas: ms.iter().map(|m| m.travadas).sum(),
+                voz_enviada: ms.iter().map(|m| m.voz_enviada).sum(),
+                voz_latencias_ms: ms
+                    .iter()
+                    .flat_map(|m| m.voz_latencias_ms.iter().copied())
+                    .collect(),
+                voz_indecifravel: ms.iter().map(|m| m.voz_indecifravel).sum(),
+                chaves: ms.iter().map(|m| m.chaves).sum(),
+                pedidos_recebidos: ms.iter().map(|m| m.pedidos_recebidos).sum(),
+            };
+            let forma = match *forma {
+                "claro" => Forma::Claro,
+                "inteiro" => Forma::Inteiro,
+                _ => Forma::Nal { claro: 1 },
+            };
+            let p: f64 = perda
+                .trim_end_matches('%')
+                .replace(',', ".")
+                .parse::<f64>()
+                .unwrap()
+                / 100.0;
+            println!("{}", linha(caminho, forma, p, &junta));
+        }
+    }
+}
