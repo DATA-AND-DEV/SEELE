@@ -1204,6 +1204,8 @@ body[data-vendo-tela="sim"] .varredura {
   border: 0;
   border-radius: inherit;
   cursor: pointer;
+  /* Âncora das barras da conexão, no canto do cartão (mais abaixo). */
+  position: relative;
 }
 .chamada-cartao-abrir:hover { background: var(--seele-vidro); }
 .chamada-cartao-abrir:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: -4px; }
@@ -1265,7 +1267,6 @@ body[data-vendo-tela="sim"] .varredura {
 /* As barras da conexão, no canto do cartão: três na faixa nominal, duas na
    degradada, uma na crítica. A quantidade diz a faixa sem a cor
    (`specs/06-clientes-gui.md`); a cor é a do sinal no resto do produto. */
-.chamada-cartao-abrir { position: relative; }
 .chamada-barras {
   position: absolute;
   top: 14px;

@@ -13207,7 +13207,11 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // `pendencia_do_perfil` (os lados do próprio perfil cuja imagem a migração
     // não trouxe: dois valores de uma lista fechada). Os perfis em si ficam
     // fora do retrato, como o FORA DO AR.
-    const CAMPOS_DO_SNAPSHOT: usize = 41;
+    // 42 em 01/12/2026: `qualidade` (o aviso da ligação, `seele-ffi/src/qualidade.rs`)
+    // leva, por pessoa, o `PersonId`, uma faixa de uma lista fechada e um
+    // booleano, e o lado do aviso (outra lista fechada) com um `PersonId`.
+    // Nenhum endereço, chave ou número da rede cruza por ele.
+    const CAMPOS_DO_SNAPSHOT: usize = 42;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)
