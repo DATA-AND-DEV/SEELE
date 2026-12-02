@@ -41,6 +41,7 @@ pub mod pack;
 pub mod perfil;
 pub mod prefixo;
 pub mod quadro;
+pub mod repasse_de_amigo;
 pub mod screen;
 pub mod signal;
 pub mod stream;

@@ -261,7 +261,7 @@ fn nonce_da_volta(decisao: Decisao) -> [u8; 12] {
     [decisao.byte(); 12]
 }
 
-fn montgomery_da_chave(chave: &[u8; 32]) -> Result<MontgomeryPoint, ErroDoAceite> {
+pub(crate) fn montgomery_da_chave(chave: &[u8; 32]) -> Result<MontgomeryPoint, ErroDoAceite> {
     let ponto = CompressedEdwardsY(*chave)
         .decompress()
         .filter(|ponto| !ponto.is_small_order())
@@ -271,7 +271,7 @@ fn montgomery_da_chave(chave: &[u8; 32]) -> Result<MontgomeryPoint, ErroDoAceite
 
 /// O escalar do Ed25519 (RFC 8032, 5.1.5): a metade baixa do SHA-512 da
 /// semente. O `mul_clamped` faz o grampo.
-fn escalar_da_semente(semente: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn escalar_da_semente(semente: &[u8; 32]) -> [u8; 32] {
     let resumo = Sha512::digest(semente);
     let mut escalar = [0_u8; 32];
     escalar.copy_from_slice(resumo.get(..32).unwrap_or(&[0; 32]));
