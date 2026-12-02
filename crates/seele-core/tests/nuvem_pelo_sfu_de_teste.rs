@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use seele_core::nuvem::api::{nome_de_faixa, ClienteDoSfu, ErroDoSfu, Url};
 use seele_enlace::teste::config_de_rtc_cru;
-use seele_enlace::teste::sfu::SfuDeTeste;
+use seele_enlace::teste::sfu::{candidatos_para_o_str0m, SfuDeTeste};
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::format::Codec;
 use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid};
@@ -80,7 +80,9 @@ impl Membro {
     }
 
     fn aceitar_resposta(&mut self, resposta: &str) {
-        let resposta = SdpAnswer::from_sdp_string(resposta).unwrap();
+        // O SFU escreve os candidatos como a Cloudflare, que o str0m 0.24.1
+        // não lê: reescritos na ordem dele.
+        let resposta = SdpAnswer::from_sdp_string(&candidatos_para_o_str0m(resposta)).unwrap();
         self.rtc
             .sdp_api()
             .accept_answer(self.pendente.take().unwrap(), resposta)
@@ -88,7 +90,7 @@ impl Membro {
     }
 
     fn responder(&mut self, oferta: &str) -> String {
-        let oferta = SdpOffer::from_sdp_string(oferta).unwrap();
+        let oferta = SdpOffer::from_sdp_string(&candidatos_para_o_str0m(oferta)).unwrap();
         self.rtc
             .sdp_api()
             .accept_offer(oferta)
@@ -189,6 +191,14 @@ async fn a_voz_publicada_por_um_chega_a_quem_assina() {
         .unwrap();
     assert_eq!(resposta, "");
     a.publicando = Some(mid_em_a);
+
+    // A ordem da Cloudflare: só se assina o que já está ligado e mandando.
+    assert!(
+        girar_ate(&mut [&mut a], Duration::from_secs(10), |_| sfu
+            .faixa_tem_pacotes(sessao_a.como_texto(), &nome))
+        .await,
+        "a voz de A não chegou ao SFU"
+    );
 
     // B só ouve: abre a sessão sem oferta e assina; a Cloudflare oferece, B
     // responde pela renegociação.
