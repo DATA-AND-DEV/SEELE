@@ -1242,3 +1242,46 @@ body[data-vendo-tela="sim"] .varredura {
 
 :root:not([data-casca="celular"]) #palco { justify-content: flex-end; }
 :root:not([data-casca="celular"]) #palco .chamada-palco-razao { margin-right: auto; }
+
+/* ---------- o aviso de qualidade ----------
+   Uma frase só, acima da grade, quando o núcleo a acende
+   (`desenharAvisoDaQualidade`): a cor da faixa degradada, de leve, como uma
+   nota e não como um alarme — ela diz o que está acontecendo, e não há o que
+   apertar. Some quando a ligação melhora. */
+.chamada-aviso {
+  flex: 0 0 auto;
+  margin: 12px 22px 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-family: var(--seele-ui);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--seele-osso);
+  background: color-mix(in srgb, var(--seele-sync-degradado) 14%, var(--seele-negro-painel));
+  border: 1px solid color-mix(in srgb, var(--seele-sync-degradado) 45%, transparent);
+}
+.chamada-aviso[hidden] { display: none; }
+
+/* As barras da conexão, no canto do cartão: três na faixa nominal, duas na
+   degradada, uma na crítica. A quantidade diz a faixa sem a cor
+   (`specs/06-clientes-gui.md`); a cor é a do sinal no resto do produto. */
+.chamada-cartao-abrir { position: relative; }
+.chamada-barras {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
+  color: var(--seele-sync-nominal);
+}
+.chamada-barras[hidden] { display: none; }
+.chamada-barras i { display: block; width: 4px; border-radius: 1px; background: currentColor; }
+.chamada-barras i:nth-child(1) { height: 5px; }
+.chamada-barras i:nth-child(2) { height: 9px; }
+.chamada-barras i:nth-child(3) { height: 14px; }
+.chamada-barras[data-faixa="Degraded"] { color: var(--seele-sync-degradado); }
+.chamada-barras[data-faixa="Critical"] { color: var(--seele-sync-critico); }
+.chamada-barras[data-faixa="Degraded"] i:nth-child(3),
+.chamada-barras[data-faixa="Critical"] i:nth-child(n+2) { background: var(--seele-controle-borda); }

@@ -474,6 +474,7 @@ mod testes {
             shared,
             encerrada: Trava::new(None),
             ligacao: None,
+            qualidade: Default::default(),
         };
         (conexao, fila)
     }

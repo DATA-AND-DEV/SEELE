@@ -20,6 +20,7 @@ fn remover_uma_pendente_e_recusado_antes_de_sair() {
         shared: super::tests::compartilhado_de_teste(),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(
         conexao.remove_message(0),

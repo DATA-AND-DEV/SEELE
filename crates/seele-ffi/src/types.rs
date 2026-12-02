@@ -824,6 +824,10 @@ pub struct Snapshot {
     pub nickname: String,
     /// Voice channels, each carrying who is in it.
     pub voice_rooms: Vec<VoiceRoom>,
+    /// **A qualidade da sala de voz em que esta conexão está**: as barras de
+    /// cada pessoa e a frase que diz de que lado está o problema, decididas
+    /// no núcleo ([`crate::qualidade`]). `None` fora de sala e sozinho.
+    pub qualidade: Option<crate::qualidade::QualidadeDaSala>,
     /// Quem está conectado neste servidor, em sala ou fora dela.
     ///
     /// **Não é a soma de [`VoiceRoom::people`]**, e essa diferença é a razão de o

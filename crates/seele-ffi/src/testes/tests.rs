@@ -840,6 +840,7 @@ fn conexao_com_o_fim(encerrada: std::sync::mpsc::Receiver<()>) -> Connection {
         shared: bare_shared(),
         encerrada: Mutex::new(Some(encerrada)),
         ligacao: None,
+        qualidade: Default::default(),
     }
 }
 
@@ -1266,6 +1267,7 @@ fn o_snapshot_le_o_jitter_que_o_laco_de_voz_gravou_e_nao_o_do_server() {
         shared: Arc::clone(&compartilhado),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let mostrado = connection.snapshot().telemetry.jitter_ms;
 
@@ -1419,6 +1421,7 @@ fn the_snapshot_says_whether_this_person_may_make_rooms() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert!(connection.snapshot().may_manage_voice_rooms);
 
@@ -1457,6 +1460,7 @@ fn the_snapshot_answers_each_moderation_verb_on_its_own() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1527,6 +1531,7 @@ fn destroying_a_room_is_a_permission_of_its_own_and_not_the_one_that_makes_them(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1612,6 +1617,7 @@ fn os_cargos_chegam_por_evento_com_a_marca_no_retrato() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(connection.snapshot().cargos_revision, 0);
 
@@ -1669,6 +1675,7 @@ fn o_tema_do_servidor_vai_no_retrato_e_none_o_tira() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     fold(
         &shared,
@@ -1726,6 +1733,7 @@ fn the_server_name_rides_the_snapshot_and_the_picture_rides_a_revision() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     fold(
@@ -1796,6 +1804,7 @@ fn a_picture_that_will_not_do_never_leaves_this_crate() {
         shared,
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     assert_eq!(
@@ -1845,6 +1854,7 @@ fn dressing_the_server_is_a_permission_of_its_own_field() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1888,6 +1898,7 @@ fn the_weight_of_a_line_reaches_the_caller_who_asked_for_it() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2009,6 +2020,7 @@ fn uma_pesagem_recusada_devolve_a_causa_a_quem_perguntou() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -2097,6 +2109,7 @@ fn asking_for_a_room_with_no_name_asks_for_nothing() {
         shared: bare_shared(),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     for blank in ["", "   ", "\t\n"] {
@@ -2500,6 +2513,7 @@ fn o_snapshot_serializado_nao_leva_nenhum_membro_fora_do_ar() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     // O controle: o membro chegou, e a janela o lê pelo acessor. Sem isto,
     // um `Snapshot` sem ele não provaria nada.

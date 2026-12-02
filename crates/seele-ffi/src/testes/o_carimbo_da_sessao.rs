@@ -10,6 +10,7 @@ fn conexao() -> (Connection, tokio::sync::mpsc::UnboundedReceiver<Command>) {
         shared: super::sem_rede::shared("marcela"),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     (conexao, fila)
 }

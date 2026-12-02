@@ -20,6 +20,7 @@ fn conexao(negociado: u8) -> (Connection, UnboundedReceiver<Command>) {
         shared,
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     for mensagem in [
         ServerMessage::Session {

@@ -144,6 +144,7 @@ mod tests {
             shared: std::sync::Arc::clone(&shared),
             encerrada: std::sync::Mutex::new(None),
             ligacao: None,
+            qualidade: Default::default(),
         };
         let chave = conexao
             .send_message(CANAL.get(), "á".repeat(3_000))
@@ -187,6 +188,7 @@ mod tests {
             shared: std::sync::Arc::clone(&shared),
             encerrada: std::sync::Mutex::new(None),
             ligacao: None,
+            qualidade: Default::default(),
         };
         let antes = shared.room.lock().unwrap().current_voice_room;
 
