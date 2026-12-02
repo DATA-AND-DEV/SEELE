@@ -198,9 +198,18 @@ uma), ou o ICE caído —, manda `NuvemCaiu` e volta sozinho ao caminho de hoje;
 se assistia uma tela pela nuvem, manda `WatchScreen` de novo. O **servidor**
 fecha o que ele tinha na nuvem (os outros recebem `NuvemFechou` da voz dele,
 que agora vem pelo caminho de hoje), não troca a época (ele segue no grupo),
-e o passa para a ponte. Se metade ou mais dos membros de uma sala mandarem
-`NuvemCaiu` em 5 s, ou a API falhar, a nuvem desliga para todos
-(`NuvemDesligada { Falha }`). Um `NuvemPossivel` de novo, ou a nuvem
+e o passa para a ponte. **Um membro sozinho nunca tira a nuvem dos outros:**
+ela desliga para todos (`NuvemDesligada { Falha }`) só se pelo menos dois
+membros distintos de uma sala mandarem `NuvemCaiu` em 5 s e eles forem
+metade ou mais dela, ou se a API falhar.
+
+O limiar do membro depende de quantas vozes ele assina (decisão do
+coordenador, achado da N7): com duas ou mais, todas caladas por
+`SILENCIO_QUE_E_QUEDA_MS` (800 ms) é queda; com uma só,
+`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS` (1500 ms), as duas no `seele-proto`.
+O motivo: ao aplicar a renegociação que assina uma tela, o WebKit para a
+própria voz por ~1,0–1,1 s, e com uma voz só isso parecia queda. **A
+conferir no Safari de verdade na onda 3.** Um `NuvemPossivel` de novo, ou a nuvem
 religando, o devolve à nuvem.
 
 O tique da condução é de 200 ms; a ressonda das faixas sem pacotes (duas

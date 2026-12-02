@@ -1096,3 +1096,56 @@ fn quem_caiu_pode_voltar_dizendo_nuvem_possivel() {
     });
     assert_eq!(banca.caixa(3).last(), Some(&ServerMessage::NuvemLigada));
 }
+
+#[test]
+fn um_membro_sozinho_nunca_tira_a_nuvem_dos_outros() {
+    // Dois na sala: um que cai é metade, e mesmo assim só ele vai para a
+    // ponte (decisão do coordenador: a pausa da voz do WebKit ao renegociar
+    // parece queda, e um só não pode derrubar ninguém).
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.esvaziar();
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(2),
+    });
+    assert!(banca.conducao.ligada());
+    assert_eq!(desligadas(&banca, 1), 0);
+    assert!(banca.conducao.na_nuvem(SessionId(1)), "1 segue na nuvem");
+    assert!(!banca.conducao.na_nuvem(SessionId(2)));
+    assert!(banca.conducao.precisa_da_ponte(), "2 vai para a ponte");
+    assert_eq!(
+        banca.conducao.ouvintes_da_ponte().get(&PersonId(10)),
+        Some(&(SALA, vec![PersonId(20)]))
+    );
+    // O mesmo membro caindo de novo (depois de voltar) ainda é um só.
+    banca.tratar(Evento::Possivel {
+        sessao: SessionId(2),
+    });
+    banca.tratar(Evento::Abrir {
+        sessao: SessionId(2),
+        oferta: "oferta 2 de novo".to_owned(),
+    });
+    banca.agora += Duration::from_secs(1);
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(2),
+    });
+    assert!(banca.conducao.ligada(), "o mesmo membro duas vezes é um só");
+}
+
+#[test]
+fn dois_membros_distintos_que_sao_a_metade_desligam() {
+    let mut banca = Banca::nova();
+    for (sessao, pessoa) in [(1, 10), (2, 20), (3, 30)] {
+        banca.falante(sessao, pessoa);
+    }
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(2),
+    });
+    assert!(banca.conducao.ligada(), "um de três");
+    banca.agora += Duration::from_secs(2);
+    banca.tratar(Evento::Caiu {
+        sessao: SessionId(3),
+    });
+    assert!(!banca.conducao.ligada(), "dois de três, em 5 s");
+}
