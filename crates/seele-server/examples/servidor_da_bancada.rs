@@ -51,6 +51,14 @@
 //! opção). Uma linha `derrubar-nuvem` na entrada padrão derruba o SFU de teste
 //! (`SfuDeTeste::derrubar`), para provar a volta ao caminho de hoje.
 //!
+//! **`--nuvem-da-cloudflare <pasta>`** (a medida da onda 3, fora do CI): a
+//! nuvem é a **Cloudflare de verdade**, com a credencial do dono lida de
+//! `SEELE_CF_SFU_APP_ID` e `SEELE_CF_SFU_SEGREDO` (o comando que sobe o
+//! exemplo as carrega; nunca impressas). O arquivo da nuvem nasce em
+//! `<pasta>` — na medida, um disco de RAM — e é apagado ao sair, junto com
+//! a pasta temporária. A saída ganha `"nuvem": {"api": "cloudflare"}`. Sem
+//! as duas variáveis, o exemplo sai com erro antes de subir.
+//!
 //! **Não é o `seeled`**, nem o app inteiro: sem arquivo de configuração, sem
 //! ponto de encontro (`iniciar`, e não o `iniciar_com_o_ponto_padrao` do
 //! botão HOSPEDAR), e com a portaria desligada, como num banco novo.
@@ -87,6 +95,7 @@ async fn main() -> Result<()> {
     let mut origem = None;
     let mut local = false;
     let mut nuvem_de_teste = false;
+    let mut nuvem_da_cloudflare: Option<std::path::PathBuf> = None;
     let mut senha: Option<String> = None;
     let mut argumentos = std::env::args_os().skip(1);
     while let Some(argumento) = argumentos.next() {
@@ -113,6 +122,13 @@ async fn main() -> Result<()> {
             local = true;
         } else if argumento == "--nuvem-de-teste" {
             nuvem_de_teste = true;
+        } else if argumento == "--nuvem-da-cloudflare" {
+            nuvem_da_cloudflare = Some(
+                argumentos
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("`--nuvem-da-cloudflare` precisa da pasta"))?
+                    .into(),
+            );
         } else {
             origem = Some(argumento);
         }
@@ -173,8 +189,35 @@ async fn main() -> Result<()> {
                 seele_nuvem::api::Url::parse(&sfu.url())?,
             ))
         }
-        None => None,
+        None => match &nuvem_da_cloudflare {
+            Some(pasta_da_credencial) => {
+                let ler = |nome: &str| {
+                    std::env::var(nome)
+                        .map_err(|_| anyhow::anyhow!("`--nuvem-da-cloudflare` precisa de {nome}"))
+                };
+                let arquivo =
+                    pasta_da_credencial.join(format!("nuvem-{}.json", std::process::id()));
+                seele_nuvem::credencial::ArquivoDaNuvem {
+                    sfu: Some(
+                        seele_nuvem::credencial::CredencialDoSfu::nova(
+                            &ler("SEELE_CF_SFU_APP_ID")?,
+                            &ler("SEELE_CF_SFU_SEGREDO")?,
+                        )
+                        .map_err(|erro| anyhow::anyhow!("a credencial do ambiente: {erro:?}"))?,
+                    ),
+                    aceite_nuvem: Some(seele_nuvem::credencial::VERSAO_DO_ACEITE_DA_NUVEM),
+                    ..seele_nuvem::credencial::ArquivoDaNuvem::default()
+                }
+                .gravar(&arquivo)?;
+                Some(seele_server::nuvem::ConfigDaNuvem::da_cloudflare(arquivo))
+            }
+            None => None,
+        },
     };
+    let arquivo_da_credencial = nuvem_da_cloudflare
+        .is_some()
+        .then(|| nuvem.as_ref().map(|config| config.arquivo.clone()))
+        .flatten();
     let opcoes = OpcoesDoGuardado {
         pasta_dos_mods: raizes,
         ponto: if local {
@@ -202,7 +245,11 @@ async fn main() -> Result<()> {
             "mod": exigido,
             "proprietario": proprietario,
             "local": local,
-            "nuvem": sfu.as_ref().map(|sfu| serde_json::json!({ "api": sfu.url() })),
+            "nuvem": match (&sfu, &arquivo_da_credencial) {
+                (Some(sfu), _) => serde_json::json!({ "api": sfu.url() }),
+                (None, Some(_)) => serde_json::json!({ "api": "cloudflare" }),
+                (None, None) => serde_json::Value::Null,
+            },
         })
     );
 
@@ -224,6 +271,9 @@ async fn main() -> Result<()> {
     }
     leitora.await?;
     hospedagem.encerrar().await;
+    if let Some(arquivo) = &arquivo_da_credencial {
+        let _ = std::fs::remove_file(arquivo);
+    }
     let _ = std::fs::remove_dir_all(&pasta);
     Ok(())
 }
