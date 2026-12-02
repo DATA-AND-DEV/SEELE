@@ -14,7 +14,11 @@
 //!    na lista de AMIGOS (`amigos`, dado por quem embute); quem não é, não
 //!    ouve nada, nem «agora não»;
 //! 4. confere a política ([`PoliticaDoRepasse::pode_servir`]): a opção
-//!    ligada, fora de rede medida, alcançável de fora, abaixo do teto;
+//!    ligada, fora de rede medida, alcançável de fora, abaixo do teto. Sem IP
+//!    de fora, e com quem embute sabendo pedir ao roteador
+//!    ([`AtendenteDoRepasse::com_mapeador`]), a faixa fixa
+//!    [`PORTAS_DO_REPASSE`] é aberta no roteador por UPnP e o IP público que
+//!    ele deu vira o caminho;
 //! 5. responde «sirvo» à pergunta sem destino, ou, ao pedido com destino, sobe
 //!    o TURN embutido (o `seele-repasse`, só quando alguém pede) e emite a
 //!    credencial para **o par**: o IP de quem pediu, como a ponte o vê, e o IP
@@ -36,9 +40,12 @@
 //! A credencial nunca passa pelo ponto de encontro, e a ponte não vê o IP de
 //! quem recebe antes do aceite.
 
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::ops::RangeInclusive;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 use seele_proto::codigo::Codigo;
@@ -58,6 +65,84 @@ const INTERVALO_DA_PERGUNTA: Duration = Duration::from_millis(400);
 
 /// Quantas pontes, no máximo, são perguntadas numa ligação.
 pub const LIMITE_DE_PONTES: usize = 8;
+
+/// **A faixa fixa do repasse** (onda 4, parte B): a porta de escuta e uma
+/// por alocação (o teto do `seele-repasse` é de quatro). Fixa e pequena para
+/// caber num pedido ao roteador, e para quem abre o roteador à mão saber o que
+/// abrir. Longe da 8383 (servidor) e da 8385 (sala pessoal).
+pub const PORTAS_DO_REPASSE: RangeInclusive<u16> = 8390..=8394;
+
+/// Quanto o roteador tem para abrir a faixa; passou disso, conta como
+/// recusa.
+const PRAZO_DO_ROTEADOR: Duration = Duration::from_secs(8);
+
+/// Depois de o roteador recusar a faixa, quanto tempo a ponte diz «agora
+/// não, sem caminho» sem perguntar de novo.
+const ESPERA_DEPOIS_DA_RECUSA: Duration = Duration::from_secs(5 * 60);
+
+/// Sem alocação nem pedido há este tempo, a faixa volta ao roteador e o
+/// repasse desce ([`AtendenteDoRepasse::arrumar`]).
+pub const OCIOSO: Duration = Duration::from_secs(2 * 60);
+
+/// **As portas do repasse abertas no roteador** (UPnP), como quem embute as
+/// entrega: o IP público que o roteador deu, e como devolver. Soltar devolve.
+pub struct PortasNoRoteador {
+    ip: IpAddr,
+    devolver: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl std::fmt::Debug for PortasNoRoteador {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortasNoRoteador")
+            .field("ip", &self.ip)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PortasNoRoteador {
+    /// A faixa aberta com o IP público `ip` (as portas de fora são as de
+    /// dentro). `devolver` roda uma vez, quando a faixa é solta; não pode
+    /// esperar (quem embute despacha a devolução numa tarefa).
+    pub fn novas(ip: IpAddr, devolver: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            ip,
+            devolver: Some(Box::new(devolver)),
+        }
+    }
+
+    /// O IP público que o roteador deu: o que o repasse anuncia.
+    #[must_use]
+    pub fn ip(&self) -> IpAddr {
+        self.ip
+    }
+}
+
+impl Drop for PortasNoRoteador {
+    fn drop(&mut self) {
+        if let Some(devolver) = self.devolver.take() {
+            devolver();
+        }
+    }
+}
+
+/// O pedido da faixa ao roteador: as portas abertas, ou o motivo da recusa.
+pub type PedidoDePortas = Pin<Box<dyn Future<Output = Result<PortasNoRoteador, String>> + Send>>;
+
+type Mapeador = Arc<dyn Fn(RangeInclusive<u16>) -> PedidoDePortas + Send + Sync>;
+
+/// Onde está o pedido da faixa ao roteador.
+#[derive(Debug, Default)]
+enum Roteador {
+    /// Nada pedido (ou já devolvido).
+    #[default]
+    Nada,
+    /// Pedido, esperando o roteador.
+    Pedindo,
+    /// Aberta.
+    Aberta(PortasNoRoteador),
+    /// Recusada, nesta hora.
+    Recusou(Instant),
+}
 
 /// O que decide se esta ponte pode servir agora. Quem embute a monta a cada
 /// pedido, com o que sabe da hora.
@@ -118,6 +203,9 @@ pub struct AtendenteDoRepasse {
     relogio: Relogio,
     portas: Option<std::ops::RangeInclusive<u16>>,
     repasse: Mutex<Option<DePe>>,
+    mapeador: Option<Mapeador>,
+    roteador: Arc<Mutex<Roteador>>,
+    ativo_em: Mutex<Instant>,
 }
 
 impl std::fmt::Debug for AtendenteDoRepasse {
@@ -141,6 +229,9 @@ impl AtendenteDoRepasse {
             relogio: Arc::new(agora_ms),
             portas: None,
             repasse: Mutex::new(None),
+            mapeador: None,
+            roteador: Arc::default(),
+            ativo_em: Mutex::new(Instant::now()),
         }
     }
 
@@ -155,6 +246,22 @@ impl AtendenteDoRepasse {
     #[must_use]
     pub fn com_portas(mut self, portas: std::ops::RangeInclusive<u16>) -> Self {
         self.portas = Some(portas);
+        self
+    }
+
+    /// **A porta no roteador como caminho** (onda 4, parte B): sem IP de fora
+    /// na política, e com a faixa de [`Self::com_portas`], a ponte pede a
+    /// faixa ao roteador com `mapear` no primeiro pedido de um amigo, e serve
+    /// pelo IP público que ele deu. Enquanto o roteador responde, a ponte
+    /// cala (a repetição do pedido acha a resposta); recusada, diz «agora não,
+    /// sem caminho», como sem a porta. A faixa volta ao roteador quando o
+    /// repasse desce, ociosa ou não.
+    #[must_use]
+    pub fn com_mapeador(
+        mut self,
+        mapear: impl Fn(RangeInclusive<u16>) -> PedidoDePortas + Send + Sync + 'static,
+    ) -> Self {
+        self.mapeador = Some(Arc::new(mapear));
         self
     }
 
@@ -179,15 +286,110 @@ impl AtendenteDoRepasse {
             tracing::info!("repasse de amigo: pedido de quem não é amigo, calado");
             return None;
         }
-        let resposta = self.responder(origem, aberto.pergunta);
+        let Some(politica) = self.politica_da_hora() else {
+            tracing::debug!("repasse de amigo: pedindo a faixa ao roteador, calado por ora");
+            return None;
+        };
+        let resposta = self.responder(origem, aberto.pergunta, politica);
         tracing::info!(?resposta, "repasse de amigo: respondido a um amigo");
         fio::selar_resposta(&aberto.volta, rand::random(), &resposta)
             .ok()
             .map(|selada| selada.to_vec())
     }
 
-    fn responder(&self, origem: SocketAddr, pergunta: Pergunta) -> Resposta {
+    /// A política da hora com a porta no roteador: sem caminho direto e com
+    /// o roteador a quem pedir, o IP que ele deu. `None`: o roteador ainda
+    /// não respondeu.
+    fn politica_da_hora(&self) -> Option<PoliticaDoRepasse> {
+        *self.ativo_em.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
         let politica = (self.politica)();
+        if politica.pode_servir() != Err(AgoraNao::SemCaminho) {
+            return Some(politica);
+        }
+        let (Some(mapear), Some(portas)) = (&self.mapeador, &self.portas) else {
+            return Some(politica);
+        };
+        let mut roteador = self.roteador.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*roteador {
+            Roteador::Aberta(portas) => {
+                return Some(PoliticaDoRepasse {
+                    ip_publico: Some(portas.ip()),
+                    ..politica
+                })
+            }
+            Roteador::Pedindo => return None,
+            Roteador::Recusou(quando) if quando.elapsed() < ESPERA_DEPOIS_DA_RECUSA => {
+                return Some(politica)
+            }
+            Roteador::Nada | Roteador::Recusou(_) => {}
+        }
+        let Ok(tokio) = tokio::runtime::Handle::try_current() else {
+            return Some(politica);
+        };
+        *roteador = Roteador::Pedindo;
+        let pedido = mapear(portas.clone());
+        let estado = Arc::clone(&self.roteador);
+        tokio.spawn(async move {
+            let novo = match tokio::time::timeout(PRAZO_DO_ROTEADOR, pedido).await {
+                Ok(Ok(portas)) => {
+                    tracing::info!(ip = %portas.ip(), "repasse de amigo: a faixa abriu no roteador");
+                    Roteador::Aberta(portas)
+                }
+                Ok(Err(motivo)) => {
+                    tracing::info!(%motivo, "repasse de amigo: o roteador não abriu a faixa");
+                    Roteador::Recusou(Instant::now())
+                }
+                Err(_) => {
+                    tracing::info!("repasse de amigo: o roteador não respondeu a tempo");
+                    Roteador::Recusou(Instant::now())
+                }
+            };
+            let mut roteador = estado.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*roteador, Roteador::Pedindo) {
+                *roteador = novo;
+            }
+            // Senão, o repasse desceu enquanto o roteador respondia: a faixa
+            // que chegou é solta (e devolvida) aqui.
+        });
+        None
+    }
+
+    /// Se a ponte pode servir agora, para a tela: como um pedido seria
+    /// respondido, sem pedir nada ao roteador. Com o roteador a quem pedir e
+    /// sem recusa recente, a faixa conta como caminho (é pedida quando um
+    /// amigo pedir).
+    ///
+    /// # Errors
+    ///
+    /// O [`AgoraNao`] da hora.
+    pub fn pode_servir_agora(&self) -> Result<(), AgoraNao> {
+        let politica = (self.politica)();
+        match politica.pode_servir() {
+            Err(AgoraNao::SemCaminho) if self.mapeador.is_some() && self.portas.is_some() => {
+                let ip = match &*self.roteador.lock().unwrap_or_else(PoisonError::into_inner) {
+                    Roteador::Aberta(portas) => portas.ip(),
+                    Roteador::Recusou(quando) if quando.elapsed() < ESPERA_DEPOIS_DA_RECUSA => {
+                        return Err(AgoraNao::SemCaminho)
+                    }
+                    _ => IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+                };
+                PoliticaDoRepasse {
+                    ip_publico: Some(ip),
+                    ..politica
+                }
+                .pode_servir()
+                .map(|_| ())
+            }
+            outro => outro.map(|_| ()),
+        }
+    }
+
+    fn responder(
+        &self,
+        origem: SocketAddr,
+        pergunta: Pergunta,
+        politica: PoliticaDoRepasse,
+    ) -> Resposta {
         let ip = match politica.pode_servir() {
             Ok(ip) => ip,
             Err(motivo) => {
@@ -261,6 +463,46 @@ impl AtendenteDoRepasse {
         {
             *repasse = None;
         }
+        if repasse.is_none() {
+            self.devolver_a_faixa();
+        }
+    }
+
+    /// Solta a faixa do roteador (que a devolve), ou desiste do pedido em
+    /// andamento. Uma recusa recente fica lembrada.
+    fn devolver_a_faixa(&self) {
+        let mut roteador = self.roteador.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(*roteador, Roteador::Aberta(_) | Roteador::Pedindo) {
+            *roteador = Roteador::Nada;
+        }
+    }
+
+    /// **A arrumação de fundo** (quem embute chama de tempos em tempos): sem
+    /// alocação viva e sem pedido de amigo há [`OCIOSO`], o repasse desce e a
+    /// faixa volta ao roteador. Uma credencial já emitida e não usada morre
+    /// junto; quem liga pede outra (a volta da ligação já pede).
+    pub fn arrumar(&self) {
+        self.arrumar_com(OCIOSO);
+    }
+
+    fn arrumar_com(&self, ocioso: Duration) {
+        let parado = self
+            .ativo_em
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .elapsed();
+        if parado < ocioso {
+            return;
+        }
+        let mut repasse = self.repasse.lock().unwrap_or_else(PoisonError::into_inner);
+        if repasse
+            .as_ref()
+            .is_some_and(|de_pe| de_pe.alca.uso().alocacoes > 0)
+        {
+            return;
+        }
+        *repasse = None;
+        self.devolver_a_faixa();
     }
 
     /// O que passou pelo repasse no mês (contado a partir do
@@ -276,11 +518,14 @@ impl AtendenteDoRepasse {
 
     /// Desce o repasse, se estava de pé, e devolve o que passou no mês.
     pub fn encerrar(&self) -> Option<u64> {
-        self.repasse
+        let usado = self
+            .repasse
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
-            .map(|de_pe| de_pe.alca.encerrar().usado_no_mes)
+            .map(|de_pe| de_pe.alca.encerrar().usado_no_mes);
+        self.devolver_a_faixa();
+        usado
     }
 }
 
