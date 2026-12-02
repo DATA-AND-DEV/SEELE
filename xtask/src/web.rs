@@ -9,7 +9,8 @@
 //!    manda os pacotes e separa as fontes das sequências fixas que o desktop
 //!    grava (`xtask/web/voz.mjs`); e a imagem que declara pixels demais é
 //!    recusada com as medidas, e a grande chega reduzida
-//!    (`xtask/web/imagens.mjs`);
+//!    (`xtask/web/imagens.mjs`); e a conta na página chega às chaves do app
+//!    pelo vetor fixo do `seele-conta` (`xtask/web/conta.mjs`);
 //! 2. o `seele-sessao` (o `Room` que o navegador dobra, Tarefa 2.2) compila
 //!    para `wasm32-unknown-unknown`: uma dependência nova dele que não compile
 //!    no navegador para aqui, e não no dia em que o `seele-web` a usar;
@@ -263,6 +264,16 @@ pub(crate) fn run() -> ExitCode {
         "o teto de pixels e a redução dentro do .wasm (xtask/web/imagens.mjs)",
         deu_certo(rodar(
             Command::new("node").arg("xtask/web/imagens.mjs").arg(&web),
+        )),
+    ));
+
+    // A conta na página (C4): o Argon2id e o cofre no `wasm32` chegam às
+    // mesmas chaves do app (o vetor fixo do `seele-conta`), e a chave aberta
+    // assina no WebCrypto.
+    passos.push((
+        "a conta na página dentro do .wasm (xtask/web/conta.mjs)",
+        deu_certo(rodar(
+            Command::new("node").arg("xtask/web/conta.mjs").arg(&web),
         )),
     ));
 

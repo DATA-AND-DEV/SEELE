@@ -1,0 +1,129 @@
+// A conta na página (C4), DENTRO do `.wasm` do `seele-web` e pela fronteira
+// de verdade.
+//
+//     node xtask/web/conta.mjs <seele_web.wasm>
+//
+// # Por que isto não se prova só no nativo
+//
+// A página abre o cofre com o Argon2id e a AES-GCM compilados para o
+// `wasm32-unknown-unknown`, e o app, com os mesmos crates no nativo. Se os dois
+// divergissem (um parâmetro, a normalização da senha, o tamanho da palavra),
+// a conta criada no app não abriria na página. O vetor fixo de
+// `crates/seele-conta/tests/senha_e_cofre.rs` (calculado fora deste código,
+// pela referência em C do Argon2) se repete aqui, dentro do `.wasm`:
+//
+// 1. `derivar` dá a chave de autenticação do vetor, e a chave do cofre não
+//    sai pela fronteira;
+// 2. a bancada cria uma conta de teste (`conta_prova_criar`, só na `prova`) e
+//    o `abrir` dá a identidade, o PKCS#8 e a chave pública, que o WebCrypto
+//    do node importa e com que assina e verifica;
+// 3. uma senha errada não abre (`nao-abre`), e um `abrir` sem `derivar` é
+//    `sem-senha`;
+// 4. as listas: um amigo mudado aqui sobe cifrado, e o que sobe se junta de
+//    volta numa lista vazia com o nome legível.
+import { readFileSync } from "node:fs";
+import { webcrypto } from "node:crypto";
+
+const [caminhoDoWasm] = process.argv.slice(2);
+const { instance } = await WebAssembly.instantiate(readFileSync(caminhoDoWasm), {});
+const e = instance.exports;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const memoria = () => new Uint8Array(e.memory.buffer);
+
+function chamar(funcao, pedido) {
+  const bytes = enc.encode(JSON.stringify(pedido));
+  const p = e.alocar(bytes.length);
+  memoria().set(bytes, p);
+  let codigo;
+  try {
+    codigo = funcao(p, bytes.length);
+  } finally {
+    e.liberar(p, bytes.length);
+  }
+  const saida = JSON.parse(dec.decode(memoria().slice(e.saida_ptr(), e.saida_ptr() + e.saida_len())));
+  return { codigo, saida };
+}
+const conta = (pedido) => chamar(e.conta_operar, pedido);
+
+const b64 = (bytes) => Buffer.from(bytes).toString("base64url");
+const deB64 = (texto) => new Uint8Array(Buffer.from(texto, "base64url"));
+const hex = (bytes) => Buffer.from(bytes).toString("hex");
+const acaso = (n) => b64(webcrypto.getRandomValues(new Uint8Array(n)));
+
+const falhas = [];
+const confere = (caso, condicao, detalhe) => {
+  if (!condicao) falhas.push(`${caso}: ${detalhe}`);
+};
+
+const VETOR_AUTH = "b6ba78c1a1b6af501d52d30ffd507f3396e88ba949b722e2a0b2155ca01f428a";
+const VETOR_COFRE = "36b226447d8e9204c46a34710606f461621059163cb45d34e26d8b75d8cc6ee5";
+
+// 1. O vetor fixo.
+{
+  const { codigo, saida } = conta({ acao: "derivar", senha: "SEELE é nosso", sal: b64(new Uint8Array(16).fill(0x5e)) });
+  confere("vetor", codigo === 0, JSON.stringify(saida));
+  confere("vetor", saida.auth && hex(deB64(saida.auth)) === VETOR_AUTH, `auth ${saida.auth}`);
+  confere("vetor", !JSON.stringify(saida).includes(b64(Buffer.from(VETOR_COFRE, "hex"))), "a chave do cofre saiu pela fronteira");
+  confere("vetor", Object.keys(saida).join() === "auth", `campos ${Object.keys(saida)}`);
+}
+
+// 2. A conta da bancada abre na página.
+const identidade = webcrypto.getRandomValues(new Uint8Array(32));
+const sal = b64(webcrypto.getRandomValues(new Uint8Array(16)));
+const criar = chamar(e.conta_prova_criar, {
+  identidade: b64(identidade),
+  email: "ana@exemplo.com",
+  senha: "Açaí na praça",
+  sal,
+  desafio: acaso(32),
+  acaso: acaso(12),
+});
+confere("criar", criar.codigo === 0 && criar.saida.cofre, JSON.stringify(criar.saida));
+{
+  // A senha decomposta (NFD, como o macOS às vezes entrega) dá a mesma chave.
+  const derivou = conta({ acao: "derivar", senha: "Açaí na praça".normalize("NFD"), sal });
+  confere("abrir", derivou.codigo === 0 && derivou.saida.auth === criar.saida.hash_auth_cliente, "a autenticação não bate com a do pedido de criar");
+  const { codigo, saida } = conta({ acao: "abrir", cofre: criar.saida.cofre, chave_publica: criar.saida.chave_publica });
+  confere("abrir", codigo === 0, JSON.stringify(saida));
+  confere("abrir", saida.identidade === b64(identidade), "a identidade que abriu não é a que entrou");
+  confere("abrir", b64(Uint8Array.from(saida.publica ?? [])) === criar.saida.chave_publica, "a chave pública não é a da conta");
+  const privada = await webcrypto.subtle.importKey("pkcs8", deB64(saida.pkcs8), { name: "Ed25519" }, false, ["sign"]);
+  const publica = await webcrypto.subtle.importKey("raw", Uint8Array.from(saida.publica), { name: "Ed25519" }, true, ["verify"]);
+  confere("abrir", privada.extractable === false, "a chave importada é exportável");
+  const assinatura = await webcrypto.subtle.sign("Ed25519", privada, enc.encode("SEELE"));
+  confere("abrir", await webcrypto.subtle.verify("Ed25519", publica, assinatura, enc.encode("SEELE")), "a chave importada não assina pela conta");
+}
+
+// 3. As recusas.
+{
+  conta({ acao: "derivar", senha: "outra senha", sal });
+  const errada = conta({ acao: "abrir", cofre: criar.saida.cofre, chave_publica: criar.saida.chave_publica });
+  confere("recusa", errada.codigo === 1 && errada.saida.erro === "nao-abre", JSON.stringify(errada.saida));
+  const semSenha = conta({ acao: "abrir", cofre: criar.saida.cofre, chave_publica: criar.saida.chave_publica });
+  confere("recusa", semSenha.saida.erro === "sem-senha", JSON.stringify(semSenha.saida));
+}
+
+// 4. As listas.
+{
+  const mudou = conta({
+    acao: "listas_mudar", identidade: b64(identidade), lista: null,
+    conteudo: { tipo: "amigo", codigo: "bia-5678", nome: "Bia" }, agora_ms: Date.now(), aparelho: "navegador",
+  });
+  confere("listas", mudou.codigo === 0, JSON.stringify(mudou.saida));
+  const envio = conta({ acao: "listas_enviar", identidade: b64(identidade), lista: mudou.saida.lista, acaso: acaso(12) });
+  confere("listas", envio.codigo === 0 && envio.saida.pedido.itens.length === 1, JSON.stringify(envio.saida));
+  confere("listas", !JSON.stringify(envio.saida).includes("Bia"), "o nome do amigo subiu às claras");
+  const item = envio.saida.pedido.itens[0];
+  const juntou = conta({
+    acao: "listas_juntar", identidade: b64(identidade), lista: null,
+    resposta: { itens: [{ ...item, versao: 1 }], versao: 1 },
+  });
+  confere("listas", juntou.saida.amigos?.[0]?.nome === "Bia", JSON.stringify(juntou.saida));
+}
+
+if (falhas.length) {
+  console.error(`conta: ${falhas.length} falha(s)\n${falhas.join("\n")}`);
+  process.exit(1);
+}
+console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto e as listas, dentro do .wasm");
