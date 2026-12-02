@@ -966,10 +966,10 @@ jobs:
       # credencial), a queda de volta ao caminho de hoje, e a página sem
       # `RTCRtpScriptTransform` sem erro. Quem assiste e fala no Chromium e no
       # WebKit (este job instala os dois); quem transmite é sempre o Chromium.
-      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada chromium
         if: ${{ !cancelled() }}
         timeout-minutes: 5
-      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada webkit
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada webkit
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # As bancadas da 0.17 que usam o `.wasm` e o `servidor_da_bancada` do

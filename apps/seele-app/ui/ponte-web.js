@@ -1118,7 +1118,6 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   // ela leva e traz é a da página, e só na sessão com o foco, como hoje.
   sessao.nuvem = criarANuvemDaPagina({
     sessao,
-    bytesDoWasm: async () => (await carregarOWasmDaPagina()).bytes,
     voz: () => (focoDaPonte === id && vozDaSessao.dentro ? vozDaPonte.atual : null),
     transmissao: () => sessao.transmissao,
     emitir: (evento) => {

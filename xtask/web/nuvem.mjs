@@ -1,17 +1,19 @@
-// A cifra do grupo e a voz que chega pela nuvem, DENTRO do `.wasm` do
-// `seele-web` (N7 do plano «a voz e a tela pela nuvem»).
+// A cifra do grupo e a voz que chega pela nuvem, DENTRO dos `.wasm` (N7 do
+// plano «a voz e a tela pela nuvem»).
 //
-//     node xtask/web/nuvem.mjs <seele_web.wasm>
+//     node xtask/web/nuvem.mjs <seele_web_cifra.wasm> <seele_web.wasm>
 //
-// Duas instâncias fazem o papel de dois workers da `RTCRtpScriptTransform`
-// (quem publica e quem assina), e uma terceira o da página que toca a voz. O
-// JavaScript daqui faz o que o worker faz: move a chave, a alça e os quadros,
-// e não lê nada deles.
+// Três instâncias do `seele_web_cifra.wasm` fazem o papel dos workers da
+// `RTCRtpScriptTransform` (quem publica, quem assina e quem saiu), e uma do
+// `seele_web.wasm` o da página que toca a voz. O JavaScript daqui faz o que o
+// worker faz: move a chave, a alça e os quadros, e não lê nada deles. E o
+// `.wasm` da página **não leva a cifra** (o teto dele): nenhuma `nuvem_*`.
 import { readFileSync } from "node:fs";
 
-const [caminhoDoWasm] = process.argv.slice(2);
-const bytesDoWasm = readFileSync(caminhoDoWasm);
-async function instancia() {
+const [caminhoDaCifra, caminhoDaPagina] = process.argv.slice(2);
+const bytesDaCifra = readFileSync(caminhoDaCifra);
+const bytesDaPagina = readFileSync(caminhoDaPagina);
+async function instancia(bytesDoWasm = bytesDaCifra) {
   const { instance } = await WebAssembly.instantiate(bytesDoWasm, {});
   const e = instance.exports;
   const memoria = () => new Uint8Array(e.memory.buffer);
@@ -41,6 +43,7 @@ const quemSaiu = await instancia();
 // Sem chave, nenhum cifrador.
 confere("sem chave", quemPublica.e.nuvem_cifrador(3, VOZ) === 0, quemPublica.texto());
 confere("chave torta", quemPublica.comBytes(new Uint8Array(31), (p, n) => quemPublica.e.nuvem_chave(1, p, n)) === 1);
+confere("o motivo em texto", quemPublica.texto().includes("32 bytes"), quemPublica.texto());
 
 const chave1 = new Uint8Array(32).fill(1);
 for (const quem of [quemPublica, quemAssina, quemSaiu]) {
@@ -92,9 +95,18 @@ confere("solto", quemPublica.comBytes(opus, (p, n) => quemPublica.e.nuvem_cifrar
 quemPublica.e.nuvem_voz_calada();
 const calada = quemPublica.saida();
 confere("a voz calada", calada.length === 1, String(calada));
+{
+  // O número escrito no `seele-proto`, lido da fonte: o worker usa o do `.wasm`.
+  const fonte = readFileSync(new URL("../../crates/seele-proto/src/nuvem.rs", import.meta.url), "utf8");
+  const escrito = Number(/INTERVALO_DA_VOZ_CALADA_MS: u32 = (\d+)/.exec(fonte)?.[1]);
+  const doWasm = quemPublica.e.nuvem_intervalo_da_voz_calada_ms();
+  confere("o intervalo da voz calada é o do seele-proto", escrito > 0 && doWasm === escrito, `${doWasm} contra ${escrito}`);
+}
 
 // A voz que chega pela nuvem entra na recepção pela fonte opaca.
-const pagina = await instancia();
+const pagina = await instancia(bytesDaPagina);
+const cifraNaPagina = Object.keys(pagina.e).filter((nome) => nome.startsWith("nuvem_"));
+confere("o .wasm da página sem a cifra", cifraNaPagina.length === 0, cifraNaPagina.join(", "));
 pagina.e.voz_recepcao(5);
 const fonte = Uint8Array.from([7, 0, 0, 0]);
 const chegar = (corpo, seq, carimbo) => {

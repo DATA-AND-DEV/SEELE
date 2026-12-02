@@ -4,8 +4,9 @@
 //
 // Quem o carrega é a `nuvem-web.js` (`new Worker("nuvem-cifra-worker.js")`),
 // e não a página: sem `window`, ele estouraria lá. Uma instância por conexão,
-// com a própria instância do `.wasm` do `seele-web`, compilada aqui a partir
-// dos bytes que a página manda (como o worklet da voz).
+// com a própria instância do `seele_web_cifra.wasm` (o crate `seele-web-cifra`:
+// só a cifra, que o `.wasm` da página não leva), compilada aqui a partir dos
+// bytes que a página manda.
 //
 // # O que passa por aqui
 //
@@ -15,7 +16,8 @@
 //   faixa que a página publica é um silêncio, e cada quadro que o navegador
 //   codifica dele é trocado pelo Opus que o `voz-web.js` codificou e mandou
 //   para cá; sem Opus na fila, o quadro não sai, a não ser a voz calada a
-//   cada 400 ms (`nuvem_voz_calada`), que mantém a faixa viva na nuvem.
+//   cada `INTERVALO_DA_VOZ_CALADA_MS` (`nuvem_voz_calada`), que mantém a faixa
+//   viva na nuvem e diz a quem assina que ela não caiu.
 // - **O que chega** (as faixas assinadas): cada quadro é decifrado
 //   (`nuvem_decifrar`) e devolvido à página, que o entrega à cadeia de hoje: a
 //   voz à recepção e à mistura do `voz-web.js`, a tela ao palco. O vídeo
@@ -24,17 +26,21 @@
 //
 // O JavaScript daqui só move bytes e alças: a chave, o remetente, o que fica
 // em claro no H.264 e a janela contra repetição são do `.wasm`
-// (`seele_web::nuvem`).
+// (`seele_web_cifra::cifra`).
 
 "use strict";
 
-/** Quanto tempo a voz fica calada antes de sair a voz calada (o DTX do Opus). */
-const INTERVALO_DA_VOZ_CALADA_MS = 400;
+/**
+ * De quanto em quanto tempo sai a voz calada: a constante do `seele-proto`
+ * (`INTERVALO_DA_VOZ_CALADA_MS`), lida do `.wasm` quando ele compila, e não
+ * uma cópia daqui. Quem assina conta com ela para ver a queda da nuvem.
+ */
+let intervaloDaVozCalada = Infinity;
 
 /** Quantos quadros de Opus podem esperar o próximo quadro do navegador. */
 const FILA_DA_VOZ = 3;
 
-/** Os tipos de faixa, pelo número da fronteira (`seele_web::nuvem::tipo_de`). */
+/** Os tipos de faixa, pelo número da fronteira (`seele_web_cifra::cifra::tipo_de`). */
 const TIPOS = Object.freeze({ Voz: 0, Tela: 1, Camera: 2, SomDaTela: 3 });
 
 let w = null;
@@ -139,6 +145,7 @@ self.onmessage = async ({ data }) => {
     try {
       const { instance } = await WebAssembly.instantiate(data.bytes, {});
       w = instance.exports;
+      intervaloDaVozCalada = w.nuvem_intervalo_da_voz_calada_ms();
     } catch (falha) {
       self.postMessage({ tipo: "falha", texto: `o .wasm não compilou: ${falha}` });
       return;
@@ -159,7 +166,7 @@ function vozDaVez(dela) {
     dela.ultimaSaida = agora;
     return opus;
   }
-  if (agora - dela.ultimaSaida < INTERVALO_DA_VOZ_CALADA_MS) return null;
+  if (agora - dela.ultimaSaida < intervaloDaVozCalada) return null;
   dela.ultimaSaida = agora;
   contas.vozCalada += 1;
   w.nuvem_voz_calada();

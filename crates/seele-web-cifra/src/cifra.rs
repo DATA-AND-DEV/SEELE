@@ -2,7 +2,8 @@
 //! o [`Cifrador`] e o [`Decifrador`] de `seele_proto::cifra_de_midia`, atrás
 //! de alças, para o worker da `RTCRtpScriptTransform` (`nuvem-cifra-worker.js`).
 //!
-//! O worker tem a própria instância do `.wasm`, e por ela passa cada quadro
+//! O worker tem a própria instância do `.wasm` (o `seele_web_cifra.wasm`,
+//! que só ele baixa, e só quando a nuvem liga), e por ela passa cada quadro
 //! codificado que sai para a nuvem (cifrado) e cada um que chega dela
 //! (decifrado). O JavaScript só move bytes: a chave, o remetente, o que fica
 //! em claro no H.264 e a janela contra repetição moram aqui.

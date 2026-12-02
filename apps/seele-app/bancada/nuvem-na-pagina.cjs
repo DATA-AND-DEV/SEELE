@@ -3,6 +3,7 @@
 //
 //     node apps/seele-app/bancada/nuvem-na-pagina.cjs \
 //       target/wasm32-unknown-unknown/release/seele_web.wasm \
+//       target/wasm32-unknown-unknown/release/seele_web_cifra.wasm \
 //       target/debug/examples/servidor_da_bancada \
 //       <chromium|webkit> [--json <arquivo>]
 //
@@ -48,10 +49,10 @@ const { cabecalhosDaOrigem } = require("./cabecalhos-da-origem.cjs");
 const argumentos = process.argv.slice(2);
 const opcao = (nome) => (argumentos.includes(nome) ? argumentos[argumentos.indexOf(nome) + 1] : null);
 const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && argumentos[i - 1] === "--json"));
-const [caminhoDoWasm, caminhoDoServidor, motor] = posicionais;
-if (![caminhoDoWasm, caminhoDoServidor].every((caminho) => caminho && fs.existsSync(caminho)) || !["chromium", "webkit"].includes(motor)) {
+const [caminhoDoWasm, caminhoDaCifra, caminhoDoServidor, motor] = posicionais;
+if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => caminho && fs.existsSync(caminho)) || !["chromium", "webkit"].includes(motor)) {
   console.error(
-    "uso: node apps/seele-app/bancada/nuvem-na-pagina.cjs <seele_web.wasm> <servidor_da_bancada> <chromium|webkit> [--json <arquivo>]\n" +
+    "uso: node apps/seele-app/bancada/nuvem-na-pagina.cjs <seele_web.wasm> <seele_web_cifra.wasm> <servidor_da_bancada> <chromium|webkit> [--json <arquivo>]\n" +
       "  (cargo xtask web; cargo build -p seele-server --example servidor_da_bancada)",
   );
   process.exit(2);
@@ -87,6 +88,7 @@ function servirAPagina() {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "nuvem-na-pagina-"));
   fs.cpSync(path.join(raiz, "ui"), pasta, { recursive: true });
   fs.copyFileSync(caminhoDoWasm, path.join(pasta, "seele_web.wasm"));
+  fs.copyFileSync(caminhoDaCifra, path.join(pasta, "seele_web_cifra.wasm"));
   const servidor = http.createServer((pedido, resposta) => {
     const nome = decodeURIComponent(new URL(pedido.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
     const arquivo = path.join(pasta, nome);

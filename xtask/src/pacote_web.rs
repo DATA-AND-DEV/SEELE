@@ -10,6 +10,9 @@
 //!   bancadas usam, que é o com a `prova`;
 //! - o `seele_web_conta.wasm`, o mesmo crate com a feature `conta` (C4), que a
 //!   página só baixa quando a pessoa entra na conta;
+//! - o `seele_web_cifra.wasm` (N7, ADR 0075), a cifra do grupo do worker da
+//!   nuvem, num crate próprio (`seele-web-cifra`), que a página só baixa
+//!   quando a nuvem liga;
 //! - o `seele_motor_web.wasm`, com o wasi-sdk já conferido. Este passo **nunca
 //!   baixa** o SDK ([`crate::wasi_sdk::caminho_sem_baixar`]);
 //! - o `_headers` e o `404.html` de `apps/seele-app/web/` ([`DA_ORIGEM`]).
@@ -30,7 +33,9 @@
 //!    sem a seção `name`, e abaixo de [`TETO_DO_WASM_DA_PAGINA`]. O mesmo para
 //!    o `seele_web_conta.wasm`, abaixo de [`TETO_DO_WASM_DA_CONTA`];
 //! 8. **a conta só no `.wasm` dela**: o `seele_web.wasm` sem a `conta_operar`,
-//!    e o `seele_web_conta.wasm` com ela.
+//!    e o `seele_web_conta.wasm` com ela;
+//! 9. **a cifra só no `.wasm` dela**: o `seele_web.wasm` sem a `nuvem_cifrar`,
+//!    e o `seele_web_cifra.wasm` com ela, abaixo de [`TETO_DO_WASM_DA_CIFRA`].
 //!
 //! 7. **o `404.html`**, sem script. Com ele o Pages responde 404 a um caminho
 //!    que não existe; sem ele, trata o pacote como SPA e responde 200 com o
@@ -337,10 +342,11 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
         Some(Some(_)) => {}
     }
 
-    // 5. e 6., para os dois `.wasm` do `seele-web`: o da página e o da conta.
+    // 5. e 6., para os três `.wasm` da página: o dela, o da conta e o da cifra.
     for (arquivo, teto) in [
         ("seele_web.wasm", TETO_DO_WASM_DA_PAGINA),
         ("seele_web_conta.wasm", TETO_DO_WASM_DA_CONTA),
+        ("seele_web_cifra.wasm", TETO_DO_WASM_DA_CIFRA),
     ] {
         let Ok(bytes) = std::fs::read(pasta.join(arquivo)) else {
             motivos.push(format!("o pacote não tem o `{arquivo}`"));
@@ -389,6 +395,23 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
             motivos.push(format!(
                 "o `seele_web_conta.wasm` não leva `{EXPORTACAO_DA_CONTA}`: ele não saiu com a \
                  feature `conta`"
+            ));
+        }
+        // 9. A cifra mora só no terceiro: o AES-GCM empurrava o da página
+        // acima do teto dele, e quem cifra é o worker da nuvem.
+        let leva_a_cifra = bytes
+            .windows(EXPORTACAO_DA_CIFRA.len())
+            .any(|janela| janela == EXPORTACAO_DA_CIFRA.as_bytes());
+        if arquivo == "seele_web.wasm" && leva_a_cifra {
+            motivos.push(format!(
+                "o `seele_web.wasm` leva `{EXPORTACAO_DA_CIFRA}`: a cifra do grupo vai só no \
+                 `seele_web_cifra.wasm`, que o worker da nuvem baixa"
+            ));
+        }
+        if arquivo == "seele_web_cifra.wasm" && !leva_a_cifra {
+            motivos.push(format!(
+                "o `seele_web_cifra.wasm` não leva `{EXPORTACAO_DA_CIFRA}`: ele não é o do \
+                 `seele-web-cifra`"
             ));
         }
     }
@@ -522,9 +545,22 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   deixa os mesmos ~2% sobre a medida, e não autoriza o próximo crescimento
 ///   sem nova medida.
 ///
+/// - **02/12/2026 (a voz e a tela pela nuvem, fio 15; N7, ADR 0075), medido
+///   de novo antes de subir:** a base da onda 2 (`5c0ab4c4`) já dava
+///   2 593 762 bytes neste perfil, 21 762 acima do teto de 2 572 000: é o
+///   vocabulário do fio 15 (as mensagens `Nuvem*`, a `ChaveDoGrupo`), que a
+///   página lê e escreve. A N7 soma os comandos `nuvem_*` da sessão e a voz
+///   que chega pela nuvem (`voz_chegou_da_nuvem`): esta linha dá 2 605 042
+///   (+11 280); gzip -9 local, 760 517. **A cifra do grupo não entrou**: o
+///   AES-GCM (~43 KB) mora no `seele_web_cifra.wasm` do worker
+///   ([`TETO_DO_WASM_DA_CIFRA`]), por decisão do coordenador. Nenhum crate
+///   novo no grafo deste `.wasm`. O teto sobe só o necessário: a medida e o
+///   `NuvemCaiu` que a mesma decisão acrescenta ao fio 15 (~7 KB). Brotli não
+///   medido, nem o download no aparelho.
+///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_572_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_612_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
@@ -544,6 +580,19 @@ pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 2_952_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
+
+/// **O teto do `.wasm` da cifra** (`seele_web_cifra.wasm`, o crate
+/// `seele-web-cifra`; N7, ADR 0075), em bytes, com o [`PERFIL_DA_PAGINA`].
+///
+/// - **02/12/2026, medido:** 70 419 bytes (gzip -9 26 331): o AES-GCM de
+///   `seele_proto::cifra_de_midia`, a fronteira de bytes e nada mais. Só o
+///   worker da `RTCRtpScriptTransform` o baixa, e só quando a nuvem liga. O
+///   teto deixa ~2% sobre a medida, e não autoriza o próximo crescimento sem
+///   nova medida.
+pub(crate) const TETO_DO_WASM_DA_CIFRA: usize = 72_000;
+
+/// A exportação que só o `.wasm` da cifra tem.
+const EXPORTACAO_DA_CIFRA: &str = "nuvem_cifrar";
 
 /// Os nomes das seções próprias (`custom`) de um `.wasm`, lidas do formato:
 /// o cabeçalho, e cada seção com o id e o tamanho em LEB128.
@@ -598,6 +647,34 @@ fn compilar_wasm_da_conta() -> Result<Vec<u8>, String> {
     std::fs::read(&caminho).map_err(|e| format!("{}: {e}", caminho.display()))
 }
 
+/// O `seele_web_cifra.wasm` (N7): o crate `seele-web-cifra`, com o perfil da
+/// página, no mesmo `target/` próprio. Devolve os bytes.
+fn compilar_wasm_da_cifra() -> Result<Vec<u8>, String> {
+    let construcao = raiz().join("target/pacote-web-build");
+    rodar(
+        cargo()
+            .args([
+                "build",
+                "--locked",
+                "--release",
+                "-p",
+                "seele-web-cifra",
+                "--target",
+                "wasm32-unknown-unknown",
+            ])
+            .args(
+                PERFIL_DA_PAGINA
+                    .iter()
+                    .flat_map(|valor| ["--config", valor]),
+            )
+            .arg("--target-dir")
+            .arg(&construcao),
+    )
+    .map_err(|e| format!("o seele-web-cifra: {e}"))?;
+    let caminho = construcao.join("wasm32-unknown-unknown/release/seele_web_cifra.wasm");
+    std::fs::read(&caminho).map_err(|e| format!("{}: {e}", caminho.display()))
+}
+
 fn compilar_seele_web(features: &[&str]) -> Result<PathBuf, String> {
     let raiz = raiz();
     let construcao = raiz.join("target/pacote-web-build");
@@ -631,6 +708,7 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
     // O da conta primeiro: o da página sai depois, no mesmo caminho.
     let wasm_da_conta = compilar_wasm_da_conta()?;
     let wasm = compilar_wasm_da_pagina()?;
+    let wasm_da_cifra = compilar_wasm_da_cifra()?;
     // O motor não tem `prova`: o `target/` de sempre, o mesmo do `xtask web`.
     rodar(
         cargo()
@@ -661,6 +739,8 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
     }
     std::fs::write(pasta.join("seele_web_conta.wasm"), &wasm_da_conta)
         .map_err(|e| format!("seele_web_conta.wasm: {e}"))?;
+    std::fs::write(pasta.join("seele_web_cifra.wasm"), &wasm_da_cifra)
+        .map_err(|e| format!("seele_web_cifra.wasm: {e}"))?;
     for nome in DA_ORIGEM {
         let de = raiz.join("apps/seele-app/web").join(nome);
         std::fs::copy(&de, pasta.join(nome)).map_err(|e| format!("{}: {e}", de.display()))?;
@@ -822,6 +902,11 @@ mod tests {
             wasm_com("nada", b"conta_operar"),
         )
         .unwrap();
+        std::fs::write(
+            pasta.join("seele_web_cifra.wasm"),
+            wasm_com("nada", b"nuvem_cifrar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(pasta.join("404.html"), "<!doctype html><p>não existe</p>").unwrap();
         pasta
@@ -843,7 +928,7 @@ mod tests {
     /// Cada regra, estragada sozinha, reprova com a frase dela.
     #[test]
     fn cada_regra_reprova_o_que_ela_guarda() {
-        let casos: [Estrago<'_>; 14] = [
+        let casos: [Estrago<'_>; 17] = [
             (
                 "tokens",
                 &|p| std::fs::write(p.join("tokens.css"), ":root { --cor: #fff; }\n").unwrap(),
@@ -938,6 +1023,30 @@ mod tests {
                 },
                 "`seele_web_conta.wasm` tem",
             ),
+            // A cifra do grupo (N7) só no `.wasm` dela, com o teto dela.
+            (
+                "cifra-na-pagina",
+                &|p| {
+                    std::fs::write(p.join("seele_web.wasm"), wasm_com("nada", b"nuvem_cifrar"))
+                        .unwrap()
+                },
+                "vai só no `seele_web_cifra.wasm`",
+            ),
+            (
+                "sem-cifra",
+                &|p| std::fs::remove_file(p.join("seele_web_cifra.wasm")).unwrap(),
+                "não tem o `seele_web_cifra.wasm`",
+            ),
+            (
+                "cifra-grande",
+                &|p| {
+                    let mut grande = vec![0_u8; TETO_DO_WASM_DA_CIFRA];
+                    grande.extend_from_slice(b"nuvem_cifrar");
+                    std::fs::write(p.join("seele_web_cifra.wasm"), wasm_com("nada", &grande))
+                        .unwrap()
+                },
+                "`seele_web_cifra.wasm` tem",
+            ),
             // Sem o `404.html` o Pages trata o pacote como SPA e responde a
             // qualquer caminho com o `index.html` e 200, sem a CSP da página
             // (as regras do `_headers` casam com o caminho pedido).
@@ -1006,6 +1115,11 @@ mod tests {
             wasm_com("nada", b"conta_operar"),
         )
         .unwrap();
+        std::fs::write(
+            pasta.join("seele_web_cifra.wasm"),
+            wasm_com("nada", b"nuvem_cifrar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         let congelados = std::fs::read_to_string(raiz.join("design/seele-tokens.css")).unwrap();
         let fronteira =
@@ -1020,6 +1134,8 @@ mod tests {
             ("index.html", "celular-entrada.js"),
             ("voz-web.js", "seele_web.wasm"),
             ("conta-web.js", "seele_web_conta.wasm"),
+            ("nuvem-web.js", "seele_web_cifra.wasm"),
+            ("nuvem-web.js", "nuvem-cifra-worker.js"),
             ("voz-web.js", "voz-worklet.js"),
             ("mods-no-navegador.js", "seele_motor_web.wasm"),
             ("mods-no-navegador.js", "executor-de-mod.html"),

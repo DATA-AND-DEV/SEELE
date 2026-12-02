@@ -11,7 +11,7 @@
 //   negociação (as descrições de sessão) vai e volta pelo canal de controle,
 //   pelos comandos `nuvem_*` do `.wasm` da sessão (`seele_web::comandos`).
 // - **O worker da transformação** (`nuvem-cifra-worker.js`) cifra o que sai e
-//   decifra o que chega, pela cifra do `.wasm` (`seele_web::nuvem`).
+//   decifra o que chega, pelo `.wasm` da cifra (`seele-web-cifra`).
 // - **Daqui** sai só o encanamento: o `RTCPeerConnection`, as faixas e para
 //   onde vai cada quadro decifrado. A voz vai à recepção e à mistura de hoje
 //   (`voz-web.js`: o buffer de jitter, os volumes, quem fala); a tela, ao
@@ -41,6 +41,29 @@
 
 /** O worker da cifra, ao lado da página. */
 const ARQUIVO_DO_WORKER_DA_NUVEM = "nuvem-cifra-worker.js";
+
+/**
+ * **O `.wasm` da cifra** (o crate `seele-web-cifra`): o AES-GCM do grupo, só
+ * para o worker. O `seele_web.wasm` da página não o leva (o teto dele); este
+ * se baixa uma vez, quando a nuvem liga pela primeira vez.
+ */
+const ARQUIVO_DO_WASM_DA_CIFRA = "seele_web_cifra.wasm";
+
+let bytesDoWasmDaCifra = null;
+
+/** Os bytes do `.wasm` da cifra, baixados uma vez (uma falha tenta de novo na próxima). */
+function carregarOWasmDaCifra() {
+  if (!bytesDoWasmDaCifra) {
+    bytesDoWasmDaCifra = fetch(ARQUIVO_DO_WASM_DA_CIFRA).then((resposta) => {
+      if (!resposta.ok) throw new Error(`${ARQUIVO_DO_WASM_DA_CIFRA}: ${resposta.status}`);
+      return resposta.arrayBuffer();
+    });
+    bytesDoWasmDaCifra.catch(() => {
+      bytesDoWasmDaCifra = null;
+    });
+  }
+  return bytesDoWasmDaCifra;
+}
 
 /** O canal de dados da oferta de abertura: só para o ICE e o DTLS ligarem. */
 const ROTULO_DO_CANAL_DA_NUVEM = "seele-nuvem";
@@ -110,13 +133,14 @@ function preferirOH264(transceptor) {
  * A nuvem de uma sessão da ponte.
  *
  * - `sessao`: a da ponte (`atender`);
- * - `bytesDoWasm()`: a promessa dos bytes do `.wasm` da página;
+ * - `bytesDoWasm()`: a promessa dos bytes do `.wasm` da cifra (o
+ *   `seele_web_cifra.wasm`, por padrão);
  * - `voz()`: a voz da página, quando é desta sessão e está na sala; `null`
  *   nas outras (a voz é da sessão em foco);
  * - `transmissao()`: a transmissão desta sessão (`compartilhar-web.js`);
  * - `emitir(evento)`: o canal da casca (o palco ouve os eventos da tela).
  */
-function criarANuvemDaPagina({ sessao, bytesDoWasm, voz, transmissao = () => null, emitir }) {
+function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, transmissao = () => null, emitir }) {
   let chave = null;
   let con = null;
   let vozComASaida = null;
