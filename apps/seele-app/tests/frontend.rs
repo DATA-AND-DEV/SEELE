@@ -2840,6 +2840,44 @@ fn every_path_a_connection_can_take_has_a_sentence_in_the_page() {
     }
 }
 
+/// **Cada relay por onde uma ligação pode andar tem a sua frase na tela da
+/// ligação** (alcance, onda 4, parte C): o gêmeo do guarda dos caminhos, na
+/// lista de `seele_ffi::relay_do_caminho::tipos()`, que o `match` do enum
+/// prende. Um tipo sem frase seria uma ligação pela ponte de Maria que a tela
+/// cala.
+#[test]
+fn every_relay_a_connection_can_take_has_a_sentence_on_the_call_screen() {
+    let file = without_comments(&read("ui/frases.js"));
+    let written: BTreeSet<String> = sentences_of(&file, "FRASES_DO_RELAY_DO_CAMINHO")
+        .into_iter()
+        .map(|(variant, _)| variant)
+        .collect();
+    let tipos = seele_ffi::relay_do_caminho::tipos();
+    assert_eq!(
+        tipos.len(),
+        3,
+        "`seele_ffi::relay_do_caminho::tipos` mudou de tamanho: {tipos:?}"
+    );
+    for tipo in &tipos {
+        assert!(
+            written.contains(*tipo),
+            "a ligação pode andar por `{tipo}` e `FRASES_DO_RELAY_DO_CAMINHO` não diz isso"
+        );
+    }
+    assert_eq!(
+        written.len(),
+        tipos.len(),
+        "`FRASES_DO_RELAY_DO_CAMINHO` tem frase para um tipo que não existe: {written:?}"
+    );
+    // A tela da ligação é quem a usa, e só ela: o retrato do navegador não
+    // traz o campo (a página não usa relay nesta entrega).
+    let tela = without_comments(&read("ui/tela-chamada.js"));
+    assert!(
+        tela.contains("fraseDoRelayDoCaminho(snapshot.relay_do_caminho"),
+        "a tela da ligação deixou de dizer por qual relay a conversa anda"
+    );
+}
+
 #[test]
 fn every_reason_a_screen_share_can_stop_for_has_a_sentence() {
     // The twin of the two guards above, on the list that arrived with screen
@@ -13221,7 +13259,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // leva, por pessoa, o `PersonId`, uma faixa de uma lista fechada e um
     // booleano, e o lado do aviso (outra lista fechada) com um `PersonId`.
     // Nenhum endereço, chave ou número da rede cruza por ele.
-    const CAMPOS_DO_SNAPSHOT: usize = 42;
+    // 43 em 02/12/2026 (alcance, onda 4, parte C): `relay_do_caminho`
+    // (`seele-ffi/src/relay_do_caminho.rs`) diz por qual relay a conversa anda,
+    // para a tela da ligação: um tipo de uma lista fechada e, na ponte de um
+    // amigo, o nome que quem liga deu a ele. Nenhum endereço do relay, nenhuma
+    // credencial, nenhum número da rede.
+    const CAMPOS_DO_SNAPSHOT: usize = 43;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)
@@ -26671,12 +26714,17 @@ corpoTerminou = true;
 fn a_ui_nao_oferece_turn_nem_relay_e_so_a_limpeza_fala_da_chave() {
     /// Onde a exceção revisada de REDE pode morar: a seção do app, as frases
     /// dela, o desenho, a recusa da página e a frase da casca larga.
-    const ARQUIVOS_DA_REDE: [&str; 5] = [
+    ///
+    /// E a tela da ligação (alcance, onda 4, parte C), que **diz** por qual
+    /// relay a conversa anda («pelo seu relay», «pela ponte de Maria»): não
+    /// oferece nem configura nada, só lê `relay_do_caminho` do retrato.
+    const ARQUIVOS_DA_REDE: [&str; 6] = [
         "index.html",
         "frases.js",
         "camada-servidores.js",
         "ponte-web.js",
         "larga-casca.js",
+        "tela-chamada.js",
     ];
     let mut achados = Vec::new();
     let mut limpezas = 0;

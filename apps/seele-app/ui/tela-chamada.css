@@ -983,6 +983,19 @@ body[data-vendo-tela="sim"] .varredura {
 }
 .chamada-campo .rotulo { font-size: 11px; letter-spacing: 0.06em; }
 
+/* Por onde a ligação anda, quando não é direto (alcance, onda 4, parte C):
+   dentro da pílula do estado, depois de CONEXÃO NO AR, um tom abaixo dela.
+   É nota, não alerta: a ligação está no ar. Some quando é direto. */
+.chamada-por-onde {
+  color: var(--seele-osso-apagado);
+  white-space: nowrap;
+}
+.chamada-por-onde::before {
+  content: "·";
+  margin-right: 6px;
+}
+.chamada-por-onde[hidden] { display: none; }
+
 /* A tela compartilhada. */
 .chamada-palco[data-transmitindo="sim"] { flex: 1 1 40%; }
 .chamada-palco-cabeca .chamada-titulo {

@@ -5202,3 +5202,49 @@ const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
   botaoRecusar: "RECUSAR",
   aceiteCaducou: "A pergunta da ponte já tinha passado do prazo: a ligação não abriu.",
 });
+
+// REDE-RELAY-INICIO — por onde a ligação anda, na tela da ligação (alcance,
+// onda 4, parte C). Só diz; não oferece nem configura relay nenhum. Só o app:
+// a página não usa relay nesta entrega, e o retrato dela não traz o campo.
+
+/**
+ * **Por qual relay a conversa anda**, dito discreto no estado da ligação:
+ * «pelo seu relay», «pelo relay de <quem hospeda>», «pela ponte de <Maria>».
+ * Uma entrada por `tipo` de `relay_do_caminho` (`seele_ffi::relay_do_caminho`),
+ * e a lista tem de ser completa: o guarda
+ * `every_relay_a_connection_can_take_has_a_sentence_on_the_call_screen` a cobra
+ * contra `seele_ffi::relay_do_caminho::tipos()`.
+ *
+ * `{quem}` é o nome: o do servidor (na sala pessoal, o apelido de quem recebe)
+ * para o relay de quem hospeda, e o que quem liga deu ao amigo para a ponte.
+ * Direto não tem frase: **sem relay a tela não diz nada**, como o
+ * `fraseDeCaminho`.
+ */
+const FRASES_DO_RELAY_DO_CAMINHO = {
+  SeuRelay: "PELO SEU RELAY",
+  DeQuemHospeda: "PELO RELAY DE {quem}",
+  Ponte: "PELA PONTE DE {quem}",
+};
+
+/** Os mesmos, quando o retrato não traz o nome. */
+const FRASES_DO_RELAY_DO_CAMINHO_SEM_NOME = Object.freeze({
+  DeQuemHospeda: "PELO RELAY DE QUEM HOSPEDA",
+  Ponte: "PELA PONTE DE UM AMIGO",
+});
+
+/**
+ * A frase do relay por onde a conversa anda, ou `""`: direto, sem retrato ou
+ * com um `tipo` que esta janela não conhece (um núcleo mais novo não faz a
+ * tela inventar). `servidor` é o `server` do retrato.
+ */
+function fraseDoRelayDoCaminho(relay, servidor) {
+  const tipo = relay?.tipo;
+  if (typeof tipo !== "string" || !Object.hasOwn(FRASES_DO_RELAY_DO_CAMINHO, tipo)) return "";
+  const molde = FRASES_DO_RELAY_DO_CAMINHO[tipo];
+  if (!molde.includes("{quem}")) return molde;
+  const quem = String((tipo === "Ponte" ? relay.nome : servidor) ?? "").trim();
+  if (!quem) return FRASES_DO_RELAY_DO_CAMINHO_SEM_NOME[tipo] ?? "";
+  // Pela função, e não pelo texto: um «$&» no nome não vira molde.
+  return molde.replace("{quem}", () => quem);
+}
+// REDE-RELAY-FIM

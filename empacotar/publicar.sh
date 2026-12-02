@@ -1365,6 +1365,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/entrar-em-mais-um.cjs
     uma_bancada node apps/seele-app/bancada/convite-vip.cjs
     uma_bancada node apps/seele-app/bancada/relay-da-cloudflare.cjs
+    uma_bancada node apps/seele-app/bancada/caminho-na-tela.cjs
     uma_bancada node apps/seele-app/bancada/conta.cjs
     uma_bancada node apps/seele-app/bancada/ajustes-v013.cjs
     uma_bancada node apps/seele-app/bancada/escolha-de-versao-de-mod.cjs

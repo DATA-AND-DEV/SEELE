@@ -503,6 +503,7 @@ function desenharBarraDaChamada(snapshot, voice_room) {
     caixa.dataset.enlace = naBateria ? "bateria" : "no-ar";
     palavra.textContent = naBateria ? "CONEXÃO CAIU" : "CONEXÃO NO AR";
   }
+  desenharPorOnde(snapshot);
 
   // `duracao` no comp é o tempo de chamada. O protocolo não carrega quando a
   // pessoa entrou na sala, e um cronômetro que começasse a contar ao abrir esta
@@ -519,6 +520,30 @@ function desenharBarraDaChamada(snapshot, voice_room) {
     medido(tempo, duracao(comecoDaSessao));
   }
 }
+
+// REDE-RELAY-INICIO — por onde a ligação anda (alcance, onda 4, parte C). Só
+// diz, a partir do retrato; não oferece nem configura relay nenhum.
+
+/**
+ * **«Pela ponte de Maria», «pelo seu relay», «pelo relay de quem hospeda»**,
+ * discreto, dentro do estado da ligação, ao lado de CONEXÃO NO AR.
+ *
+ * Quem decide é o núcleo (`relay_do_caminho` no retrato); o texto é de
+ * `frases.js`. **Direto não diz nada**, como o caminho no rodapé: inventar um
+ * «DIRETO» apagaria a distinção que importa. Na bateria também não: o caminho
+ * de antes caiu, e o da volta ainda não existe.
+ *
+ * Só reescreve quando muda: a tela redesenha duas vezes por segundo.
+ */
+function desenharPorOnde(snapshot) {
+  const alvo = $("chamada-por-onde");
+  if (!alvo) return;
+  const naBateria = Boolean(snapshot?.link) && snapshot.link !== "Online";
+  const frase = !snapshot || naBateria ? "" : fraseDoRelayDoCaminho(snapshot.relay_do_caminho, snapshot.server);
+  if (alvo.textContent !== frase) alvo.textContent = frase;
+  if (alvo.hidden !== !frase) alvo.hidden = !frase;
+}
+// REDE-RELAY-FIM
 
 /**
  * Um cartão por pessoa, ou a frase do vazio.

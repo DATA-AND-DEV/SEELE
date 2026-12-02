@@ -106,6 +106,32 @@ tela que nomeia o terceiro, segue igual).
 
   O campo `ponte` só aparece quando há ponte: o arquivo de uma chamada direta
   não muda.
+- **A tela da ligação diz por onde a conversa anda** (onda 4, parte C), discreto,
+  na pílula do estado, depois de CONEXÃO NO AR:
+
+  | o caminho | a tela diz |
+  |---|---|
+  | direto | nada |
+  | a Cloudflare de quem liga | «PELO SEU RELAY» |
+  | a Cloudflare de quem hospeda | «PELO RELAY DE» e o nome do servidor (na sala pessoal, o apelido de quem recebe) |
+  | a ponte de um amigo | «PELA PONTE DE» e o nome que quem liga deu ao amigo |
+
+  - **Quem decide é o núcleo**, `Enlace::relay_no_caminho`
+    (`enlace/relay_no_caminho.rs`). O relay desta máquina é o candidato
+    **local** do par. O de quem hospeda é o **remoto**: quem liga não alocou
+    nada e só sabe porque o endereço do par é um dos que o anfitrião mandou
+    na linha `RELAY`. Com os dois, vale o desta máquina, que é o que soma no
+    teto dela.
+  - **A volta acrescenta** à sessão os endereços `RELAY` que recebe, porque o
+    anfitrião pode alocar outro endereço na volta. Sem isso, a tela calava
+    depois de uma volta pelo relay do anfitrião.
+  - **O retrato da FFI** leva `relay_do_caminho` (`seele_ffi::relay_do_caminho`):
+    um `tipo` de uma lista fechada e, na ponte, o nome. Nenhum endereço,
+    nenhuma credencial. O registro de chamada tira dali o nome da ponte.
+  - **Na bateria a tela também não diz nada**: o caminho de antes caiu.
+  - **Só o app.** O retrato do navegador não traz o campo. Para a tela poder
+    dizer «relay», o guarda «a ui/ não oferece TURN» ganhou a `tela-chamada.js`
+    entre os arquivos da exceção de REDE: a tela só lê o retrato.
 
 ### O que cada terceiro vê
 
@@ -213,9 +239,11 @@ não precisa de chave nenhuma.
   ligação pessoal.
 - **UPnP das portas do repasse**, para «porta no roteador» contar como caminho
   alcançável.
-- **«Pela ponte de Maria» na tela da ligação.** A amostra da voz já traz o
-  nome (`AmostraDaVoz::ponte`), e o registro o grava. Falta a frase no estado
-  da ligação.
+- **O relay de quem hospeda no registro de chamada.** A tela o diz, mas o
+  registro grava `como` só para o relay desta máquina (`relay_cloudflare`) e
+  para a ponte. Quem entrou pelo relay do anfitrião aparece com o caminho que
+  a chegada deu e com um candidato que não é `relay`. Pede um valor novo de
+  `como` no formato do registro.
 - **A rede medida no Mac ligado ao Wi‑Fi de um celular** não é percebida: o
   macOS só a diz pela API do Network.framework. O texto da opção avisa.
 
