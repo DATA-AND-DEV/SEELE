@@ -2446,7 +2446,7 @@ fn a_pong_wakes_nobody() {
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
         par_escolhido: Mutex::new(None),
-        ponte_do_caminho: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
         perda_na_subida: std::sync::atomic::AtomicU32::new(
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),
@@ -2617,7 +2617,7 @@ pub(super) fn compartilhado_de_teste() -> Arc<Shared> {
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
         par_escolhido: Mutex::new(None),
-        ponte_do_caminho: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
         perda_na_subida: std::sync::atomic::AtomicU32::new(
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),
@@ -3258,4 +3258,47 @@ fn esta_ponte_nao_decide_quem_perdeu_a_corrida_da_tela() {
             !corpo.contains("telas"),
             "`compartilhar_tela` lê o mapa de transmissões para decidir; quem decide é o servidor:\n{corpo}"
         );
+}
+
+/// **A tela da ligação diz por qual relay a conversa anda** (plano de alcance,
+/// onda 4, parte C): o retrato leva o que o núcleo decidiu, e `None` quando é
+/// direto — a tela então não diz nada. O registro de chamada lê o nome da
+/// ponte do mesmo lugar.
+#[test]
+fn o_retrato_diz_por_qual_relay_a_conversa_anda() {
+    let shared = bare_shared();
+    let (commands, _queue) = tokio::sync::mpsc::unbounded_channel();
+    let connection = Connection {
+        commands,
+        shared: Arc::clone(&shared),
+        encerrada: Mutex::new(None),
+        ligacao: None,
+        qualidade: Default::default(),
+    };
+    assert_eq!(connection.snapshot().relay_do_caminho, None, "direto: nada");
+
+    shared.gravar_relay_do_caminho(Some(seele_core::enlace::RelayNoCaminho::PonteDeAmigo {
+        nome: "Maria".to_owned(),
+    }));
+    assert_eq!(
+        connection.snapshot().relay_do_caminho,
+        Some(relay_do_caminho::RelayDoCaminho::Ponte {
+            nome: "Maria".to_owned()
+        })
+    );
+    assert_eq!(shared.ponte_do_caminho().as_deref(), Some("Maria"));
+
+    shared.gravar_relay_do_caminho(Some(seele_core::enlace::RelayNoCaminho::DeQuemHospeda));
+    assert_eq!(
+        connection.snapshot().relay_do_caminho,
+        Some(relay_do_caminho::RelayDoCaminho::DeQuemHospeda)
+    );
+    assert_eq!(
+        shared.ponte_do_caminho(),
+        None,
+        "o relay do anfitrião não é ponte"
+    );
+
+    shared.gravar_relay_do_caminho(None);
+    assert_eq!(connection.snapshot().relay_do_caminho, None);
 }

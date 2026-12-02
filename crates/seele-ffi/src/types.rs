@@ -782,6 +782,13 @@ pub struct Snapshot {
     /// `seele_core::chegada::Caminho`: um `LEVE` que saiu é evidência forte de
     /// que o furo abriu, e não é prova.
     pub caminho: Option<&'static str>,
+    /// **Por qual relay a conversa anda**, para a tela da ligação: «pelo seu
+    /// relay», «pelo relay de quem hospeda», «pela ponte de Maria»
+    /// ([`crate::relay_do_caminho`]). `None` é direto, ou não se sabe, e a
+    /// tela então não diz nada. Leva só um tipo de uma lista fechada e, na
+    /// ponte, o nome que quem liga deu ao amigo: nenhum endereço, nenhuma
+    /// credencial.
+    pub relay_do_caminho: Option<crate::relay_do_caminho::RelayDoCaminho>,
     /// Onde o enlace está: no ar, na bateria interna, ou acabado.
     ///
     /// `specs/07-estetica.md` manda a interface não fechar quando a

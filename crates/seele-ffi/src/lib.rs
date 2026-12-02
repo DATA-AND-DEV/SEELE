@@ -42,6 +42,7 @@ pub mod mods;
 pub mod perfis;
 pub mod programa;
 pub mod qualidade;
+pub mod relay_do_caminho;
 /// Uma conexão que não existe, com o `fold` e o `snapshot` de uma que existe:
 /// para os testes daqui e para a conformidade dos dois produtores de retrato.
 #[cfg(any(test, feature = "conformidade"))]
@@ -854,14 +855,6 @@ pub struct ConnectConfig {
     /// quando o caminho direto não abre, e para onde somar o que passou pelos
     /// da Cloudflare de quem liga. `None` é a escada de sempre, sem relay.
     pub relays: Option<RelaysDaLigacao>,
-}
-
-/// O nome de quem repassa, quando o caminho anda pela ponte de um amigo.
-fn nome_da_ponte(origem: Option<seele_core::enlace::OrigemDoRelay>) -> Option<String> {
-    match origem? {
-        seele_core::enlace::OrigemDoRelay::Repasse { nome } => Some(nome),
-        seele_core::enlace::OrigemDoRelay::SuaCloudflare => None,
-    }
 }
 
 /// **Os relays de uma ligação** (desenho de alcance, §1–2).
@@ -1726,9 +1719,11 @@ struct Shared {
     /// O par que o ICE escolheu, lido do enlace a cada volta de medição. Só o
     /// registro local da chamada o lê ([`Connection::amostra_da_voz`]).
     par_escolhido: Mutex<Option<seele_core::enlace::ParEscolhido>>,
-    /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
-    /// de um amigo (desenho de alcance, §3). Lido junto do par.
-    ponte_do_caminho: Mutex<Option<String>>,
+    /// Por qual relay o caminho anda, quando anda por um: o seu, o de quem
+    /// hospeda ou a ponte de um amigo, com o nome dele (desenho de alcance,
+    /// §3–4). Lido junto do par. A tela o diz ([`Snapshot::relay_do_caminho`]),
+    /// e o registro da chamada grava o nome da ponte.
+    relay_do_caminho: Mutex<Option<relay_do_caminho::RelayDoCaminho>>,
     /// A última perda de subida que o servidor mandou, em bits de `f32`
     /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
     /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
@@ -2199,6 +2194,30 @@ impl Shared {
         }
     }
 
+    /// Guarda por qual relay o caminho anda agora (`None` é direto).
+    fn gravar_relay_do_caminho(&self, relay: Option<seele_core::enlace::RelayNoCaminho>) {
+        if let Ok(mut slot) = self.relay_do_caminho.lock() {
+            *slot = relay.map(relay_do_caminho::RelayDoCaminho::de);
+        }
+    }
+
+    /// Por qual relay o caminho anda, como a tela o diz.
+    fn relay_do_caminho(&self) -> Option<relay_do_caminho::RelayDoCaminho> {
+        self.relay_do_caminho
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
+    /// de um amigo: o que o registro da chamada grava.
+    fn ponte_do_caminho(&self) -> Option<String> {
+        self.relay_do_caminho()
+            .as_ref()
+            .and_then(relay_do_caminho::RelayDoCaminho::ponte)
+            .map(str::to_owned)
+    }
+
     /// O caminho como a casca o vê: um nome estável, ou nada.
     fn caminho(&self) -> Option<&'static str> {
         self.caminho.lock().ok().and_then(|slot| *slot)
@@ -2663,7 +2682,7 @@ impl Connection {
             jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
             caminho: Mutex::new(None),
             par_escolhido: Mutex::new(None),
-            ponte_do_caminho: Mutex::new(None),
+            relay_do_caminho: Mutex::new(None),
             perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
@@ -4418,12 +4437,7 @@ impl Connection {
                 .ok()
                 .and_then(|par| *par)
                 .map(amostra_da_voz::ParDaVoz::de),
-            ponte: self
-                .shared
-                .ponte_do_caminho
-                .lock()
-                .ok()
-                .and_then(|ponte| ponte.clone()),
+            ponte: self.shared.ponte_do_caminho(),
             entrada,
             saida,
             fontes: telemetria
@@ -5087,6 +5101,7 @@ impl Connection {
         Snapshot {
             qualidade,
             caminho: self.shared.caminho(),
+            relay_do_caminho: self.shared.relay_do_caminho(),
             link: self.shared.enlace(),
             link_state: link_state_from_byte(self.shared.link_state.load(Ordering::Relaxed)),
             server: sala.server,
@@ -6400,9 +6415,7 @@ async fn drive(
     if let Ok(mut par) = shared.par_escolhido.lock() {
         *par = client.par_escolhido();
     }
-    if let Ok(mut ponte) = shared.ponte_do_caminho.lock() {
-        *ponte = nome_da_ponte(client.relay_do_caminho());
-    }
+    shared.gravar_relay_do_caminho(client.relay_no_caminho());
     shared.gravar_impressao(client.pin_decision());
     // O protocolo que o `Hello` negociou: é com ele que `Connection` decide se
     // um verbo do perfil (protocolo 12) pode sair.
@@ -8602,9 +8615,7 @@ fn measure(sync: &mut Signal, client: &Enlace, shared: &Arc<Shared>) -> bool {
     if let Ok(mut par) = shared.par_escolhido.lock() {
         *par = client.par_escolhido();
     }
-    if let Ok(mut ponte) = shared.ponte_do_caminho.lock() {
-        *ponte = nome_da_ponte(client.relay_do_caminho());
-    }
+    shared.gravar_relay_do_caminho(client.relay_no_caminho());
     // Diagnóstico só da build de teste do CUA (`SEELE_AUDIO_DE_MENTIRA=1`):
     // sobre a cópia acima, com o lock da voz já solto. Ver `diagnostico_da_voz`.
     #[cfg(all(debug_assertions, feature = "aparelho-de-mentira"))]
