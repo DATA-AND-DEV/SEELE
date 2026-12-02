@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use seele_proto::codigo::Codigo;
+use seele_proto::encontro::aparelho::{mensagem_do_aparelho, Aparelho, AparelhoAssinado};
 use seele_proto::encontro::{Marca, Marcas, Moro2, Motivo, TOLERANCIA_DO_CARIMBO};
 
 use crate::taxa::{prefixo, Prefixo};
@@ -98,6 +99,41 @@ pub fn conferir3(pedido: &Moro2) -> bool {
     chave.verify_strict(&mensagem, &assinatura).is_ok()
 }
 
+/// Se a linha do aparelho de um `MORO3` é da chave dele e vale para ele: a
+/// assinatura sobre [`mensagem_do_aparelho`] confere (`verify_strict`, como o
+/// [`conferir`]), e o `ligou` não passa do carimbo.
+///
+/// Uma linha que não confere é «não disse» (o ponto registra pela regra de
+/// hoje): é o mesmo que quem está no caminho tirá-la.
+#[must_use]
+pub fn conferir_aparelho(pedido: &Moro2, linha: &AparelhoAssinado) -> bool {
+    if linha.aparelho.ligou > pedido.carimbo {
+        return false;
+    }
+    let Ok(chave) = ed25519_dalek::VerifyingKey::from_bytes(&pedido.chave) else {
+        return false;
+    };
+    let assinatura = ed25519_dalek::Signature::from_bytes(&linha.assinatura);
+    let mensagem = mensagem_do_aparelho(
+        &pedido.marca,
+        &pedido.chave,
+        pedido.carimbo,
+        &linha.aparelho,
+    );
+    chave.verify_strict(&mensagem, &assinatura).is_ok()
+}
+
+/// O que um registro aceito deu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Desfecho {
+    /// Guardado (ou reavivado): o ponto responde `MOROU`.
+    Morou,
+    /// Outro aparelho da mesma chave ligou o «receber ligações» depois deste,
+    /// e continua no ar: o registro não muda, e o ponto responde `OUTRO` com
+    /// o aparelho que ficou.
+    Outro([u8; seele_proto::encontro::aparelho::BYTES_DO_APARELHO]),
+}
+
 /// Um registro, e o que é preciso para julgar o próximo.
 #[derive(Debug)]
 struct Registro {
@@ -109,6 +145,9 @@ struct Registro {
     /// O maior carimbo aceito desta marca.
     carimbo: u64,
     dicas: Vec<SocketAddr>,
+    /// O aparelho que registrou, quando o `MORO3` trouxe a linha dele
+    /// conferida (conta, decisão M). `None`: a regra de hoje.
+    aparelho: Option<Aparelho>,
 }
 
 impl Registro {
@@ -193,6 +232,41 @@ impl QuartoAssinado {
         agora: Instant,
         agora_unix: u64,
     ) -> Result<(), Motivo> {
+        self.morar_com_aparelho(pedido, None, de, agora, agora_unix)
+            .map(|_| ())
+    }
+
+    /// [`Self::morar`], com o aparelho que a linha do `MORO3` trouxe, já
+    /// conferido ([`conferir_aparelho`]). As regras do aparelho (conta,
+    /// decisão M), antes das de sempre:
+    ///
+    /// - a mesma chave, o registro vivo e **outro aparelho**: vale o que ligou
+    ///   o «receber ligações» por último. O que ligou depois toma o lugar na
+    ///   hora, de qualquer endereço e com qualquer carimbo na tolerância (os
+    ///   relógios de dois aparelhos não concordam); o que ligou antes, ou no
+    ///   mesmo segundo, ouve [`Desfecho::Outro`], e o registro não muda;
+    /// - a mesma chave, o registro vencido (o aparelho que ficou parou de
+    ///   reavivar) e outro aparelho: toma o lugar;
+    /// - o mesmo aparelho, ou um dos dois lados sem aparelho: as regras de
+    ///   sempre, e o registro fica com o aparelho deste pedido (ou sem
+    ///   nenhum).
+    ///
+    /// **O que isso custa:** quem copia no caminho o `MORO3` com a linha do
+    /// aparelho que venceu e o repete de outro endereço aponta a marca para si
+    /// até o reavivamento seguinte desse aparelho — a sobra que o `MORO2` já
+    /// tem (`docs/ponto-de-encontro.md`, «O que sobra na sala»).
+    ///
+    /// # Errors
+    ///
+    /// O [`Motivo`] da recusa, como [`Self::morar`].
+    pub fn morar_com_aparelho(
+        &self,
+        pedido: &Moro2,
+        aparelho: Option<&Aparelho>,
+        de: SocketAddr,
+        agora: Instant,
+        agora_unix: u64,
+    ) -> Result<Desfecho, Motivo> {
         if pedido.carimbo.abs_diff(agora_unix) > TOLERANCIA_DO_CARIMBO {
             return Err(Motivo::Relogio);
         }
@@ -214,8 +288,33 @@ impl QuartoAssinado {
             chave: pedido.chave,
             carimbo: pedido.carimbo,
             dicas: pedido.dicas.clone(),
+            aparelho: aparelho.copied(),
         };
         let marca = pedido.marca.texto();
+        let disputa = registros
+            .get(marca)
+            .filter(|atual| atual.lembrado(agora, agora_unix) && atual.chave == pedido.chave)
+            .and_then(|atual| Some((atual, atual.aparelho?, aparelho?)))
+            .filter(|(_, deste, daquele)| deste.id != daquele.id)
+            .map(|(atual, deste, daquele)| atual.vale(agora) && daquele.ligou <= deste.ligou);
+        match disputa {
+            Some(true) => {
+                let ficou = registros
+                    .get(marca)
+                    .and_then(|atual| atual.aparelho)
+                    .map(|ficou| ficou.id)
+                    .unwrap_or_default();
+                return Ok(Desfecho::Outro(ficou));
+            }
+            Some(false) => {
+                if prefixo_cheio {
+                    return Err(Motivo::Cheio);
+                }
+                registros.insert(marca.to_owned(), novo());
+                return Ok(Desfecho::Morou);
+            }
+            None => {}
+        }
         match registros
             .get_mut(marca)
             .filter(|atual| atual.lembrado(agora, agora_unix))
@@ -241,6 +340,7 @@ impl QuartoAssinado {
                 }
                 atual.desde = agora;
                 atual.dicas.clone_from(&pedido.dicas);
+                atual.aparelho = aparelho.copied();
             }
             Some(_) => return Err(Motivo::Velho),
             None => {
@@ -261,7 +361,7 @@ impl QuartoAssinado {
                 registros.insert(marca.to_owned(), novo());
             }
         }
-        Ok(())
+        Ok(Desfecho::Morou)
     }
 
     /// Onde esta marca mora, e as dicas dela, se o registro ainda vale.
@@ -276,6 +376,18 @@ impl QuartoAssinado {
             .get(marca.texto())
             .filter(|registro| registro.vale(agora))?;
         Some((registro.endereco, registro.dicas.clone()))
+    }
+
+    /// A chave da sala que mora nesta marca, se o registro ainda vale: vai
+    /// numa linha a mais do `AQUI` do `QUEM3`, para quem liga selar a
+    /// consulta do aceite. Quem liga a confere contra o código.
+    #[must_use]
+    pub fn chave_de(&self, marca: &Marca, agora: Instant) -> Option<[u8; 32]> {
+        let registros = self.trancar();
+        let registro = registros
+            .get(marca.texto())
+            .filter(|registro| registro.vale(agora))?;
+        Some(registro.chave)
     }
 
     /// Quantos registros o quarto guarda agora, os vencidos lembrados
@@ -845,5 +957,202 @@ mod testes {
         assert_eq!(MARCAS_ASSINADAS, 16_384);
         assert_eq!(MARCAS_POR_PREFIXO, 128);
         assert_eq!(PRAZO_DO_REGISTRO, Duration::from_secs(60));
+    }
+
+    // --- O aparelho no registro (conta, decisão M) ---------------------------
+
+    fn ap(id: u8, ligou: u64) -> Aparelho {
+        Aparelho {
+            id: [id; seele_proto::encontro::aparelho::BYTES_DO_APARELHO],
+            ligou,
+        }
+    }
+
+    fn morar_com(
+        quarto: &QuartoAssinado,
+        aparelho: Option<Aparelho>,
+        carimbo: u64,
+        de: SocketAddr,
+        agora: Instant,
+    ) -> Result<Desfecho, Motivo> {
+        quarto.morar_com_aparelho(
+            &do_servidor(&chave(1), carimbo, Vec::new()),
+            aparelho.as_ref(),
+            de,
+            agora,
+            carimbo,
+        )
+    }
+
+    #[test]
+    fn vale_o_ultimo_aparelho_que_ligou_e_nao_o_ultimo_reavivamento() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        let marca = marcas_de(&chave(1)).servidor().clone();
+        // O PC ligou o «receber ligações» às AGORA-100; o notebook, às AGORA-50.
+        assert_eq!(
+            morar_com(&quarto, Some(ap(1, AGORA - 100)), AGORA, em(A, 4000), agora),
+            Ok(Desfecho::Morou)
+        );
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(2, AGORA - 50)),
+                AGORA + 1,
+                em(B, 5000),
+                agora
+            ),
+            Ok(Desfecho::Morou),
+            "o notebook ligou depois: fica com as ligações"
+        );
+        // O PC reavive com carimbo mais novo, e mesmo assim perde: ouve quem
+        // ficou, e o registro não muda.
+        let depois = agora + Duration::from_secs(15);
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(1, AGORA - 100)),
+                AGORA + 15,
+                em(A, 4000),
+                depois
+            ),
+            Ok(Desfecho::Outro(ap(2, 0).id))
+        );
+        assert_eq!(
+            quarto.onde_mora(&marca, depois).map(|(onde, _)| onde),
+            Some(em(B, 5000))
+        );
+        // O notebook continua reavivando.
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(2, AGORA - 50)),
+                AGORA + 16,
+                em(B, 5000),
+                depois
+            ),
+            Ok(Desfecho::Morou)
+        );
+    }
+
+    #[test]
+    fn quem_liga_de_novo_o_receber_volta_a_ganhar_mesmo_com_o_relogio_atrasado() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        let marca = marcas_de(&chave(1)).servidor().clone();
+        morar_com(
+            &quarto,
+            Some(ap(2, AGORA - 50)),
+            AGORA + 100,
+            em(B, 5000),
+            agora,
+        )
+        .unwrap();
+        // O PC tem o relógio atrasado (carimbo menor que o do notebook), mas
+        // ligou o receber agora: vence. O carimbo continua na tolerância.
+        assert_eq!(
+            morar_com(&quarto, Some(ap(1, AGORA)), AGORA, em(A, 4000), agora),
+            Ok(Desfecho::Morou)
+        );
+        assert_eq!(
+            quarto.onde_mora(&marca, agora).map(|(onde, _)| onde),
+            Some(em(A, 4000))
+        );
+    }
+
+    #[test]
+    fn no_empate_fica_quem_ja_estava() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        morar_com(&quarto, Some(ap(1, AGORA - 10)), AGORA, em(A, 4000), agora).unwrap();
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(2, AGORA - 10)),
+                AGORA + 1,
+                em(B, 5000),
+                agora
+            ),
+            Ok(Desfecho::Outro(ap(1, 0).id))
+        );
+    }
+
+    #[test]
+    fn o_que_ficou_e_parou_de_reavivar_perde_o_lugar_para_o_outro() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        morar_com(
+            &quarto,
+            Some(ap(2, AGORA - 10)),
+            AGORA + 100,
+            em(B, 5000),
+            agora,
+        )
+        .unwrap();
+        // O notebook fechou: passado o prazo do registro, o PC entra, mesmo
+        // tendo ligado antes e com carimbo menor.
+        let depois = agora + PRAZO_DO_REGISTRO;
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(1, AGORA - 100)),
+                AGORA + 60,
+                em(A, 4000),
+                depois
+            ),
+            Ok(Desfecho::Morou)
+        );
+    }
+
+    #[test]
+    fn sem_a_linha_do_aparelho_a_regra_de_hoje() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        let marca = marcas_de(&chave(1)).servidor().clone();
+        morar_com(&quarto, Some(ap(2, AGORA - 10)), AGORA, em(B, 5000), agora).unwrap();
+        // Um app de antes, noutro aparelho, com carimbo mais novo: vence, como
+        // hoje, e o registro deixa de ter aparelho.
+        assert_eq!(
+            morar_com(&quarto, None, AGORA + 15, em(A, 4000), agora),
+            Ok(Desfecho::Morou)
+        );
+        assert_eq!(
+            quarto.onde_mora(&marca, agora).map(|(onde, _)| onde),
+            Some(em(A, 4000))
+        );
+        // E o de hoje, com carimbo velho de outro endereço, continua «velho».
+        assert_eq!(
+            morar_com(&quarto, None, AGORA + 1, em(B, 5000), agora),
+            Err(Motivo::Velho)
+        );
+    }
+
+    #[test]
+    fn o_mesmo_aparelho_segue_as_regras_de_sempre() {
+        let quarto = QuartoAssinado::novo();
+        let agora = Instant::now();
+        morar_com(&quarto, Some(ap(1, AGORA - 10)), AGORA, em(A, 4000), agora).unwrap();
+        // Troca de rede com carimbo novo: vence na hora.
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(1, AGORA - 10)),
+                AGORA + 15,
+                em(B, 5000),
+                agora
+            ),
+            Ok(Desfecho::Morou)
+        );
+        // O mesmo carimbo de outro endereço: repetição, recusada.
+        assert_eq!(
+            morar_com(
+                &quarto,
+                Some(ap(1, AGORA - 10)),
+                AGORA + 15,
+                em(A, 4000),
+                agora
+            ),
+            Err(Motivo::Velho)
+        );
     }
 }

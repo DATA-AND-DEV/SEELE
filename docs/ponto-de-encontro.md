@@ -531,6 +531,113 @@ instantâneo do registro: se este ponto cair depois e a renovação falhar, o
 link continua sendo oferecido, e quem o abrir não acha ninguém até o registro
 voltar.
 
+### Antes de publicar o alcance e a conta: o ponto novo
+
+O alcance (relay da Cloudflare de cada um e ponte de um amigo,
+`docs/superpowers/specs/2026-12-01-alcance-relay-e-ponte-design.md`) e a conta
+(`docs/superpowers/specs/2026-12-01-conta-seele-design.md`, decisão M) pedem
+três coisas que só um ponto novo faz. **Elas estão prontas no código e paradas
+antes do deploy**, que é do dono. Até ele, o app novo funciona como hoje com o
+ponto de produção.
+
+**O fio, e por que nada antigo quebra.** Tudo entra pelo truque da segunda
+linha (ADR 0068), generalizado: depois da primeira linha de um datagrama do
+ENC/3 vêm linhas rotuladas (`RÓTULO valor`), e depois o enchimento de sempre
+(`seele_proto::encontro::linhas`). Toda leitura deste fio pára na primeira
+quebra de linha, então quem não conhece um rótulo nem o vê. Os verbos novos
+são calados por quem não os conhece, como tudo neste protocolo.
+
+| quem fala | o que mudou | o que o antigo faz com isso |
+|---|---|---|
+| quem hospeda, no `ATENDE` | uma linha `RELAY <endereço>[,<endereço>]`, o candidato `relay` do TURN dele (até dois, um por família), **depois** da linha `DTLS` | o ponto de hoje lê a primeira linha e a impressão na segunda, como sempre: o relay não chega a quem liga, e a ligação segue pela escada de hoje |
+| o ponto novo, no `AQUI` do ENC/3 que responde a um `CHAMA` | a mesma linha `RELAY`, se o `ATENDE` a disse (na internet, só endereços da internet) | o app de antes lê só a primeira linha |
+| o ponto novo, no `AQUI` do **sinal** | nada | — (a página de antes recusaria um campo a mais; a página fica para a entrega seguinte) |
+| o ponto novo, no `AQUI` do `QUEM3` de uma marca de sala | uma linha `CHAVE <chave Ed25519>`: com ela quem liga sela a consulta do aceite, depois de conferi-la contra o código | o app de antes lê só a primeira linha |
+| quem liga e a sala | quatro verbos novos: `CONSULTA` (quem liga → ponto), `CONSULTADO` (ponto → escuta da sala), `DECIDE` (sala → ponto) e `DECIDIU` (ponto → quem liga), o aceite da ponte cifrado (`seele_proto::encontro::aceite`) | o ponto de hoje cala os quatro. O app novo nem pergunta: **a falta da linha `CHAVE` no `QUEM3` é o sinal de ponto antigo**, e a ponte não entra na ligação pessoal |
+| a sala, no `MORO3` | uma linha `APARELHO <id> <ligou> <assinatura>`, assinada à parte pela chave da sala (`seele_proto::encontro::aparelho`) | o ponto de hoje lê a primeira linha, confere a assinatura de sempre (que não mudou) e registra como hoje: com a mesma chave em dois aparelhos, os dois se alternam, como hoje, e o app avisa que só um deve receber ligações |
+| o ponto novo, ao aparelho que perdeu | `OUTRO <marca> <id de quem ficou> <prova>` no lugar do `MOROU` | um app de antes nunca manda a linha, e nunca ouve um `OUTRO` |
+
+**A regra do aparelho.** O ponto novo guarda, com o registro da sala, o
+aparelho que registrou e quando ele ligou o «receber ligações». Com a mesma
+chave e outro aparelho, vale **o que ligou por último** (não o último
+reavivamento, e qualquer carimbo na tolerância: os relógios de dois
+aparelhos não concordam); o que ligou antes ouve `OUTRO` e pára de disputar
+(é o app que decide parar, ao conferir a prova). Se o que ficou parar de
+reavivar, o registro vence em 60 segundos e o outro entra. Um `MORO3` sem a
+linha, ou com uma que não confere, segue a regra de hoje. A **prova** do
+`OUTRO` são os 12 primeiros bytes da assinatura do `MORO3` que o causou: quem
+sabe o endereço da sala (o `QUEM3` o diz a quem tem o código) e forja um
+`OUTRO` não a tem.
+
+**O tamanho.** Todo datagrama continua com 384 bytes, pedido e resposta, e a
+consulta segue a forma do `CHAMA`: o `CONSULTADO` é o único datagrama novo que
+o ponto manda a quem não pediu, só a uma escuta de sala registrada, com o
+tamanho do `CONSULTA` que o causou. A linha do aparelho tem uns 120 bytes e não
+cabe num `MORO3` com duas dicas IPv6 longas: a sala manda então com uma dica
+só, ou sem a linha (a regra de hoje).
+
+**O envelope do aceite**, registrado aqui como o plano pede: a chave Ed25519
+da sala vira X25519 (`to_montgomery`; a semente do `identity.key` dá o escalar
+pelo SHA-512 do próprio Ed25519, como o libsodium faz), e quem liga sela com
+uma chave efêmera por pedido (selagem anônima, à maneira do
+`crypto_box_seal`): SHA-256 com rótulo sobre o segredo X25519 e as duas
+chaves, uma chave para a ida e outra para a volta, e AES-256-GCM. O texto vai
+enchido até 160 bytes e a decisão até 16, para o ponto não aprender o tamanho
+dos nomes nem o que foi decidido. Nenhuma dependência nova: o
+`curve25519-dalek` já vinha pelo `ed25519-dalek` e o `aes-gcm` pelo
+`seele-enlace`.
+
+**O que o ponto passa a saber**, e o operador consegue ler:
+
+- **que alguém perguntou algo a uma sala, e que ela respondeu** — não o nome
+  da ponte, nem o de quem liga, nem a resposta. É o «o ponto só fica sabendo
+  que há uma ponte» do desenho (decisão 7);
+- **quantos aparelhos uma pessoa usa para receber ligações, e quando cada um
+  ligou o receber**: o identificador (8 bytes sorteados pelo aparelho, sem
+  nome) e o `ligou` moram com o registro da sala, em memória, com o mesmo
+  prazo dele;
+- **o endereço do relay de quem hospeda**, só de passagem, como o resto do
+  `ATENDE`.
+
+Nada disso vai a disco nem ao `--barulhento`. O estado novo é pequeno e tem
+teto: as consultas pendentes (no máximo 256 no ponto e 4 por sala, cada uma
+por até 25 segundos — o prazo é de gente, que lê a pergunta e clica) e o
+aparelho em cada registro de sala. O `CONSULTA` gasta o balde de chamadas do
+prefixo, e o `DECIDE` só vale com o `id` de 128 bits que só a escuta recebeu,
+do IP dela.
+
+**A ordem:**
+
+1. **Reimplantar o ponto**, como em «Subir o seu» (`cargo build --release
+   --locked -p seele-encontro`, da versão que vai sair, e o `systemctl
+   restart`). Nada muda para quem já usa: os apps de hoje leem a primeira
+   linha de tudo, e se registram e acham como sempre. O reinício esvazia os
+   quartos por uns quinze segundos.
+2. **Conferir** de outra máquina:
+
+   ```sh
+   cargo run -p seele-encontro --example sondar -- --exige-enc2 --exige-ponto-novo rendzvous.seele.sh
+   ```
+
+   Além do de sempre, numa sala efêmera, ele confere a `CHAVE` no `AQUI` do
+   `QUEM3` e o `RELAY` que a escuta disse, repassado no `AQUI` de quem liga. Um
+   ponto de antes passa no `--exige-enc3` e reprova aqui. A consulta e o
+   aparelho não são exercitados pelo `sondar`: estão nos testes do próprio
+   ponto (`cargo test -p seele-encontro --test ponto_novo`), contra um ponto
+   local.
+3. **Publicar o app** que usa o relay de quem hospeda, a ponte na ligação
+   pessoal e a conta em dois aparelhos.
+
+**Enquanto o ponto antigo estiver no ar com o app novo publicado**: as
+ligações de hoje continuam (nada do fio antigo mudou); o relay de **quem
+liga** funciona (é o segundo `CHAMA`, que o ponto de hoje já repassa); o relay
+de quem hospeda não chega a quem liga; a ponte de amigo não entra na ligação
+pessoal (sem `CHAVE`, o app não consulta); e dois aparelhos da mesma pessoa
+recebendo ligações se alternam, como hoje.
+
+**Ponto novo com app antigo**: o app de antes não manda nenhuma linha nova e
+não lê nenhuma; ele se registra, acha e liga como sempre.
+
 ## O que ele **não** resolve
 
 **NAT simétrico dos dois lados não fura.** Nesse caso o mapeamento do roteador
