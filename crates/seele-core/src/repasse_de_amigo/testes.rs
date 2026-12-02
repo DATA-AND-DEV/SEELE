@@ -321,3 +321,22 @@ fn assinatura_de_outra_chave_ou_pedido_velho_cala() {
     // Lixo.
     assert!(atendente.atender(origem, b"SEELE-ENC/3 QUEM3 x").is_none());
 }
+
+#[test]
+fn so_desligada_quer_dizer_que_nao_e_ponte() {
+    assert!(repassa_pela_resposta(&Resposta::Sirvo));
+    for motivo in [
+        AgoraNao::NoTeto,
+        AgoraNao::RedeMedida,
+        AgoraNao::SemCaminho,
+        AgoraNao::Ocupada,
+    ] {
+        assert!(
+            repassa_pela_resposta(&Resposta::AgoraNao(motivo)),
+            "{motivo:?}"
+        );
+    }
+    assert!(!repassa_pela_resposta(&Resposta::AgoraNao(
+        AgoraNao::Desligada
+    )));
+}

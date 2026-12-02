@@ -487,6 +487,29 @@ pub async fn credencial_para(
     }
 }
 
+/// **A troca «sou ponte» entre amigos** (desenho de alcance, decisão 8), do
+/// lado de quem quer saber: depois de uma conversa com um amigo, pergunta à
+/// sala dele, pelo mesmo canal selado da ponte, se ele pode servir — sem
+/// destino. A resposta diz se a opção dele está ligada: «sirvo» e «agora não»
+/// por rede, caminho, teto ou ocupação são «é ponte»; «agora não, desligada» é
+/// «não é». `None`: não deu para saber (a sala não está no ar, o ponto é de
+/// antes, ou este PC não está na lista de AMIGOS dele — e então não se lembra
+/// nada).
+pub async fn perguntar_se_repassa(ponto: &str, amigo: &Codigo, minha: &SigningKey) -> Option<bool> {
+    let (sala, chave) =
+        crate::encontro::localizar_a_sala(ponto, amigo, crate::encontro::PRAZO_DO_QUARTO).await?;
+    let (resposta, _) = perguntar(sala, &chave, minha, Pergunta::PodeServir, PRAZO_DA_PERGUNTA)
+        .await
+        .ok()?;
+    Some(repassa_pela_resposta(&resposta))
+}
+
+/// Se uma resposta a «pode servir?» quer dizer que a opção está ligada.
+#[must_use]
+pub fn repassa_pela_resposta(resposta: &Resposta) -> bool {
+    !matches!(resposta, Resposta::AgoraNao(AgoraNao::Desligada))
+}
+
 /// Quanto quem liga espera o aceite de quem recebe: o prazo do ponto para a
 /// pessoa decidir (25 s, `seele-encontro`) e as duas pernas.
 pub const PRAZO_DO_ACEITE: Duration = Duration::from_secs(27);
@@ -786,6 +809,8 @@ fn agora_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
+
+pub mod opcao;
 
 #[cfg(test)]
 mod testes;
