@@ -5085,6 +5085,10 @@ const RECUSAS_DA_NUVEM_NA_REDE = {
   recusado: "A Cloudflare recusou o pedido. Tente de novo mais tarde.",
   pedido_invalido: "O SEELE montou um pedido que a Cloudflare não aceitaria. Tente de novo.",
   endereco_inseguro: "O SEELE só fala com a Cloudflare por conexão segura.",
+  faixa_ainda_nao_existe: "A transmissão ainda está começando na Cloudflare. Tente de novo em alguns segundos.",
+  faixa_sem_pacotes: "A transmissão ainda não mandou nada à Cloudflare. Tente de novo em alguns segundos.",
+  sessao_presa: "A Cloudflare não aceitou mais pedidos nesta conexão. Tente de novo: o SEELE abre outra.",
+  sessao_nao_ligada: "A conexão com a Cloudflare ainda não ligou. Tente de novo daqui a pouco.",
 };
 Object.freeze(RECUSAS_DA_NUVEM_NA_REDE);
 // NUVEM-REDE-FIM
