@@ -415,6 +415,25 @@ impl<T> JitterBuffer<T> {
         self.queue.len() as f64 * self.config.frame_ms
     }
 
+    /// O quadro da vez, se ele já está na fila: o que o próximo lugar tocaria.
+    ///
+    /// **Só olha, não muda nada.** Existe para o FEC (ADR 0070): logo depois
+    /// de um [`Self::tick`] que devolveu [`Decision::Conceal`] ou
+    /// [`Decision::Silence`], a vez já andou para o lugar seguinte ao que
+    /// faltou, e o quadro dela, se chegou, leva a cópia do que faltou. Quem
+    /// toca refaz o lugar com ela em vez de inventá-lo.
+    ///
+    /// Procura pelo carimbo, e não só na frente, porque um quadro atrasado de
+    /// dentro de um buraco pode estar na frente enquanto o buraco é pago.
+    #[must_use]
+    pub fn quadro_da_vez(&self) -> Option<&T> {
+        let vez = self.next_timestamp?;
+        self.queue
+            .iter()
+            .find(|held| held.timestamp == vez)
+            .map(|held| &held.payload)
+    }
+
     /// Accepts a frame that has just arrived.
     ///
     /// `timestamp` is in samples at 48 kHz, per `specs/02-protocolo.md`.
@@ -1132,6 +1151,30 @@ mod tests {
         let metrics = buffer.metrics();
         assert_eq!(metrics.frames_concealed, 1);
         assert_eq!(metrics.frames_silenced, 2);
+    }
+
+    /// **Depois de um lugar que faltou, o quadro da vez é o seguinte a ele**,
+    /// se já chegou: é o que leva a cópia do FEC (ADR 0070). No meio de uma
+    /// rajada ele ainda não chegou, e no último lugar dela, sim. E olhar não
+    /// muda o que toca.
+    #[test]
+    fn o_quadro_da_vez_e_o_seguinte_ao_que_faltou() {
+        let mut buffer = buffer();
+        assert_eq!(buffer.quadro_da_vez(), None, "antes de tocar não há vez");
+        buffer.push(1, 960, 0.0, 1);
+        buffer.push(2, 1_920, 20.0, 2);
+        // 3 e 4 não chegam.
+        buffer.push(5, 4_800, 80.0, 5);
+
+        assert_eq!(buffer.tick(), Decision::Play(1));
+        assert_eq!(buffer.quadro_da_vez(), Some(&2));
+        assert_eq!(buffer.tick(), Decision::Play(2));
+        assert_eq!(buffer.tick(), Decision::Conceal);
+        assert_eq!(buffer.quadro_da_vez(), None, "o 4 também faltou");
+        assert_eq!(buffer.tick(), Decision::Silence);
+        assert_eq!(buffer.quadro_da_vez(), Some(&5), "o 5 leva a cópia do 4");
+        assert_eq!(buffer.tick(), Decision::Play(5));
+        assert_eq!(buffer.metrics().frames_played, 3);
     }
 
     #[test]
