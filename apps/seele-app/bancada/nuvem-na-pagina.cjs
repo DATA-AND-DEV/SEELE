@@ -41,7 +41,15 @@
 //    `RTCRtpScriptTransform`): ela não diz que pode, entra e fala pelo
 //    caminho de hoje, sem erro no console.
 //
-// Sai com 1 no primeiro caso que falhar, dizendo qual.
+// **A pausa do WebKit** (ADR 0075, medida na N10): ao aplicar a renegociação
+// que assina uma tela, o WebKit cala a própria voz por ~1 s, e 1 em 20
+// rodadas passou dos 1500 ms do limiar de uma voz só. No WebKit, a queda que
+// a Ana (que assina sozinha a voz do Beto) vê nos casos 3 e 4 é **aviso**, com
+// a medida e a conferência do recuo (a voz do Beto segue chegando pela
+// ponte); os casos seguintes, que dependem da nuvem, não rodam naquela rodada.
+// Qualquer outra queda é falha.
+//
+// Sai com 1 se algum caso falhar, dizendo qual.
 
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -81,7 +89,11 @@ process.on("beforeExit", () => {
 });
 
 const falhas = [];
-const medidas = { motor };
+const avisos = [];
+const medidas = { motor, avisos };
+
+/** A queda tolerada da pausa do WebKit: os casos seguintes não rodam. */
+class QuedaNaPausaDoWebKit extends Error {}
 const confere = (caso, condicao, detalhe) => {
   if (!condicao) falhas.push(`${caso}: ${detalhe}`);
 };
@@ -349,10 +361,42 @@ const errosDoConsole = (pagina) =>
     doMotor = await webkit().launch();
   }
   const paginas = [];
+  let ana;
+  let beto;
+  /**
+   * **A queda da pausa do WebKit** (ver o topo): no WebKit, se a Ana viu a
+   * nuvem cair no `caso`, a queda vira aviso — com a medida e o recuo
+   * conferido — e o que segue não roda. Volta sem nada se não houve queda da
+   * Ana, ou fora do WebKit; o recuo que não funcionou é falha.
+   */
+  async function aPausaDoWebKit(caso) {
+    if (motor !== "webkit") return;
+    const contas = await naAba(ana.aba, "a queda da ana", () => sessaoDaPonte.atual.nuvem.contas());
+    if (contas.quedas === 0) return;
+    const doBeto = await naAba(beto.aba, "o diagnóstico do beto", () => sessaoDaPonte.atual.nuvem.diagnostico());
+    const vozDoBeto = (doBeto?.faixas ?? []).find((f) => f.tipo === "outbound-rtp" && f.kind === "audio");
+    const antes = await naAba(ana.aba, "a voz da ana", () => vozDaPonte.atual.contas().then((c) => c.pagina.chegados));
+    const recuo = await esperar(ana.aba, async (antes) => {
+      const chegados = (await vozDaPonte.atual.contas()).pagina.chegados;
+      return { pronto: chegados - antes >= 50, pelaPonte: chegados - antes };
+    }, antes, 10_000);
+    const medida = {
+      caso,
+      maior_silencio_antes_da_queda_ms: contas.worker?.entrada?.maiorSilencioMs ?? null,
+      limiar_ms: 1500,
+      decifrados_da_voz_do_beto: contas.worker?.entrada?.decifrados ?? null,
+      pacotes_de_voz_que_o_beto_mandou: vozDoBeto?.pacotes ?? null,
+      recuo_pela_ponte: recuo.pelaPonte,
+    };
+    medidas.queda_na_pausa_do_webkit = medida;
+    confere(caso, recuo.pronto, `a nuvem da ana caiu na pausa do WebKit e a voz do beto não voltou pela ponte: ${JSON.stringify(medida)}`);
+    avisos.push(`${caso}: a nuvem da ana caiu na pausa do WebKit (a voz do beto passou do limiar de uma voz só), e voltou pela ponte; os casos seguintes não rodaram nesta rodada: ${JSON.stringify(medida)}`);
+    throw new QuedaNaPausaDoWebKit();
+  }
   try {
     // ------------------------------------------------------- 1. a nuvem liga
-    const ana = await abrirUmaPagina(doChromium, endereco, { tom: 470 });
-    const beto = await abrirUmaPagina(doMotor, endereco, { tom: 1130 });
+    ana = await abrirUmaPagina(doChromium, endereco, { tom: 470 });
+    beto = await abrirUmaPagina(doMotor, endereco, { tom: 1130 });
     paginas.push(ana, beto);
     await entrar(ana, servidor.link, "ana");
     await entrar(beto, servidor.link, "beto");
@@ -396,8 +440,13 @@ const errosDoConsole = (pagina) =>
     }, undefined, 15_000);
     confere("3", transmitindo.pronto, `beto não viu a transmissão: ${JSON.stringify(transmitindo.transmissoes)}`);
     const tela = transmitindo.transmissoes?.[0]?.tela ?? transmitindo.transmissoes?.[0]?.screen;
-    const pelaNuvem = await ana.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().publicadas);
-    confere("3", pelaNuvem >= 2, `a tela da ana não foi publicada na nuvem: ${pelaNuvem} faixas`);
+    // O `ScreenShareStarted` chega a quem assiste antes de o `NuvemPublicada`
+    // da tela voltar à ana: espera-se a publicação, sem ler uma vez só.
+    const pelaNuvem = await esperar(ana.aba, () => {
+      const publicadas = sessaoDaPonte.atual.nuvem.contas().publicadas;
+      return { pronto: publicadas >= 2, publicadas };
+    }, undefined, 10_000);
+    confere("3", pelaNuvem.pronto, `a tela da ana não foi publicada na nuvem: ${pelaNuvem.publicadas} faixas`);
     confere("3", (await invocar(beto.aba, "assistir", { tela, quero: true })).ok === null, "o assistir do beto não respondeu null");
     const assistindo = await esperar(beto.aba, async (antes) => {
       const eventos = window.eventosDaBancada.slice(antes);
@@ -450,6 +499,7 @@ const errosDoConsole = (pagina) =>
     // isso por queda (`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`). A espera passa
     // do limiar, para a pausa caber inteira aqui dentro.
     await dormir(2500);
+    await aPausaDoWebKit("3");
     for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
       const contas = await pagina.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas());
       medidas[`silencio_${nome}`] = contas.worker?.entrada?.maiorSilencioMs ?? null;
@@ -510,6 +560,7 @@ const errosDoConsole = (pagina) =>
       return { pronto: Boolean(abriu) && quadros >= 10, abriu: abriu?.ScreenOpened, quadros, ligada: sessaoDaPonte.atual.nuvem.contas().ligada };
     }, { antes: antesNoBeto2, tela: telaDoCaio }, 25_000);
     medidas.beto_viu_o_caio = betoViu;
+    if (!(betoViu.pronto && betoViu.ligada)) await aPausaDoWebKit("4");
     confere("4", betoViu.pronto && betoViu.ligada, `beto (na nuvem) não viu a tela do caio pelo caminho de hoje: ${JSON.stringify(betoViu)}`);
     confere("4", (await invocar(caio.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar do caio não respondeu null");
     // Beto volta à tela da ana, pela nuvem.
@@ -520,9 +571,11 @@ const errosDoConsole = (pagina) =>
       const quadros = eventos.filter((e) => e && e.ScreenFrame && e.ScreenFrame.screen === arg.tela).length;
       return { pronto: quadros >= 10 && sessaoDaPonte.atual.nuvem.contas().assinadas >= 2, quadros, assinadas: sessaoDaPonte.atual.nuvem.contas().assinadas };
     }, { antes: antesDaVolta, tela }, 25_000);
+    if (!deVoltaAAna.pronto) await aPausaDoWebKit("4");
     confere("4", deVoltaAAna.pronto, `beto não voltou à tela da ana pela nuvem: ${JSON.stringify(deVoltaAAna)}`);
     const nenhumaQueda = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas())));
     medidas.silencio_no_caso_4 = nenhumaQueda.map((c) => c.worker?.entrada?.maiorSilencioMs ?? null);
+    await aPausaDoWebKit("4");
     confere("4", nenhumaQueda.every((c) => c.quedas === 0 && c.ligada), `com caio fora da nuvem, a nuvem caiu: ${JSON.stringify(nenhumaQueda)}`);
 
     // ------------------------------------------------- 5. a nuvem cai
@@ -571,7 +624,15 @@ const errosDoConsole = (pagina) =>
     const errosDoCaio = errosDoConsole(caio).concat(caio.doConsole.filter((m) => m.texto.startsWith("nuvem:")));
     confere("6", errosDoCaio.length === 0, `sem a transformação, o console teve erro: ${JSON.stringify(errosDoCaio.slice(0, 5))}`);
   } catch (erro) {
-    falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
+    if (erro instanceof QuedaNaPausaDoWebKit) {
+      // O console das duas, mesmo assim: um erro ali é falha.
+      for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+        const erros = errosDoConsole(pagina);
+        confere("1-4", erros.length === 0, `o console de ${nome} teve erro: ${JSON.stringify(erros.slice(0, 5))}`);
+      }
+    } else {
+      falhas.push(`a bancada estourou: ${erro.stack ?? erro}`);
+    }
   } finally {
     for (const pagina of paginas) await pagina.contexto.close().catch(() => {});
     await doChromium.close().catch(() => {});
@@ -585,6 +646,11 @@ const errosDoConsole = (pagina) =>
   if (falhas.length) {
     console.error(`nuvem-na-pagina (${motor}): ${falhas.length} falha(s)\n${falhas.join("\n")}`);
     process.exit(1);
+  }
+  if (avisos.length) {
+    console.warn(`nuvem-na-pagina (${motor}): ${avisos.length} aviso(s)\n${avisos.join("\n")}`);
+    console.log(`nuvem-na-pagina (${motor}): verde com aviso — a nuvem caiu na pausa do WebKit e voltou pela ponte`);
+    process.exit(0);
   }
   console.log(`nuvem-na-pagina (${motor}): a voz e a tela foram e voltaram pela nuvem, a queda voltou ao caminho de hoje, e sem a transformação nada mudou`);
   process.exit(0);

@@ -374,12 +374,24 @@ casos:
 No WebKit, a maior lacuna medida entre pacotes que chegam fica em ~1,05 s
 (a pausa da renegociação); no Chromium, em ~35 ms.
 
+**A pausa do WebKit, medida na N10** (20 rodadas no WebKit, com a colisão
+forçada e tratada em todas): o maior silêncio da voz do WebKit em quem o
+assina sozinho ficou entre 410 e 1070 ms nas 19 rodadas verdes (~1,05 s na
+maioria); em **1 de 20** a voz não voltou dentro dos 1500 ms, quem a assinava
+viu queda e **voltou pela ponte** (o recuo funcionou: a voz seguiu pelo caminho
+de hoje). O limiar não mudou. Na bancada, uma queda num caso em que quem
+assiste é o WebKit e há renegociação de tela (os casos 3 e 4) é **aviso** no
+relatório, com a medida e a conferência do recuo, e os casos seguintes, que
+dependem da nuvem, não rodam naquela rodada; qualquer outra queda continua
+falha.
+
 **A conferir na onda 3:**
 
 - Com o WebKit assistindo, duas renegociações seguidas (trocar de tela e voltar)
   já somaram uma vez mais de 1500 ms de silêncio na voz dele, e quem o assinava
   sozinho viu queda (1 em 3 rodadas).
-- Esses números são do WebKit do Playwright, e não do Safari.
+- Esses números são do WebKit do Playwright, e não do Safari: a pausa (e o
+  1 em 20 acima de 1500 ms da N10) vai à conferência no Safari real.
 
 ## O que ficou de fora
 
