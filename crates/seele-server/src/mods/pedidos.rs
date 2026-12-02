@@ -810,6 +810,7 @@ mod tests {
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             telas: Arc::new(Mutex::new(Telas::default())),
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             mods_dir,
         })

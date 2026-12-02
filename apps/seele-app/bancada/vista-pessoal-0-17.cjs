@@ -115,8 +115,9 @@ const MEDIDOR = `
       };
       const pessoa = (id, nickname) => ({ id, nickname, speaking: false, muted: false, total_isolation: false, signal: 80, sync_band: "Nominal", is_self: false });
       sessaoDaPonte.atual = falsa("Casa do Lago", { sala: "Sala principal", endereco: "casa.exemplo:8383" }, [pessoa(2, "Lia")]);
-      sessaoDaPonte.atual = falsa("Ana", { sala: "Ligação", endereco: "@K9P2-CSM7-NBFR-AYQ3", ligacao: "K9P2-CSM7-NBFR-AYQ3" }, [pessoa(2, "Ana")]);
-      window.fabricar = { falsa, pessoa };
+      const ligacao = falsa("Ana", { sala: "Ligação", endereco: "@K9P2-CSM7-NBFR-AYQ3", ligacao: "K9P2-CSM7-NBFR-AYQ3" }, [pessoa(2, "Ana")]);
+      sessaoDaPonte.atual = ligacao;
+      window.fabricar = { falsa, pessoa, ligacao };
       // Registra o que passa pela ponte, ao lado do que as sessões recebem.
       window.passou = [];
       // `invoke` é o global do produto (base.js): é por ele que passa todo clique da tela.
@@ -124,6 +125,10 @@ const MEDIDOR = `
       window.invoke = async (comando, args) => {
         passou.push(comando);
         if (comando === "snapshot" && window.__atrasar) await new Promise((r) => setTimeout(r, 900));
+        // Os perfis oficiais da sala (passo 2c): a lista e as imagens, quando
+        // a bancada as pôs. Sem elas, o caminho de sempre.
+        if (comando === "perfis" && window.__perfisDaSala) return window.__perfisDaSala;
+        if (comando === "imagem_do_perfil" && window.__imagensDaSala?.[args?.hash]) return window.__imagensDaSala[args.hash];
         return original(comando, args);
       };
       const entrada = await invoke("ver_sessao", { sessao: 2 });
@@ -227,6 +232,70 @@ const MEDIDOR = `
     assert.ok(cartoes >= 2, `a grade não mostra os participantes da ligação: ${cartoes}`);
     assert.equal(await page.evaluate(() => $("trilha-sessoes").children.length), 2, "a trilha não lista as duas sessões");
     await page.screenshot({ path: path.join(capturas, `vista-pessoal-${navegador}-${tam}.png`) });
+
+    // 2c. **A capa no cartão da ligação pessoal** (pedido do dono, 01/12/2026):
+    //     o cartão de cada participante, o seu inclusive, veste a capa do
+    //     perfil como num servidor. A causa do defeito era o servidor em
+    //     memória da sala recusar toda imagem de perfil (`SemPastaDePerfis`;
+    //     `Hospedagem::iniciar_sala`, testes em `seele-server`). Aqui, a outra
+    //     metade: com o perfil da sala trazendo a capa, a tela a desenha.
+    await page.evaluate(() => {
+      const imagem = (de, ate) => {
+        const tela = document.createElement("canvas");
+        tela.width = 640; tela.height = 240;
+        const g = tela.getContext("2d");
+        const degrade = g.createLinearGradient(0, 0, 640, 240);
+        degrade.addColorStop(0, de); degrade.addColorStop(1, ate);
+        g.fillStyle = degrade; g.fillRect(0, 0, 640, 240);
+        g.fillStyle = "rgba(255,255,255,.25)";
+        for (let x = -240; x < 640; x += 48) { g.beginPath(); g.moveTo(x, 240); g.lineTo(x + 240, 0); g.lineTo(x + 264, 0); g.lineTo(x + 24, 240); g.fill(); }
+        return tela.toDataURL("image/png");
+      };
+      const hash = (n) => String(n).repeat(64).slice(0, 64);
+      const perfil = (pessoa, nome, n) => ({
+        pessoa, revisao: 1, nome_exibido: nome, pronomes: "", status: "", bio: "",
+        cor: "#2f8fe0", efeito: "Nenhum", foto: null,
+        capa: { hash: hash(n), tipo: "image/png", bytes: 1000 },
+      });
+      window.__perfisDaSala = [perfil(1, "Alex", 7), perfil(2, "Ana", 8)];
+      window.__imagensDaSala = { [hash(7)]: imagem("#f2521f", "#ffd166"), [hash(8)]: imagem("#2f8fe0", "#b48cff") };
+      fabricar.ligacao.retrato().sala.perfis_revision = 1;
+    });
+    await page.waitForFunction(() => [...document.querySelectorAll("#chamada-grade .chamada-cartao")]
+      .filter((c) => c.getClientRects().length > 0)
+      .every((c) => /url\(/.test(c.querySelector(":scope > .capa-camada")?.style.backgroundImage ?? "")),
+    null, { timeout: 5000 }).catch(() => {});
+    const capas = await page.evaluate(() => [...document.querySelectorAll("#chamada-grade .chamada-cartao")]
+      .filter((c) => c.getClientRects().length > 0)
+      .map((c) => {
+        const camada = c.querySelector(":scope > .capa-camada");
+        const r = c.getBoundingClientRect();
+        const k = camada?.getBoundingClientRect();
+        return {
+          nome: c.querySelector(".chamada-cartao-nome")?.textContent ?? "",
+          comCapa: c.dataset.comCapa ?? null,
+          deCor: c.dataset.capaDeCor ?? null,
+          fundo: camada ? getComputedStyle(camada).backgroundImage.slice(0, 26) : null,
+          cobre: Boolean(k) && k.width >= r.width - 2 && k.height >= r.height - 2,
+        };
+      }));
+    assert.equal(capas.length, 2, `a ligação não mostra os dois cartões: ${JSON.stringify(capas)}`);
+    for (const capa of capas) {
+      assert.equal(capa.comCapa, "sim", `o cartão de ${capa.nome} na ligação pessoal saiu sem a capa: ${JSON.stringify(capa)}`);
+      assert.equal(capa.deCor, null, `o cartão de ${capa.nome} pintou a cor do perfil no lugar da capa`);
+      assert.match(capa.fundo ?? "", /^url\("?data:image\/png/, `a camada da capa de ${capa.nome} não tem a imagem: ${JSON.stringify(capa)}`);
+      assert.ok(capa.cobre, `a capa de ${capa.nome} não cobre o cartão inteiro: ${JSON.stringify(capa)}`);
+    }
+    assert.ok(capas.some((capa) => /\(você\)$/.test(capa.nome)), `o seu cartão não está entre os que vestem a capa: ${JSON.stringify(capas)}`);
+    await page.locator("#chamada-grade").screenshot({ path: path.join(capturas, `vista-pessoal-capa-${navegador}-${tam}.png`) });
+    await page.screenshot({ path: path.join(capturas, `vista-pessoal-capa-janela-${navegador}-${tam}.png`) });
+    // Os passos seguintes medem a ligação sem perfil, como antes.
+    await page.evaluate(() => {
+      window.__perfisDaSala = null;
+      window.__imagensDaSala = null;
+      fabricar.ligacao.retrato().sala.perfis_revision = 0;
+    });
+    await page.waitForTimeout(400);
 
     // 2a. CONVIDAR (ADR 0068): o grupo cresce com mais alguém ligando para o
     //     código de quem hospeda. O botão copia o link desse código e DIZ o que

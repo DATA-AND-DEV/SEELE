@@ -1703,6 +1703,10 @@ pub struct Server {
     /// sentence — rather than a directory appearing wherever the process
     /// started.
     pub anexos: Option<Arc<crate::transfer::Vault>>,
+    /// A pasta das imagens dos perfis ([`crate::diretorio_de_perfis`]), ou
+    /// `None` quando este servidor não tem onde guardá-las — o banco em memória
+    /// sem pasta dita. O envio, então, é `SemPastaDePerfis`.
+    pub perfis: Option<std::path::PathBuf>,
     /// Quanto a subida desta máquina carrega, em bits por segundo, ou `None`.
     ///
     /// A cópia de `ServerConfig::caminho_bps` que o resto do daemon alcança, e
