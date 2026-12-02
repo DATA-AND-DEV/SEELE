@@ -51,6 +51,7 @@ use std::time::{Duration, Instant};
 use seele_nuvem::api::{nome_de_faixa, Assinatura, ErroDoSfu, IdDeSessao};
 use seele_proto::control::ServerMessage;
 use seele_proto::ids::{PersonId, ScreenId, SessionId, VoiceRoomId};
+use seele_proto::screen::SCREEN_HEADER_LEN;
 use seele_proto::nuvem::{
     FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
     MAX_FAIXAS_POR_MENSAGEM,
@@ -157,6 +158,14 @@ pub enum Evento {
         dono: PersonId,
         /// Assistir ou largar.
         sim: bool,
+    },
+    /// `ClientMessage::TelaPorMidia` de quem transmite pela nuvem: a abertura
+    /// da geração atual da tela dele (os onze bytes do `ScreenHeader`).
+    Abertura {
+        /// Quem transmite.
+        sessao: SessionId,
+        /// A abertura.
+        abertura: [u8; SCREEN_HEADER_LEN],
     },
     /// Uma transmissão de tela começou (o barramento).
     TelaComecou {
@@ -390,6 +399,9 @@ pub struct Conducao {
     sondando: BTreeSet<Origem>,
     /// As que a sonda achou sem pacotes: sondadas de novo no próximo tique.
     sem_pacotes: BTreeSet<Origem>,
+    /// A abertura da geração atual da tela de cada pessoa que transmite pela
+    /// nuvem: vai a quem assina a faixa da tela dela.
+    aberturas: BTreeMap<PersonId, [u8; SCREEN_HEADER_LEN]>,
     /// Quando a API foi testada pela última vez (ou a nuvem ligou).
     ultimo_teste: Option<Instant>,
     /// Um teste da API em voo.
@@ -412,6 +424,7 @@ impl Conducao {
             prontas: BTreeSet::new(),
             sondando: BTreeSet::new(),
             sem_pacotes: BTreeSet::new(),
+            aberturas: BTreeMap::new(),
             ultimo_teste: None,
             testando: false,
         }
@@ -433,6 +446,14 @@ impl Conducao {
     #[must_use]
     pub fn chaveiro(&self) -> &Chaveiro {
         &self.chaveiro
+    }
+
+    /// Se esta conexão está na nuvem (ligada, com a sessão do SFU aberta): a
+    /// tela que ela transmite sobe pela nuvem, e o `TelaPorMidia` dela é da
+    /// nuvem, e não da mídia RTP até quem hospeda.
+    #[must_use]
+    pub fn na_nuvem(&self, sessao: SessionId) -> bool {
+        self.ligada && self.membros.get(&sessao).is_some_and(Membro::ativo)
     }
 
     /// Se `WatchScreen` desta conexão, de uma transmissão de `dono`, vai pela
@@ -541,6 +562,7 @@ impl Conducao {
                     }
                 }
             }
+            Evento::Abertura { sessao, abertura } => self.abertura(sessao, abertura, &mut efeitos),
             Evento::TelaComecou { screen, dono } => {
                 self.telas.insert(screen, dono);
             }
@@ -598,8 +620,48 @@ impl Conducao {
         }
     }
 
+    fn abertura(
+        &mut self,
+        sessao: SessionId,
+        abertura: [u8; SCREEN_HEADER_LEN],
+        efeitos: &mut Vec<Efeito>,
+    ) {
+        let Some(pessoa) = self
+            .membros
+            .get(&sessao)
+            .filter(|m| m.ativo())
+            .and_then(|m| m.pessoa)
+        else {
+            return;
+        };
+        self.aberturas.insert(pessoa, abertura);
+        // A geração nova, a quem já assina a tela desta pessoa.
+        let de_quem: BTreeSet<SessionId> = self
+            .membros
+            .iter()
+            .filter(|(_, m)| m.pessoa == Some(pessoa))
+            .map(|(&s, _)| s)
+            .collect();
+        for (&outra, membro) in &self.membros {
+            if membro
+                .assinadas
+                .iter()
+                .any(|a| e_imagem(a.tipo) && de_quem.contains(&a.origem.0))
+            {
+                efeitos.push(Efeito::Mandar {
+                    sessao: outra,
+                    mensagem: ServerMessage::TelaPorMidia { faixa: 0, abertura },
+                });
+            }
+        }
+    }
+
     fn tela_acabou(&mut self, screen: ScreenId) {
-        self.telas.remove(&screen);
+        if let Some(dono) = self.telas.remove(&screen) {
+            if !self.telas.values().any(|d| *d == dono) {
+                self.aberturas.remove(&dono);
+            }
+        }
         for membro in self.membros.values_mut() {
             membro.assiste.remove(&screen);
         }
@@ -728,6 +790,22 @@ impl Conducao {
                 let Some(oferta) = assinatura.oferta else {
                     return;
                 };
+                // A abertura de cada tela que chega nesta assinatura, logo
+                // depois dela: é o que diz a quem assiste as medidas e o
+                // codec do que vai decodificar.
+                let mut aberturas_novas = Vec::new();
+                for item in &itens {
+                    if let Some(abertura) =
+                        e_imagem(item.tipo).then(|| self.aberturas.get(&item.pessoa)).flatten()
+                    {
+                        if !aberturas_novas.contains(abertura) {
+                            aberturas_novas.push(*abertura);
+                        }
+                    }
+                }
+                let Some(membro) = self.membros.get_mut(&sessao) else {
+                    return;
+                };
                 let faixas = itens
                     .iter()
                     .zip(&assinatura.mids)
@@ -750,6 +828,12 @@ impl Conducao {
                     sessao,
                     mensagem: ServerMessage::NuvemAssinar { oferta, faixas },
                 });
+                for abertura in aberturas_novas {
+                    efeitos.push(Efeito::Mandar {
+                        sessao,
+                        mensagem: ServerMessage::TelaPorMidia { faixa: 0, abertura },
+                    });
+                }
             }
             (Proposito::Fechar { mids }, _) => {
                 membro.assinadas.retain(|a| !mids.contains(&a.mid));
@@ -1045,6 +1129,11 @@ fn proxima(
         .map(|d| (d.sfu_de_quem_publica.clone(), d.origem.1.clone()))
         .collect();
     Some((Chamada::Assinar { sfu, de }, Proposito::Assinar(faltam)))
+}
+
+/// A tela e a câmera: as faixas que têm abertura.
+const fn e_imagem(tipo: TipoDeFaixa) -> bool {
+    matches!(tipo, TipoDeFaixa::Tela | TipoDeFaixa::Camera)
 }
 
 fn ligar_membro(

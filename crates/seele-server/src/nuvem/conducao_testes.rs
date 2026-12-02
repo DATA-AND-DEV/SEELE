@@ -778,3 +778,104 @@ fn a_api_e_testada_a_cada_trinta_segundos_e_o_erro_desliga() {
         })
     );
 }
+
+fn aberturas(banca: &Banca, sessao: u64) -> Vec<[u8; 11]> {
+    banca
+        .caixa(sessao)
+        .iter()
+        .filter_map(|m| match m {
+            ServerMessage::TelaPorMidia { faixa: 0, abertura } => Some(*abertura),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A abertura da tela (os 11 bytes do `ScreenHeader`) chega a quem assiste
+/// pela nuvem logo depois do `NuvemAssinar` da faixa da tela, e de novo a
+/// cada geração; nunca a quem não assina a tela.
+#[test]
+fn a_abertura_da_tela_segue_a_assinatura_e_cada_geracao() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.membro(2, 20);
+    banca.membro(3, 30);
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(7),
+        dono: PersonId(10),
+    });
+    banca.tratar(Evento::Abertura {
+        sessao: SessionId(1),
+        abertura: [1; 11],
+    });
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(7),
+        dono: PersonId(10),
+        sim: true,
+    });
+    let caixa = banca.caixa(2);
+    let assinar = caixa
+        .iter()
+        .position(|m| matches!(m, ServerMessage::NuvemAssinar { .. }))
+        .expect("2 assinou");
+    assert_eq!(
+        caixa.get(assinar + 1),
+        Some(&ServerMessage::TelaPorMidia {
+            faixa: 0,
+            abertura: [1; 11]
+        }),
+        "a abertura logo depois do NuvemAssinar: {caixa:?}"
+    );
+    // A geração nova chega a quem assiste, e não a quem não assiste.
+    banca.esvaziar();
+    banca.tratar(Evento::Abertura {
+        sessao: SessionId(1),
+        abertura: [2; 11],
+    });
+    assert_eq!(aberturas(&banca, 2), vec![[2; 11]]);
+    assert!(aberturas(&banca, 3).is_empty());
+    // Quem passa a assistir depois recebe a geração de agora.
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(3),
+        screen: ScreenId(7),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert_eq!(aberturas(&banca, 3), vec![[2; 11]]);
+    assert!(banca.conducao.na_nuvem(SessionId(1)));
+}
+
+#[test]
+fn a_voz_sozinha_nao_leva_abertura_e_a_tela_que_acaba_esquece_a_dela() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    banca.tratar(Evento::Abertura {
+        sessao: SessionId(1),
+        abertura: [1; 11],
+    });
+    assert!(aberturas(&banca, 2).is_empty(), "a voz não é tela");
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(7),
+        dono: PersonId(10),
+    });
+    banca.tratar(Evento::TelaAcabou {
+        screen: ScreenId(7),
+    });
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(8),
+        dono: PersonId(10),
+    });
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(8),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert!(
+        aberturas(&banca, 2).is_empty(),
+        "a abertura da tela que acabou não vale para a nova"
+    );
+}

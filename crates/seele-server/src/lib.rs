@@ -328,6 +328,11 @@ pub struct ServerConfig {
     /// Quem apresenta as pontas é [`crate::tuneis::apresentar`], que lê a cópia
     /// guardada em [`crate::server::Server`].
     pub malha_para_tuneis: bool,
+    /// **A nuvem de quem hospeda** (ADR 0075): o arquivo da credencial do SFU
+    /// da Cloudflare e a base da API. `None` é o caminho de hoje para tudo, e
+    /// é o padrão. Com ela, os membros 15 que sabem mandam a voz e a tela
+    /// pela nuvem enquanto o arquivo disser que ela vale.
+    pub nuvem: Option<crate::nuvem::ConfigDaNuvem>,
     /// **Quanto uma máquina de jogo aceita pode sumir antes de a metade de
     /// servidor ouvir `MaquinaSumiu`** (API 8 parte 7, a reserva). **Padrão:
     /// 60 s**, o prazo curto da spec. O servidor não passa a posse sozinho:
@@ -380,6 +385,8 @@ impl Default for ServerConfig {
             // Ligada: a malha alivia o anfitrião, e a estrela cobre o resto.
             malha_para_tuneis: true,
             prazo_da_maquina_sumida: PRAZO_DA_MAQUINA_SUMIDA,
+            // Sem nuvem: só quem hospeda a configura.
+            nuvem: None,
         }
     }
 }
@@ -833,6 +840,12 @@ impl Daemon {
         let recepcao = config
             .sala
             .map(|sala| Arc::new(recepcao::Recepcao::da_sala(sala, events.clone())));
+        // O ator da nuvem, ligado ao barramento antes de a primeira conexão
+        // poder começar uma tela.
+        let nuvem = config
+            .nuvem
+            .clone()
+            .map(|nuvem| crate::nuvem::Nuvem::iniciar(nuvem, events.subscribe()));
         let server = Arc::new(server::Server {
             mods_dir: config.mods_dir.clone(),
             persistence,
@@ -866,6 +879,7 @@ impl Daemon {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao,
             recepcao,
+            nuvem,
         });
 
         // Os MODs deste servidor, se houver pasta. ADR 0045.

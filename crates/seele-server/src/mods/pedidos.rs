@@ -791,6 +791,7 @@ mod tests {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao: [0; 32],
             recepcao: None,
+            nuvem: None,
             persistence,
             events,
             writes,
