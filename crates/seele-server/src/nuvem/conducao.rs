@@ -27,6 +27,23 @@
 //! `NuvemResposta`. O membro, ao receber `NuvemAssinar` com uma oferta própria
 //! sem resposta, desfaz a dele, responde a nossa e manda o `NuvemPublicar` de
 //! novo (é o «par educado» da negociação perfeita do WebRTC).
+//!
+//! # Assinar só o que já tem pacotes: a sonda
+//!
+//! A Cloudflare só assina uma faixa que já manda pacotes, e uma assinatura
+//! recusada **prende a sessão inteira** de quem pediu (achados 3 e 4 da
+//! prova): um membro que pedisse para assistir uma tela ainda sem pacotes
+//! perderia a voz. Por isso, antes de assinar para um membro, o servidor
+//! **sonda** a faixa ([`Chamada::Sondar`]): abre uma sessão descartável e
+//! tenta assinar ali. Se passa, a faixa está pronta e a assinatura de verdade
+//! sai na sessão do membro; se a faixa ainda não manda, a sessão presa é a
+//! descartável, e a sonda se repete no próximo [`Evento::Tique`].
+//!
+//! # A saúde da API
+//!
+//! Com todo mundo assinado, nenhuma chamada sai, e uma Cloudflare que sumiu
+//! não seria notada. A cada [`INTERVALO_DO_TESTE`] com a nuvem ligada e alguém
+//! nela, o servidor testa a API ([`Chamada::Testar`]); um erro é uma falha.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
@@ -45,6 +62,9 @@ use super::chave::Chaveiro;
 /// tentar de novo. A cota e o desligar de quem hospeda não têm espera: voltam
 /// quando o arquivo diz que vale.
 pub const ESPERA_DEPOIS_DA_FALHA: Duration = Duration::from_secs(10 * 60);
+
+/// De quanto em quanto tempo a API é testada com a nuvem ligada.
+pub const INTERVALO_DO_TESTE: Duration = Duration::from_secs(30);
 
 /// A taxa nominal de cada tipo de faixa, em bytes por segundo, para a
 /// estimativa do uso: o que a Cloudflare entrega a quem assina. Os números do
@@ -163,7 +183,9 @@ pub enum Evento {
         /// O motivo de não valer, se houver.
         motivo: Option<MotivoDaNuvem>,
     },
-    /// O tique periódico: a troca de época de hora em hora.
+    /// O tique periódico (o ator manda a cada segundo): a troca de época de
+    /// hora em hora, a sonda de novo das faixas ainda sem pacotes, o teste da
+    /// API.
     Tique,
 }
 
@@ -205,6 +227,15 @@ pub enum Chamada {
         /// Os `mid`s.
         mids: Vec<String>,
     },
+    /// A sonda: numa sessão descartável, se esta faixa já pode ser assinada.
+    /// Volta [`Resposta::Sondada`]; um erro que não é da faixa (a API fora, o
+    /// segredo recusado) volta como erro.
+    Sondar {
+        /// `(sessão de quem publica, nome)`.
+        de: (IdDeSessao, String),
+    },
+    /// A saúde da API (`sessions/new` vazia). Volta [`Resposta::Feito`].
+    Testar,
 }
 
 /// O que uma chamada devolveu.
@@ -224,7 +255,12 @@ pub enum Resposta {
     },
     /// De [`Chamada::Assinar`].
     Assinada(Assinatura),
-    /// De [`Chamada::Renegociar`] e [`Chamada::Fechar`].
+    /// De [`Chamada::Sondar`]: se a faixa já pode ser assinada.
+    Sondada {
+        /// Pronta: tem pacotes.
+        pronta: bool,
+    },
+    /// De [`Chamada::Renegociar`], [`Chamada::Fechar`] e [`Chamada::Testar`].
     Feito,
 }
 
@@ -301,6 +337,10 @@ enum Proposito {
     /// Fechar o que sobrou de uma sessão que não é mais de ninguém (o membro
     /// saiu, trocou de sessão, ou a nuvem desligou): ninguém espera.
     Limpar,
+    /// A sonda de uma faixa.
+    Sondar(Origem),
+    /// O teste da API.
+    Testar,
 }
 
 #[derive(Debug, Default)]
@@ -344,6 +384,16 @@ pub struct Conducao {
     telas: BTreeMap<ScreenId, PersonId>,
     proximo_pedido: u64,
     em_voo: HashMap<u64, (Option<SessionId>, Proposito)>,
+    /// As faixas que a sonda achou com pacotes.
+    prontas: BTreeSet<Origem>,
+    /// As faixas sendo sondadas agora.
+    sondando: BTreeSet<Origem>,
+    /// As que a sonda achou sem pacotes: sondadas de novo no próximo tique.
+    sem_pacotes: BTreeSet<Origem>,
+    /// Quando a API foi testada pela última vez (ou a nuvem ligou).
+    ultimo_teste: Option<Instant>,
+    /// Um teste da API em voo.
+    testando: bool,
 }
 
 impl Conducao {
@@ -359,6 +409,11 @@ impl Conducao {
             telas: BTreeMap::new(),
             proximo_pedido: 1,
             em_voo: HashMap::new(),
+            prontas: BTreeSet::new(),
+            sondando: BTreeSet::new(),
+            sem_pacotes: BTreeSet::new(),
+            ultimo_teste: None,
+            testando: false,
         }
     }
 
@@ -501,6 +556,8 @@ impl Conducao {
                 if self.chaveiro.venceu(agora) {
                     self.trocar_chave(agora, &mut efeitos);
                 }
+                self.sem_pacotes.clear();
+                self.testar(agora, &mut efeitos);
             }
         }
         self.reconciliar(&mut efeitos);
@@ -579,6 +636,27 @@ impl Conducao {
         let Some((sessao, proposito)) = self.em_voo.remove(&pedido) else {
             return;
         };
+        match (&proposito, &resultado) {
+            (Proposito::Sondar(origem), Ok(resposta)) => {
+                self.sondando.remove(origem);
+                if *resposta == (Resposta::Sondada { pronta: true }) {
+                    self.prontas.insert(origem.clone());
+                } else {
+                    self.sem_pacotes.insert(origem.clone());
+                }
+                return;
+            }
+            (Proposito::Testar, Ok(_)) => {
+                self.testando = false;
+                return;
+            }
+            (Proposito::Sondar(_) | Proposito::Testar, Err(erro)) => {
+                tracing::warn!(codigo = erro.codigo(), "nuvem: a API do SFU falhou");
+                self.desligar(MotivoDaNuvem::Falha, agora, efeitos);
+                return;
+            }
+            _ => {}
+        }
         let falha = match (&proposito, &resultado) {
             // Fechar é melhor esforço: a faixa sai da conta mesmo assim.
             (Proposito::Fechar { .. } | Proposito::Limpar, _) => false,
@@ -696,6 +774,7 @@ impl Conducao {
             return;
         }
         self.ligada = true;
+        self.ultimo_teste = Some(agora);
         let chave = self.chaveiro.para_o_fio();
         for (&sessao, membro) in &mut self.membros {
             if membro.possivel {
@@ -736,6 +815,10 @@ impl Conducao {
             });
         }
         self.em_voo.retain(|_, (_, p)| matches!(p, Proposito::Limpar));
+        self.prontas.clear();
+        self.sondando.clear();
+        self.sem_pacotes.clear();
+        self.testando = false;
         // Com a API fora, fechar só falharia de novo. Na cota e no desligar,
         // fechar é o que para de gastar.
         if motivo != MotivoDaNuvem::Falha {
@@ -775,6 +858,24 @@ impl Conducao {
                 },
             });
         }
+    }
+
+    fn testar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
+        let alguem = self.membros.values().any(Membro::ativo);
+        let vencido = self
+            .ultimo_teste
+            .is_none_or(|quando| agora.saturating_duration_since(quando) >= INTERVALO_DO_TESTE);
+        if !self.ligada || !alguem || self.testando || !vencido {
+            return;
+        }
+        self.ultimo_teste = Some(agora);
+        self.testando = true;
+        let pedido = self.pedido();
+        self.em_voo.insert(pedido, (None, Proposito::Testar));
+        efeitos.push(Efeito::Chamar {
+            pedido,
+            chamada: Chamada::Testar,
+        });
     }
 
     fn pedido(&mut self) -> u64 {
@@ -829,9 +930,37 @@ impl Conducao {
         if !self.ligada {
             return;
         }
+        // As prontas que não são mais publicadas por ninguém saem da lista.
+        let publicadas: BTreeSet<Origem> = self
+            .membros
+            .iter()
+            .filter(|(_, m)| m.ativo())
+            .flat_map(|(&s, m)| m.publicadas.iter().map(move |p| (s, p.nome.clone())))
+            .collect();
+        self.prontas.retain(|o| publicadas.contains(o));
+        self.sem_pacotes.retain(|o| publicadas.contains(o));
         let sessoes: Vec<SessionId> = self.membros.keys().copied().collect();
         for sessao in sessoes {
-            let desejadas = self.desejadas(sessao);
+            let (desejadas, a_sondar): (Vec<AAssinar>, Vec<AAssinar>) = self
+                .desejadas(sessao)
+                .into_iter()
+                .partition(|d| self.prontas.contains(&d.origem));
+            for item in a_sondar {
+                if self.sondando.contains(&item.origem) || self.sem_pacotes.contains(&item.origem)
+                {
+                    continue;
+                }
+                let pedido = self.pedido();
+                self.sondando.insert(item.origem.clone());
+                self.em_voo
+                    .insert(pedido, (None, Proposito::Sondar(item.origem.clone())));
+                efeitos.push(Efeito::Chamar {
+                    pedido,
+                    chamada: Chamada::Sondar {
+                        de: (item.sfu_de_quem_publica, item.origem.1),
+                    },
+                });
+            }
             let pedido = self.proximo_pedido;
             let Some(membro) = self.membros.get_mut(&sessao) else {
                 continue;

@@ -26,6 +26,10 @@ struct Banca {
     proximo_mid: u32,
     /// O erro que a próxima assinatura recebe.
     erro_na_assinatura: Option<ErroDoSfu>,
+    /// Os nomes das faixas que ainda não mandaram pacotes (a sonda recusa).
+    sem_pacotes: BTreeSet<String>,
+    /// O erro que a próxima sonda ou teste recebe.
+    erro_na_api: Option<ErroDoSfu>,
 }
 
 impl Banca {
@@ -41,6 +45,8 @@ impl Banca {
             membros_respondem: true,
             proximo_mid: 100,
             erro_na_assinatura: None,
+            sem_pacotes: BTreeSet::new(),
+            erro_na_api: None,
         };
         banca.tratar(Evento::Valer { motivo: None });
         banca
@@ -108,6 +114,20 @@ impl Banca {
                     oferta: Some("oferta do sfu".into()),
                     mids,
                 })
+            }
+            Chamada::Sondar { de } => {
+                if let Some(erro) = self.erro_na_api.take() {
+                    return Err(erro);
+                }
+                Resposta::Sondada {
+                    pronta: !self.sem_pacotes.contains(&de.1),
+                }
+            }
+            Chamada::Testar => {
+                if let Some(erro) = self.erro_na_api.take() {
+                    return Err(erro);
+                }
+                Resposta::Feito
             }
             Chamada::Renegociar { .. } | Chamada::Fechar { .. } => Resposta::Feito,
         })
@@ -645,4 +665,116 @@ fn a_resposta_de_quem_ja_saiu_e_esquecida() {
     banca.responder_uma();
     assert!(banca.caixa(1).iter().all(|m| !matches!(m, ServerMessage::NuvemAberta { .. })));
     assert!(banca.em_aberto.is_empty(), "nada mais a chamar");
+}
+
+/// O nome que a API deu a uma faixa publicada por `sessao` com `mid`.
+fn nome_publicado(banca: &Banca, oferta: &str, mid: &str) -> String {
+    banca
+        .chamadas
+        .iter()
+        .find_map(|c| match c {
+            Chamada::Publicar { oferta: o, faixas, .. } if o == oferta => faixas
+                .iter()
+                .find(|(m, _)| m == mid)
+                .map(|(_, nome)| nome.clone()),
+            _ => None,
+        })
+        .expect("a faixa foi publicada")
+}
+
+/// O ponto do coordenador: a Cloudflare prende a sessão inteira de quem
+/// assina uma faixa sem pacotes. Quem pede para assistir cedo demais não
+/// recebe assinatura nenhuma (e não perde a voz); a tela chega quando a sonda
+/// acha os pacotes.
+#[test]
+fn quem_pede_para_assistir_cedo_demais_nao_perde_a_voz() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.falante(2, 20);
+    assert_eq!(banca.assinadas(2).len(), 1, "2 ouve 1");
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(7),
+        dono: PersonId(10),
+    });
+    // A tela de 1 é publicada, mas ainda não manda pacotes.
+    banca.sfu_responde = false;
+    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
+    banca.responder_uma();
+    banca.sfu_responde = true;
+    let nome = nome_publicado(&banca, "publicar 1", "1");
+    banca.sem_pacotes.insert(nome.clone());
+    banca.esvaziar();
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(7),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert!(
+        banca.chamadas.iter().any(|c| matches!(c, Chamada::Sondar { .. })),
+        "a faixa é sondada"
+    );
+    assert!(
+        !banca.chamadas.iter().any(|c| matches!(c, Chamada::Assinar { .. })),
+        "nada se assina na sessão de 2: {:?}",
+        banca.chamadas
+    );
+    assert!(banca.fechadas(2).is_empty(), "a voz de 1 continua");
+    assert!(banca.conducao.ligada());
+    // Sem pacotes ainda, o tique sonda de novo, e só de novo.
+    banca.esvaziar();
+    banca.tratar(Evento::Tique);
+    assert_eq!(
+        banca
+            .chamadas
+            .iter()
+            .filter(|c| matches!(c, Chamada::Sondar { .. }))
+            .count(),
+        1
+    );
+    assert!(banca.assinadas(2).is_empty());
+    // A tela começou a mandar: no tique seguinte, 2 assina.
+    banca.sem_pacotes.clear();
+    banca.esvaziar();
+    banca.tratar(Evento::Tique);
+    let assinadas = banca.assinadas(2);
+    assert_eq!(assinadas.len(), 1, "{:?}", banca.caixa(2));
+    assert_eq!(assinadas[0].tipo, TipoDeFaixa::Tela);
+}
+
+#[test]
+fn a_sonda_que_falha_por_causa_da_api_desliga_a_nuvem() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    banca.membro(2, 20);
+    banca.erro_na_api = Some(ErroDoSfu::ForaDoAr(503));
+    banca.sala(2, Some(SALA));
+    assert_eq!(
+        banca.caixa(1).last(),
+        Some(&ServerMessage::NuvemDesligada {
+            motivo: MotivoDaNuvem::Falha
+        })
+    );
+}
+
+#[test]
+fn a_api_e_testada_a_cada_trinta_segundos_e_o_erro_desliga() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.esvaziar();
+    banca.agora += INTERVALO_DO_TESTE - Duration::from_secs(1);
+    banca.tratar(Evento::Tique);
+    assert!(banca.chamadas.is_empty());
+    banca.agora += Duration::from_secs(1);
+    banca.tratar(Evento::Tique);
+    assert_eq!(banca.chamadas, vec![Chamada::Testar]);
+    banca.erro_na_api = Some(ErroDoSfu::SemConexao("caiu".into()));
+    banca.agora += INTERVALO_DO_TESTE;
+    banca.tratar(Evento::Tique);
+    assert_eq!(
+        banca.caixa(1).last(),
+        Some(&ServerMessage::NuvemDesligada {
+            motivo: MotivoDaNuvem::Falha
+        })
+    );
 }
