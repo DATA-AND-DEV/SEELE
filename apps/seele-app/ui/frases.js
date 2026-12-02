@@ -5162,7 +5162,8 @@ const FRASES_DA_CONTA = Object.freeze({
  *
  * A opção nasce desligada. Ligada, o PC empresta a internet **só a quem está
  * em AMIGOS**, só numa rede que não é medida, só com caminho direto de fora
- * (IPv6 ou IP próprio), e até o limite do mês. Quem recebe a ligação aceita
+ * (IPv6, IP próprio, ou as portas 8390–8394 abertas no roteador por UPnP
+ * quando um amigo pede), e até o limite do mês. Quem recebe a ligação aceita
  * na hora (`aceite`): nada passa por um terceiro sem que ele saiba.
  *
  * `agoraNao` tem uma frase por código que o Rust devolve
@@ -5183,8 +5184,8 @@ const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
       "Agora não serve: a rede parece móvel ou medida, ou o SEELE não conseguiu saber. " +
       "Num Mac ligado ao Wi‑Fi de um celular, o SEELE não percebe: desligue a ponte nessa hora.",
     sem_caminho:
-      "Agora não serve: ninguém de fora alcança este PC direto (falta IPv6 ou IP próprio). " +
-      "A ponte só funciona com a sua sala pessoal no ar e alcançável.",
+      "Agora não serve: ninguém de fora alcança este PC direto. Falta IPv6, IP próprio ou um roteador " +
+      "que abra as portas 8390 a 8394 (UDP) pelo UPnP. A ponte só funciona com a sua sala pessoal no ar e alcançável.",
     no_teto: "Agora não serve: o uso do mês chegou ao limite. Volta quando o mês virar, ou subindo o limite.",
     ocupada: "Agora não serve: este PC já está repassando o que pode.",
   }),
