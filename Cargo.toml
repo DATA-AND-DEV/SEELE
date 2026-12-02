@@ -8,6 +8,7 @@ members = [
     "crates/seele-video",
     "crates/seele-sessao",
     "crates/seele-enlace",
+    "crates/seele-repasse",
     "crates/seele-core",
     "crates/seele-server",
     "crates/seele-ffi",

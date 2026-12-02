@@ -1,0 +1,41 @@
+[package]
+name = "seele-repasse"
+description = "O repasse: o servidor TURN mínimo que o app de um amigo embute para servir de ponte."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Folha, sem nenhum crate da casa (ADR 0072): fala o TURN do RFC 8656, que é
+# público, e não o fio do SEELE. Nada de tokio: um laço bloqueante para a porta
+# de escuta e um para cada alocação, como o `seele-encontro`. Quem embute sobe e
+# desce pela `Alca`.
+[dependencies]
+# A credencial de longo prazo do STUN (RFC 8489 §9.2): a chave é o MD5 de
+# `usuario:realm:senha`, e o MESSAGE-INTEGRITY é o HMAC-SHA1 da mensagem com
+# essa chave. É o que todo cliente TURN fala — o motor de WebRTC do navegador
+# inclusive, que não conhece a variante SHA-256 —, então não há escolha aqui.
+# `hmac` 0.12 e `sha1` 0.10 já estão na árvore (o STUN do `str0m`), na mesma
+# versão do `digest`; o `md-5` é o do mesmo RustCrypto, Rust puro, MIT/Apache-2.0.
+hmac = "0.12.1"
+sha1 = "0.10.7"
+md-5 = "0.10"
+# O FINGERPRINT (RFC 8489 §14.7) nas respostas: o cliente separa pelo
+# FINGERPRINT o STUN do TURN do STUN do ICE no mesmo soquete. Já na árvore.
+crc32fast = "1.5"
+# O segredo das NONCEs e as senhas das credenciais, sorteados do sistema. Já na
+# árvore pelo `seele-encontro`, na mesma versão.
+getrandom = "0.4"
+
+[lints]
+workspace = true
+
+# O cliente TURN dos testes (`tests/comum`) monta e confere as mensagens por
+# conta própria, sem o codec do crate: um defeito que fosse dos dois lados
+# passaria despercebido.
+[dev-dependencies]
+hmac = "0.12.1"
+sha1 = "0.10.7"
+md-5 = "0.10"
+crc32fast = "1.5"
