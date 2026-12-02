@@ -49,6 +49,16 @@
 // ponte); os casos seguintes, que dependem da nuvem, não rodam naquela rodada.
 // Qualquer outra queda é falha.
 //
+// **`--nuvem-da-cloudflare`** (a medida da onda 3, fora do CI): o servidor
+// hospeda com a **Cloudflare de verdade** (`servidor_da_bancada
+// --nuvem-da-cloudflare`), com a credencial que o comando de quem roda põe no
+// ambiente (`SEELE_CF_SFU_APP_ID`, `SEELE_CF_SFU_SEGREDO`) e o arquivo dela
+// num disco de RAM (`SEELE_PASTA_DA_CREDENCIAL`). O caso 5 não roda (não se
+// derruba a Cloudflare); os outros são os mesmos.
+//
+// `--colisao nenhuma` não força a colisão do caso 2 (a ordem fica a que a
+// rede der).
+//
 // Sai com 1 se algum caso falhar, dizendo qual.
 
 const { spawn } = require("node:child_process");
@@ -75,8 +85,13 @@ if (![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor].every((caminho) => camin
 }
 const SAIDA_JSON = opcao("--json");
 const COLISAO = opcao("--colisao") ?? "antes";
-if (!["antes", "depois"].includes(COLISAO)) {
-  console.error("--colisao: antes ou depois");
+const NA_CLOUDFLARE = argumentos.includes("--nuvem-da-cloudflare");
+if (NA_CLOUDFLARE && !process.env.SEELE_PASTA_DA_CREDENCIAL) {
+  console.error("--nuvem-da-cloudflare: falta SEELE_PASTA_DA_CREDENCIAL (a pasta do arquivo da credencial)");
+  process.exit(2);
+}
+if (!["antes", "depois", "nenhuma"].includes(COLISAO)) {
+  console.error("--colisao: antes, depois ou nenhuma");
   process.exit(2);
 }
 
@@ -129,7 +144,8 @@ function servirAPagina() {
 
 /** O servidor com a nuvem de teste, e a primeira linha que ele diz. */
 function subirOServidor() {
-  const processo = spawn(caminhoDoServidor, ["--nuvem-de-teste"], { stdio: ["pipe", "pipe", "inherit"] });
+  const nuvem = NA_CLOUDFLARE ? ["--nuvem-da-cloudflare", process.env.SEELE_PASTA_DA_CREDENCIAL] : ["--nuvem-de-teste"];
+  const processo = spawn(caminhoDoServidor, nuvem, { stdio: ["pipe", "pipe", "inherit"] });
   return new Promise((resolver, rejeitar) => {
     const linhas = readline.createInterface({ input: processo.stdout });
     linhas.once("line", (linha) => resolver({ processo, ...JSON.parse(linha) }));
@@ -411,7 +427,7 @@ const errosDoConsole = (pagina) =>
     // ------------------------------------------------ 2. ouvir e falar
     const sala = (await invocar(ana.aba, "snapshot", {})).ok?.voice_rooms?.[0]?.id;
     await entrarNaVoz(ana, "ana", sala);
-    await forcarAColisao(beto.aba, COLISAO);
+    if (COLISAO !== "nenhuma") await forcarAColisao(beto.aba, COLISAO);
     await entrarNaVoz(beto, "beto", sala);
     for (const [nome, pagina, outra] of [["ana", ana, "beto"], ["beto", beto, "ana"]]) {
       const ouviu = await esperar(pagina.aba, async () => {
@@ -425,8 +441,10 @@ const errosDoConsole = (pagina) =>
     const colisao = await beto.aba.evaluate(() => ({ forcada: window.colisaoForcada, contas: sessaoDaPonte.atual.nuvem.contas() }));
     medidas.colisao = { quando: COLISAO, forcada: colisao.forcada, colisoes: colisao.contas.colisoes, publicadas: colisao.contas.publicadas, rastro: await beto.aba.evaluate(() => window.rastroDaColisao) };
     medidas.mensagens_beto_no_caso_2 = await beto.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 20));
-    confere("2", colisao.forcada === true, `a colisão (${COLISAO}) não foi forçada: o NuvemAssinar não cruzou com a oferta do beto`);
-    confere("2", colisao.contas.colisoes === 1 && colisao.contas.publicadas === 1, `o beto não tratou a colisão (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
+    if (COLISAO !== "nenhuma") {
+      confere("2", colisao.forcada === true, `a colisão (${COLISAO}) não foi forçada: o NuvemAssinar não cruzou com a oferta do beto`);
+      confere("2", colisao.contas.colisoes === 1 && colisao.contas.publicadas === 1, `o beto não tratou a colisão (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
+    }
 
     // ---------------------------------------- 3. transmitir e assistir
     const antesNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
@@ -579,32 +597,35 @@ const errosDoConsole = (pagina) =>
     confere("4", nenhumaQueda.every((c) => c.quedas === 0 && c.ligada), `com caio fora da nuvem, a nuvem caiu: ${JSON.stringify(nenhumaQueda)}`);
 
     // ------------------------------------------------- 5. a nuvem cai
-    const antesDaQuedaNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
-    const vozAntes = (await lerANuvem(beto.aba)).voz;
-    servidor.processo.stdin.write("derrubar-nuvem\n");
-    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
-      const caiu = await esperar(pagina.aba, () => {
-        const contas = sessaoDaPonte.atual.nuvem.contas();
-        return { pronto: !contas.ligada && contas.desligadas >= 1, contas };
-      }, undefined, 45_000);
-      confere("5", caiu.pronto, `a nuvem de ${nome} não caiu: ${JSON.stringify(caiu.contas)}`);
+    // (não se derruba a Cloudflare de verdade: o caso só roda no SFU de teste)
+    if (!NA_CLOUDFLARE) {
+      const antesDaQuedaNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
+      const vozAntes = (await lerANuvem(beto.aba)).voz;
+      servidor.processo.stdin.write("derrubar-nuvem\n");
+      for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+        const caiu = await esperar(pagina.aba, () => {
+          const contas = sessaoDaPonte.atual.nuvem.contas();
+          return { pronto: !contas.ligada && contas.desligadas >= 1, contas };
+        }, undefined, 45_000);
+        confere("5", caiu.pronto, `a nuvem de ${nome} não caiu: ${JSON.stringify(caiu.contas)}`);
+      }
+      const vozDeVolta = await esperar(beto.aba, async (antes) => {
+        const voz = (await vozDaPonte.atual.contas()).pagina;
+        return { pronto: voz.chegados - antes.chegados >= 100, voz };
+      }, vozAntes, 20_000);
+      confere("5", vozDeVolta.pronto, `a voz não voltou pelo caminho de hoje: antes ${JSON.stringify(vozAntes)}, depois ${JSON.stringify(vozDeVolta.voz)}`);
+      const telaDeVolta = await esperar(beto.aba, (antes) => {
+        const eventos = window.eventosDaBancada.slice(antes);
+        const aberturas = eventos.filter((e) => e && e.ScreenOpened).length;
+        const quadros = eventos.filter((e) => e && e.ScreenFrame).length;
+        return { pronto: aberturas >= 1 && quadros >= 10, aberturas, quadros };
+      }, antesDaQuedaNoBeto, 30_000);
+      // A queda foi vista por alguém: pelo silêncio (o vigia) ou pelo servidor.
+      const quedas = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().quedas)));
+      medidas.quedas_vistas = quedas;
+      confere("5", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
+      confere("5", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
     }
-    const vozDeVolta = await esperar(beto.aba, async (antes) => {
-      const voz = (await vozDaPonte.atual.contas()).pagina;
-      return { pronto: voz.chegados - antes.chegados >= 100, voz };
-    }, vozAntes, 20_000);
-    confere("5", vozDeVolta.pronto, `a voz não voltou pelo caminho de hoje: antes ${JSON.stringify(vozAntes)}, depois ${JSON.stringify(vozDeVolta.voz)}`);
-    const telaDeVolta = await esperar(beto.aba, (antes) => {
-      const eventos = window.eventosDaBancada.slice(antes);
-      const aberturas = eventos.filter((e) => e && e.ScreenOpened).length;
-      const quadros = eventos.filter((e) => e && e.ScreenFrame).length;
-      return { pronto: aberturas >= 1 && quadros >= 10, aberturas, quadros };
-    }, antesDaQuedaNoBeto, 30_000);
-    // A queda foi vista por alguém: pelo silêncio (o vigia) ou pelo servidor.
-    const quedas = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().quedas)));
-    medidas.quedas_vistas = quedas;
-    confere("5", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
-    confere("5", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
 
     for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
       const erros = errosDoConsole(pagina);
