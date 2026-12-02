@@ -13,7 +13,8 @@ use super::*;
 /// Um anfitrião de mentira (o aperto do protocolo até o `Session`), que conta
 /// os `Hello`, e a ponta dele, para o ponto de mentira lhe entregar o
 /// `CHAMADO`.
-async fn anfitriao_que_conta_os_hellos() -> (crate::transporte::Ponta, String, Arc<AtomicU32>) {
+pub(super) async fn anfitriao_que_conta_os_hellos(
+) -> (crate::transporte::Ponta, String, Arc<AtomicU32>) {
     let certificado = crate::transporte::CertificadoDtls::efemero().expect("certificado");
     let impressao = crate::client::hex(&certificado.impressao());
     let escuta = crate::transporte::Ponta::abrir(
@@ -131,7 +132,7 @@ fn fonte_que_conta(relays: Vec<seele_enlace::Relay>) -> (FonteDeRelays, Arc<Atom
     (fonte, pedidos)
 }
 
-async fn entrar(
+pub(super) async fn entrar(
     destino: Destino,
     bilhete: seele_proto::uri::Bilhete,
     fonte: FonteDeRelays,

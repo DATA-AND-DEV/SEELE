@@ -835,7 +835,7 @@ fn escolher_ponto(achados: &[SocketAddr], aviso: SocketAddr) -> Option<SocketAdd
 /// Cada lista vazia daqui deixa a causa no `seele.log` (que só grava `info`), e
 /// quem lê o log distingue um texto que não é endereço de um nome que não
 /// resolve.
-async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
+pub(crate) async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
     // Nos testes, antes do DNS: ver [`recusar_a_producao`].
     recusar_a_producao(ponto, "encontro::resolver_ponto, antes do DNS");
     let alvo = match seele_proto::uri::separar_ponto(ponto) {

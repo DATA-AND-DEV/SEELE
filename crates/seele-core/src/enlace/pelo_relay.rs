@@ -33,7 +33,16 @@ type PedidoDeRelays = Pin<Box<dyn Future<Output = Vec<seele_enlace::Relay>> + Se
 /// vem da API dela), e nunca guardada.
 #[derive(Clone)]
 pub struct FonteDeRelays {
-    pedir: Arc<dyn Fn() -> PedidoDeRelays + Send + Sync>,
+    pedir: Arc<dyn Fn(DestinoDoRelay) -> PedidoDeRelays + Send + Sync>,
+}
+
+/// **O que a fonte sabe do destino** quando é chamada: a ponte de um amigo
+/// precisa do IP de quem recebe para pedir a credencial do par (desenho de
+/// alcance, §3). A Cloudflare não precisa de nada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DestinoDoRelay {
+    /// Os IPs do anfitrião que o `AQUI` deu: o público primeiro, e as dicas.
+    pub ips_do_anfitriao: Vec<IpAddr>,
 }
 
 impl std::fmt::Debug for FonteDeRelays {
@@ -50,8 +59,40 @@ impl FonteDeRelays {
         P: Future<Output = Vec<seele_enlace::Relay>> + Send + 'static,
     {
         Self {
-            pedir: Arc::new(move || Box::pin(pedir())),
+            pedir: Arc::new(move |_| Box::pin(pedir())),
         }
+    }
+
+    /// Uma fonte que recebe o que se sabe do destino ([`DestinoDoRelay`]).
+    pub fn com_destino<F, P>(pedir: F) -> Self
+    where
+        F: Fn(DestinoDoRelay) -> P + Send + Sync + 'static,
+        P: Future<Output = Vec<seele_enlace::Relay>> + Send + 'static,
+    {
+        Self {
+            pedir: Arc::new(move |destino| Box::pin(pedir(destino))),
+        }
+    }
+
+    /// **A escada do topo** (desenho de alcance, decisão 1): pergunta a cada
+    /// fonte, na ordem, e fica com os relays da primeira que der algum — a
+    /// Cloudflare de quem liga, e só sem ela (sem configuração, no teto) a
+    /// ponte de um amigo.
+    #[must_use]
+    pub fn em_sequencia(fontes: Vec<FonteDeRelays>) -> Self {
+        let fontes = Arc::new(fontes);
+        Self::com_destino(move |destino| {
+            let fontes = Arc::clone(&fontes);
+            async move {
+                for fonte in fontes.iter() {
+                    let relays = fonte.pedir(destino.clone()).await;
+                    if !relays.is_empty() {
+                        return relays;
+                    }
+                }
+                Vec::new()
+            }
+        })
     }
 
     /// Uma fonte que dá sempre estes relays.
@@ -60,8 +101,9 @@ impl FonteDeRelays {
         Self::nova(move || std::future::ready(relays.clone()))
     }
 
-    async fn pedir(&self) -> Vec<seele_enlace::Relay> {
-        (self.pedir)().await
+    /// Pede os relays desta ligação.
+    pub async fn pedir(&self, destino: DestinoDoRelay) -> Vec<seele_enlace::Relay> {
+        (self.pedir)(destino).await
     }
 }
 
@@ -69,12 +111,17 @@ impl FonteDeRelays {
 /// permissão do relay sai para eles antes do `CHAMA`, para a checagem do
 /// anfitrião entrar pelo relay assim que ele a mandar.
 pub(super) fn ips_do_anfitriao(atendida: &crate::encontro::Atendida) -> Vec<IpAddr> {
-    let mut ips: Vec<IpAddr> = std::iter::once(atendida.endereco)
+    // O público (o do `ATENDE`) primeiro: é para ele que a ponte de um amigo
+    // pede a credencial do par.
+    let mut ips: Vec<IpAddr> = Vec::new();
+    for ip in std::iter::once(atendida.endereco)
         .chain(atendida.dicas.iter().copied())
         .map(|endereco| endereco.ip().to_canonical())
-        .collect();
-    ips.sort_unstable();
-    ips.dedup();
+    {
+        if !ips.contains(&ip) {
+            ips.push(ip);
+        }
+    }
     ips
 }
 
@@ -100,7 +147,12 @@ impl Enlace {
         tocou: mpsc::UnboundedSender<(u8, u16)>,
         prazo_da_discagem: Duration,
     ) -> Option<Result<(Self, String), ConnectError>> {
-        let relays = volta.fonte.pedir().await;
+        let relays = volta
+            .fonte
+            .pedir(DestinoDoRelay {
+                ips_do_anfitriao: volta.ips_do_anfitriao.clone(),
+            })
+            .await;
         if relays.is_empty() {
             tracing::info!("o caminho direto não abriu, e não há relay para tentar agora");
             return None;

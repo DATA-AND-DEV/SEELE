@@ -487,6 +487,300 @@ pub async fn credencial_para(
     }
 }
 
+/// Quanto quem liga espera o aceite de quem recebe: o prazo do ponto para a
+/// pessoa decidir (25 s, `seele-encontro`) e as duas pernas.
+pub const PRAZO_DO_ACEITE: Duration = Duration::from_secs(27);
+
+/// Por que o aceite não veio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum FalhaDoAceite {
+    /// Quem recebe recusou.
+    #[error("quem recebe recusou a ponte")]
+    Recusado,
+    /// O ponto disse que a sala não está lá.
+    #[error("a sala não está no ponto")]
+    Ninguem,
+    /// Ninguém decidiu no prazo (ou o ponto é de antes e calou).
+    #[error("ninguém decidiu no prazo")]
+    Calado,
+    /// O ponto recusou (taxa, cheio).
+    #[error("o ponto recusou a consulta")]
+    PontoRecusou,
+    /// A consulta nem saiu (ponto que não resolve, chave que não serve).
+    #[error("a consulta não saiu")]
+    NaoSaiu,
+}
+
+/// **O aceite de quem recebe, pelo ponto, cifrado** (desenho de alcance,
+/// decisão 7): sela o pedido para a chave do código de quem recebe (já
+/// conferida, [`crate::encontro::localizar_a_sala`]), manda o `CONSULTA` e
+/// espera o `DECIDIU`. O ponto só vê que houve uma pergunta.
+///
+/// # Errors
+///
+/// [`FalhaDoAceite`].
+pub async fn consultar_o_aceite(
+    ponto: &str,
+    codigo: &Codigo,
+    chave: &[u8; 32],
+    pedido: &seele_proto::encontro::aceite::PedidoDeAceite,
+    prazo: Duration,
+) -> Result<(), FalhaDoAceite> {
+    use seele_proto::encontro::{self, aceite, Resposta3};
+    let alvo = *crate::encontro::resolver_ponto(ponto)
+        .await
+        .first()
+        .ok_or(FalhaDoAceite::NaoSaiu)?;
+    let todos = if alvo.is_ipv4() {
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+    } else {
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+    };
+    let socket = tokio::net::UdpSocket::bind(SocketAddr::new(todos, 0))
+        .await
+        .map_err(|_| FalhaDoAceite::NaoSaiu)?;
+    let (envelope, volta) =
+        aceite::selar_pedido(chave, rand::random(), pedido).map_err(|_| FalhaDoAceite::NaoSaiu)?;
+    let escuta = crate::encontro::Marcas::da_sala(codigo).escuta().clone();
+    let consulta = aceite::consulta(&aceite::Consulta {
+        escuta: escuta.clone(),
+        envelope,
+    });
+    // Uma vez só: cada `CONSULTA` vira uma pergunta a uma pessoa.
+    socket
+        .send_to(&consulta, alvo)
+        .await
+        .map_err(|_| FalhaDoAceite::NaoSaiu)?;
+    let ate = tokio::time::Instant::now() + prazo;
+    let mut balde = [0_u8; encontro::TAMANHO3 + 1];
+    loop {
+        let Ok(Ok((lidos, de))) = tokio::time::timeout_at(ate, socket.recv_from(&mut balde)).await
+        else {
+            return Err(FalhaDoAceite::Calado);
+        };
+        if de.ip().to_canonical() != alvo.ip().to_canonical() {
+            continue;
+        }
+        let datagrama = balde.get(..lidos).unwrap_or_default();
+        if let Some(decidiu) = aceite::ler_decidiu(datagrama) {
+            if decidiu.escuta != escuta {
+                continue;
+            }
+            return match aceite::abrir_decisao(&volta, &decidiu.decisao) {
+                Ok(aceite::Decisao::Aceito) => Ok(()),
+                Ok(aceite::Decisao::Recusado) => Err(FalhaDoAceite::Recusado),
+                // Uma decisão que não abre não é desta consulta: espera.
+                Err(_) => continue,
+            };
+        }
+        match encontro::ler_resposta3(datagrama) {
+            Some(Resposta3::Ninguem { marca }) if marca == escuta => {
+                return Err(FalhaDoAceite::Ninguem)
+            }
+            Some(Resposta3::Calado { marca }) if marca == escuta => {
+                return Err(FalhaDoAceite::Calado)
+            }
+            Some(Resposta3::Recusa { marca, .. }) if marca == escuta => {
+                return Err(FalhaDoAceite::PontoRecusou)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Como a procura pela ponte terminou, para o registro da chamada e a frase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DesfechoDaPonte {
+    /// Nenhum amigo lembrado como ponte.
+    SemAmigosLembrados,
+    /// Nenhum amigo lembrado pode servir agora.
+    NenhumaServeAgora,
+    /// O ponto de encontro é de antes (sem a chave da sala): a ponte não entra
+    /// na ligação pessoal até o ponto novo.
+    PontoAntigo,
+    /// Quem recebe recusou a ponte deste amigo.
+    Recusado {
+        /// O nome da ponte.
+        ponte: String,
+    },
+    /// O aceite não veio (ninguém decidiu no prazo, ou o ponto calou).
+    SemAceite {
+        /// O nome da ponte.
+        ponte: String,
+    },
+    /// A ponte aceitou e depois não deu a credencial.
+    SemCredencial {
+        /// O nome da ponte.
+        ponte: String,
+    },
+    /// A ligação vai pela ponte deste amigo.
+    Pela {
+        /// O nome da ponte.
+        ponte: String,
+    },
+}
+
+type AoDesfecho = Arc<dyn Fn(DesfechoDaPonte) + Send + Sync>;
+
+/// **A ponte de um amigo como fonte de relays** de uma ligação (o último
+/// degrau, depois da Cloudflare: [`crate::enlace::FonteDeRelays::em_sequencia`]).
+#[derive(Clone)]
+pub struct PonteDaLigacao {
+    /// O ponto de encontro desta ligação.
+    pub ponto: String,
+    /// Os amigos lembrados como ponte ([`crate::agenda::Agenda::amigos_que_repassam`]).
+    pub amigos: Vec<AmigoQueRepassa>,
+    /// A chave de quem liga.
+    pub minha: SigningKey,
+    /// Como quem liga se apresenta a quem recebe, no aceite.
+    pub meu_nome: String,
+    /// O código de quem recebe, **numa ligação pessoal**: o aceite é pedido a
+    /// ele. `None` ao entrar num servidor, que não pede aceite (decisão 6).
+    pub aceite_de: Option<Codigo>,
+    /// Quem quer saber como terminou.
+    pub ao_desfecho: Option<AoDesfecho>,
+}
+
+impl std::fmt::Debug for PonteDaLigacao {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PonteDaLigacao")
+            .field("ponto", &self.ponto)
+            .field("amigos", &self.amigos.len())
+            .field("aceite", &self.aceite_de.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl PonteDaLigacao {
+    /// A fonte de relays desta ponte.
+    #[must_use]
+    pub fn fonte(self) -> crate::enlace::FonteDeRelays {
+        let ponte = Arc::new(self);
+        crate::enlace::FonteDeRelays::com_destino(move |destino| {
+            let ponte = Arc::clone(&ponte);
+            async move {
+                let (relays, desfecho) = ponte.procurar_e_pedir(&destino).await;
+                tracing::info!(?desfecho, "repasse de amigo: a procura terminou");
+                if let Some(ao_desfecho) = &ponte.ao_desfecho {
+                    ao_desfecho(desfecho);
+                }
+                relays
+            }
+        })
+    }
+
+    async fn procurar_e_pedir(
+        &self,
+        destino: &crate::enlace::DestinoDoRelay,
+    ) -> (Vec<seele_enlace::Relay>, DesfechoDaPonte) {
+        if self.amigos.is_empty() {
+            return (Vec::new(), DesfechoDaPonte::SemAmigosLembrados);
+        }
+        // Numa ligação pessoal, a chave de quem recebe vem antes de qualquer
+        // pergunta: sem ponto novo não há aceite, e a ponte não entra.
+        let chave_de_quem_recebe = match &self.aceite_de {
+            None => None,
+            Some(codigo) => match crate::encontro::localizar_a_sala(
+                &self.ponto,
+                codigo,
+                crate::encontro::PRAZO_DO_QUARTO,
+            )
+            .await
+            {
+                Some((_, chave)) => Some((codigo, chave)),
+                None => return (Vec::new(), DesfechoDaPonte::PontoAntigo),
+            },
+        };
+        let ofertas = procurar(
+            &self.ponto,
+            self.amigos.clone(),
+            &self.minha,
+            PRAZO_DA_PERGUNTA,
+        )
+        .await;
+        let Some(oferta) = ofertas
+            .into_iter()
+            .find(|oferta| destino_da_familia(destino, oferta.sala.is_ipv4()).is_some())
+        else {
+            return (Vec::new(), DesfechoDaPonte::NenhumaServeAgora);
+        };
+        let nome_da_ponte = oferta.amigo.nome.clone();
+        if let Some((codigo, chave)) = chave_de_quem_recebe {
+            let pedido = seele_proto::encontro::aceite::PedidoDeAceite {
+                quem_liga: nome_que_serve(&self.meu_nome),
+                quem_repassa: nome_que_serve(&nome_da_ponte),
+            };
+            match consultar_o_aceite(&self.ponto, codigo, &chave, &pedido, PRAZO_DO_ACEITE).await {
+                Ok(()) => {}
+                Err(FalhaDoAceite::Recusado) => {
+                    return (
+                        Vec::new(),
+                        DesfechoDaPonte::Recusado {
+                            ponte: nome_da_ponte,
+                        },
+                    )
+                }
+                Err(falha) => {
+                    tracing::info!(%falha, "repasse de amigo: o aceite não veio");
+                    return (
+                        Vec::new(),
+                        DesfechoDaPonte::SemAceite {
+                            ponte: nome_da_ponte,
+                        },
+                    );
+                }
+            }
+        }
+        let Some(ip) = destino_da_familia(destino, oferta.sala.is_ipv4()) else {
+            return (Vec::new(), DesfechoDaPonte::NenhumaServeAgora);
+        };
+        match credencial_para(&oferta, ip, &self.minha, PRAZO_DA_PERGUNTA).await {
+            Ok(relay) => (
+                vec![relay],
+                DesfechoDaPonte::Pela {
+                    ponte: nome_da_ponte,
+                },
+            ),
+            Err(falha) => {
+                tracing::info!(%falha, "repasse de amigo: a credencial não veio");
+                (
+                    Vec::new(),
+                    DesfechoDaPonte::SemCredencial {
+                        ponte: nome_da_ponte,
+                    },
+                )
+            }
+        }
+    }
+}
+
+/// O IP de quem recebe para a credencial: o primeiro da família da ponte (o
+/// repasse não cruza famílias), na ordem do `AQUI` (o público primeiro).
+fn destino_da_familia(destino: &crate::enlace::DestinoDoRelay, v4: bool) -> Option<IpAddr> {
+    destino
+        .ips_do_anfitriao
+        .iter()
+        .copied()
+        .find(|ip| ip.is_ipv4() == v4)
+}
+
+/// Um nome que cabe no aceite (até 64 bytes, sem controle, não vazio).
+fn nome_que_serve(nome: &str) -> String {
+    let limpo: String = nome.chars().filter(|c| !c.is_control()).collect();
+    let mut cortado = String::new();
+    for c in limpo.trim().chars() {
+        if cortado.len() + c.len_utf8() > seele_proto::encontro::aceite::LIMITE_DO_NOME {
+            break;
+        }
+        cortado.push(c);
+    }
+    if cortado.is_empty() {
+        "?".to_owned()
+    } else {
+        cortado
+    }
+}
+
 fn agora_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

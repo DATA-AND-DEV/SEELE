@@ -9005,7 +9005,7 @@ fn vale_insistir(erro: &ConnectError) -> bool {
 mod a_corrida;
 
 mod pelo_relay;
-pub use pelo_relay::FonteDeRelays;
+pub use pelo_relay::{DestinoDoRelay, FonteDeRelays};
 pub use seele_enlace::{OrigemDoRelay, Relay, UsoDoRelay};
 
 #[cfg(test)]
@@ -9013,6 +9013,9 @@ mod tests;
 
 #[cfg(test)]
 mod a_volta_pelo_relay;
+
+#[cfg(test)]
+mod a_volta_pela_ponte;
 
 #[cfg(test)]
 mod o_debug_do_destino;
