@@ -46,9 +46,15 @@ license.workspace = true
 aes = "0.8"
 aes-gcm = "0.10"
 anyhow = "1.0.104"
+# O FINGERPRINT do STUN no cliente TURN (`relay/stun.rs`). Já no lock.
+crc32fast = "1.5"
 ctr = "0.9"
 dimpl = { version = "=0.7.6", default-features = false, features = ["aws-lc-rs"] }
 hmac = "0.12"
+# A chave da credencial de longo prazo do TURN (RFC 8489, 9.2.2: MD5 de
+# usuário, realm e senha). RustCrypto, MIT OR Apache-2.0, a mesma família do
+# `sha1` e do `hmac` acima. Desenho de alcance, §1.
+md-5 = "0.10"
 rcgen = "0.14.8"
 seele-proto = { path = "../seele-proto" }
 sha1 = "0.10"
