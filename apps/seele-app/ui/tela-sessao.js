@@ -3319,6 +3319,8 @@ function desenharPessoas(snapshot) {
               volume: pessoa.is_self ? null : pessoa.nickname,
               nossaSala: voice_room.occupied_by_us,
               moderar: quemPodeSerModerado(pessoa, snapshot),
+              // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
+              pelaPonte: pessoa.pela_ponte ?? null,
             },
             snapshot.audio_available,
           ),
@@ -3411,6 +3413,8 @@ function desenharPessoas(snapshot) {
               // A ficha oferece o MODERAR também a quem está fora das salas:
               // expulsar e banir não dependem de sala nenhuma.
               moderar: quemPodeSerModerado(pessoa, snapshot),
+              // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
+              pelaPonte: pessoa.pela_ponte ?? null,
             },
             snapshot.audio_available,
           ),
@@ -3663,6 +3667,14 @@ function linhaDoRoster(pessoa, temAudio) {
     if (!cartao) item.append(botaoDaFicha(pessoa));
   }
 
+  // PONTE-NO-SERVIDOR-INICIO — **«entrou pela ponte de Maria»** (desenho de
+  // alcance, decisão 6; ADR 0074): quem hospeda aceita sem aprovar cada
+  // entrada, e a marca é o que todo mundo lá dentro vê. Nas duas linhas, a
+  // nativa e a apresentada por um MOD: é o produto dizendo por onde a pessoa
+  // chegou, e não um cartão.
+  if (pessoa.pelaPonte) item.append(marcaDaPonte(pessoa.pelaPonte));
+  // PONTE-NO-SERVIDOR-FIM
+
   // **Mas o acesso ao MOD não some junto.** Quem não tem perfil é exatamente
   // quem precisa alcançar o editor. A ação principal do provedor vira um botão
   // do produto na linha nativa, com o nome da pessoa no rótulo acessível.
@@ -3682,6 +3694,16 @@ function linhaDoRoster(pessoa, temAudio) {
   }
   return item;
 }
+
+// PONTE-NO-SERVIDOR-INICIO
+/** A marca de quem entrou pela ponte de um amigo, na linha da pessoa. */
+function marcaDaPonte(ponte) {
+  const marca = document.createElement("span");
+  marca.className = "pessoa-pela-ponte";
+  marca.textContent = FRASES_DA_PONTE_NO_SERVIDOR.marca(ponte);
+  return marca;
+}
+// PONTE-NO-SERVIDOR-FIM
 
 /**
  * Quem o servidor escolheu para apresentar as pessoas, quando há disputa.

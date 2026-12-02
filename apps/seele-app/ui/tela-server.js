@@ -176,6 +176,11 @@ function abrirSecao(id) {
     if (atual && botao.dataset.painel === "painel-rede") {
       desenharRede().catch((falha) => console.warn("rede:", falha));
     }
+    // PONTE-NO-SERVIDOR-INICIO — a opção da ponte pode ter mudado noutra janela.
+    if (atual && botao.dataset.painel === "painel-porta" && typeof desenharEntradasPelaPonte === "function") {
+      desenharEntradasPelaPonte().catch((falha) => console.warn("ponte no servidor:", falha));
+    }
+    // PONTE-NO-SERVIDOR-FIM
     // CONTA-APP-INICIO — a conta pode ter mudado noutro aparelho desde a última vez.
     if (atual && botao.dataset.painel === "painel-conta" && typeof desenharConta === "function") {
       desenharConta().catch((falha) => console.warn("conta:", falha));

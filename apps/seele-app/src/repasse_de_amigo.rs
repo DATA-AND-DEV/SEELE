@@ -335,6 +335,29 @@ pub(crate) fn fonte_da_ligacao(
     seele_ffi::fonte_da_ponte(config, ponto, amigos, meu_nome, aceite_de).ok()
 }
 
+/// **Por onde a ponte entra numa conexão**, e quem a aceita (desenho de
+/// alcance, decisão 6; ADR 0074).
+///
+/// - `None`: a própria sala desta máquina, que não precisa de ponte;
+/// - `Some(Some(código))`: a ligação pessoal (`@CÓDIGO`), com o aceite pedido a
+///   quem recebe;
+/// - `Some(None)`: a entrada num servidor, **sem aceite a cada entrada**: quem
+///   hospeda decidiu de antemão pela opção «aceitar entradas por ponte de
+///   amigos», e a entrada declara a ponte ao servidor (protocolo 14).
+pub(crate) fn ponte_na_entrada(
+    server: &str,
+    e_a_propria_sala: bool,
+) -> Option<Option<seele_ffi::Codigo>> {
+    if e_a_propria_sala {
+        return None;
+    }
+    let pessoal = server
+        .trim()
+        .strip_prefix('@')
+        .and_then(|codigo| seele_ffi::Codigo::ler(codigo).ok());
+    Some(pessoal)
+}
+
 /// Junta a ponte aos relays da Cloudflare de uma ligação: a Cloudflare
 /// primeiro, a ponte só sem ela (desenho de alcance, decisão 1).
 pub(crate) fn com_a_ponte(
@@ -406,6 +429,24 @@ mod testes {
     #![allow(clippy::unwrap_used, reason = "num teste, o pânico é o relatório")]
 
     use super::*;
+
+    /// A ponte entra também na entrada num servidor, sem aceite; na ligação
+    /// pessoal, com o aceite de quem recebe; na própria sala, não entra.
+    #[test]
+    fn a_ponte_entra_no_servidor_sem_aceite_e_na_ligacao_com() {
+        let codigo = seele_ffi::Codigo::da_chave(&[7; 32]);
+        assert_eq!(
+            ponte_na_entrada(&format!("@{codigo}"), false),
+            Some(Some(codigo)),
+            "ligação pessoal: aceite de quem recebe"
+        );
+        assert_eq!(
+            ponte_na_entrada("casa.example:8383", false),
+            Some(None),
+            "servidor: a ponte entra, e quem aceita é a opção de quem hospeda"
+        );
+        assert_eq!(ponte_na_entrada(&format!("@{codigo}"), true), None);
+    }
 
     #[test]
     fn so_ipv6_direto_e_ip_proprio_servem_de_ponte() {
