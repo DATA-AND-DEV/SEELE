@@ -4593,10 +4593,16 @@ fn dependencias_declaradas(manifesto: &str) -> std::collections::BTreeSet<String
     let mut na_secao = false;
     for linha in manifesto.lines().map(str::trim) {
         if linha.starts_with('[') {
-            na_secao = linha == "[dependencies]";
+            // As de um alvo (`[target.'cfg(...)'.dependencies]`) também vão
+            // ao lock: o `getrandom` da cifra de mídia só fora do wasm, por exemplo.
+            na_secao = linha == "[dependencies]"
+                || (linha.starts_with("[target.") && linha.ends_with(".dependencies]"));
             continue;
         }
-        if !na_secao || linha.starts_with('#') {
+        // Uma opcional (`optional = true`) só vai ao lock do fuzz se um alvo dele
+        // ligar a feature: o `cargo metadata` tira as que ninguém liga (as do SFU
+        // de teste do `seele-enlace`, por exemplo).
+        if !na_secao || linha.starts_with('#') || linha.contains("optional = true") {
             continue;
         }
         let nome: String = linha
