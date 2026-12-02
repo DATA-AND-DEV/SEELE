@@ -551,3 +551,148 @@ async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() ->
     b.sair().await;
     Ok(())
 }
+
+/// Espera o SFU ter `quantas` sessões publicando, e devolve-as na ordem.
+async fn sessoes_publicando(sfu: &SfuDeTeste, quantas: usize) -> Vec<String> {
+    let limite = Instant::now() + PRAZO;
+    loop {
+        let sessoes = sfu.sessoes_que_publicam();
+        if sessoes.len() >= quantas {
+            return sessoes;
+        }
+        assert!(
+            Instant::now() < limite,
+            "só {} sessões publicando",
+            sessoes.len()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Lê os avisos por `por` e diz se algum foi `PelaNuvem(false)`.
+async fn saiu_da_nuvem(enlace: &mut Enlace, por: Duration) -> bool {
+    let mut saiu = false;
+    let _ = ate(enlace, por, |aviso| {
+        saiu |= matches!(aviso, Aviso::PelaNuvem(false));
+        false
+    })
+    .await;
+    saiu
+}
+
+/// A maior lacuna entre chegadas depois de `desde`.
+fn maior_lacuna(chegou: &[(Instant, u16)], desde: Instant) -> Duration {
+    chegou
+        .windows(2)
+        .filter(|par| par[1].0 >= desde)
+        .map(|par| par[1].0.duration_since(par[0].0))
+        .max()
+        .unwrap_or_default()
+}
+
+/// **Um membro só perde a nuvem** (decisão do coordenador, 02/12/2026): o
+/// caminho de B até a Cloudflare cai, com a API e os outros de pé. B nota pelo
+/// silêncio, manda `NuvemCaiu` e volta ao caminho de hoje; o servidor o passa
+/// para a ponte de quem hospeda. B continua ouvindo e sendo ouvido, e A e C
+/// seguem pela nuvem.
+///
+/// Três pessoas, e não duas: com duas, a outra também ficaria sem nenhuma voz
+/// assinada trazendo pacote, e cairia junto (com razão).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn um_membro_perde_a_nuvem_e_segue_pela_ponte_enquanto_os_outros_ficam() -> Result<()> {
+    let _vaga = vaga::minha();
+    let sfu = SfuDeTeste::subir().await;
+    let pasta = tempfile::tempdir()?;
+    let (endereco, _daemon) = servidor(&sfu, pasta.path()).await?;
+
+    // Um de cada vez, para a ordem das sessões no SFU ser a das pessoas.
+    let mut a = pessoa(endereco, DONO).await;
+    ate_a_nuvem(&mut a, true).await;
+    sessoes_publicando(&sfu, 1).await;
+    let mut b = pessoa(endereco, 72).await;
+    ate_a_nuvem(&mut b, true).await;
+    sessoes_publicando(&sfu, 2).await;
+    let mut c = pessoa(endereco, 73).await;
+    ate_a_nuvem(&mut c, true).await;
+    let sessoes = sessoes_publicando(&sfu, 3).await;
+    let sessao_de_b = sessoes[1].clone();
+
+    let (ssrc_a, ssrc_b) = (a.sessao().ssrc.get(), b.sessao().ssrc.get());
+    let (ouve_a, _o1) = ouvir(a.media());
+    let (ouve_b, _o2) = ouvir(b.media());
+    let (ouve_c, _o3) = ouvir(c.media());
+    // A e B falam o tempo todo (8 s); C fica calado (a voz calada dele é o
+    // que mantém A sem cair junto).
+    let fala_a = falar(a.media(), ssrc_a, 1, 400);
+    let fala_b = falar(b.media(), ssrc_b, 1, 400);
+    let (_, _, _) = tokio::join!(
+        escoar(&mut a, Duration::from_millis(1500)),
+        escoar(&mut b, Duration::from_millis(1500)),
+        escoar(&mut c, Duration::from_millis(1500)),
+    );
+    assert!(de(&ouve_b, ssrc_a).len() > 10, "B não ouvia A pela nuvem");
+    assert!(de(&ouve_c, ssrc_b).len() > 10, "C não ouvia B pela nuvem");
+
+    let queda = Instant::now();
+    sfu.derrubar_sessao(&sessao_de_b);
+    // B sai da nuvem; A e C, não.
+    let sai_b = tokio::spawn(async move {
+        ate_a_nuvem(&mut b, false).await;
+        (b, Instant::now())
+    });
+    let (a_saiu, c_saiu) = tokio::join!(
+        saiu_da_nuvem(&mut a, Duration::from_secs(4)),
+        saiu_da_nuvem(&mut c, Duration::from_secs(4)),
+    );
+    let (mut b, soube_b) = sai_b.await.unwrap();
+    escoar(&mut b, Duration::from_millis(10)).await;
+    fala_a.abort();
+    fala_b.abort();
+
+    let lacuna_b_ouve_a = maior_lacuna(&de(&ouve_b, ssrc_a), queda);
+    let lacuna_a_ouve_b = maior_lacuna(&de(&ouve_a, ssrc_b), queda);
+    let lacuna_c_ouve_b = maior_lacuna(&de(&ouve_c, ssrc_b), queda);
+    let firme = soube_b + Duration::from_secs(1);
+    let depois =
+        |ouvido: &Ouvido, ssrc| de(ouvido, ssrc).iter().filter(|(t, _)| *t >= firme).count();
+    println!(
+        "B soube em {:?}; lacunas: B ouvindo A {lacuna_b_ouve_a:?}, A ouvindo B {lacuna_a_ouve_b:?}, \
+         C ouvindo B {lacuna_c_ouve_b:?}; depois: B ouviu {} de A, A ouviu {} de B, C ouviu {} de B",
+        soube_b.duration_since(queda),
+        depois(&ouve_b, ssrc_a),
+        depois(&ouve_a, ssrc_b),
+        depois(&ouve_c, ssrc_b),
+    );
+    assert!(!a_saiu && !c_saiu, "A ou C saiu da nuvem junto com B");
+    assert!(
+        soube_b.duration_since(queda) <= Duration::from_secs(2),
+        "B levou {:?} para notar a queda",
+        soube_b.duration_since(queda)
+    );
+    assert!(
+        depois(&ouve_b, ssrc_a) > 50,
+        "B deixou de ouvir A depois de cair para a ponte"
+    );
+    assert!(
+        depois(&ouve_a, ssrc_b) > 50,
+        "A deixou de ouvir B depois de B cair para a ponte"
+    );
+    assert!(
+        depois(&ouve_c, ssrc_b) > 50,
+        "C deixou de ouvir B depois de B cair para a ponte"
+    );
+    for (quem, lacuna) in [
+        ("B ouvindo A", lacuna_b_ouve_a),
+        ("A ouvindo B", lacuna_a_ouve_b),
+        ("C ouvindo B", lacuna_c_ouve_b),
+    ] {
+        assert!(
+            lacuna <= Duration::from_secs(1),
+            "{quem}: a voz ficou {lacuna:?} sem chegar"
+        );
+    }
+    a.sair().await;
+    b.sair().await;
+    c.sair().await;
+    Ok(())
+}

@@ -369,6 +369,31 @@ impl SfuDeTeste {
         }
     }
 
+    /// As sessões que publicam alguma faixa, na ordem em que foram abertas
+    /// (as da sonda do servidor, que só assinam, ficam fora). Para um teste
+    /// achar a sessão de um membro: quem abriu primeiro vem primeiro.
+    #[must_use]
+    pub fn sessoes_que_publicam(&self) -> Vec<String> {
+        let estado = self.comum.estado();
+        let mut sessoes: Vec<(&String, &Sessao)> = estado
+            .sessoes
+            .iter()
+            .filter(|(_, s)| !s.locais.is_empty())
+            .collect();
+        sessoes.sort_by_key(|(_, s)| s.ordem);
+        sessoes.into_iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// **Uma sessão só some** (o caminho de um membro até a Cloudflare caiu):
+    /// o SFU para de repassar de e para ela, e não responde mais ao STUN
+    /// dela; a API e as outras sessões continuam de pé. Não tem volta.
+    pub fn derrubar_sessao(&self, sessao: &str) {
+        if let Some(s) = self.comum.estado().sessoes.get_mut(sessao) {
+            s.derrubada = true;
+        }
+        self.comum.acordar.notify_one();
+    }
+
     /// A Cloudflare some: a API passa a responder 503 a tudo e o socket de
     /// mídia para de vez (não repassa, não responde STUN, não manda nada).
     /// Não tem volta.
@@ -394,6 +419,8 @@ fn hex_sorteado(bytes: usize) -> String {
 #[derive(Default)]
 struct Estado {
     sessoes: HashMap<String, Sessao>,
+    /// Quantas sessões já foram abertas: a ordem de cada uma.
+    abertas: u64,
 }
 
 /// Uma faixa que esta sessão publica (recebe de quem está do outro lado).
@@ -428,6 +455,11 @@ struct Sessao {
     pendente: Option<SdpPendingOffer>,
     locais: Vec<FaixaLocal>,
     remotas: Vec<FaixaRemota>,
+    /// A ordem em que a sessão foi aberta (0 a primeira).
+    ordem: u64,
+    /// Derrubada sozinha ([`SfuDeTeste::derrubar_sessao`]): nada entra nem
+    /// sai dela, e a API continua de pé.
+    derrubada: bool,
 }
 
 impl Sessao {
@@ -447,6 +479,8 @@ impl Sessao {
             pendente: None,
             locais: Vec::new(),
             remotas: Vec::new(),
+            ordem: 0,
+            derrubada: false,
         })
     }
 
@@ -939,7 +973,11 @@ fn nova_sessao(comum: &Comum, pedido: PedidoDeSessao) -> Result<RespostaDeSessao
         None => None,
     };
     let id = hex_sorteado(16);
-    comum.estado().sessoes.insert(id.clone(), sessao);
+    let mut estado = comum.estado();
+    sessao.ordem = estado.abertas;
+    estado.abertas += 1;
+    estado.sessoes.insert(id.clone(), sessao);
+    drop(estado);
     Ok(RespostaDeSessao {
         session_id: id,
         session_description: resposta,
@@ -1394,6 +1432,10 @@ async fn repassar(socket: UdpSocket, comum: Arc<Comum>) {
                 let entrada = Input::Receive(Instant::now(), conteudo);
                 let mut estado = comum.estado();
                 if let Some(sessao) = estado.sessoes.values_mut().find(|s| s.rtc.accepts(&entrada)) {
+                    // Derrubada, o datagrama some: nem o STUN volta.
+                    if sessao.derrubada {
+                        continue;
+                    }
                     if let Err(erro) = sessao.rtc.handle_input(entrada) {
                         tracing::debug!(%erro, "uma sessão do SFU de teste recusou um datagrama");
                     }
@@ -1428,10 +1470,15 @@ impl Estado {
             let mut repasses = Vec::new();
             let mut pedidos = Vec::new();
             for (id, sessao) in &mut self.sessoes {
+                let antes = envios.len();
                 if let Some(quando) =
                     sessao.drenar(id, comum, &mut envios, &mut repasses, &mut pedidos)
                 {
                     proximo = Some(proximo.map_or(quando, |p| p.min(quando)));
+                }
+                // Derrubada, nada sai para ela.
+                if sessao.derrubada {
+                    envios.truncate(antes);
                 }
             }
             if repasses.is_empty() && pedidos.is_empty() {
