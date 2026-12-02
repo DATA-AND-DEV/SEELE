@@ -152,3 +152,35 @@ Meça também o caminho de hoje com as mesmas correções, só como referência.
 **Critério:** a tela pela Cloudflare, com a melhor combinação, trava **no máximo** o mesmo que o caminho de hoje **como ele é** (contagem e duração somada), sem passar dos limites de atraso (100 ms na tela, 50 ms na voz) e sem a banda média passar de 20% acima da de hoje. A medida diz qual combinação passou e qual a N6 deve implementar, ou que nenhuma passou.
 
 **Credencial:** a mesma de antes, lida só de `~/.seele-prova-nuvem.env` no comando, com a saída filtrada.
+
+---
+
+## Onda 2 — o que a prova mudou (02/12/2026)
+
+A prova está em `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md` (rodadas 1 e 2; leia «Achados da Cloudflare», «Para a N3» e «Para a N6»). Veredito: **passa com controle + ritmo** (a 3% de perda, 2,0 travadas e 2,1 s por 100 s, contra 2,3 e 6,7 s de hoje; tela +65 ms, voz +20 ms; banda igual). A margem é pequena e ruidosa: a onda 3 repete a medida com o produto.
+
+**Regras novas para todas as partes da onda 2:**
+- Cada cópia usa a **própria** pasta `target/` (não aponte `CARGO_TARGET_DIR` para a da integração: ela inchou para 144 GB e deixou binários com caminho de cópia errado). Antes do `herdr-finish`, apague a sua `target/`.
+- A ordem da Cloudflare: **assinar só depois que quem publica ligou e mandou pacotes**; `not_found_track_error`/`empty_track_error` vêm com HTTP 200 dentro de `tracks[]`; uma assinatura recusada deixa a sessão presa (tentar de novo pede sessão nova); `tracks/new` de assinatura pode passar de 5 s; `tracks/close` responde 425 antes de a conexão de quem assiste ligar.
+
+### N8 — A Cloudflare como ela é: o SFU de teste fiel e o cliente da API · ramo `feat/nv-cloudflare-fiel`
+
+**Dono de:** `crates/seele-enlace/src/teste/sfu.rs` e `crates/seele-nuvem/src/api.rs`.
+- O `SfuDeTeste` passa a reproduzir os achados: candidatos no formato da Cloudflare (`typ host ufrag <u> generation 0`), só IPv4, os dois erros dentro de `tracks[]` com 200, a sessão presa depois de assinatura recusada, a demora de assinatura configurável, o 425 do `tracks/close`, e o filtro de PLI (repassar só uma fração, configurável: a rodada 1 mediu 24%). Cada achado com um teste.
+- O `ClienteDoSfu` trata cada um: os erros por faixa viram `ErroDoSfu` nomeado; `assinar` com prazo de 15 s; uma função `assinar_quando_houver(...)` que tenta de novo, **em sessão nova**, enquanto a faixa ainda não existe ou está vazia, com prazo total; `fechar` repete no 425.
+- **Rode primeiro e avise cedo**: N5 e N6 mesclam o seu ramo assim que o `SfuDeTeste` fiel existir.
+
+### Acréscimos à N6 (o app) — da «Para a N6» da medida
+
+- A conexão com a Cloudflare mora em **`seele_enlace::nuvem`** (novo, `crates/seele-enlace/src/nuvem.rs`), para o servidor (N5) usar também: `str0m` com a API de SDP; **normaliza os candidatos que vêm da Cloudflare** antes de entregar ao `str0m` (o 0.24.1 ignora a linha inteira; função pura com teste, a forma está no exemplo da prova); **só IPv4** no lado local; e um **teto de ritmo de saída do vídeo abaixo de 13 Mbit/s** enquanto uma chave sai (o ritmo do `str0m` é 1,1 × a estimativa e num enlace rápido voltaria à rajada que a janela de NACK de quem recebe não cobre).
+- **O pedido de chave vai pelo controle** (`KeyFrameRequested` via quem hospeda), e não pelo PLI, que a Cloudflare filtra. **Sem chave periódica.** O teto de RTX fica como está.
+- Teste a mais: com o `SfuDeTeste` fiel filtrando o PLI e 3% de perda, a tela de quem assiste se recupera pelo pedido via controle.
+
+### Acréscimo à N5 (o servidor)
+
+- Quem hospeda assina pela `seele_enlace::nuvem` da N6 (para os membros antigos). Faça essa parte por último, depois de mesclar a N6; até lá, o resto do servidor não depende dela.
+- O `KeyFrameRequested` de um membro 15 pela nuvem chega a quem transmite pelo caminho de hoje (o servidor já faz isso; confirme e teste com o PLI filtrado).
+
+### Onda 3 — acréscimo
+
+Repetir a medida da rodada 2 **com o produto** (o ritmo real do `str0m` com a estimativa, a página sob perda, perda em rajadas) na Cloudflare real, antes de chamar a entrega de pronta.
