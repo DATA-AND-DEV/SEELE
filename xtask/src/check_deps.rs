@@ -101,6 +101,9 @@ const RULES: &[(&str, &[&str])] = &[
             "seele-audio",
             "seele-video",
             "seele-enlace",
+            // A conta (C3): o cliente HTTP do serviço de contas mora no núcleo,
+            // e a cripto pura dele é o `seele-conta`.
+            "seele-conta",
         ],
     ),
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo
@@ -238,6 +241,8 @@ const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[
     // O serviço de contas prova, num teste, que bate byte a byte com a cripto
     // do cliente que fala com ele (o contrato da API). O binário não a conhece.
     ("seele-contas", &["seele-conta"]),
+    // O cliente da conta (C3) fala com o serviço de verdade nos testes dele.
+    ("seele-core", &["seele-contas"]),
     // O cliente TURN do enlace prova, num teste, que fala o mesmo TURN que o
     // repasse que a ponte de um amigo embute. O produto do enlace não o conhece.
     ("seele-enlace", &["seele-repasse"]),
