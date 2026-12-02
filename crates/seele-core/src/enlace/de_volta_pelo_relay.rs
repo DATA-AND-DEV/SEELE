@@ -70,6 +70,7 @@ pub(super) async fn voltar_pelo_relay(
     chamada: &crate::encontro::Chamada,
     atendida: &crate::encontro::Atendida,
     fonte: &FonteDeRelays,
+    relay_da_sessao: &RelayDividido,
 ) -> Option<Result<(crate::transporte::Conexao, UsoDoRelay), ConnectError>> {
     let ips = ips_do_anfitriao(atendida);
     let relays = fonte
@@ -118,6 +119,7 @@ pub(super) async fn voltar_pelo_relay(
     };
     let uso = alocacao.uso();
     // Com o relay de quem hospeda, se o `AQUI` o trouxe (onda 3, parte H).
+    super::relay_no_caminho::anotar_os_do_anfitriao(relay_da_sessao, &pelo_relay.relays);
     let alvos = pelo_relay.alvos();
     let discada = crate::client::discar(
         ponta.ponta(),
@@ -148,6 +150,7 @@ pub(super) async fn voltar_pelo_relay(
 pub(super) async fn voltar_pelo_relay_de_quem_hospeda(
     ponta: &crate::transporte::PontaDaSessao,
     chamada: &crate::encontro::Chamada,
+    relay_da_sessao: &RelayDividido,
 ) -> Option<Result<crate::transporte::Conexao, ConnectError>> {
     let atendida = chamada
         .chamar_de_novo(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
@@ -158,6 +161,7 @@ pub(super) async fn voltar_pelo_relay_de_quem_hospeda(
         return None;
     }
     tracing::info!("a volta: discando pelo relay de quem hospeda");
+    super::relay_no_caminho::anotar_os_do_anfitriao(relay_da_sessao, &atendida.relays);
     Some(
         crate::client::discar(
             ponta.ponta(),

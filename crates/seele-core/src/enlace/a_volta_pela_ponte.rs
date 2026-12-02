@@ -257,6 +257,13 @@ async fn so_abre_pela_ponte_da_maria_e_com_o_aceite_de_quem_recebe() {
             nome: "Maria".to_owned()
         })
     );
+    assert_eq!(
+        enlace.relay_no_caminho(),
+        Some(RelayNoCaminho::PonteDeAmigo {
+            nome: "Maria".to_owned()
+        }),
+        "a tela diz «pela ponte de Maria»"
+    );
     assert!(
         cenario.maria.usado_no_mes().is_some_and(|bytes| bytes > 0),
         "o repasse da Maria passou a conversa"

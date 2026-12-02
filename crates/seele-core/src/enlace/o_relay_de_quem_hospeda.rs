@@ -205,6 +205,11 @@ async fn quem_liga_sem_relay_entra_pelo_relay_do_anfitriao_com_o_direto_bloquead
         enlace.uso_dos_relays().is_empty(),
         "nada soma no teto de quem liga"
     );
+    assert_eq!(
+        enlace.relay_no_caminho(),
+        Some(RelayNoCaminho::DeQuemHospeda),
+        "a tela diz «pelo relay de quem hospeda»"
+    );
     assert!(turn.contas.repassados.load(Ordering::Relaxed) > 0);
 }
 
@@ -230,6 +235,11 @@ async fn com_o_direto_aberto_ninguem_aloca() {
     assert_eq!(contas.alocacoes.load(Ordering::SeqCst), 0);
     assert_eq!(turn.contas.allocates.load(Ordering::Relaxed), 0);
     assert_eq!(enlace.par_escolhido().expect("par").relay, None);
+    assert_eq!(
+        enlace.relay_no_caminho(),
+        None,
+        "direto: a tela não diz nada"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -283,6 +293,7 @@ async fn a_ligacao_que_entrou_pelo_relay_do_anfitriao_cai_e_volta_por_ele() {
         .expect("a entrada pelo relay do anfitrião não abriu");
     assert_eq!(contas.alocacoes.load(Ordering::SeqCst), 1);
     let chamas_na_entrada = contas.chamas.load(Ordering::SeqCst);
+    let par_da_entrada = enlace.par_escolhido().expect("par").endereco;
 
     // **A rede cai no meio**: o relay do anfitrião some.
     drop(primeiro);
@@ -303,4 +314,24 @@ async fn a_ligacao_que_entrou_pelo_relay_do_anfitriao_cai_e_volta_por_ele() {
     assert_eq!(enlace.estado(), Link::Online);
     assert!(segundo.contas.repassados.load(Ordering::Relaxed) > 0);
     assert!(enlace.uso_dos_relays().is_empty());
+    // O relay da volta é outro endereço (o segundo TURN): a tela continua
+    // sabendo que o caminho anda pelo relay de quem hospeda. O par é relido a
+    // cada `Pong`.
+    let mut releu = false;
+    for _ in 0..40 {
+        releu = enlace
+            .par_escolhido()
+            .is_some_and(|par| par.endereco != par_da_entrada);
+        if releu {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    assert!(releu, "o par da volta (no segundo relay) não foi relido");
+    let no_caminho = enlace.relay_no_caminho();
+    assert_eq!(
+        no_caminho,
+        Some(RelayNoCaminho::DeQuemHospeda),
+        "depois da volta pelo relay de outro endereço, a tela ainda diz por onde anda"
+    );
 }

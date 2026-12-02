@@ -5402,6 +5402,7 @@ impl Motor {
             &self.pins,
             fonte.as_ref(),
             entrou_pelo_relay,
+            &self.relay_da_sessao,
         )
         .await;
         let agora = self.inicio.elapsed();
@@ -8656,7 +8657,8 @@ fn contar(olhos: Option<&mpsc::UnboundedSender<Andamento>>, andamento: Andamento
 /// `entrou_pelo_relay` diz que o caminho que caiu andava por um relay: a
 /// sessão entrou pelo ponto, e o degrau 4 vale qualquer que seja o escopo do
 /// endereço que o ponto deu. Devolve, com o cliente, o uso do relay por onde a
-/// volta entrou, se entrou por um.
+/// volta entrou, se entrou por um. Os endereços no relay de quem hospeda que
+/// a volta recebe vão para `relay_da_sessao` ([`relay_no_caminho`]).
 ///
 /// # Errors
 ///
@@ -8668,6 +8670,7 @@ async fn voltar(
     pins: &Arc<dyn PinStore>,
     relays: Option<&FonteDeRelays>,
     entrou_pelo_relay: bool,
+    relay_da_sessao: &de_volta_pelo_relay::RelayDividido,
 ) -> Result<(Client, Option<UsoDoRelay>), ConnectError> {
     let ponta = crate::transporte::abrir_ponta(None)?;
     let direto = crate::client::discar(
@@ -8682,7 +8685,7 @@ async fn voltar(
         Ok(conexao) => (conexao, None),
         // Só o silêncio pede o degrau 4: uma recusa é de quem respondeu.
         Err(ConnectError::SemResposta) if pelo_ponto => {
-            voltar_pelo_ponto(&ponta, destino, bilhete, relays).await?
+            voltar_pelo_ponto(&ponta, destino, bilhete, relays, relay_da_sessao).await?
         }
         Err(erro) => return Err(erro),
     };
@@ -8717,6 +8720,7 @@ async fn voltar_pelo_ponto(
     destino: &Destino,
     bilhete: Option<&seele_proto::uri::Bilhete>,
     relays: Option<&FonteDeRelays>,
+    relay_da_sessao: &de_volta_pelo_relay::RelayDividido,
 ) -> Result<(crate::transporte::Conexao, Option<UsoDoRelay>), ConnectError> {
     let chamada = match bilhete {
         Some(bilhete) => crate::encontro::Chamada::preparar(bilhete, destino.marcas()).await,
@@ -8757,6 +8761,7 @@ async fn voltar_pelo_ponto(
         )
         .await
     {
+        relay_no_caminho::anotar_os_do_anfitriao(relay_da_sessao, &pelo_ipv6.relays);
         let segunda = crate::client::discar(
             ponta.ponta(),
             alvos_da_segunda_volta(destino.servidor, &pelo_ipv6),
@@ -8779,8 +8784,14 @@ async fn voltar_pelo_ponto(
     }
     // **A volta pelo relay**: o último degrau, só agora, e só com fonte.
     if let Some(fonte) = relays {
-        if let Some(resultado) =
-            de_volta_pelo_relay::voltar_pelo_relay(ponta, &chamada, &atendida, fonte).await
+        if let Some(resultado) = de_volta_pelo_relay::voltar_pelo_relay(
+            ponta,
+            &chamada,
+            &atendida,
+            fonte,
+            relay_da_sessao,
+        )
+        .await
         {
             return resultado.map(|(conexao, uso)| (conexao, Some(uso)));
         }
@@ -8789,7 +8800,8 @@ async fn voltar_pelo_ponto(
     // volta, também sem relay próprio.
     if !ja_chamou_de_novo {
         if let Some(resultado) =
-            de_volta_pelo_relay::voltar_pelo_relay_de_quem_hospeda(ponta, &chamada).await
+            de_volta_pelo_relay::voltar_pelo_relay_de_quem_hospeda(ponta, &chamada, relay_da_sessao)
+                .await
         {
             return resultado.map(|conexao| (conexao, None));
         }
@@ -9119,6 +9131,9 @@ pub use pelo_relay::{DestinoDoRelay, FonteDeRelays};
 
 mod de_volta_pelo_relay;
 pub use seele_enlace::{OrigemDoRelay, Relay, UsoDoRelay};
+
+mod relay_no_caminho;
+pub use relay_no_caminho::RelayNoCaminho;
 
 #[cfg(test)]
 mod tests;

@@ -198,6 +198,11 @@ async fn o_anfitriao_atende_e_o_nat_nao_deixa_e_a_volta_pelo_relay_entra() {
         enlace.relay_do_caminho(),
         Some(OrigemDoRelay::SuaCloudflare)
     );
+    assert_eq!(
+        enlace.relay_no_caminho(),
+        Some(RelayNoCaminho::SuaCloudflare),
+        "a tela diz «pelo seu relay»"
+    );
     let usos = enlace.uso_dos_relays();
     assert_eq!(usos.len(), 1);
     assert_eq!(usos[0].origem(), &OrigemDoRelay::SuaCloudflare);
