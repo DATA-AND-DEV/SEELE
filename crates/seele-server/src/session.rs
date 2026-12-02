@@ -5048,6 +5048,19 @@ async fn run_session(
                         }
                     }
 
+                    // A nuvem (protocolo 15, desenho «tela pela nuvem»): os
+                    // tipos chegaram antes de quem os usa. Este servidor ainda
+                    // não distribui pela nuvem e nunca manda `NuvemLigada`,
+                    // então um membro 15 não passa do `NuvemPossivel`; o resto
+                    // é ignorado sem derrubar a sessão, como uma pergunta a
+                    // quem não tem o que responder. A onda 2 (N5) troca isto
+                    // pela condução da sessão na Cloudflare.
+                    ClientMessage::NuvemPossivel
+                    | ClientMessage::NuvemAbrir { .. }
+                    | ClientMessage::NuvemPublicar { .. }
+                    | ClientMessage::NuvemResposta { .. }
+                    | ClientMessage::NuvemRecebido { .. } => {}
+
                     // The handshake is over. Repeating it is a protocol
                     // violation, not a re-authentication.
                     //

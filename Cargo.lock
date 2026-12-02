@@ -5901,6 +5901,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "curve25519-dalek",
+ "getrandom 0.4.3",
  "postcard",
  "proptest",
  "serde",
