@@ -825,8 +825,10 @@ impl Ligacao {
                     let passo = aperto.caiu();
                     return self.do_aperto(aperto, passo);
                 }
-                self.etapa = Etapa::Aperto(aperto);
-                Vec::new()
+                // O próximo quadro, se há um (a prova depois da declaração da
+                // ponte, que a página não usa nesta entrega), ou esperar.
+                let passo = aperto.enviado();
+                self.do_aperto(aperto, passo)
             }
             DoAperto::Tocando { prazo_s } => {
                 self.etapa = Etapa::Aperto(aperto);

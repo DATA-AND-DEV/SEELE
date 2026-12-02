@@ -209,7 +209,21 @@ use thiserror::Error;
 /// ([`crate::vocabulario::desde`]); um cliente 13 diante de um servidor 12 não
 /// escreve os três verbos ([`crate::vocabulario::desde_do_cliente`]), e a
 /// casca recebe um erro com nome em vez de silêncio.
-pub const PROTOCOL_VERSION: u8 = 13;
+///
+/// **14 desde 02/12/2026: a entrada num servidor pela ponte de um amigo**
+/// (onda 4 do alcance, parte A; ADR 0074).
+///
+/// A 13 **está publicada** (v1.2.0), então nada pôde pegar carona nela.
+/// Entram, no fim das listas, a declaração de quem entra
+/// (`ClientMessage::EntroPelaPonte`, que sai entre o desafio e a prova), a
+/// marca da lista de pessoas (`ServerMessage::PelaPonte`) e a recusa de quem
+/// hospeda com a opção desligada (`DisconnectReason::PonteRecusada`).
+///
+/// **Um par 13 continua entrando** e não vê nada disto: o cliente só declara
+/// quando o `Challenge` veio carimbado com 14 ou mais, e o servidor só manda a
+/// marca e a recusa a quem negociou o 14 ([`crate::vocabulario::desde`]). Um
+/// servidor 13 recebe a entrada pela ponte como qualquer outra, como antes.
+pub const PROTOCOL_VERSION: u8 = 14;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -506,7 +520,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 14);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -607,7 +621,7 @@ mod tests {
         assert_eq!(
             negociar(Faixa {
                 minima: 10,
-                maxima: 13
+                maxima: PROTOCOL_VERSION + 2
             }),
             Ok(PROTOCOL_VERSION),
             "uma 2.3 que encontra esta build desce até ela"
@@ -658,7 +672,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 14);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

@@ -906,6 +906,20 @@ pub const MIGRATIONS: &[Migration] = &[
             ) STRICT;
         "#,
     },
+    // A opção de quem hospeda «aceitar entradas por ponte de amigos» (ADR
+    // 0074, onda 4 do alcance). Uma linha na `configuracao` da 2, e não uma
+    // coluna: é um interruptor do servidor, como a portaria.
+    Migration {
+        version: 23,
+        description: "aceitar entradas pela ponte de amigos, ligada por padrão",
+        sql: r#"
+            -- **Ligada em todo banco**, novo ou antigo: é o padrão decidido
+            -- (opção ii do desenho de alcance), e quem hospeda a desliga nas
+            -- configurações. `OR IGNORE`: quem já decidiu não é desfeito.
+            INSERT OR IGNORE INTO configuracao (chave, valor)
+                VALUES ('entradas_pela_ponte', 'aceitas');
+        "#,
+    },
 ];
 
 #[cfg(test)]

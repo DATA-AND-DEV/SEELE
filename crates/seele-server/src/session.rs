@@ -304,6 +304,10 @@ pub struct Session {
     /// ícones —, e uma troca de MOD que caísse nessa fresta não acordaria
     /// ninguém.
     pub aviso_de_mods: tokio::sync::watch::Receiver<u64>,
+    /// **Por qual ponte esta conexão entrou** (protocolo 14, ADR 0074): o nome
+    /// do amigo que quem entrou declarou. `None` é qualquer outro caminho. A
+    /// lista de pessoas de todo mundo a marca.
+    pub pela_ponte: Option<String>,
 }
 
 /// Runs the handshake, then the session, then cleans up.
@@ -872,6 +876,9 @@ struct Provado {
     passe: Option<crate::admissao::Passe>,
     recusa_adiada: Option<String>,
     chegada: (crate::portaria::Segredo, String),
+    /// O nome da ponte por onde esta entrada chegou, quando declarou
+    /// (protocolo 14).
+    pela_ponte: Option<String>,
 }
 
 async fn handshake(
@@ -1066,14 +1073,33 @@ async fn handshake(
         detail: format!("could not send Challenge: {error}"),
     })?;
 
-    let ClientMessage::Response { proof } =
-        frame::read::<ClientMessage>(recv)
+    // **A declaração da ponte, antes da prova** (protocolo 14, ADR 0074):
+    // quem negociou o 14 e chega pela ponte de um amigo diz o nome dele aqui.
+    // Uma vez só, e só de quem negociou o número que a conhece; a quem não
+    // negociou, o segundo quadro é a prova, como sempre foi.
+    let mut segundo = frame::read::<ClientMessage>(recv)
+        .await
+        .map_err(|error| Refusal {
+            reason: DisconnectReason::ProtocolViolation,
+            detail: format!("could not read Response: {error}"),
+        })?;
+    let mut pela_ponte = None;
+    if let ClientMessage::EntroPelaPonte { ponte } = &segundo {
+        if version < seele_proto::vocabulario::desde_do_cliente(&segundo) {
+            return Err(Refusal {
+                reason: DisconnectReason::ProtocolViolation,
+                detail: format!("the bridge declaration needs protocol 14, negotiated {version}"),
+            });
+        }
+        pela_ponte = Some(ponte.clone());
+        segundo = frame::read::<ClientMessage>(recv)
             .await
             .map_err(|error| Refusal {
                 reason: DisconnectReason::ProtocolViolation,
                 detail: format!("could not read Response: {error}"),
-            })?
-    else {
+            })?;
+    }
+    let ClientMessage::Response { proof } = segundo else {
         return Err(Refusal {
             reason: DisconnectReason::ProtocolViolation,
             detail: "second frame was not Response".into(),
@@ -1112,6 +1138,33 @@ async fn handshake(
             detail: "signature did not verify".into(),
         })?;
 
+    // **A opção de quem hospeda**, depois da prova: quem não provou a chave
+    // não fica sabendo se este servidor aceita pontes. Antes da portaria e da
+    // conta, para uma entrada recusada não deixar pedido nem conta nova.
+    if pela_ponte.is_some() {
+        let aceitas = {
+            let guard = server.persistence.lock().await;
+            crate::entradas_pela_ponte::aceitas(&guard)
+        };
+        match aceitas {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(Refusal {
+                    reason: DisconnectReason::PonteRecusada,
+                    detail: "this server does not accept entries through a friend's bridge".into(),
+                })
+            }
+            // Falha fechada, como o resto da porta: o banco que não responde
+            // não abre uma exceção que quem hospeda pode ter desligado.
+            Err(error) => {
+                return Err(Refusal {
+                    reason: DisconnectReason::PonteRecusada,
+                    detail: format!("could not read the bridge option: {error}"),
+                })
+            }
+        }
+    }
+
     Ok(Provado {
         version,
         client,
@@ -1121,6 +1174,7 @@ async fn handshake(
         passe,
         recusa_adiada,
         chegada,
+        pela_ponte,
     })
 }
 
@@ -1370,6 +1424,7 @@ async fn admitir(
         passe,
         recusa_adiada,
         chegada,
+        pela_ponte,
     } = provado;
 
     // **As APIs de MOD, antes da portaria e do convite** (a P7c do plano F1b).
@@ -1862,6 +1917,7 @@ async fn admitir(
         protocol_version: version,
         conjunto_aceito,
         aviso_de_mods,
+        pela_ponte,
     })
 }
 
@@ -2782,6 +2838,17 @@ async fn run_session(
                 ssrc: quem.ssrc,
             },)
             .await?;
+            // A marca de quem entrou pela ponte de um amigo, logo atrás da
+            // chegada dele (protocolo 14): um par 13 não a lê, e não a recebe.
+            if let Some(ponte) = presentes.ponte_de(quem.person) {
+                let marca = ServerMessage::PelaPonte {
+                    pessoa: quem.person,
+                    ponte: Some(ponte),
+                };
+                if entende_a_mensagem(&marca, session.protocol_version) {
+                    escrever!(&marca).await?;
+                }
+            }
         }
         // E esta conexão passa a existir para as próximas. Anunciada só quando
         // é chegada de verdade: uma reconexão dentro da carência é a mesma
@@ -2792,6 +2859,8 @@ async fn run_session(
             ssrc: session.ssrc,
             sessao: session.id,
         });
+        // A marca da ponte é da conexão que acabou de chegar, a vigente.
+        let marca_mudou = presentes.marcar_a_ponte(session.person, session.pela_ponte.clone());
         if chegou {
             let _ = server.events.send(Event::PersonPresent {
                 quem: crate::server::Occupant {
@@ -2800,6 +2869,15 @@ async fn run_session(
                     ssrc: session.ssrc,
                     sessao: session.id,
                 },
+            });
+        }
+        // **Atrás da chegada**, no mesmo barramento e na mesma ordem: quem está
+        // dentro desenha a pessoa e depois a marca. Também quando a mesma
+        // pessoa volta por outro caminho dentro da carência, sem chegada nova.
+        if marca_mudou {
+            let _ = server.events.send(Event::PelaPonte {
+                person: session.person,
+                ponte: session.pela_ponte.clone(),
             });
         }
 
@@ -4984,7 +5062,11 @@ async fn run_session(
                     ClientMessage::Response { .. }
                     | ClientMessage::Hello { .. }
                     | ClientMessage::AceitarMods { .. }
-                    | ClientMessage::RecusarMods => break,
+                    | ClientMessage::RecusarMods
+                    // A declaração da ponte também é do aperto de mão: dizer
+                    // depois que se entrou por outro caminho não muda a
+                    // entrada que já aconteceu.
+                    | ClientMessage::EntroPelaPonte { .. } => break,
                 }
             }
 
@@ -7207,6 +7289,14 @@ fn translate(
         }
         Event::PersonGone { person } => {
             (*person != self_person).then_some(ServerMessage::PersonGone { person: *person })
+        }
+        // Como a chegada, não volta para quem a causou: a própria pessoa sabe
+        // por onde entrou.
+        Event::PelaPonte { person, ponte } => {
+            (*person != self_person).then(|| ServerMessage::PelaPonte {
+                pessoa: *person,
+                ponte: ponte.clone(),
+            })
         }
         // Echoed back to the person it describes, unlike the two above.
         //

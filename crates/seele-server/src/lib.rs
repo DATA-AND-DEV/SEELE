@@ -36,6 +36,7 @@ pub mod autorizacao;
 pub mod campainha;
 pub mod cargos;
 pub mod copia;
+pub mod entradas_pela_ponte;
 pub mod frame;
 pub mod hospedagem;
 pub mod maquinas;

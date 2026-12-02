@@ -145,6 +145,12 @@ const MOTIVOS = {
   ModsDeOutraApi:
     "ESTE SERVIDOR RODA MODS QUE ESTA VERSÃO DO APP NÃO RODA.\n" +
     "Atualize o app para entrar.",
+  // PONTE-NO-SERVIDOR — a entrada pela ponte de um amigo, recusada por quem
+  // hospeda (protocolo 14, ADR 0074). Diz o que aconteceu e quem pode mudar:
+  // tentar de novo pela mesma ponte dá o mesmo.
+  PonteRecusada:
+    "ESTE SERVIDOR NÃO ACEITA ENTRADAS PELA PONTE DE AMIGOS.\n" +
+    "Peça ao dono que ligue «Aceitar entradas por ponte de amigos» na porta do servidor.",
 
   // ---- a volta da bateria, recusada dentro do TLS ----
   //
@@ -5249,3 +5255,27 @@ function fraseDoRelayDoCaminho(relay, servidor) {
   return molde.replace("{quem}", () => quem);
 }
 // REDE-RELAY-FIM
+
+// PONTE-NO-SERVIDOR-INICIO
+/**
+ * **A ponte de um amigo na entrada num servidor** (desenho de alcance,
+ * decisão 6; ADR 0074).
+ *
+ * Quem hospeda decide de antemão, na porta do servidor, se aceita quem chega
+ * pela ponte de um amigo — ligada por padrão, sem pergunta a cada entrada. Quem
+ * entrou assim aparece marcado na lista de pessoas (`marca`). A recusa, quando
+ * desligada, é `MOTIVOS.PonteRecusada`.
+ */
+const FRASES_DA_PONTE_NO_SERVIDOR = Object.freeze({
+  titulo: "PONTE DE AMIGOS",
+  rotulo: "Aceitar entradas por ponte de amigos",
+  explicacao:
+    "Quem não alcança este servidor direto pode entrar pelo PC de um amigo dele, que repassa a conversa " +
+    "criptografada sem ouvir nada. Ligada, essas pessoas entram sem você precisar aprovar cada uma, e aparecem " +
+    "marcadas na lista de pessoas. Desligada, quem chega pela ponte não entra.",
+  ligada: "Ligada: quem chega pela ponte de um amigo entra, marcado na lista.",
+  desligada: "Desligada: quem chega pela ponte de um amigo não entra.",
+  falhou: "Não consegui ler nem guardar a opção da ponte neste servidor. Tente de novo.",
+  marca: (ponte) => `entrou pela ponte de ${ponte}`,
+});
+// PONTE-NO-SERVIDOR-FIM

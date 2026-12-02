@@ -434,3 +434,140 @@ async fn o_repasse_da_maria_cai_e_a_volta_pede_de_novo_a_ela_sem_perguntar_de_no
         "o repasse novo da Maria passa a conversa"
     );
 }
+
+/// Um anfitrião 14 que guarda o que quem entra manda entre o desafio e a
+/// prova, e só então abre a sessão.
+async fn anfitriao_que_guarda_o_aperto() -> (
+    crate::transporte::Ponta,
+    String,
+    Arc<Trava<Vec<seele_proto::control::ClientMessage>>>,
+) {
+    use seele_proto::control::{ClientMessage, ServerMessage};
+
+    let certificado = crate::transporte::CertificadoDtls::efemero().expect("certificado");
+    let impressao = crate::client::hex(&certificado.impressao());
+    let escuta = crate::transporte::Ponta::abrir(
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        Some(crate::transporte::ConfigDoAnfitriao::novo(certificado)),
+    )
+    .await
+    .expect("anfitrião");
+    let aperto = Arc::new(Trava::new(Vec::new()));
+    let guardando = Arc::clone(&aperto);
+    let aceitando = escuta.clone();
+    tokio::spawn(async move {
+        let mut de_pe = Vec::new();
+        while let Some(conexao) = aceitando.aceitar().await {
+            let Some((mut envio, mut recebe)) = conexao.controle() else {
+                continue;
+            };
+            if crate::frame::read::<ClientMessage>(&mut recebe)
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            let desafio = ServerMessage::Challenge { nonce: vec![0; 32] };
+            if crate::frame::write(&mut envio, &desafio).await.is_err() {
+                continue;
+            }
+            loop {
+                let Ok(mensagem) = crate::frame::read::<ClientMessage>(&mut recebe).await else {
+                    break;
+                };
+                let prova = matches!(mensagem, ClientMessage::Response { .. });
+                guardando.lock().expect("trava").push(mensagem);
+                if prova {
+                    break;
+                }
+            }
+            let _ = crate::frame::write(
+                &mut envio,
+                &ServerMessage::Session {
+                    id: seele_proto::ids::SessionId(1),
+                    person: PersonId(1),
+                    ssrc: seele_proto::ids::Ssrc(1),
+                    server: "servidor de teste".into(),
+                    voice_rooms: vec![],
+                    channels: vec![],
+                    roles: vec![],
+                    permissions: vec![],
+                },
+            )
+            .await;
+            de_pe.push((conexao, envio, recebe));
+        }
+    });
+    (escuta, impressao, aperto)
+}
+
+/// **A entrada num servidor pela ponte de um amigo** (onda 4 do alcance, parte
+/// A; ADR 0074): o direto não abre e não há Cloudflare; a ponte da Maria entra
+/// **sem perguntar a ninguém** (`aceite_de: None`: quem hospeda decidiu de
+/// antemão, pela opção do servidor), e o aperto de mão declara a ponte ao
+/// servidor 14 antes da prova.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_entrada_num_servidor_pela_ponte_nao_pergunta_e_declara_a_ponte() {
+    use seele_proto::control::ClientMessage;
+
+    let (host, impressao, aperto) = anfitriao_que_guarda_o_aperto().await;
+    let nat = NatDeTeste::montar(host.local_addr()).await;
+    let (sala, maria) = sala_da_maria(vec![codigo(&QUEM_LIGA)], true).await;
+    let (bilhete, visto) = ponto(ACEITA, host.clone(), nat.clone(), sala);
+    let ponto_resolvido: SocketAddr = bilhete.ponto.parse().expect("ponto");
+    let _sem_ipv6 =
+        crate::encontro::costura_de_teste::anunciar_a_este_ponto(ponto_resolvido, Vec::new());
+    let morto = std::net::UdpSocket::bind("127.0.0.1:0").expect("morto");
+    let mut destino = destino_na_chave(
+        morto.local_addr().expect("endereço"),
+        "chave-do-servidor-pela-ponte",
+        Some(&impressao),
+    );
+    destino.o_pino_prova_o_servidor = false;
+    let desfechos = Arc::new(Trava::new(Vec::new()));
+    let anotar = Arc::clone(&desfechos);
+    let fonte = PonteDaLigacao {
+        ponto: bilhete.ponto.clone(),
+        amigos: maria_lembrada(),
+        minha: SigningKey::from_bytes(&QUEM_LIGA),
+        meu_nome: "Alexandre".to_owned(),
+        aceite_de: None,
+        ao_desfecho: Some(Arc::new(move |d| anotar.lock().expect("trava").push(d))),
+    }
+    .fonte();
+    let enlace = entrar(destino, bilhete, fonte)
+        .await
+        .expect("a entrada pela ponte não abriu");
+
+    assert_eq!(
+        visto.consultas.load(Ordering::SeqCst),
+        0,
+        "a entrada num servidor não pergunta a ninguém"
+    );
+    assert_eq!(
+        desfechos.lock().expect("trava").clone(),
+        vec![DesfechoDaPonte::Pela {
+            ponte: "Maria".to_owned()
+        }]
+    );
+    assert_eq!(
+        enlace.relay_do_caminho(),
+        Some(OrigemDoRelay::Repasse {
+            nome: "Maria".to_owned()
+        })
+    );
+    let visto_no_aperto = aperto.lock().expect("trava").clone();
+    assert_eq!(visto_no_aperto.len(), 2, "{visto_no_aperto:?}");
+    assert_eq!(
+        visto_no_aperto.first(),
+        Some(&ClientMessage::EntroPelaPonte {
+            ponte: "Maria".to_owned()
+        }),
+        "a declaração vem antes da prova"
+    );
+    assert!(matches!(
+        visto_no_aperto.get(1),
+        Some(ClientMessage::Response { .. })
+    ));
+    assert!(maria.usado_no_mes().is_some_and(|bytes| bytes > 0));
+}

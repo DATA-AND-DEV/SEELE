@@ -328,6 +328,10 @@ pub enum EndReason {
     /// app», que é o que a pessoa faz com qualquer API que falte; quem precisa
     /// dos números é o launcher, na sessão do Plano 3.
     ModsDeOutraApi,
+    /// Quem hospeda não aceita entradas pela ponte de amigos (protocolo 14,
+    /// ADR 0074): a entrada veio pela ponte de um amigo e a opção do servidor
+    /// está desligada.
+    PonteRecusada,
     /// A thread que bombeia a sessão nesta máquina entrou em pânico.
     ///
     /// Local, como [`Self::ServidorTrocouNaVolta`]: nenhum servidor disse isto e
@@ -367,6 +371,7 @@ impl From<seele_proto::control::DisconnectReason> for EndReason {
             seele_proto::control::DisconnectReason::NinguemAtendeu => Self::NinguemAtendeu,
             seele_proto::control::DisconnectReason::ChamadaRecusada => Self::ChamadaRecusada,
             seele_proto::control::DisconnectReason::ModsDeOutraApi { .. } => Self::ModsDeOutraApi,
+            seele_proto::control::DisconnectReason::PonteRecusada => Self::PonteRecusada,
         }
     }
 }
@@ -390,6 +395,9 @@ pub struct Person {
     pub sync_band: SignalBand,
     /// Whether this is the person holding the handle.
     pub is_self: bool,
+    /// **Por qual ponte esta pessoa entrou** (protocolo 14, ADR 0074): o nome
+    /// do amigo, como ela o disse ao entrar. `None` é qualquer outro caminho.
+    pub pela_ponte: Option<String>,
 }
 
 /// The average Sync Ratio of a voice room, already banded — **MÉDIA DO VOICE_ROOM**.
@@ -724,6 +732,7 @@ pub fn presentes_de(room: &Room) -> Vec<Person> {
             signal: person.signal,
             sync_band: seele_proto::signal::SignalBand::of(person.signal).into(),
             is_self: room.me == Some(person.id),
+            pela_ponte: room.pontes.get(&person.id).cloned(),
         })
         .collect()
 }
@@ -750,6 +759,7 @@ pub fn voice_rooms_of(room: &Room) -> Vec<VoiceRoom> {
                     signal: person.signal,
                     sync_band: seele_proto::signal::SignalBand::of(person.signal).into(),
                     is_self: room.me == Some(person.id),
+                    pela_ponte: room.pontes.get(&person.id).cloned(),
                 })
                 .collect(),
             // Off the core, not folded here: the terminal draws the same number

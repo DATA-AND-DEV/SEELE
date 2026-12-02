@@ -4341,3 +4341,18 @@ button.mensagem-citacao { cursor: pointer; }
   :root:not([data-casca="celular"]) #tela-sessao[data-vista="ligacao"] #vista-chamada { min-height: 0; overflow-y: auto; }
   :root:not([data-casca="celular"]) #tela-sessao[data-vista="ligacao"] #chamada-grade { flex: 0 0 auto; }
 }
+
+/* PONTE-NO-SERVIDOR-INICIO — «entrou pela ponte de Maria» (ADR 0074).
+   Discreta, embaixo do nome e na largura da linha: diz por onde a pessoa
+   chegou, e não é estado de voz. */
+#lista-roster li.pessoa .pessoa-pela-ponte {
+  grid-column: 1 / -1;
+  display: block;
+  padding: 0 0 4px 42px;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso);
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+/* PONTE-NO-SERVIDOR-FIM */

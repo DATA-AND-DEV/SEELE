@@ -1689,22 +1689,21 @@ async fn connect<R: tauri::Runtime>(
     // certificado dela. Com o código, vale ele
     // (`seele_ffi::ConnectConfig::codigo_esperado`).
     let codigo_da_sala = sala::codigo_se_for_a_sala(&session, &server, &home);
-    // **A ponte de um amigo, o último degrau** (desenho de alcance, §3): só
-    // numa ligação pessoal (`@CÓDIGO`) para outra pessoa, e só com o aceite
-    // dela. Sem amigo lembrado como ponte, nada muda.
-    let codigo_ligado = server
-        .trim()
-        .strip_prefix('@')
-        .and_then(|codigo| seele_ffi::Codigo::ler(codigo).ok())
-        .filter(|_| codigo_da_sala.is_none());
-    let ponte_da_ligacao = codigo_ligado.and_then(|codigo| {
-        repasse_de_amigo::fonte_da_ligacao(
-            &home,
-            seele_ffi::ponto_de_encontro(),
-            &nickname,
-            Some(codigo),
-        )
-    });
+    // **A ponte de um amigo, o último degrau** (desenho de alcance, §3): numa
+    // ligação pessoal (`@CÓDIGO`) para outra pessoa, com o aceite dela; e na
+    // entrada num servidor (decisão 6, ADR 0074), sem aceite a cada entrada:
+    // quem hospeda decidiu pela opção «aceitar entradas por ponte de amigos»,
+    // e a entrada declara a ponte no aperto de mão. Sem amigo lembrado como
+    // ponte, nada muda.
+    let ponte_da_ligacao = repasse_de_amigo::ponte_na_entrada(&server, codigo_da_sala.is_some())
+        .and_then(|aceite_de| {
+            repasse_de_amigo::fonte_da_ligacao(
+                &home,
+                seele_ffi::ponto_de_encontro(),
+                &nickname,
+                aceite_de,
+            )
+        });
     let config = ConnectConfig {
         server,
         alternate_servers: alternativos,
@@ -13826,6 +13825,62 @@ async fn ligar_portaria(session: State<'_, Session>, ligada: bool) -> Result<(),
         .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
 }
 
+// PONTE-NO-SERVIDOR-INICIO
+/// **«Aceitar entradas por ponte de amigos»** no servidor que esta janela
+/// hospeda (desenho de alcance, decisão 6; ADR 0074), como a tela a lê.
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+struct EstadoDasEntradasPelaPonte {
+    /// Se há um servidor no ar nesta janela; sem ele, não há opção a mostrar.
+    hospedando: bool,
+    /// Se quem chega pela ponte de um amigo entra (o padrão).
+    aceitas: bool,
+}
+
+/// Lê a opção da ponte do servidor hospedado. Sem hospedagem, responde
+/// `hospedando: false`, e não um erro: a tela só esconde o bloco.
+#[tauri::command]
+async fn entradas_pela_ponte(
+    session: State<'_, Session>,
+) -> Result<EstadoDasEntradasPelaPonte, FalhaNaPortaria> {
+    let persistence = match persistence_hospedada(&session) {
+        Ok(persistence) => persistence,
+        Err(FalhaNaPortaria::NaoEstaHospedando) => {
+            return Ok(EstadoDasEntradasPelaPonte {
+                hospedando: false,
+                aceitas: true,
+            })
+        }
+        Err(falha) => return Err(falha),
+    };
+    let persistence = persistence.lock().await;
+    let aceitas = seele_server::entradas_pela_ponte::aceitas(&persistence)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    Ok(EstadoDasEntradasPelaPonte {
+        hospedando: true,
+        aceitas,
+    })
+}
+
+/// Grava a opção da ponte no servidor hospedado, e devolve o que ficou. Vale na
+/// próxima entrada: quem já está dentro fica.
+#[tauri::command]
+async fn aceitar_entradas_pela_ponte(
+    session: State<'_, Session>,
+    aceitas: bool,
+) -> Result<EstadoDasEntradasPelaPonte, FalhaNaPortaria> {
+    let persistence = persistence_hospedada(&session)?;
+    let mut persistence = persistence.lock().await;
+    seele_server::entradas_pela_ponte::aceitar(&mut persistence, aceitas)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    let aceitas = seele_server::entradas_pela_ponte::aceitas(&persistence)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    Ok(EstadoDasEntradasPelaPonte {
+        hospedando: true,
+        aceitas,
+    })
+}
+// PONTE-NO-SERVIDOR-FIM
+
 /// A fila e o histórico da portaria.
 #[tauri::command]
 async fn pedidos_da_portaria(
@@ -15204,6 +15259,8 @@ fn main() {
             pedidos_da_portaria,
             decidir_pedido,
             revogar_admissao,
+            entradas_pela_ponte,
+            aceitar_entradas_pela_ponte,
         ])
         .build(tauri::generate_context!());
 

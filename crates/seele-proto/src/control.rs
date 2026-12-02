@@ -606,6 +606,11 @@ pub struct Membro {
 /// partes.
 pub const MAX_MEMBROS_POR_PARTE: usize = 256;
 
+/// O teto, em bytes, do nome da ponte em [`ClientMessage::EntroPelaPonte`] e
+/// em [`ServerMessage::PelaPonte`]: o mesmo do nome no aceite da ligação
+/// pessoal ([`crate::encontro::aceite::LIMITE_DO_NOME`]).
+pub const MAX_NOME_DA_PONTE_LEN: usize = 64;
+
 /// Um banimento que vale agora, como a lista de banidos o mostra a quem pode
 /// banir (protocolo 13, a mesa mínima de texto da 1.0).
 ///
@@ -940,6 +945,15 @@ pub enum DisconnectReason {
         /// é a API `k`.
         apis: u64,
     },
+
+    /// **Quem hospeda não aceita entradas pela ponte de amigos** (protocolo
+    /// 14, ADR 0074): a entrada declarou vir pela ponte
+    /// ([`ClientMessage::EntroPelaPonte`]) e a opção do servidor está
+    /// desligada.
+    ///
+    /// Terminal: tentar de novo pela mesma ponte dá o mesmo. Só sai para quem
+    /// declarou, e só quem negociou o 14 declara.
+    PonteRecusada,
 }
 
 /// As APIs de MOD como máscara de bits: o bit `k` ligado é a API `k`.
@@ -2201,6 +2215,23 @@ pub enum ClientMessage {
     /// encerra a leitura do controle. Um número torto num relato de telemetria
     /// não vale a sessão — o servidor o ignora e segue.
     RelatoDeRecepcao(crate::signal::Recepcao),
+    /// **Esta entrada chega pela ponte de um amigo** (protocolo 14, ADR 0074):
+    /// o caminho do enlace anda pelo repasse do PC de `ponte`.
+    ///
+    /// Sai **entre o desafio e a prova**, e só quando o servidor carimbou o
+    /// `Challenge` com 14 ou mais: é antes da sessão existir, então quem
+    /// hospeda decide antes de qualquer um ver a pessoa chegar. Desligada a
+    /// opção «aceitar entradas por ponte de amigos», a resposta é
+    /// `Disconnecting { PonteRecusada }`; ligada, a pessoa entra e a lista de
+    /// pessoas a marca ([`ServerMessage::PelaPonte`]).
+    ///
+    /// O nome é o que quem entra diz do amigo, informativo como o do aceite da
+    /// ligação pessoal: a segurança da conversa não depende dele. Até
+    /// [`MAX_NOME_DA_PONTE_LEN`] bytes, não vazio e sem controle.
+    EntroPelaPonte {
+        /// O nome do amigo que repassa.
+        ponte: String,
+    },
 }
 
 /// Server to client.
@@ -3219,6 +3250,22 @@ pub enum ServerMessage {
         /// A transmissão acabou, e não só a cópia desta sessão.
         limpo: bool,
     },
+
+    /// **Por qual ponte uma pessoa presente entrou** (protocolo 14, ADR 0074):
+    /// a marca «entrou pela ponte de Maria» da lista de pessoas.
+    ///
+    /// Vai logo atrás do [`Self::PersonPresent`] de quem entrou pela ponte, na
+    /// fotografia do começo da sessão e na chegada, e de novo com `None`
+    /// quando a mesma pessoa volta por outro caminho. Quem recebe esquece a
+    /// marca no [`Self::PersonGone`]. Uma pessoa sem marca entrou por um
+    /// caminho que não é ponte de amigo, e a mensagem não sai.
+    PelaPonte {
+        /// Quem.
+        pessoa: PersonId,
+        /// O nome do amigo que repassa, como quem entrou o disse; `None` tira
+        /// a marca.
+        ponte: Option<String>,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3349,11 +3396,11 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 62;
+    const CONHECIDAS: u32 = 63;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 69;
+    const CONHECIDAS: u32 = 70;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -3485,6 +3532,17 @@ pub trait Validate {
 
 fn check(field: &'static str, len: usize, limit: usize) -> Result<(), ControlError> {
     check_bounds(field, len, limit)
+}
+
+/// O nome de uma ponte (protocolo 14): até [`MAX_NOME_DA_PONTE_LEN`] bytes,
+/// não vazio e sem caractere de controle. Ele é desenhado na lista de pessoas
+/// de todo mundo que está dentro.
+fn check_nome_da_ponte(nome: &str) -> Result<(), ControlError> {
+    check("ponte", nome.len(), MAX_NOME_DA_PONTE_LEN)?;
+    if nome.is_empty() || nome.chars().any(char::is_control) {
+        return Err(ControlError::FieldOutOfRange { field: "ponte" });
+    }
+    Ok(())
 }
 
 /// O identificador de um MOD num aviso ou num tema: não vazio, e até
@@ -3965,6 +4023,7 @@ impl Validate for ClientMessage {
             // A faixa dos números é do `Recepcao::confere`, que o servidor
             // aplica sem derrubar a sessão. Ver a variante.
             | Self::RelatoDeRecepcao(_) => Ok(()),
+            Self::EntroPelaPonte { ponte } => check_nome_da_ponte(ponte),
         }
     }
 }
@@ -4294,6 +4353,7 @@ impl Validate for ServerMessage {
                 Ok(())
             }
             Self::TelaPorMidia { .. } | Self::FimDaTelaPorMidia { .. } => Ok(()),
+            Self::PelaPonte { ponte, .. } => ponte.as_deref().map_or(Ok(()), check_nome_da_ponte),
         }
     }
 }
@@ -6018,14 +6078,14 @@ mod o_vocabulario_e_a_versao {
         // quando alguém acrescenta, e é a que faltava.
         assert_eq!(
             ultima_variante::<ClientMessage>(),
-            61,
+            62,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
             ultima_variante::<ServerMessage>(),
-            68,
+            69,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6157,9 +6217,17 @@ mod o_vocabulario_e_a_versao {
         // 12, conferido em 11/11): `RelatoDeRecepcao` no fim da lista do
         // cliente, que foi de 61 para 62. A do servidor não mudou: o relato
         // não tem resposta. Um servidor 12 não o recebe (`desde_do_cliente`).
+        //
+        // **14 em 02/12/2026: a entrada num servidor pela ponte de um amigo**
+        // (onda 4 do alcance, ADR 0074). O 13 **está publicado** (v1.2.0),
+        // então nada pôde pegar carona nele. `EntroPelaPonte` no fim da lista
+        // do cliente, que foi de 62 para 63, e `PelaPonte` no fim da do
+        // servidor, que foi de 69 para 70. Um par 13 não recebe a marca nem a
+        // recusa nova (`vocabulario::desde`), e um cliente 14 só declara a um
+        // servidor que carimbou o desafio com 14 (`desde_do_cliente`).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            13,
+            14,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -6793,14 +6861,16 @@ mod mesa_de_texto {
                     "ListBans",
                     "MidiaLigada",
                     "TelaPorMidia",
-                    "RelatoDeRecepcao"
+                    "RelatoDeRecepcao",
+                    // O 14 (a ponte no servidor, ADR 0074), depois.
+                    "EntroPelaPonte"
                 ][..]
             )
         );
         let do_servidor = crate::vocabulario::variantes::<ServerMessage>().unwrap();
         assert_eq!(
             do_servidor.get(66..),
-            Some(&["Banidos", "TelaPorMidia", "FimDaTelaPorMidia"][..])
+            Some(&["Banidos", "TelaPorMidia", "FimDaTelaPorMidia", "PelaPonte"][..])
         );
     }
 
@@ -7653,5 +7723,133 @@ mod tags_testes {
         assert_eq!(&dez[1..], &onze[1..]);
         assert_eq!(crate::version::VERSAO_MINIMA, 10);
         assert_eq!(crate::version::linha_de(11), crate::version::linha_de(10));
+    }
+}
+
+#[cfg(test)]
+mod a_ponte_no_servidor {
+    //! **O protocolo 14: a entrada num servidor pela ponte de um amigo** (onda 4
+    //! do alcance, parte A; ADR 0074).
+    //!
+    //! Três variantes novas, todas no fim das listas: a declaração de quem
+    //! entra ([`ClientMessage::EntroPelaPonte`]), a marca na lista de pessoas
+    //! ([`ServerMessage::PelaPonte`]) e a recusa de quem não aceita entradas
+    //! pela ponte ([`DisconnectReason::PonteRecusada`]). Um par 13 não lê
+    //! nenhuma delas, e nenhuma chega a ele.
+    use super::*;
+    use crate::vocabulario::{desde, desde_a_razao, desde_do_cliente};
+
+    #[test]
+    fn as_tres_sao_do_14_e_o_14_e_o_desta_build() {
+        assert_eq!(PROTOCOL_VERSION, 14);
+        assert_eq!(
+            desde_do_cliente(&ClientMessage::EntroPelaPonte {
+                ponte: "Maria".into()
+            }),
+            14
+        );
+        assert_eq!(
+            desde(&ServerMessage::PelaPonte {
+                pessoa: PersonId(1),
+                ponte: Some("Maria".into()),
+            }),
+            14
+        );
+        assert_eq!(desde_a_razao(&DisconnectReason::PonteRecusada), 14);
+        assert_eq!(
+            desde(&ServerMessage::Disconnecting {
+                reason: DisconnectReason::PonteRecusada
+            }),
+            14,
+            "um par 13 não lê a despedida com a razão nova"
+        );
+    }
+
+    #[test]
+    fn a_declaracao_e_a_marca_vao_e_voltam() {
+        let declaracao = ClientMessage::EntroPelaPonte {
+            ponte: "Maria Ã".into(),
+        };
+        assert_eq!(
+            decode::<ClientMessage>(&encode(&declaracao).unwrap()).unwrap(),
+            declaracao
+        );
+        for ponte in [Some("Maria".to_owned()), None] {
+            let marca = ServerMessage::PelaPonte {
+                pessoa: PersonId(7),
+                ponte,
+            };
+            assert_eq!(
+                decode::<ServerMessage>(&encode(&marca).unwrap()).unwrap(),
+                marca
+            );
+        }
+        let recusa = ServerMessage::Disconnecting {
+            reason: DisconnectReason::PonteRecusada,
+        };
+        assert_eq!(
+            decode::<ServerMessage>(&encode(&recusa).unwrap()).unwrap(),
+            recusa
+        );
+    }
+
+    #[test]
+    fn o_nome_da_ponte_tem_teto_e_nao_e_vazio() {
+        let cabe = "é".repeat(MAX_NOME_DA_PONTE_LEN / 2);
+        assert!(encode(&ClientMessage::EntroPelaPonte {
+            ponte: cabe.clone()
+        })
+        .is_ok());
+        let grande = format!("{cabe}x");
+        assert!(matches!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: grande.clone()
+            }),
+            Err(ControlError::FieldTooLong { field: "ponte", .. })
+        ));
+        assert!(matches!(
+            encode(&ServerMessage::PelaPonte {
+                pessoa: PersonId(1),
+                ponte: Some(grande),
+            }),
+            Err(ControlError::FieldTooLong { field: "ponte", .. })
+        ));
+        assert!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: String::new()
+            })
+            .is_err(),
+            "uma declaração sem nome não diz de quem é a ponte"
+        );
+        assert!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: "Ma\nria".into()
+            })
+            .is_err(),
+            "o nome vai para a lista de pessoas: nada de controle"
+        );
+    }
+
+    #[test]
+    fn estao_no_fim_das_listas() {
+        assert_eq!(
+            ordinal_do_quadro(
+                &encode(&ClientMessage::EntroPelaPonte {
+                    ponte: "Maria".into()
+                })
+                .unwrap()
+            ),
+            Some(ClientMessage::CONHECIDAS - 1)
+        );
+        assert_eq!(
+            ordinal_do_quadro(
+                &encode(&ServerMessage::PelaPonte {
+                    pessoa: PersonId(1),
+                    ponte: None,
+                })
+                .unwrap()
+            ),
+            Some(ServerMessage::CONHECIDAS - 1)
+        );
     }
 }

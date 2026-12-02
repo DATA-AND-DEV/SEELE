@@ -174,6 +174,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         ServerMessage::TelaPorMidia { .. } | ServerMessage::FimDaTelaPorMidia { .. } => {
             crate::screen::PROTOCOLO_DA_MIDIA
         }
+        // A marca «entrou pela ponte de Maria» (onda 4 do alcance, ADR 0074):
+        // o 14. O 13 está publicado (v1.2.0).
+        ServerMessage::PelaPonte { .. } => 14,
     }
 }
 
@@ -280,6 +283,9 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         // O relato de recepção (11/11/2026), no mesmo 13: um servidor 12 o
         // leria como variante desconhecida.
         ClientMessage::RelatoDeRecepcao(_) => 13,
+        // A declaração de quem entra pela ponte de um amigo (ADR 0074): o 14.
+        // Um servidor 13 leria uma variante desconhecida no meio do aperto.
+        ClientMessage::EntroPelaPonte { .. } => 14,
     }
 }
 
@@ -314,6 +320,9 @@ pub const fn desde_a_razao(razao: &DisconnectReason) -> u8 {
         | DisconnectReason::NinguemAtendeu
         | DisconnectReason::ChamadaRecusada
         | DisconnectReason::ModsDeOutraApi { .. } => PRIMEIRO_DA_LINHA_UM,
+        // A recusa da entrada pela ponte (ADR 0074): só quem negociou o 14
+        // declara, e só ele é recusado assim.
+        DisconnectReason::PonteRecusada => 14,
     }
 }
 
