@@ -482,7 +482,26 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
     ) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, ponto, false).await
+        Self::subir_sala(porta, semente, apelido, ponto, false, None).await
+    }
+
+    /// [`Self::iniciar_sala`], dizendo **este aparelho** no registro do ponto
+    /// (conta SEELE, decisão M): com a mesma pessoa em dois aparelhos, o ponto
+    /// novo dá as ligações ao último que ligou o receber, e o estado do
+    /// registro deste diz [`crate::alcance::encontro::EstadoDoRegistro::OutroAparelho`]
+    /// quando perdeu. Um ponto de antes ignora a linha.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_do_aparelho(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
+    ) -> Result<Self> {
+        Self::subir_sala(porta, semente, apelido, ponto, false, aparelho).await
     }
 
     /// **O modo local** (E9) de [`Self::iniciar`]: só loopback (`127.0.0.1`),
@@ -512,7 +531,7 @@ impl Hospedagem {
     ///
     /// Os mesmos de [`Self::iniciar_sala`].
     pub async fn iniciar_sala_local(porta: u16, semente: &[u8; 32], apelido: &str) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, None, true).await
+        Self::subir_sala(porta, semente, apelido, None, true, None).await
     }
 
     async fn subir_sala(
@@ -521,6 +540,7 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
         modo_local: bool,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
     ) -> Result<Self> {
         let pessoa = ed25519_dalek::SigningKey::from_bytes(semente);
         let dono = pessoa.verifying_key().to_bytes();
@@ -556,6 +576,7 @@ impl Hospedagem {
             move |pelo, _, escuta| {
                 ponto.map(|ponto| {
                     crate::alcance::encontro::Convocacao::para_sala(pelo, escuta, pessoa, ponto)
+                        .com_o_aparelho(aparelho)
                 })
             },
         )

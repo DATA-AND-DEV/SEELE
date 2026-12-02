@@ -161,6 +161,40 @@ pub use seele_core::enlace::{FonteDeRelays, OrigemDoRelay, Relay};
 /// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.
 pub use seele_core::relay_cloudflare;
 
+/// A conta SEELE no aparelho (C3), para CONFIGURAÇÕES › CONTA: criar, entrar,
+/// trocar de pessoa, a frase, os aparelhos e a sincronização das listas. A
+/// regra é do núcleo; a casca abre a conta por [`abrir_conta`].
+pub use seele_core::conta;
+
+/// A variável que troca o endereço do serviço de contas que vale quando a
+/// pessoa não escolheu outro (o de uma bancada, ou de quem sobe o próprio).
+/// Sem ela, [`conta::URL_PADRAO`].
+pub const VARIAVEL_DAS_CONTAS: &str = "SEELE_CONTAS";
+
+/// A conta deste aparelho: o estado no `home` da linha, a chave na pasta da
+/// identidade (ADR 0061, pela mesma regra de [`pasta_da_identidade`]), o
+/// endereço de [`VARIAVEL_DAS_CONTAS`] ou o do projeto, e o Argon2id de
+/// produção.
+///
+/// # Errors
+///
+/// [`conta::ErroDaConta::Disco`] com o estado ilegível.
+pub fn abrir_conta(home: &str, aparelho: &str) -> Result<conta::Conta, conta::ErroDaConta> {
+    let home = PathBuf::from(home);
+    let pasta = pasta_da_identidade(&home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref());
+    let url = std::env::var(VARIAVEL_DAS_CONTAS)
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| conta::URL_PADRAO.to_owned());
+    conta::Conta::abrir(conta::ConfigDaConta {
+        home,
+        pasta_da_identidade: pasta,
+        url,
+        aparelho: aparelho.to_owned(),
+        parametros: conta::PARAMETROS,
+    })
+}
+
 /// O código de um servidor (ADR 0069), pela mesma razão do [`Codigo`]: a casca
 /// entra num servidor por ele, guarda o alvo `#CÓDIGO` na lista de servidores
 /// e mostra o link curto de quem hospeda. Tipado até a borda.
@@ -431,6 +465,25 @@ fn chave_com(
         tracing::warn!(%error, "identity unavailable");
         ConnectionError::IdentityUnavailable
     })
+}
+
+/// **O id deste aparelho** (conta SEELE, decisão M): 8 bytes sorteados uma vez
+/// e guardados na pasta da identidade, ao lado da chave. A sala pessoal o diz
+/// no registro do ponto de encontro (linha `APARELHO`), para o ponto saber qual
+/// aparelho da mesma pessoa recebe as ligações. `None` se o disco recusou: a
+/// sala registra como sempre, sem a linha.
+#[must_use]
+pub fn aparelho_desta_maquina(home: &str) -> Option<[u8; 8]> {
+    aparelho_com(home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref())
+}
+
+/// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
+fn aparelho_com(home: &str, variavel: Option<&str>) -> Option<[u8; 8]> {
+    let pasta = pasta_da_identidade(Path::new(home), variavel);
+    seele_core::conta::identidades::PastaDaIdentidade::nova(&pasta)
+        .aparelho()
+        .map_err(|erro| tracing::warn!(erro = %format!("{erro:#}"), "o id do aparelho não abriu"))
+        .ok()
 }
 
 /// O código desta máquina: o «número de telefone» da sala pessoal (ADR 0060),
