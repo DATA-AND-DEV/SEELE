@@ -35,6 +35,10 @@ pub(super) struct RelayDaSessao {
     /// volta sabe que a sessão entrou pelo ponto, e que chamar de novo pelo
     /// ponto é o caminho de volta, qualquer que seja o escopo do endereço.
     pub(super) origem: Option<OrigemDoRelay>,
+    /// Os endereços no relay de quem hospeda que a entrada discou (onda 3,
+    /// parte H). Quando o endereço que venceu é um deles, a sessão entrou pelo
+    /// relay do anfitrião, e a volta também chama pelo ponto.
+    pub(super) do_anfitriao: Vec<SocketAddr>,
 }
 
 /// A alça dividida.
@@ -113,9 +117,8 @@ pub(super) async fn voltar_pelo_relay(
         }
     };
     let uso = alocacao.uso();
-    let alvos = std::iter::once(pelo_relay.endereco)
-        .chain(pelo_relay.dicas.iter().copied())
-        .collect();
+    // Com o relay de quem hospeda, se o `AQUI` o trouxe (onda 3, parte H).
+    let alvos = pelo_relay.alvos();
     let discada = crate::client::discar(
         ponta.ponta(),
         alvos,
@@ -134,6 +137,43 @@ pub(super) async fn voltar_pelo_relay(
                 ConnectError::SemResposta => ConnectError::NatNaoAbriu,
                 outro => outro,
             }),
+    )
+}
+
+/// **A segunda chamada da volta, pelo relay de quem hospeda** (onda 3, parte
+/// H): de novo pelo ponto, sem candidato nenhum; o anfitrião, na segunda
+/// chamada da mesma tentativa, aloca no relay dele e o `AQUI` o traz. `None`
+/// quando o ponto não atendeu ou o `AQUI` veio sem `RELAY` (o ponto antigo,
+/// ou o anfitrião sem relay): a volta segue para a falha de antes.
+pub(super) async fn voltar_pelo_relay_de_quem_hospeda(
+    ponta: &crate::transporte::PontaDaSessao,
+    chamada: &crate::encontro::Chamada,
+) -> Option<Result<crate::transporte::Conexao, ConnectError>> {
+    let atendida = chamada
+        .chamar_de_novo(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
+        .await
+        .ok()?;
+    if atendida.relays.is_empty() {
+        tracing::info!("a volta: o AQUI da segunda chamada veio sem o relay de quem hospeda");
+        return None;
+    }
+    tracing::info!("a volta: discando pelo relay de quem hospeda");
+    Some(
+        crate::client::discar(
+            ponta.ponta(),
+            atendida.alvos(),
+            Some(PeloChama {
+                credencial: atendida.credencial,
+                espera_checagem_ipv6: false,
+                relays: Vec::new(),
+            }),
+            PRAZO_POR_CANDIDATO,
+        )
+        .await
+        .map_err(|erro| match erro {
+            ConnectError::SemResposta => ConnectError::NatNaoAbriu,
+            outro => outro,
+        }),
     )
 }
 

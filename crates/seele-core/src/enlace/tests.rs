@@ -1370,6 +1370,7 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
         endereco: "198.51.100.7:14178".parse().expect("endereço"),
         dicas: vec!["192.168.0.9:8383".parse().expect("endereço")],
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     let do_convite_v6 = [
         candidato("[2804:7f0:b0c0:1234::10]:8383", false),
@@ -1423,6 +1424,7 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
         endereco: "[2804:7f0:b0c0:1234::10]:8383".parse().expect("endereço"),
         dicas: Vec::new(),
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     assert_eq!(
         destinos_da_segunda_chamada(&modelo, &por_ipv6, &do_convite_v6).len(),
@@ -1452,8 +1454,12 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
     }
 
     // E a segunda chamada cabe no prazo do lote: sem o dobro, ela nasceria
-    // com o prazo já gasto pela discagem da primeira.
-    assert_eq!(prazo_do_lote(true, false), prazo_do_lote(false, false) * 2);
+    // com o prazo já gasto pela discagem da primeira. Mais a chamada do relay
+    // de quem hospeda (onda 3, parte H), quando nenhuma segunda foi atendida.
+    assert_eq!(
+        prazo_do_lote(true, false),
+        prazo_do_lote(false, false) * 2 + crate::encontro::PRAZO_DA_CHAMADA
+    );
     assert_eq!(
         prazo_do_lote(false, false),
         crate::encontro::PRAZO_DA_CHAMADA + PRAZO_DA_DISCAGEM_NA_CORRIDA
@@ -1462,7 +1468,9 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
     // discagem, depois das duas de antes.
     assert_eq!(
         prazo_do_lote(true, true),
-        prazo_do_lote(false, false) * 3 + seele_enlace::relay::PRAZO_DA_ALOCACAO
+        prazo_do_lote(false, false) * 3
+            + seele_enlace::relay::PRAZO_DA_ALOCACAO
+            + crate::encontro::PRAZO_DA_CHAMADA
     );
     assert_eq!(prazo_do_lote(false, true), prazo_do_lote(false, false));
 }
@@ -1473,6 +1481,7 @@ fn a_volta_disca_de_novo_o_ipv6_da_sessao_depois_do_furo() {
         endereco: "198.51.100.7:14178".parse().expect("endereço"),
         dicas: vec!["192.168.0.9:8383".parse().expect("endereço")],
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     let texto =
         |alvos: Vec<SocketAddr>| -> Vec<String> { alvos.iter().map(ToString::to_string).collect() };

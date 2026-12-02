@@ -1922,8 +1922,11 @@ fn falha_da_chamada(falha: crate::encontro::FalhaDaChamada) -> ConnectError {
 /// Os destinos que um `AQUI` do degrau 4 dá: o endereço público e as dicas de
 /// rede local, cada um herdando as regras do `modelo` sem a prova pelo pino.
 fn destinos_da_chamada(modelo: &Candidato, atendida: &crate::encontro::Atendida) -> Vec<Candidato> {
-    std::iter::once(atendida.endereco)
-        .chain(atendida.dicas.iter().copied())
+    // O relay de quem hospeda (onda 3, parte H), quando o `AQUI` o trouxe, vai
+    // por último: um candidato a mais, conferido pelo DTLS como os outros.
+    atendida
+        .alvos()
+        .into_iter()
         .map(|servidor| Candidato {
             destino: Destino {
                 servidor,
@@ -1979,9 +1982,7 @@ fn alvos_da_segunda_volta(
     servidor: SocketAddr,
     atendida: &crate::encontro::Atendida,
 ) -> Vec<SocketAddr> {
-    let mut alvos: Vec<SocketAddr> = std::iter::once(atendida.endereco)
-        .chain(atendida.dicas.iter().copied())
-        .collect();
+    let mut alvos: Vec<SocketAddr> = atendida.alvos();
     if e_ipv6(servidor) && !alvos.iter().any(|ja| mesmo_endereco(*ja, servidor)) {
         alvos.push(servidor);
     }
@@ -1997,11 +1998,15 @@ fn alvos_da_segunda_volta(
 /// na hora de sempre: isto é um teto, e não uma espera.
 fn prazo_do_lote(pela_chamada: bool, com_relay: bool) -> Duration {
     let uma_volta = crate::encontro::PRAZO_DA_CHAMADA + PRAZO_DA_DISCAGEM_NA_CORRIDA;
+    // A chamada a mais do relay de quem hospeda (onda 3, parte H): só sai
+    // quando nenhuma segunda chamada foi atendida antes, e só disca se o
+    // `AQUI` trouxer o relay; o teto cobre a chamada que não foi atendida.
+    let do_anfitriao = crate::encontro::PRAZO_DA_CHAMADA;
     match (pela_chamada, com_relay) {
         (false, _) => uma_volta,
-        (true, false) => uma_volta * 2,
+        (true, false) => uma_volta * 2 + do_anfitriao,
         // A volta pelo relay: a alocação e mais uma chamada com a discagem.
-        (true, true) => uma_volta * 3 + seele_enlace::relay::PRAZO_DA_ALOCACAO,
+        (true, true) => uma_volta * 3 + seele_enlace::relay::PRAZO_DA_ALOCACAO + do_anfitriao,
     }
 }
 
@@ -2521,6 +2526,7 @@ impl Enlace {
         // Sem IPv6 global para dizer, ou o ponto não atendeu desta vez: segue
         // para o relay, se houver, e senão é a falha de antes, com o nome de
         // antes.
+        let mut ja_chamou_de_novo = false;
         if let Some(Ok(atendida)) = chamada
             .chamar_pelo_ipv6(
                 ponta.ponta(),
@@ -2537,7 +2543,7 @@ impl Enlace {
                     &do_convite_v6,
                 )),
                 Some(PeloChama {
-                    credencial: atendida.credencial,
+                    credencial: atendida.credencial.clone(),
                     espera_checagem_ipv6: true,
                     relays: Vec::new(),
                 }),
@@ -2548,6 +2554,10 @@ impl Enlace {
                 prazo_da_discagem,
             )
             .await;
+            pelo_relay::anotar_o_relay_de_quem_hospeda(&pelo_ipv6, &atendida);
+            // A segunda chamada foi atendida: se o anfitrião tem relay, ele
+            // veio neste `AQUI` e já foi discado.
+            ja_chamou_de_novo = true;
             match pelo_ipv6 {
                 Err(ConnectError::SemResposta) if relays.is_some() => {}
                 outro => {
@@ -2569,6 +2579,30 @@ impl Enlace {
             };
             if let Some(resultado) = Self::tentar_pelo_relay(
                 volta,
+                &numerar,
+                bilhete.clone(),
+                chave.clone(),
+                Arc::clone(&pins),
+                tocou.clone(),
+                prazo_da_discagem,
+            )
+            .await
+            {
+                return resultado;
+            }
+        }
+        // **O relay de quem hospeda** (onda 3, parte H): quem liga sem relay
+        // (ou sem relay agora) chama de novo assim mesmo; a segunda chamada é
+        // a que faz o anfitrião alocar o dele. Ponto antigo: o `AQUI` volta
+        // sem `RELAY`, e é a falha de antes.
+        if !ja_chamou_de_novo {
+            let pelo_do_anfitriao = pelo_relay::PeloRelayDeQuemHospeda {
+                ponta: &ponta,
+                chamada: &chamada,
+                modelo: &modelo,
+            };
+            if let Some(resultado) = Self::tentar_pelo_relay_de_quem_hospeda(
+                pelo_do_anfitriao,
                 &numerar,
                 bilhete,
                 chave,
@@ -5347,7 +5381,14 @@ impl Motor {
         // A fonte e a origem do relay da sessão (a volta pelo relay), lidas
         // agora: a entrada as guarda depois de o motor nascer.
         let (fonte, entrou_pelo_relay) = match self.relay_da_sessao.lock() {
-            Ok(guardado) => (guardado.fonte.clone(), guardado.origem.is_some()),
+            Ok(guardado) => (
+                guardado.fonte.clone(),
+                guardado.origem.is_some()
+                    || guardado
+                        .do_anfitriao
+                        .iter()
+                        .any(|relay| mesmo_endereco(*relay, self.destino.servidor)),
+            ),
             Err(_) => (None, false),
         };
         // **Uma ponta nova por volta, desta sessão só** (R5): a reconexão de
@@ -8688,9 +8729,7 @@ async fn voltar_pelo_ponto(
         .chamar(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
         .await
         .map_err(falha_da_chamada)?;
-    let alvos = std::iter::once(atendida.endereco)
-        .chain(atendida.dicas.iter().copied())
-        .collect();
+    let alvos = atendida.alvos();
     let primeira = crate::client::discar(
         ponta.ponta(),
         alvos,
@@ -8709,6 +8748,7 @@ async fn voltar_pelo_ponto(
         Err(ConnectError::SemResposta) => {}
         Err(outro) => return Err(outro),
     }
+    let mut ja_chamou_de_novo = false;
     if let Some(Ok(pelo_ipv6)) = chamada
         .chamar_pelo_ipv6(
             ponta.ponta(),
@@ -8733,6 +8773,9 @@ async fn voltar_pelo_ponto(
             Err(ConnectError::SemResposta) => {}
             Err(outro) => return Err(outro),
         }
+        // A segunda chamada foi atendida: o relay de quem hospeda, se há, veio
+        // nela e já foi discado.
+        ja_chamou_de_novo = true;
     }
     // **A volta pelo relay**: o último degrau, só agora, e só com fonte.
     if let Some(fonte) = relays {
@@ -8740,6 +8783,15 @@ async fn voltar_pelo_ponto(
             de_volta_pelo_relay::voltar_pelo_relay(ponta, &chamada, &atendida, fonte).await
         {
             return resultado.map(|(conexao, uso)| (conexao, Some(uso)));
+        }
+    }
+    // **O relay de quem hospeda** (onda 3, parte H): a segunda chamada da
+    // volta, também sem relay próprio.
+    if !ja_chamou_de_novo {
+        if let Some(resultado) =
+            de_volta_pelo_relay::voltar_pelo_relay_de_quem_hospeda(ponta, &chamada).await
+        {
+            return resultado.map(|conexao| (conexao, None));
         }
     }
     Err(ConnectError::NatNaoAbriu)
@@ -9080,6 +9132,10 @@ mod a_volta_pela_ponte;
 /// A volta da bateria pelo relay (parte R da onda 3 do plano de alcance).
 #[cfg(test)]
 mod a_volta_da_bateria_pelo_relay;
+
+/// O relay de quem hospeda, do lado de quem liga (parte H da onda 3).
+#[cfg(test)]
+mod o_relay_de_quem_hospeda;
 
 #[cfg(test)]
 mod o_debug_do_destino;

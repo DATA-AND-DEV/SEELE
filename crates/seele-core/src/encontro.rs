@@ -216,6 +216,22 @@ pub(crate) struct Atendida {
     /// O `U` que foi no `CHAMA`, e com que a discagem tem de sair: é por ele
     /// que o anfitrião reconhece quem furou.
     pub(crate) credencial: String,
+    /// **O relay de quem hospeda** (onda 3, parte H): o endereço numa
+    /// alocação do anfitrião, que o ponto novo repassa numa linha `RELAY` do
+    /// `AQUI` quando o anfitrião o deu (só da segunda chamada da mesma
+    /// tentativa em diante). Vazio com o ponto antigo, ou sem relay.
+    pub(crate) relays: Vec<SocketAddr>,
+}
+
+impl Atendida {
+    /// Para onde a discagem vai: o endereço público, as dicas e o relay de
+    /// quem hospeda, nesta ordem.
+    pub(crate) fn alvos(&self) -> Vec<SocketAddr> {
+        std::iter::once(self.endereco)
+            .chain(self.dicas.iter().copied())
+            .chain(self.relays.iter().copied())
+            .collect()
+    }
 }
 
 /// Por que um `CHAMA` não deu em endereço.
@@ -381,6 +397,27 @@ impl Chamada {
         self.chamar_com(ponta, prazo, vec![relayed]).await
     }
 
+    /// **A segunda chamada pelo relay de quem hospeda** (onda 3, parte H): de
+    /// novo pelo ponto, da mesma ponta e sem candidato nenhum, com um `U`
+    /// novo. É a que o anfitrião reconhece como a segunda chamada da mesma
+    /// tentativa (o endereço que o ponto viu se repete) e atende com o
+    /// endereço no relay dele ([`Atendida::relays`]). Nada muda no fio.
+    ///
+    /// # Errors
+    ///
+    /// [`FalhaDaChamada`], como em [`Chamada::chamar`].
+    pub(crate) async fn chamar_de_novo(
+        &self,
+        ponta: &seele_enlace::Ponta,
+        prazo: Duration,
+    ) -> Result<Atendida, FalhaDaChamada> {
+        tracing::info!(
+            ponto = %self.ponto_escrito,
+            "chamando de novo pelo ponto, para o relay de quem hospeda"
+        );
+        self.chamar_com(ponta, prazo, Vec::new()).await
+    }
+
     /// O `CHAMA` e a espera pelo `AQUI`, com os candidatos dados.
     async fn chamar_com(
         &self,
@@ -469,16 +506,19 @@ impl Chamada {
                     endereco,
                     dicas,
                 } if marca == *self.marcas.servidor() => {
+                    let relays = encontro::linhas::relays(&bytes);
                     tracing::info!(
                         ponto = %self.ponto_escrito,
                         %endereco,
                         dicas = dicas.len(),
+                        relay_de_quem_hospeda = !relays.is_empty(),
                         "o anfitrião atendeu o CHAMA: discando para o endereço que ele deu"
                     );
                     return Ok(Atendida {
                         endereco,
                         dicas,
                         credencial,
+                        relays,
                     });
                 }
                 encontro::Resposta3::Ninguem { marca } if marca == *self.marcas.servidor() => {

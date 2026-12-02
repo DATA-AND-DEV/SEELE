@@ -203,7 +203,7 @@ impl Enlace {
             volta.ponta,
             numerar(destinos_da_chamada(volta.modelo, &atendida)),
             Some(PeloChama {
-                credencial: atendida.credencial,
+                credencial: atendida.credencial.clone(),
                 espera_checagem_ipv6: false,
                 relays: vec![alocacao],
             }),
@@ -217,6 +217,92 @@ impl Enlace {
         if let Ok((enlace, _)) = &resultado {
             enlace.anotar_os_relays(vec![uso]);
         }
+        anotar_o_relay_de_quem_hospeda(&resultado, &atendida);
+        Some(resultado.map_err(|erro| match erro {
+            ConnectError::SemResposta => ConnectError::NatNaoAbriu,
+            outro => outro,
+        }))
+    }
+}
+
+/// Anota na sessão que venceu os endereços no relay de quem hospeda que ela
+/// discou (onda 3, parte H): a volta da bateria sabe, por eles, que a sessão
+/// entrou pelo relay do anfitrião e que chamar pelo ponto é o caminho de volta.
+pub(super) fn anotar_o_relay_de_quem_hospeda(
+    resultado: &Result<(Enlace, String), ConnectError>,
+    atendida: &crate::encontro::Atendida,
+) {
+    if let (Ok((enlace, _)), false) = (resultado, atendida.relays.is_empty()) {
+        if let Ok(mut guardado) = enlace.relay_da_sessao.lock() {
+            guardado.do_anfitriao.clone_from(&atendida.relays);
+        }
+    }
+}
+
+/// O que a rodada do relay de quem hospeda precisa do lote.
+pub(super) struct PeloRelayDeQuemHospeda<'a> {
+    pub(super) ponta: &'a crate::transporte::PontaDaSessao,
+    pub(super) chamada: &'a crate::encontro::Chamada,
+    pub(super) modelo: &'a Candidato,
+}
+
+impl Enlace {
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): o
+    /// direto não abriu e nenhuma segunda chamada foi atendida ainda; quem liga
+    /// chama de novo pelo ponto — **também sem relay próprio** —, e o
+    /// anfitrião que tem relay aloca no dele e responde com o endereço numa
+    /// linha `RELAY`, que o ponto novo repassa no `AQUI`.
+    ///
+    /// `None` quando o ponto não atende ou o `AQUI` vem sem `RELAY` (o ponto
+    /// antigo, ou o anfitrião sem relay): nada a discar, e a ligação segue para
+    /// a falha de antes, com uma ida e volta ao ponto a mais.
+    pub(super) async fn tentar_pelo_relay_de_quem_hospeda(
+        pelo: PeloRelayDeQuemHospeda<'_>,
+        numerar: &(dyn Fn(Vec<Candidato>) -> Vec<(Candidato, u8)> + Send + Sync),
+        bilhete: Option<seele_proto::uri::Bilhete>,
+        chave: SigningKey,
+        pins: Arc<dyn PinStore>,
+        tocou: mpsc::UnboundedSender<(u8, u16)>,
+        prazo_da_discagem: Duration,
+    ) -> Option<Result<(Self, String), ConnectError>> {
+        let atendida = match pelo
+            .chamada
+            .chamar_de_novo(pelo.ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
+            .await
+        {
+            Ok(atendida) => atendida,
+            Err(falha) => {
+                tracing::info!(
+                    ?falha,
+                    "o ponto não atendeu a chamada do relay de quem hospeda"
+                );
+                return None;
+            }
+        };
+        if atendida.relays.is_empty() {
+            tracing::info!(
+                "o AQUI da segunda chamada veio sem o relay de quem hospeda (ponto antigo, \
+                 ou anfitrião sem relay)"
+            );
+            return None;
+        }
+        tracing::info!("degrau 5: discando pelo relay de quem hospeda");
+        let resultado = Self::discar_o_lote(
+            pelo.ponta,
+            numerar(destinos_da_chamada(pelo.modelo, &atendida)),
+            Some(PeloChama {
+                credencial: atendida.credencial.clone(),
+                espera_checagem_ipv6: false,
+                relays: Vec::new(),
+            }),
+            bilhete,
+            chave,
+            pins,
+            tocou,
+            prazo_da_discagem,
+        )
+        .await;
+        anotar_o_relay_de_quem_hospeda(&resultado, &atendida);
         Some(resultado.map_err(|erro| match erro {
             ConnectError::SemResposta => ConnectError::NatNaoAbriu,
             outro => outro,
