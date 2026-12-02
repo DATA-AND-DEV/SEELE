@@ -41,6 +41,10 @@ seele-enlace = { path = "../seele-enlace" }
 # embutido sob demanda (`repasse_de_amigo::AtendenteDoRepasse`). Folha do grafo,
 # sem crate da casa (ADR 0072).
 seele-repasse = { path = "../seele-repasse" }
+# A nuvem de quem hospeda (o SFU da Cloudflare): o cliente da API, a credencial
+# e a regra do uso. Folha; o núcleo guarda o teto único do relay e da nuvem
+# (`relay_cloudflare`, `nuvem`) com ela.
+seele-nuvem = { path = "../seele-nuvem" }
 tokio = { version = "1.53.1", features = ["full"] }
 # Só por causa do `IPV6_V6ONLY`, cujo padrão difere entre Linux, macOS e
 # Windows. A ponta WebRTC de cada sessão é aberta sobre um socket nosso, de
@@ -147,6 +151,9 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+# A API HTTP de mentira da nuvem (`seele_nuvem::teste`), para os testes da
+# credencial e do uso. Só em teste.
+seele-nuvem = { path = "../seele-nuvem", features = ["api-de-mentira"] }
 # O relógio virtual do tokio, e nada além dele.
 #
 # `features = ["full"]` **não** inclui `test-util`, que é o que dá
@@ -167,7 +174,12 @@ tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring
 # O servidor TURN e o NAT de mentira do `seele-enlace` (`teste::turn`), para
 # provar a volta pelo relay de ponta a ponta (`enlace/a_volta_pelo_relay.rs`).
 # Só em teste: a feature nunca chega ao produto.
-seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste", "sfu-de-teste"] }
+# O SFU de teste do `seele-enlace` (`teste::sfu`, feature `sfu-de-teste`): o
+# cliente do SFU da nuvem de quem hospeda falando com um SFU de verdade, com
+# membros `str0m` publicando e assinando (`tests/nuvem_pelo_sfu_de_teste.rs`).
+# O `str0m` é o mesmo do `seele-enlace`, na mesma versão fixa: nenhuma crate nova.
+str0m = { version = "=0.24.1", default-features = false }
 # O serviço de contas de verdade numa porta local, para o cliente da conta
 # (`tests/conta_no_aparelho.rs`) falar o contrato pelo HTTP de verdade. Só em
 # teste: o produto nunca o conhece (exceção nominal em `xtask/src/check_deps.rs`).

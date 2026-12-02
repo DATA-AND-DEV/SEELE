@@ -110,6 +110,10 @@ const RECUSA_SALA = "este comando controla a sala nativa; no navegador a convers
 // (`FRASES_DO_RELAY.naPagina`).
 const RECUSA_RELAY = "o relay da Cloudflare de cada um é do app do SEELE: a página não guarda a chave nem usa o relay";
 // REDE-RELAY-FIM
+// NUVEM-REDE-INICIO — a nuvem de voz e tela de quem hospeda (plano N4): o
+// segredo do SFU mora no app de quem hospeda, e a página não hospeda.
+const RECUSA_NUVEM = "a nuvem de voz e tela é configurada no app de quem hospeda: a página não guarda o segredo";
+// NUVEM-REDE-FIM
 // A ponte de um amigo (desenho de alcance, §3): quem empresta o PC e quem
 // aceita a ligação por ela é o app instalado, com a sala pessoal no ar.
 const RECUSA_PONTE_DE_AMIGO = "a ponte de um amigo é do app do SEELE: a página não empresta o PC nem atende pela ponte";
@@ -206,6 +210,14 @@ const RECUSAS_NOMEADAS = new Map([
   ["testar_relay_cloudflare", RECUSA_RELAY],
   ["teto_do_relay_cloudflare", RECUSA_RELAY],
   // REDE-RELAY-FIM
+  // NUVEM-REDE-INICIO — a nuvem de voz e tela (CONFIGURAÇÕES › REDE, plano N4).
+  ["aceitar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["configurar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["criar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["esquecer_nuvem_cloudflare", RECUSA_NUVEM],
+  ["nuvem_cloudflare", RECUSA_NUVEM],
+  ["testar_nuvem_cloudflare", RECUSA_NUVEM],
+  // NUVEM-REDE-FIM
   // A ponte de um amigo (CONFIGURAÇÕES › REDE e o aceite na tela).
   ["ligar_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
   ["ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],

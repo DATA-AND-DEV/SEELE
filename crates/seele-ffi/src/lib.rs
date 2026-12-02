@@ -157,6 +157,10 @@ pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
 /// Os relays de uma ligação (desenho de alcance, §1): a casca monta a fonte com
 /// o relay da Cloudflare dela e a passa em [`ConnectConfig::relays`].
 pub use seele_core::enlace::{DestinoDoRelay, FonteDeRelays, OrigemDoRelay, Relay};
+/// A nuvem de voz e tela de quem hospeda (o SFU da Cloudflare na conta dele),
+/// para CONFIGURAÇÕES › REDE: o App ID e o segredo, o aceite e o teste. Mora no
+/// arquivo do relay e divide o teto com ele.
+pub use seele_core::nuvem;
 /// O relay da Cloudflare de cada um (desenho de alcance, §2), para
 /// CONFIGURAÇÕES › REDE: a casca guarda a chave, o aceite e o teto, e a
 /// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.

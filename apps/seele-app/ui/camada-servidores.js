@@ -915,6 +915,7 @@ function desenharAceiteDoRelay() {
 /** Desenha a seção REDE a partir do estado do Rust. */
 async function desenharRede() {
   desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
+  desenharNuvem().catch((falha) => console.warn("nuvem:", falha));
   desenharAceiteDoRelay();
   $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
   $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
@@ -995,7 +996,10 @@ $("rede-relay-teto-guardar").addEventListener("click", () => {
   mexerNoRelay(
     () => invoke("teto_do_relay_cloudflare", { gb }),
     (estado) => FRASES_DO_RELAY.tetoGuardado(estado.teto_gb.toLocaleString("pt-BR")),
-  ).catch((falha) => console.warn("rede:", falha));
+  )
+    // O limite é um só: a nuvem de voz e tela redesenha o uso com ele.
+    .then(() => desenharNuvem())
+    .catch((falha) => console.warn("rede:", falha));
 });
 
 $("rede-relay-testar").addEventListener("click", () => {
@@ -1004,6 +1008,137 @@ $("rede-relay-testar").addEventListener("click", () => {
     console.warn("rede:", falha),
   );
 });
+
+// NUVEM-REDE-INICIO — a nuvem de voz e tela de quem hospeda (plano «a voz e a
+// tela pela nuvem», N4). A regra é do núcleo (`seele_core::nuvem`): o App ID e
+// o segredo do SFU, o aceite e o uso moram no arquivo do relay, com o mesmo
+// limite; cada comando devolve o estado novo (`EstadoDaNuvem`), que esta tela
+// só desenha. O token e o segredo saem dos campos na hora e nunca voltam.
+
+/** O último estado da nuvem que o Rust mandou. */
+let nuvemEmMaos = null;
+
+/** A frase de uma recusa do Rust, pelo código; nunca o texto colado. */
+function fraseDaNuvemRecusada(codigo) {
+  return RECUSAS_DA_NUVEM_NA_REDE[codigo] ?? FRASES_DA_NUVEM_NA_REDE.desconhecida;
+}
+
+/** Um texto com as palavras entre `*` em destaque, montado por DOM, uma vez. */
+function escreverComDestaque(alvo, texto) {
+  if (alvo.childNodes.length) return;
+  texto.split("*").forEach((pedaco, i) => {
+    if (i % 2 === 1) {
+      const forte = document.createElement("strong");
+      forte.textContent = pedaco;
+      alvo.append(forte);
+    } else {
+      alvo.append(document.createTextNode(pedaco));
+    }
+  });
+}
+
+/** Desenha a nuvem de voz e tela a partir do estado do Rust. */
+async function desenharNuvem() {
+  escreverComDestaque($("rede-nuvem-explicacao"), FRASES_DA_NUVEM_NA_REDE.explicacao);
+  escreverComDestaque($("rede-nuvem-aceite"), FRASES_DA_NUVEM_NA_REDE.aceite);
+  $("rede-nuvem-onde-token").textContent = FRASES_DA_NUVEM_NA_REDE.ondeToken;
+  $("rede-nuvem-onde-app").textContent = FRASES_DA_NUVEM_NA_REDE.ondeApp;
+  try {
+    pintarNuvem(await invoke("nuvem_cloudflare"));
+  } catch (falha) {
+    $("rede-nuvem-status").textContent = fraseDaNuvemRecusada(falha);
+  }
+}
+
+function pintarNuvem(estado) {
+  if (!estado) return;
+  nuvemEmMaos = estado;
+  $("rede-nuvem-estado").textContent = estado.configurado
+    ? FRASES_DA_NUVEM_NA_REDE.comApp(estado.final_do_app ?? "")
+    : FRASES_DA_NUVEM_NA_REDE.semApp;
+  $("rede-nuvem-esquecer").hidden = !estado.configurado;
+  $("rede-nuvem-aceite-estado").textContent = estado.aceito
+    ? FRASES_DA_NUVEM_NA_REDE.aceito
+    : FRASES_DA_NUVEM_NA_REDE.naoAceito;
+  $("rede-nuvem-aceitar").textContent = estado.aceito
+    ? FRASES_DA_NUVEM_NA_REDE.botaoRetirar
+    : FRASES_DA_NUVEM_NA_REDE.botaoAceitar;
+  const mes = mesDoRelay(estado.mes);
+  const teto = Number(estado.teto_gb).toLocaleString("pt-BR");
+  $("rede-nuvem-uso").textContent =
+    estado.motivo === "na_cota"
+      ? FRASES_DA_NUVEM_NA_REDE.naCota({ mes, teto })
+      : FRASES_DA_NUVEM_NA_REDE.uso({
+          mes,
+          nuvem: gbDoRelay(estado.usados_pela_nuvem),
+          relay: gbDoRelay(estado.usados_pelo_relay),
+          total: gbDoRelay(estado.usados_no_mes),
+          teto,
+        });
+}
+
+/** Faz um pedido à nuvem, desenha o estado que volta e escreve a frase. */
+async function mexerNaNuvem(pedido, frase) {
+  const status = $("rede-nuvem-status");
+  try {
+    const estado = await pedido();
+    pintarNuvem(estado);
+    status.textContent = frase;
+    // O uso do mês aparece também no limite do relay: ele redesenha.
+    desenharRede().catch((falha) => console.warn("rede:", falha));
+    return true;
+  } catch (falha) {
+    status.textContent = fraseDaNuvemRecusada(falha);
+    return false;
+  }
+}
+
+$("rede-nuvem-criar").addEventListener("click", async () => {
+  const conta = $("rede-nuvem-conta").value;
+  const token = $("rede-nuvem-token").value;
+  // O token sai do campo já, criado ou não: ele serve uma vez e não fica.
+  $("rede-nuvem-token").value = "";
+  $("rede-nuvem-status").textContent = FRASES_DA_NUVEM_NA_REDE.criando;
+  const criou = await mexerNaNuvem(
+    () => invoke("criar_nuvem_cloudflare", { conta, token }),
+    FRASES_DA_NUVEM_NA_REDE.criada,
+  );
+  if (criou) $("rede-nuvem-conta").value = "";
+});
+
+$("rede-nuvem-guardar").addEventListener("click", async () => {
+  const id = $("rede-nuvem-id").value;
+  const segredo = $("rede-nuvem-segredo").value;
+  // O segredo sai do campo já, guardado ou não.
+  $("rede-nuvem-segredo").value = "";
+  const guardou = await mexerNaNuvem(
+    () => invoke("configurar_nuvem_cloudflare", { id, segredo }),
+    FRASES_DA_NUVEM_NA_REDE.guardada,
+  );
+  if (guardou) $("rede-nuvem-id").value = "";
+});
+
+$("rede-nuvem-esquecer").addEventListener("click", () => {
+  mexerNaNuvem(() => invoke("esquecer_nuvem_cloudflare"), FRASES_DA_NUVEM_NA_REDE.esquecida).catch((falha) =>
+    console.warn("nuvem:", falha),
+  );
+});
+
+$("rede-nuvem-aceitar").addEventListener("click", () => {
+  const aceito = !nuvemEmMaos?.aceito;
+  mexerNaNuvem(
+    () => invoke("aceitar_nuvem_cloudflare", { aceito }),
+    aceito ? FRASES_DA_NUVEM_NA_REDE.aceiteGuardado : FRASES_DA_NUVEM_NA_REDE.aceiteRetirado,
+  ).catch((falha) => console.warn("nuvem:", falha));
+});
+
+$("rede-nuvem-testar").addEventListener("click", () => {
+  $("rede-nuvem-status").textContent = FRASES_DA_NUVEM_NA_REDE.testando;
+  mexerNaNuvem(() => invoke("testar_nuvem_cloudflare"), FRASES_DA_NUVEM_NA_REDE.testeOk).catch((falha) =>
+    console.warn("nuvem:", falha),
+  );
+});
+// NUVEM-REDE-FIM
 // REDE-RELAY-FIM
 
 // REDE-RELAY-INICIO — a ponte de um amigo divide com o relay o mês e os GB do

@@ -9,6 +9,7 @@ members = [
     "crates/seele-sessao",
     "crates/seele-enlace",
     "crates/seele-repasse",
+    "crates/seele-nuvem",
     "crates/seele-core",
     "crates/seele-server",
     "crates/seele-ffi",

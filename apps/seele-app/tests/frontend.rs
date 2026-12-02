@@ -33867,3 +33867,121 @@ fn a_rede_guarda_a_chave_sem_mostra_la_e_o_aceite_diz_quem_paga() {
         );
     }
 }
+
+/// CONFIGURAÇÕES › REDE, a nuvem de voz e tela de quem hospeda (plano «a voz e
+/// a tela pela nuvem», N4): o segredo do SFU e o token da API entram por campos
+/// que não os mostram, o aceite diz o que a Cloudflare vê e não vê e que o
+/// limite é um só com o relay, e toda recusa que o Rust devolve tem frase.
+#[test]
+fn a_nuvem_guarda_o_segredo_sem_mostra_lo_e_o_aceite_diz_o_que_a_cloudflare_ve() {
+    let page = read("ui/index.html");
+    for id in ["rede-nuvem-segredo", "rede-nuvem-token"] {
+        let campo = tag_with_id(&page, id);
+        assert!(
+            campo.contains("type=\"password\""),
+            "`{id}` aparece na tela: <{campo}>"
+        );
+    }
+    for id in [
+        "rede-nuvem-id",
+        "rede-nuvem-segredo",
+        "rede-nuvem-conta",
+        "rede-nuvem-token",
+    ] {
+        let campo = tag_with_id(&page, id);
+        for atributo in ["autocomplete=\"off\"", "spellcheck=\"false\""] {
+            assert!(campo.contains(atributo), "`{id}` sem {atributo}: <{campo}>");
+        }
+    }
+    for id in [
+        "rede-nuvem-estado",
+        "rede-nuvem-criar",
+        "rede-nuvem-guardar",
+        "rede-nuvem-esquecer",
+        "rede-nuvem-aceite",
+        "rede-nuvem-aceitar",
+        "rede-nuvem-uso",
+        "rede-nuvem-testar",
+        "rede-nuvem-status",
+    ] {
+        assert!(
+            page.contains(&format!("id=\"{id}\"")),
+            "a nuvem de REDE perdeu `{id}`"
+        );
+    }
+
+    let frases = read("ui/frases.js");
+    let inicio = frases
+        .find("// NUVEM-REDE-INICIO")
+        .unwrap_or_else(|| panic!("frases.js sem o bloco NUVEM-REDE"));
+    let fim = frases
+        .find("// NUVEM-REDE-FIM")
+        .unwrap_or_else(|| panic!("frases.js abre NUVEM-REDE e não fecha"));
+    let bloco = &frases[inicio..fim];
+    assert!(bloco.contains("const FRASES_DA_NUVEM_NA_REDE"));
+    for trecho in [
+        "na *sua* conta",
+        "não ouve a voz nem vê a tela",
+        "os endereços IP, os horários e os tamanhos",
+        "1.000 GB por mês",
+        "a Cloudflare cobra *você*",
+        "90%",
+        "o mesmo limite do relay",
+        "O token não fica guardado",
+    ] {
+        assert!(bloco.contains(trecho), "o texto da nuvem perdeu «{trecho}»");
+    }
+
+    use seele_ffi::nuvem::api::ErroDoSfu;
+    use seele_ffi::nuvem::credencial::{RecusaDaNuvem, SemNuvem};
+    let mut codigos: BTreeSet<String> = [
+        RecusaDaNuvem::AppVazio,
+        RecusaDaNuvem::AppInvalido,
+        RecusaDaNuvem::SegredoVazio,
+        RecusaDaNuvem::SegredoInvalido,
+        RecusaDaNuvem::ContaVazia,
+        RecusaDaNuvem::ContaInvalida,
+        RecusaDaNuvem::TokenVazio,
+        RecusaDaNuvem::TokenInvalido,
+        RecusaDaNuvem::TokenRecusado,
+        RecusaDaNuvem::SemResposta(String::new()),
+        RecusaDaNuvem::RespostaEstranha,
+        RecusaDaNuvem::Disco(String::new()),
+    ]
+    .iter()
+    .map(|r| r.codigo().to_owned())
+    .collect();
+    codigos.extend(
+        [
+            SemNuvem::SemCredencial,
+            SemNuvem::SemAceite,
+            SemNuvem::NaCota { usados: 0, teto: 0 },
+        ]
+        .iter()
+        .map(|m| m.codigo().to_owned()),
+    );
+    codigos.extend(
+        [
+            ErroDoSfu::SegredoRecusado,
+            ErroDoSfu::ForaDoAr(503),
+            ErroDoSfu::Prazo,
+            ErroDoSfu::SemConexao(String::new()),
+            ErroDoSfu::Recusado {
+                codigo: String::new(),
+            },
+            ErroDoSfu::RespostaEstranha,
+            ErroDoSfu::PedidoInvalido,
+            ErroDoSfu::EnderecoInseguro,
+        ]
+        .iter()
+        .map(|e| e.codigo().to_owned()),
+    );
+    let escritas: BTreeSet<String> = sentences_of(&frases, "RECUSAS_DA_NUVEM_NA_REDE")
+        .into_iter()
+        .map(|(codigo, _)| codigo)
+        .collect();
+    assert_eq!(
+        escritas, codigos,
+        "`RECUSAS_DA_NUVEM_NA_REDE` e os códigos do Rust não batem"
+    );
+}

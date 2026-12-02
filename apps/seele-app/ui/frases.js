@@ -4974,7 +4974,10 @@ const FRASES_DO_RELAY = Object.freeze({
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
   ]),
-  uso: ({ mes, usados, teto }) => `Em ${mes}, passaram ${usados} GB pelo seu relay neste PC, de ${teto} GB.`,
+  // O limite é um só para o relay e a nuvem de voz e tela (`seele_core::nuvem`):
+  // o uso do mês é dos dois.
+  uso: ({ mes, usados, teto }) =>
+    `Em ${mes}, passaram ${usados} GB pela sua Cloudflare neste PC, pelo relay e pela nuvem de voz e tela, de ${teto} GB.`,
   noTeto: ({ mes, teto }) =>
     `Em ${mes}, o uso chegou ao limite de ${teto} GB: o SEELE parou de usar o relay até o mês virar, ou até você subir o limite.`,
   guardada: "Chave guardada neste PC.",
@@ -5002,6 +5005,89 @@ const FRASES_DO_RELAY = Object.freeze({
   // No alto de REDE na casca larga (o navegador de um computador).
   naPagina: "O relay da Cloudflare de cada um é do app do SEELE: no navegador, a página não guarda a chave nem usa o relay.",
 });
+
+// NUVEM-REDE-INICIO — a nuvem de voz e tela de quem hospeda (plano «a voz e a
+// tela pela nuvem», N4). Mora dentro da exceção de REDE porque fala do relay:
+// o limite do mês é um só para os dois.
+
+/**
+ * **A nuvem de voz e tela de quem hospeda**: o SFU da Cloudflare na conta de
+ * quem hospeda (`seele_core::nuvem`). Aqui, o texto.
+ *
+ * O aceite diz a verdade: o que a Cloudflare vê e não vê, de quem é a cota, e
+ * que a nuvem desliga a 90% do limite (a conta é estimada, e a margem é de
+ * quem paga). Mudou o sentido do texto? Suba `VERSAO_DO_ACEITE_DA_NUVEM` no
+ * `seele-nuvem`, e o aceite antigo deixa de valer. As palavras entre `*` saem
+ * em destaque.
+ */
+const FRASES_DA_NUVEM_NA_REDE = Object.freeze({
+  explicacao:
+    "Nos servidores que você hospeda, a voz, a tela e a câmera de todos podem sair pelo SFU da Cloudflare, na *sua* conta: " +
+    "cada um sobe uma vez, e a Cloudflare entrega a cada um, sem gastar a internet deste PC. Ninguém mais precisa configurar nada.",
+  aceite:
+    "A voz, a tela e a câmera vão cifradas com uma chave do servidor, que a Cloudflare não tem: ela não ouve a voz nem vê a tela. " +
+    "Ela vê os endereços IP, os horários e os tamanhos do que passa, segundo a política de privacidade dela. " +
+    "O uso conta na sua cota grátis de 1.000 GB por mês, junto com o relay. Acima dela, a Cloudflare cobra *você*; " +
+    "o SEELE desliga a nuvem ao chegar a 90% do limite que você definir, e a voz e a tela voltam a sair deste PC.",
+  ondeToken:
+    "No painel da Cloudflare, crie um token da API com a permissão Realtime e copie o ID da sua conta. " +
+    "O SEELE cria o app do SFU na sua conta e guarda só o App ID e o segredo dele. O token não fica guardado.",
+  ondeApp:
+    "Ou, se você já tem um app em Realtime › SFU, cole o App ID e o segredo dele. Os dois ficam só neste PC e só vão à Cloudflare.",
+  semApp: "Nenhum app do SFU guardado: a voz e a tela dos seus servidores saem deste PC.",
+  comApp: (final) => `App do SFU guardado neste PC, terminado em ${final}. O segredo não aparece de novo.`,
+  // Curtas: moram no rótulo grande ao lado do botão, e o aceite logo acima diz o resto.
+  aceito: "Aceito",
+  naoAceito: "Não aceito",
+  botaoAceitar: "LI E ACEITO",
+  botaoRetirar: "RETIRAR O ACEITE",
+  uso: ({ mes, nuvem, relay, total, teto }) =>
+    `Em ${mes}, neste PC: ${nuvem} GB pela nuvem de voz e tela e ${relay} GB pelo relay, ${total} GB de ${teto} GB. É o mesmo limite do relay.`,
+  naCota: ({ mes, teto }) =>
+    `Em ${mes}, o uso chegou a 90% do limite de ${teto} GB: a voz e a tela voltaram a sair deste PC até o mês virar, ou até você subir o limite.`,
+  criando: "Criando o app na sua conta da Cloudflare…",
+  criada: "App do SFU criado na sua conta e guardado neste PC.",
+  guardada: "App do SFU guardado neste PC.",
+  esquecida: "App do SFU apagado deste PC.",
+  aceiteGuardado: "Aceite guardado.",
+  aceiteRetirado: "Aceite retirado: a nuvem não é usada.",
+  testando: "Perguntando à Cloudflare…",
+  testeOk: "A Cloudflare aceitou o app: a voz e a tela dos seus servidores podem sair pela nuvem.",
+  desconhecida: "Não deu certo agora. Tente de novo.",
+});
+
+/**
+ * Uma frase por código que o Rust devolve à seção da nuvem
+ * (`RecusaDaNuvem::codigo`, `SemNuvem::codigo` e `ErroDoSfu::codigo`; o guarda
+ * em `tests/frontend.rs` confere as três listas), e nenhuma repete o que foi
+ * colado.
+ */
+const RECUSAS_DA_NUVEM_NA_REDE = {
+  app_vazio: "Cole o App ID do SFU.",
+  app_invalido: "O App ID tem só letras, algarismos, «-» e «_». Copie de novo do painel da Cloudflare.",
+  segredo_vazio: "Cole o segredo do app.",
+  segredo_invalido: "O segredo não tem espaço nem acento no meio. Copie de novo do painel da Cloudflare.",
+  conta_vazia: "Cole o ID da sua conta da Cloudflare.",
+  conta_invalida: "O ID da conta tem só letras e algarismos, até 32. Copie de novo do painel da Cloudflare.",
+  token_vazio: "Cole o token da API.",
+  token_invalido: "O token não tem espaço nem acento no meio. Copie de novo do painel da Cloudflare.",
+  token_recusado: "A Cloudflare recusou o token: ele precisa ter a permissão Realtime e ser desta conta.",
+  sem_resposta: "A Cloudflare não respondeu agora. Confira a internet e tente de novo.",
+  resposta_estranha: "A Cloudflare respondeu, mas sem o que o SEELE esperava. Tente de novo mais tarde.",
+  disco: "Não consegui guardar neste PC. Confira o espaço em disco e tente de novo.",
+  sem_credencial: "Crie ou cole o app do SFU, e guarde, antes de testar.",
+  sem_aceite: "Leia e aceite o texto acima antes de usar a nuvem.",
+  na_cota: "O uso do mês chegou a 90% do limite: a nuvem só volta no mês que vem, ou subindo o limite.",
+  segredo_recusado: "A Cloudflare recusou o app. Ele pode ter sido apagado, ou o App ID e o segredo não são do mesmo app.",
+  fora_do_ar: "A Cloudflare está fora do ar agora. Tente de novo daqui a pouco.",
+  prazo: "A Cloudflare demorou demais para responder. Confira a internet e tente de novo.",
+  sem_conexao: "Não consegui falar com a Cloudflare. Confira a internet e tente de novo.",
+  recusado: "A Cloudflare recusou o pedido. Tente de novo mais tarde.",
+  pedido_invalido: "O SEELE montou um pedido que a Cloudflare não aceitaria. Tente de novo.",
+  endereco_inseguro: "O SEELE só fala com a Cloudflare por conexão segura.",
+};
+Object.freeze(RECUSAS_DA_NUVEM_NA_REDE);
+// NUVEM-REDE-FIM
 // REDE-RELAY-FIM
 
 // CONTA-WEB-INICIO — a conta na página (C4; desenho da conta, decisões E e F).

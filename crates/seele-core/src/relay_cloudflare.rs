@@ -14,7 +14,9 @@
 //! - **o teto do mês**, em GB, que é do SEELE e não da Cloudflare (lá não há
 //!   teto rígido de gasto). O app conta o que passou pelos relays que **ele**
 //!   alocou ([`RelayCloudflare::somar_uso`]) e, no teto, para de emitir. A
-//!   conta é **por app**: a mesma chave em outro PC não soma aqui;
+//!   conta é **por app**: a mesma chave em outro PC não soma aqui. O teto é
+//!   **um só para o relay e a nuvem de voz e tela** ([`crate::nuvem`]): a cota
+//!   grátis da conta é uma só, e o uso do SFU entra na mesma conta do mês;
 //! - **as credenciais curtas**, pedidas à API na hora da ligação
 //!   ([`RelayCloudflare::relays_para_ligacao`]) e **nunca guardadas**.
 //!
@@ -25,7 +27,9 @@
 //!
 //! # O formato em disco
 //!
-//! Um JSON pequeno (`relay-cloudflare`, na pasta de configuração do app).
+//! Um JSON pequeno (`relay-cloudflare`, na pasta de configuração do app). A
+//! credencial do SFU ([`crate::nuvem::credencial`]) mora no mesmo arquivo, com
+//! o mesmo cuidado.
 //! Campos desconhecidos são ignorados e campos ausentes são o padrão, então uma
 //! versão mais nova e uma mais velha leem o arquivo uma da outra.
 
@@ -36,12 +40,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// O teto de quem nunca escolheu: metade da cota grátis, longe da cobrança.
-pub const TETO_PADRAO_GB: u32 = 500;
+/// O teto de quem nunca escolheu: metade da cota grátis, longe da cobrança. A
+/// regra mora no `seele-nuvem` (o teto é um só para o relay e a nuvem).
+pub const TETO_PADRAO_GB: u32 = seele_nuvem::uso::TETO_PADRAO_GB;
 
 /// O maior teto que a tela aceita. Acima da cota grátis é escolha de quem paga,
 /// mas um número sem fim seria «sem teto» com outro nome.
-pub const TETO_MAXIMO_GB: u32 = 100_000;
+pub const TETO_MAXIMO_GB: u32 = seele_nuvem::uso::TETO_MAXIMO_GB;
 
 /// A versão do texto do aceite (`frases.js`, `FRASES_DO_RELAY.aceite`). Muda
 /// quando o texto muda de sentido, e o aceite antigo deixa de valer.
@@ -55,11 +60,13 @@ pub const VERSAO_DO_ACEITE: u32 = 1;
 /// então o que importa da validade é só o tempo em que ela existe em memória.
 pub const VALIDADE_DA_CREDENCIAL_S: u64 = 12 * 60 * 60;
 
-/// Um GB, como a Cloudflare conta (decimal).
-const BYTES_POR_GB: u64 = 1_000_000_000;
-
-/// Onde a API da Cloudflare Realtime TURN atende.
+/// Onde a API da Cloudflare Realtime atende. O TURN fica em `/v1/turn/…`, e o
+/// SFU em `/v1/apps/…` ([`crate::nuvem::api::API_DO_SFU`] é esta raiz com o
+/// `/v1`).
 const API_DA_CLOUDFLARE: &str = "https://rtc.live.cloudflare.com";
+
+/// Onde a API das contas da Cloudflare atende (a criação do app do SFU).
+const API_DAS_CONTAS: &str = "https://api.cloudflare.com/client/v4";
 
 /// O prazo de conexão à API. A ligação já esperou o direto não abrir; mais
 /// espera aqui é a pessoa olhando para «chamando…».
@@ -180,7 +187,8 @@ pub struct EstadoDoRelay {
     pub aceito: bool,
     /// O teto do mês, em GB.
     pub teto_gb: u32,
-    /// O que passou pelos relays deste app neste mês, em bytes.
+    /// O que conta no teto neste mês, em bytes: o que passou pelos relays
+    /// deste app **e** o que a nuvem de voz e tela entregou ([`crate::nuvem`]).
     pub usados_no_mes: u64,
     /// O mês da conta, `AAAA-MM`, em UTC.
     pub mes: String,
@@ -199,36 +207,45 @@ impl std::fmt::Debug for ChaveTurn {
     }
 }
 
-/// O uso de um mês.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct UsoDoMes {
-    mes: String,
-    bytes: u64,
-}
+pub(crate) use seele_nuvem::uso::UsoDoMes;
 
 /// O arquivo, como ele é.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct EmDisco {
+pub(crate) struct EmDisco {
     chave: Option<ChaveTurn>,
     /// A versão do texto aceito; `None` é «não aceito».
     aceite: Option<u32>,
     teto_gb: Option<u32>,
+    /// O que passou pelos relays TURN neste mês.
     uso: Option<UsoDoMes>,
+    /// O App ID e o segredo do SFU ([`crate::nuvem::credencial`]).
+    pub(crate) sfu: Option<seele_nuvem::credencial::CredencialDoSfu>,
+    /// A versão do texto aceito da nuvem; `None` é «não aceito».
+    pub(crate) aceite_nuvem: Option<u32>,
+    /// O que a nuvem de voz e tela entregou neste mês ([`crate::nuvem::uso`]).
+    pub(crate) uso_sfu: Option<UsoDoMes>,
 }
 
 impl EmDisco {
-    fn teto_gb(&self) -> u32 {
-        self.teto_gb
-            .unwrap_or(TETO_PADRAO_GB)
-            .clamp(1, TETO_MAXIMO_GB)
+    pub(crate) fn teto_gb(&self) -> u32 {
+        seele_nuvem::uso::teto_gb(self.teto_gb)
     }
 
-    fn usados_em(&self, mes: &str) -> u64 {
-        self.uso
-            .as_ref()
-            .filter(|u| u.mes == mes)
-            .map_or(0, |u| u.bytes)
+    /// O teto, em bytes.
+    pub(crate) fn teto_em_bytes(&self) -> u64 {
+        seele_nuvem::uso::teto_em_bytes(self.teto_gb)
+    }
+
+    /// O que passou pelos relays TURN no mês.
+    pub(crate) fn usados_pelo_relay_em(&self, mes: &str) -> u64 {
+        UsoDoMes::em(self.uso.as_ref(), mes)
+    }
+
+    /// O uso do mês que conta no teto: o relay **e** a nuvem.
+    pub(crate) fn usados_em(&self, mes: &str) -> u64 {
+        self.usados_pelo_relay_em(mes)
+            .saturating_add(UsoDoMes::em(self.uso_sfu.as_ref(), mes))
     }
 }
 
@@ -239,8 +256,11 @@ impl EmDisco {
 #[derive(Debug)]
 pub struct RelayCloudflare {
     caminho: PathBuf,
-    api: String,
-    cliente: reqwest::Client,
+    /// A raiz da API Realtime, sem o `/v1` (o TURN e o SFU).
+    pub(crate) api: String,
+    /// A raiz da API das contas (a criação do app do SFU).
+    pub(crate) contas: String,
+    pub(crate) cliente: reqwest::Client,
     estado: Mutex<EmDisco>,
 }
 
@@ -253,10 +273,22 @@ impl RelayCloudflare {
     /// preservados, nunca trocados pelo padrão), ou o cliente HTTP não se
     /// constrói.
     pub fn abrir(caminho: PathBuf) -> Result<Self> {
-        Self::com_api(caminho, API_DA_CLOUDFLARE, true)
+        Self::com_apis(caminho, API_DA_CLOUDFLARE, API_DAS_CONTAS, true)
     }
 
+    #[cfg(test)]
     fn com_api(caminho: PathBuf, api: &str, so_https: bool) -> Result<Self> {
+        Self::com_apis(caminho, api, API_DAS_CONTAS, so_https)
+    }
+
+    /// Como [`Self::abrir`], com as raízes das APIs dadas (as de mentira dos
+    /// testes, em HTTP).
+    pub(crate) fn com_apis(
+        caminho: PathBuf,
+        api: &str,
+        contas: &str,
+        so_https: bool,
+    ) -> Result<Self> {
         let estado = crate::arquivo_local::ler(&caminho, valido)
             .with_context(|| format!("não consegui ler {}", caminho.display()))?
             .map(|bytes| serde_json::from_slice::<EmDisco>(&bytes))
@@ -276,12 +308,13 @@ impl RelayCloudflare {
         Ok(Self {
             caminho,
             api: api.trim_end_matches('/').to_owned(),
+            contas: contas.trim_end_matches('/').to_owned(),
             cliente,
             estado: Mutex::new(estado),
         })
     }
 
-    fn travado(&self) -> MutexGuard<'_, EmDisco> {
+    pub(crate) fn travado(&self) -> MutexGuard<'_, EmDisco> {
         // Uma tarefa que caiu com a trava não deixa o estado pela metade: toda
         // mudança é feita numa cópia e só entra depois de gravada.
         self.estado
@@ -290,7 +323,7 @@ impl RelayCloudflare {
     }
 
     /// Aplica `mudar` a uma cópia, grava e só então troca o estado.
-    fn mudar(&self, mudar: impl FnOnce(&mut EmDisco)) -> Result<()> {
+    pub(crate) fn mudar(&self, mudar: impl FnOnce(&mut EmDisco)) -> Result<()> {
         let mut estado = self.travado();
         let mut novo = estado.clone();
         mudar(&mut novo);
@@ -371,7 +404,7 @@ impl RelayCloudflare {
         self.estado_em(agora_em_segundos())
     }
 
-    fn estado_em(&self, agora: i64) -> EstadoDoRelay {
+    pub(crate) fn estado_em(&self, agora: i64) -> EstadoDoRelay {
         let estado = self.travado();
         let mes = mes_de(agora);
         EstadoDoRelay {
@@ -397,17 +430,12 @@ impl RelayCloudflare {
         self.somar_uso_em(bytes, agora_em_segundos());
     }
 
-    fn somar_uso_em(&self, bytes: u64, agora: i64) {
+    pub(crate) fn somar_uso_em(&self, bytes: u64, agora: i64) {
         if bytes == 0 {
             return;
         }
-        let mes = mes_de(agora);
         let resultado = self.mudar(|e| {
-            let antes = e.usados_em(&mes);
-            e.uso = Some(UsoDoMes {
-                mes,
-                bytes: antes.saturating_add(bytes),
-            });
+            e.uso = Some(UsoDoMes::somar(e.uso.as_ref(), bytes, agora));
         });
         if let Err(erro) = resultado {
             tracing::warn!(erro = %format!("{erro:#}"), bytes, "não consegui somar o uso do relay");
@@ -428,7 +456,10 @@ impl RelayCloudflare {
         self.relays_para_ligacao_em(agora_em_segundos()).await
     }
 
-    async fn relays_para_ligacao_em(&self, agora: i64) -> Result<Vec<CredencialTurn>, Motivo> {
+    pub(crate) async fn relays_para_ligacao_em(
+        &self,
+        agora: i64,
+    ) -> Result<Vec<CredencialTurn>, Motivo> {
         let chave = {
             let estado = self.travado();
             let chave = estado.chave.clone().ok_or(Motivo::SemChave)?;
@@ -436,7 +467,7 @@ impl RelayCloudflare {
                 return Err(Motivo::SemAceite);
             }
             let usados = estado.usados_em(&mes_de(agora));
-            let teto = u64::from(estado.teto_gb()).saturating_mul(BYTES_POR_GB);
+            let teto = estado.teto_em_bytes();
             if usados >= teto {
                 return Err(Motivo::NoTeto { usados, teto });
             }
@@ -485,6 +516,11 @@ impl RelayCloudflare {
 
 /// O erro do `reqwest` sem a URL (que leva o ID da chave) e com as causas.
 fn sem_resposta(erro: reqwest::Error) -> Motivo {
+    Motivo::SemResposta(texto_do_erro(erro))
+}
+
+/// O texto de um erro do `reqwest`, sem a URL e com as causas.
+pub(crate) fn texto_do_erro(erro: reqwest::Error) -> String {
     let erro = erro.without_url();
     let mut texto = erro.to_string();
     let mut causa = std::error::Error::source(&erro);
@@ -493,7 +529,7 @@ fn sem_resposta(erro: reqwest::Error) -> Motivo {
         texto.push_str(&c.to_string());
         causa = c.source();
     }
-    Motivo::SemResposta(texto)
+    texto
 }
 
 /// A resposta de `generate-ice-servers`: `iceServers` é uma lista (a API
@@ -560,31 +596,13 @@ fn valido(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn agora_em_segundos() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    seele_nuvem::uso::agora_em_segundos()
 }
 
-/// O mês (`AAAA-MM`, UTC) de um instante em segundos desde 1970.
-///
-/// O `days_to_civil` de Howard Hinnant, sem crate de calendário: é a única
-/// conta de data deste módulo.
+/// O mês (`AAAA-MM`, UTC) de um instante em segundos desde 1970 (a conta mora
+/// no `seele-nuvem`, junto da regra do teto).
 pub(crate) fn mes_de(segundos: i64) -> String {
-    let dias = segundos.div_euclid(86_400);
-    let z = dias + 719_468;
-    let era = z.div_euclid(146_097);
-    let dia_da_era = z - era * 146_097;
-    let ano_da_era =
-        (dia_da_era - dia_da_era / 1_460 + dia_da_era / 36_524 - dia_da_era / 146_096) / 365;
-    let dia_do_ano = dia_da_era - (365 * ano_da_era + ano_da_era / 4 - ano_da_era / 100);
-    let mes_desde_marco = (5 * dia_do_ano + 2) / 153;
-    let mes = if mes_desde_marco < 10 {
-        mes_desde_marco + 3
-    } else {
-        mes_desde_marco - 9
-    };
-    let ano = ano_da_era + era * 400 + i64::from(mes <= 2);
-    format!("{ano:04}-{mes:02}")
+    seele_nuvem::uso::mes_de(segundos)
 }
 
 #[cfg(test)]

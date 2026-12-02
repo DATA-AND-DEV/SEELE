@@ -93,6 +93,13 @@ const RULES: &[(&str, &[&str])] = &[
     // 8656, que é público, e não o fio do SEELE. Quem o embute é que sabe de
     // amigos, de ligação e de teto escolhido.
     ("seele-repasse", &[]),
+    // A nuvem de voz e tela de quem hospeda (desenho «a voz e a tela pela
+    // nuvem»): o cliente da API do SFU da Cloudflare, a credencial e a regra
+    // pura do uso. Folha, como o `seele-repasse`: fala a API pública da
+    // Cloudflare, e não o fio do SEELE. Existe à parte porque **dois** lados a
+    // usam e um não pode ver o outro: o app (pelo `seele-core`) e o `seeled`
+    // (`--nuvem <arquivo>`), que pelo ADR 0002 não vê o `seele-core`.
+    ("seele-nuvem", &[]),
     (
         "seele-core",
         &[
@@ -107,6 +114,9 @@ const RULES: &[(&str, &[&str])] = &[
             // A ponte de um amigo sobe o TURN embutido (desenho de alcance,
             // §3). O `seele-repasse` é folha: não vê nada da casa.
             "seele-repasse",
+            // A nuvem de quem hospeda: o núcleo guarda o teto único do relay e
+            // do SFU com a regra do `seele-nuvem`, que é folha.
+            "seele-nuvem",
         ],
     ),
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo
@@ -139,7 +149,14 @@ const RULES: &[(&str, &[&str])] = &[
     ("seele-motor-web", &["seele-motor"]),
     // The daemon speaks the wire format and nothing else — e, na 0.17, o fala
     // pelo mesmo transporte de quem liga.
-    ("seele-server", &["seele-proto", "seele-enlace"]),
+    //
+    // E a nuvem de quem hospeda (`seele-nuvem`, folha): o servidor fala com a
+    // API do SFU da Cloudflare em nome dos membros, com a credencial lida de
+    // arquivo. É a API pública da Cloudflare, não o cliente do SEELE.
+    (
+        "seele-server",
+        &["seele-proto", "seele-enlace", "seele-nuvem"],
+    ),
     // Shells translate events into pixels and input into commands. Nothing more.
     //
     // A exceção do `seele-server` é nomeada e tem **dois** motivos, e os dois

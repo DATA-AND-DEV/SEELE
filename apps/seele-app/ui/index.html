@@ -3244,7 +3244,7 @@
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
               <span class="server-secao-nome">REDE</span>
-              <span class="nota">Seu relay da Cloudflare</span>
+              <span class="nota">Sua Cloudflare: relay e nuvem</span>
             </span>
           </button>
         </li>
@@ -4657,7 +4657,7 @@
   <div class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">LIMITE DO MÊS</h3>
-      <p class="nota">Ao chegar nele, o SEELE para de usar o relay</p>
+      <p class="nota">Um só para o relay e a nuvem de voz e tela</p>
     </div>
     <div class="server-bloco-corpo">
       <div class="server-campo">
@@ -4676,6 +4676,78 @@
       </div>
     </div>
   </div>
+
+  <!-- NUVEM-REDE-INICIO: a nuvem de voz e tela de quem hospeda (plano «a voz e
+       a tela pela nuvem», N4). A regra mora em `seele_core::nuvem`; as frases,
+       em `FRASES_DA_NUVEM_NA_REDE`; o desenho, em `desenharNuvem`
+       (`camada-servidores.js`). O token e o segredo entram em campos de senha,
+       que se esvaziam na hora, e nunca voltam à tela: depois de guardado, só o
+       final do App ID aparece. O limite é o de cima, um só com o relay. -->
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">A NUVEM DE VOZ E TELA</h3>
+      <p class="nota">Nos servidores que você hospeda, pelo SFU da sua Cloudflare</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="rede-nuvem-explicacao" class="nota"></p>
+      <p id="rede-nuvem-estado" class="nota">—</p>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">ID DA CONTA</span>
+          <input id="rede-nuvem-conta" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="32">
+        </label>
+        <label class="server-nome-campo">
+          <span class="rotulo">TOKEN DA API COM REALTIME</span>
+          <input id="rede-nuvem-token" type="password" spellcheck="false"
+                 autocomplete="off" autocapitalize="none" maxlength="1024">
+        </label>
+        <p id="rede-nuvem-onde-token" class="nota"></p>
+        <div class="porta-linha">
+          <button id="rede-nuvem-criar" class="botao-fantasma" type="button">CRIAR O APP NA MINHA CONTA</button>
+        </div>
+      </div>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">APP ID DO SFU</span>
+          <input id="rede-nuvem-id" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="128">
+        </label>
+        <label class="server-nome-campo">
+          <span class="rotulo">SEGREDO DO APP</span>
+          <input id="rede-nuvem-segredo" type="password" spellcheck="false"
+                 autocomplete="off" autocapitalize="none" maxlength="1024">
+        </label>
+        <p id="rede-nuvem-onde-app" class="nota"></p>
+        <div class="porta-linha">
+          <button id="rede-nuvem-guardar" class="botao-fantasma" type="button">GUARDAR O APP</button>
+          <button id="rede-nuvem-esquecer" class="botao-fantasma" type="button" hidden>ESQUECER O APP</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">ANTES DE USAR A NUVEM</h3>
+      <p class="nota">O que a Cloudflare vê, e o limite do mês</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="rede-nuvem-aceite" class="nota"></p>
+      <div class="server-dispositivo mods-linha-gestao">
+        <span class="server-dispositivo-nome">
+          <span id="rede-nuvem-aceite-estado" class="mods-id">—</span>
+        </span>
+        <button id="rede-nuvem-aceitar" class="botao-fantasma" type="button">LI E ACEITO</button>
+      </div>
+      <p id="rede-nuvem-uso" class="nota"></p>
+      <div class="porta-linha">
+        <button id="rede-nuvem-testar" class="botao-fantasma" type="button">TESTAR A NUVEM</button>
+      </div>
+      <p id="rede-nuvem-status" class="nota" role="status"></p>
+    </div>
+  </div>
+  <!-- NUVEM-REDE-FIM -->
 
   <!-- PONTE-DE-AMIGO-INICIO: «Deixar meus amigos usarem este PC como ponte»
        (desenho de alcance, §3). A regra mora em `seele_core::repasse_de_amigo`;

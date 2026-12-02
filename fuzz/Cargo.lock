@@ -1070,6 +1070,7 @@ dependencies = [
  "aes-gcm",
  "base64",
  "curve25519-dalek",
+ "getrandom 0.4.3",
  "postcard",
  "serde",
  "serde_json",
