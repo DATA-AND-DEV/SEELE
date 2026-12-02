@@ -336,6 +336,10 @@ const MEDIDOS_POR_CADA_PONTA: &[(&str, &str)] = &[
         "relay_do_caminho",
         "o relay por onde o enlace desta ponta anda (o par do ICE); o navegador não usa relay nesta entrega",
     ),
+    (
+        "qualidade",
+        "o sinal da ligação que esta ponta calcula do rtt, da perda e das lacunas dela (o aviso de qualidade, `seele_ffi::qualidade`); o navegador não mostra o aviso nesta entrega",
+    ),
     ("link", "o enlace desta ponta"),
     ("link_state", "o estado do enlace desta ponta"),
     (
