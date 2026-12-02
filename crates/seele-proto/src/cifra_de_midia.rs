@@ -194,23 +194,131 @@ pub enum ErroDeCifra {
 ///
 /// - Na [`Carga::Voz`], nenhum.
 /// - Na [`Carga::Video`], tudo até o **cabeçalho da primeira unidade NAL de
-///   fatia** (tipos 1 a 5), inclusive: os códigos de início, o SPS, o PPS e o
-///   SEI de antes dela ficam como estão, e o empacotador acha a unidade e o
-///   tipo dela. Sem fatia (um quadro que não é Annex B), nenhum.
+///   fatia** (tipos 1 a 5), inclusive, e mais **o começo do cabeçalho da
+///   fatia, até o `pic_parameter_set_id`** (`first_mb_in_slice`, `slice_type`
+///   e `pic_parameter_set_id`, em Exp-Golomb, 7.3.3): os códigos de início, o
+///   SPS, o PPS e o SEI de antes dela ficam como estão, e o empacotador acha a
+///   unidade e o tipo dela. Sem fatia (um quadro que não é Annex B), nenhum.
+///   Se o último byte desse claro é zero, ele se estende até um que não é.
+///
+/// **Por que o começo da fatia** (a prova, N1, 02/12/2026,
+/// `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`): o desempacotador
+/// H.264 do Chromium e do WebKit lê esses três campos **antes** da
+/// transformação que decifra; com só o cabeçalho da unidade em claro, metade
+/// dos quadros não chegava a quem assiste e quase nada decodificava. Eles não
+/// dizem nada da imagem: a primeira fatia começa no macrobloco 0, o tipo é I
+/// ou P, e o `pps_id` é quase sempre 0.
 ///
 /// Quem recebe chama a mesma função no quadro cifrado e acha o mesmo número:
-/// o começo é igual, e depois dele não há código de início.
+/// a leitura só usa bytes que ficam em claro, e depois deles não há código de
+/// início. A exceção é um quadro cujo cabeçalho de fatia acaba antes do fim
+/// da leitura (H.264 inválido): ele não decifra do outro lado.
 #[must_use]
 pub fn bytes_em_claro(carga: Carga, quadro: &[u8]) -> usize {
     match carga {
         Carga::Voz => 0,
-        Carga::Video => unidades(quadro)
-            .find(|&(inicio, _)| {
-                quadro
-                    .get(inicio)
-                    .is_some_and(|b| matches!(b & 0x1f, 1..=5))
-            })
-            .map_or(0, |(inicio, _)| inicio + 1),
+        Carga::Video => claro_do_video(quadro).0,
+    }
+}
+
+/// O claro do vídeo, e se o cabeçalho da fatia coube inteiro no quadro (só
+/// quando não coube quem recebe pode achar outro número: ver
+/// [`bytes_em_claro`]).
+fn claro_do_video(quadro: &[u8]) -> (usize, bool) {
+    let Some(inicio) = unidades(quadro)
+        .map(|(i, _)| i)
+        .find(|&i| quadro.get(i).is_some_and(|b| matches!(b & 0x1f, 1..=5)))
+    else {
+        return (0, true);
+    };
+    let mut bits = Bits::novo(quadro, inicio + 1);
+    // `first_mb_in_slice`, `slice_type`, `pic_parameter_set_id` (7.3.3).
+    let lido = (0..3).try_for_each(|_| bits.ue());
+    let mut fim = bits.fim();
+    // Cortado (H.264 inválido): o outro lado não vai decifrar mesmo, e o
+    // claro fica no mínimo, o cabeçalho da unidade.
+    if lido == Err(Parou::Acabou) {
+        return (inicio + 1, false);
+    }
+    // O claro nunca termina em zero: a prevenção de emulação da parte cifrada
+    // começa contando do zero, e um `00` no fim do claro mais um `00 01` no
+    // começo da cifra seriam um código de início.
+    while quadro.get(fim.wrapping_sub(1)) == Some(&0) {
+        if fim >= quadro.len() {
+            return (inicio + 1, false);
+        }
+        fim += 1;
+    }
+    (fim, true)
+}
+
+/// Por que a leitura do cabeçalho da fatia parou antes do fim.
+#[derive(Debug, PartialEq, Eq)]
+enum Parou {
+    /// O quadro acabou no meio: H.264 inválido.
+    Acabou,
+    /// Um valor com zeros demais na frente: H.264 inválido, mas quem recebe
+    /// lê os mesmos bytes e para no mesmo lugar.
+    Invalido,
+}
+
+/// Lê os bits de uma unidade NAL, pulando o `03` da prevenção de emulação
+/// (o que vem depois de `00 00`), e lembra até que byte leu.
+struct Bits<'a> {
+    quadro: &'a [u8],
+    byte: usize,
+    bit: u8,
+    zeros: usize,
+}
+
+impl<'a> Bits<'a> {
+    const fn novo(quadro: &'a [u8], desde: usize) -> Self {
+        Self {
+            quadro,
+            byte: desde,
+            bit: 0,
+            zeros: 0,
+        }
+    }
+
+    fn um(&mut self) -> Result<u8, Parou> {
+        if self.bit == 0 && self.zeros >= 2 && self.quadro.get(self.byte) == Some(&EMULACAO) {
+            self.byte += 1;
+            self.zeros = 0;
+        }
+        let byte = *self.quadro.get(self.byte).ok_or(Parou::Acabou)?;
+        let bit = (byte >> (7 - self.bit)) & 1;
+        self.bit += 1;
+        if self.bit == 8 {
+            self.bit = 0;
+            self.byte += 1;
+            self.zeros = if byte == 0 { self.zeros + 1 } else { 0 };
+        }
+        Ok(bit)
+    }
+
+    /// Um `ue(v)` (9.1): só anda, o valor não importa.
+    fn ue(&mut self) -> Result<(), Parou> {
+        let mut zeros = 0;
+        while self.um()? == 0 {
+            zeros += 1;
+            if zeros > 31 {
+                return Err(Parou::Invalido);
+            }
+        }
+        for _ in 0..zeros {
+            self.um()?;
+        }
+        Ok(())
+    }
+
+    /// O primeiro byte depois do último bit lido.
+    const fn fim(&self) -> usize {
+        if self.bit == 0 {
+            self.byte
+        } else {
+            self.byte + 1
+        }
     }
 }
 
@@ -683,15 +791,54 @@ mod testes {
                 claro,
                 "quem recebe não acha o mesmo começo em claro"
             );
-            // A primeira unidade de fatia: o cabeçalho dela fica, o resto não.
-            assert_eq!(
-                cifrado.get(claro - 1).map(|b| b & 0x1f),
-                quadro.get(claro - 1).map(|b| b & 0x1f)
-            );
         }
-        // SPS e PPS ficam em claro; a fatia IDR, só o cabeçalho.
-        assert_eq!(bytes_em_claro(Carga::Video, &quadro_chave()), 23);
-        assert_eq!(bytes_em_claro(Carga::Video, &quadro_comum()), 4);
+        // SPS e PPS ficam em claro; da fatia, o cabeçalho da unidade e o do
+        // começo da fatia até o `pic_parameter_set_id`: na IDR, `0x88` é
+        // `first_mb_in_slice` 0 e `slice_type` 7, e o `pps_id` 0 é o primeiro
+        // bit de `0x84`; na comum, `0x9a` leva os três (0, 5 e 0).
+        assert_eq!(bytes_em_claro(Carga::Video, &quadro_chave()), 25);
+        assert_eq!(bytes_em_claro(Carga::Video, &quadro_comum()), 5);
+    }
+
+    /// A prova (N1, `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`): o
+    /// desempacotador H.264 do navegador (Chromium e WebKit) lê o começo do
+    /// cabeçalho da fatia **antes** da transformação que decifra. Com só o
+    /// cabeçalho da unidade em claro, metade dos quadros não chegava a quem
+    /// assiste e quase nada decodificava.
+    #[test]
+    fn o_comeco_do_cabecalho_da_fatia_fica_em_claro_ate_o_pps() {
+        // `0xc0`: `first_mb_in_slice` 0, `slice_type` 0, e o `pps_id` começa
+        // com 6 zeros; `0x40`: o 7º zero, o `1`, e 6 bits; `0x00`: o último
+        // bit do `pps_id`. Um claro que terminasse em zero encostaria na cifra
+        // e poderia formar um `00 00 01`: ele se estende até um byte que não é
+        // zero.
+        let mut q = vec![0, 0, 1, 0x41, 0xc0, 0x40, 0x00, 0x00, 0x55];
+        q.extend((0..50_u8).map(|i| i | 1));
+        assert_eq!(bytes_em_claro(Carga::Video, &q), 9);
+        let k = chave(1, 2);
+        let cifrado = Cifrador::novo(&k, 3).cifrar(Carga::Video, &q).unwrap();
+        assert_eq!(cifrado.get(..9), q.get(..9));
+        assert_eq!(bytes_em_claro(Carga::Video, &cifrado), 9);
+        assert_eq!(
+            Decifrador::com_chaves(&[k])
+                .decifrar(Carga::Video, 3, &cifrado)
+                .unwrap(),
+            q
+        );
+    }
+
+    #[test]
+    fn a_prevencao_de_emulacao_no_cabecalho_da_fatia_e_pulada_na_leitura() {
+        // `first_mb_in_slice` com 23 zeros na frente: `00 00 03 01` são 16
+        // zeros, o `03` que a prevenção de emulação pôs (não conta), e
+        // `0x01` (7 zeros e o `1`). Os 23 bits do valor vêm depois.
+        let mut q = vec![0, 0, 1, 0x41, 0x00, 0x00, 0x03, 0x01];
+        q.extend_from_slice(&[0xff, 0xff, 0xfe, 0xff]);
+        q.extend((0..50_u8).map(|i| i | 1));
+        // 23 bits do valor: `ff ff` e 7 de `fe`; o `slice_type` (`011`, 2) é
+        // o último bit de `fe` e dois de `ff`; o `pps_id` (`1`, 0), o 3º de
+        // `ff`, o 12º byte.
+        assert_eq!(bytes_em_claro(Carga::Video, &q), 12);
     }
 
     #[test]
@@ -722,7 +869,7 @@ mod testes {
         // Muitos zeros cifrados acabam dando `00 00 0x` em algum lugar, e os
         // contadores pequenos do rodapé são quase todos zero.
         for n in 0..300_u32 {
-            let mut quadro = vec![0, 0, 0, 1, 0x41];
+            let mut quadro = vec![0, 0, 0, 1, 0x41, 0x9a];
             quadro.extend(std::iter::repeat_n(0_u8, (n % 40) as usize));
             let cifrado = cifrador.cifrar(Carga::Video, &quadro).unwrap();
             let claro = bytes_em_claro(Carga::Video, &cifrado);
@@ -1007,6 +1154,13 @@ mod testes {
             let mut cifrador = Cifrador::novo(&k, remetente);
             let mut decifrador = Decifrador::com_chaves(&[k]);
             for carga in [Carga::Voz, Carga::Video] {
+                // Um cabeçalho de fatia cortado pelo fim do quadro (H.264
+                // inválido) é o único caso em que quem recebe não acha o mesmo
+                // claro: ele lê cifra onde quem mandou não tinha nada. O
+                // quadro não decifra, e isso basta.
+                if carga == Carga::Video && !claro_do_video(&quadro).1 {
+                    continue;
+                }
                 let cifrado = cifrador.cifrar(carga, &quadro).unwrap();
                 if carga == Carga::Video {
                     let claro = bytes_em_claro(carga, &quadro);

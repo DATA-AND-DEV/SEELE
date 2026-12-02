@@ -8,8 +8,10 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::too_many_lines,
+    clippy::large_enum_variant,
     missing_docs,
-    reason = "bancada de medida: falha é pânico, e os números cabem nas conversões"
+    reason = "bancada de medida: falha é pânico, os números cabem nas conversões, \
+              e um cifrador por célula não pede caixa"
 )]
 
 // ---- a cifra descartável ------------------------------------------------------
@@ -32,6 +34,9 @@ mod cifra {
         /// e **escapado** (a prevenção de emulação do H.264: nenhum `00 00 0x`
         /// com x ≤ 3 dentro do que foi cifrado).
         Nal { claro: usize },
+        /// A cifra de verdade, a da N3 (`seele_proto::cifra_de_midia`), com o
+        /// `bytes_em_claro` dela. Não passa por este módulo: ver `Saida`.
+        DaN3,
     }
 
     use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -152,6 +157,7 @@ mod cifra {
                 Forma::Claro => return quadro.to_vec(),
                 Forma::Inteiro => return self.cifrar_tudo(quadro),
                 Forma::Nal { claro } => claro,
+                Forma::DaN3 => unreachable!("a forma da N3 cifra pelo seele_proto"),
             };
             let unidades = nals(quadro);
             // (o que fica em claro, o que é cifrado) de cada NAL.
@@ -242,6 +248,7 @@ mod cifra {
                 Forma::Claro => return Ok(quadro.to_vec()),
                 Forma::Inteiro => return self.decifrar_tudo(remetente, quadro),
                 Forma::Nal { claro } => claro,
+                Forma::DaN3 => unreachable!("a forma da N3 decifra pelo seele_proto"),
             };
             let unidades = nals(quadro);
             let mut em_claro = Vec::new();
@@ -549,6 +556,91 @@ fn ler_voz(dados: &[u8]) -> Option<(u32, u64)> {
         u32::from_be_bytes(dados.get(1..5)?.try_into().ok()?),
         u64::from_be_bytes(dados.get(5..13)?.try_into().ok()?),
     ))
+}
+
+// ---- a cifra de quem transmite e de quem assiste ------------------------------------
+
+use seele_proto::cifra_de_midia as n3;
+
+/// Os remetentes da forma da N3: **um por faixa** (o contrato do
+/// `cifra_de_midia`: um remetente nunca se repete sob a mesma chave).
+const REMETENTE_DO_VIDEO: u32 = 1;
+const REMETENTE_DA_VOZ: u32 = 2;
+
+fn chave_da_n3() -> n3::ChaveDaEpoca {
+    n3::ChaveDaEpoca::de_bytes(0, CHAVE_DO_GRUPO)
+}
+
+/// Quem transmite cifra pela forma da prova ou pela da N3.
+enum Saida {
+    Prova(Cifrador),
+    DaN3 {
+        video: n3::Cifrador,
+        voz: n3::Cifrador,
+    },
+}
+
+impl Saida {
+    fn nova(forma: Forma) -> Self {
+        if forma == Forma::DaN3 {
+            Self::DaN3 {
+                video: n3::Cifrador::novo(&chave_da_n3(), REMETENTE_DO_VIDEO),
+                voz: n3::Cifrador::novo(&chave_da_n3(), REMETENTE_DA_VOZ),
+            }
+        } else {
+            Self::Prova(Cifrador::novo(CHAVE_DO_GRUPO, 0, REMETENTE))
+        }
+    }
+
+    fn video(&mut self, forma: Forma, quadro: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Prova(c) => c.cifrar_video(forma, quadro),
+            Self::DaN3 { video, .. } => video.cifrar(n3::Carga::Video, quadro).unwrap(),
+        }
+    }
+
+    fn voz(&mut self, forma: Forma, pacote: Vec<u8>) -> Vec<u8> {
+        match self {
+            Self::Prova(_) if forma == Forma::Claro => pacote,
+            Self::Prova(c) => c.cifrar_tudo(&pacote),
+            Self::DaN3 { voz, .. } => voz.cifrar(n3::Carga::Voz, &pacote).unwrap(),
+        }
+    }
+}
+
+/// Quem assiste decifra pela forma da prova ou pela da N3.
+enum Entrada {
+    Prova(Decifrador),
+    DaN3(n3::Decifrador),
+}
+
+impl Entrada {
+    fn nova(forma: Forma) -> Self {
+        if forma == Forma::DaN3 {
+            Self::DaN3(n3::Decifrador::com_chaves(&[chave_da_n3()]))
+        } else {
+            Self::Prova(Decifrador::novo(CHAVE_DO_GRUPO))
+        }
+    }
+
+    fn video(&mut self, forma: Forma, quadro: &[u8]) -> Result<Vec<u8>, ()> {
+        match self {
+            Self::Prova(d) => d.decifrar_video(forma, REMETENTE, quadro).map_err(drop),
+            Self::DaN3(d) => d
+                .decifrar(n3::Carga::Video, REMETENTE_DO_VIDEO, quadro)
+                .map_err(drop),
+        }
+    }
+
+    fn voz(&mut self, forma: Forma, pacote: Vec<u8>) -> Result<Vec<u8>, ()> {
+        match self {
+            Self::Prova(_) if forma == Forma::Claro => Ok(pacote),
+            Self::Prova(d) => d.decifrar_tudo(REMETENTE, &pacote).map_err(drop),
+            Self::DaN3(d) => d
+                .decifrar(n3::Carga::Voz, REMETENTE_DA_VOZ, &pacote)
+                .map_err(drop),
+        }
+    }
 }
 
 // ---- uma ponta: um `Rtc`, um socket e a perda ------------------------------------
@@ -899,7 +991,7 @@ async fn transmitir(
     carga: Carga,
     painel: Arc<Painel>,
 ) {
-    let mut cifrador = Cifrador::novo(CHAVE_DO_GRUPO, 0, REMETENTE);
+    let mut cifrador = Saida::nova(forma);
     let periodo = Duration::from_secs(1) / QUADROS_POR_SEGUNDO;
     let mut quadro = tokio::time::interval(periodo);
     quadro.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -930,7 +1022,7 @@ async fn transmitir(
                 let zero = *zero_us.get_or_insert(instante);
                 let chave = quer_chave;
                 let dados = quadro_h264(chave, id, instante, if chave { carga.chave } else { carga.delta });
-                let dados = cifrador.cifrar_video(forma, &dados);
+                let dados = cifrador.video(forma, &dados);
                 if chave && std::env::var_os("PROVA_DETALHE").is_some() {
                     eprintln!("      t={}ms chave {id} de {} bytes sai", agora_us() / 1000, dados.len());
                 }
@@ -951,10 +1043,7 @@ async fn transmitir(
                     continue;
                 }
                 let instante = agora_us();
-                let mut dados = voz(numero_da_voz, instante);
-                if forma != Forma::Claro {
-                    dados = cifrador.cifrar_tudo(&dados);
-                }
+                let dados = cifrador.voz(forma, voz(numero_da_voz, instante));
                 let tempo = MediaTime::new(
                     u64::from(numero_da_voz) * 960,
                     str0m::media::Frequency::FORTY_EIGHT_KHZ,
@@ -978,7 +1067,7 @@ async fn assistir(
     forma: Forma,
     painel: Arc<Painel>,
 ) {
-    let decifrador = Decifrador::novo(CHAVE_DO_GRUPO);
+    let mut decifrador = Entrada::nova(forma);
     let mut ultimo: Option<u32> = None;
     let mut quebrada = false;
     let mut ultimo_pedido: Option<Instant> = None;
@@ -990,7 +1079,7 @@ async fn assistir(
                 None => return,
                 Some(Aviso::Midia { tipo: MediaKind::Video, dados, .. }) => {
                     painel.quadros_entregues.fetch_add(1, Ordering::Relaxed);
-                    let aberto = decifrador.decifrar_video(forma, REMETENTE, &dados);
+                    let aberto = decifrador.video(forma, &dados);
                     let lido = aberto.as_deref().ok().and_then(ler_quadro_h264);
                     if aberto.is_err() {
                         painel.indecifraveis.fetch_add(1, Ordering::Relaxed);
@@ -1028,11 +1117,7 @@ async fn assistir(
                     }
                 }
                 Some(Aviso::Midia { tipo: MediaKind::Audio, dados, .. }) => {
-                    let aberto = if forma == Forma::Claro {
-                        Ok(dados)
-                    } else {
-                        decifrador.decifrar_tudo(REMETENTE, &dados)
-                    };
+                    let aberto = decifrador.voz(forma, dados);
                     match aberto.ok().as_deref().and_then(ler_voz) {
                         Some((n, saiu)) => {
                             if vozes.insert(n) {
@@ -1231,6 +1316,7 @@ const fn nome_da_forma(forma: Forma) -> &'static str {
         Forma::Claro => "claro",
         Forma::Inteiro => "inteiro",
         Forma::Nal { .. } => "NAL",
+        Forma::DaN3 => "N3",
     }
 }
 
@@ -1359,6 +1445,34 @@ mod testes_do_caminho {
         let vistas = teste.cargas_vistas();
         assert!(vistas.iter().any(|c| tem(c, MARCA)));
         assert!(vistas.iter().any(|c| tem(c, &[0x5A; 16])));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_forma_da_n3_passa_pelo_str0m_e_pelo_sfu_de_teste_sem_ser_lida() {
+        // A cifra de verdade (`seele_proto::cifra_de_midia`), um remetente por
+        // faixa, como o contrato dela pede.
+        let hoje = medir(&Caminho::Hoje, Forma::DaN3, 0.0, rapido()).await;
+        assert!(hoje.exibidos * 100 >= hoje.gerados * 95, "hoje: {hoje:?}");
+        assert_eq!(hoje.indecifraveis, 0, "hoje: {hoje:?}");
+        assert!(hoje.voz_perdida() < 0.02, "hoje: {hoje:?}");
+
+        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let api = Arc::new(sfu::Api::nova(
+            &teste.url(),
+            teste.app_id().to_owned(),
+            teste.segredo().to_owned(),
+        ));
+        let nuvem = Caminho::Nuvem(api, "SFU de teste");
+        let m = medir(&nuvem, Forma::DaN3, 0.0, rapido()).await;
+        assert!(m.exibidos * 100 >= m.gerados * 95, "nuvem: {m:?}");
+        assert_eq!(m.indecifraveis, 0, "nuvem: {m:?}");
+        assert!(m.voz_perdida() < 0.02, "nuvem: {m:?}");
+        let vistas = teste.cargas_vistas();
+        assert!(!vistas.iter().any(|c| tem(c, MARCA)), "o SFU leu um quadro");
+        assert!(
+            !vistas.iter().any(|c| tem(c, &[0x5A; 16])),
+            "o SFU leu uma voz"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1935,6 +2049,7 @@ fn argumentos() -> Argumentos {
                     .map(|f| match f {
                         "claro" => Forma::Claro,
                         "inteiro" => Forma::Inteiro,
+                        "n3" => Forma::DaN3,
                         nal if nal.starts_with("nal") => Forma::Nal {
                             claro: nal.trim_start_matches("nal").parse().unwrap_or(1),
                         },
@@ -2092,6 +2207,7 @@ async fn main() {
             let forma = match *forma {
                 "claro" => Forma::Claro,
                 "inteiro" => Forma::Inteiro,
+                "N3" => Forma::DaN3,
                 _ => Forma::Nal { claro: 1 },
             };
             let p: f64 = perda

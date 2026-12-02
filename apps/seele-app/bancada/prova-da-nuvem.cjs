@@ -35,6 +35,12 @@
 // - `nalN`: o começo de cada NAL e os primeiros N bytes de cada fatia (NAL 1
 //   a 5) em claro, SPS e PPS em claro, o resto cifrado e escapado (a prevenção
 //   de emulação do H.264), com `0x80` no fim. A voz vai sempre inteira cifrada.
+// - `n3`: a forma de `seele_proto::cifra_de_midia` (N3), byte a byte: em
+//   claro até o cabeçalho da primeira NAL de fatia e o começo do cabeçalho da
+//   fatia até o `pic_parameter_set_id` (o `bytes_em_claro` depois da prova), o
+//   resto do quadro cifrado junto (as fatias seguintes também), o AAD com o
+//   tipo da carga, o rodapé e o claro; um remetente por faixa. `n3-antiga`: a
+//   mesma, com o `bytes_em_claro` de antes da prova (só o cabeçalho da NAL).
 //
 // AES-256-GCM; nonce = remetente (u32) ‖ contador (u64), um contador por
 // remetente para a voz e o vídeo juntos; o cabeçalho de 9 bytes (época u8,
@@ -316,6 +322,128 @@ async function decifrarNal(quadro, claro, rem) {
   return { dados: juntar(saida), instante };
 }
 
+// ---- a forma da N3 (seele_proto::cifra_de_midia), byte a byte ----
+// O claro vai até o cabeçalho da primeira NAL de fatia (mais "extra" bytes, na
+// variante n3+K); o AAD é o tipo da carga (1 voz, 2 vídeo), o rodapé e o claro
+// conferido (cada unidade com o tamanho u32 na frente); no vídeo, a cifra e o
+// rodapé ganham 0x80 e passam pela prevenção de emulação, começando do zero.
+// Um remetente por faixa, cada um com o seu contador.
+const contadoresN3 = { video: 0n, audio: 0n };
+const REMETENTE_N3 = { video: 1, audio: 2 };
+
+function unidadesN3(q) {
+  const inicios = [];
+  for (let i = 0; i + 2 < q.length; i += 1) if (q[i] === 0 && q[i + 1] === 0 && q[i + 2] === 1) inicios.push(i + 3);
+  return inicios.map((inicio, k) => {
+    let fim = k + 1 < inicios.length ? inicios[k + 1] - 3 : q.length;
+    fim = Math.max(fim, inicio);
+    while (fim > inicio && q[fim - 1] === 0) fim -= 1;
+    return [inicio, fim];
+  });
+}
+
+// O claro de bytes_em_claro: até o cabeçalho da primeira fatia e, na regra
+// nova, o começo do cabeçalho da fatia até o pic_parameter_set_id (Exp-Golomb,
+// pulando o 03 da prevenção de emulação), estendido até um byte que não é zero.
+// "antiga" é a regra de antes da prova: só o cabeçalho da unidade.
+function claroN3(tipo, q, antiga) {
+  if (tipo === "audio") return 0;
+  const u = unidadesN3(q).find(([i]) => { const t = q[i] & 0x1f; return t >= 1 && t <= 5; });
+  if (!u) return 0;
+  const inicio = u[0];
+  if (antiga) return inicio + 1;
+  let byte = inicio + 1, bit = 0, zeros = 0;
+  const um = () => {
+    if (bit === 0 && zeros >= 2 && q[byte] === 3) { byte += 1; zeros = 0; }
+    if (byte >= q.length) throw new Error("acabou");
+    const b = q[byte];
+    const v = (b >> (7 - bit)) & 1;
+    bit += 1;
+    if (bit === 8) { bit = 0; byte += 1; zeros = b === 0 ? zeros + 1 : 0; }
+    return v;
+  };
+  const ue = () => {
+    let z = 0;
+    while (um() === 0) { z += 1; if (z > 31) return false; }
+    for (let i = 0; i < z; i += 1) um();
+    return true;
+  };
+  try {
+    for (let i = 0; i < 3; i += 1) if (!ue()) break;
+  } catch (_) {
+    return inicio + 1;
+  }
+  let fim = bit === 0 ? byte : byte + 1;
+  while (q[fim - 1] === 0) {
+    if (fim >= q.length) return inicio + 1;
+    fim += 1;
+  }
+  return fim;
+}
+
+function conferidoN3(tipo, claro) {
+  if (tipo === "audio") return claro;
+  const us = unidadesN3(claro);
+  let primeiro = us.length ? us[0][0] - 3 : claro.length;
+  while (primeiro > 0 && claro[primeiro - 1] === 0) primeiro -= 1;
+  const pedacos = [claro.subarray(0, primeiro), ...us.map(([i, f]) => claro.subarray(i, f))];
+  return juntar(pedacos.flatMap((p) => { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, p.length); return [t, p]; }));
+}
+
+function escaparN3(dados) {
+  const saida = [];
+  let zeros = 0;
+  for (const b of dados) {
+    if (zeros >= 2 && b <= 3) { saida.push(3); zeros = 0; }
+    saida.push(b);
+    zeros = b === 0 ? zeros + 1 : 0;
+  }
+  return Uint8Array.from(saida);
+}
+
+function desescaparN3(dados) {
+  const saida = [];
+  let zeros = 0;
+  for (const b of dados) {
+    if (zeros >= 2 && b === 3) { zeros = 0; continue; }
+    saida.push(b);
+    zeros = b === 0 ? zeros + 1 : 0;
+  }
+  return Uint8Array.from(saida);
+}
+
+async function cifrarN3(tipo, dados, instante, extra) {
+  const n = claroN3(tipo, dados, extra);
+  const claro = dados.subarray(0, n);
+  const cont = contadoresN3[tipo];
+  contadoresN3[tipo] += 1n;
+  const rodape = new Uint8Array(CABECALHO);
+  new DataView(rodape.buffer).setBigUint64(1, cont);
+  const aad = juntar([Uint8Array.of(tipo === "audio" ? 1 : 2), rodape, conferidoN3(tipo, claro)]);
+  const cifra = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce(REMETENTE_N3[tipo], cont), additionalData: aad }, chave, juntar([dados.subarray(n), instante])));
+  const corpo = juntar([cifra, rodape]);
+  return tipo === "audio" ? juntar([claro, corpo]) : juntar([claro, escaparN3(juntar([corpo, Uint8Array.of(0x80)]))]);
+}
+
+async function decifrarN3(tipo, dados, extra) {
+  const n = claroN3(tipo, dados, extra);
+  const claro = dados.subarray(0, n);
+  let corpo = dados.subarray(n);
+  if (tipo !== "audio") {
+    corpo = desescaparN3(corpo);
+    if (corpo[corpo.length - 1] !== 0x80) throw new Error("sem a parada");
+    corpo = corpo.subarray(0, corpo.length - 1);
+  }
+  const rodape = corpo.subarray(corpo.length - CABECALHO);
+  const cont = new DataView(rodape.buffer, rodape.byteOffset).getBigUint64(1);
+  const aad = juntar([Uint8Array.of(tipo === "audio" ? 1 : 2), rodape, conferidoN3(tipo, claro)]);
+  const aberto = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce(REMETENTE_N3[tipo], cont), additionalData: aad }, chave, corpo.subarray(0, corpo.length - CABECALHO)));
+  return {
+    dados: juntar([claro, aberto.subarray(0, aberto.length - 8)]),
+    instante: new DataView(aberto.buffer, aberto.byteOffset + aberto.length - 8).getFloat64(0),
+  };
+}
+
 const hex = (instante) => new TextEncoder().encode(Math.round(instante * 1000).toString(16).padStart(16, "0"));
 const deHex = (b) => parseInt(new TextDecoder().decode(b), 16) / 1000;
 
@@ -325,7 +453,8 @@ async function sair(quadro, tipo, forma, claro) {
   const bytes = new Uint8Array(8);
   new DataView(bytes.buffer).setFloat64(0, instante);
   let saida;
-  if (forma === "claro") saida = juntar([dados, hex(instante)]);
+  if (forma === "n3") saida = await cifrarN3(tipo, dados, bytes, claro);
+  else if (forma === "claro") saida = juntar([dados, hex(instante)]);
   else if (tipo === "audio" || forma === "inteiro") saida = await selar(juntar([dados, bytes]), new Uint8Array(0));
   else saida = (await cifrarNal(dados, bytes, claro)) ?? juntar([dados, hex(instante)]);
   contas.saida[tipo] += 1;
@@ -337,7 +466,9 @@ async function sair(quadro, tipo, forma, claro) {
 async function entrar(quadro, tipo, forma, claro, rem) {
   const dados = new Uint8Array(quadro.data);
   let aberto;
-  if (forma === "claro") {
+  if (forma === "n3") {
+    aberto = await decifrarN3(tipo, dados, claro);
+  } else if (forma === "claro") {
     aberto = { dados: dados.subarray(0, dados.length - 16), instante: deHex(dados.subarray(dados.length - 16)) };
   } else if (tipo === "audio" || forma === "inteiro") {
     const a = await abrir(rem, dados, new Uint8Array(0));
@@ -401,8 +532,11 @@ function novoWorker() {
 
 function transformar(alvo, worker, lado, tipo, forma) {
   if (forma === "sem-transformacao") return;
-  const claro = forma.startsWith("nal") ? Number(forma.slice(3)) : 0;
-  alvo.transform = new RTCRtpScriptTransform(worker, { lado, tipo, forma: forma.replace(/\d+$/, ""), claro, rem: REMETENTE, chaveBruta: CHAVE });
+  // nalN: N bytes da fatia em claro; n3-antiga: a forma da N3 com a regra de
+  // antes da prova (só o cabeçalho da unidade em claro).
+  const claro = forma.startsWith("nal") ? Number(forma.slice(3)) : forma === "n3-antiga" ? 1 : 0;
+  const base = forma.startsWith("n3") ? "n3" : forma.replace(/\d+$/, "");
+  alvo.transform = new RTCRtpScriptTransform(worker, { lado, tipo, forma: base, claro, rem: REMETENTE, chaveBruta: CHAVE });
 }
 
 /** Espera o ICE juntar os candidatos: as descrições vão inteiras, sem trickle. */
