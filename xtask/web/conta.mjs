@@ -1,7 +1,10 @@
 // A conta na página (C4), DENTRO do `.wasm` do `seele-web` e pela fronteira
 // de verdade.
 //
-//     node xtask/web/conta.mjs <seele_web.wasm>
+//     node xtask/web/conta.mjs <seele_web_conta.wasm> <seele_web.wasm>
+//
+// A conta mora num segundo `.wasm` (a feature `conta` do `seele-web`): o da
+// página, o mesmo da voz e do celular, **não a leva** — o passo 0 confere.
 //
 // # Por que isto não se prova só no nativo
 //
@@ -24,7 +27,7 @@
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 
-const [caminhoDoWasm] = process.argv.slice(2);
+const [caminhoDoWasm, caminhoDoWasmDaPagina] = process.argv.slice(2);
 const { instance } = await WebAssembly.instantiate(readFileSync(caminhoDoWasm), {});
 const e = instance.exports;
 const enc = new TextEncoder();
@@ -58,6 +61,13 @@ const confere = (caso, condicao, detalhe) => {
 
 const VETOR_AUTH = "b6ba78c1a1b6af501d52d30ffd507f3396e88ba949b722e2a0b2155ca01f428a";
 const VETOR_COFRE = "36b226447d8e9204c46a34710606f461621059163cb45d34e26d8b75d8cc6ee5";
+
+// 0. O `.wasm` da página não leva a conta; o da conta, sim.
+if (caminhoDoWasmDaPagina) {
+  const daPagina = (await WebAssembly.instantiate(readFileSync(caminhoDoWasmDaPagina), {})).instance.exports;
+  confere("separados", typeof daPagina.conta_operar === "undefined", "o seele_web.wasm leva a conta_operar");
+}
+confere("separados", typeof e.conta_operar === "function", "o .wasm da conta não tem a conta_operar");
 
 // 1. O vetor fixo.
 {

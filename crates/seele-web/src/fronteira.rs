@@ -170,8 +170,9 @@
 //! | `voz_tocar_recepcao(agora_ms, fora)` | 0 | `{"jitter_ms", "perda", "relato": {"perda", "jitter_ms"} \| null}` |
 //! | | 1 | `{"erro": …}` |
 //!
-//! **A conta na página** (C4; [`crate::conta`]): entrar, abrir o cofre e as
-//! listas cifradas, pelo mesmo `seele-conta` do app.
+//! **A conta na página** (C4; `crate::conta`): entrar, abrir o cofre e as
+//! listas cifradas, pelo mesmo `seele-conta` do app. Só no `.wasm` da conta
+//! (a feature `conta`, o `seele_web_conta.wasm`).
 //!
 //! | função | devolve | na saída |
 //! |---|---|---|
@@ -428,12 +429,13 @@ pub unsafe extern "C" fn chamada_operar(ptr: *const u8, len: usize) -> u32 {
     dizer(lido.to_string().into_bytes(), codigo)
 }
 
-/// Uma ação da conta na página ([`crate::conta`]), em JSON: 0 com a
-/// resposta, ou 1 com `{"erro": …}`.
+/// Uma ação da conta na página (`crate::conta`), em JSON: 0 com a
+/// resposta, ou 1 com `{"erro": …}`. Só com a feature `conta`.
 ///
 /// # Safety
 ///
 /// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "conta")]
 #[no_mangle]
 pub unsafe extern "C" fn conta_operar(ptr: *const u8, len: usize) -> u32 {
     // SAFETY: repassa o contrato desta função ao de `entrada`.
@@ -2711,11 +2713,12 @@ pub mod prova {
     }
 
     /// **Só para a bancada**: o `POST /v1/contas` de uma conta de teste
-    /// ([`crate::conta::criar_para_a_bancada`]). A página só entra.
+    /// (`crate::conta::criar_para_a_bancada`). A página só entra.
     ///
     /// # Safety
     ///
     /// `ptr` e `len` como em [`entrada`].
+    #[cfg(feature = "conta")]
     #[no_mangle]
     pub unsafe extern "C" fn conta_prova_criar(ptr: *const u8, len: usize) -> u32 {
         // SAFETY: repassa o contrato desta função ao de `entrada`.

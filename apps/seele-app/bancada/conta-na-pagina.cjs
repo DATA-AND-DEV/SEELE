@@ -2,10 +2,12 @@
 // de verdade subido aqui.
 //
 //     node apps/seele-app/bancada/conta-na-pagina.cjs \
-//       target/wasm32-unknown-unknown/release/seele_web.wasm [target/debug/seele-contas]
+//       target/wasm32-unknown-unknown/release/seele_web.wasm \
+//       target/wasm32-unknown-unknown/release/seele_web_conta.wasm [target/debug/seele-contas]
 //
-// O `.wasm` vem do `cargo xtask web`, com a `prova`: a bancada cria a conta
-// de teste pelo `conta_prova_criar` (a página só entra, decisão F). O
+// Os dois `.wasm` vêm do `cargo xtask web`, com a `prova`: o da página e o da
+// conta (a feature `conta`), que a página só baixa ao entrar. A bancada cria a
+// conta de teste pelo `conta_prova_criar` (a página só entra, decisão F). O
 // `seele-contas` sobe com `--correio registrar` (o link de confirmação sai no
 // registro) e com `--origem` igual à origem desta página: o CORS é o de
 // produção.
@@ -13,6 +15,8 @@
 // O que ela prova, pela aba CONTA (a marcação é a do `index.html`, copiada
 // entre as marcas CONTA-WEB):
 //
+// 0. **sem conta, o `.wasm` da conta nunca é pedido**: a página carrega, faz
+//    a identidade dela e recarrega sem baixá-lo;
 // 1. **recusas com a frase certa**: e-mail sem confirmar, senha errada, e uma
 //    origem que não está no `--origem` do serviço (o navegador barra a
 //    resposta: «não respondeu»);
@@ -43,16 +47,16 @@ const engines = require("./playwright.cjs");
 
 const raiz = path.resolve(__dirname, "../../..");
 const ui = path.join(raiz, "apps/seele-app/ui");
-const [caminhoDoWasm, binarioDoServico = path.join(raiz, "target/debug/seele-contas")] = process.argv.slice(2);
-if (!caminhoDoWasm || !fs.existsSync(caminhoDoWasm) || !fs.existsSync(binarioDoServico)) {
-  console.error("uso: node apps/seele-app/bancada/conta-na-pagina.cjs <seele_web.wasm com a prova> [seele-contas]  (cargo xtask web; cargo build -p seele-contas)");
+const [caminhoDoWasm, caminhoDoWasmDaConta, binarioDoServico = path.join(raiz, "target/debug/seele-contas")] = process.argv.slice(2);
+if (![caminhoDoWasm, caminhoDoWasmDaConta, binarioDoServico].every((c) => c && fs.existsSync(c))) {
+  console.error("uso: node apps/seele-app/bancada/conta-na-pagina.cjs <seele_web.wasm> <seele_web_conta.wasm> [seele-contas]  (cargo xtask web, com a prova; cargo build -p seele-contas)");
   process.exit(2);
 }
 
 // ------------------------------------------------- o .wasm, no node
 
 const wasmNoNode = (async () => {
-  const { instance } = await WebAssembly.instantiate(fs.readFileSync(caminhoDoWasm), {});
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(caminhoDoWasmDaConta), {});
   const e = instance.exports;
   return (funcao, pedido) => {
     const bytes = new TextEncoder().encode(JSON.stringify(pedido));
@@ -95,10 +99,19 @@ document.addEventListener("DOMContentLoaded", () => {
 </script>`;
 }
 
+/** Quantas vezes a página pediu o `.wasm` da conta. */
+const pedidosDoWasmDaConta = { n: 0 };
+
 function subirAPagina() {
   let urlDoServico = "";
   const servidor = http.createServer((req, res) => {
     const nome = req.url.split("?")[0].slice(1);
+    if (nome === "seele_web_conta.wasm") {
+      pedidosDoWasmDaConta.n += 1;
+      res.setHeader("Content-Type", "application/wasm");
+      res.end(fs.readFileSync(caminhoDoWasmDaConta));
+      return;
+    }
     if (nome === "seele_web.wasm") {
       res.setHeader("Content-Type", "application/wasm");
       res.end(fs.readFileSync(caminhoDoWasm));
@@ -233,6 +246,7 @@ async function rodar(motor, tipo, contexto) {
     const erros = [];
     pagina.on("pageerror", (e) => erros.push(String(e)));
     const origem = `http://127.0.0.1:${paginaHttp.porta}`;
+    pedidosDoWasmDaConta.n = 0;
     await pagina.goto(origem);
 
     // A página antes da conta: uma identidade pessoal, um servidor e um amigo só dela.
@@ -247,8 +261,15 @@ async function rodar(motor, tipo, contexto) {
       return { codigo, publica, caio };
     });
 
+    // 0. Sem conta, o `.wasm` dela não é pedido.
+    await pagina.reload();
+    await pagina.evaluate(() => meuCodigoPessoalWeb());
+    await pagina.waitForTimeout(300);
+    assert.equal(pedidosDoWasmDaConta.n, 0, `${motor}: a página sem conta baixou o .wasm da conta`);
+
     // 1. As recusas.
     await entrarPelaAba(pagina, { email: "bia@exemplo.com", senha: "senha da bia" });
+    assert.ok(pedidosDoWasmDaConta.n >= 1, `${motor}: entrar não usou o .wasm da conta`);
     assert.match(await pagina.textContent("#conta-web-status"), /Confirme o e-mail/, `${motor}: e-mail sem confirmar`);
     await entrarPelaAba(pagina, { email: "ana@exemplo.com", senha: "não é esta" });
     assert.match(await pagina.textContent("#conta-web-status"), /não conferem/, `${motor}: senha errada`);

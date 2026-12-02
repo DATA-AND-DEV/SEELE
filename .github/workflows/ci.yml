@@ -909,7 +909,7 @@ jobs:
       # de ordem segura esta.
       - run: cargo build --quiet --package seele-contas
         if: ${{ !cancelled() }}
-      - run: node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/seele-contas
+      - run: node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # O passo de recorte da foto e da capa do perfil (1.0.1), com o mesmo

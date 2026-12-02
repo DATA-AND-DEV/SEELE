@@ -26,10 +26,11 @@ ed25519-dalek = { version = "3.0.0", default-features = false }
 # A conta na página (C4; desenho da conta, decisões E e F): a senha, o cofre e
 # as listas cifradas pelo mesmo crate do app, para a página chegar às mesmas
 # chaves. Sem E/S e sem acaso próprio: o acaso vem do `crypto.getRandomValues`.
-seele-conta = { path = "../seele-conta" }
+# **Só com a feature `conta`**, que sai num segundo `.wasm` (abaixo).
+seele-conta = { path = "../seele-conta", optional = true }
 # Para ler os campos do pedido da conta pelos tipos do contrato. A mesma
 # versão do `seele-conta`.
-serde = "1.0.229"
+serde = { version = "1.0.229", optional = true }
 
 # Um `.wasm` para a página (`cdylib`) e o crate para os testes nativos (`rlib`).
 [lib]
@@ -40,6 +41,13 @@ crate-type = ["cdylib", "rlib"]
 # bytes-ouro dentro do `.wasm` pelo `cargo xtask web`. O `.wasm` da página sai
 # sem elas.
 prova = []
+# A conta na página (C4), num **segundo `.wasm`**, o `seele_web_conta.wasm`:
+# o Argon2id, a normalização da senha e as listas somam ~330 KB, e o
+# `seele_web.wasm` é o mesmo da voz no `AudioWorklet` e do celular, com teto
+# próprio (`TETO_DO_WASM_DA_PAGINA`). A página só baixa o da conta quando a
+# pessoa entra (ou volta a uma conta lembrada). Decisão do coordenador,
+# 02/12/2026.
+conta = ["dep:seele-conta", "dep:serde"]
 
 # **A folha de lints é copiada, e não herdada**, pela mesma razão do
 # `seele-video` (ADR 0041) e do `seele-instalador` (ADR 0043): exportar uma

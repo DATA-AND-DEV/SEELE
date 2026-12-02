@@ -8,6 +8,8 @@
 //! - o `seele_web.wasm` **sem a `prova`**, compilado num `target/` próprio
 //!   (`target/pacote-web-build/`), para não trocar o que o `xtask web` e as
 //!   bancadas usam, que é o com a `prova`;
+//! - o `seele_web_conta.wasm`, o mesmo crate com a feature `conta` (C4), que a
+//!   página só baixa quando a pessoa entra na conta;
 //! - o `seele_motor_web.wasm`, com o wasi-sdk já conferido. Este passo **nunca
 //!   baixa** o SDK ([`crate::wasi_sdk::caminho_sem_baixar`]);
 //! - o `_headers` e o `404.html` de `apps/seele-app/web/` ([`DA_ORIGEM`]).
@@ -25,7 +27,10 @@
 //! 5. **o `.wasm` da página sem as exportações da `prova`**, lidas do
 //!    `fronteira.rs` do `seele-web`, e o motor com cara de `.wasm`;
 //! 6. **o `.wasm` da página com o perfil dela** (D-web-5, [`PERFIL_DA_PAGINA`]):
-//!    sem a seção `name`, e abaixo de [`TETO_DO_WASM_DA_PAGINA`].
+//!    sem a seção `name`, e abaixo de [`TETO_DO_WASM_DA_PAGINA`]. O mesmo para
+//!    o `seele_web_conta.wasm`, abaixo de [`TETO_DO_WASM_DA_CONTA`];
+//! 8. **a conta só no `.wasm` dela**: o `seele_web.wasm` sem a `conta_operar`,
+//!    e o `seele_web_conta.wasm` com ela.
 //!
 //! 7. **o `404.html`**, sem script. Com ele o Pages responde 404 a um caminho
 //!    que não existe; sem ele, trata o pacote como SPA e responde 200 com o
@@ -332,24 +337,59 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
         Some(Some(_)) => {}
     }
 
-    // 5.
-    match std::fs::read(pasta.join("seele_web.wasm")) {
-        Err(_) => motivos.push("o pacote não tem o `seele_web.wasm`".to_owned()),
-        Ok(bytes) => {
-            if !bytes.starts_with(b"\0asm") {
-                motivos.push("o `seele_web.wasm` não é um `.wasm`".to_owned());
+    // 5. e 6., para os dois `.wasm` do `seele-web`: o da página e o da conta.
+    for (arquivo, teto) in [
+        ("seele_web.wasm", TETO_DO_WASM_DA_PAGINA),
+        ("seele_web_conta.wasm", TETO_DO_WASM_DA_CONTA),
+    ] {
+        let Ok(bytes) = std::fs::read(pasta.join(arquivo)) else {
+            motivos.push(format!("o pacote não tem o `{arquivo}`"));
+            continue;
+        };
+        if !bytes.starts_with(b"\0asm") {
+            motivos.push(format!("o `{arquivo}` não é um `.wasm`"));
+        }
+        for nome in da_prova {
+            if bytes
+                .windows(nome.len())
+                .any(|janela| janela == nome.as_bytes())
+            {
+                motivos.push(format!(
+                    "o `{arquivo}` leva `{nome}`, da `prova`: ele foi compilado para a bateria, \
+                     e não para a origem"
+                ));
             }
-            for nome in da_prova {
-                if bytes
-                    .windows(nome.len())
-                    .any(|janela| janela == nome.as_bytes())
-                {
-                    motivos.push(format!(
-                        "o `seele_web.wasm` leva `{nome}`, da `prova`: ele foi compilado para a bateria, \
-                         e não para a origem"
-                    ));
-                }
-            }
+        }
+        match secoes_proprias(&bytes) {
+            Err(motivo) => motivos.push(format!("o `{arquivo}` não se lê: {motivo}")),
+            Ok(nomes) if nomes.iter().any(|nome| nome == "name") => motivos.push(format!(
+                "o `{arquivo}` leva a seção `name` (os nomes das funções): ele não saiu com \
+                 o perfil da página (D-web-5)"
+            )),
+            Ok(_) => {}
+        }
+        if bytes.len() > teto {
+            motivos.push(format!(
+                "o `{arquivo}` tem {} bytes, acima do teto de {teto} \
+                 (D-web-5): meça de novo o que chega ao celular antes de subir o teto",
+                bytes.len()
+            ));
+        }
+        // 8. A conta mora só no segundo: o da página é o da voz e do celular.
+        let leva_a_conta = bytes
+            .windows(EXPORTACAO_DA_CONTA.len())
+            .any(|janela| janela == EXPORTACAO_DA_CONTA.as_bytes());
+        if arquivo == "seele_web.wasm" && leva_a_conta {
+            motivos.push(format!(
+                "o `seele_web.wasm` leva `{EXPORTACAO_DA_CONTA}`: a conta (a feature `conta`) \
+                 vai só no `seele_web_conta.wasm`, que a página baixa ao entrar"
+            ));
+        }
+        if arquivo == "seele_web_conta.wasm" && !leva_a_conta {
+            motivos.push(format!(
+                "o `seele_web_conta.wasm` não leva `{EXPORTACAO_DA_CONTA}`: ele não saiu com a \
+                 feature `conta`"
+            ));
         }
     }
     if da_prova.is_empty() {
@@ -357,25 +397,6 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
             "não achei as exportações da `prova` no `fronteira.rs`: esta conferência ficou cega"
                 .to_owned(),
         );
-    }
-    // 6.
-    if let Ok(bytes) = std::fs::read(pasta.join("seele_web.wasm")) {
-        match secoes_proprias(&bytes) {
-            Err(motivo) => motivos.push(format!("o `seele_web.wasm` não se lê: {motivo}")),
-            Ok(nomes) if nomes.iter().any(|nome| nome == "name") => motivos.push(
-                "o `seele_web.wasm` leva a seção `name` (os nomes das funções): ele não saiu com \
-                 o perfil da página (D-web-5)"
-                    .to_owned(),
-            ),
-            Ok(_) => {}
-        }
-        if bytes.len() > TETO_DO_WASM_DA_PAGINA {
-            motivos.push(format!(
-                "o `seele_web.wasm` tem {} bytes, acima do teto de {TETO_DO_WASM_DA_PAGINA} \
-                 (D-web-5): meça de novo o que chega ao celular antes de subir o teto",
-                bytes.len()
-            ));
-        }
     }
     match std::fs::read(pasta.join("seele_motor_web.wasm")) {
         Ok(bytes) if bytes.starts_with(b"\0asm") => {}
@@ -505,6 +526,25 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 /// subir o número calado.
 pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_572_000;
 
+/// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
+/// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
+///
+/// - **02/12/2026 (a conta na página), medido antes de subir:** o da página
+///   com a conta dentro dava 2 893 889 bytes (gzip -9 897 110), contra
+///   2 561 308 (gzip 753 088) sem ela: +332 581, metade do Argon2id com a
+///   normalização da senha (NFC), metade das listas cifradas. Por isso a conta
+///   saiu do `seele_web.wasm` (o da voz no `AudioWorklet` e do celular, que
+///   continua com o teto dele) para este segundo arquivo, que a página só
+///   baixa quando a pessoa entra na conta ou volta a uma lembrada. Decisão do
+///   coordenador. Medido com o arquivo já separado: o `seele_web_conta.wasm`
+///   dá 2 893 889 bytes (gzip -9 897 166), e o `seele_web.wasm` volta aos
+///   2 561 308 de antes, byte a byte. O teto deixa ~2% sobre a medida, e não
+///   autoriza o próximo crescimento sem nova medida.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 2_952_000;
+
+/// A exportação que só o `.wasm` da conta tem.
+const EXPORTACAO_DA_CONTA: &str = "conta_operar";
+
 /// Os nomes das seções próprias (`custom`) de um `.wasm`, lidas do formato:
 /// o cabeçalho, e cada seção com o id e o tamanho em LEB128.
 fn secoes_proprias(bytes: &[u8]) -> Result<Vec<String>, String> {
@@ -548,6 +588,17 @@ fn secoes_proprias(bytes: &[u8]) -> Result<Vec<String>, String> {
 }
 
 fn compilar_wasm_da_pagina() -> Result<PathBuf, String> {
+    compilar_seele_web(&[])
+}
+
+/// O `seele_web_conta.wasm` (C4): o mesmo crate com a feature `conta`, no mesmo
+/// `target/` próprio. Devolve os bytes, porque o da página sai no mesmo lugar.
+fn compilar_wasm_da_conta() -> Result<Vec<u8>, String> {
+    let caminho = compilar_seele_web(&["--features", "conta"])?;
+    std::fs::read(&caminho).map_err(|e| format!("{}: {e}", caminho.display()))
+}
+
+fn compilar_seele_web(features: &[&str]) -> Result<PathBuf, String> {
     let raiz = raiz();
     let construcao = raiz.join("target/pacote-web-build");
     rodar(
@@ -561,6 +612,7 @@ fn compilar_wasm_da_pagina() -> Result<PathBuf, String> {
                 "--target",
                 "wasm32-unknown-unknown",
             ])
+            .args(features)
             .args(
                 PERFIL_DA_PAGINA
                     .iter()
@@ -576,6 +628,8 @@ fn compilar_wasm_da_pagina() -> Result<PathBuf, String> {
 fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
     let raiz = raiz();
     let sdk = crate::wasi_sdk::caminho_sem_baixar()?;
+    // O da conta primeiro: o da página sai depois, no mesmo caminho.
+    let wasm_da_conta = compilar_wasm_da_conta()?;
     let wasm = compilar_wasm_da_pagina()?;
     // O motor não tem `prova`: o `target/` de sempre, o mesmo do `xtask web`.
     rodar(
@@ -605,6 +659,8 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
     ] {
         std::fs::copy(&de, pasta.join(para)).map_err(|e| format!("{}: {e}", de.display()))?;
     }
+    std::fs::write(pasta.join("seele_web_conta.wasm"), &wasm_da_conta)
+        .map_err(|e| format!("seele_web_conta.wasm: {e}"))?;
     for nome in DA_ORIGEM {
         let de = raiz.join("apps/seele-app/web").join(nome);
         std::fs::copy(&de, pasta.join(nome)).map_err(|e| format!("{}: {e}", de.display()))?;
@@ -761,6 +817,11 @@ mod tests {
             wasm_com("nada", b"analisar_link"),
         )
         .unwrap();
+        std::fs::write(
+            pasta.join("seele_web_conta.wasm"),
+            wasm_com("nada", b"conta_operar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(pasta.join("404.html"), "<!doctype html><p>não existe</p>").unwrap();
         pasta
@@ -782,7 +843,7 @@ mod tests {
     /// Cada regra, estragada sozinha, reprova com a frase dela.
     #[test]
     fn cada_regra_reprova_o_que_ela_guarda() {
-        let casos: [Estrago<'_>; 10] = [
+        let casos: [Estrago<'_>; 14] = [
             (
                 "tokens",
                 &|p| std::fs::write(p.join("tokens.css"), ":root { --cor: #fff; }\n").unwrap(),
@@ -845,6 +906,37 @@ mod tests {
                 "sem-motor",
                 &|p| std::fs::remove_file(p.join("seele_motor_web.wasm")).unwrap(),
                 "seele_motor_web.wasm",
+            ),
+            // A conta (C4) só no `.wasm` dela, com o teto dela.
+            (
+                "conta-na-pagina",
+                &|p| {
+                    std::fs::write(p.join("seele_web.wasm"), wasm_com("nada", b"conta_operar"))
+                        .unwrap()
+                },
+                "vai só no `seele_web_conta.wasm`",
+            ),
+            (
+                "conta-sem-feature",
+                &|p| {
+                    std::fs::write(p.join("seele_web_conta.wasm"), wasm_com("nada", b"\0")).unwrap()
+                },
+                "não saiu com a feature `conta`",
+            ),
+            (
+                "sem-conta",
+                &|p| std::fs::remove_file(p.join("seele_web_conta.wasm")).unwrap(),
+                "não tem o `seele_web_conta.wasm`",
+            ),
+            (
+                "conta-grande",
+                &|p| {
+                    let mut grande = vec![0_u8; TETO_DO_WASM_DA_CONTA];
+                    grande.extend_from_slice(b"conta_operar");
+                    std::fs::write(p.join("seele_web_conta.wasm"), wasm_com("nada", &grande))
+                        .unwrap()
+                },
+                "`seele_web_conta.wasm` tem",
             ),
             // Sem o `404.html` o Pages trata o pacote como SPA e responde a
             // qualquer caminho com o `index.html` e 200, sem a CSP da página
@@ -909,6 +1001,11 @@ mod tests {
             std::fs::copy(raiz.join("apps/seele-app/web").join(nome), pasta.join(nome)).unwrap();
         }
         std::fs::write(pasta.join("seele_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(
+            pasta.join("seele_web_conta.wasm"),
+            wasm_com("nada", b"conta_operar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         let congelados = std::fs::read_to_string(raiz.join("design/seele-tokens.css")).unwrap();
         let fronteira =
@@ -922,6 +1019,7 @@ mod tests {
         for (arquivo, recurso) in [
             ("index.html", "celular-entrada.js"),
             ("voz-web.js", "seele_web.wasm"),
+            ("conta-web.js", "seele_web_conta.wasm"),
             ("voz-web.js", "voz-worklet.js"),
             ("mods-no-navegador.js", "seele_motor_web.wasm"),
             ("mods-no-navegador.js", "executor-de-mod.html"),

@@ -106,9 +106,30 @@ function urlDoServicoDeContas() {
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const deBase64url = (texto) => Uint8Array.from(atob(texto.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
+/**
+ * **O `.wasm` da conta é outro arquivo** (a feature `conta` do `seele-web`):
+ * o Argon2id e as listas pesam ~330 KB, e o `seele_web.wasm` é o da voz e do
+ * celular. A página só o baixa quando a pessoa entra na conta, ou volta a uma
+ * lembrada: sem conta, ele nunca é pedido.
+ */
+const ARQUIVO_DO_WASM_DA_CONTA = "seele_web_conta.wasm";
+let bytesDoWasmDaConta = null;
+
 /** Um `.wasm` novo para a conta: o Argon2id cresce a memória dele, e ela some com ele. */
 async function wasmNovoDaConta() {
-  const w = await instanciarOWasmDaSessao();
+  if (!bytesDoWasmDaConta) {
+    bytesDoWasmDaConta = fetch(ARQUIVO_DO_WASM_DA_CONTA).then((resposta) => {
+      if (!resposta.ok) throw "pagina-antiga";
+      return resposta.arrayBuffer();
+    });
+    bytesDoWasmDaConta.catch(() => { bytesDoWasmDaConta = null; });
+  }
+  let w;
+  try {
+    w = (await WebAssembly.instantiate(await bytesDoWasmDaConta, {})).instance.exports;
+  } catch (falha) {
+    throw falha === "pagina-antiga" ? falha : "sem-rede";
+  }
   if (typeof w.conta_operar !== "function") throw "pagina-antiga";
   return (pedido) => chamarOWasmComTexto(w, w.conta_operar, JSON.stringify(pedido));
 }

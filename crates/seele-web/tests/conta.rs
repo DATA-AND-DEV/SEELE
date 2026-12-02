@@ -5,7 +5,11 @@
 //! Tudo pelo `seele-conta`, o mesmo do app, atrás de uma fronteira de JSON
 //! (`conta::operar`). A chave da identidade sai daqui uma vez, em PKCS#8, para
 //! a página a importar no WebCrypto como não exportável.
+//!
+//! Só com a feature `conta` (o `seele_web_conta.wasm`):
+//! `cargo test -p seele-web --features conta`.
 
+#![cfg(feature = "conta")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use seele_conta::api::{
