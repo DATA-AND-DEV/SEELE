@@ -1186,14 +1186,15 @@ async fn montar_hoje(perda: f64, semente: u64) -> Montado {
 #[derive(Debug, Clone)]
 enum Caminho {
     Hoje,
-    Nuvem(Arc<sfu::Api>),
+    /// A API do SFU e o nome da linha na tabela.
+    Nuvem(Arc<sfu::Api>, &'static str),
 }
 
 impl Caminho {
     fn nome(&self) -> &'static str {
         match self {
             Self::Hoje => "hoje (anfitrião)",
-            Self::Nuvem(_) => "nuvem (SFU)",
+            Self::Nuvem(_, nome) => nome,
         }
     }
 }
@@ -1217,7 +1218,7 @@ struct Opcoes {
 async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medida {
     let mut montado = match caminho {
         Caminho::Hoje => montar_hoje(perda, op.semente).await,
-        Caminho::Nuvem(api) => montar_na_nuvem(api, perda, op.semente).await,
+        Caminho::Nuvem(api, _) => montar_na_nuvem(api, perda, op.semente).await,
     };
     let prazo = tokio::time::Instant::now() + Duration::from_secs(15);
     for _ in 0..montado.ligacoes {
@@ -1255,7 +1256,7 @@ async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medid
     for t in tarefas {
         t.abort();
     }
-    if let Caminho::Nuvem(api) = caminho {
+    if let Caminho::Nuvem(api, _) = caminho {
         api.encerrar().await;
     }
     recortar(&painel, inicio, fim, (gerados_antes, gerados_depois))
@@ -1292,6 +1293,57 @@ mod testes_do_caminho {
         );
         // A voz é toda cifrada nas duas formas, e o Opus não olha dentro.
         assert!(inteiro.voz_perdida() < 0.02, "inteiro: {inteiro:?}");
+    }
+
+    fn tem(carga: &[u8], agulha: &[u8]) -> bool {
+        carga.windows(agulha.len()).any(|j| j == agulha)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn pelo_sfu_de_teste_a_forma_nal_chega_e_o_sfu_nao_le_nada() {
+        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let api = Arc::new(sfu::Api::nova(
+            &teste.url(),
+            teste.app_id().to_owned(),
+            teste.segredo().to_owned(),
+        ));
+        let nuvem = Caminho::Nuvem(Arc::clone(&api), "SFU de teste");
+
+        let nal = medir(&nuvem, Forma::Nal { claro: 1 }, 0.0, rapido()).await;
+        assert!(nal.gerados >= 80, "{nal:?}");
+        assert!(nal.exibidos * 100 >= nal.gerados * 95, "NAL: {nal:?}");
+        assert_eq!(nal.indecifraveis, 0, "NAL: {nal:?}");
+        assert!(nal.voz_perdida() < 0.02, "NAL: {nal:?}");
+        let vistas = teste.cargas_vistas();
+        assert!(!vistas.is_empty());
+        // Nem a marca do quadro nem o enchimento da voz passam legíveis.
+        assert!(!vistas.iter().any(|c| tem(c, MARCA)), "o SFU leu um quadro");
+        assert!(
+            !vistas.iter().any(|c| tem(c, &[0x5A; 16])),
+            "o SFU leu uma voz"
+        );
+
+        // O controle: sem cifra, o SFU lê os dois.
+        let claro = medir(&nuvem, Forma::Claro, 0.0, rapido()).await;
+        assert!(
+            claro.exibidos * 100 >= claro.gerados * 95,
+            "claro: {claro:?}"
+        );
+        let vistas = teste.cargas_vistas();
+        assert!(vistas.iter().any(|c| tem(c, MARCA)));
+        assert!(vistas.iter().any(|c| tem(c, &[0x5A; 16])));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_conferencia_da_api_roda_inteira_contra_o_sfu_de_teste() {
+        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let api = Arc::new(sfu::Api::nova(
+            &teste.url(),
+            teste.app_id().to_owned(),
+            teste.segredo().to_owned(),
+        ));
+        assert_eq!(api.com_segredo_errado().await.0, 401);
+        conferir_api(&api).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1481,6 +1533,39 @@ mod sfu {
             .await;
         }
 
+        /// `sessions/new` com um segredo que não é o do app: (estado, corpo).
+        pub async fn com_segredo_errado(&self) -> (u16, String) {
+            let url = format!("{}/apps/{}/sessions/new", self.base, self.app);
+            let r = self
+                .http
+                .post(&url)
+                .bearer_auth("0".repeat(64))
+                .send()
+                .await
+                .expect("o pedido");
+            let estado = r.status().as_u16();
+            (estado, r.text().await.unwrap_or_default())
+        }
+
+        /// `tracks/close` com `force`: devolve o corpo da resposta.
+        pub async fn fechar_a_forca(&self, sessao: &str, mids: &[String]) -> Value {
+            let corpo = json!({
+                "tracks": mids.iter().map(|m| json!({ "mid": m })).collect::<Vec<_>>(),
+                "force": true,
+            });
+            self.pedir(
+                reqwest::Method::PUT,
+                &format!("sessions/{sessao}/tracks/close"),
+                Some(corpo),
+            )
+            .await
+        }
+
+        pub async fn estado(&self, sessao: &str) -> Value {
+            self.pedir(reqwest::Method::GET, &format!("sessions/{sessao}"), None)
+                .await
+        }
+
         /// Fecha as faixas de todas as sessões desta célula (`force`, sem SDP).
         pub async fn encerrar(&self) {
             let sessoes = std::mem::take(&mut *self.sessoes.lock().unwrap());
@@ -1631,6 +1716,126 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
     }
 }
 
+// ---- o que a N2 pediu para conferir na Cloudflare real ----------------------------------
+
+/// As linhas de um SDP que dizem a forma dele, sem endereços: o grupo, as
+/// mídias (com a porta: 0 é mídia parada), a direção, o ICE-lite e os codecs.
+fn forma_do_sdp(sdp: &str) -> Vec<String> {
+    let mut linhas = Vec::new();
+    let mut candidatos = 0;
+    for l in sdp.lines() {
+        if l.starts_with("a=candidate") {
+            candidatos += 1;
+        } else if l.starts_with("a=group")
+            || l.starts_with("m=")
+            || l.starts_with("a=ice-lite")
+            || l.starts_with("a=mid")
+            || matches!(l, "a=sendonly" | "a=recvonly" | "a=sendrecv" | "a=inactive")
+            || (l.starts_with("a=rtpmap") && (l.contains("H264") || l.contains("opus")))
+            || (l.starts_with("a=fmtp") && l.contains("profile-level-id"))
+        {
+            linhas.push(l.to_owned());
+        }
+    }
+    linhas.push(format!("({candidatos} candidatos)"));
+    linhas
+}
+
+/// Roda as conferências e imprime o que a Cloudflare devolveu. Nunca imprime
+/// o segredo nem endereços.
+async fn conferir_api(api: &Arc<sfu::Api>) {
+    println!("## 1. Segredo errado\n");
+    let (estado, corpo) = api.com_segredo_errado().await;
+    println!("`POST sessions/new` com um segredo errado: HTTP {estado}, corpo `{corpo}`\n");
+
+    println!("## 2. Publicar e assinar (as respostas da Cloudflare)\n");
+    let agora = Instant::now();
+    let ip = ip_ate(endereco_do_sfu(api).await);
+    let (_s, e) = socket_em(ip).await;
+    let mut transmissor = configuracao().build(agora);
+    transmissor.add_local_candidate(Candidate::host(e, "udp").unwrap());
+    let mut mudanca = transmissor.sdp_api();
+    let v = mudanca.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
+    let a = mudanca.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let (oferta, pendente) = mudanca.apply().unwrap();
+    let (nome_v, nome_a) = (nome_aleatorio(), nome_aleatorio());
+    let sessao_t = api.nova_sessao().await;
+    let resposta = api
+        .publicar(
+            &sessao_t,
+            &oferta.to_sdp_string(),
+            &[
+                (v.to_string(), nome_v.clone()),
+                (a.to_string(), nome_a.clone()),
+            ],
+        )
+        .await;
+    println!(
+        "A resposta à publicação:\n\n```\n{}\n```\n",
+        forma_do_sdp(&resposta).join("\n")
+    );
+    let aceita = transmissor.sdp_api().accept_answer(
+        pendente,
+        str0m::change::SdpAnswer::from_sdp_string(&resposta).unwrap(),
+    );
+    println!("O str0m aceita a resposta: {}\n", aceita.is_ok());
+
+    let mut espectador = configuracao().build(agora);
+    espectador.add_local_candidate(Candidate::host(e, "udp").unwrap());
+    let sessao_e = api.nova_sessao().await;
+    let remotas = api
+        .assinar(
+            &sessao_e,
+            &[
+                (sessao_t.clone(), nome_v.clone()),
+                (sessao_t.clone(), nome_a.clone()),
+            ],
+        )
+        .await;
+    let oferta = remotas.oferta.expect("a oferta para assinar");
+    println!(
+        "A oferta para assinar:\n\n```\n{}\n```\n",
+        forma_do_sdp(&oferta).join("\n")
+    );
+    let resposta = espectador
+        .sdp_api()
+        .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap());
+    println!("O str0m aceita a oferta: {}\n", resposta.is_ok());
+    if let Ok(r) = resposta {
+        api.renegociar(&sessao_e, &r.to_sdp_string()).await;
+    }
+
+    println!("## 3. Todas as mídias de quem assiste paradas, e assinar de novo\n");
+    let mids: Vec<String> = remotas.mids.iter().map(|(_, m)| m.clone()).collect();
+    let fechou = api.fechar_a_forca(&sessao_e, &mids).await;
+    println!(
+        "`tracks/close` (force) das {} faixas de quem assiste: `{fechou}`\n",
+        mids.len()
+    );
+    let estado = api.estado(&sessao_e).await;
+    println!("`GET` da sessão depois: `{estado}`\n");
+    let de_novo = api
+        .assinar(&sessao_e, &[(sessao_t.clone(), nome_v), (sessao_t, nome_a)])
+        .await;
+    match de_novo.oferta {
+        Some(oferta) => {
+            println!(
+                "A oferta nova:\n\n```\n{}\n```\n",
+                forma_do_sdp(&oferta).join("\n")
+            );
+            let aceita = espectador
+                .sdp_api()
+                .accept_offer(str0m::change::SdpOffer::from_sdp_string(&oferta).unwrap());
+            println!(
+                "O str0m aceita a oferta nova: {:?}\n",
+                aceita.err().map(|e| e.to_string())
+            );
+        }
+        None => println!("Sem oferta nova (requiresImmediateRenegotiation falso).\n"),
+    }
+    api.encerrar().await;
+}
+
 // ---- o relatório -------------------------------------------------------------------------
 
 fn uma_casa(v: f64) -> String {
@@ -1667,16 +1872,18 @@ struct Argumentos {
     perdas: Vec<f64>,
     rodadas: u32,
     sfu_url: Option<String>,
+    conferir_api: bool,
     op: Opcoes,
 }
 
 fn argumentos() -> Argumentos {
     let mut a = Argumentos {
-        caminhos: vec!["hoje".into(), "nuvem".into()],
+        caminhos: vec!["hoje".into(), "teste".into(), "nuvem".into()],
         formas: vec![Forma::Claro, Forma::Inteiro, Forma::Nal { claro: 1 }],
         perdas: vec![0.0, 0.03],
         rodadas: 3,
         sfu_url: None,
+        conferir_api: false,
         op: Opcoes {
             aquecimento: Duration::from_secs(3),
             janela: Duration::from_secs(20),
@@ -1713,6 +1920,11 @@ fn argumentos() -> Argumentos {
             "--chave-kib" => a.op.carga.chave = valor().parse::<usize>().unwrap() * 1024,
             "--semente" => a.op.semente = valor().parse().unwrap(),
             "--sfu-url" => a.sfu_url = Some(valor()),
+            "--conferir-api" => {
+                a.conferir_api = true;
+                i += 1;
+                continue;
+            }
             outro => panic!("argumento desconhecido: {outro}"),
         }
         i += 2;
@@ -1723,24 +1935,37 @@ fn argumentos() -> Argumentos {
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
     let a = argumentos();
+    let da_cloudflare = || {
+        let app = std::env::var("SEELE_CF_SFU_APP_ID").ok()?;
+        let segredo = std::env::var("SEELE_CF_SFU_SEGREDO").ok()?;
+        let base = a.sfu_url.as_deref().unwrap_or(sfu::BASE_DA_CLOUDFLARE);
+        eprintln!("nuvem: {base}");
+        Some(Arc::new(sfu::Api::nova(base, app, segredo)))
+    };
+    if a.conferir_api {
+        let api =
+            da_cloudflare().expect("sem SEELE_CF_SFU_APP_ID e SEELE_CF_SFU_SEGREDO no ambiente");
+        conferir_api(&api).await;
+        return;
+    }
     let mut caminhos = Vec::new();
+    // O SFU de teste vive até o fim da medida.
+    let mut sfus_de_teste = Vec::new();
     for c in &a.caminhos {
         match c.as_str() {
             "hoje" => caminhos.push(Caminho::Hoje),
-            "nuvem" => {
-                let app = std::env::var("SEELE_CF_SFU_APP_ID").ok();
-                let segredo = std::env::var("SEELE_CF_SFU_SEGREDO").ok();
-                match (app, segredo) {
-                    (Some(app), Some(segredo)) => {
-                        let base = a.sfu_url.as_deref().unwrap_or(sfu::BASE_DA_CLOUDFLARE);
-                        eprintln!("nuvem: {base}");
-                        caminhos.push(Caminho::Nuvem(Arc::new(sfu::Api::nova(base, app, segredo))));
-                    }
-                    _ => eprintln!(
-                        "nuvem: sem SEELE_CF_SFU_APP_ID e SEELE_CF_SFU_SEGREDO no ambiente; só o caminho de hoje"
-                    ),
-                }
+            "teste" => {
+                let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+                let api = sfu::Api::nova(&teste.url(), teste.app_id().to_owned(), teste.segredo().to_owned());
+                caminhos.push(Caminho::Nuvem(Arc::new(api), "SFU de teste (N2)"));
+                sfus_de_teste.push(teste);
             }
+            "nuvem" => match da_cloudflare() {
+                Some(api) => caminhos.push(Caminho::Nuvem(api, "nuvem (Cloudflare)")),
+                None => eprintln!(
+                    "nuvem: sem SEELE_CF_SFU_APP_ID e SEELE_CF_SFU_SEGREDO no ambiente; fica de fora"
+                ),
+            },
             outro => panic!("caminho desconhecido: {outro}"),
         }
     }
