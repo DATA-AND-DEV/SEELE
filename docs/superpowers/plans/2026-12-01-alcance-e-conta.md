@@ -131,3 +131,27 @@ Base: `feat/alcance-e-conta` com as ondas 1 e 2 integradas. As regras do começo
 **Teste:** de ponta a ponta com o NAT e o TURN de teste e um ponto novo de teste: quem liga **sem** chave entra pelo relay de quem hospeda com o direto bloqueado; com o direto aberto, ninguém aloca; com o ponto antigo, nada muda; o teto de alocações do anfitrião segura uma enxurrada de `CHAMADO`s.
 
 **Conflitos:** R e H tocam o `seele-core` do enlace; R em `voltar`, H na chegada e em `pelo_relay.rs`. Acrescentem, não reordenem. Comandos e frases novos no app, em blocos próprios.
+
+---
+
+## Onda 4 — o que ficou aberto do alcance (pedido do dono, 02/12/2026)
+
+Base: `feat/alcance-e-conta` com as ondas 1, 2 e 3 integradas. As regras do começo deste plano valem. Leia o ADR 0074 inteiro (inclusive «O que ficou de fora») e a seção «Onda 2 — o que a onda 1 deixou».
+
+### A — A ponte de um amigo para entrar num servidor, com a opção de quem hospeda e a marca · ramo `feat/ac-ponte-no-servidor`
+**Hoje:** a ponte só entra na ligação pessoal, sempre com aceite de quem recebe.
+**O que o dono decidiu (opção ii do desenho):** a ponte também vale para entrar num servidor hospedado em casa (HOSPEDAR AQUI), **sem aceite a cada entrada**: quem hospeda tem a opção **«Aceitar entradas por ponte de amigos», ligada por padrão**, e quem entrou pela ponte aparece **marcado na lista de pessoas** («entrou pela ponte de Maria»). Desligada, o servidor recusa com uma frase clara a entrada que diz vir por ponte.
+**Dono de:** usar a ponte (a `FonteDeRelays` da ponte, `seele_core::repasse_de_amigo`) também na entrada num servidor quando o direto, a Cloudflare e o relay de quem hospeda não abriram; um campo **versionado** no `Hello` (ou onde o protocolo de controle melhor couber) que diz «entro pela ponte de <nome>» (`seele-proto`, com pares antigos ignorando e servidores antigos aceitando como hoje); no `seele-server`, a opção guardada no banco do servidor (migração nova, com o teste de rebobinar a migração atualizado como os outros), a recusa quando desligada (motivo nomeado, frase no cliente) e a marca na entrada da lista de pessoas (campo versionado); no app, a opção nas configurações da hospedagem e a marca na lista de pessoas (frases em bloco próprio). Registre no ADR 0074 (tire o item de «O que ficou de fora»).
+**Teste:** de ponta a ponta: entrar num servidor pela ponte de um amigo com o direto bloqueado e a opção ligada, e a marca chega à lista de quem já está dentro; com a opção desligada, a recusa nomeada; um cliente antigo e um servidor antigo continuam se falando; bancada da tela (a opção e a marca).
+
+### B — As portas do repasse no roteador · ramo `feat/ac-portas-do-repasse`
+**Hoje:** o repasse do amigo só serve com IPv6 global ou IP próprio; «porta aberta no roteador» não conta, porque as portas do TURN embutido não são mapeadas.
+**Dono de:** uma faixa de portas fixa e pequena para o repasse (`seele_repasse::Config::portas`, a porta de escuta incluída), o mapeamento por UPnP/PCP dessa faixa quando a ponte está ligada e alguém pede (reusando `crates/seele-server/src/alcance/porta.rs`/`pcp.rs`, ou expondo deles o que for preciso), a liberação ao descer o repasse, e a política da ponte (`seele_core::repasse_de_amigo`, `PoliticaDoRepasse` e o «IP de fora» do app) passando a contar «porta mapeada no roteador» como caminho alcançável, com o endereço público que o mapeamento deu como `ip_anunciado`. Registre no ADR 0074.
+**Teste:** com um roteador UPnP/PCP de teste (os testes de `alcance/porta.rs`/`pcp.rs` já têm um): a ponte ligada mapeia a faixa e serve; o mapeamento recusado deixa a ponte dizer «agora não» como hoje; descer o repasse libera o mapeamento.
+
+### C — «Pela ponte de Maria» e «pelo seu relay» na tela da ligação · ramo `feat/ac-caminho-na-tela`
+**Hoje:** o registro de chamada sabe se a ligação foi por relay da Cloudflare ou pela ponte de quem (`AmostraDaVoz.ponte`, `ParDaVoz.relay`), mas a tela da ligação não diz.
+**Dono de:** levar o caminho até a tela (o snapshot da sessão no `seele-ffi`, se ainda não tiver: atualize o `CAMPOS_DO_SNAPSHOT` de `apps/seele-app/tests/frontend.rs` com o comentário, como da última vez) e mostrar, discreto, no estado da ligação: «pelo seu relay», «pelo relay de <quem hospeda>», «pela ponte de <Maria>» — nada quando é direto. Frases em `frases.js` em bloco próprio; `apps/seele-app/ui/tela-chamada.js`/`.css`. Só o app (a página não usa relay nesta entrega).
+**Teste:** unidade do campo novo e bancada Playwright da tela da ligação com cada caso.
+
+**Conflitos:** A e C tocam a interface do app (A: hospedagem e lista de pessoas; C: tela da ligação) e `frases.js`: blocos próprios, sem reordenar. A e B tocam `seele_core::repasse_de_amigo`: A acrescenta o uso na entrada num servidor; B mexe na política — acrescentem, não reescrevam.
