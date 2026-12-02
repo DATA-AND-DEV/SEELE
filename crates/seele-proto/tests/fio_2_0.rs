@@ -574,6 +574,7 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             ClientMessage::NuvemRecebido { bytes: 1_000_000 },
         ),
         ("NuvemCaiu", ClientMessage::NuvemCaiu),
+        ("NuvemQueroPublicar", ClientMessage::NuvemQueroPublicar),
     ]
 }
 
@@ -1340,6 +1341,7 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 motivo: MotivoDaNuvem::Desligada,
             },
         ),
+        ("NuvemSuaVez", ServerMessage::NuvemSuaVez),
     ]
 }
 

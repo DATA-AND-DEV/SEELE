@@ -14,7 +14,7 @@
     reason = "num teste, o pânico é o relatório"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -117,17 +117,18 @@ struct Estado {
     pedidos_de_chave: u64,
     /// Os PLI que chegaram pela nuvem, de quem assina a nossa tela.
     pli_pela_nuvem: u64,
-    /// Um `NuvemAssinar` que chegou com uma oferta nossa esperando: a
-    /// colisão (desfeita e oferecida de novo), que os testes evitam pela
-    /// ordem, menos o que a provoca.
+    /// Um `NuvemAssinar` que chegou com a vez na mão ou com uma oferta nossa
+    /// esperando: a colisão, que a vez (N11) tirou do protocolo.
     colisoes: u64,
     /// Um `NuvemAssinar` que a conexão da nuvem recusou.
     recusadas: u64,
     /// Quantos `NuvemPublicada` chegaram.
     publicacoes: u64,
-    /// Quanto o membro espera para oferecer de novo depois de uma colisão
-    /// (a página espera juntar os candidatos; o app, nada).
-    demora_da_reoferta: Duration,
+    /// Quanto o membro demora entre receber a vez e mandar a oferta (a
+    /// página junta os candidatos; o app, nada).
+    demora_da_oferta: Duration,
+    /// A ordem do que chegou da negociação: `vez`, `assinar`, `publicada`.
+    ordem: Vec<&'static str>,
     /// Quando chegou o último quadro decifrado pela nuvem.
     ultimo_da_nuvem: Option<std::time::Instant>,
 }
@@ -455,6 +456,12 @@ async fn conduzir(
     let mut decifrador = Decifrador::default();
     // As faixas da oferta de publicação que ainda espera o `NuvemPublicada`.
     let mut sem_resposta: Vec<(Trilha, TipoDeFaixa)> = Vec::new();
+    // As publicações que esperam a vez, e se o pedido dela já saiu.
+    let mut querem: VecDeque<Vec<(Trilha, TipoDeFaixa)>> = VecDeque::new();
+    let mut pedindo = false;
+    // A oferta que sai quando a demora depois da vez passar (sem parar a
+    // tarefa: os pedidos do teste seguem saindo nesse meio tempo).
+    let mut oferecer: Option<(tokio::time::Instant, Vec<(Trilha, TipoDeFaixa)>)> = None;
     let mut nuvem_viva = true;
     loop {
         tokio::select! {
@@ -478,18 +485,44 @@ async fn conduzir(
                     ServerMessage::NuvemPublicada { resposta, remetentes } => {
                         remetente.aceitar_resposta(&resposta).await.unwrap();
                         sem_resposta.clear();
-                        let mut e = estado.lock().unwrap();
-                        e.publicacoes += 1;
-                        for r in remetentes {
-                            e.publicadas.insert(r.mid, r.remetente);
+                        {
+                            let mut e = estado.lock().unwrap();
+                            e.publicacoes += 1;
+                            e.ordem.push("publicada");
+                            for r in remetentes {
+                                e.publicadas.insert(r.mid, r.remetente);
+                            }
+                        }
+                        if !querem.is_empty() {
+                            pedindo = true;
+                            let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemQueroPublicar).await;
                         }
                     }
-                    // O «par educado», como o app: uma oferta nossa sem
-                    // resposta é desfeita, a da nuvem respondida, e a nossa
-                    // volta numa oferta nova.
+                    // A vez (N11): só agora a oferta é criada.
+                    ServerMessage::NuvemSuaVez => {
+                        pedindo = false;
+                        let demora = {
+                            let mut e = estado.lock().unwrap();
+                            e.ordem.push("vez");
+                            e.demora_da_oferta
+                        };
+                        if let Some(faixas) = querem.pop_front() {
+                            oferecer = Some((tokio::time::Instant::now() + demora, faixas));
+                        }
+                    }
+                    // Sem par educado: uma oferta nossa esperando (ou a vez
+                    // na mão) é colisão, e a conexão da nuvem recusa
+                    // responder por cima de uma oferta.
                     ServerMessage::NuvemAssinar { oferta, faixas } => {
-                        match remetente.responder_desfazendo(&oferta).await {
-                            Ok((resposta, desfeitas)) => {
+                        {
+                            let mut e = estado.lock().unwrap();
+                            e.ordem.push("assinar");
+                            if !sem_resposta.is_empty() || oferecer.is_some() {
+                                e.colisoes += 1;
+                            }
+                        }
+                        match remetente.responder(&oferta).await {
+                            Ok(resposta) => {
                                 {
                                     let mut e = estado.lock().unwrap();
                                     for faixa in faixas {
@@ -497,15 +530,6 @@ async fn conduzir(
                                     }
                                 }
                                 let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemResposta { resposta }).await;
-                                if !desfeitas.is_empty() {
-                                    let demora = {
-                                        let mut e = estado.lock().unwrap();
-                                        e.colisoes += 1;
-                                        e.demora_da_reoferta
-                                    };
-                                    tokio::time::sleep(demora).await;
-                                    publicar(&remetente, &mut envio, versao, &sem_resposta).await;
-                                }
                             }
                             Err(_) => estado.lock().unwrap().recusadas += 1,
                         }
@@ -518,6 +542,7 @@ async fn conduzir(
                         e.fechadas.extend(mids);
                     }
                     ServerMessage::NuvemDesligada { motivo } => {
+                        pedindo = false;
                         let mut e = estado.lock().unwrap();
                         e.desligada = Some(motivo);
                         e.aberta = false;
@@ -534,15 +559,30 @@ async fn conduzir(
                     _ => {}
                 }
             }
+            () = async {
+                match &oferecer {
+                    Some((quando, _)) => tokio::time::sleep_until(*quando).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let Some((_, faixas)) = oferecer.take() {
+                    publicar(&remetente, &mut envio, versao, &faixas).await;
+                    sem_resposta = faixas;
+                }
+            }
             pedido = pedidos.recv() => {
                 let Some(pedido) = pedido else { return };
                 match pedido {
                     Pedido::Mensagem(mensagem) => {
                         let _ = frame::write_em(&mut envio, versao, &mensagem).await;
                     }
+                    // Pede a vez; uma por vez, como o app e a página.
                     Pedido::Publicar(faixas) => {
-                        publicar(&remetente, &mut envio, versao, &faixas).await;
-                        sem_resposta = faixas;
+                        querem.push_back(faixas);
+                        if !pedindo && sem_resposta.is_empty() {
+                            pedindo = true;
+                            let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemQueroPublicar).await;
+                        }
                     }
                 }
             }
@@ -1403,28 +1443,13 @@ async fn quem_transmite_cai_sozinho_da_nuvem_e_quem_assiste_continua_vendo() -> 
     Ok(())
 }
 
-/// **A colisão com a assinatura em voo** (N10; ADR 0075, «a colisão»): Beto
-/// entra na sala e publica a voz logo em seguida. O `NuvemPublicar` chega com
-/// a assinatura dele (a voz de Ana e a de Caio) ainda voando na Cloudflare
-/// (a `demora_da_assinatura`), e o `NuvemAssinar` que sai depois o encontra
-/// sem resposta: Beto, o par educado, desfaz a oferta, responde e oferece de
-/// novo. O servidor publica uma vez só, a oferta nova, e Ana ouve Beto.
-///
-/// Beto oferece de novo só depois do `renegotiate` da resposta dele (como a
-/// página, que junta os candidatos antes): uma oferta nova que chegasse com o
-/// `renegotiate` em voo tomaria o lugar da guardada e esconderia o defeito.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn publicar_com_a_assinatura_em_voo_vale_uma_vez_com_a_oferta_nova() -> Result<()> {
-    let sfu = SfuDeTeste::subir_com(Configuracao {
-        demora_da_assinatura: Duration::from_millis(1500),
-        ..Configuracao::default()
-    })
-    .await;
-    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
-    // Ana e Caio já se ouvem: as vozes deles já passaram pela sonda, e a
-    // assinatura de Beto sai sem sondar.
-    let ana = Membro::entrar(&casa, 1, true).await?;
-    let caio = Membro::entrar(&casa, 2, true).await?;
+/// Ana e Caio já se ouvem pela nuvem: as vozes deles já passaram pela sonda,
+/// e a assinatura de quem chega sai sem sondar.
+async fn ana_e_caio_falando(
+    casa: &Casa,
+) -> Result<(Membro, Membro, Vec<tokio::task::JoinHandle<()>>)> {
+    let ana = Membro::entrar(casa, 1, true).await?;
+    let caio = Membro::entrar(casa, 2, true).await?;
     let mut vozes = Vec::new();
     for membro in [&ana, &caio] {
         membro.na_nuvem().await;
@@ -1434,17 +1459,18 @@ async fn publicar_com_a_assinatura_em_voo_vale_uma_vez_com_a_oferta_nova() -> Re
     }
     ana.ate("ouvir caio", |e| e.de(caio.pessoa, TipoDeFaixa::Voz) >= 5)
         .await;
-    let beto = Membro::entrar(&casa, 3, true).await?;
-    beto.na_nuvem().await;
-    beto.estado().demora_da_reoferta = Duration::from_millis(500);
-    beto.entrar_na_sala();
-    let _ = beto
-        .pedidos
-        .send(Pedido::Publicar(vec![(Trilha::Som, TipoDeFaixa::Voz)]));
-    beto.ate("a publicação depois da colisão", |e| {
-        !e.publicadas.is_empty()
-    })
-    .await;
+    Ok((ana, caio, vozes))
+}
+
+/// Beto publica a voz e todos se ouvem, sem colisão, sem recusa e com uma
+/// publicação só.
+async fn beto_publica_e_todos_se_ouvem(
+    ana: &Membro,
+    caio: &Membro,
+    beto: &Membro,
+    vozes: &mut Vec<tokio::task::JoinHandle<()>>,
+) {
+    beto.ate("a publicação", |e| !e.publicadas.is_empty()).await;
     let mid = beto.estado().publicadas.keys().next().cloned().unwrap();
     vozes.push(beto.transmitir(&mid, TipoDeFaixa::Voz));
     ana.ate("ouvir beto", |e| e.de(beto.pessoa, TipoDeFaixa::Voz) >= 5)
@@ -1453,16 +1479,69 @@ async fn publicar_com_a_assinatura_em_voo_vale_uma_vez_com_a_oferta_nova() -> Re
         e.de(ana.pessoa, TipoDeFaixa::Voz) >= 5 && e.de(caio.pessoa, TipoDeFaixa::Voz) >= 5
     })
     .await;
-    // A espera passa da demora: uma publicação velha teria chegado.
-    tokio::time::sleep(Duration::from_secs(2)).await;
     let e = beto.estado();
-    assert_eq!(
-        e.colisoes, 1,
-        "a colisão aconteceu (o caso que este teste força)"
-    );
-    assert_eq!(e.publicacoes, 1, "uma publicação só, a da oferta nova");
+    assert_eq!(e.colisoes, 0, "ordem: {:?}", e.ordem);
+    assert_eq!(e.publicacoes, 1, "uma publicação só");
     assert_eq!(e.publicadas.len(), 1, "{:?}", e.publicadas);
     assert_eq!(e.recusadas, 0);
     assert!(e.desligada.is_none(), "{:?}", e.desligada);
+}
+
+/// **A primeira ordem que colidia** (N10 → N11; ADR 0075, «a vez»): Beto
+/// entra na sala e pede a vez logo em seguida, com a assinatura dele (a voz
+/// de Ana e a de Caio) ainda voando na Cloudflare (a `demora_da_assinatura`).
+/// A vez espera: sai o `NuvemAssinar`, Beto responde, e só depois do
+/// `renegotiate` vem a vez e a oferta. Nada cruza.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pedir_a_vez_com_a_assinatura_em_voo_espera_e_nada_cruza() -> Result<()> {
+    let sfu = SfuDeTeste::subir_com(Configuracao {
+        demora_da_assinatura: Duration::from_millis(1500),
+        ..Configuracao::default()
+    })
+    .await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let (ana, caio, mut vozes) = ana_e_caio_falando(&casa).await?;
+    let beto = Membro::entrar(&casa, 3, true).await?;
+    beto.na_nuvem().await;
+    beto.entrar_na_sala();
+    // A sonda e a assinatura saem com a entrada na sala; o pedido, logo atrás.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let _ = beto
+        .pedidos
+        .send(Pedido::Publicar(vec![(Trilha::Som, TipoDeFaixa::Voz)]));
+    beto_publica_e_todos_se_ouvem(&ana, &caio, &beto, &mut vozes).await;
+    let ordem = beto.estado().ordem.clone();
+    assert_eq!(
+        ordem.first(),
+        Some(&"assinar"),
+        "a assinatura em voo sai antes da vez: {ordem:?}"
+    );
+    Ok(())
+}
+
+/// **A segunda ordem que colidia**: Beto pede a vez antes de entrar na sala,
+/// a recebe na hora, e demora para oferecer (a página junta os candidatos).
+/// Nesse meio tempo ele entra na sala, e a assinatura da voz de Ana e de Caio
+/// **espera a publicação**: nenhum `NuvemAssinar` chega com a vez na mão.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn com_a_vez_na_mao_a_assinatura_espera_a_publicacao() -> Result<()> {
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let (ana, caio, mut vozes) = ana_e_caio_falando(&casa).await?;
+    let beto = Membro::entrar(&casa, 3, true).await?;
+    beto.na_nuvem().await;
+    beto.estado().demora_da_oferta = Duration::from_millis(1500);
+    let _ = beto
+        .pedidos
+        .send(Pedido::Publicar(vec![(Trilha::Som, TipoDeFaixa::Voz)]));
+    beto.ate("a vez", |e| e.ordem.contains(&"vez")).await;
+    beto.entrar_na_sala();
+    beto_publica_e_todos_se_ouvem(&ana, &caio, &beto, &mut vozes).await;
+    let ordem = beto.estado().ordem.clone();
+    assert_eq!(
+        ordem.get(..3),
+        Some(&["vez", "publicada", "assinar"][..]),
+        "a assinatura esperou a publicação: {ordem:?}"
+    );
     Ok(())
 }

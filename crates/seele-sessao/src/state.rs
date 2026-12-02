@@ -2198,7 +2198,8 @@ impl Room {
             | ServerMessage::NuvemFechou { .. }
             | ServerMessage::ChaveDoGrupo { .. }
             | ServerMessage::NuvemLigada
-            | ServerMessage::NuvemDesligada { .. } => {}
+            | ServerMessage::NuvemDesligada { .. }
+            | ServerMessage::NuvemSuaVez => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —

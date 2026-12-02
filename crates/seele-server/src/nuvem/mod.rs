@@ -198,6 +198,7 @@ impl Nuvem {
             ClientMessage::NuvemResposta { resposta } => Evento::Resposta { sessao, resposta },
             ClientMessage::NuvemRecebido { bytes } => Evento::Recebido { sessao, bytes },
             ClientMessage::NuvemCaiu => Evento::Caiu { sessao },
+            ClientMessage::NuvemQueroPublicar => Evento::QueroPublicar { sessao },
             _ => return,
         };
         self.evento(evento);

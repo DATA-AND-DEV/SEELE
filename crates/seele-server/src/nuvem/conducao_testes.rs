@@ -30,6 +30,10 @@ struct Banca {
     sem_pacotes: BTreeSet<String>,
     /// O erro que a próxima sonda ou teste recebe.
     erro_na_api: Option<ErroDoSfu>,
+    /// As publicações que cada membro quer fazer e ainda não fez: pediu a vez
+    /// (`NuvemQueroPublicar`) e manda o `NuvemPublicar` quando a recebe, como
+    /// o app e a página (N11).
+    querem: BTreeMap<SessionId, VecDeque<Evento>>,
 }
 
 impl Banca {
@@ -47,6 +51,7 @@ impl Banca {
             erro_na_assinatura: None,
             sem_pacotes: BTreeSet::new(),
             erro_na_api: None,
+            querem: BTreeMap::new(),
         };
         banca.tratar(Evento::Valer { motivo: None });
         banca
@@ -58,6 +63,13 @@ impl Banca {
             for efeito in self.conducao.tratar(evento, self.agora) {
                 match efeito {
                     Efeito::Mandar { sessao, mensagem } => {
+                        if mensagem == ServerMessage::NuvemSuaVez {
+                            if let Some(publicar) =
+                                self.querem.get_mut(&sessao).and_then(VecDeque::pop_front)
+                            {
+                                fila.push_back(publicar);
+                            }
+                        }
                         if self.membros_respondem
                             && matches!(mensagem, ServerMessage::NuvemAssinar { .. })
                         {
@@ -165,8 +177,26 @@ impl Banca {
         });
     }
 
+    /// Publica como o membro de verdade: pede a vez e manda o `NuvemPublicar`
+    /// quando ela chega (N11).
     fn publicar(&mut self, sessao: u64, faixas: &[(&str, TipoDeFaixa)]) {
-        self.tratar(Evento::Publicar {
+        let publicar = Self::evento_publicar(sessao, faixas);
+        self.querem
+            .entry(SessionId(sessao))
+            .or_default()
+            .push_back(publicar);
+        self.tratar(Evento::QueroPublicar {
+            sessao: SessionId(sessao),
+        });
+    }
+
+    /// O `NuvemPublicar` mandado direto, sem pedir a vez.
+    fn publicar_sem_vez(&mut self, sessao: u64, faixas: &[(&str, TipoDeFaixa)]) {
+        self.tratar(Self::evento_publicar(sessao, faixas));
+    }
+
+    fn evento_publicar(sessao: u64, faixas: &[(&str, TipoDeFaixa)]) -> Evento {
+        Evento::Publicar {
             sessao: SessionId(sessao),
             oferta: format!("publicar {sessao}"),
             faixas: faixas
@@ -176,7 +206,23 @@ impl Banca {
                     tipo: *tipo,
                 })
                 .collect(),
-        });
+        }
+    }
+
+    /// Quantas vezes esta conexão recebeu a vez.
+    fn vezes(&self, sessao: u64) -> usize {
+        self.caixa(sessao)
+            .iter()
+            .filter(|m| **m == ServerMessage::NuvemSuaVez)
+            .count()
+    }
+
+    /// As chamadas de publicação que saíram.
+    fn publicacoes(&self) -> usize {
+        self.chamadas
+            .iter()
+            .filter(|c| matches!(c, Chamada::Publicar { .. }))
+            .count()
     }
 
     fn sala(&mut self, sessao: u64, sala: Option<VoiceRoomId>) {
@@ -462,32 +508,128 @@ fn uma_assinatura_de_cada_vez_e_o_resto_sai_junto_na_seguinte() {
     assert_eq!(ultima, Some(2), "a voz de 3 e a de 4 numa assinatura só");
 }
 
+/// **A vez** (N11): quem pede a vez sem nada em aberto a recebe na hora,
+/// e só então oferece.
 #[test]
-fn um_publicar_que_cruza_com_um_assinar_e_descartado() {
+fn pedir_a_vez_sem_nada_em_aberto_recebe_a_vez_na_hora() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.esvaziar();
+    banca.tratar(Evento::QueroPublicar {
+        sessao: SessionId(1),
+    });
+    assert_eq!(banca.caixa(1), [ServerMessage::NuvemSuaVez]);
+    assert_eq!(banca.publicacoes(), 0, "a oferta vem depois da vez");
+    // Pedir de novo com a vez na mão não dá outra.
+    banca.tratar(Evento::QueroPublicar {
+        sessao: SessionId(1),
+    });
+    assert_eq!(banca.vezes(1), 1);
+}
+
+#[test]
+fn um_publicar_sem_vez_e_recusado() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.esvaziar();
+    banca.publicar_sem_vez(1, &[("0", TipoDeFaixa::Voz)]);
+    assert_eq!(banca.publicacoes(), 0, "{:?}", banca.chamadas);
+    assert!(banca.caixa(1).is_empty(), "{:?}", banca.caixa(1));
+}
+
+/// **O pedido de vez com uma assinatura em andamento espera**: quem tem um
+/// `NuvemAssinar` sem resposta recebe a vez só depois da resposta levada à
+/// API. Era aqui que as duas ofertas cruzavam.
+#[test]
+fn pedir_a_vez_com_um_assinar_esperando_resposta_espera_a_resposta() {
     let mut banca = Banca::nova();
     banca.membros_respondem = false;
     banca.falante(1, 10);
     banca.falante(2, 20);
+    assert!(
+        !banca.assinadas(1).is_empty(),
+        "1 tem um NuvemAssinar em aberto"
+    );
     banca.esvaziar();
     banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
-    assert!(
-        !banca
-            .chamadas
-            .iter()
-            .any(|c| matches!(c, Chamada::Publicar { .. })),
-        "{:?}",
-        banca.chamadas
-    );
-    // Depois da resposta, o membro manda de novo e passa.
+    assert_eq!(banca.vezes(1), 0, "{:?}", banca.caixa(1));
+    assert_eq!(banca.publicacoes(), 0);
     banca.tratar(Evento::Resposta {
         sessao: SessionId(1),
         resposta: "r".into(),
     });
-    banca.publicar(1, &[("1", TipoDeFaixa::Tela)]);
-    assert!(banca
+    assert_eq!(banca.vezes(1), 1, "{:?}", banca.caixa(1));
+    assert_eq!(banca.publicacoes(), 1);
+    let ordem: Vec<bool> = banca
         .chamadas
         .iter()
-        .any(|c| matches!(c, Chamada::Publicar { .. })));
+        .filter_map(|c| match c {
+            Chamada::Renegociar { .. } => Some(false),
+            Chamada::Publicar { .. } => Some(true),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ordem, [false, true], "o renegotiate antes da publicação");
+}
+
+/// **A assinatura com a vez dada espera**: nenhum `NuvemAssinar` sai a quem
+/// tem a vez até a `NuvemPublicada`.
+#[test]
+fn com_a_vez_dada_nenhum_assinar_sai_ate_a_publicada() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.publicar(1, &[("0", TipoDeFaixa::Voz)]);
+    banca.sala(1, Some(SALA));
+    // 1 pede a vez de novo (a tela), e a recebe; a oferta ainda não chegou.
+    banca.tratar(Evento::QueroPublicar {
+        sessao: SessionId(1),
+    });
+    assert_eq!(banca.vezes(1), 2);
+    // Chega quem fala: 1 deveria assinar a voz de 2, mas está com a vez.
+    banca.falante(2, 20);
+    assert!(banca.assinadas(1).is_empty(), "{:?}", banca.caixa(1));
+    assert!(!banca.assinadas(2).is_empty(), "2 assina a voz de 1");
+    banca.publicar_sem_vez(1, &[("1", TipoDeFaixa::Tela)]);
+    assert_eq!(banca.remetentes(1).len(), 2, "a tela publicada");
+    let caixa = banca.caixa(1);
+    let publicada = caixa
+        .iter()
+        .rposition(|m| matches!(m, ServerMessage::NuvemPublicada { .. }))
+        .unwrap();
+    let assinar = caixa
+        .iter()
+        .position(|m| matches!(m, ServerMessage::NuvemAssinar { .. }))
+        .expect("a voz de 2, depois da publicação");
+    assert!(publicada < assinar, "{caixa:?}");
+}
+
+/// **O prazo da vez**: um membro que recebeu a vez e sumiu não trava as
+/// assinaturas dele para sempre; o `NuvemPublicar` que chega depois do prazo
+/// não tem vez e é recusado.
+#[test]
+fn a_vez_vence_no_prazo_e_as_assinaturas_seguem() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.publicar(1, &[("0", TipoDeFaixa::Voz)]);
+    banca.sala(1, Some(SALA));
+    banca.tratar(Evento::QueroPublicar {
+        sessao: SessionId(1),
+    });
+    banca.falante(2, 20);
+    assert!(banca.assinadas(1).is_empty());
+    banca.agora += PRAZO_DA_VEZ - Duration::from_millis(1);
+    banca.tratar(Evento::Tique);
+    assert!(banca.assinadas(1).is_empty(), "ainda dentro do prazo");
+    banca.agora += Duration::from_millis(1);
+    banca.tratar(Evento::Tique);
+    assert!(!banca.assinadas(1).is_empty(), "o prazo venceu: assina");
+    let antes = banca.publicacoes();
+    banca.tratar(Evento::Resposta {
+        sessao: SessionId(1),
+        resposta: "r".into(),
+    });
+    banca.publicar_sem_vez(1, &[("1", TipoDeFaixa::Tela)]);
+    assert_eq!(banca.publicacoes(), antes, "sem vez, recusado");
 }
 
 #[test]
@@ -1150,13 +1292,12 @@ fn dois_membros_distintos_que_sao_a_metade_desligam() {
     assert!(!banca.conducao.ligada(), "dois de três, em 5 s");
 }
 
-/// **A colisão com a assinatura em voo** (N10): o `NuvemPublicar` chega
-/// enquanto a chamada que assina para o membro ainda voa (`Chamando`), e fica
-/// guardado; quando ela volta, sai o `NuvemAssinar`, e o membro, que vê a
-/// oferta dele sem resposta, a desfaz e manda de novo. A guardada é nula:
-/// publicá-la seria publicar uma oferta desfeita.
+/// **O pedido de vez com a assinatura em voo** (a ordem que a N10 tratava
+/// com o par educado): o pedido chega enquanto a chamada que assina para o
+/// membro ainda voa; quando ela volta, sai o `NuvemAssinar` e não a vez; a
+/// vez sai depois da resposta, e a publicação é uma só.
 #[test]
-fn um_publicar_guardado_durante_a_assinatura_em_voo_e_nulo_quando_ela_sai() {
+fn pedir_a_vez_durante_a_assinatura_em_voo_espera_ela_terminar() {
     let mut banca = Banca::nova();
     banca.membros_respondem = false;
     banca.falante(1, 10);
@@ -1183,26 +1324,20 @@ fn um_publicar_guardado_durante_a_assinatura_em_voo_e_nulo_quando_ela_sai() {
         "{:?}",
         banca.caixa(1)
     );
-    // O membro desfez a dele, responde e oferece de novo.
+    assert_eq!(
+        banca.vezes(1),
+        0,
+        "nada de vez com a assinatura sem resposta"
+    );
     banca.tratar(Evento::Resposta {
         sessao: SessionId(1),
         resposta: "r".into(),
     });
-    // O `renegotiate` volta antes de a oferta nova chegar.
+    assert_eq!(banca.vezes(1), 0, "o renegotiate ainda voa");
     while !banca.em_aberto.is_empty() {
         banca.responder_uma();
     }
-    banca.tratar(Evento::Publicar {
-        sessao: SessionId(1),
-        oferta: "a oferta nova".into(),
-        faixas: vec![FaixaPublicada {
-            mid: "1".into(),
-            tipo: TipoDeFaixa::Tela,
-        }],
-    });
-    while !banca.em_aberto.is_empty() {
-        banca.responder_uma();
-    }
+    assert_eq!(banca.vezes(1), 1);
     let publicacoes: Vec<&String> = banca
         .chamadas
         .iter()
@@ -1211,10 +1346,6 @@ fn um_publicar_guardado_durante_a_assinatura_em_voo_e_nulo_quando_ela_sai() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        publicacoes,
-        ["a oferta nova"],
-        "uma vez só, com a oferta nova"
-    );
+    assert_eq!(publicacoes, ["publicar 1"], "uma vez só");
     assert_eq!(banca.remetentes(1).len(), 1);
 }
