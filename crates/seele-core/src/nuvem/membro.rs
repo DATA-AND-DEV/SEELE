@@ -930,11 +930,13 @@ impl Ator {
         self.desligar(MotivoDaNuvem::Falha);
     }
 
-    /// O `NuvemCaiu` ao servidor. **Espera a mensagem no fio 15** (dona: a
-    /// N5): até ela existir, a volta é só deste lado, e o servidor a nota pelo
-    /// teste da API.
-    #[allow(clippy::unused_self, reason = "ganha corpo com o NuvemCaiu da N5")]
-    const fn dizer_ao_servidor_que_caiu(&self) {}
+    /// O `NuvemCaiu` ao servidor: ele passa este membro para a ponte de quem
+    /// hospeda (assina por ele e entrega pelo caminho de hoje), sem derrubar a
+    /// nuvem dos outros. Os `WatchScreen` de novo saem pela volta
+    /// (`ParaOMotor::Desligou`), depois desta mensagem.
+    fn dizer_ao_servidor_que_caiu(&self) {
+        self.dizer(ParaOMotor::Escrever(ClientMessage::NuvemCaiu));
+    }
 
     fn dizer_quem_fala(&self) {
         self.dizer(ParaOMotor::Falando(self.falando.keys().copied().collect()));
