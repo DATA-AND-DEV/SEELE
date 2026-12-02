@@ -243,7 +243,10 @@ const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[
     ("seele-contas", &["seele-conta"]),
     // O cliente TURN do enlace prova, num teste, que fala o mesmo TURN que o
     // repasse que a ponte de um amigo embute. O produto do enlace não o conhece.
-    ("seele-enlace", &["seele-repasse"]),
+    // E os testes dele dependem dele mesmo com a feature `turn-de-teste` (o
+    // servidor TURN e o NAT de mentira), que um `compile_error!` mantém fora de
+    // um build otimizado.
+    ("seele-enlace", &["seele-repasse", "seele-enlace"]),
 ];
 
 const DEV_KIND: &str = "dev-dependency";
