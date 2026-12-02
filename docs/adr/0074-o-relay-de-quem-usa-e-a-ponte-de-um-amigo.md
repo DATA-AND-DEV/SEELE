@@ -126,6 +126,34 @@ tela que nomeia o terceiro, segue igual).
 - O atendimento na sala tem teto: 60 pedidos de ponte e 6 consultas por
   minuto.
 
+### A volta da bateria pelo relay (onda 3, parte R)
+
+Uma ligação que abriu pelo relay e caía no meio voltava pela escada de sempre,
+justamente a que não abria. Agora a volta da bateria (`enlace::voltar`):
+
+1. tenta o caminho direto primeiro, como sempre, e depois o ponto (o `CHAMA` e
+   o IPv6);
+2. se nada disso abre, e a sessão tem fonte de relays, pede credencial **nova**
+   à mesma fonte da entrada. A da Cloudflare é curta e pedida na hora. A da
+   ponte é pedida de novo ao amigo, porque o repasse dele pode ter caído junto.
+   Com a credencial, a volta aloca da ponta nova, chama de novo com o endereço
+   no relay e disca por ele (`enlace/de_volta_pelo_relay.rs`).
+
+Outras regras da volta:
+
+- **Quem entrou pelo relay chama pelo ponto** na volta, qualquer que seja o
+  escopo do endereço que o ponto deu: a sessão entrou por ele.
+- **Quem entrou direto** volta como antes, e só chega ao relay se nem o direto
+  nem o ponto o trouxerem. Sem fonte, nada muda.
+- **O uso do relay da volta** entra em `Enlace::uso_dos_relays` ao lado do uso
+  da entrada, e soma no teto de quem paga.
+- **O aceite não se repete na mesma ligação.** A fonte da ponte é uma por
+  ligação e lembra as pontes que quem recebe já aceitou nela. A volta pela
+  mesma ponte não pergunta de novo. Uma ponte de outro amigo é outra pessoa
+  vendo o IP de quem recebe, e é perguntada. O desenho permite isso: a sala de
+  quem recebe não condiciona o candidato da ponte a uma consulta nova, e o
+  aceite foi dado para esta ligação e esta ponte.
+
 ## O que ficou de fora nesta entrega
 
 - **A opção de quem hospeda «aceitar entradas por ponte de amigos»** e a marca

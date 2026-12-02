@@ -1437,6 +1437,9 @@ pub struct Enlace {
     /// O uso dos relays por onde esta sessão entrou (a volta pelo relay).
     /// Ver [`Enlace::uso_dos_relays`].
     relays_usados: Arc<std::sync::Mutex<Vec<UsoDoRelay>>>,
+    /// A fonte de relays e a origem do relay desta sessão, para a volta da
+    /// bateria voltar pelo relay ([`de_volta_pelo_relay`]). Dividida com o motor.
+    relay_da_sessao: de_volta_pelo_relay::RelayDividido,
     /// Os endereços que esta sessão discou, para dizer se o par escolhido era
     /// um deles. Ver [`Enlace::par_escolhido`].
     discados: Arc<std::sync::Mutex<Vec<SocketAddr>>>,
@@ -2396,6 +2399,9 @@ impl Enlace {
                 registrar_a_falha_do_candidato(onde_de(*perdedor), falha, onde);
             }
             tracing::info!(?onde, "este é o caminho que deu");
+            // A volta da bateria leva a fonte dos relays e a origem do relay da
+            // entrada ([`de_volta_pelo_relay`]).
+            enlace.guardar_a_volta_pelo_relay(relays);
             // Só o vencedor declara, e só agora que se sabe quem venceu.
             let _ = enlace.declarar_identidade_de_par().await;
             return Ok(enlace);
@@ -2803,6 +2809,8 @@ impl Enlace {
             &cliente.conexao(),
         ))));
         let discados = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let relays_usados = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let relay_da_sessao = de_volta_pelo_relay::RelayDividido::default();
         let caminho_medido = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let protocolo = Arc::new(std::sync::atomic::AtomicU8::new(cliente.versao_negociada()));
 
@@ -2838,6 +2846,8 @@ impl Enlace {
             avisos: avisos_tx,
             rtt: Arc::clone(&rtt),
             par: Arc::clone(&par),
+            relays_usados: Arc::clone(&relays_usados),
+            relay_da_sessao: Arc::clone(&relay_da_sessao),
             caminho_medido: Arc::clone(&caminho_medido),
             protocolo: Arc::clone(&protocolo),
             tela_pedida: None,
@@ -2884,7 +2894,8 @@ impl Enlace {
             veredito,
             rtt,
             par,
-            relays_usados: Arc::new(std::sync::Mutex::new(Vec::new())),
+            relays_usados,
+            relay_da_sessao,
             discados,
             caminho_medido,
             protocolo,
@@ -4391,6 +4402,12 @@ struct Motor {
     /// O par escolhido pelo ICE, o mesmo de [`Enlace`]: relido a cada `Pong`,
     /// junto do ida-e-volta.
     par: Arc<std::sync::Mutex<Option<ParVisto>>>,
+    /// O uso dos relays desta sessão, o mesmo de [`Enlace`]: a volta pelo
+    /// relay anota aqui o da alocação nova, para somar no teto.
+    relays_usados: Arc<std::sync::Mutex<Vec<UsoDoRelay>>>,
+    /// A fonte de relays e a origem do relay, as mesmas de [`Enlace`]: lidas
+    /// a cada volta da bateria ([`de_volta_pelo_relay`]).
+    relay_da_sessao: de_volta_pelo_relay::RelayDividido,
     caminho_medido: Arc<std::sync::atomic::AtomicU32>,
     /// O protocolo negociado, o mesmo átomo de [`Enlace`].
     protocolo: Arc<std::sync::atomic::AtomicU8>,
@@ -5327,20 +5344,28 @@ impl Motor {
     /// se perder. O que não podia acontecer é isto rodar dentro do `select!` da
     /// casca, e não roda.
     async fn tentar(&mut self) {
+        // A fonte e a origem do relay da sessão (a volta pelo relay), lidas
+        // agora: a entrada as guarda depois de o motor nascer.
+        let (fonte, entrou_pelo_relay) = match self.relay_da_sessao.lock() {
+            Ok(guardado) => (guardado.fonte.clone(), guardado.origem.is_some()),
+            Err(_) => (None, false),
+        };
         // **Uma ponta nova por volta, desta sessão só** (R5): a reconexão de
         // uma sessão nunca fecha o socket de outra. A volta é ao endereço que
         // atendeu, e o degrau 4 vai junto quando ele falha: o caminho que o
-        // anfitrião furou era para a porta anterior.
+        // anfitrião furou era para a porta anterior. O relay, por último.
         let resultado = voltar(
             &self.destino,
             self.bilhete.as_ref(),
             &self.chave,
             &self.pins,
+            fonte.as_ref(),
+            entrou_pelo_relay,
         )
         .await;
         let agora = self.inicio.elapsed();
         match resultado {
-            Ok(mut cliente) => {
+            Ok((mut cliente, uso_do_relay)) => {
                 // Restaurar antes de anunciar. Uma casca que recebesse
                 // "reconectado" e perguntasse a sala de voz antes de ele existir veria
                 // uma sala vazia e acharia que perdeu gente.
@@ -5402,6 +5427,7 @@ impl Motor {
                 self.entradas = entradas;
                 self.voice_room = assento;
                 self.queda = None;
+                self.anotar_o_relay_da_volta(uso_do_relay);
                 let sessao = cliente.session().clone();
                 let media = cliente.media();
                 self.protocolo.store(
@@ -8577,13 +8603,19 @@ fn contar(olhos: Option<&mpsc::UnboundedSender<Andamento>>, andamento: Andamento
 }
 
 /// Uma volta da bateria interna: a ponta nova desta sessão, a discagem ao
-/// endereço que atendeu, e o degrau 4 quando ela não responde.
+/// endereço que atendeu, o degrau 4 quando ela não responde, e o relay quando
+/// nem o degrau 4 abre e a sessão tem uma fonte ([`de_volta_pelo_relay`]).
 ///
 /// A mesma conferência da entrada, e aqui ela é a única: esta volta não passa
 /// por `conferir`. O pin normalmente já existe e decide sozinho; a esperada pesa
 /// quando o pin sumiu entre a queda e a volta, e sem ela a reconexão fixaria às
 /// cegas quem atendesse. A volta é ao endereço que venceu, e o pino dele prova
 /// o servidor, ou não, como na entrada.
+///
+/// `entrou_pelo_relay` diz que o caminho que caiu andava por um relay: a
+/// sessão entrou pelo ponto, e o degrau 4 vale qualquer que seja o escopo do
+/// endereço que o ponto deu. Devolve, com o cliente, o uso do relay por onde a
+/// volta entrou, se entrou por um.
 ///
 /// # Errors
 ///
@@ -8593,7 +8625,9 @@ async fn voltar(
     bilhete: Option<&seele_proto::uri::Bilhete>,
     chave: &SigningKey,
     pins: &Arc<dyn PinStore>,
-) -> Result<Client, ConnectError> {
+    relays: Option<&FonteDeRelays>,
+    entrou_pelo_relay: bool,
+) -> Result<(Client, Option<UsoDoRelay>), ConnectError> {
     let ponta = crate::transporte::abrir_ponta(None)?;
     let direto = crate::client::discar(
         ponta.ponta(),
@@ -8602,75 +8636,16 @@ async fn voltar(
         PRAZO_POR_CANDIDATO,
     )
     .await;
-    let conexao = match direto {
-        Ok(conexao) => conexao,
+    let pelo_ponto = bilhete.is_some() && (entrou_pelo_relay || e_publico(destino.servidor.ip()));
+    let (conexao, uso_do_relay) = match direto {
+        Ok(conexao) => (conexao, None),
         // Só o silêncio pede o degrau 4: uma recusa é de quem respondeu.
-        Err(ConnectError::SemResposta) if bilhete.is_some() && e_publico(destino.servidor.ip()) => {
-            let chamada = match bilhete {
-                Some(bilhete) => {
-                    crate::encontro::Chamada::preparar(bilhete, destino.marcas()).await
-                }
-                None => None,
-            };
-            let Some(chamada) = chamada else {
-                return Err(ConnectError::SemResposta);
-            };
-            let atendida = chamada
-                .chamar(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
-                .await
-                .map_err(falha_da_chamada)?;
-            let alvos = std::iter::once(atendida.endereco)
-                .chain(atendida.dicas.iter().copied())
-                .collect();
-            let primeira = crate::client::discar(
-                ponta.ponta(),
-                alvos,
-                Some(PeloChama {
-                    credencial: atendida.credencial,
-                    espera_checagem_ipv6: false,
-                    relays: Vec::new(),
-                }),
-                PRAZO_POR_CANDIDATO,
-            )
-            .await;
-            match primeira {
-                Ok(conexao) => conexao,
-                // O anfitrião atendeu e o IPv4 não abriu: a segunda chamada,
-                // com o IPv6 desta máquina, como na entrada
-                // ([`Enlace::tentar_o_lote`]).
-                Err(ConnectError::SemResposta) => {
-                    let Some(Ok(atendida)) = chamada
-                        .chamar_pelo_ipv6(
-                            ponta.ponta(),
-                            crate::encontro::PRAZO_DA_CHAMADA,
-                            &[destino.servidor],
-                        )
-                        .await
-                    else {
-                        return Err(ConnectError::NatNaoAbriu);
-                    };
-                    crate::client::discar(
-                        ponta.ponta(),
-                        alvos_da_segunda_volta(destino.servidor, &atendida),
-                        Some(PeloChama {
-                            credencial: atendida.credencial,
-                            espera_checagem_ipv6: true,
-                            relays: Vec::new(),
-                        }),
-                        PRAZO_POR_CANDIDATO,
-                    )
-                    .await
-                    .map_err(|erro| match erro {
-                        ConnectError::SemResposta => ConnectError::NatNaoAbriu,
-                        outro => outro,
-                    })?
-                }
-                Err(outro) => return Err(outro),
-            }
+        Err(ConnectError::SemResposta) if pelo_ponto => {
+            voltar_pelo_ponto(&ponta, destino, bilhete, relays).await?
         }
         Err(erro) => return Err(erro),
     };
-    Client::connect_sobre(
+    let cliente = Client::connect_sobre(
         ponta,
         conexao,
         &destino.chave_do_pin,
@@ -8684,7 +8659,90 @@ async fn voltar(
         // A volta não corre candidatos: ela é ao endereço que venceu.
         None,
     )
-    .await
+    .await?;
+    Ok((cliente, uso_do_relay))
+}
+
+/// O degrau 4 da volta: o `CHAMA`, a discagem ao que o `AQUI` deu, a segunda
+/// chamada com o IPv6 desta máquina e, por último, o relay, se a sessão tem
+/// uma fonte.
+///
+/// # Errors
+///
+/// [`ConnectError::NatNaoAbriu`] quando o anfitrião atendeu e nada abriu; os
+/// da chamada ([`falha_da_chamada`]) e as recusas de quem respondeu.
+async fn voltar_pelo_ponto(
+    ponta: &crate::transporte::PontaDaSessao,
+    destino: &Destino,
+    bilhete: Option<&seele_proto::uri::Bilhete>,
+    relays: Option<&FonteDeRelays>,
+) -> Result<(crate::transporte::Conexao, Option<UsoDoRelay>), ConnectError> {
+    let chamada = match bilhete {
+        Some(bilhete) => crate::encontro::Chamada::preparar(bilhete, destino.marcas()).await,
+        None => None,
+    };
+    let Some(chamada) = chamada else {
+        return Err(ConnectError::SemResposta);
+    };
+    let atendida = chamada
+        .chamar(ponta.ponta(), crate::encontro::PRAZO_DA_CHAMADA)
+        .await
+        .map_err(falha_da_chamada)?;
+    let alvos = std::iter::once(atendida.endereco)
+        .chain(atendida.dicas.iter().copied())
+        .collect();
+    let primeira = crate::client::discar(
+        ponta.ponta(),
+        alvos,
+        Some(PeloChama {
+            credencial: atendida.credencial.clone(),
+            espera_checagem_ipv6: false,
+            relays: Vec::new(),
+        }),
+        PRAZO_POR_CANDIDATO,
+    )
+    .await;
+    match primeira {
+        Ok(conexao) => return Ok((conexao, None)),
+        // O anfitrião atendeu e o IPv4 não abriu: a segunda chamada, com o
+        // IPv6 desta máquina, como na entrada ([`Enlace::tentar_o_lote`]).
+        Err(ConnectError::SemResposta) => {}
+        Err(outro) => return Err(outro),
+    }
+    if let Some(Ok(pelo_ipv6)) = chamada
+        .chamar_pelo_ipv6(
+            ponta.ponta(),
+            crate::encontro::PRAZO_DA_CHAMADA,
+            &[destino.servidor],
+        )
+        .await
+    {
+        let segunda = crate::client::discar(
+            ponta.ponta(),
+            alvos_da_segunda_volta(destino.servidor, &pelo_ipv6),
+            Some(PeloChama {
+                credencial: pelo_ipv6.credencial,
+                espera_checagem_ipv6: true,
+                relays: Vec::new(),
+            }),
+            PRAZO_POR_CANDIDATO,
+        )
+        .await;
+        match segunda {
+            Ok(conexao) => return Ok((conexao, None)),
+            Err(ConnectError::SemResposta) => {}
+            Err(outro) => return Err(outro),
+        }
+    }
+    // **A volta pelo relay**: o último degrau, só agora, e só com fonte.
+    if let Some(fonte) = relays {
+        if let Some(resultado) =
+            de_volta_pelo_relay::voltar_pelo_relay(ponta, &chamada, &atendida, fonte).await
+        {
+            return resultado.map(|(conexao, uso)| (conexao, Some(uso)));
+        }
+    }
+    Err(ConnectError::NatNaoAbriu)
 }
 
 /// Refaz, na conexão nova de uma reconexão, o que a pessoa tinha escolhido
@@ -9006,6 +9064,8 @@ mod a_corrida;
 
 mod pelo_relay;
 pub use pelo_relay::{DestinoDoRelay, FonteDeRelays};
+
+mod de_volta_pelo_relay;
 pub use seele_enlace::{OrigemDoRelay, Relay, UsoDoRelay};
 
 #[cfg(test)]
@@ -9016,6 +9076,10 @@ mod a_volta_pelo_relay;
 
 #[cfg(test)]
 mod a_volta_pela_ponte;
+
+/// A volta da bateria pelo relay (parte R da onda 3 do plano de alcance).
+#[cfg(test)]
+mod a_volta_da_bateria_pelo_relay;
 
 #[cfg(test)]
 mod o_debug_do_destino;

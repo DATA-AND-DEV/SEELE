@@ -78,7 +78,7 @@ pub(super) async fn anfitriao_que_conta_os_hellos(
 /// `publico`. Os candidatos que o `CHAMA` traz (o endereço no relay) chegam ao
 /// anfitrião como chegariam pelo ponto, no `CHAMADO`: pela face do NAT que
 /// fala com cada um. Devolve o bilhete e quantos `CHAMA` chegaram.
-fn ponto_que_repassa_ao_anfitriao(
+pub(super) fn ponto_que_repassa_ao_anfitriao(
     anfitriao: crate::transporte::Ponta,
     nat: Option<NatDeTeste>,
     publico: SocketAddr,
