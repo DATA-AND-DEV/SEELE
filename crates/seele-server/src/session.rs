@@ -2351,8 +2351,10 @@ async fn run_session(
     let mut midia_rtp: Option<crate::midia::MidiaDaSessao> = None;
     // Guardada até a sessão acabar: largar o guarda abortaria a tarefa.
     let mut tarefas_da_midia: Vec<AbortaAoSair> = Vec::new();
-    // A entrada por RTP da transmissão desta pessoa, enquanto há uma.
-    let mut tela_por_midia: Option<tokio::task::JoinHandle<()>> = None;
+    // A geração da transmissão desta conexão que está na sala agora (do
+    // canal `u`, da mídia RTP ou da nuvem), e como mandá-la parar: a próxima
+    // só abre depois de a anterior fechar (ver [`GeracaoDaTela`]).
+    let geracao_da_tela = VezDaTela::default();
     // Por onde a tarefa que escreve as transmissões fica sabendo que a saída
     // passou a ser a mídia. Lido a cada transmissão que começa.
     let saida_por_midia = Arc::new(std::sync::OnceLock::new());
@@ -2386,6 +2388,7 @@ async fn run_session(
         let sessao = session.id;
         let apelido = session.nickname.clone();
         let salas = Arc::clone(voice_rooms);
+        let vez = Arc::clone(&geracao_da_tela);
         tokio::spawn(async move {
             while let Ok(mut fluxo) = conexao.accept_uni().await {
                 let anexos = anexos.clone();
@@ -2413,10 +2416,12 @@ async fn run_session(
                         // Uma tarefa por transmissão, como abaixo: quem
                         // compartilha não pode fazer fila com quem manda
                         // arquivo.
+                        let vez = Arc::clone(&vez);
                         tokio::spawn(async move {
-                            if let Err(erro) =
-                                receber_tela(&contexto, &salas, pessoa, sessao, &avisos, &mut fluxo)
-                                    .await
+                            if let Err(erro) = receber_tela(
+                                &contexto, &salas, pessoa, sessao, &avisos, &vez, &mut fluxo,
+                            )
+                            .await
                             {
                                 tracing::debug!(%pessoa, %erro, "o fluxo de tela terminou");
                             }
@@ -4922,16 +4927,14 @@ async fn run_session(
                             };
                             midia.abrir_entrada()
                         };
-                        let anterior = tela_por_midia.take();
                         let contexto = Arc::clone(server);
                         let salas = Arc::clone(voice_rooms);
                         let avisos = avisos_tx.clone();
                         let pessoa = session.person;
                         let sessao = session.id;
-                        tela_por_midia = Some(tokio::spawn(async move {
-                            if let Some(anterior) = anterior {
-                                let _ = anterior.await;
-                            }
+                        let (vez, anterior) = GeracaoDaTela::trocar(&geracao_da_tela);
+                        tokio::spawn(async move {
+                            let parar = vez.depois_de(anterior).await;
                             if let Err(erro) = encaminhar_tela(
                                 &contexto,
                                 &salas,
@@ -4940,12 +4943,13 @@ async fn run_session(
                                 &avisos,
                                 abertura,
                                 FonteDaTela::Midia(entrada),
+                                parar,
                             )
                             .await
                             {
                                 tracing::debug!(%pessoa, %erro, "a tela por RTP terminou");
                             }
-                        }));
+                        });
                     }
 
                     // **O cliente relata a própria recepção** (protocolo 13):
@@ -6600,6 +6604,7 @@ async fn receber_tela(
     person: PersonId,
     sessao: SessionId,
     avisos: &mpsc::Sender<ServerMessage>,
+    geracao_da_tela: &VezDaTela,
     fluxo: &mut crate::transporte::Recebe,
 ) -> Result<()> {
     if server.telas.lock().await.de(person, sessao).is_none() {
@@ -6615,6 +6620,10 @@ async fn receber_tela(
     // byte dele. Era isto que o `primeiro` carregava de volta para cá.
     let mut abertura = [0_u8; SCREEN_HEADER_LEN];
     fluxo.read_exact(&mut abertura).await?;
+    // Só um fluxo de quem transmite troca a geração: um que chegou sem pedir
+    // já parou acima, e não derruba a que está na sala.
+    let (vez, anterior) = GeracaoDaTela::trocar(geracao_da_tela);
+    let parar = vez.depois_de(anterior).await;
     encaminhar_tela(
         server,
         voice_rooms,
@@ -6623,8 +6632,81 @@ async fn receber_tela(
         avisos,
         abertura,
         FonteDaTela::Canal(fluxo),
+        parar,
     )
     .await
+}
+
+/// A geração vigente da transmissão de uma conexão, partilhada entre o laço
+/// da sessão (que abre as da mídia e da nuvem, no `TelaPorMidia`) e a tarefa
+/// que aceita os fluxos (que abre as do canal `u`).
+type VezDaTela = Arc<std::sync::Mutex<Option<GeracaoDaTela>>>;
+
+/// **Uma geração da transmissão na sala por vez, e na ordem** (N9).
+///
+/// A mesma transmissão muda de caminho sem mudar de nome: quem transmite pela
+/// nuvem e cai sozinho dela (`NuvemCaiu`) volta pelo canal `u` com a mesma
+/// tela, e quem volta à nuvem abre outro `TelaPorMidia`. A sala guarda uma
+/// transmissão por pessoa e recusa a mesma tela abrindo de novo; e a geração
+/// da nuvem não acaba sozinha (a entrada que a ponte alimenta só fecha quando
+/// a nuvem desliga). Sem esta ordem, o fluxo novo era recusado como «já
+/// tomado», seus bytes iam parar na geração velha, e quando ela fechava levava
+/// os espectadores junto: quem assistia via a tela fechar sem reabrir, e o
+/// `WatchScreen` que mandava de novo não achava transmissão (achado da N7, o
+/// `derrubar-nuvem` da bancada `nuvem-na-pagina.cjs`).
+///
+/// Cada geração nova manda a anterior parar e espera o fim dela, que diz à
+/// sala que fechou (`TelaFechou`), antes de dizer que abriu (`TelaAbriu`). A
+/// sala guarda quem assistia entre as duas (`VoiceRoom::tela_abriu`).
+struct GeracaoDaTela {
+    parar: tokio::sync::watch::Sender<bool>,
+    /// Fecha quando a tarefa da geração acaba (o `Sender` cai com ela).
+    terminou: tokio::sync::watch::Receiver<()>,
+}
+
+/// O lado da geração nova: o que ela segura enquanto vive.
+struct MinhaVez {
+    parar: tokio::sync::watch::Receiver<bool>,
+    _vivo: tokio::sync::watch::Sender<()>,
+}
+
+/// Quanto a geração nova espera a anterior fechar. Parar é imediato (as duas
+/// esperas de [`encaminhar_tela`] olham o pedido); isto só cobre uma tarefa
+/// presa, e depois dele a nova abre como antes.
+const ESPERA_DA_GERACAO_ANTERIOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl GeracaoDaTela {
+    /// Põe uma geração nova na vez e devolve a anterior, se havia.
+    fn trocar(vez: &VezDaTela) -> (MinhaVez, Option<Self>) {
+        let (parar_tx, parar) = tokio::sync::watch::channel(false);
+        let (vivo, terminou) = tokio::sync::watch::channel(());
+        let nova = Self {
+            parar: parar_tx,
+            terminou,
+        };
+        let anterior = match vez.lock() {
+            Ok(mut vez) => vez.replace(nova),
+            Err(_) => None,
+        };
+        (MinhaVez { parar, _vivo: vivo }, anterior)
+    }
+}
+
+impl MinhaVez {
+    /// Manda a anterior parar e espera ela fechar; devolve o pedido de parada
+    /// desta, que a tarefa olha enquanto encaminha.
+    async fn depois_de(self, anterior: Option<GeracaoDaTela>) -> Self {
+        if let Some(mut anterior) = anterior {
+            let _ = anterior.parar.send(true);
+            // `changed` só volta com erro, quando o `Sender` da anterior cai
+            // com a tarefa dela: é o fim.
+            let _ = tokio::time::timeout(ESPERA_DA_GERACAO_ANTERIOR, async {
+                while anterior.terminou.changed().await.is_ok() {}
+            })
+            .await;
+        }
+        self
+    }
 }
 
 /// De onde vêm os bytes de uma transmissão: do canal `u`, como sempre, ou da
@@ -6660,6 +6742,10 @@ impl FonteDaTela<'_> {
 ///
 /// O que [`receber_tela`] sempre fez, agora com a fonte dita: os bytes vêm do
 /// canal ou da mídia, e daqui em diante a sala não distingue.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a geração (`vez`) é o oitavo: o que a tela é, de onde vem e quando para"
+)]
 async fn encaminhar_tela(
     server: &Server,
     voice_rooms: &crate::voice_room::VoiceRooms,
@@ -6668,6 +6754,7 @@ async fn encaminhar_tela(
     avisos: &mpsc::Sender<ServerMessage>,
     abertura: [u8; SCREEN_HEADER_LEN],
     mut fonte: FonteDaTela<'_>,
+    mut vez: MinhaVez,
 ) -> Result<()> {
     let Some((voice_room, screen)) = server.telas.lock().await.de(person, sessao) else {
         fonte.cortar();
@@ -6699,7 +6786,8 @@ async fn encaminhar_tela(
         // Consultado entre duas leituras e não dentro de um `select!`: a
         // leitura do `quinn` não é cancel-safe, e um `select!` que a cancelasse
         // no meio perderia os bytes já retirados do fluxo — o mesmo defeito que
-        // a tarefa leitora do controle existe para não ter.
+        // a tarefa leitora do controle existe para não ter. (A parada pela
+        // geração nova, abaixo, pode: ela larga o fluxo.)
         if let Ok(motivo) = fim_rx.try_recv() {
             tracing::info!(%person, %voice_room, %screen, ?motivo, "o servidor encerrou uma transmissão");
             fonte.cortar();
@@ -6762,7 +6850,27 @@ async fn encaminhar_tela(
                 .await;
             return Ok(());
         }
-        match fonte.ler(&mut buffer).await? {
+        // **Uma geração nova manda esta parar** ([`GeracaoDaTela`]): esta
+        // acaba, diz à sala que fechou, e só então a nova abre. Aqui a leitura
+        // pode ser cancelada: parando, o fluxo é largado inteiro, e o que já
+        // tinha saído dele não serve a ninguém. O pedido cuja ponta caiu (a
+        // sessão acabou) desliga o braço, e a leitura segue sozinha.
+        let lido = tokio::select! {
+            lido = fonte.ler(&mut buffer) => lido?,
+            true = async { vez.parar.wait_for(|parar| *parar).await.is_ok() } => {
+                fonte.cortar();
+                tracing::info!(%person, %screen, "a transmissão mudou de caminho; esta geração fecha para a próxima abrir");
+                let _ = sala
+                    .send(VoiceRoomCommand::TelaFechou {
+                        from: person,
+                        sessao,
+                        screen,
+                    })
+                    .await;
+                return Ok(());
+            }
+        };
+        match lido {
             // Nada desta vez (a mídia não tem «o fluxo fechou»): volta às
             // duas conferências acima.
             crate::midia::Lido::Nada => {}

@@ -440,6 +440,17 @@ pub struct VoiceRoom {
     /// Uma pessoa manda uma tela por vez: mandar duas seria dobrar a subida dela
     /// sem que ninguém tivesse pedido a segunda.
     telas: HashMap<PersonId, EmCurso>,
+    /// **Quem assistia a uma transmissão entre duas gerações dela**, pela
+    /// pessoa que a manda: a tela e quem a recebia quando a geração fechou
+    /// sem a transmissão acabar (`TelaFechou`), mais quem pediu para assistir
+    /// no intervalo.
+    ///
+    /// A mesma transmissão muda de caminho sem mudar de nome (quem transmite
+    /// cai da nuvem e volta pelo canal `u`, ou volta à nuvem), e trocar de
+    /// caminho **não tira ninguém dos espectadores** (decisão do coordenador,
+    /// N9): a geração seguinte da mesma tela religa todos. Uma tela que nunca
+    /// reabre deixa aqui um nome que nenhuma outra transmissão usa.
+    entre_geracoes: HashMap<PersonId, (ScreenId, Vec<PersonId>)>,
     /// Por onde o **N** desta sala chega ao plano de controle.
     ///
     /// A sala de voz é o único lugar do servidor que sabe quem está na sala sem
@@ -485,6 +496,7 @@ impl VoiceRoom {
             forwarded: 0,
             caminho_bps,
             telas: HashMap::new(),
+            entre_geracoes: HashMap::new(),
             eventos,
         }
     }
@@ -665,6 +677,10 @@ impl VoiceRoom {
                     curso.canos.remove(&person);
                     curso.esperando.retain(|quem| *quem != person);
                 }
+                self.entre_geracoes.remove(&person);
+                for (_, assistiam) in self.entre_geracoes.values_mut() {
+                    assistiam.retain(|quem| *quem != person);
+                }
                 // Depois de tirar o cano: sair da sala **devolve** teto a quem
                 // ficou, e é a metade boa de N mudar.
                 self.reconferir_o_teto();
@@ -700,11 +716,18 @@ impl VoiceRoom {
                 //
                 // **E só a transmissão que acabou.** Ver
                 // [`VoiceRoomCommand::TelaFechou::screen`].
-                if self
+                if let Some(curso) = self
                     .telas
                     .get(&from)
-                    .is_some_and(|curso| curso.sessao == sessao && curso.screen == screen)
+                    .filter(|curso| curso.sessao == sessao && curso.screen == screen)
                 {
+                    let assistiam: Vec<PersonId> = curso
+                        .canos
+                        .keys()
+                        .copied()
+                        .chain(curso.esperando.iter().copied())
+                        .collect();
+                    self.entre_geracoes.insert(from, (screen, assistiam));
                     self.encerrar_tela(from, None);
                 }
             }
@@ -965,6 +988,25 @@ impl VoiceRoom {
                 .collect();
             self.ligar(from, &ja_estao);
         }
+        // **A geração seguinte da mesma transmissão religa quem assistia**
+        // (ver [`Self::entre_geracoes`]), também do primeiro byte. Outra tela
+        // da mesma pessoa é outra transmissão: quem quiser, pede.
+        if let Some((tela, assistiam)) = self.entre_geracoes.remove(&from) {
+            if tela == screen {
+                let ligados = self.telas.get(&from).map(|curso| curso.canos.clone());
+                let faltam: Vec<PersonId> = assistiam
+                    .into_iter()
+                    .filter(|quem| {
+                        *quem != from
+                            && self.members.contains_key(quem)
+                            && !ligados
+                                .as_ref()
+                                .is_some_and(|canos| canos.contains_key(quem))
+                    })
+                    .collect();
+                self.ligar(from, &faltam);
+            }
+        }
         // A primeira contagem, e ela tem de sair mesmo quando a sala está
         // vazia: quem compartilha para uma sala de uma pessoa precisa saber
         // que N é zero tanto quanto precisa saber que virou seis.
@@ -982,6 +1024,18 @@ impl VoiceRoom {
     /// pessoa a mais assistindo pode ser a que não cabe.
     fn assistir(&mut self, person: PersonId, screen: ScreenId) {
         let Some(curso) = self.telas.values_mut().find(|curso| curso.screen == screen) else {
+            // **No meio de uma troca de geração, o pedido vale**: entra na
+            // lista que a geração seguinte religa.
+            if let Some((_, assistiam)) = self
+                .entre_geracoes
+                .values_mut()
+                .find(|(tela, _)| *tela == screen)
+            {
+                if !assistiam.contains(&person) {
+                    assistiam.push(person);
+                }
+                return;
+            }
             self.drops.tela_sem_dono += 1;
             return;
         };
@@ -1050,6 +1104,11 @@ impl VoiceRoom {
 
     /// Tira alguém de uma transmissão, sem tocar nas outras.
     fn parar_de_assistir(&mut self, person: PersonId, screen: ScreenId) {
+        for (tela, assistiam) in self.entre_geracoes.values_mut() {
+            if *tela == screen {
+                assistiam.retain(|quem| *quem != person);
+            }
+        }
         let Some(curso) = self.telas.values_mut().find(|curso| curso.screen == screen) else {
             return;
         };
@@ -2042,6 +2101,73 @@ mod tests {
             sessao: Some(SessionId(8)),
         });
         assert_eq!(voice_room.occupancy(), 1);
+    }
+
+    #[test]
+    fn trocar_de_caminho_nao_tira_ninguem_dos_espectadores() {
+        // N9: a mesma transmissão muda de caminho sem mudar de nome (quem
+        // transmite cai da nuvem e volta pelo canal `u`). A geração velha
+        // fecha (`TelaFechou`) e a nova abre com a mesma tela; quem assistia, e
+        // quem pediu para assistir no intervalo, segue assistindo — mesmo
+        // sendo a segunda transmissão da sala, que não liga ninguém sozinha.
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _a = espectador(&mut voice_room, 1);
+        let _c = espectador(&mut voice_room, 2);
+        let mut x = espectador(&mut voice_room, 3);
+        let mut y = espectador(&mut voice_room, 4);
+        let _da_c = compartilhar(&mut voice_room, 2, 20);
+        let _da_a = compartilhar(&mut voice_room, 1, 10);
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(10),
+        });
+        let telas_de = |rx: &mut mpsc::Receiver<AberturaDeTela>| {
+            let mut telas = Vec::new();
+            while let Ok(convite) = rx.try_recv() {
+                telas.push(convite.screen.0);
+            }
+            telas
+        };
+        assert_eq!(
+            telas_de(&mut x),
+            vec![20],
+            "x entrou só na primeira, sozinha"
+        );
+        assert_eq!(telas_de(&mut y), vec![20]);
+
+        // A geração de A fecha sem a transmissão acabar; Y pede no intervalo.
+        voice_room.handle(VoiceRoomCommand::TelaFechou {
+            from: PersonId(1),
+            sessao: SessionId(1),
+            screen: ScreenId(10),
+        });
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(4),
+            screen: ScreenId(10),
+        });
+        assert_eq!(
+            voice_room.drops().tela_sem_dono,
+            0,
+            "o pedido do intervalo valeu"
+        );
+
+        // A geração seguinte, a mesma tela: os dois religados.
+        let _da_a_de_novo = compartilhar(&mut voice_room, 1, 10);
+        assert_eq!(telas_de(&mut x), vec![10], "quem assistia foi religado");
+        assert_eq!(
+            telas_de(&mut y),
+            vec![10],
+            "quem pediu no intervalo foi ligado"
+        );
+
+        // Outra tela da mesma pessoa é outra transmissão: ninguém religado.
+        voice_room.handle(VoiceRoomCommand::TelaFechou {
+            from: PersonId(1),
+            sessao: SessionId(1),
+            screen: ScreenId(10),
+        });
+        let _outra = compartilhar(&mut voice_room, 1, 11);
+        assert!(telas_de(&mut x).is_empty());
     }
 
     #[test]

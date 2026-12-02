@@ -1193,3 +1193,178 @@ async fn um_membro_14_ve_a_tela_de_um_chromium_que_so_gera_chave_por_pli() -> Re
     );
     Ok(())
 }
+
+/// O que chega a uma pessoa pelo canal `u` de hoje, de qualquer fluxo de
+/// tela: quantas aberturas e quantos quadros, desde o começo.
+#[derive(Default)]
+struct Palco {
+    aberturas: usize,
+    quadros: usize,
+    /// Os quadros com a marca do fluxo de hoje (`fluxo-`), e não da nuvem.
+    do_fluxo: usize,
+}
+
+/// Aceita todo fluxo de tela que chega a `quem` e conta o que vem nele.
+fn olhar_o_palco(quem: &Membro) -> Arc<Mutex<Palco>> {
+    use seele_proto::screen::{LeitorDeTela, LidoDaTela};
+    let palco = Arc::new(Mutex::new(Palco::default()));
+    let conexao = quem.conexao.clone();
+    let contas = Arc::clone(&palco);
+    tokio::spawn(async move {
+        while let Ok(mut fluxo) = conexao.accept_uni().await {
+            let contas = Arc::clone(&contas);
+            tokio::spawn(async move {
+                let mut marca = [0_u8; 1];
+                if fluxo.read_exact(&mut marca).await.is_err()
+                    || marca[0] != seele_proto::stream::StreamType::Screen.byte()
+                {
+                    return;
+                }
+                let mut leitor = LeitorDeTela::novo();
+                let mut buffer = vec![0_u8; 16 * 1024];
+                while let Ok(Some(lidos)) = fluxo.read(&mut buffer).await {
+                    if leitor.empurrar(&buffer[..lidos]).is_err() {
+                        return;
+                    }
+                    while let Some(lido) = leitor.proximo() {
+                        let mut c = contas.lock().unwrap();
+                        match lido {
+                            LidoDaTela::Abertura(_) => c.aberturas += 1,
+                            LidoDaTela::Quadro { bytes, .. } => {
+                                c.quadros += 1;
+                                if contem(&bytes, b"fluxo-") {
+                                    c.do_fluxo += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+    palco
+}
+
+/// Espera o palco de `quem` passar de `antes` em quadros do fluxo de hoje,
+/// com prazo.
+async fn ver_mais_quadros(nome: &str, palco: &Arc<Mutex<Palco>>, antes: usize, quantos: usize) {
+    let fim = tokio::time::Instant::now() + PRAZO;
+    loop {
+        let agora = palco.lock().unwrap().do_fluxo;
+        if agora >= antes + quantos {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < fim,
+            "{nome} parou de ver a tela: {agora} quadros, esperava {}",
+            antes + quantos
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// **Quem transmite cai sozinho da nuvem, e quem assiste continua vendo**
+/// (N9, achado da N7 no `derrubar-nuvem` da bancada). A manda `NuvemCaiu` e
+/// volta a transmitir pelo fluxo de hoje com a mesma tela; a geração da nuvem
+/// (a que a ponte alimenta) não pode recusar a do fluxo como «já tomada».
+/// Trocar de caminho não tira ninguém dos espectadores: o membro 14 (pela
+/// ponte) e B (que assistia pela nuvem) seguem vendo, e o `WatchScreen` que B
+/// manda de novo quando a nuvem desliga vale.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quem_transmite_cai_sozinho_da_nuvem_e_quem_assiste_continua_vendo() -> Result<()> {
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let a = Membro::entrar(&casa, 1, true).await?;
+    let b = Membro::entrar(&casa, 2, true).await?;
+    let antigo = Membro::entrar_falando(&casa, 3, false, 14).await?;
+    a.na_nuvem().await;
+    b.na_nuvem().await;
+    let palco_de_b = olhar_o_palco(&b);
+    let palco_do_antigo = olhar_o_palco(&antigo);
+    for membro in [&a, &b, &antigo] {
+        membro.entrar_na_sala();
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // A transmite pela nuvem; B assiste pela nuvem, o antigo pela ponte.
+    a.mandar(ClientMessage::StartScreenShare);
+    b.ate("ver a tela de A anunciada", |e| {
+        e.telas.contains_key(&a.pessoa)
+    })
+    .await;
+    let screen = b.estado().telas[&a.pessoa];
+    let tela = a.publicar(&[(Trilha::Video, TipoDeFaixa::Tela)]).await;
+    a.mandar(ClientMessage::TelaPorMidia {
+        abertura: abertura(screen),
+    });
+    let pela_nuvem = a.transmitir(&tela[0], TipoDeFaixa::Tela);
+    b.mandar(ClientMessage::WatchScreen { screen });
+    antigo.mandar(ClientMessage::WatchScreen { screen });
+    b.ate("ver a tela de A pela nuvem", |e| {
+        e.de(a.pessoa, TipoDeFaixa::Tela) >= 5
+    })
+    .await;
+    let fim = tokio::time::Instant::now() + PRAZO;
+    while palco_do_antigo.lock().unwrap().quadros < 5 {
+        assert!(
+            tokio::time::Instant::now() < fim,
+            "o antigo não viu a tela pela ponte"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    // A cai sozinha da nuvem e volta pelo fluxo de hoje, a mesma tela.
+    a.mandar(ClientMessage::NuvemCaiu);
+    pela_nuvem.abort();
+    let mut fluxo = a.conexao.open_uni().await?;
+    fluxo
+        .write_all(&[seele_proto::stream::StreamType::Screen.byte()])
+        .await?;
+    fluxo.write_all(&abertura(screen)).await?;
+    let pessoa_a = a.pessoa;
+    let pelo_fluxo = tokio::spawn(async move {
+        for numero in 0_u64.. {
+            let mut corpo = quadro_de_video(pessoa_a, numero);
+            corpo.extend(format!("fluxo-{numero:08}").bytes());
+            let mut quadro = vec![1_u8];
+            quadro.extend_from_slice(&u32::try_from(corpo.len()).unwrap().to_be_bytes());
+            quadro.extend_from_slice(&corpo);
+            if fluxo.write_all(&quadro).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(33)).await;
+        }
+    });
+
+    // Os dois seguem vendo, agora pelo fluxo: B continua na nuvem, mas a
+    // tela de A já não está lá.
+    let do_antigo = palco_do_antigo.lock().unwrap().do_fluxo;
+    ver_mais_quadros(
+        "o antigo, depois da queda de A",
+        &palco_do_antigo,
+        do_antigo,
+        10,
+    )
+    .await;
+    let de_b = palco_de_b.lock().unwrap().do_fluxo;
+    ver_mais_quadros("B, depois da queda de A", &palco_de_b, de_b, 10).await;
+    assert!(b.estado().desligada.is_none(), "a nuvem de B não caiu");
+
+    // A nuvem desliga para todos; B pede de novo para assistir, e vale.
+    sfu.derrubar();
+    b.ate("a nuvem desligar para B", |e| e.desligada.is_some())
+        .await;
+    b.mandar(ClientMessage::WatchScreen { screen });
+    let de_b = palco_de_b.lock().unwrap().do_fluxo;
+    ver_mais_quadros("B, depois de a nuvem desligar", &palco_de_b, de_b, 10).await;
+    let do_antigo = palco_do_antigo.lock().unwrap().do_fluxo;
+    ver_mais_quadros(
+        "o antigo, depois de a nuvem desligar",
+        &palco_do_antigo,
+        do_antigo,
+        10,
+    )
+    .await;
+    pelo_fluxo.abort();
+    Ok(())
+}
