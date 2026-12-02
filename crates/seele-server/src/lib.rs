@@ -988,6 +988,10 @@ impl Daemon {
             caminho_do_arranque,
             server.events.clone(),
         ));
+        // A ponte da nuvem entrega a voz aos membros antigos pelas salas.
+        if let Some(nuvem) = &server.nuvem {
+            nuvem.salas(Arc::clone(&voice_rooms));
+        }
 
         Ok(Self {
             ponta,

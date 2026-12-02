@@ -164,6 +164,52 @@ coordenador, 02/12/2026).
   `KeyFrameRequested`, ADR 0067 §4), e não pelo PLI, que a Cloudflare filtra
   (só 24% chegaram na prova).
 
+### A ponte dos membros antigos
+
+Quem não disse `NuvemPossivel` (o 14, a página sem transformação) ou disse
+`NuvemCaiu` é um **membro antigo**. Quando um deles está numa sala de voz ou
+assiste uma tela de quem está na nuvem, quem hospeda entra na nuvem como mais
+um membro, a sessão `PONTE` (sem pessoa; sai sem trocar a época), e assina o
+que os antigos precisam: a voz de quem fala nas salas deles e as telas que
+eles assistem. Decifra com a chave do grupo e entrega pelo caminho de hoje:
+
+- a voz vai à sala de voz (`VoiceRoomCommand::VozDaPonte`) como datagrama de
+  hoje, com o `ssrc` de quem fala, **só aos antigos** daquela sala; a voz
+  calada (até 2 bytes) não vai;
+- a tela vai à entrada da transmissão que a sessão de quem transmite abriu
+  com o `TelaPorMidia` dela (`EntradaPorMidia::da_nuvem`), e dali à sala
+  como qualquer transmissão (canal `u` ou mídia RTP de quem assiste); o
+  quadro-chave que falta é pedido pelo controle.
+
+A voz e a tela dos antigos chegam a quem está na nuvem pelo caminho de hoje,
+que o app 15 continua ouvindo: a ponte não publica nada (ver «O que ficou de
+fora»).
+
+### A queda da nuvem de um membro (`NuvemCaiu`)
+
+Decisão do coordenador de 02/12/2026, achado da N6. `ClientMessage::NuvemCaiu`
+entra no fim da lista do cliente do 15 (ainda não publicado). O **membro**
+nota a queda pelo silêncio — com a voz calada a cada 400 ms toda voz assinada
+manda algo; nenhuma faixa assinada com pacote por 800 ms (havendo ao menos
+uma), ou o ICE caído —, manda `NuvemCaiu` e volta sozinho ao caminho de hoje;
+se assistia uma tela pela nuvem, manda `WatchScreen` de novo. O **servidor**
+fecha o que ele tinha na nuvem (os outros recebem `NuvemFechou` da voz dele,
+que agora vem pelo caminho de hoje), não troca a época (ele segue no grupo),
+e o passa para a ponte. Se metade ou mais dos membros de uma sala mandarem
+`NuvemCaiu` em 5 s, ou a API falhar, a nuvem desliga para todos
+(`NuvemDesligada { Falha }`). Um `NuvemPossivel` de novo, ou a nuvem
+religando, o devolve à nuvem.
+
+O tique da condução é de 200 ms; a ressonda das faixas sem pacotes (duas
+chamadas à API) continua a cada segundo. Medido no teste de ponta a ponta
+(`quem_perde_a_nuvem_volta_a_ouvir_pela_ponte_em_menos_de_um_segundo`, SFU de
+teste local): ~817 ms do último quadro pela nuvem ao primeiro pela ponte,
+dos quais 800 ms são a detecção do membro. Com a Cloudflare de verdade, a
+ponte que ainda não existe precisa abrir (ICE, DTLS e duas ou três chamadas
+HTTPS), o que pode passar de 200 ms: se a medida real passar de 1 s, o
+remédio é manter a ponte aberta (sem assinaturas) enquanto a nuvem estiver
+ligada.
+
 ### A bancada
 
 `cargo run -p seele-server --example servidor_da_bancada -- --nuvem-de-teste`
@@ -191,6 +237,9 @@ _A completar pela N7._
 
 - Simulcast, a sala pessoal, as máquinas do SEELE, o uso pela API de
   analytics (o plano).
+- **A ponte não publica na nuvem** a voz e a tela dos membros antigos. Quem
+  está na nuvem pelo app 15 as recebe pelo caminho de hoje; uma página na
+  nuvem (que não tem mídia com quem hospeda) não ouve nem vê um membro 14.
 
 ## Consequências
 

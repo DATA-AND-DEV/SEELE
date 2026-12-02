@@ -573,6 +573,7 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             "NuvemRecebido",
             ClientMessage::NuvemRecebido { bytes: 1_000_000 },
         ),
+        ("NuvemCaiu", ClientMessage::NuvemCaiu),
     ]
 }
 
