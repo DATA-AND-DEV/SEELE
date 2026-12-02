@@ -221,3 +221,11 @@ Protocolo 15 ainda não publicado: as mensagens novas entram nele (vocabulário,
 **Dono de:** `seele-proto` (mensagens), `seele-server/src/nuvem/conducao.rs` e testes, `seele-core/src/nuvem/membro.rs`, `seele-enlace/src/nuvem.rs` se precisar, `apps/seele-app/ui/nuvem-web.js`, a bancada `nuvem-na-pagina.cjs`.
 
 **Teste:** unidade na condução (pedido de vez com assinatura em andamento espera; assinatura com vez dada espera; prazo da vez); ponta a ponta com o `SfuDeTeste` (as duas ordens que antes colidiam); a bancada com `--colisao antes|depois` verde no Chromium e no WebKit **contra a Cloudflare real** (credencial lida só de `~/.seele-prova-nuvem.env` dentro do comando, saída filtrada, nada gravado) e contra o `SfuDeTeste`.
+
+### N12 — A chave do VideoToolbox com SEI · ramo `feat/nv-sei-do-videotoolbox`
+
+**O defeito (achado A da medida na Cloudflare real, t7c, bancada `app-para-a-pagina-pela-nuvem.cjs`):** com o codificador do sistema do macOS (VideoToolbox) a chave sai `SPS, PPS, SEI(6), IDR` (profile_idc 100, constraint 0) e o worker da página dá `falhasDeDecifrar` em **toda** chave (22 e 24 em 2 rodadas; 0 com OpenH264), no Chromium e no WebKit: nenhuma chave chega e nada decodifica. Se o app do macOS transmite pelo VideoToolbox, app (macOS) → página pela nuvem fica sem imagem. Suspeita: o empacotador ou o desempacotador mexe no começo em claro quando há SEI (STAP-A, ordem, ou o `bytes_em_claro` da `cifra_de_midia` que conta até o cabeçalho da primeira fatia e inclui o SEI). Prove os sentidos que passam pelo navegador e pelo `str0m` (app → página, página → app, app → app) com o SEI.
+
+**Dono de:** o diagnóstico com rastro (os bytes em claro dos dois lados de um quadro que falha), e a correção onde ela couber (`crates/seele-proto/src/cifra_de_midia.rs`, o worker da página, ou o lado que remonta). Um vetor de quadros reais do VideoToolbox gravado como fixture.
+
+**Teste:** o vetor do VideoToolbox decifra no worker da página e no `str0m`; a bancada `app-para-a-pagina-pela-nuvem.cjs` com o VideoToolbox decodifica no Chromium e no WebKit (contra o `SfuDeTeste` e, se der, contra a Cloudflare real com a opção da bancada, credencial só dentro do comando).
