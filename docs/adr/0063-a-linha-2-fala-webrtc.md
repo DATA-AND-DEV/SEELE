@@ -3,6 +3,8 @@
 Status: **aceito**. É a orientação de quem responde pelo projeto em 24/10/2026: a 0.17 quebra a compatibilidade, troca o QUIC pelo WebRTC, e da 0.16 para trás é legado. Os detalhes são as decisões D1 a D9 do contrato da fase 2 da 0.17.
 Data: 2026-10-24
 
+**Emendado pelo [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md)** (proposto, 02/12/2026): no app, o relay TURN de quem liga (Cloudflare, na conta dela) e a ponte de um amigo entram no fim da escada. A página (navegador) continua sem TURN nesta entrega.
+
 **Emenda** o [0002](0002-regra-de-dependencia.md) (o crate de transporte comum), o [0022](0022-alcancar-um-dogma-pela-internet.md) (o TURN, que é o degrau 5: desde 26/10/2026 fora da linha 2, por decisão do dono), o [0057](0057-o-celular-entra-pelo-navegador.md) (o navegador entra por WebRTC, e não por WebTransport), o [0058](0058-1x-nunca-quebra-o-fio.md) (a linha 2 sem recusador `seele/1`) e o [0062](0062-o-registro-assinado-no-ponto-de-encontro.md) (o ENC/3).
 
 ## Contexto

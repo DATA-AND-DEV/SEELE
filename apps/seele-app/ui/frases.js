@@ -5012,8 +5012,8 @@ const FRASES_DO_RELAY = Object.freeze({
 const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
   explicacao:
     "Ligada, quando a ligação de um amigo seu não abre de jeito nenhum, ela pode passar por este PC. " +
-    "A conversa continua criptografada de ponta a ponta: este PC só repassa, não ouve nem guarda nada. " +
-    "Só quem está em AMIGOS pode pedir, e quem recebe a ligação aceita antes.",
+    "A conversa continua criptografada de ponta a ponta: este PC só repassa, não ouve nem guarda nada, " +
+    "mas vê os endereços IP das duas pontas. Só quem está em AMIGOS pode pedir, e quem recebe a ligação aceita antes.",
   ligada: "Ligada: seus amigos podem usar este PC como ponte.",
   desligada: "Desligada: ninguém usa este PC como ponte.",
   botaoLigar: "LIGAR A PONTE",
@@ -5037,8 +5037,8 @@ const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
   naPagina: "A ponte de um amigo é do app do SEELE: no navegador, a página não empresta o PC.",
   // A pergunta a quem recebe, na hora da ligação.
   aceite: ({ quemLiga, quemRepassa }) =>
-    `${quemLiga} está ligando, e a ligação direta não abre. Aceitar que ela passe pelo PC de ${quemRepassa}? ` +
-    "A conversa continua criptografada: o PC dele só repassa.",
+    `${quemLiga} está ligando, e a ligação direta não abre. Ela pode passar pelo PC de ${quemRepassa}, ` +
+    "que não ouve a conversa, mas vê o seu IP. Aceitar?",
   botaoAceitar: "ACEITAR",
   botaoRecusar: "RECUSAR",
   aceiteCaducou: "A pergunta da ponte já tinha passado do prazo: a ligação não abriu.",
