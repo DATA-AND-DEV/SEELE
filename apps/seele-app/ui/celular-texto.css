@@ -400,6 +400,10 @@
 @media (max-width: 700px) {
   :where(:root[data-casca="celular"]) .portaria-titulo { font-size: calc(22px * var(--cel-escala)); }
 }
+:where(:root[data-casca="celular"]) .portaria-escolha-rotulo { font-size: calc(10px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .portaria-convite-nota { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .portaria-quem-entrou { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .portaria-quem-impressao { font-size: calc(11px * var(--cel-escala)); }
 
 /* camada-sala.css */
 :where(:root[data-casca="celular"]) .ligacao-convidar-link { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
@@ -720,6 +724,7 @@
   :where(:root[data-casca="celular"]) .chamada-acoes-estreitas > button { font-size: calc(12px * var(--cel-escala)); }
 }
 :where(:root[data-casca="celular"]) .chamada-cartao-abrir { font-size: inherit; }
+:where(:root[data-casca="celular"]) .chamada-aviso { font-size: calc(14px * var(--cel-escala)); }
 
 /* pessoal-web.css */
 :where(:root[data-casca="celular"]) .pessoal-web-participante-nome { font-size: calc(18px * var(--cel-escala)); }
