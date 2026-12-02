@@ -68,6 +68,15 @@ use tokio::sync::{mpsc, oneshot};
 use crate::midia::{annex_b_valido, Trilha, ESPERA_PELA_RETRANSMISSAO, ESTIMATIVA_INICIAL_BPS};
 use crate::{CertificadoDtls, Recusa, FILA_DE_MIDIA, FILA_DE_RECEPCAO, MAX_QUADRO};
 
+/// O perfil H.264 que a conexão da nuvem negocia: Constrained Baseline, nível
+/// 3.1 (`profile-level-id=42e01f`), o que o WebKit monta.
+pub const PERFIL_DO_VIDEO: u32 = 0x42_e0_1f;
+
+/// O tipo de carga RTP do vídeo, e o da retransmissão dele (os mesmos que o
+/// `str0m` e o Chrome dão ao 42e01f).
+const PT_DO_VIDEO: u8 = 108;
+const PT_DA_RETRANSMISSAO_DO_VIDEO: u8 = 109;
+
 /// O teto do ritmo de saída dos datagramas grandes (o vídeo), em bit/s.
 ///
 /// A conta da medida: ~100 pacotes de ~1.200 bytes precisam levar mais que um
@@ -314,7 +323,8 @@ enum Pedido {
     },
     Responder {
         sdp: String,
-        resposta: oneshot::Sender<Result<String, ErroDaNuvem>>,
+        desfazer: bool,
+        resposta: oneshot::Sender<Result<(String, Vec<Trilha>), ErroDaNuvem>>,
     },
     Mandar {
         mid: Mid,
@@ -384,16 +394,28 @@ impl ConexaoDaNuvem {
         let porta = socket.local_addr()?.port();
         let certificado = CertificadoDtls::efemero().map_err(std::io::Error::other)?;
         let agora = Instant::now();
-        let rtc = Rtc::builder()
+        let mut config = Rtc::builder()
             .set_crypto_provider(crate::cripto::provedor())
             .set_dtls_cert(certificado.para_o_str0m())
             .clear_codecs()
-            .enable_h264(true)
             .enable_opus(true, false)
             .enable_bwe(Some(Bitrate::bps(ESTIMATIVA_INICIAL_BPS)))
             .set_reordering_timeout_video(Some(ESPERA_PELA_RETRANSMISSAO))
-            .set_reordering_size_audio(0)
-            .build(agora);
+            .set_reordering_size_audio(0);
+        // **Um H.264 só: Constrained Baseline (42e01f), packetization-mode=1.**
+        // O `enable_h264` do `str0m` oferece sete, com o Baseline (42001f)
+        // primeiro, e é o primeiro que o escritor usa; o WebKit não monta
+        // quadro de uma faixa negociada em 42001f, e quem assistisse pelo
+        // Safari não veria a tela (achado da N7, 02/12/2026). O que o
+        // codificador produz cabe aqui: o OpenH264 só tem as ferramentas do
+        // Constrained Baseline (mais o CABAC, ver `seele-video/src/codec.rs`).
+        config.codec_config().add_h264(
+            PT_DO_VIDEO.into(),
+            Some(PT_DA_RETRANSMISSAO_DO_VIDEO.into()),
+            true,
+            PERFIL_DO_VIDEO,
+        );
+        let rtc = config.build(agora);
         let comum = Arc::new(Comum::default());
         let (pedidos_tx, pedidos) = mpsc::unbounded_channel();
         let (eventos_tx, eventos) = mpsc::channel(FILA_DE_RECEPCAO);
@@ -403,6 +425,7 @@ impl ConexaoDaNuvem {
             porta,
             local: None,
             pendente: None,
+            na_pendente: None,
             tipos: HashMap::new(),
             furos: HashMap::new(),
             ritmo: Ritmo::novo(TETO_DO_RITMO_DO_VIDEO_BPS, agora),
@@ -489,8 +512,37 @@ impl RemetenteDaNuvem {
     /// espera resposta; o SDP recusado.
     pub async fn responder(&self, oferta: &str) -> Result<String, ErroDaNuvem> {
         let sdp = oferta.to_owned();
-        self.perguntar(|resposta| Pedido::Responder { sdp, resposta })
-            .await
+        self.perguntar(|resposta| Pedido::Responder {
+            sdp,
+            desfazer: false,
+            resposta,
+        })
+        .await
+        .map(|(resposta, _)| resposta)
+    }
+
+    /// Como [`Self::responder`], mas como o «par educado» do ADR 0075: com uma
+    /// oferta de publicação desta conexão esperando resposta (a colisão de um
+    /// `NuvemPublicar` com um `NuvemAssinar`), ela é **desfeita**, a da nuvem é
+    /// respondida, e as trilhas que estavam na oferta desfeita voltam, para
+    /// quem chama oferecê-las de novo ([`Self::oferecer`]). Sem oferta
+    /// pendente, as trilhas voltam vazias.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDaNuvem::OfertaPendente`] se a pendente é a de abertura (a nuvem
+    /// não oferece antes de abrir a sessão); o SDP recusado.
+    pub async fn responder_desfazendo(
+        &self,
+        oferta: &str,
+    ) -> Result<(String, Vec<Trilha>), ErroDaNuvem> {
+        let sdp = oferta.to_owned();
+        self.perguntar(|resposta| Pedido::Responder {
+            sdp,
+            desfazer: true,
+            resposta,
+        })
+        .await
     }
 
     /// Manda um quadro (já cifrado) pela faixa publicada `mid`. Nunca espera.
@@ -584,6 +636,8 @@ struct Tarefa {
     /// O candidato local, escolhido contra o primeiro candidato IPv4 da nuvem.
     local: Option<SocketAddr>,
     pendente: Option<SdpPendingOffer>,
+    /// O que a oferta pendente acrescentava: `None` na de abertura.
+    na_pendente: Option<Vec<(Mid, Trilha)>>,
     tipos: HashMap<Mid, MediaKind>,
     /// Um quadro de vídeo da faixa foi largado por fila cheia: o próximo dela
     /// não é contíguo.
@@ -756,8 +810,12 @@ impl Tarefa {
             Pedido::AceitarResposta { sdp, resposta } => {
                 let _ = resposta.send(self.aceitar_resposta(&sdp));
             }
-            Pedido::Responder { sdp, resposta } => {
-                let _ = resposta.send(self.responder(&sdp));
+            Pedido::Responder {
+                sdp,
+                desfazer,
+                resposta,
+            } => {
+                let _ = resposta.send(self.responder(&sdp, desfazer));
             }
             Pedido::Mandar { mid, tempo, bytes } => {
                 self.comum.na_fila.fetch_sub(1, Ordering::Relaxed);
@@ -790,6 +848,7 @@ impl Tarefa {
         mudanca.add_channel(ROTULO_DA_ABERTURA.to_owned());
         let (oferta, pendente) = mudanca.apply().ok_or(ErroDaNuvem::NadaAOferecer)?;
         self.pendente = Some(pendente);
+        self.na_pendente = None;
         Ok(oferta.to_sdp_string())
     }
 
@@ -812,6 +871,12 @@ impl Tarefa {
         }
         let (oferta, pendente) = mudanca.apply().ok_or(ErroDaNuvem::NadaAOferecer)?;
         self.pendente = Some(pendente);
+        self.na_pendente = Some(
+            mids.iter()
+                .map(|(m, _)| *m)
+                .zip(trilhas.iter().copied())
+                .collect(),
+        );
         for (mid, tipo) in &mids {
             self.tipos.insert(*mid, *tipo);
         }
@@ -826,6 +891,7 @@ impl Tarefa {
             return Err(ErroDaNuvem::SdpGrande);
         }
         let pendente = self.pendente.take().ok_or(ErroDaNuvem::SemOferta)?;
+        self.na_pendente = None;
         let sdp = candidatos_para_o_str0m(sdp);
         let resposta =
             SdpAnswer::from_sdp_string(&sdp).map_err(|e| ErroDaNuvem::Sdp(e.to_string()))?;
@@ -837,23 +903,40 @@ impl Tarefa {
         Ok(())
     }
 
-    fn responder(&mut self, sdp: &str) -> Result<String, ErroDaNuvem> {
+    fn responder(
+        &mut self,
+        sdp: &str,
+        desfazer: bool,
+    ) -> Result<(String, Vec<Trilha>), ErroDaNuvem> {
         if sdp.len() > MAX_SDP {
             return Err(ErroDaNuvem::SdpGrande);
         }
-        if self.pendente.is_some() {
-            return Err(ErroDaNuvem::OfertaPendente);
-        }
+        // Lida antes de desfazer qualquer coisa: uma oferta ilegível não
+        // custa a pendente.
         let sdp = candidatos_para_o_str0m(sdp);
         let oferta =
             SdpOffer::from_sdp_string(&sdp).map_err(|e| ErroDaNuvem::Sdp(e.to_string()))?;
+        let mut desfeitas = Vec::new();
+        if self.pendente.is_some() {
+            let Some(na_pendente) = self.na_pendente.clone().filter(|_| desfazer) else {
+                return Err(ErroDaNuvem::OfertaPendente);
+            };
+            self.na_pendente = None;
+            // O `accept_offer` do str0m invalida a oferta pendente; os `mid`s
+            // que ela acrescentava nunca foram negociados e somem.
+            for (mid, trilha) in na_pendente {
+                self.tipos.remove(&mid);
+                desfeitas.push(trilha);
+            }
+            self.pendente = None;
+        }
         let resposta = self
             .rtc
             .sdp_api()
             .accept_offer(oferta)
             .map_err(|e| ErroDaNuvem::Sdp(e.to_string()))?;
         self.escolher_o_candidato_local(&sdp);
-        Ok(resposta.to_sdp_string())
+        Ok((resposta.to_sdp_string(), desfeitas))
     }
 
     /// O primeiro SDP da nuvem com um candidato IPv4 decide o candidato local:

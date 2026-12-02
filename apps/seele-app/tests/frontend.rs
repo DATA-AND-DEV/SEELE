@@ -2887,6 +2887,52 @@ fn every_relay_a_connection_can_take_has_a_sentence_on_the_call_screen() {
     );
 }
 
+/// **A voz e a tela pela nuvem na tela da ligação** (N6, ADR 0075): «PELA
+/// NUVEM» sai do `pela_nuvem` do retrato, e quem hospeda lê a linha do
+/// servidor (a nuvem ligada ou a cota no fim). As frases moram no bloco
+/// NUVEM-CHAMADA de `frases.js`, e a tela as usa.
+#[test]
+fn the_call_screen_says_when_voice_and_screen_go_through_the_cloud() {
+    let frases = read("ui/frases.js");
+    let inicio = frases
+        .find("// NUVEM-CHAMADA-INICIO")
+        .expect("o bloco NUVEM-CHAMADA saiu de frases.js");
+    let fim = frases
+        .find("// NUVEM-CHAMADA-FIM")
+        .expect("o bloco NUVEM-CHAMADA não fecha");
+    let bloco = &frases[inicio..fim];
+    for frase in [
+        "PELA NUVEM",
+        "A voz e a tela deste servidor saem pela nuvem.",
+        "A cota da nuvem acabou: saindo do seu PC.",
+    ] {
+        assert!(
+            bloco.contains(frase),
+            "o bloco NUVEM-CHAMADA perdeu «{frase}»"
+        );
+    }
+    let tela = without_comments(&read("ui/tela-chamada.js"));
+    assert!(
+        tela.contains("fraseDaNuvemNaChamada(snapshot)"),
+        "a tela da ligação deixou de dizer PELA NUVEM"
+    );
+    assert!(
+        tela.contains("linhaDaNuvemDeQuemHospeda(pelaNuvem, estado)")
+            && tela.contains("\"onde_estou\"")
+            && tela.contains("\"nuvem_cloudflare\""),
+        "a linha de quem hospeda deixou de ler o estado da nuvem desta máquina"
+    );
+    let frases_sem_comentario = without_comments(&frases);
+    assert!(
+        frases_sem_comentario.contains("snapshot?.pela_nuvem === true"),
+        "«PELA NUVEM» deixou de sair do `pela_nuvem` do retrato"
+    );
+    assert!(
+        read("ui/index.html").contains("id=\"chamada-nuvem-do-servidor\""),
+        "a linha de quem hospeda saiu da tela da ligação"
+    );
+}
+
 #[test]
 fn every_reason_a_screen_share_can_stop_for_has_a_sentence() {
     // The twin of the two guards above, on the list that arrived with screen
@@ -13273,7 +13319,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // para a tela da ligação: um tipo de uma lista fechada e, na ponte de um
     // amigo, o nome que quem liga deu a ele. Nenhum endereço do relay, nenhuma
     // credencial, nenhum número da rede.
-    const CAMPOS_DO_SNAPSHOT: usize = 43;
+    // 44 em 02/12/2026 (voz e tela pela nuvem, N6): `pela_nuvem`, um
+    // booleano: a voz e a tela desta sessão saem pela nuvem de quem hospeda.
+    // Nenhuma credencial, sessão ou endereço do SFU.
+    const CAMPOS_DO_SNAPSHOT: usize = 44;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

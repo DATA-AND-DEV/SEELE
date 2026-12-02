@@ -5346,6 +5346,44 @@ function fraseDoRelayDoCaminho(relay, servidor) {
 }
 // REDE-RELAY-FIM
 
+// NUVEM-CHAMADA-INICIO — a voz e a tela pela nuvem de quem hospeda, na tela da
+// ligação (plano «a voz e a tela pela nuvem», N6; ADR 0075). Só diz: quem liga
+// e desliga a nuvem é quem hospeda, na seção da rede (NUVEM-REDE).
+
+/**
+ * **«PELA NUVEM»**, discreto no estado da ligação: com a nuvem ligada, a voz
+ * e a tela não andam pelo caminho até quem hospeda, e sim pelo SFU da
+ * Cloudflare dele (`pela_nuvem` no retrato).
+ *
+ * E, para quem hospeda o servidor da ligação, a linha do servidor: a voz e a
+ * tela saem pela nuvem, ou a cota acabou e voltaram a sair deste PC. Sem
+ * nuvem configurada, nada: a tela não lembra quem não pediu.
+ */
+const FRASES_DA_NUVEM_NA_CHAMADA = Object.freeze({
+  pelaNuvem: "PELA NUVEM",
+  servidorPelaNuvem: "A voz e a tela deste servidor saem pela nuvem.",
+  cotaAcabou: "A cota da nuvem acabou: saindo do seu PC.",
+});
+
+/** «PELA NUVEM» com a nuvem ligada no retrato, ou `""`. */
+function fraseDaNuvemNaChamada(snapshot) {
+  return snapshot?.pela_nuvem === true ? FRASES_DA_NUVEM_NA_CHAMADA.pelaNuvem : "";
+}
+
+/**
+ * A linha de quem hospeda, ou `""`. `pelaNuvem` é o `pela_nuvem` do retrato;
+ * `estado`, o `nuvem_cloudflare` desta máquina (o mesmo arquivo da nuvem que
+ * o servidor hospedado lê): o motivo `na_cota` é a cota no fim.
+ */
+function linhaDaNuvemDeQuemHospeda(pelaNuvem, estado) {
+  if (pelaNuvem === true) return FRASES_DA_NUVEM_NA_CHAMADA.servidorPelaNuvem;
+  if (estado?.configurado && estado?.aceito && estado?.motivo === "na_cota") {
+    return FRASES_DA_NUVEM_NA_CHAMADA.cotaAcabou;
+  }
+  return "";
+}
+// NUVEM-CHAMADA-FIM
+
 // PONTE-NO-SERVIDOR-INICIO
 /**
  * **A ponte de um amigo na entrada num servidor** (desenho de alcance,

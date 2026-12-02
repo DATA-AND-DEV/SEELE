@@ -1728,6 +1728,13 @@ struct Shared {
     /// §3–4). Lido junto do par. A tela o diz ([`Snapshot::relay_do_caminho`]),
     /// e o registro da chamada grava o nome da ponte.
     relay_do_caminho: Mutex<Option<relay_do_caminho::RelayDoCaminho>>,
+    /// A voz e a tela desta sessão saem pela nuvem de quem hospeda (ADR
+    /// 0075): o motor diz (`Aviso::PelaNuvem`), a tela mostra «PELA NUVEM».
+    pela_nuvem: std::sync::atomic::AtomicBool,
+    /// Quem está falando pela nuvem, medido do lado de quem ouve
+    /// (`Aviso::FalandoPelaNuvem`): acende a marca no retrato junto com o
+    /// `speaking` do servidor, que não vê a voz que vai pela nuvem.
+    falando_pela_nuvem: Mutex<std::collections::BTreeSet<seele_core::PersonId>>,
     /// A última perda de subida que o servidor mandou, em bits de `f32`
     /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
     /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
@@ -2206,6 +2213,48 @@ impl Shared {
     }
 
     /// Por qual relay o caminho anda, como a tela o diz.
+    fn gravar_pela_nuvem(&self, ligada: bool) {
+        self.pela_nuvem.store(ligada, Ordering::Relaxed);
+        if !ligada {
+            self.gravar_quem_fala_pela_nuvem(std::collections::BTreeSet::new());
+        }
+    }
+
+    fn gravar_quem_fala_pela_nuvem(&self, quem: std::collections::BTreeSet<seele_core::PersonId>) {
+        if let Ok(mut guardado) = self.falando_pela_nuvem.lock() {
+            *guardado = quem;
+        }
+    }
+
+    /// Acende no retrato a marca de quem fala pela nuvem: quem a voz que
+    /// chega diz e, para a própria pessoa, o portão desta máquina (o
+    /// servidor não vê nenhuma das duas falas). Só acende: o `speaking` do
+    /// servidor continua valendo para quem fala pelo caminho de hoje.
+    fn vestir_a_fala_da_nuvem(&self, foto: &mut seele_core::retrato::FotoDaSala, eu_falando: bool) {
+        if !self.pela_nuvem() {
+            return;
+        }
+        let quem = self
+            .falando_pela_nuvem
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let acender = |pessoa: &mut seele_core::retrato::Person| {
+            if (pessoa.is_self && eu_falando) || quem.contains(&seele_core::PersonId(pessoa.id)) {
+                pessoa.speaking = true;
+            }
+        };
+        foto.presentes.iter_mut().for_each(acender);
+        foto.voice_rooms
+            .iter_mut()
+            .flat_map(|sala| sala.people.iter_mut())
+            .for_each(acender);
+    }
+
+    fn pela_nuvem(&self) -> bool {
+        self.pela_nuvem.load(Ordering::Relaxed)
+    }
+
     fn relay_do_caminho(&self) -> Option<relay_do_caminho::RelayDoCaminho> {
         self.relay_do_caminho
             .lock()
@@ -2687,6 +2736,8 @@ impl Connection {
             caminho: Mutex::new(None),
             par_escolhido: Mutex::new(None),
             relay_do_caminho: Mutex::new(None),
+            pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+            falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
             perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
@@ -4442,6 +4493,7 @@ impl Connection {
                 .and_then(|par| *par)
                 .map(amostra_da_voz::ParDaVoz::de),
             ponte: self.shared.ponte_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
             entrada,
             saida,
             fontes: telemetria
@@ -5072,6 +5124,12 @@ impl Connection {
         // Depois do cadeado do `Room`, com o próprio: o codificador é dado
         // desta máquina, e não do `Room`.
         self.shared.vestir_o_codificador(&mut foto);
+        // A voz desta ponta, lida com o cadeado do `Room` já solto. Pela nuvem
+        // o servidor não vê fala nenhuma, e a marca de quem fala sai daqui:
+        // da voz que chega, e do portão desta máquina.
+        let audio = self.audio_state();
+        self.shared
+            .vestir_a_fala_da_nuvem(&mut foto, audio.speaking);
         // A perda que o servidor contou vai na telemetria, e não na parte do
         // `Room`: ela é lida antes de a foto virar o retrato da sala. O apelido
         // e as permissões saem do retrato (`seele_core::retrato`), que é a
@@ -5084,8 +5142,6 @@ impl Connection {
                 .map(|name| name.clone())
                 .unwrap_or_default()
         });
-
-        let audio = self.audio_state();
 
         let signal = self.shared.signal.load(Ordering::Relaxed);
         #[allow(
@@ -5106,6 +5162,7 @@ impl Connection {
             qualidade,
             caminho: self.shared.caminho(),
             relay_do_caminho: self.shared.relay_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
             link: self.shared.enlace(),
             link_state: link_state_from_byte(self.shared.link_state.load(Ordering::Relaxed)),
             server: sala.server,
@@ -6535,6 +6592,12 @@ async fn drive(
                     }
                     seele_core::enlace::Aviso::TelaIlegivel { motivo } => {
                         shared.notify(&Event::ScreenUnreadable { reason: motivo });
+                    }
+                    seele_core::enlace::Aviso::PelaNuvem(ligada) => {
+                        shared.gravar_pela_nuvem(ligada);
+                    }
+                    seele_core::enlace::Aviso::FalandoPelaNuvem(quem) => {
+                        shared.gravar_quem_fala_pela_nuvem(quem);
                     }
                     // O teto pausou a transmissão desta pessoa. Vai ao retrato
                     // (`TelaEmCurso::parada`), que é de onde a casca já lia a

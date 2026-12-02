@@ -377,6 +377,14 @@ pub enum Aviso {
         /// O que o decodificador do cabeçalho respondeu.
         motivo: String,
     },
+    /// **A voz e a tela desta sessão passaram a sair pela nuvem de quem
+    /// hospeda, ou voltaram a sair por quem hospeda** (ADR 0075). A casca
+    /// mostra «PELA NUVEM» enquanto `true`.
+    PelaNuvem(bool),
+    /// **Quem está falando pela nuvem**, medido deste lado (o servidor não vê
+    /// a voz que vai pela nuvem). A casca acende a marca de quem está aqui
+    /// além de quem o `PersonState` diz.
+    FalandoPelaNuvem(std::collections::BTreeSet<seele_proto::ids::PersonId>),
     /// A transmissão que estava chegando acabou.
     ///
     /// **Sai também quando a leitura é abortada** (a guarda `FimDaLeitura`):
@@ -540,6 +548,8 @@ impl std::fmt::Debug for Aviso {
                 .debug_struct("TelaIlegivel")
                 .field("motivo", motivo)
                 .finish(),
+            Self::PelaNuvem(ligada) => f.debug_tuple("PelaNuvem").field(ligada).finish(),
+            Self::FalandoPelaNuvem(quem) => f.debug_tuple("FalandoPelaNuvem").field(quem).finish(),
             // Pelo mesmo motivo do quadro: os bytes viram um número.
             Self::TelaSom {
                 tela,
@@ -4981,6 +4991,10 @@ impl Motor {
             // `select!`.
             let fila_da_midia = self.cliente.as_ref().and_then(Client::fila_da_midia);
             let mut pediram_chave_pela_midia = false;
+            // E a fila da nuvem (ADR 0075), pelo mesmo motivo.
+            let fila_da_nuvem = self.cliente.as_ref().and_then(Client::fila_da_nuvem);
+            let mut a_nuvem_mudou = false;
+            let mut quem_fala_pela_nuvem = None;
             // E o fim com erro da transmissão desta pessoa, pelo mesmo motivo
             // de `resultados_do_par`: um campo próprio, disjunto do cliente.
             // Encerrar a transmissão precisa do `self` inteiro, então o braço
@@ -5018,6 +5032,38 @@ impl Motor {
                             crate::client::DaMidia::PediramChave => {
                                 pediram_chave_pela_midia = true;
                             }
+                        }
+                        None
+                    }
+                    // A nuvem de quem hospeda (ADR 0075): o que o ator dela
+                    // diz ao servidor sai por aqui, que é quem escreve no
+                    // controle.
+                    Some(da_nuvem) = espera_da_nuvem(&fila_da_nuvem) => {
+                        use crate::nuvem::membro::ParaOMotor;
+                        match da_nuvem {
+                            ParaOMotor::Escrever(mensagem) => {
+                                if let Err(erro) = cliente.escrever_da_nuvem(&mensagem).await {
+                                    tracing::warn!(%erro, "uma mensagem da nuvem não saiu");
+                                }
+                                if matches!(mensagem, ClientMessage::NuvemAbrir { .. }) {
+                                    a_nuvem_mudou = true;
+                                }
+                            }
+                            ParaOMotor::PedirChaveDaTela => pediram_chave_pela_midia = true,
+                            ParaOMotor::PedirChaveDe(tela) => {
+                                if let Err(erro) = cliente.request_key_frame(tela).await {
+                                    tracing::warn!(%erro, "o pedido de quadro-chave não saiu");
+                                }
+                            }
+                            ParaOMotor::Desligou(motivo) => {
+                                tracing::info!(?motivo, "a nuvem saiu: a voz e a tela voltam por quem hospeda");
+                                if let Err(erro) = cliente.voltar_da_nuvem().await {
+                                    tracing::warn!(%erro, "a volta da nuvem não saiu inteira");
+                                }
+                                pediram_chave_pela_midia = true;
+                                a_nuvem_mudou = true;
+                            }
+                            ParaOMotor::Falando(quem) => quem_fala_pela_nuvem = Some(quem),
                         }
                         None
                     }
@@ -5095,6 +5141,12 @@ impl Motor {
             if pediram_chave_pela_midia {
                 // O mesmo que um `KeyFrameRequested` do controle faz.
                 self.pedir_a_chave_da_tela();
+            }
+            if a_nuvem_mudou {
+                self.avisar_a_nuvem();
+            }
+            if let Some(quem) = quem_fala_pela_nuvem {
+                let _ = self.avisos.send(Aviso::FalandoPelaNuvem(quem));
             }
             if let Some(fim) = a_tela_caiu {
                 self.a_tela_caiu(fim).await;
@@ -5477,6 +5529,10 @@ impl Motor {
                     std::sync::atomic::Ordering::Relaxed,
                 );
                 self.cliente = Some(cliente);
+                // A conexão nova abre uma nuvem nova (sessão nova no SFU; a
+                // velha caiu com a conexão): até ela ligar, a voz sai por quem
+                // hospeda.
+                self.avisar_a_nuvem();
                 self.bateria.on_reconnected();
                 self.reentrar_nos_tuneis().await;
                 // A sessão anterior já foi apagada de `Pares` (`Pares::saiu`,
@@ -7313,6 +7369,15 @@ enum FonteDaTelaAlheia {
 
 /// A espera da fila da mídia, que pode não existir (sem conexão, ou com um
 /// servidor que não fala RTP). Como [`espera_da_fila`].
+async fn espera_da_nuvem(
+    fila: &Option<crate::nuvem::membro::FilaDaNuvem>,
+) -> Option<crate::nuvem::membro::ParaOMotor> {
+    match fila {
+        Some(fila) => fila.lock().await.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn espera_da_midia(
     fila: &Option<crate::client::FilaDaMidia>,
 ) -> Option<crate::client::DaMidia> {
@@ -7886,6 +7951,12 @@ impl Motor {
         self.ultima_chave_pela_midia = Some(agora);
         self.chave_devida = false;
         viva.produtor.chave();
+    }
+
+    /// Diz à casca por onde a voz e a tela saem agora.
+    fn avisar_a_nuvem(&mut self) {
+        let ligada = self.cliente.as_ref().is_some_and(Client::pela_nuvem);
+        let _ = self.avisos.send(Aviso::PelaNuvem(ligada));
     }
 
     /// Começa a ler uma transmissão que desce pela mídia RTP.

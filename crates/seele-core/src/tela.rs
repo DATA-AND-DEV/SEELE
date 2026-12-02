@@ -1108,6 +1108,9 @@ pub struct Transmissao {
     /// A mídia RTP da conexão e o instante em que a transmissão abriu (o
     /// zero do relógio dos quadros). `None` numa transmissão pelo canal.
     midia: Option<(crate::transporte::RemetenteDeMidia, Instant)>,
+    /// A nuvem de quem hospeda (ADR 0075): ligada, os quadros saem por ela,
+    /// cifrados, e não pela mídia de quem hospeda.
+    nuvem: Option<crate::nuvem::membro::TelaNaNuvem>,
     cabecalho: ScreenHeader,
     balde: Balde,
     em_voo: Option<ChaveEmVoo>,
@@ -1171,6 +1174,7 @@ impl Transmissao {
             som_pendente: std::collections::VecDeque::new(),
             fluxo: Some(fluxo),
             midia: None,
+            nuvem: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1205,6 +1209,7 @@ impl Transmissao {
             som_pendente: std::collections::VecDeque::new(),
             fluxo: None,
             midia: Some((remetente, agora)),
+            nuvem: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1213,6 +1218,14 @@ impl Transmissao {
             bytes_enviados: 0,
         };
         Ok((transmissao, abertura))
+    }
+
+    /// A transmissão sai pela nuvem enquanto ela está ligada, e pela mídia de
+    /// quem hospeda quando não está (a volta é no quadro seguinte).
+    #[must_use]
+    pub fn pela_nuvem(mut self, nuvem: Option<crate::nuvem::membro::TelaNaNuvem>) -> Self {
+        self.nuvem = nuvem;
+        self
     }
 
     /// Um quadro ou um pacote de som pela mídia. O relógio é o tempo desde a
@@ -1241,6 +1254,16 @@ impl Transmissao {
             crate::transporte::Trilha::Som => 48,
         };
         let tempo = micros.saturating_mul(por_milissegundo) / 1000;
+        if let Some(nuvem) = self.nuvem.as_ref().filter(|n| n.ligada()) {
+            // Com a faixa ainda não publicada (ou sem a chave do grupo), o
+            // quadro é largado como numa fila cheia: a cadeia quebra, e a
+            // publicação pede um quadro-chave quando acaba.
+            return Ok(if nuvem.mandar(trilha, tempo, bytes) {
+                Envio::Enviado
+            } else {
+                Envio::Descartado(MotivoDeDescarte::MidiaCheia)
+            });
+        }
         match remetente.mandar(FAIXA_DE_SAIDA, trilha, tempo, bytes.into()) {
             Ok(()) => Ok(Envio::Enviado),
             Err(crate::transporte::Recusa::Cheia) => {

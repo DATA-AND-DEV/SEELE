@@ -38,6 +38,7 @@ fn amostra(fontes: Vec<FonteDaVoz>) -> AmostraDaVoz {
             relay: None,
         }),
         ponte: None,
+        pela_nuvem: false,
         entrada: Some("Microfone USB".into()),
         saida: Some("Fones".into()),
         fontes,
@@ -587,4 +588,45 @@ fn o_par_que_chega_tarde_nao_e_troca() {
     assert!(linhas
         .iter()
         .any(|l| json(l)["evento"] == "troca_de_caminho"));
+}
+
+/// **A voz pela nuvem** (ADR 0075): o `como` é `nuvem`, sem par nem endereço
+/// (que são do caminho até quem hospeda, e não da voz), e entrar e sair dela
+/// são trocas de caminho.
+#[test]
+fn pela_nuvem_o_como_e_nuvem_e_entrar_e_sair_sao_trocas() {
+    let mut na_nuvem = amostra(vec![]);
+    na_nuvem.pela_nuvem = true;
+    let gravado = CaminhoGravado::da(&na_nuvem);
+    assert_eq!(
+        (
+            gravado.como,
+            gravado.familia,
+            gravado.candidato,
+            gravado.endereco
+        ),
+        (Some("nuvem"), None, None, None)
+    );
+
+    let trocas = |linhas: Vec<Linha>| -> Vec<(serde_json::Value, serde_json::Value)> {
+        linhas
+            .iter()
+            .map(json)
+            .filter(|l| l["evento"] == "troca_de_caminho")
+            .map(|l| (l["de"]["como"].clone(), l["para"]["como"].clone()))
+            .collect()
+    };
+    let (mut chamada, _) = Chamada::comecar(&amostra(vec![]), Papel::QuemLiga, 0);
+    assert_eq!(
+        trocas(chamada.segundo(1000, &na_nuvem)),
+        [("furo_pelo_ponto".into(), "nuvem".into())]
+    );
+    assert!(
+        trocas(chamada.segundo(2000, &na_nuvem)).is_empty(),
+        "a nuvem não é troca a cada segundo"
+    );
+    assert_eq!(
+        trocas(chamada.segundo(3000, &amostra(vec![]))),
+        [("nuvem".into(), "furo_pelo_ponto".into())]
+    );
 }

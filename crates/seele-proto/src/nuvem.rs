@@ -152,8 +152,12 @@ pub(crate) fn check_faixas<'a>(
 pub const QUADRO_DA_VOZ_CALADA: [u8; 1] = [0xF8];
 
 /// De quanto em quanto tempo sai a [`QUADRO_DA_VOZ_CALADA`] com o portão
-/// fechado: o intervalo do DTX do Opus.
-pub const INTERVALO_DA_VOZ_CALADA_MS: u32 = 400;
+/// fechado. Metade do intervalo do DTX do Opus (400 ms), porque quem ouve
+/// toma 800 ms sem pacote em nenhuma voz assinada por queda da nuvem: a 200
+/// ms, uma queda falsa pede quatro pacotes perdidos seguidos (~1 em um milhão
+/// a 3% de perda), e a 400 ms bastava um (decisão do coordenador,
+/// 02/12/2026). O custo: ~0,1 GB/h numa sala de 10 calados.
+pub const INTERVALO_DA_VOZ_CALADA_MS: u32 = 200;
 
 /// Se um quadro de voz decifrado é a voz calada (ou um DTX de até dois
 /// bytes): quem recebe não o toca nem acende «quem está falando» por ele.
