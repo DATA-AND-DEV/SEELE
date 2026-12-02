@@ -1987,9 +1987,21 @@ mod testes_do_caminho {
         carga.windows(agulha.len()).any(|j| j == agulha)
     }
 
+    /// O SFU de teste fiel (N8) filtra o PLI como a Cloudflare, e quem assiste
+    /// entra depois de quem transmite mandar: sem a chave pedida, os primeiros
+    /// quadros não decodificam. Estes testes provam que **a forma passa e o SFU
+    /// não lê**; as travadas são da medida, contra a Cloudflare real.
+    async fn sfu_que_repassa_todo_pli() -> seele_enlace::teste::sfu::SfuDeTeste {
+        seele_enlace::teste::sfu::SfuDeTeste::subir_com(seele_enlace::teste::sfu::Configuracao {
+            fracao_de_pli: 1.0,
+            ..Default::default()
+        })
+        .await
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn pelo_sfu_de_teste_a_forma_nal_chega_e_o_sfu_nao_le_nada() {
-        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let teste = sfu_que_repassa_todo_pli().await;
         let api = Arc::new(sfu::Api::nova(
             &teste.url(),
             teste.app_id().to_owned(),
@@ -2031,7 +2043,7 @@ mod testes_do_caminho {
         assert_eq!(hoje.indecifraveis, 0, "hoje: {hoje:?}");
         assert!(hoje.voz_perdida() < 0.02, "hoje: {hoje:?}");
 
-        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        let teste = sfu_que_repassa_todo_pli().await;
         let api = Arc::new(sfu::Api::nova(
             &teste.url(),
             teste.app_id().to_owned(),

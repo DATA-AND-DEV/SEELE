@@ -45,6 +45,43 @@
 //! captura). Os pedidos de quadro-chave (PLI, FIR) de quem assina vão a quem
 //! publica. O vídeo responde aos NACKs de quem assina pelo cache do str0m.
 //!
+//! # A Cloudflare como ela é (onda 2, N8)
+//!
+//! A prova contra a Cloudflare real (`docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`,
+//! «Achados da Cloudflare», 02/12/2026) achou sete coisas que um SFU
+//! «educado» não mostra. Este as reproduz, cada uma com um teste em
+//! `tests/sfu.rs`, para o produto (N5, N6) tropeçar nelas aqui e não lá:
+//!
+//! 1. **Os candidatos** saem como os da Cloudflare, `… typ host ufrag <u>
+//!    generation 0`, que o parser do str0m 0.24.1 não lê. Quem usa o str0m
+//!    precisa reescrevê-los ([`candidatos_para_o_str0m`] é a forma da prova,
+//!    para os testes; a do produto mora em `seele_enlace::nuvem`).
+//! 2. **Só IPv4**: o socket de mídia é IPv4, e os candidatos IPv6 que chegam
+//!    nas ofertas e respostas são descartados.
+//! 3. **Só se assina uma faixa que já manda**: com quem publica ainda ligando,
+//!    a faixa vem com `not_found_track_error`; ligado e sem pacotes ainda,
+//!    `empty_track_error`. Os dois com HTTP 200, o erro **dentro** de
+//!    `tracks[]`.
+//! 4. **A sessão de uma assinatura recusada fica presa**: tudo o que se pede
+//!    nela depois (`tracks/new`, `renegotiate`) é 406
+//!    `invalid_session_description`. Tentar de novo pede sessão nova.
+//! 5. **A assinatura pode demorar**: [`Configuracao::demora_da_assinatura`]
+//!    atrasa a resposta de todo `tracks/new` remoto (na Cloudflare passou de
+//!    5 s com quem publica ligando).
+//! 6. **`tracks/close` responde 425** (`session_error`) enquanto a conexão
+//!    daquela sessão ainda não ligou.
+//! 7. **ICE-lite**, como a Cloudflare (`a=ice-lite`): o SFU não manda
+//!    verificações, só responde. É o que faz o achado 1 morder: um SFU com ICE
+//!    completo acharia quem publica pelas verificações dele, mesmo sem o outro
+//!    lado ler candidato nenhum.
+//!
+//! E **o filtro de PLI**: a Cloudflare repassa só parte dos pedidos de
+//! quadro-chave de quem assina (24% na rodada 1). Este repassa a fração de
+//! [`Configuracao::fracao_de_pli`], contada de forma exata, sem sorteio (um a
+//! cada quatro com 0,25), e [`SfuDeTeste::pedidos_de_quadro`] diz quantos
+//! chegaram e quantos passaram. O pedido de chave do produto vai pelo canal de
+//! controle (N6), e não depende disto.
+//!
 //! # O que fica de fora (e o produto não usa)
 //!
 //! Simulcast, `autoDiscover`, faixas bidirecionais, canais de dados pela
@@ -54,6 +91,9 @@
 //!
 //! # Para os testes
 //!
+//! [`SfuDeTeste::faixa_tem_pacotes`] diz se uma faixa publicada já mandou
+//! (para o teste esperar antes de assinar; o produto não tem como perguntar
+//! isso à Cloudflare, e tenta de novo em sessão nova);
 //! [`SfuDeTeste::bytes_entregues`] soma **todo** byte UDP que o SFU mandou
 //! (RTP, RTCP, STUN e DTLS), porque é a saída da Cloudflare que ela cobra;
 //! [`SfuDeTeste::cargas_vistas`] guarda as cargas RTP que passaram, já
@@ -88,6 +128,43 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::config_de_rtc_cru;
+
+/// A fração dos pedidos de quadro-chave (PLI, FIR) de quem assina que a
+/// Cloudflare repassou a quem publica, na rodada 1 da prova: 31 de 130.
+pub const FRACAO_DE_PLI_DA_CLOUDFLARE: f64 = 0.24;
+
+/// O que se ajusta no SFU de teste. O [`Default`] é a Cloudflare medida.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Configuracao {
+    /// A fração dos pedidos de quadro-chave que passa, de 0 a 1
+    /// ([`FRACAO_DE_PLI_DA_CLOUDFLARE`] por padrão; 1 repassa todos).
+    pub fracao_de_pli: f64,
+    /// Quanto todo `tracks/new` de assinatura (faixas `remote`) espera antes
+    /// de responder. Zero por padrão, para os testes não ficarem lentos.
+    pub demora_da_assinatura: Duration,
+}
+
+impl Default for Configuracao {
+    fn default() -> Self {
+        Self {
+            fracao_de_pli: FRACAO_DE_PLI_DA_CLOUDFLARE,
+            demora_da_assinatura: Duration::ZERO,
+        }
+    }
+}
+
+/// Quantos pedidos de quadro-chave chegaram de quem assina, e quantos o SFU
+/// repassou a quem publica.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PedidosDeQuadro {
+    /// Os que chegaram ao SFU (de faixas assinadas que ele conhece).
+    pub recebidos: u64,
+    /// Os que ele repassou.
+    pub repassados: u64,
+}
+
+/// Um milhão: a fração de PLI vira inteiro, para a conta ser exata.
+const UM: u64 = 1_000_000;
 
 /// Quantas cargas RTP o SFU guarda para [`SfuDeTeste::cargas_vistas`]: as mais
 /// recentes. Uma tela a 6 Mbps em pacotes de 1200 bytes são ~600 por segundo;
@@ -131,6 +208,11 @@ impl Drop for SfuDeTeste {
 struct Comum {
     app_id: String,
     segredo: String,
+    /// A fração de PLI em milionésimos.
+    pli_por_milhao: u64,
+    demora_da_assinatura: Duration,
+    pli_recebidos: AtomicU64,
+    pli_repassados: AtomicU64,
     /// O endereço do socket de mídia: o candidato de toda sessão.
     midia: SocketAddr,
     estado: Mutex<Estado>,
@@ -170,8 +252,21 @@ impl SfuDeTeste {
     /// # Panics
     ///
     /// Se um dos dois sockets não abrir: é ajudante de teste.
-    #[allow(clippy::expect_used)]
     pub async fn subir() -> Self {
+        Self::subir_com(Configuracao::default()).await
+    }
+
+    /// Como [`Self::subir`], com outra [`Configuracao`].
+    ///
+    /// # Panics
+    ///
+    /// Se um dos dois sockets não abrir: é ajudante de teste.
+    #[allow(
+        clippy::expect_used,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    pub async fn subir_com(configuracao: Configuracao) -> Self {
         let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
         let midia = UdpSocket::bind(loopback)
             .await
@@ -187,6 +282,10 @@ impl SfuDeTeste {
         let comum = Arc::new(Comum {
             app_id: app_id.clone(),
             segredo: segredo.clone(),
+            pli_por_milhao: (configuracao.fracao_de_pli.clamp(0.0, 1.0) * UM as f64).round() as u64,
+            demora_da_assinatura: configuracao.demora_da_assinatura,
+            pli_recebidos: AtomicU64::new(0),
+            pli_repassados: AtomicU64::new(0),
             midia: endereco_midia,
             estado: Mutex::new(Estado::default()),
             derrubado: AtomicBool::new(false),
@@ -248,6 +347,28 @@ impl SfuDeTeste {
             .unwrap_or_default()
     }
 
+    /// Se a faixa `nome` publicada na sessão `sessao` já mandou algum pacote
+    /// ao SFU: antes disso, assiná-la é recusado. Para os testes esperarem; o
+    /// produto não tem como perguntar isso à Cloudflare.
+    #[must_use]
+    pub fn faixa_tem_pacotes(&self, sessao: &str, nome: &str) -> bool {
+        self.comum
+            .estado()
+            .sessoes
+            .get(sessao)
+            .is_some_and(|s| s.locais.iter().any(|f| f.nome == nome && f.com_pacotes))
+    }
+
+    /// Os pedidos de quadro-chave de quem assina: quantos chegaram e quantos
+    /// passaram pelo filtro ([`Configuracao::fracao_de_pli`]).
+    #[must_use]
+    pub fn pedidos_de_quadro(&self) -> PedidosDeQuadro {
+        PedidosDeQuadro {
+            recebidos: self.comum.pli_recebidos.load(Ordering::Relaxed),
+            repassados: self.comum.pli_repassados.load(Ordering::Relaxed),
+        }
+    }
+
     /// A Cloudflare some: a API passa a responder 503 a tudo e o socket de
     /// mídia para de vez (não repassa, não responde STUN, não manda nada).
     /// Não tem volta.
@@ -279,6 +400,10 @@ struct Estado {
 struct FaixaLocal {
     nome: String,
     mid: Mid,
+    /// Já chegou um pacote com carga por ela: só então se assina.
+    com_pacotes: bool,
+    /// O crédito do filtro de PLI, em milionésimos.
+    credito_de_pli: u64,
 }
 
 /// Uma faixa que esta sessão assina (manda a quem está do outro lado).
@@ -294,6 +419,11 @@ struct FaixaRemota {
 
 struct Sessao {
     rtc: Rtc,
+    /// A conexão (ICE e DTLS) desta sessão ligou.
+    ligada: bool,
+    /// Uma assinatura foi recusada nesta sessão: tudo o que se pede nela
+    /// depois é 406 (achado 4).
+    presa: bool,
     /// A oferta que o SFU fez e espera a resposta (pelo `renegotiate`).
     pendente: Option<SdpPendingOffer>,
     locais: Vec<FaixaLocal>,
@@ -302,12 +432,18 @@ struct Sessao {
 
 impl Sessao {
     fn nova(midia: SocketAddr) -> Result<Self, Falha> {
-        let mut rtc = config_de_rtc_cru().set_rtp_mode(true).build(Instant::now());
+        // ICE-lite, como a Cloudflare: só responde às verificações.
+        let mut rtc = config_de_rtc_cru()
+            .set_rtp_mode(true)
+            .set_ice_lite(true)
+            .build(Instant::now());
         let candidato = Candidate::host(midia, "udp")
             .map_err(|e| Falha::interna(format!("candidato do SFU: {e}")))?;
         rtc.add_local_candidate(candidato);
         Ok(Self {
             rtc,
+            ligada: false,
+            presa: false,
             pendente: None,
             locais: Vec::new(),
             remotas: Vec::new(),
@@ -321,7 +457,7 @@ impl Sessao {
                 "o SFU fez uma oferta e ainda espera a resposta pelo renegotiate",
             ));
         }
-        let oferta = SdpOffer::from_sdp_string(&descricao.sdp)
+        let oferta = SdpOffer::from_sdp_string(&so_ipv4(&descricao.sdp))
             .map_err(|e| Falha::pedido("invalid_sdp", format!("a oferta não se lê: {e}")))?;
         let resposta = self
             .rtc
@@ -330,6 +466,117 @@ impl Sessao {
             .map_err(|e| Falha::pedido("invalid_sdp", format!("a oferta foi recusada: {e}")))?;
         Ok(Descricao::resposta(resposta.to_sdp_string()))
     }
+
+    /// Achado 4: a sessão de uma assinatura recusada não aceita mais nada.
+    fn exigir_solta(&self) -> Result<(), Falha> {
+        if self.presa {
+            Err(Falha {
+                codigo: StatusCode::NOT_ACCEPTABLE,
+                erro: "invalid_session_description",
+                descricao: "The current signaling state is expecting a remote answer".to_owned(),
+            })
+        } else {
+            Ok(())
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// o SDP como a Cloudflare o escreve e o lê
+// --------------------------------------------------------------------------
+
+/// As partes de uma linha `a=candidate` até o tipo (`… typ host`), sem as
+/// extensões, e o fim de linha dela. `None` se a linha não é candidato.
+fn candidato_ate_o_tipo(linha: &str) -> Option<(Vec<&str>, &str)> {
+    let corpo = linha.trim_end_matches(['\r', '\n']);
+    if !corpo.starts_with("a=candidate:") {
+        return None;
+    }
+    let fim = linha.get(corpo.len()..).unwrap_or_default();
+    let partes: Vec<&str> = corpo.split(' ').collect();
+    let typ = partes.iter().position(|p| *p == "typ")?;
+    let ate = partes.get(..=typ.checked_add(1)?)?;
+    Some((ate.to_vec(), fim))
+}
+
+/// Reescreve as linhas `a=candidate` como a Cloudflare as escreve:
+/// `… typ host ufrag <u> generation 0`, com o `ufrag` do próprio SDP (achado 1).
+fn candidatos_como_a_cloudflare(sdp: &str) -> String {
+    let ufrag = sdp
+        .lines()
+        .find_map(|l| l.trim_end().strip_prefix("a=ice-ufrag:"))
+        .unwrap_or_default()
+        .to_owned();
+    let mut saida = String::with_capacity(sdp.len() + 64);
+    for linha in sdp.split_inclusive('\n') {
+        match candidato_ate_o_tipo(linha) {
+            Some((partes, fim)) => {
+                saida.push_str(&partes.join(" "));
+                let _ = write!(saida, " ufrag {ufrag} generation 0");
+                saida.push_str(fim);
+            }
+            None => saida.push_str(linha),
+        }
+    }
+    saida
+}
+
+/// Tira os candidatos que não são IPv4 (achado 2: a Cloudflare só tem IPv4).
+fn so_ipv4(sdp: &str) -> String {
+    sdp.split_inclusive('\n')
+        .filter(|linha| {
+            candidato_ate_o_tipo(linha).is_none_or(|(partes, _)| {
+                partes
+                    .get(4)
+                    .and_then(|e| e.parse::<std::net::IpAddr>().ok())
+                    .is_some_and(|ip| ip.is_ipv4())
+            })
+        })
+        .collect()
+}
+
+/// Reescreve as extensões das linhas `a=candidate` na ordem que o parser do
+/// str0m 0.24.1 aceita (`raddr`/`rport`, `tcptype`, `generation`,
+/// `network-id`, `ufrag`, `network-cost`) e tira as que ele não conhece.
+///
+/// É a forma da prova (`examples/prova_da_nuvem.rs`), para os **testes** que
+/// falam com este SFU por um `Rtc` cru. O produto tem a sua em
+/// `seele_enlace::nuvem` (N6).
+#[must_use]
+pub fn candidatos_para_o_str0m(sdp: &str) -> String {
+    const ORDEM: [&str; 7] = [
+        "raddr",
+        "rport",
+        "tcptype",
+        "generation",
+        "network-id",
+        "ufrag",
+        "network-cost",
+    ];
+    let mut saida = String::with_capacity(sdp.len());
+    for linha in sdp.split_inclusive('\n') {
+        let Some((mut nova, fim)) = candidato_ate_o_tipo(linha) else {
+            saida.push_str(linha);
+            continue;
+        };
+        let corpo = linha.trim_end_matches(['\r', '\n']);
+        let partes: Vec<&str> = corpo.split(' ').collect();
+        let extras: Vec<(&str, &str)> = partes
+            .get(nova.len()..)
+            .unwrap_or_default()
+            .chunks(2)
+            .filter_map(|par| Some((*par.first()?, *par.get(1)?)))
+            .collect();
+        for chave in ORDEM {
+            if let Some((k, v)) = extras.iter().find(|(k, _)| *k == chave) {
+                nova.push(k);
+                nova.push(v);
+            }
+        }
+        saida.push_str(&nova.join(" "));
+        saida.push_str(fim);
+    }
+    saida
 }
 
 // --------------------------------------------------------------------------
@@ -347,14 +594,14 @@ impl Descricao {
     fn oferta(sdp: String) -> Self {
         Self {
             tipo: "offer".to_owned(),
-            sdp,
+            sdp: candidatos_como_a_cloudflare(&sdp),
         }
     }
 
     fn resposta(sdp: String) -> Self {
         Self {
             tipo: "answer".to_owned(),
-            sdp,
+            sdp: candidatos_como_a_cloudflare(&sdp),
         }
     }
 
@@ -644,7 +891,16 @@ async fn tratar(comum: &Comum, pedido: Request<Incoming>) -> Result<Response<Ful
             let pedido: PedidoDeSessao = ler_ou_vazio(&corpo)?;
             em_json(StatusCode::CREATED, &nova_sessao(comum, pedido)?)
         }
-        Rota::Faixas(sessao) => em_json(StatusCode::OK, &faixas(comum, sessao, ler(&corpo)?)?),
+        Rota::Faixas(sessao) => {
+            let pedido: PedidoDeFaixas = ler(&corpo)?;
+            // Achado 5: a assinatura demora. Sem a trava na mão.
+            let assinatura = !pedido.tracks.is_empty()
+                && pedido.tracks.iter().all(|f| f.location == Lugar::Remote);
+            if assinatura && !comum.demora_da_assinatura.is_zero() {
+                tokio::time::sleep(comum.demora_da_assinatura).await;
+            }
+            em_json(StatusCode::OK, &faixas(comum, sessao, pedido)?)
+        }
         Rota::Renegociar(sessao) => {
             em_json(StatusCode::OK, &renegociar(comum, sessao, ler(&corpo)?)?)
         }
@@ -713,9 +969,11 @@ fn faixas(comum: &Comum, id: &str, pedido: PedidoDeFaixas) -> Result<RespostaDeF
     let locais = pedido.tracks.iter().all(|f| f.location == Lugar::Local);
     let remotas = pedido.tracks.iter().all(|f| f.location == Lugar::Remote);
     let mut estado = comum.estado();
-    if !estado.sessoes.contains_key(id) {
-        return Err(Falha::sem_sessao(id));
-    }
+    estado
+        .sessoes
+        .get(id)
+        .ok_or_else(|| Falha::sem_sessao(id))?
+        .exigir_solta()?;
     if locais {
         publicar(&mut estado, id, pedido)
     } else if remotas {
@@ -780,6 +1038,8 @@ fn publicar(
         sessao.locais.push(FaixaLocal {
             nome: nome.clone(),
             mid: Mid::from(mid.as_str()),
+            com_pacotes: false,
+            credito_de_pli: 0,
         });
         respondidas.push(FaixaRespondida {
             location: Some(Lugar::Local),
@@ -822,28 +1082,59 @@ fn assinar(
             )));
             continue;
         };
-        let tipo = estado.sessoes.get(origem).and_then(|s| {
+        // Achado 3: só se assina o que já está ligado e mandando.
+        let achada = estado.sessoes.get(origem).and_then(|s| {
             let local = s.locais.iter().find(|f| &f.nome == nome)?;
-            s.rtc.media(local.mid).map(str0m::media::Media::kind)
+            let tipo = s.rtc.media(local.mid).map(str0m::media::Media::kind)?;
+            Some((s.ligada, local.com_pacotes, tipo))
         });
-        achadas.push(match tipo {
-            Some(tipo) => Ok((origem.clone(), nome.clone(), tipo)),
-            None => Err(FaixaRespondida {
-                session_id: Some(origem.clone()),
-                track_name: Some(nome.clone()),
-                ..FaixaRespondida::erro(
-                    None,
-                    "track_not_found",
-                    format!("a sessão «{origem}» não publica uma faixa «{nome}»"),
-                )
-            }),
-        });
+        let (codigo, descricao) = match achada {
+            Some((true, true, tipo)) => {
+                achadas.push(Ok((origem.clone(), nome.clone(), tipo)));
+                continue;
+            }
+            Some((true, false, _)) => (
+                "empty_track_error",
+                format!("a faixa «{nome}» da sessão «{origem}» ainda não mandou nada"),
+            ),
+            _ => (
+                "not_found_track_error",
+                format!("a sessão «{origem}» não tem uma faixa «{nome}» ligada"),
+            ),
+        };
+        achadas.push(Err(FaixaRespondida {
+            session_id: Some(origem.clone()),
+            track_name: Some(nome.clone()),
+            ..FaixaRespondida::erro(None, codigo, descricao)
+        }));
     }
 
     let sessao = estado
         .sessoes
         .get_mut(id)
         .ok_or_else(|| Falha::sem_sessao(id))?;
+    // Achado 4: uma faixa recusada recusa o pedido inteiro, com 200 e o erro
+    // dentro de cada faixa, e a sessão fica presa.
+    if achadas.iter().any(Result::is_err) {
+        sessao.presa = true;
+        let tracks = achadas
+            .into_iter()
+            .map(|achada| match achada {
+                Ok((origem, nome, _)) => FaixaRespondida {
+                    location: Some(Lugar::Remote),
+                    track_name: Some(nome),
+                    session_id: Some(origem),
+                    ..FaixaRespondida::default()
+                },
+                Err(respondida) => respondida,
+            })
+            .collect();
+        return Ok(RespostaDeFaixas {
+            requires_immediate_renegotiation: false,
+            session_description: None,
+            tracks,
+        });
+    }
     if sessao.pendente.is_some() && achadas.iter().any(Result::is_ok) {
         return Err(Falha::pedido(
             "negotiation_pending",
@@ -906,6 +1197,7 @@ fn renegociar(
         .sessoes
         .get_mut(id)
         .ok_or_else(|| Falha::sem_sessao(id))?;
+    sessao.exigir_solta()?;
     let descricao = pedido.session_description;
     if descricao.tipo == "offer" {
         return Ok(RespostaDeRenegociacao {
@@ -919,7 +1211,7 @@ fn renegociar(
             "o SFU não fez oferta nenhuma a esta sessão",
         )
     })?;
-    let resposta = SdpAnswer::from_sdp_string(&descricao.sdp)
+    let resposta = SdpAnswer::from_sdp_string(&so_ipv4(&descricao.sdp))
         .map_err(|e| Falha::pedido("invalid_sdp", format!("a resposta não se lê: {e}")))?;
     sessao
         .rtc
@@ -941,6 +1233,15 @@ fn fechar(comum: &Comum, id: &str, pedido: PedidoDeFechar) -> Result<RespostaDeF
         .sessoes
         .get_mut(id)
         .ok_or_else(|| Falha::sem_sessao(id))?;
+    // Achado 6: antes de a conexão da sessão ligar, 425.
+    if !sessao.ligada {
+        return Err(Falha {
+            codigo: StatusCode::from_u16(425).unwrap_or(StatusCode::CONFLICT),
+            erro: "session_error",
+            descricao: "Session is not ready yet. Please ensure the PeerConnection is connected"
+                .to_owned(),
+        });
+    }
     if let Some(descricao) = &pedido.session_description {
         descricao.exigir("offer")?;
     }
@@ -1140,7 +1441,7 @@ impl Estado {
                 self.entregar(repasse);
             }
             for pedido in &pedidos {
-                self.pedir_quadro(pedido);
+                self.pedir_quadro(comum, pedido);
             }
         }
         (envios, proximo)
@@ -1163,18 +1464,22 @@ impl Estado {
         }
     }
 
-    fn pedir_quadro(&mut self, pedido: &PedidoDeQuadro) {
+    fn pedir_quadro(&mut self, comum: &Comum, pedido: &PedidoDeQuadro) {
         let Some(sessao) = self.sessoes.get_mut(&pedido.sessao) else {
             return;
         };
-        let Some(mid) = sessao
-            .locais
-            .iter()
-            .find(|f| f.nome == pedido.nome)
-            .map(|f| f.mid)
-        else {
+        let Some(faixa) = sessao.locais.iter_mut().find(|f| f.nome == pedido.nome) else {
             return;
         };
+        // O filtro de PLI: passa um a cada `1 / fração`, sem sorteio.
+        comum.pli_recebidos.fetch_add(1, Ordering::Relaxed);
+        faixa.credito_de_pli = faixa.credito_de_pli.saturating_add(comum.pli_por_milhao);
+        if faixa.credito_de_pli < UM {
+            return;
+        }
+        faixa.credito_de_pli -= UM;
+        comum.pli_repassados.fetch_add(1, Ordering::Relaxed);
+        let mid = faixa.mid;
         if let Some(fluxo) = sessao.rtc.direct_api().stream_rx_by_mid(mid, None) {
             fluxo.request_keyframe(pedido.tipo);
         }
@@ -1210,6 +1515,7 @@ impl Sessao {
                         repasses.push(repasse);
                     }
                 }
+                Ok(Output::Event(Event::Connected)) => self.ligada = true,
                 Ok(Output::Event(Event::KeyframeRequest(pedido))) => {
                     if let Some(faixa) = self.remotas.iter().find(|f| f.mid == pedido.mid) {
                         pedidos.push(PedidoDeQuadro {
@@ -1239,7 +1545,9 @@ impl Sessao {
             .direct_api()
             .stream_rx(&pacote.header.ssrc)
             .map(|fluxo| fluxo.mid())?;
-        let nome = self.locais.iter().find(|f| f.mid == mid)?.nome.clone();
+        let faixa = self.locais.iter_mut().find(|f| f.mid == mid)?;
+        faixa.com_pacotes = true;
+        let nome = faixa.nome.clone();
         let tipo = self.rtc.media(mid)?.kind();
         let parametros = *self
             .rtc

@@ -17,7 +17,9 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use seele_enlace::teste::config_de_rtc_cru;
-use seele_enlace::teste::sfu::SfuDeTeste;
+use seele_enlace::teste::sfu::{
+    candidatos_para_o_str0m, Configuracao, SfuDeTeste, FRACAO_DE_PLI_DA_CLOUDFLARE,
+};
 use serde_json::{json, Value};
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::format::Codec;
@@ -110,6 +112,10 @@ async fn pedir(sfu: &SfuDeTeste, metodo: &str, resto: &str, corpo: Option<&Value
 
 struct Membro {
     rtc: Rtc,
+    /// Reescrever os candidatos do SFU na ordem do str0m antes de entregá-los
+    /// a ele (o que o produto faz, achado 1 da prova). Sem isso, o str0m 0.24.1
+    /// não lê nenhum.
+    normalizar: bool,
     socket: UdpSocket,
     local: SocketAddr,
     conectado: bool,
@@ -130,9 +136,11 @@ fn marca(numero: u64) -> Vec<u8> {
 
 impl Membro {
     async fn novo() -> Self {
-        let socket = UdpSocket::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
-            .await
-            .unwrap();
+        Self::novo_em(SocketAddr::from(([127, 0, 0, 1], 0))).await
+    }
+
+    async fn novo_em(endereco: SocketAddr) -> Self {
+        let socket = UdpSocket::bind(endereco).await.unwrap();
         let local = socket.local_addr().unwrap();
         let agora = Instant::now();
         let mut rtc = config_de_rtc_cru()
@@ -143,6 +151,7 @@ impl Membro {
         rtc.add_local_candidate(Candidate::host(local, "udp").unwrap());
         Self {
             rtc,
+            normalizar: true,
             socket,
             local,
             conectado: false,
@@ -171,9 +180,19 @@ impl Membro {
         )
     }
 
+    /// O SDP que veio do SFU, como o str0m o lê.
+    fn sdp_do_sfu(&self, descricao: &Value) -> String {
+        let sdp = descricao["sdp"].as_str().unwrap();
+        if self.normalizar {
+            candidatos_para_o_str0m(sdp)
+        } else {
+            sdp.to_owned()
+        }
+    }
+
     fn aceitar_resposta(&mut self, descricao: &Value) {
         assert_eq!(descricao["type"], "answer", "{descricao}");
-        let resposta = SdpAnswer::from_sdp_string(descricao["sdp"].as_str().unwrap()).unwrap();
+        let resposta = SdpAnswer::from_sdp_string(&self.sdp_do_sfu(descricao)).unwrap();
         self.rtc
             .sdp_api()
             .accept_answer(self.pendente.take().expect("uma oferta pendente"), resposta)
@@ -182,7 +201,7 @@ impl Membro {
 
     fn responder(&mut self, descricao: &Value) -> Value {
         assert_eq!(descricao["type"], "offer", "{descricao}");
-        let oferta = SdpOffer::from_sdp_string(descricao["sdp"].as_str().unwrap()).unwrap();
+        let oferta = SdpOffer::from_sdp_string(&self.sdp_do_sfu(descricao)).unwrap();
         let resposta = self.rtc.sdp_api().accept_offer(oferta).unwrap();
         json!({"type": "answer", "sdp": resposta.to_sdp_string()})
     }
@@ -364,6 +383,8 @@ async fn montar_a_voz(sfu: &SfuDeTeste) -> Conversa {
     assert!(corpo.get("sessionDescription").is_none(), "{corpo}");
     assert_ne!(sessao_a, sessao_b);
 
+    // A ordem da Cloudflare: só se assina o que já está ligado e mandando.
+    esperar_pacotes(sfu, &mut [&mut a, &mut b], &sessao_a, "voz-de-a").await;
     let voz_em_b = assinar(sfu, &mut b, &sessao_b, &sessao_a, "voz-de-a").await;
 
     Conversa {
@@ -374,6 +395,18 @@ async fn montar_a_voz(sfu: &SfuDeTeste) -> Conversa {
         voz_em_a,
         voz_em_b,
     }
+}
+
+/// Gira os membros até o SFU ter recebido pacotes da faixa `nome` da sessão
+/// `sessao`: antes disso, a Cloudflare recusa a assinatura (e a sessão de
+/// quem tentou fica presa).
+async fn esperar_pacotes(sfu: &SfuDeTeste, membros: &mut [&mut Membro], sessao: &str, nome: &str) {
+    assert!(
+        girar_ate(membros, Duration::from_secs(15), |_| sfu
+            .faixa_tem_pacotes(sessao, nome))
+        .await,
+        "a faixa «{nome}» não mandou pacotes ao SFU"
+    );
 }
 
 /// B assina a faixa `nome` da sessão `de`: o SFU oferece, B responde pelo
@@ -426,6 +459,7 @@ async fn acrescentar_o_video(sfu: &SfuDeTeste, c: &mut Conversa) -> (Mid, Mid) {
     assert_eq!(corpo["requiresImmediateRenegotiation"], false, "{corpo}");
     c.a.aceitar_resposta(&corpo["sessionDescription"]);
     c.a.publicar(video_em_a, MediaKind::Video);
+    esperar_pacotes(sfu, &mut [&mut c.a, &mut c.b], &c.sessao_a, "tela-de-a").await;
     let video_em_b = assinar(sfu, &mut c.b, &c.sessao_b, &c.sessao_a, "tela-de-a").await;
     (video_em_a, video_em_b)
 }
@@ -481,19 +515,27 @@ async fn publica_e_assina_voz_e_video_com_renegociacao() {
         "nenhum quadro de vídeo inteiro chegou"
     );
 
-    // O pedido de quadro-chave de B chega a quem transmite (A), no mid dele.
-    c.b.rtc
-        .writer(video_em_b)
-        .unwrap()
-        .request_keyframe(None, KeyframeRequestKind::Pli)
-        .unwrap();
-    let (a, b) = (&mut c.a, &mut c.b);
+    // O pedido de quadro-chave de B chega a quem transmite (A), no mid dele,
+    // mas não todo: como a Cloudflare, o SFU repassa só uma fração. B repete o
+    // pedido, como quem assiste repete.
+    let fim = Instant::now() + Duration::from_secs(10);
+    while !c.a.pedidos_de_quadro.contains(&video_em_a) && Instant::now() < fim {
+        c.b.rtc
+            .writer(video_em_b)
+            .unwrap()
+            .request_keyframe(None, KeyframeRequestKind::Pli)
+            .unwrap();
+        let (a, b) = (&mut c.a, &mut c.b);
+        girar_por(&mut [a, b], Duration::from_millis(60)).await;
+    }
     assert!(
-        girar_ate(&mut [a, b], Duration::from_secs(5), |m| {
-            m[0].pedidos_de_quadro.contains(&video_em_a)
-        })
-        .await,
-        "o pedido de quadro-chave de B não chegou a A"
+        c.a.pedidos_de_quadro.contains(&video_em_a),
+        "nenhum pedido de quadro-chave de B chegou a A"
+    );
+    let pli = sfu.pedidos_de_quadro();
+    assert!(
+        pli.repassados >= 1 && pli.recebidos > pli.repassados,
+        "{pli:?}"
     );
 
     // O retrato das duas sessões, como a Cloudflare o dá.
@@ -588,9 +630,15 @@ async fn segredo_errado_e_401_e_o_que_nao_existe_e_404() {
     )
     .await;
     assert_eq!(codigo, 200, "{corpo}");
-    assert!(corpo["tracks"][0]["errorCode"].is_string(), "{corpo}");
+    assert_eq!(
+        corpo["tracks"][0]["errorCode"], "not_found_track_error",
+        "{corpo}"
+    );
 
-    // Um corpo que não é JSON.
+    // Um corpo que não é JSON (numa sessão nova: a da assinatura recusada
+    // ficou presa).
+    let (_, corpo) = pedir(&sfu, "POST", "sessions/new", None).await;
+    let sessao = corpo["sessionId"].as_str().unwrap().to_owned();
     let (codigo, _) = http(
         &sfu,
         "POST",
@@ -767,4 +815,317 @@ async fn fechar_a_faixa_assinada_e_a_publicada() {
     .await;
     assert_eq!(codigo, 200, "{corpo}");
     assert!(corpo["tracks"][0]["errorCode"].is_string(), "{corpo}");
+}
+
+// --------------------------------------------------------------------------
+// a Cloudflare como ela é: os achados da prova (N1, 02/12/2026), um por teste
+// --------------------------------------------------------------------------
+
+/// As linhas `a=candidate` de um SDP.
+fn candidatos(sdp: &str) -> Vec<&str> {
+    sdp.lines()
+        .filter(|l| l.starts_with("a=candidate"))
+        .collect()
+}
+
+/// A abre uma sessão com a oferta da voz e dá nome à faixa, sem girar (ainda
+/// não ligou). Devolve a sessão e o mid.
+async fn publicar_a_voz(sfu: &SfuDeTeste, a: &mut Membro, nome: &str) -> (String, Mid, Value) {
+    let (oferta, mids) = a.oferecer(&[MediaKind::Audio]);
+    let (codigo, corpo) = pedir(
+        sfu,
+        "POST",
+        "sessions/new",
+        Some(&json!({"sessionDescription": oferta})),
+    )
+    .await;
+    assert_eq!(codigo, 201, "{corpo}");
+    let sessao = corpo["sessionId"].as_str().unwrap().to_owned();
+    let resposta = corpo["sessionDescription"].clone();
+    a.aceitar_resposta(&resposta);
+    let (codigo, corpo) = pedir(
+        sfu,
+        "POST",
+        &format!("sessions/{sessao}/tracks/new"),
+        Some(&json!({"tracks": [
+            {"location": "local", "mid": mids[0].to_string(), "trackName": nome}
+        ]})),
+    )
+    .await;
+    assert_eq!(codigo, 200, "{corpo}");
+    (sessao, mids[0], resposta)
+}
+
+/// Uma sessão nova, sem oferta, que tenta assinar `nome` de `de`.
+async fn tentar_assinar(sfu: &SfuDeTeste, de: &str, nome: &str) -> (String, u16, Value) {
+    let (_, corpo) = pedir(sfu, "POST", "sessions/new", None).await;
+    let sessao = corpo["sessionId"].as_str().unwrap().to_owned();
+    let (codigo, corpo) = pedir(
+        sfu,
+        "POST",
+        &format!("sessions/{sessao}/tracks/new"),
+        Some(&json!({"tracks": [
+            {"location": "remote", "sessionId": de, "trackName": nome}
+        ]})),
+    )
+    .await;
+    (sessao, codigo, corpo)
+}
+
+/// Achado 1 e 7: o SFU responde como a Cloudflare, ICE-lite e com os
+/// candidatos em `typ host ufrag <u> generation 0`, que o str0m 0.24.1 não lê.
+/// Sem reescrever, quem publica nunca liga; reescrevendo, liga.
+#[tokio::test]
+async fn os_candidatos_vem_no_formato_da_cloudflare_e_o_str0m_cru_nao_liga() {
+    rastro();
+    let sfu = SfuDeTeste::subir().await;
+
+    let mut cru = Membro::novo().await;
+    cru.normalizar = false;
+    let (_, _, resposta) = publicar_a_voz(&sfu, &mut cru, "cru").await;
+    let sdp = resposta["sdp"].as_str().unwrap();
+    assert!(sdp.contains("a=ice-lite"), "{sdp}");
+    let ufrag = sdp
+        .lines()
+        .find_map(|l| l.strip_prefix("a=ice-ufrag:"))
+        .expect("o ufrag do SFU");
+    let linhas = candidatos(sdp);
+    assert!(!linhas.is_empty(), "{sdp}");
+    for linha in &linhas {
+        assert!(
+            linha.ends_with(&format!(" typ host ufrag {ufrag} generation 0")),
+            "{linha}"
+        );
+    }
+    // A reescrita põe na ordem do str0m e não perde nada.
+    let normalizado = candidatos_para_o_str0m(sdp);
+    for linha in candidatos(&normalizado) {
+        assert!(
+            linha.ends_with(&format!(" typ host generation 0 ufrag {ufrag}")),
+            "{linha}"
+        );
+    }
+    assert!(
+        !girar_ate(&mut [&mut cru], Duration::from_secs(3), |m| m[0].conectado).await,
+        "o str0m ligou sem ler os candidatos: o SFU não é ICE-lite?"
+    );
+
+    let mut normal = Membro::novo().await;
+    publicar_a_voz(&sfu, &mut normal, "normal").await;
+    assert!(
+        girar_ate(&mut [&mut normal], Duration::from_secs(10), |m| m[0]
+            .conectado)
+        .await,
+        "com os candidatos reescritos, quem publica não ligou"
+    );
+}
+
+/// Achado 2: os candidatos da Cloudflare são só IPv4. Quem só tem IPv6 não
+/// forma par com nenhum, e não liga.
+#[tokio::test]
+async fn so_ipv4_quem_so_tem_ipv6_nao_liga() {
+    rastro();
+    let sfu = SfuDeTeste::subir().await;
+    let Ok(socket) = std::net::UdpSocket::bind("[::1]:0") else {
+        eprintln!("sem IPv6 de loopback nesta máquina: o teste não se aplica");
+        return;
+    };
+    drop(socket);
+    let mut v6 = Membro::novo_em("[::1]:0".parse().unwrap()).await;
+    let (_, _, resposta) = publicar_a_voz(&sfu, &mut v6, "v6").await;
+    for linha in candidatos(resposta["sdp"].as_str().unwrap()) {
+        let endereco: std::net::IpAddr = linha.split(' ').nth(4).unwrap().parse().unwrap();
+        assert!(endereco.is_ipv4(), "{linha}");
+    }
+    assert!(
+        !girar_ate(&mut [&mut v6], Duration::from_secs(3), |m| m[0].conectado).await,
+        "um membro só IPv6 ligou ao SFU"
+    );
+}
+
+/// Achados 3 e 4: com quem publica ainda ligando, a assinatura é recusada com
+/// `not_found_track_error`; ligado e sem mandar, com `empty_track_error`. Os
+/// dois com 200 e o erro dentro da faixa. A sessão que tentou fica presa (406
+/// em tudo depois); a seguinte, numa sessão nova, passa.
+#[tokio::test]
+async fn so_se_assina_o_que_ja_manda_e_a_sessao_recusada_fica_presa() {
+    rastro();
+    let sfu = SfuDeTeste::subir().await;
+    let mut a = Membro::novo().await;
+    let mut b = Membro::novo().await;
+    let (sessao_a, voz_em_a, _) = publicar_a_voz(&sfu, &mut a, "voz-de-a").await;
+
+    // Quem publica ainda não ligou.
+    let (presa, codigo, corpo) = tentar_assinar(&sfu, &sessao_a, "voz-de-a").await;
+    assert_eq!(codigo, 200, "{corpo}");
+    assert_eq!(
+        corpo["tracks"][0]["errorCode"], "not_found_track_error",
+        "{corpo}"
+    );
+    assert!(
+        corpo["tracks"][0]["errorDescription"].is_string(),
+        "{corpo}"
+    );
+    assert!(corpo["tracks"][0].get("mid").is_none(), "{corpo}");
+    assert!(corpo.get("sessionDescription").is_none(), "{corpo}");
+    assert!(!sfu.faixa_tem_pacotes(&sessao_a, "voz-de-a"));
+
+    // A sessão recusada não serve mais: nem para assinar, nem para renegociar.
+    let (codigo, corpo) = pedir(
+        &sfu,
+        "POST",
+        &format!("sessions/{presa}/tracks/new"),
+        Some(&json!({"tracks": [
+            {"location": "remote", "sessionId": sessao_a, "trackName": "voz-de-a"}
+        ]})),
+    )
+    .await;
+    assert_eq!(codigo, 406, "{corpo}");
+    assert_eq!(corpo["errorCode"], "invalid_session_description", "{corpo}");
+    let (codigo, corpo) = pedir(
+        &sfu,
+        "PUT",
+        &format!("sessions/{presa}/renegotiate"),
+        Some(&json!({"sessionDescription": {"type": "answer", "sdp": "v=0\r\n"}})),
+    )
+    .await;
+    assert_eq!(codigo, 406, "{corpo}");
+
+    // Ligado, ainda sem mandar.
+    assert!(
+        girar_ate(&mut [&mut a], Duration::from_secs(10), |m| m[0].conectado).await,
+        "A não ligou"
+    );
+    let (_, codigo, corpo) = tentar_assinar(&sfu, &sessao_a, "voz-de-a").await;
+    assert_eq!(codigo, 200, "{corpo}");
+    assert_eq!(
+        corpo["tracks"][0]["errorCode"], "empty_track_error",
+        "{corpo}"
+    );
+
+    // Mandando: passa, numa sessão nova, e a voz chega.
+    a.publicar(voz_em_a, MediaKind::Audio);
+    esperar_pacotes(&sfu, &mut [&mut a], &sessao_a, "voz-de-a").await;
+    let (_, corpo) = pedir(&sfu, "POST", "sessions/new", None).await;
+    let sessao_b = corpo["sessionId"].as_str().unwrap().to_owned();
+    let voz_em_b = assinar(&sfu, &mut b, &sessao_b, &sessao_a, "voz-de-a").await;
+    assert!(
+        girar_ate(&mut [&mut a, &mut b], Duration::from_secs(10), |m| m[1]
+            .recebidos(voz_em_b)
+            >= 5)
+        .await,
+        "a voz não chegou depois da assinatura certa"
+    );
+}
+
+/// Achado 5: o `tracks/new` de assinatura pode demorar (na Cloudflare, mais
+/// de 5 s com quem publica ligando). A demora é configurável, só na
+/// assinatura.
+#[tokio::test]
+async fn a_demora_da_assinatura_e_configuravel_e_so_dela() {
+    rastro();
+    let demora = Duration::from_millis(700);
+    let sfu = SfuDeTeste::subir_com(Configuracao {
+        demora_da_assinatura: demora,
+        ..Configuracao::default()
+    })
+    .await;
+    let comeco = Instant::now();
+    let (codigo, corpo) = pedir(&sfu, "POST", "sessions/new", None).await;
+    assert_eq!(codigo, 201, "{corpo}");
+    assert!(comeco.elapsed() < demora, "abrir a sessão também demorou");
+    let comeco = Instant::now();
+    let (_, codigo, corpo) = tentar_assinar(&sfu, "ninguem", "nada").await;
+    assert_eq!(codigo, 200, "{corpo}");
+    assert!(comeco.elapsed() >= demora, "{:?}", comeco.elapsed());
+    assert_eq!(Configuracao::default().demora_da_assinatura, Duration::ZERO);
+}
+
+/// Achado 6: o `tracks/close` responde 425 enquanto a conexão da sessão ainda
+/// não ligou; depois, 200.
+#[tokio::test]
+async fn fechar_antes_de_ligar_e_425() {
+    rastro();
+    let sfu = SfuDeTeste::subir().await;
+    let mut a = Membro::novo().await;
+    let (sessao_a, voz_em_a, _) = publicar_a_voz(&sfu, &mut a, "voz-de-a").await;
+    let fechar = json!({"tracks": [{"mid": voz_em_a.to_string()}], "force": true});
+    let caminho = format!("sessions/{sessao_a}/tracks/close");
+    let (codigo, corpo) = pedir(&sfu, "PUT", &caminho, Some(&fechar)).await;
+    assert_eq!(codigo, 425, "{corpo}");
+    assert_eq!(corpo["errorCode"], "session_error", "{corpo}");
+    // O 425 não fechou nada.
+    let (_, corpo) = pedir(&sfu, "GET", &format!("sessions/{sessao_a}"), None).await;
+    assert_eq!(corpo["tracks"].as_array().unwrap().len(), 1, "{corpo}");
+
+    assert!(
+        girar_ate(&mut [&mut a], Duration::from_secs(10), |m| m[0].conectado).await,
+        "A não ligou"
+    );
+    let (codigo, corpo) = pedir(&sfu, "PUT", &caminho, Some(&fechar)).await;
+    assert_eq!(codigo, 200, "{corpo}");
+}
+
+/// O filtro de PLI: a Cloudflare repassa só uma parte dos pedidos de
+/// quadro-chave de quem assina (24% medidos na rodada 1). O SFU repassa a
+/// fração configurada, contada de forma exata (sem sorteio).
+#[tokio::test]
+async fn o_pli_passa_so_na_fracao_configurada() {
+    rastro();
+    assert!((FRACAO_DE_PLI_DA_CLOUDFLARE - 0.24).abs() < 1e-9);
+    assert!((Configuracao::default().fracao_de_pli - FRACAO_DE_PLI_DA_CLOUDFLARE).abs() < 1e-9);
+    for fracao in [0.25, 1.0, 0.0] {
+        let sfu = SfuDeTeste::subir_com(Configuracao {
+            fracao_de_pli: fracao,
+            ..Configuracao::default()
+        })
+        .await;
+        let mut c = montar_a_voz(&sfu).await;
+        let (video_em_a, video_em_b) = acrescentar_o_video(&sfu, &mut c).await;
+        let (a, b) = (&mut c.a, &mut c.b);
+        assert!(
+            girar_ate(&mut [a, b], Duration::from_secs(10), |m| m[1]
+                .recebidos(video_em_b)
+                >= 3)
+            .await,
+            "o vídeo não chegou"
+        );
+        // Um pedido por vez, esperando o SFU contá-lo antes do próximo.
+        for _ in 0..12 {
+            let antes = sfu.pedidos_de_quadro().recebidos;
+            c.b.rtc
+                .writer(video_em_b)
+                .unwrap()
+                .request_keyframe(None, KeyframeRequestKind::Pli)
+                .unwrap();
+            let (a, b) = (&mut c.a, &mut c.b);
+            assert!(
+                girar_ate(&mut [a, b], Duration::from_secs(5), |_| sfu
+                    .pedidos_de_quadro()
+                    .recebidos
+                    > antes)
+                .await,
+                "o PLI de B não chegou ao SFU"
+            );
+        }
+        let (a, b) = (&mut c.a, &mut c.b);
+        girar_por(&mut [a, b], Duration::from_millis(300)).await;
+        let pli = sfu.pedidos_de_quadro();
+        let esperado = (pli.recebidos as f64 * fracao + 1e-9).floor() as u64;
+        assert_eq!(pli.repassados, esperado, "fração {fracao}: {pli:?}");
+        let em_a =
+            c.a.pedidos_de_quadro
+                .iter()
+                .filter(|m| **m == video_em_a)
+                .count() as u64;
+        assert!(
+            em_a <= pli.repassados,
+            "fração {fracao}: {em_a} em A, {pli:?}"
+        );
+        if fracao == 0.0 {
+            assert_eq!(em_a, 0);
+        } else {
+            assert!(em_a >= 1, "fração {fracao}: nenhum chegou a A");
+        }
+    }
 }
