@@ -186,3 +186,13 @@ A prova está em `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md` (rodadas 1 e
 **Conferir o cruzado app → Safari:** o app transmite (o fluxo do `seele-video` com CABAC declara `profile_idc = 100` no SPS, negociado como 42e01f no SDP) e uma página no WebKit assiste pela nuvem. Se não decodificar, o codificador passa a Constrained Baseline estrito (CAVLC no OpenH264, `kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel`, `eAVEncH264VProfile_ConstrainedBase`), aceitando 13–16% de bytes a mais. Decisão do coordenador em 02/12: manter o CABAC até essa prova.
 
 Repetir a medida da rodada 2 **com o produto** (o ritmo real do `str0m` com a estimativa, a página sob perda, perda em rajadas) na Cloudflare real, antes de chamar a entrega de pronta.
+
+### N9 — O H.264 do navegador pelo str0m · ramo `feat/nv-h264-do-navegador`
+
+**O defeito (achado da N7, caso 4 da bancada `nuvem-na-pagina.cjs`):** a tela de uma **página** na nuvem não chega a quem a recebe pela **ponte** de quem hospeda: o membro fora da nuvem fica sem `ScreenOpened` e quem transmite recebe `KeyFrameRequested` sem parar. Página para página a mesma tela decifra. Suspeita (não confirmada): o `str0m` de quem hospeda desempacota o H.264 **real** de um navegador (SPS/PPS em claro, talvez em STAP-A, códigos de início) de um jeito que muda o começo em claro, e `Decifrador::decifrar` dá `Adulterado` em todo quadro-chave. O teste `um_membro_14_ouve_e_ve_quem_esta_na_nuvem` só usa quadros de mentira.
+
+**Por que é maior que a ponte:** um **app** na nuvem assistindo a tela de uma **página** também desempacota pelo `str0m` (a `seele_enlace::nuvem`). Prove os dois sentidos que passam pelo `str0m`: navegador → ponte e navegador → app; e confira app → navegador.
+
+**Dono de:** o diagnóstico (com rastro no `servidor_da_bancada` e um teste que reproduz com quadros reais de navegador gravados como vetor), e a correção onde ela couber — no `bytes_em_claro`/AAD da `cifra_de_midia` (normalizar o começo em claro, por exemplo comparar NAL a NAL sem códigos de início nem agregação), ou no lado que remonta. Sem mexer no que a N7 ainda está fazendo na página além do necessário para a bancada.
+
+**Teste:** o caso 4 da bancada passa no Chromium e no WebKit (a tela da Ana chega ao Caio pela ponte); um teste de ponta a ponta com um vetor de quadros H.264 reais de navegador, cifrados como a página cifra, decifra no `str0m` (ponte e membro app).
