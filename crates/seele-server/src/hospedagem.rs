@@ -758,6 +758,19 @@ impl Hospedagem {
         })
     }
 
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): a sala
+    /// pessoal e o HOSPEDAR AQUI alocam no relay de quem hospeda (a
+    /// Cloudflare dela) para quem entra pelo ponto sem caminho direto — só na
+    /// segunda chamada da mesma tentativa, e dentro dos tetos. Vale a partir
+    /// do próximo `CHAMADO`, e pode ser trocado com a hospedagem de pé (a
+    /// chave colada depois). `false` sem degrau 4 (modo local, sem ponto, ou
+    /// o ponto recusou): não há por onde alguém chegar a ele.
+    pub fn usar_o_relay(&self, relay: Option<crate::alcance::encontro::RelayDoAnfitriao>) -> bool {
+        self.escada
+            .as_ref()
+            .is_some_and(|escada| escada.usar_o_relay(relay))
+    }
+
     /// Como está o registro assinado da sala pessoal no ponto de encontro
     /// (ENC/2, ADR 0062), para a casca dizer «SEU CÓDIGO NÃO ESTÁ ACHÁVEL
     /// AGORA», e o motivo. `None` num servidor guardado, ou sem degrau 4.

@@ -1295,6 +1295,20 @@ impl Escada {
             .and_then(encontro::Encontro::registro)
     }
 
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    /// entra pelo ponto sem caminho direto passa pelo relay desta máquina.
+    /// Devolve se havia degrau 4 para recebê-lo; sem ele, ninguém chega pelo
+    /// ponto, e não há o que alocar. Ver [`encontro::Encontro::usar_o_relay`].
+    pub fn usar_o_relay(&self, relay: Option<encontro::RelayDoAnfitriao>) -> bool {
+        match &self.encontro {
+            Some(encontro) => {
+                encontro.usar_o_relay(relay);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// O bilhete que vai no `seele://`, se o degrau 4 deu.
     ///
     /// `None` é o caso comum e o desejável: quem alcança de fora sem

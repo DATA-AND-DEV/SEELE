@@ -147,6 +147,10 @@ recusar-encontro-de-producao = []
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# O servidor TURN de teste do `seele-enlace` (`teste::turn`), para provar o
+# relay de quem hospeda de ponta a ponta (`alcance/encontro/relay_de_quem_hospeda.rs`).
+# Só em teste: a feature nunca chega ao produto.
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
 # O `test-util`, para o `#[tokio::test(start_paused = true)]`: provar que a sala
 # diz «o ponto não respondeu ao ENC/2» depois de dois reavivamentos de 15 s
 # exigiria, sem ele, esperar meio minuto de verdade. Mesmo crate, já na árvore,

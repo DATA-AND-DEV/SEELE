@@ -83,6 +83,12 @@ pub use seele_proto::encontro::{PONTO_PADRAO, VARIAVEL};
 
 pub(crate) use seele_proto::encontro::REDE_DO_PADRAO;
 
+mod relay_de_quem_hospeda;
+pub use relay_de_quem_hospeda::{
+    RelayDoAnfitriao, JANELA_DA_TENTATIVA, PRAZO_DA_ALOCACAO_DO_ANFITRIAO, TENTATIVAS_PELO_RELAY,
+    TENTATIVAS_PELO_RELAY_POR_MINUTO,
+};
+
 /// Este aparelho no registro da sala (conta SEELE, decisão M): o id de 8
 /// bytes guardado com a identidade e quando ele ligou o «receber ligações».
 /// Vai na linha `APARELHO` do `MORO3` ([`Convocacao::com_o_aparelho`]).
@@ -316,6 +322,8 @@ pub struct Convocacao {
     /// O que a sala atende além do `CHAMADO` ([`AtencoesDaSala`]). Só a sala
     /// ([`Self::com_atencoes`]).
     pub atencoes: AtencoesDaSala,
+    /// O relay de quem hospeda ([`Self::com_relay`]): a sala e o servidor.
+    pub relay: Option<RelayDoAnfitriao>,
 }
 
 impl Convocacao {
@@ -337,7 +345,20 @@ impl Convocacao {
             assinante: Some(assinante),
             impressao_dtls: None,
             atencoes: AtencoesDaSala::default(),
+            relay: None,
         }
+    }
+
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    /// entra sem caminho direto e chama de novo pelo ponto recebe, no segundo
+    /// `ATENDE` da mesma tentativa, o endereço numa alocação **deste**
+    /// anfitrião ([`RelayDoAnfitriao`]). Vale para a sala e para o servidor
+    /// guardado. Também se troca com o encontro de pé
+    /// ([`Encontro::usar_o_relay`]).
+    #[must_use]
+    pub fn com_relay(mut self, relay: Option<RelayDoAnfitriao>) -> Self {
+        self.relay = relay;
+        self
     }
 
     /// **O que esta sala atende além do `CHAMADO`** (desenho de alcance): a
@@ -417,6 +438,7 @@ impl Convocacao {
             assinante: None,
             impressao_dtls: seele_proto::codigo_do_servidor::impressao_de_hex(impressao_digital),
             atencoes: AtencoesDaSala::default(),
+            relay: None,
         })
     }
 
@@ -645,6 +667,8 @@ struct Registro {
     outro: Option<[u8; encontro::aparelho::BYTES_DO_APARELHO]>,
     /// O que a sala atende além do `CHAMADO`.
     atencoes: AtencoesDaSala,
+    /// O relay de quem hospeda e as tentativas que ele acompanha.
+    relay: relay_de_quem_hospeda::RelayNoEncontro,
 }
 
 impl Registro {
@@ -667,6 +691,7 @@ impl Registro {
             ultima_assinatura: None,
             outro: None,
             atencoes: convocacao.atencoes.clone(),
+            relay: relay_de_quem_hospeda::RelayNoEncontro::com(convocacao.relay.clone()),
         }
     }
 
@@ -880,6 +905,8 @@ pub struct Encontro {
     tarefa: tokio::task::JoinHandle<()>,
     /// O estado do registro assinado, numa sala; `None` num servidor guardado.
     registro: Option<tokio::sync::watch::Receiver<EstadoDoRegistro>>,
+    /// O relay de quem hospeda, dividido com a tarefa.
+    relay: Arc<std::sync::Mutex<Option<RelayDoAnfitriao>>>,
 }
 
 impl std::fmt::Debug for Encontro {
@@ -916,6 +943,17 @@ impl Encontro {
                 ponto: self.ponto.clone(),
                 aviso: self.aviso.to_string(),
             })
+    }
+
+    /// **Troca o relay de quem hospeda** com o encontro de pé (a chave colada
+    /// depois de hospedar, ou tirada): vale a partir do próximo `CHAMADO`.
+    /// `None` desliga; as alocações que já servem a alguém seguem até a
+    /// ligação acabar.
+    pub fn usar_o_relay(&self, relay: Option<RelayDoAnfitriao>) {
+        *self
+            .relay
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = relay;
     }
 
     /// Para de reavivar o registro e de atender chamados.
@@ -1011,6 +1049,7 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
         registro.estado = Some(estado);
         leitor
     });
+    let relay = Arc::clone(&registro.relay.relay);
     let tarefa = tokio::spawn(atender(ponta.clone(), caixa, ponto, registro));
 
     Ok(Encontro {
@@ -1019,6 +1058,7 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
         publico,
         tarefa,
         registro: leitor,
+        relay,
     })
 }
 
@@ -1372,26 +1412,12 @@ fn atender_chamado(
         );
         return None;
     }
-    let validos: Vec<SocketAddr> = chamado
+    let validos = chamado
         .candidatos
         .iter()
-        .copied()
-        .filter(|candidato| encontro::serve_de_candidato(*candidato))
-        .collect();
-    let descartados = chamado.candidatos.len() - validos.len();
-    let furados = if validos.is_empty() {
-        0
-    } else {
-        // O furo e o par do CHAMADO, já com estes candidatos: o ICE completo da
-        // ponta checa cada um (o NAT de casa que muda a porta conforme o destino só
-        // abre o caminho certo assim).
-        ponta.chamado(chamado.credencial.texto(), &validos)
-    };
-    tracing::info!(
-        furados,
-        descartados,
-        "degrau 4: alguém está ligando por aqui; furando e atendendo"
-    );
+        .filter(|candidato| encontro::serve_de_candidato(**candidato))
+        .count();
+    let descartados = chamado.candidatos.len() - validos;
     let atende = encontro::Atende {
         escuta: chamado.escuta.clone(),
         id: chamado.id,
@@ -1403,9 +1429,34 @@ fn atender_chamado(
         // não lê: para ele, é o `ATENDE` de sempre.
         impressao: registro.impressao_dtls,
     };
-    if let Err(erro) = ponta.enviar_bruto(origem, &encontro::atende(&atende)) {
-        tracing::debug!(%erro, "encontro: o ATENDE não saiu");
-    }
+    // O relay de quem hospeda (onda 3, parte H): só na segunda chamada da
+    // mesma tentativa, e dentro dos tetos dele.
+    let alocacao = match registro.relay.decidir(chamado, origem) {
+        relay_de_quem_hospeda::Decisao::DeSempre => None,
+        relay_de_quem_hospeda::Decisao::ComAlocacao(alocacao) => Some(alocacao),
+        relay_de_quem_hospeda::Decisao::Esperar => return Some(0),
+        relay_de_quem_hospeda::Decisao::Alocar(fonte) => {
+            tokio::spawn(relay_de_quem_hospeda::alocar_e_atender(
+                relay_de_quem_hospeda::AtenderDepois {
+                    ponta: ponta.clone(),
+                    origem,
+                    chamado: chamado.clone(),
+                    atende,
+                    relay: registro.relay.clone(),
+                    fonte,
+                },
+            ));
+            return Some(0);
+        }
+    };
+    let furados =
+        relay_de_quem_hospeda::responder(ponta, origem, chamado, &atende, alocacao.as_ref());
+    tracing::info!(
+        furados,
+        descartados,
+        com_relay = alocacao.is_some(),
+        "degrau 4: alguém está ligando por aqui; furando e atendendo"
+    );
     Some(furados)
 }
 
@@ -1429,6 +1480,7 @@ async fn atender(
     loop {
         tokio::select! {
             _ = relogio.tick() => {
+                registro.relay.somar_o_uso();
                 registro.no_tique();
                 no_quarto.anotar(ponto, registrar(&ponta, ponto, &mut registro));
             }
@@ -2084,6 +2136,7 @@ pub(crate) mod testes {
             publico: SocketAddr::from(([198, 51, 100, 7], 8383)),
             tarefa: tokio::spawn(async {}),
             registro: None,
+            relay: Arc::default(),
         };
         assert_eq!(com(PONTO_PADRAO).bilhete().ponto, "rendzvous.seele.sh:8384");
         assert_eq!(com("[2001:db8::1]").bilhete().ponto, "[2001:db8::1]:8384");
