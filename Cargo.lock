@@ -5716,6 +5716,7 @@ dependencies = [
  "md-5",
  "rand 0.10.2",
  "rcgen",
+ "seele-enlace",
  "seele-proto",
  "sha1",
  "sha2 0.10.9",

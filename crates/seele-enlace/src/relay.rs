@@ -151,6 +151,15 @@ impl std::fmt::Debug for Alocacao {
     }
 }
 
+/// Duas cópias da mesma alocação são iguais.
+impl PartialEq for Alocacao {
+    fn eq(&self, outra: &Self) -> bool {
+        self.id() == outra.id()
+    }
+}
+
+impl Eq for Alocacao {}
+
 impl Alocacao {
     pub(crate) fn nova(estado: Arc<EstadoDaAlocacao>, cmd: mpsc::UnboundedSender<Comando>) -> Self {
         Self {
@@ -203,5 +212,64 @@ impl Alocacao {
     #[must_use]
     pub fn viva(&self) -> bool {
         self.alca.estado.viva.load(Ordering::Relaxed)
+    }
+
+    /// Os contadores desta alocação, **sem segurá-la viva**: quem guarda o
+    /// uso de uma ligação (para o teto) não impede a ponta de liberar o relay
+    /// quando a ligação acaba.
+    #[must_use]
+    pub fn uso(&self) -> UsoDoRelay {
+        UsoDoRelay {
+            estado: Arc::clone(&self.alca.estado),
+        }
+    }
+}
+
+/// O uso de uma alocação: a origem e os bytes, lidos a qualquer hora, mesmo
+/// depois de ela ser liberada. Ver [`Alocacao::uso`].
+#[derive(Clone)]
+pub struct UsoDoRelay {
+    estado: Arc<EstadoDaAlocacao>,
+}
+
+impl std::fmt::Debug for UsoDoRelay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UsoDoRelay")
+            .field("origem", &self.estado.origem)
+            .field("enviados", &self.bytes_enviados())
+            .field("recebidos", &self.bytes_recebidos())
+            .finish()
+    }
+}
+
+impl UsoDoRelay {
+    /// De onde veio o relay.
+    #[must_use]
+    pub fn origem(&self) -> &OrigemDoRelay {
+        &self.estado.origem
+    }
+
+    /// Bytes mandados ao servidor, embrulho incluído.
+    #[must_use]
+    pub fn bytes_enviados(&self) -> u64 {
+        self.estado.enviados.load(Ordering::Relaxed)
+    }
+
+    /// Bytes recebidos do servidor, embrulho incluído.
+    #[must_use]
+    pub fn bytes_recebidos(&self) -> u64 {
+        self.estado.recebidos.load(Ordering::Relaxed)
+    }
+
+    /// Os dois sentidos somados: o que conta no teto mensal.
+    #[must_use]
+    pub fn bytes_totais(&self) -> u64 {
+        self.bytes_enviados().saturating_add(self.bytes_recebidos())
+    }
+
+    /// Se a alocação continua no servidor.
+    #[must_use]
+    pub fn viva(&self) -> bool {
+        self.estado.viva.load(Ordering::Relaxed)
     }
 }

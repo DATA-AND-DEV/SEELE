@@ -70,7 +70,15 @@ tokio-util = "0.7.19"
 tracing = "0.1.44"
 rand = "0.10.2"
 
+[features]
+# O servidor TURN e o NAT de mentira dos testes do relay (`teste::turn`). Só a
+# `[dev-dependencies]` deste crate e a do `seele-core` a ligam; o resolvedor 2
+# não a leva ao produto, e um `compile_error!` recusa um build otimizado com ela.
+turn-de-teste = []
+
 [dev-dependencies]
+# Os testes de integração deste crate (`tests/relay.rs`) usam o `teste::turn`.
+seele-enlace = { path = ".", features = ["turn-de-teste"] }
 ed25519-dalek = "3.0.0"
 socket2 = { workspace = true }
 tokio = { version = "1.53.1", features = ["full", "test-util"] }

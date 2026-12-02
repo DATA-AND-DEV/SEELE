@@ -10,11 +10,6 @@
     unreachable_pub
 )]
 
-#[path = "relay/nat.rs"]
-mod nat;
-#[path = "relay/turn_de_teste.rs"]
-mod turn_de_teste;
-
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -24,8 +19,7 @@ use seele_enlace::{
     OrigemDoRelay, Pino, Ponta,
 };
 
-use nat::Nat;
-use turn_de_teste::TurnDeTeste;
+use seele_enlace::teste::turn::{NatDeTeste, TurnDeTeste};
 
 const LOOPBACK: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
@@ -101,13 +95,14 @@ async fn so_abre_pelo_relay_com_o_direto_bloqueado() {
     let relayed = alocacao.relayed();
 
     // O NAT do anfitrião só deixa entrar o endereço no relay.
-    let nat = Nat::montar(host.local_addr(), &[relayed]).await;
+    let nat = NatDeTeste::montar(host.local_addr()).await;
+    let face = nat.abrir_para(relayed).await;
     let u = sortear_credencial();
     // O `CHAMADO` com o candidato do relay, como o anfitrião o recebe pelo
     // ponto (do lado de dentro do NAT: a face que fala com o relay).
-    assert_eq!(host.chamado(&u, &[nat.dentro[&relayed]]), 1);
+    assert_eq!(host.chamado(&u, &[face]), 1);
 
-    let mut discagem = Discagem::nova(vec![nat.fora], Pino::Impressao(certificado.impressao()));
+    let mut discagem = Discagem::nova(vec![nat.fora()], Pino::Impressao(certificado.impressao()));
     discagem.credencial = Some(u);
     let (discou, chegou) = tokio::join!(
         cli.discar_com_relays(discagem, vec![alocacao.clone()]),
@@ -116,7 +111,7 @@ async fn so_abre_pelo_relay_com_o_direto_bloqueado() {
     let a = discou.expect("a discagem pelo relay falhou");
     let b = chegou;
     assert_eq!(a.relay(), Some(OrigemDoRelay::SuaCloudflare));
-    assert_eq!(a.remote_address(), nat.fora);
+    assert_eq!(a.remote_address(), nat.fora());
     assert_eq!(
         b.relay(),
         None,
@@ -126,7 +121,7 @@ async fn so_abre_pelo_relay_com_o_direto_bloqueado() {
     conversar(&a, &b).await;
 
     assert!(
-        nat.largados.load(Ordering::Relaxed) > 0,
+        nat.largados() > 0,
         "o caminho direto foi tentado e largado pelo NAT"
     );
     assert!(turn.contas.repassados.load(Ordering::Relaxed) > 0);
@@ -268,4 +263,29 @@ async fn channel_data_de_quem_nao_e_relay_segue_para_o_enc() {
     assert_eq!(de, estranho.local_addr().unwrap());
     assert_eq!(bytes, b"@\x00\x00\x03abc");
     assert!(enc.try_recv().is_err());
+}
+
+/// O uso guardado de uma alocação continua legível depois de ela ser
+/// liberada, e não a segura viva.
+#[tokio::test]
+async fn o_uso_nao_segura_a_alocacao() {
+    rastro();
+    let turn = TurnDeTeste::subir("ana", "segredo").await;
+    let cli = cliente().await;
+    let alocacao = cli
+        .alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK])
+        .await
+        .unwrap();
+    let uso = alocacao.uso();
+    assert!(uso.bytes_totais() > 0, "o Allocate e o desafio já contam");
+    drop(alocacao);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while turn.contas.vivas.load(Ordering::Relaxed) != 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("o uso segurou a alocação");
+    assert!(!uso.viva());
+    assert_eq!(uso.origem(), &OrigemDoRelay::SuaCloudflare);
 }

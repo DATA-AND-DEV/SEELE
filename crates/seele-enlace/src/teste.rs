@@ -16,6 +16,14 @@ use tokio::time::Instant;
 
 use crate::{CertificadoDtls, Conexao, ConfigDoAnfitriao, Discagem, Pino, Ponta};
 
+#[cfg(feature = "turn-de-teste")]
+pub mod turn;
+
+// O servidor TURN de teste nunca entra num build otimizado: é só para provar o
+// cliente TURN em loopback.
+#[cfg(all(feature = "turn-de-teste", not(debug_assertions)))]
+compile_error!("a feature `turn-de-teste` do seele-enlace é só para testes");
+
 /// Um par aberto: (quem ligou, o anfitrião), e as duas pontas, que precisam
 /// viver enquanto o par for usado.
 pub struct ParDeTeste {
