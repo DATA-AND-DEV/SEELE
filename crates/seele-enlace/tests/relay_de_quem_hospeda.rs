@@ -179,3 +179,58 @@ async fn o_chamado_repetido_com_a_mesma_alocacao_abre_igual() {
         "um 401 e um Allocate"
     );
 }
+
+/// **Uma alocação por servidor**: o TURN dá uma por 5-tupla, e a ponta é um
+/// socket só. Pedir de novo o mesmo servidor, com a primeira viva, devolve a
+/// mesma alocação (com a permissão para os IPs novos), sem Allocate novo; com
+/// todas as cópias soltas, a próxima é uma alocação nova.
+#[tokio::test]
+async fn pedir_de_novo_o_mesmo_servidor_devolve_a_alocacao_viva() {
+    let turn = TurnDeTeste::subir("ana", "segredo").await;
+    let (host, _) = anfitriao().await;
+    let primeira = host
+        .alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK])
+        .await
+        .unwrap();
+    let segunda = host
+        .alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK])
+        .await
+        .unwrap();
+    assert_eq!(primeira, segunda);
+    assert!(primeira.uso().mesma_alocacao(&segunda.uso()));
+    assert_eq!(
+        turn.contas.allocates.load(Ordering::Relaxed),
+        2,
+        "um 401 e um Allocate"
+    );
+    drop((primeira, segunda));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(turn.contas.liberacoes.load(Ordering::Relaxed), 1);
+    let terceira = host
+        .alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK])
+        .await
+        .unwrap();
+    assert!(terceira.viva());
+    assert_eq!(turn.contas.allocates.load(Ordering::Relaxed), 4);
+}
+
+/// Dois pedidos ao mesmo servidor **ao mesmo tempo** (o anfitrião atendendo
+/// duas pessoas de uma vez): o segundo espera a alocação do primeiro, e os
+/// dois recebem a mesma.
+#[tokio::test]
+async fn dois_pedidos_ao_mesmo_tempo_recebem_a_mesma_alocacao() {
+    let turn = TurnDeTeste::subir("ana", "segredo").await;
+    let (host, _) = anfitriao().await;
+    let (a, b) = tokio::join!(
+        host.alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK]),
+        host.alocar(turn.relay(OrigemDoRelay::SuaCloudflare), vec![LOOPBACK]),
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_eq!(a, b);
+    assert_eq!(
+        turn.contas.allocates.load(Ordering::Relaxed),
+        2,
+        "um 401 e um Allocate"
+    );
+    assert_eq!(turn.contas.vivas.load(Ordering::Relaxed), 1);
+}

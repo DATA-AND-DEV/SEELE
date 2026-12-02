@@ -123,7 +123,7 @@ pub(crate) struct EstadoDaAlocacao {
     pub(crate) viva: std::sync::atomic::AtomicBool,
 }
 
-struct Alca {
+pub(crate) struct Alca {
     estado: Arc<EstadoDaAlocacao>,
     cmd: mpsc::UnboundedSender<Comando>,
 }
@@ -169,6 +169,18 @@ impl Alocacao {
 
     pub(crate) fn id(&self) -> u64 {
         self.alca.estado.id
+    }
+
+    /// Uma referência que não segura a alocação viva: a ponta guarda esta, e
+    /// devolve uma cópia a quem pedir de novo o mesmo servidor
+    /// ([`crate::Ponta::alocar`]).
+    pub(crate) fn fraca(&self) -> std::sync::Weak<Alca> {
+        Arc::downgrade(&self.alca)
+    }
+
+    /// A alocação de uma referência fraca, se alguém ainda a segura.
+    pub(crate) fn da_fraca(fraca: &std::sync::Weak<Alca>) -> Option<Self> {
+        fraca.upgrade().map(|alca| Self { alca })
     }
 
     /// O endereço no relay: o candidato `relay` que vai no `CHAMA`.
@@ -271,5 +283,13 @@ impl UsoDoRelay {
     #[must_use]
     pub fn viva(&self) -> bool {
         self.estado.viva.load(Ordering::Relaxed)
+    }
+
+    /// Se os dois são o uso da mesma alocação: quem soma o uso de várias
+    /// ligações que dividem uma alocação (o relay de quem hospeda) soma uma
+    /// vez só.
+    #[must_use]
+    pub fn mesma_alocacao(&self, outro: &Self) -> bool {
+        Arc::ptr_eq(&self.estado, &outro.estado)
     }
 }

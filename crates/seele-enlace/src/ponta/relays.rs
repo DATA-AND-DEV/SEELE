@@ -39,6 +39,11 @@ pub(super) struct AlocacaoNoMotor {
     /// desafio): contam também.
     enviados_antes: u64,
     recebidos_antes: u64,
+    /// A alocação entregue a quem pediu, sem segurá-la: um pedido novo ao
+    /// mesmo servidor recebe uma cópia dela ([`Motor::alocar`]).
+    entregue: Option<std::sync::Weak<crate::relay::Alca>>,
+    /// Quem pediu o mesmo servidor enquanto esta saía: recebe a mesma.
+    tambem: Vec<oneshot::Sender<Result<crate::Alocacao, crate::FalhaDoRelay>>>,
 }
 
 impl AlocacaoNoMotor {
@@ -79,11 +84,41 @@ impl Motor {
             let _ = resposta.send(Err(crate::FalhaDoRelay::FamiliaDiferente));
             return;
         }
+        // **Uma alocação por servidor**: o TURN dá uma alocação por 5-tupla
+        // (RFC 8656 §5), e esta ponta é um socket só. Quem pede de novo o
+        // mesmo servidor (o anfitrião que atende várias pessoas pelo relay
+        // dele) recebe a que já está viva, com a permissão para os IPs novos.
+        let pares: Vec<IpAddr> = pares.into_iter().map(|ip| ip.to_canonical()).collect();
+        if let Some(id) = self.relay_do_servidor(servidor) {
+            if let Some(alocacao) = self.relays.get_mut(&id) {
+                let viva = alocacao
+                    .entregue
+                    .as_ref()
+                    .and_then(crate::Alocacao::da_fraca)
+                    .filter(crate::Alocacao::viva);
+                if let Some(copia) = viva {
+                    alocacao.cliente.permitir(&pares, agora);
+                    self.esvaziar_relay(id);
+                    tracing::debug!(
+                        alocacao = id,
+                        "a alocação viva neste servidor serve de novo"
+                    );
+                    let _ = resposta.send(Ok(copia));
+                    return;
+                }
+                // Ainda saindo: quem pede espera a mesma.
+                if alocacao.espera.is_some() {
+                    alocacao.cliente.permitir(&pares, agora);
+                    alocacao.tambem.push(resposta);
+                    self.esvaziar_relay(id);
+                    return;
+                }
+            }
+        }
         let id = PROXIMO_RELAY.fetch_add(1, Ordering::Relaxed);
         let mut cliente = ClienteTurn::novo(relay.usuario, relay.senha, agora);
         // As permissões saem logo depois do Allocate dar certo: é o que deixa a
         // checagem do anfitrião entrar pelo relay assim que o `CHAMA` chegar.
-        let pares: Vec<IpAddr> = pares.into_iter().map(|ip| ip.to_canonical()).collect();
         cliente.permitir(&pares, agora);
         self.relays.insert(
             id,
@@ -98,6 +133,8 @@ impl Motor {
                 }),
                 enviados_antes: 0,
                 recebidos_antes: 0,
+                entregue: None,
+                tambem: Vec::new(),
             },
         );
         self.esvaziar_relay(id);
@@ -250,13 +287,21 @@ impl Motor {
                         );
                         // Quem pediu já desistiu: a cópia que volta cai aqui e
                         // libera a alocação no servidor.
-                        let _ = espera.resposta.send(Ok(crate::Alocacao::nova(estado, cmd)));
+                        let entregar = crate::Alocacao::nova(estado, cmd);
+                        alocacao.entregue = Some(entregar.fraca());
+                        for tambem in alocacao.tambem.drain(..) {
+                            let _ = tambem.send(Ok(entregar.clone()));
+                        }
+                        let _ = espera.resposta.send(Ok(entregar));
                     }
                 }
             }
             Estado::Falhou(falha) => {
                 if let Some(estado) = &alocacao.estado {
                     estado.viva.store(false, Ordering::Relaxed);
+                }
+                for tambem in alocacao.tambem.drain(..) {
+                    let _ = tambem.send(Err(falha.clone()));
                 }
                 if let Some(espera) = alocacao.espera.take() {
                     let _ = espera.resposta.send(Err(falha));
@@ -266,6 +311,9 @@ impl Motor {
             }
             Estado::Alocando => {
                 if alocacao.espera.as_ref().is_some_and(|e| agora >= e.prazo) {
+                    for tambem in alocacao.tambem.drain(..) {
+                        let _ = tambem.send(Err(crate::FalhaDoRelay::SemResposta));
+                    }
                     if let Some(espera) = alocacao.espera.take() {
                         let _ = espera.resposta.send(Err(crate::FalhaDoRelay::SemResposta));
                     }
