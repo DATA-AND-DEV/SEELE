@@ -40,6 +40,7 @@ pub mod foco;
 pub mod mods;
 pub mod perfis;
 pub mod programa;
+pub mod qualidade;
 /// Uma conexão que não existe, com o `fold` e o `snapshot` de uma que existe:
 /// para os testes daqui e para a conformidade dos dois produtores de retrato.
 #[cfg(any(test, feature = "conformidade"))]
@@ -2193,6 +2194,9 @@ pub struct Connection {
     /// O código por que esta conexão foi discada, quando foi: ver
     /// [`Connection::codigo_da_ligacao`].
     ligacao: Option<Codigo>,
+    /// O aviso de qualidade da ligação: quem hospeda e a histerese de cada
+    /// pessoa ([`qualidade`]). Lido a cada [`Connection::snapshot`].
+    qualidade: qualidade::QualidadeDaConexao,
 }
 
 impl std::fmt::Debug for Connection {
@@ -2470,6 +2474,13 @@ impl Connection {
             Alvo::Codigo(codigo) => Some(*codigo),
             Alvo::Enderecos { .. } | Alvo::CodigoDoServidor(_) => None,
         };
+        let anfitriao = qualidade::QualidadeDaConexao::anfitriao_do_alvo(
+            ligacao.is_some(),
+            match &alvo {
+                Alvo::Enderecos { address, .. } => Some(*address),
+                Alvo::Codigo(_) | Alvo::CodigoDoServidor(_) => None,
+            },
+        );
         if config.codigo_esperado.is_some() && config.expected_fingerprint.is_some() {
             tracing::warn!(
                 "a conexão trouxe código e impressão: vale o código, e a impressão não é conferida"
@@ -2588,6 +2599,7 @@ impl Connection {
             shared,
             encerrada: Mutex::new(Some(encerrada_rx)),
             ligacao,
+            qualidade: qualidade::QualidadeDaConexao::nova(anfitriao),
         });
         Ok((connection, trust))
     }
@@ -4866,7 +4878,12 @@ impl Connection {
             micros => Some(micros as f32 / 1000.0),
         };
 
+        // Antes de as salas irem para o retrato: a histerese anda aqui, a
+        // cada retrato, pelo relógio e não pelo compasso de quem pede.
+        let qualidade = self.qualidade.olhar(&sala.voice_rooms);
+
         Snapshot {
+            qualidade,
             caminho: self.shared.caminho(),
             link: self.shared.enlace(),
             link_state: link_state_from_byte(self.shared.link_state.load(Ordering::Relaxed)),

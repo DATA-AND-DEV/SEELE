@@ -89,8 +89,56 @@ function desenharChamada(snapshot) {
   desenharORodapeDoOperador(voice_room, snapshot?.minha_transmissao);
   desenharBarraDaChamada(snapshot, voice_room);
   desenharPalco(snapshot, voice_room);
+  desenharAvisoDaQualidade(snapshot, voice_room);
   desenharCartoes(snapshot, voice_room);
   desenharOPalcoDosMods(snapshot);
+}
+
+// ------------------------------------------------- o aviso de qualidade
+
+/**
+ * **A frase que diz de que lado está o problema** quando a ligação fica ruim.
+ *
+ * Uma frase só, e só quando o núcleo a acende: o lado, a pessoa e a hora de
+ * acender e de apagar (com a histerese que não deixa piscar) chegam decididos
+ * em `snapshot.qualidade.aviso` (`seele-ffi/src/qualidade.rs`). Aqui não há
+ * limiar nem média — a regra do topo deste arquivo. O texto é de `frases.js`.
+ *
+ * O parágrafo é `role="status"`: quem usa leitor de tela ouve a frase quando
+ * ela aparece, uma vez, e não a cada redesenho — o texto só é reescrito quando
+ * muda.
+ */
+function desenharAvisoDaQualidade(snapshot, voice_room) {
+  const aviso = $("chamada-aviso");
+  if (!aviso) return;
+  const frase = fraseDaQualidade(snapshot?.qualidade?.aviso ?? null, voice_room);
+  if (aviso.textContent !== frase) aviso.textContent = frase;
+  if (aviso.hidden !== !frase) aviso.hidden = !frase;
+  const lado = frase ? snapshot.qualidade.aviso.lado : "";
+  if ((aviso.dataset.lado ?? "") !== lado) aviso.dataset.lado = lado;
+}
+
+/**
+ * O texto do aviso, ou `""` sem aviso. Uma pessoa que o núcleo culpa e que já
+ * saiu do retrato (o aviso e a sala são do mesmo retrato, mas um MOD pode ter
+ * escondido alguém) vira a frase que não culpa ninguém, e não um nome vazio.
+ */
+function fraseDaQualidade(aviso, voice_room) {
+  if (!aviso || !voice_room) return "";
+  const texto = FRASES_DA_QUALIDADE[aviso.lado];
+  if (typeof texto !== "function") return "";
+  if (aviso.lado !== "DeAlguem") return texto();
+  const pessoa = voice_room.people.find((p) => p.id === aviso.pessoa);
+  return pessoa ? texto(nomeNaChamada(pessoa)) : FRASES_DA_QUALIDADE.DaLigacao();
+}
+
+/**
+ * O nome de uma pessoa como o cartão o escreve, sem o «(você)»: o nome
+ * exibido do perfil oficial, ou o apelido apresentado.
+ */
+function nomeNaChamada(pessoa) {
+  const exibido = typeof perfilOficial === "function" ? perfilOficial(pessoa.id)?.nome_exibido?.trim() : "";
+  return exibido || apelidoApresentado(pessoa.id, pessoa.nickname);
 }
 
 // ------------------------------------------------------- o palco dos MODs
@@ -500,9 +548,13 @@ function desenharCartoes(snapshot, voice_room) {
     if (cartao.dataset.pessoa) existentes.set(cartao.dataset.pessoa, cartao);
   }
 
+  // As barras de cada pessoa, decididas no núcleo (`snapshot.qualidade`).
+  // Sem elas (fora de sala, sozinho, ou uma casca cujo núcleo não as manda), o
+  // cartão fica sem barras, e não com barras inventadas.
+  const barras = new Map((snapshot?.qualidade?.pessoas ?? []).map((b) => [b.id, b]));
   const cartoes = voice_room.people.map((pessoa) => {
     const cartao = existentes.get(pessoa.nickname) ?? cartaoDoPersono(pessoa);
-    pintarCartao(cartao, pessoa);
+    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null);
     return cartao;
   });
 
@@ -545,7 +597,16 @@ function cartaoDoPersono(pessoa) {
   estados.setAttribute("aria-hidden", "true");
   caixa.append(avatar, estados);
 
-  abrir.append(caixa, elemento("span", "chamada-cartao-nome"));
+  // **As barras da conexão** (o aviso de qualidade): três, duas ou uma, no
+  // canto do cartão. Voltam ao cartão sem a régua de número que a 0.19 tirou:
+  // é um desenho pequeno, que só muda de cor quando a ligação piora. Desenho;
+  // a faixa em palavra vai no nome acessível do cartão.
+  const sinal = elemento("span", "chamada-barras");
+  sinal.setAttribute("aria-hidden", "true");
+  sinal.append(elemento("i"), elemento("i"), elemento("i"));
+  sinal.hidden = true;
+
+  abrir.append(sinal, caixa, elemento("span", "chamada-cartao-nome"));
   cartao.append(abrir);
   return cartao;
 }
@@ -557,7 +618,7 @@ function cartaoDoPersono(pessoa) {
  * função já não as desenha, e uma casca que soubesse que 85 é nominal
  * discordaria do terminal no dia em que um dos dois fosse atualizado.
  */
-function pintarCartao(cartao, pessoa) {
+function pintarCartao(cartao, pessoa, barras = null) {
   cartao.dataset.fala = pessoa.speaking ? "sim" : "nao";
 
   // As iniciais **e** o retrato: as primeiras são o que se vê de quem não pôs
@@ -592,7 +653,21 @@ function pintarCartao(cartao, pessoa) {
   // diz o que o toque faz.
   const abrir = cartao.querySelector(".chamada-cartao-abrir");
   abrir.dataset.fichaPessoa = String(pessoa.id);
-  abrir.setAttribute("aria-label", `${nome}, ${estadoEmPalavras(pessoa)}`);
+  const conexao = barras
+    ? `, ${barras.instavel ? FRASES_DA_QUALIDADE.instavel : FRASES_DA_QUALIDADE.barras[barras.faixa] ?? ""}`
+    : "";
+  abrir.setAttribute("aria-label", `${nome}, ${estadoEmPalavras(pessoa)}${conexao}`);
+
+  // As barras: a faixa que o núcleo decidiu, e a marca de instável, que é a
+  // mesma pessoa que a frase do aviso pode nomear.
+  const sinal = cartao.querySelector(".chamada-barras");
+  if (sinal) {
+    const faixa = barras?.faixa ?? "";
+    if ((sinal.dataset.faixa ?? "") !== faixa) sinal.dataset.faixa = faixa;
+    const instavel = barras?.instavel ? "sim" : "nao";
+    if (sinal.dataset.instavel !== instavel) sinal.dataset.instavel = instavel;
+    if (sinal.hidden !== !barras) sinal.hidden = !barras;
+  }
   abrir.title = exibido ? `${apelidoDoCartao} · abrir a ficha` : `abrir a ficha de ${nome}`;
 
   // Mudo e sem som: o ícone cortado no canto do retrato, e só quando for o caso.

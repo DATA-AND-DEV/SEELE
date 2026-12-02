@@ -4804,3 +4804,29 @@ function fraseDaImagemDoPerfil(erro) {
   }
   return fraseDeErro(erro);
 }
+
+// --- o aviso de qualidade durante a ligação ---
+
+/**
+ * **A frase que diz de que lado está o problema** quando a ligação fica ruim,
+ * e o nome acessível das barras de cada pessoa. O lado é decidido no núcleo
+ * (`seele-ffi/src/qualidade.rs`), com os limiares medidos; aqui só o texto.
+ *
+ * Sem jargão (nada de perda, jitter ou pacote) e sem pronome: o nome da pessoa
+ * não diz o gênero dela, e «a voz dele» chutaria. Quando o núcleo não tem como
+ * saber de que ponta é o problema (a dois, há um caminho só), a frase não culpa
+ * ninguém.
+ */
+const FRASES_DA_QUALIDADE = Object.freeze({
+  Meu: () => "A sua internet está instável. Sua voz pode picar.",
+  DeAlguem: (nome) => `A internet de ${nome} está instável. A voz pode picar.`,
+  DeAlgumas: () => "A internet de algumas pessoas está instável. A voz delas pode picar.",
+  DaLigacao: () => "A ligação está instável. A voz pode picar.",
+  // As barras, para quem não as vê: a mesma faixa, em palavra.
+  barras: Object.freeze({
+    Nominal: "conexão boa",
+    Degraded: "conexão irregular",
+    Critical: "conexão ruim",
+  }),
+  instavel: "internet instável",
+});

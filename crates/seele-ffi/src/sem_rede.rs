@@ -76,6 +76,7 @@ pub fn retratos(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let mut retratos = vec![conexao.snapshot()];
     for mensagem in mensagens {
@@ -133,6 +134,7 @@ pub fn eventos(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let anota = Arc::new(Anota(Mutex::new(Vec::new())));
     conexao.subscribe(Arc::clone(&anota) as Arc<dyn crate::EventListener>);
@@ -193,6 +195,7 @@ pub fn fora_do_ar(room: &Room) -> Vec<crate::MembroForaDoAr> {
         shared,
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     conexao.membros_fora_do_ar()
 }
