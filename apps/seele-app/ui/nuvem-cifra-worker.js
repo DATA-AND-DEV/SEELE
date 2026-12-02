@@ -47,7 +47,9 @@ let w = null;
 const antesDoWasm = [];
 /** As faixas, pelo id que a página deu a cada transformação. */
 const faixas = new Map();
-const contas = { cifrados: 0, decifrados: 0, falhasDeDecifrar: 0, semRemetente: 0, vozCalada: 0, vozDescartada: 0 };
+const contas = { cifrados: 0, decifrados: 0, falhasDeDecifrar: 0, semRemetente: 0, vozCalada: 0, vozDescartada: 0, maiorSilencioMs: 0 };
+/** Quando chegou o último pacote de uma faixa assinada (para o maior silêncio). */
+let ultimaChegada = null;
 
 function comBytes(bytes, f) {
   const p = w.alocar(bytes.length);
@@ -64,7 +66,7 @@ const texto = () => new TextDecoder().decode(saida());
 function faixa(id) {
   let dela = faixas.get(id);
   if (!dela) {
-    dela = { id, tipo: null, alca: 0, remetente: null, fila: [], ultimaSaida: 0, seq: 0, transformer: null, espelho: false, fechada: false };
+    dela = { id, tipo: null, lado: null, alca: 0, remetente: null, fila: [], ultimaSaida: 0, seq: 0, transformer: null, espelho: false, fechada: false };
     faixas.set(id, dela);
   }
   return dela;
@@ -111,6 +113,8 @@ function atender(m) {
       const dela = faixa(m.id);
       dela.tipo = m.faixa;
       dela.remetente = m.remetente;
+      dela.lado = "entrada";
+      w.nuvem_vigia_assinou(performance.now());
       break;
     }
     case "voz": {
@@ -202,6 +206,11 @@ function sair(dela, quadro, fila) {
 
 function chegar(dela, quadro, fila) {
   if (!w || dela.remetente === null || dela.fechada) return;
+  // Todo pacote que chega é sinal de vida da nuvem, decifre ou não.
+  const agora = performance.now();
+  w.nuvem_vigia_chegou(agora);
+  if (ultimaChegada !== null) contas.maiorSilencioMs = Math.max(contas.maiorSilencioMs, Math.round(agora - ultimaChegada));
+  ultimaChegada = agora;
   const cifrado = new Uint8Array(quadro.data);
   if (comBytes(cifrado, (p, n) => w.nuvem_decifrar(TIPOS[dela.tipo], dela.remetente, p, n)) !== 0) {
     contas.falhasDeDecifrar += 1;
@@ -244,3 +253,21 @@ self.onrtctransform = (evento) => {
 };
 
 setInterval(() => self.postMessage({ tipo: "contas", contas: { ...contas } }), 1000);
+
+/**
+ * **A queda da nuvem, vista daqui** (decisão do coordenador): com ao menos uma
+ * voz assinada, nenhum pacote de faixa assinada no limiar do `seele-proto`
+ * (`SILENCIO_QUE_E_QUEDA_MS` com duas vozes ou mais, `…_COM_UMA_VOZ_MS` com
+ * uma) é a nuvem que sumiu. A regra é do `.wasm`
+ * (`seele_web_cifra::vigia`); daqui sai só o aviso, uma vez.
+ */
+let calou = false;
+setInterval(() => {
+  if (!w || calou) return;
+  let vozes = 0;
+  for (const dela of faixas.values()) if (dela.lado === "entrada" && dela.tipo === "Voz" && !dela.fechada) vozes += 1;
+  if (w.nuvem_vigia_calou(performance.now(), vozes) === 1) {
+    calou = true;
+    self.postMessage({ tipo: "calou" });
+  }
+}, 100);

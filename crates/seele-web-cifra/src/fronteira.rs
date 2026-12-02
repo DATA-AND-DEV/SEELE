@@ -14,16 +14,21 @@
 //! | [`nuvem_decifrar`] | decifra um quadro de uma faixa assinada |
 //! | [`nuvem_voz_calada`] | o quadro da voz calada (o portão fechado) |
 //! | [`nuvem_intervalo_da_voz_calada_ms`] | de quanto em quanto tempo ela sai |
+//! | [`nuvem_vigia_chegou`] | chegou um pacote de uma faixa assinada |
+//! | [`nuvem_vigia_assinou`] | uma faixa foi assinada agora |
+//! | [`nuvem_vigia_calou`] | 1 se a nuvem calou (a queda), 0 se não |
 #![allow(unsafe_code)]
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 use std::cell::RefCell;
 
 use crate::cifra::{tipo_de, CifraDaPagina, ErroDaNuvem};
+use crate::vigia::Vigia;
 
 thread_local! {
     static SAIDA: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CIFRA: RefCell<Option<CifraDaPagina>> = const { RefCell::new(None) };
+    static VIGIA: RefCell<Vigia> = const { RefCell::new(Vigia::novo()) };
 }
 
 fn dizer(bytes: Vec<u8>, codigo: u32) -> u32 {
@@ -177,4 +182,24 @@ pub extern "C" fn nuvem_voz_calada() -> u32 {
 #[no_mangle]
 pub extern "C" fn nuvem_intervalo_da_voz_calada_ms() -> u32 {
     seele_proto::nuvem::INTERVALO_DA_VOZ_CALADA_MS
+}
+
+/// Chegou um pacote de uma faixa assinada, em `agora_ms` (o `performance.now()`
+/// do worker).
+#[no_mangle]
+pub extern "C" fn nuvem_vigia_chegou(agora_ms: f64) {
+    VIGIA.with(|v| v.borrow_mut().chegou(agora_ms));
+}
+
+/// Uma faixa foi assinada em `agora_ms`: o prazo da queda recomeça.
+#[no_mangle]
+pub extern "C" fn nuvem_vigia_assinou(agora_ms: f64) {
+    VIGIA.with(|v| v.borrow_mut().assinou(agora_ms));
+}
+
+/// 1 se a nuvem calou (há `vozes` assinadas e nenhum pacote no limiar), 0 se
+/// não.
+#[no_mangle]
+pub extern "C" fn nuvem_vigia_calou(agora_ms: f64, vozes: u32) -> u32 {
+    VIGIA.with(|v| u32::from(v.borrow().calou(agora_ms, vozes)))
 }

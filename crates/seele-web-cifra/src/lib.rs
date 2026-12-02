@@ -4,7 +4,8 @@
 //! O worker da `RTCRtpScriptTransform` (`ui/nuvem-cifra-worker.js`) cifra cada
 //! quadro que sai para a nuvem e decifra cada um que chega, e para isso só
 //! precisa disto: a [`cifra::CifraDaPagina`] atrás de uma fronteira de bytes
-//! ([`fronteira`]). O `seele_web.wasm` da página não leva o AES-GCM: ele só
+//! ([`fronteira`]), e o [`vigia::Vigia`] da queda da nuvem, que olha os
+//! mesmos quadros. O `seele_web.wasm` da página não leva o AES-GCM: ele só
 //! guarda a chave do grupo que chega pelo controle e a repassa ao worker.
 //!
 //! # Onde mora o `unsafe`
@@ -16,3 +17,4 @@
 
 pub mod cifra;
 pub mod fronteira;
+pub mod vigia;

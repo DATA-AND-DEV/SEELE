@@ -159,6 +159,24 @@ pub const QUADRO_DA_VOZ_CALADA: [u8; 1] = [0xF8];
 /// 02/12/2026). O custo: ~0,1 GB/h numa sala de 10 calados.
 pub const INTERVALO_DA_VOZ_CALADA_MS: u32 = 200;
 
+/// **Quanto silêncio da nuvem é queda**, em ms, com **duas ou mais** vozes
+/// assinadas (decisão do coordenador, 02/12/2026): com a voz calada a cada
+/// [`INTERVALO_DA_VOZ_CALADA_MS`], toda faixa de voz assinada manda alguma
+/// coisa; nenhum pacote em nenhuma faixa assinada por este tempo é a nuvem que
+/// sumiu, e o membro manda `NuvemCaiu` e volta ao caminho de hoje. Com uma voz
+/// só, o limiar é [`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`]. Aqui para a página
+/// (`seele-web-cifra`) e o app lerem os mesmos números.
+pub const SILENCIO_QUE_E_QUEDA_MS: u32 = 800;
+
+/// **Quanto silêncio da nuvem é queda com UMA voz assinada só**, em ms
+/// (decisão do coordenador, 02/12/2026). Uma pessoa só pode calar por
+/// conta própria: o WebKit para a própria voz por ~1,0–1,1 s ao aplicar a
+/// renegociação que assina uma tela (medido na bancada `nuvem-na-pagina.cjs`;
+/// a conferir no Safari real, ADR 0075), e quem a assina sozinho veria a nuvem
+/// cair. Com duas ou mais, todas caladas juntas é a nuvem, e vale
+/// [`SILENCIO_QUE_E_QUEDA_MS`].
+pub const SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS: u32 = 1500;
+
 /// Se um quadro de voz decifrado é a voz calada (ou um DTX de até dois
 /// bytes): quem recebe não o toca nem acende «quem está falando» por ele.
 #[must_use]

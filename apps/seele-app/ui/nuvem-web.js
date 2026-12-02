@@ -144,7 +144,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
   let chave = null;
   let con = null;
   let vozComASaida = null;
-  const contas = { aberturas: 0, desligadas: 0, falhas: [], worker: null };
+  const contas = { aberturas: 0, desligadas: 0, quedas: 0, falhas: [], worker: null };
 
   function pedir(comando, args = {}) {
     const feito = sessao.atender(comando, args);
@@ -200,10 +200,16 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     const bytes = await bytesDoWasm();
     if (con) return;
     const pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
-    const worker = new Worker(ARQUIVO_DO_WORKER_DA_NUVEM);
+    // **Dois workers**: um para o que sai (a voz, a tela) e um para o que
+    // chega, para um quadro-chave grande que chega nunca atrasar a voz que
+    // sai. A pausa de ~1 s da própria voz que o WebKit faz ao aplicar a
+    // renegociação que assina uma tela não é daqui (continua sem worker
+    // nenhum no caminho): quem a cobre é o limiar de uma voz só
+    // (`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`, ADR 0075).
+    const workers = { saida: new Worker(ARQUIVO_DO_WORKER_DA_NUVEM), entrada: new Worker(ARQUIVO_DO_WORKER_DA_NUVEM) };
     const estaCon = {
       pc,
-      worker,
+      workers,
       fila: Promise.resolve(),
       esperando: null,
       aberta: false,
@@ -222,14 +228,16 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     };
     con = estaCon;
     contas.aberturas += 1;
-    worker.onmessage = ({ data }) => doWorker(estaCon, data);
-    worker.onerror = (falha) => falhou("worker", falha.message ?? falha);
-    const copia = bytes.slice(0);
-    worker.postMessage({ tipo: "wasm", bytes: copia }, [copia]);
-    if (chave) worker.postMessage({ tipo: "chave", ...chave });
+    for (const [lado, worker] of Object.entries(workers)) {
+      worker.onmessage = ({ data }) => doWorker(estaCon, lado, data);
+      worker.onerror = (falha) => falhou(`worker (${lado})`, falha.message ?? falha);
+      const copia = bytes.slice(0);
+      worker.postMessage({ tipo: "wasm", bytes: copia }, [copia]);
+      if (chave) worker.postMessage({ tipo: "chave", ...chave });
+    }
     pc.createDataChannel(ROTULO_DO_CANAL_DA_NUVEM);
     pc.addEventListener("connectionstatechange", () => {
-      if (con === estaCon && pc.connectionState === "failed") falhou("conexão", "a conexão com a nuvem caiu");
+      if (con === estaCon && pc.connectionState === "failed") caiu(estaCon, "o ICE caiu");
     });
     await naFila(estaCon, async () => {
       await oferecer(estaCon, "nuvem_abrir");
@@ -285,7 +293,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     } catch {
       // Já fechada.
     }
-    estaCon.worker.terminate();
+    for (const worker of Object.values(estaCon.workers)) worker.terminate();
     if (voltar) {
       transmissao()?.aNuvemSaiu?.();
       try {
@@ -296,11 +304,30 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     }
   }
 
+  /**
+   * **A página viu a nuvem cair** (decisão do coordenador): o silêncio das
+   * faixas assinadas (o vigia do worker) ou o ICE. Ela diz a quem hospeda
+   * (`NuvemCaiu`), que passa a assinar por ela pelo caminho de hoje, e volta
+   * sozinha: a voz a quem hospeda, a tela assistida pedida de novo, a
+   * transmissão pelo fluxo de hoje.
+   */
+  function caiu(estaCon, motivo) {
+    if (con !== estaCon) return;
+    contas.quedas += 1;
+    console.warn(`nuvem: a nuvem caiu (${motivo}); a voz e a tela voltam por quem hospeda`);
+    try {
+      pedir("nuvem_caiu");
+    } catch (falha) {
+      if (falha !== "NotConnected") falhou("nuvem_caiu", falha);
+    }
+    fechar({ voltar: true });
+  }
+
   // ---------------------------------------------------------- as faixas
 
   function novaTransformacao(estaCon, alvo, lado) {
     const id = estaCon.proximoId++;
-    alvo.transform = new RTCRtpScriptTransform(estaCon.worker, { id, lado });
+    alvo.transform = new RTCRtpScriptTransform(estaCon.workers[lado], { id, lado });
     return id;
   }
 
@@ -335,7 +362,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       }
       publicada.remetente = remetente;
       estaCon.publicadas.set(publicada.transceptor.mid, publicada);
-      estaCon.worker.postMessage({ tipo: "publicada", id: publicada.id, remetente, faixa: publicada.faixa, espelho: publicada.espelho });
+      estaCon.workers.saida.postMessage({ tipo: "publicada", id: publicada.id, remetente, faixa: publicada.faixa, espelho: publicada.espelho });
     }
   }
 
@@ -390,7 +417,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
         enviarVoz(opus) {
           if (con !== estaCon || publicada.fechada) return false;
           const copia = Uint8Array.from(opus);
-          estaCon.worker.postMessage({ tipo: "voz", id: publicada.id, opus: copia.buffer }, [copia.buffer]);
+          estaCon.workers.saida.postMessage({ tipo: "voz", id: publicada.id, opus: copia.buffer }, [copia.buffer]);
           return true;
         },
       });
@@ -436,13 +463,13 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     naFila(estaCon, () => publicar(estaCon, publicadas));
     return {
       pedirChave() {
-        if (con === estaCon) estaCon.worker.postMessage({ tipo: "pedir-chave", id: daImagem.id });
+        if (con === estaCon) estaCon.workers.saida.postMessage({ tipo: "pedir-chave", id: daImagem.id });
       },
       parar() {
         for (const publicada of publicadas) {
           publicada.fechada = true;
           if (con !== estaCon) continue;
-          estaCon.worker.postMessage({ tipo: "fechou", id: publicada.id });
+          estaCon.workers.saida.postMessage({ tipo: "fechou", id: publicada.id });
           publicada.transceptor.sender.replaceTrack(null).catch(() => {});
         }
       },
@@ -463,7 +490,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       if (faixa.tipo === "SomDaTela") assinada.tela = telaDaPessoa(faixa.pessoa);
       estaCon.assinadas.set(faixa.mid, assinada);
       estaCon.porId.set(id, assinada);
-      estaCon.worker.postMessage({ tipo: "assinada", id, remetente: faixa.remetente, faixa: faixa.tipo });
+      estaCon.workers.entrada.postMessage({ tipo: "assinada", id, remetente: faixa.remetente, faixa: faixa.tipo });
       abrirATelaAssinada(estaCon, assinada);
     }
     await pc.setLocalDescription(await pc.createAnswer());
@@ -547,13 +574,13 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
       if (assinada) {
         fecharATelaAssinada(assinada);
         estaCon.assinadas.delete(mid);
-        estaCon.worker.postMessage({ tipo: "fechou", id: assinada.id });
+        estaCon.workers.entrada.postMessage({ tipo: "fechou", id: assinada.id });
       }
       const publicada = estaCon.publicadas.get(mid);
       if (publicada) {
         // Esta página foi silenciada, ou a faixa dela saiu: para de mandar.
         publicada.fechada = true;
-        estaCon.worker.postMessage({ tipo: "fechou", id: publicada.id });
+        estaCon.workers.saida.postMessage({ tipo: "fechou", id: publicada.id });
         if (publicada === estaCon.voz) soltarAVoz();
       }
     }
@@ -561,14 +588,18 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
 
   // ------------------------------------------------- o que o worker diz
 
-  function doWorker(estaCon, m) {
+  function doWorker(estaCon, lado, m) {
     if (con !== estaCon) return;
     if (m.tipo === "contas") {
-      contas.worker = m.contas;
+      contas.worker = { ...contas.worker, [lado]: m.contas };
       return;
     }
     if (m.tipo === "falha") {
       falhou("worker", m.texto);
+      return;
+    }
+    if (m.tipo === "calou") {
+      caiu(estaCon, "nenhum pacote da nuvem no limiar");
       return;
     }
     const faixa = estaCon.porId.get(m.id);
@@ -600,7 +631,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     if (!mensagem || typeof mensagem !== "object") return;
     if (mensagem.ChaveDoGrupo) {
       chave = { epoca: mensagem.ChaveDoGrupo.epoca, chave: mensagem.ChaveDoGrupo.chave };
-      con?.worker.postMessage({ tipo: "chave", ...chave });
+      for (const worker of Object.values(con?.workers ?? {})) worker.postMessage({ tipo: "chave", ...chave });
     } else if (mensagem.NuvemDesligada) {
       fechar({ voltar: true });
     } else if (mensagem.NuvemAberta || mensagem.NuvemPublicada) {

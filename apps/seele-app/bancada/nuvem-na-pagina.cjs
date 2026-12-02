@@ -27,6 +27,8 @@
 //    (o espelho dela vem dos quadros em claro do worker), Beto pede para
 //    assistir e a tela chega pela assinatura (`ScreenOpened` com as medidas
 //    da abertura, quadros-chave e quadros).
+//    Até aqui nenhuma das duas viu a nuvem cair (nem a pausa de ~1 s da voz
+//    do WebKit na renegociação).
 // 4. **A nuvem cai** (`derrubar-nuvem`): as duas páginas voltam ao caminho de
 //    hoje, a voz volta pelo datagrama e a tela, pelo fluxo até quem hospeda.
 // 5. **Sem a transformação** (uma terceira página, no mesmo navegador, sem
@@ -315,6 +317,17 @@ const errosDoConsole = (pagina) =>
     });
     confere("3", desenhou.pronto, `o retrato do beto não tem a tela: ${JSON.stringify(desenhou)}`);
 
+    // Até aqui, nenhuma queda: a renegociação que assina a tela faz o WebKit
+    // calar a própria voz por ~1 s, e quem a assina sozinho não pode tomar
+    // isso por queda (`SILENCIO_QUE_E_QUEDA_COM_UMA_VOZ_MS`). A espera passa
+    // do limiar, para a pausa caber inteira aqui dentro.
+    await dormir(2500);
+    for (const [nome, pagina] of [["ana", ana], ["beto", beto]]) {
+      const contas = await pagina.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas());
+      medidas[`silencio_${nome}`] = contas.worker?.entrada?.maiorSilencioMs ?? null;
+      confere("3", contas.quedas === 0 && contas.ligada, `${nome} viu a nuvem cair sem ela ter caído: ${JSON.stringify(contas)}`);
+    }
+
     // ------------------------------------------------- 4. a nuvem cai
     const antesDaQuedaNoBeto = await beto.aba.evaluate(() => window.eventosDaBancada.length);
     const vozAntes = (await lerANuvem(beto.aba)).voz;
@@ -337,6 +350,9 @@ const errosDoConsole = (pagina) =>
       const quadros = eventos.filter((e) => e && e.ScreenFrame).length;
       return { pronto: aberturas >= 1 && quadros >= 10, aberturas, quadros };
     }, antesDaQuedaNoBeto, 30_000);
+    // A queda foi vista por alguém: pelo silêncio (o vigia) ou pelo servidor.
+    const quedas = await Promise.all([ana, beto].map((p) => p.aba.evaluate(() => sessaoDaPonte.atual.nuvem.contas().quedas)));
+    medidas.quedas_vistas = quedas;
     confere("4", telaDeVolta.pronto, `a tela não voltou pelo fluxo até quem hospeda: ${JSON.stringify(telaDeVolta)}`);
     confere("4", (await invocar(ana.aba, "parar_de_compartilhar", {})).ok === null, "o parar_de_compartilhar não respondeu null");
 

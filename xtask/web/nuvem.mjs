@@ -103,6 +103,18 @@ confere("a voz calada", calada.length === 1, String(calada));
   confere("o intervalo da voz calada é o do seele-proto", escrito > 0 && doWasm === escrito, `${doWasm} contra ${escrito}`);
 }
 
+// O vigia da queda: 800 ms sem pacote com duas vozes assinadas
+// (`SILENCIO_QUE_E_QUEDA_MS`), 1500 com uma (`…_COM_UMA_VOZ_MS`), é queda; sem
+// voz assinada, não.
+{
+  const v = quemAssina.e;
+  v.nuvem_vigia_assinou(0);
+  v.nuvem_vigia_chegou(100);
+  confere("o vigia no limiar de duas vozes", v.nuvem_vigia_calou(900, 2) === 0 && v.nuvem_vigia_calou(901, 2) === 1);
+  confere("o vigia no limiar de uma voz", v.nuvem_vigia_calou(1600, 1) === 0 && v.nuvem_vigia_calou(1601, 1) === 1);
+  confere("o vigia sem voz assinada", v.nuvem_vigia_calou(5000, 0) === 0);
+}
+
 // A voz que chega pela nuvem entra na recepção pela fonte opaca.
 const pagina = await instancia(bytesDaPagina);
 const cifraNaPagina = Object.keys(pagina.e).filter((nome) => nome.startsWith("nuvem_"));

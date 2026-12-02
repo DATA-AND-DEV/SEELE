@@ -192,6 +192,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "nuvem_abrir",
     "nuvem_abertura_da_tela",
     "nuvem_assistir_o_padrao",
+    "nuvem_caiu",
     "nuvem_ler_abertura",
     "nuvem_possivel",
     "nuvem_publicar",
@@ -399,7 +400,7 @@ impl Ligacao {
         // recebeu a cada 30 s; um servidor que negociou menos que o 15 (ou a
         // bateria, sem fio) ouve um `false`, e a voz e a tela seguem pelo
         // caminho de hoje.
-        if matches!(comando, "nuvem_possivel" | "nuvem_recebido")
+        if matches!(comando, "nuvem_possivel" | "nuvem_recebido" | "nuvem_caiu")
             && (self.sessao_mut().is_none() || !o_servidor_ouve_a_nuvem(self.carimbo()))
         {
             return Some(Ok(Feito {
@@ -1192,6 +1193,13 @@ fn atender_na_sessao(
             saida.mensagens.push(ClientMessage::NuvemRecebido {
                 bytes: a.u64("bytes")?,
             });
+            Ok(json!(true))
+        }
+        // **A página viu a nuvem cair** (decisão do coordenador): nenhuma
+        // faixa assinada trouxe pacote no limiar, ou o ICE caiu. Ela já voltou
+        // ao caminho de hoje; quem hospeda passa a assinar por ela.
+        "nuvem_caiu" => {
+            saida.mensagens.push(ClientMessage::NuvemCaiu);
             Ok(json!(true))
         }
         "pedir_quadro_chave" => {
@@ -3135,6 +3143,8 @@ mod tests {
             json!({ "bytes": 4096 }),
         );
         assert_eq!(recebido.resposta, json!(true));
+        let caiu = atender(&mut ligacao, &mut chaves, "nuvem_caiu", json!({}));
+        assert_eq!(caiu.resposta, json!(true));
         assert_eq!(
             escritos(&mut ligacao),
             vec![
@@ -3163,6 +3173,7 @@ mod tests {
                     resposta: "v=0 c".into()
                 },
                 ClientMessage::NuvemRecebido { bytes: 4096 },
+                ClientMessage::NuvemCaiu,
             ]
         );
     }
@@ -3174,7 +3185,7 @@ mod tests {
     fn um_servidor_catorze_nao_recebe_a_nuvem_e_nao_e_erro() {
         let mut ligacao = dentro_em(14);
         let mut chaves = DaPagina::nova(SEMENTE);
-        for comando in ["nuvem_possivel", "nuvem_recebido"] {
+        for comando in ["nuvem_possivel", "nuvem_recebido", "nuvem_caiu"] {
             let feito = atender(&mut ligacao, &mut chaves, comando, json!({ "bytes": 1 }));
             assert_eq!(feito.resposta, json!(false), "{comando}");
         }
