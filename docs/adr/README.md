@@ -41,7 +41,7 @@ o ganho é de estética.
 | [0007](0007-sem-dsp-externo-em-v1.md) | Sem DSP externo em v1 | aceito por default · emendado no navegador pelo `0057` | `03` — AEC, AGC, supressão |
 | [0008](0008-binding-opus.md) | `shiguredo_opus` como binding do codec | **aceito** | `03` — binding do codec |
 | [0009](0009-orcamento-de-latencia.md) | Orçamento de latência boca-a-ouvido | **aceito** | — (contradição `00` × `03`) |
-| [0010](0010-fec-do-opus.md) | FEC in-band do Opus desligado em v1 | aceito · emendado no navegador pelo `0057` | `02` — FEC |
+| [0010](0010-fec-do-opus.md) | FEC in-band do Opus desligado em v1 | aceito · emendado no navegador pelo `0057` · **ligado na voz nativa pelo `0070`** | `02` — FEC |
 | [0011](0011-toolchain-e-msrv.md) | Toolchain fixado, MSRV igual ao toolchain | aceito por default | `01` — MSRV |
 | [0012](0012-i18n.md) | i18n desde M0, sem milestone próprio | aceito por default | — (lacuna G4) |
 | [0013](0013-idioma-de-manifestos-e-ci.md) | Manifestos e CI em inglês | aceito por default | — (lacuna em `10`) |
@@ -99,6 +99,7 @@ o ganho é de estética.
 | [0067](0067-o-video-vai-por-rtp-na-1-0.md) | Na 1.0 o vídeo da tela e da câmera vai por RTP, e a sala passa a carregar quadros | **aceito** | substitui o 0066 na parte do canal (medidas de 10/11/2026) |
 | [0068](0068-a-conversa-pessoal-e-a-sala-pessoal.md) | A conversa pessoal é a sala pessoal; a direta sai do app e fica na página, a dois | **aceito** · o repasse da impressão «só para sala» emendado pelo `0069` | emenda o 0060 (a página liga pelo código); sobre o 0059 e o 0063 (decisão de 12/11/2026) |
 | [0069](0069-o-codigo-de-um-servidor.md) | O código de um servidor, e o link curto que ele dá | **aceito** · emendado em 30/11/2026 (o convite curto `seele://CÓDIGO`) | emenda o 0006 (o link curto, sem endereço) e o 0068 (o ponto repassa a impressão para qualquer marca); sobre o 0060 e o 0063 |
+| [0070](0070-o-fec-da-voz-liga.md) | O FEC da voz liga, e quem recebe usa o pacote que já tem | **aceito** | emenda o 0010 (FEC ligado na voz, `decode_fec` no receptor nativo, sem quadro a mais no buffer); medição de 01/12/2026 |
 
 ## O que ainda não tem ADR
 
