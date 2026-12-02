@@ -3160,6 +3160,8 @@ fn motor_de_teste() -> Motor {
         avisos,
         rtt: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         par: Arc::new(std::sync::Mutex::new(None)),
+        relays_usados: Arc::new(std::sync::Mutex::new(Vec::new())),
+        relay_da_sessao: Arc::default(),
         tela_pedida: None,
         tela_viva: None,
         faixa: FAIXA_INICIAL,

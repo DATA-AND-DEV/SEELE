@@ -358,3 +358,72 @@ async fn com_o_ponto_antigo_a_ponte_nao_entra_e_nada_muda() {
     assert_eq!(cenario.visto.consultas.load(Ordering::SeqCst), 0);
     assert_eq!(cenario.maria.usado_no_mes(), None);
 }
+
+/// **A volta pela ponte, dentro da mesma ligação** (parte R da onda 3): a
+/// ligação abriu pela ponte da Maria com o aceite de quem recebe, e o repasse
+/// dela cai no meio. A volta da bateria pede a credencial de novo à Maria, e
+/// **não pergunta de novo** a quem recebe: o aceite desta ponte já foi dado
+/// nesta ligação.
+#[tokio::test(flavor = "multi_thread")]
+async fn o_repasse_da_maria_cai_e_a_volta_pede_de_novo_a_ela_sem_perguntar_de_novo() {
+    use super::a_volta_da_bateria_pelo_relay::{anfitriao_que_responde, ate_reconectar};
+
+    let (host, impressao, sessoes) = anfitriao_que_responde().await;
+    let nat = NatDeTeste::montar(host.local_addr()).await;
+    let (sala, maria) = sala_da_maria(vec![codigo(&QUEM_LIGA)], true).await;
+    let (bilhete, visto) = ponto(ACEITA, host.clone(), nat.clone(), sala);
+    let ponto_resolvido: SocketAddr = bilhete.ponto.parse().expect("ponto");
+    let _sem_ipv6 =
+        crate::encontro::costura_de_teste::anunciar_a_este_ponto(ponto_resolvido, Vec::new());
+    let morto = std::net::UdpSocket::bind("127.0.0.1:0").expect("morto");
+    let mut destino = destino_na_chave(
+        morto.local_addr().expect("endereço"),
+        "chave-da-volta-pela-ponte",
+        Some(&impressao),
+    );
+    destino.o_pino_prova_o_servidor = false;
+    let desfechos = Arc::new(Trava::new(Vec::new()));
+    let anotar = Arc::clone(&desfechos);
+    let fonte = PonteDaLigacao {
+        ponto: bilhete.ponto.clone(),
+        amigos: maria_lembrada(),
+        minha: SigningKey::from_bytes(&QUEM_LIGA),
+        meu_nome: "Alexandre".to_owned(),
+        aceite_de: Some(codigo(&QUEM_RECEBE)),
+        ao_desfecho: Some(Arc::new(move |d| anotar.lock().expect("trava").push(d))),
+    }
+    .fonte();
+    let mut enlace = entrar(destino, bilhete, fonte)
+        .await
+        .expect("a ligação pela ponte não entrou");
+    assert_eq!(visto.consultas.load(Ordering::SeqCst), 1);
+
+    // O repasse da Maria cai no meio da ligação.
+    assert!(maria.encerrar().is_some(), "o repasse estava de pé");
+    ate_reconectar(&mut enlace).await;
+
+    let pela_maria = DesfechoDaPonte::Pela {
+        ponte: "Maria".to_owned(),
+    };
+    assert_eq!(
+        desfechos.lock().expect("trava").clone(),
+        vec![pela_maria.clone(), pela_maria]
+    );
+    assert_eq!(
+        visto.consultas.load(Ordering::SeqCst),
+        1,
+        "a volta perguntou de novo a quem recebe, dentro da mesma ligação"
+    );
+    assert_eq!(sessoes.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        enlace.relay_do_caminho(),
+        Some(OrigemDoRelay::Repasse {
+            nome: "Maria".to_owned()
+        })
+    );
+    assert_eq!(enlace.uso_dos_relays().len(), 2);
+    assert!(
+        maria.usado_no_mes().is_some_and(|bytes| bytes > 0),
+        "o repasse novo da Maria passa a conversa"
+    );
+}

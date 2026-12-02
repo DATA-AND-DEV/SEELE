@@ -645,6 +645,9 @@ pub enum DesfechoDaPonte {
 
 type AoDesfecho = Arc<dyn Fn(DesfechoDaPonte) + Send + Sync>;
 
+/// As pontes que quem recebe já aceitou nesta ligação (os códigos dos amigos).
+type AceitasNaLigacao = Arc<Mutex<Vec<Codigo>>>;
+
 /// **A ponte de um amigo como fonte de relays** de uma ligação (o último
 /// degrau, depois da Cloudflare: [`crate::enlace::FonteDeRelays::em_sequencia`]).
 #[derive(Clone)]
@@ -676,13 +679,21 @@ impl std::fmt::Debug for PonteDaLigacao {
 
 impl PonteDaLigacao {
     /// A fonte de relays desta ponte.
+    ///
+    /// **Uma fonte por ligação**, e ela lembra a quais pontes quem recebe já
+    /// disse «aceito» nesta ligação: a volta da bateria pede a credencial de
+    /// novo ao amigo (o repasse dele pode ter caído junto), mas não pergunta
+    /// de novo a quem recebe pela mesma ponte. Uma ponte nova, de outro amigo,
+    /// é outra pessoa vendo o IP de quem recebe, e é perguntada.
     #[must_use]
     pub fn fonte(self) -> crate::enlace::FonteDeRelays {
         let ponte = Arc::new(self);
+        let aceitas: AceitasNaLigacao = Arc::default();
         crate::enlace::FonteDeRelays::com_destino(move |destino| {
             let ponte = Arc::clone(&ponte);
+            let aceitas = Arc::clone(&aceitas);
             async move {
-                let (relays, desfecho) = ponte.procurar_e_pedir(&destino).await;
+                let (relays, desfecho) = ponte.procurar_e_pedir(&destino, &aceitas).await;
                 tracing::info!(?desfecho, "repasse de amigo: a procura terminou");
                 if let Some(ao_desfecho) = &ponte.ao_desfecho {
                     ao_desfecho(desfecho);
@@ -695,6 +706,7 @@ impl PonteDaLigacao {
     async fn procurar_e_pedir(
         &self,
         destino: &crate::enlace::DestinoDoRelay,
+        aceitas: &AceitasNaLigacao,
     ) -> (Vec<seele_enlace::Relay>, DesfechoDaPonte) {
         if self.amigos.is_empty() {
             return (Vec::new(), DesfechoDaPonte::SemAmigosLembrados);
@@ -728,13 +740,26 @@ impl PonteDaLigacao {
             return (Vec::new(), DesfechoDaPonte::NenhumaServeAgora);
         };
         let nome_da_ponte = oferta.amigo.nome.clone();
-        if let Some((codigo, chave)) = chave_de_quem_recebe {
+        let ja_aceita = aceitas
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&oferta.amigo.codigo);
+        if ja_aceita {
+            tracing::info!(
+                "repasse de amigo: quem recebe já aceitou esta ponte nesta ligação; sem perguntar \
+                 de novo"
+            );
+        }
+        if let Some((codigo, chave)) = chave_de_quem_recebe.filter(|_| !ja_aceita) {
             let pedido = seele_proto::encontro::aceite::PedidoDeAceite {
                 quem_liga: nome_que_serve(&self.meu_nome),
                 quem_repassa: nome_que_serve(&nome_da_ponte),
             };
             match consultar_o_aceite(&self.ponto, codigo, &chave, &pedido, PRAZO_DO_ACEITE).await {
-                Ok(()) => {}
+                Ok(()) => aceitas
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(oferta.amigo.codigo),
                 Err(FalhaDoAceite::Recusado) => {
                     return (
                         Vec::new(),
