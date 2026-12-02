@@ -712,6 +712,7 @@
 :where(:root[data-casca="celular"]) .chamada-enlace,
 :where(:root[data-casca="celular"]) .chamada-campo { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .chamada-campo .rotulo { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .chamada-nuvem-do-servidor { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .chamada-palco-cabeca .chamada-titulo { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .chamada-palco[data-transmitindo="nao"] .chamada-palco-quem { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .chamada-palco-escolha button { font-size: calc(13px * var(--cel-escala)); }
