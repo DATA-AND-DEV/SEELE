@@ -4883,26 +4883,45 @@ async fn run_session(
                         // entrada RTP até quem hospeda não abre. Vale sem
                         // `MidiaLigada`: a página não tem mídia com quem
                         // hospeda e transmite pela nuvem do mesmo jeito.
-                        if let Some(nuvem) = &server.nuvem {
-                            if nuvem.na_nuvem(session.id).await {
-                                nuvem.abertura(session.id, abertura);
-                                continue;
-                            }
-                        }
-                        // Só quem ligou a mídia (`MidiaLigada`) chega aqui com
-                        // ela. De um par que não ligou, a transmissão não tem
-                        // por onde subir: fica no registro.
-                        let Some(midia) = midia_rtp.as_ref() else {
-                            tracing::warn!(
-                                person = %session.person,
-                                "um par sem a mídia ligada abriu uma transmissão por RTP; ignorada"
-                            );
-                            continue;
+                        //
+                        // E para quem assiste pelo caminho de hoje (os membros
+                        // antigos) a transmissão abre na sala como qualquer
+                        // outra, com a entrada que a ponte de quem hospeda
+                        // alimenta com o que decifra da nuvem. Sem ninguém
+                        // antigo assistindo, nada chega a ela.
+                        let na_nuvem = match &server.nuvem {
+                            Some(nuvem) if nuvem.na_nuvem(session.id).await => Some(nuvem),
+                            _ => None,
                         };
                         // Uma geração nova troca a entrada: a anterior vê o
                         // fim e diz à sala que fechou, e só então a nova abre —
                         // a mesma ordem de dois canais `u` seguidos.
-                        let entrada = midia.abrir_entrada();
+                        let entrada = if let Some(nuvem) = na_nuvem {
+                            nuvem.abertura(session.id, abertura);
+                            let Ok((cabecalho, _)) =
+                                seele_proto::screen::ScreenHeader::decode(&abertura)
+                            else {
+                                continue;
+                            };
+                            crate::midia::EntradaPorMidia::da_nuvem(
+                                nuvem.tela_da_ponte(session.person),
+                                server.events.clone(),
+                                cabecalho.screen,
+                                session.person,
+                            )
+                        } else {
+                            // Só quem ligou a mídia (`MidiaLigada`) chega aqui
+                            // com ela. De um par que não ligou, a transmissão
+                            // não tem por onde subir: fica no registro.
+                            let Some(midia) = midia_rtp.as_ref() else {
+                                tracing::warn!(
+                                    person = %session.person,
+                                    "um par sem a mídia ligada abriu uma transmissão por RTP; ignorada"
+                                );
+                                continue;
+                            };
+                            midia.abrir_entrada()
+                        };
                         let anterior = tela_por_midia.take();
                         let contexto = Arc::clone(server);
                         let salas = Arc::clone(voice_rooms);

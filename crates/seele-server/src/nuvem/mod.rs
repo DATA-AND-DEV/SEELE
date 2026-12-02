@@ -4,6 +4,8 @@
 //!
 //! - [`chave`]: o chaveiro do grupo (a época, a troca, os remetentes);
 //! - [`conducao`]: a regra inteira, pura: eventos entram, efeitos saem;
+//! - `ponte`: quem hospeda como membro da nuvem, que assina para os membros
+//!   antigos e entrega pelo caminho de hoje;
 //! - [`Nuvem`]: o ator, uma tarefa por servidor (como a sala de voz, sem
 //!   `Mutex`), que executa os efeitos com o `ClienteDoSfu`, lê o arquivo da
 //!   nuvem e conta o uso nele.
@@ -20,6 +22,7 @@
 
 pub mod chave;
 pub mod conducao;
+mod ponte;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -106,6 +109,7 @@ enum Comando {
         sessao: SessionId,
         resposta: oneshot::Sender<bool>,
     },
+    Salas(Arc<crate::voice_room::VoiceRooms>),
 }
 
 /// O ator da nuvem de um servidor. Barato de clonar; tudo o que ele faz é
@@ -113,6 +117,7 @@ enum Comando {
 #[derive(Clone)]
 pub struct Nuvem {
     comandos: mpsc::UnboundedSender<Comando>,
+    telas: ponte::TelasDaPonte,
 }
 
 impl std::fmt::Debug for Nuvem {
@@ -127,8 +132,27 @@ impl Nuvem {
     #[must_use]
     pub fn iniciar(config: ConfigDaNuvem, eventos: broadcast::Receiver<Event>) -> Self {
         let (comandos, entrada) = mpsc::unbounded_channel();
-        tokio::spawn(rodar(config, eventos, entrada));
-        Self { comandos }
+        let telas = ponte::TelasDaPonte::default();
+        tokio::spawn(rodar(config, eventos, entrada, Arc::clone(&telas)));
+        Self { comandos, telas }
+    }
+
+    /// As salas de voz do servidor, por onde a ponte entrega a voz aos
+    /// membros antigos. Sem elas, a ponte não sobe.
+    pub fn salas(&self, salas: Arc<crate::voice_room::VoiceRooms>) {
+        let _ = self.comandos.send(Comando::Salas(salas));
+    }
+
+    /// A entrada da transmissão de `pessoa`, que transmite pela nuvem: o que
+    /// a ponte decifra da tela dela, para quem assiste pelo caminho de hoje.
+    /// Uma geração nova troca a entrada, e a anterior vê o fim.
+    #[must_use]
+    pub fn tela_da_ponte(&self, pessoa: PersonId) -> mpsc::Receiver<crate::midia::QuadroQueSobe> {
+        let (entrada, quadros) = mpsc::channel(crate::midia::FILA_DE_ENTRADA);
+        if let Ok(mut telas) = self.telas.lock() {
+            telas.insert(pessoa, entrada);
+        }
+        quadros
     }
 
     fn evento(&self, evento: Evento) {
@@ -240,6 +264,7 @@ async fn rodar(
     config: ConfigDaNuvem,
     mut eventos: broadcast::Receiver<Event>,
     mut entrada: mpsc::UnboundedReceiver<Comando>,
+    telas: ponte::TelasDaPonte,
 ) {
     let Ok(chaveiro) = Chaveiro::novo(Instant::now()) else {
         tracing::error!(
@@ -252,6 +277,10 @@ async fn rodar(
         saidas: HashMap::new(),
         cliente: None,
         respostas: mpsc::unbounded_channel(),
+        salas: None,
+        ponte: None,
+        ouvintes: tokio::sync::watch::Sender::new(ponte::Ouvintes::new()),
+        telas,
     };
     let mut tique = tokio::time::interval(INTERVALO_DO_TIQUE);
     tique.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -308,6 +337,11 @@ struct Ator {
         mpsc::UnboundedSender<Evento>,
         mpsc::UnboundedReceiver<Evento>,
     ),
+    salas: Option<Arc<crate::voice_room::VoiceRooms>>,
+    /// A fila da ponte, quando ela está de pé.
+    ponte: Option<mpsc::Sender<ServerMessage>>,
+    ouvintes: tokio::sync::watch::Sender<ponte::Ouvintes>,
+    telas: ponte::TelasDaPonte,
 }
 
 impl Ator {
@@ -332,11 +366,73 @@ impl Ator {
             Comando::NaNuvem { sessao, resposta } => {
                 let _ = resposta.send(self.conducao.na_nuvem(sessao));
             }
+            Comando::Salas(salas) => {
+                self.salas = Some(salas);
+                self.ajustar_a_ponte();
+            }
         }
     }
 
     fn tratar(&mut self, evento: Evento) {
-        for efeito in self.conducao.tratar(evento, Instant::now()) {
+        // A ponte que caiu avisa e acaba: o ator a esquece, e ela sobe de
+        // novo abaixo se ainda for preciso.
+        if matches!(evento, Evento::Ponte { sim: false }) {
+            self.saidas.remove(&conducao::PONTE);
+            self.ponte = None;
+        }
+        let efeitos = self.conducao.tratar(evento, Instant::now());
+        self.executar(efeitos);
+        self.ajustar_a_ponte();
+    }
+
+    /// Sobe a ponte quando um membro antigo precisa dela e a derruba quando
+    /// ninguém precisa; diz a ela quem ouve quem. Com a nuvem desligada, as
+    /// entradas das transmissões fecham (quem transmitia volta ao caminho de
+    /// hoje e abre outra).
+    fn ajustar_a_ponte(&mut self) {
+        if !self.conducao.ligada() {
+            if let Ok(mut telas) = self.telas.lock() {
+                telas.clear();
+            }
+        }
+        let precisa = self.conducao.precisa_da_ponte();
+        if precisa && self.ponte.is_none() {
+            let Some(salas) = self.salas.as_ref() else {
+                return;
+            };
+            let saida = ponte::subir(ponte::Partes {
+                eventos: self.respostas.0.clone(),
+                salas: Arc::clone(salas),
+                ouvintes: self.ouvintes.subscribe(),
+                telas: Arc::clone(&self.telas),
+            });
+            self.saidas.insert(conducao::PONTE, saida.clone());
+            self.ponte = Some(saida);
+            let efeitos = self
+                .conducao
+                .tratar(Evento::Ponte { sim: true }, Instant::now());
+            self.executar(efeitos);
+        } else if !precisa && self.ponte.is_some() {
+            let efeitos = self
+                .conducao
+                .tratar(Evento::Ponte { sim: false }, Instant::now());
+            self.executar(efeitos);
+            self.saidas.remove(&conducao::PONTE);
+            self.ponte = None;
+        }
+        let ouvintes = self.conducao.ouvintes_da_ponte();
+        self.ouvintes.send_if_modified(|atuais| {
+            if *atuais == ouvintes {
+                false
+            } else {
+                *atuais = ouvintes;
+                true
+            }
+        });
+    }
+
+    fn executar(&mut self, efeitos: Vec<Efeito>) {
+        for efeito in efeitos {
             match efeito {
                 Efeito::Mandar { sessao, mensagem } => {
                     let Some(saida) = self.saidas.get(&sessao) else {

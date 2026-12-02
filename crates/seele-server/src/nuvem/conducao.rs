@@ -67,6 +67,13 @@ pub const ESPERA_DEPOIS_DA_FALHA: Duration = Duration::from_secs(10 * 60);
 /// De quanto em quanto tempo a API é testada com a nuvem ligada.
 pub const INTERVALO_DO_TESTE: Duration = Duration::from_secs(30);
 
+/// **A ponte**: a sessão de quem hospeda na nuvem, que assina para os membros
+/// antigos (o 14 e a página sem transformação, que nunca dizem
+/// `NuvemPossivel`) o que eles precisam — a voz de quem fala na sala deles e
+/// a tela que eles assistem —, decifra e entrega pelo caminho de hoje
+/// (`super::ponte`). Para a condução é um membro como os outros, sem pessoa.
+pub const PONTE: SessionId = SessionId(u64::MAX);
+
 /// A taxa nominal de cada tipo de faixa, em bytes por segundo, para a
 /// estimativa do uso: o que a Cloudflare entrega a quem assina. Os números do
 /// desenho: a tela de jogo a 6 Mbit/s, a voz a ~32 kbit/s (com folga para os
@@ -196,6 +203,12 @@ pub enum Evento {
     /// hora em hora, a sonda de novo das faixas ainda sem pacotes, o teste da
     /// API.
     Tique,
+    /// A ponte entra (`sim`) ou sai. Sair não troca a época: quem hospeda é
+    /// quem faz a chave.
+    Ponte {
+        /// Entra ou sai.
+        sim: bool,
+    },
 }
 
 /// Uma chamada à API do SFU.
@@ -442,6 +455,60 @@ impl Conducao {
         self
     }
 
+    /// Os membros antigos: os que não disseram `NuvemPossivel` (14, ou a
+    /// página sem transformação).
+    fn antigos(&self) -> impl Iterator<Item = (&SessionId, &Membro)> {
+        self.membros
+            .iter()
+            .filter(|(&s, m)| s != PONTE && !m.possivel && m.pessoa.is_some())
+    }
+
+    /// Se a ponte é necessária agora: a nuvem ligada, alguém publicando nela,
+    /// e um membro antigo numa sala de voz ou assistindo uma tela.
+    #[must_use]
+    pub fn precisa_da_ponte(&self) -> bool {
+        self.ligada
+            && self
+                .membros
+                .iter()
+                .any(|(&s, m)| s != PONTE && m.ativo() && !m.publicadas.is_empty())
+            && self
+                .antigos()
+                .any(|(_, m)| m.sala.is_some() || !m.assiste.is_empty())
+    }
+
+    /// Se a ponte está na condução.
+    #[must_use]
+    pub fn tem_ponte(&self) -> bool {
+        self.membros.contains_key(&PONTE)
+    }
+
+    /// Para cada pessoa numa sala de voz, a sala e os membros antigos dela
+    /// (sem a própria pessoa): a quem a ponte entrega a voz que decifra. Só
+    /// quem tem algum antigo para ouvir entra.
+    #[must_use]
+    pub fn ouvintes_da_ponte(&self) -> BTreeMap<PersonId, (VoiceRoomId, Vec<PersonId>)> {
+        let mut ouvintes = BTreeMap::new();
+        for (&sessao, membro) in &self.membros {
+            let (Some(pessoa), Some(sala)) = (membro.pessoa, membro.sala) else {
+                continue;
+            };
+            if sessao == PONTE {
+                continue;
+            }
+            let antigos: Vec<PersonId> = self
+                .antigos()
+                .filter(|(_, m)| m.sala == Some(sala))
+                .filter_map(|(_, m)| m.pessoa)
+                .filter(|&p| p != pessoa)
+                .collect();
+            if !antigos.is_empty() {
+                ouvintes.insert(pessoa, (sala, antigos));
+            }
+        }
+        ouvintes
+    }
+
     /// Se a nuvem está ligada.
     #[must_use]
     pub fn ligada(&self) -> bool {
@@ -515,6 +582,12 @@ impl Conducao {
                 membro.fala = fala;
             }
             Evento::Saiu { sessao } => self.saiu(sessao, agora, &mut efeitos),
+            Evento::Ponte { sim: true } => {
+                let membro = self.membros.entry(PONTE).or_default();
+                membro.versao = seele_proto::PROTOCOL_VERSION;
+                self.possivel(PONTE, &mut efeitos);
+            }
+            Evento::Ponte { sim: false } => self.saiu(PONTE, agora, &mut efeitos),
             Evento::Possivel { sessao } => self.possivel(sessao, &mut efeitos),
             Evento::Abrir { sessao, oferta } => {
                 if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
@@ -626,7 +699,7 @@ impl Conducao {
                 .collect();
             self.limpar(sfu, mids, efeitos);
         }
-        if membro.tem_chave {
+        if membro.tem_chave && sessao != PONTE {
             // Quem saiu levou a chave: a próxima época não é dele.
             self.trocar_chave(agora, efeitos);
         }
@@ -988,9 +1061,17 @@ impl Conducao {
         let Some(eu) = self.membros.get(&sessao).filter(|m| m.ativo()) else {
             return Vec::new();
         };
-        let donos: BTreeSet<PersonId> = eu
-            .assiste
+        // As salas cuja voz esta sessão ouve e os donos das telas que ela
+        // assiste. A ponte ouve e assiste por todos os membros antigos.
+        let por_quem: Vec<&Membro> = if sessao == PONTE {
+            self.antigos().map(|(_, m)| m).collect()
+        } else {
+            vec![eu]
+        };
+        let salas: BTreeSet<VoiceRoomId> = por_quem.iter().filter_map(|m| m.sala).collect();
+        let donos: BTreeSet<PersonId> = por_quem
             .iter()
+            .flat_map(|m| m.assiste.iter())
             .filter_map(|screen| self.telas.get(screen).copied())
             .collect();
         let mut desejadas = Vec::new();
@@ -1003,7 +1084,9 @@ impl Conducao {
             };
             for faixa in &membro.publicadas {
                 let quer = match faixa.tipo {
-                    TipoDeFaixa::Voz => membro.fala && eu.sala.is_some() && eu.sala == membro.sala,
+                    TipoDeFaixa::Voz => {
+                        membro.fala && membro.sala.is_some_and(|s| salas.contains(&s))
+                    }
                     TipoDeFaixa::Tela | TipoDeFaixa::Camera | TipoDeFaixa::SomDaTela => {
                         donos.contains(&pessoa)
                     }

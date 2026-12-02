@@ -156,6 +156,12 @@ struct Membro {
 impl Membro {
     /// Entra falando 15, diz `NuvemPossivel` (se `pode`) e espera a sessão.
     async fn entrar(casa: &Casa, semente: u8, pode: bool) -> Result<Self> {
+        Self::entrar_falando(casa, semente, pode, VERSAO).await
+    }
+
+    /// Entra falando `versao` (14: um membro antigo, que nunca ouve falar da
+    /// nuvem).
+    async fn entrar_falando(casa: &Casa, semente: u8, pode: bool, versao: u8) -> Result<Self> {
         let comum::Ligado {
             ponta,
             conexao,
@@ -165,11 +171,11 @@ impl Membro {
         let chave = SigningKey::from_bytes(&[semente; 32]);
         frame::write_em(
             &mut envio,
-            VERSAO,
+            versao,
             &ClientMessage::Hello {
                 faixa: Faixa {
                     minima: seele_proto::version::VERSAO_MINIMA,
-                    maxima: VERSAO,
+                    maxima: versao,
                 },
                 client: "par-da-nuvem".into(),
                 nickname: format!("pessoa{semente:03}"),
@@ -186,7 +192,7 @@ impl Membro {
         };
         frame::write_em(
             &mut envio,
-            VERSAO,
+            versao,
             &ClientMessage::Response {
                 proof: chave
                     .sign(&comum::prova_amarrada(&conexao, &nonce))
@@ -224,6 +230,7 @@ impl Membro {
             }
         });
         tokio::spawn(conduzir(
+            versao,
             nuvem,
             envio,
             mensagens,
@@ -357,6 +364,7 @@ impl Membro {
 
 /// A tarefa de um membro: o `ctl`, os pedidos do teste e a conexão da nuvem.
 async fn conduzir(
+    versao: u8,
     mut nuvem: ConexaoDaNuvem,
     mut envio: seele_enlace::Envio,
     mut mensagens: mpsc::UnboundedReceiver<ServerMessage>,
@@ -380,7 +388,7 @@ async fn conduzir(
                     ServerMessage::NuvemLigada => {
                         estado.lock().unwrap().ligada = true;
                         let oferta = remetente.abrir().await.unwrap();
-                        let _ = frame::write_em(&mut envio, VERSAO, &ClientMessage::NuvemAbrir { oferta }).await;
+                        let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemAbrir { oferta }).await;
                     }
                     ServerMessage::NuvemAberta { resposta } => {
                         remetente.aceitar_resposta(&resposta).await.unwrap();
@@ -403,7 +411,7 @@ async fn conduzir(
                                         e.assinadas.insert(faixa.mid.clone(), faixa);
                                     }
                                 }
-                                let _ = frame::write_em(&mut envio, VERSAO, &ClientMessage::NuvemResposta { resposta }).await;
+                                let _ = frame::write_em(&mut envio, versao, &ClientMessage::NuvemResposta { resposta }).await;
                             }
                             Err(_) => estado.lock().unwrap().colisoes += 1,
                         }
@@ -436,7 +444,7 @@ async fn conduzir(
                 let Some(pedido) = pedido else { return };
                 match pedido {
                     Pedido::Mensagem(mensagem) => {
-                        let _ = frame::write_em(&mut envio, VERSAO, &mensagem).await;
+                        let _ = frame::write_em(&mut envio, versao, &mensagem).await;
                     }
                     Pedido::Publicar(faixas) => {
                         let trilhas: Vec<Trilha> = faixas.iter().map(|(t, _)| *t).collect();
@@ -453,7 +461,7 @@ async fn conduzir(
                             .collect();
                         let _ = frame::write_em(
                             &mut envio,
-                            VERSAO,
+                            versao,
                             &ClientMessage::NuvemPublicar { oferta: oferta.sdp, faixas },
                         )
                         .await;
@@ -828,5 +836,120 @@ async fn quem_nao_pode_nunca_recebe_a_chave() -> Result<()> {
     let estado = nao.estado();
     assert!(estado.chaves.is_empty());
     assert!(!estado.ligada);
+    Ok(())
+}
+
+/// Um quadro de voz pelo caminho de hoje, com o `ssrc` de quem fala.
+fn datagrama_de_voz(ssrc: Ssrc, seq: u16, carga: &[u8]) -> Vec<u8> {
+    let cabecalho = seele_proto::media::MediaHeader {
+        ssrc: ssrc.get(),
+        seq,
+        timestamp: u32::from(seq) * 960,
+    };
+    let mut fora = vec![0_u8; seele_proto::MAX_DATAGRAM_LEN];
+    let tamanho = cabecalho.encode_datagram(carga, &mut fora).unwrap();
+    fora.truncate(tamanho);
+    fora
+}
+
+/// Espera, nos datagramas de `quem`, uma voz de `ssrc` com `marca` na carga.
+async fn ouvir_pelo_caminho_de_hoje(quem: &Membro, ssrc: Ssrc, marca: &[u8]) {
+    let ouvir = async {
+        loop {
+            let bytes = quem.conexao.read_datagram().await.unwrap();
+            if let Ok((cabecalho, carga)) = seele_proto::media::MediaHeader::decode(&bytes) {
+                if cabecalho.ssrc == ssrc.get() && contem(carga, marca) {
+                    return;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(PRAZO, ouvir)
+        .await
+        .expect("a voz não chegou pelo caminho de hoje");
+}
+
+/// **Um membro 14 ouve e vê junto** (plano N5): quem hospeda assina na nuvem
+/// a voz e a tela de quem está nela, decifra, e entrega ao membro antigo pelo
+/// caminho de hoje; a voz dele chega aos da nuvem pelo caminho de hoje.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn um_membro_14_ouve_e_ve_quem_esta_na_nuvem() -> Result<()> {
+    use seele_proto::screen::{LeitorDeTela, LidoDaTela, TipoDeQuadro};
+
+    let sfu = SfuDeTeste::subir().await;
+    let casa = casa(&sfu, arquivo_do(&sfu)).await?;
+    let a = Membro::entrar(&casa, 1, true).await?;
+    let b = Membro::entrar(&casa, 2, true).await?;
+    let antigo = Membro::entrar_falando(&casa, 3, false, 14).await?;
+    a.na_nuvem().await;
+    b.na_nuvem().await;
+    let voz = a.publicar(&[(Trilha::Som, TipoDeFaixa::Voz)]).await;
+    let _voz = a.transmitir(&voz[0], TipoDeFaixa::Voz);
+    for membro in [&a, &b, &antigo] {
+        membro.entrar_na_sala();
+    }
+
+    // O antigo ouve A, que só fala pela nuvem.
+    ouvir_pelo_caminho_de_hoje(&antigo, a.ssrc, format!("voz-{}", a.pessoa).as_bytes()).await;
+    assert!(
+        antigo.estado().chaves.is_empty(),
+        "o antigo nunca vê a chave"
+    );
+
+    // A ouve o antigo pelo caminho de hoje.
+    let falar = {
+        let conexao = antigo.conexao.clone();
+        let ssrc = antigo.ssrc;
+        tokio::spawn(async move {
+            for seq in 0_u16.. {
+                let _ = conexao.send_datagram(datagrama_de_voz(ssrc, seq, b"voz-do-antigo"));
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+    };
+    ouvir_pelo_caminho_de_hoje(&a, antigo.ssrc, b"voz-do-antigo").await;
+    falar.abort();
+
+    // O antigo vê a tela de A, que só transmite pela nuvem.
+    a.mandar(ClientMessage::StartScreenShare);
+    antigo
+        .ate("ver a tela de A anunciada", |e| {
+            e.telas.contains_key(&a.pessoa)
+        })
+        .await;
+    let screen = antigo.estado().telas[&a.pessoa];
+    let tela = a.publicar(&[(Trilha::Video, TipoDeFaixa::Tela)]).await;
+    a.mandar(ClientMessage::TelaPorMidia {
+        abertura: abertura(screen),
+    });
+    let _video = a.transmitir(&tela[0], TipoDeFaixa::Tela);
+    antigo.mandar(ClientMessage::WatchScreen { screen });
+
+    let mut fluxo = tokio::time::timeout(PRAZO, antigo.conexao.accept_uni()).await??;
+    let mut marca = [0_u8; 1];
+    tokio::time::timeout(PRAZO, fluxo.read_exact(&mut marca)).await??;
+    assert_eq!(marca[0], seele_proto::stream::StreamType::Screen.byte());
+    let mut leitor = LeitorDeTela::novo();
+    let mut cabecalho = None;
+    let mut quadros = Vec::new();
+    let mut buffer = vec![0_u8; 8 * 1024];
+    while quadros.len() < 3 {
+        let lidos = tokio::time::timeout(PRAZO, fluxo.read(&mut buffer))
+            .await??
+            .expect("o canal acabou antes dos quadros");
+        leitor.empurrar(&buffer[..lidos]).unwrap();
+        while let Some(lido) = leitor.proximo() {
+            match lido {
+                LidoDaTela::Abertura(c) => cabecalho = Some(c),
+                LidoDaTela::Quadro { tipo, bytes } => quadros.push((tipo, bytes)),
+            }
+        }
+    }
+    assert_eq!(cabecalho.expect("a abertura").screen, screen);
+    assert_eq!(quadros[0].0, TipoDeQuadro::Chave);
+    assert!(contem(
+        &quadros[0].1,
+        format!("video-{}", a.pessoa).as_bytes()
+    ));
     Ok(())
 }

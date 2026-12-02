@@ -914,3 +914,68 @@ fn a_voz_sozinha_nao_leva_abertura_e_a_tela_que_acaba_esquece_a_dela() {
         "a abertura da tela que acabou não vale para a nova"
     );
 }
+
+#[test]
+fn a_ponte_assina_para_os_antigos_e_sai_sem_trocar_a_epoca() {
+    let mut banca = Banca::nova();
+    banca.falante(1, 10);
+    assert!(!banca.conducao.precisa_da_ponte(), "ninguém antigo");
+    banca.entrar(2, 20, 14);
+    assert!(
+        !banca.conducao.precisa_da_ponte(),
+        "o antigo fora das salas"
+    );
+    banca.sala(2, Some(SALA));
+    assert!(banca.conducao.precisa_da_ponte());
+    assert_eq!(
+        banca.conducao.ouvintes_da_ponte().get(&PersonId(10)),
+        Some(&(SALA, vec![PersonId(20)]))
+    );
+
+    banca.tratar(Evento::Ponte { sim: true });
+    banca.tratar(Evento::Abrir {
+        sessao: PONTE,
+        oferta: "oferta da ponte".to_owned(),
+    });
+    assert!(banca.caixa(PONTE.0).iter().any(|m| epoca_de(m).is_some()));
+    let da_ponte = banca.assinadas(PONTE.0);
+    assert_eq!(da_ponte.len(), 1, "{da_ponte:?}");
+    assert_eq!(da_ponte[0].pessoa, PersonId(10));
+    assert_eq!(da_ponte[0].tipo, TipoDeFaixa::Voz);
+    // A ponte não é ninguém: nenhum membro assina nada dela.
+    assert!(banca.assinadas(1).is_empty());
+
+    banca.esvaziar();
+    banca.tratar(Evento::Ponte { sim: false });
+    assert_eq!(banca.conducao.epoca(), 0, "a ponte sai sem trocar a época");
+    assert!(banca.caixa(1).iter().all(|m| epoca_de(m).is_none()));
+    banca.sala(2, None);
+    assert!(!banca.conducao.precisa_da_ponte());
+}
+
+#[test]
+fn a_ponte_assina_a_tela_que_o_antigo_assiste() {
+    let mut banca = Banca::nova();
+    banca.membro(1, 10);
+    banca.publicar(1, &[("0", TipoDeFaixa::Tela)]);
+    banca.entrar(2, 20, 14);
+    banca.tratar(Evento::TelaComecou {
+        screen: ScreenId(5),
+        dono: PersonId(10),
+    });
+    banca.tratar(Evento::Assistir {
+        sessao: SessionId(2),
+        screen: ScreenId(5),
+        dono: PersonId(10),
+        sim: true,
+    });
+    assert!(banca.conducao.precisa_da_ponte());
+    banca.tratar(Evento::Ponte { sim: true });
+    banca.tratar(Evento::Abrir {
+        sessao: PONTE,
+        oferta: "oferta da ponte".to_owned(),
+    });
+    let da_ponte = banca.assinadas(PONTE.0);
+    assert_eq!(da_ponte.len(), 1, "{da_ponte:?}");
+    assert_eq!(da_ponte[0].tipo, TipoDeFaixa::Tela);
+}
