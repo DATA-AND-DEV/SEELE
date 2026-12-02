@@ -270,6 +270,36 @@ impl Recepcao {
         }))
     }
 
+    /// **Um quadro de voz que chegou pela nuvem** (N7), já decifrado: o de
+    /// `ssrc` (a que a sala dá à pessoa da faixa assinada), com a sequência e
+    /// o carimbo do RTP. Entra na mesma tabela do [`Self::chegou`], então a
+    /// alça, o volume e quem está falando são os de hoje. `None` para a
+    /// própria voz e para a voz calada (`seele_proto::nuvem::e_voz_calada`),
+    /// que não acende ninguém nem abre fonte.
+    pub fn chegou_da_nuvem<'a>(
+        &mut self,
+        ssrc: u32,
+        seq: u16,
+        carimbo: u32,
+        opus: &'a [u8],
+        agora_ms: f64,
+    ) -> Option<Chegado<'a>> {
+        if seele_proto::nuvem::e_voz_calada(opus) {
+            return None;
+        }
+        let ultima = &mut self.ultima_alca;
+        let alca = self.tabela.chegou(ssrc, agora_ms, || {
+            *ultima = ultima.wrapping_add(1);
+            Some(*ultima)
+        });
+        alca.map(|alca| Chegado {
+            alca: *alca,
+            seq,
+            carimbo,
+            opus,
+        })
+    }
+
     /// Esquece quem calou, e devolve as alças esquecidas: a página fecha o
     /// decodificador de cada uma.
     pub fn esquecer_caladas(&mut self, agora_ms: f64) -> Vec<u32> {
@@ -815,6 +845,42 @@ mod testes {
         assert_eq!(recepcao.esquecer_caladas(31_005.0), [1]);
         assert_eq!(recepcao.alca_de(BIA), Some(3));
         assert_eq!(recepcao.alca_de(ANA), None);
+    }
+
+    /// **A voz que chega pela nuvem entra na mesma tabela** (N7): pela SSRC
+    /// que a sala dá à pessoa da faixa, com a sequência e o carimbo do RTP. A
+    /// mesma pessoa pelos dois caminhos é a mesma alça (o volume dela vale
+    /// nos dois), a própria voz não entra, e a voz calada que mantém a faixa
+    /// viva não acende ninguém.
+    #[test]
+    fn a_voz_da_nuvem_entra_pela_ssrc_da_pessoa() {
+        let mut recepcao = Recepcao::nova(5);
+        let pelo_anfitriao = recepcao
+            .chegou(&de(7, 300), 0.0)
+            .expect("lido")
+            .expect("de alguém")
+            .alca;
+        let chegado = recepcao
+            .chegou_da_nuvem(7, 41, 96_000, &[0x78, 1, 2, 3], 20.0)
+            .expect("de alguém");
+        assert_eq!(
+            chegado,
+            Chegado {
+                alca: pelo_anfitriao,
+                seq: 41,
+                carimbo: 96_000,
+                opus: &[0x78, 1, 2, 3],
+            }
+        );
+        assert_eq!(
+            recepcao.chegou_da_nuvem(5, 1, 960, &[0x78, 1, 2, 3], 30.0),
+            None
+        );
+        assert_eq!(
+            recepcao.chegou_da_nuvem(9, 1, 960, &seele_proto::nuvem::QUADRO_DA_VOZ_CALADA, 40.0),
+            None
+        );
+        assert_eq!(recepcao.alca_de(9), None, "a voz calada abriu uma fonte");
     }
 
     /// O que chega atravessa inteiro, e um datagrama torto é recusado.

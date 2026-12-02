@@ -140,6 +140,32 @@
 //! | `voz_esquecer(agora_ms)` | quantas alças | cada alça esquecida, u32 em little-endian |
 //! | `voz_ganhos()` | 0 | `[[alça, ganho], …]`: os volumes escolhidos na sessão, pela alça (Tarefa 2.6) |
 //!
+//! **A voz que chega pela nuvem** (N7), na instância da página: o quadro já
+//! decifrado, pela fonte opaca que o comando `fonte_da_voz` da sessão deu.
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `voz_chegou_da_nuvem(fonte, seq, carimbo, opus, agora_ms)` | 0 | como o `voz_chegou` |
+//! | | 2 | nada: a própria voz, ou a voz calada |
+//! | | 1 | `{"erro": …}` |
+//!
+//! **A cifra do grupo** (N7; [`crate::nuvem`]), na instância do worker da
+//! `RTCRtpScriptTransform`. O tipo da faixa é 0 voz, 1 tela, 2 câmera, 3 som
+//! da tela.
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `nuvem_chave(epoca, chave)` | 0 | nada: a chave de 32 bytes guardada (os cifradores vivos passam a ela) |
+//! | | 1 | `{"erro": …}` |
+//! | `nuvem_cifrador(remetente, tipo)` | a alça (de 1 em diante) | — |
+//! | | 0 | `{"erro": …}`: sem chave, ou o tipo desconhecido |
+//! | `nuvem_soltar(alca)` | — | — |
+//! | `nuvem_cifrar(alca, quadro)` | 0 | o quadro cifrado |
+//! | | 1 | `{"erro": …}` |
+//! | `nuvem_decifrar(tipo, remetente, quadro)` | 0 | o quadro decifrado |
+//! | | 1 | `{"erro": …}` |
+//! | `nuvem_voz_calada()` | 0 | o quadro da voz calada (`seele_proto::nuvem::QUADRO_DA_VOZ_CALADA`) |
+//!
 //! **O teste do microfone do PC** (lote C), na instância da página, à parte da
 //! voz da sala:
 //!
@@ -216,6 +242,7 @@ thread_local! {
     static RECEPCAO: RefCell<Option<Recepcao>> = const { RefCell::new(None) };
     static REPRODUCAO: RefCell<Option<Reproducao>> = const { RefCell::new(None) };
     static TESTE: RefCell<Option<TesteDoMicrofone>> = const { RefCell::new(None) };
+    static CIFRA: RefCell<Option<crate::nuvem::CifraDaPagina>> = const { RefCell::new(None) };
 }
 
 fn dizer(bytes: Vec<u8>, codigo: u32) -> u32 {
@@ -2431,6 +2458,144 @@ pub unsafe extern "C" fn voz_chegou(ptr: *const u8, len: usize, agora_ms: f64) -
             Err(falha) => erro_da_voz(&falha.to_string()),
         }
     })
+}
+
+/// **Um quadro de voz que chegou pela nuvem**, já decifrado
+/// ([`Recepcao::chegou_da_nuvem`]): `fonte` é o bloco do comando
+/// `fonte_da_voz` da sessão (a SSRC em little-endian, que o JavaScript não
+/// lê). A saída é a do [`voz_chegou`].
+///
+/// # Safety
+///
+/// `fonte_ptr`/`fonte_len` e `opus_ptr`/`opus_len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn voz_chegou_da_nuvem(
+    fonte_ptr: *const u8,
+    fonte_len: usize,
+    seq: u32,
+    carimbo: u32,
+    opus_ptr: *const u8,
+    opus_len: usize,
+    agora_ms: f64,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`, bloco a bloco.
+    let (fonte, opus) = unsafe { (entrada(fonte_ptr, fonte_len), entrada(opus_ptr, opus_len)) };
+    let Ok(fonte) = <[u8; 4]>::try_from(fonte) else {
+        return erro_da_voz("a fonte da voz não tem quatro bytes");
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a sequência do RTP tem 16 bits; o JavaScript a passa num u32"
+    )]
+    let seq = seq as u16;
+    RECEPCAO.with(|r| {
+        let mut recepcao = r.borrow_mut();
+        let Some(recepcao) = recepcao.as_mut() else {
+            return erro_da_voz("a voz não tem recepção");
+        };
+        match recepcao.chegou_da_nuvem(u32::from_le_bytes(fonte), seq, carimbo, opus, agora_ms) {
+            Some(chegado) => {
+                let mut saida = Vec::with_capacity(10 + chegado.opus.len());
+                saida.extend_from_slice(&chegado.alca.to_le_bytes());
+                saida.extend_from_slice(&chegado.seq.to_le_bytes());
+                saida.extend_from_slice(&chegado.carimbo.to_le_bytes());
+                saida.extend_from_slice(chegado.opus);
+                dizer(saida, 0)
+            }
+            None => dizer(Vec::new(), 2),
+        }
+    })
+}
+
+/// A cifra desta instância, criada no primeiro uso.
+fn com_a_cifra<T>(f: impl FnOnce(&mut crate::nuvem::CifraDaPagina) -> T) -> T {
+    CIFRA.with(|c| {
+        f(c.borrow_mut()
+            .get_or_insert_with(crate::nuvem::CifraDaPagina::nova))
+    })
+}
+
+/// A chave do grupo de uma época (`ChaveDoGrupo`): 32 bytes.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn nuvem_chave(epoca: u32, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let Ok(chave) = <[u8; 32]>::try_from(bytes) else {
+        return erro_da_voz("a chave do grupo não tem 32 bytes");
+    };
+    com_a_cifra(|cifra| cifra.chave(epoca, chave));
+    dizer(Vec::new(), 0)
+}
+
+/// Um cifrador para uma faixa publicada: a alça, ou 0 com o erro na saída.
+#[no_mangle]
+pub extern "C" fn nuvem_cifrador(remetente: u32, tipo: u32) -> u32 {
+    let Some(tipo) = crate::nuvem::tipo_de(tipo) else {
+        erro_da_voz(&crate::nuvem::ErroDaNuvem::TipoDesconhecido.to_string());
+        return 0;
+    };
+    match com_a_cifra(|cifra| cifra.cifrador(remetente, tipo)) {
+        Ok(alca) => alca,
+        Err(falha) => {
+            erro_da_voz(&falha.to_string());
+            0
+        }
+    }
+}
+
+/// Esquece o cifrador de uma faixa que saiu.
+#[no_mangle]
+pub extern "C" fn nuvem_soltar(alca: u32) {
+    com_a_cifra(|cifra| cifra.soltar(alca));
+}
+
+/// Cifra um quadro codificado da faixa da alça.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn nuvem_cifrar(alca: u32, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let quadro = unsafe { entrada(ptr, len) };
+    match com_a_cifra(|cifra| cifra.cifrar(alca, quadro)) {
+        Ok(cifrado) => dizer(cifrado, 0),
+        Err(falha) => erro_da_voz(&falha.to_string()),
+    }
+}
+
+/// Decifra um quadro de uma faixa assinada.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn nuvem_decifrar(
+    tipo: u32,
+    remetente: u32,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let quadro = unsafe { entrada(ptr, len) };
+    let Some(tipo) = crate::nuvem::tipo_de(tipo) else {
+        return erro_da_voz(&crate::nuvem::ErroDaNuvem::TipoDesconhecido.to_string());
+    };
+    match com_a_cifra(|cifra| cifra.decifrar(tipo, remetente, quadro)) {
+        Ok(claro) => dizer(claro, 0),
+        Err(falha) => erro_da_voz(&falha.to_string()),
+    }
+}
+
+/// O quadro da voz calada, que mantém a faixa da voz viva na nuvem com o
+/// portão fechado.
+#[no_mangle]
+pub extern "C" fn nuvem_voz_calada() -> u32 {
+    dizer(seele_proto::nuvem::QUADRO_DA_VOZ_CALADA.to_vec(), 0)
 }
 
 /// Esquece quem calou até `agora_ms`: quantas alças, e cada uma na saída.

@@ -1,0 +1,123 @@
+// A cifra do grupo e a voz que chega pela nuvem, DENTRO do `.wasm` do
+// `seele-web` (N7 do plano «a voz e a tela pela nuvem»).
+//
+//     node xtask/web/nuvem.mjs <seele_web.wasm>
+//
+// Duas instâncias fazem o papel de dois workers da `RTCRtpScriptTransform`
+// (quem publica e quem assina), e uma terceira o da página que toca a voz. O
+// JavaScript daqui faz o que o worker faz: move a chave, a alça e os quadros,
+// e não lê nada deles.
+import { readFileSync } from "node:fs";
+
+const [caminhoDoWasm] = process.argv.slice(2);
+const bytesDoWasm = readFileSync(caminhoDoWasm);
+async function instancia() {
+  const { instance } = await WebAssembly.instantiate(bytesDoWasm, {});
+  const e = instance.exports;
+  const memoria = () => new Uint8Array(e.memory.buffer);
+  const saida = () => memoria().slice(e.saida_ptr(), e.saida_ptr() + e.saida_len());
+  const comBytes = (bytes, f) => {
+    const p = e.alocar(bytes.length);
+    memoria().set(bytes, p);
+    try {
+      return f(p, bytes.length);
+    } finally {
+      e.liberar(p, bytes.length);
+    }
+  };
+  return { e, saida, comBytes, texto: () => new TextDecoder().decode(saida()) };
+}
+
+const falhas = [];
+const confere = (caso, condicao, detalhe = "") => condicao || falhas.push(`${caso}: ${detalhe}`);
+const igual = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const VOZ = 0;
+const TELA = 1;
+const quemPublica = await instancia();
+const quemAssina = await instancia();
+const quemSaiu = await instancia();
+
+// Sem chave, nenhum cifrador.
+confere("sem chave", quemPublica.e.nuvem_cifrador(3, VOZ) === 0, quemPublica.texto());
+confere("chave torta", quemPublica.comBytes(new Uint8Array(31), (p, n) => quemPublica.e.nuvem_chave(1, p, n)) === 1);
+
+const chave1 = new Uint8Array(32).fill(1);
+for (const quem of [quemPublica, quemAssina, quemSaiu]) {
+  confere("chave", quem.comBytes(chave1, (p, n) => quem.e.nuvem_chave(1, p, n)) === 0, quem.texto());
+}
+const voz = quemPublica.e.nuvem_cifrador(3, VOZ);
+const tela = quemPublica.e.nuvem_cifrador(4, TELA);
+confere("alças", voz > 0 && tela > 0 && voz !== tela, `${voz} ${tela}`);
+
+const cifrar = (alca, quadro) => {
+  const codigo = quemPublica.comBytes(quadro, (p, n) => quemPublica.e.nuvem_cifrar(alca, p, n));
+  if (codigo !== 0) throw new Error(`cifrar: ${quemPublica.texto()}`);
+  return quemPublica.saida();
+};
+const decifrar = (quem, tipo, remetente, quadro) => {
+  const codigo = quem.comBytes(quadro, (p, n) => quem.e.nuvem_decifrar(tipo, remetente, p, n));
+  return codigo === 0 ? quem.saida() : null;
+};
+
+// A voz vai e volta inteira; com outro remetente, não decifra.
+const opus = Uint8Array.from([0x78, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+const cifrada = cifrar(voz, opus);
+confere("a voz cifrada não é o Opus", !igual([...cifrada.subarray(0, opus.length)], [...opus]));
+const volta = decifrar(quemAssina, VOZ, 3, cifrada);
+confere("a voz volta", volta && igual([...volta], [...opus]), String(volta));
+confere("repetida", decifrar(quemAssina, VOZ, 3, cifrada) === null);
+
+// A tela: o começo do H.264 em claro (o empacotador do navegador o lê) e a
+// volta inteira.
+const h264 = Uint8Array.from([0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80, 0, 0, 0, 1, 0x65, 0x88, 0x84, ...Array.from({ length: 400 }, (_, i) => (i * 13 + 1) & 0xff)]);
+const telaCifrada = cifrar(tela, h264);
+confere("o claro do H.264", igual([...telaCifrada.subarray(0, 23)], [...h264.subarray(0, 23)]));
+const telaDeVolta = decifrar(quemAssina, TELA, 4, telaCifrada);
+confere("a tela volta", telaDeVolta && igual([...telaDeVolta], [...h264]));
+
+// A troca de época: quem publica passa à chave nova com o mesmo remetente;
+// quem assina e tem a nova decifra; quem saiu (sem a nova) não.
+const chave2 = new Uint8Array(32).fill(2);
+for (const quem of [quemPublica, quemAssina]) quem.comBytes(chave2, (p, n) => quem.e.nuvem_chave(2, p, n));
+const depois = cifrar(voz, opus);
+confere("depois da troca", decifrar(quemAssina, VOZ, 3, depois) !== null);
+confere("quem saiu não decifra", decifrar(quemSaiu, VOZ, 3, depois) === null);
+
+// O cifrador solto some.
+quemPublica.e.nuvem_soltar(voz);
+confere("solto", quemPublica.comBytes(opus, (p, n) => quemPublica.e.nuvem_cifrar(voz, p, n)) === 1);
+
+// A voz calada: um byte, e a recepção a ignora.
+quemPublica.e.nuvem_voz_calada();
+const calada = quemPublica.saida();
+confere("a voz calada", calada.length === 1, String(calada));
+
+// A voz que chega pela nuvem entra na recepção pela fonte opaca.
+const pagina = await instancia();
+pagina.e.voz_recepcao(5);
+const fonte = Uint8Array.from([7, 0, 0, 0]);
+const chegar = (corpo, seq, carimbo) => {
+  const pf = pagina.e.alocar(4);
+  const po = pagina.e.alocar(corpo.length);
+  new Uint8Array(pagina.e.memory.buffer).set(fonte, pf);
+  new Uint8Array(pagina.e.memory.buffer).set(corpo, po);
+  try {
+    return pagina.e.voz_chegou_da_nuvem(pf, 4, seq, carimbo, po, corpo.length, 0);
+  } finally {
+    pagina.e.liberar(pf, 4);
+    pagina.e.liberar(po, corpo.length);
+  }
+};
+confere("chegou da nuvem", chegar(opus, 0x1_0029, 96000) === 0, pagina.texto());
+{
+  const d = new DataView(pagina.saida().buffer);
+  confere("alça, sequência e carimbo", d.getUint32(0, true) === 1 && d.getUint16(4, true) === 0x29 && d.getUint32(6, true) === 96000);
+}
+confere("a voz calada não chega", chegar(calada, 1, 960) === 2);
+
+if (falhas.length) {
+  console.error(falhas.join("\n"));
+  process.exit(1);
+}
+console.log("a cifra do grupo e a voz da nuvem pela fronteira: ok");

@@ -7,7 +7,8 @@
 //!    pelo JavaScript (`xtask/web/ouro.mjs`); e os casos do link do navegador
 //!    da F1 passam pela fronteira (`xtask/web/links.mjs`); e a voz pela fronteira
 //!    manda os pacotes e separa as fontes das sequências fixas que o desktop
-//!    grava (`xtask/web/voz.mjs`); e a imagem que declara pixels demais é
+//!    grava (`xtask/web/voz.mjs`); e a cifra do grupo e a voz da nuvem
+//!    (`xtask/web/nuvem.mjs`); e a imagem que declara pixels demais é
 //!    recusada com as medidas, e a grande chega reduzida
 //!    (`xtask/web/imagens.mjs`); e a conta na página, no segundo `.wasm`
 //!    (`seele_web_conta.wasm`, a feature `conta`), chega às chaves do app
@@ -278,6 +279,15 @@ pub(crate) fn run() -> ExitCode {
         "a voz do desktop pela fronteira, dentro do .wasm (xtask/web/voz.mjs)",
         deu_certo(rodar(
             Command::new("node").arg("xtask/web/voz.mjs").arg(&web),
+        )),
+    ));
+
+    // A cifra do grupo e a voz que chega pela nuvem (N7): dois workers da
+    // `RTCRtpScriptTransform` e a página que toca, cada um na sua instância.
+    passos.push((
+        "a cifra do grupo e a voz da nuvem dentro do .wasm (xtask/web/nuvem.mjs)",
+        deu_certo(rodar(
+            Command::new("node").arg("xtask/web/nuvem.mjs").arg(&web),
         )),
     ));
 
