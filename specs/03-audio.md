@@ -2,8 +2,9 @@
 
 > **Estado na 1.0** (conferido contra o código em 10/11/2026). Este documento é o desenho original.
 >
-> - **Continua valendo:** os dois pipelines, as regras do thread de tempo real, os parâmetros do Opus (48 kHz, mono, 20 ms, 16 a 48 kbps, modo VOIP, DTX ligado, FEC desligado), o jitter buffer adaptativo e o push-to-talk como o modo em que uma voz nasce, antes de alguém vesti-la (`crates/seele-core/src/voice.rs`).
+> - **Continua valendo:** os dois pipelines, as regras do thread de tempo real, os parâmetros do Opus (48 kHz, mono, 20 ms, 16 a 48 kbps, modo VOIP, DTX ligado), o jitter buffer adaptativo e o push-to-talk como o modo em que uma voz nasce, antes de alguém vesti-la (`crates/seele-core/src/voice.rs`).
 > - **Mudou:**
+>   - **o FEC in-band liga na voz nativa** (ADR 0070, 01/12/2026): perda esperada de 10%, e quem recebe refaz o lugar que faltou do pacote seguinte quando ele já está na fila, sem segurar quadro a mais (`Source::tocar_um_lugar`, em `crates/seele-core/src/voice.rs`). O som de tela e a página continuam sem;
 >   - **o padrão de quem chega é o microfone sempre aberto, e não mais o push-to-talk** (decisão do dono, 13/11/2026; a primeira leitura do pedido foi a ativação por voz, e o dono, perguntado, escolheu o sempre aberto). Vale para instalação nova; quem já usava e nunca escolheu continua na tecla, e quem escolheu continua com o que escolheu (`Preferences::assentar_o_padrao_do_microfone`, em `crates/seele-core/src/preferences.rs`). Na página e no celular o padrão é a ativação por voz, como já era (`ui/ponte-web.js`): o seletor do celular não tem o sempre aberto;
 >   - **a voz sai pelo canal `voz` do WebRTC**, sem ordem e sem retransmissão, e não por RTP (`crates/seele-enlace/src/ponta.rs`, ADR 0063);
 >   - **o binding do Opus é o `shiguredo_opus`**, e não `audiopus` nem `opus` (ADR 0008, `crates/seele-audio/src/codec.rs`);
@@ -64,14 +65,14 @@ Violar isso produz estalos audíveis que são difíceis de diagnosticar depois. 
 | Tamanho do quadro | 20 ms (960 amostras) |
 | Bitrate | 16–48 kbps, adaptativo |
 | Modo | VOIP |
-| FEC in-band | **Desligado em v1** — ver ADR 0010 |
+| FEC in-band | ~~Desligado em v1~~ **Ligado na voz, perda esperada 10%** — ver ADR 0070, que emenda o 0010 |
 | DTX | Ligado (economiza banda em silêncio) |
 
 Bitrate adaptativo reage à taxa de perda: cai para 16 kbps sob perda > 5%, sobe
 de volta gradualmente. A faixa declarada acima inclui os 16 kbps; a redação
 anterior dizia 24–48 e depois mandava cair para 16, o que se contradizia.
 
-**FEC in-band está desligado em v1.** Ele só ajuda se o decoder receber o pacote
+**FEC in-band está desligado em v1.** *(Emendado pelo ADR 0070 em 01/12/2026: ligado na voz, e o receptor só usa a cópia quando o pacote seguinte já chegou, sem os +20 ms abaixo. O parágrafo fica como o registro de v1.)* Ele só ajuda se o decoder receber o pacote
 *seguinte* ao perdido, o que obriga o jitter buffer a segurar um quadro extra:
 +20 ms. `M1.7` mediu que em LAN e no perfil de aceite o buffer assenta exatamente
 no piso de 20 ms, então ligar FEC dobraria a profundidade para proteger contra

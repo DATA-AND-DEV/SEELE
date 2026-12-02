@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use seele_audio::codec::{VoiceDecoder, VoiceEncoder, DEFAULT_BITRATE_BPS};
+use seele_audio::codec::{tem_lbrr, VoiceDecoder, VoiceEncoder, DEFAULT_BITRATE_BPS};
 use seele_audio::device::{self, AudioIo};
 use seele_audio::drift::DriftTracker;
 use seele_audio::fontes::TabelaDeFontes;
@@ -1720,6 +1720,48 @@ struct Source {
     buffer: JitterBuffer<Vec<u8>>,
     drift: DriftTracker,
     decoder: VoiceDecoder,
+    /// Lugares que faltaram e saíram refeitos pelo FEC: ver
+    /// [`Source::tocar_um_lugar`] e `SourceTelemetry::recuperados_por_fec`.
+    recuperados_por_fec: u64,
+}
+
+impl Source {
+    /// O que um lugar de 20 ms desta fonte toca: um tique do buffer,
+    /// decodificado. `None` é nada a tocar (pausa, fome, silêncio).
+    ///
+    /// **Um lugar que faltou é refeito pelo FEC quando dá** (ADR 0070): se o
+    /// pacote seguinte a ele já está na fila e leva a cópia (LBRR), o quadro sai
+    /// dela, e não do PLC. Vale para o lugar que o buffer manda ocultar e
+    /// também para o que ele manda calar: numa rajada, o último lugar dela é o
+    /// que tem o pacote seguinte, e ali a cópia é áudio de verdade, e não o PLC
+    /// esticado que `specs/03-audio.md` proíbe. Sem o pacote, ou sem a cópia,
+    /// fica o de sempre: PLC uma vez, silêncio depois.
+    ///
+    /// **Não espera o pacote seguinte.** O FEC usa o que já chegou, e o buffer
+    /// não segura um quadro a mais por causa dele: na LAN limpa nada muda, que
+    /// era o custo que fez o ADR 0010 desligá-lo.
+    fn tocar_um_lugar(&mut self) -> Option<Vec<f32>> {
+        match self.buffer.tick() {
+            Decision::Play(payload) => self.decoder.decode(&payload).ok(),
+            Decision::Conceal => self
+                .refazer_pelo_fec()
+                .or_else(|| self.decoder.conceal().ok()),
+            Decision::Silence => self.refazer_pelo_fec(),
+            Decision::Comfort | Decision::Starved => None,
+        }
+    }
+
+    /// O lugar que acabou de faltar, refeito da cópia que o pacote da vez leva,
+    /// se ele já chegou e a leva. Conta em [`Self::recuperados_por_fec`].
+    fn refazer_pelo_fec(&mut self) -> Option<Vec<f32>> {
+        let seguinte = self
+            .buffer
+            .quadro_da_vez()
+            .filter(|pacote| tem_lbrr(pacote))?;
+        let refeito = self.decoder.recover(seguinte).ok()?;
+        self.recuperados_por_fec = self.recuperados_por_fec.saturating_add(1);
+        Some(refeito)
+    }
 }
 
 /// Quem reabre os aparelhos por conta do laço.
@@ -2296,6 +2338,7 @@ async fn pipeline(
                     buffer: JitterBuffer::new(JitterConfig::default()),
                     drift: DriftTracker::new(),
                     decoder,
+                    recuperados_por_fec: 0,
                 })
             }) else {
                 continue;
@@ -2543,12 +2586,8 @@ async fn pipeline(
             for _ in 0..vencidos {
                 let mut decoded: Vec<(u32, Vec<f32>)> = Vec::new();
                 for (de_quem, source) in sources.iter_mut() {
-                    let samples = match source.buffer.tick() {
-                        Decision::Play(payload) => source.decoder.decode(&payload).ok(),
-                        Decision::Conceal => source.decoder.conceal().ok(),
-                        Decision::Silence | Decision::Comfort | Decision::Starved => None,
-                    };
-                    if let Some(samples) = samples {
+                    // O FEC mora aqui: ver `Source::tocar_um_lugar`.
+                    if let Some(samples) = source.tocar_um_lugar() {
                         decoded.push((de_quem, samples));
                     }
                 }
@@ -2653,6 +2692,7 @@ async fn pipeline(
                     .iter()
                     .map(|(de_quem, source)| {
                         SourceTelemetry::assemble(de_quem, source.buffer.metrics())
+                            .com_recuperados_por_fec(source.recuperados_por_fec)
                     })
                     .collect(),
             };
@@ -4220,6 +4260,7 @@ mod jitter_de_chegada {
                     buffer: JitterBuffer::new(JitterConfig::default()),
                     drift: DriftTracker::new(),
                     decoder,
+                    recuperados_por_fec: 0,
                 })
             }) else {
                 continue;
@@ -4476,5 +4517,230 @@ mod a_ancora_do_relogio {
             80 * 48_000,
             "a segunda voz não partiu 80 s à frente da primeira"
         );
+    }
+}
+
+#[cfg(test)]
+mod fec_no_receptor {
+    //! **O lugar que faltou sai do FEC, e não do PLC** (ADR 0070), pelo mesmo
+    //! `Source::tocar_um_lugar` que o `pipeline` chama, com o libopus real.
+
+    use super::Source;
+    use seele_audio::codec::{tem_lbrr, VoiceDecoder, VoiceEncoder};
+    use seele_audio::drift::DriftTracker;
+    use seele_audio::jitter::{JitterBuffer, JitterConfig};
+    use seele_audio::{FRAME_SAMPLES, SAMPLE_RATE_HZ};
+
+    /// Fala sintética: harmônicos de uma fundamental que varia, com uma
+    /// formante e um envelope de sílaba. Um tom puro o Opus pode tratar como
+    /// música, e aí não há LBRR.
+    fn fala(quadros: usize) -> Vec<Vec<f32>> {
+        let taxa = SAMPLE_RATE_HZ as f32;
+        let mut fase = 0.0_f32;
+        (0..quadros)
+            .map(|quadro| {
+                (0..FRAME_SAMPLES)
+                    .map(|indice| {
+                        #[allow(clippy::cast_precision_loss, reason = "segundos de bancada")]
+                        let tempo = (quadro * FRAME_SAMPLES + indice) as f32 / taxa;
+                        let fundamental =
+                            140.0 + 30.0 * (tempo * 2.1 * std::f32::consts::TAU).sin();
+                        fase += fundamental / taxa;
+                        let valor: f32 = (1..=24_u8)
+                            .map(|harmonico| {
+                                let frequencia = fundamental * f32::from(harmonico);
+                                let formante =
+                                    (-((frequencia - 700.0) / 250.0).powi(2)).exp() + 0.05;
+                                formante
+                                    * (fase * f32::from(harmonico) * std::f32::consts::TAU).sin()
+                                    / f32::from(harmonico).sqrt()
+                            })
+                            .sum();
+                        valor * (0.55 + 0.45 * (tempo * 4.0 * std::f32::consts::TAU).sin()) * 0.12
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn snr_db(referencia: &[f32], teste: &[f32]) -> f64 {
+        let sinal: f64 = referencia.iter().map(|a| f64::from(*a).powi(2)).sum();
+        let ruido: f64 = referencia
+            .iter()
+            .zip(teste)
+            .map(|(a, b)| f64::from(a - b).powi(2))
+            .sum();
+        10.0 * (sinal.max(1e-12) / ruido.max(1e-12)).log10()
+    }
+
+    fn fonte() -> Source {
+        Source {
+            buffer: JitterBuffer::new(JitterConfig::default()),
+            drift: DriftTracker::new(),
+            decoder: VoiceDecoder::new().expect("decoder"),
+            recuperados_por_fec: 0,
+        }
+    }
+
+    /// Os pacotes de uma fala, e o primeiro índice, a partir de `de`, cujos
+    /// `rajada` pacotes seguintes ao buraco tenham o último seguido de um com
+    /// LBRR.
+    fn pacotes_e_buraco(de: usize, rajada: usize) -> (Vec<Vec<u8>>, usize) {
+        let mut encoder = VoiceEncoder::with_defaults().expect("voz");
+        let pacotes: Vec<Vec<u8>> = fala(80)
+            .iter()
+            .map(|quadro| encoder.encode(quadro).expect("encode"))
+            .collect();
+        let inicio = (de..pacotes.len() - rajada - 1)
+            .find(|inicio| tem_lbrr(&pacotes[inicio + rajada]))
+            .expect("um pacote com LBRR depois do buraco");
+        (pacotes, inicio)
+    }
+
+    /// Toca a fala em tempo real, um pacote chegando por tique, sem os
+    /// `perdidos`, com `adiante` pacotes chegados antes do primeiro tique (a
+    /// profundidade da fila além do quadro da vez). Devolve o que cada tique
+    /// tocou.
+    fn tocar(
+        fonte: &mut Source,
+        pacotes: &[Vec<u8>],
+        perdidos: &[usize],
+        adiante: usize,
+    ) -> Vec<Option<Vec<f32>>> {
+        let chegar = |fonte: &mut Source, indice: usize| {
+            if indice < pacotes.len() && !perdidos.contains(&indice) {
+                let seq = u16::try_from(indice).expect("seq");
+                let carimbo = u32::try_from(indice * FRAME_SAMPLES).expect("carimbo");
+                #[allow(clippy::cast_precision_loss, reason = "segundos de bancada")]
+                let chegada = indice as f64 * 20.0;
+                fonte
+                    .buffer
+                    .push(seq, carimbo, chegada, pacotes[indice].clone());
+            }
+        };
+        for indice in 0..adiante {
+            chegar(fonte, indice);
+        }
+        (adiante..pacotes.len())
+            .map(|indice| {
+                chegar(fonte, indice);
+                fonte.tocar_um_lugar()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn uma_perda_isolada_sai_do_fec_e_nao_do_plc() {
+        let (pacotes, perdido) = pacotes_e_buraco(20, 1);
+
+        // A referência: tudo chegou.
+        let mut sem_perda = fonte();
+        let certo = tocar(&mut sem_perda, &pacotes, &[], 0);
+        assert_eq!(
+            sem_perda.recuperados_por_fec, 0,
+            "nada faltou e o FEC contou"
+        );
+
+        let mut com_perda = fonte();
+        let tocado = tocar(&mut com_perda, &pacotes, &[perdido], 0);
+        assert_eq!(com_perda.recuperados_por_fec, 1);
+        assert_eq!(
+            com_perda.buffer.metrics().frames_concealed,
+            1,
+            "a perda segue contada"
+        );
+
+        // O lugar do perdido, nos dois: o tique que o tocou é o mesmo.
+        let lugar = certo
+            .iter()
+            .zip(&tocado)
+            .position(|(a, b)| a.is_some() && a != b)
+            .expect("o lugar que mudou");
+        let certo = certo[lugar].as_ref().expect("referência");
+        let refeito = tocado[lugar].as_ref().expect("refeito");
+
+        // O que o PLC teria inventado no mesmo lugar, com o mesmo passado.
+        let mut plc = VoiceDecoder::new().expect("decoder");
+        for pacote in &pacotes[..perdido] {
+            plc.decode(pacote).expect("decode");
+        }
+        let inventado = plc.conceal().expect("plc");
+
+        let pelo_fec = snr_db(certo, refeito);
+        let pelo_plc = snr_db(certo, &inventado);
+        assert!(
+            pelo_fec >= 10.0 && pelo_fec >= pelo_plc + 6.0,
+            "o lugar perdido saiu a {pelo_fec:.1} dB; o PLC daria {pelo_plc:.1} dB"
+        );
+    }
+
+    /// Numa rajada de dois achada com a fila funda, só o último lugar tem o
+    /// pacote seguinte na fila: o primeiro é PLC, e o segundo, que o buffer
+    /// manda **calar**, sai do FEC.
+    #[test]
+    fn numa_rajada_o_lugar_que_o_buffer_manda_calar_sai_do_fec() {
+        let (pacotes, inicio) = pacotes_e_buraco(20, 2);
+        let mut sem_perda = fonte();
+        let certo = tocar(&mut sem_perda, &pacotes, &[], 2);
+        let mut com_perda = fonte();
+        let tocado = tocar(&mut com_perda, &pacotes, &[inicio, inicio + 1], 2);
+
+        // Um lugar ocultado (sem o pacote seguinte: PLC) e um calado (com ele:
+        // FEC). Nenhum lugar de fome.
+        assert_eq!(com_perda.recuperados_por_fec, 1);
+        let metricas = com_perda.buffer.metrics();
+        assert_eq!(
+            (metricas.frames_concealed, metricas.frames_silenced),
+            (1, 1)
+        );
+        assert!(tocado.iter().all(Option::is_some), "um lugar saiu calado");
+        let lugar = certo
+            .iter()
+            .zip(&tocado)
+            .position(|(a, b)| a != b)
+            .expect("o primeiro lugar que mudou");
+        let refeito = snr_db(
+            certo[lugar + 1].as_ref().expect("referência"),
+            tocado[lugar + 1].as_ref().expect("refeito"),
+        );
+        assert!(refeito >= 6.0, "o último da rajada saiu a {refeito:.1} dB");
+    }
+
+    /// Com a fila rasa, a mesma rajada é achada tarde: os dois primeiros
+    /// lugares já passaram como fome, e o que sobra para tocar é o último,
+    /// que o buffer manda ocultar e sai do FEC.
+    #[test]
+    fn numa_rajada_achada_tarde_o_lugar_que_sobra_sai_do_fec() {
+        let (pacotes, inicio) = pacotes_e_buraco(20, 3);
+        let mut com_perda = fonte();
+        let _ = tocar(
+            &mut com_perda,
+            &pacotes,
+            &[inicio, inicio + 1, inicio + 2],
+            0,
+        );
+        assert_eq!(com_perda.recuperados_por_fec, 1);
+        assert_eq!(com_perda.buffer.metrics().frames_concealed, 1);
+    }
+
+    /// O `pipeline` toca por `Source::tocar_um_lugar` e entrega a contagem à
+    /// telemetria; sem isso os testes acima provariam uma função que ninguém
+    /// chama.
+    #[test]
+    fn o_pipeline_toca_pelo_fec_e_entrega_a_contagem() {
+        let fonte = include_str!("voice.rs");
+        let laco = fonte
+            .split_once("\nasync fn pipeline(")
+            .expect("o `pipeline`")
+            .1
+            .split_once("\n}\n")
+            .expect("o fim do `pipeline`")
+            .0;
+        for exigido in [
+            "source.tocar_um_lugar()",
+            ".com_recuperados_por_fec(source.recuperados_por_fec)",
+        ] {
+            assert!(laco.contains(exigido), "o `pipeline` não tem `{exigido}`");
+        }
     }
 }

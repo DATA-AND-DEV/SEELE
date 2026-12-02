@@ -1,5 +1,14 @@
 # 0010 — FEC in-band do Opus desligado em v1
 
+> **Emendado pelo [0070](0070-o-fec-da-voz-liga.md) em 01/12/2026: o FEC liga
+> na voz nativa.** A medição de 01/12 (`docs/medidas/2026-12-01-voz-sob-wifi.md`)
+> mostrou que ele não custa banda e que é o que mais tira picote no Wi-Fi; e o
+> custo que este ADR recusou (+20 ms em todo cenário) não existe no desenho
+> novo, porque o receptor só usa a cópia quando o pacote seguinte já está na
+> fila, sem segurar quadro nenhum a mais. O som de tela continua sem FEC, e a
+> página do navegador continua sem usar a cópia (0057). O texto abaixo fica
+> como o registro da decisão de v1.
+
 Status: aceito
 Contexto: `specs/03-audio.md` listava "FEC in-band: **Ligado**" como parâmetro fechado, enquanto `specs/02-protocolo.md` perguntava em `[EM ABERTO]` se FEC entrava em v1. A spec se contradizia consigo mesma (contradição C4 do plano). A primeira redação deste ADR ficou `proposto` esperando dados; `M1.7` produziu os dados.
 Decisão: **FEC in-band desligado em v1.** Só jitter buffer com PLC, como `specs/02-protocolo.md` sugeria na alternativa. DTX permanece ligado.

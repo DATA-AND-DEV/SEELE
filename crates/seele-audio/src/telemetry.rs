@@ -414,6 +414,15 @@ pub struct SourceTelemetry {
     /// Lugares de buraco pulados com a fila no teto
     /// (`JitterMetrics::buraco_pulado`). Não é perda; diagnóstico só.
     pub buraco_pulado: u64,
+    /// Lugares que faltaram e foram **refeitos pelo FEC** do pacote seguinte,
+    /// em vez de inventados pelo PLC ou calados (ADR 0070).
+    ///
+    /// **Estão dentro de [`Self::missing_frames`]**, e não saem de lá: o
+    /// pacote faltou na rede, e a perda continua dizendo a verdade sobre o
+    /// caminho. Este número diz quanto dela quem ouve não ouviu como falta.
+    /// Contado por quem toca, e não pelo buffer, que não decodifica nada: ver
+    /// [`Self::com_recuperados_por_fec`].
+    pub recuperados_por_fec: u64,
     /// `rtt_ms` — round trip to the server.
     ///
     /// **Not measured by this crate.** Filled in by the layer that owns the
@@ -442,8 +451,17 @@ impl SourceTelemetry {
             late_frames: jitter.late_discards,
             descartes_por_rajada: jitter.descartes_por_rajada,
             buraco_pulado: jitter.buraco_pulado,
+            recuperados_por_fec: 0,
             rtt_ms: None,
         }
+    }
+
+    /// Junta a contagem de lugares refeitos pelo FEC, que mora em quem toca
+    /// (o laço de voz do `seele-core`), e não no buffer.
+    #[must_use]
+    pub fn com_recuperados_por_fec(mut self, quadros: u64) -> Self {
+        self.recuperados_por_fec = quadros;
+        self
     }
 
     /// Attaches a round-trip measurement from the control layer.

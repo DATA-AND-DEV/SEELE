@@ -124,6 +124,7 @@ mod com_o_recurso {
                     late_frames: 9,
                     descartes_por_rajada: 12,
                     buraco_pulado: 3,
+                    recuperados_por_fec: 0,
                     rtt_ms: None,
                 },
                 seele_core::SourceTelemetry {
