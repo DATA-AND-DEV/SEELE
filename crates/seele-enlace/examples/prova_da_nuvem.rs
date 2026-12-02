@@ -1,4 +1,7 @@
-//! A prova da nuvem (parte N1 do plano `2026-12-02-voz-e-tela-pela-nuvem`).
+//! A prova da nuvem (partes N1 e N1b do plano `2026-12-02-voz-e-tela-pela-nuvem`).
+//!
+//! A N1b (rodada 2) mede as correções das travadas sob perda: `--correcoes`
+//! com `controle`, `rtx`, `periodica` e `ritmo` (ver a medida, «Rodada 2»).
 
 #![allow(
     clippy::unwrap_used,
@@ -460,7 +463,7 @@ mod cifra {
 
 // ---- o quadro e a voz de mentira ------------------------------------------------
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -496,6 +499,142 @@ const MARCA: &[u8; 4] = b"SEEL";
 /// A marca e três campos em hexadecimal: id (8), instante (16), tamanho (8).
 /// Em texto para não haver `00 00 01` dentro do NAL.
 const CAMPOS: usize = 4 + 8 + 16 + 8;
+
+// ---- as correções da rodada 2 ----------------------------------------------------
+
+/// O que a rodada 2 liga em cima do caminho de hoje e da nuvem, para medir as
+/// travadas sob perda (parte N1b do plano).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Correcoes {
+    /// 1. O pedido de chave **por fora do RTP**, como o produto já faz (ADR
+    ///    0067 §4): quem assiste avisa quem hospeda pelo canal de controle, e
+    ///    quem hospeda avisa quem transmite (`KeyFrameRequested`). Aqui, um
+    ///    fluxo confiável de dois saltos com atraso e retransmissão
+    ///    ([`Controle`]), no lugar do PLI.
+    controle: bool,
+    /// 2. O teto de retransmissão do `str0m` para o vídeo (o
+    ///    `DEFAULT_RTX_RATIO_CAP`, 15% dos bytes do último segundo), trocado
+    ///    pelo valor daqui em quem manda vídeo: quem transmite e, no caminho de
+    ///    hoje, quem hospeda. `None` aqui é «como está».
+    rtx: Option<TetoDeRtx>,
+    /// 3. Uma chave a cada tanto, sem esperar pedido.
+    chave_a_cada: Option<Duration>,
+    /// Fora do plano: um ritmo de saída, em kbit/s, em quem manda vídeo. Sem
+    /// a estimativa de banda o `str0m` não tem ritmo, e a chave sai numa
+    /// rajada maior que a janela de NACK de quem recebe (os 100 números de
+    /// sequência do `MAX_MISORDER`): o que se perde no começo dela sai da
+    /// janela antes do primeiro NACK. O produto tem ritmo (`midia::configurar`
+    /// liga a estimativa, e o ritmo é a estimativa × 1,1).
+    ritmo_kbps: Option<u64>,
+}
+
+/// O teto novo de retransmissão: uma razão, ou nenhum.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TetoDeRtx {
+    Razao(f32),
+    Nenhum,
+}
+
+impl TetoDeRtx {
+    const fn do_str0m(self) -> Option<f32> {
+        match self {
+            Self::Razao(r) => Some(r),
+            Self::Nenhum => None,
+        }
+    }
+}
+
+impl Correcoes {
+    /// Lê `nada`, ou `controle`, `rtx`, `periodica` juntos por `+`.
+    fn ler(texto: &str, op: &Opcoes) -> Self {
+        let mut c = Self::default();
+        for parte in texto.split('+') {
+            match parte {
+                "nada" => {}
+                "controle" => c.controle = true,
+                "rtx" => c.rtx = Some(op.teto_rtx),
+                "periodica" => c.chave_a_cada = Some(op.chave_a_cada),
+                "ritmo" => c.ritmo_kbps = Some(op.ritmo_kbps),
+                outra => panic!("correção desconhecida: {outra}"),
+            }
+        }
+        c
+    }
+
+    fn nome(&self) -> String {
+        let mut partes = Vec::new();
+        if self.controle {
+            partes.push("controle".to_owned());
+        }
+        if let Some(teto) = self.rtx {
+            partes.push(match teto {
+                TetoDeRtx::Razao(r) => format!("RTX {}%", (r * 100.0).round()),
+                TetoDeRtx::Nenhum => "RTX sem teto".to_owned(),
+            });
+        }
+        if let Some(a_cada) = self.chave_a_cada {
+            partes.push(format!("chave a cada {} s", uma_casa(a_cada.as_secs_f64())));
+        }
+        if let Some(kbps) = self.ritmo_kbps {
+            partes.push(format!("ritmo {} Mbit/s", uma_casa(kbps as f64 / 1000.0)));
+        }
+        if partes.is_empty() {
+            "—".to_owned()
+        } else {
+            partes.join(" + ")
+        }
+    }
+}
+
+/// O canal de controle de mentira: dois saltos (quem assiste → quem hospeda →
+/// quem transmite), cada um com o atraso de ida `ida` e um fluxo confiável por
+/// baixo (o QUIC ou o TCP do controle). Um salto atravessa um enlace com
+/// perda (o de quem assiste no primeiro, o de quem transmite no segundo):
+/// cada tentativa some com a perda da medida, e a seguinte sai depois de
+/// `rto`.
+#[derive(Debug)]
+struct Controle {
+    ida: Duration,
+    rto: Duration,
+    perda: f64,
+    sorte: Mutex<rand::rngs::StdRng>,
+}
+
+impl Controle {
+    fn novo(ida: Duration, perda: f64, semente: u64) -> Self {
+        Self {
+            ida,
+            // A primeira retransmissão de um fluxo confiável sai depois de umas
+            // duas idas e voltas (o PTO do QUIC: RTT + 4·variação + espera do
+            // ACK), e nunca antes de 100 ms.
+            rto: (ida * 4).max(Duration::from_millis(100)),
+            perda,
+            sorte: Mutex::new(rand::rngs::StdRng::seed_from_u64(semente)),
+        }
+    }
+
+    /// Quanto um pedido leva de quem assiste a quem transmite.
+    fn atraso(&self) -> Duration {
+        let mut sorte = self.sorte.lock().unwrap();
+        let mut total = Duration::ZERO;
+        for _salto in 0..2 {
+            total += self.ida;
+            while self.perda > 0.0 && sorte.random_bool(self.perda) {
+                total += self.rto;
+            }
+        }
+        total
+    }
+}
+
+/// Quantos bytes uma ponta pôs na rede e quantos tirou dela.
+#[derive(Debug, Default)]
+struct Contagem {
+    /// Tudo o que saiu, antes da perda: é o que o enlace de quem manda gasta.
+    saiu: AtomicU64,
+    /// Tudo o que entrou, depois da perda.
+    chegou: AtomicU64,
+}
 
 /// O relógio da medida: um só no processo, lido pelos dois lados.
 fn agora_us() -> u64 {
@@ -670,6 +809,8 @@ enum Aviso {
         contiguo: bool,
     },
     PedidoDeChave,
+    /// Um pedido de chave que chegou pelo canal de controle (correção 1).
+    PedidoPeloControle,
 }
 
 /// A perda de um enlace: cada datagrama RTP ou RTCP (o primeiro byte entre
@@ -701,6 +842,66 @@ struct Ponta {
     local: SocketAddr,
     perda: Perda,
     tipos: HashMap<Mid, MediaKind>,
+    contagem: Arc<Contagem>,
+    /// O teto de retransmissão do vídeo que esta ponta manda, se muda.
+    teto_rtx: Option<TetoDeRtx>,
+    /// O ritmo de saída desta ponta, se tem.
+    ritmo: Option<Ritmo>,
+}
+
+/// Um balde de fichas na saída do socket: o que o `str0m` manda espera a vez
+/// para sair a `bps`, com uma folga de 5 ms de rajada. É o papel do ritmo do
+/// `str0m` com a estimativa ligada, sem a estimativa. Como no dele, a voz
+/// passa na frente do vídeo: aqui, todo datagrama pequeno (a voz, o RTCP, o
+/// ICE) fura a fila, e só o vídeo espera.
+struct Ritmo {
+    bps: f64,
+    fichas: f64,
+    quando: Instant,
+    fila: std::collections::VecDeque<(SocketAddr, Vec<u8>)>,
+}
+
+/// Até este tamanho, um datagrama não espera o ritmo (a voz tem 120 bytes de
+/// carga, e o menor pacote de vídeo da carga, mais de 1000).
+const PEQUENO: usize = 400;
+
+impl Ritmo {
+    fn novo(kbps: u64) -> Self {
+        Self {
+            bps: kbps as f64 * 1000.0,
+            fichas: 0.0,
+            quando: Instant::now(),
+            fila: std::collections::VecDeque::new(),
+        }
+    }
+
+    fn folga(&self) -> f64 {
+        self.bps / 8.0 * 0.005
+    }
+
+    /// Tira da fila o que já pode sair agora.
+    fn liberar(&mut self, agora: Instant) -> Vec<(SocketAddr, Vec<u8>)> {
+        let passou = agora.saturating_duration_since(self.quando).as_secs_f64();
+        self.quando = agora;
+        self.fichas = (self.fichas + passou * self.bps / 8.0).min(self.folga());
+        let mut saem = Vec::new();
+        while let Some((_, dados)) = self.fila.front() {
+            let custo = dados.len() as f64;
+            if self.fichas < custo && self.fichas < self.folga() {
+                break;
+            }
+            self.fichas -= custo;
+            saem.extend(self.fila.pop_front());
+        }
+        saem
+    }
+
+    /// Quando o primeiro da fila pode sair.
+    fn proximo(&self, agora: Instant) -> Option<Instant> {
+        let (_, dados) = self.fila.front()?;
+        let falta = (dados.len() as f64 - self.fichas).max(0.0);
+        Some(agora + Duration::from_secs_f64(falta * 8.0 / self.bps))
+    }
 }
 
 fn pt_de(rtc: &mut Rtc, mid: Mid, tipo: MediaKind) -> Option<str0m::format::PayloadParams> {
@@ -718,6 +919,39 @@ fn pt_de(rtc: &mut Rtc, mid: Mid, tipo: MediaKind) -> Option<str0m::format::Payl
 }
 
 impl Ponta {
+    /// A correção 2: o mesmo cache de retransmissão do `str0m` (o
+    /// `send_buffer_video` de pacotes, os 3 s do `DEFAULT_RTX_CACHE_DURATION`),
+    /// com outro teto. Só nas faixas de vídeo que esta ponta manda.
+    fn trocar_o_teto_de_rtx(&mut self, teto: TetoDeRtx) {
+        let pacotes = configuracao().send_buffer_video();
+        let videos: Vec<Mid> = self
+            .tipos
+            .iter()
+            .filter(|(_, t)| **t == MediaKind::Video)
+            .map(|(m, _)| *m)
+            .collect();
+        for mid in videos {
+            let achou = self
+                .rtc
+                .direct_api()
+                .stream_tx_by_mid(mid, None)
+                .map(|faixa| {
+                    faixa.set_rtx_cache(pacotes, Duration::from_secs(3), teto.do_str0m());
+                });
+            if std::env::var_os("PROVA_DETALHE").is_some() {
+                eprintln!(
+                    "      {}: teto de RTX {teto:?} no vídeo {mid}: {}",
+                    self.local.port(),
+                    if achou.is_some() {
+                        "posto"
+                    } else {
+                        "sem faixa de envio"
+                    }
+                );
+            }
+        }
+    }
+
     fn mid_de(&self, tipo: MediaKind) -> Option<Mid> {
         self.tipos
             .iter()
@@ -731,6 +965,9 @@ impl Ponta {
         avisos: mpsc::UnboundedSender<Aviso>,
     ) {
         let mut buffer = vec![0_u8; 2000];
+        if let Some(teto) = self.teto_rtx {
+            self.trocar_o_teto_de_rtx(teto);
+        }
         loop {
             let agora = Instant::now();
             let _ = self.rtc.handle_input(Input::Timeout(agora));
@@ -738,8 +975,17 @@ impl Ponta {
                 match self.rtc.poll_output() {
                     Ok(Output::Timeout(quando)) => break quando,
                     Ok(Output::Transmit(t)) => {
-                        if !self.perda.some(&t.contents) {
-                            let _ = self.socket.send_to(&t.contents, t.destination).await;
+                        if let Some(ritmo) =
+                            self.ritmo.as_mut().filter(|_| t.contents.len() > PEQUENO)
+                        {
+                            ritmo.fila.push_back((t.destination, t.contents.to_vec()));
+                        } else {
+                            self.contagem
+                                .saiu
+                                .fetch_add(t.contents.len() as u64, Ordering::Relaxed);
+                            if !self.perda.some(&t.contents) {
+                                let _ = self.socket.send_to(&t.contents, t.destination).await;
+                            }
                         }
                     }
                     Ok(Output::Event(evento)) => {
@@ -778,7 +1024,21 @@ impl Ponta {
                     }
                 }
             };
-            let acordar = prazo.min(agora + Duration::from_millis(20));
+            let mut acordar = prazo.min(agora + Duration::from_millis(20));
+            if let Some(ritmo) = self.ritmo.as_mut() {
+                let agora = Instant::now();
+                for (destino, dados) in ritmo.liberar(agora) {
+                    self.contagem
+                        .saiu
+                        .fetch_add(dados.len() as u64, Ordering::Relaxed);
+                    if !self.perda.some(&dados) {
+                        let _ = self.socket.send_to(&dados, destino).await;
+                    }
+                }
+                if let Some(proximo) = ritmo.proximo(agora) {
+                    acordar = acordar.min(proximo);
+                }
+            }
             tokio::select! {
                 pronto = self.socket.readable() => {
                     if pronto.is_err() {
@@ -792,6 +1052,7 @@ impl Ponta {
                         if self.perda.some(dados) {
                             continue;
                         }
+                        self.contagem.chegou.fetch_add(tamanho as u64, Ordering::Relaxed);
                         if let Ok(recebido) = Receive::new(Protocol::Udp, de, self.local, dados) {
                             let _ = self.rtc.handle_input(Input::Receive(Instant::now(), recebido));
                         }
@@ -901,6 +1162,7 @@ struct Painel {
     voz_indecifravel: AtomicU64,
     quebras: AtomicU64,
     pedidos: AtomicU64,
+    pedidos_pelo_controle: AtomicU64,
 }
 
 /// O resultado de uma rodada, já recortado na janela.
@@ -920,6 +1182,12 @@ struct Medida {
     voz_indecifravel: u64,
     chaves: u64,
     pedidos_recebidos: u64,
+    /// Dos que chegaram, quantos vieram pelo canal de controle.
+    pedidos_pelo_controle: u64,
+    /// O que saiu do enlace de quem transmite, em kbit/s, na janela.
+    kbps_saida: f64,
+    /// O que chegou pelo enlace de quem assiste, em kbit/s, na janela.
+    kbps_chegada: f64,
 }
 
 impl Medida {
@@ -944,8 +1212,24 @@ fn percentil(v: &[f64], p: f64) -> f64 {
     o[((o.len() - 1) as f64 * p).round() as usize]
 }
 
+/// Os bytes de quem transmite (saída) e de quem assiste (chegada) no começo
+/// e no fim da janela.
+#[derive(Debug, Clone, Copy, Default)]
+struct Bytes {
+    saida: (u64, u64),
+    chegada: (u64, u64),
+}
+
+fn kbps(bytes: (u64, u64), inicio: u64, fim: u64) -> f64 {
+    let segundos = fim.saturating_sub(inicio) as f64 / 1e6;
+    if segundos <= 0.0 {
+        return f64::NAN;
+    }
+    bytes.1.saturating_sub(bytes.0) as f64 * 8.0 / 1000.0 / segundos
+}
+
 /// Corta o painel na janela `[inicio, fim)` (µs do relógio da medida).
-fn recortar(painel: &Painel, inicio: u64, fim: u64, gerados: (u64, u64)) -> Medida {
+fn recortar(painel: &Painel, inicio: u64, fim: u64, gerados: (u64, u64), bytes: Bytes) -> Medida {
     let exibidos: Vec<(u64, u64)> = painel
         .exibidos
         .lock()
@@ -996,6 +1280,9 @@ fn recortar(painel: &Painel, inicio: u64, fim: u64, gerados: (u64, u64)) -> Medi
         voz_indecifravel: painel.voz_indecifravel.load(Ordering::Relaxed),
         chaves: painel.chaves.load(Ordering::Relaxed),
         pedidos_recebidos: painel.pedidos_recebidos.load(Ordering::Relaxed),
+        pedidos_pelo_controle: painel.pedidos_pelo_controle.load(Ordering::Relaxed),
+        kbps_saida: kbps(bytes.saida, inicio, fim),
+        kbps_chegada: kbps(bytes.chegada, inicio, fim),
     }
 }
 
@@ -1012,6 +1299,7 @@ async fn transmitir(
     mut avisos: mpsc::UnboundedReceiver<Aviso>,
     forma: Forma,
     carga: Carga,
+    chave_a_cada: Option<Duration>,
     painel: Arc<Painel>,
 ) {
     let mut cifrador = Saida::nova(forma);
@@ -1029,8 +1317,11 @@ async fn transmitir(
         tokio::select! {
             aviso = avisos.recv() => match aviso {
                 None => return,
-                Some(Aviso::PedidoDeChave) => {
+                Some(aviso @ (Aviso::PedidoDeChave | Aviso::PedidoPeloControle)) => {
                     painel.pedidos_recebidos.fetch_add(1, Ordering::Relaxed);
+                    if matches!(aviso, Aviso::PedidoPeloControle) {
+                        painel.pedidos_pelo_controle.fetch_add(1, Ordering::Relaxed);
+                    }
                     if ultima_chave.is_none_or(|c| c.elapsed() >= ENTRE_CHAVES) {
                         quer_chave = true;
                     }
@@ -1040,6 +1331,11 @@ async fn transmitir(
             _ = quadro.tick() => {
                 if !painel.transmitir.load(Ordering::Acquire) {
                     continue;
+                }
+                // A correção 3: a chave periódica, contada da última chave
+                // (pedida ou não), como o GOP de um codificador.
+                if chave_a_cada.is_some_and(|a_cada| ultima_chave.is_some_and(|c| c.elapsed() >= a_cada)) {
+                    quer_chave = true;
                 }
                 let instante = agora_us();
                 let zero = *zero_us.get_or_insert(instante);
@@ -1084,10 +1380,14 @@ async fn transmitir(
 /// O decodificador de mentira de `rtp_sob_perda.rs`: um delta só é exibível se
 /// a cadeia desde a última chave está inteira; quebrada, pede chave (PLI) e
 /// repete o pedido a cada 300 ms.
+///
+/// Com `controle` (a correção 1), o pedido vai pelo canal de controle a quem
+/// transmite, e não pelo RTP.
 async fn assistir(
     pedidos: mpsc::UnboundedSender<Pedido>,
     mut avisos: mpsc::UnboundedReceiver<Aviso>,
     forma: Forma,
+    controle: Option<(Arc<Controle>, mpsc::UnboundedSender<Aviso>)>,
     painel: Arc<Painel>,
 ) {
     let mut decifrador = Entrada::nova(forma);
@@ -1159,7 +1459,14 @@ async fn assistir(
         if quebrada && ultimo_pedido.is_none_or(|q| q.elapsed() >= REPETIR_O_PEDIDO) {
             ultimo_pedido = Some(Instant::now());
             painel.pedidos.fetch_add(1, Ordering::Relaxed);
-            if pedidos.send(Pedido::PedirChave).is_err() {
+            if let Some((canal, a_quem_transmite)) = &controle {
+                let atraso = canal.atraso();
+                let a_quem_transmite = a_quem_transmite.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(atraso).await;
+                    let _ = a_quem_transmite.send(Aviso::PedidoPeloControle);
+                });
+            } else if pedidos.send(Pedido::PedirChave).is_err() {
                 return;
             }
         }
@@ -1266,6 +1573,8 @@ struct Publicado {
     ip: IpAddr,
     perda: f64,
     semente: u64,
+    /// A contagem de bytes de quem vai assistir.
+    contagem: Arc<Contagem>,
 }
 
 /// Uma oferta de `a` (só envio) aceita por `b`: devolve os mids de vídeo e voz.
@@ -1279,10 +1588,19 @@ fn negociar(a: &mut Rtc, b: &mut Rtc, direcao: Direction) -> (Mid, Mid) {
     (video, audio)
 }
 
+/// O que cada caminho põe nas pontas: as contagens de bytes de quem transmite
+/// e de quem assiste, e o teto de retransmissão de quem manda vídeo.
+struct Pontas {
+    transmissor: Arc<Contagem>,
+    espectador: Arc<Contagem>,
+    teto_rtx: Option<TetoDeRtx>,
+    ritmo_kbps: Option<u64>,
+}
+
 /// O caminho de hoje: quem transmite → o anfitrião → quem assiste, tudo nesta
 /// máquina, com a perda nos dois enlaces de fora (o de quem transmite e o de
 /// quem assiste), como na nuvem.
-async fn montar_hoje(perda: f64, semente: u64) -> Montado {
+async fn montar_hoje(perda: f64, semente: u64, pontas: Pontas) -> Montado {
     let ip = IpAddr::from([127, 0, 0, 1]);
     let (s_t, e_t) = socket_em(ip).await;
     let (s_a1, e_a1) = socket_em(ip).await;
@@ -1302,24 +1620,62 @@ async fn montar_hoje(perda: f64, semente: u64) -> Montado {
     espectador.add_local_candidate(Candidate::host(e_e, "udp").unwrap());
     anfitriao_de_ca.add_remote_candidate(Candidate::host(e_e, "udp").unwrap());
     let tipos = |v: Mid, a: Mid| HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]);
-    let ponta = |rtc, socket, local, p, s, t| Ponta {
+    let ponta = |rtc, socket, local, p, s, t, contagem| Ponta {
         rtc,
         socket,
         local,
         perda: Perda::nova(p, s),
         tipos: t,
+        contagem,
+        // Quem manda vídeo aqui: quem transmite e o anfitrião, a quem assiste.
+        teto_rtx: pontas.teto_rtx,
+        ritmo: pontas.ritmo_kbps.map(Ritmo::novo),
     };
-    let t = ligar(ponta(transmissor, s_t, e_t, perda, semente, tipos(v1, a1)));
-    let la = ligar(ponta(anfitriao_de_la, s_a1, e_a1, 0.0, 0, tipos(v1, a1)));
-    let ca = ligar(ponta(anfitriao_de_ca, s_a2, e_a2, 0.0, 0, tipos(v2, a2)));
-    let e = ligar(ponta(
-        espectador,
-        s_e,
-        e_e,
+    let sem_contar = || Arc::new(Contagem::default());
+    let t = ligar(ponta(
+        transmissor,
+        s_t,
+        e_t,
         perda,
-        semente ^ 0xE5,
-        tipos(v2, a2),
+        semente,
+        tipos(v1, a1),
+        pontas.transmissor,
     ));
+    // O anfitrião de lá só recebe vídeo: sem ritmo.
+    let la = ligar(Ponta {
+        ritmo: None,
+        ..ponta(
+            anfitriao_de_la,
+            s_a1,
+            e_a1,
+            0.0,
+            0,
+            tipos(v1, a1),
+            sem_contar(),
+        )
+    });
+    let ca = ligar(ponta(
+        anfitriao_de_ca,
+        s_a2,
+        e_a2,
+        0.0,
+        0,
+        tipos(v2, a2),
+        sem_contar(),
+    ));
+    // Quem assiste só manda RTCP: sem ritmo.
+    let e = ligar(Ponta {
+        ritmo: None,
+        ..ponta(
+            espectador,
+            s_e,
+            e_e,
+            perda,
+            semente ^ 0xE5,
+            tipos(v2, a2),
+            pontas.espectador,
+        )
+    });
     let (ligados_tx, ligados) = mpsc::unbounded_channel();
     tokio::spawn(repassar(la, ca, ligados_tx.clone()));
     let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
@@ -1367,12 +1723,30 @@ struct Opcoes {
     janela: Duration,
     carga: Carga,
     semente: u64,
+    /// As correções desta célula (rodada 2).
+    correcoes: Correcoes,
+    /// A ida de cada salto do canal de controle (correção 1).
+    ida_do_controle: Duration,
+    /// O teto que a correção 2 põe.
+    teto_rtx: TetoDeRtx,
+    /// O intervalo da chave periódica (correção 3).
+    chave_a_cada: Duration,
+    /// O ritmo de saída da variante fora do plano.
+    ritmo_kbps: u64,
 }
 
 async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medida {
+    let contagem_t = Arc::new(Contagem::default());
+    let contagem_e = Arc::new(Contagem::default());
+    let pontas = Pontas {
+        transmissor: Arc::clone(&contagem_t),
+        espectador: Arc::clone(&contagem_e),
+        teto_rtx: op.correcoes.rtx,
+        ritmo_kbps: op.correcoes.ritmo_kbps,
+    };
     let mut montado = match caminho {
-        Caminho::Hoje => montar_hoje(perda, op.semente).await,
-        Caminho::Nuvem(api, _) => montar_na_nuvem(api, perda, op.semente).await,
+        Caminho::Hoje => montar_hoje(perda, op.semente, pontas).await,
+        Caminho::Nuvem(api, _) => montar_na_nuvem(api, perda, op.semente, pontas).await,
     };
     let prazo = tokio::time::Instant::now() + Duration::from_secs(15);
     for _ in 0..montado.ligacoes {
@@ -1382,11 +1756,29 @@ async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medid
             .expect("uma ponta caiu antes de ligar");
     }
     let painel = Arc::new(Painel::default());
+    // Quem transmite ouve a ponta dele e, com a correção 1, o canal de controle.
+    let (a_quem_transmite, avisos_de_quem_transmite) = mpsc::unbounded_channel();
+    let mut da_ponta = montado.transmissor.1;
+    let repasse = a_quem_transmite.clone();
+    tokio::spawn(async move {
+        while let Some(aviso) = da_ponta.recv().await {
+            if repasse.send(aviso).is_err() {
+                return;
+            }
+        }
+    });
+    let controle = op.correcoes.controle.then(|| {
+        (
+            Arc::new(Controle::novo(op.ida_do_controle, perda, op.semente ^ 0xC0)),
+            a_quem_transmite,
+        )
+    });
     let tarefas = [tokio::spawn(transmitir(
         montado.transmissor.0,
-        montado.transmissor.1,
+        avisos_de_quem_transmite,
         forma,
         op.carga,
+        op.correcoes.chave_a_cada,
         Arc::clone(&painel),
     ))];
     painel.transmitir.store(true, Ordering::Release);
@@ -1412,15 +1804,24 @@ async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medid
             espectador.0,
             espectador.1,
             forma,
+            controle,
             Arc::clone(&painel),
         )),
     ];
     tokio::time::sleep(op.aquecimento).await;
     let inicio = agora_us();
     let gerados_antes = painel.gerados.load(Ordering::Relaxed);
+    let bytes_antes = (
+        contagem_t.saiu.load(Ordering::Relaxed),
+        contagem_e.chegou.load(Ordering::Relaxed),
+    );
     tokio::time::sleep(op.janela).await;
     let fim = agora_us();
     let gerados_depois = painel.gerados.load(Ordering::Relaxed);
+    let bytes = Bytes {
+        saida: (bytes_antes.0, contagem_t.saiu.load(Ordering::Relaxed)),
+        chegada: (bytes_antes.1, contagem_e.chegou.load(Ordering::Relaxed)),
+    };
     painel.transmitir.store(false, Ordering::Release);
     // A voz e os quadros dos últimos instantes ainda chegam.
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1430,7 +1831,7 @@ async fn medir(caminho: &Caminho, forma: Forma, perda: f64, op: Opcoes) -> Medid
     if let Caminho::Nuvem(api, _) = caminho {
         api.encerrar().await;
     }
-    recortar(&painel, inicio, fim, (gerados_antes, gerados_depois))
+    recortar(&painel, inicio, fim, (gerados_antes, gerados_depois), bytes)
 }
 
 #[cfg(test)]
@@ -1446,7 +1847,111 @@ mod testes_do_caminho {
                 chave: 40 * 1024,
             },
             semente: 1,
+            correcoes: Correcoes::default(),
+            ida_do_controle: Duration::from_millis(25),
+            teto_rtx: TetoDeRtx::Razao(0.5),
+            chave_a_cada: Duration::from_secs(1),
+            ritmo_kbps: 3_000,
         }
+    }
+
+    #[test]
+    fn as_correcoes_se_leem_e_se_nomeiam() {
+        let op = rapido();
+        assert_eq!(Correcoes::ler("nada", &op), Correcoes::default());
+        assert_eq!(Correcoes::ler("nada", &op).nome(), "—");
+        let todas = Correcoes::ler("controle+rtx+periodica", &op);
+        assert!(todas.controle);
+        assert_eq!(todas.rtx, Some(TetoDeRtx::Razao(0.5)));
+        assert_eq!(todas.chave_a_cada, Some(Duration::from_secs(1)));
+        assert_eq!(todas.nome(), "controle + RTX 50% + chave a cada 1,0 s");
+        let sem_teto = Opcoes {
+            teto_rtx: TetoDeRtx::Nenhum,
+            ..op
+        };
+        assert_eq!(Correcoes::ler("rtx", &sem_teto).nome(), "RTX sem teto");
+    }
+
+    #[test]
+    fn o_canal_de_controle_soma_os_dois_saltos_e_uma_retransmissao_por_tentativa_perdida() {
+        let ida = Duration::from_millis(25);
+        let limpo = Controle::novo(ida, 0.0, 7);
+        assert_eq!(limpo.atraso(), Duration::from_millis(50));
+        assert_eq!(limpo.rto, Duration::from_millis(100));
+
+        // A 50% de perda por tentativa, cada salto espera em média uma
+        // retransmissão: 2 × 25 ms + 2 × 100 ms.
+        let ruim = Controle::novo(ida, 0.5, 7);
+        let atrasos: Vec<Duration> = (0..4000).map(|_| ruim.atraso()).collect();
+        for a in &atrasos {
+            let a_mais = a
+                .checked_sub(Duration::from_millis(50))
+                .expect("menos que a ida");
+            assert_eq!(a_mais.as_millis() % 100, 0, "{a:?}");
+        }
+        let media = atrasos.iter().sum::<Duration>().as_secs_f64() / atrasos.len() as f64;
+        assert!((0.22..0.28).contains(&media), "média {media}");
+    }
+
+    #[test]
+    fn o_ritmo_espalha_uma_rajada_na_taxa_dele() {
+        // 8 Mbit/s = 1000 bytes por ms; a folga é de 5 ms (5000 bytes).
+        let mut ritmo = Ritmo::novo(8_000);
+        let destino = SocketAddr::from(([127, 0, 0, 1], 9));
+        let zero = ritmo.quando;
+        for _ in 0..100 {
+            ritmo.fila.push_back((destino, vec![0; 1000]));
+        }
+        // Sem fichas ainda, nada sai.
+        assert!(ritmo.liberar(zero).is_empty());
+        let depois = |ms| zero + Duration::from_millis(ms);
+        // Um pacote por ms: em 50 ms, 50.
+        let mut sairam = 0;
+        for ms in 1..=50 {
+            sairam += ritmo.liberar(depois(ms)).len();
+        }
+        assert!((49..=51).contains(&sairam), "{sairam}");
+        let proximo = ritmo.proximo(depois(50)).unwrap();
+        assert!(proximo <= depois(51), "{proximo:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn com_ritmo_o_caminho_de_hoje_continua_entregando() {
+        let op = Opcoes {
+            correcoes: Correcoes::ler("ritmo", &rapido()),
+            ..rapido()
+        };
+        let m = medir(&Caminho::Hoje, Forma::DaN3, 0.0, op).await;
+        assert!(m.exibidos * 100 >= m.gerados * 95, "{m:?}");
+        assert_eq!(m.indecifraveis, 0, "{m:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_chave_periodica_sai_sem_ninguem_pedir() {
+        let op = Opcoes {
+            correcoes: Correcoes::ler("periodica", &rapido()),
+            ..rapido()
+        };
+        let m = medir(&Caminho::Hoje, Forma::DaN3, 0.0, op).await;
+        assert_eq!(m.pedidos, 0, "{m:?}");
+        // A primeira chave, e uma por segundo nos 3,5 s.
+        assert!(m.chaves >= 4, "{m:?}");
+        assert!(m.exibidos * 100 >= m.gerados * 95, "{m:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn com_o_controle_o_pedido_de_chave_so_chega_por_fora_do_rtp_e_a_banda_e_contada() {
+        let op = Opcoes {
+            correcoes: Correcoes::ler("controle+rtx", &rapido()),
+            ..rapido()
+        };
+        let m = medir(&Caminho::Hoje, Forma::DaN3, 0.03, op).await;
+        assert_eq!(m.pedidos_recebidos, m.pedidos_pelo_controle, "{m:?}");
+        assert_eq!(m.indecifraveis, 0, "{m:?}");
+        // A carga é de 30 × 6 KiB por segundo (≈ 1,5 Mbit/s), mais as chaves,
+        // a voz e as retransmissões.
+        assert!((1200.0..4000.0).contains(&m.kbps_saida), "{m:?}");
+        assert!((1000.0..4000.0).contains(&m.kbps_chegada), "{m:?}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1869,7 +2374,7 @@ async fn endereco_do_sfu(api: &sfu::Api) -> SocketAddr {
 
 /// A nuvem: quem transmite publica uma sessão no SFU, quem assiste abre outra e
 /// assina as duas faixas. A perda fica nos dois enlaces, como em `montar_hoje`.
-async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Montado {
+async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64, pontas: Pontas) -> Montado {
     let ip = ip_ate(endereco_do_sfu(api).await);
     let (s_t, e_t) = socket_em(ip).await;
     let agora = Instant::now();
@@ -1908,6 +2413,11 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
         local: e_t,
         perda: Perda::nova(perda, semente),
         tipos: HashMap::from([(v, MediaKind::Video), (a, MediaKind::Audio)]),
+        contagem: pontas.transmissor,
+        // Na nuvem, só quem transmite manda vídeo do nosso lado: a quem
+        // assiste, retransmite a Cloudflare.
+        teto_rtx: pontas.teto_rtx,
+        ritmo: pontas.ritmo_kbps.map(Ritmo::novo),
     });
     let (ligados_tx, ligados) = mpsc::unbounded_channel();
     let t = (t.0, separar_ligado(t.1, ligados_tx.clone()));
@@ -1925,6 +2435,7 @@ async fn montar_na_nuvem(api: &Arc<sfu::Api>, perda: f64, semente: u64) -> Monta
             ip,
             perda,
             semente,
+            contagem: pontas.espectador,
         }),
     }
 }
@@ -2001,6 +2512,9 @@ async fn assinar_na_nuvem(
         local: e_e,
         perda: Perda::nova(p.perda, p.semente ^ 0xE5),
         tipos: tipos_e,
+        contagem: Arc::clone(&p.contagem),
+        teto_rtx: None,
+        ritmo: None,
     });
     (e.0, separar_ligado(e.1, ligados))
 }
@@ -2097,7 +2611,18 @@ async fn conferir_api(api: &Arc<sfu::Api>) {
     println!("`POST sessions/new` com um segredo errado: HTTP {estado}, corpo `{corpo}`\n");
 
     println!("## 2. Publicar e assinar (as respostas da Cloudflare)\n");
-    let mut montado = montar_na_nuvem(api, 0.0, 1).await;
+    let mut montado = montar_na_nuvem(
+        api,
+        0.0,
+        1,
+        Pontas {
+            transmissor: Arc::default(),
+            espectador: Arc::default(),
+            teto_rtx: None,
+            ritmo_kbps: None,
+        },
+    )
+    .await;
     let p = montado.publicado.take().expect("publicado");
     println!(
         "A resposta à publicação (o str0m aceitou):\n\n```\n{}\n```\n",
@@ -2125,6 +2650,7 @@ async fn conferir_api(api: &Arc<sfu::Api>) {
             delta: 4 * 1024,
             chave: 16 * 1024,
         },
+        None,
         Arc::clone(&painel),
     ));
     painel.transmitir.store(true, Ordering::Release);
@@ -2155,6 +2681,9 @@ async fn conferir_api(api: &Arc<sfu::Api>) {
         local: e,
         perda: Perda::nova(0.0, 2),
         tipos: HashMap::new(),
+        contagem: Arc::default(),
+        teto_rtx: None,
+        ritmo: None,
     });
     let mut chegou = 0_u32;
     let ate = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -2231,9 +2760,9 @@ fn uma_casa(v: f64) -> String {
     }
 }
 
-fn linha(caminho: &str, forma: Forma, perda: f64, m: &Medida) -> String {
+fn linha(caminho: &str, correcoes: &str, forma: Forma, perda: f64, m: &Medida) -> String {
     format!(
-        "| {caminho} | {} | {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} |",
+        "| {caminho} | {correcoes} | {} | {} | {}/{} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} → {} | {} | {} |",
         nome_da_forma(forma),
         uma_casa(perda * 100.0) + "%",
         m.exibidos,
@@ -2246,15 +2775,53 @@ fn linha(caminho: &str, forma: Forma, perda: f64, m: &Medida) -> String {
         uma_casa(m.voz_perdida() * 100.0) + "%",
         uma_casa(Medida::mediana(&m.voz_latencias_ms)),
         uma_casa(percentil(&m.voz_latencias_ms, 0.95)),
+        m.chaves,
+        m.pedidos,
+        m.pedidos_recebidos,
+        m.kbps_saida.round(),
+        m.kbps_chegada.round(),
     )
 }
 
-const CABECALHO_DA_TABELA: &str = "| caminho | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) |\n|---|---|---|---|---|---|---|---|---|---|---|---|";
+const CABECALHO_DA_TABELA: &str = "| caminho | correções | forma | perda | exibidos/gerados | indecifráveis | quadro mediana (ms) | quadro p95 (ms) | travadas | congelado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos → chegaram | kbps de quem transmite | kbps de quem assiste |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
+
+/// As rodadas de uma célula somadas: as latências de todas juntas, o resto
+/// somado, e a banda pela média.
+fn juntar(ms: &[Medida]) -> Medida {
+    let n = ms.len().max(1) as f64;
+    Medida {
+        gerados: ms.iter().map(|m| m.gerados).sum(),
+        entregues: ms.iter().map(|m| m.entregues).sum(),
+        exibidos: ms.iter().map(|m| m.exibidos).sum(),
+        indecifraveis: ms.iter().map(|m| m.indecifraveis).sum(),
+        quebras: ms.iter().map(|m| m.quebras).sum(),
+        pedidos: ms.iter().map(|m| m.pedidos).sum(),
+        latencias_ms: ms
+            .iter()
+            .flat_map(|m| m.latencias_ms.iter().copied())
+            .collect(),
+        congelado_ms: ms.iter().map(|m| m.congelado_ms).sum(),
+        travadas: ms.iter().map(|m| m.travadas).sum(),
+        voz_enviada: ms.iter().map(|m| m.voz_enviada).sum(),
+        voz_latencias_ms: ms
+            .iter()
+            .flat_map(|m| m.voz_latencias_ms.iter().copied())
+            .collect(),
+        voz_indecifravel: ms.iter().map(|m| m.voz_indecifravel).sum(),
+        chaves: ms.iter().map(|m| m.chaves).sum(),
+        pedidos_recebidos: ms.iter().map(|m| m.pedidos_recebidos).sum(),
+        pedidos_pelo_controle: ms.iter().map(|m| m.pedidos_pelo_controle).sum(),
+        kbps_saida: ms.iter().map(|m| m.kbps_saida).sum::<f64>() / n,
+        kbps_chegada: ms.iter().map(|m| m.kbps_chegada).sum::<f64>() / n,
+    }
+}
 
 struct Argumentos {
     caminhos: Vec<String>,
     formas: Vec<Forma>,
     perdas: Vec<f64>,
+    /// As correções de cada célula, como `Correcoes::ler` as lê.
+    correcoes: Vec<String>,
     rodadas: u32,
     sfu_url: Option<String>,
     conferir_api: bool,
@@ -2267,6 +2834,7 @@ fn argumentos() -> Argumentos {
         caminhos: vec!["hoje".into(), "teste".into(), "nuvem".into()],
         formas: vec![Forma::Claro, Forma::Inteiro, Forma::Nal { claro: 1 }],
         perdas: vec![0.0, 0.03],
+        correcoes: vec!["nada".into()],
         rodadas: 3,
         sfu_url: None,
         conferir_api: false,
@@ -2279,6 +2847,13 @@ fn argumentos() -> Argumentos {
                 chave: 120 * 1024,
             },
             semente: 20_261_202,
+            correcoes: Correcoes::default(),
+            ida_do_controle: Duration::from_millis(25),
+            teto_rtx: TetoDeRtx::Razao(0.5),
+            chave_a_cada: Duration::from_secs(2),
+            // A carga é de ≈ 4,9 Mbit/s; o produto põe o vídeo a 60% do
+            // caminho estimado e ritma a 1,1 × a estimativa: ≈ 1,8 × a carga.
+            ritmo_kbps: 9_000,
         },
     };
     let lista: Vec<String> = std::env::args().skip(1).collect();
@@ -2307,6 +2882,20 @@ fn argumentos() -> Argumentos {
             "--delta-kib" => a.op.carga.delta = valor().parse::<usize>().unwrap() * 1024,
             "--chave-kib" => a.op.carga.chave = valor().parse::<usize>().unwrap() * 1024,
             "--semente" => a.op.semente = valor().parse().unwrap(),
+            "--correcoes" => a.correcoes = valor().split(',').map(str::to_owned).collect(),
+            "--controle-ms" => {
+                a.op.ida_do_controle = Duration::from_millis(valor().parse().unwrap());
+            }
+            "--teto-rtx" => {
+                a.op.teto_rtx = match valor().as_str() {
+                    "sem" => TetoDeRtx::Nenhum,
+                    r => TetoDeRtx::Razao(r.parse().unwrap()),
+                };
+            }
+            "--ritmo-kbps" => a.op.ritmo_kbps = valor().parse().unwrap(),
+            "--chave-a-cada-ms" => {
+                a.op.chave_a_cada = Duration::from_millis(valor().parse().unwrap());
+            }
             "--sfu-url" => a.sfu_url = Some(valor()),
             "--servir-sfu-de-teste" => {
                 a.servir_sfu_de_teste = true;
@@ -2399,74 +2988,64 @@ async fn main() {
         a.rodadas,
     );
     println!("{CABECALHO_DA_TABELA}");
-    let mut resumo: BTreeMap<(String, &'static str, String), Vec<Medida>> = BTreeMap::new();
+    let correcoes: Vec<Correcoes> = a
+        .correcoes
+        .iter()
+        .map(|c| Correcoes::ler(c, &a.op))
+        .collect();
+    if a.correcoes.iter().any(|c| c != "nada") {
+        println!(
+            "correções: canal de controle com {} ms por salto; teto de RTX {:?}; chave periódica a cada {} ms; ritmo {} kbit/s\n",
+            a.op.ida_do_controle.as_millis(),
+            a.op.teto_rtx,
+            a.op.chave_a_cada.as_millis(),
+            a.op.ritmo_kbps,
+        );
+    }
+    // As células na ordem em que rodaram, e as rodadas de cada uma.
+    let mut resumo: Vec<(String, String, Forma, f64, Vec<Medida>)> = Vec::new();
     for rodada in 0..a.rodadas {
         for perda in &a.perdas {
             for forma in &a.formas {
-                for caminho in &caminhos {
-                    let op = Opcoes {
-                        semente: a.op.semente + u64::from(rodada),
-                        ..a.op
-                    };
-                    let m = medir(caminho, *forma, *perda, op).await;
-                    println!("{}", linha(caminho.nome(), *forma, *perda, &m));
-                    eprintln!(
-                        "    entregues {}, quebras {}, pedidos {} (chegaram {}), chaves {}",
-                        m.entregues, m.quebras, m.pedidos, m.pedidos_recebidos, m.chaves
-                    );
-                    resumo
-                        .entry((
-                            caminho.nome().to_owned(),
-                            nome_da_forma(*forma),
-                            uma_casa(perda * 100.0),
-                        ))
-                        .or_default()
-                        .push(m);
+                for correcao in &correcoes {
+                    for caminho in &caminhos {
+                        let op = Opcoes {
+                            semente: a.op.semente + u64::from(rodada),
+                            correcoes: *correcao,
+                            ..a.op
+                        };
+                        let m = medir(caminho, *forma, *perda, op).await;
+                        let nome = correcao.nome();
+                        println!("{}", linha(caminho.nome(), &nome, *forma, *perda, &m));
+                        eprintln!(
+                            "    entregues {}, quebras {}, pedidos {} (chegaram {}, pelo controle {}), chaves {}",
+                            m.entregues, m.quebras, m.pedidos, m.pedidos_recebidos, m.pedidos_pelo_controle, m.chaves
+                        );
+                        let mesma = |c: &&mut (String, String, Forma, f64, Vec<Medida>)| {
+                            c.0 == caminho.nome() && c.1 == nome && c.2 == *forma && c.3 == *perda
+                        };
+                        match resumo.iter_mut().find(mesma) {
+                            Some(celula) => celula.4.push(m),
+                            None => resumo.push((
+                                caminho.nome().to_owned(),
+                                nome,
+                                *forma,
+                                *perda,
+                                vec![m],
+                            )),
+                        }
+                    }
                 }
             }
         }
     }
     if a.rodadas > 1 {
         println!(
-            "\nAs rodadas juntas (latências de todas as rodadas; travadas e congelado somados):\n"
+            "\nAs rodadas juntas (latências de todas as rodadas; travadas, congelado, chaves e pedidos somados; banda pela média):\n"
         );
         println!("{CABECALHO_DA_TABELA}");
-        for ((caminho, forma, perda), ms) in &resumo {
-            let junta = Medida {
-                gerados: ms.iter().map(|m| m.gerados).sum(),
-                entregues: ms.iter().map(|m| m.entregues).sum(),
-                exibidos: ms.iter().map(|m| m.exibidos).sum(),
-                indecifraveis: ms.iter().map(|m| m.indecifraveis).sum(),
-                quebras: ms.iter().map(|m| m.quebras).sum(),
-                pedidos: ms.iter().map(|m| m.pedidos).sum(),
-                latencias_ms: ms
-                    .iter()
-                    .flat_map(|m| m.latencias_ms.iter().copied())
-                    .collect(),
-                congelado_ms: ms.iter().map(|m| m.congelado_ms).sum(),
-                travadas: ms.iter().map(|m| m.travadas).sum(),
-                voz_enviada: ms.iter().map(|m| m.voz_enviada).sum(),
-                voz_latencias_ms: ms
-                    .iter()
-                    .flat_map(|m| m.voz_latencias_ms.iter().copied())
-                    .collect(),
-                voz_indecifravel: ms.iter().map(|m| m.voz_indecifravel).sum(),
-                chaves: ms.iter().map(|m| m.chaves).sum(),
-                pedidos_recebidos: ms.iter().map(|m| m.pedidos_recebidos).sum(),
-            };
-            let forma = match *forma {
-                "claro" => Forma::Claro,
-                "inteiro" => Forma::Inteiro,
-                "N3" => Forma::DaN3,
-                _ => Forma::Nal { claro: 1 },
-            };
-            let p: f64 = perda
-                .trim_end_matches('%')
-                .replace(',', ".")
-                .parse::<f64>()
-                .unwrap()
-                / 100.0;
-            println!("{}", linha(caminho, forma, p, &junta));
+        for (caminho, nome, forma, perda, ms) in &resumo {
+            println!("{}", linha(caminho, nome, *forma, *perda, &juntar(ms)));
         }
     }
 }
