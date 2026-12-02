@@ -310,15 +310,78 @@ Medido nos testes de ponta a ponta (`seele-conformance`,
 
 ## A página (N7)
 
-_A completar pela N7._
+A página fala com o SFU por uma `RTCPeerConnection` (`ui/nuvem-web.js`,
+`criarANuvemDaPagina`), negociada pelo controle, e cifra e decifra num worker
+(`ui/nuvem-cifra-worker.js`) pela `RTCRtpScriptTransform`.
+
+- **Quem pode.** Sem `RTCRtpScriptTransform` a página não manda
+  `NuvemPossivel` e fica no caminho de hoje, como um membro antigo: o servidor
+  a atende pela ponte.
+- **A cifra num terceiro `.wasm`** (crate `seele-web-cifra`, decisão do
+  coordenador): o `seele_web.wasm` da página não leva a cifra do grupo (o teto
+  dele), só guarda a chave e a passa ao worker; o `seele_web_cifra.wasm` (teto
+  `TETO_DO_WASM_DA_CIFRA`, 72 000 bytes) só é baixado quando a nuvem liga. Dois
+  workers por conexão, um para o que sai e um para o que chega.
+- **A negociação** segue a do app: uma por vez, e o par educado na colisão (o
+  `setRemoteDescription` com a oferta do servidor em `have-local-offer` desfaz a
+  oferta da página, que publica de novo depois).
+- **A voz** sai pela faixa da nuvem: a faixa leva um silêncio do
+  `AudioContext`, e o worker troca cada quadro pelo Opus do portão de hoje (ou
+  pela voz calada, a cada `INTERVALO_DA_VOZ_CALADA_MS`). A que desce entra na
+  recepção da voz por uma fonte opaca (`voz_chegou_da_nuvem`). **A voz e a
+  tela de quem não está na nuvem** (o 14, a página sem transformação, quem
+  mandou `NuvemCaiu`) continuam chegando pelo caminho de hoje: a voz pelo
+  datagrama de quem hospeda, a tela pelo `WatchScreen` de hoje. A página não
+  precisou mudar para isso (bancada, caso 4).
+- **A tela** sai só em H.264 Constrained Baseline `42e01f`: o WebKit não monta
+  o `42001f`. A abertura vai pelo `TelaPorMidia`, com as medidas reais, e o
+  palco (`palco-imagem.js`) não mudou: recebe os mesmos `ScreenOpened`,
+  `ScreenFrame` e `ScreenClosed` do fluxo de quem hospeda.
+- **O quadro-chave** pedido pelo controle (`KeyFrameRequested`): no WebKit
+  26.5, pelo `RTCRtpScriptTransformer.generateKeyFrame` (12–40 ms até a
+  chave). **O Chromium 151 não tem** nem esse nem o
+  `RTCRtpSender.generateKeyFrame` (achado da N9): a página desliga e religa a
+  codificação (`encodings[0].active`), o que reinicia o codificador, e a
+  próxima é chave (2–9 ms; `replaceTrack` não serve, e mudar a escala serve,
+  mas muda a medida). No máximo um reinício a cada 300 ms, porque os pedidos
+  vêm em rajada. Na bancada, cada pedido vira chave em ~150 ms, que é a
+  granularidade da leitura.
+- **A queda.** O vigia (`seele_web_cifra::vigia`) conta cada pacote de faixa
+  assinada; com os limiares do `seele-proto` (800 ms com duas vozes assinadas
+  ou mais, 1500 ms com uma), olhado a cada 100 ms, ou com o ICE em `failed`, a
+  página manda `NuvemCaiu` e volta sozinha (a voz a quem hospeda, a tela
+  assistida pedida de novo, a transmissão pelo fluxo). O teste nativo cobre 3%
+  de perda aleatória por 60 s, com uma voz e com duas.
+
+A bancada `apps/seele-app/bancada/nuvem-na-pagina.cjs`, no Chromium e no WebKit,
+usa o `servidor_da_bancada --nuvem-de-teste` (o `SfuDeTeste`) e roda seis
+casos:
+
+1. a nuvem liga;
+2. a voz vai e volta pela nuvem;
+3. a tela vai e volta pela nuvem, e o pedido de quadro-chave vira chave em até
+   1 s, sem nenhuma queda vista até ali, com a pausa do WebKit dentro;
+4. um membro fora da nuvem ouve e vê quem está nela, e é ouvido e visto;
+5. o `derrubar-nuvem` traz tudo de volta ao caminho de hoje;
+6. a página sem transformação fica no caminho de hoje.
+
+No WebKit, a maior lacuna medida entre pacotes que chegam fica em ~1,05 s
+(a pausa da renegociação); no Chromium, em ~35 ms.
+
+**A conferir na onda 3:**
+
+- Com o WebKit assistindo, duas renegociações seguidas (trocar de tela e voltar)
+  já somaram uma vez mais de 1500 ms de silêncio na voz dele, e quem o assinava
+  sozinho viu queda (1 em 3 rodadas).
+- Esses números são do WebKit do Playwright, e não do Safari.
 
 ## O que ficou de fora
 
 - Simulcast, a sala pessoal, as máquinas do SEELE, o uso pela API de
   analytics (o plano).
 - **A ponte não publica na nuvem** a voz e a tela dos membros antigos. Quem
-  está na nuvem pelo app 15 as recebe pelo caminho de hoje; uma página na
-  nuvem (que não tem mídia com quem hospeda) não ouve nem vê um membro 14.
+  está na nuvem (o app 15 e a página) as recebe pelo caminho de hoje: a voz
+  pelo datagrama de quem hospeda, a tela pelo `WatchScreen` de hoje.
 
 ## Consequências
 
