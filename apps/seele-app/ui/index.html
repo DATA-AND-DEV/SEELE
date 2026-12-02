@@ -3213,6 +3213,25 @@
           </button>
         </li>
 <!-- REDE-RELAY-FIM -->
+<!-- CONTA-APP-INICIO -->
+<li id="secao-conta-item">
+          <!--
+            CONTA — a conta SEELE (desenho da conta; plano alcance e conta, C3).
+            Opcional: sem conta, tudo funciona como hoje. Do aplicativo: a
+            conta mora neste PC, e a página do navegador tem a dela (CONTA-WEB).
+          -->
+          <button id="secao-conta" class="server-secao" type="button"
+                  data-painel="painel-conta"
+                  data-titulo="CONTA"
+                  data-sub="Entrar se quiser, e ser a mesma pessoa em todo aparelho">
+            <span class="server-secao-icone" data-glifo="chave"></span>
+            <span class="server-secao-texto">
+              <span class="server-secao-nome">CONTA</span>
+              <span class="nota">Opcional</span>
+            </span>
+          </button>
+        </li>
+<!-- CONTA-APP-FIM -->
 <li>
           <button id="secao-malha" class="server-secao" type="button"
                   data-painel="painel-malha"
@@ -4533,6 +4552,205 @@
   <p id="rede-relay-status" class="nota" role="status"></p>
 </section>
 <!-- REDE-RELAY-FIM -->
+<!-- CONTA-APP-INICIO -->
+<!--
+  CONFIGURAÇÕES › CONTA (desenho da conta; plano alcance e conta, C3). A regra
+  mora em `seele_core::conta`; as frases, em `FRASES_DA_CONTA`; o desenho, em
+  `camada-conta.js`. A senha e a frase entram em campos que se esvaziam depois
+  do pedido; a chave nunca vem à tela, e a frase só sob pedido, depois do aviso.
+-->
+<section id="painel-conta" class="server-painel-secao"
+         aria-labelledby="secao-conta" hidden>
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">SUA CONTA</h3>
+      <p class="nota">Opcional: sem conta, este PC funciona como sempre</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="conta-estado" class="server-frase">—</p>
+      <p id="conta-aviso-aparelhos" class="server-frase" hidden></p>
+      <div id="conta-formulario" class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">E-MAIL</span>
+          <input id="conta-email" type="email" spellcheck="false" autocomplete="email"
+                 autocapitalize="none" maxlength="254">
+        </label>
+        <label class="server-nome-campo">
+          <span class="rotulo">SENHA</span>
+          <input id="conta-senha" type="password" spellcheck="false"
+                 autocomplete="current-password" maxlength="1024">
+        </label>
+        <div class="porta-linha">
+          <button id="conta-entrar" class="botao-fantasma" type="button">ENTRAR</button>
+          <button id="conta-criar" class="botao-fantasma" type="button">CRIAR CONTA</button>
+        </div>
+        <p id="conta-criar-nota" class="nota"></p>
+      </div>
+      <div id="conta-confirmar" class="server-campo" hidden>
+        <label class="server-nome-campo">
+          <span class="rotulo">LINK DO E-MAIL DE CONFIRMAÇÃO</span>
+          <input id="conta-link" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="2048">
+        </label>
+        <div class="porta-linha">
+          <button id="conta-confirmar-email" class="botao-fantasma" type="button">CONFIRMAR E-MAIL</button>
+        </div>
+      </div>
+      <div id="conta-aberta" class="porta-linha" hidden>
+        <button id="conta-sincronizar" class="botao-fantasma" type="button">SINCRONIZAR AGORA</button>
+        <button id="conta-sair" class="botao-fantasma" type="button">SAIR DA CONTA</button>
+      </div>
+      <p id="conta-sair-nota" class="nota"></p>
+    </div>
+  </div>
+
+  <div id="conta-troca" class="server-bloco" hidden>
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">ESTE PC JÁ É OUTRA PESSOA</h3>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="conta-troca-texto" class="server-frase"></p>
+      <ul id="conta-troca-hospedados" class="server-lista"></ul>
+      <div class="porta-linha">
+        <button id="conta-troca-confirmar" class="botao-fantasma" type="button">TROCAR DE PESSOA</button>
+        <button id="conta-troca-desistir" class="botao-fantasma" type="button">NÃO TROCAR</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="conta-bloco-aparelhos" class="server-bloco" hidden>
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">APARELHOS CONECTADOS</h3>
+    </div>
+    <div class="server-bloco-corpo">
+      <ul id="conta-aparelhos" class="server-lista"></ul>
+      <p id="conta-aparelhos-nota" class="nota"></p>
+    </div>
+  </div>
+
+  <div id="conta-bloco-servidores" class="server-bloco" hidden>
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">SERVIDORES DA CONTA</h3>
+    </div>
+    <div class="server-bloco-corpo">
+      <ul id="conta-servidores" class="server-lista"></ul>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">FRASE DE RECUPERAÇÃO</h3>
+      <p class="nota">As 24 palavras são a sua identidade escrita de outro jeito</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="conta-frase-aviso" class="server-frase"></p>
+      <div class="porta-linha">
+        <button id="conta-mostrar-frase" class="botao-fantasma" type="button">MOSTRAR A FRASE</button>
+      </div>
+      <ol id="conta-frase" class="server-lista" hidden></ol>
+      <div id="conta-frase-confirmar" class="server-campo" hidden>
+        <p id="conta-frase-pedido" class="nota"></p>
+        <div id="conta-frase-campos"></div>
+        <div class="porta-linha">
+          <button id="conta-conferir-frase" class="botao-fantasma" type="button">CONFERIR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">RECUPERAR PELA FRASE</h3>
+      <p class="nota">Também sem conta</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <label class="server-nome-campo">
+        <span class="rotulo">AS 24 PALAVRAS, NA ORDEM</span>
+        <textarea id="conta-palavras" rows="3" spellcheck="false" autocomplete="off"
+                  autocapitalize="none"></textarea>
+      </label>
+      <p id="conta-sugestao" class="nota" aria-live="polite"></p>
+      <div class="porta-linha">
+        <button id="conta-recuperar" class="botao-fantasma" type="button">RECUPERAR A IDENTIDADE</button>
+      </div>
+      <label class="server-nome-campo">
+        <span class="rotulo">SENHA NOVA DA CONTA</span>
+        <input id="conta-senha-pela-frase" type="password" spellcheck="false"
+               autocomplete="new-password" maxlength="1024">
+      </label>
+      <div class="porta-linha">
+        <button id="conta-nova-senha-pela-frase" class="botao-fantasma" type="button">ESQUECI A SENHA: TROCAR PELA FRASE</button>
+      </div>
+      <p id="conta-esqueci-nota" class="nota"></p>
+    </div>
+  </div>
+
+  <div id="conta-bloco-senha" class="server-bloco" hidden>
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">TROCAR A SENHA</h3>
+    </div>
+    <div class="server-bloco-corpo">
+      <label class="server-nome-campo">
+        <span class="rotulo">SENHA NOVA</span>
+        <input id="conta-senha-nova" type="password" spellcheck="false"
+               autocomplete="new-password" maxlength="1024">
+      </label>
+      <div class="porta-linha">
+        <button id="conta-trocar-senha" class="botao-fantasma" type="button">TROCAR A SENHA</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">IDENTIDADES GUARDADAS</h3>
+      <p class="nota">As que já foram deste PC; nenhuma é apagada</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <ul id="conta-arquivadas" class="server-lista"></ul>
+      <ol id="conta-frase-arquivada" class="server-lista" hidden></ol>
+      <p id="conta-remover-nota" class="nota"></p>
+      <div class="porta-linha">
+        <button id="conta-remover-identidade" class="botao-fantasma" type="button">REMOVER MINHA IDENTIDADE DESTE PC</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">SEUS DADOS</h3>
+      <p class="nota">O que a conta guarda, e onde</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <p id="conta-lgpd" class="server-frase"></p>
+      <div class="porta-linha">
+        <button id="conta-exportar" class="botao-fantasma" type="button" hidden>EXPORTAR MEUS DADOS</button>
+        <button id="conta-apagar" class="botao-fantasma" type="button" hidden>APAGAR A CONTA</button>
+      </div>
+      <pre id="conta-exportado" class="nota" hidden></pre>
+    </div>
+  </div>
+
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">SERVIÇO DE CONTAS</h3>
+      <p class="nota">Para quem sobe o próprio</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <label class="server-nome-campo">
+        <span class="rotulo">ENDEREÇO</span>
+        <input id="conta-url" spellcheck="false" autocomplete="off"
+               autocapitalize="none" maxlength="512">
+      </label>
+      <div class="porta-linha">
+        <button id="conta-guardar-url" class="botao-fantasma" type="button">GUARDAR O ENDEREÇO</button>
+      </div>
+    </div>
+  </div>
+
+  <p id="conta-status" class="nota" role="status"></p>
+</section>
+<!-- CONTA-APP-FIM -->
 
 <section id="painel-malha" class="server-painel-secao"
          aria-labelledby="secao-malha" hidden>
@@ -6273,6 +6491,9 @@
 <script src="faixa-de-jogos.js"></script>
 <script src="tela-antes-de-hospedar.js"></script>
 <script src="camada-servidores.js"></script>
+<!-- CONTA-APP-INICIO -->
+<script src="camada-conta.js"></script>
+<!-- CONTA-APP-FIM -->
 <!--
   Depois de `tela-sessao.js`, e não é gosto: a chamada usa `naoMedido`,
   `medido`, `SEM_MEDIDA` e `blocos`, que são declarados lá. Declaração de função

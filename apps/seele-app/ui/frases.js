@@ -3529,6 +3529,9 @@ const SALA_PESSOAL = Object.freeze({
       "a sua internet usa mais de um endereço ao mesmo tempo, e o serviço de encontro não consegue confirmar você (tente outra rede)",
     SemResposta:
       "o serviço de encontro não respondeu. Ele pode estar fora do ar, ou ser de uma versão anterior",
+    // Conta SEELE, decisão M: vale o último aparelho que ligou «receber».
+    OutroAparelho:
+      "suas ligações estão chegando em outro aparelho seu, o último que passou a receber. Para receber neste, desligue e ligue «Receber ligações» aqui",
   }),
 
   /**
@@ -4994,3 +4997,112 @@ const FRASES_DO_RELAY = Object.freeze({
   naPagina: "O relay da Cloudflare de cada um é do app do SEELE: no navegador, a página não guarda a chave nem usa o relay.",
 });
 // REDE-RELAY-FIM
+
+// CONTA-APP-INICIO
+/**
+ * CONFIGURAÇÕES › CONTA, no app (desenho da conta; plano alcance e conta, C3).
+ * Desenhada por `camada-conta.js`. A página do navegador tem as dela
+ * (`FRASES_DA_CONTA_WEB`).
+ */
+const FRASES_DA_CONTA = Object.freeze({
+  semConta: "Sem conta. Este PC funciona como sempre: a conta só serve para ser a mesma pessoa em outros aparelhos.",
+  faltaConfirmar: (email) =>
+    `Conta criada para ${email}. Abra o e-mail que mandamos e cole aqui o link de confirmação; depois, entre.`,
+  entrou: (email, aparelho) => `Conectado como ${email}, neste PC (${aparelho}).`,
+  sincronizadoEm: (quando) => `Última sincronização: ${quando}.`,
+  nuncaSincronizou: "Ainda não sincronizou.",
+  // Decisão M, até o ponto de encontro novo entrar no ar.
+  outrosAparelhos: (n) =>
+    `Esta conta já está aberta em ${n === 1 ? "outro aparelho" : `${n} outros aparelhos`}. ` +
+    "Só um aparelho deve ficar recebendo ligações: nos outros, desligue «Receber ligações».",
+  // Decisão D.
+  criarNota: "Criar a conta usa a identidade deste PC: o seu código continua o mesmo.",
+  // Decisão H.
+  sairNota: "Sair da conta para a sincronização. A sua identidade e o seu código continuam neste PC.",
+  saiu: "Você saiu da conta. Este PC continua sendo você.",
+  criada: "Conta criada. Mandamos um e-mail de confirmação.",
+  confirmado: "E-mail confirmado. Agora é só entrar.",
+  entrouAgora: "Pronto, você entrou.",
+  sincronizou: ({ trouxe, levou }) =>
+    trouxe || levou ? `Sincronizado: ${trouxe} chegaram, ${levou} foram.` : "Sincronizado: nada mudou.",
+  // Decisões C e G.
+  troca: ({ codigo_atual, codigo_novo }) =>
+    `Este PC já é outra pessoa (código ${codigo_atual}). Trocar para a pessoa da conta (código ${codigo_novo})? ` +
+    "A identidade deste PC fica guardada em IDENTIDADES GUARDADAS e pode ser recuperada pela frase dela. " +
+    "Amigos e servidores daqui somam aos da conta.",
+  trocaHospedados: "Os servidores hospedados aqui passam para a pessoa da conta na próxima vez que subirem:",
+  trocou: "Trocado. Este PC agora é a pessoa da conta.",
+  naoTrocou: "Nada mudou: este PC continua sendo quem era.",
+  hospedadoEm: (aparelho) => `hospedado no PC ${aparelho}`,
+  semServidores: "Nenhum servidor na conta ainda.",
+  // Decisão H, com essas palavras.
+  encerrarNota:
+    "Encerrar um aparelho só corta a sincronização dele: quem estiver com ele continua com a sua chave. " +
+    "Para isso, o remédio é REMOVER MINHA IDENTIDADE e passar a ter um código novo.",
+  encerrar: "ENCERRAR",
+  esteAparelho: "este PC",
+  vistoEm: (quando) => `visto ${quando}`,
+  // Item 7 do desenho, com essas palavras, antes de mostrar a frase.
+  avisoDaFrase:
+    "Estas 24 palavras são a sua identidade escrita de outro jeito: quem as tiver vira você. " +
+    "Anote em papel, guarde longe do computador e não fotografe. " +
+    "Esquecer a senha e perder as 24 palavras perde a identidade: nem o SEELE consegue devolvê-la.",
+  pedidoDaFrase: (posicoes) =>
+    `Para confirmar que anotou, digite as palavras de número ${posicoes.slice(0, -1).join(", ")} e ${posicoes.at(-1)}.`,
+  palavraN: (n) => `PALAVRA ${n}`,
+  fraseConfere: "Confere. Guarde o papel em lugar seguro.",
+  fraseNaoConfere: "Alguma palavra não confere. Olhe o papel de novo.",
+  sugestao: (palavra) => `Você quis dizer «${palavra}»?`,
+  // Decisão I.
+  esqueciNota:
+    "Esqueceu a senha? Nesta versão, trocar a senha sem saber a antiga é só com as 24 palavras. " +
+    "Um link no e-mail sozinho não troca: quem tomasse o seu e-mail tomaria a conta junto.",
+  senhaTrocada: "Senha trocada. Os outros aparelhos precisam entrar de novo.",
+  recuperarMesma: "Essa frase já é a identidade deste PC.",
+  // Decisão H.
+  removerNota:
+    "Remover a identidade guarda a chave atual em IDENTIDADES GUARDADAS e cria outra: este PC passa a ter um código novo, " +
+    "e quem tem o código antigo deixa de achar este PC. Também sai da conta.",
+  removida: "Identidade removida deste PC. O código novo já vale.",
+  semArquivadas: "Nenhuma identidade guardada.",
+  arquivadaEm: (codigo, quando) => `${codigo} · guardada ${quando}`,
+  verFrase: "VER A FRASE",
+  // Item 8 do desenho (LGPD); o prazo do backup é o de `docs/implantar-contas.md`.
+  lgpd:
+    "A conta guarda no serviço de contas o seu e-mail, um resumo da senha que não deixa descobri-la, " +
+    "a sua chave pública, a sua identidade trancada com a sua senha (o serviço não consegue abri-la), " +
+    "as suas listas cifradas (servidores, amigos e perfil), que só os seus aparelhos leem, " +
+    "e os aparelhos conectados, com o nome e a hora. " +
+    "Apagar a conta apaga tudo isso do serviço na hora; a cópia de segurança, cifrada, some em até 30 dias. " +
+    "A sua identidade continua neste PC.",
+  exportado: "Os dados da conta estão abaixo, como o serviço os guarda.",
+  apagada: "Conta apagada. Este PC continua sendo você, sem conta.",
+  confirmarApagar: "Apagar a conta no serviço? Os outros aparelhos param de sincronizar. Esta ação não volta.",
+  confirmarRemover: "Remover a identidade deste PC e passar a ter um código novo?",
+  urlGuardada: "Endereço do serviço guardado.",
+  urlPadrao: "Usando o serviço de contas do projeto.",
+  aguarde: "Um momento…",
+  erros: Object.freeze({
+    sem_rede: "O serviço de contas não respondeu. Confira a internet e tente de novo; sem conta, o SEELE funciona igual.",
+    credenciais: "E-mail ou senha não conferem.",
+    email_nao_confirmado: "Falta confirmar o e-mail: cole o link que mandamos.",
+    conta_existe: "A identidade deste PC já tem uma conta. Entre nela com o e-mail e a senha dela.",
+    token_invalido: "Esse link de confirmação não vale mais. Peça outro criando a conta de novo com o mesmo e-mail.",
+    limite: "Muitas tentativas. Espere alguns minutos e tente de novo.",
+    sessao_vencida: "A sessão deste PC venceu. Entre de novo.",
+    nao_entrou: "Entre na conta primeiro.",
+    outra_conta: "Este PC está em outra conta. Saia dela antes.",
+    senha_vazia: "Escreva uma senha.",
+    frase: "A frase não confere: são 24 palavras da lista, na ordem.",
+    cofre_nao_abre: "A conta abriu, mas a identidade guardada nela não. Tente a senha de novo, ou recupere pela frase.",
+    cota: "A conta chegou ao limite do que guarda.",
+    url: "O endereço precisa começar com https://. E só dá para trocá-lo fora da conta.",
+    disco: "Não consegui ler ou gravar neste PC. Confira o espaço em disco.",
+    sem_troca: "Não há troca esperando. Entre ou recupere de novo.",
+    nao_encontrada: "Essa identidade não está mais guardada aqui.",
+  }),
+  desconhecida: "Não deu certo agora. Tente de novo.",
+  // No alto de CONTA na casca larga: a página tem a seção dela (CONTA-WEB).
+  naPagina: "Esta é a conta do app do SEELE. No navegador, use a seção CONTA desta página.",
+});
+// CONTA-APP-FIM

@@ -93,6 +93,9 @@ pub(crate) enum Registro {
     /// O ponto não respondeu a dois registros seguidos: fora do ar, ou anterior
     /// ao ENC/2.
     SemResposta,
+    /// As ligações desta pessoa estão chegando noutro aparelho dela, o último
+    /// que ligou o receber (conta SEELE, decisão M): este parou de disputar.
+    OutroAparelho,
 }
 
 /// Por que a sala não subiu.
@@ -123,6 +126,7 @@ pub(crate) fn registro_de(
         },
         Some(Estado::CookieRecusado) => Registro::CookieRecusado,
         Some(Estado::SemResposta) => Registro::SemResposta,
+        Some(Estado::OutroAparelho { .. }) => Registro::OutroAparelho,
     }
 }
 
@@ -158,8 +162,24 @@ pub(crate) async fn subir_em(
         seele_server::hospedagem::Hospedagem::iniciar_sala_local(porta, semente.bytes(), apelido)
             .await
     } else {
-        seele_server::hospedagem::Hospedagem::iniciar_sala(porta, semente.bytes(), apelido, ponto)
-            .await
+        // Este aparelho no registro (decisão M): o id guardado com a
+        // identidade e a hora em que o receber ligou, que é agora.
+        let aparelho = seele_ffi::aparelho_desta_maquina(config).map(|id| {
+            seele_server::alcance::encontro::Aparelho {
+                id,
+                ligou: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            }
+        });
+        seele_server::hospedagem::Hospedagem::iniciar_sala_do_aparelho(
+            porta,
+            semente.bytes(),
+            apelido,
+            ponto,
+            aparelho,
+        )
+        .await
     };
     subida.map_err(|erro| {
         let falha = match crate::classificar(&erro) {

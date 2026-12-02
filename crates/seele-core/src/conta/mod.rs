@@ -39,7 +39,7 @@ use seele_conta::senha::{self, Parametros};
 use seele_conta::{cofre, frase, Aleatorio};
 
 pub use seele_conta::api::Aparelho;
-pub use seele_conta::frase::{Frase, PALAVRAS_NA_FRASE};
+pub use seele_conta::frase::{sugerir as sugerir_palavra, Frase, PALAVRAS_NA_FRASE};
 pub use seele_conta::senha::PARAMETROS;
 pub use seele_conta::{listas, Aleatorio as FonteDeAcaso};
 
@@ -824,7 +824,7 @@ impl Conta {
     /// (nada é levado), e os de rede.
     pub async fn sincronizar(
         &self,
-        fontes: &mut dyn sincronia::FontesLocais,
+        fontes: &mut (dyn sincronia::FontesLocais + Send),
     ) -> Result<sincronia::Sincronizou, ErroDaConta> {
         let sessao = self.sessao()?;
         let identidade = zeroize::Zeroizing::new(self.identidade()?);

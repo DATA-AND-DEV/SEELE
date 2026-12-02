@@ -110,6 +110,11 @@ const RECUSA_SALA = "este comando controla a sala nativa; no navegador a convers
 // (`FRASES_DO_RELAY.naPagina`).
 const RECUSA_RELAY = "o relay da Cloudflare de cada um é do app do SEELE: a página não guarda a chave nem usa o relay";
 // REDE-RELAY-FIM
+// CONTA-APP-INICIO — a conta do app (CONFIGURAÇÕES › CONTA, `camada-conta.js`):
+// a identidade e o cofre moram no disco do PC. A página fala com o serviço de
+// contas pela seção dela (CONTA-WEB, `conta-web.js`), não por estes comandos.
+const RECUSA_CONTA_DO_APP = "a conta do app mora no PC: no navegador, use a seção CONTA da página";
+// CONTA-APP-FIM
 // A tecla de falar com outra janela na frente (`tecla_global.rs`): é um atalho
 // do sistema, e a página não registra um. Ligá-la é recusado pelo nome; a
 // pergunta pelo estado (`estado_da_tecla_global`) é atendida com `null`, que a
@@ -198,6 +203,29 @@ const RECUSAS_NOMEADAS = new Map([
   ["testar_relay_cloudflare", RECUSA_RELAY],
   ["teto_do_relay_cloudflare", RECUSA_RELAY],
   // REDE-RELAY-FIM
+  // CONTA-APP-INICIO
+  ["conta_apagar", RECUSA_CONTA_DO_APP],
+  ["conta_aparelhos", RECUSA_CONTA_DO_APP],
+  ["conta_conferir_frase", RECUSA_CONTA_DO_APP],
+  ["conta_confirmar_email", RECUSA_CONTA_DO_APP],
+  ["conta_confirmar_troca", RECUSA_CONTA_DO_APP],
+  ["conta_criar", RECUSA_CONTA_DO_APP],
+  ["conta_definir_url", RECUSA_CONTA_DO_APP],
+  ["conta_desistir_da_troca", RECUSA_CONTA_DO_APP],
+  ["conta_encerrar_aparelho", RECUSA_CONTA_DO_APP],
+  ["conta_entrar", RECUSA_CONTA_DO_APP],
+  ["conta_estado", RECUSA_CONTA_DO_APP],
+  ["conta_exportar", RECUSA_CONTA_DO_APP],
+  ["conta_frase_arquivada", RECUSA_CONTA_DO_APP],
+  ["conta_mostrar_frase", RECUSA_CONTA_DO_APP],
+  ["conta_nova_senha_pela_frase", RECUSA_CONTA_DO_APP],
+  ["conta_recuperar_pela_frase", RECUSA_CONTA_DO_APP],
+  ["conta_remover_identidade", RECUSA_CONTA_DO_APP],
+  ["conta_sair", RECUSA_CONTA_DO_APP],
+  ["conta_sincronizar", RECUSA_CONTA_DO_APP],
+  ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
+  ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
+  // CONTA-APP-FIM
 ]);
 
 const SO_NO_PC_MODERAR = "moderar e administrar o servidor é pelo PC: no navegador largo ou no app";
