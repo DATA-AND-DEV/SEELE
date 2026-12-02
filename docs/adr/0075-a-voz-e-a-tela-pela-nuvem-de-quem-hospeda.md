@@ -141,9 +141,12 @@ dela é ignorado sem derrubar a sessão (registrado).
 
 A Cloudflare só assina uma faixa que já tem pacotes (achado 3 da prova). Com o
 portão da voz fechado, o app e a página mandam um quadro Opus mínimo (só o
-TOC, 1 byte antes da cifra) a cada 400 ms, como o DTX; quem ouve ignora, para
-«quem fala» e para o nível, uma carga decifrada de até 2 bytes (decisão do
-coordenador, 02/12/2026).
+TOC, 1 byte antes da cifra) a cada 200 ms (`INTERVALO_DA_VOZ_CALADA_MS`);
+quem ouve ignora, para «quem fala» e para o nível, uma carga decifrada de até
+2 bytes (decisão do coordenador, 02/12/2026). Eram 400 ms, o intervalo do DTX;
+caiu para 200 ms porque com o limiar de queda de 800 ms (abaixo) um único
+pacote perdido já fazia uma queda falsa, e a 200 ms são precisos quatro
+seguidos (~1 em um milhão a 3% de perda).
 
 ### Assistir e pedir quadro-chave
 
@@ -189,7 +192,7 @@ fora»).
 
 Decisão do coordenador de 02/12/2026, achado da N6. `ClientMessage::NuvemCaiu`
 entra no fim da lista do cliente do 15 (ainda não publicado). O **membro**
-nota a queda pelo silêncio — com a voz calada a cada 400 ms toda voz assinada
+nota a queda pelo silêncio — com a voz calada a cada 200 ms toda voz assinada
 manda algo; nenhuma faixa assinada com pacote por 800 ms (havendo ao menos
 uma), ou o ICE caído —, manda `NuvemCaiu` e volta sozinho ao caminho de hoje;
 se assistia uma tela pela nuvem, manda `WatchScreen` de novo. O **servidor**
@@ -227,7 +230,73 @@ app passa o caminho do arquivo dela por `Hospedagem::iniciar_guardado`
 
 ## O app (N6)
 
-_A completar pela N6._
+O orquestrador é `seele_core::nuvem::membro`: um ator por conexão
+(`NuvemDoCliente`), que fala com o motor do enlace por uma fila
+(`ParaOMotor`) e é abortado quando a conexão cai.
+
+- **A negociação.** Com `NuvemLigada`, o membro abre a conexão com o SFU
+  (`NuvemAbrir`, só o canal de dados) e publica a voz (`NuvemPublicar`); a tela
+  e a câmera são publicadas ao transmitir. Uma negociação por vez. Na
+  **colisão** (um `NuvemAssinar` que cruza com o `NuvemPublicar` dele), o
+  membro é o par educado: desfaz a oferta dele
+  (`RemetenteDaNuvem::responder_desfazendo`), responde a do servidor e publica
+  de novo.
+- **A voz** sai pela nuvem quando ela está ligada (`MediaChannel` ganha o ramo
+  `VozDaNuvem`), cifrada com a chave do grupo (`ChaveDoGrupo`; uma época nova
+  recria os cifradores), e a que desce entra na mesma cadeia dos datagramas.
+  O `ssrc` e a sequência vêm da faixa; a sequência é ajustada pelas vozes
+  caladas puladas, para a cadeia não ver perda onde houve silêncio.
+- **Quem fala**, pela nuvem, é medido por quem ouve (o servidor não vê a voz):
+  uma pessoa fala enquanto chega voz dela que não é a calada, com um rabo de
+  250 ms (`RABO_DA_FALA`, o mesmo `SPEAKING_TAIL` do servidor). Vai ao retrato
+  por `Aviso::FalandoPelaNuvem`.
+- **A tela** que sai vai pela faixa da nuvem (H.264, só Constrained Baseline
+  `42e01f`, packetization-mode 1, PT 108 e RTX 109, ritmo ≤ 9 Mbit/s); a que
+  desce reaproveita o leitor da faixa da mídia RTP (`LeitorDaFaixa`), com a
+  abertura que chega pelo `TelaPorMidia` do servidor. **O quadro-chave é
+  pedido pelo controle** (`RequestKeyFrame`), nunca pelo PLI.
+- **A queda.** Nenhuma voz assinada com pacote por 800 ms
+  (`SILENCIO_QUE_E_QUEDA`, conferido a cada 100 ms, havendo ao menos uma
+  assinada), ou o ICE caído: o membro manda `NuvemCaiu` e volta sozinho
+  (reenvia os `WatchScreen` e a abertura da transmissão pelo caminho de
+  hoje). Um `NuvemDesligada` faz a mesma volta, sem o `NuvemCaiu`.
+- **A reconexão** abre uma sessão nova com o SFU: o ator da conexão velha
+  morre com ela, e o servidor fecha o que a sessão velha tinha.
+- **O retrato** ganha `pela_nuvem`; o registro da chamada grava `como:
+  nuvem` (e entrar ou sair da nuvem conta como troca de caminho). A tela da
+  ligação diz «PELA NUVEM» no lugar do caminho, e quem hospeda lê a linha do
+  servidor: «A voz e a tela deste servidor saem pela nuvem.» ou «A cota da
+  nuvem acabou: saindo do seu PC.» (bloco `NUVEM-CHAMADA` de `frases.js`).
+- **O aviso de qualidade e o diagnóstico** continuam medindo o lado de quem
+  ouve: a voz da nuvem entra na mesma cadeia dos datagramas, e a janela de
+  recepção relata a perda e o jitter (`RelatoDeRecepcao`) como antes; o
+  registro da chamada guarda as amostras com `pela_nuvem`. **O que deixa de
+  medir é a subida**: o servidor não vê a voz que vai pela nuvem, então não há
+  `UplinkLoss` dela. Duas consequências: a perda entre quem fala e a
+  Cloudflare entra inteira na conta da descida de quem ouve (o sinal de
+  `seele-server/src/sinal.rs` desconta só a subida que mede), e a malha do ADR
+  0036 (encolher o microfone pela perda de subida) não reage pela nuvem. Fica
+  para depois: medir a subida pelo RTCP da Cloudflare (os relatos de recepção
+  do SFU chegam à conexão do membro).
+
+Medido nos testes de ponta a ponta (`seele-conformance`,
+`voz_e_tela_pela_nuvem.rs`, com o `SfuDeTeste` e o servidor real), 02/12/2026:
+
+- a primeira voz chega em < 500 ms; a faixa de quem está calado continua
+  assinável;
+- a nuvem inteira cai: a maior lacuna da voz fica entre 0,2 e 0,8 s;
+- **um membro só** perde a nuvem (`SfuDeTeste::derrubar_sessao`): ele nota em
+  ~0,8 s, passa à ponte, continua ouvindo e sendo ouvido, os outros ficam na
+  nuvem, e a maior lacuna de cada voz é de 0,82–0,84 s (a folga até 1 s é
+  pequena: quase toda a lacuna é o limiar);
+- **3% de perda por 60 s** em duas pessoas caladas não derruba ninguém (com a
+  voz calada a 400 ms, derrubava com um único pacote perdido);
+- a tela com todo PLI filtrado: a primeira chave chega em ~100 ms pelo
+  controle; com 3% de perda na rede, o NACK/RTX recupera quase tudo (~300
+  quadros em 10 s, a maior lacuna ~0,1 s). Uma perda que o RTX não recupere
+  (não medida) pode deixar a imagem parada até ~2 s a cada quebra: quem
+  transmite manda no máximo uma chave a cada 2 s (`ENTRE_CHAVES_PELA_MIDIA`),
+  e quem assiste repete o pedido a cada 1 s.
 
 ## A página (N7)
 
