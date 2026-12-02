@@ -4770,6 +4770,9 @@ fn every_section_of_the_settings_screen_carries_the_panel_and_the_heading_it_ope
             // (o relay da Cloudflare de cada um, desenho de alcance §2). Do
             // aplicativo, como a MALHA: a chave e o teto valem neste PC.
             "secao-rede",
+            // CONTA: a conta SEELE deste PC (plano alcance e conta, C3). Do
+            // aplicativo: a identidade e o cofre moram no disco desta máquina.
+            "secao-conta",
             // MALHA: quanto da internet **deste computador** vai para servir
             // outras pessoas. A auditoria pediu que ela deixasse de se chamar
             // pelo nome da arquitetura (ver `data-titulo`), e o nome do grupo é
@@ -21841,16 +21844,22 @@ fn a_semente_da_sala_nunca_atravessa_a_webview() {
         .filter(|c| !c.is_whitespace())
         .collect();
     // Duas idas, e só elas: a de sempre e a do modo local da build de teste
-    // (E9 da 0.17), que sobe a mesma sala só em loopback.
-    let idas = subir_em
+    // (E9 da 0.17), que sobe a mesma sala só em loopback. A de sempre pode ser
+    // a que diz o aparelho ao ponto (`iniciar_sala_do_aparelho`, conta SEELE,
+    // decisão M): a mesma sala, com o id do aparelho no MORO3.
+    let de_sempre = subir_em
         .matches("iniciar_sala(porta,semente.bytes(),")
         .count()
+        + subir_em
+            .matches("iniciar_sala_do_aparelho(porta,semente.bytes(),")
+            .count();
+    let idas = de_sempre
         + subir_em
             .matches("iniciar_sala_local(porta,semente.bytes(),")
             .count();
     assert!(
         subir_em.contains("letsemente=seele_ffi::semente_da_sala(config)")
-            && subir_em.contains("iniciar_sala(porta,semente.bytes(),")
+            && de_sempre >= 1
             && subir_em.matches("semente.").count() == idas
             && idas <= 2,
         "a semente faz em `sala::subir_em` outra coisa além de ir a `iniciar_sala`"

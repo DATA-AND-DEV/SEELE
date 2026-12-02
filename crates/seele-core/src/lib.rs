@@ -93,6 +93,9 @@ pub mod chegada;
 pub mod client;
 pub mod confere_codigo;
 pub mod conhecidos;
+/// A conta SEELE no aparelho (C3): o cliente do serviço de contas, a troca de
+/// pessoa, o arquivo de identidades e a sincronização das listas.
+pub mod conta;
 pub mod de_fora;
 pub use seele_sessao::despedida;
 /// A dobra de uma mensagem do servidor no `Room`, e os eventos da casca que

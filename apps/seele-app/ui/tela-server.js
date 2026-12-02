@@ -176,6 +176,11 @@ function abrirSecao(id) {
     if (atual && botao.dataset.painel === "painel-rede") {
       desenharRede().catch((falha) => console.warn("rede:", falha));
     }
+    // CONTA-APP-INICIO — a conta pode ter mudado noutro aparelho desde a última vez.
+    if (atual && botao.dataset.painel === "painel-conta" && typeof desenharConta === "function") {
+      desenharConta().catch((falha) => console.warn("conta:", falha));
+    }
+    // CONTA-APP-FIM
   }
   // Na janela estreita, abrir uma seção esconde a lista, e com ela o botão que tinha o foco: o foco vai para o título da seção (que não é
   // controle, `tabindex="-1"`), e o leitor de tela começa por ele. O SEÇÕES devolve o foco ao botão da seção que estava aberta.

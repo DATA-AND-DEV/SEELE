@@ -59,6 +59,8 @@ mod notificacao;
 mod perfil_padrao;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
+// CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
+mod conta;
 mod rede;
 mod registro_de_chamada;
 // A redução de imagem de MOD mora no `seele-sessao` desde a Tarefa 2.6 da F4.
@@ -12198,6 +12200,421 @@ async fn testar_relay_cloudflare(
     rede::testar(&relay).await
 }
 
+// ── CONFIGURAÇÕES › CONTA (plano alcance e conta, C3) ─────────────────────
+// A regra é do núcleo (`seele_core::conta`, pela FFI); `conta.rs` guarda a
+// instância única, a troca pendente e o que só a casca sabe. Cada comando
+// devolve o que a tela redesenha, ou o código da falha (`FRASES_DA_CONTA.erros`).
+
+/// O que CONFIGURAÇÕES › CONTA mostra agora. Nunca a sessão nem a chave.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_estado(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    conta::tela(&conta, &config_dir(&app))
+}
+
+/// Troca o endereço do serviço de contas (vazio volta ao do projeto).
+///
+/// # Errors
+///
+/// `"url"` para um endereço que não é `https://`, ou com sessão aberta.
+#[tauri::command]
+fn conta_definir_url(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    url: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .definir_url(&url)
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Cria a conta com a identidade deste PC (o código não muda) e manda o
+/// e-mail de confirmação.
+///
+/// # Errors
+///
+/// `"conta_existe"`, `"senha_vazia"`, `"sem_rede"`, `"limite"`…
+#[tauri::command]
+async fn conta_criar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    email: String,
+    senha: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config)?
+        .criar(&email, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Confirma o e-mail pelo link colado (ou só o token).
+///
+/// # Errors
+///
+/// `"token_invalido"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_confirmar_email(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    link: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .confirmar(&link)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Entra na conta. Se este PC já é outra pessoa, nada muda: a troca fica
+/// esperando `conta_confirmar_troca` e a tela mostra o resumo (decisão C).
+/// Entrando, a primeira sincronização roda na hora.
+///
+/// # Errors
+///
+/// `"credenciais"`, `"email_nao_confirmado"`, `"cofre_nao_abre"`, `"sem_rede"`…
+#[tauri::command]
+async fn conta_entrar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    email: String,
+    senha: String,
+) -> Result<conta::Entrada, String> {
+    let config = config_dir(&app);
+    let senha = zeroize::Zeroizing::new(senha);
+    let entrou = conta
+        .conta(&config)?
+        .entrar(&email, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    let outros_aparelhos = match entrou {
+        seele_ffi::conta::Entrou::MesmaPessoa { outros_aparelhos } => {
+            if let Err(falha) = conta.sincronizar(&config).await {
+                tracing::info!(falha, "a primeira sincronização da conta não deu");
+            }
+            outros_aparelhos
+        }
+        seele_ffi::conta::Entrou::OutraPessoa(troca) => {
+            conta.guardar_troca(troca);
+            0
+        }
+    };
+    Ok(conta::Entrada {
+        outros_aparelhos,
+        tela: conta::tela(&conta, &config)?,
+    })
+}
+
+/// Confirma a troca de pessoa pendente: a identidade deste PC vai para o
+/// arquivo, a da conta entra, a sala religa com ela e as listas somam.
+///
+/// # Errors
+///
+/// `"sem_troca"` sem troca pendente; `"disco"`.
+#[tauri::command]
+async fn conta_confirmar_troca(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let troca = conta.tirar_troca().ok_or_else(|| "sem_troca".to_owned())?;
+    let estado = conta
+        .conta(&config)?
+        .confirmar_troca(troca)
+        .map_err(|e| conta::codigo(&e))?;
+    conta::religar_a_sala(&app).await;
+    if estado.entrou {
+        if let Err(falha) = conta.sincronizar(&config).await {
+            tracing::info!(falha, "a sincronização depois da troca não deu");
+        }
+    }
+    conta::tela(&conta, &config)
+}
+
+/// Desiste da troca pendente: este PC continua quem era.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_desistir_da_troca(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    if let Some(troca) = conta.tirar_troca() {
+        conta.conta(&config)?.desistir_da_troca(troca).await;
+    }
+    conta::tela(&conta, &config)
+}
+
+/// Sai da conta neste PC. A identidade fica (decisão H).
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_sair(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .sair()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Os aparelhos com sessão aberta nesta conta.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sessao_vencida"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_aparelhos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<seele_ffi::conta::Aparelho>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .aparelhos()
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Encerra um aparelho pela lista (só corta a sincronização dele).
+///
+/// # Errors
+///
+/// Os de `conta_aparelhos`.
+#[tauri::command]
+async fn conta_encerrar_aparelho(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    id: String,
+) -> Result<Vec<seele_ffi::conta::Aparelho>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .encerrar_aparelho(&id)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Troca a senha da conta deste PC.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"senha_vazia"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_trocar_senha(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    senha: String,
+) -> Result<(), String> {
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config_dir(&app))?
+        .trocar_senha(&senha)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// «Esqueci a senha»: as 24 palavras assinam a senha nova.
+///
+/// # Errors
+///
+/// `"frase"`, `"senha_vazia"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_nova_senha_pela_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    palavras: String,
+    senha: String,
+) -> Result<(), String> {
+    let palavras = zeroize::Zeroizing::new(palavras);
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config_dir(&app))?
+        .nova_senha_pela_frase(&palavras, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Recuperar a identidade pela frase, também sem conta: a troca fica esperando
+/// `conta_confirmar_troca` (a tela traz o resumo). Sem troca na tela, a frase
+/// já era a deste PC.
+///
+/// # Errors
+///
+/// `"frase"`, `"disco"`.
+#[tauri::command]
+fn conta_recuperar_pela_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    palavras: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let palavras = zeroize::Zeroizing::new(palavras);
+    if let Some(troca) = conta
+        .conta(&config)?
+        .recuperar_pela_frase(&palavras)
+        .map_err(|e| conta::codigo(&e))?
+    {
+        conta.guardar_troca(troca);
+    }
+    conta::tela(&conta, &config)
+}
+
+/// A palavra da lista mais perto da digitada, para corrigir enquanto digita.
+#[tauri::command]
+fn conta_sugerir_palavra(palavra: String) -> Option<String> {
+    seele_ffi::conta::sugerir_palavra(&palavra).map(str::to_owned)
+}
+
+/// A frase de 24 palavras deste PC, em blocos, e as posições a confirmar. Só
+/// sob pedido, depois do aviso (decisão 7).
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_mostrar_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::FraseNaTela, String> {
+    let frase = conta
+        .conta(&config_dir(&app))?
+        .frase()
+        .map_err(|e| conta::codigo(&e))?;
+    Ok(conta::frase_em_blocos(&frase))
+}
+
+/// Confere as palavras digitadas nas posições pedidas.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_conferir_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    respostas: Vec<(usize, String)>,
+) -> Result<bool, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .conferir_frase(&respostas)
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// A frase de uma identidade do arquivo, para anotar e recuperar quando quiser.
+///
+/// # Errors
+///
+/// `"nao_encontrada"`.
+#[tauri::command]
+fn conta_frase_arquivada(app: AppHandle, nome: String) -> Result<conta::FraseNaTela, String> {
+    let config = config_dir(&app);
+    let pasta = seele_ffi::pasta_da_identidade(
+        std::path::Path::new(&config),
+        std::env::var(seele_ffi::VARIAVEL_DA_IDENTIDADE)
+            .ok()
+            .as_deref(),
+    );
+    seele_ffi::conta::identidades::PastaDaIdentidade::nova(&pasta)
+        .frase_da_arquivada(&nome)
+        .map(|frase| conta::frase_em_blocos(&frase))
+        .ok_or_else(|| "nao_encontrada".to_owned())
+}
+
+/// «Remover minha identidade deste PC»: a chave vai para o arquivo e nasce
+/// outra (um código novo). Sai da conta, e a sala religa com a chave nova.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_remover_identidade(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .remover_identidade()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::religar_a_sala(&app).await;
+    conta::tela(&conta, &config)
+}
+
+/// Uma rodada de sincronização das listas.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sessao_vencida"`, `"sem_rede"`, `"disco"`.
+#[tauri::command]
+async fn conta_sincronizar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta.sincronizar(&config).await?;
+    conta::tela(&conta, &config)
+}
+
+/// Exporta o que o serviço tem da conta (LGPD), como texto JSON.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_exportar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<String, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .exportar()
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Apaga a conta no serviço. A identidade deste PC fica.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_apagar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .apagar()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+// ── fim de CONFIGURAÇÕES › CONTA ─────────────────────────────────────────
+
 fn preferencias<R: tauri::Runtime>(
     app: &AppHandle<R>,
 ) -> Option<seele_ffi::preferences::Preferences> {
@@ -14193,6 +14610,8 @@ fn main() {
         .manage(recorte::ImagensARecortar::default())
         // O relay da Cloudflare de cada um, um só para a tela e a ligação (`rede.rs`).
         .manage(rede::RelayDoApp::default())
+        // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
+        .manage(conta::ContaDoApp::default())
         // A janela vir à frente devolve a tecla ao sistema, e sair da frente a
         // pede; fechada, devolve. Só avisa: este fecho roda na thread principal.
         .on_window_event(|janela, evento| {
@@ -14389,6 +14808,9 @@ fn main() {
                 app.handle().clone(),
                 sala::Subida::da_producao(app.handle()),
             ));
+            // CONTA (plano alcance e conta, C3): com sessão aberta, as listas
+            // da conta somam às deste PC ao abrir, em segundo plano.
+            tauri::async_runtime::spawn(conta::sincronizar_ao_abrir(app.handle().clone()));
             tracing::info!(millis = arranque.elapsed().as_millis(), "janela pronta");
             Ok(())
         })
@@ -14431,6 +14853,27 @@ fn main() {
             teto_do_relay_cloudflare,
             esquecer_relay_cloudflare,
             testar_relay_cloudflare,
+            conta_estado,
+            conta_definir_url,
+            conta_criar,
+            conta_confirmar_email,
+            conta_entrar,
+            conta_confirmar_troca,
+            conta_desistir_da_troca,
+            conta_sair,
+            conta_aparelhos,
+            conta_encerrar_aparelho,
+            conta_trocar_senha,
+            conta_nova_senha_pela_frase,
+            conta_recuperar_pela_frase,
+            conta_sugerir_palavra,
+            conta_mostrar_frase,
+            conta_conferir_frase,
+            conta_frase_arquivada,
+            conta_remover_identidade,
+            conta_sincronizar,
+            conta_exportar,
+            conta_apagar,
             versoes_instaladas,
             servidores_guardados,
             criar_servidor,

@@ -82,6 +82,16 @@ sha2 = "0.10.9"
 tar = "0.4"
 flate2 = "1"
 
+# A conta SEELE do lado do cliente (C2): a frase, a senha, o cofre, as listas
+# cifradas e os tipos do contrato. O cliente HTTP dela mora aqui (`conta`), com
+# o `reqwest` que este crate já tem; a lib é pura e compila também para wasm.
+seele-conta = { path = "../seele-conta" }
+# A chave aberta do cofre e a senha somem da memória ao sair de cena. A mesma
+# versão do `seele-conta`.
+zeroize = "1.9.0"
+# O ícone de um servidor viaja nas listas da conta como URL de dados.
+base64 = "0.22"
+
 [features]
 # O gêmeo do guarda da F5 (`seele-server`, a mesma feature), do lado de quem
 # liga: um teste que ia perguntar à VPS de produção, pelo quarto ou pela batida,
@@ -154,6 +164,12 @@ tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring
 # provar a volta pelo relay de ponta a ponta (`enlace/a_volta_pelo_relay.rs`).
 # Só em teste: a feature nunca chega ao produto.
 seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste"] }
+# O serviço de contas de verdade numa porta local, para o cliente da conta
+# (`tests/conta_no_aparelho.rs`) falar o contrato pelo HTTP de verdade. Só em
+# teste: o produto nunca o conhece (exceção nominal em `xtask/src/check_deps.rs`).
+seele-contas = { path = "../seele-contas" }
+# A pasta de cada aparelho de teste. Já na árvore pelo `seele-server`.
+tempfile = "3.27.0"
 
 # **A folha do workspace, com uma troca só: `unsafe_code` em `deny`, e não em
 # `forbid`** (decisão W3). O `forbid` não se derruba com `allow`, e a árvore
