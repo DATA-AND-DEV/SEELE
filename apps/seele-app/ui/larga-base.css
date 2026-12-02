@@ -42,8 +42,8 @@
 }
 
 /* CONFIGURAÇÕES: o que é do app sai do painel e fica a frase dele (a
-   atualização, as versões, o caminho entre pares). */
-:root[data-casca="larga"] :is(#painel-atualizacao, #painel-versoes, #painel-malha) .server-bloco {
+   atualização, as versões, o caminho entre pares, a REDE). */
+:root[data-casca="larga"] :is(#painel-atualizacao, #painel-versoes, #painel-malha, #painel-rede) .server-bloco {
   display: none;
 }
 

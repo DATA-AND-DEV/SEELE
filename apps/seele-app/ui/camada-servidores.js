@@ -866,3 +866,141 @@ $("malha-empresta").addEventListener("click", () => {
     console.warn("malha:", falha),
   );
 });
+
+// REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN»
+// (desenho de alcance, §2): o relay é da conta de quem usa, e só no app.
+// ------------------------------------------------------------------ REDE
+//
+// O relay da Cloudflare de cada um (desenho de alcance, §2). A regra é do
+// núcleo (`seele_core::relay_cloudflare`): a chave, o aceite, o teto e o uso do
+// mês moram lá, e cada comando devolve o estado novo, que esta tela só desenha.
+// O token entra pelo campo de senha, vai ao Rust e o campo se esvazia: ele
+// nunca volta à tela.
+
+/** O último estado que o Rust mandou (`EstadoDoRelay`). */
+let relayEmMaos = null;
+
+/** A frase de uma recusa do Rust, pelo código; nunca o texto colado. */
+function fraseDoRelayRecusado(codigo) {
+  return FRASES_DO_RELAY.recusas[codigo] ?? FRASES_DO_RELAY.desconhecida;
+}
+
+/** O mês `AAAA-MM` por extenso: «dezembro de 2026». */
+function mesDoRelay(mes) {
+  const [ano, numero] = String(mes ?? "").split("-");
+  const nome = FRASES_DO_RELAY.meses[Number(numero) - 1];
+  return nome && ano ? `${nome} de ${ano}` : String(mes ?? "");
+}
+
+/** Bytes em GB, como a Cloudflare conta (decimal), com uma casa. */
+function gbDoRelay(bytes) {
+  return (Number(bytes || 0) / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+}
+
+/** O aceite, com as palavras entre `*` em destaque, montado por DOM. */
+function desenharAceiteDoRelay() {
+  const alvo = $("rede-relay-aceite");
+  if (alvo.childNodes.length) return;
+  FRASES_DO_RELAY.aceite.split("*").forEach((pedaco, i) => {
+    if (i % 2 === 1) {
+      const forte = document.createElement("strong");
+      forte.textContent = pedaco;
+      alvo.append(forte);
+    } else {
+      alvo.append(document.createTextNode(pedaco));
+    }
+  });
+}
+
+/** Desenha a seção REDE a partir do estado do Rust. */
+async function desenharRede() {
+  desenharAceiteDoRelay();
+  $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
+  $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
+  try {
+    relayEmMaos = await invoke("relay_cloudflare");
+  } catch (falha) {
+    $("rede-relay-status").textContent = fraseDoRelayRecusado(falha);
+    return;
+  }
+  pintarRede(relayEmMaos);
+}
+
+function pintarRede(estado) {
+  if (!estado) return;
+  relayEmMaos = estado;
+  $("rede-relay-estado").textContent = estado.configurado
+    ? FRASES_DO_RELAY.comChave(estado.final_da_chave ?? "")
+    : FRASES_DO_RELAY.semChave;
+  $("rede-relay-esquecer").hidden = !estado.configurado;
+  $("rede-relay-aceite-estado").textContent = estado.aceito ? FRASES_DO_RELAY.aceito : FRASES_DO_RELAY.naoAceito;
+  $("rede-relay-aceitar").textContent = estado.aceito ? FRASES_DO_RELAY.botaoRetirar : FRASES_DO_RELAY.botaoAceitar;
+  // O campo do limite só é reescrito quando ninguém está digitando nele.
+  if (document.activeElement !== $("rede-relay-teto")) $("rede-relay-teto").value = String(estado.teto_gb);
+  const mes = mesDoRelay(estado.mes);
+  const noTeto = Number(estado.usados_no_mes) >= Number(estado.teto_gb) * 1e9;
+  $("rede-relay-uso").textContent = noTeto
+    ? FRASES_DO_RELAY.noTeto({ mes, teto: estado.teto_gb.toLocaleString("pt-BR") })
+    : FRASES_DO_RELAY.uso({ mes, usados: gbDoRelay(estado.usados_no_mes), teto: estado.teto_gb.toLocaleString("pt-BR") });
+}
+
+/** Faz um pedido ao relay, desenha o estado que volta e escreve a frase. */
+async function mexerNoRelay(pedido, frase) {
+  const status = $("rede-relay-status");
+  try {
+    const estado = await pedido();
+    pintarRede(estado);
+    status.textContent = typeof frase === "function" ? frase(estado) : frase;
+    return true;
+  } catch (falha) {
+    status.textContent = fraseDoRelayRecusado(falha);
+    return false;
+  }
+}
+
+$("rede-relay-guardar").addEventListener("click", async () => {
+  const id = $("rede-relay-id").value;
+  const token = $("rede-relay-token").value;
+  // O token sai do campo já, guardado ou não: um segredo esquecido num campo é
+  // um segredo à vista de quem passar pela tela.
+  $("rede-relay-token").value = "";
+  const guardou = await mexerNoRelay(
+    () => invoke("configurar_relay_cloudflare", { id, token }),
+    FRASES_DO_RELAY.guardada,
+  );
+  if (guardou) $("rede-relay-id").value = "";
+});
+
+$("rede-relay-esquecer").addEventListener("click", () => {
+  mexerNoRelay(() => invoke("esquecer_relay_cloudflare"), FRASES_DO_RELAY.esquecida).catch((falha) =>
+    console.warn("rede:", falha),
+  );
+});
+
+$("rede-relay-aceitar").addEventListener("click", () => {
+  const aceito = !relayEmMaos?.aceito;
+  mexerNoRelay(
+    () => invoke("aceitar_relay_cloudflare", { aceito }),
+    aceito ? FRASES_DO_RELAY.aceiteGuardado : FRASES_DO_RELAY.aceiteRetirado,
+  ).catch((falha) => console.warn("rede:", falha));
+});
+
+$("rede-relay-teto-guardar").addEventListener("click", () => {
+  const gb = Number($("rede-relay-teto").value);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 100000) {
+    $("rede-relay-status").textContent = FRASES_DO_RELAY.tetoInvalido;
+    return;
+  }
+  mexerNoRelay(
+    () => invoke("teto_do_relay_cloudflare", { gb }),
+    (estado) => FRASES_DO_RELAY.tetoGuardado(estado.teto_gb.toLocaleString("pt-BR")),
+  ).catch((falha) => console.warn("rede:", falha));
+});
+
+$("rede-relay-testar").addEventListener("click", () => {
+  $("rede-relay-status").textContent = FRASES_DO_RELAY.testando;
+  mexerNoRelay(() => invoke("testar_relay_cloudflare"), FRASES_DO_RELAY.testeOk).catch((falha) =>
+    console.warn("rede:", falha),
+  );
+});
+// REDE-RELAY-FIM

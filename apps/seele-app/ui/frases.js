@@ -4924,3 +4924,73 @@ const FRASES_DA_QUALIDADE = Object.freeze({
   }),
   instavel: "internet instável",
 });
+
+// REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN»
+// (desenho de alcance, §2): o relay é da conta de quem usa, e só no app.
+// --- o relay da Cloudflare de cada um (CONFIGURAÇÕES › REDE) ---
+
+/**
+ * **O relay da Cloudflare na conta de quem usa** (desenho de alcance, §2). A
+ * regra é do núcleo (`seele_core::relay_cloudflare`); aqui, o texto.
+ *
+ * O aceite diz a verdade, e é ele que impede a conta-surpresa: o que a
+ * Cloudflare vê, de quem é a cota e quem paga acima dela. As palavras entre
+ * `*` saem em destaque (`desenharRede` as monta por DOM, sem marcação). Mudou
+ * o sentido do texto? Suba `VERSAO_DO_ACEITE` no núcleo, e o aceite antigo
+ * deixa de valer.
+ *
+ * `recusas` tem uma frase por código que o Rust devolve (`Motivo::codigo` e
+ * `ConfiguracaoRecusada::codigo`), e nenhuma repete o que foi colado.
+ */
+const FRASES_DO_RELAY = Object.freeze({
+  aceite:
+    "Quando a ligação direta não abre, ela passa pelo relay da Cloudflare, na *sua* conta. " +
+    "A conversa vai criptografada: a Cloudflare não ouve, não lê e não guarda o conteúdo. " +
+    "Ela vê os endereços IP, o horário e o volume, segundo a política de privacidade dela. " +
+    "O uso conta na sua cota grátis de 1.000 GB por mês. Acima dela, a Cloudflare cobra *você*, " +
+    "e o SEELE para de usar o relay quando chegar no limite que você definir.",
+  porApp:
+    "O SEELE conta só o que passou pelo relay neste PC: a mesma chave em outro PC não soma aqui. " +
+    "O uso da conta inteira está no painel da Cloudflare.",
+  onde:
+    "No painel da Cloudflare, em Realtime › TURN, crie uma chave e copie o ID dela e o token da API. " +
+    "Os dois ficam só neste PC e só vão à Cloudflare.",
+  semChave: "Nenhuma chave guardada. Sem ela, a ligação que não abre direto não usa relay.",
+  comChave: (final) => `Chave guardada neste PC, terminada em ${final}. O token não aparece de novo.`,
+  aceito: "Aceito: quando a ligação direta não abrir, o relay da sua conta é usado.",
+  naoAceito: "Ainda não aceito: o relay não é usado.",
+  botaoAceitar: "LI E ACEITO",
+  botaoRetirar: "RETIRAR O ACEITE",
+  meses: Object.freeze([
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+  ]),
+  uso: ({ mes, usados, teto }) => `Em ${mes}, passaram ${usados} GB pelo seu relay neste PC, de ${teto} GB.`,
+  noTeto: ({ mes, teto }) =>
+    `Em ${mes}, o uso chegou ao limite de ${teto} GB: o SEELE parou de usar o relay até o mês virar, ou até você subir o limite.`,
+  guardada: "Chave guardada neste PC.",
+  esquecida: "Chave apagada deste PC.",
+  aceiteGuardado: "Aceite guardado.",
+  aceiteRetirado: "Aceite retirado: o relay não é usado.",
+  tetoGuardado: (gb) => `Limite guardado: ${gb} GB por mês.`,
+  tetoInvalido: "Escreva o limite em GB, um número inteiro de 1 a 100.000.",
+  testando: "Perguntando à Cloudflare…",
+  testeOk: "A Cloudflare aceitou a chave: o relay está pronto para a próxima ligação que precisar dele.",
+  recusas: Object.freeze({
+    id_vazio: "Cole o ID da chave TURN.",
+    id_invalido: "O ID da chave tem só letras, algarismos, «-» e «_». Copie de novo do painel da Cloudflare.",
+    token_vazio: "Cole o token da API da chave.",
+    token_invalido: "O token não tem espaço nem acento no meio. Copie de novo do painel da Cloudflare.",
+    disco: "Não consegui guardar neste PC. Confira o espaço em disco e tente de novo.",
+    sem_chave: "Cole o ID da chave e o token, e guarde, antes de testar.",
+    sem_aceite: "Leia e aceite o texto acima antes de usar o relay.",
+    no_teto: "O uso do mês chegou ao limite: o relay só volta no mês que vem, ou subindo o limite.",
+    chave_recusada: "A Cloudflare recusou a chave. Ela pode ter sido apagada, ou o ID e o token não são da mesma chave.",
+    sem_resposta: "A Cloudflare não respondeu agora. Confira a internet e tente de novo.",
+    resposta_estranha: "A Cloudflare respondeu, mas sem um relay que o SEELE saiba usar. Tente de novo mais tarde.",
+  }),
+  desconhecida: "Não deu certo agora. Tente de novo.",
+  // No alto de REDE na casca larga (o navegador de um computador).
+  naPagina: "O relay da Cloudflare de cada um é do app do SEELE: no navegador, a página não guarda a chave nem usa o relay.",
+});
+// REDE-RELAY-FIM

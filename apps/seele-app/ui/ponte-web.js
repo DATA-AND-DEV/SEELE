@@ -103,6 +103,13 @@ const RECUSA_MODULO = "o navegador não baixa módulo de vídeo: quem codifica �
 const RECUSA_NATIVO = "no navegador os MODs rodam no executorNoNavegador, e estes comandos são do executor nativo do desktop";
 // A sala viva da F7 (`F4/ponte-no-pc.md`, «A sala viva da F7»).
 const RECUSA_SALA = "este comando controla a sala nativa; no navegador a conversa pessoal usa a conexão direta";
+// REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN».
+// O relay da Cloudflare de cada um (CONFIGURAÇÕES › REDE): a chave mora no app
+// instalado, e a página não a guarda nem usa relay nesta entrega (desenho de
+// alcance, não-objetivos). A casca larga diz por quê no alto de REDE
+// (`FRASES_DO_RELAY.naPagina`).
+const RECUSA_RELAY = "o relay da Cloudflare de cada um é do app do SEELE: a página não guarda a chave nem usa o relay";
+// REDE-RELAY-FIM
 // A tecla de falar com outra janela na frente (`tecla_global.rs`): é um atalho
 // do sistema, e a página não registra um. Ligá-la é recusado pelo nome; a
 // pergunta pelo estado (`estado_da_tecla_global`) é atendida com `null`, que a
@@ -181,7 +188,16 @@ const RECUSAS_NOMEADAS = new Map([
   ["revogar_admissao", RECUSA_PORTARIA],
   ["revogar_convite_do_server", RECUSA_PORTARIA],
   ["servidor_hospedado", RECUSA_HOSPEDAR],
-  ["servidores_guardados", RECUSA_HOSPEDAR]
+  ["servidores_guardados", RECUSA_HOSPEDAR],
+  // REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN»
+  // (desenho de alcance, §2): aqui a página só RECUSA os comandos de REDE.
+  ["aceitar_relay_cloudflare", RECUSA_RELAY],
+  ["configurar_relay_cloudflare", RECUSA_RELAY],
+  ["esquecer_relay_cloudflare", RECUSA_RELAY],
+  ["relay_cloudflare", RECUSA_RELAY],
+  ["testar_relay_cloudflare", RECUSA_RELAY],
+  ["teto_do_relay_cloudflare", RECUSA_RELAY],
+  // REDE-RELAY-FIM
 ]);
 
 const SO_NO_PC_MODERAR = "moderar e administrar o servidor é pelo PC: no navegador largo ou no app";

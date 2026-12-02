@@ -4763,6 +4763,10 @@ fn every_section_of_the_settings_screen_carries_the_panel_and_the_heading_it_ope
             // ao lado existe **por causa** de um MOD feito para ela —, mas o
             // grupo dela é o do aplicativo: o que se escolhe é qual SEELE roda.
             "secao-versoes",
+            // REDE: por onde a ligação passa quando o caminho direto não abre
+            // (o relay da Cloudflare de cada um, desenho de alcance §2). Do
+            // aplicativo, como a MALHA: a chave e o teto valem neste PC.
+            "secao-rede",
             // MALHA: quanto da internet **deste computador** vai para servir
             // outras pessoas. A auditoria pediu que ela deixasse de se chamar
             // pelo nome da arquitetura (ver `data-titulo`), e o nome do grupo é
@@ -26645,8 +26649,25 @@ corpoTerminou = true;
 /// (i) Nenhum arquivo da `ui/` fala em `turn:`/`turns:`, em TURN, em credencial
 /// de `iceServers`, em relay ou na chave `seele.turn`, **exceto a linha da
 /// limpeza** (e o bloco de comentário colado nela), que existe uma vez só.
+///
+/// **A exceção revisada de 01/12/2026** (desenho de alcance, §2): o dono refez
+/// o «sem relay» para o relay TURN da Cloudflare **na conta de quem usa**, no
+/// app instalado (CONFIGURAÇÕES › REDE). Ele mora entre `REDE-RELAY-INICIO` e
+/// `REDE-RELAY-FIM`, só nos arquivos de `ARQUIVOS_DA_REDE`. Lá dentro só as
+/// palavras «relay» e «TURN» ficam livres: `turn:`, `seele.turn`, credencial
+/// de `iceServers` e `iceServers` continuam proibidos; e na `ponte-web.js` (a
+/// página) a região só pode **recusar** os comandos de REDE.
 #[test]
 fn a_ui_nao_oferece_turn_nem_relay_e_so_a_limpeza_fala_da_chave() {
+    /// Onde a exceção revisada de REDE pode morar: a seção do app, as frases
+    /// dela, o desenho, a recusa da página e a frase da casca larga.
+    const ARQUIVOS_DA_REDE: [&str; 5] = [
+        "index.html",
+        "frases.js",
+        "camada-servidores.js",
+        "ponte-web.js",
+        "larga-casca.js",
+    ];
     let mut achados = Vec::new();
     let mut limpezas = 0;
     let mut recusas_de_credenciais_na_url = 0;
@@ -26667,8 +26688,65 @@ fn a_ui_nao_oferece_turn_nem_relay_e_so_a_limpeza_fala_da_chave() {
                     }
                 }
             }
+            // A exceção revisada de REDE: as linhas entre as marcas.
+            let mut da_rede = std::collections::BTreeSet::new();
+            let mut aberta: Option<usize> = None;
+            for (i, linha) in linhas.iter().enumerate() {
+                let inicio = linha.contains("REDE-RELAY-INICIO");
+                let fim = linha.contains("REDE-RELAY-FIM");
+                if (inicio || fim) && !ARQUIVOS_DA_REDE.contains(&nome.as_str()) {
+                    achados.push(format!(
+                        "{nome}:{}: a exceção de REDE fora dos arquivos dela",
+                        i + 1
+                    ));
+                }
+                match (inicio, fim, aberta) {
+                    (true, _, None) => aberta = Some(i),
+                    (true, _, Some(_)) => achados.push(format!(
+                        "{nome}:{}: REDE-RELAY-INICIO dentro de outro",
+                        i + 1
+                    )),
+                    (_, true, Some(_)) => {
+                        aberta = None;
+                        da_rede.insert(i);
+                    }
+                    (_, true, None) => {
+                        achados.push(format!("{nome}:{}: REDE-RELAY-FIM sem início", i + 1))
+                    }
+                    _ => {}
+                }
+                if aberta.is_some() {
+                    da_rede.insert(i);
+                }
+            }
+            if aberta.is_some() {
+                achados.push(format!("{nome}: REDE-RELAY-INICIO sem fim"));
+            }
             for (i, linha) in linhas.iter().enumerate() {
                 if livres.contains(&i) {
+                    continue;
+                }
+                if da_rede.contains(&i) {
+                    let minuscula = linha.to_lowercase();
+                    let proibida = minuscula.contains("turn:")
+                        || minuscula.contains("turns:")
+                        || minuscula.contains("seele.turn")
+                        || minuscula.contains("iceservers")
+                        || minuscula
+                            .split(|c: char| !c.is_alphanumeric())
+                            .any(|p| p == "credential" || p == "username");
+                    let comentario = linha.trim_start().starts_with("//");
+                    let so_recusa = nome != "ponte-web.js"
+                        || comentario
+                        || linha.trim().is_empty()
+                        || linha.contains("RECUSA_RELAY");
+                    if proibida || !so_recusa {
+                        achados.push(format!(
+                            "{nome}:{}: {} (dentro da exceção de REDE)",
+                            i + 1,
+                            linha.trim()
+                        ));
+                    }
                     continue;
                 }
                 // Leitura defensiva de userinfo da URL do convite: a condição
@@ -33675,4 +33753,59 @@ for (const sufixo of ["", "-config"]) {
         )
         .as_str(),
     );
+}
+
+/// CONFIGURAÇÕES › REDE (desenho de alcance, §2): a chave da Cloudflare entra
+/// por campos que não a mostram, e o aceite diz a verdade.
+///
+/// O token é um segredo da conta de quem paga: num campo de texto comum ele
+/// fica à vista de quem olha a tela e vai para o corretor do sistema. E o
+/// aceite é o que impede a conta-surpresa — sem as frases de quem vê o quê e
+/// de quem paga, ele vira um botão de «concordo» qualquer.
+#[test]
+fn a_rede_guarda_a_chave_sem_mostra_la_e_o_aceite_diz_quem_paga() {
+    let page = read("ui/index.html");
+    let token = tag_with_id(&page, "rede-relay-token");
+    assert!(
+        token.contains("type=\"password\""),
+        "o token aparece na tela: <{token}>"
+    );
+    for id in ["rede-relay-id", "rede-relay-token"] {
+        let campo = tag_with_id(&page, id);
+        for atributo in ["autocomplete=\"off\"", "spellcheck=\"false\""] {
+            assert!(campo.contains(atributo), "`{id}` sem {atributo}: <{campo}>");
+        }
+    }
+    for id in [
+        "rede-relay-aceite",
+        "rede-relay-teto",
+        "rede-relay-uso",
+        "rede-relay-por-app",
+        "rede-relay-testar",
+    ] {
+        assert!(
+            page.contains(&format!("id=\"{id}\"")),
+            "a seção REDE perdeu `{id}`"
+        );
+    }
+
+    let frases = read("ui/frases.js");
+    let inicio = frases
+        .find("const FRASES_DO_RELAY")
+        .unwrap_or_else(|| panic!("frases.js sem FRASES_DO_RELAY"));
+    let bloco = &frases[inicio..];
+    for trecho in [
+        "na *sua* conta",
+        "não ouve, não lê e não guarda",
+        "os endereços IP, o horário e o volume",
+        "1.000 GB por mês",
+        "a Cloudflare cobra *você*",
+        "o SEELE para de usar o relay quando chegar no limite que você definir",
+        "a mesma chave em outro PC não soma",
+    ] {
+        assert!(
+            bloco.contains(trecho),
+            "o aceite do relay perdeu «{trecho}»"
+        );
+    }
 }

@@ -59,6 +59,7 @@ mod notificacao;
 mod perfil_padrao;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
+mod rede;
 mod registro_de_chamada;
 // A redução de imagem de MOD mora no `seele-sessao` desde a Tarefa 2.6 da F4.
 use seele_ffi::reducao;
@@ -12100,6 +12101,96 @@ fn consentir_no_caminho_entre_pares(
     Ok(())
 }
 
+/// CONFIGURAÇÕES › REDE: o relay da Cloudflare de cada um, como está agora
+/// (desenho de alcance, §2). Nunca o token: ver `seele_core::relay_cloudflare`.
+///
+/// # Errors
+///
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    Ok(relay
+        .relay(std::path::Path::new(&config_dir(&app)))?
+        .estado())
+}
+
+/// Guarda a chave TURN colada (o ID e o token).
+///
+/// # Errors
+///
+/// O código da recusa (`rede::configurar`).
+#[tauri::command]
+fn configurar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    id: String,
+    token: String,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::configurar(&relay, &id, &token)
+}
+
+/// Dá ou retira o aceite do relay da Cloudflare.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn aceitar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    aceito: bool,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::aceitar(&relay, aceito)
+}
+
+/// Troca o teto do mês do relay da Cloudflare, em GB.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn teto_do_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    gb: u32,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::definir_teto(&relay, gb)
+}
+
+/// Apaga a chave da Cloudflare desta máquina.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn esquecer_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::esquecer(&relay)
+}
+
+/// TESTAR A CHAVE: pede credenciais à Cloudflare e as joga fora.
+///
+/// # Errors
+///
+/// O código do motivo (`rede::testar`).
+#[tauri::command]
+async fn testar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::testar(&relay).await
+}
+
 fn preferencias<R: tauri::Runtime>(
     app: &AppHandle<R>,
 ) -> Option<seele_ffi::preferences::Preferences> {
@@ -14092,6 +14183,8 @@ fn main() {
         .manage(tecla_global::TeclaGlobal::default())
         // A imagem do perfil que espera o passo de recorte (`recorte.rs`).
         .manage(recorte::ImagensARecortar::default())
+        // O relay da Cloudflare de cada um, um só para a tela e a ligação (`rede.rs`).
+        .manage(rede::RelayDoApp::default())
         // A janela vir à frente devolve a tecla ao sistema, e sair da frente a
         // pede; fechada, devolve. Só avisa: este fecho roda na thread principal.
         .on_window_event(|janela, evento| {
@@ -14324,6 +14417,12 @@ fn main() {
             hospedar,
             caminho_entre_pares,
             consentir_no_caminho_entre_pares,
+            relay_cloudflare,
+            configurar_relay_cloudflare,
+            aceitar_relay_cloudflare,
+            teto_do_relay_cloudflare,
+            esquecer_relay_cloudflare,
+            testar_relay_cloudflare,
             versoes_instaladas,
             servidores_guardados,
             criar_servidor,
