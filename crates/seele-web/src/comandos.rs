@@ -190,7 +190,9 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     // JavaScript), para a voz que chega pela nuvem entrar na recepção.
     "fonte_da_voz",
     "nuvem_abrir",
+    "nuvem_abertura_da_tela",
     "nuvem_assistir_o_padrao",
+    "nuvem_ler_abertura",
     "nuvem_possivel",
     "nuvem_publicar",
     "nuvem_reassistir",
@@ -1092,6 +1094,41 @@ fn atender_na_sessao(
         // **Qual transmissão pedir pela nuvem**: lá, assistir é sempre pedido
         // (a sala não empurra), e sem escolha a página pede a que o servidor
         // ligaria sozinho. A resposta é a tela pedida, ou `null`.
+        // **A abertura da transmissão que sobe pela nuvem** (proposta da N6):
+        // o `TelaPorMidia` de hoje, com os onze bytes que abririam o fluxo, a
+        // cada geração; quem hospeda a repassa a quem assiste.
+        "nuvem_abertura_da_tela" => {
+            let lado = |nome: &str| -> Result<u16, Value> { a.u16(nome) };
+            let fluxo = crate::tela::abertura(
+                a.u32("tela")?,
+                a.fonte("fonte")?,
+                lado("largura")?,
+                lado("altura")?,
+            )
+            .map_err(|motivo| json!(format!("a abertura da tela: {motivo}")))?;
+            // O fluxo começa pelo byte do tipo; a abertura é o resto.
+            let abertura = fluxo
+                .get(1..)
+                .and_then(|resto| resto.try_into().ok())
+                .ok_or_else(|| json!("a abertura da tela: sem os onze bytes"))?;
+            saida
+                .mensagens
+                .push(ClientMessage::TelaPorMidia { abertura });
+            Ok(Value::Null)
+        }
+        // A abertura que chegou num `TelaPorMidia` a quem assiste pela nuvem:
+        // de que tela é, a fonte e as medidas.
+        "nuvem_ler_abertura" => {
+            let bytes = a.bytes("abertura")?;
+            let (abertura, _) = seele_proto::screen::ScreenHeader::decode(&bytes)
+                .map_err(|erro| a.invalido("abertura", &format!("os onze bytes ({erro})")))?;
+            Ok(json!({
+                "tela": abertura.screen.0,
+                "fonte": crate::tela::nome_da_fonte(abertura.source),
+                "largura": abertura.width,
+                "altura": abertura.height,
+            }))
+        }
         "nuvem_assistir_o_padrao" => Ok(match sessao.tela_padrao_da_nuvem() {
             Some(tela) => {
                 saida
@@ -3304,6 +3341,44 @@ mod tests {
             json!({ "pessoa": 5 }),
         );
         assert_eq!(feito.resposta, Value::Null);
+    }
+
+    /// **A abertura de quem transmite pela nuvem vai pelo controle**
+    /// (proposta da N6, aceita): o `TelaPorMidia` com os mesmos onze bytes que
+    /// abririam o fluxo; e a que chega a quem assiste se lê com as medidas.
+    #[test]
+    fn a_abertura_da_tela_pela_nuvem_vai_e_volta_pelo_controle() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_abertura_da_tela",
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 }),
+        );
+        let escritos = escritos(&mut ligacao);
+        let [ClientMessage::TelaPorMidia { abertura }] = escritos.as_slice() else {
+            panic!("saiu {escritos:?}");
+        };
+        let lida = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_ler_abertura",
+            json!({ "abertura": abertura.to_vec() }),
+        );
+        assert_eq!(
+            lida.resposta,
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 })
+        );
+        let torta = ligacao
+            .atender(
+                "nuvem_ler_abertura",
+                &json!({ "abertura": [1, 2, 3] }),
+                &mut chaves,
+                1,
+            )
+            .unwrap();
+        assert!(torta.is_err());
     }
 
     /// O que não é uma faixa (um tipo desconhecido, sem `mid`) é recusado
