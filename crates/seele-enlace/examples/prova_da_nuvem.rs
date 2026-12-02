@@ -22,7 +22,7 @@
 mod cifra {
     /// Como o quadro de vídeo é cifrado.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Forma {
+    pub(crate) enum Forma {
         /// Sem cifra: o caminho de hoje.
         Claro,
         /// O quadro Annex-B inteiro cifrado, começos de NAL incluídos.
@@ -37,19 +37,19 @@ mod cifra {
     use aes_gcm::aead::{Aead, KeyInit, Payload};
     use aes_gcm::Aes256Gcm;
 
-    pub const CABECALHO: usize = 9;
-    pub const ETIQUETA: usize = 16;
+    pub(crate) const CABECALHO: usize = 9;
+    pub(crate) const ETIQUETA: usize = 16;
 
     #[derive(Debug, PartialEq, Eq)]
-    pub enum Erro {
+    pub(crate) enum Erro {
         Curto,
         Autenticacao,
         SemFatia,
     }
 
-    pub struct Cifrador {
-        pub epoca: u8,
-        pub remetente: u32,
+    pub(crate) struct Cifrador {
+        pub(crate) epoca: u8,
+        pub(crate) remetente: u32,
         contador: u64,
         aead: Aes256Gcm,
     }
@@ -104,7 +104,7 @@ mod cifra {
     }
 
     impl Cifrador {
-        pub fn novo(chave: [u8; 32], epoca: u8, remetente: u32) -> Self {
+        pub(crate) fn novo(chave: [u8; 32], epoca: u8, remetente: u32) -> Self {
             Self {
                 epoca,
                 remetente,
@@ -143,11 +143,11 @@ mod cifra {
         }
 
         /// A voz (e o vídeo na forma `Inteiro`): tudo cifrado.
-        pub fn cifrar_tudo(&mut self, quadro: &[u8]) -> Vec<u8> {
+        pub(crate) fn cifrar_tudo(&mut self, quadro: &[u8]) -> Vec<u8> {
             self.selar(quadro, &[])
         }
 
-        pub fn cifrar_video(&mut self, forma: Forma, quadro: &[u8]) -> Vec<u8> {
+        pub(crate) fn cifrar_video(&mut self, forma: Forma, quadro: &[u8]) -> Vec<u8> {
             let claro = match forma {
                 Forma::Claro => return quadro.to_vec(),
                 Forma::Inteiro => return self.cifrar_tudo(quadro),
@@ -168,7 +168,13 @@ mod cifra {
             let Some(ultima) = partes.iter().rposition(|(_, s)| s.is_some()) else {
                 return quadro.to_vec();
             };
-            let em_claro: Vec<u8> = partes.iter().flat_map(|(c, _)| c.iter().copied()).collect();
+            // O AAD é o que fica em claro **das fatias**: o SPS e o PPS ficam
+            // de fora, porque um empacotador pode reescrevê-los (o VUI).
+            let em_claro: Vec<u8> = partes
+                .iter()
+                .filter(|(_, s)| s.is_some())
+                .flat_map(|(c, _)| c.iter().copied())
+                .collect();
             let segredo: Vec<u8> = partes
                 .iter()
                 .filter_map(|(_, s)| *s)
@@ -192,12 +198,12 @@ mod cifra {
         }
     }
 
-    pub struct Decifrador {
+    pub(crate) struct Decifrador {
         aead: Aes256Gcm,
     }
 
     impl Decifrador {
-        pub fn novo(chave: [u8; 32]) -> Self {
+        pub(crate) fn novo(chave: [u8; 32]) -> Self {
             Self {
                 aead: Aes256Gcm::new(&chave.into()),
             }
@@ -222,11 +228,11 @@ mod cifra {
                 .map_err(|_| Erro::Autenticacao)
         }
 
-        pub fn decifrar_tudo(&self, remetente: u32, quadro: &[u8]) -> Result<Vec<u8>, Erro> {
+        pub(crate) fn decifrar_tudo(&self, remetente: u32, quadro: &[u8]) -> Result<Vec<u8>, Erro> {
             self.abrir(remetente, quadro, &[])
         }
 
-        pub fn decifrar_video(
+        pub(crate) fn decifrar_video(
             &self,
             forma: Forma,
             remetente: u32,
@@ -250,7 +256,6 @@ mod cifra {
                     partes.push((c, Some(s.len())));
                     selado.extend_from_slice(&s);
                 } else {
-                    em_claro.extend_from_slice(nal);
                     partes.push((nal, None));
                 }
             }
@@ -277,7 +282,7 @@ mod cifra {
 
     /// As NALs de um quadro Annex-B, sem os começos (`00 00 01` ou
     /// `00 00 00 01`) e sem os zeros que sobram no fim de cada uma.
-    pub fn nals(quadro: &[u8]) -> Vec<&[u8]> {
+    pub(crate) fn nals(quadro: &[u8]) -> Vec<&[u8]> {
         let mut comecos = Vec::new();
         let mut i = 0;
         while i + 2 < quadro.len() {
@@ -408,6 +413,28 @@ mod cifra {
             // inteira não olha dentro do quadro.
             assert_eq!(c.cifrar_video(Forma::Claro, &q), q);
             assert_eq!(d.decifrar_video(Forma::Claro, 5, &q).unwrap(), q);
+        }
+
+        #[test]
+        fn o_sps_e_o_pps_podem_mudar_no_caminho_e_a_fatia_nao() {
+            // Um empacotador que reescreva o SPS (o VUI) não derruba o quadro:
+            // o SPS e o PPS ficam fora da autenticação. A fatia, não.
+            let q = quadro_de_teste();
+            let mut c = Cifrador::novo(CHAVE, 1, 9);
+            let forma = Forma::Nal { claro: 2 };
+            let cifrado = c.cifrar_video(forma, &q);
+            let d = Decifrador::novo(CHAVE);
+            let mut sps_mudado = cifrado.clone();
+            sps_mudado[6] ^= 0x10;
+            assert!(d.decifrar_video(forma, 9, &sps_mudado).is_ok());
+            let mut fatia_mudada = cifrado.clone();
+            let onde = 4 + 4 + 4 + 4 + 4 + 1; // o 2º byte da fatia, em claro
+            assert_eq!(fatia_mudada[onde], q[onde]);
+            fatia_mudada[onde] ^= 0x10;
+            assert_eq!(
+                d.decifrar_video(forma, 9, &fatia_mudada),
+                Err(Erro::Autenticacao)
+            );
         }
 
         #[test]
@@ -1366,9 +1393,9 @@ mod sfu {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    pub const BASE_DA_CLOUDFLARE: &str = "https://rtc.live.cloudflare.com/v1";
+    pub(crate) const BASE_DA_CLOUDFLARE: &str = "https://rtc.live.cloudflare.com/v1";
 
-    pub struct Api {
+    pub(crate) struct Api {
         base: String,
         app: String,
         segredo: String,
@@ -1386,14 +1413,14 @@ mod sfu {
         }
     }
 
-    pub struct Remotas {
-        pub oferta: Option<String>,
+    pub(crate) struct Remotas {
+        pub(crate) oferta: Option<String>,
         /// (nome da faixa, mid desta sessão).
-        pub mids: Vec<(String, String)>,
+        pub(crate) mids: Vec<(String, String)>,
     }
 
     impl Api {
-        pub fn nova(base: &str, app: String, segredo: String) -> Self {
+        pub(crate) fn nova(base: &str, app: String, segredo: String) -> Self {
             let _ = rustls::crypto::ring::default_provider().install_default();
             let http = reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -1409,7 +1436,7 @@ mod sfu {
             }
         }
 
-        pub fn base(&self) -> &str {
+        pub(crate) fn base(&self) -> &str {
             &self.base
         }
 
@@ -1440,7 +1467,7 @@ mod sfu {
             valor
         }
 
-        pub async fn nova_sessao(&self) -> String {
+        pub(crate) async fn nova_sessao(&self) -> String {
             let v = self
                 .pedir(reqwest::Method::POST, "sessions/new", None)
                 .await;
@@ -1462,7 +1489,7 @@ mod sfu {
         }
 
         /// Publica as faixas `(mid, nome)` da oferta e devolve a resposta.
-        pub async fn publicar(
+        pub(crate) async fn publicar(
             &self,
             sessao: &str,
             oferta: &str,
@@ -1489,7 +1516,7 @@ mod sfu {
         }
 
         /// Assina as faixas `(sessão de quem publica, nome)`.
-        pub async fn assinar(&self, sessao: &str, de: &[(String, String)]) -> Remotas {
+        pub(crate) async fn assinar(&self, sessao: &str, de: &[(String, String)]) -> Remotas {
             let corpo = json!({
                 "tracks": de.iter().map(|(s, nome)| json!({
                     "location": "remote", "sessionId": s, "trackName": nome,
@@ -1523,7 +1550,7 @@ mod sfu {
             Remotas { oferta, mids }
         }
 
-        pub async fn renegociar(&self, sessao: &str, resposta: &str) {
+        pub(crate) async fn renegociar(&self, sessao: &str, resposta: &str) {
             let corpo = json!({ "sessionDescription": { "type": "answer", "sdp": resposta } });
             self.pedir(
                 reqwest::Method::PUT,
@@ -1534,7 +1561,7 @@ mod sfu {
         }
 
         /// `sessions/new` com um segredo que não é o do app: (estado, corpo).
-        pub async fn com_segredo_errado(&self) -> (u16, String) {
+        pub(crate) async fn com_segredo_errado(&self) -> (u16, String) {
             let url = format!("{}/apps/{}/sessions/new", self.base, self.app);
             let r = self
                 .http
@@ -1548,7 +1575,7 @@ mod sfu {
         }
 
         /// `tracks/close` com `force`: devolve o corpo da resposta.
-        pub async fn fechar_a_forca(&self, sessao: &str, mids: &[String]) -> Value {
+        pub(crate) async fn fechar_a_forca(&self, sessao: &str, mids: &[String]) -> Value {
             let corpo = json!({
                 "tracks": mids.iter().map(|m| json!({ "mid": m })).collect::<Vec<_>>(),
                 "force": true,
@@ -1561,13 +1588,13 @@ mod sfu {
             .await
         }
 
-        pub async fn estado(&self, sessao: &str) -> Value {
+        pub(crate) async fn estado(&self, sessao: &str) -> Value {
             self.pedir(reqwest::Method::GET, &format!("sessions/{sessao}"), None)
                 .await
         }
 
         /// Fecha as faixas de todas as sessões desta célula (`force`, sem SDP).
-        pub async fn encerrar(&self) {
+        pub(crate) async fn encerrar(&self) {
             let sessoes = std::mem::take(&mut *self.sessoes.lock().unwrap());
             for (sessao, mids) in sessoes {
                 if mids.is_empty() {
@@ -1873,6 +1900,7 @@ struct Argumentos {
     rodadas: u32,
     sfu_url: Option<String>,
     conferir_api: bool,
+    servir_sfu_de_teste: bool,
     op: Opcoes,
 }
 
@@ -1884,6 +1912,7 @@ fn argumentos() -> Argumentos {
         rodadas: 3,
         sfu_url: None,
         conferir_api: false,
+        servir_sfu_de_teste: false,
         op: Opcoes {
             aquecimento: Duration::from_secs(3),
             janela: Duration::from_secs(20),
@@ -1920,6 +1949,11 @@ fn argumentos() -> Argumentos {
             "--chave-kib" => a.op.carga.chave = valor().parse::<usize>().unwrap() * 1024,
             "--semente" => a.op.semente = valor().parse().unwrap(),
             "--sfu-url" => a.sfu_url = Some(valor()),
+            "--servir-sfu-de-teste" => {
+                a.servir_sfu_de_teste = true;
+                i += 1;
+                continue;
+            }
             "--conferir-api" => {
                 a.conferir_api = true;
                 i += 1;
@@ -1942,6 +1976,25 @@ async fn main() {
         eprintln!("nuvem: {base}");
         Some(Arc::new(sfu::Api::nova(base, app, segredo)))
     };
+    if a.servir_sfu_de_teste {
+        // Para a bancada do navegador (`prova-da-nuvem.cjs --sfu-de-teste`):
+        // uma linha JSON com a base, o app e o segredo (sorteados, deste
+        // processo), e o SFU fica de pé até a entrada padrão fechar.
+        let teste = seele_enlace::teste::sfu::SfuDeTeste::subir().await;
+        println!(
+            "{}",
+            serde_json::json!({ "url": teste.url(), "app": teste.app_id(), "segredo": teste.segredo() })
+        );
+        let mut entrada = tokio::io::stdin();
+        let mut lixo = [0_u8; 64];
+        while tokio::io::AsyncReadExt::read(&mut entrada, &mut lixo)
+            .await
+            .unwrap_or(0)
+            > 0
+        {}
+        eprintln!("SFU de teste: {} bytes entregues", teste.bytes_entregues());
+        return;
+    }
     if a.conferir_api {
         let api =
             da_cloudflare().expect("sem SEELE_CF_SFU_APP_ID e SEELE_CF_SFU_SEGREDO no ambiente");
