@@ -33972,6 +33972,10 @@ fn a_nuvem_guarda_o_segredo_sem_mostra_lo_e_o_aceite_diz_o_que_a_cloudflare_ve()
             ErroDoSfu::RespostaEstranha,
             ErroDoSfu::PedidoInvalido,
             ErroDoSfu::EnderecoInseguro,
+            ErroDoSfu::FaixaAindaNaoExiste,
+            ErroDoSfu::FaixaSemPacotes,
+            ErroDoSfu::SessaoPresa,
+            ErroDoSfu::SessaoNaoLigada,
         ]
         .iter()
         .map(|e| e.codigo().to_owned()),
