@@ -264,9 +264,10 @@ O orquestrador é `seele_core::nuvem::membro`: um ator por conexão
   desce reaproveita o leitor da faixa da mídia RTP (`LeitorDaFaixa`), com a
   abertura que chega pelo `TelaPorMidia` do servidor. **O quadro-chave é
   pedido pelo controle** (`RequestKeyFrame`), nunca pelo PLI.
-- **A queda.** Nenhuma voz assinada com pacote por 800 ms
-  (`SILENCIO_QUE_E_QUEDA`, conferido a cada 100 ms, havendo ao menos uma
-  assinada), ou o ICE caído: o membro manda `NuvemCaiu` e volta sozinho
+- **A queda.** Nenhuma voz assinada com pacote pelo limiar
+  (`limiar_do_silencio`: 800 ms com duas vozes assinadas ou mais, 1500 ms com
+  uma só, das constantes do `seele-proto`; conferido a cada 100 ms), ou o ICE
+  caído: o membro manda `NuvemCaiu` e volta sozinho
   (reenvia os `WatchScreen` e a abertura da transmissão pelo caminho de
   hoje). Um `NuvemDesligada` faz a mesma volta, sem o `NuvemCaiu`.
 - **A reconexão** abre uma sessão nova com o SFU: o ator da conexão velha
