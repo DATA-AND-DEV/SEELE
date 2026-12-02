@@ -110,3 +110,24 @@ Leia os relatórios abaixo como fatos do código; confira no código antes de us
 **Teste:** os testes do `seele-web`/wasm e uma bancada Playwright da página contra o `seele-contas` local.
 
 **Atenção a conflitos (os três tocam a interface):** acrescente seções e chaves novas em `frases.js` e `index.html` em blocos próprios, sem reordenar o que existe; P5 e C3 tocam `apps/seele-app/src/main.rs` — comandos novos em blocos próprios.
+
+---
+
+## Onda 3 — a volta pelo relay e o relay de quem hospeda (pedido do dono, 02/12/2026)
+
+Base: `feat/alcance-e-conta` com as ondas 1 e 2 integradas. As regras do começo deste plano valem. Leia a seção «Onda 2 — o que a onda 1 deixou» e o ADR 0074.
+
+### R — A volta pelo relay · ramo `feat/ac-volta-pelo-relay`
+**O problema:** uma ligação que abriu pelo relay (Cloudflare de quem liga, ou a ponte de um amigo) e cai no meio volta pela escada de sempre (`enlace::voltar`, `crates/seele-core/src/enlace.rs`), que é justamente a que não abria. A ligação não volta sozinha.
+**Dono de:** a reconexão no `seele-core` (`enlace::voltar` e o que ela precisa guardar no `Enlace`: a `FonteDeRelays` e a origem do relay da sessão). Pode **reusar** o que está em `enlace/pelo_relay.rs`, sem mudar o comportamento da primeira discagem (o agente H mexe ali em paralelo: acrescente funções, não reescreva as existentes).
+**O que tem de acontecer:** a volta tenta primeiro o caminho direto, como hoje; se ele não abre no prazo, e a sessão tem uma fonte de relays, pede credencial nova à fonte (a da Cloudflare é curta e pedida na hora; a da ponte de um amigo é pedida de novo ao amigo, com aceite já dado nesta ligação — não pergunte de novo a quem recebe dentro da mesma ligação, se o desenho permitir; se não permitir, registre por quê), aloca e volta pelo relay. Uma sessão que entrou direto e cai continua voltando como hoje, e só usa o relay se o direto não voltar. O uso do relay na volta soma no teto (os contadores por relay).
+**Teste:** de ponta a ponta com o NAT e o TURN de teste (`seele_enlace::teste::turn`): a ligação abre pelo relay, a rede cai no meio, e a sessão volta pelo relay sozinha, com a conversa seguindo; a que entrou direto volta direto sem pedir relay; sem fonte, como hoje.
+
+### H — O relay de quem hospeda · ramo `feat/ac-relay-de-quem-hospeda`
+**O que o dono quer:** quem hospeda (a sala pessoal e o HOSPEDAR AQUI) cola a chave da Cloudflare uma vez, e **todo mundo que entra e não tem caminho direto passa pelo relay de quem hospeda**, na cota dele, sem configurar nada.
+**Dono de:** o lado do anfitrião no `seele-enlace` (aceitar uma conexão que chega pela alocação do próprio anfitrião: candidato `relay` local no `str0m`, permissão para o IP de quem liga, o que sai embrulhado e o que volta desembrulhado), o `seele-server` (`alcance/encontro.rs` e a hospedagem: alocar e mandar a linha `RELAY` no `ATENDE` com `seele_proto::encontro::linhas::com_relays`), o lado de quem liga para **usar** o relay do anfitrião que chega no `AQUI` (`linhas::relays(&aqui)` como candidato remoto; arquivos de `seele-core` da chegada e `enlace/pelo_relay.rs` — acrescente, não reescreva: o agente R reusa dali), e a ligação no app (a `RelayDoApp` de quem hospeda entra na sala pessoal e no HOSPEDAR AQUI, e o uso soma no teto dele).
+**A regra que não muda:** o relay de quem hospeda **só entra quando o direto não abriu**. Na primeira chamada ninguém aloca. Quem liga, depois do prazo do direto, chama de novo — **também quando ele mesmo não tem relay**, desde que o ponto seja o novo (o `AQUI` com `CHAVE`/`RELAY` diz isso) —, e é no segundo `CHAMADO` da mesma tentativa que o anfitrião aloca e responde com `RELAY`. Escolha e registre como o anfitrião reconhece «a segunda chamada da mesma tentativa». Com o ponto antigo, nada muda (a linha não chega). Se quem liga e quem hospeda têm os dois relay, vale qualquer par que o ICE escolher; a conta é de quem alocou.
+**Tetos:** alocações simultâneas do anfitrião por ligação e no total (um desconhecido não pode fazer o anfitrião alocar sem fim: só quem passou do primeiro `CHAMADO` e voltou na janela, e com teto por minuto), e o teto do mês da Cloudflare dele.
+**Teste:** de ponta a ponta com o NAT e o TURN de teste e um ponto novo de teste: quem liga **sem** chave entra pelo relay de quem hospeda com o direto bloqueado; com o direto aberto, ninguém aloca; com o ponto antigo, nada muda; o teto de alocações do anfitrião segura uma enxurrada de `CHAMADO`s.
+
+**Conflitos:** R e H tocam o `seele-core` do enlace; R em `voltar`, H na chegada e em `pelo_relay.rs`. Acrescentem, não reordenem. Comandos e frases novos no app, em blocos próprios.
