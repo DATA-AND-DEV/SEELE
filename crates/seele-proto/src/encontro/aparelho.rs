@@ -36,7 +36,7 @@
 //! o registro voltar à regra de antes (o carimbo mais novo vence): o mesmo que
 //! quem está no caminho já consegue hoje.
 //!
-//! **O tamanho.** A linha tem 118 bytes. Com duas dicas IPv6 longas o `MORO3`
+//! **O tamanho.** A linha tem uns 120 bytes. Com duas dicas IPv6 longas o `MORO3`
 //! não deixa espaço para ela, e [`com_aparelho`] diz `None`: quem registra
 //! manda com uma dica só, ou sem a linha (a regra de hoje).
 

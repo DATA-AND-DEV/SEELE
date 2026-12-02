@@ -57,12 +57,22 @@
 //! sai com falha quando nenhuma família fala o ENC/2, ou quando alguma família
 //! que respondeu ao `ONDE` não fala, e é isso que se roda antes de publicar uma
 //! versão que depende dele (`docs/ponto-de-encontro.md`).
+//!
+//! # O ponto novo (alcance e conta)
+//!
+//! Na mesma sala efêmera do ENC/3, ele confere as duas linhas a mais que só o
+//! ponto novo diz: a `CHAVE` da sala no `AQUI` do `QUEM3`, e o `RELAY` que o
+//! `ATENDE` da escuta disse, repassado no `AQUI` de quem liga. Com
+//! `--exige-ponto-novo` (que inclui o `--exige-enc3`), sai com falha se alguma
+//! família que respondeu não as disser. É o que se roda antes de publicar o app
+//! que depende do ponto novo (`docs/ponto-de-encontro.md`).
 
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signer, SigningKey};
 use seele_proto::codigo::Codigo;
+use seele_proto::encontro::linhas;
 use seele_proto::encontro::{
     atende, chama, ler_aqui, ler_resposta2, ler_resposta3, ler_resposta_do_sinal,
     mensagem_do_moro3, moro, moro2, moro3, onde, pedido_do_sinal, quem, quem2, quem3, Atende,
@@ -100,9 +110,9 @@ fn main() -> std::process::ExitCode {
             }
         };
     }
-    let Some((alvo, exige_enc2, exige_enc3)) = ler_argumentos(&argumentos) else {
+    let Some((alvo, exige_enc2, exige_enc3, exige_ponto_novo)) = ler_argumentos(&argumentos) else {
         eprintln!(
-            "uso: sondar [--exige-enc2] [--exige-enc3] <endereço[:porta]>   (sem porta, a do ponto de encontro)"
+            "uso: sondar [--exige-enc2] [--exige-enc3] [--exige-ponto-novo] <endereço[:porta]>   (sem porta, a do ponto de encontro)"
         );
         eprintln!(
             "      sondar --corpo-do-sinal          (o corpo de um POST /sinal/1, para o curl)"
@@ -116,8 +126,12 @@ fn main() -> std::process::ExitCode {
         eprintln!(
             "--exige-enc3: também o ENC/3 e o STUN Binding (a 0.17) em toda família que responde"
         );
+        eprintln!(
+            "--exige-ponto-novo: também a CHAVE no QUEM3 e o RELAY no AQUI (alcance e conta)"
+        );
         return std::process::ExitCode::FAILURE;
     };
+    let exige_enc3 = exige_enc3 || exige_ponto_novo;
 
     // Resolvido à mão, e as duas famílias tentadas em separado: um ponto de
     // encontro que atende IPv4 e não IPv6 apresenta mal justamente os pares que
@@ -180,6 +194,19 @@ fn main() -> std::process::ExitCode {
                     ),
                     EstadoDoEnc3::Torto(motivo) => println!("          o ENC/3: torto — {motivo}"),
                 }
+                if sondagem.enc3 == EstadoDoEnc3::Fala {
+                    if sondagem.ponto_novo {
+                        println!(
+                            "          o ponto novo: fala — a CHAVE da sala veio no QUEM3, e o \
+                             RELAY da escuta no AQUI de quem liga"
+                        );
+                    } else {
+                        println!(
+                            "          o ponto novo: não — é um ponto anterior ao alcance e à \
+                             conta (sem relay de quem hospeda, sem aceite da ponte, sem aparelho)"
+                        );
+                    }
+                }
                 match &sondagem.stun {
                     Ok(visto) => println!(
                         "          o STUN: responde — o Binding devolveu {visto} (XOR-MAPPED-ADDRESS)"
@@ -201,6 +228,7 @@ fn main() -> std::process::ExitCode {
     let alguem_respondeu = resultados.iter().any(Result::is_ok);
     if passou_no_portao(&resultados, exige_enc2 || exige_enc3)
         && (!exige_enc3 || fala_a_017(&resultados))
+        && (!exige_ponto_novo || fala_o_ponto_novo(&resultados))
     {
         println!("o ponto de encontro está no ar.");
         if exige_enc2 || exige_enc3 {
@@ -209,12 +237,21 @@ fn main() -> std::process::ExitCode {
         if exige_enc3 {
             println!("e fala o ENC/3 e responde STUN Binding em toda família que respondeu.");
         }
+        if exige_ponto_novo {
+            println!("e é o ponto novo (alcance e conta) em toda família que respondeu.");
+        }
         std::process::ExitCode::SUCCESS
     } else if alguem_respondeu {
         println!(
             "o ponto de encontro está no ar, e NÃO fala o ENC/2{} em toda família que \
              respondeu, ou o relógio dele está a mais de {RELOGIO_DO_PORTAO} s do daqui.",
-            if exige_enc3 { ", o ENC/3 e o STUN" } else { "" }
+            if exige_ponto_novo {
+                ", o ENC/3, o STUN e o ponto novo"
+            } else if exige_enc3 {
+                ", o ENC/3 e o STUN"
+            } else {
+                ""
+            }
         );
         println!("uma versão que depende do ENC/2 não sai com este ponto: reimplante a VPS antes");
         println!("(docs/ponto-de-encontro.md, «Subir o seu»).");
@@ -248,20 +285,34 @@ fn enderecos_do_ponto(alvo: &str) -> Result<Vec<SocketAddr>, String> {
 
 /// O alvo e a bandeira `--exige-enc2`, em qualquer ordem. `None` sem alvo, ou
 /// com uma bandeira que este exemplo não conhece.
-fn ler_argumentos(argumentos: &[String]) -> Option<(String, bool, bool)> {
+fn ler_argumentos(argumentos: &[String]) -> Option<(String, bool, bool, bool)> {
     let mut alvo = None;
     let mut exige_enc2 = false;
     let mut exige_enc3 = false;
+    let mut exige_ponto_novo = false;
     for argumento in argumentos {
         match argumento.as_str() {
             "--exige-enc2" => exige_enc2 = true,
             "--exige-enc3" => exige_enc3 = true,
+            "--exige-ponto-novo" => exige_ponto_novo = true,
             outro if outro.starts_with("--") => return None,
             outro if alvo.is_none() => alvo = Some(outro.to_owned()),
             _ => return None,
         }
     }
-    alvo.map(|alvo| (alvo, exige_enc2, exige_enc3))
+    alvo.map(|alvo| (alvo, exige_enc2, exige_enc3, exige_ponto_novo))
+}
+
+/// O portão do ponto novo, por cima do da 0.17: toda família que respondeu ao `ONDE` disse a
+/// `CHAVE` da sala no `QUEM3` e repassou o `RELAY` do `ATENDE`. Um ponto de antes passa no
+/// portão da 0.17 e cala as duas linhas: o relay de quem hospeda, o aceite da ponte e o
+/// aparelho ficam sem efeito com ele.
+fn fala_o_ponto_novo(resultados: &[Result<Sondagem, String>]) -> bool {
+    fala_a_017(resultados)
+        && resultados
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .all(|sondagem| sondagem.ponto_novo)
 }
 
 /// O portão da 0.17, por cima do do ENC/2: toda família que respondeu ao `ONDE` fala o ENC/3 e
@@ -315,6 +366,8 @@ struct Sondagem {
     enc2: EstadoDoEnc2,
     /// Se o ponto fala o ENC/3 (a 0.17).
     enc3: EstadoDoEnc3,
+    /// Se o ENC/3 disse as linhas do ponto novo (a `CHAVE` e o `RELAY`).
+    ponto_novo: bool,
     /// O endereço que o STUN Binding devolveu, ou por que não.
     stun: Result<SocketAddr, String>,
 }
@@ -402,7 +455,7 @@ fn perguntar(destino: SocketAddr) -> Result<Sondagem, String> {
     // está medindo. O ENC/2, a mesma coisa.
     let quarto = sondar_quarto(&socket, destino, &marca);
     let enc2 = sondar_enc2(&socket, destino);
-    let enc3 = sondar_enc3(&socket, destino);
+    let (enc3, ponto_novo) = sondar_enc3(&socket, destino);
     let stun = sondar_stun(&socket, destino);
 
     Ok(Sondagem {
@@ -410,6 +463,7 @@ fn perguntar(destino: SocketAddr) -> Result<Sondagem, String> {
         quarto,
         enc2,
         enc3,
+        ponto_novo,
         stun,
     })
 }
@@ -720,14 +774,33 @@ fn resposta3_de(dados: &[u8], marca: &Marca) -> Option<Resposta3> {
 ///    responde o `ATENDE` com o `id` dele, e quem liga ouve o `AQUI` do servidor.
 ///
 /// Um ponto que responde `NINGUEM` e nunca aceita um `MORO3` reprova no passo 2.
-fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
+///
+/// O segundo valor diz se o ponto é o novo (alcance e conta): o `AQUI` do passo 3 trouxe a
+/// `CHAVE` desta sala, e o do passo 4 trouxe o `RELAY` que a escuta disse no `ATENDE`.
+fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> (EstadoDoEnc3, bool) {
+    let mut chave_dita = false;
+    let estado = sondar_enc3_com(chamador, destino, &mut chave_dita);
+    match estado {
+        (EstadoDoEnc3::Fala, relay_dito) => (EstadoDoEnc3::Fala, chave_dita && relay_dito),
+        (outro, _) => (outro, false),
+    }
+}
+
+fn sondar_enc3_com(
+    chamador: &UdpSocket,
+    destino: SocketAddr,
+    chave_dita: &mut bool,
+) -> (EstadoDoEnc3, bool) {
     let local = if destino.is_ipv6() {
         "[::]:0"
     } else {
         "0.0.0.0:0"
     };
     let Ok(anfitriao) = UdpSocket::bind(local) else {
-        return EstadoDoEnc3::Torto("o socket do anfitrião de sondagem não abriu".to_owned());
+        return (
+            EstadoDoEnc3::Torto("o socket do anfitrião de sondagem não abriu".to_owned()),
+            false,
+        );
     };
     let chave = chave_de_sondagem(0x3C);
     let marcas = Marcas::da_sala(&Codigo::da_chave(&chave.verifying_key().to_bytes()));
@@ -739,12 +812,15 @@ fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
         &moro3(&moro3_de(&chave, &servidor, None)),
         |d| resposta3_de(d, &servidor),
     ) {
-        None => return EstadoDoEnc3::Mudo,
+        None => return (EstadoDoEnc3::Mudo, false),
         Some(Resposta3::Desafio { cookie, .. }) => cookie,
         Some(outra) => {
-            return EstadoDoEnc3::Torto(format!(
-                "um MORO3 sem cookie não ouviu o DESAFIO, e sim {outra:?}"
-            ))
+            return (
+                EstadoDoEnc3::Torto(format!(
+                    "um MORO3 sem cookie não ouviu o DESAFIO, e sim {outra:?}"
+                )),
+                false,
+            )
         }
     };
     let mut registrado = None;
@@ -758,25 +834,31 @@ fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
                 }
             }
             outra => {
-                return EstadoDoEnc3::Torto(format!(
+                return (EstadoDoEnc3::Torto(format!(
                     "o MORO3 assinado, com o cookie do DESAFIO, não morou ({marca}): {outra:?} — o ponto \
                      responde ao ENC/3 e não registra a sala da 0.17"
-                ))
+                )), false)
             }
         }
     }
     let Some(registrado) = registrado else {
-        return EstadoDoEnc3::Torto("nenhum MOROU".to_owned());
+        return (EstadoDoEnc3::Torto("nenhum MOROU".to_owned()), false);
     };
 
+    let publica = chave.verifying_key().to_bytes();
     match pedir(chamador, destino, &quem3(&servidor), |d| {
-        resposta3_de(d, &servidor)
+        resposta3_de(d, &servidor).map(|resposta| (resposta, linhas::chave(d)))
     }) {
-        Some(Resposta3::Aqui { endereco, .. }) if endereco == registrado => {}
+        Some((Resposta3::Aqui { endereco, .. }, dita)) if endereco == registrado => {
+            *chave_dita = dita == Some(publica);
+        }
         outra => {
-            return EstadoDoEnc3::Torto(format!(
+            return (
+                EstadoDoEnc3::Torto(format!(
                 "o QUEM3 não devolveu o endereço que o MORO3 registrou ({registrado}): {outra:?}"
-            ))
+            )),
+                false,
+            )
         }
     }
     let vazia = moro2_de(&chave_de_sondagem(0x3D), agora_unix(), Vec::new()).marca;
@@ -785,9 +867,12 @@ fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
     }) {
         Some(Resposta3::Ninguem { .. }) => {}
         outra => {
-            return EstadoDoEnc3::Torto(format!(
-                "o QUEM3 de uma marca que ninguém registrou não disse NINGUEM: {outra:?}"
-            ))
+            return (
+                EstadoDoEnc3::Torto(format!(
+                    "o QUEM3 de uma marca que ninguém registrou não disse NINGUEM: {outra:?}"
+                )),
+                false,
+            )
         }
     }
 
@@ -795,7 +880,10 @@ fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |desde| desde.as_nanos());
     let Some(credencial) = Credencial::nova(&format!("{nanos:032x}")) else {
-        return EstadoDoEnc3::Torto("credencial de sondagem inválida".to_owned());
+        return (
+            EstadoDoEnc3::Torto("credencial de sondagem inválida".to_owned()),
+            false,
+        );
     };
     let pedido = chama(&Chama {
         servidor: servidor.clone(),
@@ -825,20 +913,34 @@ fn sondar_enc3(chamador: &UdpSocket, destino: SocketAddr) -> EstadoDoEnc3 {
             dicas: Vec::new(),
             impressao: None,
         });
+        // Um relay de mentira no IP do próprio anfitrião (o ponto o vê como da internet): ninguém
+        // o contata, quem o recebe é só este socket de sondagem.
+        let relay = SocketAddr::new(registrado.ip(), 3478);
+        let resposta = linhas::com_relays(&resposta, &[relay]).unwrap_or(resposta);
         if anfitriao.send_to(&resposta, destino).is_err() {
             break;
         }
         let prazo = Instant::now() + seele_encontro::enc3::PRAZO_DA_CHAMADA + ESPERA_POR_TENTATIVA;
-        return match receber_ate(chamador, destino, prazo, |d| resposta3_de(d, &servidor)) {
-            Some(Resposta3::Aqui { endereco, .. }) if endereco == registrado => EstadoDoEnc3::Fala,
-            outra => EstadoDoEnc3::Torto(format!(
-                "a escuta atendeu o CHAMADO, e quem ligou não ouviu o AQUI do servidor ({registrado}): {outra:?}"
-            )),
+        return match receber_ate(chamador, destino, prazo, |d| {
+            resposta3_de(d, &servidor).map(|resposta| (resposta, linhas::relays(d)))
+        }) {
+            Some((Resposta3::Aqui { endereco, .. }, relays)) if endereco == registrado => {
+                (EstadoDoEnc3::Fala, relays == [relay])
+            }
+            outra => (
+                EstadoDoEnc3::Torto(format!(
+                    "a escuta atendeu o CHAMADO, e quem ligou não ouviu o AQUI do servidor ({registrado}): {outra:?}"
+                )),
+                false,
+            ),
         };
     }
-    EstadoDoEnc3::Torto(
-        "o CHAMA de quem liga não chegou como CHAMADO à escuta registrada, em três tentativas"
-            .to_owned(),
+    (
+        EstadoDoEnc3::Torto(
+            "o CHAMA de quem liga não chegou como CHAMADO à escuta registrada, em três tentativas"
+                .to_owned(),
+        ),
+        false,
     )
 }
 
@@ -1103,6 +1205,7 @@ mod testes {
                 relogio_do_ponto: 0,
             },
             enc3: EstadoDoEnc3::Fala,
+            ponto_novo: false,
             stun: Ok("127.0.0.1:1".parse().unwrap()),
         };
         let mudo = || Sondagem {
@@ -1195,6 +1298,7 @@ mod testes {
                 relogio_do_ponto: segundos,
             },
             enc3: EstadoDoEnc3::Fala,
+            ponto_novo: false,
             stun: Ok("127.0.0.1:1".parse().unwrap()),
         };
         assert!(passou_no_portao(&[Ok(com_relogio(60))], true));
@@ -1218,15 +1322,15 @@ mod testes {
         let args = |lista: &[&str]| lista.iter().map(ToString::to_string).collect::<Vec<_>>();
         assert_eq!(
             ler_argumentos(&args(&["--exige-enc2", "encontro.seele.app.br"])),
-            Some(("encontro.seele.app.br".to_owned(), true, false))
+            Some(("encontro.seele.app.br".to_owned(), true, false, false))
         );
         assert_eq!(
             ler_argumentos(&args(&["encontro.seele.app.br", "--exige-enc2"])),
-            Some(("encontro.seele.app.br".to_owned(), true, false))
+            Some(("encontro.seele.app.br".to_owned(), true, false, false))
         );
         assert_eq!(
             ler_argumentos(&args(&["203.0.113.7:8384"])),
-            Some(("203.0.113.7:8384".to_owned(), false, false))
+            Some(("203.0.113.7:8384".to_owned(), false, false, false))
         );
         assert_eq!(
             ler_argumentos(&args(&[
@@ -1234,7 +1338,11 @@ mod testes {
                 "rendzvous.seele.sh",
                 "--exige-enc2"
             ])),
-            Some(("rendzvous.seele.sh".to_owned(), true, true))
+            Some(("rendzvous.seele.sh".to_owned(), true, true, false))
+        );
+        assert_eq!(
+            ler_argumentos(&args(&["--exige-ponto-novo", "rendzvous.seele.sh"])),
+            Some(("rendzvous.seele.sh".to_owned(), false, false, true))
         );
         assert_eq!(ler_argumentos(&args(&["--exige-enc2"])), None);
         assert_eq!(ler_argumentos(&args(&["--outra", "x"])), None);
@@ -1328,12 +1436,38 @@ mod testes {
         let destino = ponto_de_hoje();
         let sondagem = perguntar(destino).expect("o ONDE tinha que responder");
         assert_eq!(sondagem.enc3, EstadoDoEnc3::Fala);
+        assert!(sondagem.ponto_novo, "o ponto de hoje é o ponto novo");
         let visto = sondagem.stun.clone().expect("o STUN tinha que responder");
         assert_eq!(
             visto, sondagem.visto,
             "o STUN e o ONDE viram endereços diferentes"
         );
         assert!(fala_a_017(&[Ok(sondagem)]));
+    }
+
+    #[test]
+    fn o_portao_do_ponto_novo_pede_as_linhas_em_toda_familia_que_responde() {
+        let novo = || Sondagem {
+            visto: "127.0.0.1:1".parse().unwrap(),
+            quarto: EstadoDoQuarto::Velho,
+            enc2: EstadoDoEnc2::Fala {
+                relogio_do_ponto: 0,
+            },
+            enc3: EstadoDoEnc3::Fala,
+            ponto_novo: true,
+            stun: Ok("127.0.0.1:1".parse().unwrap()),
+        };
+        let antigo = || Sondagem {
+            ponto_novo: false,
+            ..novo()
+        };
+        assert!(fala_o_ponto_novo(&[Ok(novo()), Err("sem rota".to_owned())]));
+        assert!(!fala_o_ponto_novo(&[Ok(novo()), Ok(antigo())]));
+        assert!(
+            fala_a_017(&[Ok(antigo())]),
+            "o ponto de antes passa na 0.17"
+        );
+        assert!(!fala_o_ponto_novo(&[Err("sem rota".to_owned())]));
     }
 
     #[test]
@@ -1345,6 +1479,7 @@ mod testes {
             sondagem.enc2
         );
         assert_eq!(sondagem.enc3, EstadoDoEnc3::Mudo);
+        assert!(!sondagem.ponto_novo);
         assert!(sondagem.stun.is_err());
         let resultados = [Ok(sondagem)];
         assert!(
@@ -1366,6 +1501,7 @@ mod testes {
                 relogio_do_ponto: 0,
             },
             enc3: EstadoDoEnc3::Fala,
+            ponto_novo: false,
             stun: Ok("127.0.0.1:1".parse().unwrap()),
         };
         let sem_stun = || Sondagem {

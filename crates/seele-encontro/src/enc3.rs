@@ -153,9 +153,29 @@ impl QuemLiga {
     /// o fio dele não muda (ADR 0058). Quem liga por UDP (o nativo) confere o
     /// certificado que o DTLS mostra.
     pub fn entregar_com_a_impressao(self, resposta: Resposta3, impressao: Option<[u8; 32]>) {
+        self.entregar_com_tudo(resposta, impressao, &[]);
+    }
+
+    /// [`Self::entregar_com_a_impressao`], com os candidatos `relay` que o
+    /// `ATENDE` trouxe (alcance, §2: o relay de quem hospeda). **Só quem liga
+    /// pelo ENC/3 os recebe**, numa linha a mais do `AQUI`
+    /// ([`seele_proto::encontro::linhas::com_relays`]) que um app de antes não
+    /// lê. O sinal não muda: a página de antes recusa um `AQUI` com campo a
+    /// mais, e a página fica para a entrega seguinte.
+    pub fn entregar_com_tudo(
+        self,
+        resposta: Resposta3,
+        impressao: Option<[u8; 32]>,
+        relays: &[SocketAddr],
+    ) {
         match self {
             Self::Udp { socket, para } => {
-                let _ = socket.send_to(&resposta3(&resposta), para);
+                let aqui = resposta3(&resposta);
+                let datagrama = matches!(resposta, Resposta3::Aqui { .. })
+                    .then(|| seele_proto::encontro::linhas::com_relays(&aqui, relays))
+                    .flatten()
+                    .unwrap_or(aqui);
+                let _ = socket.send_to(&datagrama, para);
             }
             Self::Sinal(espera) => {
                 let _ = espera.try_send((resposta, impressao));

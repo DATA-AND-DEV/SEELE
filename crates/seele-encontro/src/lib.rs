@@ -24,6 +24,16 @@
 //! versão 2, assinada pela chave da pessoa, e quem liga pelo código pergunta
 //! pela versão 2.
 //!
+//! # O ponto novo (alcance e conta)
+//!
+//! Por cima do ENC/3, e sem mudar nada que um app de antes leia (as linhas a
+//! mais de `seele_proto::encontro::linhas`): o `RELAY` que o `ATENDE` de quem
+//! hospeda diz vai no `AQUI` de quem liga pelo app; a `CHAVE` da sala vai no
+//! `AQUI` do `QUEM3`; a consulta do aceite da ponte passa selada
+//! ([`consultas`]); e a linha do aparelho no `MORO3` decide qual aparelho da
+//! mesma pessoa recebe as ligações ([`assinado::QuartoAssinado::morar_com_aparelho`]).
+//! `docs/ponto-de-encontro.md` tem o roteiro de publicação.
+//!
 //! É de propósito que ele seja assim tão pequeno. O ADR 0022 aceita este degrau
 //! com a condição de o ponto de encontro ser **trocável** — quem hospeda aponta
 //! para o seu, e o endereço vai no `seele://`. Um serviço difícil de subir
@@ -68,6 +78,7 @@
 
 pub mod assinado;
 pub mod chamadas;
+pub mod consultas;
 pub mod cookie;
 pub mod enc3;
 pub mod sinal;
@@ -80,9 +91,13 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use seele_proto::encontro::aceite::{self, PedidoDoAceite};
+use seele_proto::encontro::aparelho::{self as aparelho_do_fio, Outro};
+use seele_proto::encontro::linhas;
 use seele_proto::encontro::{
-    analisar, analisar2, analisar3, aqui, responder_em, resposta2, resposta3, Marca, Moro2, Motivo,
-    Pedido, Pedido2, Pedido3, Resposta, Resposta2, Resposta3, Vizinhanca, MAGIA3, TAMANHO2,
+    alcancavel, analisar, analisar2, analisar3, aqui, e_marca_de_sala, responder_em, resposta2,
+    resposta3, Marca, Moro2, Motivo, Pedido, Pedido2, Pedido3, Resposta, Resposta2, Resposta3,
+    Vizinhanca, MAGIA3, TAMANHO2,
 };
 
 /// O que aconteceu com um datagrama.
@@ -159,6 +174,8 @@ pub struct Quarto {
     livres3: enc3::QuartoLivre,
     /// As chamadas que esperam `ATENDE`.
     chamadas: enc3::Chamadas,
+    /// As consultas do aceite da ponte que esperam `DECIDE` ([`consultas`]).
+    consultas: consultas::Consultas,
     /// Os sockets das escutas que dividem este quarto: o `CHAMADO` sai pelo da
     /// família da escuta do anfitrião, venha a chamada de onde vier.
     sockets: Mutex<Vec<Arc<UdpSocket>>>,
@@ -234,6 +251,12 @@ impl Quarto {
     #[must_use]
     pub fn chamadas(&self) -> &enc3::Chamadas {
         &self.chamadas
+    }
+
+    /// As consultas do aceite da ponte que esperam `DECIDE`.
+    #[must_use]
+    pub fn consultas(&self) -> &consultas::Consultas {
+        &self.consultas
     }
 
     /// Anota o socket de uma escuta, para o `CHAMADO` poder sair por ele.
@@ -576,19 +599,28 @@ impl Ponto {
     ///
     /// **Nada disto é impresso, nem com `--barulhento`**, como no ENC/2.
     fn atender3(&self, datagrama: &[u8], de: SocketAddr) -> Option<Resposta> {
+        if let Some(pedido) = aceite::analisar(datagrama) {
+            return self.atender_aceite(pedido, de);
+        }
         let agora = agora_unix();
         let resposta = match analisar3(datagrama)? {
-            Pedido3::Moro3(moro) => self.registrar3(&moro, de)?,
+            Pedido3::Moro3(moro) => {
+                return Some(Resposta {
+                    destino: de,
+                    datagrama: self.registrar3(&moro, datagrama, de)?,
+                })
+            }
             Pedido3::Mora3 { marca, cookie } => self.registrar_livre(marca, cookie, de)?,
             Pedido3::Quem3 { marca } => {
                 match self.taxa(de, taxa::Classe::Pergunta, &marca, agora)? {
                     Some(recusa) => recusa,
                     None => match enc3::onde_mora3(&self.quarto, &marca, Instant::now()) {
-                        Some((endereco, dicas)) => Resposta3::Aqui {
-                            marca,
-                            endereco,
-                            dicas,
-                        },
+                        Some((endereco, dicas)) => {
+                            return Some(Resposta {
+                                destino: de,
+                                datagrama: self.aqui_do_quem3(marca, endereco, dicas),
+                            })
+                        }
                         None => Resposta3::Ninguem { marca },
                     },
                 }
@@ -616,7 +648,8 @@ impl Ponto {
                 if let Some((quem, resposta, impressao)) =
                     self.quarto.chamadas.atendida(&atende, de)
                 {
-                    quem.entregar_com_a_impressao(resposta, impressao);
+                    let relays = self.relays_do_atende(datagrama);
+                    quem.entregar_com_tudo(resposta, impressao, &relays);
                 }
                 return None;
             }
@@ -682,43 +715,124 @@ impl Ponto {
         )
     }
 
-    /// O `MORO3`: as regras do `MORO2`, no quarto assinado do ENC/3.
-    fn registrar3(&self, moro: &Moro2, de: SocketAddr) -> Option<Resposta3> {
+    /// O `MORO3`: as regras do `MORO2`, no quarto assinado do ENC/3, e a
+    /// linha do aparelho, quando ela vem e confere
+    /// ([`assinado::QuartoAssinado::morar_com_aparelho`]). O aparelho que
+    /// perdeu a disputa ouve `OUTRO` no lugar do `MOROU`.
+    fn registrar3(&self, moro: &Moro2, datagrama: &[u8], de: SocketAddr) -> Option<Vec<u8>> {
         let agora = agora_unix();
         let marca = moro.marca.clone();
         let cookie_valido = moro
             .cookie
             .is_some_and(|cookie| self.quarto.cookies.confere(de.ip(), &cookie, agora));
         if !cookie_valido {
-            return Some(Resposta3::Desafio {
+            return Some(resposta3(&Resposta3::Desafio {
                 marca,
                 cookie: self.quarto.cookies.emitir(de.ip(), agora),
-            });
+            }));
         }
         if let Some(recusa) = self.taxa(de, taxa::Classe::Registro, &marca, agora)? {
-            return Some(recusa);
+            return Some(resposta3(&recusa));
         }
         if !assinado::conferir3(moro) {
             return None;
         }
+        let aparelho = aparelho_do_fio::aparelho(datagrama)
+            .filter(|linha| assinado::conferir_aparelho(moro, linha))
+            .map(|linha| linha.aparelho);
         Some(
-            match self
-                .quarto
-                .assinados3
-                .morar(moro, de, Instant::now(), agora)
-            {
-                Ok(()) => Resposta3::Morou {
+            match self.quarto.assinados3.morar_com_aparelho(
+                moro,
+                aparelho.as_ref(),
+                de,
+                Instant::now(),
+                agora,
+            ) {
+                Ok(assinado::Desfecho::Morou) => resposta3(&Resposta3::Morou {
                     marca,
                     endereco: de,
                     cookie: self.quarto.cookies.emitir(de.ip(), agora),
-                },
-                Err(motivo) => Resposta3::Recusa {
+                }),
+                Ok(assinado::Desfecho::Outro(ficou)) => aparelho_do_fio::outro(&Outro {
+                    marca,
+                    aparelho: ficou,
+                    prova: aparelho_do_fio::prova(&moro.assinatura),
+                }),
+                Err(motivo) => resposta3(&Resposta3::Recusa {
                     marca,
                     motivo,
                     agora,
-                },
+                }),
             },
         )
+    }
+
+    /// O `AQUI` de um `QUEM3`, com a chave da sala numa linha a mais quando a
+    /// marca é de sala ([`linhas::com_chave`]): é com ela que quem liga sela a
+    /// consulta do aceite. Um app de antes lê só a primeira linha.
+    fn aqui_do_quem3(&self, marca: Marca, endereco: SocketAddr, dicas: Vec<SocketAddr>) -> Vec<u8> {
+        let chave = e_marca_de_sala(&marca)
+            .then(|| self.quarto.assinados3.chave_de(&marca, Instant::now()))
+            .flatten();
+        let aqui = resposta3(&Resposta3::Aqui {
+            marca,
+            endereco,
+            dicas,
+        });
+        chave
+            .and_then(|chave| linhas::com_chave(&aqui, &chave))
+            .unwrap_or(aqui)
+    }
+
+    /// Os candidatos `relay` que o `ATENDE` diz, só os que a vizinhança deixa
+    /// alcançar: na internet, um relay em rede privada faria quem liga bater
+    /// dentro da própria casa.
+    fn relays_do_atende(&self, datagrama: &[u8]) -> Vec<SocketAddr> {
+        linhas::relays(datagrama)
+            .into_iter()
+            .filter(|relay| match self.vizinhanca {
+                Vizinhanca::Internet => alcancavel(*relay),
+                Vizinhanca::TambemAqui => true,
+            })
+            .collect()
+    }
+
+    /// O `CONSULTA` e o `DECIDE` ([`consultas`]).
+    ///
+    /// **Nada disto é impresso, nem com `--barulhento`**, como o resto do ENC/3.
+    fn atender_aceite(&self, pedido: PedidoDoAceite, de: SocketAddr) -> Option<Resposta> {
+        match pedido {
+            PedidoDoAceite::Consulta(consulta) => {
+                let agora = agora_unix();
+                let resposta =
+                    match self.taxa(de, taxa::Classe::Chamada, &consulta.escuta, agora)? {
+                        Some(recusa) => recusa,
+                        None => match consultas::consultar(
+                            &self.quarto,
+                            &consulta,
+                            Arc::clone(&self.socket),
+                            de,
+                            agora,
+                        ) {
+                            // A resposta vem pelo `DECIDE`, ou pelo `CALADO` da varredura.
+                            Ok(()) => return None,
+                            Err(resposta) => resposta,
+                        },
+                    };
+                Some(Resposta {
+                    destino: de,
+                    datagrama: resposta3(&resposta),
+                })
+            }
+            PedidoDoAceite::Decide(decide) => {
+                // O `DECIDE` não ouve resposta: quem a ouve é quem perguntou.
+                if let Some((socket, para, datagrama)) = self.quarto.consultas.decidida(&decide, de)
+                {
+                    let _ = socket.send_to(&datagrama, para);
+                }
+                None
+            }
+        }
     }
 
     /// Atende para sempre.
@@ -735,6 +849,7 @@ impl Ponto {
         self.socket.set_read_timeout(Some(VOLTA_DA_VARREDURA))?;
         loop {
             self.quarto.chamadas.varrer(Instant::now());
+            self.quarto.consultas.varrer(Instant::now());
             match self.atender() {
                 Ok(_) => {}
                 Err(erro)
