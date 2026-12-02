@@ -13264,7 +13264,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // para a tela da ligação: um tipo de uma lista fechada e, na ponte de um
     // amigo, o nome que quem liga deu a ele. Nenhum endereço do relay, nenhuma
     // credencial, nenhum número da rede.
-    const CAMPOS_DO_SNAPSHOT: usize = 43;
+    // 44 em 02/12/2026 (voz e tela pela nuvem, N6): `pela_nuvem`, um
+    // booleano: a voz e a tela desta sessão saem pela nuvem de quem hospeda.
+    // Nenhuma credencial, sessão ou endereço do SFU.
+    const CAMPOS_DO_SNAPSHOT: usize = 44;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

@@ -1097,6 +1097,7 @@ fn compartilhado(quer_audio: bool) -> std::sync::Arc<super::Shared> {
         caminho: Mutex::new(None),
         par_escolhido: Mutex::new(None),
         relay_do_caminho: Mutex::new(None),
+        pela_nuvem: std::sync::atomic::AtomicBool::new(false),
         perda_na_subida: std::sync::atomic::AtomicU32::new(
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),

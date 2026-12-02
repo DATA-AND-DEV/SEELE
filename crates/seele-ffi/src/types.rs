@@ -789,6 +789,10 @@ pub struct Snapshot {
     /// ponte, o nome que quem liga deu ao amigo: nenhum endereço, nenhuma
     /// credencial.
     pub relay_do_caminho: Option<crate::relay_do_caminho::RelayDoCaminho>,
+    /// **A voz e a tela desta sessão saem pela nuvem de quem hospeda** (ADR
+    /// 0075): a tela da ligação diz «PELA NUVEM». Um booleano, e nada da
+    /// nuvem: nenhuma credencial, sessão ou endereço do SFU.
+    pub pela_nuvem: bool,
     /// Onde o enlace está: no ar, na bateria interna, ou acabado.
     ///
     /// `specs/07-estetica.md` manda a interface não fechar quando a

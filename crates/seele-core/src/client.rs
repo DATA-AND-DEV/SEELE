@@ -518,6 +518,12 @@ pub struct Client {
     /// A nuvem de voz e tela (protocolo 15, ADR 0075), quando o servidor a
     /// fala. Ela só sai do chão se quem hospeda a ligar (`NuvemLigada`).
     nuvem: Option<crate::nuvem::membro::NuvemDoCliente>,
+    /// As transmissões que esta sessão pediu para assistir: a volta da nuvem
+    /// pede de novo cada uma (ADR 0075, item 8).
+    assistidas: std::collections::BTreeSet<ScreenId>,
+    /// A abertura da geração atual da transmissão desta pessoa pela mídia: a
+    /// volta da nuvem a manda de novo, pelo caminho de hoje.
+    ultima_abertura: Option<[u8; seele_proto::screen::SCREEN_HEADER_LEN]>,
     /// Fluxos de tela, já aceitos e classificados pelo roteador.
     ///
     /// Atrás de um `Mutex` embora só um lugar o leia: quem o lê é um braço de
@@ -929,6 +935,8 @@ impl Client {
         Ok(Self {
             midia,
             nuvem,
+            assistidas: std::collections::BTreeSet::new(),
+            ultima_abertura: None,
             connection,
             send,
             carimbo,
@@ -1755,6 +1763,20 @@ impl Client {
         if let Some(nuvem) = &self.nuvem {
             nuvem.ouvir(&event);
         }
+        if let ServerMessage::ScreenShareStopped { screen, .. } = &event {
+            self.assistidas.remove(screen);
+            let minha = self
+                .ultima_abertura
+                .and_then(|a| {
+                    seele_proto::screen::ScreenHeader::decode(&a)
+                        .ok()
+                        .map(|(c, _)| c.screen)
+                })
+                .is_some_and(|minha| minha == *screen);
+            if minha {
+                self.parou_de_transmitir();
+            }
+        }
         // O tempo de ida e volta é medido aqui, e não na tarefa que lê: o
         // `Ping` é enviado por este objeto, e só ele sabe quando.
         if let ServerMessage::Pong { timestamp } = event {
@@ -2041,6 +2063,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn stop_screen_share(&mut self) -> Result<()> {
+        self.parou_de_transmitir();
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2087,6 +2110,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn watch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.insert(screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2106,6 +2130,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn unwatch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.remove(&screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2212,6 +2237,10 @@ impl Client {
             Some(midia) => escoadouro.pela_midia(crate::bomba::SaidaDeMidia {
                 remetente: midia.remetente.clone(),
                 avisos: midia.avisos.clone(),
+                nuvem: self
+                    .nuvem
+                    .as_ref()
+                    .map(crate::nuvem::membro::NuvemDoCliente::tela),
             }),
             None => escoadouro,
         }
@@ -2243,8 +2272,57 @@ impl Client {
         &mut self,
         abertura: [u8; seele_proto::screen::SCREEN_HEADER_LEN],
     ) -> Result<()> {
+        self.ultima_abertura = Some(abertura);
+        // Com a nuvem ligada, a tela (ou a câmera) e o som dela são publicados.
+        if let (Some(nuvem), Ok((cabecalho, _))) = (
+            &self.nuvem,
+            seele_proto::screen::ScreenHeader::decode(&abertura),
+        ) {
+            nuvem.transmitir(Some(cabecalho.source));
+        }
         self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
             .await
+    }
+
+    /// A transmissão desta pessoa acabou: a volta da nuvem não a reabre.
+    fn parou_de_transmitir(&mut self) {
+        self.ultima_abertura = None;
+        if let Some(nuvem) = &self.nuvem {
+            nuvem.transmitir(None);
+        }
+    }
+
+    /// **A volta da nuvem** (ADR 0075, item 8): a voz já voltou sozinha (o
+    /// [`MediaChannel`] olha a cada envio); aqui, o que se pede de novo ao
+    /// servidor pelo caminho de hoje: cada tela assistida (`WatchScreen`) e a
+    /// abertura da transmissão desta pessoa, se há uma. O quadro-chave que a
+    /// segue é pedido por quem chama.
+    ///
+    /// # Errors
+    ///
+    /// Se o fluxo de controle fechou.
+    pub async fn voltar_da_nuvem(&mut self) -> Result<()> {
+        for screen in self.assistidas.clone() {
+            frame::write_em(
+                &mut self.send,
+                self.carimbo,
+                &ClientMessage::WatchScreen { screen },
+            )
+            .await?;
+        }
+        if let Some(abertura) = self.ultima_abertura {
+            self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// A fila do que a nuvem pede ao motor, se o servidor a fala.
+    #[must_use]
+    pub fn fila_da_nuvem(&self) -> Option<crate::nuvem::membro::FilaDaNuvem> {
+        self.nuvem
+            .as_ref()
+            .map(crate::nuvem::membro::NuvemDoCliente::fila)
     }
 
     /// Uma transmissão alheia passa a descer pela faixa da mídia

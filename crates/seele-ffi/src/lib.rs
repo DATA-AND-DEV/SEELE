@@ -1728,6 +1728,9 @@ struct Shared {
     /// §3–4). Lido junto do par. A tela o diz ([`Snapshot::relay_do_caminho`]),
     /// e o registro da chamada grava o nome da ponte.
     relay_do_caminho: Mutex<Option<relay_do_caminho::RelayDoCaminho>>,
+    /// A voz e a tela desta sessão saem pela nuvem de quem hospeda (ADR
+    /// 0075): o motor diz (`Aviso::PelaNuvem`), a tela mostra «PELA NUVEM».
+    pela_nuvem: std::sync::atomic::AtomicBool,
     /// A última perda de subida que o servidor mandou, em bits de `f32`
     /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
     /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
@@ -2206,6 +2209,14 @@ impl Shared {
     }
 
     /// Por qual relay o caminho anda, como a tela o diz.
+    fn gravar_pela_nuvem(&self, ligada: bool) {
+        self.pela_nuvem.store(ligada, Ordering::Relaxed);
+    }
+
+    fn pela_nuvem(&self) -> bool {
+        self.pela_nuvem.load(Ordering::Relaxed)
+    }
+
     fn relay_do_caminho(&self) -> Option<relay_do_caminho::RelayDoCaminho> {
         self.relay_do_caminho
             .lock()
@@ -2687,6 +2698,7 @@ impl Connection {
             caminho: Mutex::new(None),
             par_escolhido: Mutex::new(None),
             relay_do_caminho: Mutex::new(None),
+            pela_nuvem: std::sync::atomic::AtomicBool::new(false),
             perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
@@ -5106,6 +5118,7 @@ impl Connection {
             qualidade,
             caminho: self.shared.caminho(),
             relay_do_caminho: self.shared.relay_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
             link: self.shared.enlace(),
             link_state: link_state_from_byte(self.shared.link_state.load(Ordering::Relaxed)),
             server: sala.server,
@@ -6535,6 +6548,9 @@ async fn drive(
                     }
                     seele_core::enlace::Aviso::TelaIlegivel { motivo } => {
                         shared.notify(&Event::ScreenUnreadable { reason: motivo });
+                    }
+                    seele_core::enlace::Aviso::PelaNuvem(ligada) => {
+                        shared.gravar_pela_nuvem(ligada);
                     }
                     // O teto pausou a transmissão desta pessoa. Vai ao retrato
                     // (`TelaEmCurso::parada`), que é de onde a casca já lia a
