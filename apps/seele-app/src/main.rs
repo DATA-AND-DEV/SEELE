@@ -12231,6 +12231,100 @@ async fn testar_relay_cloudflare(
     rede::testar(&relay).await
 }
 
+// ── CONFIGURAÇÕES › REDE: a nuvem de voz e tela (plano N4) ────────────────
+// O SFU da Cloudflare na conta de quem hospeda, no mesmo arquivo e com o mesmo
+// teto do relay (`teto_do_relay_cloudflare` troca os dois). A regra é do
+// núcleo (`seele_core::nuvem`); nunca o segredo nem o token voltam à tela.
+
+/// A nuvem de voz e tela, como está agora.
+///
+/// # Errors
+///
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    Ok(rede::estado_da_nuvem(&relay))
+}
+
+/// Guarda o App ID e o segredo do SFU colados.
+///
+/// # Errors
+///
+/// O código da recusa (`rede::configurar_nuvem`).
+#[tauri::command]
+fn configurar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    id: String,
+    segredo: String,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::configurar_nuvem(&relay, &id, &segredo)
+}
+
+/// Cria o app do SFU na conta pelo token da API (o token não é guardado).
+///
+/// # Errors
+///
+/// O código da recusa (`rede::criar_nuvem`).
+#[tauri::command]
+async fn criar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    conta: String,
+    token: String,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::criar_nuvem(&relay, &conta, &token).await
+}
+
+/// Dá ou retira o aceite da nuvem.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn aceitar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    aceito: bool,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::aceitar_nuvem(&relay, aceito)
+}
+
+/// Apaga o App ID e o segredo do SFU desta máquina.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn esquecer_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::esquecer_nuvem(&relay)
+}
+
+/// TESTAR A NUVEM: uma sessão vazia no SFU, que não gasta nada.
+///
+/// # Errors
+///
+/// O código do motivo (`rede::testar_nuvem`).
+#[tauri::command]
+async fn testar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::testar_nuvem(&relay).await
+}
+
 // ── CONFIGURAÇÕES › CONTA (plano alcance e conta, C3) ─────────────────────
 // A regra é do núcleo (`seele_core::conta`, pela FFI); `conta.rs` guarda a
 // instância única, a troca pendente e o que só a casca sabe. Cada comando
@@ -14692,7 +14786,7 @@ fn main() {
         "seele_app=info,seele_ffi=info,seele_core=info,\
          seele_video=info,seele_audio=info,seele_server=info,seele_proto=info,\
          seele_encontro=info,seele_lancador=info,seele_motor=info,seele_enlace=info,\
-         seele_repasse=info,seele_conta=info,\
+         seele_repasse=info,seele_conta=info,seele_nuvem=info,\
          seele_sessao=info,seele_voz=info"
             .into()
     });
@@ -15013,6 +15107,12 @@ fn main() {
             teto_do_relay_cloudflare,
             esquecer_relay_cloudflare,
             testar_relay_cloudflare,
+            nuvem_cloudflare,
+            configurar_nuvem_cloudflare,
+            criar_nuvem_cloudflare,
+            aceitar_nuvem_cloudflare,
+            esquecer_nuvem_cloudflare,
+            testar_nuvem_cloudflare,
             conta_estado,
             conta_definir_url,
             conta_criar,

@@ -3,10 +3,16 @@
 //!
 //! A regra mora em `seele_core::relay_cloudflare`; aqui ficam a instância
 //! única do app e a tradução para o que a tela lê.
+//!
+//! E a nuvem de voz e tela de quem hospeda (plano «a voz e a tela pela nuvem»,
+//! N4), no mesmo arquivo e com o mesmo teto: o App ID e o segredo do SFU, a
+//! criação do app pelo token, o aceite e o teste. A regra mora em
+//! `seele_core::nuvem`.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use seele_ffi::nuvem::credencial::EstadoDaNuvem;
 use seele_ffi::relay_cloudflare::{EstadoDoRelay, RelayCloudflare};
 
 /// O nome do arquivo, na pasta de configuração do app (`config_dir`).
@@ -219,6 +225,91 @@ pub(crate) async fn testar(relay: &RelayCloudflare) -> Result<EstadoDoRelay, Str
     }
 }
 
+/// A nuvem de voz e tela, como está agora. O teto é o do relay: troca-se por
+/// [`definir_teto`].
+pub(crate) fn estado_da_nuvem(relay: &RelayCloudflare) -> EstadoDaNuvem {
+    relay.estado_da_nuvem()
+}
+
+/// Guarda o App ID e o segredo colados do painel da Cloudflare.
+///
+/// # Errors
+///
+/// O código da recusa (`app_vazio`, `app_invalido`, `segredo_vazio`,
+/// `segredo_invalido`, `disco`), nunca o texto recusado.
+pub(crate) fn configurar_nuvem(
+    relay: &RelayCloudflare,
+    id: &str,
+    segredo: &str,
+) -> Result<EstadoDaNuvem, String> {
+    relay
+        .configurar_sfu(id, segredo)
+        .map_err(|recusa| recusa.codigo().to_owned())?;
+    Ok(relay.estado_da_nuvem())
+}
+
+/// Cria o app do SFU na conta com um token da API (que não é guardado).
+///
+/// # Errors
+///
+/// O código da recusa (`conta_vazia`, `conta_invalida`, `token_vazio`,
+/// `token_invalido`, `token_recusado`, `sem_resposta`, `resposta_estranha`,
+/// `disco`).
+pub(crate) async fn criar_nuvem(
+    relay: &RelayCloudflare,
+    conta: &str,
+    token: &str,
+) -> Result<EstadoDaNuvem, String> {
+    if let Err(recusa) = relay.criar_sfu(conta, token).await {
+        tracing::info!(?recusa, "a criação do app do SFU foi recusada");
+        return Err(recusa.codigo().to_owned());
+    }
+    Ok(relay.estado_da_nuvem())
+}
+
+/// Dá ou retira o aceite da nuvem.
+///
+/// # Errors
+///
+/// `"disco"`.
+pub(crate) fn aceitar_nuvem(
+    relay: &RelayCloudflare,
+    aceito: bool,
+) -> Result<EstadoDaNuvem, String> {
+    relay.aceitar_nuvem(aceito).map_err(|e| disco(&e))?;
+    Ok(relay.estado_da_nuvem())
+}
+
+/// Apaga o App ID e o segredo desta máquina (o relay e o aceite ficam).
+///
+/// # Errors
+///
+/// `"disco"`.
+pub(crate) fn esquecer_nuvem(relay: &RelayCloudflare) -> Result<EstadoDaNuvem, String> {
+    relay.esquecer_sfu().map_err(|e| disco(&e))?;
+    Ok(relay.estado_da_nuvem())
+}
+
+/// TESTAR A NUVEM: abre uma sessão vazia no SFU, que não gasta nada e expira
+/// sozinha. Prova que o App ID e o segredo valem antes da primeira chamada.
+///
+/// # Errors
+///
+/// O código do motivo: `sem_credencial`, `sem_aceite`, ou o do erro do SFU
+/// (`segredo_recusado`, `fora_do_ar`, `prazo`, `sem_conexao`, …).
+pub(crate) async fn testar_nuvem(relay: &RelayCloudflare) -> Result<EstadoDaNuvem, String> {
+    let cliente = relay
+        .cliente_do_sfu()
+        .map_err(|motivo| motivo.codigo().to_owned())?;
+    match cliente.testar().await {
+        Ok(()) => Ok(relay.estado_da_nuvem()),
+        Err(erro) => {
+            tracing::info!(?erro, "teste da nuvem da Cloudflare recusado");
+            Err(erro.codigo().to_owned())
+        }
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -302,6 +393,88 @@ mod testes {
         assert_eq!(testar(&relay).await.err().as_deref(), Some("sem_chave"));
         configurar(&relay, ID, "token").unwrap();
         assert_eq!(testar(&relay).await.err().as_deref(), Some("sem_aceite"));
+    }
+}
+
+#[cfg(test)]
+mod testes_da_nuvem {
+    use super::*;
+
+    const APP: &str = "2a95132c15732412d22c1476fa83f27a";
+    const SEGREDO: &str = "66bcf64aa8907b9f9d90ac17746a77ce394c393b92b3916633dc02846e608ad4";
+
+    fn pasta() -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "seele-app-rede-nuvem-{:016x}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_nuvem_mora_no_mesmo_relay_e_a_recusa_chega_pelo_codigo() {
+        let dir = pasta();
+        let relay = RelayDoApp::default().relay(&dir).unwrap();
+        assert!(!estado_da_nuvem(&relay).configurado);
+        assert_eq!(
+            configurar_nuvem(&relay, "", SEGREDO).err().as_deref(),
+            Some("app_vazio")
+        );
+        assert_eq!(
+            configurar_nuvem(&relay, APP, "a b").err().as_deref(),
+            Some("segredo_invalido")
+        );
+        let estado = configurar_nuvem(&relay, APP, SEGREDO).unwrap();
+        assert_eq!(estado.final_do_app.as_deref(), Some("f27a"));
+        assert!(aceitar_nuvem(&relay, true).unwrap().aceito);
+        // O teto é um só: trocar o do relay troca o da nuvem.
+        definir_teto(&relay, 7).unwrap();
+        assert_eq!(estado_da_nuvem(&relay).teto_gb, 7);
+        let estado = esquecer_nuvem(&relay).unwrap();
+        assert!(!estado.configurado && estado.aceito);
+    }
+
+    #[tokio::test]
+    async fn criar_confere_a_conta_e_o_token_antes_da_rede() {
+        let relay = RelayDoApp::default().relay(&pasta()).unwrap();
+        assert_eq!(
+            criar_nuvem(&relay, "", "token").await.err().as_deref(),
+            Some("conta_vazia")
+        );
+        assert_eq!(
+            criar_nuvem(&relay, "a/b", "token").await.err().as_deref(),
+            Some("conta_invalida")
+        );
+        assert_eq!(
+            criar_nuvem(&relay, "abc", " ").await.err().as_deref(),
+            Some("token_vazio")
+        );
+    }
+
+    #[tokio::test]
+    async fn testar_sem_credencial_ou_aceite_diz_o_motivo_sem_ir_a_rede() {
+        let relay = RelayDoApp::default().relay(&pasta()).unwrap();
+        assert_eq!(
+            testar_nuvem(&relay).await.err().as_deref(),
+            Some("sem_credencial")
+        );
+        configurar_nuvem(&relay, APP, SEGREDO).unwrap();
+        assert_eq!(
+            testar_nuvem(&relay).await.err().as_deref(),
+            Some("sem_aceite")
+        );
+    }
+
+    #[test]
+    fn o_segredo_nao_volta_a_tela() {
+        let relay = RelayDoApp::default().relay(&pasta()).unwrap();
+        let estado = configurar_nuvem(&relay, APP, SEGREDO).unwrap();
+        let tela = serde_json::to_string(&estado).unwrap();
+        assert!(!tela.contains(SEGREDO) && !tela.contains(APP), "{tela}");
     }
 }
 

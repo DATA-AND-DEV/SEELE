@@ -369,6 +369,10 @@ jobs:
       - run: node apps/seele-app/bancada/relay-da-cloudflare.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A nuvem de voz e tela de quem hospeda, em CONFIGURAÇÕES › REDE (N4).
+      - run: node apps/seele-app/bancada/nuvem-na-rede.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # Por onde a ligação anda, na tela da ligação (alcance, onda 4, parte C).
       - run: node apps/seele-app/bancada/caminho-na-tela.cjs
         if: ${{ !cancelled() }}
