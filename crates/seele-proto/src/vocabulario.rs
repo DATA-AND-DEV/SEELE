@@ -197,7 +197,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         | ServerMessage::CegoEnvelopeDoConvite { .. }
         | ServerMessage::CegoConviteCriado { .. }
         | ServerMessage::CegoRemetente { .. }
-        | ServerMessage::CegoRecusado { .. } => 16,
+        | ServerMessage::CegoRecusado { .. }
+        // A importação (ADR 0077), depois do cego, no mesmo 16.
+        | ServerMessage::ImportacaoRespondida { .. } => 16,
     }
 }
 
@@ -320,7 +322,13 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         ClientMessage::CegoNovaEpoca { .. }
         | ClientMessage::CegoEntregar { .. }
         | ClientMessage::CegoCriarConvite { .. }
-        | ClientMessage::CegoPedirRemetente => 16,
+        | ClientMessage::CegoPedirRemetente
+        // A importação (ADR 0077), depois do cego, no mesmo 16. Um servidor
+        // 15 não importa, e leria uma variante desconhecida.
+        | ClientMessage::ImportarCargo { .. }
+        | ClientMessage::ImportarCanal { .. }
+        | ClientMessage::ImportarPessoa { .. }
+        | ClientMessage::ImportarHistorico { .. } => 16,
     }
 }
 

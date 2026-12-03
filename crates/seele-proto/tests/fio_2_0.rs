@@ -598,6 +598,52 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             },
         ),
         ("CegoPedirRemetente", ClientMessage::CegoPedirRemetente),
+        // A importação (ADR 0077), depois do cego, no mesmo 16.
+        (
+            "ImportarCargo",
+            ClientMessage::ImportarCargo {
+                pedido: 1,
+                origem: "discord:80351110224678912".into(),
+                nome: "Moderação".into(),
+                concede: vec![Permissao::Produto(Permission::Kick)],
+                restringe: vec![],
+                posicao: 2,
+            },
+        ),
+        (
+            "ImportarCanal",
+            ClientMessage::ImportarCanal {
+                pedido: 2,
+                origem: "discord:41771983444115456".into(),
+                nome: "geral".into(),
+                tipo: seele_proto::importacao::TipoDeCanalImportado::Voz { limite: 10 },
+                leitura_exige: Some(RoleId(3)),
+                escrita_exige: None,
+            },
+        ),
+        (
+            "ImportarPessoa",
+            ClientMessage::ImportarPessoa {
+                pedido: 3,
+                origem: "discord:53908232506183680".into(),
+                nome: "Maya".into(),
+                icone: None,
+            },
+        ),
+        (
+            "ImportarHistorico",
+            ClientMessage::ImportarHistorico {
+                pedido: 4,
+                channel: ChannelId(1),
+                lote: vec![seele_proto::importacao::MensagemHistorica {
+                    origem: "discord:1100000000000000001".into(),
+                    autor: PersonId(9),
+                    em_segundos: 1_600_000_000,
+                    corpo: "oi, do passado".into(),
+                    cita: Some("discord:1100000000000000000".into()),
+                }],
+            },
+        ),
     ]
 }
 
@@ -1441,6 +1487,17 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 reason: MessageRefusal::ServidorCego,
             },
         ),
+        // A importação (ADR 0077), depois do cego.
+        (
+            "ImportacaoRespondida",
+            ServerMessage::ImportacaoRespondida {
+                pedido: 4,
+                resposta: seele_proto::importacao::RespostaDaImportacao::Historico {
+                    gravadas: 1,
+                    ja_estavam: 0,
+                },
+            },
+        ),
     ]
 }
 
@@ -1530,6 +1587,7 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
         ("anexo", StreamType::Attachment),
         ("tela", StreamType::Screen),
         ("volume-de-mod", StreamType::ModVolume),
+        ("anexo-historico", StreamType::AnexoHistorico),
     ] {
         todos.push((format!("fluxo:tipo:{nome}"), vec![tipo.byte()]));
     }
@@ -1541,6 +1599,25 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
             client_message_id: ClientMessageId(4),
             body: "segue".into(),
             replies_to: None,
+            file_name: "foto.png".into(),
+            declared_type: "image/png".into(),
+            declared_len: 1_024,
+            content_hash: [0x5A; 32],
+        })
+        .unwrap(),
+    ));
+    todos.push((
+        "fluxo:cabecalho-de-anexo-historico".to_owned(),
+        encode(&seele_proto::importacao::CabecalhoDeAnexoHistorico {
+            pedido: 5,
+            channel: ChannelId(1),
+            mensagem: seele_proto::importacao::MensagemHistorica {
+                origem: "discord:1100000000000000002".into(),
+                autor: PersonId(9),
+                em_segundos: 1_600_000_100,
+                corpo: String::new(),
+                cita: None,
+            },
             file_name: "foto.png".into(),
             declared_type: "image/png".into(),
             declared_len: 1_024,
@@ -1838,7 +1915,7 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
         &'static [&'static str],
     );
 
-    let casos: [Caso; 28] = [
+    let casos: [Caso; 31] = [
         // O 15 (a voz e a tela pela nuvem): os dois nasceram com ele.
         (
             "TipoDeFaixa",
@@ -2105,6 +2182,41 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
                 "NaoECego",
             ],
         ),
+        // A importação (ADR 0077): os três nasceram com ela, no 16.
+        (
+            "TipoDeCanalImportado",
+            variantes::<seele_proto::importacao::TipoDeCanalImportado>(),
+            &["Texto", "Voz"],
+        ),
+        (
+            "RespostaDaImportacao",
+            variantes::<seele_proto::importacao::RespostaDaImportacao>(),
+            &[
+                "Cargo",
+                "Canal",
+                "Sala",
+                "Pessoa",
+                "Historico",
+                "Anexo",
+                "Recusada",
+            ],
+        ),
+        (
+            "RecusaDeImportacao",
+            variantes::<seele_proto::importacao::RecusaDeImportacao>(),
+            &[
+                "SoODono",
+                "OrigemInvalida",
+                "NomeInvalido",
+                "CanalNaoExiste",
+                "CargoNaoExiste",
+                "AutorNaoImportado",
+                "DataInvalida",
+                "AnexoGrande",
+                "FiguraInvalida",
+                "Falhou",
+            ],
+        ),
     ];
     let mut errados = Vec::new();
     for (nome, do_serde, preso) in casos {
@@ -2139,6 +2251,7 @@ fn os_codigos_de_um_byte_nao_mudam() {
     assert_eq!(StreamType::Attachment.byte(), 1);
     assert_eq!(StreamType::Screen.byte(), 2);
     assert_eq!(StreamType::ModVolume.byte(), 3);
+    assert_eq!(StreamType::AnexoHistorico.byte(), 4);
     assert_eq!(TipoDeQuadro::Comum.byte(), 0);
     assert_eq!(TipoDeQuadro::Chave.byte(), 1);
     assert_eq!(TipoDeQuadro::Som.byte(), 2);

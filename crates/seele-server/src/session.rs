@@ -2461,6 +2461,12 @@ async fn run_session(
                         continue;
                     }
                     Ok(seele_proto::stream::StreamType::Attachment) => {}
+                    // PROVISÓRIO (contrato da importação, ADR 0077): o anexo
+                    // histórico é parado até a frente do servidor o receber.
+                    Ok(seele_proto::stream::StreamType::AnexoHistorico) => {
+                        let _ = fluxo.stop(crate::tela::CODIGO_DE_CORTE);
+                        continue;
+                    }
                     // Inclusive o zero, que é o valor que a leitura antiga
                     // produzia: recusá-lo faz um par velho falhar alto em vez
                     // de despejar um cabeçalho de anexo onde se espera um de
@@ -5170,6 +5176,21 @@ async fn run_session(
                     | ClientMessage::CegoCriarConvite { .. }
                     | ClientMessage::CegoPedirRemetente => {
                         tracing::debug!(pessoa = %session.person, "pedido cego num servidor em claro");
+                    }
+
+                    // PROVISÓRIO (contrato da importação, ADR 0077): recusado
+                    // até a frente do servidor atender os verbos.
+                    ClientMessage::ImportarCargo { pedido, .. }
+                    | ClientMessage::ImportarCanal { pedido, .. }
+                    | ClientMessage::ImportarPessoa { pedido, .. }
+                    | ClientMessage::ImportarHistorico { pedido, .. } => {
+                        escrever!(&ServerMessage::ImportacaoRespondida {
+                            pedido,
+                            resposta: seele_proto::importacao::RespostaDaImportacao::Recusada(
+                                seele_proto::importacao::RecusaDeImportacao::Falhou,
+                            ),
+                        })
+                        .await?;
                     }
 
                     // The handshake is over. Repeating it is a protocol

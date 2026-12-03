@@ -889,6 +889,11 @@ impl Client {
                     Ok(seele_proto::stream::StreamType::ModVolume) => {
                         tracing::debug!("um fluxo de volume de MOD chegou, e nada o consome ainda");
                     }
+                    // O anexo histórico só sobe, do app do proprietário ao
+                    // servidor (ADR 0077): um que desça é um par confuso.
+                    Ok(seele_proto::stream::StreamType::AnexoHistorico) => {
+                        tracing::debug!("um fluxo de anexo histórico desceu, e ele só sobe");
+                    }
                     Err(erro) => {
                         // Um tipo que este build não conhece é um fluxo de uma
                         // versão mais nova, e não um defeito: descartar um é
