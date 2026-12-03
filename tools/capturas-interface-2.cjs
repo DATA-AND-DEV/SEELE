@@ -718,6 +718,22 @@ const CENAS = {
     },
   },
 
+  // A tela da Bia em tela cheia, como o visualizador do protótipo
+  // (`celular-tela`): a mesma chamada da `celular-chamada`, e o toque no TELA
+  // CHEIA do palco, que abre o cinema do celular (`celular-cinema.js`).
+  "celular-tela": {
+    ...CELULAR,
+    tabela: respostasDaPagina(comATelaDaBia(clubeDoVale({ eu: "Lia", naSala: true }))),
+    retratos: { 1: comATelaDaBia(clubeDoVale({ eu: "Lia", naSala: true })) },
+    levar: async (aba) => {
+      await pelaPagina(aba);
+      await tocar(aba, "#voz .voz-sala");
+      await aTelaDaBia(aba);
+      await tocar(aba, "#palco-cheia");
+      await espera(aba, 400);
+    },
+  },
+
   // A conversa com a chamada de pé: a faixa da voz embaixo.
   "celular-chamada-no-texto": {
     ...CELULAR,

@@ -2755,7 +2755,65 @@
   padding: var(--cel-seguro-topo) var(--cel-seguro-dir) var(--cel-seguro-pe) var(--cel-seguro-esq);
 }
 
-/* A saída, sempre à vista: presa à safe-area, com um alvo de toque inteiro. */
+/* A barra de cima do visualizador do protótipo aprovado (`celular-tela`): de
+   quem é a tela, em 19, e o selo AO VIVO embaixo, sobre o painel. A saída é o
+   X redondo à direita dela. */
+:root[data-casca="celular"] .palco-cabeca-da-cheia {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 39;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: calc(14px + var(--cel-seguro-topo)) calc(72px + var(--cel-seguro-dir)) 14px calc(16px + var(--cel-seguro-esq));
+  background: var(--seele-negro-painel);
+  border-bottom: 1px solid var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] .palco-cabeca-da-cheia-quem {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: var(--seele-display);
+  font-weight: 680;
+  font-size: calc(19px * var(--cel-escala));
+  line-height: 1.2;
+  color: var(--seele-osso);
+}
+
+:root[data-casca="celular"] .palco-cabeca-da-cheia-quem:empty {
+  display: none;
+}
+
+:root[data-casca="celular"] .palco-cabeca-da-cheia-ao-vivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  font-family: var(--seele-ui);
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 600;
+  color: var(--seele-osso-apagado);
+  background: var(--seele-vidro);
+  border-radius: 8px;
+}
+
+:root[data-casca="celular"] .palco-cabeca-da-cheia-ao-vivo::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--seele-vermelho-alerta);
+}
+
+/* A saída, sempre à vista: presa à safe-area, com um alvo de toque inteiro. É
+   o X redondo do protótipo: o nome «Sair da tela cheia» continua o texto do
+   botão (o leitor de tela o lê), e à vista ficam os dois traços do X. */
 :root[data-casca="celular"] .palco-sair-da-cheia {
   position: fixed;
   top: calc(14px + var(--cel-seguro-topo));
@@ -2763,16 +2821,51 @@
   z-index: 40;
   min-height: var(--cel-alvo);
   min-width: var(--cel-alvo);
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  color: var(--seele-osso);
+  background: var(--seele-negro-painel);
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+:root[data-casca="celular"] .palco-sair-da-cheia::before,
+:root[data-casca="celular"] .palco-sair-da-cheia::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 2px;
+  margin: -1px 0 0 -9px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+:root[data-casca="celular"] .palco-sair-da-cheia::after {
+  transform: rotate(-45deg);
+}
+
+/* Fora da tela cheia de verdade (o ampliado na página, o vídeo do iPhone), o
+   botão diz VOLTAR À IMAGEM: aí ele segue com a palavra à vista. */
+:root[data-casca="celular"] body[data-cinema-modo]:not([data-cinema-modo="nativa"]) .palco-sair-da-cheia {
+  width: auto;
+  height: auto;
   padding: 0 16px;
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
   font-weight: 500;
-  letter-spacing: 0;
-  color: var(--seele-osso);
-  background: color-mix(in srgb, var(--seele-negro-painel) 75%, transparent);
-  border: var(--seele-b) solid color-mix(in srgb, var(--seele-osso) 18%, transparent);
   border-radius: var(--seele-raio);
-  cursor: pointer;
+}
+
+:root[data-casca="celular"] body[data-cinema-modo]:not([data-cinema-modo="nativa"]) .palco-sair-da-cheia::before,
+:root[data-casca="celular"] body[data-cinema-modo]:not([data-cinema-modo="nativa"]) .palco-sair-da-cheia::after {
+  display: none;
 }
 
 /* Deitado, a saída vai para o canto de baixo, à direita, como na barra do
@@ -2804,6 +2897,11 @@
 }
 @media (orientation: landscape) {
   :root[data-casca="celular"] .palco-dica-girar {
+    display: none;
+  }
+
+  /* Deitado, a imagem fica com a tela toda: a barra de cima sai. */
+  :root[data-casca="celular"] .palco-cabeca-da-cheia {
     display: none;
   }
 }

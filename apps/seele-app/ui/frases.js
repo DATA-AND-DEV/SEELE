@@ -3850,6 +3850,8 @@ const FRASES_DO_CELULAR = Object.freeze({
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
     sair: "Sair da tela cheia", girar: "Vire o celular para ampliar.",
+    // O selo da barra de cima do visualizador do protótipo (`celular-tela`).
+    aoVivo: "Ao vivo",
     voltar: "Voltar à imagem", abrir: "Abrir em tela cheia", preparando: "Preparando…",
     indisponivel: "Ampliado na página; tela cheia indisponível neste navegador.",
   }),
