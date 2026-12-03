@@ -171,10 +171,10 @@ async function oBolsoDosAnexosTemTetoDeImagens(navegador, url) {
     [...document.querySelectorAll(".anexo-recusa")].map((r) => r.textContent));
   assert.equal(recusas.length, 2, `as duas recusas não foram escritas no bloco: ${JSON.stringify(recusas)}`);
   assert.ok(
-    recusas[0].includes("PIXELS DEMAIS") && recusas[0].includes("9000 × 5000") && recusas[0].includes("36 MEGAPIXELS"),
+    recusas[0].includes("grande demais para a prévia") && recusas[0].includes("9000 × 5000") && recusas[0].includes("36 megapixels"),
     `a recusa por pixels não diz as medidas e o máximo: «${recusas[0]}»`);
-  assert.ok(recusas[1].includes("PARECE UMA IMAGEM, MAS NÃO ABRE"), `a imagem ilegível não tem a frase dela: «${recusas[1]}»`);
-  assert.ok(recusas.every((r) => !r.includes("não é conhecido por esta versão") && !r.includes("A PRÉVIA DESTE ARQUIVO NÃO ABRIU") && !r.includes("undefined")),
+  assert.ok(recusas[1].includes("não abriu e pode estar corrompida"), `a imagem ilegível não tem a frase dela: «${recusas[1]}»`);
+  assert.ok(recusas.every((r) => !r.includes("não é conhecido por esta versão") && !r.includes("Não foi possível mostrar a prévia deste arquivo") && !r.includes("undefined")),
     `uma recusa de prévia chegou à tela sem frase: ${JSON.stringify(recusas)}`);
 
   // 1. Até o teto, todas ficam.
@@ -206,9 +206,9 @@ async function oBolsoDosAnexosTemTetoDeImagens(navegador, url) {
   assert.equal(depois.guardada, false, "a mais antiga não foi a despejada");
   assert.ok(depois.botao, "a prévia despejada sumiu sem deixar o botão que a reabre");
   assert.equal(depois.botao.recolhida, "sim", "o botão da prévia despejada não diz que ela foi recolhida");
-  assert.ok(/recolhida/.test(depois.botao.dica) && /baixa o arquivo de novo/.test(depois.botao.dica),
+  assert.ok(/oculta para economizar espaço/.test(depois.botao.dica) && /baixa o arquivo de novo/.test(depois.botao.dica),
     `a dica do botão promete que reabrir é de graça, e não é: «${depois.botao.dica}»`);
-  assert.ok(/recolhida/.test(depois.anuncio), `a prévia saiu da tela sem anúncio: «${depois.anuncio}»`);
+  assert.ok(/oculta para economizar espaço/.test(depois.anuncio), `a prévia saiu da tela sem anúncio: «${depois.anuncio}»`);
 
   // Reabrir a recolhida baixa de novo (a janela já não a tem), e despeja outra.
   await verPrevia(aba, ids[0]);
@@ -265,16 +265,16 @@ async function oBolsoDosLinksTemTetoENaoBuscaDeNovo(navegador, url) {
 
   // 4. A imagem de link grande demais é dita no lugar dela.
   const grande = await aba.evaluate(() =>
-    [...document.querySelectorAll(".previa-convite-frase")].map((f) => f.textContent).find((t) => t.includes("PIXELS")) ?? null);
+    [...document.querySelectorAll(".previa-convite-frase")].map((f) => f.textContent).find((t) => t.includes("× 5000 pixels")) ?? null);
   assert.ok(grande, "a imagem de link recusada por pixels virou só um link, sem uma palavra na conversa");
-  assert.ok(grande.includes("9000 × 5000") && grande.includes("36 MEGAPIXELS"),
+  assert.ok(grande.includes("9000 × 5000") && grande.includes("36 megapixels"),
     `a recusa da imagem de link não diz as medidas e o máximo: «${grande}»`);
 
   // 5. O teto, e a recolhida como convite.
   const medir = () => aba.evaluate(() => ({
     imagens: previasDeLink.imagens,
     desenhadas: document.querySelectorAll("img.previa-de-link").length,
-    recolhidas: [...document.querySelectorAll(".previa-convite-frase")].filter((f) => f.textContent.includes("recolhida")).length,
+    recolhidas: [...document.querySelectorAll(".previa-convite-frase")].filter((f) => f.textContent.includes("oculta para economizar espaço")).length,
     buscas: window.__links.length,
   }));
   const depois = await medir();
@@ -298,7 +298,7 @@ async function oBolsoDosLinksTemTetoENaoBuscaDeNovo(navegador, url) {
 
   // O clique no convite busca a recolhida de novo, e o teto continua valendo.
   await aba.evaluate(() =>
-    [...document.querySelectorAll(".previa-convite")].find((c) => c.textContent.includes("recolhida"))
+    [...document.querySelectorAll(".previa-convite")].find((c) => c.textContent.includes("oculta para economizar espaço"))
       .querySelector("button").click());
   await aba.waitForFunction((n) => window.__links.length >= n, teto + 3);
   await aba.waitForTimeout(300);

@@ -149,7 +149,7 @@ const sessao = (id, nome, extra = {}) => ({
     const resultado = await page.evaluate(() => resultado);
     assert.ok(resultado.falha?.ForaDaVista?.sessao === 2,
       `a resposta de B chegou à tela de C: ${JSON.stringify(resultado)}`);
-    assert.match(await page.evaluate(() => fraseDeErro({ ForaDaVista: { sessao: 2, comando: "messages" } })), /NOUTRO SERVIDOR/,
+    assert.match(await page.evaluate(() => fraseDeErro({ ForaDaVista: { sessao: 2, comando: "messages" } })), /em outro servidor/,
       "a recusa ForaDaVista não tem frase");
 
     // 3. Reconexão de A em segundo plano: a vista e o foco não mudam; a geração
@@ -275,7 +275,7 @@ const sessao = (id, nome, extra = {}) => ({
       await recarregarSessoes();
     });
     assert.equal(await page.evaluate(() => $("voz-foco").hidden), false, "com três sessões, a linha da voz não aparece");
-    assert.match(await page.evaluate(() => $("voz-foco-frase").textContent), /A VOZ ESTÁ EM A/, "a linha da voz não diz onde a voz está");
+    assert.match(await page.evaluate(() => $("voz-foco-frase").textContent), /Sua voz está em A/, "a linha da voz não diz onde a voz está");
     // A linha do operador diz aonde a tecla vai, sem prometer voz aqui.
     const linhaDaVoz = await page.evaluate(() => $("voz-estado").textContent);
     assert.match(linhaDaVoz, /fala em A|microfone é de A/, `a linha do operador não diz que a voz é de A: ${linhaDaVoz}`);

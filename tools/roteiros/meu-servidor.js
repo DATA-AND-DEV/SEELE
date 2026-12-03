@@ -6,7 +6,7 @@
 //    e não que ele «cai junto».
 // 2. **Sair desmonta só a sessão.** Chama o `disconnect`, nunca o
 //    `parar_de_hospedar`, e o servidor continua hospedado.
-// 3. **A entrada diz «VOCÊ CONTINUA HOSPEDANDO»**, com VOLTAR AO MEU SERVIDOR,
+// 3. **A entrada diz «Você continua hospedando»**, com VOLTAR AO MEU SERVIDOR,
 //    que entra no endereço desta máquina, e PARAR DE HOSPEDAR.
 // 4. **Na sessão de outro servidor, a trilha oferece o VOLTAR**, pela mesma
 //    caixa da troca de servidor; dentro do próprio, não.
@@ -54,7 +54,7 @@ await ate(() => visivel("boot-meu-servidor") === "VISIVEL", 1500);
 exigir(visivel("boot-meu-servidor") === "VISIVEL", "a entrada não diz que o servidor continua no ar");
 const aviso = document.getElementById("boot-meu-servidor-frase").textContent;
 relatar("a entrada: " + aviso);
-exigir(aviso.includes("VOCÊ CONTINUA HOSPEDANDO") && aviso.includes("Casa"), "o aviso não diz o que continua: «" + aviso + "»");
+exigir(aviso.includes("Você continua hospedando") && aviso.includes("Casa"), "o aviso não diz o que continua: «" + aviso + "»");
 
 // 6. O mesmo endereço, com outra chave: a conferência aparece.
 SEELE_RESPOSTAS.onde_estou = "Outro";

@@ -310,7 +310,7 @@ const chromium = require("./playwright.cjs").chromium();
     }));
     for (const [nome, frase] of Object.entries(avisos)) {
       assert.ok(
-        typeof frase === "string" && frase.length > 0 && frase !== "AVISO",
+        typeof frase === "string" && frase.length > 0 && frase !== "Aviso",
         `o aviso ${nome} chega à faixa sem frase: ${JSON.stringify(frase)}`,
       );
     }

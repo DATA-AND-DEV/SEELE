@@ -69,7 +69,7 @@ const path = require('node:path');
       // O mesmo gesto acessível do teclado e um clique atrasado não duplicam entrada.
       await page.evaluate(() => {
         const campo = document.getElementById('cel-entrada-apelido');
-        const botao = [...document.querySelectorAll('.cel-entrada-pe button')].find(b => b.textContent === 'ENTRAR');
+        const botao = [...document.querySelectorAll('.cel-entrada-pe button')].find(b => b.textContent === 'Entrar');
         campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }));
         campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true }));
         if (passos.length) throw new Error('composição ou repetição abriu tentativa');
@@ -78,7 +78,7 @@ const path = require('node:path');
         campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
     } else {
-      await page.locator('.cel-entrada-pe button').filter({ hasText: /^ENTRAR$/ }).click();
+      await page.locator('.cel-entrada-pe button').filter({ hasText: /^Entrar$/ }).click();
     }
     await page.waitForFunction(() => passos.includes('transporte'), { }, { timeout: 3000 });
     await page.locator('.cel-entrada-espera-titulo', { hasText: 'Esperando a aprovação do dono do servidor' }).waitFor();

@@ -173,7 +173,7 @@ const ANFITRIAO = {
     assert.equal(c.titulo, F.h.titulo.entrando);
     assert.equal(c.subir[0], "feito");
     assert.ok(c.subir[1].startsWith(F.h.subirFeito) && c.subir[1].length > F.h.subirFeito.length, `o passo 1 não diz o alcance: ${c.subir[1]}`);
-    assert.deepEqual(c.entrar, ["andando", "CHAMANDO"], `o passo 2 não diz a etapa do connect: ${c.entrar}`);
+    assert.deepEqual(c.entrar, ["andando", "Chamando…"], `o passo 2 não diz a etapa do connect: ${c.entrar}`);
     await foto(page, "hospedando-2-entrando.png");
 
     // 3. A entrada que parou.
@@ -337,7 +337,7 @@ const ANFITRIAO = {
       await CELULAR.ajudante("entrada").usar(identidade, { link: "link da bancada" });
     });
     await page.locator("#cel-entrada-apelido").fill("bancada celular");
-    await page.locator(".cel-entrada-pe button").filter({ hasText: /^ENTRAR$/ }).click();
+    await page.locator(".cel-entrada-pe button").filter({ hasText: /^Entrar$/ }).click();
     const cabeca = page.locator(".cel-entrada-espera");
     await cabeca.waitFor();
     const cel = await page.evaluate(() => {
@@ -357,7 +357,7 @@ const ANFITRIAO = {
     assert.equal(await cabeca.getAttribute("role"), "status");
     await foto(page, "espera-explicita-celular.png");
     for (const qual of ["agora-nao", "voltar"]) {
-      const saida = qual === "agora-nao" ? page.getByRole("button", { name: "AGORA NÃO", exact: true }) : page.locator(".cel-entrada-voltar");
+      const saida = qual === "agora-nao" ? page.getByRole("button", { name: "Agora não", exact: true }) : page.locator(".cel-entrada-voltar");
       await saida.click();
       const q = await page.evaluate(() => ({
         aberta: !$("sair-da-espera").hidden,

@@ -320,7 +320,7 @@ async function abrir(browser, url, r) {
       caso1.trocadas, [],
       `${caso1.trocadas.length} linhas trocaram de nó com um PersonState de uma pessoa só`,
     );
-    assert.equal(caso1.estado, "TRANSMITINDO", `a linha de ${apelido(7)} não diz que ela fala`);
+    assert.equal(caso1.estado, "Falando", `a linha de ${apelido(7)} não diz que ela fala`);
     assert.equal(caso1.faixa, "Degraded", `a linha de ${apelido(7)} não diz a faixa nova do sinal`);
     assert.ok(caso1.focoFicou, "o foco que estava no nome de outra pessoa saiu dele com o PersonState");
 
@@ -503,7 +503,7 @@ async function abrir(browser, url, r) {
     const caso6 = await page.evaluate(async ({ alvo }) => {
       const coluna = document.getElementById("lista-voice_rooms");
       const entrar = () => [...coluna.querySelectorAll("button.voice_room-entrar")]
-        .find((b) => b.textContent === "ENTRAR NA SALA") ?? null;
+        .find((b) => b.textContent === "Entrar na sala") ?? null;
       const linhaNaSala = (nome) => [...coluna.querySelectorAll("li.voice_room-pessoa")]
         .find((li) => li.querySelector(".voice_room-pessoa-nome")?.textContent === nome) ?? null;
       const botao = entrar();
@@ -613,7 +613,7 @@ async function abrir(browser, url, r) {
       // documento.
       {
         tipo: "identidade-apresentada", nome: "pessoa.identidade numa linha apresentada, com a pessoa começando a falar",
-        seletor: '.contribuicao-de-mod[data-ponto="pessoa.identidade"]', campo: "speaking", estado: "TRANSMITINDO",
+        seletor: '.contribuicao-de-mod[data-ponto="pessoa.identidade"]', campo: "speaking", estado: "Falando",
       },
     ];
     const caso5 = [];
@@ -699,7 +699,7 @@ async function abrir(browser, url, r) {
       );
       assert.equal(r.foraDaLinha, 0, `${ponto.nome}: ${r.foraDaLinha} de ${r.mutacoes} mutações fora da linha de ${apelido(5)}`);
       assert.equal(r.trocados, 0, `${ponto.nome}: ${r.trocados} nós de MOD trocaram de nó, de lugar, ou saíram da lista`);
-      assert.equal(r.estado, ponto.estado ?? "MUDO", `${ponto.nome}: a linha de ${apelido(5)} não diz o estado novo`);
+      assert.equal(r.estado, ponto.estado ?? "Microfone desligado", `${ponto.nome}: a linha de ${apelido(5)} não diz o estado novo`);
       assert.ok(!r.detalheTrocado, `${ponto.nome}: o detalhe nativo do «⋯» de ${apelido(5)} foi refeito`);
       caso5.push(`${ponto.nome} (${r.nos})`);
     }
@@ -1304,7 +1304,7 @@ async function abrir(browser, url, r) {
       assert.deepEqual(vozIgual.mutacoes, [], `o mesmo retrato mexeu no #voz-estado: ${vozIgual.mutacoes.join(", ")}`);
       assert.ok(vozIgual.mesmoNo, "o mesmo retrato trocou o nó de texto do #voz-estado");
       assert.ok(vozMuda.redesenhou, "caso 12 (c): o retrato com quem usa falando não chegou à tela pelo tique");
-      assert.ok(vozMuda.texto.endsWith(" · no ar"), `o #voz-estado diz ${JSON.stringify(vozMuda.texto)}, e quem usa está falando`);
+      assert.ok(vozMuda.texto.endsWith(" · falando"), `o #voz-estado diz ${JSON.stringify(vozMuda.texto)}, e quem usa está falando`);
       assert.ok(
         vozMuda.mesmoNo && vozMuda.deNo === 0,
         `o #voz-estado mudou trocando o nó de texto (${vozMuda.deNo} mutações de nó)`,
@@ -1316,7 +1316,7 @@ async function abrir(browser, url, r) {
       assert.ok(media.mesmoNo, "a média passou do travessão ao número trocando o nó de texto");
       assert.deepEqual(media.mutacoes, [], `a mesma média, redesenhada pelo tique, mexeu na célula: ${media.mutacoes.join(", ")}`);
       assert.ok(contador.redesenhou, "caso 12 (e): quem chegou não chegou à tela pelo tique");
-      assert.equal(contador.texto, `${NA_SALA} EM SALAS · ${PESSOAS + 1} NO SERVIDOR`, `o contador diz ${JSON.stringify(contador.texto)}`);
+      assert.equal(contador.texto, `${NA_SALA} em salas · ${PESSOAS + 1} no servidor`, `o contador diz ${JSON.stringify(contador.texto)}`);
       assert.ok(contador.mesmoNo, "o contador mudou trocando o nó de texto");
     }
 

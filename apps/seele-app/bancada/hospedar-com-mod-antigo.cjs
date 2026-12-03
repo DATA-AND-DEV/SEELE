@@ -58,7 +58,7 @@ assert.ok(legada.includes(DENTRO) && !legada.includes(FORA) && FORA > 0 && FORA 
 const comApi = frase([["seele/estilo", 4]]);
 assert.match(comApi, /seele\/estilo/, `a frase não diz qual MOD: ${comApi}`);
 assert.match(comApi, /API 4/, `a frase não diz a API do MOD: ${comApi}`);
-const saidas = [/[Aa]tualize o MOD para a versão da API 6/, /Servidor 0\.15, no launcher/, /desligue o MOD e hospede sem ele/];
+const saidas = [/[Aa]tualize o MOD para a versão da API 6/, /Servidor 0\.15, na tela de versões do SEELE/, /desligue o mod e hospede sem ele/];
 let antes = -1;
 for (const saida of saidas) {
   const onde = comApi.search(saida);
@@ -79,7 +79,7 @@ assert.match(fora, new RegExp(`x/antigo: feito para a API ${FORA}, que nenhum se
   `um MOD da API ${FORA} não diz que nenhum servidor de hoje o roda: ${fora}`);
 assert.doesNotMatch(fora, /hospede pelo Servidor 0\.15/, `a frase oferece o Servidor 0.15 a um MOD da API ${FORA}, que ele não roda: ${fora}`);
 assert.match(fora, /[Aa]tualize o MOD para a versão da API 6/, `a frase da API ${FORA} não oferece a versão da API 6: ${fora}`);
-assert.match(fora, /desligue o MOD e hospede sem ele/, `a frase da API ${FORA} não oferece desligar o MOD: ${fora}`);
+assert.match(fora, /desligue o mod e hospede sem ele/, `a frase da API ${FORA} não oferece desligar o MOD: ${fora}`);
 // E junto de um que o Servidor 0.15 roda, a saída dele volta.
 const misturados = frase([["seele/estilo", DENTRO], ["x/antigo", FORA]]);
 assert.match(misturados, /hospede pelo Servidor 0\.15/, `com um MOD da API ${DENTRO}, a saída do Servidor 0.15 sumiu: ${misturados}`);
@@ -87,16 +87,16 @@ assert.match(misturados, /hospede pelo Servidor 0\.15/, `com um MOD da API ${DEN
 // 2. Sem a API: o pacote não está aqui, e nenhum número.
 const semApi = frase([["x/sumido", null]]);
 assert.match(semApi, /x\/sumido/, `a frase sem API não diz qual MOD: ${semApi}`);
-assert.match(semApi, /o pacote deste MOD não está neste computador/, `a frase sem API não diz que o pacote falta: ${semApi}`);
+assert.match(semApi, /o pacote deste mod não está neste computador/, `a frase sem API não diz que o pacote falta: ${semApi}`);
 assert.doesNotMatch(semApi, /API \d/, `a frase sem API escreveu um número de API: ${semApi}`);
 assert.match(semApi, /baixe-o de novo/, `a frase sem API não oferece baixar o pacote: ${semApi}`);
-assert.match(semApi, /desligue o MOD/, `a frase sem API não oferece desligar o MOD: ${semApi}`);
+assert.match(semApi, /desligue o mod/, `a frase sem API não oferece desligar o MOD: ${semApi}`);
 
 // E um zero, que é «não sei» e não um número: o Rust manda `None`, mas um zero
 // que chegasse por outro caminho não pode virar «API 0» na tela.
 const zero = frase([["x/zero", 0]]);
 assert.doesNotMatch(zero, /API 0/, `um zero virou «API 0» na frase: ${zero}`);
-assert.match(zero, /o pacote deste MOD não está neste computador/, `o zero não foi dito como «não sei»: ${zero}`);
+assert.match(zero, /o pacote deste mod não está neste computador/, `o zero não foi dito como «não sei»: ${zero}`);
 
 // E os dois juntos: cada MOD com a sua linha.
 const juntos = frase([["seele/estilo", 4], ["x/sumido", null]]);
@@ -110,13 +110,13 @@ assert.ok(juntos.includes("seele/estilo: feito para a API 4") && juntos.includes
 // unidade da `FalhaNoMod`, e o guarda de nomes em `frontend.rs` não a separa:
 // é aqui que ela é conferida.
 const recusas = {
-  ServidorNoAr: [/PARE A HOSPEDAGEM/, /servidor no ar nesta janela/],
-  ServidorDesconhecido: [/NÃO ESTÁ ENTRE OS GUARDADOS/, /Nada foi mudado/],
-  NaoEDeApiAntiga: [/JÁ NÃO IMPEDE/, /hospedar de novo/],
+  ServidorNoAr: [/Pare de hospedar/, /servidor no ar nesta janela/],
+  ServidorDesconhecido: [/não está salvo neste computador/, /Nada foi mudado/],
+  NaoEDeApiAntiga: [/não impede mais/, /hospedar de novo/],
 };
 for (const [nome, esperadas] of Object.entries(recusas)) {
   const dita = contexto.fraseDeErro(nome);
-  assert.doesNotMatch(dita, /ALGO DEU ERRADO/, `«${nome}» caiu no recuo: ${dita}`);
+  assert.doesNotMatch(dita, /Algo deu errado/, `«${nome}» caiu no recuo: ${dita}`);
   for (const esperada of esperadas) assert.match(dita, esperada, `a frase de «${nome}» não diz ${esperada}: ${dita}`);
 }
 const outroMod = contexto.fraseDeErro({ PacoteNaoServe: "conteudo-de-outro-mod" });
@@ -144,9 +144,9 @@ const apiVelha = contexto.fraseDeErro({ PacoteNaoServe: "api-too-old" });
 // **E aponta o Servidor 0.15 no launcher** (`compatibilidade.porque`; a
 // auditoria do `v6.json`, tabela 1): dizer onde ele roda sem dizer onde
 // abri-lo deixa quem lê sem o caminho.
-assert.match(apiVelha, /use o Servidor 0\.15 pelo launcher/, `a recusa da API velha não aponta o launcher: ${apiVelha}`);
+assert.match(apiVelha, /use o Servidor 0\.15 do servidor, que roda o mod como está/, `a recusa da API velha não aponta o launcher: ${apiVelha}`);
 const banco = contexto.fraseDeErro({ BancoNaoRespondeu: "database is locked" });
-assert.doesNotMatch(banco, /ALGO DEU ERRADO|BancoNaoRespondeu/, `a falha do banco caiu no recuo: ${banco}`);
+assert.doesNotMatch(banco, /Algo deu errado|BancoNaoRespondeu/, `a falha do banco caiu no recuo: ${banco}`);
 assert.match(banco, /database is locked/, `a falha do banco não diz o que o banco disse: ${banco}`);
 assert.match(banco, /continua como estava/, `a falha do banco não diz que nada mudou: ${banco}`);
 
@@ -174,7 +174,7 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
   const textos = (n) => [n.textContent, ...n.filhos.flatMap(textos)].filter(Boolean);
   const dita = textos(linha.linhaDePacoteNoCache({ id: "seele/estilo", version: "3.1.0", bytes: 10, hash: "abc", recusado: true, api: 4 })).join(" | ");
   assert.match(dita, /feito para a API 4, que roda no Servidor 0\.15/, `a linha do pacote da API 4 não diz onde ele roda: ${dita}`);
-  assert.match(dita, /use o Servidor 0\.15 pelo launcher/, `a linha do pacote da API 4 não aponta o launcher: ${dita}`);
+  assert.match(dita, /use o Servidor 0\.15 do servidor, que roda o mod como está/, `a linha do pacote da API 4 não aponta o launcher: ${dita}`);
 
   // 4b. **E a de uma API que nenhum servidor de hoje roda** (lote 58-1, rodada
   //     2): um pacote da API 2, como os do layout antigo, lia «que roda no
@@ -183,7 +183,7 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
   assert.doesNotMatch(antiga, /roda no Servidor 0\.15/, `a linha do pacote da API ${FORA} diz que ele roda no Servidor 0.15, e não roda: ${antiga}`);
   assert.match(antiga, new RegExp(`feito para a API ${FORA}, que nenhum servidor de hoje roda`),
     `a linha do pacote da API ${FORA} não diz que nenhum servidor de hoje o roda: ${antiga}`);
-  assert.doesNotMatch(antiga, /pelo launcher/, `a linha do pacote da API ${FORA} manda abrir o Servidor 0.15, que não o roda: ${antiga}`);
+  assert.doesNotMatch(antiga, /versão 0.15 do servidor/, `a linha do pacote da API ${FORA} manda abrir o Servidor 0.15, que não o roda: ${antiga}`);
   assert.ok(antiga.includes(`as ${menor} a ${maior}`), `a linha do pacote da API ${FORA} não diz quais APIs o Servidor 0.15 roda: ${antiga}`);
 }
 
@@ -231,14 +231,14 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
     { TemAtalho: "/tmp/x/atalho" },
   ]) {
     const dita = contexto.fraseDeErro({ NaoInstalou: recusa });
-    assert.doesNotMatch(dita, /CATÁLOGO|Avise quem publica|sua rede|ALGO DEU ERRADO|NaoInstalou/,
+    assert.doesNotMatch(dita, /Catálogo|Avise quem publica|sua rede|Algo deu errado|NaoInstalou/,
       `a recusa local de um MOD do catálogo culpa o catálogo ou a rede, ou caiu no recuo: ${dita}`);
     if (recusa.ManifestoRecusado) {
       // **Um MOD do catálogo não vem de pasta nenhuma** (rodada 1, I1): a de
       // passagem é do app e já foi apagada, e «DESTA PASTA» apontava para lugar
       // nenhum. O motivo é o mesmo do dicionário, e nada foi instalado.
-      assert.doesNotMatch(dita, /PASTA/, `a recusa de um MOD do catálogo fala de uma pasta que ninguém escolheu: ${dita}`);
-      assert.match(dita, /DESTE MOD/, `a recusa do «mod.json» de um MOD do catálogo não diz de quem é: ${dita}`);
+      assert.doesNotMatch(dita, /Pasta/, `a recusa de um MOD do catálogo fala de uma pasta que ninguém escolheu: ${dita}`);
+      assert.match(dita, /deste mod/, `a recusa do «mod.json» de um MOD do catálogo não diz de quem é: ${dita}`);
       assert.ok(dita.includes(recusasDePacote[recusa.ManifestoRecusado]),
         `a recusa do «mod.json» de um MOD do catálogo não sai pela frase de \`RECUSAS_DE_PACOTE\`: ${dita}`);
       assert.match(dita, /Nada foi instalado/, `a recusa do «mod.json» de um MOD do catálogo não diz que nada foi instalado: ${dita}`);
@@ -256,7 +256,7 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
   //     manda como `Recusado { motivo }`, saíam crus — «nao-apaguei» na tela, e
   //     nada sobre o que fazer.
   const doCache = {
-    "nao-esta-aqui": /já não estava no cache/,
+    "nao-esta-aqui": /já não estava guardado neste computador/,
     "nao-apaguei": /feche o que usa o MOD e tente de novo/i,
     "hash-torto": /nada foi apagado/,
   };

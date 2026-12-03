@@ -180,7 +180,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       });
       assert.equal(grupo.nome, "Quem pode entrar", `${tamanho}: o grupo de opções não tem nome`);
       assert.deepEqual(grupo.nomes, ["preparar-porta", "preparar-porta"], `${tamanho}: os rádios não são do mesmo grupo`);
-      assert.deepEqual(grupo.rotulos, ["COM A SUA APROVAÇÃO", "COM SENHA"]);
+      assert.deepEqual(grupo.rotulos, ["Com a sua aprovação", "Com senha"]);
       assert.equal(grupo.marcado, "preparar-porta-portao", `${tamanho}: o portão não vem marcado`);
       assert.match(grupo.notas[0], /aprova cada pessoa/, `${tamanho}: a linha do portão não diz o que ele é: ${grupo.notas[0]}`);
       assert.match(grupo.notas[1], /entra direto/, `${tamanho}: a linha da senha não diz o que ela é: ${grupo.notas[1]}`);
@@ -205,9 +205,9 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         rotulo: document.activeElement.labels?.[0]?.querySelector(".rotulo")?.textContent,
         descrito: document.activeElement.getAttribute("aria-describedby"),
       }));
-      assert.deepEqual(campo, { foco: "preparar-senha", tipo: "password", rotulo: "SENHA DO SERVIDOR", descrito: "preparar-senha-regra preparar-senha-erro" },
+      assert.deepEqual(campo, { foco: "preparar-senha", tipo: "password", rotulo: "Senha do servidor", descrito: "preparar-senha-regra preparar-senha-erro" },
         `${tamanho}: o Tab depois do grupo não caiu no campo da senha, com rótulo`);
-      assert.equal(await page.evaluate(() => $("preparar-senha-de-novo").labels?.[0]?.querySelector(".rotulo")?.textContent), "REPITA A SENHA");
+      assert.equal(await page.evaluate(() => $("preparar-senha-de-novo").labels?.[0]?.querySelector(".rotulo")?.textContent), "Repita a senha");
       assert.deepEqual(await fora(page, ["preparar-porta-portao", "preparar-porta-senha", "preparar-senha", "preparar-senha-de-novo", "preparar-senha-mostrar", "preparar-senha-regra"]),
         [], `${tamanho}, com senha`);
 
@@ -247,14 +247,14 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         assert.equal(visto.aVista, true, `${tamanho}: a recusa de «${senha}» (ou o campo dela) ficou fora da área à vista`);
         assert.deepEqual(await pedidos(page, ["criar_servidor", "hospedar"]), [], `${tamanho}: a senha recusada criou ou subiu um servidor`);
       };
-      await recusar("", "", /DIGITE A SENHA DO SERVIDOR/, "preparar-senha");
+      await recusar("", "", /Digite a senha do servidor/, "preparar-senha");
       await retratar(page, "recusa-vazia", viewport);
-      await recusar("     ", "     ", /DIGITE A SENHA DO SERVIDOR/, "preparar-senha");
-      await recusar(` ${SENHA}`, ` ${SENHA}`, /COMEÇA OU TERMINA COM ESPAÇO/, "preparar-senha");
-      await recusar("1234", "1234", /CURTA DEMAIS[\s\S]*pelo menos 8 caracteres/, "preparar-senha");
+      await recusar("     ", "     ", /Digite a senha do servidor/, "preparar-senha");
+      await recusar(` ${SENHA}`, ` ${SENHA}`, /começa ou termina com espaço/, "preparar-senha");
+      await recusar("1234", "1234", /curta demais[\s\S]*pelo menos 8 caracteres/, "preparar-senha");
       await retratar(page, "recusa-curta", viewport);
-      await recusar("é".repeat(65), "é".repeat(65), /LONGA DEMAIS/, "preparar-senha");
-      await recusar(SENHA, `${SENHA}x`, /NÃO SÃO IGUAIS/, "preparar-senha-de-novo");
+      await recusar("é".repeat(65), "é".repeat(65), /A senha é longa demais/, "preparar-senha");
+      await recusar(SENHA, `${SENHA}x`, /são diferentes/, "preparar-senha-de-novo");
       // A recusa some quando a pessoa volta a digitar.
       await page.fill("#preparar-senha-de-novo", SENHA);
       assert.equal(await page.evaluate(() => $("preparar-senha-erro").hidden), true, `${tamanho}: a recusa ficou na tela depois de corrigida`);
@@ -263,13 +263,13 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       await page.fill("#preparar-senha", SENHA);
       await page.click("#preparar-senha-mostrar");
       assert.deepEqual(await page.evaluate(() => [$("preparar-senha").type, $("preparar-senha-de-novo").type, $("preparar-senha-mostrar").textContent, $("preparar-senha-mostrar").getAttribute("aria-pressed")]),
-        ["text", "text", "OCULTAR", "true"], `${tamanho}: MOSTRAR não mostrou`);
+        ["text", "text", "Ocultar senha", "true"], `${tamanho}: MOSTRAR não mostrou`);
       assert.deepEqual(await fora(page, ["preparar-senha", "preparar-senha-de-novo", "preparar-senha-mostrar", "preparar-senha-regra"]), [], `${tamanho}, mostrando`);
       await page.evaluate(() => $("preparar-senha-regra").scrollIntoView({ block: "end" }));
       await retratar(page, "senha", viewport);
       await page.click("#preparar-senha-mostrar");
       assert.deepEqual(await page.evaluate(() => [$("preparar-senha").type, $("preparar-senha-de-novo").type, $("preparar-senha-mostrar").textContent, $("preparar-senha-mostrar").getAttribute("aria-pressed")]),
-        ["password", "password", "MOSTRAR", "false"], `${tamanho}: OCULTAR não ocultou`);
+        ["password", "password", "Mostrar senha", "false"], `${tamanho}: OCULTAR não ocultou`);
 
       // 3 (o resto). Esc volta, e a senha não fica nos campos.
       await page.focus("#preparar-senha");
@@ -369,7 +369,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       await page.click("#preparar-confirmar");
       await page.waitForFunction(() => !$("boot-erro").hidden && $("boot-erro").textContent !== "");
       const frase = await page.evaluate(() => $("boot-erro").textContent);
-      assert.match(frase, /A PORTA 8383 JÁ ESTÁ EM USO/);
+      assert.match(frase, /Outro programa já usa a porta 8383/);
       assert.equal(/A senha escolhida não foi gravada/.test(frase), comSenha,
         `a frase ${comSenha ? "não diz" : "diz"} que a senha não foi gravada: ${frase}`);
       assert.equal(frase.includes(SENHA), false, "a frase da falha mostra a senha");
@@ -382,7 +382,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       const { page, erros } = await abrir(JANELAS[1]);
       const frases = await page.evaluate(() => ["Vazia", "ComEspacoNaPonta", { Curta: { minimo: 9 } }, "Longa"].map((r) => fraseDeErro({ SenhaRecusada: r }))
         .concat(fraseDeErro("PortaJaEscolhida")));
-      for (const frase of frases) assert.match(frase, /SENHA/, `uma recusa do Rust ficou sem frase: ${frase}`);
+      for (const frase of frases) assert.match(frase, /senha/i, `uma recusa do Rust ficou sem frase: ${frase}`);
       assert.match(frases[2], /pelo menos 9 caracteres/, `a recusa por senha curta não diz o mínimo que o Rust mandou: ${frases[2]}`);
       assert.equal(new Set(frases).size, frases.length, "duas recusas diferentes dizem a mesma frase");
       assert.deepEqual(erros, []);

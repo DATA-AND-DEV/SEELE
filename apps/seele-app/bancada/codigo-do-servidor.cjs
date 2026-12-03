@@ -18,7 +18,7 @@
 //    do comando do desktop (`CodigoDoServidor` com o alvo, e
 //    `CodigoDoServidorComErro` com o motivo inteiro);
 // 2. **um ponto de antes do ADR 0069** (um proxy que tira a impressão do
-//    `AQUI`) dá `ServidorSemImpressao`, e nada é discado;
+//    `Aqui`) dá `ServidorSemImpressao`, e nada é discado;
 // 3. **um ponto hostil** (um proxy que troca um dos 95 bits da impressão) dá
 //    `CodigoDoServidorNaoConfere`, e nada é discado;
 // 4. **um ponto que diz uma impressão com os 95 bits certos e o resto
@@ -146,8 +146,8 @@ function subirOGuardado(ponto, extra = []) {
 }
 
 /**
- * Um ponto de mentira **na frente do sinal de verdade**: repassa o `CHAMA` e
- * mexe na resposta. `mexer` recebe a linha do `AQUI` e devolve a que a página
+ * Um ponto de mentira **na frente do sinal de verdade**: repassa o `Chama` e
+ * mexe na resposta. `mexer` recebe a linha do `Aqui` e devolve a que a página
  * lê.
  */
 function proxyDoSinalComOrigem(portaDoSinal, origem, mexer) {
@@ -178,7 +178,7 @@ function proxyDoSinalComOrigem(portaDoSinal, origem, mexer) {
 function comAImpressao(trocar) {
   return (texto) => {
     const campos = texto.trim().split(" ");
-    if (campos[1] !== "AQUI" || campos.length < 5) return texto;
+    if (campos[1] !== "Aqui" || campos.length < 5) return texto;
     if (!trocar) return campos.slice(0, 4).join(" ");
     const bytes = Buffer.from(campos[4], "base64url");
     trocar(bytes);

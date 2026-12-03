@@ -706,7 +706,7 @@ const { chromium } = require('./playwright.cjs');
     await page.evaluate(async () => {
       await pedir(6, { tipo: 'superficie-criar', descricao: { id: 'aparencia', tipo: 'dialogo', titulo: 'Aparência' } });
       await pedir(6, { tipo: 'superficie-montar', superficie: 'aparencia', arvore: [
-        { forma: 'botao', chave: 'salvar', dentro: 'SALVAR' },
+        { forma: 'botao', chave: 'salvar', dentro: 'Salvar' },
         { forma: 'botao', chave: 'restaurar', dentro: 'RESTAURAR PADRÃO', variante: 'perigo', confirmar: 'isto muda a aparência para todo mundo neste servidor' },
       ] });
     });

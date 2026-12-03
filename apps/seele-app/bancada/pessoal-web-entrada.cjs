@@ -102,36 +102,36 @@ const ui = path.resolve(__dirname, '../ui');
       await page.locator('#boot-conversa-pessoal').click();
       await page.getByLabel('Seu nome', { exact: true }).fill('Nome escolhido');
       await page.evaluate(() => prova.esperarCriacao = true);
-      await page.getByRole('button', { name: 'CRIAR CONVERSA', exact: true }).click();
+      await page.getByRole('button', { name: 'Criar conversa', exact: true }).click();
       await page.waitForFunction(() => typeof rejeitarCriacao === 'function');
-      assert.equal(await page.getByRole('button', { name: 'CRIAR CONVERSA', exact: true }).isDisabled(), true, 'limpar a conversa não pode liberar outro clique durante a criação');
+      assert.equal(await page.getByRole('button', { name: 'Criar conversa', exact: true }).isDisabled(), true, 'limpar a conversa não pode liberar outro clique durante a criação');
       await page.evaluate(() => rejeitarCriacao());
       await page.getByRole('alert').waitFor({ state: 'visible' });
       assert.match(await page.getByRole('alert').textContent(), /Não foi possível concluir/);
-      assert.equal(await page.getByRole('button', { name: 'CRIAR CONVERSA', exact: true }).isEnabled(), true);
+      assert.equal(await page.getByRole('button', { name: 'Criar conversa', exact: true }).isEnabled(), true);
       // Sair durante outra tentativa continua invalidando seu erro tardio.
-      await page.getByRole('button', { name: 'CRIAR CONVERSA', exact: true }).click();
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Criar conversa', exact: true }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await page.evaluate(() => rejeitarCriacao());
       await page.locator('#boot-conversa-pessoal').click();
       assert.equal(await page.getByRole('alert').isVisible(), false);
       await page.evaluate(() => prova.esperarCriacao = false);
       await page.evaluate(() => { prova.esperarChamada = true; location.hash = '#chamada/outro'; });
-      await page.getByRole('button', { name: 'ENTRAR NA CONVERSA', exact: true }).click();
+      await page.getByRole('button', { name: 'Entrar na conversa', exact: true }).click();
       await page.waitForFunction(() => typeof rejeitarChamada === 'function');
-      assert.equal(await page.getByRole('button', { name: 'ENTRAR NA CONVERSA', exact: true }).isDisabled(), true);
+      assert.equal(await page.getByRole('button', { name: 'Entrar na conversa', exact: true }).isDisabled(), true);
       await page.evaluate(() => rejeitarChamada());
       await page.getByRole('alert').waitFor({ state: 'visible' });
       assert.match(await page.getByRole('alert').textContent(), /Não foi possível concluir/);
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await page.locator('#boot-conversa-pessoal').click();
-      await page.getByRole('button', { name: 'CRIAR CONVERSA', exact: true }).click();
+      await page.getByRole('button', { name: 'Criar conversa', exact: true }).click();
       await page.evaluate(() => callbacksDaChamada.aoEstado({ estado: 'tocando', apelido: 'Par' }));
       assert.equal(await page.getByLabel('Seu nome', { exact: true }).inputValue(), 'Nome escolhido', 'receber a chamada não troca o nome escolhido pelo perfil padrão');
       // 0.19: entrar na conversa pede o microfone NO GESTO (o teste no Chrome do
       // Android: a pessoa entrava e ficava sem falar até achar o botão).
       const capturasAntes = await page.evaluate(() => prova.capturas);
-      await page.getByRole('button', { name: 'ATENDER', exact: true }).click();
+      await page.getByRole('button', { name: 'Atender', exact: true }).click();
       assert.equal(await page.evaluate(() => prova.capturas), capturasAntes + 1, 'atender a conversa não pediu o microfone no gesto');
       await page.evaluate(() => {
         callbacksDaChamada.aoEstado({ estado: 'dentro', papel: 'quem-recebe' });
@@ -139,48 +139,48 @@ const ui = path.resolve(__dirname, '../ui');
       });
       await page.waitForFunction(() => prova.liberouFoco === 1 && prova.entrouVoz === 1);
       // A escuta entra antes da permissão; o microfone espera por ela, sem pedir outra captura.
-      assert.equal(await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).count(), 0, 'o microfone apareceu ligado antes da permissão');
+      assert.equal(await page.getByRole('button', { name: 'Desligar microfone' }).count(), 0, 'o microfone apareceu ligado antes da permissão');
       await page.evaluate(() => permitirMicrofone());
-      await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).waitFor({ state: 'visible' });
+      await page.getByRole('button', { name: 'Desligar microfone' }).waitFor({ state: 'visible' });
       assert.equal(await page.evaluate(() => prova.capturas), capturasAntes + 1, 'o par que chegou pediu outra captura');
       assert.equal(await page.evaluate(() => prova.trilhasVivas), 1, 'a permissão do gesto não ligou o microfone');
       assert.equal(await page.evaluate(() => prova.entrouVoz), 2, 'o microfone do gesto não entrou na voz');
       // Compartilhar, trocar sem confundir com parar, e parar por controle próprio.
       await page.evaluate(() => { window.temCapturaParaCodificar = () => true; callbacksDaChamada.aoEstado({ estado: 'dentro', papel: 'quem-recebe' }); });
-      await page.getByRole('button', {name:'COMPARTILHAR TELA',exact:true}).click();
-      await page.getByRole('button', {name:'TROCAR TELA',exact:true}).click();
+      await page.getByRole('button', {name:'Compartilhar tela',exact:true}).click();
+      await page.getByRole('button', {name:'Trocar tela',exact:true}).click();
       assert.equal(await page.evaluate(()=>prova.compartilhou),2);
       assert.equal(await page.evaluate(()=>prova.parouTela||0),0);
-      await page.getByRole('button', {name:'PARAR COMPARTILHAMENTO',exact:true}).click();
+      await page.getByRole('button', {name:'Parar compartilhamento',exact:true}).click();
       assert.equal(await page.evaluate(()=>prova.parouTela),1);
-      assert.equal(await page.getByRole('button', {name:'TROCAR TELA',exact:true}).count(),0);
+      assert.equal(await page.getByRole('button', {name:'Trocar tela',exact:true}).count(),0);
       // Desligar pelo botão volta ao caminho de sempre: o resto da bancada parte do microfone fechado.
-      await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).click();
+      await page.getByRole('button', { name: 'Desligar microfone' }).click();
       await page.waitForFunction(() => prova.calou === 1);
       const fechamentosAntes = await page.evaluate(() => prova.fechouVoz);
       // IPC de foco falha antes da permissão: cancela captura pendente sem
       // interromper a reprodução e sem promessa rejeitada sem dono.
       await page.evaluate(() => prova.falharFoco = true);
-      await page.getByRole('button', { name: 'LIGAR MICROFONE' }).click();
+      await page.getByRole('button', { name: 'Ligar microfone' }).click();
       await page.waitForFunction(() => prova.calou === 2);
       await page.evaluate(() => permitirMicrofone());
       assert.equal(await page.evaluate(() => prova.trilhasVivas), 0);
       assert.equal(await page.evaluate(() => prova.fechouVoz), fechamentosAntes);
       await page.evaluate(() => { prova.falharFoco = false; prova.esperarFoco = true; });
-      await page.getByRole('button', { name: 'LIGAR MICROFONE' }).click();
+      await page.getByRole('button', { name: 'Ligar microfone' }).click();
       await page.waitForFunction(() => typeof permitirFoco === 'function');
       await page.evaluate(() => recusarMicrofone());
       await page.waitForFunction(() => prova.calou === 3);
       await page.evaluate(() => { permitirFoco(); prova.esperarFoco = false; });
       assert.deepEqual(await page.evaluate(() => prova.rejeicoes), []);
-      await page.getByRole('button', { name: 'LIGAR MICROFONE' }).click();
+      await page.getByRole('button', { name: 'Ligar microfone' }).click();
       await page.waitForFunction(base => prova.capturas === base + 4, capturasAntes);
-      await page.getByRole('button', { name: 'SAIR DA CONVERSA' }).click();
+      await page.getByRole('button', { name: 'Sair da conversa' }).click();
       await page.evaluate(() => permitirMicrofone());
       await page.waitForFunction(base => prova.fechouVoz >= base + 2, fechamentosAntes);
       assert.equal(await page.evaluate(() => prova.entrouVoz), 2, 'a permissão tardia reabriu voz após sair');
       assert.ok(await page.evaluate(() => prova.fechouTela >= 1));
-      assert.equal(await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Desligar microfone' }).count(), 0);
       const antesDeSuspender = await page.evaluate(() => ({ destruiu: prova.destruiu, recebeu: prova.recebeu }));
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
       await page.waitForFunction(base => prova.destruiu > base, antesDeSuspender.destruiu);
@@ -204,29 +204,29 @@ const ui = path.resolve(__dirname, '../ui');
         });
         await page.waitForFunction(b => prova.entrouVoz > b, base.entrou);
         await page.evaluate(() => permitirMicrofone());
-        await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).waitFor({ state: 'visible', timeout: 5000 })
+        await page.getByRole('button', { name: 'Desligar microfone' }).waitFor({ state: 'visible', timeout: 5000 })
           .catch(() => { throw new Error(`${engine}: na ${volta} ligação pelo código o microfone não ligou com a chegada do par`); });
         assert.equal(await page.evaluate(() => prova.trilhasVivas), 1, `${volta} ligação: o microfone do gesto não ficou vivo`);
       };
       // Fechar a tela sem conversa nenhuma: a voz é refeita, o serviço fica.
       const vozesAntes = await page.evaluate(() => prova.criouVoz);
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await page.waitForFunction(b => prova.criouVoz > b, vozesAntes, { timeout: 5000 })
         .catch(() => { throw new Error(`${engine}: fechar a tela da conversa deixou a página sem a voz, com o serviço de pé`); });
       await ligarPeloCodigo('primeira');
       // Sair e fechar a tela, como qualquer pessoa faz ao terminar de conversar.
-      await page.getByRole('button', { name: 'SAIR DA CONVERSA' }).click();
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Sair da conversa' }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await ligarPeloCodigo('segunda');
       // E quando o OUTRO lado desliga, e esta pessoa só fecha a tela.
       await page.evaluate(() => { callbacksDaChamada.aoPar(null, { papel: 'quem-liga' }); callbacksDaChamada.aoEstado({ estado: 'encerrada' }); servicoDeProva.encerrar(); });
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await ligarPeloCodigo('terceira');
       // **Ligar enquanto a voz ainda nasce espera por ela**, em vez de entrar
       // mudo: o `.wasm` demora, a pessoa já apertou, e a captura vem quando dá.
-      await page.getByRole('button', { name: 'SAIR DA CONVERSA' }).click();
+      await page.getByRole('button', { name: 'Sair da conversa' }).click();
       await page.evaluate(() => { prova.esperarWasm = true; });
-      await page.getByRole('button', { name: 'VOLTAR', exact: true }).click();
+      await page.getByRole('button', { name: 'Voltar', exact: true }).click();
       await page.waitForFunction(() => typeof entregarWasm === 'function');
       const antesDaEspera = await page.evaluate(() => ({ capturas: prova.capturas, entrou: prova.entrouVoz }));
       await page.evaluate(() => { window.ligacao = seelePessoalWeb.chamarCodigo({ codigo: 'AAAA-BBBB-CCCC-DDDD', apelido: 'Nome escolhido' }); });
@@ -244,7 +244,7 @@ const ui = path.resolve(__dirname, '../ui');
       });
       await page.waitForFunction(b => prova.entrouVoz > b, antesDaEspera.entrou);
       await page.evaluate(() => permitirMicrofone());
-      await page.getByRole('button', { name: 'DESLIGAR MICROFONE' }).waitFor({ state: 'visible', timeout: 5000 })
+      await page.getByRole('button', { name: 'Desligar microfone' }).waitFor({ state: 'visible', timeout: 5000 })
         .catch(() => { throw new Error(`${engine}: a voz que nasceu depois do gesto não ligou o microfone com a chegada do par`); });
       // **A conversa que não conecta diz por quê.** Medido na página publicada
       // em 13/11/2026, com um dos navegadores sem UDP: 30 s de «Conectando…» e
@@ -253,7 +253,7 @@ const ui = path.resolve(__dirname, '../ui');
       const avisos = () => page.evaluate(() => [...document.querySelectorAll('[role=alert]')].filter(e => !e.hidden && e.textContent.trim()).map(e => e.textContent.trim()));
       const acabar = async ({ ate, diagnostico, motivo }) => {
         // A conversa anterior, se ainda houver, sai pelo caminho de sempre.
-        for (const nome of [/^(SAIR DA CONVERSA|CANCELAR)$/, /^VOLTAR$/]) {
+        for (const nome of [/^(Sair da conversa|Cancelar)$/, /^Voltar$/]) {
           const botao = page.getByRole('button', { name: nome });
           if (await botao.isVisible()) await botao.click();
         }
@@ -269,14 +269,14 @@ const ui = path.resolve(__dirname, '../ui');
       const ice = (locais, remotos) => ({ etapa: 'ice', motivo: 'prazo-ice', ice: 'closed', conexao: 'closed', reinicios: 0, candidatosLocais: locais, candidatosRemotos: remotos });
       let dito = await acabar({ ate: ['chamando', 'conectando'], diagnostico: ice({ host: 4, srflx: 1 }, {}), motivo: 'conexao' });
       assert.equal(dito.length, 1, `${engine}: a conversa não conectou e a tela não disse por quê: ${JSON.stringify(dito)}`);
-      assert.match(dito[0], /NÃO DEU PARA CONECTAR/); assert.match(dito[0], /Ana/, 'quem não achou caminho foi o outro lado, e a frase não diz quem');
+      assert.match(dito[0], /Não foi possível conectar/); assert.match(dito[0], /Ana/, 'quem não achou caminho foi o outro lado, e a frase não diz quem');
       dito = await acabar({ ate: ['chamando', 'conectando'], diagnostico: ice({}, { host: 4, srflx: 1 }), motivo: 'conexao' });
-      assert.match(dito[0] ?? '', /NÃO DEU PARA CONECTAR.*[Ee]ste navegador/s, `${engine}: quem não achou caminho foi este navegador: ${JSON.stringify(dito)}`);
+      assert.match(dito[0] ?? '', /Não foi possível conectar.*[Ee]ste navegador/s, `${engine}: quem não achou caminho foi este navegador: ${JSON.stringify(dito)}`);
       dito = await acabar({ ate: ['chamando', 'conectando'], diagnostico: ice({ host: 2, srflx: 1 }, { host: 2, srflx: 1 }), motivo: 'conexao' });
-      assert.match(dito[0] ?? '', /NÃO DEU PARA CONECTAR.*outra rede/s, `${engine}: os dois lados tinham candidatos e nenhum par abriu: ${JSON.stringify(dito)}`);
+      assert.match(dito[0] ?? '', /Não foi possível conectar.*outra rede/s, `${engine}: os dois lados tinham candidatos e nenhum par abriu: ${JSON.stringify(dito)}`);
       assert.doesNotMatch(dito[0], /Este navegador|Ana não/);
       dito = await acabar({ ate: ['chamando', 'conectando', 'dentro'], diagnostico: { etapa: 'aberta', motivo: 'prazo-recuperacao', candidatosLocais: { host: 2 }, candidatosRemotos: { host: 2 } }, motivo: 'conexao' });
-      assert.match(dito[0] ?? '', /A CONEXÃO CAIU/, `${engine}: a conversa caiu no meio e a tela não disse: ${JSON.stringify(dito)}`);
+      assert.match(dito[0] ?? '', /A conexão caiu/, `${engine}: a conversa caiu no meio e a tela não disse: ${JSON.stringify(dito)}`);
       // Quem desliga de propósito não ganha aviso nenhum.
       dito = await acabar({ ate: ['chamando', 'conectando', 'dentro'], diagnostico: null, motivo: 'encerrar' });
       assert.deepEqual(dito, [], `${engine}: o outro lado desligou e a tela mostrou um aviso de falha`);

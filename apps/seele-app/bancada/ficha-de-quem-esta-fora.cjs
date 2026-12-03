@@ -181,7 +181,7 @@ const modsNaFicha = () =>
     assert.equal(visto.titulo, "Marina do Lago", `a ficha não é a da Marina: ${JSON.stringify(visto)}`);
     assert.equal(visto.cartaoDe, "3", `a ficha não mostra o perfil dela: ${JSON.stringify(visto)}`);
     assert.equal(visto.bio, "bio de Marina do Lago", `a ficha não mostra a bio do perfil: ${JSON.stringify(visto)}`);
-    assert.deepEqual(visto.estados, ["FORA DO AR"], `a ficha de quem está fora do ar diz outro estado: ${JSON.stringify(visto)}`);
+    assert.deepEqual(visto.estados, ["Desconectado"], `a ficha de quem está fora do ar diz outro estado: ${JSON.stringify(visto)}`);
     assert.equal(visto.volume + visto.moderar, 0, `a ficha de quem está fora do ar oferece volume ou moderação: ${JSON.stringify(visto)}`);
     console.log(`1. membro fora do ar com perfil: aberta depois de 3 redesenhos, «${visto.titulo}», ${visto.estados.join("+")}`);
     await page.keyboard.press("Escape");
@@ -193,7 +193,7 @@ const modsNaFicha = () =>
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `a ficha de um membro FORA DO AR sem perfil fechou sozinha: ${JSON.stringify(visto)}`);
     assert.equal(visto.titulo, "Bruno#A101", `a ficha de quem está fora do ar não leva o apelido do membro no título: ${JSON.stringify(visto)}`);
-    assert.deepEqual(visto.estados, ["FORA DO AR"], `a ficha diz outro estado: ${JSON.stringify(visto)}`);
+    assert.deepEqual(visto.estados, ["Desconectado"], `a ficha diz outro estado: ${JSON.stringify(visto)}`);
     console.log(`2. membro fora do ar sem perfil: aberta, «${visto.titulo}»`);
 
     // ---- 4a. ele deixa de ser membro: a ficha fecha, e só depois de a lista nova chegar.
@@ -231,7 +231,7 @@ const modsNaFicha = () =>
     // ---- 5. quem está conectado e cai: a ficha fica, e passa a dizer FORA DO AR.
     await page.locator('#lista-roster button[data-ficha-pessoa="2"]').click();
     visto = await page.evaluate(ficha);
-    assert.ok(visto.aberta && visto.estados[0] !== "FORA DO AR" && visto.volume === 1,
+    assert.ok(visto.aberta && visto.estados[0] !== "Desconectado" && visto.volume === 1,
       `a ficha de quem está na sua sala não abriu com o estado e o volume: ${JSON.stringify(visto)}`);
     await page.evaluate(() => {
       const r = window.testTable.snapshot;
@@ -249,7 +249,7 @@ const modsNaFicha = () =>
     await redesenhar();
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `a ficha de quem caiu fechou sozinha: ${JSON.stringify(visto)}`);
-    assert.deepEqual(visto.estados, ["FORA DO AR"], `a ficha de quem caiu segue dizendo o estado de antes: ${JSON.stringify(visto)}`);
+    assert.deepEqual(visto.estados, ["Desconectado"], `a ficha de quem caiu segue dizendo o estado de antes: ${JSON.stringify(visto)}`);
     assert.equal(visto.volume, 0, `a ficha de quem caiu segue com o volume: ${JSON.stringify(visto)}`);
     console.log(`5. conectada que caiu: aberta, ${visto.estados.join("+")}, sem volume`);
 
@@ -275,7 +275,7 @@ const modsNaFicha = () =>
     visto = await page.evaluate(ficha);
     assert.ok(visto.aberta, `o clique na linha de um membro FORA DO AR não abriu a ficha dele: ${JSON.stringify(visto)}`);
     assert.equal(visto.titulo, "Carla#A102", `a ficha aberta pela linha não é a do membro: ${JSON.stringify(visto)}`);
-    assert.deepEqual(visto.estados, ["FORA DO AR"], `a ficha aberta pela linha diz outro estado: ${JSON.stringify(visto)}`);
+    assert.deepEqual(visto.estados, ["Desconectado"], `a ficha aberta pela linha diz outro estado: ${JSON.stringify(visto)}`);
     assert.equal(visto.volume + visto.moderar + await page.evaluate(modsNaFicha), 0,
       `a ficha aberta pela linha oferece volume, moderação ou ação de MOD: ${JSON.stringify(visto)}`);
     // Esc fecha, e o foco volta à linha: o nó dela atravessou os redesenhos.
@@ -364,7 +364,7 @@ const modsNaFicha = () =>
     assert.ok(folha.aberta, `no celular, o toque na linha de um membro FORA DO AR não abriu a folha dele: ${JSON.stringify(folha)}`);
     assert.equal(folha.titulo, "Marina do Lago", `no celular, a folha não é a do membro: ${JSON.stringify(folha)}`);
     assert.equal(folha.cartaoDe, "3", `no celular, a folha não mostra o perfil dele: ${JSON.stringify(folha)}`);
-    assert.deepEqual(folha.estados, ["FORA DO AR"], `no celular, a folha diz outro estado: ${JSON.stringify(folha)}`);
+    assert.deepEqual(folha.estados, ["Desconectado"], `no celular, a folha diz outro estado: ${JSON.stringify(folha)}`);
     assert.equal(folha.alheios, 0, `no celular, a folha de quem está fora do ar oferece volume, moderação ou MOD: ${JSON.stringify(folha)}`);
     assert.deepEqual(errosDoCelular, [], `a página do celular lançou: ${errosDoCelular.join(" | ")}`);
     console.log(`9. celular 390×844: toque na linha de ${Math.round(linha.botao.height)} px, folha «${folha.titulo}», ${folha.estados.join("+")}`);

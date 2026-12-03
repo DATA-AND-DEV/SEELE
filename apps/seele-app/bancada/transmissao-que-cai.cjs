@@ -4,7 +4,7 @@
 //
 // Medido num Windows com o codificador de software forçado: a bomba de tela
 // morre no meio da transmissão, sai um `warn` no `seele.log`, e a janela segue
-// como estava — o botão em PARAR DE COMPARTILHAR sobre uma transmissão que
+// como estava — o botão em Parar de compartilhar sobre uma transmissão que
 // ninguém vê, e nenhuma frase. O produto sabia e não contava.
 //
 // O núcleo agora encerra a transmissão (o servidor ouve o `StopScreenShare`, e
@@ -19,7 +19,7 @@
 //
 // # Os casos
 //
-// 1. No ar: o botão diz PARAR DE COMPARTILHAR, e não há frase.
+// 1. No ar: o botão diz Parar de compartilhar, e não há frase.
 // 2. A queda, **antes** de o retrato perder a transmissão (é a ordem em que o
 //    Rust os manda): a frase do motivo aparece, e fica. Quando o retrato a
 //    perde, o botão volta a COMPARTILHAR e a frase continua lá.
@@ -180,10 +180,10 @@ const retratoCom = (server, tela, extra = {}) => retrato({
     assert.deepEqual(Object.keys(QUEDAS).sort(), ["Captura", "Codificador", "Fluxo", "desconhecida"],
       `o dicionário de quedas não é o que esta bancada mede: ${Object.keys(QUEDAS)}`);
 
-    await caso("1. no ar: o botão diz PARAR DE COMPARTILHAR, e não há frase", async () => {
+    await caso("1. no ar: o botão diz Parar de compartilhar, e não há frase", async () => {
       const visto = await oQueSeVe();
       assert.deepEqual([visto.botao, visto.apertado, visto.modo, visto.botaoVisivel, visto.frase],
-        ["PARAR DE COMPARTILHAR", "true", "parar", true, null],
+        ["Parar de compartilhar", "true", "parar", true, null],
         `a bancada não começou com a tela no ar: ${JSON.stringify(visto)}`);
       assert.equal(visto.papel, "status", "a linha da queda não é uma região viva: quem não vê não ficaria sabendo");
     });
@@ -205,7 +205,7 @@ const retratoCom = (server, tela, extra = {}) => retrato({
       await emitir(1, "ScreenChanged");
       const depois = await oQueSeVe();
       assert.deepEqual([depois.botao, depois.apertado, depois.modo, depois.frase],
-        ["COMPARTILHAR", "false", "compartilhar", QUEDAS.Codificador],
+        ["Compartilhar tela", "false", "compartilhar", QUEDAS.Codificador],
         `depois da queda o botão não voltou a COMPARTILHAR, ou a frase sumiu: ${JSON.stringify(depois)}`);
     });
 
@@ -220,7 +220,7 @@ const retratoCom = (server, tela, extra = {}) => retrato({
         // Desde a reescrita dos textos (6b423e85) a queda se diz «PAROU», a mesma
         // palavra em todo o app; o que a separa de uma parada, que volta sozinha,
         // é dizer que ninguém está vendo.
-        assert.match(frase, /PAROU/, `a frase não diz que a transmissão parou: ${frase}`);
+        assert.match(frase, /parou de ser compartilhada/, `a frase não diz que a transmissão parou: ${frase}`);
         assert.match(frase, /Ninguém está vendo a sua tela/, `a frase não diz que ninguém está vendo: ${frase}`);
         assert.doesNotMatch(frase, /volta sozinha/i, `a frase promete uma volta que não existe: ${frase}`);
       }
@@ -234,7 +234,7 @@ const retratoCom = (server, tela, extra = {}) => retrato({
       await retratoPassaASer(1, retratoCom("A", 6));
       await emitir(1, "ScreenChanged");
       const visto = await oQueSeVe();
-      assert.deepEqual([visto.botao, visto.frase], ["PARAR DE COMPARTILHAR", null],
+      assert.deepEqual([visto.botao, visto.frase], ["Parar de compartilhar", null],
         `com outra transmissão no ar a frase da queda anterior continua escrita: ${JSON.stringify(visto)}`);
     });
 
@@ -250,9 +250,9 @@ const retratoCom = (server, tela, extra = {}) => retrato({
         pausada.minha_transmissao.parada = motivo;
         await retratoPassaASer(1, pausada);
         const visto = await oQueSeVe();
-        assert.deepEqual([visto.botao, visto.modo, visto.frase], ["PARAR DE COMPARTILHAR", "parar", frase],
+        assert.deepEqual([visto.botao, visto.modo, visto.frase], ["Parar de compartilhar", "parar", frase],
           `a tela foi pausada por \`${motivo}\` e quem transmite não ficou sabendo: ${JSON.stringify(visto)}`);
-        assert.match(frase, /PAUSADA/, `a frase não diz que a tela está pausada: ${frase}`);
+        assert.match(frase, /pausada/, `a frase não diz que a tela está pausada: ${frase}`);
         assert.match(frase, /ninguém a está vendo/i, `a frase não diz que ninguém está vendo: ${frase}`);
         assert.match(frase, /volta sozinha/i, `a frase não diz que a volta é sozinha: ${frase}`);
       }
@@ -287,14 +287,14 @@ const retratoCom = (server, tela, extra = {}) => retrato({
       await page.evaluate(() => { retratosDaPonte[3].minha_transmissao = null; retratosDaPonte[3].tela = null; retratosDaPonte[3].transmissoes = []; });
       await ir(3);
       const emC = await oQueSeVe();
-      assert.deepEqual([emC.botao, emC.frase], ["COMPARTILHAR", QUEDAS.Fluxo],
+      assert.deepEqual([emC.botao, emC.frase], ["Compartilhar tela", QUEDAS.Fluxo],
         `na volta a C a queda dela não está dita: ${JSON.stringify(emC)}`);
       await ir(1);
       assert.equal((await oQueSeVe()).frase, null, "a queda de C veio junto para a vista de A");
     });
 
     await caso("9. a página do navegador: o `ScreenClosed` com erro da tela diz a frase dele; o da câmera, não", async () => {
-      const daPagina = "A imagem compartilhada parou. Compartilhe a tela novamente.";
+      const daPagina = "A imagem compartilhada parou. Compartilhe a tela de novo.";
       await emitir(1, { ScreenClosed: { screen: 11, erro: "A câmera parou.", camera: true } });
       assert.equal((await oQueSeVe()).frase, null, "o fim com erro da câmera foi dito na linha da tela");
       await emitir(1, { ScreenClosed: { screen: 11 } });

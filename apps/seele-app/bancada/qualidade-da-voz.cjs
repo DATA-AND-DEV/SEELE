@@ -125,7 +125,7 @@ function controles(extra = {}) {
     // com filtro, e sem ele o limiar antigo volta.
     assert.match(
       filtro.valor,
-      /-42\.0 dBFS · padrão/,
+      /-42\.0 dB · padrão/,
       `sem filtro o padrão deveria voltar a −42 dBFS: ${filtro.valor}`,
     );
     console.log("F02 OK: o marcador e o padrão da sensibilidade seguem o filtro");
@@ -289,7 +289,7 @@ function controles(extra = {}) {
       return lidas;
     }, cenas);
     const linha = (linhas, id) => linhas.find((l) => l.id === id);
-    const padraoPuro = "PADRÃO DA MÁQUINA";
+    const padraoPuro = "Padrão do sistema";
     for (const lado of ["microfone", "saida"]) {
       const { padrao, outro } = aparelhos[lado];
       const quando = (i) => `${lado}, ${cenas[i].nome}`;
@@ -326,12 +326,12 @@ function controles(extra = {}) {
       );
       assert.equal(
         linha(vistas[2][lado], outro.id).marca,
-        "EM USO",
+        "Em uso",
         `${quando(2)}: o aparelho escolhido e aberto deixou de dizer EM USO na linha dele`,
       );
       assert.equal(
         linha(vistas[2][lado], padrao.id).marca,
-        "PADRÃO",
+        "Padrão",
         `${quando(2)}: o padrão do sistema deixou de ser marcado na linha dele`,
       );
 
@@ -343,7 +343,7 @@ function controles(extra = {}) {
       );
       assert.equal(
         linha(vistas[3][lado], outro.id).marca,
-        "ESCOLHIDO",
+        "Escolhido",
         `${quando(3)}: sem sessão o aparelho escolhido deixou de dizer ESCOLHIDO`,
       );
 
@@ -385,7 +385,7 @@ function controles(extra = {}) {
     });
     assert.equal(medidor.pediu, true, "o botão não abriu o teste");
     assert.equal(medidor.aberto, true, "o medidor não apareceu");
-    assert.equal(medidor.rotulo, "PARAR O TESTE", "o botão não virou o de parar");
+    assert.equal(medidor.rotulo, "Parar o teste", "o botão não virou o de parar");
     assert.equal(medidor.ouvir, false, "OUVIR-ME não apareceu com o teste aberto");
     // −30 dBFS na faixa de −72 a −24: (−30 − −72) / 48 = 87,5%.
     assert.equal(medidor.largura, "87.5%", `a barra não bate com o nível: ${medidor.largura}`);
@@ -401,7 +401,7 @@ function controles(extra = {}) {
     );
     assert.match(
       medidor.frase,
-      /corte em -44\.0 dBFS pelo ruído da sala/,
+      /o barulho do ambiente está alto; o microfone só liga com voz mais forte \(a partir de -44\.0 dB\)/,
       `a frase não conta que o corte subiu com o ruído: ${medidor.frase}`,
     );
     assert.equal(
@@ -411,12 +411,12 @@ function controles(extra = {}) {
     );
     assert.match(
       medidor.frase,
-      /TRANSMITINDO/,
+      /Falando/,
       `a frase não diz o estado por extenso: ${medidor.frase}`,
     );
     assert.match(
       medidor.frase,
-      /3 aberturas/,
+      /o microfone ligou 3 vezes/,
       `a contagem de aberturas não aparece, e é ela que responde «o ventilador ` +
         `está abrindo isto?» sem ninguém ouvir: ${medidor.frase}`,
     );
@@ -441,7 +441,7 @@ function controles(extra = {}) {
       "fechar a tela deixou o microfone aberto: um microfone aberto por uma tela " +
         "que ninguém está olhando é um microfone esquecido",
     );
-    assert.equal(fechou.rotulo, "COMEÇAR O TESTE");
+    assert.equal(fechou.rotulo, "Começar o teste");
     assert.equal(fechou.medidor, true, "o medidor ficou na tela sem teste por trás");
     console.log("F01 OK: fechar a tela fecha o microfone");
   } finally {

@@ -24,7 +24,7 @@
 // 4. **TENTAR A CÓPIA DE NOVO dá certo**: só aí «criada e verificada», com a
 //    data; o CTA acende. 4b. **E falha na verificação**: continua bloqueado.
 // 5. **`verificado: false`**: NÃO FOI POSSÍVEL VERIFICAR, bloqueado, com
-//    VERIFICAR DE NOVO e o motivo. 6. **O comando falha**: o mesmo.
+//    Verificar de novo e o motivo. 6. **O comando falha**: o mesmo.
 // 7. **O `hospedar` volta com `DadosNaoVerificados`**: a tela, bloqueada.
 //
 // Rodar:  node apps/seele-app/bancada/copia-antes-de-converter.cjs
@@ -104,18 +104,18 @@ const LINHAS = [
       return ler();
     };
     const semProva = (t, caso) => {
-      assert.doesNotMatch(t.texto, /preservad|estado atual criada|do estado atual feita/i,
+      assert.doesNotMatch(t.texto, /continuam guardad|estado atual criada|do estado atual feita/i,
         `${caso}: a tela afirma uma cópia do estado atual sem a comprovação: ${t.texto}`);
     };
 
     // 1. As cópias do disco são histórico, mesmo a que a lista marca.
     let t = await abrir({ ...BASE, copias: DO_DISCO });
     semProva(t, "cópias do disco");
-    assert.match(t.texto, /CÓPIAS ANTERIORES/, `o histórico não aparece: ${t.texto}`);
+    assert.match(t.texto, /Cópias de segurança anteriores/, `o histórico não aparece: ${t.texto}`);
     assert.match(t.texto, /Cópia anterior para o Servidor 1\.0, de [\d/]+\. É histórico/, `a cópia de segurança do disco não é histórico: ${t.texto}`);
     assert.match(t.texto, /Cópia anterior para o Servidor 0\.15, de [\d/]+\. É histórico/, `a da 0.15 não é histórico: ${t.texto}`);
     assert.match(t.aviso, /cria uma cópia de segurança nova/, `o aviso não diz que a conversão cria a sua: ${t.aviso}`);
-    assert.equal(t.cta, "CRIAR CÓPIA, CONVERTER E HOSPEDAR", `o CTA não diz a cópia: ${t.cta}`);
+    assert.equal(t.cta, "Fazer cópia de segurança, atualizar os dados e hospedar", `o CTA não diz a cópia: ${t.cta}`);
     assert.equal(t.bloqueado, "false", "com o portão do backend, o CTA ficou bloqueado");
     assert.equal(t.descrito, "antes-hospedar-motivo", "o motivo não está ligado ao botão");
     assert.doesNotMatch(t.detalhes, /do estado atual/, `os detalhes repetem a inferência do disco: ${t.detalhes}`);
@@ -133,9 +133,9 @@ const LINHAS = [
     assert.equal(pedidos[0].args.servidor, "srv-16", "o hospedar foi de outro servidor");
     t = await ler();
     assert.equal(t.bloqueado, "true", "com a cópia que não ficou pronta, o CTA ficou aceso");
-    assert.match(t.texto, /NÃO DEU PARA FAZER A CÓPIA DE SEGURANÇA/, `a falha da cópia não é dita: ${t.texto}`);
+    assert.match(t.texto, /A cópia de segurança para a versão 1\.0 falhou, então nada foi alterado/, `a falha da cópia não é dita: ${t.texto}`);
     assert.match(t.texto, /O disco recusou a cópia/, `a etapa não é dita: ${t.texto}`);
-    assert.deepEqual(t.acoes, ["TENTAR A CÓPIA DE NOVO"], `não há TENTAR DE NOVO: ${t.acoes}`);
+    assert.deepEqual(t.acoes, ["Tentar a cópia de segurança de novo"], `não há TENTAR DE NOVO: ${t.acoes}`);
     assert.match(t.motivo, /Bloqueado: a cópia de segurança falhou/, `o motivo do bloqueio não está ao lado do botão: ${t.motivo}`);
     assert.match(t.detalhes, /Copiar: No space left on device/, `o motivo cru não está nos detalhes: ${t.detalhes}`);
     semProva(t, "a cópia que falhou");
@@ -159,7 +159,7 @@ const LINHAS = [
       `a comprovação não é dita: ${t.aviso}`);
     assert.match(t.texto, /copias-de-seguranca\/srv-16\/esquema-17-1761400000000\.db/, "não diz onde a cópia ficou");
     assert.match(t.detalhes, /cópia criada e verificada agora/, "os detalhes não têm a comprovação");
-    assert.equal(t.cta, "CRIAR CÓPIA, CONVERTER E HOSPEDAR", "a conversão também faz a sua, e o rótulo deixou de dizer");
+    assert.equal(t.cta, "Fazer cópia de segurança, atualizar os dados e hospedar", "a conversão também faz a sua, e o rótulo deixou de dizer");
     assert.deepEqual(await page.evaluate(() => chamadas.find((c) => c.cmd === "preparar_copia").args), { servidor: "srv-16" });
 
     // 5. Lido, e não verificado.
@@ -168,17 +168,17 @@ const LINHAS = [
       verificado: false, motivo: "permission denied (os error 13)", acoes: ["tentar-de-novo", "abrir-a-pasta"],
       converte: false, vai_copiar: false, copias: [] });
     assert.equal(t.estado, "resolva", `um banco não verificado virou ${t.estado}`);
-    assert.match(t.texto, /NÃO DEU PARA CONFERIR OS DADOS DESTE SERVIDOR/);
+    assert.match(t.texto, /Não foi possível verificar os dados deste servidor/);
     assert.match(t.texto, /permission denied/, "o motivo não aparece");
     assert.equal(t.bloqueado, "true", "sem verificar, o CTA ficou aceso");
-    assert.deepEqual(t.acoes, ["VERIFICAR DE NOVO"]);
+    assert.deepEqual(t.acoes, ["Verificar de novo"]);
     semProva(t, "não verificado");
 
     // 6. O comando falha.
     t = await abrir({ falha: { BancoNaoRespondeu: "database is locked" } });
     assert.equal(t.estado, "resolva");
     assert.equal(t.bloqueado, "true");
-    assert.deepEqual(t.acoes, ["VERIFICAR DE NOVO"]);
+    assert.deepEqual(t.acoes, ["Verificar de novo"]);
 
     // 7. O hospedar volta com DadosNaoVerificados (pela entrada).
     await page.evaluate(() => {
@@ -193,7 +193,7 @@ const LINHAS = [
     await page.waitForTimeout(150);
     t = await ler();
     assert.equal(t.bloqueado, "true", "DadosNaoVerificados deixou o CTA aceso");
-    assert.match(t.texto, /NÃO DEU PARA CONFERIR OS DADOS DESTE SERVIDOR/);
+    assert.match(t.texto, /Não foi possível verificar os dados deste servidor/);
     assert.match(t.texto, /file is not a database/);
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
@@ -201,5 +201,5 @@ const LINHAS = [
     await browser.close();
     server.close();
   }
-  console.log("cópia antes de converter: as do disco são histórico; o CTA é o hospedar, com o portão dele; a cópia que não ficou pronta bloqueia com a etapa e TENTAR DE NOVO; só a do preparar_copia é «criada e verificada»; não verificado bloqueia com VERIFICAR DE NOVO.");
+  console.log("cópia antes de converter: as do disco são histórico; o CTA é o hospedar, com o portão dele; a cópia que não ficou pronta bloqueia com a etapa e TENTAR DE NOVO; só a do preparar_copia é «criada e verificada»; não verificado bloqueia com Verificar de novo.");
 })().catch((e) => { console.error(e); process.exit(1); });

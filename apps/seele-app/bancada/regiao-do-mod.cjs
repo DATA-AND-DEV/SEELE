@@ -359,7 +359,7 @@ class Elemento {
     this.atributos = new Map();
     this.className = "";
     // `setProperty` e `removeProperty` como o navegador: é por eles que o
-    // estilo do MOD entra (`aplicarEstiloDeMod`).
+    // estilo do mod entra (`aplicarEstiloDeMod`).
     this.style = {
       setProperty(nome, valor) { this[nome] = valor; },
       removeProperty(nome) { delete this[nome]; },
@@ -750,7 +750,7 @@ function bancada(opcoes = {}) {
     Node: { TEXT_NODE: TEXTO, ELEMENT_NODE: ELEMENTO },
     // O relógio e o `atob` de verdade, salvo quando a prova traz o dela: o
     // tocador espera a política de áudio com prazo, o áudio calado é suspenso
-    // depois de outro, e o som que vem do servidor do MOD chega em base64.
+    // depois de outro, e o som que vem do servidor do mod chega em base64.
     setTimeout: opcoes.relogio?.setTimeout ?? setTimeout,
     clearTimeout: opcoes.relogio?.clearTimeout ?? clearTimeout,
     atob,
@@ -1430,7 +1430,7 @@ const O_QUE_CADA_FORMA_MONTA = {
   espaco: { no: { forma: "espaco" }, tag: "DIV" },
   formulario: {
     no: { forma: "formulario", chave: "perfil", dentro: [{ forma: "campo", chave: "nome", rotulo: "Nome" }] },
-    tag: "FORM",
+    tag: "Form",
   },
   acoes: { no: { forma: "acoes", dentro: [{ forma: "botao", chave: "ok", dentro: "OK" }] }, tag: "DIV" },
   abas: {
@@ -1633,7 +1633,7 @@ async function cadaFormaDoV6MontaOQuePromete() {
   const b = bancada();
   const d = dono(b);
   const regiao = new b.RegiaoDeMod("a/b", d.api, b.raiz());
-  regiao.aplicar([{ forma: "link", chave: "vazio", dentro: "NADA" }]);
+  regiao.aplicar([{ forma: "link", chave: "vazio", dentro: "Nada" }]);
   confere(caso, regiao.raiz.children[0]?.disabled === true, "o link sem endereço nasceu ligado");
   regiao.soltar();
 }
@@ -2470,7 +2470,7 @@ async function aFinalidadeDoArquivoNaoPartePar() {
   const d = dono(b);
   const r = new b.RegiaoDeMod("a/b", d.api, b.raiz());
   const finalidade = `${"a".repeat(199)}😀`;
-  r.aplicar([{ forma: "arquivo", chave: "retrato", dentro: "ENVIAR", finalidade }]);
+  r.aplicar([{ forma: "arquivo", chave: "retrato", dentro: "Enviar", finalidade }]);
   acharTag(r.raiz, "button")?.disparar("click");
   await volta();
   const pedida = d.pedidosDeArquivo[0]?.finalidade;
@@ -2503,7 +2503,7 @@ async function aRecusaDoSeletorChegaPeloNome() {
     d.api.escolherArquivo = () => Promise.reject(recusaDoRust);
     d.api.recusaParaOMod = recusa;
     const r = new b.RegiaoDeMod("a/b", d.api, b.raiz());
-    r.aplicar([{ forma: "arquivo", chave: "retrato", dentro: "ENVIAR" }]);
+    r.aplicar([{ forma: "arquivo", chave: "retrato", dentro: "Enviar" }]);
     acharTag(r.raiz, "button")?.disparar("click");
     await volta();
     const dito = d.ditos.find((e) => e.nome === "arquivo");
@@ -2537,7 +2537,7 @@ async function oArquivoEscolhidoOuCanceladoChegaAoMod() {
     let soltar;
     d.api.escolherArquivo = () => new Promise((ok) => { soltar = () => ok(resposta); });
     const r = new b.RegiaoDeMod("a/b", d.api, b.raiz(), b.PERFIS.superficie);
-    r.aplicar([{ forma: "arquivo", chave: "mapa", rotulo: "Mapa", dentro: "ENVIAR" }]);
+    r.aplicar([{ forma: "arquivo", chave: "mapa", rotulo: "Mapa", dentro: "Enviar" }]);
     const botao = acharTag(r.raiz, "button");
     botao?.disparar("click");
     confere(caso, botao?.disabled === true, "o botão do arquivo continuou ligado com o seletor aberto");
@@ -2559,7 +2559,7 @@ function oRodapeEReconciliadoSemMoverOBotao() {
   const r = new b.RegiaoDeMod("teste/rodape", d.api, b.raiz());
   r.rodape = b.raiz();
   const acoes = { forma: "acoes", fixas: true, dentro: [
-    { forma: "botao", chave: "gravar", dentro: "GRAVAR" },
+    { forma: "botao", chave: "gravar", dentro: "Gravar" },
   ] };
   r.aplicar([acoes]);
   const botao = acharTag(r.rodape, "button");
@@ -2597,7 +2597,7 @@ async function fundoTrocaSoltaECancela() {
   pendentes[0].resolve({ papel: "imagem", uri: "data:image/png;base64,ANTIGA", bytes: 5 });
   pendentes[1].resolve({ papel: "imagem", uri: "data:image/png;base64,NOVA", bytes: 7 });
   await volta();
-  confere("fundo atualizado", antigo !== novo && novo.style.backgroundImage.includes("NOVA") && !antigo.style.backgroundImage, "a foto antiga venceu a atualização");
+  confere("fundo atualizado", antigo !== novo && novo.style.backgroundImage.includes("Nova") && !antigo.style.backgroundImage, "a foto antiga venceu a atualização");
   confere("bytes do fundo", r.bytesDeMidia === 7, "contabilidade da mídia incorreta");
   r.aplicar(arvore("pendente"));
   r.soltar();
@@ -2611,7 +2611,7 @@ async function fundoTrocaSoltaECancela() {
 // ---------------------------------------------------------------------------
 
 /**
- * **O evento é do MOD; o registro é de quem investiga.** Em 23/09 o avatar do
+ * **O evento é do mod; o registro é de quem investiga.** Em 23/09 o avatar do
  * PERFIS não aparecia, a janela sabia por quê, e o `seele.log` não tinha uma
  * palavra — levou uma hora de medição e um reinício com `RUST_LOG=debug`.
  *
@@ -2622,7 +2622,7 @@ async function fundoTrocaSoltaECancela() {
  * o Rust recusou, o áudio da janela que não liga e a fonte que não abre. O som
  * que não decodifica tem prova própria (`oSomQueNaoDecodificaEDito`). Cada um
  * mede o texto que chega a `anotarRecusa`, que o `base.js` leva ao
- * `registrar_da_janela` como WARN e com o id do MOD em campo próprio (guarda
+ * `registrar_da_janela` como WARN e com o id do mod em campo próprio (guarda
  * irmão em `tests/frontend.rs`). A recusa do Rust entra aqui como ela chega de
  * verdade, `{ Recusado: { motivo } }`, nos cinco lugares que pedem mídia à
  * ponte (a mídia, o retrato, o fundo, o fundo de tela e os bytes do som): cada
@@ -2632,7 +2632,7 @@ async function fundoTrocaSoltaECancela() {
  * E o avesso, no som: dizer não é repetir. O mesmo motivo sai uma vez por
  * tocador, e não uma por alternância do `tocando`; a recusa que chega depois de
  * a região sair, ou de o MOD tirar o nó, não sai — nem ao registro, nem ao
- * MOD, nem à anotação que o diagnóstico lê. E a chave do MOD entra cortada,
+ * MOD, nem à anotação que o diagnóstico lê. E a chave do mod entra cortada,
  * para que o motivo caiba nos 512 caracteres que o registro guarda.
  */
 async function cadaMidiaRecusadaEDitaAoAnfitriao() {
@@ -2716,7 +2716,7 @@ async function cadaMidiaRecusadaEDitaAoAnfitriao() {
     regiao.soltar();
   }
 
-  // A chave é do MOD, e a região não lhe põe teto. O registro corta a frase
+  // A chave é do mod, e a região não lhe põe teto. O registro corta a frase
   // inteira em 512 caracteres (`TETO_DA_FRASE_NO_REGISTRO`, `main.rs`), já com
   // o `autor/nome: ` que o `base.js` põe na frente — aqui o id é o da região,
   // `a/b`. Uma chave de quinhentos empurrava o motivo para fora da linha; e um
@@ -2741,7 +2741,7 @@ async function cadaMidiaRecusadaEDitaAoAnfitriao() {
     confere(
       "recusa dita · chave longa",
       comoORegistroGuarda.includes("arquivo-nao-declarado"),
-      "a chave do MOD, sem corte, empurrou o motivo para fora dos 512 caracteres que o registro "
+      "a chave do mod, sem corte, empurrou o motivo para fora dos 512 caracteres que o registro "
         + `guarda da frase, e a linha diz de quem é sem dizer por quê: ${JSON.stringify(comoORegistroGuarda)}`,
     );
     const partida = d.anotadas.find((texto) => texto.includes("«yyyy"));
@@ -2792,7 +2792,7 @@ async function cadaMidiaRecusadaEDitaAoAnfitriao() {
     );
     // **E anotada**, para a aba DIAGNÓSTICO (pendência 49, item 5): o fundo de
     // uma tela não chamava `anotarMidia`, e a recusa dele só existia no
-    // `seele.log` e no evento do MOD.
+    // `seele.log` e no evento do mod.
     const anotadas = regiao.midiasAnotadas();
     confere(
       `recusa anotada · ${nome}`,
@@ -2833,7 +2833,7 @@ async function cadaMidiaRecusadaEDitaAoAnfitriao() {
   // Na mesma espera, dois sons que saem antes do prazo, com o pedido de tocar
   // ainda pendente: um numa região que sai inteira, e outro cujo MOD tirou o
   // nó. A recusa que chega depois não é mais de ninguém — nem do registro, nem
-  // do MOD, nem da anotação que o diagnóstico lê.
+  // do mod, nem da anotação que o diagnóstico lê.
   {
     const b = bancada({ audio: audioDeMentira({ semGesto: true }) });
     const d = dono(b, () => Promise.resolve({ uri: "x:", papel: "som", bytes: 2 }));
@@ -3059,7 +3059,7 @@ async function cadaMidiaRecusadaEDitaAoAnfitriao() {
  * do `then` da mídia: o `catch` dizia ao MOD «falhou», com o motivo trocado por
  * `this.dono.anotarRecusa is not a function`, e lançava de novo numa promessa
  * que ninguém pegava — o `pageerror` do laboratório (m2 da revisão final do
- * Plano 1). A linha do `seele.log` é de quem hospeda, e o evento é do MOD: um
+ * Plano 1). A linha do `seele.log` é de quem hospeda, e o evento é do mod: um
  * não pode levar o outro junto.
  *
  * O `pageerror` do navegador é, no node, a promessa rejeitada que ninguém
@@ -3336,7 +3336,7 @@ async function oFundoEORetratoTambemDizemOEstado() {
  * pintam imagem sem um `<img>` que avise — o retrato, o fundo de mídia (por
  * CSS) e o fundo de tela (só `onload`) — davam essa imagem por «pronta» e
  * ficavam calados: um quadrado vazio na tela, e nenhuma linha no registro, no
- * evento do MOD ou na aba DIAGNÓSTICO.
+ * evento do mod ou na aba DIAGNÓSTICO.
  *
  * Agora a imagem só vale depois do `decode()`, e a recusa dele cai no
  * `recusar` de `.then(aplicar, recusar)`, o mesmo da busca: anotada
@@ -3588,7 +3588,7 @@ async function oFundoDeTelaDizOEstado() {
  * O `anotarRecusa` de verdade, o de `base.js`, até um `invoke` de mentira.
  *
  * O dono de mentira desta bancada anota a frase que a região manda, e só. Quem
- * põe o `onde` (`recusa-de-mod`), o id do MOD na frente da frase e o id em
+ * põe o `onde` (`recusa-de-mod`), o id do mod na frente da frase e o id em
  * campo próprio é o dono de `base.js` (`donoDaRegiao`), e quem leva a linha ao
  * comando `registrar_da_janela` é `registrarNoAnfitriao`. As duas declarações
  * de verdade rodam aqui num contexto próprio, como no bloco «o elo» de
@@ -3637,7 +3637,7 @@ function registroDeVerdade() {
  * montado, contado e «pronta». O tropeço é dito no `console` da janela e **no
  * `seele.log` de quem opera**, pelo `anotarRecusa` de verdade
  * (`registroDeVerdade`): uma linha só, no `onde` das outras linhas de mídia
- * (`recusa-de-mod`), com o id do MOD na frente e em campo próprio — e não como
+ * (`recusa-de-mod`), com o id do mod na frente e em campo próprio — e não como
  * a recusa que ela não é. E nenhuma promessa fica sem quem a pegue.
  */
 /**
@@ -3889,7 +3889,7 @@ async function aplicarQueLancaNaoViraRecusa() {
     const janela = { ...console, warn: (...partes) => avisos.push(partes.map((p) => String(p?.message ?? p)).join(" ")) };
     return { avisos, b: bancada({ console: janela }) };
   };
-  /** O tropeço chegou ao `seele.log` como uma linha só, do MOD «a/b», e não como recusa. */
+  /** O tropeço chegou ao `seele.log` como uma linha só, do mod «a/b», e não como recusa. */
   const conferirORegistro = (nome, registro, chave, pedaco) => {
     const linhas = registro.linhas();
     const linha = linhas[0];
@@ -3901,7 +3901,7 @@ async function aplicarQueLancaNaoViraRecusa() {
         && String(linha.oQue).includes("tropeçou") && String(linha.oQue).includes(pedaco)
         && !String(linha.oQue).includes("falhou no"),
       "o tropeço de aplicar não chegou ao seele.log como uma linha só, no `onde` das linhas de mídia e com o id "
-        + `do MOD em campo próprio — ou chegou dito como recusa: ${JSON.stringify(linhas)}`,
+        + `do mod em campo próprio — ou chegou dito como recusa: ${JSON.stringify(linhas)}`,
     );
   };
   try {
@@ -4150,22 +4150,22 @@ async function oSomTocaPorWebAudioENuncaPorUmElementoDeMidia() {
     "o botão do produto que toca o som não foi montado",
   );
   if (!botao) return;
-  confere(caso, botao.textContent === "TOCAR", `o botão começou dizendo «${botao.textContent}»`);
+  confere(caso, botao.textContent === "Tocar", `o botão começou dizendo «${botao.textContent}»`);
   confere(caso, (Audio.ultimo?.fontes.length ?? 0) === 0, "o som tocou sem ninguém pedir");
 
   botao.disparar("click");
   await assentar();
   const fonte = Audio.ultimo?.fontes[0];
   confere(caso, fonte?.tocando === true, "o botão do produto não tocou o som");
-  confere(caso, botao.textContent === "PAUSAR", `tocando, o botão diz «${botao.textContent}»`);
+  confere(caso, botao.textContent === "Pausar", `tocando, o botão diz «${botao.textContent}»`);
   confere(caso, d.ditos.some((e) => e.nome === "midia" && e.estado === "tocando"), "o MOD não soube que o som começou");
 
   // O MOD redesenha **sem** mudar `tocando`: quem apertou continua ouvindo.
   regiao.aplicar(declaracao);
-  confere(caso, fonte?.tocando === true, "um redesenho do MOD que não mudou `tocando` parou o som que a pessoa pediu");
+  confere(caso, fonte?.tocando === true, "um redesenho do mod que não mudou `tocando` parou o som que a pessoa pediu");
 
   botao.disparar("click");
-  confere(caso, fonte?.parou === true && botao.textContent === "TOCAR", "pausar não parou o som, ou o botão não voltou a TOCAR");
+  confere(caso, fonte?.parou === true && botao.textContent === "Tocar", "pausar não parou o som, ou o botão não voltou a Tocar");
   confere(caso, d.ditos.some((e) => e.nome === "midia" && e.estado === "pausada"), "o MOD não soube que o som parou");
 
   // O fim natural é dito, e o botão volta ao começo.
@@ -4174,8 +4174,8 @@ async function oSomTocaPorWebAudioENuncaPorUmElementoDeMidia() {
   Audio.ultimo?.fontes[1]?.onended?.();
   confere(
     caso,
-    d.ditos.some((e) => e.nome === "midia" && e.estado === "terminou") && botao.textContent === "TOCAR",
-    "o fim do som não foi dito ao MOD, ou o botão ficou em PAUSAR",
+    d.ditos.some((e) => e.nome === "midia" && e.estado === "terminou") && botao.textContent === "Tocar",
+    "o fim do som não foi dito ao MOD, ou o botão ficou em Pausar",
   );
 
   // A declaração vale **na mudança**: `tocando` passando a verdadeiro toca.
@@ -4264,7 +4264,7 @@ async function oSomNumCartaoNaoTemBotao() {
   // - **cada som é o seu**: um conjunto pela chave do plano confundia dois
   //   sons de contêineres diferentes — a posição recomeça dentro de cada um, e
   //   os dois eram `p:midia:0.0` —, e calava o segundo sem evento, sem linha no
-  //   registro e com a anotação «pronta». Uma chave do MOD repetida em dois
+  //   registro e com a anotação «pronta». Uma chave do mod repetida em dois
   //   contêineres caía no mesmo lugar.
   const conteudos = {
     "dois sons sem chave, um em cada linha": [
@@ -4995,12 +4995,12 @@ async function oSomQueTerminouVoltaComOTocandoDeclarado() {
   confere(
     caso,
     contexto.fontes.length === 2 && contexto.fontes[1].parou === true,
-    `a pessoa pausou a trilha, e o redesenho do MOD a religou: ${contexto.fontes.length} fonte(s)`,
+    `a pessoa pausou a trilha, e o redesenho do mod a religou: ${contexto.fontes.length} fonte(s)`,
   );
   regiao.soltar();
 
   // O fim que a pessoa já desfez não é mais fim: a trilha termina, a pessoa a
-  // toca pelo botão e a pausa, e o redesenho do MOD não a religa — o último
+  // toca pelo botão e a pausa, e o redesenho do mod não a religa — o último
   // aviso dela é «pausada», e não «terminou» (S-m1 da revisão do Lote Som).
   {
     const AudioP = audioDeMentira();
@@ -5021,7 +5021,7 @@ async function oSomQueTerminouVoltaComOTocandoDeclarado() {
     confere(
       caso,
       antes === 2 && (contextoP?.fontes.length ?? 0) === 2,
-      "a trilha terminou, a pessoa a tocou pelo botão e a pausou, e o redesenho do MOD com `tocando: true` a "
+      "a trilha terminou, a pessoa a tocou pelo botão e a pausou, e o redesenho do mod com `tocando: true` a "
         + `religou como se ela tivesse terminado: ${(contextoP?.fontes.length ?? 0) - antes} fonte(s) nova(s)`,
     );
     pausada.soltar();
@@ -5248,13 +5248,13 @@ async function oSomQueSaiDaTelaParaComoOAudioParava() {
       `a trilha calada pela página fechada não ficou anotada «pronta»: ${JSON.stringify(regiao.midiasAnotadas())}`,
     );
 
-    // Fechada, o redesenho do MOD com `tocando: true` não a religa.
+    // Fechada, o redesenho do mod com `tocando: true` não a religa.
     regiao.aplicar([trilha]);
     await assentar();
     confere(
       caso,
       contexto.fontes.length === 1,
-      `com a página fechada, um redesenho do MOD com \`tocando: true\` religou a trilha: ${contexto.fontes.length} fonte(s)`,
+      `com a página fechada, um redesenho do mod com \`tocando: true\` religou a trilha: ${contexto.fontes.length} fonte(s)`,
     );
 
     // Fechada, um som novo declarado `tocando` não toca: é recusado, e o
@@ -5446,7 +5446,7 @@ async function oSomQueSaiDaTelaParaComoOAudioParava() {
  * - **Na montagem**, a marca é tomada como antes, e a figura assenta «pronta»
  *   com o tamanho do arquivo na anotação: o Rust já conferiu o papel e o teto
  *   de arquivo. Nem `bytesDoSom` nem `decodeAudioData` são chamados — pelos
- *   dois caminhos, o do pacote e o do servidor do MOD.
+ *   dois caminhos, o do pacote e o do servidor do mod.
  * - **No pedido de tocar**, o som é pedido, decodificado e tocado, uma vez.
  * - **O teto do bolso vale ali**, com a mesma recusa de sempre: figura «cheia»,
  *   `recusada` ao MOD com os números, a linha no registro. Na montagem, nada.
@@ -5456,7 +5456,7 @@ async function oSomDaContribuicaoSoDecodificaQuandoOModMandaTocar() {
   const midiaDeSom = () => Promise.resolve({ uri: "data:audio/wav;base64,AA", papel: "som", bytes: 12 });
   const origens = {
     "do pacote": { fonte: "som/sino.wav" },
-    "do servidor do MOD": { doServidor: { canal: 1, pedido: {}, campo: "bytes" } },
+    "do servidor do mod": { doServidor: { canal: 1, pedido: {}, campo: "bytes" } },
   };
   for (const [nome, origem] of Object.entries(origens)) {
     const daOrigem = `${caso} · ${nome}`;
@@ -5703,17 +5703,17 @@ async function oSomDaContribuicaoMudaDeDestino() {
     );
     // **E o MOD também recebe de volta** o que o destino que saiu segurava
     // (`LIMITES_DO_MOD.bytesDeSomDecodificado`): os dois destinos dividem a
-    // conta do MOD, e ela fica só com o som de pé no outro — sem isso, cada
-    // troca de destino somava de novo o mesmo som ao teto do MOD.
+    // conta do mod, e ela fica só com o som de pé no outro — sem isso, cada
+    // troca de destino somava de novo o mesmo som ao teto do mod.
     confere(
       caso,
       tomou.somDoMod === outro.somDoMod && outro.somDoMod?.bytes === outro.bytesDeSomDeCartao && outro.bytesDeSomDeCartao > 0,
-      "a conta do som do MOD não devolveu o que o destino que saiu da tela segurava: "
+      "a conta do som do mod não devolveu o que o destino que saiu da tela segurava: "
         + `${outro.somDoMod?.bytes} no MOD, ${outro.bytesDeSomDeCartao} de pé no outro destino`,
     );
     // **A continuidade** (decisão da rodada 1): o som que tocava quando o
     // lugar dele saiu recomeça, do começo, no destino que tomou a marca — sem
-    // um `tocando` novo do MOD, e sem recusa.
+    // um `tocando` novo do mod, e sem recusa.
     const fonteDoOutro = Audio.ultimo?.fontes.find((f) => f.tocando);
     confere(
       caso,
@@ -6272,7 +6272,7 @@ function dataRetido(renderers) {
 
 /**
  * **O `data:` do som do servidor não fica retido** (rodada 1 do K5,
- * Importante 1). O som do servidor do MOD chega como o texto base64 que
+ * Importante 1). O som do servidor do mod chega como o texto base64 que
  * `midia_em_bytes` devolveu — 1,33 vez o arquivo. A montagem guardada na
  * entrada de cada som o segurava pela vida do nó: na região, na superfície,
  * no cartão e, numa contribuição, em cada destino — um som de 10 MiB num
@@ -6698,7 +6698,7 @@ async function oDataDoSomDoServidorNaoFicaRetido() {
  * anotação leva a chave do teto do som.
  *
  * Nos três lugares em que a recusa chega à janela: os bytes de um som de
- * região, na montagem (`bytesDoSom`); a resposta do servidor do MOD, também na
+ * região, na montagem (`bytesDoSom`); a resposta do servidor do mod, também na
  * montagem (`carregarMidiaDoServidor`); e, numa contribuição, que só decodifica
  * quando o MOD manda tocar (P49-7c), o pedido de tocar.
  *
@@ -6759,7 +6759,7 @@ async function oSomGrandeDemaisDecodificadoEOTetoDoSom() {
     r.soltar();
   }
 
-  // A resposta do servidor do MOD, na montagem.
+  // A resposta do servidor do mod, na montagem.
   {
     const b = bancada({ audio: audioDeMentira() });
     const d = dono(b, recusaDoRust);
@@ -6918,10 +6918,10 @@ async function quemSoMostraImagemOuveOQueOuviaDoSomRecusado() {
  * Aqui, cada som ocupa nove décimos do teto de um bolso, e cada um está num
  * lugar diferente do mesmo MOD — três regiões e um cartão, cada um com o seu
  * dono, como `donoDaRegiao` os dá, e todos com a mesma instância. Cada som
- * cabe no bolso dele; somados, passam do teto do MOD. O que passa é recusado
+ * cabe no bolso dele; somados, passam do teto do mod. O que passa é recusado
  * pelo caminho de todo teto: figura «cheia», `recusada` ao MOD com os números
  * no `porque`, a linha do `seele.log` (`anotarRecusa`, que leva o `mod_id`) e a
- * anotação com a chave própria do teto do MOD, que a aba DIAGNÓSTICO junta numa
+ * anotação com a chave própria do teto do mod, que a aba DIAGNÓSTICO junta numa
  * vaga só. Outro MOD na mesma janela tem a conta dele; e o lugar que sai
  * devolve ao MOD o que segurava.
  */
@@ -6966,31 +6966,31 @@ async function oSomDecodificadoTemTetoPorModSomandoOsBolsos() {
     caso,
     prontos.length === cabem && cheios.length === lugares - cabem,
     `com ${lugares} sons de ${ocupa} bytes decodificados em lugares do mesmo MOD, cada um cabendo no bolso dele, `
-      + `${cabem} deviam ficar de pé e ${lugares - cabem} ser recusados pelo teto de ${teto} do MOD: ${JSON.stringify(estados)}`,
+      + `${cabem} deviam ficar de pé e ${lugares - cabem} ser recusados pelo teto de ${teto} do mod: ${JSON.stringify(estados)}`,
   );
   confere(
     caso,
     (Audio.ultimo?.fontes.length ?? 0) === cabem,
-    `o som acima do teto do MOD virou tocador: ${Audio.ultimo?.fontes.length} fonte(s) para ${cabem} que cabem`,
+    `o som acima do teto do mod virou tocador: ${Audio.ultimo?.fontes.length} fonte(s) para ${cabem} que cabem`,
   );
   for (const { r, d, chave } of cheios) {
     const ditos = d.ditos.filter((e) => e.nome === "midia" && e.chave === chave);
     confere(
       caso,
-      ditos.some((e) => e.estado === "recusada" && String(e.porque ?? "").includes(String(teto)) && /do MOD/.test(e.porque ?? ""))
+      ditos.some((e) => e.estado === "recusada" && String(e.porque ?? "").includes(String(teto)) && /do mod/.test(e.porque ?? ""))
         && !ditos.some((e) => e.estado === "falhou"),
-      `o MOD não ouviu \`recusada\` com o teto do MOD e os números no \`porque\`: ${JSON.stringify(ditos)}`,
+      `o MOD não ouviu \`recusada\` com o teto do mod e os números no \`porque\`: ${JSON.stringify(ditos)}`,
     );
     confere(
       caso,
-      d.anotadas.some((t) => t.includes(`«${chave}» recusada:`) && t.includes(String(teto)) && /do MOD/.test(t)),
-      `o seele.log não registra o som recusado pelo teto do MOD: ${JSON.stringify(d.anotadas)}`,
+      d.anotadas.some((t) => t.includes(`«${chave}» recusada:`) && t.includes(String(teto)) && /do mod/.test(t)),
+      `o seele.log não registra o som recusado pelo teto do mod: ${JSON.stringify(d.anotadas)}`,
     );
     const anotadas = r.midiasAnotadas().filter((a) => a.situacao === "recusada");
     confere(
       caso,
-      anotadas.length === 1 && anotadas[0].teto === `bytes de som do MOD:${teto}`,
-      `a anotação do som recusado pelo teto do MOD não leva a chave dele: ${JSON.stringify(r.midiasAnotadas())}`,
+      anotadas.length === 1 && anotadas[0].teto === `bytes de som do mod:${teto}`,
+      `a anotação do som recusado pelo teto do mod não leva a chave dele: ${JSON.stringify(r.midiasAnotadas())}`,
     );
   }
   // Outro MOD, na mesma janela: a conta dele é a dele.
@@ -7018,7 +7018,7 @@ async function oSomDecodificadoTemTetoPorModSomandoOsBolsos() {
     );
   }
   for (const { r } of montados) r.soltar();
-  // Tudo solto, a conta do MOD volta a zero: o teto inteiro cabe de novo.
+  // Tudo solto, a conta do mod volta a zero: o teto inteiro cabe de novo.
   const depois = [];
   for (let i = 0; i < cabem; i += 1) {
     const r = new bs.RegiaoDeMod("a/b", doMesmoMod().api, bs.raiz());
@@ -7075,7 +7075,7 @@ async function osTresOficiaisCabemNoTetoDoSomPorMod() {
   confere(
     caso,
     Number.isFinite(tetoDoMod) && tetoDoMod >= 7 * segura,
-    `o teto do MOD não dá à MESA a folga de sete vezes as três trilhas (${7 * segura}): ${tetoDoMod}`,
+    `o teto do mod não dá à MESA a folga de sete vezes as três trilhas (${7 * segura}): ${tetoDoMod}`,
   );
   pagina.soltar();
   palco.soltar();
@@ -7154,7 +7154,7 @@ async function osTresOficiaisCabemNoTetoDoSomPorMod() {
   }
   terminou = true;
   if (falhas.length === 0) {
-    console.log(`região do MOD: as ${provas.length} provas e a validação de resumo por linhas passam`);
+    console.log(`região do mod: as ${provas.length} provas e a validação de resumo por linhas passam`);
     process.exit(0);
   }
   for (const falha of falhas) console.error(`FALHOU — ${falha}`);

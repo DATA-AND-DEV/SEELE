@@ -23,7 +23,7 @@
 //     não abre, a caixa diz, com o caminho à mão.
 //  5. REDEFINIR A PERMISSÃO só roda no aperto, uma vez; a falha é dita; depois
 //     dela a caixa só oferece reabrir, e não pede de novo.
-//  6. REABRIR O SEELE reabre; com um servidor no ar, pergunta antes, pela caixa
+//  6. Reabrir o SEELE reabre; com um servidor no ar, pergunta antes, pela caixa
 //     de confirmação, e só reabre no sim.
 //  7. Fora do macOS a negação não ganha estes botões, e concedida não diz nada.
 //
@@ -128,7 +128,7 @@ const chromium = require("./playwright.cjs").chromium();
     let v = await caixa();
     assert.equal(await vezes("pedir_permissao_de_tela"), 0, "abrir a caixa pediu a permissão sem ninguém apertar");
     assert.ok(v.bloco && v.pedir, `sem permissão, a caixa não ofereceu o pedido: ${dito(v)}`);
-    assert.match(v.diz, /AINDA NÃO LIBEROU A GRAVAÇÃO DE TELA/);
+    assert.match(v.diz, /ainda não permitiu que o SEELE grave a tela/);
     assert.ok(!v.ajustes && !v.redefinir && !v.reabrir && v.passos.length === 0, `as saídas apareceram antes de qualquer pedido: ${dito(v)}`);
 
     // 2. O pedido negado: a verdade, o caminho e as três saídas.
@@ -137,7 +137,7 @@ const chromium = require("./playwright.cjs").chromium();
     v = await caixa();
     assert.equal(await vezes("pedir_permissao_de_tela"), 1);
     assert.ok(!v.pedir, `depois do não, a caixa continuou oferecendo o mesmo pedido: ${dito(v)}`);
-    assert.match(v.diz, /O MACOS NÃO LIBEROU A GRAVAÇÃO DE TELA PARA O SEELE/);
+    assert.match(v.diz, /O macOS não permitiu que o SEELE grave a tela/);
     assert.match(v.nota, /versão anterior/, "a nota não diz que a permissão pode ter ficado presa à versão anterior");
     assert.match(v.nota, /atualização/);
     assert.equal(v.passos.length, 4, `os passos: ${dito(v.passos)}`);
@@ -146,9 +146,9 @@ const chromium = require("./playwright.cjs").chromium();
     assert.match(v.passos[2], /«−».*«\+»/, "falta o remover e adicionar de novo");
     assert.match(v.passos[3], /Reabra o SEELE\. A permissão só vale depois de reabrir\./);
     assert.ok(v.ajustes && v.redefinir && v.reabrir, `faltou uma das três saídas: ${dito(v)}`);
-    assert.match(v.passos[2], /Desligar e ligar a chave pode não bastar/);
-    assert.match(v.oQueFazem, /REDEFINIR A PERMISSÃO apaga só a decisão do macOS sobre o SEELE gravar a tela/);
-    assert.match(v.oQueFazem, /REABRIR O SEELE fecha e abre o app: você sai da sala/);
+    assert.match(v.passos[2], /Desligar e ligar a opção pode não bastar/);
+    assert.match(v.oQueFazem, /«Redefinir a permissão» apaga só a decisão do macOS sobre o SEELE gravar a tela/);
+    assert.match(v.oQueFazem, /«Reabrir o SEELE» fecha e abre o app: você sai da sala/);
     for (const frase of [v.diz, v.nota, ...v.passos, v.oQueFazem]) {
       assert.ok(frase.length <= 180, `uma frase da caixa passou de 180 caracteres (${frase.length}): ${frase}`);
     }
@@ -181,7 +181,7 @@ const chromium = require("./playwright.cjs").chromium();
     await page.locator("#compartilhar-abrir-ajustes").click();
     await page.waitForFunction(() => !$("compartilhar-erro").hidden);
     v = await caixa();
-    assert.match(v.erro, /OS AJUSTES DO SISTEMA NÃO ABRIRAM/);
+    assert.match(v.erro, /Os Ajustes do Sistema não abriram/);
     assert.match(v.erro, /Abra à mão: Ajustes do Sistema › Privacidade e Segurança › Gravação do Áudio do Sistema e da Tela/);
     assert.equal(v.feito, null, "a caixa disse que abriu os Ajustes que não abriram");
     await page.evaluate(() => { delete window.mac.falhar.abrir_ajustes_da_gravacao_de_tela; });
@@ -189,14 +189,14 @@ const chromium = require("./playwright.cjs").chromium();
     // 5. REDEFINIR: a falha é dita e nada muda; o sucesso deixa só o reabrir.
     await page.evaluate(() => { window.mac.falhar.redefinir_permissao_de_tela = "PermissaoNaoRedefinida"; });
     await page.locator("#compartilhar-redefinir").click();
-    await page.waitForFunction(() => /NÃO REDEFINIU/.test($("compartilhar-erro").textContent));
+    await page.waitForFunction(() => /não redefiniu/.test($("compartilhar-erro").textContent));
     v = await caixa();
-    assert.match(v.erro, /O MACOS NÃO REDEFINIU A PERMISSÃO/);
+    assert.match(v.erro, /O macOS não redefiniu a permissão/);
     assert.match(v.erro, /«−».*«\+»/, "a falha de redefinir não diz o caminho à mão");
     assert.ok(v.redefinir && v.ajustes && v.passos.length === 4, `a falha de redefinir tirou as saídas: ${dito(v)}`);
     await page.evaluate(() => { delete window.mac.falhar.redefinir_permissao_de_tela; });
     await page.locator("#compartilhar-redefinir").click();
-    await page.waitForFunction(() => /FOI REDEFINIDA/.test($("compartilhar-permissao-diz").textContent));
+    await page.waitForFunction(() => /foi redefinida/.test($("compartilhar-permissao-diz").textContent));
     v = await caixa();
     assert.equal(await vezes("redefinir_permissao_de_tela"), 2, "o aperto não rodou a redefinição uma vez (a primeira falhou de propósito)");
     assert.deepEqual(
@@ -204,8 +204,8 @@ const chromium = require("./playwright.cjs").chromium();
       [null, null],
       "a página mandou argumento ao redefinir: o identificador é do app, e não dela",
     );
-    assert.match(v.diz, /A PERMISSÃO DE GRAVAR A TELA FOI REDEFINIDA/);
-    assert.match(v.nota, /Reabra o SEELE.*PEDIR AO SISTEMA.*pergunta de novo/);
+    assert.match(v.diz, /A permissão de gravar a tela foi redefinida/);
+    assert.match(v.nota, /Reabra o SEELE.*«Pedir permissão ao macOS».*pergunta de novo/);
     assert.ok(v.reabrir && !v.redefinir && !v.ajustes && !v.pedir && v.passos.length === 0, `depois de redefinir sobrou mais que o reabrir: ${dito(v)}`);
     assert.equal(v.erro, null);
     // E continua assim ao redesenhar e ao reabrir a caixa, sem pedir.
@@ -230,9 +230,9 @@ const chromium = require("./playwright.cjs").chromium();
       consequencia: $("moderar-consequencia").textContent,
       rotulo: $("moderar-confirmar").textContent,
     }));
-    assert.equal(pergunta.titulo, "REABRIR O SEELE");
-    assert.match(pergunta.consequencia, /TERMINAL DOGMA sai do ar quando o SEELE fecha, e todo mundo que estiver nele sai junto\./);
-    assert.equal(pergunta.rotulo, "REABRIR E TIRAR TERMINAL DOGMA DO AR");
+    assert.equal(pergunta.titulo, "Reabrir o SEELE");
+    assert.match(pergunta.consequencia, /TERMINAL DOGMA desliga quando o SEELE fecha, e todo mundo que estiver nele sai\./);
+    assert.equal(pergunta.rotulo, "Reabrir e desligar TERMINAL DOGMA");
     await page.locator("#moderar-confirmar").click();
     await page.waitForFunction(() => window.testCalls.filter((x) => x.cmd === "reabrir_o_app").length === 2);
 
@@ -249,8 +249,8 @@ const chromium = require("./playwright.cjs").chromium();
     await page.evaluate(() => { $("barra-janela").dataset.plataforma = "windows"; window.mac.negou = true; });
     await page.evaluate(() => abrirCompartilhar());
     v = await caixa();
-    assert.match(v.diz, /O SISTEMA NEGOU A GRAVAÇÃO DE TELA/);
-    assert.doesNotMatch(`${v.diz} ${v.nota}`, /macOS|MACOS|Ajustes do Sistema/);
+    assert.match(v.diz, /O sistema bloqueou o compartilhamento de tela/);
+    assert.doesNotMatch(`${v.diz} ${v.nota}`, /macOS|macos|Ajustes do Sistema/);
     assert.ok(!v.ajustes && !v.redefinir && !v.reabrir && !v.pedir, `fora do macOS a negação ganhou botões do macOS: ${dito(v)}`);
     await page.evaluate(() => fecharCompartilhar());
     await page.evaluate(() => { $("barra-janela").dataset.plataforma = "macos"; window.mac.concedida = true; });

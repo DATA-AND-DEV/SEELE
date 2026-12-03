@@ -98,7 +98,7 @@ const MINHA = { tela: 7, de: EU, e_minha: true, espectadores: 0, parada: null, p
         // O botão é o caminho que não depende de saber do duplo clique.
         assert.equal(antes.botaoEscondido, false,
           `${motor}: quem transmite vê a própria tela no palco e não tem o botão TELA CHEIA: ${JSON.stringify(antes)}`);
-        assert.notEqual(antes.quem, "SEM COMPARTILHAMENTO",
+        assert.notEqual(antes.quem, "Ninguém está compartilhando a tela",
           `${motor}: o palco mostra a tela desta pessoa e diz que não há compartilhamento`);
 
         // O gesto do relato: duplo clique na imagem.

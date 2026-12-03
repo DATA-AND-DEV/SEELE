@@ -710,17 +710,17 @@ function digitando() {
  */
 function nomeDaTecla(codigo) {
   const nomes = {
-    Space: "ESPAÇO",
-    Enter: "ENTER",
-    Tab: "TAB",
+    Space: "Espaço",
+    Enter: "Enter",
+    Tab: "Tab",
     Backquote: "`",
-    ShiftLeft: "SHIFT ESQ",
-    ShiftRight: "SHIFT DIR",
-    ControlLeft: "CTRL ESQ",
-    ControlRight: "CTRL DIR",
-    AltLeft: "ALT ESQ",
-    AltRight: "ALT DIR",
-    CapsLock: "CAPS",
+    ShiftLeft: "Shift esquerdo",
+    ShiftRight: "Shift direito",
+    ControlLeft: "Ctrl esquerdo",
+    ControlRight: "Ctrl direito",
+    AltLeft: "Alt esquerdo",
+    AltRight: "Alt direito",
+    CapsLock: "Caps Lock",
   };
   if (nomes[codigo]) return nomes[codigo];
   // `KeyF` vira `F`, `Digit4` vira `4`, `F9` fica `F9`.
@@ -1408,7 +1408,7 @@ async function montarOMod(mod) {
     // isolada». Fora do contexto da janela isso deixou de depender de cuidado.
     (erro) => {
       if (!instancia.admite(geracaoDaSessao)) return;
-      console.error(`MOD ${mod.id}: erro`, erro);
+      console.error(`Mod ${mod.id}: erro`, erro);
       // **Falhar ao subir é diferente de falhar rodando.** A validação nativa
       // de 20/09/2026 encontrou a gestão dizendo «o código não carregou» sobre
       // um MOD que tinha carregado, desenhado a região dele e só então
@@ -2018,7 +2018,7 @@ function imagemContribuida(ponto, pessoaId) {
       .then(aplicar, recusar)
       .catch((falha) => {
         console.warn(
-          `MOD ${contribuicao.mod}: o ${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e o tropeço não foi dito como recusa`,
+          `Mod ${contribuicao.mod}: o ${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e o tropeço não foi dito como recusa`,
           falha,
         );
         // **E ao `seele.log`**, pela porta das outras linhas do avatar
@@ -2029,7 +2029,7 @@ function imagemContribuida(ponto, pessoaId) {
             `${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e não foi uma recusa — ${motivoDaFalha(falha)}`,
           );
         } catch (tropeco) {
-          console.warn(`MOD ${contribuicao.mod}: o tropeço do avatar não chegou ao registro`, tropeco);
+          console.warn(`Mod ${contribuicao.mod}: o tropeço do avatar não chegou ao registro`, tropeco);
         }
       });
   };
@@ -2514,7 +2514,7 @@ function acoesDasContribuicoes(ponto, alvo = "", contexto = {}) {
     if (contexto.canal !== undefined) botao.dataset.canalDaAcao = String(contexto.canal);
     botao.setAttribute(
       "aria-label",
-      `${contribuicao.nomeAcessivel || contribuicao.rotulo || "ação"} — de ${contribuicao.mod}`,
+      `${contribuicao.nomeAcessivel || contribuicao.rotulo || "ação"} · do mod ${contribuicao.mod}`,
     );
     botoes.push(botao);
   }
@@ -2856,14 +2856,14 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
   if (!previa && (escolha?.escolhida || escolha?.nativa)) {
     if (escolha.nativa) {
       throw new Error(
-        "a aparência deste servidor está no desenho do SEELE por escolha de quem "
-        + "usa este aparelho; mude em CONFIGURAÇÕES › MODS › QUEM DESENHA O QUE",
+        "Você escolheu ver este servidor com o visual padrão. "
+        + "Para mudar, vá em Configurações › Mods › O que cada mod pode mudar.",
       );
     }
     if (escolha.escolhida.mod !== id) {
       throw new Error(
-        `a aparência desta sessão é apresentada por «${escolha.escolhida.mod}»; `
-        + "quem administra escolhe o provedor na gestão de MODs",
+        `O visual deste servidor vem do mod ${escolha.escolhida.mod}, `
+        + "escolhido pela administração.",
       );
     }
   }
@@ -2882,7 +2882,7 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
       if (recusa) throw recusa;
       for (const [outro, seus] of previa ? [] : temaDosMods) {
         if (outro !== id && Object.hasOwn(seus, "regioes")) {
-          throw new Error(`«regioes» já é do MOD «${outro}» nesta sessão`);
+          throw new Error(`«regioes» já é do mod «${outro}» nesta sessão`);
         }
       }
       pedido.set(nome, valor);
@@ -2945,7 +2945,7 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
     }
     for (const [outro, seus] of previa ? [] : temaDosMods) {
       if (outro !== id && nome in seus) {
-        throw new Error(`«${nome}» já é do MOD «${outro}» nesta sessão`);
+        throw new Error(`«${nome}» já é do mod «${outro}» nesta sessão`);
       }
     }
     pedido.set(nome, valor);
@@ -2958,7 +2958,7 @@ function aplicarOTemaDoMod(id, valores, opcoes) {
     if (!(nome in NUMEROS_DA_API) && !(nome in BANDEIRAS_DA_API)) continue;
     for (const [outro, seus] of previa ? [] : temaDosMods) {
       if (outro !== id && nome in seus) {
-        throw new Error(`«${nome}» já é do MOD «${outro}» nesta sessão`);
+        throw new Error(`«${nome}» já é do mod «${outro}» nesta sessão`);
       }
     }
   }
@@ -3535,7 +3535,7 @@ function oTemaAlcancaOsPisos(abaixo = []) {
 function pintarOSeloDaPrevia() {
   const existente = document.getElementById?.("selo-da-previa") ?? null;
   if (!previasDoTema.size && !existente) return;
-  const selo = existente ?? elemento("div", "selo-da-previa", "PRÉVIA NÃO PUBLICADA");
+  const selo = existente ?? elemento("div", "selo-da-previa", "Prévia (só você vê)");
   if (!existente) {
     selo.id = "selo-da-previa";
     selo.setAttribute("role", "status");
@@ -3781,7 +3781,7 @@ function fecharOsTuneisDoMod(modId, carimbo) {
       const motivo = motivoDoTunel(falha);
       registrarNoAnfitriao(
         "tunel",
-        `${modId}: não consegui fechar os túneis do MOD — ${motivo}`,
+        `${modId}: não consegui fechar os túneis do mod — ${motivo}`,
         // `sessao-encerrada` é a sessão do MOD que de fato acabou (o enlace
         // derrubou os túneis ao sair); qualquer outra recusa é um defeito.
         motivo === "sessao-encerrada" ? "info" : "aviso",
@@ -4300,7 +4300,7 @@ function recusaDosNos(superficie, recusados, frase) {
 
 function recusaAoMod(nome, frase = nome, campos = undefined) {
   if (!RECUSAS_AO_MOD.includes(nome)) {
-    throw new TypeError(`«${nome}» não está na lista fechada das recusas ao MOD`);
+    throw new TypeError(`«${nome}» não está na lista fechada das recusas ao mod`);
   }
   const erro = new Error(frase);
   erro.recusa = nome;
@@ -4317,7 +4317,7 @@ function recusaDaListaFechada(mod, tipo, carga) {
   if (RECUSAS_AO_MOD.includes(nome)) return carga;
   registrarNoAnfitriao(
     "atender-mod",
-    `${mod.id}: a recusa de «${tipo}» não está na lista fechada, e o MOD a recebe como falhou — ${nome}`,
+    `${mod.id}: a recusa de «${tipo}» não está na lista fechada, e o mod a recebe como falhou — ${nome}`,
     "aviso",
     mod.id,
   );
@@ -4614,7 +4614,7 @@ async function atenderOMod(mod, instancia, m) {
         superficie.titulo = String(m.titulo ?? "").slice(0, 120);
         if (superficie.tituloNo) superficie.tituloNo.textContent = superficie.titulo;
         // O nome acessível segue o título: o leitor de tela anuncia o que se vê.
-        superficie.raiz?.setAttribute("aria-label", superficie.titulo || `Conteúdo de ${superficie.id}`);
+        superficie.raiz?.setAttribute("aria-label", superficie.titulo || `Conteúdo do mod ${superficie.id}`);
         responder(true, { valor: null });
         break;
       }
@@ -4720,13 +4720,13 @@ async function atenderOMod(mod, instancia, m) {
         // a quem hospeda que ela chegou e foi recusada.
         registrarNoAnfitriao(
           "atender-mod",
-          `${mod.id}: a API de MODs não conhece «${m.tipo}»`,
+          `${mod.id}: a API de mods não conhece «${m.tipo}»`,
           "aviso",
           mod.id,
         );
         responder(false, Number(mod?.api) >= 6
           ? { erro: "tipo-desconhecido", tipoPedido: m.tipo }
-          : { erro: `a API de MODs não conhece «${m.tipo}»` });
+          : { erro: `a API de mods não conhece «${m.tipo}»` });
     }
   } catch (falha) {
     // **O registro leva o motivo; a frase de tela fica com o MOD.**
@@ -5024,7 +5024,7 @@ async function carregarMods() {
       globalThis.dispatchEvent(new CustomEvent("seele-mods-estado"));
     }
     if (!mensagem.includes("NotConnected") && mensagem !== ultimoErroDeMods) {
-      console.warn("Não foi possível conferir os MODs:", erro);
+      console.warn("Não foi possível conferir os mods:", erro);
       ultimoErroDeMods = mensagem;
       // Sem sessão não há o que dizer: a lista de exigidos é do servidor, e
       // ninguém prometeu nada a conferir. Com sessão, a falha é notícia.
@@ -5042,7 +5042,7 @@ async function carregarMods() {
     modsCarregados.set(mod.id, null);
     anotarEstadoDoMod(mod.id, "carregando");
     montarOMod(mod).catch((falha) => {
-      console.error(`MOD ${mod.id}: não carregou`, falha);
+      console.error(`Mod ${mod.id}: não carregou`, falha);
       anotarEstadoDoMod(mod.id, "nao-carregou");
       modsCarregados.delete(mod.id);
     });

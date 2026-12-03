@@ -107,14 +107,14 @@ const pedido = (impressao, bateu_em) => ({
       qual: $("portaria-qual-servidor").textContent,
     }));
     assert.equal(aberta.visivel, true, "da entrada, a porta abre escondida dentro da sessão");
-    assert.match(aberta.qual, /OFICINA/, `a porta não diz de qual servidor é: ${aberta.qual}`);
+    assert.match(aberta.qual, /Oficina/, `a porta não diz de qual servidor é: ${aberta.qual}`);
 
     // 3. Parar A e subir B durante o diálogo, com a mesma impressão.
     await page.evaluate(() => fecharPortaria());
     await porta(estado("A", 3, 1), [pedido("dd44", 400)]);
     await page.evaluate(() => abrirPortaria());
     await page.waitForFunction(() => document.querySelectorAll("#portaria-fila button").length > 0);
-    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "ADMITIR").click());
+    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "Aprovar").click());
     await page.waitForFunction(() => !$("moderar").hidden);
     // Enquanto o diálogo está aberto, A para e B sobe com um pedido da MESMA impressão.
     await page.evaluate(() => {
@@ -125,14 +125,14 @@ const pedido = (impressao, bateu_em) => ({
     await page.waitForTimeout(300);
     const decisoes = await page.evaluate(() => chamadas.filter((c) => c.cmd === "decidir_pedido"));
     assert.deepEqual(decisoes, [], `a decisão aberta em A foi aplicada a B: ${JSON.stringify(decisoes)}`);
-    assert.match(await page.evaluate(() => $("portaria-erro").textContent), /MUDOU DEPOIS QUE ESTA DECISÃO FOI ABERTA/,
+    assert.match(await page.evaluate(() => $("portaria-erro").textContent), /mudou enquanto você decidia/,
       "a camada não diz por que nada foi decidido");
 
     // E na mesma hospedagem a decisão sai, com a hospedagem do Rust junto
     // (`{servidor, geracao}`, sem o nome): o `decidir_pedido` a confere.
     await porta(estado("A", 5, 1), [pedido("ee55", 500)]);
     await page.evaluate(() => desenharPortaria());
-    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "ADMITIR").click());
+    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "Aprovar").click());
     await page.evaluate(() => { chamadas.length = 0; });
     await page.click("#moderar-confirmar");
     await page.waitForFunction(() => chamadas.some((c) => c.cmd === "decidir_pedido"));
@@ -148,16 +148,16 @@ const pedido = (impressao, bateu_em) => ({
     await page.evaluate(() => {
       tabela.decidir_pedido = { __lanca: { HospedagemNaoConfere: { agora: { servidor: "A", geracao: 7 } } } };
     });
-    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "RECUSAR").click());
+    await page.evaluate(() => [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "Recusar").click());
     await page.click("#moderar-confirmar");
-    await page.waitForFunction(() => /MUDOU DEPOIS QUE ESTA DECISÃO FOI ABERTA/.test($("portaria-erro").textContent) && !$("portaria-erro").hidden,
+    await page.waitForFunction(() => /mudou enquanto você decidia/.test($("portaria-erro").textContent) && !$("portaria-erro").hidden,
       null, { timeout: 5000 });
     await page.evaluate(() => { tabela.decidir_pedido = null; });
 
     // 6. REVOGAR também leva a hospedagem do diálogo.
     await porta(estado("A", 8, 0), [{ ...pedido("gg88", 800), decidido_em: 810, admitido: true }]);
     await page.evaluate(() => desenharPortaria());
-    await page.evaluate(() => { chamadas.length = 0; [...document.querySelectorAll("#portaria-decididos button")].find((b) => b.textContent === "REVOGAR").click(); });
+    await page.evaluate(() => { chamadas.length = 0; [...document.querySelectorAll("#portaria-decididos button")].find((b) => b.textContent === "Desfazer").click(); });
     await page.click("#moderar-confirmar");
     await page.waitForFunction(() => chamadas.some((c) => c.cmd === "revogar_admissao"));
     const revogada = await page.evaluate(() => chamadas.find((c) => c.cmd === "revogar_admissao").args);
@@ -167,7 +167,7 @@ const pedido = (impressao, bateu_em) => ({
     // 7. Sem a hospedagem do Rust (um backend de antes), o ato não inventa uma.
     await porta({ ...estado("A", 0, 1), hospedagem: undefined }, [pedido("hh99", 900)]);
     await page.evaluate(() => desenharPortaria());
-    await page.evaluate(() => { chamadas.length = 0; [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "ADMITIR").click(); });
+    await page.evaluate(() => { chamadas.length = 0; [...document.querySelectorAll("#portaria-fila button")].find((b) => b.textContent === "Aprovar").click(); });
     await page.click("#moderar-confirmar");
     await page.waitForFunction(() => chamadas.some((c) => c.cmd === "decidir_pedido"), null, { timeout: 5000 }).catch(async () => {
       assert.fail(`o ADMITIR sem a hospedagem do Rust não decidiu: ${JSON.stringify(await page.evaluate(() => ({

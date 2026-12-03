@@ -52,11 +52,11 @@
     if (acao) {
       const rotulo = document.createElement("label");
       rotulo.className = "campo";
-      rotulo.textContent = celular ? "Link, endereço ou código"
+      rotulo.textContent = celular ? "Convite, endereço ou código"
         : larga ? "O link que alguém te mandou" : "Outro endereço, ou um link seele://";
       const entrada = document.createElement("input");
       entrada.type = "text";
-      entrada.placeholder = celular ? "Cole aqui para conectar"
+      entrada.placeholder = celular ? "Cole o convite aqui"
         : larga ? `https://${location.host}/#…` : "seele://… ou 10.0.0.4:8383";
       entrada.autocomplete = "off"; entrada.spellcheck = false;
       rotulo.append(entrada);
@@ -113,7 +113,7 @@
   const codigoEstado = document.getElementById("boot-codigo-estado");
   if (codigo && codigoEstado && PONTE_NO_LUGAR_DO_TAURI) {
     const tentar = document.createElement("button"); tentar.type = "button"; tentar.className = "botao-fantasma";
-    tentar.textContent = "Tentar receber novamente"; tentar.hidden = true;
+    tentar.textContent = "Tentar de novo"; tentar.hidden = true;
     const atualizar = () => { tentar.hidden = estadoDoCodigoPessoal()?.estado !== "Falhou"; };
     tentar.addEventListener("click", async () => {
       tentar.disabled = true;
@@ -171,9 +171,9 @@
       chat.type = "button";
       chat.id = "chamada-chat";
       chat.className = "chamada-chat";
-      chat.title = "voltar à conversa do canal aberto, sem sair da sala";
+      chat.title = "Voltar à conversa do canal aberto, sem sair da sala";
       if (typeof glifo === "function") chat.append(glifo("linhas"));
-      chat.append("CHAT");
+      chat.append("Chat");
       chat.addEventListener("click", () => fecharChamada());
       barra.append(chat);
     }
@@ -249,8 +249,8 @@
       espelhar(bTroca, troca, { icone: true, mostrar: () => !troca.hidden });
       // SAIR DO SERVIDOR: a mesma função do SAIR do operador fora de sala.
       const bServidor = comGlifo("porta"); bServidor.className = "chamada-controle";
-      bServidor.setAttribute("aria-label", "SAIR DO SERVIDOR");
-      bServidor.title = "sair deste servidor e voltar à tela de entrada";
+      bServidor.setAttribute("aria-label", "Sair do servidor");
+      bServidor.title = "Sair do servidor e voltar à tela inicial";
       bServidor.addEventListener("click", () => {
         if (typeof sairDoServidorParaAEntrada === "function") sairDoServidorParaAEntrada();
       });

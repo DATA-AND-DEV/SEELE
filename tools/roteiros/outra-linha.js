@@ -17,11 +17,11 @@ const falha = (numero, servidor, maisNova) => ({
 // launcher a abre, e se o número está acima do deste app.
 for (const [numero, servidor, maisNova, esperada] of [
   // O que a v0.15.1 publicada responde: o 8.
-  [8, "0.15", false, "ESTE SERVIDOR É O SERVIDOR 0.15."],
+  [8, "0.15", false, "Este servidor usa o SEELE 0.15."],
   // Um número à frente, que recusou o deste app: sem versão, e mais novo.
-  [30, null, true, "ESTE SERVIDOR É DE UMA VERSÃO MAIS NOVA DO SEELE."],
+  [30, null, true, "Este servidor usa uma versão mais nova do SEELE."],
   // Uma versão de antes da 0.15, que o launcher não oferece.
-  [7, null, false, "ESTE SERVIDOR É DE UMA VERSÃO ANTIGA DO SEELE."],
+  [7, null, false, "Este servidor usa uma versão antiga do SEELE que nenhuma versão atual do app aceita."],
 ]) {
   SEELE_RESPOSTAS.connect = { __recusa: falha(numero, servidor, maisNova) };
   await conectar(ALVO);

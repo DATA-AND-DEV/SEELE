@@ -124,7 +124,7 @@ const chromium = require("./playwright.cjs").chromium();
     );
     assert.equal(
       varios.rotulo,
-      "COMPARTILHAR",
+      "Compartilhar",
       "o botão deixou de oferecer começar enquanto outra pessoa transmite",
     );
     assert(
