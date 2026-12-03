@@ -21,6 +21,10 @@ contra um `seeled --cego` de verdade.
 5. **Bia responde** cifrado, e Ana lê.
 6. **Ana manda um anexo** de mais de um bloco: no servidor ele tem o nome e o
    tipo neutros e os bytes cifrados; Bia o baixa e o abre igual ao que saiu.
+7. **«Convidar pessoas» leva a chave**: Ana é dona e não hospeda (como o dono
+   numa VPS); o botão sob a lista de membros aparece para ela, abre o
+   «Convidar com a chave» do selo e o link criado traz o `cego=`. Bia, sem a
+   permissão, não vê o botão.
 
 A voz e a tela cifradas não entram: o Chromium sem cabeça não captura
 microfone nem tela aqui, e a cifra da mídia é provada nos testes nativos do
@@ -87,6 +91,13 @@ MENSAGENS = """async ([canal]) => {
 }"""
 
 ESCREVER = """async ([canal, texto]) => invocarNaPonte("send_message", { channel: canal, body: texto })"""
+
+DIAGNOSTICO_DO_CONVITE = """() => ({
+  tela: [...document.querySelectorAll("section.tela")].filter((t) => !t.hidden).map((t) => t.id),
+  escondido: document.getElementById("pessoas-convidar")?.hidden ?? null,
+  permissao: typeof retratoDoMenuDoServidor === "undefined" ? "sem menu" : retratoDoMenuDoServidor?.may_customise_server ?? null,
+  cego: typeof retratoDoMenuDoServidor === "undefined" ? null : Boolean(retratoDoMenuDoServidor?.cego),
+})"""
 
 SAIR = """async () => { await invocarNaPonte("disconnect", {}); return true; }"""
 
@@ -263,6 +274,25 @@ def main():
                             and anexos[0][2] > len(CONTEUDO_DO_ANEXO), str(anexos))
             if baixado:
                 print(f"    (a conversa de Bia mostra o anexo como {baixado['nome']!r})")
+
+            print("7. «Convidar pessoas» nos membros leva a chave")
+            # A bancada dirige a ponte e não mostra a tela da sessão: o que se
+            # lê é o `hidden` que a regra põe, e o clique vai pelo próprio botão.
+            mostrado = "(id) => { const no = document.getElementById(id); return Boolean(no) && !no.hidden; }"
+            botao_da_ana = esperar(ana, mostrado, "pessoas-convidar")
+            bancada.confere("Ana, dona sem hospedar, tem «Convidar pessoas» nos membros", bool(botao_da_ana),
+                            str(ana.evaluate(DIAGNOSTICO_DO_CONVITE)))
+            bancada.confere("Bia, sem a permissão, não tem «Convidar pessoas»",
+                            bia.evaluate("() => document.getElementById('pessoas-convidar')?.hidden === true"),
+                            str(bia.evaluate(DIAGNOSTICO_DO_CONVITE)))
+            if botao_da_ana:
+                ana.evaluate("() => document.getElementById('pessoas-convidar').click()")
+                aberto = esperar(ana, "() => { const m = " + mostrado + "; return m('cego-painel') && m('cego-convite') && document.getElementById('tela-server').hidden ? document.activeElement?.id ?? '' : null; }")
+                bancada.confere("o botão abre o «Convidar com a chave», e não A PORTA", aberto == "cego-convite-para-quem", str(aberto))
+                ana.evaluate("() => { document.getElementById('cego-convite-para-quem').value = 'carla'; document.getElementById('cego-convite-criar').click(); }")
+                link = esperar(ana, "() => document.getElementById('cego-convite-link')?.value || null")
+                bancada.confere("o link criado leva a chave (cego=)", bool(link) and "cego=" in link,
+                                str(link)[:120] + " / " + str(ana.evaluate("() => document.getElementById('cego-convite-situacao')?.textContent")))
             navegador.close()
         return relatar(bancada, pasta)
 

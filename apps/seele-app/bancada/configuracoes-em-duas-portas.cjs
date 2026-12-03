@@ -22,6 +22,10 @@
 //    banir: cada um abre a sua caixa (a escolha, a lista dos banidos);
 // 7. **sem hospedar e sem permissão**, o menu não oferece o que não se pode
 //    usar: só «Meus servidores» e «Sair do servidor»;
+// 7c. **num servidor cego** (ADR 0076), quem pode convidar e não hospeda (o
+//    dono numa VPS) vê «Convidar pessoas» nos membros e no menu, e os dois
+//    abrem o «Convidar com a chave» do selo; quem hospeda também cai nele, e
+//    nunca em A PORTA (cujo link não leva a chave); sem a permissão, nada;
 // 8. **nunca duas engrenagens lado a lado**: um botão de configuração no rodapé
 //    da coluna, e nenhum no cabeçalho;
 // 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
@@ -297,6 +301,73 @@ function lerATela() {
       !tela.itens.includes("menu-servidor-moderacao") && !tela.itens.includes("menu-servidor-banidos") &&
       tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
   await aba.keyboard.press("Escape");
+
+  // 7c. o servidor cego: o convite com a chave, para quem pode convidar
+  const cego = { tem_a_chave: true, esperando: false, aviso_ao_dono: false, recusa: null };
+  const lerOConviteCego = () => aba.evaluate(() => {
+    const visivel = (no) => Boolean(no) && !no.hidden && no.checkVisibility();
+    return {
+      botao: visivel(document.getElementById("pessoas-convidar")),
+      painel: visivel(document.getElementById("cego-painel")),
+      convite: visivel(document.getElementById("cego-convite")),
+      foco: document.activeElement?.id ?? null,
+      porta: visivel(document.getElementById("tela-server")),
+    };
+  });
+  const fecharOPainelCego = () => aba.evaluate(() => abrirPainelCego(false));
+  await aba.evaluate(([r, cego]) => {
+    window.__retrato = { ...r, may_customise_server: true, may_ban: false, may_kick: false, may_move_person: false, cego };
+    desenhar(window.__retrato);
+  }, [R, cego]);
+  await aba.waitForTimeout(300);
+  let cegoLido = await lerOConviteCego();
+  confere("num servidor cego, quem pode convidar e não hospeda vê «Convidar pessoas» nos membros",
+    cegoLido.botao && !cegoLido.painel, cegoLido);
+  await aba.click("#pessoas-convidar");
+  await aba.waitForTimeout(300);
+  cegoLido = await lerOConviteCego();
+  confere("«Convidar pessoas» dos membros, num servidor cego, abre o convite com a chave (e não A PORTA)",
+    cegoLido.painel && cegoLido.convite && cegoLido.foco === "cego-convite-para-quem" && !cegoLido.porta, cegoLido);
+  await fecharOPainelCego();
+  await aba.click("#menu-servidor-abrir");
+  await aba.waitForTimeout(200);
+  tela = await aba.evaluate(lerATela);
+  confere("num servidor cego, o menu oferece «Convidar pessoas» a quem pode convidar sem hospedar",
+    tela.menu && tela.itens.includes("menu-servidor-convidar") && !tela.itens.includes("menu-servidor-pedidos"), tela);
+  await aba.click("#menu-servidor-convidar");
+  await aba.waitForTimeout(300);
+  cegoLido = await lerOConviteCego();
+  confere("«Convidar pessoas» do menu, num servidor cego, abre o convite com a chave",
+    cegoLido.painel && cegoLido.convite && !cegoLido.porta, cegoLido);
+  await fecharOPainelCego();
+  // Quem hospeda um servidor cego: o mesmo convite com a chave, nunca A PORTA.
+  await aba.evaluate(() => {
+    guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
+    desenhar(window.__retrato);
+  });
+  await aba.waitForTimeout(300);
+  await aba.click("#pessoas-convidar");
+  await aba.waitForTimeout(300);
+  cegoLido = await lerOConviteCego();
+  confere("quem hospeda um servidor cego também cai no convite com a chave, e não em A PORTA",
+    cegoLido.painel && cegoLido.convite && !cegoLido.porta, cegoLido);
+  await fecharOPainelCego();
+  // Sem a permissão e sem hospedar: nenhum convite.
+  await aba.evaluate(() => {
+    esquecerOLinkDaPorta();
+    window.__retrato = { ...window.__retrato, may_customise_server: false };
+    desenhar(window.__retrato);
+  });
+  await aba.waitForTimeout(300);
+  cegoLido = await lerOConviteCego();
+  confere("num servidor cego, sem a permissão de convidar, «Convidar pessoas» não aparece", !cegoLido.botao, cegoLido);
+  // De volta ao servidor comum dos passos seguintes.
+  await aba.evaluate(() => {
+    const { cego: _cego, ...semCego } = window.__retrato;
+    window.__retrato = semCego;
+    desenhar(window.__retrato);
+  });
+  await aba.waitForTimeout(200);
 
   // 10. o cabeçalho da coluna
   const cabeca = (onde, alvo) => aba.evaluate(async ([onde, alvo]) => {

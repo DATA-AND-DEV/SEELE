@@ -4164,7 +4164,7 @@ fn entering_and_leaving_a_voice_room_are_labelled_buttons_and_not_a_click_on_the
     // enquanto se está numa sala, que é a condição em que ela faz sentido.
     let rodape = without_comments(&read("ui/tela-chamada.js"));
     assert!(
-        rodape.contains("Sair da sala") && rodape.contains("leave_voice_room"),
+        rodape.contains("Sair da chamada") && rodape.contains("leave_voice_room"),
         "nada nesta janela larga a sala: o botão do rodapé perdeu o rótulo ou o \
          comando, e a fileira da sala não os tem mais"
     );
@@ -15699,7 +15699,7 @@ fn o_rodape_do_operador_muda_de_oficio_com_a_sala() {
          sempre o que o HTML escreveu"
     );
 
-    for frase in ["Sair da sala", "Sair do servidor", "Compartilhar tela"] {
+    for frase in ["Sair da chamada", "Sair do servidor", "Compartilhar tela"] {
         assert!(
             desenho.contains(frase),
             "«{frase}» sumiu do rodapé, e um dos dois estados ficou sem rótulo:\n{desenho}"

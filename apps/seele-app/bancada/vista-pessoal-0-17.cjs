@@ -157,7 +157,7 @@ const MEDIDOR = `
       "COMPARTILHAR (na barra)": "#operador-vista",
       "o microfone": "#botao-mudo",
       "Ajustes (dispositivos)": "#botao-server-sessao",
-      "Sair da sala": "#operador-sair",
+      "Sair da chamada": "#operador-sair",
       "a trilha das sessões": "#trilha-sessoes",
       "a faixa da ligação pessoal": "#sessao-ligacao",
     };
@@ -497,8 +497,8 @@ const MEDIDOR = `
     const sairVisiveis = await page.evaluate(() =>
       // Pelo nome acessível: desde a 0.19 a saída é um ícone, e a palavra mora
       // no `aria-label` (`desenharOperador`, pedido do dono).
-      [...document.querySelectorAll("button")].filter((b) => /^Sair da sala$/.test((b.getAttribute("aria-label") ?? b.textContent).trim()) && window.__medir && b.getClientRects().length > 0).length);
-    assert.equal(sairVisiveis, 1, `SAIR DA SALA aparece ${sairVisiveis} vezes`);
+      [...document.querySelectorAll("button")].filter((b) => /^Sair da chamada$/.test((b.getAttribute("aria-label") ?? b.textContent).trim()) && window.__medir && b.getClientRects().length > 0).length);
+    assert.equal(sairVisiveis, 1, `SAIR DA CHAMADA aparece ${sairVisiveis} vezes`);
 
     // 5. A corrida: abrir a vista pessoal e trocar logo para o servidor, com a
     //    resposta do retrato atrasada. O servidor fica correto e sem a grade da

@@ -2810,7 +2810,7 @@ const FRASES_DAS_SESSOES = Object.freeze({
   chatDaLigacao: "Mensagens da ligação",
   // O que cada botão da barra faz, em duas frases (a barra da ligação pessoal).
   dicaDaBarra:
-    "«Sair da sala» para a sua voz e a ligação continua aberta. «Desligar» encerra a ligação e sai só dela.",
+    "«Sair da chamada» para a sua voz e a ligação continua aberta. «Desligar» encerra a ligação e sai só dela.",
   // CONVIDAR (ADR 0068): o grupo cresce com mais alguém ligando para o código
   // de quem hospeda a ligação. A frase diz o que foi copiado, de quem é o
   // código e quem atende, porque é essa pessoa que decide quem entra.

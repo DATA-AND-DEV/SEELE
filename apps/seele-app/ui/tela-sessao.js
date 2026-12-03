@@ -3638,7 +3638,11 @@ function desenharPessoas(snapshot) {
   // omissão: `12 EM SALAS DE VOZ` ao lado de `PESSOAS` era lido como a
   // população do servidor, e não era.
   // «Convidar pessoas» sob a lista: o item do menu do servidor, com a regra
-  // dele (só quem hospeda tem o link do servidor).
+  // dele (num servidor comum, só quem hospeda tem o link do servidor; num
+  // cego, quem pode convidar, com o convite que leva a chave). O retrato vai
+  // ao menu antes da pergunta: o cabeçalho, que também o entrega, desenha
+  // depois das pessoas, e a regra leria a permissão do quadro anterior.
+  if (typeof rotularOMenuDoServidor === "function") rotularOMenuDoServidor(snapshot);
   const convidar = typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined"
     ? null
     : ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar");

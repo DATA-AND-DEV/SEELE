@@ -1011,7 +1011,9 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
 
   const sair = $("operador-sair");
   porODado(sair, "alvo", dentro ? "sala" : "servidor");
-  const rotuloDaSaida = dentro ? "Sair da sala" : "Sair do servidor";
+  // «Sair da chamada», como a bandeja da 2.0 escreve na tela: o nome
+  // acessível e a palavra à vista dizem o mesmo (a bandeja espelha este).
+  const rotuloDaSaida = dentro ? "Sair da chamada" : "Sair do servidor";
   // **Ícone, e o rótulo em palavras para quem não vê** (0.19, pedido do dono):
   // por extenso, os dois botões ficavam fora de proporção ao lado do microfone
   // e do fone. A porta com seta sai do servidor; o × sai da sala.

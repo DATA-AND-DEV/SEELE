@@ -67,7 +67,7 @@ const engines = require('./playwright.cjs');
    assert.equal(await page.evaluate(()=>window.saiuDoServidor),1);
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='leave_voice_room').length),0);
    // Os ícones têm ações distintas: X sai da call, porta sai do servidor.
-   await page.locator('#chamada-controles').getByRole('button',{name:'Sair da sala',exact:true}).filter({visible:true}).click();
+   await page.locator('#chamada-controles').getByRole('button',{name:'Sair da chamada',exact:true}).filter({visible:true}).click();
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='leave_voice_room').length),1);
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='disconnect').length),0);
    await page.evaluate(async()=>{

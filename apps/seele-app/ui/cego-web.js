@@ -444,7 +444,10 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
       if (!aberto || !cego) throw "AindaSemAChave";
       const feito = cego.operar({ Convite: { observacao: String(observacao), entra_direto: Boolean(entraDireto) } });
       if (feito.erro) throw feito.erro;
-      for (const enviar of feito.enviar ?? []) atender("cego_mandar", { mensagem: enviar });
+      // O `Convite` devolve **um** pedido em `enviar` (o `CegoCriarConvite`),
+      // e não a lista do `Receber`: percorrê-lo como lista quebrava o convite
+      // com a chave na página (`object is not iterable`).
+      if (feito.enviar) atender("cego_mandar", { mensagem: feito.enviar });
       convitesPedidos.push(feito.segredo);
       return feito.segredo;
     },

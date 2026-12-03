@@ -188,6 +188,19 @@ function abrirPainelCego(abrir) {
   }
 }
 
+/**
+ * **«Convidar pessoas» num servidor cego** (o item do menu do servidor e o
+ * botão sob a lista de membros, `menu-servidor.js`): o painel do selo com o
+ * convite com a chave, e o foco no «Para quem». Nunca o link de A PORTA, que
+ * não leva a chave. Sem a chave neste aparelho, o painel diz por que ainda
+ * não dá para convidar.
+ */
+function abrirConviteCego() {
+  abrirPainelCego(true);
+  const campo = $("cego-convite-para-quem");
+  if (campo && !$("cego-convite").hidden) campo.focus();
+}
+
 /** O que muda no painel com o retrato. */
 function desenharPainelCego(cego) {
   const painel = $("cego-painel");

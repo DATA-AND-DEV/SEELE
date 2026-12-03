@@ -39,6 +39,12 @@ let retratoDoMenuDoServidor = null;
 /** Quem hospeda: o link da porta posto (`camada-portaria.js` mostra A PORTA). */
 const hospedaEsteServidor = () => !$("secao-porta-item").hidden;
 const podePersonalizarOServidor = () => retratoDoMenuDoServidor?.may_customise_server === true;
+/**
+ * Um servidor cego (ADR 0076, `snapshot.cego`): o convite dele tem de levar a
+ * chave, e quem o cria é quem tem `AdministerServer` (`may_customise_server`),
+ * que numa VPS não hospeda. O link de A PORTA não leva a chave.
+ */
+const esteServidorECego = () => Boolean(retratoDoMenuDoServidor?.cego) && typeof abrirConviteCego === "function";
 
 /** Os itens, com o texto, quem os mostra e o que fazem. */
 const ITENS_DO_MENU_DO_SERVIDOR = [
@@ -54,11 +60,14 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
   {
     id: "menu-servidor-convidar",
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.convidar,
-    // O link do servidor mora em A PORTA, que só existe para quem hospeda.
-    mostra: () => hospedaEsteServidor(),
+    // Num servidor comum, o link do servidor mora em A PORTA, que só existe
+    // para quem hospeda. Num cego, o convite é o «Convidar com a chave» do
+    // selo, para quem pode convidar, hospedando ou não — e nunca A PORTA.
+    mostra: () => (esteServidorECego() ? podePersonalizarOServidor() || hospedaEsteServidor() : hospedaEsteServidor()),
     // A seção logo depois de a camada abrir na porta (sem esperar a lista de
     // aparelhos): `abrirServer` reabre a que estiver marcada quando terminar.
     fazer: () => {
+      if (esteServidorECego()) return abrirConviteCego();
       const abrindo = abrirServer("tela-sessao", "servidor");
       abrirSecao("secao-porta");
       return abrindo;
