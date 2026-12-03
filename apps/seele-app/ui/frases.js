@@ -501,9 +501,9 @@ const ABERTURA_DO_AUDIO = {
   em_outra_sessao: {
     rodape: "Voz em outro servidor",
     medidor: "— sua voz está em outro servidor",
-    // Sem faixa: quem diz onde a voz está, e oferece trazê-la, é a linha da
-    // voz no operador (`#voz-foco`, `camada-sessoes.js`). A mesma frase em dois
-    // lugares da mesma tela é a mesma frase dita duas vezes.
+    // Sem faixa: quem diz onde a voz está, e leva até lá, é o painel da
+    // chamada acima do nome (`painel-chamada.js`; no celular, a faixa de voz).
+    // A mesma frase em dois lugares da mesma tela é a mesma frase dita duas vezes.
     frase: null,
   },
 };
@@ -2844,20 +2844,25 @@ const FRASES_DAS_SESSOES = Object.freeze({
     aqui ? "hospedado neste computador" : null,
   ].filter(Boolean).join(" · "),
   hospedando: (nome) => `${nome}: hospedado neste computador, no ar. Sair das conversas não o tira do ar.`,
-  vozAqui: (sala) => `Sua voz está neste servidor${sala ? ` (${sala})` : ""}.`,
-  // Curta: a linha de cima do operador já diz aonde a tecla vai e que aqui não
-  // se fala nem se ouve.
-  vozEmOutro: (servidor, sala) => `Sua voz está em ${servidor}${sala ? ` (${sala})` : ""}.`,
   /** O servidor da vista, no topo do celular, e quantas conversas estão abertas. */
   naVistaDoCelular: (nome, n) => `${nome} · ${n} abertas`,
-  vozNinguem: "Sua voz não está em nenhum servidor. Entre numa sala para falar.",
   /** A linha do operador numa vista sem a voz: aonde a tecla e o microfone vão. */
   teclaFalaEm: (tecla, servidor) => `${tecla} fala em ${servidor}`,
   microfoneDe: (servidor) => `o microfone é de ${servidor}`,
   aquiSemVoz: "aqui sem microfone nem som",
-  trazer: "Trazer a voz para cá",
-  trouxe: (saiuDe) =>
-    `A voz veio para cá.${saiuDe ? ` Você saiu da sala ${saiuDe} no outro servidor.` : ""}`,
+  /**
+   * **A chamada que muda de servidor** (Interface 2.0): entrar numa sala daqui
+   * tira a voz da sala de lá, sem tela no meio. Quando a troca não pode ser
+   * feita, e isso se sabe antes, a pessoa fica onde estava e lê por quê; quando
+   * o servidor daqui recusa depois (senha, permissão), o aviso dele diz também
+   * de onde ela saiu. `la` é `{ sala, servidor }`, a chamada de antes. O
+   * título da caixa é o `entrarNaSala`, lá em cima.
+   */
+  trocaSalaCheia: (sala, la) =>
+    `A sala ${sala} está cheia. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
+  trocaSemConexao: (servidor, la) =>
+    `${servidor ? `${servidor} está` : "Este servidor está"} sem conexão agora. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
+  saiuDaChamadaLa: (la) => `Você saiu da chamada em ${la.sala}, ${la.servidor}.`,
   abertasNaEntrada: (n) =>
     `${n === 1 ? "Uma conversa continua aberta" : `${n} conversas continuam abertas`}. Conectar a mais um servidor não fecha nenhuma.`,
   voltarA: "Voltar",
@@ -3867,7 +3872,11 @@ const FRASES_DO_CELULAR = Object.freeze({
     surdo: "Sem som",
     sair: "Sair",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
+    // A chamada noutro servidor (Interface 2.0): a faixa diz onde, e o toque
+    // leva até lá.
+    salaDeVozEm: (nome, servidor) => `Sala de voz ${nome}, em ${servidor}`,
     abrirChamada: (nome) => `${nome}: abrir a chamada`,
+    abrirChamadaEm: (nome, servidor) => `${nome}, em ${servidor}: ir até a chamada`,
     sairDaSala: "Sair da sala de voz",
     micAberto: "Microfone aberto. Tocar fecha.",
     micFechado: "Microfone fechado. Tocar abre.",
@@ -4254,9 +4263,6 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
   redeLocal:
     "O navegador vai pedir acesso à sua rede local.\n" +
     "Permita quando ele perguntar; sem isso, a página só entra por fora.",
-  // A voz no foco de outra sessão (E3), na sessão que não tem o microfone.
-  vozEmOutraSessao:
-    "Sua voz está em outro servidor.\n" + "Entre numa sala de voz aqui para trazer o microfone para cá.",
 });
 
 // --- o teste de conexão (lacuna 8 da análise para a 1.0) ---

@@ -85,10 +85,20 @@
   const dentroDaSala = h("span", { class: "voz-sala-cabeca" }, nome, conta);
   // Com a letra do nome da sala, para a faixa não mudar de altura ao trocar.
   const recolher = h("span", { class: "voz-sala-cabeca voz-sala-nome", hidden: true }, glifo("aberto"), ` ${PALAVRAS.recolher}`);
+  // **A chamada noutro servidor** (Interface 2.0): com a voz numa sala de outra
+  // sessão, a faixa continua à vista e diz a sala e o servidor. O toque e o
+  // SAIR apertam os do painel da chamada do desktop (`painel-chamada.js`), que
+  // levam até lá (troca a vista e abre a chamada) e saem da sala de lá pelo
+  // carimbo dela; o MUDO e o SOM são da máquina inteira. `null` fora disso.
+  let chamadaLa = null;
   const sala = h("button", {
     class: "voz-sala",
     type: "button",
     onclick: () => {
+      if (chamadaLa) {
+        doDesktop("painel-chamada-sala").click();
+        return;
+      }
       if (sessao.hasAttribute("data-chamada")) {
         fecharChamada();
         return;
@@ -106,6 +116,10 @@
     // O SAIR do operador também desliga de um servidor; o da faixa só sai da
     // sala, e por isso só aperta o de lá quando ele está apontado para a sala.
     onclick: () => {
+      if (chamadaLa) {
+        doDesktop("painel-chamada-sair").click();
+        return;
+      }
       const doOperador = doDesktop("operador-sair");
       if (doOperador.dataset.alvo === "sala") doOperador.click();
     },
@@ -215,9 +229,25 @@
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
     const segurarAgora = snapshot.voice_mode === "PushToTalk";
     if (!aqui || snapshot.link !== "Online" || !segurarAgora) soltar();
-    modoSegurar = segurarAgora;
+    chamadaLa = aqui || typeof chamadaEmOutraSessao !== "function" ? null : chamadaEmOutraSessao();
+    // Com a chamada noutro servidor o MUDO alterna, e não segura: o dedo
+    // parado aqui não fala nesta vista.
+    modoSegurar = segurarAgora && !chamadaLa;
     // Só o que mudou (`base.js`): a faixa é redesenhada depois de cada quadro.
-    porOEscondido(faixa, !aqui);
+    porOEscondido(faixa, !aqui && !chamadaLa);
+    porOEscondido(conta, !aqui);
+    if (chamadaLa) {
+      const servidor = nomeDaSessao(chamadaLa);
+      porOAtributo(faixa, "aria-label", PALAVRAS.salaDeVozEm(chamadaLa.na_sala_de_voz, servidor));
+      porOTexto(nome, chamadaLa.na_sala_de_voz);
+      porOTexto(quem, servidor);
+      if (faixa.hasAttribute("data-caido")) faixa.removeAttribute("data-caido");
+      mutado = !!snapshot.muted;
+      desenharMudo();
+      desenharControle(surdo, !!snapshot.total_isolation, "fone", [PALAVRAS.som, PALAVRAS.surdo],
+        [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
+      return;
+    }
     if (!aqui) return;
     porOAtributo(faixa, "aria-label", PALAVRAS.salaDeVoz(aqui.name));
     porOTexto(nome, aqui.name);
@@ -258,7 +288,9 @@
     if (sessao.hasAttribute("data-chamada") !== aberta) sessao.toggleAttribute("data-chamada", aberta);
     porOEscondido(dentroDaSala, aberta);
     porOEscondido(recolher, !aberta);
-    porOAtributo(sala, "aria-label", aberta ? PALAVRAS.recolherChamada : PALAVRAS.abrirChamada(nomeDaSala));
+    porOAtributo(sala, "aria-label", chamadaLa
+      ? PALAVRAS.abrirChamadaEm(chamadaLa.na_sala_de_voz, nomeDaSessao(chamadaLa))
+      : aberta ? PALAVRAS.recolherChamada : PALAVRAS.abrirChamada(nomeDaSala));
   }
   // A CHAMADA aberta é uma entrada no voltar do aparelho: o voltar a recolhe.
   let sairDoVoltar = null;

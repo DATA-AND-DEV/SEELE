@@ -701,7 +701,6 @@
 :where(:root[data-casca="celular"]) .trilha-marca { font-size: calc(8px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .trilha-marca-enlace { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .trilha-naolidas { font-size: calc(9px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .voz-foco-frase { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .boot-sessao-texto { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .boot-sessao-sub { font-size: calc(12px * var(--cel-escala)); }
 

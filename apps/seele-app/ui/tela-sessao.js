@@ -1752,7 +1752,7 @@ function desenharOperador(snapshot) {
   // e o microfone vão — a sessão com o foco —, e que aqui não se fala nem se
   // ouve. Dizer «microfone abre enquanto segura ESPAÇO · ouvindo» nesta vista
   // afirmaria sobre esta conversa o que é da outra. A tecla nunca traz a voz
-  // para cá: só o TRAZER A VOZ PARA CÁ, ou entrar numa sala daqui.
+  // para cá: só entrar numa sala daqui.
   //
   // O painel da chamada acima do nome (Interface 2.0, `painel-chamada.js`):
   // aqui, depois do microfone e do fone que ele espelha, e antes da saída da
@@ -4595,8 +4595,7 @@ function desenharAviso(snapshot) {
   // **O motivo pode chegar como objeto**, quando ele carrega números: a regra
   // dos motivos enumerados é que a frase é daqui e os valores são do fio (ADR
   // 0012), e é este `nomeDoAviso` que separa as duas coisas.
-  $("banner-texto").textContent =
-    aviso.operator_text ?? fraseDoAviso(aviso.reason) ?? "Aviso";
+  $("banner-texto").textContent = fraseDoAvisoDaTroca(aviso, snapshot);
 }
 
 /**
@@ -5898,6 +5897,45 @@ async function salvarAnexo(anexo) {
 }
 
 /**
+ * A troca de chamada entre servidores em curso: de onde a voz saiu, para o
+ * aviso de recusa que o servidor daqui mandar depois. `null` fora dela.
+ */
+let trocaDeChamada = null;
+
+/**
+ * O que impede, antes de qualquer pedido, de trazer a chamada de outro
+ * servidor para `sala` (do retrato `retrato`, o da vista), ou `null`. Só o que
+ * se sabe daqui: a sala cheia (o servidor recusa com `pessoas >= teto`,
+ * `sentar_se_couber`) e este servidor sem conexão.
+ */
+function impedimentoDaTroca(sala, retrato, daVoz) {
+  const la = { sala: daVoz.na_sala_de_voz, servidor: nomeDaSessao(daVoz) };
+  if (Boolean(retrato?.link) && retrato.link !== "Online") {
+    return FRASES_DAS_SESSOES.trocaSemConexao(retrato.server || "", la);
+  }
+  if (sala.people.length >= sala.limit) return FRASES_DAS_SESSOES.trocaSalaCheia(sala.name, la);
+  return null;
+}
+
+/**
+ * A frase do aviso do servidor, com a de onde a voz saiu quando a recusa é da
+ * entrada que a trouxe de outro servidor. A troca acaba quando a pessoa está
+ * numa sala daqui, ou noutra vista.
+ */
+function fraseDoAvisoDaTroca(aviso, snapshot) {
+  const frase = aviso.operator_text ?? fraseDoAviso(aviso.reason) ?? "Aviso";
+  const troca = trocaDeChamada;
+  if (!troca || troca.sessao !== vistaDaJanela.sessao) return frase;
+  if (snapshot.voice_rooms?.some((s) => s.occupied_by_us)) {
+    trocaDeChamada = null;
+    return frase;
+  }
+  const motivo = typeof aviso.reason === "string" ? aviso.reason : Object.keys(aviso.reason ?? {})[0];
+  if (!["VoiceRoomEntryRefused", "VoiceRoomFull"].includes(motivo)) return frase;
+  return `${frase} ${FRASES_DAS_SESSOES.saiuDaChamadaLa(troca)}`;
+}
+
+/**
  * Entrar num VoiceRoom, sair dele, ou abrir uma Linha.
  *
  * O alvo é um `<button>` com `data-voice_room` ou `data-linha`, e não mais a linha
@@ -5936,10 +5974,29 @@ async function alternarCanal(evento) {
         // mandava o pedido sem senha, e a resposta ao cancelar era a recusa do
         // servidor (achado da F8, 09/10).
         const pedeSenha = item.dataset.senha_necessaria === "sim";
-        const senha = pedeSenha
-          ? await CASCA.pedirSenhaDaSala(desenhado?.voice_rooms.find((s) => s.id === voice_room)?.name ?? "")
-          : null;
+        const destino = desenhado?.voice_rooms.find((s) => s.id === voice_room) ?? null;
+        // **A chamada noutro servidor troca de lugar com um clique** (2.0,
+        // como o Discord): entrar aqui tira a voz da sala de lá e a põe nesta,
+        // sem tela no meio — o núcleo faz a troca em ordem, no mesmo pedido
+        // (`entrar_na_sala_em`; na web, `enter_voice_room` da ponte). O que dá
+        // para saber antes de largar a de lá é conferido aqui: a sala cheia e
+        // este servidor sem conexão deixam a pessoa onde estava, e dizem por quê.
+        const daVoz = typeof chamadaEmOutraSessao === "function" ? chamadaEmOutraSessao() : null;
+        if (daVoz && destino) {
+          const impedimento = impedimentoDaTroca(destino, desenhado, daVoz);
+          if (impedimento) {
+            abrirRecusa(FRASES_DAS_SESSOES.entrarNaSala, impedimento);
+            return;
+          }
+        }
+        const senha = pedeSenha ? await CASCA.pedirSenhaDaSala(destino?.name ?? "") : null;
         if (pedeSenha && senha === null) return;
+        // A senha errada e a falta de permissão só o servidor daqui diz, e
+        // depois de a voz já ter saído de lá: o aviso dele ganha a frase de
+        // onde a pessoa saiu (`fraseDoAvisoDaTroca`).
+        trocaDeChamada = daVoz
+          ? { sessao: vistaDaJanela.sessao, sala: daVoz.na_sala_de_voz, servidor: nomeDaSessao(daVoz) }
+          : null;
         await invoke("enter_voice_room", { voiceRoom: voice_room, senha });
         entrou = true;
       }
@@ -6379,6 +6436,9 @@ function esquecerOEstadoDaSessao() {
   // marca do quadro agendado volta junto.
   falouPorUltimo.clear();
   capasAgendadas = false;
+  // A troca de chamada que trouxe a voz para este servidor: o aviso de recusa
+  // que a completa é deste servidor, e o seguinte não a herda.
+  trocaDeChamada = null;
   // A ficha de uma pessoa é deste servidor: fecha, e quem estava na lista sai.
   fecharFichaDaPessoa({ devolverOFoco: false });
   pessoasDaLista.clear();
