@@ -85,6 +85,19 @@ pub struct EntradaDaLista {
     pub registro: Option<RegistroDaChave>,
 }
 
+/// **Junta uma linha que chegou à lista que se tem.** Uma linha sem registro
+/// não apaga um registro já visto: o servidor nunca tira um registro (nem um
+/// envelope), e a linha do envelope novo pode chegar depois da do registro
+/// (vêm por caminhos diferentes). A lista inteira (`de_novo`) começa do zero
+/// e não passa por aqui.
+pub fn juntar(lista: &mut BTreeMap<(u32, PersonId), EntradaDaLista>, entrada: EntradaDaLista) {
+    let chave = (entrada.epoca, entrada.para);
+    if entrada.registro.is_none() && lista.get(&chave).is_some_and(|e| e.registro.is_some()) {
+        return;
+    }
+    lista.insert(chave, entrada);
+}
+
 /// O resumo de um envelope selado, que o registro assina.
 #[must_use]
 pub fn resumo_do_selado(selado: &[u8]) -> [u8; BYTES_DO_RESUMO] {
@@ -375,8 +388,8 @@ fn grupos_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-/// O código da lista: o SHA-256 das linhas em ordem (época, pessoa), com a
-/// assinatura de cada registro (ou nada). Quem recebeu a mesma lista vê o
+/// O código da lista: o SHA-256 das linhas em ordem (época, pessoa), com o
+/// conteúdo assinado e a assinatura de cada registro (ou nada). Quem recebeu a mesma lista vê o
 /// mesmo código.
 #[must_use]
 pub fn codigo_da_lista(grupo: &Grupo, entradas: &[EntradaDaLista]) -> String {
@@ -390,7 +403,16 @@ pub fn codigo_da_lista(grupo: &Grupo, entradas: &[EntradaDaLista]) -> String {
         resumo.update(entrada.para.0.to_be_bytes());
         match &entrada.registro {
             Some(registro) => {
+                // O conteúdo inteiro, e não só a assinatura: um servidor que
+                // muda um campo (e quebra a assinatura) muda o código também.
+                let assinado = o_que_o_registro_assina(grupo, registro);
                 resumo.update([1]);
+                resumo.update(
+                    u32::try_from(assinado.len())
+                        .unwrap_or(u32::MAX)
+                        .to_be_bytes(),
+                );
+                resumo.update(&assinado);
                 resumo.update(&registro.assinatura);
             }
             None => resumo.update([0]),
@@ -869,6 +891,12 @@ mod testes {
         let codigo = codigo_da_lista(&GRUPO, &entradas);
         entradas.reverse();
         assert_eq!(codigo_da_lista(&GRUPO, &entradas), codigo);
+        entradas[0].registro.as_mut().unwrap().nome_para.push('!');
+        assert_ne!(
+            codigo_da_lista(&GRUPO, &entradas),
+            codigo,
+            "um campo mudado"
+        );
         entradas.pop();
         assert_ne!(codigo_da_lista(&GRUPO, &entradas), codigo);
         assert_eq!(codigo.len(), 19, "quatro grupos de quatro: {codigo}");

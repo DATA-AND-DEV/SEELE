@@ -2757,7 +2757,10 @@ async fn run_session(
             crate::cego::na_entrada(server, session.person, session.convite.as_deref()).await;
         com_a_chave_do_convite = entrada.com_a_chave_do_convite;
         for quadro in &entrada.quadros {
-            escrever!(quadro).await?;
+            // A lista (o 17) não vai a um par 16, que continua entrando.
+            if entende_a_mensagem(quadro, session.protocol_version) {
+                escrever!(quadro).await?;
+            }
         }
     }
     // O Hello contém a base escolhida; o próprio cliente também precisa
@@ -5291,7 +5294,8 @@ async fn run_session(
                     m @ (ClientMessage::CegoNovaEpoca { .. }
                     | ClientMessage::CegoEntregar { .. }
                     | ClientMessage::CegoCriarConvite { .. }
-                    | ClientMessage::CegoPedirRemetente) => {
+                    | ClientMessage::CegoPedirRemetente
+                    | ClientMessage::CegoRegistrar { .. }) => {
                         let respostas =
                             crate::cego::atender(server, session.person, com_a_chave_do_convite, m)
                                 .await;
@@ -5301,6 +5305,14 @@ async fn run_session(
                             }
                         }
                     }
+
+                    // As reservas do importador (ADR 0077) não são mensagens: o
+                    // `validate` as recusa no `decode`, e elas nunca chegam
+                    // aqui. O braço existe porque o `match` é exaustivo.
+                    ClientMessage::ReservadoAoImportador74
+                    | ClientMessage::ReservadoAoImportador75
+                    | ClientMessage::ReservadoAoImportador76
+                    | ClientMessage::ReservadoAoImportador77 => {}
 
                     // The handshake is over. Repeating it is a protocol
                     // violation, not a re-authentication.

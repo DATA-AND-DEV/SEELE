@@ -38,6 +38,7 @@ use seele_proto::control::{
     AttachmentRefusal, ClientMessage, DisconnectReason, MessageRefusal, ServerMessage,
 };
 use seele_proto::ids::{ChannelId, ClientMessageId, PersonId, Ssrc, VoiceRoomId};
+use seele_proto::quem_tem_a_chave::{self, EntradaDaLista, RegistroDaChave};
 use seele_proto::stream::StreamType;
 use seele_server::persistence::Location;
 use seele_server::{frame, Daemon, ServerConfig};
@@ -146,6 +147,12 @@ struct Par {
     caixa: VecDeque<ServerMessage>,
     grupo: Option<Grupo>,
     chaves: BTreeMap<u32, ChaveDoGrupo>,
+    /// A lista de quem tem a chave, como chegou (o 17).
+    lista: BTreeMap<(u32, PersonId), EntradaDaLista>,
+    /// Quantas `CegoLista` chegaram.
+    listas: usize,
+    /// O resumo de cada envelope que chegou para mim, por época.
+    meus_resumos: BTreeMap<u32, [u8; 32]>,
 }
 
 /// Um aperto de mão inteiro. `Err(motivo)` quando o servidor recusou.
@@ -207,6 +214,9 @@ async fn tentar(
                     caixa: VecDeque::new(),
                     grupo: None,
                     chaves: BTreeMap::new(),
+                    lista: BTreeMap::new(),
+                    listas: 0,
+                    meus_resumos: BTreeMap::new(),
                 }))
             }
             ServerMessage::Disconnecting { reason } => return Ok(Err(reason)),
@@ -258,8 +268,23 @@ impl Par {
                         &envelope.selado,
                     )
                     .expect("o envelope abre com a minha chave");
+                    self.meus_resumos.insert(
+                        envelope.epoca,
+                        quem_tem_a_chave::resumo_do_selado(&envelope.selado),
+                    );
                     self.chaves.insert(chave.epoca, chave);
                 }
+            }
+            ServerMessage::CegoLista {
+                entradas, de_novo, ..
+            } => {
+                if *de_novo {
+                    self.lista.clear();
+                }
+                for entrada in entradas {
+                    quem_tem_a_chave::juntar(&mut self.lista, entrada.clone());
+                }
+                self.listas += 1;
             }
             _ => {}
         }
@@ -1300,4 +1325,322 @@ async fn cego_num_banco_com_claro_e_recusado() {
         format!("{erro:#}").contains("em claro"),
         "a recusa não disse por quê: {erro:#}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// (l) a lista de quem tem a chave (o 17)
+// ---------------------------------------------------------------------------
+
+impl Par {
+    fn identidade(&self) -> Vec<u8> {
+        assinante(self.semente).verifying_key().to_bytes().to_vec()
+    }
+
+    /// O registro assinado do envelope que este par selou para `membro`.
+    fn registro(&self, membro: &ChaveDeMembro, envelope: &EnvelopeDaChave) -> RegistroDaChave {
+        let mut registro = RegistroDaChave {
+            epoca: envelope.epoca,
+            para: membro.pessoa,
+            identidade_para: membro.identidade.clone(),
+            material_para: membro.material.clone(),
+            nome_para: format!("pessoa{:03}", membro.pessoa.0),
+            por: self.pessoa,
+            identidade_por: self.identidade(),
+            quando: 1_796_300_000,
+            resumo: quem_tem_a_chave::resumo_do_selado(&envelope.selado).to_vec(),
+            assinatura: Vec::new(),
+        };
+        registro.assinatura = assinante(self.semente)
+            .sign(&quem_tem_a_chave::o_que_o_registro_assina(
+                &self.grupo.unwrap(),
+                &registro,
+            ))
+            .to_bytes()
+            .to_vec();
+        registro
+    }
+
+    /// Manda os registros e espera a resposta do servidor.
+    async fn registrar(&mut self, registros: Vec<RegistroDaChave>) -> Vec<EntradaDaLista> {
+        self.mandar(&ClientMessage::CegoRegistrar { registros })
+            .await;
+        self.esperar(|quadro| match quadro {
+            ServerMessage::CegoLista {
+                entradas,
+                resposta: true,
+                ..
+            } => Some(entradas.clone()),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Lê até a lista ter `n` linhas com registro, ou o prazo acabar.
+    async fn ate_a_lista_ter(&mut self, n: usize) -> bool {
+        let fim = tokio::time::Instant::now() + PRAZO;
+        loop {
+            if self.lista.values().filter(|e| e.registro.is_some()).count() >= n {
+                return true;
+            }
+            let Ok(Ok(quadro)) =
+                tokio::time::timeout_at(fim, frame::read::<ServerMessage>(&mut self.recebe)).await
+            else {
+                return false;
+            };
+            self.processar(&quadro);
+            self.caixa.push_back(quadro);
+        }
+    }
+
+    fn conferir(&self, epoca_atual: u32) -> quem_tem_a_chave::ListaConferida {
+        let entradas: Vec<EntradaDaLista> = self.lista.values().cloned().collect();
+        let identidade = self.identidade();
+        quem_tem_a_chave::conferir_lista(
+            &quem_tem_a_chave::Contexto {
+                grupo: self.grupo.unwrap(),
+                epoca_atual,
+                eu: Some((self.pessoa, &identidade)),
+                meus_envelopes: &self.meus_resumos,
+                minhas_entregas: &[],
+            },
+            &entradas,
+        )
+    }
+
+    /// Cria a primeira época e registra o envelope que selou para si.
+    async fn criar_a_primeira_e_registrar(&mut self) {
+        let membros = self
+            .esperar(|quadro| match quadro {
+                ServerMessage::CegoGire { epoca: 1, membros } => Some(membros.clone()),
+                _ => None,
+            })
+            .await;
+        let chave = ChaveDoGrupo::sortear(1).unwrap();
+        let mut todos = membros;
+        if !todos.iter().any(|m| m.pessoa == self.pessoa) {
+            todos.push(self.eu());
+        }
+        let envelopes: Vec<EnvelopeDaChave> = todos.iter().map(|m| self.selar(m, &chave)).collect();
+        let registros = todos
+            .iter()
+            .zip(&envelopes)
+            .map(|(m, e)| self.registro(m, e))
+            .collect();
+        self.mandar(&ClientMessage::CegoNovaEpoca {
+            epoca: 1,
+            envelopes,
+        })
+        .await;
+        assert!(self.ter_chave(1, PRAZO).await);
+        self.registrar(registros).await;
+    }
+
+    /// Entrega o que falta a `quem`, e registra.
+    async fn entregar_e_registrar(&mut self, quem: PersonId) -> Vec<EntradaDaLista> {
+        let (membro, epocas) = self
+            .esperar(|quadro| match quadro {
+                ServerMessage::CegoFaltaChave { membro, epocas } if membro.pessoa == quem => {
+                    Some((membro.clone(), epocas.clone()))
+                }
+                _ => None,
+            })
+            .await;
+        let envelopes: Vec<EnvelopeDaChave> = epocas
+            .iter()
+            .filter_map(|epoca| self.chaves.get(epoca))
+            .map(|chave| self.selar(&membro, chave))
+            .collect();
+        let registros = envelopes
+            .iter()
+            .map(|e| self.registro(&membro, e))
+            .collect();
+        self.mandar(&ClientMessage::CegoEntregar { envelopes })
+            .await;
+        self.registrar(registros).await
+    }
+}
+
+/// **Três membros veem a mesma lista**, tudo confere; o servidor não guarda
+/// registro forjado nem de envelope trocado; e um registro mudado no banco (o
+/// servidor adulterado) não confere em quem lê.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lista_e_a_mesma_para_os_tres_e_o_registro_mudado_nao_confere() {
+    let casa = subir(true).await;
+    let mut dono = entrar(casa.endereco, DONO, None).await;
+    // A lista inteira (vazia) vem logo depois do estado, antes do giro.
+    dono.esperar(|quadro| {
+        matches!(quadro, ServerMessage::CegoLista { de_novo: true, .. }).then_some(())
+    })
+    .await;
+    dono.criar_a_primeira_e_registrar().await;
+
+    let mut kika = entrar(casa.endereco, 2, None).await;
+    let resposta = dono.entregar_e_registrar(kika.pessoa).await;
+    assert!(
+        resposta.iter().all(|e| e.registro.is_some()),
+        "o registro do dono para a Kika não foi guardado: {resposta:?}"
+    );
+    assert!(kika.ter_chave(1, PRAZO).await);
+
+    let mut miro = entrar(casa.endereco, 3, None).await;
+    let resposta = kika.entregar_e_registrar(miro.pessoa).await;
+    assert!(resposta.iter().all(|e| e.registro.is_some()));
+    assert!(miro.ter_chave(1, PRAZO).await);
+
+    // Os três chegam à mesma lista, e tudo confere para cada um.
+    for par in [&mut dono, &mut kika, &mut miro] {
+        assert!(
+            par.ate_a_lista_ter(3).await,
+            "a lista de {} não chegou: {:?}",
+            par.pessoa,
+            par.lista
+                .values()
+                .map(|e| (e.epoca, e.para.0, e.registro.as_ref().map(|r| r.por.0)))
+                .collect::<Vec<_>>()
+        );
+    }
+    let listas: Vec<_> = [&dono, &kika, &miro]
+        .iter()
+        .map(|p| p.conferir(1))
+        .collect();
+    assert_eq!(listas[0].codigo, listas[1].codigo);
+    assert_eq!(listas[1].codigo, listas[2].codigo);
+    for lista in &listas {
+        assert_eq!(lista.alarmes, 0, "{lista:#?}");
+        assert_eq!(lista.para_conferir, 0, "{lista:#?}");
+        assert_eq!(lista.pessoas.len(), 3);
+    }
+    let do_miro = listas[0]
+        .pessoas
+        .iter()
+        .find(|p| p.pessoa == miro.pessoa)
+        .unwrap();
+    assert_eq!(do_miro.adicionada_por, Some(kika.pessoa));
+    assert_eq!(casa.contar("SELECT COUNT(*) FROM cego_registros"), 3);
+
+    // O servidor não guarda um registro em nome de outra pessoa (a Kika
+    // assinando como se fosse o dono), nem um de envelope que não é o dele.
+    let membro_miro = miro.eu();
+    let envelope_falso = kika.selar(&membro_miro, kika.chaves.get(&1).unwrap());
+    let mut forjado = kika.registro(&membro_miro, &envelope_falso);
+    forjado.por = dono.pessoa;
+    let resposta = kika.registrar(vec![forjado]).await;
+    let guardado = resposta[0].registro.as_ref().unwrap();
+    assert_eq!(
+        guardado.por, kika.pessoa,
+        "o primeiro registro continua o que vale"
+    );
+    assert_eq!(casa.contar("SELECT COUNT(*) FROM cego_registros"), 3);
+
+    // O servidor adulterado: muda o nome no registro do Miro. Quem entra de
+    // novo recebe a lista inteira, e ela não confere.
+    casa.sql()
+        .execute(
+            "UPDATE cego_registros SET nome_para = 'Alguém de confiança' WHERE pessoa = ?1",
+            [miro.pessoa.0 as i64],
+        )
+        .unwrap();
+    drop(kika);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut kika = entrar(casa.endereco, 2, None).await;
+    assert!(kika.ter_chave(1, PRAZO).await);
+    assert!(kika.ate_a_lista_ter(3).await);
+    let lista = kika.conferir(1);
+    let adulterado = lista
+        .pessoas
+        .iter()
+        .find(|p| p.pessoa == miro.pessoa)
+        .unwrap();
+    assert_eq!(
+        adulterado.situacao,
+        quem_tem_a_chave::Situacao::NaoConfere(quem_tem_a_chave::NaoConfere::Assinatura)
+    );
+    assert_eq!(lista.alarmes, 1);
+    assert_ne!(
+        lista.codigo, listas[0].codigo,
+        "o código da lista mudou junto"
+    );
+}
+
+/// **Um app 2.0.0 (que fala até o 16) continua entrando e conversando** num
+/// servidor cego 17: recebe o estado e as chaves, entrega a quem chega, e
+/// nunca recebe a lista (a variante 87 que ele não conhece). E o que ele
+/// sela aparece na lista dos outros, sem registro.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_app_16_entra_conversa_e_nao_recebe_a_lista() {
+    let dezesseis = seele_proto::Faixa {
+        minima: seele_proto::FAIXA.minima,
+        maxima: 16,
+    };
+    let casa = subir(true).await;
+    let mut dono = entrar(casa.endereco, DONO, None).await;
+    dono.criar_a_primeira_e_registrar().await;
+
+    let mut velha = tokio::time::timeout(PRAZO, tentar(casa.endereco, 2, None, dezesseis))
+        .await
+        .unwrap()
+        .unwrap()
+        .expect("o app 16 entrou num servidor cego 17");
+    velha
+        .esperar(|quadro| matches!(quadro, ServerMessage::CegoEstado { .. }).then_some(()))
+        .await;
+    dono.entregar_e_registrar(velha.pessoa).await;
+    assert!(
+        velha.ter_chave(1, PRAZO).await,
+        "o app 16 não recebeu a chave"
+    );
+
+    // Ela entrega ao Miro como a 2.0.0 entrega: sem registrar.
+    let mut miro = entrar(casa.endereco, 3, None).await;
+    entregar_o_que_falta(&mut velha, miro.pessoa).await;
+    assert!(miro.ter_chave(1, PRAZO).await);
+
+    // E escreve, e o Miro lê.
+    let corpo = velha.corpo(CANAL, &Conteudo::texto("ainda na 2.0.0"));
+    velha.escrever(corpo, 9).await;
+    let de_quem = velha.pessoa;
+    let corpo = miro
+        .esperar(|quadro| match quadro {
+            ServerMessage::MessageReceived { author, body, .. } if *author == de_quem => {
+                Some(body.clone())
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(miro.abrir(CANAL, de_quem, &corpo).texto, "ainda na 2.0.0");
+
+    // Nenhuma lista chegou a ela; o que ela selou aparece para o Miro sem
+    // registro, e ela mesma com o registro do dono.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    while let Ok(Ok(quadro)) = tokio::time::timeout(
+        Duration::from_millis(200),
+        frame::read::<ServerMessage>(&mut velha.recebe),
+    )
+    .await
+    {
+        velha.processar(&quadro);
+    }
+    assert_eq!(velha.listas, 0, "a lista chegou a quem fala o 16");
+    assert!(miro.ate_a_lista_ter(2).await);
+    let fim = tokio::time::Instant::now() + PRAZO;
+    while miro.lista.len() < 3 && tokio::time::Instant::now() < fim {
+        if let Ok(Ok(quadro)) = tokio::time::timeout(
+            Duration::from_millis(200),
+            frame::read::<ServerMessage>(&mut miro.recebe),
+        )
+        .await
+        {
+            miro.processar(&quadro);
+        }
+    }
+    let lista = miro.conferir(1);
+    let do_miro = lista
+        .pessoas
+        .iter()
+        .find(|p| p.pessoa == miro.pessoa)
+        .unwrap();
+    assert_eq!(do_miro.situacao, quem_tem_a_chave::Situacao::SemRegistro);
+    let dela = lista.pessoas.iter().find(|p| p.pessoa == de_quem).unwrap();
+    assert_eq!(dela.situacao, quem_tem_a_chave::Situacao::Conferida);
+    assert_eq!(lista.alarmes, 0);
 }

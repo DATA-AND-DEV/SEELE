@@ -987,6 +987,32 @@ pub const MIGRATIONS: &[Migration] = &[
             ) STRICT;
         "#,
     },
+    // **A lista de quem tem a chave** (ADR 0076, protocolo 17): o registro
+    // assinado de quem selou cada envelope, ao lado dele. O servidor só guarda
+    // o que confere (a assinatura, quem assina é quem mandou, o resumo bate
+    // com o envelope guardado), e nunca sobrescreve: o primeiro vale, como o
+    // envelope. Os campos são os do `RegistroDaChave`, um por coluna, e é por
+    // eles que o servidor devolve a lista; ele não consegue mudar nenhum sem
+    // quebrar a assinatura.
+    Migration {
+        version: 27,
+        description: "o servidor cego: o registro assinado de quem selou cada envelope (a lista de quem tem a chave)",
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS cego_registros (
+                epoca           INTEGER NOT NULL CHECK (epoca >= 1),
+                pessoa          INTEGER NOT NULL REFERENCES people(id),
+                identidade_para BLOB    NOT NULL,
+                material_para   BLOB    NOT NULL,
+                nome_para       TEXT    NOT NULL,
+                por             INTEGER NOT NULL,
+                identidade_por  BLOB    NOT NULL,
+                quando          INTEGER NOT NULL,
+                resumo          BLOB    NOT NULL,
+                assinatura      BLOB    NOT NULL,
+                PRIMARY KEY (epoca, pessoa)
+            ) STRICT;
+        "#,
+    },
 ];
 
 #[cfg(test)]
