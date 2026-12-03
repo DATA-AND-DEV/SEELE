@@ -363,6 +363,12 @@ jobs:
       - run: node apps/seele-app/bancada/entrar-em-mais-um.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A janela «Adicionar um servidor» do + (Interface 2.0): as duas escolhas,
+      # o rascunho que fechar guarda, a prévia antes de discar, criar e a ponte
+      # de uma sessão só.
+      - run: node apps/seele-app/bancada/adicionar-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/convite-vip.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

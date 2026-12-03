@@ -100,6 +100,10 @@
 <link rel="stylesheet" href="visual-0174.css">
 <link rel="stylesheet" href="redesenho-019-mods.css">
 <link rel="stylesheet" href="perfis.css">
+<!-- A navegação da Interface 2.0: um arquivo novo, depois das folhas do desktop
+     (ver o topo dele), e antes das do celular e de `acessibilidade.css`, que
+     vencem por virem depois (o texto do sistema e o alto contraste). -->
+<link rel="stylesheet" href="navegacao-2.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -1449,8 +1453,10 @@
       imagem se reconhece de relance, três letras se leem.
     -->
     <nav class="trilha" aria-labelledby="trilha-titulo">
-      <!-- A marca do canvas 0.19 no alto da trilha: desenho, e não dado. -->
-      <svg class="trilha-logo" viewBox="0 0 96 96" width="32" height="32" aria-hidden="true"><path d="M34 34L62 62" fill="none" stroke="currentColor" stroke-width="4"/><rect x="12" y="12" width="24" height="24" fill="currentColor"/><rect x="62" y="62" width="20" height="20" fill="none" stroke="currentColor" stroke-width="4"/></svg>
+      <!-- A marca no alto da trilha: a Chama (Interface 2.0). O arquivo é o
+           símbolo oficial do pacote da marca, e não uma cópia do desenho aqui:
+           trocar a marca é trocar `marca-simbolo.svg`. Desenho, e não dado. -->
+      <img class="trilha-logo" src="marca-simbolo.svg" width="32" height="32" alt="" aria-hidden="true">
       <h2 id="trilha-titulo" class="trilha-titulo">REDES</h2>
       <!--
         **As sessões abertas, o servidor no ar e o histórico, separados** (E3 da
@@ -1491,30 +1497,23 @@
       -->
       <div id="trilha-mods" class="trilha-mods" hidden></div>
       <!--
-        O `+`, e com **um** significado — que é a correção do comp v3.
+        O `+`, e com **um** significado — que é a correção do comp v3: acrescentar.
 
         No v2 ele acumulava «entrar noutro Server» e «sair deste», e um teste
         entre duas máquinas encontrou o que isso significa na prática: a pessoa
-        não achou como sair. A resposta daquela vez foi tirar o `+` da tela e pôr
-        `DESCONECTAR` escrito no cabeçalho. O `DESCONECTAR` fica onde está; o que
-        volta aqui é só a metade que ele nunca teve: acrescentar.
+        não achou como sair. Sair continua tendo porta própria; o `+` só soma.
 
-        Acrescentar, aqui, é levar à entrada com o campo do endereço vazio e sob
-        o cursor. Ele passa pela mesma saída que o `DESCONECTAR` porque com uma
-        conexão por vez não existe outro caminho — mas não é o mesmo controle
-        dito duas vezes: um diz «encerrar», e deixa o formulário como estava para
-        quem vai voltar ao mesmo lugar; o outro diz «conectar a um servidor que
-        ainda não está nesta coluna», e limpa o campo porque um endereço velho
-        num formulário que promete um servidor novo é o começo de uma conexão
-        errada. É a mesma relação que `/` e `BUSCAR` já têm: duas portas com
-        nomes diferentes, uma coisa atrás.
-
-        Sair no meio de uma sessão é o que a caixa de confirmação diz antes, com
-        o nome do servidor dentro — ver `pedirAEntrada` em `tela-sessao.js`.
+        Desde a Interface 2.0 ele abre a janela «Adicionar um servidor»
+        (`#entrar-mais`): entrar com um convite, com a prévia antes de entrar,
+        ou criar um servidor. Por cima da sessão, sem tirá-la da tela. O que
+        custa, quando custa — com a ponte de uma sessão só, entrar noutro é sair
+        deste —, é dito no passo que o gasta, pela caixa de confirmação desta
+        janela, com o nome do servidor dentro: ver `pedirTrocaDeServidor` e
+        `pedirAEntrada` em `tela-sessao.js`.
       -->
       <button id="trilha-adicionar" class="trilha-mais" type="button"
-              aria-label="Conectar a outro servidor"
-              title="sai deste servidor e volta à entrada para você digitar outro endereço">+</button>
+              aria-label="Adicionar um servidor" aria-haspopup="dialog"
+              title="entrar com um convite ou criar um servidor">+</button>
     </nav>
 
     <!--
@@ -5497,22 +5496,72 @@
 </div>
 
 <!--
-  **O `+` da trilha: mais um servidor, por cima da sessão** (desenho de 01/12,
-  «O + abre um modal»; `camada-servidores.js`). O `+` levava à tela inicial, e
-  «clicar em mais e voltar para a tela inicial é desconfortável»: aqui se cola
-  o link e se fica onde se estava. Entrar é o mesmo caminho da tela inicial
-  (`irParaOServidor`); a recusa aparece aqui, com as mesmas frases. Os textos
-  vêm de `FRASES_DE_ENTRAR_EM_MAIS_UM`, em `frases.js`.
+  **«Adicionar um servidor»: o `+` da trilha** (Interface 2.0, protótipo
+  aprovado `AddServer.tsx`; `camada-servidores.js`). O `+` abria direto o campo
+  de colar o link; agora abre a janela com as duas escolhas — **Entrar com um
+  convite** e **Criar um servidor** — e o convite ganha a **prévia** antes de
+  entrar: o que o app já sabe ler do link ou do código sem discar nada.
+
+  É a mesma camada `#entrar-mais` de antes, em três passos (`data-passo`):
+  `escolha`, `convite` (o formulário de sempre, com os mesmos ids, que é o que
+  `lerOQueFoiColado` e os ganchos do `conectar` já conduzem) e `previa`.
+  Entrar continua sendo o caminho da tela inicial (`irParaOServidor`); a recusa
+  simples aparece aqui, com as mesmas frases. Fechar não perde o que se digitou:
+  o texto fica guardado em memória (`rascunhoDoConvite`) até seguir para uma
+  tentativa, e o campo da página sai vazio, como antes.
 -->
-<div id="entrar-mais" class="camada-nomear" role="dialog" aria-modal="true"
-     aria-labelledby="entrar-mais-titulo" aria-describedby="entrar-mais-rotulo" tabindex="-1" hidden>
-  <div class="nomear-caixa entrar-mais-caixa">
-    <div class="nomear-cabeca">
-      <h2 id="entrar-mais-titulo" class="nomear-titulo"></h2>
+<div id="entrar-mais" class="camada-nomear camada-adicionar" role="dialog" aria-modal="true"
+     aria-labelledby="entrar-mais-titulo" aria-describedby="adicionar-sub" tabindex="-1"
+     data-passo="escolha" hidden>
+  <div class="nomear-caixa entrar-mais-caixa adicionar-caixa">
+    <div class="nomear-cabeca adicionar-cabeca">
+      <button id="adicionar-voltar" class="adicionar-icone adicionar-voltar" type="button" hidden>
+        <span data-glifo="recuar"></span>
+      </button>
+      <div class="adicionar-cabeca-texto">
+        <h2 id="entrar-mais-titulo" class="nomear-titulo adicionar-titulo" tabindex="-1"></h2>
+        <p id="adicionar-sub" class="adicionar-sub"></p>
+      </div>
+      <button id="adicionar-fechar" class="adicionar-icone adicionar-fechar" type="button">
+        <span data-glifo="xis"></span>
+      </button>
     </div>
-    <form id="entrar-mais-forma" class="nomear-corpo" autocomplete="off">
+    <!-- O primeiro passo: as duas escolhas. «Criar» só hospeda no app do
+         computador; no navegador e no celular ele explica onde se cria. -->
+    <div id="adicionar-escolha" class="adicionar-corpo adicionar-escolhas">
+      <button id="adicionar-convite" class="adicionar-escolha" type="button">
+        <span class="adicionar-escolha-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c.9-3.6 3.6-6 7-6s6.1 2.4 7 6M19 8v6M16 11h6"/></svg>
+        </span>
+        <span class="adicionar-escolha-texto">
+          <strong id="adicionar-convite-nome"></strong>
+          <span id="adicionar-convite-nota"></span>
+        </span>
+        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+      </button>
+      <button id="adicionar-criar" class="adicionar-escolha" type="button">
+        <span class="adicionar-escolha-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span class="adicionar-escolha-texto">
+          <strong id="adicionar-criar-nome"></strong>
+          <span id="adicionar-criar-nota"></span>
+        </span>
+        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+      </button>
+    </div>
+    <!-- «Criar» onde não se hospeda: o porquê, e o caminho do convite. -->
+    <div id="adicionar-so-no-app" class="adicionar-corpo" hidden>
+      <p id="adicionar-so-no-app-frase" class="adicionar-texto"></p>
+      <div class="boot-saidas adicionar-acoes">
+        <button id="adicionar-so-no-app-convite" class="nomear-confirmar" type="button"></button>
+      </div>
+    </div>
+    <form id="entrar-mais-forma" class="nomear-corpo adicionar-corpo" autocomplete="off" hidden>
       <label id="entrar-mais-rotulo" class="nota" for="entrar-mais-campo"></label>
-      <input id="entrar-mais-campo" name="link" spellcheck="false" autocomplete="off">
+      <input id="entrar-mais-campo" name="link" spellcheck="false" autocomplete="off"
+             autocapitalize="off" aria-describedby="adicionar-dica">
+      <p id="adicionar-dica" class="nota adicionar-dica"></p>
       <p id="entrar-mais-erro" class="nomear-erro" role="alert" hidden></p>
       <!-- A oferta do TESTAR A CONEXÃO, quando a recusa é de rede (`oferecerOTesteDeConexao`). -->
       <div id="entrar-mais-teste" hidden></div>
@@ -5522,6 +5571,26 @@
         <button id="entrar-mais-cancelar" class="botao-fantasma" type="button"></button>
       </div>
     </form>
+    <!--
+      A prévia: o que o app sabe do convite **sem discar**. O link não traz o
+      nome do servidor (`ConviteLido`, no Rust), então o nome só aparece quando
+      já se esteve lá (a lista de conhecidos); senão, o endereço ou o código.
+      Se o servidor pede aprovação ou senha, isso só se sabe ao bater, e a
+      frase diz exatamente isso, em vez de prometer o que não se leu.
+    -->
+    <div id="adicionar-previa" class="adicionar-corpo" hidden>
+      <div class="adicionar-previa-cartao">
+        <span id="adicionar-previa-marca" class="adicionar-previa-marca" aria-hidden="true"></span>
+        <span class="adicionar-previa-texto">
+          <strong id="adicionar-previa-nome"></strong>
+          <span id="adicionar-previa-tipo"></span>
+        </span>
+      </div>
+      <ul id="adicionar-previa-fatos" class="adicionar-previa-fatos"></ul>
+      <div class="boot-saidas adicionar-acoes">
+        <button id="adicionar-previa-entrar" class="nomear-confirmar" type="button"></button>
+      </div>
+    </div>
   </div>
 </div>
 

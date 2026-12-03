@@ -1,0 +1,214 @@
+/*
+ * A navegação da Interface 2.0 (frente de navegação, protótipo aprovado).
+ *
+ * Um arquivo novo, carregado depois dos outros, em vez de mexer nos CSS que a
+ * frente visual reescreve: as regras daqui só usam as variáveis de
+ * `tokens.css` (a visual troca os valores, os nomes ficam) e seletores
+ * próprios. Quando uma regra antiga precisa sair do caminho, sai daqui, com
+ * um seletor específico e o motivo ao lado.
+ *
+ * O que mora aqui:
+ *   1. a Chama no alto da trilha;
+ *   2. a janela «Adicionar um servidor» do `+` (`#entrar-mais`);
+ *   3. o menu do nome do servidor e a engrenagem junto ao nome da pessoa;
+ *   4. o painel da chamada acima do nome da pessoa;
+ *   5. o cabeçalho do canal com o nome do servidor acima.
+ */
+
+/* ------------------------------------------------------- 1. a Chama na trilha */
+
+/* A regra de antes pintava as formas do SVG de dois nós (`path`, `rect`);
+   a Chama é uma imagem, e a cor é a do arquivo oficial. */
+nav.trilha > img.trilha-logo {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+/* --------------------------------------------- 2. «Adicionar um servidor» */
+
+.camada-adicionar .adicionar-caixa {
+  width: min(480px, calc(100vw - 2 * var(--seele-e3)));
+  max-height: min(720px, calc(100dvh - 2 * var(--seele-e3)));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--seele-negro-painel);
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-painel);
+  box-shadow: var(--seele-sombra-menu, none);
+  font-family: var(--seele-ui);
+}
+
+.camada-adicionar .adicionar-cabeca {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 20px var(--seele-e2) var(--seele-e3);
+  border-bottom: var(--seele-b) solid var(--seele-linha);
+}
+
+.adicionar-cabeca-texto { flex: 1; min-width: 0; }
+
+.camada-adicionar .adicionar-titulo {
+  margin: 0;
+  font-family: var(--seele-display);
+  font-size: var(--seele-t-titulo);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.25;
+  color: var(--seele-osso);
+  overflow-wrap: anywhere;
+}
+.camada-adicionar .adicionar-titulo:focus { outline: none; }
+
+.adicionar-sub {
+  margin: 2px 0 0;
+  font-size: var(--seele-t-dado);
+  color: var(--seele-osso-apagado);
+  overflow-wrap: anywhere;
+}
+
+.adicionar-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: -4px -4px 0 0;
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: transparent;
+  color: var(--seele-osso-apagado);
+  cursor: pointer;
+}
+.adicionar-icone:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+.adicionar-voltar { margin: -4px 0 0 -12px; }
+.adicionar-icone .glifo { width: 18px; height: 18px; }
+
+.camada-adicionar .adicionar-corpo {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px var(--seele-e3) var(--seele-e3);
+}
+
+.camada-adicionar :is(button, input):focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
+}
+
+/* As duas escolhas. */
+.adicionar-escolha {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 76px;
+  padding: 14px var(--seele-e2);
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-controle);
+  color: var(--seele-osso);
+  font: inherit;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.adicionar-escolha:hover { background: var(--seele-controle-hover); border-color: var(--seele-controle-borda); }
+
+.adicionar-escolha-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--seele-raio-icone);
+  background: var(--seele-laranja-fraco);
+  color: var(--seele-laranja-nerv);
+}
+
+.adicionar-escolha-texto { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.adicionar-escolha-texto strong { font-size: var(--seele-t-corpo); font-weight: 600; }
+.adicionar-escolha-texto span { font-size: var(--seele-t-dado); color: var(--seele-osso-apagado); }
+.adicionar-escolha-seta { flex: none; color: var(--seele-osso-apagado); }
+.adicionar-escolha-seta .glifo { width: 16px; height: 16px; }
+
+.adicionar-texto { margin: 0; font-size: var(--seele-t-corpo); line-height: 1.5; color: var(--seele-osso); }
+
+/* O passo do convite: o formulário de antes, com a letra do protótipo. */
+.camada-adicionar #entrar-mais-forma input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: var(--seele-b) solid var(--seele-campo-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-campo);
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: 16px;
+}
+.camada-adicionar #entrar-mais-rotulo { font-weight: 500; color: var(--seele-osso); }
+.adicionar-dica { margin: 0; color: var(--seele-osso-apagado); font-size: var(--seele-t-rotulo); }
+
+.adicionar-acoes { justify-content: flex-end; }
+
+/* A prévia. */
+.adicionar-previa-cartao {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: var(--seele-e2);
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-controle);
+}
+
+.adicionar-previa-marca {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--seele-raio-icone);
+  background: var(--seele-selected) center / cover no-repeat;
+  color: var(--seele-osso);
+  font-weight: 650;
+  font-size: var(--seele-t-corpo);
+}
+
+.adicionar-previa-texto { min-width: 0; display: grid; gap: 2px; }
+.adicionar-previa-texto strong { font-size: var(--seele-t-secao); font-weight: 600; overflow-wrap: anywhere; color: var(--seele-osso); }
+.adicionar-previa-texto span { font-size: var(--seele-t-dado); color: var(--seele-osso-apagado); }
+
+.adicionar-previa-fatos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--seele-e1);
+  font-size: var(--seele-t-dado);
+  line-height: 1.5;
+  color: var(--seele-osso);
+}
+.adicionar-previa-fatos li {
+  position: relative;
+  padding-left: 18px;
+}
+.adicionar-previa-fatos li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.6em;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--seele-raio-pilula);
+  background: var(--seele-laranja-nerv);
+}

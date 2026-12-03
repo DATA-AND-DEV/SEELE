@@ -6092,7 +6092,13 @@ function consequenciaDeIrParaAEntrada(daqui, noMeuServidor) {
  * produto: a que escreve a consequência com o nome dentro e põe o foco no
  * CANCELAR. Uma segunda seria uma segunda forma de esquecer de escrever a frase.
  */
-async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false) {
+/**
+ * `entrarDepois`, quando vem, é como entrar depois de sair deste: a prévia do
+ * `+` com a ponte de uma sessão só (`entrarPelaPrevia`, em
+ * `camada-servidores.js`) entra pelo caminho do link colado da tela inicial,
+ * que é o que leva o convite de uso único — e esta caixa só decide o sair.
+ */
+async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false, entrarDepois = null) {
   const daqui = nomeDesteServidor();
   const noMeuServidor = await estouNoMeuServidor();
   // **O nome, e o endereço só quando não há nome.**
@@ -6124,19 +6130,34 @@ async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false) {
     "TROCAR DE SERVIDOR",
     consequenciaDeTrocar(daqui, chamado, noMeuServidor),
     `ENTRAR EM ${chamado}`,
-    () => trocarDeServidor(alvo, apelido),
+    typeof entrarDepois === "function"
+      ? async () => {
+        await ejetar();
+        await entrarDepois();
+      }
+      : () => trocarDeServidor(alvo, apelido),
   );
 }
 
-/** O mesmo, para o `+`: a entrada, sem destino escolhido. */
-async function pedirAEntrada() {
+/**
+ * O mesmo, para o `+`: a entrada, sem destino escolhido.
+ *
+ * Desde a Interface 2.0 quem chama é o «Criar um servidor» da janela do `+`
+ * com a ponte de uma sessão só (`criarUmServidor`, em `camada-servidores.js`):
+ * criar é hospedar, e hospedar daqui é sair deste. `depois` é o que vem com a
+ * pessoa já na entrada (a tela de hospedar).
+ */
+async function pedirAEntrada(depois = null) {
   const daqui = nomeDesteServidor();
   const noMeuServidor = await estouNoMeuServidor();
   abrirConfirmacao(
     "CONECTAR A OUTRO SERVIDOR",
     consequenciaDeIrParaAEntrada(daqui, noMeuServidor),
     `SAIR DE ${daqui}`,
-    sairDoServidorParaAEntrada,
+    async () => {
+      await sairDoServidorParaAEntrada();
+      if (typeof depois === "function") depois();
+    },
   );
 }
 
@@ -6199,10 +6220,14 @@ async function trocarDeServidor(alvo, apelido, ligacao = null) {
  */
 async function sairDoServidorParaAEntrada() {
   await ejetar();
-  // **Nada a limpar.** O token do convite não sobrevive a lugar nenhum desde a
-  // 0.9.0: ele viaja como argumento de `conectar`, dentro da mesma chamada em
-  // que é lido, e não há campo nem variável que o guarde entre uma conexão e a
-  // seguinte. Havia um `limparConvite()` aqui, e ele não existia mais.
+  // **Quase nada a limpar.** O token do convite não sobrevive a lugar nenhum
+  // desde a 0.9.0: ele viaja como argumento de `conectar`, dentro da mesma
+  // chamada em que é lido, e não há campo nem variável que o guarde entre uma
+  // conexão e a seguinte. Havia um `limparConvite()` aqui, e ele não existia
+  // mais. O que sobra é o **texto** ainda não usado da janela do `+` (o
+  // rascunho que fechar a janela guarda, Interface 2.0): ele era desta visita,
+  // e sai junto com ela.
+  if (typeof esquecerORascunhoDoConvite === "function") esquecerORascunhoDoConvite();
 }
 
 /**
@@ -7182,14 +7207,13 @@ $("trilha-outros").addEventListener("click", (evento) => {
 });
 
 $("trilha-adicionar").addEventListener("click", () => {
-  // O `+` também soma (E3 da 0.17), e desde o desenho de 01/12 sem sair da
-  // tela: abre o modal de colar o link por cima da sessão
-  // (`abrirEntrarEmMaisUm`, em `camada-servidores.js`).
-  if (typeof variasSessoes === "function" && variasSessoes()) {
-    abrirEntrarEmMaisUm($("trilha-adicionar"));
-    return;
-  }
-  pedirAEntrada();
+  // O `+` abre a janela «Adicionar um servidor» (Interface 2.0) por cima da
+  // sessão, com ou sem o contrato de várias sessões: entrar com um convite ou
+  // criar um servidor (`abrirEntrarEmMaisUm`, em `camada-servidores.js`). O
+  // que custa — com uma sessão só, sair desta — é perguntado no passo que o
+  // gasta: o ENTRAR da prévia (`pedirTrocaDeServidor`) e o criar
+  // (`pedirAEntrada`), com o nome do servidor que fica para trás.
+  abrirEntrarEmMaisUm($("trilha-adicionar"));
 });
 
 // A outra saída, escrita — ver a nota no `index.html`. Ela sai deste servidor;

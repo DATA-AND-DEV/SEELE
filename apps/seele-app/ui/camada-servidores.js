@@ -325,7 +325,10 @@ async function lerOQueFoiColado(escrito) {
   // não tem o que abrir.
   const eLink = escrito.startsWith("https:") || escrito.startsWith("seele:");
   const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
-  return { entrar: { alvo, token, linkColado } };
+  // O que o texto era, para a prévia do `+` dizer (`desenharAPrevia`): quem
+  // classifica continua sendo o `ler_entrada`, e aqui só se guarda a variante.
+  const tipo = lida?.Convite ? "link" : doCodigo ? "codigo" : "endereco";
+  return { entrar: { alvo, token, linkColado, tipo } };
 }
 
 // O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
@@ -418,40 +421,140 @@ window.addEventListener(
 //   numa tela escondida atrás da sessão é o defeito que `trocarDeServidor`
 //   (`tela-sessao.js`) já conta.
 
+// **A janela «Adicionar um servidor»** (Interface 2.0, protótipo aprovado
+// `AddServer.tsx`). O modal acima virou o segundo passo de três:
+//
+// - `escolha`: «Entrar com um convite» e «Criar um servidor». Criar leva ao
+//   fluxo de hospedar que já existe (`abrirHospedagem`, em `tela-boot.js`); no
+//   navegador e no celular, que não hospedam, diz onde se cria;
+// - `convite`: o formulário de antes, com os mesmos ids e a mesma leitura
+//   (`lerOQueFoiColado`). O botão agora é VER SERVIDOR: nada é discado ao colar;
+// - `previa`: o que o app já sabe do convite sem discar — o tipo (link, código
+//   do servidor, endereço, código de uma pessoa), o nome e a imagem quando já
+//   se esteve lá (`conhecidos`), o convite de uso único — e o ENTRAR, que é o
+//   caminho de sempre (`irParaOServidor` com os ganchos deste modal).
+//
+// **Fechar não perde o que se digitou** (pedido do dono). O texto do campo
+// fica em `rascunhoDoConvite`, numa variável desta janela, e volta ao campo ao
+// reabrir; o campo da página continua saindo vazio ao fechar, que é a regra do
+// diálogo de cima para um link que pode levar o convite de uso único. O
+// rascunho acaba quando o texto segue para uma tentativa — daí em diante ele
+// vive só na tentativa, como antes — e quando a pessoa sai de todo servidor
+// (`esquecerORascunhoDoConvite`, chamada pela saída para a entrada).
+//
+// **Com a ponte de uma sessão só** (o app de antes do contrato de várias
+// sessões), entrar noutro servidor é sair deste: a janela é a mesma, e o
+// ENTRAR da prévia pergunta antes, com o nome do servidor que fica para trás
+// (`pedirTrocaDeServidor`), levando o convite junto. Criar, idem, pela
+// confirmação do `pedirAEntrada`.
+
 /** Para onde o teclado volta quando o modal fecha: o `+`. */
 let focoAntesDeEntrarEmMaisUm = null;
 /** A tentativa do modal em curso (os ganchos que o `conectar` chama), ou `null`. */
 let entradaPeloModal = null;
+/** O que foi digitado no campo do convite e ainda não seguiu para tentativa nenhuma. */
+let rascunhoDoConvite = "";
+/** O passo em que a janela fechou, para reabrir nele (a prévia volta ao convite). */
+let passoGuardado = "escolha";
+/** A leitura que a prévia mostra: o `lerOQueFoiColado` e o texto que a deu. */
+let leituraDaPrevia = null;
+/** Desde a última abertura, um texto seguiu para uma tentativa (e saiu do rascunho). */
+let conviteSeguiu = false;
+
+/**
+ * Hospedar só existe no app do computador: nem a página, nem o celular. A casca
+ * do celular se diz pelo `CELULAR` que ela põe de pé (como `onde`, em
+ * `base.js`), e não pela marca no documento, que o desktop não lê.
+ */
+function podeHospedarAqui() {
+  const naPagina = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI;
+  const noCelular = typeof CELULAR === "object" && CELULAR !== null;
+  return !naPagina && !noCelular;
+}
 
 /** Os textos do modal, de `frases.js`, postos uma vez. */
 function escreverEntrarEmMaisUm() {
   const frases = FRASES_DE_ENTRAR_EM_MAIS_UM;
-  $("entrar-mais-titulo").textContent = frases.titulo;
+  const f = FRASES_DE_ADICIONAR;
   $("entrar-mais-rotulo").textContent = frases.rotulo;
   $("entrar-mais-campo").placeholder = frases.exemplo;
-  $("entrar-mais-entrar").textContent = frases.entrar;
-  $("entrar-mais-cancelar").textContent = frases.cancelar;
+  $("entrar-mais-entrar").textContent = f.verServidor;
+  $("entrar-mais-cancelar").textContent = f.cancelar;
+  $("adicionar-dica").textContent = f.dica;
+  $("adicionar-convite-nome").textContent = f.convite;
+  $("adicionar-convite-nota").textContent = f.conviteNota;
+  $("adicionar-criar-nome").textContent = f.criar;
+  $("adicionar-criar-nota").textContent = podeHospedarAqui() ? f.criarNota : f.criarNotaSoNoApp;
+  $("adicionar-so-no-app-frase").textContent = f.soNoApp;
+  $("adicionar-so-no-app-convite").textContent = f.convite;
+  $("adicionar-fechar").setAttribute("aria-label", f.fechar);
+  porOTitulo($("adicionar-fechar"), f.fechar);
+  const mais = $("trilha-adicionar");
+  mais.setAttribute("aria-label", f.botao);
 }
 escreverEntrarEmMaisUm();
 
-/** Abre o modal, com o campo vazio e sob o cursor. */
-function abrirEntrarEmMaisUm(voltarPara = document.activeElement) {
-  focoAntesDeEntrarEmMaisUm = voltarPara;
-  $("entrar-mais-erro").hidden = true;
-  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
-  $("entrar-mais-campo").value = "";
-  mostrarQueEstaEntrando(false);
-  $("entrar-mais").hidden = false;
-  $("entrar-mais-campo").focus();
-  anunciar(FRASES_DE_ENTRAR_EM_MAIS_UM.abriu);
+/**
+ * Mostra um passo da janela: o título, o subtítulo, o voltar e o corpo dele.
+ * O foco vai ao título (o leitor de tela anuncia onde se está), menos no
+ * convite, onde vai ao campo: é para colar.
+ */
+function mostrarPasso(passo, { focar = true } = {}) {
+  const f = FRASES_DE_ADICIONAR;
+  const caixa = $("entrar-mais");
+  caixa.dataset.passo = passo;
+  porOEscondido($("adicionar-escolha"), passo !== "escolha");
+  porOEscondido($("adicionar-so-no-app"), passo !== "so-no-app");
+  porOEscondido($("entrar-mais-forma"), passo !== "convite");
+  porOEscondido($("adicionar-previa"), passo !== "previa");
+  const titulos = {
+    escolha: [f.titulo, f.sub],
+    "so-no-app": [f.criar, f.criarNotaSoNoApp],
+    convite: [f.convite, f.conviteSub],
+    previa: [$("adicionar-previa-nome").textContent || f.convite, f.previaSub],
+  };
+  const [titulo, sub] = titulos[passo];
+  $("entrar-mais-titulo").textContent = titulo;
+  $("adicionar-sub").textContent = sub;
+  const voltar = $("adicionar-voltar");
+  porOEscondido(voltar, passo === "escolha");
+  const rotuloDoVoltar = passo === "previa" ? f.voltarAoConvite : f.voltarAsEscolhas;
+  voltar.setAttribute("aria-label", rotuloDoVoltar);
+  porOTitulo(voltar, rotuloDoVoltar);
+  if (!focar) return;
+  if (passo === "convite") $("entrar-mais-campo").focus();
+  else $("entrar-mais-titulo").focus();
 }
 
 /**
- * Fecha o modal. O campo sai vazio: um link colado pode levar o convite de uso
+ * Abre a janela no passo em que ela fechou, com o rascunho de volta no campo.
+ * A primeira vez (e depois de uma tentativa) abre nas duas escolhas.
+ */
+function abrirEntrarEmMaisUm(voltarPara = document.activeElement) {
+  focoAntesDeEntrarEmMaisUm = voltarPara;
+  conviteSeguiu = false;
+  $("entrar-mais-erro").hidden = true;
+  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
+  $("entrar-mais-campo").value = rascunhoDoConvite;
+  mostrarQueEstaEntrando(false);
+  $("entrar-mais").hidden = false;
+  mostrarPasso(passoGuardado === "previa" ? "convite" : passoGuardado);
+  anunciar(FRASES_DE_ADICIONAR.abriu);
+}
+
+/**
+ * Fecha a janela. **O que estava escrito fica guardado** (`rascunhoDoConvite`),
+ * e o campo da página sai vazio: um link colado pode levar o convite de uso
  * único, e não fica escrito numa página escondida (a regra do diálogo de cima).
  */
 function fecharEntrarEmMaisUm(devolverOFoco = true) {
   if ($("entrar-mais").hidden) return;
+  rascunhoDoConvite = $("entrar-mais-campo").value;
+  // O passo em que se estava, menos depois de uma tentativa com o campo vazio:
+  // aí o que se fez foi entrar (ou desistir de entrar), e a próxima abertura
+  // começa nas escolhas.
+  const passo = $("entrar-mais").dataset.passo || "escolha";
+  passoGuardado = conviteSeguiu && rascunhoDoConvite === "" ? "escolha" : passo;
   $("entrar-mais").hidden = true;
   $("entrar-mais-campo").value = "";
   mostrarQueEstaEntrando(false);
@@ -459,9 +562,28 @@ function fecharEntrarEmMaisUm(devolverOFoco = true) {
   focoAntesDeEntrarEmMaisUm = null;
 }
 
-/** Enquanto a tentativa anda: ENTRAR apagado, e a linha diz que está entrando. */
+/**
+ * O texto seguiu para uma tentativa: o rascunho acaba, e a próxima abertura é
+ * nas duas escolhas. Daqui em diante o link vive só na tentativa.
+ */
+function consumirORascunhoDoConvite() {
+  conviteSeguiu = true;
+  rascunhoDoConvite = "";
+  passoGuardado = "escolha";
+  leituraDaPrevia = null;
+  $("entrar-mais-campo").value = "";
+}
+
+/** A saída de todo servidor esquece o rascunho: ele era desta visita. */
+function esquecerORascunhoDoConvite() {
+  if (!$("entrar-mais").hidden) fecharEntrarEmMaisUm(false);
+  consumirORascunhoDoConvite();
+}
+
+/** Enquanto a tentativa anda: o botão apagado, e a linha diz que está entrando. */
 function mostrarQueEstaEntrando(sim) {
   $("entrar-mais-entrar").disabled = sim;
+  $("adicionar-previa-entrar").disabled = sim;
   $("entrar-mais-campo").readOnly = sim;
   $("entrar-mais-estado").textContent = sim ? FRASES_DE_ENTRAR_EM_MAIS_UM.entrando : "";
 }
@@ -469,6 +591,9 @@ function mostrarQueEstaEntrando(sim) {
 /** A frase da recusa, dentro do modal, e o teclado de volta ao campo. */
 function recusarNoModal(frase, motivo = null) {
   mostrarQueEstaEntrando(false);
+  // A recusa do servidor chega com a prévia na tela: volta ao convite, que é
+  // onde se cola outro.
+  if ($("entrar-mais").dataset.passo !== "convite") mostrarPasso("convite", { focar: false });
   const erro = $("entrar-mais-erro");
   erro.hidden = false;
   erro.textContent = frase;
@@ -552,7 +677,7 @@ function ganchosDoModal() {
   return tentativa;
 }
 
-/** CANCELAR, Escape e o clique no véu. */
+/** CANCELAR, Escape, o × e o clique no véu. */
 function desistirDeEntrarEmMaisUm() {
   const emCurso = entradaPeloModal;
   if (emCurso) {
@@ -560,6 +685,61 @@ function desistirDeEntrarEmMaisUm() {
     entradaPeloModal = null;
   }
   fecharEntrarEmMaisUm();
+}
+
+/** O nome e a imagem de um servidor onde já se esteve, ou `null`. */
+async function conhecidoPeloAlvo(alvo) {
+  try {
+    const lista = await invoke("conhecidos");
+    return (Array.isArray(lista) ? lista : []).find((c) => c.alvo === alvo) ?? null;
+  } catch (falha) {
+    console.warn("conhecidos:", falha);
+    return null;
+  }
+}
+
+/**
+ * **A prévia do convite**: o que o app sabe sem discar. Nada aqui inventa o
+ * que o link não traz — o nome do servidor só aparece de quem já esteve lá, e
+ * a regra da porta (aprovação, senha) é dita como o que se descobre ao bater.
+ */
+async function desenharAPrevia(lido) {
+  const f = FRASES_DE_ADICIONAR;
+  const fatos = [];
+  let nome = "";
+  let tipo = "";
+  let icone = null;
+  let botao = f.entrar;
+  if (lido.ligar) {
+    nome = lido.ligar.nome;
+    tipo = f.tipo.pessoa;
+    botao = f.ligar;
+    fatos.push(f.pessoa(lido.ligar.nome));
+  } else if (lido.outraLinha) {
+    nome = lido.escrito;
+    tipo = f.tipo.link;
+    botao = f.continuar;
+    fatos.push(f.outraVersao);
+  } else {
+    const { alvo, token, tipo: qual } = lido.entrar;
+    const conhecido = await conhecidoPeloAlvo(alvo);
+    nome = conhecido?.nome || alvo;
+    icone = conhecido?.icone ?? null;
+    tipo = f.tipo[qual] ?? f.tipo.endereco;
+    fatos.push(conhecido ? f.jaEsteve(quandoFoi(conhecido.visto_em)) : f.primeiraVez);
+    if (token) fatos.push(f.usoUnico);
+    fatos.push(f.porta);
+    const varias = typeof variasSessoes === "function" && variasSessoes();
+    if (!$("tela-sessao").hidden) fatos.push(varias ? f.continua : f.sai(nomeDesteServidor()));
+  }
+  const marca = $("adicionar-previa-marca");
+  marca.textContent = icone ? "" : Array.from(siglaDoAlvo(nome)).slice(0, 2).join("");
+  marca.style.backgroundImage = icone ? `url(${uriDeIcone(icone)})` : "";
+  marca.dataset.comImagem = icone ? "sim" : "nao";
+  $("adicionar-previa-nome").textContent = nome;
+  $("adicionar-previa-tipo").textContent = tipo;
+  repovoar($("adicionar-previa-fatos"), fatos.map((frase) => elemento("li", "", frase)));
+  $("adicionar-previa-entrar").textContent = botao;
 }
 
 $("entrar-mais-forma").addEventListener("submit", async (evento) => {
@@ -570,17 +750,33 @@ $("entrar-mais-forma").addEventListener("submit", async (evento) => {
   $("entrar-mais-erro").hidden = true;
   oferecerOTesteDeConexao($("entrar-mais-teste"), null);
   mostrarQueEstaEntrando(true);
+  // **Ler não é discar**: `ler_entrada` e `analisar_convite` só leem o texto
+  // (o link fica guardado no Rust para o `connect` conferir a impressão
+  // digital, como sempre que um link é colado). Quem disca é o ENTRAR da
+  // prévia, logo abaixo.
   const lido = await lerOQueFoiColado(escrito);
   // Fechado enquanto lia: nada segue.
   if ($("entrar-mais").hidden) return;
+  mostrarQueEstaEntrando(false);
   if (lido.recusa) {
     // O texto recusado fica, como no diálogo de cima: nada saiu com ele, e a
     // pessoa corrige em vez de colar de novo.
     recusarNoModal(lido.recusa);
     return;
   }
-  // Daqui em diante o texto segue para uma tentativa, e sai do campo.
-  $("entrar-mais-campo").value = "";
+  leituraDaPrevia = { ...lido, escrito };
+  await desenharAPrevia(leituraDaPrevia);
+  if ($("entrar-mais").hidden) return;
+  mostrarPasso("previa");
+});
+
+/** O ENTRAR da prévia: a tentativa, pelo caminho da tela inicial. */
+async function entrarPelaPrevia() {
+  const lido = leituraDaPrevia;
+  if (!lido || entradaPeloModal) return;
+  const { escrito } = lido;
+  // Daqui em diante o texto segue para uma tentativa, e sai do rascunho.
+  consumirORascunhoDoConvite();
   if (lido.ligar) {
     // O código de uma pessoa liga, e ligar já soma uma sessão pela entrada,
     // com o CHAMANDO e a recusa dela (`irParaOServidorNativo`).
@@ -596,6 +792,20 @@ $("entrar-mais-forma").addEventListener("submit", async (evento) => {
     return;
   }
   const { alvo, token, linkColado } = lido.entrar;
+  const naSessao = !$("tela-sessao").hidden;
+  const varias = typeof variasSessoes === "function" && variasSessoes();
+  if (naSessao && !varias) {
+    // **A ponte de uma sessão só**: entrar noutro é sair deste. A caixa de
+    // sempre pergunta, com o nome do que fica para trás; confirmado, sai e
+    // entra pelo caminho do link colado da tela inicial (`irParaOServidor`,
+    // já fora da sessão), que é o que leva o convite de uso único. O token
+    // vive só nesta closure até lá: cancelar a caixa o larga.
+    fecharEntrarEmMaisUm(false);
+    pedirTrocaDeServidor(alvo, undefined, $("adicionar-previa-nome").textContent, false,
+      () => irParaOServidor(alvo, null, token, undefined, linkColado));
+    return;
+  }
+  mostrarQueEstaEntrando(true);
   const tentativa = ganchosDoModal();
   entradaPeloModal = tentativa;
   await irParaOServidor(alvo, null, token, undefined, linkColado, false, tentativa);
@@ -605,8 +815,42 @@ $("entrar-mais-forma").addEventListener("submit", async (evento) => {
     entradaPeloModal = null;
     mostrarQueEstaEntrando(false);
   }
-});
+}
 
+/**
+ * «Criar um servidor»: o fluxo de hospedar que já existe (`abrirHospedagem`).
+ * Com várias sessões, vai à entrada sem sair de nenhuma, que é onde a
+ * hospedagem se desenha; com uma só, pergunta antes de sair desta.
+ */
+function criarUmServidor() {
+  if (!podeHospedarAqui()) {
+    mostrarPasso("so-no-app");
+    return;
+  }
+  fecharEntrarEmMaisUm(false);
+  const abrir = () => abrirHospedagem().catch((falha) => console.warn("hospedar:", falha));
+  if ($("tela-sessao").hidden) {
+    abrir();
+    return;
+  }
+  if (typeof variasSessoes === "function" && variasSessoes()) {
+    irParaAEntradaSemSair();
+    abrir();
+    return;
+  }
+  pedirAEntrada(abrir);
+}
+
+$("adicionar-convite").addEventListener("click", () => mostrarPasso("convite"));
+$("adicionar-so-no-app-convite").addEventListener("click", () => mostrarPasso("convite"));
+$("adicionar-criar").addEventListener("click", criarUmServidor);
+$("adicionar-previa-entrar").addEventListener("click", () => {
+  entrarPelaPrevia().catch((falha) => console.warn("entrar pela prévia:", falha));
+});
+$("adicionar-voltar").addEventListener("click", () => {
+  mostrarPasso($("entrar-mais").dataset.passo === "previa" ? "convite" : "escolha");
+});
+$("adicionar-fechar").addEventListener("click", desistirDeEntrarEmMaisUm);
 $("entrar-mais-cancelar").addEventListener("click", desistirDeEntrarEmMaisUm);
 fecharAoClicarFora("entrar-mais", desistirDeEntrarEmMaisUm);
 

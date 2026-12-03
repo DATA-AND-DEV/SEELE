@@ -1363,6 +1363,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/aviso-de-qualidade.cjs
     uma_bancada node apps/seele-app/bancada/copiar-diagnostico.cjs
     uma_bancada node apps/seele-app/bancada/entrar-em-mais-um.cjs
+    uma_bancada node apps/seele-app/bancada/adicionar-servidor.cjs
     uma_bancada node apps/seele-app/bancada/convite-vip.cjs
     uma_bancada node apps/seele-app/bancada/relay-da-cloudflare.cjs
     uma_bancada node apps/seele-app/bancada/nuvem-na-rede.cjs
