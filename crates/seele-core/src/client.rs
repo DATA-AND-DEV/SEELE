@@ -1078,6 +1078,14 @@ impl Client {
             .is_some_and(crate::nuvem::membro::NuvemDoCliente::ligada)
     }
 
+    /// A conexão com a nuvem que leva a transmissão desta pessoa agora, e o
+    /// número dela: de onde o teto da tela lê a banda enquanto a nuvem está
+    /// ligada (N13). `None` sem nuvem ligada.
+    #[must_use]
+    pub fn banda_da_nuvem(&self) -> Option<(u64, seele_enlace::nuvem::RemetenteDaNuvem)> {
+        self.nuvem.as_ref().and_then(|nuvem| nuvem.tela().banda())
+    }
+
     /// Escreve no controle o que a nuvem pediu, com o portão da versão.
     ///
     /// # Errors

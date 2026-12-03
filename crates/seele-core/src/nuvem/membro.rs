@@ -153,6 +153,10 @@ struct Comum {
     som_da_tela: Mutex<Option<Saida>>,
     /// Os quadros da voz que a nuvem largou por não ter faixa ou cifra.
     largados: AtomicU64,
+    /// A conexão aberta com a nuvem, e o número dela (cresce a cada conexão
+    /// nova): de onde a transmissão lê a banda ([`TelaNaNuvem::banda`]).
+    conexao: Mutex<Option<(u64, RemetenteDaNuvem)>>,
+    conexoes: AtomicU64,
 }
 
 fn travar<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -229,6 +233,20 @@ impl TelaNaNuvem {
     #[must_use]
     pub fn ligada(&self) -> bool {
         self.comum.ligada.load(Ordering::Relaxed)
+    }
+
+    /// **A banda da nuvem**: o remetente da conexão aberta, para a transmissão
+    /// ler a estimativa dela (e semeá-la), e o número da conexão (uma
+    /// reconexão abre outra, que recomeça a estimativa). `None` com a nuvem
+    /// desligada para esta conexão: aí o vídeo sai por quem hospeda, e é a
+    /// estimativa daquela mídia que vale (N13: o teto lia a de quem hospeda
+    /// também com o vídeo saindo pela nuvem).
+    #[must_use]
+    pub fn banda(&self) -> Option<(u64, RemetenteDaNuvem)> {
+        if !self.ligada() {
+            return None;
+        }
+        travar(&self.comum.conexao).clone()
     }
 
     /// Cifra e manda um quadro (o vídeo) ou um pacote (o som da tela). `false`
@@ -619,6 +637,8 @@ impl Ator {
         };
         match conexao.remetente().abrir().await {
             Ok(oferta) => {
+                let numero = self.comum.conexoes.fetch_add(1, Ordering::Relaxed) + 1;
+                *travar(&self.comum.conexao) = Some((numero, conexao.remetente()));
                 self.conexao = Some(conexao);
                 self.negociando = Some(Negociando::Abrindo);
                 self.comum.ligada.store(true, Ordering::Relaxed);
@@ -737,7 +757,6 @@ impl Ator {
             return;
         }
         let chave = self.chaves.last().cloned();
-        let mut video_novo = false;
         for (mid, tipo) in faixas {
             let Some(numero) = remetentes
                 .iter()
@@ -757,18 +776,16 @@ impl Ator {
             };
             let lugar = match tipo {
                 TipoDeFaixa::Voz => &self.comum.voz,
-                TipoDeFaixa::Tela | TipoDeFaixa::Camera => {
-                    video_novo = true;
-                    &self.comum.video
-                }
+                TipoDeFaixa::Tela | TipoDeFaixa::Camera => &self.comum.video,
                 TipoDeFaixa::SomDaTela => &self.comum.som_da_tela,
             };
             *travar(lugar) = Some(saida);
         }
-        if video_novo {
-            // Quem assina começa por uma chave.
-            self.dizer(ParaOMotor::PedirChaveDaTela);
-        }
+        // Nenhuma chave pedida aqui (N13): ninguém assina a faixa nova antes
+        // de a sonda do servidor achar pacotes nela, e quem assina pede a sua
+        // ao chegar (`LeitorDaFaixa`). Uma chave pedida agora só gastava a
+        // vez de `ENTRE_CHAVES_PELA_MIDIA`, e o primeiro que assiste esperava
+        // o resto dela.
         self.seguir().await;
     }
 
@@ -1029,6 +1046,7 @@ impl Ator {
         for saida in [&self.comum.voz, &self.comum.video, &self.comum.som_da_tela] {
             *travar(saida) = None;
         }
+        *travar(&self.comum.conexao) = None;
         self.conexao = None;
         self.negociando = None;
         self.a_publicar.clear();

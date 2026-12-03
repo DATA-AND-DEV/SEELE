@@ -400,6 +400,7 @@ impl Intermediario {
             }
             let mut corpo = vec![0_u8; tamanho];
             conexao.read_exact(&mut corpo).await?;
+            let faixas = faixas_do_pedido(&corpo);
             let mut pedido = self.http.request(
                 reqwest::Method::from_bytes(metodo.as_bytes())?,
                 format!("{CLOUDFLARE}{caminho}"),
@@ -428,8 +429,10 @@ impl Intermediario {
                 Err(erro) => (502, format!("{{\"erro\":\"{erro}\"}}").into_bytes()),
             };
             let resposta = self.reescrever(&resposta).await.unwrap_or(resposta);
+            let erros = erros_da_resposta(&resposta);
             self.chamadas.lock().unwrap().push(format!(
-                "{metodo} {} → {status} em {} ms",
+                "t={} ms {metodo} {} [{faixas}] → {status}{erros} em {} ms",
+                agora_ns() / 1_000_000 - comeco.elapsed().as_millis() as u64,
                 caminho_sem_ids(&caminho),
                 comeco.elapsed().as_millis()
             ));
@@ -868,6 +871,10 @@ struct Medida {
     kbps_de_quem_transmite: f64,
     kbps_de_quem_assiste: f64,
     orcamento_kbps: Vec<f64>,
+    /// Do começo da transmissão à primeira chave em quem assiste (o tempo de
+    /// abrir), e do pedido para assistir até ela.
+    aberturas_ms: Vec<f64>,
+    abertura_desde_o_pedido_ms: Vec<f64>,
     quedas: u64,
     perdidos: u64,
     datagramas: u64,
@@ -882,6 +889,9 @@ struct Opcoes {
     segundos: u64,
     aquecimento: u64,
     semente: u64,
+    /// A espera entre quem assiste ver a transmissão começar e pedir para
+    /// assistir (1500 ms na onda 3; 0 para o tempo de abrir da N13).
+    folga_ms: u64,
 }
 
 async fn rodada(
@@ -954,6 +964,7 @@ async fn rodada(
         falar(voz_de_a, ssrc);
         let (entrada, quadros) = seele_core::de_fora::canal_de_fora(1280, 720);
         let contagem = Arc::new(Contagem::default());
+        let transmissao_comecou = Instant::now();
         ordens_a.send(Ordem::Compartilhar(quadros)).ok();
         codificar(entrada, Arc::clone(&olhos_a), Arc::clone(&contagem));
         let comeco = Instant::now();
@@ -966,8 +977,9 @@ async fn rodada(
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
-        // Pela nuvem, a publicação da tela volta depois do aviso: um pouco de folga.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // A folga da onda 3 (`--folga-ms`): pela nuvem, a publicação da tela
+        // volta depois do aviso.
+        tokio::time::sleep(Duration::from_millis(op.folga_ms)).await;
         ordens_b.send(Ordem::Assistir(tela)).ok();
         let comeco = Instant::now();
         while !olhos_b.quadros.lock().unwrap().iter().any(|q| q.3) {
@@ -976,6 +988,8 @@ async fn rodada(
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        let abertura_ms = transmissao_comecou.elapsed().as_secs_f64() * 1000.0;
+        let abertura_desde_o_pedido_ms = comeco.elapsed().as_secs_f64() * 1000.0;
         tokio::time::sleep(Duration::from_secs(op.aquecimento)).await;
         if caminho == Caminho::Nuvem
             && !(olhos_a.pela_nuvem.load(Ordering::SeqCst)
@@ -1104,6 +1118,8 @@ async fn rodada(
             kbps_de_quem_transmite: sobe as f64 * 8.0 / 1000.0 / segundos,
             kbps_de_quem_assiste: desce as f64 * 8.0 / 1000.0 / segundos,
             orcamento_kbps: orcamentos,
+            aberturas_ms: vec![abertura_ms],
+            abertura_desde_o_pedido_ms: vec![abertura_desde_o_pedido_ms],
             quedas: olhos_a.quedas_da_nuvem.load(Ordering::SeqCst)
                 + olhos_b.quedas_da_nuvem.load(Ordering::SeqCst)
                 - quedas_antes,
@@ -1152,6 +1168,10 @@ fn somar(total: &mut Medida, m: Medida) {
     total.kbps_de_quem_assiste =
         (total.kbps_de_quem_assiste * n + m.kbps_de_quem_assiste) / (n + 1.0);
     total.orcamento_kbps.extend(m.orcamento_kbps);
+    total.aberturas_ms.extend(m.aberturas_ms);
+    total
+        .abertura_desde_o_pedido_ms
+        .extend(m.abertura_desde_o_pedido_ms);
     total.quedas += m.quedas;
     total.perdidos += m.perdidos;
     total.datagramas += m.datagramas;
@@ -1160,7 +1180,7 @@ fn somar(total: &mut Medida, m: Medida) {
 
 fn linha(caminho: Caminho, modelo: Modelo, m: &Medida) -> String {
     format!(
-        "| {} | {} | {} | {}/{} | {:.1} | {:.1} | {} | {:.0} | {:.1}% | {:.1} | {:.1} | {} | {} | {} | {:.0} | {:.0} | {:.0} | {:.2}% | {} |",
+        "| {} | {} | {} | {}/{} | {:.1} | {:.1} | {} | {:.0} | {:.1}% | {:.1} | {:.1} | {} | {} | {} | {:.0} | {:.0} | {:.0} | {:.2}% | {} | {:.0} | {:.0} |",
         caminho.nome(),
         modelo.nome(),
         m.rodadas,
@@ -1181,10 +1201,12 @@ fn linha(caminho: Caminho, modelo: Modelo, m: &Medida) -> String {
         mediana(&m.orcamento_kbps),
         100.0 * m.perdidos as f64 / m.datagramas.max(1) as f64,
         m.quedas,
+        mediana(&m.aberturas_ms),
+        mediana(&m.abertura_desde_o_pedido_ms),
     )
 }
 
-const CABECA: &str = "| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | recusados | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
+const CABECA: &str = "| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | recusados | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem | abrir mediana (ms) | abrir desde o pedido (ms) |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|";
 
 async fn medir(argumentos: &[String]) -> Result<()> {
     let mut op = Opcoes {
@@ -1194,6 +1216,7 @@ async fn medir(argumentos: &[String]) -> Result<()> {
         segundos: 20,
         aquecimento: 3,
         semente: 20_261_203,
+        folga_ms: 1500,
     };
     let mut perda = 0.03;
     let mut ruim_ms = 20.0;
@@ -1220,6 +1243,7 @@ async fn medir(argumentos: &[String]) -> Result<()> {
             "--segundos" => op.segundos = valor().parse()?,
             "--aquecimento" => op.aquecimento = valor().parse()?,
             "--semente" => op.semente = valor().parse()?,
+            "--folga-ms" => op.folga_ms = valor().parse()?,
             "--json" => saida_json = Some(valor()),
             outra => bail!("opção desconhecida: {outra}"),
         }
@@ -1256,7 +1280,7 @@ async fn medir(argumentos: &[String]) -> Result<()> {
                 match medida {
                     Ok(m) => {
                         eprintln!(
-                            "rodada {} {} {}: {} travadas, {:.0} ms parados, quadro {:.1} ms, voz {:.1} ms, {:.0}/{:.0} kbps, quedas {} ({} s)",
+                            "rodada {} {} {}: {} travadas, {:.0} ms parados, quadro {:.1} ms, voz {:.1} ms, {:.0}/{:.0} kbps, teto {:.0} kbps, abriu em {:.0} ms ({:.0} desde o pedido), quedas {} ({} s)",
                             r + 1,
                             caminho.nome(),
                             modelo.nome(),
@@ -1266,6 +1290,9 @@ async fn medir(argumentos: &[String]) -> Result<()> {
                             mediana(&m.atrasos_da_voz_ms),
                             m.kbps_de_quem_transmite,
                             m.kbps_de_quem_assiste,
+                            mediana(&m.orcamento_kbps),
+                            mediana(&m.aberturas_ms),
+                            mediana(&m.abertura_desde_o_pedido_ms),
                             m.quedas,
                             comeco.elapsed().as_secs()
                         );
@@ -1276,6 +1303,7 @@ async fn medir(argumentos: &[String]) -> Result<()> {
                             "exibidos": m.exibidos, "gerados": m.gerados, "chaves": m.chaves, "pedidos": m.pedidos,
                             "kbps_transmite": m.kbps_de_quem_transmite, "kbps_assiste": m.kbps_de_quem_assiste,
                             "teto_mediano_kbps": mediana(&m.orcamento_kbps), "quedas": m.quedas,
+                            "abrir_ms": mediana(&m.aberturas_ms), "abrir_desde_o_pedido_ms": mediana(&m.abertura_desde_o_pedido_ms),
                             "perdidos": m.perdidos, "datagramas": m.datagramas,
                         }));
                         somar(&mut totais[indice].1, m);
@@ -1549,6 +1577,141 @@ async fn responder_e_contar(
     tokio::time::sleep(Duration::from_secs(2)).await;
     let quadros = ponta.quadros.load(Ordering::Relaxed) - antes;
     Ok(quadros)
+}
+
+/// As faixas de um pedido à API, `onde:nome` (o registro das chamadas).
+fn faixas_do_pedido(corpo: &[u8]) -> String {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(corpo) else {
+        return String::new();
+    };
+    json["tracks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            format!(
+                "{}:{}",
+                f["location"].as_str().unwrap_or("?"),
+                f["trackName"].as_str().unwrap_or("?")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Os erros de uma resposta da API, e se ela pede renegociação (o registro
+/// das chamadas: é onde aparecem o `empty_track_error` e a espera dele).
+fn erros_da_resposta(resposta: &[u8]) -> String {
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(resposta) else {
+        return String::new();
+    };
+    let mut erros = String::new();
+    if let Some(codigo) = json["errorCode"].as_str() {
+        erros.push_str(&format!(" erro={codigo}"));
+    }
+    for faixa in json["tracks"].as_array().into_iter().flatten() {
+        if let Some(codigo) = faixa["errorCode"].as_str() {
+            erros.push_str(&format!(" faixa:{codigo}"));
+        }
+    }
+    if json["requiresImmediateRenegotiation"].as_bool() == Some(true) {
+        erros.push_str(" renegociar");
+    }
+    erros
+}
+
+/// **O tempo de abrir** (N13): quanto a Cloudflare leva para responder uma
+/// assinatura conforme o momento em que quem publica começa a mandar. `espera`
+/// é de quando a mídia começa até a assinatura sair (negativa: a assinatura
+/// sai antes). Com `paciencia`, o pedido desiste nesse prazo e tenta de novo
+/// numa sessão nova, como uma sonda curta.
+async fn uma_abertura(api: &Api, espera_ms: i64, paciencia: Option<Duration>) -> Result<String> {
+    let p = abrir(api).await?;
+    let (nome, mid) = publicar_voz(api, &p).await?;
+    let comeco = Instant::now();
+    let voz = if espera_ms <= 0 {
+        let remetente = p.remetente();
+        let mid = mid.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis((-espera_ms) as u64)).await;
+            mandar_voz(remetente, mid).await.ok();
+        })
+    } else {
+        let voz = mandar_voz(p.remetente(), mid.clone());
+        tokio::time::sleep(Duration::from_millis(espera_ms as u64)).await;
+        voz
+    };
+    let assinou = Instant::now();
+    let mut tentativas = Vec::new();
+    let resultado = loop {
+        // Como a sonda do servidor: uma sessão sem conexão, só para assinar.
+        let (st, js, _) = api
+            .chamar(reqwest::Method::POST, "sessions/new", None)
+            .await;
+        let Some(sonda) = js["sessionId"].as_str().map(str::to_owned) else {
+            bail!("sessions/new da sonda: {st} {}", resumo(&js));
+        };
+        let caminho = format!("sessions/{sonda}/tracks/new");
+        let pedido = api.chamar(
+            reqwest::Method::POST,
+            &caminho,
+            Some(serde_json::json!({"tracks": [{"location": "remote", "sessionId": p.sessao, "trackName": nome}]})),
+        );
+        let (status, json, ms) = match paciencia {
+            Some(prazo) => match tokio::time::timeout(prazo, pedido).await {
+                Ok(r) => r,
+                Err(_) => (0, serde_json::json!({"desistiu": true}), prazo.as_millis()),
+            },
+            None => pedido.await,
+        };
+        let erro = json["tracks"][0]["errorCode"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        tentativas.push(format!(
+            "{status}{} {ms} ms",
+            if erro.is_empty() {
+                String::new()
+            } else {
+                format!(" {erro}")
+            }
+        ));
+        if status == 200 && erro.is_empty() || assinou.elapsed() > Duration::from_secs(20) {
+            break status;
+        }
+    };
+    voz.abort();
+    p.remetente().fechar();
+    Ok(format!(
+        "espera {espera_ms:>5} ms, paciência {:>5}: {} em {} ms desde a assinatura ({} ms desde a publicação); tentativas: {}",
+        paciencia.map_or("—".to_owned(), |p| format!("{} ms", p.as_millis())),
+        if resultado == 200 { "assinou" } else { "NÃO assinou" },
+        assinou.elapsed().as_millis(),
+        comeco.elapsed().as_millis(),
+        tentativas.join(", ")
+    ))
+}
+
+async fn abertura(argumentos: &[String]) -> Result<()> {
+    let api = Api::nova()?;
+    let vezes: usize = argumentos.first().map_or(Ok(3), |v| v.parse())?;
+    let casos: [(i64, Option<Duration>); 6] = [
+        (-100, None),
+        (0, None),
+        (300, None),
+        (1000, None),
+        (-100, Some(Duration::from_millis(1000))),
+        (-100, Some(Duration::from_millis(500))),
+    ];
+    for (espera, paciencia) in casos {
+        for _ in 0..vezes {
+            match uma_abertura(&api, espera, paciencia).await {
+                Ok(linha) => println!("{linha}"),
+                Err(erro) => println!("espera {espera} ms: FALHOU: {erro}"),
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn assinatura() -> Result<()> {
@@ -1940,6 +2103,7 @@ async fn main() -> Result<()> {
     match argumentos.first().map(String::as_str) {
         Some("medir") => medir(&argumentos[1..]).await,
         Some("assinatura") => assinatura().await,
+        Some("abertura") => abertura(&argumentos[1..]).await,
         Some("transmitir") => transmitir(&argumentos[1..]).await,
         _ => bail!("uso: nuvem_real medir|assinatura|transmitir …"),
     }

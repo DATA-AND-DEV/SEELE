@@ -456,6 +456,16 @@ impl TelaMedida {
 /// e B, que chega no meio, assiste por `por`, com todo PLI filtrado no SFU e
 /// `perda` no repasse.
 async fn transmitir_e_assistir(perda: f64, por: Duration) -> Result<TelaMedida> {
+    transmitir_e_assistir_depois(perda, Duration::from_secs(2), por).await
+}
+
+/// Como [`transmitir_e_assistir`], com B pedindo para assistir `espera`
+/// depois de ouvir a transmissão começar.
+async fn transmitir_e_assistir_depois(
+    perda: f64,
+    espera: Duration,
+    por: Duration,
+) -> Result<TelaMedida> {
     let sfu = SfuDeTeste::subir_com(Configuracao {
         fracao_de_pli: 0.0,
         perda_no_repasse: perda,
@@ -518,11 +528,13 @@ async fn transmitir_e_assistir(perda: f64, por: Duration) -> Result<TelaMedida> 
         }
     };
     let nenhum = AtomicUsize::new(0);
-    let _ = ate(&mut a, Duration::from_secs(2), |aviso| {
-        pedidos_de_a(aviso, &pediu_chave, &nenhum);
-        false
-    })
-    .await;
+    if !espera.is_zero() {
+        let _ = ate(&mut a, espera, |aviso| {
+            pedidos_de_a(aviso, &pediu_chave, &nenhum);
+            false
+        })
+        .await;
+    }
 
     // B assiste: pela nuvem, assistir é sempre pedido.
     let pedidos_antes = sfu.pedidos_de_quadro();
@@ -613,6 +625,34 @@ async fn transmite_e_assiste_pela_nuvem_com_o_pedido_de_chave_pelo_controle() ->
         "o SFU repassou um PLI com o filtro em zero"
     );
     assert!(!medida.em_claro, "o SFU viu a imagem em claro");
+    Ok(())
+}
+
+/// **Quem pede para assistir logo que a transmissão começa vê a primeira
+/// chave sem esperar a vez dela** (N13, o tempo de abrir). Quem transmite dá
+/// no máximo uma chave a cada `ENTRE_CHAVES_PELA_MIDIA` (2 s); a chave que a
+/// publicação pedia não servia a ninguém — pela sonda, ninguém assina uma
+/// faixa antes de ela mandar pacotes — e fazia o pedido do primeiro que
+/// assiste esperar o resto dos 2 s. Na Cloudflare real eram ~0,4 s dos 2,4 s
+/// de abrir (`docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`, N13).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quem_assiste_logo_ve_a_primeira_chave_sem_esperar_a_vez() -> Result<()> {
+    let _vaga = vaga::minha();
+    let medida = transmitir_e_assistir_depois(0.0, Duration::ZERO, Duration::from_secs(4)).await?;
+    println!(
+        "assistindo logo: a primeira chave chegou a B em {:?} depois do pedido; {} chaves pedidas a A",
+        medida.primeira_chave, medida.chaves_pedidas
+    );
+    let primeira = medida
+        .primeira_chave
+        .expect("a primeira chave não chegou a B");
+    // Com a chave da publicação, ela vinha ~2,05 s depois do pedido (a vez
+    // inteira); sem ela, ~1,0–1,2 s, quase tudo a assinatura no SFU de teste
+    // (a chave chega ~40 ms depois de B a pedir).
+    assert!(
+        primeira < Duration::from_millis(1600),
+        "a primeira chave levou {primeira:?} depois do pedido para assistir"
+    );
     Ok(())
 }
 
@@ -1079,5 +1119,118 @@ async fn os_quadros_reais_do_videotoolbox_e_do_openh264_chegam_iguais_pela_nuvem
             );
         }
     }
+    Ok(())
+}
+
+/// **O teto da tela pela nuvem segue a banda da nuvem** (N13). Com a nuvem
+/// ligada, o vídeo não passa pela mídia de quem hospeda: a estimativa dela,
+/// sem nada a medir, caía da semente até ~0,85 Mbit/s, e o teto do codificador
+/// caía junto (a medida na Cloudflare real: 2,6× menos bits que pelo caminho
+/// de hoje, também sem perda). O teto tem de vir da conexão que leva o
+/// vídeo.
+///
+/// A transmite por 12 s, com um codificador de mentira que obedece ao teto
+/// (`SinalParaFora::Banda`, a 85% como a casca), e B assiste. Pelo SFU de
+/// teste, na mesma máquina, a banda sobra: o teto não pode cair abaixo de
+/// 1,5 Mbit/s (pelo caminho de hoje, nas mesmas condições, ele fica perto de
+/// 2,2 Mbit/s).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_teto_da_tela_pela_nuvem_segue_a_banda_da_nuvem() -> Result<()> {
+    use seele_core::de_fora::SinalParaFora;
+    let _vaga = vaga::minha();
+    let sfu = SfuDeTeste::subir().await;
+    let pasta = tempfile::tempdir()?;
+    let (endereco, _daemon) = servidor(&sfu, pasta.path()).await?;
+    let mut a = pessoa(endereco, DONO).await;
+    let mut b = pessoa(endereco, 72).await;
+    ate_a_nuvem(&mut a, true).await;
+    ate_a_nuvem(&mut b, true).await;
+
+    let (entrada, quadros) = seele_core::de_fora::canal_de_fora(1280, 720);
+    a.compartilhar_tela(PedidoDeTela::DeFora(quadros), LimitesDeTela::default())
+        .await
+        .unwrap();
+    let pediu_chave = Arc::new(AtomicBool::new(true));
+    let teto = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let mandando = {
+        let (pediu_chave, teto) = (Arc::clone(&pediu_chave), Arc::clone(&teto));
+        tokio::spawn(async move {
+            let mut tique = tokio::time::interval(Duration::from_millis(33));
+            for n in 0_u32.. {
+                tique.tick().await;
+                let chave = pediu_chave.swap(false, Ordering::Relaxed);
+                let bps = match teto.load(Ordering::Relaxed) {
+                    0 => 1_000_000,
+                    bps => bps,
+                };
+                let tamanho = (u64::from(bps) * 85 / 100 / 8 / 30).max(600) as usize;
+                let mut quadro = quadro_h264(chave, n);
+                quadro.resize(if chave { tamanho * 4 } else { tamanho }, 0x5A);
+                let _ = entrada.quadro(chave, quadro);
+            }
+        })
+    };
+    let tetos: Arc<Mutex<Vec<(Instant, u32)>>> = Arc::default();
+    let ler_a = {
+        let (pediu_chave, teto, tetos) = (
+            Arc::clone(&pediu_chave),
+            Arc::clone(&teto),
+            Arc::clone(&tetos),
+        );
+        tokio::spawn(async move {
+            let _ = ate(&mut a, Duration::from_secs(14), |aviso| {
+                if let Aviso::Camera { sinal, .. } = aviso {
+                    match sinal {
+                        SinalParaFora::Chave => pediu_chave.store(true, Ordering::Relaxed),
+                        SinalParaFora::Banda { bps } => {
+                            teto.store(*bps, Ordering::Relaxed);
+                            tetos.lock().unwrap().push((Instant::now(), *bps));
+                        }
+                        SinalParaFora::Parou(_) => {}
+                    }
+                }
+                false
+            })
+            .await;
+            a
+        })
+    };
+    let mut tela = None;
+    let _ = ate(&mut b, PRAZO, |aviso| match aviso {
+        Aviso::Mensagem(m) => match m.as_ref() {
+            ServerMessage::ScreenShareStarted { screen, .. } => {
+                tela = Some(*screen);
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    })
+    .await;
+    b.assistir(tela.expect("B não ouviu a transmissão"), true)
+        .await
+        .unwrap();
+    escoar(&mut b, Duration::from_secs(12)).await;
+    let mut a = ler_a.await.unwrap();
+    mandando.abort();
+    let tetos = tetos.lock().unwrap().clone();
+    println!(
+        "os tetos da tela pela nuvem (kbps): {:?}",
+        tetos.iter().map(|(_, b)| b / 1000).collect::<Vec<_>>()
+    );
+    let ultimo = tetos.last().map(|(_, b)| *b).expect("nenhum teto chegou");
+    let menor_depois_de_3s = tetos
+        .iter()
+        .filter(|(q, _)| q.duration_since(tetos[0].0) >= Duration::from_secs(3))
+        .map(|(_, b)| *b)
+        .min()
+        .unwrap_or(ultimo);
+    assert!(
+        menor_depois_de_3s >= 1_500_000,
+        "o teto da tela pela nuvem caiu a {menor_depois_de_3s} bps (o último: {ultimo})"
+    );
+    escoar(&mut a, Duration::from_millis(10)).await;
+    a.sair().await;
+    b.sair().await;
     Ok(())
 }

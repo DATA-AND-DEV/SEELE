@@ -2904,6 +2904,8 @@ impl Enlace {
             ultima_chave_pela_midia: None,
             chave_devida: false,
             ultima_mudanca_da_midia: None,
+            fonte_da_banda: None,
+            desejada_da_midia: None,
             atendendo_pares: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             consentimento: ConsentimentoDePar::de_ninguem(),
             repasse: Arc::new(RepasseDeTela::default()),
@@ -4510,6 +4512,10 @@ struct Motor {
     /// Quando a estimativa da mídia mudou o teto pela última vez
     /// ([`SUBIDA_DO_TETO_PELA_MIDIA`]).
     ultima_mudanca_da_midia: Option<Instant>,
+    /// De que caminho a estimativa da mídia vem agora ([`FonteDaBanda`]), e
+    /// até onde ela procura (a taxa desejada que a semente deu).
+    fonte_da_banda: Option<FonteDaBanda>,
+    desejada_da_midia: Option<u64>,
     /// Se já há uma tentativa de servir um par em curso.
     ///
     /// No A1 quem empresta serve um par por vez (`crate::par::atender` só
@@ -7588,6 +7594,60 @@ const SUBIDA_DO_TETO_PELA_MIDIA: Duration = Duration::from_secs(3);
 /// mídia. Ver [`Motor::pedir_a_chave_da_tela`].
 const ENTRE_CHAVES_PELA_MIDIA: Duration = Duration::from_secs(2);
 
+/// De que caminho vem a estimativa de banda que manda no teto de uma
+/// transmissão por mídia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FonteDaBanda {
+    /// A mídia RTP com quem hospeda (ADR 0067).
+    QuemHospeda,
+    /// A conexão com a nuvem de quem hospeda (ADR 0075), pelo número dela.
+    Nuvem(u64),
+}
+
+/// Quem lê e semeia a estimativa de banda do caminho que leva o vídeo.
+enum EstimadorDaBanda {
+    QuemHospeda(crate::transporte::RemetenteDeMidia),
+    Nuvem(seele_enlace::nuvem::RemetenteDaNuvem),
+}
+
+impl EstimadorDaBanda {
+    fn estimativa_bps(&self) -> Option<u64> {
+        match self {
+            Self::QuemHospeda(r) => r.estimativa_bps(),
+            Self::Nuvem(r) => r.estimativa_bps(),
+        }
+    }
+
+    /// Recomeça a estimativa de `bps` e diz até onde ela procura.
+    fn semear(&self, bps: u64, desejada_bps: u64) {
+        match self {
+            Self::QuemHospeda(r) => {
+                r.semear_estimativa(bps);
+                r.taxa_desejada(desejada_bps);
+            }
+            Self::Nuvem(r) => {
+                r.semear_estimativa(bps);
+                r.taxa_desejada(desejada_bps);
+            }
+        }
+    }
+}
+
+/// **A estimativa que manda no teto é a do caminho que leva o vídeo** (N13).
+/// Com a nuvem ligada, a transmissão sai por ela ([`crate::tela::Transmissao`]),
+/// e a mídia de quem hospeda fica sem nada a medir: a estimativa dela caía da
+/// semente até ~0,85 Mbit/s, e o teto do codificador caía junto (medido na
+/// Cloudflare real em 02/12/2026: 2,6× menos bits que pelo caminho de hoje,
+/// também sem perda).
+fn estimador_da_banda(cliente: &Client) -> Option<(FonteDaBanda, EstimadorDaBanda)> {
+    if let Some((numero, nuvem)) = cliente.banda_da_nuvem() {
+        return Some((FonteDaBanda::Nuvem(numero), EstimadorDaBanda::Nuvem(nuvem)));
+    }
+    cliente
+        .remetente_de_midia()
+        .map(|r| (FonteDaBanda::QuemHospeda, EstimadorDaBanda::QuemHospeda(r)))
+}
+
 /// A estimativa de banda do RTP, na medida que o [`crate::tela::TetoDeVideo`]
 /// espera como «caminho».
 ///
@@ -7991,14 +8051,18 @@ impl Motor {
     /// quem ainda não mandou nada (que ficam abaixo do piso do vídeo).
     fn semear_a_midia(&mut self, limites: &crate::video::LimitesDeTela) {
         self.estimativa_da_midia = None;
-        let Some(remetente) = self.cliente.as_ref().and_then(Client::remetente_de_midia) else {
+        self.fonte_da_banda = None;
+        self.desejada_da_midia = None;
+        let Some((fonte, estimador)) = self.cliente.as_ref().and_then(estimador_da_banda) else {
             return;
         };
         let semente = limites.semente_da_sonda_bps();
-        remetente.semear_estimativa(u64::from(da_medida_do_teto(semente)));
         // Até onde a estimativa procura: o dobro de onde parte, que cobre a
         // banda escolhida com folga para o som e a retransmissão.
-        remetente.taxa_desejada(u64::from(semente).saturating_mul(2));
+        let desejada = u64::from(semente).saturating_mul(2);
+        estimador.semear(u64::from(da_medida_do_teto(semente)), desejada);
+        self.fonte_da_banda = Some(fonte);
+        self.desejada_da_midia = Some(desejada);
         self.estimativa_da_midia = Some(semente);
         self.ultima_mudanca_da_midia = Some(Instant::now());
     }
@@ -8056,10 +8120,29 @@ impl Motor {
         // 0067): a estimativa do TWCC vê a perda e o atraso de cada pacote, e
         // não lê perda sorteada como congestionamento. A sonda por `Ping`
         // fica para os servidores antigos.
-        if let (Some(antes), Some(remetente)) =
-            (self.estimativa_da_midia, cliente.remetente_de_midia())
+        if let (Some(antes), Some((fonte, estimador))) =
+            (self.estimativa_da_midia, estimador_da_banda(cliente))
         {
-            if let Some(bps) = remetente.estimativa_bps() {
+            if self.fonte_da_banda != Some(fonte) {
+                // **O vídeo trocou de caminho** (a nuvem ligou ou caiu no meio
+                // da transmissão): a estimativa do caminho novo parte do teto
+                // de agora, e não do que ela viu da última vez que levou
+                // alguma coisa.
+                tracing::debug!(
+                    ?fonte,
+                    caminho = antes,
+                    "a banda da tela passa a vir de outro caminho"
+                );
+                estimador.semear(
+                    u64::from(da_medida_do_teto(antes)),
+                    self.desejada_da_midia
+                        .unwrap_or_else(|| u64::from(antes).saturating_mul(2)),
+                );
+                self.fonte_da_banda = Some(fonte);
+                self.ultima_mudanca_da_midia = Some(Instant::now());
+                return;
+            }
+            if let Some(bps) = estimador.estimativa_bps() {
                 let agora = para_a_medida_do_teto(bps);
                 self.caminho_medido
                     .store(agora, std::sync::atomic::Ordering::Relaxed);
@@ -8144,6 +8227,8 @@ impl Motor {
     /// Mata a bomba, se houver uma.
     fn parar_a_tela(&mut self) {
         self.estimativa_da_midia = None;
+        self.fonte_da_banda = None;
+        self.desejada_da_midia = None;
         self.ultima_mudanca_da_midia = None;
         self.ultima_chave_pela_midia = None;
         self.chave_devida = false;

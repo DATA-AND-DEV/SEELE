@@ -3181,6 +3181,8 @@ fn motor_de_teste() -> Motor {
         ultima_chave_pela_midia: None,
         chave_devida: false,
         ultima_mudanca_da_midia: None,
+        fonte_da_banda: None,
+        desejada_da_midia: None,
         caminho_medido: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         protocolo: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         atendendo_pares: Arc::new(std::sync::atomic::AtomicBool::new(false)),
