@@ -136,6 +136,11 @@ pub struct Message {
     /// message that had a picture and now draws as an empty channel would leave
     /// nobody able to tell that there had ever been one.
     pub attachment: Option<seele_proto::control::AttachmentInfo>,
+    /// **Num servidor cego** (ADR 0076): o corpo cifrado como chegou e se ele
+    /// já abriu. Trancada, o `body` fica vazio («ainda sem a chave»); aberta,
+    /// o `body` é o texto e o `attachment` leva o nome, o tipo e o tamanho de
+    /// verdade. `None` numa mensagem comum. Ver [`crate::sala_cega`].
+    pub cego: Option<crate::sala_cega::MensagemCega>,
 }
 
 /// Uma mensagem que **esta** máquina compôs e o servidor ainda não confirmou.
@@ -542,6 +547,9 @@ pub struct Room {
     /// da mais antiga à mais nova. Uma fila e não um campo, pelo motivo de
     /// [`Self::transfers`]: duas recusas no ar não se apagam.
     pub recusas_de_perfil: Vec<RecusaDoPerfil>,
+    /// **O servidor cego** (ADR 0076): se ele é cego, o espelho do chaveiro e,
+    /// com a feature `cego`, o próprio chaveiro. Ver [`crate::sala_cega`].
+    pub cego: crate::sala_cega::SalaCega,
 }
 
 /// Uma transmissão de tela acontecendo numa sala de voz.
@@ -1525,9 +1533,14 @@ impl Room {
                 // **A menção** é conferida aqui, no cliente, e nada dela viaja
                 // no fio: o corpo é comparado com o apelido de quem está
                 // logado. Na própria mensagem, nunca.
-                let me_chama = !propria && self.me_menciona(body);
                 // Histórico ou conversa: ver [`Self::esperar_historico`].
                 let do_historico = self.historico_no_ar.contains(channel);
+                // **Num servidor cego** o corpo chega trancado (ADR 0076): o
+                // que se mostra é vazio até abrir, e a menção é conferida
+                // quando abrir (`Room::abrir_mensagem`).
+                let (mostrado, cego) =
+                    Self::corpo_que_chega(body, !propria && !do_historico);
+                let me_chama = !propria && self.me_menciona(&mostrado);
                 if do_historico {
                     // O que a página trouxe já estava na conversa quando a
                     // pessoa abriu o canal: não é novidade, mesmo que ela
@@ -1575,13 +1588,14 @@ impl Room {
                     // este campo é o nome de então, e é o que se mostra.
                     author_nickname: author_nickname.clone(),
                     at_seconds: *at_seconds,
-                    body: body.clone(),
+                    body: mostrado,
                     replies_to: *replies_to,
                     own: propria,
                     client_message_id: if propria { *client_message_id } else { None },
                     edited: false,
                     mentions_me: me_chama,
                     attachment: attachment.clone(),
+                    cego,
                 });
                 // History arrives oldest-first per page, but a page fetched
                 // after live messages have landed would otherwise sit at the
@@ -1589,6 +1603,8 @@ impl Room {
                 // ordering every client agrees on.
                 lista.sort_by_key(|message| message.id);
                 changed.messages = true;
+                let aberta = self.tentar_abrir(*channel, *id);
+                changed.notice |= aberta.notice;
             }
 
             // **No canal que o quadro nomeia.** Antes o id bastava, porque
@@ -1599,16 +1615,22 @@ impl Room {
                 // A edição pode pôr ou tirar a menção. Não levanta aviso: o
                 // aviso é de quando alguém chama, e uma edição é a mesma
                 // mensagem de antes.
-                let me_chama = self.me_menciona(body);
+                let (mostrado, cego) = Self::corpo_que_chega(body, false);
+                let me_chama = self.me_menciona(&mostrado);
+                let e_cego = cego.is_some();
                 if let Some(message) = self
                     .mensagens
                     .get_mut(channel)
                     .and_then(|lista| lista.iter_mut().find(|known| known.id == *id))
                 {
-                    message.body.clone_from(body);
+                    message.body = mostrado;
+                    message.cego = cego;
                     message.edited = true;
                     message.mentions_me = !message.own && me_chama;
                     changed.messages = true;
+                    if e_cego {
+                        self.tentar_abrir(*channel, *id);
+                    }
                 }
             }
 
@@ -2200,8 +2222,9 @@ impl Room {
             | ServerMessage::NuvemLigada
             | ServerMessage::NuvemDesligada { .. }
             | ServerMessage::NuvemSuaVez => {}
-            // O servidor cego (ADR 0076): o chaveiro do grupo é da casca
-            // (`seele_sessao::cego`), e não do retrato da sala.
+            // O servidor cego (ADR 0076): o estado, a recusa, o convite e o
+            // remetente vão à sala; o chaveiro, só num `Room` armado (a
+            // feature `cego`). Ver `crate::sala_cega`.
             ServerMessage::CegoEstado { .. }
             | ServerMessage::CegoChaves { .. }
             | ServerMessage::CegoGire { .. }
@@ -2209,7 +2232,12 @@ impl Room {
             | ServerMessage::CegoEnvelopeDoConvite { .. }
             | ServerMessage::CegoConviteCriado { .. }
             | ServerMessage::CegoRemetente { .. }
-            | ServerMessage::CegoRecusado { .. } => {}
+            | ServerMessage::CegoRecusado { .. } => {
+                let cego = self.dobrar_cego(message);
+                changed.server |= cego.server;
+                changed.messages |= cego.messages;
+                changed.notice |= cego.notice;
+            }
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —

@@ -70,6 +70,7 @@ pub mod recusa;
 #[cfg(feature = "reducao")]
 pub mod reducao;
 pub mod retrato;
+pub mod sala_cega;
 pub mod search;
 pub mod som;
 pub mod state;

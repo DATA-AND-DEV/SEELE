@@ -5180,6 +5180,7 @@ impl Connection {
             cargos_revision: sala.cargos_revision,
             perfis_revision: sala.perfis_revision,
             pendencia_do_perfil: sala.pendencia_do_perfil,
+            cego: sala.cego,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -5529,6 +5530,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
                 // that it could not be confused with this one.
                 expired: anexo.state == seele_core::AttachmentState::Expired,
             }),
+            cego: seele_core::sala_cega::vista_cega(message),
         })
         .collect();
 
@@ -5559,6 +5561,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
         estado: pendente.estado.into(),
         client_message_id: Some(pendente.client_message_id.get().to_string()),
         attachment: None,
+        cego: None,
     }));
     lista
 }

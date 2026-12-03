@@ -338,6 +338,12 @@ pub struct Message {
     /// **arredondada**, que não casaria com nenhuma pendente: o botão de tentar
     /// de novo não acharia a mensagem, ou acharia outra.
     pub client_message_id: Option<String>,
+    /// **Num servidor cego** (ADR 0076): `trancada` («ainda sem a chave»: o
+    /// `body` vem vazio e abre sozinho quando a chave chega) e `nao_abriu`.
+    /// Aberta, o `body` e o `attachment` já são os de verdade. Fora do JSON
+    /// numa mensagem comum.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<seele_core::sala_cega::VistaCega>,
 }
 
 /// Em que pé está o envio de uma mensagem.
@@ -895,6 +901,12 @@ pub struct Snapshot {
     /// do PERFIS não pôde ser trazida. Escolha de novo.», e o lado sai da lista
     /// quando o servidor confirma a imagem nova.
     pub pendencia_do_perfil: Vec<crate::perfis::LadoDoPerfil>,
+    /// **O servidor cego** (ADR 0076): se este app tem a chave, as épocas, o
+    /// aviso ao dono na primeira época e a última recusa cega. Fora do JSON
+    /// num servidor comum (o retrato de sempre continua o mesmo); a casca
+    /// desenha o selo «Servidor cego» quando ele vem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<seele_core::sala_cega::RetratoCego>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.
