@@ -154,6 +154,14 @@ function fronteiraDaLigacao(w) {
       return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
     },
     perfilPrazo: () => (w.volume_prazo(), saidaEmJson()),
+    // **O pedido de imagem de um MOD** (`seele_web::volume`) também mora aqui,
+    // e não na instância dos MODs: ele sai carimbado com o número que ESTA
+    // ligação negociou (um servidor 1.2 negocia o 13 e recusa um pedido 16).
+    // A resposta segue lida pelo leitor dos MODs, que aceita qualquer carimbo.
+    imagemDeModPedido(pedido) {
+      const codigo = comJson(pedido, (p, n) => w.volume_pedido(p, n));
+      return codigo === 0 ? { ok: saida() } : { falha: saidaEmJson() };
+    },
     perfilRespostaNova: () => w.volume_resposta_nova(),
     perfilRespostaChegou: (alca, pedaco) => comBytes(pedaco, (p, n) => w.volume_resposta_chegou(alca, p, n)),
     perfilAcabou(alca, viva, hash) {
@@ -1201,6 +1209,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
      * enviar ou de ler, o leitor da resposta, o prazo e o ícone nativo da
      * foto nova. Quem os usa é a ponte (`enviarAImagemDoPerfil`).
      */
+    /** O começo do fluxo de uma imagem de MOD, no número desta ligação. */
+    pedidoDeImagemDeMod: (pedido) => ligacao.imagemDeModPedido(pedido),
     perfil: Object.freeze({
       enviar: (lado, bytes) => ligacao.perfilEnviar(lado, bytes),
       ler: (pedido) => ligacao.perfilLer(pedido),

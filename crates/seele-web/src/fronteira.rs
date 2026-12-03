@@ -87,8 +87,8 @@
 //! | | 1 | `{"Recusado": {"motivo"}}` |
 //! | `escolhas_soltar_geracao(pedido)` | 0 | os números soltos |
 //! | `base64_de(bytes)` | 0 | o texto em base64 |
-//! | `volume_pedido(pedido)` | 0 | o começo do fluxo de imagem |
-//! | | 1 | `{"Recusado": {"motivo"}}` |
+//! | `volume_pedido(pedido)` | 0 | o começo do fluxo de imagem, no número que a ligação negociou (na instância da sessão) |
+//! | | 1 | `{"Recusado": {"motivo"}}`; `NotConnected` sem ligação |
 //! | `volume_prazo()` | 0 | `{"ms", "motivo"}` |
 //! | `volume_resposta_nova()` | a alça | — |
 //! | `volume_resposta_chegou(alca, pedaco)` | — | — |

@@ -2672,11 +2672,9 @@ function fronteiraDosMods(w) {
     soltarAGeracao: (geracao) =>
       lido(comBlocos([texto(JSON.stringify({ geracao }))], (p, n) => w.escolhas_soltar_geracao(p, n))).ok,
     base64De: (bytes) => (comBlocos([bytes], (p, n) => w.base64_de(p, n)), saida()),
-    // As imagens pelo volume: o pedido, a resposta aos pedaços, e o prazo.
-    pedidoDeImagem(pedido) {
-      if (comBlocos([texto(JSON.stringify(pedido))], (p, n) => w.volume_pedido(p, n)) !== 0) return { falha: JSON.parse(saida()) };
-      return { ok: memoria().slice(w.saida_ptr(), w.saida_ptr() + w.saida_len()) };
-    },
+    // As imagens pelo volume: a resposta aos pedaços, e o prazo. O pedido
+    // sai pela sessão (`sessao.pedidoDeImagemDeMod`), no número que ela
+    // negociou: esta instância não tem ligação.
     prazoDaImagem: () => (w.volume_prazo(), JSON.parse(saida())),
     respostaNova: () => w.volume_resposta_nova(),
     respostaChegou: (alca, pedaco) => comBlocos([pedaco], (p, n) => w.volume_resposta_chegou(alca, p, n)),
@@ -4048,7 +4046,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     BYTES_DOS_ESCOLHIDOS.delete(arquivo);
     const sessao = sessaoDaPonte.atual;
     if (!sessao || !bytes) throw { Recusado: { motivo: "sessao-encerrada" } };
-    const pedido = mods.pedidoDeImagem({ enviar: { id, token, bytes: bytes.length } });
+    const pedido = sessao.pedidoDeImagemDeMod({ enviar: { id, token, bytes: bytes.length } });
     if (pedido.falha) throw pedido.falha;
     const feito = await transferirAImagem(sessao, mods, pedido.ok, bytes, (alca) =>
       mods.respostaAcabou(alca, { imagem: false, viva: geracaoViva(geracao) }),
@@ -4063,7 +4061,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     const sessao = sessaoDaPonte.atual;
     if (!sessao) throw { Recusado: { motivo: "sessao-encerrada" } };
     const mods = await osModsDaPagina();
-    const pedido = mods.pedidoDeImagem({ ler: { id, channel, payload: String(payload ?? "") } });
+    const pedido = sessao.pedidoDeImagemDeMod({ ler: { id, channel, payload: String(payload ?? "") } });
     if (pedido.falha) throw pedido.falha;
     const lida = await transferirAImagem(sessao, mods, pedido.ok, null, (alca) =>
       mods.respostaAcabou(alca, { imagem: true, viva: geracaoViva(geracao), uso: String(uso ?? "") }),
