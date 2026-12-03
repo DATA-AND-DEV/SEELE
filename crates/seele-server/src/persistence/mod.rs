@@ -30,6 +30,7 @@ pub mod aparencia;
 pub mod attachments;
 pub mod cargos;
 pub mod channels;
+pub mod importacao;
 pub mod instancia;
 pub mod messages;
 pub mod mods;
@@ -848,6 +849,22 @@ mod tests {
                     "UPDATE roles SET permissions = replace(permissions, ',\"AttachFile\"', ''),
                                       denials     = replace(denials,     ',\"AttachFile\"', '');
                      DELETE FROM schema_version WHERE version >= 3;
+
+                     -- A migração da importação (ADR 0077), pela regra de
+                     -- baixo: os cinco índices parciais e as cinco colunas
+                     -- de origem saem, senão o replay para com «duplicate
+                     -- column name». Os índices antes das colunas, que o
+                     -- SQLite não larga coluna indexada.
+                     DROP INDEX roles_por_origem;
+                     DROP INDEX channels_por_origem;
+                     DROP INDEX voice_rooms_por_origem;
+                     DROP INDEX people_por_origem;
+                     DROP INDEX messages_por_origem;
+                     ALTER TABLE roles DROP COLUMN origem;
+                     ALTER TABLE channels DROP COLUMN origem;
+                     ALTER TABLE voice_rooms DROP COLUMN origem;
+                     ALTER TABLE people DROP COLUMN importada_de;
+                     ALTER TABLE messages DROP COLUMN origem;
 
                      -- A migração 23 (a opção da ponte, ADR 0074), pela regra
                      -- de baixo: ela só grava uma linha na `configuracao`, que

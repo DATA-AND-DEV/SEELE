@@ -920,6 +920,47 @@ pub const MIGRATIONS: &[Migration] = &[
                 VALUES ('entradas_pela_ponte', 'aceitas');
         "#,
     },
+    // **A importação** (ADR 0077): cargos, canais, salas, pessoas e mensagens
+    // trazidos de outro lugar guardam o identificador que tinham lá, e é ele
+    // que deixa a importação rodar de novo sem duplicar nada.
+    //
+    // VIRA 25 quando a 24 do cego juntar (a do servidor cego, ADR 0076, vem
+    // antes desta no fio 16 e no esquema).
+    Migration {
+        version: 24,
+        description: "a importação: a origem de cada coisa trazida de outro lugar, e a pessoa importada",
+        sql: r#"
+            -- `origem` é `discord:<id>` (ou o prefixo de outro lugar): NULL em
+            -- tudo o que nasceu aqui. Os índices são parciais pela mesma razão
+            -- do `messages_idempotency` da migração 1: o NULL fica de fora.
+            ALTER TABLE roles ADD COLUMN origem TEXT;
+            CREATE UNIQUE INDEX roles_por_origem ON roles (origem)
+                WHERE origem IS NOT NULL;
+
+            ALTER TABLE channels ADD COLUMN origem TEXT;
+            CREATE UNIQUE INDEX channels_por_origem ON channels (origem)
+                WHERE origem IS NOT NULL;
+
+            ALTER TABLE voice_rooms ADD COLUMN origem TEXT;
+            CREATE UNIQUE INDEX voice_rooms_por_origem ON voice_rooms (origem)
+                WHERE origem IS NOT NULL;
+
+            -- **A pessoa importada**: a linha de quem escreveu lá, para o
+            -- histórico ter autor. A `public_key` dela são 32 bytes aleatórios
+            -- cuja privada ninguém tem, e o aperto de mão recusa a chave de uma
+            -- linha com `importada_de` mesmo assim (defesa em profundidade).
+            -- Ela não é membro: fica fora de `Membros`, do roster e dos cargos.
+            ALTER TABLE people ADD COLUMN importada_de TEXT;
+            CREATE UNIQUE INDEX people_por_origem ON people (importada_de)
+                WHERE importada_de IS NOT NULL;
+
+            -- Única **por canal**: o mesmo id de lá não aparece em dois canais,
+            -- mas a chave que vale é a do lote, que é de um canal só.
+            ALTER TABLE messages ADD COLUMN origem TEXT;
+            CREATE UNIQUE INDEX messages_por_origem ON messages (channel_id, origem)
+                WHERE origem IS NOT NULL;
+        "#,
+    },
 ];
 
 #[cfg(test)]
