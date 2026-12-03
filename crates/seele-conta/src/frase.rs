@@ -63,7 +63,7 @@ impl Frase {
     pub fn da_chave(chave: &[u8; 32]) -> Self {
         Self {
             chave: *chave,
-            palavras: palavras_na_lingua(Lingua::Portugues, chave),
+            palavras: palavras_em_portugues(chave),
         }
     }
 
@@ -127,6 +127,32 @@ pub fn palavras_na_lingua(lingua: Lingua, chave: &[u8; 32]) -> [&'static str; PA
         for (lugar, palavra) in palavras.iter_mut().zip(frase.words()) {
             *lugar = palavra;
         }
+    }
+    palavras
+}
+
+/// As 24 palavras de uma chave na lista portuguesa, pela conta do BIP39 feita
+/// aqui: os 256 bits da chave e os 8 primeiros do SHA-256 dela, de 11 em 11
+/// bits, cada grupo o índice de uma palavra. É o mesmo que
+/// [`palavras_na_lingua`] em português (o teste `palavras_em_portugues_e_o_bip39`
+/// confere), sem levar ao `.wasm` da página a lista inglesa nem a máquina do
+/// `Mnemonic`, que a língua escolhida em tempo de execução arrastava.
+fn palavras_em_portugues(chave: &[u8; 32]) -> [&'static str; PALAVRAS_NA_FRASE] {
+    use sha2::{Digest, Sha256};
+    let checagem = Sha256::digest(chave);
+    let lista = lista();
+    let bit = |i: usize| -> usize {
+        let byte = chave
+            .get(i / 8)
+            .or_else(|| checagem.get(i / 8 - 32))
+            .copied()
+            .unwrap_or(0);
+        usize::from((byte >> (7 - i % 8)) & 1)
+    };
+    let mut palavras = [""; PALAVRAS_NA_FRASE];
+    for (n, lugar) in palavras.iter_mut().enumerate() {
+        let indice = (0..11).fold(0, |acc, k| (acc << 1) | bit(n * 11 + k));
+        *lugar = lista.get(indice).copied().unwrap_or("");
     }
     palavras
 }
@@ -375,6 +401,27 @@ mod testes {
             separar("1. Abacate,\n2) ÁBACO  3-zumbido"),
             ["abacate", "abaco", "zumbido"]
         );
+    }
+
+    #[test]
+    fn palavras_em_portugues_e_o_bip39() {
+        let mut chave = [0u8; 32];
+        for semente in 0u32..512 {
+            for (i, byte) in chave.iter_mut().enumerate() {
+                *byte = (semente.wrapping_mul(2_654_435_761) >> (i % 24)) as u8 ^ i as u8;
+            }
+            assert_eq!(
+                palavras_em_portugues(&chave),
+                palavras_na_lingua(Lingua::Portugues, &chave),
+                "semente {semente}"
+            );
+        }
+        for fixa in [[0u8; 32], [0xff; 32], [0x42; 32]] {
+            assert_eq!(
+                palavras_em_portugues(&fixa),
+                palavras_na_lingua(Lingua::Portugues, &fixa)
+            );
+        }
     }
 
     #[test]

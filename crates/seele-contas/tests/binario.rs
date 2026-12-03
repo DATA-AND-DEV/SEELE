@@ -161,3 +161,137 @@ fn ajuda_sai_com_sucesso() {
     assert!(saida.status.success());
     assert!(String::from_utf8_lossy(&saida.stdout).contains("--correio"));
 }
+
+/// Um pedido cru com cabeçalhos, e a cabeça da resposta em minúsculas.
+fn pedir_com_origem(
+    endereco: &str,
+    metodo: &str,
+    caminho: &str,
+    origem: &str,
+    extra: &str,
+    corpo: &str,
+) -> (u16, String) {
+    let mut conexao = TcpStream::connect(endereco).unwrap();
+    write!(
+        conexao,
+        "{metodo} {caminho} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nOrigin: {origem}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{corpo}",
+        corpo.len()
+    )
+    .unwrap();
+    let mut texto = String::new();
+    conexao.read_to_string(&mut texto).unwrap();
+    let (cabeca, _) = texto.split_once("\r\n\r\n").unwrap();
+    (
+        cabeca.split(' ').nth(1).unwrap().parse().unwrap(),
+        cabeca.to_ascii_lowercase(),
+    )
+}
+
+/// **As duas origens da implantação** (`docs/implantar-contas.md`): a página
+/// do navegador (`https://seele.sh`, que entra) e, desde 03/12/2026, a página
+/// de criar conta do site (`https://get.seele.sh/conta/`, acréscimo à decisão
+/// F), cada uma com o seu `--origem`. A de criar chama `POST /v1/desafio`,
+/// `POST /v1/contas` e `POST /v1/confirmar` de outra origem: a prévia `OPTIONS`
+/// e a resposta levam o `Access-Control-Allow-Origin` dela. Uma origem que só
+/// começa igual (`https://get.seele.sh.malvado.exemplo`) não leva.
+#[test]
+fn as_duas_origens_da_implantacao_ganham_cors_para_criar_a_conta() {
+    let pasta = tempfile::tempdir().unwrap();
+    let mut filho = Command::new(env!("CARGO_BIN_EXE_seele-contas"))
+        .args(["--banco"])
+        .arg(pasta.path().join("contas.db"))
+        .args(["--escuta", "127.0.0.1:0"])
+        .args(["--url-publica", "https://contas.exemplo"])
+        .args(["--origem", "https://seele.sh"])
+        .args(["--origem", "https://get.seele.sh"])
+        .args(["--correio", "registrar"])
+        .arg("--registro")
+        .arg(pasta.path().join("correio.log"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let saida = BufReader::new(filho.stderr.take().unwrap());
+    let _processo = Processo(filho);
+    let endereco = saida
+        .lines()
+        .map(Result::unwrap)
+        .find_map(|linha| {
+            linha
+                .split("ouvindo em ")
+                .nth(1)
+                .map(|r| r.trim().to_owned())
+        })
+        .expect("a linha «ouvindo em …»");
+
+    let previa =
+        "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n";
+    for origem in ["https://get.seele.sh", "https://seele.sh"] {
+        for caminho in [
+            "/v1/desafio",
+            "/v1/contas",
+            "/v1/confirmar",
+            "/v1/sal",
+            "/v1/entrar",
+        ] {
+            let (status, cabeca) =
+                pedir_com_origem(&endereco, "OPTIONS", caminho, origem, previa, "");
+            assert_eq!(status, 204, "{origem} {caminho}: {cabeca}");
+            assert!(
+                cabeca.contains(&format!("access-control-allow-origin: {origem}\r\n")),
+                "{origem} {caminho}: {cabeca}"
+            );
+            assert!(
+                cabeca.contains("access-control-allow-headers: authorization, content-type"),
+                "{cabeca}"
+            );
+            assert!(
+                cabeca.contains("access-control-allow-methods:") && cabeca.contains("post"),
+                "{cabeca}"
+            );
+        }
+    }
+
+    // O pedido de verdade, de get.seele.sh: o desafio e a conta criada.
+    let (status, cabeca) = pedir_com_origem(
+        &endereco,
+        "POST",
+        "/v1/desafio",
+        "https://get.seele.sh",
+        "",
+        "{}",
+    );
+    assert_eq!(status, 200);
+    assert!(
+        cabeca.contains("access-control-allow-origin: https://get.seele.sh\r\n"),
+        "{cabeca}"
+    );
+    let (_, corpo) = post(&endereco, "/v1/desafio", "{}");
+    let desafio: serde_json::Value = serde_json::from_str(&corpo).unwrap();
+    let pedido = criar(desafio["desafio"].as_str().unwrap());
+    let (status, cabeca) = pedir_com_origem(
+        &endereco,
+        "POST",
+        "/v1/contas",
+        "https://get.seele.sh",
+        "",
+        &pedido,
+    );
+    assert_eq!(status, 201, "{cabeca}");
+    assert!(
+        cabeca.contains("access-control-allow-origin: https://get.seele.sh\r\n"),
+        "{cabeca}"
+    );
+
+    // Parecida não é igual.
+    for intrusa in [
+        "https://get.seele.sh.malvado.exemplo",
+        "http://get.seele.sh",
+        "https://get.seele.sh/",
+    ] {
+        let (_, cabeca) = pedir_com_origem(&endereco, "OPTIONS", "/v1/contas", intrusa, previa, "");
+        assert!(
+            !cabeca.contains("access-control-allow-origin"),
+            "{intrusa}: {cabeca}"
+        );
+    }
+}

@@ -5149,7 +5149,7 @@ Object.freeze(RECUSAS_DA_NUVEM_NA_REDE);
 // REDE-RELAY-FIM
 
 // CONTA-WEB-INICIO — a conta na página (C4; desenho da conta, decisões E e F).
-// A aba CONTA do navegador: só entrar (criar conta é no app). A do app é a
+// A aba CONTA do navegador: entrar (criar é na página do site, get.seele.sh/conta/, ou no app). A do app é a
 // `FRASES_DA_CONTA`, do C3; as duas não dividem chave.
 const FRASES_DA_CONTA_WEB = Object.freeze({
   secao: "Conta",
@@ -5162,7 +5162,11 @@ const FRASES_DA_CONTA_WEB = Object.freeze({
   lembrarNota: "Sem marcar, a conta fecha quando você fecha esta aba.",
   entrar: "Entrar",
   entrando: "Abrindo a sua conta… (abrir com a senha leva alguns segundos de propósito: isso atrasa quem tenta adivinhá-la)",
-  criarNoApp: "Ainda não tem conta? Ela se cria no app do SEELE, em Configurações › Conta. Aqui no navegador só se entra.",
+  // Desde 03/12/2026 a conta também se cria na página do site (acréscimo à
+  // decisão F): o link vai para ela; o app continua criando a dele.
+  criarNota: "Ainda não tem conta? Ela se cria em get.seele.sh, com as suas 24 palavras, ou no app do SEELE, em Configurações › Conta. Depois é só entrar aqui com o e-mail e a senha.",
+  criar: "Criar conta",
+  enderecoDeCriar: "https://get.seele.sh/conta/",
   semServico: "A conta ainda não está disponível nesta página.",
   dentroTitulo: "Sua conta",
   dentro: (email) => `Você entrou como ${email}.`,

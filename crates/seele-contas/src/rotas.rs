@@ -441,7 +441,7 @@ fn confirmar_formulario(servico: &Servico, pedido: &Pedido) -> Saida {
             400,
             pagina(
                 "Este link não vale mais",
-                "<p>O link já foi usado ou passou de 48 horas. Crie a conta de novo no app.</p>",
+                "<p>O link já foi usado ou passou de 48 horas. Crie a conta de novo, no app ou em get.seele.sh/conta.</p>",
             ),
         ))
     }

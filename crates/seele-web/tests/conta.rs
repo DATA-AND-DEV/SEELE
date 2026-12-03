@@ -13,7 +13,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use seele_conta::api::{
-    ChavePublica, Cofre, ItemDaLista, RespostaGravarListas, RespostaListas, VersaoDoItem,
+    ChavePublica, Cofre, ItemDaLista, PedidoCriarConta, RespostaGravarListas, RespostaListas,
+    VersaoDoItem,
 };
 use seele_conta::listas::{self, Amigo, ChaveDasListas, Conteudo, Lista, Registro, Servidor};
 use seele_conta::senha::{self, Parametros};
@@ -105,7 +106,7 @@ fn derivar_recusa_senha_vazia_e_sal_torto() {
 #[test]
 fn uma_acao_que_nao_existe_e_um_erro_e_nao_um_panico() {
     assert_eq!(
-        chamar(json!({ "acao": "criar" }))["erro"],
+        chamar(json!({ "acao": "inventar" }))["erro"],
         "acao-desconhecida"
     );
     assert_eq!(operar("não é json")["erro"], "formato");
@@ -412,4 +413,242 @@ fn a_bancada_cria_a_conta_que_a_pagina_abre() {
         "chave_publica": pedido.chave_publica.to_string(),
     }));
     assert_eq!(aberto["identidade"], json!(b64(&identidade)), "{aberto}");
+}
+
+// ------------------------------------------------- criar pelo navegador
+//
+// Desde 03/12/2026 (acréscimo à decisão F) a conta também se cria fora do
+// app, pela página de criar do get.seele.sh, com este mesmo `.wasm`: uma
+// identidade nova (`gerar`), as 24 palavras conferidas (`conferir`) e o
+// `POST /v1/contas` (`criar`). O que sai daqui tem de ser o que o app manda
+// para a mesma identidade, senha, sal, nonce e desafio, byte a byte.
+
+/// O acaso de uma vez, devolvido na ordem: o mesmo que a página manda.
+struct Replay(Vec<u8>, usize);
+
+impl Aleatorio for Replay {
+    fn preencher(&mut self, destino: &mut [u8]) {
+        for byte in destino {
+            *byte = self.0[self.1];
+            self.1 += 1;
+        }
+    }
+}
+
+/// O vetor de criar: a identidade, a senha, o desafio e o acaso (16 bytes de
+/// sal e 12 de nonce) fixos. O mesmo vetor está em
+/// `crates/seele-conta/tests/api.rs` (o lado do app) e dentro do `.wasm` em
+/// `xtask/web/conta.mjs`.
+const VETOR_CRIAR_IDENTIDADE: [u8; 32] = [0x42; 32];
+const VETOR_CRIAR_SENHA: &str = "Açaí na praça";
+const VETOR_CRIAR_EMAIL: &str = "ana@exemplo.com";
+const VETOR_CRIAR_DESAFIO: [u8; 32] = [0x07; 32];
+
+fn vetor_criar_acaso() -> Vec<u8> {
+    (0u8..28)
+        .map(|i| i.wrapping_mul(37).wrapping_add(11))
+        .collect()
+}
+
+/// O pedido como o app o monta (`seele_core::conta::Conta::criar`): o sal
+/// sai do acaso, a senha deriva, o cofre sela com o nonce que segue, e a
+/// identidade assina.
+fn como_o_app(
+    identidade: &[u8; 32],
+    email: &str,
+    senha_: &str,
+    desafio: [u8; 32],
+    acaso: Vec<u8>,
+) -> PedidoCriarConta {
+    let mut acaso = Replay(acaso, 0);
+    let sal = senha::novo_sal(&mut acaso);
+    let chaves = senha::derivar(senha_, &sal).unwrap();
+    let selado = cofre::selar(&chaves.cofre, identidade, &mut acaso);
+    PedidoCriarConta::assinar(
+        identidade,
+        email.to_owned(),
+        sal.into(),
+        chaves.auth.into(),
+        selado.try_into().unwrap(),
+        desafio.into(),
+    )
+}
+
+/// Os campos do pedido do vetor, como o serviço os recebe. Calculados uma vez
+/// pelo lado do app e fixados: se o app ou a página mudar um byte, a conta
+/// criada num deixa de abrir no outro.
+const VETOR_CRIAR_PEDIDO: [(&str, &str); 6] = [
+    (
+        "chave_publica",
+        "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+    ),
+    ("sal", "CzBVep_E6Q4zWH2ix-wRNg"),
+    (
+        "hash_auth_cliente",
+        "0RGRa6ano4BwehhALDhPJs6YMGdyNQigyzAcorGRWe4",
+    ),
+    (
+        "cofre",
+        "AVuApcrvFDleg6jN8hLFvlulNE8uUBzkcU5J650qaTaw6Ag831LC6m7JZR1GHZIQPwDufU6BsM5ujAZdzg",
+    ),
+    ("desafio", "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"),
+    (
+        "assinatura",
+        "gdHbpUE_xiPooWxMkQHHy8QXQ6Fs0qwG1SuVhDdMxtS1p2q52_Mrv_fWF70CayhWoubCeWtYdG6QdcApfq-_Cw",
+    ),
+];
+
+#[test]
+fn criar_da_o_pedido_do_app_byte_a_byte() {
+    let saida = chamar(json!({
+        "acao": "criar",
+        "identidade": b64(&VETOR_CRIAR_IDENTIDADE),
+        "email": VETOR_CRIAR_EMAIL,
+        "senha": VETOR_CRIAR_SENHA,
+        "desafio": b64(&VETOR_CRIAR_DESAFIO),
+        "acaso": b64(&vetor_criar_acaso()),
+    }));
+    assert!(saida.get("erro").is_none(), "{saida}");
+    let do_app = como_o_app(
+        &VETOR_CRIAR_IDENTIDADE,
+        VETOR_CRIAR_EMAIL,
+        VETOR_CRIAR_SENHA,
+        VETOR_CRIAR_DESAFIO,
+        vetor_criar_acaso(),
+    );
+    assert_eq!(saida["pedido"], serde_json::to_value(&do_app).unwrap());
+    for (campo, valor) in VETOR_CRIAR_PEDIDO {
+        assert_eq!(
+            saida["pedido"][campo],
+            json!(valor),
+            "o vetor fixo mudou em {campo}"
+        );
+    }
+    assert_eq!(saida["pedido"]["email"], json!(VETOR_CRIAR_EMAIL));
+    assert!(do_app.verificar());
+    // A chave para o WebCrypto: o PKCS#8 da identidade, e a pública da conta.
+    assert_eq!(
+        saida["publica"],
+        json!(seele_conta::chave_publica(&VETOR_CRIAR_IDENTIDADE)
+            .bytes()
+            .to_vec())
+    );
+    let pkcs8: String = serde_json::from_value(saida["pkcs8"].clone()).unwrap();
+    assert!(pkcs8.starts_with("MC4CAQAwBQYDK2VwBCIEI"), "{pkcs8}");
+}
+
+#[test]
+fn a_conta_criada_aqui_abre_pela_senha_e_e_a_mesma_pessoa() {
+    let identidade = [0x5au8; 32];
+    let criou = chamar(json!({
+        "acao": "criar",
+        "identidade": b64(&identidade),
+        "email": "  bia@exemplo.com ",
+        "senha": "senha da bia",
+        "desafio": b64(&[1u8; 32]),
+        "acaso": acaso(28),
+    }));
+    let pedido: PedidoCriarConta = serde_json::from_value(criou["pedido"].clone()).unwrap();
+    // O e-mail vai aparado, como o app manda.
+    assert_eq!(pedido.email, "bia@exemplo.com");
+    assert!(pedido.verificar());
+    let derivou = chamar(
+        json!({ "acao": "derivar", "senha": "senha da bia", "sal": pedido.sal.to_string() }),
+    );
+    assert_eq!(derivou["auth"], json!(pedido.hash_auth_cliente.to_string()));
+    let aberto = chamar(json!({
+        "acao": "abrir",
+        "cofre": pedido.cofre.to_string(),
+        "chave_publica": pedido.chave_publica.to_string(),
+    }));
+    assert_eq!(aberto["identidade"], json!(b64(&identidade)), "{aberto}");
+    assert_eq!(aberto["pkcs8"], criou["pkcs8"]);
+}
+
+#[test]
+fn criar_recusa_acaso_curto_senha_vazia_e_desafio_torto() {
+    let base = json!({
+        "acao": "criar",
+        "identidade": b64(&[3u8; 32]),
+        "email": "a@b.c",
+        "senha": "x",
+        "desafio": b64(&[1u8; 32]),
+        "acaso": acaso(27),
+    });
+    let curto = chamar(base.clone());
+    assert_eq!(curto["erro"], "acaso-curto");
+    assert_eq!(curto["precisa"], 28);
+    let mut vazia = base.clone();
+    vazia["acaso"] = json!(acaso(28));
+    vazia["senha"] = json!("");
+    assert_eq!(chamar(vazia)["erro"], "senha-vazia");
+    let mut torto = base;
+    torto["acaso"] = json!(acaso(28));
+    torto["desafio"] = json!(b64(&[1u8; 31]));
+    assert_eq!(chamar(torto)["erro"], "formato");
+}
+
+#[test]
+fn gerar_da_uma_identidade_as_24_palavras_dela_e_tres_posicoes() {
+    let mut bytes = vec![0u8; 96];
+    Contador(7).preencher(&mut bytes);
+    let saida = chamar(json!({ "acao": "gerar", "acaso": b64(&bytes) }));
+    assert!(saida.get("erro").is_none(), "{saida}");
+    let identidade: [u8; 32] = bytes[..32].try_into().unwrap();
+    assert_eq!(saida["identidade"], json!(b64(&identidade)));
+    let frase = seele_conta::frase::Frase::da_chave(&identidade);
+    assert_eq!(saida["blocos"], json!(frase.blocos()));
+    let palavras: Vec<String> = saida["blocos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|bloco| {
+            bloco
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|par| par[1].as_str().unwrap().to_owned())
+        })
+        .collect();
+    assert_eq!(palavras.len(), 24);
+    // As palavras voltam à mesma chave: são a identidade escrita de outro jeito.
+    assert_eq!(
+        seele_conta::frase::ler(&palavras.join(" ")).unwrap(),
+        identidade
+    );
+    let posicoes: Vec<usize> = serde_json::from_value(saida["posicoes"].clone()).unwrap();
+    assert_eq!(posicoes.len(), 3);
+    assert!(
+        posicoes.windows(2).all(|p| p[0] < p[1]) && posicoes.iter().all(|p| (1..=24).contains(p))
+    );
+    // O app pede quatro: `quantas` muda o número.
+    let quatro = chamar(json!({ "acao": "gerar", "acaso": b64(&bytes), "quantas": 4 }));
+    assert_eq!(quatro["posicoes"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        chamar(json!({ "acao": "gerar", "acaso": b64(&bytes), "quantas": 0 }))["erro"],
+        "formato"
+    );
+    let curto = chamar(json!({ "acao": "gerar", "acaso": b64(&bytes[..31]) }));
+    assert_eq!(curto["erro"], "acaso-curto");
+}
+
+#[test]
+fn conferir_aceita_as_palavras_certas_sem_acento_e_recusa_as_outras() {
+    let identidade = [0x21u8; 32];
+    let palavras = seele_conta::frase::Frase::da_chave(&identidade).palavras();
+    let certas = json!([
+        [2, palavras[1].to_uppercase()],
+        [9, palavras[8]],
+        [24, palavras[23]]
+    ]);
+    let confere =
+        chamar(json!({ "acao": "conferir", "identidade": b64(&identidade), "respostas": certas }));
+    assert_eq!(confere, json!({ "confere": true }));
+    let errada = json!([[2, palavras[1]], [9, palavras[9]]]);
+    let nao =
+        chamar(json!({ "acao": "conferir", "identidade": b64(&identidade), "respostas": errada }));
+    assert_eq!(nao, json!({ "confere": false }));
+    let nada =
+        chamar(json!({ "acao": "conferir", "identidade": b64(&identidade), "respostas": [] }));
+    assert_eq!(nada, json!({ "confere": false }));
 }
