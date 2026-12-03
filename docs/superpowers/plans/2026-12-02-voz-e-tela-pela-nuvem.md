@@ -240,3 +240,11 @@ Protocolo 15 ainda não publicado: as mensagens novas entram nele (vocabulário,
 **Dono de:** o diagnóstico com evidência e as correções em `crates/seele-enlace/src/nuvem.rs` (estimativa, sondagem/padding, RTX/NACK, ritmo), na condução do servidor quanto ao **momento** de assinar (sem mexer na vez da N11 além do necessário; avise o coordenador), e no `seele-nuvem` se a API pedir. Hipóteses a conferir, não a assumir: o `str0m` sem sondagem (padding) não sobe a estimativa; o feedback TWCC da Cloudflare chega diferente; o teto inicial; a janela de NACK (`MAX_MISORDER` = 100, achado da rodada 2) sob rajadas; o servidor assinando cedo e esperando o `empty_track` com recuo longo.
 
 **Critério, com o produto na Cloudflare real** (exemplo `nuvem_real` e bancadas da medida, credencial só dentro do comando, disco de RAM): a estimativa sem perda passa de 2,5 Mbit/s e com 3% de perda chega perto da de hoje (no mínimo 80%); em rajadas, as travadas pela nuvem não passam das de hoje (contagem e segundos parados, 5×20 s); a tela pela nuvem abre em menos de 2 s na mediana depois de quem transmite começar. O atraso continua dentro dos tetos (+100 ms tela, +50 ms voz). Se algum critério não for alcançável, a medida diz por quê com evidência.
+
+### N14 — Um palco por tela na troca de caminho · ramo `feat/nv-um-palco`
+
+**O defeito (achado da N12, só no Chromium, 3 de 10 com o VideoToolbox, bancada `app-para-a-pagina-pela-nuvem.cjs sistema --sfu-de-teste`):** a página recebe `ScreenOpened` pelo caminho de quem hospeda (`fluxos.rs`), depois abre pela nuvem (`nuvem-web.js`), ~34 quadros, e um `ScreenClosed` da tela 1 fecha o palco enquanto os quadros da nuvem continuam (decodificador com 5 entradas). Regra: a tela de uma pessoa tem **um palco só** na página; trocar de caminho (quem hospeda ↔ nuvem) não fecha o palco do caminho novo, e um `ScreenClosed` de uma geração velha não fecha a nova.
+
+**Também:** o `servidor_da_bancada --nuvem-da-cloudflare` deixa o `nuvem-<pid>.json` (com a credencial) na pasta quando a bancada o encerra com sinal: apagar também no SIGTERM/SIGINT.
+
+**Teste:** a bancada 10 de 10 no Chromium e no WebKit com o VideoToolbox e com o OpenH264 (`--sfu-de-teste`); um teste que reproduz a ordem (abertura por quem hospeda, depois pela nuvem, depois o fechamento da geração velha).
