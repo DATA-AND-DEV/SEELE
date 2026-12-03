@@ -675,6 +675,153 @@ Nenhuma das três ferramentas roda no CI. A `app-para-a-pagina-pela-nuvem.cjs` e
 
 - **O Safari de verdade** e um celular: o roteiro do dono.
 - **A tela do Media Foundation** (o codificador da placa no Windows) pela nuvem: só o OpenH264 e o VideoToolbox foram medidos.
-- **A causa da estimativa baixa pela nuvem** (acima).
+- **A causa da estimativa baixa pela nuvem** (acima; achada e corrigida na N13, abaixo).
 - **A perda de subida pela nuvem sem `UplinkLoss`** (pendência do ADR 0075): a medida perde nos dois sentidos, e quem transmite não recebe a perda medida pela Cloudflare. Não foi separada.
 - **Mais de duas pessoas** na medida com o produto.
+
+# N13 — a banda, as rajadas e o tempo de abrir pela nuvem
+
+**Data:** 2026-12-02 · **Ramo:** `feat/nv-banda` (com a N11, a N12 e a N14 da base) · **Plano:** N13 · **Ferramentas:** `nuvem_real medir` (com `--folga-ms` e o tempo de abrir por rodada), `nuvem_real abertura` (a API crua) e, só nos experimentos, uma cópia remendada do `str0m` 0.24.1 com contadores (nunca commitada)
+
+**O que responde:** por que, pela Cloudflare, a estimativa do `str0m` parava em ~0,85 Mbit/s, por que as rajadas travavam mais e por que abrir uma tela levava ~8 s; o que se corrigiu; e os critérios da N13 medidos com o produto na Cloudflare real.
+
+A credencial foi lida só dentro de cada comando, com a saída filtrada. O arquivo da nuvem ficou num disco de RAM, ejetado no fim. Nada foi gravado nem commitado: conferido com `grep -F` pelos valores antes de cada commit.
+
+## Conclusão
+
+1. **A banda baixa era um defeito do produto, e não da Cloudflare.** Com a nuvem ligada, o motor lia o teto da tela na estimativa da mídia de quem hospeda, por onde nenhum vídeo passava. Ela partia de 3,28 Mbit/s e caía a ~0,83 Mbit/s: era o platô da onda 3. A conexão da nuvem nunca recebia semente nem taxa desejada. Corrigido: o motor lê e semeia a conexão da nuvem.
+   - Sem perda, a nuvem agora manda **2,8 Mbit/s em média** (antes 0,73), e o teto mediano é 1,94 Mbit/s (uma estimativa de ~2,3 Mbit/s). O caminho de hoje, no mesmo lote, deu 2,4 Mbit/s e 2,13 Mbit/s.
+   - **A variação entre rodadas é maior que a diferença entre os caminhos**, nos dois sentidos: pela nuvem, de 1,0 a 4,2 Mbit/s sem perda; no caminho de hoje, de 1,9 a 3,4. A carga do banco segue o teto (85% dele), então a estimativa só sobe pela sondagem do `str0m`, e cada rodada sorte a sua.
+2. **Os ~8 s de abrir não eram a tela.** Eram a sonda do servidor numa faixa que nunca manda: o som da tela, que o banco publica e não enche. A Cloudflare espera ~8,4 s até o `empty_track_error`, mas isso não segura a sonda da tela, que é de outra origem.
+   - O que segurava a tela era outro: **a publicação pedia uma chave que não servia a ninguém** (a sonda impede assinar antes dos pacotes) e gastava a vez de `ENTRE_CHAVES_PELA_MIDIA` (2 s). O primeiro que assistia esperava o resto dela, ~0,4 s.
+   - Corrigido: a publicação não pede mais chave. Quem assiste pede a sua ao chegar.
+   - **Com quem assiste pedindo logo** (`--folga-ms 0`), a tela abre em **1636 ms na mediana** (7 rodadas, de 1434 a 2050 ms). Antes da correção, 2,4 a 2,6 s.
+3. **As rajadas seguem piores que no caminho de hoje.** A investigação descartou as hipóteses do plano (abaixo). O que resta é o caminho de duas pernas com ida e volta real até a borda, contra o caminho de hoje, que neste banco roda no mesmo computador.
+4. **O atraso fica dentro dos tetos:** a tela de −1 a +23 ms na mediana, e a voz +16 a +17 ms.
+
+## As causas, com a evidência
+
+### A banda
+
+- **O teto lia a fonte errada.** `Motor::medir_o_caminho` lia `Client::remetente_de_midia()`, a mídia de quem hospeda. Com a nuvem ligada, a `Transmissao` manda o quadro pela `TelaNaNuvem`, e aquela mídia fica sem vídeo. Sem vídeo, a estimativa dela cai sozinha.
+  - No SFU de teste, a sequência do teto foi 2790 → 1522 → 1235 → 939 → 712 kbps. É o teste novo `o_teto_da_tela_pela_nuvem_segue_a_banda_da_nuvem`, que falhava.
+  - Depois da correção: 2790 → 3545 kbps.
+- **A correção.**
+  - `TelaNaNuvem::banda` dá o `RemetenteDaNuvem` da conexão aberta, com um número por conexão; `Client::banda_da_nuvem` o expõe.
+  - O motor prefere essa fonte (`FonteDaBanda`): semeia a estimativa e a taxa desejada nela. Quando a fonte muda, porque a nuvem ligou, caiu ou reconectou, ele semeia a nova com o teto que tinha, em vez de recomeçar dos 300 kbit/s.
+- **As hipóteses do plano, conferidas:**
+  - **O TWCC da Cloudflare reconhece a sondagem.** Com a cópia remendada do `str0m`, contando por tipo de pacote a cada retorno TWCC: mídia 0 perdidos de 6.425, enchimento 0 de 116, sonda (SSRC 0) 0 de 228, numa rodada sem perda. Nada da sondagem some.
+  - **O `str0m` sonda**, desde que tenha taxa desejada: a correção a dá (o dobro da semente).
+  - **O balde do ritmo não segura:** a fila dele não passou de 8 datagramas.
+  - **A oscilação** entre 1,25 e 5,4 Mbit/s vista num lote no meio da investigação era **a rede desta casa**: o `networkQuality` deu 1,7 Mbit/s de descida e 220 ms de RTT de base, com a máquina quieta. As medidas daquela janela foram descartadas.
+
+### O tempo de abrir
+
+A decomposição de uma abertura na Cloudflare real, pelo registro das chamadas à API, com quem assiste pedindo logo:
+
+| passo | ms |
+|---|---|
+| quem transmite publica (`tracks/new` local) | ~200 |
+| a sonda do servidor abre a sessão descartável (`sessions/new`) | ~270 |
+| a sonda assina a tela ali | ~580 |
+| a assinatura de quem assiste (`tracks/new` remota) e a renegociação | ~200 + ~200 |
+| os primeiros pacotes chegam a quem assiste, que pede a chave | ~470 |
+| **o pedido espera a vez da chave da publicação** (corrigido) | **~390** |
+| a chave chega | ~60 |
+
+- **O rastro do motor de quem transmite:** o pedido da publicação saiu em t+0,26 s, livre. Os de quem assiste, a partir de t+1,95 s, ficaram presos em «cedo» até t+2,34 s, e a chave chegou em t+2,41 s.
+- **O teste novo** `quem_assiste_logo_ve_a_primeira_chave_sem_esperar_a_vez`, no SFU de teste: 2,06 s antes da correção, 1,0 a 1,2 s depois. Com a correção, a chave chega ~40 ms depois do pedido.
+- **Pela API crua** (`nuvem_real abertura`), a Cloudflare assina em 0,8 a 1,1 s mesmo com a mídia começando junto do pedido. Uma sonda que desiste em 500 ms piora (3 a 9 s, porque cada nova tentativa paga a espera de novo).
+- **O `tracks/new` de ~8,4 s** que aparece em toda rodada é a sonda do som da tela, que termina em `empty_track_error`. Ela não segura a tela. O servidor a refaz a cada ~9 s enquanto a faixa existir; é custo de API, não de imagem.
+- **O que resta** são as idas e voltas da API. A maior que sobra dá para cortar: a sessão da sonda poderia vir aberta de antes (~270 ms). Não foi feito, porque já passa do critério e mexeria na condução.
+
+### As rajadas
+
+- **A janela de NACK do `str0m` (`MAX_MISORDER` = 100) não perde vídeo.** Com o rastro do registro de NACK, por registro:
+  - os pacotes que saem da janela sem nenhum NACK são todos de registros que nunca mandam NACK: a voz, que não negocia NACK;
+  - um pacote de vídeo abandonado depois dos 5 NACKs aparece no máximo uma vez a cada três rodadas.
+- **Do lado de quem transmite, a Cloudflare pede cada pacote perdido uma ou duas vezes:** em três rodadas, 388 pedidos únicos, 160 segundos pedidos e 59 terceiros ou mais, só numa rodada. Nenhum pedido caiu fora do cache de RTX.
+- **Cada travada é uma cadeia quebrada:** os pedidos de chave acompanham as travadas (5 chaves para 9 travadas no lote final; 6 para 6 num lote anterior). A quebra vem de um quadro que expira no `str0m` depois de `ESPERA_PELA_RETRANSMISSAO` (500 ms) sem a retransmissão: a recuperação precisa da subida (quem transmite → borda) **e** da descida (borda → quem assiste), cada uma com a ida e volta real e a própria rajada.
+- **O caminho de hoje, neste banco, roda no mesmo computador** (RTT ~0), e cada NACK volta antes de a rajada acabar. Entre duas casas, ele também cruza a internet, e essa vantagem diminui. Este banco não mede isso.
+- **A variação é grande:** a nuvem fez 6, 2, 0 e 9 travadas em lotes diferentes, com o mesmo modelo de perda; o caminho de hoje, de 0 a 3.
+
+## As medidas
+
+O banco é o da onda 3 (`nuvem_real medir`): o `Daemon` e o `Enlace` do produto, a perda injetada por fora nos dois sentidos, a carga a 85% do teto, 3 s de aquecimento sem perda e 20 s medidos. A coluna nova «abrir» vai do começo da transmissão à primeira chave em quem assiste. Ela inclui a folga de 1,5 s da onda 3, salvo no lote do tempo de abrir (`--folga-ms 0`). A rede até a Cloudflare estava limpa: `networkQuality` com 124 Mbit/s de subida e 23 ms de RTT de base, logo antes.
+
+**Lote 1** (semente 20261203), as três perdas:
+
+| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem | abrir mediana (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | 0% | 5 | 3015/3015 | 30,4 | 45,8 | 0 | 0 | 0,0% | 0,8 | 1,6 | 0 | 0 | 2369 | 2383 | 2131 | 0,00% | 0 | 1552 |
+| nuvem (Cloudflare) | 0% | 5 | 2994/2995 | 35,8 | 52,3 | 2 | 974 | 0,1% | 17,7 | 26,0 | 2 | 2 | 2794 | 2816 | 1940 | 0,00% | 0 | 3256 |
+| hoje (anfitrião) | 3% aleatória | 5 | 3012/3015 | 34,5 | 78,8 | 0 | 0 | 6,1% | 0,8 | 1,5 | 0 | 0 | 2318 | 2269 | 2395 | 3,06% | 0 | 1552 |
+| nuvem (Cloudflare) | 3% aleatória | 5 | 3003/3016 | 57,7 | 137,8 | 4 | 861 | 5,4% | 16,5 | 52,1 | 0 | 0 | 1785 | 1752 | 1440 | 2,88% | 0 | 3294 |
+| hoje (anfitrião) | 3% rajadas (20 ms) | 5 | 2953/2955 | 34,5 | 82,4 | 3 | 2259 | 5,7% | 0,8 | 1,5 | 3 | 3 | 2464 | 2384 | 2473 | 2,96% | 0 | 1553 |
+| nuvem (Cloudflare) | 3% rajadas (20 ms) | 4 | 2330/2334 | 33,1 | 111,5 | 9 | 4013 | 5,8% | 16,8 | 25,3 | 5 | 5 | 2131 | 2067 | 1449 | 2,70% | 0 | 3397 |
+
+Uma rodada da nuvem em rajadas falhou com «a nuvem caiu no aquecimento» e não conta: são 4 rodadas, 80 s.
+
+**Lote 2** (semente 20261303), a aleatória e as rajadas:
+
+| caminho | perda | rodadas | exibidos/gerados | quadro mediana (ms) | quadro p95 (ms) | travadas | parado (ms) | voz perdida | voz mediana (ms) | voz p95 (ms) | chaves | pedidos de chave | kbps de quem transmite | kbps de quem assiste | teto mediano (kbps) | datagramas perdidos | quedas da nuvem | abrir mediana (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| hoje (anfitrião) | 3% aleatória | 5 | 3014/3015 | 40,2 | 80,6 | 0 | 0 | 5,7% | 0,5 | 1,2 | 0 | 0 | 2444 | 2381 | 2134 | 3,04% | 0 | 1553 |
+| nuvem (Cloudflare) | 3% aleatória | 5 | 3009/3015 | 47,1 | 121,4 | 1 | 214 | 6,3% | 16,7 | 22,0 | 0 | 0 | 1746 | 1720 | 1295 | 3,00% | 0 | 3242 |
+| hoje (anfitrião) | 3% rajadas (20 ms) | 5 | 2993/2995 | 39,8 | 82,7 | 2 | 945 | 5,7% | 0,7 | 1,4 | 1 | 1 | 2695 | 2611 | 3182 | 2,71% | 0 | 1552 |
+| nuvem (Cloudflare) | 3% rajadas (20 ms) | 5 | 2808/2809 | 41,0 | 125,7 | 10 | 8244 | 5,4% | 17,4 | 24,4 | 9 | 9 | 2644 | 2575 | 3154 | 2,72% | 0 | 3392 |
+
+**O tempo de abrir**, só a nuvem, sem perda, quem assiste pedindo logo (`--folga-ms 0`), 7 rodadas de 5 s:
+
+| rodada | 1 | 2 | 3 | 4 | 5 | 6 | 7 | mediana |
+|---|---|---|---|---|---|---|---|---|
+| do começo da transmissão à primeira chave (ms) | 1435 | 1434 | 1488 | 2050 | 1693 | 1849 | 1636 | **1636** |
+
+Num lote anterior, no mesmo dia, depois da correção da chave: 1745, 1901, 1895, 1842, 1845 (mediana 1845). Antes dela: 2465, 2411, 2609, 2611, 2712 (mediana 2609).
+
+## Contra os critérios da N13
+
+| critério | medido | passa? |
+|---|---|---|
+| a estimativa sem perda passa de 2,5 Mbit/s | teto mediano 1,94 Mbit/s (estimativa ~2,3); banda média 2,8 Mbit/s; rodadas de 1,0 a 4,2 Mbit/s. Num lote de 2 rodadas logo antes: 4,2 Mbit/s e teto 5,5 Mbit/s. Era 0,72 Mbit/s de teto | **na média sim, na mediana do teto não** |
+| com 3% de perda, a estimativa chega a 80% da de hoje | teto: 60% (lote 1) e 61% (lote 2); banda de quem transmite: 77% e 71%. Era 37% | **não** |
+| em rajadas, a nuvem não trava mais que hoje (5×20 s) | lote 1: 9 travadas e 4,0 s em 80 s, contra 3 e 2,3 s em 100 s; lote 2: 10 e 8,2 s, contra 2 e 0,9 s | **não** |
+| a tela pela nuvem abre em menos de 2 s na mediana | 1636 ms (7 rodadas); 1845 ms num lote anterior | **sim** |
+| o atraso dentro dos tetos (+100 ms na tela, +50 ms na voz) | tela de −1 a +23 ms na mediana (p95 até +59 ms, com perda aleatória); voz +16 a +17 ms | **sim** |
+
+### Por que a banda com perda não chega a 80%
+
+- **A estimativa pela nuvem é bimodal sob perda.** Nas 10 rodadas com 3% aleatória, a nuvem deu teto de 1,24 a 1,44 Mbit/s em 7 e de 2,36 a 4,19 Mbit/s em 3. Numa rodada isolada, ela deu 3,48 Mbit/s, contra 3,06 hoje. Ou a sondagem do começo acerta e a estimativa sobe até perto da taxa desejada, ou ela fica perto da semente.
+  - A semente é a mesma nos dois caminhos (`semear_a_midia`), e não houve troca de fonte nessas rodadas (o rastro do motor não registrou nenhuma).
+  - O caminho de hoje também é bimodal (2,0 a 2,7 contra 3,4 a 3,5 Mbit/s), mas o modo baixo dele fica bem acima do da nuvem (1,24 a 1,44).
+- **A suspeita, não provada:** com perda, o controle por perda do `str0m` só deixa subir pelas sondas, e uma sonda pela borda (ida e volta real, jitter da internet) tem menos chance de passar do que uma neste computador. Para provar, falta contar sondas mandadas, aceitas e recusadas por rodada.
+- **Com a mesma banda, a nuvem trava mais.** No lote 2 em rajadas, os dois caminhos ficaram com o mesmo teto (3,15 contra 3,18 Mbit/s), e a nuvem travou 10 vezes contra 2. A comparação da onda 3 (0,72 contra 1,93 Mbit/s) favorecia a nuvem, com quadros menores. Aqui as cargas são iguais, e a diferença é do caminho.
+
+### Por que as rajadas não passam
+
+- As hipóteses do plano foram descartadas com evidência, na seção das causas acima:
+  - a janela de NACK não perde vídeo;
+  - a Cloudflare pede de novo o que perdeu;
+  - o cache de RTX tem tudo o que é pedido.
+- O que fica é estrutural ao banco: duas pernas com a própria ida e volta até a borda e a própria rajada, contra uma perna de RTT ~0 no caminho de hoje. A quebra acontece quando um quadro espera mais que `ESPERA_PELA_RETRANSMISSAO` (500 ms).
+- As travadas sobem com a banda: no lote 2, as rodadas da nuvem a 1,2–1,5 Mbit/s fizeram 0 e 1 travada, e as a 3,3–3,6 Mbit/s fizeram 2, 3 e 4.
+- **O que se pode tentar, não feito aqui:**
+  - mandar a retransmissão de um pacote pedido duas vezes espaçada além da rajada (~30 ms);
+  - medir o caminho de hoje entre duas casas, onde ele também cruza a internet, antes de concluir que a nuvem trava mais na vida real.
+
+## Como rodar (N13)
+
+```text
+set -a; . ~/.seele-prova-nuvem.env; set +a
+export SEELE_PASTA_DA_CREDENCIAL=<pasta num disco de RAM>
+cargo build -p seele-conformance --example nuvem_real
+# os critérios
+target/debug/examples/nuvem_real medir --caminhos hoje,nuvem --perdas nenhuma,aleatoria,rajadas \
+    --rodadas 5 --segundos 20 [--semente 20261303] [--json <arquivo>]
+# o tempo de abrir, com quem assiste pedindo logo
+target/debug/examples/nuvem_real medir --caminhos nuvem --perdas nenhuma --rodadas 7 --segundos 5 --folga-ms 0
+# a API crua: quanto a Cloudflare leva para assinar conforme a mídia começa
+target/debug/examples/nuvem_real abertura 3
+```
+
+O registro das chamadas à API, no fim de cada `medir`, traz agora o instante, as faixas pedidas e os erros da resposta (`faixa:empty_track_error`, `renegociar`): é dele que sai a decomposição do tempo de abrir.
