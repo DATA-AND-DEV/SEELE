@@ -159,3 +159,7 @@
   gap: 10px;
   margin-top: var(--seele-e1);
 }
+/* O brilho da Chama (`::before`, maior que ela) não empurra a entrada para o
+   lado: ele é recortado na borda da seção, em vez de abrir uma rolagem
+   horizontal de alguns pixels (`bancada/entrada-simples.cjs`, 1280 px). */
+.boas-vindas { overflow-x: clip; overflow-y: visible; }
