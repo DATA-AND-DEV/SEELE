@@ -6,6 +6,11 @@
 // aqui só se desenha o que o retrato diz (`snapshot.cego`, `mensagem.cego`).
 // A página usa este mesmo arquivo; a canalização dela é `cego-web.js`.
 //
+// **Quem tem a chave** também mora no painel: a lista que o servidor guarda e
+// o Rust confere (`cego.lista`, `seele_proto::quem_tem_a_chave`). Aqui só se
+// diz o que veio conferido; quando algo não confere, o selo fica vermelho e o
+// painel abre sozinho, uma vez por lista.
+//
 // Os ganchos fora daqui são dois: `desenharCabecaDoServidor` chama
 // `desenharServidorCego`, e `itemDeMensagem` pergunta a `corpoDaMensagemCega`
 // antes de desenhar o corpo. As frases são `FRASES_DO_CEGO` (`frases.js`).
@@ -18,6 +23,10 @@ let retratoCego = null;
 let avisoAoDonoMostrado = false;
 /** O convite cego pedido agora, esperando o `ConviteCegoCriado`. */
 let conviteCegoNoAr = false;
+/** O código da lista cujo alarme já abriu o painel (abre uma vez por lista). */
+let alarmeDaListaMostrado = null;
+/** O `snapshot` inteiro, para os nomes de quem não está na lista. */
+let retratoDoServidorCego = null;
 
 /** O selo «SERVIDOR CEGO», criado ao lado do selo da conexão na primeira vez. */
 function seloDoServidorCego() {
@@ -79,6 +88,7 @@ function painelCego() {
     estado,
     aviso,
     recusa,
+    blocoDeQuemTemAChave(),
     blocoDoConviteCego(),
   );
 
@@ -145,6 +155,183 @@ function blocoDoConviteCego() {
     copiar,
   );
   return bloco;
+}
+
+/** **Quem tem a chave**: o resumo, os avisos, as pessoas e os detalhes. */
+function blocoDeQuemTemAChave() {
+  const bloco = elemento("div", "cego-quem");
+  bloco.id = "cego-quem";
+  bloco.hidden = true;
+  const titulo = elemento("h3", "cego-subtitulo", FRASES_DO_CEGO.quemTitulo);
+  titulo.id = "cego-quem-titulo";
+  bloco.setAttribute("aria-labelledby", titulo.id);
+  bloco.setAttribute("role", "region");
+  const resumo = elemento("p", "cego-quem-resumo");
+  resumo.id = "cego-quem-resumo";
+  resumo.setAttribute("aria-live", "polite");
+  const alarme = elemento("div", "cego-quem-alarme");
+  alarme.id = "cego-quem-alarme";
+  alarme.hidden = true;
+  alarme.setAttribute("role", "alert");
+  const lista = elemento("ul", "cego-quem-lista");
+  lista.id = "cego-quem-lista";
+  const detalhes = elemento("details", "cego-quem-detalhes");
+  detalhes.id = "cego-quem-detalhes";
+  const codigo = elemento("p", "cego-quem-codigo");
+  codigo.id = "cego-quem-codigo";
+  const historia = elemento("ul", "cego-quem-historia");
+  historia.id = "cego-quem-historia";
+  detalhes.append(
+    elemento("summary", "cego-quem-sumario", FRASES_DO_CEGO.detalhes),
+    elemento("p", "cego-rotulo", FRASES_DO_CEGO.codigoTitulo),
+    codigo,
+    elemento("p", "cego-texto cego-texto-ve", FRASES_DO_CEGO.codigoExplicacao),
+    historia,
+  );
+  const explicacao = elemento("p", "cego-texto cego-texto-ve", FRASES_DO_CEGO.quemExplicacao);
+  explicacao.id = "cego-quem-explicacao";
+  bloco.append(
+    titulo,
+    explicacao,
+    resumo,
+    alarme,
+    lista,
+    detalhes,
+  );
+  return bloco;
+}
+
+/** `"Conferida"` ou `{ NaoConfere: "Assinatura" }` → `["NaoConfere", "Assinatura"]`. */
+function tipoDaSituacao(situacao) {
+  if (typeof situacao === "string") return [situacao, null];
+  const [tipo] = Object.keys(situacao ?? {});
+  return [tipo ?? "NaoConfere", situacao?.[tipo] ?? null];
+}
+
+/** A data de um registro, curta, no fuso de quem lê. */
+function quandoDoRegistro(segundos) {
+  if (!segundos) return FRASES_DO_CEGO.semData;
+  return new Date(segundos * 1000).toLocaleString("pt-BR", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** O nome de uma pessoa: o da lista, o do retrato, ou o número dela. */
+function nomeNaListaDaChave(lista, id) {
+  if (id == null) return null;
+  if (id === retratoDoServidorCego?.me) return FRASES_DO_CEGO.voce;
+  const naLista = lista?.pessoas?.find((p) => p.pessoa === id)?.nome;
+  if (naLista) return naLista;
+  const presente = (retratoDoServidorCego?.presentes ?? []).find((p) => p.id === id)?.nickname;
+  return presente || FRASES_DO_CEGO.pessoaSemNome(id);
+}
+
+/** Se esta lista pede atenção: algo não confere, ou some uma entrega. */
+function listaComAlarme(lista) {
+  return Boolean(lista && (lista.alarmes > 0 || lista.duas_origens || lista.sumidas?.length));
+}
+
+/** Uma pessoa da lista: nome, quem pôs e quando, e a situação. */
+function itemDeQuemTemAChave(lista, pessoa) {
+  const [tipo, motivo] = tipoDaSituacao(pessoa.situacao);
+  const item = elemento("li", "cego-quem-pessoa");
+  item.dataset.situacao = tipo;
+  item.dataset.atual = pessoa.tem_a_atual ? "sim" : "nao";
+  const cabeca = elemento("div", "cego-quem-cabeca");
+  const nome = pessoa.pessoa === retratoDoServidorCego?.me
+    ? `${pessoa.nome || FRASES_DO_CEGO.pessoaSemNome(pessoa.pessoa)} (${FRASES_DO_CEGO.voce})`
+    : pessoa.nome || nomeNaListaDaChave(lista, pessoa.pessoa);
+  cabeca.append(elemento("strong", "cego-quem-nome", nome));
+  if (tipo !== "Conferida") {
+    const marca = elemento("span", "cego-quem-marca", FRASES_DO_CEGO.situacoes[tipo] ?? FRASES_DO_CEGO.situacoes.NaoConfere);
+    marca.dataset.situacao = tipo;
+    cabeca.append(marca);
+  }
+  const origem = pessoa.criou_a_chave
+    ? FRASES_DO_CEGO.criouAChave
+    : pessoa.adicionada_por != null
+      ? FRASES_DO_CEGO.adicionadaPor(pessoa.nome_de_quem_adicionou || nomeNaListaDaChave(lista, pessoa.adicionada_por))
+      : FRASES_DO_CEGO.quemAdicionouNaoSeSabe;
+  const linha = elemento("p", "cego-quem-origem", pessoa.quando ? `${origem} · ${quandoDoRegistro(pessoa.quando)}` : origem);
+  item.append(cabeca, linha);
+  if (!pessoa.tem_a_atual) item.append(elemento("p", "cego-quem-nota", FRASES_DO_CEGO.semAAtual));
+  if (tipo !== "Conferida") {
+    const porque = elemento("p", "cego-quem-porque", FRASES_DO_CEGO.explicacoes[tipo] ?? FRASES_DO_CEGO.explicacoes.NaoConfere);
+    item.append(porque);
+    if (motivo && FRASES_DO_CEGO.motivos[motivo]) item.append(elemento("p", "cego-quem-nota", FRASES_DO_CEGO.motivos[motivo]));
+  }
+  return item;
+}
+
+/** A lista no painel: `cego.lista` nula num servidor que não a guarda. */
+function desenharQuemTemAChave(cego) {
+  const bloco = $("cego-quem");
+  if (!bloco) return;
+  bloco.hidden = Boolean(cego.esperando);
+  const lista = cego.lista ?? null;
+  const resumo = $("cego-quem-resumo");
+  const alarme = $("cego-quem-alarme");
+  const ul = $("cego-quem-lista");
+  const detalhes = $("cego-quem-detalhes");
+  ul.replaceChildren();
+  alarme.replaceChildren();
+  $("cego-quem-explicacao").hidden = !lista;
+  if (!lista) {
+    bloco.dataset.lista = "sem";
+    resumo.textContent = FRASES_DO_CEGO.quemSemLista;
+    resumo.hidden = false;
+    alarme.hidden = true;
+    detalhes.hidden = true;
+    return;
+  }
+  const comAlarme = listaComAlarme(lista);
+  bloco.dataset.lista = comAlarme ? "alarme" : lista.para_conferir > 0 ? "confira" : "confere";
+  const pessoas = [...(lista.pessoas ?? [])].sort((a, b) => {
+    // O que não confere primeiro; depois o que pede conferência; depois quem tem a de agora.
+    const peso = (p) => ({ NaoConfere: 0, SemOrigem: 1, SemRegistro: 1 })[tipoDaSituacao(p.situacao)[0]] ?? 2;
+    return peso(a) - peso(b) || Number(b.tem_a_atual) - Number(a.tem_a_atual) || (a.quando ?? 0) - (b.quando ?? 0);
+  });
+  const comAAtual = pessoas.filter((p) => p.tem_a_atual).length;
+  resumo.textContent = !pessoas.length
+    ? FRASES_DO_CEGO.quemVazia
+    : lista.para_conferir > 0 && !comAlarme
+      ? FRASES_DO_CEGO.quemConfira(lista.para_conferir)
+      : comAlarme
+        ? ""
+        : FRASES_DO_CEGO.quemTudoConfere(comAAtual);
+  resumo.hidden = !resumo.textContent;
+  alarme.hidden = !comAlarme;
+  if (comAlarme) {
+    alarme.append(
+      elemento("strong", "cego-aviso-titulo", FRASES_DO_CEGO.quemAlarmeTitulo),
+      elemento("p", "cego-aviso-texto", FRASES_DO_CEGO.quemAlarme),
+    );
+    if (lista.duas_origens) alarme.append(elemento("p", "cego-aviso-texto", FRASES_DO_CEGO.quemDuasOrigens));
+    for (const sumida of lista.sumidas ?? []) {
+      alarme.append(elemento("p", "cego-aviso-texto", FRASES_DO_CEGO.quemSumida(nomeNaListaDaChave(lista, sumida.para))));
+    }
+  }
+  for (const pessoa of pessoas) ul.append(itemDeQuemTemAChave(lista, pessoa));
+  detalhes.hidden = !pessoas.length;
+  $("cego-quem-codigo").textContent = lista.codigo;
+  const historia = $("cego-quem-historia");
+  historia.replaceChildren();
+  for (const pessoa of pessoas) {
+    const item = elemento("li", "cego-quem-historia-pessoa");
+    item.append(elemento("strong", "cego-quem-nome", pessoa.nome || nomeNaListaDaChave(lista, pessoa.pessoa)));
+    if (pessoa.impressao) item.append(elemento("p", "cego-quem-impressao", FRASES_DO_CEGO.impressao(pessoa.impressao)));
+    const entregas = elemento("ul", "cego-quem-entregas");
+    for (const linha of pessoa.linhas ?? []) {
+      const [tipo] = tipoDaSituacao(linha.situacao);
+      const texto = FRASES_DO_CEGO.entrega({
+        quando: quandoDoRegistro(linha.quando),
+        por: linha.por != null ? nomeNaListaDaChave(lista, linha.por) : null,
+      });
+      const entrega = elemento("li", "cego-quem-entrega", `${texto} · ${FRASES_DO_CEGO.situacoes[tipo] ?? ""}`);
+      entrega.dataset.situacao = tipo;
+      entregas.append(entrega);
+    }
+    item.append(entregas);
+    historia.append(item);
+  }
 }
 
 /** A frase de uma falha que voltou do `invoke`: a de `FRASES`, ou a genérica. */
@@ -219,6 +406,7 @@ function desenharPainelCego(cego) {
   recusa.hidden = !fraseDaRecusa;
   if (recusa.textContent !== fraseDaRecusa) recusa.textContent = fraseDaRecusa;
   $("cego-convite").hidden = !cego.tem_a_chave;
+  desenharQuemTemAChave(cego);
 }
 
 /**
@@ -228,6 +416,7 @@ function desenharPainelCego(cego) {
 function desenharServidorCego(snapshot) {
   const cego = snapshot?.cego ?? null;
   retratoCego = cego;
+  retratoDoServidorCego = snapshot ?? null;
   if (!cego) {
     const selo = $("cego-selo");
     if (selo) selo.hidden = true;
@@ -239,6 +428,11 @@ function desenharServidorCego(snapshot) {
   if (selo) {
     selo.hidden = false;
     selo.dataset.chave = cego.tem_a_chave ? "sim" : "nao";
+    // O selo fica vermelho quando a lista de quem tem a chave não confere.
+    const alarme = listaComAlarme(cego.lista);
+    selo.dataset.alarme = alarme ? "sim" : "nao";
+    selo.textContent = alarme ? FRASES_DO_CEGO.seloComAlarme : FRASES_DO_CEGO.selo;
+    selo.setAttribute("aria-label", alarme ? FRASES_DO_CEGO.seloRotuloComAlarme : FRASES_DO_CEGO.seloRotulo);
   }
   painelCego();
   desenharPainelCego(cego);
@@ -249,6 +443,17 @@ function desenharServidorCego(snapshot) {
     abrirPainelCego(true);
   }
   if (!cego.aviso_ao_dono) avisoAoDonoMostrado = false;
+  // **O alarme da lista também abre o painel sozinho**, uma vez por lista: é
+  // quando alguém estranho pode estar lendo, e o aviso não pode ficar
+  // escondido atrás de um clique.
+  if (listaComAlarme(cego.lista)) {
+    if (alarmeDaListaMostrado !== cego.lista.codigo) {
+      alarmeDaListaMostrado = cego.lista.codigo;
+      if (!painelCegoAberto()) abrirPainelCego(true);
+    }
+  } else {
+    alarmeDaListaMostrado = null;
+  }
 }
 
 /**

@@ -1121,6 +1121,9 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
     ? criarOCegoDaSessao({
       sessao,
       envelope: alvo.envelope ?? null,
+      // A identidade desta entrada: assina os registros da lista de quem tem
+      // a chave (o 17).
+      chave: alvo.chave ?? null,
       segredoCego: preparacao?.segredoCego ?? null,
       esperado: Boolean(alvo.cego),
       emitir: (evento) => emitirSeAberta(evento),

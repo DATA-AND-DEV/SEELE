@@ -13,6 +13,16 @@
   white-space: nowrap;
 }
 
+/* A linha do cabeçalho deixa o clique passar ao botão do menu do servidor
+   (`navegacao-2.css`); o selo é um botão próprio e pega o clique dele. Antes
+   desta regra, clicar no selo abria o menu do servidor, e o painel (com a
+   lista de quem tem a chave) ficava sem porta. A margem tira o selo de cima
+   da seta do menu. */
+div.canais-servidor:has(> #menu-servidor-abrir) .cego-selo {
+  pointer-events: auto;
+  margin-right: 24px;
+}
+
 .cego-selo[data-chave="nao"] {
   border-style: dashed;
   opacity: 0.8;
@@ -26,6 +36,15 @@
 }
 
 .cego-painel {
+  /* Os nomes que as regras deste arquivo usam desde a 2.0.0, ligados aos
+     tokens do Frequência (`tokens.css`): sem isto o painel caía no `Canvas`
+     do navegador, branco sobre o grafite. */
+  --borda: var(--seele-linha-forte);
+  --fundo: var(--seele-negro-painel);
+  --texto: var(--seele-osso);
+  --alerta: var(--seele-vermelho-alerta);
+  --foco: var(--seele-laranja-nerv);
+  --mono: var(--seele-pilha-mono);
   position: fixed;
   top: 64px;
   left: 72px;
@@ -35,7 +54,7 @@
   overflow: auto;
   padding: 16px;
   border: 1px solid var(--borda, currentColor);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--fundo, Canvas);
   color: var(--texto, CanvasText);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
@@ -104,8 +123,12 @@
   width: 100%;
   box-sizing: border-box;
   margin-bottom: 8px;
-  padding: 6px;
+  padding: 8px 10px;
   font: inherit;
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: 8px;
+  background: var(--seele-negro-absoluto);
+  color: var(--seele-osso);
 }
 
 .cego-link {
@@ -115,9 +138,17 @@
 
 .cego-botao {
   font: inherit;
-  padding: 6px 10px;
+  padding: 7px 12px;
   margin: 0 8px 8px 0;
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--seele-osso);
   cursor: pointer;
+}
+
+.cego-botao:hover {
+  background: var(--seele-linha);
 }
 
 .cego-fechar {
@@ -127,4 +158,167 @@
 .cego-trancada {
   font-style: italic;
   opacity: 0.75;
+}
+
+/* Quem tem a chave (ADR 0076, a lista conferida). Frequência: vermelho só no
+   que não confere; o «confira» é tracejado no tom secundário, porque laranja
+   é de ação, foco e seleção, e não de aviso. */
+
+.cego-selo[data-alarme="sim"] {
+  border-color: var(--seele-vermelho-alerta);
+  background: var(--seele-vermelho-fraco);
+  color: var(--seele-vermelho-alerta);
+}
+
+.cego-quem {
+  margin-top: 8px;
+}
+
+.cego-quem-resumo {
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+
+.cego-quem[data-lista="sem"] .cego-quem-resumo {
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-alarme {
+  margin: 8px 0 12px;
+  padding: 10px;
+  border-left: 3px solid var(--seele-vermelho-alerta);
+  border-radius: 0 8px 8px 0;
+  background: var(--seele-vermelho-fraco);
+}
+
+.cego-quem-alarme .cego-aviso-titulo {
+  color: var(--seele-vermelho-alerta);
+}
+
+.cego-quem-lista,
+.cego-quem-historia,
+.cego-quem-entregas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cego-quem-pessoa {
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--seele-linha);
+  border-radius: 8px;
+}
+
+.cego-quem-pessoa[data-situacao="SemRegistro"],
+.cego-quem-pessoa[data-situacao="SemOrigem"] {
+  border-style: dashed;
+  border-color: var(--seele-linha-forte);
+}
+
+.cego-quem-pessoa[data-situacao="NaoConfere"] {
+  border-color: var(--seele-vermelho-alerta);
+  background: var(--seele-vermelho-fraco);
+}
+
+.cego-quem-pessoa[data-atual="nao"] .cego-quem-nome {
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-cabeca {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cego-quem-nome {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cego-quem-marca {
+  flex: none;
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  border: 1px dashed var(--seele-linha-forte);
+  border-radius: 8px;
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-marca[data-situacao="NaoConfere"] {
+  border-style: solid;
+  border-color: var(--seele-vermelho-alerta);
+  color: var(--seele-vermelho-alerta);
+}
+
+.cego-quem-origem,
+.cego-quem-nota {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--seele-osso-apagado);
+}
+
+/* O porquê de um «confira» ou «não confere»: lido, e por isso no tom do texto. */
+.cego-quem-porque {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--seele-osso);
+}
+
+.cego-quem-detalhes {
+  margin-top: 10px;
+}
+
+.cego-quem-sumario {
+  cursor: pointer;
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-sumario:focus-visible {
+  outline: 2px solid var(--seele-laranja-nerv);
+  outline-offset: 2px;
+}
+
+.cego-quem-codigo {
+  margin: 0 0 6px;
+  font-family: var(--seele-pilha-mono);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+}
+
+.cego-quem-historia-pessoa {
+  margin-top: 8px;
+}
+
+.cego-quem-impressao {
+  margin: 2px 0;
+  font-family: var(--seele-pilha-mono);
+  font-size: 0.75rem;
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-entrega {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--seele-osso-apagado);
+}
+
+.cego-quem-entrega[data-situacao="NaoConfere"] {
+  color: var(--seele-vermelho-alerta);
+}
+
+/* Na tela estreita (o celular, no app e no navegador), o painel ocupa a
+   largura toda: a lista de quem tem a chave precisa do espaço para o nome e
+   a marca caberem na mesma linha. */
+@media (max-width: 600px) {
+  .cego-painel {
+    top: 56px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100vh - 72px);
+  }
 }

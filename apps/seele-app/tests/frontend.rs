@@ -12497,12 +12497,12 @@ fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
         ("ponte-web.js", "segredoCego: preparacao?.segredoCego ?? null,"),
         (
             "cego-web.js",
-            "function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {",
+            "function criarOCegoDaSessao({ sessao, envelope = null, chave: identidade = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {",
         ),
         ("cego-web.js", "let convite = segredoCego ?? null;"),
         (
             "cego-web.js",
-            "const resposta = cego.operar({ Abrir: { eu, chave, convite } });",
+            "const resposta = cego.operar({ Abrir: { eu, chave, convite, ...quem } });",
         ),
         ("cego-web.js", "convite = null;"),
     ];
