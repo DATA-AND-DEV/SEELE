@@ -3891,7 +3891,7 @@ const FRASES_DO_CELULAR = Object.freeze({
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
   }),
   conversa: Object.freeze({
-    escrever: (canal) => `escrever em #${canal}`,
+    escrever: (canal) => `Escrever em #${canal}`,
     anexar: "Anexar uma foto, um vídeo ou um arquivo",
     renomearTitulo: "Renomear o canal",
     salasECanais: NO_COMPUTADOR.salasECanais[0],

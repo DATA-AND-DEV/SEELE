@@ -40,6 +40,11 @@ const RAIZ = path.resolve(__dirname, "..");
 const UI = path.join(RAIZ, "apps/seele-app/ui");
 const { CSP_DO_DESKTOP } = require(path.join(RAIZ, "apps/seele-app/bancada/telas.cjs"));
 const { chromium } = require(path.join(RAIZ, "apps/seele-app/bancada/playwright.cjs"));
+// A origem da página vem do produto (`seele_proto::uri::ORIGEM_DO_NAVEGADOR`), como no
+// `xtask/web/links.mjs`: o guarda `a_origem_do_web_app_e_escrita_num_lugar_so` recusa cópia à mão.
+const ORIGEM_DA_PAGINA = /pub const ORIGEM_DO_NAVEGADOR: &str = "([^"]+)";/.exec(
+  fs.readFileSync(path.join(RAIZ, "crates/seele-proto/src/uri.rs"), "utf8"),
+)[1];
 
 const argumentos = process.argv.slice(2);
 const SO = argumentos.includes("--so") ? argumentos[argumentos.indexOf("--so") + 1].split(",") : null;
@@ -232,7 +237,7 @@ function respostasBase(extra = {}) {
     dominios_de_gif: [],
     limite_da_mensagem: 4000,
     // Sem conta, como o protótipo mostra: a conta é opcional.
-    conta_estado: { estado: { entrou: false, email: null, url: "https://contas.seele.sh", url_padrao: true }, troca: null, servidores: [], arquivadas: [] },
+    conta_estado: { estado: { entrou: false, email: null, url: `https://contas.${ORIGEM_DA_PAGINA}`, url_padrao: true }, troca: null, servidores: [], arquivadas: [] },
     ...extra,
   };
 }
@@ -634,7 +639,7 @@ const CENAS = {
         ate: Math.floor(AGORA / 1000) + 6 * 86400, alcance: "Alcanca",
       },
       link_curto_do_convite: {
-        curto: "https://seele.sh/#7K4MNPQRST", convite_curto: "seele://7K4MNPQRST", codigo: "7K4MNPQRST",
+        curto: `https://${ORIGEM_DA_PAGINA}/#7K4MNPQRST`, convite_curto: "seele://7K4MNPQRST", codigo: "7K4MNPQRST",
         completo: "https://192.168.0.12:8384/#seele://192.168.0.12:8383?fp=00&convite=VALE-7K4M", sem_curto: null,
       },
       convites_do_server: [],
