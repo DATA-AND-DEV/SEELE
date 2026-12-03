@@ -110,3 +110,10 @@ Arquivos novos: `mods/importar-do-discord/` (o pacote: `mod.json`, `cliente/main
 - Cada filho mexe **só nos arquivos do seu escopo**. Se precisar de algo de outro escopo, peça ao pai (t9d) por `hc send`.
 - Commit **só dos seus caminhos**: `git add <caminhos>` e `git commit` (nunca `git add -A`, `git commit -a`, `git stash`, `git reset`, `git checkout -- .`). Se o índice tiver arquivo de outro, não o inclua.
 - `cargo` no mesmo `target/`: as compilações se esperam; prefira `-p <crate>` e testes filtrados.
+
+## Emenda de 03/12/2026 (t9d), depois do contrato da janela
+
+- **Estado por chave:** `importar_estado_ler { chave }` → texto ou `null`; `importar_estado_gravar { chave, texto }`; chave `[a-z0-9-]{1,64}`, texto até 8 KiB, até 4096 chaves por MOD e servidor. No JS: `SeeleUI.importar.estado.ler(chave)` e `.gravar(chave, texto)`. O MOD guarda só o cursor por canal (`canal-<id do discord>`) e as escolhas do dono (`escolhas`); os mapas Discord→SEELE não são guardados, porque o servidor é idempotente pela origem e devolve o id existente com `novo: false`.
+- **Tetos da fila do executor:** a resposta ao MOD vai até 192 KiB (`grande-demais` acima; a fila tem 256 KiB); o MOD pede `limit=100` e, com `grande-demais`, repete a página com 50 e depois 25. Do MOD à janela, 12 KiB por pedido: o histórico vai em pedaços.
+- **Falha dos comandos:** `{ Recusado: { motivo: "<kebab>" } }`; a lista fechada das recusas é a de `RECUSAS_AO_MOD` em `base.js` (t9s).
+- **Capacidades:** `capacidades_da_api(9)` é a lista da 8; `importar` vem só do poder.
