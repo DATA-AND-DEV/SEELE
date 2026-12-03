@@ -369,6 +369,18 @@ jobs:
       - run: node apps/seele-app/bancada/adicionar-servidor.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # As configurações em duas portas (Interface 2.0): a engrenagem junto ao
+      # nome abre a pessoal, o menu do nome do servidor a do servidor, nenhuma
+      # seção some, e o menu só oferece o que a pessoa pode usar.
+      - run: node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # O painel da chamada acima do nome (Interface 2.0): aparece com a grade
+      # fora da tela, persiste ao trocar de canal, aperta os botões do
+      # operador, e sai da sala de outra sessão pelo carimbo dela.
+      - run: node apps/seele-app/bancada/painel-da-chamada.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/convite-vip.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

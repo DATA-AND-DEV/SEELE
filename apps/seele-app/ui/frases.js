@@ -5458,4 +5458,47 @@ const FRASES_DE_ADICIONAR = Object.freeze({
   continuar: "Continuar",
   abriu: "Adicionar um servidor. Escape fecha e guarda o que você digitou.",
 });
+
+/** As duas portas das configurações: o título e o anúncio de cada uma. */
+const FRASES_DAS_CONFIGURACOES = Object.freeze({
+  pessoal: Object.freeze({
+    titulo: "Configurações",
+    anuncio: "Configurações. Áudio, vídeo, identidade, conta, aparência, atalhos e rede deste aparelho.",
+    botao: "Configurações",
+    dica: "suas configurações: áudio, vídeo, identidade, conta, aparência, atalhos e rede",
+  }),
+  tudo: Object.freeze({
+    titulo: "Configurações",
+    anuncio: "Configurações. Deste aparelho, e do servidor para quem pode mudá-lo.",
+  }),
+  servidor: Object.freeze({
+    titulo: "Configurações do servidor",
+    anuncio: "Configurações do servidor. O link, quem entra, o nome e a imagem, e os MODs dele.",
+  }),
+});
+
+/** O menu do nome do servidor (`menu-servidor.js`). */
+const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
+  abrir: (servidor) => (servidor ? `Menu de ${servidor}` : "Menu do servidor"),
+  configuracoes: "Configurações do servidor",
+  convidar: "Convidar pessoas",
+  pedidos: "Pedidos para entrar",
+  cargos: "Cargos",
+  moderacao: "Moderação",
+  mods: "Mods do servidor",
+  meus: "Meus servidores",
+  sair: "Sair do servidor",
+});
+
+/** O painel da chamada acima do nome (`painel-chamada.js`). */
+const FRASES_DO_PAINEL_DA_CHAMADA = Object.freeze({
+  rotulo: "Chamada em andamento",
+  controles: "Controles da chamada",
+  qualidade: Object.freeze({ boa: "Conexão boa", instavel: "Conexão instável", caiu: "Conexão caiu" }),
+  voltar: (sala, servidor) => (servidor ? `Voltar à chamada em ${sala}, ${servidor}` : `Voltar à chamada em ${sala}`),
+  cameraLa: (servidor) => `Abrir a chamada em ${servidor} para ligar a câmera`,
+  telaLa: (servidor) => `Abrir a chamada em ${servidor} para compartilhar a tela`,
+  sair: "Sair da chamada",
+  sairDe: (sala, servidor) => `Sair de ${sala}, em ${servidor}: você para de ouvir e de falar nessa sala`,
+});
 // NAVEGACAO-2-FIM

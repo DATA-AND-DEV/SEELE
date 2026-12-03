@@ -1065,3 +1065,8 @@
 :where(:root[data-casca="celular"]) .adicionar-previa-texto strong { font-size: calc(var(--seele-t-secao) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-texto span { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-fatos { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .menu-servidor-item { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-chamada-qualidade { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-chamada-sala { font-size: inherit; }
+:where(:root[data-casca="celular"]) #painel-chamada-sala-nome { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-chamada-servidor { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }

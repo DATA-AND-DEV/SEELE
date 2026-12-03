@@ -212,3 +212,182 @@ nav.trilha > img.trilha-logo {
   border-radius: var(--seele-raio-pilula);
   background: var(--seele-laranja-nerv);
 }
+
+/* ------------------------- 3. o menu do nome do servidor e as duas portas */
+
+/* O botão cobre o cabeçalho inteiro do servidor; o nome continua sendo o <h2>. */
+div.canais-servidor:has(> #menu-servidor-abrir) {
+  position: relative;
+  padding-right: 36px;
+}
+
+#menu-servidor-abrir {
+  position: absolute;
+  inset: -6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 var(--seele-e1);
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: transparent;
+  color: var(--seele-osso-apagado);
+  cursor: pointer;
+  z-index: 1;
+}
+#menu-servidor-abrir:hover { background: var(--seele-selected); color: var(--seele-osso); }
+#menu-servidor-abrir:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+#menu-servidor-abrir[aria-expanded="true"] .menu-servidor-seta { transform: rotate(180deg); }
+.menu-servidor-seta { display: grid; place-items: center; transition: transform 120ms ease; }
+
+/* O texto do cabeçalho fica por cima do desenho do botão, mas deixa o clique passar. */
+div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.menu-servidor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + var(--seele-e1));
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-negro-painel);
+  box-shadow: var(--seele-sombra-menu, none);
+}
+
+.menu-servidor-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: transparent;
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-corpo);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+.menu-servidor-item:hover,
+.menu-servidor-item:focus-visible { background: var(--seele-selected); outline: none; }
+.menu-servidor-item:focus-visible { box-shadow: inset 0 0 0 2px var(--seele-laranja-hover); }
+.menu-servidor-perigo { color: var(--seele-vermelho-claro); }
+.menu-servidor-perigo:hover { background: var(--seele-vermelho-fraco); }
+
+/* As duas portas da configuração: o índice mostra só os grupos da porta aberta. */
+#tela-server[data-porta="pessoal"] [data-porta-da-secao="servidor"] { display: none; }
+#tela-server[data-porta="servidor"] nav :is(p, ul):not([data-porta-da-secao]) { display: none; }
+
+/* ---------------------------------------- 4. o painel da chamada acima do nome */
+
+#painel-chamada {
+  /* O `.operador` é flex: o painel ocupa a linha inteira, acima do nome. */
+  flex: 1 0 100%;
+  width: 100%;
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--seele-e1);
+  padding: 12px;
+  margin-bottom: var(--seele-e1);
+  border: var(--seele-b) solid var(--seele-linha);
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-controle);
+  font-family: var(--seele-ui);
+}
+#painel-chamada[hidden] { display: none; }
+
+#painel-chamada-qualidade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--seele-t-dado);
+  font-weight: 500;
+  color: var(--seele-fosforo);
+}
+#painel-chamada-qualidade::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: var(--seele-raio-pilula);
+  background: currentColor;
+}
+#painel-chamada-qualidade[data-qualidade="instavel"] { color: var(--seele-laranja-claro); }
+#painel-chamada-qualidade[data-qualidade="caiu"] { color: var(--seele-vermelho-claro); }
+
+#painel-chamada-sala {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 2px 4px;
+  margin: 0 -4px;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  background: transparent;
+  color: var(--seele-osso);
+  font: inherit;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+#painel-chamada-sala:hover { background: var(--seele-controle-hover); }
+#painel-chamada-sala-nome {
+  font-size: var(--seele-t-corpo);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#painel-chamada-servidor {
+  font-size: var(--seele-t-dado);
+  color: var(--seele-osso-apagado);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#painel-chamada-controles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  gap: 6px;
+}
+#painel-chamada-controles > button {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  padding: 0;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-negro-painel);
+  color: var(--seele-osso);
+  cursor: pointer;
+}
+#painel-chamada-controles > button[hidden] { display: none; }
+#painel-chamada-controles > button:hover { background: var(--seele-controle-hover); }
+#painel-chamada-controles > button:is([data-ativo="sim"], [aria-pressed="true"]) {
+  background: var(--seele-laranja-fraco);
+  border-color: var(--seele-laranja-nerv);
+  color: var(--seele-laranja-claro);
+}
+#painel-chamada-controles > button[aria-disabled="true"] { opacity: 0.5; }
+#painel-chamada-controles > button[data-perigo] { color: var(--seele-vermelho-claro); }
+#painel-chamada-controles > button[data-perigo]:hover { background: var(--seele-vermelho-fraco); }
+#painel-chamada :is(button):focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+#painel-chamada-controles svg { width: 18px; height: 18px; }
+
+/* Com o painel da sala à vista, os controles da sala no pé do operador seriam
+   os mesmos botões duas vezes: a fileira sai, e volta com a grade na tela. */
+div.operador:has(> #painel-chamada[data-origem="aqui"]:not([hidden])) > div.operador-fileira { display: none; }

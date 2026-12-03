@@ -1547,13 +1547,39 @@
         `desenharCabecaDoServidor`, em `tela-sessao.js`, escreve os nós com o
         que `#barra-servidor-*` já escreve. O endereço saiu na 0.19.1.
       -->
+      <!--
+        **O menu do nome do servidor** (Interface 2.0, protótipo `ServerMenu.tsx`).
+        As configurações ficam em duas portas, e nunca duas engrenagens lado a
+        lado: o que é **seu** (áudio, vídeo, identidade, conta, aparência,
+        atalhos, rede) abre pela engrenagem junto ao seu nome, embaixo; o que é
+        **do servidor** (convidar, pedidos para entrar, cargos, moderação, MODs,
+        nome e imagem, sair) abre por aqui. O botão cobre o cabeçalho inteiro —
+        o nome continua sendo o `<h2>` que `desenharCabecaDoServidor` escreve —,
+        e cada item só aparece para quem pode usá-lo (`menu-servidor.js`).
+      -->
       <div class="canais-servidor">
+        <button id="menu-servidor-abrir" class="menu-servidor-abrir" type="button"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="menu-servidor">
+          <span class="menu-servidor-seta" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+        </button>
         <div class="canais-servidor-linha">
           <h2 id="canais-servidor-nome" class="canais-servidor-nome"></h2>
           <span id="canais-servidor-chip" class="canais-servidor-chip" data-padrao="">
             <svg class="canais-servidor-escudo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
             <span id="canais-servidor-chip-texto"></span>
           </span>
+        </div>
+        <div id="menu-servidor" class="menu-servidor" role="menu" aria-labelledby="menu-servidor-abrir" hidden>
+          <button id="menu-servidor-configuracoes" class="menu-servidor-item" type="button" role="menuitem" data-icone="ajustes"></button>
+          <button id="menu-servidor-convidar" class="menu-servidor-item" type="button" role="menuitem" data-icone="convidar"></button>
+          <button id="menu-servidor-pedidos" class="menu-servidor-item" type="button" role="menuitem" data-icone="pedidos"></button>
+          <button id="menu-servidor-cargos" class="menu-servidor-item" type="button" role="menuitem" data-icone="cargos"></button>
+          <button id="menu-servidor-moderacao" class="menu-servidor-item" type="button" role="menuitem" data-icone="moderacao"></button>
+          <button id="menu-servidor-mods" class="menu-servidor-item" type="button" role="menuitem" data-icone="mods"></button>
+          <button id="menu-servidor-meus" class="menu-servidor-item" type="button" role="menuitem" data-icone="casa"></button>
+          <button id="menu-servidor-sair" class="menu-servidor-item menu-servidor-perigo" type="button" role="menuitem" data-icone="sair" data-perigo></button>
         </div>
       </div>
       <div class="canais-rolagem">
@@ -1661,6 +1687,27 @@
           não empurra o SAIR para fora da vista.
         -->
         <div id="operador-mods" class="operador-mods" hidden></div>
+        <!--
+          **O painel da chamada** (Interface 2.0, protótipo `CallPanel.tsx`):
+          com a grade fora da tela — ou a voz numa sala de outro servidor —, a
+          conexão, a sala (que leva de volta à chamada), o servidor e os
+          controles. Cada botão aperta o do operador e copia o estado dele:
+          nenhuma lógica de voz mora aqui (`painel-chamada.js`).
+        -->
+        <section id="painel-chamada" class="painel-chamada" aria-labelledby="painel-chamada-sala-nome" hidden>
+          <p id="painel-chamada-qualidade" class="painel-chamada-qualidade" role="status"></p>
+          <button id="painel-chamada-sala" class="painel-chamada-sala" type="button">
+            <span id="painel-chamada-sala-nome" class="painel-chamada-sala-nome"></span>
+            <span id="painel-chamada-servidor" class="painel-chamada-servidor"></span>
+          </button>
+          <div id="painel-chamada-controles" class="painel-chamada-controles" role="group">
+            <button id="painel-chamada-mudo" class="painel-chamada-botao" type="button"></button>
+            <button id="painel-chamada-surdo" class="painel-chamada-botao" type="button"></button>
+            <button id="painel-chamada-camera" class="painel-chamada-botao" type="button" hidden></button>
+            <button id="painel-chamada-tela" class="painel-chamada-botao" type="button" hidden></button>
+            <button id="painel-chamada-sair" class="painel-chamada-botao" type="button" data-perigo></button>
+          </div>
+        </section>
         <div class="operador-topo">
           <!--
             O bloco do operador vira botão na 0.9.0, e abre o perfil. A comp o
@@ -2998,8 +3045,16 @@
   comentário e culpou o elemento errado. Escrever o nome do atributo dentro de
   um comentário é escondê-lo de quem lê e mostrá-lo a quem varre.)
 -->
+<!--
+  **Duas portas, uma camada** (Interface 2.0). `data-porta` diz por onde se
+  entrou: `pessoal` (a engrenagem junto ao seu nome: este dispositivo, os MODs
+  desta máquina, o aplicativo) ou `servidor` (o menu do nome do servidor: este
+  servidor e os MODs dele). As seções são as mesmas de sempre, nenhuma sumiu: o
+  índice só mostra as da porta (`data-porta-da-secao` em cada grupo, e
+  `abrirSecao` troca de porta quando alguém abre direto uma seção da outra).
+-->
 <div id="tela-server" class="camada-server" role="dialog" aria-modal="true"
-     tabindex="-1" hidden
+     tabindex="-1" hidden data-porta="pessoal"
      data-foco="secao-audio"
      data-anuncio="Configurações. Deste computador, e do servidor para quem pode mudá-lo.">
   <div class="server">
@@ -3013,7 +3068,7 @@
           metade do que a tela faz - e a outra metade e justamente a que alguem
           nao encontraria procurando por ela.
         -->
-        <h1 class="server-marca-titulo">CONFIGURAÇÕES</h1>
+        <h1 id="server-marca-titulo" class="server-marca-titulo">CONFIGURAÇÕES</h1>
         <!--
           A frase era «Ajustes deste computador, e não deste servidor», e a
           segunda metade deixou de ser verdade no dia em que a última seção
@@ -3143,8 +3198,8 @@
         </li>
 <!-- CONTA-WEB-FIM -->
       </ul>
-      <p class="server-grupo" id="server-grupo-mods">MODS</p>
-      <ul class="server-secoes" aria-labelledby="server-grupo-mods">
+      <p class="server-grupo" id="server-grupo-mods" data-porta-da-secao="ambas">MODS</p>
+      <ul class="server-secoes" aria-labelledby="server-grupo-mods" data-porta-da-secao="ambas">
 <li>
           <!--
             MODS — ADR 0045. Aqui, e não na sessão, pelo mesmo argumento que põe
@@ -3168,8 +3223,8 @@
           </button>
         </li>
       </ul>
-      <p class="server-grupo" id="server-grupo-servidor">ESTE SERVIDOR</p>
-      <ul class="server-secoes" aria-labelledby="server-grupo-servidor">
+      <p class="server-grupo" id="server-grupo-servidor" data-porta-da-secao="servidor">ESTE SERVIDOR</p>
+      <ul class="server-secoes" aria-labelledby="server-grupo-servidor" data-porta-da-secao="servidor">
 <li id="secao-porta-item" hidden>
           <!--
             A PORTA só existe para quem hospeda, como o bloco do convite na
@@ -6825,6 +6880,10 @@
 <script src="palco-imagem.js"></script>
 <script src="camada-compartilhar.js"></script>
 <script src="tela-server.js"></script>
+<!-- O menu do nome do servidor: a porta das configurações do servidor (Interface 2.0). -->
+<script src="menu-servidor.js"></script>
+<!-- O painel da chamada acima do nome (Interface 2.0); depois de tela-chamada.js e camada-sessoes.js. -->
+<script src="painel-chamada.js"></script>
 <!-- PONTE-NO-SERVIDOR: a opção da porta (ADR 0074). -->
 <script src="entradas-pela-ponte.js"></script>
 <script src="tela-fim.js"></script>

@@ -2904,6 +2904,65 @@ ORDEM_DE_AJUSTES = ["ÁUDIO", "APARÊNCIA", "ESTE SERVIDOR", "MODS DESTE SERVIDO
                     "SOBRE", "SAIR DO SERVIDOR"]
 
 
+def menu_do_servidor(pg: Page) -> list[str]:
+    """O menu do nome do servidor (Interface 2.0, `menu-servidor.js`) no celular.
+
+    No desktop ele abre a porta do servidor das configurações; aqui as duas
+    portas são a aba AJUSTES, e o menu leva a ela, com a lista inteira, em vez
+    de abrir a camada solta por cima da aba SERVIDOR. Sem permissão para mudar o
+    servidor, ele oferece só o que se pode usar.
+    """
+    falhas = []
+    # O duble permite tudo; sem a permissão de mudar o servidor, primeiro.
+    pg.evaluate("SEELE_QUADRO.may_customise_server = false")
+    if not ir_para_aba(pg, "servidor", falhas):
+        return falhas
+    esperar_quadro(pg)
+    ler_menu = """(() => {
+        const visivel = (e) => !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0;
+        return {
+            botao: visivel(document.getElementById('menu-servidor-abrir')),
+            menu: visivel(document.getElementById('menu-servidor')),
+            itens: [...document.querySelectorAll('#menu-servidor .menu-servidor-item')].filter(visivel).map((b) => b.id),
+        };
+    })()"""
+    pg.click("#menu-servidor-abrir")
+    visto = pg.evaluate(ler_menu)
+    if not visto["botao"] or not visto["menu"]:
+        falhas.append(f"o nome do servidor não abre o menu na aba SERVIDOR: {visto}")
+    if "menu-servidor-configuracoes" in visto["itens"] or "menu-servidor-sair" not in visto["itens"]:
+        falhas.append(f"sem permissão, o menu oferece {visto['itens']}")
+    pg.keyboard.press("Escape")
+    # Com permissão para mudar o nome e a imagem.
+    pg.evaluate("SEELE_QUADRO.may_customise_server = true")
+    esperar_quadro(pg)
+    pg.click("#menu-servidor-abrir")
+    visto = pg.evaluate(ler_menu)
+    if "menu-servidor-configuracoes" not in visto["itens"]:
+        falhas.append(f"com permissão, falta «Configurações do servidor»: {visto['itens']}")
+        return falhas
+    pg.click("#menu-servidor-configuracoes")
+    pg.wait_for_timeout(500)
+    depois = pg.evaluate("""(() => {
+        const visivel = (e) => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
+        const camada = document.getElementById('tela-server');
+        const coluna = camada.querySelector('.server-coluna');
+        return {
+            aba: document.getElementById('tela-sessao').dataset.aba,
+            aberta: visivel(camada),
+            porta: camada.dataset.porta,
+            pagina: camada.getAttribute('data-cel-pagina'),
+            itens: [...coluna.querySelectorAll('button')].filter(visivel)
+                .filter((b) => !b.closest('.cel-perfil')).map((b) => (b.querySelector('.server-secao-nome') ?? b).textContent.trim()),
+        };
+    })()""")
+    if depois["aba"] != "ajustes" or not depois["aberta"] or depois["pagina"] != "lista":
+        falhas.append(f"«Configurações do servidor» não leva à aba AJUSTES: {depois}")
+    if depois["porta"] != "tudo" or depois["itens"] != ORDEM_DE_AJUSTES:
+        falhas.append(f"a aba AJUSTES perdeu seções pelo menu: {depois['itens']} (porta {depois['porta']})")
+    return falhas
+
+
 def aba_ajustes(pg: Page) -> list[str]:
     """A aba AJUSTES (Tarefa 9): SEU PERFIL, as seções na ordem do spec,
     o que o celular não faz, e as ações que o desktop já tem."""
@@ -4153,6 +4212,7 @@ CASOS: dict[str, Caso] = {
     # Termina fora do servidor (SAIR DO SERVIDOR): as medidas do aparelho
     # ficam com o ajustes-medida, que termina na lista.
     "aba-ajustes": Caso(levar=aba_ajustes, medir=False),
+    "menu-do-servidor": Caso(levar=menu_do_servidor, medir=False),
     # O aparelho (Tarefa 12). O texto do sistema a 150 % passa pelas abas já
     # adaptadas, com as mesmas medidas.
     "faixa-de-voz-150": Caso(levar=faixa_de_voz, escala=1.5, raiz="#voz, .cel-abas, #aviso-fone, #aviso-audio"),

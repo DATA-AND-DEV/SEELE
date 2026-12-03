@@ -800,6 +800,10 @@ function desenharCabecaDoServidor(snapshot) {
   const escrever = (no, texto) => { if (no.textContent !== texto) no.textContent = texto; };
   escrever(nome, snapshot.server || "");
   porOTitulo(nome, snapshot.server || "");
+  // O menu do nome do servidor fala pelo nome dele (`menu-servidor.js`).
+  // Ele também guarda o retrato: as permissões dos itens vêm dele, a cada
+  // quadro, e não da configuração, que só se redesenha aberta.
+  if (typeof rotularOMenuDoServidor === "function") rotularOMenuDoServidor(snapshot);
   const chip = $("canais-servidor-chip");
   porODado(chip, "padrao", snapshot.link_state);
   porOEscondido(chip, !snapshot.link_state || snapshot.link_state === "Verified");
@@ -1644,6 +1648,11 @@ function desenharOperador(snapshot) {
   // ouve. Dizer «microfone abre enquanto segura ESPAÇO · ouvindo» nesta vista
   // afirmaria sobre esta conversa o que é da outra. A tecla nunca traz a voz
   // para cá: só o TRAZER A VOZ PARA CÁ, ou entrar numa sala daqui.
+  //
+  // O painel da chamada acima do nome (Interface 2.0, `painel-chamada.js`):
+  // aqui, depois do microfone e do fone que ele espelha, e antes da saída da
+  // voz noutra sessão — que é justamente um dos casos em que ele aparece.
+  if (typeof desenharOPainelDaChamada === "function") desenharOPainelDaChamada(snapshot);
   if (vozNoutra) {
     escreverOTexto($("voz-estado"), [
       snapshot.voice_mode === "PushToTalk"
@@ -1666,7 +1675,6 @@ function desenharOperador(snapshot) {
   ]
     .filter(Boolean)
     .join(" · "));
-
 }
 
 /**

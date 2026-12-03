@@ -126,7 +126,51 @@ function vistaDoServer(vista) {
   if (tela.dataset.vista !== vista) tela.dataset.vista = vista;
 }
 
+// ---- as duas portas (Interface 2.0): a engrenagem junto ao nome abre a `pessoal`, o menu do nome do servidor a `servidor`.
+
+/** A porta de uma seção: a do grupo dela (`data-porta-da-secao`), e `pessoal` sem marca. */
+function portaDaSecao(botao) {
+  return botao?.closest("[data-porta-da-secao]")?.dataset.portaDaSecao ?? "pessoal";
+}
+
+/** A seção aparece no índice desta porta? (A `tudo` lista todas.) */
+function secaoNaPorta(botao, porta) {
+  const dela = portaDaSecao(botao);
+  return porta === "tudo" || dela === "ambas" || dela === porta;
+}
+
+/**
+ * Põe a camada numa porta: o índice filtra pelo CSS (`navegacao-2.css`), e o
+ * título diz qual das duas é. Os textos são de `FRASES_DAS_CONFIGURACOES`.
+ */
+function porNaPorta(porta) {
+  const tela = $("tela-server");
+  if (tela.dataset.porta !== porta) tela.dataset.porta = porta;
+  const f = FRASES_DAS_CONFIGURACOES[porta] ?? FRASES_DAS_CONFIGURACOES.pessoal;
+  const titulo = $("server-marca-titulo");
+  if (titulo && titulo.textContent !== f.titulo) titulo.textContent = f.titulo;
+  tela.dataset.anuncio = f.anuncio;
+}
+
+/**
+ * A primeira seção à vista na porta, para quando a lembrada é da outra. As que
+ * são só desta porta antes das que as duas dividem (MODS): quem abriu as
+ * configurações do servidor quer começar pelo servidor.
+ */
+function primeiraSecaoDaPorta(porta) {
+  const visiveis = [...document.querySelectorAll(".server-secao[data-painel]")]
+    .filter((botao) => secaoNaPorta(botao, porta) && !botao.closest("li")?.hidden);
+  return visiveis.find((botao) => portaDaSecao(botao) === porta) ?? visiveis[0] ?? null;
+}
+
 function abrirSecao(id) {
+  // **Abrir direto uma seção da outra porta troca de porta** (Interface 2.0):
+  // a portaria abre A PORTA, e uma recusa leva à MICROFONE E SOM; o índice
+  // acompanha, em vez de mostrar um painel que a coluna não lista.
+  // (Com guarda: os testes que recortam esta função a rodam sem as portas.)
+  const daSecao = typeof portaDaSecao === "function" ? portaDaSecao($(id)) : "ambas";
+  const portaAgora = $("tela-server").dataset.porta;
+  if (daSecao !== "ambas" && portaAgora !== "tudo" && daSecao !== portaAgora) porNaPorta(daSecao);
   // Qualquer abertura de seção que não seja a do próprio abrirServer (o toque na lista, um atalho de outra tela) mostra a seção.
   const vinhaDoIndice = $("tela-server").dataset.vista === "indice";
   if (!abrindoOServer && SERVER_ESTREITO && SERVER_ESTREITO.matches) vistaDoServer("secao");
@@ -831,10 +875,30 @@ async function escolherModo(modo) {
 }
 
 /** Abre a configuração, lembrando de onde. */
-async function abrirServer(origem) {
+async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" : "tudo") {
   // Com a tela de origem ainda visível, ou não há foco a lembrar: é o que
   // devolve a engrenagem — ou o TERMINAL SERVER da entrada — a quem a apertou.
   guardarFoco(origem);
+  // A porta por onde se entrou (Interface 2.0): a engrenagem junto ao nome é a
+  // `pessoal`; o menu do nome do servidor, a `servidor`. Fora da sessão (a
+  // engrenagem da entrada) não há menu do servidor ao lado, e a camada abre na
+  // `tudo`, a lista inteira de antes: quem hospeda pela entrada continua
+  // alcançando A PORTA. A seção lembrada da
+  // outra porta dá lugar à primeira desta **já no primeiro quadro**, antes de
+  // qualquer espera: o painel à vista é sempre um que o índice lista.
+  porNaPorta(porta);
+  const lembrada = document.querySelector('.server-secao[aria-current="true"]');
+  if (!lembrada || lembrada.closest("li")?.hidden || !secaoNaPorta(lembrada, porta)) {
+    const primeira = primeiraSecaoDaPorta(porta);
+    if (primeira) {
+      abrindoOServer = true;
+      try {
+        abrirSecao(primeira.id);
+      } finally {
+        abrindoOServer = false;
+      }
+    }
+  }
   // A tela de origem **fica visível atrás**: este é um diálogo desde a 0.9.0,
   // e o que está atrás é justamente o que se está tentando consertar.
   telaDeOrigem = origem;
@@ -1801,7 +1865,9 @@ async function instalarAtualizacao(confirmada = null) {
 // ------------------------------------------------------------------- ligação
 
 $("botao-server").addEventListener("click", () => abrirServer("tela-boot"));
-$("botao-server-sessao").addEventListener("click", () => abrirServer("tela-sessao"));
+// A engrenagem junto ao nome: a porta pessoal. A do servidor é o menu do nome
+// do servidor (`menu-servidor.js`).
+$("botao-server-sessao").addEventListener("click", () => abrirServer("tela-sessao", "pessoal"));
 $("server-fechar").addEventListener("click", fecharServer);
 
 // Clicar no véu fecha, como em toda camada desta janela — o
