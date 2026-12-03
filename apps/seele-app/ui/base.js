@@ -1478,7 +1478,9 @@ function donoDaRegiao(mod, instancia) {
      * O bilhete de gesto de um clique em botão, ou `null`: só o MOD com o poder
      * `porta` o recebe, e o evento dos outros sai como sempre saiu.
      */
-    emitirGesto: () => (temOPoderPorta(mod) ? emitirGesto(instancia) : null),
+    // O bilhete de gesto: do túnel e do `salvar` (poder `porta`), e do
+    // importador, que reabre uma janela recusada só com um clique.
+    emitirGesto: () => (temOPoderPorta(mod) || temOPoderImportar(mod) ? emitirGesto(instancia) : null),
     // Uma superfície deste MOD fechou: a prévia do tema que era dela sai (17g).
     aoFecharASuperficie: (chave) => aoFecharASuperficieDaPrevia(mod.id, chave),
     // A API do pacote: as superfícies que ele tem dependem dela — a `folha` na
@@ -3624,6 +3626,12 @@ const CAPACIDADES_POR_API = Object.freeze({
     "superficies", "contribuicoes", "estilos", "classes", "volume",
     "arquivo", "tema", "retrato", "eventos-da-tela", "aviso-do-servidor", "acoes",
   ]),
+  // A API 9 (`api/v9.json`, `capacidades_da_api(9)`): a lista da 8. O
+  // `importar` é do poder do manifesto, e não da versão (`podePedir`).
+  9: Object.freeze([
+    "superficies", "contribuicoes", "estilos", "classes", "volume",
+    "arquivo", "tema", "retrato", "eventos-da-tela", "aviso-do-servidor", "acoes",
+  ]),
   // As 3, 4 e 5 saíram no corte (tarefa 13 do plano da F3), como os braços
   // delas em `capacidades_da_api`: este app não as executa, e quem as roda é a
   // linha do Servidor 0.15. Um pacote delas é recusado ao carregar.
@@ -3656,6 +3664,21 @@ const CAPACIDADE_DA_MENSAGEM = Object.freeze({
   "tunel-entrar": "tunel",
   // `SeeleUI.salvar` (API 8 parte 6): do mesmo poder `porta`.
   salvar: "salvar",
+  // O importador (API 9): a capacidade é do poder `importar`, como o `tunel`
+  // é da `porta`. `podePedir` a soma quando o MOD declara o poder.
+  "importar-dono": "importar",
+  "importar-aceite": "importar",
+  "importar-chave-pedir": "importar",
+  "importar-chave-tem": "importar",
+  "importar-chave-esquecer": "importar",
+  "importar-buscar": "importar",
+  "importar-cargo": "importar",
+  "importar-canal": "importar",
+  "importar-pessoa": "importar",
+  "importar-historico": "importar",
+  "importar-anexo": "importar",
+  "importar-estado-ler": "importar",
+  "importar-estado-gravar": "importar",
 });
 
 /**
@@ -3678,7 +3701,9 @@ function podePedir(mod, tipo) {
   // listas diferentes, e a lista por API continua a mesma. `poderes` vem de
   // `mods_instalados`, lido do manifesto do pacote cujo hash esta janela
   // conferiu — e nunca de um campo da mensagem.
-  const tem = temOPoderPorta(mod) ? [...daApi, "tunel", "salvar"] : daApi;
+  const tem = temOPoderPorta(mod) ? [...daApi, "tunel", "salvar"] : [...daApi];
+  // **O `importar` também é do poder** (API 9), e pela mesma razão.
+  if (temOPoderImportar(mod)) tem.push("importar");
   return tem.includes(exigida);
 }
 
@@ -3722,6 +3747,314 @@ function gastarGesto(instancia, gesto) {
  */
 function temOPoderPorta(mod) {
   return Number(mod?.api) >= 8 && Array.isArray(mod?.poderes) && mod.poderes.includes("porta");
+}
+
+/**
+ * Este MOD declara o poder `importar`? O poder nasce na API 9: um manifesto de
+ * API anterior com ele é recusado ao instalar, e aqui o número também é
+ * conferido — a segunda porta, como em `temOPoderPorta`.
+ */
+function temOPoderImportar(mod) {
+  return Number(mod?.api) >= 9 && Array.isArray(mod?.poderes) && mod.poderes.includes("importar");
+}
+
+/**
+ * **O teto de uma resposta do importador ao MOD.** A fila de entrada do
+ * executor tem 256 KiB (`BYTES_NA_FILA`, em `seele-motor`): uma resposta maior
+ * não entra, e o MOD esperaria para sempre. Com folga para o que já estiver na
+ * fila, a resposta vai até 192 KiB; acima, `grande-demais`, e o MOD pede menos
+ * de uma vez (a página do Discord com 50, depois 25; emenda do plano).
+ */
+const TETO_DA_RESPOSTA_DO_IMPORTADOR = 192 * 1024;
+
+/** Os nomes de chave do robô: `[a-z0-9-]`, de 1 a 32, sem `-` nas pontas. */
+function nomeDeChaveDoImportadorValido(nome) {
+  return typeof nome === "string" && /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(nome);
+}
+
+/** As chaves do estado: `[a-z0-9-]`, de 1 a 64 (emenda do plano). */
+function chaveDoEstadoValida(chave) {
+  return typeof chave === "string" && /^[a-z0-9-]{1,64}$/.test(chave);
+}
+
+/** Um objeto comum (não lista, não nulo), ou a recusa `valor-invalido`. */
+function objetoDoImportador(mod, tipo, valor) {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) {
+    throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} sem um objeto`);
+  }
+  return valor;
+}
+
+/** Texto, ou a recusa `valor-invalido` com o campo. */
+function textoDoImportador(mod, tipo, valor, campo, { opcional = false } = {}) {
+  if (opcional && (valor === undefined || valor === null)) return null;
+  if (typeof valor !== "string") {
+    throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com «${campo}» que não é texto`, { campo });
+  }
+  return valor;
+}
+
+/** Número inteiro não negativo, ou a recusa `valor-invalido` com o campo. */
+function inteiroDoImportador(mod, tipo, valor, campo, { opcional = false } = {}) {
+  if (opcional && (valor === undefined || valor === null)) return null;
+  if (!Number.isSafeInteger(valor) || valor < 0) {
+    throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com «${campo}» que não é um inteiro`, { campo });
+  }
+  return valor;
+}
+
+/** Lista de textos, ou a recusa `valor-invalido` com o campo. */
+function textosDoImportador(mod, tipo, valor, campo) {
+  const lista = valor ?? [];
+  if (!Array.isArray(lista) || lista.length > 64 || !lista.every((item) => typeof item === "string")) {
+    throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com «${campo}» que não é uma lista de nomes`, { campo });
+  }
+  return lista;
+}
+
+/** Uma mensagem do passado, nos nomes do plano, conferida na forma. */
+function mensagemDoImportador(mod, tipo, valor) {
+  const m = objetoDoImportador(mod, tipo, valor);
+  return {
+    origem: textoDoImportador(mod, tipo, m.origem, "origem"),
+    autor: inteiroDoImportador(mod, tipo, m.autor, "autor"),
+    emSegundos: inteiroDoImportador(mod, tipo, m.emSegundos, "emSegundos"),
+    corpo: textoDoImportador(mod, tipo, m.corpo, "corpo"),
+    cita: textoDoImportador(mod, tipo, m.cita, "cita", { opcional: true }),
+  };
+}
+
+/**
+ * **O importador** (API 9, poder `importar`; plano do importador, §4):
+ * atende os pedidos de `SeeleUI.importar` e devolve o valor da resposta.
+ *
+ * A casca confere a forma e o tamanho; o Rust confere o resto — o poder, o
+ * aceite guardado para este pacote e este servidor, e o proprietário —, e a
+ * recusa dele chega ao MOD pelo nome (`{ Recusado: { motivo } }`). As duas
+ * janelas (o aceite e a chave) são do produto, em `camada-importar.js`.
+ *
+ * Os argumentos de cada `invoke` são escritos por extenso: é o que o guarda de
+ * `tests/frontend.rs` lê para conferir com os parâmetros do comando.
+ */
+async function atenderOImportador(mod, instancia, m) {
+  const tipo = m.tipo;
+  const geracao = instancia.geracao;
+  const carimbo = carimboDaInstancia(instancia) ? { carimbo: carimboDaInstancia(instancia) } : {};
+  const alvo = {
+    modId: mod.id,
+    geracao,
+    carimbo: carimbo.carimbo ?? null,
+    // As origens do manifesto conferido, e nunca da mensagem.
+    origens: Array.isArray(mod.origens) ? mod.origens : [],
+  };
+  // Uma janela recusada só reabre com um clique: sem isso, um MOD num laço
+  // poria o aceite (ou o campo da chave) na frente de quem usa sem parar.
+  instancia.importarPedeClique ??= { aceite: false, chave: false };
+  const exigirOCliqueDepoisDeRecusar = (janela) => {
+    if (!instancia.importarPedeClique[janela]) return;
+    if (!gastarGesto(instancia, m.gesto)) {
+      throw recusaAoMod(
+        "fora-de-um-clique",
+        `${mod.id}: ${tipo} depois de uma recusa, sem o bilhete de um clique`,
+      );
+    }
+  };
+  const abrirAJanela = async (janela, abrir) => {
+    if (importadorOcupado()) throw recusaAoMod("ocupado", `${mod.id}: ${tipo} com outra janela do importador aberta`);
+    exigirOCliqueDepoisDeRecusar(janela);
+    // A janela sai com o MOD: se ele sair com ela aberta, ela fecha como
+    // recusa. Fechada por resposta, a entrada sai da lista de descarte.
+    const soltar = instancia.registrar?.(`${mod.id}: a janela do importador`, () => fecharOImportadorDoMod(mod.id));
+    let sim = false;
+    try {
+      sim = await abrir();
+    } finally {
+      soltar?.esquecer?.();
+    }
+    instancia.importarPedeClique[janela] = !sim;
+    return sim;
+  };
+  const jaAceito = async () => {
+    const lido = await invoke("importar_aceite", { geracao, id: mod.id, ...carimbo });
+    return lido?.aceito === true;
+  };
+
+  let valor;
+  switch (tipo) {
+    case "importar-dono": {
+      const lido = await invoke("importar_dono", { geracao, id: mod.id, ...carimbo });
+      valor = { dono: lido?.dono === true, cego: lido?.cego === true };
+      break;
+    }
+    case "importar-aceite": {
+      if (!(await jaAceito()) && !(await abrirAJanela("aceite", () => abrirOAceiteDoImportador(alvo)))) {
+        throw recusaAoMod("recusado", `${mod.id}: o aceite do importador foi recusado`);
+      }
+      valor = { aceito: true };
+      break;
+    }
+    case "importar-chave-pedir": {
+      if (!nomeDeChaveDoImportadorValido(m.nome)) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com um nome que não é [a-z0-9-] de 1 a 32`, { campo: "nome" });
+      }
+      // Sem aceite não há para que pedir: o Rust recusaria o guardar, e a
+      // pessoa teria colado o código à toa.
+      if (!(await jaAceito())) throw recusaAoMod("sem-aceite", `${mod.id}: ${tipo} sem o aceite guardado`);
+      const guardada = await abrirAJanela("chave", () => abrirAJanelaDaChave(alvo, {
+        nome: m.nome,
+        titulo: typeof m.titulo === "string" ? m.titulo : "",
+        explicacao: typeof m.explicacao === "string" ? m.explicacao : "",
+      }));
+      valor = guardada ? { guardada: true } : null;
+      break;
+    }
+    case "importar-chave-tem":
+    case "importar-chave-esquecer": {
+      if (!nomeDeChaveDoImportadorValido(m.nome)) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com um nome que não é [a-z0-9-] de 1 a 32`, { campo: "nome" });
+      }
+      if (tipo === "importar-chave-tem") {
+        valor = (await invoke("importar_chave_tem", { geracao, id: mod.id, ...carimbo, nome: m.nome })) === true;
+      } else {
+        await invoke("importar_chave_esquecer", { geracao, id: mod.id, ...carimbo, nome: m.nome });
+        valor = null;
+      }
+      break;
+    }
+    case "importar-buscar": {
+      const url = textoDoImportador(mod, tipo, m.url, "url");
+      // Só `https`: o Rust confere o host contra as origens do manifesto, e
+      // um esquema sem cifra nem chega a ele.
+      if (!url.startsWith("https://") || url.length > 2048) {
+        throw recusaAoMod("fora-das-origens", `${mod.id}: ${tipo} com um endereço que não é https`);
+      }
+      const chave = textoDoImportador(mod, tipo, m.chave, "chave", { opcional: true });
+      if (chave !== null && !nomeDeChaveDoImportadorValido(chave)) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com um nome de chave que não é [a-z0-9-] de 1 a 32`, { campo: "chave" });
+      }
+      const esquema = textoDoImportador(mod, tipo, m.esquema, "esquema", { opcional: true });
+      if (esquema !== null && !/^[A-Za-z]{1,16}$/.test(esquema)) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com um esquema que não é uma palavra`, { campo: "esquema" });
+      }
+      valor = await invoke("importar_buscar", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        url,
+        ...(chave === null ? {} : { chave }),
+        ...(esquema === null ? {} : { esquema }),
+      });
+      break;
+    }
+    case "importar-cargo": {
+      const o = objetoDoImportador(mod, tipo, m.valor);
+      valor = await invoke("importar_cargo", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
+        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
+        concede: textosDoImportador(mod, tipo, o.concede, "concede"),
+        restringe: textosDoImportador(mod, tipo, o.restringe, "restringe"),
+        posicao: inteiroDoImportador(mod, tipo, o.posicao ?? 0, "posicao"),
+      });
+      break;
+    }
+    case "importar-canal": {
+      const o = objetoDoImportador(mod, tipo, m.valor);
+      if (o.tipo !== "texto" && o.tipo !== "voz") {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com «tipo» que não é texto nem voz`, { campo: "tipo" });
+      }
+      valor = await invoke("importar_canal", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
+        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
+        tipo: o.tipo,
+        limite: inteiroDoImportador(mod, tipo, o.limite ?? 0, "limite"),
+        leituraExige: inteiroDoImportador(mod, tipo, o.leituraExige, "leituraExige", { opcional: true }),
+        escritaExige: inteiroDoImportador(mod, tipo, o.escritaExige, "escritaExige", { opcional: true }),
+      });
+      break;
+    }
+    case "importar-pessoa": {
+      const o = objetoDoImportador(mod, tipo, m.valor);
+      const figura = textoDoImportador(mod, tipo, o.figura, "figura", { opcional: true });
+      valor = await invoke("importar_pessoa", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
+        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
+        ...(figura === null ? {} : { figura }),
+      });
+      break;
+    }
+    case "importar-historico": {
+      const o = objetoDoImportador(mod, tipo, m.valor);
+      if (!Array.isArray(o.mensagens) || o.mensagens.length === 0) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} sem mensagens`, { campo: "mensagens" });
+      }
+      valor = await invoke("importar_historico", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        canal: inteiroDoImportador(mod, tipo, o.canal, "canal"),
+        mensagens: o.mensagens.map((mensagem) => mensagemDoImportador(mod, tipo, mensagem)),
+      });
+      break;
+    }
+    case "importar-anexo": {
+      const o = objetoDoImportador(mod, tipo, m.valor);
+      const url = textoDoImportador(mod, tipo, o.url, "url");
+      if (!url.startsWith("https://") || url.length > 2048) {
+        throw recusaAoMod("fora-das-origens", `${mod.id}: ${tipo} com um endereço que não é https`);
+      }
+      valor = await invoke("importar_anexo", {
+        geracao,
+        id: mod.id,
+        ...carimbo,
+        canal: inteiroDoImportador(mod, tipo, o.canal, "canal"),
+        mensagem: mensagemDoImportador(mod, tipo, o.mensagem),
+        url,
+        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
+        tipo: textoDoImportador(mod, tipo, o.tipo, "tipo"),
+        tamanho: inteiroDoImportador(mod, tipo, o.tamanho, "tamanho"),
+      });
+      break;
+    }
+    case "importar-estado-ler":
+    case "importar-estado-gravar": {
+      if (!chaveDoEstadoValida(m.chave)) {
+        throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com uma chave que não é [a-z0-9-] de 1 a 64`, { campo: "chave" });
+      }
+      if (tipo === "importar-estado-ler") {
+        const lido = await invoke("importar_estado_ler", { geracao, id: mod.id, ...carimbo, chave: m.chave });
+        valor = typeof lido === "string" ? lido : null;
+      } else {
+        const texto = textoDoImportador(mod, tipo, m.texto, "texto");
+        if (new TextEncoder().encode(texto).length > 8 * 1024) {
+          throw recusaAoMod("grande-demais", `${mod.id}: ${tipo} com mais de 8 KiB`, { teto: 8 * 1024 });
+        }
+        await invoke("importar_estado_gravar", { geracao, id: mod.id, ...carimbo, chave: m.chave, texto });
+        valor = null;
+      }
+      break;
+    }
+    default:
+      throw recusaAoMod("tipo-desconhecido", `${mod.id}: o importador não conhece «${tipo}»`);
+  }
+  // **O que não cabe na fila do executor não sai**: recusado pelo nome, em vez
+  // de uma resposta que nunca chega.
+  const tamanho = new TextEncoder().encode(JSON.stringify(valor ?? null)).length;
+  if (tamanho > TETO_DA_RESPOSTA_DO_IMPORTADOR) {
+    throw recusaAoMod("grande-demais", `${mod.id}: a resposta de ${tipo} tem ${tamanho} bytes`, {
+      tamanho,
+      teto: TETO_DA_RESPOSTA_DO_IMPORTADOR,
+    });
+  }
+  return valor;
 }
 
 /**
@@ -4279,6 +4612,27 @@ const RECUSAS_AO_MOD = Object.freeze([
   "porta-local-ocupada",
   "sem-resposta",
   "fora-do-aceite",
+  // O importador (API 9, poder `importar`): as da casca (`recusado`,
+  // `ocupado`, `grande-demais`), as dos comandos `importar_*` do Rust e as de
+  // `RecusaDeImportacao` do servidor, em kebab-case. `so-o-dono` é das duas.
+  "recusado",
+  "ocupado",
+  "mod-sem-importar",
+  "so-o-dono",
+  "sem-aceite",
+  "fora-das-origens",
+  "sem-chave",
+  "grande-demais",
+  "rede",
+  "anexo-grande",
+  "falta-a-chave",
+  "origem-invalida",
+  "nome-invalido",
+  "canal-nao-existe",
+  "cargo-nao-existe",
+  "autor-nao-importado",
+  "data-invalida",
+  "figura-invalida",
 ]);
 
 /**
@@ -4713,6 +5067,26 @@ async function atenderOMod(mod, instancia, m) {
         responder(true, { valor: salvo ?? null });
         break;
       }
+      // ---- o importador (API 9, poder `importar`) ----
+      //
+      // Todos pelo mesmo atendente: a conferência da forma aqui, o aceite e o
+      // proprietário no Rust. A chave do robô vai da janela do produto direto
+      // ao Rust, e por isso nenhum destes leva valor de chave.
+      case "importar-dono":
+      case "importar-aceite":
+      case "importar-chave-pedir":
+      case "importar-chave-tem":
+      case "importar-chave-esquecer":
+      case "importar-buscar":
+      case "importar-cargo":
+      case "importar-canal":
+      case "importar-pessoa":
+      case "importar-historico":
+      case "importar-anexo":
+      case "importar-estado-ler":
+      case "importar-estado-gravar":
+        responder(true, { valor: await atenderOImportador(mod, instancia, m) });
+        break;
       default:
         // **Recusado e nomeado.** Uma mensagem que a API não conhece não pode
         // ser ignorada: quem escreveu o MOD ficaria esperando para sempre uma

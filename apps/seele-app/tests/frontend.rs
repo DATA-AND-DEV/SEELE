@@ -22908,6 +22908,24 @@ fn a_lista_fechada_das_recusas_e_a_do_v6() {
     );
     contrato.extend(do_tunel);
 
+    // **As do importador são da v9** (API 9, `recusas.importar`; ADR 0077),
+    // pela mesma razão: o contrato do poder `importar` nasceu depois da v8.
+    let v9: serde_json::Value =
+        serde_json::from_str(&read("../../api/v9.json")).expect("api/v9.json é JSON");
+    let do_importador: Vec<String> = v9
+        .pointer("/recusas/importar")
+        .and_then(serde_json::Value::as_array)
+        .expect("api/v9.json sem `recusas.importar`")
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .map(nome)
+        .collect();
+    assert!(
+        do_importador.len() >= 17,
+        "a leitura de `recusas.importar` do v9 quebrou: {do_importador:?}"
+    );
+    contrato.extend(do_importador);
+
     let fora_do_contrato: Vec<_> = janela
         .iter()
         .filter(|n| !contrato.contains(*n) && !do_servidor.contains(*n))
