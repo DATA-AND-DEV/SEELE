@@ -452,7 +452,7 @@ async function noCelular(navegador, url) {
       await CELULAR.ajudante("entrada").usar(identidade, { link: "link da bancada" });
     })()`);
     await pagina.locator("#cel-entrada-apelido").fill("ana");
-    await pagina.locator(".cel-entrada-pe button").filter({ hasText: /^ENTRAR$/ }).click();
+    await pagina.locator(".cel-entrada-pe button").filter({ hasText: /^Entrar$/ }).click();
     await pagina.locator('.cel-entrada-aviso[data-tipo="erro"]').waitFor();
     return pagina;
   }

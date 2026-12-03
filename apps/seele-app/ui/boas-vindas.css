@@ -95,6 +95,34 @@
   filter: blur(2px);
 }
 
+/* **Com um aviso de falha, o herói recolhe** (passada visual da 2.0). A falha
+   da entrada (`#boot-erro`) e o «Testar a conexão» que vem com ela moram no pé
+   da coluna do meio: com o herói inteiro por cima (título de 52 px, subtítulo
+   e a LE), a 1280 × 860 eles caíam abaixo da janela (`bancada/teste-de-
+   conexao.cjs`, B). O protótipo só desenha o herói sozinho, na primeira
+   abertura; com uma falha a dizer, o que importa é ela: fica o título, numa
+   linha, e a LE e o subtítulo saem. */
+:root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])):has(#boot-erro:not([hidden])) .boas-vindas {
+  padding-block: var(--seele-e2) 0;
+}
+:root:not([data-casca="celular"]) #tela-boot:has(#boot-erro:not([hidden])) :is(.boas-vindas-arte, .boas-vindas-lead) {
+  display: none;
+}
+:root:not([data-casca="celular"]) #tela-boot:has(#boot-erro:not([hidden])) .boas-vindas-titulo {
+  font-size: 28px;
+}
+
+/* **Janela baixa: o herói encolhe pela altura** (a LE e o título acompanham a
+   altura da janela, e não só a largura), para as colunas da entrada
+   começarem dentro da primeira tela. Acima de 900 px de altura, nada muda. */
+@media (max-height: 900px) {
+  .boas-vindas-arte { width: clamp(120px, min(18vw, 26vh), 260px); }
+  .boas-vindas-titulo { font-size: 44px; }
+}
+@media (max-height: 760px) {
+  .boas-vindas-titulo { font-size: 36px; }
+}
+
 /* Janela estreita: a LE vai para cima do título, menor, como no protótipo. */
 @media (max-width: 720px) {
   :root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
