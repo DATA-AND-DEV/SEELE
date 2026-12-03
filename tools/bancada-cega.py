@@ -117,8 +117,19 @@ def porta_livre(tipo=socket.SOCK_STREAM):
         return s.getsockname()[1]
 
 
+@functools.cache
+def origem_do_web_app():
+    """A origem do web app, lida do lugar único dela (a `ORIGEM_DO_NAVEGADOR`
+    do `seele-proto`, como faz o `xtask/web/links.mjs`), e não copiada."""
+    texto = (RAIZ / "crates/seele-proto/src/uri.rs").read_text(encoding="utf-8")
+    achado = re.search(r'pub const ORIGEM_DO_NAVEGADOR: &str = "([^"]+)"', texto)
+    if not achado:
+        sys.exit("não achei a ORIGEM_DO_NAVEGADOR em crates/seele-proto/src/uri.rs")
+    return achado.group(1)
+
+
 def link_do_navegador(seele):
-    return "https://seele.sh/#" + seele.removeprefix("seele://")
+    return f"https://{origem_do_web_app()}/#" + seele.removeprefix("seele://")
 
 
 class Bancada:

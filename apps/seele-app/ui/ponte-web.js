@@ -361,6 +361,9 @@ const COMANDOS_DA_PONTE = new Set([
   "importar_anexo", "importar_estado_ler", "importar_estado_gravar", "importar_dono",
   // O registro das chamadas é do aplicativo: aqui não há chamada gravada.
   "diagnostico_da_ultima_chamada",
+  // O servidor cego (ADR 0076, `cego-web.js`): o convite com a chave, o link
+  // dele e o aviso ao dono, pelo chaveiro da sessão, como no app.
+  "criar_convite_cego", "link_do_convite_cego", "dispensar_aviso_cego",
   // O perfil público (0.19, `perfis.js`): a lista e os dois verbos pelo `.wasm`
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
