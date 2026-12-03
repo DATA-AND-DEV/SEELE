@@ -1525,6 +1525,12 @@ async fn admitir(
     // Nada espera. Um pedido pendente derruba a conexão neste instante e fica
     // gravado; ver o cabeçalho de `portaria`.
     let impressao = seele_proto::transport::key_fingerprint(&public_key);
+    // O token do convite válido com que esta conexão chegou, antes de o
+    // membro abaixo deixar de gastá-lo: num servidor cego, é ele que devolve
+    // às chaves quem tinha sido expulso (ADR 0076, migração 26).
+    let convite_valido = passe
+        .as_ref()
+        .and_then(|passe| passe.token().map(str::to_owned));
     // **Quem já é membro não gasta uso de convite** (ADR 0071, pedido do dono
     // em 01/12/2026). Um link VIP circula no grupo, e o membro que clica nele
     // entra pela porta que já tinha — a portaria que o admitiu, ou a conta
@@ -1720,6 +1726,16 @@ async fn admitir(
             }
         }
     }
+
+    // **Quem foi expulso de um servidor cego e entrou de novo por um convite
+    // válido** volta às chaves: é o que expulsar quer dizer (ADR 0076). Sem
+    // convite, a expulsão gravada continua valendo, também depois de um
+    // reinício. Como ele já é membro, o convite não foi gasto acima (ADR
+    // 0071); mas o envelope dele com a chave chega igual, pela `Session`.
+    let readmitida = server.cego.is_some() && convite_valido.is_some() && {
+        let guard = server.persistence.lock().await;
+        crate::cego::readmitir(server, &guard, account.id)
+    };
 
     // Lido do PERSISTENCE, e não da [`ServerConfig`] que subiu o processo: renomear
     // com o servidor no ar é o caso normal — ADR 0032 —, e um nome que voltasse ao
@@ -1984,9 +2000,13 @@ async fn admitir(
         conjunto_aceito,
         aviso_de_mods,
         pela_ponte,
-        convite: passe
-            .as_ref()
-            .and_then(|passe| passe.token().map(str::to_owned)),
+        convite: if readmitida {
+            convite_valido
+        } else {
+            passe
+                .as_ref()
+                .and_then(|passe| passe.token().map(str::to_owned))
+        },
     })
 }
 
@@ -4205,8 +4225,10 @@ async fn run_session(
                             person: alvo,
                             reason: DisconnectReason::Kicked,
                         });
-                        // Num servidor cego, quem sai do grupo gira a chave.
-                        crate::cego::girar(server, alvo).await;
+                        // Num servidor cego, quem é expulso fica fora das
+                        // chaves novas (gravado no banco, até voltar por
+                        // convite) e a chave gira sem ele (ADR 0076).
+                        crate::cego::expulsar(server, alvo).await;
                     }
                     ClientMessage::BanPerson { person: alvo, reason, expires_at } => {
                         // Banning yourself locks a server whose only Comandante

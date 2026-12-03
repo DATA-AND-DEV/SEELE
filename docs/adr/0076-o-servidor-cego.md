@@ -93,6 +93,15 @@ cego mesmo sem a opção. Num servidor cego:
   seguinte vale, os outros são recusados (`EpocaFora`). Sem ninguém com a chave
   conectado, o giro espera, e até lá as mensagens novas seguem na época atual.
   Mensagens antigas continuam legíveis para quem tinha a época antiga.
+- **Quem foi tirado fica de fora das chaves novas, gravado no banco.** O banido
+  sai pela tabela `bans`; o expulso, pela `cego_expulsos` (migração 26): fica
+  fora das listas de giro, dos pedidos de entrega e dos envelopes **até entrar
+  de novo por um convite válido**, que é o que expulsar quer dizer. Expulsar
+  não é banir: ele pode reconectar, mas sem convite não recebe época nova, nem
+  depois de um reinício do `seeled` (na primeira versão a expulsão vivia só na
+  memória do processo, e o reinício devolvia a chave a quem tinha sido
+  expulso). Quem volta por convite recebe o envelope do convite e as épocas
+  que lhe faltam de quem as tem.
 - **Quem entra com o dono offline** lê assim que qualquer membro com a chave
   estiver conectado (o servidor lhe manda `CegoFaltaChave` e o app entrega
   sozinho, sem perguntar: quem decide quem é membro é a portaria, que já

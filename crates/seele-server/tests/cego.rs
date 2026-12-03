@@ -7,7 +7,8 @@
 //! membro; banir gira a chave e o banido fica de fora; dois giros na mesma
 //! hora, só um vale; o convite com a chave; o par 15 fica de fora; os
 //! remetentes de mídia não se repetem depois de um reinício; a voz cifrada
-//! passa íntegra; e o convite do dono e a recusa do `--cego` num banco em
+//! passa íntegra; a expulsão vale depois de um reinício, até a pessoa voltar
+//! por convite; e o convite do dono e a recusa do `--cego` num banco em
 //! claro, pelo `seeled` de verdade.
 //!
 //! Os pares são crus, como em `convite_vip.rs`, e cifram do lado do teste com
@@ -818,6 +819,153 @@ async fn banir_gira_sem_o_banido_e_so_o_primeiro_giro_vale() {
     assert_eq!(
         casa.contar("SELECT COUNT(*) FROM cego_envelopes WHERE epoca = 2"),
         2
+    );
+}
+
+// ---------------------------------------------------------------------------
+// (d2) a expulsão fica gravada: vale depois de reiniciar, até voltar por convite
+// ---------------------------------------------------------------------------
+
+/// Desliga o `seeled` da casa e sobe outro processo no mesmo banco (sem
+/// `--cego`: um banco cego sobe cego).
+async fn reiniciar(casa: Casa) -> Casa {
+    casa.daemon
+        .encerrar_avisando(DisconnectReason::ServerShuttingDown, Duration::from_secs(1))
+        .await;
+    let Casa { daemon, pasta, .. } = casa;
+    drop(daemon);
+    let casa = subir_em(pasta, false).await;
+    assert!(casa.daemon.e_cego(), "um banco cego subiu em claro");
+    casa
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_expulsao_vale_depois_de_reiniciar_ate_voltar_por_convite() {
+    let casa = subir(true).await;
+    let mut dono = entrar(casa.endereco, DONO, None).await;
+    dono.criar_a_primeira().await;
+    let mut kika = entrar(casa.endereco, 2, None).await;
+    entregar_o_que_falta(&mut dono, kika.pessoa).await;
+    assert!(kika.ter_chave(1, PRAZO).await);
+    let mut xis = entrar(casa.endereco, 4, None).await;
+    entregar_o_que_falta(&mut dono, xis.pessoa).await;
+    assert!(xis.ter_chave(1, PRAZO).await);
+    let expulso = xis.pessoa;
+    let material_do_expulso = xis.eu();
+
+    // O dono expulsa o Xis. O giro é pedido, e ninguém gira antes do reinício.
+    dono.mandar(&ClientMessage::KickPerson { person: expulso })
+        .await;
+    let gire = |quadro: &ServerMessage| match quadro {
+        ServerMessage::CegoGire { epoca: 2, membros } => Some(membros.clone()),
+        _ => None,
+    };
+    let antes = dono.esperar(gire).await;
+    assert!(antes.iter().all(|m| m.pessoa != expulso));
+    assert_eq!(
+        casa.contar(&format!(
+            "SELECT COUNT(*) FROM cego_expulsos WHERE pessoa = {}",
+            expulso.get()
+        )),
+        1,
+        "a expulsão não foi gravada no banco"
+    );
+    drop(dono);
+    drop(kika);
+    drop(xis);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // **Reinicia o seeled.** Era aqui que a expulsão, só da memória, se perdia.
+    let casa = reiniciar(casa).await;
+
+    // O dono volta: o giro pendente chega a ele, ainda sem o expulso.
+    let mut dono = entrar(casa.endereco, DONO, None).await;
+    let membros = dono.esperar(gire).await;
+    assert!(
+        membros.iter().all(|m| m.pessoa != expulso),
+        "depois do reinício, o giro pediu para selar ao expulso"
+    );
+    assert!(
+        dono.ter_chave(1, PRAZO).await,
+        "o dono voltou sem a chave 1"
+    );
+    // Mesmo que quem gira o liste, o servidor deixa o expulso de fora.
+    let mut com_o_expulso = membros.clone();
+    com_o_expulso.push(material_do_expulso);
+    dono.girar(2, &com_o_expulso).await;
+    assert!(
+        dono.ter_chave(2, PRAZO).await,
+        "a época 2 não voltou ao dono"
+    );
+    assert_eq!(
+        casa.contar(&format!(
+            "SELECT COUNT(*) FROM cego_envelopes WHERE epoca = 2 AND pessoa = {}",
+            expulso.get()
+        )),
+        0,
+        "o expulso recebeu envelope da época nova depois do reinício"
+    );
+
+    // O expulso volta sem convite: entra (expulsar não é banir), mas não
+    // recebe a época nova, ninguém é chamado a entregá-la, e ele não gira.
+    let mut xis = entrar(casa.endereco, 4, None).await;
+    xis.esperar(|quadro| {
+        matches!(quadro, ServerMessage::CegoEstado { epoca: 2, .. }).then_some(())
+    })
+    .await;
+    assert!(
+        !xis.ter_chave(2, Duration::from_millis(800)).await,
+        "o expulso recebeu a época 2 sem convite"
+    );
+    let falta_para_o_xis = |quadro: &ServerMessage| match quadro {
+        ServerMessage::CegoFaltaChave { membro, .. } if membro.pessoa == expulso => Some(()),
+        _ => None,
+    };
+    assert!(dono
+        .esperar_por(Duration::from_millis(500), falta_para_o_xis)
+        .await
+        .is_none());
+    drop(xis);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // **Volta por convite**: o dono cria um convite com a chave atual.
+    let segredo: [u8; 32] = cego::acaso().unwrap();
+    let envelope = cego::selar_convite(
+        &segredo,
+        cego::acaso().unwrap(),
+        &dono.grupo.unwrap(),
+        &[dono.atual().clone()],
+    )
+    .unwrap();
+    dono.mandar(&ClientMessage::CegoCriarConvite {
+        observacao: "o Xis de volta".into(),
+        entra_direto: true,
+        envelope,
+    })
+    .await;
+    let token = dono
+        .esperar(|quadro| match quadro {
+            ServerMessage::CegoConviteCriado { token } => Some(token.clone()),
+            _ => None,
+        })
+        .await;
+    let mut xis = entrar(casa.endereco, 4, Some(&token)).await;
+    assert_eq!(
+        casa.contar("SELECT COUNT(*) FROM cego_expulsos"),
+        0,
+        "voltar por convite não desfez a expulsão"
+    );
+    // O envelope do convite chega a ele, e quem tem a chave é chamado a
+    // entregar o que lhe falta: ele recebe a época 2.
+    xis.esperar(|quadro| match quadro {
+        ServerMessage::CegoEnvelopeDoConvite { .. } => Some(()),
+        _ => None,
+    })
+    .await;
+    entregar_o_que_falta(&mut dono, expulso).await;
+    assert!(
+        xis.ter_chave(2, PRAZO).await,
+        "quem voltou por convite não recebeu a época 2"
     );
 }
 

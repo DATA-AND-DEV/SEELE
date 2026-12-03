@@ -6,8 +6,9 @@
 //! cego (gravado quando nasce, e nunca mais muda), o id do grupo, a época
 //! atual, o giro pendente e o contador dos remetentes de mídia.
 //!
-//! As tabelas são da migração 24; as chaves de estado moram na `config` da
-//! migração 1, como o proprietário (`persistence::cargos`).
+//! As tabelas são da migração 24 (e a dos expulsos, da 26); as chaves de
+//! estado moram na `config` da migração 1, como o proprietário
+//! (`persistence::cargos`).
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -172,6 +173,51 @@ fn agora() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// **Grava a expulsão** de uma pessoa: ela fica de fora das chaves novas até
+/// entrar de novo por um convite válido ([`readmitir`]). Vale depois de um
+/// reinício, que é para isso que está no banco (migração 26).
+///
+/// # Errors
+///
+/// O banco.
+pub fn expulsar(persistence: &Persistence, pessoa: PersonId) -> Result<()> {
+    persistence.connection().execute(
+        "INSERT OR IGNORE INTO cego_expulsos (pessoa) VALUES (?1)",
+        [pessoa.get() as i64],
+    )?;
+    Ok(())
+}
+
+/// **Desfaz a expulsão** de quem entrou de novo por um convite válido.
+/// Devolve se a pessoa estava expulsa.
+///
+/// # Errors
+///
+/// O banco.
+pub fn readmitir(persistence: &Persistence, pessoa: PersonId) -> Result<bool> {
+    let apagou = persistence.connection().execute(
+        "DELETE FROM cego_expulsos WHERE pessoa = ?1",
+        [pessoa.get() as i64],
+    )?;
+    Ok(apagou > 0)
+}
+
+/// Quem está expulso agora.
+///
+/// # Errors
+///
+/// O banco.
+pub fn expulsos(persistence: &Persistence) -> Result<HashSet<PersonId>> {
+    let conexao = persistence.connection();
+    let mut consulta = conexao.prepare("SELECT pessoa FROM cego_expulsos")?;
+    let expulsos = consulta
+        .query_map([], |linha| {
+            Ok(PersonId(linha.get::<_, i64>(0)?.unsigned_abs()))
+        })?
+        .collect::<rusqlite::Result<HashSet<_>>>()?;
+    Ok(expulsos)
 }
 
 /// Todo membro (conta não banida) que publicou material, em ordem de id.

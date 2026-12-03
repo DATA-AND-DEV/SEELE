@@ -59,10 +59,6 @@ pub struct Cego {
     pub grupo: Grupo,
     /// A faixa de remetentes reservada no banco: `(próximo, fim exclusivo)`.
     faixa: std::sync::Mutex<(u32, u32)>,
-    /// Quem foi tirado do grupo por expulsão (o banido já sai pelo banco):
-    /// fica de fora das listas de giro, dos pedidos de entrega e dos
-    /// envelopes novos enquanto este processo viver. Ver o ADR 0076.
-    removidos: std::sync::Mutex<HashSet<PersonId>>,
 }
 
 /// A quem um aviso cego vai.
@@ -144,7 +140,6 @@ impl Cego {
         Ok(Some(Self {
             grupo: estado.grupo,
             faixa: std::sync::Mutex::new((0, 0)),
-            removidos: std::sync::Mutex::new(HashSet::new()),
         }))
     }
 
@@ -170,19 +165,22 @@ impl Cego {
         faixa.0 = faixa.0.saturating_add(1);
         Ok(Some(remetente))
     }
+}
 
-    fn removidos(&self) -> HashSet<PersonId> {
-        self.removidos
-            .lock()
-            .map(|removidos| removidos.clone())
-            .unwrap_or_default()
-    }
-
-    fn remover(&self, pessoa: PersonId) {
-        if let Ok(mut removidos) = self.removidos.lock() {
-            removidos.insert(pessoa);
-        }
-    }
+/// **Quem foi expulso** (o banido já sai pelo banco, pela tabela `bans`): fica
+/// de fora das listas de giro, dos pedidos de entrega e dos envelopes novos
+/// até entrar de novo por um convite válido. Gravado no banco (migração 26),
+/// e não na memória: um reinício do `seeled` não devolve a chave a ninguém.
+/// Ver o ADR 0076.
+///
+/// `None` quando o banco não respondeu: quem chama recusa (fecha), em vez de
+/// tratar todo mundo como não expulso.
+fn removidos(persistence: &Persistence) -> Option<HashSet<PersonId>> {
+    crate::persistence::cego::expulsos(persistence)
+        .inspect_err(|erro| {
+            tracing::warn!(%erro, "servidor cego: não deu para ler quem foi expulso");
+        })
+        .ok()
 }
 
 /// Manda um aviso cego pelo barramento.
@@ -263,8 +261,10 @@ fn e_dono(persistence: &Persistence, pessoa: PersonId) -> bool {
 /// Os membros a quem uma época nova deve ir: todo membro com material, menos
 /// os removidos, até o teto de um quadro (os que não couberem recebem depois
 /// pelo `CegoFaltaChave`).
-fn para_selar(persistence: &Persistence, cego: &Cego) -> Vec<ChaveDeMembro> {
-    let removidos = cego.removidos();
+fn para_selar(persistence: &Persistence) -> Vec<ChaveDeMembro> {
+    let Some(removidos) = removidos(persistence) else {
+        return Vec::new();
+    };
     crate::persistence::cego::membros_com_material(persistence)
         .unwrap_or_else(|erro| {
             tracing::warn!(%erro, "servidor cego: não deu para ler os membros com material");
@@ -278,8 +278,10 @@ fn para_selar(persistence: &Persistence, cego: &Cego) -> Vec<ChaveDeMembro> {
 
 /// Os pedidos de entrega de quem está sem alguma época que existe: um
 /// `CegoFaltaChave` por membro com material (menos os removidos e `menos`).
-fn faltas(persistence: &Persistence, cego: &Cego, menos: Option<PersonId>) -> Vec<ServerMessage> {
-    let removidos = cego.removidos();
+fn faltas(persistence: &Persistence, menos: Option<PersonId>) -> Vec<ServerMessage> {
+    let Some(removidos) = removidos(persistence) else {
+        return Vec::new();
+    };
     crate::persistence::cego::membros_com_material(persistence)
         .unwrap_or_default()
         .into_iter()
@@ -349,12 +351,12 @@ pub async fn na_entrada(server: &Server, pessoa: PersonId, convite: Option<&str>
             entrada.com_a_chave_do_convite = true;
         }
     }
-    let removida = cego.removidos().contains(&pessoa);
+    let removida = removidos(&guard).is_none_or(|removidos| removidos.contains(&pessoa));
     if estado.epoca == 0 && e_dono(&guard, pessoa) {
         // A primeira época nasce no app do dono.
         entrada.quadros.push(ServerMessage::CegoGire {
             epoca: 1,
-            membros: para_selar(&guard, cego),
+            membros: para_selar(&guard),
         });
     } else if tem_a_atual && !removida {
         // Quem tem a chave atual é chamado ao giro pendente, e a entregar o
@@ -362,10 +364,10 @@ pub async fn na_entrada(server: &Server, pessoa: PersonId, convite: Option<&str>
         if estado.giro_pendente == estado.epoca.saturating_add(1) {
             entrada.quadros.push(ServerMessage::CegoGire {
                 epoca: estado.giro_pendente,
-                membros: para_selar(&guard, cego),
+                membros: para_selar(&guard),
             });
         }
-        entrada.quadros.extend(faltas(&guard, cego, Some(pessoa)));
+        entrada.quadros.extend(faltas(&guard, Some(pessoa)));
     }
     // E quem chegou sem alguma época pede a quem a tem.
     if estado.epoca > 0 && !removida {
@@ -437,7 +439,12 @@ async fn nova_epoca(
     epoca: u32,
     envelopes: &[EnvelopeDaChave],
 ) -> Vec<ServerMessage> {
-    let removidos = cego.removidos();
+    let mut guard = server.persistence.lock().await;
+    let Some(removidos) = removidos(&guard) else {
+        return vec![ServerMessage::CegoRecusado {
+            motivo: RecusaCega::FalhaDoServidor,
+        }];
+    };
     if removidos.contains(&pessoa) {
         return vec![ServerMessage::CegoRecusado {
             motivo: RecusaCega::SemPermissao,
@@ -449,7 +456,6 @@ async fn nova_epoca(
         .filter(|envelope| !removidos.contains(&envelope.para))
         .cloned()
         .collect();
-    let mut guard = server.persistence.lock().await;
     let dono = e_dono(&guard, pessoa);
     let criada =
         match crate::persistence::cego::criar_epoca(&mut guard, pessoa, dono, epoca, &envelopes) {
@@ -471,7 +477,7 @@ async fn nova_epoca(
         envelopes = criada.envelopes.len(),
         "servidor cego: época nova"
     );
-    let pedidos = faltas(&guard, cego, None)
+    let pedidos = faltas(&guard, None)
         .into_iter()
         .filter(|falta| matches!(falta, ServerMessage::CegoFaltaChave { epocas, .. } if epocas.contains(&epoca)))
         .collect::<Vec<_>>();
@@ -511,20 +517,21 @@ async fn entregar(
     a_si_mesmo: bool,
     envelopes: &[EnvelopeDaChave],
 ) -> Vec<ServerMessage> {
-    let removidos = server
-        .cego
-        .as_deref()
-        .map(Cego::removidos)
-        .unwrap_or_default();
-    let (validos, para_removidos): (Vec<EnvelopeDaChave>, Vec<EnvelopeDaChave>) = envelopes
-        .iter()
-        .cloned()
-        .partition(|envelope| !removidos.contains(&envelope.para));
     let entrega = {
         let mut guard = server.persistence.lock().await;
+        let Some(removidos) = removidos(&guard) else {
+            return vec![ServerMessage::CegoRecusado {
+                motivo: RecusaCega::FalhaDoServidor,
+            }];
+        };
+        let (validos, para_removidos): (Vec<EnvelopeDaChave>, Vec<EnvelopeDaChave>) = envelopes
+            .iter()
+            .cloned()
+            .partition(|envelope| !removidos.contains(&envelope.para));
         crate::persistence::cego::entregar(&mut guard, pessoa, a_si_mesmo, &validos)
+            .map(|entrega| (entrega, !para_removidos.is_empty()))
     };
-    let mut entrega = match entrega {
+    let (mut entrega, para_removidos) = match entrega {
         Ok(entrega) => entrega,
         Err(erro) => {
             tracing::warn!(%pessoa, %erro, "servidor cego: não deu para gravar a entrega");
@@ -533,7 +540,7 @@ async fn entregar(
             }];
         }
     };
-    if !para_removidos.is_empty() {
+    if para_removidos {
         entrega.recusa.get_or_insert(RecusaCega::SemPermissao);
     }
     let mut por_pessoa: HashMap<PersonId, Vec<EnvelopeDaChave>> = HashMap::new();
@@ -591,15 +598,52 @@ async fn criar_convite(
     }
 }
 
+/// **Alguém foi expulso** (`KickPerson`): grava a expulsão (ela vale até a
+/// pessoa entrar de novo por um convite válido, também depois de um
+/// reinício) e gira a chave sem ela ([`girar`]). Num servidor em claro, nada.
+pub async fn expulsar(server: &Server, expulso: PersonId) {
+    if server.cego.is_none() {
+        return;
+    }
+    {
+        let guard = server.persistence.lock().await;
+        if let Err(erro) = crate::persistence::cego::expulsar(&guard, expulso) {
+            tracing::warn!(%expulso, %erro, "servidor cego: não deu para gravar a expulsão");
+        }
+    }
+    girar(server, expulso).await;
+}
+
+/// **Quem estava expulso entrou de novo por um convite válido**: volta às
+/// chaves. Devolve se a pessoa estava expulsa. Num servidor em claro, `false`.
+pub fn readmitir(server: &Server, persistence: &Persistence, pessoa: PersonId) -> bool {
+    if server.cego.is_none() {
+        return false;
+    }
+    match crate::persistence::cego::readmitir(persistence, pessoa) {
+        Ok(estava) => {
+            if estava {
+                tracing::info!(%pessoa, "servidor cego: quem foi expulso voltou por convite");
+            }
+            estava
+        }
+        Err(erro) => {
+            tracing::warn!(%pessoa, %erro, "servidor cego: não deu para desfazer a expulsão");
+            false
+        }
+    }
+}
+
 /// **Alguém saiu do grupo** (banido ou expulso): marca o giro pendente e pede
 /// a época seguinte a quem tem a atual, sem quem saiu. Sem ninguém com a
 /// chave conectado, o pedido fica gravado e sai quando alguém com ela entrar
-/// ([`na_entrada`]). Num servidor em claro, nada.
+/// ([`na_entrada`]). Quem saiu fica de fora pelo banco: o banido pela tabela
+/// `bans`, o expulso pela `cego_expulsos` ([`expulsar`]). Num servidor em
+/// claro, nada.
 pub async fn girar(server: &Server, removido: PersonId) {
-    let Some(cego) = server.cego.as_deref() else {
+    if server.cego.is_none() {
         return;
-    };
-    cego.remover(removido);
+    }
     let guard = server.persistence.lock().await;
     let seguinte = match crate::persistence::cego::marcar_giro(&guard) {
         Ok(Some(seguinte)) => seguinte,
@@ -609,7 +653,7 @@ pub async fn girar(server: &Server, removido: PersonId) {
             return;
         }
     };
-    let membros = para_selar(&guard, cego);
+    let membros = para_selar(&guard);
     drop(guard);
     tracing::info!(%removido, epoca = seguinte, "servidor cego: alguém saiu do grupo; giro pedido");
     avisar(

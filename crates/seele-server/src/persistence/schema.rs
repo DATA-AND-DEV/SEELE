@@ -994,6 +994,24 @@ pub const MIGRATIONS: &[Migration] = &[
                 WHERE origem IS NOT NULL;
         "#,
     },
+    // **A expulsão no servidor cego** (ADR 0076): quem foi expulso fica de
+    // fora das chaves novas — das listas de giro, dos pedidos de entrega e dos
+    // envelopes — até entrar de novo por um convite válido, que é o que
+    // expulsar quer dizer. Era só da memória do processo, e um reinício do
+    // `seeled` devolvia a chave a quem tinha sido expulso sem convite nenhum.
+    // O banido não precisa disto: ele já sai pela tabela `bans`.
+    //
+    // `IF NOT EXISTS`, como as da 24: a tabela só é escrita num banco cego, e a
+    // rebobinagem dos testes de migração a replaya sem tê-la largado.
+    Migration {
+        version: 26,
+        description: "o servidor cego: quem foi expulso fica fora das chaves novas até voltar por convite",
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS cego_expulsos (
+                pessoa INTEGER PRIMARY KEY REFERENCES people(id)
+            ) STRICT;
+        "#,
+    },
 ];
 
 #[cfg(test)]
