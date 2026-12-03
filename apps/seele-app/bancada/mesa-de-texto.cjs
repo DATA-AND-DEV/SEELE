@@ -564,12 +564,13 @@ async function noComputador(navegador, servidor, motor, medida) {
   // ---- 6. BANIDOS
   // A lista de pessoas é uma gaveta na janela estreita, e o Esc que fecha a
   // caixa de moderar fecha também a gaveta de trás: ela é reaberta a cada vez.
+  // A porta é «Pessoas banidas», no menu do servidor (protótipo aprovado da
+  // 2.0): o botão do pé da lista de pessoas saiu do computador.
   const abrirBanidos = async () => {
-    if (largura <= 1240) await pagina.evaluate(() => alternarPessoas(true));
-    await pagina.locator("#abrir-banidos").click();
+    await abrirOMenu(pagina);
+    await pagina.locator("#menu-servidor-banidos").click();
   };
-  if (largura <= 1240) await pagina.evaluate(() => alternarPessoas(true));
-  assert.equal(await visivel(pagina, "#abrir-banidos"), true, "quem pode banir não vê a porta dos banidos");
+  assert.equal(await portaDosBanidos(pagina), true, "quem pode banir não vê a porta dos banidos");
   await abrirBanidos();
   await pagina.waitForSelector("#moderar:not([hidden]) #moderar-banidos:not([hidden])");
   assert.equal(await texto(pagina, "#moderar-titulo"), "Banidos deste servidor");
@@ -639,13 +640,31 @@ async function noComputador(navegador, servidor, motor, medida) {
   await pagina.keyboard.press("Escape");
 
   // Quem não pode banir não vê a porta.
-  if (largura <= 1240) await pagina.evaluate(() => alternarPessoas(true));
-  assert.equal(await visivel(pagina, "#abrir-banidos"), true);
+  assert.equal(await portaDosBanidos(pagina), true);
   await pagina.evaluate(() => { mesa.retrato.may_ban = false; return atualizar(); });
-  assert.equal(await visivel(pagina, "#abrir-banidos"), false, "quem não pode banir vê a porta dos banidos");
+  assert.equal(await portaDosBanidos(pagina), false, "quem não pode banir vê a porta dos banidos");
 
   assert.deepEqual(erros, [], `erros de página (${sufixo})`);
   await contexto.close();
+}
+
+/** O menu do servidor; na janela estreita ele mora na gaveta de canais. */
+async function abrirOMenu(pagina) {
+  await pagina.evaluate(() => {
+    if (innerWidth <= 900) alternarCanais(true);
+    abrirOMenuDoServidor();
+  });
+}
+
+/**
+ * A porta dos banidos à vista: «Pessoas banidas» no menu do servidor, aberto e
+ * fechado em seguida (`menu-servidor.js`).
+ */
+async function portaDosBanidos(pagina) {
+  await abrirOMenu(pagina);
+  const aVista = await visivel(pagina, "#menu-servidor-banidos");
+  await pagina.evaluate(() => fecharOMenuDoServidor(false));
+  return aVista;
 }
 
 // ------------------------------------------------- um servidor de antes da 1.0
@@ -660,9 +679,7 @@ async function noServidorAntigo(navegador, servidor, motor) {
   // E não diz «não há mensagem sua para editar»: ali a tecla não é da edição.
   await pagina.waitForTimeout(120);
   assert.doesNotMatch(await texto(pagina, "#anuncio"), /para editar/, "num servidor 12 a seta para cima fala de uma edição que não existe");
-  if (await pagina.locator("#abrir-banidos").count()) {
-    assert.equal(await visivel(pagina, "#abrir-banidos"), false, "a porta dos banidos aparece num servidor 12");
-  }
+  assert.equal(await portaDosBanidos(pagina), false, "a porta dos banidos aparece num servidor 12");
   // Responder é do protocolo 9, e sai.
   await pagina.locator(`${mensagem(1)} button[data-responder]`).click();
   await campo.fill("respondo assim mesmo");
