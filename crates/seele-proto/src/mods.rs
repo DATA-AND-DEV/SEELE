@@ -1251,7 +1251,12 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Refused> {
         if !origem_bem_formada(origem) {
             return Err(Refused::OrigemInvalida { posicao });
         }
-        if manifest.origens.iter().take(posicao).any(|antes| antes == origem) {
+        if manifest
+            .origens
+            .iter()
+            .take(posicao)
+            .any(|antes| antes == origem)
+        {
             return Err(Refused::OrigemRepetida { posicao });
         }
     }
@@ -2084,7 +2089,10 @@ mod tests {
             Err(Refused::ImportarPedeApiNova { api: 7, exige: 9 })
         );
         assert_eq!(
-            recusa(9, r#" "poderes": ["importar"], "origens": ["discord.com"],"#),
+            recusa(
+                9,
+                r#" "poderes": ["importar"], "origens": ["discord.com"],"#
+            ),
             Err(Refused::PoderesExigemSoOApp)
         );
         assert_eq!(
@@ -2092,7 +2100,10 @@ mod tests {
             Err(Refused::ImportarSemOrigens)
         );
         assert_eq!(
-            recusa(9, r#" "plataformas": ["app"], "poderes": ["importar"], "origens": [],"#),
+            recusa(
+                9,
+                r#" "plataformas": ["app"], "poderes": ["importar"], "origens": [],"#
+            ),
             Err(Refused::ImportarSemOrigens)
         );
         assert_eq!(
@@ -2108,7 +2119,10 @@ mod tests {
                     nove.join(",")
                 )
             ),
-            Err(Refused::OrigensDemais { quantas: 9, teto: MAX_ORIGENS })
+            Err(Refused::OrigensDemais {
+                quantas: 9,
+                teto: MAX_ORIGENS
+            })
         );
         for ruim in [
             "https://discord.com",
@@ -2141,12 +2155,18 @@ mod tests {
         );
         // Sem a metade de cliente: só servidor.
         let so_servidor = manifesto_minimo()
-            .replace(r#""client": "cliente/main.js""#, r#""server": "servidor.js""#)
+            .replace(
+                r#""client": "cliente/main.js""#,
+                r#""server": "servidor.js""#,
+            )
             .replace(
                 &format!("\"api\": {MOD_API_VERSION},"),
                 &format!("\"api\": 9,{IMPORTAR_COMPLETO}"),
             );
-        assert_eq!(read_manifest(&so_servidor), Err(Refused::ImportarSemCliente));
+        assert_eq!(
+            read_manifest(&so_servidor),
+            Err(Refused::ImportarSemCliente)
+        );
         // A metade de máquina ao lado de um `importar` sozinho não tem poder.
         assert_eq!(
             recusa(

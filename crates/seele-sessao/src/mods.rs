@@ -473,7 +473,10 @@ mod tests {
             (Refused::ImportarSemOrigens, "importar-sem-origens"),
             (Refused::OrigensSemImportar, "origens-sem-importar"),
             (
-                Refused::OrigensDemais { quantas: 9, teto: 8 },
+                Refused::OrigensDemais {
+                    quantas: 9,
+                    teto: 8,
+                },
                 "origens-demais",
             ),
             (Refused::OrigemInvalida { posicao: 0 }, "origem-invalida"),

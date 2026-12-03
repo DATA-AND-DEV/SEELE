@@ -249,11 +249,13 @@ impl<'a> Permissions<'a> {
         if tag.is_empty() {
             return Ok(None);
         }
-        Ok(Some(seele_proto::control::ServerMessage::IdentidadeApresentada {
-            pessoa: id,
-            base,
-            tag,
-        }))
+        Ok(Some(
+            seele_proto::control::ServerMessage::IdentidadeApresentada {
+                pessoa: id,
+                base,
+                tag,
+            },
+        ))
     }
 
     /// Carrega uma conta.

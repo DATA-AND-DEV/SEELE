@@ -2464,11 +2464,11 @@ mod testes {
         assert_eq!(com[0]["importar"], "object", "{com:?}");
         assert_eq!(com[0]["chave"], "function", "{com:?}");
         assert_eq!(com[0]["estado"], "function", "{com:?}");
-        assert_eq!(com[0]["congelado"], true, "SeeleUI.importar chega mutável: {com:?}");
-        let tipos: Vec<&str> = com[1..]
-            .iter()
-            .filter_map(|m| m["tipo"].as_str())
-            .collect();
+        assert_eq!(
+            com[0]["congelado"], true,
+            "SeeleUI.importar chega mutável: {com:?}"
+        );
+        let tipos: Vec<&str> = com[1..].iter().filter_map(|m| m["tipo"].as_str()).collect();
         assert_eq!(
             tipos,
             ["importar-dono", "importar-aceite", "importar-estado-gravar"],

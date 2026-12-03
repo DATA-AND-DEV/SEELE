@@ -382,16 +382,16 @@ fn as_capacidades_da_v9_sao_as_do_codigo() {
             })
             .unwrap_or_default()
     };
-    let da_api: Vec<String> = capacidades_da_api(9).iter().map(|c| (*c).to_owned()).collect();
+    let da_api: Vec<String> = capacidades_da_api(9)
+        .iter()
+        .map(|c| (*c).to_owned())
+        .collect();
     assert_eq!(
         lista(&["compatibilidade", "capacidades-por-versao", "9"]),
         da_api,
         "capacidades-por-versao.9 da api/v9.json diverge de `capacidades_da_api(9)`"
     );
-    for (poder, nome) in [
-        (Poder::Porta, "porta"),
-        (Poder::Importar, "importar"),
-    ] {
+    for (poder, nome) in [(Poder::Porta, "porta"), (Poder::Importar, "importar")] {
         let mut a_mais: Vec<String> = capacidades_de(9, &[poder])
             .into_iter()
             .filter(|c| !capacidades_da_api(9).contains(c))
