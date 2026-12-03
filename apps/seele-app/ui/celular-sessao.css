@@ -402,10 +402,12 @@
 
 /* A qualidade, com o ponto da cor dela, como o painel da chamada do desktop. */
 :root[data-casca="celular"] .voz-qualidade {
-  color: var(--seele-fosforo);
   font-weight: 560;
 }
 
+/* O ponto leva a cor; a palavra fica no tom da linha (decisão do agente: no
+   protótipo ela é verde, mas sob um tema claro de servidor o verde caía a
+   4,17:1, abaixo dos 4,5 de uma letra de 12 px). */
 :root[data-casca="celular"] .voz-qualidade::before {
   content: "";
   display: inline-block;
@@ -413,12 +415,12 @@
   height: 7px;
   margin-right: 5px;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--seele-fosforo);
   vertical-align: 0.05em;
 }
 
-:root[data-casca="celular"] .voz-qualidade[data-qualidade="instavel"] {
-  color: var(--seele-laranja-claro);
+:root[data-casca="celular"] .voz-qualidade[data-qualidade="instavel"]::before {
+  background: var(--seele-laranja-claro);
 }
 
 /* Com o enlace caído, a frase é a única coisa que importa nesta linha, e ela
@@ -2125,11 +2127,13 @@
   font-family: var(--seele-ui);
   letter-spacing: 0;
   text-transform: none;
-  color: var(--seele-osso);
-  background: color-mix(in srgb, var(--seele-negro-painel) 82%, transparent);
-  border: 1px solid var(--seele-vidro-borda);
+  /* Sobre a imagem, que não tem tema: as cores do núcleo, que o tema do
+     servidor não alcança (sob um tema claro, o texto do tema ficava a 1,06:1
+     sobre o escuro do palco). */
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
   border-radius: 999px;
-  backdrop-filter: blur(6px);
 }
 
 :root[data-casca="celular"] #vista-chamada #palco-titulo {
@@ -2204,6 +2208,13 @@
 }
 
 :root[data-casca="celular"] #palco-controles .chamada-palco-acao,
+:root[data-casca="celular"] #palco-escolha button:not([aria-pressed="true"]) {
+  color: var(--nucleo-texto);
+  background: var(--nucleo-vidro);
+  border: 1px solid var(--nucleo-borda);
+}
+
+:root[data-casca="celular"] #palco-controles .chamada-palco-acao,
 :root[data-casca="celular"] #palco-escolha button {
   flex: 0 0 auto;
   min-height: var(--cel-alvo);
@@ -2240,11 +2251,9 @@
   display: none;
 }
 
-/* «VER —» vem no apagado do desktop, a 4,1:1. A escolha marcada continua a do
-   desktop, escura sobre o acento. */
-:root[data-casca="celular"] #palco-escolha button:not([aria-pressed="true"]) {
-  color: var(--seele-osso);
-}
+/* «VER —» vinha no apagado do desktop, a 4,1:1: aqui ela fica no texto do
+   núcleo (acima). A escolha marcada continua a do desktop, escura sobre o
+   acento. */
 
 :root[data-casca="celular"] #palco-volume {
   min-height: var(--cel-alvo);
