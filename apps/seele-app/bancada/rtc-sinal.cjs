@@ -18,15 +18,15 @@
 // Os casos, cada um com o resultado na saída:
 // - **aqui**: o alvo do link não responde (`192.0.2.1`, TEST-NET). Depois da
 //   espera do caminho direto, a página tenta o refletido pelo STUN do ponto e
-//   manda o `Chama` pelo sinal. A escuta recebe o `ChamaDO` com o U da página e
-//   responde `ATENDE`; o `Aqui` traz o endereço do anfitrião, e a página
+//   manda o `CHAMA` pelo sinal. A escuta recebe o `CHAMADO` com o U da página e
+//   responde `ATENDE`; o `AQUI` traz o endereço do anfitrião, e a página
 //   conecta;
 // - **ninguem**: uma impressão que ninguém registrou, e a falha
 //   `NinguemNoPonto`;
 // - **calado**: a escuta registrada não responde, e a falha `AnfitriaoCalado`;
 // - **sem STUN nem sinal**: o ponto do bilhete numa porta morta, e a falha
 //   `SemRefletido`;
-// - **recusa**: uma enxurrada de `Chama` do mesmo IP antes, e a falha
+// - **recusa**: uma enxurrada de `CHAMA` do mesmo IP antes, e a falha
 //   `PontoRecusou`.
 //
 // **Não mede NAT.** Tudo é loopback: não há tradução, mapeamento nem filtro.
@@ -255,7 +255,7 @@ async function tentarNaPagina({ alvos, fp, ponto, urlDoSinal, enxurrada }) {
     // O registro no ponto acontece no reavivamento: espera o primeiro.
     await new Promise((r) => setTimeout(r, 2000));
   } else {
-    [, ipDoAnfitriao, portaDoAnfitriao, fp] = await esperarLinha(processoDoAnfitriao, /^Escuta (\S+):(\d+) FP ([0-9a-f]{64})$/);
+    [, ipDoAnfitriao, portaDoAnfitriao, fp] = await esperarLinha(processoDoAnfitriao, /^ESCUTA (\S+):(\d+) FP ([0-9a-f]{64})$/);
   }
   // O anfitrião em `[::]`: no loopback IPv4, a página o alcança por 127.0.0.1.
   const enderecoDoAnfitriao = `127.0.0.1:${portaDoAnfitriao}`;

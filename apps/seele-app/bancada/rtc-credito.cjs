@@ -52,7 +52,7 @@ function subirOEco() {
         const linha = linhas.slice(0, fim);
         linhas = linhas.slice(fim + 1);
         saida.push(linha);
-        const achado = linha.match(/^Escuta (\S+):(\d+) FP ([0-9a-f]{64})$/);
+        const achado = linha.match(/^ESCUTA (\S+):(\d+) FP ([0-9a-f]{64})$/);
         if (achado) ok({ processo, saida, ip: achado[1], porta: Number(achado[2]), fp: achado[3] });
       }
     });

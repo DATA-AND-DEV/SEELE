@@ -48,7 +48,7 @@ function subirOEco() {
     let resto = "";
     processo.stdout.on("data", (dados) => {
       resto += dados.toString();
-      const achado = resto.match(/Escuta \S+:(\d+) FP ([0-9a-f]{64})/);
+      const achado = resto.match(/ESCUTA \S+:(\d+) FP ([0-9a-f]{64})/);
       if (achado) ok({ processo, porta: Number(achado[1]), fp: achado[2] });
     });
     processo.on("exit", (codigo) => falha(new Error(`o eco saiu com ${codigo}`)));
