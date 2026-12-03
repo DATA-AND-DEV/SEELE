@@ -35,7 +35,7 @@ use std::time::Duration;
 use seele_proto::control::{ClientMessage, MotivoDeFalhaDePar, ServerMessage};
 use seele_proto::ids::PersonId;
 use seele_proto::tunel::{
-    datagrama_de_abertura, ler_datagrama_j, AberturaDeTunel, DatagramaJ, MotivoDoFimDoTunel,
+    datagrama_de_abertura_em, ler_datagrama_j, AberturaDeTunel, DatagramaJ, MotivoDoFimDoTunel,
     SinalDeTunel, TipoDeCanalDeTunel, REPETE_A_ABERTURA_A_CADA, TAG_DE_DADO,
 };
 pub use seele_proto::tunel::{ProtocoloDeTunel, RecusaDeTunel};
@@ -559,8 +559,11 @@ impl Via {
 
 // ------------------------------------------------------------ enquadramento
 
+/// No [`seele_proto::tunel::CARIMBO_DO_TUNEL`], e não no número desta build:
+/// do outro lado pode estar uma máquina numa versão anterior (pelo caminho
+/// direto, sem servidor no meio), e ela recusa um carimbo que não fala.
 async fn escrever_abertura_t(envio: &mut Envio, abertura: &AberturaDeTunel) -> Result<(), String> {
-    crate::frame::write(envio, abertura)
+    crate::frame::write_em(envio, seele_proto::tunel::CARIMBO_DO_TUNEL, abertura)
         .await
         .map_err(|erro| erro.to_string())
 }
@@ -572,7 +575,8 @@ async fn escrever_abertura_t(envio: &mut Envio, abertura: &AberturaDeTunel) -> R
 /// datagrama»: é o que o tag diz que é, e quem abre a repete (ver
 /// [`Repeticao`]).
 pub(crate) fn abertura_j(abertura: &AberturaDeTunel) -> Result<Vec<u8>, String> {
-    datagrama_de_abertura(abertura).map_err(|erro| erro.to_string())
+    datagrama_de_abertura_em(seele_proto::tunel::CARIMBO_DO_TUNEL, abertura)
+        .map_err(|erro| erro.to_string())
 }
 
 /// Quando quem abre um canal `j` repete a abertura.
@@ -1045,9 +1049,13 @@ async fn pingar(via: Via, contexto: Arc<Contexto>) {
                 loop {
                     n = n.wrapping_add(1);
                     let saiu = Instant::now();
-                    if crate::frame::write(&mut envio, &SinalDeTunel::Ping { n })
-                        .await
-                        .is_err()
+                    if crate::frame::write_em(
+                        &mut envio,
+                        seele_proto::tunel::CARIMBO_DO_TUNEL,
+                        &SinalDeTunel::Ping { n },
+                    )
+                    .await
+                    .is_err()
                     {
                         break;
                     }
@@ -2277,9 +2285,13 @@ async fn esperar_a_abertura_j(
 async fn responder_aos_pings(mut envio: Envio, mut recebe: Recebe) {
     while let Ok(sinal) = crate::frame::read::<SinalDeTunel>(&mut recebe).await {
         if let SinalDeTunel::Ping { n } = sinal {
-            if crate::frame::write(&mut envio, &SinalDeTunel::Pong { n })
-                .await
-                .is_err()
+            if crate::frame::write_em(
+                &mut envio,
+                seele_proto::tunel::CARIMBO_DO_TUNEL,
+                &SinalDeTunel::Pong { n },
+            )
+            .await
+            .is_err()
             {
                 return;
             }
@@ -3431,6 +3443,17 @@ mod testes {
     }
 
     // ---- o canal j: a abertura marcada, repetida, e a carga antes dela
+
+    /// A abertura do canal `j` sai no carimbo do túnel, que uma máquina numa
+    /// versão anterior lê (o número desta build ela recusaria).
+    #[test]
+    fn a_abertura_j_sai_no_carimbo_do_tunel() {
+        let datagrama = abertura_j(&abertura_udp_de_teste()).unwrap();
+        let DatagramaJ::Abertura(corpo) = ler_datagrama_j(&datagrama) else {
+            panic!("a abertura tem de ler-se como abertura");
+        };
+        assert_eq!(corpo[0], seele_proto::tunel::CARIMBO_DO_TUNEL);
+    }
 
     fn abertura_udp_de_teste() -> AberturaDeTunel {
         abertura(MOD, NOME, 99, TipoDeCanalDeTunel::Udp)

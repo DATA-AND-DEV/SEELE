@@ -503,6 +503,11 @@ fn anexo_cego_aceito(header: &AttachmentHeader) -> bool {
 
 /// Hands a file back on a stream of its own.
 ///
+/// **No número que a sessão negociou** (`versao`), e não no desta build: um
+/// aplicativo 1.2 negocia o 13 com um servidor 2.0 e recusa um quadro
+/// carimbado 16 (`UnsupportedVersion`), e com ele o fluxo inteiro — nenhum
+/// anexo nem imagem de conversa baixava (medido na reta final da 2.0).
+///
 /// # Errors
 ///
 /// Returns the enumerated reason when the file is not coming; fails only when
@@ -512,6 +517,7 @@ pub async fn deliver(
     server: &Server,
     connection: &crate::transporte::Conexao,
     id: AttachmentId,
+    versao: u8,
 ) -> Result<std::result::Result<u64, AttachmentRefusal>> {
     let row = {
         let guard = server.persistence.lock().await;
@@ -547,8 +553,9 @@ pub async fn deliver(
     stream
         .write_all(&[seele_proto::stream::StreamType::Attachment.byte()])
         .await?;
-    crate::frame::write(
+    crate::frame::write_em(
         &mut stream,
+        versao,
         &AttachmentDelivery {
             attachment: row.id,
             byte_size: row.byte_size,

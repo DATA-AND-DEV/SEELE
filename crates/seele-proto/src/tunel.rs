@@ -78,13 +78,38 @@ pub fn ler_datagrama_j(bytes: &[u8]) -> DatagramaJ<'_> {
     }
 }
 
+/// **O carimbo dos quadros que atravessam o túnel de ponta a ponta**: a
+/// abertura de quem joga e os `Ping`/`Pong` do canal de controle.
+///
+/// É o número em que o túnel entrou (o 12, como os verbos dele em
+/// [`crate::vocabulario::desde_do_cliente`]), e não o desta build nem o que
+/// cada um negociou com o servidor: pelo caminho direto quem joga fala com a
+/// máquina sem servidor no meio, e nenhum dos dois sabe o número do outro.
+/// Todo par que fala túnel lê o 12, e estes quadros não mudaram desde ele.
+/// Pela estrela o servidor reescreve a abertura no número da máquina.
+pub const CARIMBO_DO_TUNEL: u8 = 12;
+
 /// O datagrama de abertura de um canal `j`: o tag e a abertura codificada.
 ///
 /// # Errors
 ///
 /// Os de [`crate::control::encode`].
 pub fn datagrama_de_abertura(abertura: &AberturaDeTunel) -> Result<Vec<u8>, ControlError> {
-    let codificada = crate::control::encode(abertura)?;
+    datagrama_de_abertura_em(crate::PROTOCOL_VERSION, abertura)
+}
+
+/// Como [`datagrama_de_abertura`], com o carimbo de quem vai ler: o servidor
+/// repassa a abertura à máquina no número que a sessão **dela** negociou (uma
+/// máquina numa versão anterior recusa um carimbo que não fala).
+///
+/// # Errors
+///
+/// Os de [`crate::control::encode_em`].
+pub fn datagrama_de_abertura_em(
+    versao: u8,
+    abertura: &AberturaDeTunel,
+) -> Result<Vec<u8>, ControlError> {
+    let codificada = crate::control::encode_em(versao, abertura)?;
     let mut datagrama = Vec::with_capacity(codificada.len() + 1);
     datagrama.push(TAG_DE_ABERTURA);
     datagrama.extend_from_slice(&codificada);
@@ -271,6 +296,21 @@ impl Validate for SinalDeTunel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O carimbo do túnel é o número em que os verbos dele entraram: um par
+    /// que fala túnel lê o 12, qualquer que seja a build dele.
+    #[test]
+    fn o_carimbo_do_tunel_e_o_numero_em_que_o_tunel_entrou() {
+        let verbo = crate::control::ClientMessage::PararTunel {
+            mod_id: "a/b".into(),
+            nome: "mc-1".into(),
+        };
+        assert_eq!(
+            crate::vocabulario::desde_do_cliente(&verbo),
+            CARIMBO_DO_TUNEL
+        );
+        assert!(crate::version::confere_o_carimbo(CARIMBO_DO_TUNEL).is_ok());
+    }
 
     #[test]
     fn o_nome_do_tunel_segue_a_regra_das_acoes() {

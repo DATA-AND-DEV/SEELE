@@ -183,10 +183,11 @@ pub async fn ler_bruto(stream: &mut crate::transporte::Recebe) -> Result<Vec<u8>
 
 /// Encodes a message and writes it as one frame.
 ///
-/// Carimbado com o número **desta build**. Serve a quem não negociou nada: os
-/// fluxos de anexo e de imagem, e os pares crus dos testes. **O fluxo de
-/// controle de uma sessão escreve com [`write_em`]**, no número que o `Hello`
-/// negociou (adendo de 08/10/2026, §4).
+/// Carimbado com o número **desta build**. Serve só a quem não negociou nada:
+/// os pares crus dos testes. **Tudo o que vai a uma sessão escreve com
+/// [`write_em`]**, no número que o `Hello` negociou (adendo de 08/10/2026,
+/// §4) — o fluxo de controle e também os fluxos próprios (a entrega de anexo,
+/// a abertura de túnel): um par 1.2 negocia o 13 e recusa um quadro 16.
 ///
 /// # Errors
 ///

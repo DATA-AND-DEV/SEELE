@@ -423,6 +423,7 @@ impl Ligacao {
             }));
         }
         let mut saida = Saida::default();
+        let carimbo = self.carimbo();
         if self.sessao_mut().is_none() {
             // **Na bateria**, como o motor do desktop sem cliente: o comando
             // atende pela sessão guardada (a conversa segue legível, a pendente
@@ -432,7 +433,7 @@ impl Ligacao {
                 return Some(Err(json!("NotConnected")));
             };
             return Some(
-                atender_na_sessao(sessao, comando, args, pagina, agora_s, &mut saida).map(
+                atender_na_sessao(sessao, comando, args, pagina, agora_s, carimbo, &mut saida).map(
                     |resposta| Feito {
                         resposta,
                         eventos: saida.eventos,
@@ -442,10 +443,11 @@ impl Ligacao {
             );
         }
         let sessao = self.sessao_mut()?;
-        let resposta = match atender_na_sessao(sessao, comando, args, pagina, agora_s, &mut saida) {
-            Ok(resposta) => resposta,
-            Err(erro) => return Some(Err(erro)),
-        };
+        let resposta =
+            match atender_na_sessao(sessao, comando, args, pagina, agora_s, carimbo, &mut saida) {
+                Ok(resposta) => resposta,
+                Err(erro) => return Some(Err(erro)),
+            };
         // **O portão de versão, antes de escrever qualquer coisa**: um verbo que
         // o servidor negociado não conhece (os do perfil, no protocolo 12, diante
         // de um 11) não sai, e o erro volta tipado à casca. Vale para toda
@@ -500,6 +502,9 @@ fn recusado_aqui(mensagem: &ClientMessage, erro: &ControlError) -> String {
     format!("o fio recusou o {nome}: {erro:?}; nada saiu, e a sessão segue")
 }
 
+/// `carimbo` é o número que a sessão negociou: o dos quadros que a página
+/// escreve ela mesma num fluxo próprio (o cabeçalho do anexo), e não só o do
+/// controle. Um servidor 1.2 negocia o 13 e recusa um quadro 16.
 #[allow(clippy::too_many_lines)]
 fn atender_na_sessao(
     sessao: &mut Sessao,
@@ -507,6 +512,7 @@ fn atender_na_sessao(
     args: &Value,
     pagina: &mut DaPagina,
     agora_s: i64,
+    carimbo: u8,
     saida: &mut Saida,
 ) -> Result<Value, Value> {
     let a = Args { comando, args };
@@ -797,9 +803,8 @@ fn atender_na_sessao(
                 content_hash,
             };
             let mut fluxo = vec![seele_proto::stream::StreamType::Attachment.byte()];
-            let enquadrado =
-                seele_proto::control::encode_em(seele_proto::version::PROTOCOL_VERSION, &cabecalho)
-                    .and_then(|quadro| seele_proto::quadro::enquadrar(&quadro));
+            let enquadrado = seele_proto::control::encode_em(carimbo, &cabecalho)
+                .and_then(|quadro| seele_proto::quadro::enquadrar(&quadro));
             match enquadrado {
                 Ok(bytes) => {
                     fluxo.extend(bytes);
@@ -2659,6 +2664,38 @@ mod tests {
             json!({ "channel": 1, "body": "", "nome": "a.txt", "tipo": "text/plain", "tamanho": 0, "hash": "ab".repeat(32) }),
         );
         assert!(vazio.resposta["recusa"].is_string() && vazio.resposta["id"].is_u64());
+    }
+
+    /// **O cabeçalho do anexo sai no número negociado**: um servidor 1.2
+    /// negocia o 13, e o cabeçalho carimbado com o número desta build fazia
+    /// o anexo «cair» logo depois de subir inteiro (medido com a página 2.0
+    /// contra o servidor de bancada da 1.2.0).
+    #[test]
+    fn o_cabecalho_do_anexo_sai_no_numero_negociado() {
+        for negociado in [13, PROTOCOL_VERSION] {
+            let mut ligacao = dentro_em(negociado);
+            let mut pagina = DaPagina::nova(SEMENTE);
+            let feito = atender(
+                &mut ligacao,
+                &mut pagina,
+                "cabecalho_do_anexo",
+                json!({ "channel": 1, "body": "", "nome": "a.png", "tipo": "image/png", "tamanho": 4, "hash": "ab".repeat(32) }),
+            );
+            let bytes: Vec<u8> = feito.resposta["cabecalho"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap())
+                .collect();
+            let mut leitor = Desenquadrador::default();
+            leitor.empurrar(&bytes[1..]);
+            let quadro = leitor.proximo().unwrap().unwrap();
+            assert_eq!(
+                quadro[0], negociado,
+                "o cabeçalho saiu carimbado com {}, numa sessão que negociou {negociado}",
+                quadro[0]
+            );
+        }
     }
 
     #[test]

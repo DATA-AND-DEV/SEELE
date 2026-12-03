@@ -9453,5 +9453,10 @@ mod o_debug_do_destino;
 #[cfg(test)]
 mod a_maquina;
 
+/// Os fluxos próprios (anexo, imagem) no número negociado, contra um servidor
+/// de mentira que fala só até o 13, como um 1.2.
+#[cfg(test)]
+mod os_fluxos_no_numero_negociado;
+
 #[cfg(test)]
 mod a_medida_do_teto_pela_midia;

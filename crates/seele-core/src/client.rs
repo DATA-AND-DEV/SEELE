@@ -4213,7 +4213,10 @@ pub struct Transfers {
     /// A fila que o roteador de `Client::connect` alimenta.
     anexos: FilaDeAnexos,
     /// O número de protocolo negociado: o portão dos pedidos de imagem de
-    /// perfil, que um servidor 11 não conhece.
+    /// perfil, que um servidor 11 não conhece, e **o carimbo de todo quadro
+    /// destes fluxos** (o pedido de imagem, o cabeçalho do anexo e o do
+    /// volume). Um servidor 1.2 negocia o 13 e recusa um quadro 16: com o
+    /// número desta build, nenhum anexo nem foto subia nele.
     carimbo: u8,
 }
 
@@ -4234,7 +4237,7 @@ impl Transfers {
         let inicio = std::time::Instant::now();
         let (mut envio, mut entrada) = self.connection.open_bi().await?;
         envio.set_priority(TRANSFER_PRIORITY)?;
-        frame::write(&mut envio, &pedido).await?;
+        frame::write_em(&mut envio, self.carimbo, &pedido).await?;
         if let PedidoDeImagem::Enviar { bytes: total, .. }
         | PedidoDeImagem::EnviarAoPerfil { bytes: total, .. } = &pedido
         {
@@ -4406,7 +4409,7 @@ impl Transfers {
         };
         // Validated here rather than on arrival alone, so a file with an
         // unusable name fails before a byte leaves this machine.
-        if let Err(error) = frame::write(&mut stream, &header).await {
+        if let Err(error) = frame::write_em(&mut stream, self.carimbo, &header).await {
             return Ok(interpret_any(&error, 0));
         }
 
@@ -4503,7 +4506,7 @@ impl Transfers {
             mod_id: mod_id.to_owned(),
             token: token.to_owned(),
         };
-        if let Err(error) = frame::write(&mut stream, &header).await {
+        if let Err(error) = frame::write_em(&mut stream, self.carimbo, &header).await {
             return Ok(interpret_any(&error, 0));
         }
 

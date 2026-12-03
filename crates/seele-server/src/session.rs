@@ -2598,6 +2598,8 @@ async fn run_session(
         let contexto = Arc::clone(server);
         let conexao = connection.clone();
         let pessoa = session.person;
+        // As respostas saem no número negociado, como todo fluxo desta sessão.
+        let versao = session.protocol_version;
         AbortaAoSair(tokio::spawn(async move {
             let vagas = Arc::new(tokio::sync::Semaphore::new(4));
             while let Ok((mut envio, mut entrada)) = conexao.accept_bi().await {
@@ -2615,6 +2617,7 @@ async fn run_session(
                         crate::mods::volume::atender_imagem(
                             &contexto,
                             pessoa,
+                            versao,
                             &mut envio,
                             &mut entrada,
                         ),
@@ -3363,6 +3366,7 @@ async fn run_session(
                             session.person,
                             connection.stable_id() as u64,
                             &connection,
+                            session.protocol_version,
                             crate::tuneis::PedidoDeTunel { mod_id: &mod_id, nome: &nome, protocolo, porta },
                         )
                         .await
@@ -4680,9 +4684,12 @@ async fn run_session(
                         let para_fora = connection.clone();
                         let contexto = Arc::clone(server);
                         let avisos = avisos_tx.clone();
+                        // O número negociado: o fluxo da entrega é lido por
+                        // quem negociou, e não por quem fala o desta build.
+                        let versao = session.protocol_version;
                         tokio::spawn(async move {
                             match crate::transfer::deliver(
-                                &anexos, &contexto, &para_fora, attachment,
+                                &anexos, &contexto, &para_fora, attachment, versao,
                             ).await {
                                 Ok(Ok(bytes)) => {
                                     tracing::debug!(%attachment, bytes, "attachment delivered");

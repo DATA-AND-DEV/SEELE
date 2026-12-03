@@ -1605,17 +1605,23 @@ pub unsafe extern "C" fn volume_pedido(ptr: *const u8, len: usize) -> u32 {
             .unwrap_or_default()
             .to_owned()
     };
+    // O carimbo é o que a sessão negociou: sem sessão, nada a pedir.
+    let Some(negociado) = protocolo_negociado() else {
+        return recusa_de_mod("NotConnected");
+    };
     let feito = if let Some(ler) = pedido.get("ler") {
         crate::volume::pedido_de_ler(
             &texto(ler, "id"),
             u32::try_from(numero_do_pedido(ler, "channel")).unwrap_or(u32::MAX),
             &texto(ler, "payload"),
+            negociado,
         )
     } else if let Some(enviar) = pedido.get("enviar") {
         crate::volume::pedido_de_enviar(
             &texto(enviar, "id"),
             &texto(enviar, "token"),
             numero_do_pedido(enviar, "bytes"),
+            negociado,
         )
     } else {
         Err("pedido-de-imagem-sem-forma".to_owned())

@@ -28,15 +28,16 @@ use seele_proto::control::encode_em;
 use seele_proto::ids::PersonId;
 use seele_proto::perfil::{LadoDoPerfil, TipoDaImagem};
 use seele_proto::quadro::enquadrar;
-use seele_proto::version::PROTOCOL_VERSION;
 use seele_proto::volume::PedidoDeImagem;
 use seele_sessao::perfil::{
     conferir_imagem, erro_do_servidor, hash_da_imagem, portao_do_pedido_de_imagem, ErroDoPerfil,
 };
 
+/// Carimbado com `negociado`, e não com o número desta build: um servidor 1.2
+/// negocia o 13 e recusa o pedido carimbado 16.
 fn enquadrado(pedido: &PedidoDeImagem, negociado: u8) -> Result<Vec<u8>, ErroDoPerfil> {
     portao_do_pedido_de_imagem(pedido, negociado)?;
-    let quadro = encode_em(PROTOCOL_VERSION, pedido).map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    let quadro = encode_em(negociado, pedido).map_err(|_| ErroDoPerfil::TipoRecusado)?;
     enquadrar(&quadro).map_err(|_| ErroDoPerfil::TipoRecusado)
 }
 
@@ -222,6 +223,18 @@ mod tests {
             pedido_de_ler(4, LadoDoPerfil::Foto, [7; 32], 11),
             Err(antigo)
         );
+    }
+
+    /// **O carimbo é o negociado**, e não o desta build: um servidor 1.2
+    /// negocia o 13 e recusa o pedido carimbado com um número que não fala.
+    #[test]
+    fn os_pedidos_saem_no_numero_negociado() {
+        for negociado in [12, 13, seele_proto::PROTOCOL_VERSION] {
+            let enviar = pedido_de_enviar(LadoDoPerfil::Foto, PNG, negociado).unwrap();
+            let ler = pedido_de_ler(4, LadoDoPerfil::Foto, [7; 32], negociado).unwrap();
+            assert_eq!(enviar[PREFIXO_LEN], negociado);
+            assert_eq!(ler[PREFIXO_LEN], negociado);
+        }
     }
 
     /// O navegador também recusa antes de subir: tamanho, tipo pelos bytes e

@@ -1148,9 +1148,13 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Cada imagem usa seu próprio fluxo de ida e resposta, inclusive duas leituras simultâneas.
+///
+/// A resposta sai no número que a sessão negociou (`versao`): um aplicativo 1.2
+/// negocia o 13 com um servidor 2.0 e recusaria a foto de perfil carimbada 16.
 pub async fn atender_imagem(
     server: &std::sync::Arc<crate::server::Server>,
     pessoa: PersonId,
+    versao: u8,
     envio: &mut crate::transporte::Envio,
     entrada: &mut crate::transporte::Recebe,
 ) -> anyhow::Result<()> {
@@ -1162,8 +1166,9 @@ pub async fn atender_imagem(
         Ok(pedido) => pedido,
         Err(erro) => {
             tracing::warn!(%pessoa, %erro, "pedido de imagem recusado na leitura");
-            let _ = crate::frame::write(
+            let _ = crate::frame::write_em(
                 envio,
+                versao,
                 &RespostaDeImagem {
                     erro: Some("pedido-invalido-ou-grande-demais".into()),
                     bytes: 0,
@@ -1219,15 +1224,16 @@ pub async fn atender_imagem(
                 Some(f) => f.metadata().await?.len(),
                 None => 0,
             };
-            crate::frame::write(envio, &RespostaDeImagem { erro: None, bytes }).await?;
+            crate::frame::write_em(envio, versao, &RespostaDeImagem { erro: None, bytes }).await?;
             if let Some(mut arquivo) = arquivo {
                 tokio::io::copy(&mut arquivo, envio).await?;
             }
         }
         Err(erro) => {
             tracing::warn!(%pessoa, %erro, "transferência de imagem de MOD recusada");
-            crate::frame::write(
+            crate::frame::write_em(
                 envio,
+                versao,
                 &RespostaDeImagem {
                     erro: Some(erro.to_string().chars().take(512).collect()),
                     bytes: 0,
