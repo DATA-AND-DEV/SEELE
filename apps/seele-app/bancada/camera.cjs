@@ -279,7 +279,9 @@ async function aCameraNoAr(navegador, servidor, medida) {
   const vizinhos = () => pagina.evaluate(() => {
     const a = olhos.compartilhar().getBoundingClientRect();
     const c = olhos.controle().getBoundingClientRect();
-    return { mesmaLinha: Math.abs(a.top - c.top) < 2, aoLado: c.left >= a.right - 1 && c.left - a.right < 40, mesmaAltura: Math.abs(a.height - c.height) < 2 };
+    // A câmera logo à esquerda do compartilhar: a ordem do protótipo aprovado
+    // da 2.0 (câmera, tela), a mesma no painel, na bandeja e no cartão.
+    return { mesmaLinha: Math.abs(a.top - c.top) < 2, aoLado: a.left >= c.right - 1 && a.left - c.right < 40, mesmaAltura: Math.abs(a.height - c.height) < 2 };
   });
   assert.deepEqual(await vizinhos(), { mesmaLinha: true, aoLado: true, mesmaAltura: true }, "na chamada, a CÂMERA não está ao lado do COMPARTILHAR");
   // E no cartão do operador, com a conversa à frente: o mesmo controle, ao lado do mesmo vizinho.

@@ -48,8 +48,10 @@ interface.
   (`#E0560F`) não é o acento da interface. O acento é cor de ação e muda com o
   tema; a Chama é a mesma no Dock, onde tema nenhum chega. A regra do vermelho
   de falha continua: a marca nunca o usa.
-- **Na primeira abertura, a LE dá as boas-vindas** na entrada do computador,
-  como no protótipo: WebP transparente, brilho e sombra de chão em CSS.
+- **Na primeira abertura, a Chama dá as boas-vindas** na entrada do computador,
+  grande, com brilho e sombra de chão em CSS. (Esta linha dizia «a LE», como no
+  protótipo; em dezembro de 2026 o dono decidiu que os personagens SEE e LE são
+  do site e não entram no app, e os WebP da LE saíram de `ui/`.)
 
 `design/marca/` (os dois nós, com o gerador de wordmark e a cartela) e
 `design/mascote/` saem do repositório; a história os guarda.

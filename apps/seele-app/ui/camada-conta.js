@@ -53,11 +53,22 @@ function botaoDaConta(rotulo, aoClicar) {
 
 /** A frase em blocos numerados, numa `<ol>`. */
 function desenharFraseEmBlocos(alvo, blocos) {
+  // Uma palavra por casa, com o número dela, numa grade de três colunas: a
+  // folha de anotar do protótipo (`Entry.tsx`, «Anote as 24 palavras na
+  // ordem»). Os blocos de quatro do Rust continuam sendo a ordem de leitura.
   alvo.replaceChildren();
+  alvo.classList.add("conta-palavras-grade");
   for (const bloco of blocos) {
-    const li = document.createElement("li");
-    li.textContent = bloco.map(([n, palavra]) => `${n}. ${palavra}`).join("   ");
-    alvo.append(li);
+    for (const [n, palavra] of bloco) {
+      const li = document.createElement("li");
+      const numero = document.createElement("span");
+      numero.className = "conta-palavra-numero";
+      numero.setAttribute("aria-hidden", "true");
+      numero.textContent = String(n);
+      li.append(numero, document.createTextNode(palavra));
+      li.setAttribute("aria-label", `${n}. ${palavra}`);
+      alvo.append(li);
+    }
   }
   alvo.hidden = false;
 }

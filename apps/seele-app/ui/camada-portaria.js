@@ -211,8 +211,9 @@ async function desenharPortaria() {
   // na entrada, a camada não pode deixar dúvida de que hospedagem ela decide.
   const qual = $("portaria-qual-servidor");
   const nomeDaPorta = portariaAberta.nome ?? meuServidorNoAr?.nome ?? null;
-  $("portaria-titulo").textContent =
-    estado.hospedando && nomeDaPorta ? `Entrada de ${nomeDaPorta}` : "Quem pode entrar neste servidor";
+  // Como a caixa do protótipo (`Admin.tsx`, painel `requests`): «Pedidos para
+  // entrar» no título e o nome do servidor embaixo, no lugar do rótulo de cima.
+  $("portaria-titulo").textContent = estado.hospedando ? "Pedidos para entrar" : "Quem pode entrar neste servidor";
   if (qual) {
     qual.textContent = estado.hospedando
       ? `Pedidos para entrar em ${portariaAberta.nome ?? meuServidorNoAr?.nome ?? "seu servidor"} · neste computador`
@@ -264,9 +265,28 @@ function desenharCamadas(estado) {
   chip.hidden = !estado.hospedando;
   chip.textContent = rotuloDaPorta(estado);
   chip.dataset.batendo = String(estado.pendentes > 0);
+  // O nome do servidor, embaixo do título, como o subtítulo do protótipo.
   $("portaria-eyebrow").textContent = estado.hospedando
-    ? "Neste computador"
+    ? (hospedagemDaPorta(estado).nome ?? meuServidorNoAr?.nome ?? "Neste computador")
     : "Nenhum servidor ligado neste computador";
+}
+
+/**
+ * O número de quem espera, no «Pedidos para entrar» do menu do nome do servidor
+ * (o `<b>` laranja do protótipo, `ServerMenu.tsx`). Só o número: o nome
+ * acessível do item ganha a frase inteira, porque «Pedidos para entrar 2» não
+ * diz nada a quem ouve.
+ */
+function contarNoMenuDoServidor(estado) {
+  const contador = $("menu-servidor-pedidos-contador");
+  if (!contador) return;
+  const n = estado?.hospedando ? Number(estado.pendentes) || 0 : 0;
+  porOEscondido(contador, n === 0);
+  porOTexto(contador, n > 0 ? String(n) : "");
+  const item = $("menu-servidor-pedidos");
+  const rotulo = n > 0 ? `${FRASES_DO_MENU_DO_SERVIDOR.pedidos}: ${rotuloDaPorta(estado)}` : null;
+  if (rotulo) item.setAttribute("aria-label", rotulo);
+  else item.removeAttribute("aria-label");
 }
 
 /** O que o botão de abrir esta camada diz sobre a porta. */
@@ -720,6 +740,9 @@ async function atualizarPorta() {
   try {
     const estado = await invoke("estado_da_porta");
     $("portaria-abrir").textContent = rotuloDaPorta(estado);
+    // O número do menu do servidor; pela global, porque quem testa este laço
+    // sozinho (`tests/frontend.rs`) o roda sem o resto da camada.
+    globalThis.contarNoMenuDoServidor?.(estado);
     // Na entrada, o estado da hospedagem acompanha a porta: um servidor que
     // subiu ou caiu sem a entrada mudar de tela aparece em até cinco segundos
     // (`camada-hospedagem.js`).
@@ -1118,6 +1141,9 @@ const LUGARES_DA_PORTA = Object.freeze([
     convite: "porta-link-config", copiarConvite: "porta-copiar-config",
     navegador: "porta-navegador-config", campoDoNavegador: "porta-link-navegador-config", copiarNavegador: "porta-copiar-navegador-config",
     codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config",
+    // Só na configuração: o código num campo com o seu COPIAR CÓDIGO, como o
+    // «Código curto» do protótipo, e a frase de baixo diz onde se digita.
+    linhaDoCodigo: "porta-codigo-linha-config", campoDoCodigo: "porta-codigo-config", copiarCodigo: "porta-copiar-codigo-config",
     reserva: "porta-reserva-config", notaDaReserva: "porta-reserva-nota-config",
     linhaDoCompleto: "porta-reserva-convite-config", linhaDoNavegadorCompleto: "porta-reserva-navegador-config",
     completo: "porta-link-completo-config", copiarCompleto: "porta-copiar-completo-config",
@@ -1165,8 +1191,12 @@ function pintarOsLinksDaPorta() {
     escreverNoCampo($(lugar.campoDoNavegador), $(lugar.copiarNavegador), doNavegador);
     if ($(lugar.navegador)) $(lugar.navegador).hidden = doNavegador === "";
     if ($(lugar.codigo)) {
-      $(lugar.codigo).textContent = codigo;
+      $(lugar.codigo).textContent = lugar.campoDoCodigo && codigo ? LINK_CURTO.ondeDigitar : codigo;
       $(lugar.codigo).hidden = codigo === "";
+    }
+    if (lugar.linhaDoCodigo && $(lugar.linhaDoCodigo)) {
+      escreverNoCampo($(lugar.campoDoCodigo), $(lugar.copiarCodigo), codigo ? String(curto.codigo) : "");
+      $(lugar.linhaDoCodigo).hidden = codigo === "";
     }
     if ($(lugar.nota)) {
       $(lugar.nota).textContent = nota;
@@ -1439,6 +1469,9 @@ $("porta-configuracoes").addEventListener("click", async () => {
   abrirSecao("secao-porta");
 });
 
+$("porta-copiar-codigo-config").addEventListener("click", () => {
+  copiarLink($("porta-codigo-config"), $("porta-copiar-codigo-config"));
+});
 $("porta-copiar-config").addEventListener("click", () => {
   copiarLink($("porta-link-config"), $("porta-copiar-config"));
 });

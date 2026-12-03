@@ -1318,9 +1318,11 @@ body[data-vendo-tela="sim"] .varredura {
    o palco vira uma grade (a fileira de cima, a imagem com o que sobra, o
    aperto embaixo) e a imagem é `contain` na altura do palco. Só onde a
    fileira de cima cabe numa linha: mais estreito, fica a fileira com quebra
-   de antes, que rola. Na tela cheia (`body[data-cinema]`) vale a regra dela. */
+   de antes, que rola. Na tela cheia (`body[data-cinema]`) vale a regra dela.
+   680 px desde a fidelidade ao protótipo (a coluna do servidor fica na
+   chamada, e as ações viraram pastilhas menores, `fidelidade-2.css`). */
 :root:not([data-casca="celular"]) #vista-chamada { container: vista-chamada / inline-size; }
-@container vista-chamada (min-width: 820px) {
+@container vista-chamada (min-width: 680px) {
   :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);

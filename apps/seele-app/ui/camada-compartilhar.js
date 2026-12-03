@@ -820,6 +820,11 @@ async function abrirCompartilhar() {
   feitoNaPermissao = null;
   try {
     const snapshot = await invoke("snapshot");
+    // Quem vai ver, como a frase do protótipo: a sala de voz em que se está e o servidor.
+    const sala = snapshot?.voice_rooms?.find((v) => v.occupied_by_us)?.name ?? null;
+    const sub = FRASES_DO_COMPARTILHAR.quemVe(sala, snapshot?.server ?? null);
+    porOTexto($("compartilhar-sub"), sub ?? "");
+    porOEscondido($("compartilhar-sub"), !sub);
     // **`minha_transmissao`, e não `tela`.** A segunda é a que esta pessoa está
     // assistindo, que pode ser de outra pessoa enquanto a própria está no ar —
     // e aí a caixa restauraria os limites de um pedido que não é este. ADR 0054.

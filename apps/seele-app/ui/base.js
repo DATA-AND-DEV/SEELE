@@ -651,7 +651,9 @@ async function passaDoTeto(campo, texto) {
 //     16/10). **Não mexe na chave da linha** (`chaveNaLista`, a sala), não troca
 //     o `li` e veste a mesma sala sempre do mesmo jeito: a reconciliação casa
 //     os filhos pela etiqueta e pela primeira classe, e um feitio que mudasse a
-//     cada quadro trocaria os nós. Uma chamada só, e no desktop não faz nada.
+//     cada quadro trocaria os nós. Uma chamada só. No computador (e na página
+//     no computador) é `vestirASalaComoItem`, em `tela-sessao.js`: a sala vira
+//     o item de lista do protótipo da 2.0.
 //   - `esperaNoAparelho`: a sala de espera da portaria volta pela lista do
 //     aparelho (as cascas do navegador, onde o endereço sozinho não abre
 //     conexão), e não pelo link ou endereço neste computador. Só muda a frase
@@ -671,7 +673,7 @@ const CASCA = Object.seal({
   fraseDoModo: (_modo, doDesktop) => doDesktop,
   entradaDireta: (_veredito, _deOnde) => null,
   oferecerLinkDoNavegador: null,
-  vestirASala: (_item, _sala, _snapshot) => {},
+  vestirASala: (item, sala) => vestirASalaComoItem(item, sala),
   esperaNoAparelho: false,
 });
 

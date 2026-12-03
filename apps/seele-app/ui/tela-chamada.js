@@ -480,7 +480,9 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   // servidor é a sala. O nome vem do mesmo `snapshot.server` do cabeçalho.
   const placa = document.querySelector("#vista-chamada .chamada-placa");
   if (placa) {
-    const fraseDaPlaca = snapshot?.server ? `Sala de voz · ${snapshot.server}` : "Sala de voz";
+    // O servidor acima do nome da sala, como no protótipo aprovado da 2.0
+    // (o ícone de alto-falante, no computador, diz que é sala de voz).
+    const fraseDaPlaca = snapshot?.server || "Sala de voz";
     if (placa.textContent !== fraseDaPlaca) placa.textContent = fraseDaPlaca;
   }
   const nome = $("chamada-nome");
@@ -505,6 +507,26 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   }
   desenharPorOnde(snapshot);
   desenharANuvemDeQuemHospeda(snapshot);
+
+  const situacao = $("chamada-situacao");
+  if (situacao) {
+    const S = FRASES_DA_SITUACAO_DA_CHAMADA;
+    const pessoas = voice_room?.people ?? [];
+    const falando = pessoas
+      .filter((pessoa) => pessoa.speaking && !pessoa.muted)
+      .map((pessoa) => apelidoApresentado(pessoa.id, pessoa.nickname));
+    const frase = pessoas.length === 0 ? "" : [S.quantos(pessoas.length), ...(falando.length ? [S.falando(falando)] : [])].join(" · ");
+    if (situacao.textContent !== frase) situacao.textContent = frase;
+  }
+  if (caixa.getAttribute("aria-controls") !== "telemetria" && detalhesNoEnlace()) {
+    // O estado do enlace abre os detalhes técnicos (`alternarDetalhesTecnicos`),
+    // onde a folha diz que eles existem.
+    caixa.setAttribute("role", "button");
+    caixa.tabIndex = 0;
+    caixa.setAttribute("aria-controls", "telemetria");
+    caixa.setAttribute("aria-expanded", $("telemetria")?.hasAttribute("data-aberta") ? "true" : "false");
+    caixa.title = FRASES_DA_SITUACAO_DA_CHAMADA.detalhes;
+  }
 
   // `duracao` no comp é o tempo de chamada. O protocolo não carrega quando a
   // pessoa entrou na sala, e um cronômetro que começasse a contar ao abrir esta
@@ -626,9 +648,12 @@ function desenharCartoes(snapshot, voice_room) {
   // Sem elas (fora de sala, sozinho, ou uma casca cujo núcleo não as manda), o
   // cartão fica sem barras, e não com barras inventadas.
   const barras = new Map((snapshot?.qualidade?.pessoas ?? []).map((b) => [b.id, b]));
+  const transmitindo = new Set(
+    (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : []).map((t) => String(t.de)),
+  );
   const cartoes = voice_room.people.map((pessoa) => {
     const cartao = existentes.get(pessoa.nickname) ?? cartaoDoPersono(pessoa);
-    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null);
+    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.has(String(pessoa.id)));
     return cartao;
   });
 
@@ -680,7 +705,11 @@ function cartaoDoPersono(pessoa) {
   sinal.append(elemento("i"), elemento("i"), elemento("i"));
   sinal.hidden = true;
 
-  abrir.append(sinal, caixa, elemento("span", "chamada-cartao-nome"));
+  // O estado embaixo do nome (protótipo aprovado da 2.0: «falando»,
+  // «compartilhando a tela», «microfone silenciado»), à vista só no computador.
+  const estado = elemento("span", "chamada-cartao-estado");
+  estado.setAttribute("aria-hidden", "true");
+  abrir.append(sinal, caixa, elemento("span", "chamada-cartao-nome"), estado);
   cartao.append(abrir);
   return cartao;
 }
@@ -692,7 +721,7 @@ function cartaoDoPersono(pessoa) {
  * função já não as desenha, e uma casca que soubesse que 85 é nominal
  * discordaria do terminal no dia em que um dos dois fosse atualizado.
  */
-function pintarCartao(cartao, pessoa, barras = null) {
+function pintarCartao(cartao, pessoa, barras = null, compartilhando = false) {
   cartao.dataset.fala = pessoa.speaking ? "sim" : "nao";
 
   // As iniciais **e** o retrato: as primeiras são o que se vê de quem não pôs
@@ -719,6 +748,15 @@ function pintarCartao(cartao, pessoa, barras = null) {
   const nome = (exibido || apelidoDoCartao) + (pessoa.is_self ? " (você)" : "");
   const nomeDoCartao = cartao.querySelector(".chamada-cartao-nome");
   if (nomeDoCartao.textContent !== nome) nomeDoCartao.textContent = nome;
+  const estadoDoCartao = cartao.querySelector(".chamada-cartao-estado");
+  if (estadoDoCartao) {
+    const S = FRASES_DA_SITUACAO_DA_CHAMADA;
+    const frase = compartilhando ? S.compartilhando
+      : pessoa.muted ? S.mudo
+      : pessoa.speaking ? S.fala
+      : pessoa.total_isolation ? S.semSom : "";
+    if (estadoDoCartao.textContent !== frase) estadoDoCartao.textContent = frase;
+  }
 
   // **O estado, em palavra, para quem não vê o anel nem os ícones**:
   // `specs/06-clientes-gui.md` proíbe informação que só a cor carregue, e quem

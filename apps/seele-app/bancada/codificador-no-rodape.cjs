@@ -57,6 +57,9 @@ const minha = (codificador) => ({ tela: 9, de: 1, e_minha: true, espectadores: 1
       $('tela-boot').hidden = true;
       $('tela-sessao').hidden = false;
       desenhar(r);
+      // Os números moram nos «Detalhes técnicos», recolhidos até a pessoa
+      // pedir (fidelidade ao protótipo da 2.0): a medida é com eles abertos.
+      alternarDetalhesTecnicos(true);
       const celula = document.getElementById('tel-video-celula');
       const valor = document.getElementById('tel-video');
       const caixa = celula.getBoundingClientRect();

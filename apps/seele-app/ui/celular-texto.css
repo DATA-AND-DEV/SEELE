@@ -151,6 +151,7 @@
 @media (min-width: 1101px) and (max-width: 1500px) {
   :where(:root[data-casca="celular"]) #tela-boot #boot-codigo-valor { font-size: calc(15px * var(--cel-escala)); }
 }
+:where(:root[data-casca="celular"]) #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-entrar { font-size: calc(12px * var(--cel-escala)); }
 
 /* boas-vindas.css */
 :where(:root[data-casca="celular"]) .boas-vindas-titulo { font-size: calc(52px * var(--cel-escala)); }
@@ -428,6 +429,15 @@
 :where(:root[data-casca="celular"]) .portaria-convite-nota { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .portaria-quem-entrou { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .portaria-quem-impressao { font-size: calc(11px * var(--cel-escala)); }
+@media (min-width: 701px) {
+  :where(:root[data-casca="celular"]) .portaria-titulo { font-size: calc(18px * var(--cel-escala)); }
+}
+@media (min-width: 701px) {
+  :where(:root[data-casca="celular"]) .portaria-eyebrow { font-size: calc(12px * var(--cel-escala)); }
+}
+@media (min-width: 701px) {
+  :where(:root[data-casca="celular"]) .portaria-fechar { font-size: 0; }
+}
 
 /* camada-sala.css */
 :where(:root[data-casca="celular"]) .ligacao-convidar-link { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
@@ -648,6 +658,8 @@
 }
 :where(:root[data-casca="celular"]) .mods-etiqueta { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-servidor-alvo { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .mods-chamada-titulo { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .mods-chamada-texto { font-size: calc(13px * var(--cel-escala)); }
 
 /* mods-superficies.css */
 :where(:root[data-casca="celular"]) .superficie-de-mod { font-size: calc(var(--seele-t-corpo, 13px) * var(--cel-escala)); }
@@ -695,6 +707,8 @@
 :where(:root[data-casca="celular"]) .servidor-endereco { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-visto { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-esquecer { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #adicionar-previa-fatos > li { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #adicionar-previa-fatos > li.adicionar-previa-porta { font-size: calc(13px * var(--cel-escala)); }
 
 /* camada-sessoes.css */
 :where(:root[data-casca="celular"]) .trilha-grupo { font-size: calc(9px * var(--cel-escala)); }
@@ -848,8 +862,8 @@
 }
 
 /* camada-compartilhar.css */
-:where(:root[data-casca="celular"]) .compartilhar-titulo { font-size: calc(32px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .compartilhar-fechar { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .compartilhar-titulo { font-size: calc(24px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .compartilhar-sub { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-pilula { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-permissao-passos { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-permissao-diz,
@@ -862,7 +876,7 @@
 :where(:root[data-casca="celular"]) .compartilhar-fonte-diz { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-select { font-size: calc(14px * var(--cel-escala)); }
 @media (max-width: 700px) {
-  :where(:root[data-casca="celular"]) .compartilhar-titulo { font-size: calc(26px * var(--cel-escala)); }
+  :where(:root[data-casca="celular"]) .compartilhar-titulo { font-size: calc(22px * var(--cel-escala)); }
 }
 
 /* tela-server.css */
@@ -945,6 +959,13 @@
 @media (min-width: 701px) {
   :where(:root[data-casca="celular"]) #painel-atualizacao #atualizacao-estado { font-size: calc(16px * var(--cel-escala)); }
 }
+@media (min-width: 701px) {
+  :where(:root[data-casca="celular"]) .camada-server .server-titulo { font-size: calc(24px * var(--cel-escala)); }
+}
+:where(:root[data-casca="celular"]) #painel-porta .porta-linha-rotulada > .rotulo { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-porta .porta-detalhes > summary { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .conta-palavras-grade > li { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .conta-palavras-grade .conta-palavra-numero { font-size: calc(10px * var(--cel-escala)); }
 
 /* tela-fim.css */
 :where(:root[data-casca="celular"]) .fim-motivo { font-size: calc(20px * var(--cel-escala)); }
@@ -1087,7 +1108,8 @@
 :where(:root[data-casca="celular"]) .adicionar-previa-texto strong { font-size: calc(var(--seele-t-secao) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-texto span { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-fatos { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .menu-servidor-item { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .menu-servidor-item { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .menu-servidor-contador { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #painel-chamada-qualidade { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #painel-chamada-sala { font-size: inherit; }
 :where(:root[data-casca="celular"]) #painel-chamada-sala-nome { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }

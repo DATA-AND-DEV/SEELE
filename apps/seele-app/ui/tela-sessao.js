@@ -51,6 +51,9 @@
 let desenhado = null;
 /** A Linha aberta, para saber para onde vai o que se digita. */
 let linhaAberta = null;
+/** O texto de exemplo do campo de fábrica, e o último que `desenharCanais` escreveu. */
+const EXEMPLO_DE_FABRICA = document.getElementById("campo-mensagem")?.placeholder ?? "";
+let exemploEscrito = null;
 /** Um desenho de mensagens que a tela escondida engoliu. Ver `desenharMensagens`. */
 let mensagensPorDesenhar = false;
 
@@ -1556,6 +1559,84 @@ function desenharCanais(snapshot) {
 }
 
 /**
+ * **A sala de voz como item da lista** (Interface 2.0, fidelidade ao protótipo
+ * aprovado, `desktop-conversa.png`): o alto-falante, o nome e quantas pessoas
+ * estão dentro, numa linha só, e a linha inteira é o botão. O clique é o mesmo
+ * ENTRAR NA SALA de antes (o mesmo `button[data-voice_room]`, com os mesmos
+ * dados, que `alternarCanal` lê); já dentro, ele volta à chamada.
+ *
+ * É o `CASCA.vestirASala` do computador e da página no computador: a linha que
+ * `desenharCanais` monta é a de sempre (e é a que o celular veste do jeito
+ * dele, em `celular-servidor.js`), e aqui ela é rearrumada, sempre do mesmo
+ * jeito para o mesmo estado e sem tocar na chave, como o contrato do
+ * `vestirASala` pede (`base.js`).
+ *
+ * - O limite de lugares sai do número visível (o protótipo mostra só quantos
+ *   estão dentro) e fica no nome acessível e na dica.
+ * - Renomear deixa de ser o clique no nome, que agora entra: vira o lápis, que
+ *   aparece com a lixeira ao passar o ponteiro ou com o foco na linha (os dois
+ *   só para quem administra as salas, como antes).
+ * - «Ninguém aqui» e o chip «Você está aqui» saem de vista: a sala vazia é a
+ *   linha sem ninguém embaixo, e a sala em que se está fica marcada como a
+ *   aberta.
+ */
+function vestirASalaComoItem(item, sala) {
+  const cabeca = item.querySelector(".canal-cabeca");
+  const ir = item.querySelector("button[data-voice_room]");
+  if (!cabeca || !ir) return;
+  const nome = cabeca.querySelector(".voice_room-nome");
+  const ocupacao = cabeca.querySelector(".voice_room-ocupacao");
+  const quantas = sala.people.length;
+  const lugares = quantas === 1 ? "1 pessoa" : `${quantas} pessoas`;
+
+  ir.replaceChildren(
+    glifo("salaDeVoz"),
+    elemento("span", "voice_room-titulo", sala.name),
+    elemento("span", "voice_room-conta", String(quantas)),
+  );
+  ir.setAttribute(
+    "aria-label",
+    sala.occupied_by_us
+      ? `Voltar à chamada em ${sala.name}, ${lugares} de ${sala.limit}`
+      : `Entrar na sala ${sala.name}, ${lugares} de ${sala.limit}`,
+  );
+
+  const controles = elemento("span", "voice_room-controles");
+  if (nome && nome.tagName === "BUTTON") {
+    // O botão de renomear de `desenharCanais`, com o ouvinte dele, vestido de
+    // lápis: o nome visível agora mora no botão de entrar.
+    nome.replaceChildren(glifo("lapis"));
+    nome.classList.add("voice_room-renomear");
+    controles.append(nome);
+  } else if (nome) {
+    nome.remove();
+  }
+  ocupacao?.remove();
+  cabeca.querySelector(".voice_room-aqui")?.remove();
+  cabeca.querySelector(".espaco")?.remove();
+  const apagar = cabeca.querySelector(".voice_room-apagar");
+  if (apagar) controles.append(apagar);
+  cabeca.prepend(ir);
+  if (controles.childNodes.length > 0) cabeca.append(controles);
+  item.querySelector(".voice_room-vazio")?.closest("li")?.remove();
+
+  // Quem está dentro: a foto pequena (as iniciais, sem foto) antes do nome, e
+  // o estado como dado da linha, para a folha desenhar as barras de quem fala
+  // no lugar da palavra (a palavra continua lá, para o leitor de tela).
+  const linhas = item.querySelectorAll(".voice_room-dentro > li.voice_room-pessoa");
+  sala.people.forEach((pessoa, i) => {
+    const linha = linhas[i];
+    if (!linha) return;
+    linha.dataset.estado = pessoa.muted ? "mudo" : pessoa.speaking ? "fala" : "quieto";
+    const nomeDaLinha = linha.querySelector(".voice_room-pessoa-nome")?.textContent ?? "";
+    const foto = elemento("span", "voice_room-pessoa-foto", iniciaisDoApelido(nomeDaLinha));
+    foto.setAttribute("aria-hidden", "true");
+    vestirAvatar(foto, pessoa.id);
+    linha.prepend(foto);
+  });
+}
+
+/**
  * A marca de não lidas de um canal, ou `null` quando não há o que contar.
  *
  * Dois nós: o que se vê (`@` quando alguma chama quem está logado, e o
@@ -1817,6 +1898,16 @@ function desenharLinha(snapshot) {
   // O rótulo da caixa de escrever diz em que canal a mensagem vai.
   const rotuloDoCanal = $("compor-rotulo-canal");
   if (rotuloDoCanal) porOTexto(rotuloDoCanal, aberta ? `#${aberta.name}` : "");
+  // E o campo também, como no protótipo aprovado da 2.0 («Escrever em #geral»,
+  // a mesma frase do celular): no computador o rótulo de cima fica só para o
+  // leitor de tela (`fidelidade-2.css`), e a dica do Enter mora embaixo do
+  // campo. O texto de um MOD no campo (a região `compositor`) fica: só se
+  // troca o de fábrica ou o que esta linha escreveu.
+  const campo = $("campo-mensagem");
+  if (campo.placeholder === EXEMPLO_DE_FABRICA || campo.placeholder === exemploEscrito) {
+    exemploEscrito = aberta ? `Escrever em #${aberta.name}` : "Escrever no canal";
+    porOAtributo(campo, "placeholder", exemploEscrito);
+  }
   if (pode) {
     porOTitulo(nome, `renomear #${aberta.name}`);
     porOAtributo(nome, "aria-label", `Renomear o canal ${aberta.name}`);
@@ -2581,6 +2672,16 @@ function desenharMensagens() {
     itens.push(item);
     anterior = mensagem;
   });
+
+  // **O canal vazio diz que está vazio** (o protótipo aprovado da 2.0): uma
+  // frase, e não a lista em branco. Só depois da primeira leitura do canal
+  // (`revisaoDesenhada`), para não dizer «vazio» de um canal que ainda está
+  // chegando.
+  if (itens.length === 0 && revisaoDesenhada !== null && linhaAberta !== null) {
+    const vazio = elemento("li", "mensagens-vazio", FRASES_DA_CONVERSA.canalVazio);
+    chaveNaLista.set(vazio, "vazio");
+    itens.push(vazio);
+  }
 
   reconciliarALista(lista, itens, ":scope > li");
   if (noFim) lista.scrollTop = lista.scrollHeight;
@@ -3407,12 +3508,20 @@ function desenharPessoas(snapshot) {
   // Refeito a cada quadro: a ficha aberta lê daqui quem a pessoa é agora.
   pessoasDaLista.clear();
 
-  const grupos = snapshot.voice_rooms
-    .filter((voice_room) => voice_room.people.length > 0)
+  // **Os grupos do protótipo aprovado da 2.0**: «Na chamada · 2» e
+  // «Disponíveis · 2». O app tem várias salas, e o protótipo uma só: com uma
+  // sala ocupada o grupo dela se chama «Na chamada»; com mais de uma, cada
+  // grupo leva o nome da sala. O número é quantas pessoas estão ali (o limite
+  // fica na coluna das salas, na dica de cada uma).
+  const ocupadas = snapshot.voice_rooms.filter((voice_room) => voice_room.people.length > 0);
+  const transmitindo = new Set(
+    (Array.isArray(snapshot.transmissoes) ? snapshot.transmissoes : []).map((t) => String(t.de)),
+  );
+  const grupos = ocupadas
     .map((voice_room) =>
       grupoDeSala(
-        voice_room.name,
-        `${voice_room.people.length}/${voice_room.limit}`,
+        ocupadas.length === 1 ? "Na chamada" : voice_room.name,
+        `${voice_room.people.length}`,
         voice_room.occupied_by_us,
         ordenar(voice_room.people.map((pessoa) =>
           linhaDoRoster(
@@ -3440,6 +3549,7 @@ function desenharPessoas(snapshot) {
               moderar: quemPodeSerModerado(pessoa, snapshot),
               // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
               pelaPonte: pessoa.pela_ponte ?? null,
+              compartilhando: transmitindo.has(String(pessoa.id)),
             },
             snapshot.audio_available,
           ),
@@ -3454,97 +3564,65 @@ function desenharPessoas(snapshot) {
   // seria escondê-la justo enquanto se decide em qual entrar. O rótulo do grupo
   // é o mesmo `FORA DE SALA` que o rodapé escreve, e não um grupo sem nome:
   // um cartão solto no alto da lista pareceria pertencer à primeira sala.
-  if (!nossa) {
-    grupos.unshift(
-      grupoDeSala("Fora das salas de voz", null, false, ordenar([
-        linhaDoRoster(
-          {
-            id: snapshot.me,
-            nome: `${apelidoApresentado(snapshot.me, snapshot.nickname)} (você)`,
-            eu: true,
-            // Fora de sala: o microfone pode estar captando, e não há para
-            // onde transmitir.
-            emSala: false,
-            // **E o cartão, aqui também** (o `pessoa.cartao`, que a linha
-            // monta pela contribuição): esta ramificação e a do saguão eram as
-            // duas que não o levavam, e um MOD que escrevesse o nome de perfil
-            // de alguém via aquele nome sumir no instante em que a pessoa saía
-            // da sala de voz — inclusive o dela
-            // mesma. A auditoria de 20/09/2026 observou exatamente isso: o nome
-            // `PERFIL QA` aparecia dentro da sala e desaparecia ao sair.
-            //
-            // Um cartão é sobre **a pessoa**, e não sobre onde ela está
-            // sentada. As três ramificações usam o mesmo modelo de apresentação.
-            ratio: snapshot.telemetry.signal,
-            faixa: snapshot.telemetry.sync_band,
-            falando: snapshot.speaking,
-            atField: snapshot.muted,
-            isolado: snapshot.total_isolation,
-            volume: null,
-          },
-          snapshot.audio_available,
-        ),
-      ], [{ id: snapshot.me }])),
-    );
-  }
-
-  // Quem está conectado e fora de toda sala.
+  // **«Disponíveis»** (protótipo aprovado da 2.0): quem está no servidor e fora
+  // das salas de voz, com você no fim quando também está fora. Eram dois
+  // grupos para o mesmo lugar: «Fora das salas de voz», só com você (e a
+  // telemetria que só a própria sessão mede, que continua na sua linha), e
+  // «No servidor, fora das salas de voz», com os outros.
   //
-  // Esta lista não existia, e a falta dela era o que fazia o sincronismo
-  // parecer estranho: `PersonJoined` carrega uma sala de voz porque anuncia sentar-se
-  // num, e não havia mensagem para estar aqui — quem entrava no servidor e não
-  // escolhia sala nenhuma era invisível para todo mundo. `PersonPresent` e
-  // `PersonGone` fecharam isso do lado do protocolo; esta é a metade que
-  // aparece.
-  //
-  // Uma subtração e não uma terceira lista: `presentes` é todo mundo, as salas de voz
-  // dizem quem está sentado, e quem sobra está no saguão. O próprio operador
-  // sai daqui quando não está em sala porque ele já tem o grupo `FORA DE SALA`
-  // logo acima, com a telemetria que só a própria sessão mede.
+  // Quem está conectado e fora de toda sala é uma subtração, e não uma terceira
+  // lista: `presentes` é todo mundo, as salas dizem quem está sentado, e quem
+  // sobra está no saguão (`PersonPresent` e `PersonGone` no protocolo).
   const sentados = new Set(
     snapshot.voice_rooms.flatMap((voice_room) => voice_room.people.map((pessoa) => pessoa.id)),
   );
   const noSaguao = snapshot.presentes.filter(
     (pessoa) => !sentados.has(pessoa.id) && !pessoa.is_self,
   );
-  if (noSaguao.length > 0) {
-    grupos.push(
-      grupoDeSala(
-        "No servidor, fora das salas de voz",
-        `${noSaguao.length}`,
-        false,
-        ordenar(noSaguao.map((pessoa) =>
-          linhaDoRoster(
-            {
-              id: pessoa.id,
-              nome: apelidoApresentado(pessoa.id, pessoa.nickname),
-              emSala: false,
-              // Sem medida: o sinal de quem não está numa sala não é medido por
-              // ninguém — não há voz atravessando para medir. Travessão é o que
-              // este produto escreve onde não mediu, e inventar zero aqui seria
-              // desenhar uma barra vermelha para quem está bem.
-              ratio: null,
-              faixa: null,
-              falando: false,
-              atField: pessoa.muted,
-              isolado: pessoa.total_isolation,
-              volume: null,
-              // A ficha oferece o MODERAR também a quem está fora das salas:
-              // expulsar e banir não dependem de sala nenhuma.
-              moderar: quemPodeSerModerado(pessoa, snapshot),
-              // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
-              pelaPonte: pessoa.pela_ponte ?? null,
-            },
-            snapshot.audio_available,
-          ),
-        ), noSaguao),
+  const disponiveis = noSaguao.map((pessoa) =>
+    linhaDoRoster(
+      {
+        id: pessoa.id,
+        nome: apelidoApresentado(pessoa.id, pessoa.nickname),
+        emSala: false,
+        ratio: null,
+        faixa: null,
+        falando: false,
+        atField: pessoa.muted,
+        isolado: pessoa.total_isolation,
+        volume: null,
+        moderar: quemPodeSerModerado(pessoa, snapshot),
+        // PONTE-NO-SERVIDOR: por qual ponte a pessoa entrou (ADR 0074).
+        pelaPonte: pessoa.pela_ponte ?? null,
+      },
+      snapshot.audio_available,
+    ),
+  );
+  const dadosDisponiveis = [...noSaguao];
+  if (!nossa) {
+    disponiveis.push(
+      linhaDoRoster(
+        {
+          id: snapshot.me,
+          nome: `${apelidoApresentado(snapshot.me, snapshot.nickname)} (você)`,
+          eu: true,
+          emSala: false,
+          ratio: snapshot.telemetry.signal,
+          faixa: snapshot.telemetry.sync_band,
+          falando: snapshot.speaking,
+          atField: snapshot.muted,
+          isolado: snapshot.total_isolation,
+          volume: null,
+        },
+        snapshot.audio_available,
       ),
     );
+    dadosDisponiveis.push({ id: snapshot.me });
+  }
+  if (disponiveis.length > 0) {
+    grupos.push(grupoDeSala("Disponíveis", `${disponiveis.length}`, false, ordenar(disponiveis, dadosDisponiveis)));
   }
 
-  // **FORA DO AR** (D-fio-4, P6), por último: quem é membro deste servidor e
-  // não está conectado agora. A lista vem do acessor, e não do retrato — ver
-  // `foraDoAr`.
   if (foraDoAr.length > 0) grupos.push(grupoForaDoAr(foraDoAr));
 
   // **Reconciliada pelo id, e não repovoada** (pendência 63, (b)): ver
@@ -3559,12 +3637,18 @@ function desenharPessoas(snapshot) {
   // Duas contagens, e a de fora existe porque a de dentro sozinha mentia por
   // omissão: `12 EM SALAS DE VOZ` ao lado de `PESSOAS` era lido como a
   // população do servidor, e não era.
+  // «Convidar pessoas» sob a lista: o item do menu do servidor, com a regra
+  // dele (só quem hospeda tem o link do servidor).
+  const convidar = typeof ITENS_DO_MENU_DO_SERVIDOR === "undefined"
+    ? null
+    : ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar");
+  porOEscondido($("pessoas-convidar"), !(convidar && convidar.mostra()));
+
+  // «Membros 4», como no protótipo: quantas pessoas estão no servidor agora.
   const emSalas = snapshot.voice_rooms.reduce((soma, voice_room) => soma + voice_room.people.length, 0);
-  const total = snapshot.presentes.length;
-  medido(
-    $("pessoas-conta"),
-    total > emSalas ? `${emSalas} em salas · ${total} no servidor` : `${emSalas} em salas de voz`,
-  );
+  const total = Math.max(snapshot.presentes.length, emSalas);
+  medido($("pessoas-conta"), String(total));
+  porOAtributo($("pessoas-conta"), "aria-label", total === 1 ? "1 pessoa no servidor" : `${total} pessoas no servidor`);
 }
 
 /**
@@ -3637,6 +3721,9 @@ function grupoDeSala(nome, ocupacao, nossa, cartoes, sala = null) {
   // A chave do grupo é a sala; `FORA DE SALA` e o saguão, que não são salas,
   // pelo nome que esta tela lhes dá. Ver `reconciliarALista`.
   chaveNaLista.set(grupo, sala !== null ? `sala:${sala}` : `grupo:${nome}`);
+  // O título de uma sala muda sem a sala mudar («Na chamada» com uma sala
+  // ocupada, o nome dela com duas): o grupo diz de que sala é.
+  if (sala !== null) grupo.dataset.sala = String(sala);
   if (nossa) grupo.dataset.nossa = "sim";
 
   const cabeca = elemento("h3", "roster-sala");
@@ -4277,6 +4364,22 @@ function linhaNativaDoRoster(pessoa, temAudio, comoDetalhe = false) {
   // A linha que um MOD apresenta é outra regra, e continua: lá o apelido
   // verificável fica fora do cartão (`linhaSubstituida`).
   identidade.append(nomeDaPessoa(pessoa, nomeNaLinha(pessoa, oficial)));
+  // A situação embaixo do nome, como no protótipo aprovado da 2.0: na chamada,
+  // compartilhando a tela, disponível (à vista só no computador,
+  // `fidelidade-2.css`). Nunca «falando»: quem fala ganha o contorno da linha,
+  // a pedido do dono (0.19).
+  if (!comoDetalhe && !pessoa.fora) {
+    identidade.append(elemento(
+      "span",
+      "pessoa-situacao",
+      pessoa.compartilhando ? "Compartilhando tela" : pessoa.emSala ? "Na chamada" : "Disponível",
+    ));
+    if (pessoa.compartilhando) {
+      const tela = glifo("tela");
+      tela.classList.add("pessoa-situacao-tela");
+      identidade.append(tela);
+    }
+  }
   // «pronomes · status» também fora do recolhido: o celular desenha a linha em
   // grade e mostra este; o desktop o esconde e mostra o de dentro do recolhido
   // (`perfis.css`), junto do «Ver perfil».
@@ -6430,6 +6533,17 @@ async function sairDoServidorParaAEntrada() {
  * escrito.
  */
 function esquecerOEstadoDaSessao() {
+  // O exemplo do campo («Escrever em #geral») é do canal deste servidor: volta
+  // ao de fábrica, a não ser que um MOD tenha escrito o dele.
+  const campoDoExemplo = $("campo-mensagem");
+  if (campoDoExemplo && exemploEscrito !== null && campoDoExemplo.placeholder === exemploEscrito) {
+    campoDoExemplo.placeholder = EXEMPLO_DE_FABRICA;
+  }
+  exemploEscrito = null;
+  // Os detalhes técnicos fecham com o servidor, e o foco não volta a um botão
+  // dele.
+  $("telemetria")?.removeAttribute("data-aberta");
+  quemAbriuOsDetalhes = null;
   // Se o servidor é desta máquina é pergunta de um servidor: o próximo pergunta de novo.
   hospedagemDaCabeca = { chave: null, guardado: null };
   // Quem falou por último é de um servidor (a escolha das capas animadas); a
@@ -7115,6 +7229,65 @@ invoke("dominios_de_gif")
 // Duas listas, um manipulador: as salas de voz e as Linhas ganharam cabeçalhos
 // próprios (`B·03` e `B·04`) e deixaram de caber numa lista só.
 $("lista-voice_rooms").addEventListener("click", alternarCanal);
+/**
+ * **Os detalhes técnicos** (a faixa `#telemetria`), abertos e fechados por
+ * quem os pede: «Conexão boa», no painel da chamada e no cabeçalho dela. Fechar
+ * devolve o foco a quem abriu.
+ */
+/** A folha da casca põe os detalhes técnicos atrás do estado do enlace? (`fidelidade-2.css`) */
+function detalhesNoEnlace() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--seele-detalhes-no-enlace").trim() === "sim";
+}
+
+let quemAbriuOsDetalhes = null;
+// O «Conexão boa» do painel da chamada abre a faixa onde a folha da casca diz
+// que ela existe (`detalhesNoEnlace`, em `tela-chamada.js`); no celular os
+// números estão na CHAMADA e em AJUSTES › CONEXÃO, e o botão só diz a conexão.
+if (detalhesNoEnlace()) {
+  $("painel-chamada-qualidade").setAttribute("aria-controls", "telemetria");
+  $("painel-chamada-qualidade").setAttribute("aria-expanded", "false");
+}
+function alternarDetalhesTecnicos(abrir, quem = null) {
+  const faixa = $("telemetria");
+  if (!faixa) return;
+  const aberta = abrir ?? !faixa.hasAttribute("data-aberta");
+  faixa.toggleAttribute("data-aberta", aberta);
+  for (const botao of document.querySelectorAll('[aria-controls="telemetria"]')) {
+    botao.setAttribute("aria-expanded", aberta ? "true" : "false");
+  }
+  if (aberta) {
+    quemAbriuOsDetalhes = quem;
+    $("telemetria-fechar")?.focus({ preventScroll: true });
+  } else if (quemAbriuOsDetalhes?.isConnected) {
+    quemAbriuOsDetalhes.focus({ preventScroll: true });
+    quemAbriuOsDetalhes = null;
+  }
+}
+document.addEventListener("click", (evento) => {
+  const botao = evento.target.closest('[aria-controls="telemetria"]');
+  if (botao) alternarDetalhesTecnicos(null, botao);
+});
+document.addEventListener("keydown", (evento) => {
+  if (evento.key !== "Enter" && evento.key !== " ") return;
+  const papel = evento.target.closest?.('[aria-controls="telemetria"][role="button"]');
+  if (!papel) return;
+  evento.preventDefault();
+  alternarDetalhesTecnicos(null, papel);
+});
+$("telemetria-fechar").addEventListener("click", () => alternarDetalhesTecnicos(false));
+$("telemetria").addEventListener("keydown", (evento) => {
+  if (evento.key === "Escape" && $("telemetria").hasAttribute("data-aberta")) {
+    evento.stopPropagation();
+    alternarDetalhesTecnicos(false);
+  }
+});
+
+// «Convidar pessoas», sob a lista de membros: o mesmo do menu do servidor.
+$("pessoas-convidar").addEventListener("click", () => {
+  ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar")?.fazer();
+});
+// Início, no alto da trilha: «Meus servidores» (o mesmo do menu do servidor).
+$("trilha-inicio").addEventListener("click", () => abrirServidores($("trilha-inicio")));
 $("lista-linhas").addEventListener("click", alternarCanal);
 
 /**

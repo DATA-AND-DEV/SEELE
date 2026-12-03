@@ -70,6 +70,9 @@ const REGIOES = [
     teto: {
       aVista: ["#tel-rtt", "#tel-codec", "#tel-local"],
       mostrar: ["#tel-local"],
+      // Os números moram nos «Detalhes técnicos», recolhidos até a pessoa
+      // pedir (fidelidade ao protótipo da 2.0): a medida é com eles abertos.
+      abrir: ["#telemetria"],
       descobertos: ["#tel-rtt", "#tel-codec", "#tel-local"],
     },
   },
@@ -156,6 +159,10 @@ const REGIOES = [
           const caixa = document.querySelector(seletor)?.getBoundingClientRect();
           return caixa ? `${Math.round(caixa.width)}×${Math.round(caixa.height)}` : null;
         });
+        // Os «Detalhes técnicos» abertos desde o começo da medida, onde o ponto
+        // os pede (`teto.abrir`): fechados, os números do produto medem 0×0.
+        for (const seletor of teto?.abrir ?? []) document.querySelector(seletor)?.setAttribute("data-aberta", "");
+        await quadro();
         const tamanhosAntes = tamanhos();
         const caixa = document.querySelector(conteiner);
         const antes = { conteiner: caixa?.innerHTML ?? null, produto: doProdutoAgora() };
@@ -217,7 +224,10 @@ const REGIOES = [
           // lado dos alvos e passava sem a região conter nada (medido).
           // O que a bancada mostra para medir é mostrado **depois** de cada
           // desenho: o desenho do produto o esconde de novo.
-          const mostrar = () => { for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = false; };
+          const mostrar = () => {
+            for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = false;
+            for (const seletor of teto.abrir ?? []) document.querySelector(seletor).setAttribute("data-aberta", "");
+          };
           const linhas = [
             ...Array.from({ length: 16 }, (_, i) => ({ forma: "texto", chave: `l${i}`, dentro: `linha ${i} `.repeat(24) })),
             // E uma linha sem quebra, ~2 500 px: é ela que espremeria uma
@@ -269,11 +279,13 @@ const REGIOES = [
             return !noCentro || !alvoDoProduto.contains(noCentro);
           });
           for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = true;
+
           contribuicoesDosMods.revogar(grande.handle, { id: "mod/regiao", instancia });
           modsCarregados.delete("mod/regiao");
           desenhar(r);
           await quadro();
         }
+        for (const seletor of teto?.abrir ?? []) document.querySelector(seletor)?.removeAttribute("data-aberta");
         return {
           existe: Boolean(caixa), antes, dentro, emOutroLugar, comOMod, depois, foraDaVista,
           tamanhosAntes, tamanhosComOMod, tamanhosNoTeto, cobertos,
@@ -446,8 +458,9 @@ const REGIOES = [
         { ponto: "canal.cabecalho", alvo: aberto.id, lugar: (no) => !!no.closest("#canal-cabecalho-mods") },
         { ponto: "canal.cabecalho", alvo: aberto.id, acao: true, lugar: (no) => !!no.closest("#canal-cabecalho-mods") },
         { ponto: "compositor.ferramentas", acao: true, lugar: (no) => !!no.closest("#form-mensagem #compositor-ferramentas") },
-        { ponto: "sala.acoes", alvo: salaDeLia.id, lugar: (no) => no.closest("li.roster-grupo")?.querySelector(":scope > .roster-sala .roster-sala-nome")?.textContent === salaDeLia.name && !!no.closest(".roster-sala") },
-        { ponto: "sala.acoes", alvo: salaDeLia.id, acao: true, lugar: (no) => no.closest("li.roster-grupo")?.querySelector(":scope > .roster-sala .roster-sala-nome")?.textContent === salaDeLia.name && !!no.closest(".roster-sala") },
+        // O grupo pela sala, e não pelo título («Na chamada» com uma sala ocupada).
+        { ponto: "sala.acoes", alvo: salaDeLia.id, lugar: (no) => no.closest("li.roster-grupo")?.dataset.sala === String(salaDeLia.id) && !!no.closest(".roster-sala") },
+        { ponto: "sala.acoes", alvo: salaDeLia.id, acao: true, lugar: (no) => no.closest("li.roster-grupo")?.dataset.sala === String(salaDeLia.id) && !!no.closest(".roster-sala") },
       ];
       const instancia = new InstanciaDeMod("mod/pontos", "h", geracaoDaSessao, {
         pedirEncerramento() {}, async encerrou() { return true; }, entregar() {},
@@ -768,8 +781,10 @@ const REGIOES = [
         falhas.push(`pessoas.lista: uma substituição com outra forma não foi recusada pelo nome (${lista.recusa || "aceita"})`);
       }
       const esperado = [
-        { sala: "Sala principal", linhas: ["[MESA 1]", "Lia", "[Outras pessoas]", "Alex (você)"] },
-        { sala: "No servidor, fora das salas de voz", linhas: ["[MESA 1]", "Rafa"] },
+        // Os grupos do protótipo aprovado da 2.0: «Na chamada» (uma sala
+        // ocupada) e «Disponíveis».
+        { sala: "Na chamada", linhas: ["[MESA 1]", "Lia", "[Outras pessoas]", "Alex (você)"] },
+        { sala: "Disponíveis", linhas: ["[MESA 1]", "Rafa"] },
       ];
       if (JSON.stringify(lista.com) !== JSON.stringify(esperado)) {
         falhas.push(`pessoas.lista: as seções saíram ${JSON.stringify(lista.com)}, e o esperado é ${JSON.stringify(esperado)}`);
@@ -1107,7 +1122,9 @@ const REGIOES = [
       const r = window.testTable.snapshot;
       const quadro = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
       const textos = (id) => [...$(id).children].map((li) =>
-        (li.querySelector(".linha-rotulo, .voice_room-nome") ?? li).textContent.trim());
+        // O nome da sala mora no item (`.voice_room-titulo`) desde a fidelidade
+        // ao protótipo da 2.0; o `.voice_room-nome` virou o lápis de renomear.
+        (li.querySelector(".linha-rotulo, .voice_room-titulo, .voice_room-nome") ?? li).textContent.trim());
       const antes = { salas: $("lista-voice_rooms").innerHTML, canais: $("lista-linhas").innerHTML };
       // **O que é do produto em cada linha** (`regioes.servidor.navegacao.produto`;
       // a auditoria do v6, tabela 5): o ENTRAR NA SALA e a moderação de salas e

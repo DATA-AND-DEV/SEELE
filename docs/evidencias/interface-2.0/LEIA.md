@@ -13,10 +13,14 @@ Teo, quem olha (o Alex no desktop, a Lia na página e no celular), a «Oficina
 lunar» como segundo servidor, e as mesmas mensagens. O relógio está parado em
 03/12/2026, 20:47, em Brasília.
 
-**Os textos são os finais da 2.0** (o glossário aplicado, sem caixa alta). As
-capturas foram regeradas depois da junção das quatro frentes (textos, visual,
-navegação e marca). A tabela abaixo compara **estrutura e comportamento**, e não
-frase por frase.
+**Depois da passada de fidelidade ao protótipo** (ramo `feat/i2-fidelidade`): o dono viu as
+capturas da 2.0 e sentiu falta do que o protótipo tinha. Os personagens SEE e LE são do site e saíram
+do app (a Chama está no lugar deles), e a aparência e a organização de cada tela seguem o
+protótipo, mantendo o que o app faz de verdade. Cada diferença, com a decisão tomada, está em
+[`DIFERENCAS.md`](DIFERENCAS.md); a tabela abaixo resume.
+
+**As imagens lado a lado** (protótipo à esquerda, app à direita, 2000 px de largura) estão em
+[`comparacao/`](comparacao/), uma por tela, com o mesmo nome da captura.
 
 ## Como regerar
 
@@ -28,9 +32,13 @@ PLAYWRIGHT=/caminho/para/node_modules/playwright node tools/capturas-interface-2
   primeiro argumento grava nela; `--so nome,nome` roda só essas cenas.
 - Precisa do Chromium do Playwright (o mesmo das bancadas;
   `apps/seele-app/bancada/playwright.cjs` diz de onde ele vem).
-- Leva menos de um minuto. Sai com 1 se alguma cena estourar (erro de página
+- São 24 cenas, as mesmas 24 capturas do protótipo. Leva menos de um minuto. Sai com 1 se alguma cena estourar (erro de página
   ou de roteiro). No fim, lista os comandos que a ponte simulada respondeu com
   `null`: é o que falta na massa, se alguém quiser completá-la.
+
+As imagens lado a lado de `comparacao/` saem das capturas do protótipo e destas, com o
+protótipo à esquerda (o roteiro que as monta ficou fora do repositório: é uma colagem de duas
+imagens com um rótulo em cima).
 
 `docs/evidencias/` está no `.gitignore` (é onde as bancadas escrevem). Estes
 arquivos foram versionados à força (`git add -f`); depois disso o Git os
@@ -77,27 +85,32 @@ comentário de cada uma:
 
 ## Protótipo × app real
 
-| Captura | O que bate | O que difere, e por quê | O que o app real não tem |
-| --- | --- | --- | --- |
-| `desktop-boas-vindas` | «Boas-vindas ao SEELE», o subtítulo ao lado da LE acenando, com brilho e sombra de chão | O protótipo tem uma tela de boas-vindas só. No app, o herói entra no alto da entrada de sempre, e só na primeira abertura (lista de servidores vazia, ADR 0078); com um aviso de falha à vista o herói recolhe ao título, para a falha caber na janela; embaixo continuam os três painéis (onde você está, ligar direto, seu servidor). O subtítulo do protótipo («Não pedimos e-mail nem senha») negava a conta opcional, e foi trocado | «Começar», «Já tenho as 24 palavras» e «Explorar sala de exemplo»: o app não tem sala de exemplo, e recuperar pela frase fica em Configurações → conta |
-| `desktop-conversa` | Trilha, coluna do servidor com salas e canais, conversa, coluna de pessoas; o servidor acima do nome do canal; quem fala na sala marcado | O alto do app é uma faixa discreta com o nome do servidor, e não a barra «SEELE \| Aplicativo». As salas de voz vêm antes dos canais, com «Entrar na sala». As pessoas se agrupam por onde estão (fora de sala, na sala, no servidor), e não em «Na chamada» e «Disponíveis». O app tem a barra de medidas da chamada no rodapé e «Pessoas banidas» no pé da coluna de pessoas. Sem imagem de perfil na massa, o app mostra as iniciais | O cartão «Tela de Bia · Ao vivo» dentro da conversa: no app, a tela compartilhada só aparece na chamada. Os botões de Início e de Mods na trilha |
-| `desktop-chamada` | A tela da Bia em destaque, os cartões de quem está na sala, os controles embaixo, a coluna de pessoas | No app, a tela compartilhada é um palco acima da grade (silenciar, volume, tela cheia, parar de assistir), e não um ladrilho da grade. Os controles são só ícones, sem rótulo (o nome está na dica e no leitor de tela). A tela da chamada recolhe a coluna de canais atrás do botão «Salas e canais», como já fazia antes da 2.0. A imagem cabe no palco: a 1440 × 900, palco de 482 px e imagem de 335, sem rolagem (antes da passada visual, 380 e 540, com a parte de baixo sob rolagem) | A câmera de quem olha na grade: o app tem câmera, mas a ponte simulada não tem vídeo de câmera |
-| `desktop-chamada-em-outro-servidor` | O painel da chamada acima do nome, com «Conexão boa», a sala, o servidor de lá e os controles; a vista na Oficina lunar | Sem caixa no meio: a linha «Sua voz está em…» com «Trazer a voz para cá» saiu, e entrar numa sala daqui leva a chamada para cá com um clique (ver `troca-de-chamada/`, abaixo). O app acrescenta o selo «Voz» na trilha. O canal vazio fica sem frase, e o protótipo diz «Ainda não há mensagens» | — |
-| `desktop-adicionar-servidor` | A janela «Adicionar um servidor» com as duas escolhas, entrar com um convite e criar um servidor, por cima da sessão | O fundo é escurecido pelo app | — |
-| `desktop-previa-convite` | A prévia antes de entrar: voltar, fechar, «Confira antes de entrar», o cartão com a sigla, «Convite por link», o botão de entrar | O app mostra o **endereço** onde o protótipo mostra o nome («Noite de jogos»): o link não traz nome, e o app só sabe o nome de um servidor em que já entrou. A frase única do protótipo vira uma lista do que o app sabe (ainda não entrou, convite de uso único, aprovação ou senha, o servidor atual continua aberto). O botão é «Entrar», e não «Pedir para entrar» | O nome do servidor antes da primeira entrada |
-| `desktop-menu-do-servidor` | O menu sob o nome do servidor, com os ícones do protótipo e os mesmos itens: configurações do servidor, convidar pessoas, pedidos para entrar, cargos, moderação, Mods, meus servidores | O app acrescenta «Sair do servidor». Cada item só aparece para quem pode usá-lo (pedidos só para quem hospeda; moderação só com permissão de banir) | — |
-| `desktop-conta` | As configurações pessoais na engrenagem junto ao nome, na conta: a conta é opcional, e as 24 palavras são a identidade escrita de outro jeito | No protótipo é uma janela com abas (Áudio, Vídeo, Privacidade, Conta, Aparência). No app é uma tela inteira com a lista de seções à esquerda (Microfone e som, Atalhos, Aparência, Identidade, Conta, Rede, Versões, entre outras); as do servidor ficam no menu do nome do servidor, e nunca as duas portas lado a lado. A conta traz e-mail e senha, entrar ou criar, mostrar a frase, recuperar pela frase e as identidades guardadas | A faixa «Demonstração»: no app a conta é de verdade |
-| `desktop-mods` | Os mods do servidor, ligados e desligados, com salvar e descartar | No protótipo é uma janela com três interruptores, nome e descrição. No app são as configurações do servidor, em tela inteira, com abas (instalados, catálogo, armazenamento, permissões, diagnóstico). Cada mod diz o pacote, a versão, a revisão e o estado, com ligar, desligar e apagar; a primeira linha explica «Mods acrescentam jogos e ferramentas ao servidor.» | O nome amigável e a descrição de cada mod: o app mostra o identificador do pacote (`vale/enquetes`) |
-| `desktop-pedidos` | O pedido da Nina, com Recusar e Aprovar | No protótipo é uma janela pequena. No app é «Quem pode entrar neste servidor», em tela inteira: os pedidos para entrar, com o código de segurança para conferir, os já decididos, os convites e, ao lado, a senha, o convite e «Exigir aprovação para entrar» | — |
-| `desktop-convite` | «Convidar pessoas» dá o link do convite, o link do navegador e o código curto, cada um com o seu copiar | No protótipo é uma janela. No app, «Convidar pessoas» abre a seção «entrada no servidor» das configurações do servidor, que diz até onde o link chega, quando ele vence, e guarda os links completos de reserva | — |
-| `desktop-compartilhar` | A escolha do que mostrar em cartões com prévia (a tela inteira, uma janela, outra), e a frase de que quem assiste não ouve a própria voz de volta | O app acrescenta resolução, quadros por segundo e incluir som, e pede «Compartilhar» para começar | — |
-| `celular-canais` | Os canais e as salas do servidor, com quem está na sala | No protótipo é uma gaveta sobre a conversa. No app é a aba Servidor (abas Servidor, Conversa, Pessoas, Ajustes), com os servidores numa trilha no alto, as salas antes dos canais («Entrar na sala», «Mudo») e a nota de que criar e apagar salas e canais é pelo app no computador | «Adicionar servidor» dentro da lista: no app é o «+» da trilha |
-| `celular-conversa` | O canal no alto com o servidor acima, a conversa, o campo de escrever, as abas no pé | A própria mensagem vem num balão à direita. A quarta aba é Ajustes | — |
-| `celular-chamada` | A tela da Bia no alto, os cartões em duas colunas, a sala no pé com sair | No app, a faixa da voz desce ao pé (recolher, sair, som, segure para falar) e as abas somem enquanto a chamada está aberta. O palco tem «Tela cheia» | A fileira de cinco controles com rótulo (silenciar, som, câmera, tela, sair) |
-| `celular-chamada-no-texto` | A conversa com a sala de pé numa faixa acima das abas | A faixa do app diz quem fala e o sinal, e traz «Sair», «Som» e «Segure» (falar segurando) | — |
-| `celular-convite` | A entrada pelo link do convite, com o campo do nome e «Entrar» | O protótipo é uma página de convite com o nome do servidor e «Como você quer aparecer?». O app pergunta «entrar em 192.168.0.12:8383?» com o endereço, a versão, a validade do link e a identificação do servidor para conferir, e oferece «Agora não» | O nome do servidor (o link não o traz) e «Explorar sala de exemplo» |
-| `web-desktop-conversa` | A mesma casa do app no navegador do computador, com a Lia | É a casca larga: sem a faixa do alto, com o endereço curto sob o nome do servidor | Os mesmos de `desktop-conversa` |
-| `web-desktop-convite` | O convite aberto numa aba do computador, com a LE na entrada | O protótipo é uma página de convite com o cartão do nome. No app, a entrada da casca larga (as boas-vindas com a LE ao fundo e a faixa que diz de onde a página veio) abre «onde você já esteve» com o endereço do convite posto, esperando Entrar; o nome é pedido depois | O nome do servidor no convite e «Explorar sala de exemplo» |
+| Captura | Como ficou | O que o app real tem a mais, ou não tem |
+| --- | --- | --- |
+| `desktop-boas-vindas` | A Chama grande com o brilho laranja no lugar da LE; «Começar» (abre o perfil) e «Já tenho as 24 palavras» (abre a conta, no recuperar) | Os três painéis da entrada embaixo (onde você está, ligar direto, seu servidor). Não há sala de exemplo nem assistente de quatro passos: o app cria a identidade sozinho |
+| `desktop-recuperacao` | As 24 palavras na grade de três colunas do protótipo, dentro da caixa das Configurações | — |
+| `desktop-servidores` | A lista de servidores com a sigla em laranja e «Abrir →» | — |
+| `desktop-conversa` | Faixa do alto com a Chama e SEELE; trilha com Início e separador; «Canais de texto» antes de «Salas de voz»; a sala como item de lista com quem está dentro e as barras de quem fala; cabeçalho com o `#` em caixa; «Escrever em #geral», Enviar com o avião de papel e a dica do Enter; «Membros 4» com «Na chamada» e «Disponíveis» e a situação sob o nome | O anexar (clipe), a busca, criar/renomear/apagar canais e salas (aparecem com o ponteiro), a hora das mensagens seguidas (com o ponteiro). A barra técnica virou «Detalhes técnicos» recolhidos. Não tem o cartão «Tela de Bia» na conversa: a tela compartilhada só aparece na chamada |
+| `desktop-chamada` | A coluna do servidor continua à vista; cabeçalho com o alto-falante em caixa; «3 na chamada · Bia está falando» e o estado da conexão (que abre os detalhes técnicos); ladrilhos com nome e estado; controles com a palavra do protótipo, numa saída só | A tela compartilhada é um palco acima da grade (com silenciar, volume, tela cheia, parar de assistir e a escolha entre transmissões), e não um ladrilho da grade. A câmera de quem olha não aparece: a ponte simulada não tem câmera |
+| `desktop-chamada-em-outro-servidor` | O painel da chamada com «Conexão boa» (abre os detalhes técnicos), a sala e o servidor de lá («Sala de jogos · Clube do Vale»), e os cinco controles na ordem do protótipo; o canal vazio com a frase do protótipo; a sala vazia como «Sala de jogos 0»; «Disponíveis · 1». Sem caixa no meio: entrar numa sala daqui leva a chamada para cá com um clique (ver `troca-de-chamada/`, abaixo) | — |
+| `desktop-adicionar-servidor` | A janela com as duas escolhas e os chevrons de traço do protótipo | — |
+| `desktop-previa-convite` | A prévia com a regra da porta primeiro, com o escudo laranja | O endereço no título: antes de entrar o app não sabe o nome do servidor |
+| `desktop-menu-do-servidor` | As medidas e os ícones do protótipo, «Mods», o número de pedidos em laranja, «Pessoas banidas» e «Moderação» | «Sair do servidor». Cada item só aparece para quem pode usá-lo |
+| `desktop-conta` | A caixa das Configurações sobre a sessão desfocada, com ✕; «Conta opcional» e «Criar conta» como ação principal | O índice em coluna (dez seções reais) |
+| `desktop-mods` | A caixa, a chamada laranja do alto e «Descartar alterações» / «Salvar alterações» | Ativar/Desativar, versão e código (o app não recebe nome legível nem descrição de um mod) e as abas Catálogo, Armazenamento, Permissões e Diagnóstico |
+| `desktop-pedidos` | «Pedidos para entrar» numa caixa compacta, os pedidos primeiro e a nota do protótipo | Os decididos, os convites e «Como se entra», na mesma rolagem |
+| `desktop-convite` | «Convidar pessoas»: o link de convite com «Copiar link» e o código curto com «Copiar código» | O convite para quem tem o app e os links de reserva, em «Detalhes técnicos» recolhidos |
+| `desktop-nuvem` | Dentro da caixa das Configurações | — |
+| `desktop-compartilhar` | «O que você quer mostrar?», quem vê, e o ✕ redondo | Resolução, quadros por segundo e incluir som |
+| `celular-canais` | A gaveta de canais sobre a conversa, com a trilha e o `+` no alto, e as abas Canais, Conversa, Pessoas e Ajustes | Ajustes como quarta aba (saída de MOD, regra do núcleo) |
+| `celular-conversa` | O canal com o servidor acima, a conversa, o campo e o Enviar cinza com o campo vazio | — |
+| `celular-chamada` | O palco com as palavras do app e os controles embaixo da imagem; a faixa da voz no pé | Sem a fileira de cinco controles: no navegador não há câmera nem tela, e os controles já estão na faixa |
+| `celular-chamada-no-texto` | A conversa com a faixa da sala acima das abas | O SOM como terceiro botão da faixa |
+| `celular-convite` | O título com o endereço e a ficha técnica em «Detalhes técnicos» fechada | O nome do servidor (o link não o traz) |
+| `celular-tela` | A tela cheia com a barra «Bia · Tela», «Ao vivo» e o X redondo | — |
+| `web-desktop-conversa` | A mesma casa do app no navegador; a Chama no alto do trilho, porque na página não há a faixa do alto | O endereço curto sob o nome do servidor |
+| `web-desktop-convite` | A entrada larga com o endereço do convite posto, esperando Entrar | O cartão «Você recebeu um convite» do protótipo pediria uma tela nova na página |
+| `web-desktop-previa-convite` | A prévia do convite na página | O endereço no título |
 
 ## A troca de chamada entre servidores (`troca-de-chamada/`)
 
@@ -115,9 +128,3 @@ de jogos do Clube do Vale, com o microfone desligado, e olha a Oficina lunar:
 
 O roteiro confere, pelos retratos dos dois servidores, que a voz saiu do Clube
 do Vale e entrou na Oficina lunar, que o mudo seguiu, e que nenhuma caixa abriu.
-
-## Fora desta lista
-
-O protótipo tem mais cinco capturas que não foram pedidas aqui:
-`celular-tela`, `desktop-nuvem`, `desktop-recuperacao`, `desktop-servidores` e
-`web-desktop-previa-convite`.

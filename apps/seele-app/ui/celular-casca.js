@@ -31,12 +31,52 @@
     return el;
   }
 
+  // Os ícones do celular, no traço do protótipo aprovado (`Icon.tsx` da
+  // Interface 2.0: 24 × 24, traço de 1,7, pontas redondas). Os glifos de
+  // `glifos.js` são os da face mono do desktop, de 16, e cada tela do celular
+  // que segue o protótipo usa estes. Sempre decoração: o nome do controle
+  // mora no rótulo dele, e o desenho sai `aria-hidden`.
+  // O namespace do SVG é o `SVG` de `glifos.js`, que carrega antes desta casca.
+  const ICONES = {
+    lista: [["path", { d: "M4 6h16M4 12h16M4 18h16" }]],
+    cerquilha: [["path", { d: "M5 9h14M5 15h14M10 3.5 8 20.5M16 3.5l-2 17" }]],
+    pessoas: [["circle", { cx: 9, cy: 8, r: 3 }], ["path", { d: "M3,20c.8-3,3.2-5,6-5s5.2,2,6,5M16,5a3,3,0,0,1,0,6M18,15c1.6.8,2.6,2.6,3,5" }]],
+    ajustes: [["path", { d: "M4,6h10M18,6h2M4,12h4M12,12h8M4,18h12" }], ["circle", { cx: 16, cy: 6, r: 2 }], ["circle", { cx: 10, cy: 12, r: 2 }], ["circle", { cx: 18, cy: 18, r: 2 }]],
+    voltar: [["path", { d: "M15 5.5 8.5 12l6.5 6.5" }]],
+    baixo: [["path", { d: "M6 9l6 6 6-6" }]],
+    fechar: [["path", { d: "M6 6l12 12M18 6 6 18" }]],
+    mais: [["path", { d: "M12 5v14M5 12h14" }]],
+    lupa: [["circle", { cx: 11, cy: 11, r: 6 }], ["path", { d: "M20 20l-4.5-4.5" }]],
+    altofalante: [["path", { d: "M4 9.5h3l5-4v13l-5-4H4z" }], ["path", { d: "M16 9a4.2 4.2 0 0 1 0 6M18.8 6.2a8.2 8.2 0 0 1 0 11.6" }]],
+    microfone: [["rect", { x: 9, y: 3, width: 6, height: 11, rx: 3 }], ["path", { d: "M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" }]],
+    fone: [["path", { d: "M4 16v-3.5a8 8 0 0 1 16 0V16" }], ["rect", { x: 3.5, y: 14, width: 4, height: 6, rx: 1.6 }], ["rect", { x: 16.5, y: 14, width: 4, height: 6, rx: 1.6 }]],
+    sair: [["path", { d: "M10 4.5H5.5v15H10" }], ["path", { d: "M14.5 8l4 4-4 4M18.5 12H9.5" }]],
+    enviar: [["path", { d: "M20.5 3.5 3.5 10.6l7 2.9 2.9 7z" }], ["path", { d: "M10.5 13.5 20.5 3.5" }]],
+    tela: [["rect", { x: 3, y: 4.5, width: 18, height: 12, rx: 2 }], ["path", { d: "M8.5 20h7M12 16.5V20" }]],
+    cheia: [["path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" }]],
+  };
+  /** Um ícone do protótipo; `cortado` põe a barra de «desligado» por cima. */
+  function icone(nome, { classe = "cel-icone", cortado = false } = {}) {
+    const desenho = document.createElementNS(SVG, "svg");
+    desenho.setAttribute("class", classe);
+    desenho.setAttribute("viewBox", "0 0 24 24");
+    desenho.setAttribute("aria-hidden", "true");
+    const formas = cortado ? [...ICONES[nome], ["path", { d: "M4 4l16 16" }]] : ICONES[nome];
+    for (const [tag, atributos] of formas) {
+      const forma = document.createElementNS(SVG, tag);
+      for (const [atributo, valor] of Object.entries(atributos)) forma.setAttribute(atributo, String(valor));
+      desenho.append(forma);
+    }
+    return desenho;
+  }
+
   // Os ajudantes que um celular-*.js oferece aos outros, por nome: a aba que se
   // abre, a folha que se mostra. Um mapa, e não globais soltos, porque o escopo
   // dos scripts da casca é um só e o desktop já mora nele.
   const ajudantes = new Map();
   globalThis.CELULAR = Object.freeze({
     h,
+    icone,
     registrar: (nome, fn) => ajudantes.set(nome, fn),
     ajudante: (nome) => ajudantes.get(nome),
     // O que um diálogo modal de MOD não deixa inerte (spec, §7): a faixa de voz

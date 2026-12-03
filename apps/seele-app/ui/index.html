@@ -106,6 +106,7 @@
      (ver o topo dele), e antes das do celular e de `acessibilidade.css`, que
      vencem por virem depois (o texto do sistema e o alto contraste). -->
 <link rel="stylesheet" href="navegacao-2.css">
+<link rel="stylesheet" href="fidelidade-2.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -154,6 +155,11 @@
 -->
 <header id="barra-janela" class="barra-janela" data-plataforma="" data-tauri-drag-region>
   <span class="barra-marca" data-tauri-drag-region>SEELE</span>
+  <!-- A Chama e o nome, como no alto do protótipo aprovado da 2.0 («SEELE |
+       Aplicativo», sem o «Aplicativo»): `fidelidade-2.css` mostra este e
+       esconde o `.barra-marca` de texto. Partes da barra que arrastam, como as
+       outras. -->
+  <span class="barra-assinatura" data-tauri-drag-region><img class="barra-chama" src="marca-simbolo.svg" width="20" height="20" alt="" data-tauri-drag-region><span class="barra-nome" data-tauri-drag-region><b data-tauri-drag-region>SEE</b>LE</span></span>
   <span class="barra-servidor" data-tauri-drag-region>
     <span id="barra-servidor-nome" class="barra-servidor-nome" data-tauri-drag-region></span>
     <span id="barra-servidor-sub" class="barra-servidor-sub" data-tauri-drag-region></span>
@@ -408,11 +414,13 @@
 
     <!--
       **A boas-vindas** (ADR 0078; o protótipo aprovado da 2.0,
-      `desktop-boas-vindas.png`): LE acenando para quem chega, com o título do
-      protótipo. O subtítulo do protótipo dizia «Não pedimos e-mail nem senha»,
-      e no app isso é falso: a conta opcional da 2.0 pede os dois
-      (`camada-conta.js`). O daqui diz que entrar pede só um nome, que a conta é
-      opcional, e para que ela serve.
+      `desktop-boas-vindas.png`): a Chama grande, com o brilho laranja, ao lado
+      do título do protótipo. No protótipo quem acenava era a LE; o dono decidiu
+      que os personagens (SEE e LE) são do site e não entram no app, e a marca
+      do app é a Chama (`marca-simbolo.svg`). O subtítulo do protótipo dizia
+      «Não pedimos e-mail nem senha», e no app isso é falso: a conta opcional
+      da 2.0 pede os dois (`camada-conta.js`). O daqui diz que entrar pede só um
+      nome, que a conta é opcional, e para que ela serve.
 
       Só na primeira abertura, e quem decide isso é o CSS (`boas-vindas.css`),
       sem script novo: a seção aparece enquanto a lista de servidores diz que
@@ -420,20 +428,29 @@
       `camada-servidores.js` já escreve). O `hidden` daquela nota nasce posto, e
       por isso quem já tem servidor não vê a boas-vindas piscar ao abrir.
 
-      Só no computador: o celular entra pelo convite (`celular-entrada.js`), e o
-      protótipo não põe a LE na entrada do celular.
+      Só no computador: o celular entra pelo convite (`celular-entrada.js`).
 
-      A LE é WebP transparente com até duas vezes a largura exibida (até 260 px
-      na tela, 520 px no arquivo); o brilho laranja e a sombra de chão são CSS.
+      A Chama é o SVG da marca, sem cópia; o brilho laranja é CSS.
     -->
     <section class="boas-vindas" aria-labelledby="boas-vindas-titulo">
       <div class="boas-vindas-texto">
         <h1 id="boas-vindas-titulo" class="boas-vindas-titulo">Boas-vindas ao SEELE</h1>
         <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, basta um nome. A conta, com e-mail e senha, é opcional: serve para usar a mesma identidade em outros aparelhos.</p>
+        <!--
+          As duas ações do protótipo (`Entry.tsx`), pelos caminhos que o app
+          já tem: COMEÇAR abre «Seu perfil», onde se escolhe o nome com que se
+          aparece (o primeiro passo do protótipo, «Como você quer aparecer?»);
+          JÁ TENHO AS 24 PALAVRAS abre Configurações → Conta, no campo de
+          recuperar. A «sala de exemplo» do protótipo não existe no app e não
+          entra. Ligadas em `tela-boot.js`.
+        -->
+        <div class="boas-vindas-acoes">
+          <button id="boas-vindas-comecar" class="botao" type="button">Começar</button>
+          <button id="boas-vindas-palavras" class="botao-fantasma" type="button">Já tenho as 24 palavras</button>
+        </div>
       </div>
-      <figure class="boas-vindas-arte">
-        <img src="le-oi-260.webp" srcset="le-oi-260.webp 1x, le-oi-520.webp 2x"
-             width="260" height="322" alt="LE acena para quem chega." decoding="async">
+      <figure class="boas-vindas-arte" aria-hidden="true">
+        <img src="marca-simbolo.svg" width="200" height="200" alt="" decoding="async">
       </figure>
     </section>
 
@@ -1044,6 +1061,8 @@
           <h3 id="portaria-secao-fila" class="portaria-secao">Pedidos para entrar</h3>
           <p id="portaria-fila-vazia" class="nota" hidden>Ninguém pediu para entrar.</p>
           <ul id="portaria-fila" class="portaria-lista"></ul>
+          <!-- A nota do protótipo (`Admin.tsx`, painel `requests`): o pedido mora no banco do servidor. -->
+          <p class="nota portaria-fila-nota">O pedido fica salvo no servidor enquanto ninguém decide, mesmo se a pessoa fechar a página.</p>
 
           <h3 class="portaria-secao">Já decididos</h3>
           <p id="portaria-decididos-vazio" class="nota" hidden>Sem decisões.</p>
@@ -1485,10 +1504,14 @@
       imagem se reconhece de relance, três letras se leem.
     -->
     <nav class="trilha" aria-labelledby="trilha-titulo">
-      <!-- A marca no alto da trilha: a Chama (Interface 2.0). O arquivo é o
-           símbolo oficial do pacote da marca, e não uma cópia do desenho aqui:
-           trocar a marca é trocar `marca-simbolo.svg`. Desenho, e não dado. -->
-      <img class="trilha-logo" src="marca-simbolo.svg" width="32" height="32" alt="" aria-hidden="true">
+      <!-- **Início no alto da trilha** (Interface 2.0, fidelidade ao protótipo
+           aprovado: a casa, e um separador abaixo dela). Abre «Meus
+           servidores», o mesmo caminho do item do menu do servidor
+           (`abrirServidores`). A Chama, que morava aqui, subiu para a faixa do
+           alto, onde o protótipo a desenha. -->
+      <img class="trilha-chama" src="marca-simbolo.svg" width="30" height="30" alt="" aria-hidden="true"><button id="trilha-inicio" class="trilha-inicio" type="button"
+              aria-label="Meus servidores" title="Meus servidores" data-glifo="casa"></button>
+      <span class="trilha-separador" aria-hidden="true"></span>
       <h2 id="trilha-titulo" class="trilha-titulo">Redes</h2>
       <!--
         **As sessões abertas, o servidor no ar e o histórico, separados** (E3 da
@@ -1622,9 +1645,10 @@
         <div id="menu-servidor" class="menu-servidor" role="menu" aria-labelledby="menu-servidor-abrir" hidden>
           <button id="menu-servidor-configuracoes" class="menu-servidor-item" type="button" role="menuitem" data-icone="ajustes"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h6m4 0h8 M3 12h10m4 0h4 M3 18h3m4 0h11 M9 3v6 M16 9v6 M7 15v6"/></svg><span class="menu-servidor-texto"></span></button>
           <button id="menu-servidor-convidar" class="menu-servidor-item" type="button" role="menuitem" data-icone="convidar"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 6v6m-3-3h6"/></svg><span class="menu-servidor-texto"></span></button>
-          <button id="menu-servidor-pedidos" class="menu-servidor-item" type="button" role="menuitem" data-icone="pedidos"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4z M4 14h5l1 2h4l1-2h5"/></svg><span class="menu-servidor-texto"></span></button>
+          <button id="menu-servidor-pedidos" class="menu-servidor-item" type="button" role="menuitem" data-icone="pedidos"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4z M4 14h5l1 2h4l1-2h5"/></svg><span class="menu-servidor-texto"></span><b id="menu-servidor-pedidos-contador" class="menu-servidor-contador" aria-hidden="true" hidden></b></button>
           <button id="menu-servidor-cargos" class="menu-servidor-item" type="button" role="menuitem" data-icone="cargos"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 2 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5z M8 12l3 3 5-6"/></svg><span class="menu-servidor-texto"></span></button>
           <button id="menu-servidor-moderacao" class="menu-servidor-item" type="button" role="menuitem" data-icone="moderacao"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 4a4 4 0 0 1 0 8 M20 20v-2a4 4 0 0 0-3-4 M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg><span class="menu-servidor-texto"></span></button>
+          <button id="menu-servidor-banidos" class="menu-servidor-item" type="button" role="menuitem" data-icone="banidos"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 20v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1 M12.5 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M18 15a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M15.5 14l5-5"/></svg><span class="menu-servidor-texto"></span></button>
           <button id="menu-servidor-mods" class="menu-servidor-item" type="button" role="menuitem" data-icone="mods"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3 10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5"/></svg><span class="menu-servidor-texto"></span></button>
           <button id="menu-servidor-meus" class="menu-servidor-item" type="button" role="menuitem" data-icone="casa"><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 10 9-7 9 7v10H15v-7H9v7H3z"/></svg><span class="menu-servidor-texto"></span></button>
           <button id="menu-servidor-sair" class="menu-servidor-item menu-servidor-perigo" type="button" role="menuitem" data-icone="sair" data-perigo><svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 4H4v16h6 M9 12h12m-5-5 5 5-5 5"/></svg><span class="menu-servidor-texto"></span></button>
@@ -1648,15 +1672,18 @@
           <p id="relatorio-perfis-erro" class="nomear-erro" role="alert" hidden></p>
           <button id="relatorio-perfis-entendi" class="botao-fantasma" type="button">Entendi</button>
         </section>
-        <div class="canais-cabeca">
-          <!--
-            **O código do painel saiu.** `B·03` era herança do comp v2, que
-            numerava os painéis como um console numera módulos. A comp da 0.9.0
-            não os traz, e o espaço vale mais para os botões que agem.
-          -->
-          <h2 class="painel-titulo"><span>Salas de voz</span></h2>
-          <button id="nova-voice_room" class="painel-acao" type="button"
-                  aria-label="Nova sala de voz" title="nova sala de voz">+</button>
+        <!--
+          **Os canais de texto vêm antes das salas de voz** (Interface 2.0,
+          fidelidade ao protótipo aprovado: «Canais de texto», depois «Salas de
+          voz», com esses títulos). O `+` de criar e a ajuda continuam nos
+          títulos, e no computador só aparecem com o ponteiro ou o foco no grupo
+          (`fidelidade-2.css`): o protótipo não os desenha, e o app os tem de
+          verdade.
+        -->
+        <div class="canais-cabeca canais-cabeca-linhas">
+          <h2 class="painel-titulo"><span>Canais de texto</span></h2>
+          <button id="nova-linha" class="painel-acao" type="button"
+                  aria-label="Novo canal" title="novo canal">+</button>
           <!--
             A ajuda, e ela fica aqui por um motivo: é neste canto que a pessoa
             encontra primeiro as palavras deste produto — o que é uma sala de
@@ -1666,15 +1693,14 @@
           <button id="ajuda-abrir" class="painel-acao painel-ajuda" type="button"
                   aria-label="Ajuda: o vocabulário do SEELE e as teclas">?</button>
         </div>
-        <ul id="lista-voice_rooms" class="canais"></ul>
-
-
-        <div class="canais-cabeca canais-cabeca-linhas">
-          <h2 class="painel-titulo"><span>Canais</span></h2>
-          <button id="nova-linha" class="painel-acao" type="button"
-                  aria-label="Novo canal" title="novo canal">+</button>
-        </div>
         <ul id="lista-linhas" class="canais"></ul>
+
+        <div class="canais-cabeca canais-cabeca-salas">
+          <h2 class="painel-titulo"><span>Salas de voz</span></h2>
+          <button id="nova-voice_room" class="painel-acao" type="button"
+                  aria-label="Nova sala de voz" title="nova sala de voz">+</button>
+        </div>
+        <ul id="lista-voice_rooms" class="canais"></ul>
 
         <!--
           As entradas que os MODs deste servidor registram - ADR 0052.
@@ -1743,7 +1769,9 @@
           nenhuma lógica de voz mora aqui (`painel-chamada.js`).
         -->
         <section id="painel-chamada" class="painel-chamada" aria-labelledby="painel-chamada-sala-nome" hidden>
-          <p id="painel-chamada-qualidade" class="painel-chamada-qualidade" role="status"></p>
+          <!-- «Conexão boa» abre os detalhes técnicos (a faixa `#telemetria`), onde
+               eles existem (`tela-sessao.js` põe o aria-controls). -->
+          <button id="painel-chamada-qualidade" class="painel-chamada-qualidade" type="button"></button>
           <button id="painel-chamada-sala" class="painel-chamada-sala" type="button">
             <span id="painel-chamada-sala-nome" class="painel-chamada-sala-nome"></span>
             <span id="painel-chamada-servidor" class="painel-chamada-servidor"></span>
@@ -1999,6 +2027,9 @@
             <span class="rotulo">Duração</span>
             <span id="chamada-duracao">--:--</span>
           </span>
+          <!-- «3 na chamada · Bia está falando» (protótipo aprovado da 2.0; só no
+               computador, `fidelidade-2.css`). -->
+          <span id="chamada-situacao" class="chamada-situacao"></span>
         </div>
         <!-- A linha do servidor, só para quem hospeda a ligação (N6, ADR
              0075): `desenharANuvemDeQuemHospeda`, em tela-chamada.js. -->
@@ -2483,7 +2514,11 @@
           -->
           <span id="compositor-ferramentas" class="compositor-ferramentas"></span>
           <button id="botao-enviar" class="compor-enviar" type="submit"
-                  aria-label="Enviar a mensagem">Enviar<svg class="compor-enviar-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+                  aria-label="Enviar a mensagem"><svg class="compor-enviar-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-6 16-2-7zM12 13l8-9"/></svg>Enviar</button>
+          <!-- A dica do Enter sob o campo, como no protótipo aprovado da 2.0;
+               só no computador (`fidelidade-2.css`): no celular o Return quebra
+               a linha e só o Enviar envia (`CASCA.enterEnvia`). -->
+          <p id="compor-dica" class="compor-dica" aria-hidden="true">Enter envia · Shift+Enter quebra a linha</p>
         </form>
       </div>
     </section>
@@ -2522,7 +2557,7 @@
     -->
     <section class="painel painel-pessoas" aria-labelledby="titulo-pessoas">
       <h2 id="titulo-pessoas" class="pessoas-cartela">
-        <span>Pessoas</span>
+        <span>Membros</span>
         <!--
           A contagem é do que a lista de fato carrega — quantas pessoas estão em
           salas de voz —, e o rótulo diz isso por extenso. Um número solto ao
@@ -2577,6 +2612,10 @@
         em `camada-moderar.js`): só para quem pode banir, e só num servidor que
         tem a lista. No celular ela não aparece — moderar é pelo computador.
       -->
+      <!-- «Convidar pessoas» sob a lista, como no protótipo aprovado da 2.0: o
+           mesmo item do menu do servidor (`menu-servidor-convidar`), com a
+           mesma regra de quem o vê (`desenharPessoas`). -->
+      <button id="pessoas-convidar" class="pessoas-convidar" type="button" hidden><svg class="icone-ui" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M18 6v6m-3-3h6"/></svg>Convidar pessoas</button>
       <button id="abrir-banidos" class="roster-banidos" type="button" hidden></button>
       <!--
         O perfil de outra pessoa (0.19, §5.3): uma folha à direita, no lugar do
@@ -2679,7 +2718,18 @@
     cartão dela, na faixa, onde está o nome de quem ele mede. O que desce é só
     a média, que não é de ninguém.
   -->
-  <footer class="telemetria">
+  <!--
+    **Os números da conexão são «Detalhes técnicos», recolhidos** (Interface
+    2.0, fidelidade ao protótipo aprovado e ao `DESIGN-APP.md`: «termos que a
+    pessoa precisa procurar num painel externo em Detalhes técnicos, fechado ao
+    abrir»). No computador a faixa só abre ao apertar «Conexão boa» (o painel
+    da chamada e o cabeçalho da chamada; `alternarDetalhesTecnicos`, em
+    `tela-sessao.js`). Fechada, ela só aparece com o que precisa ser visto sem
+    pedir: a falha do áudio deste aparelho e o que um MOD pôs na faixa
+    (`fidelidade-2.css`, seção 8).
+  -->
+  <footer id="telemetria" class="telemetria" aria-labelledby="telemetria-titulo">
+    <span id="telemetria-titulo" class="telemetria-titulo">Detalhes técnicos</span>
     <span id="tel-estado" class="telemetria-estado" data-estado="normal">Normal</span>
     <span class="metrica"><b class="rotulo">Atraso</b> <span id="tel-rtt">·</span></span>
     <span class="metrica"><b class="rotulo">Oscilação</b> <span id="tel-jit">·</span></span>
@@ -2773,6 +2823,8 @@
       decorava. Se um dia o protocolo disser qual subsistema mudou e para quê,
       este é o lugar dela de volta.
     -->
+    <button id="telemetria-fechar" class="telemetria-fechar" type="button"
+            aria-label="Fechar os detalhes técnicos" title="fechar os detalhes técnicos">×</button>
   </footer>
 </section>
 
@@ -3472,26 +3524,38 @@
             Junta-las numa coluna so fazia a segunda parecer consequencia da
             primeira. Separadas, cada uma responde o que ela responde.
           -->
-          <div class="server-bloco"><div class="server-bloco-topo"><h3 class="server-bloco-nome">Links para entrar</h3></div><div class="server-bloco-corpo">
-          <p class="nota">O link de convite deste servidor e até onde ele chega. Ele aparece uma vez quando o servidor entra no ar, e fica aqui depois disso.</p>
           <!--
-            Com link curto (ADR 0069, emenda de 30/11/2026), o convite e o link
-            do navegador são os curtos, e os completos ficam logo abaixo, em
-            «se o curto não abrir». Sem ele, os completos, como sempre.
+            **Convidar pessoas** (fidelidade ao protótipo, `Admin.tsx`, painel
+            `invite`): o link que serve a qualquer um — o do navegador — vem
+            primeiro, com o COPIAR LINK principal; depois o código curto, num
+            campo com o seu COPIAR CÓDIGO; depois o convite para quem já tem o
+            app. Os links reserva e a explicação de até onde o link chega
+            descem para «Detalhes técnicos», recolhidos. Os ids e quem os
+            escreve (`pintarOsLinksDaPorta`, em `camada-portaria.js`) são os
+            mesmos de antes.
           -->
-          <div class="porta-linha">
-            <input id="porta-link-config" class="convite-link" readonly spellcheck="false" aria-label="Convite">
-            <button id="porta-copiar-config" class="botao-fantasma" type="button">copiar</button>
-          </div>
-          <!-- O link do navegador mora aqui também, como o convite (D-web-6). -->
-          <div id="porta-navegador-config" class="porta-linha" hidden>
-            <span class="rotulo">Navegador</span>
-            <input id="porta-link-navegador-config" class="convite-link" readonly spellcheck="false" aria-label="Link do navegador">
-            <button id="porta-copiar-navegador-config" class="botao-fantasma" type="button">copiar link do navegador</button>
+          <div class="server-bloco"><div class="server-bloco-topo"><h3 class="server-bloco-nome">Convidar pessoas</h3></div><div class="server-bloco-corpo">
+          <div id="porta-navegador-config" class="porta-linha porta-linha-rotulada" hidden>
+            <span class="rotulo">Link de convite</span>
+            <input id="porta-link-navegador-config" class="convite-link" readonly spellcheck="false" aria-label="Link de convite, que abre no navegador">
+            <button id="porta-copiar-navegador-config" class="botao" type="button">Copiar link</button>
           </div>
           <p id="porta-navegador-aviso-config" class="convite-alcance" hidden></p>
-          <p id="porta-navegador-nota-config" class="nota" hidden></p>
+          <div id="porta-codigo-linha-config" class="porta-linha porta-linha-rotulada" hidden>
+            <span class="rotulo">Código curto</span>
+            <input id="porta-codigo-config" class="convite-link convite-codigo" readonly spellcheck="false" aria-label="Código curto do servidor">
+            <button id="porta-copiar-codigo-config" class="botao-fantasma" type="button">Copiar código</button>
+          </div>
           <p id="porta-curto-codigo-config" class="nota" hidden></p>
+          <div class="porta-linha porta-linha-rotulada">
+            <span class="rotulo">Para quem tem o SEELE</span>
+            <input id="porta-link-config" class="convite-link" readonly spellcheck="false" aria-label="Convite para o aplicativo SEELE">
+            <button id="porta-copiar-config" class="botao-fantasma" type="button">Copiar</button>
+          </div>
+          <details class="porta-detalhes">
+            <summary>Detalhes técnicos</summary>
+            <p id="porta-navegador-nota-config" class="nota" hidden></p>
+            <p class="nota">O link de convite deste servidor e até onde ele chega. Ele aparece uma vez quando o servidor entra no ar, e fica aqui depois disso.</p>
           <p id="porta-curto-nota-config" class="nota" hidden></p>
           <div id="porta-reserva-config" hidden>
             <p id="porta-reserva-nota-config" class="nota"></p>
@@ -3506,6 +3570,7 @@
               <button id="porta-copiar-navegador-completo-config" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-navegador-completo-config">copiar</button>
             </div>
           </div>
+          </details>
           <p id="porta-senha-aviso-config" class="nota" hidden></p>
           <!--
             **O alcance do link, e ele veio da faixa que saiu.**
@@ -4344,7 +4409,11 @@
             de 23/09: é para quem escreve MOD, e o comentário do painel dela diz
             por que ela não é um bloco de INSTALADOS.
           -->
-          <p class="nota">Mods acrescentam jogos e ferramentas ao servidor.</p>
+          <!-- A chamada laranja do protótipo (`Admin.tsx`, painel `extensions`). -->
+          <div class="mods-chamada">
+            <p class="mods-chamada-titulo">Mods acrescentam jogos e ferramentas ao servidor</p>
+            <p class="mods-chamada-texto">Ligue só os mods que fazem sentido para este servidor. Dá para desligar quando quiser.</p>
+          </div>
           <div class="mods-tiras" role="tablist" aria-label="Partes da seção Mods">
             <button id="mods-aba-instalados" class="mods-aba" type="button" role="tab"
                     data-aba="instalados" aria-controls="mods-painel-instalados"
@@ -4406,7 +4475,7 @@
                   <p id="mods-pendentes" class="nota" aria-live="polite"></p>
                   <div class="mods-rascunho-botoes">
                     <button id="mods-salvar" class="botao" type="button">Salvar alterações</button>
-                    <button id="mods-descartar" class="botao-fantasma" type="button">Descartar</button>
+                    <button id="mods-descartar" class="botao-fantasma" type="button">Descartar alterações</button>
                   </div>
                 </div>
                 <p id="mods-gestao-erro" class="erro" role="alert" hidden></p>
@@ -4892,8 +4961,9 @@
          aria-labelledby="secao-conta" hidden>
   <div class="server-bloco">
     <div class="server-bloco-topo">
-      <h3 class="server-bloco-nome">Sua conta</h3>
-      <p class="nota">Opcional: sem conta, este computador funciona como sempre</p>
+      <!-- «Conta opcional», como o cartão do protótipo (`Admin.tsx`): o
+           «opcional» vai no nome, e a frase de baixo (`conta-estado`) diz o resto. -->
+      <h3 class="server-bloco-nome">Conta opcional</h3>
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-estado" class="server-frase">—</p>
@@ -4911,7 +4981,7 @@
         </label>
         <div class="porta-linha">
           <button id="conta-entrar" class="botao-fantasma" type="button">Entrar</button>
-          <button id="conta-criar" class="botao-fantasma" type="button">Criar conta</button>
+          <button id="conta-criar" class="botao" type="button">Criar conta</button>
         </div>
         <p id="conta-criar-nota" class="nota"></p>
       </div>
@@ -5607,7 +5677,8 @@
   <div class="nomear-caixa entrar-mais-caixa adicionar-caixa">
     <div class="nomear-cabeca adicionar-cabeca">
       <button id="adicionar-voltar" class="adicionar-icone adicionar-voltar" type="button" hidden>
-        <span data-glifo="recuar"></span>
+        <!-- O chevron de traço do protótipo (`Icon.tsx`, `arrow` virado). -->
+        <svg class="icone-ui" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 5-7 7 7 7"/></svg>
       </button>
       <div class="adicionar-cabeca-texto">
         <h2 id="entrar-mais-titulo" class="nomear-titulo adicionar-titulo" tabindex="-1"></h2>
@@ -5628,7 +5699,7 @@
           <strong id="adicionar-convite-nome"></strong>
           <span id="adicionar-convite-nota"></span>
         </span>
-        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+        <svg class="icone-ui adicionar-escolha-seta" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 5 7 7-7 7"/></svg>
       </button>
       <button id="adicionar-criar" class="adicionar-escolha" type="button">
         <span class="adicionar-escolha-icone" aria-hidden="true">
@@ -5638,7 +5709,7 @@
           <strong id="adicionar-criar-nome"></strong>
           <span id="adicionar-criar-nota"></span>
         </span>
-        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+        <svg class="icone-ui adicionar-escolha-seta" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 5 7 7-7 7"/></svg>
       </button>
     </div>
     <!-- «Criar» onde não se hospeda: o porquê, e o caminho do convite. -->
@@ -5678,6 +5749,8 @@
         </span>
       </div>
       <ul id="adicionar-previa-fatos" class="adicionar-previa-fatos"></ul>
+      <!-- O escudo da regra da porta (`Icon.tsx`, `shield`), clonado por `desenharAPrevia`. -->
+      <template id="adicionar-previa-escudo"><svg class="icone-ui adicionar-previa-escudo" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 2 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5z M8 12l3 3 5-6"/></svg></template>
       <div class="boot-saidas adicionar-acoes">
         <button id="adicionar-previa-entrar" class="nomear-confirmar" type="button"></button>
       </div>
@@ -6100,9 +6173,11 @@
      aria-labelledby="compartilhar-titulo" tabindex="-1" hidden>
   <div class="compartilhar-caixa">
     <div class="compartilhar-cabeca">
-      <h2 id="compartilhar-titulo" class="compartilhar-titulo">Compartilhar a tela</h2>
-      <button id="compartilhar-fechar" class="compartilhar-fechar" type="button"><span class="compartilhar-tecla">esc</span> fecha</button>
+      <!-- O título e a frase do protótipo (`Call.tsx`, `Picker`); o ✕ fecha, e o Esc continua fechando. -->
+      <h2 id="compartilhar-titulo" class="compartilhar-titulo">O que você quer mostrar?</h2>
+      <button id="compartilhar-fechar" class="compartilhar-fechar" type="button" aria-label="Fechar" title="Fechar (Esc)"><svg class="icone-ui" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 5 14 14 M19 5 5 19"/></svg></button>
     </div>
+    <p id="compartilhar-sub" class="compartilhar-sub" hidden></p>
 
     <div class="compartilhar-corpo">
       <!--
@@ -6153,7 +6228,6 @@
       </div>
 
       <div class="compartilhar-escolha">
-        <p class="rotulo">O que mostrar</p>
         <p id="compartilhar-sem-fonte" class="compartilhar-vazio" hidden></p>
         <!--
           A lista rola dentro de si mesma: quantas janelas esta máquina tem é
