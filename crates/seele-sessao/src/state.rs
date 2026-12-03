@@ -1538,8 +1538,7 @@ impl Room {
                 // **Num servidor cego** o corpo chega trancado (ADR 0076): o
                 // que se mostra é vazio até abrir, e a menção é conferida
                 // quando abrir (`Room::abrir_mensagem`).
-                let (mostrado, cego) =
-                    Self::corpo_que_chega(body, !propria && !do_historico);
+                let (mostrado, cego) = Self::corpo_que_chega(body, !propria && !do_historico);
                 let me_chama = !propria && self.me_menciona(&mostrado);
                 if do_historico {
                     // O que a página trouxe já estava na conversa quando a

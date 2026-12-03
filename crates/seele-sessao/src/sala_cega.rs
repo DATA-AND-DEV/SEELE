@@ -263,8 +263,8 @@ impl Room {
         cego.epoca_do_servidor = cego.epoca_do_servidor.max(epoca_atual);
         cego.epocas = epocas;
         cego.aviso_ao_dono |= criou_a_primeira;
-        changed.server = novas
-            || antes != (cego.tem_a_chave, cego.epoca_do_servidor, cego.aviso_ao_dono);
+        changed.server =
+            novas || antes != (cego.tem_a_chave, cego.epoca_do_servidor, cego.aviso_ao_dono);
         changed
     }
 
@@ -396,7 +396,8 @@ impl Room {
                 changed.server = true;
             }
             ServerMessage::CegoGire { epoca, .. } => {
-                self.cego.epoca_do_servidor = self.cego.epoca_do_servidor.max(epoca.saturating_sub(1));
+                self.cego.epoca_do_servidor =
+                    self.cego.epoca_do_servidor.max(epoca.saturating_sub(1));
             }
             ServerMessage::CegoConviteCriado { token } => {
                 #[cfg(feature = "cego")]
@@ -524,9 +525,7 @@ mod armado {
         ///
         /// Os de [`Chaveiro::cifrador_de_anexo`], e [`ErroCego::Forma`] num
         /// `Room` não armado.
-        pub fn cifrador_de_anexo(
-            &self,
-        ) -> Result<seele_proto::cego::CifradorDeAnexo, ErroCego> {
+        pub fn cifrador_de_anexo(&self) -> Result<seele_proto::cego::CifradorDeAnexo, ErroCego> {
             let armado = self.cego.armado.as_ref().ok_or(ErroCego::Forma)?;
             let chaveiro = armado.chaveiro.as_ref().ok_or(ErroCego::Forma)?;
             let mut acaso = armado.acaso;
@@ -733,13 +732,20 @@ mod testes {
             }),
         );
         assert!(mudou.messages);
-        assert!(mudou.notice, "chegou ao vivo trancada: a menção avisa ao abrir");
+        assert!(
+            mudou.notice,
+            "chegou ao vivo trancada: a menção avisa ao abrir"
+        );
         let m = &room.mensagens_do_canal(GERAL)[0];
         assert_eq!(m.body, "oi @marcela");
         assert!(m.mentions_me);
         let anexo = m.attachment.as_ref().unwrap();
         assert_eq!(
-            (anexo.file_name.as_str(), anexo.declared_type.as_str(), anexo.byte_size),
+            (
+                anexo.file_name.as_str(),
+                anexo.declared_type.as_str(),
+                anexo.byte_size
+            ),
             ("foto.png", "image/png", 123)
         );
         assert!(room.mensagens_trancadas().is_empty());
@@ -773,7 +779,10 @@ mod testes {
             crate::retrato::foto_da_sala(&room, None, None).retrato(String::new),
         )
         .unwrap();
-        assert!(foto.get("cego").is_none(), "fora do JSON num servidor comum");
+        assert!(
+            foto.get("cego").is_none(),
+            "fora do JSON num servidor comum"
+        );
     }
 
     #[test]
@@ -803,7 +812,10 @@ mod testes {
         assert_eq!(room.convites_criados()[0].token, "tok");
         assert!(room.convites_criados().is_empty());
         assert_eq!(room.remetentes_chegados(), vec![7]);
-        assert_eq!(retrato_cego(&room).unwrap().recusa, Some(RecusaCega::EpocaFora));
+        assert_eq!(
+            retrato_cego(&room).unwrap().recusa,
+            Some(RecusaCega::EpocaFora)
+        );
     }
 
     #[cfg(feature = "cego")]
@@ -811,8 +823,7 @@ mod testes {
         use super::*;
         use crate::cego::Chaveiro;
         use seele_proto::cego::{
-            material, o_que_se_assina, ChaveDeEnvelope, ChaveDeMembro, Conteudo,
-            EnvelopeDaChave,
+            material, o_que_se_assina, ChaveDeEnvelope, ChaveDeMembro, Conteudo, EnvelopeDaChave,
         };
 
         fn acaso(buf: &mut [u8]) {
@@ -871,7 +882,11 @@ mod testes {
 
         fn chaves_para(envelopes: &[EnvelopeDaChave], para: PersonId) -> ServerMessage {
             ServerMessage::CegoChaves {
-                envelopes: envelopes.iter().filter(|e| e.para == para).cloned().collect(),
+                envelopes: envelopes
+                    .iter()
+                    .filter(|e| e.para == para)
+                    .cloned()
+                    .collect(),
             }
         }
 
@@ -888,7 +903,11 @@ mod testes {
                 .cifrar_corpo(GERAL, &Conteudo::texto("antes da chave"), &mut acaso_mut())
                 .unwrap();
             room.apply(&recebida(5, ANA, &corpo, false));
-            assert_eq!(room.mensagens_do_canal(GERAL)[0].body, "", "ainda sem a chave");
+            assert_eq!(
+                room.mensagens_do_canal(GERAL)[0].body,
+                "",
+                "ainda sem a chave"
+            );
             let mudou = room.apply(&chaves_para(&envelopes, EU));
             assert!(mudou.messages, "a chave chegou: reabre");
             assert_eq!(room.mensagens_do_canal(GERAL)[0].body, "antes da chave");
@@ -921,7 +940,11 @@ mod testes {
             let um = room.cifrar_corpo(GERAL, &Conteudo::texto("um")).unwrap();
             room.apply(&recebida(5, ANA, &um, false));
             // (cifrado como EU; o autor no AD é ANA, então não abre.)
-            assert!(vista_cega(&room.mensagens_do_canal(GERAL)[0]).unwrap().nao_abriu);
+            assert!(
+                vista_cega(&room.mensagens_do_canal(GERAL)[0])
+                    .unwrap()
+                    .nao_abriu
+            );
             let mut ana = Chaveiro::novo(ANA, ChaveDeEnvelope::da_semente(&semente(ANA)));
             ana.receber(&estado(), &mut |_| {});
             ana.receber(&chaves_para(&envelopes, ANA), &mut |_| {});
@@ -971,7 +994,9 @@ mod testes {
                 tipo: "text/plain".into(),
                 tamanho: 4,
             });
-            let corpo = ana.cifrar_corpo(GERAL, &conteudo, &mut acaso_mut()).unwrap();
+            let corpo = ana
+                .cifrar_corpo(GERAL, &conteudo, &mut acaso_mut())
+                .unwrap();
 
             // O que o servidor manda, na mesma ordem, aos dois.
             let fio = vec![
@@ -1032,7 +1057,11 @@ mod testes {
             let m = &armado.mensagens_do_canal(GERAL)[0];
             assert_eq!(m.body, "olá @marcela");
             assert_eq!(m.attachment.as_ref().unwrap().file_name, "nota.txt");
-            assert!(vista_cega(&armado.mensagens_do_canal(GERAL)[1]).unwrap().nao_abriu);
+            assert!(
+                vista_cega(&armado.mensagens_do_canal(GERAL)[1])
+                    .unwrap()
+                    .nao_abriu
+            );
         }
     }
 }
