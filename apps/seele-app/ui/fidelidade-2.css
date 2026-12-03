@@ -799,21 +799,9 @@
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace:hover { text-decoration: underline; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
-/* A tela compartilhada: um ladrilho de cantos de 12 px, com as ações como
-   pastilhas pequenas (o «Ver tela» e o «Ampliar» do protótipo). */
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco {
-  margin: 10px clamp(16px, 2.2vw, 36px) 0;
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--seele-negro-painel);
-}
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco :is(.chamada-palco-acao, .chamada-palco-cheia, .chamada-palco-volume, .chamada-palco-escolha button) {
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 12px;
-}
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco .chamada-titulo { font-size: 12px; }
+/* A tela compartilhada é um quadro da grade, do tamanho dos cartões (o
+   «Tela de Bia» do protótipo, com o «Ver tela» e o TELA CHEIA em pastilhas):
+   «a tela como quadro da grade», no fim de `tela-chamada.css`. */
 
 /* As pessoas: ladrilhos 16:10, o retrato no meio, o nome embaixo à esquerda e
    o estado à direita (na janela baixa o ladrilho continua deitado). */
@@ -846,17 +834,13 @@
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao[data-com-capa] .chamada-cartao-estado {
   color: var(--seele-osso);
 }
-/* Com uma tela compartilhada à vista, os ladrilhos continuam deitados e
-   baixos (a decisão de `tela-chamada.css`: a altura vai para a tela); o
-   estado fica à direita do nome. */
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-estado {
-  position: static;
-  margin-left: auto;
-}
+/* A tela, quando há, é um ladrilho igual a estes (antes ela tomava a altura e
+   eles desciam a cartões deitados de 96 px). */
 @media (min-height: 601px) {
-  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao { aspect-ratio: 16 / 10; }
-  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao-abrir { padding: 0 0 24px; }
-  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao-nome {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao { aspect-ratio: 16 / 10; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade > :is(#palco-quadro, .chamada-quadro-outra) { aspect-ratio: 16 / 10; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao-abrir { padding: 0 0 24px; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao-nome {
     position: absolute;
     left: 12px;
     bottom: 10px;
@@ -868,7 +852,7 @@
     font-size: 13px;
     font-weight: 600;
   }
-  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-avatar {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-avatar {
     width: 64px;
     height: 64px;
     border-radius: 35%;

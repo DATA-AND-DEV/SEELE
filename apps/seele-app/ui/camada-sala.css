@@ -298,6 +298,14 @@
   background: var(--seele-negro-painel);
 }
 
+/* A tela é um quadro da grade também aqui (protótipo aprovado da 2.0): do
+   tamanho de um cartão, e na largura toda quando ampliada. */
+#tela-sessao[data-vista="ligacao"] #chamada-grade > .chamada-quadro-tela {
+  flex: 1 1 20rem;
+  max-width: 32rem;
+  aspect-ratio: 16 / 10;
+}
+
 #tela-sessao[data-vista="ligacao"] #palco[data-transmitindo="nao"] {
   width: 100%;
   max-width: 52rem;

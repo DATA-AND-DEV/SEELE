@@ -2037,175 +2037,6 @@
              0075): `desenharANuvemDeQuemHospeda`, em tela-chamada.js. -->
         <p id="chamada-nuvem-do-servidor" class="chamada-nuvem-do-servidor" hidden></p>
 
-        <section id="palco" class="chamada-palco" data-transmitindo="nao"
-                 aria-labelledby="palco-titulo">
-          <div class="chamada-palco-cabeca">
-            <h2 id="palco-titulo" class="chamada-titulo">
-              <span id="palco-titulo-tipo">Ao vivo nesta sala</span>
-            </h2>
-            <!--
-              A razão, ao lado da medida, e ela é literal do §5.1 da spec:
-              `720p · 6 pessoas assistindo`. O gatilho da resolução é o teto e não
-              a contagem de gente — resolução não controla tráfego —, mas quem lê
-              quer previsibilidade, e a contagem é a metade do pedido que estava
-              certa. Escrevê-la aqui é dizer a razão sem mentir sobre a causa.
-            -->
-            <span id="palco-razao" class="chamada-palco-razao"></span>
-            <!--
-              Só aparece quando há imagem a ampliar: um botão de tela cheia numa
-              sala onde ninguém compartilha promete uma coisa que não existe.
-            -->
-            <!--
-              **`COMPARTILHAR` saiu daqui, e foi para o rodapé do operador.**
-
-              Ele morou nesta barra pela razão certa — o palco é o destino do que
-              ele produz — e o preço só apareceu quando a navegação mudou: este
-              cabeçalho existe **dentro** da grade, então quem estivesse numa
-              sala lendo um canal não tinha por onde começar a compartilhar sem
-              antes trocar de vista. No rodapé do operador ele está em pé nas
-              duas vistas, e o rodapé está sempre na tela enquanto se está numa
-              sala — que é exatamente a condição em que compartilhar existe.
-
-              O que fica aqui é `TELA CHEIA`, que é sobre a imagem deste palco e
-              não teria sentido fora dele.
-            -->
-            <button id="palco-cheia" class="chamada-palco-cheia" type="button" hidden>
-              Tela cheia
-            </button>
-          </div>
-
-          <div class="chamada-palco-corpo">
-            <!--
-              A imagem. Escondida enquanto não há quadro nenhum: uma moldura preta
-              sobre uma sala sem transmissão parece uma transmissão travada, e
-              essa confusão é pior que não desenhar nada.
-
-              `<canvas>` e não `<video>`: o que atravessa a ponte são quadros
-              comprimidos avulsos, sem contêiner nenhum — não há URL para um
-              `<video>` apontar. Quem os junta é o `VideoDecoder` da janela, e o
-              destino dele é um canvas.
-            -->
-            <canvas id="palco-imagem" class="chamada-palco-imagem" hidden></canvas>
-            <!--
-              A câmera de quem a ligou, como ela sai daqui. `<video>` e não o
-              canvas de cima: a imagem vem da própria mídia desta janela, antes
-              de ser comprimida, e não dos quadros que atravessam a ponte —
-              mandá-la ao núcleo para trazê-la de volta seria decodificar o que
-              esta janela acabou de codificar. Sem som: a câmera não leva som.
-            -->
-            <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
-                   aria-label="A sua câmera, como ela sai daqui"></video>
-            <p id="palco-quem" class="chamada-palco-quem">Ninguém está mostrando nada</p>
-            <!--
-              As transmissões da sala, quando há mais de uma.
-
-              **Escondida quando há uma só**, e isso não é economia de pixel:
-              escolher entre uma coisa não é escolher, e uma lista de um item
-              ensina a olhar para um lugar onde nunca há decisão a tomar.
-
-              Cada linha é um botão porque o gesto é trocar o que está no palco —
-              e trocar custa: sai um pedido para parar de receber uma e outro
-              para começar a receber a outra. Uma pessoa assiste a **uma por
-              vez**, que é o que faz uma transmissão custar uma cópia na descida
-              desta máquina e um decodificador na CPU dela.
-
-              Escrita por `palco-imagem.js`, que é quem sabe qual está sendo
-              recebida de fato.
-            -->
-            <div id="palco-escolha" class="chamada-palco-escolha" role="group" aria-label="Transmissões desta sala" hidden></div>
-            <!--
-              Por que a tela alheia não apareceu, **onde dá para ver**.
-
-              Todo desfecho ruim do lado de quem recebe era um `console.warn` e
-              nada mais: sem `VideoDecoder` na janela, quadro-chave sem SPS,
-              perfil que esta máquina não decodifica, decodificador que morreu.
-              Sete causas, uma tela preta, e quem está olhando não tem como
-              distinguir nenhuma delas — nem contá-la a quem pode consertar.
-              Foi assim que um defeito de perfil de vídeo custou uma versão
-              inteira em campo.
-
-              Escrito por `palco-imagem.js` e por mais ninguém, para não brigar
-              com o `palco-quem` que a chamada mantém.
-            -->
-            <p id="palco-falha" class="chamada-palco-falha" role="status" hidden></p>
-            <p id="palco-nota" class="nota"></p>
-            <!--
-              O motivo de uma transmissão parada chega por extenso do outro lado
-              (`TelaEmCurso::parada`), e é a única frase desta janela escrita
-              fora daqui. Ela aparece como está: reescrevê-la seria inventar uma
-              causa que esta tela não conhece.
-            -->
-            <p id="palco-parada" class="chamada-palco-parada" hidden></p>
-          </div>
-
-          <!--
-            O que está saindo **agora**, ao lado do que foi pedido. Obrigatório
-            pelo §5, e nesta ordem: escolher 1080p e receber 720p não é defeito;
-            esconder que aconteceu, é.
-
-            A metade do pedido só existe para quem compartilha, e só nesta janela
-            — o teto é a escolha de outra pessoa e não atravessa em lugar nenhum.
-            Quem assiste lê só a coluna da esquerda, que é o que se sabe.
-          -->
-          <!--
-            **A barra compacta do palco — R20 e ADR 0054.**
-
-            No lugar de três caixas de métrica que nunca foram medidas.
-
-            O que estava aqui: `RESOLUÇÃO`, `QUADROS` e `BANDA`, cada uma com a
-            coluna do que foi pedido ao lado. Os três números vinham zerados com
-            `medida: false`, **sempre** — nada nesta ponte alcança o codificador
-            de quem transmite nem a recepção de quem assiste —, então as três
-            caixas escreviam «ainda não há medida desta transmissão», para
-            sempre, numa área rolável própria por cima do vídeo.
-
-            A decisão é a do review: retirar o espaço vazio enquanto não há
-            medição, e priorizar a imagem. Quando houver medida de verdade, ela
-            volta ligada à transmissão certa e dizendo o que mediu.
-
-            O que fica é o que se sabe e o que se controla: quem transmite,
-            quantas pessoas recebem, o som **desta** transmissão, e parar de
-            assistir.
-          -->
-          <div id="palco-controles" class="chamada-palco-controles" hidden>
-            <!--
-              O som da transmissão, separado do das pessoas — R17.
-
-              «Não há controle independente para silenciar o conteúdo
-              compartilhado preservando a voz.» Agora há, e ele é desta
-              transmissão: trocar de tela não carrega o volume da anterior, e
-              outra pessoa parando de transmitir não cala esta.
-            -->
-            <button id="palco-mudo" class="chamada-palco-acao" type="button"
-                    aria-pressed="false">Silenciar</button>
-            <label class="chamada-palco-volume">
-              <span class="rotulo">Volume</span>
-              <input id="palco-volume" type="range" min="0" max="200" step="5" value="100"
-                     aria-label="volume do som desta transmissão">
-            </label>
-            <!--
-              **«Parar de assistir», e o nome é a decisão.** O review pede o nome
-              por extenso: encerra vídeo e áudio **daquela** transmissão, e a
-              conversa de voz continua. «Ocultar vídeo e continuar ouvindo» seria
-              outra ação, e por isso é outro botão — o de silenciar, ao lado.
-            -->
-            <button id="palco-parar-de-assistir" class="chamada-palco-acao" type="button">
-              Parar de assistir
-            </button>
-          </div>
-
-          <!--
-            Quando aperta, a tela diz que apertou (§5.1).
-
-            **Fica escondido enquanto não houver medida.** A comparação que o
-            acendia era entre o que está saindo e o que foi pedido, e o primeiro
-            nunca foi medido — então ela nunca foi verdadeira e este parágrafo
-            nunca apareceu. Ele fica, e não sai: no dia em que houver medida é
-            esta linha que volta a morder, e o §5.1 continua obrigando a
-            explicação. Ver a nota sobre os campos removidos em `TelaEmCurso`.
-          -->
-          <p id="palco-aperto" class="chamada-palco-aperto" hidden></p>
-        </section>
 
         <!--
           Um cartão por pessoa. O comp corta o roster em `slice(0,4)` e é
@@ -2220,7 +2051,197 @@
           decididos do núcleo (`snapshot.qualidade`).
         -->
         <p id="chamada-aviso" class="chamada-aviso" role="status" aria-live="polite" hidden></p>
-        <ol id="chamada-grade" class="chamada-grade" aria-label="pessoas na sala de voz"></ol>
+        <!--
+          **A tela compartilhada é um quadro da grade** (protótipo aprovado da
+          2.0, pedido do dono em 03/12/2026): o palco mora no primeiro item, do
+          mesmo tamanho dos cartões, e as outras telas da sala viram quadros
+          logo depois dele (`desenharCartoes`). Antes ele era uma área grande
+          acima da grade.
+        -->
+        <ol id="chamada-grade" class="chamada-grade" aria-label="Participantes e telas">
+          <li id="palco-quadro" class="chamada-quadro-tela" hidden>
+            <section id="palco" class="chamada-palco" data-transmitindo="nao"
+                     aria-labelledby="palco-titulo">
+              <div class="chamada-palco-cabeca">
+                <h2 id="palco-titulo" class="chamada-titulo">
+                  <span id="palco-titulo-tipo">Ao vivo nesta sala</span>
+                </h2>
+                <!--
+                  A razão, ao lado da medida, e ela é literal do §5.1 da spec:
+                  `720p · 6 pessoas assistindo`. O gatilho da resolução é o teto e não
+                  a contagem de gente — resolução não controla tráfego —, mas quem lê
+                  quer previsibilidade, e a contagem é a metade do pedido que estava
+                  certa. Escrevê-la aqui é dizer a razão sem mentir sobre a causa.
+                -->
+                <span id="palco-razao" class="chamada-palco-razao"></span>
+                <!--
+                  Só aparece quando há imagem a ampliar: um botão de tela cheia numa
+                  sala onde ninguém compartilha promete uma coisa que não existe.
+                -->
+                <!--
+                  **`COMPARTILHAR` saiu daqui, e foi para o rodapé do operador.**
+
+                  Ele morou nesta barra pela razão certa — o palco é o destino do que
+                  ele produz — e o preço só apareceu quando a navegação mudou: este
+                  cabeçalho existe **dentro** da grade, então quem estivesse numa
+                  sala lendo um canal não tinha por onde começar a compartilhar sem
+                  antes trocar de vista. No rodapé do operador ele está em pé nas
+                  duas vistas, e o rodapé está sempre na tela enquanto se está numa
+                  sala — que é exatamente a condição em que compartilhar existe.
+
+                  O que fica aqui é `TELA CHEIA`, que é sobre a imagem deste palco e
+                  não teria sentido fora dele.
+                -->
+                <!--
+                  **A tela é um quadro da grade** (protótipo aprovado da 2.0,
+                  `Room.tsx`: «Ver tela» e «Ver todos na sala»). Este botão amplia o
+                  quadro dentro da chamada — os outros descem para uma faixa ao lado
+                  — e volta à grade; clicar na imagem e o Escape fazem o mesmo.
+                  `tela-chamada.js` (`trocarFocoDaTela`). O TELA CHEIA, ao lado,
+                  continua sendo a janela inteira.
+                -->
+                <button id="palco-foco" class="chamada-palco-foco" type="button" aria-pressed="false" hidden>
+                  Ver tela
+                </button>
+                <button id="palco-cheia" class="chamada-palco-cheia" type="button" hidden>
+                  Tela cheia
+                </button>
+              </div>
+
+              <div class="chamada-palco-corpo">
+                <!--
+                  A imagem. Escondida enquanto não há quadro nenhum: uma moldura preta
+                  sobre uma sala sem transmissão parece uma transmissão travada, e
+                  essa confusão é pior que não desenhar nada.
+
+                  `<canvas>` e não `<video>`: o que atravessa a ponte são quadros
+                  comprimidos avulsos, sem contêiner nenhum — não há URL para um
+                  `<video>` apontar. Quem os junta é o `VideoDecoder` da janela, e o
+                  destino dele é um canvas.
+                -->
+                <canvas id="palco-imagem" class="chamada-palco-imagem" hidden></canvas>
+                <!--
+                  A câmera de quem a ligou, como ela sai daqui. `<video>` e não o
+                  canvas de cima: a imagem vem da própria mídia desta janela, antes
+                  de ser comprimida, e não dos quadros que atravessam a ponte —
+                  mandá-la ao núcleo para trazê-la de volta seria decodificar o que
+                  esta janela acabou de codificar. Sem som: a câmera não leva som.
+                -->
+                <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
+                       aria-label="A sua câmera, como ela sai daqui"></video>
+                <p id="palco-quem" class="chamada-palco-quem">Ninguém está mostrando nada</p>
+                <!--
+                  As transmissões da sala, quando há mais de uma.
+
+                  **Escondida quando há uma só**, e isso não é economia de pixel:
+                  escolher entre uma coisa não é escolher, e uma lista de um item
+                  ensina a olhar para um lugar onde nunca há decisão a tomar.
+
+                  Cada linha é um botão porque o gesto é trocar o que está no palco —
+                  e trocar custa: sai um pedido para parar de receber uma e outro
+                  para começar a receber a outra. Uma pessoa assiste a **uma por
+                  vez**, que é o que faz uma transmissão custar uma cópia na descida
+                  desta máquina e um decodificador na CPU dela.
+
+                  Escrita por `palco-imagem.js`, que é quem sabe qual está sendo
+                  recebida de fato.
+                -->
+                <div id="palco-escolha" class="chamada-palco-escolha" role="group" aria-label="Transmissões desta sala" hidden></div>
+                <!--
+                  Por que a tela alheia não apareceu, **onde dá para ver**.
+
+                  Todo desfecho ruim do lado de quem recebe era um `console.warn` e
+                  nada mais: sem `VideoDecoder` na janela, quadro-chave sem SPS,
+                  perfil que esta máquina não decodifica, decodificador que morreu.
+                  Sete causas, uma tela preta, e quem está olhando não tem como
+                  distinguir nenhuma delas — nem contá-la a quem pode consertar.
+                  Foi assim que um defeito de perfil de vídeo custou uma versão
+                  inteira em campo.
+
+                  Escrito por `palco-imagem.js` e por mais ninguém, para não brigar
+                  com o `palco-quem` que a chamada mantém.
+                -->
+                <p id="palco-falha" class="chamada-palco-falha" role="status" hidden></p>
+                <p id="palco-nota" class="nota"></p>
+                <!--
+                  O motivo de uma transmissão parada chega por extenso do outro lado
+                  (`TelaEmCurso::parada`), e é a única frase desta janela escrita
+                  fora daqui. Ela aparece como está: reescrevê-la seria inventar uma
+                  causa que esta tela não conhece.
+                -->
+                <p id="palco-parada" class="chamada-palco-parada" hidden></p>
+              </div>
+
+              <!--
+                O que está saindo **agora**, ao lado do que foi pedido. Obrigatório
+                pelo §5, e nesta ordem: escolher 1080p e receber 720p não é defeito;
+                esconder que aconteceu, é.
+
+                A metade do pedido só existe para quem compartilha, e só nesta janela
+                — o teto é a escolha de outra pessoa e não atravessa em lugar nenhum.
+                Quem assiste lê só a coluna da esquerda, que é o que se sabe.
+              -->
+              <!--
+                **A barra compacta do palco — R20 e ADR 0054.**
+
+                No lugar de três caixas de métrica que nunca foram medidas.
+
+                O que estava aqui: `RESOLUÇÃO`, `QUADROS` e `BANDA`, cada uma com a
+                coluna do que foi pedido ao lado. Os três números vinham zerados com
+                `medida: false`, **sempre** — nada nesta ponte alcança o codificador
+                de quem transmite nem a recepção de quem assiste —, então as três
+                caixas escreviam «ainda não há medida desta transmissão», para
+                sempre, numa área rolável própria por cima do vídeo.
+
+                A decisão é a do review: retirar o espaço vazio enquanto não há
+                medição, e priorizar a imagem. Quando houver medida de verdade, ela
+                volta ligada à transmissão certa e dizendo o que mediu.
+
+                O que fica é o que se sabe e o que se controla: quem transmite,
+                quantas pessoas recebem, o som **desta** transmissão, e parar de
+                assistir.
+              -->
+              <div id="palco-controles" class="chamada-palco-controles" hidden>
+                <!--
+                  O som da transmissão, separado do das pessoas — R17.
+
+                  «Não há controle independente para silenciar o conteúdo
+                  compartilhado preservando a voz.» Agora há, e ele é desta
+                  transmissão: trocar de tela não carrega o volume da anterior, e
+                  outra pessoa parando de transmitir não cala esta.
+                -->
+                <button id="palco-mudo" class="chamada-palco-acao" type="button"
+                        aria-pressed="false">Silenciar</button>
+                <label class="chamada-palco-volume">
+                  <span class="rotulo">Volume</span>
+                  <input id="palco-volume" type="range" min="0" max="200" step="5" value="100"
+                         aria-label="volume do som desta transmissão">
+                </label>
+                <!--
+                  **«Parar de assistir», e o nome é a decisão.** O review pede o nome
+                  por extenso: encerra vídeo e áudio **daquela** transmissão, e a
+                  conversa de voz continua. «Ocultar vídeo e continuar ouvindo» seria
+                  outra ação, e por isso é outro botão — o de silenciar, ao lado.
+                -->
+                <button id="palco-parar-de-assistir" class="chamada-palco-acao" type="button">
+                  Parar de assistir
+                </button>
+              </div>
+
+              <!--
+                Quando aperta, a tela diz que apertou (§5.1).
+
+                **Fica escondido enquanto não houver medida.** A comparação que o
+                acendia era entre o que está saindo e o que foi pedido, e o primeiro
+                nunca foi medido — então ela nunca foi verdadeira e este parágrafo
+                nunca apareceu. Ele fica, e não sai: no dia em que houver medida é
+                esta linha que volta a morder, e o §5.1 continua obrigando a
+                explicação. Ver a nota sobre os campos removidos em `TelaEmCurso`.
+              -->
+              <p id="palco-aperto" class="chamada-palco-aperto" hidden></p>
+            </section>
+          </li>
+        </ol>
 
         <!--
           **O palco dos MODs** (`chamada.palco`; rascunho da API 6, §5; tarefa

@@ -141,6 +141,7 @@ function palavrasDaTransmissao(tela) {
     titulo: f.titulos[tipo] ?? f.tituloSemTipo,
     sua: f.sua[tipo] ?? f.suaSemTipo,
     ver: f.verDe[tipo] ?? f.verSemTipo,
+    deQuem: f.deQuem[tipo] ?? f.deQuemSemTipo,
   };
 }
 

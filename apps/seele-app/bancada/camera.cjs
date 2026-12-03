@@ -620,7 +620,7 @@ async function quemAssiste(navegador, servidor, motor) {
     await new Promise((ok) => setTimeout(ok, 120));
   });
   visto = await ler();
-  assert.equal(visto.quem, "Lia · Câmera");
+  assert.equal(visto.quem, "Câmera de Lia");
   assert.equal(visto.titulo, "Câmera");
   await captura(pagina, `camera-assistindo-camera-${motor}-1280x800`);
   // A de outra pessoa não é a minha: a prévia não aparece, e o palco arma o decodificador.
@@ -633,7 +633,7 @@ async function quemAssiste(navegador, servidor, motor) {
     await new Promise((ok) => setTimeout(ok, 120));
   });
   visto = await ler();
-  assert.equal(visto.quem, "Lia · Tela");
+  assert.equal(visto.quem, "Tela de Lia");
   assert.equal(visto.titulo, "Tela compartilhada");
   assert.deepEqual(erros, []);
   await contexto.close();

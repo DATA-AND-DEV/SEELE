@@ -2698,9 +2698,18 @@ def chamada(pg: Page) -> list[str]:
     if "Minimizar" not in visto["sala"]:
         falhas.append(f"na CHAMADA, a faixa diz «{visto['sala']}», e não Minimizar")
 
+    # **Cada tela é um quadro da grade** (protótipo aprovado da 2.0; pedido do
+    # dono em 03/12/2026): com duas transmissões e uma na imagem, a outra é um
+    # quadro com o nome de quem compartilha e o VER TELA, nas duas colunas. A
+    # fileira de escolha continua no DOM (é ela que volta quando não se vê
+    # nenhuma, com o PARAR DE VER), mas some enquanto há imagem.
     palco = pg.evaluate("""(() => {
         const alto = (e) => e && !e.closest('[hidden]') ? Math.round(e.getBoundingClientRect().height) : null;
+        const outra = document.querySelector('#chamada-grade > .chamada-quadro-outra');
         return { escolha: [...document.querySelectorAll('#palco-escolha button')].map((b) => [b.textContent.trim(), alto(b)]),
+                 outra: outra ? [outra.querySelector('.chamada-quadro-rotulo').textContent.trim(), alto(outra.querySelector('.chamada-quadro-acao')),
+                                 Math.round(outra.getBoundingClientRect().width), Math.round(document.getElementById('palco-quadro').getBoundingClientRect().width)] : null,
+                 quem: document.getElementById('palco-quem').textContent.trim(),
                  controles: ['#palco-mudo', '#palco-volume', '#palco-parar-de-assistir'].map((s) => [s, alto(document.querySelector(s))]),
                  colunas: getComputedStyle(document.getElementById('chamada-grade')).gridTemplateColumns.split(' ').length };
     })()""")
@@ -2710,9 +2719,18 @@ def chamada(pg: Page) -> list[str]:
     rotulos = " ".join(texto for texto, _ in palco["escolha"])
     if "juli" not in rotulos or "vitor" not in rotulos or "—" in rotulos:
         falhas.append(f"a escolha não diz de quem é cada tela: {rotulos!r}")
-    for texto, alto in palco["escolha"]:
-        if alto is not None and alto < 44:
-            falhas.append(f"«{texto}» na escolha tem {alto} de altura")
+    if any(alto for _, alto in palco["escolha"]):
+        falhas.append(f"com uma tela na imagem, a fileira de escolha continua à vista: {palco['escolha']}")
+    if palco["outra"] is None:
+        falhas.append("com duas transmissões, a que não está na imagem não virou um quadro da grade")
+    else:
+        rotulo, alto, largura, do_palco = palco["outra"]
+        if not any(nome in rotulo for nome in ("juli", "vitor")) or "—" in rotulo:
+            falhas.append(f"o quadro da outra tela não diz de quem ela é: {rotulo!r}")
+        if alto is None or alto < 44:
+            falhas.append(f"o VER TELA do quadro da outra tela tem {alto} de altura, e não 44")
+        if abs(largura - do_palco) > 1:
+            falhas.append(f"o quadro da outra tela não tem a largura do palco: {largura} × {do_palco}")
     for seletor, alto in palco["controles"]:
         if alto is None or alto < 44:
             falhas.append(f"{seletor} no palco tem {alto} de altura, e não 44")

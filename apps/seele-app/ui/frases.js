@@ -2656,6 +2656,23 @@ const FRASES_DA_GRAVACAO_DE_TELA = Object.freeze({
  * rótulo do que se assiste também sai daqui: «câmera» ou «tela» pelo que a
  * abertura do fluxo declarou, e nenhum dos dois antes de ela chegar.
  */
+/**
+ * A tela compartilhada como um quadro da grade da chamada (protótipo aprovado
+ * da 2.0, `Room.tsx`; pedido do dono em 03/12/2026). Os nomes dos botões são os
+ * do protótipo: «Ver tela» amplia o quadro dentro da chamada, «Ver todos na
+ * sala» volta à grade.
+ */
+const FRASES_DA_TELA_NA_GRADE = Object.freeze({
+  ver: "Ver tela",
+  verTodos: "Ver todos na sala",
+  dicaDeVer: "ampliar esta tela dentro da chamada (clique na imagem ou Esc para voltar)",
+  dicaDeVerTodos: "voltar para a grade com todos na sala (Esc)",
+  // O quadro de uma tela que a sala oferece e que não está na imagem agora:
+  // uma pessoa assiste a uma por vez (`palco-imagem.js`).
+  verOutra: "Ver tela",
+  nomeDaOutra: (rotulo) => `${rotulo}: não está na imagem agora`,
+});
+
 const FRASES_DA_CAMERA = Object.freeze({
   // O rótulo do controle, em palavras, para quem não vê o ícone.
   ligar: "Ligar a câmera",
@@ -2722,6 +2739,15 @@ const FRASES_DA_CAMERA = Object.freeze({
     window: (quem) => `ver a tela de ${quem}`,
   }),
   verSemTipo: (quem) => `ver o que ${quem} está mostrando`,
+  // O rótulo do quadro na grade (protótipo aprovado da 2.0: «Tela de Bia»).
+  // Sem o tipo, que só a abertura do fluxo declara, ele não afirma «tela» nem
+  // «câmera»: diz de quem é, e que está no ar.
+  deQuem: Object.freeze({
+    camera: (quem) => `Câmera de ${quem}`,
+    monitor: (quem) => `Tela de ${quem}`,
+    window: (quem) => `Tela de ${quem}`,
+  }),
+  deQuemSemTipo: (quem) => `${quem} · Ao vivo`,
   previa: "A sua câmera, como ela sai daqui",
   // A conversa pessoal do navegador (`pessoal-web.js`).
   pessoalLigar: "Ligar a câmera",
