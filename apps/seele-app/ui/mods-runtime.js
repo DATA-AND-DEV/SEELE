@@ -326,7 +326,7 @@ class InstanciaDeMod {
       try {
         descartar();
       } catch (falha) {
-        console.warn(`Mod ${this.id}: ${porque} não saiu`, falha);
+        console.warn(`MOD ${this.id}: ${porque} não saiu`, falha);
         this.naoSairam.push(porque);
       }
     };
@@ -383,7 +383,7 @@ class InstanciaDeMod {
         // Um executor que falha ao parar não impede o descarte: os recursos
         // são nossos, e deixá-los de pé porque ele não respondeu seria trocar
         // um problema por dois.
-        console.warn(`Mod ${this.id}: o executor não confirmou o encerramento`, falha);
+        console.warn(`MOD ${this.id}: o executor não confirmou o encerramento`, falha);
       }
 
       // Os recursos saem de qualquer jeito, e **o que não sair fica anotado**.
@@ -393,7 +393,7 @@ class InstanciaDeMod {
         try {
           recurso.descartar();
         } catch (falha) {
-          console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
+          console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
           this.naoSairam.push(recurso.porque);
         }
       }
@@ -430,7 +430,7 @@ class InstanciaDeMod {
       try {
         recurso.descartar();
       } catch (falha) {
-        console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
+        console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
         this.naoSairam.push(recurso.porque);
       }
     }

@@ -176,7 +176,7 @@ function executorNoNavegador(id, geracao, hash) {
   // muda, e a parada nunca concluiria.
   const emOrdem = (fazer) => {
     atendendo = atendendo.then(fazer).catch((falha) => {
-      console.warn(`Mod ${id}: o executor do navegador`, falha);
+      console.warn(`MOD ${id}: o executor do navegador`, falha);
     });
   };
   // A subida já foi dita? Antes dela, uma falha é da subida e é dita na hora:
@@ -277,7 +277,7 @@ function executorNoNavegador(id, geracao, hash) {
               // pelo balde e pelo corte do desktop.
               const metodo = ["debug", "info", "warn", "error"].includes(m.nivel) ? m.nivel : "info";
               const seguradas = m.suprimidas > 0 ? ` (e ${m.suprimidas} seguradas antes)` : "";
-              console[metodo](`Mod ${id}: ${m.texto}${seguradas}`);
+              console[metodo](`MOD ${id}: ${m.texto}${seguradas}`);
               break;
             }
             case "subiu":

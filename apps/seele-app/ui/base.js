@@ -1408,7 +1408,7 @@ async function montarOMod(mod) {
     // isolada». Fora do contexto da janela isso deixou de depender de cuidado.
     (erro) => {
       if (!instancia.admite(geracaoDaSessao)) return;
-      console.error(`Mod ${mod.id}: erro`, erro);
+      console.error(`MOD ${mod.id}: erro`, erro);
       // **Falhar ao subir é diferente de falhar rodando.** A validação nativa
       // de 20/09/2026 encontrou a gestão dizendo «o código não carregou» sobre
       // um MOD que tinha carregado, desenhado a região dele e só então
@@ -2018,7 +2018,7 @@ function imagemContribuida(ponto, pessoaId) {
       .then(aplicar, recusar)
       .catch((falha) => {
         console.warn(
-          `Mod ${contribuicao.mod}: o ${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e o tropeço não foi dito como recusa`,
+          `MOD ${contribuicao.mod}: o ${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e o tropeço não foi dito como recusa`,
           falha,
         );
         // **E ao `seele.log`**, pela porta das outras linhas do avatar
@@ -2029,7 +2029,7 @@ function imagemContribuida(ponto, pessoaId) {
             `${imagem.chave} da pessoa ${pessoaId} tropeçou depois da busca, e não foi uma recusa — ${motivoDaFalha(falha)}`,
           );
         } catch (tropeco) {
-          console.warn(`Mod ${contribuicao.mod}: o tropeço do avatar não chegou ao registro`, tropeco);
+          console.warn(`MOD ${contribuicao.mod}: o tropeço do avatar não chegou ao registro`, tropeco);
         }
       });
   };
@@ -5024,7 +5024,7 @@ async function carregarMods() {
       globalThis.dispatchEvent(new CustomEvent("seele-mods-estado"));
     }
     if (!mensagem.includes("NotConnected") && mensagem !== ultimoErroDeMods) {
-      console.warn("Não foi possível conferir os mods:", erro);
+      console.warn("Não foi possível conferir os MODs:", erro);
       ultimoErroDeMods = mensagem;
       // Sem sessão não há o que dizer: a lista de exigidos é do servidor, e
       // ninguém prometeu nada a conferir. Com sessão, a falha é notícia.
@@ -5042,7 +5042,7 @@ async function carregarMods() {
     modsCarregados.set(mod.id, null);
     anotarEstadoDoMod(mod.id, "carregando");
     montarOMod(mod).catch((falha) => {
-      console.error(`Mod ${mod.id}: não carregou`, falha);
+      console.error(`MOD ${mod.id}: não carregou`, falha);
       anotarEstadoDoMod(mod.id, "nao-carregou");
       modsCarregados.delete(mod.id);
     });

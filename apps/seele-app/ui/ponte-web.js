@@ -3167,7 +3167,7 @@ async function pacoteDoArmazem(hash) {
   try {
     return await pacoteGuardado(hash);
   } catch (falha) {
-    console.warn("ponte: o armazém dos mods não abriu:", falha);
+    console.warn("ponte: o armazém dos MODs não abriu:", falha);
     return null;
   }
 }
@@ -3827,7 +3827,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     } catch (falha) {
       // Sem armazém, a lista vazia, e dito: um MOD que some da lista sem
       // motivo é a pergunta que volta dias depois.
-      console.warn("ponte: o armazém dos mods não abriu:", falha);
+      console.warn("ponte: o armazém dos MODs não abriu:", falha);
       pacotes = [];
     }
     return (await osModsDaPagina()).naTela(pacotes);
@@ -4235,7 +4235,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // ADR não decide»), e até lá ele vai aonde o inspetor o lê.
   registrar_da_janela: ({ nivel, onde, oQue, modId } = {}) => {
     const metodo = ["debug", "info", "warn", "error"].includes(nivel) ? nivel : "info";
-    const doMod = modId == null ? "" : ` mod ${modId}:`;
+    const doMod = modId == null ? "" : ` MOD ${modId}:`;
     console[metodo](`[${onde}]${doMod} ${oQue}`);
     return null;
   },

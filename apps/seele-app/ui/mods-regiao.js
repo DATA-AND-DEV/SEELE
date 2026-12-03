@@ -1100,7 +1100,7 @@ class RegiaoDeMod {
       } catch (falha) {
         // Dito, e não engolido: sem folha construível as classes do MOD não
         // desenham, e ele precisa saber por quê em vez de ver nada acontecer.
-        console.warn(`Mod ${this.id}: este motor não constrói folhas de estilo`, falha);
+        console.warn(`MOD ${this.id}: este motor não constrói folhas de estilo`, falha);
         return conta.recusados;
       }
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.folha];
@@ -2010,7 +2010,7 @@ class RegiaoDeMod {
     try {
       this.dono.anotarRecusa?.(`mídia «${nome}» ${oQue}`);
     } catch (falha) {
-      console.warn(`Mod ${this.id}: a recusa de mídia não chegou ao registro`, falha);
+      console.warn(`MOD ${this.id}: a recusa de mídia não chegou ao registro`, falha);
     }
   }
 
@@ -2041,7 +2041,7 @@ class RegiaoDeMod {
    */
   dizerTropecoDaMidia(onde, chave, falha) {
     const nome = [...String(chave ?? "")].slice(0, 120).join("");
-    console.warn(`Mod ${this.id}: ${onde} «${nome}» tropeçou depois da busca, e o tropeço não foi dito como recusa`, falha);
+    console.warn(`MOD ${this.id}: ${onde} «${nome}» tropeçou depois da busca, e o tropeço não foi dito como recusa`, falha);
     this.dizerRecusaDeMidia(
       chave ?? "",
       `— ${onde} tropeçou depois da busca, e não foi uma recusa: ${motivoDaFalha(falha)}`,
@@ -3495,7 +3495,7 @@ class RegiaoDeMod {
     this.anotarMidia(
       elem,
       "pronta",
-      `${estado.bytes} bytes de arquivo, já conferidos; o som decodifica quando o mod mandar tocar`,
+      `${estado.bytes} bytes de arquivo, já conferidos; o som decodifica quando o MOD mandar tocar`,
       Boolean(plano.cartao),
     );
     // O som que o MOD já declarou `tocando` recebe o pedido agora, e volta a
@@ -3556,7 +3556,7 @@ class RegiaoDeMod {
         bytes = bufferDaUri(origem.uri);
       } else {
         const midia = await this.dono.carregarMidiaDoServidor(...pedidoAoServidor(plano.no.doServidor ?? {}));
-        if (midia?.papel !== "som") throw new Error("o servidor do mod não devolveu um som no pedido de tocar");
+        if (midia?.papel !== "som") throw new Error("o servidor do MOD não devolveu um som no pedido de tocar");
         if (!deAlguem() || !this.dono.podeFalar()) return;
         // **A conta do teto de bytes é a da resposta nova**, e não a da
         // montagem: o servidor do MOD pode ter mudado o arquivo nesse meio
@@ -3638,8 +3638,8 @@ class RegiaoDeMod {
         elem,
         plano,
         estado,
-        `o som decodificado ocupa ${ocupa} bytes, e com os ${this.somDoMod.bytes} que o mod já segura de pé, somando os lugares dele, passa do teto de ${tetoDoMod} bytes de som do mod`,
-        `bytes de som do mod:${tetoDoMod}`,
+        `o som decodificado ocupa ${ocupa} bytes, e com os ${this.somDoMod.bytes} que o MOD já segura de pé, somando os lugares dele, passa do teto de ${tetoDoMod} bytes de som do MOD`,
+        `bytes de som do MOD:${tetoDoMod}`,
       );
       return;
     }
@@ -4251,7 +4251,7 @@ class RegiaoDeMod {
     try {
       recurso.descartar();
     } catch (falha) {
-      console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
+      console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
     }
   }
 
@@ -4278,7 +4278,7 @@ class RegiaoDeMod {
       try {
         recurso.descartar();
       } catch (falha) {
-        console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
+        console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
       }
     }
     this.recursos.clear();

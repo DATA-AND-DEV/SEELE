@@ -501,7 +501,7 @@ async function oListenEORegistro() {
   desligar();
   confere(caso, p.ler("OUVINTES_DA_PONTE").get("seele://event")?.size === 0, "o desligar não desligou");
   await p.invoke("registrar_da_janela", { nivel: "warn", onde: "base.js", oQue: "algo", modId: "autor/mod" });
-  const linha = p.avisos.find(([texto]) => String(texto).includes("[base.js] mod autor/mod: algo"));
+  const linha = p.avisos.find(([texto]) => String(texto).includes("[base.js] MOD autor/mod: algo"));
   confere(caso, linha !== undefined, `o registro da janela não chegou ao console: ${util.inspect(p.avisos)}`);
 }
 

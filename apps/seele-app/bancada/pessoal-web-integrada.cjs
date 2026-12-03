@@ -116,7 +116,7 @@ function instrumentarPagina() {
               await pagina.getByRole('button',{name:'Conversar por link',exact:true}).click();
               await pagina.getByLabel('Seu nome',{exact:true}).waitFor({state:'visible',timeout:5000});
               assert.deepEqual(erros,[]);
-              console.log(JSON.stringify({engine,tentativa,resultado:'Pass',eventos:await pagina.evaluate(()=>eventosDoFormularioDaProva)}));
+              console.log(JSON.stringify({engine,tentativa,resultado:'PASS',eventos:await pagina.evaluate(()=>eventosDoFormularioDaProva)}));
             } catch(erro) {
               console.error(JSON.stringify({engine,tentativa,resultado:'FALHOU',erros,diagnostico:await pagina.evaluate(()=>({eventos:eventosDoFormularioDaProva,html:document.querySelector('.pessoal-web')?.outerHTML}))}));
               throw erro;
