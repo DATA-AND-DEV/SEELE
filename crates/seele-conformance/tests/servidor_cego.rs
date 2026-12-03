@@ -236,3 +236,95 @@ async fn o_texto_e_o_anexo_vao_trancados_e_quem_entra_depois_le_quando_a_chave_c
     dono.disconnect();
     membro.disconnect();
 }
+
+/// **Quem tem a chave, no app nativo** (o fio 17): a ponte assina com a
+/// `identity.key` o que sela, o servidor guarda, e as duas pontas veem a
+/// mesma lista conferida: o dono criou a chave, o membro foi adicionado por
+/// ele. Depois, o servidor muda um registro no banco, e o membro que volta
+/// vê a entrada que não confere.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn o_app_nativo_registra_o_que_sela_e_ve_quando_o_servidor_muda_a_lista() {
+    use seele_proto::quem_tem_a_chave::Situacao;
+
+    let casa = tempfile::tempdir().unwrap();
+    let (endereco, _daemon) = subir_cego(casa.path()).await;
+    let dono = ponte(endereco, casa.path(), "dono", DONO).await;
+    assert!(ate_que(|| dono.snapshot().cego.is_some_and(|cego| cego.tem_a_chave)).await);
+    let membro = ponte(endereco, casa.path(), "membro", MEMBRO).await;
+
+    let lista_de = |ponte: &Connection| ponte.snapshot().cego.and_then(|cego| cego.lista);
+    let conferida_com_dois = |ponte: &Connection| {
+        lista_de(ponte).is_some_and(|lista| {
+            lista.pessoas.len() == 2
+                && lista
+                    .pessoas
+                    .iter()
+                    .all(|p| p.situacao == Situacao::Conferida && p.tem_a_atual)
+        })
+    };
+    assert!(
+        ate_que(|| conferida_com_dois(&dono) && conferida_com_dois(&membro)).await,
+        "a lista não chegou conferida: dono {:#?}, membro {:#?}",
+        lista_de(&dono),
+        lista_de(&membro)
+    );
+    let do_dono = lista_de(&dono).unwrap();
+    let do_membro = lista_de(&membro).unwrap();
+    assert_eq!(
+        do_dono.codigo, do_membro.codigo,
+        "as duas pontas veem listas diferentes"
+    );
+    let criou = do_dono
+        .pessoas
+        .iter()
+        .find(|p| p.criou_a_chave)
+        .expect("quem criou");
+    assert!(criou.nome.starts_with("dono"), "{criou:#?}");
+    let adicionado = do_dono
+        .pessoas
+        .iter()
+        .find(|p| !p.criou_a_chave)
+        .expect("o membro");
+    // O nome é o que o `Room` de quem selou conhecia: o apelido com a marca do
+    // servidor (`membro#37BY`).
+    assert!(adicionado.nome.starts_with("membro"), "{adicionado:#?}");
+    assert!(
+        adicionado
+            .nome_de_quem_adicionou
+            .as_deref()
+            .is_some_and(|nome| nome.starts_with("dono")),
+        "{adicionado:#?}"
+    );
+
+    // O servidor muda o nome no registro do membro: a assinatura quebra.
+    membro.disconnect();
+    let banco = rusqlite::Connection::open(casa.path().join("seele.db")).unwrap();
+    let mudados = banco
+        .execute(
+            "UPDATE cego_registros SET nome_para = 'intrusa' WHERE nome_para LIKE 'membro%'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(mudados, 1);
+    drop(banco);
+    let membro = ponte(endereco, casa.path(), "membro", MEMBRO).await;
+    assert!(
+        ate_que(|| lista_de(&membro).is_some_and(|lista| lista.alarmes > 0)).await,
+        "o registro mudado passou: {:#?}",
+        lista_de(&membro)
+    );
+    let lista = lista_de(&membro).unwrap();
+    let mudada = lista
+        .pessoas
+        .iter()
+        .find(|p| p.nome == "intrusa")
+        .expect("a entrada mudada");
+    assert!(mudada.situacao.alarme(), "{mudada:#?}");
+    assert_ne!(
+        lista.codigo, do_dono.codigo,
+        "o código não mudou com a lista"
+    );
+
+    dono.disconnect();
+    membro.disconnect();
+}
