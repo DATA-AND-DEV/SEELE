@@ -29,7 +29,7 @@ const FONTE = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvet
 const FONTE_TITULO = "'Inter Tight','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 const FONTE_MONO = "'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace"
 
-export const IMAGEM_CHAMA = 'https://seele.sh/email/chama@2x.png'
+export const IMAGEM_CHAMA = 'https://contas.seele.sh/email/chama@2x.png'
 export const REMETENTE = 'SEELE <contas@seele.sh>'
 export const RESPONDER_PARA = 'contact@seele.sh'
 

@@ -37,7 +37,7 @@ for (const f of readdirSync(join(RAIZ, 'html')).filter(f => f.endsWith('.html'))
   ok(imgs.length === 1, `uma imagem só (a Chama): ${imgs.length}`)
   for (const i of imgs) {
     const src = i.match(/src="([^"]+)"/)?.[1] ?? ''
-    ok(src === 'https://seele.sh/email/chama@2x.png', `imagem na URL fixa, sem parâmetro que identifique quem abriu: ${src}`)
+    ok(src === 'https://contas.seele.sh/email/chama@2x.png', `imagem na URL fixa, sem parâmetro que identifique quem abriu: ${src}`)
     ok(/\balt="[^"]+"/.test(i), 'imagem com alt')
     ok(/width="64"/.test(i) && /height="64"/.test(i), 'imagem com largura e altura (64 px, arquivo 2x)')
   }

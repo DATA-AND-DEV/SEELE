@@ -32,7 +32,7 @@ for (const [nome, tipo] of [['chromium', chromium], ['webkit', webkit]]) {
         isMobile: largura === '375' && nome === 'chromium',
         hasTouch: largura === '375',
       })
-      await ctx.route('https://seele.sh/email/chama@2x.png', r =>
+      await ctx.route('https://contas.seele.sh/email/chama@2x.png', r =>
         modo === 'sem-imagens' ? r.abort() : r.fulfill({ status: 200, contentType: 'image/png', body: PNG }),
       )
       const pagina = await ctx.newPage()

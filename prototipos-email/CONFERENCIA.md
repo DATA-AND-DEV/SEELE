@@ -4,14 +4,14 @@ Gerada por `node prototipos-email/ferramentas/conferir.mjs`. Tudo passou.
 
 ```
 ## 1-confirmar
-ok    tamanho 11100 bytes (< 102 KB, o Gmail corta acima)
+ok    tamanho 11107 bytes (< 102 KB, o Gmail corta acima)
 ok    sem JavaScript
 ok    sem SVG
 ok    sem fonte web nem CSS externo
 ok    sem formulário, iframe ou mídia
 ok    sem flex, grid ou posição absoluta
 ok    uma imagem só (a Chama): 1
-ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://seele.sh/email/chama@2x.png
+ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://contas.seele.sh/email/chama@2x.png
 ok    imagem com alt
 ok    imagem com largura e altura (64 px, arquivo 2x)
 ok    link só https e só seele.sh: https://contas.seele.sh/confirmar?token=Qm9hLW5vaXRlLWVzdGUtZS1zby11bS1leGVtcGxvLTE
@@ -37,14 +37,14 @@ ok    .eml multipart/alternative com texto e HTML
 ok    Auto-Submitted, sem List-Unsubscribe
 
 ## 2-ja-tem-conta
-ok    tamanho 8938 bytes (< 102 KB, o Gmail corta acima)
+ok    tamanho 8945 bytes (< 102 KB, o Gmail corta acima)
 ok    sem JavaScript
 ok    sem SVG
 ok    sem fonte web nem CSS externo
 ok    sem formulário, iframe ou mídia
 ok    sem flex, grid ou posição absoluta
 ok    uma imagem só (a Chama): 1
-ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://seele.sh/email/chama@2x.png
+ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://contas.seele.sh/email/chama@2x.png
 ok    imagem com alt
 ok    imagem com largura e altura (64 px, arquivo 2x)
 ok    link só https e só seele.sh: https://seele.sh
@@ -64,14 +64,14 @@ ok    .eml multipart/alternative com texto e HTML
 ok    Auto-Submitted, sem List-Unsubscribe
 
 ## 3-entrada-nova
-ok    tamanho 10311 bytes (< 102 KB, o Gmail corta acima)
+ok    tamanho 10318 bytes (< 102 KB, o Gmail corta acima)
 ok    sem JavaScript
 ok    sem SVG
 ok    sem fonte web nem CSS externo
 ok    sem formulário, iframe ou mídia
 ok    sem flex, grid ou posição absoluta
 ok    uma imagem só (a Chama): 1
-ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://seele.sh/email/chama@2x.png
+ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://contas.seele.sh/email/chama@2x.png
 ok    imagem com alt
 ok    imagem com largura e altura (64 px, arquivo 2x)
 ok    link só https e só seele.sh: https://seele.sh
@@ -91,14 +91,14 @@ ok    .eml multipart/alternative com texto e HTML
 ok    Auto-Submitted, sem List-Unsubscribe
 
 ## 4-senha-trocada
-ok    tamanho 9982 bytes (< 102 KB, o Gmail corta acima)
+ok    tamanho 9989 bytes (< 102 KB, o Gmail corta acima)
 ok    sem JavaScript
 ok    sem SVG
 ok    sem fonte web nem CSS externo
 ok    sem formulário, iframe ou mídia
 ok    sem flex, grid ou posição absoluta
 ok    uma imagem só (a Chama): 1
-ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://seele.sh/email/chama@2x.png
+ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://contas.seele.sh/email/chama@2x.png
 ok    imagem com alt
 ok    imagem com largura e altura (64 px, arquivo 2x)
 ok    link só https e só seele.sh: https://seele.sh
@@ -118,14 +118,14 @@ ok    .eml multipart/alternative com texto e HTML
 ok    Auto-Submitted, sem List-Unsubscribe
 
 ## 5-conta-apagada
-ok    tamanho 10354 bytes (< 102 KB, o Gmail corta acima)
+ok    tamanho 10361 bytes (< 102 KB, o Gmail corta acima)
 ok    sem JavaScript
 ok    sem SVG
 ok    sem fonte web nem CSS externo
 ok    sem formulário, iframe ou mídia
 ok    sem flex, grid ou posição absoluta
 ok    uma imagem só (a Chama): 1
-ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://seele.sh/email/chama@2x.png
+ok    imagem na URL fixa, sem parâmetro que identifique quem abriu: https://contas.seele.sh/email/chama@2x.png
 ok    imagem com alt
 ok    imagem com largura e altura (64 px, arquivo 2x)
 ok    link só https e só seele.sh: https://seele.sh
