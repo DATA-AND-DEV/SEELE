@@ -772,7 +772,7 @@ mod armado {
 }
 
 #[cfg(feature = "cego")]
-pub use armado::{Acaso, Assinador};
+pub use armado::{Acaso, Assinador, Assinar};
 
 #[cfg(test)]
 mod testes {
