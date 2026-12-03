@@ -180,8 +180,8 @@ const MEDIDOR = `
     if (VIEWPORT.width > 700) {
       const m = await page.evaluate(() => {
         const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, d: b.right, y: b.top, b: b.bottom, w: b.width }; };
-        const linha = r(".painel-linha"), barra = r(".operador"), aviso = r("#voz-foco"), desligar = r("#ligacao-desligar");
-        const botoes = [...document.querySelectorAll(".operador button")].filter((x) => x.id !== "voz-foco-trazer" && x.getBoundingClientRect().width > 0)
+        const linha = r(".painel-linha"), barra = r(".operador"), aviso = r("#voz-estado"), desligar = r("#ligacao-desligar");
+        const botoes = [...document.querySelectorAll(".operador button")].filter((x) => x.getBoundingClientRect().width > 0)
           .map((x) => ({ id: x.id, ...(({ left, right, top }) => ({ left, right, top }))(x.getBoundingClientRect()) }));
         return { linha, barra, aviso, desligar, botoes, largura: innerWidth, altura: innerHeight,
           raio: parseFloat(getComputedStyle(document.querySelector(".operador")).borderTopLeftRadius) };

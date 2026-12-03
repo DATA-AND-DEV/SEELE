@@ -2253,24 +2253,6 @@
   color: var(--seele-osso);
 }
 
-:root[data-casca="celular"] .cel-voz-foco {
-  margin: 0;
-  padding: 8px calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-bottom: 1px solid var(--seele-linha);
-  background: var(--seele-negro-absoluto);
-}
-
-:root[data-casca="celular"] .cel-voz-foco .voz-foco-frase { flex: 1; }
-
-:root[data-casca="celular"] .cel-voz-foco .voz-foco-trazer {
-  width: auto;
-  margin: 0;
-  min-height: var(--cel-alvo);
-}
-
 
 /* O celular deitado (altura < 500px): a faixa e os avisos numa linha curta cada um, e a pilha de avisos ocupa no máximo um quarto da altura.
    O alvo cai de 44 para 32px aqui (acima dos 24px mínimos do WCAG 2.5.8), porque 44px por linha não deixa altura para a sala. */

@@ -141,8 +141,9 @@ function origemDaChamada(snapshot) {
       porque: aviso && typeof fraseDaQualidade === "function" ? fraseDaQualidade(aviso, sala) : "",
     };
   }
-  if (typeof variasSessoes !== "function" || !variasSessoes()) return null;
-  const comAVoz = sessoesNaTela.find((s) => s.foco_de_voz && s.na_sala_de_voz && !s.na_vista);
+  // A chamada noutro servidor (`camada-sessoes.js`): o painel é o único lugar
+  // que diz onde a voz está — a linha «Sua voz está em…» saiu na 2.0.
+  const comAVoz = typeof chamadaEmOutraSessao === "function" ? chamadaEmOutraSessao() : null;
   if (!comAVoz) return null;
   return {
     tipo: "outra",

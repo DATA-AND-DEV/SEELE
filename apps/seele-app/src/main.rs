@@ -1774,7 +1774,7 @@ async fn connect<R: tauri::Runtime>(
     let cancelamento = em_voo.cancelamento();
     // **No foco de voz da máquina** (E3): a voz desta sessão só abre quando
     // ela tiver o microfone. Sozinha, ela o tem; com outras, só por um ato da
-    // pessoa (`focar_voz`, ou entrar numa sala de voz nela).
+    // pessoa (entrar numa sala de voz nela).
     let foco = session.sessoes.foco();
     let resultado = tauri::async_runtime::spawn_blocking(move || {
         Connection::connect_com_foco(
@@ -4307,21 +4307,15 @@ fn foco_de_voz(session: State<'_, Session>) -> Option<u64> {
 /// quem não ouve nem fala. Com o carimbo de outra geração, recusado e nada
 /// muda.
 ///
+/// **Não é mais um comando da janela** (Interface 2.0): o TRAZER A VOZ PARA CÁ
+/// saiu, e a voz muda de servidor só pelo ENTRAR NA SALA, como no Discord —
+/// [`enter_voice_room`] chama esta troca antes de entrar.
+///
 /// # Errors
 ///
 /// - [`ConnectionError::NotConnected`]: a sessão não existe;
 /// - [`ConnectionError::SessaoNaoConfere`]: o carimbo é de antes de uma
 ///   reconexão dela.
-#[tauri::command]
-async fn focar_voz<R: tauri::Runtime>(
-    app: AppHandle<R>,
-    session: State<'_, Session>,
-    carimbo: Option<sessoes::CarimboDaJanela>,
-) -> Result<FocoNaTela, ConnectionError> {
-    focar_voz_em(&app, &session, carimbo).await
-}
-
-/// [`focar_voz`] sem o `State`.
 async fn focar_voz_em<R: tauri::Runtime>(
     app: &AppHandle<R>,
     session: &Session,
@@ -5237,9 +5231,10 @@ fn membros_fora_do_ar(
 ///
 /// Entrar numa sala é o ato explícito que pede o microfone (ADR 0031: «um ato,
 /// não dois»): se a voz estava noutra sessão, ela para lá — e a outra sai da
-/// sala dela — **antes** de esta abrir. É o único caminho, além do
-/// [`focar_voz`], por onde o foco muda; um operador que move esta pessoa para
-/// uma sala, do outro lado, não toma o microfone.
+/// sala dela — **antes** de esta abrir, pela troca do [`focar_voz_em`]. É o
+/// único caminho da janela por onde o foco muda (Interface 2.0: a chamada
+/// troca de servidor com um clique, sem tela no meio); um operador que move
+/// esta pessoa para uma sala, do outro lado, não toma o microfone.
 #[tauri::command]
 async fn enter_voice_room<R: tauri::Runtime>(
     app: AppHandle<R>,
@@ -15182,7 +15177,6 @@ fn main() {
             ver_sessao,
             instancia_da_janela,
             foco_de_voz,
-            focar_voz,
             parar_de_hospedar,
             meu_servidor,
             snapshot,

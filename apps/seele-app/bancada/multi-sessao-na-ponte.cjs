@@ -12,9 +12,12 @@
 //    seguinte vai a B. Nenhum vai à sessão errada.
 // 3. **O evento de C** (ao fundo) não chega à tela: conta como não lida na
 //    placa dele.
-// 4. **O foco de voz em ordem**: TRAZER A VOZ PARA CÁ em B tira A da sala
-//    (`leave_voice_room` em A) ANTES de B ganhar o foco; só uma sessão tem a
-//    voz.
+// 4. **A chamada troca de servidor com um clique** (Interface 2.0, como o
+//    Discord): ENTRAR NA SALA em B, com a voz numa sala de A, tira A da sala
+//    (`leave_voice_room` em A) ANTES de B entrar, sem bloco «Sua voz está
+//    em…» nem confirmação; só uma sessão tem a voz, e o mudo da página vale
+//    nas três. A sala cheia não larga a chamada de antes; a recusa que chega
+//    depois (senha, permissão) diz de onde a pessoa saiu.
 // 5. **Sair de B** não mexe em A nem em C.
 //
 // O transporte de verdade (WebRTC, três servidores) é a bancada do
@@ -60,7 +63,12 @@ const { chromium } = require("./playwright.cjs");
           atender: (comando, args) => {
             anotado.push({ sessao: nome, comando, args });
             if (comando === "leave_voice_room") sala.voice_rooms[0].occupied_by_us = false;
-            if (comando === "enter_voice_room") sala.voice_rooms[0].occupied_by_us = true;
+            if (comando === "enter_voice_room") {
+              // A recusa que o servidor manda depois (senha, permissão): a
+              // sala não é ocupada, e o aviso chega no retrato.
+              if (s.recusar) sala.notice = { severity: "Warning", reason: "VoiceRoomEntryRefused", operator_text: null };
+              else sala.voice_rooms[0].occupied_by_us = true;
+            }
             if (comando === "messages") return { resposta: [] };
             return { resposta: null };
           },
@@ -114,14 +122,82 @@ const { chromium } = require("./playwright.cjs");
     await page.evaluate(() => recarregarSessoes());
     assert.equal(await page.evaluate(() => sessoesNaTela.find((s) => s.carimbo.sessao === 3).nao_lidas), 1, "a placa de C não conta a não lida");
 
-    // 4. O foco em ordem: A sai da sala ANTES de B ganhar a voz.
+    // 4. A troca de chamada: ENTRAR NA SALA em B, com a voz em A.
+    assert.equal(await page.evaluate(() => document.getElementById("voz-foco")), null,
+      "o bloco «Sua voz está em…» voltou à página");
+    // O mudo é da página: apertado com a vista em B, chega às três.
+    await page.evaluate(async () => { anotado.length = 0; await invoke("set_muted", { on: true }); });
+    const mudos = await page.evaluate(() => anotado.filter((a) => a.comando === "set_muted").map((a) => `${a.sessao}:${a.args.on}`).sort());
+    assert.deepEqual(mudos, ["A:true", "B:true", "C:true"], `o mudo não chegou a todas as sessões: ${mudos}`);
+    // O painel diz onde a voz está antes da troca: a sala e o servidor de lá.
+    const painelAntes = await page.evaluate(() => {
+      desenharOPainelDaChamada();
+      return { escondido: $("painel-chamada").hidden, sala: $("painel-chamada-sala-nome").textContent, servidor: $("painel-chamada-servidor").textContent };
+    });
+    assert.deepEqual(painelAntes, { escondido: false, sala: "Sala de A", servidor: "A" },
+      `o painel não diz onde a chamada está: ${JSON.stringify(painelAntes)}`);
     await page.evaluate(() => { anotado.length = 0; });
-    await page.click("#voz-foco-trazer");
-    await page.waitForFunction(() => focoDaPonte === 2);
+    await page.click('#lista-voice_rooms button[data-voice_room="1"]');
+    await page.waitForFunction(() => focoDaPonte === 2 && anotado.some((a) => a.comando === "enter_voice_room"));
     const ordem = await page.evaluate(() => anotado.map((a) => `${a.sessao}:${a.comando}`));
     assert.ok(ordem.includes("A:leave_voice_room"), `A não saiu da sala ao perder a voz: ${ordem}`);
+    assert.ok(ordem.indexOf("A:leave_voice_room") < ordem.indexOf("B:enter_voice_room"),
+      `B entrou antes de A sair: ${ordem}`);
+    assert.equal(await page.evaluate(() => $("moderar").hidden), true, "a troca abriu uma caixa no meio");
     const comVoz = await page.evaluate(() => sessoesNaPonte().filter((s) => s.foco_de_voz).map((s) => s.nome));
     assert.deepEqual(comVoz, ["B"], `mais de uma sessão com a voz, ou nenhuma: ${comVoz}`);
+    assert.equal(await page.evaluate(() => vozDaSessao.mudo), true, "a troca de chamada desfez o mudo");
+
+    // 4a. A sala cheia em C: a chamada em B fica onde está, e a frase diz por quê.
+    await page.evaluate(async () => {
+      sessoesDaPonte.get(3).retrato().sala.voice_rooms[0].limit = 0;
+      await verSessao(3);
+      anotado.length = 0;
+    });
+    await page.click('#lista-voice_rooms button[data-voice_room="1"]');
+    await page.waitForFunction(() => !$("moderar").hidden);
+    const cheia = await page.evaluate(() => ({
+      frase: $("moderar-consequencia").textContent,
+      pedidos: anotado.map((a) => `${a.sessao}:${a.comando}`).filter((c) => /voice_room/.test(c)),
+      foco: focoDaPonte,
+    }));
+    assert.deepEqual(cheia.pedidos, [], `a sala cheia largou a chamada de antes: ${JSON.stringify(cheia)}`);
+    assert.equal(cheia.foco, 2, `a sala cheia tirou a voz de B: ${JSON.stringify(cheia)}`);
+    assert.match(cheia.frase, /cheia\. Você continua na chamada em Sala de B, B\./, `a frase da sala cheia: ${cheia.frase}`);
+    await page.evaluate(() => {
+      fecharModeracao();
+      sessoesDaPonte.get(3).retrato().sala.voice_rooms[0].limit = 8;
+    });
+
+    // 4b'. A recusa que chega depois (senha, permissão), em A: a voz já saiu de
+    //      B, o painel some (fora de chamada), e o aviso diz de onde ela saiu.
+    await page.evaluate(async () => {
+      sessoesDaPonte.get(1).recusar = true;
+      await verSessao(1);
+      anotado.length = 0;
+    });
+    await page.click('#lista-voice_rooms button[data-voice_room="1"]');
+    await page.waitForFunction(() => anotado.some((a) => a.sessao === "A" && a.comando === "enter_voice_room"));
+    const recusa = await page.evaluate(async () => {
+      await recarregarSessoes();
+      desenhar(await invoke("snapshot"));
+      return {
+        banner: $("banner").hidden ? null : $("banner-texto").textContent,
+        painel: $("painel-chamada").hidden,
+        ordem: anotado.map((a) => `${a.sessao}:${a.comando}`).filter((c) => /voice_room/.test(c)),
+      };
+    });
+    assert.deepEqual(recusa.ordem, ["B:leave_voice_room", "A:enter_voice_room"], `a ordem da troca recusada: ${JSON.stringify(recusa)}`);
+    assert.match(recusa.banner ?? "", /Não foi possível entrar na sala de voz\..* Você saiu da chamada em Sala de B, B\./,
+      `a recusa não diz de onde a pessoa saiu: ${JSON.stringify(recusa)}`);
+    assert.equal(recusa.painel, true, `o painel diz que há chamada depois da recusa: ${JSON.stringify(recusa)}`);
+    await page.evaluate(async () => {
+      const a = sessoesDaPonte.get(1);
+      a.recusar = false;
+      a.retrato().sala.notice = null;
+      await invoke("set_muted", { on: false });
+      await verSessao(2);
+    });
 
     // 4b. A época da troca na ponte: um pedido de troca mais velho que o
     //     último aplicado (chegando depois dele) não muda a vista.
@@ -170,5 +246,5 @@ const { chromium } = require("./playwright.cjs");
     await browser.close();
     server.close();
   }
-  console.log("multi-sessão na ponte web: três sessões listadas; o envio vai à sessão do clique, sem o carimbo chegar ao .wasm; o evento de fundo não chega à tela e conta como não lida; o foco tira a antiga da sala antes de a nova ganhar a voz; sair de uma não mexe nas outras.");
+  console.log("multi-sessão na ponte web: três sessões listadas; o envio vai à sessão do clique, sem o carimbo chegar ao .wasm; o evento de fundo não chega à tela e conta como não lida; entrar numa sala de outro servidor tira a antiga da sala antes de a nova entrar, sem tela no meio, com o mudo da página; a sala cheia não larga a chamada; a recusa de depois diz de onde saiu; sair de uma não mexe nas outras.");
 })().catch((e) => { console.error(e); process.exit(1); });

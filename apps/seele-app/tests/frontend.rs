@@ -24988,7 +24988,6 @@ fn a_vista_pessoal_mostra_a_chamada_e_mantem_a_navegacao_entre_sessoes() {
         "palco",
         "operador-sair",
         "operador-vista",
-        "voz-foco",
         "trilha-sessoes",
         "trilha-adicionar",
     ] {
