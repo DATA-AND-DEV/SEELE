@@ -499,7 +499,7 @@ async function quemPintaCadaLugar(navegador, servidor) {
   let avatar = await linha("pessoa.avatar");
   assert.match(
     avatar,
-    /Visual de mod\/b e mod\/a, cada um para quem escolheu/,
+    /Visual de mod\/b e mod\/a, cada um para as pessoas que indicou/,
     `no automático, cada MOD de avatar desenha quem declarou, e a linha não disse: ${avatar}`,
   );
   assert.doesNotMatch(
@@ -516,7 +516,7 @@ async function quemPintaCadaLugar(navegador, servidor) {
   avatar = await linha("pessoa.avatar");
   assert.match(
     avatar,
-    /Visual de mod\/b, para quem escolheu; os outros veem o visual padrão/,
+    /Visual de mod\/b, para as pessoas que o mod indicou; os outros veem o visual padrão/,
     `com mod/b escolhido, o Alex (que só mod/a declarou) é desenhado pelo SEELE, e a linha não disse: ${avatar}`,
   );
   assert.match(avatar, /pediram e não receberam: mod\/a/, `com mod/b escolhido, mod/a não foi dito como quem perdeu: ${avatar}`);
@@ -898,7 +898,7 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "Visual de mod/e, para quem escolheu; os outros veem o visual padrão",
+    "Visual de mod/e, para as pessoas que o mod indicou; os outros veem o visual padrão",
     `mod/e, escolhido, desenha a Lia e o SEELE desenha os outros, e a gestão disse outra coisa: ${linha.estado}`,
   );
   assert.ok(
@@ -920,7 +920,7 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   )[0]);
   assert.equal(
     naAba,
-    "Visual de mod/e, para quem escolheu; os outros veem o visual padrão",
+    "Visual de mod/e, para as pessoas que o mod indicou; os outros veem o visual padrão",
     `com mod/e escolhido, a aba DIAGNÓSTICO não disse que ele desenha a Lia — a gestão e a aba se desmentem: ${naAba}`,
   );
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", ""));

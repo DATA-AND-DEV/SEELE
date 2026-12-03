@@ -1226,12 +1226,12 @@ function oQueAGestaoDiz(linha, escolha) {
   // quem escreve o segundo que ele não desenha nada, com a aba logo abaixo
   // dizendo que ele desenha.
   const comoApresenta = linha.oSeeleDesenhaOutros
-    ? ", para quem escolheu; os outros veem o visual padrão"
+    ? ", para as pessoas que o mod indicou; os outros veem o visual padrão"
     : linha.automatica ? " (automático)" : "";
   const tambem = linha.tambemDesenham ?? [];
   const osOutros = tambem.length > 1
-    ? `${tambem.join(" e ")}, cada um para quem escolheu`
-    : `${tambem.join("")} para quem escolheu`;
+    ? `${tambem.join(" e ")}, cada um para as pessoas que indicou`
+    : `${tambem.join("")} para as pessoas que indicou`;
   const estado = linha.ausente
     ? `Você escolheu ${linha.ausente}, mas ele não está ativo: usando o visual padrão`
     : linha.escolhidoNaoSubstitui
@@ -1488,10 +1488,10 @@ function frasesDeQuemPinta(linha) {
     } else if (linha.nativa) {
       frases.push("Visual padrão, por escolha deste aparelho");
     } else if (linha.substitui.length > 1) {
-      frases.push(`Visual de ${linha.substitui.join(" e ")}, cada um para quem escolheu${osOutros}`);
+      frases.push(`Visual de ${linha.substitui.join(" e ")}, cada um para as pessoas que indicou${osOutros}`);
     } else if (linha.substitui.length === 1) {
       frases.push(osOutros
-        ? `Visual de ${linha.substitui[0]}, para quem escolheu${osOutros}`
+        ? `Visual de ${linha.substitui[0]}, para as pessoas que o mod indicou${osOutros}`
         : `Visual de ${linha.substitui[0]}`);
     } else {
       frases.push("Visual padrão do SEELE: nenhum mod muda esta parte");

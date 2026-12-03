@@ -1294,7 +1294,7 @@ function anotando(...anotadas) {
   aba.preferencias.set("pessoa.avatar", "mod/b");
   confere(
     "M1 · a aba · as frases",
-    frases("pessoa.avatar").startsWith("Visual de mod/b, para quem escolheu; os outros veem o visual padrão |"),
+    frases("pessoa.avatar").startsWith("Visual de mod/b, para as pessoas que o mod indicou; os outros veem o visual padrão |"),
     `com mod/b escolhido, a pessoa que só mod/a declarou é desenhada pelo SEELE, e a linha não disse: ${frases("pessoa.avatar")}`,
   );
   aba.preferencias.clear();
@@ -1561,7 +1561,7 @@ function anotando(...anotadas) {
   const doB = naGestao("mod/b");
   confere(
     caso,
-    doB.estado === "Visual de mod/b, para quem escolheu; os outros veem o visual padrão",
+    doB.estado === "Visual de mod/b, para as pessoas que o mod indicou; os outros veem o visual padrão",
     `com mod/b escolhido, a gestão não disse a escolha desta máquina: «${doB.estado}»`,
   );
   confere(
@@ -1676,7 +1676,7 @@ function anotando(...anotadas) {
   );
   confere(
     caso,
-    estado === "Automático: mod/a para todos, mod/b para quem escolheu",
+    estado === "Automático: mod/a para todos, mod/b para as pessoas que indicou",
     "no automático, mod/a desenha o cartão de todos e mod/b o da pessoa 2, e a gestão nomeou um MOD só — quem "
       + `escreve mod/b lê que ele não desenha nada: «${estado}»`,
   );
@@ -1724,7 +1724,7 @@ function anotando(...anotadas) {
   const disseDeC = dosDois.oQueAGestaoDiz(deC, "");
   confere(
     caso,
-    disseDeC.estado === "Automático: mod/a para todos, mod/c para quem escolheu" && disseDeC.nota === "",
+    disseDeC.estado === "Automático: mod/a para todos, mod/c para as pessoas que indicou" && disseDeC.nota === "",
     "mod/c perdeu o cartão de todos e desenha o da pessoa 2, e a gestão o disse como quem desenha e como quem não "
       + `recebeu: «${disseDeC.estado}», nota «${disseDeC.nota}»`,
   );
