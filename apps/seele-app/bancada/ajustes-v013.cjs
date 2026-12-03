@@ -686,7 +686,7 @@ async function oApelidoTomadoNaoPerdeATentativa(browser, porta) {
   // ---- 1. O link colado, com o apelido desta máquina já tomado.
   const primeira = await tentarPeloCampo(page, LINK_W);
   assert.equal(primeira.joinSecret, CONVITE_W, 'a primeira tentativa não levou o convite do link, e esta cena não mede nada');
-  assert.ok((await page.evaluate(() => $('boot-erro').textContent)).includes('«Bia» JÁ É DE OUTRA PESSOA'),
+  assert.ok((await page.evaluate(() => $('boot-erro').textContent)).includes('O apelido «Bia» já é de outra pessoa neste servidor.'),
     `a primeira tentativa não foi recusada pelo apelido — a entrada diz «${await page.evaluate(() => $('boot-erro').textContent)}»`);
 
   // ---- 2. A troca de apelido, pelo perfil da entrada.
@@ -1920,7 +1920,7 @@ async function aLinhaDeEtapaEDaMaisNova(browser, porta) {
     // tecla — e era escrita só ao abrir: trocada a tecla para F, o botão dizia
     // F e a faixa ao lado continuava em ESPAÇO; trocado o modo, a faixa dizia o
     // de antes.
-    await esperarQueDiga(page, 'server-contexto', 'microfone abre enquanto segura ESPAÇO',
+    await esperarQueDiga(page, 'server-contexto', 'microfone abre enquanto segura Espaço',
       'a faixa de contexto não diz a tecla de falar padrão no modo tecla');
     await page.evaluate(() => { window.testTable.tecla_de_falar = 'KeyF'; pararDeOuvirTecla(); });
     await esperarQueDiga(page, 'server-contexto', 'microfone abre enquanto segura F',
@@ -1930,7 +1930,7 @@ async function aLinhaDeEtapaEDaMaisNova(browser, porta) {
     await esperarQueDiga(page, 'server-contexto', 'microfone abre por voz',
       'trocado o modo do microfone para VOZ, a faixa de contexto continuou dizendo o modo de antes');
     await page.evaluate(() => { window.testTable.snapshot.voice_mode = 'PushToTalk'; window.testTable.tecla_de_falar = null; pararDeOuvirTecla(); });
-    await esperarQueDiga(page, 'server-contexto', 'microfone abre enquanto segura ESPAÇO',
+    await esperarQueDiga(page, 'server-contexto', 'microfone abre enquanto segura Espaço',
       'de volta ao modo tecla com ESPAÇO, a faixa de contexto não voltou a dizê-lo');
     // **E certa no primeiro quadro** (rodada 3 do lote J). A configuração
     // aparece no `hidden = false` de `abrirServer`; se a faixa só é escrita

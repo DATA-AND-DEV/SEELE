@@ -112,7 +112,7 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     assert.match(tela.aviso, /a conexão pode não abrir/, `o aviso não diz quando o caminho pode não abrir: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /NAT/, `o aviso voltou a falar em NAT, jargão que a 0.19 tirou da tela: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /não usa o encontro/, `o aviso repete a frase da 0.16, falsa na 0.17: ${tela.aviso}`);
-    assert.match(tela.aviso, /porta 8383 \(UDP\)/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
+    assert.match(tela.aviso, /porta 8383 no roteador \(tipo UDP\)/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
     assert.match(tela.aviso, /IPv6/, `o aviso não oferece o IPv6: ${tela.aviso}`);
     assert.equal(tela.curto, true, 'o aviso de quem só alcança pelo encontro não tem a cor do alcance curto');
 
@@ -124,7 +124,7 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
 
     // 4. Só na rede, e um alcance desconhecido.
     tela = await comAlcance(resposta('SoNaRede'));
-    assert.match(tela.aviso ?? '', /só funciona no mesmo Wi-Fi/, `o aviso de só na rede: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /só funciona na sua rede/, `o aviso de só na rede: ${tela.aviso}`);
     tela = await comAlcance(resposta('UmDegrauNovo'));
     assert.match(tela.aviso ?? '', /pode não funcionar fora/, `um alcance desconhecido não caiu no «não se sabe»: ${tela.aviso}`);
 

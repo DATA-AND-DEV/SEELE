@@ -306,7 +306,7 @@ async function rodar(motor, tipo, contexto) {
     // 3. Os servidores e os amigos da conta, e o amigo da página que subiu.
     await pagina.waitForFunction(() => document.querySelector('[data-servidor-da-conta="TAVERNA-1"]'), null, { timeout: 20000 });
     assert.match(await pagina.textContent('[data-servidor-da-conta="TAVERNA-1"]'), /Taverna.*hospedado no PC da sala/);
-    assert.match(await pagina.textContent('[data-amigo-da-conta="ANA"]'), /Ana.*ponte/);
+    assert.match(await pagina.textContent('[data-amigo-da-conta="ANA"]'), /Ana.*aceita repassar chamadas/);
     await pagina.waitForFunction((caio) => document.querySelector(`[data-amigo-da-conta="${caio}"]`), antes.caio, { timeout: 20000 });
     const agenda = await pagina.evaluate(() => contatosPessoaisWeb(true));
     assert.ok(agenda.some((c) => c.codigo === "ANA" && c.daConta), `${motor}: a agenda não somou os amigos da conta`);

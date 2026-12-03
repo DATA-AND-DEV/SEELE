@@ -1279,7 +1279,7 @@ function anotando(...anotadas) {
   registro.registrar({ id: "mod/a" }, null, { ponto: "canal.item", modo: "adicionar" });
   confere(
     "M1 · a aba · as frases",
-    frases("canal.item") === "acrescentam: mod/a | Nenhuma imagem ou som em uso",
+    frases("canal.item") === "Acrescentam: mod/a | Nenhuma imagem ou som em uso",
     `um lugar com quem acrescenta e sem mídia não disse que nenhuma está em uso: ${frases("canal.item")}`,
   );
 
@@ -1294,7 +1294,7 @@ function anotando(...anotadas) {
   aba.preferencias.set("pessoa.avatar", "mod/b");
   confere(
     "M1 · a aba · as frases",
-    frases("pessoa.avatar").startsWith("desenhado por mod/b, para quem declarou; o SEELE desenha os outros |"),
+    frases("pessoa.avatar").startsWith("Visual de mod/b, para quem escolheu; os outros veem o visual padrão |"),
     `com mod/b escolhido, a pessoa que só mod/a declarou é desenhada pelo SEELE, e a linha não disse: ${frases("pessoa.avatar")}`,
   );
   aba.preferencias.clear();
@@ -1390,8 +1390,8 @@ function anotando(...anotadas) {
   confere(
     caso,
     heranca("pessoa.avatar").startsWith(
-      "a escolha de «O cartão de cada pessoa» é mod/a, que não desenha avatares: o SEELE desenha |",
-    ) && heranca("pessoa.cartao").startsWith("desenhado por mod/a |"),
+      "A escolha de «O cartão de cada pessoa» é mod/a, que não muda as fotos: usando o visual padrão |",
+    ) && heranca("pessoa.cartao").startsWith("Visual de mod/a |"),
     "o avatar herdou a escolha do cartão, mod/a, que está de pé e não desenha avatares, e a aba não disse isso — "
       + `ou disse que mod/a não está de pé: avatar «${heranca("pessoa.avatar")}», cartão «${heranca("pessoa.cartao")}»`,
   );
@@ -1405,7 +1405,7 @@ function anotando(...anotadas) {
   });
   confere(
     caso,
-    revogado("pessoa.cartao").startsWith("você escolheu mod/a, que está de pé e não substitui este lugar: o SEELE desenha |"),
+    revogado("pessoa.cartao").startsWith("Você escolheu mod/a, que está ativo mas não muda esta parte: usando o visual padrão |"),
     `mod/a, escolhido, revogou o cartão e continua de pé, e a aba disse outra coisa: ${revogado("pessoa.cartao")}`,
   );
 
@@ -1418,7 +1418,7 @@ function anotando(...anotadas) {
   confere(
     caso,
     acrescenta("pessoa.cartao").startsWith(
-      "você escolheu mod/b, que está de pé e não substitui este lugar: o SEELE desenha | acrescentam: mod/b |",
+      "Você escolheu mod/b, que está ativo mas não muda esta parte: usando o visual padrão | Acrescentam: mod/b |",
     ),
     `mod/b, escolhido, só acrescenta ao cartão e está de pé, e a aba disse outra coisa: ${acrescenta("pessoa.cartao")}`,
   );
@@ -1430,7 +1430,7 @@ function anotando(...anotadas) {
   });
   confere(
     caso,
-    desligado("pessoa.cartao").startsWith("você escolheu mod/z, e ele não está de pé agora: o SEELE desenha |"),
+    desligado("pessoa.cartao").startsWith("Você escolheu mod/z, mas ele não está ativo: usando o visual padrão |"),
     `mod/z, escolhido, não está carregado, e a aba não disse que ele não está de pé: ${desligado("pessoa.cartao")}`,
   );
 }
@@ -1442,7 +1442,7 @@ function anotando(...anotadas) {
 // vazio ele não tem candidata, e a disputa diz `ausente` — mas ele desenha a
 // pessoa 2. A gestão dizia «você escolheu mod/b, que está de pé e não substitui
 // este lugar — o SEELE desenha», com a aba logo abaixo dizendo «desenhado por
-// mod/b, para quem declarou», e `nativa` escondia «USAR APRESENTAÇÃO DO SEELE»
+// mod/b, para quem declarou», e `nativa` escondia «Usar visual padrão»
 // e a nota de quem perdeu enquanto mod/b desenhava a pessoa 2.
 {
   const caso = "M1 · a gestão · o caso parcial";
@@ -1459,7 +1459,7 @@ function anotando(...anotadas) {
     caso,
     parcial.escolhidoNaoSubstitui === "" && parcial.nativa === false && parcial.ausente === "",
     "mod/b, escolhido, desenha a pessoa 2, e a gestão o disse como quem não substitui o lugar, ou deu o lugar ao "
-      + `SEELE — e escondeu «USAR APRESENTAÇÃO DO SEELE» e a nota de quem perdeu: ${JSON.stringify(parcial)}`,
+      + `SEELE — e escondeu «Usar visual padrão» e a nota de quem perdeu: ${JSON.stringify(parcial)}`,
   );
   confere(
     caso,
@@ -1511,8 +1511,8 @@ function anotando(...anotadas) {
 // substituições por pessoa, como sempre no avatar: ninguém substitui o cartão
 // de todos, e a disputa do alvo vazio sai antes de olhar a escolha. A linha da
 // gestão era só a dessa disputa: dizia «4 contribuição(ões)» com qualquer
-// escolha, e oferecia de novo o que já vale — «USAR mod/b» com mod/b escolhido,
-// «USAR APRESENTAÇÃO DO SEELE» com o SEELE escolhido. A escolha dita e os
+// escolha, e oferecia de novo o que já vale — «Usar mod/b» com mod/b escolhido,
+// «Usar visual padrão» com o SEELE escolhido. A escolha dita e os
 // botões que somem vêm da escolha gravada do ponto; a disputa e quem pinta não
 // mudam.
 {
@@ -1551,8 +1551,8 @@ function anotando(...anotadas) {
   const automatico = naGestao("");
   confere(
     caso,
-    automatico.estado === "4 contribuição(ões) de mod/b, mod/c, mod/e, mod/d"
-      && automatico.botoes.join() === "USAR mod/b,USAR mod/e,USAR APRESENTAÇÃO DO SEELE",
+    automatico.estado === "4 acréscimo(s) de mod/b, mod/c, mod/e, mod/d"
+      && automatico.botoes.join() === "Usar mod/b,Usar mod/e,Usar visual padrão",
     `sem escolha nesta máquina, a linha da gestão mudou: «${automatico.estado}», ${automatico.botoes.join(", ")}`,
   );
 
@@ -1561,16 +1561,16 @@ function anotando(...anotadas) {
   const doB = naGestao("mod/b");
   confere(
     caso,
-    doB.estado === "apresentado por mod/b, para quem declarou; o SEELE desenha os outros",
+    doB.estado === "Visual de mod/b, para quem escolheu; os outros veem o visual padrão",
     `com mod/b escolhido, a gestão não disse a escolha desta máquina: «${doB.estado}»`,
   );
   confere(
     caso,
-    !doB.botoes.includes("USAR mod/b")
-      && doB.botoes.includes("USAR mod/e")
+    !doB.botoes.includes("Usar mod/b")
+      && doB.botoes.includes("Usar mod/e")
       && doB.botoes.includes("Usar visual padrão")
       && doB.botoes.includes("Escolher automaticamente"),
-    "com mod/b escolhido, a gestão ofereceu de novo «USAR mod/b», que já vale, ou deixou de oferecer as outras "
+    "com mod/b escolhido, a gestão ofereceu de novo «Usar mod/b», que já vale, ou deixou de oferecer as outras "
       + `escolhas: ${doB.botoes.join(", ")}`,
   );
   confere(
@@ -1591,8 +1591,8 @@ function anotando(...anotadas) {
     caso,
     !doSeele.botoes.includes("Usar visual padrão")
       && doSeele.botoes.includes("Escolher automaticamente")
-      && doSeele.botoes.includes("USAR mod/b"),
-    "com o SEELE escolhido, a gestão ofereceu de novo «USAR APRESENTAÇÃO DO SEELE», que já vale, ou deixou de "
+      && doSeele.botoes.includes("Usar mod/b"),
+    "com o SEELE escolhido, a gestão ofereceu de novo «Usar visual padrão», que já vale, ou deixou de "
       + `oferecer as outras escolhas: ${doSeele.botoes.join(", ")}`,
   );
 
@@ -1601,15 +1601,15 @@ function anotando(...anotadas) {
   const doD = naGestao("mod/d");
   confere(
     caso,
-    doD.estado === "você escolheu mod/d, que está de pé e não substitui este lugar — o SEELE desenha",
+    doD.estado === "Você escolheu mod/d, que está ativo mas não muda esta parte: usando o visual padrão",
     `com mod/d escolhido, a gestão não disse a escolha desta máquina: «${doD.estado}»`,
   );
   confere(
     caso,
-    !doD.botoes.includes("USAR mod/d")
+    !doD.botoes.includes("Usar mod/d")
       && doD.botoes.includes("Usar visual padrão")
       && doD.botoes.includes("Escolher automaticamente"),
-    "com mod/d escolhido, a gestão ofereceu «USAR mod/d», que só acrescenta, ou deixou de oferecer "
+    "com mod/d escolhido, a gestão ofereceu «Usar mod/d», que só acrescenta, ou deixou de oferecer "
       + `as outras escolhas: ${doD.botoes.join(", ")}`,
   );
 
@@ -1617,7 +1617,7 @@ function anotando(...anotadas) {
   const doZ = naGestao("mod/z");
   confere(
     caso,
-    doZ.estado === "você escolheu mod/z, e ele não está de pé agora — o SEELE desenha",
+    doZ.estado === "Você escolheu mod/z, mas ele não está ativo: usando o visual padrão",
     `com mod/z escolhido, que não está carregado, a gestão não disse a escolha desta máquina: «${doZ.estado}»`,
   );
 
@@ -1627,7 +1627,7 @@ function anotando(...anotadas) {
   const sozinho = montar((registro) => registro.registrar({ id: "mod/b" }, null, cartao("2", "substituir")))("mod/b");
   confere(
     caso,
-    sozinho.estado === "apresentado por mod/b"
+    sozinho.estado === "Visual de mod/b"
       && sozinho.linha.oSeeleDesenhaOutros === sozinho.naAba.oSeeleDesenhaOutros,
     `com mod/b escolhido e sozinho no cartão, a gestão disse outra coisa que a aba: «${sozinho.estado}», `
       + `aba ${JSON.stringify(sozinho.naAba)}`,
@@ -1642,9 +1642,9 @@ function anotando(...anotadas) {
   }))("mod/z");
   confere(
     caso,
-    comTodos.estado === "você escolheu mod/z, e ele não está de pé agora — o SEELE desenha"
+    comTodos.estado === "Você escolheu mod/z, mas ele não está ativo: usando o visual padrão"
       && comTodos.botoes.includes("Usar visual padrão"),
-    "com mod/z escolhido e fora de pé, a gestão escondeu «USAR APRESENTAÇÃO DO SEELE», que mudaria a escolha: "
+    "com mod/z escolhido e fora de pé, a gestão escondeu «Usar visual padrão», que mudaria a escolha: "
       + `«${comTodos.estado}», ${comTodos.botoes.join(", ")}`,
   );
 }
@@ -1676,19 +1676,19 @@ function anotando(...anotadas) {
   );
   confere(
     caso,
-    estado === "automática: mod/a para todos, mod/b para quem declarou",
+    estado === "Automático: mod/a para todos, mod/b para quem escolheu",
     "no automático, mod/a desenha o cartão de todos e mod/b o da pessoa 2, e a gestão nomeou um MOD só — quem "
       + `escreve mod/b lê que ele não desenha nada: «${estado}»`,
   );
   confere(
     caso,
-    nota === "Também pediram este lugar e não o receberam: mod/e. Escolha abaixo qual deve desenhar.",
+    nota === "Outros mods também querem mudar esta parte: mod/e. Escolha abaixo qual vale.",
     "mod/e pediu o cartão da pessoa 3 e perdeu para mod/a, e a gestão não o disse entre quem pediu e não recebeu: "
       + `«${nota}»`,
   );
   confere(
     caso,
-    botoes.map((b) => b.rotulo).join() === "USAR mod/b,USAR mod/e,USAR APRESENTAÇÃO DO SEELE",
+    botoes.map((b) => b.rotulo).join() === "Usar mod/b,Usar mod/e,Usar visual padrão",
     `no automático misto, a gestão mudou o que oferece: ${botoes.map((b) => b.rotulo).join(", ")}`,
   );
   // E a gestão diz o que a aba diz, nos dois sentidos: quem desenha algum alvo
@@ -1724,7 +1724,7 @@ function anotando(...anotadas) {
   const disseDeC = dosDois.oQueAGestaoDiz(deC, "");
   confere(
     caso,
-    disseDeC.estado === "automática: mod/a para todos, mod/c para quem declarou" && disseDeC.nota === "",
+    disseDeC.estado === "Automático: mod/a para todos, mod/c para quem escolheu" && disseDeC.nota === "",
     "mod/c perdeu o cartão de todos e desenha o da pessoa 2, e a gestão o disse como quem desenha e como quem não "
       + `recebeu: «${disseDeC.estado}», nota «${disseDeC.nota}»`,
   );
@@ -1745,7 +1745,7 @@ function anotando(...anotadas) {
     .find((l) => l.ponto === "pessoa.cartao");
   confere(
     caso,
-    sozinho.oQueAGestaoDiz(soA, "").estado === "apresentado por mod/a (escolha automática)"
+    sozinho.oQueAGestaoDiz(soA, "").estado === "Visual de mod/a (automático)"
       && (soA.tambemDesenham ?? []).length === 0,
     `com mod/a sozinho a substituir o cartão, a gestão deixou de dizer que ele apresenta: ${JSON.stringify(soA)}`,
   );

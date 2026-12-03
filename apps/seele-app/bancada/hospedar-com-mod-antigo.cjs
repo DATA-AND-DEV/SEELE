@@ -58,7 +58,7 @@ assert.ok(legada.includes(DENTRO) && !legada.includes(FORA) && FORA > 0 && FORA 
 const comApi = frase([["seele/estilo", 4]]);
 assert.match(comApi, /seele\/estilo/, `a frase não diz qual MOD: ${comApi}`);
 assert.match(comApi, /API 4/, `a frase não diz a API do MOD: ${comApi}`);
-const saidas = [/[Aa]tualize o MOD para a versão da API 6/, /Servidor 0\.15, na tela de versões do SEELE/, /desligue o mod e hospede sem ele/];
+const saidas = [/Atualize o mod para a versão da API 6/, /Servidor 0\.15, na tela de versões do SEELE/, /desative o mod e hospede sem ele/];
 let antes = -1;
 for (const saida of saidas) {
   const onde = comApi.search(saida);
@@ -66,7 +66,7 @@ for (const saida of saidas) {
   antes = onde;
 }
 assert.match(comApi, /os dados dele ficam/, `a saída de desligar não diz que os dados ficam: ${comApi}`);
-assert.match(frase([["seele/estilo", DENTRO]]), new RegExp(`feito para a API ${DENTRO}, que roda no Servidor 0\\.15`),
+assert.match(frase([["seele/estilo", DENTRO]]), new RegExp(`feito para uma versão antiga dos mods \\(API ${DENTRO}\\), que só roda no Servidor 0\\.15`),
   `um MOD da API ${DENTRO} não diz que roda no Servidor 0.15`);
 
 // 1b. **Uma API que nenhum servidor de hoje roda** (lote 58-1, rodada 2): a
@@ -75,11 +75,11 @@ assert.match(frase([["seele/estilo", DENTRO]]), new RegExp(`feito para a API ${D
 //     esse MOD.
 const fora = frase([["x/antigo", FORA]]);
 assert.doesNotMatch(fora, /roda no Servidor 0\.15/, `um MOD da API ${FORA} diz que roda no Servidor 0.15, e não roda: ${fora}`);
-assert.match(fora, new RegExp(`x/antigo: feito para a API ${FORA}, que nenhum servidor de hoje roda`),
+assert.match(fora, new RegExp(`x/antigo: feito para uma versão dos mods \\(API ${FORA}\\) que nenhum servidor de hoje roda`),
   `um MOD da API ${FORA} não diz que nenhum servidor de hoje o roda: ${fora}`);
 assert.doesNotMatch(fora, /hospede pelo Servidor 0\.15/, `a frase oferece o Servidor 0.15 a um MOD da API ${FORA}, que ele não roda: ${fora}`);
-assert.match(fora, /[Aa]tualize o MOD para a versão da API 6/, `a frase da API ${FORA} não oferece a versão da API 6: ${fora}`);
-assert.match(fora, /desligue o mod e hospede sem ele/, `a frase da API ${FORA} não oferece desligar o MOD: ${fora}`);
+assert.match(fora, /Atualize o mod para a versão da API 6/, `a frase da API ${FORA} não oferece a versão da API 6: ${fora}`);
+assert.match(fora, /desative o mod e hospede sem ele/, `a frase da API ${FORA} não oferece desligar o MOD: ${fora}`);
 // E junto de um que o Servidor 0.15 roda, a saída dele volta.
 const misturados = frase([["seele/estilo", DENTRO], ["x/antigo", FORA]]);
 assert.match(misturados, /hospede pelo Servidor 0\.15/, `com um MOD da API ${DENTRO}, a saída do Servidor 0.15 sumiu: ${misturados}`);
@@ -100,7 +100,7 @@ assert.match(zero, /o pacote deste mod não está neste computador/, `o zero nã
 
 // E os dois juntos: cada MOD com a sua linha.
 const juntos = frase([["seele/estilo", 4], ["x/sumido", null]]);
-assert.ok(juntos.includes("seele/estilo: feito para a API 4") && juntos.includes("x/sumido: o pacote"),
+assert.ok(juntos.includes("seele/estilo: feito para uma versão antiga dos mods (API 4)") && juntos.includes("x/sumido: o pacote"),
   `com dois MODs, um deles sumiu da frase: ${juntos}`);
 
 // 3. **As recusas das saídas** (`FalhaAoResolverModAntigo`, em `src/mods.rs`):
@@ -120,7 +120,7 @@ for (const [nome, esperadas] of Object.entries(recusas)) {
   for (const esperada of esperadas) assert.match(dita, esperada, `a frase de «${nome}» não diz ${esperada}: ${dita}`);
 }
 const outroMod = contexto.fraseDeErro({ PacoteNaoServe: "conteudo-de-outro-mod" });
-assert.match(outroMod, /NÃO SERVE: o pacote baixado é de outro MOD/, `a recusa do pacote não diz por quê: ${outroMod}`);
+assert.match(outroMod, /não pode ser usada: o pacote baixado é de outro mod/, `a recusa do pacote não diz por quê: ${outroMod}`);
 assert.match(outroMod, /continua como estava/, `a recusa do pacote não diz que nada mudou: ${outroMod}`);
 const apiVelha = contexto.fraseDeErro({ PacoteNaoServe: "api-too-old" });
 // **Verdadeira para toda API mais velha que a deste app** (rodada 1 do lote
@@ -144,7 +144,7 @@ const apiVelha = contexto.fraseDeErro({ PacoteNaoServe: "api-too-old" });
 // **E aponta o Servidor 0.15 no launcher** (`compatibilidade.porque`; a
 // auditoria do `v6.json`, tabela 1): dizer onde ele roda sem dizer onde
 // abri-lo deixa quem lê sem o caminho.
-assert.match(apiVelha, /use o Servidor 0\.15 do servidor, que roda o mod como está/, `a recusa da API velha não aponta o launcher: ${apiVelha}`);
+assert.match(apiVelha, /use o Servidor 0\.15 pela tela de versões do SEELE/, `a recusa da API velha não aponta o launcher: ${apiVelha}`);
 const banco = contexto.fraseDeErro({ BancoNaoRespondeu: "database is locked" });
 assert.doesNotMatch(banco, /Algo deu errado|BancoNaoRespondeu/, `a falha do banco caiu no recuo: ${banco}`);
 assert.match(banco, /database is locked/, `a falha do banco não diz o que o banco disse: ${banco}`);
@@ -173,18 +173,18 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
   vm.runInContext(camada.slice(i, j + 3), linha);
   const textos = (n) => [n.textContent, ...n.filhos.flatMap(textos)].filter(Boolean);
   const dita = textos(linha.linhaDePacoteNoCache({ id: "seele/estilo", version: "3.1.0", bytes: 10, hash: "abc", recusado: true, api: 4 })).join(" | ");
-  assert.match(dita, /feito para a API 4, que roda no Servidor 0\.15/, `a linha do pacote da API 4 não diz onde ele roda: ${dita}`);
-  assert.match(dita, /use o Servidor 0\.15 do servidor, que roda o mod como está/, `a linha do pacote da API 4 não aponta o launcher: ${dita}`);
+  assert.match(dita, /feito para uma versão antiga do SEELE \(servidor 0\.15\)\..*\(Versão dos mods: 4;/, `a linha do pacote da API 4 não diz onde ele roda: ${dita}`);
+  assert.match(dita, /hospede com a versão 0\.15 do servidor, pela tela de versões do SEELE, que roda o mod como está/, `a linha do pacote da API 4 não aponta o launcher: ${dita}`);
 
   // 4b. **E a de uma API que nenhum servidor de hoje roda** (lote 58-1, rodada
   //     2): um pacote da API 2, como os do layout antigo, lia «que roda no
   //     Servidor 0.15», e era falso; e o launcher não o abre.
   const antiga = textos(linha.linhaDePacoteNoCache({ id: "x/antigo", version: "0.1.0", bytes: 10, hash: "abc", recusado: true, api: FORA })).join(" | ");
   assert.doesNotMatch(antiga, /roda no Servidor 0\.15/, `a linha do pacote da API ${FORA} diz que ele roda no Servidor 0.15, e não roda: ${antiga}`);
-  assert.match(antiga, new RegExp(`feito para a API ${FORA}, que nenhum servidor de hoje roda`),
+  assert.match(antiga, new RegExp(`feito para uma versão que nenhum servidor atual usa\\..*\\(Versão dos mods: ${FORA};`),
     `a linha do pacote da API ${FORA} não diz que nenhum servidor de hoje o roda: ${antiga}`);
   assert.doesNotMatch(antiga, /versão 0.15 do servidor/, `a linha do pacote da API ${FORA} manda abrir o Servidor 0.15, que não o roda: ${antiga}`);
-  assert.ok(antiga.includes(`as ${menor} a ${maior}`), `a linha do pacote da API ${FORA} não diz quais APIs o Servidor 0.15 roda: ${antiga}`);
+  assert.ok(antiga.includes(`servidor 0.15: ${menor} a ${maior}`), `a linha do pacote da API ${FORA} não diz quais APIs o Servidor 0.15 roda: ${antiga}`);
 }
 
 // 5. **As recusas de instalar um MOD e de apagar um pacote do cache**
@@ -217,7 +217,7 @@ assert.match(banco, /continua como estava/, `a falha do banco não diz que nada 
   // E um código que o dicionário ainda não tem continua aparecendo, entre
   // parênteses depois de «motivo desconhecido»: dito para gente, e honesto.
   const novo = contexto.fraseDeErro({ ManifestoRecusado: "um-codigo-novo" });
-  assert.match(novo, /DESTA PASTA: motivo desconhecido \(um-codigo-novo\)\./, `um código sem frase sumiu da recusa: ${novo}`);
+  assert.match(novo, /desta pasta: motivo desconhecido \(um-codigo-novo\)\./, `um código sem frase sumiu da recusa: ${novo}`);
 
   // 5b. **A recusa local de um MOD do catálogo diz a recusa de instalar**
   //     (item 9; `FalhaNoCatalogo::NaoInstalou`, em `src/catalogo.rs`), e não

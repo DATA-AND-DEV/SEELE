@@ -304,9 +304,9 @@ async function noApp(navegador, url) {
   const endereco = `${origemDoProduto}/diagnostico-rede.html?erro=NatNaoAbriu`;
   await pagina.evaluate((e) => { window.falhaAoAbrirOTeste = { NavegadorNaoAbriu: { endereco: e } }; }, endereco);
   await pagina.locator(botao).click();
-  await chegou(pagina, (s) => /NÃO DEU/.test(document.querySelector(s)?.textContent ?? ""), estado);
+  await chegou(pagina, (s) => /Não foi possível/.test(document.querySelector(s)?.textContent ?? ""), estado);
   const naoAbriu = await pagina.locator(estado).textContent();
-  assert.match(naoAbriu, /^Não deu para abrir o navegador\./, `A3: o teste não abriu, e a tela diz «${naoAbriu}»`);
+  assert.match(naoAbriu, /^Não foi possível abrir o navegador\./, `A3: o teste não abriu, e a tela diz «${naoAbriu}»`);
   assert.ok(naoAbriu.includes(endereco.replace("https://", "")), `A3: a tela não diz o endereço: ${naoAbriu}`);
   assert.equal(await pagina.locator(estado).getAttribute("data-tipo"), "erro", "A3: a falha não está marcada como falha");
   assert.ok(await aVista(pagina, estado), "A3: a frase da falha não está à vista");
@@ -356,7 +356,7 @@ async function noApp(navegador, url) {
   // 7. A tela de fim: o enlace perdido oferece, a expulsão não.
   const doFim = "#fim-teste-de-conexao .teste-de-conexao-abrir";
   await pagina.evaluate(() => mostrarFim("LinkLost"));
-  assert.equal(await pagina.evaluate(() => $("fim-motivo").textContent), "A CONEXÃO COM O SERVIDOR CAIU E NÃO VOLTOU.\nConfira a sua internet e entre de novo.");
+  assert.equal(await pagina.evaluate(() => $("fim-motivo").textContent), "A conexão com o servidor caiu e não voltou.\nConfira a sua internet e entre de novo.");
   assert.ok(await aVista(pagina, doFim), "A7: o enlace perdido não oferece Testar a conexão na tela de fim");
   const antes = (await pedidos()).length;
   await pagina.locator(doFim).click();

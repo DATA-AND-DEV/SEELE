@@ -86,7 +86,7 @@ const wasm = process.env.SEELE_CHAMADA_WASM || path.join(raiz,'target/wasm32-unk
       const hostNovo = new URL(origem).hostname;
       for (const host of ['seele.app.br', 'web.seele.app.br', 'outra.seele.app.br.', `${hostNovo}.exemplo.invalid`, 'seele.app.br.exemplo.invalid']) {
         try { servico.abrirConvite(`https://${host}/${url.hash}`); recusas.push({host, aceitou:true}); }
-        catch (e) { recusas.push({host, marcada:e.origemDoConviteInvalida === true, aposentado:e.message.includes('aposentado')}); }
+        catch (e) { recusas.push({host, marcada:e.origemDoConviteInvalida === true, aposentado:e.message.includes('funciona mais')}); } // só ASCII: o servidor desta bancada manda o .js sem charset
       }
       for (const candidata of [origem.replace('https:','http:'), `${origem}:444`, 'javascript:alert(1)']) {
         try { servico.abrirConvite(candidata + '/' + url.hash); recusas.push({host:candidata, aceitou:true}); }
@@ -119,7 +119,7 @@ const wasm = process.env.SEELE_CHAMADA_WASM || path.join(raiz,'target/wasm32-unk
     assert.ok(origens.every(r=>r.marcada && !r.aceitou));
     assert.ok(origens.slice(0,3).every(r=>r.aposentado));
     assert.ok(origens.slice(3,5).every(r=>!r.aposentado));
-    console.log(JSON.stringify({motor,origensDoConvite:'Pass'}));
+    console.log(JSON.stringify({motor,origensDoConvite:'PASS'}));
     assert.equal(await b.evaluate(()=>servico.ler().estado),'livre');
     if(process.argv.includes('--so-origem')){await contexto.close();continue;}
     // Daqui em diante as duas páginas se ligam por WebRTC, e no WebKit de Linux isso não acontece (`diagnostico-rtc.cjs` conta a

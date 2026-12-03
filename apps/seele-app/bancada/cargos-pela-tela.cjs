@@ -463,7 +463,7 @@ async function encerrarOServidor(s) {
     const gestao = doServidor.cargos.find((c) => c.nome === "Gestão");
     const quarentena = doServidor.cargos.find((c) => c.nome === "Quarentena");
     if (!gestao || !gestao.concede.some((p) => p.Produto === "ManageRoles")) throw new Error(`a Gestão não chegou ao servidor como foi feita: ${JSON.stringify(gestao)}`);
-    if (!quarentena || !quarentena.restringe.some((p) => p.Produto === "Ban")) throw new Error(`a Quarentena não restringe BANIR no servidor: ${JSON.stringify(quarentena)}`);
+    if (!quarentena || !quarentena.restringe.some((p) => p.Produto === "Ban")) throw new Error(`a Quarentena não restringe Banir no servidor: ${JSON.stringify(quarentena)}`);
     passou(caso, { lista: await nomesDaLista(dona.aba) });
 
     // ------------------------------------------------------------ 3. ordenar
@@ -528,11 +528,11 @@ async function encerrarOServidor(s) {
     await gi.aba.check(radio("Banir", "neutro"));
     await gi.aba.waitForFunction(() => /vai recusar/.test($("cargos-previa-lista").textContent), null, { timeout: 8000 });
     const previaRecusada = await texto(gi.aba, "#cargos-previa-lista");
-    if (!/isto daria a rui BANIR, que você não tem/.test(previaRecusada)) throw new Error(`a prévia não nomeia o ganho: ${previaRecusada}`);
+    if (!/isto daria a rui Banir, que você não tem/.test(previaRecusada)) throw new Error(`a prévia não nomeia o ganho: ${previaRecusada}`);
     if (!(await gi.aba.$eval("#cargos-salvar", (b) => b.disabled))) throw new Error("SALVAR ficou apertável com a prévia do servidor recusando");
     await gi.aba.click("#cargos-descartar");
     const tirarQuarentena = await darOuTirar(gi.aba, "rui", "Quarentena", false);
-    if (!/isto daria a rui BANIR, que você não tem/.test(tirarQuarentena.previa) || tirarQuarentena.podeConfirmar) {
+    if (!/isto daria a rui Banir, que você não tem/.test(tirarQuarentena.previa) || tirarQuarentena.podeConfirmar) {
       throw new Error(`tirar a Quarentena do Rui não foi antecipado como recusa: ${tirarQuarentena.previa}`);
     }
     await gi.aba.click("#cargos-pendente-cancelar");
