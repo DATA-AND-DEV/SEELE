@@ -35,6 +35,12 @@ A voz e a tela cifradas não entram: o Chromium sem cabeça não captura
 microfone nem tela aqui, e a cifra da mídia é provada nos testes nativos do
 `seele-web-cifra` (o rodapé, a troca de época, a carga calada).
 
+Com `--servidor-antigo` (um `seeled` 2.0.0, fio 16, que não guarda a lista):
+o 4b confere que nenhuma das páginas tem a lista e que o painel diz, em
+palavras simples, que este servidor ainda não a mostra; o 8 não roda. É a
+prova de que a página nova segue entrando, conversando e trocando a chave
+num servidor publicado.
+
 Uso:
     cargo build -p seele-server --bin seeled && cargo xtask pacote-web
     python3 tools/bancada-cega.py
@@ -176,6 +182,8 @@ def main():
     argumentos.add_argument("--pacote", default=str(RAIZ / "target/pacote-web"))
     argumentos.add_argument("--seeled", default=str(RAIZ / "target/debug/seeled"))
     argumentos.add_argument("--mostrar", action="store_true", help="o Chromium com janela")
+    argumentos.add_argument("--servidor-antigo", action="store_true",
+                            help="o seeled é o 2.0.0 (fio 16): sem a lista de quem tem a chave")
     a = argumentos.parse_args()
     pacote = pathlib.Path(a.pacote)
     if not (pacote / "seele_web_cego.wasm").exists():
@@ -261,26 +269,41 @@ def main():
             aberta = esperar(bia, "async ([c]) => { const m = await (" + MENSAGENS + ")([c]); return m.some((x) => x.body === 'segredo de família') ? m : null; }", [canal])
             bancada.confere("a trancada de Bia abriu", bool(aberta), str(trancada))
 
+            if a.servidor_antigo:
+                print("4b. Servidor 2.0.0: sem a lista, e o painel diz isso")
+                sem_lista = "() => { const e = (" + ESTADO + ")(); return e?.cego && e.cego.tem_a_chave && e.cego.lista === null ? e : null; }"
+                bancada.confere("Ana, com a chave, sem a lista", bool(esperar(ana, sem_lista)), str(ana.evaluate(ESTADO))[:300])
+                bancada.confere("Bia, com a chave, sem a lista", bool(esperar(bia, sem_lista)), str(bia.evaluate(ESTADO))[:300])
+                frase = esperar(ana, "() => { const r = document.getElementById('cego-quem-resumo'); return r && !r.hidden && r.textContent === FRASES_DO_CEGO.quemSemLista ? r.textContent : null; }")
+                bancada.confere("o painel diz que este servidor ainda não mostra a lista",
+                                frase == ana.evaluate("() => FRASES_DO_CEGO.quemSemLista"), str(frase))
+                tabelas = [linha[0] for linha in sqlite3.connect(banco).execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+                bancada.confere("o servidor 2.0.0 não tem onde guardar registros (e nenhum chegou a ele quebrado)",
+                                "cego_registros" not in tabelas, str(tabelas))
             print("4b. Quem tem a chave: a mesma lista nas duas páginas, conferida")
-            com_lista = "() => { const e = (" + ESTADO + ")(); const l = e?.cego?.lista; return l && l.pessoas.length === 2 && l.pessoas.every((p) => p.situacao === 'Conferida') ? l : null; }"
-            lista_ana = esperar(ana, com_lista)
-            lista_bia = esperar(bia, com_lista)
-            bancada.confere("Ana vê duas pessoas com a chave, tudo conferido", bool(lista_ana), str(ana.evaluate(ESTADO))[:400])
-            bancada.confere("Bia vê a mesma lista (o mesmo código)",
-                            bool(lista_ana) and bool(lista_bia) and lista_ana["codigo"] == lista_bia["codigo"],
-                            f"{(lista_ana or {}).get('codigo')} / {(lista_bia or {}).get('codigo')}")
-            if lista_ana:
-                # O nome no registro é o que o `Room` conhece: o apelido com a
-                # marca do servidor (`bia#H5SA`).
-                por_nome = {p["nome"].split("#")[0]: p for p in lista_ana["pessoas"]}
-                bancada.confere("Ana criou a chave, e Bia foi adicionada por Ana",
-                                por_nome.get("ana", {}).get("criou_a_chave") is True
-                                and (por_nome.get("bia", {}).get("nome_de_quem_adicionou") or "").startswith("ana"),
-                                str(por_nome)[:600])
-            registros = list(sqlite3.connect(banco).execute("SELECT epoca, pessoa, nome_para FROM cego_registros"))
-            envelopes = list(sqlite3.connect(banco).execute("SELECT epoca, pessoa FROM cego_envelopes"))
-            bancada.confere("o servidor guardou um registro assinado para cada entrega",
-                            len(registros) == len(envelopes) and len(registros) >= 2, f"{registros} / {envelopes}")
+            if a.servidor_antigo:
+                print("    (pulado: servidor 2.0.0)")
+            lista_ana = None
+            if not a.servidor_antigo:
+                com_lista = "() => { const e = (" + ESTADO + ")(); const l = e?.cego?.lista; return l && l.pessoas.length === 2 && l.pessoas.every((p) => p.situacao === 'Conferida') ? l : null; }"
+                lista_ana = esperar(ana, com_lista)
+                lista_bia = esperar(bia, com_lista)
+                bancada.confere("Ana vê duas pessoas com a chave, tudo conferido", bool(lista_ana), str(ana.evaluate(ESTADO))[:400])
+                bancada.confere("Bia vê a mesma lista (o mesmo código)",
+                                bool(lista_ana) and bool(lista_bia) and lista_ana["codigo"] == lista_bia["codigo"],
+                                f"{(lista_ana or {}).get('codigo')} / {(lista_bia or {}).get('codigo')}")
+                if lista_ana:
+                    # O nome no registro é o que o `Room` conhece: o apelido com a
+                    # marca do servidor (`bia#H5SA`).
+                    por_nome = {p["nome"].split("#")[0]: p for p in lista_ana["pessoas"]}
+                    bancada.confere("Ana criou a chave, e Bia foi adicionada por Ana",
+                                    por_nome.get("ana", {}).get("criou_a_chave") is True
+                                    and (por_nome.get("bia", {}).get("nome_de_quem_adicionou") or "").startswith("ana"),
+                                    str(por_nome)[:600])
+                registros = list(sqlite3.connect(banco).execute("SELECT epoca, pessoa, nome_para FROM cego_registros"))
+                envelopes = list(sqlite3.connect(banco).execute("SELECT epoca, pessoa FROM cego_envelopes"))
+                bancada.confere("o servidor guardou um registro assinado para cada entrega",
+                                len(registros) == len(envelopes) and len(registros) >= 2, f"{registros} / {envelopes}")
 
             print("5. Bia responde, e Ana lê")
             bia.evaluate(ESCREVER, [canal, "recebido, mana"])
@@ -320,31 +343,38 @@ def main():
                 bancada.confere("o link criado leva a chave (cego=)", bool(link) and "cego=" in link,
                                 str(link)[:120] + " / " + str(ana.evaluate("() => document.getElementById('cego-convite-situacao')?.textContent")))
 
-            print("8. O servidor adultera a lista, e a página de Ana acusa")
-            ana.evaluate(SAIR)
-            ana.close()
-            com_banco = sqlite3.connect(banco)
-            mudados = com_banco.execute("UPDATE cego_registros SET nome_para = 'intrusa' WHERE nome_para LIKE 'bia%'").rowcount
-            com_banco.commit()
-            bancada.confere("o banco tinha o registro de Bia para adulterar", mudados >= 1, str(mudados))
-            com_banco.close()
-            ana = abrir(contexto_ana, "ana")
-            bancada.confere("Ana voltou", ana.evaluate(VOLTAR, ["ana"]) == "ok")
-            alarme = esperar(ana, "() => { const l = (" + ESTADO + ")()?.cego?.lista; return l && l.alarmes > 0 ? l : null; }")
-            bancada.confere("o registro mudado não confere na página de Ana", bool(alarme), str(ana.evaluate(ESTADO))[:400])
-            if alarme:
-                mudada = [p for p in alarme["pessoas"] if p["nome"] == "intrusa"]
-                bancada.confere("a entrada mudada vem marcada «não confere»",
-                                len(mudada) == 1 and "NaoConfere" in (mudada[0]["situacao"] or {}), str(mudada)[:300])
-                bancada.confere("o código da lista mudou", alarme["codigo"] != (lista_ana or {}).get("codigo"),
-                                f"{alarme['codigo']} / {(lista_ana or {}).get('codigo')}")
-                selo = esperar(ana, "() => document.getElementById('cego-selo')?.dataset.alarme === 'sim' ? document.getElementById('cego-selo').textContent : null")
-                bancada.confere("o selo do servidor cego acusa", bool(selo), str(selo))
+            if not a.servidor_antigo:
+                print("8. O servidor adultera a lista, e a página de Ana acusa")
+                ana.evaluate(SAIR)
+                ana.close()
+                com_banco = sqlite3.connect(banco)
+                mudados = com_banco.execute("UPDATE cego_registros SET nome_para = 'intrusa' WHERE nome_para LIKE 'bia%'").rowcount
+                com_banco.commit()
+                bancada.confere("o banco tinha o registro de Bia para adulterar", mudados >= 1, str(mudados))
+                com_banco.close()
+                ana = abrir(contexto_ana, "ana")
+                bancada.confere("Ana voltou", ana.evaluate(VOLTAR, ["ana"]) == "ok")
+                alarme = esperar(ana, "() => { const l = (" + ESTADO + ")()?.cego?.lista; return l && l.alarmes > 0 ? l : null; }")
+                bancada.confere("o registro mudado não confere na página de Ana", bool(alarme), str(ana.evaluate(ESTADO))[:400])
+                if alarme:
+                    mudada = [p for p in alarme["pessoas"] if p["nome"] == "intrusa"]
+                    bancada.confere("a entrada mudada vem marcada «não confere»",
+                                    len(mudada) == 1 and "NaoConfere" in (mudada[0]["situacao"] or {}), str(mudada)[:300])
+                    bancada.confere("o código da lista mudou", alarme["codigo"] != (lista_ana or {}).get("codigo"),
+                                    f"{alarme['codigo']} / {(lista_ana or {}).get('codigo')}")
+                    selo = esperar(ana, "() => document.getElementById('cego-selo')?.dataset.alarme === 'sim' ? document.getElementById('cego-selo').textContent : null")
+                    bancada.confere("o selo do servidor cego acusa", bool(selo), str(selo))
             navegador.close()
         return relatar(bancada, pasta)
 
 
 def relatar(bancada, pasta):
+    registro = pasta / "seeled.log"
+    if registro.exists():
+        # O protocolo que cada entrada negociou: é o que diz se a prova foi
+        # mesmo entre versões diferentes.
+        negociados = sorted({m.group(1) for m in re.finditer(r"protocolo\S*?=\S*?(\d+)", re.sub(r"\x1b\[[0-9;]*m", "", registro.read_text()))})
+        print(f"\nprotocolos negociados no seeled: {', '.join(negociados) or 'nenhum'}")
     if bancada.falhas:
         print("\nREPROVOU:\n  " + "\n  ".join(bancada.falhas))
         registro = pasta / "seeled.log"
