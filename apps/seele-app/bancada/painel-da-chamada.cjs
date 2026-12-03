@@ -7,8 +7,8 @@
 // (`telas.cjs`) e a pessoa na «Sala principal» da «Casa do Lago»:
 //
 // 1. **com a grade fora da tela, o painel aparece** acima do nome: «Conexão
-//    boa», a sala, o servidor, e os controles; a fileira da sala no pé do
-//    operador sai (os mesmos botões duas vezes, não);
+//    boa», a sala, o servidor, e os controles; o SAIR do operador continua à
+//    vista (peça do núcleo, §10);
 // 2. **os botões são os do operador**: o rótulo do microfone é o do
 //    `botao-mudo`, e apertá-lo chama `set_muted` pelo caminho de sempre;
 // 3. **o nome da sala leva de volta à chamada**: a grade aparece, o painel sai;
@@ -115,7 +115,8 @@ function lerOPainel() {
   confere("com a grade fora da tela, o painel aparece acima do nome, com a sala e o servidor",
     p.visivel && p.origem === "aqui" && p.qualidade === F.q.boa && p.sala === "Sala principal" &&
       p.servidor === "Casa do Lago" && p.nomeAcima, p);
-  confere("a fileira da sala no pé do operador sai com o painel à vista", !p.fileira, p);
+  // O SAIR do operador é do núcleo (§10): continua à vista com o painel.
+  confere("o SAIR do operador continua à vista com o painel", p.fileira, p);
   await aba.screenshot({ path: path.join(saida, "painel-aqui.png") });
   await aba.locator(".painel-canais").screenshot({ path: path.join(saida, "painel-coluna.png") });
 
@@ -136,7 +137,7 @@ function lerOPainel() {
   await aba.evaluate(() => fecharChamada());
   await aba.waitForTimeout(300);
   p = await aba.evaluate(lerOPainel);
-  confere("fechar a grade traz o painel de volta, ainda sem a fileira repetida", !p.grade && p.visivel && !p.fileira, p);
+  confere("fechar a grade traz o painel de volta", !p.grade && p.visivel && p.fileira, p);
 
   // 4
   await aba.click('#lista-linhas button[data-linha="2"]');

@@ -388,6 +388,7 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
 #painel-chamada :is(button):focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 #painel-chamada-controles svg { width: 18px; height: 18px; }
 
-/* Com o painel da sala à vista, os controles da sala no pé do operador seriam
-   os mesmos botões duas vezes: a fileira sai, e volta com a grade na tela. */
-div.operador:has(> #painel-chamada[data-origem="aqui"]:not([hidden])) > div.operador-fileira { display: none; }
+/* A fileira do operador (SAIR, compartilhar, câmera) continua à vista com o
+   painel: o SAIR é peça do núcleo que a API de mods garante sempre visível e
+   fora do alcance de um mod (§10, bancada `nucleo.cjs`). Esconder a fileira
+   tirava essa garantia; a repetição visual fica para a frente visual decidir. */
