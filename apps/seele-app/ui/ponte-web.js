@@ -354,11 +354,6 @@ const COMANDOS_DA_PONTE = new Set([
   "salvar_do_mod",
   // A máquina de jogo é do aplicativo, como o túnel: aqui o pedido é recusado pelo nome.
   "maquina_aceitar", "maquina_recusar", "maquina_desligar", "maquina_revogar", "maquinas_aceitas", "maquinas_sobras",
-  // O importador (API 9) é do aplicativo, como o túnel: aqui todo verbo é
-  // recusado pelo nome.
-  "importar_aceite", "importar_chave_guardar", "importar_chave_tem", "importar_chave_esquecer",
-  "importar_buscar", "importar_cargo", "importar_canal", "importar_pessoa", "importar_historico",
-  "importar_anexo", "importar_estado_ler", "importar_estado_gravar", "importar_dono",
   // O registro das chamadas é do aplicativo: aqui não há chamada gravada.
   "diagnostico_da_ultima_chamada",
   // O servidor cego (ADR 0076, `cego-web.js`): o convite com a chave, o link
@@ -478,7 +473,7 @@ const CONSTANTES_DO_DESKTOP = Object.freeze({
   },
   "regras_de_previa": { "limit": 4194304, "types": ["image/png", "image/jpeg", "image/gif", "image/webp"] },
   "regras_do_icone_do_server": { "limite_bytes": 8192, "lado": 256 },
-  "apis_de_mod_aceitas": [9, 8, 7, 6],
+  "apis_de_mod_aceitas": [8, 7, 6],
   "dominios_de_gif": ["tenor.com", "giphy.com", "imgur.com"],
   "controles_da_voz": {
     "supressao": 1,
@@ -3958,23 +3953,6 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   maquina_recusar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_desligar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_revogar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  // **O importador não existe no navegador** (API 9, poder `importar`): o
-  // código do robô mora num arquivo do computador, e a leitura do Discord é do
-  // app. Um MOD com o poder exige `plataformas: ["app"]` e nem sobe aqui; se um
-  // verbo for chamado mesmo assim, a recusa tem o nome.
-  importar_aceite: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_chave_guardar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_chave_tem: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_chave_esquecer: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_buscar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_cargo: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_canal: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_pessoa: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_historico: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_anexo: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_estado_ler: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_estado_gravar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
-  importar_dono: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   // **O registro das chamadas é do app** (`registro_de_chamada.rs`): a página
   // não grava chamada nenhuma, e o COPIAR DIAGNÓSTICO nem aparece aqui
   // (`tela-server.js`). Se alguém o chamar mesmo assim, a resposta é a verdade:

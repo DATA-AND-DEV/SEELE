@@ -954,44 +954,19 @@ pub const MIGRATIONS: &[Migration] = &[
             ) STRICT;
         "#,
     },
-    // **A importação** (ADR 0077): cargos, canais, salas, pessoas e mensagens
-    // trazidos de outro lugar guardam o identificador que tinham lá, e é ele
-    // que deixa a importação rodar de novo sem duplicar nada.
-    //
-    // Depois da 24 do servidor cego (ADR 0076), como no fio 16.
+    // **Reservado: importador do Discord, adiado — ADR 0077.** A migração da
+    // importação era a 25 e saiu da 2.0 antes de publicar (decisão do dono de
+    // 03/12/2026; o código está no ramo `feat/importar-do-discord`). Fica
+    // vazia só porque o executor exige números sem buraco
+    // (`versions_start_at_one_and_never_skip`), e a 26 do servidor cego não
+    // muda de número. Um banco que passou por esta 25 vazia não a roda de
+    // novo: quando o importador voltar, a migração dele entra com um número
+    // novo, e não aqui.
     Migration {
         version: 25,
-        description: "a importação: a origem de cada coisa trazida de outro lugar, e a pessoa importada",
+        description: "reservado: importador do Discord, adiado (ADR 0077); não faz nada",
         sql: r#"
-            -- `origem` é `discord:<id>` (ou o prefixo de outro lugar): NULL em
-            -- tudo o que nasceu aqui. Os índices são parciais pela mesma razão
-            -- do `messages_idempotency` da migração 1: o NULL fica de fora.
-            ALTER TABLE roles ADD COLUMN origem TEXT;
-            CREATE UNIQUE INDEX roles_por_origem ON roles (origem)
-                WHERE origem IS NOT NULL;
-
-            ALTER TABLE channels ADD COLUMN origem TEXT;
-            CREATE UNIQUE INDEX channels_por_origem ON channels (origem)
-                WHERE origem IS NOT NULL;
-
-            ALTER TABLE voice_rooms ADD COLUMN origem TEXT;
-            CREATE UNIQUE INDEX voice_rooms_por_origem ON voice_rooms (origem)
-                WHERE origem IS NOT NULL;
-
-            -- **A pessoa importada**: a linha de quem escreveu lá, para o
-            -- histórico ter autor. A `public_key` dela são 32 bytes aleatórios
-            -- cuja privada ninguém tem, e o aperto de mão recusa a chave de uma
-            -- linha com `importada_de` mesmo assim (defesa em profundidade).
-            -- Ela não é membro: fica fora de `Membros`, do roster e dos cargos.
-            ALTER TABLE people ADD COLUMN importada_de TEXT;
-            CREATE UNIQUE INDEX people_por_origem ON people (importada_de)
-                WHERE importada_de IS NOT NULL;
-
-            -- Única **por canal**: o mesmo id de lá não aparece em dois canais,
-            -- mas a chave que vale é a do lote, que é de um canal só.
-            ALTER TABLE messages ADD COLUMN origem TEXT;
-            CREATE UNIQUE INDEX messages_por_origem ON messages (channel_id, origem)
-                WHERE origem IS NOT NULL;
+            -- Reservado: importador do Discord, adiado — ADR 0077. Sem SQL.
         "#,
     },
     // **A expulsão no servidor cego** (ADR 0076): quem foi expulso fica de

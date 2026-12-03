@@ -22,7 +22,6 @@ fn sessao_com(id: &str, capacidades: Vec<&'static str>) -> (Session, u64) {
         geracao,
         hash: "a".repeat(64),
         capacidades,
-        origens: Vec::new(),
         estado: EstadoNativo::Ativa,
         executor: ExecutorQuickJs::novo(Limites::default()).expect("motor"),
         pendentes: std::collections::VecDeque::new(),

@@ -1103,7 +1103,6 @@ fn compartilhado(quer_audio: bool) -> std::sync::Arc<super::Shared> {
             crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
         ),
         impressao_do_servidor: Mutex::new(None),
-        importador: Mutex::new(None),
         signal: AtomicU8::new(0),
         running: AtomicBool::new(true),
         pending_weights: Mutex::new(Vec::new()),

@@ -2237,10 +2237,6 @@ impl Room {
                 changed.messages |= cego.messages;
                 changed.notice |= cego.notice;
             }
-            // A resposta a um verbo de importação (ADR 0077) é do importador
-            // que pediu, e não muda a sala: os cargos e os canais novos chegam
-            // pelos avisos de sempre.
-            ServerMessage::ImportacaoRespondida { .. } => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —

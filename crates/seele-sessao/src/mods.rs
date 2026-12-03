@@ -52,14 +52,6 @@ pub fn refusal_name(why: &Refused) -> &'static str {
         Refused::PortaSemEntrarNoJogo => "porta-sem-entrar-no-jogo",
         Refused::PoderesSemMaquina => "poderes-sem-maquina",
         Refused::MaquinaSemServidor => "maquina-sem-servidor",
-        // O importador (API 9, ADR 0077): a frase é do `ui/frases.js`.
-        Refused::ImportarPedeApiNova { .. } => "importar-pede-api-nova",
-        Refused::ImportarSemOrigens => "importar-sem-origens",
-        Refused::OrigensSemImportar => "origens-sem-importar",
-        Refused::OrigensDemais { .. } => "origens-demais",
-        Refused::OrigemInvalida { .. } => "origem-invalida",
-        Refused::OrigemRepetida { .. } => "origem-repetida",
-        Refused::ImportarSemCliente => "importar-sem-cliente",
         // Os tetos do `reach` no anúncio da linha 2, conferidos na instalação.
         Refused::AlcancesDemais { .. } => "alcances-demais",
         Refused::AlcanceGrandeDemais { .. } => "alcance-grande-demais",
@@ -131,11 +123,6 @@ pub struct ModInstalado {
     /// para saber se há o que pedir à pessoa dona do computador, sem reabrir o
     /// manifesto. Falso num pacote recusado.
     pub maquina: bool,
-    /// **De onde este MOD importa** (API 9, ADR 0077): as `origens` do
-    /// manifesto, que a tela de aceite do `importar` mostra e que o
-    /// `importar_buscar` confere a cada pedido. Vazia sem o poder e num pacote
-    /// recusado.
-    pub origens: Vec<String>,
     /// O nome da recusa, de uma lista fechada, quando houve uma.
     pub refused: Option<String>,
 }
@@ -168,7 +155,6 @@ impl ModInstalado {
             plataformas,
             poderes: manifest.poderes,
             maquina: manifest.maquina.is_some(),
-            origens: manifest.origens,
             refused: None,
         }
     }
@@ -202,7 +188,6 @@ impl ModInstalado {
             plataformas: Vec::new(),
             poderes: Vec::new(),
             maquina: false,
-            origens: Vec::new(),
             refused: Some(refusal_name(why).to_owned()),
         }
     }
@@ -466,22 +451,6 @@ mod tests {
             (Refused::MaquinaSemPoderes, "maquina-sem-poderes"),
             (Refused::PoderesSemMaquina, "poderes-sem-maquina"),
             (Refused::MaquinaSemServidor, "maquina-sem-servidor"),
-            (
-                Refused::ImportarPedeApiNova { api: 8, exige: 9 },
-                "importar-pede-api-nova",
-            ),
-            (Refused::ImportarSemOrigens, "importar-sem-origens"),
-            (Refused::OrigensSemImportar, "origens-sem-importar"),
-            (
-                Refused::OrigensDemais {
-                    quantas: 9,
-                    teto: 8,
-                },
-                "origens-demais",
-            ),
-            (Refused::OrigemInvalida { posicao: 0 }, "origem-invalida"),
-            (Refused::OrigemRepetida { posicao: 1 }, "origem-repetida"),
-            (Refused::ImportarSemCliente, "importar-sem-cliente"),
         ];
         for (recusa, nome) in nomes {
             assert_eq!(refusal_name(&recusa), nome);

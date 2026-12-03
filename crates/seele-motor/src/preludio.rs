@@ -498,50 +498,6 @@ pub const PRELUDIO: &str = r#"
     })
     : null;
 
-  // **O importador** (API 9, poder `importar`; plano do importador, §4): só
-  // para quem declara o poder, e só no app (a capacidade vem do manifesto, como
-  // o `tunel` vem da `porta`). Tudo aqui é pedido à casca, que confere o poder,
-  // e o Rust confere o aceite e o proprietário. **A chave do robô não passa por
-  // aqui**: `chave.pedir` abre a janela do produto, o valor vai dela direto ao
-  // Rust, e o MOD recebe só `{ guardada: true }` ou `null`.
-  const importar = comCapacidade('importar', Object.freeze({
-    dono: () => pedir('importar-dono', {}),
-    // `aceite` e `chave.pedir` levam o bilhete da volta (`gestoDaVolta`), lido
-    // na chamada: a primeira janela abre sem clique, e uma que a pessoa recusou
-    // só reabre de dentro de um clique (a casca confere).
-    aceite: async () => pedir('importar-aceite', { gesto: gestoDaVolta }),
-    chave: Object.freeze({
-      pedir: async (o) => pedir('importar-chave-pedir', {
-        gesto: gestoDaVolta,
-        nome: String(o?.nome ?? ''),
-        titulo: String(o?.titulo ?? ''),
-        explicacao: String(o?.explicacao ?? ''),
-      }),
-      tem: (nome) => pedir('importar-chave-tem', { nome: String(nome ?? '') }),
-      esquecer: (nome) => pedir('importar-chave-esquecer', { nome: String(nome ?? '') }),
-    }),
-    buscar: (o) => pedir('importar-buscar', {
-      url: String(o?.url ?? ''),
-      ...(o?.chave == null ? {} : { chave: String(o.chave) }),
-      ...(o?.esquema == null ? {} : { esquema: String(o.esquema) }),
-    }),
-    cargo: (o) => pedir('importar-cargo', { valor: o ?? null }),
-    canal: (o) => pedir('importar-canal', { valor: o ?? null }),
-    pessoa: (o) => pedir('importar-pessoa', { valor: o ?? null }),
-    historico: (o) => pedir('importar-historico', { valor: o ?? null }),
-    anexo: (o) => pedir('importar-anexo', { valor: o ?? null }),
-    // O estado é por chave (`[a-z0-9-]` de 1 a 64, texto de até 8 KiB): o
-    // cursor de cada canal e as escolhas do dono. Os mapas de ids não moram
-    // aqui — o servidor é idempotente pela origem e devolve o id existente.
-    estado: Object.freeze({
-      ler: (chave) => pedir('importar-estado-ler', { chave: String(chave ?? '') }),
-      gravar: (chave, texto) => pedir('importar-estado-gravar', {
-        chave: String(chave ?? ''),
-        texto: String(texto ?? ''),
-      }),
-    }),
-  }));
-
   if (!daMaquina) globalThis.SeeleUI = Object.freeze({
     // **Sem `regiao` e sem `cartoes`** (decisão do dono de 08/10): a região é
     // um ponto de contribuição, e o cartão de uma pessoa é o `pessoa.cartao`.
@@ -561,7 +517,6 @@ pub const PRELUDIO: &str = r#"
     ...(contribuicoes ? { contribuicoes } : {}),
     ...(tunel ? { tunel } : {}),
     ...(salvar ? { salvar } : {}),
-    ...(importar ? { importar } : {}),
     // A lista, legível pelo próprio MOD: um pacote que queira degradar em vez
     // de falhar precisa poder perguntar, e perguntar a `SeeleUI.superficies`
     // já é a resposta — mas um nome explícito evita o truque.

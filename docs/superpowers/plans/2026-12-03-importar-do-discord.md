@@ -1,5 +1,7 @@
 # O importador do Discord — plano e contratos
 
+> **Adiado (decisão do dono, 03/12/2026):** fora da 2.0. O código está no ramo `feat/importar-do-discord`; o que ficou reservado na 2.0 para ele voltar igual está no [ADR 0077](../../adr/0077-importar-de-outro-lugar.md#adiada).
+
 **Data:** 03/12/2026 · **Pedido do dono:** "um mod que migra tudo de um servidor do Discord para um server do SEELE: histórico de mensagens, cargos etc."
 **Ramo:** `feat/importar-do-discord` (worktree `/Users/dev-alexandre/SEELE/worktrees/discord`), a partir de `entrega/2.0.0` com `feat/servidor-cego` já junto (o fio 16 do cego vem antes do nosso).
 **Regras:** commits locais pequenos, sem push. Trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (Codex: `Co-Authored-By: Codex <noreply@openai.com>`). Teste só o que mexeu. Nunca ler `~/.seele-prova-nuvem.env`. Textos de tela sem jargão (glossário: `/Users/dev-alexandre/SEELE/worktrees/app-interface/prototipos-interface/GLOSSARIO.md`); "Mods" fica "Mods". O token do bot **nunca** vai ao servidor SEELE, a log, a commit nem ao JS do MOD.

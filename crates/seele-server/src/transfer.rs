@@ -64,10 +64,8 @@ pub const TRANSFER_PRIORITY: i32 = -1;
 /// first two is a rule rather than a suggestion — see
 /// [`crate::persistence::attachments`].
 pub struct Vault {
-    // `pub(crate)`: o anexo histórico da importação (`crate::importacao`)
-    // passa pelo mesmo cofre, pelo mesmo teto e pela mesma ordem de travas.
-    pub(crate) store: Store,
-    pub(crate) ledger: Mutex<Ledger>,
+    store: Store,
+    ledger: Mutex<Ledger>,
     throughput: Mutex<Vazao>,
     /// Distinguishes two transfers that would otherwise write to the same
     /// scratch file. Two streams carrying the same idempotency key at the same
@@ -416,7 +414,7 @@ pub async fn receive(
 /// Generic over the reader so that the two guarantees above can be proved
 /// without a network. They are byte arithmetic, and byte arithmetic tested
 /// through a QUIC connection is byte arithmetic tested by something else.
-pub(crate) async fn drain<R: tokio::io::AsyncRead + Unpin>(
+async fn drain<R: tokio::io::AsyncRead + Unpin>(
     stream: &mut R,
     scratch: &std::path::Path,
     declared: u64,

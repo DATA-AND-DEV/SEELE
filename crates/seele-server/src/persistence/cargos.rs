@@ -217,9 +217,7 @@ fn ler_maior_id(conexao: &Connection) -> Result<u32> {
 pub fn ler_estado(conexao: &Connection) -> Result<Estado> {
     let impressao = impressao_do_proprietario(conexao)?;
     let pessoas: BTreeSet<PersonId> = {
-        // Sem as pessoas importadas (ADR 0077): elas são autoras de
-        // histórico, e não membros — nem cargo se atribui a elas.
-        let mut consulta = conexao.prepare("SELECT id FROM people WHERE importada_de IS NULL")?;
+        let mut consulta = conexao.prepare("SELECT id FROM people")?;
         let ids = consulta
             .query_map([], |linha| linha.get::<_, i64>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -277,7 +275,7 @@ pub fn ler_estado(conexao: &Connection) -> Result<Estado> {
 pub fn ler_estado_de(conexao: &Connection, pessoa: PersonId) -> Result<Estado> {
     let impressao = impressao_do_proprietario(conexao)?;
     let existe: bool = conexao.query_row(
-        "SELECT EXISTS(SELECT 1 FROM people WHERE id = ?1 AND importada_de IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM people WHERE id = ?1)",
         [pessoa.get() as i64],
         |linha| linha.get(0),
     )?;

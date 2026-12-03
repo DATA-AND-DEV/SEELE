@@ -38,15 +38,6 @@
 pub mod amostra_da_voz;
 pub mod cargos;
 pub mod foco;
-/// **A importação** (ADR 0077): os tipos que a casca monta para os verbos do
-/// proprietário, do `seele-core`.
-pub mod importacao {
-    pub use seele_core::importacao::{
-        figura_cabe, nome_do_servidor, ChannelId, FalhaDaImportacao, MensagemHistorica, MessageId,
-        PersonId, RecusaDeImportacao, RespostaDaImportacao, RoleId, TipoDeCanalImportado,
-        VerboDeImportacao, VoiceRoomId, DATA_MINIMA, MAX_NOME_IMPORTADO_LEN, MAX_ORIGEM_LEN,
-    };
-}
 pub mod mods;
 pub mod perfis;
 pub mod programa;
@@ -1758,9 +1749,6 @@ struct Shared {
     /// `seele_core::enlace` volta ao mesmo destino, e uma chave diferente
     /// nele é recusada pelo pin (`PinDecision::Changed`).
     impressao_do_servidor: Mutex<Option<String>>,
-    /// O punho da importação do enlace desta conexão (ADR 0077), gravado na
-    /// chegada. Ver [`Connection::importar`].
-    importador: Mutex<Option<seele_core::enlace::Importador>>,
     /// Quantas vezes o histórico mudou desde que esta sessão começou.
     ///
     /// Existe para o [`Snapshot`] poder dizer "mudou" sem carregar a conversa
@@ -2755,7 +2743,6 @@ impl Connection {
             falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
             perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
-            importador: Mutex::new(None),
             signal: AtomicU8::new(0),
             running: AtomicBool::new(false),
             pending_weights: Mutex::new(Vec::new()),
@@ -5385,107 +5372,6 @@ impl Connection {
             .and_then(|slot| slot.clone())
     }
 
-    // ---- a importação (protocolo 16, ADR 0077) ----
-
-    /// **Se quem usa esta conexão é o proprietário declarado** do servidor, pelo
-    /// quadro de cargos. `None` antes do primeiro quadro ou sem saber quem é
-    /// esta conexão (quem chama pede o quadro e pergunta de novo). Só
-    /// informativo: quem confere de verdade, a cada verbo, é o servidor.
-    #[must_use]
-    pub fn sou_o_proprietario(&self) -> Option<bool> {
-        let room = self.shared.room.lock().ok()?;
-        let eu = room.me?;
-        let quadro = room.cargos.quadro()?;
-        Some(quadro.dono_declarado && quadro.proprietario == Some(eu))
-    }
-
-    /// Se o servidor desta conexão é cego (o `CegoEstado` chegou).
-    #[must_use]
-    pub fn servidor_cego(&self) -> bool {
-        self.importador()
-            .is_some_and(|importador| importador.servidor_cego())
-    }
-
-    /// O punho da importação, já com a chave da época atual do chaveiro cego
-    /// da sala (ADR 0076), se a sala a tem: o importador cifra cada corpo com
-    /// ela, e sem ela recusa com `falta-a-chave`. A chave é relida a cada
-    /// verbo, para um giro no meio da importação valer no próximo lote.
-    fn importador(&self) -> Option<seele_core::enlace::Importador> {
-        let importador = self.shared.importador.lock().ok()?.clone()?;
-        let chave = self.shared.room.lock().ok().and_then(|room| {
-            room.chaveiro()
-                .and_then(seele_core::chaveiro_cego::Chaveiro::chave_atual)
-                .cloned()
-        });
-        if let Some(chave) = chave {
-            importador.chave_cega_da_importacao(chave);
-        }
-        Some(importador)
-    }
-
-    /// **Um verbo de importação** (cargo, canal ou pessoa), e a resposta do
-    /// servidor.
-    ///
-    /// # Errors
-    ///
-    /// O nome da falha (`seele_core::importacao::FalhaDaImportacao::nome`):
-    /// a recusa do servidor em kebab-case, `falta-a-chave`, `servidor-antigo`,
-    /// `valor-invalido` ou `sessao-encerrada`.
-    pub async fn importar(
-        &self,
-        verbo: seele_core::importacao::VerboDeImportacao,
-    ) -> Result<seele_core::importacao::RespostaDaImportacao, &'static str> {
-        let importador = self.importador().ok_or("sessao-encerrada")?;
-        importador
-            .importar(verbo)
-            .await
-            .map_err(|falha| falha.nome())
-    }
-
-    /// **Um pedaço de histórico** num canal de texto: cifrado no servidor
-    /// cego, em lotes que cabem. Devolve `(gravadas, ja_estavam)`.
-    ///
-    /// # Errors
-    ///
-    /// Como [`Self::importar`].
-    pub async fn importar_historico(
-        &self,
-        channel: u32,
-        mensagens: Vec<seele_core::importacao::MensagemHistorica>,
-    ) -> Result<(u32, u32), &'static str> {
-        let importador = self.importador().ok_or("sessao-encerrada")?;
-        importador
-            .importar_historico(ChannelId(channel), mensagens)
-            .await
-            .map_err(|falha| falha.nome())
-    }
-
-    /// **Um anexo histórico**: a mensagem e o arquivo, pelo fluxo próprio.
-    ///
-    /// # Errors
-    ///
-    /// Como [`Self::importar`].
-    pub async fn importar_anexo(
-        &self,
-        channel: u32,
-        mensagem: seele_core::importacao::MensagemHistorica,
-        file_name: String,
-        declared_type: String,
-        bytes: Vec<u8>,
-    ) -> Result<seele_core::importacao::RespostaDaImportacao, &'static str> {
-        let importador = self.importador().ok_or("sessao-encerrada")?;
-        importador
-            .importar_anexo(
-                ChannelId(channel),
-                mensagem,
-                file_name,
-                declared_type,
-                bytes,
-            )
-            .await
-            .map_err(|falha| falha.nome())
-    }
-
     /// Ends the session.
     pub fn disconnect(&self) {
         self.shared.running.store(false, Ordering::Relaxed);
@@ -6703,9 +6589,6 @@ async fn drive(
     }
     shared.gravar_relay_do_caminho(client.relay_no_caminho());
     shared.gravar_impressao(client.pin_decision());
-    if let Ok(mut slot) = shared.importador.lock() {
-        *slot = Some(client.importador());
-    }
     // O protocolo que o `Hello` negociou: é com ele que `Connection` decide se
     // um verbo do perfil (protocolo 12) pode sair.
     shared.perfis.guardar_o_protocolo(client.versao_negociada());

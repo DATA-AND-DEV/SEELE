@@ -918,7 +918,7 @@ const APIS_DO_SERVIDOR_0_15_DITAS = `${APIS_DO_SERVIDOR_0_15[0]} a ${APIS_DO_SER
  * Mora aqui, antes das frases, porque elas a dizem e são montadas no
  * carregamento; a `API_DESTE_APLICATIVO` (a mais nova) fica na `camada-mods.js`.
  */
-const APIS_QUE_ESTE_APLICATIVO_ACEITA = Object.freeze([9, 8, 7, 6]);
+const APIS_QUE_ESTE_APLICATIVO_ACEITA = Object.freeze([8, 7, 6]);
 
 /** Uma lista dita em português: «6, 7 e 8» / «6, 7 ou 8»; uma só, ela mesma. */
 function dizerLista(itens, conjuncao) {
@@ -969,23 +969,6 @@ const RECUSAS_DE_PACOTE = {
     "ele declara poderes, mas não a metade de máquina que os exerceria, e assim a porta nunca abriria; quem publica precisa declarar a metade de máquina ou tirar os poderes",
   "maquina-sem-servidor":
     "ele declara uma metade de máquina, mas não a metade de servidor que a liga e a oferece ao dono do servidor; quem publica precisa declarar a metade de servidor",
-  // O importador da API 9 (`Refused::ImportarPedeApiNova` e as que vêm com
-  // ela, `refusal_name` no seele-sessao): a permissão de trazer um servidor de
-  // outro lugar e os endereços de onde ele lê.
-  "importar-pede-api-nova":
-    "ele pede permissão para importar de outro lugar, ou declara endereços de onde lê, o que só existe a partir da API 9, mas diz ser de uma API anterior; quem publica precisa declarar a API 9",
-  "importar-sem-origens":
-    "ele pede permissão para importar, mas não diz de quais endereços vai ler; quem publica precisa listar os endereços em «origens»",
-  "origens-sem-importar":
-    "ele lista endereços de onde ler, mas não pede a permissão de importar que os usaria; quem publica precisa pedir a permissão ou tirar a lista",
-  "origens-demais":
-    "ele lista mais de 8 endereços de onde ler; quem publica precisa cortar a lista",
-  "origem-invalida":
-    "um dos endereços de onde ele lê não é só um nome de site em minúsculas (sem «https://», porta ou caminho); quem publica precisa corrigi-lo",
-  "origem-repetida":
-    "a lista de endereços de onde ele lê repete um endereço; quem publica precisa corrigi-la",
-  "importar-sem-cliente":
-    "ele pede permissão para importar, mas não tem a parte da janela, que é quem faz a importação; quem publica precisa declarar a parte da janela",
   "api-too-old": `ele é de uma API mais velha que a 6, a mais velha que este app roda; procure a versão dele para a API ${APIS_ACEITAS_DITAS_OU}, ou use o Servidor 0.15 pelo launcher, que roda as APIs ${APIS_DO_SERVIDOR_0_15_DITAS}`,
   "malformed-id": "o identificador dele não é «autor/nome»",
   "empty": "ele não declara nem a metade de janela nem a de servidor, e não faria nada",
@@ -2579,52 +2562,6 @@ const FRASES_DA_MAQUINA = Object.freeze({
   }),
   falhou: (frase) => `não deu certo: ${frase}`,
   falhouSemFrase: (codigo) => `não deu certo (${codigo}); o motivo está no seele.log`,
-});
-
-/**
- * **O importador** (API 9, poder `importar`; `camada-importar.js`): a tela do
- * aceite e a janela do código de acesso do robô. Do produto, e não do mod: o
- * que o mod escolhe (título e explicação da janela) entra como texto, abaixo
- * do que o SEELE diz. Sem jargão (o glossário da interface): «código de acesso
- * (token)», «computador», caixa normal nos títulos e botões.
- */
-const FRASES_DO_IMPORTADOR = Object.freeze({
-  rotulo: "Importar para este servidor",
-  titulo: (mod) => `O mod ${mod} quer trazer um servidor do Discord para cá`,
-  // O aviso fica no alto, fora do que rola: é o que muda o servidor.
-  aviso: "Ele vai criar cargos, canais e mensagens antigas neste servidor. As mensagens antigas entram no histórico sem avisar ninguém.",
-  ler: (origens) => (origens.length
-    ? `Ele vai ler o servidor do Discord por estes endereços: ${origens.join(", ")}.`
-    : "Ele vai ler o servidor do Discord pelos endereços que declarou."),
-  chaveSoAqui: "Para ler, ele usa um código de acesso de robô (token) que você cola numa janela do SEELE. O código fica guardado só neste computador: não vai para o servidor, e o mod não o vê.",
-  soDono: "Só o dono do servidor pode importar.",
-  desligar: "Dá para desligar o mod quando quiser, em Mods.",
-  aceitar: "Aceitar",
-  agoraNao: "Agora não",
-
-  chaveRotulo: (mod) => `Pedido pelo mod ${mod}`,
-  chaveTitulo: "Código de acesso do robô",
-  chaveCampo: "Código de acesso (token)",
-  chaveGarantia: "O código fica guardado só neste computador. O mod não vê o que você digita: o SEELE usa o código só para ler o Discord pelos endereços que o mod declarou.",
-  guardar: "Guardar",
-  cancelar: "Cancelar",
-  chaveVazia: "Cole o código de acesso.",
-  chaveForma: "O código de acesso não tem espaço nem acento.",
-  chaveLonga: "Esse texto é longo demais para um código de acesso.",
-
-  erros: Object.freeze({
-    "so-o-dono": "só o dono deste servidor pode importar",
-    "sem-aceite": "o aceite do mod não está guardado",
-    "sessao-encerrada": "a sessão com o servidor acabou",
-    "sem-sessao": "a sessão com o servidor acabou",
-    "so-no-app": "importar só funciona no aplicativo",
-    "mod-sem-importar": "o mod não está ligado neste servidor, ou não pede a permissão de importar",
-    "servidor-antigo": "este servidor é de uma versão do SEELE que ainda não importa",
-    "valor-invalido": "o nome que o mod deu ao código não serve",
-    "falhou": "o SEELE não conseguiu guardar",
-  }),
-  falhou: (frase) => `Não deu certo: ${frase}.`,
-  falhouSemFrase: (codigo) => `Não deu certo (${codigo}). O motivo está no seele.log.`,
 });
 
 /**

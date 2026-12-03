@@ -70,11 +70,6 @@ pub enum StreamType {
     /// The third kind the module documentation above says would break the old
     /// arithmetic. It exists because it was written down first.
     ModVolume,
-    /// Uma mensagem do passado com o arquivo dela (protocolo 16, ADR 0077), e
-    /// [`crate::importacao::CabecalhoDeAnexoHistorico`] atrás deste byte. Só o
-    /// proprietário abre um destes. No servidor cego, os bytes vão cifrados
-    /// como os de um anexo comum.
-    AnexoHistorico,
 }
 
 /// Why a stream's first byte was refused.
@@ -112,7 +107,6 @@ impl StreamType {
             Self::Attachment => 1,
             Self::Screen => 2,
             Self::ModVolume => 3,
-            Self::AnexoHistorico => 4,
         }
     }
 
@@ -128,7 +122,8 @@ impl StreamType {
             1 => Ok(Self::Attachment),
             2 => Ok(Self::Screen),
             3 => Ok(Self::ModVolume),
-            4 => Ok(Self::AnexoHistorico),
+            // 4: reservado: importador do Discord, adiado — ADR 0077 (era o
+            // `AnexoHistorico`). Recusado como desconhecido até ele voltar.
             _ => Err(StreamTypeError::Unknown { code }),
         }
     }
@@ -211,8 +206,9 @@ mod tests {
         // §5.2 names the third kind of stream as the thing the old arithmetic
         // could not survive. It arrived — ADR 0048 gave MOD volume the byte 3 —
         // and this is what meeting the *fourth* looks like: a refusal that says
-        // the number, not a reader chosen at random.
-        for code in [5_u8, 6, 200, 255] {
+        // the number, not a reader chosen at random. The byte 4 is reserved for
+        // the Discord importer, postponed (ADR 0077), and refused like any other.
+        for code in [4_u8, 5, 200, 255] {
             assert_eq!(
                 StreamType::decode(code),
                 Err(StreamTypeError::Unknown { code }),

@@ -1,7 +1,9 @@
 # 0077 — Importar de outro lugar: o poder `importar` e o histórico que não é notícia
 
-Status: **proposto** (pedido do dono de 03/12/2026: «um mod que migra tudo de um
-servidor do Discord para um server do SEELE: histórico de mensagens, cargos etc.»)
+Status: **Adiada** (decisão do dono, 03/12/2026): fora da 2.0; o código está no
+ramo `feat/importar-do-discord`. Antes: **proposto** (pedido do dono de
+03/12/2026: «um mod que migra tudo de um servidor do Discord para um server do
+SEELE: histórico de mensagens, cargos etc.»)
 Data: 2026-12-03
 **Depende de:** [0004](0004-autenticacao-chave-publica.md) (a identidade
 Ed25519), [0027](0027-anexos.md) (anexos num fluxo próprio),
@@ -11,6 +13,28 @@ alcança), [0058](0058-o-fio-cresce-por-pares.md) (variante nova só no fim),
 [0064](0064-cargos-e-permissoes.md) (cargos e o dono declarado) e
 [0076](0076-o-servidor-cego.md) (o servidor cego). **O plano:**
 `docs/superpowers/plans/2026-12-03-importar-do-discord.md`.
+
+## Adiada
+
+Palavras do dono, 03/12/2026: «esquece esse repo de migração do discord, foi uma
+ideia, mas deixa ela de lado». O importador saiu da entrega 2.0 antes de ela
+sair, e nada dele foi publicado. O que fica reservado para ele voltar igual:
+
+- **o fio 16:** as variantes 74–77 do cliente (`ImportarCargo`, `ImportarCanal`,
+  `ImportarPessoa`, `ImportarHistorico`) e a 86 do servidor
+  (`ImportacaoRespondida`) não existem na 2.0 e são recusadas como
+  desconhecidas; a próxima variante nova que não for do importador entra
+  depois delas, e não no lugar delas;
+- **o fluxo:** o byte 4 (`AnexoHistorico`) é recusado como desconhecido;
+- **as migrações:** a 25 ficou vazia, só para a 26 do servidor cego não mudar
+  de número. Como um banco que já passou pela 25 vazia não a roda de novo, a
+  migração da importação, quando voltar, entra com um número novo, e não na 25;
+- **a API de mods:** a 9 só existia para o poder `importar` e o campo `origens`,
+  e a 2.0 fica na 8. Na volta, a API nova é a próxima que estiver livre.
+
+Ficam também este ADR e o plano
+(`docs/superpowers/plans/2026-12-03-importar-do-discord.md`). O resto do texto
+abaixo é a decisão como estava quando foi adiada.
 
 ## Contexto
 

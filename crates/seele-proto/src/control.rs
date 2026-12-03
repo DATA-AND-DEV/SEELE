@@ -2329,71 +2329,15 @@ pub enum ClientMessage {
     /// **Quero um remetente de mídia** para um cifrador novo (a voz, a tela,
     /// a câmera): o servidor responde [`ServerMessage::CegoRemetente`].
     CegoPedirRemetente,
-
-    // ---- a importação (protocolo 16, ADR 0077) ----
+    // ---- 74–77: reservado: importador do Discord, adiado — ADR 0077 ----
     //
-    // Depois do bloco do servidor cego, pela decisão do coordenador de
-    // 03/12/2026: um protocolo só na 2.0, o cego primeiro. Só o proprietário,
-    // idempotente pela `origem`, e o histórico não é notícia: ver
-    // [`crate::importacao`]. A resposta de cada um é
-    // [`ServerMessage::ImportacaoRespondida`] com o mesmo `pedido`.
-    /// Cria um cargo importado, ou devolve o que já tem essa origem.
-    ImportarCargo {
-        /// O número do pedido, para a resposta.
-        pedido: u32,
-        /// O identificador lá (`discord:<id>`).
-        origem: String,
-        /// O nome.
-        nome: String,
-        /// O que concede (o que o app conseguiu mapear).
-        concede: Vec<crate::cargos::Permissao>,
-        /// O que restringe.
-        restringe: Vec<crate::cargos::Permissao>,
-        /// A posição pedida (de 1 em diante); o servidor a apara ao topo.
-        posicao: u32,
-    },
-    /// Cria um canal de texto ou uma sala de voz importados, ou devolve o que
-    /// já tem essa origem.
-    ImportarCanal {
-        /// O número do pedido.
-        pedido: u32,
-        /// O identificador lá.
-        origem: String,
-        /// O nome (já com a categoria, se o app a pôs na frente).
-        nome: String,
-        /// Texto ou voz.
-        tipo: crate::importacao::TipoDeCanalImportado,
-        /// O cargo exigido para ler (só no texto): a permissão por canal que
-        /// o SEELE tem.
-        leitura_exige: Option<RoleId>,
-        /// O cargo exigido para escrever (só no texto).
-        escrita_exige: Option<RoleId>,
-    },
-    /// Cria uma pessoa importada (sem chave: não entra, só aparece no
-    /// histórico), ou devolve a que já tem essa origem, com o nome e a figura
-    /// atualizados.
-    ImportarPessoa {
-        /// O número do pedido.
-        pedido: u32,
-        /// O identificador lá.
-        origem: String,
-        /// O nome que ela usava lá, até
-        /// [`crate::importacao::MAX_NOME_IMPORTADO_LEN`].
-        nome: String,
-        /// A figura (um PNG, com o teto da figura de uma pessoa).
-        icone: Option<Vec<u8>>,
-    },
-    /// Grava um lote de mensagens do passado num canal de texto. No servidor
-    /// cego, cada `corpo` é o blob de `cego::cifrar_corpo`, com o autor da
-    /// AD igual à pessoa importada.
-    ImportarHistorico {
-        /// O número do pedido.
-        pedido: u32,
-        /// O canal.
-        channel: ChannelId,
-        /// As mensagens, em qualquer ordem; o servidor as guarda pela data.
-        lote: Vec<crate::importacao::MensagemHistorica>,
-    },
+    // `ImportarCargo`, `ImportarCanal`, `ImportarPessoa` e `ImportarHistorico`
+    // saíram da 2.0 antes de publicar (decisão do dono de 03/12/2026; o código
+    // está no ramo `feat/importar-do-discord`). Hoje esses ordinais passam de
+    // `CONHECIDAS` e são recusados como desconhecidos. Para eles voltarem com
+    // os mesmos números, a próxima variante que não for do importador entra
+    // em 78: o `serde` conta pela posição, então quem a acrescentar põe antes
+    // dela quatro variantes no lugar destas (ou as do importador de volta).
 }
 
 /// Server to client.
@@ -3544,15 +3488,11 @@ pub enum ServerMessage {
         /// Por quê.
         motivo: crate::cego::RecusaCega,
     },
-
-    // ---- a importação (protocolo 16, ADR 0077), depois do cego ----
-    /// A resposta a um verbo de importação, só para quem pediu.
-    ImportacaoRespondida {
-        /// O número que o app deu ao pedido.
-        pedido: u32,
-        /// O que aconteceu.
-        resposta: crate::importacao::RespostaDaImportacao,
-    },
+    // ---- 86: reservado: importador do Discord, adiado — ADR 0077 ----
+    //
+    // `ImportacaoRespondida` saiu da 2.0 com os quatro verbos do cliente
+    // (74–77). A próxima variante que não for do importador entra em 87, com
+    // uma variante no lugar desta antes dela, como no fim de `ClientMessage`.
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3683,11 +3623,13 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 78;
+    // 74–77 ficam de fora: reservado: importador do Discord, adiado — ADR 0077.
+    const CONHECIDAS: u32 = 74;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 87;
+    // 86 fica de fora: reservado: importador do Discord, adiado — ADR 0077.
+    const CONHECIDAS: u32 = 86;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -4333,30 +4275,6 @@ impl Validate for ClientMessage {
                 }
             }
             Self::CegoPedirRemetente => Ok(()),
-            Self::ImportarCargo { origem, nome, concede, restringe, .. } => {
-                crate::importacao::check_origem(origem)?;
-                crate::importacao::check_nome_importado(
-                    "nome",
-                    nome,
-                    crate::importacao::MAX_NOME_DE_CARGO_IMPORTADO,
-                )?;
-                check("concede", concede.len(), crate::cargos::MAX_PERMISSOES_NA_LISTA)?;
-                check("restringe", restringe.len(), crate::cargos::MAX_PERMISSOES_NA_LISTA)
-            }
-            Self::ImportarCanal { origem, nome, .. } => {
-                crate::importacao::check_origem(origem)?;
-                crate::importacao::check_nome_importado("nome", nome, MAX_CHANNEL_NAME_LEN)
-            }
-            Self::ImportarPessoa { origem, nome, icone, .. } => {
-                crate::importacao::check_origem(origem)?;
-                crate::importacao::check_nome_importado(
-                    "nome",
-                    nome,
-                    crate::importacao::MAX_NOME_IMPORTADO_LEN,
-                )?;
-                check_icon(icone.as_ref())
-            }
-            Self::ImportarHistorico { lote, .. } => crate::importacao::check_lote(lote),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4740,10 +4658,9 @@ impl Validate for ServerMessage {
                 }
             }
             Self::CegoConviteCriado { token } => check("token", token.len(), MAX_CLIENT_NAME_LEN),
-            Self::CegoEstado { .. }
-            | Self::CegoRemetente { .. }
-            | Self::CegoRecusado { .. }
-            | Self::ImportacaoRespondida { .. } => Ok(()),
+            Self::CegoEstado { .. } | Self::CegoRemetente { .. } | Self::CegoRecusado { .. } => {
+                Ok(())
+            }
         }
     }
 }
@@ -6470,20 +6387,20 @@ mod o_vocabulario_e_a_versao {
             // 68: o `NuvemCaiu`, no fim do 15 ainda não publicado (decisão do
             // coordenador de 02/12/2026; ADR 0075). 69: o `NuvemQueroPublicar`
             // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
-            // no 16 (a 2.0, ADR 0076). 74–77: a importação, depois do cego
-            // (ADR 0077).
+            // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
+            // Discord, adiado — ADR 0077; a próxima variante nova é a 78.
             ultima_variante::<ClientMessage>(),
-            77,
+            73,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
             // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
-            // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: a
-            // resposta da importação (ADR 0077).
+            // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
+            // importador do Discord, adiado — ADR 0077; a próxima é a 87.
             ultima_variante::<ServerMessage>(),
-            86,
+            85,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -7285,12 +7202,7 @@ mod mesa_de_texto {
                     "CegoNovaEpoca",
                     "CegoEntregar",
                     "CegoCriarConvite",
-                    "CegoPedirRemetente",
-                    // Depois dele, a importação (ADR 0077).
-                    "ImportarCargo",
-                    "ImportarCanal",
-                    "ImportarPessoa",
-                    "ImportarHistorico"
+                    "CegoPedirRemetente"
                 ][..]
             )
         );
@@ -7319,9 +7231,7 @@ mod mesa_de_texto {
                     "CegoEnvelopeDoConvite",
                     "CegoConviteCriado",
                     "CegoRemetente",
-                    "CegoRecusado",
-                    // Depois dele, a importação (ADR 0077).
-                    "ImportacaoRespondida"
+                    "CegoRecusado"
                 ][..]
             )
         );
