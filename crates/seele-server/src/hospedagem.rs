@@ -1436,6 +1436,22 @@ mod tests {
         assert_eq!(synchronous, 2, "o banco hospedado precisa usar FULL");
     }
 
+    /// **Na 2.0 a nuvem é opcional e nasce desligada** (plano 2.0, frente E):
+    /// nem a configuração de sempre, nem a do servidor guardado (a do app,
+    /// HOSPEDAR AQUI), nem a da sala pessoal ligam a nuvem. Só quem hospeda a
+    /// liga, com o próprio arquivo (`seeled --nuvem`, `OpcoesDoGuardado`).
+    #[test]
+    fn nenhum_servidor_nasce_com_a_nuvem_ligada() {
+        assert!(crate::ServerConfig::default().nuvem.is_none());
+        assert!(
+            OpcoesDoGuardado::novas(0, crate::persistence::Location::Memory, "Casa")
+                .nuvem
+                .is_none()
+        );
+        let guardada = config_guardada(0, crate::persistence::Location::Memory, "Casa", None);
+        assert!(guardada.nuvem.is_none());
+    }
+
     use super::*;
 
     /// **A sala pessoal sobe com a pasta das imagens dos perfis, e ela some
