@@ -3484,26 +3484,38 @@
             Junta-las numa coluna so fazia a segunda parecer consequencia da
             primeira. Separadas, cada uma responde o que ela responde.
           -->
-          <div class="server-bloco"><div class="server-bloco-topo"><h3 class="server-bloco-nome">Links para entrar</h3></div><div class="server-bloco-corpo">
-          <p class="nota">O link de convite deste servidor e até onde ele chega. Ele aparece uma vez quando o servidor entra no ar, e fica aqui depois disso.</p>
           <!--
-            Com link curto (ADR 0069, emenda de 30/11/2026), o convite e o link
-            do navegador são os curtos, e os completos ficam logo abaixo, em
-            «se o curto não abrir». Sem ele, os completos, como sempre.
+            **Convidar pessoas** (fidelidade ao protótipo, `Admin.tsx`, painel
+            `invite`): o link que serve a qualquer um — o do navegador — vem
+            primeiro, com o COPIAR LINK principal; depois o código curto, num
+            campo com o seu COPIAR CÓDIGO; depois o convite para quem já tem o
+            app. Os links reserva e a explicação de até onde o link chega
+            descem para «Detalhes técnicos», recolhidos. Os ids e quem os
+            escreve (`pintarOsLinksDaPorta`, em `camada-portaria.js`) são os
+            mesmos de antes.
           -->
-          <div class="porta-linha">
-            <input id="porta-link-config" class="convite-link" readonly spellcheck="false" aria-label="Convite">
-            <button id="porta-copiar-config" class="botao-fantasma" type="button">copiar</button>
-          </div>
-          <!-- O link do navegador mora aqui também, como o convite (D-web-6). -->
-          <div id="porta-navegador-config" class="porta-linha" hidden>
-            <span class="rotulo">Navegador</span>
-            <input id="porta-link-navegador-config" class="convite-link" readonly spellcheck="false" aria-label="Link do navegador">
-            <button id="porta-copiar-navegador-config" class="botao-fantasma" type="button">copiar link do navegador</button>
+          <div class="server-bloco"><div class="server-bloco-topo"><h3 class="server-bloco-nome">Convidar pessoas</h3></div><div class="server-bloco-corpo">
+          <div id="porta-navegador-config" class="porta-linha porta-linha-rotulada" hidden>
+            <span class="rotulo">Link de convite</span>
+            <input id="porta-link-navegador-config" class="convite-link" readonly spellcheck="false" aria-label="Link de convite, que abre no navegador">
+            <button id="porta-copiar-navegador-config" class="botao" type="button">Copiar link</button>
           </div>
           <p id="porta-navegador-aviso-config" class="convite-alcance" hidden></p>
-          <p id="porta-navegador-nota-config" class="nota" hidden></p>
+          <div id="porta-codigo-linha-config" class="porta-linha porta-linha-rotulada" hidden>
+            <span class="rotulo">Código curto</span>
+            <input id="porta-codigo-config" class="convite-link convite-codigo" readonly spellcheck="false" aria-label="Código curto do servidor">
+            <button id="porta-copiar-codigo-config" class="botao-fantasma" type="button">Copiar código</button>
+          </div>
           <p id="porta-curto-codigo-config" class="nota" hidden></p>
+          <div class="porta-linha porta-linha-rotulada">
+            <span class="rotulo">Para quem tem o SEELE</span>
+            <input id="porta-link-config" class="convite-link" readonly spellcheck="false" aria-label="Convite para o aplicativo SEELE">
+            <button id="porta-copiar-config" class="botao-fantasma" type="button">Copiar</button>
+          </div>
+          <details class="porta-detalhes">
+            <summary>Detalhes técnicos</summary>
+            <p id="porta-navegador-nota-config" class="nota" hidden></p>
+            <p class="nota">O link de convite deste servidor e até onde ele chega. Ele aparece uma vez quando o servidor entra no ar, e fica aqui depois disso.</p>
           <p id="porta-curto-nota-config" class="nota" hidden></p>
           <div id="porta-reserva-config" hidden>
             <p id="porta-reserva-nota-config" class="nota"></p>
@@ -3518,6 +3530,7 @@
               <button id="porta-copiar-navegador-completo-config" class="botao-fantasma" type="button" aria-describedby="porta-rotulo-navegador-completo-config">copiar</button>
             </div>
           </div>
+          </details>
           <p id="porta-senha-aviso-config" class="nota" hidden></p>
           <!--
             **O alcance do link, e ele veio da faixa que saiu.**
@@ -4356,7 +4369,11 @@
             de 23/09: é para quem escreve MOD, e o comentário do painel dela diz
             por que ela não é um bloco de INSTALADOS.
           -->
-          <p class="nota">Mods acrescentam jogos e ferramentas ao servidor.</p>
+          <!-- A chamada laranja do protótipo (`Admin.tsx`, painel `extensions`). -->
+          <div class="mods-chamada">
+            <p class="mods-chamada-titulo">Mods acrescentam jogos e ferramentas ao servidor</p>
+            <p class="mods-chamada-texto">Ligue só os mods que fazem sentido para este servidor. Dá para desligar quando quiser.</p>
+          </div>
           <div class="mods-tiras" role="tablist" aria-label="Partes da seção Mods">
             <button id="mods-aba-instalados" class="mods-aba" type="button" role="tab"
                     data-aba="instalados" aria-controls="mods-painel-instalados"
@@ -4418,7 +4435,7 @@
                   <p id="mods-pendentes" class="nota" aria-live="polite"></p>
                   <div class="mods-rascunho-botoes">
                     <button id="mods-salvar" class="botao" type="button">Salvar alterações</button>
-                    <button id="mods-descartar" class="botao-fantasma" type="button">Descartar</button>
+                    <button id="mods-descartar" class="botao-fantasma" type="button">Descartar alterações</button>
                   </div>
                 </div>
                 <p id="mods-gestao-erro" class="erro" role="alert" hidden></p>
@@ -4904,8 +4921,9 @@
          aria-labelledby="secao-conta" hidden>
   <div class="server-bloco">
     <div class="server-bloco-topo">
-      <h3 class="server-bloco-nome">Sua conta</h3>
-      <p class="nota">Opcional: sem conta, este computador funciona como sempre</p>
+      <!-- «Conta opcional», como o cartão do protótipo (`Admin.tsx`): o
+           «opcional» vai no nome, e a frase de baixo (`conta-estado`) diz o resto. -->
+      <h3 class="server-bloco-nome">Conta opcional</h3>
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-estado" class="server-frase">—</p>
@@ -4923,7 +4941,7 @@
         </label>
         <div class="porta-linha">
           <button id="conta-entrar" class="botao-fantasma" type="button">Entrar</button>
-          <button id="conta-criar" class="botao-fantasma" type="button">Criar conta</button>
+          <button id="conta-criar" class="botao" type="button">Criar conta</button>
         </div>
         <p id="conta-criar-nota" class="nota"></p>
       </div>

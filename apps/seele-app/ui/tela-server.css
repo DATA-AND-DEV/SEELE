@@ -2058,3 +2058,114 @@
   #painel-mods #mods-gestao-erro { grid-row: 4; }
   #painel-mods #mods-rascunho { grid-row: 5; }
 }
+
+/* ======================================================================
+   Fidelidade ao protótipo (Interface 2.0): a configuração é uma CAIXA sobre
+   a sessão, e não uma tela que a cobre.
+
+   No protótipo aprovado (`Admin.tsx`, `admin.css`) Convidar, Mods, a conta e
+   as configurações do servidor são caixas centradas sobre a sessão desfocada,
+   com o ✕ no alto à direita. Aqui a camada já era um diálogo (`role="dialog"`,
+   a tela de origem continua viva atrás); o que muda é a pele: a sessão
+   aparece atrás, escurecida e desfocada, e as duas colunas viram uma caixa
+   só, com borda, raio e sombra.
+
+   Decisão do agente: a coluna das seções fica, dentro da caixa. O protótipo
+   desenha cinco abas no alto; o app tem dez seções reais (e a porta do
+   servidor), que não cabem numa linha de abas.
+
+   O VOLTAR vira o ✕ do canto: o mesmo botão (`#server-fechar`), o mesmo
+   caminho (`fecharServer`), e o texto dele («Voltar ao servidor», escrito ao
+   abrir) continua sendo o nome acessível — só sai da vista.
+   ====================================================================== */
+@media (min-width: 701px) {
+  .camada-server {
+    padding: 32px;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+  }
+  .camada-server::before {
+    /* A cor translúcida, e não `opacity`: a opacidade do véu apagaria junto o desfoque de trás. */
+    background: color-mix(in srgb, var(--seele-negro-absoluto) 62%, transparent);
+    opacity: 1;
+    backdrop-filter: blur(6px);
+  }
+  .camada-server > .server {
+    flex: 0 1 auto;
+    width: min(1180px, 100%);
+    height: min(820px, 100%);
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 0;
+    border: 1px solid var(--seele-linha-forte);
+    border-radius: 12px;
+    background: var(--seele-negro-painel);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+  }
+  .camada-server .server-coluna,
+  .camada-server .server-corpo {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .camada-server .server-coluna {
+    border-right: 1px solid var(--seele-linha);
+    padding: 20px 12px;
+  }
+  .camada-server .server-corpo { position: relative; }
+
+  /* O ✕ do canto, como o `adm-close` do protótipo. */
+  .camada-server .server-voltar:not(.server-so-celular) {
+    position: absolute;
+    z-index: 3;
+    top: 14px;
+    right: 14px;
+    left: auto;
+    bottom: auto;
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    backdrop-filter: none;
+    color: var(--seele-osso-apagado);
+    justify-content: center;
+  }
+  .camada-server .server-voltar:not(.server-so-celular):hover { color: var(--seele-osso); background: var(--seele-selected); }
+  .camada-server .server-voltar:not(.server-so-celular) > [data-glifo] { display: none; }
+  .camada-server .server-voltar:not(.server-so-celular) > #server-voltar-texto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .camada-server .server-voltar:not(.server-so-celular)::before,
+  .camada-server .server-voltar:not(.server-so-celular)::after {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 1.65px;
+    border-radius: 1px;
+    background: currentColor;
+    transform: rotate(45deg);
+  }
+  .camada-server .server-voltar:not(.server-so-celular)::after { transform: rotate(-45deg); }
+  .camada-server .server-faixa { padding-right: 64px; }
+  .camada-server .server-titulo { font-size: 24px; }
+}
+
+/* Convidar pessoas (A PORTA): cada linha com o rótulo em cima, como os campos
+   do protótipo («Link de convite», «Código curto»), o código em mono, e os
+   detalhes técnicos recolhidos num `<details>` discreto. */
+#painel-porta .porta-linha-rotulada { flex-wrap: wrap; row-gap: 6px; }
+#painel-porta .porta-linha-rotulada > .rotulo { flex: 1 0 100%; color: var(--seele-osso); font-family: var(--seele-ui); font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; }
+#painel-porta .porta-linha-rotulada > input { flex: 1 1 0; min-width: 0; }
+#painel-porta .convite-codigo { font-family: var(--seele-mono); letter-spacing: 0.04em; }
+#painel-porta .porta-detalhes { border-top: 1px solid var(--seele-linha); padding-top: 10px; }
+#painel-porta .porta-detalhes > summary { cursor: pointer; color: var(--seele-osso-apagado); font-family: var(--seele-mono); font-size: 12px; }
+#painel-porta .porta-detalhes[open] > summary { margin-bottom: 10px; }

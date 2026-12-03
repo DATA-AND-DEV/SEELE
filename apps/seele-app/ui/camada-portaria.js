@@ -1137,6 +1137,9 @@ const LUGARES_DA_PORTA = Object.freeze([
     convite: "porta-link-config", copiarConvite: "porta-copiar-config",
     navegador: "porta-navegador-config", campoDoNavegador: "porta-link-navegador-config", copiarNavegador: "porta-copiar-navegador-config",
     codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config",
+    // Só na configuração: o código num campo com o seu COPIAR CÓDIGO, como o
+    // «Código curto» do protótipo, e a frase de baixo diz onde se digita.
+    linhaDoCodigo: "porta-codigo-linha-config", campoDoCodigo: "porta-codigo-config", copiarCodigo: "porta-copiar-codigo-config",
     reserva: "porta-reserva-config", notaDaReserva: "porta-reserva-nota-config",
     linhaDoCompleto: "porta-reserva-convite-config", linhaDoNavegadorCompleto: "porta-reserva-navegador-config",
     completo: "porta-link-completo-config", copiarCompleto: "porta-copiar-completo-config",
@@ -1184,8 +1187,12 @@ function pintarOsLinksDaPorta() {
     escreverNoCampo($(lugar.campoDoNavegador), $(lugar.copiarNavegador), doNavegador);
     if ($(lugar.navegador)) $(lugar.navegador).hidden = doNavegador === "";
     if ($(lugar.codigo)) {
-      $(lugar.codigo).textContent = codigo;
+      $(lugar.codigo).textContent = lugar.campoDoCodigo && codigo ? LINK_CURTO.ondeDigitar : codigo;
       $(lugar.codigo).hidden = codigo === "";
+    }
+    if (lugar.linhaDoCodigo && $(lugar.linhaDoCodigo)) {
+      escreverNoCampo($(lugar.campoDoCodigo), $(lugar.copiarCodigo), codigo ? String(curto.codigo) : "");
+      $(lugar.linhaDoCodigo).hidden = codigo === "";
     }
     if ($(lugar.nota)) {
       $(lugar.nota).textContent = nota;
@@ -1458,6 +1465,9 @@ $("porta-configuracoes").addEventListener("click", async () => {
   abrirSecao("secao-porta");
 });
 
+$("porta-copiar-codigo-config").addEventListener("click", () => {
+  copiarLink($("porta-codigo-config"), $("porta-copiar-codigo-config"));
+});
 $("porta-copiar-config").addEventListener("click", () => {
   copiarLink($("porta-link-config"), $("porta-copiar-config"));
 });
