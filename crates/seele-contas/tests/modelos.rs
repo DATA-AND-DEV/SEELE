@@ -24,7 +24,10 @@ fn as_copias_batem_com_o_prototipo() {
         eprintln!("sem prototipos-email/: nada a comparar");
         return;
     }
-    let mut pares = Vec::new();
+    let mut pares = vec![(
+        prototipo.join("imagens/chama@2x.png"),
+        crate_.join("src/correio/modelos/chama@2x.png"),
+    )];
     for email in EMAILS {
         for (pasta_modelo, pasta_exemplo, extensao) in [
             ("modelos/html", "html", "html"),

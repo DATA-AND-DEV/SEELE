@@ -333,3 +333,42 @@ async fn outra_origem_nao_ganha_cors() {
     assert!(!previa.cabecalhos.contains("access-control-allow-origin"));
     assert!(!pedido.cabecalhos.contains("access-control-allow-origin"));
 }
+
+#[tokio::test]
+async fn a_chama_do_email_sai_do_proprio_servico_com_cache_longo() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let ambiente = subir().await;
+
+    let mut conexao = tokio::net::TcpStream::connect(ambiente.endereco)
+        .await
+        .unwrap();
+    conexao
+        .write_all(b"GET /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut bruto = Vec::new();
+    conexao.read_to_end(&mut bruto).await.unwrap();
+    let fim = bruto.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    let cabeca = String::from_utf8(bruto[..fim].to_vec())
+        .unwrap()
+        .to_lowercase();
+    let corpo = &bruto[fim + 4..];
+
+    assert!(cabeca.starts_with("http/1.1 200"), "{cabeca}");
+    assert!(cabeca.contains("content-type: image/png"));
+    assert!(cabeca.contains("cache-control: public, max-age=31536000, immutable"));
+    assert!(cabeca.contains("x-content-type-options: nosniff"));
+    assert!(!cabeca.contains("set-cookie"));
+    // O PNG da Chama, 128 × 128, igual ao do protótipo.
+    assert_eq!(&corpo[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&corpo[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
+    assert_eq!(corpo, include_bytes!("../src/correio/modelos/chama@2x.png"));
+
+    // A API continua sem cache, e outro caminho em /email/ não existe.
+    let api = ambiente.post("/v1/desafio", json!({})).await;
+    assert!(api.cabecalhos.contains("cache-control: no-store"));
+    let outro = ambiente
+        .pedir_com("GET", "/email/outra.png", b"", None, "198.51.100.1", &[])
+        .await;
+    assert_eq!(outro.status, 404);
+}

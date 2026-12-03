@@ -40,6 +40,7 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
         ("POST", "/v1/listas") => gravar_listas(servico, pedido),
         ("GET", "/v1/exportar") => exportar(servico, pedido),
         ("DELETE", "/v1/conta") => apagar_conta(servico, pedido),
+        ("GET", "/email/chama@2x.png") => Ok(Resposta::png(textos::CHAMA_PNG)),
         _ => Err(Resposta::erro(404, "nao_encontrado")),
     };
     saida.unwrap_or_else(|erro| erro)

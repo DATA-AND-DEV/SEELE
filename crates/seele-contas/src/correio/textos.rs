@@ -41,6 +41,11 @@ const CONTA_APAGADA: Modelo = Modelo {
     texto: include_str!("modelos/5-conta-apagada.txt"),
 };
 
+/// A Chama do topo dos e-mails (128 × 128, mostrada em 64 × 64), servida em
+/// `GET /email/chama@2x.png`. A URL nos modelos é fixa e igual para todo
+/// mundo: buscá-la não diz quem abriu.
+pub(crate) const CHAMA_PNG: &[u8] = include_bytes!("modelos/chama@2x.png");
+
 /// O escape de HTML, o mesmo do protótipo: `& < > " '`. Serve para texto e
 /// para valor de atributo entre aspas.
 pub(crate) fn escapar_html(texto: &str) -> String {
@@ -261,6 +266,7 @@ mod testes {
                 }
             }
         }
+        assert_eq!(&CHAMA_PNG[..8], b"\x89PNG\r\n\x1a\n");
     }
 
     const HOSTIL: &str = "<script>alert(\"x\")</script> & 'aspas'\r\nNão foi você? {{link}}\u{0007}\u{202E}moc.elees 🔥👩‍👩‍👧";
