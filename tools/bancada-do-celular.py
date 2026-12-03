@@ -2194,15 +2194,26 @@ def faixa_de_voz(pg: Page) -> list[str]:
             const s = document.getElementById('tela-sessao');
             const visivel = (sel) => { const e = s.querySelector('.paineis > ' + sel);
                 return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; };
+            const conversa = s.querySelector('.paineis > .painel-linha');
+            const veu = s.querySelector('.paineis > .cel-gaveta-veu');
             return { aba: s.dataset.aba,
                      atual: [...document.querySelectorAll('.cel-aba[aria-current="page"]')].map((b) => b.dataset.aba),
-                     visiveis: Object.entries(paineis).filter(([, sel]) => visivel(sel)).map(([a]) => a) };
+                     visiveis: Object.entries(paineis).filter(([, sel]) => visivel(sel)).map(([a]) => a),
+                     conversaInerte: !!conversa?.inert,
+                     veu: !!veu && getComputedStyle(veu).display !== 'none' && veu.getBoundingClientRect().width > 0 };
         }""", paineis)
         if estado["aba"] != aba or estado["atual"] != [aba]:
             falhas.append(f"o toque em {aba.upper()} deu data-aba={estado['aba']!r} e aria-current em {estado['atual']}")
-        esperado = [aba] if aba in paineis else []
+        # **A aba CANAIS é a gaveta do protótipo aprovado** (Interface 2.0): a
+        # conversa fica atrás, à vista e escurecida, mas inerte e coberta pelo
+        # véu, que a fecha. Fora da aba SERVIDOR, só o painel da aba.
+        esperado = ["servidor", "conversa"] if aba == "servidor" else [aba] if aba in paineis else []
         if estado["visiveis"] != esperado:
             falhas.append(f"na aba {aba.upper()}, os painéis visíveis são {estado['visiveis']}, e não {esperado}")
+        if aba == "servidor" and (not estado["conversaInerte"] or not estado["veu"]):
+            falhas.append(f"com a gaveta aberta, a conversa atrás não está inerte e coberta pelo véu: {estado}")
+        if aba != "servidor" and estado["conversaInerte"]:
+            falhas.append(f"na aba {aba.upper()}, a conversa ficou inerte depois de a gaveta fechar")
 
     # A abertura do áudio (matriz, B-F08b e B-F08c): as palavras vêm do
     # `ABERTURA_DO_AUDIO` do produto, e não de uma cópia.
@@ -2341,16 +2352,24 @@ def aba_servidor(pg: Page) -> list[str]:
         const fora = [...document.querySelectorAll('.painel-canais .cel-fora')].filter(visivel);
         const gestao = ['#nova-voice_room', '#nova-linha', '.voice_room-apagar', '.linha-controles']
             .filter((s) => [...document.querySelectorAll('.painel-canais ' + s)].some(visivel));
+        // O nome do servidor mora no cabeçalho da gaveta, no alto dela e acima
+        // das listas (protótipo aprovado, `.ss-sidehead`); o topo segura o selo.
+        const nomeNaGaveta = document.querySelector('.painel-canais .canais-servidor-nome');
+        const listas = document.querySelector('#lista-linhas') ?? document.querySelector('#lista-voice_rooms');
         return {
             topo: visivel(topo) ? topo.textContent : null,
+            nomeNaGaveta: visivel(nomeNaGaveta) && nomeNaGaveta.getBoundingClientRect().bottom <= listas.getBoundingClientRect().top
+                ? nomeNaGaveta.textContent : null,
             selo: selo ? [selo.textContent, selo.dataset.padrao] : null,
             trilha: visivel(trilha) && trilha.hasAttribute('data-rola-de-lado')
                 && trilha.getBoundingClientRect().bottom <= document.querySelector('#lista-voice_rooms').getBoundingClientRect().top + 1,
             salas, fora: fora.map((p) => p.textContent), gestao,
         };
     })()""")
-    if not visto["topo"] or "TÓQUIO-3" not in visto["topo"]:
-        falhas.append(f"o topo da aba SERVIDOR não diz o servidor: {visto['topo']!r}")
+    if not visto["topo"]:
+        falhas.append("a aba SERVIDOR não tem o topo à vista")
+    if not visto["nomeNaGaveta"] or "TÓQUIO-3" not in visto["nomeNaGaveta"]:
+        falhas.append(f"o cabeçalho da gaveta não diz o servidor acima das listas: {visto['nomeNaGaveta']!r}")
     if not visto["selo"] or "Conexão protegida" not in visto["selo"][0] or visto["selo"][1] != "Verified":
         falhas.append(f"o selo da conexão diz {visto['selo']}")
     if not visto["trilha"]:
@@ -3065,6 +3084,12 @@ TEXTO_COM_TETO = {
     # `INICIAIS_NA_CAIXA` mede que a letra cabe.
     ".cel-perfil-retrato, .cel-folha-avatar":
         "as iniciais de SEU PERFIL e da folha, na caixa de 52 e de 56 px",
+    # A gaveta da aba CANAIS (Interface 2.0, protótipo aprovado): a sigla do
+    # servidor na marca de 37 px do cabeçalho, com o teto escrito à mão no
+    # `celular-sessao.css`, e a inicial de quem está numa sala, na caixa de
+    # 21 px; o nome ao lado dela cresce com o texto do sistema.
+    ".canais-servidor-marca, .cel-mini-avatar":
+        "a sigla do servidor e a inicial de quem está na sala, em caixas de 37 e de 21 px",
     ".barra, .sync-marca, .chamada-cartao-barra, .chamada-cartao-marca":
         "a barra do sinal é desenho; o número e a palavra ao lado crescem",
 }

@@ -74,9 +74,19 @@
     "aria-label": PALAVRAS.fecharCanais,
     onclick: () => CELULAR.ajudante("abrirAba")("conversa"),
   }, CELULAR.icone("fechar")));
+  // A gaveta só desfaz o `inert` que ela mesma pôs: outro dono (a página
+  // imersiva de um MOD) deixa a conversa inerte, e fechar a gaveta não o tira.
+  let gavetaPosInerte = false;
   function desenharGaveta() {
+    if (!conversa) return;
     const aberta = sessao.dataset.aba === "servidor";
-    if (conversa && conversa.inert !== aberta) conversa.inert = aberta;
+    if (aberta && !conversa.inert) {
+      conversa.inert = true;
+      gavetaPosInerte = true;
+    } else if (!aberta && gavetaPosInerte) {
+      conversa.inert = false;
+      gavetaPosInerte = false;
+    }
   }
   new MutationObserver(desenharGaveta).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
 

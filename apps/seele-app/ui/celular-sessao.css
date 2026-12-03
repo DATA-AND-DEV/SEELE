@@ -748,6 +748,12 @@
   border-bottom: 1px solid var(--seele-vidro-borda);
 }
 
+/* O recuo de 36 px do desktop guarda o lugar da seta, que aqui fica antes
+   do X: o X encosta na borda. */
+:root[data-casca="celular"] #tela-sessao .painel-canais .canais-servidor {
+  padding-right: 6px;
+}
+
 :root[data-casca="celular"] .painel-canais .canais-servidor-linha {
   order: 1;
   flex: 1 1 auto;
@@ -755,7 +761,15 @@
 }
 
 /* A seta do menu do servidor antes do X, como no protótipo. */
-:root[data-casca="celular"] .painel-canais .canais-servidor > #menu-servidor-abrir { order: 2; }
+/* O botão do menu do desktop cobre o cabeçalho inteiro e põe a seta no fim:
+   aqui ele para antes do X, e a seta fica entre o nome e o X, como no
+   protótipo. */
+:root[data-casca="celular"] .painel-canais .canais-servidor > #menu-servidor-abrir {
+  order: 2;
+  left: 0;
+  right: calc(var(--cel-alvo) + 12px);
+  width: auto;
+}
 :root[data-casca="celular"] .painel-canais .canais-servidor > .cel-gaveta-fechar { order: 3; }
 
 :root[data-casca="celular"] .painel-canais .canais-servidor-marca {
@@ -862,7 +876,10 @@
 }
 
 :root[data-casca="celular"] #lista-linhas .linha.aberto {
-  background: color-mix(in srgb, var(--seele-laranja-nerv) 16%, var(--seele-negro-painel));
+  /* O par do item selecionado (laranja-claro sobre laranja-fraco, 7,8:1), que
+     o tema do servidor reescreve junto; a mistura com o painel caía a 3,85:1
+     sob um tema claro. */
+  background: var(--seele-laranja-fraco);
   font-weight: 600;
 }
 
@@ -959,8 +976,15 @@
 }
 
 :root[data-casca="celular"] .cel-marca-aqui {
-  color: var(--seele-fosforo);
-  background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
+  /* A letra no texto do tema sobre o verde fraco: o verde sobre o verde caía
+     a 3,96:1 sob um tema claro de servidor. */
+  color: var(--seele-osso);
+  background: var(--seele-fosforo-fraco);
+}
+
+/* O «Você está aqui» do desktop repete o selinho da casca, na mesma linha. */
+:root[data-casca="celular"] #lista-voice_rooms .voice_room-aqui {
+  display: none;
 }
 
 :root[data-casca="celular"] :is(.cel-marca-cheia, .cel-marca-senha) {
@@ -1026,7 +1050,11 @@
   width: 14px;
   height: 12px;
   overflow: hidden;
-  font-size: 1px;
+  /* A palavra transparente cresce com o texto do sistema, como todo texto
+     (bancada do celular, `texto-maior`); a caixa das barrinhas a corta. */
+  font-size: calc(11px * var(--cel-escala));
+  line-height: 12px;
+  white-space: nowrap;
   color: transparent;
   background:
     linear-gradient(var(--seele-laranja-claro), var(--seele-laranja-claro)) 0 50% / 2px 6px no-repeat,
@@ -1062,7 +1090,9 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  font-size: 1px;
+  /* O nome fica no botão, transparente, e cresce com o texto do sistema. */
+  font-size: calc(14px * var(--cel-escala));
+  white-space: nowrap;
   color: transparent;
   background: none;
   border: 0;
