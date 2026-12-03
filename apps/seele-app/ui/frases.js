@@ -5028,9 +5028,10 @@ const FRASES_DO_RELAY = Object.freeze({
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
   ]),
   // O limite é um só para o relay e a nuvem de voz e tela (`seele_core::nuvem`):
-  // o uso do mês é dos dois.
+  // o uso do mês é dos dois. A frase não fala da nuvem porque ela fica fora do
+  // app na 2.0 (`NUVEM_NO_APP`); ligada, o bloco dela mostra a conta separada.
   uso: ({ mes, usados, teto }) =>
-    `Em ${mes}, passaram ${usados} GB pela sua conta Cloudflare neste computador, pelo retransmissor e pela nuvem de voz e tela, de ${teto} GB.`,
+    `Em ${mes}, passaram ${usados} GB pela sua conta Cloudflare neste computador, de ${teto} GB.`,
   noTeto: ({ mes, teto }) =>
     `Em ${mes}, o uso chegou ao limite de ${teto} GB: o SEELE parou de usar o retransmissor até o mês virar, ou até você aumentar o limite.`,
   guardada: "Chave guardada neste computador.",

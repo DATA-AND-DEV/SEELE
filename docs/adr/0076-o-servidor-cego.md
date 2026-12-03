@@ -30,15 +30,20 @@ tudo o que passa pela máquina: o banco, a pasta de anexos, a memória, os
 pacotes. Não queremos que leiam **o conteúdo**: o texto, os nomes e os bytes
 dos arquivos, a voz, a tela e a câmera.
 
-**Fora do modelo** (dito na interface e no documento, sem esconder):
+**Fora do modelo** (dito no documento, `docs/servidor-na-vps.md`, e nas notas
+da versão, sem esconder; a interface diz os metadados, no painel do selo):
 
 - **Um servidor ativo e malicioso** — um `seeled` adulterado — pode declarar
   membro alguém que ninguém convidou e receber a chave dele como receberia
   qualquer membro, ou dar o mesmo remetente de mídia a duas faixas. A defesa
-  está nos apps, e é parcial: a lista «quem tem a chave» mostra a todos quem
-  recebeu a chave (com a impressão de cada um), e cada app recusa um remetente
-  que já recebeu na mesma época. Uma transparência de chaves de verdade fica
-  para depois.
+  está nos apps, e é parcial: cada app recusa um remetente que já recebeu na
+  mesma época. **Na 2.0 é só isso.** A lista «quem tem a chave», que mostraria
+  a todos quem recebeu a chave da época (com a impressão de cada um), é
+  trabalho futuro: o app não a mostra, e o fio do 16 não leva a ninguém além de
+  quem sela a relação de quem recebeu (`CegoGire` e `CegoFaltaChave` vão só a
+  quem entrega; `CegoChaves` leva só os envelopes da própria pessoa). Sem ela,
+  um `seeled` adulterado que ponha alguém no grupo não é percebido pelos
+  membros. Uma transparência de chaves de verdade fica para depois dela.
 - **Metadados.** O servidor continua sabendo **quem** está conectado, **de que
   IP**, **quando**, em que sala e canal, e **o tamanho** do que trafega (o
   texto vai enchido até múltiplos de 32 bytes, o que esconde o tamanho exato,

@@ -244,9 +244,13 @@ use thiserror::Error;
 /// `CegoCriarConvite`, `CegoPedirRemetente` do cliente; `CegoEstado`,
 /// `CegoChaves`, `CegoGire`, `CegoFaltaChave`, `CegoEnvelopeDoConvite`,
 /// `CegoConviteCriado`, `CegoRemetente`, `CegoRecusado` do servidor; a recusa
-/// `MessageRefusal::ServidorCego`) e depois **o importador**. Um par 15 entra
-/// num servidor em claro como antes e não vê nada disto; num servidor cego,
-/// não entra (`Incompatible`).
+/// `MessageRefusal::ServidorCego`). Um par 15 entra num servidor em claro como
+/// antes e não vê nada disto; num servidor cego, não entra (`Incompatible`).
+///
+/// **O importador não está no 16.** Ele saiu da 2.0 antes de ela sair (ADR
+/// 0077, adiado): as variantes 74–77 do cliente e a 86 do servidor ficam
+/// reservadas para ele, não existem nesta build e são recusadas como
+/// desconhecidas.
 pub const PROTOCOL_VERSION: u8 = 16;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o

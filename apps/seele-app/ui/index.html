@@ -3403,7 +3403,7 @@
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
               <span class="server-secao-nome">Rede</span>
-              <span class="nota">Sua Cloudflare: relay e nuvem</span>
+              <span class="nota">Sua conta da Cloudflare</span>
             </span>
           </button>
         </li>
@@ -4824,7 +4824,7 @@
   <div class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Limite do mês</h3>
-      <p class="nota">Um limite só para o retransmissor e a nuvem de voz e tela</p>
+      <p class="nota">Para tudo o que passa pela sua Cloudflare neste computador</p>
     </div>
     <div class="server-bloco-corpo">
       <div class="server-campo">
@@ -4849,8 +4849,11 @@
        em `FRASES_DA_NUVEM_NA_REDE`; o desenho, em `desenharNuvem`
        (`camada-servidores.js`). O token e o segredo entram em campos de senha,
        que se esvaziam na hora, e nunca voltam à tela: depois de guardado, só o
-       final do App ID aparece. O limite é o de cima, um só com o relay. -->
-  <div class="server-bloco">
+       final do App ID aparece. O limite é o de cima, um só com o relay.
+       **Fora do app na 2.0:** os dois blocos nascem escondidos
+       (`data-nuvem-no-app` + `hidden`) e só aparecem com `NUVEM_NO_APP = true`
+       em `camada-servidores.js`, o interruptor único. -->
+  <div class="server-bloco" data-nuvem-no-app hidden>
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">A nuvem de voz e tela</h3>
       <p class="nota">Usar a Cloudflare nas chamadas dos seus servidores</p>
@@ -4894,7 +4897,7 @@
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div class="server-bloco" data-nuvem-no-app hidden>
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Antes de usar a nuvem</h3>
       <p class="nota">O que a Cloudflare vê, e o limite do mês</p>

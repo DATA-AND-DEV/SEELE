@@ -6,7 +6,19 @@ ponto de encontro, **num processo separado**, com usuário e serviço próprios,
 atrás do mesmo proxy TLS. Se ele cair, o login fica indisponível, e mais nada:
 ligar, hospedar e entrar em servidores continuam como sem conta.
 
-**Nada aqui foi implantado.** Este é o roteiro para o dono fazer quando quiser.
+**Implantado em 03/12/2026** na VPS de produção, com este roteiro:
+
+- o serviço do systemd `seele-contas` (`DynamicUser=yes`), com o banco em
+  `/var/lib/seele-contas/contas.db`, ouvindo só em `127.0.0.1:8390`;
+- o Caddy termina o TLS de `contas.seele.sh` e repassa para ele;
+- o e-mail sai pela Brevo, em SMTP `starttls` na porta 587, com o remetente
+  `contas@seele.sh` e o responder-para `contact@seele.sh`; a senha do SMTP fica
+  no arquivo de ambiente `/etc/seele-contas/smtp.env` (modo `600`), e só lá;
+- os cinco e-mails saem em `multipart/alternative`, com a imagem
+  `https://contas.seele.sh/email/chama@2x.png` servida pelo próprio serviço.
+
+O resto deste documento é o roteiro, para refazer a implantação ou mudar de
+máquina.
 
 ## O que ele guarda, e o que não consegue ler
 

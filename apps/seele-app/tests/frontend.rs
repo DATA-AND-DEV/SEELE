@@ -34147,6 +34147,88 @@ fn a_rede_guarda_a_chave_sem_mostra_la_e_o_aceite_diz_quem_paga() {
     }
 }
 
+/// **Na 2.0 a nuvem fica fora do app** (decisão do coordenador): o
+/// interruptor único `NUVEM_NO_APP` sai desligado, os dois blocos da nuvem de
+/// CONFIGURAÇÕES › REDE nascem escondidos e o JS os mantém assim, e
+/// `desenharNuvem` não pergunta nada ao Rust. O código e o aceite ficam (o
+/// teste de baixo continua valendo), para voltar com `true`. A bancada
+/// `nuvem-na-rede.cjs` prova o mesmo na página de verdade.
+#[test]
+fn a_nuvem_fica_fora_do_app_com_o_interruptor_desligado() {
+    let js = without_comments(&read("ui/camada-servidores.js"));
+    assert_eq!(
+        js.matches("const NUVEM_NO_APP = ").count(),
+        1,
+        "`NUVEM_NO_APP` sumiu de camada-servidores.js, ou apareceu duas vezes"
+    );
+    assert!(
+        js.contains("const NUVEM_NO_APP = false;"),
+        "a nuvem voltou ao app: `NUVEM_NO_APP` não está desligado"
+    );
+    assert!(
+        js.contains(
+            "for (const bloco of document.querySelectorAll(\"[data-nuvem-no-app]\")) bloco.hidden = !NUVEM_NO_APP;"
+        ),
+        "o interruptor deixou de esconder os blocos `[data-nuvem-no-app]`"
+    );
+    let corpo = js
+        .split("async function desenharNuvem() {")
+        .nth(1)
+        .expect("`desenharNuvem` saiu de camada-servidores.js");
+    assert!(
+        corpo.trim_start().starts_with("if (!NUVEM_NO_APP) return;"),
+        "`desenharNuvem` pergunta ao Rust mesmo com a nuvem fora do app"
+    );
+
+    let page = read("ui/index.html");
+    let inicio = page
+        .find("<!-- NUVEM-REDE-INICIO")
+        .expect("index.html sem o bloco NUVEM-REDE");
+    let fim = page
+        .find("<!-- NUVEM-REDE-FIM -->")
+        .expect("index.html abre NUVEM-REDE e não fecha");
+    let bloco = &page[inicio..fim];
+    let abertos = bloco.matches("<div class=\"server-bloco\"").count();
+    let escondidos = bloco
+        .matches("<div class=\"server-bloco\" data-nuvem-no-app hidden>")
+        .count();
+    assert_eq!(
+        (abertos, escondidos),
+        (2, 2),
+        "os blocos da nuvem em REDE não nascem todos escondidos"
+    );
+    assert_eq!(
+        page.matches("data-nuvem-no-app").count(),
+        2 + 1,
+        "`data-nuvem-no-app` fora dos dois blocos da nuvem (o terceiro é o comentário)"
+    );
+    // Fora dos blocos escondidos, REDE não fala da nuvem: nem o botão da seção
+    // nem o painel antes dos blocos.
+    let sem_comentarios = without_comments(&page);
+    let botao = sem_comentarios
+        .split("id=\"secao-rede\"")
+        .nth(1)
+        .and_then(|resto| resto.split("</button>").next())
+        .expect("index.html sem o botão #secao-rede");
+    assert!(
+        !botao.to_lowercase().contains("nuvem"),
+        "o botão de REDE ainda promete a nuvem: {botao}"
+    );
+    let painel = page
+        .split("<section id=\"painel-rede\"")
+        .nth(1)
+        .expect("index.html sem #painel-rede");
+    let antes_da_nuvem = &painel[..painel
+        .find("<!-- NUVEM-REDE-INICIO")
+        .expect("a nuvem saiu de REDE")];
+    assert!(
+        !without_comments(antes_da_nuvem)
+            .to_lowercase()
+            .contains("nuvem"),
+        "REDE fala da nuvem fora dos blocos escondidos"
+    );
+}
+
 /// CONFIGURAÇÕES › REDE, a nuvem de voz e tela de quem hospeda (plano «a voz e
 /// a tela pela nuvem», N4): o segredo do SFU e o token da API entram por campos
 /// que não os mostram, o aceite diz o que a Cloudflare vê e não vê e que o
