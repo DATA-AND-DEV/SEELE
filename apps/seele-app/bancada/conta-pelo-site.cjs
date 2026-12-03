@@ -144,13 +144,18 @@ async function subirOServico(origens, pasta) {
   return { filho, url: `http://${endereco}`, registro };
 }
 
-/** O último link de confirmação do registro do correio (quoted-printable desfeito). */
-async function linkDeConfirmacao(registro) {
-  for (let i = 0; i < 100; i += 1) {
-    const cru = fs.existsSync(registro) ? fs.readFileSync(registro, "utf8") : "";
-    const linhas = cru.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    const todos = [...linhas.matchAll(/(http:\/\/contas\.exemplo\/confirmar\?token=[A-Za-z0-9_-]+)/g)].map((m) => m[1]);
-    if (todos.length) return todos[todos.length - 1];
+/** Os links de confirmação do registro do correio, em ordem (quoted-printable desfeito). */
+function linksDoRegistro(registro) {
+  const cru = fs.existsSync(registro) ? fs.readFileSync(registro, "utf8") : "";
+  const linhas = cru.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  return [...new Set([...linhas.matchAll(/(http:\/\/contas\.exemplo\/confirmar\?token=[A-Za-z0-9_-]+)/g)].map((m) => m[1]))];
+}
+
+/** O link de confirmação que chegou depois dos `ja` que já havia. */
+async function linkDeConfirmacao(registro, ja) {
+  for (let i = 0; i < 150; i += 1) {
+    const todos = linksDoRegistro(registro);
+    if (todos.length > ja) return todos[todos.length - 1];
     await new Promise((ok) => setTimeout(ok, 100));
   }
   throw new Error("o e-mail de confirmação não chegou ao registro");
@@ -219,12 +224,13 @@ async function criarNoSite(pagina, origemDoSite, servico, { prefixo, pedidosAoSe
   await capturar(pagina, `${prefixo}-3-conferir-errada.png`);
   for (const n of posicoes) await pagina.fill(`input[data-posicao="${n}"]`, palavras[n - 1].toUpperCase());
   await capturar(pagina, `${prefixo}-3-conferir.png`);
+  const linksAntes = linksDoRegistro(servico.registro).length;
   await pagina.getByRole("button", { name: "Conferir e criar a conta" }).click();
 
   await pagina.waitForSelector('.criar-conta[data-passo="email"]', { timeout: 60000 });
   assert.ok((await pagina.textContent(".criar-conta__painel")).includes(email), "o aviso não diz o e-mail");
   await capturar(pagina, `${prefixo}-4-email.png`);
-  const link = await linkDeConfirmacao(servico.registro);
+  const link = await linkDeConfirmacao(servico.registro, linksAntes);
   await pagina.fill('input[type="url"]', link);
   await pagina.getByRole("button", { name: "Confirmar", exact: true }).click();
 

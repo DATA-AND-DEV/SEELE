@@ -49,7 +49,11 @@ async fn a_conta_criada_no_site_entra_no_app_com_a_mesma_identidade() {
         Entrou::OutraPessoa(troca) => troca,
         Entrou::MesmaPessoa { .. } => panic!("o aparelho já era a pessoa da conta"),
     };
-    assert_eq!(troca.resumo().codigo_novo, codigo, "o app abriu outra pessoa");
+    assert_eq!(
+        troca.resumo().codigo_novo,
+        codigo,
+        "o app abriu outra pessoa"
+    );
     conta.confirmar_troca(troca).unwrap();
     assert!(conta.estado().entrou);
     assert_eq!(conta.codigo().unwrap(), codigo);
@@ -57,7 +61,10 @@ async fn a_conta_criada_no_site_entra_no_app_com_a_mesma_identidade() {
     // As 24 palavras que a página mostrou são esta identidade.
     let da_frase = seele_conta::frase::ler(&palavras).unwrap();
     let no_disco = std::fs::read(casa.path().join("identity.key")).unwrap();
-    assert_eq!(no_disco, da_frase, "as palavras da página não são a identidade da conta");
+    assert_eq!(
+        no_disco, da_frase,
+        "as palavras da página não são a identidade da conta"
+    );
     assert!(conta.recuperar_pela_frase(&palavras).unwrap().is_none());
     println!("conta-criada-no-site (app): entrou como {codigo}");
 }
