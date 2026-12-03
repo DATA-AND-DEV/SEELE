@@ -36,7 +36,7 @@ use seele_proto::cego::{
     RecusaCega,
 };
 use seele_proto::cifra_de_midia::{Carga, Cifrador, Decifrador, ErroDeCifra};
-use seele_proto::control::ServerMessage;
+use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{ChannelId, PersonId};
 use seele_sessao::cego::Chaveiro;
 use serde::{Deserialize, Serialize};
@@ -503,21 +503,30 @@ impl CegoDaPagina {
                 let Some(chaveiro) = &self.chaveiro else {
                     return json!({ "abertas": [], "trancadas": trancadas.len() });
                 };
+                // Cada uma volta com o canal, o id e o corpo, que é o que o
+                // `Room::abrir_mensagem` confere; «ainda sem a chave» fica
+                // trancada, e a que não abre com a chave que há vai em
+                // `nao_abriram` (não volta a ser tentada).
                 let mut abertas = Vec::new();
+                let mut nao_abriram = Vec::new();
                 let mut ficaram = 0_usize;
                 for t in trancadas {
+                    let chave = json!({ "id": t.id, "canal": t.canal, "corpo": t.corpo });
                     match chaveiro.abrir_corpo(ChannelId(t.canal), PersonId(t.autor), &t.corpo) {
                         Ok(conteudo) => {
                             let mut aberta = conteudo_em_json(conteudo);
-                            if let Some(objeto) = aberta.as_object_mut() {
-                                objeto.insert("id".into(), t.id);
+                            if let (Some(objeto), Value::Object(chave)) =
+                                (aberta.as_object_mut(), chave)
+                            {
+                                objeto.extend(chave);
                             }
                             abertas.push(aberta);
                         }
-                        Err(_) => ficaram += 1,
+                        Err(ErroCego::SemChave(_)) => ficaram += 1,
+                        Err(_) => nao_abriram.push(chave),
                     }
                 }
-                json!({ "abertas": abertas, "trancadas": ficaram })
+                json!({ "abertas": abertas, "nao_abriram": nao_abriram, "trancadas": ficaram })
             }
             Pedido::Convite {
                 observacao,
@@ -573,6 +582,12 @@ impl CegoDaPagina {
         if recebido.chaves_novas {
             self.trocar_chaves_da_midia();
         }
+        // Este app respondeu ao pedido da primeira época: é o dono, e a
+        // interface lhe diz que perder todos os aparelhos é perder o histórico.
+        let criou_a_primeira = recebido
+            .enviar
+            .iter()
+            .any(|m| matches!(m, ClientMessage::CegoNovaEpoca { epoca: 1, .. }));
         let enviar: Vec<CegoDoCliente> = recebido
             .enviar
             .into_iter()
@@ -584,6 +599,7 @@ impl CegoDaPagina {
             "recusa": recebido.recusa,
             "convite_criado": recebido.convite_criado,
             "remetente": recebido.remetente,
+            "criou_a_primeira": criou_a_primeira,
         });
         if let (Some(objeto), Value::Object(estado)) = (resposta.as_object_mut(), self.estado()) {
             objeto.extend(estado);
@@ -737,7 +753,6 @@ mod testes {
 
     use super::*;
     use ed25519_dalek::Signer as _;
-    use seele_proto::control::ClientMessage;
 
     /// Uma página com acaso, uma identidade Ed25519 de semente fixa, e a
     /// chave de envelope sorteada como a página sorteia.
@@ -847,6 +862,7 @@ mod testes {
             panic!("{r}");
         };
         assert_eq!(envelopes.len(), 2, "o material da página confere");
+        assert_eq!(r["criou_a_primeira"], true);
         let r = dono.receber(&chaves_para(envelopes, 1));
         assert_eq!(r["chaves_novas"], true);
         assert_eq!(r["tem_a_chave"], true);
@@ -975,8 +991,16 @@ mod testes {
             ana.receber(&chaves_para(envelopes, 5))["chaves_novas"],
             true
         );
+        let torta = json!([{ "id": 4, "canal": 9, "autor": 1, "corpo": corpo }]);
+        let r = op(&mut ana.cego, json!({ "AbrirTrancadas": torta }));
+        assert_eq!(
+            r["nao_abriram"],
+            json!([{ "id": 4, "canal": 9, "corpo": corpo }])
+        );
         let r = op(&mut ana.cego, json!({ "AbrirTrancadas": trancada }));
         assert_eq!(r["abertas"][0]["id"], "m9");
+        assert_eq!(r["abertas"][0]["canal"], 3);
+        assert_eq!(r["abertas"][0]["corpo"], corpo);
         assert_eq!(r["abertas"][0]["texto"], "bom dia");
         assert_eq!(r["trancadas"], 0);
     }
