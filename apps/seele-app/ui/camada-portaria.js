@@ -211,8 +211,9 @@ async function desenharPortaria() {
   // na entrada, a camada não pode deixar dúvida de que hospedagem ela decide.
   const qual = $("portaria-qual-servidor");
   const nomeDaPorta = portariaAberta.nome ?? meuServidorNoAr?.nome ?? null;
-  $("portaria-titulo").textContent =
-    estado.hospedando && nomeDaPorta ? `Entrada de ${nomeDaPorta}` : "Quem pode entrar neste servidor";
+  // Como a caixa do protótipo (`Admin.tsx`, painel `requests`): «Pedidos para
+  // entrar» no título e o nome do servidor embaixo, no lugar do rótulo de cima.
+  $("portaria-titulo").textContent = estado.hospedando ? "Pedidos para entrar" : "Quem pode entrar neste servidor";
   if (qual) {
     qual.textContent = estado.hospedando
       ? `Pedidos para entrar em ${portariaAberta.nome ?? meuServidorNoAr?.nome ?? "seu servidor"} · neste computador`
@@ -264,8 +265,9 @@ function desenharCamadas(estado) {
   chip.hidden = !estado.hospedando;
   chip.textContent = rotuloDaPorta(estado);
   chip.dataset.batendo = String(estado.pendentes > 0);
+  // O nome do servidor, embaixo do título, como o subtítulo do protótipo.
   $("portaria-eyebrow").textContent = estado.hospedando
-    ? "Neste computador"
+    ? (hospedagemDaPorta(estado).nome ?? meuServidorNoAr?.nome ?? "Neste computador")
     : "Nenhum servidor ligado neste computador";
 }
 
