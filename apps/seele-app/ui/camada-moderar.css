@@ -81,7 +81,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
 }
 

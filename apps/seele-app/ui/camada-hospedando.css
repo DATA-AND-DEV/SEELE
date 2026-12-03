@@ -48,7 +48,7 @@
   box-sizing: border-box;
   padding: 36px 44px 32px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 32px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-negro-painel);
   font-family: var(--seele-ui);
   outline: none;
@@ -101,7 +101,7 @@
   flex-direction: column;
   gap: 12px;
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-osso) 9%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-osso) 3.5%, transparent);
 }
 

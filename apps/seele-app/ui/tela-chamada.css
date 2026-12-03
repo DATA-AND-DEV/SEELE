@@ -183,7 +183,7 @@
   background: var(--seele-negro-painel);
   margin: 16px 24px 0;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   overflow: hidden;
 }
 
@@ -919,7 +919,7 @@ body[data-vendo-tela="sim"] .varredura {
   border-bottom: var(--seele-b) solid var(--seele-linha);
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 .chamada-topo, .chamada-acoes { background: var(--seele-negro-absoluto); }
 #chamada-grade { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-content: start; }
@@ -1153,7 +1153,7 @@ body[data-vendo-tela="sim"] .varredura {
      fica só dentro do vídeo (`.chamada-palco-imagem`). */
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
 }
 /* Sem transmissão, sem caixa: o `display: flex` da moldura venceria o
    `hidden`, e a caixa vazia voltaria. */
@@ -1200,7 +1200,7 @@ body[data-vendo-tela="sim"] .varredura {
 :root:not([data-casca="celular"]) .chamada-cartao {
   padding: 0;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 :root:not([data-casca="celular"]) .chamada-cartao[data-fala="sim"] {
@@ -1276,7 +1276,7 @@ body[data-vendo-tela="sim"] .varredura {
   flex: 0 0 auto;
   margin: 12px 22px 0;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   font-family: var(--seele-ui);
   font-size: 14px;
   line-height: 1.4;

@@ -329,7 +329,7 @@
   flex-direction: column;
   background: var(--seele-negro-painel);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 32px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
   font-family: var(--seele-ui);
 }
@@ -403,7 +403,7 @@
 }
 .mods-acoes > .nomear-confirmar { font-weight: 600; }
 @media (max-width: 700px) {
-  .mods-caixa { border-radius: 24px; }
+  .mods-caixa { border-radius: var(--seele-raio-painel); }
   .mods-cabeca { padding: 24px 20px 0; }
   .mods-titulo { font-size: 30px; }
   .mods-corpo-geral { padding: 16px 20px 0; gap: 16px; }
@@ -470,7 +470,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-laranja-nerv) 12%, transparent);
   font-weight: 500;
 }
@@ -528,7 +528,7 @@
   line-height: 1.5;
   color: var(--seele-osso);
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 40%, transparent);
-  border-radius: 16px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 50%, transparent);
 }
 .mods-acoes > button { min-height: 52px; padding: 0 22px; }
@@ -595,7 +595,7 @@
   padding: 16px 20px;
   background: color-mix(in srgb, var(--seele-osso) 5%, transparent);
   border: 1px solid color-mix(in srgb, var(--seele-osso) 9%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   align-items: flex-start;
 }
 .mods-alcances {

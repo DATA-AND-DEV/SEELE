@@ -224,7 +224,7 @@
   box-sizing: border-box;
   padding: 36px 44px 32px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 32px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-negro-painel);
   font-family: var(--seele-ui);
 }
@@ -341,7 +341,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-laranja-nerv) 12%, transparent);
   color: var(--seele-laranja-nerv);
 }
@@ -362,7 +362,7 @@
   gap: 16px;
   padding: 18px 20px;
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-osso) 9%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-osso) 3.5%, transparent);
 }
 

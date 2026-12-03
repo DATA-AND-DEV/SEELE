@@ -49,9 +49,10 @@
 }
 
 /* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada — o negro quente com a
-   grade de pontos e, sobre ele, painéis de vidro de 24px separados por 12px: o
-   cabeçalho, a fila e as camadas de entrada. */
+   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
+   por 12px: o cabeçalho, a fila e as camadas de entrada. Na 2.0 (Frequência) o
+   fundo é o grafite liso, sem a grade de pontos, e os painéis deixaram o vidro
+   pelos raios de `tokens.css`. */
 .portaria-caixa {
   position: relative;
   box-sizing: border-box;
@@ -63,10 +64,9 @@
   gap: 12px;
   padding: 16px;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   box-shadow: var(--seele-sombra);
   overflow: hidden;
 }
@@ -373,7 +373,7 @@
   padding: 16px 18px;
   border: var(--seele-b) solid var(--seele-controle-borda);
   background: color-mix(in srgb, var(--seele-osso) 3.5%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 .portaria-cartao:not(:has(.portaria-veredito)) {
@@ -594,7 +594,7 @@
   flex-direction: column;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
 }
 

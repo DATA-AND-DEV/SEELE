@@ -53,7 +53,7 @@
   overflow: hidden;
   padding: 28px 30px 26px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-negro-painel);
   font-family: var(--seele-ui);
 }

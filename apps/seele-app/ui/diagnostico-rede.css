@@ -19,8 +19,7 @@ body {
   padding: 16px;
   box-sizing: border-box;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
 }
 * { scrollbar-width: thin; scrollbar-color: var(--seele-linha-forte) transparent; }
 main {
@@ -32,7 +31,7 @@ main {
   flex-direction: column;
   gap: 18px;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-vidro);
 }
 .diag-marca { display: flex; align-items: center; gap: 12px; }

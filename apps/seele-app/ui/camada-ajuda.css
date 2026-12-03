@@ -63,7 +63,7 @@
   padding: 32px 36px;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
 }
 

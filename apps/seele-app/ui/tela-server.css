@@ -1418,12 +1418,11 @@
    Inter Tight, controles em pílula e cartões de 18px.
    ====================================================================== */
 
-/* ---- a casca: coluna de seções + painel de conteúdo, sobre a grade de pontos ---- */
+/* ---- a casca: coluna de seções + painel de conteúdo, sobre o fundo (a grade de pontos saiu na 2.0) ---- */
 @media (min-width: 701px) {
   .camada-server {
     padding: 16px;
-    background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-    background-size: 6px 6px;
+    background-image: none;
   }
   .camada-server > .server {
     grid-template-columns: 248px minmax(0, 1fr);
@@ -1522,7 +1521,7 @@
 #painel-audio .server-campo > .rotulo { grid-column: 1; align-self: start; padding-top: 4px; }
 #painel-audio .server-campo > :not(.rotulo) { grid-column: 2; min-width: 0; }
 #painel-audio .server-dispositivos { max-width: 520px; }
-#painel-audio .server-dispositivo { background: var(--seele-campo); border-color: var(--seele-campo-borda); border-radius: 14px; }
+#painel-audio .server-dispositivo { background: var(--seele-campo); border-color: var(--seele-campo-borda); border-radius: var(--seele-raio-cartao); }
 #painel-audio .server-dispositivo[data-escolhido="sim"] { border-color: color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent); }
 #painel-audio .server-modos,
 #painel-audio .server-regua { max-width: 520px; }
@@ -1729,7 +1728,7 @@
   margin: 0;
   padding: 10px 10px 10px 18px;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 #painel-mods .mods-rascunho:has(#mods-salvar:not(:disabled)) {
@@ -2018,7 +2017,7 @@
     column-gap: 0;
     row-gap: 2px;
     padding: 14px 16px;
-    border-radius: 18px;
+    border-radius: var(--seele-raio-cartao);
   }
   #painel-mods #lista-mods > li > .mods-linha-gestao::before {
     content: "";

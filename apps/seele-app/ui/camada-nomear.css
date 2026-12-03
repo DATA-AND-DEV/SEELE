@@ -292,7 +292,7 @@
 .nomear-caixa, #perfil .perfil-caixa {
   background: var(--seele-negro-painel);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   font-family: var(--seele-ui);
 }
 /* `position: relative` para ficar sobre o véu, que é irmão dele no `::before`.

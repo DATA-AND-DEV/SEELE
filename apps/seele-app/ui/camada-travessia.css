@@ -89,7 +89,7 @@
   padding: 30px 32px;
   border: 1px solid var(--seele-controle-borda);
   background: var(--seele-negro-painel);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   font-family: var(--seele-ui);
 }
 .travessia-marca {
@@ -151,6 +151,6 @@
   white-space: normal;
 }
 @media (max-width: 560px) {
-  .travessia-caixa { padding: 22px 18px; border-radius: 24px; }
+  .travessia-caixa { padding: 22px 18px; border-radius: var(--seele-raio-painel); }
   .travessia-titulo { font-size: 26px; }
 }

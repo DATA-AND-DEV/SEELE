@@ -69,7 +69,7 @@
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 50%, transparent);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 55%, var(--seele-negro-absoluto));
   overflow: hidden;
 }

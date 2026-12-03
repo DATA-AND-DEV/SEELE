@@ -38,9 +38,9 @@
 }
 
 /* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada — o negro quente com a
-   grade de pontos, e sobre ele painéis de vidro de 24px separados por 12px: o
-   cabeçalho, a lista, o editor. A camada ocupa a JANELA INTEIRA (o esqueleto da
+   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
+   por 12px: o cabeçalho, a lista, o editor (na 2.0, sobre o grafite liso e sem
+   a grade de pontos). A camada ocupa a JANELA INTEIRA (o esqueleto da
    área útil): o cabeçalho, as abas e a regra em cima, e embaixo a lista e o
    editor lado a lado, cada um rolando na própria linha. O que fica estreito é o
    parágrafo (`--seele-leitura`), e não a caixa. Os recuos do aparelho (a ilha e
@@ -58,10 +58,9 @@
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   overflow: hidden;
 }
 
@@ -345,7 +344,7 @@
   color: var(--seele-osso);
   background: none;
   border: var(--seele-b) solid transparent;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   cursor: pointer;
 }
 
@@ -814,7 +813,7 @@
   padding: 8px 12px;
   min-height: 44px;
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
   cursor: pointer;
 }
@@ -854,7 +853,7 @@
   align-items: baseline;
   padding: 10px 12px;
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 

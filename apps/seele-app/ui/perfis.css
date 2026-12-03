@@ -689,7 +689,7 @@ section:has(> #perfil-folha:not([hidden])) > :not(#perfil-folha) { display: none
   gap: 18px;
   padding: 30px 32px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
 }
 .ficha-cabeca { display: flex; align-items: center; gap: 12px; }
@@ -747,7 +747,7 @@ section:has(> #perfil-folha:not([hidden])) > :not(#perfil-folha) { display: none
   min-height: 44px;
   padding: 4px 16px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 16px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-controle);
   font-size: 13px;
   color: var(--seele-osso-apagado);

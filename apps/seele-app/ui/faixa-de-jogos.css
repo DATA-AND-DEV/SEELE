@@ -86,7 +86,7 @@
   box-sizing: border-box;
   padding: 16px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-negro-painel);
 }
 
