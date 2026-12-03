@@ -498,6 +498,10 @@ div.canais-servidor-linha:has(> #canais-servidor-marca) { gap: 12px; }
 }
 .operador-estado:is([data-estado="microfone-desligado"], [data-estado="som-desligado"])::before { background: var(--seele-laranja-claro); }
 .operador-estado[data-estado="sem-conexao"]::before { background: var(--seele-vermelho-claro); }
+/* Sobre a cor do perfil ou a capa, o apagado não chega a 4,5:1 no pior ponto
+   do degradê (`bancada/cor-do-perfil.cjs`): o estado fica no texto do
+   núcleo, como o nome ao lado dele. */
+#tela-sessao .operador:is([data-capa-de-cor], [data-com-capa]) .operador-estado { color: var(--nucleo-texto); }
 
 /* Os ícones do protótipo (`Icon.tsx`): traço na cor do texto. */
 .menu-servidor-item > svg.icone-ui { flex: 0 0 auto; color: var(--seele-osso-apagado); }
