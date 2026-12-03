@@ -372,6 +372,17 @@
   :where(:root[data-casca="celular"]) .maquina-mudou { font-size: calc(12px * var(--cel-escala)); }
 }
 
+/* camada-importar.css */
+:where(:root[data-casca="celular"]) .importar-rotulo { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .importar-titulo { font-size: calc(28px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .importar-aviso { font-size: calc(15px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .importar-lista { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .importar-explicacao { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .importar-campo { font-size: calc(13px * var(--cel-escala)); }
+@media (max-width: 640px) {
+  :where(:root[data-casca="celular"]) .importar-titulo { font-size: calc(22px * var(--cel-escala)); }
+}
+
 /* faixa-de-jogos.css */
 :where(:root[data-casca="celular"]) .selo-de-jogo { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .painel-jogos-titulo { font-size: calc(12px * var(--cel-escala)); }
