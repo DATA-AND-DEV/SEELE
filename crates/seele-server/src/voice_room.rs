@@ -3208,6 +3208,71 @@ mod tests {
         );
     }
 
+    /// **A tela cifrada do servidor cego passa íntegra** (ADR 0076): a sala
+    /// repassa os bytes do quadro sem olhar a carga, e quem assiste decifra
+    /// com a chave de mídia da época. E o detector de quadro-chave do caminho
+    /// RTP (`e_quadro_chave_h264`) segue reconhecendo o IDR, porque o claro do
+    /// H.264 fica no começo do quadro, e a parte cifrada leva a prevenção de
+    /// emulação (nenhum código de início falso no meio da cifra).
+    #[test]
+    fn a_tela_cifrada_do_servidor_cego_passa_integra() {
+        use seele_proto::cifra_de_midia::{Carga, Cifrador, Decifrador};
+        use seele_proto::screen::e_quadro_chave_h264;
+
+        let chave = seele_proto::cego::ChaveDoGrupo {
+            epoca: 1,
+            chave: [7; 32],
+        }
+        .chave_de_midia();
+        let mut cifrador = Cifrador::novo_cego(&chave, 42);
+        // SPS, PPS e uma fatia IDR (tipo 5), depois uma fatia P (tipo 1).
+        let mut idr = vec![
+            0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80,
+        ];
+        idr.extend([0, 0, 0, 1, 0x65, 0x88, 0x84]);
+        idr.extend((0..2000_u32).map(|i| (i * 31 % 251) as u8));
+        let mut fatia_p = vec![0, 0, 0, 1, 0x41, 0x9a, 0x02];
+        fatia_p.extend((0..1500_u32).map(|i| (i * 17 % 253) as u8));
+        let idr_cifrado = cifrador.cifrar(Carga::Video, &idr).unwrap();
+        let p_cifrado = cifrador.cifrar(Carga::Video, &fatia_p).unwrap();
+        assert!(
+            e_quadro_chave_h264(&idr_cifrado),
+            "o IDR cifrado deixou de ser quadro-chave"
+        );
+        assert!(
+            !e_quadro_chave_h264(&p_cifrado),
+            "a fatia P cifrada virou quadro-chave"
+        );
+
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _alice = espectador(&mut voice_room, 1);
+        let mut bob = espectador(&mut voice_room, 2);
+        let _fim = compartilhar(&mut voice_room, 1, 7);
+        let mut de_bob = bob.try_recv().unwrap();
+        let mut enquadrado = |carga: &[u8], e_chave: bool| {
+            let mut bytes = vec![u8::from(e_chave)];
+            bytes.extend_from_slice(&(carga.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(carga);
+            voice_room.handle(VoiceRoomCommand::TelaBytes {
+                from: PersonId(1),
+                bytes: bytes.clone(),
+            });
+            bytes
+        };
+        let mut esperado = enquadrado(&idr_cifrado, true);
+        esperado.extend(enquadrado(&p_cifrado, false));
+        let recebido = recebido(&mut de_bob);
+        assert_eq!(recebido, esperado, "a sala mexeu nos bytes da tela cifrada");
+
+        let mut decifrador = Decifrador::com_chaves(&[chave]);
+        let (remetente, claro) = decifrador
+            .decifrar_cego(Carga::Video, &idr_cifrado)
+            .unwrap();
+        assert_eq!((remetente, claro), (42, idr));
+        let (_, claro) = decifrador.decifrar_cego(Carga::Video, &p_cifrado).unwrap();
+        assert_eq!(claro, fatia_p);
+    }
+
     #[test]
     fn quem_entra_no_meio_so_e_ligado_num_quadro_chave() {
         // N muda no meio da transmissão, e é o §5.1 em movimento. Ligar alguém

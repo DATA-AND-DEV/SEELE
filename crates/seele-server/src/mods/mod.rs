@@ -1310,6 +1310,31 @@ pub fn carregar_do_disco(
     (prontos, queixas)
 }
 
+/// **Num servidor cego, as metades que leem mensagens não sobem** (ADR 0076):
+/// o servidor não tem a chave, e um MOD que trata `MessageReceived` ou
+/// `MessageEdited` aqui só leria cifra. Esses rodam nos apps dos membros.
+/// Cada recusada é dita no registro, com o motivo.
+#[must_use]
+pub fn os_que_rodam_aqui(fontes: Vec<MetadeDeServidor>, cego: bool) -> Vec<MetadeDeServidor> {
+    if !cego {
+        return fontes;
+    }
+    fontes
+        .into_iter()
+        .filter(|metade| {
+            let le = crate::cego::mod_le_mensagens(&metade.fonte);
+            if le {
+                tracing::error!(
+                    mod_id = %metade.id,
+                    "MOD não carregado: num servidor cego, uma metade de servidor que lê \
+                     mensagens não roda (o servidor não tem a chave; ela roda nos apps)"
+                );
+            }
+            !le
+        })
+        .collect()
+}
+
 /// **A API de um pacote instalado, pela regra só** (tarefa 13 do plano da F3,
 /// Step 5b; condição da orquestradora, 10/10).
 ///
