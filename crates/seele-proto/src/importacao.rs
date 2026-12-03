@@ -167,6 +167,10 @@ pub enum RecusaDeImportacao {
     FiguraInvalida,
     /// O servidor não conseguiu gravar (o disco, o banco).
     Falhou,
+    /// **Num servidor cego, um corpo (ou um anexo) em claro** (ADR 0076): o
+    /// app que importa tem de cifrar com a chave da época, como num envio
+    /// comum; nada é gravado.
+    ServidorCego,
 }
 
 /// O cabeçalho do fluxo de um anexo histórico

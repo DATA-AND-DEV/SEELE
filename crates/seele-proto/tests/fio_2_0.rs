@@ -2215,6 +2215,7 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
                 "AnexoGrande",
                 "FiguraInvalida",
                 "Falhou",
+                "ServidorCego",
             ],
         ),
     ];

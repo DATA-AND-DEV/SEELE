@@ -211,4 +211,7 @@ b980efbbec57784a030997a64dabd02a65c2dbfc0530593dccfb39ec7b04234f  v8.json
 #   (`importar_dono` … `importar_estado_gravar`, em `main.rs`), `sentido` ganha
 #   `importar` (o que cada verbo faz, os tetos e quem confere), e `recusas`
 #   ganha `importar`, a lista fechada que a tela traduz, com `servidor-antigo`.
-a40451ef85c6a183477993e36d8458245cee25244203ad425da4a438e1cee6e7  v9.json
+# - Emenda (03/12/2026, t9d, ao juntar o servidor cego): `recusas.importar`
+#   ganha `servidor-cego`, a recusa do servidor cego a um corpo ou anexo
+#   importado em claro (`RecusaDeImportacao::ServidorCego`).
+f1804003c1abfddb7f59b4722de01f90c64753b98814d38a5222e1f13faa363e  v9.json

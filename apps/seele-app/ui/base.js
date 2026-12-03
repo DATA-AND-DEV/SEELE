@@ -4616,6 +4616,7 @@ const RECUSAS_AO_MOD = Object.freeze([
   "autor-nao-importado",
   "data-invalida",
   "figura-invalida",
+  "servidor-cego",
 ]);
 
 /**

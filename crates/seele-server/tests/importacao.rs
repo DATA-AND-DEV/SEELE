@@ -128,6 +128,23 @@ struct Par {
 }
 
 async fn entrar(endereco: SocketAddr, semente: u8) -> Result<Par> {
+    entrar_com(endereco, semente, None).await
+}
+
+/// O material de chave que o app nativo publica num servidor cego: a X25519
+/// derivada da semente, assinada pela identidade (como em `tests/cego.rs`).
+fn material(semente: u8) -> Vec<u8> {
+    use seele_proto::cego;
+    let publica = cego::ChaveDeEnvelope::da_semente(&[semente; 32]).publica();
+    let assinatura = SigningKey::from_bytes(&[semente; 32]).sign(&cego::o_que_se_assina(&publica));
+    cego::material(&publica, &assinatura.to_bytes())
+}
+
+async fn entrar_com(
+    endereco: SocketAddr,
+    semente: u8,
+    material_e2ee: Option<Vec<u8>>,
+) -> Result<Par> {
     let mut ligado = comum::ligar(endereco).await?;
     let chave = SigningKey::from_bytes(&[semente; 32]);
     frame::write(
@@ -138,7 +155,7 @@ async fn entrar(endereco: SocketAddr, semente: u8) -> Result<Par> {
             nickname: format!("pessoa{semente:03}"),
             public_key: publica(semente).to_vec(),
             join_secret: None,
-            material_e2ee: None,
+            material_e2ee,
             apis_de_mod: seele_proto::mods::APIS_ACEITAS.to_vec(),
         },
     )
@@ -794,33 +811,33 @@ async fn o_anexo_historico_respeita_o_teto_e_a_origem() -> Result<()> {
     Ok(())
 }
 
-/// **No servidor cego, o corpo é guardado como veio**: um lote cujo corpo é o
-/// blob de `cego::cifrar_corpo` entra, e o texto em claro não está no arquivo
-/// do banco.
-///
-/// Espera o modo cego no servidor (a frente t98): hoje o `ServerConfig` não
-/// tem como ligá-lo. Quando tiver, troque o `servidor_cego` abaixo e tire o
-/// `#[ignore]`.
+/// **No servidor cego, o corpo é guardado como veio** (ADR 0076 e 0077): um
+/// `seeled --cego` de verdade aceita o lote cujo corpo é o blob de
+/// `cego::cifrar_corpo`, e o texto em claro não está no arquivo do banco nem no
+/// WAL. E **o lote em claro é recusado** com `ServidorCego`, inteiro: nem a
+/// mensagem cifrada que vinha junto entra.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "espera o modo cego no servidor (t98)"]
 async fn no_servidor_cego_o_corpo_cifrado_e_guardado_como_veio() -> Result<()> {
+    std::env::set_var(seele_server::alcance::encontro::VARIAVEL, "nao");
     let pasta = tempfile::tempdir()?;
     let banco = pasta.path().join("seele.db");
     let config = ServerConfig {
         name: "Cega".into(),
         listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        modo_local: true,
         database: Location::File(banco.clone()),
         proprietario: Some(seele_proto::transport::key_fingerprint(&publica(DONA))),
-        // TODO(t98): ligar o modo cego aqui, quando o `ServerConfig` o tiver.
+        cego: true,
         ..ServerConfig::default()
     };
     let daemon = Arc::new(Daemon::bind(config).await?);
-    let endereco = daemon.local_addr()?;
+    assert!(daemon.e_cego(), "o servidor do teste não subiu cego");
+    let endereco = SocketAddr::from(([127, 0, 0, 1], daemon.local_addr()?.port()));
     let atendendo = Arc::clone(&daemon);
     tokio::spawn(async move {
         let _ = atendendo.run().await;
     });
-    let mut dona = entrar(endereco, DONA).await?;
+    let mut dona = entrar_com(endereco, DONA, Some(material(DONA))).await?;
     let RespostaDaImportacao::Pessoa { pessoa: ana, .. } =
         dona.importar(pessoa("discord:600", "Ana")).await
     else {
@@ -828,9 +845,25 @@ async fn no_servidor_cego_o_corpo_cifrado_e_guardado_como_veio() -> Result<()> {
     };
     let canal = dona.canal;
     const SEGREDO: &str = "texto em claro que o servidor cego nunca vê";
+    const CLARO: &str = "outro texto que chegou sem cifra";
     // O blob como o app o faz: `seele_proto::cego::cifrar_corpo` com a
     // chave da época, a AD presa ao canal e à pessoa importada.
     let corpo = cifrado_de_teste(SEGREDO, canal, ana);
+
+    // Um lote com um corpo em claro: recusado inteiro, nada gravado.
+    assert_eq!(
+        dona.importar(historico(
+            canal,
+            vec![
+                mensagem("discord:601", ana, DATA_MINIMA + 5, &corpo),
+                mensagem("discord:602", ana, DATA_MINIMA + 6, CLARO),
+            ],
+        ))
+        .await,
+        RespostaDaImportacao::Recusada(RecusaDeImportacao::ServidorCego)
+    );
+
+    // O lote só com o blob entra.
     assert_eq!(
         dona.importar(historico(
             canal,
@@ -843,15 +876,32 @@ async fn no_servidor_cego_o_corpo_cifrado_e_guardado_como_veio() -> Result<()> {
         }
     );
     daemon.shutdown();
+    let conexao =
+        rusqlite::Connection::open_with_flags(&banco, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let guardado: String = conexao.query_row(
+        "SELECT body FROM messages WHERE origem = 'discord:601'",
+        [],
+        |linha| linha.get(0),
+    )?;
+    assert_eq!(guardado, corpo, "o servidor cego mexeu no blob");
+    let do_claro: i64 = conexao.query_row(
+        "SELECT COUNT(*) FROM messages WHERE origem = 'discord:602'",
+        [],
+        |linha| linha.get(0),
+    )?;
+    assert_eq!(do_claro, 0, "a mensagem em claro entrou");
+    drop(conexao);
     let arquivo = std::fs::read(&banco)?;
     let wal = std::fs::read(pasta.path().join("seele.db-wal")).unwrap_or_default();
-    for bytes in [&arquivo, &wal] {
-        assert!(
-            !bytes
-                .windows(SEGREDO.len())
-                .any(|janela| janela == SEGREDO.as_bytes()),
-            "o texto em claro está no arquivo do banco"
-        );
+    for segredo in [SEGREDO, CLARO] {
+        for bytes in [&arquivo, &wal] {
+            assert!(
+                !bytes
+                    .windows(segredo.len())
+                    .any(|janela| janela == segredo.as_bytes()),
+                "o texto em claro está no arquivo do banco: {segredo}"
+            );
+        }
     }
     Ok(())
 }

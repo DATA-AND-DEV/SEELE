@@ -197,6 +197,7 @@ pub const fn nome_da_recusa(recusa: RecusaDeImportacao) -> &'static str {
         RecusaDeImportacao::AnexoGrande => "anexo-grande",
         RecusaDeImportacao::FiguraInvalida => "figura-invalida",
         RecusaDeImportacao::Falhou => "falhou",
+        RecusaDeImportacao::ServidorCego => "servidor-cego",
     }
 }
 
@@ -580,6 +581,7 @@ mod testes {
             AnexoGrande,
             FiguraInvalida,
             Falhou,
+            ServidorCego,
         ];
         let nomes: std::collections::BTreeSet<_> =
             todas.iter().map(|r| nome_da_recusa(*r)).collect();

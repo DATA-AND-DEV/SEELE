@@ -274,6 +274,8 @@ const ImportadorDoDiscord = (() => {
         return "Só o proprietário deste servidor do SEELE pode importar.";
       case "falta-a-chave":
         return "Este servidor guarda tudo cifrado, e este computador ainda não tem a chave dele. Entre no servidor e tente de novo.";
+      case "servidor-cego":
+        return "Este servidor guarda tudo cifrado e recusou uma mensagem que saiu sem cifra. Atualize o app e rode de novo: ela continua de onde parou.";
       case "resposta-estranha":
         return "O Discord respondeu algo que não deu para entender. Rode de novo: ela continua de onde parou.";
       default:

@@ -5307,7 +5307,12 @@ async fn run_session(
                     | ClientMessage::ImportarHistorico { .. }) => {
                         let atendido = {
                             let mut db = server.persistence.lock().await;
-                            crate::importacao::atender(&mut db, session.person, &m)
+                            crate::importacao::atender(
+                                &mut db,
+                                session.person,
+                                &m,
+                                server.cego.is_some(),
+                            )
                         };
                         if let Some(atendido) = atendido {
                             escrever!(&atendido.mensagem()).await?;

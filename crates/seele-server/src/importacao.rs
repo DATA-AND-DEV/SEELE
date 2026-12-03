@@ -92,6 +92,7 @@ pub fn atender(
     persistence: &mut Persistence,
     quem: PersonId,
     mensagem: &ClientMessage,
+    cego: bool,
 ) -> Option<Atendido> {
     let pedido = match mensagem {
         ClientMessage::ImportarCargo { pedido, .. }
@@ -101,6 +102,13 @@ pub fn atender(
         _ => return None,
     };
     Some(match e_o_dono(persistence, quem) {
+        // **Num servidor cego, só o envelope cego** (ADR 0076), a mesma regra
+        // do `SendMessage` (`crate::cego::corpo_aceito`): um lote com um corpo
+        // em claro é recusado inteiro, e nada é gravado.
+        Ok(true) if cego && lote_em_claro(mensagem) => {
+            tracing::info!(pessoa = %quem, pedido, "importação recusada: corpo em claro num servidor cego");
+            Atendido::recusado(pedido, RecusaDeImportacao::ServidorCego)
+        }
         Ok(true) => match executar(persistence, quem, pedido, mensagem) {
             Ok(atendido) => atendido,
             Err(erro) => {
@@ -117,6 +125,15 @@ pub fn atender(
             Atendido::recusado(pedido, RecusaDeImportacao::Falhou)
         }
     })
+}
+
+/// Se um lote de histórico leva algum corpo que não é um envelope cego.
+fn lote_em_claro(mensagem: &ClientMessage) -> bool {
+    matches!(
+        mensagem,
+        ClientMessage::ImportarHistorico { lote, .. }
+            if lote.iter().any(|m| !seele_proto::cego::e_corpo_cego(&m.corpo))
+    )
 }
 
 /// Os verbos, já sabido que quem pede é o dono.
@@ -338,6 +355,10 @@ async fn receber_bytes(
             tracing::info!(%pessoa, "anexo histórico recusado: não é o proprietário");
             return recusa(RecusaDeImportacao::SoODono);
         }
+        if !crate::cego::corpo_aceito(server, &mensagem.corpo) {
+            tracing::info!(%pessoa, "anexo histórico recusado: corpo em claro num servidor cego");
+            return recusa(RecusaDeImportacao::ServidorCego);
+        }
         if let Some(id) = banco::mensagem_da_origem(guard.connection(), canal, &mensagem.origem)? {
             return Ok(RespostaDaImportacao::Anexo {
                 mensagem: id,
@@ -381,8 +402,8 @@ async fn receber_bytes(
         }
     };
 
-    // Num servidor cego, o cabeçalho cego é conferido antes de qualquer byte
-    // ir ao disco, como no anexo comum.
+    // Num servidor cego, os bytes também: o cabeçalho cego é conferido antes
+    // de qualquer byte ir ao disco, como no anexo comum.
     let chegou = crate::transfer::drain(
         fluxo,
         reserva.scratch(),

@@ -1014,6 +1014,7 @@
       "autor-nao-importado (o autor de uma mensagem não é uma pessoa importada)",
       "data-invalida (a data de uma mensagem está antes da mínima ou no futuro)",
       "figura-invalida (a figura não é um PNG que caiba no teto do ícone)",
+      "servidor-cego (num servidor cego, um corpo ou um anexo chegou em claro: nada foi gravado)",
       "servidor-antigo (o servidor negociou menos que 16 e não conhece a importação: nada foi escrito no fio)",
       "valor-invalido (a forma do pedido está errada: campo)",
       "sessao-encerrada",
