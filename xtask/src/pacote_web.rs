@@ -598,10 +598,21 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   a mesma folga relativa que o anterior deixava sobre a base (0,24%), e
 ///   não autoriza o próximo crescimento sem nova medida. Brotli não medido,
 ///   nem o download no aparelho.
+/// - **03/12/2026 (a lista de quem tem a chave, fio 17, ADR 0076), medido
+///   antes de subir:** a base é a v2.0.0 (`62842cfd`), 2 658 761 bytes neste
+///   perfil (a linha de cima mediu 2 658 694 na mesma árvore). Esta linha dá
+///   **2 714 627** (+55 933, 2,1% sobre a medida da linha de cima); gzip -9
+///   local, 784 881. É o serde (postcard e JSON, pelos quatro caminhos da
+///   ponte) do `CegoRegistrar`, do `CegoLista` e do `RegistroDaChave`, e da
+///   `ListaConferida` que a ponte devolve ao retrato (`cego_lista`). A
+///   conferência em si mora no `seele_web_cego.wasm`. Nenhum crate novo no
+///   grafo. O teto deixa a mesma folga relativa (0,24%), por decisão do
+///   coordenador, e não autoriza o próximo crescimento sem nova medida.
+///   Brotli não medido, nem o download no aparelho.
 ///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_665_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_721_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
@@ -629,7 +640,14 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_665_000;
 ///   crate novo no grafo. O teto deixa a mesma folga relativa que o anterior
 ///   deixava sobre a base (0,46%), e não autoriza o próximo crescimento sem
 ///   nova medida.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_004_000;
+/// - **03/12/2026 (a lista de quem tem a chave, fio 17, ADR 0076), medido
+///   antes de subir:** sobre os 2 990 277 da linha de cima, esta linha dá
+///   **3 045 694** (+55 417, 1,9%); gzip -9 local, 927 973. O mesmo
+///   crescimento do [`TETO_DO_WASM_DA_PAGINA`] (o serde das mensagens novas e
+///   da lista conferida). Nenhum crate novo no grafo. O teto deixa a mesma
+///   folga relativa (0,46%), por decisão do coordenador; outro ramo que mexa
+///   neste `.wasm` soma a medida dele na integração.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_060_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
@@ -662,7 +680,17 @@ const EXPORTACAO_DA_CIFRA: &str = "nuvem_cifrar";
 ///   aparelho. O teto deixa ~2% sobre a medida, e não autoriza o próximo
 ///   crescimento sem nova medida; tirar o `serde_json` (~100 KB, com a
 ///   formatação de número) é a folga conhecida.
-pub(crate) const TETO_DO_WASM_DO_CEGO: usize = 410_000;
+/// - **03/12/2026 (a lista de quem tem a chave, fio 17), medido antes de
+///   subir:** **522 113** bytes (+120 753 sobre os 401 360 de cima, 30%;
+///   gzip -9 local, 196 176). É a conferência da lista no chaveiro
+///   (`seele_proto::quem_tem_a_chave::conferir_lista`: a cadeia de quem
+///   entregou a quem, a assinatura de cada registro, o resumo de cada
+///   envelope, o código para ler em voz alta), o estado da lista e o JSON da
+///   `ListaConferida` e dos registros a assinar, que vão e voltam da página.
+///   Trocar o `HashSet` da cadeia por um `BTreeSet` tirou 389 bytes, e ficou.
+///   Nenhum crate novo no grafo. O teto deixa ~2% sobre a medida, por decisão
+///   do coordenador, e não autoriza o próximo crescimento sem nova medida.
+pub(crate) const TETO_DO_WASM_DO_CEGO: usize = 533_000;
 
 /// A exportação que só o `.wasm` do servidor cego tem.
 const EXPORTACAO_DO_CEGO: &str = "cego_operar";

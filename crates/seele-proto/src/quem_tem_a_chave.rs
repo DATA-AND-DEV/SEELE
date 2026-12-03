@@ -18,7 +18,7 @@
 //! Puro, sem E/S, sem relógio e sem acaso: o mesmo código no servidor (que
 //! confere antes de guardar), no app, no `.wasm` da página e nos testes.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest as _, Sha256};
 
@@ -501,7 +501,7 @@ pub fn conferir_lista(contexto: &Contexto<'_>, entradas: &[EntradaDaLista]) -> L
         .collect();
     let duas_origens = origens.len() > 1;
     // Quem tem a chave de cada época, pela cadeia: (época, pessoa, identidade).
-    let mut na_cadeia: HashSet<(u32, PersonId, Vec<u8>)> = HashSet::new();
+    let mut na_cadeia: BTreeSet<(u32, PersonId, Vec<u8>)> = BTreeSet::new();
     let minha = contexto.eu.map(|(eu, id)| (eu, id.to_vec()));
     loop {
         let mut cresceu = false;
