@@ -32,6 +32,10 @@ thiserror = "2.0.19"
 # `seele-web`, e a chave efêmera é sorteada por quem chama.
 curve25519-dalek = "5.1.0"
 aes-gcm = { version = "0.10.3", default-features = false, features = ["aes"] }
+# O servidor cego (ADR 0076): quem sela confere a assinatura Ed25519 do
+# material de chave de cada membro. Sem os recursos padrão, como no
+# `seele-conta`, para compilar para o wasm da página (só verificar, sem acaso).
+ed25519-dalek = { version = "3.0.0", default-features = false }
 
 # A chave nova do grupo (`cifra_de_midia::ChaveDaEpoca::nova`), sorteada por
 # quem hospeda. Só fora do wasm: a página nunca hospeda, e o `getrandom` não
