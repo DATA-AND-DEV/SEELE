@@ -59,6 +59,10 @@ do maior. É a regra do site.
 para onde só cabe uma imagem e nenhum nome: a aba do navegador. É o mesmo texto
 do `favicon.svg` do site. **Mínimo: 16 px.**
 
+Para o navegador que não lê favicon em SVG e pede `/favicon.ico` sozinho, há
+`ui/favicon.ico` com os três tamanhos do site, cada um com o rosto da sua faixa:
+a silhueta a 16, as pupilas a 32, o rosto inteiro a 48.
+
 ### Assinatura — a Chama e o nome
 
 `design/chama/assinatura.svg`, servida como `ui/marca-assinatura.svg`.

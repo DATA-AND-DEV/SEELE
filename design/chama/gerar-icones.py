@@ -49,7 +49,7 @@ Escreve a mesma árvore do repositório:
   apps/seele-app/ui/marca-{simbolo,muda,assinatura}.svg   (cópias: a CSP do app só aceita 'self')
   apps/seele-app/icons/{32x32,128x128,128x128@2x,icon}.png, icon.ico, icon.icns
   apps/seele-app/marca-instalador.bmp
-  apps/seele-app/ui/icone-{180,192,512}.png
+  apps/seele-app/ui/icone-{180,192,512}.png, favicon.ico
 
 Rasterização: cada camada de cor é desenhada a uma resolução de pelo menos
 4096 px de lado (as curvas da coroa achatadas em 48 segmentos por trecho) e
@@ -349,6 +349,9 @@ def conferir(saida):
     n = int.from_bytes(ico[4:6], "little")
     if ico[:4] != b"\0\0\1\0" or n != 7:
         raise SystemExit(f"icon.ico com {n} imagens")
+    fav = (saida / "apps/seele-app/ui/favicon.ico").read_bytes()
+    if fav[:4] != b"\0\0\1\0" or int.from_bytes(fav[4:6], "little") != 3:
+        raise SystemExit("favicon.ico sem os três tamanhos")
     if (icons / "icon.icns").read_bytes()[:4] != b"icns":
         raise SystemExit("icon.icns inválido")
     for nome in ("32x32.png", "128x128.png", "128x128@2x.png", "icon.png"):
@@ -429,6 +432,14 @@ def main():
     # Página e celular.
     for lado in (180, 192, 512):
         chama_em_placa_quadrada(lado).save(ui / f"icone-{lado}.png")
+
+    # O `favicon.ico` da página, para o navegador que não lê o favicon em SVG
+    # e pede `/favicon.ico` por conta própria (o Safari antes do 26). Os três
+    # tamanhos do site, cada um com o rosto da sua faixa: silhueta a 16,
+    # pupilas a 32, rosto inteiro a 48.
+    favicons = [chama_solta(t) for t in (16, 32, 48)]
+    favicons[-1].save(ui / "favicon.ico", format="ICO",
+                      sizes=[(16, 16), (32, 32), (48, 48)], append_images=favicons[:-1])
 
     conferir(saida)
     if saida != RAIZ:
