@@ -36,7 +36,7 @@ exigir(await ate(() => selo(APAGADA) && selo(CONTROLE), 2000),
 exigir(botao(CONTROLE, "reenviar") && botao(CONTROLE, "descartar"),
   "a recusa de armazenamento perdeu um dos dois botões, e o roteiro não mede nada");
 
-exigir(frase(APAGADA) === "não foi gravada: apagada pela moderação",
+exigir(frase(APAGADA) === "Não foi salva: apagada pela moderação",
   `a apagada diz «${frase(APAGADA)}»`);
 exigir(botao(APAGADA, "reenviar") === null,
   "a apagada oferece TENTAR DE NOVO, e repetir recebe a mesma recusa para sempre");

@@ -65,8 +65,8 @@ const { chromium } = require("./playwright.cjs");
         palco: porQueNaoHaTela(),
       };
     });
-    assert.match(tela.caixa, /ESTE NAVEGADOR NÃO COMPARTILHA A TELA/, `a caixa: ${tela.caixa}`);
-    assert.doesNotMatch(tela.caixa, /ESTA VERSÃO/, `a caixa culpa a versão: ${tela.caixa}`);
+    assert.match(tela.caixa, /Este navegador não compartilha a tela/, `a caixa: ${tela.caixa}`);
+    assert.doesNotMatch(tela.caixa, /Esta versão/, `a caixa culpa a versão: ${tela.caixa}`);
     assert.equal(tela.botao.visivel, true, "o COMPARTILHAR sumiu em vez de dizer por quê");
     assert.equal(tela.botao.aria, "true", "o COMPARTILHAR não está marcado como indisponível");
     assert.match(tela.botao.title, /Compartilhamento indisponível neste navegador/, `o porquê do botão: ${tela.botao.title}`);
@@ -91,7 +91,7 @@ const { chromium } = require("./playwright.cjs");
     });
     assert.equal(fallback.pedido.audio, false); assert.equal(fallback.pedido.systemAudio, "exclude");
     assert.equal(fallback.limites.com_som, false); assert.equal(fallback.desabilitado, true); assert.equal(fallback.marcado, false);
-    assert.match(fallback.aviso, /Som do sistema indisponível.*voz continua separada/);
+    assert.match(fallback.aviso, /Este navegador não envia o som do computador\. Sua voz continua normal/);
     await page.close();
 
     // 4. Com o processador, nada fica indisponível.

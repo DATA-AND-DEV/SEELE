@@ -869,7 +869,7 @@ function placaDoHospedado(meu) {
   const linha = elemento("li");
   const botao = elemento("button", "trilha-item trilha-outro trilha-hospedado");
   botao.type = "button";
-  const nome = meu.nome || "O SEU SERVIDOR";
+  const nome = meu.nome || "Seu servidor";
   vestirItemDaTrilha(botao, sigla(nome), FRASES_DAS_SESSOES.hospedando(nome), null);
   botao.append(elemento("span", "trilha-marca trilha-marca-noar", FRASES_DAS_SESSOES.marcaNoAr));
   botao.lastChild.setAttribute("aria-hidden", "true");

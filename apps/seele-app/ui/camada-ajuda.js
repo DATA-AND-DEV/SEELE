@@ -38,7 +38,7 @@ function abrirAjuda() {
   $("ajuda-apoio-estado").hidden = true;
   $("ajuda").hidden = false;
   $("ajuda").focus();
-  anunciar("Ajuda. O vocabulário do SEELE e as teclas. Escape fecha.");
+  anunciar("Ajuda: palavras do SEELE e atalhos. Esc fecha.");
 }
 
 /**

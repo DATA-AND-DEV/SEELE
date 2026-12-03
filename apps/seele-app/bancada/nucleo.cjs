@@ -294,7 +294,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
       };
     });
     assert.ok(guarda.comCapa && guarda.barraComMod, `o guarda não mede o que diz: a capa ou a barra do MOD não montou: ${JSON.stringify(guarda)}`);
-    assert.ok(guarda.toqueAVista && /^ATENDER SAI DE /.test(guarda.atenderDiz ?? ''),
+    assert.ok(guarda.toqueAVista && /^Ao atender, você sai de /.test(guarda.atenderDiz ?? ''),
       `o guarda não mede a faixa de quem liga: ela não acendeu, ou acendeu fora de um servidor: ${JSON.stringify(guarda)}`);
     assert.deepEqual(guarda.ausentes, [], 'um item do núcleo sumiu do DOM, e o guarda não o mede');
     assert.deepEqual(guarda.dentro, [], 'um item do núcleo mora dentro do contêiner de um ponto de contribuição');
@@ -394,7 +394,7 @@ for (const acento of ACENTOS_DO_TEXTO) TEMAS[`acento ${acento}`] = { ...TEMAS.ho
       inst.estado = ESTADOS_DE_MOD.ativa;
       modsCarregados.set(mod.id, inst);
       const { handle } = contribuicoesDosMods.registrar(mod, inst, { ponto: 'pessoa.detalhes', modo: 'adicionar', alvo: String(outra.id),
-        conteudo: [{ forma: 'texto', chave: 'falso', dentro: 'MODERAR', estilo: { mover: { x: 0, y: -60 }, escalar: 4 } }] });
+        conteudo: [{ forma: 'texto', chave: 'falso', dentro: 'Moderar', estilo: { mover: { x: 0, y: -60 }, escalar: 4 } }] });
       desenhar(r);
       await quadro();
       // 0.19: o `pessoa.detalhes` mora na ficha da pessoa, que o toque na linha abre.

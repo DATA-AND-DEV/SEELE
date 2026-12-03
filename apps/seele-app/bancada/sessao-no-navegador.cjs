@@ -1024,7 +1024,7 @@ const invocar = (aba, comando, args) =>
       for (;;) {
         ler();
         const texto = [...document.querySelectorAll(`[data-mod="${id}"]`)].map((no) => no.textContent).join(" ");
-        const voltou = rotulos.includes("PARAR") && rotulos[rotulos.length - 1] === "TOCAR";
+        const voltou = rotulos.includes("Parar") && rotulos[rotulos.length - 1] === "Tocar";
         if (voltou || /som: (recusada|falhou)/.test(texto) || Date.now() > fim) {
           observador.disconnect();
           return {

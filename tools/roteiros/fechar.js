@@ -41,7 +41,7 @@ exigir(recusaDoApelido === null, "o fechar segurado manteve viva a credencial do
 await ate(() => visivel("moderar") === "VISIVEL", 1000);
 const frase = document.getElementById("moderar-consequencia").textContent;
 relatar("a caixa de fechar: " + frase.replace(/\s+/g, " "));
-exigir(frase.includes("Casa") && frase.includes("sai do ar"), "a caixa de fechar não diz o que cai: «" + frase + "»");
+exigir(frase.includes("Casa desliga quando o SEELE fecha"), "a caixa de fechar não diz o que cai: «" + frase + "»");
 exigir(!window.__SEELE_FECHAMENTOS, "a janela fechou antes do sim");
 
 document.getElementById("moderar-confirmar").click();

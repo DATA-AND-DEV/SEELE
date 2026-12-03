@@ -385,22 +385,22 @@ function fraseDoVeredito(veredito, deOnde = null) {
     if (deOnde?.origem === "Lista") {
       if (deOnde.aListaGuardou) {
         return (
-          "A LISTA GUARDAVA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
-          "Você entrou no servidor de sempre, e a lista passou a guardar a identificação dele.\n" +
+          "A identificação deste servidor mudou desde a última vez.\n" +
+          "Você entrou no servidor de sempre, e a sua lista foi atualizada com a identificação nova.\n" +
           `código na lista: ${veredito.InviteDisagrees.expected}` +
           recebido
         );
       }
       return (
-        "A LISTA GUARDA OUTRA IDENTIFICAÇÃO PARA ESTE SERVIDOR.\n" +
+        "A identificação deste servidor não é a mesma da sua lista.\n" +
         "Você entrou no servidor de sempre, mas a lista continua com a identificação antiga.\n" +
         `código na lista: ${veredito.InviteDisagrees.expected}` +
         recebido
       );
     }
     return (
-      "O LINK NÃO CORRESPONDE A ESTE SERVIDOR.\n" +
-      "Você entrou no servidor de sempre. O link é que não leva a ele.\n" +
+      "Este link não é deste servidor.\n" +
+      "Você entrou no servidor de sempre; o link aponta para outro.\n" +
       `código no link: ${veredito.InviteDisagrees.expected}` +
       recebido
     );
@@ -756,17 +756,17 @@ function desenharTopo(snapshot) {
   const sub = $("barra-servidor-sub");
   sub.dataset.padrao = snapshot.link_state;
   const frase = {
-    Offline: "SEM CONEXÃO",
-    Unverified: "CONEXÃO NÃO VERIFICADA",
-    Verified: "CONEXÃO SEGURA",
+    Offline: "Sem conexão",
+    Unverified: "Servidor ainda não confirmado",
+    Verified: "Conexão protegida",
   }[snapshot.link_state];
-  sub.textContent = frase && snapshot.link_state !== "Verified" ? `SERVIDOR · ${frase}` : "SERVIDOR";
+  sub.textContent = frase && snapshot.link_state !== "Verified" ? `Servidor · ${frase}` : "Servidor";
   // **A frase inteira continua escrita, para o celular** (0.19.2): o selo do
   // topo do celular (`cel-selo-seguro`, um item do núcleo de confiança) a lia
   // do texto desta barra, e com o «CONEXÃO SEGURA» fora do desktop ele passou a
   // dizer só «SERVIDOR» — medido pela bancada do celular. O desktop cala o
   // estado bom; o selo do celular continua dizendo os três.
-  sub.dataset.frase = frase ? `SERVIDOR · ${frase}` : "SERVIDOR";
+  sub.dataset.frase = frase ? `Servidor · ${frase}` : "Servidor";
 
   const nome = snapshot.server;
   const rotulo = $("barra-servidor-nome");
@@ -777,7 +777,7 @@ function desenharTopo(snapshot) {
     rotulo.title = nome;
   } else {
     // Um servidor sem nome é ele não tendo mandado um, e não um nome vazio.
-    naoMedido(rotulo, "este servidor não anunciou nome");
+    naoMedido(rotulo, "Servidor sem nome");
   }
 
   desenharCabecaDoServidor(snapshot);
@@ -985,7 +985,7 @@ async function recarregarTrilha() {
   try {
     const [meu, onde] = await Promise.all([invoke("meu_servidor"), invoke("onde_estou")]);
     if (meu && onde === "Outro") {
-      meuServidorNaTrilha = { alvo: meu.alvo, nome: meu.nome || "O SEU SERVIDOR" };
+      meuServidorNaTrilha = { alvo: meu.alvo, nome: meu.nome || "Seu servidor" };
     }
   } catch {
     meuServidorNaTrilha = null;
@@ -1109,8 +1109,8 @@ function desenharTrilha(snapshot) {
         botao.type = "button";
         botao.dataset.alvo = voltar.alvo;
         botao.dataset.nome = voltar.nome;
-        vestirItemDaTrilha(botao, sigla(voltar.nome), `VOLTAR AO MEU SERVIDOR: ${voltar.nome}`, null);
-        botao.title = `VOLTAR AO MEU SERVIDOR: ${voltar.nome}`;
+        vestirItemDaTrilha(botao, sigla(voltar.nome), `Voltar a ${voltar.nome}`, null);
+        botao.title = `Voltar a ${voltar.nome}`;
         linha.append(botao);
         return [linha];
       })()
@@ -1359,11 +1359,11 @@ function desenharCanais(snapshot) {
         const agora = desenhado?.voice_rooms?.find((sala) => sala.id === voice_room.id)?.name
           ?? voice_room.name;
         abrirNomear({
-          titulo: "RENOMEAR A SALA",
-          rotulo: "NOME DA SALA",
+          titulo: "Renomear sala",
+          rotulo: "Nome da sala",
           exemplo: agora,
           valor: agora,
-          acao: "RENOMEAR",
+          acao: "Renomear",
           aoConfirmar: (escolhido) =>
             invoke("renomear_voice_room", {
               voiceRoom: voice_room.id,
@@ -1384,7 +1384,7 @@ function desenharCanais(snapshot) {
     if (voice_room.people.length === 0) {
       // Palavra, e não travessão: uma sala de voz vazia é uma medida, e o produto a
       // tem. O travessão é para o que ninguém mediu.
-      dentro.append(elemento("li", "voice_room-vazio", "ninguém aqui"));
+      dentro.append(elemento("li", "voice_room-vazio", "Ninguém aqui"));
     } else {
       dentro.append(...voice_room.people.map((pessoa) => linhaDeQuemEstaDentro(pessoa, snapshot)));
     }
@@ -1408,8 +1408,8 @@ function desenharCanais(snapshot) {
     // da frase aparece quando a coluna tem largura, e fica no `title`.
     if (voice_room.occupied_by_us) {
       const aqui = elemento("span", "voice_room-aqui");
-      aqui.title = "você está nesta sala";
-      aqui.append(elemento("span", "voice_room-aqui-longo", "VOCÊ ESTÁ "), "AQUI");
+      aqui.title = "Você está nesta sala";
+      aqui.append(elemento("span", "voice_room-aqui-longo", "Você está "), "aqui");
       cabeca.append(aqui);
     }
 
@@ -1432,7 +1432,7 @@ function desenharCanais(snapshot) {
     const ir = elemento(
       "button",
       dentro_da_sala ? "voice_room-entrar aqui" : "voice_room-entrar",
-      dentro_da_sala ? "VER A CHAMADA" : "ENTRAR NA SALA",
+      dentro_da_sala ? "Voltar à chamada" : "Entrar na sala",
     );
     ir.type = "button";
     ir.dataset.voice_room = String(voice_room.id);
@@ -1458,7 +1458,7 @@ function desenharCanais(snapshot) {
   );
   reconciliarALista(
     $("lista-voice_rooms"),
-    emGrupos(voice_rooms, snapshot.voice_rooms, arranjo?.salas, "OUTRAS SALAS"),
+    emGrupos(voice_rooms, snapshot.voice_rooms, arranjo?.salas, "Outras salas"),
   );
 
   const linhas = snapshot.channels.map((linha) => {
@@ -1526,7 +1526,7 @@ function desenharCanais(snapshot) {
     if (linha.open) linhaAberta = linha.id;
     return item;
   });
-  reconciliarALista($("lista-linhas"), emGrupos(linhas, snapshot.channels, arranjo?.canais, "OUTROS CANAIS"));
+  reconciliarALista($("lista-linhas"), emGrupos(linhas, snapshot.channels, arranjo?.canais, "Outros canais"));
 
   // Os dois formulários de criar sala só aparecem para quem pode criar. Quem
   // responde é o servidor, em `may_manage_voice_rooms`, resolvido pelo PERMISSIONS a
@@ -1630,11 +1630,6 @@ function porOGlifoComEstado(botao, nome, cortado, rotulo) {
   botao.glifoPosto = { chave, no };
 }
 
-/** A frase com maiúscula só na primeira letra («microfone mudo» → «Microfone mudo»). */
-function primeiraMaiuscula(frase) {
-  return frase ? frase.charAt(0).toLocaleUpperCase("pt-BR") + frase.slice(1) : frase;
-}
-
 /** A tira do operador, no rodapé da coluna de canais. */
 function desenharOperador(snapshot) {
   aplicarARegiao("operador.barra", $("operador-mods"));
@@ -1698,14 +1693,12 @@ function desenharOperador(snapshot) {
   // `teclaDeFalar` que o `keydown` do fim deste arquivo compara, então a frase
   // não diz uma tecla enquanto o ouvinte escuta outra.
   const comoAbre = {
-    PushToTalk: `microfone abre enquanto segura ${nomeDaTecla(teclaDeFalar)}`,
-    VoiceActivated: "microfone abre por voz",
-    Open: "microfone aberto",
-  }[snapshot.voice_mode] ?? "microfone disponível";
-  const estadoDoMicrofone = snapshot.muted ? "microfone mudo" : comoAbre;
-  // Em frase normal (Interface 2.0): maiúscula só no começo. O nome da tecla
-  // fica como `nomeDaTecla` o escreve, a grafia que o teclado mostra.
-  const mudoRotulo = primeiraMaiuscula(estadoDoMicrofone) + (!snapshot.muted && snapshot.speaking ? " · no ar" : "");
+    PushToTalk: `Fale segurando ${nomeDaTecla(teclaDeFalar)}`,
+    VoiceActivated: "Microfone liga quando você fala",
+    Open: "Microfone sempre ligado",
+  }[snapshot.voice_mode] ?? "Microfone disponível";
+  const estadoDoMicrofone = snapshot.muted ? "Microfone desligado" : comoAbre;
+  const mudoRotulo = estadoDoMicrofone + (!snapshot.muted && snapshot.speaking ? " · falando" : "");
   // **Com a voz noutra sessão** (E3 da 0.17), o `title` diz de qual: lido
   // aqui, antes de escrevê-lo, para ele ser escrito uma vez só por quadro.
   const vozNoutra = typeof vozNoutraSessao === "function" ? vozNoutraSessao() : null;
@@ -1715,7 +1708,7 @@ function desenharOperador(snapshot) {
   porODado(mudo, "ativo", snapshot.muted ? "sim" : "nao");
 
   const surdo = $("botao-surdo");
-  const surdoRotulo = snapshot.total_isolation ? "Isolamento total" : "Ouvindo";
+  const surdoRotulo = snapshot.total_isolation ? "Som desligado" : "Som ligado";
   porOGlifoComEstado(surdo, "fone", snapshot.total_isolation, surdoRotulo);
   porOAtributo(surdo, "aria-label", surdoRotulo);
   // **«ninguém» dizia gente, e ele cala a tela também.**
@@ -1729,8 +1722,8 @@ function desenharOperador(snapshot) {
   // misturado — para no fim ser «tava com o áudio mutado, não sabia que mutava a
   // live também».
   porOTitulo(surdo, snapshot.total_isolation
-    ? "voltar a ouvir"
-    : "não ouvir ninguém, nem o som de uma tela compartilhada");
+    ? "Ligar o som de novo"
+    : "Desligar todo o som, inclusive o da tela compartilhada");
   porODado(surdo, "ativo", snapshot.total_isolation ? "sim" : "nao");
 
   // A linha que substituiu o botão de falar: o que o microfone e o som estão
@@ -1781,7 +1774,7 @@ function desenharOperador(snapshot) {
     // E a linha de estado diz o mesmo: quem lê «não está ouvindo» entende
     // «ninguém está falando comigo», e não «o som da tela também está calado».
     snapshot.total_isolation ? "não está ouvindo nada, nem a tela" : "ouvindo",
-    !snapshot.muted && snapshot.speaking ? "no ar" : null,
+    !snapshot.muted && snapshot.speaking ? "falando" : null,
   ]
     .filter(Boolean)
     .join(" · "));
@@ -1917,11 +1910,11 @@ function trocarONomeDaLinha(pode) {
       const alvo = desenhado?.channels?.find((linha) => linha.open);
       if (!alvo) return;
       abrirNomear({
-        titulo: "RENOMEAR O CANAL",
-        rotulo: "NOME DO CANAL",
+        titulo: "Renomear canal",
+        rotulo: "Nome do canal",
         exemplo: alvo.name,
         valor: alvo.name,
-        acao: "RENOMEAR",
+        acao: "Renomear",
         aoConfirmar: (escolhido) =>
           invoke("renomear_linha", { channel: alvo.id, name: escolhido }),
       });
@@ -2098,10 +2091,10 @@ function rotuloDoDia(segundos) {
   const dias = Math.round((meiaNoite(new Date()) - meiaNoite(data)) / 86400000);
   // Com o dia ao lado (o canvas `Main`: «── hoje · 31 out ──»): «hoje» diz
   // quando, e a data diz qual, para quem lê a conversa depois da meia-noite.
-  const MESES = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const curta = `${data.getDate()} ${MESES[data.getMonth()]}`;
-  if (dias === 0) return `HOJE · ${curta}`;
-  if (dias === 1) return `ONTEM · ${curta}`;
+  if (dias === 0) return `Hoje · ${curta}`;
+  if (dias === 1) return `Ontem · ${curta}`;
   return data
     .toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "numeric" })
     .toUpperCase();
@@ -2389,9 +2382,9 @@ function irParaACitada(id) {
 
 /** A frase de cada recusa, por motivo. */
 const RECUSAS_DE_MENSAGEM = {
-  PermissionDenied: "não pode escrever neste canal",
-  NoSuchChannel: "este canal não existe mais",
-  StorageFailed: "o servidor não conseguiu gravar",
+  PermissionDenied: "você não pode escrever neste canal",
+  NoSuchChannel: "este canal foi apagado",
+  StorageFailed: "o servidor não conseguiu salvar a mensagem",
   // A moderação apagou a mensagem enquanto quem a escreveu estava fora, e a
   // repetição não a traz de volta. Tentar de novo nunca passa: ver `seloDoEnvio`.
   Apagada: "apagada pela moderação",
@@ -2406,11 +2399,11 @@ const RECUSAS_DE_MENSAGEM = {
  * caracteres, o contrato conta bytes).
  */
 function fraseDaRecusa(motivo) {
-  if (typeof motivo === "string") return RECUSAS_DE_MENSAGEM[motivo] ?? "não foi gravada";
+  if (typeof motivo === "string") return RECUSAS_DE_MENSAGEM[motivo] ?? "não enviada";
   if (motivo && typeof motivo === "object" && motivo.TooLong) {
-    return `passa de ${motivo.TooLong.limit} bytes`;
+    return "longa demais";
   }
-  return "não foi gravada";
+  return "não enviada";
 }
 
 /**
@@ -2435,7 +2428,7 @@ function seloDoEnvio(mensagem) {
 
   if (estado === "Enviando") {
     selo.dataset.envio = "enviando";
-    selo.append(elemento("span", "envio-frase", "enviando…"));
+    selo.append(elemento("span", "envio-frase", "Enviando…"));
     return selo;
   }
 
@@ -2452,28 +2445,28 @@ function seloDoEnvio(mensagem) {
       elemento(
         "span",
         "envio-frase",
-        "a conexão caiu antes da resposta — pode ter sido gravada",
+        "A conexão caiu antes da confirmação. A mensagem pode ter sido enviada.",
       ),
     );
   } else {
     selo.dataset.envio = "falhou";
     const motivo = typeof estado === "object" ? estado.Recusada : null;
-    selo.append(elemento("span", "envio-frase", `não foi gravada: ${fraseDaRecusa(motivo)}`));
+    selo.append(elemento("span", "envio-frase", `Não foi salva: ${fraseDaRecusa(motivo)}`));
     semVolta = motivo === "Apagada";
   }
 
   if (chave) {
-    const tentar = elemento("button", "envio-acao", "TENTAR DE NOVO");
+    const tentar = elemento("button", "envio-acao", "Tentar de novo");
     tentar.type = "button";
     tentar.dataset.pendente = chave;
     tentar.dataset.acao = "reenviar";
-    const desistir = elemento("button", "envio-acao", "DESISTIR");
+    const desistir = elemento("button", "envio-acao", "Descartar");
     desistir.type = "button";
     desistir.dataset.pendente = chave;
     desistir.dataset.acao = "descartar";
     // «Desistir» devolve o texto ao compositor — ver `agirNaPendente`. O nome
     // diz o que a pessoa está decidindo, e não o que o programa faz com a lista.
-    desistir.title = "devolve o texto ao campo de escrever";
+    desistir.title = "Volta o texto para a caixa de mensagem";
     if (semVolta) selo.append(desistir);
     else selo.append(tentar, desistir);
   }
@@ -2954,14 +2947,14 @@ function convitePrevia(url, dominio, recolhida = false) {
   convite.append(elemento(
     "span",
     "previa-convite-frase",
-    recolhida ? `imagem de ${dominio}, recolhida para dar lugar a outras` : `imagem de ${dominio}`,
+    recolhida ? `Imagem de ${dominio} (oculta para economizar espaço)` : `Imagem de ${dominio}`,
   ));
-  const botao = elemento("button", "previa-convite-acao", "MOSTRAR IMAGEM");
+  const botao = elemento("button", "previa-convite-acao", "Mostrar imagem");
   botao.type = "button";
   botao.dataset.previa = url;
   botao.dataset.dominio = dominio;
   botao.title =
-    `buscar em ${dominio} entrega a esse servidor o endereço desta máquina e a hora`;
+    `Ao mostrar a imagem, o site ${dominio} fica sabendo o endereço de internet deste computador e a hora.`;
   convite.append(botao);
   return convite;
 }
@@ -3402,7 +3395,7 @@ function desenharPessoas(snapshot) {
     ...snapshot.presentes.map((pessoa) => pessoa.id),
     ...snapshot.voice_rooms.flatMap((sala) => sala.people.map((pessoa) => pessoa.id)),
   ])));
-  const ordenar = (linhas, pessoas) => emGrupos(linhas, pessoas, arranjo, "OUTRAS PESSOAS", "roster-subgrupo");
+  const ordenar = (linhas, pessoas) => emGrupos(linhas, pessoas, arranjo, "Outras pessoas", "roster-subgrupo");
   // Refeito a cada quadro: a ficha aberta lê daqui quem a pessoa é agora.
   pessoasDaLista.clear();
 
@@ -3455,7 +3448,7 @@ function desenharPessoas(snapshot) {
   // um cartão solto no alto da lista pareceria pertencer à primeira sala.
   if (!nossa) {
     grupos.unshift(
-      grupoDeSala("FORA DE SALA", null, false, ordenar([
+      grupoDeSala("Fora das salas de voz", null, false, ordenar([
         linhaDoRoster(
           {
             id: snapshot.me,
@@ -3509,7 +3502,7 @@ function desenharPessoas(snapshot) {
   if (noSaguao.length > 0) {
     grupos.push(
       grupoDeSala(
-        "NO SERVIDOR, FORA DAS SALAS",
+        "No servidor, fora das salas de voz",
         `${noSaguao.length}`,
         false,
         ordenar(noSaguao.map((pessoa) =>
@@ -3562,7 +3555,7 @@ function desenharPessoas(snapshot) {
   const total = snapshot.presentes.length;
   medido(
     $("pessoas-conta"),
-    total > emSalas ? `${emSalas} EM SALAS · ${total} NO SERVIDOR` : `${emSalas} EM SALAS DE VOZ`,
+    total > emSalas ? `${emSalas} em salas · ${total} no servidor` : `${emSalas} em salas de voz`,
   );
 }
 
@@ -3625,7 +3618,7 @@ function grupoForaDoAr(membros) {
     chaveNaLista.set(li, `membro:${membro.id}`);
     return li;
   });
-  const grupo = grupoDeSala("FORA DO AR", `${membros.length}`, false, linhas);
+  const grupo = grupoDeSala("Desconectados", `${membros.length}`, false, linhas);
   grupo.dataset.foraDoAr = "sim";
   return grupo;
 }
@@ -3689,7 +3682,7 @@ function desenharMedia(voice_room) {
     // qualquer coisa para tirar média de.
     delete celula.dataset.faixa;
     escreverOTexto(marca, "");
-    naoMedido(valor, voice_room ? "esta sala está vazia" : "você não entrou em nenhuma sala");
+    naoMedido(valor, voice_room ? "Esta sala está vazia" : "Você não está em nenhuma sala");
     return;
   }
 
@@ -3863,7 +3856,7 @@ function aPortaDoProvedor(pessoa, contribuicao, comRotulo = false) {
   if (comRotulo) {
     porta.classList.add("pessoa-apresentada-porta-vazia");
     porta.append(elemento("span", "pessoa-apresentada-porta-rotulo",
-      contribuicao.rotulo || "PERFIL"));
+      contribuicao.rotulo || "Perfil"));
   }
   porta.dataset.acaoDeMod = contribuicao.acaoPrincipal;
   porta.dataset.modDaAcao = contribuicao.mod;
@@ -4008,17 +4001,17 @@ function estadosDaPessoa(pessoa, classe = "pessoa-estados", tag = "span") {
   // **Capturar não é transmitir** — U15: `speaking` dentro de uma sala é voz
   // indo para quem está lá; fora de sala, só o microfone aberto.
   const estado = pessoa.atField
-    ? "MUDO"
+    ? "Microfone desligado"
     : pessoa.falando
-      ? (pessoa.emSala ? "TRANSMITINDO" : "MICROFONE ABERTO")
-      : "EM ESCUTA";
+      ? (pessoa.emSala ? "Falando" : "Microfone ligado")
+      : "Ouvindo";
   const pastilha = elemento("span", "pastilha", estado);
   pastilha.dataset.estado = pessoa.atField ? "at" : pessoa.falando ? "fala" : "escuta";
   estados.append(pastilha);
   // Segunda pastilha, e não uma troca da primeira: estar surdo e estar
   // transmitindo são dois fatos ao mesmo tempo.
   if (pessoa.isolado) {
-    const surdez = elemento("span", "pastilha", "ISOLAMENTO TOTAL");
+    const surdez = elemento("span", "pastilha", "Som desligado");
     surdez.dataset.estado = "surdo";
     estados.append(surdez);
   }
@@ -4397,7 +4390,7 @@ function redesenharAsEntradasDeMod() {
     );
     botao.setAttribute(
       "aria-label",
-      `${contribuicao.rotulo || contribuicao.mod} — de ${contribuicao.mod}`,
+      `${contribuicao.rotulo || contribuicao.mod} · do mod ${contribuicao.mod}`,
     );
     item.append(botao);
     return item;
@@ -4465,12 +4458,12 @@ function desenharTelemetria(snapshot) {
   medido($("tel-uptime"), duracao(comecoDaSessao));
 
   const voice_room = snapshot.voice_rooms.find((c) => c.occupied_by_us);
-  medido($("tel-voice_room"), voice_room ? voice_room.name : "FORA DE SALA");
+  medido($("tel-voice_room"), voice_room ? voice_room.name : "Fora das salas de voz");
   // A pílula do começo da barra: em que pé a sessão está. Só reescrita quando
   // muda, como o caminho abaixo.
   const estadoDaBarra = $("tel-estado");
   if (estadoDaBarra) {
-    const estado = snapshot.link_state === "Offline" ? "SEM CONEXÃO" : voice_room ? "NA SALA" : "NORMAL";
+    const estado = snapshot.link_state === "Offline" ? "Sem conexão" : voice_room ? "Na sala" : "Conectado";
     if (estadoDaBarra.textContent !== estado) {
       estadoDaBarra.textContent = estado;
       estadoDaBarra.dataset.estado = voice_room ? "sala" : "normal";
@@ -4543,18 +4536,18 @@ function desenharAparelho(snapshot) {
 
   if (snapshot.aparelho === "trocando") {
     alvo.hidden = false;
-    escreverOTexto(alvo, "TROCANDO DE APARELHO");
+    escreverOTexto(alvo, "Trocando o dispositivo de áudio…");
     return;
   }
   if (snapshot.aparelho === "perdido") {
     alvo.hidden = false;
-    escreverOTexto(alvo, "SEM APARELHO DE ÁUDIO");
+    escreverOTexto(alvo, "Nenhum dispositivo de áudio encontrado");
     return;
   }
   if (Date.now() < ateQuandoAnunciarOAparelho) {
     const nome = snapshot.playback?.name ?? snapshot.capture?.name;
     alvo.hidden = false;
-    escreverOTexto(alvo, nome ? `ÁUDIO AGORA EM ${nome.toUpperCase()}` : "O APARELHO DE ÁUDIO MUDOU");
+    escreverOTexto(alvo, nome ? `O som agora sai em ${nome}` : "O dispositivo de áudio mudou");
     return;
   }
   if (!alvo.hidden) alvo.hidden = true;
@@ -4595,7 +4588,7 @@ function desenharAviso(snapshot) {
   // dos motivos enumerados é que a frase é daqui e os valores são do fio (ADR
   // 0012), e é este `nomeDoAviso` que separa as duas coisas.
   $("banner-texto").textContent =
-    aviso.operator_text ?? fraseDoAviso(aviso.reason) ?? "AVISO";
+    aviso.operator_text ?? fraseDoAviso(aviso.reason) ?? "Aviso";
 }
 
 /**
@@ -4616,7 +4609,7 @@ function fraseDoAviso(motivo) {
   // A retenção diz quantas. O número vem do fio; a frase é daqui.
   if (nome === "RetencaoApagouHistorico") {
     const quantas = Number(motivo[nome]?.apagadas ?? 0);
-    return `${frase} — ${quantas} ${quantas === 1 ? "MENSAGEM" : "MENSAGENS"}`;
+    return `${frase} — ${quantas} ${quantas === 1 ? "mensagem" : "mensagens"}`;
   }
   // A sala além da subida de quem hospeda diz os dois números (ADR 0038):
   // «a sala está grande» não é acionável, e «pede 6.480 kbps, e a internet do
@@ -4633,7 +4626,7 @@ function fraseDoAviso(motivo) {
           `envia cerca de ${medido}.`
         : "";
     return (
-      `${frase}.${numeros} Ninguém foi barrado, mas a voz pode picar para todos: ` +
+      `${frase}.${numeros} Ninguém foi barrado, mas a voz pode falhar para todos: ` +
       "com menos gente falando junto, ou numa internet mais rápida, ela melhora."
     );
   }
@@ -4678,7 +4671,7 @@ function desenharEnlace(link) {
   // As tentativas listadas, que a spec pede por nome. Zero ainda é informação:
   // quer dizer que a primeira está em curso.
   $("bateria-tentativas").textContent =
-    bateria.attempts === 0 ? "reconectando…" : `${bateria.attempts} tentativas`;
+    bateria.attempts === 0 ? "Reconectando…" : `${bateria.attempts} tentativas`;
   document.body.classList.add("na-bateria");
 }
 
@@ -5361,7 +5354,7 @@ async function escolherAnexo(caminho) {
     arquivo = await invoke("descrever_arquivo", { caminho });
   } catch (falha) {
     console.warn("descrever_arquivo:", falha);
-    recusarAnexo("NÃO CONSEGUI LER ESSE ARQUIVO");
+    recusarAnexo("Não deu para abrir esse arquivo");
     return;
   }
   guardarAnexo(arquivo);
@@ -5385,7 +5378,7 @@ async function abrirSeletorDeArquivo() {
   // mesmo silêncio que trouxe este arquivo aqui — então a recusa vem antes do
   // diálogo, e vem onde dá para ver.
   if (linhaAberta === null) {
-    recusarAnexo("ABRA UM CANAL ANTES DE ESCOLHER UM ARQUIVO");
+    recusarAnexo("Abra um canal de texto antes de enviar arquivos");
     return;
   }
   let arquivo;
@@ -5393,7 +5386,7 @@ async function abrirSeletorDeArquivo() {
     arquivo = await invoke("escolher_arquivo");
   } catch (falha) {
     console.warn("escolher_arquivo:", falha);
-    recusarAnexo("NÃO CONSEGUI LER ESSE ARQUIVO");
+    recusarAnexo("Não deu para abrir esse arquivo");
     return;
   }
   if (arquivo) guardarAnexo(arquivo);
@@ -5438,7 +5431,7 @@ async function colarImagem(evento) {
   evento.preventDefault();
 
   if (linhaAberta === null) {
-    recusarAnexo("ABRA UM CANAL ANTES DE COLAR UMA IMAGEM");
+    recusarAnexo("Abra um canal de texto antes de colar imagens");
     return;
   }
 
@@ -5456,7 +5449,7 @@ async function colarImagem(evento) {
     });
   } catch (falha) {
     console.warn("ler a imagem colada:", falha);
-    recusarAnexo("NÃO CONSEGUI LER A IMAGEM COLADA");
+    recusarAnexo("Não deu para usar a imagem colada");
     return;
   }
 
@@ -5482,9 +5475,9 @@ async function colarImagem(evento) {
 /** O que dizer quando uma imagem colada não entra. */
 function fraseDeColagem(falha) {
   const nome = typeof falha === "string" ? falha : falha?.kind ?? falha;
-  if (nome === "GrandeDemais") return "ESSA IMAGEM É GRANDE DEMAIS PARA COLAR · MANDE COMO ARQUIVO";
-  if (nome === "NaoGravei") return "NÃO CONSEGUI GUARDAR A IMAGEM NESTA MÁQUINA";
-  return "O QUE FOI COLADO NÃO É UMA IMAGEM";
+  if (nome === "GrandeDemais") return "Imagem grande demais para colar. Envie como arquivo.";
+  if (nome === "NaoGravei") return "Não deu para salvar a imagem neste computador";
+  return "O que você colou não é uma imagem";
 }
 
 /** Põe na tela o arquivo que vai junto da próxima mensagem. */
@@ -5546,7 +5539,7 @@ async function subirAnexo(corpo) {
   if (!arquivo) return;
   $("anexo-barra").hidden = false;
   $("anexo-barra").value = 0;
-  $("anexo-estado").textContent = "SUBINDO";
+  $("anexo-estado").textContent = "Enviando…";
   try {
     subindo = await invoke("enviar_anexo", {
       channel: linhaAberta,
@@ -5581,7 +5574,7 @@ function transferenciaAndou(transfer) {
     const porcento = transfer.total
       ? Math.floor((transfer.done * 100) / transfer.total)
       : 0;
-    $("anexo-estado").textContent = `SUBINDO ${porcento}%`;
+    $("anexo-estado").textContent = `Enviando ${porcento}%`;
     return;
   }
 
@@ -5641,7 +5634,7 @@ function transferenciaAndou(transfer) {
     const porcento = transfer.total
       ? Math.floor((transfer.done * 100) / transfer.total)
       : 0;
-    alvo.textContent = `SALVANDO ${porcento}%`;
+    alvo.textContent = `Salvando ${porcento}%`;
     return;
   }
 
@@ -5697,31 +5690,31 @@ function blocoDeAnexo(anexo) {
     // O ADR guarda a linha depois de apagar os bytes exatamente para esta
     // frase existir. Sem ela, uma mensagem que teve foto viraria uma mensagem
     // com nada, e ninguém saberia que houve uma.
-    estado.textContent = "ESTE ARQUIVO EXPIROU";
+    estado.textContent = "Este arquivo não está mais disponível";
     bloco.classList.add("anexo-expirado");
   } else {
-    const salvar = elemento("button", "anexo-salvar", "SALVAR");
+    const salvar = elemento("button", "anexo-salvar", "Salvar");
     salvar.type = "button";
     salvar.dataset.anexoSalvar = String(anexo.id);
     salvar.title = pastaDeDestino
-      ? `salvar em ${pastaDeDestino}`
-      : "salvar em disco";
+      ? `Salvar em ${pastaDeDestino}`
+      : "Salvar no computador";
     bloco.append(salvar);
 
     const buscada = previas.get(anexo.id);
     if (buscada && !previasFechadas.has(anexo.id)) {
       bloco.append(desenhoDaPrevia(buscada, anexo.file_name, anexo.id));
     } else if (buscada || podeOferecerPrevia(anexo)) {
-      const ver = elemento("button", "anexo-previa", "PRÉVIA");
+      const ver = elemento("button", "anexo-previa", "Ver prévia");
       ver.type = "button";
       ver.dataset.anexoPrevia = String(anexo.id);
       // Já baixada, o botão volta e **não custa nada**: o que ele reabre está
       // no `previas`. O aviso só vale para a primeira vez.
       ver.title = buscada
-        ? "mostra de novo o que já foi baixado"
+        ? "Mostrar de novo"
         : previasRecolhidas.has(anexo.id)
-          ? "esta prévia foi recolhida para dar lugar a outras; apertar baixa o arquivo de novo"
-          : "baixa o arquivo e desenha, se os bytes forem de imagem";
+          ? "Prévia oculta para economizar espaço. Clicar baixa o arquivo de novo."
+          : "Baixar e mostrar a prévia, se for imagem";
       if (!buscada && previasRecolhidas.has(anexo.id)) ver.dataset.recolhida = "sim";
       bloco.append(ver);
     }
@@ -5782,10 +5775,10 @@ function desenhoDaPrevia(previa, nomeDoArquivo, anexo) {
 
 /** O botão que recolhe uma prévia aberta. */
 function fecharDaPrevia(anexo) {
-  const fechar = elemento("button", "anexo-previa-fechar", "FECHAR");
+  const fechar = elemento("button", "anexo-previa-fechar", "Fechar");
   fechar.type = "button";
   fechar.dataset.anexoFechar = String(anexo);
-  fechar.title = "recolhe esta prévia; reabrir não baixa de novo";
+  fechar.title = "Ocultar a prévia (abrir de novo não baixa outra vez)";
   return fechar;
 }
 
@@ -5812,7 +5805,7 @@ async function verPrevia(anexo) {
   const botao = document.querySelector(`button[data-anexo-previa="${anexo}"]`);
   if (botao) {
     botao.disabled = true;
-    botao.textContent = "BAIXANDO";
+    botao.textContent = "Baixando…";
   }
   let previa;
   try {
@@ -5836,7 +5829,7 @@ async function verPrevia(anexo) {
   // a próxima mensagem, e sumiria então sem motivo à vista.
   if (previasRecolhidas.size > antes) {
     desenharMensagens();
-    if (previa.image) anunciar("Uma prévia mais antiga foi recolhida para dar lugar a esta.");
+    if (previa.image) anunciar("Uma prévia antiga ficou oculta para economizar espaço e dar lugar a esta.");
   }
 }
 
@@ -5885,13 +5878,13 @@ async function salvarAnexo(anexo) {
   try {
     onde = await invoke("destino_do_anexo", { anexo });
   } catch (recusa) {
-    abrirRecusa("SALVAR EM DISCO", fraseDeNaoSalvo(recusa));
+    abrirRecusa("Salvar no computador", fraseDeNaoSalvo(recusa));
     return;
   }
   abrirConfirmacao(
-    "SALVAR EM DISCO",
+    "Salvar no computador",
     fraseDeSalvar(onde),
-    "SALVAR EM DISCO",
+    "Salvar no computador",
     () => invoke("salvar_anexo", { anexo }),
   );
 }
@@ -6150,8 +6143,8 @@ async function estouNoMeuServidor() {
  */
 function oMeuServidorContinua(daqui) {
   return (
-    `${daqui} continua no ar neste computador, com quem estiver nele: você ` +
-    "volta a ele pelo VOLTAR AO MEU SERVIDOR, na entrada."
+    `${daqui} continua no ar neste computador, com quem estiver nele. Para voltar, use ` +
+    "«Voltar ao meu servidor», na tela inicial."
   );
 }
 
@@ -6168,7 +6161,7 @@ function oMeuServidorContinua(daqui) {
  */
 function consequenciaDeTrocar(daqui, ate, noMeuServidor) {
   const comum =
-    `Você sai de ${daqui} agora, no meio do que estiver fazendo, e entra em ${ate}.`;
+    `Você vai sair de ${daqui} e entrar em ${ate}.`;
   if (!noMeuServidor) return comum;
   return `${comum}\n${oMeuServidorContinua(daqui)}`;
 }
@@ -6180,8 +6173,8 @@ function consequenciaDeTrocar(daqui, ate, noMeuServidor) {
  */
 function consequenciaDeLigar(daqui, para, noMeuServidor) {
   const comum =
-    `Ligar para ${para} sai de ${daqui} agora, no meio do que estiver fazendo.\n` +
-    "A ligação é numa sala só sua e de quem atender.";
+    `Para ligar para ${para}, você vai sair de ${daqui}.\n` +
+    "A ligação é só entre você e quem atender.";
   if (!noMeuServidor) return comum;
   return `${comum}\n${oMeuServidorContinua(daqui)}`;
 }
@@ -6189,8 +6182,8 @@ function consequenciaDeLigar(daqui, para, noMeuServidor) {
 /** O que ir à entrada custa. Mesma forma, e um destino que não é servidor nenhum. */
 function consequenciaDeIrParaAEntrada(daqui, noMeuServidor) {
   const comum =
-    `Você sai de ${daqui} agora, no meio do que estiver fazendo, e volta à tela ` +
-    "de entrada sem estar em servidor nenhum.";
+    `Você vai sair de ${daqui} e voltar à tela ` +
+    "inicial.";
   if (!noMeuServidor) return comum;
   return `${comum}\n${oMeuServidorContinua(daqui)}`;
 }
@@ -6237,17 +6230,17 @@ async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false, entrarDe
   const chamado = (nome ?? "").trim() || alvo;
   if (ligar) {
     abrirConfirmacao(
-      "LIGAR",
+      "Ligar",
       consequenciaDeLigar(daqui, chamado, noMeuServidor),
-      `LIGAR PARA ${chamado}`,
+      `Ligar para ${chamado}`,
       () => trocarDeServidor(alvo, apelido, { nome: chamado }),
     );
     return;
   }
   abrirConfirmacao(
-    "TROCAR DE SERVIDOR",
+    "Trocar de servidor",
     consequenciaDeTrocar(daqui, chamado, noMeuServidor),
-    `ENTRAR EM ${chamado}`,
+    `Entrar em ${chamado}`,
     typeof entrarDepois === "function"
       ? async () => {
         await ejetar();
@@ -6269,9 +6262,9 @@ async function pedirAEntrada(depois = null) {
   const daqui = nomeDesteServidor();
   const noMeuServidor = await estouNoMeuServidor();
   abrirConfirmacao(
-    "CONECTAR A OUTRO SERVIDOR",
+    "Entrar em outro servidor",
     consequenciaDeIrParaAEntrada(daqui, noMeuServidor),
-    `SAIR DE ${daqui}`,
+    `Sair de ${daqui}`,
     async () => {
       await sairDoServidorParaAEntrada();
       if (typeof depois === "function") depois();
@@ -6703,7 +6696,7 @@ async function refazerBusca() {
  * gaveta sair. Ele mora na navegação da sessão, que continua acessível no chat
  * e na chamada. A folha o esconde quando a coluna já está visível.
  */
-const botaoDeCanais = elemento("button", "linha-canais", "CANAIS");
+const botaoDeCanais = elemento("button", "linha-canais", "Canais");
 botaoDeCanais.type = "button";
 botaoDeCanais.setAttribute("aria-expanded", "false");
 botaoDeCanais.title = "as salas de voz e os canais de texto";
@@ -6711,7 +6704,7 @@ const navegacaoCompacta = elemento("nav", "sessao-navegacao");
 navegacaoCompacta.setAttribute("aria-label", "Painéis do servidor");
 $("tela-sessao").querySelector(".paineis")?.before(navegacaoCompacta);
 navegacaoCompacta.append(botaoDeCanais);
-botaoDeCanais.textContent = "SALAS E CANAIS";
+botaoDeCanais.textContent = "Salas e canais";
 document.querySelector(".painel-canais").id = "painel-canais";
 botaoDeCanais.setAttribute("aria-controls", "painel-canais");
 
@@ -6765,10 +6758,10 @@ botaoDeCanais.addEventListener("click", () => alternarCanais());
  * delas, e não mostra o sinal por pessoa, que `specs/07` chama de elemento
  * assinatura deste produto. Nas duas, a faixa era o único lugar.
  */
-const botaoDePessoas = elemento("button", "linha-pessoas", "PESSOAS");
+const botaoDePessoas = elemento("button", "linha-pessoas", "Pessoas");
 botaoDePessoas.type = "button";
 botaoDePessoas.setAttribute("aria-expanded", "false");
-botaoDePessoas.title = "quem está aqui, e o sinal de cada um";
+botaoDePessoas.title = "Quem está aqui e a qualidade da conexão de cada um";
 navegacaoCompacta.append(botaoDePessoas);
 document.querySelector(".painel-pessoas").id = "painel-pessoas";
 botaoDePessoas.setAttribute("aria-controls", "painel-pessoas");
@@ -7007,13 +7000,13 @@ listen("tauri://drag-drop", (evento) => {
   // silêncio é indistinguível de defeito.
   if ($("tela-sessao").hidden) return;
   if (linhaAberta === null) {
-    recusarAnexo("ABRA UM CANAL ANTES DE ANEXAR UM ARQUIVO");
+    recusarAnexo("Abra um canal de texto antes de enviar arquivos");
     return;
   }
   // Um por vez, e o primeiro. Uma mensagem carrega um arquivo — o ADR 0027 dá
   // ao anexo uma linha por mensagem —, e pegar cinco calado deixaria quatro
   // deles sumindo sem explicação.
-  if (caminhos.length > 1) anunciar("UM ARQUIVO POR MENSAGEM; PEGUEI O PRIMEIRO");
+  if (caminhos.length > 1) anunciar("Só dá para enviar um arquivo por mensagem. Ficou o primeiro.");
   escolherAnexo(caminhos[0]);
 });
 $("anexo-tirar").addEventListener("click", tirarAnexo);
@@ -7111,10 +7104,10 @@ async function lugaresParaASalaNova() {
 
 $("nova-voice_room").addEventListener("click", () => {
   abrirNomear({
-    titulo: "NOVA SALA DE VOZ",
-    rotulo: "NOME DA SALA",
+    titulo: "Nova sala de voz",
+    rotulo: "Nome da sala",
     exemplo: "nome da sala",
-    acao: "CRIAR",
+    acao: "Criar",
     aoConfirmar: async (nome) =>
       invoke("criar_voice_room", {
         name: nome,
@@ -7126,10 +7119,10 @@ $("nova-voice_room").addEventListener("click", () => {
 
 $("nova-linha").addEventListener("click", () => {
   abrirNomear({
-    titulo: "NOVO CANAL",
-    rotulo: "NOME DO CANAL",
+    titulo: "Novo canal",
+    rotulo: "Nome do canal",
     exemplo: "nome do canal",
-    acao: "CRIAR",
+    acao: "Criar",
     aoConfirmar: (nome) => criarEAbrirCanal(nome),
   });
 });

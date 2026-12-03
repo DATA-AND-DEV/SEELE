@@ -6,8 +6,8 @@
 // pega é a linha escondida pelo número, que é o zero calado: com ela, quem
 // hospeda e nunca viu a linha não sabe se o servidor está limpo ou se a tela
 // nem existe.
-const NOME = "VERSÕES DE QUEM ENTRA";
-const TITULO = "MENSAGENS DE APPS MAIS NOVOS QUE ESTE SERVIDOR";
+const NOME = "Versões de quem entra";
+const TITULO = "Mensagens de versões mais novas do SEELE";
 const REMEDIO = "atualizar o SEELE daqui resolve";
 const bloco = () => [...document.querySelectorAll("#painel-servidor .server-bloco")]
   .find((b) => b.querySelector(".server-bloco-nome")?.textContent === NOME);
@@ -44,7 +44,7 @@ exigir(recuo() >= 8, `a frase está a ${recuo()} px da borda do bloco`);
 
 // **Três em uma sessão**, com o remédio junto.
 window.__SEELE_APPS_MAIS_NOVOS = { mensagens: 3, sessoes: 1 };
-const tres = `${TITULO}: 3, EM 1 SESSÃO.`;
+const tres = `${TITULO}: 3 em 1 conexão.`;
 exigir(await ate(() => frase().startsWith(tres), 1500),
   `com 3 em 1 sessão, a tela diz «${frase()}»`);
 exigir(aVista(), "com 3 mensagens a linha não está à vista");

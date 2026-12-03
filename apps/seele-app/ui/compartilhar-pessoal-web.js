@@ -12,7 +12,7 @@ function criarCompartilhamentoPessoalWeb({ servico, transporte, palco, enviarCon
   canvas.style.objectFit = "contain";
   palco.classList.add("pessoal-web-tela");
   const expandir = document.createElement("button");
-  expandir.type = "button"; expandir.textContent = "TELA CHEIA";
+  expandir.type = "button"; expandir.textContent = "Tela cheia";
   palco.append(canvas, expandir);
   palco.hidden = true;
   function estado(tipo, detalhe) { if (!fechado) aoEstado(tipo, detalhe); }
@@ -202,7 +202,7 @@ function criarCompartilhamentoPessoalWeb({ servico, transporte, palco, enviarCon
     if (!video) return;
     try { if (video.webkitDisplayingFullscreen) video.webkitExitFullscreen(); } catch { /* já saiu */ }
     for (const t of video.srcObject?.getTracks() ?? []) t.stop();
-    video.pause(); video.srcObject = null; video.remove(); expandir.textContent = "TELA CHEIA";
+    video.pause(); video.srcObject = null; video.remove(); expandir.textContent = "Tela cheia";
   }
   function prepararVideoNativo() {
     const video = document.createElement("video");
@@ -211,7 +211,7 @@ function criarCompartilhamentoPessoalWeb({ servico, transporte, palco, enviarCon
     Object.assign(video.style, { position: "fixed", width: "1px", height: "1px", bottom: "0", left: "0", opacity: "0.001", pointerEvents: "none" });
     video.srcObject = canvas.captureStream(15); videoNativo = video; palco.append(video);
     video.addEventListener("webkitendfullscreen", soltarVideoNativo, { once: true });
-    video.addEventListener("loadedmetadata", () => { if (videoNativo === video) { clearTimeout(prazoVideo); expandir.textContent = "ABRIR TELA CHEIA"; } });
+    video.addEventListener("loadedmetadata", () => { if (videoNativo === video) { clearTimeout(prazoVideo); expandir.textContent = "Abrir tela cheia"; } });
     prazoVideo = setTimeout(soltarVideoNativo, 3000);
     video.play().catch(() => { if (videoNativo === video) soltarVideoNativo(); });
     return true;
@@ -236,7 +236,7 @@ function criarCompartilhamentoPessoalWeb({ servico, transporte, palco, enviarCon
   const atualizarBotao = () => {
     const cheia = document.fullscreenElement === palco || document.webkitFullscreenElement === palco;
     ajustarJanela(cheia && !fechado && !palco.hidden);
-    expandir.textContent = cheia ? "SAIR DA TELA CHEIA" : "TELA CHEIA";
+    expandir.textContent = cheia ? "Sair da tela cheia" : "Tela cheia";
     if (estavaEmTelaCheia && !cheia && !palco.hidden && !fechado) expandir.focus({ preventScroll: true });
     estavaEmTelaCheia = cheia;
   };

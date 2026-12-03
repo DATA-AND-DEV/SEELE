@@ -66,7 +66,7 @@ await caso("apelido gravado", async () => {
     await ate(() => visivel("perfil-apelido-erro") === "VISIVEL", 600);
     exigir(window.__SEELE_APELIDO === antes && !mandou("escolher_apelido_local").some((a) => a?.apelido === grande),
       `um apelido de ${grande.length} letras e ${bytesDe(grande)} bytes foi gravado nesta máquina, e vai no Hello`);
-    exigir(visivel("perfil-apelido-erro") === "VISIVEL" && texto("perfil-apelido-erro").includes(`${TETOS.apelido} BYTES`),
+    exigir(visivel("perfil-apelido-erro") === "VISIVEL" && texto("perfil-apelido-erro").includes(`Cabem ${TETOS.apelido} letras sem acento`),
       `a recusa não diz o teto no perfil: «${texto("perfil-apelido-erro")}»`);
     exigir(visivel("perfil") === "VISIVEL", "o perfil fechou com o apelido recusado");
     const certo = cabe(TETOS.apelido);
@@ -98,7 +98,7 @@ await caso("nome do servidor ao hospedar", async () => {
   const subiu = mandou("criar_servidor").length > 0 || mandou("hospedar").length > 0;
   exigir(!subiu && !mandou("renomear_server").some((a) => a?.name === grande),
     `um nome de servidor de ${grande.length} letras e ${bytesDe(grande)} bytes subiu o servidor, e o renomear_server dele o núcleo recusa calado`);
-  exigir(visivel("preparar-erro") === "VISIVEL" && texto("preparar-erro").includes(`${TETOS.nome_do_servidor} BYTES`),
+  exigir(visivel("preparar-erro") === "VISIVEL" && texto("preparar-erro").includes(`Cabem ${TETOS.nome_do_servidor} letras sem acento`),
     `a recusa não diz o teto em PREPARAR: «${texto("preparar-erro")}»`);
   exigir(visivel("tela-preparar") === "VISIVEL", "a tela de preparar saiu com o nome recusado");
   const certo = cabe(TETOS.nome_do_servidor);
@@ -123,7 +123,7 @@ await caso("apelido na sessão", async () => {
   await ate(() => visivel("perfil-apelido-erro") === "VISIVEL", 600);
   exigir(!mandou("escolher_apelido").some((a) => a?.apelido === grande),
     `um apelido de ${bytesDe(grande)} bytes saiu para o servidor, e o núcleo o recusa calado`);
-  exigir(visivel("perfil-apelido-erro") === "VISIVEL" && texto("perfil-apelido-erro").includes(`${TETOS.apelido} BYTES`),
+  exigir(visivel("perfil-apelido-erro") === "VISIVEL" && texto("perfil-apelido-erro").includes(`Cabem ${TETOS.apelido} letras sem acento`),
     `a recusa não diz o teto no perfil: «${texto("perfil-apelido-erro")}»`);
   const certo = cabe(TETOS.apelido);
   document.getElementById("perfil-apelido").value = certo;
@@ -147,7 +147,7 @@ await caso("nome de canal ou sala", async () => {
   await ate(() => visivel("nomear-erro") === "VISIVEL", 600);
   exigir(!mandou("criar_linha").some((a) => a?.name === grande),
     `um nome de canal de ${grande.length} letras e ${bytesDe(grande)} bytes saiu, e o núcleo o recusa calado`);
-  exigir(visivel("nomear-erro") === "VISIVEL" && texto("nomear-erro").includes(`${TETOS.nome_de_canal} BYTES`),
+  exigir(visivel("nomear-erro") === "VISIVEL" && texto("nomear-erro").includes(`Cabem ${TETOS.nome_de_canal} letras sem acento`),
     `a recusa não diz o teto no diálogo: «${texto("nomear-erro")}»`);
   exigir(visivel("nomear") === "VISIVEL", "o diálogo fechou com o nome recusado");
   const certo = cabe(TETOS.nome_de_canal);
@@ -225,7 +225,7 @@ await caso("nome do servidor na configuração", async () => {
   exigir(!mandou("renomear_server").some((a) => a?.name === grande),
     `um nome de servidor de ${grande.length} letras e ${bytesDe(grande)} bytes saiu, e o núcleo o recusa calado`);
   exigir(visivel("server-servidor-erro") === "VISIVEL" &&
-      texto("server-servidor-erro").includes(`${TETOS.nome_do_servidor} BYTES`),
+      texto("server-servidor-erro").includes(`Cabem ${TETOS.nome_do_servidor} letras sem acento`),
     `a recusa não diz o teto em ESTE SERVIDOR: «${texto("server-servidor-erro")}»`);
   exigir(campo.value === grande, "o campo perdeu o nome recusado, e não há o que encurtar");
   const certo = cabe(TETOS.nome_do_servidor);
@@ -258,7 +258,7 @@ await caso("motivo do banimento", async () => {
   exigir(!mandou("banir_pessoa").some((a) => a?.reason === grande),
     `um motivo de ${grande.length} ideogramas e ${bytesDe(grande)} bytes saiu, e o núcleo recusa o banimento calado`);
   exigir(visivel("moderar-motivo-erro") === "VISIVEL" &&
-      texto("moderar-motivo-erro").includes(`${TETOS.motivo_do_banimento} BYTES`),
+      texto("moderar-motivo-erro").includes(`Cabem ${TETOS.motivo_do_banimento} letras sem acento`),
     `a recusa não diz o teto junto do motivo: «${texto("moderar-motivo-erro")}»`);
   exigir(visivel("moderar-confirmacao") !== "VISIVEL", "o banimento armou com o motivo recusado");
   const certo = ideogramas(Math.floor(TETOS.motivo_do_banimento / 3));

@@ -220,10 +220,10 @@ function cobrar(ok, caso, visto) {
       }
     };
     const deOutro = com({ escolhida: { mod: "outro/estilo" } });
-    cobrar(!deOutro.ok && /apresentada por «outro\/estilo»/.test(deOutro.motivo) && deOutro.escrito === 0,
+    cobrar(!deOutro.ok && /vem do mod outro\/estilo/.test(deOutro.motivo) && deOutro.escrito === 0,
       "a aparência apresentada por outro MOD recusa o tema, pelo nome, sem pintar nada", deOutro);
     const nativo = com({ nativa: true });
-    cobrar(!nativo.ok && /desenho do SEELE/.test(nativo.motivo) && nativo.escrito === 0,
+    cobrar(!nativo.ok && /visual padrão/.test(nativo.motivo) && nativo.escrito === 0,
       "o desenho do SEELE escolhido recusa o tema", nativo);
     const doMesmo = com({ escolhida: { mod: "seele/estilo" } });
     cobrar(doMesmo.ok && doMesmo.escrito > 0, "o tema do MOD que apresenta a aparência vale", doMesmo);

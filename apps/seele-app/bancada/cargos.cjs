@@ -675,10 +675,10 @@ const CENAS = {
   async hierarquia(page, viewport) {
     await page.evaluate(() => abrirCargos({}));
     await esperarLista(page, "Comandante");
-    assert.deepEqual(await nomesDaLista(page), ["Comandante", "Moderação", "Guarda", "Membro", "Silenciados", "Quarentena", "TODOS · @everyone"]);
+    assert.deepEqual(await nomesDaLista(page), ["Comandante", "Moderação", "Guarda", "Membro", "Silenciados", "Quarentena", "Todos · @everyone"]);
     assert.match(await texto(page, "#cargos-regra-hierarquia"), /o primeiro cargo é o mais alto/);
-    assert.match(await texto(page, "#cargos-regra-combinacao"), /RESTRIÇÃO em qualquer cargo dela vence/);
-    assert.match(await texto(page, "#cargos-regra-proprietario"), /proprietário do servidor pode tudo/);
+    assert.match(await texto(page, "#cargos-regra-combinacao"), /proibição em qualquer cargo dela vence/);
+    assert.match(await texto(page, "#cargos-regra-proprietario"), /dono do servidor pode tudo/);
     const rotulos = await page.$$eval("#cargos-lista .cargos-item-botao", (bs) => bs.map((b) => b.getAttribute("aria-label")));
     assert.match(rotulos[0], /Está acima do seu cargo mais alto/, "o Comandante não diz por que é só leitura");
     assert.match(rotulos[1], /É o seu cargo mais alto/, "a Moderação não diz por que é só leitura");
@@ -707,26 +707,26 @@ const CENAS = {
     await clicarCargo(page, "Membro");
     await page.waitForSelector("#cargos-form:not([hidden])");
     const grupos = await page.$$eval("#cargos-permissoes > fieldset > legend", (ls) => ls.map((l) => l.textContent));
-    assert.deepEqual(grupos, ["CONVERSA", "VOZ", "MODERAÇÃO", "SERVIDOR", "MOD seele/mesa"]);
-    const mesa = await page.$$eval('#cargos-permissoes > fieldset:has(> legend:text-is("MOD seele/mesa")) .cargos-permissao', (fs) =>
+    assert.deepEqual(grupos, ["Conversa", "Voz", "Moderação", "Servidor", "Mod seele/mesa"]);
+    const mesa = await page.$$eval('#cargos-permissoes > fieldset:has(> legend:text-is("Mod seele/mesa")) .cargos-permissao', (fs) =>
       fs.map((f) => f.querySelector("legend").textContent));
     assert.deepEqual(mesa, ["Fechar a mesa", "Mover peças"]);
-    assert.match(await texto(page, '#cargos-permissoes fieldset.cargos-permissao:has(> legend:text-is("Mover peças")) .cargos-permissao-desc'), /ação que este MOD declarou/);
+    assert.match(await texto(page, '#cargos-permissoes fieldset.cargos-permissao:has(> legend:text-is("Mover peças")) .cargos-permissao-desc'), /ação que este mod declarou/);
     // O modelo não tem cor: nem o campo nem a amostra aparecem.
     assert.equal(await page.$eval("#cargos-cor", (s) => s.closest("label").hidden), true, "o campo COR aparece sem cor no modelo");
     assert.equal(await page.$$eval(".cargos-cor-amostra", (es) => es.length), 0);
-    assert.equal(await page.$eval(radio("FALAR", "concede"), (r) => r.checked), true, "o Membro não aparece concedendo FALAR");
+    assert.equal(await page.$eval(radio("Falar", "concede"), (r) => r.checked), true, "o Membro não aparece concedendo Falar");
     // BANIR e «Fechar a mesa» Alex não tem: CONCEDE desligado, com o motivo escrito.
-    for (const nome of ["BANIR", "Fechar a mesa", "ADMINISTRADOR"]) {
+    for (const nome of ["Banir", "Fechar a mesa", "Administrador"]) {
       assert.equal(await page.$eval(radio(nome, "concede"), (r) => r.disabled), true, `${nome}: dá para conceder sem ter`);
       assert.equal(await page.$eval(radio(nome, "restringe"), (r) => r.disabled), false, `${nome}: restringir é livre num cargo abaixo`);
       const motivo = await page.$eval(`#cargos-permissoes fieldset.cargos-permissao:has(> legend:text-is("${nome}")) .cargos-motivo`, (e) => e.textContent);
       assert.match(motivo, /Você não tem esta permissão/);
     }
     // O nome acessível do grupo de rádio leva a descrição e o motivo.
-    const descrito = await page.$eval('#cargos-permissoes fieldset.cargos-permissao:has(> legend:text-is("BANIR"))', (f) =>
+    const descrito = await page.$eval('#cargos-permissoes fieldset.cargos-permissao:has(> legend:text-is("Banir"))', (f) =>
       f.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id)?.textContent).join(" | "));
-    assert.match(descrito, /barrar a volta.*Você não tem esta permissão/);
+    assert.match(descrito, /impedir a volta.*Você não tem esta permissão/);
     await capturar(page, `${viewport}-03-permissoes`);
   },
 
@@ -736,9 +736,9 @@ const CENAS = {
     await esperarLista(page, "Comandante");
     await clicarCargo(page, "Silenciados");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("FALAR", "neutro"));
-    await page.waitForFunction(() => /PASSA A PODER/.test(document.getElementById("cargos-previa-lista").textContent));
-    assert.match(await texto(page, "#cargos-previa-lista"), /Rafa PASSA A PODER: FALAR\./);
+    await page.check(radio("Falar", "neutro"));
+    await page.waitForFunction(() => / ganha: /.test(document.getElementById("cargos-previa-lista").textContent));
+    assert.match(await texto(page, "#cargos-previa-lista"), /Rafa ganha: Falar\./);
     assert.equal(await page.$eval("#cargos-salvar", (b) => b.disabled), false);
     await page.$eval("#cargos-previa", (p) => p.scrollIntoView({ block: "center" }));
     await capturar(page, `${viewport}-04-previa`);
@@ -760,9 +760,9 @@ const CENAS = {
     await esperarLista(page, "Comandante");
     await clicarCargo(page, "Quarentena");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("BANIR", "neutro"));
+    await page.check(radio("Banir", "neutro"));
     await page.waitForFunction(() => /vai recusar/.test(document.getElementById("cargos-previa-lista").textContent));
-    assert.match(await texto(page, "#cargos-previa-lista"), /O servidor vai recusar\. RECUSADO: isto daria a Bia BANIR, que você não tem\./);
+    assert.match(await texto(page, "#cargos-previa-lista"), /O servidor vai recusar\. Não permitido: isto daria a Bia Banir, que você não tem\./);
     assert.equal(await page.$eval("#cargos-salvar", (b) => b.disabled), true, "SALVAR fica apertável com a prévia dizendo que o servidor recusa");
     await page.$eval("#cargos-previa", (p) => p.scrollIntoView({ block: "center" }));
     await capturar(page, `${viewport}-05-ganho-alem`);
@@ -774,14 +774,14 @@ const CENAS = {
     await esperarLista(page, "Comandante");
     await clicarCargo(page, "Quarentena");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("BANIR", "neutro"));
+    await page.check(radio("Banir", "neutro"));
     await page.waitForFunction(() => /calculou a prévia/.test(document.getElementById("cargos-previa-lista").textContent));
     // Tirar uma restrição nunca parece inofensivo, nem sem a prévia.
-    assert.match(await texto(page, "#cargos-previa-lista"), /Tirar uma restrição devolve a quem tem este cargo: BANIR/);
+    assert.match(await texto(page, "#cargos-previa-lista"), /Tirar uma restrição devolve a quem tem este cargo: Banir/);
     await page.click("#cargos-salvar");
     await page.waitForSelector("#cargos-form-erro:not([hidden])");
     const erro = await texto(page, "#cargos-form-erro");
-    assert.match(erro, /RECUSADO: isto daria a Bia BANIR, que você não tem\./, `a recusa não diz quem ganharia o quê: ${erro}`);
+    assert.match(erro, /Não permitido: isto daria a Bia Banir, que você não tem\./, `a recusa não diz quem ganharia o quê: ${erro}`);
     assert.deepEqual(await page.evaluate(() => servidores[1].cargos.find((c) => c.id === 5).restringe), ["Ban", "Kick"]);
     await page.$eval("#cargos-form-erro", (p) => p.scrollIntoView({ block: "center" }));
     await capturar(page, `${viewport}-06-recusa`);
@@ -793,15 +793,15 @@ const CENAS = {
     await page.waitForSelector('#cargos-pessoas [data-pessoa="3"]');
     await page.click('#cargos-pessoas [data-pessoa="3"]');
     await page.waitForSelector("#cargos-pessoa:not([hidden])");
-    assert.equal(await texto(page, "#cargos-pessoa-titulo"), "CARGOS DE Rafa");
+    assert.equal(await texto(page, "#cargos-pessoa-titulo"), "Cargos de Rafa");
     const comandante = await page.$eval('[data-atribuir="4"]', (c) => ({ off: c.disabled, motivo: document.getElementById(c.getAttribute("aria-describedby"))?.textContent }));
     assert.equal(comandante.off, true);
     assert.match(comandante.motivo, /acima do seu cargo mais alto/);
     await page.evaluate(() => { recebidos.length = 0; });
     await page.uncheck('[data-atribuir="1"]');
-    await page.waitForFunction(() => /PASSA A PODER/.test(document.getElementById("cargos-pendente-lista").textContent));
-    assert.equal(await texto(page, "#cargos-pendente-titulo"), "TIRAR Silenciados DE Rafa?");
-    assert.match(await texto(page, "#cargos-pendente-lista"), /Rafa PASSA A PODER: FALAR e TRANSMITIR A TELA\./);
+    await page.waitForFunction(() => / ganha: /.test(document.getElementById("cargos-pendente-lista").textContent));
+    assert.equal(await texto(page, "#cargos-pendente-titulo"), "Tirar o cargo Silenciados de Rafa?");
+    assert.match(await texto(page, "#cargos-pendente-lista"), /Rafa ganha: Falar e Compartilhar a tela\./);
     assert.deepEqual(await page.evaluate(() => recebidos.filter((r) => r.cmd === "revogar_cargo")), [], "o cargo saiu antes do CONFIRMAR");
     await capturar(page, `${viewport}-07-pessoas-pendente`);
     await page.click("#cargos-pendente-confirmar");
@@ -814,7 +814,7 @@ const CENAS = {
     await page.click('#cargos-pessoas [data-pessoa="4"]');
     await page.uncheck('[data-atribuir="5"]');
     await page.waitForFunction(() => /vai recusar/.test(document.getElementById("cargos-pendente-lista").textContent));
-    assert.match(await texto(page, "#cargos-pendente-lista"), /isto daria a Bia BANIR, que você não tem/);
+    assert.match(await texto(page, "#cargos-pendente-lista"), /isto daria a Bia Banir, que você não tem/);
     assert.equal(await page.$eval("#cargos-pendente-confirmar", (b) => b.disabled), true);
     // Teo está acima: tudo desligado, com o motivo da pessoa.
     await page.click("#cargos-pendente-cancelar");
@@ -831,17 +831,17 @@ const CENAS = {
     await page.waitForSelector(".cargos-explicado");
     const linha = (nome) =>
       page.$eval(`.cargos-explicado:has(.cargos-permissao-nome:text-is("${nome}"))`, (l) => [l.querySelector(".cargos-veredito").textContent, l.querySelector(".cargos-explicado-regra").textContent]);
-    assert.deepEqual(await linha("FALAR"), ["NÃO PODE", "Restringida por Silenciados. Membro concede, e a restrição vence."]);
-    assert.deepEqual(await linha("ESCREVER NOS CANAIS"), ["PODE", "Concedida por Membro."]);
-    assert.deepEqual(await linha("BANIR"), ["NÃO PODE", "Nenhum cargo desta pessoa concede: fica negada."]);
-    assert.deepEqual(await linha("Teletransportar"), ["NÃO PODE", "O servidor não conhece esta permissão: ela não concede nada."]);
+    assert.deepEqual(await linha("Falar"), ["Não pode", "Restringida por Silenciados. Membro concede, e a restrição vence."]);
+    assert.deepEqual(await linha("Escrever nos canais"), ["Pode", "Concedida por Membro."]);
+    assert.deepEqual(await linha("Banir"), ["Não pode", "Nenhum cargo desta pessoa concede: fica negada."]);
+    assert.deepEqual(await linha("Teletransportar"), ["Não pode", "O servidor não conhece esta permissão: ela não concede nada."]);
     await capturar(page, `${viewport}-08-quem-pode`);
     await page.selectOption("#cargos-explicar-quem", "2");
-    await page.waitForFunction(() => /proprietário/.test(document.getElementById("cargos-explicar-resumo").textContent));
-    assert.deepEqual(await linha("BANIR"), ["PODE", "É o proprietário do servidor: pode tudo."]);
+    await page.waitForFunction(() => /dono do servidor/.test(document.getElementById("cargos-explicar-resumo").textContent));
+    assert.deepEqual(await linha("Banir"), ["Pode", "É o dono do servidor: pode tudo."]);
     await page.selectOption("#cargos-explicar-quem", "6");
-    await page.waitForFunction(() => /ADMINISTRADOR/.test(document.querySelector(".cargos-explicacao").textContent));
-    assert.deepEqual(await linha("BANIR"), ["PODE", "Vem do ADMINISTRADOR, concedido por Comandante."]);
+    await page.waitForFunction(() => /Administrador/.test(document.querySelector(".cargos-explicacao").textContent));
+    assert.deepEqual(await linha("Banir"), ["Pode", "Vem do cargo Administrador, concedido por Comandante."]);
   },
 
   /**
@@ -854,8 +854,8 @@ const CENAS = {
     await esperarLista(page, "Comandante");
     await clicarCargo(page, "Silenciados");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("FALAR", "neutro"));
-    await page.waitForFunction(() => /PASSA A PODER/.test(document.getElementById("cargos-previa-lista").textContent));
+    await page.check(radio("Falar", "neutro"));
+    await page.waitForFunction(() => / ganha: /.test(document.getElementById("cargos-previa-lista").textContent));
     await page.evaluate(() => { recebidos.length = 0; });
     await page.click("#cargos-salvar");
     // A troca acontece com a resposta ainda no ar.
@@ -875,11 +875,11 @@ const CENAS = {
     // B por ela mesma: os cargos de B, e nada de A.
     await page.evaluate(() => abrirCargos({}));
     await esperarLista(page, "Banda");
-    assert.deepEqual(await nomesDaLista(page), ["Banda", "Plateia", "TODOS · @everyone"]);
+    assert.deepEqual(await nomesDaLista(page), ["Banda", "Plateia", "Todos · @everyone"]);
     // Um rascunho em B, sem salvar, e de volta a A.
     await clicarCargo(page, "Plateia");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("FALAR", "neutro"));
+    await page.check(radio("Falar", "neutro"));
     await capturar(page, `${viewport}-09-sessao-b`);
     await page.evaluate(() => { recebidos.length = 0; return verSessao(1); });
     await page.waitForFunction(() => !$("cargos").hidden && document.querySelector("#cargos-lista .cargos-item-nome")?.textContent === "Comandante");
@@ -892,7 +892,7 @@ const CENAS = {
     await page.evaluate(() => verSessao(2));
     await page.waitForFunction(() => !$("cargos").hidden && document.querySelector("#cargos-lista .cargos-item-nome")?.textContent === "Banda");
     assert.equal(await page.$eval("#cargos-rascunho", (e) => e.hidden), false, "o rascunho de B sumiu");
-    assert.equal(await page.$eval(radio("FALAR", "neutro"), (r) => r.checked), true, "o rascunho de B voltou outro");
+    assert.equal(await page.$eval(radio("Falar", "neutro"), (r) => r.checked), true, "o rascunho de B voltou outro");
   },
 
   /**
@@ -912,17 +912,17 @@ const CENAS = {
       await esperarLista(teo.page, "Comandante");
       await clicarCargo(teo.page, "Membro");
       await teo.page.waitForSelector("#cargos-form:not([hidden])");
-      await teo.page.check(radio("ANEXAR ARQUIVOS", "restringe"));
+      await teo.page.check(radio("Anexar arquivos", "restringe"));
       await teo.page.waitForFunction(() => !$("cargos-salvar").disabled);
 
       await page.evaluate(() => abrirCargos({}));
       await esperarLista(page, "Comandante");
       await clicarCargo(page, "Membro");
       await page.waitForSelector("#cargos-form:not([hidden])");
-      await page.check(radio("ESCREVER NOS CANAIS", "neutro"));
+      await page.check(radio("Escrever nos canais", "neutro"));
       // A prévia de Alex chega antes de Teo gravar: o que se prova aqui é a
       // recusa no SALVAR (a da prévia é a cena «previa-velha»).
-      await page.waitForFunction(() => /DEIXA DE PODER/.test(document.getElementById("cargos-previa-lista").textContent));
+      await page.waitForFunction(() => / perde: /.test(document.getElementById("cargos-previa-lista").textContent));
 
       await teo.page.click("#cargos-salvar");
       await teo.page.waitForFunction(() => document.getElementById("cargos-rascunho").hidden);
@@ -930,24 +930,24 @@ const CENAS = {
       await page.waitForFunction(() => !$("cargos-salvar").disabled);
       await page.click("#cargos-salvar");
       await page.waitForSelector("#cargos-form-erro:not([hidden])");
-      assert.match(await texto(page, "#cargos-form-erro"), /outro gestor mudou os cargos antes de você salvar/);
+      assert.match(await texto(page, "#cargos-form-erro"), /outra pessoa mudou os cargos antes de você salvar/);
       const membro = () => motor.servidores[1].cargos.find((c) => c.id === 2);
       assert.ok(membro().concede.includes("WriteChannel"), "a edição de Alex foi gravada por cima da de Teo");
       assert.ok(membro().restringe.includes("AttachFile"), "a edição de Teo sumiu");
       await page.waitForSelector(".cargos-permissao-mudou");
       const destacadas = await page.$$eval(".cargos-permissao-mudou", (fs) =>
         fs.map((f) => [f.querySelector("legend").textContent, f.querySelector(".cargos-mudou").textContent]));
-      assert.deepEqual(destacadas, [["ANEXAR ARQUIVOS", "MUDOU AGORA: estava CONCEDE, ficou RESTRINGE."]]);
-      assert.match(await texto(page, "#cargos-rascunho"), /OUTRO GESTOR MUDOU ESTE CARGO/);
-      assert.equal(await page.$eval(radio("ESCREVER NOS CANAIS", "neutro"), (r) => r.checked), true, "a mudança de Alex sumiu do rascunho");
+      assert.deepEqual(destacadas, [["Anexar arquivos", "Mudou agora: estava Concede, ficou Proíbe."]]);
+      assert.match(await texto(page, "#cargos-rascunho"), /Outra pessoa mudou este cargo/);
+      assert.equal(await page.$eval(radio("Escrever nos canais", "neutro"), (r) => r.checked), true, "a mudança de Alex sumiu do rascunho");
       assert.equal(await page.$eval("#cargos-salvar", (b) => b.disabled), true, "dá para salvar por cima sem refazer");
       await page.$eval(".cargos-permissao-mudou", (p) => p.scrollIntoView({ block: "center" }));
       await capturar(page, `${rotulo}-11-outro-gestor`);
 
       // REFAZER SOBRE O ATUAL: as duas mudanças juntas, e só então SALVAR.
       await page.click("#cargos-refazer");
-      assert.equal(await page.$eval(radio("ANEXAR ARQUIVOS", "restringe"), (r) => r.checked), true);
-      assert.equal(await page.$eval(radio("ESCREVER NOS CANAIS", "neutro"), (r) => r.checked), true);
+      assert.equal(await page.$eval(radio("Anexar arquivos", "restringe"), (r) => r.checked), true);
+      assert.equal(await page.$eval(radio("Escrever nos canais", "neutro"), (r) => r.checked), true);
       await page.waitForFunction(() => !$("cargos-salvar").disabled);
       await page.click("#cargos-salvar");
       await page.waitForFunction(() => document.getElementById("cargos-rascunho").hidden);
@@ -956,13 +956,13 @@ const CENAS = {
       // A autoridade tirada entre a prévia e o SALVAR: a recusa do servidor.
       await voltarSeCelular(page, rotulo, "#cargos-voltar");
       await clicarCargo(page, "Silenciados");
-      await page.check(radio("FALAR", "neutro"));
-      await page.waitForFunction(() => /PASSA A PODER/.test(document.getElementById("cargos-previa-lista").textContent));
+      await page.check(radio("Falar", "neutro"));
+      await page.waitForFunction(() => / ganha: /.test(document.getElementById("cargos-previa-lista").textContent));
       motor.servidores[1].cargos.find((c) => c.id === 3).concede = ["Kick", "MovePerson", "RemoveMessage"];
       await page.click("#cargos-salvar");
       await page.waitForSelector("#cargos-form-erro:not([hidden])");
       const erro = await texto(page, "#cargos-form-erro");
-      assert.match(erro, /RECUSADO: você não tem GERIR CARGOS neste servidor, agora\./);
+      assert.match(erro, /Não permitido: você não tem a permissão «Editar cargos» neste servidor, agora\./);
       await capturar(page, `${rotulo}-12-autoridade-tirada`);
       assert.deepEqual(teo.erros, []);
     } finally {
@@ -983,7 +983,7 @@ const CENAS = {
       await esperarLista(teo.page, "Comandante");
       await clicarCargo(teo.page, "Membro");
       await teo.page.waitForSelector("#cargos-form:not([hidden])");
-      await teo.page.check(radio("ANEXAR ARQUIVOS", "restringe"));
+      await teo.page.check(radio("Anexar arquivos", "restringe"));
       await teo.page.waitForFunction(() => !$("cargos-salvar").disabled);
       await page.evaluate(() => abrirCargos({}));
       await esperarLista(page, "Comandante");
@@ -992,11 +992,11 @@ const CENAS = {
 
       await clicarCargo(page, "Membro");
       await page.waitForSelector("#cargos-form:not([hidden])");
-      await page.check(radio("ESCREVER NOS CANAIS", "neutro"));
+      await page.check(radio("Escrever nos canais", "neutro"));
       // Logo depois da prévia (250 ms mais a leitura), e não pela releitura
       // de 4 s, que também acabaria achando: é a prévia que tem de avisar.
       await page.waitForSelector(".cargos-permissao-mudou", { timeout: 1500 });
-      assert.match(await texto(page, "#cargos-rascunho"), /OUTRO GESTOR MUDOU ESTE CARGO/);
+      assert.match(await texto(page, "#cargos-rascunho"), /Outra pessoa mudou este cargo/);
       assert.equal(await page.$eval("#cargos-salvar", (b) => b.disabled), true, "dá para salvar por cima da mudança de Teo");
       assert.equal(await page.$eval("#cargos-refazer", (b) => b.hidden), false);
       assert.ok(motor.servidores[1].cargos.find((c) => c.id === 2).concede.includes("WriteChannel"), "algo de Alex foi gravado");
@@ -1021,19 +1021,19 @@ const CENAS = {
       await esperarLista(teo.page, "Comandante");
       await clicarCargo(teo.page, "Membro");
       await teo.page.waitForSelector("#cargos-form:not([hidden])");
-      await teo.page.check(radio("ANEXAR ARQUIVOS", "restringe"));
+      await teo.page.check(radio("Anexar arquivos", "restringe"));
       await teo.page.waitForFunction(() => !$("cargos-salvar").disabled);
 
       await page.evaluate(() => abrirCargos({}));
       await esperarLista(page, "Comandante");
       await clicarCargo(page, "Membro");
       await page.waitForSelector("#cargos-form:not([hidden])");
-      await page.check(radio("ESCREVER NOS CANAIS", "neutro"));
-      await page.waitForFunction(() => /DEIXA DE PODER/.test(document.getElementById("cargos-previa-lista").textContent));
+      await page.check(radio("Escrever nos canais", "neutro"));
+      await page.waitForFunction(() => / perde: /.test(document.getElementById("cargos-previa-lista").textContent));
 
       await teo.page.click("#cargos-salvar");
       await page.waitForSelector(".cargos-permissao-mudou", { timeout: 1500 });
-      assert.match(await texto(page, "#cargos-rascunho"), /OUTRO GESTOR MUDOU ESTE CARGO/);
+      assert.match(await texto(page, "#cargos-rascunho"), /Outra pessoa mudou este cargo/);
       assert.equal(await page.$eval("#cargos-salvar", (b) => b.disabled), true);
       assert.deepEqual(teo.erros, []);
     } finally {
@@ -1075,12 +1075,12 @@ const CENAS = {
     await esperarLista(page, "Comandante");
     await clicarCargo(page, "Quarentena");
     await page.waitForSelector("#cargos-form:not([hidden])");
-    await page.check(radio("BANIR", "neutro"));
+    await page.check(radio("Banir", "neutro"));
     await page.waitForFunction(() => !$("cargos-salvar").disabled);
     for (const vez of [1, 2]) {
       await page.click("#cargos-salvar");
       await page.waitForFunction(
-        () => !$("cargos-form-erro").hidden && /isto daria a Bia BANIR/.test($("cargos-form-erro").textContent),
+        () => !$("cargos-form-erro").hidden && /isto daria a Bia Banir/.test($("cargos-form-erro").textContent),
         null,
         { timeout: 2500 },
       ).catch(() => {
@@ -1103,22 +1103,22 @@ const CENAS = {
       await esperarLista(page, "Comandante");
       await clicarCargo(page, "Membro");
       await page.waitForSelector("#cargos-form:not([hidden])");
-      await page.check(radio("ESCREVER NOS CANAIS", "neutro"));
-      await page.waitForFunction(() => /DEIXA DE PODER/.test(document.getElementById("cargos-previa-lista").textContent));
+      await page.check(radio("Escrever nos canais", "neutro"));
+      await page.waitForFunction(() => / perde: /.test(document.getElementById("cargos-previa-lista").textContent));
 
       await teo.page.evaluate(() => abrirCargos({}));
       await esperarLista(teo.page, "Comandante");
       await clicarCargo(teo.page, "Guarda");
       await teo.page.waitForSelector("#cargos-form:not([hidden])");
-      await teo.page.check(radio("MOVER PESSOAS", "concede"));
+      await teo.page.check(radio("Mover pessoas", "concede"));
       await teo.page.waitForFunction(() => !$("cargos-salvar").disabled);
       await teo.page.click("#cargos-salvar");
       await teo.page.waitForFunction(() => document.getElementById("cargos-rascunho").hidden);
 
       await page.click("#cargos-salvar");
       await page.waitForSelector("#cargos-form-erro:not([hidden])", { timeout: 4000 });
-      assert.match(await texto(page, "#cargos-form-erro"), /outro gestor mudou os cargos/);
-      assert.equal(await page.$eval(radio("ESCREVER NOS CANAIS", "neutro"), (r) => r.checked), true, "o rascunho de Alex foi jogado fora");
+      assert.match(await texto(page, "#cargos-form-erro"), /outra pessoa mudou os cargos/);
+      assert.equal(await page.$eval(radio("Escrever nos canais", "neutro"), (r) => r.checked), true, "o rascunho de Alex foi jogado fora");
       assert.ok(motor.servidores[1].cargos.find((c) => c.id === 2).concede.includes("WriteChannel"), "o SALVAR de Alex entrou por cima");
     } finally {
       await teo.contexto.close();
@@ -1139,7 +1139,7 @@ const CENAS = {
   async "sem-dono"(page) {
     await page.evaluate(() => { servidores[1].donoDeclarado = false; abrirCargos({}); });
     await esperarLista(page, "Comandante");
-    assert.match(await texto(page, "#cargos-regra-proprietario"), /ESTE SERVIDOR NÃO TEM PROPRIETÁRIO DECLARADO/);
+    assert.match(await texto(page, "#cargos-regra-proprietario"), /Este servidor ainda não tem dono nos cargos/);
   },
 
   /** Teclado: as abas pelas setas, Escape fecha, e o foco volta a quem abriu. */

@@ -119,7 +119,7 @@ const wasm = process.env.SEELE_CHAMADA_WASM || path.join(raiz,'target/wasm32-unk
     assert.ok(origens.every(r=>r.marcada && !r.aceitou));
     assert.ok(origens.slice(0,3).every(r=>r.aposentado));
     assert.ok(origens.slice(3,5).every(r=>!r.aposentado));
-    console.log(JSON.stringify({motor,origensDoConvite:'PASS'}));
+    console.log(JSON.stringify({motor,origensDoConvite:'Pass'}));
     assert.equal(await b.evaluate(()=>servico.ler().estado),'livre');
     if(process.argv.includes('--so-origem')){await contexto.close();continue;}
     // Daqui em diante as duas páginas se ligam por WebRTC, e no WebKit de Linux isso não acontece (`diagnostico-rtc.cjs` conta a

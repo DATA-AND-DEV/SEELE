@@ -58,12 +58,12 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
       assert.equal(await page.evaluate(() => linkColadoDaPonte), null);
       assert.equal(await page.evaluate(() => epocaDaVista === geracaoAntes && vistaDaJanela.sessao === vistaAntes), true);
       if (celular) {
-        await page.getByRole('button', { name: 'AGORA NÃO', exact: true }).click();
+        await page.getByRole('button', { name: 'Agora não', exact: true }).click();
         assert.equal(await page.locator('#tela-sessao').isVisible(), true);
         await page.goto(link(3));
         await consentimento(3);
         await page.locator('#cel-entrada-apelido').fill('bancada link');
-        await page.getByRole('button', { name: 'ENTRAR', exact: true }).click();
+        await page.getByRole('button', { name: 'Entrar', exact: true }).click();
         await page.locator('.cel-entrada-espera-titulo', { hasText: 'Esperando a aprovação do dono do servidor' }).waitFor();
         assert.equal(await page.evaluate(() => entradas[0].endereco), '192.0.2.3:8383');
         assert.equal(await page.evaluate(() => entradas[0].token), 'AB'.repeat(32));

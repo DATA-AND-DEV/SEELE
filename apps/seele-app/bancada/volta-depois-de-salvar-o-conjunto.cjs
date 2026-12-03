@@ -8,7 +8,7 @@
 //     exige agora (o que o SALVAR gravou): a tela diz que o conjunto passou a
 //     valer e volta sozinha — `disconnect` e então `connect` ao mesmo alvo;
 //  2. o sim guardado é de outro conjunto (um membro, ou o conjunto mudou de
-//     novo): a tela de sempre fica, com «OS MODS DESTE SERVIDOR MUDARAM» e
+//     novo): a tela de sempre fica, com «Os mods deste servidor mudaram» e
 //     RECONECTAR, e nada se conecta sozinho;
 //  3. a janela não hospeda (`conjunto_exigido_agora` vazio): idem;
 //  4. a sessão que acabou é de outro servidor (`meu_servidor` é outro alvo),
@@ -93,8 +93,8 @@ async function caso(motor, numero, prova) {
           await pagina.waitForTimeout(300);
           assert.equal((await chamou("connect")).length, 0, `${motor}: 2 · conectou sozinho com o sim de outro conjunto`);
           const texto = await pagina.evaluate(() => $("fim-motivo").textContent);
-          assert.match(texto, /OS MODS DESTE SERVIDOR MUDARAM/, `${motor}: 2 · ${texto}`);
-          assert.match(await pagina.evaluate(() => $("botao-voltar").textContent), /RECONECTAR/, `${motor}: 2 · sem RECONECTAR`);
+          assert.match(texto, /Os mods deste servidor mudaram/, `${motor}: 2 · ${texto}`);
+          assert.match(await pagina.evaluate(() => $("botao-voltar").textContent), /Conectar de novo/, `${motor}: 2 · sem «Conectar de novo»`);
         });
 
         // 3. A janela não hospeda: idem.
@@ -114,7 +114,7 @@ async function caso(motor, numero, prova) {
           await pagina.waitForTimeout(300);
           assert.equal((await chamou("connect")).length, 0, `${motor}: 4 · voltou sozinho a outro servidor pelo conjunto do meu`);
           const texto = await pagina.evaluate(() => $("fim-motivo").textContent);
-          assert.doesNotMatch(texto, /PASSOU A VALER/, `${motor}: 4 · ${texto}`);
+          assert.doesNotMatch(texto, /já estão valendo/, `${motor}: 4 · ${texto}`);
         });
 
         if (erros.length) falhas.push(`${motor}: erros na página: ${erros.join(" | ")}`);

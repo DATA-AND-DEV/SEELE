@@ -119,7 +119,7 @@ await entrarNaSessao();
 SEELE_RESPOSTAS.onde_estou = "Guardado";
 toque(RAFA);
 await ate(() => visivel("toque") === "VISIVEL", 1000);
-await ate(() => document.getElementById("toque-atender").textContent.includes("SAI DE"), 1000);
+await ate(() => document.getElementById("toque-atender").textContent.includes("sai de"), 1000);
 const rotulo = document.getElementById("toque-atender").textContent;
 relatar("atender, de dentro do servidor: " + rotulo);
 // 5, na sessão: com o veredito de um primeiro contato à vista.
@@ -130,7 +130,7 @@ exigir(
   !cruzam("toque", "veredito"),
   "a faixa do toque cobre o veredito do primeiro contato: a impressão digital fica embaixo dela enquanto toca",
 );
-exigir(rotulo.includes("SAI DE"), "ATENDER não diz que sai do servidor: «" + rotulo + "»");
+exigir(rotulo.includes("sai de"), "ATENDER não diz que sai do servidor: «" + rotulo + "»");
 
 SEELE_RESPOSTAS.atender = { ja_na_sala: false, alvo: "127.0.0.1:8385" };
 SEELE_RESPOSTAS.onde_estou = "Pessoal";
@@ -193,7 +193,7 @@ exigir(
   chamados().includes("encerrar_a_ligacao"),
   "a segunda falha não encerrou a ligação, e quem foi atendido fica sozinho na sala",
 );
-await ate(() => document.getElementById("toque-texto").textContent.includes("ENCERRADA"), 1000);
+await ate(() => document.getElementById("toque-texto").textContent.includes("Encerrada"), 1000);
 relatar("segunda falha: " + document.getElementById("toque-texto").textContent);
 document.getElementById("toque-recusar").click();
 await ate(() => visivel("toque") === "escondida", 1000);

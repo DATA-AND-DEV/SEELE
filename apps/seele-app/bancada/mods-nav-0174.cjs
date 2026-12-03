@@ -36,7 +36,7 @@ const {servir,respostas,retrato}=require('./telas.cjs');
   const nav=page.locator('.painel-canais #lista-mods-navegacao');
   const abrirAColuna=async()=>{const porta=page.locator('.linha-canais');if(await porta.isVisible().catch(()=>false)&&await porta.getAttribute('aria-expanded')!=='true')await porta.click();};
   const marca=(id)=>page.evaluate(i=>document.querySelector(`#lista-mods-navegacao [data-mod-da-acao="${i}"]`)?.getAttribute('aria-current')??null,id);
-  const mesa=nav.getByRole('button',{name:'Mesa — de bancada/mesa'}),perfis=nav.getByRole('button',{name:'Perfis — de bancada/perfis'});
+  const mesa=nav.getByRole('button',{name:'Mesa · do mod bancada/mesa'}),perfis=nav.getByRole('button',{name:'Perfis · do mod bancada/perfis'});
   assert.equal(await nav.locator('.entrada-de-mod').count(),3);
   await abrirAColuna();assert.equal(await page.locator('#cabeca-mods-navegacao').isHidden(),false,'o rótulo DOS MODS não aparece');
   // A coluna aberta cabe na janela e continua larga para ler um canal (os 180px

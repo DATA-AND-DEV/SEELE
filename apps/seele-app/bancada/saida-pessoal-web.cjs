@@ -134,10 +134,10 @@ async function vista() {
             assert.ok(botoes.every(b => b.circulo[0] >= 44 && Math.abs(b.circulo[0] - b.circulo[1]) < 0.5), `${onde}: círculo ${JSON.stringify(botoes.map(b => b.circulo))}`);
             // A 390 e deitado as cinco palavras cabem; a 320 fica só o círculo, e o nome inteiro segue no `aria-label`.
             if (quantos === 5) assert.equal(botoes[0].palavra !== null, width >= 390, `${onde}: ${JSON.stringify(botoes.map(b => b.palavra))}`);
-            const daCamera = botoes.find(b => /CÂMERA/.test(b.nome));
-            assert.equal(daCamera.nome, camera ? 'DESLIGAR CÂMERA' : 'LIGAR CÂMERA', onde);
+            const daCamera = botoes.find(b => /câmera/.test(b.nome));
+            assert.equal(daCamera.nome, camera ? 'Desligar a câmera' : 'Ligar a câmera', onde);
             assert.equal(daCamera.apagado, !temCamera, `${onde}: câmera apagada`);
-            if (daCamera.palavra !== null) assert.equal(daCamera.palavra, 'CÂMERA', onde);
+            if (daCamera.palavra !== null) assert.equal(daCamera.palavra, 'Câmera', onde);
             // A câmera tem o desenho dela, e não a seta de «entrar» em que um rótulo sem desenho cai.
             assert.equal(daCamera.desenho, await page.evaluate(() => glifo('camera').innerHTML), `${onde}: desenho da câmera`);
             assert.notEqual(daCamera.desenho, await page.evaluate(() => glifo('avancar').innerHTML), `${onde}: a câmera com a seta`);
@@ -150,7 +150,7 @@ async function vista() {
         await page.evaluate(() => { window.temCamera = false; vistaSaida.compartilhando(false); });
         await raiz.getByRole('button', { name: 'Saída de áudio: Sistema', exact: true }).click();
         await raiz.getByRole('combobox', { name: 'Saída de áudio', exact: true }).selectOption('fone-real');
-        await raiz.getByRole('button', { name: 'ESCOLHER DISPOSITIVO', exact: true }).click();
+        await raiz.getByRole('button', { name: 'Escolher dispositivo', exact: true }).click();
         assert.deepEqual(await page.evaluate(() => escolhas), ['fone-real', 'seletor-nativo']);
         await raiz.getByRole('combobox').press('Escape');
         assert.equal(await raiz.locator('.pessoal-web-painel-saida').isVisible(), false);

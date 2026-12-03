@@ -173,12 +173,12 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
         const identidade = criar(async () => ({ geracao: 105 }), () => { soltas++; });
         await CELULAR.ajudante('entrada').usar(identidade, { link: 'teste' });
         document.getElementById('cel-entrada-apelido').value = 'bancada UI';
-        [...document.querySelectorAll('.cel-entrada-pe button')].find(b => b.textContent === 'ENTRAR').click();
+        [...document.querySelectorAll('.cel-entrada-pe button')].find(b => b.textContent === 'Entrar').click();
         await esperar(250);
         const texto = document.querySelector('.cel-entrada').textContent;
-        confere(texto.includes(etapa === 'preparacao' ? 'O NAVEGADOR NÃO CONCLUIU A PREPARAÇÃO' : 'O NAVEGADOR NÃO GUARDOU A IDENTIDADE'), `${etapa}: tela não explicou motivo local`);
+        confere(texto.includes(etapa === 'preparacao' ? 'A entrada demorou demais' : 'O navegador não salvou a sua identidade'), `${etapa}: tela não explicou motivo local`);
         confere(!document.querySelector('.cel-entrada-conectando'), `${etapa}: animação continuou`);
-        confere([...document.querySelectorAll('.cel-entrada-pe button')].some(b => b.textContent === 'ENTRAR' && !b.disabled), `${etapa}: retry sumiu`);
+        confere([...document.querySelectorAll('.cel-entrada-pe button')].some(b => b.textContent === 'Entrar' && !b.disabled), `${etapa}: retry sumiu`);
         confere(soltas === (etapa === 'armazenamento' ? 1 : 0), `${etapa}: recurso não fechou`);
         gate.resolve(false); noBanco = banco; navigator.storage.persist = async () => false;
         resultados.push(`UI: ${etapa} termina e oferece retry`);
@@ -215,7 +215,7 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
         confere((await identidade.entrarNoConhecido(registro.impressao, 'bancada')).erro === 'armazenamento-indisponivel', 'lista confundiu falha de leitura com servidor desconhecido');
 
         confere((await identidade.entrar('bancada')).erro === 'armazenamento-indisponivel' && novas === 0 && conexoes === 0, 'leitura falha criou chave/conectou');
-        confere(document.querySelector('.cel-entrada').textContent.includes('TENTAR LER DE NOVO'), 'UI não ofereceu repetir leitura');
+        confere(document.querySelector('.cel-entrada').textContent.includes('Tentar de novo'), 'UI não ofereceu repetir leitura');
         noBanco = banco;
         await identidade.reler();
         confere(identidade.ler().estado === 'ja-conhecido', 'leitura recuperada não reconheceu identidade');
@@ -254,7 +254,7 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
       for (const estado of ['incompleto', 'vencido']) {
         await CELULAR.ajudante('entrada').usar({ ler: () => ({ estado, valeAte: 1 }), agoraNao: () => {} });
         confere(!document.getElementById('cel-entrada-apelido'), `${estado}: apareceu campo de entrada`);
-        confere(![...document.querySelectorAll('.cel-entrada-pe button')].some(b => b.textContent === 'ENTRAR'), `${estado}: ofereceu conexão`);
+        confere(![...document.querySelectorAll('.cel-entrada-pe button')].some(b => b.textContent === 'Entrar'), `${estado}: ofereceu conexão`);
         resultados.push(`UI bloqueada ${estado} sem erro de teclado`);
       }
       // Soltar a entrada por geração preserva a outra sessão, vista e foco de voz.

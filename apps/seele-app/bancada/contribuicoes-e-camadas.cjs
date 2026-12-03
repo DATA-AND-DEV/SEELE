@@ -1273,13 +1273,13 @@ function anotando(...anotadas) {
   // não tem mídia nenhuma.
   confere(
     "M1 · a aba · as frases",
-    frases("compositor.ferramentas") === "nenhum MOD usa este lugar agora",
+    frases("compositor.ferramentas") === "Nenhum mod muda esta parte",
     `um lugar sem MOD não disse que está vazio: ${frases("compositor.ferramentas")}`,
   );
   registro.registrar({ id: "mod/a" }, null, { ponto: "canal.item", modo: "adicionar" });
   confere(
     "M1 · a aba · as frases",
-    frases("canal.item") === "acrescentam: mod/a | mídia: nenhuma em uso agora",
+    frases("canal.item") === "acrescentam: mod/a | Nenhuma imagem ou som em uso",
     `um lugar com quem acrescenta e sem mídia não disse que nenhuma está em uso: ${frases("canal.item")}`,
   );
 
@@ -1318,7 +1318,7 @@ function anotando(...anotadas) {
   if (somar) {
     confere(
       caso,
-      JSON.stringify(aba.frasesDaMidiaDosMods()) === JSON.stringify(["nenhum MOD tem página de pé agora"]),
+      JSON.stringify(aba.frasesDaMidiaDosMods()) === JSON.stringify(["Nenhum mod com página aberta"]),
       `sem MOD de pé, o bloco não disse que não há nada: ${JSON.stringify(aba.frasesDaMidiaDosMods())}`,
     );
     // Duas instâncias de mod/x, como no produto — as superfícies são
@@ -1568,8 +1568,8 @@ function anotando(...anotadas) {
     caso,
     !doB.botoes.includes("USAR mod/b")
       && doB.botoes.includes("USAR mod/e")
-      && doB.botoes.includes("USAR APRESENTAÇÃO DO SEELE")
-      && doB.botoes.includes("DECIDIR AUTOMATICAMENTE"),
+      && doB.botoes.includes("Usar visual padrão")
+      && doB.botoes.includes("Escolher automaticamente"),
     "com mod/b escolhido, a gestão ofereceu de novo «USAR mod/b», que já vale, ou deixou de oferecer as outras "
       + `escolhas: ${doB.botoes.join(", ")}`,
   );
@@ -1584,13 +1584,13 @@ function anotando(...anotadas) {
   const doSeele = naGestao(NATIVO);
   confere(
     caso,
-    doSeele.estado === "o SEELE desenha; nenhum MOD substitui este lugar",
+    doSeele.estado === "Visual padrão do SEELE: nenhum mod muda esta parte",
     `com o SEELE escolhido, a gestão não disse a escolha desta máquina: «${doSeele.estado}»`,
   );
   confere(
     caso,
-    !doSeele.botoes.includes("USAR APRESENTAÇÃO DO SEELE")
-      && doSeele.botoes.includes("DECIDIR AUTOMATICAMENTE")
+    !doSeele.botoes.includes("Usar visual padrão")
+      && doSeele.botoes.includes("Escolher automaticamente")
       && doSeele.botoes.includes("USAR mod/b"),
     "com o SEELE escolhido, a gestão ofereceu de novo «USAR APRESENTAÇÃO DO SEELE», que já vale, ou deixou de "
       + `oferecer as outras escolhas: ${doSeele.botoes.join(", ")}`,
@@ -1607,8 +1607,8 @@ function anotando(...anotadas) {
   confere(
     caso,
     !doD.botoes.includes("USAR mod/d")
-      && doD.botoes.includes("USAR APRESENTAÇÃO DO SEELE")
-      && doD.botoes.includes("DECIDIR AUTOMATICAMENTE"),
+      && doD.botoes.includes("Usar visual padrão")
+      && doD.botoes.includes("Escolher automaticamente"),
     "com mod/d escolhido, a gestão ofereceu «USAR mod/d», que só acrescenta, ou deixou de oferecer "
       + `as outras escolhas: ${doD.botoes.join(", ")}`,
   );
@@ -1643,7 +1643,7 @@ function anotando(...anotadas) {
   confere(
     caso,
     comTodos.estado === "você escolheu mod/z, e ele não está de pé agora — o SEELE desenha"
-      && comTodos.botoes.includes("USAR APRESENTAÇÃO DO SEELE"),
+      && comTodos.botoes.includes("Usar visual padrão"),
     "com mod/z escolhido e fora de pé, a gestão escondeu «USAR APRESENTAÇÃO DO SEELE», que mudaria a escolha: "
       + `«${comTodos.estado}», ${comTodos.botoes.join(", ")}`,
   );
@@ -2477,7 +2477,7 @@ function anotando(...anotadas) {
       const linhaDaRecusada = anotadasDoRoteador.find(([, texto]) => String(texto).includes("nao.existe"));
       confere(
         "R2 · a recusa no registro",
-        linhaDaRecusada !== undefined && !String(linhaDaRecusada[1]).includes("ALGO DEU ERRADO"),
+        linhaDaRecusada !== undefined && !String(linhaDaRecusada[1]).includes("Algo deu errado"),
         "a linha da contribuição recusada levou ao seele.log a frase de tela de `fraseDeErro`, "
           + `e não só o motivo: ${JSON.stringify(linhaDaRecusada)}`,
       );

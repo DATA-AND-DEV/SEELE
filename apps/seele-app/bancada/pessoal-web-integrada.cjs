@@ -95,7 +95,7 @@ function instrumentarPagina() {
                 oculta:document.querySelector('.pessoal-web')?.hidden,
                 fase:document.querySelector('.pessoal-web')?.dataset.fase,
                 nomeVisivel:!!document.querySelector('.pessoal-web-nome')?.getClientRects().length});
-              const ehConversar=no=>no?.getAttribute?.('aria-label')==='CONVERSAR POR LINK'||no?.textContent?.trim()==='CONVERSAR POR LINK';
+              const ehConversar=no=>no?.getAttribute?.('aria-label')==='Conversar por link'||no?.textContent?.trim()==='Conversar por link';
               for(const tipo of ['pointerdown','pointerup','click']) for(const captura of [true,false]) {
                 document.addEventListener(tipo,e=>{
                   const alvo=e.target.closest?.('button');
@@ -113,10 +113,10 @@ function instrumentarPagina() {
             });
             try {
               await pagina.goto(origem);
-              await pagina.getByRole('button',{name:'CONVERSAR POR LINK',exact:true}).click();
+              await pagina.getByRole('button',{name:'Conversar por link',exact:true}).click();
               await pagina.getByLabel('Seu nome',{exact:true}).waitFor({state:'visible',timeout:5000});
               assert.deepEqual(erros,[]);
-              console.log(JSON.stringify({engine,tentativa,resultado:'PASS',eventos:await pagina.evaluate(()=>eventosDoFormularioDaProva)}));
+              console.log(JSON.stringify({engine,tentativa,resultado:'Pass',eventos:await pagina.evaluate(()=>eventosDoFormularioDaProva)}));
             } catch(erro) {
               console.error(JSON.stringify({engine,tentativa,resultado:'FALHOU',erros,diagnostico:await pagina.evaluate(()=>({eventos:eventosDoFormularioDaProva,html:document.querySelector('.pessoal-web')?.outerHTML}))}));
               throw erro;
@@ -175,18 +175,18 @@ function instrumentarPagina() {
           window.cliquesIniciaisDaProva=[];
           document.addEventListener('click',e=>{
             const botao=e.target.closest('button');
-            if (botao?.getAttribute('aria-label')==='CONVERSAR POR LINK' || botao?.textContent.trim()==='CONVERSAR POR LINK') {
+            if (botao?.getAttribute('aria-label')==='Conversar por link' || botao?.textContent.trim()==='Conversar por link') {
               cliquesIniciaisDaProva.push({pronto:document.readyState,ajudante:typeof globalThis.CELULAR?.ajudante('conversaPessoal')?.abrir,
                 oculta:document.querySelector('.pessoal-web')?.hidden});
             }
           });
         });
-        await a.getByRole('button',{name:'CONVERSAR POR LINK',exact:true}).click();
+        await a.getByRole('button',{name:'Conversar por link',exact:true}).click();
         await a.getByLabel('Seu nome', {exact:true}).fill('Anfitrião').catch(async erro=>{
           console.error('diagnóstico do formulário inicial',engine,await a.evaluate(()=>({cliques:cliquesIniciaisDaProva,vistas:[...document.querySelectorAll('.pessoal-web')].map(el=>({oculta:el.hidden,fase:el.dataset.fase,estado:el.querySelector('.pessoal-web-estado')?.textContent,falha:el.querySelector('.pessoal-web-erro')?.textContent,nomeVisivel:!!el.querySelector('.pessoal-web-nome')?.getClientRects().length}))})),erros);
           throw erro;
         });
-        await a.getByRole('button',{name:'CRIAR CONVERSA',exact:true}).click();
+        await a.getByRole('button',{name:'Criar conversa',exact:true}).click();
         const campoLink = a.getByLabel('Link da conversa');
         await campoLink.waitFor({state:'visible'});
         const link = await campoLink.inputValue();
@@ -212,12 +212,12 @@ function instrumentarPagina() {
         }
         assert.equal(new URL(b.url()).hash, '', 'convite ficou na barra');
         await b.getByLabel('Seu nome',{exact:true}).fill('Convidado');
-        await b.getByRole('button',{name:'ENTRAR NA CONVERSA',exact:true}).click();
+        await b.getByRole('button',{name:'Entrar na conversa',exact:true}).click();
         if (registroPendenteDaProva) {
           await b.waitForTimeout(150);
           assert.equal(await b.locator('.pessoal-web-erro').isVisible(),false,'clique cedo foi recusado durante preparo do convite');
-          assert.equal(await a.getByRole('button',{name:'ATENDER',exact:true}).isVisible(),false,'chamou antes de concluir o preparo');
-          if (cancelarPreparoDoConvite) await b.getByRole('button',{name:'VOLTAR',exact:true}).click();
+          assert.equal(await a.getByRole('button',{name:'Atender',exact:true}).isVisible(),false,'chamou antes de concluir o preparo');
+          if (cancelarPreparoDoConvite) await b.getByRole('button',{name:'Voltar',exact:true}).click();
           liberarRegistro();
         }
         if (cancelarPreparoDoConvite) {
@@ -226,14 +226,14 @@ function instrumentarPagina() {
           await b.waitForTimeout(150);
           assert.deepEqual(await b.evaluate(()=>operacoesDoConviteDaProva),[],'convite cancelado foi aberto ou chamado depois da resposta tardia');
           assert.equal(await b.locator('.pessoal-web').isVisible(),false);
-          assert.equal(await a.getByRole('button',{name:'ATENDER',exact:true}).isVisible(),false);
-          await b.getByRole('button',{name:'CONVERSAR POR LINK',exact:true}).click();
-          await b.getByRole('button',{name:'CRIAR CONVERSA',exact:true}).waitFor({state:'visible'});
+          assert.equal(await a.getByRole('button',{name:'Atender',exact:true}).isVisible(),false);
+          await b.getByRole('button',{name:'Conversar por link',exact:true}).click();
+          await b.getByRole('button',{name:'Criar conversa',exact:true}).waitFor({state:'visible'});
           assert.deepEqual(erros,[]);
           console.log(`${engine}: VOLTAR durante Registrar retido não abriu nem chamou o convite após liberação PASS`);
           await contexto.close();await contextoB.close();continue;
         }
-        await a.getByRole('button',{name:'ATENDER',exact:true}).click().catch(async erro => {
+        await a.getByRole('button',{name:'Atender',exact:true}).click().catch(async erro => {
           console.error('diagnóstico do toque',engine,await Promise.all([a,b].map(p=>p.evaluate(()=>({
             fase:document.querySelector('.pessoal-web')?.dataset.fase,
             estado:document.querySelector('.pessoal-web-estado')?.textContent,
@@ -249,7 +249,7 @@ function instrumentarPagina() {
           assert.ok(await p.evaluate(()=>fontesDaProva.length>=1&&fontesDaProva.some(t=>t.readyState==='live')),'chamar ou atender não abriu a captura no gesto');
         }
         if (soPreparoDoConvite) {
-          await b.getByRole('button',{name:'SAIR DA CONVERSA',exact:true}).click();
+          await b.getByRole('button',{name:'Sair da conversa',exact:true}).click();
           await a.locator('.pessoal-web-estado').filter({hasText:'Conversa encerrada'}).waitFor();
           assert.deepEqual(erros,[]);
           console.log(`${engine}: Registrar retido + clique cedo aguardou preparo e chamou o anfitrião correto PASS`);
@@ -257,13 +257,13 @@ function instrumentarPagina() {
         }
         for (const [p,texto] of [[a,'Mensagem do anfitrião'],[b,'Mensagem do convidado']]) {
           await p.getByRole('textbox',{name:'Mensagem',exact:true}).fill(texto);
-          await p.getByRole('button',{name:'ENVIAR',exact:true}).click();
+          await p.getByRole('button',{name:'Enviar',exact:true}).click();
         }
         for (const p of [a,b]) await p.waitForFunction(()=>document.querySelectorAll('.pessoal-web-mensagem').length===2);
         for (const p of [a,b]) {
           assert.equal(await p.evaluate(()=>navigator.mediaDevices.getUserMedia.name),'fonteSinteticaDaProva','a prova não pode pedir microfone real');
           // O microfone já veio ligado do gesto (acima): o botão diz DESLIGAR, sem um toque a mais.
-          await p.getByRole('button',{name:'DESLIGAR MICROFONE',exact:true}).waitFor({timeout:15000}).catch(async e => { console.error(engine, await p.evaluate(()=>({falhas:falhasDaProva,etapas:etapasDoAudio})), await p.locator('.pessoal-web').innerText(), erros); throw e; });
+          await p.getByRole('button',{name:'Desligar microfone',exact:true}).waitFor({timeout:15000}).catch(async e => { console.error(engine, await p.evaluate(()=>({falhas:falhasDaProva,etapas:etapasDoAudio})), await p.locator('.pessoal-web').innerText(), erros); throw e; });
           assert.ok(await p.evaluate(()=>fontesDaProva.some(t=>t.readyState==='live')));
         }
         for (const p of [a,b]) {
@@ -301,7 +301,7 @@ function instrumentarPagina() {
             for (const [i,p] of [a,b].entries()) {
               const texto = `retenção ${engine} ${i} ${decorrido}`;
               await p.getByRole('textbox',{name:'Mensagem',exact:true}).fill(texto);
-              await p.getByRole('button',{name:'ENVIAR',exact:true}).click();
+              await p.getByRole('button',{name:'Enviar',exact:true}).click();
               await [b,a][i].getByText(texto,{exact:true}).waitFor({timeout:10000});
             }
             if (decorrido >= segundosDeEnsaio * 1000) break;
@@ -310,7 +310,7 @@ function instrumentarPagina() {
           }
         }
         // Uma permissão pendente não pode reativar captura depois de SAIR.
-        await b.getByRole('button',{name:'DESLIGAR MICROFONE',exact:true}).click();
+        await b.getByRole('button',{name:'Desligar microfone',exact:true}).click();
         await b.evaluate(()=>{
           const original=MediaDevices.prototype.getUserMedia;
           Object.defineProperty(MediaDevices.prototype,'getUserMedia',{configurable:true,value:async function permissaoPendenteDaProva(...args){
@@ -318,33 +318,33 @@ function instrumentarPagina() {
             return new Promise(ok=>{window.liberarPermissaoDaProva=()=>ok(stream);});
           }});
         });
-        await b.getByRole('button',{name:'LIGAR MICROFONE',exact:true}).click();
+        await b.getByRole('button',{name:'Ligar microfone',exact:true}).click();
         await b.waitForFunction(()=>typeof liberarPermissaoDaProva==='function');
-        await b.getByRole('button',{name:'SAIR DA CONVERSA',exact:true}).click();
+        await b.getByRole('button',{name:'Sair da conversa',exact:true}).click();
         await b.evaluate(()=>liberarPermissaoDaProva());
 
         await a.locator('.pessoal-web-estado').filter({hasText:'Conversa encerrada'}).waitFor({timeout:10000});
         for (const p of [a,b]) await p.waitForFunction(()=>fontesDaProva.every(t=>t.readyState==='ended'));
         async function voltarPeloMesmoLink() {
-          await b.getByRole('button',{name:'ENTRAR NA CONVERSA',exact:true}).click();
-          await a.getByRole('button',{name:'ATENDER',exact:true}).click();
+          await b.getByRole('button',{name:'Entrar na conversa',exact:true}).click();
+          await a.getByRole('button',{name:'Atender',exact:true}).click();
           for(const p of [a,b])await p.locator('.pessoal-web-estado').filter({hasText:'Conversa conectada'}).waitFor();
           assert.equal(await b.evaluate(()=>location.hash),'');
         }
         await voltarPeloMesmoLink();
         await b.getByRole('textbox',{name:'Mensagem',exact:true}).fill('Depois de voltar');
-        await b.getByRole('button',{name:'ENVIAR',exact:true}).click();
+        await b.getByRole('button',{name:'Enviar',exact:true}).click();
         for(const p of [a,b])await p.locator('.pessoal-web-conteudo').filter({hasText:'Depois de voltar'}).waitFor();
         assert.equal(await a.locator('.pessoal-web-mensagem').count(),1,'IDs de mensagem de chamadas diferentes não colidem');
         await b.evaluate(()=>enlacesDaProva.at(-1).abortar());
         for(const p of [a,b])await p.locator('.pessoal-web-estado').filter({hasText:'Conversa encerrada'}).waitFor();
         await voltarPeloMesmoLink();
-        await b.getByRole('button',{name:'SAIR DA CONVERSA',exact:true}).click();
+        await b.getByRole('button',{name:'Sair da conversa',exact:true}).click();
         await a.locator('.pessoal-web-estado').filter({hasText:'Conversa encerrada'}).waitFor();
-        await a.getByRole('button',{name:'CRIAR CONVERSA',exact:true}).click();
+        await a.getByRole('button',{name:'Criar conversa',exact:true}).click();
         await campoLink.waitFor({state:'visible'});assert.notEqual(await campoLink.inputValue(),link);
         assert.equal(await a.locator('.pessoal-web-mensagem').count(),0);
-        await a.getByRole('button',{name:'ENCERRAR CONVITE',exact:true}).click();
+        await a.getByRole('button',{name:'Encerrar convite',exact:true}).click();
         for(const p of [a,b]) {
           const etapas=await p.evaluate(()=>etapasDoAudio.filter(e=>['saida-play','produto-resume'].includes(e.etapa)));
           assert.ok(etapas.length>=2&&etapas.every(e=>e.gesto===true&&!e.erro),JSON.stringify(etapas));

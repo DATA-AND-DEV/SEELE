@@ -19,6 +19,6 @@ relatar("caixa: " + dita.split("\n")[0]);
 // para contar, e nada foi apagado — sem a primeira pessoa do produto.
 exigir(dita.startsWith("Não foi possível contar as mensagens de #") && dita.includes("não foi apagado"),
   "a caixa não diz que não deu para contar: " + dita);
-exigir(dita.includes("O SERVIDOR NÃO CONSEGUIU."), "a caixa não diz por quê: " + dita);
+exigir(dita.includes("o servidor não conseguiu."), "a caixa não diz por quê: " + dita);
 exigir(dita.includes("o dono do servidor acha o motivo no registro do servidor"), "a caixa não diz o que fazer: " + dita);
-exigir(!dita.includes("ALGO DEU ERRADO"), "a recusa caiu no ALGO DEU ERRADO: " + dita);
+exigir(!dita.includes("Algo deu errado"), "a recusa caiu no Algo deu errado: " + dita);

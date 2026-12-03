@@ -86,8 +86,8 @@ const CATALOGO = [
         const tela = await pagina.evaluate(() => $("lista-mods").innerText);
         assert.match(tela, /x\/so-app/, `${motor}: ${tela}`);
         assert.match(tela, /só funciona no app/, `${motor}: ${tela}`);
-        assert.match(tela, /EXIGIDO POR ESTE SERVIDOR/, `${motor}: ${tela}`);
-        assert.doesNotMatch(tela, /não está instalado aqui/, `${motor}: ${tela}`);
+        assert.match(tela, /Necessário neste servidor/, `${motor}: ${tela}`);
+        assert.doesNotMatch(tela, /ele não está instalado/, `${motor}: ${tela}`);
 
         // O aceite do conjunto, como o anúncio o entrega: itens `ModExigido`
         // (id, version, hash, repo, reach, no_servidor, tema) e, vindo de um
@@ -164,15 +164,15 @@ const CATALOGO = [
         });
         const texto = foraDoCatalogo.texto;
         assert.match(texto, /x\/novo/, `${motor}: ${texto}`);
-        assert.match(texto, /não foi publicado/, `${motor}: não disse que o MOD não foi publicado: ${texto}`);
-        assert.match(texto, /INSTALAR DA PASTA/, `${motor}: não disse como instalar: ${texto}`);
+        assert.match(texto, /não está no catálogo/, `${motor}: não disse que o MOD não foi publicado: ${texto}`);
+        assert.match(texto, /Instalar de uma pasta/, `${motor}: não disse como instalar: ${texto}`);
         assert.match(texto, /6af8198a/, `${motor}: não disse a revisão exigida: ${texto}`);
         assert.doesNotMatch(texto, /Tente de novo/, `${motor}: mandou tentar de novo o que não muda: ${texto}`);
         assert.doesNotMatch(texto, /\.\./, `${motor}: ponto dobrado: ${texto}`);
         // **E o caminho que a frase dá existe ali mesmo**: fora de um servidor,
         // as configurações nem têm a seção de MODs. O botão instala pela pasta
         // e segue para o mesmo aceite, que confere o hash e entra.
-        assert.equal(foraDoCatalogo.botao, "INSTALAR DA PASTA", `${motor}: ${JSON.stringify(foraDoCatalogo)}`);
+        assert.equal(foraDoCatalogo.botao, "Instalar de uma pasta", `${motor}: ${JSON.stringify(foraDoCatalogo)}`);
         const pelaPasta = await pagina.evaluate(async () => {
           chamadas.length = 0;
           table.instalar_mod = () => {

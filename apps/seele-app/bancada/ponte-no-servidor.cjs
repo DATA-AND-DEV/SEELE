@@ -101,8 +101,8 @@ function ponteDaOpcao() {
     // 1. A opção na porta, ligada por padrão.
     await abrirAPorta();
     assert.ok(await visivel("porta-ponte"), "o bloco PONTE DE AMIGOS não aparece para quem hospeda");
-    assert.equal(await texto("porta-ponte-titulo"), "PONTE DE AMIGOS");
-    assert.equal(await texto("porta-ponte-rotulo"), "Aceitar entradas por ponte de amigos");
+    assert.equal(await texto("porta-ponte-titulo"), "Entrada pelo computador de um amigo");
+    assert.equal(await texto("porta-ponte-rotulo"), "Aceitar entradas pelo computador de um amigo");
     assert.match(await texto("porta-ponte-explicacao"), /sem ouvir nada/);
     assert.match(await texto("porta-ponte-explicacao"), /marcadas na lista de pessoas/);
     assert.equal(await marcada(), true, "a opção nasce ligada");
@@ -175,9 +175,9 @@ function ponteDaOpcao() {
       })),
     );
     const de = (id) => marcas.find((m) => m.id === String(id));
-    assert.equal(de(2)?.marca, "entrou pela ponte de Maria", `a Lia, na sala, sem a marca: ${JSON.stringify(marcas)}`);
+    assert.equal(de(2)?.marca, "entrou pelo computador de Maria", `a Lia, na sala, sem a marca: ${JSON.stringify(marcas)}`);
     assert.ok(de(2)?.visivel, "a marca da Lia não está à vista");
-    assert.equal(de(3)?.marca, "entrou pela ponte de Bia", `o Rafa, fora das salas, sem a marca: ${JSON.stringify(marcas)}`);
+    assert.equal(de(3)?.marca, "entrou pelo computador de Bia", `o Rafa, fora das salas, sem a marca: ${JSON.stringify(marcas)}`);
     assert.equal(de(1)?.marca ?? null, null, "quem entrou direto ganhou marca");
     if (capturas) await page.locator("#lista-roster").screenshot({ path: path.join(capturas, "ponte-no-servidor-marca.png") });
     await page.evaluate((r) => {
@@ -192,8 +192,8 @@ function ponteDaOpcao() {
 
     // 6. A recusa tem frase.
     const recusa = await page.evaluate(() => MOTIVOS.PonteRecusada);
-    assert.match(recusa, /NÃO ACEITA ENTRADAS PELA PONTE DE AMIGOS/);
-    assert.match(recusa, /Aceitar entradas por ponte de amigos/);
+    assert.match(recusa, /não aceita entradas pelo computador de um amigo/);
+    assert.match(recusa, /Aceitar entradas pelo computador de um amigo/);
     console.log("6. a recusa tem frase");
 
     // 7. Nada estourou.

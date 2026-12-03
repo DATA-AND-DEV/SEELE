@@ -23,7 +23,7 @@ const pw = require('./playwright.cjs');
     else await page.locator('#palco-sair-da-cheia').click();
     await page.waitForFunction(() => !document.body.dataset.cinema);
     assert.equal(await page.locator('#palco-imagem').isVisible(), true);
-    assert.equal(await page.locator('#palco-cheia').innerText(), 'TELA CHEIA');
+    assert.equal(await page.locator('#palco-cheia').innerText(), 'Tela cheia');
     console.log(`PASS API real: ${nativa ? 'fullscreen nativo' : 'fallback explícito'}, saída e quadros preservados`);
 
     // Sem API genérica: testa canvas.captureStream/vídeo reais. Somente as

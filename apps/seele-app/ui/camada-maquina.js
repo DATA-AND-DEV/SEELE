@@ -719,7 +719,7 @@ function aplicarASobra(sobra) {
   // I1); qualquer outra repetição (a lista relida) não repete a linha.
   if (maquinasNaFaixa.has(chave) && maquinasNaFaixa.get(chave).sobra?.desfecho !== "parando") return;
   maquinasNaFaixa.set(chave, {
-    alvo: sobra.alvo, modId: sobra.mod_id || "MOD", servidor: sobra.servidor,
+    alvo: sobra.alvo, modId: sobra.mod_id || "Mod", servidor: sobra.servidor,
     titulo: sobra.titulo || sobra.servidor || "um servidor de jogo",
     ligada: false, motivo: sobra.desfecho === "saiu" ? "sobra" : "sobra-forcada", falha: null, sobra,
   });

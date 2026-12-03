@@ -104,26 +104,26 @@ const capturas = process.argv[2] ?? null;
     await com({ relay_do_caminho: null });
     e = await estado();
     assert.equal(e.frase, null, "direto, a tela disse um caminho");
-    assert.equal(e.conexao, "CONEXÃO NO AR");
+    assert.equal(e.conexao, "Conectado");
 
     // 2. Cada caso, com o texto de `frases.js`.
     const casos = [
-      [{ tipo: "SeuRelay" }, "Casa do Lago", "PELO SEU RELAY", "seu-relay"],
-      [{ tipo: "DeQuemHospeda" }, "Casa do Lago", "PELO RELAY DE Casa do Lago", "relay-de-quem-hospeda"],
-      [{ tipo: "DeQuemHospeda" }, "Ana", "PELO RELAY DE Ana", null],
-      [{ tipo: "Ponte", nome: "Maria" }, "Casa do Lago", "PELA PONTE DE Maria", "ponte-de-maria"],
+      [{ tipo: "SeuRelay" }, "Casa do Lago", "Pelo seu retransmissor", "seu-relay"],
+      [{ tipo: "DeQuemHospeda" }, "Casa do Lago", "Pelo retransmissor de Casa do Lago", "relay-de-quem-hospeda"],
+      [{ tipo: "DeQuemHospeda" }, "Ana", "Pelo retransmissor de Ana", null],
+      [{ tipo: "Ponte", nome: "Maria" }, "Casa do Lago", "Pelo computador de Maria", "ponte-de-maria"],
       // 3. Um nome que parece molde sai como está.
-      [{ tipo: "Ponte", nome: "$& {quem}" }, "Casa do Lago", "PELA PONTE DE $& {quem}", null],
+      [{ tipo: "Ponte", nome: "$& {quem}" }, "Casa do Lago", "Pelo computador de $& {quem}", null],
       // 4. Sem nome.
-      [{ tipo: "DeQuemHospeda" }, "", "PELO RELAY DE QUEM HOSPEDA", null],
-      [{ tipo: "Ponte", nome: "  " }, "Casa do Lago", "PELA PONTE DE UM AMIGO", null],
+      [{ tipo: "DeQuemHospeda" }, "", "Pelo retransmissor de quem hospeda", null],
+      [{ tipo: "Ponte", nome: "  " }, "Casa do Lago", "Pelo computador de um amigo", null],
     ];
     for (const [relay, servidor, frase, captura] of casos) {
       await com({ relay_do_caminho: relay, server: servidor });
       e = await estado();
       assert.equal(e.frase, frase, `relay ${JSON.stringify(relay)} em «${servidor}»`);
       assert.ok(e.dentroDaPilula, `«${frase}» fora do estado da ligação`);
-      assert.equal(e.conexao, "CONEXÃO NO AR", "o caminho tomou o lugar do estado");
+      assert.equal(e.conexao, "Conectado", "o caminho tomou o lugar do estado");
       if (capturas && captura) {
         await page.locator("#vista-chamada .vista-chamada-barra").screenshot({ path: path.join(capturas, `caminho-${captura}.png`) });
       }
@@ -137,11 +137,11 @@ const capturas = process.argv[2] ?? null;
     // 6. Na bateria: nada, e volta quando o enlace volta.
     await com({ relay_do_caminho: { tipo: "Ponte", nome: "Maria" }, link: { InternalBattery: { remaining_seconds: 290, attempts: 1 } } });
     e = await estado();
-    assert.equal(e.conexao, "CONEXÃO CAIU");
+    assert.equal(e.conexao, "Conexão perdida");
     assert.equal(e.frase, null, "na bateria, a tela disse o caminho que caiu");
     await com({ link: "Online" });
     e = await estado();
-    assert.equal(e.frase, "PELA PONTE DE Maria");
+    assert.equal(e.frase, "Pelo computador de Maria");
 
     // 7. O mesmo caminho, redesenhado, não mexe no DOM.
     const mexidas = await page.evaluate(async () => {

@@ -268,7 +268,7 @@ class RegistroDeContribuicoes {
       const pontos = Object.keys(PONTOS_DE_CONTRIBUICAO);
       throw recusaNomeada(
         "ponto-desconhecido",
-        `a API de MODs não conhece o ponto «${ponto}»; os que existem são ${pontos.join(", ")}`,
+        `a API de mods não conhece o ponto «${ponto}»; os que existem são ${pontos.join(", ")}`,
         { pontoPedido: ponto.slice(0, 64), pontos },
       );
     }
@@ -288,7 +288,7 @@ class RegistroDeContribuicoes {
         throw recusaNomeada(
           "modo-recusado",
           "«decorar» não está nesta API (é da API 7): ele mudaria a apresentação de um nó do "
-          + "SEELE, e o subconjunto de estilo que impede um MOD de encobrir o "
+          + "SEELE, e o subconjunto de estilo que impede um mod de encobrir o "
           + `nome que abre a moderação ainda não existe. Em «${ponto}», use ${sugestao}`,
         );
       }
@@ -308,7 +308,7 @@ class RegistroDeContribuicoes {
       if (quantas >= TETO_DE_CONTRIBUICOES) {
         throw recusaNomeada(
           "teto-de-contribuicoes",
-          `um MOD mantém até ${TETO_DE_CONTRIBUICOES} contribuições sem alvo de pé`,
+          `um mod mantém até ${TETO_DE_CONTRIBUICOES} contribuições sem alvo de pé`,
         );
       }
     } else {
@@ -330,7 +330,7 @@ class RegistroDeContribuicoes {
         if (alvos >= TETO_DE_ALVOS_POR_PONTO) {
           throw recusaNomeada(
             "teto-de-alvos",
-            `um MOD contribui para até ${TETO_DE_ALVOS_POR_PONTO} alvos em «${ponto}»`,
+            `um mod contribui para até ${TETO_DE_ALVOS_POR_PONTO} alvos em «${ponto}»`,
             { teto: TETO_DE_ALVOS_POR_PONTO },
           );
         }
@@ -413,7 +413,7 @@ class RegistroDeContribuicoes {
     if (!dono || !eDoDono(contribuicao, dono)) {
       throw recusaNomeada(
         "contribuicao-de-outro-mod",
-        `a contribuição «${handle}» não é de ${dono?.id ?? "ninguém"}: um MOD atualiza o que `
+        `a contribuição «${handle}» não é de ${dono?.id ?? "ninguém"}: um mod atualiza o que `
         + "ele registrou",
       );
     }
@@ -451,7 +451,7 @@ class RegistroDeContribuicoes {
     if (dono && !eDoDono(contribuicao, dono)) {
       throw recusaNomeada(
         "contribuicao-de-outro-mod",
-        `a contribuição «${handle}» não é de ${dono.id}: um MOD revoga o que `
+        `a contribuição «${handle}» não é de ${dono.id}: um mod revoga o que `
         + "ele registrou, e a saída da sessão limpa o resto",
       );
     }

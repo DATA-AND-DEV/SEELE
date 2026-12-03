@@ -1100,7 +1100,7 @@ class RegiaoDeMod {
       } catch (falha) {
         // Dito, e não engolido: sem folha construível as classes do MOD não
         // desenham, e ele precisa saber por quê em vez de ver nada acontecer.
-        console.warn(`MOD ${this.id}: este motor não constrói folhas de estilo`, falha);
+        console.warn(`Mod ${this.id}: este motor não constrói folhas de estilo`, falha);
         return conta.recusados;
       }
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, this.folha];
@@ -1589,8 +1589,8 @@ class RegiaoDeMod {
     if (typeof abrirConfirmacao !== "function") return;
     const confirmacao = document.getElementById("moderar");
     const readormecer = typeof acordarDaPilha === "function" ? acordarDaPilha(confirmacao) : () => {};
-    const nome = (botao.textContent ?? "").trim().slice(0, 60) || "CONFIRMAR";
-    abrirConfirmacao(`${nome.toUpperCase()}?`, `${consequencia} (pedido por ${this.id})`, nome.toUpperCase(), () => {
+    const nome = (botao.textContent ?? "").trim().slice(0, 60) || "Confirmar";
+    abrirConfirmacao(`${nome}?`, `${consequencia} (pedido pelo mod ${this.id})`, nome, () => {
       readormecer();
       if (this.solta) return;
       executar();
@@ -1917,7 +1917,7 @@ class RegiaoDeMod {
     hexa.type = "text";
     hexa.maxLength = 9;
     hexa.spellcheck = false;
-    hexa.setAttribute("aria-label", "Valor hexadecimal");
+    hexa.setAttribute("aria-label", "Código da cor (ex.: #F47732)");
     // **A amostra e o hexadecimal na mesma linha.** O nó de um campo é uma
     // coluna — rótulo em cima, controle embaixo —, e os dois soltos ali viravam
     // três linhas: o nome da cor, um quadradinho e uma caixa de texto, cada um
@@ -2010,7 +2010,7 @@ class RegiaoDeMod {
     try {
       this.dono.anotarRecusa?.(`mídia «${nome}» ${oQue}`);
     } catch (falha) {
-      console.warn(`MOD ${this.id}: a recusa de mídia não chegou ao registro`, falha);
+      console.warn(`Mod ${this.id}: a recusa de mídia não chegou ao registro`, falha);
     }
   }
 
@@ -2041,7 +2041,7 @@ class RegiaoDeMod {
    */
   dizerTropecoDaMidia(onde, chave, falha) {
     const nome = [...String(chave ?? "")].slice(0, 120).join("");
-    console.warn(`MOD ${this.id}: ${onde} «${nome}» tropeçou depois da busca, e o tropeço não foi dito como recusa`, falha);
+    console.warn(`Mod ${this.id}: ${onde} «${nome}» tropeçou depois da busca, e o tropeço não foi dito como recusa`, falha);
     this.dizerRecusaDeMidia(
       chave ?? "",
       `— ${onde} tropeçou depois da busca, e não foi uma recusa: ${motivoDaFalha(falha)}`,
@@ -3495,7 +3495,7 @@ class RegiaoDeMod {
     this.anotarMidia(
       elem,
       "pronta",
-      `${estado.bytes} bytes de arquivo, já conferidos; o som decodifica quando o MOD mandar tocar`,
+      `${estado.bytes} bytes de arquivo, já conferidos; o som decodifica quando o mod mandar tocar`,
       Boolean(plano.cartao),
     );
     // O som que o MOD já declarou `tocando` recebe o pedido agora, e volta a
@@ -3556,7 +3556,7 @@ class RegiaoDeMod {
         bytes = bufferDaUri(origem.uri);
       } else {
         const midia = await this.dono.carregarMidiaDoServidor(...pedidoAoServidor(plano.no.doServidor ?? {}));
-        if (midia?.papel !== "som") throw new Error("o servidor do MOD não devolveu um som no pedido de tocar");
+        if (midia?.papel !== "som") throw new Error("o servidor do mod não devolveu um som no pedido de tocar");
         if (!deAlguem() || !this.dono.podeFalar()) return;
         // **A conta do teto de bytes é a da resposta nova**, e não a da
         // montagem: o servidor do MOD pode ter mudado o arquivo nesse meio
@@ -3638,8 +3638,8 @@ class RegiaoDeMod {
         elem,
         plano,
         estado,
-        `o som decodificado ocupa ${ocupa} bytes, e com os ${this.somDoMod.bytes} que o MOD já segura de pé, somando os lugares dele, passa do teto de ${tetoDoMod} bytes de som do MOD`,
-        `bytes de som do MOD:${tetoDoMod}`,
+        `o som decodificado ocupa ${ocupa} bytes, e com os ${this.somDoMod.bytes} que o mod já segura de pé, somando os lugares dele, passa do teto de ${tetoDoMod} bytes de som do mod`,
+        `bytes de som do mod:${tetoDoMod}`,
       );
       return;
     }
@@ -3690,13 +3690,13 @@ class RegiaoDeMod {
     this.anotarMidia(elem, "pronta");
 
     if (!plano.cartao) {
-      const botao = elemento("button", "botao-fantasma regiao-de-mod-som", "TOCAR");
+      const botao = elemento("button", "botao-fantasma regiao-de-mod-som", "Tocar");
       botao.type = "button";
       const nome = typeof plano.no.descricao === "string" && plano.no.descricao
         ? plano.no.descricao.slice(0, 120)
         : "som";
       pintar = () => {
-        botao.textContent = tocador.tocando ? "PAUSAR" : "TOCAR";
+        botao.textContent = tocador.tocando ? "Pausar" : "Tocar";
         botao.setAttribute("aria-label", `${tocador.tocando ? "Pausar" : "Tocar"}: ${nome}`);
       };
       pintar();
@@ -4251,7 +4251,7 @@ class RegiaoDeMod {
     try {
       recurso.descartar();
     } catch (falha) {
-      console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
+      console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
     }
   }
 
@@ -4278,7 +4278,7 @@ class RegiaoDeMod {
       try {
         recurso.descartar();
       } catch (falha) {
-        console.warn(`MOD ${this.id}: ${recurso.porque} não saiu`, falha);
+        console.warn(`Mod ${this.id}: ${recurso.porque} não saiu`, falha);
       }
     }
     this.recursos.clear();
