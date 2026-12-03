@@ -2190,9 +2190,16 @@
       </div>
       <div id="vista-conversa">
         <div class="linha-barra">
+          <!--
+            **O canal só no alto** (Interface 2.0, captura
+            `desktop-chamada-em-outro-servidor.png`): o nome do servidor
+            pequeno, numa linha acima do `#` e do nome do canal, e a conversa
+            logo abaixo. Ele toma o lugar do «conversa do servidor», que dizia o
+            mesmo para todo canal. Escrito por `desenharCabecaDoServidor`.
+          -->
+          <span id="linha-servidor" class="linha-servidor"></span>
           <span class="linha-barra-cerquilha" aria-hidden="true">#</span>
           <span id="linha-nome" class="linha-nome">—</span>
-          <span class="linha-sub">conversa do servidor</span>
           <!--
             `canal.cabecalho` - ADR 0052. O que um MOD acrescenta a barra do
             canal aberto: um estado da mesa, um aviso do tema, uma contagem.

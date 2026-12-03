@@ -2960,6 +2960,16 @@ def menu_do_servidor(pg: Page) -> list[str]:
         falhas.append(f"«Configurações do servidor» não leva à aba AJUSTES: {depois}")
     if depois["porta"] != "tudo" or depois["itens"] != ORDEM_DE_AJUSTES:
         falhas.append(f"a aba AJUSTES perdeu seções pelo menu: {depois['itens']} (porta {depois['porta']})")
+    # O canal só no alto (item 6): na CONVERSA, o servidor acima do nome do canal.
+    if ir_para_aba(pg, "conversa", falhas):
+        cabeca = pg.evaluate("""(() => {
+            const servidor = document.getElementById('linha-servidor');
+            const nome = document.getElementById('linha-nome');
+            return { servidor: servidor.textContent, alto: servidor.getBoundingClientRect().height,
+                     acima: servidor.getBoundingClientRect().bottom <= nome.getBoundingClientRect().top + 2 };
+        })()""")
+        if cabeca["servidor"] != "TÓQUIO-3" or cabeca["alto"] <= 0 or not cabeca["acima"]:
+            falhas.append(f"a CONVERSA não diz o servidor acima do canal: {cabeca}")
     return falhas
 
 

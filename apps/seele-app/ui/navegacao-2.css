@@ -392,3 +392,23 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
    painel: o SAIR é peça do núcleo que a API de mods garante sempre visível e
    fora do alcance de um mod (§10, bancada `nucleo.cjs`). Esconder a fileira
    tirava essa garantia; a repetição visual fica para a frente visual decidir. */
+
+/* ------------------------------ 5. o cabeçalho do canal, com o servidor acima */
+
+/* A `.linha-barra` é flex com quebra: o nome do servidor ocupa a linha de
+   cima inteira, e o `#`, o nome do canal e o resto ficam na de baixo. */
+#linha-servidor {
+  flex: 0 0 100%;
+  order: -1;
+  margin: 0 0 -4px;
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-osso-apagado);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#linha-servidor:empty { display: none; }

@@ -1070,3 +1070,4 @@
 :where(:root[data-casca="celular"]) #painel-chamada-sala { font-size: inherit; }
 :where(:root[data-casca="celular"]) #painel-chamada-sala-nome { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #painel-chamada-servidor { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #linha-servidor { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }

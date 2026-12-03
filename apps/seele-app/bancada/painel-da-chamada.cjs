@@ -17,6 +17,7 @@
 // 5. **a qualidade acompanha o núcleo**: com o aviso aceso, «Conexão
 //    instável», e a frase do lado no `title`; sem a ponte, «Conexão caiu»;
 // 6. **sair da chamada é o SAIR DA SALA** (`leave_voice_room`), com perigo;
+// 6b. **o cabeçalho do canal** (item 6): o servidor acima do nome do canal;
 // 7. **com a voz noutra sessão**, o painel diz a sala e o servidor de lá, e
 //    sair sai da sala de lá, pelo carimbo dela, sem trocar a vista.
 //
@@ -144,6 +145,23 @@ function lerOPainel() {
   await aba.waitForTimeout(400);
   p = await aba.evaluate(lerOPainel);
   confere("o painel persiste ao trocar de canal", p.visivel && p.sala === "Sala principal", p);
+
+  // O canal só no alto (item 6 da Interface 2.0): o servidor acima do nome do
+  // canal, na mesma barra, e nada de «conversa do servidor».
+  const cabeca = await aba.evaluate(() => {
+    const servidor = document.getElementById("linha-servidor");
+    const nome = document.getElementById("linha-nome");
+    const barra = servidor.closest(".linha-barra");
+    return {
+      servidor: servidor.textContent,
+      acima: servidor.getBoundingClientRect().bottom <= nome.getBoundingClientRect().top + 2,
+      mesmaBarra: barra === nome.closest(".linha-barra"),
+      frase: barra.textContent.includes("conversa do servidor"),
+      canal: nome.textContent.trim(),
+    };
+  });
+  confere("o cabeçalho do canal diz o servidor acima do nome do canal, e só ele",
+    cabeca.servidor === "Casa do Lago" && cabeca.acima && cabeca.mesmaBarra && !cabeca.frase && cabeca.canal.length > 0, cabeca);
 
   // 5
   await aba.evaluate((r) => {
