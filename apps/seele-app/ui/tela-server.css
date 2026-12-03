@@ -2203,3 +2203,141 @@
   font-size: 10px;
   font-weight: 400;
 }
+
+/* ---------- CONFIGURAÇÕES › CONTA, no app ----------
+   Queixa do dono (03/12/2026): «várias telas estão com os botões mal formatados
+   e posicionados». Tudo aqui vale só dentro de `#painel-conta`; os primitivos
+   (`.server-bloco`, `.server-campo`, `.botao`, `.botao-fantasma`) são os
+   mesmos do resto das CONFIGURAÇÕES. A bancada `conta-telas.cjs` mede cada
+   estado em 1280×800, 720×480 e 390×844.
+
+   Uma coluna, como o cartão do protótipo (`Admin.tsx`): os blocos da conta
+   aparecem e somem com o estado dela, e em duas colunas cada troca deixava um
+   buraco ao lado (a grade alinha as linhas, não as colunas). */
+#painel-conta {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 680px;
+  gap: 16px;
+}
+
+/* Os campos de um formulário: 16px entre um e outro, como no resto da 2.0, e
+   da largura do bloco (como no cartão do protótipo), para as ações, à direita,
+   fecharem na mesma borda das caixas em vez de flutuarem longe delas. */
+#painel-conta .server-campo { gap: 16px; }
+#painel-conta .server-nome-campo :is(input, textarea) { width: 100%; max-width: none; }
+#painel-conta .server-nome-campo textarea { resize: vertical; min-height: 84px; }
+
+/* AS AÇÕES DE UM BLOCO. O `margin-left: auto` global do `.botao-fantasma`
+   (`base.css`, «na ponta da linha») é para um botão sozinho numa fileira; com
+   dois fantasmas lado a lado, cada um levava metade da sobra, e eles se
+   espalhavam pelo bloco («Sincronizar agora» no meio, «Sair da conta» na
+   ponta). Aqui as ações ficam juntas, à direita, a principal por último, e
+   todas com a mesma altura (o fantasma das CONFIGURAÇÕES tinha 40px e o
+   principal, 44px, lado a lado). */
+#painel-conta .conta-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+/* `#painel-conta.server-painel-secao` porque o `:not(#painel-audio)` das CONFIGURAÇÕES já pesa um id. */
+#painel-conta.server-painel-secao .conta-acoes > button { margin: 0; flex: 0 0 auto; min-height: 44px; }
+
+/* Perigo (apagar, remover): a moldura rosada de `.cargos-botao-apagar`, e longe
+   da outra ação, na ponta esquerda, quando há outra. */
+#painel-conta .conta-perigo {
+  color: var(--seele-vermelho-claro);
+  border-color: color-mix(in srgb, var(--seele-vermelho-claro) 45%, transparent);
+}
+#painel-conta .conta-perigo:hover { background: color-mix(in srgb, var(--seele-vermelho-claro) 10%, transparent); }
+#painel-conta .conta-acoes > .conta-perigo:not(:last-child) { margin-right: auto; }
+
+/* Uma parte de um bloco (o «Esqueci a senha» dentro de «Recuperar»). */
+#painel-conta .conta-parte {
+  padding-top: 20px;
+  border-top: 1px solid var(--seele-vidro-borda);
+}
+#painel-conta .conta-parte-nome {
+  margin: 0;
+  font-family: var(--seele-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--seele-osso);
+}
+
+/* O aviso de outro aparelho aberto: uma faixa, e não mais uma frase cinza no
+   meio das outras. */
+#painel-conta .conta-aviso {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--seele-laranja-nerv);
+  border-radius: var(--seele-raio);
+  background: color-mix(in srgb, var(--seele-laranja-nerv) 9%, transparent);
+  color: var(--seele-osso);
+}
+
+/* AS LISTAS (aparelhos, servidores, identidades guardadas): cada linha é o
+   dado à esquerda e a ação à direita, como `.server-lista-item`. Antes o `li`
+   não tinha classe, e o «Desconectar aparelho» entrava no meio da frase. */
+#painel-conta .conta-lista { gap: 8px; }
+#painel-conta .conta-lista > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--seele-vidro-borda);
+  color: var(--seele-osso);
+}
+#painel-conta .conta-lista > li:last-child { border-bottom: 0; padding-bottom: 0; }
+#painel-conta .conta-lista > li.conta-lista-titulo { border-bottom: 0; padding-bottom: 0; color: var(--seele-osso-apagado); font-size: 13px; line-height: 1.65; }
+#painel-conta .conta-lista > li > span { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+#painel-conta.server-painel-secao .conta-lista > li > button { margin: 0; flex: 0 0 auto; min-height: 44px; }
+
+/* A conferência das palavras: as quatro caixas lado a lado, cada uma com o
+   rótulo em cima (uma palavra não pede um campo da largura do bloco). */
+#painel-conta .conta-frase-campos {
+  display: grid;
+  /* `auto-fit`: as quatro numa fileira no bloco largo, duas por fileira no estreito, nunca três e uma. */
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px 16px;
+}
+#painel-conta .conta-frase-campos input { max-width: none; }
+
+/* O que o serviço guarda, exportado: rola dentro da própria caixa. */
+#painel-conta .conta-exportado {
+  margin: 0;
+  max-width: none;
+  max-height: 260px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-campo);
+  font-family: var(--seele-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Uma nota vazia (a sugestão de palavra antes de digitar, uma nota que o JS
+   ainda não escreveu) não ocupa lugar: no meio de um bloco em coluna, cada uma
+   abria mais um vão de 20px entre o campo e o botão dele. */
+#painel-conta :is(.nota, .server-frase):empty { display: none; }
+
+/* A resposta de um pedido, no fim do bloco de quem apertou. Vazia, some. */
+#painel-conta .conta-status { margin: 0; color: var(--seele-osso); }
+#painel-conta .conta-status:empty { display: none; }
+#painel-conta .conta-status[data-tom="erro"] { color: var(--seele-vermelho-alerta); }
+
+/* Celular e janela estreita: as ações empilham em largura inteira, a principal
+   embaixo (a ordem do HTML), e o rótulo longo quebra em vez de vazar do bloco. */
+@media (max-width: 700px) {
+  #painel-conta .conta-acoes { flex-direction: column; align-items: stretch; }
+  #painel-conta .conta-acoes > button { white-space: normal; text-align: center; padding: 0 12px; }
+  #painel-conta .conta-acoes > .conta-perigo:not(:last-child) { margin-right: 0; }
+  #painel-conta.server-painel-secao .conta-lista > li > button { flex: 1 1 100%; white-space: normal; }
+  #painel-conta .conta-palavras-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

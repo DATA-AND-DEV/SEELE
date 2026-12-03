@@ -966,6 +966,9 @@
 :where(:root[data-casca="celular"]) #painel-porta .porta-detalhes > summary { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .conta-palavras-grade > li { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .conta-palavras-grade .conta-palavra-numero { font-size: calc(10px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-conta .conta-parte-nome { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-conta .conta-lista > li.conta-lista-titulo { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #painel-conta .conta-exportado { font-size: calc(12px * var(--cel-escala)); }
 
 /* tela-fim.css */
 :where(:root[data-casca="celular"]) .fim-motivo { font-size: calc(20px * var(--cel-escala)); }

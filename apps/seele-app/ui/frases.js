@@ -5234,7 +5234,7 @@ const FRASES_DA_CONTA = Object.freeze({
   semServidores: "Nenhum servidor na conta ainda.",
   // Decisão H, com essas palavras.
   encerrarNota:
-    "Encerrar um aparelho só corta a sincronização dele: quem estiver com ele continua com a sua identidade. " +
+    "Desconectar um aparelho só corta a sincronização dele: quem estiver com ele continua com a sua identidade. " +
     "Para isso, o remédio é «Remover minha identidade» e passar a ter um código novo.",
   encerrar: "Desconectar aparelho",
   esteAparelho: "este computador",
