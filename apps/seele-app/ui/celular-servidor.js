@@ -41,13 +41,49 @@
     // Depois de cada quadro, e quase sempre com o mesmo a dizer: só o que mudou.
     porOTexto(selo, subDoDesktop.dataset.frase ?? subDoDesktop.textContent);
     porODado(selo, "padrao", subDoDesktop.dataset.padrao ?? "");
-    // O título é da aba. CONVERSA e PESSOAS ainda trazem o cabeçalho do
-    // desktop, e um segundo título ali seria o mesmo dito duas vezes.
+    // O título é da aba, e só AJUSTES tem um aqui: CONVERSA e PESSOAS trazem
+    // o cabeçalho do desktop, e a gaveta dos CANAIS diz o servidor no alto
+    // dela, como no protótipo. Um segundo título seria o mesmo dito duas vezes.
     const aba = sessao.dataset.aba;
-    porOTexto(titulo, aba === "servidor" ? nomeDoDesktop.textContent : aba === "ajustes" ? PALAVRAS.ajustes : "");
-    porOTitulo(titulo, aba === "servidor" ? nomeDoDesktop.title : "");
+    porOTexto(titulo, aba === "ajustes" ? PALAVRAS.ajustes : "");
   }
   new MutationObserver(desenharTopo).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
+
+  // ------------------------------------------------------------ a gaveta
+  //
+  // A aba CANAIS é a gaveta do protótipo (`main.tsx`, `.ss-channels` a 720 px):
+  // a coluna de salas e canais sobe da esquerda por cima da conversa, que fica
+  // escurecida atrás e inerte. O X no alto e o toque no véu voltam à CONVERSA.
+  // Ela para acima da faixa de voz e das abas: o MUDO, o SAIR e AJUSTES
+  // continuam ao alcance com ela aberta (spec, §6 e §7).
+
+  const paineis = sessao.querySelector(".paineis");
+  const conversa = paineis.querySelector(".painel-linha");
+  const veu = h("button", {
+    class: "cel-gaveta-veu",
+    type: "button",
+    "aria-label": PALAVRAS.fecharCanais,
+    tabindex: "-1",
+    onclick: () => CELULAR.ajudante("abrirAba")("conversa"),
+  });
+  paineis.append(veu);
+  doDesktop("painel-canais").querySelector(".canais-servidor")?.append(h("button", {
+    id: "cel-gaveta-fechar",
+    class: "cel-gaveta-fechar",
+    type: "button",
+    "aria-label": PALAVRAS.fecharCanais,
+    onclick: () => CELULAR.ajudante("abrirAba")("conversa"),
+  }, CELULAR.icone("fechar")));
+  function desenharGaveta() {
+    const aberta = sessao.dataset.aba === "servidor";
+    if (conversa && conversa.inert !== aberta) conversa.inert = aberta;
+  }
+  new MutationObserver(desenharGaveta).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
+
+  // O rodapé da gaveta é o operador do desktop, como o `.ss-self` do
+  // protótipo: o retrato, o nome e o estado, a engrenagem (que abre AJUSTES)
+  // e o MUDO e o SOM lado a lado. Os nós são os do desktop, com os ouvintes
+  // dele; o resto do operador (a frase, a fileira da ligação) fica escondido.
 
   // ------------------------------------------------- as várias sessões (E3)
 
@@ -119,6 +155,26 @@
     if (nome) nome.replaceWith(h("span", { class: "voice_room-nome", text: nome.textContent }));
 
     const cabeca = item.querySelector(".canal-cabeca");
+    // O alto-falante do protótipo antes do nome, e a ocupação num selinho.
+    cabeca.prepend(CELULAR.icone("altofalante", { classe: "cel-icone cel-sala-icone" }));
+
+    // Quem está na sala, com a inicial colorida no lugar do ponto, e as
+    // barrinhas laranja de quem fala (a palavra «fala» continua para o leitor
+    // de tela). As linhas vêm na ordem de `sala.people` (`tela-sessao.js`).
+    const linhas = item.querySelectorAll(".voice_room-dentro > .voice_room-pessoa");
+    sala.people.forEach((pessoa, i) => {
+      const linha = linhas[i];
+      if (!linha) return;
+      const nomeDela = linha.querySelector(".voice_room-pessoa-nome")?.textContent ?? pessoa.nickname ?? "";
+      const iniciais = typeof iniciaisDoCartao === "function" ? iniciaisDoCartao(nomeDela) : nomeDela.slice(0, 2).toUpperCase();
+      linha.querySelector(":scope > svg.glifo")?.replaceWith(h("span", {
+        class: "cel-mini-avatar",
+        "aria-hidden": "true",
+        dataset: { matiz: String(Number(pessoa.id) % 5) },
+      }, iniciais));
+      if (pessoa.speaking && !pessoa.muted) linha.querySelector(".voice_room-pessoa-marca")?.classList.add("cel-marca-fala");
+    });
+
     if (sala.occupied_by_us) cabeca.append(marca("cel-marca-aqui", PALAVRAS.aqui));
     if (sala.password_required) cabeca.append(marca("cel-marca-senha", glifo("chave"), ` ${PALAVRAS.comSenha}`));
     // LOTADA é dito, e o ENTRAR continua: quem recusa é o servidor, como no
@@ -143,7 +199,7 @@
         type: "button",
         "aria-label": PALAVRAS.entrarMudo(sala.name),
         onclick: () => entrarMudo(id),
-      }, glifoComEstado("microfone", true), PALAVRAS.mudo));
+      }, CELULAR.icone("microfone", { cortado: true })));
     }
   }
 
@@ -175,5 +231,11 @@
       quandoMudo = null;
     }
     foraSalas.hidden = snapshot.may_manage_voice_rooms !== true;
+    desenharGaveta();
   });
+
+  // O título dos canais é o do protótipo («Canais de texto»): a palavra do
+  // desktop continua no desktop.
+  const tituloDosCanais = sessao.querySelector(".canais-cabeca-linhas .painel-titulo > span");
+  if (tituloDosCanais) tituloDosCanais.textContent = PALAVRAS.canaisDeTexto;
 })();

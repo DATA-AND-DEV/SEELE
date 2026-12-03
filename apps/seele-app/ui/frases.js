@@ -3890,6 +3890,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     salasECanais: NO_COMPUTADOR.salasECanais[0],
     foraSalas: NO_COMPUTADOR.salasECanais[1],
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
+    // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
+    fecharCanais: "Fechar canais",
+    canaisDeTexto: "Canais de texto",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,

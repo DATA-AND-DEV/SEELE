@@ -595,54 +595,109 @@
   border-color: var(--nucleo-alerta);
 }
 
-/* ----------------------------------------------------------- a aba SERVIDOR
+/* ------------------------------------------------- a aba CANAIS (a gaveta)
  *
- * A trilha das redes, deitada no alto, e a coluna de salas e canais do
- * desktop em cartões de vidro (Cel-servidor.dc). */
+ * A gaveta do protótipo aprovado (`shell.css`, `.ss-channels` a 720 px): a
+ * coluna de salas e canais sobe da esquerda, com min(305 px, 88 vw), por cima
+ * da conversa escurecida atrás (o véu). Por cima dela, a trilha das redes,
+ * deitada; no alto da coluna, o cabeçalho do servidor com o X; embaixo, o
+ * operador (quem você é, a engrenagem, o MUDO e o SOM). A gaveta para acima
+ * da faixa de voz e das abas, que continuam ao alcance. */
+
+:root[data-casca="celular"] #tela-sessao {
+  --cel-gaveta: min(305px, 88vw);
+}
 
 :root[data-casca="celular"] #tela-sessao[data-aba="servidor"] > main.paineis {
   display: flex;
   flex-direction: column;
 }
 
+/* A conversa atrás, inteira e inerte (`celular-servidor.js`). */
+:root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .paineis > .painel-linha {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+:root[data-casca="celular"] .cel-gaveta-veu {
+  display: none;
+}
+
+:root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .paineis > .cel-gaveta-veu {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 68%, transparent);
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+:root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .paineis > :is(.trilha, .painel-canais) {
+  position: relative;
+  z-index: 2;
+  width: var(--cel-gaveta);
+  max-width: var(--cel-gaveta);
+  box-sizing: border-box;
+  background: var(--seele-negro-painel);
+  border-right: 1px solid var(--seele-vidro-borda);
+  box-shadow: 10px 0 50px color-mix(in srgb, var(--seele-negro-absoluto) 46%, transparent);
+}
+
 :root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .paineis > .trilha {
+  order: 1;
   display: flex;
   flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
   gap: 8px;
-  padding: 0 calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
+  padding: 10px 14px;
   overflow-x: auto;
   overflow-y: hidden;
-  border-right: 0;
-  border-bottom: 0;
-  background: none;
-  border: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--seele-vidro-borda);
+  border-left: 0;
   border-radius: 0;
   scrollbar-width: none;
 }
 
 :root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .paineis > .painel-canais {
+  order: 2;
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
 }
 
-/* O rótulo REDES é o da coluna de 60 px; deitada, a fila de siglas fala por si. */
-:root[data-casca="celular"] .trilha .trilha-titulo {
+/* O rótulo REDES é o da coluna de 60 px; deitada, a fila de siglas fala por
+   si. A Chama do alto da coluna é marca do desktop: na gaveta, sai. */
+:root[data-casca="celular"] .trilha :is(.trilha-titulo, .trilha-logo) {
   display: none;
 }
 
-/* O quadrado de cada servidor: 52 de alvo, canto de 16, a atual em laranja. */
+/* O quadrado de cada servidor: 44 de alvo, canto de 12, a atual em laranja. */
 :root[data-casca="celular"] .trilha :is(.trilha-item, .trilha-mais) {
   flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
+  border-radius: 12px;
   background: var(--seele-controle);
   font-family: var(--seele-ui);
-  font-weight: 600;
+  font-size: calc(12px * min(var(--cel-escala), 1.2));
+  font-weight: 650;
   letter-spacing: 0;
   color: var(--seele-osso);
 }
@@ -650,7 +705,9 @@
 /* O `+` do desktop vem no apagado, que fica a 4,1:1 do painel: é um controle,
    e lê o rótulo. */
 :root[data-casca="celular"] .trilha .trilha-mais {
+  margin: 0;
   color: var(--seele-rotulo-painel);
+  background: none;
   border-style: dashed;
 }
 
@@ -678,8 +735,67 @@
   display: none;
 }
 
-:root[data-casca="celular"] .trilha .trilha-mais {
-  margin: 0;
+/* ---- o cabeçalho do servidor (`.ss-sidehead`): a marca de 37, o nome em 16
+   peso 650, o endereço embaixo, a seta do menu e o X. */
+:root[data-casca="celular"] .painel-canais .canais-servidor {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 72px;
+  box-sizing: border-box;
+  padding: 0 4px 0 14px;
+  border-bottom: 1px solid var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] .painel-canais .canais-servidor-linha {
+  order: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* A seta do menu do servidor antes do X, como no protótipo. */
+:root[data-casca="celular"] .painel-canais .canais-servidor > #menu-servidor-abrir { order: 2; }
+:root[data-casca="celular"] .painel-canais .canais-servidor > .cel-gaveta-fechar { order: 3; }
+
+:root[data-casca="celular"] .painel-canais .canais-servidor-marca {
+  width: 37px;
+  height: 37px;
+  border-radius: 11px;
+  border: 1px solid var(--seele-vidro-borda);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--seele-laranja-nerv) 55%, var(--seele-negro-painel)), color-mix(in srgb, var(--seele-laranja-nerv) 18%, var(--seele-negro-painel)));
+  color: var(--seele-osso);
+  font-size: min(calc(12px * var(--cel-escala)), 13px);
+}
+
+:root[data-casca="celular"] .painel-canais .canais-servidor-nome {
+  overflow: hidden;
+  font-family: var(--seele-display);
+  font-weight: 650;
+  font-size: calc(16px * var(--cel-escala));
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root[data-casca="celular"] .painel-canais .canais-servidor-apoio {
+  margin-top: 2px;
+  font-size: calc(11.5px * var(--cel-escala));
+}
+
+:root[data-casca="celular"] .cel-gaveta-fechar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  padding: 0;
+  color: var(--seele-rotulo-painel);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  cursor: pointer;
 }
 
 /* A gestão de salas e canais é pelo SEELE no computador; o que fica é a frase
@@ -688,104 +804,162 @@
   display: none;
 }
 
+/* ---- a lista: «Canais de texto» primeiro, e depois «Salas de voz», como no
+   protótipo (`.ss-nav-scroll`, 20 px por 13). */
 :root[data-casca="celular"] .painel-canais .canais-rolagem {
+  display: flex;
+  flex-direction: column;
   gap: 0;
-  padding: 0 calc(16px + var(--cel-seguro-dir)) 24px calc(16px + var(--cel-seguro-esq));
+  padding: 18px 12px 18px;
   overscroll-behavior: contain;
 }
 
+:root[data-casca="celular"] .painel-canais .canais-rolagem > * { order: 5; }
+:root[data-casca="celular"] .painel-canais .canais-rolagem > .canais-cabeca-linhas { order: 1; }
+:root[data-casca="celular"] .painel-canais .canais-rolagem > #lista-linhas { order: 2; }
+:root[data-casca="celular"] .painel-canais .canais-rolagem > .canais-cabeca:not(.canais-cabeca-linhas) { order: 3; margin-top: 24px; }
+:root[data-casca="celular"] .painel-canais .canais-rolagem > #lista-voice_rooms { order: 4; }
+
 :root[data-casca="celular"] .painel-canais .canais-cabeca {
-  margin: 18px 0 8px;
-  padding: 0;
+  margin: 0 0 6px;
+  padding: 0 9px;
   border: 0;
   background: none;
 }
 
 :root[data-casca="celular"] .painel-canais .painel-titulo {
-  font-family: var(--seele-mono);
-  font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  font-weight: 400;
-  letter-spacing: var(--seele-tracking-rotulo);
+  font-family: var(--seele-ui);
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--seele-rotulo-painel);
 }
 
-/* Cada sala é um cartão de vidro. */
-:root[data-casca="celular"] #lista-voice_rooms > .voice_room {
-  margin: 0 0 8px;
-  padding: 14px 16px;
-  gap: 8px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-cartao);
+/* Os canais (`.ss-nav-item`): `#` e nome em 14, sem divisória; o aberto com o
+   fundo marrom e o texto laranja-claro do protótipo. */
+:root[data-casca="celular"] #lista-linhas .linha {
+  min-height: var(--cel-alvo);
+  gap: 10px;
+  padding: 0 10px;
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 440;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha .linha-rotulo {
+  font-family: var(--seele-ui);
+  color: var(--seele-osso);
+}
+
+:root[data-casca="celular"] #lista-linhas .linha .linha-cerquilha {
+  font-family: var(--seele-ui);
+  font-size: calc(17px * var(--cel-escala));
+  color: var(--seele-rotulo-painel);
+}
+
+:root[data-casca="celular"] #lista-linhas .linha.aberto {
+  background: color-mix(in srgb, var(--seele-laranja-nerv) 16%, var(--seele-negro-painel));
+  font-weight: 600;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha.aberto :is(.linha-rotulo, .linha-cerquilha) {
+  color: var(--seele-laranja-claro);
+}
+
+/* ---- as salas de voz: uma linha com o alto-falante, o nome e a ocupação num
+   selinho; tocar a linha entra (o ENTRAR do desktop cobre a linha, sem a
+   palavra à vista), e o ENTRAR MUDO é o ícone de 44 no fim dela. */
+:root[data-casca="celular"] #lista-voice_rooms > .voice_room,
+:root[data-casca="celular"] #lista-voice_rooms > .voice_room.aberto {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 8px;
   box-shadow: none;
 }
 
-/* A sala em que se está: a borda do fósforo, e a marca escrita. **Sem o
-   preenchimento laranja-fraco do desktop**: as cores de estado derivadas do tema
-   só garantem 4,5:1 sobre o fundo e o painel, e sobre o tom fraco do acento
-   caíam a 3,8:1 (medido no protótipo). */
-:root[data-casca="celular"] #lista-voice_rooms > .voice_room.aberto {
-  background: var(--seele-vidro);
-  border-color: color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
-}
-
 :root[data-casca="celular"] #lista-voice_rooms .canal-cabeca {
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
   align-items: center;
-  gap: 4px 8px;
+  justify-content: flex-start;
+  gap: 4px 10px;
+  min-height: var(--cel-alvo);
+  box-sizing: border-box;
+  padding: 0 52px 0 10px;
+  border-radius: 8px;
 }
 
-:root[data-casca="celular"] #lista-voice_rooms .voice_room-nome {
+:root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .canal-cabeca {
+  background: color-mix(in srgb, var(--seele-fosforo) 10%, var(--seele-negro-painel));
+}
+
+:root[data-casca="celular"] .cel-sala-icone {
+  width: 18px;
+  height: 18px;
+  color: var(--seele-rotulo-painel);
+}
+
+:root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .cel-sala-icone {
+  color: var(--seele-fosforo);
+}
+
+:root[data-casca="celular"] #lista-voice_rooms .voice_room-nome,
+:root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .voice_room-nome {
   font-family: var(--seele-ui);
-  font-weight: 600;
-  font-size: calc(15px * var(--cel-escala));
+  font-weight: 440;
+  font-size: calc(14px * var(--cel-escala));
   letter-spacing: 0;
   color: var(--seele-osso);
 }
 
-:root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .voice_room-nome {
+/* O ponto do desktop antes do nome dá lugar ao alto-falante. */
+:root[data-casca="celular"] #lista-voice_rooms .voice_room-nome::before {
+  content: none;
+}
+
+:root[data-casca="celular"] #lista-voice_rooms .voice_room-ocupacao {
+  order: 9;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--seele-controle);
+  font-family: var(--seele-ui);
+  font-size: calc(11px * var(--cel-escala));
+  font-weight: 620;
   color: var(--seele-osso);
 }
 
-/* O marcador da sala é o ponto do estado: o fósforo para a sala em que se está, o
-   rótulo para as outras. */
-:root[data-casca="celular"] #lista-voice_rooms .voice_room-nome::before {
-  color: var(--seele-rotulo-painel);
-}
-
-:root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .voice_room-nome::before {
-  color: var(--seele-fosforo);
-}
-
-/* A ocupação e quem está dentro vêm no apagado do desktop, a 4,1:1 do painel
-   já sem tema. No celular, o rótulo do painel, que o tema também alcança. */
-:root[data-casca="celular"] #lista-voice_rooms .voice_room-ocupacao {
-  font-size: calc(var(--seele-t-micro) * var(--cel-escala));
-  color: var(--seele-rotulo-painel);
-}
-
-/* As marcas vão para o fim da cabeça, depois do espaço. */
 :root[data-casca="celular"] #lista-voice_rooms .canal-cabeca .espaco {
-  flex: 1 1 auto;
+  display: none;
 }
 
-/* A marca é o chip do desenho: pílula de mono, o fósforo para quem está aqui. */
+/* A marca (aqui, senha, cheia) é um selinho pequeno na linha. */
 :root[data-casca="celular"] .cel-marca {
   display: inline-flex;
   align-items: center;
-  font-family: var(--seele-mono);
-  font-size: calc(10px * var(--cel-escala));
-  letter-spacing: 0.01em;
-  padding: 1px 8px;
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  font-family: var(--seele-ui);
+  font-size: calc(11px * var(--cel-escala));
+  font-weight: 560;
+  letter-spacing: 0;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--seele-controle);
   white-space: nowrap;
 }
 
 :root[data-casca="celular"] .cel-marca-aqui {
   color: var(--seele-fosforo);
-  border-color: color-mix(in srgb, var(--seele-fosforo) 45%, transparent);
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
 }
 
@@ -799,101 +973,205 @@
   vertical-align: -0.1em;
 }
 
-/* Quem está dentro, numa fileira que quebra. */
+/* Quem está dentro (`.ss-mini-person`): a inicial de 21, o nome em 13 e as
+   barrinhas de quem fala. */
 :root[data-casca="celular"] #lista-voice_rooms .voice_room-dentro {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 0 12px 0 38px;
 }
 
 :root[data-casca="celular"] #lista-voice_rooms .voice_room-pessoa,
 :root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .voice_room-pessoa {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
-  color: var(--seele-rotulo-painel);
+  color: var(--seele-osso);
 }
+
+:root[data-casca="celular"] .cel-mini-avatar {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  font-family: var(--seele-ui);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--seele-osso);
+  background: var(--seele-controle);
+}
+
+:root[data-casca="celular"] .cel-mini-avatar[data-matiz="0"] { color: var(--seele-azul-claro); }
+:root[data-casca="celular"] .cel-mini-avatar[data-matiz="1"] { color: var(--seele-laranja-claro); }
+:root[data-casca="celular"] .cel-mini-avatar[data-matiz="2"] { color: var(--seele-fosforo); }
+:root[data-casca="celular"] .cel-mini-avatar[data-matiz="3"] { color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, var(--seele-osso)); }
 
 :root[data-casca="celular"] #lista-voice_rooms .voice_room-pessoa-marca {
   margin-left: 0;
+  font-size: calc(12px * var(--cel-escala));
+  color: var(--seele-rotulo-painel);
+}
+
+/* «fala» vira as quatro barrinhas laranja do protótipo; a palavra continua no
+   documento (transparente), para o leitor de tela. */
+:root[data-casca="celular"] #lista-voice_rooms .voice_room-pessoa-marca.cel-marca-fala {
+  display: inline-block;
+  width: 14px;
+  height: 12px;
+  overflow: hidden;
+  font-size: 1px;
+  color: transparent;
+  background:
+    linear-gradient(var(--seele-laranja-claro), var(--seele-laranja-claro)) 0 50% / 2px 6px no-repeat,
+    linear-gradient(var(--seele-laranja-claro), var(--seele-laranja-claro)) 4px 50% / 2px 12px no-repeat,
+    linear-gradient(var(--seele-laranja-claro), var(--seele-laranja-claro)) 8px 50% / 2px 8px no-repeat,
+    linear-gradient(var(--seele-laranja-claro), var(--seele-laranja-claro)) 12px 50% / 2px 4px no-repeat;
 }
 
 /* «ninguém aqui» no tom da linha forte some num fundo escuro; é texto, e lê o
    rótulo. */
 :root[data-casca="celular"] #lista-voice_rooms .voice_room-vazio {
+  padding: 0 12px 0 38px;
   font-family: var(--seele-ui);
-  font-size: calc(13px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   color: var(--seele-rotulo-painel);
 }
 
-/* O ENTRAR é a pílula de vidro do desenho (`.B`); o ENTRAR MUDO, a irmã dela. */
-:root[data-casca="celular"] #lista-voice_rooms .voice_room-entrar {
-  min-height: var(--cel-alvo);
-  padding: 0 16px;
-  font-family: var(--seele-ui);
-  font-size: calc(14px * var(--cel-escala));
-  font-weight: 500;
-  color: var(--seele-osso);
-  background: var(--seele-controle);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
+/* O ENTRAR cobre a linha da sala, sem a palavra à vista (o nome dele é o do
+   desktop, «Entrar na sala», e é o que o leitor de tela diz). */
+:root[data-casca="celular"] .cel-sala-entrar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--cel-alvo);
 }
 
-:root[data-casca="celular"] .cel-sala-entrar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+:root[data-casca="celular"] #lista-voice_rooms .cel-sala-entrar .voice_room-entrar {
+  position: absolute;
+  inset: 0 48px 0 0;
+  width: auto;
+  min-height: var(--cel-alvo);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 1px;
+  color: transparent;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+
+:root[data-casca="celular"] #lista-voice_rooms .cel-sala-entrar .voice_room-entrar:active {
+  background: color-mix(in srgb, var(--seele-osso) 6%, transparent);
 }
 
 :root[data-casca="celular"] .cel-entrar-mudo {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(14px * var(--cel-escala));
-  font-weight: 500;
-}
-
-/* Os canais: uma fileira de 44 por canal, o `#` do canal aberto no acento. */
-:root[data-casca="celular"] #lista-linhas .linha {
-  min-height: 48px;
-  padding: 0 6px;
-  font-family: var(--seele-ui);
-  font-size: calc(var(--seele-t-corpo) * var(--cel-escala));
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  padding: 0;
+  color: var(--seele-rotulo-painel);
   background: none;
   border: 0;
-  border-bottom: 1px solid var(--seele-vidro-borda);
-  border-radius: 0;
+  border-radius: 8px;
 }
 
-/* O nome de um canal fechado vem no apagado do desktop, a 4,1:1 do painel; o
-   canal, no osso. */
-:root[data-casca="celular"] #lista-linhas .linha .linha-rotulo {
-  font-family: var(--seele-ui);
-  color: var(--seele-osso);
+:root[data-casca="celular"] .cel-entrar-mudo .cel-icone {
+  width: 18px;
+  height: 18px;
 }
 
-:root[data-casca="celular"] #lista-linhas .linha .linha-cerquilha {
-  font-family: var(--seele-mono);
-  color: var(--seele-rotulo-painel);
-}
-
-:root[data-casca="celular"] #lista-linhas .linha.aberto .linha-cerquilha {
-  color: var(--seele-laranja-nerv);
-}
-
-/* O que o celular não faz, dito onde o controle estaria. */
+/* O que o celular não faz, dito onde o controle estaria: uma nota pequena,
+   sem caixa. */
 :root[data-casca="celular"] .cel-fora {
-  margin: 16px 0 0;
-  padding: 12px 16px;
-  border: 1px dashed var(--seele-controle-borda);
-  border-radius: var(--seele-raio-cartao);
+  margin: 18px 0 0;
+  padding: 0 10px;
+  border: 0;
   font-family: var(--seele-ui);
-  font-size: calc(13px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
+  line-height: 1.45;
   color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] .cel-fora .rotulo {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+
+/* ---- o rodapé: o operador do desktop como o `.ss-self` do protótipo. O
+   retrato e o nome com o estado, a engrenagem à direita, e o MUDO e o SOM
+   lado a lado embaixo; o resto do operador fica escondido. */
+:root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .painel-canais > .operador {
+  display: block;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 12px 14px 10px;
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 30%, var(--seele-negro-painel));
+  border: 0;
+  border-top: 1px solid var(--seele-vidro-borda);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-casca="celular"] #tela-sessao[data-aba="servidor"] .painel-canais > .operador > :not(.operador-topo) {
+  display: none;
+}
+
+:root[data-casca="celular"] .painel-canais .operador-topo {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "quem quem" "mudo surdo";
+  align-items: center;
+  gap: 8px 6px;
+}
+
+:root[data-casca="celular"] .painel-canais .operador-topo > #operador-quem { grid-area: quem; }
+:root[data-casca="celular"] .painel-canais .operador-topo > #botao-mudo { grid-area: mudo; }
+:root[data-casca="celular"] .painel-canais .operador-topo > #botao-surdo { grid-area: surdo; }
+
+:root[data-casca="celular"] .painel-canais #operador-quem {
+  min-height: var(--cel-alvo);
+  min-width: 0;
+  padding-right: 52px;
+}
+
+:root[data-casca="celular"] .painel-canais #operador-inicial {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+
+:root[data-casca="celular"] .painel-canais :is(#botao-mudo, #botao-surdo) {
+  width: 100%;
+  min-width: 0;
+  height: var(--cel-alvo);
+  border-radius: 8px;
+}
+
+:root[data-casca="celular"] .painel-canais #botao-server-sessao {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  color: var(--seele-rotulo-painel);
+  background: none;
+  border: 0;
+  border-radius: 8px;
 }
 
 /* ----------------------------------------------------------- a aba CONVERSA
@@ -2472,9 +2750,3 @@
   overflow-wrap: anywhere;
 }
 
-/* O cabeçalho da coluna de canais fica como era (Interface 2.0): a imagem do
-   servidor e a linha de apoio que o desktop desenha ao lado do nome
-   (`navegacao-2.css`, seção 6) não entram aqui: o nome e a trilha já estão no
-   topo da casca, e um quadrado e uma segunda linha a mais empurravam a coluna
-   para baixo do topo fixo (bancada do celular, `aba-servidor`). */
-:root[data-casca="celular"] :is(#canais-servidor-marca, #canais-servidor-apoio) { display: none; }
