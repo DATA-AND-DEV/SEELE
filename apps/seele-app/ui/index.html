@@ -442,9 +442,11 @@
           aparece (o primeiro passo do protótipo, «Como você quer aparecer?»);
           JÁ TENHO AS 24 PALAVRAS abre Configurações → Conta, no campo de
           recuperar. A «sala de exemplo» do protótipo não existe no app e não
-          entra. Ligadas em `tela-boot.js`.
+          entra. Ligadas em `tela-boot.js`. Com um nome já escolhido nesta
+          máquina, a identidade já está feita, e as duas saem
+          (`desenharPerfilDaEntrada`): nasce escondida até o nome ser lido.
         -->
-        <div class="boas-vindas-acoes">
+        <div id="boas-vindas-acoes" class="boas-vindas-acoes" hidden>
           <button id="boas-vindas-comecar" class="botao" type="button">Começar</button>
           <button id="boas-vindas-palavras" class="botao-fantasma" type="button">Já tenho as 24 palavras</button>
         </div>

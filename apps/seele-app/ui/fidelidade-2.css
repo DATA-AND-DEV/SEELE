@@ -47,6 +47,11 @@
 }
 :root:not([data-casca="celular"]) #barra-janela .barra-nome b { font-weight: 780; }
 :root:not([data-casca="celular"]) #barra-janela .barra-servidor { visibility: hidden; }
+/* **Uma marca só no alto.** A assinatura é da sessão, que não tem outra (a
+   Chama saiu da trilha para cá). Nas outras telas — a entrada com a
+   boas-vindas, os servidores, o preparar — o cabeçalho delas já traz a Chama e
+   o nome, e a faixa repetida punha duas marcas SEELE uma sobre a outra. */
+:root:not([data-casca="celular"]):not(:has(#tela-sessao:not([hidden]))) #barra-janela .barra-assinatura { display: none; }
 /* No macOS os semáforos ocupam o canto esquerdo: a assinatura vem logo depois
    deles, e não do outro lado (era o lugar do `.barra-marca`). */
 :root:not([data-casca="celular"]) #barra-janela[data-plataforma="macos"] .barra-assinatura { order: 0; padding-left: 4px; }
@@ -589,6 +594,12 @@
   border-color: color-mix(in srgb, var(--seele-laranja-nerv) 55%, var(--seele-linha-forte));
 }
 :root:not([data-casca="celular"]) #tela-sessao #abrir-banidos { display: none; }
+/* Logo abaixo da lista, como no protótipo, e não preso ao pé da coluna: a
+   lista só cresce até o que ela tem, e rola quando passa da altura. */
+:root:not([data-casca="celular"]) #tela-sessao .painel-pessoas:has(> .pessoas-convidar:not([hidden])) > #lista-roster {
+  flex: 0 1 auto;
+  min-height: 0;
+}
 
 /* ------------------------------------------------ 7. a área da pessoa */
 

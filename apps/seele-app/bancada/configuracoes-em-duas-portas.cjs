@@ -209,6 +209,30 @@ function lerATela() {
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
 
+  // 4b. «Convidar pessoas» sob a lista de membros (protótipo, `desktop-conversa`):
+  // à vista para quem hospeda, e abre o mesmo caminho do item do menu.
+  await aba.evaluate((r) => desenhar(r), R);
+  await aba.waitForTimeout(200);
+  const convidarNosMembros = await aba.evaluate(() => {
+    const botao = document.getElementById("pessoas-convidar");
+    const lista = document.getElementById("lista-roster").getBoundingClientRect();
+    return {
+      visivel: !botao.hidden && botao.checkVisibility(), texto: botao.textContent.trim(), dentro: Boolean(botao.closest(".painel-pessoas")),
+      // Logo abaixo da lista, como no protótipo, e não no pé da coluna.
+      distancia: Math.round(botao.getBoundingClientRect().top - lista.bottom),
+    };
+  });
+  confere("quem hospeda vê «Convidar pessoas» no painel de membros, logo abaixo da lista",
+    convidarNosMembros.visivel && convidarNosMembros.texto === F.m.convidar && convidarNosMembros.dentro &&
+      convidarNosMembros.distancia >= 0 && convidarNosMembros.distancia <= 40, convidarNosMembros);
+  await aba.click("#pessoas-convidar");
+  await aba.waitForTimeout(500);
+  tela = await aba.evaluate(lerATela);
+  confere("«Convidar pessoas» dos membros abre A PORTA, como o do menu",
+    tela.aberta && tela.porta === "servidor" && tela.atual === "secao-porta", tela);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
   // 6. abrir direto uma seção da outra porta
   await aba.evaluate(async () => {
     // Como a portaria faz (`camada-portaria.js`). A lista de aparelhos não tem
@@ -262,6 +286,8 @@ function lerATela() {
     desenhar(window.__retrato);
   }, R);
   await aba.waitForTimeout(300);
+  confere("sem hospedar, o painel de membros não oferece «Convidar pessoas»",
+    await aba.evaluate(() => !document.getElementById("pessoas-convidar").checkVisibility()), null);
   await aba.click("#menu-servidor-abrir");
   await aba.waitForTimeout(200);
   tela = await aba.evaluate(lerATela);

@@ -1438,6 +1438,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/entrada-celular-sem-marca.cjs
     uma_bancada node apps/seele-app/bancada/entrada-prazos.cjs
     uma_bancada node apps/seele-app/bancada/entrada-simples.cjs
+    uma_bancada node apps/seele-app/bancada/boas-vindas-uma-marca.cjs
     uma_bancada node apps/seele-app/bancada/link-na-aba-aberta.cjs
     uma_bancada node apps/seele-app/bancada/sessao-flush-pendente.cjs
     uma_bancada node apps/seele-app/bancada/tags.cjs

@@ -1626,6 +1626,10 @@ async function desenharPerfilDaEntrada() {
   // Sem nome escolhido, o travessão — e não um exemplo. Um nome de exemplo no
   // rodapé é um nome que a pessoa acha que já é o dela.
   $("boot-perfil-nome").textContent = apelido || "—";
+  // COMEÇAR e JÁ TENHO AS 24 PALAVRAS são de quem ainda não escolheu o nome
+  // (a primeira abertura, com a identidade recém-criada pelo app). Com um nome
+  // escolhido, a pessoa já começou: as duas saem da boas-vindas.
+  porOEscondido($("boas-vindas-acoes"), Boolean(apelido));
 
   // As variáveis vão no botão: o contorno é o dele, e a bolinha herda o miolo.
   const botao = $("boot-perfil");
