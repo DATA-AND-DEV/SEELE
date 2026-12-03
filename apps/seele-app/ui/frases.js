@@ -4870,7 +4870,7 @@ const FRASES_DOS_BANIDOS = Object.freeze({
   // O fim da frase de BANIR para sempre, num servidor que tem a lista.
   banirTemVolta:
     "É para sempre, até alguém que pode banir tirar o banimento: a lista fica em «Pessoas banidas», " +
-    "abaixo da lista de pessoas.",
+    "no menu do servidor.",
 });
 
 /**
@@ -5485,6 +5485,7 @@ const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   pedidos: "Pedidos para entrar",
   cargos: "Cargos",
   moderacao: "Moderação",
+  banidos: "Pessoas banidas",
   mods: "Mods do servidor",
   meus: "Meus servidores",
   sair: "Sair do servidor",
