@@ -59,11 +59,15 @@ const engines = require('./playwright.cjs');
    await page.waitForFunction(()=>$('compartilhar').hidden&&!comecando);
    if(process.env.SEELE_PREVIEW_DIR)await page.screenshot({path:require('node:path').join(process.env.SEELE_PREVIEW_DIR,engine+'-chamada.png')});
    await page.evaluate(()=>{window.saiuDoServidor=0;sairDoServidorParaAEntrada=async()=>{window.saiuDoServidor++;};});
-   await page.locator('#chamada-controles').getByRole('button',{name:'Sair do servidor',exact:true}).click();
+   // Na 2.0 (fidelidade ao protótipo) a bandeja da chamada tem uma saída só, a
+   // da sala; sair do servidor é pelo menu do servidor, e a bandeja não o repete.
+   assert.equal(await page.locator('#chamada-controles').getByRole('button',{name:'Sair do servidor',exact:true}).filter({visible:true}).count(),0);
+   await page.locator('#menu-servidor-abrir').click();
+   await page.locator('#menu-servidor-sair').click();
    assert.equal(await page.evaluate(()=>window.saiuDoServidor),1);
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='leave_voice_room').length),0);
    // Os ícones têm ações distintas: X sai da call, porta sai do servidor.
-   await page.getByRole('button',{name:'Sair da sala',exact:true}).filter({visible:true}).click();
+   await page.locator('#chamada-controles').getByRole('button',{name:'Sair da sala',exact:true}).filter({visible:true}).click();
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='leave_voice_room').length),1);
    assert.equal(await page.evaluate(()=>calls.filter(c=>c.cmd==='disconnect').length),0);
    await page.evaluate(async()=>{
