@@ -139,21 +139,11 @@
 
 /* A prévia do convite, como a do protótipo (`AddServer.tsx`, `add-server.css`):
    a regra da porta numa linha com o escudo laranja, e os outros fatos embaixo,
-   menores e sem marcador (pelo id: `navegacao-2.css`, que desenha os marcadores, carrega depois). O escudo é o `shield` do `Icon.tsx`, como máscara. */
+   menores e sem marcador (pelo id: `navegacao-2.css`, que desenha os marcadores, carrega depois). O escudo é o `shield` do `Icon.tsx`, clonado do `<template>` da janela. */
 #adicionar-previa-fatos { list-style: none; padding: 0; display: grid; gap: 6px; }
 #adicionar-previa-fatos > li { position: relative; padding-left: 24px; color: var(--seele-osso-apagado); font-size: 12px; line-height: 1.5; }
 #adicionar-previa-fatos > li::before { content: none; }
 #adicionar-previa-fatos > li.adicionar-previa-porta { color: var(--seele-osso); font-size: 13px; margin-bottom: 2px; }
-#adicionar-previa-fatos > li.adicionar-previa-porta::before {
-  content: "";
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 15px;
-  height: 15px;
-  background: var(--seele-laranja-nerv);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 2 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5z M8 12l3 3 5-6'/%3E%3C/svg%3E") center / contain no-repeat;
-          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 2 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5z M8 12l3 3 5-6'/%3E%3C/svg%3E") center / contain no-repeat;
-}
+#adicionar-previa-fatos > li > .adicionar-previa-escudo { position: absolute; left: 1px; top: 2px; color: var(--seele-laranja-nerv); }
 /* A sigla do servidor num quadrado azulado, como o «NJ» do protótipo. */
 #adicionar-previa-marca[data-com-imagem="nao"] { background-color: var(--seele-azul-fraco); color: var(--seele-osso); border-radius: 10px; }

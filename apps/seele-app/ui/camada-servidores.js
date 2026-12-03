@@ -45,7 +45,7 @@ function quandoFoi(segundos) {
 function siglaDoConhecido(conhecido) {
   const nome = (conhecido.nome ?? "").trim();
   if (nome) {
-    const palavras = nome.split(/\s+/).filter((p) => !/^(d[aeo]s?|e)$/i.test(p));
+    const palavras = (nome.match(/\S+/g) ?? []).filter((p) => !/^(d[aeo]s?|e)$/i.test(p));
     const letras = palavras.slice(0, 2).map((p) => Array.from(p)[0] ?? "").join("");
     if (palavras.length === 1) return Array.from(palavras[0]).slice(0, 2).join("").toLocaleUpperCase("pt-BR");
     if (letras) return letras.toLocaleUpperCase("pt-BR");
@@ -758,8 +758,11 @@ async function desenharAPrevia(lido) {
   // Como a prévia do protótipo (`AddServer.tsx`): a regra da porta vem primeiro,
   // com o escudo; os outros fatos, embaixo, mais discretos (`camada-servidores.css`).
   const ordem = [...fatos.filter((frase) => frase === f.porta), ...fatos.filter((frase) => frase !== f.porta)];
-  repovoar($("adicionar-previa-fatos"), ordem.map((frase) =>
-    elemento("li", frase === f.porta ? "adicionar-previa-porta" : "", frase)));
+  repovoar($("adicionar-previa-fatos"), ordem.map((frase) => {
+    const li = elemento("li", frase === f.porta ? "adicionar-previa-porta" : "", frase);
+    if (frase === f.porta) li.prepend($("adicionar-previa-escudo").content.cloneNode(true));
+    return li;
+  }));
   $("adicionar-previa-entrar").textContent = botao;
 }
 

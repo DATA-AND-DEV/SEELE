@@ -53,7 +53,7 @@ No app, as Configurações (`#tela-server`) e a portaria (`#portaria`) já são 
 |---|---|---|---|
 | Título, subtítulo, duas opções, textos | iguais | iguais | — |
 | Seta das opções | chevron de traço (`›`) | triângulo cheio (`▸`) | seguir o protótipo |
-| Desfoque atrás | sessão desfocada | sessão escurecida, nítida | seguir o protótipo |
+| Desfoque atrás | sessão desfocada | sessão escurecida, nítida | manter por ora (a moldura é de `navegacao-2.css` e do componente `camada-nomear`, compartilhado) |
 
 ## desktop-previa-convite
 
@@ -136,10 +136,48 @@ No app, as Configurações (`#tela-server`) e a portaria (`#portaria`) já são 
 | Item | Protótipo | Entregue | Decisão |
 |---|---|---|---|
 | Tela | cartão «Você recebeu um convite / Clube do Vale» + «Como você quer aparecer?» + nome + «Entrar» | entrada larga com o diálogo «Onde você já esteve» e o endereço posto | captura refeita pelo caminho real (`oferecerOLinkDoNavegador`); a página pede o nome no `#tela-auth` depois de conectar |
-| Herói «Boas-vindas» atrás do diálogo | não | sim | decisão do agente: a boas-vindas é do app no computador; na página aberta pelo convite ela sai |
+| Herói «Boas-vindas» atrás do diálogo | não | sim | manter (motivo: esconder pela casca larga exigiria ler a marca da casca numa folha do desktop, o que `tests/celular.rs` proíbe) |
 
 ## web-desktop-previa-convite
 
 | Item | Protótipo | Entregue | Decisão |
 |---|---|---|---|
 | Cena | a mesma prévia do desktop, «Convite por código», dentro da página | sem captura | decisão do agente: cena nova com a prévia do convite aberta na página (a mesma janela de `camada-servidores.js`) |
+
+## Feito
+
+| Tela | O que mudou | Commit |
+|---|---|---|
+| desktop-menu-do-servidor | «Moderação» abre a escolha de quem moderar; «Pessoas banidas» (só para quem pode banir, num servidor que conhece a lista) chama o mesmo `abrirBanidos` do botão do pé do painel de pessoas | `130c1b94` |
+| desktop-menu-do-servidor | caixa da largura do conteúdo, item de 37 px e 13 px, ícones na cor do texto, «Mods», número laranja de pedidos (folha nova `menu-servidor.css`, depois de `navegacao-2.css`) | `0e8aaa05` |
+| todas as Configurações (convite, conta, mods, nuvem, recuperação) | caixa centrada sobre a sessão escurecida e desfocada, raio 12, sombra, ✕ no canto (o mesmo `#server-fechar`; o texto «Voltar ao servidor» continua sendo o nome acessível) | `dc752738` |
+| desktop-convite | bloco «Convidar pessoas»: «Link de convite» (o do navegador) com «Copiar link» principal, «Código curto» num campo com «Copiar código», «Para quem tem o SEELE» (o `seele://`), e «Detalhes técnicos» recolhidos com a validade, os links reserva e a explicação do alcance | `dc752738` |
+| desktop-conta | «Conta opcional» no nome do cartão; «Criar conta» como ação principal | `dc752738` |
+| desktop-mods | a chamada laranja do alto («Mods acrescentam jogos e ferramentas ao servidor / Ligue só os mods que fazem sentido…»); «Descartar alterações» | `dc752738` |
+| desktop-pedidos | caixa compacta de até 760 px, «Pedidos para entrar» com o nome do servidor embaixo, os pedidos primeiro e a nota do protótipo; decididos, convites e «Como se entra» abaixo, na mesma rolagem; ✕ | `61edea6c` |
+| desktop-adicionar-servidor, desktop-previa-convite | chevrons de traço do `Icon.tsx`; a regra da porta primeiro, com o escudo laranja; os outros fatos discretos; a sigla no quadrado azulado | `0b44e3c9` |
+| desktop-compartilhar | «O que você quer mostrar?», «Quem está na {sala}, em {servidor}, vê só o que você escolher.», ✕ redondo (Esc continua) | `2820c0a6` |
+| desktop-boas-vindas | «Começar» (abre «Seu perfil», o nome) e «Já tenho as 24 palavras» (abre Conta no campo de recuperar) | `7bf959c9` |
+| desktop-recuperacao | as 24 palavras na grade de três colunas, número pequeno + palavra em mono, cada casa lida como «n. palavra» | `7bf959c9` |
+| desktop-servidores | sigla de duas letras do nome (CV, OL, DA) em laranja e «Abrir →» como texto laranja | `7d42b08c` |
+| capturas | cenas novas: desktop-servidores, desktop-recuperacao, desktop-nuvem, web-desktop-previa-convite | `7d42b08c` |
+| desktop-boas-vindas | o brilho da Chama abria 7 px de rolagem horizontal a 1280 (`entrada-simples.cjs` reprovava desde `e2b52693`) | `ea2e63dd` |
+
+### Ficou como está (e por quê)
+
+- **Índice das Configurações em coluna, e não em abas**: dez seções reais.
+- **Mods com «Ativar/Desativar», versão e código**, em vez da chave Ligado/Desligado com nome e
+  descrição: o `ModInstalado` não traz nome legível nem descrição, e o rascunho com «Salvar
+  alterações» já é o ato único do protótipo. As abas Catálogo, Armazenamento, Permissões e
+  Diagnóstico são funções reais.
+- **Prévia com o endereço no título e «Entrar»**: antes de bater, o app não sabe o nome nem se há
+  aprovação.
+- **Sem assistente de 4 passos na primeira abertura**: o app cria a identidade sozinho; o nome é o
+  perfil e as 24 palavras ficam na Conta. As ações da boas-vindas levam a esses dois lugares.
+- **Desfoque atrás de «Adicionar um servidor»**: a moldura dessa janela mora em `navegacao-2.css`
+  e no componente `camada-nomear` (compartilhado); fica para quem cuida dele.
+- **web-desktop-convite**: a página aberta pelo convite mostra a entrada larga com o diálogo de
+  endereço posto; o cartão «Você recebeu um convite / Como você quer aparecer?» do protótipo
+  pediria uma tela nova na página, fora deste escopo. A boas-vindas continua atrás do diálogo,
+  porque esconder pela casca larga exigiria ler a marca da casca numa folha do desktop
+  (`tests/celular.rs` proíbe).

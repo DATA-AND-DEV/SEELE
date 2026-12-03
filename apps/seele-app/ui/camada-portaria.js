@@ -740,7 +740,9 @@ async function atualizarPorta() {
   try {
     const estado = await invoke("estado_da_porta");
     $("portaria-abrir").textContent = rotuloDaPorta(estado);
-    contarNoMenuDoServidor(estado);
+    // O número do menu do servidor; pela global, porque quem testa este laço
+    // sozinho (`tests/frontend.rs`) o roda sem o resto da camada.
+    globalThis.contarNoMenuDoServidor?.(estado);
     // Na entrada, o estado da hospedagem acompanha a porta: um servidor que
     // subiu ou caiu sem a entrada mudar de tela aparece em até cinco segundos
     // (`camada-hospedagem.js`).
