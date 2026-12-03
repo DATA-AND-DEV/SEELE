@@ -1176,43 +1176,96 @@
 
 /* ----------------------------------------------------------- a aba CONVERSA
  *
- * A conversa do desktop no tamanho do polegar. O cabeçalho do canal continua o
- * do desktop, logo abaixo do topo, porque ele carrega a região de MOD
- * `canal.cabecalho`; o nome do canal é texto, e a busca tem 44 de alvo. */
+ * O cabeçalho da sala do protótipo (`shell.css`, `.ss-roomhead` a 720 px):
+ * 62 px com a linha de baixo, a cerquilha laranja, o servidor em 11 px em cima
+ * e o canal em 19 px embaixo. O cabeçalho continua o do desktop porque ele
+ * carrega a região de MOD `canal.cabecalho`; o nome do canal é texto, e a
+ * busca é um ícone de 44 no canto. */
 
 :root[data-casca="celular"] #vista-conversa .linha-barra {
-  min-height: 52px;
-  gap: 8px;
-  padding: 4px calc(20px + var(--cel-seguro-dir)) 10px calc(20px + var(--cel-seguro-esq));
-  background: none;
-  border-bottom: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  align-content: center;
+  column-gap: 0;
+  row-gap: 0;
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 0 calc(8px + var(--cel-seguro-dir)) 0 calc(14px + var(--cel-seguro-esq));
+  background: var(--seele-negro-painel);
+  border-bottom: 1px solid var(--seele-vidro-borda);
 }
 
-/* O título do canal é o título da aba: Inter Tight de 30. O `#` é do nome. */
-:root[data-casca="celular"] #vista-conversa :is(#linha-nome, .linha-barra-cerquilha) {
+:root[data-casca="celular"] #vista-conversa .linha-barra > .linha-barra-cerquilha { grid-column: 1; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #linha-servidor { grid-column: 2; grid-row: 1; align-self: end; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #linha-nome { grid-column: 2; grid-row: 2; align-self: start; justify-self: start; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-miolo { grid-column: 3; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-mods { grid-column: 4; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #botao-buscar { grid-column: 5; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #ligacao-chat-fechar { grid-column: 6; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > .espaco { display: none; }
+
+:root[data-casca="celular"] #vista-conversa #linha-servidor {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--seele-ui);
+  font-size: calc(11px * var(--cel-escala));
+  line-height: 1.2;
+  color: var(--seele-rotulo-painel);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* O nome do canal: Inter Tight de 19, peso 680. */
+:root[data-casca="celular"] #vista-conversa #linha-nome {
+  max-width: 100%;
+  /* O toque no nome abre a folha de renomear: 44 de alvo, com o texto colado
+     ao servidor em cima pela margem negativa. */
+  min-height: var(--cel-alvo);
+  margin: -9px 0 -9px;
+  padding: 0;
+  overflow: hidden;
   font-family: var(--seele-display);
-  font-weight: var(--seele-cartela);
-  font-size: calc(30px * var(--cel-escala));
-  letter-spacing: var(--seele-tracking-cartela);
-  line-height: 1.1;
+  font-weight: 680;
+  font-size: calc(19px * var(--cel-escala));
+  letter-spacing: -0.01em;
+  line-height: 1.15;
   color: var(--seele-osso);
   text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: none;
+  border: 0;
   cursor: default;
 }
 
+/* A cerquilha é o ícone do lugar, na cor laranja do protótipo. */
 :root[data-casca="celular"] #vista-conversa .linha-barra-cerquilha {
-  margin-right: -6px;
+  margin: 0;
+  font-family: var(--seele-ui);
+  font-weight: 400;
+  font-size: calc(26px * var(--cel-escala));
+  line-height: 1;
+  color: var(--seele-laranja-claro);
+  margin-right: 12px;
 }
 
-/* A busca é um botão redondo de 44. */
+/* A busca é um ícone de 44, sem moldura. */
 :root[data-casca="celular"] #vista-conversa #botao-buscar {
   width: var(--cel-alvo);
   height: var(--cel-alvo);
   padding: 0;
-  background: var(--seele-controle);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: 50%;
-  color: var(--seele-osso);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  color: var(--seele-rotulo-painel);
+}
+
+:root[data-casca="celular"] #vista-conversa #botao-buscar .glifo {
+  width: 20px;
+  height: 20px;
 }
 
 :root[data-casca="celular"] #vista-conversa #form-busca {
@@ -1220,25 +1273,40 @@
   padding: 4px calc(8px + var(--cel-seguro-dir)) 4px calc(16px + var(--cel-seguro-esq));
 }
 
-/* As mensagens: o avatar ocupa as duas fileiras (o autor e a hora em cima, o
-   texto embaixo), e o `remover` sai da fileira para a folha da mensagem. */
+/* As mensagens do protótipo (`room.css`, `.room-msg` a 560 px): o avatar de 30
+   (canto 9) à esquerda, o autor e a hora em cima, o texto embaixo. O
+   `remover` sai da fileira para a folha da mensagem. */
 :root[data-casca="celular"] #lista-mensagens {
-  padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+  padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(14px + var(--cel-seguro-esq));
   overscroll-behavior: contain;
 }
 
 :root[data-casca="celular"] #lista-mensagens .mensagem {
-  grid-template-columns: minmax(0, 1fr);
-  column-gap: 0;
+  grid-template-columns: 30px minmax(0, 1fr);
+  column-gap: 11px;
   padding-left: 0;
   cursor: pointer;
 }
 
-/* Sem avatar: a conversa do celular é o nome, a hora e o texto (Cel-conversa.dc).
-   O nome continua inteiro ao lado da hora, e cada pessoa tem a sua cor. */
-:root[data-casca="celular"] #lista-mensagens .mensagem-avatar,
+:root[data-casca="celular"] #lista-mensagens .mensagem-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  /* As iniciais são marca numa caixa fixa (`AVATARES_DE_INICIAIS`): com teto. */
+  font-size: min(calc(11px * var(--cel-escala)), 12px);
+}
+
 :root[data-casca="celular"] #lista-mensagens .mensagem-hora-calha {
   display: none;
+}
+
+/* A continuação de quem acabou de falar não tem avatar: o texto fica na
+   coluna dele, e não na do avatar. */
+:root[data-casca="celular"] #lista-mensagens .mensagem-conteudo {
+  grid-column: 2;
+  min-width: 0;
 }
 
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="0"] { color: var(--seele-azul-claro); }
@@ -1251,27 +1319,8 @@
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="3"] { color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, var(--seele-osso)); }
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="4"] { color: var(--seele-osso); }
 
-/* A minha, à direita, num balão laranja, com a hora antes do nome. */
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria .mensagem-conteudo {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-}
-
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria .mensagem-cabeca {
-  flex-direction: row-reverse;
-  justify-content: flex-start;
-}
-
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria .mensagem-cabeca > .mensagem-autor { color: var(--seele-laranja-nerv); }
-
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria .corpo {
-  max-width: 82%;
-  padding: 10px 14px;
-  border-radius: var(--seele-raio-cartao);
-  background: color-mix(in srgb, var(--seele-laranja-nerv) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 40%, transparent);
-}
+/* A minha é igual às outras, como no protótipo: o mesmo avatar, o nome na cor
+   dele e o texto. */
 
 :root[data-casca="celular"] #lista-mensagens .moderar-remover {
   display: none;
@@ -1284,15 +1333,11 @@
 }
 
 /* A citação de uma resposta e a marca de quem foi chamado, no tamanho do
-   texto do celular; a própria, alinhada à direita como o balão. */
+   texto do celular. */
 :root[data-casca="celular"] #lista-mensagens :is(.mensagem-citacao, .mensagem-citacao-ausente) {
   min-height: 28px;
   align-items: center;
   font-size: calc(13px * var(--cel-escala));
-}
-
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria :is(.mensagem-citacao, .mensagem-citacao-ausente) {
-  max-width: 82%;
 }
 
 :root[data-casca="celular"] #lista-mensagens .mensagem.mensagem-chamou {
@@ -1341,10 +1386,6 @@
   color: var(--seele-osso);
 }
 
-:root[data-casca="celular"] #lista-mensagens .mensagem.propria .mensagem-autor {
-  color: var(--seele-padrao-azul);
-}
-
 :root[data-casca="celular"] #lista-mensagens .mensagem-hora {
   font-family: var(--seele-mono);
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
@@ -1353,8 +1394,8 @@
 
 :root[data-casca="celular"] #lista-mensagens .mensagem .corpo {
   font-family: var(--seele-ui);
-  font-size: calc(17px * var(--cel-escala));
-  line-height: 1.4;
+  font-size: calc(15px * var(--cel-escala));
+  line-height: 1.5;
   color: var(--seele-osso);
 }
 
@@ -1390,17 +1431,23 @@
   border: 1px solid var(--nucleo-rotulo);
 }
 
-/* O compositor: uma pílula de vidro com o anexo redondo, a caixa, e o ENVIAR
-   laranja (Cel-conversa.dc). O `+` do desktop fica escondido, e é ele que a
-   folha ANEXAR aperta. */
+/* O compositor do protótipo (`room.css`, `.room-composer` a 560 px): o campo
+   de canto 14 e 46 de altura, com borda, e o ENVIAR ao lado, quadrado de 46,
+   laranja, com o avião de papel. O `+` do anexo (função do app, que o
+   protótipo não tem) mora dentro do campo, à esquerda; o `+` do desktop fica
+   escondido, e é ele que a folha ANEXAR aperta. */
 :root[data-casca="celular"] #form-mensagem {
-  align-items: flex-end;
+  position: relative;
+  /* Duas colunas: o campo e o ENVIAR (a do `+` do desktop sai). */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
   gap: 8px;
-  margin: 0 calc(10px + var(--cel-seguro-dir)) 8px calc(10px + var(--cel-seguro-esq));
-  padding: 6px;
-  background: color-mix(in srgb, var(--seele-tinta-do-vidro, var(--seele-osso)) 6%, transparent);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-painel);
+  margin: 0;
+  padding: 10px calc(12px + var(--cel-seguro-dir)) 10px calc(12px + var(--cel-seguro-esq));
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--seele-vidro-borda);
+  border-radius: 0;
 }
 
 :root[data-casca="celular"] #form-mensagem #botao-anexar,
@@ -1408,17 +1455,22 @@
   display: none;
 }
 
+/* O `+` dentro do campo: preso ao canto de baixo da caixa, que lhe dá o
+   recuo. */
 :root[data-casca="celular"] .cel-anexar {
-  flex: 0 0 auto;
+  position: absolute;
+  z-index: 1;
+  left: calc(13px + var(--cel-seguro-esq));
+  bottom: 11px;
   display: grid;
   place-items: center;
   width: var(--cel-alvo);
   height: var(--cel-alvo);
   padding: 0;
-  color: var(--seele-osso);
-  background: var(--seele-controle);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: 50%;
+  color: var(--seele-rotulo-painel);
+  background: none;
+  border: 0;
+  border-radius: 12px;
   cursor: pointer;
 }
 
@@ -1433,33 +1485,27 @@
   white-space: nowrap;
 }
 
-/* O anexo é um «+» (Cel-conversa.dc): o clipe do glifo sai, e o mais se desenha
-   com duas barras na cor do texto. */
-:root[data-casca="celular"] .cel-anexar > * { display: none; }
-
-:root[data-casca="celular"] .cel-anexar::before {
-  content: "";
-  width: 18px;
-  height: 18px;
-  background:
-    linear-gradient(currentColor, currentColor) center / 18px 2px no-repeat,
-    linear-gradient(currentColor, currentColor) center / 2px 18px no-repeat;
+:root[data-casca="celular"] #form-mensagem .compor-caixa {
+  grid-column: 1;
+  box-sizing: border-box;
+  min-height: 46px;
+  min-width: 0;
+  padding: 0 0 0 40px;
+  background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
+  border: 1px solid var(--seele-controle-borda);
+  border-radius: 14px;
 }
 
-:root[data-casca="celular"] #form-mensagem .compor-caixa {
-  min-height: var(--cel-alvo);
-  min-width: 0;
-  padding: 0;
-  background: none;
-  border: 0;
+:root[data-casca="celular"] #form-mensagem .compor-caixa:focus-within {
+  border-color: var(--seele-laranja-nerv);
 }
 
 /* O alvo é o campo, e não a caixa em volta dele: 44 de altura já na primeira
-   fileira. O campo é do vidro da pílula, sem caixa própria. */
+   fileira. */
 :root[data-casca="celular"] #form-mensagem #campo-mensagem {
   box-sizing: border-box;
   min-height: var(--cel-alvo);
-  padding: 11px 4px;
+  padding: 11px 12px 11px 4px;
   font-family: var(--seele-ui);
   font-size: var(--cel-letra-de-campo);
   background: none;
@@ -1468,27 +1514,29 @@
 }
 
 :root[data-casca="celular"] #form-mensagem .compor-enviar {
+  grid-column: 2;
   display: grid;
   place-items: center;
-  width: var(--cel-alvo);
-  height: var(--cel-alvo);
+  width: 46px;
+  height: 46px;
   padding: 0;
-  /* Só a seta: o nome do botão é o aria-label, e a palavra sai da vista. */
+  /* Só o avião: o nome do botão é o aria-label, e a palavra sai da vista. */
   font-size: 0 !important;
   color: var(--seele-tinta-no-acento);
   background: var(--seele-laranja-nerv);
   border: 1px solid var(--seele-laranja-nerv);
-  border-radius: 50%;
+  border-radius: 14px;
 }
 
+:root[data-casca="celular"] #form-mensagem .compor-enviar:disabled {
+  color: var(--seele-rotulo-painel);
+  background: var(--seele-controle);
+  border-color: var(--seele-controle-borda);
+}
+
+/* A seta do desktop dá lugar ao avião de papel do protótipo (`celular-conversa.js`). */
 :root[data-casca="celular"] #form-mensagem .compor-enviar-seta {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  display: none;
 }
 
 /* ------------------------------------------------------------ a aba PESSOAS
