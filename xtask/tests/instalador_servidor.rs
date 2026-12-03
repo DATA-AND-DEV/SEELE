@@ -67,7 +67,13 @@ fn seeled_de_mentira(marca: &str, endereco: &str) -> String {
                  if [ -f \"$FALHA_DO_CONVITE\" ]; then echo 'erro: o banco não abriu' >&2; exit 1; fi\n\
                  echo 'convite criado para dono'\n\
                  echo\n\
-                 echo '  seele://{endereco}:8383/?convite=tok123&fp=abcdef'\n\
+                 alvo='{endereco}:8383'\n\
+                 anterior=''\n\
+                 for arg in \"$@\"; do\n\
+                     if [ \"$anterior\" = --endereco ]; then alvo=\"$arg\"; case \"$arg\" in *:*) ;; *) alvo=\"$arg:8383\" ;; esac; fi\n\
+                     anterior=\"$arg\"\n\
+                 done\n\
+                 echo \"  seele://$alvo/?convite=tok123&fp=abcdef\"\n\
                  echo\n\
                  echo '  Vale uma vez só e por sete dias.'\n\
                  ;;\n\
@@ -570,6 +576,38 @@ fn um_convite_com_endereco_interno_vem_com_o_aviso_de_trocar() {
         texto.contains("10.0.0.5:8383") && texto.contains("só vale dentro da rede"),
         "o endereço interno no convite não foi apontado:\n{texto}"
     );
+}
+
+/// `--endereco` vai ao `seeled convite --dono --endereco`, e o convite sai
+/// com o endereço público, sem o aviso de trocar.
+#[test]
+fn o_endereco_publico_vai_ao_convite_do_dono() {
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "10.0.0.5"),
+    );
+    let (estado, texto) = bancada.rodar(
+        &["--servidor", "--cego", "--endereco", "203.0.113.7"],
+        "x86_64",
+    );
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        bancada
+            .registro()
+            .contains("convite --dono --endereco 203.0.113.7 dono"),
+        "o endereço não foi ao seeled:\n{}",
+        bancada.registro()
+    );
+    assert!(
+        texto.contains("seele://203.0.113.7:8383") && !texto.contains("só vale dentro da rede"),
+        "{texto}"
+    );
+    let (estado, texto) =
+        Bancada::nova(DEBIAN).rodar(&["--servidor", "--endereco", "a b"], "x86_64");
+    assert_ne!(estado, 0, "{texto}");
+    let (estado, texto) = Bancada::nova(DEBIAN).rodar(&["--endereco", "1.2.3.4"], "x86_64");
+    assert_ne!(estado, 0, "{texto}");
 }
 
 #[test]

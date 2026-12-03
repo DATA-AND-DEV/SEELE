@@ -84,6 +84,9 @@ uso:
   sh install.sh                         instala o seeled em ~/.local/bin (sem sudo)
   sh install.sh --servidor              instala o seeled como serviço numa VPS
   sh install.sh --servidor --cego       o mesmo, com o servidor cego
+  sh install.sh --servidor --cego --endereco 203.0.113.7
+                                        o endereço público da VPS, que vai no
+                                        convite do dono (sem ele, o desta máquina)
   sh install.sh --desinstalar           para e tira o serviço (os dados ficam)
 
 Pela rede, os argumentos vão depois de "sh -s --":
@@ -96,15 +99,41 @@ AJUDA
 MODO=pessoal
 CEGO=nao
 DESINSTALAR=nao
+# O endereço público que vai no convite do dono (`seeled convite --endereco`).
+# Numa VPS que recebe o IP público por fora da máquina, o `seeled` só conhece o
+# interno; quem sabe o público é o painel do provedor.
+ENDERECO="${SEELE_ENDERECO:-}"
+# Sem `shift`: o "$@" inteiro ainda serve ao `sudo` lá embaixo.
+espera_endereco=nao
 for argumento in "$@"; do
+    if [ "$espera_endereco" = sim ]; then
+        ENDERECO=$argumento
+        espera_endereco=nao
+        continue
+    fi
     case "$argumento" in
         --servidor)    MODO=servidor ;;
         --cego)        CEGO=sim ;;
         --desinstalar) DESINSTALAR=sim ;;
+        --endereco)    espera_endereco=sim ;;
+        --endereco=*)  ENDERECO=${argumento#--endereco=} ;;
         --ajuda|-h)    ajuda; exit 0 ;;
         *) erro "não conheço a opção «${argumento}». Veja as que existem com: sh install.sh --ajuda" ;;
     esac
 done
+if [ "$espera_endereco" = sim ]; then
+    erro "--endereco precisa do endereço público da VPS, por exemplo:
+       sh install.sh --servidor --cego --endereco 203.0.113.7"
+fi
+case "$ENDERECO" in
+    *[!A-Za-z0-9.:\[\]-]*)
+        erro "o endereço «${ENDERECO}» tem caractere que não cabe num endereço.
+       Use só o IP ou o nome da VPS, com a porta se quiser: 203.0.113.7 ou vps.exemplo.com:8383" ;;
+esac
+if [ -n "$ENDERECO" ] && [ "$MODO" != servidor ]; then
+    erro "--endereco vale só junto com --servidor:
+       sh install.sh --servidor --cego --endereco 203.0.113.7"
+fi
 if [ "$DESINSTALAR" = sim ]; then
     MODO=servidor
 fi
@@ -327,8 +356,13 @@ instalar_o_servidor() {
         fi
         systemctl stop seeled.service >/dev/null 2>&1 || true
         printf 'criando o convite do dono... '
-        saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono "dono" 2>&1) \
-            && convite_ok=sim || convite_ok=nao
+        if [ -n "$ENDERECO" ]; then
+            saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono --endereco "$ENDERECO" "dono" 2>&1) \
+                && convite_ok=sim || convite_ok=nao
+        else
+            saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono "dono" 2>&1) \
+                && convite_ok=sim || convite_ok=nao
+        fi
         CONVITE_DO_DONO=$(printf '%s\n' "$saida_do_convite" \
             | sed -n 's/^  \(seele:\/\/[^ ]*\).*$/\1/p' | head -n1)
         # Um `seeled` de antes da 2.0 não conhece o `--dono` e o lê como o
@@ -382,7 +416,8 @@ $saida_do_convite
         if endereco_interno "$endereco"; then
             aviso "este link leva o endereço ${endereco}, que só vale dentro da rede do
        provedor. Antes de abrir, troque no link esse endereço pelo endereço
-       público da VPS (o painel do provedor mostra), mantendo o :${PORTA}."
+       público da VPS (o painel do provedor mostra), mantendo o :${PORTA}.
+       Numa instalação nova, passe-o direto: --endereco <IP público>."
         fi
     else
         printf '\nEste servidor já tem dono'
