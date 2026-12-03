@@ -403,8 +403,11 @@
 
     <!--
       **A boas-vindas** (ADR 0077; o protótipo aprovado da 2.0,
-      `desktop-boas-vindas.png`): LE acenando para quem chega, com o título e o
-      subtítulo do protótipo.
+      `desktop-boas-vindas.png`): LE acenando para quem chega, com o título do
+      protótipo. O subtítulo do protótipo dizia «Não pedimos e-mail nem senha»,
+      e no app isso é falso: a conta opcional da 2.0 pede os dois
+      (`camada-conta.js`). O daqui diz que entrar pede só um nome, que a conta é
+      opcional, e para que ela serve.
 
       Só na primeira abertura, e quem decide isso é o CSS (`boas-vindas.css`),
       sem script novo: a seção aparece enquanto a lista de servidores diz que
@@ -421,7 +424,7 @@
     <section class="boas-vindas" aria-labelledby="boas-vindas-titulo">
       <div class="boas-vindas-texto">
         <h1 id="boas-vindas-titulo" class="boas-vindas-titulo">Boas-vindas ao SEELE</h1>
-        <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, você só precisa de um nome. Não pedimos e-mail nem senha.</p>
+        <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, basta um nome. A conta, com e-mail e senha, é opcional: serve para usar a mesma identidade em outros aparelhos.</p>
       </div>
       <figure class="boas-vindas-arte">
         <img src="le-oi-260.webp" srcset="le-oi-260.webp 1x, le-oi-520.webp 2x"
