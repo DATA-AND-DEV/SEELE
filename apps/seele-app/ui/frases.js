@@ -5479,6 +5479,15 @@ const FRASES_DAS_CONFIGURACOES = Object.freeze({
   }),
 });
 
+/** A caixa de compartilhar a tela (`camada-compartilhar.js`), com a frase do protótipo (`Call.tsx`). */
+const FRASES_DO_COMPARTILHAR = Object.freeze({
+  quemVe: (sala, servidor) => {
+    if (sala && servidor) return `Quem está na ${sala}, em ${servidor}, vê só o que você escolher.`;
+    if (sala) return `Quem está na ${sala} vê só o que você escolher.`;
+    return null;
+  },
+});
+
 /** O menu do nome do servidor (`menu-servidor.js`). */
 const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   abrir: (servidor) => (servidor ? `Menu de ${servidor}` : "Menu do servidor"),

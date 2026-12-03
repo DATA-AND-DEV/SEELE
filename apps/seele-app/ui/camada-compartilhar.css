@@ -529,3 +529,20 @@
   .compartilhar-corpo > .compartilhar-escolha:not(.compartilhar-escolha-som):not(:has(.compartilhar-fontes-caixa)) { flex: 1 1 100%; }
   .compartilhar-botoes > button { flex: 1 1 140px; }
 }
+
+/* Fidelidade ao protótipo (`Call.tsx`, `call.css`): o título em frase, a frase
+   de quem vê embaixo, e o ✕ redondo no canto no lugar do «esc fecha». */
+.compartilhar-titulo { font-size: 24px; }
+.compartilhar-sub { margin: -8px 0 4px; color: var(--seele-osso-apagado); font-family: var(--seele-ui); font-size: 14px; }
+.compartilhar-fechar {
+  width: 36px;
+  min-width: 0;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio-pilula);
+  color: var(--seele-osso);
+}
+.compartilhar-fechar:hover { background: var(--seele-controle-hover); }

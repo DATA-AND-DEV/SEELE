@@ -6133,9 +6133,11 @@
      aria-labelledby="compartilhar-titulo" tabindex="-1" hidden>
   <div class="compartilhar-caixa">
     <div class="compartilhar-cabeca">
-      <h2 id="compartilhar-titulo" class="compartilhar-titulo">Compartilhar a tela</h2>
-      <button id="compartilhar-fechar" class="compartilhar-fechar" type="button"><span class="compartilhar-tecla">esc</span> fecha</button>
+      <!-- O título e a frase do protótipo (`Call.tsx`, `Picker`); o ✕ fecha, e o Esc continua fechando. -->
+      <h2 id="compartilhar-titulo" class="compartilhar-titulo">O que você quer mostrar?</h2>
+      <button id="compartilhar-fechar" class="compartilhar-fechar" type="button" aria-label="Fechar" title="Fechar (Esc)"><svg class="icone-ui" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 5 14 14 M19 5 5 19"/></svg></button>
     </div>
+    <p id="compartilhar-sub" class="compartilhar-sub" hidden></p>
 
     <div class="compartilhar-corpo">
       <!--
@@ -6186,7 +6188,6 @@
       </div>
 
       <div class="compartilhar-escolha">
-        <p class="rotulo">O que mostrar</p>
         <p id="compartilhar-sem-fonte" class="compartilhar-vazio" hidden></p>
         <!--
           A lista rola dentro de si mesma: quantas janelas esta máquina tem é
