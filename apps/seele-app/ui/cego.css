@@ -1,0 +1,130 @@
+/* O servidor cego (ADR 0076): o selo, o painel e a mensagem trancada. */
+
+.cego-selo {
+  font: inherit;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border: 1px solid var(--borda, currentColor);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cego-selo[data-chave="nao"] {
+  border-style: dashed;
+  opacity: 0.8;
+}
+
+.cego-selo:focus-visible,
+.cego-botao:focus-visible,
+.cego-campo:focus-visible {
+  outline: 2px solid var(--foco, currentColor);
+  outline-offset: 2px;
+}
+
+.cego-painel {
+  position: fixed;
+  top: 64px;
+  left: 72px;
+  z-index: 60;
+  width: min(420px, calc(100vw - 96px));
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--borda, currentColor);
+  border-radius: 6px;
+  background: var(--fundo, Canvas);
+  color: var(--texto, CanvasText);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
+.cego-painel[hidden],
+.cego-painel [hidden] {
+  display: none;
+}
+
+.cego-titulo {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+}
+
+.cego-subtitulo {
+  margin: 16px 0 8px;
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+}
+
+.cego-convite {
+  margin-top: 8px;
+}
+
+.cego-texto,
+.cego-estado,
+.cego-recusa,
+.cego-convite-situacao {
+  margin: 0 0 8px;
+  line-height: 1.4;
+}
+
+.cego-texto-ve {
+  opacity: 0.85;
+}
+
+.cego-estado[data-chave="nao"] {
+  font-style: italic;
+}
+
+.cego-aviso-ao-dono {
+  margin: 12px 0;
+  padding: 10px;
+  border-left: 3px solid var(--alerta, currentColor);
+}
+
+.cego-aviso-titulo {
+  display: block;
+  margin-bottom: 4px;
+  letter-spacing: 0.04em;
+}
+
+.cego-aviso-texto {
+  margin: 0 0 8px;
+}
+
+.cego-rotulo {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.cego-campo {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 6px;
+  font: inherit;
+}
+
+.cego-link {
+  font-family: var(--mono, monospace);
+  font-size: 0.75rem;
+}
+
+.cego-botao {
+  font: inherit;
+  padding: 6px 10px;
+  margin: 0 8px 8px 0;
+  cursor: pointer;
+}
+
+.cego-fechar {
+  margin-top: 8px;
+}
+
+.cego-trancada {
+  font-style: italic;
+  opacity: 0.75;
+}

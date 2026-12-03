@@ -68,6 +68,7 @@ const PUBLICADOS: &[&str] = &[
     "docs/ponto-de-encontro.md",
     "docs/como-testar.md",
     "docs/alcance-pela-internet.md",
+    "docs/servidor-na-vps.md",
 ];
 
 /// Os binários que o workspace produz, lidos do próprio Cargo.

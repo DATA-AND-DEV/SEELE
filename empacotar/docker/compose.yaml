@@ -1,0 +1,49 @@
+# O servidor SEELE (cego) pelo Docker Compose. Da raiz do repositório:
+#
+#   docker compose -f empacotar/docker/compose.yaml build
+#   docker compose -f empacotar/docker/compose.yaml run --rm seele convite --dono dono
+#   docker compose -f empacotar/docker/compose.yaml up -d
+#
+# **O convite do dono antes do `up`.** Um `seeled` sem senha e sem convite
+# nenhum aceita qualquer um que alcance a porta; criado antes, o servidor já
+# nasce fechado. O passo a passo, em linguagem simples, está em
+# `docs/servidor-na-vps.md`.
+
+name: seele
+
+services:
+  seele:
+    build:
+      context: ../..
+      dockerfile: empacotar/docker/Dockerfile
+      args:
+        SEELE_VERSAO: ${SEELE_VERSAO:-}
+    # Servidor cego (ADR 0076). Para um servidor comum: command: []
+    command: ["--cego"]
+
+    # **A rede da máquina, e não a do Docker.** O SEELE fala WebRTC, e o
+    # servidor anuncia os endereços que ele mesmo enxerga: atrás da rede
+    # interna do Docker ele enxergaria só o 172.x do contêiner, e o convite
+    # sairia com esse endereço, que ninguém alcança de fora. Com a rede da
+    # máquina ele atende direto em 8383/UDP, como pelo install.sh. Por isso não
+    # há `ports:` aqui: a porta a liberar no firewall é a 8383/UDP da VPS.
+    network_mode: host
+
+    volumes:
+      - dados:/var/lib/seele
+    restart: unless-stopped
+    stop_grace_period: 10s
+
+    # O mesmo endurecimento da unidade do systemd, no que o Docker oferece: só
+    # a pasta dos dados é gravável, sem nenhuma capacidade de root e sem ganhar
+    # privilégio depois de começar.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  dados:

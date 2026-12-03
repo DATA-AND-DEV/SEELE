@@ -1531,7 +1531,7 @@ async fn connect<R: tauri::Runtime>(
     // razão: eles pertencem ao servidor daquele link, e quem trocou o endereço no
     // campo está indo a outro lugar — tentar os alternativos do link anterior
     // seria bater à porta de um servidor que ninguém pediu.
-    let (esperada, alternativos, bilhete) = match session.convite.lock() {
+    let (esperada, alternativos, bilhete, segredo_cego) = match session.convite.lock() {
         Ok(mut slot) => {
             if slot.as_ref().is_some_and(|convite| convite.alvo != server) {
                 *slot = None;
@@ -1547,12 +1547,15 @@ async fn connect<R: tauri::Runtime>(
                 // link, e bater no ponto de encontro de outro seria apresentar
                 // esta máquina a um anfitrião que ninguém pediu.
                 slot.as_ref().and_then(|convite| convite.bilhete.clone()),
+                // O `cego=` do link (ADR 0076): vai ao chaveiro depois de
+                // entrar, e nunca ao servidor.
+                slot.as_ref().and_then(|convite| convite.segredo_cego),
             )
         }
         // Sem o cadeado não há convite a ler. Entrar sem a confirmação é o
         // comportamento de quem digitou o endereço à mão, e é o pior que pode
         // acontecer aqui: nunca uma conferência contra um valor duvidoso.
-        Err(_) => (None, Vec::new(), None),
+        Err(_) => (None, Vec::new(), None, None),
     };
 
     // **Sem convite, a escada vem da lista de conhecidos.**
@@ -1828,6 +1831,10 @@ async fn connect<R: tauri::Runtime>(
     }
 
     connection.subscribe(ponte);
+    // O segredo do convite com a chave, se o link trouxe um (ADR 0076).
+    if let Some(segredo) = &segredo_cego {
+        connection.entregar_segredo_cego_do_convite(segredo);
+    }
 
     // **O mudo e o isolamento são da máquina** (E3, ADR 0031): a sessão nova
     // nasce como as outras estão. Sem isto, quem estava mudo num servidor
@@ -13604,6 +13611,49 @@ async fn criar_convite_do_server(
     Ok(server.convite_com_token(&token))
 }
 
+/// **Pede ao servidor cego um convite com a chave** (ADR 0076). O token volta
+/// por evento (`ConviteCegoCriado`, com o segredo), e a janela monta o link
+/// com [`link_do_convite_cego`]. Sem a chave ainda, `AindaSemAChave`.
+#[tauri::command]
+fn criar_convite_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    observacao: String,
+    entra_direto: bool,
+) -> Result<(), ConnectionError> {
+    session
+        .conexao(carimbo)?
+        .criar_convite_cego(observacao, entra_direto)
+}
+
+/// O link de um convite cego: por onde esta sessão entrou, a impressão, o
+/// token e o `cego=`. O segredo só existe neste link.
+#[tauri::command]
+fn link_do_convite_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    token: String,
+    segredo: Option<String>,
+) -> Result<String, ConnectionError> {
+    let connection = session.conexao(carimbo)?;
+    let endereco = session
+        .sessoes
+        .buscar(carimbo.sessao)
+        .map(|sessao| sessao.endereco.clone())
+        .ok_or(ConnectionError::NotConnected)?;
+    Ok(connection.link_do_convite_cego(&endereco, &token, segredo.as_deref()))
+}
+
+/// O dono leu o aviso da primeira época do servidor cego.
+#[tauri::command]
+fn dispensar_aviso_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<(), ConnectionError> {
+    session.conexao(carimbo)?.dispensar_aviso_cego();
+    Ok(())
+}
+
 /// Um convite, como a lista da portaria o desenha (ADR 0071).
 #[derive(Debug, serde::Serialize)]
 struct ConviteNaTela {
@@ -15344,6 +15394,9 @@ fn main() {
             salvar_anexo,
             destino_do_anexo,
             prever_anexo,
+            criar_convite_cego,
+            link_do_convite_cego,
+            dispensar_aviso_cego,
             regras_de_previa,
             pasta_de_downloads,
             estado_da_porta,

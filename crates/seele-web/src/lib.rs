@@ -123,6 +123,11 @@ pub fn link_do_navegador(texto: &str, origem: &str) -> serde_json::Value {
                     "sala": convite.voice_room,
                     "versao": convite.versao,
                     "bilhete": bilhete,
+                    // O segredo do convite com a chave (`cego=`, ADR 0076):
+                    // a página o leva ao chaveiro, e a nenhum outro lugar.
+                    "cego": convite
+                        .segredo_cego
+                        .map(|segredo| seele_proto::cego::segredo_para_o_link(&segredo.0)),
                 }
             })
         }

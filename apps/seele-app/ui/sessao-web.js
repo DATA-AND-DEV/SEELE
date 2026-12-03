@@ -456,12 +456,22 @@ async function abrirASessaoDoNavegador({
     throw motivoDaFalhaDoEnlace(falha);
   }
   const chavePublica = new Uint8Array(await esperarEtapaDaEntrada(() => crypto.subtle.exportKey("raw", alvo.chave.publicKey), preparacao));
+  // **A chave de envelope no `Hello`** (ADR 0076): a pública e a assinatura
+  // da identidade desta entrada; o `.wasm` monta o `material_e2ee` com elas.
+  const envelope = alvo.envelope && typeof envelopeDoPedidoWeb === "function"
+    ? await esperarEtapaDaEntrada(() => envelopeDoPedidoWeb(alvo.envelope, alvo.chave), preparacao).catch((motivo) => {
+      if (motivo === "PreparacaoExpirada") throw motivo;
+      console.warn("sessão: a chave de envelope não foi assinada; a entrada segue sem ela:", motivo);
+      return null;
+    })
+    : null;
   const pedido = {
     apelido,
     chave_publica: hexDe(chavePublica),
     impressao: alvo.impressao,
     impressao_dtls: preparo.impressao,
     aceito,
+    ...(envelope ? { envelope } : {}),
     // Com um código, o `.wasm` segura o `Hello` até a apresentação conferir.
     ...(alvo.codigo ? { codigo: alvo.codigo } : {}),
   };
@@ -725,6 +735,13 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     await escreverOQueEspera();
   }
 
+  /**
+   * As mensagens do servidor cego (ADR 0076) que chegam antes de a ponte pôr
+   * quem as ouve (o aperto): o selo da chave do grupo vem logo depois da
+   * `Session`, e o chaveiro as toma quando nasce (`tomarAsCegasDeAntes`).
+   */
+  const cegasDeAntes = [];
+
   function chegou(mensagem, eventos) {
     // O `Pong` de um `Ping` de rotina (os marcados têm os bits de cima) diz à
     // bateria que o enlace vive.
@@ -744,7 +761,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       emitir(evento);
       if (evento && evento.Ended) acabar(null);
     }
-    sessao.aoDobrar?.(mensagem);
+    if (sessao.aoDobrar) sessao.aoDobrar(mensagem);
+    else if (mensagem && typeof mensagem === "object" && Object.keys(mensagem)[0]?.startsWith("Cego")) cegasDeAntes.push(mensagem);
   }
 
   /** Liga a sessão a um transporte: o fluxo de controle, os fluxos do servidor e a voz. */
@@ -929,10 +947,16 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     const seguir = (passos, pedaco) => {
       for (const passo of passos) {
         if (passo.evento !== undefined) {
+          // Num servidor cego (ADR 0076), a imagem decifrada; a que não abre
+          // não chega ao palco.
+          if (sessao.cego?.ativo()) passo.evento = telaCegaAoLer(sessao.cego, passo.evento);
+          if (passo.evento === null) continue;
           // Só chega à página o que vem da leitura vigente da tela.
           if (leituras.vale(alca, passo.evento)) emitir(passo.evento);
         }
         else if (passo.som) {
+          if (sessao.cego?.ativo()) passo.som.opus = somCegoAoLer(sessao.cego, passo.som.opus);
+          if (passo.som.opus === null) continue;
           if (leituras.valeOSom(alca, passo.som.tela)) sessao.aoSomDaTela?.(passo.som.tela, passo.som.opus);
         }
         else if (passo.anexo_abriu) {
@@ -1063,6 +1087,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     },
     /** Quem a ponte põe para ouvir cada mensagem dobrada (a voz, a tela). */
     aoDobrar: null,
+    /** As mensagens cegas que chegaram antes do `aoDobrar`, uma vez só. */
+    tomarAsCegasDeAntes: () => cegasDeAntes.splice(0),
     /** O que a ponte faz na queda e na volta (a voz). */
     aoCair: null,
     aoVoltar: null,

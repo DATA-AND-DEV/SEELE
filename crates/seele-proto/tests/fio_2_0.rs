@@ -575,7 +575,48 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
         ),
         ("NuvemCaiu", ClientMessage::NuvemCaiu),
         ("NuvemQueroPublicar", ClientMessage::NuvemQueroPublicar),
+        // O 16 (a 2.0): o servidor cego (ADR 0076).
+        (
+            "CegoNovaEpoca",
+            ClientMessage::CegoNovaEpoca {
+                epoca: 2,
+                envelopes: vec![envelope_cego()],
+            },
+        ),
+        (
+            "CegoEntregar",
+            ClientMessage::CegoEntregar {
+                envelopes: vec![envelope_cego()],
+            },
+        ),
+        (
+            "CegoCriarConvite",
+            ClientMessage::CegoCriarConvite {
+                observacao: "Maya".into(),
+                entra_direto: true,
+                envelope: vec![0xC0; 12 + 36 + 16],
+            },
+        ),
+        ("CegoPedirRemetente", ClientMessage::CegoPedirRemetente),
     ]
+}
+
+/// O envelope cego dos exemplares.
+fn envelope_cego() -> seele_proto::cego::EnvelopeDaChave {
+    seele_proto::cego::EnvelopeDaChave {
+        para: PersonId(42),
+        epoca: 2,
+        selado: vec![0xE5; seele_proto::cego::BYTES_DO_SELADO],
+    }
+}
+
+/// O membro cego dos exemplares.
+fn membro_cego() -> seele_proto::cego::ChaveDeMembro {
+    seele_proto::cego::ChaveDeMembro {
+        pessoa: PersonId(42),
+        identidade: vec![0x1D; 32],
+        material: vec![0x3A; seele_proto::cego::BYTES_DO_MATERIAL],
+    }
 }
 
 /// O perfil dos exemplares: com foto e sem capa.
@@ -1342,6 +1383,64 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
             },
         ),
         ("NuvemSuaVez", ServerMessage::NuvemSuaVez),
+        // O 16 (a 2.0): o servidor cego (ADR 0076).
+        (
+            "CegoEstado",
+            ServerMessage::CegoEstado {
+                grupo: seele_proto::cego::Grupo([0x6B; 16]),
+                epoca: 2,
+            },
+        ),
+        (
+            "CegoChaves",
+            ServerMessage::CegoChaves {
+                envelopes: vec![envelope_cego()],
+            },
+        ),
+        (
+            "CegoGire",
+            ServerMessage::CegoGire {
+                epoca: 3,
+                membros: vec![membro_cego()],
+            },
+        ),
+        (
+            "CegoFaltaChave",
+            ServerMessage::CegoFaltaChave {
+                membro: membro_cego(),
+                epocas: vec![1, 2],
+            },
+        ),
+        (
+            "CegoEnvelopeDoConvite",
+            ServerMessage::CegoEnvelopeDoConvite {
+                envelope: vec![0xC0; 12 + 36 + 16],
+            },
+        ),
+        (
+            "CegoConviteCriado",
+            ServerMessage::CegoConviteCriado {
+                token: "ABCD2345".into(),
+            },
+        ),
+        (
+            "CegoRemetente",
+            ServerMessage::CegoRemetente { remetente: 77 },
+        ),
+        (
+            "CegoRecusado",
+            ServerMessage::CegoRecusado {
+                motivo: seele_proto::cego::RecusaCega::EpocaFora,
+            },
+        ),
+        (
+            "MessageRejected.ServidorCego",
+            ServerMessage::MessageRejected {
+                channel: ChannelId(1),
+                client_message_id: ClientMessageId(4),
+                reason: MessageRefusal::ServidorCego,
+            },
+        ),
     ]
 }
 
@@ -1739,7 +1838,7 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
         &'static [&'static str],
     );
 
-    let casos: [Caso; 27] = [
+    let casos: [Caso; 28] = [
         // O 15 (a voz e a tela pela nuvem): os dois nasceram com ele.
         (
             "TipoDeFaixa",
@@ -1822,6 +1921,7 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
                 "TooLong",
                 "StorageFailed",
                 "Apagada",
+                "ServidorCego",
             ],
         ),
         (
@@ -1993,6 +2093,17 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
             "TipoDeCanalDeTunel",
             variantes::<TipoDeCanalDeTunel>(),
             &["Tcp", "Udp", "Controle"],
+        ),
+        (
+            "RecusaCega",
+            variantes::<seele_proto::cego::RecusaCega>(),
+            &[
+                "EpocaFora",
+                "SemPermissao",
+                "EnvelopeInvalido",
+                "FalhaDoServidor",
+                "NaoECego",
+            ],
         ),
     ];
     let mut errados = Vec::new();

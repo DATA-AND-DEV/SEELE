@@ -187,6 +187,17 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         | ServerMessage::NuvemLigada
         | ServerMessage::NuvemDesligada { .. }
         | ServerMessage::NuvemSuaVez => 15,
+        // O servidor cego (ADR 0076): o 16, a 2.0. Um par 15 não entra num
+        // servidor cego (`Incompatible`), e num servidor em claro nada disto
+        // sai.
+        ServerMessage::CegoEstado { .. }
+        | ServerMessage::CegoChaves { .. }
+        | ServerMessage::CegoGire { .. }
+        | ServerMessage::CegoFaltaChave { .. }
+        | ServerMessage::CegoEnvelopeDoConvite { .. }
+        | ServerMessage::CegoConviteCriado { .. }
+        | ServerMessage::CegoRemetente { .. }
+        | ServerMessage::CegoRecusado { .. } => 16,
     }
 }
 
@@ -305,6 +316,11 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::NuvemRecebido { .. }
         | ClientMessage::NuvemCaiu
         | ClientMessage::NuvemQueroPublicar => 15,
+        // O servidor cego (ADR 0076): o 16.
+        ClientMessage::CegoNovaEpoca { .. }
+        | ClientMessage::CegoEntregar { .. }
+        | ClientMessage::CegoCriarConvite { .. }
+        | ClientMessage::CegoPedirRemetente => 16,
     }
 }
 
@@ -394,6 +410,8 @@ pub const fn desde_a_recusa(recusa: &MessageRefusal) -> u8 {
         // No rascunho da linha 1, que nenhuma build publicada fala: o 9 ainda
         // aceita variante nova no fim.
         MessageRefusal::Apagada => PRIMEIRO_DA_LINHA_UM,
+        // O servidor cego (ADR 0076): só um par 16 entra num servidor cego.
+        MessageRefusal::ServidorCego => 16,
     }
 }
 

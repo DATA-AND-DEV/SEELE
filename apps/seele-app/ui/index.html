@@ -61,6 +61,7 @@
 <link rel="stylesheet" href="tela-boot.css">
 <link rel="stylesheet" href="tela-antes-de-hospedar.css">
 <link rel="stylesheet" href="tela-sessao.css">
+<link rel="stylesheet" href="cego.css">
 <link rel="stylesheet" href="camada-alerta.css">
 <link rel="stylesheet" href="camada-bateria.css">
 <link rel="stylesheet" href="camada-tuneis.css">
@@ -6672,6 +6673,12 @@
 -->
 <script src="sessao-web.js"></script>
 <!--
+  A página num servidor cego (ADR 0076): o chaveiro no `seele_web_cego.wasm`,
+  que só é baixado na primeira entrada num servidor (a chave de envelope) e
+  numa sessão cega. Na carga só declara.
+-->
+<script src="cego-web.js"></script>
+<!--
   Compartilhar a tela pelo PC (Tarefa 3.10 da F4): o `getDisplayMedia` e o
   `VideoEncoder` em volta do que o `.wasm` escreve no fluxo. Na carga só
   declara; quem o usa é a sessão da ponte, na casca larga.
@@ -6700,6 +6707,7 @@
 <script src="camada-recorte.js"></script>
 <script src="tela-boot.js"></script>
 <script src="tela-sessao.js"></script>
+<script src="cego.js"></script>
 <script src="perfis.js"></script>
 <script src="perfil-padrao.js"></script>
 <!--

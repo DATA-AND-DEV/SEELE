@@ -957,6 +957,8 @@ pub struct FotoDaSala {
     pub perfis_revision: u64,
     /// As imagens do próprio perfil que a migração deixou para trás.
     pub pendencia_do_perfil: Vec<seele_proto::perfil::LadoDoPerfil>,
+    /// O servidor cego (ADR 0076), `None` num servidor comum.
+    pub cego: Option<crate::sala_cega::RetratoCego>,
 }
 
 /// A parte do `Snapshot` que sai do `Room`, **com os nomes de campo dele**.
@@ -1028,6 +1030,11 @@ pub struct RetratoDaSala {
     /// PERFIS não pôde ser trazida. Escolha de novo.» e a pendência sai quando
     /// o servidor confirma a imagem nova.
     pub pendencia_do_perfil: Vec<seele_proto::perfil::LadoDoPerfil>,
+    /// **O servidor cego** (ADR 0076): se este app tem a chave, as épocas, o
+    /// aviso ao dono e a última recusa. Fora do JSON num servidor comum, para
+    /// o retrato de sempre continuar byte a byte o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<crate::sala_cega::RetratoCego>,
 }
 
 impl FotoDaSala {
@@ -1070,6 +1077,7 @@ impl FotoDaSala {
             cargos_revision: self.cargos_revision,
             perfis_revision: self.perfis_revision,
             pendencia_do_perfil: self.pendencia_do_perfil,
+            cego: self.cego,
         }
     }
 }
@@ -1126,6 +1134,7 @@ pub fn foto_da_sala(
         cargos_revision: room.cargos.marca(),
         perfis_revision: room.perfis_marca,
         pendencia_do_perfil: room.pendencia_do_perfil.clone(),
+        cego: crate::sala_cega::retrato_cego(room),
     }
 }
 

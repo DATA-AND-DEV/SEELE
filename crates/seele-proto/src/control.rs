@@ -274,6 +274,9 @@ pub enum MessageRefusal {
     /// Nasceu no rascunho da linha 1: um servidor só a escreve para quem a
     /// conhece ([`crate::vocabulario::desde_a_recusa`]).
     Apagada,
+    /// **O servidor é cego** (protocolo 16, ADR 0076) e o corpo não é um
+    /// envelope cego: nada foi guardado. Só a quem negociou o 16.
+    ServidorCego,
 }
 
 /// Length of an Ed25519 public key, in bytes. ADR 0004.
@@ -2288,6 +2291,44 @@ pub enum ClientMessage {
     /// a sua (a Cloudflare reusa o `mid` desfeito com outro mapa de
     /// extensões, e o navegador recusa).
     NuvemQueroPublicar,
+
+    // ---- o servidor cego (protocolo 16, ADR 0076) ----
+    //
+    // As variantes do servidor cego vêm primeiro no fim das listas do 16; as
+    // do importador vêm depois delas (decisão do coordenador, 03/12/2026).
+    /// **Crie esta época** (a resposta a [`ServerMessage::CegoGire`]): a chave
+    /// nova, sorteada neste app, selada para cada membro que o servidor
+    /// listou. Vale a primeira que chegar com a época seguinte à atual.
+    CegoNovaEpoca {
+        /// A época nova (a atual + 1).
+        epoca: u32,
+        /// Um envelope por membro, até
+        /// [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Entregue estas chaves** a quem não as tem (a resposta a
+    /// [`ServerMessage::CegoFaltaChave`], ou as próprias, depois de abrir o
+    /// convite). Só de épocas que quem entrega tem.
+    CegoEntregar {
+        /// Os envelopes, até [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Crie um convite com a chave** (exige
+    /// [`Permission::AdministerServer`]): o servidor guarda o envelope junto
+    /// ao token e responde [`ServerMessage::CegoConviteCriado`]. O segredo que
+    /// abre o envelope fica só no link.
+    CegoCriarConvite {
+        /// Para quem, como no `seeled convite` (até [`MAX_CLIENT_NAME_LEN`]).
+        observacao: String,
+        /// Entra direto, sem passar pelo porteiro (ADR 0071).
+        entra_direto: bool,
+        /// O envelope do convite (`cego::selar_convite`), até
+        /// [`crate::cego::MAX_ENVELOPE_DO_CONVITE`] bytes.
+        envelope: Vec<u8>,
+    },
+    /// **Quero um remetente de mídia** para um cifrador novo (a voz, a tela,
+    /// a câmera): o servidor responde [`ServerMessage::CegoRemetente`].
+    CegoPedirRemetente,
 }
 
 /// Server to client.
@@ -3384,6 +3425,60 @@ pub enum ServerMessage {
     /// lhe manda [`Self::NuvemAssinar`]. Um `NuvemPublicar` sem vez é
     /// recusado.
     NuvemSuaVez,
+
+    // ---- o servidor cego (protocolo 16, ADR 0076) ----
+    /// **Este servidor é cego**: logo depois da `Session`, só num servidor
+    /// cego. O app não manda texto nem anexo em claro a ele.
+    CegoEstado {
+        /// O id do grupo, preso a todo envelope e a toda mensagem.
+        grupo: crate::cego::Grupo,
+        /// A época atual; 0 enquanto o dono não criou a primeira.
+        epoca: u32,
+    },
+    /// **As suas chaves**, seladas para você: na entrada (em partes, se
+    /// forem muitas) e quando chegam novas.
+    CegoChaves {
+        /// Até [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Crie a época `epoca`** para estes membros
+    /// ([`ClientMessage::CegoNovaEpoca`]): a primeira, ao dono, ou um giro
+    /// (alguém saiu), a todo membro conectado com a época atual.
+    CegoGire {
+        /// A época a criar.
+        epoca: u32,
+        /// Para quem selar, até [`crate::cego::MAX_MEMBROS_POR_MENSAGEM`]; os
+        /// que não couberem chegam depois em [`Self::CegoFaltaChave`].
+        membros: Vec<crate::cego::ChaveDeMembro>,
+    },
+    /// **Este membro não tem estas épocas**: entregue as que você tiver
+    /// ([`ClientMessage::CegoEntregar`]).
+    CegoFaltaChave {
+        /// Quem.
+        membro: crate::cego::ChaveDeMembro,
+        /// Que épocas, até [`crate::cego::MAX_EPOCAS_POR_PEDIDO`].
+        epocas: Vec<u32>,
+    },
+    /// **A chave que veio no seu convite**: abra com o segredo do link.
+    CegoEnvelopeDoConvite {
+        /// O envelope (`cego::abrir_convite`).
+        envelope: Vec<u8>,
+    },
+    /// O convite com a chave foi criado: este é o token (o `convite=`).
+    CegoConviteCriado {
+        /// O token de uso único.
+        token: String,
+    },
+    /// Um remetente de mídia, que nunca se repete neste servidor.
+    CegoRemetente {
+        /// O remetente.
+        remetente: u32,
+    },
+    /// Um pedido cego recusado.
+    CegoRecusado {
+        /// Por quê.
+        motivo: crate::cego::RecusaCega,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3514,11 +3609,11 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 70;
+    const CONHECIDAS: u32 = 74;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 78;
+    const CONHECIDAS: u32 = 86;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -4148,6 +4243,22 @@ impl Validate for ClientMessage {
             | Self::NuvemQueroPublicar => Ok(()),
             Self::NuvemAbrir { oferta } => crate::nuvem::check_sdp(oferta),
             Self::NuvemResposta { resposta } => crate::nuvem::check_sdp(resposta),
+            Self::CegoNovaEpoca { envelopes, .. } | Self::CegoEntregar { envelopes } => {
+                crate::cego::conferir_envelopes(envelopes)
+            }
+            Self::CegoCriarConvite {
+                observacao,
+                envelope,
+                ..
+            } => {
+                check("observacao", observacao.len(), MAX_CLIENT_NAME_LEN)?;
+                if crate::cego::e_envelope_de_convite(envelope) {
+                    Ok(())
+                } else {
+                    Err(ControlError::FieldOutOfRange { field: "envelope" })
+                }
+            }
+            Self::CegoPedirRemetente => Ok(()),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4517,6 +4628,23 @@ impl Validate for ServerMessage {
             | Self::NuvemLigada
             | Self::NuvemDesligada { .. }
             | Self::NuvemSuaVez => Ok(()),
+            Self::CegoChaves { envelopes } => crate::cego::conferir_envelopes(envelopes),
+            Self::CegoGire { membros, .. } => crate::cego::conferir_membros(membros),
+            Self::CegoFaltaChave { membro, epocas } => {
+                crate::cego::conferir_membro(membro)?;
+                check("epocas", epocas.len(), crate::cego::MAX_EPOCAS_POR_PEDIDO)
+            }
+            Self::CegoEnvelopeDoConvite { envelope } => {
+                if crate::cego::e_envelope_de_convite(envelope) {
+                    Ok(())
+                } else {
+                    Err(ControlError::FieldOutOfRange { field: "envelope" })
+                }
+            }
+            Self::CegoConviteCriado { token } => check("token", token.len(), MAX_CLIENT_NAME_LEN),
+            Self::CegoEstado { .. } | Self::CegoRemetente { .. } | Self::CegoRecusado { .. } => {
+                Ok(())
+            }
         }
     }
 }
@@ -6242,17 +6370,19 @@ mod o_vocabulario_e_a_versao {
         assert_eq!(
             // 68: o `NuvemCaiu`, no fim do 15 ainda não publicado (decisão do
             // coordenador de 02/12/2026; ADR 0075). 69: o `NuvemQueroPublicar`
-            // (N11, a vez de oferecer), no mesmo 15.
+            // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
+            // no 16 (a 2.0, ADR 0076).
             ultima_variante::<ClientMessage>(),
-            69,
+            73,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
             // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
+            // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076).
             ultima_variante::<ServerMessage>(),
-            77,
+            85,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6399,9 +6529,13 @@ mod o_vocabulario_e_a_versao {
         // foi de 70 para 77. Nenhuma sai para um par 14 (`vocabulario::desde`),
         // e um cliente 15 não manda nenhuma a um servidor 14
         // (`desde_do_cliente`).
+        //
+        // **16 em 03/12/2026: a 2.0** (o 15 nunca saiu). Primeiro o servidor
+        // cego (ADR 0076): quatro no fim do cliente (70 a 73) e oito no fim
+        // do servidor (78 a 85); o importador vem depois deles.
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            15,
+            16,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -7045,7 +7179,12 @@ mod mesa_de_texto {
                     "NuvemResposta",
                     "NuvemRecebido",
                     "NuvemCaiu",
-                    "NuvemQueroPublicar"
+                    "NuvemQueroPublicar",
+                    // O 16 (a 2.0): primeiro o servidor cego (ADR 0076).
+                    "CegoNovaEpoca",
+                    "CegoEntregar",
+                    "CegoCriarConvite",
+                    "CegoPedirRemetente"
                 ][..]
             )
         );
@@ -7065,7 +7204,16 @@ mod mesa_de_texto {
                     "ChaveDoGrupo",
                     "NuvemLigada",
                     "NuvemDesligada",
-                    "NuvemSuaVez"
+                    "NuvemSuaVez",
+                    // O 16 (a 2.0): primeiro o servidor cego (ADR 0076).
+                    "CegoEstado",
+                    "CegoChaves",
+                    "CegoGire",
+                    "CegoFaltaChave",
+                    "CegoEnvelopeDoConvite",
+                    "CegoConviteCriado",
+                    "CegoRemetente",
+                    "CegoRecusado"
                 ][..]
             )
         );
@@ -8164,7 +8312,8 @@ mod a_nuvem {
 
     #[test]
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
-        assert_eq!(PROTOCOL_VERSION, 15);
+        // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076).
+        assert_eq!(PROTOCOL_VERSION, 16);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

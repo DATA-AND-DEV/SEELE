@@ -66,6 +66,12 @@ pub const BYTES_DA_ETIQUETA: usize = 16;
 /// O tamanho do rodapé: o byte baixo da época e o contador (u64 BE).
 pub const BYTES_DO_RODAPE: usize = 9;
 
+/// O tamanho do **rodapé cego** (ADR 0076): o remetente (u32 BE) antes do
+/// rodapé de sempre. Quem recebe pelo servidor cego não tem o `FaixaAssinada`
+/// da nuvem, então o remetente viaja no quadro, conferido nos dados
+/// associados.
+pub const BYTES_DO_RODAPE_CEGO: usize = 4 + BYTES_DO_RODAPE;
+
 /// Quantos contadores para trás de cada remetente ainda são aceitos, uma vez
 /// cada: o que chega fora de ordem pela rede, sem abrir a porta à repetição.
 pub const JANELA_CONTRA_REPETICAO: u64 = 128;
@@ -439,6 +445,8 @@ pub struct Cifrador {
     epoca: u32,
     remetente: u32,
     contador: u64,
+    /// Com o rodapé cego ([`BYTES_DO_RODAPE_CEGO`]): o remetente no quadro.
+    cego: bool,
 }
 
 impl core::fmt::Debug for Cifrador {
@@ -460,7 +468,26 @@ impl Cifrador {
             epoca: chave.epoca,
             remetente,
             contador: 0,
+            cego: false,
         }
+    }
+
+    /// Um cifrador com o **rodapé cego** (ADR 0076): o mesmo quadro, com o
+    /// remetente escrito no rodapé, para quem recebe pelo servidor cego
+    /// ([`Decifrador::decifrar_cego`]). O contrato do remetente é o mesmo:
+    /// quem o dá é o servidor, de um contador gravado no banco.
+    #[must_use]
+    pub fn novo_cego(chave: &ChaveDaEpoca, remetente: u32) -> Self {
+        Self {
+            cego: true,
+            ..Self::novo(chave, remetente)
+        }
+    }
+
+    /// O remetente deste cifrador.
+    #[must_use]
+    pub const fn remetente(&self) -> u32 {
+        self.remetente
     }
 
     /// A época da chave deste cifrador.
@@ -481,11 +508,15 @@ impl Cifrador {
 
         let claro_len = bytes_em_claro(carga, quadro);
         let (claro, resto) = quadro.split_at(claro_len.min(quadro.len()));
-        let mut rodape = [0_u8; BYTES_DO_RODAPE];
-        rodape[0] = self.epoca.to_be_bytes()[3];
-        rodape[1..].copy_from_slice(&contador.to_be_bytes());
+        let mut rodape = Vec::with_capacity(BYTES_DO_RODAPE_CEGO);
+        if self.cego {
+            rodape.extend_from_slice(&self.remetente.to_be_bytes());
+        }
+        rodape.push(self.epoca.to_be_bytes()[3]);
+        rodape.extend_from_slice(&contador.to_be_bytes());
 
-        let mut corpo = Vec::with_capacity(resto.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE + 1);
+        let mut corpo =
+            Vec::with_capacity(resto.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE_CEGO + 1);
         corpo.extend_from_slice(resto);
         let etiqueta = self
             .cifra
@@ -498,7 +529,8 @@ impl Cifrador {
         corpo.extend_from_slice(&etiqueta);
         corpo.extend_from_slice(&rodape);
 
-        let mut saida = Vec::with_capacity(quadro.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE + 8);
+        let mut saida =
+            Vec::with_capacity(quadro.len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE_CEGO + 8);
         saida.extend_from_slice(claro);
         match carga {
             Carga::Voz => saida.extend_from_slice(&corpo),
@@ -669,6 +701,31 @@ impl Decifrador {
         remetente: u32,
         quadro: &[u8],
     ) -> Result<Vec<u8>, ErroDeCifra> {
+        self.decifrar_com(carga, Some(remetente), quadro)
+            .map(|(_, saida)| saida)
+    }
+
+    /// Decifra um quadro com o **rodapé cego** ([`Cifrador::novo_cego`]): o
+    /// remetente vem do próprio quadro, conferido pela etiqueta. Devolve o
+    /// remetente e o quadro.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Decifrador::decifrar`].
+    pub fn decifrar_cego(
+        &mut self,
+        carga: Carga,
+        quadro: &[u8],
+    ) -> Result<(u32, Vec<u8>), ErroDeCifra> {
+        self.decifrar_com(carga, None, quadro)
+    }
+
+    fn decifrar_com(
+        &mut self,
+        carga: Carga,
+        remetente_de_fora: Option<u32>,
+        quadro: &[u8],
+    ) -> Result<(u32, Vec<u8>), ErroDeCifra> {
         let claro_len = bytes_em_claro(carga, quadro).min(quadro.len());
         let (claro, resto) = quadro.split_at(claro_len);
         let mut corpo = match carga {
@@ -681,15 +738,29 @@ impl Decifrador {
                 corpo
             }
         };
+        let tamanho_do_rodape = if remetente_de_fora.is_some() {
+            BYTES_DO_RODAPE
+        } else {
+            BYTES_DO_RODAPE_CEGO
+        };
         let cifrado_len = corpo
             .len()
-            .checked_sub(BYTES_DA_ETIQUETA + BYTES_DO_RODAPE)
+            .checked_sub(BYTES_DA_ETIQUETA + tamanho_do_rodape)
             .ok_or(ErroDeCifra::Curto)?;
         let cauda = corpo.split_off(cifrado_len);
         let (etiqueta, rodape) = cauda.split_at(BYTES_DA_ETIQUETA);
-        let byte_da_epoca = *rodape.first().ok_or(ErroDeCifra::Curto)?;
+        let (remetente, rodape_comum) = match remetente_de_fora {
+            Some(remetente) => (remetente, rodape),
+            None => {
+                let (cabeca, resto) = rodape.split_at(4);
+                let remetente =
+                    u32::from_be_bytes(cabeca.try_into().map_err(|_| ErroDeCifra::Curto)?);
+                (remetente, resto)
+            }
+        };
+        let byte_da_epoca = *rodape_comum.first().ok_or(ErroDeCifra::Curto)?;
         let contador = u64::from_be_bytes(
-            rodape
+            rodape_comum
                 .get(1..)
                 .and_then(|c| c.try_into().ok())
                 .ok_or(ErroDeCifra::Curto)?,
@@ -719,7 +790,7 @@ impl Decifrador {
         let mut saida = Vec::with_capacity(claro.len() + corpo.len());
         saida.extend_from_slice(claro);
         saida.extend_from_slice(&corpo);
-        Ok(saida)
+        Ok((remetente, saida))
     }
 }
 
@@ -750,6 +821,43 @@ mod testes {
 
     fn opus() -> Vec<u8> {
         (0..80_u8).collect()
+    }
+
+    /// **O rodapé cego** (ADR 0076): o remetente viaja no quadro, conferido
+    /// pela etiqueta; trocá-lo recusa o quadro, e o rodapé comum não abre
+    /// como cego.
+    #[test]
+    fn o_rodape_cego_leva_o_remetente_conferido() {
+        let k = chave(4, 3);
+        let mut cifrador = Cifrador::novo_cego(&k, 0x0102_0304);
+        let mut decifrador = Decifrador::com_chaves(std::slice::from_ref(&k));
+        for (carga, quadro) in [
+            (Carga::Voz, opus()),
+            (Carga::Video, quadro_chave()),
+            (Carga::Video, quadro_comum()),
+        ] {
+            let cifrado = cifrador.cifrar(carga, &quadro).unwrap();
+            assert_eq!(
+                decifrador.decifrar_cego(carga, &cifrado).unwrap(),
+                (0x0102_0304, quadro.clone()),
+                "{carga:?}"
+            );
+        }
+        let voz = cifrador.cifrar(Carga::Voz, &opus()).unwrap();
+        assert_eq!(
+            voz.len(),
+            opus().len() + BYTES_DA_ETIQUETA + BYTES_DO_RODAPE_CEGO
+        );
+        let mut outro = voz.clone();
+        let inicio = outro.len() - BYTES_DO_RODAPE_CEGO;
+        outro[inicio + 3] ^= 1;
+        assert_eq!(
+            decifrador.decifrar_cego(Carga::Voz, &outro),
+            Err(ErroDeCifra::Adulterado),
+            "o remetente trocado passou"
+        );
+        let comum = Cifrador::novo(&k, 9).cifrar(Carga::Voz, &opus()).unwrap();
+        assert!(decifrador.decifrar_cego(Carga::Voz, &comum).is_err());
     }
 
     #[test]

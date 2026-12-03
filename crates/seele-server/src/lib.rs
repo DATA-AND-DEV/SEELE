@@ -35,6 +35,7 @@ pub mod alcance;
 pub mod autorizacao;
 pub mod campainha;
 pub mod cargos;
+pub mod cego;
 pub mod copia;
 pub mod entradas_pela_ponte;
 pub mod frame;
@@ -338,6 +339,11 @@ pub struct ServerConfig {
     /// 60 s**, o prazo curto da spec. O servidor não passa a posse sozinho:
     /// ele só acorda a metade de servidor, que decide.
     pub prazo_da_maquina_sumida: std::time::Duration,
+    /// **Nasce cego** (ADR 0076; no `seeled`, `--cego`): o texto, os anexos,
+    /// a voz e a tela chegam cifrados com a chave do grupo, que este servidor
+    /// não tem. Gravado no banco: um banco cego sobe cego mesmo com `false`, e
+    /// um banco com mensagens em claro não nasce cego (não há conversão).
+    pub cego: bool,
 }
 
 /// O padrão de [`ServerConfig::prazo_da_maquina_sumida`].
@@ -387,6 +393,8 @@ impl Default for ServerConfig {
             prazo_da_maquina_sumida: PRAZO_DA_MAQUINA_SUMIDA,
             // Sem nuvem: só quem hospeda a configura.
             nuvem: None,
+            // Em claro, como sempre: cego só quem nasce cego.
+            cego: false,
         }
     }
 }
@@ -646,6 +654,12 @@ impl Daemon {
             tracing::warn!("{aviso}");
         }
 
+        // **O servidor cego** (ADR 0076): nasce com `--cego`, ou sobe cego
+        // porque o banco é cego. Antes de qualquer conexão, e antes da nuvem:
+        // as duas juntas não sobem.
+        let cego =
+            cego::Cego::subir(&mut persistence, config.cego, config.nuvem.is_some())?.map(Arc::new);
+
         // Lida do banco, não gerada a cada vez. Sem isto, reiniciar o servidor
         // trocava a chave e todo cliente já conectado via `A CHAVE DO SERVIDOR
         // MUDOU` — o alerta bloqueante do ADR 0003 — e era recusado. O aviso
@@ -880,6 +894,7 @@ impl Daemon {
             impressao,
             recepcao,
             nuvem,
+            cego,
         });
 
         // Os MODs deste servidor, se houver pasta. ADR 0045.
@@ -940,6 +955,7 @@ impl Daemon {
             // eram gravadas — o CRIAR do Multiplayer desligado para a própria
             // anfitriã (e2e da API 8, 31/10; `tests/mod_ligado_com_o_servidor_de_pe.rs`).
             let (fontes, queixas) = crate::mods::carregar_do_disco(&pasta_dos_mods, &exigidos);
+            let fontes = crate::mods::os_que_rodam_aqui(fontes, server.cego.is_some());
             for queixa in queixas {
                 // Um MOD habilitado que não abre é dito em voz alta. O
                 // silêncio aqui seria quem hospeda perguntando dias depois
@@ -1014,6 +1030,12 @@ impl Daemon {
     /// callers.
     pub fn local_addr(&self) -> Result<SocketAddr> {
         Ok(self.ponta.local_addr())
+    }
+
+    /// Se este servidor é cego (ADR 0076).
+    #[must_use]
+    pub fn e_cego(&self) -> bool {
+        self.server.cego.is_some()
     }
 
     /// The certificate fingerprint a client pins. ADR 0003.
