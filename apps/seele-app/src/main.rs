@@ -52,6 +52,7 @@ mod firewall;
 // redefinição da permissão deste app (o laço relatado na 1.0.0).
 mod gravacao_de_tela;
 mod icone;
+mod importar;
 mod ligar;
 mod maquina;
 mod mods;
@@ -684,6 +685,9 @@ struct InstanciaNativa {
     /// prelúdio monta `SeeleUI`, e que `tunel_entrar` confere o poder antes de
     /// falar com o servidor.
     capacidades: Vec<&'static str>,
+    /// **As origens do manifesto** (API 9, poder `importar`): os hosts de onde
+    /// o importador busca, lidos com o hash, pela razão das `capacidades`.
+    origens: Vec<String>,
     /// Em que ponto do ciclo ela está.
     estado: EstadoNativo,
     /// O executor.
@@ -876,6 +880,19 @@ impl ModsNativos {
     /// `podePedir`, na janela): um comando que abre algo na máquina de quem usa
     /// confere o poder aqui, com o que o Rust leu do pacote, e não com o que a
     /// janela diz.
+    /// **O que o importador deste MOD pode usar**: o hash que subiu e as
+    /// origens do manifesto, se ele está de pé nesta geração com o poder
+    /// `importar`. `None` é `mod-sem-importar`.
+    fn do_importador(&self, geracao: u64, id: &str) -> Option<(String, Vec<String>)> {
+        self.vivos.values().find_map(|instancia| {
+            (instancia.geracao == geracao
+                && instancia.id == id
+                && instancia.estado == EstadoNativo::Ativa
+                && instancia.capacidades.contains(&"importar"))
+            .then(|| (instancia.hash.clone(), instancia.origens.clone()))
+        })
+    }
+
     fn pode(&self, geracao: u64, id: &str, capacidade: &str) -> bool {
         self.vivos.values().any(|instancia| {
             instancia.geracao == geracao
@@ -5688,6 +5705,698 @@ async fn salvar_do_mod(
     Ok(Some(SalvoParaOMod { bytes: quantos }))
 }
 
+// ---- o importador (API 9, ADR 0077; os corpos estão em `importar.rs`) ----
+//
+// Todos recebem `geracao` e `id`, como os comandos de MOD, e o `carimbo` da
+// sessão quando a janela o tem (sem ele, a sessão da vista). O Rust confere,
+// com o que ele leu do pacote: o MOD está de pé com o poder `importar`
+// (`mod-sem-importar`); fora `importar_dono` e `importar_aceite`, o aceite deste
+// pacote neste servidor está guardado (`sem-aceite`) e quem roda é o
+// proprietário declarado (`so-o-dono`). A recusa é sempre
+// `FalhaNoMod::Recusado { motivo }`, com o nome de lista fechada
+// (`recusas.importar` da `api/v9.json`).
+
+/// O que a porta do importador conferiu, para o comando usar.
+struct PortaDoImportador {
+    conexao: Arc<Connection>,
+    /// `<config>/importar/<mod>`.
+    pasta: std::path::PathBuf,
+    /// O nome do servidor no disco (`importar::nome_do_servidor`).
+    servidor: String,
+    /// O hash do pacote que subiu.
+    hash: String,
+    /// As origens do manifesto.
+    origens: Vec<String>,
+}
+
+/// O que cada comando exige além do poder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExigeDoImportador {
+    /// Só o poder (o `dono` e o `aceite`).
+    SoOPoder,
+    /// O aceite guardado e o proprietário.
+    AceiteEDono,
+}
+
+fn recusa_do_importador(motivo: &str) -> FalhaNoMod {
+    FalhaNoMod::Recusado {
+        motivo: motivo.to_owned(),
+    }
+}
+
+/// Se quem usa a conexão é o proprietário: pelo quadro de cargos, pedido ao
+/// servidor se ainda não chegou, e esperado até 3 s.
+async fn sou_o_dono_do_servidor(conexao: &Connection) -> bool {
+    for volta in 0..30 {
+        if let Some(dono) = conexao.sou_o_proprietario() {
+            return dono;
+        }
+        if volta == 0 {
+            let _ = conexao.pedir_cargos();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    false
+}
+
+/// **A porta de todo comando do importador.**
+async fn porta_do_importador(
+    app: &AppHandle,
+    session: &Session,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: &str,
+    exige: ExigeDoImportador,
+) -> Result<PortaDoImportador, FalhaNoMod> {
+    session.recusar_se_morta(geracao)?;
+    let Some((hash, origens)) = session
+        .mods_nativos
+        .lock()
+        .map_err(|_| FalhaNoMod::BancoNaoRespondeu)?
+        .do_importador(geracao, id)
+    else {
+        tracing::warn!(mod_id = %id_no_registro(id), geracao, "o MOD pediu o importador e não está de pé com o poder importar");
+        return Err(recusa_do_importador("mod-sem-importar"));
+    };
+    let conexao = match carimbo {
+        Some(carimbo) => session.conexao(carimbo),
+        None => session.connection(),
+    }
+    .map_err(|_| recusa_do_importador("sessao-encerrada"))?;
+    let impressao = conexao
+        .impressao_do_servidor()
+        .ok_or_else(|| recusa_do_importador("falhou"))?;
+    let servidor = importar::nome_do_servidor(&impressao);
+    let pasta = importar::pasta_do_mod(std::path::Path::new(&config_dir(app)), id)
+        .map_err(recusa_do_importador)?;
+    if exige == ExigeDoImportador::AceiteEDono {
+        if !importar::aceito(&pasta, &servidor, &hash) {
+            return Err(recusa_do_importador("sem-aceite"));
+        }
+        if !sou_o_dono_do_servidor(&conexao).await {
+            return Err(recusa_do_importador("so-o-dono"));
+        }
+    }
+    Ok(PortaDoImportador {
+        conexao,
+        pasta,
+        servidor,
+        hash,
+        origens,
+    })
+}
+
+/// O que `importar_dono` devolve.
+#[derive(serde::Serialize)]
+struct DonoDoImportador {
+    /// Quem roda é o proprietário declarado.
+    dono: bool,
+    /// O servidor é cego.
+    cego: bool,
+}
+
+/// **`SeeleUI.importar.dono()`**: se quem roda é o proprietário, e se o
+/// servidor é cego.
+///
+/// # Errors
+///
+/// `mod-sem-importar`, `sessao-encerrada`, `falhou`.
+#[tauri::command]
+async fn importar_dono(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+) -> Result<DonoDoImportador, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::SoOPoder,
+    )
+    .await?;
+    Ok(DonoDoImportador {
+        dono: sou_o_dono_do_servidor(&porta.conexao).await,
+        cego: porta.conexao.servidor_cego(),
+    })
+}
+
+/// O que `importar_aceite` devolve.
+#[derive(serde::Serialize)]
+struct AceiteDoImportador {
+    /// O aceite deste pacote neste servidor está guardado.
+    aceito: bool,
+}
+
+/// **O aceite do importador**: sem `decisao`, consulta; com `aceito` ou
+/// `recusado`, grava ou apaga. A tela é da janela (a do produto, e não a do
+/// MOD), e só ela manda a decisão.
+///
+/// # Errors
+///
+/// `mod-sem-importar`, `valor-invalido`, `sessao-encerrada`, `falhou`.
+#[tauri::command]
+async fn importar_aceite(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    decisao: Option<String>,
+) -> Result<AceiteDoImportador, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::SoOPoder,
+    )
+    .await?;
+    let aceito = match decisao.as_deref() {
+        None => importar::aceito(&porta.pasta, &porta.servidor, &porta.hash),
+        Some(decisao @ ("aceito" | "recusado")) => {
+            let aceito = importar::decidir_aceite(
+                &porta.pasta,
+                &porta.servidor,
+                &porta.hash,
+                decisao == "aceito",
+            )
+            .map_err(recusa_do_importador)?;
+            tracing::info!(mod_id = %id_no_registro(&id), servidor = %porta.servidor, aceito, "importador: aceite decidido");
+            aceito
+        }
+        Some(_) => return Err(recusa_do_importador("valor-invalido")),
+    };
+    Ok(AceiteDoImportador { aceito })
+}
+
+/// **Guarda a chave do robô** que a janela do produto pediu (nunca o MOD), num
+/// arquivo 0600. O valor não vai a registro nenhum.
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido` (o nome ou o valor), `falhou` (o disco).
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_chave_guardar(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    nome: String,
+    valor: String,
+) -> Result<(), FalhaNoMod> {
+    let chave = importar::Chave::nova(valor).map_err(recusa_do_importador)?;
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    importar::guardar_chave(&porta.pasta, &nome, &chave).map_err(recusa_do_importador)?;
+    tracing::info!(mod_id = %id_no_registro(&id), "importador: chave guardada");
+    Ok(())
+}
+
+/// Se a chave `nome` está guardada.
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`.
+#[tauri::command]
+async fn importar_chave_tem(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    nome: String,
+) -> Result<bool, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    importar::tem_chave(&porta.pasta, &nome).map_err(recusa_do_importador)
+}
+
+/// Esquece a chave `nome`.
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`, `falhou`.
+#[tauri::command]
+async fn importar_chave_esquecer(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    nome: String,
+) -> Result<(), FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    importar::esquecer_chave(&porta.pasta, &nome).map_err(recusa_do_importador)
+}
+
+/// **`SeeleUI.importar.buscar`**: GET a uma das origens, só `https`, com a
+/// chave guardada no cabeçalho quando pedida. O MOD recebe o corpo (até
+/// 192 KiB) e os cabeçalhos de taxa.
+///
+/// # Errors
+///
+/// As da porta, `fora-das-origens`, `sem-chave`, `grande-demais`, `rede`,
+/// `valor-invalido`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_buscar(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    url: String,
+    chave: Option<String>,
+    esquema: Option<String>,
+) -> Result<importar::RespostaDaBusca, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    let politica = importar::Politica::das_origens(porta.origens);
+    let lida = match &chave {
+        Some(nome) => Some(importar::ler_chave(&porta.pasta, nome).map_err(recusa_do_importador)?),
+        None => None,
+    };
+    let esquema = esquema.as_deref().unwrap_or("Bot");
+    importar::buscar(&politica, &url, lida.as_ref().map(|c| (c, esquema)))
+        .await
+        .map_err(|motivo| {
+            tracing::info!(mod_id = %id_no_registro(&id), motivo, "importador: busca recusada");
+            recusa_do_importador(motivo)
+        })
+}
+
+/// O que `importar_cargo` devolve.
+#[derive(serde::Serialize)]
+struct CargoImportado {
+    cargo: u32,
+    novo: bool,
+}
+
+/// **Cria (ou acha pela origem) um cargo importado.** `concede` e `restringe`
+/// são nomes de permissão do produto (`"ReadChannel"`).
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`, e as do servidor.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_cargo(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    origem: String,
+    nome: String,
+    concede: Vec<String>,
+    restringe: Vec<String>,
+    posicao: u32,
+) -> Result<CargoImportado, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    let verbo = seele_ffi::importacao::VerboDeImportacao::Cargo {
+        origem,
+        nome,
+        concede: importar::permissoes(&concede).map_err(recusa_do_importador)?,
+        restringe: importar::permissoes(&restringe).map_err(recusa_do_importador)?,
+        posicao,
+    };
+    match porta
+        .conexao
+        .importar(verbo)
+        .await
+        .map_err(recusa_do_importador)?
+    {
+        seele_ffi::importacao::RespostaDaImportacao::Cargo { cargo, novo } => Ok(CargoImportado {
+            cargo: cargo.0,
+            novo,
+        }),
+        _ => Err(recusa_do_importador("falhou")),
+    }
+}
+
+/// O que `importar_canal` devolve: `{ canal, novo }` ou `{ sala, novo }`.
+#[derive(serde::Serialize)]
+struct CanalImportado {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    canal: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sala: Option<u32>,
+    novo: bool,
+}
+
+/// **Cria (ou acha pela origem) um canal de texto ou uma sala de voz.**
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`, e as do servidor.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_canal(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    origem: String,
+    nome: String,
+    tipo: String,
+    limite: Option<u16>,
+    leitura_exige: Option<u32>,
+    escrita_exige: Option<u32>,
+) -> Result<CanalImportado, FalhaNoMod> {
+    use seele_ffi::importacao::{RespostaDaImportacao, RoleId, TipoDeCanalImportado};
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    let tipo = match tipo.as_str() {
+        "texto" => TipoDeCanalImportado::Texto,
+        "voz" => TipoDeCanalImportado::Voz {
+            limite: limite.unwrap_or(0),
+        },
+        _ => return Err(recusa_do_importador("valor-invalido")),
+    };
+    let verbo = seele_ffi::importacao::VerboDeImportacao::Canal {
+        origem,
+        nome,
+        tipo,
+        leitura_exige: leitura_exige.map(RoleId),
+        escrita_exige: escrita_exige.map(RoleId),
+    };
+    match porta
+        .conexao
+        .importar(verbo)
+        .await
+        .map_err(recusa_do_importador)?
+    {
+        RespostaDaImportacao::Canal { canal, novo } => Ok(CanalImportado {
+            canal: Some(canal.0),
+            sala: None,
+            novo,
+        }),
+        RespostaDaImportacao::Sala { sala, novo } => Ok(CanalImportado {
+            canal: None,
+            sala: Some(sala.0),
+            novo,
+        }),
+        _ => Err(recusa_do_importador("falhou")),
+    }
+}
+
+/// O que `importar_pessoa` devolve.
+#[derive(serde::Serialize)]
+struct PessoaImportada {
+    pessoa: u64,
+    novo: bool,
+    /// `com` quando a figura foi junto, `sem` quando não veio ou não serviu.
+    figura: &'static str,
+}
+
+/// **Cria (ou acha pela origem) uma pessoa importada**, com a figura baixada
+/// de uma das origens (PNG que caiba na regra do ícone; senão, sem figura).
+///
+/// # Errors
+///
+/// As da porta, e as do servidor.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_pessoa(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    origem: String,
+    nome: String,
+    figura: Option<String>,
+) -> Result<PessoaImportada, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    let politica = importar::Politica::das_origens(porta.origens);
+    let icone = match &figura {
+        Some(url) => importar::baixar_figura(&politica, url).await,
+        None => None,
+    };
+    let com_figura = icone.is_some();
+    let verbo = seele_ffi::importacao::VerboDeImportacao::Pessoa {
+        origem,
+        nome,
+        icone,
+    };
+    match porta
+        .conexao
+        .importar(verbo)
+        .await
+        .map_err(recusa_do_importador)?
+    {
+        seele_ffi::importacao::RespostaDaImportacao::Pessoa { pessoa, novo } => {
+            Ok(PessoaImportada {
+                pessoa: pessoa.0,
+                novo,
+                figura: if com_figura { "com" } else { "sem" },
+            })
+        }
+        _ => Err(recusa_do_importador("falhou")),
+    }
+}
+
+/// O que `importar_historico` devolve.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoricoImportado {
+    gravadas: u32,
+    ja_estavam: u32,
+}
+
+/// **Um pedaço do histórico de um canal de texto**: cifrado no servidor cego,
+/// em lotes que cabem no quadro. Não avisa ninguém.
+///
+/// # Errors
+///
+/// As da porta, `falta-a-chave`, `valor-invalido`, e as do servidor.
+#[tauri::command]
+async fn importar_historico(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    canal: u32,
+    mensagens: Vec<importar::MensagemDoMod>,
+) -> Result<HistoricoImportado, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    let (gravadas, ja_estavam) = porta
+        .conexao
+        .importar_historico(
+            canal,
+            mensagens
+                .into_iter()
+                .map(importar::MensagemDoMod::no_fio)
+                .collect(),
+        )
+        .await
+        .map_err(recusa_do_importador)?;
+    Ok(HistoricoImportado {
+        gravadas,
+        ja_estavam,
+    })
+}
+
+/// O que `importar_anexo` devolve.
+#[derive(serde::Serialize)]
+struct AnexoImportado {
+    mensagem: u64,
+    novo: bool,
+}
+
+/// **Uma mensagem do passado com o arquivo dela**: baixa de uma das origens
+/// e sobe pelo fluxo próprio. Acima do teto é `anexo-grande`, e o MOD escreve o
+/// link no lugar.
+///
+/// # Errors
+///
+/// As da porta, `anexo-grande`, `fora-das-origens`, `rede`, `falta-a-chave`,
+/// `valor-invalido`, e as do servidor.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_anexo(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    canal: u32,
+    mensagem: importar::MensagemDoMod,
+    url: String,
+    nome: String,
+    tipo: String,
+    tamanho: u64,
+) -> Result<AnexoImportado, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    if tamanho > importar::TETO_DO_ANEXO_BAIXADO {
+        return Err(recusa_do_importador("anexo-grande"));
+    }
+    let politica = importar::Politica::das_origens(porta.origens);
+    let endereco =
+        reqwest::Url::parse(&url).map_err(|_| recusa_do_importador("fora-das-origens"))?;
+    let teto = usize::try_from(importar::TETO_DO_ANEXO_BAIXADO).unwrap_or(usize::MAX);
+    let bytes = importar::baixar(&politica, &endereco, teto)
+        .await
+        .map_err(|motivo| {
+            recusa_do_importador(if motivo == "grande-demais" {
+                "anexo-grande"
+            } else {
+                motivo
+            })
+        })?;
+    if bytes.is_empty() {
+        return Err(recusa_do_importador("valor-invalido"));
+    }
+    match porta
+        .conexao
+        .importar_anexo(canal, mensagem.no_fio(), nome, tipo, bytes)
+        .await
+        .map_err(recusa_do_importador)?
+    {
+        seele_ffi::importacao::RespostaDaImportacao::Anexo { mensagem, novo } => {
+            Ok(AnexoImportado {
+                mensagem: mensagem.0,
+                novo,
+            })
+        }
+        _ => Err(recusa_do_importador("falhou")),
+    }
+}
+
+/// **Lê uma chave do estado do importador** (o cursor de um canal, as
+/// escolhas): `null` se nunca foi gravada.
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`, `falhou`.
+#[tauri::command]
+async fn importar_estado_ler(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    chave: String,
+) -> Result<Option<String>, FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    importar::ler_estado(&porta.pasta, &porta.servidor, &chave).map_err(recusa_do_importador)
+}
+
+/// **Grava uma chave do estado do importador**: até 8 KiB, até 4096 chaves por
+/// MOD e servidor.
+///
+/// # Errors
+///
+/// As da porta, `valor-invalido`, `grande-demais`, `falhou`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn importar_estado_gravar(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: Option<sessoes::CarimboDaJanela>,
+    geracao: u64,
+    id: String,
+    chave: String,
+    texto: String,
+) -> Result<(), FalhaNoMod> {
+    let porta = porta_do_importador(
+        &app,
+        &session,
+        carimbo,
+        geracao,
+        &id,
+        ExigeDoImportador::AceiteEDono,
+    )
+    .await?;
+    importar::gravar_estado(&porta.pasta, &porta.servidor, &chave, &texto)
+        .map_err(recusa_do_importador)
+}
+
 #[path = "testes/salvar_testes.rs"]
 #[cfg(test)]
 mod salvar_testes;
@@ -7042,6 +7751,7 @@ fn reservar_no_executor(
     let CodigoDoMod {
         fonte: codigo,
         capacidades,
+        origens,
         ..
     } = ler_codigo_do_mod(app, session, geracao, id, &hash)?;
 
@@ -7082,6 +7792,7 @@ fn reservar_no_executor(
             parou: false,
             codigo: Some(codigo),
             capacidades,
+            origens,
             avisado: false,
         },
     )?;
@@ -8412,6 +9123,7 @@ fn ler_codigo_do_mod(
     // declara decidem se o MOD tem `SeeleUI.tunel`, e uma segunda leitura do
     // pacote seria uma segunda chance de discordar da que provou o hash.
     let capacidades = pacote.capacidades();
+    let origens = pacote.origens.clone();
     let api = pacote.api;
     let Some(cliente) = pacote.client else {
         return Err(FalhaNoMod::Recusado {
@@ -8435,6 +9147,7 @@ fn ler_codigo_do_mod(
         fonte,
         api,
         capacidades,
+        origens,
     })
 }
 
@@ -8450,6 +9163,8 @@ struct CodigoDoMod {
     api: u32,
     /// As capacidades da API mais as dos poderes.
     capacidades: Vec<&'static str>,
+    /// As origens do manifesto (o importador).
+    origens: Vec<String>,
 }
 
 impl serde::Serialize for CodigoDoMod {
@@ -15133,6 +15848,19 @@ fn main() {
             enviar_imagem_mod,
             ler_imagem_mod,
             salvar_do_mod,
+            importar_dono,
+            importar_aceite,
+            importar_chave_guardar,
+            importar_chave_tem,
+            importar_chave_esquecer,
+            importar_buscar,
+            importar_cargo,
+            importar_canal,
+            importar_pessoa,
+            importar_historico,
+            importar_anexo,
+            importar_estado_ler,
+            importar_estado_gravar,
             escolher_para_o_mod,
             pedaco_do_escolhido,
             soltar_escolhido,

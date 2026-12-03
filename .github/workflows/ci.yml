@@ -800,6 +800,11 @@ jobs:
       - run: node apps/seele-app/bancada/aceite-da-maquina.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O importador (API 9, poder `importar`): o portão, a tela do aceite e a
+      # janela do código do robô, cujo valor só vai ao Rust. Nos dois motores.
+      - run: node apps/seele-app/bancada/importar-pela-janela.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # Quem hospeda volta sozinho depois de salvar o conjunto de MODs (e2e de
       # 31/10, passo 1): a queda `ModsMudaram` com o próprio sim já guardado.
       - run: node apps/seele-app/bancada/volta-depois-de-salvar-o-conjunto.cjs

@@ -40,6 +40,7 @@ pub mod copia;
 pub mod entradas_pela_ponte;
 pub mod frame;
 pub mod hospedagem;
+pub mod importacao;
 pub mod maquinas;
 pub mod midia;
 pub mod mods;

@@ -362,6 +362,50 @@ O que fica:
   de um MOD da 8 ser publicado. A cópia do número dele neste repositório é
   `apps/seele-app/testes/api-do-indexador.json`.
 
+## A API 9
+
+**A 9 é um alargamento da 8** (ADR 0077, o importador): a v8 inteira, mais o
+poder `importar` e a chave `origens` do manifesto. A `api/v9.json` é escrita por
+inteiro, sem `extends`, como a v6, a v7 e a v8. **A linha dela já está em
+`congeladas.sha256`** e é refeita a cada emenda, até a release da 2.0: só então
+ela congela, como a v8 fez.
+
+- **`manifesto.poderes` aceita `"importar"`** (`Poder::Importar`): o app do
+  proprietário lê de outro lugar (o primeiro é o Discord) e cria cargos,
+  canais, pessoas e histórico no servidor.
+  - Declarar exige `"api": 9` (`ImportarPedeApiNova`, conferida antes da regra
+    geral dos poderes: um `importar` numa 7 ouve «pede a 9»), e
+    `"plataformas": ["app"]` (`PoderesExigemSoOApp`, a regra dos poderes).
+  - **Pede a metade de cliente** (`ImportarSemCliente`) e **não** pede a de
+    máquina nem a de servidor: quem faz a rede é o produto, e não o MOD. Só a
+    `porta` e o `programa` pedem `maquina` (`Poder::e_da_maquina`), e uma
+    metade de máquina ao lado de um `importar` sozinho é `MaquinaSemPoderes`.
+- **`manifesto.origens`** (`Manifest::origens`, `origem_bem_formada`):
+  `["discord.com", "cdn.discordapp.com", "media.discordapp.net"]`.
+  - Só o nome do host, minúsculo, com ao menos um ponto; sem esquema, porta,
+    caminho, `*` nem endereço IP; até `MAX_ORIGENS` (8).
+  - **Exigida com `importar`, e só com ele**: `ImportarSemOrigens`,
+    `OrigensSemImportar`; e `OrigensDemais`, `OrigemInvalida` e
+    `OrigemRepetida`, com a posição.
+  - É o que a tela de aceite mostra («ele vai ler destes endereços») e o que o
+    produto confere a cada pedido do importador.
+- **As capacidades da 9 são as da 8** (`capacidades_da_api(9)`). **`importar`
+  é do poder, e não da versão**, como `tunel` é da `porta`:
+  `capacidades_de` a soma quando o manifesto declara `importar`
+  (`compatibilidade.capacidades-por-poder`).
+
+O que fica:
+
+- **Entra na linha `2`**, ao lado da 8, da 7 e da 6: `APIS_POR_LINHA` é
+  `("2", [9, 8, 7, 6])`.
+- **Uma build anterior à 2.0 não roda a 9**: um manifesto da 9 com `origens` é
+  recusado como `Malformed` (`deny_unknown_fields`), e sem ela como
+  `ApiTooNew`. O indexador tem de escrever a `api` que o `mod.json` declara, e
+  precisa aceitar a 9 antes de um MOD da 9 ser publicado (a cópia do número
+  dele, `apps/seele-app/testes/api-do-indexador.json`, já diz 9).
+- **O `SeeleUI.importar`** (os comandos `importar_*`, a tela de aceite e a
+  janela da chave) entra na v9 por emenda, no commit em que for entregue.
+
 ## Os quatro blocos
 
 - **`reads`** — o que um MOD lê do domínio.

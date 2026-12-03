@@ -116,6 +116,7 @@ pub mod enlace;
 pub use seele_sessao::entrada;
 pub mod frame;
 pub mod identity;
+pub mod importacao;
 pub mod mods;
 /// A nuvem de voz e tela de quem hospeda: o SFU do Cloudflare Realtime na conta
 /// dele, a credencial, a API e o uso do mês.

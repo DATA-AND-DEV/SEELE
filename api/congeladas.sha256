@@ -192,3 +192,26 @@ d10e67f96793d648ec0c5941c7d5c000ada385e4b707e5020b97df3f5f3908c7  v7.json
 #   31/10/2026 no release (`curl` do CLAUDE.md): a mais nova é a v0.18.3, e a
 #   v8 segue sem release.
 b980efbbec57784a030997a64dabd02a65c2dbfc0530593dccfb39ec7b04234f  v8.json
+#
+# ## v9 nasceu em 03/12/2026 (API 9, o importador; ADR 0077), e emenda antes da publicação
+#
+# A v9 é a v8 inteira, mais o poder `importar` e a chave `origens` do
+# manifesto. `MOD_API_VERSION` já está em 9, e por isso ela conta como
+# oferecida: o `check-api` exige a linha dela desde o commit que a cria. Até a
+# v9 sair numa release (a 2.0), cada emenda a refaz aqui, na regra da v6, da v7
+# e da v8, e escreve só o que já foi entregue. Quando sair, ela congela.
+#
+# - Criação (03/12/2026): a v8 com `aceitas = [9, 8, 7, 6]`, a capacidade
+#   `importar` em `capacidades-por-poder`, `manifesto.origens` e o sentido do
+#   poder e das origens, com as recusas novas do manifesto. O `SeeleUI.importar`
+#   (os comandos `importar_*` e a tela de aceite) entra numa emenda, quando a
+#   casca e o app o entregarem.
+# - Emenda (03/12/2026): o `SeeleUI.importar` entregue. `actions` ganha os
+#   treze `importar.*`, cada um apontando ao comando Tauri que o atende
+#   (`importar_dono` … `importar_estado_gravar`, em `main.rs`), `sentido` ganha
+#   `importar` (o que cada verbo faz, os tetos e quem confere), e `recusas`
+#   ganha `importar`, a lista fechada que a tela traduz, com `servidor-antigo`.
+# - Emenda (03/12/2026, t9d, ao juntar o servidor cego): `recusas.importar`
+#   ganha `servidor-cego`, a recusa do servidor cego a um corpo ou anexo
+#   importado em claro (`RecusaDeImportacao::ServidorCego`).
+f1804003c1abfddb7f59b4722de01f90c64753b98814d38a5222e1f13faa363e  v9.json

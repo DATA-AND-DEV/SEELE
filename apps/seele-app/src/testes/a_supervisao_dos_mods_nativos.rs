@@ -10,6 +10,7 @@ fn instancia(geracao: u64) -> InstanciaNativa {
         geracao,
         hash: "a".repeat(64),
         capacidades: seele_ffi::mods::capacidades_da_api(seele_ffi::mods::MOD_API_VERSION).to_vec(),
+        origens: Vec::new(),
         estado: EstadoNativo::Ativa,
         executor: ExecutorQuickJs::novo(Limites::default()).expect("motor"),
         pendentes: std::collections::VecDeque::new(),
@@ -617,6 +618,7 @@ fn nenhuma_geracao_morta_e_recusada_por_fora_de_recusar_se_morta() {
         ("async fn salvar_do_mod(", 2),
         ("async fn escolher_para_o_mod(", 2),
         ("fn pedaco_do_escolhido(", 1),
+        ("async fn porta_do_importador(", 1),
     ] {
         let feitas = sem_espaco(super::corpo_de(&fonte, funcao))
             .matches(&regra)
@@ -1609,4 +1611,29 @@ fn o_descarte_de_uma_geracao_nao_toca_na_outra() {
     );
     let (mensagens, _) = sobrevivente.executor.fila().ocupacao();
     assert_eq!(mensagens, 5, "os créditos de outra geração foram soltos");
+}
+
+#[test]
+fn o_importador_so_abre_para_o_mod_de_pe_com_o_poder_importar() {
+    let mut mods = ModsNativos::default();
+    let mut sem_poder = instancia(3);
+    sem_poder.capacidades.retain(|c| *c != "importar");
+    mods.guardar(sem_poder);
+    assert_eq!(
+        mods.do_importador(3, "prova/mod"),
+        None,
+        "sem o poder, mod-sem-importar"
+    );
+
+    let mut mods = ModsNativos::default();
+    let mut com_poder = instancia(3);
+    com_poder.capacidades.push("importar");
+    com_poder.origens = vec!["discord.com".to_owned()];
+    mods.guardar(com_poder);
+    assert_eq!(
+        mods.do_importador(3, "prova/mod"),
+        Some(("a".repeat(64), vec!["discord.com".to_owned()]))
+    );
+    assert_eq!(mods.do_importador(4, "prova/mod"), None, "outra geração");
+    assert_eq!(mods.do_importador(3, "outro/mod"), None, "outro MOD");
 }

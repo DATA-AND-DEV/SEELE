@@ -62,8 +62,13 @@ pub const MANIFEST_SCHEMA: u32 = 1;
 /// declara em que plataformas o MOD roda (`plataformas`,
 /// [`Manifest::plataformas`]), porque o MOD de servidor de jogo só faz sentido
 /// onde há um servidor para hospedá-lo. A 8 não tira nada da 7: um MOD da 7 ou
-/// da 6 continua rodando, nas duas plataformas ([`APIS_ACEITAS`] é `[8, 7, 6]`).
-pub const MOD_API_VERSION: u32 = 8;
+/// da 6 continua rodando, nas duas plataformas.
+///
+/// **9 desde a 2.0, e é outro alargamento** (ADR 0077, o importador): o poder
+/// `importar` e a chave `origens` do manifesto ([`Manifest::origens`]). A 9 não
+/// tira nada da 8: um MOD da 8, da 7 ou da 6 continua rodando ([`APIS_ACEITAS`]
+/// é `[9, 8, 7, 6]`).
+pub const MOD_API_VERSION: u32 = 9;
 
 /// A primeira API em que um manifesto pode declarar `permissoes`.
 ///
@@ -87,6 +92,21 @@ pub const PRIMEIRA_API_COM_PLATAFORMAS: u32 = 8;
 /// pela razão de [`PRIMEIRA_API_COM_PLATAFORMAS`]: um MOD que conta com o poder
 /// e roda sem ele faz o produto saber e não contar.
 pub const PRIMEIRA_API_COM_PODERES: u32 = 8;
+
+/// A primeira API em que um manifesto pode declarar o poder `importar` e a
+/// chave `origens` (ADR 0077).
+///
+/// Recusado em API menor ([`Refused::ImportarPedeApiNova`]), e não ignorado,
+/// pela razão de [`PRIMEIRA_API_COM_PODERES`].
+pub const PRIMEIRA_API_COM_IMPORTAR: u32 = 9;
+
+/// **Quantas origens um manifesto pode declarar.** Oito: o importador do
+/// Discord usa três (a API, o CDN e o de mídia), e uma lista maior que isto já
+/// não é «de onde eu leio», e sim a internet.
+pub const MAX_ORIGENS: usize = 8;
+
+/// O teto de uma origem, em bytes: o de um nome de host (RFC 1035).
+pub const MAX_ORIGEM_LEN: usize = 253;
 
 /// **As versões que este build executa**, da mais nova para a mais velha.
 ///
@@ -149,8 +169,11 @@ pub const APIS_ACEITAS: &[u32] = APIS_POR_LINHA[0].1;
 /// **Desde a 0.19, a `2` roda também a 8** (`plataformas`): a linha 2 roda a 8,
 /// a 7 e a 6, e nenhuma delas deixou de rodar. A `1` fica com a 6 só, porque o
 /// launcher a roda ao lado como ela saiu, e a `0.15` com as dela.
+///
+/// **Desde a 2.0, a `2` roda também a 9** (ADR 0077, `importar`): o fio 16 é
+/// da mesma linha, e a 9 só acrescenta.
 pub const APIS_POR_LINHA: [(&str, &[u32]); 3] =
-    [("2", &[8, 7, 6]), ("1", &[6]), ("0.15", &[5, 4, 3])];
+    [("2", &[9, 8, 7, 6]), ("1", &[6]), ("0.15", &[5, 4, 3])];
 
 /// A linha de servidor deste build, pela tabela congelada do fio (D-fio-1): o
 /// nome que [`crate::version::linha_do_protocolo`] dá ao `PROTOCOL_VERSION`.
@@ -236,6 +259,23 @@ pub fn capacidades_da_api(api: u32) -> &'static [&'static str] {
             "aviso-do-servidor",
             "acoes",
         ],
+        // **A 9 tem as capacidades da 8, iguais e na mesma ordem** (ADR 0077):
+        // o que ela acrescenta é do manifesto (o poder `importar` e as
+        // `origens`), e a capacidade `importar` vem do poder, como `tunel` vem
+        // da `porta` ([`capacidades_de`]).
+        9 => &[
+            "superficies",
+            "contribuicoes",
+            "estilos",
+            "classes",
+            "volume",
+            "arquivo",
+            "tema",
+            "retrato",
+            "eventos-da-tela",
+            "aviso-do-servidor",
+            "acoes",
+        ],
         _ => &[],
     }
 }
@@ -265,6 +305,12 @@ pub fn capacidades_de(api: u32, poderes: &[Poder]) -> Vec<&'static str> {
         // pelo diálogo de salvar do sistema. Do mesmo poder que o túnel, como
         // a spec diz dos dois.
         capacidades.push("salvar");
+    }
+    // `SeeleUI.importar` (API 9, ADR 0077): ler de outro lugar pelas
+    // `origens` e criar cargos, canais, pessoas e histórico neste servidor. Do
+    // poder, e não da versão: dois MODs da 9 têm listas diferentes.
+    if poderes.contains(&Poder::Importar) {
+        capacidades.push("importar");
     }
     capacidades
 }
@@ -628,6 +674,17 @@ pub struct Manifest {
     /// ([`Refused::MaquinaForaDoPacote`]).
     #[serde(default)]
     pub maquina: Option<String>,
+    /// **De onde o MOD importa** (API 9, ADR 0077): os hosts a que o produto
+    /// faz pedidos em nome do poder `importar` — `["discord.com",
+    /// "cdn.discordapp.com", "media.discordapp.net"]` —, só o nome, minúsculo,
+    /// sem esquema, porta nem caminho, até [`MAX_ORIGENS`].
+    ///
+    /// **Exigida com `importar`, e só com ele** ([`Refused::ImportarSemOrigens`],
+    /// [`Refused::OrigensSemImportar`]): é o que a tela de aceite mostra como
+    /// «ele vai ler destes endereços», e o que o produto confere a cada pedido
+    /// (`importar_buscar`), com o redirecionamento também preso a ela.
+    #[serde(default)]
+    pub origens: Vec<String>,
 }
 
 /// O que um MOD pode pedir além do que a API dá a todos (API 8).
@@ -642,6 +699,22 @@ pub enum Poder {
     /// (parte 4): dá `maquina.programa` à metade de máquina
     /// ([`capacidades_da_maquina`]), preso ao que o aceite mostrou.
     Programa,
+    /// **Importar de outro lugar** (API 9, ADR 0077): o app do proprietário lê
+    /// as [`Manifest::origens`] com uma chave guardada só na máquina e cria
+    /// cargos, canais, pessoas e histórico no servidor. Dá a capacidade
+    /// `importar` à metade de cliente ([`capacidades_de`]); **não** pede a
+    /// metade de máquina, porque quem faz a rede é o produto, e não o MOD.
+    Importar,
+}
+
+impl Poder {
+    /// Se o poder é exercido pela metade de máquina (a `porta` e o
+    /// `programa`). O `importar` não é: quem o exerce é o app, pela metade de
+    /// cliente.
+    #[must_use]
+    pub const fn e_da_maquina(self) -> bool {
+        matches!(self, Self::Porta | Self::Programa)
+    }
 }
 
 /// Onde um MOD roda (API 8).
@@ -677,6 +750,38 @@ struct SoPlataformas {
 #[derive(Deserialize)]
 struct SoPoderes {
     poderes: Option<Vec<Poder>>,
+}
+
+/// Só a chave `origens`, pela mesma razão.
+#[derive(Deserialize)]
+struct SoOrigens {
+    origens: Option<Vec<String>>,
+}
+
+/// **Uma origem tem a forma de um host**: só o nome, minúsculo, com ao menos
+/// um ponto, rótulos de `[a-z0-9-]` (1 a 63, sem `-` nas pontas), até
+/// [`MAX_ORIGEM_LEN`]. Sem esquema, porta, caminho, `*` nem endereço IP: o que
+/// a tela de aceite mostra é exatamente o que o produto confere.
+#[must_use]
+pub fn origem_bem_formada(origem: &str) -> bool {
+    if origem.is_empty() || origem.len() > MAX_ORIGEM_LEN || !origem.contains('.') {
+        return false;
+    }
+    let rotulos_bons = origem.split('.').all(|rotulo| {
+        !rotulo.is_empty()
+            && rotulo.len() <= 63
+            && !rotulo.starts_with('-')
+            && !rotulo.ends_with('-')
+            && rotulo
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    });
+    // O último rótulo não é só número: `127.0.0.1` não é um host com nome.
+    let tld_com_letra = origem
+        .rsplit('.')
+        .next()
+        .is_some_and(|tld| tld.bytes().any(|b| b.is_ascii_lowercase()));
+    rotulos_bons && tld_com_letra
 }
 
 /// Why a manifest was refused.
@@ -854,6 +959,57 @@ pub enum Refused {
     #[error("mod declares `poderes` without a `maquina` half")]
     PoderesSemMaquina,
 
+    /// **O poder `importar` ou a chave `origens` num manifesto de API anterior
+    /// à 9.** Recusado, e não ignorado: ver [`PRIMEIRA_API_COM_IMPORTAR`].
+    #[error("mod declares `importar` or `origens` with API {api}; importing needs API {exige}")]
+    ImportarPedeApiNova {
+        /// A API que o manifesto declara.
+        api: u32,
+        /// A primeira que aceita o poder.
+        exige: u32,
+    },
+
+    /// **`importar` sem `origens`** (ou com a lista vazia): um importador que
+    /// não diz de onde lê pediria a internet inteira, e a tela de aceite não
+    /// teria o que mostrar.
+    #[error("mod declares the `importar` power without `origens`")]
+    ImportarSemOrigens,
+
+    /// **`origens` sem o poder `importar`**: quem não importa não faz pedido
+    /// pelo produto, e uma lista que nada usa é o autor achando que pediu algo.
+    #[error("mod declares `origens` without the `importar` power")]
+    OrigensSemImportar,
+
+    /// **Mais origens do que [`MAX_ORIGENS`].**
+    #[error("mod declares {quantas} origins, the ceiling is {teto}")]
+    OrigensDemais {
+        /// Quantas o manifesto traz.
+        quantas: usize,
+        /// Quantas cabem.
+        teto: usize,
+    },
+
+    /// **Uma origem que não é um host** ([`origem_bem_formada`]): com esquema,
+    /// porta, caminho, maiúscula, `*` ou um endereço IP.
+    #[error("mod origin {posicao} is not a bare lowercase host name")]
+    OrigemInvalida {
+        /// Qual da lista, contando do zero.
+        posicao: usize,
+    },
+
+    /// A mesma origem duas vezes.
+    #[error("mod repeats an origin at position {posicao} of `origens`")]
+    OrigemRepetida {
+        /// A posição da segunda ocorrência, a partir de 0.
+        posicao: usize,
+    },
+
+    /// **`importar` sem a metade de cliente.** Quem conduz a importação é o
+    /// MOD na janela do proprietário (`SeeleUI.importar`); sem `client` o
+    /// poder não tem quem o use.
+    #[error("mod declares the `importar` power without a client half")]
+    ImportarSemCliente,
+
     /// **`maquina` sem a metade de servidor.** Quem põe o jogo na máquina é o
     /// servidor que liga o MOD; sem `server` não há quem o ligue nem quem
     /// receba o aceite da pessoa dona da máquina.
@@ -1020,6 +1176,18 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Refused> {
     let poderes_escritos = serde_json::from_str::<SoPoderes>(text)
         .ok()
         .and_then(|s| s.poderes);
+    // O `importar` e as `origens` pedem a 9, e são conferidos antes da regra
+    // geral dos poderes: um `importar` numa 7 ouve «pede a 9», e não «pede a 8».
+    let origens_escritas = serde_json::from_str::<SoOrigens>(text)
+        .ok()
+        .and_then(|s| s.origens);
+    let importa = manifest.poderes.contains(&Poder::Importar);
+    if (importa || origens_escritas.is_some()) && manifest.api < PRIMEIRA_API_COM_IMPORTAR {
+        return Err(Refused::ImportarPedeApiNova {
+            api: manifest.api,
+            exige: PRIMEIRA_API_COM_IMPORTAR,
+        });
+    }
     if (poderes_escritos.is_some() || manifest.maquina.is_some())
         && manifest.api < PRIMEIRA_API_COM_PODERES
     {
@@ -1045,7 +1213,9 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Refused> {
         if inner_path(&maquina.split('/').collect::<Vec<_>>()).is_none() {
             return Err(Refused::MaquinaForaDoPacote);
         }
-        if manifest.poderes.is_empty() {
+        // Só a `porta` e o `programa` são da máquina: uma metade de máquina
+        // ao lado de um `importar` sozinho não teria o que fazer.
+        if !manifest.poderes.iter().any(|p| p.e_da_maquina()) {
             return Err(Refused::MaquinaSemPoderes);
         }
     }
@@ -1059,8 +1229,34 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Refused> {
     }
     // Depois da porta, para o autor ouvir primeiro a permissão que falta e só
     // então a metade: as duas dizem «falta algo», e a ordem é a do guia.
-    if !manifest.poderes.is_empty() && manifest.maquina.is_none() {
+    // O `importar` não pede a metade de máquina (ADR 0077): quem faz a rede é
+    // o app, e não o MOD. Os outros poderes, sim.
+    if manifest.poderes.iter().any(|p| p.e_da_maquina()) && manifest.maquina.is_none() {
         return Err(Refused::PoderesSemMaquina);
+    }
+    // As origens: exigidas com `importar` e só com ele, depois a forma.
+    if importa && manifest.origens.is_empty() {
+        return Err(Refused::ImportarSemOrigens);
+    }
+    if !importa && origens_escritas.is_some() {
+        return Err(Refused::OrigensSemImportar);
+    }
+    if manifest.origens.len() > MAX_ORIGENS {
+        return Err(Refused::OrigensDemais {
+            quantas: manifest.origens.len(),
+            teto: MAX_ORIGENS,
+        });
+    }
+    for (posicao, origem) in manifest.origens.iter().enumerate() {
+        if !origem_bem_formada(origem) {
+            return Err(Refused::OrigemInvalida { posicao });
+        }
+        if manifest.origens.iter().take(posicao).any(|antes| antes == origem) {
+            return Err(Refused::OrigemRepetida { posicao });
+        }
+    }
+    if importa && manifest.client.is_none() {
+        return Err(Refused::ImportarSemCliente);
     }
     if manifest.maquina.is_some() && manifest.server.is_none() {
         return Err(Refused::MaquinaSemServidor);
@@ -1606,7 +1802,8 @@ mod tests {
         }
         assert!(!capacidades_da_api(6).is_empty());
         assert!(!capacidades_da_api(7).is_empty());
-        assert!(capacidades_da_api(9).is_empty());
+        assert!(!capacidades_da_api(9).is_empty());
+        assert!(capacidades_da_api(10).is_empty());
     }
 
     /// **O conjunto desta linha é um só** (Step 5 do corte): `APIS_ACEITAS`,
@@ -1661,7 +1858,7 @@ mod tests {
                 "a linha {linha} aparece duas vezes"
             );
         }
-        assert_eq!(apis_de_toda_linha(), vec![8, 7, 6, 5, 4, 3]);
+        assert_eq!(apis_de_toda_linha(), vec![9, 8, 7, 6, 5, 4, 3]);
     }
 
     /// **A API 6 continua como saiu** (o corte; tarefa 13 do plano da F3), e a
@@ -1706,8 +1903,8 @@ mod tests {
     /// `acoes` no fim, e a 8 deste build ainda a roda.
     #[test]
     fn a_api_7_alarga_a_6() {
-        assert_eq!(MOD_API_VERSION, 8);
-        assert_eq!(APIS_ACEITAS, &[8, 7, 6]);
+        assert_eq!(MOD_API_VERSION, 9);
+        assert_eq!(APIS_ACEITAS, &[9, 8, 7, 6]);
         assert_eq!(PRIMEIRA_API_COM_PERMISSOES, 7);
         let sete = capacidades_da_api(7);
         assert_eq!(&sete[..sete.len() - 1], capacidades_da_api(6));
@@ -1751,7 +1948,7 @@ mod tests {
             vec![Plataforma::App, Plataforma::Navegador]
         );
         assert!(read_manifest(&com_api(7, "")).is_ok());
-        assert_eq!(APIS_ACEITAS, &[8, 7, 6]);
+        assert_eq!(APIS_ACEITAS, &[9, 8, 7, 6]);
         assert_eq!(capacidades_da_api(8), capacidades_da_api(7));
     }
 
@@ -1851,6 +2048,113 @@ mod tests {
         );
         assert_eq!(recusa(&sem_servidor), Err(Refused::MaquinaSemServidor));
         assert!(read_manifest(&com_api(8, PORTA_COMPLETA)).is_ok());
+    }
+
+    const IMPORTAR_COMPLETO: &str = r#" "plataformas": ["app"], "poderes": ["importar"],
+        "origens": ["discord.com", "cdn.discordapp.com", "media.discordapp.net"],"#;
+
+    /// **A API 9 lê o `importar` e as `origens`** (ADR 0077), sem pedir a
+    /// metade de máquina nem a de servidor, e a capacidade `importar` é do
+    /// poder, e não da versão.
+    #[test]
+    fn a_api_9_le_importar_e_origens() {
+        let m = read_manifest(&com_api(9, IMPORTAR_COMPLETO)).expect("9 com importar");
+        assert_eq!(m.poderes, vec![Poder::Importar]);
+        assert_eq!(m.origens.len(), 3);
+        assert!(m.maquina.is_none() && m.server.is_none());
+        assert!(capacidades_do_manifesto(&m).contains(&"importar"));
+        assert!(!capacidades_da_api(9).contains(&"importar"));
+        assert_eq!(capacidades_da_api(9), capacidades_da_api(8));
+        // A metade de máquina não ganha nada do `importar`.
+        assert_eq!(capacidades_da_maquina(&m), vec!["maquina"]);
+        // Um MOD da 8 continua lendo.
+        assert!(read_manifest(&com_api(8, "")).is_ok());
+    }
+
+    /// **Cada regra do `importar` recusa com o nome dela.**
+    #[test]
+    fn importar_fora_das_regras_e_recusado_com_o_nome() {
+        let recusa = |api: u32, extra: &str| read_manifest(&com_api(api, extra));
+        assert_eq!(
+            recusa(8, IMPORTAR_COMPLETO),
+            Err(Refused::ImportarPedeApiNova { api: 8, exige: 9 })
+        );
+        assert_eq!(
+            recusa(7, r#" "origens": ["discord.com"],"#),
+            Err(Refused::ImportarPedeApiNova { api: 7, exige: 9 })
+        );
+        assert_eq!(
+            recusa(9, r#" "poderes": ["importar"], "origens": ["discord.com"],"#),
+            Err(Refused::PoderesExigemSoOApp)
+        );
+        assert_eq!(
+            recusa(9, r#" "plataformas": ["app"], "poderes": ["importar"],"#),
+            Err(Refused::ImportarSemOrigens)
+        );
+        assert_eq!(
+            recusa(9, r#" "plataformas": ["app"], "poderes": ["importar"], "origens": [],"#),
+            Err(Refused::ImportarSemOrigens)
+        );
+        assert_eq!(
+            recusa(9, r#" "origens": ["discord.com"],"#),
+            Err(Refused::OrigensSemImportar)
+        );
+        let nove: Vec<String> = (0..9).map(|i| format!("\"h{i}.com\"")).collect();
+        assert_eq!(
+            recusa(
+                9,
+                &format!(
+                    r#" "plataformas": ["app"], "poderes": ["importar"], "origens": [{}],"#,
+                    nove.join(",")
+                )
+            ),
+            Err(Refused::OrigensDemais { quantas: 9, teto: MAX_ORIGENS })
+        );
+        for ruim in [
+            "https://discord.com",
+            "discord.com:443",
+            "discord.com/api",
+            "Discord.com",
+            "*.discord.com",
+            "localhost",
+            "127.0.0.1",
+            "-x.com",
+            "a..com",
+        ] {
+            assert_eq!(
+                recusa(
+                    9,
+                    &format!(
+                        r#" "plataformas": ["app"], "poderes": ["importar"], "origens": ["discord.com", "{ruim}"],"#
+                    )
+                ),
+                Err(Refused::OrigemInvalida { posicao: 1 }),
+                "{ruim} passou"
+            );
+        }
+        assert_eq!(
+            recusa(
+                9,
+                r#" "plataformas": ["app"], "poderes": ["importar"], "origens": ["discord.com", "discord.com"],"#
+            ),
+            Err(Refused::OrigemRepetida { posicao: 1 })
+        );
+        // Sem a metade de cliente: só servidor.
+        let so_servidor = manifesto_minimo()
+            .replace(r#""client": "cliente/main.js""#, r#""server": "servidor.js""#)
+            .replace(
+                &format!("\"api\": {MOD_API_VERSION},"),
+                &format!("\"api\": 9,{IMPORTAR_COMPLETO}"),
+            );
+        assert_eq!(read_manifest(&so_servidor), Err(Refused::ImportarSemCliente));
+        // A metade de máquina ao lado de um `importar` sozinho não tem poder.
+        assert_eq!(
+            recusa(
+                9,
+                &format!(r#"{IMPORTAR_COMPLETO} "maquina": "maquina/main.js", "server": "s.js","#)
+            ),
+            Err(Refused::MaquinaSemPoderes)
+        );
     }
 
     /// **A metade de máquina não ganha capacidade de tela**: ela não tem

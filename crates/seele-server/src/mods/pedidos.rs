@@ -1499,7 +1499,14 @@ mod tests {
                     // a coluna. E o arquivo de testes dos cargos, que é todo teste.
                     || (relativo.ends_with("seele-server/src/persistence/cargos.rs")
                         && limpa.starts_with("\"SELECT EXISTS("))
-                    || relativo.ends_with("seele-server/src/cargos/testes.rs");
+                    || relativo.ends_with("seele-server/src/cargos/testes.rs")
+                    // A importação (ADR 0077) grava os cargos exigidos de um
+                    // canal importado, na criação dele. O pedido de MOD num
+                    // canal continua conferindo a leitura e a escrita por
+                    // `autorizacao::pode_no_canal` (os dois testes abaixo do
+                    // guarda), e o canal importado é um canal como os outros.
+                    || (relativo.ends_with("seele-server/src/persistence/importacao.rs")
+                        && limpa.starts_with("\"INSERT INTO channels"));
                 if !permitida {
                     achados.push(format!("{relativo}:{}: {limpa}", n + 1));
                 }

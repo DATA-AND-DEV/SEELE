@@ -3196,6 +3196,7 @@ fn motor_de_teste() -> Motor {
         tarefas_de_par: TarefasDePar::default(),
         tuneis,
         lado_da_maquina: LadoDaMaquina::default(),
+        importacao: LadoDaImportacao::default(),
     }
 }
 
@@ -3949,4 +3950,77 @@ fn a_pausa_do_espelho_vira_aviso_com_a_origem_e_o_motivo() {
         3,
     )
     .is_none());
+}
+
+/// **A resposta da importação vai a quem a espera, e não à casca** (ADR
+/// 0077): o `ImportacaoRespondida` com o número do pedido no ar é consumido e
+/// entregue; o de um número que ninguém espera também não sai; e a conexão que
+/// cai falha o que ficou no ar com `sessao-encerrada`.
+#[test]
+fn a_resposta_da_importacao_vai_a_quem_a_espera() {
+    use seele_proto::importacao::RespostaDaImportacao;
+    let mut motor = motor_de_teste();
+    let (resposta, mut caixa) = tokio::sync::oneshot::channel();
+    let pedido = motor.importacao.proximo(resposta);
+    let resposta_do_servidor = RespostaDaImportacao::Cargo {
+        cargo: seele_proto::ids::RoleId(4),
+        novo: true,
+    };
+    assert!(motor
+        .a_importacao_ouviu(ServerMessage::ImportacaoRespondida {
+            pedido,
+            resposta: resposta_do_servidor.clone(),
+        })
+        .is_none());
+    assert_eq!(
+        caixa.try_recv().expect("entregue"),
+        Ok(resposta_do_servidor)
+    );
+    assert!(motor
+        .a_importacao_ouviu(ServerMessage::ImportacaoRespondida {
+            pedido: 999,
+            resposta: RespostaDaImportacao::Recusada(
+                seele_proto::importacao::RecusaDeImportacao::SoODono
+            ),
+        })
+        .is_none());
+
+    let (resposta, mut caixa) = tokio::sync::oneshot::channel();
+    motor.importacao.proximo(resposta);
+    motor.importacao.soltar();
+    assert_eq!(
+        caixa.try_recv().expect("falhou"),
+        Err(crate::importacao::FalhaDaImportacao::SemResposta)
+    );
+}
+
+/// **O `CegoEstado` liga o modo cego da importação e segue à casca**; a chave
+/// dada depois vale até a época mudar.
+#[test]
+fn o_cego_estado_liga_o_modo_cego_da_importacao() {
+    let mut motor = motor_de_teste();
+    let grupo = seele_proto::cego::Grupo([3; seele_proto::cego::BYTES_DO_GRUPO]);
+    assert!(!motor.importacao.modo.lock().expect("modo").e_cego());
+    assert!(motor
+        .a_importacao_ouviu(ServerMessage::CegoEstado { grupo, epoca: 1 })
+        .is_some());
+    {
+        let mut modo = motor.importacao.modo.lock().expect("modo");
+        assert!(modo.e_cego());
+        if let crate::importacao::ModoDoServidor::Cego { chave, .. } = &mut *modo {
+            *chave = Some(seele_proto::cego::ChaveDoGrupo::sortear(1).expect("chave"));
+        }
+    }
+    // A mesma época: a chave fica.
+    motor.a_importacao_ouviu(ServerMessage::CegoEstado { grupo, epoca: 1 });
+    assert!(matches!(
+        &*motor.importacao.modo.lock().expect("modo"),
+        crate::importacao::ModoDoServidor::Cego { chave: Some(_), .. }
+    ));
+    // Um giro: a chave velha não cifra a época nova.
+    motor.a_importacao_ouviu(ServerMessage::CegoEstado { grupo, epoca: 2 });
+    assert!(matches!(
+        &*motor.importacao.modo.lock().expect("modo"),
+        crate::importacao::ModoDoServidor::Cego { chave: None, .. }
+    ));
 }

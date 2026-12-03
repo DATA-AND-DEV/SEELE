@@ -66,6 +66,7 @@
 <link rel="stylesheet" href="camada-bateria.css">
 <link rel="stylesheet" href="camada-tuneis.css">
 <link rel="stylesheet" href="camada-maquina.css">
+<link rel="stylesheet" href="camada-importar.css">
 <link rel="stylesheet" href="faixa-de-jogos.css">
 <link rel="stylesheet" href="camada-portaria.css">
 <link rel="stylesheet" href="camada-toque.css">
@@ -6271,6 +6272,49 @@
 </div>
 
 <!--
+  **O importador** (API 9, poder `importar`; `camada-importar.js`). Duas
+  janelas **do produto**, e não do mod: o aceite (o que o mod vai ler e criar
+  neste servidor) e o código de acesso do robô, que vai do campo direto ao Rust
+  e nunca ao mod. Como o aceite da máquina: o foco nasce na saída que não muda
+  nada, Esc é essa saída, e no aceite clicar no véu não é resposta (na janela
+  da chave, apertar fora é CANCELAR). O aviso fica fora do que rola.
+-->
+<div id="importar-aceite" class="camada-importar" role="alertdialog" aria-modal="true"
+     aria-labelledby="importar-titulo" aria-describedby="importar-aviso" hidden>
+  <div class="importar-caixa">
+    <p id="importar-rotulo" class="importar-rotulo"></p>
+    <h2 id="importar-titulo" class="importar-titulo"></h2>
+    <p id="importar-aviso" class="importar-aviso"></p>
+    <ul id="importar-corpo" class="importar-lista" tabindex="-1"></ul>
+    <p id="importar-erro" class="erro" role="alert" hidden></p>
+    <div class="importar-acoes">
+      <button id="importar-agora-nao" type="button" class="botao botao-secundario"></button>
+      <button id="importar-aceitar" type="button" class="botao"></button>
+    </div>
+  </div>
+</div>
+
+<div id="importar-chave" class="camada-importar" role="dialog" aria-modal="true"
+     aria-labelledby="importar-chave-titulo" aria-describedby="importar-chave-garantia" hidden>
+  <form id="importar-chave-form" class="importar-caixa" autocomplete="off" novalidate>
+    <p id="importar-chave-rotulo" class="importar-rotulo"></p>
+    <h2 id="importar-chave-titulo" class="importar-titulo"></h2>
+    <p id="importar-chave-garantia" class="importar-aviso"></p>
+    <p id="importar-chave-explicacao" class="importar-explicacao"></p>
+    <label class="importar-campo">
+      <span id="importar-chave-campo-nome"></span>
+      <input id="importar-chave-valor" type="password" autocomplete="off" spellcheck="false"
+             autocapitalize="off" maxlength="512">
+    </label>
+    <p id="importar-chave-erro" class="erro" role="alert" hidden></p>
+    <div class="importar-acoes">
+      <button id="importar-chave-cancelar" type="button" class="botao botao-secundario"></button>
+      <button id="importar-chave-guardar" type="submit" class="botao"></button>
+    </div>
+  </form>
+</div>
+
+<!--
   **Hospedando** (0.19; `camada-hospedando.js`). Do clique em HOSPEDAR até a
   sessão aparecer, a janela dizia nada: a entrada ficava parada, com o HOSPEDAR
   AQUI apagado, durante o `hospedar` inteiro (cópia, servidor e a porta do
@@ -6739,6 +6783,7 @@
 <script src="camada-versoes.js"></script>
 <script src="camada-tuneis.js"></script>
 <script src="camada-maquina.js"></script>
+<script src="camada-importar.js"></script>
 <script src="faixa-de-jogos.js"></script>
 <script src="tela-antes-de-hospedar.js"></script>
 <script src="camada-servidores.js"></script>
