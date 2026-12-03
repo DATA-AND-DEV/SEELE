@@ -799,6 +799,11 @@ enum Comando {
     RemoverMensagem {
         mensagem: MessageId,
     },
+    /// Uma mensagem do servidor cego (ADR 0076): a resposta do chaveiro
+    /// (`CegoNovaEpoca`, `CegoEntregar`), um convite com a chave ou um pedido
+    /// de remetente. Não volta na reconexão: o servidor manda o estado cego de
+    /// novo a cada entrada, e o chaveiro responde de novo.
+    Cego(Box<ClientMessage>),
     /// Os três verbos do protocolo 13. Nenhum volta na reconexão, pelo motivo
     /// de `Banir` e `RemoverMensagem`: ver `Motor::lembrar`.
     EditarMensagem {
@@ -837,6 +842,8 @@ enum Comando {
         anexo: AttachmentId,
         pasta: std::path::PathBuf,
         nome: String,
+        /// Num servidor cego, as chaves que decifram o que desceu.
+        cego: Option<crate::cego::ChavesDoAnexo>,
     },
     /// Baixar um anexo pequeno **para a memória**, para olhar os bytes dele.
     ///
@@ -848,6 +855,8 @@ enum Comando {
     PreverAnexo {
         anexo: AttachmentId,
         resposta: tokio::sync::oneshot::Sender<Previa>,
+        /// Num servidor cego, as chaves que decifram o que desceu.
+        cego: Option<crate::cego::ChavesDoAnexo>,
     },
     /// Comece a transmitir esta fonte, com estes tetos.
     ///
@@ -980,6 +989,7 @@ impl Comando {
             Self::Cargo(_) => "Cargo",
             Self::Banir { .. } => "Banir",
             Self::RemoverMensagem { .. } => "RemoverMensagem",
+            Self::Cego(_) => "Cego",
             Self::EditarMensagem { .. } => "EditarMensagem",
             Self::Desbanir { .. } => "Desbanir",
             Self::ListarBanidos => "ListarBanidos",
@@ -1164,6 +1174,10 @@ pub struct Anexo {
     pub nome: String,
     /// Que tipo alegar que ele é. Alegação, e tratada como tal.
     pub tipo: String,
+    /// **Num servidor cego** (ADR 0076): a cifra dos bytes que sobem. O
+    /// `nome` e o `tipo` já vêm neutros e o `corpo` já vem cifrado (com o
+    /// nome, o tipo e o tamanho de verdade dentro). `None` num comum.
+    pub cego: Option<crate::cego::CifraDoAnexo>,
 }
 
 /// O que voltou de um pedido de prévia. ADR 0027.
@@ -2878,6 +2892,7 @@ impl Enlace {
             bilhete,
             chave,
             pins,
+            midia_cega: cliente.midia_cega(),
             cliente: Some(cliente),
             bateria,
             inicio: Instant::now(),
@@ -3119,6 +3134,13 @@ impl Enlace {
     #[must_use]
     pub fn media(&self) -> MediaChannel {
         self.media.clone()
+    }
+
+    /// A cifra da mídia num servidor cego (ADR 0076): quem dobra o chaveiro
+    /// lhe dá as chaves e os remetentes. A mesma através das reconexões.
+    #[must_use]
+    pub fn midia_cega(&self) -> crate::midia_cega::MidiaCega {
+        self.media.midia_cega()
     }
 
     /// Entra numa sala de voz. Restaurado depois de uma reconexão.
@@ -3521,6 +3543,17 @@ impl Enlace {
         self.mandar(Comando::RemoverMensagem { mensagem }).await
     }
 
+    /// Manda ao servidor uma mensagem do servidor cego (ADR 0076): só as
+    /// `Cego*` do app; qualquer outra é largada no motor (ver
+    /// [`crate::client::Client::escrever_cego`]).
+    ///
+    /// # Errors
+    ///
+    /// Falha se a sessão já tiver acabado.
+    pub async fn mandar_cego(&self, mensagem: ClientMessage) -> Result<(), Fechado> {
+        self.mandar(Comando::Cego(Box::new(mensagem))).await
+    }
+
     /// Pede ao servidor que reescreva o corpo de uma mensagem própria
     /// (protocolo 13).
     ///
@@ -3668,8 +3701,29 @@ impl Enlace {
         pasta: std::path::PathBuf,
         nome: String,
     ) -> Result<(), Fechado> {
-        self.mandar(Comando::SalvarAnexo { anexo, pasta, nome })
-            .await
+        self.salvar_anexo_cego(anexo, pasta, nome, None).await
+    }
+
+    /// [`Self::salvar_anexo`], decifrando o que desceu com `cego` (num
+    /// servidor cego, ADR 0076). Um anexo que não abre não fica salvo.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::salvar_anexo`].
+    pub async fn salvar_anexo_cego(
+        &self,
+        anexo: AttachmentId,
+        pasta: std::path::PathBuf,
+        nome: String,
+        cego: Option<crate::cego::ChavesDoAnexo>,
+    ) -> Result<(), Fechado> {
+        self.mandar(Comando::SalvarAnexo {
+            anexo,
+            pasta,
+            nome,
+            cego,
+        })
+        .await
     }
 
     /// Pede os bytes de um anexo **para a memória**, para olhar o começo deles.
@@ -3692,9 +3746,27 @@ impl Enlace {
         &self,
         anexo: AttachmentId,
     ) -> Result<tokio::sync::oneshot::Receiver<Previa>, Fechado> {
+        self.prever_anexo_cego(anexo, None).await
+    }
+
+    /// [`Self::prever_anexo`], decifrando os bytes com `cego` (num servidor
+    /// cego, ADR 0076). Um anexo que não abre é `Previa::NaoVeio`.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::prever_anexo`].
+    pub async fn prever_anexo_cego(
+        &self,
+        anexo: AttachmentId,
+        cego: Option<crate::cego::ChavesDoAnexo>,
+    ) -> Result<tokio::sync::oneshot::Receiver<Previa>, Fechado> {
         let (resposta, caixa) = tokio::sync::oneshot::channel();
-        self.mandar(Comando::PreverAnexo { anexo, resposta })
-            .await?;
+        self.mandar(Comando::PreverAnexo {
+            anexo,
+            resposta,
+            cego,
+        })
+        .await?;
         Ok(caixa)
     }
 
@@ -4428,6 +4500,9 @@ struct Motor {
     chave: SigningKey,
     pins: Arc<dyn PinStore>,
     cliente: Option<Client>,
+    /// A cifra da mídia num servidor cego (ADR 0076), a mesma através das
+    /// reconexões.
+    midia_cega: crate::midia_cega::MidiaCega,
     bateria: Battery,
     inicio: Instant,
     /// O que restaurar ao reconectar.
@@ -4996,6 +5071,7 @@ impl Motor {
             // inteiro, então o braço só o anota, e ele é atendido depois do
             // `select!`.
             let fila_da_midia = self.cliente.as_ref().and_then(Client::fila_da_midia);
+            let midia_cega_da_tela = self.midia_cega.clone();
             let mut pediram_chave_pela_midia = false;
             // E a fila da nuvem (ADR 0075), pelo mesmo motivo.
             let fila_da_nuvem = self.cliente.as_ref().and_then(Client::fila_da_nuvem);
@@ -5019,6 +5095,7 @@ impl Motor {
                             avisos_da_tela.clone(),
                             FonteDaTelaAlheia::Canal(fluxo),
                             DeOndeVeioATela::Servidor(Arc::clone(&repasse_da_tela)),
+                            midia_cega_da_tela.clone(),
                         );
                         None
                     }
@@ -5528,6 +5605,10 @@ impl Motor {
                 self.voice_room = assento;
                 self.queda = None;
                 self.anotar_o_relay_da_volta(uso_do_relay);
+                // A cifra da mídia num servidor cego atravessa a queda: as
+                // chaves, os remetentes e os contadores (que nunca voltam).
+                cliente.usar_midia_cega(self.midia_cega.clone());
+                self.midia_cega.nova_conexao();
                 let sessao = cliente.session().clone();
                 let media = cliente.media();
                 self.protocolo.store(
@@ -5774,6 +5855,7 @@ impl Motor {
                     .await
             }
             Comando::RemoverMensagem { mensagem } => cliente.remove_message(mensagem).await,
+            Comando::Cego(mensagem) => cliente.escrever_cego(&mensagem).await,
             Comando::EditarMensagem { mensagem, corpo } => {
                 cliente.edit_message(mensagem, &corpo).await
             }
@@ -5826,7 +5908,15 @@ impl Motor {
                         file_name: &anexo.nome,
                         declared_type: &anexo.tipo,
                     };
-                    let fim = match transferencias.send_attachment(&pedido, andamento).await {
+                    let subida = match &anexo.cego {
+                        Some(cifra) => {
+                            transferencias
+                                .send_attachment_cego(&pedido, cifra, andamento)
+                                .await
+                        }
+                        None => transferencias.send_attachment(&pedido, andamento).await,
+                    };
+                    let fim = match subida {
                         Ok(crate::client::Sent::Delivered { .. }) => Transferencia::Subiu { id },
                         Ok(crate::client::Sent::Stopped { .. }) => Transferencia::Recusada { id },
                         Ok(crate::client::Sent::Interrupted { .. }) | Err(_) => {
@@ -5838,7 +5928,12 @@ impl Motor {
                 Ok(())
             }
 
-            Comando::SalvarAnexo { anexo, pasta, nome } => {
+            Comando::SalvarAnexo {
+                anexo,
+                pasta,
+                nome,
+                cego,
+            } => {
                 // O parcial é criado **antes** de o pedido sair, por
                 // `abrir_parcial`: o nome é conferido de novo, e um que não é
                 // só um nome volta como falha aqui, sem byte nenhum pedido ao
@@ -5883,9 +5978,22 @@ impl Motor {
                         }));
                     };
                     let parcial_em = parcial.caminho().to_path_buf();
-                    let recebido = transferencias
+                    let mut recebido = transferencias
                         .receive_attachment(anexo, arquivo, parcial, ESPERA_DE_ANEXO, andamento)
                         .await;
+                    // Num servidor cego o que desceu é o cifrado: decifrado no
+                    // lugar antes de a casca ouvir «salvo» (ADR 0076).
+                    if let (Some(chaves), Ok((_, caminho))) = (cego, &recebido) {
+                        let caminho = caminho.clone();
+                        let aberto =
+                            tokio::task::spawn_blocking(move || chaves.decifrar_no_lugar(&caminho))
+                                .await
+                                .map_err(anyhow::Error::from)
+                                .and_then(|r| r);
+                        if let Err(erro) = aberto {
+                            recebido = Err(erro);
+                        }
+                    }
                     let _ = avisos.send(Aviso::Transferencia(fim_do_salvar(
                         anexo,
                         &parcial_em,
@@ -5898,7 +6006,11 @@ impl Motor {
             // A mesma forma do `SalvarAnexo`, com duas diferenças que são a
             // decisão inteira: os bytes param na memória, e o teto que os
             // limita é o desta janela — não o do disco de quem hospeda.
-            Comando::PreverAnexo { anexo, resposta } => {
+            Comando::PreverAnexo {
+                anexo,
+                resposta,
+                cego,
+            } => {
                 let transferencias = cliente.transfers();
                 let pedido = cliente.fetch_attachment(anexo).await;
                 tokio::spawn(async move {
@@ -5906,7 +6018,12 @@ impl Motor {
                         .preview_attachment(anexo, crate::preview::PREVIEW_LIMIT, ESPERA_DE_ANEXO)
                         .await
                     {
-                        Ok(crate::client::Previewed::Whole(bytes)) => Previa::Bytes(bytes),
+                        Ok(crate::client::Previewed::Whole(bytes)) => match &cego {
+                            None => Previa::Bytes(bytes),
+                            Some(chaves) => chaves
+                                .decifrar(&bytes)
+                                .map_or(Previa::NaoVeio, Previa::Bytes),
+                        },
                         Ok(crate::client::Previewed::TooBig { byte_size }) => {
                             Previa::GrandeDemais { tamanho: byte_size }
                         }
@@ -6697,6 +6814,7 @@ impl Motor {
             return;
         };
         let avisos = self.avisos.clone();
+        let cega = self.midia_cega.clone();
         let resultados = self.resultados_do_par_tx.clone();
         let tarefa = tokio::spawn(async move {
             match par::cumprir_apresentacao(
@@ -6729,6 +6847,7 @@ impl Motor {
                                     screen,
                                     resultados: resultados.clone(),
                                 },
+                                cega,
                             )
                             .await;
                         }
@@ -7362,8 +7481,9 @@ fn escoar_tela_alheia(
     avisos: mpsc::UnboundedSender<Aviso>,
     fonte: FonteDaTelaAlheia,
     de_onde: DeOndeVeioATela,
+    cega: crate::midia_cega::MidiaCega,
 ) {
-    tokio::spawn(ler_a_tela_alheia(avisos, fonte, de_onde));
+    tokio::spawn(ler_a_tela_alheia(avisos, fonte, de_onde, cega));
 }
 
 /// Por onde os quadros de uma transmissão alheia chegam: pelo canal `u`, ou
@@ -7406,6 +7526,7 @@ async fn ler_a_tela_alheia(
     avisos: mpsc::UnboundedSender<Aviso>,
     fonte: FonteDaTelaAlheia,
     de_onde: DeOndeVeioATela,
+    cega: crate::midia_cega::MidiaCega,
 ) {
     {
         {
@@ -7495,6 +7616,20 @@ async fn ler_a_tela_alheia(
                         // mesmo nome.
                         if let DeOndeVeioATela::Servidor(repasse) = &de_onde {
                             repasse.pedaco(tela, quadro.no_fio());
+                        }
+                        // **Num servidor cego, decifra depois do repasse**
+                        // (ADR 0076): o par recebe o cifrado, como do
+                        // servidor; o que não abre não vai ao decodificador.
+                        let mut quadro = quadro;
+                        let carga = if quadro.tipo == crate::tela::TipoDeQuadro::Som {
+                            seele_proto::cifra_de_midia::Carga::Voz
+                        } else {
+                            seele_proto::cifra_de_midia::Carga::Video
+                        };
+                        match cega.decifrar(carga, &quadro.bytes) {
+                            crate::midia_cega::Entrada::Claro => {}
+                            crate::midia_cega::Entrada::Decifrado(claro) => quadro.bytes = claro,
+                            crate::midia_cega::Entrada::Largar => continue,
                         }
                         // **O som não atravessa a ponte.** Ele vai para a
                         // mistura, aqui em Rust, e nunca para a casca: a janela
@@ -8029,6 +8164,7 @@ impl Motor {
                 self.avisos.clone(),
                 FonteDaTelaAlheia::Midia(recepcao),
                 DeOndeVeioATela::Servidor(Arc::clone(&self.repasse)),
+                self.midia_cega.clone(),
             ),
             Ok(None) => tracing::warn!(
                 "o servidor mandou uma transmissão pela mídia a uma conexão que não a ligou"

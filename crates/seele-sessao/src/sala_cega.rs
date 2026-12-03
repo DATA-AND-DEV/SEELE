@@ -447,6 +447,8 @@ mod armado {
         acaso: Acaso,
         chaveiro: Option<Chaveiro>,
         convites_no_ar: VecDeque<[u8; 32]>,
+        /// O envelope do convite que chegou antes do segredo do link.
+        envelope_do_convite: Option<ServerMessage>,
     }
 
     impl From<Conteudo> for Aberta {
@@ -485,8 +487,28 @@ mod armado {
                 acaso,
                 chaveiro: None,
                 convites_no_ar: VecDeque::new(),
+                envelope_do_convite: None,
             });
             self.nascer_o_chaveiro();
+        }
+
+        /// **O segredo do `cego=` do link**, entregue depois de armar (a casca
+        /// lê o link e conecta antes de entregá-lo). Se o envelope do convite
+        /// já chegou, ele é aberto agora: as chaves entram e as trancadas
+        /// abrem.
+        pub fn entregar_segredo_do_link(&mut self, segredo: [u8; 32]) -> Changed {
+            self.cego.esperado |= !self.cego.servidor_cego;
+            let Some(armado) = self.cego.armado.as_mut() else {
+                return Changed::default();
+            };
+            armado.segredo_do_link = Some(segredo);
+            if let Some(chaveiro) = armado.chaveiro.take() {
+                armado.chaveiro = Some(chaveiro.com_segredo_do_convite(segredo));
+            }
+            match armado.envelope_do_convite.take() {
+                Some(envelope) => self.dobrar_no_chaveiro(&envelope),
+                None => Changed::default(),
+            }
         }
 
         /// O chaveiro, quando o `Room` está armado e sabe quem é.
@@ -581,6 +603,12 @@ mod armado {
             let Some(chaveiro) = armado.chaveiro.as_mut() else {
                 return Changed::default();
             };
+            if matches!(mensagem, ServerMessage::CegoEnvelopeDoConvite { .. })
+                && armado.segredo_do_link.is_none()
+            {
+                armado.envelope_do_convite = Some(mensagem.clone());
+                return Changed::default();
+            }
             let mut acaso = armado.acaso;
             let recebido = chaveiro.receber(mensagem, &mut acaso);
             let criou_a_primeira = recebido
@@ -976,6 +1004,50 @@ mod testes {
             };
             let segredo = convite.segredo.as_deref().unwrap();
             assert!(seele_proto::cego::segredo_do_link(segredo).is_ok());
+        }
+
+        #[test]
+        fn o_segredo_que_chega_depois_do_envelope_abre_o_convite() {
+            let mut dono = armada();
+            let envelopes = primeira_epoca(&mut dono);
+            dono.apply(&chaves_para(&envelopes, EU));
+            let ClientMessage::CegoCriarConvite { envelope, .. } =
+                dono.pedir_convite_cego("Ana".into(), true).unwrap()
+            else {
+                panic!()
+            };
+            dono.apply(&ServerMessage::CegoConviteCriado {
+                token: "tok".into(),
+            });
+            let segredo = dono.convites_criados()[0].segredo.clone().unwrap();
+            let segredo = seele_proto::cego::segredo_do_link(&segredo).unwrap();
+
+            // A Ana entra pelo link: o envelope chega antes de a casca
+            // entregar o segredo.
+            let mut ana = Room::new();
+            ana.adopt(
+                &crate::SessionInfo {
+                    id: SessionId(2),
+                    person: ANA,
+                    ssrc: Ssrc(20),
+                    server: "Casa".into(),
+                    voice_rooms: Vec::new(),
+                    channels: Vec::new(),
+                    permissions: Vec::new(),
+                },
+                "ana",
+            );
+            ana.armar_cego(ChaveDeEnvelope::da_semente(&semente(ANA)), None, acaso);
+            ana.apply(&estado());
+            ana.apply(&ServerMessage::CegoEnvelopeDoConvite { envelope });
+            assert!(!retrato_cego(&ana).unwrap().tem_a_chave);
+            let mudou = ana.entregar_segredo_do_link(segredo);
+            assert!(mudou.server);
+            assert!(retrato_cego(&ana).unwrap().tem_a_chave);
+            assert!(matches!(
+                &ana.cego_a_mandar()[..],
+                [ClientMessage::CegoEntregar { .. }]
+            ));
         }
 
         /// **Os dois caminhos dão o mesmo retrato**: o `Room` armado (o app)

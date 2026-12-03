@@ -1111,6 +1111,8 @@ pub struct Transmissao {
     /// A nuvem de quem hospeda (ADR 0075): ligada, os quadros saem por ela,
     /// cifrados, e não pela mídia de quem hospeda.
     nuvem: Option<crate::nuvem::membro::TelaNaNuvem>,
+    /// Num servidor cego (ADR 0076), a cifra de cada quadro e do som.
+    cega: Option<crate::midia_cega::MidiaCega>,
     cabecalho: ScreenHeader,
     balde: Balde,
     em_voo: Option<ChaveEmVoo>,
@@ -1175,6 +1177,7 @@ impl Transmissao {
             fluxo: Some(fluxo),
             midia: None,
             nuvem: None,
+            cega: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1210,6 +1213,7 @@ impl Transmissao {
             fluxo: None,
             midia: Some((remetente, agora)),
             nuvem: None,
+            cega: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1226,6 +1230,24 @@ impl Transmissao {
     pub fn pela_nuvem(mut self, nuvem: Option<crate::nuvem::membro::TelaNaNuvem>) -> Self {
         self.nuvem = nuvem;
         self
+    }
+
+    /// Num servidor cego (ADR 0076), cada quadro e cada pacote de som saem
+    /// cifrados com o rodapé cego, e o cabeçalho de quadro (5 bytes) em claro.
+    #[must_use]
+    pub fn com_midia_cega(mut self, cega: Option<crate::midia_cega::MidiaCega>) -> Self {
+        self.cega = cega;
+        self
+    }
+
+    /// A fonte desta transmissão, para a cifra cega.
+    fn fonte_cega(&self, som: bool) -> crate::midia_cega::Fonte {
+        use crate::midia_cega::Fonte;
+        match (som, self.cabecalho.source) {
+            (true, _) => Fonte::SomDaTela,
+            (false, seele_proto::screen::ScreenSource::Camera) => Fonte::Camera,
+            (false, _) => Fonte::Tela,
+        }
     }
 
     /// Um quadro ou um pacote de som pela mídia. O relógio é o tempo desde a
@@ -1353,6 +1375,21 @@ impl Transmissao {
         if bytes.is_empty() {
             return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
         }
+        // O som da tela também sai cifrado num servidor cego (ADR 0076).
+        let cifrado;
+        let bytes = match &self.cega {
+            None => bytes,
+            Some(cega) => match cega.cifrar(self.fonte_cega(true), bytes) {
+                crate::midia_cega::Saida::Claro => bytes,
+                crate::midia_cega::Saida::Cifrado(pacote) => {
+                    cifrado = pacote;
+                    &cifrado[..]
+                }
+                crate::midia_cega::Saida::Largar => {
+                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                }
+            },
+        };
         if bytes.len() > MAX_QUADRO_LEN {
             return Ok(Envio::Descartado(MotivoDeDescarte::GrandeDemais));
         }
@@ -1458,6 +1495,23 @@ impl Transmissao {
             return Ok(Envio::Descartado(MotivoDeDescarte::QuadroChaveEmVoo));
         }
 
+        // **Num servidor cego o quadro sai cifrado** (ADR 0076), e sem
+        // remetente ainda não sai: nada em claro.
+        let cifrado;
+        let bytes = match &self.cega {
+            None => bytes,
+            Some(cega) => match cega.cifrar(self.fonte_cega(false), bytes) {
+                crate::midia_cega::Saida::Claro => bytes,
+                crate::midia_cega::Saida::Cifrado(quadro) => {
+                    cifrado = quadro;
+                    &cifrado[..]
+                }
+                crate::midia_cega::Saida::Largar => {
+                    self.descartados += 1;
+                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                }
+            },
+        };
         if bytes.is_empty() {
             self.descartados += 1;
             return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));

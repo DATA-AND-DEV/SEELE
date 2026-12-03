@@ -1123,6 +1123,15 @@ pub enum Event {
     /// [`Snapshot::icon_revision`] and fetch it with
     /// [`crate::Connection::server_icon`] when the number moves.
     ServerChanged,
+    /// **Um convite com a chave ficou pronto** (servidor cego, ADR 0076): o
+    /// link leva `convite=<token>` e `cego=<segredo>`. O segredo é só do link.
+    ConviteCegoCriado {
+        /// O token do convite.
+        token: String,
+        /// O segredo do `cego=`, em base64url. `None` se esta conexão não
+        /// guardava o segredo (não acontece no app).
+        segredo: Option<String>,
+    },
     /// Os cargos desta sessão mudaram: chegou um `QuadroDeCargos`, um
     /// `SuasPermissoes` ou um `CargoRecusado` (ADR 0064). A casca relê
     /// [`crate::Connection::cargos_na_tela`] quando a `marca` anda — sem laço de
@@ -2203,6 +2212,10 @@ pub enum ConnectionError {
     /// Zero, ímpar que virou zero, ou acima de 1080p. Respondido antes de
     /// qualquer coisa sair, pela mesma régua do cabeçalho de abertura.
     CameraBadSize,
+    /// **Servidor cego, ainda sem a chave** (ADR 0076): nada sai em claro, e
+    /// sem a chave do grupo não dá para cifrar. Ela chega quando alguém do
+    /// grupo estiver conectado.
+    AindaSemAChave,
 }
 
 impl std::fmt::Display for ConnectionError {

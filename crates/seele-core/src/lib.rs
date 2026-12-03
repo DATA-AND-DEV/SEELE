@@ -94,6 +94,9 @@ pub use seele_sessao::volta;
 pub mod arquivo_local;
 pub mod bomba;
 pub mod caminho;
+pub mod cego;
+/// A voz, a tela e a câmera num servidor cego (ADR 0076).
+pub mod midia_cega;
 pub mod chegada;
 pub mod client;
 pub mod confere_codigo;

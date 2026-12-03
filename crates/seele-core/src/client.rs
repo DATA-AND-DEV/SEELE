@@ -260,9 +260,18 @@ pub struct MediaChannel {
     /// A voz pela nuvem (ADR 0075): com ela ligada, a voz sai por ela, e o que
     /// chega dela entra aqui como se tivesse vindo de quem hospeda.
     nuvem: Option<crate::nuvem::membro::VozDaNuvem>,
+    /// A cifra da voz num servidor cego (ADR 0076).
+    cega: crate::midia_cega::MidiaCega,
 }
 
 impl MediaChannel {
+    /// A cifra da mídia desta conexão num servidor cego (ADR 0076): quem
+    /// segura a sessão lhe dá as chaves e os remetentes.
+    #[must_use]
+    pub fn midia_cega(&self) -> crate::midia_cega::MidiaCega {
+        self.cega.clone()
+    }
+
     /// Sends one media datagram, on the `voz` channel of the link (unordered,
     /// no retransmission: D4 da 0.17).
     ///
@@ -274,6 +283,10 @@ impl MediaChannel {
     /// Fails if the datagram is larger than `seele_enlace::MAX_VOZ` or the
     /// connection is gone.
     pub fn send(&self, datagram: Vec<u8>) -> Result<()> {
+        // Num servidor cego o Opus sai cifrado, e sem remetente ainda não sai.
+        let Some(datagram) = self.cega.cifrar_datagrama(datagram) else {
+            return Ok(());
+        };
         if let Some(nuvem) = self.nuvem.as_ref().filter(|n| n.ligada()) {
             nuvem.mandar(&datagram);
             return Ok(());
@@ -289,6 +302,16 @@ impl MediaChannel {
     ///
     /// Fails when the connection closes.
     pub async fn next(&self) -> Result<Vec<u8>> {
+        // Num servidor cego o que não abre (ou é a voz calada) não chega.
+        loop {
+            let datagrama = self.next_cru().await?;
+            if let Some(datagrama) = self.cega.decifrar_datagrama(datagrama) {
+                return Ok(datagrama);
+            }
+        }
+    }
+
+    async fn next_cru(&self) -> Result<Vec<u8>> {
         let Some(nuvem) = self.nuvem.as_ref() else {
             return self
                 .connection
@@ -518,6 +541,10 @@ pub struct Client {
     /// A nuvem de voz e tela (protocolo 15, ADR 0075), quando o servidor a
     /// fala. Ela só sai do chão se quem hospeda a ligar (`NuvemLigada`).
     nuvem: Option<crate::nuvem::membro::NuvemDoCliente>,
+    /// A cifra da mídia num servidor cego (ADR 0076): a voz, a tela e a
+    /// câmera desta conexão, e o que chega delas. Num servidor comum deixa
+    /// passar como veio.
+    midia_cega: crate::midia_cega::MidiaCega,
     /// As transmissões que esta sessão pediu para assistir: a volta da nuvem
     /// pede de novo cada uma (ADR 0075, item 8).
     assistidas: std::collections::BTreeSet<ScreenId>,
@@ -935,6 +962,7 @@ impl Client {
         Ok(Self {
             midia,
             nuvem,
+            midia_cega: crate::midia_cega::MidiaCega::default(),
             assistidas: std::collections::BTreeSet::new(),
             ultima_abertura: None,
             connection,
@@ -1056,12 +1084,25 @@ impl Client {
     #[must_use]
     pub fn media(&self) -> MediaChannel {
         MediaChannel {
+            cega: self.midia_cega.clone(),
             connection: self.connection.clone(),
             nuvem: self
                 .nuvem
                 .as_ref()
                 .map(crate::nuvem::membro::NuvemDoCliente::voz),
         }
+    }
+
+    /// A cifra da mídia desta conexão num servidor cego (ADR 0076).
+    #[must_use]
+    pub fn midia_cega(&self) -> crate::midia_cega::MidiaCega {
+        self.midia_cega.clone()
+    }
+
+    /// Usa esta cifra de mídia, e não a que a conexão trouxe: quem segura a
+    /// sessão a carrega através das reconexões.
+    pub fn usar_midia_cega(&mut self, cega: crate::midia_cega::MidiaCega) {
+        self.midia_cega = cega;
     }
 
     /// A nuvem desta conexão (protocolo 15), se o servidor a fala.
@@ -1619,6 +1660,27 @@ impl Client {
 
     /// Escreve uma mensagem **depois de conferir o portão de versão**: a que o
     /// servidor negociado não conhece não sai.
+    /// Escreve uma mensagem do servidor cego (ADR 0076): só as `Cego*` que o
+    /// app manda, e só a um servidor que negociou o fio delas (o portão de
+    /// sempre). Qualquer outra é recusada aqui, sem sair: esta porta não é um
+    /// atalho para o resto do vocabulário.
+    ///
+    /// # Errors
+    ///
+    /// [`ServidorAntigo`], uma mensagem que não é cega, ou o fluxo fechado.
+    pub async fn escrever_cego(&mut self, mensagem: &ClientMessage) -> Result<()> {
+        if !matches!(
+            mensagem,
+            ClientMessage::CegoNovaEpoca { .. }
+                | ClientMessage::CegoEntregar { .. }
+                | ClientMessage::CegoCriarConvite { .. }
+                | ClientMessage::CegoPedirRemetente
+        ) {
+            anyhow::bail!("só as mensagens cegas saem por esta porta");
+        }
+        self.escrever_com_portao(mensagem).await
+    }
+
     async fn escrever_com_portao(&mut self, mensagem: &ClientMessage) -> Result<()> {
         if let Err(erro) = seele_sessao::perfil::portao_do_cliente(mensagem, self.carimbo) {
             return Err(anyhow::Error::new(ServidorAntigo(erro)));
@@ -2238,7 +2300,8 @@ impl Client {
     /// `&self` não atravessaria o `tokio::spawn`.
     #[must_use]
     pub fn escoadouro_de_tela(&self) -> crate::bomba::Escoadouro {
-        let escoadouro = crate::bomba::Escoadouro::nova(self.connection.clone());
+        let escoadouro = crate::bomba::Escoadouro::nova(self.connection.clone())
+            .com_midia_cega(self.midia_cega.clone());
         match &self.midia {
             // Com a mídia ligada, a transmissão sobe por ela: o escoadouro
             // leva o remetente e por onde dizer a abertura de cada geração.
@@ -3976,7 +4039,9 @@ async fn handshake(
                 nickname: nickname.to_owned(),
                 public_key: signing_key.verifying_key().to_bytes().to_vec(),
                 join_secret: join_secret.map(str::to_owned),
-                material_e2ee: None,
+                // O material do servidor cego (ADR 0076), sempre: um servidor
+                // comum o ignora, e um cego sela a chave do grupo para ele.
+                material_e2ee: Some(crate::cego::material_do_hello(signing_key)),
             },
         ),
     )
@@ -4255,6 +4320,33 @@ impl Transfers {
     pub async fn send_attachment(
         &self,
         request: &AttachmentRequest<'_>,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<Sent> {
+        self.send_attachment_com(request, None, progress).await
+    }
+
+    /// [`Self::send_attachment`] **num servidor cego** (ADR 0076): os bytes
+    /// que sobem são os do arquivo cifrado por `cifra`, e o tamanho e o hash
+    /// declarados são os dele. O nome, o tipo e o corpo do `request` já têm
+    /// de vir neutros e cifrados (quem chama os montou com o chaveiro).
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::send_attachment`].
+    pub async fn send_attachment_cego(
+        &self,
+        request: &AttachmentRequest<'_>,
+        cifra: &crate::cego::CifraDoAnexo,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<Sent> {
+        self.send_attachment_com(request, Some(cifra), progress)
+            .await
+    }
+
+    async fn send_attachment_com(
+        &self,
+        request: &AttachmentRequest<'_>,
+        cifra: Option<&crate::cego::CifraDoAnexo>,
         mut progress: impl FnMut(u64, u64),
     ) -> Result<Sent> {
         use seele_proto::attachment::{AttachmentHeader, ContentDigest, BLOCK_LEN};
@@ -4265,16 +4357,27 @@ impl Transfers {
         // last byte — and holding the file in memory to avoid the second read
         // is the thing this design refuses everywhere else.
         let mut file = tokio::fs::File::open(request.path).await?;
-        let declared_len = file.metadata().await?.len();
+        let tamanho_claro = file.metadata().await?.len();
         let mut digest = ContentDigest::new();
         let mut block = vec![0_u8; BLOCK_LEN];
-        loop {
-            let read = file.read(&mut block).await?;
-            if read == 0 {
-                break;
+        // Num servidor cego as duas passadas cifram com o mesmo sal, e saem
+        // os mesmos bytes: o hash é o do cifrado, sem guardar o cifrado.
+        let declared_len = if let Some(cifra) = cifra {
+            let mut leitor = cifra.leitor(tamanho_claro);
+            while let Some(pedaco) = leitor.proximo(&mut file).await? {
+                digest.feed(&pedaco);
             }
-            digest.feed(block.get(..read).unwrap_or_default());
-        }
+            crate::cego::CifraDoAnexo::tamanho(tamanho_claro)
+        } else {
+            loop {
+                let read = file.read(&mut block).await?;
+                if read == 0 {
+                    break;
+                }
+                digest.feed(block.get(..read).unwrap_or_default());
+            }
+            tamanho_claro
+        };
         let content_hash = digest.finish();
 
         let mut stream = self.connection.open_uni().await?;
@@ -4310,7 +4413,17 @@ impl Transfers {
         let mut file = tokio::fs::File::open(request.path).await?;
         let mut sent = 0_u64;
         progress(0, declared_len);
-        loop {
+        if let Some(cifra) = cifra {
+            let mut leitor = cifra.leitor(tamanho_claro);
+            while let Some(pedaco) = leitor.proximo(&mut file).await? {
+                if let Err(error) = stream.write_all(&pedaco).await {
+                    return Ok(interpret(&error, sent));
+                }
+                sent = sent.saturating_add(pedaco.len() as u64);
+                progress(sent, declared_len);
+            }
+        }
+        while cifra.is_none() {
             let read = file.read(&mut block).await?;
             if read == 0 {
                 break;
