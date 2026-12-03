@@ -269,6 +269,41 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             resumo: "3c".repeat(32),
         }),
     );
+    controle.insert(
+        "cliente-nuvem-caiu".to_owned(),
+        quadro(&ClientMessage::NuvemCaiu),
+    );
+    controle.insert(
+        "cliente-nuvem-quero-publicar".to_owned(),
+        quadro(&ClientMessage::NuvemQueroPublicar),
+    );
+    controle.insert(
+        "servidor-nuvem-sua-vez".to_owned(),
+        quadro(&ServerMessage::NuvemSuaVez),
+    );
+    // O 16 (a 2.0): o servidor cego (ADR 0076).
+    controle.insert(
+        "cliente-cego-nova-epoca".to_owned(),
+        quadro(&ClientMessage::CegoNovaEpoca {
+            epoca: 2,
+            envelopes: vec![seele_proto::cego::EnvelopeDaChave {
+                para: seele_proto::ids::PersonId(3),
+                epoca: 2,
+                selado: vec![0xE5; seele_proto::cego::BYTES_DO_SELADO],
+            }],
+        }),
+    );
+    controle.insert(
+        "servidor-cego-gire".to_owned(),
+        quadro(&ServerMessage::CegoGire {
+            epoca: 3,
+            membros: vec![seele_proto::cego::ChaveDeMembro {
+                pessoa: seele_proto::ids::PersonId(3),
+                identidade: vec![0x1D; 32],
+                material: vec![0x3A; seele_proto::cego::BYTES_DO_MATERIAL],
+            }],
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

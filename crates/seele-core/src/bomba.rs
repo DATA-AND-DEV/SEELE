@@ -1230,6 +1230,8 @@ pub struct Escoadouro {
     /// Com isto, a transmissão sobe pela mídia RTP da conexão (ADR 0067) em
     /// vez de pelo canal `u`.
     midia: Option<SaidaDeMidia>,
+    /// Num servidor cego (ADR 0076), a cifra dos quadros e do som.
+    cega: Option<crate::midia_cega::MidiaCega>,
 }
 
 /// Por onde uma transmissão sobe pela mídia RTP: o remetente, e por onde a
@@ -1241,6 +1243,8 @@ pub struct SaidaDeMidia {
     pub remetente: crate::transporte::RemetenteDeMidia,
     /// A fila do que a mídia diz ao motor.
     pub avisos: tokio::sync::mpsc::UnboundedSender<crate::client::DaMidia>,
+    /// A nuvem da conexão (ADR 0075), quando o servidor a fala.
+    pub nuvem: Option<crate::nuvem::membro::TelaNaNuvem>,
 }
 
 impl std::fmt::Debug for Escoadouro {
@@ -1258,7 +1262,16 @@ impl Escoadouro {
         Self {
             conexao,
             midia: None,
+            cega: None,
         }
+    }
+
+    /// O mesmo escoadouro, cifrando cada quadro e o som num servidor cego
+    /// (ADR 0076). Num servidor comum a cifra deixa passar como veio.
+    #[must_use]
+    pub fn com_midia_cega(mut self, cega: crate::midia_cega::MidiaCega) -> Self {
+        self.cega = Some(cega);
+        self
     }
 
     /// O mesmo escoadouro, com a transmissão subindo pela mídia RTP.
@@ -1287,6 +1300,7 @@ impl Escoadouro {
             eventos,
             |_| {},
             None,
+            self.cega.as_ref(),
         )
         .await
     }
@@ -1312,6 +1326,7 @@ impl Escoadouro {
             eventos,
             espelho,
             pedido_de_chave,
+            self.cega.as_ref(),
         )
         .await
     }
@@ -1382,7 +1397,7 @@ pub async fn escoar(
     fonte: ScreenSource,
     eventos: &mut canal::Receiver<EventoDaBomba>,
 ) -> Result<Contagem, ErroDeTela> {
-    escoar_com_espelho(conexao, None, tela, fonte, eventos, |_| {}, None).await
+    escoar_com_espelho(conexao, None, tela, fonte, eventos, |_| {}, None, None).await
 }
 
 /// [`escoar`], com alguém olhando o que passa. Ver [`EspelhoDaTela`].
@@ -1394,6 +1409,9 @@ pub async fn escoar(
 /// # Errors
 ///
 /// As mesmas de [`escoar`].
+// O oitavo é a cifra cega (ADR 0076): cada um é um eixo diferente de por onde
+// e como sai, e juntá-los num tipo seria um tipo só para contar argumentos.
+#[allow(clippy::too_many_arguments)]
 pub async fn escoar_com_espelho(
     conexao: &crate::transporte::Conexao,
     midia: Option<&SaidaDeMidia>,
@@ -1402,6 +1420,7 @@ pub async fn escoar_com_espelho(
     eventos: &mut canal::Receiver<EventoDaBomba>,
     mut espelho: impl FnMut(EspelhoDaTela<'_>),
     pedido_de_chave: Option<&PedidoDeChave>,
+    cega: Option<&crate::midia_cega::MidiaCega>,
 ) -> Result<Contagem, ErroDeTela> {
     if let Some(pedido) = pedido_de_chave {
         pedido.ativar_confirmacao();
@@ -1444,6 +1463,9 @@ pub async fn escoar_com_espelho(
                             teto_bps,
                             Instant::now(),
                         )?;
+                        let nova = nova
+                            .pela_nuvem(saida.nuvem.clone())
+                            .com_midia_cega(cega.cloned());
                         // A abertura vai pelo controle, e quem escreve nele é
                         // o motor. Sem motor para ouvir, a transmissão acabou.
                         saida
@@ -1452,9 +1474,9 @@ pub async fn escoar_com_espelho(
                             .map_err(|_| ErroDeTela::Fluxo("o enlace acabou".into()))?;
                         nova
                     }
-                    None => {
-                        Transmissao::abrir(conexao, cabecalho, teto_bps, Instant::now()).await?
-                    }
+                    None => Transmissao::abrir(conexao, cabecalho, teto_bps, Instant::now())
+                        .await?
+                        .com_midia_cega(cega.cloned()),
                 });
                 geracao = nova;
                 chave_pendente = None;
@@ -2684,6 +2706,7 @@ pub(crate) mod tests {
                     &mut eventos,
                     |_| {},
                     Some(&pedido),
+                    None,
                 )
                 .await
             });
@@ -2769,6 +2792,7 @@ pub(crate) mod tests {
                 });
             },
             None,
+            None,
         )
         .await
         .expect("escoar até o fim pedido");
@@ -2824,6 +2848,7 @@ pub(crate) mod tests {
                     }
                 },
                 pedido.as_ref(),
+                None,
             )
             .await
             .expect("o laço acabou bem");
@@ -2954,6 +2979,7 @@ pub(crate) mod tests {
                 }
             },
             Some(&pedido),
+            None,
         )
         .await
         .unwrap();
@@ -3006,6 +3032,7 @@ pub(crate) mod tests {
                 &mut eventos,
                 |_| {},
                 Some(&pedido),
+                None,
             )
             .await
         });

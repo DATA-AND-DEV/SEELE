@@ -72,7 +72,16 @@ serde_json = "1.0.151"
 # que «compartilha» a tela, um servidor de mentira que só recusa, a prova
 # amarrada à impressão — falam pelo `seele-enlace`, como o servidor e o
 # cliente de verdade. O `quinn` e o `rustls` saíram com o QUIC.
-seele-enlace = { path = "../seele-enlace" }
+#
+# Com o SFU de teste (`teste::sfu`), para a voz e a tela pela nuvem de ponta a
+# ponta (ADR 0075, `tests/voz_e_tela_pela_nuvem.rs`). Nenhuma chamada à
+# Cloudflare real; a feature recusa um build otimizado.
+seele-enlace = { path = "../seele-enlace", features = ["sfu-de-teste"] }
+# A medida da nuvem na Cloudflare de verdade (`examples/nuvem_real.rs`, fora
+# do CI): o intermediário da API e as chamadas cruas do `assinatura`. As
+# mesmas versões e features do `seele-nuvem`: 0 crates novas no `Cargo.lock`.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 
 [lints]
 workspace = true

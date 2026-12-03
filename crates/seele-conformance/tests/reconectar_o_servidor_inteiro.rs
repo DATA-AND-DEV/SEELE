@@ -182,6 +182,7 @@ async fn a_pessoa(
         audio: true,
         capture_device: Some(mentira::id(APARELHO)),
         playback_device: Some(mentira::id(APARELHO)),
+        relays: None,
     };
     let foco = Arc::clone(foco);
     let (conexao, _) = tokio::task::spawn_blocking(move || {

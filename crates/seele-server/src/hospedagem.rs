@@ -50,6 +50,52 @@ fn config_guardada(
     }
 }
 
+/// De onde um servidor guardado tira o ponto de encontro (o degrau 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PontoDoGuardado {
+    /// O de `$SEELE_ENCONTRO`, ou nenhum: [`Hospedagem::iniciar`].
+    DoAmbiente,
+    /// O do projeto quando a variável não existe:
+    /// [`Hospedagem::iniciar_com_o_ponto_padrao`] (o botão HOSPEDAR).
+    Padrao,
+    /// O modo local, sem escada: [`Hospedagem::iniciar_local`].
+    Local,
+}
+
+/// Tudo o que sobe um servidor guardado ([`Hospedagem::iniciar_guardado`]).
+#[derive(Debug, Clone)]
+pub struct OpcoesDoGuardado {
+    /// A porta (zero nos testes).
+    pub porta: u16,
+    /// O banco.
+    pub banco: Location,
+    /// O nome do servidor.
+    pub nome: String,
+    /// A pasta dos MODs, se houver.
+    pub pasta_dos_mods: Option<crate::RaizesDosMods>,
+    /// De onde vem o ponto de encontro.
+    pub ponto: PontoDoGuardado,
+    /// **A nuvem de quem hospeda** (ADR 0075): o arquivo da credencial do SFU
+    /// (o mesmo `relay-cloudflare` do app) e a base da API. `None`, o caminho
+    /// de hoje.
+    pub nuvem: Option<crate::nuvem::ConfigDaNuvem>,
+}
+
+impl OpcoesDoGuardado {
+    /// As opções de sempre: sem MODs, sem nuvem, ponto do ambiente.
+    #[must_use]
+    pub fn novas(porta: u16, banco: Location, nome: &str) -> Self {
+        Self {
+            porta,
+            banco,
+            nome: nome.to_owned(),
+            pasta_dos_mods: None,
+            ponto: PontoDoGuardado::DoAmbiente,
+            nuvem: None,
+        }
+    }
+}
+
 /// O PERSISTENCE de um servidor hospedado, compartilhado com quem o hospeda.
 ///
 /// Apelido, e não o tipo escrito por extenso, porque quem chama é a casca do
@@ -292,6 +338,64 @@ pub struct Hospedagem {
     /// e o socket UDP só é devolvido ao sistema quando a **última** referência
     /// some. Sem esperá-la, encerrar e reabrir na mesma porta falha.
     aceitando: Option<tokio::task::JoinHandle<()>>,
+    /// A pasta das imagens dos perfis da sala pessoal ([`PastaDaSala`]), que
+    /// some com ela. `None` num servidor guardado: a dele é `perfis/` ao lado
+    /// do banco, e fica.
+    pasta_da_sala: Option<PastaDaSala>,
+}
+
+/// **A pasta temporária das imagens dos perfis da sala pessoal** (ADR 0068).
+///
+/// A sala é um servidor de banco em memória, e um banco em memória não tem
+/// pasta: sem esta, todo envio de foto e de capa voltava `SemPastaDePerfis`, o
+/// perfil padrão de quem entra chegava sem as imagens, e o cartão da ligação
+/// pessoal saía sem a capa que o mesmo cartão tem num servidor.
+///
+/// **Temporária, e não na pasta de dados do app**: a sala não guarda nada de
+/// uma ligação para a outra (o banco é de memória pelo mesmo motivo), e as
+/// imagens são de quem entrou, não de quem hospeda. Ela nasce vazia com a sala
+/// e é apagada quando a [`Hospedagem`] cai — no SAIR, na saída do app ou no
+/// `drop`. Só uma queda do processo a deixa para trás, na pasta temporária do
+/// sistema, que é dele limpar. O teto é o do perfil: duas imagens de
+/// [`seele_proto::perfil::TETO_DA_IMAGEM`] por pessoa, para no máximo
+/// [`crate::campainha::TETO_DA_LIGACAO`] pessoas.
+#[derive(Debug)]
+struct PastaDaSala {
+    caminho: std::path::PathBuf,
+}
+
+impl PastaDaSala {
+    /// Cria uma pasta nova e vazia em `std::env::temp_dir()`. O nome leva o
+    /// processo, um contador e o relógio: duas salas no mesmo processo (os
+    /// testes) e um processo novo com o mesmo número não caem na mesma pasta.
+    fn criar() -> Result<Self> {
+        static CONTADOR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let relogio = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |desde| desde.as_nanos());
+        let caminho = std::env::temp_dir().join(format!(
+            "seele-sala-perfis-{}-{}-{relogio}",
+            std::process::id(),
+            CONTADOR.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        ));
+        std::fs::create_dir(&caminho).map_err(|erro| {
+            anyhow::anyhow!(
+                "não deu para criar a pasta das imagens da sala em {}: {erro}",
+                caminho.display()
+            )
+        })?;
+        Ok(Self { caminho })
+    }
+}
+
+impl Drop for PastaDaSala {
+    fn drop(&mut self) {
+        if let Err(erro) = std::fs::remove_dir_all(&self.caminho) {
+            if erro.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(pasta = %self.caminho.display(), %erro, "a pasta das imagens da sala ficou para trás");
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for Hospedagem {
@@ -349,14 +453,53 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        Self::subir(
-            config_guardada(porta, banco, nome, pasta_dos_mods),
-            antes_de_aceitar,
-            |pelo, impressao, escuta| {
-                crate::alcance::encontro::Convocacao::do_ambiente(pelo, impressao, escuta)
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
             },
+            antes_de_aceitar,
         )
         .await
+    }
+
+    /// Um servidor guardado com todas as opções numa só: as três formas de
+    /// cima e a nuvem de quem hospeda (ADR 0075).
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar`].
+    pub async fn iniciar_guardado(
+        opcoes: OpcoesDoGuardado,
+        antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
+    ) -> Result<Self> {
+        let mut config = config_guardada(
+            opcoes.porta,
+            opcoes.banco,
+            &opcoes.nome,
+            opcoes.pasta_dos_mods,
+        );
+        config.nuvem = opcoes.nuvem;
+        match opcoes.ponto {
+            PontoDoGuardado::DoAmbiente => {
+                Self::subir(config, antes_de_aceitar, |pelo, impressao, escuta| {
+                    crate::alcance::encontro::Convocacao::do_ambiente(pelo, impressao, escuta)
+                })
+                .await
+            }
+            PontoDoGuardado::Padrao => {
+                Self::subir(config, antes_de_aceitar, |pelo, impressao, escuta| {
+                    crate::alcance::encontro::Convocacao::com_o_ponto_padrao(
+                        pelo, impressao, escuta,
+                    )
+                })
+                .await
+            }
+            PontoDoGuardado::Local => {
+                config.modo_local = true;
+                Self::subir(config, antes_de_aceitar, |_, _, _| None).await
+            }
+        }
     }
 
     /// [`Self::iniciar`], com o ponto de encontro do projeto quando
@@ -382,12 +525,13 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        Self::subir(
-            config_guardada(porta, banco, nome, pasta_dos_mods),
-            antes_de_aceitar,
-            |pelo, impressao, escuta| {
-                crate::alcance::encontro::Convocacao::com_o_ponto_padrao(pelo, impressao, escuta)
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ponto: PontoDoGuardado::Padrao,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
             },
+            antes_de_aceitar,
         )
         .await
     }
@@ -424,7 +568,86 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
     ) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, ponto, false).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            ponto,
+            false,
+            None,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
+    }
+
+    /// [`Self::iniciar_sala`], dizendo **este aparelho** no registro do ponto
+    /// (conta SEELE, decisão M): com a mesma pessoa em dois aparelhos, o ponto
+    /// novo dá as ligações ao último que ligou o receber, e o estado do
+    /// registro deste diz [`crate::alcance::encontro::EstadoDoRegistro::OutroAparelho`]
+    /// quando perdeu. Um ponto de antes ignora a linha.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_do_aparelho(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
+    ) -> Result<Self> {
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            ponto,
+            false,
+            aparelho,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
+    }
+
+    /// [`Self::iniciar_sala`] com **o que a sala atende além do `CHAMADO`**
+    /// (desenho de alcance): os pedidos da ponte de um amigo, direto no socket
+    /// dela, e as consultas de aceite que o ponto novo repassa
+    /// ([`crate::alcance::encontro::AtencoesDaSala`]).
+    ///
+    /// As atenções são montadas aqui, com a semente da sala (o atendente da
+    /// ponte abre os pedidos selados com ela): quem embute não precisa
+    /// carregá-la além desta chamada.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_com_atencoes(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        atencoes: impl FnOnce(&[u8; 32]) -> crate::alcance::encontro::AtencoesDaSala,
+    ) -> Result<Self> {
+        Self::iniciar_sala_completa(porta, semente, apelido, ponto, None, atencoes).await
+    }
+
+    /// A sala do app: **este aparelho** no registro (conta SEELE, decisão M)
+    /// **e** as atenções da ponte de um amigo e do aceite (desenho de alcance).
+    /// É [`Self::iniciar_sala_do_aparelho`] e [`Self::iniciar_sala_com_atencoes`]
+    /// juntas.
+    ///
+    /// # Errors
+    ///
+    /// Os mesmos de [`Self::iniciar_sala`].
+    pub async fn iniciar_sala_completa(
+        porta: u16,
+        semente: &[u8; 32],
+        apelido: &str,
+        ponto: Option<String>,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
+        atencoes: impl FnOnce(&[u8; 32]) -> crate::alcance::encontro::AtencoesDaSala,
+    ) -> Result<Self> {
+        let atencoes = atencoes(semente);
+        Self::subir_sala(porta, semente, apelido, ponto, false, aparelho, atencoes).await
     }
 
     /// **O modo local** (E9) de [`Self::iniciar`]: só loopback (`127.0.0.1`),
@@ -442,9 +665,15 @@ impl Hospedagem {
         pasta_dos_mods: Option<crate::RaizesDosMods>,
         antes_de_aceitar: impl FnOnce(&mut Persistence) -> Result<()>,
     ) -> Result<Self> {
-        let mut config = config_guardada(porta, banco, nome, pasta_dos_mods);
-        config.modo_local = true;
-        Self::subir(config, antes_de_aceitar, |_, _, _| None).await
+        Self::iniciar_guardado(
+            OpcoesDoGuardado {
+                pasta_dos_mods,
+                ponto: PontoDoGuardado::Local,
+                ..OpcoesDoGuardado::novas(porta, banco, nome)
+            },
+            antes_de_aceitar,
+        )
+        .await
     }
 
     /// **O modo local** (E9) da sala pessoal: só loopback, sem escada e sem
@@ -454,7 +683,16 @@ impl Hospedagem {
     ///
     /// Os mesmos de [`Self::iniciar_sala`].
     pub async fn iniciar_sala_local(porta: u16, semente: &[u8; 32], apelido: &str) -> Result<Self> {
-        Self::subir_sala(porta, semente, apelido, None, true).await
+        Self::subir_sala(
+            porta,
+            semente,
+            apelido,
+            None,
+            true,
+            None,
+            crate::alcance::encontro::AtencoesDaSala::default(),
+        )
+        .await
     }
 
     async fn subir_sala(
@@ -463,14 +701,20 @@ impl Hospedagem {
         apelido: &str,
         ponto: Option<String>,
         modo_local: bool,
+        aparelho: Option<crate::alcance::encontro::Aparelho>,
+        atencoes: crate::alcance::encontro::AtencoesDaSala,
     ) -> Result<Self> {
         let pessoa = ed25519_dalek::SigningKey::from_bytes(semente);
         let dono = pessoa.verifying_key().to_bytes();
+        // A foto e a capa de quem entra moram aqui enquanto a sala está no ar
+        // (`PastaDaSala`); o banco continua de memória.
+        let pasta_da_sala = PastaDaSala::criar()?;
         let config = ServerConfig {
             name: apelido.to_owned(),
             mods_dir: None,
             listen: SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, porta)),
             database: Location::Memory,
+            perfis: Some(pasta_da_sala.caminho.clone()),
             identidade: Some(crate::tls::Identity::da_semente(semente)?),
             voice_room_limit: u16::try_from(crate::campainha::TETO_DA_LIGACAO).unwrap_or(u16::MAX),
             sala: Some(crate::recepcao::Sala::de(dono)),
@@ -478,7 +722,7 @@ impl Hospedagem {
             ..ServerConfig::default()
         };
         let apelido = apelido.to_owned();
-        Self::subir(
+        let mut hospedagem = Self::subir(
             config,
             move |persistence| {
                 // A dona da sala é a proprietária (ADR 0064): declarada pela
@@ -494,10 +738,14 @@ impl Hospedagem {
             move |pelo, _, escuta| {
                 ponto.map(|ponto| {
                     crate::alcance::encontro::Convocacao::para_sala(pelo, escuta, pessoa, ponto)
+                        .com_o_aparelho(aparelho)
+                        .com_atencoes(atencoes)
                 })
             },
         )
-        .await
+        .await?;
+        hospedagem.pasta_da_sala = Some(pasta_da_sala);
+        Ok(hospedagem)
     }
 
     /// A recepção da sala pessoal, para o app assinar o toque e decidir. `None`
@@ -598,7 +846,21 @@ impl Hospedagem {
             endereco,
             escada: Some(escada),
             aceitando: Some(aceitando),
+            pasta_da_sala: None,
         })
+    }
+
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): a sala
+    /// pessoal e o HOSPEDAR AQUI alocam no relay de quem hospeda (a
+    /// Cloudflare dela) para quem entra pelo ponto sem caminho direto — só na
+    /// segunda chamada da mesma tentativa, e dentro dos tetos. Vale a partir
+    /// do próximo `CHAMADO`, e pode ser trocado com a hospedagem de pé (a
+    /// chave colada depois). `false` sem degrau 4 (modo local, sem ponto, ou
+    /// o ponto recusou): não há por onde alguém chegar a ele.
+    pub fn usar_o_relay(&self, relay: Option<crate::alcance::encontro::RelayDoAnfitriao>) -> bool {
+        self.escada
+            .as_ref()
+            .is_some_and(|escada| escada.usar_o_relay(relay))
     }
 
     /// Como está o registro assinado da sala pessoal no ponto de encontro
@@ -631,6 +893,14 @@ impl Hospedagem {
             mensagens_desconhecidas: desconhecidas.mensagens(),
             sessoes_com_desconhecidas: desconhecidas.sessoes(),
         }
+    }
+
+    /// Onde moram as imagens dos perfis deste servidor
+    /// ([`crate::diretorio_de_perfis`]); na sala pessoal, a pasta temporária
+    /// dela. `None` quando não há onde guardá-las.
+    #[must_use]
+    pub fn pasta_dos_perfis(&self) -> Option<&std::path::Path> {
+        self.server.server().perfis.as_deref()
     }
 
     /// Onde o servidor está escutando.
@@ -1166,7 +1436,74 @@ mod tests {
         assert_eq!(synchronous, 2, "o banco hospedado precisa usar FULL");
     }
 
+    /// **Na 2.0 a nuvem é opcional e nasce desligada** (plano 2.0, frente E):
+    /// nem a configuração de sempre, nem a do servidor guardado (a do app,
+    /// HOSPEDAR AQUI), nem a da sala pessoal ligam a nuvem. Só quem hospeda a
+    /// liga, com o próprio arquivo (`seeled --nuvem`, `OpcoesDoGuardado`).
+    #[test]
+    fn nenhum_servidor_nasce_com_a_nuvem_ligada() {
+        assert!(crate::ServerConfig::default().nuvem.is_none());
+        assert!(
+            OpcoesDoGuardado::novas(0, crate::persistence::Location::Memory, "Casa")
+                .nuvem
+                .is_none()
+        );
+        let guardada = config_guardada(0, crate::persistence::Location::Memory, "Casa", None);
+        assert!(guardada.nuvem.is_none());
+    }
+
     use super::*;
+
+    /// **A sala pessoal sobe com a pasta das imagens dos perfis, e ela some
+    /// com a sala** (ADR 0068). Sem ela o banco de memória recusava toda foto e
+    /// toda capa (`SemPastaDePerfis`), e o cartão da ligação saía sem a capa.
+    /// Um servidor guardado de banco em memória continua sem pasta: nenhuma
+    /// brota no diretório de onde o processo subiu. Que a pasta guarda e
+    /// entrega a capa é o teste de `tests/perfis.rs`.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_sala_pessoal_tem_a_pasta_dos_perfis_e_ela_some_com_a_sala() {
+        let sala = Hospedagem::iniciar_sala_local(0, &[7; 32], "Alexandre")
+            .await
+            .unwrap();
+        let pasta = sala
+            .pasta_dos_perfis()
+            .expect("a sala subiu sem a pasta das imagens dos perfis")
+            .to_path_buf();
+        assert!(
+            pasta.is_dir(),
+            "a pasta da sala não existe: {}",
+            pasta.display()
+        );
+        assert!(
+            std::fs::read_dir(&pasta).unwrap().next().is_none(),
+            "a sala nasceu com imagens de outra ligação"
+        );
+        // Uma imagem que alguém mandou durante a ligação.
+        std::fs::write(pasta.join("capa-de-alguem"), b"png").unwrap();
+
+        // Duas salas no mesmo processo não dividem a pasta.
+        let outra = Hospedagem::iniciar_sala_local(0, &[8; 32], "Rafa")
+            .await
+            .unwrap();
+        assert_ne!(outra.pasta_dos_perfis(), Some(pasta.as_path()));
+        let da_outra = outra.pasta_dos_perfis().unwrap().to_path_buf();
+
+        sala.encerrar().await;
+        assert!(
+            !pasta.exists(),
+            "a pasta da sala ficou depois do SAIR: {}",
+            pasta.display()
+        );
+        // E no `drop`, sem o SAIR.
+        drop(outra);
+        assert!(!da_outra.exists(), "a pasta da sala ficou depois do drop");
+
+        let guardado = Hospedagem::iniciar_local(0, Location::Memory, "Casa", None, |_| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(guardado.pasta_dos_perfis(), None);
+        guardado.encerrar().await;
+    }
 
     /// **O modo local (E9): só loopback, e a escada não sobe.** Com o ponto
     /// de encontro **pedido** pelo ambiente (um endereço de documentação, que

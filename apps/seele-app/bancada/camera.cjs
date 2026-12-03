@@ -207,9 +207,9 @@ function instalarOsOlhos() {
   window.olhos = {
     aVista,
     controle: () => [document.getElementById("operador-camera"), ...document.querySelectorAll("#chamada-controles button")]
-      .filter((b) => b && /CÂMERA/.test(b.getAttribute("aria-label") ?? "")).find(aVista) ?? null,
+      .filter((b) => b && /câmera/i.test(b.getAttribute("aria-label") ?? "")).find(aVista) ?? null,
     compartilhar: () => [document.getElementById("operador-vista"), ...document.querySelectorAll("#chamada-controles button")]
-      .filter((b) => b && /COMPARTILHAR/.test(b.getAttribute("aria-label") ?? "")).find(aVista) ?? null,
+      .filter((b) => b && /compartilhar/i.test(b.getAttribute("aria-label") ?? "")).find(aVista) ?? null,
     frase: () => [document.getElementById("camera-estado"), document.getElementById("chamada-camera-estado")].find(aVista) ?? null,
   };
 }
@@ -273,13 +273,15 @@ async function aCameraNoAr(navegador, servidor, medida) {
   let b = await botao(pagina);
   assert.deepEqual(
     [b.escondido, b.rotulo, b.apertado, b.desligado, b.estado, b.temDesenho],
-    [false, "LIGAR A CÂMERA", "false", "false", "desligada", true], `o controle antes de ligar: ${JSON.stringify(b)}`);
+    [false, "Ligar a câmera", "false", "false", "desligada", true], `o controle antes de ligar: ${JSON.stringify(b)}`);
   assert.match(b.dica, /mostrar a sua câmera para quem está em Sala principal/);
   assert.ok(b.altura >= 40 && b.largura >= 40, `o alvo do controle é menor que o dos vizinhos: ${b.largura}×${b.altura}`);
   const vizinhos = () => pagina.evaluate(() => {
     const a = olhos.compartilhar().getBoundingClientRect();
     const c = olhos.controle().getBoundingClientRect();
-    return { mesmaLinha: Math.abs(a.top - c.top) < 2, aoLado: c.left >= a.right - 1 && c.left - a.right < 40, mesmaAltura: Math.abs(a.height - c.height) < 2 };
+    // A câmera logo à esquerda do compartilhar: a ordem do protótipo aprovado
+    // da 2.0 (câmera, tela), a mesma no painel, na bandeja e no cartão.
+    return { mesmaLinha: Math.abs(a.top - c.top) < 2, aoLado: a.left >= c.right - 1 && a.left - c.right < 40, mesmaAltura: Math.abs(a.height - c.height) < 2 };
   });
   assert.deepEqual(await vizinhos(), { mesmaLinha: true, aoLado: true, mesmaAltura: true }, "na chamada, a CÂMERA não está ao lado do COMPARTILHAR");
   // E no cartão do operador, com a conversa à frente: o mesmo controle, ao lado do mesmo vizinho.
@@ -299,9 +301,9 @@ async function aCameraNoAr(navegador, servidor, medida) {
   await clicar(pagina);
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "no-ar");
   b = await botao(pagina);
-  assert.deepEqual([b.rotulo, b.apertado, b.estado], ["DESLIGAR A CÂMERA", "true", "no-ar"]);
+  assert.deepEqual([b.rotulo, b.apertado, b.estado], ["Desligar a câmera", "true", "no-ar"]);
   assert.equal(b.dica, "parar de mostrar a sua câmera");
-  assert.match((await estado(pagina)).texto, /^SUA CÂMERA ESTÁ INDO PARA A SALA\./);
+  assert.match((await estado(pagina)).texto, /^Sua câmera está ligada na sala\./);
   assert.equal(await pagina.evaluate(() => banca.pedidosDeMidia), 1);
   const pedido = await pagina.evaluate(() => banca.ultimoPedido);
   assert.equal(pedido.audio, false, "a câmera pediu som");
@@ -320,8 +322,8 @@ async function aCameraNoAr(navegador, servidor, medida) {
   const p = await previa(pagina);
   assert.deepEqual([p.escondida, p.temMidia, p.mudo, p.trilhasVivas], [false, true, true, 1], `a prévia: ${JSON.stringify(p)}`);
   assert.equal(await pagina.evaluate(() => document.getElementById("camera-previa").srcObject.getVideoTracks()[0].contentHint), "motion");
-  assert.equal(await pagina.evaluate(() => document.getElementById("palco-quem").textContent), "SUA CÂMERA");
-  assert.equal(await pagina.evaluate(() => document.getElementById("palco-titulo-tipo").textContent), "CÂMERA");
+  assert.equal(await pagina.evaluate(() => document.getElementById("palco-quem").textContent), "Sua câmera");
+  assert.equal(await pagina.evaluate(() => document.getElementById("palco-titulo-tipo").textContent), "Câmera");
   // O COMPARTILHAR não se acende pela câmera: ele continua oferecendo a tela.
   assert.equal(await pagina.evaluate(() => document.getElementById("operador-vista").dataset.modo), "compartilhar");
   assert.equal(await pagina.evaluate(() => document.getElementById("operador-trocar-tela").hidden), true);
@@ -377,7 +379,7 @@ async function aCameraNoAr(navegador, servidor, medida) {
 
   await pagina.evaluate(() => banca.emitir({ CameraPaused: { screen: banca.camera.tela, reason: "SinalCritico" } }));
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "parada");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA PAROU PARA A VOZ NÃO PICOTAR\./);
+  assert.match((await estado(pagina)).texto, /^A câmera foi pausada para manter a voz clara\./);
   await pagina.waitForTimeout(250);
   const naParada = (await quadros(pagina)).length;
   await pagina.waitForTimeout(400);
@@ -403,8 +405,8 @@ async function aCameraNoAr(navegador, servidor, medida) {
     let vezes = 0;
     banca.falharOQuadro = () => (++vezes === 1 ? { CameraQueueFull: { dropped: 3 } } : null);
   });
-  await pagina.waitForFunction(() => /QUADROS FICARAM/i.test(olhos.frase()?.textContent ?? ""));
-  assert.match((await estado(pagina)).texto, /^A CONEXÃO NÃO ESTÁ LEVANDO A CÂMERA NO RITMO DELA\.\n3 quadros ficaram para trás/);
+  await pagina.waitForFunction(() => /imagens ficaram/i.test(olhos.frase()?.textContent ?? ""));
+  assert.match((await estado(pagina)).texto, /^Sua internet está lenta para a câmera\.\n3 imagens ficaram para trás/);
   assert.equal((await botao(pagina)).estado, "no-ar", "a fila cheia desligou a câmera");
   await pagina.waitForFunction((n) => banca.quadros.slice(n + 1).some((quadro) => quadro.cabecalhos["seele-chave"] === "1"), antesDaFila);
   await captura(pagina, `camera-fila-cheia-${sufixo}`);
@@ -441,7 +443,7 @@ async function aCameraNoAr(navegador, servidor, medida) {
   const depois = await previa(pagina);
   assert.deepEqual([depois.escondida, depois.temMidia], [true, false], "a prévia ficou depois de desligar");
   b = await botao(pagina);
-  assert.deepEqual([b.rotulo, b.apertado], ["LIGAR A CÂMERA", "false"]);
+  assert.deepEqual([b.rotulo, b.apertado], ["Ligar a câmera", "false"]);
   const parados = (await quadros(pagina)).length;
   await pagina.waitForTimeout(400);
   assert.equal((await quadros(pagina)).length, parados, "a câmera desligada continuou mandando quadros");
@@ -456,7 +458,7 @@ async function aCameraNoAr(navegador, servidor, medida) {
     banca.emitir({ ScreenClosed: { screen: tela } });
   });
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "desligada");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA FOI DESLIGADA\./);
+  assert.match((await estado(pagina)).texto, /^A câmera foi desligada\./);
   assert.equal((await previa(pagina)).temMidia, false, "a câmera ficou acesa depois de o servidor encerrar a transmissão");
 
   // E o núcleo que responde que não há mais câmera: o mesmo fim, dito.
@@ -464,7 +466,7 @@ async function aCameraNoAr(navegador, servidor, medida) {
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "no-ar");
   await pagina.evaluate(() => { banca.falharOQuadro = "CameraNotLive"; });
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "desligada");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA FOI DESLIGADA\./);
+  assert.match((await estado(pagina)).texto, /^A câmera foi desligada\./);
 
   assert.deepEqual(erros, [], `a página estourou: ${erros.join(" | ")}`);
   await contexto.close();
@@ -479,8 +481,8 @@ async function noLugarDaTela(navegador, servidor) {
   await captura(pagina, "camera-com-a-tela-no-ar-chromium-1280x800");
   await clicar(pagina);
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "no-ar");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA ENTROU NO LUGAR DA TELA\.\nUma pessoa mostra uma imagem por vez/);
-  assert.equal(await pagina.evaluate(() => document.getElementById("anuncio").textContent.startsWith("A CÂMERA ENTROU NO LUGAR DA TELA.")), true,
+  assert.match((await estado(pagina)).texto, /^A câmera substituiu a tela compartilhada\.\nUma pessoa mostra uma imagem por vez/);
+  assert.equal(await pagina.evaluate(() => document.getElementById("anuncio").textContent.startsWith("A câmera substituiu a tela compartilhada.")), true,
     "a troca não foi anunciada a quem não vê a tela");
   await captura(pagina, "camera-no-lugar-da-tela-chromium-1280x800");
   assert.deepEqual(erros, []);
@@ -516,10 +518,10 @@ async function noServidorAntigo(navegador, servidor, motor, medida) {
   const [largura, altura] = medida;
   const { pagina, contexto, erros } = await abrir(navegador, servidor, { protocolo: 12, largura, altura });
   const b = await botao(pagina);
-  assert.deepEqual([b.escondido, b.desligado, b.dica], [false, "true", "este servidor é de antes da 1.0 e ainda não tem câmera"]);
+  assert.deepEqual([b.escondido, b.desligado, b.dica], [false, "true", "este servidor é de uma versão antiga e ainda não tem câmera"]);
   await clicar(pagina);
   await pagina.waitForFunction(() => Boolean(olhos.frase()));
-  assert.match((await estado(pagina)).texto, /^ESTE SERVIDOR É DE ANTES DA 1\.0 E AINDA NÃO TEM CÂMERA\.\nA câmera chega quando o dono do servidor atualizar o SEELE\./);
+  assert.match((await estado(pagina)).texto, /^Este servidor é de uma versão antiga e ainda não aceita câmera\.\nA câmera chega quando o dono do servidor atualizar o SEELE\./);
   assert.equal(await pagina.evaluate(() => banca.pedidosDeMidia), 0, "num servidor antigo a câmera foi pedida ao sistema");
   assert.equal((await chamadasDe(pagina, "compartilhar_camera")).length + (await chamadasDe(pagina, "codificacao_da_camera")).length, 0);
   assert.equal(await pagina.evaluate(() => banca.quadros.length), 0);
@@ -536,7 +538,7 @@ async function recusadaPeloNucleo(navegador, servidor) {
   await pagina.evaluate(() => { banca.protocolo = 12; });
   await clicar(pagina);
   await pagina.waitForFunction(() => Boolean(olhos.frase()) && document.getElementById("operador-camera").dataset.estado === "desligada");
-  assert.match((await estado(pagina)).texto, /^ESTE SERVIDOR É DE ANTES DA 1\.0/);
+  assert.match((await estado(pagina)).texto, /^Este servidor é de uma versão antiga/);
   assert.equal((await previa(pagina)).temMidia, false, "a câmera ficou acesa depois de o núcleo recusar");
   assert.deepEqual(erros, []);
   await contexto.close();
@@ -547,10 +549,10 @@ async function recusadaPeloNucleo(navegador, servidor) {
   await pagina.evaluate(() => { banca.mudo = true; });
   await clicar(pagina);
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "ligando");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA ESTÁ ABRINDO…/);
+  assert.match((await estado(pagina)).texto, /^Abrindo a câmera…/);
   await captura(pagina, "camera-abrindo-chromium-1280x800");
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "desligada", null, { timeout: 14_000 });
-  assert.match((await estado(pagina)).texto, /^O SERVIDOR NÃO CONFIRMOU A CÂMERA\./);
+  assert.match((await estado(pagina)).texto, /^O servidor não confirmou a câmera\./);
   assert.equal((await chamadasDe(pagina, "parar_de_compartilhar")).length, 1, "a câmera que não abriu não avisou o servidor que desistiu");
   assert.equal((await previa(pagina)).temMidia, false);
   assert.deepEqual(erros, []);
@@ -584,7 +586,7 @@ async function oRetratoAtrasado(navegador, servidor) {
     desenharORodapeDoOperador(sala, null);
   }, await sala());
   await pagina.waitForFunction(() => document.getElementById("operador-camera").dataset.estado === "desligada");
-  assert.match((await estado(pagina)).texto, /^A CÂMERA FOI DESLIGADA\./);
+  assert.match((await estado(pagina)).texto, /^A câmera foi desligada\./);
   assert.equal((await previa(pagina)).temMidia, false);
   assert.deepEqual(erros, []);
   await contexto.close();
@@ -608,8 +610,8 @@ async function quemAssiste(navegador, servidor, motor) {
     await atualizarChamada();
   });
   let visto = await ler();
-  assert.equal(visto.quem, "Lia · AO VIVO", "antes da abertura o palco afirma o que a transmissão mostra");
-  assert.equal(visto.titulo, "AO VIVO NESTA SALA");
+  assert.equal(visto.quem, "Lia · Ao vivo", "antes da abertura o palco afirma o que a transmissão mostra");
+  assert.equal(visto.titulo, "Ao vivo nesta sala");
   assert.ok(visto.botoes.every((b) => !/tela|câmera/i.test(b.dica)), `o botão de ver afirma o tipo antes de saber: ${JSON.stringify(visto.botoes)}`);
   await captura(pagina, `camera-assistindo-sem-tipo-${motor}-1280x800`);
 
@@ -618,8 +620,8 @@ async function quemAssiste(navegador, servidor, motor) {
     await new Promise((ok) => setTimeout(ok, 120));
   });
   visto = await ler();
-  assert.equal(visto.quem, "Lia · CÂMERA");
-  assert.equal(visto.titulo, "CÂMERA");
+  assert.equal(visto.quem, "Lia · Câmera");
+  assert.equal(visto.titulo, "Câmera");
   await captura(pagina, `camera-assistindo-camera-${motor}-1280x800`);
   // A de outra pessoa não é a minha: a prévia não aparece, e o palco arma o decodificador.
   assert.equal((await previa(pagina)).escondida, true, "a câmera de outra pessoa apareceu na prévia de quem assiste");
@@ -631,8 +633,8 @@ async function quemAssiste(navegador, servidor, motor) {
     await new Promise((ok) => setTimeout(ok, 120));
   });
   visto = await ler();
-  assert.equal(visto.quem, "Lia · TELA");
-  assert.equal(visto.titulo, "TELA COMPARTILHADA");
+  assert.equal(visto.quem, "Lia · Tela");
+  assert.equal(visto.titulo, "Tela compartilhada");
   assert.deepEqual(erros, []);
   await contexto.close();
 }
@@ -728,11 +730,11 @@ async function principal() {
     await rodar("a câmera no ar, 720×480", () => aCameraNoAr(chromium, servidor, [720, 480]));
     await rodar("a câmera no lugar da tela", () => noLugarDaTela(chromium, servidor));
     await rodar("negada, sem câmera, ocupada, sem codificador, sem captura", () => semACamera(chromium, servidor, "chromium", [
-      ["negada", { semCamera: "NotAllowedError" }, /^O SISTEMA NÃO DEU A CÂMERA AO SEELE\./, true],
-      ["sem-camera", { semCamera: "NotFoundError" }, /^NENHUMA CÂMERA FOI ENCONTRADA\./, true],
-      ["ocupada", { semCamera: "NotReadableError" }, /^A CÂMERA NÃO ABRIU\./, true],
-      ["sem-codificador", { semCodificador: true }, /^ESTA JANELA NÃO CODIFICA VÍDEO DE CÂMERA\./, false],
-      ["sem-captura", { semCamera: "sem-captura" }, /^ESTA JANELA NÃO TEM ACESSO A CÂMERAS\./, false],
+      ["negada", { semCamera: "NotAllowedError" }, /^O sistema bloqueou a câmera para o SEELE\./, true],
+      ["sem-camera", { semCamera: "NotFoundError" }, /^Nenhuma câmera encontrada\./, true],
+      ["ocupada", { semCamera: "NotReadableError" }, /^A câmera não abriu\./, true],
+      ["sem-codificador", { semCodificador: true }, /^Esta janela não consegue preparar o vídeo da câmera\./, false],
+      ["sem-captura", { semCamera: "sem-captura" }, /^Esta janela não tem acesso a câmeras\./, false],
     ]));
     await rodar("o servidor do protocolo 12, 1280×800", () => noServidorAntigo(chromium, servidor, "chromium", [1280, 800]));
     await rodar("o servidor do protocolo 12, 720×480", () => noServidorAntigo(chromium, servidor, "chromium", [720, 480]));
@@ -751,8 +753,8 @@ async function principal() {
     try {
       await rodar("WebKit: o servidor do protocolo 12", () => noServidorAntigo(webkit, servidor, "webkit", [1280, 800]));
       await rodar("WebKit: negada e sem câmera", () => semACamera(webkit, servidor, "webkit", [
-        ["negada", { semCamera: "NotAllowedError" }, /^O SISTEMA NÃO DEU A CÂMERA AO SEELE\./, true],
-        ["sem-camera", { semCamera: "NotFoundError" }, /^NENHUMA CÂMERA FOI ENCONTRADA\./, true],
+        ["negada", { semCamera: "NotAllowedError" }, /^O sistema bloqueou a câmera para o SEELE\./, true],
+        ["sem-camera", { semCamera: "NotFoundError" }, /^Nenhuma câmera encontrada\./, true],
       ]));
       await rodar("WebKit: quem assiste lê o tipo", () => quemAssiste(webkit, servidor, "webkit"));
     } finally {

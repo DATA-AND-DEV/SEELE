@@ -27,7 +27,7 @@ const assert = require("node:assert/strict");
 const { servir, respostas, retrato } = require("./telas.cjs");
 
 const CATALOGO = [{
-  id: "seele/perfis", autor: "seele", nome: "perfis", titulo: "PERFIS",
+  id: "seele/perfis", autor: "seele", nome: "perfis", titulo: "Perfis",
   resumo: "perfis", repo: "", oficial: true, nivel: "oficial", commit: "abc", notas: [],
   versoes: [
     { versao: "3.1.1", api: 4, publicado_em: 1, hash: "h1", alcanca: [], arquivos: [], nivel: "oficial", notas: [], commit: "c1" },

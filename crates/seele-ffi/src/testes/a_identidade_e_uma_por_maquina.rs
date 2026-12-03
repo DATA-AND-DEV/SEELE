@@ -255,3 +255,24 @@ fn so_um_lugar_monta_o_caminho_da_chave() {
         );
     }
 }
+
+/// **O id do aparelho mora com a identidade** (conta SEELE, decisão M): na
+/// pasta da variável, quando há, e o mesmo a cada leitura. É ele que vai na
+/// linha `APARELHO` do registro da sala.
+#[test]
+fn o_id_do_aparelho_mora_na_pasta_da_identidade_e_nao_muda() {
+    let maquina = pasta("aparelho-maquina");
+    let dados_da_linha = pasta("aparelho-linha");
+    let primeiro = super::aparelho_com(
+        dados_da_linha.to_str().unwrap(),
+        Some(maquina.to_str().unwrap()),
+    )
+    .expect("o id");
+    let de_novo = super::aparelho_com(
+        dados_da_linha.to_str().unwrap(),
+        Some(maquina.to_str().unwrap()),
+    );
+    assert_eq!(de_novo, Some(primeiro));
+    assert_eq!(std::fs::read(maquina.join("aparelho")).unwrap(), primeiro);
+    assert!(!dados_da_linha.join("aparelho").exists());
+}

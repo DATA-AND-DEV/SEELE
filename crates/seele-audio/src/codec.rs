@@ -13,7 +13,7 @@
 //! | `Application::Voip` | `specs/03-audio.md` | optimises for speech, not music |
 //! | 20 ms frames | `specs/03-audio.md` | the latency budget in ADR 0009 is built on it |
 //! | DTX on | `specs/03-audio.md` | silence costs nothing on the wire |
-//! | in-band FEC **off** | ADR 0010 | measured; it cost bitrate and bought nothing at the loss rates M1.6 produces |
+//! | in-band FEC **on** for speech, expected loss 10% | ADR 0070 (emends 0010) | measured on 01/12/2026: same bytes per packet, and a lost frame comes back from the next packet instead of from PLC |
 //!
 //! # Why it lives here and not in the caller
 //!
@@ -61,11 +61,28 @@ pub use seele_proto::transport::MAX_BITRATE_BPS;
 /// pacote de 20 ms, e 8% do teto de vídeo.
 pub const BITRATE_DO_SOM_DE_TELA_BPS: u32 = 96_000;
 
+/// A perda que o codificador de voz é avisado de esperar, em porcento.
+///
+/// **É o que liga o LBRR de verdade**: com o FEC ligado e a perda esperada em
+/// zero, o libopus não põe cópia nenhuma no pacote. Fixa, e não medida, porque
+/// o `shiguredo_opus` só aceita o valor na construção do codificador, e
+/// reconstruí-lo a cada mudança de perda é uma emenda a cada mudança (ver
+/// [`VoiceEncoder::set_bitrate`]).
+///
+/// **10, e não 3 ou 5**: medido em 01/12/2026 com o libopus real e fala
+/// sintetizada (`docs/medidas/2026-12-01-voz-sob-wifi.md`), o pacote com voz
+/// fica do mesmo tamanho nos três valores (115 bytes a 48 kbps, contra 117 sem
+/// FEC), e o quadro refeito pelo FEC sai melhor a 10 (17,8 contra 17,1 dB de
+/// SNR segmentado; o PLC dá 4). Ver ADR 0070.
+pub const PERDA_ESPERADA_DA_VOZ_PCT: u8 = 10;
+
 /// Para que o codificador vai ser usado, que é o que decide como o Opus trata
 /// o sinal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Perfil {
-    /// Fala: modelo de voz e DTX, que cala o fio quando ninguém fala.
+    /// Fala: modelo de voz, DTX, que cala o fio quando ninguém fala, e FEC
+    /// in-band, que põe em cada pacote uma cópia barata do quadro anterior
+    /// (ADR 0070).
     Voz,
     /// O som que a máquina toca numa transmissão de tela.
     ///
@@ -74,6 +91,10 @@ enum Perfil {
     /// desligado porque quem decide o que é silêncio nele é um detector de
     /// voz. (Medido em 10/11/2026: a 48 kbps ele não chegou a calar ruído
     /// baixo, então o ganho que se ouve vem do modo e do bitrate.)
+    ///
+    /// **Sem FEC.** O LBRR é da camada de fala do Opus (SILK), que o modo
+    /// `Audio` a 96 kbps quase não usa; ligá-lo aqui só tiraria orçamento da
+    /// música. E quem recebe o som da tela não o recupera (ver o laço de voz).
     SomDeTela,
 }
 
@@ -177,6 +198,11 @@ impl VoiceEncoder {
     /// Returns whether anything happened: asking for the current bitrate is not
     /// a reason to reset the encoder.
     ///
+    /// **O FEC sobrevive à troca**: a reconstrução passa pelo mesmo `build`, com
+    /// o mesmo perfil, e as faixas do ADR 0036 (48, 32 e 16 kbps) saem todas
+    /// com o LBRR ligado. A 16 kbps a cópia pesa mais no orçamento, e é ali que
+    /// a perda que derrubou a faixa mais pede por ela.
+    ///
     /// # Errors
     ///
     /// [`CodecError::Unavailable`] if the rebuild fails. The old encoder is
@@ -259,6 +285,33 @@ impl VoiceDecoder {
         })
     }
 
+    /// Refaz o quadro que faltou a partir do pacote **seguinte** a ele.
+    ///
+    /// Com o FEC ligado (ADR 0070), cada pacote de fala leva uma cópia em
+    /// bitrate baixo (o LBRR) do quadro anterior. Este é o `decode_fec` do
+    /// libopus: decodifica essa cópia, e não o quadro do próprio pacote, que
+    /// continua devendo um [`Self::decode`] normal no lugar dele.
+    ///
+    /// Só serve se o pacote tem a cópia: confira com [`tem_lbrr`] antes. Sem
+    /// ela, o libopus cai sozinho no PLC, e o quadro sairia inventado sendo
+    /// contado como refeito.
+    ///
+    /// # Errors
+    ///
+    /// [`CodecError::Corrupt`] se o pacote não decodifica, ou se não é de um
+    /// quadro de 20 ms (a cópia tem a duração do pacote que a leva). Quem chama
+    /// cai no PLC, como faria sem o pacote.
+    pub fn recover(&mut self, next_payload: &[u8]) -> Result<Vec<f32>, CodecError> {
+        let samples = self.inner.decode_fec_f32(next_payload).map_err(|error| {
+            tracing::debug!(%error, len = next_payload.len(), "opus FEC recovery failed");
+            CodecError::Corrupt
+        })?;
+        if samples.len() != FRAME_SAMPLES {
+            return Err(CodecError::Corrupt);
+        }
+        Ok(samples)
+    }
+
     /// Invents 20 ms of audio to cover a frame that never arrived.
     ///
     /// `specs/03-audio.md` allows exactly one concealed frame before falling
@@ -276,6 +329,107 @@ impl VoiceDecoder {
     }
 }
 
+/// O pacote leva a cópia de FEC (LBRR) do quadro anterior?
+///
+/// **Lê o bit, e não adivinha pelo tamanho.** O libopus 1.5 tem
+/// `opus_packet_has_lbrr`, mas o `shiguredo_opus` 2026.2.0 não a expõe (o
+/// `sys` dele é privado). Isto é a mesma leitura, só para o que este codec
+/// produz:
+///
+/// - o TOC (RFC 6716 §3.1) diz o modo: `config` 0–11 é SILK, 12–15 é híbrido
+///   (os dois têm a camada SILK, que é onde o LBRR mora), 16–31 é só CELT, que
+///   não tem;
+/// - um quadro só por pacote (`c = 0`), que é o que os quadros de 20 ms daqui
+///   são. Pacotes de vários quadros dizem `false`: o caso não existe neste fio,
+///   e ler errado contaria uma recuperação que não houve;
+/// - o começo da camada SILK é codificado por faixa (RFC 6716 §4.1). Num pacote
+///   de um quadro SILK de 20 ms, mono, os dois primeiros símbolos são a flag de
+///   voz (VAD) e a flag de LBRR, cada um com probabilidade ½ (§4.2.3). Para
+///   lê-los basta o começo do decodificador de faixa, e não ele inteiro.
+///
+/// Um pacote de DTX (1 ou 2 bytes) não tem dados SILK, e diz `false`.
+#[must_use]
+pub fn tem_lbrr(packet: &[u8]) -> bool {
+    let Some((&toc, dados)) = packet.split_first() else {
+        return false;
+    };
+    let config = toc >> 3;
+    let estereo = toc & 0x04 != 0;
+    let quadros = toc & 0x03;
+    if config >= 16 || estereo || quadros != 0 || dados.len() < 2 {
+        return false;
+    }
+    let mut faixa = DecodificadorDeFaixa::novo(dados);
+    let _voz = faixa.bit_meio();
+    faixa.bit_meio()
+}
+
+/// O começo do decodificador de faixa do Opus (RFC 6716 §4.1.1 e §4.1.3.1),
+/// só o bastante para ler bits de probabilidade ½.
+///
+/// Os nomes e as contas seguem o `entdec.c` do libopus: `rng` é o tamanho do
+/// intervalo, `val` é a distância do topo dele até o valor lido, e cada byte
+/// novo entra deslocado de 7 bits (`EC_CODE_EXTRA`).
+struct DecodificadorDeFaixa<'a> {
+    bytes: &'a [u8],
+    lido: usize,
+    resto: u32,
+    rng: u32,
+    val: u32,
+}
+
+impl<'a> DecodificadorDeFaixa<'a> {
+    /// `EC_CODE_BOT`: abaixo disto o intervalo pede mais um byte.
+    const BASE: u32 = 1 << 23;
+    /// `EC_CODE_TOP - 1`.
+    const MASCARA: u32 = (1 << 31) - 1;
+
+    fn novo(bytes: &'a [u8]) -> Self {
+        let mut faixa = Self {
+            bytes,
+            lido: 0,
+            resto: 0,
+            rng: 1 << 7,
+            val: 0,
+        };
+        faixa.resto = faixa.byte();
+        faixa.val = faixa.rng - 1 - (faixa.resto >> 1);
+        faixa.normalizar();
+        faixa
+    }
+
+    /// O próximo byte, ou zero depois do fim (é o que o libopus faz).
+    fn byte(&mut self) -> u32 {
+        let byte = self.bytes.get(self.lido).copied().unwrap_or(0);
+        self.lido += 1;
+        u32::from(byte)
+    }
+
+    fn normalizar(&mut self) {
+        while self.rng <= Self::BASE {
+            self.rng <<= 8;
+            let anterior = self.resto;
+            self.resto = self.byte();
+            let simbolo = ((anterior << 8) | self.resto) >> 1;
+            self.val = ((self.val << 8) + (0xFF & !simbolo)) & Self::MASCARA;
+        }
+    }
+
+    /// `ec_dec_bit_logp(dec, 1)`: um bit com probabilidade ½.
+    fn bit_meio(&mut self) -> bool {
+        let metade = self.rng >> 1;
+        let um = self.val < metade;
+        if um {
+            self.rng = metade;
+        } else {
+            self.val -= metade;
+            self.rng -= metade;
+        }
+        self.normalizar();
+        um
+    }
+}
+
 fn build(bitrate_bps: u32, perfil: Perfil) -> Result<Encoder, CodecError> {
     let mut config = EncoderConfig::new(SAMPLE_RATE_HZ, 1);
     config.application = Some(match perfil {
@@ -284,8 +438,16 @@ fn build(bitrate_bps: u32, perfil: Perfil) -> Result<Encoder, CodecError> {
     });
     config.frame_duration = Some(FrameDuration::Ms20);
     config.bitrate = Some(bitrate_bps);
-    // ADR 0010: measured, and it bought nothing at the loss rates M1.6 produces.
-    config.inband_fec = Some(InbandFec::Disabled);
+    // ADR 0070, que emenda o 0010: na fala, o FEC ligado e a perda esperada
+    // que de fato liga o LBRR. Quem recebe só gasta profundidade com ele quando
+    // já tem o pacote seguinte na fila (ver `VoiceDecoder::recover`).
+    match perfil {
+        Perfil::Voz => {
+            config.inband_fec = Some(InbandFec::Enabled);
+            config.packet_loss_perc = Some(PERDA_ESPERADA_DA_VOZ_PCT);
+        }
+        Perfil::SomDeTela => config.inband_fec = Some(InbandFec::Disabled),
+    }
     config.dtx = Some(perfil == Perfil::Voz);
 
     Encoder::new(config).map_err(|error| {
@@ -533,6 +695,204 @@ mod tests {
                  96 kbps em 20 ms são 240"
             );
         }
+    }
+
+    /// Fala sintética: um trem de harmônicos de uma fundamental que varia (a
+    /// entonação), com duas formantes e um envelope de sílaba. É o bastante
+    /// para o Opus tratar como fala (camada SILK, onde o LBRR mora), que um
+    /// tom puro não garante. Determinística, quadro a quadro.
+    fn fala(quadros: usize) -> Vec<Vec<f32>> {
+        let taxa = SAMPLE_RATE_HZ as f32;
+        let mut fase = 0.0_f32;
+        let mut saida = Vec::with_capacity(quadros);
+        for quadro in 0..quadros {
+            let mut amostras = Vec::with_capacity(FRAME_SAMPLES);
+            for indice in 0..FRAME_SAMPLES {
+                #[allow(clippy::cast_precision_loss, reason = "segundos de bancada")]
+                let tempo = (quadro * FRAME_SAMPLES + indice) as f32 / taxa;
+                let fundamental = 140.0 + 30.0 * (tempo * 2.1 * std::f32::consts::TAU).sin();
+                fase += fundamental / taxa;
+                let mut valor = 0.0;
+                for harmonico in 1..=24_u8 {
+                    let frequencia = fundamental * f32::from(harmonico);
+                    // Duas formantes, perto de 700 e de 1200 Hz.
+                    let formante = (-((frequencia - 700.0) / 250.0).powi(2)).exp()
+                        + 0.6 * (-((frequencia - 1200.0) / 300.0).powi(2)).exp()
+                        + 0.05;
+                    valor += formante * (fase * f32::from(harmonico) * std::f32::consts::TAU).sin()
+                        / f32::from(harmonico).sqrt();
+                }
+                let silaba = 0.55 + 0.45 * (tempo * 4.0 * std::f32::consts::TAU).sin();
+                amostras.push(valor * silaba * 0.12);
+            }
+            saida.push(amostras);
+        }
+        saida
+    }
+
+    /// SNR de um quadro contra a referência, em dB.
+    fn snr_db(referencia: &[f32], teste: &[f32]) -> f64 {
+        let sinal: f64 = referencia.iter().map(|a| f64::from(*a).powi(2)).sum();
+        let ruido: f64 = referencia
+            .iter()
+            .zip(teste)
+            .map(|(a, b)| f64::from(a - b).powi(2))
+            .sum();
+        10.0 * (sinal.max(1e-12) / ruido.max(1e-12)).log10()
+    }
+
+    /// Um codificador de voz como o de antes do ADR 0070: o mesmo de hoje com
+    /// o FEC desligado. Só para o teste do bit de LBRR dizer «não» também.
+    fn sem_fec() -> Encoder {
+        let mut config = EncoderConfig::new(SAMPLE_RATE_HZ, 1);
+        config.application = Some(Application::Voip);
+        config.frame_duration = Some(FrameDuration::Ms20);
+        config.bitrate = Some(DEFAULT_BITRATE_BPS);
+        config.inband_fec = Some(InbandFec::Disabled);
+        config.dtx = Some(true);
+        Encoder::new(config).expect("encoder sem FEC")
+    }
+
+    /// **A voz sai com FEC, em toda faixa de bitrate, e o som de tela não.**
+    #[test]
+    fn a_voz_sai_com_fec_em_toda_faixa_e_o_som_de_tela_sem() {
+        let mut voz = VoiceEncoder::with_defaults().expect("voz");
+        assert_eq!(voz.inner.get_inband_fec().ok(), Some(InbandFec::Enabled));
+        // O ADR 0036 troca de faixa reconstruindo o codificador.
+        for faixa in [32_000, 16_000, 48_000] {
+            assert_eq!(voz.set_bitrate(faixa), Ok(true));
+            assert_eq!(
+                voz.inner.get_inband_fec().ok(),
+                Some(InbandFec::Enabled),
+                "a {faixa} bps o FEC desligou"
+            );
+        }
+        let tela = VoiceEncoder::para_som_de_tela().expect("som de tela");
+        assert_eq!(tela.inner.get_inband_fec().ok(), Some(InbandFec::Disabled));
+    }
+
+    /// **O bit de LBRR que `tem_lbrr` lê é o que o libopus escreveu**, pacote a
+    /// pacote. É o teste que segura o decodificador de faixa escrito à mão.
+    ///
+    /// A verdade vem do próprio libopus: sem LBRR, o `decode_fec` cai no PLC e
+    /// sai idêntico a ele, amostra por amostra; com LBRR, sai outra coisa. Dois
+    /// decodificadores com o mesmo passado, um de cada jeito, para cada pacote.
+    ///
+    /// O libopus não põe a cópia em todo pacote de fala: nos trechos baixos do
+    /// envelope ele a pula (medido aqui: ~2/3 dos pacotes a levam). Por isso o
+    /// teste exige concordância, e não uma proporção.
+    #[test]
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "bancada: os índices andam dentro dos pacotes gerados aqui"
+    )]
+    fn o_bit_de_lbrr_e_o_que_o_libopus_escreveu() {
+        let quadros = fala(150);
+        let mut com = VoiceEncoder::with_defaults().expect("voz");
+        let pacotes: Vec<Vec<u8>> = quadros
+            .iter()
+            .map(|quadro| com.encode(quadro).expect("com FEC"))
+            .collect();
+        let mut com_lbrr = 0;
+        for seguinte in 1..pacotes.len() {
+            let mut pelo_fec = VoiceDecoder::new().expect("decoder");
+            let mut pelo_plc = VoiceDecoder::new().expect("decoder");
+            for pacote in &pacotes[..seguinte - 1] {
+                pelo_fec.decode(pacote).expect("decode");
+                pelo_plc.decode(pacote).expect("decode");
+            }
+            let verdade = pelo_fec
+                .inner
+                .decode_fec_f32(&pacotes[seguinte])
+                .expect("fec")
+                != pelo_plc.conceal().expect("plc");
+            assert_eq!(
+                tem_lbrr(&pacotes[seguinte]),
+                verdade,
+                "o pacote {seguinte} (TOC {:#04x})",
+                pacotes[seguinte][0]
+            );
+            com_lbrr += usize::from(verdade);
+        }
+        assert!(
+            com_lbrr * 2 >= pacotes.len(),
+            "só {com_lbrr} de {} pacotes de fala levaram LBRR",
+            pacotes.len()
+        );
+
+        // Sem FEC, nenhum.
+        let mut sem = sem_fec();
+        for quadro in &quadros {
+            assert!(!tem_lbrr(&sem.encode_f32(quadro).expect("sem FEC")));
+        }
+        // Silêncio (DTX) e lixo dizem «não», sem pânico.
+        assert!(!tem_lbrr(&[]));
+        assert!(!tem_lbrr(&[0x08]));
+        assert!(!tem_lbrr(&[0xF8, 0xFF, 0xFE]));
+    }
+
+    /// **Um quadro perdido volta do FEC, e não do PLC**, com o libopus real.
+    ///
+    /// Perde um quadro no meio da fala e compara, contra a decodificação sem
+    /// perda, o que o PLC inventa e o que o `recover` refaz do pacote seguinte.
+    #[test]
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "bancada: os índices andam dentro dos pacotes gerados aqui"
+    )]
+    fn um_quadro_perdido_volta_do_fec_e_nao_do_plc() {
+        let quadros = fala(60);
+        let mut encoder = VoiceEncoder::with_defaults().expect("voz");
+        let pacotes: Vec<Vec<u8>> = quadros
+            .iter()
+            .map(|quadro| encoder.encode(quadro).expect("encode"))
+            .collect();
+
+        // Três perdas isoladas, cada uma com um pacote seguinte que leva a
+        // cópia (o libopus a pula nos trechos baixos; ver o teste acima).
+        let perdidos: Vec<usize> = (10..pacotes.len() - 1)
+            .filter(|perdido| tem_lbrr(&pacotes[perdido + 1]))
+            .step_by(13)
+            .take(3)
+            .collect();
+        assert_eq!(perdidos.len(), 3, "a fala não deu três pacotes com LBRR");
+        let mut piores_fec = f64::MAX;
+        let mut melhores_plc = f64::MIN;
+        for perdido in perdidos {
+            let mut referencia = VoiceDecoder::new().expect("referência");
+            let mut com_plc = VoiceDecoder::new().expect("plc");
+            let mut com_fec = VoiceDecoder::new().expect("fec");
+            for pacote in &pacotes[..perdido] {
+                referencia.decode(pacote).expect("referência");
+                com_plc.decode(pacote).expect("plc");
+                com_fec.decode(pacote).expect("fec");
+            }
+            let certo = referencia.decode(&pacotes[perdido]).expect("referência");
+            let seguinte = &pacotes[perdido + 1];
+            let inventado = com_plc.conceal().expect("plc");
+            let refeito = com_fec.recover(seguinte).expect("fec");
+            assert_eq!(refeito.len(), FRAME_SAMPLES);
+            piores_fec = piores_fec.min(snr_db(&certo, &refeito));
+            melhores_plc = melhores_plc.max(snr_db(&certo, &inventado));
+            // E o quadro seguinte continua decodificando normal depois.
+            assert_eq!(
+                com_fec.decode(seguinte).expect("depois").len(),
+                FRAME_SAMPLES
+            );
+        }
+        assert!(
+            piores_fec >= 10.0 && piores_fec >= melhores_plc + 6.0,
+            "o FEC refez o quadro a {piores_fec:.1} dB, e o PLC chegou a {melhores_plc:.1} dB"
+        );
+    }
+
+    /// Um pacote que não é de 20 ms, ou que não decodifica, não vira quadro
+    /// refeito: quem chama cai no PLC.
+    #[test]
+    fn um_pacote_ruim_nao_vira_quadro_refeito() {
+        let mut decoder = VoiceDecoder::new().expect("decoder");
+        assert_eq!(decoder.recover(&[0xFF; 16]), Err(CodecError::Corrupt));
+        assert_eq!(decoder.recover(&[]), Err(CodecError::Corrupt));
     }
 
     /// O teto de voz não é o do som de tela: um pedido de ajuste de bitrate

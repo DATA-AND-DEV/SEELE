@@ -414,6 +414,23 @@ pub struct SourceTelemetry {
     /// Lugares de buraco pulados com a fila no teto
     /// (`JitterMetrics::buraco_pulado`). Não é perda; diagnóstico só.
     pub buraco_pulado: u64,
+    /// Lugares que faltaram e foram **refeitos pelo FEC** do pacote seguinte,
+    /// em vez de inventados pelo PLC ou calados (ADR 0070).
+    ///
+    /// **Estão dentro de [`Self::missing_frames`]**, e não saem de lá: o
+    /// pacote faltou na rede, e a perda continua dizendo a verdade sobre o
+    /// caminho. Este número diz quanto dela quem ouve não ouviu como falta.
+    /// Contado por quem toca, e não pelo buffer, que não decodifica nada: ver
+    /// [`Self::com_recuperados_por_fec`].
+    pub recuperados_por_fec: u64,
+    /// O alvo do buffer de jitter agora (`JitterMetrics::target_ms`), ao lado
+    /// de [`Self::jitter_depth_ms`]: o registro da chamada grava os dois, porque
+    /// a medição de 01/12 mostrou que o atraso vem da profundidade que não
+    /// volta ao alvo depois de uma travada, e não do alvo.
+    pub alvo_ms: f64,
+    /// As lacunas e as travadas desta fonte, contadas pelo laço de voz quadro a
+    /// quadro ([`crate::sobressaltos`]). Zero onde ninguém as conta.
+    pub sobressaltos: crate::sobressaltos::ContagemDeSobressaltos,
     /// `rtt_ms` — round trip to the server.
     ///
     /// **Not measured by this crate.** Filled in by the layer that owns the
@@ -442,8 +459,29 @@ impl SourceTelemetry {
             late_frames: jitter.late_discards,
             descartes_por_rajada: jitter.descartes_por_rajada,
             buraco_pulado: jitter.buraco_pulado,
+            recuperados_por_fec: 0,
+            alvo_ms: jitter.target_ms,
+            sobressaltos: crate::sobressaltos::ContagemDeSobressaltos::default(),
             rtt_ms: None,
         }
+    }
+
+    /// Junta a contagem de lugares refeitos pelo FEC, que mora em quem toca
+    /// (o laço de voz do `seele-core`), e não no buffer.
+    #[must_use]
+    pub fn com_recuperados_por_fec(mut self, quadros: u64) -> Self {
+        self.recuperados_por_fec = quadros;
+        self
+    }
+
+    /// Junta o que o laço de voz contou das lacunas e travadas desta fonte.
+    #[must_use]
+    pub fn com_sobressaltos(
+        mut self,
+        sobressaltos: crate::sobressaltos::ContagemDeSobressaltos,
+    ) -> Self {
+        self.sobressaltos = sobressaltos;
+        self
     }
 
     /// Attaches a round-trip measurement from the control layer.

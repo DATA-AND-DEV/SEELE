@@ -104,7 +104,7 @@ function naFilaDeTela(tarefa) {
 
 /** O que a caixa diz quando uma relista desarmou a escolha de alguém. */
 const ESCOLHA_DESARMADA =
-  "A lista de telas e janelas foi lida de novo, e a sua escolha não vale mais. Escolha outra vez.";
+  "A lista de telas mudou. Escolha de novo.";
 
 /**
  * Qual fonte está no ar agora, quando a transmissão é desta pessoa.
@@ -201,7 +201,7 @@ function telaPeloNavegador() {
 function porQueNaoHaTela() {
   if (permissaoDeTela !== "NaoSeSabe") return null;
   return telaPeloNavegador() ? FRASES_DA_TELA_NO_NAVEGADOR.palco
-    : "Compartilhamento indisponível neste computador.";
+    : "Não dá para compartilhar a tela neste computador.";
 }
 
 /**
@@ -252,7 +252,7 @@ const PERMISSAO_DE_TELA = {
     get diz() {
       return ambienteDasInstrucoes() === "macos"
         ? FRASES_DA_GRAVACAO_DE_TELA.ainda.diz
-        : "ESTE APP AINDA NÃO PEDIU PARA GRAVAR A TELA";
+        : "O SEELE ainda não tem permissão para mostrar sua tela";
     },
     // Sem `**` nem nenhuma outra marcação: isto é escrito com `textContent`
     // (ver `mostrarPermissao`), então marcação aparece literal na tela. Foi o
@@ -261,7 +261,7 @@ const PERMISSAO_DE_TELA = {
       return ambienteDasInstrucoes() === "macos"
         ? FRASES_DA_GRAVACAO_DE_TELA.ainda.nota
         : ambienteDasInstrucoes() === "web" ? "Escolha a tela no seletor do navegador e permita o compartilhamento."
-        : "Permita a captura de tela do SEELE quando o sistema perguntar.";
+        : "Quando o sistema perguntar, permita que o SEELE mostre sua tela.";
     },
     pedir: true,
   },
@@ -270,7 +270,7 @@ const PERMISSAO_DE_TELA = {
   // resposta mudar entre a conferência e a abertura, que é o único jeito de
   // alguém chegar aqui e não poder fazer nada.
   NaoSeSabe: {
-    diz: "COMPARTILHAMENTO INDISPONÍVEL",
+    diz: "Não dá para compartilhar a tela",
     nota:
       "",
     pedir: false,
@@ -279,14 +279,14 @@ const PERMISSAO_DE_TELA = {
     get diz() {
       return ambienteDasInstrucoes() === "macos"
         ? FRASES_DA_GRAVACAO_DE_TELA.negada.diz
-        : "O SISTEMA NEGOU A GRAVAÇÃO DE TELA";
+        : "O sistema bloqueou o compartilhamento de tela";
     },
     get nota() {
       const ambiente = ambienteDasInstrucoes();
       if (ambiente === "macos") return FRASES_DA_GRAVACAO_DE_TELA.negada.nota;
-      if (ambiente === "windows") return "Confira as permissões de captura de tela do SEELE nas Configurações do Windows e tente novamente.";
-      if (ambiente === "web") return "Confira a permissão de captura deste navegador e selecione a tela novamente.";
-      return "Confira as permissões de captura do sistema e tente novamente.";
+      if (ambiente === "windows") return "Libere o SEELE nas Configurações do Windows, em Privacidade, e tente de novo.";
+      if (ambiente === "web") return "Libere o compartilhamento de tela nas permissões deste navegador e escolha a tela de novo.";
+      return "Libere o compartilhamento de tela nos ajustes do sistema e tente de novo.";
     },
     pedir: false,
     // Só o macOS tem a página, a permissão guardada e a resposta presa ao
@@ -441,7 +441,7 @@ async function desenharModuloDeTela() {
   // O tamanho arredondado, e a origem inteira. Meio megabyte é uma decisão que
   // se toma sem pensar; «um componente» não é.
   const mb = (oferta.bytes / (1024 * 1024)).toFixed(1).replace(".", ",");
-  $("compartilhar-modulo-onde").textContent = `${mb} MB — ${oferta.url}`;
+  $("compartilhar-modulo-onde").textContent = `${mb} MB · de ${oferta.url}`;
 }
 
 /** O bloco da permissão, ou nada quando não há o que dizer sobre ela. */
@@ -568,8 +568,8 @@ function desenharFontesDeTela(fontes, permissao, listou) {
     vazio.hidden = !listou;
     vazio.textContent =
       permissao === "Concedida"
-        ? "Este computador não ofereceu nenhuma tela nem nenhuma janela para transmitir."
-        : "A lista fica vazia enquanto o sistema não deixar gravar a tela.";
+        ? "Nenhuma tela ou janela disponível."
+        : "A lista fica vazia até você permitir o compartilhamento de tela nos ajustes do sistema.";
     return;
   }
 
@@ -600,8 +600,8 @@ function desenharFontesDeTela(fontes, permissao, listou) {
         elemento(
           "span",
           "compartilhar-fonte-diz",
-          `${fonte.monitor ? "MONITOR" : "JANELA"} · ${fonte.largura}×${fonte.altura}` +
-            (armada ? " · ESCOLHIDA" : ""),
+          `${fonte.monitor ? "Tela" : "Janela"} · ${fonte.largura}×${fonte.altura}` +
+            (armada ? " · escolhida" : ""),
         ),
       );
       item.append(botao);
@@ -668,14 +668,14 @@ function desenharBotoesDeTela(snapshot) {
   // que outra coisa mudasse a transmissão, e há caminhos que mudam.
   comecar.dataset.modo = minha ? "trocar" : "comecar";
   comecar.hidden = false;
-  comecar.textContent = minha ? "TROCAR" : "COMPARTILHAR";
+  comecar.textContent = minha ? "Trocar" : "Compartilhar";
   comecar.disabled = !snapshot || fonteArmada === null || mesmaFonte || relistasPendentes > 0 || comecando;
   comecar.title = mesmaFonte
-    ? "é esta que já está no ar; escolha outra para trocar"
+    ? "Esta já está sendo compartilhada. Escolha outra para trocar."
     : fonteArmada === null
       ? "escolha um monitor ou uma janela na lista acima"
       : minha
-        ? "a transmissão de agora para, e a nova começa no lugar dela"
+        ? "A tela atual para e a nova entra no lugar."
         : "";
 
   $("compartilhar-parar").hidden = !minha;
@@ -733,7 +733,7 @@ async function desenharSomDaCaptura() {
     const som = $("compartilhar-som");
     if (som) { som.checked = false; som.disabled = true; }
     aviso.hidden = false; aviso.dataset.exclusao = "sem-som";
-    aviso.textContent = "Som do sistema indisponível neste navegador. A voz continua separada.";
+    aviso.textContent = "Este navegador não envia o som do computador. Sua voz continua normal.";
     return;
   }
   let dito = null;
@@ -746,15 +746,15 @@ async function desenharSomDaCaptura() {
   if (dito === "Excluido") {
     aviso.dataset.exclusao = "sim";
     aviso.textContent =
-      "A conversa do SEELE fica fora do que é capturado: quem assiste não " +
-      "recebe a própria voz de volta, e você continua ouvindo todo mundo.";
+      "O som da chamada não entra no compartilhamento: ninguém ouve " +
+      "a própria voz de volta, e você continua ouvindo todos.";
     return;
   }
   if (dito === "NaoExcluido") {
     aviso.dataset.exclusao = "nao";
     aviso.textContent =
-      "A captura inclui o som do SEELE, e quem fala vai se ouvir de volta. " +
-      "Compartilhe só uma janela ou desmarque INCLUIR SOM.";
+      "O som da chamada vai junto, e as pessoas vão ouvir a própria voz de volta. " +
+      "Compartilhe só uma janela ou desmarque «Incluir som».";
     return;
   }
   // `SemCaptura`, ou a pergunta falhou. Nos dois casos não há o que prometer, e
@@ -820,6 +820,11 @@ async function abrirCompartilhar() {
   feitoNaPermissao = null;
   try {
     const snapshot = await invoke("snapshot");
+    // Quem vai ver, como a frase do protótipo: a sala de voz em que se está e o servidor.
+    const sala = snapshot?.voice_rooms?.find((v) => v.occupied_by_us)?.name ?? null;
+    const sub = FRASES_DO_COMPARTILHAR.quemVe(sala, snapshot?.server ?? null);
+    porOTexto($("compartilhar-sub"), sub ?? "");
+    porOEscondido($("compartilhar-sub"), !sub);
     // **`minha_transmissao`, e não `tela`.** A segunda é a que esta pessoa está
     // assistindo, que pode ser de outra pessoa enquanto a própria está no ar —
     // e aí a caixa restauraria os limites de um pedido que não é este. ADR 0054.
@@ -843,7 +848,7 @@ async function abrirCompartilhar() {
   // título que diz o que é isto.
   $("compartilhar").focus();
   anunciar(
-    "Compartilhar a tela. Escolha um monitor ou uma janela e a resolução. Escape fecha.",
+    "Compartilhar tela. Escolha uma tela ou janela e a qualidade. Esc fecha.",
   );
 }
 
@@ -991,7 +996,7 @@ $("compartilhar-reabrir").addEventListener("click", () => rodarSaidaDaPermissao(
     await invoke("reabrir_o_app");
     return;
   }
-  const nome = meu.nome || "O SEU SERVIDOR";
+  const nome = meu.nome || "Seu servidor";
   const f = FRASES_DA_GRAVACAO_DE_TELA.reabrirComServidor;
   fecharCompartilhar();
   abrirConfirmacao(f.titulo, f.consequencia(nome), f.rotulo(nome), () => invoke("reabrir_o_app"));
@@ -1008,7 +1013,7 @@ $("compartilhar-baixar").addEventListener("click", async () => {
   const botao = $("compartilhar-baixar");
   const antes = botao.textContent;
   botao.disabled = true;
-  botao.textContent = "BAIXANDO…";
+  botao.textContent = "Baixando…";
   erroDeTela = null;
   try {
     await invoke("baixar_modulo_de_video");

@@ -294,7 +294,7 @@ const retratoDeC = () => retrato({
       assert.equal(volta.telaEmCurso, null, `a tela encerrada voltou ao palco: ${JSON.stringify(volta)}`);
       assert.equal(dita.transmitindo, "nao", `a legenda continua ativa sem transmissão: ${JSON.stringify(dita)}`);
       // «SEM COMPARTILHAMENTO» desde a 0.18 (`5dfe9c59`), a frase do palco vazio.
-      assert.equal(dita.quem, "SEM COMPARTILHAMENTO", `o palco não diz que ninguém compartilha: ${JSON.stringify(dita)}`);
+      assert.equal(dita.quem, "Ninguém está compartilhando a tela", `o palco não diz que ninguém compartilha: ${JSON.stringify(dita)}`);
       // A Lia volta a compartilhar, na vista: o caminho normal.
       await page.evaluate(() => { retratosDaPonte[1] = structuredClone(tabela.__a); });
       await abrirEmA();
@@ -303,12 +303,12 @@ const retratoDeC = () => retrato({
 
     await caso("4. com NÃO VER explícito, a volta não abre nada e não manda nada", async () => {
       await page.evaluate(async () => {
-        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() === "NÃO VER").click();
+        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() === "Parar de ver").click();
         await new Promise((r) => setTimeout(r, 50));
         await atualizar();
         await atualizarChamada();
       });
-      assert.equal((await oQueSeVe()).seletor, "NÃO VER", "o NÃO VER não ficou marcado em A");
+      assert.equal((await oQueSeVe()).seletor, "Parar de ver", "o NÃO VER não ficou marcado em A");
       // O retrato do Rust, depois do NÃO VER: nenhuma assistida.
       await page.evaluate(() => { retratosDaPonte[1].tela = null; retratosDaPonte[1].transmissoes[0].assistida = false; });
       await ir(3);
@@ -319,12 +319,12 @@ const retratoDeC = () => retrato({
       assert.deepEqual(await comandosDesde(i), [], `a volta com NÃO VER mandou alguma coisa: ${JSON.stringify(await comandosDesde(i))}`);
       await chaveDeA();
       const volta = await oQueSeVe();
-      assert.deepEqual(volta, { canvas: false, palco: true, seletor: "NÃO VER", telaEmCurso: null },
+      assert.deepEqual(volta, { canvas: false, palco: true, seletor: "Parar de ver", telaEmCurso: null },
         `a volta religou contra o NÃO VER: ${JSON.stringify(volta)}`);
       // VER de novo, e a tela abre como o Rust a abriria.
       await page.evaluate(async () => {
         retratosDaPonte[1] = structuredClone(tabela.__a);
-        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() !== "NÃO VER").click();
+        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() !== "Parar de ver").click();
         await new Promise((r) => setTimeout(r, 50));
       });
       await abrirEmA();
@@ -394,11 +394,11 @@ const retratoDeC = () => retrato({
         await atualizarChamada();
       });
       const cua = await oQueSeVe();
-      assert.deepEqual([cua.canvas, cua.seletor, (await legenda()).transmitindo], [false, "NÃO VER", "sim"],
+      assert.deepEqual([cua.canvas, cua.seletor, (await legenda()).transmitindo], [false, "Parar de ver", "sim"],
         `a bancada não reproduziu o estado do CUA: ${JSON.stringify(cua)}`);
       let i = await marco();
       await page.evaluate(async () => {
-        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() === "NÃO VER").click();
+        [...document.querySelectorAll("#palco-escolha button")].find((b) => b.textContent.trim() === "Parar de ver").click();
         await new Promise((r) => setTimeout(r, 50));
       });
       assert.deepEqual(await comandosDesde(i), [["assistir", 5, 1, false]],
@@ -412,7 +412,7 @@ const retratoDeC = () => retrato({
       await page.waitForTimeout(100);
       assert.deepEqual(await comandosDesde(i), [], `a volta depois do NÃO VER mandou algo: ${JSON.stringify(await comandosDesde(i))}`);
       const volta = await oQueSeVe();
-      assert.deepEqual(volta, { canvas: false, palco: true, seletor: "NÃO VER", telaEmCurso: null },
+      assert.deepEqual(volta, { canvas: false, palco: true, seletor: "Parar de ver", telaEmCurso: null },
         `a volta reabriu contra o NÃO VER: ${JSON.stringify(volta)}`);
     });
 

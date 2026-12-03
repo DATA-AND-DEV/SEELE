@@ -85,7 +85,9 @@ const medir = () => {
       recuo: parseFloat(estiloDaNav.paddingLeft) + parseFloat(estiloDaNav.borderLeftWidth) },
     conversa: { caixa: caixa(conversa), ...pele(conversa) },
     trilha: caixa(document.querySelector(".paineis > .trilha")),
-    telemetria: caixa(document.querySelector(".telemetria")),
+    // A borda direita da grade dos painéis: era a da telemetria, que desde a
+    // fidelidade ao protótipo da 2.0 fica recolhida («Detalhes técnicos»).
+    telemetria: caixa(document.querySelector("#tela-sessao .paineis")),
     vaoDaGrade: parseFloat(getComputedStyle(document.querySelector("#tela-sessao .paineis")).columnGap),
     controle, portas,
   };
@@ -99,9 +101,9 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
   const browser = await chromium.launch({ headless: true });
   try {
     for (const [largura, altura, esperadas] of [
-      [900, 1600, ["SALAS E CANAIS", "PESSOAS"]],
-      [760, 560, ["SALAS E CANAIS", "PESSOAS"]],
-      [1100, 800, ["PESSOAS"]],
+      [900, 1600, ["Salas e canais", "Pessoas"]],
+      [760, 560, ["Salas e canais", "Pessoas"]],
+      [1100, 800, ["Pessoas"]],
     ]) {
       const page = await browser.newPage({ viewport: { width: largura, height: altura } });
       page.setDefaultTimeout(10000);
@@ -148,7 +150,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
 
       // 2. Na grade, e dentro da janela.
       assert.ok(Math.abs(nav.caixa.left - trilha.left) <= 1, `${onde}: a navegação não começa na borda esquerda da trilha (${Math.round(nav.caixa.left)} e ${Math.round(trilha.left)}): ${dito}`);
-      assert.ok(Math.abs(nav.caixa.right - telemetria.right) <= 1, `${onde}: a navegação não acaba na borda direita da telemetria (${Math.round(nav.caixa.right)} e ${Math.round(telemetria.right)}): ${dito}`);
+      assert.ok(Math.abs(nav.caixa.right - telemetria.right) <= 1, `${onde}: a navegação não acaba na borda direita da grade dos painéis (${Math.round(nav.caixa.right)} e ${Math.round(telemetria.right)}): ${dito}`);
       if (largura <= 900) {
         assert.ok(Math.abs(nav.caixa.right - conversa.caixa.right) <= 1, `${onde}: a navegação não acaba na borda direita do painel da conversa (${Math.round(nav.caixa.right)} e ${Math.round(conversa.caixa.right)}): ${dito}`);
       }
@@ -170,8 +172,8 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
       }
 
       // 4. Cada porta do lado do que ela abre.
-      const pessoas = portas.find((p) => p.texto === "PESSOAS");
-      const canais = portas.find((p) => p.texto === "SALAS E CANAIS");
+      const pessoas = portas.find((p) => p.texto === "Pessoas");
+      const canais = portas.find((p) => p.texto === "Salas e canais");
       assert.ok(Math.abs(pessoas.caixa.right - (nav.caixa.right - nav.recuo)) <= 1, `${onde}: a porta PESSOAS não encosta na borda direita da barra, que é o lado da gaveta dela (acaba em ${Math.round(pessoas.caixa.right)} de ${Math.round(nav.caixa.right)}): ${dito}`);
       if (canais) {
         assert.ok(Math.abs(canais.caixa.left - (nav.caixa.left + nav.recuo)) <= 1, `${onde}: a porta SALAS E CANAIS não encosta na borda esquerda da barra: ${dito}`);

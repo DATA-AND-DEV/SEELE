@@ -162,7 +162,7 @@ const ESTADO = [
 
   // A um passo das superfícies do padrão, a derivação vale, e o número medido
   // é o do contrato: as cores de estado iguais, os preenchimentos a ΔE2000 ≤ 4,5.
-  const quase = { ...padrao, fundo: "#060403" };
+  const quase = { ...padrao, fundo: "#18191f" }; // um passo do grafite do produto (#17181e)
   const q = tonsDoTema(quase, daRaiz);
   for (const token of ESTADO.map(([cor]) => cor)) {
     confere("quase o padrão · cor de estado igual", q.tons[token] === PRODUTO[token],
@@ -204,7 +204,7 @@ const ESTADO = [
     const razao = apagado ? contrasteEntre(apagado, sobre) : 0;
     confere("segundo apagado", razao >= 3, `o segundo apagado (${apagado}) sobre o ${nome} dá ${razao.toFixed(2)}:1`);
   }
-  const padrao = tonsDoTema({ fundo: "#050403" }, daRaiz);
+  const padrao = tonsDoTema({ fundo: PRODUTO["--seele-negro-absoluto"] }, daRaiz);
   confere("segundo apagado · o do produto fica quando alcança",
     padrao.tons["--seele-osso-apagado"] === PRODUTO["--seele-osso-apagado"],
     `o segundo apagado mudou sobre as superfícies do produto: ${padrao.tons["--seele-osso-apagado"]}`);
@@ -214,7 +214,7 @@ const ESTADO = [
 
 {
   // A raiz sem o painel e sem as cores de estado: uma folha que não carregou.
-  const metade = (token) => (token === "--seele-negro-absoluto" ? "#050403" : token === "--seele-osso" ? "#eae3cf" : "");
+  const metade = (token) => (token === "--seele-negro-absoluto" || token === "--seele-osso" ? PRODUTO[token] : "");
   const r = tonsDoTema({ acento: "#2f8fe0" }, metade);
   confere("sem cor medida", r.pares.length === 0,
     `uma cor da raiz que não carregou recusou o tema: ${JSON.stringify(r.pares)}`);

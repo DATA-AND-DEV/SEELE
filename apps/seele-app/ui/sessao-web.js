@@ -154,6 +154,14 @@ function fronteiraDaLigacao(w) {
       return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
     },
     perfilPrazo: () => (w.volume_prazo(), saidaEmJson()),
+    // **O pedido de imagem de um MOD** (`seele_web::volume`) também mora aqui,
+    // e não na instância dos MODs: ele sai carimbado com o número que ESTA
+    // ligação negociou (um servidor 1.2 negocia o 13 e recusa um pedido 16).
+    // A resposta segue lida pelo leitor dos MODs, que aceita qualquer carimbo.
+    imagemDeModPedido(pedido) {
+      const codigo = comJson(pedido, (p, n) => w.volume_pedido(p, n));
+      return codigo === 0 ? { ok: saida() } : { falha: saidaEmJson() };
+    },
     perfilRespostaNova: () => w.volume_resposta_nova(),
     perfilRespostaChegou: (alca, pedaco) => comBytes(pedaco, (p, n) => w.volume_resposta_chegou(alca, p, n)),
     perfilAcabou(alca, viva, hash) {
@@ -212,9 +220,19 @@ function fronteiraDaLigacao(w) {
  * A entrada fica depois do `ScreenClosed` de propósito: o quadro tardio de
  * uma leitura velha, com a tela já fechada, também é descartado. Um evento de
  * tela sem abertura vista (nenhuma vigente) passa como sempre passou.
+ *
+ * **A nuvem é mais uma leitura** (N14, ADR 0075): a mesma tela pode chegar
+ * pelo fluxo de quem hospeda e pela nuvem (`nuvem-web.js`), e a página tem um
+ * palco só para ela. A abertura mais nova vence, de qualquer caminho: o
+ * `ScreenClosed` do fluxo que quem hospeda fecha ao passar a tela à nuvem —
+ * e que chega por outro canal, sem ordem com o controle — não apaga o palco
+ * da nuvem, nem o fim da nuvem apaga o do fluxo na volta. Como o
+ * `LEITURA_DA_NUVEM` da tela ligada do `.wasm` (`Sessao::nuvem_tela`).
  */
 function criarOFiltroDasLeituras(registrar = (texto) => console.debug(texto)) {
   const vigente = new Map();
+  /** A alça da nuvem: nenhuma alça de fluxo (`fluxo_novo`, um número) é ela. */
+  const LEITURA_DA_NUVEM = "nuvem";
   return {
     /** O som da tela só segue se a alça é a vigente dela (o `TelaSom` do nativo). */
     valeOSom(alca, tela) {
@@ -238,6 +256,14 @@ function criarOFiltroDasLeituras(registrar = (texto) => console.debug(texto)) {
         return false;
       }
       return true;
+    },
+    /** Um evento de tela da nuvem: a leitura da nuvem, no mesmo filtro. */
+    daNuvem(evento) {
+      return this.vale(LEITURA_DA_NUVEM, evento);
+    },
+    /** O som de uma tela pela nuvem só segue se a nuvem é a leitura vigente dela. */
+    somDaNuvem(tela) {
+      return this.valeOSom(LEITURA_DA_NUVEM, tela);
     },
   };
 }
@@ -438,12 +464,22 @@ async function abrirASessaoDoNavegador({
     throw motivoDaFalhaDoEnlace(falha);
   }
   const chavePublica = new Uint8Array(await esperarEtapaDaEntrada(() => crypto.subtle.exportKey("raw", alvo.chave.publicKey), preparacao));
+  // **A chave de envelope no `Hello`** (ADR 0076): a pública e a assinatura
+  // da identidade desta entrada; o `.wasm` monta o `material_e2ee` com elas.
+  const envelope = alvo.envelope && typeof envelopeDoPedidoWeb === "function"
+    ? await esperarEtapaDaEntrada(() => envelopeDoPedidoWeb(alvo.envelope, alvo.chave), preparacao).catch((motivo) => {
+      if (motivo === "PreparacaoExpirada") throw motivo;
+      console.warn("sessão: a chave de envelope não foi assinada; a entrada segue sem ela:", motivo);
+      return null;
+    })
+    : null;
   const pedido = {
     apelido,
     chave_publica: hexDe(chavePublica),
     impressao: alvo.impressao,
     impressao_dtls: preparo.impressao,
     aceito,
+    ...(envelope ? { envelope } : {}),
     // Com um código, o `.wasm` segura o `Hello` até a apresentação conferir.
     ...(alvo.codigo ? { codigo: alvo.codigo } : {}),
   };
@@ -707,6 +743,13 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     await escreverOQueEspera();
   }
 
+  /**
+   * As mensagens do servidor cego (ADR 0076) que chegam antes de a ponte pôr
+   * quem as ouve (o aperto): o selo da chave do grupo vem logo depois da
+   * `Session`, e o chaveiro as toma quando nasce (`tomarAsCegasDeAntes`).
+   */
+  const cegasDeAntes = [];
+
   function chegou(mensagem, eventos) {
     // O `Pong` de um `Ping` de rotina (os marcados têm os bits de cima) diz à
     // bateria que o enlace vive.
@@ -726,7 +769,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       emitir(evento);
       if (evento && evento.Ended) acabar(null);
     }
-    sessao.aoDobrar?.(mensagem);
+    if (sessao.aoDobrar) sessao.aoDobrar(mensagem);
+    else if (mensagem && typeof mensagem === "object" && Object.keys(mensagem)[0]?.startsWith("Cego")) cegasDeAntes.push(mensagem);
   }
 
   /** Liga a sessão a um transporte: o fluxo de controle, os fluxos do servidor e a voz. */
@@ -911,10 +955,16 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     const seguir = (passos, pedaco) => {
       for (const passo of passos) {
         if (passo.evento !== undefined) {
+          // Num servidor cego (ADR 0076), a imagem decifrada; a que não abre
+          // não chega ao palco.
+          if (sessao.cego?.ativo()) passo.evento = telaCegaAoLer(sessao.cego, passo.evento);
+          if (passo.evento === null) continue;
           // Só chega à página o que vem da leitura vigente da tela.
           if (leituras.vale(alca, passo.evento)) emitir(passo.evento);
         }
         else if (passo.som) {
+          if (sessao.cego?.ativo()) passo.som.opus = somCegoAoLer(sessao.cego, passo.som.opus);
+          if (passo.som.opus === null) continue;
           if (leituras.valeOSom(alca, passo.som.tela)) sessao.aoSomDaTela?.(passo.som.tela, passo.som.opus);
         }
         else if (passo.anexo_abriu) {
@@ -1045,6 +1095,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     },
     /** Quem a ponte põe para ouvir cada mensagem dobrada (a voz, a tela). */
     aoDobrar: null,
+    /** As mensagens cegas que chegaram antes do `aoDobrar`, uma vez só. */
+    tomarAsCegasDeAntes: () => cegasDeAntes.splice(0),
     /** O que a ponte faz na queda e na volta (a voz). */
     aoCair: null,
     aoVoltar: null,
@@ -1096,6 +1148,13 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     },
     /** O retrato do `.wasm`: a sala, os contados e a telemetria. */
     retrato: () => ligacao.retrato(),
+    /**
+     * Se um evento de tela da nuvem (`nuvem-web.js`) chega à página: a nuvem é
+     * uma leitura no mesmo filtro dos fluxos (um palco por tela, N14).
+     */
+    telaDaNuvem: (evento) => leituras.daNuvem(evento),
+    /** Se o som de uma tela pela nuvem segue (o mesmo filtro). */
+    somDaNuvem: (tela) => leituras.somDaNuvem(tela),
     /**
      * Um comando da sessão: `{ resposta }`, `{ erro }`, ou `null` quando ele
      * não é da sessão. Os eventos saem para a casca antes de a resposta voltar.
@@ -1150,6 +1209,8 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
      * enviar ou de ler, o leitor da resposta, o prazo e o ícone nativo da
      * foto nova. Quem os usa é a ponte (`enviarAImagemDoPerfil`).
      */
+    /** O começo do fluxo de uma imagem de MOD, no número desta ligação. */
+    pedidoDeImagemDeMod: (pedido) => ligacao.imagemDeModPedido(pedido),
     perfil: Object.freeze({
       enviar: (lado, bytes) => ligacao.perfilEnviar(lado, bytes),
       ler: (pedido) => ligacao.perfilLer(pedido),

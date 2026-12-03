@@ -88,6 +88,18 @@ const RULES: &[(&str, &[&str])] = &[
     // os labels e a impressão) e mais nada. Se um dia precisar do `seele-core`
     // ou do `seele-server`, a regra de quem conhece quem quebrou por baixo.
     ("seele-enlace", &["seele-proto"]),
+    // O repasse (ADR 0072): o servidor TURN que o app de um amigo embute para
+    // servir de ponte. Folha, sem crate nenhum da casa: fala o TURN do RFC
+    // 8656, que é público, e não o fio do SEELE. Quem o embute é que sabe de
+    // amigos, de ligação e de teto escolhido.
+    ("seele-repasse", &[]),
+    // A nuvem de voz e tela de quem hospeda (desenho «a voz e a tela pela
+    // nuvem»): o cliente da API do SFU da Cloudflare, a credencial e a regra
+    // pura do uso. Folha, como o `seele-repasse`: fala a API pública da
+    // Cloudflare, e não o fio do SEELE. Existe à parte porque **dois** lados a
+    // usam e um não pode ver o outro: o app (pelo `seele-core`) e o `seeled`
+    // (`--nuvem <arquivo>`), que pelo ADR 0002 não vê o `seele-core`.
+    ("seele-nuvem", &[]),
     (
         "seele-core",
         &[
@@ -96,12 +108,43 @@ const RULES: &[(&str, &[&str])] = &[
             "seele-audio",
             "seele-video",
             "seele-enlace",
+            // A conta (C3): o cliente HTTP do serviço de contas mora no núcleo,
+            // e a cripto pura dele é o `seele-conta`.
+            "seele-conta",
+            // A ponte de um amigo sobe o TURN embutido (desenho de alcance,
+            // §3). O `seele-repasse` é folha: não vê nada da casa.
+            "seele-repasse",
+            // A nuvem de quem hospeda: o núcleo guarda o teto único do relay e
+            // do SFU com a regra do `seele-nuvem`, que é folha.
+            "seele-nuvem",
         ],
     ),
     // O cliente do celular, a parte em `wasm` (ADR 0057): o codec do protocolo
     // atrás de uma fronteira de JSON, e nada que faça E/S. As peças sem E/S que
     // um dia saírem do `seele-core` entram aqui por nome, cada uma argumentada.
-    ("seele-web", &["seele-proto", "seele-voz", "seele-sessao"]),
+    //
+    // A conta na página (C4): entrar, abrir o cofre e as listas cifradas pelo
+    // mesmo `seele-conta` do app, para a página chegar às mesmas chaves. Ele
+    // também é sem E/S e compila para o `wasm32-unknown-unknown`.
+    (
+        "seele-web",
+        &["seele-proto", "seele-voz", "seele-sessao", "seele-conta"],
+    ),
+    // A cifra do grupo no worker da página (N7, ADR 0075): o terceiro `.wasm`,
+    // só com o AES-GCM de `seele_proto::cifra_de_midia`, para o `seele_web.wasm`
+    // não o levar (o teto dele). Vê o protocolo e, desde o servidor cego (ADR
+    // 0076), o `seele-sessao` com a feature `cego`: o chaveiro do app, o mesmo
+    // na página, que também não cabe no teto do `seele_web.wasm`.
+    ("seele-web-cifra", &["seele-proto", "seele-sessao"]),
+    // A conta do lado do cliente (desenho da conta, C2): a frase, a senha, o
+    // cofre e as listas cifradas, sem E/S, para o app e para o `wasm` da
+    // página. Folha: não conhece o protocolo nem a sessão; quem a usa (o app,
+    // a página) é quem fala com o serviço de contas.
+    ("seele-conta", &[]),
+    // O serviço de contas (desenho da conta, C1): roda na VPS, atrás do proxy
+    // TLS. Folha: guarda blocos cifrados e confere assinaturas Ed25519, sem
+    // conhecer o protocolo do SEELE.
+    ("seele-contas", &[]),
     // A volta de um MOD da janela: o QuickJS do cliente, sem thread e sem E/S.
     // Folha: não conhece o protocolo nem o manifesto, e as capacidades de uma
     // API entram como lista. O desktop e o celular a embrulham, cada um com a
@@ -112,7 +155,14 @@ const RULES: &[(&str, &[&str])] = &[
     ("seele-motor-web", &["seele-motor"]),
     // The daemon speaks the wire format and nothing else — e, na 0.17, o fala
     // pelo mesmo transporte de quem liga.
-    ("seele-server", &["seele-proto", "seele-enlace"]),
+    //
+    // E a nuvem de quem hospeda (`seele-nuvem`, folha): o servidor fala com a
+    // API do SFU da Cloudflare em nome dos membros, com a credencial lida de
+    // arquivo. É a API pública da Cloudflare, não o cliente do SEELE.
+    (
+        "seele-server",
+        &["seele-proto", "seele-enlace", "seele-nuvem"],
+    ),
     // Shells translate events into pixels and input into commands. Nothing more.
     //
     // A exceção do `seele-server` é nomeada e tem **dois** motivos, e os dois
@@ -216,10 +266,23 @@ const RULES: &[(&str, &[&str])] = &[
 /// como dev-dependency. Dev-dependencies não chegam ao produto (resolver 2); a
 /// lista de produção do `seele-app` em `RULES` não muda, e a dependência normal
 /// ou de build nestes crates continua reprovada.
-const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[(
-    "seele-app",
-    &["seele-audio", "seele-core", "seele-proto", "seele-encontro"],
-)];
+const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[
+    (
+        "seele-app",
+        &["seele-audio", "seele-core", "seele-proto", "seele-encontro"],
+    ),
+    // O serviço de contas prova, num teste, que bate byte a byte com a cripto
+    // do cliente que fala com ele (o contrato da API). O binário não a conhece.
+    ("seele-contas", &["seele-conta"]),
+    // O cliente da conta (C3) fala com o serviço de verdade nos testes dele.
+    ("seele-core", &["seele-contas"]),
+    // O cliente TURN do enlace prova, num teste, que fala o mesmo TURN que o
+    // repasse que a ponte de um amigo embute. O produto do enlace não o conhece.
+    // E os testes dele dependem dele mesmo com a feature `turn-de-teste` (o
+    // servidor TURN e o NAT de mentira), que um `compile_error!` mantém fora de
+    // um build otimizado.
+    ("seele-enlace", &["seele-repasse", "seele-enlace"]),
+];
 
 const DEV_KIND: &str = "dev-dependency";
 

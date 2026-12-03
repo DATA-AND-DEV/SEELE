@@ -112,6 +112,7 @@ async fn conectar(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     tokio::time::timeout(
         PRAZO,

@@ -801,6 +801,7 @@ async fn recebedor(
             audio: false,
             capture_device: None,
             playback_device: None,
+            relays: None,
         })
     })
     .await??;

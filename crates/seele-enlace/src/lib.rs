@@ -35,7 +35,9 @@ mod despertador;
 mod dtls;
 pub mod envelope;
 mod midia;
+pub mod nuvem;
 mod ponta;
+pub mod relay;
 pub mod teste;
 
 pub use conexao::{
@@ -55,6 +57,7 @@ pub use ponta::{
     FALHAS_ANTES_DA_ESPERA, FUROS_POR_MINUTO, INDICACOES_POR_CANDIDATO, JANELA_DE_CRIACAO, LAPIDE,
     LIMIAR_DE_VOLUME, MAX_LAPIDES,
 };
+pub use relay::{Alocacao, FalhaDoRelay, OrigemDoRelay, Relay, UsoDoRelay};
 
 use std::time::Duration;
 

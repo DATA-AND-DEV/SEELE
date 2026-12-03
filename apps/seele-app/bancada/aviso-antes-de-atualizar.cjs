@@ -71,7 +71,7 @@ const MESMA = {
     // 0.19 (`959e49ae`, `docs/0.19/limpeza-de-textos.md`): a frase diz que a
     // versão do servidor muda e quem deixa de conversar, pelas versões do app.
     assert.match(await page.evaluate(() => $("atualizacao-travessia").textContent),
-      /MUDA A VERSÃO DO SERVIDOR\. Quem ficar na 0\.16\.0 não conversa com a 0\.17\.0\./,
+      /Esta atualização muda a versão do servidor\. Quem continuar na 0\.16\.0 não vai conseguir conversar com quem estiver na 0\.17\.0\./,
       "o painel não diz, antes do botão, que a versão do servidor muda");
     await page.click("#atualizacao-instalar");
     assert.equal(await aberto(), true, "INSTALAR numa versão que cruza a quebra não abriu o aviso");
@@ -86,7 +86,7 @@ const MESMA = {
     // Sem «WebRTC» desde a limpeza de textos da 0.19 (o jargão de rede saiu do
     // que se lê, item B de `docs/0.19/limpeza-de-textos.md`); a 0.16 guardada
     // ao lado continua dita, com a palavra nova.
-    for (const precisa of [/não conversa com a 0\.16\.0/, /A 0\.16\.0 continua guardada/, /CANCELAR/, /ADIAR/, /INSTALAR A 0\.17\.0/]) {
+    for (const precisa of [/não conversa com a 0\.16\.0/, /A 0\.16\.0 continua guardada/, /Cancelar/, /Adiar/, /Entendi, instalar a 0\.17\.0/]) {
       assert.match(aviso.texto, precisa, `o aviso não diz ${precisa}: ${aviso.texto}`);
     }
 
@@ -96,7 +96,7 @@ const MESMA = {
     assert.deepEqual((await de("escolher_atualizacao")).map((c) => c.args), [{ escolha: "cancelar" }],
       "o Escape não disse «cancelar» ao Rust");
     assert.equal((await de("instalar_atualizacao")).length, 0, "cancelar instalou");
-    assert.match(await page.evaluate(() => $("atualizacao-estado").textContent), /CANCELADA/, "cancelar não diz que cancelou");
+    assert.match(await page.evaluate(() => $("atualizacao-estado").textContent), /Atualização cancelada/, "cancelar não diz que cancelou");
 
     // 3. ADIAR, e a procura seguinte diz que foi adiada.
     await procurar(CRUZA);

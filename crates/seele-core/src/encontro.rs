@@ -216,6 +216,22 @@ pub(crate) struct Atendida {
     /// O `U` que foi no `CHAMA`, e com que a discagem tem de sair: é por ele
     /// que o anfitrião reconhece quem furou.
     pub(crate) credencial: String,
+    /// **O relay de quem hospeda** (onda 3, parte H): o endereço numa
+    /// alocação do anfitrião, que o ponto novo repassa numa linha `RELAY` do
+    /// `AQUI` quando o anfitrião o deu (só da segunda chamada da mesma
+    /// tentativa em diante). Vazio com o ponto antigo, ou sem relay.
+    pub(crate) relays: Vec<SocketAddr>,
+}
+
+impl Atendida {
+    /// Para onde a discagem vai: o endereço público, as dicas e o relay de
+    /// quem hospeda, nesta ordem.
+    pub(crate) fn alvos(&self) -> Vec<SocketAddr> {
+        std::iter::once(self.endereco)
+            .chain(self.dicas.iter().copied())
+            .chain(self.relays.iter().copied())
+            .collect()
+    }
 }
 
 /// Por que um `CHAMA` não deu em endereço.
@@ -358,6 +374,50 @@ impl Chamada {
         Some(self.chamar_com(ponta, prazo, candidatos).await)
     }
 
+    /// **A chamada com o relay** (desenho de alcance, decisão 9): de novo pelo
+    /// ponto, agora com o endereço no relay de quem liga como candidato. O
+    /// `CHAMA` já reserva o lugar de um candidato de TURN
+    /// ([`encontro::LIMITE_DE_CANDIDATOS`]) e o ponto de hoje o repassa: nada
+    /// muda no fio. O anfitrião o checa como checa qualquer candidato. Um `U`
+    /// novo, como na segunda chamada pelo IPv6.
+    ///
+    /// # Errors
+    ///
+    /// [`FalhaDaChamada`], como em [`Chamada::chamar`].
+    pub(crate) async fn chamar_pelo_relay(
+        &self,
+        ponta: &seele_enlace::Ponta,
+        prazo: Duration,
+        relayed: SocketAddr,
+    ) -> Result<Atendida, FalhaDaChamada> {
+        tracing::info!(
+            ponto = %self.ponto_escrito,
+            "chamando de novo pelo ponto, agora com o endereço no relay de quem liga"
+        );
+        self.chamar_com(ponta, prazo, vec![relayed]).await
+    }
+
+    /// **A segunda chamada pelo relay de quem hospeda** (onda 3, parte H): de
+    /// novo pelo ponto, da mesma ponta e sem candidato nenhum, com um `U`
+    /// novo. É a que o anfitrião reconhece como a segunda chamada da mesma
+    /// tentativa (o endereço que o ponto viu se repete) e atende com o
+    /// endereço no relay dele ([`Atendida::relays`]). Nada muda no fio.
+    ///
+    /// # Errors
+    ///
+    /// [`FalhaDaChamada`], como em [`Chamada::chamar`].
+    pub(crate) async fn chamar_de_novo(
+        &self,
+        ponta: &seele_enlace::Ponta,
+        prazo: Duration,
+    ) -> Result<Atendida, FalhaDaChamada> {
+        tracing::info!(
+            ponto = %self.ponto_escrito,
+            "chamando de novo pelo ponto, para o relay de quem hospeda"
+        );
+        self.chamar_com(ponta, prazo, Vec::new()).await
+    }
+
     /// O `CHAMA` e a espera pelo `AQUI`, com os candidatos dados.
     async fn chamar_com(
         &self,
@@ -446,16 +506,19 @@ impl Chamada {
                     endereco,
                     dicas,
                 } if marca == *self.marcas.servidor() => {
+                    let relays = encontro::linhas::relays(&bytes);
                     tracing::info!(
                         ponto = %self.ponto_escrito,
                         %endereco,
                         dicas = dicas.len(),
+                        relay_de_quem_hospeda = !relays.is_empty(),
                         "o anfitrião atendeu o CHAMA: discando para o endereço que ele deu"
                     );
                     return Ok(Atendida {
                         endereco,
                         dicas,
                         credencial,
+                        relays,
                     });
                 }
                 encontro::Resposta3::Ninguem { marca } if marca == *self.marcas.servidor() => {
@@ -812,7 +875,7 @@ fn escolher_ponto(achados: &[SocketAddr], aviso: SocketAddr) -> Option<SocketAdd
 /// Cada lista vazia daqui deixa a causa no `seele.log` (que só grava `info`), e
 /// quem lê o log distingue um texto que não é endereço de um nome que não
 /// resolve.
-async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
+pub(crate) async fn resolver_ponto(ponto: &str) -> Vec<SocketAddr> {
     // Nos testes, antes do DNS: ver [`recusar_a_producao`].
     recusar_a_producao(ponto, "encontro::resolver_ponto, antes do DNS");
     let alvo = match seele_proto::uri::separar_ponto(ponto) {
@@ -1737,6 +1800,10 @@ struct PeloQuem3<'m> {
     marcas: &'m Marcas,
     servidor: Option<encontro::Resposta3>,
     escuta: Option<encontro::Resposta3>,
+    /// A chave da sala que o `AQUI` do servidor disse (ponto novo,
+    /// `encontro::linhas::chave`). **Pista**: só [`localizar_a_sala`] a usa, e
+    /// a confere contra o código.
+    chave: Option<[u8; 32]>,
 }
 
 impl<'m> PeloQuem3<'m> {
@@ -1745,6 +1812,7 @@ impl<'m> PeloQuem3<'m> {
             marcas,
             servidor: None,
             escuta: None,
+            chave: None,
         }
     }
 }
@@ -1804,6 +1872,9 @@ impl Consulta for PeloQuem3<'_> {
         let resposta = encontro::ler_resposta3(datagrama)?;
         let marca = marca_da_resposta3(&resposta).cloned();
         if marca.as_ref() == Some(self.marcas.servidor()) {
+            if matches!(resposta, encontro::Resposta3::Aqui { .. }) {
+                self.chave = encontro::linhas::chave(datagrama);
+            }
             self.servidor = Some(resposta);
         } else if marca.as_ref() == Some(self.marcas.escuta()) {
             self.escuta = Some(resposta);
@@ -1862,6 +1933,90 @@ impl Consulta for PeloQuem3<'_> {
     fn nao_resolve() -> Localizacao {
         Localizacao::PontoNaoResolve
     }
+}
+
+/// O [`PeloQuem3`] que devolve também a chave que o ponto novo disse.
+struct PeloQuem3ComChave<'m>(PeloQuem3<'m>);
+
+impl std::fmt::Debug for PeloQuem3ComChave<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// O que [`PeloQuem3ComChave`] conclui: a localização e a chave dita, sem a
+/// chave no log.
+struct ComChave(Localizacao, Option<[u8; 32]>);
+
+impl std::fmt::Debug for ComChave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ComChave")
+            .field(&self.0)
+            .field(&self.1.is_some())
+            .finish()
+    }
+}
+
+impl Consulta for PeloQuem3ComChave<'_> {
+    type Resposta = ComChave;
+
+    fn pedidos(&self, sonda: &Marca) -> [Vec<u8>; 3] {
+        self.0.pedidos(sonda)
+    }
+
+    fn ler(&mut self, datagrama: &[u8], sonda: &Marca) -> Option<Lido> {
+        self.0.ler(datagrama, sonda)
+    }
+
+    fn completa(&self) -> bool {
+        self.0.completa()
+    }
+
+    fn espera_mais(&self) -> bool {
+        self.0.espera_mais()
+    }
+
+    fn concluir(self, no_ar: bool) -> ComChave {
+        let chave = self.0.chave;
+        ComChave(self.0.concluir(no_ar), chave)
+    }
+
+    fn mudo() -> ComChave {
+        ComChave(Localizacao::PontoMudo, None)
+    }
+
+    fn nao_resolve() -> ComChave {
+        ComChave(Localizacao::PontoNaoResolve, None)
+    }
+}
+
+/// **Onde a sala deste código atende, e a chave dela, conferida** (desenho de
+/// alcance): o que quem liga precisa para falar direto com a sala de um amigo
+/// que é ponte ([`crate::repasse_de_amigo`]) e para selar o aceite para quem
+/// recebe. `None` sem endereço do servidor, ou sem a linha `CHAVE` (ponto de
+/// antes: nada disso se usa nele), ou com uma chave que o código não confere.
+pub async fn localizar_a_sala(
+    ponto: &str,
+    codigo: &seele_proto::codigo::Codigo,
+    prazo: Duration,
+) -> Option<(SocketAddr, [u8; 32])> {
+    let marcas = Marcas::da_sala(codigo);
+    let ComChave(localizacao, chave) = consultar_o_ponto(
+        ponto,
+        || PeloQuem3ComChave(PeloQuem3::nova(&marcas)),
+        prazo,
+        "quarto: a sala e a chave de um código (ENC/3)",
+    )
+    .await;
+    let Localizacao::Achada {
+        servidor: Some(servidor),
+        ..
+    } = localizacao
+    else {
+        return None;
+    };
+    let chave = chave.filter(|chave| codigo.confere_chave(chave))?;
+    Some((servidor, chave))
 }
 
 /// Onde um anfitrião 0.17 mora agora, pelo ENC/3 (`QUEM3`).

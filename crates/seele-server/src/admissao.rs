@@ -59,6 +59,8 @@ pub enum Recusa {
     ConviteGasto,
     /// Era um convite, e passou do prazo.
     ConviteExpirado,
+    /// Era um convite, e quem hospeda o revogou (ADR 0071).
+    ConviteRevogado,
 }
 
 /// Como o servidor decide quem entra.
@@ -139,12 +141,19 @@ impl Politica {
     /// # Errors
     ///
     /// Falha se o banco não responder. Recusa é `Ok(Err(_))`, não erro.
+    ///
+    /// `quem` é a impressão da chave que **diz** estar batendo, ainda sem
+    /// prova: serve só para um convite de vários usos reconhecer quem já
+    /// entrou com ele (o uso é por pessoa, ADR 0071). Não dá entrada a
+    /// ninguém: quem afirma ser outra pessoa passa daqui e cai na assinatura,
+    /// e o uso só é gravado, em [`gastar`], com a chave provada.
     pub fn avaliar(
         &self,
         persistence: &Persistence,
         segredo: Option<&str>,
+        quem: Option<&str>,
     ) -> Result<Result<Passe, Recusa>> {
-        self.avaliar_com_a_senha_conferida(persistence, segredo, self.senha_confere(segredo))
+        self.avaliar_com_a_senha_conferida(persistence, segredo, quem, self.senha_confere(segredo))
     }
 
     /// Se `segredo` é a senha deste servidor.
@@ -175,6 +184,7 @@ impl Politica {
         &self,
         persistence: &Persistence,
         segredo: Option<&str>,
+        quem: Option<&str>,
         senha_confere: bool,
     ) -> Result<Result<Passe, Recusa>> {
         if self.aberto() {
@@ -190,8 +200,11 @@ impl Politica {
         }
 
         if self.aceita_convites {
-            return Ok(conferir_convite(persistence.connection(), segredo)?
-                .map(|()| Passe::com_convite(segredo)));
+            return Ok(
+                conferir_convite(persistence.connection(), segredo, quem)?.map(|convite| Passe {
+                    convite: Some(convite),
+                }),
+            );
         }
 
         Ok(Err(Recusa::SegredoInvalido))
@@ -205,13 +218,16 @@ impl Politica {
     /// # Errors
     ///
     /// Falha se o banco não responder. Recusa é `Ok(Err(_))`, não erro.
+    ///
+    /// `impressao` é a de quem entra, como em [`gastar`].
     pub fn admitir(
         &self,
         persistence: &mut Persistence,
         segredo: Option<&str>,
+        impressao: &str,
     ) -> Result<Result<(), Recusa>> {
-        match self.avaliar(persistence, segredo)? {
-            Ok(passe) => gastar(persistence, &passe),
+        match self.avaliar(persistence, segredo, Some(impressao))? {
+            Ok(passe) => gastar(persistence, &passe, impressao, ""),
             Err(recusa) => Ok(Err(recusa)),
         }
     }
@@ -232,13 +248,20 @@ impl Politica {
 ///
 /// Separar em duas metades não desfaz a proteção contra dois clientes com o
 /// mesmo convite no mesmo instante: ela nunca esteve na conferência, e sim no
-/// `UPDATE ... WHERE usado_em IS NULL` de [`gastar`], que continua sendo uma
-/// operação só. Os dois passam por [`Politica::avaliar`]; só um vê linha
-/// alterada.
+/// `UPDATE` condicionado de [`gastar`], que continua sendo uma operação só. Os
+/// dois passam por [`Politica::avaliar`]; só um vê linha alterada.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Passe {
     /// O convite a gastar, quando foi por um que a porta abriu.
-    convite: Option<String>,
+    convite: Option<ConviteDoPasse>,
+}
+
+/// O convite que abriu a porta, com o que a portaria precisa saber dele.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ConviteDoPasse {
+    token: String,
+    entra_direto: bool,
+    observacao: String,
 }
 
 impl Passe {
@@ -248,38 +271,131 @@ impl Passe {
         Self::default()
     }
 
-    /// Uma entrada que deve o convite que a abriu.
-    fn com_convite(token: &str) -> Self {
+    /// Se a porta abriu por um convite que **entra direto** (o VIP do ADR
+    /// 0071): quem hospeda disse, ao criá-lo, que quem o trouxer não espera a
+    /// portaria.
+    #[must_use]
+    pub fn entra_direto(&self) -> bool {
+        self.convite
+            .as_ref()
+            .is_some_and(|convite| convite.entra_direto)
+    }
+
+    /// O token do convite que abriu a porta, quando foi por um.
+    #[must_use]
+    pub fn token(&self) -> Option<&str> {
+        self.convite.as_ref().map(|convite| convite.token.as_str())
+    }
+
+    /// A observação do convite que abriu a porta, quando foi por um.
+    #[must_use]
+    pub fn observacao(&self) -> Option<&str> {
+        self.convite
+            .as_ref()
+            .map(|convite| convite.observacao.as_str())
+    }
+}
+
+/// O que quem cria um convite escolhe (ADR 0071).
+///
+/// O [`Default`] é o da tela: um uso, sete dias, **entra direto**. O de
+/// [`criar_convite`] é o do convite de antes — um uso, sete dias, passa pelo
+/// porteiro —, que é como os convites que já estavam no banco migraram.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermosDoConvite {
+    /// Para quem quem hospeda mandou. Só para ele se lembrar.
+    pub observacao: String,
+    /// Quantas pessoas entram com ele. Zero vira um: um convite que não deixa
+    /// ninguém entrar não é convite.
+    pub usos_maximos: u32,
+    /// Por quanto tempo vale, em segundos. `None` é sem prazo.
+    pub validade_s: Option<i64>,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    pub entra_direto: bool,
+}
+
+impl Default for TermosDoConvite {
+    fn default() -> Self {
         Self {
-            convite: Some(token.to_owned()),
+            observacao: String::new(),
+            usos_maximos: 1,
+            validade_s: Some(VALIDADE_CONVITE_S),
+            entra_direto: true,
         }
     }
 }
 
-/// Gasta o que o passe deve. Idempotente para um passe livre.
+/// Gasta o que o passe deve, em nome de quem entra. Idempotente para um passe
+/// livre, e para quem já entrou com o mesmo convite.
+///
+/// **O uso é por pessoa** (ADR 0071): `impressao` é a da chave que entra, já
+/// provada pela assinatura, e quem já tem linha em `convite_usos` para este
+/// convite não gasta outro. É o que deixa a pessoa recusar os MODs, ou cair
+/// no meio do aperto, e voltar com o mesmo link — e o que deixa o convite
+/// entrar direto ser gasto na portaria sem que a volta dela custe de novo.
+///
+/// A corrida pelo último uso é decidida pelo `UPDATE` condicionado a
+/// `usos_gastos < usos_maximos`, que conta e confere numa operação só: duas
+/// pessoas no último uso passam as duas por [`Politica::avaliar`], e só uma vê
+/// linha alterada. A outra recebe a mesma recusa de sempre.
+///
+/// `apelido` é o que a pessoa pediu, para a lista de quem entrou.
 ///
 /// # Errors
 ///
 /// Falha se o banco não responder. Perder a corrida por um convite é
 /// `Ok(Err(Recusa::ConviteGasto))`, não erro.
-pub fn gastar(persistence: &mut Persistence, passe: &Passe) -> Result<Result<(), Recusa>> {
-    let Some(token) = &passe.convite else {
+pub fn gastar(
+    persistence: &mut Persistence,
+    passe: &Passe,
+    impressao: &str,
+    apelido: &str,
+) -> Result<Result<(), Recusa>> {
+    let Some(convite) = &passe.convite else {
         return Ok(Ok(()));
     };
+    let token = convite.token.as_str();
+    let agora = now_seconds();
 
-    // `usado_em IS NULL` na cláusula: se dois clientes chegarem com o mesmo
-    // convite no mesmo instante, só um vê linha alterada. A conferência de
-    // `avaliar` sozinha seria uma corrida, e é por isso que ela não decide.
-    let alteradas = persistence.connection().execute(
-        "UPDATE convites SET usado_em = ?1 WHERE token = ?2 AND usado_em IS NULL",
-        params![now_seconds(), token],
-    )?;
-
-    if alteradas == 1 {
-        Ok(Ok(()))
-    } else {
-        Ok(Err(Recusa::ConviteGasto))
+    let transacao = persistence.connection_mut().transaction()?;
+    let ja_entrou: Option<i64> = transacao
+        .query_row(
+            "SELECT 1 FROM convite_usos WHERE token = ?1 AND impressao = ?2",
+            params![token, impressao],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    if ja_entrou.is_some() {
+        return Ok(Ok(()));
     }
+
+    // Prazo e revogação de novo aqui, e não só na conferência: entre as duas
+    // cabe o aperto de mão inteiro, e um REVOGAR apertado nesse meio vale.
+    let alteradas = transacao.execute(
+        "UPDATE convites
+            SET usos_gastos = usos_gastos + 1, usado_em = COALESCE(usado_em, ?2)
+          WHERE token = ?1
+            AND usos_gastos < usos_maximos
+            AND revogado_em IS NULL
+            AND (tem_prazo = 0 OR expira_em >= ?2)",
+        params![token, agora],
+    )?;
+    if alteradas != 1 {
+        drop(transacao);
+        // O motivo, para o log de quem hospeda. Quem está de fora recebe a
+        // mesma recusa dos três jeitos.
+        let motivo = match conferir_convite(persistence.connection(), token, None)? {
+            Err(recusa) => recusa,
+            Ok(_) => Recusa::ConviteGasto,
+        };
+        return Ok(Err(motivo));
+    }
+    transacao.execute(
+        "INSERT INTO convite_usos (token, impressao, apelido, usado_em) VALUES (?1, ?2, ?3, ?4)",
+        params![token, impressao, apelido, agora],
+    )?;
+    transacao.commit()?;
+    Ok(Ok(()))
 }
 
 /// Grava a senha do servidor, ou a remove.
@@ -305,7 +421,28 @@ pub fn definir_senha(persistence: &mut Persistence, senha: Option<&str>) -> Resu
     Ok(())
 }
 
-/// Cria um convite de uso único e devolve o token.
+/// Cria um convite como os de antes do ADR 0071 e devolve o token: um uso,
+/// sete dias, **passa pelo porteiro**.
+///
+/// É o convite do `seeled` e dos testes que já existiam, e é exatamente como
+/// os convites que estavam no banco migraram. A tela cria pelos
+/// [`TermosDoConvite`], com [`criar_convite_com`].
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn criar_convite(persistence: &mut Persistence, observacao: &str) -> Result<String> {
+    criar_convite_com(
+        persistence,
+        &TermosDoConvite {
+            observacao: observacao.to_owned(),
+            entra_direto: false,
+            ..TermosDoConvite::default()
+        },
+    )
+}
+
+/// Cria um convite com os termos que quem hospeda escolheu e devolve o token.
 ///
 /// O token é aleatório de 160 bits em base32 sem caracteres ambíguos — dá para
 /// ditar por telefone sem confundir zero com O.
@@ -313,14 +450,220 @@ pub fn definir_senha(persistence: &mut Persistence, senha: Option<&str>) -> Resu
 /// # Errors
 ///
 /// Falha se o banco não responder.
-pub fn criar_convite(persistence: &mut Persistence, observacao: &str) -> Result<String> {
+pub fn criar_convite_com(
+    persistence: &mut Persistence,
+    termos: &TermosDoConvite,
+) -> Result<String> {
     let token = gerar_token();
     let agora = now_seconds();
+    let (expira_em, tem_prazo) = match termos.validade_s {
+        Some(validade) => (agora.saturating_add(validade.max(0)), true),
+        None => (agora, false),
+    };
     persistence.connection().execute(
-        "INSERT INTO convites (token, criado_em, expira_em, observacao) VALUES (?1, ?2, ?3, ?4)",
-        params![token, agora, agora + VALIDADE_CONVITE_S, observacao],
+        "INSERT INTO convites
+             (token, criado_em, expira_em, observacao, usos_maximos, entra_direto, tem_prazo)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            token,
+            agora,
+            expira_em,
+            termos.observacao,
+            i64::from(termos.usos_maximos.max(1)),
+            termos.entra_direto,
+            tem_prazo,
+        ],
     )?;
     Ok(token)
+}
+
+/// A chave da `config` que guarda o token do convite do dono.
+const CHAVE_DO_CONVITE_DO_DONO: &str = "convite_do_dono";
+
+/// Por que o convite do dono não sai.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SemConviteDoDono {
+    /// O servidor já tem dono declarado: um convite de dono não declararia
+    /// ninguém.
+    #[error(
+        "este servidor já tem dono declarado, e um convite do dono não faria ninguém dono. \
+         Para chamar mais alguém, crie um convite comum: seeled convite \"nome da pessoa\""
+    )]
+    JaTemDono,
+}
+
+/// **O convite do dono** (ADR 0076, `seeled convite --dono`): um convite de
+/// uso único, que entra direto e não vence, e que, gasto num servidor sem
+/// dono declarado, declara dono quem o gastou. É o que o `install.sh
+/// --servidor` imprime: numa VPS, quem instala não tem a impressão da própria
+/// chave à mão para o `--proprietario`. Um segundo convite do dono substitui o
+/// primeiro (só o último vale).
+///
+/// # Errors
+///
+/// [`SemConviteDoDono::JaTemDono`] num servidor com dono, ou o banco.
+pub fn criar_convite_do_dono(persistence: &mut Persistence, observacao: &str) -> Result<String> {
+    if crate::persistence::cargos::impressao_do_proprietario(persistence.connection())?.is_some() {
+        return Err(SemConviteDoDono::JaTemDono.into());
+    }
+    let token = criar_convite_com(
+        persistence,
+        &TermosDoConvite {
+            observacao: observacao.to_owned(),
+            usos_maximos: 1,
+            validade_s: None,
+            entra_direto: true,
+        },
+    )?;
+    persistence.connection().execute(
+        "INSERT INTO config (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![CHAVE_DO_CONVITE_DO_DONO, token],
+    )?;
+    Ok(token)
+}
+
+/// Se `token` é o convite do dono e o servidor ainda não tem dono, declara
+/// dono a impressão de quem o gastou (já provada) e devolve `true`. O
+/// `--proprietario` da linha de comando continua acima: ele é regravado a
+/// cada arranque.
+///
+/// # Errors
+///
+/// O banco.
+pub fn cumprir_convite_do_dono(
+    persistence: &Persistence,
+    token: &str,
+    impressao: &str,
+) -> Result<bool> {
+    let conexao = persistence.connection();
+    let do_dono: Option<String> = conexao
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [CHAVE_DO_CONVITE_DO_DONO],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    if do_dono.as_deref() != Some(token) {
+        return Ok(false);
+    }
+    conexao.execute(
+        "DELETE FROM config WHERE key = ?1",
+        [CHAVE_DO_CONVITE_DO_DONO],
+    )?;
+    if crate::persistence::cargos::impressao_do_proprietario(conexao)?.is_some() {
+        return Ok(false);
+    }
+    crate::cargos::declarar_proprietario(persistence, impressao)?;
+    Ok(true)
+}
+
+/// Um convite, como quem hospeda o vê (ADR 0071).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Convite {
+    /// O token, para o REVOGAR e para montar o link de novo.
+    pub token: String,
+    /// Para quem quem hospeda mandou.
+    pub observacao: String,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    pub entra_direto: bool,
+    /// Quantas pessoas já entraram com ele.
+    pub usos_gastos: i64,
+    /// Quantas pessoas ele deixa entrar.
+    pub usos_maximos: i64,
+    /// Quando foi criado.
+    pub criado_em: i64,
+    /// Até quando vale. `None` é sem prazo.
+    pub expira_em: Option<i64>,
+    /// Quando foi revogado. `None` enquanto vale.
+    pub revogado_em: Option<i64>,
+    /// Quem entrou com ele, na ordem em que entrou.
+    pub quem_entrou: Vec<QuemEntrou>,
+}
+
+/// Uma pessoa que entrou com um convite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuemEntrou {
+    /// SHA-256 da chave, provada quando o uso foi gravado.
+    pub impressao: String,
+    /// O apelido que a pessoa pediu ao entrar.
+    pub apelido: String,
+    /// Quando entrou.
+    pub usado_em: i64,
+}
+
+/// Os convites deste servidor, o mais novo primeiro, com quem entrou com cada.
+///
+/// Todos, e não só os que valem: um convite revogado ou esgotado ainda diz
+/// quem entrou com ele, que é a pergunta que se faz depois de um link vazar.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn listar_convites(persistence: &Persistence) -> Result<Vec<Convite>> {
+    let conexao = persistence.connection();
+    let mut consulta = conexao.prepare(
+        "SELECT token, observacao, entra_direto, usos_gastos, usos_maximos, criado_em,
+                CASE WHEN tem_prazo = 1 THEN expira_em END, revogado_em
+           FROM convites
+          ORDER BY criado_em DESC, rowid DESC",
+    )?;
+    let linhas = consulta.query_map([], |linha| {
+        Ok(Convite {
+            token: linha.get(0)?,
+            observacao: linha.get(1)?,
+            entra_direto: linha.get(2)?,
+            usos_gastos: linha.get(3)?,
+            usos_maximos: linha.get(4)?,
+            criado_em: linha.get(5)?,
+            expira_em: linha.get(6)?,
+            revogado_em: linha.get(7)?,
+            quem_entrou: Vec::new(),
+        })
+    })?;
+    let mut convites = Vec::new();
+    for linha in linhas {
+        convites.push(linha?);
+    }
+
+    let mut consulta = conexao.prepare(
+        "SELECT impressao, apelido, usado_em FROM convite_usos
+          WHERE token = ?1 ORDER BY usado_em, rowid",
+    )?;
+    for convite in &mut convites {
+        let linhas = consulta.query_map(params![convite.token], |linha| {
+            Ok(QuemEntrou {
+                impressao: linha.get(0)?,
+                apelido: linha.get(1)?,
+                usado_em: linha.get(2)?,
+            })
+        })?;
+        for linha in linhas {
+            convite.quem_entrou.push(linha?);
+        }
+    }
+    Ok(convites)
+}
+
+/// Revoga um convite: dali em diante ele não abre a porta para ninguém, nem
+/// para quem já entrou com ele e volta com o link.
+///
+/// **Não tira ninguém de dentro**, pela razão do revogar da portaria: quem já
+/// entrou continua membro, e quem foi admitido pelo convite continua admitido.
+/// Para tirar alguém há expulsar e banir; para perguntar de novo, o revogar
+/// da portaria.
+///
+/// Responde se havia um convite valendo com este token.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn revogar_convite(persistence: &mut Persistence, token: &str) -> Result<bool> {
+    let alteradas = persistence.connection().execute(
+        "UPDATE convites SET revogado_em = ?2 WHERE token = ?1 AND revogado_em IS NULL",
+        params![token, now_seconds()],
+    )?;
+    Ok(alteradas == 1)
 }
 
 /// Se uma sala de voz aceita esta entrada.
@@ -463,32 +806,77 @@ pub fn definir_senha_voice_room(
     Ok(())
 }
 
+/// Uma linha de `convites`, como a conferência a lê: `expira_em`, `tem_prazo`,
+/// `usos_gastos`, `usos_maximos`, `entra_direto`, `revogado_em`, `observacao`.
+type LinhaDoConvite = (i64, bool, i64, i64, bool, Option<i64>, String);
+
 /// Confere um convite, sem gastá-lo.
 ///
 /// Só a falta da linha é «segredo inválido». Um banco que não responde volta
 /// como erro: a porta fica fechada dos dois jeitos, mas a linha que quem
 /// opera lê passa a dizer o erro do banco (`could not evaluate admission: …`,
 /// em `session.rs`) em vez de `SegredoInvalido`.
-fn conferir_convite(conexao: &Connection, token: &str) -> Result<Result<(), Recusa>> {
-    let encontrado: Option<(i64, Option<i64>)> = conexao
+///
+/// Um convite sem uso sobrando ainda abre para `quem` já entrou com ele: o
+/// uso é por pessoa. `quem` aqui não está provado (ver [`Politica::avaliar`]).
+fn conferir_convite(
+    conexao: &Connection,
+    token: &str,
+    quem: Option<&str>,
+) -> Result<Result<ConviteDoPasse, Recusa>> {
+    let encontrado: Option<LinhaDoConvite> = conexao
         .query_row(
-            "SELECT expira_em, usado_em FROM convites WHERE token = ?1",
+            "SELECT expira_em, tem_prazo, usos_gastos, usos_maximos, entra_direto, revogado_em,
+                    observacao
+               FROM convites WHERE token = ?1",
             params![token],
-            |linha| Ok((linha.get(0)?, linha.get(1)?)),
+            |linha| {
+                Ok((
+                    linha.get(0)?,
+                    linha.get(1)?,
+                    linha.get(2)?,
+                    linha.get(3)?,
+                    linha.get(4)?,
+                    linha.get(5)?,
+                    linha.get(6)?,
+                ))
+            },
         )
         .optional()?;
 
-    let Some((expira_em, usado_em)) = encontrado else {
+    let Some((expira_em, tem_prazo, gastos, maximos, entra_direto, revogado_em, observacao)) =
+        encontrado
+    else {
         return Ok(Err(Recusa::SegredoInvalido));
     };
-    if usado_em.is_some() {
-        return Ok(Err(Recusa::ConviteGasto));
+    if revogado_em.is_some() {
+        return Ok(Err(Recusa::ConviteRevogado));
     }
-    if now_seconds() > expira_em {
+    if tem_prazo && now_seconds() > expira_em {
         return Ok(Err(Recusa::ConviteExpirado));
     }
+    if gastos >= maximos {
+        let ja_entrou = match quem {
+            Some(quem) => conexao
+                .query_row(
+                    "SELECT 1 FROM convite_usos WHERE token = ?1 AND impressao = ?2",
+                    params![token, quem],
+                    |linha| linha.get::<_, i64>(0),
+                )
+                .optional()?
+                .is_some(),
+            None => false,
+        };
+        if !ja_entrou {
+            return Ok(Err(Recusa::ConviteGasto));
+        }
+    }
 
-    Ok(Ok(()))
+    Ok(Ok(ConviteDoPasse {
+        token: token.to_owned(),
+        entra_direto,
+        observacao,
+    }))
 }
 
 /// Argon2id com os parâmetros padrão do crate, que são os recomendados atuais.
@@ -543,6 +931,10 @@ mod tests {
     use super::*;
     use crate::persistence::Location;
 
+    /// Duas impressões de mentira: a admissão só as guarda e compara.
+    const MARCELA: &str = "aaaa1111";
+    const PIRES: &str = "bbbb2222";
+
     fn persistence() -> Persistence {
         let persistence = Persistence::open(&Location::Memory).expect("banco em memória");
         // O servidor real semeia a sala de voz padrão ao subir; um banco recém-migrado
@@ -566,7 +958,9 @@ mod tests {
 
         assert!(politica.aberto());
         assert_eq!(
-            politica.admitir(&mut persistence, None).expect("admitir"),
+            politica
+                .admitir(&mut persistence, None, MARCELA)
+                .expect("admitir"),
             Ok(())
         );
     }
@@ -579,18 +973,20 @@ mod tests {
 
         assert!(!politica.aberto());
         assert_eq!(
-            politica.admitir(&mut persistence, None).expect("admitir"),
+            politica
+                .admitir(&mut persistence, None, MARCELA)
+                .expect("admitir"),
             Err(Recusa::SegredoAusente)
         );
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some("errada"))
+                .admitir(&mut persistence, Some("errada"), MARCELA)
                 .expect("admitir"),
             Err(Recusa::SegredoInvalido)
         );
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some("terceiro impacto"))
+                .admitir(&mut persistence, Some("terceiro impacto"), MARCELA)
                 .expect("admitir"),
             Ok(())
         );
@@ -619,23 +1015,369 @@ mod tests {
     #[test]
     fn um_convite_vale_uma_vez_e_so() {
         // A propriedade que torna seguro pôr um convite numa URL: depois de
-        // usado, vazar não vale nada.
+        // usado, vazar não vale nada. Para **outra pessoa**: o uso é por
+        // pessoa desde o ADR 0071, e quem o gastou volta com ele.
         let mut persistence = persistence();
         let token = criar_convite(&mut persistence, "marcela").expect("criar");
         let politica = Politica::carregar(&persistence).expect("política");
 
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some(&token))
+                .admitir(&mut persistence, Some(&token), MARCELA)
                 .expect("admitir"),
             Ok(())
         );
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some(&token))
+                .admitir(&mut persistence, Some(&token), PIRES)
                 .expect("admitir"),
             Err(Recusa::ConviteGasto)
         );
+    }
+
+    // ------------------------------------------------ o convite VIP, ADR 0071
+
+    /// Os termos de um convite de teste: `usos` usos, sete dias, entra direto.
+    fn termos(usos: u32) -> TermosDoConvite {
+        TermosDoConvite {
+            observacao: "para o grupo".into(),
+            usos_maximos: usos,
+            ..TermosDoConvite::default()
+        }
+    }
+
+    #[test]
+    fn um_convite_de_tres_usos_deixa_entrar_tres_pessoas_e_nao_a_quarta() {
+        let mut banco = persistence();
+        let token = criar_convite_com(&mut banco, &termos(3)).expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+
+        for quem in ["p1", "p2", "p3"] {
+            assert_eq!(
+                politica
+                    .admitir(&mut banco, Some(&token), quem)
+                    .expect("admitir"),
+                Ok(()),
+                "{quem} devia entrar"
+            );
+        }
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), "p4")
+                .expect("admitir"),
+            Err(Recusa::ConviteGasto)
+        );
+
+        let lista = listar_convites(&banco).expect("listar");
+        assert_eq!(lista.len(), 1);
+        assert_eq!((lista[0].usos_gastos, lista[0].usos_maximos), (3, 3));
+        let quem: Vec<&str> = lista[0]
+            .quem_entrou
+            .iter()
+            .map(|q| q.impressao.as_str())
+            .collect();
+        assert_eq!(quem, ["p1", "p2", "p3"]);
+    }
+
+    #[test]
+    fn quem_ja_entrou_com_o_convite_volta_sem_gastar_outro_uso() {
+        // O uso é contado por pessoa, e não por conexão: quem cai, recusa os
+        // MODs ou volta amanhã com o mesmo link não gasta o uso de um amigo.
+        let mut banco = persistence();
+        let token = criar_convite_com(&mut banco, &termos(2)).expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+
+        for _ in 0..4 {
+            assert_eq!(
+                politica
+                    .admitir(&mut banco, Some(&token), MARCELA)
+                    .expect("admitir"),
+                Ok(())
+            );
+        }
+        let lista = listar_convites(&banco).expect("listar");
+        assert_eq!(
+            lista[0].usos_gastos, 1,
+            "quatro voltas da mesma pessoa gastaram mais de um uso"
+        );
+
+        // E o uso que sobrou é de outra pessoa.
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), PIRES)
+                .expect("admitir"),
+            Ok(())
+        );
+        // Esgotado, e quem já entrou continua voltando — a conferência sabe
+        // quem é, sem ainda ter prova (a prova é a do `gastar`).
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), MARCELA)
+                .expect("admitir"),
+            Ok(())
+        );
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), "p3")
+                .expect("admitir"),
+            Err(Recusa::ConviteGasto)
+        );
+    }
+
+    #[test]
+    fn duas_pessoas_no_ultimo_uso_so_uma_entra() {
+        // A corrida que o `UPDATE` condicionado decide: as duas conferem com
+        // sucesso, e é o gasto que escolhe.
+        let mut banco = persistence();
+        let token = criar_convite_com(&mut banco, &termos(2)).expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), "p1")
+                .expect("admitir"),
+            Ok(())
+        );
+
+        let da_marcela = politica
+            .avaliar(&banco, Some(&token), Some(MARCELA))
+            .expect("avaliar")
+            .expect("aceito");
+        let do_pires = politica
+            .avaliar(&banco, Some(&token), Some(PIRES))
+            .expect("avaliar")
+            .expect("aceito");
+
+        assert_eq!(
+            gastar(&mut banco, &da_marcela, MARCELA, "marcela").expect("gastar"),
+            Ok(())
+        );
+        assert_eq!(
+            gastar(&mut banco, &do_pires, PIRES, "pires").expect("gastar"),
+            Err(Recusa::ConviteGasto)
+        );
+        let lista = listar_convites(&banco).expect("listar");
+        assert_eq!(
+            lista[0].usos_gastos, 2,
+            "o perdedor da corrida gastou um uso"
+        );
+        assert_eq!(lista[0].quem_entrou.len(), 2);
+    }
+
+    #[test]
+    fn um_convite_com_prazo_vence_e_um_sem_prazo_nao() {
+        let mut banco = persistence();
+        let com_prazo = criar_convite_com(
+            &mut banco,
+            &TermosDoConvite {
+                validade_s: Some(24 * 60 * 60),
+                ..termos(5)
+            },
+        )
+        .expect("criar");
+        let sem_prazo = criar_convite_com(
+            &mut banco,
+            &TermosDoConvite {
+                validade_s: None,
+                ..termos(5)
+            },
+        )
+        .expect("criar");
+        // Os dois «criados» há um ano.
+        banco
+            .connection()
+            .execute(
+                "UPDATE convites SET criado_em = criado_em - 31536000, expira_em = expira_em - 31536000",
+                [],
+            )
+            .expect("envelhecer");
+        let politica = Politica::carregar(&banco).expect("política");
+
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&com_prazo), MARCELA)
+                .expect("admitir"),
+            Err(Recusa::ConviteExpirado)
+        );
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&sem_prazo), MARCELA)
+                .expect("admitir"),
+            Ok(())
+        );
+
+        let lista = listar_convites(&banco).expect("listar");
+        let sem = lista
+            .iter()
+            .find(|c| c.token == sem_prazo)
+            .expect("o sem prazo");
+        assert_eq!(sem.expira_em, None);
+        let com = lista
+            .iter()
+            .find(|c| c.token == com_prazo)
+            .expect("o com prazo");
+        assert!(com.expira_em.is_some());
+    }
+
+    #[test]
+    fn um_convite_revogado_nao_abre_nem_para_quem_ja_entrou() {
+        let mut banco = persistence();
+        let token = criar_convite_com(&mut banco, &termos(5)).expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some(&token), MARCELA)
+                .expect("admitir"),
+            Ok(())
+        );
+
+        assert!(revogar_convite(&mut banco, &token).expect("revogar"));
+        assert!(
+            !revogar_convite(&mut banco, &token).expect("de novo"),
+            "revogar duas vezes disse que havia o que revogar"
+        );
+
+        for quem in [MARCELA, PIRES] {
+            assert_eq!(
+                politica
+                    .admitir(&mut banco, Some(&token), quem)
+                    .expect("admitir"),
+                Err(Recusa::ConviteRevogado),
+                "{quem}"
+            );
+        }
+        // A lista continua dizendo quem entrou com ele.
+        let lista = listar_convites(&banco).expect("listar");
+        assert!(lista[0].revogado_em.is_some());
+        assert_eq!(lista[0].quem_entrou.len(), 1);
+    }
+
+    #[test]
+    fn revogar_no_meio_do_aperto_vale_para_o_gasto() {
+        // Entre conferir e gastar cabe o aperto de mão inteiro.
+        let mut banco = persistence();
+        let token = criar_convite_com(&mut banco, &termos(5)).expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+        let passe = politica
+            .avaliar(&banco, Some(&token), Some(MARCELA))
+            .expect("avaliar")
+            .expect("aceito");
+
+        revogar_convite(&mut banco, &token).expect("revogar");
+        assert_eq!(
+            gastar(&mut banco, &passe, MARCELA, "marcela").expect("gastar"),
+            Err(Recusa::ConviteRevogado)
+        );
+    }
+
+    #[test]
+    fn o_passe_diz_se_o_convite_entra_direto() {
+        let mut banco = persistence();
+        let vip = criar_convite_com(&mut banco, &termos(1)).expect("criar");
+        let comum = criar_convite(&mut banco, "pelo porteiro").expect("criar");
+        let politica = Politica::carregar(&banco).expect("política");
+
+        let passe = |token: &str| {
+            politica
+                .avaliar(&banco, Some(token), None)
+                .expect("avaliar")
+                .expect("aceito")
+        };
+        assert!(passe(&vip).entra_direto());
+        assert_eq!(passe(&vip).observacao(), Some("para o grupo"));
+        assert!(!passe(&comum).entra_direto());
+        assert_eq!(passe(&comum).observacao(), Some("pelo porteiro"));
+        assert!(!Passe::livre().entra_direto());
+    }
+
+    #[test]
+    fn os_convites_de_antes_migram_como_se_comportavam() {
+        // Um banco parado na 21, com um convite gasto e um que ainda vale. A
+        // 22 os deixa como eram: um uso, passa pelo porteiro, o prazo de
+        // sempre.
+        let pasta = tempfile::tempdir().expect("pasta");
+        let arquivo = pasta.path().join("antes.db");
+        let agora = now_seconds();
+        {
+            let conexao = Connection::open(&arquivo).expect("abrir");
+            conexao
+                .execute_batch(
+                    "CREATE TABLE schema_version (
+                         version    INTEGER PRIMARY KEY,
+                         applied_at INTEGER NOT NULL
+                     ) STRICT;",
+                )
+                .expect("versões");
+            for migracao in crate::persistence::schema::MIGRATIONS
+                .iter()
+                .take_while(|m| m.version <= 21)
+            {
+                conexao
+                    .execute_batch(migracao.sql)
+                    .expect("migrar até a 21");
+                conexao
+                    .execute(
+                        "INSERT INTO schema_version (version, applied_at) VALUES (?1, 0)",
+                        params![migracao.version],
+                    )
+                    .expect("anotar");
+            }
+            conexao
+                .execute(
+                    "INSERT INTO convites (token, criado_em, expira_em, usado_em, observacao)
+                     VALUES ('GASTO', ?1, ?2, ?1, 'velho gasto'),
+                            ('VALE', ?1, ?2, NULL, 'velho valendo')",
+                    params![agora, agora + 100],
+                )
+                .expect("convites de antes");
+        }
+
+        let mut banco = Persistence::open(&Location::File(arquivo)).expect("migrar");
+        let lista = listar_convites(&banco).expect("listar");
+        let gasto = lista.iter().find(|c| c.token == "GASTO").expect("o gasto");
+        let vale = lista
+            .iter()
+            .find(|c| c.token == "VALE")
+            .expect("o que vale");
+        for convite in [gasto, vale] {
+            assert_eq!(convite.usos_maximos, 1, "{}", convite.token);
+            assert!(
+                !convite.entra_direto,
+                "{} passou a entrar direto",
+                convite.token
+            );
+            assert_eq!(convite.expira_em, Some(agora + 100), "{}", convite.token);
+            assert_eq!(convite.revogado_em, None);
+        }
+        assert_eq!(gasto.usos_gastos, 1);
+        assert_eq!(vale.usos_gastos, 0);
+
+        let politica = Politica::carregar(&banco).expect("política");
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some("GASTO"), MARCELA)
+                .expect("admitir"),
+            Err(Recusa::ConviteGasto)
+        );
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some("VALE"), MARCELA)
+                .expect("admitir"),
+            Ok(())
+        );
+        assert_eq!(
+            politica
+                .admitir(&mut banco, Some("VALE"), PIRES)
+                .expect("admitir"),
+            Err(Recusa::ConviteGasto),
+            "o convite de uso único virou de dois"
+        );
+    }
+
+    #[test]
+    fn zero_usos_vira_um() {
+        let mut banco = persistence();
+        criar_convite_com(&mut banco, &termos(0)).expect("criar");
+        assert_eq!(listar_convites(&banco).expect("listar")[0].usos_maximos, 1);
     }
 
     #[test]
@@ -648,23 +1390,26 @@ mod tests {
         let politica = Politica::carregar(&persistence).expect("política");
 
         let passe = politica
-            .avaliar(&persistence, Some(&token))
+            .avaliar(&persistence, Some(&token), None)
             .expect("avaliar")
             .expect("aceito");
 
         // Conferido três vezes e ainda de pé.
         for _ in 0..3 {
             assert!(politica
-                .avaliar(&persistence, Some(&token))
+                .avaliar(&persistence, Some(&token), None)
                 .expect("avaliar")
                 .is_ok());
         }
 
-        assert_eq!(gastar(&mut persistence, &passe).expect("gastar"), Ok(()));
+        assert_eq!(
+            gastar(&mut persistence, &passe, MARCELA, "marcela").expect("gastar"),
+            Ok(())
+        );
         // E depois de gasto, gasto.
         assert_eq!(
             politica
-                .avaliar(&persistence, Some(&token))
+                .avaliar(&persistence, Some(&token), None)
                 .expect("avaliar")
                 .unwrap_err(),
             Recusa::ConviteGasto
@@ -681,17 +1426,20 @@ mod tests {
         let politica = Politica::carregar(&persistence).expect("política");
 
         let primeiro = politica
-            .avaliar(&persistence, Some(&token))
+            .avaliar(&persistence, Some(&token), None)
             .expect("avaliar")
             .expect("aceito");
         let segundo = politica
-            .avaliar(&persistence, Some(&token))
+            .avaliar(&persistence, Some(&token), None)
             .expect("avaliar")
             .expect("aceito");
 
-        assert_eq!(gastar(&mut persistence, &primeiro).expect("gastar"), Ok(()));
         assert_eq!(
-            gastar(&mut persistence, &segundo).expect("gastar"),
+            gastar(&mut persistence, &primeiro, MARCELA, "marcela").expect("gastar"),
+            Ok(())
+        );
+        assert_eq!(
+            gastar(&mut persistence, &segundo, PIRES, "pires").expect("gastar"),
             Err(Recusa::ConviteGasto)
         );
     }
@@ -706,11 +1454,17 @@ mod tests {
         let politica = Politica::carregar(&persistence).expect("política");
 
         let passe = politica
-            .avaliar(&persistence, Some("terceiro impacto"))
+            .avaliar(&persistence, Some("terceiro impacto"), None)
             .expect("avaliar")
             .expect("aceito");
-        assert_eq!(gastar(&mut persistence, &passe).expect("gastar"), Ok(()));
-        assert_eq!(gastar(&mut persistence, &passe).expect("de novo"), Ok(()));
+        assert_eq!(
+            gastar(&mut persistence, &passe, MARCELA, "marcela").expect("gastar"),
+            Ok(())
+        );
+        assert_eq!(
+            gastar(&mut persistence, &passe, MARCELA, "marcela").expect("de novo"),
+            Ok(())
+        );
     }
 
     #[test]
@@ -728,7 +1482,7 @@ mod tests {
         let politica = Politica::carregar(&persistence).expect("política");
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some(&token))
+                .admitir(&mut persistence, Some(&token), MARCELA)
                 .expect("admitir"),
             Err(Recusa::ConviteExpirado)
         );
@@ -745,13 +1499,13 @@ mod tests {
 
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some("terceiro impacto"))
+                .admitir(&mut persistence, Some("terceiro impacto"), MARCELA)
                 .expect("admitir"),
             Ok(())
         );
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some(&token))
+                .admitir(&mut persistence, Some(&token), MARCELA)
                 .expect("admitir"),
             Ok(())
         );
@@ -812,7 +1566,7 @@ mod tests {
             .execute("DROP TABLE convites", [])
             .expect("derrubar a tabela dos convites para simular a falha");
 
-        let avaliado = politica.avaliar(&banco, Some(&token));
+        let avaliado = politica.avaliar(&banco, Some(&token), None);
         assert!(
             avaliado.is_err(),
             "o banco não respondeu ao conferir o convite, e a resposta foi uma recusa comum, \
@@ -975,7 +1729,7 @@ mod tests {
         let politica = Politica::carregar(&persistence).expect("política");
         assert_eq!(
             politica
-                .admitir(&mut persistence, Some("lixo"))
+                .admitir(&mut persistence, Some("lixo"), MARCELA)
                 .expect("admitir"),
             Err(Recusa::SegredoInvalido)
         );

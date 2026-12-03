@@ -67,6 +67,8 @@ use seele_proto::uri::Bilhete;
 use crate::transporte::Ponta;
 use crate::CaixaDoEnc;
 
+/// O pedido de aceite e a decisão, para quem embute a sala e responde.
+pub use seele_proto::encontro::aceite::{Decisao, PedidoDeAceite};
 /// O ponto de encontro do projeto, os endereços de reserva dele e a variável
 /// que o troca moram em `seele_proto::encontro`, com a leitura do ambiente
 /// (`ponto_escolhido`) e a regra que diz se um texto aponta para a produção
@@ -80,6 +82,17 @@ use crate::CaixaDoEnc;
 pub use seele_proto::encontro::{PONTO_PADRAO, VARIAVEL};
 
 pub(crate) use seele_proto::encontro::REDE_DO_PADRAO;
+
+mod relay_de_quem_hospeda;
+pub use relay_de_quem_hospeda::{
+    RelayDoAnfitriao, JANELA_DA_TENTATIVA, PRAZO_DA_ALOCACAO_DO_ANFITRIAO, TENTATIVAS_PELO_RELAY,
+    TENTATIVAS_PELO_RELAY_POR_MINUTO,
+};
+
+/// Este aparelho no registro da sala (conta SEELE, decisão M): o id de 8
+/// bytes guardado com a identidade e quando ele ligou o «receber ligações».
+/// Vai na linha `APARELHO` do `MORO3` ([`Convocacao::com_o_aparelho`]).
+pub use seele_proto::encontro::aparelho::Aparelho;
 
 /// Quanto tempo se espera pelo ponto de encontro antes de seguir a escada.
 ///
@@ -112,6 +125,55 @@ pub const CHAMADOS_POR_MINUTO: usize = 30;
 /// A janela de [`CHAMADOS_POR_MINUTO`].
 const JANELA_DOS_CHAMADOS: Duration = Duration::from_secs(60);
 
+/// Quantos pedidos da ponte de um amigo a sala atende por minuto (desenho de
+/// alcance, §3). Cada um custa abrir um envelope e conferir uma assinatura, e
+/// a resposta é menor que o pedido; uma ligação pede duas vezes, com
+/// repetições.
+pub const PEDIDOS_DE_REPASSE_POR_MINUTO: usize = 60;
+
+/// Quantas consultas de aceite a sala atende por minuto (desenho de alcance,
+/// decisão 7): cada uma pergunta a uma pessoa.
+pub const CONSULTAS_POR_MINUTO: usize = 6;
+
+/// Quem atende, na sala, os pedidos da ponte de um amigo
+/// (`seele_proto::repasse_de_amigo`): recebe a origem e o datagrama, e devolve
+/// a resposta, ou `None` para calar. Quem embute (o app) sabe dos amigos, da
+/// opção e do teto; aqui só se entrega.
+pub type AtendeRepasse = Arc<dyn Fn(SocketAddr, &[u8]) -> Option<Vec<u8>> + Send + Sync>;
+
+/// O que a sala responde a uma consulta de aceite: pergunta à pessoa («A
+/// ligação vai passar pelo PC de Maria, amiga de Alexandre. Aceitar?») e
+/// devolve a decisão. Sem resposta no prazo do ponto, quem liga ouve `CALADO`.
+pub type DecideAceite = Arc<
+    dyn Fn(
+            encontro::aceite::PedidoDeAceite,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = encontro::aceite::Decisao> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// **O que a sala pessoal atende além do `CHAMADO`** (desenho de alcance):
+/// os pedidos da ponte de um amigo, direto no socket, e as consultas de
+/// aceite que o ponto novo repassa. As duas opcionais: sem elas, a sala é a de
+/// sempre, e o que chega para elas é largado.
+#[derive(Clone, Default)]
+pub struct AtencoesDaSala {
+    /// Os pedidos da ponte de um amigo.
+    pub repasse: Option<AtendeRepasse>,
+    /// As consultas de aceite.
+    pub aceite: Option<DecideAceite>,
+}
+
+impl std::fmt::Debug for AtencoesDaSala {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AtencoesDaSala")
+            .field("repasse", &self.repasse.is_some())
+            .field("aceite", &self.aceite.is_some())
+            .finish()
+    }
+}
+
 /// Por que o degrau 4 não deu.
 ///
 /// Variantes, e não um texto, pelo mesmo motivo do degrau 3: o que a pessoa pode
@@ -139,6 +201,9 @@ pub enum FalhaNoEncontro {
     /// O socket do servidor não entrega os datagramas do ponto a este degrau:
     /// outro encontro ainda está de pé nele.
     SemCaixa,
+    /// O ponto deu as ligações desta pessoa a outro aparelho dela, que ligou o
+    /// «receber ligações» depois deste (decisão M).
+    OutroAparelho,
 }
 
 impl std::fmt::Display for FalhaNoEncontro {
@@ -198,6 +263,10 @@ impl std::fmt::Display for FalhaNoEncontro {
                 f,
                 "o servidor já tem um registro no serviço de pé, e não abriu outro"
             ),
+            Self::OutroAparelho => write!(
+                f,
+                "as ligações desta pessoa estão chegando noutro aparelho dela"
+            ),
         }
     }
 }
@@ -250,6 +319,11 @@ pub struct Convocacao {
     /// longo, que é a do `fp=` ([`Self::para_servidor`], ADR 0069): é o que
     /// quem tem só o código do servidor não tem, e o ponto repassa a ele.
     pub impressao_dtls: Option<[u8; 32]>,
+    /// O que a sala atende além do `CHAMADO` ([`AtencoesDaSala`]). Só a sala
+    /// ([`Self::com_atencoes`]).
+    pub atencoes: AtencoesDaSala,
+    /// O relay de quem hospeda ([`Self::com_relay`]): a sala e o servidor.
+    pub relay: Option<RelayDoAnfitriao>,
 }
 
 impl Convocacao {
@@ -270,7 +344,33 @@ impl Convocacao {
             escuta,
             assinante: Some(assinante),
             impressao_dtls: None,
+            atencoes: AtencoesDaSala::default(),
+            relay: None,
         }
+    }
+
+    /// **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    /// entra sem caminho direto e chama de novo pelo ponto recebe, no segundo
+    /// `ATENDE` da mesma tentativa, o endereço numa alocação **deste**
+    /// anfitrião ([`RelayDoAnfitriao`]). Vale para a sala e para o servidor
+    /// guardado. Também se troca com o encontro de pé
+    /// ([`Encontro::usar_o_relay`]).
+    #[must_use]
+    pub fn com_relay(mut self, relay: Option<RelayDoAnfitriao>) -> Self {
+        self.relay = relay;
+        self
+    }
+
+    /// **O que esta sala atende além do `CHAMADO`** (desenho de alcance): a
+    /// ponte de um amigo e o aceite. Numa convocação que não é assinada (um
+    /// servidor guardado) não muda nada: entrar num servidor pela ponte não
+    /// pede aceite, e quem serve de ponte é a sala.
+    #[must_use]
+    pub fn com_atencoes(mut self, atencoes: AtencoesDaSala) -> Self {
+        if self.assinada() {
+            self.atencoes = atencoes;
+        }
+        self
     }
 
     /// **A impressão DTLS que esta sala diz ao atender um chamado** (ADR
@@ -284,6 +384,19 @@ impl Convocacao {
     pub fn com_a_impressao_dtls(mut self, impressao: Option<[u8; 32]>) -> Self {
         if self.assinada() {
             self.impressao_dtls = impressao;
+        }
+        self
+    }
+
+    /// **Este aparelho no registro da sala** (conta SEELE, decisão M): com a
+    /// mesma pessoa em dois aparelhos «recebendo ligações», o ponto novo dá as
+    /// ligações ao último que ligou o receber e manda `OUTRO` ao outro, que
+    /// para de disputar ([`EstadoDoRegistro::OutroAparelho`]). Um ponto de
+    /// antes ignora a linha. Só muda a sala; `None`, o registro de sempre.
+    #[must_use]
+    pub fn com_o_aparelho(mut self, aparelho: Option<Aparelho>) -> Self {
+        if let Some(assinante) = self.assinante.take() {
+            self.assinante = Some(assinante.com_o_aparelho(aparelho));
         }
         self
     }
@@ -324,6 +437,8 @@ impl Convocacao {
             escuta,
             assinante: None,
             impressao_dtls: seele_proto::codigo_do_servidor::impressao_de_hex(impressao_digital),
+            atencoes: AtencoesDaSala::default(),
+            relay: None,
         })
     }
 
@@ -376,6 +491,8 @@ impl Convocacao {
 #[derive(Clone)]
 pub struct Assinante {
     chave: ed25519_dalek::SigningKey,
+    /// Este aparelho, quando a sala diz qual é (decisão M).
+    aparelho: Option<Aparelho>,
 }
 
 /// Sem a chave: ela não aparece em log nenhum.
@@ -389,7 +506,78 @@ impl Assinante {
     /// O assinante desta chave.
     #[must_use]
     pub fn novo(chave: ed25519_dalek::SigningKey) -> Self {
-        Self { chave }
+        Self {
+            chave,
+            aparelho: None,
+        }
+    }
+
+    /// O mesmo assinante, dizendo este aparelho na linha `APARELHO`.
+    #[must_use]
+    pub fn com_o_aparelho(mut self, aparelho: Option<Aparelho>) -> Self {
+        self.aparelho = aparelho;
+        self
+    }
+
+    /// Um `MORO3` assinado desta marca, com a linha do aparelho quando há:
+    /// os bytes e a assinatura do `MORO3` (a do [`encontro::aparelho::prova`]).
+    ///
+    /// A linha não cabe com duas dicas IPv6 longas (`seele_proto`): aí o
+    /// registro vai com a primeira dica só, e, se nem assim, sem a linha (a
+    /// regra de antes).
+    pub(crate) fn moro3(
+        &self,
+        marca: &Marca,
+        carimbo: u64,
+        dicas: Vec<SocketAddr>,
+        cookie: Option<[u8; encontro::BYTES_DO_COOKIE]>,
+    ) -> (Vec<u8>, [u8; 64]) {
+        let assinado = |dicas: Vec<SocketAddr>| {
+            use ed25519_dalek::Signer as _;
+            let chave = self.chave.verifying_key().to_bytes();
+            let mensagem = encontro::mensagem_do_moro3(marca, &chave, carimbo, &dicas);
+            encontro::Moro2 {
+                marca: marca.clone(),
+                chave,
+                carimbo,
+                dicas,
+                assinatura: self.chave.sign(&mensagem).to_bytes(),
+                cookie,
+            }
+        };
+        let moro = assinado(dicas.clone());
+        let base = encontro::moro3(&moro);
+        let Some(aparelho) = self.aparelho else {
+            return (base, moro.assinatura);
+        };
+        let aparelho = Aparelho {
+            ligou: aparelho.ligou.min(carimbo),
+            ..aparelho
+        };
+        let com_linha = |moro: &encontro::Moro2| {
+            use ed25519_dalek::Signer as _;
+            let mensagem = encontro::aparelho::mensagem_do_aparelho(
+                &moro.marca,
+                &moro.chave,
+                moro.carimbo,
+                &aparelho,
+            );
+            let linha = encontro::aparelho::AparelhoAssinado {
+                aparelho,
+                assinatura: self.chave.sign(&mensagem).to_bytes(),
+            };
+            encontro::aparelho::com_aparelho(&encontro::moro3(moro), &linha)
+        };
+        if let Some(bytes) = com_linha(&moro) {
+            return (bytes, moro.assinatura);
+        }
+        if dicas.len() > 1 {
+            let uma = assinado(dicas.into_iter().take(1).collect());
+            if let Some(bytes) = com_linha(&uma) {
+                return (bytes, uma.assinatura);
+            }
+        }
+        (base, moro.assinatura)
     }
 
     /// As marcas da sala desta chave (`Marcas::da_sala`).
@@ -425,6 +613,13 @@ pub enum EstadoDoRegistro {
     /// O ponto não respondeu aos dois últimos registros: ou está fora do ar, ou
     /// é anterior ao ENC/3.
     SemResposta,
+    /// As ligações desta pessoa estão chegando noutro aparelho dela, o último
+    /// que ligou o «receber ligações» (decisão M): este parou de disputar o
+    /// registro até a sala subir de novo.
+    OutroAparelho {
+        /// O id do aparelho que ficou com as ligações.
+        aparelho: [u8; encontro::aparelho::BYTES_DO_APARELHO],
+    },
 }
 
 /// Quantos reavivamentos seguidos sem resposta viram
@@ -464,6 +659,16 @@ struct Registro {
     recusa: Option<encontro::Motivo>,
     /// O ponto recusou o cookie que deu.
     cookie_recusado: bool,
+    /// A assinatura do último `MORO3` da marca do servidor: a prova que um
+    /// `OUTRO` de verdade traz de volta.
+    ultima_assinatura: Option<[u8; 64]>,
+    /// O aparelho que ficou com as ligações, depois de um `OUTRO` conferido:
+    /// daí em diante este não registra mais.
+    outro: Option<[u8; encontro::aparelho::BYTES_DO_APARELHO]>,
+    /// O que a sala atende além do `CHAMADO`.
+    atencoes: AtencoesDaSala,
+    /// O relay de quem hospeda e as tentativas que ele acompanha.
+    relay: relay_de_quem_hospeda::RelayNoEncontro,
 }
 
 impl Registro {
@@ -483,6 +688,10 @@ impl Registro {
             aviso: None,
             recusa: None,
             cookie_recusado: false,
+            ultima_assinatura: None,
+            outro: None,
+            atencoes: convocacao.atencoes.clone(),
+            relay: relay_de_quem_hospeda::RelayNoEncontro::com(convocacao.relay.clone()),
         }
     }
 
@@ -509,9 +718,15 @@ impl Registro {
     /// Os dois pedidos deste envio, com o cookie que se tem: o da escuta e o
     /// do servidor. Na sala, assinados agora, com o carimbo de agora, e as
     /// dicas só no do servidor.
-    fn pedidos(&mut self) -> [Vec<u8>; 2] {
+    ///
+    /// Nenhum depois de um `OUTRO` conferido: o aparelho que perdeu não
+    /// disputa (decisão M).
+    fn pedidos(&mut self) -> Vec<Vec<u8>> {
+        if self.outro.is_some() {
+            return Vec::new();
+        }
         let Some(assinante) = self.assinante.clone() else {
-            return [
+            return vec![
                 encontro::mora3(self.marcas.escuta(), self.cookie.as_ref()),
                 encontro::mora3(self.marcas.servidor(), self.cookie.as_ref()),
             ];
@@ -521,29 +736,33 @@ impl Registro {
             .map_or(0, |desde| desde.as_secs());
         self.ultimo_carimbo = carimbo;
         let dicas = self.dicas();
-        let da_escuta = self.assinado(&assinante, self.marcas.escuta(), carimbo, Vec::new());
-        let do_servidor = self.assinado(&assinante, self.marcas.servidor(), carimbo, dicas);
-        [encontro::moro3(&da_escuta), encontro::moro3(&do_servidor)]
+        let (da_escuta, _) =
+            assinante.moro3(self.marcas.escuta(), carimbo, Vec::new(), self.cookie);
+        let (do_servidor, assinatura) =
+            assinante.moro3(self.marcas.servidor(), carimbo, dicas, self.cookie);
+        self.ultima_assinatura = Some(assinatura);
+        vec![da_escuta, do_servidor]
     }
 
-    fn assinado(
-        &self,
-        assinante: &Assinante,
-        marca: &Marca,
-        carimbo: u64,
-        dicas: Vec<SocketAddr>,
-    ) -> encontro::Moro2 {
-        use ed25519_dalek::Signer as _;
-        let chave = assinante.chave.verifying_key().to_bytes();
-        let mensagem = encontro::mensagem_do_moro3(marca, &chave, carimbo, &dicas);
-        encontro::Moro2 {
-            marca: marca.clone(),
-            chave,
-            carimbo,
-            dicas,
-            assinatura: assinante.chave.sign(&mensagem).to_bytes(),
-            cookie: self.cookie,
+    /// Ouve um `OUTRO` do ponto: só o da marca do servidor, com a prova do
+    /// último `MORO3` dela, vale (sem a prova, quem soubesse o endereço da
+    /// sala a calaria). Devolve se valeu.
+    fn ouviu_outro(&mut self, outro: &encontro::aparelho::Outro) -> bool {
+        let confere = outro.marca == *self.marcas.servidor()
+            && self
+                .ultima_assinatura
+                .is_some_and(|assinatura| encontro::aparelho::prova(&assinatura) == outro.prova);
+        if !confere {
+            tracing::debug!("encontro: um OUTRO sem a prova do último registro; ignorado");
+            return false;
         }
+        self.outro = Some(outro.aparelho);
+        self.pendente = false;
+        self.silencios = 0;
+        self.mudar(EstadoDoRegistro::OutroAparelho {
+            aparelho: outro.aparelho,
+        });
+        true
     }
 
     /// Ouve uma resposta do ponto ao registro. Devolve se o registro tem de
@@ -641,6 +860,10 @@ impl Registro {
                 "encontro: o ponto não respondeu ao registro (ENC/3) nos últimos dois \
                  reavivamentos: ou ele está fora do ar, ou é anterior ao ENC/3"
             ),
+            EstadoDoRegistro::OutroAparelho { .. } => tracing::info!(
+                "encontro: as ligações desta pessoa estão chegando noutro aparelho dela; \
+                 este parou de disputar o registro"
+            ),
         }
         if let Some(estado) = &self.estado {
             estado.send_replace(novo);
@@ -682,6 +905,8 @@ pub struct Encontro {
     tarefa: tokio::task::JoinHandle<()>,
     /// O estado do registro assinado, numa sala; `None` num servidor guardado.
     registro: Option<tokio::sync::watch::Receiver<EstadoDoRegistro>>,
+    /// O relay de quem hospeda, dividido com a tarefa.
+    relay: Arc<std::sync::Mutex<Option<RelayDoAnfitriao>>>,
 }
 
 impl std::fmt::Debug for Encontro {
@@ -718,6 +943,17 @@ impl Encontro {
                 ponto: self.ponto.clone(),
                 aviso: self.aviso.to_string(),
             })
+    }
+
+    /// **Troca o relay de quem hospeda** com o encontro de pé (a chave colada
+    /// depois de hospedar, ou tirada): vale a partir do próximo `CHAMADO`.
+    /// `None` desliga; as alocações que já servem a alguém seguem até a
+    /// ligação acabar.
+    pub fn usar_o_relay(&self, relay: Option<RelayDoAnfitriao>) {
+        *self
+            .relay
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = relay;
     }
 
     /// Para de reavivar o registro e de atender chamados.
@@ -780,7 +1016,13 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
                 ponto = Some(alvo);
                 break;
             }
-            Ok(Err(())) if registro.recusa.is_some() || registro.cookie_recusado => break,
+            Ok(Err(()))
+                if registro.recusa.is_some()
+                    || registro.cookie_recusado
+                    || registro.outro.is_some() =>
+            {
+                break
+            }
             Ok(Err(())) => continue,
             Err(_) if tokio::time::Instant::now() < ate => continue,
             Err(_) => break,
@@ -793,6 +1035,9 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
         if registro.cookie_recusado {
             return Err(FalhaNoEncontro::CookieRecusado);
         }
+        if registro.outro.is_some() {
+            return Err(FalhaNoEncontro::OutroAparelho);
+        }
         return Err(FalhaNoEncontro::SemResposta);
     };
     let aviso = registro.aviso.unwrap_or(publico);
@@ -804,6 +1049,7 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
         registro.estado = Some(estado);
         leitor
     });
+    let relay = Arc::clone(&registro.relay.relay);
     let tarefa = tokio::spawn(atender(ponta.clone(), caixa, ponto, registro));
 
     Ok(Encontro {
@@ -812,6 +1058,7 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
         publico,
         tarefa,
         registro: leitor,
+        relay,
     })
 }
 
@@ -841,6 +1088,12 @@ async fn subir_no(
                 Ok(None) => return Err(()),
                 Ok(Some((origem, bytes))) => {
                     if !e_do_ponto(origem, alvo) {
+                        continue;
+                    }
+                    if let Some(outro) = encontro::aparelho::ler_outro(&bytes) {
+                        if registro.ouviu_outro(&outro) {
+                            return Err(());
+                        }
                         continue;
                     }
                     let Some(resposta) = encontro::ler_resposta3(&bytes) else {
@@ -1035,23 +1288,102 @@ impl RegistroNoQuarto {
 /// responde de porta efêmera, e quem consegue forjar um endereço de origem
 /// forja a porta junto. Um `CHAMADO` forjado direto neste socket, de fora do
 /// ponto, não fura nada.
+/// Atende um pedido da ponte de um amigo que chegou direto ao socket: entrega
+/// a quem embute e devolve a resposta à origem, que **nunca é maior** que o
+/// pedido. Sem quem atenda, ou acima do teto por minuto, cala.
+fn atender_repasse(
+    ponta: &Ponta,
+    origem: SocketAddr,
+    bytes: &[u8],
+    registro: &Registro,
+    janela: &mut VecDeque<tokio::time::Instant>,
+) {
+    let Some(atende) = registro.atencoes.repasse.as_ref() else {
+        return;
+    };
+    if !cabe_mais_um(janela, PEDIDOS_DE_REPASSE_POR_MINUTO) {
+        tracing::debug!("repasse de amigo: pedidos demais neste minuto; calado");
+        return;
+    }
+    let Some(resposta) = atende(origem, bytes) else {
+        return;
+    };
+    if resposta.len() > bytes.len() {
+        tracing::warn!("repasse de amigo: a resposta era maior que o pedido; não saiu");
+        return;
+    }
+    if let Err(erro) = ponta.enviar_bruto(origem, &resposta) {
+        tracing::debug!(%erro, "repasse de amigo: a resposta não saiu");
+    }
+}
+
+/// Atende um `CONSULTADO` do ponto (o aceite da ponte, cifrado): abre o
+/// envelope com a chave da sala, pergunta a quem embute (a pessoa decide) e
+/// manda o `DECIDE` ao ponto, numa tarefa à parte — a pessoa leva segundos, e
+/// o laço continua atendendo.
+fn atender_consulta(
+    ponta: &Ponta,
+    ponto: SocketAddr,
+    consultado: encontro::aceite::Consultado,
+    registro: &Registro,
+    janela: &mut VecDeque<tokio::time::Instant>,
+) {
+    let (Some(decide), Some(assinante)) = (registro.atencoes.aceite.as_ref(), &registro.assinante)
+    else {
+        return;
+    };
+    if consultado.escuta != *registro.marcas.escuta() {
+        tracing::debug!("aceite: um CONSULTADO para outra escuta; ignorado");
+        return;
+    }
+    if !cabe_mais_um(janela, CONSULTAS_POR_MINUTO) {
+        tracing::warn!("aceite: consultas demais neste minuto; esta fica sem resposta");
+        return;
+    }
+    let Ok((pedido, volta)) =
+        encontro::aceite::abrir_pedido(&assinante.chave.to_bytes(), &consultado.envelope)
+    else {
+        tracing::debug!("aceite: um envelope que não abre com esta chave; ignorado");
+        return;
+    };
+    let decidindo = decide(pedido);
+    let ponta = ponta.clone();
+    tokio::spawn(async move {
+        let decisao = decidindo.await;
+        let resposta = encontro::aceite::decide(&encontro::aceite::Decide {
+            escuta: consultado.escuta,
+            id: consultado.id,
+            decisao: encontro::aceite::selar_decisao(&volta, decisao),
+        });
+        tracing::info!(?decisao, "aceite: a sala decidiu");
+        if let Err(erro) = ponta.enviar_bruto(ponto, &resposta) {
+            tracing::debug!(%erro, "aceite: o DECIDE não saiu");
+        }
+    });
+}
+
 fn e_do_ponto(origem: SocketAddr, ponto: SocketAddr) -> bool {
     origem.ip().to_canonical() == ponto.ip().to_canonical()
 }
 
 /// Se ainda cabe um chamado na janela de um minuto (R2).
 fn cabe_mais_um_chamado(chamados: &mut VecDeque<tokio::time::Instant>) -> bool {
+    cabe_mais_um(chamados, CHAMADOS_POR_MINUTO)
+}
+
+/// Se ainda cabe mais um na janela de um minuto, com este teto.
+fn cabe_mais_um(janela: &mut VecDeque<tokio::time::Instant>, teto: usize) -> bool {
     let agora = tokio::time::Instant::now();
-    while chamados
+    while janela
         .front()
         .is_some_and(|quando| agora.duration_since(*quando) >= JANELA_DOS_CHAMADOS)
     {
-        chamados.pop_front();
+        janela.pop_front();
     }
-    if chamados.len() >= CHAMADOS_POR_MINUTO {
+    if janela.len() >= teto {
         return false;
     }
-    chamados.push_back(agora);
+    janela.push_back(agora);
     true
 }
 
@@ -1080,26 +1412,12 @@ fn atender_chamado(
         );
         return None;
     }
-    let validos: Vec<SocketAddr> = chamado
+    let validos = chamado
         .candidatos
         .iter()
-        .copied()
-        .filter(|candidato| encontro::serve_de_candidato(*candidato))
-        .collect();
-    let descartados = chamado.candidatos.len() - validos.len();
-    let furados = if validos.is_empty() {
-        0
-    } else {
-        // O furo e o par do CHAMADO, já com estes candidatos: o ICE completo da
-        // ponta checa cada um (o NAT de casa que muda a porta conforme o destino só
-        // abre o caminho certo assim).
-        ponta.chamado(chamado.credencial.texto(), &validos)
-    };
-    tracing::info!(
-        furados,
-        descartados,
-        "degrau 4: alguém está ligando por aqui; furando e atendendo"
-    );
+        .filter(|candidato| encontro::serve_de_candidato(**candidato))
+        .count();
+    let descartados = chamado.candidatos.len() - validos;
     let atende = encontro::Atende {
         escuta: chamado.escuta.clone(),
         id: chamado.id,
@@ -1111,9 +1429,34 @@ fn atender_chamado(
         // não lê: para ele, é o `ATENDE` de sempre.
         impressao: registro.impressao_dtls,
     };
-    if let Err(erro) = ponta.enviar_bruto(origem, &encontro::atende(&atende)) {
-        tracing::debug!(%erro, "encontro: o ATENDE não saiu");
-    }
+    // O relay de quem hospeda (onda 3, parte H): só na segunda chamada da
+    // mesma tentativa, e dentro dos tetos dele.
+    let alocacao = match registro.relay.decidir(chamado, origem) {
+        relay_de_quem_hospeda::Decisao::DeSempre => None,
+        relay_de_quem_hospeda::Decisao::ComAlocacao(alocacao) => Some(alocacao),
+        relay_de_quem_hospeda::Decisao::Esperar => return Some(0),
+        relay_de_quem_hospeda::Decisao::Alocar(fonte) => {
+            tokio::spawn(relay_de_quem_hospeda::alocar_e_atender(
+                relay_de_quem_hospeda::AtenderDepois {
+                    ponta: ponta.clone(),
+                    origem,
+                    chamado: chamado.clone(),
+                    atende,
+                    relay: registro.relay.clone(),
+                    fonte,
+                },
+            ));
+            return Some(0);
+        }
+    };
+    let furados =
+        relay_de_quem_hospeda::responder(ponta, origem, chamado, &atende, alocacao.as_ref());
+    tracing::info!(
+        furados,
+        descartados,
+        com_relay = alocacao.is_some(),
+        "degrau 4: alguém está ligando por aqui; furando e atendendo"
+    );
     Some(furados)
 }
 
@@ -1131,17 +1474,35 @@ async fn atender(
 ) {
     let mut relogio = tokio::time::interval(REAVIVAR);
     let mut chamados = VecDeque::new();
+    let mut repasses = VecDeque::new();
+    let mut consultas = VecDeque::new();
     let mut no_quarto = RegistroNoQuarto::default();
     loop {
         tokio::select! {
             _ = relogio.tick() => {
+                registro.relay.somar_o_uso();
                 registro.no_tique();
                 no_quarto.anotar(ponto, registrar(&ponta, ponto, &mut registro));
             }
             recebido = caixa.recv() => {
                 let Some((origem, bytes)) = recebido else { break };
+                // A ponte de um amigo fala direto com a sala, de qualquer
+                // origem: quem pede é conferido pela assinatura e pela lista
+                // de amigos, não pelo IP.
+                if seele_proto::repasse_de_amigo::e_pedido(&bytes) {
+                    atender_repasse(&ponta, origem, &bytes, &registro, &mut repasses);
+                    continue;
+                }
                 if !e_do_ponto(origem, ponto) {
                     tracing::debug!(%origem, "ENC/3 de fora do ponto de encontro; ignorado");
+                    continue;
+                }
+                if let Some(outro) = encontro::aparelho::ler_outro(&bytes) {
+                    registro.ouviu_outro(&outro);
+                    continue;
+                }
+                if let Some(consultado) = encontro::aceite::ler_consultado(&bytes) {
+                    atender_consulta(&ponta, ponto, consultado, &registro, &mut consultas);
                     continue;
                 }
                 let Some(resposta) = encontro::ler_resposta3(&bytes) else { continue };
@@ -1205,6 +1566,20 @@ pub(crate) mod testes {
     pub(crate) async fn ponto_de_teste(
         recusar: Option<encontro::Motivo>,
     ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno) {
+        let (socket, onde, caderno, _) = ponto_de_teste_com_resto(recusar).await;
+        (socket, onde, caderno)
+    }
+
+    /// O que o ponto de teste recebeu e não é um pedido do ENC/3 de antes (o
+    /// `DECIDE`, por exemplo), com quem mandou.
+    type Resto = Arc<std::sync::Mutex<Vec<(Vec<u8>, SocketAddr)>>>;
+
+    /// O [`ponto_de_teste`] que guarda também o [`Resto`].
+    async fn ponto_de_teste_com_resto(
+        recusar: Option<encontro::Motivo>,
+    ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno, Resto) {
+        let resto: Resto = Arc::default();
+        let sobra = Arc::clone(&resto);
         let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let onde = socket.local_addr().unwrap();
         let caderno: Caderno = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1214,6 +1589,7 @@ pub(crate) mod testes {
             let mut balde = [0_u8; encontro::TAMANHO3 + 1];
             while let Ok((lidos, de)) = servico.recv_from(&mut balde).await {
                 let Some(pedido) = balde.get(..lidos).and_then(encontro::analisar3) else {
+                    sobra.lock().unwrap().push((balde[..lidos].to_vec(), de));
                     continue;
                 };
                 anotador.lock().unwrap().push((pedido.clone(), de));
@@ -1241,7 +1617,7 @@ pub(crate) mod testes {
                 let _ = servico.send_to(&encontro::resposta3(&resposta), de).await;
             }
         });
-        (socket, onde, caderno)
+        (socket, onde, caderno, resto)
     }
 
     /// O endereço como o socket do ponto o vê, em forma canônica.
@@ -1760,6 +2136,7 @@ pub(crate) mod testes {
             publico: SocketAddr::from(([198, 51, 100, 7], 8383)),
             tarefa: tokio::spawn(async {}),
             registro: None,
+            relay: Arc::default(),
         };
         assert_eq!(com(PONTO_PADRAO).bilhete().ponto, "rendzvous.seele.sh:8384");
         assert_eq!(com("[2001:db8::1]").bilhete().ponto, "[2001:db8::1]:8384");
@@ -1814,5 +2191,364 @@ pub(crate) mod testes {
             assert!(cabe_mais_um_chamado(&mut chamados));
         }
         assert!(!cabe_mais_um_chamado(&mut chamados));
+    }
+
+    // **O aparelho no registro da sala** (conta SEELE, decisão M; parte C3).
+
+    fn um_aparelho() -> Aparelho {
+        Aparelho {
+            id: [0xA1; seele_proto::encontro::aparelho::BYTES_DO_APARELHO],
+            ligou: 1_700_000_000,
+        }
+    }
+
+    fn moro_da(pedidos: &[Vec<u8>], marca: &Marca) -> (Vec<u8>, encontro::Moro2) {
+        pedidos
+            .iter()
+            .find_map(|bytes| match encontro::analisar3(bytes) {
+                Some(Pedido3::Moro3(moro)) if moro.marca == *marca => Some((bytes.clone(), moro)),
+                _ => None,
+            })
+            .expect("o MORO3 desta marca")
+    }
+
+    #[tokio::test]
+    async fn a_sala_com_aparelho_assina_a_linha_e_so_o_outro_com_prova_cala_o_registro() {
+        use seele_proto::encontro::aparelho;
+        let pelo = pelo().await;
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let publica = chave.verifying_key();
+        let convocacao = Convocacao::para_sala(pelo.clone(), escuta(&pelo), chave, "127.0.0.1:9")
+            .com_o_aparelho(Some(um_aparelho()));
+        let mut registro = Registro::novo(&convocacao);
+        let (estado, leitor) = tokio::sync::watch::channel(EstadoDoRegistro::Registrado);
+        registro.estado = Some(estado);
+
+        let pedidos = registro.pedidos();
+        assert_eq!(pedidos.len(), 2);
+        for pedido in &pedidos {
+            let Some(Pedido3::Moro3(moro)) = encontro::analisar3(pedido) else {
+                panic!("um MORO3");
+            };
+            let linha = aparelho::aparelho(pedido).expect("a linha do aparelho");
+            assert_eq!(linha.aparelho, um_aparelho());
+            let mensagem = aparelho::mensagem_do_aparelho(
+                &moro.marca,
+                &moro.chave,
+                moro.carimbo,
+                &linha.aparelho,
+            );
+            publica
+                .verify_strict(
+                    &mensagem,
+                    &ed25519_dalek::Signature::from_bytes(&linha.assinatura),
+                )
+                .expect("a linha do aparelho não confere");
+        }
+
+        // Um OUTRO forjado (sem a prova) não cala nada.
+        let servidor = registro.marcas.servidor().clone();
+        let outro = |prova| aparelho::Outro {
+            marca: servidor.clone(),
+            aparelho: [0xB2; 8],
+            prova,
+        };
+        assert!(!registro.ouviu_outro(&outro([0; aparelho::BYTES_DA_PROVA])));
+        assert_eq!(*leitor.borrow(), EstadoDoRegistro::Registrado);
+
+        // O de verdade, com a prova do último MORO3: para de disputar.
+        let (_, ultimo) = moro_da(&registro.pedidos(), &servidor);
+        assert!(registro.ouviu_outro(&outro(aparelho::prova(&ultimo.assinatura))));
+        assert_eq!(
+            *leitor.borrow(),
+            EstadoDoRegistro::OutroAparelho {
+                aparelho: [0xB2; 8]
+            }
+        );
+        assert!(
+            registro.pedidos().is_empty(),
+            "o aparelho que perdeu não disputa"
+        );
+    }
+
+    #[tokio::test]
+    async fn sem_aparelho_o_registro_e_o_de_sempre() {
+        let pelo = pelo().await;
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let convocacao = Convocacao::para_sala(pelo.clone(), escuta(&pelo), chave, "127.0.0.1:9");
+        let mut registro = Registro::novo(&convocacao);
+        for pedido in registro.pedidos() {
+            assert_eq!(seele_proto::encontro::aparelho::aparelho(&pedido), None);
+        }
+    }
+
+    #[test]
+    fn com_duas_dicas_ipv6_longas_a_linha_vai_com_uma_dica_so() {
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let assinante = Assinante::novo(chave).com_o_aparelho(Some(um_aparelho()));
+        let marca = assinante.marcas().servidor().clone();
+        let dicas: Vec<SocketAddr> = vec![
+            "[fd12:3456:789a:bcde:f012:3456:789a:bcde]:65535"
+                .parse()
+                .unwrap(),
+            "[fd12:3456:789a:bcde:f012:3456:789a:bcdf]:65535"
+                .parse()
+                .unwrap(),
+        ];
+        let (bytes, _) = assinante.moro3(&marca, 1_700_000_100, dicas, Some(COOKIE));
+        let Some(Pedido3::Moro3(moro)) = encontro::analisar3(&bytes) else {
+            panic!("um MORO3");
+        };
+        assert_eq!(moro.dicas.len(), 1, "uma dica só, para a linha caber");
+        assert!(seele_proto::encontro::aparelho::aparelho(&bytes).is_some());
+        // E sem aparelho, as duas dicas vão como sempre.
+        let sem = Assinante::novo(ed25519_dalek::SigningKey::from_bytes(&[42; 32]));
+        let dicas2 = vec![
+            "[fd12:3456:789a:bcde:f012:3456:789a:bcde]:65535"
+                .parse()
+                .unwrap(),
+            "[fd12:3456:789a:bcde:f012:3456:789a:bcdf]:65535"
+                .parse()
+                .unwrap(),
+        ];
+        let (bytes, _) = sem.moro3(&marca, 1_700_000_100, dicas2, Some(COOKIE));
+        let Some(Pedido3::Moro3(moro)) = encontro::analisar3(&bytes) else {
+            panic!("um MORO3");
+        };
+        assert_eq!(moro.dicas.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn o_outro_do_ponto_chega_a_sala_no_ar_e_o_estado_diz() {
+        use seele_proto::encontro::aparelho;
+        let pelo = pelo().await;
+        let (ponto, onde, caderno) = ponto_de_teste(None).await;
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let convocacao =
+            Convocacao::para_sala(pelo.clone(), escuta(&pelo), chave, onde.to_string())
+                .com_o_aparelho(Some(um_aparelho()));
+        let servidor = convocacao.marcas.servidor().clone();
+        let aberto = abrir(&convocacao).await.unwrap();
+        let mut registro = aberto.registro().unwrap();
+        let ultimo = caderno
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|(p, _)| match p {
+                Pedido3::Moro3(m) if m.marca == servidor => Some(m.clone()),
+                _ => None,
+            })
+            .unwrap();
+        let resposta = aparelho::outro(&aparelho::Outro {
+            marca: servidor,
+            aparelho: [0xC3; 8],
+            prova: aparelho::prova(&ultimo.assinatura),
+        });
+        ponto.send_to(&resposta, aberto.publico()).await.unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            registro.wait_for(|e| matches!(e, EstadoDoRegistro::OutroAparelho { .. })),
+        )
+        .await
+        .expect("o OUTRO não chegou ao estado")
+        .unwrap();
+    }
+
+    /// Uma sala com quem atenda a ponte de um amigo e o aceite.
+    async fn sala_com(
+        atencoes: AtencoesDaSala,
+    ) -> (
+        Encontro,
+        Arc<tokio::net::UdpSocket>,
+        Resto,
+        ed25519_dalek::SigningKey,
+    ) {
+        let pelo = pelo().await;
+        let (ponto, onde, _caderno, resto) = ponto_de_teste_com_resto(None).await;
+        let chave = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
+        let convocacao =
+            Convocacao::para_sala(pelo.clone(), escuta(&pelo), chave.clone(), onde.to_string())
+                .com_atencoes(atencoes);
+        let aberto = abrir(&convocacao).await.unwrap();
+        (aberto, ponto, resto, chave)
+    }
+
+    /// **A sala entrega o pedido da ponte de um amigo, de qualquer origem, a
+    /// quem embute, e devolve a resposta**, nunca maior que o pedido (desenho
+    /// de alcance, §3).
+    #[tokio::test]
+    async fn o_pedido_da_ponte_chega_a_quem_embute_e_a_resposta_volta() {
+        use seele_proto::repasse_de_amigo::{MAGIA, TAMANHO_DA_RESPOSTA, TAMANHO_DO_PEDIDO};
+        let vistos = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let anotar = Arc::clone(&vistos);
+        let atencoes = AtencoesDaSala {
+            repasse: Some(Arc::new(move |origem, bytes: &[u8]| {
+                anotar.lock().unwrap().push(origem);
+                // O primeiro byte depois da magia diz o que responder.
+                match bytes[MAGIA.len()] {
+                    1 => Some(vec![b'S'; TAMANHO_DA_RESPOSTA]),
+                    2 => Some(vec![b'S'; TAMANHO_DO_PEDIDO + 1]),
+                    _ => None,
+                }
+            })),
+            aceite: None,
+        };
+        let (aberto, _ponto, _, _) = sala_com(atencoes).await;
+        let quem = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut pedido = vec![0_u8; TAMANHO_DO_PEDIDO];
+        pedido[..MAGIA.len()].copy_from_slice(MAGIA);
+
+        for (tipo, deve_voltar) in [(1_u8, true), (2, false), (3, false)] {
+            pedido[MAGIA.len()] = tipo;
+            quem.send_to(&pedido, canonico(aberto.publico()))
+                .await
+                .unwrap();
+            let mut balde = [0_u8; 1024];
+            let lido =
+                tokio::time::timeout(Duration::from_millis(500), quem.recv_from(&mut balde)).await;
+            match lido {
+                Ok(Ok((lidos, _))) => {
+                    assert!(deve_voltar, "tipo {tipo}: voltou o que não devia");
+                    assert_eq!(lidos, TAMANHO_DA_RESPOSTA);
+                }
+                _ => assert!(!deve_voltar, "tipo {tipo}: a resposta não voltou"),
+            }
+        }
+        let vistos = vistos.lock().unwrap();
+        assert_eq!(vistos.len(), 3);
+        assert!(vistos
+            .iter()
+            .all(|origem| origem.port() == quem.local_addr().unwrap().port()));
+    }
+
+    /// Sem quem atenda, o pedido da ponte é largado em silêncio.
+    #[tokio::test]
+    async fn sem_quem_atenda_o_pedido_da_ponte_cala() {
+        use seele_proto::repasse_de_amigo::{MAGIA, TAMANHO_DO_PEDIDO};
+        let (aberto, _ponto, _, _) = sala_com(AtencoesDaSala::default()).await;
+        let quem = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let mut pedido = vec![0_u8; TAMANHO_DO_PEDIDO];
+        pedido[..MAGIA.len()].copy_from_slice(MAGIA);
+        quem.send_to(&pedido, canonico(aberto.publico()))
+            .await
+            .unwrap();
+        let mut balde = [0_u8; 1024];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(400), quem.recv_from(&mut balde))
+                .await
+                .is_err()
+        );
+    }
+
+    /// **O aceite da ponte**: o `CONSULTADO` que o ponto repassa abre com a
+    /// chave da sala, quem embute decide, e o `DECIDE` volta ao ponto com a
+    /// decisão que só quem pediu abre (desenho de alcance, decisão 7).
+    #[tokio::test]
+    async fn a_consulta_do_ponto_vira_pergunta_e_a_decisao_volta_selada() {
+        use encontro::aceite::{self, Decisao, PedidoDeAceite};
+        let perguntas = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let anotar = Arc::clone(&perguntas);
+        let atencoes = AtencoesDaSala {
+            repasse: None,
+            aceite: Some(Arc::new(move |pedido: PedidoDeAceite| {
+                anotar.lock().unwrap().push(pedido.clone());
+                let decisao = if pedido.quem_repassa == "Maria" {
+                    Decisao::Aceito
+                } else {
+                    Decisao::Recusado
+                };
+                Box::pin(async move { decisao })
+            })),
+        };
+        let (aberto, ponto, resto, chave) = sala_com(atencoes).await;
+        let marcas = Assinante::novo(chave.clone()).marcas();
+
+        for (id, repassa, esperada) in [
+            (1_u8, "Maria", Decisao::Aceito),
+            (2, "Zé", Decisao::Recusado),
+        ] {
+            let pedido = PedidoDeAceite {
+                quem_liga: "Alexandre".to_owned(),
+                quem_repassa: repassa.to_owned(),
+            };
+            let (envelope, volta) =
+                aceite::selar_pedido(&chave.verifying_key().to_bytes(), [id; 32], &pedido).unwrap();
+            let consultado = aceite::consultado(&aceite::Consultado {
+                escuta: marcas.escuta().clone(),
+                id: [id; encontro::BYTES_DO_ID],
+                envelope,
+            });
+            ponto
+                .send_to(&consultado, canonico(aberto.publico()))
+                .await
+                .unwrap();
+            let ate = tokio::time::Instant::now() + Duration::from_secs(2);
+            let decide = loop {
+                let achado = resto.lock().unwrap().iter().find_map(|(bytes, _)| {
+                    match aceite::analisar(bytes) {
+                        Some(aceite::PedidoDoAceite::Decide(d))
+                            if d.id == [id; encontro::BYTES_DO_ID] =>
+                        {
+                            Some(d)
+                        }
+                        _ => None,
+                    }
+                });
+                if let Some(decide) = achado {
+                    break decide;
+                }
+                assert!(
+                    tokio::time::Instant::now() < ate,
+                    "o DECIDE não chegou ao ponto"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            assert_eq!(&decide.escuta, marcas.escuta());
+            assert_eq!(aceite::abrir_decisao(&volta, &decide.decisao), Ok(esperada));
+        }
+        assert_eq!(perguntas.lock().unwrap().len(), 2);
+    }
+
+    /// Um `CONSULTADO` que não vem do ponto não chega a quem decide.
+    #[tokio::test]
+    async fn a_consulta_de_fora_do_ponto_nao_pergunta_nada() {
+        use encontro::aceite::{self, Decisao, PedidoDeAceite};
+        let perguntou = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let p = Arc::clone(&perguntou);
+        let atencoes = AtencoesDaSala {
+            repasse: None,
+            aceite: Some(Arc::new(move |_: PedidoDeAceite| {
+                p.store(true, std::sync::atomic::Ordering::Relaxed);
+                Box::pin(async { Decisao::Aceito })
+            })),
+        };
+        let (aberto, _ponto, _, chave) = sala_com(atencoes).await;
+        let marcas = Assinante::novo(chave.clone()).marcas();
+        let pedido = PedidoDeAceite {
+            quem_liga: "A".to_owned(),
+            quem_repassa: "B".to_owned(),
+        };
+        let (envelope, _) =
+            aceite::selar_pedido(&chave.verifying_key().to_bytes(), [5; 32], &pedido).unwrap();
+        let estranho = tokio::net::UdpSocket::bind("127.0.0.2:0")
+            .await
+            .or(tokio::net::UdpSocket::bind("127.0.0.1:0").await)
+            .unwrap();
+        let consultado = aceite::consultado(&aceite::Consultado {
+            escuta: marcas.escuta().clone(),
+            id: [5; encontro::BYTES_DO_ID],
+            envelope,
+        });
+        estranho
+            .send_to(&consultado, canonico(aberto.publico()))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        // No laço, o ponto e o estranho podem ter o mesmo IP (127.0.0.1): aí o
+        // teste não distingue, e só confere quando o IP é outro.
+        if estranho.local_addr().unwrap().ip() != std::net::Ipv4Addr::LOCALHOST {
+            assert!(!perguntou.load(std::sync::atomic::Ordering::Relaxed));
+        }
     }
 }

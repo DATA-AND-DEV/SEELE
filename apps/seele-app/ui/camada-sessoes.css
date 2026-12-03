@@ -18,8 +18,7 @@
   text-align: center;
   font-family: var(--seele-mono);
   font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -35,7 +34,7 @@
   font-weight: 700;
   font-size: 8px;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   padding: 1px 3px;
   border: 1px solid currentColor;
   border-radius: var(--seele-raio-miudo);
@@ -117,36 +116,6 @@
 
 .trilha-sessao[data-enlace="encerrada"] .trilha-marca-enlace {
   color: var(--seele-vermelho-alerta);
-}
-
-/* ------------------------------------------------------- a linha da voz */
-
-.voz-foco {
-  margin: 4px 0 0;
-  padding: 8px 12px;
-  border: 1px solid var(--seele-vidro-borda);
-  border-left: 2px solid var(--seele-linha-forte);
-  border-radius: var(--seele-raio);
-  background: var(--seele-vidro);
-}
-
-.voz-foco[data-voz="aqui"] { border-left-color: var(--seele-fosforo); }
-.voz-foco[data-voz="noutro"] { border-left-color: var(--seele-laranja-nerv); }
-
-.voz-foco-frase {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--seele-osso);
-}
-
-.voz-foco[data-voz="aqui"] .voz-foco-frase { color: var(--seele-fosforo); }
-
-.voz-foco-trazer {
-  margin: 6px 0 0;
-  width: 100%;
-  min-height: 32px;
-  color: var(--seele-laranja-nerv);
 }
 
 /* -------------------------------------------- as abertas, na entrada */

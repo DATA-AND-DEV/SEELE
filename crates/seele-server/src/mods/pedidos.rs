@@ -791,6 +791,8 @@ mod tests {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao: [0; 32],
             recepcao: None,
+            nuvem: None,
+            cego: None,
             persistence,
             events,
             writes,
@@ -810,6 +812,7 @@ mod tests {
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             telas: Arc::new(Mutex::new(Telas::default())),
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             mods_dir,
         })

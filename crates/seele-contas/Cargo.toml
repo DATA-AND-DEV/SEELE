@@ -1,0 +1,75 @@
+[package]
+name = "seele-contas"
+description = "O serviço de contas: guarda o cofre, as listas cifradas e o e-mail de quem quis entrar numa conta."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Tudo o que está aqui já estava no `Cargo.lock` antes deste crate, menos o
+# `httpdate` (MIT ou Apache-2.0, do mesmo autor do `hyper`), que o recurso
+# `server` do `hyper` liga para o cabeçalho `Date`. O desenho da conta
+# (`docs/superpowers/specs/2026-12-01-conta-seele-design.md`) roda este
+# processo na VPS do ponto de encontro, ao lado dele, e uma árvore nova ali é
+# mais coisa para acompanhar no `cargo deny`.
+#
+# **Uma folha:** não depende de nenhum crate do workspace. O formato do fio é o
+# contrato da API no plano (`docs/superpowers/plans/2026-12-01-alcance-e-conta.md`)
+# e os tipos do lado do cliente moram no `seele-conta` (C2); o servidor não
+# precisa conhecer sala, pessoa ou ligação.
+[dependencies]
+# O HTTP/1.1 atrás do proxy TLS da VPS (o mesmo que já serve o `--sinal`). O
+# `hyper` cru, sem framework: são onze rotas, e o roteamento cabe num `match`.
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "net", "macros", "time", "signal", "sync", "io-util"] }
+hyper = { version = "1.11", features = ["server", "http1"] }
+hyper-util = { version = "0.1.20", features = ["tokio"] }
+http-body-util = "0.1.4"
+# Todo o estado mora no SQLite: as contas, as sessões, os desafios, os limites
+# de tentativa e a fila de e-mail. Um processo que cai e volta não perde nada.
+# `fallible_uint`: os tempos são `u64` (segundos Unix), gravados como inteiro.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+# O hash da chave de autenticação que o aparelho deriva da senha (a senha em si
+# nunca chega aqui). A mesma versão do `seele-server`.
+argon2 = "0.5.3"
+# A conta é a chave pública Ed25519 da identidade (ADR 0061): criar, trocar a
+# senha e apagar exigem uma assinatura dela.
+ed25519-dalek = "3.0.0"
+# O resumo do corpo dentro da mensagem assinada, e o HMAC que dá o sal falso e
+# estável para o e-mail que não existe (`/v1/sal`).
+sha2 = "0.11.0"
+hmac = "0.13.0"
+base64 = "0.22"
+getrandom = "0.4"
+# O e-mail por SMTP. **Não o `lettre`:** ele traz o `quoted_printable`, de
+# licença 0BSD, que não está na lista do `deny.toml`, e mais quatro pacotes
+# novos. O que este serviço manda são cinco avisos curtos, de um remetente só;
+# o MIME (`multipart/alternative`, quoted-printable, assunto do RFC 2047) cabe
+# em `src/correio/mime.rs` e o diálogo SMTP com TLS implícito ou STARTTLS
+# em `src/correio/smtp.rs`, sobre o `tokio-rustls` (com `ring`, como no
+# `seele-core`) e o verificador da plataforma, que o `reqwest` já traz.
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
+rustls-platform-verifier = "0.7.0"
+
+[dev-dependencies]
+# O servidor SMTP de teste com TLS: um certificado de verdade para uma raiz de
+# teste. Já na árvore pelo `seele-server`.
+rcgen = "0.14.8"
+# A pasta do banco de cada teste. Já na árvore pelo `seele-server`.
+tempfile = "3.27.0"
+# A cripto do cliente (C2), só nos testes: o teste `com_o_cliente` prova que
+# os dois lados do contrato batem byte a byte. O produto não a conhece.
+seele-conta = { path = "../seele-conta" }
+
+[lints]
+workspace = true
+
+[lib]
+name = "seele_contas"
+path = "src/lib.rs"
+
+[[bin]]
+name = "seele-contas"
+path = "src/main.rs"

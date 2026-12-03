@@ -184,11 +184,11 @@ async function caso(motor, numero, prova) {
           await esperarTela("Fulano");
           const texto = await pagina.evaluate(() => tela());
           assert.match(texto, /Fulano pede para rodar um servidor de jogo neste computador/, `${motor}: 1 · título: ${texto}`);
-          assert.match(texto, /MOD: x\/jogo(?! \()/, `${motor}: 1 · ${texto}`);
+          assert.match(texto, /Mod: x\/jogo(?! \()/, `${motor}: 1 · ${texto}`);
           assert.match(texto, /jogo: Minecraft, versão 1\.21/, `${motor}: 1 · ${texto}`);
           assert.match(texto, /porta 25565 \(tcp\)/, `${motor}: 1 · ${texto}`);
           // M2: o nome do túnel, para a cópia do mundo não passar por porta do jogo.
-          assert.match(texto, /o túnel «minecraft-1» escuta na porta 25565/, `${motor}: 1 · ${texto}`);
+          assert.match(texto, /o jogo «minecraft-1» usa a porta 25565 \(tcp\); quem está no servidor chega a essa porta pelo SEELE/, `${motor}: 1 · ${texto}`);
           assert.match(texto, /nada para baixar neste pedido/, `${motor}: 1 · ${texto}`);
           assert.match(texto, /nenhum programa: este pedido só abre a porta do jogo/, `${motor}: 1 · ${texto}`);
           assert.match(texto, /ocupa até 2\.0 GB de disco, em \/home\/eu\/seele\/jogos\/x-jogo/, `${motor}: 1 · ${texto}`);
@@ -218,7 +218,7 @@ async function caso(motor, numero, prova) {
           assert.equal(await disabled(), true, `${motor}: 2 · ACEITAR ligado sem nenhuma caixa`);
           const texto = await pagina.evaluate(() => tela());
           assert.match(texto, /li e aceito: EULA do jogo/, `${motor}: 2 · ${texto}`);
-          assert.match(texto, /quem aceita os termos do jogo é você, e não o SEELE nem o MOD/, `${motor}: 2 · ${texto}`);
+          assert.match(texto, /quem aceita os termos do jogo é você, e não o SEELE nem o mod/, `${motor}: 2 · ${texto}`);
           await caixas.nth(0).check();
           assert.equal(await disabled(), true, `${motor}: 2 · ACEITAR ligou com uma caixa só`);
           await caixas.nth(1).check();
@@ -260,8 +260,8 @@ async function caso(motor, numero, prova) {
             emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: true });
           });
           const faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /este computador está pronto para servir Minecraft \(x\/jogo\)/, `${motor}: 4 · ${faixa}`);
-          assert.match(faixa, /DESLIGAR/, `${motor}: 4 · ${faixa}`);
+          assert.match(faixa, /este computador está pronto para rodar Minecraft \(x\/jogo\)/, `${motor}: 4 · ${faixa}`);
+          assert.match(faixa, /Desligar/, `${motor}: 4 · ${faixa}`);
           // Na sessão, a faixa mora no painel do selo, na barra de baixo (0.19.2).
           await pagina.click(".selo-de-jogo");
           await pagina.click(".maquina-desligar");
@@ -273,10 +273,10 @@ async function caso(motor, numero, prova) {
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: false, motivo: "pelo-dono" }));
           const depois = await pagina.evaluate(() => faixaDeMaquinas());
           assert.match(depois, /Minecraft \(x\/jogo\): desligado por você/, `${motor}: 4 · ${depois}`);
-          assert.doesNotMatch(depois, /DESLIGAR/, `${motor}: 4 · a parada ainda oferece DESLIGAR`);
+          assert.doesNotMatch(depois, /Desligar/, `${motor}: 4 · a parada ainda oferece DESLIGAR`);
           // O motivo novo do Rust tem frase.
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: false, motivo: "pacote-diferente" }));
-          assert.match(await pagina.evaluate(() => faixaDeMaquinas()), /o pacote do MOD não confere com o que você aceitou/, `${motor}: 4 · pacote-diferente`);
+          assert.match(await pagina.evaluate(() => faixaDeMaquinas()), /o pacote do mod não confere com o que você aceitou/, `${motor}: 4 · pacote-diferente`);
         });
 
         // 4b. Sem quem hospeda: a faixa segue de pé, em laranja, e diz até
@@ -288,17 +288,17 @@ async function caso(motor, numero, prova) {
             emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: true, motivo: "sem-anfitriao" });
           });
           let faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /este computador está pronto para servir Minecraft/, `${motor}: 4b · ${faixa}`);
+          assert.match(faixa, /este computador está pronto para rodar Minecraft/, `${motor}: 4b · ${faixa}`);
           // **Sem jogo de pé, nada «segue rodando»**: a faixa dizia as duas
           // coisas ao mesmo tempo («não está rodando» e «segue rodando aqui»).
           assert.doesNotMatch(faixa, /segue rodando aqui/, `${motor}: 4b · «segue rodando» sem jogo: ${faixa}`);
-          assert.match(faixa, /o dono do servidor saiu, e o jogo não está rodando aqui; se ele não chamar esta máquina de volta em 10 minutos, ela é desligada/, `${motor}: 4b · sem jogo: ${faixa}`);
-          assert.match(faixa, /DESLIGAR/, `${motor}: 4b · a órfã não oferece DESLIGAR`);
+          assert.match(faixa, /o dono do servidor saiu, e o jogo não está rodando aqui; se ele não chamar este computador de volta em 10 minutos, o jogo é desligado/, `${motor}: 4b · sem jogo: ${faixa}`);
+          assert.match(faixa, /Desligar/, `${motor}: 4b · a órfã não oferece DESLIGAR`);
           // Com o jogo de pé, ele segue rodando, e quem joga pelo direto também.
           await pagina.evaluate(() => emitir("maquina-jogo", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", rodando: true }));
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
           assert.match(faixa, /o dono do servidor saiu: o jogo segue rodando aqui/, `${motor}: 4b · com jogo: ${faixa}`);
-          assert.doesNotMatch(faixa, /ela é desligada/, `${motor}: 4b · com jogo: ${faixa}`);
+          assert.doesNotMatch(faixa, /o jogo é desligado/, `${motor}: 4b · com jogo: ${faixa}`);
           const cor = await pagina.evaluate(() => getComputedStyle(document.querySelector(".maquina-bloco")).borderTopColor);
           assert.notEqual(cor, "rgba(0, 0, 0, 0)", `${motor}: 4b · sem borda`);
           if (process.env.SEELE_RETRATO_DA_FAIXA) await pagina.screenshot({ path: `${process.env.SEELE_RETRATO_DA_FAIXA}-${motor}-orfa.png` });
@@ -306,7 +306,7 @@ async function caso(motor, numero, prova) {
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: true }));
           assert.doesNotMatch(await pagina.evaluate(() => faixaDeMaquinas()), /o dono do servidor saiu/, `${motor}: 4b · o aviso ficou depois da volta`);
           await pagina.evaluate(() => emitir("maquina-estado", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", ligada: false, motivo: "sem-volta" }));
-          assert.match(await pagina.evaluate(() => faixaDeMaquinas()), /não chamou esta máquina de volta em 10 minutos; o jogo foi salvo e parado/, `${motor}: 4b · sem-volta`);
+          assert.match(await pagina.evaluate(() => faixaDeMaquinas()), /não chamou este computador de volta em 10 minutos; o jogo foi salvo e parado/, `${motor}: 4b · sem-volta`);
           assert.equal(await pagina.evaluate(() => document.querySelector(".maquina-bloco").dataset.motivo), "sem-volta");
           if (process.env.SEELE_RETRATO_DA_FAIXA) await pagina.screenshot({ path: `${process.env.SEELE_RETRATO_DA_FAIXA}-${motor}-sem-volta.png` });
         });
@@ -319,7 +319,7 @@ async function caso(motor, numero, prova) {
           const texto = await pagina.evaluate(() => tela());
           assert.match(
             texto,
-            /isto mudou desde o seu aceite: a versão do jogo, o programa e os argumentos, a versão do MOD\. Por isso o SEELE pergunta de novo\./,
+            /isto mudou desde o seu aceite: a versão do jogo, o programa e as opções dele, a versão do mod\. Por isso o SEELE pergunta de novo\./,
             `${motor}: 5 · ${texto}`,
           );
           await zerar();
@@ -365,12 +365,12 @@ async function caso(motor, numero, prova) {
           const lista = await pagina.evaluate(() => $("lista-maquinas-aceitas").innerText);
           assert.match(lista, /Minecraft \(x\/jogo\) · servidor srv-1/, `${motor}: 7 · ${lista}`);
           assert.match(lista, /ligada agora/, `${motor}: 7 · ${lista}`);
-          assert.match(lista, /REVOGAR/, `${motor}: 7 · ${lista}`);
+          assert.match(lista, /Retirar a permissão/, `${motor}: 7 · ${lista}`);
           await pagina.evaluate(() => {
-            const botao = [...$("lista-maquinas-aceitas").querySelectorAll("button")].find((b) => b.textContent === "REVOGAR");
+            const botao = [...$("lista-maquinas-aceitas").querySelectorAll("button")].find((b) => b.textContent === "Retirar a permissão");
             botao.click();
           });
-          await pagina.waitForFunction(() => /NENHUM/.test($("lista-maquinas-aceitas").innerText), null, { timeout: 5000 });
+          await pagina.waitForFunction(() => /nenhum jogo/.test($("lista-maquinas-aceitas").innerText), null, { timeout: 5000 });
           assert.deepEqual(await pagina.evaluate(() => chamadasDe("maquina_revogar")), [
             { alvo: "127.0.0.1:7000", modId: "x/jogo", servidor: "srv-1" },
           ], `${motor}: 7 · as três chaves de maquina_revogar`);
@@ -451,7 +451,7 @@ async function caso(motor, numero, prova) {
           await pagina.click("#maquina-aceitar");
           await pagina.waitForFunction(() => !$("maquina-erro").hidden, null, { timeout: 5000 });
           const erro = await pagina.evaluate(() => $("maquina-erro").textContent);
-          assert.match(erro, /o pacote do MOD não confere com o que o servidor anunciou; nada foi ligado/, `${motor}: 11 · ${erro}`);
+          assert.match(erro, /o pacote do mod não confere com o que o servidor anunciou; nada foi ligado/, `${motor}: 11 · ${erro}`);
           assert.equal(await aberta(), true, `${motor}: 11 · a tela fechou como se tivesse dado certo`);
           assert.equal(await pagina.evaluate(() => $("maquina-recusar").disabled), false, `${motor}: 11 · RECUSAR ficou preso`);
           await pagina.evaluate(() => { table.maquina_aceitar = () => ({}); });
@@ -460,7 +460,7 @@ async function caso(motor, numero, prova) {
         // 12. O servidor desfez o pedido: a tela sai, e a faixa diz por quê. O
         // payload é o que `dizer_pedidos_desfeitos` emite no Rust, sem mais nem menos.
         await caso(motor, "12", async () => {
-          for (const [motivo, frase] of [["servidor-saiu", /você saiu do servidor/], ["outro-pedido", /o servidor passou este jogo para outra máquina/]]) {
+          for (const [motivo, frase] of [["servidor-saiu", /você saiu do servidor/], ["outro-pedido", /o servidor passou este jogo para outro computador/]]) {
             await zerar();
             await emitirPedido();
             await esperarTela("Fulano");
@@ -526,8 +526,8 @@ async function caso(motor, numero, prova) {
           });
           await pagina.evaluate(() => desenharMaquinasAceitas());
           const rotulos = await pagina.evaluate(() => [...$("lista-maquinas-aceitas").querySelectorAll("li")].map((li) => [...li.querySelectorAll("button")].map((b) => b.textContent)));
-          assert.deepEqual(rotulos, [["DESLIGAR", "REVOGAR"], ["REVOGAR"]], `${motor}: 14 · botões da lista`);
-          await pagina.evaluate(() => [...$("lista-maquinas-aceitas").querySelectorAll("button")].find((b) => b.textContent === "DESLIGAR").click());
+          assert.deepEqual(rotulos, [["Desligar", "Retirar a permissão"], ["Retirar a permissão"]], `${motor}: 14 · botões da lista`);
+          await pagina.evaluate(() => [...$("lista-maquinas-aceitas").querySelectorAll("button")].find((b) => b.textContent === "Desligar").click());
           await pagina.waitForFunction(() => chamadas.some((c) => c.cmd === "maquina_desligar"), null, { timeout: 5000 });
           assert.deepEqual(await pagina.evaluate(() => chamadasDe("maquina_desligar")), [
             { alvo: "127.0.0.1:7000", modId: "x/jogo", servidor: "srv-1" },
@@ -559,7 +559,7 @@ async function caso(motor, numero, prova) {
           ], `${motor}: 15 · um por artefato: ${linhas.join(" | ")}`);
           assert.deepEqual(de(/outros sistemas/), ["4 arquivos são de outros sistemas, e este computador não os baixa"], `${motor}: 15 · ${linhas.join(" | ")}`);
           assert.deepEqual(de(/pode baixar outros/), [
-            "e pode baixar outros arquivos, cada um com o hash conferido, de github.com, release-assets.githubusercontent.com",
+            "e pode baixar outros arquivos, cada um conferido pelo SEELE antes de usar (hash), de github.com, release-assets.githubusercontent.com",
           ], `${motor}: 15 · ${linhas.join(" | ")}`);
         });
 
@@ -577,7 +577,7 @@ async function caso(motor, numero, prova) {
           await esperarTela("Fulano");
           const linhas = await pagina.evaluate(() => [...$("maquina-detalhes").children].map((li) => li.innerText));
           const de = (re) => linhas.filter((l) => re.test(l));
-          assert.deepEqual(de(/pack do modpack/), ["o pack do modpack, conferido pelo sha512 57764c105ff999ce…"], `${motor}: 16 · o pack: ${linhas.join(" | ")}`);
+          assert.deepEqual(de(/pacote de mods do jogo/), ["o pacote de mods do jogo, conferido pelo sha512 57764c105ff999ce…"], `${motor}: 16 · o pack: ${linhas.join(" | ")}`);
           assert.deepEqual(de(/vai rodar/), [
             "antes, para instalar, vai rodar: java/bin/java -jar fabric-installer.jar server -mcversion 1.21.4",
             "vai rodar: java/bin/java -jar fabric-server-launch.jar nogui",
@@ -647,16 +647,16 @@ async function caso(motor, numero, prova) {
             emitir("maquina-estado", { ...c, ligada: true });
           }, chaves);
           let faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /pronto para servir Minecraft \(x\/jogo\), e o jogo não está rodando aqui/, `${motor}: 19 · sem jogo: ${faixa}`);
-          assert.doesNotMatch(faixa, /este computador serve/, `${motor}: 19 · «serve» sem jogo: ${faixa}`);
+          assert.match(faixa, /pronto para rodar Minecraft \(x\/jogo\), e o jogo não está rodando aqui/, `${motor}: 19 · sem jogo: ${faixa}`);
+          assert.doesNotMatch(faixa, /este computador roda /, `${motor}: 19 · «serve» sem jogo: ${faixa}`);
           await pagina.evaluate((c) => emitir("maquina-jogo", { ...c, rodando: true }), chaves);
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /este computador serve Minecraft \(x\/jogo\): o jogo está rodando aqui/, `${motor}: 19 · com jogo: ${faixa}`);
+          assert.match(faixa, /este computador roda Minecraft \(x\/jogo\): o jogo está rodando aqui/, `${motor}: 19 · com jogo: ${faixa}`);
           // O jogo caiu (ou passou à reserva): a metade segue, e a faixa diz.
           await pagina.evaluate((c) => emitir("maquina-jogo", { ...c, rodando: false }), chaves);
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
           assert.match(faixa, /o jogo não está rodando aqui/, `${motor}: 19 · depois de o jogo acabar: ${faixa}`);
-          assert.match(faixa, /DESLIGAR/, `${motor}: 19 · ${faixa}`);
+          assert.match(faixa, /Desligar/, `${motor}: 19 · ${faixa}`);
           // A janela que recarrega lê `jogo` da lista de aceites.
           await zerar();
           await pagina.evaluate(async (c) => {
@@ -664,7 +664,7 @@ async function caso(motor, numero, prova) {
             await relerAsMaquinasLigadas();
           }, chaves);
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /este computador serve Minecraft \(x\/jogo\): o jogo está rodando aqui/, `${motor}: 19 · relida: ${faixa}`);
+          assert.match(faixa, /este computador roda Minecraft \(x\/jogo\): o jogo está rodando aqui/, `${motor}: 19 · relida: ${faixa}`);
           await pagina.evaluate(() => { table.maquinas_aceitas = () => []; });
         });
 
@@ -686,11 +686,11 @@ async function caso(motor, numero, prova) {
           // sobe até ele sair, e o desfecho toma o lugar dessa linha.
           await pagina.evaluate((s) => emitir("maquina-sobra", { ...s, pid: 4545, desfecho: "parando", segundos: 0 }), sobra);
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
-          assert.match(faixa, /processo 4545.*espera ele sair; até lá, nenhum jogo sobe neste computador/s, `${motor}: 20 · parando: ${faixa}`);
+          assert.match(faixa, /processo 4545.*espera ele sair; até lá, nenhum jogo liga neste computador/s, `${motor}: 20 · parando: ${faixa}`);
           await pagina.evaluate((s) => emitir("maquina-sobra", { ...s, pid: 4545, desfecho: "saiu", segundos: 3 }), sobra);
           faixa = await pagina.evaluate(() => faixaDeMaquinas());
           assert.equal((faixa.match(/processo 4545/g) ?? []).length, 1, `${motor}: 20 · o parando ficou ao lado do desfecho: ${faixa}`);
-          assert.doesNotMatch(faixa, /nenhum jogo sobe/, `${motor}: 20 · o parando não saiu: ${faixa}`);
+          assert.doesNotMatch(faixa, /nenhum jogo liga/, `${motor}: 20 · o parando não saiu: ${faixa}`);
           // Que não parou: a única sobra que pede uma ação de quem lê. O
           // payload é o do Rust (`sobra_na_tela`: `nao-parou`, zero segundos e
           // o `motivo`). O caminho vale fora do Mac também (revisão da 0.19,
@@ -772,7 +772,7 @@ async function caso(motor, numero, prova) {
           await emitirPedido({ mod_nome: "Multiplayer" });
           await esperarTela("Fulano");
           texto = await pagina.evaluate(() => tela());
-          assert.match(texto, /MOD: Multiplayer \(x\/jogo\)/, `${motor}: 21 · ${texto}`);
+          assert.match(texto, /Mod: Multiplayer \(x\/jogo\)/, `${motor}: 21 · ${texto}`);
           await pagina.click("#maquina-recusar");
           await esperarFechada();
         });
@@ -786,14 +786,14 @@ async function caso(motor, numero, prova) {
           await esperarTela("Fulano");
           const texto = await pagina.evaluate(() => tela());
           assert.match(texto, /Fulano pede que este computador seja a reserva de um servidor de jogo/, `${motor}: 22 · título: ${texto}`);
-          assert.match(texto, /como reserva: este computador só roda o jogo se a máquina principal sair, com uma cópia do mundo/, `${motor}: 22 · ${texto}`);
+          assert.match(texto, /como reserva: este computador só roda o jogo se o computador principal sair, com uma cópia do mundo/, `${motor}: 22 · ${texto}`);
           const chip = await pagina.evaluate(() => {
             const c = $("maquina-papel");
             const r = c.getBoundingClientRect();
             const corpo = $("maquina-corpo").getBoundingClientRect();
             return { texto: c.innerText, visivel: r.width > 0 && r.height > 0, acimaDoCorpo: r.bottom <= corpo.top };
           });
-          assert.equal(chip.texto, "RESERVA", `${motor}: 22 · chip: ${JSON.stringify(chip)}`);
+          assert.equal(chip.texto, "Reserva", `${motor}: 22 · chip: ${JSON.stringify(chip)}`);
           assert.ok(chip.visivel && chip.acimaDoCorpo, `${motor}: 22 · o chip não está à vista sem rolar: ${JSON.stringify(chip)}`);
           await pagina.click("#maquina-aceitar");
           await esperarFechada();
@@ -882,7 +882,7 @@ async function caso(motor, numero, prova) {
               faixaOcupa: Math.round(faixa.width * faixa.height),
             };
           });
-          assert.equal(selo.texto, "SRV-1 · PRONTO · localhost:25565", `${motor}: 24 · o selo: ${JSON.stringify(selo)}`);
+          assert.equal(selo.texto, "SRV-1 · Pronto · localhost:25565", `${motor}: 24 · o selo: ${JSON.stringify(selo)}`);
           assert.ok(selo.naBarra && selo.visivel && selo.tom === "pronto", `${motor}: 24 · o selo não está na barra de baixo: ${JSON.stringify(selo)}`);
           assert.ok(selo.faixaOcupa <= 1, `${motor}: 24 · a faixa de cima ainda ocupa a tela na sessão: ${JSON.stringify(selo)}`);
           if (process.env.SEELE_RETRATO_DA_FAIXA) await pagina.screenshot({ path: `${process.env.SEELE_RETRATO_DA_FAIXA}-${motor}-selo.png` });
@@ -904,7 +904,7 @@ async function caso(motor, numero, prova) {
           assert.ok(await pagina.isVisible("#painel-jogos .maquina-desligar"), `${motor}: 24 · o DESLIGAR não está no painel`);
           // O jogo que começa muda o selo.
           await pagina.evaluate(() => emitir("maquina-jogo", { alvo: "127.0.0.1:7000", mod_id: "x/jogo", servidor: "srv-1", rodando: true }));
-          assert.equal(await pagina.evaluate(() => document.querySelector(".selo-de-jogo").innerText), "SRV-1 · RODANDO · localhost:25565", `${motor}: 24 · rodando`);
+          assert.equal(await pagina.evaluate(() => document.querySelector(".selo-de-jogo").innerText), "SRV-1 · Em execução · localhost:25565", `${motor}: 24 · rodando`);
           // Esc fecha, e a faixa volta para a casa dela.
           await pagina.keyboard.press("Escape");
           assert.deepEqual(await pagina.evaluate(() => ({ aberto: !$("painel-jogos").hidden, naCasa: $("maquinas").parentNode === document.body })),

@@ -34,10 +34,10 @@ const titulo = document.getElementById("moderar-titulo").textContent;
 const frase = document.getElementById("moderar-consequencia").textContent;
 const botao = document.getElementById("moderar-confirmar").textContent;
 relatar(`a caixa: ${titulo} · «${frase.replace(/\s+/g, " ")}» · ${botao}`);
-exigir(titulo === "LIGAR", `a caixa de ligar de dentro de uma sessão é «${titulo}»`);
-exigir(frase.includes(`Ligar para ${CODIGO} sai de`) && frase.includes("TÓQUIO-3"),
+exigir(titulo === "Ligar", `a caixa de ligar de dentro de uma sessão é «${titulo}»`);
+exigir(frase.includes(`Para ligar para ${CODIGO}, você vai sair de`) && frase.includes("TÓQUIO-3"),
   `a caixa não diz que ligar sai deste servidor: «${frase}»`);
-exigir(botao === `LIGAR PARA ${CODIGO}`, `o botão da caixa é «${botao}»`);
+exigir(botao === `Ligar para ${CODIGO}`, `o botão da caixa é «${botao}»`);
 exigir(frase.includes("continua no ar"),
   `ligar de dentro do próprio servidor não diz que ele continua no ar: «${frase}»`);
 exigir(!chamou("connect") && !chamou("disconnect"), "ligar de dentro da sessão não esperou o sim");
@@ -54,5 +54,5 @@ const erroNaEntrada = () =>
   visivel("boot-erro") === "VISIVEL" ? document.getElementById("boot-erro").textContent : "";
 await ate(() => erroNaEntrada() !== "", 1000);
 relatar(`desfecho: «${erroNaEntrada()}»`);
-exigir(erroNaEntrada() === `${CODIGO} NÃO ATENDEU`,
+exigir(erroNaEntrada() === `${CODIGO} não atendeu`,
   `a ligação de dentro da sessão perdeu o nome de quem foi chamado: «${erroNaEntrada()}»`);

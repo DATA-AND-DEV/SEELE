@@ -124,16 +124,16 @@ const SEGUNDOS_ENTRE_BATIDAS = 15;
  */
 const PADROES = {
   Offline: {
-    rotulo: "SEM CONEXÃO",
-    nota: "Sem sessão aberta. Nada a verificar até o servidor responder.",
+    rotulo: "Sem conexão",
+    nota: "Esperando o servidor responder.",
   },
   Unverified: {
-    rotulo: "CONEXÃO NÃO VERIFICADA",
-    nota: "A identidade deste servidor ainda não foi conferida.",
+    rotulo: "Servidor ainda não confirmado",
+    nota: "Ainda não confirmamos que este é o servidor certo.",
   },
   Verified: {
-    rotulo: "CONEXÃO SEGURA",
-    nota: "Identidade confirmada. Captura liberada.",
+    rotulo: "Conexão protegida",
+    nota: "Confirmamos que este é o servidor certo. Microfone e tela liberados.",
   },
 };
 
@@ -234,7 +234,7 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   // Um botão, um movimento. Conferir e entrar eram dois passos deste mesmo
   // botão, e a pessoa pagava os dois para fazer uma coisa só.
   const botao = $("auth-botao");
-  botao.textContent = "ENTRAR NO SERVIDOR";
+  botao.textContent = "Entrar";
   botao.disabled = false;
 
   if (direto) {
@@ -246,17 +246,17 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
     // alguém lê depois para entender por onde a janela andou, e um degrau
     // que não deixa rastro é um degrau que ninguém consegue investigar.
     if (!liberado) {
-      registrar(daCasca?.registro ?? "SERVIDOR DESTE COMPUTADOR — ENTRANDO", "azul");
+      registrar(daCasca?.registro ?? "Entrando no seu servidor…", "azul");
       anunciar(daCasca?.anuncio ?? "Servidor deste computador. Entrando.");
       entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
       return;
     }
     // O registro da espera **não** é limpo aqui: ele é o histórico das
     // tentativas, e a última linha dele é a boa notícia.
-    registrar("PERMISSÃO CONCEDIDA — ENTRANDO NO SERVIDOR", "azul");
+    registrar("Entrada aprovada. Entrando…", "azul");
     // Dito em voz alta antes de a sessão se anunciar: quem esperava não estava
     // olhando, e a notícia é a liberação, não a tela que vem depois dela.
-    anunciar("Permissão concedida. Entrando no servidor.");
+    anunciar("Entrada aprovada. Entrando no servidor.");
     entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
     return;
   }
@@ -265,7 +265,7 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   // janela. As outras quatro do `AUTH_LOG_BASE` do comp descrevem etapas de um
   // aperto de mão que o core faz inteiro do lado de lá, sem relatar nenhuma.
   repovoar($("auth-registro"), []);
-  registrar(`RESOLVENDO ${endereco || AUSENTE}`, "apagado");
+  registrar(`Procurando ${endereco || AUSENTE}…`, "apagado");
 
   // No fim, e não junto do `hidden`: o alvo é o `auth-botao`, e ele acabou de
   // ser reescrito e reabilitado duas dúzias de linhas acima.
@@ -297,7 +297,7 @@ function seALigacaoEntrarDireto(esteAperto) {
     if (typeof entradaEstaArmada !== "function" || !entradaEstaArmada(esteAperto.endereco)) return;
     const veredito = esteAperto.veredito;
     if (!(veredito === "Known" || veredito?.FirstContactVerified)) return;
-    registrar("LIGAÇÃO ATENDIDA — ENTRANDO NA CHAMADA", "azul");
+    registrar("Ligação atendida. Entrando…", "azul");
     anunciar("Ligação atendida. Entrando na chamada.");
     entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
   });
@@ -409,7 +409,7 @@ async function entrarNoServidor() {
     await verificarIdentidade();
     await inserirPlug();
   } finally {
-    botao.textContent = "ENTRAR NO SERVIDOR";
+    botao.textContent = "Entrar";
     botao.disabled = false;
   }
 }
@@ -428,7 +428,7 @@ async function entrarNoServidor() {
  */
 async function verificarIdentidade() {
   const botao = $("auth-botao");
-  botao.textContent = "CONFERINDO IDENTIDADE…";
+  botao.textContent = "Confirmando o servidor…";
 
   const frase = fraseDoVeredito(aperto?.veredito, aperto?.deOnde);
   if (frase) {
@@ -437,7 +437,7 @@ async function verificarIdentidade() {
     // `Known` não vira frase de propósito (`tela-sessao.js`): repetir "a chave é
     // a mesma de sempre" a cada entrada é ensinar a não ler a linha no dia em
     // que ela não for. O que se diz é que a conferência aconteceu.
-    registrar("CHAVE CONFERIDA — NADA MUDOU DESDE A ÚLTIMA ENTRADA");
+    registrar("É o mesmo servidor da última vez");
   }
   // O primeiro contato (`FirstContact`, `FirstContactVerified`) não escreve
   // nada aqui: este registro repetia a faixa da sessão, que saiu por decisão
@@ -683,10 +683,10 @@ function levarParaAEspera(falha, endereco, tentativa) {
   tela.dataset.espera = recusado ? "recusada" : esperandoMesmo ? "pendente" : "tentando";
   const botao = $("auth-botao");
   botao.textContent = recusado
-    ? "ENTRADA NEGADA"
+    ? "O dono do servidor não aprovou sua entrada"
     : esperandoMesmo
-      ? "AGUARDANDO PERMISSÃO"
-      : "TENTANDO DE NOVO";
+      ? "Esperando o dono do servidor aprovar"
+      : "Tentando de novo…";
   // O botão veste o estado da conexão, e aqui não há sessão nenhuma. Sem isto
   // ele guardaria o azul da última que houve — um `CONEXÃO SEGURA` pintado num
   // botão que existe porque a entrada não aconteceu.
@@ -695,7 +695,7 @@ function levarParaAEspera(falha, endereco, tentativa) {
   tela.dataset.foco = "auth-voltar";
   $("auth-parede").hidden = !recusado;
   $("auth-parede").textContent = recusado
-    ? "Tentar de novo dá na mesma. Só o dono do servidor pode mudar essa resposta."
+    ? "Só o dono do servidor pode mudar essa decisão. Se achar que foi engano, fale com ele."
     : "";
 
   if (chegando) {
@@ -707,7 +707,7 @@ function levarParaAEspera(falha, endereco, tentativa) {
     // pode perder o foco do teclado sem que nada reporte.
     $("tela-auth").hidden = false;
     repovoar($("auth-registro"), []);
-    registrar(`RESOLVENDO ${endereco || AUSENTE}`, "apagado");
+    registrar(`Procurando ${endereco || AUSENTE}…`, "apagado");
   }
   registrar(tituloDaFrase(frase), "atencao");
 
@@ -797,7 +797,7 @@ function contarParaBater() {
   if (!alguemOlhando()) {
     // Sem ninguém olhando não há batida, e a tela diz por quê em vez de ficar
     // muda: quem volta precisa saber que a espera não morreu, só parou.
-    $("auth-repique").textContent = "ESPERA PAUSADA — VOLTE À JANELA";
+    $("auth-repique").textContent = "Espera pausada. Volte para esta janela para continuar.";
     return;
   }
   faltam = SEGUNDOS_ENTRE_BATIDAS;
@@ -812,13 +812,13 @@ function contarParaBater() {
     // volta: `levarParaAEspera` recomeça a contagem, `entrarNaAutenticacao` não.
     // Sem isto, uma batida lenta se sobreporia à seguinte.
     pararDeBater();
-    $("auth-repique").textContent = "TENTANDO ENTRAR…";
+    $("auth-repique").textContent = "Entrando…";
     baterDeNovo().catch((falha) => console.warn("espera:", falha));
   }, 1000);
 }
 
 function escreverContagem() {
-  $("auth-repique").textContent = `NOVA TENTATIVA EM ${faltam} s`;
+  $("auth-repique").textContent = `Tentando de novo em ${faltam} s`;
 }
 
 /**
@@ -864,7 +864,7 @@ function alguemOlhando() {
  * acima o religam.
  */
 async function baterDeNovo() {
-  registrar("BATENDO DE NOVO", "apagado");
+  registrar("Pedindo para entrar de novo…", "apagado");
   // **O número da batida** é o que `conectar` conta antes da primeira espera
   // (`++tentativas`, cobrado pelo guarda da credencial): ele já está em
   // `tentativas` quando a chamada devolve a promessa, e a resposta só chega

@@ -1146,6 +1146,12 @@ fn a_origem_do_web_app_e_escrita_num_lugar_so() {
             || caminho.starts_with("docs/")
             || caminho.starts_with("spikes/")
             || caminho.ends_with(".md")
+            // Os e-mails da conta, aprovados pelo dono: são texto para pessoas, mandado pelo
+            // serviço de contas (e não código que o web app roda), e nomeiam o site no rodapé.
+            // `crates/seele-contas/tests/modelos.rs` os prende byte a byte ao protótipo.
+            || caminho.starts_with("crates/seele-contas/src/correio/modelos/")
+            || caminho.starts_with("crates/seele-contas/tests/emails/")
+            || caminho.starts_with("prototipos-email/")
         {
             continue;
         }
@@ -1158,7 +1164,8 @@ fn a_origem_do_web_app_e_escrita_num_lugar_so() {
         let parte_de_nome = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.';
         if bytes.windows(origem.len()).enumerate().any(|(i, janela)| {
             janela == origem.as_bytes()
-                && (i == 0 || !parte_de_nome(bytes[i - 1]))
+                // Um endereço de e-mail do domínio (`contas@seele.sh`) é uma caixa de correio, não a origem.
+                && (i == 0 || !(parte_de_nome(bytes[i - 1]) || bytes[i - 1] == b'@'))
                 && bytes
                     .get(i + origem.len())
                     .is_none_or(|&depois| !(depois.is_ascii_alphanumeric() || depois == b'-'))
@@ -1188,6 +1195,14 @@ const ENDERECOS_DA_PAGINA: &[(&str, &str, &str)] = &[
         "a `PAGINA_DO_APP`, BAIXAR O APP DO SEELE (o site de downloads, get.seele.sh)",
     ),
     ("ui/glifos.js", "http://www.w3.org", "o namespace do SVG"),
+    // O mesmo namespace nos ícones da fidelidade ao protótipo da 2.0 desenhados
+    // como imagem `data:` (o alto-falante do cabeçalho da chamada, o do selo de
+    // voz na trilha): sem ele o navegador não desenha o SVG.
+    (
+        "ui/fidelidade-2.css",
+        "http://www.w3.org",
+        "o namespace do SVG (os ícones em `data:` da fidelidade à 2.0)",
+    ),
     // O mesmo namespace, nos outros arquivos que desenham SVG pelo
     // `createElementNS`. É um nome do XML, e o navegador não o busca: não é
     // origem de ninguém, mas o `createElementNS` só aceita ele escrito inteiro.
@@ -1200,11 +1215,6 @@ const ENDERECOS_DA_PAGINA: &[(&str, &str, &str)] = &[
         "ui/celular-folhas.js",
         "http://www.w3.org",
         "o namespace do SVG (as folhas do celular)",
-    ),
-    (
-        "ui/celular-voz.js",
-        "http://www.w3.org",
-        "o namespace do SVG (a voz do celular)",
     ),
     (
         "ui/mods-superficies.js",

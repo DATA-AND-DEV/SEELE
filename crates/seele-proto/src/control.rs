@@ -274,6 +274,9 @@ pub enum MessageRefusal {
     /// Nasceu no rascunho da linha 1: um servidor só a escreve para quem a
     /// conhece ([`crate::vocabulario::desde_a_recusa`]).
     Apagada,
+    /// **O servidor é cego** (protocolo 16, ADR 0076) e o corpo não é um
+    /// envelope cego: nada foi guardado. Só a quem negociou o 16.
+    ServidorCego,
 }
 
 /// Length of an Ed25519 public key, in bytes. ADR 0004.
@@ -605,6 +608,11 @@ pub struct Membro {
 /// `uma_parte_cheia_cabe_num_quadro`. Um servidor com mais membros manda mais
 /// partes.
 pub const MAX_MEMBROS_POR_PARTE: usize = 256;
+
+/// O teto, em bytes, do nome da ponte em [`ClientMessage::EntroPelaPonte`] e
+/// em [`ServerMessage::PelaPonte`]: o mesmo do nome no aceite da ligação
+/// pessoal ([`crate::encontro::aceite::LIMITE_DO_NOME`]).
+pub const MAX_NOME_DA_PONTE_LEN: usize = 64;
 
 /// Um banimento que vale agora, como a lista de banidos o mostra a quem pode
 /// banir (protocolo 13, a mesa mínima de texto da 1.0).
@@ -940,6 +948,15 @@ pub enum DisconnectReason {
         /// é a API `k`.
         apis: u64,
     },
+
+    /// **Quem hospeda não aceita entradas pela ponte de amigos** (protocolo
+    /// 14, ADR 0074): a entrada declarou vir pela ponte
+    /// ([`ClientMessage::EntroPelaPonte`]) e a opção do servidor está
+    /// desligada.
+    ///
+    /// Terminal: tentar de novo pela mesma ponte dá o mesmo. Só sai para quem
+    /// declarou, e só quem negociou o 14 declara.
+    PonteRecusada,
 }
 
 /// As APIs de MOD como máscara de bits: o bit `k` ligado é a API `k`.
@@ -2201,6 +2218,126 @@ pub enum ClientMessage {
     /// encerra a leitura do controle. Um número torto num relato de telemetria
     /// não vale a sessão — o servidor o ignora e segue.
     RelatoDeRecepcao(crate::signal::Recepcao),
+    /// **Esta entrada chega pela ponte de um amigo** (protocolo 14, ADR 0074):
+    /// o caminho do enlace anda pelo repasse do PC de `ponte`.
+    ///
+    /// Sai **entre o desafio e a prova**, e só quando o servidor carimbou o
+    /// `Challenge` com 14 ou mais: é antes da sessão existir, então quem
+    /// hospeda decide antes de qualquer um ver a pessoa chegar. Desligada a
+    /// opção «aceitar entradas por ponte de amigos», a resposta é
+    /// `Disconnecting { PonteRecusada }`; ligada, a pessoa entra e a lista de
+    /// pessoas a marca ([`ServerMessage::PelaPonte`]).
+    ///
+    /// O nome é o que quem entra diz do amigo, informativo como o do aceite da
+    /// ligação pessoal: a segurança da conversa não depende dele. Até
+    /// [`MAX_NOME_DA_PONTE_LEN`] bytes, não vazio e sem controle.
+    EntroPelaPonte {
+        /// O nome do amigo que repassa.
+        ponte: String,
+    },
+
+    /// **Este membro pode receber e mandar a voz e a tela pela nuvem**
+    /// (protocolo 15, desenho «tela pela nuvem»): ele sabe abrir a segunda
+    /// conexão, com o SFU da Cloudflare, e cifrar cada quadro com a chave do
+    /// grupo.
+    ///
+    /// Sai uma vez, depois da entrada. A página sem `RTCRtpScriptTransform`
+    /// **não** manda, e quem hospeda segue com ela pelo caminho de hoje. Só
+    /// quem mandou recebe [`ServerMessage::NuvemLigada`].
+    NuvemPossivel,
+    /// **Abra a minha sessão na nuvem**: a oferta da segunda conexão. Quem
+    /// hospeda a leva à API da Cloudflare (`sessions/new`) e devolve a
+    /// resposta em [`ServerMessage::NuvemAberta`].
+    NuvemAbrir {
+        /// A oferta SDP, até [`crate::nuvem::MAX_SDP_LEN`] bytes.
+        oferta: String,
+    },
+    /// **Publique estas faixas** da minha sessão (a voz, a tela, a câmera, o
+    /// som da tela). Quem hospeda as publica (`tracks/new`, `location:
+    /// "local"`) com nomes aleatórios e devolve a resposta em
+    /// [`ServerMessage::NuvemPublicada`].
+    NuvemPublicar {
+        /// A oferta SDP com as faixas novas.
+        oferta: String,
+        /// O que cada `mid` da oferta leva, até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        faixas: Vec<crate::nuvem::FaixaPublicada>,
+    },
+    /// A resposta a um [`ServerMessage::NuvemAssinar`]: quem hospeda a leva à
+    /// API (`renegotiate`).
+    NuvemResposta {
+        /// A resposta SDP.
+        resposta: String,
+    },
+    /// **Quanto recebi da nuvem**, em bytes, desde o último relato (a cada
+    /// 30 s): a metade do teto que quem hospeda não vê. Ele soma o maior entre
+    /// o que estima e o que os membros relatam.
+    NuvemRecebido {
+        /// Os bytes recebidos do SFU desde o último relato.
+        bytes: u64,
+    },
+    /// **A nuvem caiu para mim** (ADR 0075): nenhuma faixa assinada trouxe
+    /// pacote por 800 ms (com a voz calada a cada 400 ms, toda voz assinada
+    /// manda algo), ou o ICE com a nuvem caiu. Quem manda já voltou ao caminho
+    /// de hoje; quem hospeda passa a assinar por ele (a ponte dos membros
+    /// antigos) sem derrubar a nuvem dos outros, e a desliga para todos se
+    /// metade da sala cair em 5 s.
+    NuvemCaiu,
+    /// **Quero publicar** (N11, ADR 0075): tenho faixa nova para a nuvem e
+    /// peço a vez de oferecer. Vai sem SDP: a oferta só é criada quando quem
+    /// hospeda responde [`ServerMessage::NuvemSuaVez`], e quem hospeda não
+    /// manda [`ServerMessage::NuvemAssinar`] a este membro enquanto a vez
+    /// está com ele. Assim nunca há duas ofertas cruzadas, e ninguém desfaz
+    /// a sua (a Cloudflare reusa o `mid` desfeito com outro mapa de
+    /// extensões, e o navegador recusa).
+    NuvemQueroPublicar,
+
+    // ---- o servidor cego (protocolo 16, ADR 0076) ----
+    //
+    // As variantes do servidor cego vêm primeiro no fim das listas do 16; as
+    // do importador vêm depois delas (decisão do coordenador, 03/12/2026).
+    /// **Crie esta época** (a resposta a [`ServerMessage::CegoGire`]): a chave
+    /// nova, sorteada neste app, selada para cada membro que o servidor
+    /// listou. Vale a primeira que chegar com a época seguinte à atual.
+    CegoNovaEpoca {
+        /// A época nova (a atual + 1).
+        epoca: u32,
+        /// Um envelope por membro, até
+        /// [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Entregue estas chaves** a quem não as tem (a resposta a
+    /// [`ServerMessage::CegoFaltaChave`], ou as próprias, depois de abrir o
+    /// convite). Só de épocas que quem entrega tem.
+    CegoEntregar {
+        /// Os envelopes, até [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Crie um convite com a chave** (exige
+    /// [`Permission::AdministerServer`]): o servidor guarda o envelope junto
+    /// ao token e responde [`ServerMessage::CegoConviteCriado`]. O segredo que
+    /// abre o envelope fica só no link.
+    CegoCriarConvite {
+        /// Para quem, como no `seeled convite` (até [`MAX_CLIENT_NAME_LEN`]).
+        observacao: String,
+        /// Entra direto, sem passar pelo porteiro (ADR 0071).
+        entra_direto: bool,
+        /// O envelope do convite (`cego::selar_convite`), até
+        /// [`crate::cego::MAX_ENVELOPE_DO_CONVITE`] bytes.
+        envelope: Vec<u8>,
+    },
+    /// **Quero um remetente de mídia** para um cifrador novo (a voz, a tela,
+    /// a câmera): o servidor responde [`ServerMessage::CegoRemetente`].
+    CegoPedirRemetente,
+    // ---- 74–77: reservado: importador do Discord, adiado — ADR 0077 ----
+    //
+    // `ImportarCargo`, `ImportarCanal`, `ImportarPessoa` e `ImportarHistorico`
+    // saíram da 2.0 antes de publicar (decisão do dono de 03/12/2026; o código
+    // está no ramo `feat/importar-do-discord`). Hoje esses ordinais passam de
+    // `CONHECIDAS` e são recusados como desconhecidos. Para eles voltarem com
+    // os mesmos números, a próxima variante que não for do importador entra
+    // em 78: o `serde` conta pela posição, então quem a acrescentar põe antes
+    // dela quatro variantes no lugar destas (ou as do importador de volta).
 }
 
 /// Server to client.
@@ -3219,6 +3356,143 @@ pub enum ServerMessage {
         /// A transmissão acabou, e não só a cópia desta sessão.
         limpo: bool,
     },
+
+    /// **Por qual ponte uma pessoa presente entrou** (protocolo 14, ADR 0074):
+    /// a marca «entrou pela ponte de Maria» da lista de pessoas.
+    ///
+    /// Vai logo atrás do [`Self::PersonPresent`] de quem entrou pela ponte, na
+    /// fotografia do começo da sessão e na chegada, e de novo com `None`
+    /// quando a mesma pessoa volta por outro caminho. Quem recebe esquece a
+    /// marca no [`Self::PersonGone`]. Uma pessoa sem marca entrou por um
+    /// caminho que não é ponte de amigo, e a mensagem não sai.
+    PelaPonte {
+        /// Quem.
+        pessoa: PersonId,
+        /// O nome do amigo que repassa, como quem entrou o disse; `None` tira
+        /// a marca.
+        ponte: Option<String>,
+    },
+
+    /// A resposta da Cloudflare ao [`ClientMessage::NuvemAbrir`] (protocolo
+    /// 15): a sessão deste membro na nuvem está aberta.
+    NuvemAberta {
+        /// A resposta SDP.
+        resposta: String,
+    },
+    /// A resposta da Cloudflare ao [`ClientMessage::NuvemPublicar`]: as faixas
+    /// estão publicadas.
+    NuvemPublicada {
+        /// A resposta SDP.
+        resposta: String,
+        /// O remetente de cada faixa publicada, novo a cada publicação (ver
+        /// [`crate::nuvem::RemetenteDaFaixa`]), até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        remetentes: Vec<crate::nuvem::RemetenteDaFaixa>,
+    },
+    /// **Assine estas faixas**: quem hospeda pediu à Cloudflare as faixas de
+    /// outras pessoas para a sessão deste membro (`tracks/new`, `location:
+    /// "remote"`), e esta é a oferta da renegociação. A resposta volta em
+    /// [`ClientMessage::NuvemResposta`].
+    NuvemAssinar {
+        /// A oferta SDP da renegociação.
+        oferta: String,
+        /// De quem é e o que leva cada `mid` novo, até
+        /// [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`]: é o que diz a quem
+        /// recebe que remetente decifrar e para onde mandar.
+        faixas: Vec<crate::nuvem::FaixaAssinada>,
+    },
+    /// Estas faixas da sessão deste membro foram fechadas na nuvem: a pessoa
+    /// parou de transmitir, saiu do canal, foi silenciada por cargo ou
+    /// expulsa.
+    NuvemFechou {
+        /// Os `mid`s fechados, até [`crate::nuvem::MAX_FAIXAS_POR_MENSAGEM`].
+        mids: Vec<String>,
+    },
+    /// **A chave do grupo de uma época** (protocolo 15). Vai pelo canal de
+    /// controle, que é DTLS com quem hospeda, ao entrar e a cada troca: quando
+    /// alguém sai ou é expulso, e a cada hora. Quem entra recebe a atual e
+    /// nunca as antigas. Ver [`crate::cifra_de_midia`].
+    ChaveDoGrupo {
+        /// A época.
+        epoca: u32,
+        /// A chave AES-256. O `Debug` a esconde.
+        chave: crate::cifra_de_midia::BytesDaChave,
+    },
+    /// **A voz e a tela deste servidor saem pela nuvem**: abra a segunda
+    /// conexão ([`ClientMessage::NuvemAbrir`]). Só para quem mandou
+    /// [`ClientMessage::NuvemPossivel`].
+    NuvemLigada,
+    /// **A nuvem saiu**: a voz e a tela voltam ao caminho de hoje, por quem
+    /// hospeda. Feche a segunda conexão.
+    NuvemDesligada {
+        /// Por quê.
+        motivo: crate::nuvem::MotivoDaNuvem,
+    },
+    /// **A vez é sua** (N11): a resposta a [`ClientMessage::NuvemQueroPublicar`].
+    /// Só agora o membro cria a oferta e manda [`ClientMessage::NuvemPublicar`];
+    /// até a [`Self::NuvemPublicada`] (ou o prazo da vez), quem hospeda não
+    /// lhe manda [`Self::NuvemAssinar`]. Um `NuvemPublicar` sem vez é
+    /// recusado.
+    NuvemSuaVez,
+
+    // ---- o servidor cego (protocolo 16, ADR 0076) ----
+    /// **Este servidor é cego**: logo depois da `Session`, só num servidor
+    /// cego. O app não manda texto nem anexo em claro a ele.
+    CegoEstado {
+        /// O id do grupo, preso a todo envelope e a toda mensagem.
+        grupo: crate::cego::Grupo,
+        /// A época atual; 0 enquanto o dono não criou a primeira.
+        epoca: u32,
+    },
+    /// **As suas chaves**, seladas para você: na entrada (em partes, se
+    /// forem muitas) e quando chegam novas.
+    CegoChaves {
+        /// Até [`crate::cego::MAX_ENVELOPES_POR_MENSAGEM`].
+        envelopes: Vec<crate::cego::EnvelopeDaChave>,
+    },
+    /// **Crie a época `epoca`** para estes membros
+    /// ([`ClientMessage::CegoNovaEpoca`]): a primeira, ao dono, ou um giro
+    /// (alguém saiu), a todo membro conectado com a época atual.
+    CegoGire {
+        /// A época a criar.
+        epoca: u32,
+        /// Para quem selar, até [`crate::cego::MAX_MEMBROS_POR_MENSAGEM`]; os
+        /// que não couberem chegam depois em [`Self::CegoFaltaChave`].
+        membros: Vec<crate::cego::ChaveDeMembro>,
+    },
+    /// **Este membro não tem estas épocas**: entregue as que você tiver
+    /// ([`ClientMessage::CegoEntregar`]).
+    CegoFaltaChave {
+        /// Quem.
+        membro: crate::cego::ChaveDeMembro,
+        /// Que épocas, até [`crate::cego::MAX_EPOCAS_POR_PEDIDO`].
+        epocas: Vec<u32>,
+    },
+    /// **A chave que veio no seu convite**: abra com o segredo do link.
+    CegoEnvelopeDoConvite {
+        /// O envelope (`cego::abrir_convite`).
+        envelope: Vec<u8>,
+    },
+    /// O convite com a chave foi criado: este é o token (o `convite=`).
+    CegoConviteCriado {
+        /// O token de uso único.
+        token: String,
+    },
+    /// Um remetente de mídia, que nunca se repete neste servidor.
+    CegoRemetente {
+        /// O remetente.
+        remetente: u32,
+    },
+    /// Um pedido cego recusado.
+    CegoRecusado {
+        /// Por quê.
+        motivo: crate::cego::RecusaCega,
+    },
+    // ---- 86: reservado: importador do Discord, adiado — ADR 0077 ----
+    //
+    // `ImportacaoRespondida` saiu da 2.0 com os quatro verbos do cliente
+    // (74–77). A próxima variante que não for do importador entra em 87, com
+    // uma variante no lugar desta antes dela, como no fim de `ClientMessage`.
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3349,11 +3623,13 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 62;
+    // 74–77 ficam de fora: reservado: importador do Discord, adiado — ADR 0077.
+    const CONHECIDAS: u32 = 74;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 69;
+    // 86 fica de fora: reservado: importador do Discord, adiado — ADR 0077.
+    const CONHECIDAS: u32 = 86;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -3485,6 +3761,17 @@ pub trait Validate {
 
 fn check(field: &'static str, len: usize, limit: usize) -> Result<(), ControlError> {
     check_bounds(field, len, limit)
+}
+
+/// O nome de uma ponte (protocolo 14): até [`MAX_NOME_DA_PONTE_LEN`] bytes,
+/// não vazio e sem caractere de controle. Ele é desenhado na lista de pessoas
+/// de todo mundo que está dentro.
+fn check_nome_da_ponte(nome: &str) -> Result<(), ControlError> {
+    check("ponte", nome.len(), MAX_NOME_DA_PONTE_LEN)?;
+    if nome.is_empty() || nome.chars().any(char::is_control) {
+        return Err(ControlError::FieldOutOfRange { field: "ponte" });
+    }
+    Ok(())
 }
 
 /// O identificador de um MOD num aviso ou num tema: não vazio, e até
@@ -3965,6 +4252,33 @@ impl Validate for ClientMessage {
             // A faixa dos números é do `Recepcao::confere`, que o servidor
             // aplica sem derrubar a sessão. Ver a variante.
             | Self::RelatoDeRecepcao(_) => Ok(()),
+            Self::EntroPelaPonte { ponte } => check_nome_da_ponte(ponte),
+            Self::NuvemPossivel
+            | Self::NuvemRecebido { .. }
+            | Self::NuvemCaiu
+            | Self::NuvemQueroPublicar => Ok(()),
+            Self::NuvemAbrir { oferta } => crate::nuvem::check_sdp(oferta),
+            Self::NuvemResposta { resposta } => crate::nuvem::check_sdp(resposta),
+            Self::CegoNovaEpoca { envelopes, .. } | Self::CegoEntregar { envelopes } => {
+                crate::cego::conferir_envelopes(envelopes)
+            }
+            Self::CegoCriarConvite {
+                observacao,
+                envelope,
+                ..
+            } => {
+                check("observacao", observacao.len(), MAX_CLIENT_NAME_LEN)?;
+                if crate::cego::e_envelope_de_convite(envelope) {
+                    Ok(())
+                } else {
+                    Err(ControlError::FieldOutOfRange { field: "envelope" })
+                }
+            }
+            Self::CegoPedirRemetente => Ok(()),
+            Self::NuvemPublicar { oferta, faixas } => {
+                crate::nuvem::check_sdp(oferta)?;
+                crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
+            }
         }
     }
 }
@@ -4294,6 +4608,59 @@ impl Validate for ServerMessage {
                 Ok(())
             }
             Self::TelaPorMidia { .. } | Self::FimDaTelaPorMidia { .. } => Ok(()),
+            Self::PelaPonte { ponte, .. } => ponte.as_deref().map_or(Ok(()), check_nome_da_ponte),
+            Self::NuvemAberta { resposta } => crate::nuvem::check_sdp(resposta),
+            Self::NuvemPublicada {
+                resposta,
+                remetentes,
+            } => {
+                crate::nuvem::check_sdp(resposta)?;
+                crate::nuvem::check_faixas(
+                    remetentes.iter().map(|r| r.mid.as_str()),
+                    remetentes.len(),
+                )
+            }
+            Self::NuvemAssinar { oferta, faixas } => {
+                crate::nuvem::check_sdp(oferta)?;
+                crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
+            }
+            Self::NuvemFechou { mids } => {
+                crate::nuvem::check_faixas(mids.iter().map(String::as_str), mids.len()).map_err(
+                    |e| match e {
+                        ControlError::FieldTooLong {
+                            field: "faixas",
+                            len,
+                            limit,
+                        } => ControlError::FieldTooLong {
+                            field: "mids",
+                            len,
+                            limit,
+                        },
+                        outro => outro,
+                    },
+                )
+            }
+            Self::ChaveDoGrupo { .. }
+            | Self::NuvemLigada
+            | Self::NuvemDesligada { .. }
+            | Self::NuvemSuaVez => Ok(()),
+            Self::CegoChaves { envelopes } => crate::cego::conferir_envelopes(envelopes),
+            Self::CegoGire { membros, .. } => crate::cego::conferir_membros(membros),
+            Self::CegoFaltaChave { membro, epocas } => {
+                crate::cego::conferir_membro(membro)?;
+                check("epocas", epocas.len(), crate::cego::MAX_EPOCAS_POR_PEDIDO)
+            }
+            Self::CegoEnvelopeDoConvite { envelope } => {
+                if crate::cego::e_envelope_de_convite(envelope) {
+                    Ok(())
+                } else {
+                    Err(ControlError::FieldOutOfRange { field: "envelope" })
+                }
+            }
+            Self::CegoConviteCriado { token } => check("token", token.len(), MAX_CLIENT_NAME_LEN),
+            Self::CegoEstado { .. } | Self::CegoRemetente { .. } | Self::CegoRecusado { .. } => {
+                Ok(())
+            }
         }
     }
 }
@@ -6017,15 +6384,23 @@ mod o_vocabulario_e_a_versao {
         // E o fim de cada lista, contado pelo fio: é esta metade que dispara
         // quando alguém acrescenta, e é a que faltava.
         assert_eq!(
+            // 68: o `NuvemCaiu`, no fim do 15 ainda não publicado (decisão do
+            // coordenador de 02/12/2026; ADR 0075). 69: o `NuvemQueroPublicar`
+            // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
+            // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
+            // Discord, adiado — ADR 0077; a próxima variante nova é a 78.
             ultima_variante::<ClientMessage>(),
-            61,
+            73,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
+            // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
+            // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
+            // importador do Discord, adiado — ADR 0077; a próxima é a 87.
             ultima_variante::<ServerMessage>(),
-            68,
+            85,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6157,9 +6532,28 @@ mod o_vocabulario_e_a_versao {
         // 12, conferido em 11/11): `RelatoDeRecepcao` no fim da lista do
         // cliente, que foi de 61 para 62. A do servidor não mudou: o relato
         // não tem resposta. Um servidor 12 não o recebe (`desde_do_cliente`).
+        //
+        // **14 em 02/12/2026: a entrada num servidor pela ponte de um amigo**
+        // (onda 4 do alcance, ADR 0074). O 13 **está publicado** (v1.2.0),
+        // então nada pôde pegar carona nele. `EntroPelaPonte` no fim da lista
+        // do cliente, que foi de 62 para 63, e `PelaPonte` no fim da do
+        // servidor, que foi de 69 para 70. Um par 13 não recebe a marca nem a
+        // recusa nova (`vocabulario::desde`), e um cliente 14 só declara a um
+        // servidor que carimbou o desafio com 14 (`desde_do_cliente`).
+        //
+        // **15 em 02/12/2026: a voz e a tela pela nuvem de quem hospeda**
+        // (desenho «tela pela nuvem», plano N3). Cinco no fim da lista do
+        // cliente, que foi de 63 para 68, e sete no fim da do servidor, que
+        // foi de 70 para 77. Nenhuma sai para um par 14 (`vocabulario::desde`),
+        // e um cliente 15 não manda nenhuma a um servidor 14
+        // (`desde_do_cliente`).
+        //
+        // **16 em 03/12/2026: a 2.0** (o 15 nunca saiu). Primeiro o servidor
+        // cego (ADR 0076): quatro no fim do cliente (70 a 73) e oito no fim
+        // do servidor (78 a 85); o importador vem depois deles.
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            13,
+            16,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -6793,14 +7187,53 @@ mod mesa_de_texto {
                     "ListBans",
                     "MidiaLigada",
                     "TelaPorMidia",
-                    "RelatoDeRecepcao"
+                    "RelatoDeRecepcao",
+                    // O 14 (a ponte no servidor, ADR 0074), depois.
+                    "EntroPelaPonte",
+                    // O 15 (a voz e a tela pela nuvem), depois.
+                    "NuvemPossivel",
+                    "NuvemAbrir",
+                    "NuvemPublicar",
+                    "NuvemResposta",
+                    "NuvemRecebido",
+                    "NuvemCaiu",
+                    "NuvemQueroPublicar",
+                    // O 16 (a 2.0): primeiro o servidor cego (ADR 0076).
+                    "CegoNovaEpoca",
+                    "CegoEntregar",
+                    "CegoCriarConvite",
+                    "CegoPedirRemetente"
                 ][..]
             )
         );
         let do_servidor = crate::vocabulario::variantes::<ServerMessage>().unwrap();
         assert_eq!(
             do_servidor.get(66..),
-            Some(&["Banidos", "TelaPorMidia", "FimDaTelaPorMidia"][..])
+            Some(
+                &[
+                    "Banidos",
+                    "TelaPorMidia",
+                    "FimDaTelaPorMidia",
+                    "PelaPonte",
+                    "NuvemAberta",
+                    "NuvemPublicada",
+                    "NuvemAssinar",
+                    "NuvemFechou",
+                    "ChaveDoGrupo",
+                    "NuvemLigada",
+                    "NuvemDesligada",
+                    "NuvemSuaVez",
+                    // O 16 (a 2.0): primeiro o servidor cego (ADR 0076).
+                    "CegoEstado",
+                    "CegoChaves",
+                    "CegoGire",
+                    "CegoFaltaChave",
+                    "CegoEnvelopeDoConvite",
+                    "CegoConviteCriado",
+                    "CegoRemetente",
+                    "CegoRecusado"
+                ][..]
+            )
         );
     }
 
@@ -7653,5 +8086,471 @@ mod tags_testes {
         assert_eq!(&dez[1..], &onze[1..]);
         assert_eq!(crate::version::VERSAO_MINIMA, 10);
         assert_eq!(crate::version::linha_de(11), crate::version::linha_de(10));
+    }
+}
+
+#[cfg(test)]
+mod a_ponte_no_servidor {
+    //! **O protocolo 14: a entrada num servidor pela ponte de um amigo** (onda 4
+    //! do alcance, parte A; ADR 0074).
+    //!
+    //! Três variantes novas, todas no fim das listas: a declaração de quem
+    //! entra ([`ClientMessage::EntroPelaPonte`]), a marca na lista de pessoas
+    //! ([`ServerMessage::PelaPonte`]) e a recusa de quem não aceita entradas
+    //! pela ponte ([`DisconnectReason::PonteRecusada`]). Um par 13 não lê
+    //! nenhuma delas, e nenhuma chega a ele.
+    use super::*;
+    use crate::vocabulario::{desde, desde_a_razao, desde_do_cliente};
+
+    #[test]
+    fn as_tres_sao_do_14() {
+        assert_eq!(
+            desde_do_cliente(&ClientMessage::EntroPelaPonte {
+                ponte: "Maria".into()
+            }),
+            14
+        );
+        assert_eq!(
+            desde(&ServerMessage::PelaPonte {
+                pessoa: PersonId(1),
+                ponte: Some("Maria".into()),
+            }),
+            14
+        );
+        assert_eq!(desde_a_razao(&DisconnectReason::PonteRecusada), 14);
+        assert_eq!(
+            desde(&ServerMessage::Disconnecting {
+                reason: DisconnectReason::PonteRecusada
+            }),
+            14,
+            "um par 13 não lê a despedida com a razão nova"
+        );
+    }
+
+    #[test]
+    fn a_declaracao_e_a_marca_vao_e_voltam() {
+        let declaracao = ClientMessage::EntroPelaPonte {
+            ponte: "Maria Ã".into(),
+        };
+        assert_eq!(
+            decode::<ClientMessage>(&encode(&declaracao).unwrap()).unwrap(),
+            declaracao
+        );
+        for ponte in [Some("Maria".to_owned()), None] {
+            let marca = ServerMessage::PelaPonte {
+                pessoa: PersonId(7),
+                ponte,
+            };
+            assert_eq!(
+                decode::<ServerMessage>(&encode(&marca).unwrap()).unwrap(),
+                marca
+            );
+        }
+        let recusa = ServerMessage::Disconnecting {
+            reason: DisconnectReason::PonteRecusada,
+        };
+        assert_eq!(
+            decode::<ServerMessage>(&encode(&recusa).unwrap()).unwrap(),
+            recusa
+        );
+    }
+
+    #[test]
+    fn o_nome_da_ponte_tem_teto_e_nao_e_vazio() {
+        let cabe = "é".repeat(MAX_NOME_DA_PONTE_LEN / 2);
+        assert!(encode(&ClientMessage::EntroPelaPonte {
+            ponte: cabe.clone()
+        })
+        .is_ok());
+        let grande = format!("{cabe}x");
+        assert!(matches!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: grande.clone()
+            }),
+            Err(ControlError::FieldTooLong { field: "ponte", .. })
+        ));
+        assert!(matches!(
+            encode(&ServerMessage::PelaPonte {
+                pessoa: PersonId(1),
+                ponte: Some(grande),
+            }),
+            Err(ControlError::FieldTooLong { field: "ponte", .. })
+        ));
+        assert!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: String::new()
+            })
+            .is_err(),
+            "uma declaração sem nome não diz de quem é a ponte"
+        );
+        assert!(
+            encode(&ClientMessage::EntroPelaPonte {
+                ponte: "Ma\nria".into()
+            })
+            .is_err(),
+            "o nome vai para a lista de pessoas: nada de controle"
+        );
+    }
+
+    /// Nasceram no fim das listas, nos ordinais 62 e 69, e ficam lá: o 15
+    /// acrescentou depois deles.
+    #[test]
+    fn estao_no_fim_das_listas() {
+        assert_eq!(
+            ordinal_do_quadro(
+                &encode(&ClientMessage::EntroPelaPonte {
+                    ponte: "Maria".into()
+                })
+                .unwrap()
+            ),
+            Some(62)
+        );
+        assert_eq!(
+            ordinal_do_quadro(
+                &encode(&ServerMessage::PelaPonte {
+                    pessoa: PersonId(1),
+                    ponte: None,
+                })
+                .unwrap()
+            ),
+            Some(69)
+        );
+    }
+}
+
+#[cfg(test)]
+mod a_nuvem {
+    //! **O protocolo 15: a voz e a tela pela nuvem de quem hospeda** (desenho
+    //! de 02/12/2026, plano N3).
+    //!
+    //! Doze variantes novas, todas no fim das listas, e nenhuma sai para um par
+    //! 14: só os tipos, o vocabulário e os exemplares. Quem as usa é a onda 2.
+    use super::*;
+    use crate::nuvem::{
+        FaixaAssinada, FaixaPublicada, MotivoDaNuvem, RemetenteDaFaixa, TipoDeFaixa,
+        MAX_FAIXAS_POR_MENSAGEM, MAX_MID_LEN, MAX_SDP_LEN,
+    };
+    use crate::vocabulario::{desde, desde_do_cliente};
+
+    fn sdp(len: usize) -> String {
+        "v".repeat(len)
+    }
+
+    fn mid(n: usize) -> String {
+        format!("{n:0>width$}", width = MAX_MID_LEN)
+    }
+
+    fn do_cliente() -> Vec<ClientMessage> {
+        vec![
+            ClientMessage::NuvemPossivel,
+            ClientMessage::NuvemAbrir {
+                oferta: "v=0 oferta".into(),
+            },
+            ClientMessage::NuvemPublicar {
+                oferta: "v=0 publica".into(),
+                faixas: vec![
+                    FaixaPublicada {
+                        mid: "0".into(),
+                        tipo: TipoDeFaixa::Voz,
+                    },
+                    FaixaPublicada {
+                        mid: "1".into(),
+                        tipo: TipoDeFaixa::Tela,
+                    },
+                    FaixaPublicada {
+                        mid: "2".into(),
+                        tipo: TipoDeFaixa::SomDaTela,
+                    },
+                ],
+            },
+            ClientMessage::NuvemResposta {
+                resposta: "v=0 resposta".into(),
+            },
+            ClientMessage::NuvemRecebido { bytes: 123_456_789 },
+            ClientMessage::NuvemCaiu,
+            ClientMessage::NuvemQueroPublicar,
+        ]
+    }
+
+    fn do_servidor() -> Vec<ServerMessage> {
+        vec![
+            ServerMessage::NuvemAberta {
+                resposta: "v=0 aberta".into(),
+            },
+            ServerMessage::NuvemPublicada {
+                resposta: "v=0 publicada".into(),
+                remetentes: vec![
+                    RemetenteDaFaixa {
+                        mid: "0".into(),
+                        remetente: 17,
+                    },
+                    RemetenteDaFaixa {
+                        mid: "1".into(),
+                        remetente: 18,
+                    },
+                ],
+            },
+            ServerMessage::NuvemAssinar {
+                oferta: "v=0 assine".into(),
+                faixas: vec![
+                    FaixaAssinada {
+                        mid: "3".into(),
+                        pessoa: PersonId(7),
+                        tipo: TipoDeFaixa::Voz,
+                        remetente: 9,
+                    },
+                    FaixaAssinada {
+                        mid: "4".into(),
+                        pessoa: PersonId(8),
+                        tipo: TipoDeFaixa::Camera,
+                        remetente: 9,
+                    },
+                ],
+            },
+            ServerMessage::NuvemFechou {
+                mids: vec!["3".into(), "4".into()],
+            },
+            ServerMessage::ChaveDoGrupo {
+                epoca: 3,
+                chave: crate::cifra_de_midia::BytesDaChave([0x42; 32]),
+            },
+            ServerMessage::NuvemLigada,
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Cota,
+            },
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Falha,
+            },
+            ServerMessage::NuvemDesligada {
+                motivo: MotivoDaNuvem::Desligada,
+            },
+            ServerMessage::NuvemSuaVez,
+        ]
+    }
+
+    #[test]
+    fn todas_sao_do_15_e_o_15_e_o_desta_build() {
+        // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076).
+        assert_eq!(PROTOCOL_VERSION, 16);
+        for m in do_cliente() {
+            assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
+        }
+        for m in do_servidor() {
+            assert_eq!(desde(&m), 15, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn cada_uma_vai_e_volta() {
+        for m in do_cliente() {
+            assert_eq!(decode::<ClientMessage>(&encode(&m).unwrap()).unwrap(), m);
+        }
+        for m in do_servidor() {
+            assert_eq!(decode::<ServerMessage>(&encode(&m).unwrap()).unwrap(), m);
+        }
+    }
+
+    /// Um par 14 não lê nenhuma: o carimbo 14 de cada uma é recusado por quem
+    /// manda (o portão é `desde`), e o ordinal fica além do que o 14 conhece.
+    #[test]
+    fn um_par_14_nunca_recebe_nenhuma() {
+        for m in do_servidor() {
+            assert!(desde(&m) > 14, "{m:?} sairia para um par 14");
+            let ordinal = *encode(&m).unwrap().get(1).unwrap();
+            assert!(u32::from(ordinal) >= 70, "{m:?} pegou um ordinal do 14");
+        }
+        for m in do_cliente() {
+            assert!(
+                desde_do_cliente(&m) > 14,
+                "{m:?} sairia para um servidor 14"
+            );
+            let ordinal = *encode(&m).unwrap().get(1).unwrap();
+            assert!(u32::from(ordinal) >= 63, "{m:?} pegou um ordinal do 14");
+        }
+    }
+
+    #[test]
+    fn o_sdp_tem_teto_e_nao_e_vazio() {
+        assert!(encode(&ClientMessage::NuvemAbrir {
+            oferta: sdp(MAX_SDP_LEN)
+        })
+        .is_ok());
+        assert!(matches!(
+            encode(&ClientMessage::NuvemAbrir {
+                oferta: sdp(MAX_SDP_LEN + 1)
+            }),
+            Err(ControlError::FieldTooLong { field: "sdp", .. })
+        ));
+        assert!(matches!(
+            encode(&ServerMessage::NuvemAberta {
+                resposta: String::new()
+            }),
+            Err(ControlError::FieldOutOfRange { field: "sdp" })
+        ));
+        for m in [
+            ServerMessage::NuvemPublicada {
+                resposta: sdp(MAX_SDP_LEN + 1),
+                remetentes: Vec::new(),
+            },
+            ServerMessage::NuvemAssinar {
+                oferta: sdp(MAX_SDP_LEN + 1),
+                faixas: Vec::new(),
+            },
+        ] {
+            assert!(matches!(
+                encode(&m),
+                Err(ControlError::FieldTooLong { field: "sdp", .. })
+            ));
+        }
+        assert!(matches!(
+            encode(&ClientMessage::NuvemResposta {
+                resposta: sdp(MAX_SDP_LEN + 1)
+            }),
+            Err(ControlError::FieldTooLong { field: "sdp", .. })
+        ));
+    }
+
+    #[test]
+    fn as_faixas_e_os_mids_tem_teto() {
+        let publicada = |n: usize, mid_len: usize| ClientMessage::NuvemPublicar {
+            oferta: sdp(10),
+            faixas: (0..n)
+                .map(|_| FaixaPublicada {
+                    mid: "m".repeat(mid_len),
+                    tipo: TipoDeFaixa::Voz,
+                })
+                .collect(),
+        };
+        assert!(encode(&publicada(MAX_FAIXAS_POR_MENSAGEM, MAX_MID_LEN)).is_ok());
+        assert!(matches!(
+            encode(&publicada(MAX_FAIXAS_POR_MENSAGEM + 1, 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        assert!(matches!(
+            encode(&publicada(1, MAX_MID_LEN + 1)),
+            Err(ControlError::FieldTooLong { field: "mid", .. })
+        ));
+        assert!(matches!(
+            encode(&publicada(1, 0)),
+            Err(ControlError::FieldOutOfRange { field: "mid" })
+        ));
+        let assinar = |n: usize| ServerMessage::NuvemAssinar {
+            oferta: sdp(10),
+            faixas: (0..n)
+                .map(|i| FaixaAssinada {
+                    mid: mid(i),
+                    pessoa: PersonId(u64::MAX),
+                    tipo: TipoDeFaixa::Tela,
+                    remetente: 9,
+                })
+                .collect(),
+        };
+        assert!(encode(&assinar(MAX_FAIXAS_POR_MENSAGEM)).is_ok());
+        assert!(matches!(
+            encode(&assinar(MAX_FAIXAS_POR_MENSAGEM + 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        let publicada = |n: usize| ServerMessage::NuvemPublicada {
+            resposta: sdp(10),
+            remetentes: (0..n)
+                .map(|i| RemetenteDaFaixa {
+                    mid: mid(i),
+                    remetente: u32::MAX,
+                })
+                .collect(),
+        };
+        assert!(encode(&publicada(MAX_FAIXAS_POR_MENSAGEM)).is_ok());
+        assert!(matches!(
+            encode(&publicada(MAX_FAIXAS_POR_MENSAGEM + 1)),
+            Err(ControlError::FieldTooLong {
+                field: "faixas",
+                ..
+            })
+        ));
+        let fechou = |mids: Vec<String>| ServerMessage::NuvemFechou { mids };
+        assert!(encode(&fechou((0..MAX_FAIXAS_POR_MENSAGEM).map(mid).collect())).is_ok());
+        assert!(matches!(
+            encode(&fechou((0..=MAX_FAIXAS_POR_MENSAGEM).map(mid).collect())),
+            Err(ControlError::FieldTooLong { field: "mids", .. })
+        ));
+        assert!(matches!(
+            encode(&fechou(vec!["m".repeat(MAX_MID_LEN + 1)])),
+            Err(ControlError::FieldTooLong { field: "mid", .. })
+        ));
+    }
+
+    /// O pior caso de cada mensagem com SDP — o SDP no teto e as 32 faixas
+    /// com o `mid` no teto e a maior pessoa — cabe num quadro: o teto do SDP
+    /// é o que sobra de [`MAX_FRAME_LEN`].
+    #[test]
+    fn o_pior_caso_cabe_num_quadro() {
+        let faixas_publicadas: Vec<FaixaPublicada> = (0..MAX_FAIXAS_POR_MENSAGEM)
+            .map(|i| FaixaPublicada {
+                mid: mid(i),
+                tipo: TipoDeFaixa::SomDaTela,
+            })
+            .collect();
+        let faixas_assinadas: Vec<FaixaAssinada> = (0..MAX_FAIXAS_POR_MENSAGEM)
+            .map(|i| FaixaAssinada {
+                mid: mid(i),
+                pessoa: PersonId(u64::MAX),
+                tipo: TipoDeFaixa::SomDaTela,
+                remetente: 9,
+            })
+            .collect();
+        let quadros = [
+            encode(&ClientMessage::NuvemPublicar {
+                oferta: sdp(MAX_SDP_LEN),
+                faixas: faixas_publicadas,
+            }),
+            encode(&ServerMessage::NuvemAssinar {
+                oferta: sdp(MAX_SDP_LEN),
+                faixas: faixas_assinadas,
+            }),
+            encode(&ServerMessage::NuvemPublicada {
+                resposta: sdp(MAX_SDP_LEN),
+                remetentes: (0..MAX_FAIXAS_POR_MENSAGEM)
+                    .map(|i| RemetenteDaFaixa {
+                        mid: mid(i),
+                        remetente: u32::MAX,
+                    })
+                    .collect(),
+            }),
+        ];
+        for q in quadros {
+            assert!(q.unwrap().len() <= MAX_FRAME_LEN);
+        }
+    }
+
+    /// A chave do grupo vai no fio e **não** no log: o `Debug` da mensagem a
+    /// esconde.
+    #[test]
+    fn a_chave_do_grupo_nao_aparece_no_debug() {
+        let m = ServerMessage::ChaveDoGrupo {
+            epoca: 9,
+            chave: crate::cifra_de_midia::BytesDaChave([0xab; 32]),
+        };
+        let texto = format!("{m:?}");
+        assert!(texto.contains('9'));
+        assert!(!texto.contains("171"), "{texto}");
+    }
+
+    /// Os dois enums novos que viajam dentro das mensagens, na ordem do fio.
+    #[test]
+    fn os_enums_novos_tem_a_ordem_do_desenho() {
+        assert_eq!(
+            crate::vocabulario::variantes::<TipoDeFaixa>(),
+            Some(&["Voz", "Tela", "Camera", "SomDaTela"][..])
+        );
+        assert_eq!(
+            crate::vocabulario::variantes::<MotivoDaNuvem>(),
+            Some(&["Cota", "Falha", "Desligada"][..])
+        );
     }
 }

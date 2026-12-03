@@ -149,7 +149,7 @@ const sessao = (id, nome, extra = {}) => ({
     const resultado = await page.evaluate(() => resultado);
     assert.ok(resultado.falha?.ForaDaVista?.sessao === 2,
       `a resposta de B chegou à tela de C: ${JSON.stringify(resultado)}`);
-    assert.match(await page.evaluate(() => fraseDeErro({ ForaDaVista: { sessao: 2, comando: "messages" } })), /NOUTRO SERVIDOR/,
+    assert.match(await page.evaluate(() => fraseDeErro({ ForaDaVista: { sessao: 2, comando: "messages" } })), /em outro servidor/,
       "a recusa ForaDaVista não tem frase");
 
     // 3. Reconexão de A em segundo plano: a vista e o foco não mudam; a geração
@@ -268,14 +268,23 @@ const sessao = (id, nome, extra = {}) => ({
       `a resposta da primeira visita a A valeu na segunda: ${JSON.stringify(primeira)}`);
     await page.evaluate(() => verSessao(3));
 
-    // E o TRAZER A VOZ PARA CÁ manda o carimbo da sessão em que foi apertado.
+    // **A chamada troca de servidor pelo ENTRAR NA SALA** (Interface 2.0): sem
+    // linha «Sua voz está em…» e sem TRAZER; o painel da chamada diz onde a
+    // voz está, e o ENTRAR daqui leva o carimbo da sessão em que foi apertado.
     await page.evaluate(async () => {
       recebidos.length = 0;
       window.responder = {};
+      tabela.sessoes = tabela.sessoes.map((s) => (s.carimbo.sessao === 1 ? { ...s, na_sala_de_voz: "Sala principal" } : s));
+      const sala = { ...tabela.snapshot.voice_rooms[0], occupied_by_us: false, people: [] };
+      tabela.snapshot = { ...tabela.snapshot, server: "C", voice_rooms: [sala] };
       await recarregarSessoes();
+      desenhar(tabela.snapshot);
     });
-    assert.equal(await page.evaluate(() => $("voz-foco").hidden), false, "com três sessões, a linha da voz não aparece");
-    assert.match(await page.evaluate(() => $("voz-foco-frase").textContent), /A VOZ ESTÁ EM A/, "a linha da voz não diz onde a voz está");
+    assert.equal(await page.evaluate(() => document.getElementById("voz-foco")), null, "a linha «Sua voz está em…» voltou");
+    const painel = await page.evaluate(() => ({ escondido: $("painel-chamada").hidden,
+      sala: $("painel-chamada-sala-nome").textContent, servidor: $("painel-chamada-servidor").textContent }));
+    assert.deepEqual(painel, { escondido: false, sala: "Sala principal", servidor: "A" },
+      `o painel não diz onde a chamada está: ${JSON.stringify(painel)}`);
     // A linha do operador diz aonde a tecla vai, sem prometer voz aqui.
     const linhaDaVoz = await page.evaluate(() => $("voz-estado").textContent);
     assert.match(linhaDaVoz, /fala em A|microfone é de A/, `a linha do operador não diz que a voz é de A: ${linhaDaVoz}`);
@@ -289,15 +298,21 @@ const sessao = (id, nome, extra = {}) => ({
     await page.waitForTimeout(150);
     const implicitos = await page.evaluate(() => recebidos.filter((r) => ["focar_voz", "enter_voice_room"].includes(r.cmd)));
     assert.deepEqual(implicitos, [], `a tecla ou um clique trouxe a voz sem o ato: ${JSON.stringify(implicitos)}`);
-    await page.click("#voz-foco-trazer");
-    await page.waitForFunction(() => recebidos.some((r) => r.cmd === "focar_voz"));
-    const foco = await page.evaluate(() => recebidos.find((r) => r.cmd === "focar_voz").args);
-    assert.deepEqual(foco, { carimbo: { sessao: 3, geracao: 1 } }, `o TRAZER mandou outro carimbo: ${JSON.stringify(foco)}`);
+    await page.click('#lista-voice_rooms button[data-voice_room="1"]');
+    await page.waitForFunction(() => recebidos.some((r) => r.cmd === "enter_voice_room"));
+    const entrou = await page.evaluate(() => ({
+      args: recebidos.find((r) => r.cmd === "enter_voice_room").args,
+      focos: recebidos.filter((r) => r.cmd === "focar_voz").length,
+      caixa: !$("moderar").hidden,
+    }));
+    // Um pedido só: o núcleo tira a voz de A e a põe aqui (`entrar_na_sala_em`).
+    assert.deepEqual(entrou, { args: { voiceRoom: 1, senha: null, carimbo: { sessao: 3, geracao: 1 } }, focos: 0, caixa: false },
+      `o ENTRAR com a voz em A não foi um pedido só, com o carimbo daqui: ${JSON.stringify(entrou)}`);
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
   } finally {
     await browser.close();
     server.close();
   }
-  console.log("isolamento das sessões na casca: o clique leva o carimbo de onde foi dado; o evento de outra sessão e o de geração velha não chegam à tela; a promessa resolvida depois da troca é recusada (ForaDaVista); a reconexão em segundo plano não mexe na vista nem no foco; o refeito é na mesma sessão; o TRAZER A VOZ manda o carimbo da vista.");
+  console.log("isolamento das sessões na casca: o clique leva o carimbo de onde foi dado; o evento de outra sessão e o de geração velha não chegam à tela; a promessa resolvida depois da troca é recusada (ForaDaVista); a reconexão em segundo plano não mexe na vista nem no foco; o refeito é na mesma sessão; o ENTRAR NA SALA com a voz noutro servidor é um pedido só, com o carimbo da vista, e o painel diz onde a chamada estava.");
 })().catch((e) => { console.error(e); process.exit(1); });

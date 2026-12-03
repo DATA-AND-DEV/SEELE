@@ -348,12 +348,29 @@ mod tests {
     /// - `tela-cheia-nativa.cjs` depende do servidor de fixture do projeto
     ///   Xcode externo (porta 8733, ou --url). É executada na homologação
     ///   nativa; não conta como teste executado pelo CI hermético.
-    const SEM_LUGAR: [&str; 5] = [
+    /// - `prova-da-nuvem.cjs` é a **prova** da voz e da tela pela nuvem (N1 do
+    ///   plano de 02/12/2026): o caminho que ela responde é o SFU da Cloudflare
+    ///   real, que precisa da credencial do dono, e nenhum teste automático
+    ///   chama a Cloudflare. Com `--sfu-de-teste` ela roda contra o SFU de teste
+    ///   da N2 (que o exemplo `prova_da_nuvem` sobe com `cargo`), o que prova a
+    ///   bancada e não a nuvem. A medida é
+    ///   `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`.
+    /// - `app-para-a-pagina-pela-nuvem.cjs` é o cruzado da onda 3 (o app
+    ///   transmite pela câmera de fora com o codificador do produto, a página
+    ///   assiste): contra a Cloudflare real, com a credencial do dono, e com o
+    ///   módulo do OpenH264 ou o VideoToolbox (só no macOS), que o CI não tem.
+    ///   Com `--sfu-de-teste` dispensa a credencial, não o codificador (a N12
+    ///   roda com ele o VideoToolbox no macOS). O que ela pegou na cifra está
+    ///   coberto no CI pelo vetor gravado (`cifra_de_midia` e
+    ///   `xtask/web/nuvem.mjs`). Mesma medida.
+    const SEM_LUGAR: [&str; 7] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",
         "previa-ui-v2.cjs",
         "mods-oficiais-na-ui.cjs",
         "tela-cheia-nativa.cjs",
+        "prova-da-nuvem.cjs",
+        "app-para-a-pagina-pela-nuvem.cjs",
     ];
 
     /// Os jobs do `ci.yml` que rodam bancadas de navegador: o `bancadas`, de

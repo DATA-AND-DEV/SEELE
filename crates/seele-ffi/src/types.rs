@@ -338,6 +338,12 @@ pub struct Message {
     /// **arredondada**, que não casaria com nenhuma pendente: o botão de tentar
     /// de novo não acharia a mensagem, ou acharia outra.
     pub client_message_id: Option<String>,
+    /// **Num servidor cego** (ADR 0076): `trancada` («ainda sem a chave»: o
+    /// `body` vem vazio e abre sozinho quando a chave chega) e `nao_abriu`.
+    /// Aberta, o `body` e o `attachment` já são os de verdade. Fora do JSON
+    /// numa mensagem comum.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<seele_core::sala_cega::VistaCega>,
 }
 
 /// Em que pé está o envio de uma mensagem.
@@ -381,6 +387,9 @@ pub enum MotivoDaRecusa {
     /// A moderação apagou esta mensagem enquanto quem a escreveu estava fora, e
     /// a repetição não a traz de volta. Tentar de novo nunca passa.
     Apagada,
+    /// O servidor é cego e a mensagem não saiu cifrada (ADR 0076): nada foi
+    /// guardado.
+    ServidorCego,
 }
 
 impl From<seele_core::MessageRefusal> for MotivoDaRecusa {
@@ -391,6 +400,7 @@ impl From<seele_core::MessageRefusal> for MotivoDaRecusa {
             seele_core::MessageRefusal::TooLong { limit } => Self::TooLong { limit },
             seele_core::MessageRefusal::StorageFailed => Self::StorageFailed,
             seele_core::MessageRefusal::Apagada => Self::Apagada,
+            seele_core::MessageRefusal::ServidorCego => Self::ServidorCego,
         }
     }
 }
@@ -782,6 +792,17 @@ pub struct Snapshot {
     /// `seele_core::chegada::Caminho`: um `LEVE` que saiu é evidência forte de
     /// que o furo abriu, e não é prova.
     pub caminho: Option<&'static str>,
+    /// **Por qual relay a conversa anda**, para a tela da ligação: «pelo seu
+    /// relay», «pelo relay de quem hospeda», «pela ponte de Maria»
+    /// ([`crate::relay_do_caminho`]). `None` é direto, ou não se sabe, e a
+    /// tela então não diz nada. Leva só um tipo de uma lista fechada e, na
+    /// ponte, o nome que quem liga deu ao amigo: nenhum endereço, nenhuma
+    /// credencial.
+    pub relay_do_caminho: Option<crate::relay_do_caminho::RelayDoCaminho>,
+    /// **A voz e a tela desta sessão saem pela nuvem de quem hospeda** (ADR
+    /// 0075): a tela da ligação diz «PELA NUVEM». Um booleano, e nada da
+    /// nuvem: nenhuma credencial, sessão ou endereço do SFU.
+    pub pela_nuvem: bool,
     /// Onde o enlace está: no ar, na bateria interna, ou acabado.
     ///
     /// `specs/07-estetica.md` manda a interface não fechar quando a
@@ -824,6 +845,10 @@ pub struct Snapshot {
     pub nickname: String,
     /// Voice channels, each carrying who is in it.
     pub voice_rooms: Vec<VoiceRoom>,
+    /// **A qualidade da sala de voz em que esta conexão está**: as barras de
+    /// cada pessoa e a frase que diz de que lado está o problema, decididas
+    /// no núcleo ([`crate::qualidade`]). `None` fora de sala e sozinho.
+    pub qualidade: Option<crate::qualidade::QualidadeDaSala>,
     /// Quem está conectado neste servidor, em sala ou fora dela.
     ///
     /// **Não é a soma de [`VoiceRoom::people`]**, e essa diferença é a razão de o
@@ -876,6 +901,12 @@ pub struct Snapshot {
     /// do PERFIS não pôde ser trazida. Escolha de novo.», e o lado sai da lista
     /// quando o servidor confirma a imagem nova.
     pub pendencia_do_perfil: Vec<crate::perfis::LadoDoPerfil>,
+    /// **O servidor cego** (ADR 0076): se este app tem a chave, as épocas, o
+    /// aviso ao dono na primeira época e a última recusa cega. Fora do JSON
+    /// num servidor comum (o retrato de sempre continua o mesmo); a casca
+    /// desenha o selo «Servidor cego» quando ele vem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<seele_core::sala_cega::RetratoCego>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.
@@ -1092,6 +1123,15 @@ pub enum Event {
     /// [`Snapshot::icon_revision`] and fetch it with
     /// [`crate::Connection::server_icon`] when the number moves.
     ServerChanged,
+    /// **Um convite com a chave ficou pronto** (servidor cego, ADR 0076): o
+    /// link leva `convite=<token>` e `cego=<segredo>`. O segredo é só do link.
+    ConviteCegoCriado {
+        /// O token do convite.
+        token: String,
+        /// O segredo do `cego=`, em base64url. `None` se esta conexão não
+        /// guardava o segredo (não acontece no app).
+        segredo: Option<String>,
+    },
     /// Os cargos desta sessão mudaram: chegou um `QuadroDeCargos`, um
     /// `SuasPermissoes` ou um `CargoRecusado` (ADR 0064). A casca relê
     /// [`crate::Connection::cargos_na_tela`] quando a `marca` anda — sem laço de
@@ -2172,6 +2212,10 @@ pub enum ConnectionError {
     /// Zero, ímpar que virou zero, ou acima de 1080p. Respondido antes de
     /// qualquer coisa sair, pela mesma régua do cabeçalho de abertura.
     CameraBadSize,
+    /// **Servidor cego, ainda sem a chave** (ADR 0076): nada sai em claro, e
+    /// sem a chave do grupo não dá para cifrar. Ela chega quando alguém do
+    /// grupo estiver conectado.
+    AindaSemAChave,
 }
 
 impl std::fmt::Display for ConnectionError {

@@ -41,7 +41,7 @@ o ganho é de estética.
 | [0007](0007-sem-dsp-externo-em-v1.md) | Sem DSP externo em v1 | aceito por default · emendado no navegador pelo `0057` | `03` — AEC, AGC, supressão |
 | [0008](0008-binding-opus.md) | `shiguredo_opus` como binding do codec | **aceito** | `03` — binding do codec |
 | [0009](0009-orcamento-de-latencia.md) | Orçamento de latência boca-a-ouvido | **aceito** | — (contradição `00` × `03`) |
-| [0010](0010-fec-do-opus.md) | FEC in-band do Opus desligado em v1 | aceito · emendado no navegador pelo `0057` | `02` — FEC |
+| [0010](0010-fec-do-opus.md) | FEC in-band do Opus desligado em v1 | aceito · emendado no navegador pelo `0057` · **ligado na voz nativa pelo `0070`** | `02` — FEC |
 | [0011](0011-toolchain-e-msrv.md) | Toolchain fixado, MSRV igual ao toolchain | aceito por default | `01` — MSRV |
 | [0012](0012-i18n.md) | i18n desde M0, sem milestone próprio | aceito por default | — (lacuna G4) |
 | [0013](0013-idioma-de-manifestos-e-ci.md) | Manifestos e CI em inglês | aceito por default | — (lacuna em `10`) |
@@ -52,8 +52,8 @@ o ganho é de estética.
 | [0018](0018-seele-ffi-sem-uniffi-por-enquanto.md) | `seele-ffi` com a forma que o `uniffi` exige, sem a dependência | aceito · emendado pelo `0057`: o `uniffi` não entra em M6 | `01` — ponte para o app |
 | [0019](0019-frontend-sem-framework-e-sem-npm.md) | Frontend do desktop sem framework e sem npm | aceito · emendado no navegador pelo `0057` | `05` — frontend desktop |
 | [0020](0020-o-que-o-tauri-traz-junto.md) | O que o Tauri traz junto, e por que aceitamos | aceito | `01` — dependências do app |
-| [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito | `08` — admissão |
-| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026) | `01` — alcance fora da rede local |
+| [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito · o convite de vários usos, por pessoa, emendado pelo `0071` | `08` — admissão |
+| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026), e pelo `0074` (o relay de quem usa e a ponte de um amigo, ainda em decisão) | `01` — alcance fora da rede local |
 | [0023](0023-idioma-dentro-do-seele-core.md) | Idioma dentro do `seele-core` | aceito | `10` — idioma |
 | [0024](0024-faixas-de-sincronia-em-tres-e-a-media-no-core.md) | Faixas do sinal em três, e a média da sala no core | aceito | `03` — sincronia |
 | [0025](0025-limitacao-de-taxa-em-dois-baldes.md) | Limitação de taxa: dois baldes, e um aviso antes da porta | aceito | `08` — limitação de taxa |
@@ -61,11 +61,11 @@ o ganho é de estética.
 | [0027](0027-anexos-com-teto-e-o-mais-velho-sai.md) | Anexos com teto total, e o mais velho sai | aceito | `02` — política de anexos (D14) |
 | [0028](0028-a-reserva-do-anel-de-reproducao.md) | A reserva do anel de reprodução, e o que ela custa de latência | aceito | — (pendência 2, e revisão do `0009`) |
 | [0029](0029-mods-declaram-valores-e-o-produto-mede.md) | MODs: declaram valores, e o produto mede antes de aplicar | **substituído pelo `0045`** · nada construído | — (pedido do dono; desfaz metade do não-objetivo de `00`) |
-| [0030](0030-quem-bate-a-porta.md) | Quem bate à porta: TOFU aplicado a gente, e a portaria de quem hospeda | **aceito** · construído 18/08 | — (pedido do dono; estende o `0021`) |
+| [0030](0030-quem-bate-a-porta.md) | Quem bate à porta: TOFU aplicado a gente, e a portaria de quem hospeda | **aceito** · construído 18/08 · «um convite não aprova» emendado pelo `0071` | — (pedido do dono; estende o `0021`) |
 | [0031](0031-varios-dogmas-ao-mesmo-tempo.md) | Vários servidores ao mesmo tempo: a sessão é do servidor, o microfone é da máquina | **proposto** · nada construído | — (pedido do dono; o `+` da trilha) |
 | [0032](0032-personalizacao-de-um-dogma.md) | Personalização de um servidor: nome, cor e ícone | **aceito** · nome e ícone construídos; a cor foi absorvida pelo `0045` | — (pedido do dono; reusa a resolução do `0029`) |
 | [0033](0033-o-vocabulario-sai-da-interface-a-estetica-fica.md) | O vocabulário de Evangelion sai da interface; a estética fica | aceito | `07` — o vocabulário na tela |
-| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito | `07` — a marca na imagem |
+| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito · o símbolo de dois nós foi substituído pela Chama no `0078` | `07` — a marca na imagem |
 | [0035](0035-o-codigo-deixa-de-falar-evangelion.md) | O código deixa de falar Evangelion | aceito | `07` — o vocabulário no código |
 | [0036](0036-bitrate-adaptativo-em-faixas.md) | Bitrate adaptativo em faixas, sobre perda de subida medida no servidor | aceito | `03` — o bitrate adaptativo que a spec pede |
 | [0037](0037-candidatos-do-convite-em-paralelo.md) | Um `Endpoint`, muitas conexões: os candidatos do convite correm juntos | aceito | `02` — alcançar um servidor pela internet |
@@ -90,7 +90,7 @@ o ganho é de estética.
 | [0058](0058-1x-nunca-quebra-o-fio.md) | 1.x nunca quebra o fio: a definição da versão de servidor | **aceito** · a linha 2 sem recusador `seele/1`, pelo `0063` | `02` e `10` — versionamento (substitui a janela N−1) |
 | [0059](0059-a-sala-pessoal-segura-a-conexao-enquanto-toca.md) | A sala pessoal segura a conexão enquanto toca | **aceito** | — (decisão do dono de 23/09: o toque instantâneo; restringe o `0030` aos servidores guardados) |
 | [0060](0060-o-codigo-de-uma-pessoa.md) | O código de uma pessoa | **aceito** | — (decisão do dono de 23/09: o código de usuário; forma, marcas e o DER da sala congelados) |
-| [0061](0061-a-identidade-e-uma-por-maquina.md) | A identidade é uma por máquina, e não por linha nem por versão | **aceito** | — (decisões do dono de 08/10; emenda o `0017` e o `0046`; a 0.15.2 lê `$SEELE_IDENTIDADE` e só assina desafios de 32 bytes) |
+| [0061](0061-a-identidade-e-uma-por-maquina.md) | A identidade é uma por máquina, e não por linha nem por versão | **aceito** · a identidade que acompanha a pessoa pela conta, emendado pelo `0073` | — (decisões do dono de 08/10; emenda o `0017` e o `0046`; a 0.15.2 lê `$SEELE_IDENTIDADE` e só assina desafios de 32 bytes) |
 | [0062](0062-o-registro-assinado-no-ponto-de-encontro.md) | SEELE-ENC/2: o registro assinado no ponto de encontro | **aceito** · o anfitrião da 0.17 registra pelo ENC/3, pelo `0063` | — (spec de 23/09 e decisões do dono de 08/10: o limite e o teto, o portão no `publicar.sh`, o teto por prefixo e o cookie de ida e volta; revê o §2.4 do `0047`) |
 | [0063](0063-a-linha-2-fala-webrtc.md) | A linha 2 fala WebRTC: um transporte só, o Servidor 2.0 e o fio 10 | **aceito** · não medido entre duas casas · emendado em 25/10/2026: o DTLS (`dimpl`) passa ao `aws-lc-rs` pelo RUSTSEC-2026-0387 | `02`, `08` e `10` — transporte e versionamento (emenda `0002`, `0022`, `0057`, `0058` e `0062`) |
 | [0064](0064-cargos-e-permissoes.md) | Cargos e permissões: a soma do Discord, a restrição que já existia e um dono que não nasce da rede | **aceito** · conformidade de ponta a ponta pendente do transporte novo | `04` e `08` — PERMISSIONS (substitui os quatro papéis fixos; usa a API 7 de MODs) |
@@ -99,6 +99,15 @@ o ganho é de estética.
 | [0067](0067-o-video-vai-por-rtp-na-1-0.md) | Na 1.0 o vídeo da tela e da câmera vai por RTP, e a sala passa a carregar quadros | **aceito** | substitui o 0066 na parte do canal (medidas de 10/11/2026) |
 | [0068](0068-a-conversa-pessoal-e-a-sala-pessoal.md) | A conversa pessoal é a sala pessoal; a direta sai do app e fica na página, a dois | **aceito** · o repasse da impressão «só para sala» emendado pelo `0069` | emenda o 0060 (a página liga pelo código); sobre o 0059 e o 0063 (decisão de 12/11/2026) |
 | [0069](0069-o-codigo-de-um-servidor.md) | O código de um servidor, e o link curto que ele dá | **aceito** · emendado em 30/11/2026 (o convite curto `seele://CÓDIGO`) | emenda o 0006 (o link curto, sem endereço) e o 0068 (o ponto repassa a impressão para qualquer marca); sobre o 0060 e o 0063 |
+| [0070](0070-o-fec-da-voz-liga.md) | O FEC da voz liga, e quem recebe usa o pacote que já tem | **aceito** | emenda o 0010 (FEC ligado na voz, `decode_fec` no receptor nativo, sem quadro a mais no buffer); medição de 01/12/2026 |
+| [0071](0071-o-convite-que-entra-direto.md) | O convite que entra direto, de vários usos, por pessoa | **aceito** · 01/12/2026 | emenda o 0030 (o convite aprova quando quem o criou disse que pode) e o 0021 (vários usos, por pessoa, prazo opcional) |
+| [0072](0072-o-repasse-e-um-turn-minimo-proprio.md) | O repasse é um servidor TURN mínimo, próprio | proposto · 01/12/2026 | o TURN embutido da ponte de amigo: credencial por par de endereços, um para um, tetos, silêncio a estranhos; `seele-repasse` (parte P2 do plano de alcance e conta) |
+| [0073](0073-a-identidade-acompanha-a-pessoa-pela-conta.md) | A identidade acompanha a pessoa pela conta, e o `identity.key` continua cru | proposto · 02/12/2026 | emenda o 0061: cofre aberto só no aparelho, 24 palavras, trocar e remover arquivam, id de aparelho e a linha `APARELHO` do `MORO3` (parte C3 do plano de alcance e conta) |
+| [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md) | O relay de quem usa e a ponte de um amigo entram na escada | proposto · 02/12/2026 | emenda o 0022 e o 0063: o relay TURN da Cloudflare na conta de quem liga e a ponte do PC de um amigo (só amigos, com aceite de quem recebe, desligada por padrão); parte P5 do plano de alcance e conta |
+| [0075](0075-a-voz-e-a-tela-pela-nuvem-de-quem-hospeda.md) | A voz e a tela pela nuvem de quem hospeda | proposto · 02/12/2026 | emenda o 0067: o servidor conduz a sessão de cada membro 15 no SFU da Cloudflare de quem hospeda, entrega a chave do grupo, conta o uso, cai de volta ao caminho de hoje, e a ponte de quem hospeda leva aos membros antigos; quem hospeda dá a vez de oferecer, e nenhuma oferta cruza (partes N5, N6, N7 e N11 do plano da voz e a tela pela nuvem) |
+| [0076](0076-o-servidor-cego.md) | O servidor cego | proposto · 03/12/2026 | o `seeled --cego` guarda texto, anexos e as chaves do grupo sem poder abrir nada: a chave nasce no app do dono e chega a cada membro selada para a chave dele (X25519 da Ed25519); tirar alguém gira a época, e o expulso fica fora das chaves novas até voltar por convite; voz e tela com a cifra de grupo do 0075; o servidor não modera conteúdo nem roda MODs que leem mensagens; o instalador da VPS (frente C do plano da 2.0) |
+| [0077](0077-importar-de-outro-lugar.md) | Importar de outro lugar: o poder `importar` e o histórico que não é notícia | adiado · 03/12/2026 (decisão do dono: fora da 2.0; o código está no ramo `feat/importar-do-discord`) | o MOD importador do Discord roda no app do dono; a rede ao Discord é do produto, presa às `origens`, e o token não sai da máquina; quatro verbos do fio 16 só do proprietário, idempotentes pela origem; o histórico importado não notifica nem chega a MODs; a pessoa importada não tem chave; no servidor cego, o app cifra cada corpo |
+| [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
 
 ## O que ainda não tem ADR
 

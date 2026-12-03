@@ -35,11 +35,14 @@
 
 /// O foco de voz: no máximo uma conexão desta máquina tem o microfone (E3 da
 /// 0.17, multi-sessão).
+pub mod amostra_da_voz;
 pub mod cargos;
 pub mod foco;
 pub mod mods;
 pub mod perfis;
 pub mod programa;
+pub mod qualidade;
+pub mod relay_do_caminho;
 /// Uma conexão que não existe, com o `fold` e o `snapshot` de uma que existe:
 /// para os testes daqui e para a conformidade dos dois produtores de retrato.
 #[cfg(any(test, feature = "conformidade"))]
@@ -150,6 +153,55 @@ pub use seele_core::aparelho_de_mentira;
 /// vez só, na borda. Um código em `String` seria lido de novo em cada lugar que
 /// o usa, e cada leitura é um lugar para errar o verificador.
 pub use seele_core::{agenda, arquivo_local, entrada, Codigo};
+
+/// Os relays de uma ligação (desenho de alcance, §1): a casca monta a fonte com
+/// o relay da Cloudflare dela e a passa em [`ConnectConfig::relays`].
+pub use seele_core::enlace::{DestinoDoRelay, FonteDeRelays, OrigemDoRelay, Relay};
+/// A nuvem de voz e tela de quem hospeda (o SFU da Cloudflare na conta dele),
+/// para CONFIGURAÇÕES › REDE: o App ID e o segredo, o aceite e o teste. Mora no
+/// arquivo do relay e divide o teto com ele.
+pub use seele_core::nuvem;
+/// O relay da Cloudflare de cada um (desenho de alcance, §2), para
+/// CONFIGURAÇÕES › REDE: a casca guarda a chave, o aceite e o teto, e a
+/// ligação pede as credenciais. A regra é do núcleo; a casca só a mostra.
+pub use seele_core::relay_cloudflare;
+/// A ponte de um amigo (desenho de alcance, §3): a opção, o atendente da sala
+/// e a fonte de relays de quem liga.
+pub use seele_core::repasse_de_amigo;
+
+/// A conta SEELE no aparelho (C3), para CONFIGURAÇÕES › CONTA: criar, entrar,
+/// trocar de pessoa, a frase, os aparelhos e a sincronização das listas. A
+/// regra é do núcleo; a casca abre a conta por [`abrir_conta`].
+pub use seele_core::conta;
+
+/// A variável que troca o endereço do serviço de contas que vale quando a
+/// pessoa não escolheu outro (o de uma bancada, ou de quem sobe o próprio).
+/// Sem ela, [`conta::URL_PADRAO`].
+pub const VARIAVEL_DAS_CONTAS: &str = "SEELE_CONTAS";
+
+/// A conta deste aparelho: o estado no `home` da linha, a chave na pasta da
+/// identidade (ADR 0061, pela mesma regra de [`pasta_da_identidade`]), o
+/// endereço de [`VARIAVEL_DAS_CONTAS`] ou o do projeto, e o Argon2id de
+/// produção.
+///
+/// # Errors
+///
+/// [`conta::ErroDaConta::Disco`] com o estado ilegível.
+pub fn abrir_conta(home: &str, aparelho: &str) -> Result<conta::Conta, conta::ErroDaConta> {
+    let home = PathBuf::from(home);
+    let pasta = pasta_da_identidade(&home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref());
+    let url = std::env::var(VARIAVEL_DAS_CONTAS)
+        .ok()
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| conta::URL_PADRAO.to_owned());
+    conta::Conta::abrir(conta::ConfigDaConta {
+        home,
+        pasta_da_identidade: pasta,
+        url,
+        aparelho: aparelho.to_owned(),
+        parametros: conta::PARAMETROS,
+    })
+}
 
 /// O código de um servidor (ADR 0069), pela mesma razão do [`Codigo`]: a casca
 /// entra num servidor por ele, guarda o alvo `#CÓDIGO` na lista de servidores
@@ -423,6 +475,25 @@ fn chave_com(
     })
 }
 
+/// **O id deste aparelho** (conta SEELE, decisão M): 8 bytes sorteados uma vez
+/// e guardados na pasta da identidade, ao lado da chave. A sala pessoal o diz
+/// no registro do ponto de encontro (linha `APARELHO`), para o ponto saber qual
+/// aparelho da mesma pessoa recebe as ligações. `None` se o disco recusou: a
+/// sala registra como sempre, sem a linha.
+#[must_use]
+pub fn aparelho_desta_maquina(home: &str) -> Option<[u8; 8]> {
+    aparelho_com(home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref())
+}
+
+/// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
+fn aparelho_com(home: &str, variavel: Option<&str>) -> Option<[u8; 8]> {
+    let pasta = pasta_da_identidade(Path::new(home), variavel);
+    seele_core::conta::identidades::PastaDaIdentidade::nova(&pasta)
+        .aparelho()
+        .map_err(|erro| tracing::warn!(erro = %format!("{erro:#}"), "o id do aparelho não abriu"))
+        .ok()
+}
+
 /// O código desta máquina: o «número de telefone» da sala pessoal (ADR 0060),
 /// o que SEU CÓDIGO mostra e o que o ATENDER confere
 /// ([`ConnectConfig::codigo_esperado`]).
@@ -574,6 +645,41 @@ impl std::fmt::Debug for SementeDaSala {
 /// Falha se a identidade não puder ser lida nem criada.
 pub fn semente_da_sala(home: &str) -> Result<SementeDaSala, ConnectionError> {
     semente_com(home, std::env::var(VARIAVEL_DA_IDENTIDADE).ok().as_deref())
+}
+
+/// **A ponte de um amigo como último degrau de uma ligação** (desenho de
+/// alcance, §3): a fonte de relays que procura os `amigos` lembrados como
+/// ponte, pede o aceite a `aceite_de` (a ligação pessoal) e a credencial ao
+/// primeiro que serve. Assinada com a chave desta máquina, que não sai daqui.
+///
+/// # Errors
+///
+/// A identidade não abriu.
+pub fn fonte_da_ponte(
+    home: &str,
+    ponto: String,
+    amigos: Vec<seele_core::repasse_de_amigo::AmigoQueRepassa>,
+    meu_nome: &str,
+    aceite_de: Option<Codigo>,
+) -> Result<seele_core::enlace::FonteDeRelays, ConnectionError> {
+    let semente = semente_da_sala(home)?;
+    Ok(seele_core::repasse_de_amigo::PonteDaLigacao {
+        ponto,
+        amigos,
+        minha: semente.0,
+        meu_nome: meu_nome.to_owned(),
+        aceite_de,
+        ao_desfecho: None,
+    }
+    .fonte())
+}
+
+/// **A troca «sou ponte»** (decisão 8): pergunta à sala de `amigo` se a ponte
+/// dele está ligada, assinando com a chave desta máquina. `None` quando não
+/// deu para saber. Ver `seele_core::repasse_de_amigo::perguntar_se_repassa`.
+pub async fn perguntar_se_repassa(home: &str, ponto: &str, amigo: &Codigo) -> Option<bool> {
+    let semente = semente_da_sala(home).ok()?;
+    seele_core::repasse_de_amigo::perguntar_se_repassa(ponto, amigo, &semente.0).await
 }
 
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
@@ -749,6 +855,30 @@ pub struct ConnectConfig {
     /// and independently of it: a headset left in another room must not cost
     /// somebody the microphone they chose.
     pub playback_device: Option<String>,
+    /// **Os relays desta ligação** (desenho de alcance, §1–2): de onde pedir
+    /// quando o caminho direto não abre, e para onde somar o que passou pelos
+    /// da Cloudflare de quem liga. `None` é a escada de sempre, sem relay.
+    pub relays: Option<RelaysDaLigacao>,
+}
+
+/// **Os relays de uma ligação** (desenho de alcance, §1–2).
+///
+/// A fonte só é chamada quando o direto não abriu, e pede a credencial curta
+/// na hora (a da Cloudflare vem da API dela, e nunca é guardada). O que passou
+/// pelos relays da Cloudflare **desta** máquina é somado no fim da sessão, uma
+/// vez, para o teto do mês (nunca por pacote).
+#[derive(Clone)]
+pub struct RelaysDaLigacao {
+    /// De onde vêm os relays, quando precisar.
+    pub fonte: seele_core::enlace::FonteDeRelays,
+    /// Recebe os bytes que passaram pela Cloudflare de quem liga.
+    pub somar_uso_da_cloudflare: Arc<dyn Fn(u64) + Send + Sync>,
+}
+
+impl std::fmt::Debug for RelaysDaLigacao {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelaysDaLigacao").finish_non_exhaustive()
+    }
 }
 
 /// **O `join_secret` não sai pelo `Debug`** (lote R da F5, rodada 1).
@@ -778,6 +908,7 @@ impl std::fmt::Debug for ConnectConfig {
             .field("audio", &self.audio)
             .field("capture_device", &self.capture_device)
             .field("playback_device", &self.playback_device)
+            .field("relays", &self.relays.is_some())
             .finish()
     }
 }
@@ -1252,6 +1383,9 @@ enum Command {
     EnterVoiceRoom(VoiceRoomId, Option<String>),
     LeaveVoiceRoom,
     OpenChannel(ChannelId),
+    /// Uma mensagem do servidor cego (ADR 0076) que esta ponta pediu: o
+    /// convite com a chave, ou o pedido de remetente de mídia.
+    Cego(Box<seele_core::ClientMessage>),
     Send {
         channel: ChannelId,
         body: String,
@@ -1589,6 +1723,25 @@ struct Shared {
     /// por causa de um `send_to` que falhou num soluço de rede seria movimento
     /// sem informação.
     caminho: Mutex<Option<&'static str>>,
+    /// O par que o ICE escolheu, lido do enlace a cada volta de medição. Só o
+    /// registro local da chamada o lê ([`Connection::amostra_da_voz`]).
+    par_escolhido: Mutex<Option<seele_core::enlace::ParEscolhido>>,
+    /// Por qual relay o caminho anda, quando anda por um: o seu, o de quem
+    /// hospeda ou a ponte de um amigo, com o nome dele (desenho de alcance,
+    /// §3–4). Lido junto do par. A tela o diz ([`Snapshot::relay_do_caminho`]),
+    /// e o registro da chamada grava o nome da ponte.
+    relay_do_caminho: Mutex<Option<relay_do_caminho::RelayDoCaminho>>,
+    /// A voz e a tela desta sessão saem pela nuvem de quem hospeda (ADR
+    /// 0075): o motor diz (`Aviso::PelaNuvem`), a tela mostra «PELA NUVEM».
+    pela_nuvem: std::sync::atomic::AtomicBool,
+    /// Quem está falando pela nuvem, medido do lado de quem ouve
+    /// (`Aviso::FalandoPelaNuvem`): acende a marca no retrato junto com o
+    /// `speaking` do servidor, que não vê a voz que vai pela nuvem.
+    falando_pela_nuvem: Mutex<std::collections::BTreeSet<seele_core::PersonId>>,
+    /// A última perda de subida que o servidor mandou, em bits de `f32`
+    /// ([`amostra_da_voz::SEM_PERDA_NA_SUBIDA`] antes da primeira). A malha do
+    /// ADR 0036 já a usa; guardada aqui só para o registro da chamada.
+    perda_na_subida: std::sync::atomic::AtomicU32,
     /// A impressão do certificado que o aperto de mão conferiu, gravada antes
     /// de a casca poder perguntar. Ver [`Connection::impressao_do_servidor`].
     ///
@@ -2055,6 +2208,72 @@ impl Shared {
         }
     }
 
+    /// Guarda por qual relay o caminho anda agora (`None` é direto).
+    fn gravar_relay_do_caminho(&self, relay: Option<seele_core::enlace::RelayNoCaminho>) {
+        if let Ok(mut slot) = self.relay_do_caminho.lock() {
+            *slot = relay.map(relay_do_caminho::RelayDoCaminho::de);
+        }
+    }
+
+    /// Por qual relay o caminho anda, como a tela o diz.
+    fn gravar_pela_nuvem(&self, ligada: bool) {
+        self.pela_nuvem.store(ligada, Ordering::Relaxed);
+        if !ligada {
+            self.gravar_quem_fala_pela_nuvem(std::collections::BTreeSet::new());
+        }
+    }
+
+    fn gravar_quem_fala_pela_nuvem(&self, quem: std::collections::BTreeSet<seele_core::PersonId>) {
+        if let Ok(mut guardado) = self.falando_pela_nuvem.lock() {
+            *guardado = quem;
+        }
+    }
+
+    /// Acende no retrato a marca de quem fala pela nuvem: quem a voz que
+    /// chega diz e, para a própria pessoa, o portão desta máquina (o
+    /// servidor não vê nenhuma das duas falas). Só acende: o `speaking` do
+    /// servidor continua valendo para quem fala pelo caminho de hoje.
+    fn vestir_a_fala_da_nuvem(&self, foto: &mut seele_core::retrato::FotoDaSala, eu_falando: bool) {
+        if !self.pela_nuvem() {
+            return;
+        }
+        let quem = self
+            .falando_pela_nuvem
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let acender = |pessoa: &mut seele_core::retrato::Person| {
+            if (pessoa.is_self && eu_falando) || quem.contains(&seele_core::PersonId(pessoa.id)) {
+                pessoa.speaking = true;
+            }
+        };
+        foto.presentes.iter_mut().for_each(acender);
+        foto.voice_rooms
+            .iter_mut()
+            .flat_map(|sala| sala.people.iter_mut())
+            .for_each(acender);
+    }
+
+    fn pela_nuvem(&self) -> bool {
+        self.pela_nuvem.load(Ordering::Relaxed)
+    }
+
+    fn relay_do_caminho(&self) -> Option<relay_do_caminho::RelayDoCaminho> {
+        self.relay_do_caminho
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// O nome do amigo cujo PC repassa o caminho, quando ele anda pela ponte
+    /// de um amigo: o que o registro da chamada grava.
+    fn ponte_do_caminho(&self) -> Option<String> {
+        self.relay_do_caminho()
+            .as_ref()
+            .and_then(relay_do_caminho::RelayDoCaminho::ponte)
+            .map(str::to_owned)
+    }
+
     /// O caminho como a casca o vê: um nome estável, ou nada.
     fn caminho(&self) -> Option<&'static str> {
         self.caminho.lock().ok().and_then(|slot| *slot)
@@ -2193,6 +2412,9 @@ pub struct Connection {
     /// O código por que esta conexão foi discada, quando foi: ver
     /// [`Connection::codigo_da_ligacao`].
     ligacao: Option<Codigo>,
+    /// O aviso de qualidade da ligação: quem hospeda e a histerese de cada
+    /// pessoa ([`qualidade`]). Lido a cada [`Connection::snapshot`].
+    qualidade: qualidade::QualidadeDaConexao,
 }
 
 impl std::fmt::Debug for Connection {
@@ -2470,6 +2692,13 @@ impl Connection {
             Alvo::Codigo(codigo) => Some(*codigo),
             Alvo::Enderecos { .. } | Alvo::CodigoDoServidor(_) => None,
         };
+        let anfitriao = qualidade::QualidadeDaConexao::anfitriao_do_alvo(
+            ligacao.is_some(),
+            match &alvo {
+                Alvo::Enderecos { address, .. } => Some(*address),
+                Alvo::Codigo(_) | Alvo::CodigoDoServidor(_) => None,
+            },
+        );
         if config.codigo_esperado.is_some() && config.expected_fingerprint.is_some() {
             tracing::warn!(
                 "a conexão trouxe código e impressão: vale o código, e a impressão não é conferida"
@@ -2508,6 +2737,11 @@ impl Connection {
             rtt_micros: std::sync::atomic::AtomicU64::new(0),
             jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
             caminho: Mutex::new(None),
+            par_escolhido: Mutex::new(None),
+            relay_do_caminho: Mutex::new(None),
+            pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+            falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
+            perda_na_subida: std::sync::atomic::AtomicU32::new(amostra_da_voz::SEM_PERDA_NA_SUBIDA),
             impressao_do_servidor: Mutex::new(None),
             signal: AtomicU8::new(0),
             running: AtomicBool::new(false),
@@ -2588,6 +2822,7 @@ impl Connection {
             shared,
             encerrada: Mutex::new(Some(encerrada_rx)),
             ligacao,
+            qualidade: qualidade::QualidadeDaConexao::nova(anfitriao),
         });
         Ok((connection, trust))
     }
@@ -2677,7 +2912,8 @@ impl Connection {
         // shell needs it **now**, to hang a bar on. Nothing else about a
         // message has ever had to be known before it was sent.
         let id = next_client_message_id();
-        self.command(Command::Attach(Box::new(seele_core::enlace::Anexo {
+        let tamanho = std::fs::metadata(&path).map_or(0, |dados| dados.len());
+        let anexo = seele_core::enlace::Anexo {
             linha: ChannelId(channel),
             id: ClientMessageId(id),
             corpo: body,
@@ -2687,8 +2923,108 @@ impl Connection {
             caminho: std::path::PathBuf::from(path),
             nome: file_name,
             tipo: declared_type,
-        })))?;
+            cego: None,
+        };
+        // **Num servidor cego o arquivo sobe cifrado** (ADR 0076), com o nome
+        // e o tipo neutros; o de verdade vai dentro do corpo cifrado.
+        let anexo = {
+            let room = self
+                .shared
+                .room
+                .lock()
+                .map_err(|_| ConnectionError::NotConnected)?;
+            seele_core::cego::anexo_para_o_fio(&room, anexo, tamanho)
+        }
+        .map_err(erro_do_cego)?;
+        self.command(Command::Attach(Box::new(anexo)))?;
         Ok(id)
+    }
+
+    /// **Pede um convite com a chave** num servidor cego (ADR 0076): o
+    /// servidor o cria (exige `AdministerServer`) e a resposta chega como
+    /// [`Event::ConviteCegoCriado`], com o token e o segredo do `cego=`. O
+    /// segredo nunca vai ao servidor: só ao link.
+    ///
+    /// # Errors
+    ///
+    /// [`ConnectionError::AindaSemAChave`] num servidor que não é cego ou
+    /// sem chave nenhuma; [`ConnectionError::NotConnected`].
+    pub fn criar_convite_cego(
+        &self,
+        observacao: String,
+        entra_direto: bool,
+    ) -> Result<(), ConnectionError> {
+        let pedido = {
+            let mut room = self
+                .shared
+                .room
+                .lock()
+                .map_err(|_| ConnectionError::NotConnected)?;
+            room.pedir_convite_cego(observacao, entra_direto)
+                .map_err(|_| ConnectionError::AindaSemAChave)?
+        };
+        self.command(Command::Cego(Box::new(pedido)))
+    }
+
+    /// **O segredo do `cego=` do link** por onde esta sessão entrou (ADR
+    /// 0076), em base64url. Um texto que não é segredo é ignorado: a pessoa
+    /// entra igual e lê quando alguém do grupo estiver conectado.
+    pub fn entregar_segredo_cego(&self, segredo: &str) {
+        if let Ok(segredo) = seele_core::cego::segredo_do_link(segredo) {
+            self.entregar_segredo_cego_do_convite(&seele_core::uri::SegredoCego(segredo));
+        }
+    }
+
+    /// O mesmo, com o segredo como o convite lido o traz
+    /// (`uri::Convite::segredo_cego`). Um link com `cego=` diz também que o
+    /// servidor é cego: nada sai em claro até o `CegoEstado`.
+    pub fn entregar_segredo_cego_do_convite(&self, segredo: &seele_core::uri::SegredoCego) {
+        let mudou = match self.shared.room.lock() {
+            Ok(mut room) => {
+                room.esperar_cego();
+                room.entregar_segredo_do_link(segredo.0)
+            }
+            Err(_) => return,
+        };
+        if mudou.messages {
+            self.shared.messages_changed();
+        }
+        if mudou.any() {
+            self.shared.notify(&Event::ServerChanged);
+        }
+    }
+
+    /// **O link de um convite cego** (`CegoConviteCriado` →
+    /// [`Event::ConviteCegoCriado`]): o endereço por onde esta sessão entrou,
+    /// a impressão do certificado, o token e o `cego=` com o segredo. O
+    /// segredo só existe neste link: o servidor nunca o viu.
+    #[must_use]
+    pub fn link_do_convite_cego(
+        &self,
+        endereco: &str,
+        token: &str,
+        segredo: Option<&str>,
+    ) -> String {
+        let mut convite = seele_core::uri::Convite::novo(endereco);
+        convite.impressao_digital = self.impressao_do_servidor();
+        convite.token = Some(token.to_owned());
+        if let Some(segredo) = segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()) {
+            convite = convite.com_segredo_cego(segredo);
+        }
+        convite.to_string()
+    }
+
+    /// O dono leu o aviso da primeira época («se todos os aparelhos com a
+    /// chave se perderem, o histórico não volta»).
+    pub fn dispensar_aviso_cego(&self) {
+        let mudou = self
+            .shared
+            .room
+            .lock()
+            .is_ok_and(|mut room| room.dispensar_aviso_ao_dono());
+        if mudou {
+            self.shared.notify(&Event::ServerChanged);
+        }
     }
 
     /// Salva um anexo em `folder`, com o nome que veio com ele — ou ao lado.
@@ -4220,6 +4556,58 @@ impl Connection {
         vestir_com_o_disco(&self.shared.voice, ajustes);
     }
 
+    /// **Uma amostra da voz desta sessão**, para o registro local da chamada
+    /// ([`amostra_da_voz`]). `None` quando não há voz aberta: fora de uma sala
+    /// de voz, ou numa sessão sem áudio. É o «a chamada está de pé» da casca.
+    ///
+    /// Barato: uma cópia da telemetria que o laço de voz já publica e alguns
+    /// átomos. A casca chama uma vez por segundo.
+    #[must_use]
+    pub fn amostra_da_voz(&self) -> Option<amostra_da_voz::AmostraDaVoz> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (telemetria, bitrate_bps, entrada, saida) = {
+            let voice = self.shared.voice.lock().ok()?;
+            let voice = voice.as_ref()?;
+            (
+                voice.telemetry(),
+                voice.bitrate_bps(),
+                voice.capture().map(|aparelho| aparelho.name),
+                voice.playback().map(|aparelho| aparelho.name),
+            )
+        };
+        let rtt_micros = self.shared.rtt_micros.load(Relaxed);
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "microssegundos de ida-e-volta cabem com folga num f64"
+        )]
+        let rtt_ms = (rtt_micros > 0).then(|| rtt_micros as f64 / 1000.0);
+        Some(amostra_da_voz::AmostraDaVoz {
+            rtt_ms,
+            bitrate_bps,
+            perda_na_subida: amostra_da_voz::perda_na_subida_de(
+                self.shared.perda_na_subida.load(Relaxed),
+            ),
+            reconectando: self.shared.link_battery.load(Relaxed),
+            caminho: self.shared.caminho(),
+            par: self
+                .shared
+                .par_escolhido
+                .lock()
+                .ok()
+                .and_then(|par| *par)
+                .map(amostra_da_voz::ParDaVoz::de),
+            ponte: self.shared.ponte_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
+            entrada,
+            saida,
+            fontes: telemetria
+                .sources
+                .iter()
+                .map(amostra_da_voz::FonteDaVoz::da)
+                .collect(),
+        })
+    }
+
     /// Os controles de voz desta sessão, como a casca os desenha. F01 e F02.
     ///
     /// Com a voz viva, os dela. **Sem voz — fora de sala, ou com ela abrindo —,
@@ -4840,6 +5228,12 @@ impl Connection {
         // Depois do cadeado do `Room`, com o próprio: o codificador é dado
         // desta máquina, e não do `Room`.
         self.shared.vestir_o_codificador(&mut foto);
+        // A voz desta ponta, lida com o cadeado do `Room` já solto. Pela nuvem
+        // o servidor não vê fala nenhuma, e a marca de quem fala sai daqui:
+        // da voz que chega, e do portão desta máquina.
+        let audio = self.audio_state();
+        self.shared
+            .vestir_a_fala_da_nuvem(&mut foto, audio.speaking);
         // A perda que o servidor contou vai na telemetria, e não na parte do
         // `Room`: ela é lida antes de a foto virar o retrato da sala. O apelido
         // e as permissões saem do retrato (`seele_core::retrato`), que é a
@@ -4853,8 +5247,6 @@ impl Connection {
                 .unwrap_or_default()
         });
 
-        let audio = self.audio_state();
-
         let signal = self.shared.signal.load(Ordering::Relaxed);
         #[allow(
             clippy::cast_precision_loss,
@@ -4866,8 +5258,15 @@ impl Connection {
             micros => Some(micros as f32 / 1000.0),
         };
 
+        // Antes de as salas irem para o retrato: a histerese anda aqui, a
+        // cada retrato, pelo relógio e não pelo compasso de quem pede.
+        let qualidade = self.qualidade.olhar(&sala.voice_rooms);
+
         Snapshot {
+            qualidade,
             caminho: self.shared.caminho(),
+            relay_do_caminho: self.shared.relay_do_caminho(),
+            pela_nuvem: self.shared.pela_nuvem(),
             link: self.shared.enlace(),
             link_state: link_state_from_byte(self.shared.link_state.load(Ordering::Relaxed)),
             server: sala.server,
@@ -4885,6 +5284,7 @@ impl Connection {
             cargos_revision: sala.cargos_revision,
             perfis_revision: sala.perfis_revision,
             pendencia_do_perfil: sala.pendencia_do_perfil,
+            cego: sala.cego,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -5234,6 +5634,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
                 // that it could not be confused with this one.
                 expired: anexo.state == seele_core::AttachmentState::Expired,
             }),
+            cego: seele_core::sala_cega::vista_cega(message),
         })
         .collect();
 
@@ -5264,6 +5665,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
         estado: pendente.estado.into(),
         client_message_id: Some(pendente.client_message_id.get().to_string()),
         attachment: None,
+        cego: None,
     }));
     lista
 }
@@ -6108,6 +6510,14 @@ async fn drive(
         }
     };
 
+    // **O relay entra só se o direto não abrir** (desenho de alcance, §1): a
+    // `Chegada` chama a fonte depois do prazo do direto, e uma ligação que abre
+    // direto nunca pede credencial nem conta o IP a relay nenhum.
+    let chegada = match config.relays.as_ref() {
+        Some(relays) => chegada.com_relays(relays.fonte.clone()),
+        None => chegada,
+    };
+
     // O ouvinte entra **antes** do bloqueio, que é a coisa inteira: o `watch` da
     // chegada existe desde a tarefa 8 e não tinha um só leitor em produção,
     // porque toda inscrição acontecia depois de a travessia ter terminado.
@@ -6127,6 +6537,10 @@ async fn drive(
         })
     });
 
+    // A chave de envelope do servidor cego (ADR 0076), derivada da mesma
+    // identidade, antes de a chegada levar a chave.
+    let chave_de_envelope = seele_core::cego::chave_de_envelope(&key);
+    let cegos = seele_core::cego::ServidoresCegos::na_casa(std::path::Path::new(&config.home));
     let chegou = chegada
         .chegar_ate(key, pins, async move {
             match cancelamento {
@@ -6167,6 +6581,13 @@ async fn drive(
     registrar_trilha(&chegado.trilha);
     shared.gravar_caminho(chegado.caminho());
     let mut client = chegado.enlace;
+    // O par do ICE junto do caminho, pelo mesmo motivo: o registro da chamada
+    // que abre no segundo seguinte já o encontra, e não lê um `None` que viraria
+    // uma troca de caminho falsa na volta de medição.
+    if let Ok(mut par) = shared.par_escolhido.lock() {
+        *par = client.par_escolhido();
+    }
+    shared.gravar_relay_do_caminho(client.relay_no_caminho());
     shared.gravar_impressao(client.pin_decision());
     // O protocolo que o `Hello` negociou: é com ele que `Connection` decide se
     // um verbo do perfil (protocolo 12) pode sair.
@@ -6181,6 +6602,20 @@ async fn drive(
 
     if let Ok(mut room) = shared.room.lock() {
         room.adopt(client.sessao(), &config.nickname);
+        // O chaveiro do servidor cego vive no `Room` (ADR 0076). Um servidor
+        // que este app sabe cego espera o `CegoEstado` antes de qualquer
+        // texto sair.
+        room.armar_cego(chave_de_envelope, None, seele_core::cego::acaso);
+        let impressao = shared
+            .impressao_do_servidor
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if impressao.is_some_and(|impressao| cegos.e_cego(&impressao)) {
+            room.esperar_cego();
+            // Nem a voz sai em claro enquanto o `CegoEstado` não chega.
+            client.midia_cega().chaves(true, &[]);
+        }
     }
     shared
         .link_state
@@ -6225,6 +6660,7 @@ async fn drive(
                 match aviso {
                     seele_core::enlace::Aviso::Mensagem(message) => {
                         receber_a_mensagem_do_motor(&shared, &message);
+                        escoar_o_cego(&client, &shared, &message, &cegos).await;
                         // A razão de uma recusa, que o `Room` guardou ao dobrar
                         // a mensagem. Drenada em vez de lida: duas
                         // transferências podem estar no ar, e a segunda falhar
@@ -6282,6 +6718,12 @@ async fn drive(
                     }
                     seele_core::enlace::Aviso::TelaIlegivel { motivo } => {
                         shared.notify(&Event::ScreenUnreadable { reason: motivo });
+                    }
+                    seele_core::enlace::Aviso::PelaNuvem(ligada) => {
+                        shared.gravar_pela_nuvem(ligada);
+                    }
+                    seele_core::enlace::Aviso::FalandoPelaNuvem(quem) => {
+                        shared.gravar_quem_fala_pela_nuvem(quem);
                     }
                     // O teto pausou a transmissão desta pessoa. Vai ao retrato
                     // (`TelaEmCurso::parada`), que é de onde a casca já lia a
@@ -6617,6 +7059,14 @@ async fn drive(
                     shared.notify(&Event::TelemetryChanged);
                 }
                 relatar_a_recepcao(&mut relator, &client, &shared).await;
+                // Num servidor cego, um remetente por fonte de mídia que abriu
+                // (ADR 0076): até ele chegar, o que ela produz não sai.
+                for _ in 0..client.midia_cega().pedidos() {
+                    let pedido = seele_core::ClientMessage::CegoPedirRemetente;
+                    if client.mandar_cego(pedido).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
 
@@ -6661,7 +7111,31 @@ async fn drive(
     //   thread à parte quando ele soltar — até lá, o microfone segue aberto.
     drop(porta);
     largar_o_que_a_sessao_segurava(&shared);
+    somar_o_uso_da_cloudflare(&config, &client);
     client.sair().await;
+}
+
+/// Soma, uma vez no fim da sessão, o que passou pelos relays da Cloudflare
+/// desta máquina (o teto do mês, desenho de alcance §2). O repasse de um amigo
+/// não conta aqui: a conta dele é dele.
+fn somar_o_uso_da_cloudflare(config: &ConnectConfig, client: &seele_core::enlace::Enlace) {
+    let Some(relays) = config.relays.as_ref() else {
+        return;
+    };
+    let bytes: u64 = client
+        .uso_dos_relays()
+        .iter()
+        .filter(|uso| {
+            matches!(
+                uso.origem(),
+                seele_core::enlace::OrigemDoRelay::SuaCloudflare
+            )
+        })
+        .map(seele_core::enlace::UsoDoRelay::bytes_totais)
+        .sum();
+    if bytes > 0 {
+        (relays.somar_uso_da_cloudflare)(bytes);
+    }
 }
 
 /// O que a sessão segurava nesta máquina, largado no fim dela.
@@ -8196,6 +8670,7 @@ fn fold(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
             // o próprio microfone é decisão do lado do áudio, e este é o único
             // lugar que segura os dois. Um servidor v1 nunca manda este quadro.
             Efeito::PerdeuNaSubida { fracao } => {
+                shared.perda_na_subida.store(fracao.to_bits(), Relaxed);
                 if let Ok(voice) = shared.voice.lock() {
                     if let Some(voice) = voice.as_ref() {
                         if let Some(bps) = voice.observar_perda(fracao, std::time::Instant::now()) {
@@ -8337,6 +8812,11 @@ fn measure(sync: &mut Signal, client: &Enlace, shared: &Arc<Shared>) -> bool {
         client.caminho_medido(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    // O par do ICE, para o registro da chamada: lido como o resto, sem aviso.
+    if let Ok(mut par) = shared.par_escolhido.lock() {
+        *par = client.par_escolhido();
+    }
+    shared.gravar_relay_do_caminho(client.relay_no_caminho());
     // Diagnóstico só da build de teste do CUA (`SEELE_AUDIO_DE_MENTIRA=1`):
     // sobre a cópia acima, com o lock da voz já solto. Ver `diagnostico_da_voz`.
     #[cfg(all(debug_assertions, feature = "aparelho-de-mentira"))]
@@ -8817,11 +9297,29 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
             // conferido contra o teto de bytes, que é o que impede este `dizer`
             // de falhar na codificação e derrubar a sessão inteira por causa de
             // um acento.
-            if client
-                .dizer(channel, body.trim().to_owned(), replies_to, id)
-                .await
-                .is_err()
-            {
+            // **Num servidor cego o texto sai cifrado** (ADR 0076), e nunca
+            // em claro: sem a chave, a pendente é recusada e nada sai.
+            let corpo = shared
+                .room
+                .lock()
+                .map_err(|_| seele_core::cego::NaoSai::AindaSemAChave)
+                .and_then(|room| seele_core::cego::corpo_para_o_fio(&room, channel, body.trim()));
+            let corpo = match corpo {
+                Ok(corpo) => corpo,
+                Err(nao_sai) => {
+                    if let Ok(mut room) = shared.room.lock() {
+                        room.recusar_envio(id, nao_sai.recusa());
+                    }
+                    shared.messages_changed();
+                    return true;
+                }
+            };
+            if client.dizer(channel, corpo, replies_to, id).await.is_err() {
+                return false;
+            }
+        }
+        Command::Cego(mensagem) => {
+            if client.mandar_cego(*mensagem).await.is_err() {
                 return false;
             }
         }
@@ -8874,7 +9372,16 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         Command::SaveAttachment { attachment, folder } => {
             match destino_de(shared, attachment, &folder) {
                 Ok((pasta, nome)) => {
-                    if client.salvar_anexo(attachment, pasta, nome).await.is_err() {
+                    let chaves = shared
+                        .room
+                        .lock()
+                        .ok()
+                        .and_then(|room| seele_core::cego::chaves_para_baixar(&room));
+                    if client
+                        .salvar_anexo_cego(attachment, pasta, nome, chaves)
+                        .await
+                        .is_err()
+                    {
                         return false;
                     }
                 }
@@ -8998,7 +9505,20 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
             }
         }
         Command::EditMessage { message, body } => {
-            if client.editar_mensagem(message, body).await.is_err() {
+            // A edição também sai cifrada num servidor cego, com o canal da
+            // mensagem nos dados associados; sem a chave, nada sai.
+            let corpo = shared.room.lock().ok().and_then(|room| {
+                if room.pode_mandar_em_claro() {
+                    return Some(body.clone());
+                }
+                let canal = seele_core::cego::canal_da_mensagem(&room, message)?;
+                seele_core::cego::corpo_para_o_fio(&room, canal, &body).ok()
+            });
+            let Some(corpo) = corpo else {
+                tracing::info!(%message, "a edição não saiu: servidor cego, ainda sem a chave");
+                return true;
+            };
+            if client.editar_mensagem(message, corpo).await.is_err() {
                 return false;
             }
         }
@@ -9051,7 +9571,12 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         // choose the decoder.
         Command::PreviewAttachment { attachment, answer } => {
             let claimed = declared_type_of(shared, attachment).unwrap_or_default();
-            let Ok(caixa) = client.prever_anexo(attachment).await else {
+            let chaves = shared
+                .room
+                .lock()
+                .ok()
+                .and_then(|room| seele_core::cego::chaves_para_baixar(&room));
+            let Ok(caixa) = client.prever_anexo_cego(attachment, chaves).await else {
                 return false;
             };
             // In a task of its own, and not awaited here. This queue is what
@@ -9388,6 +9913,73 @@ fn fim_da_recusa(erro: &seele_core::ConnectError) -> EndReason {
 /// O que o braço `Aviso::Mensagem` de `drive` faz com a mensagem: dobra no
 /// `Room` ([`receber`]) e, se ela é uma despedida recuperável, avisa a casca
 /// com [`Event::CaiuComMotivo`], carimbado pela geração que caiu.
+/// A recusa do servidor cego no vocabulário da `Connection`.
+fn erro_do_cego(nao_sai: seele_core::cego::NaoSai) -> ConnectionError {
+    match nao_sai {
+        seele_core::cego::NaoSai::AindaSemAChave => ConnectionError::AindaSemAChave,
+        seele_core::cego::NaoSai::Longo => ConnectionError::MensagemGrandeDemais {
+            limite_bytes: seele_core::cego::MAX_TEXTO as u64,
+        },
+    }
+}
+
+/// **O que o servidor cego pede de volta** (ADR 0076), depois de cada
+/// mensagem dobrada: o que o chaveiro do `Room` quer mandar (a época nova,
+/// as chaves entregues), os convites com a chave que ficaram prontos e,
+/// quando o servidor diz que é cego, a impressão dele lembrada (na próxima
+/// entrada nada sai em claro antes do `CegoEstado`).
+async fn escoar_o_cego(
+    client: &seele_core::enlace::Enlace,
+    shared: &Arc<Shared>,
+    message: &seele_core::ServerMessage,
+    cegos: &seele_core::cego::ServidoresCegos,
+) {
+    if !seele_core::sala_cega::e_mensagem_cega(message) {
+        return;
+    }
+    let (mandar, convites, remetentes, cego, chaves) = match shared.room.lock() {
+        Ok(mut room) => (
+            room.cego_a_mandar(),
+            room.convites_criados(),
+            room.remetentes_chegados(),
+            !room.pode_mandar_em_claro(),
+            room.chaveiro()
+                .map(seele_core::chaveiro_cego::Chaveiro::chaves_de_midia)
+                .unwrap_or_default(),
+        ),
+        Err(_) => return,
+    };
+    // As chaves de mídia vão a quem cifra a voz e a tela (a época nova troca
+    // a chave dos cifradores vivos, mantendo o remetente).
+    let midia = client.midia_cega();
+    midia.chaves(cego, &chaves);
+    for mensagem in mandar {
+        if client.mandar_cego(mensagem).await.is_err() {
+            return;
+        }
+    }
+    for convite in convites {
+        shared.notify(&Event::ConviteCegoCriado {
+            token: convite.token,
+            segredo: convite.segredo,
+        });
+    }
+    // Os remetentes de mídia vão a quem cifra a voz e a tela.
+    midia.remetentes_chegaram(&remetentes);
+    if matches!(message, seele_core::ServerMessage::CegoEstado { .. }) {
+        let impressao = shared
+            .impressao_do_servidor
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(impressao) = impressao {
+            if let Err(erro) = cegos.lembrar(&impressao) {
+                tracing::warn!(%erro, "não consegui lembrar que o servidor é cego");
+            }
+        }
+    }
+}
+
 fn receber_a_mensagem_do_motor(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
     receber(shared, message);
     if let Some(caiu) = caiu_com_motivo(message) {

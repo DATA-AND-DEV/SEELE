@@ -37,6 +37,22 @@ function quandoFoi(segundos) {
   return `há ${Math.floor(passou / 86_400)} d`;
 }
 
+/**
+ * A sigla de duas letras de um servidor guardado, como o «CV» do protótipo
+ * (`Entry.tsx`, `iniciais`): as iniciais das duas primeiras palavras do nome,
+ * sem «do», «da», «de», «e»; sem nome, as duas primeiras do endereço.
+ */
+function siglaDoConhecido(conhecido) {
+  const nome = (conhecido.nome ?? "").trim();
+  if (nome) {
+    const palavras = (nome.match(/\S+/g) ?? []).filter((p) => !/^(d[aeo]s?|e)$/i.test(p));
+    const letras = palavras.slice(0, 2).map((p) => Array.from(p)[0] ?? "").join("");
+    if (palavras.length === 1) return Array.from(palavras[0]).slice(0, 2).join("").toLocaleUpperCase("pt-BR");
+    if (letras) return letras.toLocaleUpperCase("pt-BR");
+  }
+  return Array.from(siglaDoAlvo(conhecido.alvo)).slice(0, 2).join("");
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
 function linhaDoServidor(conhecido) {
   const item = elemento("li");
@@ -59,7 +75,7 @@ function linhaDoServidor(conhecido) {
   // A sigla continua sendo o que aparece sem imagem, e passa a sair do nome
   // quando ele existe: `CA` de «Casa» é o que alguém reconhece, e `19` de
   // `192.168.0.39` não é nada.
-  const ladrilho = elemento("span", "servidor-sigla", Array.from(siglaDoAlvo(nome))[0] ?? "");
+  const ladrilho = elemento("span", "servidor-sigla", siglaDoConhecido(conhecido));
   if (conhecido.icone) {
     ladrilho.style.backgroundImage = `url(${uriDeIcone(conhecido.icone)})`;
     ladrilho.textContent = "";
@@ -80,7 +96,8 @@ function linhaDoServidor(conhecido) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      const entrar = elemento("span", "servidor-entrar", "ENTRAR");
+      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»).
+      const entrar = elemento("span", "servidor-entrar", "Abrir →");
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),
@@ -90,7 +107,7 @@ function linhaDoServidor(conhecido) {
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
-  const esquecer = elemento("button", "servidor-esquecer", "REMOVER");
+  const esquecer = elemento("button", "servidor-esquecer", "Remover");
   esquecer.type = "button";
   esquecer.dataset.esquecer = conhecido.alvo;
   esquecer.title = `esquecer ${nome}`;
@@ -106,7 +123,7 @@ async function desenharServidores() {
     conhecidos = await invoke("conhecidos");
   } catch (falha) {
     console.warn("conhecidos:", falha);
-    $("servidores-vazio").textContent = "Não consegui ler a lista de servidores. Os arquivos foram preservados para recuperação.";
+    $("servidores-vazio").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado.";
     $("servidores-vazio").hidden = false;
     await avisarDadosLocais();
     return;
@@ -143,7 +160,7 @@ async function lerOsServidoresDaEntrada() {
   } catch (falha) {
     conhecidos = null;
     if (!PONTE_NO_LUGAR_DO_TAURI) {
-      $("boot-dados-locais").textContent = "Não consegui ler os servidores salvos. Os arquivos foram preservados para recuperação.";
+      $("boot-dados-locais").textContent = "Não deu para ler os servidores salvos. Nenhum arquivo foi apagado.";
       $("boot-dados-locais").hidden = false;
     }
   }
@@ -178,7 +195,7 @@ async function abrirServidores(voltarPara = document.activeElement) {
   await desenharServidores();
   $("servidores").hidden = false;
   $("servidores-endereco").focus();
-  anunciar("Onde você já esteve. Escape fecha.");
+  anunciar("Servidores em que você já entrou. Esc fecha.");
 }
 
 // O convite do navegador chega também numa aba já aberta. A identidade
@@ -233,7 +250,7 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
   if (esquecer) {
     try {
       await invoke("esquecer", { alvo: esquecer.dataset.esquecer });
-      anunciar("Servidor esquecido.");
+      anunciar("Servidor removido da lista.");
     } catch (falha) {
       console.warn("esquecer:", falha);
     }
@@ -254,63 +271,35 @@ new MutationObserver(() => {
 }).observe($("tela-boot"), { attributes: true, attributeFilter: ["hidden"] });
 lerOsServidoresDaEntrada();
 
-// O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
-//
-// **Quem lê é o Rust** (`ler_entrada`, tarefa 30 da F7; spec de 23/09, «Como um
-// texto colado é classificado»): todo texto vai a ele, e a tela segue pela
-// variante. O código com erro de digitação e o próprio código são ditos aqui,
-// sem consultar a rede; o código de outra pessoa vira o alvo `@CÓDIGO`, que se
-// basta sozinho.
-//
-// O link é resolvido **antes** de conectar, e não depois: ele carrega a
-// impressão digital do certificado, e é ela que faz quem recebe não precisar
-// conferi-la por outro canal. Tratá-lo como endereço perderia essa metade.
-$("servidores-forma").addEventListener("submit", async (evento) => {
-  evento.preventDefault();
-  const escrito = $("servidores-endereco").value.trim();
-  if (escrito === "") return;
-  // **O campo é zerado quando o link segue para uma tentativa** (lote R da F5,
-  // rodada 1). Um `seele://` colado aqui carrega o convite de uso único, e o
-  // campo só era zerado ao reabrir o diálogo: quem colava, entrava ou desistia
-  // deixava o token escrito num campo da página até a próxima vez. Por isso as
-  // duas saídas que levam o link adiante — `entrarPelaLinha` e
-  // `irParaOServidor`, logo abaixo — o zeram antes; dali em diante ele vive só
-  // em `escrito`, e segue o caminho da credencial da tentativa.
-  //
-  // O link que `analisar_convite` recusa **fica**: ele não inicia tentativa
-  // nenhuma e nada sai com ele, e mantê-lo deixa a pessoa corrigir o erro de
-  // digitação em vez de colar tudo de novo.
-  const consumirOCampo = () => {
-    $("servidores-endereco").value = "";
-  };
-  $("servidores-erro").hidden = true;
-
+/**
+ * **O que um texto colado pede**, para o campo deste diálogo e para o do `+`
+ * da trilha (o modal de baixo): os dois aceitam o mesmo e recusam com as
+ * mesmas frases, e por isso leem pelo mesmo caminho. Nada conecta aqui; quem
+ * chama decide o que fazer com cada desfecho:
+ *
+ * - `{ recusa }`: a frase, e nada sai com o texto;
+ * - `{ ligar: { alvo, nome } }`: o código de uma pessoa;
+ * - `{ outraLinha }`: o servidor é de outra linha (`entrarPelaLinha`);
+ * - `{ entrar: { alvo, token, linkColado } }`: um servidor, com o convite
+ *   quando o link trouxe um.
+ */
+async function lerOQueFoiColado(escrito) {
   let lida;
   try {
     lida = await invoke("ler_entrada", { texto: escrito });
   } catch (falha) {
     console.warn("ler_entrada:", falha);
-    recusarServidor(fraseDeErro(falha));
-    return;
+    return { recusa: fraseDeErro(falha) };
   }
-  if (lida === "CodigoComErro" || lida === "SeuCodigo") {
-    recusarServidor(ENTRADA_COLADA[lida]);
-    return;
-  }
+  if (lida === "CodigoComErro" || lida === "SeuCodigo") return { recusa: ENTRADA_COLADA[lida] };
   // **O código do servidor que não abre** (ADR 0069): cortado, com um símbolo
   // trocado, de outro endereço. O motivo vem inteiro do `ler_entrada`, com o
   // número de símbolos e o caractere, e a frase é a dele.
-  if (lida?.CodigoDoServidorComErro) {
-    recusarServidor(fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro));
-    return;
-  }
+  if (lida?.CodigoDoServidorComErro) return { recusa: fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro) };
   if (lida?.Codigo) {
     // Ligar: o nome é o que a agenda dá a quem tem esse código, e sem ele o
     // código, que é o que a pessoa colou.
-    consumirOCampo();
-    fecharServidores();
-    irParaOServidor(lida.Codigo.alvo, null, null, lida.Codigo.nome ?? lida.Codigo.codigo, null, true);
-    return;
+    return { ligar: { alvo: lida.Codigo.alvo, nome: lida.Codigo.nome ?? lida.Codigo.codigo } };
   }
 
   let alvo = lida?.Endereco ?? escrito;
@@ -335,22 +324,15 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
       // Perguntado antes de conectar de propósito: um servidor de outra linha
       // fala um protocolo que este cliente não alcança, e seria recusado sem
       // dizer uma palavra sobre si. O link chega antes disso. O Rust decide
-      // (`versoes::para_entrar`); `camada-versoes.js` conduz o resto, aqui
-      // mesmo, com a frase das conversas antes de abrir.
+      // (`versoes::para_entrar`); `camada-versoes.js` conduz o resto, com a
+      // frase das conversas antes de abrir.
       const ir = convite.para_entrar;
-      if (ir && typeof ir === "object") {
-        consumirOCampo();
-        entrarPelaLinha(ir, escrito);
-        return;
-      }
+      if (ir && typeof ir === "object") return { outraLinha: ir };
     } catch (falha) {
       console.warn("analisar_convite:", falha);
-      recusarServidor(fraseDeErro(falha));
-      return;
+      return { recusa: fraseDeErro(falha) };
     }
   }
-  consumirOCampo();
-  fecharServidores();
   // O link desce com a tentativa: se o servidor recusar por falar outra
   // versão, é ele que leva o SEELE daquela versão já ao servidor
   // (`entrarPelaRecusa`). Um endereço cru não tem link. **Quem diz o que é
@@ -360,6 +342,62 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   // não tem o que abrir.
   const eLink = escrito.startsWith("https:") || escrito.startsWith("seele:");
   const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
+  // O que o texto era, para a prévia do `+` dizer (`desenharAPrevia`): quem
+  // classifica continua sendo o `ler_entrada`, e aqui só se guarda a variante.
+  const tipo = lida?.Convite ? "link" : doCodigo ? "codigo" : "endereco";
+  return { entrar: { alvo, token, linkColado, tipo } };
+}
+
+// O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
+//
+// **Quem lê é o Rust** (`ler_entrada`, tarefa 30 da F7; spec de 23/09, «Como um
+// texto colado é classificado»): todo texto vai a ele, e a tela segue pela
+// variante (`lerOQueFoiColado`, logo acima). O código com erro de digitação e o
+// próprio código são ditos aqui, sem consultar a rede; o código de outra pessoa
+// vira o alvo `@CÓDIGO`, que se basta sozinho.
+//
+// O link é resolvido **antes** de conectar, e não depois: ele carrega a
+// impressão digital do certificado, e é ela que faz quem recebe não precisar
+// conferi-la por outro canal. Tratá-lo como endereço perderia essa metade.
+$("servidores-forma").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  const escrito = $("servidores-endereco").value.trim();
+  if (escrito === "") return;
+  // **O campo é zerado quando o link segue para uma tentativa** (lote R da F5,
+  // rodada 1). Um `seele://` colado aqui carrega o convite de uso único, e o
+  // campo só era zerado ao reabrir o diálogo: quem colava, entrava ou desistia
+  // deixava o token escrito num campo da página até a próxima vez. Por isso as
+  // duas saídas que levam o link adiante — `entrarPelaLinha` e
+  // `irParaOServidor`, logo abaixo — o zeram antes; dali em diante ele vive só
+  // em `escrito`, e segue o caminho da credencial da tentativa.
+  //
+  // O link que `analisar_convite` recusa **fica**: ele não inicia tentativa
+  // nenhuma e nada sai com ele, e mantê-lo deixa a pessoa corrigir o erro de
+  // digitação em vez de colar tudo de novo.
+  const consumirOCampo = () => {
+    $("servidores-endereco").value = "";
+  };
+  $("servidores-erro").hidden = true;
+
+  const lido = await lerOQueFoiColado(escrito);
+  if (lido.recusa) {
+    recusarServidor(lido.recusa);
+    return;
+  }
+  if (lido.ligar) {
+    consumirOCampo();
+    fecharServidores();
+    irParaOServidor(lido.ligar.alvo, null, null, lido.ligar.nome, null, true);
+    return;
+  }
+  if (lido.outraLinha) {
+    consumirOCampo();
+    entrarPelaLinha(lido.outraLinha, escrito);
+    return;
+  }
+  const { alvo, token, linkColado } = lido.entrar;
+  consumirOCampo();
+  fecharServidores();
   irParaOServidor(alvo, null, token, undefined, linkColado);
 });
 
@@ -373,6 +411,495 @@ window.addEventListener(
     evento.preventDefault();
     evento.stopPropagation();
     fecharServidores();
+  },
+  true,
+);
+
+// ------------------------------------------- o `+` da trilha: mais um servidor
+//
+// **Entrar em mais um servidor sem sair deste** (desenho de 01/12, «O + abre um
+// modal»). O `+` levava à tela inicial sem fechar nada, e mesmo assim tirava a
+// conversa da frente: «clicar em mais e voltar para a tela inicial é
+// desconfortável». Agora ele abre este modal por cima da sessão: cola-se o link
+// ou o código, ENTRAR, e a sessão nova abre na trilha ao lado das outras.
+//
+// **O caminho é o da tela inicial**, e não um novo: o texto é lido por
+// `lerOQueFoiColado`, como no diálogo de cima, e a entrada é `irParaOServidor`,
+// com os ganchos deste modal. Quem decide o que é sucesso e o que é recusa
+// continua sendo o `conectar` (`tela-boot.js`); daqui só se escolhe ONDE a
+// recusa é dita:
+//
+// - **a recusa simples** (o link que não abre, o servidor fora do ar, a chave
+//   que não confere…) fica no modal, com a frase de sempre, e a sessão de baixo
+//   continua na vista;
+// - **a recusa que tem tela própria** — a espera da portaria, a pergunta dos
+//   MODs, o campo da senha, a outra versão — vai à entrada sem sair de nenhuma
+//   sessão (`irParaAEntradaSemSair`), que é onde ela sabe se desenhar. Escrevê-la
+//   numa tela escondida atrás da sessão é o defeito que `trocarDeServidor`
+//   (`tela-sessao.js`) já conta.
+
+// **A janela «Adicionar um servidor»** (Interface 2.0, protótipo aprovado
+// `AddServer.tsx`). O modal acima virou o segundo passo de três:
+//
+// - `escolha`: «Entrar com um convite» e «Criar um servidor». Criar leva ao
+//   fluxo de hospedar que já existe (`abrirHospedagem`, em `tela-boot.js`); no
+//   navegador e no celular, que não hospedam, diz onde se cria;
+// - `convite`: o formulário de antes, com os mesmos ids e a mesma leitura
+//   (`lerOQueFoiColado`). O botão agora é VER SERVIDOR: nada é discado ao colar;
+// - `previa`: o que o app já sabe do convite sem discar — o tipo (link, código
+//   do servidor, endereço, código de uma pessoa), o nome e a imagem quando já
+//   se esteve lá (`conhecidos`), o convite de uso único — e o ENTRAR, que é o
+//   caminho de sempre (`irParaOServidor` com os ganchos deste modal).
+//
+// **Fechar não perde o que se digitou** (pedido do dono). O texto do campo
+// fica em `rascunhoDoConvite`, numa variável desta janela, e volta ao campo ao
+// reabrir; o campo da página continua saindo vazio ao fechar, que é a regra do
+// diálogo de cima para um link que pode levar o convite de uso único. O
+// rascunho acaba quando o texto segue para uma tentativa — daí em diante ele
+// vive só na tentativa, como antes — e quando a pessoa sai de todo servidor
+// (`esquecerORascunhoDoConvite`, chamada pela saída para a entrada).
+//
+// **Com a ponte de uma sessão só** (o app de antes do contrato de várias
+// sessões), entrar noutro servidor é sair deste: a janela é a mesma, e o
+// ENTRAR da prévia pergunta antes, com o nome do servidor que fica para trás
+// (`pedirTrocaDeServidor`), levando o convite junto. Criar, idem, pela
+// confirmação do `pedirAEntrada`.
+
+/** Para onde o teclado volta quando o modal fecha: o `+`. */
+let focoAntesDeEntrarEmMaisUm = null;
+/** A tentativa do modal em curso (os ganchos que o `conectar` chama), ou `null`. */
+let entradaPeloModal = null;
+/** O que foi digitado no campo do convite e ainda não seguiu para tentativa nenhuma. */
+let rascunhoDoConvite = "";
+/** O passo em que a janela fechou, para reabrir nele (a prévia volta ao convite). */
+let passoGuardado = "escolha";
+/** A leitura que a prévia mostra: o `lerOQueFoiColado` e o texto que a deu. */
+let leituraDaPrevia = null;
+/** Desde a última abertura, um texto seguiu para uma tentativa (e saiu do rascunho). */
+let conviteSeguiu = false;
+
+/**
+ * Hospedar só existe no app do computador: nem a página, nem o celular. A casca
+ * do celular se diz pelo `CELULAR` que ela põe de pé (como `onde`, em
+ * `base.js`), e não pela marca no documento, que o desktop não lê.
+ */
+function podeHospedarAqui() {
+  const naPagina = typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI;
+  const noCelular = typeof CELULAR === "object" && CELULAR !== null;
+  return !naPagina && !noCelular;
+}
+
+/** Os textos do modal, de `frases.js`, postos uma vez. */
+function escreverEntrarEmMaisUm() {
+  const frases = FRASES_DE_ENTRAR_EM_MAIS_UM;
+  const f = FRASES_DE_ADICIONAR;
+  $("entrar-mais-rotulo").textContent = frases.rotulo;
+  $("entrar-mais-campo").placeholder = frases.exemplo;
+  $("entrar-mais-entrar").textContent = f.verServidor;
+  $("entrar-mais-cancelar").textContent = f.cancelar;
+  $("adicionar-dica").textContent = f.dica;
+  $("adicionar-convite-nome").textContent = f.convite;
+  $("adicionar-convite-nota").textContent = f.conviteNota;
+  $("adicionar-criar-nome").textContent = f.criar;
+  $("adicionar-criar-nota").textContent = podeHospedarAqui() ? f.criarNota : f.criarNotaSoNoApp;
+  $("adicionar-so-no-app-frase").textContent = f.soNoApp;
+  $("adicionar-so-no-app-convite").textContent = f.convite;
+  $("adicionar-fechar").setAttribute("aria-label", f.fechar);
+  porOTitulo($("adicionar-fechar"), f.fechar);
+  const mais = $("trilha-adicionar");
+  mais.setAttribute("aria-label", f.botao);
+}
+escreverEntrarEmMaisUm();
+
+/**
+ * Mostra um passo da janela: o título, o subtítulo, o voltar e o corpo dele.
+ * O foco vai ao título (o leitor de tela anuncia onde se está), menos no
+ * convite, onde vai ao campo: é para colar.
+ */
+function mostrarPasso(passo, { focar = true } = {}) {
+  const f = FRASES_DE_ADICIONAR;
+  const caixa = $("entrar-mais");
+  caixa.dataset.passo = passo;
+  porOEscondido($("adicionar-escolha"), passo !== "escolha");
+  porOEscondido($("adicionar-so-no-app"), passo !== "so-no-app");
+  porOEscondido($("entrar-mais-forma"), passo !== "convite");
+  porOEscondido($("adicionar-previa"), passo !== "previa");
+  const titulos = {
+    escolha: [f.titulo, f.sub],
+    "so-no-app": [f.criar, f.criarNotaSoNoApp],
+    convite: [f.convite, f.conviteSub],
+    previa: [$("adicionar-previa-nome").textContent || f.convite, f.previaSub],
+  };
+  const [titulo, sub] = titulos[passo];
+  $("entrar-mais-titulo").textContent = titulo;
+  $("adicionar-sub").textContent = sub;
+  const voltar = $("adicionar-voltar");
+  porOEscondido(voltar, passo === "escolha");
+  const rotuloDoVoltar = passo === "previa" ? f.voltarAoConvite : f.voltarAsEscolhas;
+  voltar.setAttribute("aria-label", rotuloDoVoltar);
+  porOTitulo(voltar, rotuloDoVoltar);
+  if (!focar) return;
+  if (passo === "convite") $("entrar-mais-campo").focus();
+  else $("entrar-mais-titulo").focus();
+}
+
+/**
+ * Abre a janela no passo em que ela fechou, com o rascunho de volta no campo.
+ * A primeira vez (e depois de uma tentativa) abre nas duas escolhas.
+ */
+function abrirEntrarEmMaisUm(voltarPara = document.activeElement) {
+  focoAntesDeEntrarEmMaisUm = voltarPara;
+  conviteSeguiu = false;
+  $("entrar-mais-erro").hidden = true;
+  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
+  $("entrar-mais-campo").value = rascunhoDoConvite;
+  mostrarQueEstaEntrando(false);
+  $("entrar-mais").hidden = false;
+  mostrarPasso(passoGuardado === "previa" ? "convite" : passoGuardado);
+  anunciar(FRASES_DE_ADICIONAR.abriu);
+}
+
+/**
+ * Fecha a janela. **O que estava escrito fica guardado** (`rascunhoDoConvite`),
+ * e o campo da página sai vazio: um link colado pode levar o convite de uso
+ * único, e não fica escrito numa página escondida (a regra do diálogo de cima).
+ */
+function fecharEntrarEmMaisUm(devolverOFoco = true) {
+  if ($("entrar-mais").hidden) return;
+  rascunhoDoConvite = $("entrar-mais-campo").value;
+  // O passo em que se estava, menos depois de uma tentativa com o campo vazio:
+  // aí o que se fez foi entrar (ou desistir de entrar), e a próxima abertura
+  // começa nas escolhas.
+  const passo = $("entrar-mais").dataset.passo || "escolha";
+  passoGuardado = conviteSeguiu && rascunhoDoConvite === "" ? "escolha" : passo;
+  $("entrar-mais").hidden = true;
+  $("entrar-mais-campo").value = "";
+  mostrarQueEstaEntrando(false);
+  if (devolverOFoco && focavel(focoAntesDeEntrarEmMaisUm)) focoAntesDeEntrarEmMaisUm.focus();
+  focoAntesDeEntrarEmMaisUm = null;
+}
+
+/**
+ * O texto seguiu para uma tentativa: o rascunho acaba, e a próxima abertura é
+ * nas duas escolhas. Daqui em diante o link vive só na tentativa.
+ */
+function consumirORascunhoDoConvite() {
+  conviteSeguiu = true;
+  rascunhoDoConvite = "";
+  passoGuardado = "escolha";
+  leituraDaPrevia = null;
+  $("entrar-mais-campo").value = "";
+}
+
+/** A saída de todo servidor esquece o rascunho: ele era desta visita. */
+function esquecerORascunhoDoConvite() {
+  if (!$("entrar-mais").hidden) fecharEntrarEmMaisUm(false);
+  consumirORascunhoDoConvite();
+}
+
+/** Enquanto a tentativa anda: o botão apagado, e a linha diz que está entrando. */
+function mostrarQueEstaEntrando(sim) {
+  $("entrar-mais-entrar").disabled = sim;
+  $("adicionar-previa-entrar").disabled = sim;
+  $("entrar-mais-campo").readOnly = sim;
+  $("entrar-mais-estado").textContent = sim ? FRASES_DE_ENTRAR_EM_MAIS_UM.entrando : "";
+}
+
+/** A frase da recusa, dentro do modal, e o teclado de volta ao campo. */
+function recusarNoModal(frase, motivo = null) {
+  mostrarQueEstaEntrando(false);
+  // A recusa do servidor chega com a prévia na tela: volta ao convite, que é
+  // onde se cola outro.
+  if ($("entrar-mais").dataset.passo !== "convite") mostrarPasso("convite", { focar: false });
+  const erro = $("entrar-mais-erro");
+  erro.hidden = false;
+  erro.textContent = frase;
+  // A falha de rede ganha o TESTAR A CONEXÃO, como na entrada.
+  oferecerOTesteDeConexao($("entrar-mais-teste"), motivo);
+  $("entrar-mais-campo").focus();
+}
+
+/**
+ * **A recusa que tem tela própria**, e por isso não cabe no modal: a espera da
+ * portaria (`levarParaAEspera`), a pergunta dos MODs (`levarParaOAceiteDeMods`),
+ * o campo da senha debaixo de CREDENCIAL RECUSADA (`oferecerASenhaNaEntrada`) e
+ * a outra versão (`entrarPelaRecusa`) moram na entrada.
+ */
+function recusaTemTelaPropria(motivo) {
+  const razao = motivo?.Refused?.reason;
+  return Boolean(
+    motivo?.ModsNaoAceitos || motivo?.OutraLinha?.servidor ||
+      razao === "AdmissionPending" || razao === "CredentialRejected",
+  );
+}
+
+/**
+ * **O que a tela mostrava fica guardado com a sessão de antes**, como numa
+ * troca pela trilha (`verSessao`). Quando o `connect` responde, `invoke` já pôs
+ * a sessão nova na vista; por isso a guarda é feita com a vista de antes, posta
+ * e tirada sem espera nenhuma no meio, para nada sair carimbado com a errada.
+ */
+function guardarAVistaDeAntes(antes) {
+  if (antes.sessao === null || $("tela-sessao").hidden) return;
+  const nova = { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao };
+  vistaDaJanela.sessao = antes.sessao;
+  vistaDaJanela.geracao = antes.geracao;
+  try {
+    guardarOEstadoDaVista(antes.sessao);
+    fecharOQueEDaSessao();
+    esquecerOEstadoDaSessao();
+  } finally {
+    vistaDaJanela.sessao = nova.sessao;
+    vistaDaJanela.geracao = nova.geracao;
+  }
+}
+
+/**
+ * Os ganchos de uma tentativa do modal, que o `conectar` chama no desfecho.
+ *
+ * `largada` é a tentativa que a pessoa deixou de esperar aqui (CANCELAR ou
+ * Escape com ela no ar): ela não tem como ser desfeita, e o desfecho dela
+ * aparece onde apareceria sem o modal — a sessão nova abre; a recusa, na entrada.
+ */
+function ganchosDoModal() {
+  const tentativa = {
+    antes: { sessao: vistaDaJanela.sessao, geracao: vistaDaJanela.geracao },
+    largada: false,
+    /** Entrou: o modal fecha e a tela é da sessão nova (`depoisDeConectar`). */
+    entrou() {
+      if (entradaPeloModal === tentativa) entradaPeloModal = null;
+      if (!tentativa.largada) fecharEntrarEmMaisUm(false);
+      guardarAVistaDeAntes(tentativa.antes);
+    },
+    /**
+     * Recusou: diz no modal e responde `true`, ou leva à entrada e responde
+     * `false`, para o `conectar` seguir pelo caminho de sempre.
+     */
+    recusou(motivo, frase) {
+      if (entradaPeloModal === tentativa) entradaPeloModal = null;
+      if (!tentativa.largada && !recusaTemTelaPropria(motivo)) {
+        recusarNoModal(frase(), motivo);
+        // O `connect` revogou a vista no Rust (os MODs dela param); a sessão de
+        // antes volta a ela pelo mesmo caminho da trilha.
+        if (tentativa.antes.sessao !== null && typeof verSessao === "function") {
+          verSessao(tentativa.antes.sessao).catch((falha) => console.warn("ver sessão:", falha));
+        }
+        return true;
+      }
+      fecharEntrarEmMaisUm(false);
+      irParaAEntradaSemSair();
+      return false;
+    },
+  };
+  return tentativa;
+}
+
+/** CANCELAR, Escape, o × e o clique no véu. */
+function desistirDeEntrarEmMaisUm() {
+  const emCurso = entradaPeloModal;
+  if (emCurso) {
+    emCurso.largada = true;
+    entradaPeloModal = null;
+  }
+  fecharEntrarEmMaisUm();
+}
+
+/** O nome e a imagem de um servidor onde já se esteve, ou `null`. */
+async function conhecidoPeloAlvo(alvo) {
+  try {
+    const lista = await invoke("conhecidos");
+    return (Array.isArray(lista) ? lista : []).find((c) => c.alvo === alvo) ?? null;
+  } catch (falha) {
+    console.warn("conhecidos:", falha);
+    return null;
+  }
+}
+
+/**
+ * **A prévia do convite**: o que o app sabe sem discar. Nada aqui inventa o
+ * que o link não traz — o nome do servidor só aparece de quem já esteve lá, e
+ * a regra da porta (aprovação, senha) é dita como o que se descobre ao bater.
+ */
+async function desenharAPrevia(lido) {
+  const f = FRASES_DE_ADICIONAR;
+  const fatos = [];
+  let nome = "";
+  let tipo = "";
+  let icone = null;
+  let botao = f.entrar;
+  if (lido.ligar) {
+    nome = lido.ligar.nome;
+    tipo = f.tipo.pessoa;
+    botao = f.ligar;
+    fatos.push(f.pessoa(lido.ligar.nome));
+  } else if (lido.outraLinha) {
+    nome = lido.escrito;
+    tipo = f.tipo.link;
+    botao = f.continuar;
+    fatos.push(f.outraVersao);
+  } else {
+    const { alvo, token, tipo: qual } = lido.entrar;
+    const conhecido = await conhecidoPeloAlvo(alvo);
+    nome = conhecido?.nome || alvo;
+    icone = conhecido?.icone ?? null;
+    tipo = f.tipo[qual] ?? f.tipo.endereco;
+    fatos.push(conhecido ? f.jaEsteve(quandoFoi(conhecido.visto_em)) : f.primeiraVez);
+    if (token) fatos.push(f.usoUnico);
+    fatos.push(f.porta);
+    const varias = typeof variasSessoes === "function" && variasSessoes();
+    if (!$("tela-sessao").hidden) fatos.push(varias ? f.continua : f.sai(nomeDesteServidor()));
+  }
+  const marca = $("adicionar-previa-marca");
+  marca.textContent = icone ? "" : Array.from(siglaDoAlvo(nome)).slice(0, 2).join("");
+  marca.style.backgroundImage = icone ? `url(${uriDeIcone(icone)})` : "";
+  marca.dataset.comImagem = icone ? "sim" : "nao";
+  $("adicionar-previa-nome").textContent = nome;
+  $("adicionar-previa-tipo").textContent = tipo;
+  // Como a prévia do protótipo (`AddServer.tsx`): a regra da porta vem primeiro,
+  // com o escudo; os outros fatos, embaixo, mais discretos (`camada-servidores.css`).
+  const ordem = [...fatos.filter((frase) => frase === f.porta), ...fatos.filter((frase) => frase !== f.porta)];
+  repovoar($("adicionar-previa-fatos"), ordem.map((frase) => {
+    const li = elemento("li", frase === f.porta ? "adicionar-previa-porta" : "", frase);
+    if (frase === f.porta) li.prepend($("adicionar-previa-escudo").content.cloneNode(true));
+    return li;
+  }));
+  $("adicionar-previa-entrar").textContent = botao;
+}
+
+$("entrar-mais-forma").addEventListener("submit", async (evento) => {
+  evento.preventDefault();
+  if (entradaPeloModal) return;
+  const escrito = $("entrar-mais-campo").value.trim();
+  if (escrito === "") return;
+  $("entrar-mais-erro").hidden = true;
+  oferecerOTesteDeConexao($("entrar-mais-teste"), null);
+  mostrarQueEstaEntrando(true);
+  // **Ler não é discar**: `ler_entrada` e `analisar_convite` só leem o texto
+  // (o link fica guardado no Rust para o `connect` conferir a impressão
+  // digital, como sempre que um link é colado). Quem disca é o ENTRAR da
+  // prévia, logo abaixo.
+  const lido = await lerOQueFoiColado(escrito);
+  // Fechado enquanto lia: nada segue.
+  if ($("entrar-mais").hidden) return;
+  mostrarQueEstaEntrando(false);
+  if (lido.recusa) {
+    // O texto recusado fica, como no diálogo de cima: nada saiu com ele, e a
+    // pessoa corrige em vez de colar de novo.
+    recusarNoModal(lido.recusa);
+    return;
+  }
+  leituraDaPrevia = { ...lido, escrito };
+  await desenharAPrevia(leituraDaPrevia);
+  if ($("entrar-mais").hidden) return;
+  mostrarPasso("previa");
+});
+
+/** O ENTRAR da prévia: a tentativa, pelo caminho da tela inicial. */
+async function entrarPelaPrevia() {
+  const lido = leituraDaPrevia;
+  if (!lido || entradaPeloModal) return;
+  const { escrito } = lido;
+  // Daqui em diante o texto segue para uma tentativa, e sai do rascunho.
+  consumirORascunhoDoConvite();
+  if (lido.ligar) {
+    // O código de uma pessoa liga, e ligar já soma uma sessão pela entrada,
+    // com o CHAMANDO e a recusa dela (`irParaOServidorNativo`).
+    fecharEntrarEmMaisUm(false);
+    irParaOServidor(lido.ligar.alvo, null, null, lido.ligar.nome, null, true);
+    return;
+  }
+  if (lido.outraLinha) {
+    // A pergunta da outra versão mora no diálogo de servidores.
+    fecharEntrarEmMaisUm(false);
+    await abrirServidores($("trilha-adicionar"));
+    entrarPelaLinha(lido.outraLinha, escrito);
+    return;
+  }
+  const { alvo, token, linkColado } = lido.entrar;
+  const naSessao = !$("tela-sessao").hidden;
+  const varias = typeof variasSessoes === "function" && variasSessoes();
+  if (naSessao && !varias) {
+    // **A ponte de uma sessão só**: entrar noutro é sair deste. A caixa de
+    // sempre pergunta, com o nome do que fica para trás; confirmado, sai e
+    // entra pelo caminho do link colado da tela inicial (`irParaOServidor`,
+    // já fora da sessão), que é o que leva o convite de uso único. O token
+    // vive só nesta closure até lá: cancelar a caixa o larga.
+    fecharEntrarEmMaisUm(false);
+    pedirTrocaDeServidor(alvo, undefined, $("adicionar-previa-nome").textContent, false,
+      () => irParaOServidor(alvo, null, token, undefined, linkColado));
+    return;
+  }
+  mostrarQueEstaEntrando(true);
+  const tentativa = ganchosDoModal();
+  entradaPeloModal = tentativa;
+  await irParaOServidor(alvo, null, token, undefined, linkColado, false, tentativa);
+  // Uma tentativa que nem chegou ao desfecho (outra a substituiu): o modal não
+  // fica preso em «entrando».
+  if (entradaPeloModal === tentativa) {
+    entradaPeloModal = null;
+    mostrarQueEstaEntrando(false);
+  }
+}
+
+/**
+ * «Criar um servidor»: o fluxo de hospedar que já existe (`abrirHospedagem`).
+ * Com várias sessões, vai à entrada sem sair de nenhuma, que é onde a
+ * hospedagem se desenha; com uma só, pergunta antes de sair desta.
+ */
+function criarUmServidor() {
+  if (!podeHospedarAqui()) {
+    mostrarPasso("so-no-app");
+    return;
+  }
+  fecharEntrarEmMaisUm(false);
+  const abrir = () => abrirHospedagem().catch((falha) => console.warn("hospedar:", falha));
+  if ($("tela-sessao").hidden) {
+    abrir();
+    return;
+  }
+  if (typeof variasSessoes === "function" && variasSessoes()) {
+    irParaAEntradaSemSair();
+    abrir();
+    return;
+  }
+  pedirAEntrada(abrir);
+}
+
+$("adicionar-convite").addEventListener("click", () => mostrarPasso("convite"));
+$("adicionar-so-no-app-convite").addEventListener("click", () => mostrarPasso("convite"));
+$("adicionar-criar").addEventListener("click", criarUmServidor);
+$("adicionar-previa-entrar").addEventListener("click", () => {
+  entrarPelaPrevia().catch((falha) => console.warn("entrar pela prévia:", falha));
+});
+$("adicionar-voltar").addEventListener("click", () => {
+  mostrarPasso($("entrar-mais").dataset.passo === "previa" ? "convite" : "escolha");
+});
+$("adicionar-fechar").addEventListener("click", desistirDeEntrarEmMaisUm);
+$("entrar-mais-cancelar").addEventListener("click", desistirDeEntrarEmMaisUm);
+fecharAoClicarFora("entrar-mais", desistirDeEntrarEmMaisUm);
+
+window.addEventListener(
+  "keydown",
+  (evento) => {
+    if ($("entrar-mais").hidden) return;
+    if (evento.key === "Escape") {
+      evento.preventDefault();
+      evento.stopPropagation();
+      desistirDeEntrarEmMaisUm();
+      return;
+    }
+    // O Tab dá a volta dentro do modal: atrás dele está a sessão.
+    if (evento.key !== "Tab") return;
+    const caixa = $("entrar-mais");
+    const lista = [...caixa.querySelectorAll("input, button")].filter((n) => !n.disabled && !n.hidden && n.offsetParent !== null);
+    if (lista.length === 0) return;
+    const primeiro = lista[0];
+    const ultimo = lista[lista.length - 1];
+    const ativo = document.activeElement;
+    if (!caixa.contains(ativo) || (evento.shiftKey && ativo === primeiro) || (!evento.shiftKey && ativo === ultimo)) {
+      evento.preventDefault();
+      (evento.shiftKey ? ultimo : primeiro).focus();
+    }
   },
   true,
 );
@@ -394,8 +921,13 @@ window.addEventListener(
  * `linkColado` é o `seele://` colado, quando houve um, para a recusa por versão o
  * levar à outra (`entrarPelaRecusa`). De dentro de uma sessão ele não segue: a
  * troca pergunta antes, e volta pelo alvo.
+ *
+ * `pelaJanela` é a terceira origem: o modal do `+` da trilha
+ * (`entrarEmMaisUm`, logo abaixo), que soma uma sessão **por cima** da que está
+ * na vista. Ele traz os ganchos que o `conectar` chama no desfecho, e a resposta
+ * é a promessa da tentativa.
  */
-function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = false) {
+function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = false, pelaJanela = null) {
   // **`@CÓDIGO` disca a sala pessoal primeiro, nas duas cascas** (ADR 0068). A
   // conversa direta vinha antes, e entre dois apps ela sempre respondia: a sala,
   // que é o caminho com o motor nativo e com até seis pessoas, nunca era usada.
@@ -404,7 +936,7 @@ function irParaOServidor(alvo, apelido, token, nome, linkColado = null, ligar = 
   // só na página, como recuo de um código sem sala
   // (`recuarParaAConversaDireta`), e quem a chama é o `catch` do `conectar`,
   // com o motivo na mão.
-  return irParaOServidorNativo(alvo, apelido, token, nome, linkColado, ligar);
+  return irParaOServidorNativo(alvo, apelido, token, nome, linkColado, ligar, pelaJanela);
 }
 
 /** A conversa direta não chegou a começar: a frase, na linha de erro da entrada. */
@@ -440,9 +972,16 @@ function recuarParaAConversaDireta(alvo, apelido, motivo, dizer) {
   return true;
 }
 
-function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, ligar = false) {
+function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, ligar = false, pelaJanela = null) {
   const naSessao = !$("tela-sessao").hidden;
-  if (naSessao && ligar && typeof variasSessoes === "function" && variasSessoes()) {
+  if (pelaJanela) {
+    // **O modal do `+` soma por cima da sessão** (desenho de 01/12): nem a
+    // entrada, nem a caixa da troca. A sessão da vista fica na tela enquanto a
+    // tentativa anda; o desfecho é do `conectar`, pelos ganchos do modal — a
+    // sessão nova abre, a recusa simples fica no modal, e o que tem tela própria
+    // (a espera da portaria, a pergunta dos MODs, a senha) leva à entrada sem
+    // sair de nenhuma, como o `+` levava antes.
+  } else if (naSessao && ligar && typeof variasSessoes === "function" && variasSessoes()) {
     // Ligar soma uma sessão (E3 da 0.17): as abertas continuam, e não há o que
     // confirmar. A entrada mostra o CHAMANDO e a recusa.
     irParaAEntradaSemSair();
@@ -476,7 +1015,7 @@ function irParaOServidorNativo(alvo, apelido, token, nome, linkColado = null, li
   if (audio) avisarDoMicrofoneDaLigacao(audio);
   // Numa ligação, o nome de quem é chamado vai junto: é dele que saem o
   // CHAMANDO e as frases de quem liga (tarefa 28 da F7).
-  conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null)
+  return conectar(alvo, apelido || undefined, token, linkColado ?? null, ligar ? { nome } : null, pelaJanela)
     .catch((falha) => console.warn("conectar:", falha))
     .finally(() => {
       if (audio) {
@@ -545,21 +1084,21 @@ async function desenharMalha() {
   // desta tela, e o comentário de APARÊNCIA a diz inteira: uma linha que
   // informa vale mais que um controle que promete.
   $("malha-assiste-estado").textContent = assiste
-    ? "aceito: a tela pode vir de outra pessoa"
-    : "não aceito: a tela vem sempre do servidor";
+    ? "Sim: posso receber telas repassadas por outra pessoa"
+    : "Não: recebo as telas só do servidor";
   $("malha-empresta-estado").textContent = empresta
-    ? "aceito: posso servir a tela a mais alguém"
-    : "não empresto a minha subida";
-  $("malha-assiste").textContent = assiste ? "DESLIGAR" : "LIGAR";
-  $("malha-empresta").textContent = empresta ? "DESLIGAR" : "LIGAR";
+    ? "Sim: uso minha internet para repassar a tela a outra pessoa"
+    : "Não: não uso minha internet para repassar telas";
+  $("malha-assiste").textContent = assiste ? "Desativar" : "Ativar";
+  $("malha-empresta").textContent = empresta ? "Desativar" : "Ativar";
 
   // O teto vem do núcleo, e não escrito aqui: duas cópias do mesmo número
   // divergem no dia em que ele subir, e a tela passaria a prometer o que o
   // cliente não cumpre.
   $("malha-teto").textContent =
     malhaEmMaos.teto_desta_versao === 1
-      ? "Esta versão serve no máximo uma pessoa por vez."
-      : `Esta versão serve no máximo ${malhaEmMaos.teto_desta_versao} pessoas ao mesmo tempo.`;
+      ? "Você repassa a tela para no máximo 1 pessoa por vez."
+      : `Você repassa a tela para no máximo ${malhaEmMaos.teto_desta_versao} pessoas ao mesmo tempo.`;
 }
 
 /** Guarda a escolha, e a declara na sessão se houver uma. */
@@ -576,8 +1115,8 @@ async function guardarMalha(empresta, assiste) {
     // de desligar precisa saber que isso já aconteceu.
     estado.textContent =
       empresta || assiste
-        ? "Guardado. Vale nesta sessão e nas próximas."
-        : "Guardado: você não participa da malha. A tela vem do servidor.";
+        ? "Salvo. Vale agora e nas próximas vezes."
+        : "Salvo. Você não repassa telas e recebe tudo do servidor.";
   } catch (falha) {
     estado.textContent = fraseDeErro(falha);
   }
@@ -595,3 +1134,364 @@ $("malha-empresta").addEventListener("click", () => {
     console.warn("malha:", falha),
   );
 });
+
+// REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN»
+// (desenho de alcance, §2): o relay é da conta de quem usa, e só no app.
+// ------------------------------------------------------------------ REDE
+//
+// O relay da Cloudflare de cada um (desenho de alcance, §2). A regra é do
+// núcleo (`seele_core::relay_cloudflare`): a chave, o aceite, o teto e o uso do
+// mês moram lá, e cada comando devolve o estado novo, que esta tela só desenha.
+// O token entra pelo campo de senha, vai ao Rust e o campo se esvazia: ele
+// nunca volta à tela.
+
+/** O último estado que o Rust mandou (`EstadoDoRelay`). */
+let relayEmMaos = null;
+
+/** A frase de uma recusa do Rust, pelo código; nunca o texto colado. */
+function fraseDoRelayRecusado(codigo) {
+  return FRASES_DO_RELAY.recusas[codigo] ?? FRASES_DO_RELAY.desconhecida;
+}
+
+/** O mês `AAAA-MM` por extenso: «dezembro de 2026». */
+function mesDoRelay(mes) {
+  const [ano, numero] = String(mes ?? "").split("-");
+  const nome = FRASES_DO_RELAY.meses[Number(numero) - 1];
+  return nome && ano ? `${nome} de ${ano}` : String(mes ?? "");
+}
+
+/** Bytes em GB, como a Cloudflare conta (decimal), com uma casa. */
+function gbDoRelay(bytes) {
+  return (Number(bytes || 0) / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+}
+
+/** O aceite, com as palavras entre `*` em destaque, montado por DOM. */
+function desenharAceiteDoRelay() {
+  const alvo = $("rede-relay-aceite");
+  if (alvo.childNodes.length) return;
+  FRASES_DO_RELAY.aceite.split("*").forEach((pedaco, i) => {
+    if (i % 2 === 1) {
+      const forte = document.createElement("strong");
+      forte.textContent = pedaco;
+      alvo.append(forte);
+    } else {
+      alvo.append(document.createTextNode(pedaco));
+    }
+  });
+}
+
+/**
+ * **A nuvem de voz e tela fica fora do app na 2.0** (decisão do coordenador,
+ * a confirmar pelo dono): o interruptor único. Desligado, os blocos
+ * `[data-nuvem-no-app]` de REDE ficam escondidos e `desenharNuvem` não pergunta
+ * nada ao Rust. A hospedagem do app já passa sempre `nuvem: None`
+ * (`seele_server::hospedagem`); a nuvem só liga no `seeled --nuvem <arquivo>`,
+ * para quem quiser testar. O código e o aceite ficam: para voltar, `true`.
+ */
+const NUVEM_NO_APP = false;
+
+for (const bloco of document.querySelectorAll("[data-nuvem-no-app]")) bloco.hidden = !NUVEM_NO_APP;
+
+/** Desenha a seção REDE a partir do estado do Rust. */
+async function desenharRede() {
+  desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
+  desenharNuvem().catch((falha) => console.warn("nuvem:", falha));
+  desenharAceiteDoRelay();
+  $("rede-relay-onde").textContent = FRASES_DO_RELAY.onde;
+  $("rede-relay-por-app").textContent = FRASES_DO_RELAY.porApp;
+  try {
+    relayEmMaos = await invoke("relay_cloudflare");
+  } catch (falha) {
+    $("rede-relay-status").textContent = fraseDoRelayRecusado(falha);
+    return;
+  }
+  pintarRede(relayEmMaos);
+}
+
+function pintarRede(estado) {
+  if (!estado) return;
+  relayEmMaos = estado;
+  $("rede-relay-estado").textContent = estado.configurado
+    ? FRASES_DO_RELAY.comChave(estado.final_da_chave ?? "")
+    : FRASES_DO_RELAY.semChave;
+  $("rede-relay-esquecer").hidden = !estado.configurado;
+  $("rede-relay-aceite-estado").textContent = estado.aceito ? FRASES_DO_RELAY.aceito : FRASES_DO_RELAY.naoAceito;
+  $("rede-relay-aceitar").textContent = estado.aceito ? FRASES_DO_RELAY.botaoRetirar : FRASES_DO_RELAY.botaoAceitar;
+  // O campo do limite só é reescrito quando ninguém está digitando nele.
+  if (document.activeElement !== $("rede-relay-teto")) $("rede-relay-teto").value = String(estado.teto_gb);
+  const mes = mesDoRelay(estado.mes);
+  const noTeto = Number(estado.usados_no_mes) >= Number(estado.teto_gb) * 1e9;
+  $("rede-relay-uso").textContent = noTeto
+    ? FRASES_DO_RELAY.noTeto({ mes, teto: estado.teto_gb.toLocaleString("pt-BR") })
+    : FRASES_DO_RELAY.uso({ mes, usados: gbDoRelay(estado.usados_no_mes), teto: estado.teto_gb.toLocaleString("pt-BR") });
+}
+
+/** Faz um pedido ao relay, desenha o estado que volta e escreve a frase. */
+async function mexerNoRelay(pedido, frase) {
+  const status = $("rede-relay-status");
+  try {
+    const estado = await pedido();
+    pintarRede(estado);
+    status.textContent = typeof frase === "function" ? frase(estado) : frase;
+    return true;
+  } catch (falha) {
+    status.textContent = fraseDoRelayRecusado(falha);
+    return false;
+  }
+}
+
+$("rede-relay-guardar").addEventListener("click", async () => {
+  const id = $("rede-relay-id").value;
+  const token = $("rede-relay-token").value;
+  // O token sai do campo já, guardado ou não: um segredo esquecido num campo é
+  // um segredo à vista de quem passar pela tela.
+  $("rede-relay-token").value = "";
+  const guardou = await mexerNoRelay(
+    () => invoke("configurar_relay_cloudflare", { id, token }),
+    FRASES_DO_RELAY.guardada,
+  );
+  if (guardou) $("rede-relay-id").value = "";
+});
+
+$("rede-relay-esquecer").addEventListener("click", () => {
+  mexerNoRelay(() => invoke("esquecer_relay_cloudflare"), FRASES_DO_RELAY.esquecida).catch((falha) =>
+    console.warn("rede:", falha),
+  );
+});
+
+$("rede-relay-aceitar").addEventListener("click", () => {
+  const aceito = !relayEmMaos?.aceito;
+  mexerNoRelay(
+    () => invoke("aceitar_relay_cloudflare", { aceito }),
+    aceito ? FRASES_DO_RELAY.aceiteGuardado : FRASES_DO_RELAY.aceiteRetirado,
+  ).catch((falha) => console.warn("rede:", falha));
+});
+
+$("rede-relay-teto-guardar").addEventListener("click", () => {
+  const gb = Number($("rede-relay-teto").value);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 100000) {
+    $("rede-relay-status").textContent = FRASES_DO_RELAY.tetoInvalido;
+    return;
+  }
+  mexerNoRelay(
+    () => invoke("teto_do_relay_cloudflare", { gb }),
+    (estado) => FRASES_DO_RELAY.tetoGuardado(estado.teto_gb.toLocaleString("pt-BR")),
+  )
+    // O limite é um só: a nuvem de voz e tela redesenha o uso com ele.
+    .then(() => desenharNuvem())
+    .catch((falha) => console.warn("rede:", falha));
+});
+
+$("rede-relay-testar").addEventListener("click", () => {
+  $("rede-relay-status").textContent = FRASES_DO_RELAY.testando;
+  mexerNoRelay(() => invoke("testar_relay_cloudflare"), FRASES_DO_RELAY.testeOk).catch((falha) =>
+    console.warn("rede:", falha),
+  );
+});
+
+// NUVEM-REDE-INICIO — a nuvem de voz e tela de quem hospeda (plano «a voz e a
+// tela pela nuvem», N4). A regra é do núcleo (`seele_core::nuvem`): o App ID e
+// o segredo do SFU, o aceite e o uso moram no arquivo do relay, com o mesmo
+// limite; cada comando devolve o estado novo (`EstadoDaNuvem`), que esta tela
+// só desenha. O token e o segredo saem dos campos na hora e nunca voltam.
+
+/** O último estado da nuvem que o Rust mandou. */
+let nuvemEmMaos = null;
+
+/** A frase de uma recusa do Rust, pelo código; nunca o texto colado. */
+function fraseDaNuvemRecusada(codigo) {
+  return RECUSAS_DA_NUVEM_NA_REDE[codigo] ?? FRASES_DA_NUVEM_NA_REDE.desconhecida;
+}
+
+/** Um texto com as palavras entre `*` em destaque, montado por DOM, uma vez. */
+function escreverComDestaque(alvo, texto) {
+  if (alvo.childNodes.length) return;
+  texto.split("*").forEach((pedaco, i) => {
+    if (i % 2 === 1) {
+      const forte = document.createElement("strong");
+      forte.textContent = pedaco;
+      alvo.append(forte);
+    } else {
+      alvo.append(document.createTextNode(pedaco));
+    }
+  });
+}
+
+/** Desenha a nuvem de voz e tela a partir do estado do Rust. */
+async function desenharNuvem() {
+  if (!NUVEM_NO_APP) return;
+  escreverComDestaque($("rede-nuvem-explicacao"), FRASES_DA_NUVEM_NA_REDE.explicacao);
+  escreverComDestaque($("rede-nuvem-aceite"), FRASES_DA_NUVEM_NA_REDE.aceite);
+  $("rede-nuvem-onde-token").textContent = FRASES_DA_NUVEM_NA_REDE.ondeToken;
+  $("rede-nuvem-onde-app").textContent = FRASES_DA_NUVEM_NA_REDE.ondeApp;
+  try {
+    pintarNuvem(await invoke("nuvem_cloudflare"));
+  } catch (falha) {
+    $("rede-nuvem-status").textContent = fraseDaNuvemRecusada(falha);
+  }
+}
+
+function pintarNuvem(estado) {
+  if (!estado) return;
+  nuvemEmMaos = estado;
+  $("rede-nuvem-estado").textContent = estado.configurado
+    ? FRASES_DA_NUVEM_NA_REDE.comApp(estado.final_do_app ?? "")
+    : FRASES_DA_NUVEM_NA_REDE.semApp;
+  $("rede-nuvem-esquecer").hidden = !estado.configurado;
+  $("rede-nuvem-aceite-estado").textContent = estado.aceito
+    ? FRASES_DA_NUVEM_NA_REDE.aceito
+    : FRASES_DA_NUVEM_NA_REDE.naoAceito;
+  $("rede-nuvem-aceitar").textContent = estado.aceito
+    ? FRASES_DA_NUVEM_NA_REDE.botaoRetirar
+    : FRASES_DA_NUVEM_NA_REDE.botaoAceitar;
+  const mes = mesDoRelay(estado.mes);
+  const teto = Number(estado.teto_gb).toLocaleString("pt-BR");
+  $("rede-nuvem-uso").textContent =
+    estado.motivo === "na_cota"
+      ? FRASES_DA_NUVEM_NA_REDE.naCota({ mes, teto })
+      : FRASES_DA_NUVEM_NA_REDE.uso({
+          mes,
+          nuvem: gbDoRelay(estado.usados_pela_nuvem),
+          relay: gbDoRelay(estado.usados_pelo_relay),
+          total: gbDoRelay(estado.usados_no_mes),
+          teto,
+        });
+}
+
+/** Faz um pedido à nuvem, desenha o estado que volta e escreve a frase. */
+async function mexerNaNuvem(pedido, frase) {
+  const status = $("rede-nuvem-status");
+  try {
+    const estado = await pedido();
+    pintarNuvem(estado);
+    status.textContent = frase;
+    // O uso do mês aparece também no limite do relay: ele redesenha.
+    desenharRede().catch((falha) => console.warn("rede:", falha));
+    return true;
+  } catch (falha) {
+    status.textContent = fraseDaNuvemRecusada(falha);
+    return false;
+  }
+}
+
+$("rede-nuvem-criar").addEventListener("click", async () => {
+  const conta = $("rede-nuvem-conta").value;
+  const token = $("rede-nuvem-token").value;
+  // O token sai do campo já, criado ou não: ele serve uma vez e não fica.
+  $("rede-nuvem-token").value = "";
+  $("rede-nuvem-status").textContent = FRASES_DA_NUVEM_NA_REDE.criando;
+  const criou = await mexerNaNuvem(
+    () => invoke("criar_nuvem_cloudflare", { conta, token }),
+    FRASES_DA_NUVEM_NA_REDE.criada,
+  );
+  if (criou) $("rede-nuvem-conta").value = "";
+});
+
+$("rede-nuvem-guardar").addEventListener("click", async () => {
+  const id = $("rede-nuvem-id").value;
+  const segredo = $("rede-nuvem-segredo").value;
+  // O segredo sai do campo já, guardado ou não.
+  $("rede-nuvem-segredo").value = "";
+  const guardou = await mexerNaNuvem(
+    () => invoke("configurar_nuvem_cloudflare", { id, segredo }),
+    FRASES_DA_NUVEM_NA_REDE.guardada,
+  );
+  if (guardou) $("rede-nuvem-id").value = "";
+});
+
+$("rede-nuvem-esquecer").addEventListener("click", () => {
+  mexerNaNuvem(() => invoke("esquecer_nuvem_cloudflare"), FRASES_DA_NUVEM_NA_REDE.esquecida).catch((falha) =>
+    console.warn("nuvem:", falha),
+  );
+});
+
+$("rede-nuvem-aceitar").addEventListener("click", () => {
+  const aceito = !nuvemEmMaos?.aceito;
+  mexerNaNuvem(
+    () => invoke("aceitar_nuvem_cloudflare", { aceito }),
+    aceito ? FRASES_DA_NUVEM_NA_REDE.aceiteGuardado : FRASES_DA_NUVEM_NA_REDE.aceiteRetirado,
+  ).catch((falha) => console.warn("nuvem:", falha));
+});
+
+$("rede-nuvem-testar").addEventListener("click", () => {
+  $("rede-nuvem-status").textContent = FRASES_DA_NUVEM_NA_REDE.testando;
+  mexerNaNuvem(() => invoke("testar_nuvem_cloudflare"), FRASES_DA_NUVEM_NA_REDE.testeOk).catch((falha) =>
+    console.warn("nuvem:", falha),
+  );
+});
+// NUVEM-REDE-FIM
+// REDE-RELAY-FIM
+
+// REDE-RELAY-INICIO — a ponte de um amigo divide com o relay o mês e os GB do
+// desenho (`mesDoRelay`, `gbDoRelay`); a regra do guarda vale aqui igual.
+// ------------------------------------------------------------------ PONTE
+//
+// «Deixar meus amigos usarem este PC como ponte» (desenho de alcance, §3), na
+// mesma seção REDE. A regra é do núcleo (`seele_core::repasse_de_amigo`): a
+// opção, o limite e o uso do mês moram lá, e cada comando devolve o estado
+// novo (`EstadoDaPonteNaTela`), que esta tela só desenha.
+
+/** O último estado que o Rust mandou. */
+let ponteDeAmigoEmMaos = null;
+
+async function desenharPonteDeAmigo() {
+  $("ponte-amigo-explicacao").textContent = FRASES_DA_PONTE_DE_AMIGO.explicacao;
+  try {
+    pintarPonteDeAmigo(await invoke("ponte_de_amigo"));
+  } catch {
+    // No navegador a ponte recusa: a página não empresta o PC.
+    $("ponte-amigo-status").textContent = FRASES_DA_PONTE_DE_AMIGO.naPagina;
+    $("ponte-amigo-ligar").disabled = true;
+    $("ponte-amigo-teto-guardar").disabled = true;
+  }
+}
+
+function pintarPonteDeAmigo(estado) {
+  if (!estado) return;
+  ponteDeAmigoEmMaos = estado;
+  const frases = FRASES_DA_PONTE_DE_AMIGO;
+  $("ponte-amigo-estado").textContent = estado.ligada ? frases.ligada : frases.desligada;
+  $("ponte-amigo-ligar").textContent = estado.ligada ? frases.botaoDesligar : frases.botaoLigar;
+  $("ponte-amigo-agora").textContent = !estado.ligada
+    ? ""
+    : estado.agora_nao
+      ? frases.agoraNao[estado.agora_nao] ?? ""
+      : frases.pronta;
+  if (document.activeElement !== $("ponte-amigo-teto")) $("ponte-amigo-teto").value = String(estado.teto_gb);
+  $("ponte-amigo-uso").textContent = frases.uso({
+    mes: mesDoRelay(estado.mes),
+    usados: gbDoRelay(estado.usados_no_mes),
+    teto: estado.teto_gb.toLocaleString("pt-BR"),
+  });
+}
+
+async function mexerNaPonteDeAmigo(pedido, frase) {
+  const status = $("ponte-amigo-status");
+  try {
+    const estado = await pedido();
+    pintarPonteDeAmigo(estado);
+    status.textContent = typeof frase === "function" ? frase(estado) : frase;
+  } catch {
+    status.textContent = FRASES_DA_PONTE_DE_AMIGO.disco;
+  }
+}
+
+$("ponte-amigo-ligar").addEventListener("click", () => {
+  const ligada = !ponteDeAmigoEmMaos?.ligada;
+  mexerNaPonteDeAmigo(() => invoke("ligar_ponte_de_amigo", { ligada }), "").catch((falha) =>
+    console.warn("ponte de amigo:", falha),
+  );
+});
+
+$("ponte-amigo-teto-guardar").addEventListener("click", () => {
+  const gb = Number($("ponte-amigo-teto").value);
+  if (!Number.isInteger(gb) || gb < 1 || gb > 10000) {
+    $("ponte-amigo-status").textContent = FRASES_DA_PONTE_DE_AMIGO.tetoInvalido;
+    return;
+  }
+  mexerNaPonteDeAmigo(
+    () => invoke("teto_da_ponte_de_amigo", { gb }),
+    (estado) => FRASES_DA_PONTE_DE_AMIGO.tetoGuardado(estado.teto_gb.toLocaleString("pt-BR")),
+  ).catch((falha) => console.warn("ponte de amigo:", falha));
+});
+// REDE-RELAY-FIM

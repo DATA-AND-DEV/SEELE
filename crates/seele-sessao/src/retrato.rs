@@ -328,6 +328,10 @@ pub enum EndReason {
     /// app», que é o que a pessoa faz com qualquer API que falte; quem precisa
     /// dos números é o launcher, na sessão do Plano 3.
     ModsDeOutraApi,
+    /// Quem hospeda não aceita entradas pela ponte de amigos (protocolo 14,
+    /// ADR 0074): a entrada veio pela ponte de um amigo e a opção do servidor
+    /// está desligada.
+    PonteRecusada,
     /// A thread que bombeia a sessão nesta máquina entrou em pânico.
     ///
     /// Local, como [`Self::ServidorTrocouNaVolta`]: nenhum servidor disse isto e
@@ -367,6 +371,7 @@ impl From<seele_proto::control::DisconnectReason> for EndReason {
             seele_proto::control::DisconnectReason::NinguemAtendeu => Self::NinguemAtendeu,
             seele_proto::control::DisconnectReason::ChamadaRecusada => Self::ChamadaRecusada,
             seele_proto::control::DisconnectReason::ModsDeOutraApi { .. } => Self::ModsDeOutraApi,
+            seele_proto::control::DisconnectReason::PonteRecusada => Self::PonteRecusada,
         }
     }
 }
@@ -390,6 +395,9 @@ pub struct Person {
     pub sync_band: SignalBand,
     /// Whether this is the person holding the handle.
     pub is_self: bool,
+    /// **Por qual ponte esta pessoa entrou** (protocolo 14, ADR 0074): o nome
+    /// do amigo, como ela o disse ao entrar. `None` é qualquer outro caminho.
+    pub pela_ponte: Option<String>,
 }
 
 /// The average Sync Ratio of a voice room, already banded — **MÉDIA DO VOICE_ROOM**.
@@ -724,6 +732,7 @@ pub fn presentes_de(room: &Room) -> Vec<Person> {
             signal: person.signal,
             sync_band: seele_proto::signal::SignalBand::of(person.signal).into(),
             is_self: room.me == Some(person.id),
+            pela_ponte: room.pontes.get(&person.id).cloned(),
         })
         .collect()
 }
@@ -750,6 +759,7 @@ pub fn voice_rooms_of(room: &Room) -> Vec<VoiceRoom> {
                     signal: person.signal,
                     sync_band: seele_proto::signal::SignalBand::of(person.signal).into(),
                     is_self: room.me == Some(person.id),
+                    pela_ponte: room.pontes.get(&person.id).cloned(),
                 })
                 .collect(),
             // Off the core, not folded here: the terminal draws the same number
@@ -947,6 +957,8 @@ pub struct FotoDaSala {
     pub perfis_revision: u64,
     /// As imagens do próprio perfil que a migração deixou para trás.
     pub pendencia_do_perfil: Vec<seele_proto::perfil::LadoDoPerfil>,
+    /// O servidor cego (ADR 0076), `None` num servidor comum.
+    pub cego: Option<crate::sala_cega::RetratoCego>,
 }
 
 /// A parte do `Snapshot` que sai do `Room`, **com os nomes de campo dele**.
@@ -1018,6 +1030,11 @@ pub struct RetratoDaSala {
     /// PERFIS não pôde ser trazida. Escolha de novo.» e a pendência sai quando
     /// o servidor confirma a imagem nova.
     pub pendencia_do_perfil: Vec<seele_proto::perfil::LadoDoPerfil>,
+    /// **O servidor cego** (ADR 0076): se este app tem a chave, as épocas, o
+    /// aviso ao dono e a última recusa. Fora do JSON num servidor comum, para
+    /// o retrato de sempre continuar byte a byte o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cego: Option<crate::sala_cega::RetratoCego>,
 }
 
 impl FotoDaSala {
@@ -1060,6 +1077,7 @@ impl FotoDaSala {
             cargos_revision: self.cargos_revision,
             perfis_revision: self.perfis_revision,
             pendencia_do_perfil: self.pendencia_do_perfil,
+            cego: self.cego,
         }
     }
 }
@@ -1116,6 +1134,7 @@ pub fn foto_da_sala(
         cargos_revision: room.cargos.marca(),
         perfis_revision: room.perfis_marca,
         pendencia_do_perfil: room.pendencia_do_perfil.clone(),
+        cego: crate::sala_cega::retrato_cego(room),
     }
 }
 

@@ -77,9 +77,11 @@ pub async fn ler_da_lista<T: ListaDeCima>(
 
 /// Encodes a message and writes it as one frame.
 ///
-/// Carimbado com o número **desta build**. O fluxo de controle de uma sessão
+/// Carimbado com o número **desta build**. **Tudo o que vai a uma sessão**
 /// escreve com [`write_em`], no número que o servidor carimbou na primeira
-/// resposta (adendo de 08/10/2026, §4); este serve aos fluxos sem negociação.
+/// resposta (adendo de 08/10/2026, §4): o fluxo de controle e também os
+/// próprios (anexo, imagem, túnel), porque um servidor 1.2 negocia o 13 e
+/// recusa um quadro 16. Este serve só ao que não tem negociação nenhuma.
 ///
 /// # Errors
 ///

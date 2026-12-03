@@ -19,7 +19,7 @@
 //    ligação entra como «conhecida»;
 // 3. **um código sem sala** dá `NaoLocalizou { NinguemMora }`, que é por onde a
 //    casca recua para a conversa direta;
-// 4. **um ponto de antes da 1.0** (um proxy que tira a impressão do `AQUI`) dá
+// 4. **um ponto de antes da 1.0** (um proxy que tira a impressão do `Aqui`) dá
 //    `NaoLocalizou { SemImpressao }`, e nada é discado;
 // 5. **um ponto hostil** (um proxy que troca a impressão) não entra: a conexão
 //    segura não se verifica, a recusa é `CodigoNaoBate`, e a sala não toca;
@@ -116,8 +116,8 @@ function subirASala(ponto, extra = []) {
 }
 
 /**
- * Um ponto de mentira **na frente do sinal de verdade**: repassa o `CHAMA` e
- * mexe na resposta. `mexer` recebe a linha do `AQUI` e devolve a que a página
+ * Um ponto de mentira **na frente do sinal de verdade**: repassa o `Chama` e
+ * mexe na resposta. `mexer` recebe a linha do `Aqui` e devolve a que a página
  * lê. É o que um ponto de antes da 1.0 (sem a impressão) ou um ponto hostil
  * (com outra) fariam.
  */

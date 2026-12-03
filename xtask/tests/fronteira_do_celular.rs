@@ -1,6 +1,7 @@
-//! Nos dois crates do celular, o `unsafe` mora num arquivo só.
+//! Nos crates do celular, o `unsafe` mora num arquivo só.
 //!
-//! O `seele-web` e o `seele-motor-web` falam com o JavaScript por funções
+//! O `seele-web`, o `seele-web-cifra` (o `.wasm` do worker da nuvem, N7) e o
+//! `seele-motor-web` falam com o JavaScript por funções
 //! exportadas e importadas de um `.wasm`, e isso pede `unsafe`. A exceção ao
 //! `forbid` do workspace segue o molde do `seele-video` (ADR 0041) e do
 //! `seele-instalador` (ADR 0043): `unsafe_code = "deny"` na folha (o
@@ -21,7 +22,11 @@
 use std::path::{Path, PathBuf};
 
 /// Os crates com a exceção, a partir da raiz.
-const CRATES: [&str; 2] = ["crates/seele-web", "crates/seele-motor-web"];
+const CRATES: [&str; 3] = [
+    "crates/seele-web",
+    "crates/seele-web-cifra",
+    "crates/seele-motor-web",
+];
 
 fn raiz() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

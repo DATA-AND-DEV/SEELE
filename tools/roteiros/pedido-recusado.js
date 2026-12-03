@@ -9,14 +9,14 @@ await entrarNaSessao();
 const faixa = () => document.getElementById("banner-texto").textContent;
 for (const [pedido, causa, esperada] of [
   ["SetNickname", "NomeTomado",
-    "NÃO DEU PARA TROCAR O SEU APELIDO: ESSE NOME JÁ É DE OUTRA PESSOA.\nEscolha outro e tente de novo."],
+    "Não foi possível trocar o seu apelido: esse nome já é de outra pessoa.\nEscolha outro e tente de novo."],
   ["DeleteChannel", "NaoExiste",
-    "NÃO DEU PARA APAGAR O CANAL: ISSO JÁ NÃO EXISTE.\nSumiu antes de o seu pedido chegar; não há o que refazer."],
+    "Não foi possível apagar o canal: isso não existe mais.\nSumiu antes de o seu pedido chegar; não há o que refazer."],
   ["BanPerson", "FalhaDoServidor",
-    "NÃO DEU PARA BANIR ESSA PESSOA: O SERVIDOR NÃO CONSEGUIU.\nTente de novo. Se repetir, o dono do servidor acha o motivo no registro do servidor."],
+    "Não foi possível banir essa pessoa: o servidor não conseguiu.\nTente de novo. Se repetir, o dono do servidor acha o motivo no registro do servidor."],
   // A ponte manda «?» para um ordinal que esta versão não conhece.
   ["?", "FalhaDoServidor",
-    "NÃO DEU: O SERVIDOR NÃO CONSEGUIU.\nTente de novo. Se repetir, o dono do servidor acha o motivo no registro do servidor."],
+    "Não foi possível: o servidor não conseguiu.\nTente de novo. Se repetir, o dono do servidor acha o motivo no registro do servidor."],
 ]) {
   SEELE_QUADRO.notice = { severity: "Warning", reason: { PedidoRecusado: { pedido, causa } }, operator_text: null };
   window.__SEELE_EMITIR("RosterChanged");

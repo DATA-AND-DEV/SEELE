@@ -261,6 +261,7 @@ fn config_da_ana(endereco: SocketAddr, casa: &std::path::Path) -> seele_ffi::Con
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

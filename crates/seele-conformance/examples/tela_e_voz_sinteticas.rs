@@ -304,6 +304,7 @@ async fn main() -> anyhow::Result<()> {
         audio: true,
         capture_device: Some(mentira::id("cua-fala")),
         playback_device: Some(mentira::id("cua-fala")),
+        relays: None,
     };
     let foco = seele_ffi::foco::FocoDeVoz::novo();
     let (fala, _) = tokio::task::spawn_blocking(move || {

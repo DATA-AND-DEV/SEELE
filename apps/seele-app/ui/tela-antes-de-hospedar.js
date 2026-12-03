@@ -99,8 +99,8 @@ const antesDeHospedar = {
 /** O nome com que a tela chama um servidor guardado. */
 function nomeDoServidorGuardado(guardado, id) {
   if (guardado?.nome) return guardado.nome;
-  if (guardado && guardado.caminho === null) return "O SERVIDOR QUE JÁ ESTAVA AQUI";
-  return id ?? "O SEU SERVIDOR";
+  if (guardado && guardado.caminho === null) return "Servidor que já existia neste computador";
+  return id ?? "Seu servidor";
 }
 
 /** Escreve o estado de um passo: o atributo (o filete) e a palavra. */
@@ -156,7 +156,7 @@ async function abrirAntesDeHospedar({ servidor = null, recusa = null, info, falh
   $("antes-erro").textContent = recusa?.EscolhaDeModNaoAplicou ? fraseDeErro(recusa) : "";
   $("antes-etapa").hidden = true;
   marcarOHospedar({ bloqueado: true, motivo: null, rotulo: FRASES_ANTES_DE_HOSPEDAR.hospedar() });
-  $("antes-resumo").textContent = "lendo o servidor…";
+  $("antes-resumo").textContent = "Verificando o servidor…";
   $("antes-pendencias").hidden = true;
   abrirTela("tela-antes-de-hospedar");
 
@@ -493,7 +493,7 @@ function desenharAVersao(linhas, desta, guardado, info) {
     const item = elemento("li", "antes-linha");
     item.dataset.linha = l.linha;
     const texto = elemento("span", "antes-linha-texto");
-    texto.append(elemento("span", "antes-linha-nome", `SERVIDOR ${l.servidor}`));
+    texto.append(elemento("span", "antes-linha-nome", `Versão ${l.servidor} do servidor`));
     const disponivel = l.instalada ? "" : ` · ${l.tem_pacote ? FRASES_ANTES_DE_HOSPEDAR.versaoBaixar : FRASES_ANTES_DE_HOSPEDAR.versaoSemPacote}`;
     texto.append(elemento("span", "antes-linha-sub", FRASES_ANTES_DE_HOSPEDAR.versaoOutra(l.servidor, l.app) + disponivel));
     item.append(texto);
@@ -507,7 +507,7 @@ function desenharAVersao(linhas, desta, guardado, info) {
       const motivo = soLa(l);
       $("tela-antes-de-hospedar").hidden = true;
       abrirPreparar(antesDeHospedar.servidor)
-        .then(() => escolherVersaoParaHospedar(l, motivo.length > 0 ? `${motivo.join(", ")} roda${motivo.length > 1 ? "m" : ""} no Servidor ${l.servidor}. ` : ""))
+        .then(() => escolherVersaoParaHospedar(l, motivo.length > 0 ? `${motivo.join(", ")} só funciona${motivo.length > 1 ? "m" : ""} na versão ${l.servidor} do servidor. ` : ""))
         .catch((falha) => console.warn("hospedar por outra versão:", falha));
     });
     acoes.append(ir);

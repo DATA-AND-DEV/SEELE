@@ -344,6 +344,10 @@ fn anotar(config: &str, parou: &Tocando, desfecho: Desfecho) {
         });
     if let Err(erro) = anotado {
         tracing::warn!(erro = %format!("{erro:#}"), "o toque não foi anotado na agenda");
+    } // A troca «sou ponte» (desenho de alcance, decisão 8): só com amigo, e só
+      // depois de uma conversa de verdade.
+    if desfecho == Desfecho::Atendida {
+        crate::repasse_de_amigo::lembrar_em_segundo_plano(config, parou.codigo);
     }
 }
 
@@ -615,9 +619,14 @@ mod o_toque_por_evento {
     async fn desligar_a_sala_de_verdade_no_meio_de_um_toque_cala_o_alarme() {
         let banca = montar();
         std::fs::write(banca.casa.path().join("identity.key"), DONO).unwrap();
-        let sala = crate::sala::subir_em(banca.casa.path().to_str().unwrap(), 0, None)
-            .await
-            .unwrap();
+        let sala = crate::sala::subir_em(
+            banca.casa.path().to_str().unwrap(),
+            0,
+            None,
+            crate::sala::sem_atencoes,
+        )
+        .await
+        .unwrap();
         let ouvindo = {
             let recepcao = sala.recepcao().expect("a sala subiu sem campainha");
             let ouvindo = tokio::spawn(ouvir(

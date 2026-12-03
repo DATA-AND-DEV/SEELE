@@ -509,7 +509,7 @@ O que está frouxo está em `docs/pendencias.md`, com nome e motivo.
 | `empacotar/` | o que monta e publica uma versão, e as notas de cada uma |
 | `fuzz/` | os alvos de fuzz do protocolo, com as sementes |
 | `tools/` | a casca carregada num navegador, e os roteiros que a exercitam |
-| `design/marca/` | a marca, e o gerador de todos os tamanhos dela |
+| `design/chama/` | a marca (a Chama, ADR 0078), e o gerador de todos os tamanhos dela |
 | `docs/adr/` | por que cada decisão difícil foi tomada assim |
 | `docs/pendencias.md` | o que está quebrado e ainda não foi consertado |
 | `docs/superpowers/` | os planos e as especificações em andamento, a caminho da 1.0 |

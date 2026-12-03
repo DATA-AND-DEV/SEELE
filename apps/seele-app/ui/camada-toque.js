@@ -98,17 +98,17 @@ async function desenharToque() {
   if (tocando) naoCoube = null;
 
   let frase;
-  let rotuloDoAtender = "ATENDER";
-  let rotuloDoRecusar = "RECUSAR";
+  let rotuloDoAtender = "Atender";
+  let rotuloDoRecusar = "Recusar";
   let comNota = notaDoToque;
   if (ligacaoEncerrada) {
     frase = SALA_PESSOAL.encerrada;
     rotuloDoAtender = null;
-    rotuloDoRecusar = "FECHAR";
+    rotuloDoRecusar = "Fechar";
   } else if (atendimentoFalho) {
     frase = SALA_PESSOAL.naoEntrou;
     rotuloDoAtender = SALA_PESSOAL.tentarDeNovo;
-    rotuloDoRecusar = "ENCERRAR";
+    rotuloDoRecusar = "Encerrar";
   } else if (tocando) {
     frase = SALA_PESSOAL.ligando(tocando);
     if (tocando.com_som === false) comNota ??= SALA_PESSOAL.semSom;
@@ -127,7 +127,7 @@ async function desenharToque() {
   } else if (naoCoube) {
     frase = SALA_PESSOAL.conversaCheia(naoCoube);
     rotuloDoAtender = null;
-    rotuloDoRecusar = "FECHAR";
+    rotuloDoRecusar = "Fechar";
   } else {
     notaDoToque = null;
     faixa.hidden = true;
@@ -266,10 +266,10 @@ async function recusarOToque() {
 }
 
 $("toque-atender").addEventListener("click", () => {
-  atenderOToque().catch((falha) => console.warn("ATENDER:", falha));
+  atenderOToque().catch((falha) => console.warn("Atender:", falha));
 });
 $("toque-recusar").addEventListener("click", () => {
-  recusarOToque().catch((falha) => console.warn("RECUSAR:", falha));
+  recusarOToque().catch((falha) => console.warn("Recusar:", falha));
 });
 
 listen("seele://toque", ({ payload }) => {
@@ -299,3 +299,45 @@ invoke("toques_agora")
     return desenharToque();
   })
   .catch(() => {});
+
+// ------------------------------------------------------------------ ACEITE
+//
+// A pergunta da ponte de um amigo a quem recebe (desenho de alcance, §3): uma
+// ligação que só abre pelo PC de um amigo de quem liga chega aqui antes de
+// passar. A resposta volta ao Rust (`responder_aceite_da_ponte`); sem resposta
+// no prazo, o Rust recusa sozinho, e a faixa some na próxima pergunta.
+
+/** A pergunta na faixa agora, `{ id, quem_liga, quem_repassa }`. */
+let aceiteNaFaixa = null;
+
+function desenharAceiteDaPonte() {
+  const faixa = $("aceite-da-ponte");
+  faixa.hidden = !aceiteNaFaixa;
+  if (!aceiteNaFaixa) return;
+  $("aceite-da-ponte-texto").textContent = FRASES_DA_PONTE_DE_AMIGO.aceite({
+    quemLiga: aceiteNaFaixa.quem_liga,
+    quemRepassa: aceiteNaFaixa.quem_repassa,
+  });
+}
+
+async function responderAceiteDaPonte(aceito) {
+  const pergunta = aceiteNaFaixa;
+  aceiteNaFaixa = null;
+  desenharAceiteDaPonte();
+  if (!pergunta) return;
+  const valeu = await invoke("responder_aceite_da_ponte", { id: pergunta.id, aceito });
+  if (!valeu && aceito) anunciar(FRASES_DA_PONTE_DE_AMIGO.aceiteCaducou);
+}
+
+$("aceite-da-ponte-aceitar").addEventListener("click", () => {
+  responderAceiteDaPonte(true).catch((falha) => console.warn("Aceitar:", falha));
+});
+$("aceite-da-ponte-recusar").addEventListener("click", () => {
+  responderAceiteDaPonte(false).catch((falha) => console.warn("Recusar:", falha));
+});
+
+listen("seele://aceite-da-ponte", ({ payload }) => {
+  if (!payload || typeof payload.id !== "number") return;
+  aceiteNaFaixa = payload;
+  desenharAceiteDaPonte();
+}).catch((falha) => console.warn("seele://aceite-da-ponte:", falha));

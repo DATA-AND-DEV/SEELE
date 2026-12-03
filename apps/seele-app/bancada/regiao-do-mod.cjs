@@ -4150,14 +4150,14 @@ async function oSomTocaPorWebAudioENuncaPorUmElementoDeMidia() {
     "o botão do produto que toca o som não foi montado",
   );
   if (!botao) return;
-  confere(caso, botao.textContent === "TOCAR", `o botão começou dizendo «${botao.textContent}»`);
+  confere(caso, botao.textContent === "Tocar", `o botão começou dizendo «${botao.textContent}»`);
   confere(caso, (Audio.ultimo?.fontes.length ?? 0) === 0, "o som tocou sem ninguém pedir");
 
   botao.disparar("click");
   await assentar();
   const fonte = Audio.ultimo?.fontes[0];
   confere(caso, fonte?.tocando === true, "o botão do produto não tocou o som");
-  confere(caso, botao.textContent === "PAUSAR", `tocando, o botão diz «${botao.textContent}»`);
+  confere(caso, botao.textContent === "Pausar", `tocando, o botão diz «${botao.textContent}»`);
   confere(caso, d.ditos.some((e) => e.nome === "midia" && e.estado === "tocando"), "o MOD não soube que o som começou");
 
   // O MOD redesenha **sem** mudar `tocando`: quem apertou continua ouvindo.
@@ -4165,7 +4165,7 @@ async function oSomTocaPorWebAudioENuncaPorUmElementoDeMidia() {
   confere(caso, fonte?.tocando === true, "um redesenho do MOD que não mudou `tocando` parou o som que a pessoa pediu");
 
   botao.disparar("click");
-  confere(caso, fonte?.parou === true && botao.textContent === "TOCAR", "pausar não parou o som, ou o botão não voltou a TOCAR");
+  confere(caso, fonte?.parou === true && botao.textContent === "Tocar", "pausar não parou o som, ou o botão não voltou a TOCAR");
   confere(caso, d.ditos.some((e) => e.nome === "midia" && e.estado === "pausada"), "o MOD não soube que o som parou");
 
   // O fim natural é dito, e o botão volta ao começo.
@@ -4174,7 +4174,7 @@ async function oSomTocaPorWebAudioENuncaPorUmElementoDeMidia() {
   Audio.ultimo?.fontes[1]?.onended?.();
   confere(
     caso,
-    d.ditos.some((e) => e.nome === "midia" && e.estado === "terminou") && botao.textContent === "TOCAR",
+    d.ditos.some((e) => e.nome === "midia" && e.estado === "terminou") && botao.textContent === "Tocar",
     "o fim do som não foi dito ao MOD, ou o botão ficou em PAUSAR",
   );
 

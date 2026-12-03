@@ -53,7 +53,7 @@
   overflow: hidden;
   padding: 28px 30px 26px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-negro-painel);
   font-family: var(--seele-ui);
 }
@@ -100,7 +100,7 @@
   -webkit-user-select: none;
 }
 .recorte-palco[data-arrastando="sim"] { cursor: grabbing; }
-.recorte-palco:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.recorte-palco:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O tamanho e o lugar vêm do script, a cada gesto. Sem `max-width`: a imagem
    aproximada é maior que o palco, e é ele que a corta. */
@@ -160,7 +160,7 @@
   margin: 0;
   accent-color: var(--seele-laranja-nerv);
 }
-.recorte-zoom input[type="range"]:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.recorte-zoom input[type="range"]:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .recorte-zoom input[type="range"]:disabled { opacity: 0.45; }
 .recorte-zoom-passo {
   flex: 0 0 auto;

@@ -88,27 +88,46 @@ const PONTE_NO_LUGAR_DO_TAURI = !("__TAURI_INTERNALS__" in globalThis) && !("__T
 
 // ------------------------------------------------------------------- as frases
 
-const RECUSA_HOSPEDAR = "hospedar é do app do SEELE: o navegador não hospeda";
-const RECUSA_PORTARIA = "a portaria mora no app do dono deste servidor";
-const RECUSA_REDE = "o navegador não abre porta nem aceita conexão de entrada";
-const RECUSA_MODS = "MODs se instalam, se ligam e se aplicam pelo app do SEELE que hospeda o servidor";
-const RECUSA_VERSOES = "as versões do servidor moram no app do SEELE";
-const RECUSA_ATUALIZAR = "a versão é a desta página: não há o que instalar";
-const RECUSA_SISTEMA = "a página não abre os ajustes do sistema";
+const RECUSA_HOSPEDAR = "Para criar um servidor, use o app do SEELE no computador.";
+const RECUSA_PORTARIA = "Quem aprova pedidos para entrar é o dono do servidor, pelo app.";
+const RECUSA_REDE = "Pelo navegador não dá para receber conexões. Use o app do SEELE.";
+const RECUSA_MODS = "Os mods são instalados e ativados pelo app de quem hospeda o servidor.";
+const RECUSA_VERSOES = "Versões do servidor só no app do SEELE.";
+const RECUSA_ATUALIZAR = "Nada para instalar: a página usa a própria versão.";
+const RECUSA_SISTEMA = "Abra os ajustes do sistema por fora do navegador.";
 // As saídas da gravação de tela negada pelo macOS (`gravacao_de_tela.rs`): a
 // permissão guardada e a reabertura são do app. Num navegador quem pergunta
 // pela tela é o navegador, e a caixa de compartilhar nem desenha estes botões.
-const RECUSA_GRAVACAO_DE_TELA = "a permissão de gravar a tela e a reabertura são do app do SEELE; numa página quem pergunta pela tela é o navegador";
-const RECUSA_MODULO = "o navegador não baixa módulo de vídeo: quem codifica é ele";
-const RECUSA_NATIVO = "no navegador os MODs rodam no executorNoNavegador, e estes comandos são do executor nativo do desktop";
+const RECUSA_GRAVACAO_DE_TELA = "No navegador, quem pede permissão para mostrar a tela é o próprio navegador.";
+const RECUSA_MODULO = "No navegador não precisa baixar nada para compartilhar a tela.";
+const RECUSA_NATIVO = "Esta ação só existe no app do SEELE no computador.";
 // A sala viva da F7 (`F4/ponte-no-pc.md`, «A sala viva da F7»).
-const RECUSA_SALA = "este comando controla a sala nativa; no navegador a conversa pessoal usa a conexão direta";
+const RECUSA_SALA = "Esta ação só existe no app do SEELE no computador.";
+// REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN».
+// O relay da Cloudflare de cada um (CONFIGURAÇÕES › REDE): a chave mora no app
+// instalado, e a página não a guarda nem usa relay nesta entrega (desenho de
+// alcance, não-objetivos). A casca larga diz por quê no alto de REDE
+// (`FRASES_DO_RELAY.naPagina`).
+const RECUSA_RELAY = "O retransmissor na sua conta Cloudflare só existe no app do SEELE. A página não guarda a chave nem usa o retransmissor.";
+// REDE-RELAY-FIM
+// NUVEM-REDE-INICIO — a nuvem de voz e tela de quem hospeda (plano N4): o
+// segredo do SFU mora no app de quem hospeda, e a página não hospeda.
+const RECUSA_NUVEM = "A nuvem de voz e tela é configurada no app de quem hospeda. A página não guarda o segredo.";
+// NUVEM-REDE-FIM
+// A ponte de um amigo (desenho de alcance, §3): quem empresta o PC e quem
+// aceita a ligação por ela é o app instalado, com a sala pessoal no ar.
+const RECUSA_PONTE_DE_AMIGO = "Ligações pelo computador de um amigo só funcionam no app do SEELE: a página não empresta o computador nem atende por ele.";
+// CONTA-APP-INICIO — a conta do app (CONFIGURAÇÕES › CONTA, `camada-conta.js`):
+// a identidade e o cofre moram no disco do PC. A página fala com o serviço de
+// contas pela seção dela (CONTA-WEB, `conta-web.js`), não por estes comandos.
+const RECUSA_CONTA_DO_APP = "No navegador, entre na sua conta pela seção «Conta» desta página.";
+// CONTA-APP-FIM
 // A tecla de falar com outra janela na frente (`tecla_global.rs`): é um atalho
 // do sistema, e a página não registra um. Ligá-la é recusado pelo nome; a
 // pergunta pelo estado (`estado_da_tecla_global`) é atendida com `null`, que a
 // tela lê como «aqui não há», e a opção não aparece. A casca larga diz por quê
 // no alto de ATALHOS (`FRASES_DA_LARGA.tecla`).
-const RECUSA_ATALHO = "o navegador não tem atalho para o computador inteiro: a tecla de falar fora da janela é do app do SEELE";
+const RECUSA_ATALHO = "Falar segurando uma tecla com outra janela aberta só funciona no app do SEELE.";
 
 /** Recusados nas duas cascas: o comando e a frase. */
 const RECUSAS_NOMEADAS = new Map([
@@ -130,6 +149,8 @@ const RECUSAS_NOMEADAS = new Map([
   ["caminho_entre_pares", RECUSA_REDE],
   ["catalogo_de_mods", RECUSA_MODS],
   ["consentir_no_caminho_entre_pares", RECUSA_REDE],
+  // A lista dos convites (ADR 0071) é do servidor que esta máquina hospeda.
+  ["convites_do_server", RECUSA_PORTARIA],
   ["criar_convite_do_server", RECUSA_PORTARIA],
   ["criar_servidor", RECUSA_HOSPEDAR],
   ["ligar_tecla_global", RECUSA_ATALHO],
@@ -177,18 +198,68 @@ const RECUSAS_NOMEADAS = new Map([
   // desta máquina, e o navegador não guarda servidor.
   ["resolver_mod_de_api_antiga", RECUSA_HOSPEDAR],
   ["revogar_admissao", RECUSA_PORTARIA],
+  ["revogar_convite_do_server", RECUSA_PORTARIA],
   ["servidor_hospedado", RECUSA_HOSPEDAR],
-  ["servidores_guardados", RECUSA_HOSPEDAR]
+  ["servidores_guardados", RECUSA_HOSPEDAR],
+  // REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN»
+  // (desenho de alcance, §2): aqui a página só RECUSA os comandos de REDE.
+  ["aceitar_relay_cloudflare", RECUSA_RELAY],
+  ["configurar_relay_cloudflare", RECUSA_RELAY],
+  ["esquecer_relay_cloudflare", RECUSA_RELAY],
+  ["relay_cloudflare", RECUSA_RELAY],
+  ["testar_relay_cloudflare", RECUSA_RELAY],
+  ["teto_do_relay_cloudflare", RECUSA_RELAY],
+  // REDE-RELAY-FIM
+  // NUVEM-REDE-INICIO — a nuvem de voz e tela (CONFIGURAÇÕES › REDE, plano N4).
+  ["aceitar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["configurar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["criar_nuvem_cloudflare", RECUSA_NUVEM],
+  ["esquecer_nuvem_cloudflare", RECUSA_NUVEM],
+  ["nuvem_cloudflare", RECUSA_NUVEM],
+  ["testar_nuvem_cloudflare", RECUSA_NUVEM],
+  // NUVEM-REDE-FIM
+  // A ponte de um amigo (CONFIGURAÇÕES › REDE e o aceite na tela).
+  ["ligar_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  ["ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  ["responder_aceite_da_ponte", RECUSA_PONTE_DE_AMIGO],
+  ["teto_da_ponte_de_amigo", RECUSA_PONTE_DE_AMIGO],
+  // A opção de quem hospeda «aceitar entradas por ponte de amigos» (A PORTA):
+  // a página não hospeda.
+  ["aceitar_entradas_pela_ponte", RECUSA_HOSPEDAR],
+  ["entradas_pela_ponte", RECUSA_HOSPEDAR],
+  // CONTA-APP-INICIO
+  ["conta_apagar", RECUSA_CONTA_DO_APP],
+  ["conta_aparelhos", RECUSA_CONTA_DO_APP],
+  ["conta_conferir_frase", RECUSA_CONTA_DO_APP],
+  ["conta_confirmar_email", RECUSA_CONTA_DO_APP],
+  ["conta_confirmar_troca", RECUSA_CONTA_DO_APP],
+  ["conta_criar", RECUSA_CONTA_DO_APP],
+  ["conta_definir_url", RECUSA_CONTA_DO_APP],
+  ["conta_desistir_da_troca", RECUSA_CONTA_DO_APP],
+  ["conta_encerrar_aparelho", RECUSA_CONTA_DO_APP],
+  ["conta_entrar", RECUSA_CONTA_DO_APP],
+  ["conta_estado", RECUSA_CONTA_DO_APP],
+  ["conta_exportar", RECUSA_CONTA_DO_APP],
+  ["conta_frase_arquivada", RECUSA_CONTA_DO_APP],
+  ["conta_mostrar_frase", RECUSA_CONTA_DO_APP],
+  ["conta_nova_senha_pela_frase", RECUSA_CONTA_DO_APP],
+  ["conta_recuperar_pela_frase", RECUSA_CONTA_DO_APP],
+  ["conta_remover_identidade", RECUSA_CONTA_DO_APP],
+  ["conta_sair", RECUSA_CONTA_DO_APP],
+  ["conta_sincronizar", RECUSA_CONTA_DO_APP],
+  ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
+  ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
+  // CONTA-APP-FIM
 ]);
 
-const SO_NO_PC_MODERAR = "moderar e administrar o servidor é pelo PC: no navegador largo ou no app";
-const SO_NO_PC_TECLA = "no celular, falar apertando é o SEGURAR PARA FALAR da faixa de voz";
-const SO_NO_PC_RUIDO = "o celular usa a supressão de ruído do navegador";
-const SO_NO_PC_SAIDA = "o celular toca pela saída de som do sistema";
-const SO_NO_PC_ARRASTAR = "no celular o arquivo vem do seletor, e não do arraste";
-const SO_NO_PC_COMPARTILHAR = "compartilhar a tela é pelo PC";
-const SO_NO_PC_CAMERA = "mostrar a câmera é pelo PC, por enquanto: no celular dá para ver a dos outros";
-const SO_NO_PC_TESTE = "no celular o microfone abre só na sala";
+const SO_NO_PC_MODERAR = "Para moderar e administrar, use o computador (app ou navegador).";
+const SO_NO_PC_TECLA = "No celular, use o botão «Segure para falar».";
+const SO_NO_PC_RUIDO = "No celular, a redução de ruído é a do navegador.";
+const SO_NO_PC_SAIDA = "No celular, o som sai pelo alto-falante ou fone escolhido no sistema.";
+const SO_NO_PC_ARRASTAR = "No celular, escolha o arquivo pelo botão de anexar.";
+const SO_NO_PC_COMPARTILHAR = "Compartilhar a tela só pelo computador.";
+const SO_NO_PC_CAMERA = "Por enquanto, ligar a câmera só pelo computador. No celular dá para ver a câmera dos outros.";
+const SO_NO_PC_TESTE = "No celular, o microfone só liga dentro de uma sala de voz.";
 
 /**
  * Atendidos no PC (a casca larga, D-web-3) e recusados no celular, com a
@@ -235,6 +306,16 @@ const SO_NA_CASCA_LARGA = new Map([
   ["tirar_icone_do_server", SO_NO_PC_MODERAR]
 ]);
 
+/**
+ * **Atendidos só para os scripts da própria página**, que chamam
+ * `invocarNaPonte` direto, e nunca pelo `invoke` da casca (por isso ficam fora
+ * das listas que `tests/web.rs` confere contra o que a casca chama). O
+ * `focar_voz`: a conversa pessoal da página (`pessoal-web-entrada.js`) cede a
+ * voz do servidor ao aceitar; o botão «Trazer a voz para cá», que o chamava
+ * pela casca, saiu na troca de chamada da 2.0.
+ */
+const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
+
 /** Atendidos nas duas cascas. */
 const COMANDOS_DA_PONTE = new Set([
   "avisos_dos_dados_locais",
@@ -248,7 +329,7 @@ const COMANDOS_DA_PONTE = new Set([
   "calar_a_tela", "cancelar_ligacao", "codigo_do_mod", "conferir_esta_versao", "conhecidos",
   "connect", "consentir_previa", "controles_da_voz", "descartar_mensagem",
   "destino_do_anexo", "disconnect", "dispensar_aviso", "editar_mensagem", "encerrar_sessao",
-  "focar_voz", "sessoes", "ver_sessao",
+  "sessoes", "ver_sessao",
   "pedir_cargos", "explicar_permissoes", "prever_cargo", "criar_cargo", "editar_cargo",
   "mover_cargo", "apagar_cargo", "atribuir_cargo", "revogar_cargo",
   "dominios_de_gif", "enter_voice_room", "enviar_anexo", "enviar_imagem_mod",
@@ -283,6 +364,11 @@ const COMANDOS_DA_PONTE = new Set([
   "salvar_do_mod",
   // A máquina de jogo é do aplicativo, como o túnel: aqui o pedido é recusado pelo nome.
   "maquina_aceitar", "maquina_recusar", "maquina_desligar", "maquina_revogar", "maquinas_aceitas", "maquinas_sobras",
+  // O registro das chamadas é do aplicativo: aqui não há chamada gravada.
+  "diagnostico_da_ultima_chamada",
+  // O servidor cego (ADR 0076, `cego-web.js`): o convite com a chave, o link
+  // dele e o aviso ao dono, pelo chaveiro da sessão, como no app.
+  "criar_convite_cego", "link_do_convite_cego", "dispensar_aviso_cego",
   // O perfil público (0.19, `perfis.js`): a lista e os dois verbos pelo `.wasm`
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
@@ -663,6 +749,7 @@ async function sairDaSessaoDaPonte(sessao = sessaoDaPonte.atual) {
     }
   });
   if (sessoesDaPonte.size === 0) ALCAS_DA_PONTE.clear();
+  sessao.nuvem?.fechar();
   sessao.transmissao?.fechar();
   await sessao.encerrar?.();
   avisarAsSessoes(id, "saiu");
@@ -689,33 +776,33 @@ const entradaEmCurso = { cancelar: null };
 
 /** As frases dos links que o navegador não abre, pelo erro do `analisar_link`. */
 const FRASES_DO_LINK = Object.freeze({
-  DominioDescontinuado: "Este endereço foi aposentado. Peça um novo convite.",
+  DominioDescontinuado: "Este link não funciona mais. Peça um novo convite.",
   // Um `seele://` (o link do app) ou o de outra página: o que a pessoa faz é
   // pedir o outro link, e a frase diz só isso (relato do dono, 29/11).
-  OutraOrigem: "este link não abre no navegador: peça ao dono do servidor o link do navegador",
+  OutraOrigem: "Este link só abre no app do SEELE. Peça ao dono do servidor o link para navegador.",
   // O navegador fala só a linha atual do servidor: um link de uma antiga
   // chega como `OutraLinha` (`seele_proto::uri::ErroDoNavegador`), e não mais
   // como falta de hashes.
   OutraLinha:
-    "este link é de um servidor antigo: abra no app do SEELE",
-  SemFragmento: "o link chegou sem o servidor: copie-o de novo, inteiro",
-  ConsultaForaDoFragmento: "o link chegou partido: copie-o de novo, inteiro",
-  SemImpressaoDigital: "o link chegou sem a identificação do servidor: copie-o de novo, inteiro",
-  Convite: "o link chegou incompleto ou alterado: copie-o de novo, inteiro",
+    "Este servidor usa uma versão antiga. Abra o link no app do SEELE.",
+  SemFragmento: "O link está incompleto. Copie de novo o link inteiro. (Falta o servidor.)",
+  ConsultaForaDoFragmento: "O link está incompleto. Copie de novo o link inteiro. (Link partido.)",
+  SemImpressaoDigital: "O link está incompleto. Copie de novo o link inteiro. (Falta a identificação do servidor.)",
+  Convite: "O link está incompleto ou foi alterado. Copie de novo o link inteiro.",
 });
 
 /** As entradas pela identidade que acabam antes do servidor, com a frase. */
 const FRASES_DA_IDENTIDADE = Object.freeze({
-  "preparacao-expirada": "o navegador não concluiu a preparação da entrada a tempo; tente de novo nesta página",
-  "armazenamento-indisponivel": "o navegador não guardou a identidade; mantenha esta página aberta e tente de novo",
-  "link-vencido": "o link deste servidor venceu, e ele não trouxe um novo: peça ao dono do servidor um link novo",
-  "convite-vencido": "este link venceu: peça ao dono do servidor um link novo",
-  "sem-tentativa": "você começou outra entrada enquanto esta ainda estava abrindo; tente de novo",
+  "preparacao-expirada": "A entrada demorou demais. Tente de novo nesta página.",
+  "armazenamento-indisponivel": "O navegador não conseguiu salvar sua identidade. Deixe esta página aberta e tente de novo.",
+  "link-vencido": "Este link expirou. Peça um novo ao dono do servidor.",
+  "convite-vencido": "Este link expirou. Peça um novo ao dono do servidor.",
+  "sem-tentativa": "Você começou outra entrada antes desta terminar. Tente de novo.",
   // A portaria de quem hospeda (browser-signaling, 0.17): a batida do navegador
   // fica na fila dele, como a do app.
   "espera-de-admissao":
-    "o dono do servidor ainda não decidiu: a sua batida está na porta do servidor, e esta página entra quando ele admitir",
-  "admissao-recusada": "o dono do servidor recusou esta entrada: fale com ele por outro canal se for engano",
+    "Seu pedido foi enviado. Esta página entra assim que o dono do servidor aprovar.",
+  "admissao-recusada": "O dono do servidor recusou esta entrada. Se foi engano, fale com ele por mensagem.",
 });
 
 /** O link lido pelo `.wasm` da página, com as regras do produto. */
@@ -854,7 +941,7 @@ async function entrarPeloEndereco({ server, nickname, joinSecret } = {}) {
   // Um desfecho sem frase não vai cru para a tela: a frase para gente vem
   // primeiro, e o nome que a identidade deu fica entre parênteses, para quem relata.
   const frase = FRASES_DA_IDENTIDADE[resultado.erro]
-    ?? `a entrada não deu certo, e o SEELE não sabe dizer por quê; tente de novo (${resultado.razao ?? resultado.erro})`;
+    ?? `Não deu para entrar, e o SEELE não sabe dizer por quê. Tente de novo. (Detalhe: ${resultado.razao ?? resultado.erro}.)`;
   return Promise.reject({ RecusaDaPonte: { comando: "connect", frase } });
 }
 
@@ -884,7 +971,7 @@ async function impressaoDoEndereco(alvo) {
 const FONTE_DO_NAVEGADOR = "a tela ou a janela que o navegador oferecer";
 
 /** A captura que o navegador não deu (a pessoa fechou o seletor, ou a permissão está negada). */
-const RECUSA_DA_CAPTURA = "o navegador não deu a tela a esta página: escolha a tela ou a janela no seletor dele";
+const RECUSA_DA_CAPTURA = "O navegador não liberou a tela. Escolha uma tela ou janela na lista dele.";
 
 /**
  * Um endereço digitado ou colado que nunca veio de um link nesta página: sem o
@@ -893,7 +980,7 @@ const RECUSA_DA_CAPTURA = "o navegador não deu a tela a esta página: escolha a
  * criou o produto, não entendeu (relato de 29/11): a frase diz o que fazer.
  */
 const RECUSA_ENDERECO_SOZINHO =
-  "para entrar pelo navegador, abra o link que o dono do servidor mandou: só o endereço não basta";
+  "Para entrar pelo navegador, abra o link que o dono do servidor mandou: só o endereço não basta.";
 
 /**
  * O link deste endereço esteve aberto nesta página, e a tentativa acabou (o
@@ -901,7 +988,7 @@ const RECUSA_ENDERECO_SOZINHO =
  * pessoa desistiu dele): o que falta é abri-lo de novo.
  */
 const RECUSA_DO_LINK_QUE_SE_FOI =
-  "este link não vale mais aqui: abra de novo o link que você recebeu ou peça um link novo ao dono do servidor";
+  "Este link não funciona mais: abra de novo o link que você recebeu ou peça um novo ao dono do servidor.";
 
 /**
  * **O `connect` do navegador**: o alvo que a identidade montou
@@ -995,9 +1082,12 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
         // A ligação que acaba (o outro lado encerrou, a conexão caiu) antes de
         // a pessoa entrar na sala solta o áudio do clique de LIGAR.
         soltarOAudioDaLigacaoDaSessao(id);
+        // A chave do grupo some com a sessão (ADR 0076: nunca vai a disco).
+        sessao?.cego?.fechar();
         const aberta = sessoesDaPonte.get(id);
         if (!aberta) return;
         aberta.motivoDoFim = motivo ?? aberta.motivoDoFim ?? "LinkLost";
+        aberta.nuvem?.fechar();
         aberta.transmissao?.fechar();
         // A voz fecha só se era desta; o foco fica vazio, e ninguém o ganha
         // sozinho (fronteiras §5). **Pela mesma cadeia do foco** (achado do
@@ -1024,6 +1114,22 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   sessao.idDaPonte = id;
   sessao.geracao = geracao;
+  // **O chaveiro do servidor cego** (ADR 0076), um por sessão: o envelope do
+  // registro, o segredo do convite com a chave (que vai só a ele), e se o
+  // servidor já se disse cego. O servidor que se diz cego fica lembrado.
+  sessao.cego = typeof criarOCegoDaSessao === "function"
+    ? criarOCegoDaSessao({
+      sessao,
+      envelope: alvo.envelope ?? null,
+      segredoCego: preparacao?.segredoCego ?? null,
+      esperado: Boolean(alvo.cego),
+      emitir: (evento) => emitirSeAberta(evento),
+      aoSaberCego: () => {
+        const impressao = sessao.alvo?.impressao;
+        if (impressao) identidadeDaPagina().then((identidade) => identidade.lembrarAAparencia(impressao, { cego: true })).catch(() => {});
+      },
+    })
+    : null;
   // O servidor de um código: a impressão que o código conferiu passa a ser a
   // do alvo, para os aceites de MODs e o «já estou neste servidor».
   sessao.alvo = alvo.codigoDoServidor && sessao.impressaoDeQuemAtendeu && !alvo.impressao
@@ -1036,18 +1142,34 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
     if (sessao.chaveDeQuemAtendeu) void fixarQuemAtendeuPeloCodigoWeb(alvo.codigo, sessao.chaveDeQuemAtendeu);
   }
   sessao.snapshot = () => retratoDaSessao(sessao);
+  const emitirSeAberta = (evento) => {
+    if (sessoesDaPonte.has(id)) emitirDaSessao(evento);
+  };
+  // **A voz e a tela pela nuvem** (N7, ADR 0075): uma por sessão. A voz que
+  // ela leva e traz é a da página, e só na sessão com o foco, como hoje.
+  sessao.nuvem = criarANuvemDaPagina({
+    sessao,
+    voz: () => (focoDaPonte === id && vozDaSessao.dentro ? vozDaPonte.atual : null),
+    transmissao: () => sessao.transmissao,
+    emitir: (evento) => {
+      if (evento && evento.ScreenClosed && focoDaPonte === id) vozDaPonte.atual?.esquecerOSomDaTela(evento.ScreenClosed.screen);
+      emitirSeAberta(evento);
+    },
+  });
   sessao.transmissao = criarATransmissaoDoNavegador({
     sessao,
     wasm,
     eu: () => sessao.retrato()?.sala?.me ?? null,
-    emitir: (evento) => {
-      if (sessoesDaPonte.has(id)) emitirDaSessao(evento);
-    },
+    emitir: emitirSeAberta,
+    nuvem: () => sessao.nuvem,
+    cego: () => sessao.cego,
   });
   // A voz da página segue a sala confirmada só na sessão com o foco: as
   // outras ficam no texto, na presença e na tela, sem som.
   sessao.aoDobrar = (mensagem) => {
+    sessao.cego?.aoDobrar(mensagem);
     if (focoDaPonte === id) conferirAVozDaSessao(sessao);
+    sessao.nuvem?.aoDobrar(mensagem);
     sessao.transmissao.aoDobrar(mensagem);
     // **A despedida recuperável, dita à casca** como o desktop a diz (o
     // `CaiuComMotivo` do ffi do B, carimbado pela geração que caiu): a
@@ -1060,8 +1182,11 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
       emitirDaSessao({ CaiuComMotivo: { reason: motivo } });
     }
   };
+  // O selo da chave que chegou no aperto, antes de haver quem ouvisse.
+  for (const mensagem of sessao.tomarAsCegasDeAntes?.() ?? []) sessao.cego?.aoDobrar(mensagem);
   sessao.aCadaVolta = () => {
     seguirOsVolumes().catch((falha) => console.warn("volumes na mistura:", falha));
+    sessao.nuvem?.aCadaVolta();
     // A recepção é medida na mistura, que toca só a sessão da voz: é ela que
     // pede, a cada volta, e é ela que relata (`aRecepcaoMediu`).
     if (vozDaSessao.dentro && aSessaoDaVoz() === sessao) {
@@ -1081,9 +1206,14 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   // que o servidor não resgatou fecha e abre de novo pelo `aoDobrar`, e um
   // número de voz novo faz a voz entrar com ele (`conferirAVozDaSessao`).
   sessao.escolhas = () => ({ mudo: vozDaSessao.mudo, isolado: vozDaSessao.isolado });
-  sessao.aoCair = () => sessao.transmissao.fechar();
+  // A nuvem é da conexão: cai com ela, e a volta a pede de novo.
+  sessao.aoCair = () => {
+    sessao.nuvem?.fechar();
+    sessao.transmissao.fechar();
+  };
   sessao.aoVoltar = () => {
     if (focoDaPonte === id) conferirAVozDaSessao(sessao);
+    sessao.nuvem?.iniciar();
   };
   // O som da tela vai à mistura; a tela que fecha leva o dela.
   sessao.aoSomDaTela = (tela, opus) => {
@@ -1097,6 +1227,7 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   const retrato = bytesDoDataUri(guardadoNaOrigem(CHAVES_DA_ORIGEM.retrato));
   if (retrato) sessao.atender("minha_imagem", { icone: Array.from(retrato) });
   aVozDaPonte().catch((falha) => console.warn("ponte: a voz da página não carregou:", falha));
+  sessao.nuvem?.iniciar();
   return {
     // A `Entrada` do app (fronteiras §2): o carimbo da sessão nova, e a época
     // da vista, que os MODs conferem como `geracao`.
@@ -1185,6 +1316,54 @@ function pelaSessaoDe(sessao, comando) {
     if (!feito) return Promise.reject({ ComandoDesconhecido: { comando } });
     return "erro" in feito ? Promise.reject(feito.erro) : feito.resposta;
   };
+}
+
+/**
+ * **Um envio que, num servidor cego, sai cifrado** (ADR 0076): o chaveiro da
+ * sessão cifra o corpo e o `.wasm` leva o `cifrado` ao fio, guardando o claro
+ * só na pendente. Sem a chave, o envio é recusado (`AindaSemAChave`), e o claro não
+ * sai.
+ */
+function pelaSessaoComCifra(comando) {
+  return (args = {}) =>
+    comASessao(async (sessao) => {
+      const cego = sessao.cego?.ativo() ? sessao.cego : null;
+      const cifrado = cego ? cego.cifradoDoComando(comando, args) : null;
+      const resposta = await pelaSessaoDe(sessao, comando)(cifrado ? { ...args, cifrado } : args);
+      if (cego && comando === "send_message") cego.lembrarOEnvio(resposta, args);
+      return resposta;
+    });
+}
+
+/**
+ * Um comando que vale para a página inteira (o mudo, o isolamento): a sessão
+ * do pedido responde, e as outras abertas ficam sabendo. Uma que recusa não
+ * desfaz o que as outras já fizeram, como o `em_todas` do desktop.
+ */
+function emTodasAsSessoesDaPonte(daVez, comando, args) {
+  for (const outra of sessoesDaPonte.values()) {
+    if (outra === daVez || outra.acabou) continue;
+    try {
+      outra.atender(comando, args);
+    } catch (falha) {
+      console.warn(`ponte: ${comando} não chegou a uma das sessões:`, falha);
+    }
+  }
+  return pelaSessaoDe(daVez, comando)(args);
+}
+
+/** Põe numa sessão o mudo e o isolamento da página, se ela estiver diferente. */
+function acertarAsEscolhasDaSessao(sessao) {
+  try {
+    const lido = sessao.retrato?.();
+    const sala = lido?.sala ?? {};
+    if (Boolean(sala.muted) !== vozDaSessao.mudo) sessao.atender("set_muted", { on: vozDaSessao.mudo });
+    if (Boolean(sala.total_isolation) !== vozDaSessao.isolado) {
+      sessao.atender("set_total_isolation", { on: vozDaSessao.isolado });
+    }
+  } catch (falha) {
+    console.warn("ponte: o mudo da página não chegou à sessão que ganhou a voz:", falha);
+  }
 }
 
 function pelaSessao(comando) {
@@ -1520,6 +1699,8 @@ function conferirAVozDaSessao(sessao) {
     voz.regua(sensibilidade === null ? 0 : Math.round(sensibilidade * 1000));
     voz.volumeDaTela(vozDaSessao.volumeDaTela);
     voz.calarATela(vozDaSessao.telaCalada);
+    // Num servidor cego (ADR 0076), o Opus sai e chega cifrado.
+    voz.cego?.(sessao.cego?.ativo() ? vozCegaDaSessao(sessao.cego) : null);
     voz.entrar(sessao.transporteDaVoz, numero);
     // A recepção recomeça as alças: os ganhos se aplicam de novo.
     ganhosAplicados.clear();
@@ -1857,6 +2038,16 @@ function receberUmAnexo(sessao, anexo, opcoes = {}) {
           bytes.set(pedaco, onde);
           onde += pedaco.length;
         }
+        // Num servidor cego o que desce é o cifrado (ADR 0076): o que não abre
+        // é dito como o que não veio.
+        if (sessao.cego?.ativo()) {
+          try {
+            return resolver({ bytes: sessao.cego.anexoDecifrado(bytes) });
+          } catch (falha) {
+            console.warn("ponte: um anexo cego não abriu:", falha);
+            return resolver({ naoVeio: true });
+          }
+        }
         resolver({ bytes });
       },
       acabou: () => rejeitar("NotConnected"),
@@ -1935,7 +2126,7 @@ async function buscarComTeto(endereco) {
     });
   } catch (falha) {
     return Promise.reject({
-      NaoRespondeu: `o site não respondeu, ou não deixa uma página de fora ler o que ele serve (${falha && falha.name ? falha.name : falha})`,
+      NaoRespondeu: `O site não respondeu ou não deixa mostrar a imagem aqui. (Detalhe: ${falha && falha.name ? falha.name : falha}.)`,
     });
   }
   if (!resposta.ok) return Promise.reject({ NaoRespondeu: `o site respondeu ${resposta.status}` });
@@ -2281,7 +2472,7 @@ function controlesDaVozGuardados() {
  */
 async function saidasDeSom() {
   if (!("setSinkId" in window.HTMLMediaElement.prototype)) return [];
-  return aparelhosDoTipo("audiooutput", "SAÍDA");
+  return aparelhosDoTipo("audiooutput", "Saída de som");
 }
 
 /**
@@ -2334,16 +2525,16 @@ const previaConsentida = (lista, alvo) =>
  */
 function enderecoQuePodeSair(bruto) {
   const url = bruto.trim();
-  if (new TextEncoder().encode(url).length > 2048) return { recusa: "endereço longo demais" };
+  if (new TextEncoder().encode(url).length > 2048) return { recusa: "Endereço longo demais." };
   const minusculo = minusculasAscii(url);
   if (!minusculo.startsWith("http://") && !minusculo.startsWith("https://")) {
     return {
       recusa:
-        "só abro endereços `http` e `https`: qualquer outro esquema é um programa que alguém de fora escolheu iniciar neste aparelho",
+        "Por segurança, só abrimos links de sites (http ou https): outro tipo de link poderia abrir um programa neste aparelho.",
     };
   }
-  if (/[\s\p{Cc}]/u.test(url)) return { recusa: "endereço com espaço ou caractere de controle" };
-  if (url.length <= "https://".length) return { recusa: "endereço vazio" };
+  if (/[\s\p{Cc}]/u.test(url)) return { recusa: "Endereço inválido: tem espaço ou caractere estranho." };
+  if (url.length <= "https://".length) return { recusa: "Endereço vazio." };
   return { alvo: url };
 }
 
@@ -2481,11 +2672,9 @@ function fronteiraDosMods(w) {
     soltarAGeracao: (geracao) =>
       lido(comBlocos([texto(JSON.stringify({ geracao }))], (p, n) => w.escolhas_soltar_geracao(p, n))).ok,
     base64De: (bytes) => (comBlocos([bytes], (p, n) => w.base64_de(p, n)), saida()),
-    // As imagens pelo volume: o pedido, a resposta aos pedaços, e o prazo.
-    pedidoDeImagem(pedido) {
-      if (comBlocos([texto(JSON.stringify(pedido))], (p, n) => w.volume_pedido(p, n)) !== 0) return { falha: JSON.parse(saida()) };
-      return { ok: memoria().slice(w.saida_ptr(), w.saida_ptr() + w.saida_len()) };
-    },
+    // As imagens pelo volume: a resposta aos pedaços, e o prazo. O pedido
+    // sai pela sessão (`sessao.pedidoDeImagemDeMod`), no número que ela
+    // negociou: esta instância não tem ligação.
     prazoDaImagem: () => (w.volume_prazo(), JSON.parse(saida())),
     respostaNova: () => w.volume_resposta_nova(),
     respostaChegou: (alca, pedaco) => comBlocos([pedaco], (p, n) => w.volume_resposta_chegou(alca, p, n)),
@@ -3604,11 +3793,20 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   enviar_anexo: ({ channel, body, caminho, nome, tipo } = {}) =>
     comASessao(async (sessao) => {
       const guardado = ALCAS_DA_PONTE.get(String(caminho ?? ""));
-      const bytes = guardado ? new Uint8Array(await guardado.arquivo.arrayBuffer()) : new Uint8Array(0);
+      const claro = guardado ? new Uint8Array(await guardado.arquivo.arrayBuffer()) : new Uint8Array(0);
+      // **Num servidor cego** (ADR 0076) sobem os bytes cifrados (o hash e o
+      // tamanho são os deles), e o nome, o tipo e o tamanho reais vão no corpo
+      // cifrado; o `.wasm` põe o nome e o tipo neutros no cabeçalho.
+      const cego = guardado && sessao.cego?.ativo() ? sessao.cego : null;
+      const bytes = cego ? cego.anexoCifrado(claro) : claro;
+      const legenda = String(body ?? "");
+      const corpo = cego
+        ? cego.cifrar(channel, legenda.trim(), { nome: String(nome ?? ""), tipo: String(tipo ?? ""), tamanho: claro.length })
+        : legenda;
       const hash = guardado ? await hashDoArquivo(bytes) : "0".repeat(64);
       const feito = await pelaSessao("cabecalho_do_anexo")({
         channel,
-        body: String(body ?? ""),
+        body: corpo,
         nome: String(nome ?? ""),
         tipo: String(tipo ?? ""),
         tamanho: bytes.length,
@@ -3663,14 +3861,28 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   }),
   messages: pelaSessao("messages"),
   open_channel: pelaSessao("open_channel"),
-  send_message: pelaSessao("send_message"),
-  reenviar_mensagem: pelaSessao("reenviar_mensagem"),
+  send_message: pelaSessaoComCifra("send_message"),
+  reenviar_mensagem: pelaSessaoComCifra("reenviar_mensagem"),
   descartar_mensagem: pelaSessao("descartar_mensagem"),
   remover_mensagem: pelaSessao("remover_mensagem"),
   // A mesa de texto da 1.0: a edição nas duas cascas, e a lista de banidos
   // com o desbanir na larga (`SO_NA_CASCA_LARGA`). Responder é o
   // `send_message` de cima, com `repliesTo`.
-  editar_mensagem: pelaSessao("editar_mensagem"),
+  editar_mensagem: pelaSessaoComCifra("editar_mensagem"),
+  // **O servidor cego** (ADR 0076), como no app: o convite com a chave (o
+  // token chega no evento `ConviteCegoCriado`, com o segredo para o link) e o
+  // aviso ao dono.
+  criar_convite_cego: ({ observacao = "", entraDireto = false } = {}) =>
+    comASessao(async (sessao) => {
+      if (!sessao.cego?.ativo()) return Promise.reject("NotConnected");
+      sessao.cego.criarConvite(observacao, entraDireto);
+      return null;
+    }),
+  link_do_convite_cego: ({ token, segredo = null } = {}) =>
+    comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_convite")({
+      endereco: sessao.alvo?.endereco, impressao: sessao.alvo?.impressao, token, segredo,
+    })),
+  dispensar_aviso_cego: pelaSessao("cego_dispensar_aviso"),
   desbanir_pessoa: pelaSessao("desbanir_pessoa"),
   listar_banidos: pelaSessao("listar_banidos"),
   banidos: pelaSessao("banidos"),
@@ -3780,6 +3992,11 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   maquina_recusar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_desligar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
   maquina_revogar: async () => { throw { Recusado: { motivo: "so-no-app" } }; },
+  // **O registro das chamadas é do app** (`registro_de_chamada.rs`): a página
+  // não grava chamada nenhuma, e o COPIAR DIAGNÓSTICO nem aparece aqui
+  // (`tela-server.js`). Se alguém o chamar mesmo assim, a resposta é a verdade:
+  // nenhuma chamada gravada neste navegador.
+  diagnostico_da_ultima_chamada: async () => null,
   maquinas_aceitas: async () => [],
   maquinas_sobras: async () => [],
   // **O seletor do MOD**: a pessoa escolhe, e o MOD recebe um número e lê os
@@ -3829,7 +4046,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     BYTES_DOS_ESCOLHIDOS.delete(arquivo);
     const sessao = sessaoDaPonte.atual;
     if (!sessao || !bytes) throw { Recusado: { motivo: "sessao-encerrada" } };
-    const pedido = mods.pedidoDeImagem({ enviar: { id, token, bytes: bytes.length } });
+    const pedido = sessao.pedidoDeImagemDeMod({ enviar: { id, token, bytes: bytes.length } });
     if (pedido.falha) throw pedido.falha;
     const feito = await transferirAImagem(sessao, mods, pedido.ok, bytes, (alca) =>
       mods.respostaAcabou(alca, { imagem: false, viva: geracaoViva(geracao) }),
@@ -3844,7 +4061,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     const sessao = sessaoDaPonte.atual;
     if (!sessao) throw { Recusado: { motivo: "sessao-encerrada" } };
     const mods = await osModsDaPagina();
-    const pedido = mods.pedidoDeImagem({ ler: { id, channel, payload: String(payload ?? "") } });
+    const pedido = sessao.pedidoDeImagemDeMod({ ler: { id, channel, payload: String(payload ?? "") } });
     if (pedido.falha) throw pedido.falha;
     const lida = await transferirAImagem(sessao, mods, pedido.ok, null, (alca) =>
       mods.respostaAcabou(alca, { imagem: true, viva: geracaoViva(geracao), uso: String(uso ?? "") }),
@@ -3915,7 +4132,12 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
           clearTimeout(daLigacao.relogio);
           audioDaLigacao.dono = null;
         }
-        if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) await focarAVozNaPonte(sessao.idDaPonte, true);
+        if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) {
+          await focarAVozNaPonte(sessao.idDaPonte, true);
+          // A sessão que ganha a voz entra como a página está (o mudo e o
+          // isolamento são da página): uma aberta depois do MUDO não sabia dele.
+          acertarAsEscolhasDaSessao(sessao);
+        }
         const resposta = await pelaSessaoDe(sessao, "enter_voice_room")(args);
         if (focoDaPonte === sessao.idDaPonte || !sessao.idDaPonte) conferirAVozDaSessao(sessao);
         return resposta;
@@ -3939,18 +4161,20 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       });
     }),
   // O mudo e o isolamento são escolhas desta ponta (valem fora da sala), e o
-  // servidor fica sabendo.
+  // servidor fica sabendo. **Da página inteira, e não da sessão** (o
+  // `em_todas` do desktop): quem está mudo numa chamada continua mudo ao
+  // trocá-la por outra noutro servidor, e o botão de cada vista diz o mesmo.
   set_muted: ({ on } = {}) =>
-    comASessao(() => {
+    comASessao((sessao) => {
       vozDaSessao.mudo = Boolean(on);
       vozDaPonte.atual?.mudo(vozDaSessao.mudo);
-      return pelaSessao("set_muted")({ on: vozDaSessao.mudo });
+      return emTodasAsSessoesDaPonte(sessao, "set_muted", { on: vozDaSessao.mudo });
     }),
   set_total_isolation: ({ on } = {}) =>
-    comASessao(() => {
+    comASessao((sessao) => {
       vozDaSessao.isolado = Boolean(on);
       vozDaPonte.atual?.isolar(vozDaSessao.isolado);
-      return pelaSessao("set_total_isolation")({ on: vozDaSessao.isolado });
+      return emTodasAsSessoesDaPonte(sessao, "set_total_isolation", { on: vozDaSessao.isolado });
     }),
   // O volume de cada pessoa é da sessão, pelo apelido; o ganho vai à mistura
   // pela alça, que o `.wasm` traduz (a SSRC não chega aqui).
@@ -4202,7 +4426,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // Uma alça que não está aqui é o caminho que não existe do desktop.
   descrever_arquivo: ({ caminho } = {}) => descreverAlca(String(caminho ?? "")) ?? Promise.reject("NotConnected"),
   saidas: saidasDeSom,
-  microfones: () => aparelhosDoTipo("audioinput", "MICROFONE"),
+  microfones: () => aparelhosDoTipo("audioinput", "Microfone"),
   microfone_escolhido: () => guardadoNaOrigem(CHAVES_DA_ORIGEM.microfone),
   // Grava; numa sala, a voz (3.3, lote C) reabre a captura com ele.
   escolher_microfone: ({ dispositivo } = {}) =>

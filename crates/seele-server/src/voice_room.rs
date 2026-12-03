@@ -96,6 +96,22 @@ pub enum VoiceRoomCommand {
         /// anterior seja qual for a sessão que o pôs ali.
         sessao: Option<SessionId>,
     },
+    /// **A voz que veio da nuvem, para os membros antigos** (ADR 0075): a
+    /// ponte de quem hospeda assinou a voz de `from` na nuvem e a decifrou.
+    /// Vai como datagrama de hoje, com o `ssrc` de `from` nesta sala, só a
+    /// `para` — quem está na nuvem já a recebe de lá.
+    VozDaPonte {
+        /// Quem falou (na nuvem).
+        from: PersonId,
+        /// Os membros antigos desta sala que a ouvem.
+        para: Vec<PersonId>,
+        /// A sequência RTP do quadro na nuvem.
+        seq: u16,
+        /// O instante do quadro (48 kHz).
+        timestamp: u32,
+        /// O Opus, decifrado.
+        carga: Vec<u8>,
+    },
     /// A datagram arrived from a connection.
     Datagram {
         /// Which connection sent it. Taken from the connection, **never** from
@@ -126,6 +142,12 @@ pub enum VoiceRoomCommand {
         /// Por onde avisar quem compartilha se o servidor encerrar por conta
         /// própria.
         fim: mpsc::Sender<FimDaTela>,
+        /// **Se esta geração vem da nuvem** (a entrada que a ponte de quem
+        /// hospeda alimenta, ADR 0075): então quem disse que assiste esta tela
+        /// pela nuvem ([`Self::TelaPelaNuvem`]) não é ligado sozinho. Uma
+        /// geração pelo caminho de hoje (quem transmite caiu da nuvem) liga
+        /// todos, como sempre.
+        da_nuvem: bool,
     },
     /// Bytes do fluxo de quem compartilha, como chegaram.
     TelaBytes {
@@ -159,9 +181,28 @@ pub enum VoiceRoomCommand {
         person: PersonId,
         /// O quê.
         screen: ScreenId,
+        /// Quem a anunciou, quando a sessão conferiu (o `WatchScreen`): o
+        /// anúncio (`ScreenShareStarted`) sai antes de o fluxo de quem
+        /// transmite abrir na sala, e quem pede nesse intervalo é ligado
+        /// quando ele abrir, em vez de perdido (N9). `None` para uma tela que
+        /// já estava na sala (a volta ao servidor depois de um par).
+        anunciada_por: Option<PersonId>,
     },
     /// Alguém fechou a janela de uma transmissão.
     TelaParouDeAssistir {
+        /// Quem.
+        person: PersonId,
+        /// O quê.
+        screen: ScreenId,
+    },
+    /// **Alguém assiste a esta transmissão pela nuvem** (o `WatchScreen` que
+    /// a sessão passou à nuvem, ADR 0075): o cano de quem hospeda fecha, como
+    /// no [`Self::TelaParouDeAssistir`], e a abertura de uma geração que vem
+    /// da nuvem não o liga sozinha — nem a primeira, quando o pedido chegou
+    /// antes de o fluxo abrir na sala, nem as seguintes (N14). Um
+    /// [`Self::TelaAssistir`] da mesma pessoa e tela (a volta ao caminho de
+    /// hoje) desfaz isto.
+    TelaPelaNuvem {
         /// Quem.
         person: PersonId,
         /// O quê.
@@ -424,6 +465,21 @@ pub struct VoiceRoom {
     /// Uma pessoa manda uma tela por vez: mandar duas seria dobrar a subida dela
     /// sem que ninguém tivesse pedido a segunda.
     telas: HashMap<PersonId, EmCurso>,
+    /// **Quem assistia a uma transmissão entre duas gerações dela**, pela
+    /// pessoa que a manda: a tela e quem a recebia quando a geração fechou
+    /// sem a transmissão acabar (`TelaFechou`), mais quem pediu para assistir
+    /// no intervalo.
+    ///
+    /// A mesma transmissão muda de caminho sem mudar de nome (quem transmite
+    /// cai da nuvem e volta pelo canal `u`, ou volta à nuvem), e trocar de
+    /// caminho **não tira ninguém dos espectadores** (decisão do coordenador,
+    /// N9): a geração seguinte da mesma tela religa todos. Uma tela que nunca
+    /// reabre deixa aqui um nome que nenhuma outra transmissão usa.
+    entre_geracoes: HashMap<PersonId, (ScreenId, Vec<PersonId>)>,
+    /// Quem assiste a que tela pela nuvem ([`VoiceRoomCommand::TelaPelaNuvem`]):
+    /// a abertura de uma geração da nuvem não liga essas pessoas sozinha.
+    /// Sai com a pessoa da sala, ou com um `TelaAssistir` dela.
+    pela_nuvem: std::collections::HashSet<(PersonId, ScreenId)>,
     /// Por onde o **N** desta sala chega ao plano de controle.
     ///
     /// A sala de voz é o único lugar do servidor que sabe quem está na sala sem
@@ -469,6 +525,8 @@ impl VoiceRoom {
             forwarded: 0,
             caminho_bps,
             telas: HashMap::new(),
+            entre_geracoes: HashMap::new(),
+            pela_nuvem: std::collections::HashSet::new(),
             eventos,
         }
     }
@@ -649,20 +707,41 @@ impl VoiceRoom {
                     curso.canos.remove(&person);
                     curso.esperando.retain(|quem| *quem != person);
                 }
+                self.entre_geracoes.remove(&person);
+                for (_, assistiam) in self.entre_geracoes.values_mut() {
+                    assistiam.retain(|quem| *quem != person);
+                }
+                self.pela_nuvem.retain(|(quem, _)| *quem != person);
                 // Depois de tirar o cano: sair da sala **devolve** teto a quem
                 // ficou, e é a metade boa de N mudar.
                 self.reconferir_o_teto();
             }
             VoiceRoomCommand::Datagram { from, bytes } => self.forward(from, &bytes, now),
+            VoiceRoomCommand::VozDaPonte {
+                from,
+                para,
+                seq,
+                timestamp,
+                carga,
+            } => self.voz_da_ponte(from, &para, seq, timestamp, &carga),
             VoiceRoomCommand::TelaAbriu {
                 from,
                 screen,
                 abertura,
                 fim,
-            } => self.tela_abriu(from, screen, abertura, fim),
+                da_nuvem,
+            } => self.tela_abriu(from, screen, abertura, fim, da_nuvem),
             VoiceRoomCommand::TelaBytes { from, bytes } => self.tela_bytes(from, &bytes, now),
-            VoiceRoomCommand::TelaAssistir { person, screen } => self.assistir(person, screen),
+            VoiceRoomCommand::TelaAssistir {
+                person,
+                screen,
+                anunciada_por,
+            } => self.assistir(person, screen, anunciada_por),
             VoiceRoomCommand::TelaParouDeAssistir { person, screen } => {
+                self.parar_de_assistir(person, screen);
+            }
+            VoiceRoomCommand::TelaPelaNuvem { person, screen } => {
+                self.pela_nuvem.insert((person, screen));
                 self.parar_de_assistir(person, screen);
             }
             VoiceRoomCommand::TelaFechou {
@@ -677,11 +756,18 @@ impl VoiceRoom {
                 //
                 // **E só a transmissão que acabou.** Ver
                 // [`VoiceRoomCommand::TelaFechou::screen`].
-                if self
+                if let Some(curso) = self
                     .telas
                     .get(&from)
-                    .is_some_and(|curso| curso.sessao == sessao && curso.screen == screen)
+                    .filter(|curso| curso.sessao == sessao && curso.screen == screen)
                 {
+                    let assistiam: Vec<PersonId> = curso
+                        .canos
+                        .keys()
+                        .copied()
+                        .chain(curso.esperando.iter().copied())
+                        .collect();
+                    self.entre_geracoes.insert(from, (screen, assistiam));
                     self.encerrar_tela(from, None);
                 }
             }
@@ -854,6 +940,7 @@ impl VoiceRoom {
         screen: ScreenId,
         abertura: Vec<u8>,
         fim: mpsc::Sender<FimDaTela>,
+        da_nuvem: bool,
     ) {
         // As mesmas duas perguntas que [`Self::forward`] faz do áudio, e pela
         // mesma razão: `specs/04-servidor-seele.md` manda validar sempre, e
@@ -933,14 +1020,39 @@ impl VoiceRoom {
         //
         // Quem já está na sala entra do primeiro byte: o fluxo ainda não tem
         // byte nenhum, então não há passo a acertar.
+        //
+        // **Menos quem assiste esta tela pela nuvem**, numa geração que vem da
+        // nuvem (N14): ligado aqui, ganhava um cano de quem hospeda que
+        // ninguém pediu — uma cópia na subida, e uma abertura por outro
+        // caminho que a página tinha de saber descartar.
         if self.telas.len() == 1 {
             let ja_estao: Vec<PersonId> = self
                 .members
                 .keys()
                 .copied()
                 .filter(|quem| *quem != from)
+                .filter(|quem| !(da_nuvem && self.pela_nuvem.contains(&(*quem, screen))))
                 .collect();
             self.ligar(from, &ja_estao);
+        }
+        // **A geração seguinte da mesma transmissão religa quem assistia**
+        // (ver [`Self::entre_geracoes`]), também do primeiro byte. Outra tela
+        // da mesma pessoa é outra transmissão: quem quiser, pede.
+        if let Some((tela, assistiam)) = self.entre_geracoes.remove(&from) {
+            if tela == screen {
+                let ligados = self.telas.get(&from).map(|curso| curso.canos.clone());
+                let faltam: Vec<PersonId> = assistiam
+                    .into_iter()
+                    .filter(|quem| {
+                        *quem != from
+                            && self.members.contains_key(quem)
+                            && !ligados
+                                .as_ref()
+                                .is_some_and(|canos| canos.contains_key(quem))
+                    })
+                    .collect();
+                self.ligar(from, &faltam);
+            }
         }
         // A primeira contagem, e ela tem de sair mesmo quando a sala está
         // vazia: quem compartilha para uma sala de uma pessoa precisa saber
@@ -957,8 +1069,45 @@ impl VoiceRoom {
     ///
     /// O teto é reconferido **depois**, porque a cópia nova entra na conta: uma
     /// pessoa a mais assistindo pode ser a que não cabe.
-    fn assistir(&mut self, person: PersonId, screen: ScreenId) {
+    fn assistir(&mut self, person: PersonId, screen: ScreenId, anunciada_por: Option<PersonId>) {
+        // Pedir pelo caminho de hoje é deixar de assistir pela nuvem.
+        self.pela_nuvem.remove(&(person, screen));
         let Some(curso) = self.telas.values_mut().find(|curso| curso.screen == screen) else {
+            // **No meio de uma troca de geração, o pedido vale**: entra na
+            // lista que a geração seguinte religa.
+            if let Some((_, assistiam)) = self
+                .entre_geracoes
+                .values_mut()
+                .find(|(tela, _)| *tela == screen)
+            {
+                if !assistiam.contains(&person) {
+                    assistiam.push(person);
+                }
+                return;
+            }
+            // **Anunciada e ainda não aberta, o pedido também vale** (o
+            // terceiro sintoma da N9, no WebKit): todos recebem o
+            // `ScreenShareStarted` e pedem logo, e o fluxo de quem transmite
+            // pode abrir na sala depois. A primeira geração liga quem pediu,
+            // pela mesma lista da troca de geração.
+            if let Some(dono) = anunciada_por.filter(|dono| {
+                *dono != person && self.members.contains_key(dono) && !self.telas.contains_key(dono)
+            }) {
+                let (tela, assistiam) = self
+                    .entre_geracoes
+                    .entry(dono)
+                    .or_insert_with(|| (screen, Vec::new()));
+                if *tela != screen {
+                    // Um anúncio velho da mesma pessoa que nunca abriu: vale o
+                    // de agora, que a sessão acabou de conferir.
+                    *tela = screen;
+                    assistiam.clear();
+                }
+                if !assistiam.contains(&person) {
+                    assistiam.push(person);
+                }
+                return;
+            }
             self.drops.tela_sem_dono += 1;
             return;
         };
@@ -1027,6 +1176,11 @@ impl VoiceRoom {
 
     /// Tira alguém de uma transmissão, sem tocar nas outras.
     fn parar_de_assistir(&mut self, person: PersonId, screen: ScreenId) {
+        for (tela, assistiam) in self.entre_geracoes.values_mut() {
+            if *tela == screen {
+                assistiam.retain(|quem| *quem != person);
+            }
+        }
         let Some(curso) = self.telas.values_mut().find(|curso| curso.screen == screen) else {
             return;
         };
@@ -1259,6 +1413,50 @@ impl VoiceRoom {
     /// be checked against each other. Without this channel a person could put
     /// somebody else's `ssrc` in their own datagrams and every listener would
     /// attribute the audio to the wrong person.
+    /// [`VoiceRoomCommand::VozDaPonte`]: as mesmas perguntas de
+    /// [`Self::forward`] sobre quem fala (é membro, pode falar), e o datagrama
+    /// de hoje com o `ssrc` dele.
+    fn voz_da_ponte(
+        &mut self,
+        from: PersonId,
+        para: &[PersonId],
+        seq: u16,
+        timestamp: u32,
+        carga: &[u8],
+    ) {
+        let Some(member) = self.members.get(&from) else {
+            self.drops.not_a_member += 1;
+            return;
+        };
+        if !member.may_speak {
+            self.drops.not_permitted += 1;
+            return;
+        }
+        let cabecalho = seele_proto::MediaHeader {
+            ssrc: member.ssrc.get(),
+            seq,
+            timestamp,
+        };
+        let mut bytes = vec![0_u8; seele_proto::MAX_DATAGRAM_LEN];
+        let Ok(tamanho) = cabecalho.encode_datagram(carga, &mut bytes) else {
+            self.drops.malformed += 1;
+            return;
+        };
+        bytes.truncate(tamanho);
+        for quem in para {
+            if *quem == from {
+                continue;
+            }
+            let Some(subscriber) = self.members.get(quem) else {
+                continue;
+            };
+            match subscriber.outbound.try_send(bytes.clone()) {
+                Ok(()) => self.forwarded += 1,
+                Err(_) => self.drops.subscriber_lagging += 1,
+            }
+        }
+    }
+
     fn forward(&mut self, from: Ssrc, bytes: &[u8], now: Instant) {
         let Some(person) = self.by_ssrc.get(&from).copied() else {
             self.drops.not_a_member += 1;
@@ -1615,12 +1813,23 @@ mod tests {
         person: u64,
         screen: u32,
     ) -> mpsc::Receiver<crate::tela::FimDaTela> {
+        compartilhar_por(voice_room, person, screen, false)
+    }
+
+    /// Abre uma transmissão de `person`, dizendo se esta geração vem da nuvem.
+    fn compartilhar_por(
+        voice_room: &mut VoiceRoom,
+        person: u64,
+        screen: u32,
+        da_nuvem: bool,
+    ) -> mpsc::Receiver<crate::tela::FimDaTela> {
         let (fim, fim_rx) = mpsc::channel(1);
         voice_room.handle(VoiceRoomCommand::TelaAbriu {
             from: PersonId(person),
             screen: ScreenId(screen),
             abertura: abertura(screen),
             fim,
+            da_nuvem,
         });
         fim_rx
     }
@@ -1712,6 +1921,7 @@ mod tests {
         sala.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(2),
             screen: ScreenId(7),
+            anunciada_por: None,
         });
         assert_eq!(
             pedidos_de_chave(&mut ouvinte),
@@ -1978,6 +2188,206 @@ mod tests {
     }
 
     #[test]
+    fn quem_pede_uma_tela_anunciada_antes_de_ela_abrir_e_ligado_quando_abre() {
+        // N9, o terceiro sintoma (WebKit, 1 em 4 na bancada): o anúncio
+        // (`ScreenShareStarted`) sai antes de o fluxo de quem transmite abrir
+        // na sala, e o `WatchScreen` de quem já ia assistir chegava primeiro e
+        // caía em `tela_sem_dono`: zero quadros, para sempre. Com a sessão
+        // dizendo quem anunciou, o pedido espera a primeira geração.
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _a = espectador(&mut voice_room, 1);
+        let _c = espectador(&mut voice_room, 2);
+        let mut b = espectador(&mut voice_room, 3);
+        let _da_a = compartilhar(&mut voice_room, 1, 10);
+        assert_eq!(b.try_recv().map(|c| c.screen.0).ok(), Some(10));
+
+        // A tela de C foi anunciada; B pede antes de o fluxo dela abrir.
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(20),
+            anunciada_por: Some(PersonId(2)),
+        });
+        assert_eq!(
+            voice_room.drops().tela_sem_dono,
+            0,
+            "o pedido do intervalo valeu"
+        );
+        assert!(b.try_recv().is_err());
+
+        let _da_c = compartilhar(&mut voice_room, 2, 20);
+        assert_eq!(
+            b.try_recv().map(|c| c.screen.0).ok(),
+            Some(20),
+            "a primeira geração ligou quem pediu antes dela"
+        );
+
+        // Sem quem anunciou, uma tela que não está na sala continua sem dono.
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(99),
+            anunciada_por: None,
+        });
+        assert_eq!(voice_room.drops().tela_sem_dono, 1);
+    }
+
+    #[test]
+    fn quem_assiste_pela_nuvem_nao_e_ligado_sozinho_na_geracao_que_vem_da_nuvem() {
+        // N14 (achado da N12, Chromium, 3 de 10): o `WatchScreen` da página
+        // pela nuvem chegava à sala antes do fluxo de quem transmite abrir; o
+        // `TelaParouDeAssistir` não achava a transmissão, e a abertura ligava
+        // todo mundo da sala — a página também. Ela ganhava um cano de quem
+        // hospeda (uma cópia na subida, e um `ScreenOpened` por outro caminho)
+        // que só fechava no pedido seguinte, e o fim dele apagava o palco da
+        // nuvem. E a cada geração nova de uma transmissão única, o mesmo.
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _dono = espectador(&mut voice_room, 1);
+        let mut pagina = espectador(&mut voice_room, 2);
+        let mut antigo = espectador(&mut voice_room, 3);
+        let telas_de = |rx: &mut mpsc::Receiver<AberturaDeTela>| {
+            let mut telas = Vec::new();
+            while let Ok(convite) = rx.try_recv() {
+                telas.push(convite.screen.0);
+            }
+            telas
+        };
+        let nova_geracao = |voice_room: &mut VoiceRoom, da_nuvem: bool| {
+            voice_room.handle(VoiceRoomCommand::TelaFechou {
+                from: PersonId(1),
+                sessao: SessionId(1),
+                screen: ScreenId(7),
+            });
+            compartilhar_por(voice_room, 1, 7, da_nuvem)
+        };
+
+        // A página diz que assiste pela nuvem antes de a transmissão abrir.
+        voice_room.handle(VoiceRoomCommand::TelaPelaNuvem {
+            person: PersonId(2),
+            screen: ScreenId(7),
+        });
+        let _g1 = compartilhar_por(&mut voice_room, 1, 7, true);
+        assert!(
+            telas_de(&mut pagina).is_empty(),
+            "quem assiste pela nuvem ganhou um cano de quem hospeda"
+        );
+        assert_eq!(
+            telas_de(&mut antigo),
+            vec![7],
+            "quem não está na nuvem é ligado como sempre"
+        );
+
+        // Uma geração nova que ainda vem da nuvem: a mesma coisa.
+        let _g2 = nova_geracao(&mut voice_room, true);
+        assert!(
+            telas_de(&mut pagina).is_empty(),
+            "a geração nova ligou de novo quem assiste pela nuvem"
+        );
+        assert_eq!(telas_de(&mut antigo), vec![7]);
+
+        // Quem transmite caiu da nuvem: a geração pelo caminho de hoje liga
+        // todos, e é por ela que a página continua vendo.
+        let _g3 = nova_geracao(&mut voice_room, false);
+        assert_eq!(
+            telas_de(&mut pagina),
+            vec![7],
+            "a transmissão voltou ao caminho de hoje e a página ficou sem ela"
+        );
+
+        // Já ligada, dizer «pela nuvem» fecha o cano (o que fazia antes).
+        voice_room.handle(VoiceRoomCommand::TelaPelaNuvem {
+            person: PersonId(2),
+            screen: ScreenId(7),
+        });
+        assert_eq!(
+            perguntar_quem_recebe(&mut voice_room, ScreenId(7)),
+            std::collections::HashSet::from([PersonId(3)]),
+            "o cano de quem passou à nuvem continuou aberto"
+        );
+
+        // A página que volta ao caminho de hoje (`WatchScreen` sem a nuvem)
+        // desfaz o «pela nuvem»: a geração seguinte, mesmo da nuvem, a liga.
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(2),
+            screen: ScreenId(7),
+            anunciada_por: None,
+        });
+        let _g4 = nova_geracao(&mut voice_room, true);
+        assert_eq!(
+            telas_de(&mut pagina),
+            vec![7],
+            "a volta ao caminho de hoje não valeu"
+        );
+    }
+
+    #[test]
+    fn trocar_de_caminho_nao_tira_ninguem_dos_espectadores() {
+        // N9: a mesma transmissão muda de caminho sem mudar de nome (quem
+        // transmite cai da nuvem e volta pelo canal `u`). A geração velha
+        // fecha (`TelaFechou`) e a nova abre com a mesma tela; quem assistia, e
+        // quem pediu para assistir no intervalo, segue assistindo — mesmo
+        // sendo a segunda transmissão da sala, que não liga ninguém sozinha.
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _a = espectador(&mut voice_room, 1);
+        let _c = espectador(&mut voice_room, 2);
+        let mut x = espectador(&mut voice_room, 3);
+        let mut y = espectador(&mut voice_room, 4);
+        let _da_c = compartilhar(&mut voice_room, 2, 20);
+        let _da_a = compartilhar(&mut voice_room, 1, 10);
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(3),
+            screen: ScreenId(10),
+            anunciada_por: None,
+        });
+        let telas_de = |rx: &mut mpsc::Receiver<AberturaDeTela>| {
+            let mut telas = Vec::new();
+            while let Ok(convite) = rx.try_recv() {
+                telas.push(convite.screen.0);
+            }
+            telas
+        };
+        assert_eq!(
+            telas_de(&mut x),
+            vec![20],
+            "x entrou só na primeira, sozinha"
+        );
+        assert_eq!(telas_de(&mut y), vec![20]);
+
+        // A geração de A fecha sem a transmissão acabar; Y pede no intervalo.
+        voice_room.handle(VoiceRoomCommand::TelaFechou {
+            from: PersonId(1),
+            sessao: SessionId(1),
+            screen: ScreenId(10),
+        });
+        voice_room.handle(VoiceRoomCommand::TelaAssistir {
+            person: PersonId(4),
+            screen: ScreenId(10),
+            anunciada_por: None,
+        });
+        assert_eq!(
+            voice_room.drops().tela_sem_dono,
+            0,
+            "o pedido do intervalo valeu"
+        );
+
+        // A geração seguinte, a mesma tela: os dois religados.
+        let _da_a_de_novo = compartilhar(&mut voice_room, 1, 10);
+        assert_eq!(telas_de(&mut x), vec![10], "quem assistia foi religado");
+        assert_eq!(
+            telas_de(&mut y),
+            vec![10],
+            "quem pediu no intervalo foi ligado"
+        );
+
+        // Outra tela da mesma pessoa é outra transmissão: ninguém religado.
+        voice_room.handle(VoiceRoomCommand::TelaFechou {
+            from: PersonId(1),
+            sessao: SessionId(1),
+            screen: ScreenId(10),
+        });
+        let _outra = compartilhar(&mut voice_room, 1, 11);
+        assert!(telas_de(&mut x).is_empty());
+    }
+
+    #[test]
     fn o_fim_da_tela_da_conexao_velha_nao_apaga_a_transmissao_da_nova() {
         // A última porta desta família que ainda era só por pessoa. A tarefa que
         // lê o fluxo de tela vive **fora** do laço da sessão: ela pode terminar
@@ -2169,6 +2579,7 @@ mod tests {
             screen: ScreenId(7),
             abertura: abertura(7),
             fim,
+            da_nuvem: false,
         })
         .await
         .unwrap();
@@ -2384,6 +2795,7 @@ mod tests {
         voice_room.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(3),
             screen: ScreenId(8),
+            anunciada_por: None,
         });
         assert!(
             carol.try_recv().is_err(),
@@ -2559,6 +2971,7 @@ mod tests {
             screen: ScreenId(screen),
             abertura: abertura_de_camera(screen),
             fim,
+            da_nuvem: false,
         });
         fim_rx
     }
@@ -2793,6 +3206,71 @@ mod tests {
              de ver o que está no ar — e se a subida não carrega, quem sobra de \
              fora é quem chegou, não a transmissão inteira"
         );
+    }
+
+    /// **A tela cifrada do servidor cego passa íntegra** (ADR 0076): a sala
+    /// repassa os bytes do quadro sem olhar a carga, e quem assiste decifra
+    /// com a chave de mídia da época. E o detector de quadro-chave do caminho
+    /// RTP (`e_quadro_chave_h264`) segue reconhecendo o IDR, porque o claro do
+    /// H.264 fica no começo do quadro, e a parte cifrada leva a prevenção de
+    /// emulação (nenhum código de início falso no meio da cifra).
+    #[test]
+    fn a_tela_cifrada_do_servidor_cego_passa_integra() {
+        use seele_proto::cifra_de_midia::{Carga, Cifrador, Decifrador};
+        use seele_proto::screen::e_quadro_chave_h264;
+
+        let chave = seele_proto::cego::ChaveDoGrupo {
+            epoca: 1,
+            chave: [7; 32],
+        }
+        .chave_de_midia();
+        let mut cifrador = Cifrador::novo_cego(&chave, 42);
+        // SPS, PPS e uma fatia IDR (tipo 5), depois uma fatia P (tipo 1).
+        let mut idr = vec![
+            0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80,
+        ];
+        idr.extend([0, 0, 0, 1, 0x65, 0x88, 0x84]);
+        idr.extend((0..2000_u32).map(|i| (i * 31 % 251) as u8));
+        let mut fatia_p = vec![0, 0, 0, 1, 0x41, 0x9a, 0x02];
+        fatia_p.extend((0..1500_u32).map(|i| (i * 17 % 253) as u8));
+        let idr_cifrado = cifrador.cifrar(Carga::Video, &idr).unwrap();
+        let p_cifrado = cifrador.cifrar(Carga::Video, &fatia_p).unwrap();
+        assert!(
+            e_quadro_chave_h264(&idr_cifrado),
+            "o IDR cifrado deixou de ser quadro-chave"
+        );
+        assert!(
+            !e_quadro_chave_h264(&p_cifrado),
+            "a fatia P cifrada virou quadro-chave"
+        );
+
+        let mut voice_room = VoiceRoom::new(VoiceRoomId(1));
+        let _alice = espectador(&mut voice_room, 1);
+        let mut bob = espectador(&mut voice_room, 2);
+        let _fim = compartilhar(&mut voice_room, 1, 7);
+        let mut de_bob = bob.try_recv().unwrap();
+        let mut enquadrado = |carga: &[u8], e_chave: bool| {
+            let mut bytes = vec![u8::from(e_chave)];
+            bytes.extend_from_slice(&(carga.len() as u32).to_be_bytes());
+            bytes.extend_from_slice(carga);
+            voice_room.handle(VoiceRoomCommand::TelaBytes {
+                from: PersonId(1),
+                bytes: bytes.clone(),
+            });
+            bytes
+        };
+        let mut esperado = enquadrado(&idr_cifrado, true);
+        esperado.extend(enquadrado(&p_cifrado, false));
+        let recebido = recebido(&mut de_bob);
+        assert_eq!(recebido, esperado, "a sala mexeu nos bytes da tela cifrada");
+
+        let mut decifrador = Decifrador::com_chaves(&[chave]);
+        let (remetente, claro) = decifrador
+            .decifrar_cego(Carga::Video, &idr_cifrado)
+            .unwrap();
+        assert_eq!((remetente, claro), (42, idr));
+        let (_, claro) = decifrador.decifrar_cego(Carga::Video, &p_cifrado).unwrap();
+        assert_eq!(claro, fatia_p);
     }
 
     #[test]
@@ -3137,6 +3615,7 @@ mod tests {
         sala.handle(VoiceRoomCommand::TelaAssistir {
             person: PersonId(2),
             screen: ScreenId(7),
+            anunciada_por: None,
         });
         let _ = pedidos_de_chave(&mut ouvinte);
         let tarde = agora + VOLTA_DO_CORTADO + Duration::from_secs(2);

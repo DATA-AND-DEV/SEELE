@@ -31,7 +31,7 @@
   transform: none;
   border: 0;
   border-top: 1px solid var(--seele-controle-borda);
-  border-radius: 28px 28px 0 0;
+  border-radius: var(--seele-raio-painel) var(--seele-raio-painel) 0 0;
   box-sizing: border-box;
 }
 
@@ -75,7 +75,6 @@
   font-weight: 400;
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -165,7 +164,7 @@
   padding: 14px 16px;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] .cel-folha-sinal {
@@ -183,7 +182,7 @@
 
 :root[data-casca="celular"] .cel-folha-sinal-estado {
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -379,11 +378,11 @@
   letter-spacing: var(--seele-tracking-cartela);
   line-height: 1.1;
   color: var(--seele-osso);
-  text-transform: lowercase;
+  text-transform: none;
   overflow-wrap: anywhere;
 }
 
-:root[data-casca="celular"] #bateria .bateria-nome::first-letter { text-transform: uppercase; }
+:root[data-casca="celular"] #bateria .bateria-nome::first-letter { }
 :root[data-casca="celular"] #bateria .bateria-nome::before { display: none; }
 
 :root[data-casca="celular"] #bateria .bateria-frase {
@@ -411,7 +410,7 @@
   font-family: var(--seele-ui);
   font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-rotulo-claro);
 }
 
@@ -422,7 +421,7 @@
   gap: 2px;
   padding: 12px 16px;
   text-align: left;
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
   border: var(--seele-b) solid var(--seele-vidro-borda);
 }
@@ -537,7 +536,7 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: calc(var(--seele-t-dado) * var(--cel-escala));
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
 }
 
 /* Os dois à direita, juntos: as duas margens automáticas dividiriam o vão. */
@@ -559,7 +558,7 @@
   padding-left: 12px;
   font-family: var(--nucleo-pilha);
   font-size: calc(var(--seele-t-dado) * var(--cel-escala));
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--nucleo-texto);
   background: var(--nucleo-painel);
   border: 1px solid var(--nucleo-acento);
@@ -633,8 +632,7 @@
 :root[data-casca="celular"] #mods-aceite .mods-eyebrow {
   font-family: var(--seele-mono);
   font-size: calc(11px * var(--cel-escala));
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-claro);
   gap: 0;
 }
@@ -648,10 +646,10 @@
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: var(--seele-tracking-cartela);
-  text-transform: lowercase;
+  text-transform: none;
 }
 
-:root[data-casca="celular"] #mods-aceite .mods-titulo::first-letter { text-transform: uppercase; }
+:root[data-casca="celular"] #mods-aceite .mods-titulo::first-letter { }
 
 :root[data-casca="celular"] #mods-aceite .mods-corpo-geral {
   padding: 12px calc(20px + var(--cel-seguro-dir)) 0 calc(20px + var(--cel-seguro-esq));
@@ -670,7 +668,7 @@
 
 :root[data-casca="celular"] #mods-aceite .mods-item {
   padding: 14px 16px;
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 /* O cartão é texto: nome e versão na primeira linha, o resto cada um na sua. */
@@ -695,7 +693,7 @@
 
 :root[data-casca="celular"] #mods-aceite :is(.mods-repo, .mods-hash) > span:last-child { overflow-wrap: anywhere; }
 
-:root[data-casca="celular"] #mods-aceite .mods-versao { font-family: var(--seele-mono); }
+:root[data-casca="celular"] #mods-aceite .mods-versao { font-family: var(--seele-codigo); }
 
 /* As ações no pé, a que aceita primeiro, sobre um degradê que não corta a lista. */
 :root[data-casca="celular"] #mods-aceite .mods-acoes {
@@ -742,11 +740,10 @@
 :root[data-casca="celular"] :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button {
   font-family: var(--seele-ui);
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button::first-letter {
-  text-transform: uppercase;
 }
 
 /* ------------------------------------------------- o perfil público (0.19)
@@ -779,7 +776,7 @@
   max-height: none;
   border: 0;
   border-top: 1px solid var(--seele-controle-borda);
-  border-radius: 28px 28px 0 0;
+  border-radius: var(--seele-raio-painel) var(--seele-raio-painel) 0 0;
 }
 :root[data-casca="celular"] #perfil .perfil-cabeca { position: relative; padding-top: 26px; }
 :root[data-casca="celular"] #perfil .perfil-cabeca::before {

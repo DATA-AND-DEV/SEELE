@@ -48,6 +48,7 @@ fn sessao() -> (Connection, Arc<Shared>) {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     (conexao, shared)
 }

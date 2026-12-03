@@ -104,7 +104,7 @@ function linhaDeMod(mod, indice) {
   // o número da ordem passa para o rótulo de leitura, que a tela não perde.
   const ordem = elemento("span", "mods-ordem");
   ordem.append(iconeDoMod(mod));
-  ordem.title = `MOD ${indice + 1}`;
+  ordem.title = `Mod ${indice + 1}`;
   const corpo = elemento("div", "mods-corpo");
 
   corpo.append(
@@ -113,7 +113,7 @@ function linhaDeMod(mod, indice) {
   );
 
   const repo = elemento("div", "mods-repo");
-  repo.append(elemento("span", "rotulo", "REPOSITÓRIO"), elemento("span", "", mod.repo || "não declarado"));
+  repo.append(elemento("span", "rotulo", "Código-fonte"), elemento("span", "", mod.repo || "Não informado"));
   corpo.append(repo);
 
   // O hash é o que prova que os bytes são os que foram revisados — ADR 0026,
@@ -122,7 +122,7 @@ function linhaDeMod(mod, indice) {
   // precisa comparar.
   const hash = elemento("div", "mods-hash");
   const curto = (mod.hash || "").slice(0, 16);
-  hash.append(elemento("span", "rotulo", "CONTEÚDO"), elemento("span", "", curto ? `${curto}…` : "sem hash"));
+  hash.append(elemento("span", "rotulo", "Conteúdo"), elemento("span", "", curto ? `${curto}…` : "sem código de conferência"));
   hash.title = mod.hash || "";
   corpo.append(hash);
 
@@ -141,7 +141,7 @@ function linhaDeMod(mod, indice) {
       elemento(
         "p",
         "mods-servidor",
-        "Roda no computador do dono do servidor: rede de saída, relógio e registro.",
+        "Funciona no computador de quem hospeda. Pode acessar a internet, o horário e o registro do servidor.",
       ),
     );
   }
@@ -155,7 +155,7 @@ function linhaDeMod(mod, indice) {
       elemento(
         "p",
         "mods-tema",
-        "Pode mudar a aparência deste servidor para todos que entram: as cores, a fonte e a densidade.",
+        "Pode mudar a aparência deste servidor para todos que entram: as cores, a fonte e o espaçamento.",
       ),
     );
   }
@@ -226,7 +226,7 @@ async function abrirAceiteDeMods(alvo, mods, conjunto, credencial) {
   if (aceitePendente !== pergunta) {
     registrarNoAnfitriao(
       "aceite-de-mods",
-      `a abertura do diálogo de aceite dos MODs de ${alvo} perdeu a vez para outra e não desenhou`,
+      `a abertura do diálogo de aceite dos mods de ${alvo} perdeu a vez para outra e não desenhou`,
       "aviso",
     );
     return;
@@ -236,12 +236,12 @@ async function abrirAceiteDeMods(alvo, mods, conjunto, credencial) {
 
   const camada = $("mods-aceite");
   $("mods-contagem").textContent =
-    mods.length === 1 ? "1 MOD" : `${mods.length} MODS`;
+    mods.length === 1 ? "1 mod" : `${mods.length} mods`;
   $("mods-alvo").textContent = alvo;
   repovoar($("mods-lista"), mods.map(linhaDeMod));
   $("mods-erro").hidden = true;
   $("mods-aceitar").textContent =
-    mods.length === 1 ? "ACEITAR 1 MOD E ENTRAR" : `ACEITAR ${mods.length} MODS E ENTRAR`;
+    mods.length === 1 ? "Aceitar 1 mod e entrar" : `Aceitar ${mods.length} mods e entrar`;
   $("mods-aceitar").disabled = false;
   $("mods-aceitar").dataset.daPasta = "";
 
@@ -284,9 +284,9 @@ function fecharAceiteDeMods() {
  */
 function simQueFicouGravado(alvo, falha) {
   return (
-    `O SIM AOS MODS DE ${alvo} FICOU GRAVADO.\n` +
-    `Você recusou, e não consegui desfazê-lo (${fraseDeErro(falha)}). ` +
-    "Desfaça em CONFIGURAÇÕES · MODS, na lista SERVIDORES A QUEM VOCÊ DISSE SIM."
+    `Sua autorização aos mods de ${alvo} continua salva.\n` +
+    `Você recusou, mas não deu para desfazer a autorização anterior (${fraseDeErro(falha)}). ` +
+    "Para desfazer, vá em Configurações › Mods › Servidores com mods autorizados."
   );
 }
 
@@ -330,7 +330,7 @@ async function aceitarOsMods() {
     // configurações nem têm a seção de MODs. O botão vira INSTALAR DA PASTA.
     botao.disabled = false;
     botao.dataset.daPasta = obtido === "fora-do-catalogo" ? "sim" : "";
-    botao.textContent = obtido === "fora-do-catalogo" ? "INSTALAR DA PASTA" : "TENTAR DE NOVO";
+    botao.textContent = obtido === "fora-do-catalogo" ? "Instalar de uma pasta" : "Tentar de novo";
     return;
   }
 
@@ -424,7 +424,7 @@ async function obterOConjunto(mods) {
   try {
     instalados = await invoke("mods_instalados");
   } catch (falha) {
-    dizer(`não consegui ler o que está instalado aqui: ${fraseDeErro(falha)}`);
+    dizer(`Não deu para ver os mods instalados: ${fraseDeErro(falha)}`);
     return false;
   }
 
@@ -442,7 +442,7 @@ async function obterOConjunto(mods) {
   if (faltando.length === 0) return true;
 
   for (const [quantos, m] of faltando.entries()) {
-    dizer(`obtendo ${m.id} (${quantos + 1} de ${faltando.length})…`);
+    dizer(`Baixando ${m.id} (${quantos + 1} de ${faltando.length})…`);
     try {
       // **Obter, e não atualizar** (lote X da F5, ADR 0045): este pacote é o
       // que o servidor da pergunta exige, e não muda o que exige o servidor que
@@ -459,15 +459,15 @@ async function obterOConjunto(mods) {
       // revisão é o que o servidor confere (`temOExato`), então ela vai junto.
       if (falha?.NaoEstaNoCatalogo) {
         dizer(
-          `${m.id} ${m.version} não foi publicado no catálogo, e não há de onde baixá-lo. ` +
-            "Peça a pasta do MOD ao dono do servidor e escolha-a em INSTALAR DA PASTA " +
-            `(o servidor exige a revisão ${String(m.hash ?? "").slice(0, 8)}), ou recuse a entrada.`,
+          `${m.id} ${m.version} não está no catálogo. ` +
+            "Peça a pasta do mod ao dono do servidor e use «Instalar de uma pasta», ou não entre. " +
+            `(Código da versão que o servidor pede: ${String(m.hash ?? "").slice(0, 8)}.)`,
         );
         return "fora-do-catalogo";
       }
       dizer(
-        `não consegui obter ${m.id} ${m.version}: ${fraseDeErro(falha).replace(/\.\s*$/, "")}. ` +
-          "Tente de novo, ou recuse a entrada.",
+        `Não deu para baixar ${m.id} ${m.version}: ${fraseDeErro(falha).replace(/\.\s*$/, "")}. ` +
+          "Tente de novo ou não entre.",
       );
       return false;
     }
@@ -477,19 +477,19 @@ async function obterOConjunto(mods) {
   // O catálogo pode ter servido outra coisa sob a mesma versão; o que vale é o
   // hash que o servidor exige. Sem esta volta, entrar aqui seria entrar com o
   // que o catálogo quis dar, e não com o que foi autorizado.
-  dizer("verificando…");
+  dizer("Verificando…");
   try {
     instalados = await invoke("mods_instalados");
   } catch (falha) {
-    dizer(`não consegui conferir o que chegou: ${fraseDeErro(falha)}`);
+    dizer(`Não deu para verificar o mod baixado: ${fraseDeErro(falha)}`);
     return false;
   }
   const errados = daqui.filter((m) => !temOExato(m));
   if (errados.length > 0) {
     dizer(
-      `o que chegou não é o que o servidor exige: ${errados
+      `O mod baixado é diferente do que o servidor pede (${errados
         .map((m) => m.id)
-        .join(", ")}. Não vou entrar com outro conteúdo.`,
+        .join(", ")}). Por segurança, você não vai entrar.`,
     );
     return false;
   }
@@ -558,7 +558,7 @@ function levarParaOAceiteDeMods(motivo, alvo, credencial) {
 function perguntaNaoAbriu(motivo, alvo, desta, pergunta, falha) {
   registrarNoAnfitriao(
     "aceite-de-mods",
-    `o diálogo de aceite dos MODs de ${alvo} não abriu: ${motivoEmTexto(falha)}`,
+    `o diálogo de aceite dos mods de ${alvo} não abriu: ${motivoEmTexto(falha)}`,
     "aviso",
   );
   if (aceitePendente === pergunta) fecharAceiteDeMods();
@@ -616,7 +616,7 @@ function aceiteFalhou(pergunta, falha) {
   const alvo = pergunta?.alvo ?? "";
   registrarNoAnfitriao(
     "aceite-de-mods",
-    `o aceite dos MODs de ${alvo} rejeitou por dentro: ${motivoEmTexto(falha)}`,
+    `o aceite dos mods de ${alvo} rejeitou por dentro: ${motivoEmTexto(falha)}`,
     "aviso",
   );
   if (!pergunta || aceitePendente !== pergunta) return;
@@ -625,9 +625,9 @@ function aceiteFalhou(pergunta, falha) {
   // O motivo em linhas próprias: `fraseDeErro` de uma falha que a casca não
   // sabe nomear tem três, e `#mods-erro` as mantém separadas (`pre-line`).
   erro.textContent =
-    `não consegui concluir o aceite dos MODs de ${alvo}.\n` +
+    `Não deu para concluir a autorização dos mods de ${alvo}.\n` +
     `${fraseDeErro(falha)}\n` +
-    "Tente de novo, ou recuse a entrada.";
+    "Tente de novo ou não entre.";
   $("mods-aceitar").disabled = false;
 }
 
@@ -656,7 +656,7 @@ async function instalarDaPasta() {
   } catch (falha) {
     const erro = $("mods-erro");
     erro.hidden = false;
-    erro.textContent = `não instalei o MOD desta pasta: ${fraseDeErro(falha)}`;
+    erro.textContent = `O mod desta pasta não foi instalado: ${fraseDeErro(falha)}`;
     botao.disabled = false;
     return false;
   }
@@ -709,7 +709,7 @@ function linhaDeModInstalado(mod, hospedando) {
   // silêncio — «o produto sabe e não conta».
   if (mod.refused) {
     texto.append(
-      elemento("span", "mods-recusado", `não serve: ${RECUSAS_DE_PACOTE[mod.refused] ?? mod.refused}`),
+      elemento("span", "mods-recusado", `Não funciona: ${RECUSAS_DE_PACOTE[mod.refused] ?? mod.refused}`),
     );
     caixa.append(texto);
     linha.append(caixa);
@@ -717,7 +717,7 @@ function linhaDeModInstalado(mod, hospedando) {
   }
 
   texto.append(
-    elemento("span", "mods-versao", `versão ${mod.version} · revisão ${String(mod.hash || "").slice(0, 8)}`),
+    elemento("span", "mods-versao", `Versão ${mod.version} · código ${String(mod.hash || "").slice(0, 8)}`),
   );
 
   // **O estado, em quatro palavras que não se confundem** — U11.
@@ -738,13 +738,13 @@ function linhaDeModInstalado(mod, hospedando) {
   //
   // Derivado a cada desenho, e não guardado: um estado guardado é o que fica
   // para trás quando o de verdade muda.
-  const remover = elemento("button", "botao-fantasma", "APAGAR MOD");
+  const remover = elemento("button", "botao-fantasma", "Apagar mod");
   remover.type = "button";
   remover.disabled = mod.enabled || modsExigidos.get(mod.id) === mod.hash;
-  remover.title = remover.disabled ? "Desligue o MOD e salve antes de apagar." : "Apagar o pacote deste computador";
+  remover.title = remover.disabled ? "Desative e salve antes de apagar." : "Apagar do computador";
   remover.addEventListener("click", () => abrirConfirmacao(
-    "APAGAR MOD?", `Apagar ${mod.id} deste computador? Os dados dos servidores serão preservados.`,
-    "APAGAR MOD", async () => {
+    "Apagar mod?", `Apagar ${mod.id} deste computador? Os dados dos servidores continuam guardados.`,
+    "Apagar mod", async () => {
       try {
         await invoke("apagar_pacote_do_cache", { hash: mod.hash });
         rascunho.delete(chaveDoPacote(mod));
@@ -762,10 +762,10 @@ function linhaDeModInstalado(mod, hospedando) {
   texto.append(elemento(
     "span",
     "mods-estado",
-    ativo && selecionado ? "ATIVO NESTE SERVIDOR"
-      : selecionado ? "SELECIONADO · falta SALVAR"
-        : ativo ? "SERÁ DESLIGADO · falta SALVAR"
-          : "INSTALADO E DESLIGADO",
+    ativo && selecionado ? "Ativo neste servidor"
+      : selecionado ? "Vai ser ativado · salve para aplicar"
+        : ativo ? "Vai ser desativado · salve para aplicar"
+          : "Instalado, desativado",
   ));
   // **O que aconteceu com ele, por fase** — A06 da auditoria.
   //
@@ -790,7 +790,7 @@ function linhaDeModInstalado(mod, hospedando) {
   }
   if (mod.server) {
     texto.append(
-      elemento("span", "mods-servidor", "roda no computador do dono do servidor"),
+      elemento("span", "mods-servidor", "Funciona no computador de quem hospeda"),
     );
   }
   // **A porta do tema, numa linha própria** (rascunho da API 6, §9): um MOD
@@ -801,7 +801,7 @@ function linhaDeModInstalado(mod, hospedando) {
     texto.append(elemento(
       "span",
       "mods-servidor",
-      mod.pinta ? "pinta a aparência deste servidor" : "pode pintar a aparência do servidor",
+      mod.pinta ? "Muda a aparência deste servidor" : "Pode mudar a aparência do servidor",
     ));
   }
   caixa.append(texto);
@@ -816,7 +816,7 @@ function linhaDeModInstalado(mod, hospedando) {
   //
   // Quem quer sair do conjunto sai do servidor, e isso a porta já oferece.
   if (!hospedando && modsExigidos.has(mod.id)) {
-    caixa.append(elemento("span", "mods-exigido", "EXIGIDO POR ESTE SERVIDOR"));
+    caixa.append(elemento("span", "mods-exigido", "Necessário neste servidor"));
     linha.append(caixa);
     return linha;
   }
@@ -833,7 +833,7 @@ function linhaDeModInstalado(mod, hospedando) {
   // pela migração, com os perfis já trazidos.
   if (MODS_INCORPORADOS_AO_PRODUTO.has(mod.id) && !ligadoNoRascunho) {
     texto.append(elemento("span", "mods-servidor mods-incorporado", FRASES_DOS_PERFIS.incorporado));
-    const incorporado = elemento("button", "botao-fantasma", "LIGAR");
+    const incorporado = elemento("button", "botao-fantasma", "Ativar");
     incorporado.type = "button";
     incorporado.disabled = true;
     incorporado.title = FRASES_DOS_PERFIS.incorporado;
@@ -843,7 +843,7 @@ function linhaDeModInstalado(mod, hospedando) {
   }
   const botao = elemento("button", "botao-fantasma");
   botao.type = "button";
-  botao.textContent = ligadoNoRascunho ? "DESLIGAR" : "LIGAR";
+  botao.textContent = ligadoNoRascunho ? "Desativar" : "Ativar";
   // Sem hospedar não há servidor em que ligar. Desabilitado **e** explicado
   // logo abaixo da lista: um botão morto sem motivo é uma pergunta sem resposta.
   botao.disabled = !hospedando;
@@ -855,7 +855,7 @@ function linhaDeModInstalado(mod, hospedando) {
       elemento(
         "span",
         "mods-versao",
-        ligadoNoRascunho ? "vai passar a ser exigido" : "vai deixar de ser exigido",
+        ligadoNoRascunho ? "Vai passar a ser necessário" : "Não vai mais ser necessário",
       ),
     );
   }
@@ -907,12 +907,12 @@ function linhaDeModQueFalta(id, hash) {
       frase && estado.detalhe
         ? `${frase} — ${estado.detalhe}`
         : (frase ??
-          `o servidor exige o conteúdo ${String(hash).slice(0, 16)}…`),
+          `O servidor pede uma versão específica (código ${String(hash).slice(0, 16)}…)`),
     ),
   );
 
   caixa.append(texto);
-  caixa.append(elemento("span", "mods-exigido", "EXIGIDO POR ESTE SERVIDOR"));
+  caixa.append(elemento("span", "mods-exigido", "Necessário neste servidor"));
   linha.append(caixa);
   return linha;
 }
@@ -929,20 +929,20 @@ function linhaDeModQueFalta(id, hash) {
  * jeito. Quem sabe se ele terminou de subir é ele.
  */
 const FASES_DO_MOD = {
-  carregando: "buscando o código deste MOD…",
-  carregado: "código carregado nesta janela",
-  "nao-carregou": "o código não carregou — reconecte para tentar de novo",
+  carregando: "Carregando o mod…",
+  carregado: "Funcionando",
+  "nao-carregou": "Não carregou. Reconecte para tentar de novo.",
   // **Carregou, e uma volta dele falhou.** Reconectar não conserta isto: o
   // código subiu. Quem precisa agir é quem escreveu o MOD, e a frase manda
   // olhar onde a razão está escrita — o erro vem ao lado desta linha.
-  "falhou-rodando": "o código carregou e uma volta dele falhou; veja a razão ao lado",
-  obtendo: "buscando este MOD no catálogo…",
-  "nao-obtive": "não deu para buscar este MOD; reconecte para tentar de novo",
-  "sem-pacote": "o servidor exige este MOD e ele não está instalado aqui",
-  "outra-versao": "o que está instalado aqui não é o que o servidor exige",
-  descarregado: "descarregado: o servidor deixou de exigi-lo",
+  "falhou-rodando": "O mod teve um erro. Veja o motivo ao lado.",
+  obtendo: "Procurando no catálogo…",
+  "nao-obtive": "Não deu para baixar. Reconecte para tentar de novo.",
+  "sem-pacote": "Este servidor precisa deste mod, e ele não está instalado.",
+  "outra-versao": "A versão instalada é diferente da que o servidor pede.",
+  descarregado: "Desativado: o servidor não precisa mais dele.",
   // O servidor o exige, e ele não roda neste lugar: o detalhe diz onde roda.
-  "so-noutra-plataforma": "o servidor exige este MOD, mas ele não roda aqui",
+  "so-noutra-plataforma": "Este servidor precisa deste mod, mas ele não funciona neste aparelho.",
 };
 
 // ------------------------------------------------- o rascunho do conjunto
@@ -1183,8 +1183,8 @@ function desenharApresentacoes() {
  * «apresentação do SEELE». O valor é a escolha gravada, e não o texto.
  */
 function rotuloDaEscolha(valor, doTema) {
-  if (valor === APRESENTACAO_NATIVA) return "apresentação do SEELE";
-  if (valor === "") return doTema ? "usar o tema do servidor" : "decidir automaticamente";
+  if (valor === APRESENTACAO_NATIVA) return "visual padrão do SEELE";
+  if (valor === "") return doTema ? "usar o tema do servidor" : "escolher automaticamente";
   return `usar ${valor}`;
 }
 
@@ -1226,28 +1226,28 @@ function oQueAGestaoDiz(linha, escolha) {
   // quem escreve o segundo que ele não desenha nada, com a aba logo abaixo
   // dizendo que ele desenha.
   const comoApresenta = linha.oSeeleDesenhaOutros
-    ? ", para quem declarou; o SEELE desenha os outros"
-    : linha.automatica ? " (escolha automática)" : "";
+    ? ", para as pessoas que o mod indicou; os outros veem o visual padrão"
+    : linha.automatica ? " (automático)" : "";
   const tambem = linha.tambemDesenham ?? [];
   const osOutros = tambem.length > 1
-    ? `${tambem.join(" e ")}, cada um para quem declarou`
-    : `${tambem.join("")} para quem declarou`;
+    ? `${tambem.join(" e ")}, cada um para as pessoas que indicou`
+    : `${tambem.join("")} para as pessoas que indicou`;
   const estado = linha.ausente
-    ? `você escolheu ${linha.ausente}, e ele não está de pé agora — o SEELE desenha`
+    ? `Você escolheu ${linha.ausente}, mas ele não está ativo: usando o visual padrão`
     : linha.escolhidoNaoSubstitui
-      ? `você escolheu ${linha.escolhidoNaoSubstitui}, que está de pé e não substitui este lugar — o SEELE desenha`
+      ? `Você escolheu ${linha.escolhidoNaoSubstitui}, que está ativo mas não muda esta parte: usando o visual padrão`
       : linha.nativa
-        ? "o SEELE desenha; nenhum MOD substitui este lugar"
+        ? "Visual padrão do SEELE: nenhum mod muda esta parte"
         : linha.escolhido && tambem.length
-          ? `automática: ${linha.escolhido} para todos, ${osOutros}`
+          ? `Automático: ${linha.escolhido} para todos, ${osOutros}`
           : linha.escolhido
-            ? `apresentado por ${linha.escolhido}${comoApresenta}`
-            : `${linha.quantas} contribuição(ões) de ${linha.mods.join(", ")}`;
+            ? `Visual de ${linha.escolhido}${comoApresenta}`
+            : `${linha.quantas} acréscimo(s) de ${linha.mods.join(", ")}`;
   // **A disputa é dita, e não resolvida em silêncio.** Um MOD preterido que
   // some sem explicação é a pessoa achando que o MOD não funciona.
   const nota = linha.preteridos.length && !linha.nativa
-    ? `Também pediram este lugar e não o receberam: ${linha.preteridos.join(", ")}. `
-      + "Escolha abaixo qual deve desenhar."
+    ? `Outros mods também querem mudar esta parte: ${linha.preteridos.join(", ")}. `
+      + "Escolha abaixo qual vale."
     : "";
 
   const botoes = [];
@@ -1263,7 +1263,7 @@ function oQueAGestaoDiz(linha, escolha) {
   // alguém o pede.
   for (const candidato of linha.mods) {
     if (candidato === linha.escolhido || candidato === escolha || !podemDesenhar.has(candidato)) continue;
-    botoes.push({ rotulo: `USAR ${candidato}`, escolha: candidato });
+    botoes.push({ rotulo: `Usar ${candidato}`, escolha: candidato });
   }
   // **Voltar ao nativo é uma escolha, e não a ausência de uma.** Ela some
   // quando o SEELE já é a escolha desta máquina. E só então: com um escolhido
@@ -1271,12 +1271,12 @@ function oQueAGestaoDiz(linha, escolha) {
   // escolha é outra, e escolher o SEELE a muda — quando aquele MOD voltar, ou
   // passar a substituir o lugar, quem desenha continua sendo o SEELE.
   if (escolha !== APRESENTACAO_NATIVA) {
-    botoes.push({ rotulo: "USAR APRESENTAÇÃO DO SEELE", escolha: APRESENTACAO_NATIVA });
+    botoes.push({ rotulo: "Usar visual padrão", escolha: APRESENTACAO_NATIVA });
   }
   // E desfazer a escolha, voltando ao automático. Só aparece quando há uma:
   // «voltar ao automático» estando no automático não faz nada.
   if (!linha.automatica) {
-    botoes.push({ rotulo: "DECIDIR AUTOMATICAMENTE", escolha: "" });
+    botoes.push({ rotulo: "Escolher automaticamente", escolha: "" });
   }
   return { estado, nota, botoes };
 }
@@ -1304,24 +1304,24 @@ function oTemaDoServidorAqui() {
  */
 function aLinhaDoTemaDoServidor(tema, escolha) {
   if (!tema) return null;
-  const de = `o tema deste servidor, de ${tema.mod_id}`;
+  const de = `o tema deste servidor, do mod ${tema.mod_id}`;
   const nativa = escolha === APRESENTACAO_NATIVA;
   // **O recusado é dito**, e não dado como pintando: a casca o mediu e não o
   // aplicou (pisos, tabela), e o SEELE desenha.
   const recusado = tema.desfecho?.estado === "recusado";
   const estado = nativa
-    ? `o SEELE desenha, por escolha deste aparelho; ${de}, não vale aqui`
+    ? `Você escolheu o visual padrão neste aparelho; ${de} não vale aqui`
     : recusado
-      ? `${de}, foi recusado neste aparelho: o SEELE desenha`
-      : `pintada pelo ${de.slice(2)}`;
-  const nota = recusado && !nativa ? "O motivo está no seele.log deste computador." : "";
+      ? `${de[0].toUpperCase()}${de.slice(1)} foi bloqueado neste aparelho; usando o visual padrão`
+      : `Aparência definida pelo ${de.slice(2)}`;
+  const nota = recusado && !nativa ? "O motivo está no relatório de erros deste computador (seele.log)." : "";
   const botoes = nativa
-    ? [{ rotulo: "USAR O TEMA DO SERVIDOR", escolha: "" }]
-    : [{ rotulo: "USAR APRESENTAÇÃO DO SEELE", escolha: APRESENTACAO_NATIVA }];
+    ? [{ rotulo: "Usar tema do servidor", escolha: "" }]
+    : [{ rotulo: "Usar visual padrão", escolha: APRESENTACAO_NATIVA }];
   // Uma escolha de MOD gravada — de um MOD que registra a aparência, e que
   // não está registrando agora — não muda nada aqui, e desfazê-la é uma
   // escolha.
-  if (escolha && !nativa) botoes.push({ rotulo: "DECIDIR AUTOMATICAMENTE", escolha: "" });
+  if (escolha && !nativa) botoes.push({ rotulo: "Escolher automaticamente", escolha: "" });
   return { ponto: "servidor.aparencia", estado, nota, botoes };
 }
 
@@ -1347,14 +1347,14 @@ const NOMES_DOS_PONTOS = Object.freeze({
   "compositor.ferramentas": "Ferramentas ao escrever",
   "sala.acoes": "Ações dentro de uma sala de voz",
   "servidor.navegacao": "Entradas na navegação",
-  "servidor.aparencia": "A aparência da sessão",
+  "servidor.aparencia": "A aparência do servidor",
   "redes": "A coluna de servidores",
   "operador.barra": "A barra de quem está conectado",
   "compositor": "A caixa de escrever",
   "status.barra": "A barra de baixo",
   "pessoas.lista": "A lista de pessoas",
   "conversa.mensagem": "Cada mensagem da conversa",
-  "chamada.palco": "O palco sobre a chamada",
+  "chamada.palco": "A área de telas da chamada",
 });
 
 // ------------------------------------------------ quem pinta cada lugar
@@ -1393,11 +1393,11 @@ function emQuantidade(n, um, varios) {
 /** A preferência desta máquina, em palavra — inclusive o valor reservado. */
 function fraseDaPreferencia(linha) {
   const dita = linha.preferencia === APRESENTACAO_NATIVA
-    ? "o SEELE desenha"
-    : linha.preferencia || "automática — a prioridade decide";
+    ? "visual padrão"
+    : linha.preferencia || "automático (pela ordem de prioridade)";
   return linha.herdada
-    ? `preferência deste aparelho: a de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» — ${dita}`
-    : `preferência deste aparelho: ${dita}`;
+    ? `Preferência deste aparelho: a de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» — ${dita}`
+    : `Preferência deste aparelho: ${dita}`;
 }
 
 /**
@@ -1410,8 +1410,8 @@ function fraseDaPreferencia(linha) {
 function fraseDaMidia(midias) {
   if (!midias) return "";
   const partes = partesDaMidia(midias);
-  if (partes.length === 0) return "mídia: nenhuma em uso agora";
-  return `mídia: ${partes.join(" · ")}${porqueDaMidia(midias)}`;
+  if (partes.length === 0) return "Nenhuma imagem ou som em uso";
+  return `Imagens e sons: ${partes.join(" · ")}${porqueDaMidia(midias)}`;
 }
 
 /** As situações que têm alguém, em palavra: «1 carregando», «2 prontas». */
@@ -1437,7 +1437,7 @@ function porqueDaMidia(midias) {
  */
 function frasesDaMidiaDosMods() {
   const porMod = midiasDasPaginas(superficiesDosMods);
-  if (porMod.size === 0) return ["nenhum MOD tem página de pé agora"];
+  if (porMod.size === 0) return ["Nenhum mod com página aberta"];
   return [...porMod].map(([id, midias]) => {
     const partes = partesDaMidia(midias);
     return partes.length === 0
@@ -1463,12 +1463,12 @@ function frasesDeQuemPinta(linha) {
   const frases = [];
   const ninguem = linha.contribuicoes === 0 && !linha.temaDoServidor;
   if (ninguem) {
-    frases.push("nenhum MOD usa este lugar agora");
+    frases.push("Nenhum mod muda esta parte");
     if (linha.substituivel && linha.preferencia) frases.push(fraseDaPreferencia(linha));
     return frases;
   }
   if (linha.substituivel) {
-    const osOutros = linha.oSeeleDesenhaOutros ? "; o SEELE desenha os outros" : "";
+    const osOutros = linha.oSeeleDesenhaOutros ? "; os outros veem o visual padrão" : "";
     // (O tema da API 3 em vigor, dito junto de «o SEELE desenha», saiu com o
     // corte: na 6, quem pinta a aparência é o tema do servidor, logo abaixo.)
     if (linha.temaDoServidor && linha.contribuicoes === 0) {
@@ -1476,28 +1476,28 @@ function frasesDeQuemPinta(linha) {
       // contribuição: a mesma frase da linha de QUEM DESENHA O QUE.
       frases.push(linha.temaDoServidor);
     } else if (linha.ausente) {
-      frases.push(`você escolheu ${linha.ausente}, e ele não está de pé agora: o SEELE desenha`);
+      frases.push(`Você escolheu ${linha.ausente}, mas ele não está ativo: usando o visual padrão`);
     } else if (linha.escolhidoNaoSubstitui) {
       // De pé, e sem candidata aqui: o avatar que herda a escolha do cartão,
       // o escolhido que revogou o que tinha, o que só acrescenta.
       frases.push(linha.herdada
-        ? `a escolha de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» é ${linha.escolhidoNaoSubstitui}, que não desenha `
-          + "avatares: o SEELE desenha"
-        : `você escolheu ${linha.escolhidoNaoSubstitui}, que está de pé e não substitui este lugar: `
-          + "o SEELE desenha");
+        ? `A escolha de «${NOMES_DOS_PONTOS["pessoa.cartao"]}» é ${linha.escolhidoNaoSubstitui}, que não muda `
+          + "as fotos: usando o visual padrão"
+        : `Você escolheu ${linha.escolhidoNaoSubstitui}, que está ativo mas não muda esta parte: `
+          + "usando o visual padrão");
     } else if (linha.nativa) {
-      frases.push("o SEELE desenha, por escolha deste aparelho");
+      frases.push("Visual padrão, por escolha deste aparelho");
     } else if (linha.substitui.length > 1) {
-      frases.push(`desenhado por ${linha.substitui.join(" e ")}, cada um para quem declarou${osOutros}`);
+      frases.push(`Visual de ${linha.substitui.join(" e ")}, cada um para as pessoas que indicou${osOutros}`);
     } else if (linha.substitui.length === 1) {
       frases.push(osOutros
-        ? `desenhado por ${linha.substitui[0]}, para quem declarou${osOutros}`
-        : `desenhado por ${linha.substitui[0]}`);
+        ? `Visual de ${linha.substitui[0]}, para as pessoas que o mod indicou${osOutros}`
+        : `Visual de ${linha.substitui[0]}`);
     } else {
-      frases.push("o SEELE desenha; nenhum MOD substitui este lugar");
+      frases.push("Visual padrão do SEELE: nenhum mod muda esta parte");
     }
   }
-  if (linha.acrescentam.length) frases.push(`acrescentam: ${linha.acrescentam.join(", ")}`);
+  if (linha.acrescentam.length) frases.push(`Acrescentam: ${linha.acrescentam.join(", ")}`);
   const perderam = [...new Set(linha.perderam)];
   if (perderam.length) frases.push(`pediram e não receberam: ${perderam.join(", ")}`);
   if (linha.substituivel) frases.push(fraseDaPreferencia(linha));
@@ -1506,13 +1506,13 @@ function frasesDeQuemPinta(linha) {
   // sumida, e nenhuma palavra sobre o porquê.
   if (linha.ignorados > 0) {
     frases.push(
-      `a ordem que o MOD deu cita ${emQuantidade(linha.ignorados, "identificador", "identificadores")} ` +
+      `A ordem que o mod deu cita ${emQuantidade(linha.ignorados, "identificador", "identificadores")} ` +
         `de quem não está aqui, ou repetido: ${linha.ignorados === 1 ? "ignorado" : "ignorados"}`,
     );
   }
   if (linha.semARegiao) {
     frases.push(
-      "esta casca não tem este lugar: o que os MODs registram aqui não aparece " +
+      "Esta versão do app não tem esta parte: o que os mods registram aqui não aparece " +
         `(regiao-ausente; ${emQuantidade(linha.avisadasSemARegiao, "contribuição avisada", "contribuições avisadas")} nesta sessão)`,
     );
   }
@@ -1563,7 +1563,7 @@ function desenharAMidiaDosMods(lista) {
   }
   const item = elemento("li", "server-dispositivo mods-linha-gestao");
   const texto = elemento("div", "mods-linha-texto");
-  texto.append(elemento("span", "mods-id", "A região e as páginas de cada MOD"));
+  texto.append(elemento("span", "mods-id", "A área e as páginas de cada mod"));
   for (const frase of frasesDaMidiaDosMods()) texto.append(elemento("span", "mods-versao", frase));
   item.append(texto);
   repovoar(bloco, [item]);
@@ -1822,7 +1822,7 @@ function desenharContornos() {
   const aviso = elemento(
     "p",
     "contornos-dos-pontos-aviso",
-    "MODO DE DESENVOLVEDOR · desligue em CONFIGURAÇÕES › MODS › DIAGNÓSTICO",
+    "Modo de desenvolvedor · desative em Configurações › Mods › Diagnóstico",
   );
   // Dentro do aviso, numa linha própria: é o mesmo canto da janela, e é o que
   // quem liga o modo já lê.
@@ -1912,18 +1912,18 @@ function desenharRascunho(hospedando) {
   if (!hospedando) return;
 
   const frases = [];
-  if (ligar.length > 0) frases.push(`passa a exigir: ${ligar.join(", ")}`);
-  if (desligar.length > 0) frases.push(`deixa de exigir: ${desligar.join(", ")}`);
+  if (ligar.length > 0) frases.push(`Vão passar a ser necessários: ${ligar.join(", ")}`);
+  if (desligar.length > 0) frases.push(`Não vão mais ser necessários: ${desligar.join(", ")}`);
   $("mods-pendentes").textContent = mudou
-    ? `${frases.join(" · ")}. Nada disso vale até SALVAR.`
-    : "Nada pendente: o que está na lista é o que o servidor exige agora.";
+    ? `${frases.join(" · ")}. Nada disso vale antes de salvar.`
+    : "Nada pendente: a lista está igual à do servidor.";
 
   // **Sem diferença, SALVAR não faz nada** — e um botão que não faz nada não
   // pode estar aceso. Salvar sem mudança ainda escreveria, e escrever ainda
   // acorda o anúncio: seria uma queda para todo mundo, por nada.
   $("mods-salvar").disabled = !mudou || salvando;
   $("mods-descartar").disabled = !mudou || salvando;
-  $("mods-salvar").textContent = salvando ? "SALVANDO…" : "SALVAR ALTERAÇÕES";
+  $("mods-salvar").textContent = salvando ? "Salvando…" : "Salvar alterações";
 }
 
 /** Devolve o rascunho ao que o servidor exige agora. */
@@ -1955,22 +1955,22 @@ async function salvarAlteracoes() {
   const ligaUmDeTema = [...rascunho]
     .some((chave) => pacotesComAPortaDoTema.has(chave) && !conjuntoNoServidor.has(chave));
   const linhas = [
-    "O conjunto que este servidor exige passa a ser outro.",
-    ligar.length > 0 ? `Passa a exigir: ${ligar.join(", ")}.` : "",
-    desligar.length > 0 ? `Deixa de exigir: ${desligar.join(", ")}.` : "",
+    "A lista de mods deste servidor vai mudar.",
+    ligar.length > 0 ? `Entram: ${ligar.join(", ")}.` : "",
+    desligar.length > 0 ? `Saem: ${desligar.join(", ")}.` : "",
     deTema.length > 1 && ligaUmDeTema
-      ? `${deTema.join(" e ")} podem pintar a aparência deste servidor, e só um pinta: ` +
-        "depois de salvar, escolha qual em QUEM PINTA ESTE SERVIDOR."
+      ? `${deTema.join(" e ")} podem mudar a aparência, mas só um pode valer. ` +
+        "Depois de salvar, escolha em «Mods que mudam a aparência»."
       : "",
-    "Quem está dentro agora cai e precisa aceitar o conjunto novo, no aparelho " +
-      "de cada um. Uma vez só, e não uma por MOD.",
-    "Salvar também registra o seu sim para este conjunto: você não será perguntado de novo.",
+    "Quem estiver no servidor vai ser desconectado e vai precisar aceitar a nova lista " +
+      "no próprio aparelho, uma vez só, e não uma por mod.",
+    "Ao salvar, você já autoriza esta lista e não vai ser perguntado de novo.",
   ].filter(Boolean);
 
   abrirConfirmacao(
-    "APLICAR O CONJUNTO NOVO",
+    "Aplicar nova lista?",
     linhas.join("\n"),
-    "SALVAR",
+    "Salvar",
     async () => {
       // **Trancado antes do `await`.** Sem isto, dois cliques rápidos mandam
       // dois conjuntos, e o segundo confere a base contra o que o primeiro
@@ -1996,7 +1996,7 @@ async function salvarAlteracoes() {
         // O MOD que o produto incorporou (o PERFIS, na 0.19) é recusado com o
         // nome e a versão, e a frase diz o que aconteceu com os perfis.
         erro.textContent = mudou
-          ? "O servidor mudou. Nada foi gravado. Confira a lista abaixo e salve de novo."
+          ? "O servidor mudou enquanto você editava. Nada foi salvo. Confira a lista e salve de novo."
           : falha?.ModIncorporado
             ? FRASES_DOS_PERFIS.incorporado
             : fraseDeErro(falha);
@@ -2033,10 +2033,10 @@ function aEscolhaDoTema(instalados, hospedando) {
   const quemPinta = comAPorta.find((m) => m.pinta === true)?.id ?? null;
   const quantos = comAPorta.length === 2 ? "os dois" : `os ${comAPorta.length}`;
   const nota = quemPinta
-    ? `${quemPinta} pinta a aparência deste servidor. Só um pinta; o tema que cada ` +
-      "um declarou fica guardado, e trocar vale na hora para quem está dentro."
-    : `Nenhum dos ${comAPorta.length === 2 ? "dois" : comAPorta.length} pinta ainda: ` +
-      `o primeiro que declarar um tema passa a pintar. Escolha entre ${quantos}.`;
+    ? `${quemPinta} define a aparência deste servidor. Só um mod pode fazer isso por vez; os temas ` +
+      "dos outros ficam guardados. A troca vale na hora para quem está no servidor."
+    : `Nenhum dos ${comAPorta.length === 2 ? "dois" : comAPorta.length} define a aparência ainda: ` +
+      `o primeiro que tiver um tema passa a valer. Escolha entre ${quantos}.`;
   return {
     pergunta: true,
     nota,
@@ -2055,7 +2055,7 @@ function desenharAEscolhaDoTema(instalados, hospedando) {
   // que já pinta é o marcado, e marcá-lo de novo não manda nada.
   const lista = $("lista-aparencia-do-servidor");
   lista.setAttribute("role", "radiogroup");
-  lista.setAttribute("aria-label", "Quem pinta este servidor");
+  lista.setAttribute("aria-label", "Mods que mudam a aparência");
   repovoar(lista, linhas.map(({ id, pinta }) => {
     const item = elemento("li", "server-dispositivo mods-linha-gestao mods-linha-radio");
     const rotulo = elemento("label", "mods-radio");
@@ -2071,7 +2071,7 @@ function desenharAEscolhaDoTema(instalados, hospedando) {
     });
     const texto = elemento("span", "mods-linha-texto");
     texto.append(elemento("span", "mods-id", id));
-    if (pinta) texto.append(elemento("span", "mods-estado", "PINTA ESTE SERVIDOR"));
+    if (pinta) texto.append(elemento("span", "mods-estado", "Define a aparência"));
     rotulo.append(radio, texto);
     item.append(rotulo);
     return item;
@@ -2144,7 +2144,7 @@ function linhasDasRevisoes(instalados, hospedando) {
     const detalhes = elemento("details", "");
     detalhes.dataset.mod = id;
     detalhes.open = abertos.has(id);
-    const titulo = elemento("summary", "", `Outras revisões de ${revisoes[0].name || id} (${revisoes.length - 1})`);
+    const titulo = elemento("summary", "", `Outras versões de ${revisoes[0].name || id} (${revisoes.length - 1})`);
     const lista = elemento("ul", "mods-revisoes-lista");
     lista.append(...revisoes.slice(1).map((mod) => linhaDeModInstalado(mod, hospedando)));
     detalhes.append(titulo, lista);
@@ -2173,7 +2173,7 @@ async function desenharMods() {
     const erro = $("mods-gestao-erro");
     erro.hidden = false;
     erro.textContent =
-      "não deu para saber quais MODs este servidor exige, então nada foi " +
+      "Não deu para saber quais mods este servidor usa, e nenhum foi " +
       "carregado. Reconecte para tentar de novo.";
   }
 
@@ -2214,7 +2214,7 @@ async function desenharMods() {
     // lista. Dizer «o servidor de sempre» é mais honesto que inventar um nome.
     alvo.textContent = nome
       ? `Estas escolhas valem para: ${nome}`
-      : "Estas escolhas valem para o servidor de sempre deste computador";
+      : "Estas escolhas valem para o seu servidor neste computador";
     alvo.hidden = false;
   } else {
     alvo.hidden = true;
@@ -2262,8 +2262,8 @@ async function desenharMods() {
         "li",
         "server-dispositivos-vazio",
         instalados.length === 0
-          ? "NENHUM MOD INSTALADO NESTE COMPUTADOR"
-          : "NENHUM MOD PARA ESTE SERVIDOR AINDA: INSTALE PELO CATÁLOGO. AS VERSÕES ANTIGAS ESTÃO NA MANUTENÇÃO LOCAL.",
+          ? "Nenhum mod instalado neste computador"
+          : "Nenhum mod neste servidor ainda. Instale pelo catálogo. As versões antigas estão em Manutenção.",
       ),
     ]);
   } else {
@@ -2332,8 +2332,8 @@ async function desenharOCache() {
 
   const total = pacotes.reduce((soma, p) => soma + Number(p.bytes ?? 0), 0);
   $("cache-total").textContent = pacotes.length === 0
-    ? "Nenhum pacote guardado."
-    : `${pacotes.length} ${pacotes.length === 1 ? "pacote" : "pacotes"}, ${emBytes(total)} no total.`;
+    ? "Nenhum mod guardado."
+    : `${pacotes.length} ${pacotes.length === 1 ? "mod" : "mods"}, ${emBytes(total)} no total.`;
 
   const lista = $("lista-cache");
   if (pacotes.length === 0) {
@@ -2383,7 +2383,7 @@ async function desenharOsContadoresDaSessao() {
       .map(
         (m) =>
           `#${m.instancia} ${m.id} (sessão ${m.geracao}, ${m.hash}…)` +
-          (m.encerrando ? " ENCERRANDO" : "") +
+          (m.encerrando ? " encerrando" : "") +
           ` · fila ${m.entrada_na_fila}↓/${m.saida_na_fila}↑` +
           (m.saida_recusadas + m.entrada_recusadas > 0
             ? ` · recusadas ${m.entrada_recusadas}↓/${m.saida_recusadas}↑`
@@ -2413,7 +2413,7 @@ function linhaDePacoteNoCache(pacote) {
   // é que sobra o nome da pasta, e aí ele é o que há.
   texto.append(elemento("span", "mods-id", pacote.id));
   const medidas = [
-    pacote.version ? `versão ${pacote.version}` : "versão não declarada",
+    pacote.version ? `Versão ${pacote.version}` : "Versão não informada",
     emBytes(pacote.bytes),
     `${String(pacote.hash).slice(0, 12)}…`,
   ];
@@ -2428,27 +2428,25 @@ function linhaDePacoteNoCache(pacote) {
     const nossa = API_DESTE_APLICATIVO;
     const dele = Number(pacote.api) || 0;
     const explicacao = dele === 0
-      ? "o manifesto deste pacote não pôde ser lido; ele não roda e não dá "
-        + "para saber de que versão ele é"
+      ? "Não deu para ler as informações deste mod; ele não vai funcionar, e não dá "
+        + "para saber de que versão ele é."
       : dele > nossa
-        ? `este pacote foi feito para a API ${dele}, e este SEELE oferece a `
-          + `${nossa}. Atualize o aplicativo em CONFIGURAÇÕES › ATUALIZAÇÃO.`
+        ? "Este mod foi feito para uma versão mais nova do SEELE. "
+          + `Atualize o SEELE em Configurações › Atualização. (Versão dos mods: ${dele}; este SEELE: ${nossa}.)`
         // **As APIs 3, 4 e 5 não sumiram: rodam no Servidor 0.15**
         // (o corte da API 6; tarefa 13 do plano da F3). Quem tem um MOD
         // delas tem dois caminhos, e a frase diz os dois: a versão dele para
         // a API 6, quando existir, ou o Servidor 0.15 pelo launcher, que as
         // roda como sempre rodou.
         : APIS_DO_SERVIDOR_0_15.includes(dele)
-          ? `este pacote foi feito para a API ${dele}, que roda no Servidor `
-            + `0.15, e este SEELE roda as APIs ${APIS_ACEITAS_DITAS_E}. `
-            + `Procure a versão dele para a API ${APIS_ACEITAS_DITAS_OU} no catálogo do servidor, ou `
-            + "use o Servidor 0.15 pelo launcher, que roda o pacote como está."
+          ? "Este mod foi feito para uma versão antiga do SEELE (servidor 0.15). "
+            + "Procure uma versão nova dele no catálogo, ou hospede com a versão 0.15 do servidor, pela tela de versões do SEELE, que roda o mod como está. "
+            + `(Versão dos mods: ${dele}; este SEELE: ${APIS_ACEITAS_DITAS_E}.)`
           // Uma mais velha que essas, como as do layout antigo, nenhum
           // servidor de hoje roda (lote 58-1, rodada 2): só a versão nova serve.
-          : `este pacote foi feito para a API ${dele}, que nenhum servidor de hoje `
-            + `roda: este SEELE roda as APIs ${APIS_ACEITAS_DITAS_E}, e o `
-            + `Servidor 0.15, as ${APIS_DO_SERVIDOR_0_15_DITAS}. `
-            + `Procure a versão dele para a API ${APIS_ACEITAS_DITAS_OU} no catálogo do servidor.`;
+          : "Este mod foi feito para uma versão que nenhum servidor atual usa. "
+            + "Procure uma versão nova dele no catálogo. "
+            + `(Versão dos mods: ${dele}; este SEELE: ${APIS_ACEITAS_DITAS_E}; servidor 0.15: ${APIS_DO_SERVIDOR_0_15_DITAS}.)`;
     texto.append(elemento("span", "mods-recusado", explicacao));
   }
   caixa.append(texto);
@@ -2458,7 +2456,7 @@ function linhaDePacoteNoCache(pacote) {
   // desligar o MOD naquele servidor, que é outro ato e mora no bloco de cima.
   if (pacote.exigido_aqui) {
     caixa.append(
-      elemento("span", "mods-exigido", "EM USO POR ESTE SERVIDOR"),
+      elemento("span", "mods-exigido", "Em uso neste servidor"),
     );
     linha.append(caixa);
     return linha;
@@ -2466,7 +2464,7 @@ function linhaDePacoteNoCache(pacote) {
 
   const botao = elemento("button", "botao-fantasma");
   botao.type = "button";
-  botao.textContent = "APAGAR";
+  botao.textContent = "Apagar";
   botao.addEventListener("click", () => {
     apagarUmPacote(pacote.hash).catch((falha) =>
       console.warn("apagar pacote:", falha),
@@ -2502,7 +2500,7 @@ async function desenharAceites() {
   const lista = $("lista-aceites");
   if (aceites.length === 0) {
     repovoar(lista, [
-      elemento("li", "server-dispositivos-vazio", "VOCÊ AINDA NÃO DISSE SIM A NENHUM"),
+      elemento("li", "server-dispositivos-vazio", "Você ainda não autorizou mods em nenhum servidor"),
     ]);
     return;
   }
@@ -2519,13 +2517,13 @@ async function desenharAceites() {
         elemento(
           "span",
           "mods-versao",
-          `conjunto ${String(aceite.conjunto).slice(0, 12)}…`,
+          `lista ${String(aceite.conjunto).slice(0, 12)}…`,
         ),
       );
       caixa.append(texto);
       const botao = elemento("button", "botao-fantasma");
       botao.type = "button";
-      botao.textContent = "DESFAZER";
+      botao.textContent = "Desfazer";
       botao.addEventListener("click", () => {
         esquecerUmAceite(aceite.alvo).catch((falha) =>
           console.warn("esquecer aceite:", falha),
@@ -2563,7 +2561,7 @@ async function instalarUmMod() {
     if (id) {
       erro.hidden = false;
       erro.classList.add("mods-aviso-bom");
-      erro.textContent = `INSTALADO: ${id}. Ele está no disco e desligado — ligue quando quiser que ele valha.`;
+      erro.textContent = `${id} foi instalado e está desativado. Ative quando quiser usar.`;
     }
   } catch (falha) {
     erro.hidden = false;
@@ -2613,9 +2611,9 @@ let catalogoJaRedesenhou = false;
 
 /** O nível de avaliação, escrito como a pessoa lê. */
 const NIVEIS = {
-  oficial: "OFICIAL",
-  verificado: "VERIFICADO",
-  "com-notas": "PUBLICADO COM NOTAS",
+  oficial: "Oficial",
+  verificado: "Verificado",
+  "com-notas": "Publicado com observações",
 };
 
 /**
@@ -2694,7 +2692,7 @@ function linhaDoCatalogo(mod, instalados) {
     return linha;
   }
   texto.append(
-    elemento("span", "mods-versao", `versão ${ultima.versao} · ${NIVEIS[ultima.nivel] ?? ultima.nivel}`),
+    elemento("span", "mods-versao", `Versão ${ultima.versao} · ${NIVEIS[ultima.nivel] ?? ultima.nivel}`),
   );
   const alcances = elemento("div", "mods-alcances");
   for (const alcance of ultima.alcanca ?? []) {
@@ -2713,14 +2711,14 @@ function linhaDoCatalogo(mod, instalados) {
     ?? instalados.find(i => i.id === mod.id);
   const mesmoConteudo = instalado?.hash === ultima.hash;
   if (instalado && mesmoConteudo) {
-    caixa.append(elemento("span", "server-dispositivo-marca", "JÁ INSTALADO"));
+    caixa.append(elemento("span", "server-dispositivo-marca", "Já instalado"));
   } else {
     if (instalado) {
       texto.append(
         elemento(
           "span",
           "mods-recusado",
-          `você tem a versão ${instalado.version || "?"}; esta é a ${ultima.versao}`,
+          `Você tem a versão ${instalado.version || "?"}; esta é a ${ultima.versao}`,
         ),
       );
     }
@@ -2729,8 +2727,8 @@ function linhaDoCatalogo(mod, instalados) {
     // Nomear a versão de destino evita chamar downgrade de atualização,
     // inclusive quando versões locais não obedecem à mesma ordenação.
     botao.textContent = instalado
-      ? (instalado.version === ultima.versao ? "REINSTALAR" : `INSTALAR ${ultima.versao}`)
-      : "INSTALAR";
+      ? (instalado.version === ultima.versao ? "Reinstalar" : `Instalar ${ultima.versao}`)
+      : "Instalar";
     botao.addEventListener("click", () => {
       // **Desabilitado enquanto baixa** — A11. Sem isto, dois cliques começam
       // duas instalações sobre o mesmo destino.
@@ -2759,7 +2757,7 @@ async function buscarOCatalogo() {
   const estado = $("catalogo-estado");
   botao.disabled = true;
   estado.classList.remove("mods-recusado");
-  estado.textContent = "buscando…";
+  estado.textContent = "Buscando…";
   try {
     catalogoEmMaos = await invoke("catalogo_de_mods");
   } catch (falha) {
@@ -2773,7 +2771,7 @@ async function buscarOCatalogo() {
   const mods = catalogoEmMaos.mods ?? [];
   estado.textContent =
     mods.length === 0
-      ? "o catálogo está no ar e ainda não lista nenhum MOD."
+      ? "O catálogo ainda não tem mods."
       : `${mods.length} no catálogo.`;
 }
 
@@ -2802,7 +2800,7 @@ async function desenharCatalogoEmMaos() {
 async function instalarDoCatalogo(id, versao) {
   const estado = $("catalogo-estado");
   estado.classList.remove("mods-recusado");
-  estado.textContent = `baixando ${id} ${versao}…`;
+  estado.textContent = `Baixando ${id} ${versao}…`;
   let resultado;
   try {
     // **QA-03: a frase era fixa e mentia na metade dos casos.** Ela dizia

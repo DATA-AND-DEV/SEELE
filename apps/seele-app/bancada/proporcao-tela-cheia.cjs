@@ -74,7 +74,7 @@ const engines = require('./playwright.cjs');
           await page.waitForFunction(() => document.fullscreenElement || document.webkitFullscreenElement);
           await page.waitForFunction(() => janelaNativa.length === 3);
           await page.evaluate(() => document.exitFullscreen?.() ?? document.webkitExitFullscreen?.());
-          await page.waitForFunction(() => document.querySelector('#teste-pessoal > button').textContent === 'TELA CHEIA');
+          await page.waitForFunction(() => document.querySelector('#teste-pessoal > button').textContent === 'Tela cheia');
           await page.waitForFunction(() => janelaNativa.length === 4);
           assert.deepEqual(await page.evaluate(() => janelaNativa), [true, false, true, false], 'desktop acompanha entrada e saída da Fullscreen API');
         }

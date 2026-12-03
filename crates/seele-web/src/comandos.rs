@@ -182,6 +182,26 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "pedir_cargos",
     "pedir_quadro_chave",
     "perfis",
+    // A voz e a tela pela nuvem (protocolo 15; `nuvem-web.js`): a página diz
+    // que pode, leva as descrições de sessão da segunda conexão a quem
+    // hospeda, e relata o que recebeu. `nuvem_possivel` e `nuvem_recebido` não
+    // são erro diante de um servidor que negociou menos (respondem `false`).
+    // Uma consulta da ponte: a fonte da voz de uma pessoa (opaca para o
+    // JavaScript), para a voz que chega pela nuvem entrar na recepção.
+    "fonte_da_voz",
+    "nuvem_abrir",
+    "nuvem_abertura_da_tela",
+    "nuvem_assistir_o_padrao",
+    "nuvem_caiu",
+    "nuvem_ler_abertura",
+    "nuvem_possivel",
+    "nuvem_publicar",
+    "nuvem_quero_publicar",
+    "nuvem_reassistir",
+    "nuvem_recebido",
+    "nuvem_resposta",
+    "nuvem_tela",
+    "nuvem_tela_da_pessoa",
     "peso_da_linha",
     "prever_cargo",
     // Os dois da volta, que a ponte chama por dentro: o `Ping` de rotina da
@@ -207,6 +227,18 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "tirar_icone_do_server",
     "tirar_imagem_do_perfil",
     "volumes_locais",
+    // **O servidor cego** (ADR 0076; `cego-web.js`): consultas e ordens da
+    // ponte, e não comandos da casca. O `seele_web.wasm` não leva cripto: a
+    // página abre as trancadas no `seele_web_cego.wasm` e devolve aqui o que
+    // abriu, o espelho do chaveiro, e as mensagens cegas que ele quer mandar.
+    "cego_abertas",
+    "cego_canal_de",
+    "cego_chaves",
+    "cego_link_do_convite",
+    "cego_dispensar_aviso",
+    "cego_esperar",
+    "cego_mandar",
+    "cego_trancadas",
 ];
 
 /// O que um comando escreve e diz, montado antes de ir ao fio.
@@ -376,7 +408,22 @@ impl Ligacao {
                 nao_saiu: None,
             }));
         }
+        // **A nuvem não é erro quando não sai**, pelo mesmo motivo do relato:
+        // a página pergunta `nuvem_possivel` a todo servidor e relata o que
+        // recebeu a cada 30 s; um servidor que negociou menos que o 15 (ou a
+        // bateria, sem fio) ouve um `false`, e a voz e a tela seguem pelo
+        // caminho de hoje.
+        if matches!(comando, "nuvem_possivel" | "nuvem_recebido" | "nuvem_caiu")
+            && (self.sessao_mut().is_none() || !o_servidor_ouve_a_nuvem(self.carimbo()))
+        {
+            return Some(Ok(Feito {
+                resposta: json!(false),
+                eventos: Vec::new(),
+                nao_saiu: None,
+            }));
+        }
         let mut saida = Saida::default();
+        let carimbo = self.carimbo();
         if self.sessao_mut().is_none() {
             // **Na bateria**, como o motor do desktop sem cliente: o comando
             // atende pela sessão guardada (a conversa segue legível, a pendente
@@ -386,7 +433,7 @@ impl Ligacao {
                 return Some(Err(json!("NotConnected")));
             };
             return Some(
-                atender_na_sessao(sessao, comando, args, pagina, agora_s, &mut saida).map(
+                atender_na_sessao(sessao, comando, args, pagina, agora_s, carimbo, &mut saida).map(
                     |resposta| Feito {
                         resposta,
                         eventos: saida.eventos,
@@ -396,10 +443,11 @@ impl Ligacao {
             );
         }
         let sessao = self.sessao_mut()?;
-        let resposta = match atender_na_sessao(sessao, comando, args, pagina, agora_s, &mut saida) {
-            Ok(resposta) => resposta,
-            Err(erro) => return Some(Err(erro)),
-        };
+        let resposta =
+            match atender_na_sessao(sessao, comando, args, pagina, agora_s, carimbo, &mut saida) {
+                Ok(resposta) => resposta,
+                Err(erro) => return Some(Err(erro)),
+            };
         // **O portão de versão, antes de escrever qualquer coisa**: um verbo que
         // o servidor negociado não conhece (os do perfil, no protocolo 12, diante
         // de um 11) não sai, e o erro volta tipado à casca. Vale para toda
@@ -435,6 +483,12 @@ fn o_servidor_ouve_o_relato(negociado: u8) -> bool {
     seele_sessao::perfil::portao_do_cliente(&relato, negociado).is_ok()
 }
 
+/// Se um servidor que negociou `negociado` distribui pela nuvem (protocolo
+/// 15): a mesma tabela do portão de versão, pelo `NuvemPossivel`.
+fn o_servidor_ouve_a_nuvem(negociado: u8) -> bool {
+    seele_sessao::perfil::portao_do_cliente(&ClientMessage::NuvemPossivel, negociado).is_ok()
+}
+
 /// A frase do registro para uma mensagem que o fio não levou.
 fn recusado_aqui(mensagem: &ClientMessage, erro: &ControlError) -> String {
     let nome = serde_json::to_value(mensagem)
@@ -448,6 +502,9 @@ fn recusado_aqui(mensagem: &ClientMessage, erro: &ControlError) -> String {
     format!("o fio recusou o {nome}: {erro:?}; nada saiu, e a sessão segue")
 }
 
+/// `carimbo` é o número que a sessão negociou: o dos quadros que a página
+/// escreve ela mesma num fluxo próprio (o cabeçalho do anexo), e não só o do
+/// controle. Um servidor 1.2 negocia o 13 e recusa um quadro 16.
 #[allow(clippy::too_many_lines)]
 fn atender_na_sessao(
     sessao: &mut Sessao,
@@ -455,6 +512,7 @@ fn atender_na_sessao(
     args: &Value,
     pagina: &mut DaPagina,
     agora_s: i64,
+    carimbo: u8,
     saida: &mut Saida,
 ) -> Result<Value, Value> {
     let a = Args { comando, args };
@@ -495,6 +553,9 @@ fn atender_na_sessao(
                 return Ok(json!(""));
             }
             let replies_to = a.u64_opcional("repliesTo")?;
+            // Num servidor cego (ou que se espera cego), o corpo vai como a
+            // página o cifrou (`cifrado`), e o claro fica só na pendente.
+            let cifrado = corpo_cego_ou_recusa(sessao, &a)?;
             let Some(envio) = texto::enviar(Casca::Pagina, &corpo, replies_to).map_err(erro)?
             else {
                 return Ok(json!(""));
@@ -514,11 +575,18 @@ fn atender_na_sessao(
                 }
                 return Ok(json!(chave.get().to_string()));
             }
-            saida.mensagens.push(envio.mensagem(channel, chave));
+            saida
+                .mensagens
+                .push(com_o_corpo(envio.mensagem(channel, chave), cifrado));
             Ok(json!(chave.get().to_string()))
         }
         "reenviar_mensagem" => {
             let Some(chave) = texto::chave_da_pendente(&a.texto("clientMessageId")?) else {
+                return Ok(json!(false));
+            };
+            // A pendente guarda o claro: num servidor cego ela só sai de novo
+            // cifrada outra vez pela página.
+            let Ok(cifrado) = corpo_cego_ou_recusa(sessao, &a) else {
                 return Ok(json!(false));
             };
             let Some((channel, corpo, replies_to)) = sessao
@@ -543,7 +611,7 @@ fn atender_na_sessao(
             // A resposta anotada no primeiro envio vai junto.
             saida.mensagens.push(ClientMessage::SendMessage {
                 channel,
-                body: corpo,
+                body: cifrado.unwrap_or(corpo),
                 replies_to,
                 client_message_id: chave,
             });
@@ -576,7 +644,8 @@ fn atender_na_sessao(
             // `body`, editar o zero ainda é `UnknownMessage`.
             texto::remover_mensagem(message).map_err(erro)?;
             let pedido = texto::editar_mensagem(message, &a.texto("body")?).map_err(erro)?;
-            saida.mensagens.push(pedido.into());
+            let cifrado = corpo_cego_ou_recusa(sessao, &a)?;
+            saida.mensagens.push(com_o_corpo(pedido.into(), cifrado));
             Ok(Value::Null)
         }
         "desbanir_pessoa" => {
@@ -706,21 +775,36 @@ fn atender_na_sessao(
                     "invalid args `hash` for command `{comando}`: esperava 32 bytes em hex"
                 )));
             };
+            // Num servidor cego, o corpo é o cifrado (com o nome, o tipo e o
+            // tamanho de verdade dentro) e o servidor só vê os neutros; os
+            // bytes, o tamanho e o hash são os do arquivo cifrado.
+            let cego = !sessao.room.pode_mandar_em_claro();
+            let body = a.texto("body")?;
+            if cego && !seele_sessao::sala_cega::e_corpo_cego(&body) {
+                return Err(json!("ServidorCego"));
+            }
+            let (file_name, declared_type) = if cego {
+                (
+                    seele_proto::cego::NOME_NEUTRO.to_owned(),
+                    seele_proto::cego::TIPO_NEUTRO.to_owned(),
+                )
+            } else {
+                (a.texto("nome")?, a.texto("tipo")?)
+            };
             let chave = pagina.chaves.tirar();
             let cabecalho = seele_proto::attachment::AttachmentHeader {
                 channel: ChannelId(a.u32("channel")?),
                 client_message_id: chave,
-                body: a.texto("body")?,
+                body,
                 replies_to: None,
-                file_name: a.texto("nome")?,
-                declared_type: a.texto("tipo")?,
+                file_name,
+                declared_type,
                 declared_len: a.u64("tamanho")?,
                 content_hash,
             };
             let mut fluxo = vec![seele_proto::stream::StreamType::Attachment.byte()];
-            let enquadrado =
-                seele_proto::control::encode_em(seele_proto::version::PROTOCOL_VERSION, &cabecalho)
-                    .and_then(|quadro| seele_proto::quadro::enquadrar(&quadro));
+            let enquadrado = seele_proto::control::encode_em(carimbo, &cabecalho)
+                .and_then(|quadro| seele_proto::quadro::enquadrar(&quadro));
             match enquadrado {
                 Ok(bytes) => {
                     fluxo.extend(bytes);
@@ -730,6 +814,137 @@ fn atender_na_sessao(
                 // a página o diz com o número, e nada sobe.
                 Err(erro) => Ok(json!({ "id": chave.get(), "recusa": format!("{erro:?}") })),
             }
+        }
+        // ------------------------------------------- o servidor cego (ADR 0076)
+        // A página sabe que o servidor é cego antes do `CegoEstado` (lembrado
+        // pela impressão, ou o `cego=` do link): nada sai em claro até ele.
+        "cego_esperar" => {
+            sessao.room.esperar_cego();
+            saida.eventos.push(json!("ServerChanged"));
+            Ok(Value::Null)
+        }
+        // O que o chaveiro do `seele_web_cego.wasm` quer mandar: só as cegas.
+        "cego_mandar" => {
+            let mensagem = a
+                .campo("mensagem")
+                .and_then(mensagem_cega)
+                .ok_or_else(|| a.invalido("mensagem", "uma mensagem cega"))?;
+            saida.mensagens.push(mensagem);
+            Ok(Value::Null)
+        }
+        // As trancadas de todos os canais, e quem sou eu (o autor que vai nos
+        // dados associados do que esta página cifra).
+        // O link de um convite com a chave (o `link_do_convite_cego` do app):
+        // o endereço por onde a página entrou, a impressão, o token que o
+        // servidor deu e o `cego=` que o chaveiro sorteou.
+        "cego_link_do_convite" => {
+            let mut convite = seele_proto::uri::Convite::novo(a.texto("endereco")?);
+            convite.impressao_digital = Some(a.texto("impressao")?);
+            convite.token = Some(a.texto("token")?);
+            if let Some(segredo) = a
+                .texto_opcional("segredo")?
+                .and_then(|s| seele_proto::cego::segredo_do_link(&s).ok())
+            {
+                convite = convite.com_segredo_cego(segredo);
+            }
+            Ok(json!(convite.to_string()))
+        }
+        // O canal de uma mensagem conhecida: a edição cega cifra para ele.
+        "cego_canal_de" => {
+            let id = a.u64("message")?;
+            Ok(json!(sessao
+                .room
+                .mensagens
+                .values()
+                .flatten()
+                .find(|mensagem| mensagem.id.0 == id)
+                .map(|mensagem| mensagem.channel.0)))
+        }
+        "cego_trancadas" => Ok(json!({
+            "eu": sessao.room.me.map(|pessoa| pessoa.0),
+            "cego": sessao.room.e_cego(),
+            "trancadas": sessao.room.mensagens_trancadas(),
+        })),
+        // O que o chaveiro abriu (e o que não abre), de volta ao `Room`.
+        "cego_abertas" => {
+            let mut mudou = seele_sessao::state::Changed::default();
+            let lista = |campo: &str| -> Vec<Value> {
+                a.campo(campo)
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+            };
+            for (aberta, valor) in lista("abertas")
+                .into_iter()
+                .map(|v| (true, v))
+                .chain(lista("nao_abriram").into_iter().map(|v| (false, v)))
+            {
+                let (Some(canal), Some(id), Some(corpo)) = (
+                    valor.get("canal").and_then(Value::as_u64),
+                    valor.get("id").and_then(Value::as_u64),
+                    valor.get("corpo").and_then(Value::as_str),
+                ) else {
+                    continue;
+                };
+                let conteudo = if aberta {
+                    match serde_json::from_value::<seele_sessao::sala_cega::Aberta>(valor.clone()) {
+                        Ok(conteudo) => Some(conteudo),
+                        Err(_) => continue,
+                    }
+                } else {
+                    None
+                };
+                let Ok(canal) = u32::try_from(canal) else {
+                    continue;
+                };
+                let feito = sessao.room.abrir_mensagem(
+                    ChannelId(canal),
+                    seele_proto::ids::MessageId(id),
+                    corpo,
+                    conteudo,
+                );
+                mudou.messages |= feito.messages;
+                mudou.notice |= feito.notice;
+            }
+            if mudou.messages {
+                sessao.a_conversa_mudou(&mut saida.eventos);
+            }
+            // A menção que só se sabe depois de abrir: o mesmo `NoticeRaised`
+            // da dobra.
+            if let (true, Some(aviso)) = (mudou.notice, sessao.room.notice.as_ref()) {
+                saida.eventos.push(json!({
+                    "NoticeRaised": { "notice": seele_sessao::retrato::aviso_de(aviso) }
+                }));
+            }
+            Ok(json!(mudou.messages))
+        }
+        // O espelho do chaveiro: se tem a chave, a época, as épocas, e se
+        // esta página criou a primeira (o aviso ao dono).
+        "cego_chaves" => {
+            let epocas: Vec<u32> = a
+                .campo("epocas")
+                .cloned()
+                .and_then(|valor| serde_json::from_value(valor).ok())
+                .unwrap_or_default();
+            let feito = sessao.room.chaves_do_chaveiro(
+                a.booleano("tem_a_chave")?,
+                a.u32("epoca")?,
+                epocas,
+                a.campo("criou_a_primeira")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            );
+            if feito.server {
+                saida.eventos.push(json!("ServerChanged"));
+            }
+            Ok(json!(feito.server))
+        }
+        "cego_dispensar_aviso" => {
+            let dispensou = sessao.room.dispensar_aviso_ao_dono();
+            if dispensou {
+                saida.eventos.push(json!("ServerChanged"));
+            }
+            Ok(json!(dispensou))
         }
         "mod_request" => {
             let (request, id) = (a.u32("request")?, a.texto("id")?);
@@ -1039,6 +1254,136 @@ fn atender_na_sessao(
                 None => Ok(json!(false)),
             }
         }
+        // ----------------------------------- a nuvem (protocolo 15)
+        //
+        // A página só carrega as descrições de sessão da segunda conexão (a
+        // com o SFU da Cloudflare): quem fala com a API é quem hospeda.
+        // **A fonte da voz de uma pessoa**, para a voz que chega pela nuvem
+        // (`voz_chegou_da_nuvem`, na instância da página): um bloco que o
+        // JavaScript não lê e só repassa, como o dos ganhos — a SSRC não vira
+        // número que ele use. `null` para quem a sala não conhece.
+        "fonte_da_voz" => Ok(sessao
+            .room
+            .people
+            .get(&PersonId(a.u64("pessoa")?))
+            .and_then(|pessoa| pessoa.ssrc)
+            .map_or(Value::Null, |ssrc| json!(ssrc.0.to_le_bytes()))),
+        // **Qual transmissão pedir pela nuvem**: lá, assistir é sempre pedido
+        // (a sala não empurra), e sem escolha a página pede a que o servidor
+        // ligaria sozinho. A resposta é a tela pedida, ou `null`.
+        // **A abertura da transmissão que sobe pela nuvem** (proposta da N6):
+        // o `TelaPorMidia` de hoje, com os onze bytes que abririam o fluxo, a
+        // cada geração; quem hospeda a repassa a quem assiste.
+        "nuvem_abertura_da_tela" => {
+            let lado = |nome: &str| -> Result<u16, Value> { a.u16(nome) };
+            let fluxo = crate::tela::abertura(
+                a.u32("tela")?,
+                a.fonte("fonte")?,
+                lado("largura")?,
+                lado("altura")?,
+            )
+            .map_err(|motivo| json!(format!("a abertura da tela: {motivo}")))?;
+            // O fluxo começa pelo byte do tipo; a abertura é o resto.
+            let abertura = fluxo
+                .get(1..)
+                .and_then(|resto| resto.try_into().ok())
+                .ok_or_else(|| json!("a abertura da tela: sem os onze bytes"))?;
+            saida
+                .mensagens
+                .push(ClientMessage::TelaPorMidia { abertura });
+            Ok(Value::Null)
+        }
+        // A abertura que chegou num `TelaPorMidia` a quem assiste pela nuvem:
+        // de que tela é, a fonte e as medidas.
+        "nuvem_ler_abertura" => {
+            let bytes = a.bytes("abertura")?;
+            let (abertura, _) = seele_proto::screen::ScreenHeader::decode(&bytes)
+                .map_err(|erro| a.invalido("abertura", &format!("os onze bytes ({erro})")))?;
+            Ok(json!({
+                "tela": abertura.screen.0,
+                "fonte": crate::tela::nome_da_fonte(abertura.source),
+                "largura": abertura.width,
+                "altura": abertura.height,
+            }))
+        }
+        "nuvem_assistir_o_padrao" => Ok(match sessao.tela_padrao_da_nuvem() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A nuvem saiu: a transmissão que se assistia é pedida de novo pelo
+        // caminho de hoje.
+        "nuvem_reassistir" => Ok(match sessao.tela_assistida() {
+            Some(tela) => {
+                saida
+                    .mensagens
+                    .push(ClientMessage::WatchScreen { screen: tela });
+                json!(tela.0)
+            }
+            None => Value::Null,
+        }),
+        // A imagem de uma tela abriu (ou fechou) pela nuvem: no retrato, como
+        // a que o fluxo do servidor abre.
+        "nuvem_tela" => {
+            sessao.nuvem_tela(ScreenId(a.u32("tela")?), a.booleano("aberta")?);
+            Ok(Value::Null)
+        }
+        // A transmissão de uma pessoa (a de uma faixa assinada), ou `null`.
+        "nuvem_tela_da_pessoa" => {
+            let pessoa = PersonId(a.u64("pessoa")?);
+            Ok(sessao
+                .room
+                .telas
+                .values()
+                .find(|tela| tela.person == pessoa)
+                .map_or(Value::Null, |tela| json!(tela.screen.0)))
+        }
+        "nuvem_possivel" => {
+            saida.mensagens.push(ClientMessage::NuvemPossivel);
+            Ok(json!(true))
+        }
+        "nuvem_abrir" => {
+            saida.mensagens.push(ClientMessage::NuvemAbrir {
+                oferta: a.texto("oferta")?,
+            });
+            Ok(Value::Null)
+        }
+        // **A vez de oferecer** (N11, ADR 0075): a página pede a vez sem SDP
+        // e só cria a oferta da publicação com o `NuvemSuaVez`.
+        "nuvem_quero_publicar" => {
+            saida.mensagens.push(ClientMessage::NuvemQueroPublicar);
+            Ok(Value::Null)
+        }
+        "nuvem_publicar" => {
+            saida.mensagens.push(ClientMessage::NuvemPublicar {
+                oferta: a.texto("oferta")?,
+                faixas: a.faixas("faixas")?,
+            });
+            Ok(Value::Null)
+        }
+        "nuvem_resposta" => {
+            saida.mensagens.push(ClientMessage::NuvemResposta {
+                resposta: a.texto("resposta")?,
+            });
+            Ok(Value::Null)
+        }
+        "nuvem_recebido" => {
+            saida.mensagens.push(ClientMessage::NuvemRecebido {
+                bytes: a.u64("bytes")?,
+            });
+            Ok(json!(true))
+        }
+        // **A página viu a nuvem cair** (decisão do coordenador): nenhuma
+        // faixa assinada trouxe pacote no limiar, ou o ICE caiu. Ela já voltou
+        // ao caminho de hoje; quem hospeda passa a assinar por ela.
+        "nuvem_caiu" => {
+            saida.mensagens.push(ClientMessage::NuvemCaiu);
+            Ok(json!(true))
+        }
         "pedir_quadro_chave" => {
             saida.mensagens.push(ClientMessage::RequestKeyFrame {
                 screen: ScreenId(a.u32("tela")?),
@@ -1148,6 +1493,69 @@ fn pedido_de_cargo(a: &Args<'_>) -> Result<PedidoDeCargo, Value> {
             cargo: cargo()?,
         },
     })
+}
+
+/// **O corpo de um envio num servidor cego** (ADR 0076): `Ok(None)` num
+/// servidor comum (vai o claro, como sempre); `Ok(Some(cifrado))` com o
+/// `cifrado` que a página mandou, quando é um corpo cego; e a recusa
+/// `"ServidorCego"` quando o servidor é (ou se espera que seja) cego e o corpo
+/// não veio cifrado: **o claro nunca sai** para um servidor cego.
+fn corpo_cego_ou_recusa(sessao: &Sessao, a: &Args<'_>) -> Result<Option<String>, Value> {
+    if sessao.room.pode_mandar_em_claro() {
+        return Ok(None);
+    }
+    match a.texto_opcional("cifrado")? {
+        Some(cifrado) if seele_sessao::sala_cega::e_corpo_cego(&cifrado) => Ok(Some(cifrado)),
+        _ => Err(json!("ServidorCego")),
+    }
+}
+
+/// A mensagem com o corpo trocado pelo cifrado, quando há um.
+/// Uma das quatro mensagens cegas do cliente, no JSON do `ClientMessage` que o
+/// chaveiro escreve; `None` para qualquer outra. Lida à mão, e não por um
+/// `serde_json::from_value::<ClientMessage>`, que traria ao `seele_web.wasm` o
+/// `Deserialize` do enum inteiro (~110 KB medidos).
+fn mensagem_cega(valor: &Value) -> Option<ClientMessage> {
+    if valor.as_str() == Some("CegoPedirRemetente") {
+        return Some(ClientMessage::CegoPedirRemetente);
+    }
+    let objeto = valor.as_object()?;
+    if objeto.len() != 1 {
+        return None;
+    }
+    let (nome, campos) = objeto.iter().next()?;
+    let envelopes = || {
+        serde_json::from_value::<Vec<seele_proto::cego::EnvelopeDaChave>>(
+            campos.get("envelopes")?.clone(),
+        )
+        .ok()
+    };
+    match nome.as_str() {
+        "CegoNovaEpoca" => Some(ClientMessage::CegoNovaEpoca {
+            epoca: u32::try_from(campos.get("epoca")?.as_u64()?).ok()?,
+            envelopes: envelopes()?,
+        }),
+        "CegoEntregar" => Some(ClientMessage::CegoEntregar {
+            envelopes: envelopes()?,
+        }),
+        "CegoCriarConvite" => Some(ClientMessage::CegoCriarConvite {
+            observacao: campos.get("observacao")?.as_str()?.to_owned(),
+            entra_direto: campos.get("entra_direto")?.as_bool()?,
+            envelope: serde_json::from_value(campos.get("envelope")?.clone()).ok()?,
+        }),
+        _ => None,
+    }
+}
+
+fn com_o_corpo(mut mensagem: ClientMessage, cifrado: Option<String>) -> ClientMessage {
+    if let Some(cifrado) = cifrado {
+        if let ClientMessage::SendMessage { body, .. } | ClientMessage::EditMessage { body, .. } =
+            &mut mensagem
+        {
+            *body = cifrado;
+        }
+    }
+    mensagem
 }
 
 /// O que o histórico sabe de um anexo: `{nome, tipo, tamanho}`, ou `null`.
@@ -1278,6 +1686,15 @@ impl Args<'_> {
             .ok_or_else(|| self.invalido(nome, "um PedidoDeCargo"))
     }
 
+    /// As faixas de um `NuvemPublicar`: `[{"mid", "tipo"}]`, com o tipo pelo
+    /// nome da variante de `TipoDeFaixa`.
+    fn faixas(&self, nome: &str) -> Result<Vec<seele_proto::nuvem::FaixaPublicada>, Value> {
+        self.campo(nome)
+            .cloned()
+            .and_then(|valor| serde_json::from_value(valor).ok())
+            .ok_or_else(|| self.invalido(nome, "uma lista de {mid, tipo}"))
+    }
+
     fn permissoes(&self, nome: &str) -> Result<Vec<Permissao>, Value> {
         self.campo(nome)
             .cloned()
@@ -1331,6 +1748,7 @@ mod tests {
             impressao_dtls: [8; 32],
             convite: None,
             aceito: None,
+            material_e2ee: None,
         })
         .unwrap();
         let _ = ligacao.chegou(&do_servidor(&ServerMessage::Challenge {
@@ -1601,6 +2019,7 @@ mod tests {
             impressao_dtls: [8; 32],
             convite: None,
             aceito: None,
+            material_e2ee: None,
         })
         .unwrap();
         let mut chaves = DaPagina::nova(SEMENTE);
@@ -2247,6 +2666,38 @@ mod tests {
         assert!(vazio.resposta["recusa"].is_string() && vazio.resposta["id"].is_u64());
     }
 
+    /// **O cabeçalho do anexo sai no número negociado**: um servidor 1.2
+    /// negocia o 13, e o cabeçalho carimbado com o número desta build fazia
+    /// o anexo «cair» logo depois de subir inteiro (medido com a página 2.0
+    /// contra o servidor de bancada da 1.2.0).
+    #[test]
+    fn o_cabecalho_do_anexo_sai_no_numero_negociado() {
+        for negociado in [13, PROTOCOL_VERSION] {
+            let mut ligacao = dentro_em(negociado);
+            let mut pagina = DaPagina::nova(SEMENTE);
+            let feito = atender(
+                &mut ligacao,
+                &mut pagina,
+                "cabecalho_do_anexo",
+                json!({ "channel": 1, "body": "", "nome": "a.png", "tipo": "image/png", "tamanho": 4, "hash": "ab".repeat(32) }),
+            );
+            let bytes: Vec<u8> = feito.resposta["cabecalho"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap())
+                .collect();
+            let mut leitor = Desenquadrador::default();
+            leitor.empurrar(&bytes[1..]);
+            let quadro = leitor.proximo().unwrap().unwrap();
+            assert_eq!(
+                quadro[0], negociado,
+                "o cabeçalho saiu carimbado com {}, numa sessão que negociou {negociado}",
+                quadro[0]
+            );
+        }
+    }
+
     #[test]
     fn as_regras_da_previa_de_link_respondem_sem_sessao() {
         let mut pagina = DaPagina::nova(SEMENTE);
@@ -2287,6 +2738,7 @@ mod tests {
             impressao_dtls: [8; 32],
             convite: None,
             aceito: None,
+            material_e2ee: None,
         };
         ligacao.retomar(pedido, escolhas).unwrap();
         assert!(matches!(
@@ -2933,6 +3385,319 @@ mod tests {
         assert!(o_servidor_ouve_o_relato(13));
     }
 
+    /// **Os verbos da nuvem (protocolo 15) saem como o fio os diz**: a página
+    /// só move as descrições de sessão, opacas, e diz o que cada `mid` leva.
+    #[test]
+    fn os_verbos_da_nuvem_saem_no_fio_15() {
+        use seele_proto::nuvem::{FaixaPublicada, TipoDeFaixa};
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let possivel = atender(&mut ligacao, &mut chaves, "nuvem_possivel", json!({}));
+        assert_eq!(possivel.resposta, json!(true));
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_abrir",
+            json!({ "oferta": "v=0 a" }),
+        );
+        let _ = atender(&mut ligacao, &mut chaves, "nuvem_quero_publicar", json!({}));
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_publicar",
+            json!({ "oferta": "v=0 b", "faixas": [
+                { "mid": "0", "tipo": "Voz" },
+                { "mid": "1", "tipo": "Tela" },
+                { "mid": "2", "tipo": "SomDaTela" },
+            ] }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_resposta",
+            json!({ "resposta": "v=0 c" }),
+        );
+        let recebido = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_recebido",
+            json!({ "bytes": 4096 }),
+        );
+        assert_eq!(recebido.resposta, json!(true));
+        let caiu = atender(&mut ligacao, &mut chaves, "nuvem_caiu", json!({}));
+        assert_eq!(caiu.resposta, json!(true));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![
+                ClientMessage::NuvemPossivel,
+                ClientMessage::NuvemAbrir {
+                    oferta: "v=0 a".into()
+                },
+                ClientMessage::NuvemQueroPublicar,
+                ClientMessage::NuvemPublicar {
+                    oferta: "v=0 b".into(),
+                    faixas: vec![
+                        FaixaPublicada {
+                            mid: "0".into(),
+                            tipo: TipoDeFaixa::Voz
+                        },
+                        FaixaPublicada {
+                            mid: "1".into(),
+                            tipo: TipoDeFaixa::Tela
+                        },
+                        FaixaPublicada {
+                            mid: "2".into(),
+                            tipo: TipoDeFaixa::SomDaTela
+                        },
+                    ],
+                },
+                ClientMessage::NuvemResposta {
+                    resposta: "v=0 c".into()
+                },
+                ClientMessage::NuvemRecebido { bytes: 4096 },
+                ClientMessage::NuvemCaiu,
+            ]
+        );
+    }
+
+    /// **Um servidor 14 não ouve falar da nuvem, e isso não é erro**: a página
+    /// pergunta uma vez, depois da entrada, e segue pelo caminho de hoje. O
+    /// relato do que recebeu também não sai (sem nuvem não há o que relatar).
+    #[test]
+    fn um_servidor_catorze_nao_recebe_a_nuvem_e_nao_e_erro() {
+        let mut ligacao = dentro_em(14);
+        let mut chaves = DaPagina::nova(SEMENTE);
+        for comando in ["nuvem_possivel", "nuvem_recebido", "nuvem_caiu"] {
+            let feito = atender(&mut ligacao, &mut chaves, comando, json!({ "bytes": 1 }));
+            assert_eq!(feito.resposta, json!(false), "{comando}");
+        }
+        assert!(escritos(&mut ligacao).is_empty());
+        // Os da negociação, que a página nunca chama sem `NuvemLigada`, são
+        // recusados pelo portão de versão, como todo verbo novo.
+        let recusado = ligacao
+            .atender("nuvem_abrir", &json!({ "oferta": "v=0" }), &mut chaves, 1)
+            .unwrap();
+        assert!(recusado.is_err());
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// A fonte da voz de quem a sala conhece, opaca, e `null` de quem não.
+    #[test]
+    fn a_fonte_da_voz_e_a_ssrc_da_pessoa_num_bloco() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "fonte_da_voz",
+            json!({ "pessoa": 7 }),
+        );
+        assert_eq!(feito.resposta, json!(700_u32.to_le_bytes()));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "fonte_da_voz",
+            json!({ "pessoa": 99 }),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// Uma ligação na sala 2, com a tela 30 da pessoa 8 nela, a 31 da 9 na
+    /// sala 3, e a 32 desta pessoa (a 7) na sala 2.
+    fn na_sala_com_telas() -> Ligacao {
+        let mut ligacao = dentro();
+        let sessao = ligacao.sessao_mut().unwrap();
+        sessao.room.current_voice_room = Some(VoiceRoomId(2));
+        for (sala, pessoa, tela) in [(2, 8, 32), (3, 9, 31), (2, 7, 30)] {
+            sessao.room.apply(&ServerMessage::ScreenShareStarted {
+                voice_room: VoiceRoomId(sala),
+                person: PersonId(pessoa),
+                screen: ScreenId(tela),
+            });
+        }
+        ligacao
+    }
+
+    /// **Pela nuvem, assistir é sempre pedido** (contrato da N5): sem escolha
+    /// nenhuma, a página pede a primeira transmissão de outra pessoa na sala
+    /// dela, como o servidor ligava sozinho; com escolha, ou já assistindo,
+    /// não pede nada.
+    #[test]
+    fn a_nuvem_pede_a_transmissao_que_o_servidor_ligaria() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, json!(32));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(32)
+            }]
+        );
+        // Já assistindo a 32 (aberta pela nuvem): nada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": true }),
+        );
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+        // A 32 fechou e a pessoa escolheu não ver: nada também.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 32, "aberta": false }),
+        );
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": false }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_assistir_o_padrao",
+            json!({}),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// A tela aberta pela nuvem entra no retrato como a que o fluxo abre, e a
+    /// volta ao caminho de hoje pede de novo a que se assistia.
+    #[test]
+    fn a_tela_da_nuvem_e_a_assistida_e_a_volta_pede_de_novo() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela",
+            json!({ "tela": 31, "aberta": true }),
+        );
+        assert_eq!(
+            ligacao.sessao().unwrap().tela_assistida(),
+            Some(ScreenId(31))
+        );
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(31));
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::WatchScreen {
+                screen: ScreenId(31)
+            }]
+        );
+        // A escolha explícita vence a ligada.
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "assistir",
+            json!({ "tela": 32, "quero": true }),
+        );
+        let _ = escritos(&mut ligacao);
+        let feito = atender(&mut ligacao, &mut chaves, "nuvem_reassistir", json!({}));
+        assert_eq!(feito.resposta, json!(32));
+    }
+
+    /// A transmissão de uma pessoa, pela faixa assinada que diz de quem é.
+    #[test]
+    fn a_tela_da_pessoa_e_a_que_ela_transmite() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 9 }),
+        );
+        assert_eq!(feito.resposta, json!(31));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_tela_da_pessoa",
+            json!({ "pessoa": 5 }),
+        );
+        assert_eq!(feito.resposta, Value::Null);
+    }
+
+    /// **A abertura de quem transmite pela nuvem vai pelo controle**
+    /// (proposta da N6, aceita): o `TelaPorMidia` com os mesmos onze bytes que
+    /// abririam o fluxo; e a que chega a quem assiste se lê com as medidas.
+    #[test]
+    fn a_abertura_da_tela_pela_nuvem_vai_e_volta_pelo_controle() {
+        let mut ligacao = na_sala_com_telas();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_abertura_da_tela",
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 }),
+        );
+        let escritos = escritos(&mut ligacao);
+        let [ClientMessage::TelaPorMidia { abertura }] = escritos.as_slice() else {
+            panic!("saiu {escritos:?}");
+        };
+        let lida = atender(
+            &mut ligacao,
+            &mut chaves,
+            "nuvem_ler_abertura",
+            json!({ "abertura": abertura.to_vec() }),
+        );
+        assert_eq!(
+            lida.resposta,
+            json!({ "tela": 30, "fonte": "window", "largura": 1280, "altura": 720 })
+        );
+        let torta = ligacao
+            .atender(
+                "nuvem_ler_abertura",
+                &json!({ "abertura": [1, 2, 3] }),
+                &mut chaves,
+                1,
+            )
+            .unwrap();
+        assert!(torta.is_err());
+    }
+
+    /// O que não é uma faixa (um tipo desconhecido, sem `mid`) é recusado
+    /// antes de sair, com o texto de argumento inválido.
+    #[test]
+    fn uma_faixa_torta_nao_sai() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        for faixas in [
+            json!([{ "mid": "0", "tipo": "Fumaça" }]),
+            json!([{ "tipo": "Voz" }]),
+            json!(3),
+        ] {
+            let feito = ligacao
+                .atender(
+                    "nuvem_publicar",
+                    &json!({ "oferta": "v=0", "faixas": faixas }),
+                    &mut chaves,
+                    1,
+                )
+                .unwrap();
+            assert!(feito.is_err(), "{faixas}");
+        }
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
     /// O que a edição recusa aqui, com os nomes do `ConnectionError` do
     /// desktop: a pendente, o corpo vazio e o corpo acima do teto.
     #[test]
@@ -3240,5 +4005,385 @@ mod tests {
         assert_eq!(lidos[0]["pessoa"], 3);
         assert_eq!(lidos[0]["cor"], "#010203");
         assert_eq!(lidos[0]["efeito"], "Pulso");
+    }
+
+    // ------------------------------------------- o servidor cego (ADR 0076)
+
+    /// Uma chave do grupo de mentira e o corpo cego que a página da Maria
+    /// (pessoa 8) mandaria, pela cripto do `seele-proto` (só no teste nativo:
+    /// o `seele_web.wasm` não a leva).
+    fn corpo_da_maria(canal: u32, texto: &str) -> String {
+        use seele_proto::cego::{cifrar_corpo, ChaveDoGrupo, Conteudo, Grupo};
+        let chave = ChaveDoGrupo {
+            epoca: 1,
+            chave: [4; 32],
+        };
+        cifrar_corpo(
+            &chave,
+            &Grupo([2; 16]),
+            ChannelId(canal),
+            PersonId(8),
+            [1; 12],
+            &Conteudo::texto(texto),
+        )
+        .unwrap()
+    }
+
+    fn cega(ligacao: &mut Ligacao) {
+        let passos = ligacao.chegou(&do_servidor(&ServerMessage::CegoEstado {
+            grupo: seele_proto::cego::Grupo([2; 16]),
+            epoca: 1,
+        }));
+        assert!(matches!(passos.as_slice(), [Passo::Chegou { .. }]));
+    }
+
+    /// **Num servidor cego o claro nunca sai.** Sem o `cifrado`, o
+    /// `send_message`, a edição e o reenvio recusam e nada vai ao fio; com
+    /// ele, o corpo do fio é o cifrado e a pendente mostra o claro. O mesmo
+    /// antes do `CegoEstado`, quando a página já sabe que é cego.
+    #[test]
+    fn num_servidor_cego_o_claro_nunca_sai() {
+        for antes_do_estado in [false, true] {
+            let mut ligacao = dentro();
+            let mut chaves = DaPagina::nova(SEMENTE);
+            if antes_do_estado {
+                let _ = atender(&mut ligacao, &mut chaves, "cego_esperar", json!({}));
+            } else {
+                cega(&mut ligacao);
+            }
+            let _ = atender(
+                &mut ligacao,
+                &mut chaves,
+                "open_channel",
+                json!({ "channel": 1 }),
+            );
+            let _ = escritos(&mut ligacao);
+            let recusa = ligacao
+                .atender(
+                    "send_message",
+                    &json!({ "channel": 1, "body": "bom dia" }),
+                    &mut chaves,
+                    0,
+                )
+                .unwrap();
+            assert_eq!(recusa.err(), Some(json!("ServidorCego")));
+            let recusa = ligacao
+                .atender(
+                    "send_message",
+                    &json!({ "channel": 1, "body": "bom dia", "cifrado": "bom dia" }),
+                    &mut chaves,
+                    0,
+                )
+                .unwrap();
+            assert_eq!(
+                recusa.err(),
+                Some(json!("ServidorCego")),
+                "o cifrado tem de ser cego"
+            );
+            let recusa = ligacao
+                .atender(
+                    "editar_mensagem",
+                    &json!({ "message": 3, "body": "bom dia" }),
+                    &mut chaves,
+                    0,
+                )
+                .unwrap();
+            assert_eq!(recusa.err(), Some(json!("ServidorCego")));
+            assert!(escritos(&mut ligacao).is_empty(), "o claro saiu");
+
+            let cifrado = corpo_da_maria(1, "bom dia");
+            let feito = atender(
+                &mut ligacao,
+                &mut chaves,
+                "send_message",
+                json!({ "channel": 1, "body": "bom dia", "cifrado": cifrado }),
+            );
+            let chave = feito.resposta.as_str().unwrap().to_owned();
+            let [ClientMessage::SendMessage { body, .. }] = &escritos(&mut ligacao)[..] else {
+                panic!("não saiu um SendMessage");
+            };
+            assert_eq!(body, &cifrado);
+            let conversa = atender(&mut ligacao, &mut chaves, "messages", json!({}));
+            assert_eq!(
+                conversa.resposta[0]["body"], "bom dia",
+                "a pendente mostra o claro"
+            );
+
+            // O reenvio só sai cifrado de novo.
+            let sem = atender(
+                &mut ligacao,
+                &mut chaves,
+                "reenviar_mensagem",
+                json!({ "clientMessageId": chave }),
+            );
+            assert_eq!(sem.resposta, json!(false));
+            assert!(escritos(&mut ligacao).is_empty());
+            let de_novo = corpo_da_maria(1, "bom dia");
+            let _ = atender(
+                &mut ligacao,
+                &mut chaves,
+                "reenviar_mensagem",
+                json!({ "clientMessageId": chave, "cifrado": de_novo }),
+            );
+            let [ClientMessage::SendMessage { body, .. }] = &escritos(&mut ligacao)[..] else {
+                panic!("o reenvio não saiu");
+            };
+            assert_eq!(body, &de_novo);
+
+            let _ = atender(
+                &mut ligacao,
+                &mut chaves,
+                "editar_mensagem",
+                json!({ "message": 3, "body": "boa tarde", "cifrado": cifrado }),
+            );
+            let [ClientMessage::EditMessage { body, .. }] = &escritos(&mut ligacao)[..] else {
+                panic!("a edição não saiu");
+            };
+            assert_eq!(body, &cifrado);
+        }
+    }
+
+    /// Num servidor comum, nada muda: o claro sai, e o `cifrado` é ignorado.
+    #[test]
+    fn num_servidor_comum_o_envio_e_o_de_sempre() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "send_message",
+            json!({ "channel": 1, "body": " oi ", "cifrado": "cego1:xx" }),
+        );
+        let [ClientMessage::SendMessage { body, .. }] = &escritos(&mut ligacao)[..] else {
+            panic!("não saiu");
+        };
+        assert_eq!(body, "oi");
+    }
+
+    /// **O anexo num servidor cego** sobe com o nome e o tipo neutros, e o
+    /// corpo tem de ser cego.
+    #[test]
+    fn o_anexo_num_servidor_cego_sobe_com_o_nome_e_o_tipo_neutros() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        cega(&mut ligacao);
+        let args = |body: &str| {
+            json!({ "channel": 1, "body": body, "nome": "férias.jpg", "tipo": "image/jpeg",
+                    "tamanho": 100, "hash": "ab".repeat(32) })
+        };
+        let recusa = ligacao
+            .atender("cabecalho_do_anexo", &args("legenda"), &mut chaves, 0)
+            .unwrap();
+        assert_eq!(recusa.err(), Some(json!("ServidorCego")));
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cabecalho_do_anexo",
+            args(&corpo_da_maria(1, "")),
+        );
+        let fluxo: Vec<u8> = serde_json::from_value(feito.resposta["cabecalho"].clone()).unwrap();
+        let mut leitor = Desenquadrador::default();
+        leitor.empurrar(&fluxo[1..]);
+        let quadro = leitor.proximo().unwrap().unwrap();
+        let cabecalho: seele_proto::attachment::AttachmentHeader = decode(&quadro).unwrap();
+        assert_eq!(cabecalho.file_name, seele_proto::cego::NOME_NEUTRO);
+        assert_eq!(cabecalho.declared_type, seele_proto::cego::TIPO_NEUTRO);
+        assert!(!String::from_utf8_lossy(&fluxo).contains("férias"));
+    }
+
+    /// **A trancada sai, volta aberta e conta a menção.** A mensagem cega
+    /// chega trancada (corpo vazio, `"cego": {"trancada": true}`), a página a
+    /// lê em `cego_trancadas` com o autor e o canal, abre fora e devolve em
+    /// `cego_abertas`; a que não abre fica `nao_abriu`.
+    #[test]
+    fn a_trancada_sai_volta_aberta_e_a_que_nao_abre_fica_marcada() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        cega(&mut ligacao);
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "open_channel",
+            json!({ "channel": 1 }),
+        );
+        let _ = escritos(&mut ligacao);
+        for (id, texto) in [(11, "oi @marcela"), (12, "torta")] {
+            let _ = ligacao.chegou(&do_servidor(&ServerMessage::MessageReceived {
+                channel: ChannelId(1),
+                id: MessageId(id),
+                author: PersonId(8),
+                at_seconds: 1,
+                author_nickname: "maria".into(),
+                body: corpo_da_maria(1, texto),
+                replies_to: None,
+                client_message_id: None,
+                attachment: None,
+            }));
+        }
+        let conversa = atender(&mut ligacao, &mut chaves, "messages", json!({}));
+        assert_eq!(conversa.resposta[0]["body"], "");
+        assert_eq!(
+            conversa.resposta[0]["cego"],
+            json!({ "trancada": true, "nao_abriu": false })
+        );
+
+        let link = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_link_do_convite",
+            json!({ "endereco": "casa.exemplo:8383", "impressao": "ab".repeat(32), "token": "TOK",
+                    "segredo": seele_proto::cego::segredo_para_o_link(&[5; 32]) }),
+        );
+        let lido = seele_proto::uri::analisar(link.resposta.as_str().unwrap()).unwrap();
+        assert_eq!(lido.token.as_deref(), Some("TOK"));
+        assert_eq!(lido.segredo_cego.map(|s| s.0), Some([5; 32]));
+        let canal = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_canal_de",
+            json!({ "message": 12 }),
+        );
+        assert_eq!(canal.resposta, json!(1));
+        let nenhum = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_canal_de",
+            json!({ "message": 99 }),
+        );
+        assert_eq!(nenhum.resposta, Value::Null);
+        let lidas = atender(&mut ligacao, &mut chaves, "cego_trancadas", json!({}));
+        assert_eq!(lidas.resposta["eu"], 7);
+        assert_eq!(lidas.resposta["cego"], true);
+        let trancadas = lidas.resposta["trancadas"].as_array().unwrap().clone();
+        assert_eq!(trancadas.len(), 2);
+        assert_eq!(trancadas[0]["autor"], 8);
+        assert_eq!(trancadas[0]["canal"], 1);
+
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_abertas",
+            json!({
+                "abertas": [{ "canal": 1, "id": 11, "corpo": trancadas[0]["corpo"], "texto": "oi @marcela", "anexo": null }],
+                "nao_abriram": [{ "canal": 1, "id": 12, "corpo": trancadas[1]["corpo"] }],
+            }),
+        );
+        assert_eq!(feito.resposta, json!(true));
+        assert!(feito.eventos.contains(&json!("MessagesChanged")));
+        let conversa = atender(&mut ligacao, &mut chaves, "messages", json!({}));
+        assert_eq!(conversa.resposta[0]["body"], "oi @marcela");
+        assert_eq!(conversa.resposta[0]["mentions_me"], true);
+        assert_eq!(
+            conversa.resposta[1]["cego"],
+            json!({ "trancada": false, "nao_abriu": true })
+        );
+        // Uma abertura com o corpo errado (editada no meio) não vale.
+        let nada = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_abertas",
+            json!({ "abertas": [{ "canal": 1, "id": 11, "corpo": "cego1:outro", "texto": "x", "anexo": null }] }),
+        );
+        assert_eq!(nada.resposta, json!(false));
+        assert!(
+            atender(&mut ligacao, &mut chaves, "cego_trancadas", json!({})).resposta["trancadas"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// O espelho do chaveiro chega ao retrato, e o `cego_mandar` só leva as
+    /// mensagens cegas.
+    #[test]
+    fn o_espelho_vai_ao_retrato_e_so_as_cegas_saem_pelo_cego_mandar() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        cega(&mut ligacao);
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_chaves",
+            json!({ "tem_a_chave": true, "epoca": 1, "epocas": [1], "criou_a_primeira": true }),
+        );
+        assert!(feito.eventos.contains(&json!("ServerChanged")));
+        let retrato = serde_json::to_value(ligacao.sessao().unwrap().retrato()).unwrap();
+        assert_eq!(retrato["cego"]["tem_a_chave"], true);
+        assert_eq!(retrato["cego"]["aviso_ao_dono"], true);
+        let _ = atender(&mut ligacao, &mut chaves, "cego_dispensar_aviso", json!({}));
+        let retrato = serde_json::to_value(ligacao.sessao().unwrap().retrato()).unwrap();
+        assert_eq!(retrato["cego"]["aviso_ao_dono"], false);
+
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_mandar",
+            json!({ "mensagem": "CegoPedirRemetente" }),
+        );
+        assert_eq!(
+            escritos(&mut ligacao),
+            vec![ClientMessage::CegoPedirRemetente]
+        );
+        // As outras três, no JSON que o chaveiro escreve (o do `ClientMessage`).
+        let envelope = seele_proto::cego::EnvelopeDaChave {
+            para: PersonId(8),
+            epoca: 2,
+            selado: vec![9; seele_proto::cego::BYTES_DO_SELADO],
+        };
+        let cegas = vec![
+            ClientMessage::CegoNovaEpoca {
+                epoca: 2,
+                envelopes: vec![envelope.clone()],
+            },
+            ClientMessage::CegoEntregar {
+                envelopes: vec![envelope],
+            },
+            ClientMessage::CegoCriarConvite {
+                observacao: "tia".into(),
+                entra_direto: true,
+                envelope: vec![3; 12 + 36 + 16],
+            },
+        ];
+        for cega in &cegas {
+            let _ = atender(
+                &mut ligacao,
+                &mut chaves,
+                "cego_mandar",
+                json!({ "mensagem": serde_json::to_value(cega).unwrap() }),
+            );
+        }
+        assert_eq!(escritos(&mut ligacao), cegas);
+        let recusa = ligacao
+            .atender(
+                "cego_mandar",
+                &json!({ "mensagem": { "Ping": { "timestamp": 1 } } }),
+                &mut chaves,
+                0,
+            )
+            .unwrap();
+        assert!(recusa.is_err());
+        assert!(escritos(&mut ligacao).is_empty());
+    }
+
+    /// O envelope do pedido vai ao `Hello` no formato do `cego::material`, e
+    /// o torto é recusado antes de discar.
+    #[test]
+    fn o_material_do_pedido_vai_ao_hello() {
+        let pedido = |publica: &str| {
+            json!({ "apelido": "ana", "chave_publica": "05".repeat(32), "impressao": "07".repeat(32),
+                    "impressao_dtls": "08".repeat(32),
+                    "envelope": { "publica": publica, "assinatura": "02".repeat(64) } })
+            .to_string()
+        };
+        assert!(Pedido::de_json(&pedido("0102")).is_err());
+        let mut ligacao =
+            Ligacao::abrir(Pedido::de_json(&pedido(&"01".repeat(32))).unwrap()).unwrap();
+        let [ClientMessage::Hello { material_e2ee, .. }] = &escritos(&mut ligacao)[..] else {
+            panic!("o Hello não saiu");
+        };
+        assert_eq!(
+            material_e2ee.as_deref(),
+            Some(&seele_proto::cego::material(&[1; 32], &[2; 64])[..])
+        );
     }
 }

@@ -466,7 +466,8 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
    * senha fica só na memória da tentativa, para a volta do aceite de MODs e a
    * do apelido tomado a levarem de novo; nenhuma delas vai ao banco.
    */
-  const segredos = { credencial: null, link: null, senha: null };
+  // `segredoCego`: o `cego=` do link (ADR 0076), que vai só ao chaveiro.
+  const segredos = { credencial: null, link: null, senha: null, segredoCego: null };
   /** A tentativa: o link sem o token, o servidor já conhecido e a chave. */
   let tentativa = null;
   /** Quantas vezes a tentativa mudou: quem espera confere se ainda é a vez dele. */
@@ -483,6 +484,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     segredos.credencial = null;
     segredos.link = null;
     segredos.senha = null;
+    segredos.segredoCego = null;
   }
 
   function encerrar() {
@@ -541,7 +543,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       tentativa = { estado, motivo, lido, persistencia: null };
       return ler();
     }
-    const { convite, ...lido } = resposta.link;
+    const { convite, cego: segredoCego, ...lido } = resposta.link;
     let conhecido = null;
     let bancoIndisponivel = false;
     try {
@@ -555,6 +557,7 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
     // token deste não vai a ela.
     if (vez !== minha) return ler();
     segredos.credencial = convite ?? null;
+    segredos.segredoCego = segredoCego ?? null;
     segredos.link = texto;
     tentativa = { lido, conhecido, bancoIndisponivel, chave: null, persistencia: null, apelido: null, motivo: null };
     tentativa.estado = estadoDaTentativa();
@@ -708,6 +711,23 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
           if (substituida()) return { erro: "sem-tentativa" };
           esta.chave = chave;
         }
+        // **A chave de envelope deste servidor** (ADR 0076): a guardada, ou
+        // uma nova. Sem ela a entrada segue, e num servidor cego a pessoa
+        // entra sem receber a chave do grupo.
+        if (esta.envelope === undefined) {
+          const guardado = esta.conhecido?.envelope;
+          let envelope = typeof envelopeValeWeb === "function" && envelopeValeWeb(guardado) ? guardado : null;
+          if (!envelope && typeof nascerOEnvelopeWeb === "function") {
+            envelope = await esperarEtapaDaEntrada(() => nascerOEnvelopeWeb(), preparo)
+              .catch((motivo) => {
+                if (motivo === "PreparacaoExpirada") throw motivo;
+                console.warn("identidade: a chave de envelope não nasceu; a entrada segue sem ela:", motivo);
+                return null;
+              });
+          }
+          if (substituida()) return { erro: "sem-tentativa" };
+          esta.envelope = envelope;
+        }
       } catch (falha) {
         if (substituida()) return { erro: "sem-tentativa" };
         if (falha === "PreparacaoExpirada") return { erro: "preparacao-expirada" };
@@ -731,13 +751,23 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         }
         if (substituida()) return { erro: "sem-tentativa" };
       }
+      // CONTA-WEB-INICIO — com a conta aberta (C4, decisão F), a chave dela
+      // vale em todos os servidores. O registro guardado continua com a chave
+      // desta página, que volta a valer ao sair da conta.
+      const daConta = typeof chaveDaContaNaPagina === "function" ? await chaveDaContaNaPagina() : null;
+      if (substituida()) return { erro: "sem-tentativa" };
+      // CONTA-WEB-FIM
       const alvo = {
         endereco: lido.alvo,
         alternativos: lido.alternativos ?? [],
         impressao: lido.impressao,
         bilhete,
-        chave: esta.chave,
+        chave: daConta?.chave ?? esta.chave,
         conhecido: Boolean(esta.conhecido),
+        envelope: esta.envelope ?? null,
+        // O servidor já se disse cego, ou o link traz a chave: o claro não sai
+        // nem antes do `CegoEstado`.
+        cego: Boolean(esta.conhecido?.cego || segredos.segredoCego),
         ...(lido.codigoDoServidor ? { codigoDoServidor: lido.codigoDoServidor } : {}),
         ...(urlDoSinal ? { urlDoSinal } : {}),
       };
@@ -760,6 +790,8 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
         nome: conhecido?.nome ?? null,
         icone: conhecido?.icone ?? null,
         apelido: esta.apelido || conhecido?.apelido || null,
+        envelope: esta.envelope ?? null,
+        cego: Boolean(conhecido?.cego),
         visto: agora(),
         ...(codigoDoServidor ? { codigoDoServidor } : {}),
       };
@@ -778,7 +810,9 @@ function criarIdentidadeDoNavegador({ analisar, conectar, soltar = soltarPelaPon
       try {
         // O retorno tardio pertence à operação antiga: fecha mesmo se o
         // cancelamento já fez a espera da tela terminar.
-        const ligando = Promise.resolve(conectar(alvo, apelido, credencial, preparo)).then((entrada) => {
+        // O segredo do convite com a chave vai à ponte só pelo preparo, e de
+        // lá só ao chaveiro desta sessão.
+        const ligando = Promise.resolve(conectar(alvo, apelido, credencial, { ...preparo, segredoCego: segredos.segredoCego })).then((entrada) => {
           resposta = entrada;
           comAImpressaoConferida(entrada);
           if (controle.signal.aborted || substituida()) {
@@ -1070,7 +1104,16 @@ function noBancoPessoalWeb(loja, modo, fazer) {
     };
   });
 }
+// CONTA-WEB-INICIO — com a conta aberta (C4), a identidade pessoal da página
+// é a da conta: o código, a sala pessoal e a conversa direta passam a ser os
+// dela. A identidade da origem fica onde estava (e no arquivo da conta), e
+// volta ao sair.
 async function identidadePessoalDoNavegador() {
+  const daConta = typeof chaveDaContaNaPagina === "function" ? await chaveDaContaNaPagina() : null;
+  return daConta ?? identidadePessoalDaOrigem();
+}
+// CONTA-WEB-FIM
+async function identidadePessoalDaOrigem() {
   if (!identidadePessoalPrometida) {
     identidadePessoalPrometida = (async () => {
       let registro = await noBancoPessoalWeb("identidade", "readonly", loja => loja.get("pessoal"));
@@ -1135,7 +1178,12 @@ async function alterarContatoPessoalWeb(codigo, mudar) {
 async function contatosPessoaisWeb(soAmigos = false) {
   const contatos = await noBancoPessoalWeb("contatos", "readonly", loja => loja.getAll());
   // O pino de chave não atravessa a projeção da agenda.
-  return contatos.filter(c => !soAmigos || c.amigo).map(({ chavePublica, ...contato }) => contato);
+  const daPagina = contatos.filter(c => !soAmigos || c.amigo).map(({ chavePublica, ...contato }) => contato);
+  // CONTA-WEB-INICIO — os amigos da conta aberta somam aos desta página (C4).
+  const conhecidos = new Set(daPagina.map(c => c.codigo));
+  const daConta = typeof amigosDaContaNaPagina === "function" ? amigosDaContaNaPagina() : [];
+  return daPagina.concat(daConta.filter(c => !conhecidos.has(c.codigo)));
+  // CONTA-WEB-FIM
 }
 async function conferirParPessoalWeb(codigo, publica, apelido = null, direcao = null) {
   codigo = await codigoPessoalWebLido(codigo);
@@ -1226,7 +1274,8 @@ function motivoDaLigacaoPeloCodigoWeb(erro, codigo) {
 }
 
 async function preferenciaDeReceberPessoalWeb(receber) {
-  const identidade = await identidadePessoalDoNavegador();
+  // A preferência é da origem, com ou sem conta aberta (CONTA-WEB).
+  const identidade = await identidadePessoalDaOrigem();
   if (receber === undefined) return identidade.receber !== false;
   await noBancoPessoalWeb("identidade", "readwrite", loja => {
     const pedido = loja.get("pessoal");

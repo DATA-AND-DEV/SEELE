@@ -99,8 +99,8 @@ const LADOS = [
  * botão que promete o lugar errado é pior que um botão genérico.
  */
 const VOLTA = {
-  "tela-boot": "VOLTAR À ENTRADA",
-  "tela-sessao": "VOLTAR AO SERVIDOR",
+  "tela-boot": "Voltar ao início",
+  "tela-sessao": "Voltar ao servidor",
 };
 
 // ------------------------------------------------------------------- seções
@@ -126,7 +126,51 @@ function vistaDoServer(vista) {
   if (tela.dataset.vista !== vista) tela.dataset.vista = vista;
 }
 
+// ---- as duas portas (Interface 2.0): a engrenagem junto ao nome abre a `pessoal`, o menu do nome do servidor a `servidor`.
+
+/** A porta de uma seção: a do grupo dela (`data-porta-da-secao`), e `pessoal` sem marca. */
+function portaDaSecao(botao) {
+  return botao?.closest("[data-porta-da-secao]")?.dataset.portaDaSecao ?? "pessoal";
+}
+
+/** A seção aparece no índice desta porta? (A `tudo` lista todas.) */
+function secaoNaPorta(botao, porta) {
+  const dela = portaDaSecao(botao);
+  return porta === "tudo" || dela === "ambas" || dela === porta;
+}
+
+/**
+ * Põe a camada numa porta: o índice filtra pelo CSS (`navegacao-2.css`), e o
+ * título diz qual das duas é. Os textos são de `FRASES_DAS_CONFIGURACOES`.
+ */
+function porNaPorta(porta) {
+  const tela = $("tela-server");
+  if (tela.dataset.porta !== porta) tela.dataset.porta = porta;
+  const f = FRASES_DAS_CONFIGURACOES[porta] ?? FRASES_DAS_CONFIGURACOES.pessoal;
+  const titulo = $("server-marca-titulo");
+  if (titulo && titulo.textContent !== f.titulo) titulo.textContent = f.titulo;
+  tela.dataset.anuncio = f.anuncio;
+}
+
+/**
+ * A primeira seção à vista na porta, para quando a lembrada é da outra. As que
+ * são só desta porta antes das que as duas dividem (MODS): quem abriu as
+ * configurações do servidor quer começar pelo servidor.
+ */
+function primeiraSecaoDaPorta(porta) {
+  const visiveis = [...document.querySelectorAll(".server-secao[data-painel]")]
+    .filter((botao) => secaoNaPorta(botao, porta) && !botao.closest("li")?.hidden);
+  return visiveis.find((botao) => portaDaSecao(botao) === porta) ?? visiveis[0] ?? null;
+}
+
 function abrirSecao(id) {
+  // **Abrir direto uma seção da outra porta troca de porta** (Interface 2.0):
+  // a portaria abre A PORTA, e uma recusa leva à MICROFONE E SOM; o índice
+  // acompanha, em vez de mostrar um painel que a coluna não lista.
+  // (Com guarda: os testes que recortam esta função a rodam sem as portas.)
+  const daSecao = typeof portaDaSecao === "function" ? portaDaSecao($(id)) : "ambas";
+  const portaAgora = $("tela-server").dataset.porta;
+  if (daSecao !== "ambas" && portaAgora !== "tudo" && daSecao !== portaAgora) porNaPorta(daSecao);
   // Qualquer abertura de seção que não seja a do próprio abrirServer (o toque na lista, um atalho de outra tela) mostra a seção.
   const vinhaDoIndice = $("tela-server").dataset.vista === "indice";
   if (!abrindoOServer && SERVER_ESTREITO && SERVER_ESTREITO.matches) vistaDoServer("secao");
@@ -143,8 +187,8 @@ function abrirSecao(id) {
       pararOTesteDeMicrofone().catch((falha) => console.warn("teste:", falha));
     }
     if (!atual) continue;
-    // «MODS» é a única sigla do título: o CSS põe o resto em caixa de frase e deixa esta como está.
-    $("server-titulo").textContent = botao.dataset.titulo === "MODS" ? "MODs" : botao.dataset.titulo;
+    // O título é o `data-titulo` do botão, já em frase normal (Interface 2.0).
+    $("server-titulo").textContent = botao.dataset.titulo;
     $("server-subtitulo").textContent = botao.dataset.sub;
     // **Desenhada ao abrir, e não ao subir a janela.** As duas listas de MODS
     // leem disco e perguntam ao servidor hospedado; fazê-lo no arranque
@@ -172,6 +216,20 @@ function abrirSecao(id) {
     if (atual && botao.dataset.painel === "painel-malha") {
       desenharMalha().catch((falha) => console.warn("malha:", falha));
     }
+    // REDE pelo mesmo motivo: o uso do mês muda a cada ligação que precisou dele.
+    if (atual && botao.dataset.painel === "painel-rede") {
+      desenharRede().catch((falha) => console.warn("rede:", falha));
+    }
+    // PONTE-NO-SERVIDOR-INICIO — a opção da ponte pode ter mudado noutra janela.
+    if (atual && botao.dataset.painel === "painel-porta" && typeof desenharEntradasPelaPonte === "function") {
+      desenharEntradasPelaPonte().catch((falha) => console.warn("ponte no servidor:", falha));
+    }
+    // PONTE-NO-SERVIDOR-FIM
+    // CONTA-APP-INICIO — a conta pode ter mudado noutro aparelho desde a última vez.
+    if (atual && botao.dataset.painel === "painel-conta" && typeof desenharConta === "function") {
+      desenharConta().catch((falha) => console.warn("conta:", falha));
+    }
+    // CONTA-APP-FIM
   }
   // Na janela estreita, abrir uma seção esconde a lista, e com ela o botão que tinha o foco: o foco vai para o título da seção (que não é
   // controle, `tabindex="-1"`), e o leitor de tela começa por ele. O SEÇÕES devolve o foco ao botão da seção que estava aberta.
@@ -237,12 +295,12 @@ async function desenharUmLado(lado) {
   if (dispositivos.length === 0) {
     // Lista vazia é "a máquina não quis enumerar", e não "não há aparelho".
     // Quem escreve a segunda frase aqui mente para quem tem áudio funcionando.
-    const vazio = elemento("li", "server-dispositivos-vazio", "ESTE APARELHO NÃO LISTOU DISPOSITIVO NENHUM");
+    const vazio = elemento("li", "server-dispositivos-vazio", "Nenhum dispositivo encontrado neste aparelho");
     repovoar(lista, [vazio]);
     return;
   }
 
-  const linhas = [linhaDeDispositivo(lado, "", "PADRÃO DA MÁQUINA", false)];
+  const linhas = [linhaDeDispositivo(lado, "", "Padrão do sistema", false)];
   for (const dispositivo of dispositivos) {
     linhas.push(linhaDeDispositivo(lado, dispositivo.id, dispositivo.name, dispositivo.default));
   }
@@ -309,9 +367,9 @@ function marcarUmaLista(chave, lista, aberto) {
     botao.dataset.escolhido = escolhido ? "sim" : "nao";
 
     let marca = "";
-    if (aberto !== null && aberto === id) marca = "EM USO";
-    else if (escolhido) marca = "ESCOLHIDO";
-    else if (botao.dataset.padrao === "sim") marca = "PADRÃO";
+    if (aberto !== null && aberto === id) marca = "Em uso";
+    else if (escolhido) marca = "Escolhido";
+    else if (botao.dataset.padrao === "sim") marca = "Padrão";
 
     const alvo = botao.querySelector(".server-dispositivo-marca");
     if (alvo) alvo.textContent = marca;
@@ -360,8 +418,8 @@ function marcarUmaLista(chave, lista, aberto) {
       resolvido = nomeDe[chave].get(aberto);
     }
     nome.textContent = resolvido
-      ? `PADRÃO DA MÁQUINA · ${resolvido}`
-      : "PADRÃO DA MÁQUINA";
+      ? `Padrão do sistema · ${resolvido}`
+      : "Padrão do sistema";
   }
 }
 
@@ -383,7 +441,7 @@ function desenharNivel(snapshot) {
     const abertura = snapshot
       ? ABERTURA_DO_AUDIO[snapshot.abertura_do_audio] ?? ABERTURA_DO_AUDIO.fora_de_sala
       : null;
-    medidor.textContent = abertura?.medidor ?? "— SEM SESSÃO";
+    medidor.textContent = abertura?.medidor ?? "— sem conexão";
     // **A frase de baixo sai do mesmo estado que a de cima** — U08. Ela era
     // fixa, e dizia «Fale normalmente: os blocos sobem com a sua voz» debaixo
     // de um medidor que acabara de dizer que não há sessão de áudio.
@@ -464,7 +522,7 @@ function desenharIdentidade(snapshot) {
   // não um símbolo.
   const foraDeSessao = !snapshot;
   alvo.textContent = foraDeSessao
-    ? "você ainda não entrou num servidor"
+    ? "Você ainda não entrou num servidor"
     : (apelido === "" ? "sem apelido reservado aqui" : apelido);
   alvo.classList.toggle("ausente", foraDeSessao || apelido === "");
 
@@ -473,8 +531,8 @@ function desenharIdentidade(snapshot) {
   const frase = $("server-identidade-frase");
   if (!frase) return;
   frase.textContent = foraDeSessao
-    ? "A sua chave é deste aparelho e vale em todo servidor. O apelido é de cada servidor."
-    : "Neste servidor o seu apelido é preso à sua chave: ninguém mais consegue usá-lo.";
+    ? "Sua identidade fica neste aparelho e é a mesma em todos os servidores. O nome que aparece pode mudar de um servidor para outro."
+    : "Neste servidor, seu nome está reservado para a sua identidade: ninguém mais pode usá-lo.";
 }
 
 /**
@@ -501,10 +559,10 @@ async function desenharPreviasConsentidas() {
   const itens = dominios.map((dominio) => {
     const item = elemento("li", "server-lista-item");
     item.append(elemento("span", "server-lista-valor", dominio));
-    const botao = elemento("button", "server-lista-acao", "ESQUECER");
+    const botao = elemento("button", "server-lista-acao", "Esquecer");
     botao.type = "button";
     botao.dataset.esquecerPrevia = dominio;
-    botao.title = `imagens de ${dominio} voltam a pedir permissão antes de serem buscadas`;
+    botao.title = `Imagens de ${dominio} voltam a pedir permissão antes de aparecer`;
     item.append(botao);
     return item;
   });
@@ -581,8 +639,8 @@ async function desenharQualidadeDaVoz() {
     // número que ninguém escolheu, mostrado como escolha, faz a pessoa achar que
     // já mexeu nisso.
     valor.textContent = controlesDaVoz.abertura_escolhida
-      ? `${controlesDaVoz.abertura_dbfs.toFixed(1)} dBFS`
-      : `${controlesDaVoz.abertura_dbfs.toFixed(1)} dBFS · padrão`;
+      ? `${controlesDaVoz.abertura_dbfs.toFixed(1)} dB`
+      : `${controlesDaVoz.abertura_dbfs.toFixed(1)} dB · padrão`;
   }
   const padrao = $("server-sensibilidade-padrao");
   if (padrao) padrao.hidden = !controlesDaVoz.abertura_escolhida;
@@ -689,7 +747,7 @@ $("server-testar-microfone")?.addEventListener("click", async () => {
   // Foi parado, abandonado ou trocado enquanto a abertura estava pendente: não reabre a UI (o fechar que PARAR enfileirou encerra este).
   if (minha !== geracaoDoTeste) return;
   abrindoOTeste = false;
-  $("server-testar-microfone").textContent = "PARAR O TESTE";
+  $("server-testar-microfone").textContent = "Parar o teste";
   $("server-ouvir-microfone").hidden = false;
   $("server-nivel-da-voz").hidden = false;
   // Dez vezes por segundo: o medidor tem de acompanhar a fala, e um quadro de
@@ -711,7 +769,7 @@ $("server-ouvir-microfone")?.addEventListener("click", async () => {
   // O teste mudou (parou, ou outro começou) enquanto a resposta vinha: ela não toca a UI de quem não a pediu.
   if (minha !== geracaoDoTeste) return;
   botao.setAttribute("aria-pressed", ligado ? "true" : "false");
-  botao.textContent = ligado ? "PARAR DE OUVIR" : "OUVIR-ME";
+  botao.textContent = ligado ? "Parar de ouvir" : "Ouvir a minha voz";
 });
 
 /** Lê o teste e desenha o medidor. */
@@ -746,10 +804,10 @@ async function lerOTesteDeMicrofone(minha) {
   // «o produto sabe e não conta» na forma em que ele custa mais.
   const subiu = controlesDaVoz && estado.corte_dbfs > controlesDaVoz.abertura_dbfs + 0.5;
   $("server-nivel-frase").textContent =
-    `${estado.nivel_dbfs.toFixed(1)} dBFS · ` +
-    `${estado.aberto ? "TRANSMITINDO" : "em silêncio"} · ` +
-    `${estado.aberturas} abertura${estado.aberturas === 1 ? "" : "s"}` +
-    (subiu ? ` · corte em ${estado.corte_dbfs.toFixed(1)} dBFS pelo ruído da sala` : "");
+    `${estado.aberto ? "Falando" : "Em silêncio"} · ` +
+    `o microfone ligou ${estado.aberturas} ${estado.aberturas === 1 ? "vez" : "vezes"}` +
+    ` · nível ${estado.nivel_dbfs.toFixed(1)} dB` +
+    (subiu ? ` · o barulho do ambiente está alto; o microfone só liga com voz mais forte (a partir de ${estado.corte_dbfs.toFixed(1)} dB)` : "");
 }
 
 /** Fecha o teste e devolve os botões ao estado parado. */
@@ -764,12 +822,12 @@ async function pararOTesteDeMicrofone() {
   // **A UI volta ao parado AGORA, antes do `await`**: o fechar pode demorar, e um COMEÇAR novo no meio dele não pode ser re-rotulado nem
   // escondido por um reset que chegasse depois.
   const botao = $("server-testar-microfone");
-  if (botao) botao.textContent = "COMEÇAR O TESTE";
+  if (botao) botao.textContent = "Começar o teste";
   const ouvir = $("server-ouvir-microfone");
   if (ouvir) {
     ouvir.hidden = true;
     ouvir.setAttribute("aria-pressed", "false");
-    ouvir.textContent = "OUVIR-ME";
+    ouvir.textContent = "Ouvir a minha voz";
   }
   const medidor = $("server-nivel-da-voz");
   if (medidor) medidor.hidden = true;
@@ -817,10 +875,30 @@ async function escolherModo(modo) {
 }
 
 /** Abre a configuração, lembrando de onde. */
-async function abrirServer(origem) {
+async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" : "tudo") {
   // Com a tela de origem ainda visível, ou não há foco a lembrar: é o que
   // devolve a engrenagem — ou o TERMINAL SERVER da entrada — a quem a apertou.
   guardarFoco(origem);
+  // A porta por onde se entrou (Interface 2.0): a engrenagem junto ao nome é a
+  // `pessoal`; o menu do nome do servidor, a `servidor`. Fora da sessão (a
+  // engrenagem da entrada) não há menu do servidor ao lado, e a camada abre na
+  // `tudo`, a lista inteira de antes: quem hospeda pela entrada continua
+  // alcançando A PORTA. A seção lembrada da
+  // outra porta dá lugar à primeira desta **já no primeiro quadro**, antes de
+  // qualquer espera: o painel à vista é sempre um que o índice lista.
+  porNaPorta(porta);
+  const lembrada = document.querySelector('.server-secao[aria-current="true"]');
+  if (!lembrada || lembrada.closest("li")?.hidden || !secaoNaPorta(lembrada, porta)) {
+    const primeira = primeiraSecaoDaPorta(porta);
+    if (primeira) {
+      abrindoOServer = true;
+      try {
+        abrirSecao(primeira.id);
+      } finally {
+        abrindoOServer = false;
+      }
+    }
+  }
   // A tela de origem **fica visível atrás**: este é um diálogo desde a 0.9.0,
   // e o que está atrás é justamente o que se está tentando consertar.
   telaDeOrigem = origem;
@@ -834,7 +912,7 @@ async function abrirServer(origem) {
   // A recusa da seção do servidor some junto: ela é sobre o arquivo que alguém
   // escolheu da última vez, e reabrir a tela não é tentar de novo.
   $("server-servidor-erro").hidden = true;
-  $("server-voltar-texto").textContent = VOLTA[origem] ?? "VOLTAR";
+  $("server-voltar-texto").textContent = VOLTA[origem] ?? "Voltar";
   // **A faixa de contexto certa no primeiro quadro.** A tela já está visível
   // (`hidden = false` acima), e o primeiro `await` desta função entrega o
   // quadro ao navegador. `atualizarServer` escreve a faixa antes do primeiro
@@ -886,7 +964,7 @@ function desenharTeclaDeColar() {
     navigator.userAgentData?.platform ?? navigator.platform ?? "",
   ).toLowerCase();
   const ehMac = plataforma.includes("mac");
-  const texto = ehMac ? "CMD+V" : "CTRL+V";
+  const texto = ehMac ? "Cmd+V" : "Ctrl+V";
   if (tecla.textContent !== texto) tecla.textContent = texto;
 }
 
@@ -972,7 +1050,7 @@ function desenharContextoDaSessao() {
     Open: "microfone aberto",
   }[retrato.voice_mode] ?? "microfone aberto");
   const partes = [
-    sala ? `Na sala ${sala.name}` : "Fora de sala",
+    sala ? `Na sala ${sala.name}` : "Fora das salas",
     retrato.muted ? "microfone mudo" : comoAbre,
 
   ];
@@ -994,11 +1072,11 @@ function fecharServer() {
   // alguém clicou em VOLTAR.
   if (typeof haRascunhoPorSalvar === "function" && haRascunhoPorSalvar()) {
     abrirConfirmacao(
-      "SAIR SEM SALVAR?",
-      "Você mudou quais MODs este servidor exige e ainda não salvou.\n" +
-        "Sair agora descarta essas mudanças — o servidor continua exigindo o " +
-        "conjunto de antes.",
-      "SAIR SEM SALVAR",
+      "Sair sem salvar?",
+      "Você mudou os mods deste servidor e ainda não salvou.\n" +
+        "Se sair agora, as mudanças se perdem e o servidor continua com a " +
+        "lista anterior.",
+      "Sair sem salvar",
       () => {
         descartarORascunho();
         fecharServerMesmo();
@@ -1305,7 +1383,7 @@ async function desenharEstadoDoServidor() {
     topo.className = "server-bloco-topo";
     const nome = document.createElement("h3");
     nome.className = "server-bloco-nome";
-    nome.textContent = "VERSÕES DE QUEM ENTRA";
+    nome.textContent = "Versões de quem entra";
     topo.append(nome);
     // No corpo, como os outros blocos do painel: direto no bloco, a frase
     // encostava na borda (1 px, medido no roteiro `apps-mais-novos.js`).
@@ -1348,14 +1426,14 @@ async function desenharEstadoDoServidor() {
 function desenharRegraDoIcone() {
   if (!regrasDoIcone) return;
   $("server-icone-regra").textContent =
-    "Qualquer imagem. Ela é reduzida a um distintivo de até " +
+    "Qualquer imagem. Ela é reduzida a um ícone de até " +
     `${regrasDoIcone.lado} pixels e ${emKibibytes(regrasDoIcone.limite_bytes)} ` +
-    "antes de ir para quem está conectado.";
+    "antes de ser enviada aos outros.";
 }
 
 /** `8 KiB` — o teto como uma pessoa o lê. */
 function emKibibytes(bytes) {
-  return `${Math.round(bytes / 1024)} KiB`;
+  return `${Math.round(bytes / 1024)} KB`;
 }
 
 /**
@@ -1370,13 +1448,13 @@ function emKibibytes(bytes) {
 function fraseDeIcone(falha) {
   if (falha === "IconNotAPicture") {
     return (
-      "ESTE ARQUIVO NÃO SERVE COMO IMAGEM DESTE SERVIDOR.\n" +
-      "PNG, JPEG, WebP e GIF servem; o que o app não conseguir abrir como imagem, não."
+      "Este arquivo não pode ser usado como imagem do servidor.\n" +
+      "Use PNG, JPEG, WebP ou GIF que o app consiga abrir."
     );
   }
   if (falha && typeof falha === "object" && falha.IconTooBig) {
     const teto = emKibibytes(falha.IconTooBig.limit_bytes);
-    return `ESTA IMAGEM É PESADA DEMAIS.\nO máximo é ${teto}.`;
+    return `Imagem grande demais.\nO máximo é ${teto}.`;
   }
   return fraseDeErro(falha);
 }
@@ -1500,9 +1578,9 @@ function desenharAndamentoDoDownload(andamento) {
   if (!andamento.total) {
     naoMedido(
       barra,
-      "não dá para saber quanto falta — só quanto já veio",
+      "Baixando…",
     );
-    contagem.textContent = `${emMegabytes(andamento.baixados)} até agora`;
+    contagem.textContent = `Baixando… (${emMegabytes(andamento.baixados)} até agora)`;
     return;
   }
 
@@ -1527,14 +1605,14 @@ function desenharAchado(nova) {
   atualizacaoAchada = nova ?? null;
   if (!nova) {
     achado.hidden = true;
-    $("atualizacao-estado").textContent = "VOCÊ ESTÁ NA ÚLTIMA VERSÃO.";
+    $("atualizacao-estado").textContent = "Você está na versão mais recente.";
     return;
   }
 
   // «da X para a Y», e não uma seta: a face de dados embarcada não tem seta, e
   // as duas versões escritas por extenso são o que uma pessoa compara.
   $("atualizacao-estado").textContent =
-    `HÁ VERSÃO NOVA: da ${nova.instalada} para a ${nova.versao}.`;
+    `Nova versão disponível: ${nova.versao} (você tem a ${nova.instalada}).`;
 
   // **A que muda a versão do servidor é dita aqui também** (E4 da 0.17), e não
   // só no aviso: quem lê as notas antes de apertar já sabe o que o aviso vai
@@ -1543,7 +1621,7 @@ function desenharAchado(nova) {
   const fronteira = nova.fronteira;
   if (nova.pede_aviso && fronteira?.tipo === "cruza") {
     muda.textContent =
-      `MUDA A VERSÃO DO SERVIDOR. Quem ficar na ${nova.instalada} não conversa com a ${nova.versao}.` + (nova.adiada ? ` ${FRASES_DA_TRAVESSIA.adiadaAntes}` : "");
+      `Esta atualização muda a versão do servidor. Quem continuar na ${nova.instalada} não vai conseguir conversar com quem estiver na ${nova.versao}.` + (nova.adiada ? ` ${FRASES_DA_TRAVESSIA.adiadaAntes}` : "");
     muda.hidden = false;
   } else if (nova.pede_aviso) {
     muda.textContent = FRASES_DA_TRAVESSIA.naoSabe;
@@ -1720,7 +1798,7 @@ async function procurarAtualizacao() {
   const erro = $("atualizacao-erro");
   botao.disabled = true;
   erro.hidden = true;
-  $("atualizacao-estado").textContent = "PROCURANDO…";
+  $("atualizacao-estado").textContent = "Procurando…";
   try {
     desenharAchado(await invoke("procurar_atualizacao"));
   } catch (falha) {
@@ -1760,9 +1838,9 @@ async function instalarAtualizacao(confirmada = null) {
   procurar.disabled = true;
   erro.hidden = true;
   $("atualizacao-estado").textContent =
-    "BAIXANDO E CONFERINDO A ASSINATURA. O SEELE VAI FECHAR E ABRIR DE NOVO SOZINHO.";
+    "Baixando e conferindo a atualização. O SEELE vai fechar e abrir de novo sozinho.";
   $("atualizacao-andamento").hidden = false;
-  naoMedido($("atualizacao-barra"), "o download ainda não relatou nada");
+  naoMedido($("atualizacao-barra"), "Começando o download…");
   $("atualizacao-baixados").textContent = "";
 
   try {
@@ -1787,7 +1865,9 @@ async function instalarAtualizacao(confirmada = null) {
 // ------------------------------------------------------------------- ligação
 
 $("botao-server").addEventListener("click", () => abrirServer("tela-boot"));
-$("botao-server-sessao").addEventListener("click", () => abrirServer("tela-sessao"));
+// A engrenagem junto ao nome: a porta pessoal. A do servidor é o menu do nome
+// do servidor (`menu-servidor.js`).
+$("botao-server-sessao").addEventListener("click", () => abrirServer("tela-sessao", "pessoal"));
 $("server-fechar").addEventListener("click", fecharServer);
 
 // Clicar no véu fecha, como em toda camada desta janela — o
@@ -2000,7 +2080,7 @@ if ($("server-tecla-falar")) {
     botao.dataset.ouvindo = "sim";
     // O rótulo muda junto da cor: `06-clientes-gui.md` proíbe informação que
     // só a cor carregue, e «este botão está esperando» é informação.
-    botao.textContent = "APERTE UMA TECLA";
+    botao.textContent = "Aperte uma tecla";
   });
 
   // Fase de captura: esta janela tem outros ouvintes de `keydown`, e enquanto
@@ -2147,8 +2227,8 @@ function marcarOTomDosMods() {
   if (!lista) return;
   for (const estado of lista.querySelectorAll(".mods-estado")) {
     const frase = estado.textContent;
-    const tom = frase.startsWith("ATIVO") ? "ativo"
-      : frase.startsWith("SELECIONADO") || frase.startsWith("SERÁ") ? "pendente"
+    const tom = frase.startsWith("Ativo") ? "ativo"
+      : frase.startsWith("Vai ser") ? "pendente"
         : "neutro";
     if (estado.dataset.tom !== tom) estado.dataset.tom = tom;
   }
@@ -2278,3 +2358,65 @@ $("server-ao-indice").addEventListener("click", () => {
   vistaDoServer("indice");
   (document.querySelector('.server-secao[aria-current="true"]') ?? document.querySelector(".server-secao"))?.focus();
 });
+
+// ------------------------------------------------------ COPIAR DIAGNÓSTICO
+
+/**
+ * Põe um texto na área de transferência. A API moderna primeiro; onde o
+ * WKWebView a recusa, o comando antigo sobre um campo escondido, como em
+ * `camada-portaria.js`. Devolve se copiou.
+ */
+async function copiarTexto(texto) {
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    } catch (falha) {
+      console.warn("copiar o diagnóstico pela área de transferência:", falha);
+    }
+  }
+  const campo = document.createElement("textarea");
+  campo.value = texto;
+  campo.setAttribute("readonly", "");
+  campo.style.position = "fixed";
+  campo.style.opacity = "0";
+  document.body.append(campo);
+  campo.select();
+  try {
+    return document.execCommand("copy");
+  } catch (falha) {
+    console.warn("copiar o diagnóstico pelo comando antigo:", falha);
+    return false;
+  } finally {
+    campo.remove();
+  }
+}
+
+/** COPIAR DIAGNÓSTICO: o registro da última chamada, e uma frase curta do que houve. */
+async function copiarDiagnostico() {
+  const frase = $("diagnostico-copia");
+  frase.textContent = "";
+  let texto;
+  try {
+    texto = await invoke("diagnostico_da_ultima_chamada");
+  } catch (falha) {
+    console.warn("ler o registro da última chamada:", falha);
+    frase.textContent = FRASES_DO_DIAGNOSTICO.naoLeu;
+    return;
+  }
+  if (typeof texto !== "string" || !texto) {
+    frase.textContent = FRASES_DO_DIAGNOSTICO.nenhuma;
+    return;
+  }
+  frase.textContent = (await copiarTexto(texto))
+    ? FRASES_DO_DIAGNOSTICO.copiado
+    : FRASES_DO_DIAGNOSTICO.naoCopiou;
+}
+
+$("diagnostico-copiar")?.addEventListener("click", copiarDiagnostico);
+// **Só no app.** A página do navegador não grava chamada nenhuma (o registro é
+// do `seele-app`), e o bloco diria «cada chamada deixa um registro neste
+// computador» sobre um computador em que isso não acontece.
+if (typeof PONTE_NO_LUGAR_DO_TAURI !== "undefined" && PONTE_NO_LUGAR_DO_TAURI && $("diagnostico-bloco")) {
+  $("diagnostico-bloco").hidden = true;
+}

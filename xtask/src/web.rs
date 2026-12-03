@@ -7,9 +7,14 @@
 //!    pelo JavaScript (`xtask/web/ouro.mjs`); e os casos do link do navegador
 //!    da F1 passam pela fronteira (`xtask/web/links.mjs`); e a voz pela fronteira
 //!    manda os pacotes e separa as fontes das sequências fixas que o desktop
-//!    grava (`xtask/web/voz.mjs`); e a imagem que declara pixels demais é
-//!    recusada com as medidas, e a grande chega reduzida
-//!    (`xtask/web/imagens.mjs`);
+//!    grava (`xtask/web/voz.mjs`); e a cifra do grupo, no terceiro `.wasm`
+//!    (`seele_web_cifra.wasm`, o do worker da nuvem), e a voz da nuvem na
+//!    página, que não leva a cifra (`xtask/web/nuvem.mjs`); e a imagem que
+//!    declara pixels demais é recusada com as medidas, e a grande chega reduzida
+//!    (`xtask/web/imagens.mjs`); e a conta na página, no segundo `.wasm`
+//!    (`seele_web_conta.wasm`, a feature `conta`), chega às chaves do app
+//!    pelo vetor fixo do `seele-conta`, e o da página não a leva
+//!    (`xtask/web/conta.mjs`);
 //! 2. o `seele-sessao` (o `Room` que o navegador dobra, Tarefa 2.2) compila
 //!    para `wasm32-unknown-unknown`: uma dependência nova dele que não compile
 //!    no navegador para aqui, e não no dia em que o `seele-web` a usar;
@@ -194,6 +199,28 @@ pub(crate) fn run() -> ExitCode {
     let mut passos: Vec<Passo> = Vec::new();
 
     let web = raiz.join("target/wasm32-unknown-unknown/release/seele_web.wasm");
+    // O `.wasm` da conta (C4) primeiro, com a `prova` e a `conta`, copiado para
+    // o `seele_web_conta.wasm`: o da página sai em seguida no mesmo lugar, e
+    // só o `seele-web` recompila (as dependências ficam no mesmo `target/`).
+    let web_conta = raiz.join("target/wasm32-unknown-unknown/release/seele_web_conta.wasm");
+    passos.push((
+        "seele-web com a conta para wasm32-unknown-unknown (o seele_web_conta.wasm)",
+        deu_certo(rodar(cargo().args([
+            "build",
+            "--release",
+            "-p",
+            "seele-web",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--features",
+            "prova,conta",
+        ])))
+        .or_else(|| {
+            std::fs::copy(&web, &web_conta)
+                .err()
+                .map(|e| format!("a cópia para o seele_web_conta.wasm: {e}"))
+        }),
+    ));
     passos.push((
         "seele-web para wasm32-unknown-unknown",
         deu_certo(rodar(cargo().args([
@@ -205,6 +232,19 @@ pub(crate) fn run() -> ExitCode {
             "wasm32-unknown-unknown",
             "--features",
             "prova",
+        ]))),
+    ));
+    // O terceiro `.wasm` (N7): a cifra do grupo, só para o worker da nuvem.
+    let cifra = raiz.join("target/wasm32-unknown-unknown/release/seele_web_cifra.wasm");
+    passos.push((
+        "seele-web-cifra para wasm32-unknown-unknown (o seele_web_cifra.wasm do worker)",
+        deu_certo(rodar(cargo().args([
+            "build",
+            "--release",
+            "-p",
+            "seele-web-cifra",
+            "--target",
+            "wasm32-unknown-unknown",
         ]))),
     ));
     passos.push((
@@ -256,6 +296,19 @@ pub(crate) fn run() -> ExitCode {
         )),
     ));
 
+    // A cifra do grupo e a voz que chega pela nuvem (N7): os workers da
+    // `RTCRtpScriptTransform` no `.wasm` da cifra, e a página que toca no dela,
+    // que não leva a cifra.
+    passos.push((
+        "a cifra do grupo e a voz da nuvem dentro dos .wasm (xtask/web/nuvem.mjs)",
+        deu_certo(rodar(
+            Command::new("node")
+                .arg("xtask/web/nuvem.mjs")
+                .arg(&cifra)
+                .arg(&web),
+        )),
+    ));
+
     // O teto de pixels e a redução: no `wasm32` o decodificador recusa por
     // limite, antes de dizer as medidas, a imagem que no desktop as diz — um
     // ramo (`reducao::medidas`, pelo `IHDR`) que o teste nativo não atravessa.
@@ -263,6 +316,19 @@ pub(crate) fn run() -> ExitCode {
         "o teto de pixels e a redução dentro do .wasm (xtask/web/imagens.mjs)",
         deu_certo(rodar(
             Command::new("node").arg("xtask/web/imagens.mjs").arg(&web),
+        )),
+    ));
+
+    // A conta na página (C4): o Argon2id e o cofre no `wasm32` chegam às
+    // mesmas chaves do app (o vetor fixo do `seele-conta`), e a chave aberta
+    // assina no WebCrypto.
+    passos.push((
+        "a conta na página dentro do .wasm (xtask/web/conta.mjs)",
+        deu_certo(rodar(
+            Command::new("node")
+                .arg("xtask/web/conta.mjs")
+                .arg(&web_conta)
+                .arg(&web),
         )),
     ));
 

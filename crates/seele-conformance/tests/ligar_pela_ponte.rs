@@ -99,6 +99,7 @@ fn config_para(server: String, casa: &tempfile::TempDir) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

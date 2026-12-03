@@ -3,16 +3,17 @@
 // # O que este arquivo desenha
 //
 // O contrato é o da fronteiras.md v2 (§6): `sessoes()` diz as sessões abertas,
-// `ver_sessao` troca a vista sem derrubar ninguém, `focar_voz` leva o
-// microfone de uma sessão para outra, e `meu_servidor()` diz onde esta
-// máquina HOSPEDA, que é outra coisa:
+// `ver_sessao` troca a vista sem derrubar ninguém, entrar numa sala de voz
+// leva o microfone de uma sessão para outra (`focar_voz` o tira de todas), e
+// `meu_servidor()` diz onde esta máquina HOSPEDA, que é outra coisa:
 //
 // - **a trilha** ganha três grupos: ABERTAS (onde se conversa; cada placa com
 //   as não lidas, a VOZ, o AQUI, e a volta ou o fim), NO AR (onde se hospeda)
 //   e RECENTES (o histórico, sem as abertas);
-// - **o operador** diz onde está a voz e oferece TRAZER A VOZ PARA CÁ — o ato
-//   explícito: a sessão anterior para de receber o microfone antes de esta
-//   começar (o Rust garante a ordem; a tela diz qual sala ficou para trás);
+// - **a voz** muda de servidor só pelo clique em ENTRAR NA SALA, sem tela no
+//   meio (Interface 2.0, como o Discord): a sessão anterior para de receber o
+//   microfone e sai da sala dela antes de esta entrar (o Rust garante a ordem),
+//   e o painel da chamada diz onde a voz está;
 // - **a entrada** lista as conversas que continuam abertas, com a volta para
 //   cada uma: ir à entrada para conectar a mais um servidor não fecha nenhuma.
 //
@@ -693,7 +694,7 @@ async function convidarParaALigacao() {
 }
 
 $("ligacao-convidar").addEventListener("click", () => {
-  convidarParaALigacao().catch((falha) => console.warn("CONVIDAR:", falha));
+  convidarParaALigacao().catch((falha) => console.warn("Convidar:", falha));
 });
 
 $("ligacao-voltar").addEventListener("click", () => {
@@ -869,7 +870,7 @@ function placaDoHospedado(meu) {
   const linha = elemento("li");
   const botao = elemento("button", "trilha-item trilha-outro trilha-hospedado");
   botao.type = "button";
-  const nome = meu.nome || "O SEU SERVIDOR";
+  const nome = meu.nome || "Seu servidor";
   vestirItemDaTrilha(botao, sigla(nome), FRASES_DAS_SESSOES.hospedando(nome), null);
   botao.append(elemento("span", "trilha-marca trilha-marca-noar", FRASES_DAS_SESSOES.marcaNoAr));
   botao.lastChild.setAttribute("aria-hidden", "true");
@@ -887,10 +888,12 @@ function desenharSessoes() {
   const grupos = ["trilha-sessoes-titulo", "trilha-sessoes", "trilha-recentes-titulo"];
   for (const id of grupos) porOEscondido($(id), !varias);
   porOEscondido($("trilha-server"), varias);
-  // O `+` diz o que custa: com várias sessões, nada (ele soma); sem, sair.
+  // O `+` diz o que custa: com várias sessões, nada (ele soma, pela janela
+  // «Adicionar um servidor» de `camada-servidores.js`); sem, entrar noutro
+  // sai deste — perguntado no passo que o gasta.
   porOTitulo($("trilha-adicionar"), varias
-    ? "abre mais uma conversa pela entrada, sem fechar as abertas"
-    : "sai deste servidor e volta à entrada para você digitar outro endereço");
+    ? "entrar com um convite ou criar um servidor, sem sair deste"
+    : "entrar com um convite ou criar um servidor; entrar noutro sai deste");
   // **Um servidor, uma placa** (0.19: o dono viu o mesmo servidor em ABERTAS,
   // com o ícone, e de novo em NO AR, só com a sigla). Com uma conversa aberta
   // no servidor que esta máquina hospeda (achada como em
@@ -1136,54 +1139,33 @@ function irParaAEntradaSemSair() {
 
 // ------------------------------------------------------------------- a voz
 
-/** A linha do operador: onde está a voz, e o TRAZER A VOZ PARA CÁ. */
+/**
+ * **Onde está a voz, sem tela própria** (Interface 2.0). A linha «Sua voz está
+ * em…» com o TRAZER A VOZ PARA CÁ saiu: entrar numa sala de outro servidor é o
+ * que traz a voz (`alternarCanal`, `tela-sessao.js`), como no Discord, e o
+ * painel da chamada acima do nome diz onde ela está — e leva até lá
+ * (`painel-chamada.js`; no celular, a faixa de voz). Olhar outro servidor não
+ * mexe na voz. Aqui sobra avisar quem desenha a partir das sessões.
+ */
 function desenharAVozDasSessoes() {
   // Com a voz aberta em alguma sessão, nada se anima na entrada (`camada-sala.css`).
   porODado(document.documentElement, "vozAberta",
     variasSessoes() && sessoesNaTela.some((s) => s.foco_de_voz && s.na_sala_de_voz) ? "sim" : "nao");
-  const bloco = $("voz-foco");
-  const varias = variasSessoes() && sessoesNaTela.length > 1;
-  porOEscondido(bloco, !varias);
-  // Quem mais desenha a partir das sessões (a casca do celular põe esta linha
-  // debaixo do topo dela, e diz em toda aba qual servidor se vê): avisado
-  // aqui, sem este arquivo saber de casca nenhuma.
+  // Quem mais desenha a partir das sessões (a casca do celular diz em toda aba
+  // qual servidor se vê, e a faixa de voz dela mostra a chamada de outro
+  // servidor): avisado aqui, sem este arquivo saber de casca nenhuma.
   for (const aoMudar of aoMudaremAsSessoes) aoMudar();
-  if (!varias) return;
-  const daVista = sessoesNaTela.find((s) => s.na_vista);
-  const comAVoz = sessoesNaTela.find((s) => s.foco_de_voz);
-  const trazer = $("voz-foco-trazer");
-  let frase;
-  if (comAVoz && daVista && comAVoz === daVista) {
-    frase = FRASES_DAS_SESSOES.vozAqui(comAVoz.na_sala_de_voz);
-    bloco.dataset.voz = "aqui";
-  } else if (comAVoz) {
-    frase = FRASES_DAS_SESSOES.vozEmOutro(nomeDaSessao(comAVoz), comAVoz.na_sala_de_voz);
-    bloco.dataset.voz = "noutro";
-  } else {
-    frase = FRASES_DAS_SESSOES.vozNinguem;
-    bloco.dataset.voz = "nenhum";
-  }
-  $("voz-foco-frase").textContent = frase;
-  trazer.hidden = !daVista || comAVoz === daVista || daVista.enlace === "encerrada";
 }
 
-$("voz-foco-trazer").addEventListener("click", async () => {
-  const daVista = (sessoesNaTela ?? []).find((s) => s.na_vista);
-  if (!daVista) return;
-  const trazer = $("voz-foco-trazer");
-  trazer.disabled = true;
-  try {
-    // O carimbo é o da sessão em que o botão foi apertado, escrito aqui, e não
-    // o da vista no instante da resposta.
-    const troca = await invoke("focar_voz", { carimbo: daVista.carimbo });
-    anunciar(FRASES_DAS_SESSOES.trouxe(troca?.saiu_da_sala ?? null));
-  } catch (falha) {
-    $("voz-foco-frase").textContent = fraseDeErro(falha);
-  } finally {
-    trazer.disabled = false;
-    await recarregarSessoes();
-  }
-});
+/**
+ * A sessão que tem a voz numa sala, quando ela **não** é a da vista: a chamada
+ * que está noutro servidor. `null` com uma sessão só, fora de sala, ou com a
+ * chamada aqui.
+ */
+function chamadaEmOutraSessao() {
+  if (!variasSessoes()) return null;
+  return sessoesNaTela.find((s) => s.foco_de_voz && s.na_sala_de_voz && !s.na_vista) ?? null;
+}
 
 // ---------------------------------------------- a queda que volta sozinha
 

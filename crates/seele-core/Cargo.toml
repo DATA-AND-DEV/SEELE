@@ -12,7 +12,7 @@ license.workspace = true
 [dependencies]
 seele-proto = { path = "../seele-proto" }
 # O `Room`, a porta do assento e o `SessionInfo`, sem E/S (Tarefa 2.2 da F4).
-seele-sessao = { path = "../seele-sessao" }
+seele-sessao = { path = "../seele-sessao", features = ["cego"] }
 seele-audio = { path = "../seele-audio" }
 # A segunda folha de mídia, ao lado de `seele-audio` e com a mesma vizinhança —
 # a aresta que o ADR 0002 já permitia e que ninguém tinha usado.
@@ -37,6 +37,14 @@ seele-video = { path = "../seele-video" }
 # duplo. O ADR 0002 é emendado por este crate comum (os dois setups QUIC
 # diferentes que o justificavam deixaram de existir).
 seele-enlace = { path = "../seele-enlace" }
+# A ponte de um amigo (desenho de alcance, §3): o app do amigo sobe o TURN
+# embutido sob demanda (`repasse_de_amigo::AtendenteDoRepasse`). Folha do grafo,
+# sem crate da casa (ADR 0072).
+seele-repasse = { path = "../seele-repasse" }
+# A nuvem de quem hospeda (o SFU da Cloudflare): o cliente da API, a credencial
+# e a regra do uso. Folha; o núcleo guarda o teto único do relay e da nuvem
+# (`relay_cloudflare`, `nuvem`) com ela.
+seele-nuvem = { path = "../seele-nuvem" }
 tokio = { version = "1.53.1", features = ["full"] }
 # Só por causa do `IPV6_V6ONLY`, cujo padrão difere entre Linux, macOS e
 # Windows. A ponta WebRTC de cada sessão é aberta sobre um socket nosso, de
@@ -81,6 +89,16 @@ sha2 = "0.10.9"
 # pelo `flate2`, para não trazer o `zip` e a árvore dele.
 tar = "0.4"
 flate2 = "1"
+
+# A conta SEELE do lado do cliente (C2): a frase, a senha, o cofre, as listas
+# cifradas e os tipos do contrato. O cliente HTTP dela mora aqui (`conta`), com
+# o `reqwest` que este crate já tem; a lib é pura e compila também para wasm.
+seele-conta = { path = "../seele-conta" }
+# A chave aberta do cofre e a senha somem da memória ao sair de cena. A mesma
+# versão do `seele-conta`.
+zeroize = "1.9.0"
+# O ícone de um servidor viaja nas listas da conta como URL de dados.
+base64 = "0.22"
 
 [features]
 # O gêmeo do guarda da F5 (`seele-server`, a mesma feature), do lado de quem
@@ -133,6 +151,9 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
+# A API HTTP de mentira da nuvem (`seele_nuvem::teste`), para os testes da
+# credencial e do uso. Só em teste.
+seele-nuvem = { path = "../seele-nuvem", features = ["api-de-mentira"] }
 # O relógio virtual do tokio, e nada além dele.
 #
 # `features = ["full"]` **não** inclui `test-util`, que é o que dá
@@ -150,6 +171,21 @@ tokio = { version = "1.53.1", features = ["test-util"] }
 # `Cargo.lock` (o `rcgen` pelo `seele-server`, o `tokio-rustls` pelo `reqwest`).
 rcgen = "0.14.8"
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
+# O servidor TURN e o NAT de mentira do `seele-enlace` (`teste::turn`), para
+# provar a volta pelo relay de ponta a ponta (`enlace/a_volta_pelo_relay.rs`).
+# Só em teste: a feature nunca chega ao produto.
+seele-enlace = { path = "../seele-enlace", features = ["turn-de-teste", "sfu-de-teste"] }
+# O SFU de teste do `seele-enlace` (`teste::sfu`, feature `sfu-de-teste`): o
+# cliente do SFU da nuvem de quem hospeda falando com um SFU de verdade, com
+# membros `str0m` publicando e assinando (`tests/nuvem_pelo_sfu_de_teste.rs`).
+# O `str0m` é o mesmo do `seele-enlace`, na mesma versão fixa: nenhuma crate nova.
+str0m = { version = "=0.24.1", default-features = false }
+# O serviço de contas de verdade numa porta local, para o cliente da conta
+# (`tests/conta_no_aparelho.rs`) falar o contrato pelo HTTP de verdade. Só em
+# teste: o produto nunca o conhece (exceção nominal em `xtask/src/check_deps.rs`).
+seele-contas = { path = "../seele-contas" }
+# A pasta de cada aparelho de teste. Já na árvore pelo `seele-server`.
+tempfile = "3.27.0"
 
 # **A folha do workspace, com uma troca só: `unsafe_code` em `deny`, e não em
 # `forbid`** (decisão W3). O `forbid` não se derruba com `allow`, e a árvore

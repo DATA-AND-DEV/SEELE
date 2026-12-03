@@ -63,6 +63,7 @@ fn every_expected_fingerprint_reaches_the_destino_it_promised() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let destino = build_destino(&with_fingerprint, address, &name, &pin, &pin);
     assert_eq!(destino.impressao_esperada(), Some("aaaa1111"));
@@ -90,6 +91,7 @@ fn config_com_esperada(alvo: &str) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 
@@ -342,6 +344,7 @@ fn um_candidato_alternativo_encontra_o_aceite_do_destino() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
 
     // O candidato que de fato responde: outro endereço, outra porta — a
@@ -447,6 +450,7 @@ fn o_aceite_e_guardado_sob_a_chave_que_a_conexao_vai_procurar() {
             audio: false,
             capture_device: None,
             playback_device: None,
+            relays: None,
         };
         let destino = build_destino(&config, address, &name, &pin, &pin);
         assert_eq!(
@@ -840,6 +844,7 @@ fn conexao_com_o_fim(encerrada: std::sync::mpsc::Receiver<()>) -> Connection {
         shared: bare_shared(),
         encerrada: Mutex::new(Some(encerrada)),
         ligacao: None,
+        qualidade: Default::default(),
     }
 }
 
@@ -1266,6 +1271,7 @@ fn o_snapshot_le_o_jitter_que_o_laco_de_voz_gravou_e_nao_o_do_server() {
         shared: Arc::clone(&compartilhado),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let mostrado = connection.snapshot().telemetry.jitter_ms;
 
@@ -1419,6 +1425,7 @@ fn the_snapshot_says_whether_this_person_may_make_rooms() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert!(connection.snapshot().may_manage_voice_rooms);
 
@@ -1457,6 +1464,7 @@ fn the_snapshot_answers_each_moderation_verb_on_its_own() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1527,6 +1535,7 @@ fn destroying_a_room_is_a_permission_of_its_own_and_not_the_one_that_makes_them(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1612,6 +1621,7 @@ fn os_cargos_chegam_por_evento_com_a_marca_no_retrato() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(connection.snapshot().cargos_revision, 0);
 
@@ -1669,6 +1679,7 @@ fn o_tema_do_servidor_vai_no_retrato_e_none_o_tira() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     fold(
         &shared,
@@ -1726,6 +1737,7 @@ fn the_server_name_rides_the_snapshot_and_the_picture_rides_a_revision() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     fold(
@@ -1796,6 +1808,7 @@ fn a_picture_that_will_not_do_never_leaves_this_crate() {
         shared,
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     assert_eq!(
@@ -1845,6 +1858,7 @@ fn dressing_the_server_is_a_permission_of_its_own_field() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let sessao = |permissions: Vec<Permission>| ServerMessage::Session {
@@ -1888,6 +1902,7 @@ fn the_weight_of_a_line_reaches_the_caller_who_asked_for_it() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -2009,6 +2024,7 @@ fn uma_pesagem_recusada_devolve_a_causa_a_quem_perguntou() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -2097,6 +2113,7 @@ fn asking_for_a_room_with_no_name_asks_for_nothing() {
         shared: bare_shared(),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     for blank in ["", "   ", "\t\n"] {
@@ -2428,6 +2445,13 @@ fn a_pong_wakes_nobody() {
         rtt_micros: std::sync::atomic::AtomicU64::new(0),
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
+        par_escolhido: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
+        pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+        falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
+        perda_na_subida: std::sync::atomic::AtomicU32::new(
+            crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
+        ),
         impressao_do_servidor: Mutex::new(None),
         signal: AtomicU8::new(0),
         running: AtomicBool::new(true),
@@ -2500,6 +2524,7 @@ fn o_snapshot_serializado_nao_leva_nenhum_membro_fora_do_ar() {
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     // O controle: o membro chegou, e a janela o lê pelo acessor. Sem isto,
     // um `Snapshot` sem ele não provaria nada.
@@ -2593,6 +2618,13 @@ pub(super) fn compartilhado_de_teste() -> Arc<Shared> {
         rtt_micros: std::sync::atomic::AtomicU64::new(0),
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
+        par_escolhido: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
+        pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+        falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
+        perda_na_subida: std::sync::atomic::AtomicU32::new(
+            crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
+        ),
         impressao_do_servidor: Mutex::new(None),
         signal: AtomicU8::new(0),
         running: AtomicBool::new(true),
@@ -3230,4 +3262,47 @@ fn esta_ponte_nao_decide_quem_perdeu_a_corrida_da_tela() {
             !corpo.contains("telas"),
             "`compartilhar_tela` lê o mapa de transmissões para decidir; quem decide é o servidor:\n{corpo}"
         );
+}
+
+/// **A tela da ligação diz por qual relay a conversa anda** (plano de alcance,
+/// onda 4, parte C): o retrato leva o que o núcleo decidiu, e `None` quando é
+/// direto — a tela então não diz nada. O registro de chamada lê o nome da
+/// ponte do mesmo lugar.
+#[test]
+fn o_retrato_diz_por_qual_relay_a_conversa_anda() {
+    let shared = bare_shared();
+    let (commands, _queue) = tokio::sync::mpsc::unbounded_channel();
+    let connection = Connection {
+        commands,
+        shared: Arc::clone(&shared),
+        encerrada: Mutex::new(None),
+        ligacao: None,
+        qualidade: Default::default(),
+    };
+    assert_eq!(connection.snapshot().relay_do_caminho, None, "direto: nada");
+
+    shared.gravar_relay_do_caminho(Some(seele_core::enlace::RelayNoCaminho::PonteDeAmigo {
+        nome: "Maria".to_owned(),
+    }));
+    assert_eq!(
+        connection.snapshot().relay_do_caminho,
+        Some(relay_do_caminho::RelayDoCaminho::Ponte {
+            nome: "Maria".to_owned()
+        })
+    );
+    assert_eq!(shared.ponte_do_caminho().as_deref(), Some("Maria"));
+
+    shared.gravar_relay_do_caminho(Some(seele_core::enlace::RelayNoCaminho::DeQuemHospeda));
+    assert_eq!(
+        connection.snapshot().relay_do_caminho,
+        Some(relay_do_caminho::RelayDoCaminho::DeQuemHospeda)
+    );
+    assert_eq!(
+        shared.ponte_do_caminho(),
+        None,
+        "o relay do anfitrião não é ponte"
+    );
+
+    shared.gravar_relay_do_caminho(None);
+    assert_eq!(connection.snapshot().relay_do_caminho, None);
 }

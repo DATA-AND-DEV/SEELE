@@ -1,0 +1,2 @@
+# MIME exige CRLF: os .eml ficam byte a byte.
+*.eml -text

@@ -1589,8 +1589,8 @@ class RegiaoDeMod {
     if (typeof abrirConfirmacao !== "function") return;
     const confirmacao = document.getElementById("moderar");
     const readormecer = typeof acordarDaPilha === "function" ? acordarDaPilha(confirmacao) : () => {};
-    const nome = (botao.textContent ?? "").trim().slice(0, 60) || "CONFIRMAR";
-    abrirConfirmacao(`${nome.toUpperCase()}?`, `${consequencia} (pedido por ${this.id})`, nome.toUpperCase(), () => {
+    const nome = (botao.textContent ?? "").trim().slice(0, 60) || "Confirmar";
+    abrirConfirmacao(`${nome}?`, `${consequencia} (pedido pelo mod ${this.id})`, nome, () => {
       readormecer();
       if (this.solta) return;
       executar();
@@ -1917,7 +1917,7 @@ class RegiaoDeMod {
     hexa.type = "text";
     hexa.maxLength = 9;
     hexa.spellcheck = false;
-    hexa.setAttribute("aria-label", "Valor hexadecimal");
+    hexa.setAttribute("aria-label", "Código da cor (ex.: #F47732)");
     // **A amostra e o hexadecimal na mesma linha.** O nó de um campo é uma
     // coluna — rótulo em cima, controle embaixo —, e os dois soltos ali viravam
     // três linhas: o nome da cor, um quadradinho e uma caixa de texto, cada um
@@ -3690,13 +3690,13 @@ class RegiaoDeMod {
     this.anotarMidia(elem, "pronta");
 
     if (!plano.cartao) {
-      const botao = elemento("button", "botao-fantasma regiao-de-mod-som", "TOCAR");
+      const botao = elemento("button", "botao-fantasma regiao-de-mod-som", "Tocar");
       botao.type = "button";
       const nome = typeof plano.no.descricao === "string" && plano.no.descricao
         ? plano.no.descricao.slice(0, 120)
         : "som";
       pintar = () => {
-        botao.textContent = tocador.tocando ? "PAUSAR" : "TOCAR";
+        botao.textContent = tocador.tocando ? "Pausar" : "Tocar";
         botao.setAttribute("aria-label", `${tocador.tocando ? "Pausar" : "Tocar"}: ${nome}`);
       };
       pintar();

@@ -36,7 +36,14 @@ const engines = require('./playwright.cjs');
      assert.ok(main.width>=200 && main.left>=0 && main.right<=width,`${view} ${width}: chat ${JSON.stringify(main)}`);
      if(width<=1240)assert.ok(main.right>=width-32,`${view} ${width}: coluna vazia rouba espaço ${JSON.stringify(main)}`);
      assert.equal(await page.locator('.trilha').isVisible(),true,`${width}: servidores acessíveis`);
-     if(width<=900 || view==='call') {
+     // Na chamada a coluna de canais fica à vista a partir de 901 px
+     // (fidelidade ao protótipo da 2.0): a gaveta é só abaixo disso.
+     if(view==='call' && width>900) {
+      const coluna=await inspect('.painel-canais');
+      assert.ok(coluna.visible&&coluna.width>=180&&coluna.left>=0&&coluna.right<=width,`${view} ${width}: a coluna de canais saiu da chamada ${JSON.stringify(coluna)}`);
+      assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),false,`${view} ${width}: a gaveta de canais junto da coluna`);
+     }
+     if(width<=900) {
       const toggle=page.locator('.sessao-navegacao .linha-canais');
       await toggle.click();
       const panel=await inspect('.painel-canais');
@@ -95,7 +102,14 @@ const engines = require('./playwright.cjs');
    //    que aparece: o estilo dela não pode morar num `@media` que não vale.
    await page.evaluate(()=>abrirChamada());
    const porta={};
-   for(const width of [800,1100,1280,1920]) {
+   // Desde a fidelidade ao protótipo da 2.0 a porta só existe até 900 px: daí
+   // para cima a coluna de canais fica à vista na chamada.
+   for(const width of [1100,1280,1920]) {
+    await page.setViewportSize({width,height:800});
+    assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),false,`${engine} chamada ${width}: a porta dos canais junto da coluna`);
+    assert.equal(await page.locator('.painel-canais').isVisible(),true,`${engine} chamada ${width}: a coluna de canais`);
+   }
+   for(const width of [800,640,900]) {
     await page.setViewportSize({width,height:800});
     assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),true,`${engine} chamada ${width}: a porta dos canais`);
     porta[width]=await page.locator('.sessao-navegacao .linha-canais').evaluate(el=>{const c=getComputedStyle(el);return {fundo:c.backgroundColor,cor:c.color,borda:c.borderTopWidth+' '+c.borderTopStyle+' '+c.borderTopColor,letra:c.fontSize+' '+c.letterSpacing,altura:c.minHeight};});

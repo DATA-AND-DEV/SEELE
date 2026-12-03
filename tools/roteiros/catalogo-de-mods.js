@@ -92,10 +92,10 @@ exigir(estadoDaBusca === `${CATALOGO.mods.length} no catálogo.`,
 // O selo tem de ser o da versão exibida — a 1.1.0, verificada — e não o do MOD,
 // que no catálogo deste roteiro é outro.
 const ultima = MOD.versoes[MOD.versoes.length - 1];
-const seloEsperado = `versão ${ultima.versao} · VERIFICADO`;
+const seloEsperado = `Versão ${ultima.versao} · Verificado`;
 const selo = [...document.querySelectorAll("#lista-catalogo .mods-versao")]
   .map((el) => el.textContent)
-  .find((texto) => texto.startsWith("versão "));
+  .find((texto) => texto.startsWith("Versão "));
 relatar(`selo da versão exibida: ${selo ?? "—"}`);
 exigir(selo === seloEsperado,
   `o selo desenhado é «${selo ?? "nenhum"}», e devia ser «${seloEsperado}»: ` +
@@ -126,7 +126,7 @@ document.getElementById("catalogo-buscar").click();
 await espera(300);
 const estado = document.getElementById("catalogo-estado");
 relatar(`recusa vira frase: ${estado.textContent.split("\n")[0]}`);
-exigir(estado.textContent.startsWith("O CATÁLOGO NÃO É O NOSSO.") && estado.textContent.includes("Não tente de novo"),
+exigir(estado.textContent.startsWith("O catálogo de mods não é oficial e foi recusado.") && estado.textContent.includes("Não tente de novo"),
   "a assinatura do catálogo que não confere não virou a frase que manda parar: " +
     `o estado diz «${estado.textContent.split("\n")[0]}»`);
 relatar(`marcada como erro: ${estado.classList.contains("mods-recusado")}`);

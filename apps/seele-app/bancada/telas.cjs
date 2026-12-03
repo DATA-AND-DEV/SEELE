@@ -44,8 +44,25 @@ const TIPOS = {
 /** A política do desktop (`tauri.conf.json`), num lugar só para as bancadas que servem a página dele. */
 const CSP_DO_DESKTOP = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../tauri.conf.json"), "utf8")).app.security.csp;
 
-/** O servidor de arquivos: `ui/` como está, sem transformação nenhuma. */
-function servir() {
+/**
+ * O servidor de arquivos: `ui/` como está, sem transformação nenhuma.
+ *
+ * `trocas` é a exceção, e só para um interruptor documentado no código (como o
+ * `NUVEM_NO_APP`): `{ "arquivo.js": [[de, para], ...] }`. Cada `de` tem de
+ * aparecer **uma vez** no arquivo, senão a bancada para: um interruptor que
+ * mudou de nome não passa calado.
+ */
+function servir({ trocas = {} } = {}) {
+  const trocados = new Map();
+  for (const [arquivo, pares] of Object.entries(trocas)) {
+    let texto = fs.readFileSync(path.join(raiz, arquivo), "utf8");
+    for (const [de, para] of pares) {
+      const vezes = texto.split(de).length - 1;
+      if (vezes !== 1) throw new Error(`servir: «${de}» aparece ${vezes} vez(es) em ${arquivo}, e não uma`);
+      texto = texto.replace(de, para);
+    }
+    trocados.set(path.join(raiz, arquivo), texto);
+  }
   return http.createServer((req, res) => {
     const pedido = decodeURIComponent(req.url.split("?")[0]);
     const alvo = path.join(raiz, pedido === "/" ? "index.html" : pedido);
@@ -60,7 +77,7 @@ function servir() {
     // que o produto recusa.
     res.setHeader("Content-Security-Policy", CSP_DO_DESKTOP);
     res.setHeader("Content-Type", TIPOS[path.extname(alvo)] ?? "application/octet-stream");
-    res.end(fs.readFileSync(alvo));
+    res.end(trocados.has(alvo) ? trocados.get(alvo) : fs.readFileSync(alvo));
   });
 }
 

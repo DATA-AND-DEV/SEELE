@@ -165,6 +165,16 @@ pub async fn receive(
         })
     };
 
+    // **Num servidor cego, o anexo chega cifrado** (ADR 0076): o nome e o tipo
+    // neutros, o corpo cego e um tamanho possível, antes de um byte ser lido.
+    // Os primeiros bytes são conferidos em `drain`, antes de qualquer um ir ao
+    // disco. O nome, o tipo e o tamanho de verdade vão dentro do corpo.
+    let cego = server.cego.is_some();
+    if cego && !anexo_cego_aceito(&header) {
+        tracing::info!(%person, "transfer refused: not a blind attachment on a blind server");
+        return refuse(AttachmentRefusal::Malformed);
+    }
+
     // Asked of PERMISSIONS at the instant the verb is used, and not read from
     // anything the handshake cached. `specs/08-seguranca.md`: "Toda ação é
     // verificada no servidor, sempre, mesmo que o cliente já esconda o botão."
@@ -274,10 +284,21 @@ pub async fn receive(
 
     // From here on the reservation is held, and every path out has to give it
     // back. There is one, and it is the `match` at the bottom.
-    let landed = drain(stream, reservation.scratch(), header.declared_len).await;
+    let landed = drain(stream, reservation.scratch(), header.declared_len, cego).await;
 
     let digest = match landed {
         Ok(digest) => digest,
+        Err(error) if error.downcast_ref::<NaoECego>().is_some() => {
+            tracing::info!(%person, "transfer refused: the bytes are not a blind attachment");
+            let mut ledger = vault.ledger.lock().await;
+            vault.store.abandon(&mut ledger, reservation);
+            vault
+                .throughput
+                .lock()
+                .await
+                .devolver(person, header.declared_len, now);
+            return refuse(AttachmentRefusal::Malformed);
+        }
         Err(error) => {
             tracing::info!(%person, %error, "transfer fell before the last byte");
             let mut ledger = vault.ledger.lock().await;
@@ -397,13 +418,36 @@ async fn drain<R: tokio::io::AsyncRead + Unpin>(
     stream: &mut R,
     scratch: &std::path::Path,
     declared: u64,
+    cego: bool,
 ) -> Result<[u8; CONTENT_HASH_LEN]> {
+    // **Num servidor cego, o cabeçalho cego primeiro, na memória** (ADR
+    // 0076): só depois de conferido um byte vai ao disco. Um anexo em claro
+    // não deixa nem o rascunho.
+    let mut cabeca = Vec::new();
+    if cego {
+        let quanto = usize::try_from(declared)
+            .unwrap_or(usize::MAX)
+            .min(seele_proto::cego::CABECALHO_DO_ANEXO);
+        cabeca.resize(quanto, 0);
+        stream
+            .read_exact(&mut cabeca)
+            .await
+            .context("the transfer fell before the blind header")?;
+        if !seele_proto::cego::e_anexo_cego(&cabeca, declared) {
+            return Err(NaoECego.into());
+        }
+    }
     let mut file = tokio::fs::File::create(scratch)
         .await
         .with_context(|| format!("could not open {}", scratch.display()))?;
     let mut digest = ContentDigest::new();
     let mut block = vec![0_u8; BLOCK_LEN];
     let mut written = 0_u64;
+    if !cabeca.is_empty() {
+        file.write_all(&cabeca).await?;
+        digest.feed(&cabeca);
+        written = cabeca.len() as u64;
+    }
 
     loop {
         let room = declared.saturating_sub(written);
@@ -442,7 +486,27 @@ async fn drain<R: tokio::io::AsyncRead + Unpin>(
     Ok(digest.finish())
 }
 
+/// Os bytes de um anexo num servidor cego não começam como um anexo cego.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("os bytes não são de um anexo cego")]
+struct NaoECego;
+
+/// Se o cabeçalho de um anexo serve a um servidor cego: o nome e o tipo
+/// neutros, o corpo cego, e um tamanho que cabe ao menos o cabeçalho cego e
+/// uma etiqueta.
+fn anexo_cego_aceito(header: &AttachmentHeader) -> bool {
+    header.file_name == seele_proto::cego::NOME_NEUTRO
+        && header.declared_type == seele_proto::cego::TIPO_NEUTRO
+        && seele_proto::cego::e_corpo_cego(&header.body)
+        && header.declared_len >= (seele_proto::cego::CABECALHO_DO_ANEXO + 16) as u64
+}
+
 /// Hands a file back on a stream of its own.
+///
+/// **No número que a sessão negociou** (`versao`), e não no desta build: um
+/// aplicativo 1.2 negocia o 13 com um servidor 2.0 e recusa um quadro
+/// carimbado 16 (`UnsupportedVersion`), e com ele o fluxo inteiro — nenhum
+/// anexo nem imagem de conversa baixava (medido na reta final da 2.0).
 ///
 /// # Errors
 ///
@@ -453,6 +517,7 @@ pub async fn deliver(
     server: &Server,
     connection: &crate::transporte::Conexao,
     id: AttachmentId,
+    versao: u8,
 ) -> Result<std::result::Result<u64, AttachmentRefusal>> {
     let row = {
         let guard = server.persistence.lock().await;
@@ -488,8 +553,9 @@ pub async fn deliver(
     stream
         .write_all(&[seele_proto::stream::StreamType::Attachment.byte()])
         .await?;
-    crate::frame::write(
+    crate::frame::write_em(
         &mut stream,
+        versao,
         &AttachmentDelivery {
             attachment: row.id,
             byte_size: row.byte_size,
@@ -566,7 +632,7 @@ mod tests {
         let directory = tempfile::tempdir().expect("tempdir");
         let scratch = directory.path().join("parcial");
         let mut reader = std::io::Cursor::new(bytes.to_vec());
-        let outcome = drain(&mut reader, &scratch, declared).await;
+        let outcome = drain(&mut reader, &scratch, declared, false).await;
         let landed = std::fs::read(&scratch).unwrap_or_default();
         (outcome, landed)
     }

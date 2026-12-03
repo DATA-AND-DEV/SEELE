@@ -332,6 +332,18 @@ fn os_dois_produtores_dao_o_mesmo_retrato_depois_de_cada_mensagem() {
 /// lado dele (o WebTransport, o `voz-web.js`).
 const MEDIDOS_POR_CADA_PONTA: &[(&str, &str)] = &[
     ("caminho", "o caminho de subida que a sonda desta ponta mediu"),
+    (
+        "relay_do_caminho",
+        "o relay por onde o enlace desta ponta anda (o par do ICE); o navegador não usa relay nesta entrega",
+    ),
+    (
+        "pela_nuvem",
+        "a voz e a tela desta ponta saem pela nuvem de quem hospeda (o ator da nuvem desta ponta, ADR 0075); o navegador diz o dele pela página",
+    ),
+    (
+        "qualidade",
+        "o sinal da ligação que esta ponta calcula do rtt, da perda e das lacunas dela (o aviso de qualidade, `seele_ffi::qualidade`); o navegador não mostra o aviso nesta entrega",
+    ),
     ("link", "o enlace desta ponta"),
     ("link_state", "o estado do enlace desta ponta"),
     (

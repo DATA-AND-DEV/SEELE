@@ -658,11 +658,11 @@ class SuperficieDeMod {
     cabeca.append(origem);
 
     // A saída. Montada aqui, e não pelo MOD: ver o cabeçalho deste arquivo.
-    const sair = elemento("button", "superficie-de-mod-sair", this.tipo === "pagina" || this.emTela ? "VOLTAR" : "FECHAR");
+    const sair = elemento("button", "superficie-de-mod-sair", this.tipo === "pagina" || this.emTela ? "Voltar" : "Fechar");
     sair.type = "button";
     sair.setAttribute("aria-label", this.tipo === "pagina"
       ? "Voltar à conversa"
-      : this.emTela ? `Voltar — fechar ${nome}` : `Fechar ${nome}`);
+      : this.emTela ? `Voltar e fechar ${nome}` : `Fechar ${nome}`);
     this.aoSair = () => this.pedirFechamento("saida-do-produto");
     sair.addEventListener("click", this.aoSair);
     this.botaoDeSaida = sair;
@@ -1070,8 +1070,8 @@ class SuperficieDeMod {
    */
   confirmarDescarte(porque) {
     const nome = this.titulo || this.id;
-    const consequencia = `O que você escreveu em «${nome}» e não gravou será perdido. `
-      + "Cancelar aqui mantém a janela aberta com as alterações.";
+    const consequencia = `O que você escreveu em «${nome}» e não salvou vai ser perdido. `
+      + "Cancele para continuar editando.";
     if (typeof abrirConfirmacao !== "function") {
       // Sem a camada de moderação carregada não há como perguntar — e não
       // perguntar é melhor do que prender alguém numa janela que não fecha.
@@ -1090,7 +1090,7 @@ class SuperficieDeMod {
     const confirmacao = document.getElementById("moderar");
     const readormecer = acordarDaPilha(confirmacao);
 
-    abrirConfirmacao("FECHAR SEM GRAVAR?", consequencia, "DESCARTAR E FECHAR", () => {
+    abrirConfirmacao("Fechar sem salvar?", consequencia, "Descartar e fechar", () => {
       readormecer();
       if (this.solta) return;
       this.dono.falar({ nome: "fechar", superficie: this.chave, porque, descartou: true });
@@ -1229,7 +1229,7 @@ class SuperficiesDoMod {
     const tipo = tipoDaSuperficie(descricao, this.dono);
     if (this.porChave.size >= TETO_DE_SUPERFICIES) {
       throw recusaDaSuperficie("teto-de-superficies",
-        `um MOD mantém até ${TETO_DE_SUPERFICIES} superfícies de pé`, { teto: TETO_DE_SUPERFICIES });
+        `um mod mantém até ${TETO_DE_SUPERFICIES} superfícies de pé`, { teto: TETO_DE_SUPERFICIES });
     }
     if (tipo === "folha" && descricao?.visivel !== false) this.conferirAPilha(null);
     const superficie = new SuperficieDeMod(this.id, this.dono, { ...descricao, tipo }, this.palcos);
@@ -1255,7 +1255,7 @@ class SuperficiesDoMod {
     }
     if (aVista >= TETO_DE_FOLHAS) {
       throw recusaDaSuperficie("teto-de-folhas",
-        `um MOD empilha até ${TETO_DE_FOLHAS} folhas à vista`, { teto: TETO_DE_FOLHAS });
+        `um mod empilha até ${TETO_DE_FOLHAS} folhas à vista`, { teto: TETO_DE_FOLHAS });
     }
   }
 

@@ -5,14 +5,13 @@
 //! ela desce. A página abre o fluxo e move os bytes; o que vai nele e o que a
 //! resposta diz são daqui.
 //!
-//! O fluxo não tem negociação: o carimbo é o desta build
-//! (`PROTOCOL_VERSION`), como no `frame::write` do desktop.
+//! O carimbo é o número que a sessão negociou, como no `Transfers` do
+//! desktop: um servidor 1.2 negocia o 13 e recusa um pedido carimbado 16.
 
 use seele_proto::control::{decode, encode_em};
 use seele_proto::ids::ChannelId;
 use seele_proto::midia_de_mod::TETO_DE_ARQUIVO;
 use seele_proto::quadro::{comprimento, enquadrar, PREFIXO_LEN};
-use seele_proto::version::PROTOCOL_VERSION;
 use seele_proto::volume::{PedidoDeImagem, RespostaDeImagem, VolumeHeader};
 
 /// O começo do fluxo: o pedido, enquadrado e carimbado.
@@ -21,8 +20,8 @@ use seele_proto::volume::{PedidoDeImagem, RespostaDeImagem, VolumeHeader};
 ///
 /// O texto da recusa do `seele-proto` (a validação do pedido), como o desktop
 /// o diz ao MOD.
-fn enquadrado(pedido: &PedidoDeImagem) -> Result<Vec<u8>, String> {
-    let quadro = encode_em(PROTOCOL_VERSION, pedido).map_err(|erro| erro.to_string())?;
+fn enquadrado(pedido: &PedidoDeImagem, negociado: u8) -> Result<Vec<u8>, String> {
+    let quadro = encode_em(negociado, pedido).map_err(|erro| erro.to_string())?;
     enquadrar(&quadro).map_err(|erro| erro.to_string())
 }
 
@@ -31,12 +30,20 @@ fn enquadrado(pedido: &PedidoDeImagem) -> Result<Vec<u8>, String> {
 /// # Errors
 ///
 /// A recusa do `seele-proto`, em texto.
-pub fn pedido_de_ler(mod_id: &str, canal: u32, payload: &str) -> Result<Vec<u8>, String> {
-    enquadrado(&PedidoDeImagem::Ler {
-        mod_id: mod_id.to_owned(),
-        channel: ChannelId(canal),
-        payload: payload.to_owned(),
-    })
+pub fn pedido_de_ler(
+    mod_id: &str,
+    canal: u32,
+    payload: &str,
+    negociado: u8,
+) -> Result<Vec<u8>, String> {
+    enquadrado(
+        &PedidoDeImagem::Ler {
+            mod_id: mod_id.to_owned(),
+            channel: ChannelId(canal),
+            payload: payload.to_owned(),
+        },
+        negociado,
+    )
 }
 
 /// O pedido de **mandar** `bytes` bytes ao volume do MOD (`enviar_imagem_mod`),
@@ -46,14 +53,22 @@ pub fn pedido_de_ler(mod_id: &str, canal: u32, payload: &str) -> Result<Vec<u8>,
 /// # Errors
 ///
 /// A recusa do `seele-proto`, em texto.
-pub fn pedido_de_enviar(mod_id: &str, token: &str, bytes: u64) -> Result<Vec<u8>, String> {
-    enquadrado(&PedidoDeImagem::Enviar {
-        cabecalho: VolumeHeader {
-            mod_id: mod_id.to_owned(),
-            token: token.to_owned(),
+pub fn pedido_de_enviar(
+    mod_id: &str,
+    token: &str,
+    bytes: u64,
+    negociado: u8,
+) -> Result<Vec<u8>, String> {
+    enquadrado(
+        &PedidoDeImagem::Enviar {
+            cabecalho: VolumeHeader {
+                mod_id: mod_id.to_owned(),
+                token: token.to_owned(),
+            },
+            bytes,
         },
-        bytes,
-    })
+        negociado,
+    )
 }
 
 /// **A resposta que chega**, aos pedaços: o quadro da `RespostaDeImagem`, e os
@@ -141,6 +156,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use super::*;
+    use seele_proto::version::PROTOCOL_VERSION;
 
     fn resposta(erro: Option<&str>, bytes: u64) -> Vec<u8> {
         let quadro = encode_em(
@@ -182,14 +198,26 @@ mod tests {
 
     #[test]
     fn o_pedido_sai_enquadrado_e_o_que_o_protocolo_recusa_vem_em_texto() {
-        let pedido = pedido_de_ler("ana/mesa", 0, "{}").unwrap();
+        let pedido = pedido_de_ler("ana/mesa", 0, "{}", PROTOCOL_VERSION).unwrap();
         let tamanho = comprimento(pedido[..4].try_into().unwrap()).unwrap();
         assert_eq!(pedido.len(), 4 + tamanho);
-        assert!(pedido_de_enviar("ana/mesa", "t", 0)
+        assert!(pedido_de_enviar("ana/mesa", "t", 0, PROTOCOL_VERSION)
             .unwrap_err()
             .contains("volume_bytes"));
-        assert!(pedido_de_ler("", 0, "{}")
+        assert!(pedido_de_ler("", 0, "{}", PROTOCOL_VERSION)
             .unwrap_err()
             .contains("volume_request"));
+    }
+
+    /// **O carimbo é o negociado**: um servidor 1.2 negocia o 13 e recusa o
+    /// pedido carimbado com o número desta build.
+    #[test]
+    fn os_pedidos_saem_no_numero_negociado() {
+        for negociado in [13, PROTOCOL_VERSION] {
+            let ler = pedido_de_ler("ana/mesa", 0, "{}", negociado).unwrap();
+            let enviar = pedido_de_enviar("ana/mesa", "t", 3, negociado).unwrap();
+            assert_eq!(ler[PREFIXO_LEN], negociado);
+            assert_eq!(enviar[PREFIXO_LEN], negociado);
+        }
     }
 }

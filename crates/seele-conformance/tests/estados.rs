@@ -42,6 +42,7 @@ fn config_de_teste(server: String, casa: &std::path::Path) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 
@@ -327,6 +328,7 @@ fn a_trilha_de_uma_chegada_que_falhou_atravessa_ate_a_casca() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }) {
         Ok(_) => panic!("dois endereços mortos deixaram alguém entrar"),
         Err(falha) => falha,

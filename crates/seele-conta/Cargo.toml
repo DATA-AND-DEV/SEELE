@@ -1,0 +1,39 @@
+[package]
+name = "seele-conta"
+description = "A conta SEELE do lado do cliente: a frase de 24 palavras, a senha, o cofre, as listas cifradas e os tipos da API do serviço de contas."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Biblioteca pura: sem E/S, sem tokio, sem relógio e sem fonte de acaso própria.
+# Compila também para `wasm32-unknown-unknown`, onde a página do navegador abre
+# o cofre (desenho da conta, decisão E). O acaso chega por `Aleatorio`, que o
+# app (getrandom) e a página (crypto.getRandomValues) implementam; o tempo chega
+# como argumento. Por isso nenhuma dependência aqui liga `getrandom`.
+[dependencies]
+# A frase de 24 palavras: a lista oficial do BIP39 em português e a checagem.
+# CC0-1.0, do rust-bitcoin, sem `std` nem `alloc` (a lista portuguesa é ASCII,
+# não precisa de normalização Unicode).
+bip39 = { version = "3.0.0", default-features = false, features = ["portuguese"] }
+# Senha → chaves. Sem os padrões, que puxariam `rand_core`/`getrandom`.
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc"] }
+# O cofre e os itens das listas: AES-256-GCM, já no lock pelo `seele-enlace`.
+aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"] }
+# A chave das listas sai da identidade (decisão N) e as chaves da senha saem do
+# Argon2id: HKDF-SHA-256. A família 0.11/0.13 do `sha2`/`hmac`, já no lock.
+hkdf = "0.13.0"
+hmac = "0.13.0"
+sha2 = "0.11.0"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+base64 = "0.22"
+zeroize = "1.9.0"
+# A senha vai em NFC antes do Argon2id: o mesmo «ç» digitado no macOS e no
+# Windows tem de dar a mesma chave. MIT/Apache-2.0.
+unicode-normalization = { version = "0.1.24", default-features = false }
+
+[lints]
+workspace = true

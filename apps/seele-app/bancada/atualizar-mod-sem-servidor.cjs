@@ -59,7 +59,7 @@ const { chromium } = require("./playwright.cjs");
     assert.match(r.frase, /instalado e aplicado neste servidor/, `reaplicado: ${r.frase}`);
 
     r = await atualizar({ reaplicado: false, hospedando: true });
-    assert.match(r.frase, /Este servidor não o tem ligado/, `hospedando sem o MOD ligado: ${r.frase}`);
+    assert.match(r.frase, /Este servidor não o tem ativado/, `hospedando sem o MOD ligado: ${r.frase}`);
 
     r = await atualizar({ reaplicado: false, hospedando: false });
     assert.match(r.frase, /está neste computador, e nenhum servidor mudou/, `sem servidor no ar: ${r.frase}`);

@@ -253,6 +253,7 @@ async fn pela_ponte_o_alvo_do_codigo_entra_e_a_volta_confere_a_impressao_inteira
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
 
     let primeira = config(None);
@@ -403,6 +404,7 @@ async fn o_convite_curto_colado_entra_pela_ponte() {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     };
     let (conexao, confianca) =
         tokio::task::spawn_blocking(move || seele_ffi::Connection::connect(config))

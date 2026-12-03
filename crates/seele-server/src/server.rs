@@ -164,6 +164,14 @@ pub enum Event {
         /// Who.
         person: PersonId,
     },
+    /// **A marca da ponte de um presente mudou** (protocolo 14, ADR 0074):
+    /// entrou pela ponte de um amigo, ou voltou por outro caminho (`None`).
+    PelaPonte {
+        /// Who.
+        person: PersonId,
+        /// O nome do amigo, ou `None` para tirar a marca.
+        ponte: Option<String>,
+    },
     /// A person's state changed, including their Sync Ratio.
     PersonState(PersonState),
     /// A voice room was created.
@@ -641,6 +649,11 @@ pub enum Event {
         /// A subida medida desta máquina. Nunca zero: sem medida não há aviso.
         medido_bps: u32,
     },
+
+    // ---- o servidor cego (ADR 0076) ----
+    /// Um aviso cego, com o destino dito nele (`crate::cego::Destino`): a
+    /// sessão de cada conexão decide se é dela.
+    Cego(Arc<crate::cego::Aviso>),
 }
 
 /// Quem está compartilhando tela em cada sala de voz.
@@ -979,6 +992,10 @@ pub struct Occupant {
 #[derive(Debug, Default)]
 pub struct Presentes {
     por_person: HashMap<PersonId, Occupant>,
+    /// **Por qual ponte cada presente entrou** (protocolo 14, ADR 0074): o
+    /// nome do amigo, de quem a conexão vigente declarou. Sai junto com a
+    /// pessoa ([`Presentes::saiu`]).
+    pontes: HashMap<PersonId, String>,
 }
 
 impl Presentes {
@@ -1044,10 +1061,29 @@ impl Presentes {
         match self.por_person.get(&person) {
             Some(quem) if quem.sessao == sessao => {
                 self.por_person.remove(&person);
+                self.pontes.remove(&person);
                 true
             }
             _ => false,
         }
+    }
+
+    /// **A ponte por onde a conexão que acabou de chegar entrou** (protocolo
+    /// 14, ADR 0074), e se a marca mudou. Chamado por quem chega, logo depois
+    /// de [`Presentes::chegou`], que é a conexão vigente por construção. Uma
+    /// reconexão dentro da carência por outro caminho troca a marca (ou a
+    /// tira), e quem está dentro precisa saber.
+    pub fn marcar_a_ponte(&mut self, person: PersonId, ponte: Option<String>) -> bool {
+        match ponte {
+            Some(nome) => self.pontes.insert(person, nome.clone()).as_ref() != Some(&nome),
+            None => self.pontes.remove(&person).is_some(),
+        }
+    }
+
+    /// A ponte por onde esta pessoa entrou, se entrou por uma.
+    #[must_use]
+    pub fn ponte_de(&self, person: PersonId) -> Option<String> {
+        self.pontes.get(&person).cloned()
     }
 
     /// Se esta sessão ainda é a conexão vigente desta pessoa.
@@ -1703,6 +1739,10 @@ pub struct Server {
     /// sentence — rather than a directory appearing wherever the process
     /// started.
     pub anexos: Option<Arc<crate::transfer::Vault>>,
+    /// A pasta das imagens dos perfis ([`crate::diretorio_de_perfis`]), ou
+    /// `None` quando este servidor não tem onde guardá-las — o banco em memória
+    /// sem pasta dita. O envio, então, é `SemPastaDePerfis`.
+    pub perfis: Option<std::path::PathBuf>,
     /// Quanto a subida desta máquina carrega, em bits por segundo, ou `None`.
     ///
     /// A cópia de `ServerConfig::caminho_bps` que o resto do daemon alcança, e
@@ -1813,6 +1853,11 @@ pub struct Server {
     /// liga até quem recebe decidir (ADR 0059), e o app de quem recebe a assina
     /// pela hospedagem.
     pub recepcao: Option<Arc<crate::recepcao::Recepcao>>,
+    /// O ator da nuvem de quem hospeda (ADR 0075), quando configurada.
+    pub nuvem: Option<crate::nuvem::Nuvem>,
+    /// **O servidor cego** (ADR 0076), quando este servidor é um: o grupo e o
+    /// que vive só na memória. `None` é o servidor em claro de sempre.
+    pub cego: Option<Arc<crate::cego::Cego>>,
 }
 
 /// Um pacote de MOD cujo hash já foi conferido.

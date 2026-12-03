@@ -563,22 +563,22 @@ contra a da casca, tema a tema, e o build reprova se elas divergirem.
 // lista, esta cópia e a da casca dão o mesmo resultado, e as cores abaixo são
 // as de `apps/seele-app/ui/tokens.css`.
 
-/** As cores do produto que a derivação lê, de `tokens.css` (a pele da 0.19). */
+/** As cores do produto que a derivação lê, de `tokens.css` (a pele Frequência, 2.0). */
 const CORES_DO_PRODUTO = Object.freeze({
-  "--seele-negro-absoluto": "#050403",
-  "--seele-osso": "#eae3cf",
+  "--seele-negro-absoluto": "#17181e",
+  "--seele-osso": "#f1f0f4",
   "--seele-laranja-nerv": "#f47732",
-  "--seele-linha": "#201e1b",
-  "--seele-negro-painel": "#0d0c0a",
-  "--seele-rotulo-painel": "#8a847a",
-  "--seele-laranja-fraco": "#331704",
-  "--seele-fosforo": "#6bffb6",
-  "--seele-fosforo-fraco": "#06220f",
-  "--seele-padrao-azul": "#2f8fe0",
-  "--seele-azul-fraco": "#04182b",
-  "--seele-vermelho-alerta": "#ff6262",
-  "--seele-vermelho-fraco": "#2f1413",
-  "--seele-osso-apagado": "#a39d92",
+  "--seele-linha": "#2f3039",
+  "--seele-negro-painel": "#202127",
+  "--seele-rotulo-painel": "#a09fad",
+  "--seele-laranja-fraco": "#3a2a25",
+  "--seele-fosforo": "#7dd9a8",
+  "--seele-fosforo-fraco": "#1e3329",
+  "--seele-padrao-azul": "#5aa7ee",
+  "--seele-azul-fraco": "#213040",
+  "--seele-vermelho-alerta": "#ff6b6b",
+  "--seele-vermelho-fraco": "#3b2427",
+  "--seele-osso-apagado": "#b4b3bf",
 });
 
 /** A cor de um token do produto, para o segundo argumento de `tonsDoTema`. */

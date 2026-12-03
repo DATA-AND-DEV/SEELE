@@ -463,6 +463,7 @@ impl Ponta {
             enc: enc_tx,
             vivas: Arc::clone(&vivas),
             contadores: Arc::clone(&contadores),
+            relays: HashMap::new(),
         };
         tokio::spawn(async move {
             motor.rodar(cmd_rx).await;
@@ -501,12 +502,60 @@ impl Ponta {
     ///
     /// [`FalhaAoDiscar`], com o motivo que se sabe.
     pub async fn discar(&self, discagem: Discagem) -> Result<Conexao, FalhaAoDiscar> {
+        self.discar_com_relays(discagem, Vec::new()).await
+    }
+
+    /// Disca com alocações TURN desta ponta ([`Ponta::alocar`]): o endereço no
+    /// relay de cada uma entra como candidato local `relay`, ao lado dos de
+    /// sempre, e o ICE escolhe. A conexão segura as alocações enquanto vive.
+    /// Sem alocação nenhuma, é [`Ponta::discar`].
+    ///
+    /// # Errors
+    ///
+    /// [`FalhaAoDiscar`], com o motivo que se sabe.
+    pub async fn discar_com_relays(
+        &self,
+        discagem: Discagem,
+        relays: Vec<crate::Alocacao>,
+    ) -> Result<Conexao, FalhaAoDiscar> {
         let (resposta, espera) = oneshot::channel();
         self.interno
             .cmd
-            .send(Comando::Discar { discagem, resposta })
+            .send(Comando::Discar {
+                discagem,
+                relays,
+                resposta,
+            })
             .map_err(|_| FalhaAoDiscar::PontaFechada)?;
         espera.await.map_err(|_| FalhaAoDiscar::PontaFechada)?
+    }
+
+    /// **Aloca num relay TURN**, deste socket (ver [`crate::relay`]): o
+    /// Allocate com a credencial de longo prazo, e a permissão para `pares` (os
+    /// IPs do outro lado que se conhecem, para a checagem dele entrar). Volta
+    /// quando a alocação está pronta e as permissões confirmadas, ou com o
+    /// motivo, em até [`crate::relay::PRAZO_DA_ALOCACAO`].
+    ///
+    /// # Errors
+    ///
+    /// [`crate::FalhaDoRelay`].
+    pub async fn alocar(
+        &self,
+        relay: crate::Relay,
+        pares: Vec<IpAddr>,
+    ) -> Result<crate::Alocacao, crate::FalhaDoRelay> {
+        let (resposta, espera) = oneshot::channel();
+        self.interno
+            .cmd
+            .send(Comando::Alocar {
+                relay,
+                pares,
+                resposta,
+            })
+            .map_err(|_| crate::FalhaDoRelay::PontaFechada)?;
+        espera
+            .await
+            .map_err(|_| crate::FalhaDoRelay::PontaFechada)?
     }
 
     /// Os datagramas que não são STUN nem DTLS (o ENC/3). Entregue a um leitor
@@ -632,11 +681,45 @@ impl Ponta {
         )
     }
 
+    /// **O `CHAMADO` com o relay de quem hospeda** (plano de alcance, onda 3,
+    /// parte H): o [`Ponta::chamado`], e o par nasce (ou recebe, se já existe
+    /// pelo U) também o candidato `relay` **local** de cada alocação desta
+    /// ponta, com a permissão pedida para os IPs dos candidatos.
+    ///
+    /// Quem liga disca o endereço no relay ([`crate::Alocacao::relayed`]) como
+    /// um candidato qualquer; o que chega por ele vem desembrulhado e passa
+    /// pelos mesmos portões de qualquer datagrama, e o que este lado manda pelo
+    /// candidato `relay` sai embrulhado para o servidor. O par segura a
+    /// alocação enquanto vive. Sem alocação, é o [`Ponta::chamado`].
+    pub fn chamado_com_relays(
+        &self,
+        credencial: &str,
+        candidatos: &[SocketAddr],
+        relays: Vec<crate::Alocacao>,
+    ) -> usize {
+        self.chamado_com_tudo(
+            credencial,
+            candidatos,
+            relays,
+            seele_proto::encontro::serve_de_candidato,
+        )
+    }
+
     /// O [`Ponta::chamado`] com o filtro dado: o teste usa um que aceita loopback.
     fn chamado_com(
         &self,
         credencial: &str,
         candidatos: &[SocketAddr],
+        serve: fn(SocketAddr) -> bool,
+    ) -> usize {
+        self.chamado_com_tudo(credencial, candidatos, Vec::new(), serve)
+    }
+
+    fn chamado_com_tudo(
+        &self,
+        credencial: &str,
+        candidatos: &[SocketAddr],
+        relays: Vec<crate::Alocacao>,
         serve: fn(SocketAddr) -> bool,
     ) -> usize {
         let furados = self.furar_com(candidatos, serve);
@@ -652,6 +735,7 @@ impl Ponta {
         let _ = self.interno.cmd.send(Comando::Chamado {
             credencial: credencial.to_owned(),
             candidatos: validos,
+            relays,
         });
         furados
     }
@@ -1012,6 +1096,12 @@ struct Par {
     apresentacao: Vec<u8>,
     /// A mídia RTP, depois de `Conexao::ligar_midia`.
     midia: Option<crate::midia::MidiaDoPar>,
+    /// As alocações TURN que a discagem deu a este par: seguradas enquanto ele
+    /// vive, para o relay não ser liberado debaixo dele.
+    relays: Vec<crate::Alocacao>,
+    /// A alocação por onde o último datagrama que não é STUN saiu: o caminho
+    /// que o ICE nomeou, quando é pelo relay.
+    relay_do_caminho: Option<u64>,
 }
 
 struct Motor {
@@ -1032,6 +1122,8 @@ struct Motor {
     enc: mpsc::Sender<(SocketAddr, Vec<u8>)>,
     vivas: Arc<AtomicUsize>,
     contadores: Arc<ContadoresDaPontaVivos>,
+    /// As alocações TURN desta ponta ([`crate::relay`]).
+    relays: HashMap<u64, relays::AlocacaoNoMotor>,
 }
 
 const IMPRESSAO_DE_ENCHIMENTO: [u8; 32] = [0; 32];
@@ -1128,6 +1220,7 @@ impl Motor {
             self.despedir_no_fio(id);
             self.encerrar(id, Motivo::Local, None);
         }
+        self.liberar_relays();
     }
 
     fn proximo_acordar(&self, agora: Instant) -> Instant {
@@ -1142,6 +1235,9 @@ impl Motor {
                     .min(par.ultimo_rx + crate::OCIOSO)
                     .min(par.ultimo_tx + crate::KEEPALIVE);
             }
+        }
+        if let Some(relay) = self.acordar_dos_relays() {
+            acordar = acordar.min(relay);
         }
         acordar.max(agora + Duration::from_millis(1))
     }
@@ -1162,6 +1258,30 @@ impl Motor {
     // ---- entrada da rede --------------------------------------------------
 
     fn chegou(&mut self, agora: Instant, origem: SocketAddr, bytes: &[u8]) {
+        // **O que vem do servidor de uma alocação é dela** (STUN e
+        // ChannelData): nunca vai a um `Rtc` nem à fila do ENC/3. Ver
+        // `relays.rs`.
+        if let Some(id) = self.relay_do_servidor(origem) {
+            if Self::e_do_relay(bytes) {
+                self.chegou_do_relay(agora, id, bytes);
+            }
+            return;
+        }
+        let destino = self.virtual_local(origem.is_ipv4());
+        self.chegou_em(agora, origem, destino, bytes, false);
+    }
+
+    /// A triagem de um datagrama de `origem` para `destino` (o endereço local
+    /// como o `str0m` o conhece: o virtual da família, ou o endereço no relay
+    /// quando `pelo_relay`).
+    fn chegou_em(
+        &mut self,
+        agora: Instant,
+        origem: SocketAddr,
+        destino: SocketAddr,
+        bytes: &[u8],
+        pelo_relay: bool,
+    ) {
         let Some(&primeiro) = bytes.first() else {
             return;
         };
@@ -1171,14 +1291,17 @@ impl Motor {
         // (`SEELE-ENC/…`, primeiro byte 83) e nunca caem nesta faixa.
         let e_midia = (128..=191).contains(&primeiro);
         if e_midia {
-            self.chegou_midia(agora, origem, bytes);
+            self.chegou_midia(agora, origem, destino, bytes);
             return;
         }
         if !e_stun && !e_dtls {
-            let _ = self.enc.try_send((origem, bytes.to_vec()));
+            // O ponto de encontro nunca fala pelo relay: o que vem por ele e
+            // não é STUN, DTLS nem mídia é largado.
+            if !pelo_relay {
+                let _ = self.enc.try_send((origem, bytes.to_vec()));
+            }
             return;
         }
-        let destino = self.virtual_local(origem.is_ipv4());
         let Ok(recebido) = Receive::new(Protocol::Udp, origem, destino, bytes) else {
             return;
         };
@@ -1198,7 +1321,11 @@ impl Motor {
                     self.entregar(id, agora, entrada, bytes.len(), None);
                     return;
                 }
-                if self.anfitriao.is_none() {
+                // Pelo relay só passam as conexões que esta ponta discou, ou
+                // que ela esperava (o `CHAMADO` com a alocação do anfitrião,
+                // cujo U já está em `credenciais`): um Binding com um U
+                // desconhecido vindo por ele não cria par.
+                if self.anfitriao.is_none() || pelo_relay {
                     return;
                 }
                 // **Uma sessão ativa é dona da sua 5-tupla.** A associação DTLS é por
@@ -1267,7 +1394,13 @@ impl Motor {
     /// mídia.** Um pacote RTP de uma origem sem sessão pronta, ou para uma
     /// sessão que não declarou mídia, é contado e largado: nunca cria par,
     /// nunca vai à fila do ponto de encontro.
-    fn chegou_midia(&mut self, agora: Instant, origem: SocketAddr, bytes: &[u8]) {
+    fn chegou_midia(
+        &mut self,
+        agora: Instant,
+        origem: SocketAddr,
+        destino: SocketAddr,
+        bytes: &[u8],
+    ) {
         let dono = self
             .ativa_da_origem(origem)
             .filter(|id| self.pares.get(id).is_some_and(|par| par.midia.is_some()));
@@ -1277,7 +1410,6 @@ impl Motor {
                 .fetch_add(1, Ordering::Relaxed);
             return;
         };
-        let destino = self.virtual_local(origem.is_ipv4());
         let Ok(recebido) = Receive::new(Protocol::Udp, origem, destino, bytes) else {
             return;
         };
@@ -1611,7 +1743,20 @@ impl Motor {
     /// Se o U já tem par (o Binding direto chegou antes, ou o `CHAMADO` veio
     /// repetido), os candidatos entram nele, e nenhum par novo nasce. Um U em
     /// lápide não nasce de novo. O resto são os mesmos portões do Binding.
+    #[cfg(test)]
     fn chamado(&mut self, agora: Instant, u: String, candidatos: Vec<SocketAddr>) {
+        self.chamado_com_relays(agora, u, candidatos, Vec::new());
+    }
+
+    /// O [`Self::chamado`] com as alocações deste anfitrião como candidato
+    /// `relay` local ([`Ponta::chamado_com_relays`]).
+    fn chamado_com_relays(
+        &mut self,
+        agora: Instant,
+        u: String,
+        candidatos: Vec<SocketAddr>,
+        relays: Vec<crate::Alocacao>,
+    ) {
         if self.anfitriao.is_none() || !crate::credencial_valida(&u) {
             return;
         }
@@ -1646,6 +1791,7 @@ impl Motor {
             );
             id
         };
+        self.juntar_relays_locais(id, agora, relays, &candidatos);
         self.juntar_candidatos(id, agora, &candidatos);
     }
 
@@ -1854,6 +2000,7 @@ impl Motor {
             credito_em_aberto: Default::default(),
             pausa_de_teste: Default::default(),
             contadores: ContadoresVivos::default(),
+            relay: Mutex::new(None),
         });
         let mut canais = HashMap::new();
         canais.insert(ctl, Canal::novo(Tipo::Ctl));
@@ -1894,6 +2041,8 @@ impl Motor {
                 revezamento: 0,
                 apresentacao: Vec::new(),
                 midia: None,
+                relays: Vec::new(),
+                relay_do_caminho: None,
             },
         );
         self.vivas.store(self.pares.len(), Ordering::Relaxed);
@@ -2104,15 +2253,26 @@ impl Motor {
                 }
                 self.escrever(par);
             }
-            Comando::Discar { discagem, resposta } => self.discar(agora, discagem, resposta),
+            Comando::Discar {
+                discagem,
+                relays,
+                resposta,
+            } => self.discar(agora, discagem, relays, resposta),
             Comando::Chamado {
                 credencial,
                 candidatos,
-            } => self.chamado(agora, credencial, candidatos),
+                relays,
+            } => self.chamado_com_relays(agora, credencial, candidatos, relays),
             Comando::Anfitriao(config) => {
                 // Desarmar não derruba quem já entrou: só para de criar pares novos.
                 self.anfitriao = config.map(|c| *c);
             }
+            Comando::Alocar {
+                relay,
+                pares,
+                resposta,
+            } => self.alocar(agora, relay, pares, resposta),
+            Comando::Desalocar(id) => self.desalocar(id),
             Comando::Desligar => self.desligar(),
         }
     }
@@ -2121,6 +2281,7 @@ impl Motor {
         &mut self,
         agora: Instant,
         discagem: crate::Discagem,
+        relays: Vec<crate::Alocacao>,
         resposta: oneshot::Sender<Result<Conexao, crate::FalhaAoDiscar>>,
     ) {
         let alvos: Vec<SocketAddr> = discagem
@@ -2215,6 +2376,17 @@ impl Motor {
                 rtc.add_remote_candidate(candidato);
             }
         }
+        // O candidato local `relay` de cada alocação pronta (ver
+        // `crate::relay`): o ICE o pareia com os alvos e com o refletido que
+        // o anfitrião mostrar ao checar o endereço no relay.
+        for relayed in self.candidatos_dos_relays(agora, &relays, &alvos) {
+            match Candidate::relayed(relayed, self.virtual_local(relayed.is_ipv4()), "udp") {
+                Ok(candidato) => {
+                    rtc.add_local_candidate(candidato);
+                }
+                Err(erro) => tracing::debug!(%erro, "candidato relay recusado pelo str0m"),
+            }
+        }
         let id = self.inserir(
             rtc,
             Papel::Cliente,
@@ -2227,6 +2399,9 @@ impl Motor {
             discagem.prazo,
             Some(resposta),
         );
+        if let Some(par) = self.pares.get_mut(&id) {
+            par.relays = relays;
+        }
         let entrada = self.pares.get_mut(&id).map(|par| {
             blindar(&self.contadores.panicos_contidos, || {
                 par.rtc.handle_input(Input::Timeout(agora))
@@ -2435,8 +2610,10 @@ impl Motor {
                     return;
                 }
                 Ok(Output::Transmit(t)) => {
-                    let destino = para_o_socket(t.destination, self.local);
-                    if mandar(&self.socket, &t.contents, destino).is_err() {
+                    if self
+                        .transmitir(Some(id), t.source, t.destination, &t.contents)
+                        .is_err()
+                    {
                         self.contadores
                             .datagramas_perdidos_na_saida
                             .fetch_add(1, Ordering::Relaxed);
@@ -2463,6 +2640,46 @@ impl Motor {
                     return;
                 }
             }
+        }
+    }
+
+    /// Manda um datagrama que o `str0m` produziu: direto pelo socket, ou
+    /// embrulhado para o servidor TURN quando a origem é o endereço de uma
+    /// alocação (o candidato local `relay`). Com `par`, anota por onde anda o
+    /// caminho dele ([`crate::Conexao::relay`]).
+    fn transmitir(
+        &mut self,
+        par: Option<usize>,
+        origem: SocketAddr,
+        destino: SocketAddr,
+        bytes: &[u8],
+    ) -> io::Result<()> {
+        let relay = if self.relays.is_empty() {
+            None
+        } else {
+            self.relay_do_endereco(origem)
+        };
+        // O caminho nomeado é o dos datagramas que não são STUN (DTLS, SCTP,
+        // mídia): as checagens do ICE saem por todos os pares.
+        if let Some(id) = par.filter(|_| bytes.first().is_some_and(|&b| b > 3)) {
+            let mudou = self
+                .pares
+                .get(&id)
+                .is_some_and(|p| p.relay_do_caminho != relay);
+            if mudou {
+                let origem_do_relay = relay.and_then(|r| self.origem_do_relay(r));
+                if let Some(p) = self.pares.get_mut(&id) {
+                    p.relay_do_caminho = relay;
+                    if let Ok(mut caminho) = p.comp.relay.lock() {
+                        caminho.clone_from(&origem_do_relay);
+                    }
+                    tracing::info!(conexao = id, relay = ?origem_do_relay, "caminho da conexão");
+                }
+            }
+        }
+        match relay {
+            Some(relay) => self.mandar_pelo_relay(Instant::now(), relay, destino, bytes),
+            None => mandar(&self.socket, bytes, para_o_socket(destino, self.local)).map(|_| ()),
         }
     }
 
@@ -3148,6 +3365,7 @@ impl Motor {
     // ---- o tempo ----------------------------------------------------------
 
     fn tique(&mut self, agora: Instant) {
+        self.tique_dos_relays(agora);
         let ids: Vec<usize> = self.pares.keys().copied().collect();
         for id in ids {
             let Some(par) = self.pares.get_mut(&id) else {
@@ -3261,11 +3479,7 @@ impl Motor {
             for _ in 0..256 {
                 match blindar(&self.contadores.panicos_contidos, || par.rtc.poll_output()) {
                     Ok(Output::Transmit(t)) => {
-                        let _ = mandar(
-                            &self.socket,
-                            &t.contents,
-                            para_o_socket(t.destination, self.local),
-                        );
+                        let _ = self.transmitir(None, t.source, t.destination, &t.contents);
                     }
                     Ok(Output::Event(_)) => {}
                     Ok(Output::Timeout(_)) | Err(_) => break,
@@ -3464,6 +3678,8 @@ fn escrever_um(rtc: &mut Rtc, canal: ChannelId, c: &mut Canal) -> bool {
     }
     true
 }
+
+mod relays;
 
 #[cfg(test)]
 mod chamado_testes;

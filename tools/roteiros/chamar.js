@@ -55,9 +55,9 @@ exigir(chamou("connect") && window.__SEELE_ARGS.connect?.server === ALVO,
   `a ligação não foi ao connect com o alvo: ${window.__SEELE_ARGS.connect?.server}`);
 exigir(cancelarAVista(), "o CANCELAR não está à vista enquanto a ligação anda");
 window.__SEELE_EMITIR({ ConnectStageChanged: { stage: { Tocando: { candidato: 0, prazo_s: 45 } } } });
-await ate(() => etapa().includes("CHAMANDO"), 400);
+await ate(() => etapa().includes("Chamando"), 400);
 relatar(`tocando: «${etapa()}» · cancelar ${visivel("boot-cancelar-ligacao")}`);
-exigir(etapa() === "CHAMANDO ALICE…", `o toque não diz quem está sendo chamado: «${etapa()}»`);
+exigir(etapa() === "Chamando Alice…", `o toque não diz quem está sendo chamado: «${etapa()}»`);
 
 // 2. O CANCELAR.
 document.getElementById("boot-cancelar-ligacao").click();
@@ -73,9 +73,9 @@ exigir(!cancelarAVista(), "o CANCELAR ficou à vista depois de a ligação acaba
 // 3. Ninguém atendeu: com o nome.
 fim = await ligar();
 fim.falha({ error: { Refused: { reason: "NinguemAtendeu" } }, trail: [] });
-await ate(() => erroNaEntrada().includes("ATENDEU"), 600);
+await ate(() => erroNaEntrada().includes("atendeu"), 600);
 relatar(`não atendeu: «${erroNaEntrada()}»`);
-exigir(erroNaEntrada() === "ALICE NÃO ATENDEU",
+exigir(erroNaEntrada() === "Alice não atendeu",
   `o «não atendeu» não diz quem foi chamado: «${erroNaEntrada()}»`);
 exigir(!cancelarAVista(), "o CANCELAR ficou à vista depois de ninguém atender");
 

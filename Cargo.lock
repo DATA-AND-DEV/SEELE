@@ -526,6 +526,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bip39"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4559bb9225f8401dcea601cf8dc9ed81ea0dadd9cf7755fdefdd93ef7961e19e"
+dependencies = [
+ "bitcoin_hashes",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -562,6 +571,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b71798fca2c1fe1086445a7258a4bc81e6e49dcd24c8d0dd9a1e57395b603f51"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "bitcoin_hashes"
+version = "0.14.101"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bca4c7abb40c8817d77403c880988cfd484f23ab2365726afb2f798363e2c4a2"
+dependencies = [
+ "hex-conservative",
 ]
 
 [[package]]
@@ -2695,6 +2713,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hex-conservative"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "db3fef046dca3ca91ee1408a8c1b80ab777e80a4d308d1bf4e7adb3fcb047e08"
+dependencies = [
+ "arrayvec",
+]
+
+[[package]]
+name = "hkdf"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
+dependencies = [
+ "hmac 0.13.0",
+]
+
+[[package]]
 name = "hmac"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2762,6 +2798,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
+name = "httpdate"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2784,6 +2826,7 @@ dependencies = [
  "http",
  "http-body",
  "httparse",
+ "httpdate",
  "itoa",
  "pin-project-lite",
  "smallvec",
@@ -3506,6 +3549,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
 dependencies = [
  "regex-automata",
+]
+
+[[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -5600,6 +5653,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
@@ -5633,6 +5687,8 @@ dependencies = [
  "ed25519-dalek",
  "rand 0.10.2",
  "ratatui",
+ "reqwest",
+ "rustls",
  "seele-audio",
  "seele-core",
  "seele-encontro",
@@ -5649,10 +5705,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "seele-conta"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "base64 0.22.1",
+ "bip39",
+ "ed25519-dalek",
+ "hkdf",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "unicode-normalization",
+ "zeroize",
+]
+
+[[package]]
+name = "seele-contas"
+version = "0.0.0"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "rusqlite",
+ "rustls-platform-verifier",
+ "seele-conta",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "seele-core"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "ed25519-dalek",
  "flate2",
  "if-addrs",
@@ -5662,8 +5761,12 @@ dependencies = [
  "reqwest",
  "rustls",
  "seele-audio",
+ "seele-conta",
+ "seele-contas",
  "seele-enlace",
+ "seele-nuvem",
  "seele-proto",
+ "seele-repasse",
  "seele-sessao",
  "seele-video",
  "serde",
@@ -5671,12 +5774,15 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "socket2",
+ "str0m",
  "tar",
+ "tempfile",
  "thiserror 2.0.19",
  "tokio",
  "tokio-rustls",
  "tracing",
  "windows 0.62.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -5698,13 +5804,24 @@ dependencies = [
  "aes",
  "aes-gcm",
  "anyhow",
+ "crc32fast",
  "ctr",
  "dimpl",
  "ed25519-dalek",
  "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "md-5",
  "rand 0.10.2",
  "rcgen",
+ "reqwest",
+ "rustls",
+ "seele-enlace",
  "seele-proto",
+ "seele-repasse",
+ "serde",
+ "serde_json",
  "sha1",
  "sha2 0.10.9",
  "socket2",
@@ -5770,16 +5887,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "seele-nuvem"
+version = "0.0.0"
+dependencies = [
+ "rand 0.10.2",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "seele-proto"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "base64 0.22.1",
+ "curve25519-dalek",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
  "postcard",
  "proptest",
  "serde",
  "serde_json",
  "sha2 0.11.0",
  "thiserror 2.0.19",
+]
+
+[[package]]
+name = "seele-repasse"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "getrandom 0.4.3",
+ "hmac 0.12.1",
+ "md-5",
+ "sha1",
 ]
 
 [[package]]
@@ -5801,6 +5945,7 @@ dependencies = [
  "rusqlite",
  "rustls",
  "seele-enlace",
+ "seele-nuvem",
  "seele-proto",
  "serde",
  "serde_json",
@@ -5818,6 +5963,7 @@ name = "seele-sessao"
 version = "0.0.0"
 dependencies = [
  "color_quant",
+ "ed25519-dalek",
  "image",
  "minisign-verify",
  "png 0.17.16",
@@ -5857,10 +6003,24 @@ name = "seele-web"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
+ "seele-conta",
  "seele-proto",
  "seele-sessao",
  "seele-voz",
+ "serde",
  "serde_json",
+]
+
+[[package]]
+name = "seele-web-cifra"
+version = "0.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "seele-proto",
+ "seele-sessao",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
 ]
 
 [[package]]
@@ -7526,6 +7686,15 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

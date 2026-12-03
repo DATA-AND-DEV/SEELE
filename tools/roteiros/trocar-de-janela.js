@@ -33,14 +33,14 @@ await entrarNaSessao();
 // Sem transmissão nenhuma e sem fonte escolhida.
 desenharBotoesDeTela({ tela: null, minha_transmissao: null });
 relatar("nada escolhido: " + botao());
-exigir(botao() === "COMPARTILHAR (apagado) · modo=comecar",
+exigir(botao() === "Compartilhar (apagado) · modo=comecar",
   "sem fonte escolhida, o botão não está apagado: " + botao());
 
 // Uma fonte armada, ainda sem transmitir.
 fonteArmada = 3;
 desenharBotoesDeTela({ tela: null, minha_transmissao: null });
 relatar("fonte escolhida: " + botao());
-exigir(botao() === "COMPARTILHAR · modo=comecar",
+exigir(botao() === "Compartilhar · modo=comecar",
   "com uma fonte escolhida e nada no ar, o botão não é COMPARTILHAR aceso: " + botao());
 
 // Agora a transmissão é minha, e a fonte no ar é a 3, a mesma armada.
@@ -49,8 +49,8 @@ desenharBotoesDeTela({ tela: null, minha_transmissao: transmissao(1, true) });
 const tituloDaMesma = $("compartilhar-comecar").title;
 relatar("transmitindo a mesma: " + botao());
 relatar("  e o title diz: " + tituloDaMesma);
-exigir(botao() === "TROCAR (apagado) · modo=trocar"
-    && tituloDaMesma.startsWith("é esta que já está no ar"),
+exigir(botao() === "Trocar (apagado) · modo=trocar"
+    && tituloDaMesma.startsWith("Esta já está sendo compartilhada"),
   "transmitindo a fonte armada, o botão não recusa recomeçar para a mesma: " +
     botao() + " · title «" + tituloDaMesma + "»");
 
@@ -60,8 +60,8 @@ desenharBotoesDeTela({ tela: null, minha_transmissao: transmissao(1, true) });
 const tituloDaOutra = $("compartilhar-comecar").title;
 relatar("escolhi outra: " + botao());
 relatar("  e o title diz: " + tituloDaOutra);
-exigir(botao() === "TROCAR · modo=trocar"
-    && tituloDaOutra.startsWith("a transmissão de agora para"),
+exigir(botao() === "Trocar · modo=trocar"
+    && tituloDaOutra.startsWith("A tela atual para"),
   "transmitindo e com outra fonte escolhida, o botão não oferece TROCAR: " +
     botao() + " · title «" + tituloDaOutra + "»");
 
@@ -70,7 +70,7 @@ exigir(botao() === "TROCAR · modo=trocar"
 // recusa por capacidade chega dele.
 desenharBotoesDeTela({ tela: transmissao(2, false), minha_transmissao: null });
 relatar("de outra pessoa: " + botao());
-exigir(botao() === "COMPARTILHAR · modo=comecar",
+exigir(botao() === "Compartilhar · modo=comecar",
   "com a transmissão de outra pessoa na tela, o botão não é COMPARTILHAR aceso: " + botao());
 
 // E a minha acaba por fora: a fonte de agora tem de ser esquecida, ou TROCAR

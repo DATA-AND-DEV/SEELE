@@ -31,6 +31,7 @@ fn com_anexo(nome: &str) -> Arc<Shared> {
             byte_size: 10,
             state: seele_core::AttachmentState::Available,
         }),
+        cego: None,
     };
     shared
         .room

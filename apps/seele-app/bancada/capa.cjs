@@ -120,8 +120,16 @@ const engines = require('./playwright.cjs');
         if (el === quadro && corDaCapa) {
           const capa = corDaCapa === 'tinta' ? tinta : corDaCapa;
           const camada = quadro.querySelector(':scope > .capa-camada');
-          const veu = camada ? rgb(getComputedStyle(camada, '::after').backgroundColor) : [];
-          const alfa = veu.length >= 3 ? (veu[3] ?? 1) : 0;
+          // O véu pode ser cor ou degradê (o da barra do operador é degradê,
+          // `redesenho-019-mods.css`): vale o ponto mais transparente dele, o
+          // pior caso, como em `cor-do-perfil.cjs`. Ler só a cor dava véu zero
+          // a um degradê, e a medida via a capa nua.
+          const cores = (texto) => (texto.match(/(?:rgba?|color)\([^)]*\)/g) || []).map(rgb)
+            .map((c) => (c.length === 3 ? [...c, 1] : c)).filter((c) => c.length >= 4 && c[3] > 0);
+          const estilo = camada ? getComputedStyle(camada, '::after') : null;
+          const veus = estilo ? [...cores(estilo.backgroundImage), ...cores(estilo.backgroundColor)].sort((a, b) => a[3] - b[3]) : [];
+          const veu = veus[0] ?? [];
+          const alfa = veu.length >= 4 ? veu[3] : 0;
           return capa.map((v,i) => alfa * (veu[i] ?? 0) + (1 - alfa) * v);
         }
         const c = rgb(getComputedStyle(el).backgroundColor);

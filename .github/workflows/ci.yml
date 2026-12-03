@@ -351,6 +351,57 @@ jobs:
       - run: node apps/seele-app/bancada/diagnostico-de-mods.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # As quatro do desenho de 01/12/2026 (voz e diagnóstico; o + e o convite
+      # VIP): o aviso de qualidade na ligação, o COPIAR DIAGNÓSTICO, o modal do
+      # + e a tela do convite que entra direto.
+      - run: node apps/seele-app/bancada/aviso-de-qualidade.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/copiar-diagnostico.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/entrar-em-mais-um.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A janela «Adicionar um servidor» do + (Interface 2.0): as duas escolhas,
+      # o rascunho que fechar guarda, a prévia antes de discar, criar e a ponte
+      # de uma sessão só.
+      - run: node apps/seele-app/bancada/adicionar-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # As configurações em duas portas (Interface 2.0): a engrenagem junto ao
+      # nome abre a pessoal, o menu do nome do servidor a do servidor, nenhuma
+      # seção some, e o menu só oferece o que a pessoa pode usar.
+      - run: node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # O painel da chamada acima do nome (Interface 2.0): aparece com a grade
+      # fora da tela, persiste ao trocar de canal, aperta os botões do
+      # operador, e sai da sala de outra sessão pelo carimbo dela.
+      - run: node apps/seele-app/bancada/painel-da-chamada.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/convite-vip.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/relay-da-cloudflare.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A nuvem de voz e tela de quem hospeda, em CONFIGURAÇÕES › REDE (N4).
+      - run: node apps/seele-app/bancada/nuvem-na-rede.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # Por onde a ligação anda, na tela da ligação (alcance, onda 4, parte C).
+      - run: node apps/seele-app/bancada/caminho-na-tela.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A ponte de um amigo na entrada num servidor: a opção e a marca (onda 4, parte A).
+      - run: node apps/seele-app/bancada/ponte-no-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/conta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # **Estas três não rodaram em lugar nenhum até 01/10/2026.** Entraram em
       # 21/09/2026 (`ajustes-v013.cjs` e `gif-na-conversa.cjs` em `970cb67`,
       # `escolha-de-versao-de-mod.cjs` em `0018e71`), e nenhum workflow nem a
@@ -888,6 +939,15 @@ jobs:
       - run: node apps/seele-app/bancada/identidade-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A conta na página (C4): a aba CONTA contra o `seele-contas` de verdade,
+      # com o `--origem` desta página (o CORS de produção). A conta de teste
+      # nasce pela `prova` do mesmo `.wasm`; a página só entra. O mesmo teste
+      # de ordem segura esta.
+      - run: cargo build --quiet --package seele-contas
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # O passo de recorte da foto e da capa do perfil (1.0.1), com o mesmo
       # `.wasm`: a página inteira, com a ponte, escolhe uma imagem gerada na
       # hora, recorta, e confere pelos pixels do que o perfil padrão guardou
@@ -916,6 +976,18 @@ jobs:
       # estar inteiro na saída gravada do worklet. O mesmo teste de ordem
       # segura esta.
       - run: node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A voz e a tela pela nuvem na página (N7, ADR 0075): ouvir, falar,
+      # transmitir e assistir pelo SFU de teste que o `servidor_da_bancada`
+      # sobe com `--nuvem-de-teste` (nenhuma chamada à Cloudflare, nenhuma
+      # credencial), a queda de volta ao caminho de hoje, e a página sem
+      # `RTCRtpScriptTransform` sem erro. Quem assiste e fala no Chromium e no
+      # WebKit (este job instala os dois); quem transmite é sempre o Chromium.
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada chromium
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada webkit
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       # As bancadas da 0.17 que usam o `.wasm` e o `servidor_da_bancada` do
@@ -999,6 +1071,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/entrada-simples.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/boas-vindas-uma-marca.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/link-na-aba-aberta.cjs
@@ -1089,6 +1164,25 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/codigo-do-servidor.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # A página num servidor cego (ADR 0076): o Chromium de verdade contra um
+      # `seeled --cego` de verdade, com o pacote que o `cargo xtask pacote-web`
+      # montou acima. É Python, como a do celular: o `setup-python` fica no fim
+      # do job pelo mesmo motivo (não trocar o Python dos passos de antes). O
+      # teste `toda_bancada_de_navegador_e_a_do_celular_rodam_no_ci_e_no_publicar`
+      # exige este passo aqui e na bateria do `publicar.sh`.
+      - uses: actions/setup-python@v5
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install playwright
+        if: ${{ !cancelled() }}
+      - run: python3 -m playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      - run: cargo build --quiet --package seele-server --bin seeled
+        if: ${{ !cancelled() }}
+      - run: python3 tools/bancada-cega.py
         if: ${{ !cancelled() }}
         timeout-minutes: 5
 

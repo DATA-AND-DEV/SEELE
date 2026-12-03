@@ -89,8 +89,56 @@ function desenharChamada(snapshot) {
   desenharORodapeDoOperador(voice_room, snapshot?.minha_transmissao);
   desenharBarraDaChamada(snapshot, voice_room);
   desenharPalco(snapshot, voice_room);
+  desenharAvisoDaQualidade(snapshot, voice_room);
   desenharCartoes(snapshot, voice_room);
   desenharOPalcoDosMods(snapshot);
+}
+
+// ------------------------------------------------- o aviso de qualidade
+
+/**
+ * **A frase que diz de que lado está o problema** quando a ligação fica ruim.
+ *
+ * Uma frase só, e só quando o núcleo a acende: o lado, a pessoa e a hora de
+ * acender e de apagar (com a histerese que não deixa piscar) chegam decididos
+ * em `snapshot.qualidade.aviso` (`seele-ffi/src/qualidade.rs`). Aqui não há
+ * limiar nem média — a regra do topo deste arquivo. O texto é de `frases.js`.
+ *
+ * O parágrafo é `role="status"`: quem usa leitor de tela ouve a frase quando
+ * ela aparece, uma vez, e não a cada redesenho — o texto só é reescrito quando
+ * muda.
+ */
+function desenharAvisoDaQualidade(snapshot, voice_room) {
+  const aviso = $("chamada-aviso");
+  if (!aviso) return;
+  const frase = fraseDaQualidade(snapshot?.qualidade?.aviso ?? null, voice_room);
+  if (aviso.textContent !== frase) aviso.textContent = frase;
+  if (aviso.hidden !== !frase) aviso.hidden = !frase;
+  const lado = frase ? snapshot.qualidade.aviso.lado : "";
+  if ((aviso.dataset.lado ?? "") !== lado) aviso.dataset.lado = lado;
+}
+
+/**
+ * O texto do aviso, ou `""` sem aviso. Uma pessoa que o núcleo culpa e que já
+ * saiu do retrato (o aviso e a sala são do mesmo retrato, mas um MOD pode ter
+ * escondido alguém) vira a frase que não culpa ninguém, e não um nome vazio.
+ */
+function fraseDaQualidade(aviso, voice_room) {
+  if (!aviso || !voice_room) return "";
+  const texto = FRASES_DA_QUALIDADE[aviso.lado];
+  if (typeof texto !== "function") return "";
+  if (aviso.lado !== "DeAlguem") return texto();
+  const pessoa = voice_room.people.find((p) => p.id === aviso.pessoa);
+  return pessoa ? texto(nomeNaChamada(pessoa)) : FRASES_DA_QUALIDADE.DaLigacao();
+}
+
+/**
+ * O nome de uma pessoa como o cartão o escreve, sem o «(você)»: o nome
+ * exibido do perfil oficial, ou o apelido apresentado.
+ */
+function nomeNaChamada(pessoa) {
+  const exibido = typeof perfilOficial === "function" ? perfilOficial(pessoa.id)?.nome_exibido?.trim() : "";
+  return exibido || apelidoApresentado(pessoa.id, pessoa.nickname);
 }
 
 // ------------------------------------------------------- o palco dos MODs
@@ -149,7 +197,7 @@ function desenharOPalcoDosMods(snapshot) {
     ...(desenho ? [escolhida.mod] : []),
     ...acrescimos.map((no) => no.dataset.mod),
   ])];
-  porOTexto($("palco-de-mods-quem"), tem ? `PALCO DE ${quem.join(" E ")}` : "");
+  porOTexto($("palco-de-mods-quem"), tem ? `Telas de ${quem.join(" e ")}` : "");
   const aFrente = tem && !palcoDosModsEscondido;
   porOEscondido(palco, !aFrente);
   if ($("vista-chamada").hasAttribute("data-palco-de-mods") !== aFrente) $("vista-chamada").toggleAttribute("data-palco-de-mods", aFrente);
@@ -274,8 +322,8 @@ function desenharPalco(snapshot, voice_room) {
     palco.dataset.transmitindo = "nao";
     $("palco-razao").textContent = "";
     $("palco-quem").textContent = snapshot
-      ? "SEM COMPARTILHAMENTO"
-      : "SEM SESSÃO";
+      ? "Ninguém está compartilhando a tela"
+      : "Desconectado";
     const nota = $("palco-nota");
     nota.hidden = true;
     nota.textContent = "";
@@ -305,7 +353,7 @@ function desenharPalco(snapshot, voice_room) {
     ? palavras.sua
     : dono
       ? `${apelidoApresentado(dono.id, dono.nickname)} · ${palavras.rotulo}`
-      : `ALGUÉM DESTA SALA · ${palavras.rotulo}`;
+      : `Alguém desta sala · ${palavras.rotulo}`;
 
   // Só a contagem, e ela é a do **servidor**: `ScreenViewers` conta assinaturas
   // de verdade. A resolução saiu daqui junto com as três caixas de métrica — ela
@@ -333,7 +381,7 @@ function desenharPalco(snapshot, voice_room) {
   parada.textContent = tela.parada
     ? (palavras.tipo === "camera"
       ? FRASES_DA_CAMERA.paradas[tela.parada] ?? FRASES_DA_CAMERA.paradaDesconhecida
-      : PARADAS[tela.parada] ?? "A TELA PAROU")
+      : PARADAS[tela.parada] ?? "A tela compartilhada parou")
     : "";
 
   desenharControlesDoPalco(tela);
@@ -408,10 +456,10 @@ async function desenharSomDoPalco() {
   }
   if (!som) return;
   mudo.setAttribute("aria-pressed", som.calada ? "true" : "false");
-  mudo.textContent = som.calada ? "OUVIR" : "SILENCIAR";
+  mudo.textContent = som.calada ? "Ouvir" : "Silenciar";
   mudo.title = som.calada
-    ? "voltar a ouvir esta transmissão; as pessoas continuam como estão"
-    : "calar só esta transmissão; você continua ouvindo as pessoas";
+    ? "Voltar a ouvir o som desta tela. As vozes continuam como estão."
+    : "Silenciar só o som desta tela. Você continua ouvindo as pessoas.";
   // O controle só é reescrito quando não está sendo arrastado: escrever nele a
   // cada volta de telemetria tiraria o polegar do dedo de quem o move.
   if (document.activeElement !== volume) {
@@ -432,28 +480,52 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   // servidor é a sala. O nome vem do mesmo `snapshot.server` do cabeçalho.
   const placa = document.querySelector("#vista-chamada .chamada-placa");
   if (placa) {
-    const fraseDaPlaca = snapshot?.server ? `SALA DE VOZ · ${snapshot.server}` : "SALA DE VOZ";
+    // O servidor acima do nome da sala, como no protótipo aprovado da 2.0
+    // (o ícone de alto-falante, no computador, diz que é sala de voz).
+    const fraseDaPlaca = snapshot?.server || "Sala de voz";
     if (placa.textContent !== fraseDaPlaca) placa.textContent = fraseDaPlaca;
   }
   const nome = $("chamada-nome");
   if (voice_room) {
     medido(nome, voice_room.name);
   } else {
-    naoMedido(nome, snapshot ? "fora de uma sala de voz" : "sem sessão");
+    naoMedido(nome, snapshot ? "Fora das salas de voz" : "Desconectado");
   }
 
   const caixa = $("chamada-enlace");
   const palavra = $("chamada-conexao");
   if (!snapshot) {
     caixa.dataset.enlace = "nenhum";
-    palavra.textContent = "SEM SESSÃO";
+    palavra.textContent = "Desconectado";
   } else {
     // `link` chega decidido: `"Online"` ou a bateria interna com os segundos
     // que restam. Quem conta os cinco minutos é a camada da bateria, sobre a
     // tela de operação; aqui só se diz em qual dos dois estados o enlace está.
     const naBateria = snapshot.link && snapshot.link !== "Online";
     caixa.dataset.enlace = naBateria ? "bateria" : "no-ar";
-    palavra.textContent = naBateria ? "CONEXÃO CAIU" : "CONEXÃO NO AR";
+    palavra.textContent = naBateria ? "Conexão perdida" : "Conectado";
+  }
+  desenharPorOnde(snapshot);
+  desenharANuvemDeQuemHospeda(snapshot);
+
+  const situacao = $("chamada-situacao");
+  if (situacao) {
+    const S = FRASES_DA_SITUACAO_DA_CHAMADA;
+    const pessoas = voice_room?.people ?? [];
+    const falando = pessoas
+      .filter((pessoa) => pessoa.speaking && !pessoa.muted)
+      .map((pessoa) => apelidoApresentado(pessoa.id, pessoa.nickname));
+    const frase = pessoas.length === 0 ? "" : [S.quantos(pessoas.length), ...(falando.length ? [S.falando(falando)] : [])].join(" · ");
+    if (situacao.textContent !== frase) situacao.textContent = frase;
+  }
+  if (caixa.getAttribute("aria-controls") !== "telemetria" && detalhesNoEnlace()) {
+    // O estado do enlace abre os detalhes técnicos (`alternarDetalhesTecnicos`),
+    // onde a folha diz que eles existem.
+    caixa.setAttribute("role", "button");
+    caixa.tabIndex = 0;
+    caixa.setAttribute("aria-controls", "telemetria");
+    caixa.setAttribute("aria-expanded", $("telemetria")?.hasAttribute("data-aberta") ? "true" : "false");
+    caixa.title = FRASES_DA_SITUACAO_DA_CHAMADA.detalhes;
   }
 
   // `duracao` no comp é o tempo de chamada. O protocolo não carrega quando a
@@ -466,11 +538,83 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   const tempo = $("chamada-duracao");
   if (!tempo) return;
   if (comecoDaSessao === null) {
-    naoMedido(tempo, "esta janela ainda não desenhou um quadro desta sessão");
+    naoMedido(tempo, "Carregando a imagem…");
   } else {
     medido(tempo, duracao(comecoDaSessao));
   }
 }
+
+// REDE-RELAY-INICIO — por onde a ligação anda (alcance, onda 4, parte C). Só
+// diz, a partir do retrato; não oferece nem configura relay nenhum.
+
+/**
+ * **«Pela ponte de Maria», «pelo seu relay», «pelo relay de quem hospeda»**,
+ * discreto, dentro do estado da ligação, ao lado de CONEXÃO NO AR.
+ *
+ * Quem decide é o núcleo (`relay_do_caminho` no retrato); o texto é de
+ * `frases.js`. **Direto não diz nada**, como o caminho no rodapé: inventar um
+ * «DIRETO» apagaria a distinção que importa. Na bateria também não: o caminho
+ * de antes caiu, e o da volta ainda não existe.
+ *
+ * Só reescreve quando muda: a tela redesenha duas vezes por segundo.
+ */
+function desenharPorOnde(snapshot) {
+  const alvo = $("chamada-por-onde");
+  if (!alvo) return;
+  const naBateria = Boolean(snapshot?.link) && snapshot.link !== "Online";
+  // Pela nuvem (NUVEM-CHAMADA), a voz e a tela não andam por este caminho:
+  // a frase é a da nuvem.
+  const frase =
+    !snapshot || naBateria
+      ? ""
+      : fraseDaNuvemNaChamada(snapshot) || fraseDoRelayDoCaminho(snapshot.relay_do_caminho, snapshot.server);
+  if (alvo.textContent !== frase) alvo.textContent = frase;
+  if (alvo.hidden !== !frase) alvo.hidden = !frase;
+}
+// REDE-RELAY-FIM
+
+// NUVEM-CHAMADA-INICIO — a linha de quem hospeda (N6, ADR 0075).
+
+/** O que a linha mostrou da última vez, e quando perguntou ao Rust. */
+const nuvemDeQuemHospeda = { pelaNuvem: null, perguntouEm: 0, pedindo: false };
+
+/** De quanto em quanto a linha relê o estado da nuvem (a cota muda devagar). */
+const RELEITURA_DA_NUVEM_MS = 15_000;
+
+/**
+ * **A linha do servidor, só para quem hospeda a ligação**: «a voz e a tela
+ * deste servidor saem pela nuvem» ou «a cota da nuvem acabou: saindo do seu
+ * PC». Pergunta ao Rust quando o `pela_nuvem` muda e a cada
+ * `RELEITURA_DA_NUVEM_MS`, e não a cada retrato: a tela redesenha duas vezes
+ * por segundo. No navegador, que não hospeda, a ponte recusa `onde_estou`, e
+ * a linha fica escondida.
+ */
+function desenharANuvemDeQuemHospeda(snapshot) {
+  const alvo = $("chamada-nuvem-do-servidor");
+  if (!alvo || nuvemDeQuemHospeda.pedindo) return;
+  const pelaNuvem = snapshot?.pela_nuvem === true;
+  const agora = Date.now();
+  if (pelaNuvem === nuvemDeQuemHospeda.pelaNuvem && agora - nuvemDeQuemHospeda.perguntouEm < RELEITURA_DA_NUVEM_MS) {
+    return;
+  }
+  nuvemDeQuemHospeda.pelaNuvem = pelaNuvem;
+  nuvemDeQuemHospeda.perguntouEm = agora;
+  nuvemDeQuemHospeda.pedindo = true;
+  (async () => {
+    let linha = "";
+    if (snapshot && (await invoke("onde_estou").catch(() => null)) === "Guardado") {
+      const estado = await invoke("nuvem_cloudflare").catch(() => null);
+      linha = linhaDaNuvemDeQuemHospeda(pelaNuvem, estado);
+    }
+    if (alvo.textContent !== linha) alvo.textContent = linha;
+    if (alvo.hidden !== !linha) alvo.hidden = !linha;
+  })()
+    .catch((falha) => console.warn("a linha da nuvem:", falha))
+    .finally(() => {
+      nuvemDeQuemHospeda.pedindo = false;
+    });
+}
+// NUVEM-CHAMADA-FIM
 
 /**
  * Um cartão por pessoa, ou a frase do vazio.
@@ -486,10 +630,10 @@ function desenharCartoes(snapshot, voice_room) {
 
   if (!voice_room || voice_room.people.length === 0) {
     const frase = !snapshot
-      ? "SEM SESSÃO"
+      ? "Desconectado"
       : voice_room
-        ? "ESTA SALA ESTÁ VAZIA"
-        : "VOCÊ NÃO ESTÁ EM NENHUMA SALA";
+        ? "Esta sala está vazia"
+        : "Você não está em nenhuma sala";
     if (grade.children.length === 1 && grade.children[0].textContent === frase) return;
     repovoar(grade, [elemento("li", "chamada-vazio", frase)]);
     return;
@@ -500,9 +644,16 @@ function desenharCartoes(snapshot, voice_room) {
     if (cartao.dataset.pessoa) existentes.set(cartao.dataset.pessoa, cartao);
   }
 
+  // As barras de cada pessoa, decididas no núcleo (`snapshot.qualidade`).
+  // Sem elas (fora de sala, sozinho, ou uma casca cujo núcleo não as manda), o
+  // cartão fica sem barras, e não com barras inventadas.
+  const barras = new Map((snapshot?.qualidade?.pessoas ?? []).map((b) => [b.id, b]));
+  const transmitindo = new Set(
+    (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : []).map((t) => String(t.de)),
+  );
   const cartoes = voice_room.people.map((pessoa) => {
     const cartao = existentes.get(pessoa.nickname) ?? cartaoDoPersono(pessoa);
-    pintarCartao(cartao, pessoa);
+    pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.has(String(pessoa.id)));
     return cartao;
   });
 
@@ -545,7 +696,20 @@ function cartaoDoPersono(pessoa) {
   estados.setAttribute("aria-hidden", "true");
   caixa.append(avatar, estados);
 
-  abrir.append(caixa, elemento("span", "chamada-cartao-nome"));
+  // **As barras da conexão** (o aviso de qualidade): três, duas ou uma, no
+  // canto do cartão. Voltam ao cartão sem a régua de número que a 0.19 tirou:
+  // é um desenho pequeno, que só muda de cor quando a ligação piora. Desenho;
+  // a faixa em palavra vai no nome acessível do cartão.
+  const sinal = elemento("span", "chamada-barras");
+  sinal.setAttribute("aria-hidden", "true");
+  sinal.append(elemento("i"), elemento("i"), elemento("i"));
+  sinal.hidden = true;
+
+  // O estado embaixo do nome (protótipo aprovado da 2.0: «falando»,
+  // «compartilhando a tela», «microfone silenciado»), à vista só no computador.
+  const estado = elemento("span", "chamada-cartao-estado");
+  estado.setAttribute("aria-hidden", "true");
+  abrir.append(sinal, caixa, elemento("span", "chamada-cartao-nome"), estado);
   cartao.append(abrir);
   return cartao;
 }
@@ -557,7 +721,7 @@ function cartaoDoPersono(pessoa) {
  * função já não as desenha, e uma casca que soubesse que 85 é nominal
  * discordaria do terminal no dia em que um dos dois fosse atualizado.
  */
-function pintarCartao(cartao, pessoa) {
+function pintarCartao(cartao, pessoa, barras = null, compartilhando = false) {
   cartao.dataset.fala = pessoa.speaking ? "sim" : "nao";
 
   // As iniciais **e** o retrato: as primeiras são o que se vê de quem não pôs
@@ -584,6 +748,15 @@ function pintarCartao(cartao, pessoa) {
   const nome = (exibido || apelidoDoCartao) + (pessoa.is_self ? " (você)" : "");
   const nomeDoCartao = cartao.querySelector(".chamada-cartao-nome");
   if (nomeDoCartao.textContent !== nome) nomeDoCartao.textContent = nome;
+  const estadoDoCartao = cartao.querySelector(".chamada-cartao-estado");
+  if (estadoDoCartao) {
+    const S = FRASES_DA_SITUACAO_DA_CHAMADA;
+    const frase = compartilhando ? S.compartilhando
+      : pessoa.muted ? S.mudo
+      : pessoa.speaking ? S.fala
+      : pessoa.total_isolation ? S.semSom : "";
+    if (estadoDoCartao.textContent !== frase) estadoDoCartao.textContent = frase;
+  }
 
   // **O estado, em palavra, para quem não vê o anel nem os ícones**:
   // `specs/06-clientes-gui.md` proíbe informação que só a cor carregue, e quem
@@ -592,8 +765,22 @@ function pintarCartao(cartao, pessoa) {
   // diz o que o toque faz.
   const abrir = cartao.querySelector(".chamada-cartao-abrir");
   abrir.dataset.fichaPessoa = String(pessoa.id);
-  abrir.setAttribute("aria-label", `${nome}, ${estadoEmPalavras(pessoa)}`);
-  abrir.title = exibido ? `${apelidoDoCartao} · abrir a ficha` : `abrir a ficha de ${nome}`;
+  const conexao = barras
+    ? `, ${barras.instavel ? FRASES_DA_QUALIDADE.instavel : FRASES_DA_QUALIDADE.barras[barras.faixa] ?? ""}`
+    : "";
+  abrir.setAttribute("aria-label", `${nome}, ${estadoEmPalavras(pessoa)}${conexao}`);
+
+  // As barras: a faixa que o núcleo decidiu, e a marca de instável, que é a
+  // mesma pessoa que a frase do aviso pode nomear.
+  const sinal = cartao.querySelector(".chamada-barras");
+  if (sinal) {
+    const faixa = barras?.faixa ?? "";
+    if ((sinal.dataset.faixa ?? "") !== faixa) sinal.dataset.faixa = faixa;
+    const instavel = barras?.instavel ? "sim" : "nao";
+    if (sinal.dataset.instavel !== instavel) sinal.dataset.instavel = instavel;
+    if (sinal.hidden !== !barras) sinal.hidden = !barras;
+  }
+  abrir.title = exibido ? `${apelidoDoCartao} · ver perfil` : `Ver o perfil de ${nome}`;
 
   // Mudo e sem som: o ícone cortado no canto do retrato, e só quando for o caso.
   const estados = cartao.querySelector(".chamada-avatar-estados");
@@ -824,7 +1011,9 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
 
   const sair = $("operador-sair");
   porODado(sair, "alvo", dentro ? "sala" : "servidor");
-  const rotuloDaSaida = dentro ? "SAIR DA SALA" : "SAIR DO SERVIDOR";
+  // «Sair da chamada», como a bandeja da 2.0 escreve na tela: o nome
+  // acessível e a palavra à vista dizem o mesmo (a bandeja espelha este).
+  const rotuloDaSaida = dentro ? "Sair da chamada" : "Sair do servidor";
   // **Ícone, e o rótulo em palavras para quem não vê** (0.19, pedido do dono):
   // por extenso, os dois botões ficavam fora de proporção ao lado do microfone
   // e do fone. A porta com seta sai do servidor; o × sai da sala.
@@ -835,8 +1024,8 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
     sair.replaceChildren(glifo(dentro ? "xis" : "porta"));
   }
   porOTitulo(sair, dentro
-    ? `sair de ${voice_room.name}: você para de ouvir e de falar nesta sala`
-    : "sair deste servidor e voltar à tela de entrada");
+    ? `Sair de ${voice_room.name}: você para de ouvir e de falar nesta sala`
+    : "Sair do servidor e voltar à tela inicial");
 
   // **A câmera é uma transmissão, e não é a tela.** O que está no ar pela
   // câmera desta janela não acende o COMPARTILHAR nem o TROCAR TELA: quem a
@@ -859,7 +1048,7 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
     // **Ícone também** (0.19, pedido do dono): a fileira do operador é uma
     // linha só de ícones iguais, e «COMPARTILHAR» por extenso a quebrava. A
     // palavra fica no nome acessível, como a das saídas.
-    const rotulo = transmissao ? "PARAR DE COMPARTILHAR" : "COMPARTILHAR";
+    const rotulo = transmissao ? "Parar de compartilhar" : "Compartilhar tela";
     if (outro.getAttribute("aria-label") !== rotulo || !outro.firstElementChild) {
       outro.setAttribute("aria-label", rotulo);
       outro.replaceChildren(glifo("tela"));
@@ -870,7 +1059,7 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
     const semTela = transmissao ? null : porQueNaoHaTela();
     porOAtributo(outro, "aria-disabled", semTela ? "true" : "false");
     porODado(outro, "indisponivel", semTela ? "sim" : "nao");
-    porOTitulo(outro, transmissao ? "parar de compartilhar a tela" : semTela ?? `mostrar uma tela ou uma janela para quem está em ${voice_room.name}`);
+    porOTitulo(outro, transmissao ? "Parar de compartilhar a tela" : semTela ?? `Mostrar uma tela ou uma janela para quem está em ${voice_room.name}`);
   }
 }
 

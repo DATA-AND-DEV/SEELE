@@ -1,0 +1,64 @@
+[package]
+name = "seele-web-cifra"
+description = "A cifra da página num .wasm à parte: o AES-GCM da voz e da tela pela nuvem (ADR 0075) e o chaveiro do servidor cego (ADR 0076)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# **Um `.wasm` só para o worker da `RTCRtpScriptTransform`** (N7; decisão do
+# coordenador, 02/12/2026): cifrar e decifrar quadro é tudo o que ele faz, e o
+# AES-GCM no `seele_web.wasm` somava ~43 KB ao `.wasm` da página, que tem teto
+# (`TETO_DO_WASM_DA_PAGINA`). Este sai à parte, com teto próprio
+# (`TETO_DO_WASM_DA_CIFRA`), e a página só o baixa quando a nuvem liga. A
+# cifra é a de `seele_proto::cifra_de_midia`, a mesma do app.
+[dependencies]
+seele-proto = { path = "../seele-proto" }
+# **O servidor cego na página** (ADR 0076; decisão do coordenador,
+# 03/12/2026): o chaveiro do `seele_sessao::cego`, o mesmo do app, mora neste
+# `.wasm` e não no `seele_web.wasm` (o teto dele). Só a feature `cego` do
+# `seele-sessao`, sem a redução de imagem. **Só com a feature `cego`** deste
+# crate, que sai num quarto `.wasm` (abaixo).
+seele-sessao = { path = "../seele-sessao", features = ["cego"], optional = true }
+# O JSON das operações do chaveiro com a casca e o das mensagens cegas do fio,
+# pelos enums espelho (`src/cego.rs`). As mesmas versões do `seele-proto`.
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.151", optional = true }
+# O acaso da página esticado (`cego::Acaso`). A mesma versão do `seele-proto`,
+# que já o leva para a cripto cega.
+sha2 = { version = "0.11.0", optional = true }
+
+[dev-dependencies]
+# Os testes assinam o material como a página assina (o Ed25519 do WebCrypto).
+ed25519-dalek = { version = "3.0.0", default-features = false }
+
+# Um `.wasm` para o worker (`cdylib`) e o crate para os testes nativos (`rlib`).
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# **O servidor cego na página** (ADR 0076), num **quarto `.wasm`**, o
+# `seele_web_cego.wasm`: o chaveiro, o JSON dele e a conferência Ed25519 do
+# material somam ~330 KB, e o `seele_web_cifra.wasm` é o que o worker da nuvem
+# baixa (teto `TETO_DO_WASM_DA_CIFRA`). Este leva também a cifra da nuvem (é o
+# mesmo crate), e a página o carrega na thread dela quando entra num servidor
+# (o mesmo molde da `conta` do `seele-web`).
+cego = ["dep:seele-sessao", "dep:serde", "dep:serde_json", "dep:sha2"]
+
+# **A folha de lints é copiada, e não herdada**, como a do `seele-web` (ADR
+# 0057, emenda de 08/10/2026): exportar uma função de um `.wasm` pede
+# `unsafe`. Aqui é `deny`, e o `allow` mora só em `src/fronteira.rs`. O
+# `xtask/tests/folha_de_lints.rs` confere que esta é a única diferença, e o
+# `xtask/tests/fronteira_do_celular.rs`, que o `allow` não saiu da fronteira.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+indexing_slicing = "warn"

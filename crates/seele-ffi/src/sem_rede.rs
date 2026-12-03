@@ -38,6 +38,13 @@ pub(crate) fn shared(apelido: &str) -> Arc<Shared> {
         rtt_micros: std::sync::atomic::AtomicU64::new(0),
         jitter_de_chegada_micros: std::sync::atomic::AtomicU64::new(0),
         caminho: Mutex::new(None),
+        par_escolhido: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
+        pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+        falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
+        perda_na_subida: std::sync::atomic::AtomicU32::new(
+            crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
+        ),
         impressao_do_servidor: Mutex::new(None),
         signal: AtomicU8::new(0),
         running: AtomicBool::new(true),
@@ -76,6 +83,7 @@ pub fn retratos(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let mut retratos = vec![conexao.snapshot()];
     for mensagem in mensagens {
@@ -133,6 +141,7 @@ pub fn eventos(
         shared: Arc::clone(&shared),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let anota = Arc::new(Anota(Mutex::new(Vec::new())));
     conexao.subscribe(Arc::clone(&anota) as Arc<dyn crate::EventListener>);
@@ -193,6 +202,7 @@ pub fn fora_do_ar(room: &Room) -> Vec<crate::MembroForaDoAr> {
         shared,
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     conexao.membros_fora_do_ar()
 }

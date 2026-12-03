@@ -23,6 +23,7 @@ pub mod mixer;
 pub mod netsim;
 pub mod recepcao;
 pub mod relogio;
+pub mod sobressaltos;
 
 /// Sample rate used everywhere inside the pipeline, in hertz.
 ///

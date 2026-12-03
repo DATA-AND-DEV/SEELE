@@ -295,7 +295,9 @@ const TEMA_CLARO = {
       const medir = () => {
         const sala = document.querySelector("#lista-voice_rooms .voice_room.aberto");
         if (!sala) return null;
-        return [".voice_room-ocupacao", ".voice_room-pessoa-nome"].map((seletor) => {
+        // O contador da sala (era a ocupação «2/8»; desde a fidelidade ao
+        // protótipo da 2.0, o número de pessoas no item da sala).
+        return [".voice_room-conta", ".voice_room-pessoa-nome"].map((seletor) => {
           const el = sala.querySelector(seletor);
           if (!el) return { seletor, razao: null };
           const cor = rgba(getComputedStyle(el).color);

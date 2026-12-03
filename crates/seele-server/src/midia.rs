@@ -125,6 +125,33 @@ pub struct QuadroQueSobe {
     bytes: Arc<[u8]>,
 }
 
+impl QuadroQueSobe {
+    /// Um quadro que não veio da mídia de quem hospeda: o que a ponte da
+    /// nuvem decifrou (ADR 0075).
+    #[must_use]
+    pub fn novo(trilha: Trilha, contiguo: bool, bytes: Arc<[u8]>) -> Self {
+        Self {
+            trilha,
+            contiguo,
+            bytes,
+        }
+    }
+}
+
+/// A quem uma entrada pede o quadro-chave que falta.
+#[derive(Debug)]
+enum QuemDaAChave {
+    /// A quem transmite pela mídia RTP até quem hospeda: o PLI dela.
+    Midia(RemetenteDeMidia),
+    /// A quem transmite pela nuvem: o `KeyFrameRequested` pelo controle, o
+    /// caminho de hoje (a Cloudflare filtra o PLI; ADR 0075).
+    Controle {
+        eventos: tokio::sync::broadcast::Sender<Event>,
+        screen: ScreenId,
+        dono: PersonId,
+    },
+}
+
 /// O que a sessão guarda da mídia RTP da conexão dela.
 #[derive(Clone)]
 pub struct MidiaDaSessao {
@@ -161,7 +188,7 @@ impl MidiaDaSessao {
         }
         EntradaPorMidia {
             quadros: rx,
-            remetente: self.remetente.clone(),
+            remetente: QuemDaAChave::Midia(self.remetente.clone()),
             espera_chave: true,
             ultimo_pedido: None,
         }
@@ -281,7 +308,7 @@ pub enum Lido {
 #[derive(Debug)]
 pub struct EntradaPorMidia {
     quadros: mpsc::Receiver<QuadroQueSobe>,
-    remetente: RemetenteDeMidia,
+    remetente: QuemDaAChave,
     /// Falta um quadro-chave: os quadros comuns são largados até ele. Começa
     /// assim, porque o fluxo da sala tem de começar numa chave.
     espera_chave: bool,
@@ -289,6 +316,34 @@ pub struct EntradaPorMidia {
 }
 
 impl EntradaPorMidia {
+    /// A entrada de uma transmissão que vem da nuvem: os quadros que a ponte
+    /// decifra (`crate::nuvem`), e o quadro-chave pedido a `dono` pelo
+    /// controle.
+    #[must_use]
+    pub fn da_nuvem(
+        quadros: mpsc::Receiver<QuadroQueSobe>,
+        eventos: tokio::sync::broadcast::Sender<Event>,
+        screen: ScreenId,
+        dono: PersonId,
+    ) -> Self {
+        Self {
+            quadros,
+            remetente: QuemDaAChave::Controle {
+                eventos,
+                screen,
+                dono,
+            },
+            espera_chave: true,
+            ultimo_pedido: None,
+        }
+    }
+
+    /// Se é a entrada de uma transmissão que vem da nuvem ([`Self::da_nuvem`]).
+    #[must_use]
+    pub fn vem_da_nuvem(&self) -> bool {
+        matches!(self.remetente, QuemDaAChave::Controle { .. })
+    }
+
     /// O próximo pedaço.
     pub async fn ler(&mut self) -> Lido {
         let quadro = match tokio::time::timeout(ESPERA_DA_ENTRADA, self.quadros.recv()).await {
@@ -342,7 +397,20 @@ impl EntradaPorMidia {
             return;
         }
         self.ultimo_pedido = Some(agora);
-        self.remetente.pedir_chave(FAIXA);
+        match &self.remetente {
+            QuemDaAChave::Midia(remetente) => remetente.pedir_chave(FAIXA),
+            QuemDaAChave::Controle {
+                eventos,
+                screen,
+                dono,
+            } => {
+                let _ = eventos.send(Event::KeyFrameRequested {
+                    screen: *screen,
+                    person: *dono,
+                    sharer: *dono,
+                });
+            }
+        }
     }
 }
 

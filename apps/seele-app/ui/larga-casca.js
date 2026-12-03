@@ -64,6 +64,12 @@
   document.getElementById("painel-atualizacao").prepend(frase(PALAVRAS.atualizacao));
   document.getElementById("painel-versoes").prepend(frase(PALAVRAS.versoes));
   document.getElementById("painel-malha").prepend(frase(PALAVRAS.malha));
+  // REDE-RELAY-INICIO — a exceção revisada do guarda «a ui/ não oferece TURN».
+  document.getElementById("painel-rede").prepend(frase(FRASES_DO_RELAY.naPagina));
+  // REDE-RELAY-FIM
+  // CONTA-APP-INICIO — a conta do app; a página tem a dela (CONTA-WEB).
+  document.getElementById("painel-conta").prepend(frase(FRASES_DA_CONTA.naPagina));
+  // CONTA-APP-FIM
   document.getElementById("painel-atalhos").prepend(frase(PALAVRAS.tecla));
 
   // O QUE O NAVEGADOR NÃO FAZ, só com o grupo SÓ NO APP DO SEELE: o que o

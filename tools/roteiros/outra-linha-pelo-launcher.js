@@ -87,7 +87,7 @@ relatar(`a pergunta: ${visivel("versoes-confirmar")} «${pergunta}»`);
 // de `docs/0.19/limpeza-de-textos.md`): a pergunta diz «outra versão» e a
 // janela que abre; a linha certa é conferida no pedido, abaixo.
 exigir(visivel("servidores") === "VISIVEL" && visivel("versoes-confirmar") === "VISIVEL"
-    && pergunta.includes("outra versão") && pergunta.includes("noutra janela"),
+    && pergunta.includes("outra versão") && pergunta.includes("em outra janela"),
   `a recusa caiu só na frase: servidores ${visivel("servidores")}, ` +
     `versoes-confirmar ${visivel("versoes-confirmar")}, «${pergunta}»`);
 relatar(`o foco: ${document.activeElement?.id}`);
@@ -95,7 +95,7 @@ exigir(document.activeElement?.id === "versoes-confirmar-sim",
   `a pergunta apareceu sem o foco, que ficou em ${document.activeElement?.id || document.activeElement?.tagName}`);
 const frase = texto("boot-erro");
 relatar(`a frase da recusa: «${frase.split("\n")[0]}»`);
-exigir(frase.startsWith("ESTE SERVIDOR É O SERVIDOR 0.15."),
+exigir(frase.startsWith("Este servidor usa o SEELE 0.15."),
   `a frase da recusa sumiu ou mudou: «${frase}»`);
 
 document.getElementById("versoes-confirmar-sim").click();
@@ -161,8 +161,8 @@ exigir(!estado.includes("já indo para lá"),
 // apareceria, e o roteiro veria.
 SEELE_RESPOSTAS.para_entrar_pela_recusa = ABRIR;
 for (const [numero, servidor, maisNova, esperada] of [
-  [30, null, true, "ESTE SERVIDOR É DE UMA VERSÃO MAIS NOVA DO SEELE."],
-  [7, null, false, "ESTE SERVIDOR É DE UMA VERSÃO ANTIGA DO SEELE."],
+  [30, null, true, "Este servidor usa uma versão mais nova do SEELE."],
+  [7, null, false, "Este servidor usa uma versão antiga do SEELE que nenhuma versão atual do app aceita."],
 ]) {
   SEELE_RESPOSTAS.connect = recusa(numero, servidor, maisNova);
   await colar(LINK);

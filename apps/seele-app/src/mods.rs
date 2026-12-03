@@ -1537,6 +1537,7 @@ mod saidas_do_mod_antigo {
                 bilhete: None,
                 capture_device: None,
                 playback_device: None,
+                relays: None,
             };
             let entrada = tokio::task::spawn_blocking(move || seele_ffi::Connection::connect(cfg))
                 .await

@@ -75,13 +75,20 @@ function agrupar(impressao) {
 
 /** Com que segredo a pessoa chegou, em palavras. */
 function comoChegou(pedido) {
+  // O convite que entra direto (ADR 0071): quem admitiu foi ele, em nome de
+  // quem o criou, e o cartão diz qual.
+  if (pedido.segredo === "convite-direto") {
+    return pedido.observacao === ""
+      ? "Entrou direto com um convite"
+      : `Entrou direto com o convite «${pedido.observacao}»`;
+  }
   if (pedido.segredo === "convite") {
     return pedido.observacao === ""
-      ? "chegou com um convite de uso único"
-      : `chegou com o convite «${pedido.observacao}»`;
+      ? "Pediu para entrar com um convite de uso único"
+      : `Pediu para entrar com o convite «${pedido.observacao}»`;
   }
-  if (pedido.segredo === "senha") return "chegou com a senha do servidor";
-  return "chegou sem segredo nenhum — o servidor estava aberto";
+  if (pedido.segredo === "senha") return "Pediu para entrar com a senha do servidor";
+  return "Pediu para entrar sem convite nem senha (o servidor estava aberto)";
 }
 
 /**
@@ -110,13 +117,13 @@ function cartao(pedido, botoes, veredito = null) {
   const apelido = elemento("p", "portaria-apelido");
   if (escolhido) {
     apelido.append(
-      elemento("span", "portaria-diz", "diz chamar-se"),
+      elemento("span", "portaria-diz", "Diz chamar-se"),
       elemento("span", "portaria-nome", `«${escolhido}»`),
     );
   } else {
     apelido.append(
-      elemento("span", "portaria-diz", "sem apelido:"),
-      elemento("span", "portaria-nome ausente", "quem bateu não escolheu um"),
+      elemento("span", "portaria-diz", "Nome:"),
+      elemento("span", "portaria-nome ausente", "sem nome"),
     );
   }
 
@@ -125,20 +132,20 @@ function cartao(pedido, botoes, veredito = null) {
     "p",
     "portaria-quando",
     pedido.batidas > 1
-      ? `bateu ${quando(pedido.bateu_em)}, e ${pedido.batidas} vezes ao todo`
-      : `bateu ${quando(pedido.bateu_em)}`,
+      ? `Pediu ${quando(pedido.bateu_em)} · ${pedido.batidas} pedidos`
+      : `Pediu ${quando(pedido.bateu_em)}`,
   );
 
   const acoes = elemento("div", "portaria-acoes");
   acoes.append(...botoes);
   const identidade = elemento("details", "portaria-identidade");
   identidade.append(
-    elemento("summary", "", "Conferir impressão digital"),
+    elemento("summary", "", "Conferir código de segurança"),
     impressao,
     elemento(
       "p",
       "portaria-identidade-nota",
-      "Você está decidindo sobre a impressão digital, não sobre o nome. Confira por outro canal antes.",
+      "Qualquer um pode usar esse nome. O código de segurança, não. Antes de aprovar, confirme o código com a pessoa por mensagem ou chamada.",
     ),
   );
 
@@ -185,9 +192,12 @@ async function desenharPortaria() {
 
   let estado;
   let pedidos;
+  let convites;
   try {
     estado = await invoke("estado_da_porta");
     pedidos = await invoke("pedidos_da_portaria");
+    // Sem hospedar não há convite de que falar, e o comando recusaria.
+    convites = estado.hospedando ? await invoke("convites_do_server") : [];
   } catch (falha) {
     erro.hidden = false;
     erro.textContent = fraseDeErro(falha);
@@ -201,14 +211,16 @@ async function desenharPortaria() {
   // na entrada, a camada não pode deixar dúvida de que hospedagem ela decide.
   const qual = $("portaria-qual-servidor");
   const nomeDaPorta = portariaAberta.nome ?? meuServidorNoAr?.nome ?? null;
-  $("portaria-titulo").textContent =
-    estado.hospedando && nomeDaPorta ? `A porta de ${nomeDaPorta}` : "A porta deste servidor";
+  // Como a caixa do protótipo (`Admin.tsx`, painel `requests`): «Pedidos para
+  // entrar» no título e o nome do servidor embaixo, no lugar do rótulo de cima.
+  $("portaria-titulo").textContent = estado.hospedando ? "Pedidos para entrar" : "Quem pode entrar neste servidor";
   if (qual) {
     qual.textContent = estado.hospedando
-      ? `A PORTA DE ${(portariaAberta.nome ?? meuServidorNoAr?.nome ?? "O SEU SERVIDOR").toLocaleUpperCase("pt-BR")}, hospedado neste computador`
-      : "Este computador não está hospedando agora.";
+      ? `Pedidos para entrar em ${portariaAberta.nome ?? meuServidorNoAr?.nome ?? "seu servidor"} · neste computador`
+      : "Nenhum servidor ligado neste computador.";
   }
   desenharFila(pedidos, estado);
+  desenharConvites(convites ?? [], estado);
 }
 
 /** A hospedagem da porta que a camada mostra, e que os atos carregam. */
@@ -227,21 +239,21 @@ async function aindaEAMesmaHospedagem(hospedagem) {
 /** As três camadas, cada uma com o estado escrito. */
 function desenharCamadas(estado) {
   $("portaria-estado-senha").textContent = estado.tem_senha
-    ? "definida"
-    : "nenhuma — a senha não fecha nada";
+    ? "Definida"
+    : "Sem senha";
   // A senha posta ou tirada aqui muda o aviso junto do link.
   mostrarOAvisoDaSenha(Boolean(estado.tem_senha));
   $("portaria-estado-convites").textContent = estado.aceita_convites
-    ? "há convites emitidos"
-    : "nenhum convite emitido";
+    ? "Há convites ativos"
+    : "Nenhum convite ativo";
 
   const ligada = estado.portaria_ligada;
   $("portaria-estado-portaria").textContent = ligada
-    ? "ligada — quem nunca entrou precisa da sua permissão"
-    : "desligada — quem passa pelo segredo entra sem perguntar";
+    ? "Ativada: quem entra pela primeira vez precisa da sua aprovação"
+    : "Desativada: quem tem convite ou senha entra direto";
 
   const interruptor = $("portaria-ligar");
-  interruptor.textContent = ligada ? "DESLIGAR" : "LIGAR";
+  interruptor.textContent = ligada ? "Desativar" : "Ativar";
   interruptor.setAttribute("aria-pressed", String(ligada));
 
   // O rótulo do botão que abre esta camada carrega o estado, porque é a única
@@ -253,17 +265,36 @@ function desenharCamadas(estado) {
   chip.hidden = !estado.hospedando;
   chip.textContent = rotuloDaPorta(estado);
   chip.dataset.batendo = String(estado.pendentes > 0);
+  // O nome do servidor, embaixo do título, como o subtítulo do protótipo.
   $("portaria-eyebrow").textContent = estado.hospedando
-    ? "HOSPEDADO NESTE COMPUTADOR"
-    : "ESTE COMPUTADOR NÃO ESTÁ HOSPEDANDO";
+    ? (hospedagemDaPorta(estado).nome ?? meuServidorNoAr?.nome ?? "Neste computador")
+    : "Nenhum servidor ligado neste computador";
+}
+
+/**
+ * O número de quem espera, no «Pedidos para entrar» do menu do nome do servidor
+ * (o `<b>` laranja do protótipo, `ServerMenu.tsx`). Só o número: o nome
+ * acessível do item ganha a frase inteira, porque «Pedidos para entrar 2» não
+ * diz nada a quem ouve.
+ */
+function contarNoMenuDoServidor(estado) {
+  const contador = $("menu-servidor-pedidos-contador");
+  if (!contador) return;
+  const n = estado?.hospedando ? Number(estado.pendentes) || 0 : 0;
+  porOEscondido(contador, n === 0);
+  porOTexto(contador, n > 0 ? String(n) : "");
+  const item = $("menu-servidor-pedidos");
+  const rotulo = n > 0 ? `${FRASES_DO_MENU_DO_SERVIDOR.pedidos}: ${rotuloDaPorta(estado)}` : null;
+  if (rotulo) item.setAttribute("aria-label", rotulo);
+  else item.removeAttribute("aria-label");
 }
 
 /** O que o botão de abrir esta camada diz sobre a porta. */
 function rotuloDaPorta(estado) {
-  if (!estado.hospedando) return "porta";
-  if (estado.pendentes > 0) return `PORTA · ${estado.pendentes} BATENDO`;
-  if (estado.aberto && !estado.portaria_ligada) return "PORTA · ABERTA";
-  return "PORTA · FECHADA";
+  if (!estado.hospedando) return "Entrada";
+  if (estado.pendentes > 0) return estado.pendentes === 1 ? "1 pedido para entrar" : `${estado.pendentes} pedidos para entrar`;
+  if (estado.aberto && !estado.portaria_ligada) return "Entrada livre";
+  return "Entrada protegida";
 }
 
 /**
@@ -286,9 +317,9 @@ function desenharAlarme(estado) {
   }
   alarme.hidden = false;
   alarme.textContent =
-    "ESTE SERVIDOR ESTÁ ABERTO E ALCANÇÁVEL DE FORA DA SUA REDE.\n" +
-    "Qualquer um que chegue ao endereço entra e ganha uma conta. " +
-    "Ligue a portaria, ponha uma senha, ou as duas.";
+    "Qualquer pessoa com o endereço pode entrar neste servidor, mesmo de fora da sua rede.\n" +
+    "Quem entra ganha um perfil nele. " +
+    "Para controlar quem entra, ative a aprovação de entrada, crie uma senha, ou as duas.";
 }
 
 /**
@@ -327,8 +358,8 @@ function desenharFila(pedidos, estado) {
       // RECUSAR antes de ADMITIR, na ordem de leitura e de Tab: o desenho põe o
       // verbo que decide à direita, e a ordem visual e a do teclado são a mesma.
       cartao(pedido, [
-        botao("RECUSAR", () => perguntarEDecidir(pedido, false, hospedagem)),
-        botao("ADMITIR", () => perguntarEDecidir(pedido, true, hospedagem)),
+        botao("Recusar", () => perguntarEDecidir(pedido, false, hospedagem)),
+        botao("Aprovar", () => perguntarEDecidir(pedido, true, hospedagem)),
       ]),
     ),
   );
@@ -338,15 +369,176 @@ function desenharFila(pedidos, estado) {
     decididos.map((pedido) => {
       return cartao(
         pedido,
-        [botao("REVOGAR", () => perguntarERevogar(pedido, hospedagem))],
+        [botao("Desfazer", () => perguntarERevogar(pedido, hospedagem))],
         elemento(
           "span",
           pedido.admitido ? "portaria-veredito portaria-veredito-sim" : "portaria-veredito",
-          pedido.admitido ? "ADMITIDO" : "RECUSADO",
+          pedido.admitido ? "Aprovado" : "Recusado",
         ),
       );
     }),
   );
+}
+
+// ----------------------------------------------------------------- convites
+
+/**
+ * Os convites, cada um com o que quem hospeda precisa para decidir se ele
+ * ainda deve valer (ADR 0071): para quem é, o tipo, os usos, o prazo, **quem
+ * entrou com ele** e o REVOGAR.
+ *
+ * Quem entrou vem com o apelido e o começo da impressão digital: o apelido é
+ * o que a pessoa pediu, e não identidade (ADR 0030), e a impressão curta é o
+ * que deixa reconhecer na lista de JÁ DECIDIDOS quem é quem.
+ */
+function desenharConvites(convites, estado) {
+  const hospedagem = hospedagemDaPorta(estado);
+  $("portaria-convites-vazio").hidden = convites.length > 0;
+  const valendo = convites.filter((convite) => convite.estado === "valendo").length;
+  $("portaria-estado-convites").textContent = FRASES_DO_CONVITE.camada(valendo);
+  repovoar(
+    $("portaria-convites"),
+    convites.map((convite) => cartaoDoConvite(convite, hospedagem)),
+  );
+}
+
+/** O cartão de um convite. */
+function cartaoDoConvite(convite, hospedagem) {
+  const linha = elemento("li", "portaria-cartao portaria-convite");
+  linha.dataset.estado = convite.estado;
+
+  const titulo = elemento("p", "portaria-apelido");
+  const observacao = String(convite.observacao ?? "").trim();
+  const vale = convite.estado === "valendo";
+  titulo.append(
+    observacao
+      ? elemento("span", "portaria-nome", `«${observacao}»`)
+      : elemento("span", "portaria-nome ausente", FRASES_DO_CONVITE.semObservacao),
+    elemento(
+      "span",
+      vale ? "portaria-veredito portaria-veredito-sim" : "portaria-veredito",
+      FRASES_DO_CONVITE.estados[convite.estado] ?? convite.estado,
+    ),
+  );
+
+  const [dia, hora] = convite.expira_em === null ? [] : diaEHora(convite.expira_em);
+  const prazo =
+    convite.revogado_em !== null
+      ? FRASES_DO_CONVITE.revogadoEm(diaEHora(convite.revogado_em).join(" "))
+      : convite.expira_em === null
+        ? FRASES_DO_CONVITE.semPrazo
+        : convite.estado === "vencido"
+          ? FRASES_DO_CONVITE.venceu(`${dia} ${hora}`)
+          : FRASES_DO_CONVITE.valeAte(`${dia} ${hora}`);
+  const meta = elemento("div", "portaria-meta");
+  meta.append(
+    elemento("p", "portaria-contexto", FRASES_DO_CONVITE.tipo(convite.entra_direto)),
+    elemento(
+      "p",
+      "portaria-quando",
+      `${FRASES_DO_CONVITE.usos(convite.usos_gastos, convite.usos_maximos)} · ${prazo}`,
+    ),
+  );
+
+  const quem = elemento("div", "portaria-quem-entrou");
+  if (convite.quem_entrou.length === 0) {
+    quem.append(elemento("p", "portaria-quem-nota", FRASES_DO_CONVITE.ninguemEntrou));
+  } else {
+    const lista = elemento("ul", "portaria-quem-lista");
+    for (const pessoa of convite.quem_entrou) {
+      const item = elemento("li", "portaria-quem");
+      const apelido = String(pessoa.apelido ?? "").trim();
+      const curta = elemento("span", "portaria-quem-impressao", agrupar(pessoa.impressao.slice(0, 16)));
+      curta.title = pessoa.impressao;
+      item.append(
+        elemento("span", apelido ? "portaria-quem-nome" : "portaria-quem-nome ausente", apelido || FRASES_DO_CONVITE.semApelido),
+        curta,
+      );
+      lista.append(item);
+    }
+    quem.append(elemento("p", "portaria-quem-nota", FRASES_DO_CONVITE.quemEntrou), lista);
+  }
+
+  const acoes = elemento("div", "portaria-acoes");
+  if (vale) {
+    acoes.append(
+      botao(FRASES_DO_CONVITE.copiar, () => copiarOConvite(convite.link)),
+      botao(FRASES_DO_CONVITE.revogar, () => perguntarERevogarOConvite(convite, hospedagem)),
+    );
+  }
+
+  const texto = elemento("div", "portaria-texto");
+  texto.append(titulo, meta);
+  const topo = elemento("div", "portaria-topo");
+  topo.append(texto, acoes);
+  linha.append(topo, quem);
+  return linha;
+}
+
+/** Copia o link de um convite da lista, pelo mesmo caminho dos campos. */
+async function copiarOConvite(link) {
+  const campo = document.createElement("textarea");
+  campo.value = link;
+  campo.setAttribute("readonly", "");
+  campo.className = "portaria-copiar-oculto";
+  document.body.append(campo);
+  const aviso = { textContent: "" };
+  try {
+    await copiarLink(campo, aviso);
+  } finally {
+    campo.remove();
+  }
+  if (aviso.textContent === "copiado") {
+    anunciar(FRASES_DO_CONVITE.copiado);
+    return;
+  }
+  // Sem área de transferência, o link vai para o campo CONVITE, de onde se
+  // copia pelo teclado — e a frase diz qual tecla.
+  guardarOLinkDaPorta(link);
+  anunciar(FRASES_DO_CONVITE.naoCopiou(aviso.textContent));
+}
+
+/**
+ * Revogar um convite passa pela caixa, ao contrário de gerar: fecha a porta,
+ * mas **não volta atrás**, e um link revogado por engano é um link que tem de
+ * ser mandado de novo a todo mundo que ainda não entrou. A frase diz também
+ * que ninguém sai de dentro por isto.
+ */
+function perguntarERevogarOConvite(convite, hospedagem = portariaAberta) {
+  abrirConfirmacao(
+    FRASES_DO_CONVITE.tituloRevogar,
+    FRASES_DO_CONVITE.consequenciaRevogar(String(convite.observacao ?? "").trim()),
+    FRASES_DO_CONVITE.revogar,
+    // Da hospedagem em que o diálogo abriu, como o REVOGAR de uma decisão.
+    () => atoDaPortaria(async () => {
+      if (!(await aindaEAMesmaHospedagem(hospedagem))) throw { HospedagemNaoConfere: { agora: null } };
+      await invoke("revogar_convite_do_server", { token: convite.token, hospedagem: hospedagemDoAto(hospedagem) });
+    }),
+  );
+}
+
+/**
+ * Os termos que a tela escolheu para o próximo convite, ou `null` se o número
+ * de usos digitado não serve. A grafia é a do `TermosNaTela`, no Rust.
+ */
+function termosDoConvite() {
+  const escolhido = $("portaria-convite-usos").value;
+  const usos = escolhido === "outro" ? Number($("portaria-convite-usos-outro").value) : Number(escolhido);
+  if (!Number.isInteger(usos) || usos < 1) return null;
+  const prazo = $("portaria-convite-prazo").value;
+  return {
+    usos,
+    prazo_dias: prazo === "sem" ? null : Number(prazo),
+    entra_direto: $("portaria-convite-tipo").value === "direto",
+  };
+}
+
+/** A nota do tipo escolhido, e o campo do «outro» número de usos. */
+function desenharEscolhasDoConvite() {
+  const tipo = $("portaria-convite-tipo").value === "direto" ? "direto" : "porteiro";
+  $("portaria-convite-nota").textContent = FRASES_DO_CONVITE.notaDoTipo[tipo];
+  const outro = $("portaria-convite-usos").value === "outro";
+  $("portaria-convite-usos-outro").hidden = !outro;
 }
 
 // --------------------------------------------------------------------- atos
@@ -365,19 +557,19 @@ function desenharFila(pedidos, estado) {
 function perguntarEDecidir(pedido, admitir, hospedagem = portariaAberta) {
   const nome = `«${pedido.apelido}»`;
   const consequencia = admitir
-    ? `A chave que se diz ${nome} passa a entrar neste servidor sem perguntar, ` +
-      `agora e sempre, até você revogar.\n` +
-      `Você está decidindo sobre a impressão digital, e não sobre o nome: ` +
+    ? `Quem usa o nome ${nome} vai poder entrar neste servidor sempre, sem pedir de novo, ` +
+      `até você desfazer a aprovação.\n` +
+      `Qualquer um pode usar esse nome; o código de segurança, não. Ele é este: ` +
       `${agrupar(pedido.impressao)}\n` +
-      `Confira por outro canal antes, porque depois disto ninguém pergunta de novo.`
-    : `A chave que se diz ${nome} não entra, e vai ler que o dono do servidor recusou.\n` +
-      `Não é banimento: você pode voltar atrás aqui mesmo, e ela pode bater de novo. ` +
-      `Quem já está dentro não é derrubado por isto.`;
+      `Confirme o código com a pessoa por mensagem ou chamada antes, porque depois disto ninguém pergunta de novo.`
+    : `Quem usa o nome ${nome} não vai entrar e vai ver que o dono do servidor recusou.\n` +
+      `Isso não é banimento: você pode mudar de ideia aqui, e a pessoa pode pedir de novo. ` +
+      `Quem já está no servidor continua.`;
 
   abrirConfirmacao(
-    admitir ? "ADMITIR QUEM BATEU" : "RECUSAR QUEM BATEU",
+    admitir ? `Aprovar ${nome}?` : `Recusar ${nome}?`,
     consequencia,
-    admitir ? "ADMITIR" : "RECUSAR",
+    admitir ? "Aprovar" : "Recusar",
     // **A decisão é do servidor em que o diálogo abriu** (achado do Codex,
     // E7): duas conferências. A da janela, logo antes, para não pedir nada
     // à toa; e a do Rust, que é o portão — a hospedagem vai junto, e outra
@@ -398,13 +590,12 @@ function perguntarEDecidir(pedido, admitir, hospedagem = portariaAberta) {
  */
 function perguntarERevogar(pedido, hospedagem = portariaAberta) {
   abrirConfirmacao(
-    "REVOGAR A DECISÃO",
-    `A chave que se diz «${pedido.apelido}» volta a ser desconhecida: ` +
-      `na próxima vez que bater, você é perguntado de novo.\n` +
-      `Isto não derruba ninguém que esteja dentro agora, e não é banir — ` +
-      `banir é para sempre e mora na caixa de moderação.\n` +
+    "Desfazer a decisão?",
+    `Na próxima vez que «${pedido.apelido}» pedir para entrar, você vai ser perguntado de novo.\n` +
+      `Quem já está no servidor continua. Isso não é banir: para impedir de vez, ` +
+      `use Banir, em Moderação.\n` +
       agrupar(pedido.impressao),
-    "REVOGAR",
+    "Desfazer",
     // Da hospedagem em que o diálogo abriu, como o ADMITIR e o RECUSAR.
     () => atoDaPortaria(async () => {
       if (!(await aindaEAMesmaHospedagem(hospedagem))) throw { HospedagemNaoConfere: { agora: null } };
@@ -422,12 +613,12 @@ function perguntarERevogar(pedido, hospedagem = portariaAberta) {
  */
 function perguntarETirarSenha(estado) {
   const sobra = estado.portaria_ligada
-    ? "A portaria continua ligada, então quem nunca entrou ainda precisa da sua permissão."
-    : "Nada mais fecha esta porta: com a portaria desligada, qualquer um que chegue ao endereço entra.";
+    ? "A aprovação de entrada continua ativada: quem entra pela primeira vez ainda precisa da sua aprovação."
+    : "Sem senha e sem aprovação, qualquer pessoa com o endereço entra.";
   abrirConfirmacao(
-    "TIRAR A SENHA DO SERVIDOR",
-    `Ninguém mais precisa saber a senha para chegar à porta deste servidor.\n${sobra}`,
-    "TIRAR",
+    "Remover a senha?",
+    `Ninguém mais vai precisar da senha para entrar ou pedir para entrar.\n${sobra}`,
+    "Remover",
     async () => {
       await invoke("definir_senha_do_server", { senha: null });
       await desenharPortaria();
@@ -443,13 +634,13 @@ function perguntarETirarSenha(estado) {
  */
 function perguntarEDesligar(estado) {
   const sobra = estado.tem_senha
-    ? "A senha do servidor continua valendo, então ainda é preciso sabê-la para chegar."
-    : "Não há senha nem portaria: qualquer um que chegue ao endereço entra e ganha uma conta.";
+    ? "A senha continua valendo: quem não tiver a senha não entra."
+    : "Sem senha e sem aprovação, qualquer pessoa com o endereço entra e ganha um perfil no servidor.";
   abrirConfirmacao(
-    "DESLIGAR A PORTARIA",
-    `Quem nunca entrou passa a entrar sem você ser perguntado.\n${sobra}\n` +
-      `O que você já decidiu fica guardado, e volta a valer se você religar.`,
-    "DESLIGAR",
+    "Desativar a aprovação de entrada?",
+    `Quem entra pela primeira vez não vai mais precisar da sua aprovação.\n${sobra}\n` +
+      `Suas decisões ficam guardadas e voltam a valer se você ativar de novo.`,
+    "Desativar",
     async () => {
       await invoke("ligar_portaria", { ligada: false });
       await desenharPortaria();
@@ -491,7 +682,7 @@ async function abrirPortaria() {
   focoAntesDaPortaria = document.activeElement;
   $("portaria").hidden = false;
   $("portaria").focus();
-  anunciar("A porta deste servidor. Quem está batendo, e as três camadas de entrada.");
+  anunciar("Entrada do servidor: pedidos para entrar e as regras de entrada.");
   await desenharPortaria();
 }
 
@@ -549,6 +740,9 @@ async function atualizarPorta() {
   try {
     const estado = await invoke("estado_da_porta");
     $("portaria-abrir").textContent = rotuloDaPorta(estado);
+    // O número do menu do servidor; pela global, porque quem testa este laço
+    // sozinho (`tests/frontend.rs`) o roda sem o resto da camada.
+    globalThis.contarNoMenuDoServidor?.(estado);
     // Na entrada, o estado da hospedagem acompanha a porta: um servidor que
     // subiu ou caiu sem a entrada mudar de tela aparece em até cinco segundos
     // (`camada-hospedagem.js`).
@@ -716,8 +910,8 @@ function avisarQueBatem(pendentes) {
 
   const frase =
     chaves.length === 1
-      ? "ALGUÉM ESTÁ BATENDO À PORTA DESTE SERVIDOR"
-      : `${chaves.length} PESSOAS ESTÃO BATENDO À PORTA DESTE SERVIDOR`;
+      ? "Alguém pediu para entrar no servidor"
+      : `${chaves.length} pessoas pediram para entrar`;
   $("portaria-batendo-texto").textContent = frase;
 
   // Aparece se há UM pedido que ninguém calou, e não se o número subiu.
@@ -807,18 +1001,35 @@ $("portaria-tirar-senha").addEventListener("click", () => {
 
 $("portaria-gerar").addEventListener("click", () => {
   const observacao = $("portaria-observacao");
+  const termos = termosDoConvite();
+  if (termos === null) {
+    const erro = $("portaria-erro");
+    erro.hidden = false;
+    erro.textContent = FRASES_DO_CONVITE.usosInvalidos;
+    $("portaria-convite-usos-outro").focus();
+    return;
+  }
   fechando(async () => {
     // O link inteiro cai no campo de convite que já existe, em vez de numa
     // caixa nova: é de lá que quem hospeda já copia, e um segundo lugar para
-    // copiar um link é um lugar a mais para copiar o link errado.
+    // copiar um link é um lugar a mais para copiar o link errado. A lista de
+    // CONVITES também o tem, com o COPIAR de cada um.
     const link = await invoke("criar_convite_do_server", {
       observacao: observacao.value.trim(),
+      termos,
     });
     guardarOLinkDaPorta(link);
     observacao.value = "";
-    anunciar("Convite gerado. O link no campo CONVITE agora leva este convite.");
+    anunciar(FRASES_DO_CONVITE.gerado(termos.entra_direto));
   });
 });
+
+$("portaria-convite-tipo").addEventListener("change", desenharEscolhasDoConvite);
+$("portaria-convite-usos").addEventListener("change", () => {
+  desenharEscolhasDoConvite();
+  if ($("portaria-convite-usos").value === "outro") $("portaria-convite-usos-outro").focus();
+});
+desenharEscolhasDoConvite();
 
 $("portaria-ligar").addEventListener("click", () => {
   const ligada = $("portaria-ligar").getAttribute("aria-pressed") === "true";
@@ -930,6 +1141,9 @@ const LUGARES_DA_PORTA = Object.freeze([
     convite: "porta-link-config", copiarConvite: "porta-copiar-config",
     navegador: "porta-navegador-config", campoDoNavegador: "porta-link-navegador-config", copiarNavegador: "porta-copiar-navegador-config",
     codigo: "porta-curto-codigo-config", nota: "porta-curto-nota-config",
+    // Só na configuração: o código num campo com o seu COPIAR CÓDIGO, como o
+    // «Código curto» do protótipo, e a frase de baixo diz onde se digita.
+    linhaDoCodigo: "porta-codigo-linha-config", campoDoCodigo: "porta-codigo-config", copiarCodigo: "porta-copiar-codigo-config",
     reserva: "porta-reserva-config", notaDaReserva: "porta-reserva-nota-config",
     linhaDoCompleto: "porta-reserva-convite-config", linhaDoNavegadorCompleto: "porta-reserva-navegador-config",
     completo: "porta-link-completo-config", copiarCompleto: "porta-copiar-completo-config",
@@ -977,8 +1191,12 @@ function pintarOsLinksDaPorta() {
     escreverNoCampo($(lugar.campoDoNavegador), $(lugar.copiarNavegador), doNavegador);
     if ($(lugar.navegador)) $(lugar.navegador).hidden = doNavegador === "";
     if ($(lugar.codigo)) {
-      $(lugar.codigo).textContent = codigo;
+      $(lugar.codigo).textContent = lugar.campoDoCodigo && codigo ? LINK_CURTO.ondeDigitar : codigo;
       $(lugar.codigo).hidden = codigo === "";
+    }
+    if (lugar.linhaDoCodigo && $(lugar.linhaDoCodigo)) {
+      escreverNoCampo($(lugar.campoDoCodigo), $(lugar.copiarCodigo), codigo ? String(curto.codigo) : "");
+      $(lugar.linhaDoCodigo).hidden = codigo === "";
     }
     if ($(lugar.nota)) {
       $(lugar.nota).textContent = nota;
@@ -1173,7 +1391,7 @@ function abrirPorta(alcance) {
   // feita para o atalho do teclado.
   $("porta-link").focus();
   $("porta-link").select();
-  anunciar("A porta deste servidor. O link de convite. Escape fecha.");
+  anunciar("Convite e entrada do servidor. Esc fecha.");
 }
 
 /** Fecha, devolvendo o teclado a quem estava com ele. */
@@ -1251,6 +1469,9 @@ $("porta-configuracoes").addEventListener("click", async () => {
   abrirSecao("secao-porta");
 });
 
+$("porta-copiar-codigo-config").addEventListener("click", () => {
+  copiarLink($("porta-codigo-config"), $("porta-copiar-codigo-config"));
+});
 $("porta-copiar-config").addEventListener("click", () => {
   copiarLink($("porta-link-config"), $("porta-copiar-config"));
 });

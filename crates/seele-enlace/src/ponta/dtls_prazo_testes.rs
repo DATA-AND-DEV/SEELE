@@ -60,6 +60,7 @@ async fn motor() -> Motor {
         enc,
         vivas: Arc::new(AtomicUsize::new(0)),
         contadores: Arc::new(ContadoresDaPontaVivos::default()),
+        relays: HashMap::new(),
     }
 }
 

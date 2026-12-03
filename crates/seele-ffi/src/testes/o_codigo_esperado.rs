@@ -27,6 +27,7 @@ fn config(impressao: Option<String>, codigo: Option<Codigo>) -> ConnectConfig {
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

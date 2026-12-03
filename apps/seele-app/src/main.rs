@@ -59,6 +59,14 @@ mod notificacao;
 mod perfil_padrao;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
+// CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
+mod conta;
+mod rede;
+// A ponte de um amigo (desenho de alcance, §3): a opção, o lado da sala e o
+// último degrau de uma ligação. A rede medida é dela.
+mod rede_medida;
+mod registro_de_chamada;
+mod repasse_de_amigo;
 // A redução de imagem de MOD mora no `seele-sessao` desde a Tarefa 2.6 da F4.
 use seele_ffi::reducao;
 mod sala;
@@ -1271,6 +1279,16 @@ impl<R: tauri::Runtime> EventListener for Bridge<R> {
     }
 }
 
+/// **COPIAR DIAGNÓSTICO**: o texto do registro da última chamada, para a página
+/// pôr na área de transferência; `None` quando nenhuma chamada foi gravada.
+/// Ver [`registro_de_chamada`].
+#[tauri::command]
+fn diagnostico_da_ultima_chamada<R: tauri::Runtime>(app: AppHandle<R>) -> Option<String> {
+    registro_de_chamada::ultimo_registro_em(
+        &std::path::PathBuf::from(config_dir(&app)).join(registro_de_chamada::PASTA),
+    )
+}
+
 #[path = "testes/a_etapa_leva_a_tentativa.rs"]
 #[cfg(test)]
 mod a_etapa_leva_a_tentativa;
@@ -1513,7 +1531,7 @@ async fn connect<R: tauri::Runtime>(
     // razão: eles pertencem ao servidor daquele link, e quem trocou o endereço no
     // campo está indo a outro lugar — tentar os alternativos do link anterior
     // seria bater à porta de um servidor que ninguém pediu.
-    let (esperada, alternativos, bilhete) = match session.convite.lock() {
+    let (esperada, alternativos, bilhete, segredo_cego) = match session.convite.lock() {
         Ok(mut slot) => {
             if slot.as_ref().is_some_and(|convite| convite.alvo != server) {
                 *slot = None;
@@ -1529,12 +1547,15 @@ async fn connect<R: tauri::Runtime>(
                 // link, e bater no ponto de encontro de outro seria apresentar
                 // esta máquina a um anfitrião que ninguém pediu.
                 slot.as_ref().and_then(|convite| convite.bilhete.clone()),
+                // O `cego=` do link (ADR 0076): vai ao chaveiro depois de
+                // entrar, e nunca ao servidor.
+                slot.as_ref().and_then(|convite| convite.segredo_cego),
             )
         }
         // Sem o cadeado não há convite a ler. Entrar sem a confirmação é o
         // comportamento de quem digitou o endereço à mão, e é o pior que pode
         // acontecer aqui: nunca uma conferência contra um valor duvidoso.
-        Err(_) => (None, Vec::new(), None),
+        Err(_) => (None, Vec::new(), None, None),
     };
 
     // **Sem convite, a escada vem da lista de conhecidos.**
@@ -1671,6 +1692,21 @@ async fn connect<R: tauri::Runtime>(
     // certificado dela. Com o código, vale ele
     // (`seele_ffi::ConnectConfig::codigo_esperado`).
     let codigo_da_sala = sala::codigo_se_for_a_sala(&session, &server, &home);
+    // **A ponte de um amigo, o último degrau** (desenho de alcance, §3): numa
+    // ligação pessoal (`@CÓDIGO`) para outra pessoa, com o aceite dela; e na
+    // entrada num servidor (decisão 6, ADR 0074), sem aceite a cada entrada:
+    // quem hospeda decidiu pela opção «aceitar entradas por ponte de amigos»,
+    // e a entrada declara a ponte no aperto de mão. Sem amigo lembrado como
+    // ponte, nada muda.
+    let ponte_da_ligacao = repasse_de_amigo::ponte_na_entrada(&server, codigo_da_sala.is_some())
+        .and_then(|aceite_de| {
+            repasse_de_amigo::fonte_da_ligacao(
+                &home,
+                seele_ffi::ponto_de_encontro(),
+                &nickname,
+                aceite_de,
+            )
+        });
     let config = ConnectConfig {
         server,
         alternate_servers: alternativos,
@@ -1698,6 +1734,15 @@ async fn connect<R: tauri::Runtime>(
         // custar o microfone que a pessoa escolheu.
         playback_device: audio_de_mentira::aparelho()
             .or_else(|| preferencias(&app).and_then(|p| p.playback().map(str::to_owned))),
+        // **O relay da Cloudflare de quem liga** (desenho de alcance, §2): só é
+        // pedido se o direto não abrir. Um arquivo ilegível não impede de
+        // ligar: a ligação segue a escada de sempre.
+        relays: repasse_de_amigo::com_a_ponte(
+            app.try_state::<rede::RelayDoApp>()
+                .and_then(|estado| estado.relay(std::path::Path::new(&casa)).ok())
+                .map(rede::relays_da_ligacao),
+            ponte_da_ligacao,
+        ),
     };
 
     // `connect` blocks on a QUIC handshake. Running it on the async runtime's
@@ -1732,7 +1777,7 @@ async fn connect<R: tauri::Runtime>(
     let cancelamento = em_voo.cancelamento();
     // **No foco de voz da máquina** (E3): a voz desta sessão só abre quando
     // ela tiver o microfone. Sozinha, ela o tem; com outras, só por um ato da
-    // pessoa (`focar_voz`, ou entrar numa sala de voz nela).
+    // pessoa (entrar numa sala de voz nela).
     let foco = session.sessoes.foco();
     let resultado = tauri::async_runtime::spawn_blocking(move || {
         Connection::connect_com_foco(
@@ -1786,6 +1831,10 @@ async fn connect<R: tauri::Runtime>(
     }
 
     connection.subscribe(ponte);
+    // O segredo do convite com a chave, se o link trouxe um (ADR 0076).
+    if let Some(segredo) = &segredo_cego {
+        connection.entregar_segredo_cego_do_convite(segredo);
+    }
 
     // **O mudo e o isolamento são da máquina** (E3, ADR 0031): a sessão nova
     // nasce como as outras estão. Sem isto, quem estava mudo num servidor
@@ -3258,7 +3307,7 @@ async fn hospedar(
 ) -> Result<Anfitriao, FalhaAoHospedar> {
     let config = config_dir(&app);
     let atualizador = versoes::atualizador_do_app(&app);
-    hospedar_em(
+    let anfitriao = hospedar_em(
         &session,
         &config,
         atualizador.as_ref(),
@@ -3270,7 +3319,17 @@ async fn hospedar(
         PORTA_PADRAO,
         modo_local(),
     )
-    .await
+    .await?;
+    // **O relay de quem hospeda** (plano de alcance, onda 3, parte H): quem
+    // entra pelo ponto sem caminho direto passa pela Cloudflare de quem hospeda.
+    if let Ok(hospedagens) = session.hospedagens.lock() {
+        if let Some(guardado) = hospedagens.guardado.as_ref() {
+            guardado
+                .hospedagem
+                .usar_o_relay(rede::relay_de_quem_hospeda_do_app(&app));
+        }
+    }
+    Ok(anfitriao)
 }
 
 /// O que quem hospeda pediu ao `hospedar`: os três argumentos do comando.
@@ -4255,21 +4314,15 @@ fn foco_de_voz(session: State<'_, Session>) -> Option<u64> {
 /// quem não ouve nem fala. Com o carimbo de outra geração, recusado e nada
 /// muda.
 ///
+/// **Não é mais um comando da janela** (Interface 2.0): o TRAZER A VOZ PARA CÁ
+/// saiu, e a voz muda de servidor só pelo ENTRAR NA SALA, como no Discord —
+/// [`enter_voice_room`] chama esta troca antes de entrar.
+///
 /// # Errors
 ///
 /// - [`ConnectionError::NotConnected`]: a sessão não existe;
 /// - [`ConnectionError::SessaoNaoConfere`]: o carimbo é de antes de uma
 ///   reconexão dela.
-#[tauri::command]
-async fn focar_voz<R: tauri::Runtime>(
-    app: AppHandle<R>,
-    session: State<'_, Session>,
-    carimbo: Option<sessoes::CarimboDaJanela>,
-) -> Result<FocoNaTela, ConnectionError> {
-    focar_voz_em(&app, &session, carimbo).await
-}
-
-/// [`focar_voz`] sem o `State`.
 async fn focar_voz_em<R: tauri::Runtime>(
     app: &AppHandle<R>,
     session: &Session,
@@ -5185,9 +5238,10 @@ fn membros_fora_do_ar(
 ///
 /// Entrar numa sala é o ato explícito que pede o microfone (ADR 0031: «um ato,
 /// não dois»): se a voz estava noutra sessão, ela para lá — e a outra sai da
-/// sala dela — **antes** de esta abrir. É o único caminho, além do
-/// [`focar_voz`], por onde o foco muda; um operador que move esta pessoa para
-/// uma sala, do outro lado, não toma o microfone.
+/// sala dela — **antes** de esta abrir, pela troca do [`focar_voz_em`]. É o
+/// único caminho da janela por onde o foco muda (Interface 2.0: a chamada
+/// troca de servidor com um clique, sem tela no meio); um operador que move
+/// esta pessoa para uma sala, do outro lado, não toma o microfone.
 #[tauri::command]
 async fn enter_voice_room<R: tauri::Runtime>(
     app: AppHandle<R>,
@@ -12089,6 +12143,673 @@ fn consentir_no_caminho_entre_pares(
     Ok(())
 }
 
+/// CONFIGURAÇÕES › REDE: o relay da Cloudflare de cada um, como está agora
+/// (desenho de alcance, §2). Nunca o token: ver `seele_core::relay_cloudflare`.
+///
+/// # Errors
+///
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    Ok(relay
+        .relay(std::path::Path::new(&config_dir(&app)))?
+        .estado())
+}
+
+/// Guarda a chave TURN colada (o ID e o token).
+///
+/// # Errors
+///
+/// O código da recusa (`rede::configurar`).
+#[tauri::command]
+fn configurar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    id: String,
+    token: String,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::configurar(&relay, &id, &token)
+}
+
+/// Dá ou retira o aceite do relay da Cloudflare.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn aceitar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    aceito: bool,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::aceitar(&relay, aceito)
+}
+
+/// Troca o teto do mês do relay da Cloudflare, em GB.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn teto_do_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    gb: u32,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::definir_teto(&relay, gb)
+}
+
+/// Apaga a chave da Cloudflare desta máquina.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn esquecer_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::esquecer(&relay)
+}
+
+/// TESTAR A CHAVE: pede credenciais à Cloudflare e as joga fora.
+///
+/// # Errors
+///
+/// O código do motivo (`rede::testar`).
+#[tauri::command]
+async fn testar_relay_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::relay_cloudflare::EstadoDoRelay, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::testar(&relay).await
+}
+
+// ── CONFIGURAÇÕES › REDE: a nuvem de voz e tela (plano N4) ────────────────
+// O SFU da Cloudflare na conta de quem hospeda, no mesmo arquivo e com o mesmo
+// teto do relay (`teto_do_relay_cloudflare` troca os dois). A regra é do
+// núcleo (`seele_core::nuvem`); nunca o segredo nem o token voltam à tela.
+
+/// A nuvem de voz e tela, como está agora.
+///
+/// # Errors
+///
+/// `"disco"`, com o arquivo ilegível (`rede::RelayDoApp::relay`).
+#[tauri::command]
+fn nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    Ok(rede::estado_da_nuvem(&relay))
+}
+
+/// Guarda o App ID e o segredo do SFU colados.
+///
+/// # Errors
+///
+/// O código da recusa (`rede::configurar_nuvem`).
+#[tauri::command]
+fn configurar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    id: String,
+    segredo: String,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::configurar_nuvem(&relay, &id, &segredo)
+}
+
+/// Cria o app do SFU na conta pelo token da API (o token não é guardado).
+///
+/// # Errors
+///
+/// O código da recusa (`rede::criar_nuvem`).
+#[tauri::command]
+async fn criar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    conta: String,
+    token: String,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::criar_nuvem(&relay, &conta, &token).await
+}
+
+/// Dá ou retira o aceite da nuvem.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn aceitar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+    aceito: bool,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::aceitar_nuvem(&relay, aceito)
+}
+
+/// Apaga o App ID e o segredo do SFU desta máquina.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn esquecer_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::esquecer_nuvem(&relay)
+}
+
+/// TESTAR A NUVEM: uma sessão vazia no SFU, que não gasta nada.
+///
+/// # Errors
+///
+/// O código do motivo (`rede::testar_nuvem`).
+#[tauri::command]
+async fn testar_nuvem_cloudflare(
+    app: AppHandle,
+    relay: State<'_, rede::RelayDoApp>,
+) -> Result<seele_ffi::nuvem::credencial::EstadoDaNuvem, String> {
+    let relay = relay.relay(std::path::Path::new(&config_dir(&app)))?;
+    rede::testar_nuvem(&relay).await
+}
+
+// ── CONFIGURAÇÕES › CONTA (plano alcance e conta, C3) ─────────────────────
+// A regra é do núcleo (`seele_core::conta`, pela FFI); `conta.rs` guarda a
+// instância única, a troca pendente e o que só a casca sabe. Cada comando
+// devolve o que a tela redesenha, ou o código da falha (`FRASES_DA_CONTA.erros`).
+
+/// O que CONFIGURAÇÕES › CONTA mostra agora. Nunca a sessão nem a chave.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_estado(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    conta::tela(&conta, &config_dir(&app))
+}
+
+/// Troca o endereço do serviço de contas (vazio volta ao do projeto).
+///
+/// # Errors
+///
+/// `"url"` para um endereço que não é `https://`, ou com sessão aberta.
+#[tauri::command]
+fn conta_definir_url(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    url: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .definir_url(&url)
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Cria a conta com a identidade deste PC (o código não muda) e manda o
+/// e-mail de confirmação.
+///
+/// # Errors
+///
+/// `"conta_existe"`, `"senha_vazia"`, `"sem_rede"`, `"limite"`…
+#[tauri::command]
+async fn conta_criar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    email: String,
+    senha: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config)?
+        .criar(&email, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Confirma o e-mail pelo link colado (ou só o token).
+///
+/// # Errors
+///
+/// `"token_invalido"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_confirmar_email(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    link: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .confirmar(&link)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Entra na conta. Se este PC já é outra pessoa, nada muda: a troca fica
+/// esperando `conta_confirmar_troca` e a tela mostra o resumo (decisão C).
+/// Entrando, a primeira sincronização roda na hora.
+///
+/// # Errors
+///
+/// `"credenciais"`, `"email_nao_confirmado"`, `"cofre_nao_abre"`, `"sem_rede"`…
+#[tauri::command]
+async fn conta_entrar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    email: String,
+    senha: String,
+) -> Result<conta::Entrada, String> {
+    let config = config_dir(&app);
+    let senha = zeroize::Zeroizing::new(senha);
+    let entrou = conta
+        .conta(&config)?
+        .entrar(&email, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    let outros_aparelhos = match entrou {
+        seele_ffi::conta::Entrou::MesmaPessoa { outros_aparelhos } => {
+            if let Err(falha) = conta.sincronizar(&config).await {
+                tracing::info!(falha, "a primeira sincronização da conta não deu");
+            }
+            outros_aparelhos
+        }
+        seele_ffi::conta::Entrou::OutraPessoa(troca) => {
+            conta.guardar_troca(troca);
+            0
+        }
+    };
+    Ok(conta::Entrada {
+        outros_aparelhos,
+        tela: conta::tela(&conta, &config)?,
+    })
+}
+
+/// Confirma a troca de pessoa pendente: a identidade deste PC vai para o
+/// arquivo, a da conta entra, a sala religa com ela e as listas somam.
+///
+/// # Errors
+///
+/// `"sem_troca"` sem troca pendente; `"disco"`.
+#[tauri::command]
+async fn conta_confirmar_troca(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let troca = conta.tirar_troca().ok_or_else(|| "sem_troca".to_owned())?;
+    let estado = conta
+        .conta(&config)?
+        .confirmar_troca(troca)
+        .map_err(|e| conta::codigo(&e))?;
+    conta::religar_a_sala(&app).await;
+    if estado.entrou {
+        if let Err(falha) = conta.sincronizar(&config).await {
+            tracing::info!(falha, "a sincronização depois da troca não deu");
+        }
+    }
+    conta::tela(&conta, &config)
+}
+
+/// Desiste da troca pendente: este PC continua quem era.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_desistir_da_troca(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    if let Some(troca) = conta.tirar_troca() {
+        conta.conta(&config)?.desistir_da_troca(troca).await;
+    }
+    conta::tela(&conta, &config)
+}
+
+/// Sai da conta neste PC. A identidade fica (decisão H).
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_sair(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .sair()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+
+/// Os aparelhos com sessão aberta nesta conta.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sessao_vencida"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_aparelhos(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<Vec<seele_ffi::conta::Aparelho>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .aparelhos()
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Encerra um aparelho pela lista (só corta a sincronização dele).
+///
+/// # Errors
+///
+/// Os de `conta_aparelhos`.
+#[tauri::command]
+async fn conta_encerrar_aparelho(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    id: String,
+) -> Result<Vec<seele_ffi::conta::Aparelho>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .encerrar_aparelho(&id)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Troca a senha da conta deste PC.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"senha_vazia"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_trocar_senha(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    senha: String,
+) -> Result<(), String> {
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config_dir(&app))?
+        .trocar_senha(&senha)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// «Esqueci a senha»: as 24 palavras assinam a senha nova.
+///
+/// # Errors
+///
+/// `"frase"`, `"senha_vazia"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_nova_senha_pela_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    palavras: String,
+    senha: String,
+) -> Result<(), String> {
+    let palavras = zeroize::Zeroizing::new(palavras);
+    let senha = zeroize::Zeroizing::new(senha);
+    conta
+        .conta(&config_dir(&app))?
+        .nova_senha_pela_frase(&palavras, &senha)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Recuperar a identidade pela frase, também sem conta: a troca fica esperando
+/// `conta_confirmar_troca` (a tela traz o resumo). Sem troca na tela, a frase
+/// já era a deste PC.
+///
+/// # Errors
+///
+/// `"frase"`, `"disco"`.
+#[tauri::command]
+fn conta_recuperar_pela_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    palavras: String,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    let palavras = zeroize::Zeroizing::new(palavras);
+    if let Some(troca) = conta
+        .conta(&config)?
+        .recuperar_pela_frase(&palavras)
+        .map_err(|e| conta::codigo(&e))?
+    {
+        conta.guardar_troca(troca);
+    }
+    conta::tela(&conta, &config)
+}
+
+/// A palavra da lista mais perto da digitada, para corrigir enquanto digita.
+#[tauri::command]
+fn conta_sugerir_palavra(palavra: String) -> Option<String> {
+    seele_ffi::conta::sugerir_palavra(&palavra).map(str::to_owned)
+}
+
+/// A frase de 24 palavras deste PC, em blocos, e as posições a confirmar. Só
+/// sob pedido, depois do aviso (decisão 7).
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_mostrar_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::FraseNaTela, String> {
+    let frase = conta
+        .conta(&config_dir(&app))?
+        .frase()
+        .map_err(|e| conta::codigo(&e))?;
+    Ok(conta::frase_em_blocos(&frase))
+}
+
+/// Confere as palavras digitadas nas posições pedidas.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn conta_conferir_frase(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    respostas: Vec<(usize, String)>,
+) -> Result<bool, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .conferir_frase(&respostas)
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// A frase de uma identidade do arquivo, para anotar e recuperar quando quiser.
+///
+/// # Errors
+///
+/// `"nao_encontrada"`.
+#[tauri::command]
+fn conta_frase_arquivada(app: AppHandle, nome: String) -> Result<conta::FraseNaTela, String> {
+    let config = config_dir(&app);
+    let pasta = seele_ffi::pasta_da_identidade(
+        std::path::Path::new(&config),
+        std::env::var(seele_ffi::VARIAVEL_DA_IDENTIDADE)
+            .ok()
+            .as_deref(),
+    );
+    seele_ffi::conta::identidades::PastaDaIdentidade::nova(&pasta)
+        .frase_da_arquivada(&nome)
+        .map(|frase| conta::frase_em_blocos(&frase))
+        .ok_or_else(|| "nao_encontrada".to_owned())
+}
+
+/// «Remover minha identidade deste PC»: a chave vai para o arquivo e nasce
+/// outra (um código novo). Sai da conta, e a sala religa com a chave nova.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+async fn conta_remover_identidade(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .remover_identidade()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::religar_a_sala(&app).await;
+    conta::tela(&conta, &config)
+}
+
+/// Uma rodada de sincronização das listas.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sessao_vencida"`, `"sem_rede"`, `"disco"`.
+#[tauri::command]
+async fn conta_sincronizar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta.sincronizar(&config).await?;
+    conta::tela(&conta, &config)
+}
+
+/// Exporta o que o serviço tem da conta (LGPD), como texto JSON.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_exportar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<String, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .exportar()
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// Apaga a conta no serviço. A identidade deste PC fica.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`.
+#[tauri::command]
+async fn conta_apagar(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<conta::TelaDaConta, String> {
+    let config = config_dir(&app);
+    conta
+        .conta(&config)?
+        .apagar()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    conta::tela(&conta, &config)
+}
+// ── fim de CONFIGURAÇÕES › CONTA ─────────────────────────────────────────
+
+// ── A ponte de um amigo (desenho de alcance, §3) ───────────────────────────
+
+/// CONFIGURAÇÕES › REDE: «Deixar meus amigos usarem este PC como ponte», como
+/// está agora, e por que não serve, quando não serve.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    repasse.estado(std::path::Path::new(&config_dir(&app)))
+}
+
+/// Liga ou desliga a ponte. Desligar desce o repasse sem ligação no próximo
+/// pedido, e nenhuma credencial nova sai.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn ligar_ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    ligada: bool,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    let pasta = config_dir(&app);
+    let pasta = std::path::Path::new(&pasta);
+    repasse
+        .opcao(pasta)?
+        .ligar(ligada)
+        .map_err(|_| "disco".to_owned())?;
+    repasse.estado(pasta)
+}
+
+/// Troca o teto do mês da ponte, em GB.
+///
+/// # Errors
+///
+/// `"disco"`.
+#[tauri::command]
+fn teto_da_ponte_de_amigo(
+    app: AppHandle,
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    gb: u32,
+) -> Result<repasse_de_amigo::EstadoDaPonteNaTela, String> {
+    let pasta = config_dir(&app);
+    let pasta = std::path::Path::new(&pasta);
+    repasse
+        .opcao(pasta)?
+        .definir_teto_gb(gb)
+        .map_err(|_| "disco".to_owned())?;
+    repasse.estado(pasta)
+}
+
+/// A resposta da pessoa à pergunta «aceitar a ligação pela ponte de …?»
+/// (`aceite-da-ponte`). `false` quando a pergunta já tinha caducado.
+#[tauri::command]
+fn responder_aceite_da_ponte(
+    repasse: State<'_, std::sync::Arc<repasse_de_amigo::RepasseDoApp>>,
+    id: u64,
+    aceito: bool,
+) -> bool {
+    repasse.responder_aceite(id, aceito)
+}
+
 fn preferencias<R: tauri::Runtime>(
     app: &AppHandle<R>,
 ) -> Option<seele_ffi::preferences::Preferences> {
@@ -12803,14 +13524,57 @@ async fn definir_senha_do_server(
     .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
 }
 
-/// Gera um convite de uso único e devolve o link inteiro para mandar.
+/// O que a tela da portaria escolhe para um convite novo (ADR 0071).
+///
+/// Um argumento só, com os campos em `snake_case`, e não três soltos: o Tauri
+/// renomeia argumentos de comando para camelCase do lado do JavaScript, mas
+/// não os campos de dentro de um argumento, e a tela fala a mesma grafia do
+/// Rust.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct TermosNaTela {
+    /// Quantas pessoas entram com ele. Zero vira um.
+    usos: u32,
+    /// Por quantos dias vale. `null` é sem prazo.
+    prazo_dias: Option<u32>,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    entra_direto: bool,
+}
+
+/// Os termos que vão ao servidor. **Sem termos, os do padrão do desenho**: um
+/// uso, sete dias, entra direto ([`seele_server::admissao::TermosDoConvite`]).
+fn termos_do_convite(
+    observacao: String,
+    termos: Option<TermosNaTela>,
+) -> seele_server::admissao::TermosDoConvite {
+    let padrao = seele_server::admissao::TermosDoConvite {
+        observacao,
+        ..seele_server::admissao::TermosDoConvite::default()
+    };
+    match termos {
+        None => padrao,
+        Some(termos) => seele_server::admissao::TermosDoConvite {
+            usos_maximos: termos.usos.max(1),
+            validade_s: termos
+                .prazo_dias
+                .map(|dias| i64::from(dias.max(1)) * 24 * 60 * 60),
+            entra_direto: termos.entra_direto,
+            ..padrao
+        },
+    }
+}
+
+/// Gera um convite e devolve o link inteiro para mandar.
 ///
 /// O link, e não o token cru: o token sozinho obriga quem recebe a saber o
 /// endereço por outro caminho, e é o link que a outra ponta já sabe colar.
+///
+/// `termos` é o que quem hospeda escolheu (ADR 0071): usos, prazo e se entra
+/// direto. Sem eles, o padrão do desenho.
 #[tauri::command]
 async fn criar_convite_do_server(
     session: State<'_, Session>,
     observacao: String,
+    termos: Option<TermosNaTela>,
 ) -> Result<String, FalhaNaPortaria> {
     let (persistence, ..) = {
         let hospedagens = session
@@ -12825,8 +13589,11 @@ async fn criar_convite_do_server(
 
     let token = {
         let mut persistence = persistence.lock().await;
-        seele_server::admissao::criar_convite(&mut persistence, &observacao)
-            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
+        seele_server::admissao::criar_convite_com(
+            &mut persistence,
+            &termos_do_convite(observacao, termos),
+        )
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
     };
 
     let hospedagens = session
@@ -12838,6 +13605,185 @@ async fn criar_convite_do_server(
         .ok_or(FalhaNaPortaria::NaoEstaHospedando)?;
     Ok(server.convite_com_token(&token))
 }
+
+/// **Pede ao servidor cego um convite com a chave** (ADR 0076). O token volta
+/// por evento (`ConviteCegoCriado`, com o segredo), e a janela monta o link
+/// com [`link_do_convite_cego`]. Sem a chave ainda, `AindaSemAChave`.
+#[tauri::command]
+fn criar_convite_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    observacao: String,
+    entra_direto: bool,
+) -> Result<(), ConnectionError> {
+    session
+        .conexao(carimbo)?
+        .criar_convite_cego(observacao, entra_direto)
+}
+
+/// O link de um convite cego: por onde esta sessão entrou, a impressão, o
+/// token e o `cego=`. O segredo só existe neste link.
+#[tauri::command]
+fn link_do_convite_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    token: String,
+    segredo: Option<String>,
+) -> Result<String, ConnectionError> {
+    let connection = session.conexao(carimbo)?;
+    let endereco = session
+        .sessoes
+        .buscar(carimbo.sessao)
+        .map(|sessao| sessao.endereco.clone())
+        .ok_or(ConnectionError::NotConnected)?;
+    Ok(connection.link_do_convite_cego(&endereco, &token, segredo.as_deref()))
+}
+
+/// O dono leu o aviso da primeira época do servidor cego.
+#[tauri::command]
+fn dispensar_aviso_cego(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<(), ConnectionError> {
+    session.conexao(carimbo)?.dispensar_aviso_cego();
+    Ok(())
+}
+
+/// Um convite, como a lista da portaria o desenha (ADR 0071).
+#[derive(Debug, serde::Serialize)]
+struct ConviteNaTela {
+    /// O token, que o REVOGAR devolve.
+    token: String,
+    /// O link inteiro, para copiar de novo.
+    link: String,
+    /// Para quem quem hospeda mandou.
+    observacao: String,
+    /// Se quem o trouxer entra sem esperar a portaria.
+    entra_direto: bool,
+    /// Quantas pessoas já entraram com ele.
+    usos_gastos: i64,
+    /// Quantas pessoas ele deixa entrar.
+    usos_maximos: i64,
+    /// Quando foi criado, em segundos.
+    criado_em: i64,
+    /// Até quando vale. `null` é sem prazo.
+    expira_em: Option<i64>,
+    /// Quando foi revogado. `null` enquanto vale.
+    revogado_em: Option<i64>,
+    /// `valendo` | `revogado` | `vencido` | `esgotado`. Nome, e não frase: a
+    /// frase é do JavaScript.
+    estado: &'static str,
+    /// Quem entrou com ele.
+    quem_entrou: Vec<QuemEntrouNaTela>,
+}
+
+/// Uma pessoa que entrou com um convite.
+#[derive(Debug, serde::Serialize)]
+struct QuemEntrouNaTela {
+    /// SHA-256 da chave. A tela mostra o começo.
+    impressao: String,
+    /// O apelido que a pessoa pediu ao entrar.
+    apelido: String,
+    /// Quando entrou, em segundos.
+    usado_em: i64,
+}
+
+/// O estado de um convite, agora. Revogado vence vencido, que vence esgotado:
+/// é a ordem em que a porta os confere.
+fn estado_do_convite(convite: &seele_server::admissao::Convite, agora: i64) -> &'static str {
+    if convite.revogado_em.is_some() {
+        "revogado"
+    } else if convite.expira_em.is_some_and(|expira| agora > expira) {
+        "vencido"
+    } else if convite.usos_gastos >= convite.usos_maximos {
+        "esgotado"
+    } else {
+        "valendo"
+    }
+}
+
+/// Um convite do servidor, para a tela, com o link montado por `link_de`.
+fn convite_na_tela(
+    convite: seele_server::admissao::Convite,
+    agora: i64,
+    link_de: impl Fn(&str) -> String,
+) -> ConviteNaTela {
+    let estado = estado_do_convite(&convite, agora);
+    ConviteNaTela {
+        link: link_de(&convite.token),
+        estado,
+        token: convite.token,
+        observacao: convite.observacao,
+        entra_direto: convite.entra_direto,
+        usos_gastos: convite.usos_gastos,
+        usos_maximos: convite.usos_maximos,
+        criado_em: convite.criado_em,
+        expira_em: convite.expira_em,
+        revogado_em: convite.revogado_em,
+        quem_entrou: convite
+            .quem_entrou
+            .into_iter()
+            .map(|quem| QuemEntrouNaTela {
+                impressao: quem.impressao,
+                apelido: quem.apelido,
+                usado_em: quem.usado_em,
+            })
+            .collect(),
+    }
+}
+
+/// Os convites do servidor que esta janela hospeda, o mais novo primeiro.
+#[tauri::command]
+async fn convites_do_server(
+    session: State<'_, Session>,
+) -> Result<Vec<ConviteNaTela>, FalhaNaPortaria> {
+    let persistence = persistence_hospedada(&session)?;
+    let convites = {
+        let persistence = persistence.lock().await;
+        seele_server::admissao::listar_convites(&persistence)
+            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?
+    };
+    let hospedagens = session
+        .hospedagens
+        .lock()
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    let server = hospedagens
+        .do_guardado()
+        .ok_or(FalhaNaPortaria::NaoEstaHospedando)?;
+    let agora = seele_server::persistence::now_seconds();
+    Ok(convites
+        .into_iter()
+        .map(|convite| convite_na_tela(convite, agora, |token| server.convite_com_token(token)))
+        .collect())
+}
+
+/// Revoga um convite, **da hospedagem em que o ato abriu**, como o
+/// [`decidir_pedido`]. Não tira ninguém de dentro: ver
+/// `seele_server::admissao::revogar_convite`.
+#[tauri::command]
+async fn revogar_convite_do_server(
+    session: State<'_, Session>,
+    token: String,
+    hospedagem: Option<HospedagemDaPorta>,
+) -> Result<(), FalhaNaPortaria> {
+    let persistence = {
+        let hospedagens = session
+            .hospedagens
+            .lock()
+            .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+        persistence_do_ato(&hospedagens, hospedagem.as_ref())?
+    };
+    let mut persistence = persistence.lock().await;
+    seele_server::admissao::revogar_convite(&mut persistence, &token)
+        .map(|_| ())
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
+}
+
+/// Os termos da tela chegam ao servidor como a tela os escolheu, e o convite
+/// volta à lista com o estado certo (ADR 0071).
+#[path = "testes/o_convite_vip_na_tela.rs"]
+#[cfg(test)]
+mod o_convite_vip_na_tela;
 
 /// O link do navegador de um convite deste servidor, para a tela de quem
 /// hospeda (D-web-6).
@@ -13017,6 +13963,62 @@ async fn ligar_portaria(session: State<'_, Session>, ligada: bool) -> Result<(),
     seele_server::portaria::ligar(&mut persistence, ligada)
         .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)
 }
+
+// PONTE-NO-SERVIDOR-INICIO
+/// **«Aceitar entradas por ponte de amigos»** no servidor que esta janela
+/// hospeda (desenho de alcance, decisão 6; ADR 0074), como a tela a lê.
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+struct EstadoDasEntradasPelaPonte {
+    /// Se há um servidor no ar nesta janela; sem ele, não há opção a mostrar.
+    hospedando: bool,
+    /// Se quem chega pela ponte de um amigo entra (o padrão).
+    aceitas: bool,
+}
+
+/// Lê a opção da ponte do servidor hospedado. Sem hospedagem, responde
+/// `hospedando: false`, e não um erro: a tela só esconde o bloco.
+#[tauri::command]
+async fn entradas_pela_ponte(
+    session: State<'_, Session>,
+) -> Result<EstadoDasEntradasPelaPonte, FalhaNaPortaria> {
+    let persistence = match persistence_hospedada(&session) {
+        Ok(persistence) => persistence,
+        Err(FalhaNaPortaria::NaoEstaHospedando) => {
+            return Ok(EstadoDasEntradasPelaPonte {
+                hospedando: false,
+                aceitas: true,
+            })
+        }
+        Err(falha) => return Err(falha),
+    };
+    let persistence = persistence.lock().await;
+    let aceitas = seele_server::entradas_pela_ponte::aceitas(&persistence)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    Ok(EstadoDasEntradasPelaPonte {
+        hospedando: true,
+        aceitas,
+    })
+}
+
+/// Grava a opção da ponte no servidor hospedado, e devolve o que ficou. Vale na
+/// próxima entrada: quem já está dentro fica.
+#[tauri::command]
+async fn aceitar_entradas_pela_ponte(
+    session: State<'_, Session>,
+    aceitas: bool,
+) -> Result<EstadoDasEntradasPelaPonte, FalhaNaPortaria> {
+    let persistence = persistence_hospedada(&session)?;
+    let mut persistence = persistence.lock().await;
+    seele_server::entradas_pela_ponte::aceitar(&mut persistence, aceitas)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    let aceitas = seele_server::entradas_pela_ponte::aceitas(&persistence)
+        .map_err(|_| FalhaNaPortaria::BancoNaoRespondeu)?;
+    Ok(EstadoDasEntradasPelaPonte {
+        hospedando: true,
+        aceitas,
+    })
+}
+// PONTE-NO-SERVIDOR-FIM
 
 /// A fila e o histórico da portaria.
 #[tauri::command]
@@ -13829,6 +14831,7 @@ fn main() {
         "seele_app=info,seele_ffi=info,seele_core=info,\
          seele_video=info,seele_audio=info,seele_server=info,seele_proto=info,\
          seele_encontro=info,seele_lancador=info,seele_motor=info,seele_enlace=info,\
+         seele_repasse=info,seele_conta=info,seele_nuvem=info,\
          seele_sessao=info,seele_voz=info"
             .into()
     });
@@ -13899,6 +14902,15 @@ fn main() {
         .manage(tecla_global::TeclaGlobal::default())
         // A imagem do perfil que espera o passo de recorte (`recorte.rs`).
         .manage(recorte::ImagensARecortar::default())
+        // O relay da Cloudflare de cada um, um só para a tela e a ligação (`rede.rs`).
+        .manage(rede::RelayDoApp::default())
+        // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
+        .manage(conta::ContaDoApp::default())
+        // A ponte de um amigo: a opção, o atendente da sala e os aceites que
+        // esperam a pessoa (`repasse_de_amigo.rs`).
+        .manage(std::sync::Arc::new(
+            repasse_de_amigo::RepasseDoApp::default(),
+        ))
         // A janela vir à frente devolve a tecla ao sistema, e sair da frente a
         // pede; fechada, devolve. Só avisa: este fecho roda na thread principal.
         .on_window_event(|janela, evento| {
@@ -13967,6 +14979,10 @@ fn main() {
                     .is_some_and(seele_ffi::preferences::Preferences::tecla_de_falar_global),
                 ajustes.as_ref().and_then(|p| p.push_to_talk_key()),
             );
+
+            // O registro local de cada chamada: o vigia que grava, uma vez por
+            // segundo, a voz de quem está numa sala (`registro_de_chamada.rs`).
+            registro_de_chamada::iniciar(app.handle());
 
             // **Os pacotes do layout antigo, levados uma vez.**
             //
@@ -14091,6 +15107,9 @@ fn main() {
                 app.handle().clone(),
                 sala::Subida::da_producao(app.handle()),
             ));
+            // CONTA (plano alcance e conta, C3): com sessão aberta, as listas
+            // da conta somam às deste PC ao abrir, em segundo plano.
+            tauri::async_runtime::spawn(conta::sincronizar_ao_abrir(app.handle().clone()));
             tracing::info!(millis = arranque.elapsed().as_millis(), "janela pronta");
             Ok(())
         })
@@ -14127,6 +15146,43 @@ fn main() {
             hospedar,
             caminho_entre_pares,
             consentir_no_caminho_entre_pares,
+            relay_cloudflare,
+            configurar_relay_cloudflare,
+            aceitar_relay_cloudflare,
+            teto_do_relay_cloudflare,
+            esquecer_relay_cloudflare,
+            testar_relay_cloudflare,
+            nuvem_cloudflare,
+            configurar_nuvem_cloudflare,
+            criar_nuvem_cloudflare,
+            aceitar_nuvem_cloudflare,
+            esquecer_nuvem_cloudflare,
+            testar_nuvem_cloudflare,
+            conta_estado,
+            conta_definir_url,
+            conta_criar,
+            conta_confirmar_email,
+            conta_entrar,
+            conta_confirmar_troca,
+            conta_desistir_da_troca,
+            conta_sair,
+            conta_aparelhos,
+            conta_encerrar_aparelho,
+            conta_trocar_senha,
+            conta_nova_senha_pela_frase,
+            conta_recuperar_pela_frase,
+            conta_sugerir_palavra,
+            conta_mostrar_frase,
+            conta_conferir_frase,
+            conta_frase_arquivada,
+            conta_remover_identidade,
+            conta_sincronizar,
+            conta_exportar,
+            conta_apagar,
+            ponte_de_amigo,
+            ligar_ponte_de_amigo,
+            teto_da_ponte_de_amigo,
+            responder_aceite_da_ponte,
             versoes_instaladas,
             servidores_guardados,
             criar_servidor,
@@ -14171,7 +15227,6 @@ fn main() {
             ver_sessao,
             instancia_da_janela,
             foco_de_voz,
-            focar_voz,
             parar_de_hospedar,
             meu_servidor,
             snapshot,
@@ -14179,6 +15234,7 @@ fn main() {
             membros_fora_do_ar,
             enter_voice_room,
             leave_voice_room,
+            diagnostico_da_ultima_chamada,
             open_channel,
             send_message,
             ajustar_reducao_de_ruido,
@@ -14332,6 +15388,9 @@ fn main() {
             salvar_anexo,
             destino_do_anexo,
             prever_anexo,
+            criar_convite_cego,
+            link_do_convite_cego,
+            dispensar_aviso_cego,
             regras_de_previa,
             pasta_de_downloads,
             estado_da_porta,
@@ -14339,12 +15398,16 @@ fn main() {
             definir_senha_do_server,
             regras_da_senha_do_server,
             criar_convite_do_server,
+            convites_do_server,
+            revogar_convite_do_server,
             link_do_navegador,
             link_curto_do_convite,
             ligar_portaria,
             pedidos_da_portaria,
             decidir_pedido,
             revogar_admissao,
+            entradas_pela_ponte,
+            aceitar_entradas_pela_ponte,
         ])
         .build(tauri::generate_context!());
 

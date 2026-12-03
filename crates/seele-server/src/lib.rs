@@ -35,12 +35,15 @@ pub mod alcance;
 pub mod autorizacao;
 pub mod campainha;
 pub mod cargos;
+pub mod cego;
 pub mod copia;
+pub mod entradas_pela_ponte;
 pub mod frame;
 pub mod hospedagem;
 pub mod maquinas;
 pub mod midia;
 pub mod mods;
+pub mod nuvem;
 pub mod pares;
 pub mod perda_de_subida;
 pub mod perfis;
@@ -207,6 +210,16 @@ pub struct ServerConfig {
     /// whatever directory the process happened to start in. Tests that want
     /// attachments say where.
     pub anexos: Option<std::path::PathBuf>,
+    /// Onde moram as imagens dos perfis (foto e capa; 0.19,
+    /// `docs/0.19/perfis-oficiais.md` §2).
+    ///
+    /// `None` deriva, como os [`Self::anexos`]: `perfis/` ao lado do banco, e
+    /// nada num banco em memória — o envio é recusado com `SemPastaDePerfis`.
+    /// **A sala pessoal diz a dela** (ADR 0068): o banco é de memória, mas sem
+    /// pasta nenhuma imagem de perfil subia, e o cartão de quem está na
+    /// ligação saía sem a capa que o mesmo cartão tem num servidor. A pasta é
+    /// temporária e da sala ([`hospedagem::Hospedagem::iniciar_sala`]).
+    pub perfis: Option<std::path::PathBuf>,
     /// Quanto a subida desta máquina carrega, em bits por segundo.
     ///
     /// O §5.1 do desenho de compartilhamento de tela pôs este número no meio do
@@ -316,11 +329,21 @@ pub struct ServerConfig {
     /// Quem apresenta as pontas é [`crate::tuneis::apresentar`], que lê a cópia
     /// guardada em [`crate::server::Server`].
     pub malha_para_tuneis: bool,
+    /// **A nuvem de quem hospeda** (ADR 0075): o arquivo da credencial do SFU
+    /// da Cloudflare e a base da API. `None` é o caminho de hoje para tudo, e
+    /// é o padrão. Com ela, os membros 15 que sabem mandam a voz e a tela
+    /// pela nuvem enquanto o arquivo disser que ela vale.
+    pub nuvem: Option<crate::nuvem::ConfigDaNuvem>,
     /// **Quanto uma máquina de jogo aceita pode sumir antes de a metade de
     /// servidor ouvir `MaquinaSumiu`** (API 8 parte 7, a reserva). **Padrão:
     /// 60 s**, o prazo curto da spec. O servidor não passa a posse sozinho:
     /// ele só acorda a metade de servidor, que decide.
     pub prazo_da_maquina_sumida: std::time::Duration,
+    /// **Nasce cego** (ADR 0076; no `seeled`, `--cego`): o texto, os anexos,
+    /// a voz e a tela chegam cifrados com a chave do grupo, que este servidor
+    /// não tem. Gravado no banco: um banco cego sobe cego mesmo com `false`, e
+    /// um banco com mensagens em claro não nasce cego (não há conversão).
+    pub cego: bool,
 }
 
 /// O padrão de [`ServerConfig::prazo_da_maquina_sumida`].
@@ -350,6 +373,7 @@ impl Default for ServerConfig {
             // para um servidor que nunca ouviu falar deles. ADR 0045.
             mods_dir: None,
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             durabilidade: crate::persistence::Durabilidade::default(),
@@ -367,6 +391,10 @@ impl Default for ServerConfig {
             // Ligada: a malha alivia o anfitrião, e a estrela cobre o resto.
             malha_para_tuneis: true,
             prazo_da_maquina_sumida: PRAZO_DA_MAQUINA_SUMIDA,
+            // Sem nuvem: só quem hospeda a configura.
+            nuvem: None,
+            // Em claro, como sempre: cego só quem nasce cego.
+            cego: false,
         }
     }
 }
@@ -467,9 +495,13 @@ pub fn diretorio_de_anexos(config: &ServerConfig) -> Option<std::path::PathBuf> 
 /// O mesmo padrão de [`diretorio_de_anexos`], e pela mesma razão: ao lado, e não
 /// dentro do banco. Um banco em memória não tem pasta, e diz isso em vez de
 /// adivinhar — o envio é recusado com `SemPastaDePerfis`, e a migração marca a
-/// imagem como `falhou:nao-gravada`.
+/// imagem como `falhou:nao-gravada`. A não ser que a configuração diga uma
+/// ([`ServerConfig::perfis`], a da sala pessoal): essa vence.
 #[must_use]
 pub fn diretorio_de_perfis(config: &ServerConfig) -> Option<std::path::PathBuf> {
+    if let Some(escolhida) = &config.perfis {
+        return Some(escolhida.clone());
+    }
     match &config.database {
         persistence::Location::File(path) => Some(
             path.parent()
@@ -622,6 +654,12 @@ impl Daemon {
             tracing::warn!("{aviso}");
         }
 
+        // **O servidor cego** (ADR 0076): nasce com `--cego`, ou sobe cego
+        // porque o banco é cego. Antes de qualquer conexão, e antes da nuvem:
+        // as duas juntas não sobem.
+        let cego =
+            cego::Cego::subir(&mut persistence, config.cego, config.nuvem.is_some())?.map(Arc::new);
+
         // Lida do banco, não gerada a cada vez. Sem isto, reiniciar o servidor
         // trocava a chave e todo cliente já conectado via `A CHAVE DO SERVIDOR
         // MUDOU` — o alerta bloqueante do ADR 0003 — e era recusado. O aviso
@@ -738,7 +776,10 @@ impl Daemon {
             // A varredura dos órfãos de `perfis/` **depois** da migração:
             // antes, ela apagaria o que a migração copiou e ainda não gravou.
             // Uma falha só deixa arquivos sobrando, e é dita.
-            if let Err(erro) = perfis::imagens::varrer_orfaos(&persistence) {
+            if let Err(erro) = perfis::imagens::varrer_orfaos(
+                diretorio_de_perfis(&config).as_deref(),
+                &persistence,
+            ) {
                 tracing::error!(%erro, "perfis: a varredura das imagens órfãs falhou");
             }
         }
@@ -813,6 +854,12 @@ impl Daemon {
         let recepcao = config
             .sala
             .map(|sala| Arc::new(recepcao::Recepcao::da_sala(sala, events.clone())));
+        // O ator da nuvem, ligado ao barramento antes de a primeira conexão
+        // poder começar uma tela.
+        let nuvem = config
+            .nuvem
+            .clone()
+            .map(|nuvem| crate::nuvem::Nuvem::iniciar(nuvem, events.subscribe()));
         let server = Arc::new(server::Server {
             mods_dir: config.mods_dir.clone(),
             persistence,
@@ -836,6 +883,7 @@ impl Daemon {
             malha_para_tuneis: config.malha_para_tuneis,
             prazo_da_maquina_sumida: config.prazo_da_maquina_sumida,
             anexos,
+            perfis: diretorio_de_perfis(&config),
             caminho_bps: config.caminho_bps,
             versao_do_anuncio: config.versao_do_anuncio,
             esperas: Arc::new(std::sync::Mutex::new(mods::volume::Esperas::default())),
@@ -845,6 +893,8 @@ impl Daemon {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao,
             recepcao,
+            nuvem,
+            cego,
         });
 
         // Os MODs deste servidor, se houver pasta. ADR 0045.
@@ -905,6 +955,7 @@ impl Daemon {
             // eram gravadas — o CRIAR do Multiplayer desligado para a própria
             // anfitriã (e2e da API 8, 31/10; `tests/mod_ligado_com_o_servidor_de_pe.rs`).
             let (fontes, queixas) = crate::mods::carregar_do_disco(&pasta_dos_mods, &exigidos);
+            let fontes = crate::mods::os_que_rodam_aqui(fontes, server.cego.is_some());
             for queixa in queixas {
                 // Um MOD habilitado que não abre é dito em voz alta. O
                 // silêncio aqui seria quem hospeda perguntando dias depois
@@ -953,6 +1004,10 @@ impl Daemon {
             caminho_do_arranque,
             server.events.clone(),
         ));
+        // A ponte da nuvem entrega a voz aos membros antigos pelas salas.
+        if let Some(nuvem) = &server.nuvem {
+            nuvem.salas(Arc::clone(&voice_rooms));
+        }
 
         Ok(Self {
             ponta,
@@ -975,6 +1030,12 @@ impl Daemon {
     /// callers.
     pub fn local_addr(&self) -> Result<SocketAddr> {
         Ok(self.ponta.local_addr())
+    }
+
+    /// Se este servidor é cego (ADR 0076).
+    #[must_use]
+    pub fn e_cego(&self) -> bool {
+        self.server.cego.is_some()
     }
 
     /// The certificate fingerprint a client pins. ADR 0003.

@@ -50,6 +50,8 @@ pub use seele_sessao::cargos;
 /// O catálogo de MODs sem a rede: a assinatura, a leitura, o plano e o
 /// conjunto, de onde o desktop e o navegador os leem (Tarefa 2.6 da F4).
 pub use seele_sessao::catalogo;
+/// O chaveiro do servidor cego (ADR 0076), o mesmo da página.
+pub use seele_sessao::cego as chaveiro_cego;
 /// Os comandos da sessão na parte que o desktop e o navegador decidem igual
 /// (pacote 5): o que cada pedido confere, engole ou recusa antes de sair, e
 /// qual mensagem sai, de onde a FFI os lê: ela não vê o `seele-sessao`.
@@ -80,6 +82,9 @@ pub use seele_sessao::reducao;
 /// O retrato da sala: os tipos de vista do `Snapshot` e a projeção que os
 /// monta a partir do `Room`, para o desktop e o navegador (Tarefa 2.2 da F4).
 pub use seele_sessao::retrato;
+/// O servidor cego dentro do `Room` (ADR 0076): a mensagem trancada, o
+/// retrato cego e o chaveiro do `Room` armado, de onde a FFI os lê.
+pub use seele_sessao::sala_cega;
 /// O piso do que um som de MOD ocupa decodificado, de onde o desktop e o
 /// navegador o leem (Tarefa 2.6 da F4).
 pub use seele_sessao::som;
@@ -89,11 +94,17 @@ pub use seele_sessao::volta;
 pub mod arquivo_local;
 pub mod bomba;
 pub mod caminho;
+pub mod cego;
 pub mod chegada;
 pub mod client;
 pub mod confere_codigo;
 pub mod conhecidos;
+/// A conta SEELE no aparelho (C3): o cliente do serviço de contas, a troca de
+/// pessoa, o arquivo de identidades e a sincronização das listas.
+pub mod conta;
 pub mod de_fora;
+/// A voz, a tela e a câmera num servidor cego (ADR 0076).
+pub mod midia_cega;
 pub use seele_sessao::despedida;
 /// A dobra de uma mensagem do servidor no `Room`, e os eventos da casca que
 /// saem dela: mora no `seele-sessao` para a página dobrar pela mesma função.
@@ -106,10 +117,17 @@ pub use seele_sessao::entrada;
 pub mod frame;
 pub mod identity;
 pub mod mods;
+/// A nuvem de voz e tela de quem hospeda: o SFU do Cloudflare Realtime na conta
+/// dele, a credencial, a API e o uso do mês.
+pub mod nuvem;
 pub mod par;
 pub mod preferences;
 pub mod programa;
 pub mod recepcao;
+/// O relay TURN da Cloudflare **na conta de quem usa** (desenho de alcance, §2):
+/// a chave, o aceite, o teto do mês e as credenciais curtas.
+pub mod relay_cloudflare;
+pub mod repasse_de_amigo;
 /// O juiz das prévias mora no `seele-sessao` desde a Tarefa 2.6 da F4, como a
 /// busca: é a mesma regra no desktop e no navegador.
 pub use seele_sessao::preview;
@@ -214,6 +232,8 @@ pub use voice::{
     PlaybackDevice, TrocaFeita, Voice, VoiceMode,
 };
 
+/// As lacunas e travadas de cada fonte, para o registro local da chamada.
+pub use seele_audio::sobressaltos;
 /// The surface a shell is allowed to see.
 ///
 /// ADR 0002 keeps `seele-ffi` from depending on `seele-proto` or

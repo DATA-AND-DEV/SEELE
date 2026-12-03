@@ -102,12 +102,20 @@ pub struct Pedido {
     pub convite: Option<String>,
     /// O conjunto de MODs que esta pessoa já aceitou neste servidor.
     pub aceito: Option<String>,
+    /// **O `material_e2ee` do `Hello`** (ADR 0076): a chave X25519 de envelope
+    /// desta pessoa neste servidor, assinada pela identidade
+    /// (`cego::material`, 97 bytes). O formato é montado aqui, a partir da
+    /// pública e da assinatura que a página fez com o WebCrypto sobre o
+    /// `cego::o_que_se_assina` que o `seele_web_cego.wasm` lhe deu; sem ele,
+    /// um servidor cego não tem para quem selar a chave do grupo.
+    pub material_e2ee: Option<Vec<u8>>,
 }
 
 impl Pedido {
     /// O pedido no JSON da página: `{"apelido", "chave_publica", "impressao",
-    /// "impressao_dtls", "convite", "aceito"}`, com a chave e as impressões em
-    /// hex (64 dígitos) e os dois últimos podendo faltar. Numa ligação pelo
+    /// "impressao_dtls", "convite", "aceito", "envelope"}`, com a chave e as
+    /// impressões em hex (64 dígitos) e os três últimos podendo faltar; o
+    /// `envelope` é `{"publica", "assinatura"}` em hex (32 e 64 bytes). Numa ligação pelo
     /// código, `{"codigo": "XXXX-…"}` no lugar da `impressao`, que a página não
     /// tem como saber.
     ///
@@ -146,8 +154,36 @@ impl Pedido {
             impressao_dtls: trinta_e_dois("impressao_dtls")?,
             convite: texto_de("convite")?,
             aceito: texto_de("aceito")?,
+            material_e2ee: match lido.get("envelope") {
+                None | Some(Value::Null) => None,
+                Some(envelope) => Some(
+                    material_do_envelope(envelope)
+                        .ok_or("`envelope` não é {publica, assinatura} com 32 e 64 bytes em hex")?,
+                ),
+            },
         })
     }
+}
+
+/// O `material_e2ee` do envelope da página (`cego::material`): a conferência
+/// da assinatura é de quem sela (o servidor e os outros membros).
+fn material_do_envelope(envelope: &Value) -> Option<Vec<u8>> {
+    let publica = bytes_do_hex(envelope.get("publica")?.as_str()?)?;
+    let assinatura: [u8; 64] = hex_de_tamanho(envelope.get("assinatura")?.as_str()?, 64)?
+        .try_into()
+        .ok()?;
+    Some(seele_proto::cego::material(&publica, &assinatura))
+}
+
+/// `n` bytes de `2n` dígitos hex.
+fn hex_de_tamanho(hex: &str, n: usize) -> Option<Vec<u8>> {
+    if hex.len() != n * 2 || !hex.is_ascii() {
+        return None;
+    }
+    hex.as_bytes()
+        .chunks(2)
+        .map(|par| u8::from_str_radix(std::str::from_utf8(par).ok()?, 16).ok())
+        .collect()
 }
 
 /// 32 bytes de 64 dígitos hex, em maiúsculas ou minúsculas.
@@ -449,7 +485,7 @@ impl Ligacao {
             nickname: pedido.apelido,
             public_key: pedido.chave_publica.to_vec(),
             join_secret: pedido.convite,
-            material_e2ee: None,
+            material_e2ee: pedido.material_e2ee,
         })
         .map_err(|_| em_json(&Recusa::Unreachable))
     }
@@ -825,8 +861,10 @@ impl Ligacao {
                     let passo = aperto.caiu();
                     return self.do_aperto(aperto, passo);
                 }
-                self.etapa = Etapa::Aperto(aperto);
-                Vec::new()
+                // O próximo quadro, se há um (a prova depois da declaração da
+                // ponte, que a página não usa nesta entrega), ou esperar.
+                let passo = aperto.enviado();
+                self.do_aperto(aperto, passo)
             }
             DoAperto::Tocando { prazo_s } => {
                 self.etapa = Etapa::Aperto(aperto);
@@ -934,6 +972,7 @@ mod tests {
             impressao_dtls: [8; 32],
             convite: Some("segredo".into()),
             aceito: None,
+            material_e2ee: None,
         }
     }
 

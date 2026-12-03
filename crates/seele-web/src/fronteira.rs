@@ -87,8 +87,8 @@
 //! | | 1 | `{"Recusado": {"motivo"}}` |
 //! | `escolhas_soltar_geracao(pedido)` | 0 | os números soltos |
 //! | `base64_de(bytes)` | 0 | o texto em base64 |
-//! | `volume_pedido(pedido)` | 0 | o começo do fluxo de imagem |
-//! | | 1 | `{"Recusado": {"motivo"}}` |
+//! | `volume_pedido(pedido)` | 0 | o começo do fluxo de imagem, no número que a ligação negociou (na instância da sessão) |
+//! | | 1 | `{"Recusado": {"motivo"}}`; `NotConnected` sem ligação |
 //! | `volume_prazo()` | 0 | `{"ms", "motivo"}` |
 //! | `volume_resposta_nova()` | a alça | — |
 //! | `volume_resposta_chegou(alca, pedaco)` | — | — |
@@ -140,6 +140,18 @@
 //! | `voz_esquecer(agora_ms)` | quantas alças | cada alça esquecida, u32 em little-endian |
 //! | `voz_ganhos()` | 0 | `[[alça, ganho], …]`: os volumes escolhidos na sessão, pela alça (Tarefa 2.6) |
 //!
+//! **A voz que chega pela nuvem** (N7), na instância da página: o quadro já
+//! decifrado, pela fonte opaca que o comando `fonte_da_voz` da sessão deu.
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `voz_chegou_da_nuvem(fonte, seq, carimbo, opus, agora_ms)` | 0 | como o `voz_chegou` |
+//! | | 2 | nada: a própria voz, ou a voz calada |
+//! | | 1 | `{"erro": …}` |
+//!
+//! **A cifra do grupo** (N7) não mora aqui: quem cifra e decifra quadro é o
+//! worker da `RTCRtpScriptTransform`, com o `.wasm` dele (`seele-web-cifra`).
+//!
 //! **O teste do microfone do PC** (lote C), na instância da página, à parte da
 //! voz da sala:
 //!
@@ -168,6 +180,15 @@
 //! | `voz_tocar_esquecer(alca)` | — | — |
 //! | `voz_tocar_contas()` | 0 | `{"fontes": {alça: …}, "fades", "mistura", …}` |
 //! | `voz_tocar_recepcao(agora_ms, fora)` | 0 | `{"jitter_ms", "perda", "relato": {"perda", "jitter_ms"} \| null}` |
+//! | | 1 | `{"erro": …}` |
+//!
+//! **A conta na página** (C4; `crate::conta`): entrar, abrir o cofre e as
+//! listas cifradas, pelo mesmo `seele-conta` do app. Só no `.wasm` da conta
+//! (a feature `conta`, o `seele_web_conta.wasm`).
+//!
+//! | função | devolve | na saída |
+//! |---|---|---|
+//! | `conta_operar(pedido)` | 0 | a resposta da ação (a tabela de [`crate::conta`]) |
 //! | | 1 | `{"erro": …}` |
 //!
 //! O som atravessa como bytes de `f32` em little-endian, e não como um
@@ -416,6 +437,22 @@ pub unsafe extern "C" fn chamada_operar(ptr: *const u8, len: usize) -> u32 {
     // SAFETY: repassa o contrato desta função ao de entrada.
     let bytes = unsafe { entrada(ptr, len) };
     let lido = crate::chamada::operar(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("erro").is_some());
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
+/// Uma ação da conta na página (`crate::conta`), em JSON: 0 com a
+/// resposta, ou 1 com `{"erro": …}`. Só com a feature `conta`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "conta")]
+#[no_mangle]
+pub unsafe extern "C" fn conta_operar(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::conta::operar(std::str::from_utf8(bytes).unwrap_or(""));
     let codigo = u32::from(lido.get("erro").is_some());
     dizer(lido.to_string().into_bytes(), codigo)
 }
@@ -1568,17 +1605,23 @@ pub unsafe extern "C" fn volume_pedido(ptr: *const u8, len: usize) -> u32 {
             .unwrap_or_default()
             .to_owned()
     };
+    // O carimbo é o que a sessão negociou: sem sessão, nada a pedir.
+    let Some(negociado) = protocolo_negociado() else {
+        return recusa_de_mod("NotConnected");
+    };
     let feito = if let Some(ler) = pedido.get("ler") {
         crate::volume::pedido_de_ler(
             &texto(ler, "id"),
             u32::try_from(numero_do_pedido(ler, "channel")).unwrap_or(u32::MAX),
             &texto(ler, "payload"),
+            negociado,
         )
     } else if let Some(enviar) = pedido.get("enviar") {
         crate::volume::pedido_de_enviar(
             &texto(enviar, "id"),
             &texto(enviar, "token"),
             numero_do_pedido(enviar, "bytes"),
+            negociado,
         )
     } else {
         Err("pedido-de-imagem-sem-forma".to_owned())
@@ -2408,6 +2451,53 @@ pub unsafe extern "C" fn voz_chegou(ptr: *const u8, len: usize, agora_ms: f64) -
     })
 }
 
+/// **Um quadro de voz que chegou pela nuvem**, já decifrado
+/// ([`Recepcao::chegou_da_nuvem`]): `fonte` é o bloco do comando
+/// `fonte_da_voz` da sessão (a SSRC em little-endian, que o JavaScript não
+/// lê). A saída é a do [`voz_chegou`].
+///
+/// # Safety
+///
+/// `fonte_ptr`/`fonte_len` e `opus_ptr`/`opus_len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn voz_chegou_da_nuvem(
+    fonte_ptr: *const u8,
+    fonte_len: usize,
+    seq: u32,
+    carimbo: u32,
+    opus_ptr: *const u8,
+    opus_len: usize,
+    agora_ms: f64,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`, bloco a bloco.
+    let (fonte, opus) = unsafe { (entrada(fonte_ptr, fonte_len), entrada(opus_ptr, opus_len)) };
+    let Ok(fonte) = <[u8; 4]>::try_from(fonte) else {
+        return erro_da_voz("a fonte da voz não tem quatro bytes");
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a sequência do RTP tem 16 bits; o JavaScript a passa num u32"
+    )]
+    let seq = seq as u16;
+    RECEPCAO.with(|r| {
+        let mut recepcao = r.borrow_mut();
+        let Some(recepcao) = recepcao.as_mut() else {
+            return erro_da_voz("a voz não tem recepção");
+        };
+        match recepcao.chegou_da_nuvem(u32::from_le_bytes(fonte), seq, carimbo, opus, agora_ms) {
+            Some(chegado) => {
+                let mut saida = Vec::with_capacity(10 + chegado.opus.len());
+                saida.extend_from_slice(&chegado.alca.to_le_bytes());
+                saida.extend_from_slice(&chegado.seq.to_le_bytes());
+                saida.extend_from_slice(&chegado.carimbo.to_le_bytes());
+                saida.extend_from_slice(chegado.opus);
+                dizer(saida, 0)
+            }
+            None => dizer(Vec::new(), 2),
+        }
+    })
+}
+
 /// Esquece quem calou até `agora_ms`: quantas alças, e cada uma na saída.
 #[no_mangle]
 pub extern "C" fn voz_esquecer(agora_ms: f64) -> u32 {
@@ -2687,6 +2777,22 @@ pub mod prova {
         }
     }
 
+    /// **Só para a bancada**: o `POST /v1/contas` de uma conta de teste
+    /// (`crate::conta::criar_para_a_bancada`). A página só entra.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` e `len` como em [`entrada`].
+    #[cfg(feature = "conta")]
+    #[no_mangle]
+    pub unsafe extern "C" fn conta_prova_criar(ptr: *const u8, len: usize) -> u32 {
+        // SAFETY: repassa o contrato desta função ao de `entrada`.
+        let bytes = unsafe { entrada(ptr, len) };
+        let lido = crate::conta::criar_para_a_bancada(texto_de(bytes));
+        let codigo = u32::from(lido.get("erro").is_some());
+        dizer(lido.to_string().into_bytes(), codigo)
+    }
+
     /// [`analisar_link`](super::analisar_link) com a origem dada: os casos da
     /// F1 usam `origem.invalid`, e a do produto é a `ORIGEM_DO_NAVEGADOR`.
     ///
@@ -2893,6 +2999,7 @@ mod a_tela_ligada_pelo_servidor {
             impressao_dtls: [8; 32],
             convite: None,
             aceito: None,
+            material_e2ee: None,
         })
         .unwrap();
         let _ = ligacao.chegou(&do_servidor(&ServerMessage::Challenge {
@@ -3067,6 +3174,7 @@ mod a_tela_ligada_pelo_servidor {
                     impressao_dtls: [8; 32],
                     convite: None,
                     aceito: None,
+                    material_e2ee: None,
                 },
                 crate::sessao::Escolhas::default(),
             );

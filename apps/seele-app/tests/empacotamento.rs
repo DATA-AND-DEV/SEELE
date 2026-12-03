@@ -648,10 +648,17 @@ fn todo_crate_do_produto_pode_falar_no_log() {
         if nome == "seele_tui" || nome == "seele_conformance" {
             continue;
         }
-        // Estes dois entram no web app do celular, e nunca no app de desktop
-        // cujo filtro este teste confere: rodam em `wasm`, dentro do navegador,
-        // e o registro deles é o canal de diagnóstico da página (ADR 0057).
-        if nome == "seele_web" || nome == "seele_motor_web" {
+        // Estes entram no web app do celular, e nunca no app de desktop cujo
+        // filtro este teste confere: rodam em `wasm`, dentro do navegador, e o
+        // registro deles é o canal de diagnóstico da página (ADR 0057). O
+        // `seele_web_cifra` é o `.wasm` da cifra do grupo, que só o worker da
+        // página carrega (ADR 0075).
+        if nome == "seele_web" || nome == "seele_motor_web" || nome == "seele_web_cifra" {
+            continue;
+        }
+        // O serviço de contas roda na VPS (desenho da conta, C1), como o ponto
+        // de encontro roda fora do app: nunca entra no binário de desktop.
+        if nome == "seele_contas" {
             continue;
         }
         if !fonte.contains(&format!("{nome}=info")) {

@@ -686,6 +686,50 @@ async fn sem_pasta_o_envio_volta_sem_pasta_de_perfis() -> Result<()> {
     Ok(())
 }
 
+/// **Banco em memória com a pasta dita guarda a foto e a capa** — o caso da
+/// sala pessoal (ADR 0068, `Hospedagem::iniciar_sala`). Sem a pasta, o envio
+/// voltava `SemPastaDePerfis` (o teste acima): o perfil padrão de quem entrava
+/// na ligação chegava sem as imagens, e o cartão saía sem a capa que tem num
+/// servidor. Que a sala sobe com a pasta dela, e que a pasta some com a sala, é
+/// o teste de `hospedagem.rs`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn banco_em_memoria_com_a_pasta_dita_guarda_e_entrega_a_capa() -> Result<()> {
+    let pasta = tempfile::tempdir()?;
+    let imagens = pasta.path().join("sala-perfis");
+    let config = ServerConfig {
+        name: "Sala".into(),
+        listen: SocketAddr::from(([127, 0, 0, 1], 0)),
+        database: Location::Memory,
+        perfis: Some(imagens.clone()),
+        ..ServerConfig::default()
+    };
+    let daemon = Arc::new(Daemon::bind(config).await?);
+    let endereco = daemon.local_addr()?;
+    let aceitando = Arc::clone(&daemon);
+    tokio::spawn(async move {
+        let _ = aceitando.run().await;
+    });
+
+    let mut a = abrir(endereco, 1, 12).await?;
+    let b = abrir(endereco, 2, 12).await?;
+    let capa = png(9_000, 60);
+    let resposta = a
+        .enviar_imagem(LadoDoPerfil::Capa, capa.len() as u64, capa.clone())
+        .await?;
+    assert_eq!(resposta.erro, None, "o servidor em memória recusou a capa");
+    let perfil = a.perfil_mudou(a.pessoa).await.expect("PerfilMudou");
+    assert_eq!(perfil.capa.map(|imagem| imagem.hash), Some(sha(&capa)));
+    assert!(imagens.join(hex(&sha(&capa))).is_file());
+
+    // Quem está na mesma ligação lê a capa de A, que é o que o cartão pede.
+    assert_eq!(
+        b.ler_imagem(a.pessoa, LadoDoPerfil::Capa, sha(&capa))
+            .await?,
+        Ok(capa)
+    );
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn trocar_a_imagem_apaga_a_anterior_depois_do_commit() -> Result<()> {
     let casa = casa().await?;
@@ -850,7 +894,7 @@ async fn a_varredura_tira_so_o_que_nenhum_perfil_aponta() -> Result<()> {
 
     let removidos = {
         let db = casa.daemon.server().persistence.lock().await;
-        seele_server::perfis::imagens::varrer_orfaos(&db)?
+        seele_server::perfis::imagens::varrer_orfaos(Some(&casa.imagens()), &db)?
     };
     assert_eq!(removidos, 2);
     let mut esperado = vec![hex(&sha(&usada)), "README".to_owned()];

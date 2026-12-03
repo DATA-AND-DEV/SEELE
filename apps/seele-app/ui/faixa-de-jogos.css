@@ -86,7 +86,7 @@
   box-sizing: border-box;
   padding: 16px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-negro-painel);
 }
 
@@ -97,7 +97,6 @@
   font-family: var(--seele-mono);
   font-size: 12px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -143,7 +142,7 @@
   border-radius: 10px;
   background: var(--seele-negro-absoluto);
   color: var(--seele-osso);
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 13px;
 }
 

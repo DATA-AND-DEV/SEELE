@@ -622,7 +622,13 @@ async fn revogar_entrar_no_jogo_fecha_o_tunel_aberto() -> Result<()> {
     else {
         anyhow::bail!("o t chegou sem ordem");
     };
-    let chegou: AberturaDeTunel = frame::read(&mut m_recebe).await?;
+    // No número que a sessão da máquina negociou (12), e não no desta build:
+    // uma máquina numa versão anterior recusa um carimbo que não fala.
+    let lido = frame::ler_bruto(&mut m_recebe)
+        .await
+        .map_err(|fim| anyhow::anyhow!("a abertura não chegou: {fim:?}"))?;
+    assert_eq!(lido[0], 12, "a abertura chegou carimbada com {}", lido[0]);
+    let chegou: AberturaDeTunel = seele_proto::control::decode(&lido)?;
     assert_eq!(chegou.de, Some(jogador.pessoa), "o anfitrião diz quem joga");
     assert_eq!(chegou.nome, NOME);
     let mut tres = [0_u8; 3];
@@ -891,6 +897,12 @@ async fn o_udp_vai_pela_estrela_com_a_abertura_marcada_e_a_carga_marcada() -> Re
     else {
         anyhow::bail!("o primeiro datagrama não é uma abertura marcada: {primeiro:?}");
     };
+    // No número que a sessão da máquina negociou (12), como no canal `t`.
+    assert_eq!(
+        corpo[0], 12,
+        "a abertura do j chegou carimbada com {}",
+        corpo[0]
+    );
     let chegou: AberturaDeTunel = seele_proto::control::decode(corpo)?;
     assert_eq!(chegou.de, Some(jogador.pessoa));
     assert_eq!(chegou.fluxo, 7);

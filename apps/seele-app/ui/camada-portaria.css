@@ -49,9 +49,10 @@
 }
 
 /* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada — o negro quente com a
-   grade de pontos e, sobre ele, painéis de vidro de 24px separados por 12px: o
-   cabeçalho, a fila e as camadas de entrada. */
+   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
+   por 12px: o cabeçalho, a fila e as camadas de entrada. Na 2.0 (Frequência) o
+   fundo é o grafite liso, sem a grade de pontos, e os painéis deixaram o vidro
+   pelos raios de `tokens.css`. */
 .portaria-caixa {
   position: relative;
   box-sizing: border-box;
@@ -63,10 +64,9 @@
   gap: 12px;
   padding: 16px;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   box-shadow: var(--seele-sombra);
   overflow: hidden;
 }
@@ -104,7 +104,7 @@
   padding: 2px 12px;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   border: var(--seele-b) solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -141,12 +141,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .portaria-fechar:hover { background: var(--seele-controle-hover); }
-.portaria-fechar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.portaria-fechar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O corpo é uma grade de duas colunas: a fila e o histórico à esquerda (a
    decisão que a pessoa veio tomar, e por isso a coluna larga), as camadas de
@@ -296,7 +296,7 @@
 }
 
 #portaria-ligar:hover::before { border-color: var(--seele-osso-apagado); }
-#portaria-ligar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; border-radius: var(--seele-raio-pilula); }
+#portaria-ligar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; border-radius: var(--seele-raio); }
 
 /* O estado em palavras, e nunca só por cor ou por posição de um interruptor.
    `specs/06-clientes-gui.md` pede a palavra, e aqui ela é o que separa «senha
@@ -373,7 +373,7 @@
   padding: 16px 18px;
   border: var(--seele-b) solid var(--seele-controle-borda);
   background: color-mix(in srgb, var(--seele-osso) 3.5%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 .portaria-cartao:not(:has(.portaria-veredito)) {
@@ -420,9 +420,9 @@
 .portaria-impressao {
   margin: 0;
   padding: 10px 14px;
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-azul-claro);
   background: color-mix(in srgb, var(--seele-azul-fraco) 70%, transparent);
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-padrao-azul) 40%, transparent);
@@ -445,7 +445,7 @@
 .portaria-diz {
   font-family: var(--seele-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -476,7 +476,7 @@
   color: var(--seele-osso-apagado);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .portaria-veredito-sim {
@@ -594,7 +594,7 @@
   flex-direction: column;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
 }
 
@@ -693,3 +693,175 @@
 }
 
 .portaria-acoes > button { margin: 0; }
+
+/* ---------- o convite (ADR 0071) ----------
+   As três escolhas do convite novo na mesma linha do campo de observação; a
+   nota do tipo embaixo, em palavras, porque é ela que diz o preço do VIP. */
+.portaria-escolha {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.portaria-escolha-rotulo {
+  font-family: var(--seele-mono);
+  font-size: 10px;
+  letter-spacing: var(--seele-tracking-rotulo);
+  color: var(--seele-rotulo-painel);
+}
+
+.portaria-usos-outro {
+  flex: 0 0 88px;
+  min-width: 0;
+}
+
+.portaria-convite-nota {
+  flex: 1 1 100%;
+  margin: 0;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
+}
+
+/* Um convite que já não abre fica apagado; a palavra do estado é quem diz. */
+.portaria-convite:not([data-estado="valendo"]) { opacity: 0.7; }
+
+.portaria-quem-entrou {
+  margin-top: 6px;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
+}
+
+.portaria-quem-nota { margin: 0; }
+
+.portaria-quem-lista {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portaria-quem {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.portaria-quem-nome { color: var(--seele-osso); }
+.portaria-quem-nome.ausente { font-style: italic; color: var(--seele-osso-apagado); }
+
+.portaria-quem-impressao {
+  font-family: var(--seele-codigo);
+  font-size: 11px;
+}
+
+/* O campo de onde o COPIAR LINK de um convite da lista copia: existe só pelo
+   tempo da cópia, fora da tela. */
+.portaria-copiar-oculto {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  opacity: 0;
+}
+
+/* ======================================================================
+   Fidelidade ao protótipo (Interface 2.0): «Pedidos para entrar» é uma caixa
+   compacta sobre a sessão (`Admin.tsx`, painel `requests`; `admin.css`).
+
+   A caixa deixa de encher a janela: centrada, até 760 px, numa coluna só, com
+   os pedidos primeiro e o nome do servidor embaixo do título. «Já decididos»,
+   «Convites» e «Como se entra» (senha, convite de uso único, aprovação) são
+   funções reais que o protótipo não desenhou: ficam, abaixo dos pedidos, na
+   mesma rolagem. O FECHAR vira o ✕ do canto, com o mesmo nome acessível.
+   ====================================================================== */
+@media (min-width: 701px) {
+  .camada-portaria { padding: 32px; }
+  .camada-portaria::before {
+    background: color-mix(in srgb, var(--seele-negro-absoluto) 62%, transparent);
+    opacity: 1;
+    backdrop-filter: blur(6px);
+  }
+  .portaria-caixa {
+    width: min(760px, 100%);
+    height: auto;
+    max-height: min(820px, 100%);
+    gap: 0;
+    padding: 0;
+    background: var(--seele-negro-painel);
+    border: 1px solid var(--seele-linha-forte);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+  }
+  .portaria-cabeca {
+    position: relative;
+    padding: 18px 64px 16px 20px;
+    border: 0;
+    border-bottom: 1px solid var(--seele-linha);
+    border-radius: 0;
+    background: transparent;
+  }
+  .portaria-titulos { gap: 2px; }
+  .portaria-titulo { order: 1; font-family: var(--seele-ui); font-size: 18px; font-weight: 600; letter-spacing: 0; }
+  .portaria-eyebrow { order: 2; font-family: var(--seele-ui); font-size: 12px; letter-spacing: 0; color: var(--seele-osso-apagado); }
+  .portaria-fechar {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 32px;
+    min-height: 0;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--seele-osso-apagado);
+    font-size: 0;
+  }
+  .portaria-fechar:hover { color: var(--seele-osso); background: var(--seele-selected); }
+  .portaria-fechar::before,
+  .portaria-fechar::after {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 1.65px;
+    border-radius: 1px;
+    background: currentColor;
+    transform: rotate(45deg);
+  }
+  .portaria-fechar::after { transform: rotate(-45deg); }
+  .portaria-corpo {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px 20px 20px;
+  }
+  .portaria-corpo > .portaria-rolagem,
+  .portaria-corpo > .portaria-camadas { flex: 0 0 auto; }
+  .portaria-fila-nota { margin: 8px 0 4px; }
+}
+@media (min-width: 701px) {
+  /* Dentro da caixa, sem cartão sobre cartão: a fila e as camadas direto no corpo. */
+  .portaria-corpo > .portaria-rolagem,
+  .portaria-corpo > .portaria-camadas {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .portaria-corpo > .portaria-camadas { border-top: 1px solid var(--seele-linha); padding-top: 16px; }
+  /* O título da caixa já diz «Pedidos para entrar»: o da seção fica para o leitor de tela. */
+  #portaria-secao-fila {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* O número já está na lista: o chip do estado sai da caixa (ele é `aria-hidden`). */
+  .portaria-cabeca > .portaria-chip { display: none; }
+}

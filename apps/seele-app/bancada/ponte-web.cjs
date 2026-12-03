@@ -316,10 +316,20 @@ async function asListasEOsCorpos() {
   const caso = "as listas e os corpos";
   const p = pagina();
   const nomes = (lista) => [...p.ler(lista).keys()];
+  const daPagina = [...p.ler("COMANDOS_DA_PAGINA")];
   const atendidos = [
     ...p.ler("COMANDOS_DA_PONTE"),
     ...nomes("SO_NA_CASCA_LARGA"),
+    ...daPagina,
   ];
+  // Os da página são chamados por um script dela (`invocarNaPonte("…")`): um
+  // nome que ninguém chama mais é uma porta que ninguém confere.
+  const scripts = fs.readdirSync(path.join(raiz, "ui")).filter((n) => n.endsWith(".js") && n !== "ponte-web.js")
+    .map((n) => fs.readFileSync(path.join(raiz, "ui", n), "utf8")).join("\n");
+  for (const comando of daPagina) {
+    confere(caso, scripts.includes(`invocarNaPonte("${comando}"`), `\`${comando}\` é da página e nenhum script dela o chama`);
+    confere(caso, !p.ler("COMANDOS_DA_PONTE").has(comando), `\`${comando}\` está na página e nas duas cascas`);
+  }
   const corpos = Object.keys(p.ler("ATENDIMENTOS_DA_PONTE"));
   const aFazer = new Set(nomes("AINDA_A_FAZER"));
   for (const comando of atendidos) {
@@ -352,7 +362,7 @@ async function oDominioDescontinuado() {
     const p=pagina({toque});
     p.ler(`lerOLink = async () => (${JSON.stringify(lido)})`);
     const r=await desfecho(p.invoke('analisar_convite',{link:'https://web.seele.app.br/#convite'}));
-    confere('domínio descontinuado', r.erro?.RecusaDaPonte?.frase === 'Este endereço foi aposentado. Peça um novo convite.', util.inspect(r));
+    confere('domínio descontinuado', r.erro?.RecusaDaPonte?.frase === 'Este link não funciona mais. Peça um novo convite.', util.inspect(r));
   }
 }
 
@@ -829,7 +839,7 @@ async function osMicrofones() {
   const r = await desfecho(pagina({ aparelhos }).invoke("microfones"));
   confere(caso, igual(r.ok, [
     { id: "interno", name: "Microfone interno", default: true },
-    { id: "usb", name: "MICROFONE 2", default: false },
+    { id: "usb", name: "Microfone 2", default: false },
   ]), `a lista saiu ${util.inspect(r)}`);
   const semPermissao = await desfecho(pagina({ aparelhos: [{ kind: "audioinput", deviceId: "", groupId: "", label: "" }] }).invoke("microfones"));
   confere(caso, igual(semPermissao.ok, []), `sem permissão a lista saiu ${util.inspect(semPermissao)}`);
@@ -906,7 +916,7 @@ function notificacaoDeMentira(p, { permissao = "default", resposta = "granted", 
 async function aNotificacaoDoNavegador() {
   const caso = "a notificação do navegador";
   const CONFIRMACAO = { titulo: "Notificações do SEELE ligadas", corpo: "É assim que o SEELE avisa." };
-  const pedido = { motivo: "Mencao", titulo: "Você foi chamado", corpo: "em Casa", lugar: { sessao: 4 } };
+  const pedido = { motivo: "Mencao", titulo: "Mencionaram você", corpo: "em Casa", lugar: { sessao: 4 } };
 
   // Quem nunca escolheu: desligadas, e perguntar o estado não pede permissão.
   {
@@ -946,7 +956,7 @@ async function aNotificacaoDoNavegador() {
     n.naFrente(false);
     const saiu = await desfecho(p.invoke("notificar_no_sistema", pedido));
     const mostrada = n.mostradas[2];
-    confere(caso, saiu.ok === null && mostrada?.titulo === "Você foi chamado" && mostrada?.corpo === "em Casa",
+    confere(caso, saiu.ok === null && mostrada?.titulo === "Mencionaram você" && mostrada?.corpo === "em Casa",
       `a notificação não saiu com o texto certo: ${util.inspect(saiu)} ${util.inspect(mostrada)}`);
     confere(caso, n.pedidos === 1, "notificar pediu a permissão de novo, fora de um gesto");
     await p.invoke("notificar_no_sistema", { motivo: "Porta", titulo: "Alguém\nbate\u0007  à porta ", corpo: "x".repeat(900) });

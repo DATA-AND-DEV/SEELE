@@ -22,7 +22,9 @@
 //! ```
 //!
 //! código, o nome que eu dei, o apelido visto, a última ligação, a direção, o
-//! bloqueio e, desde a 0.17, se é amigo. Texto, porque alguém vai querer
+//! bloqueio e, desde a 0.17, se é amigo. Desde o alcance (01/12/2026), mais
+//! duas: o que o amigo disse da última vez sobre ser ponte (`1`, `0` ou
+//! vazio) e quando disse. Texto, porque alguém vai querer
 //! editar à mão. Colunas novas vão sempre no fim: uma linha de antes de uma
 //! coluna a lê vazia (a de amigo, como `false`).
 //!
@@ -70,6 +72,17 @@ impl Direcao {
     }
 }
 
+/// O que um amigo disse, da última vez, sobre deixar o PC dele servir de
+/// ponte (desenho de alcance, decisão 8): é só entre os lembrados como ponte
+/// que quem liga procura, no aperto, e nunca na lista inteira.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LembrancaDoRepasse {
+    /// Se ele disse que repassa.
+    pub repassa: bool,
+    /// Quando disse, em segundos desde a época.
+    pub quando: i64,
+}
+
 /// Uma pessoa da agenda.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Contato {
@@ -87,6 +100,9 @@ pub struct Contato {
     pub bloqueado: bool,
     /// Se eu a pus na lista de amigos. Só a pessoa marca: uma ligação não.
     pub amigo: bool,
+    /// O que ela disse da última vez sobre ser ponte. `None`: nunca disse
+    /// (ou é de antes da lembrança).
+    pub repasse: Option<LembrancaDoRepasse>,
 }
 
 /// A agenda, em disco.
@@ -199,6 +215,39 @@ impl Agenda {
         self.contatos.iter().filter(|contato| contato.amigo)
     }
 
+    /// Guarda o que este código disse sobre ser ponte, numa conversa (desenho
+    /// de alcance, decisão 8). **Só para amigos**: o que um desconhecido diz
+    /// não cria linha nem muda nada (`Ok(false)`). Uma lembrança mais velha que
+    /// a guardada não a troca.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser gravado.
+    pub fn lembrar_repasse(&mut self, codigo: Codigo, repassa: bool, quando: i64) -> Result<bool> {
+        let amigo_mais_novo = self.buscar(&codigo).is_some_and(|contato| {
+            contato.amigo && contato.repasse.is_none_or(|velha| velha.quando <= quando)
+        });
+        if !amigo_mais_novo {
+            return Ok(false);
+        }
+        self.mudar(codigo, |contato| {
+            contato.repasse = Some(LembrancaDoRepasse { repassa, quando });
+        })?;
+        Ok(true)
+    }
+
+    /// Os amigos lembrados como ponte, do que disse mais recentemente para o
+    /// mais antigo: os únicos que quem liga procura no aperto.
+    #[must_use]
+    pub fn amigos_que_repassam(&self) -> Vec<&Contato> {
+        let mut lembrados: Vec<&Contato> = self
+            .amigos()
+            .filter(|contato| contato.repasse.is_some_and(|l| l.repassa) && !contato.bloqueado)
+            .collect();
+        lembrados.sort_by_key(|contato| std::cmp::Reverse(contato.repasse.map(|l| l.quando)));
+        lembrados
+    }
+
     /// Os códigos bloqueados: a lista que a campainha da sala lê.
     #[must_use]
     pub fn bloqueados(&self) -> Vec<Codigo> {
@@ -233,6 +282,7 @@ impl Agenda {
                     direcao: None,
                     bloqueado: false,
                     amigo: false,
+                    repasse: None,
                 };
                 mudanca(&mut novo);
                 contatos.push(novo);
@@ -272,8 +322,14 @@ fn gravar(caminho: &Path, contatos: &[Contato]) -> Result<()> {
     let texto: String = contatos
         .iter()
         .map(|c| {
+            // As duas colunas do alcance só saem quando há o que dizer: a
+            // linha de quem nunca disse nada sobre ser ponte fica byte a byte
+            // a de antes.
+            let repasse = c.repasse.map_or_else(String::new, |l| {
+                format!("\t{}\t{}", u8::from(l.repassa), l.quando)
+            });
             format!(
-                "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}{}\n",
                 c.codigo,
                 c.nome.as_deref().unwrap_or(""),
                 c.apelido.as_deref().unwrap_or(""),
@@ -281,6 +337,7 @@ fn gravar(caminho: &Path, contatos: &[Contato]) -> Result<()> {
                 c.direcao.map_or("", Direcao::texto),
                 u8::from(c.bloqueado),
                 u8::from(c.amigo),
+                repasse,
             )
         })
         .collect();
@@ -299,6 +356,16 @@ fn ler_linha(linha: &str) -> Option<Contato> {
     let bloqueado = campos.next() == Some("1");
     // A coluna da 0.17: uma linha de antes dela não tem o campo, e não é amigo.
     let amigo = campos.next() == Some("1");
+    // As duas do alcance: sem elas (ou fora da forma), nunca disse.
+    let repassa = match campos.next() {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    };
+    let quando = campos.next().and_then(|q| q.parse().ok());
+    let repasse = repassa
+        .zip(quando)
+        .map(|(repassa, quando)| LembrancaDoRepasse { repassa, quando });
     Some(Contato {
         codigo,
         nome,
@@ -307,6 +374,7 @@ fn ler_linha(linha: &str) -> Option<Contato> {
         direcao,
         bloqueado,
         amigo,
+        repasse,
     })
 }
 
@@ -359,6 +427,7 @@ mod tests {
                 direcao: Some(Direcao::Recebi),
                 bloqueado: false,
                 amigo: false,
+                repasse: None,
             }),
             "a ligação anotada não sobreviveu ao reabrir"
         );
@@ -512,6 +581,7 @@ mod tests {
                 direcao: Some(Direcao::Recebi),
                 bloqueado: true,
                 amigo: false,
+                repasse: None,
             }),
             "tirar dos amigos levou junto o nome, o histórico ou o bloqueio"
         );
@@ -732,5 +802,88 @@ mod tests {
             "uma leitura no meio da gravação viu {menor} de {ANTES} bloqueados, em {leituras} \
              leituras: a sala que subisse ali deixaria tocar quem está bloqueado"
         );
+    }
+
+    #[test]
+    fn so_amigo_e_lembrado_como_ponte_e_a_lembranca_volta_ao_reabrir() {
+        let caminho = nova("repasse");
+        let mut agenda = Agenda::abrir(caminho.clone()).unwrap();
+        agenda.adicionar_amigo(codigo(2), "Maria").unwrap();
+        agenda
+            .anotar_ligacao(codigo(3), "estranho", Direcao::Recebi, 1)
+            .unwrap();
+
+        assert!(agenda.lembrar_repasse(codigo(2), true, 100).unwrap());
+        assert!(
+            !agenda.lembrar_repasse(codigo(3), true, 100).unwrap(),
+            "quem não é amigo não vira ponte lembrada"
+        );
+        assert!(
+            !agenda.lembrar_repasse(codigo(4), true, 100).unwrap(),
+            "um desconhecido não ganha linha"
+        );
+        assert!(agenda.buscar(&codigo(4)).is_none());
+
+        let de_novo = Agenda::abrir(caminho).unwrap();
+        assert_eq!(
+            de_novo.buscar(&codigo(2)).unwrap().repasse,
+            Some(LembrancaDoRepasse {
+                repassa: true,
+                quando: 100
+            })
+        );
+        assert_eq!(de_novo.buscar(&codigo(3)).unwrap().repasse, None);
+        let lembrados: Vec<Codigo> = de_novo
+            .amigos_que_repassam()
+            .iter()
+            .map(|c| c.codigo)
+            .collect();
+        assert_eq!(lembrados, vec![codigo(2)]);
+    }
+
+    #[test]
+    fn desligar_e_dito_na_proxima_conversa_e_o_velho_nao_troca_o_novo() {
+        let caminho = nova("repasse-desliga");
+        let mut agenda = Agenda::abrir(caminho).unwrap();
+        agenda.adicionar_amigo(codigo(2), "Maria").unwrap();
+        agenda.adicionar_amigo(codigo(5), "Rafa").unwrap();
+        agenda.lembrar_repasse(codigo(2), true, 100).unwrap();
+        agenda.lembrar_repasse(codigo(5), true, 200).unwrap();
+        let ordem: Vec<Codigo> = agenda
+            .amigos_que_repassam()
+            .iter()
+            .map(|c| c.codigo)
+            .collect();
+        assert_eq!(ordem, vec![codigo(5), codigo(2)], "o mais recente primeiro");
+
+        assert!(!agenda.lembrar_repasse(codigo(2), false, 50).unwrap());
+        assert!(agenda.lembrar_repasse(codigo(2), false, 300).unwrap());
+        let ordem: Vec<Codigo> = agenda
+            .amigos_que_repassam()
+            .iter()
+            .map(|c| c.codigo)
+            .collect();
+        assert_eq!(ordem, vec![codigo(5)]);
+
+        agenda.bloquear(codigo(5), true).unwrap();
+        assert!(
+            agenda.amigos_que_repassam().is_empty(),
+            "um bloqueado não é procurado"
+        );
+    }
+
+    #[test]
+    fn uma_linha_de_antes_da_lembranca_le_sem_ela_e_volta_igual() {
+        let caminho = nova("repasse-antes");
+        std::fs::create_dir_all(caminho.parent().unwrap()).unwrap();
+        let linha = format!("{}\tMaria\t\t\t\t0\t1\n", codigo(2));
+        std::fs::write(&caminho, &linha).unwrap();
+        let mut agenda = Agenda::abrir(caminho.clone()).unwrap();
+        let maria = agenda.buscar(&codigo(2)).unwrap();
+        assert!(maria.amigo);
+        assert_eq!(maria.repasse, None);
+        agenda.lembrar_repasse(codigo(2), false, 7).unwrap();
+        let texto = std::fs::read_to_string(&caminho).unwrap();
+        assert!(texto.ends_with("\t0\t1\t0\t7\n"), "{texto:?}");
     }
 }

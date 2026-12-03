@@ -160,7 +160,7 @@ function instalarConversasPessoaisWeb() {
       if (voz !== criada) return;
       if (evento.tipo === "audio-fechado") { microfone = false; vista.microfone(false); }
       if (evento.tipo === "falha" && ["codificador", "captura", "reprodução"].includes(evento.onde)) {
-        fecharMicrofone(); vista.falha("O áudio parou. Tente ligar o microfone novamente.");
+        fecharMicrofone(); vista.falha("O áudio parou. Tente ligar o microfone de novo.");
       }
     } });
     voz = criada;
@@ -188,7 +188,7 @@ function instalarConversasPessoaisWeb() {
       if (capturaDoGesto === aberta) capturaDoGesto = null;
       // Trocada por outra tentativa ou pela saída: quem a trocou é que fala.
       if (erro?.vozTrocada) return;
-      vista.falha(erro?.etapaDaVoz === "microfone" ? FRASE_DO_MICROFONE_FECHADO : `NÃO DEU PARA OUVIR A LIGAÇÃO. Recarregue a página e tente de novo (${tecnicoCurto(erro)}).`);
+      vista.falha(erro?.etapaDaVoz === "microfone" ? FRASE_DO_MICROFONE_FECHADO : `Não deu para ouvir a ligação. Recarregue a página e tente de novo. (Detalhe: ${tecnicoCurto(erro)}.)`);
     });
   }
   async function abrirAVozQueAindaNasce() {
@@ -253,7 +253,7 @@ function instalarConversasPessoaisWeb() {
     servico?.destruir(); servico = null; preparando = null;
     globalThis.alertasSonoros?.notarFase(fase, "encerrada");
     fase = "encerrada"; vista.estado({ estado: fase });
-    entrada.textContent = "CONVERSAR POR LINK";
+    entrada.textContent = "Conversar por link";
   }
   /**
    * A frase de uma conversa que o transporte encerrou. Quem já estava dentro
@@ -277,11 +277,11 @@ function instalarConversasPessoaisWeb() {
     const vez = geracao;
     const promessa = (async () => {
       const faltam = [["conexão direta", typeof RTCPeerConnection === "function"], ["WebAssembly", typeof WebAssembly === "object"],
-        ["codificador de voz", typeof AudioEncoder === "function"], ["decodificador de voz", typeof AudioDecoder === "function"],
-        ["saída de áudio", typeof AudioContext === "function" && typeof AudioWorkletNode === "function"],
-        ["captura de áudio", typeof navigator.mediaDevices?.getUserMedia === "function"]].filter(([, existe]) => !existe).map(([nome]) => nome);
+        ["envio de voz", typeof AudioEncoder === "function"], ["recebimento de voz", typeof AudioDecoder === "function"],
+        ["saída de som", typeof AudioContext === "function" && typeof AudioWorkletNode === "function"],
+        ["microfone", typeof navigator.mediaDevices?.getUserMedia === "function"]].filter(([, existe]) => !existe).map(([nome]) => nome);
       if (faltam.length) {
-        const erro = new Error(`ESTE NAVEGADOR NÃO CONSEGUE FAZER LIGAÇÕES DE VOZ. Abra no Chrome, Edge, Firefox ou Safari atualizados (falta: ${faltam.join(", ")}).`);
+        const erro = new Error(`Este navegador não consegue fazer ligações de voz. Abra no Chrome, Edge, Firefox ou Safari atualizados (falta: ${faltam.join(", ")}).`);
         erro.capacidadeAusente = true; throw erro;
       }
       return criarServicoDeChamadasWeb({
@@ -319,7 +319,7 @@ function instalarConversasPessoaisWeb() {
         // Acabou sem ninguém desligar: a tela diz por quê (`FRASES_DA_CONVERSA_DIRETA`).
         if (fase === "encerrada" && estado.motivo === "conexao") vista.falha(porQueAConexaoAcabou(faseAnterior, estado.apelido));
         if (fase === "tocando") vista.abrir({ apelido: nomeLocal() });
-        entrada.textContent = viva() ? "VOLTAR À CONVERSA" : "CONVERSAR POR LINK";
+        entrada.textContent = viva() ? "Voltar à conversa" : "Conversar por link";
         if (fase === "encerrada") { soltarMidia(); if (servico) void prepararVoz(servico).catch(() => {}); }
         if (fase === "tocando" && servico) void prepararVoz(servico).catch(() => {});
       },
@@ -394,7 +394,7 @@ function instalarConversasPessoaisWeb() {
         if (erro.status === 404 || String(erro.message).endsWith("SemRegistro")) {
           vista.fechar(); return { ausente: true };
         }
-        vista.falha(`NÃO DEU PARA LIGAR. Tente de novo daqui a pouco (${tecnicoCurto(erro)}).`); throw erro;
+        vista.falha(`Não foi possível ligar. Tente de novo daqui a pouco (${tecnicoCurto(erro)}).`); throw erro;
       }
     },
     atender: () => { abrirAudioNoGesto(); return servico?.atender({ apelido: nomeLocal() }); }, recusar: () => servico?.recusar(), encerrar: terminar,
@@ -438,7 +438,7 @@ function instalarConversasPessoaisWeb() {
   const retomarRecepcao = () => {
     if (servico || preparando) return;
     void preferenciaDeReceberPessoalWeb()
-      .then(receber => window.seelePessoalWeb.receber(receber)).catch(erro => vista.falha(`NÃO DEU PARA VOLTAR A RECEBER LIGAÇÕES. Recarregue a página (${tecnicoCurto(erro)}).`));
+      .then(receber => window.seelePessoalWeb.receber(receber)).catch(erro => vista.falha(`Você parou de receber ligações. Recarregue a página. (Detalhe: ${tecnicoCurto(erro)}.)`));
   };
   window.addEventListener("pageshow", retomarRecepcao);
   document.addEventListener("resume", retomarRecepcao);

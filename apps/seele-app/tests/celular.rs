@@ -227,6 +227,13 @@ const COM_O_DESKTOP_FORA_DO_CELULAR: &[&str] = &[
     "tela-sessao.css",
     "tela-chamada.css",
     "redesenho-019-mods.css",
+    // A boas-vindas da entrada (ADR 0078) é só do computador, e se esconde do
+    // celular pela mesma forma negativa: o celular entra pelo convite.
+    "boas-vindas.css",
+    // A fidelidade ao protótipo aprovado da 2.0 (a sessão e a chamada no
+    // computador) se escreve inteira na forma negativa; a positiva continua
+    // reprovada nela (a Chama da página mora em `larga-base.css`).
+    "fidelidade-2.css",
 ];
 
 const LEITURAS_DA_MARCA: &[&str] = &[
@@ -950,10 +957,14 @@ fn a_casca_veste_a_sala_uma_vez_e_antes_da_reconciliacao() {
         "o CASCA.vestirASala tem de estar no desenharCanais, antes do reconciliarALista da coluna de salas"
     );
 
+    // Desde a fidelidade ao protótipo da 2.0 o ponto tem o feitio do
+    // computador por padrão (a sala como item de lista, `vestirASalaComoItem`),
+    // e o celular o troca inteiro pelo dele: um script do celular carregado no
+    // desktop continua sem efeito, porque é o `base.js` quem declara o padrão.
     let base = codigo_de("base.js", &ler("base.js"));
     assert!(
-        base.contains("vestirASala: (_item, _sala, _snapshot) => {}"),
-        "o CASCA do base.js tem de declarar o vestirASala vazio: no desktop, o ponto não faz nada"
+        base.contains("vestirASala: (item, sala) => vestirASalaComoItem(item, sala)"),
+        "o CASCA do base.js tem de declarar o vestirASala com o feitio do computador, e nada mais"
     );
 }
 

@@ -271,6 +271,8 @@ uso() {
 "  TAURI_SIGNING_PRIVATE_KEY_PASSWORD    a senha dela" \
 "  SEELE_WINDOWS_SSH                     usuário@máquina do Windows" \
 "  SEELE_WINDOWS_REPO                    o repositório lá (hoje: C:\\SEELE)" \
+"  SEELE_BATERIA_SEM_WINDOWS=sim         com --validado: os testes do Windows não" \
+"                                        rodaram, e o corpo do release diz isso" \
 "  SEELE_ENCONTRO_DO_PORTAO              o ponto que o portão do ENC/2 confere" \
 "                                        (padrão: rendzvous.seele.sh)" \
 "  SEELE_MANIFESTO_ANTERIOR              manifestos a acumular além do publicado" \
@@ -789,12 +791,19 @@ linha_da_bateria() {
         # `uso`), e a rodada que só refaz a publicação, com `--pular` nos três,
         # não pede o Windows — e a linha diria que a bateria de lá não rodou.
         lb_onde="aqui (fmt, clippy, testes, cargo deny, roteiros da casca) e no Windows (testes)"
+        # A exceção dita por quem publica: os testes do workspace no Windows não
+        # rodaram (a 2.0.0 saiu assim, por decisão do dono, com a máquina de lá
+        # sem disco para o build de testes). Aí a linha não pode dizer que rodaram.
         lb_xtask=""
+        if [ "${SEELE_BATERIA_SEM_WINDOWS:-}" = sim ]; then
+            lb_onde="aqui (fmt, clippy, testes, cargo deny, roteiros da casca)"
+            lb_xtask=" Os testes do workspace no Windows não rodaram nesta versão."
+        fi
         if [ "${5:-nao}" = sim ]; then
-            lb_xtask=" Os testes do \`xtask\`, que estão entre o que mudou, rodaram de novo aqui."
+            lb_xtask="$lb_xtask Os testes do \`xtask\`, que estão entre o que mudou, rodaram de novo aqui."
         fi
         if [ -z "${4:-}" ]; then
-            printf '%s\n' "Bateria: rodou $lb_onde sobre este mesmo commit (\`$3\`), numa rodada anterior desta publicação."
+            printf '%s\n' "Bateria: rodou $lb_onde sobre este mesmo commit (\`$3\`), numa rodada anterior desta publicação.$lb_xtask"
             return 0
         fi
         printf '%s\n' "Bateria: rodou $lb_onde sobre o commit \`$3\`, numa rodada anterior desta publicação. Dele até o commit publicado só mudou o que não entra nos pacotes: $4.$lb_xtask"
@@ -1360,6 +1369,18 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/qualidade-da-voz.cjs
     uma_bancada node apps/seele-app/bancada/avatares-do-mod.cjs
     uma_bancada node apps/seele-app/bancada/diagnostico-de-mods.cjs
+    uma_bancada node apps/seele-app/bancada/aviso-de-qualidade.cjs
+    uma_bancada node apps/seele-app/bancada/copiar-diagnostico.cjs
+    uma_bancada node apps/seele-app/bancada/entrar-em-mais-um.cjs
+    uma_bancada node apps/seele-app/bancada/adicionar-servidor.cjs
+    uma_bancada node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs
+    uma_bancada node apps/seele-app/bancada/painel-da-chamada.cjs
+    uma_bancada node apps/seele-app/bancada/convite-vip.cjs
+    uma_bancada node apps/seele-app/bancada/relay-da-cloudflare.cjs
+    uma_bancada node apps/seele-app/bancada/nuvem-na-rede.cjs
+    uma_bancada node apps/seele-app/bancada/caminho-na-tela.cjs
+    uma_bancada node apps/seele-app/bancada/ponte-no-servidor.cjs
+    uma_bancada node apps/seele-app/bancada/conta.cjs
     uma_bancada node apps/seele-app/bancada/ajustes-v013.cjs
     uma_bancada node apps/seele-app/bancada/escolha-de-versao-de-mod.cjs
     uma_bancada node apps/seele-app/bancada/gif-na-conversa.cjs
@@ -1382,12 +1403,20 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/voz-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/recepcao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/identidade-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+    # A conta na página (C4), contra o `seele-contas` de verdade.
+    cargo build --quiet --package seele-contas ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
+    uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).
     cargo build --quiet --package seele-server --example servidor_da_bancada ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS servidor_da_bancada"
     uma_bancada node apps/seele-app/bancada/sessao-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
     uma_bancada node apps/seele-app/bancada/varias-vozes-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada target/wasm32-wasip1/release/seele_motor_web.wasm
+    # A voz e a tela pela nuvem (N7, ADR 0075), contra o SFU de teste que o
+    # mesmo servidor sobe com `--nuvem-de-teste`: nada chama a Cloudflare.
+    uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada chromium
+    uma_bancada node apps/seele-app/bancada/nuvem-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_cifra.wasm target/debug/examples/servidor_da_bancada webkit
     # A portaria-da-bancada, fora do workspace, como o passo do ci.yml a monta.
     # **O binário é o recém-montado, e a falta do fonte é vermelho.** Um
     # `target/debug/portaria-da-bancada` de outra rodada seria executado e
@@ -1418,6 +1447,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/entrada-celular-sem-marca.cjs
     uma_bancada node apps/seele-app/bancada/entrada-prazos.cjs
     uma_bancada node apps/seele-app/bancada/entrada-simples.cjs
+    uma_bancada node apps/seele-app/bancada/boas-vindas-uma-marca.cjs
     uma_bancada node apps/seele-app/bancada/link-na-aba-aberta.cjs
     uma_bancada node apps/seele-app/bancada/sessao-flush-pendente.cjs
     uma_bancada node apps/seele-app/bancada/tags.cjs
@@ -1510,6 +1540,11 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/sala-pelo-codigo.cjs target/debug/seele-encontro target/debug/examples/sala_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada node apps/seele-app/bancada/codigo-do-servidor.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
     uma_bancada python3 tools/bancada-do-celular.py "$TEMPORARIO/bancada-do-celular"
+    # A página num servidor cego (ADR 0076), com o pacote do `pacote-web` acima
+    # e o `seeled` de verdade.
+    cargo build --quiet --package seele-server --bin seeled ||
+        BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seeled"
+    uma_bancada python3 tools/bancada-cega.py
     if [ -n "$BANCADAS_VERMELHAS" ]; then
         printf 'bancadas que reprovaram:%s\n' "$BANCADAS_VERMELHAS"
         return 1

@@ -196,6 +196,9 @@ pub(crate) struct Compartilhado {
     /// larga o `Recebe`. Desarmada, custa uma leitura atômica.
     pub(crate) pausa_de_teste: crate::teste::PausaDeTeste,
     pub(crate) contadores: ContadoresVivos,
+    /// O relay por onde o caminho nomeado anda, se anda por um
+    /// ([`Conexao::relay`]).
+    pub(crate) relay: Mutex<Option<crate::OrigemDoRelay>>,
 }
 
 impl Compartilhado {
@@ -293,14 +296,26 @@ pub(crate) enum Comando {
     },
     Discar {
         discagem: crate::Discagem,
+        relays: Vec<crate::Alocacao>,
         resposta: oneshot::Sender<Result<Conexao, crate::FalhaAoDiscar>>,
     },
     /// Um `CHAMADO` que passou pelo teto de furos (`Ponta::chamado`).
     Chamado {
         credencial: String,
         candidatos: Vec<std::net::SocketAddr>,
+        /// As alocações do anfitrião que este par usa como candidato `relay`
+        /// local (`Ponta::chamado_com_relays`); vazio é o `CHAMADO` de sempre.
+        relays: Vec<crate::Alocacao>,
     },
     Anfitriao(Option<Box<crate::ConfigDoAnfitriao>>),
+    /// Aloca num relay TURN (`Ponta::alocar`).
+    Alocar {
+        relay: crate::Relay,
+        pares: Vec<std::net::IpAddr>,
+        resposta: oneshot::Sender<Result<crate::Alocacao, crate::FalhaDoRelay>>,
+    },
+    /// A última cópia de uma `Alocacao` caiu: libera no servidor.
+    Desalocar(u64),
     Desligar,
 }
 
@@ -647,6 +662,14 @@ impl Conexao {
             .lock()
             .map(|r| *r)
             .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)))
+    }
+
+    /// **O relay por onde o caminho que o ICE nomeou anda**, se anda por um:
+    /// a Cloudflare de quem liga ou o repasse de um amigo. `None` é caminho
+    /// direto. Muda se o ICE trocar de caminho.
+    #[must_use]
+    pub fn relay(&self) -> Option<crate::OrigemDoRelay> {
+        self.comp.relay.lock().ok().and_then(|r| r.clone())
     }
 
     /// Um número desta conexão, único no processo enquanto ela vive.

@@ -41,7 +41,7 @@ use seele_proto::cargos::RecusaDeAcaoDeMod;
 use seele_proto::ids::PersonId;
 use seele_proto::mods::Poder;
 use seele_proto::tunel::{
-    datagrama_de_abertura, ler_datagrama_j, AberturaDeTunel, DatagramaJ, MotivoDoFimDoTunel,
+    datagrama_de_abertura_em, ler_datagrama_j, AberturaDeTunel, DatagramaJ, MotivoDoFimDoTunel,
     ProtocoloDeTunel, RecusaDeTunel, TipoDeCanalDeTunel, ACAO_ENTRAR_NO_JOGO,
 };
 
@@ -213,6 +213,9 @@ pub struct Rota {
     pub maquina: PersonId,
     /// A conexão da máquina.
     pub conexao: Conexao,
+    /// O número que a sessão da máquina negociou: a [`AberturaDeTunel`] que
+    /// vai a ela sai nele, e não no desta build (uma máquina 1.2 não lê 16).
+    pub versao_da_maquina: u8,
     /// Morre quando a concessão de quem abriu o canal acaba.
     pub vigia: tokio::sync::watch::Receiver<()>,
     /// Os bytes repassados deste túnel.
@@ -246,8 +249,9 @@ impl Drop for CanalRepassado {
 #[derive(Default)]
 pub struct Tuneis {
     servidos: HashMap<Chave, Entrada>,
-    /// As conexões das máquinas que servem, por `stable_id`.
-    conexoes: HashMap<u64, Conexao>,
+    /// As conexões das máquinas que servem, por `stable_id`, com o número que
+    /// a sessão de cada uma negociou: a abertura do canal sai nele.
+    conexoes: HashMap<u64, (Conexao, u8)>,
     contadores: HashMap<Chave, Arc<AtomicU64>>,
     sem_concessao: AtomicU64,
     /// Quantos canais cada pessoa tem hoje repassados. Atrás do próprio
@@ -321,8 +325,8 @@ impl Tuneis {
 
     /// Guarda a conexão de uma máquina que serve, para o repasse abrir canais
     /// nela. Sai em [`Self::saiu`].
-    pub fn registrar_conexao(&mut self, id: u64, conexao: Conexao) {
-        self.conexoes.insert(id, conexao);
+    pub fn registrar_conexao(&mut self, id: u64, conexao: Conexao, versao: u8) {
+        self.conexoes.insert(id, (conexao, versao));
     }
 
     /// A máquina para de servir. Só a dona do nome pode; quem estava dentro
@@ -638,7 +642,7 @@ impl Tuneis {
         if !tipo_combina(canal_ordenado, abertura.tipo, entrada.protocolo) {
             return Err(CorteDeCanal::TipoErrado);
         }
-        let conexao = self
+        let (conexao, versao_da_maquina) = self
             .conexoes
             .get(&entrada.conexao)
             .cloned()
@@ -656,6 +660,7 @@ impl Tuneis {
         Ok(Rota {
             maquina,
             conexao,
+            versao_da_maquina,
             vigia,
             contador,
         })
@@ -826,6 +831,7 @@ pub async fn atender_servir(
     maquina: PersonId,
     id_da_conexao: u64,
     conexao: &Conexao,
+    versao: u8,
     pedido: PedidoDeTunel<'_>,
 ) -> Result<(), RecusaDeTunel> {
     // O que vem de fora antes dos cadeados dos livros.
@@ -871,7 +877,7 @@ pub async fn atender_servir(
     }
     let mut livro = server.tuneis();
     livro.servir(maquina, id_da_conexao, pedido, &poderes)?;
-    livro.registrar_conexao(id_da_conexao, conexao.clone());
+    livro.registrar_conexao(id_da_conexao, conexao.clone(), versao);
     drop(livro);
     drop(maquinas);
     Ok(())
@@ -1329,7 +1335,9 @@ async fn repassar_t(
         de: Some(de),
         ..abertura.clone()
     };
-    if let Err(erro) = crate::frame::write(&mut m_envio, &reescrita).await {
+    if let Err(erro) =
+        crate::frame::write_em(&mut m_envio, rota.versao_da_maquina, &reescrita).await
+    {
         tracing::warn!(
             mod_id = %abertura.mod_id,
             tunel = %abertura.nome,
@@ -1452,7 +1460,7 @@ async fn repassar_j(
         de: Some(de),
         ..abertura.clone()
     };
-    let quadro = match datagrama_de_abertura(&reescrita) {
+    let quadro = match datagrama_de_abertura_em(rota.versao_da_maquina, &reescrita) {
         Ok(quadro) => quadro,
         Err(erro) => {
             tracing::warn!(

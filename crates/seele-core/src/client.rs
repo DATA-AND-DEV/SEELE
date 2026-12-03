@@ -257,9 +257,21 @@ pub use seele_sessao::SessionInfo;
 #[derive(Clone)]
 pub struct MediaChannel {
     connection: crate::transporte::Conexao,
+    /// A voz pela nuvem (ADR 0075): com ela ligada, a voz sai por ela, e o que
+    /// chega dela entra aqui como se tivesse vindo de quem hospeda.
+    nuvem: Option<crate::nuvem::membro::VozDaNuvem>,
+    /// A cifra da voz num servidor cego (ADR 0076).
+    cega: crate::midia_cega::MidiaCega,
 }
 
 impl MediaChannel {
+    /// A cifra da mídia desta conexão num servidor cego (ADR 0076): quem
+    /// segura a sessão lhe dá as chaves e os remetentes.
+    #[must_use]
+    pub fn midia_cega(&self) -> crate::midia_cega::MidiaCega {
+        self.cega.clone()
+    }
+
     /// Sends one media datagram, on the `voz` channel of the link (unordered,
     /// no retransmission: D4 da 0.17).
     ///
@@ -271,6 +283,14 @@ impl MediaChannel {
     /// Fails if the datagram is larger than `seele_enlace::MAX_VOZ` or the
     /// connection is gone.
     pub fn send(&self, datagram: Vec<u8>) -> Result<()> {
+        // Num servidor cego o Opus sai cifrado, e sem remetente ainda não sai.
+        let Some(datagram) = self.cega.cifrar_datagrama(datagram) else {
+            return Ok(());
+        };
+        if let Some(nuvem) = self.nuvem.as_ref().filter(|n| n.ligada()) {
+            nuvem.mandar(&datagram);
+            return Ok(());
+        }
         self.connection
             .send_datagram(datagram)
             .map_err(|recusa| anyhow::anyhow!("a voz não saiu: {recusa:?}"))
@@ -282,10 +302,32 @@ impl MediaChannel {
     ///
     /// Fails when the connection closes.
     pub async fn next(&self) -> Result<Vec<u8>> {
-        self.connection
-            .read_datagram()
-            .await
-            .map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"))
+        // Num servidor cego o que não abre (ou é a voz calada) não chega.
+        loop {
+            let datagrama = self.next_cru().await?;
+            if let Some(datagrama) = self.cega.decifrar_datagrama(datagrama) {
+                return Ok(datagrama);
+            }
+        }
+    }
+
+    async fn next_cru(&self) -> Result<Vec<u8>> {
+        let Some(nuvem) = self.nuvem.as_ref() else {
+            return self
+                .connection
+                .read_datagram()
+                .await
+                .map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"));
+        };
+        // A voz chega por quem hospeda (os membros que não estão na nuvem, e
+        // todos quando ela está desligada) e pela nuvem. As duas esperas são
+        // seguras de cancelar: são filas.
+        tokio::select! {
+            lido = self.connection.read_datagram() => {
+                lido.map_err(|motivo| anyhow::anyhow!("a conexão acabou: {motivo:?}"))
+            }
+            Some(datagrama) = nuvem.proximo() => Ok(datagrama),
+        }
     }
 }
 
@@ -496,6 +538,19 @@ pub struct Client {
     ida_e_volta_da_sonda: Option<(std::time::Duration, u64)>,
     /// A mídia RTP desta conexão (ADR 0067), quando o servidor a fala.
     midia: Option<MidiaDoCliente>,
+    /// A nuvem de voz e tela (protocolo 15, ADR 0075), quando o servidor a
+    /// fala. Ela só sai do chão se quem hospeda a ligar (`NuvemLigada`).
+    nuvem: Option<crate::nuvem::membro::NuvemDoCliente>,
+    /// A cifra da mídia num servidor cego (ADR 0076): a voz, a tela e a
+    /// câmera desta conexão, e o que chega delas. Num servidor comum deixa
+    /// passar como veio.
+    midia_cega: crate::midia_cega::MidiaCega,
+    /// As transmissões que esta sessão pediu para assistir: a volta da nuvem
+    /// pede de novo cada uma (ADR 0075, item 8).
+    assistidas: std::collections::BTreeSet<ScreenId>,
+    /// A abertura da geração atual da transmissão desta pessoa pela mídia: a
+    /// volta da nuvem a manda de novo, pelo caminho de hoje.
+    ultima_abertura: Option<[u8; seele_proto::screen::SCREEN_HEADER_LEN]>,
     /// Fluxos de tela, já aceitos e classificados pelo roteador.
     ///
     /// Atrás de um `Mutex` embora só um lugar o leia: quem o lê é um braço de
@@ -715,7 +770,12 @@ impl Client {
             impressao,
             impressao_dtls_local: connection.impressao_dtls_local(),
             aceito: aceito.map(str::to_owned),
-        });
+        })
+        // **Pela ponte de um amigo, a entrada diz** (protocolo 14, ADR 0074):
+        // o caminho que o ICE nomeou anda pelo repasse dele. Quem hospeda
+        // decide se aceita antes da sessão existir, e a lista de pessoas marca
+        // a entrada. O relay da Cloudflare e o de quem hospeda não são ponte.
+        .pela_ponte(nome_da_ponte(connection.relay()));
         let (session, carimbo) = handshake(
             &mut send,
             &mut recv,
@@ -889,8 +949,22 @@ impl Client {
             None
         };
 
+        // **A nuvem (protocolo 15).** Ela recebe a tela que desce pelo mesmo
+        // destino da faixa da mídia, e diz `NuvemPossivel` pela fila dela, que
+        // o motor escreve.
+        let nuvem = (carimbo >= PROTOCOLO_DA_NUVEM).then(|| {
+            let descendo = midia.as_ref().map_or_else(DestinoDaFaixa::default, |m| {
+                std::sync::Arc::clone(&m.descendo)
+            });
+            crate::nuvem::membro::NuvemDoCliente::comecar(descendo)
+        });
+
         Ok(Self {
             midia,
+            nuvem,
+            midia_cega: crate::midia_cega::MidiaCega::default(),
+            assistidas: std::collections::BTreeSet::new(),
+            ultima_abertura: None,
             connection,
             send,
             carimbo,
@@ -1010,8 +1084,56 @@ impl Client {
     #[must_use]
     pub fn media(&self) -> MediaChannel {
         MediaChannel {
+            cega: self.midia_cega.clone(),
             connection: self.connection.clone(),
+            nuvem: self
+                .nuvem
+                .as_ref()
+                .map(crate::nuvem::membro::NuvemDoCliente::voz),
         }
+    }
+
+    /// A cifra da mídia desta conexão num servidor cego (ADR 0076).
+    #[must_use]
+    pub fn midia_cega(&self) -> crate::midia_cega::MidiaCega {
+        self.midia_cega.clone()
+    }
+
+    /// Usa esta cifra de mídia, e não a que a conexão trouxe: quem segura a
+    /// sessão a carrega através das reconexões.
+    pub fn usar_midia_cega(&mut self, cega: crate::midia_cega::MidiaCega) {
+        self.midia_cega = cega;
+    }
+
+    /// A nuvem desta conexão (protocolo 15), se o servidor a fala.
+    #[must_use]
+    pub const fn nuvem(&self) -> Option<&crate::nuvem::membro::NuvemDoCliente> {
+        self.nuvem.as_ref()
+    }
+
+    /// A voz e a tela desta conexão saem pela nuvem agora.
+    #[must_use]
+    pub fn pela_nuvem(&self) -> bool {
+        self.nuvem
+            .as_ref()
+            .is_some_and(crate::nuvem::membro::NuvemDoCliente::ligada)
+    }
+
+    /// A conexão com a nuvem que leva a transmissão desta pessoa agora, e o
+    /// número dela: de onde o teto da tela lê a banda enquanto a nuvem está
+    /// ligada (N13). `None` sem nuvem ligada.
+    #[must_use]
+    pub fn banda_da_nuvem(&self) -> Option<(u64, seele_enlace::nuvem::RemetenteDaNuvem)> {
+        self.nuvem.as_ref().and_then(|nuvem| nuvem.tela().banda())
+    }
+
+    /// Escreve no controle o que a nuvem pediu, com o portão da versão.
+    ///
+    /// # Errors
+    ///
+    /// Se o fluxo de controle fechou, ou o servidor não fala a mensagem.
+    pub async fn escrever_da_nuvem(&mut self, mensagem: &ClientMessage) -> Result<()> {
+        self.escrever_com_portao(mensagem).await
     }
 
     /// Sends one media datagram.
@@ -1538,6 +1660,27 @@ impl Client {
 
     /// Escreve uma mensagem **depois de conferir o portão de versão**: a que o
     /// servidor negociado não conhece não sai.
+    /// Escreve uma mensagem do servidor cego (ADR 0076): só as `Cego*` que o
+    /// app manda, e só a um servidor que negociou o fio delas (o portão de
+    /// sempre). Qualquer outra é recusada aqui, sem sair: esta porta não é um
+    /// atalho para o resto do vocabulário.
+    ///
+    /// # Errors
+    ///
+    /// [`ServidorAntigo`], uma mensagem que não é cega, ou o fluxo fechado.
+    pub async fn escrever_cego(&mut self, mensagem: &ClientMessage) -> Result<()> {
+        if !matches!(
+            mensagem,
+            ClientMessage::CegoNovaEpoca { .. }
+                | ClientMessage::CegoEntregar { .. }
+                | ClientMessage::CegoCriarConvite { .. }
+                | ClientMessage::CegoPedirRemetente
+        ) {
+            anyhow::bail!("só as mensagens cegas saem por esta porta");
+        }
+        self.escrever_com_portao(mensagem).await
+    }
+
     async fn escrever_com_portao(&mut self, mensagem: &ClientMessage) -> Result<()> {
         if let Err(erro) = seele_sessao::perfil::portao_do_cliente(mensagem, self.carimbo) {
             return Err(anyhow::Error::new(ServidorAntigo(erro)));
@@ -1686,6 +1829,24 @@ impl Client {
             .recv()
             .await
             .ok_or_else(|| anyhow::anyhow!("o fluxo de controle fechou"))?;
+        // A nuvem lê o que é dela (e quem é quem), sem tirar nada da casca.
+        if let Some(nuvem) = &self.nuvem {
+            nuvem.ouvir(&event);
+        }
+        if let ServerMessage::ScreenShareStopped { screen, .. } = &event {
+            self.assistidas.remove(screen);
+            let minha = self
+                .ultima_abertura
+                .and_then(|a| {
+                    seele_proto::screen::ScreenHeader::decode(&a)
+                        .ok()
+                        .map(|(c, _)| c.screen)
+                })
+                .is_some_and(|minha| minha == *screen);
+            if minha {
+                self.parou_de_transmitir();
+            }
+        }
         // O tempo de ida e volta é medido aqui, e não na tarefa que lê: o
         // `Ping` é enviado por este objeto, e só ele sabe quando.
         if let ServerMessage::Pong { timestamp } = event {
@@ -1972,6 +2133,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn stop_screen_share(&mut self) -> Result<()> {
+        self.parou_de_transmitir();
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2018,6 +2180,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn watch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.insert(screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2037,6 +2200,7 @@ impl Client {
     ///
     /// Fails if the control stream is closed.
     pub async fn unwatch_screen(&mut self, screen: ScreenId) -> Result<()> {
+        self.assistidas.remove(&screen);
         frame::write_em(
             &mut self.send,
             self.carimbo,
@@ -2136,13 +2300,18 @@ impl Client {
     /// `&self` não atravessaria o `tokio::spawn`.
     #[must_use]
     pub fn escoadouro_de_tela(&self) -> crate::bomba::Escoadouro {
-        let escoadouro = crate::bomba::Escoadouro::nova(self.connection.clone());
+        let escoadouro = crate::bomba::Escoadouro::nova(self.connection.clone())
+            .com_midia_cega(self.midia_cega.clone());
         match &self.midia {
             // Com a mídia ligada, a transmissão sobe por ela: o escoadouro
             // leva o remetente e por onde dizer a abertura de cada geração.
             Some(midia) => escoadouro.pela_midia(crate::bomba::SaidaDeMidia {
                 remetente: midia.remetente.clone(),
                 avisos: midia.avisos.clone(),
+                nuvem: self
+                    .nuvem
+                    .as_ref()
+                    .map(crate::nuvem::membro::NuvemDoCliente::tela),
             }),
             None => escoadouro,
         }
@@ -2174,8 +2343,57 @@ impl Client {
         &mut self,
         abertura: [u8; seele_proto::screen::SCREEN_HEADER_LEN],
     ) -> Result<()> {
+        self.ultima_abertura = Some(abertura);
+        // Com a nuvem ligada, a tela (ou a câmera) e o som dela são publicados.
+        if let (Some(nuvem), Ok((cabecalho, _))) = (
+            &self.nuvem,
+            seele_proto::screen::ScreenHeader::decode(&abertura),
+        ) {
+            nuvem.transmitir(Some(cabecalho.source));
+        }
         self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
             .await
+    }
+
+    /// A transmissão desta pessoa acabou: a volta da nuvem não a reabre.
+    fn parou_de_transmitir(&mut self) {
+        self.ultima_abertura = None;
+        if let Some(nuvem) = &self.nuvem {
+            nuvem.transmitir(None);
+        }
+    }
+
+    /// **A volta da nuvem** (ADR 0075, item 8): a voz já voltou sozinha (o
+    /// [`MediaChannel`] olha a cada envio); aqui, o que se pede de novo ao
+    /// servidor pelo caminho de hoje: cada tela assistida (`WatchScreen`) e a
+    /// abertura da transmissão desta pessoa, se há uma. O quadro-chave que a
+    /// segue é pedido por quem chama.
+    ///
+    /// # Errors
+    ///
+    /// Se o fluxo de controle fechou.
+    pub async fn voltar_da_nuvem(&mut self) -> Result<()> {
+        for screen in self.assistidas.clone() {
+            frame::write_em(
+                &mut self.send,
+                self.carimbo,
+                &ClientMessage::WatchScreen { screen },
+            )
+            .await?;
+        }
+        if let Some(abertura) = self.ultima_abertura {
+            self.escrever_com_portao(&ClientMessage::TelaPorMidia { abertura })
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// A fila do que a nuvem pede ao motor, se o servidor a fala.
+    #[must_use]
+    pub fn fila_da_nuvem(&self) -> Option<crate::nuvem::membro::FilaDaNuvem> {
+        self.nuvem
+            .as_ref()
+            .map(crate::nuvem::membro::NuvemDoCliente::fila)
     }
 
     /// Uma transmissão alheia passa a descer pela faixa da mídia
@@ -2210,6 +2428,11 @@ impl Client {
         }
     }
 }
+
+/// O protocolo em que a voz e a tela podem sair pela nuvem (ADR 0075): o
+/// primeiro que fala o `NuvemPossivel`.
+pub const PROTOCOLO_DA_NUVEM: u8 =
+    seele_proto::vocabulario::desde_do_cliente(&ClientMessage::NuvemPossivel);
 
 /// A variável de ambiente que mantém o vídeo no canal `u` mesmo com um
 /// servidor que fala RTP (ADR 0067). Com qualquer valor.
@@ -2248,7 +2471,7 @@ const ENTRE_PEDIDOS_DE_CHAVE: std::time::Duration = std::time::Duration::from_se
 const QUADROS_GUARDADOS: usize = 64;
 const VALIDADE_DOS_GUARDADOS: std::time::Duration = std::time::Duration::from_secs(2);
 
-type DestinoDaFaixa = std::sync::Arc<
+pub(crate) type DestinoDaFaixa = std::sync::Arc<
     std::sync::Mutex<
         Option<(
             u64,
@@ -2256,6 +2479,117 @@ type DestinoDaFaixa = std::sync::Arc<
         )>,
     >,
 >;
+
+/// O leitor da transmissão que desce por uma faixa: a cadeia de quadros desde
+/// o último quadro-chave, os quadros que chegam antes da abertura e o pedido
+/// de chave quando a cadeia quebra. O mesmo para a faixa da mídia de quem
+/// hospeda e para a faixa da nuvem (`crate::nuvem::membro`): só muda por onde
+/// a chave é pedida.
+#[derive(Debug, Default)]
+pub(crate) struct LeitorDaFaixa {
+    /// A cadeia do vídeo que desce está quebrada: os comuns são largados até
+    /// o próximo quadro-chave, que é pedido.
+    espera_chave: bool,
+    ultimo_pedido: Option<std::time::Instant>,
+    /// Para quem os quadros iam, da última vez: uma transmissão nova na faixa
+    /// recomeça numa chave.
+    geracao_anterior: u64,
+    /// Os quadros que chegaram sem destino, desde o último quadro-chave, e
+    /// quando ele chegou.
+    guardados: Vec<crate::tela::QuadroRecebido>,
+    guardados_desde: Option<std::time::Instant>,
+}
+
+impl LeitorDaFaixa {
+    /// Um quadro da faixa. `pedir_chave` é chamado quando a cadeia quebrou,
+    /// no máximo uma vez a cada [`ENTRE_PEDIDOS_DE_CHAVE`].
+    pub(crate) fn chegou(
+        &mut self,
+        descendo: &DestinoDaFaixa,
+        trilha: crate::transporte::Trilha,
+        contiguo: bool,
+        bytes: &[u8],
+        pedir_chave: impl FnOnce(),
+    ) {
+        use crate::tela::{QuadroRecebido, TipoDeQuadro};
+        use crate::transporte::Trilha;
+
+        let destino = descendo.lock().ok().and_then(|d| d.clone());
+        let Some((geracao, destino)) = destino else {
+            // A abertura ainda não chegou pelo controle: a cadeia desde o
+            // último quadro-chave espera.
+            let chave = trilha == Trilha::Video && seele_proto::screen::e_quadro_chave_h264(bytes);
+            if chave {
+                self.guardados.clear();
+                self.guardados_desde = Some(std::time::Instant::now());
+            } else if self.guardados.is_empty()
+                || !contiguo
+                || self.guardados.len() >= QUADROS_GUARDADOS
+            {
+                self.guardados.clear();
+                self.guardados_desde = None;
+                return;
+            }
+            self.guardados.push(QuadroRecebido {
+                tipo: match trilha {
+                    Trilha::Som => TipoDeQuadro::Som,
+                    Trilha::Video if chave => TipoDeQuadro::Chave,
+                    Trilha::Video => TipoDeQuadro::Comum,
+                },
+                bytes: bytes.to_vec(),
+            });
+            return;
+        };
+        if geracao != self.geracao_anterior {
+            self.espera_chave = true;
+            self.geracao_anterior = geracao;
+            // O que esperava pela abertura vai na frente, e a cadeia segue
+            // dele: não se pede chave.
+            let valem = self
+                .guardados_desde
+                .take()
+                .is_some_and(|desde| desde.elapsed() <= VALIDADE_DOS_GUARDADOS);
+            let esperavam = std::mem::take(&mut self.guardados);
+            if valem && !esperavam.is_empty() {
+                for quadro in esperavam {
+                    let _ = destino.send(quadro);
+                }
+                self.espera_chave = false;
+            }
+        }
+        let tipo = match trilha {
+            Trilha::Som => TipoDeQuadro::Som,
+            Trilha::Video => {
+                let chave = seele_proto::screen::e_quadro_chave_h264(bytes);
+                if !contiguo && !chave {
+                    self.espera_chave = true;
+                }
+                if self.espera_chave && !chave {
+                    // **Um quadro comum sem a cadeia inteira não vai ao
+                    // decodificador**: ele desenharia lixo. Pede-se a chave.
+                    let agora = std::time::Instant::now();
+                    if !self.ultimo_pedido.is_some_and(|antes| {
+                        agora.saturating_duration_since(antes) < ENTRE_PEDIDOS_DE_CHAVE
+                    }) {
+                        self.ultimo_pedido = Some(agora);
+                        pedir_chave();
+                    }
+                    return;
+                }
+                self.espera_chave = false;
+                if chave {
+                    TipoDeQuadro::Chave
+                } else {
+                    TipoDeQuadro::Comum
+                }
+            }
+        };
+        let _ = destino.send(QuadroRecebido {
+            tipo,
+            bytes: bytes.to_vec(),
+        });
+    }
+}
 
 /// A mídia RTP de uma conexão, do lado do cliente.
 struct MidiaDoCliente {
@@ -2281,8 +2615,8 @@ impl Drop for MidiaDoCliente {
 
 impl MidiaDoCliente {
     fn ligar(mut leitura: crate::transporte::Midia) -> Self {
-        use crate::tela::{QuadroRecebido, TipoDeQuadro, FAIXA_DE_SAIDA};
-        use crate::transporte::{EventoDeMidia, Trilha};
+        use crate::tela::FAIXA_DE_SAIDA;
+        use crate::transporte::EventoDeMidia;
 
         let remetente = leitura.remetente();
         let (avisos, fila) = tokio::sync::mpsc::unbounded_channel();
@@ -2292,17 +2626,7 @@ impl MidiaDoCliente {
             let descendo = std::sync::Arc::clone(&descendo);
             let remetente = remetente.clone();
             async move {
-                // A cadeia do vídeo que desce está quebrada: os comuns são
-                // largados até o próximo quadro-chave, que é pedido ao par.
-                let mut espera_chave = false;
-                let mut ultimo_pedido: Option<std::time::Instant> = None;
-                // Para quem os quadros iam, da última vez: uma transmissão
-                // nova na faixa recomeça numa chave.
-                let mut geracao_anterior = 0_u64;
-                // Os quadros que chegaram sem destino, desde o último
-                // quadro-chave, e quando ele chegou.
-                let mut guardados: Vec<QuadroRecebido> = Vec::new();
-                let mut guardados_desde: Option<std::time::Instant> = None;
+                let mut leitor = LeitorDaFaixa::default();
                 while let Some(evento) = leitura.receber().await {
                     match evento {
                         EventoDeMidia::PediramChave {
@@ -2317,81 +2641,8 @@ impl MidiaDoCliente {
                             bytes,
                             ..
                         } => {
-                            let destino = descendo.lock().ok().and_then(|d| d.clone());
-                            let Some((geracao, destino)) = destino else {
-                                // A abertura ainda não chegou pelo controle:
-                                // a cadeia desde o último quadro-chave espera.
-                                let chave = trilha == Trilha::Video
-                                    && seele_proto::screen::e_quadro_chave_h264(&bytes);
-                                if chave {
-                                    guardados.clear();
-                                    guardados_desde = Some(std::time::Instant::now());
-                                } else if guardados.is_empty()
-                                    || !contiguo
-                                    || guardados.len() >= QUADROS_GUARDADOS
-                                {
-                                    guardados.clear();
-                                    guardados_desde = None;
-                                    continue;
-                                }
-                                guardados.push(QuadroRecebido {
-                                    tipo: match trilha {
-                                        Trilha::Som => TipoDeQuadro::Som,
-                                        Trilha::Video if chave => TipoDeQuadro::Chave,
-                                        Trilha::Video => TipoDeQuadro::Comum,
-                                    },
-                                    bytes: bytes.to_vec(),
-                                });
-                                continue;
-                            };
-                            if geracao != geracao_anterior {
-                                espera_chave = true;
-                                geracao_anterior = geracao;
-                                // O que esperava pela abertura vai na frente,
-                                // e a cadeia segue dele: não se pede chave.
-                                let valem = guardados_desde
-                                    .take()
-                                    .is_some_and(|desde| desde.elapsed() <= VALIDADE_DOS_GUARDADOS);
-                                let esperavam = std::mem::take(&mut guardados);
-                                if valem && !esperavam.is_empty() {
-                                    for quadro in esperavam {
-                                        let _ = destino.send(quadro);
-                                    }
-                                    espera_chave = false;
-                                }
-                            }
-                            let tipo = match trilha {
-                                Trilha::Som => TipoDeQuadro::Som,
-                                Trilha::Video => {
-                                    let chave = seele_proto::screen::e_quadro_chave_h264(&bytes);
-                                    if !contiguo && !chave {
-                                        espera_chave = true;
-                                    }
-                                    if espera_chave && !chave {
-                                        // **Um quadro comum sem a cadeia
-                                        // inteira não vai ao decodificador**:
-                                        // ele desenharia lixo. Pede-se a chave.
-                                        let agora = std::time::Instant::now();
-                                        if !ultimo_pedido.is_some_and(|antes| {
-                                            agora.saturating_duration_since(antes)
-                                                < ENTRE_PEDIDOS_DE_CHAVE
-                                        }) {
-                                            ultimo_pedido = Some(agora);
-                                            remetente.pedir_chave(FAIXA_DE_SAIDA);
-                                        }
-                                        continue;
-                                    }
-                                    espera_chave = false;
-                                    if chave {
-                                        TipoDeQuadro::Chave
-                                    } else {
-                                        TipoDeQuadro::Comum
-                                    }
-                                }
-                            };
-                            let _ = destino.send(QuadroRecebido {
-                                tipo,
-                                bytes: bytes.to_vec(),
+                            leitor.chegou(&descendo, trilha, contiguo, &bytes, || {
+                                remetente.pedir_chave(FAIXA_DE_SAIDA);
                             });
                         }
                         // As outras faixas não levam nada ainda.
@@ -2782,6 +3033,9 @@ pub(crate) struct PeloChama {
     /// peer-reflexive do ICE. A discagem da primeira chamada não a aceita, e
     /// continua a de sempre.
     pub(crate) espera_checagem_ipv6: bool,
+    /// As alocações TURN desta ponta que entram como candidato `relay` (a
+    /// volta pelo relay, `enlace::pelo_relay`). Vazio nas outras.
+    pub(crate) relays: Vec<seele_enlace::Alocacao>,
 }
 
 /// Disca um anfitrião pela ponta desta sessão: todos os `alvos` num agente ICE
@@ -2809,16 +3063,21 @@ pub(crate) async fn discar(
 ) -> Result<crate::transporte::Conexao, ConnectError> {
     let quantos = alvos.len();
     let mut discagem = crate::transporte::Discagem::nova(alvos, crate::transporte::Pino::Qualquer);
+    let mut relays = Vec::new();
     if let Some(pelo_chama) = pelo_chama {
         discagem.credencial = Some(pelo_chama.credencial);
         discagem.espera_checagem_ipv6 = pelo_chama.espera_checagem_ipv6;
+        relays = pelo_chama.relays;
     }
     discagem.prazo = prazo;
-    ponta.discar(discagem).await.map_err(|falha| {
-        let erro = classificar_a_discagem(&falha);
-        tracing::warn!(?falha, ?erro, candidatos = quantos, "a discagem não abriu");
-        erro
-    })
+    ponta
+        .discar_com_relays(discagem, relays)
+        .await
+        .map_err(|falha| {
+            let erro = classificar_a_discagem(&falha);
+            tracing::warn!(?falha, ?erro, candidatos = quantos, "a discagem não abriu");
+            erro
+        })
 }
 
 /// O que uma discagem que falhou foi, com nome.
@@ -3733,6 +3992,15 @@ fn prazo_do_toque(prazo_s: u16) -> std::time::Duration {
     std::time::Duration::from_secs(u64::from(prazo_s)) + FOLGA_DO_TOQUE
 }
 
+/// O nome do amigo cuja ponte o caminho usa: só o repasse de um amigo é
+/// ponte (o relay da Cloudflare, de quem liga ou de quem hospeda, não é).
+fn nome_da_ponte(relay: Option<seele_enlace::OrigemDoRelay>) -> Option<String> {
+    match relay {
+        Some(seele_enlace::OrigemDoRelay::Repasse { nome }) => Some(nome),
+        Some(seele_enlace::OrigemDoRelay::SuaCloudflare) | None => None,
+    }
+}
+
 /// **O aperto de mão**, do `Hello` à sessão: a E/S, os prazos e a chave deste
 /// lado, e a decisão de cada quadro no [`seele_sessao::aperto::Aperto`], que a
 /// página também segue.
@@ -3771,7 +4039,9 @@ async fn handshake(
                 nickname: nickname.to_owned(),
                 public_key: signing_key.verifying_key().to_bytes().to_vec(),
                 join_secret: join_secret.map(str::to_owned),
-                material_e2ee: None,
+                // O material do servidor cego (ADR 0076), sempre: um servidor
+                // comum o ignora, e um cego sela a chave do grupo para ele.
+                material_e2ee: Some(crate::cego::material_do_hello(signing_key)),
             },
         ),
     )
@@ -3818,7 +4088,9 @@ async fn handshake(
                 .await
                 .map_err(vencido)?
                 {
-                    Ok(()) => Passo::Esperar,
+                    // Esperar, ou mais um quadro: a prova sai depois da
+                    // declaração da ponte (protocolo 14).
+                    Ok(()) => aperto.enviado(),
                     Err(error) => {
                         tracing::warn!(%error, "uma mensagem do aperto de mão não saiu");
                         aperto.caiu()
@@ -3941,7 +4213,10 @@ pub struct Transfers {
     /// A fila que o roteador de `Client::connect` alimenta.
     anexos: FilaDeAnexos,
     /// O número de protocolo negociado: o portão dos pedidos de imagem de
-    /// perfil, que um servidor 11 não conhece.
+    /// perfil, que um servidor 11 não conhece, e **o carimbo de todo quadro
+    /// destes fluxos** (o pedido de imagem, o cabeçalho do anexo e o do
+    /// volume). Um servidor 1.2 negocia o 13 e recusa um quadro 16: com o
+    /// número desta build, nenhum anexo nem foto subia nele.
     carimbo: u8,
 }
 
@@ -3962,7 +4237,7 @@ impl Transfers {
         let inicio = std::time::Instant::now();
         let (mut envio, mut entrada) = self.connection.open_bi().await?;
         envio.set_priority(TRANSFER_PRIORITY)?;
-        frame::write(&mut envio, &pedido).await?;
+        frame::write_em(&mut envio, self.carimbo, &pedido).await?;
         if let PedidoDeImagem::Enviar { bytes: total, .. }
         | PedidoDeImagem::EnviarAoPerfil { bytes: total, .. } = &pedido
         {
@@ -4048,6 +4323,33 @@ impl Transfers {
     pub async fn send_attachment(
         &self,
         request: &AttachmentRequest<'_>,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<Sent> {
+        self.send_attachment_com(request, None, progress).await
+    }
+
+    /// [`Self::send_attachment`] **num servidor cego** (ADR 0076): os bytes
+    /// que sobem são os do arquivo cifrado por `cifra`, e o tamanho e o hash
+    /// declarados são os dele. O nome, o tipo e o corpo do `request` já têm
+    /// de vir neutros e cifrados (quem chama os montou com o chaveiro).
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::send_attachment`].
+    pub async fn send_attachment_cego(
+        &self,
+        request: &AttachmentRequest<'_>,
+        cifra: &crate::cego::CifraDoAnexo,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<Sent> {
+        self.send_attachment_com(request, Some(cifra), progress)
+            .await
+    }
+
+    async fn send_attachment_com(
+        &self,
+        request: &AttachmentRequest<'_>,
+        cifra: Option<&crate::cego::CifraDoAnexo>,
         mut progress: impl FnMut(u64, u64),
     ) -> Result<Sent> {
         use seele_proto::attachment::{AttachmentHeader, ContentDigest, BLOCK_LEN};
@@ -4058,16 +4360,27 @@ impl Transfers {
         // last byte — and holding the file in memory to avoid the second read
         // is the thing this design refuses everywhere else.
         let mut file = tokio::fs::File::open(request.path).await?;
-        let declared_len = file.metadata().await?.len();
+        let tamanho_claro = file.metadata().await?.len();
         let mut digest = ContentDigest::new();
         let mut block = vec![0_u8; BLOCK_LEN];
-        loop {
-            let read = file.read(&mut block).await?;
-            if read == 0 {
-                break;
+        // Num servidor cego as duas passadas cifram com o mesmo sal, e saem
+        // os mesmos bytes: o hash é o do cifrado, sem guardar o cifrado.
+        let declared_len = if let Some(cifra) = cifra {
+            let mut leitor = cifra.leitor(tamanho_claro);
+            while let Some(pedaco) = leitor.proximo(&mut file).await? {
+                digest.feed(&pedaco);
             }
-            digest.feed(block.get(..read).unwrap_or_default());
-        }
+            crate::cego::CifraDoAnexo::tamanho(tamanho_claro)
+        } else {
+            loop {
+                let read = file.read(&mut block).await?;
+                if read == 0 {
+                    break;
+                }
+                digest.feed(block.get(..read).unwrap_or_default());
+            }
+            tamanho_claro
+        };
         let content_hash = digest.finish();
 
         let mut stream = self.connection.open_uni().await?;
@@ -4096,14 +4409,24 @@ impl Transfers {
         };
         // Validated here rather than on arrival alone, so a file with an
         // unusable name fails before a byte leaves this machine.
-        if let Err(error) = frame::write(&mut stream, &header).await {
+        if let Err(error) = frame::write_em(&mut stream, self.carimbo, &header).await {
             return Ok(interpret_any(&error, 0));
         }
 
         let mut file = tokio::fs::File::open(request.path).await?;
         let mut sent = 0_u64;
         progress(0, declared_len);
-        loop {
+        if let Some(cifra) = cifra {
+            let mut leitor = cifra.leitor(tamanho_claro);
+            while let Some(pedaco) = leitor.proximo(&mut file).await? {
+                if let Err(error) = stream.write_all(&pedaco).await {
+                    return Ok(interpret(&error, sent));
+                }
+                sent = sent.saturating_add(pedaco.len() as u64);
+                progress(sent, declared_len);
+            }
+        }
+        while cifra.is_none() {
             let read = file.read(&mut block).await?;
             if read == 0 {
                 break;
@@ -4183,7 +4506,7 @@ impl Transfers {
             mod_id: mod_id.to_owned(),
             token: token.to_owned(),
         };
-        if let Err(error) = frame::write(&mut stream, &header).await {
+        if let Err(error) = frame::write_em(&mut stream, self.carimbo, &header).await {
             return Ok(interpret_any(&error, 0));
         }
 

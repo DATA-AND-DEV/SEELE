@@ -1108,6 +1108,11 @@ pub struct Transmissao {
     /// A mídia RTP da conexão e o instante em que a transmissão abriu (o
     /// zero do relógio dos quadros). `None` numa transmissão pelo canal.
     midia: Option<(crate::transporte::RemetenteDeMidia, Instant)>,
+    /// A nuvem de quem hospeda (ADR 0075): ligada, os quadros saem por ela,
+    /// cifrados, e não pela mídia de quem hospeda.
+    nuvem: Option<crate::nuvem::membro::TelaNaNuvem>,
+    /// Num servidor cego (ADR 0076), a cifra de cada quadro e do som.
+    cega: Option<crate::midia_cega::MidiaCega>,
     cabecalho: ScreenHeader,
     balde: Balde,
     em_voo: Option<ChaveEmVoo>,
@@ -1171,6 +1176,8 @@ impl Transmissao {
             som_pendente: std::collections::VecDeque::new(),
             fluxo: Some(fluxo),
             midia: None,
+            nuvem: None,
+            cega: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1205,6 +1212,8 @@ impl Transmissao {
             som_pendente: std::collections::VecDeque::new(),
             fluxo: None,
             midia: Some((remetente, agora)),
+            nuvem: None,
+            cega: None,
             cabecalho,
             balde: Balde::novo(teto_bps, agora),
             em_voo: None,
@@ -1213,6 +1222,32 @@ impl Transmissao {
             bytes_enviados: 0,
         };
         Ok((transmissao, abertura))
+    }
+
+    /// A transmissão sai pela nuvem enquanto ela está ligada, e pela mídia de
+    /// quem hospeda quando não está (a volta é no quadro seguinte).
+    #[must_use]
+    pub fn pela_nuvem(mut self, nuvem: Option<crate::nuvem::membro::TelaNaNuvem>) -> Self {
+        self.nuvem = nuvem;
+        self
+    }
+
+    /// Num servidor cego (ADR 0076), cada quadro e cada pacote de som saem
+    /// cifrados com o rodapé cego, e o cabeçalho de quadro (5 bytes) em claro.
+    #[must_use]
+    pub fn com_midia_cega(mut self, cega: Option<crate::midia_cega::MidiaCega>) -> Self {
+        self.cega = cega;
+        self
+    }
+
+    /// A fonte desta transmissão, para a cifra cega.
+    fn fonte_cega(&self, som: bool) -> crate::midia_cega::Fonte {
+        use crate::midia_cega::Fonte;
+        match (som, self.cabecalho.source) {
+            (true, _) => Fonte::SomDaTela,
+            (false, seele_proto::screen::ScreenSource::Camera) => Fonte::Camera,
+            (false, _) => Fonte::Tela,
+        }
     }
 
     /// Um quadro ou um pacote de som pela mídia. O relógio é o tempo desde a
@@ -1241,6 +1276,16 @@ impl Transmissao {
             crate::transporte::Trilha::Som => 48,
         };
         let tempo = micros.saturating_mul(por_milissegundo) / 1000;
+        if let Some(nuvem) = self.nuvem.as_ref().filter(|n| n.ligada()) {
+            // Com a faixa ainda não publicada (ou sem a chave do grupo), o
+            // quadro é largado como numa fila cheia: a cadeia quebra, e a
+            // publicação pede um quadro-chave quando acaba.
+            return Ok(if nuvem.mandar(trilha, tempo, bytes) {
+                Envio::Enviado
+            } else {
+                Envio::Descartado(MotivoDeDescarte::MidiaCheia)
+            });
+        }
         match remetente.mandar(FAIXA_DE_SAIDA, trilha, tempo, bytes.into()) {
             Ok(()) => Ok(Envio::Enviado),
             Err(crate::transporte::Recusa::Cheia) => {
@@ -1330,6 +1375,21 @@ impl Transmissao {
         if bytes.is_empty() {
             return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
         }
+        // O som da tela também sai cifrado num servidor cego (ADR 0076).
+        let cifrado;
+        let bytes = match &self.cega {
+            None => bytes,
+            Some(cega) => match cega.cifrar(self.fonte_cega(true), bytes) {
+                crate::midia_cega::Saida::Claro => bytes,
+                crate::midia_cega::Saida::Cifrado(pacote) => {
+                    cifrado = pacote;
+                    &cifrado[..]
+                }
+                crate::midia_cega::Saida::Largar => {
+                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                }
+            },
+        };
         if bytes.len() > MAX_QUADRO_LEN {
             return Ok(Envio::Descartado(MotivoDeDescarte::GrandeDemais));
         }
@@ -1435,6 +1495,23 @@ impl Transmissao {
             return Ok(Envio::Descartado(MotivoDeDescarte::QuadroChaveEmVoo));
         }
 
+        // **Num servidor cego o quadro sai cifrado** (ADR 0076), e sem
+        // remetente ainda não sai: nada em claro.
+        let cifrado;
+        let bytes = match &self.cega {
+            None => bytes,
+            Some(cega) => match cega.cifrar(self.fonte_cega(false), bytes) {
+                crate::midia_cega::Saida::Claro => bytes,
+                crate::midia_cega::Saida::Cifrado(quadro) => {
+                    cifrado = quadro;
+                    &cifrado[..]
+                }
+                crate::midia_cega::Saida::Largar => {
+                    self.descartados += 1;
+                    return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
+                }
+            },
+        };
         if bytes.is_empty() {
             self.descartados += 1;
             return Ok(Envio::Descartado(MotivoDeDescarte::Vazio));
@@ -2436,6 +2513,61 @@ pub(crate) mod tests {
     /// de vídeo aparece como datagrama.** Troque o `open_uni` de
     /// `Transmissao::abrir` por `send_datagram` e ele fica vermelho na hora,
     /// porque o leitor de voz passa a receber quadros de tela.
+    /// **Num servidor cego o quadro vai cifrado** (ADR 0076): o cabeçalho de
+    /// quadro em claro, o H.264 trancado com o rodapé cego, e quem tem a chave
+    /// o abre igual ao que saiu. Sem remetente, o primeiro não sai.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn num_servidor_cego_o_quadro_vai_trancado_e_abre_do_outro_lado() {
+        com_prazo(async {
+            use crate::midia_cega::{Entrada, MidiaCega};
+            use seele_proto::cifra_de_midia::{Carga, ChaveDaEpoca};
+            let chave = ChaveDaEpoca {
+                epoca: 1,
+                chave: [9; 32],
+            };
+            let quem_manda = MidiaCega::default();
+            quem_manda.chaves(true, std::slice::from_ref(&chave));
+            let quem_ve = MidiaCega::default();
+            quem_ve.chaves(true, std::slice::from_ref(&chave));
+
+            let (saida, entrada) = par().await;
+            let agora = Instant::now();
+            let tela = ler_ao_lado(entrada.clone(), 2);
+            let mut transmissao = Transmissao::abrir(&saida, cabecalho(), 8_000_000, agora)
+                .await
+                .expect("abrir a transmissão")
+                .com_midia_cega(Some(quem_manda.clone()));
+
+            let claro = |n: u8| vec![n; 3_000];
+            assert!(matches!(
+                transmissao.enviar_quadro(&claro(1), false, agora).await,
+                Ok(Envio::Descartado(_))
+            ));
+            assert_eq!(quem_manda.pedidos(), 1, "um remetente para a tela");
+            quem_manda.remetentes_chegaram(&[77]);
+            for n in 2..4_u8 {
+                transmissao
+                    .enviar_quadro(
+                        &claro(n),
+                        false,
+                        agora + Duration::from_millis(u64::from(n) * 33),
+                    )
+                    .await
+                    .expect("enviar");
+            }
+            let (_, quadros) = o_que_chegou(tela).await;
+            assert_eq!(quadros.len(), 2);
+            for (quadro, n) in quadros.iter().zip(2..4_u8) {
+                assert_ne!(quadro.bytes, claro(n), "o quadro foi em claro");
+                assert_eq!(
+                    quem_ve.decifrar(Carga::Video, &quadro.bytes),
+                    Entrada::Decifrado(claro(n))
+                );
+            }
+        })
+        .await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn o_video_vai_no_fluxo_e_nunca_no_datagrama() {
         com_prazo(o_video_vai_no_fluxo_e_nunca_no_datagrama_corpo()).await;

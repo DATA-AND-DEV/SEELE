@@ -114,6 +114,15 @@ const AVISOS_DEPTH: usize = 16;
 /// acabou.
 struct AbortaAoSair(tokio::task::JoinHandle<()>);
 
+/// Tira a conexão da nuvem quando a sessão acaba, por onde for que acabe.
+struct SaiDaNuvem(crate::nuvem::Nuvem, SessionId);
+
+impl Drop for SaiDaNuvem {
+    fn drop(&mut self) {
+        self.0.saiu(self.1);
+    }
+}
+
 impl Drop for AbortaAoSair {
     fn drop(&mut self) {
         self.0.abort();
@@ -151,14 +160,20 @@ struct Midia {
     ultimo_datagrama_ms: AtomicU64,
     /// Quadros de voz que o transporte recusou nesta sessão.
     recusados: AtomicU64,
+    /// A nuvem de quem hospeda (ADR 0075) e esta conexão, quando há nuvem:
+    /// toda troca de sala passa por [`Self::entrou`], e é dali que a nuvem
+    /// sabe quem ouve quem. A guarda `toda_troca_de_sala_avisa_o_plano_de_midia`
+    /// já garante que nenhuma troca escapa.
+    nuvem: Option<(crate::nuvem::Nuvem, SessionId)>,
 }
 
 impl Midia {
-    fn nova() -> Self {
+    fn nova(nuvem: Option<(crate::nuvem::Nuvem, SessionId)>) -> Self {
         Self {
             sala: AtomicU32::new(0),
             ultimo_datagrama_ms: AtomicU64::new(u64::MAX),
             recusados: AtomicU64::new(0),
+            nuvem,
         }
     }
 
@@ -178,6 +193,9 @@ impl Midia {
     fn entrou(&self, sala: Option<VoiceRoomId>) {
         let escrito = sala.map_or(0, |id| id.get().saturating_add(1));
         self.sala.store(escrito, Ordering::Relaxed);
+        if let Some((nuvem, sessao)) = &self.nuvem {
+            nuvem.sala(*sessao, sala);
+        }
     }
 
     /// Marca que voz acabou de chegar por esta conexão.
@@ -304,6 +322,14 @@ pub struct Session {
     /// ícones —, e uma troca de MOD que caísse nessa fresta não acordaria
     /// ninguém.
     pub aviso_de_mods: tokio::sync::watch::Receiver<u64>,
+    /// **Por qual ponte esta conexão entrou** (protocolo 14, ADR 0074): o nome
+    /// do amigo que quem entrou declarou. `None` é qualquer outro caminho. A
+    /// lista de pessoas de todo mundo a marca.
+    pub pela_ponte: Option<String>,
+    /// O token do convite que esta conexão gastou ao entrar, quando foi por
+    /// um: num servidor cego, é por ele que o envelope do convite com a chave
+    /// chega (`CegoEnvelopeDoConvite`, ADR 0076).
+    pub convite: Option<String>,
 }
 
 /// Runs the handshake, then the session, then cleans up.
@@ -872,6 +898,11 @@ struct Provado {
     passe: Option<crate::admissao::Passe>,
     recusa_adiada: Option<String>,
     chegada: (crate::portaria::Segredo, String),
+    /// O nome da ponte por onde esta entrada chegou, quando declarou
+    /// (protocolo 14).
+    pela_ponte: Option<String>,
+    /// O material de chave do `Hello` (ADR 0076). Só um servidor cego o lê.
+    material_e2ee: Option<Vec<u8>>,
 }
 
 async fn handshake(
@@ -915,8 +946,8 @@ async fn handshake(
             detail: format!("could not read Hello: {error}"),
         })?;
 
-    // O assento do E2EE fica de fora: o Servidor 1.0 não guarda nem repassa
-    // material nenhum (adendo de 08/10/2026, §10).
+    // O assento do E2EE: só um servidor cego o guarda (ADR 0076); o em claro
+    // continua sem guardar nem repassar (adendo de 08/10/2026, §10).
     let ClientMessage::Hello {
         faixa,
         client,
@@ -924,6 +955,7 @@ async fn handshake(
         nickname,
         public_key,
         apis_de_mod,
+        material_e2ee,
         ..
     } = hello
     else {
@@ -942,6 +974,19 @@ async fn handshake(
     })?;
     // Daqui em diante, toda recusa e todo quadro saem no número negociado.
     *carimbo = version;
+
+    // **Um servidor cego não admite quem negociou antes do 16** (ADR 0076):
+    // um par desses mandaria texto em claro e não leria nada. Antes do
+    // porteiro e da prova: não há o que conferir de quem não vai entrar.
+    if server.cego.is_some() && version < crate::cego::protocolo_minimo() {
+        return Err(Refusal {
+            reason: DisconnectReason::Incompatible,
+            detail: format!(
+                "este servidor é cego e pede o protocolo {}; o par negociou {version}",
+                crate::cego::protocolo_minimo()
+            ),
+        });
+    }
 
     // O porteiro, antes do desafio criptográfico. Quem não tem direito de estar
     // batendo à porta não deve custar uma verificação de assinatura, e um
@@ -1003,8 +1048,18 @@ async fn handshake(
         // segredo errado, e o balde por endereço do ADR 0025 já limita quantas
         // vezes por minuto. É mais barato que o Argon2 que o caminho da senha
         // pagaria, e o que se compra com ele é quem foi aprovado poder voltar.
-        let avaliado =
-            politica.avaliar_com_a_senha_conferida(&guard, join_secret.as_deref(), senha_confere);
+        //
+        // A impressão que vai junto é a que o `Hello` **diz**, ainda sem prova:
+        // serve só para um convite de vários usos reconhecer quem já entrou com
+        // ele (ADR 0071). Quem afirma uma chave alheia passa daqui e cai na
+        // assinatura, logo abaixo; o uso só é gravado com a chave provada.
+        let declarada = seele_proto::transport::key_fingerprint(&public_key);
+        let avaliado = politica.avaliar_com_a_senha_conferida(
+            &guard,
+            join_secret.as_deref(),
+            Some(&declarada),
+            senha_confere,
+        );
         let (passe, recusa_adiada) = match avaliado {
             Ok(Ok(passe)) => (Some(passe), None),
             Ok(Err(recusa)) => (None, Some(format!("admissão recusada: {recusa:?}"))),
@@ -1056,14 +1111,33 @@ async fn handshake(
         detail: format!("could not send Challenge: {error}"),
     })?;
 
-    let ClientMessage::Response { proof } =
-        frame::read::<ClientMessage>(recv)
+    // **A declaração da ponte, antes da prova** (protocolo 14, ADR 0074):
+    // quem negociou o 14 e chega pela ponte de um amigo diz o nome dele aqui.
+    // Uma vez só, e só de quem negociou o número que a conhece; a quem não
+    // negociou, o segundo quadro é a prova, como sempre foi.
+    let mut segundo = frame::read::<ClientMessage>(recv)
+        .await
+        .map_err(|error| Refusal {
+            reason: DisconnectReason::ProtocolViolation,
+            detail: format!("could not read Response: {error}"),
+        })?;
+    let mut pela_ponte = None;
+    if let ClientMessage::EntroPelaPonte { ponte } = &segundo {
+        if version < seele_proto::vocabulario::desde_do_cliente(&segundo) {
+            return Err(Refusal {
+                reason: DisconnectReason::ProtocolViolation,
+                detail: format!("the bridge declaration needs protocol 14, negotiated {version}"),
+            });
+        }
+        pela_ponte = Some(ponte.clone());
+        segundo = frame::read::<ClientMessage>(recv)
             .await
             .map_err(|error| Refusal {
                 reason: DisconnectReason::ProtocolViolation,
                 detail: format!("could not read Response: {error}"),
-            })?
-    else {
+            })?;
+    }
+    let ClientMessage::Response { proof } = segundo else {
         return Err(Refusal {
             reason: DisconnectReason::ProtocolViolation,
             detail: "second frame was not Response".into(),
@@ -1102,6 +1176,33 @@ async fn handshake(
             detail: "signature did not verify".into(),
         })?;
 
+    // **A opção de quem hospeda**, depois da prova: quem não provou a chave
+    // não fica sabendo se este servidor aceita pontes. Antes da portaria e da
+    // conta, para uma entrada recusada não deixar pedido nem conta nova.
+    if pela_ponte.is_some() {
+        let aceitas = {
+            let guard = server.persistence.lock().await;
+            crate::entradas_pela_ponte::aceitas(&guard)
+        };
+        match aceitas {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(Refusal {
+                    reason: DisconnectReason::PonteRecusada,
+                    detail: "this server does not accept entries through a friend's bridge".into(),
+                })
+            }
+            // Falha fechada, como o resto da porta: o banco que não responde
+            // não abre uma exceção que quem hospeda pode ter desligado.
+            Err(error) => {
+                return Err(Refusal {
+                    reason: DisconnectReason::PonteRecusada,
+                    detail: format!("could not read the bridge option: {error}"),
+                })
+            }
+        }
+    }
+
     Ok(Provado {
         version,
         client,
@@ -1111,7 +1212,67 @@ async fn handshake(
         passe,
         recusa_adiada,
         chegada,
+        pela_ponte,
+        material_e2ee,
     })
+}
+
+/// Se esta chave **já é membro** do servidor, antes de entrar agora: admitida
+/// pela portaria quando ela está ligada, ou dona de uma conta quando não está.
+///
+/// Com a portaria ligada, ter conta não basta — uma conta de antes da portaria
+/// que nunca foi admitida espera como qualquer um, e para ela o convite VIP
+/// continua valendo e gastando. Banida conta como membro aqui de propósito:
+/// sem passe ela não gasta nada, e o banimento a barra adiante como sempre.
+/// Um banco que não responde conta como **não** membro: o convite segue o
+/// caminho de sempre, e o pior caso é gastar um uso, nunca abrir uma porta.
+async fn ja_e_membro(server: &Server, impressao: &str, chave: &[u8]) -> bool {
+    use rusqlite::OptionalExtension;
+    let guard = server.persistence.lock().await;
+    match crate::portaria::ligada(&guard) {
+        Ok(true) => crate::portaria::ja_admitido(&guard, impressao).unwrap_or(false),
+        Ok(false) => guard
+            .connection()
+            .query_row(
+                "SELECT 1 FROM people WHERE public_key = ?1",
+                rusqlite::params![chave],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|conta| conta.is_some())
+            .unwrap_or(false),
+        Err(_) => false,
+    }
+}
+
+/// Se a conta desta chave está banida agora. Para o convite que entra direto
+/// não gastar um uso nem gravar uma admissão em nome de quem não entra.
+///
+/// Uma chave sem conta não está banida — banir é sobre a conta. **Um banco
+/// que não responde conta como banida**: falha fechada, como o resto da
+/// porta; o convite fica intacto e a pessoa tenta de novo.
+fn chave_banida(persistence: &crate::persistence::Persistence, chave: &[u8]) -> bool {
+    use rusqlite::OptionalExtension;
+    let pessoa: rusqlite::Result<Option<i64>> = persistence
+        .connection()
+        .query_row(
+            "SELECT id FROM people WHERE public_key = ?1",
+            rusqlite::params![chave],
+            |linha| linha.get(0),
+        )
+        .optional();
+    match pessoa {
+        Ok(None) => false,
+        Ok(Some(id)) => u64::try_from(id).map_or(true, |id| {
+            Permissions::new(persistence)
+                .is_banned(PersonId(id))
+                .unwrap_or(true)
+        }),
+        Err(error) => {
+            tracing::error!(%error, "não consegui ver se a chave está banida; recusando o convite");
+            true
+        }
+    }
 }
 
 /// A batida pode esperar o disco (SQLite/FULL e disputa com outra conexão).
@@ -1123,10 +1284,57 @@ async fn consultar_portaria(
     nickname: String,
     recusa_adiada: Option<String>,
     chegada: (crate::portaria::Segredo, String),
+    convite_direto: Option<(crate::admissao::Passe, Vec<u8>)>,
 ) -> std::result::Result<(), Refusal> {
     let mut guard = Arc::clone(&server.persistence).lock_owned().await;
     tokio::task::spawn_blocking(move || {
         let (segredo, observacao) = chegada;
+
+        // **O convite que entra direto** (ADR 0071): quem hospeda disse, ao
+        // criá-lo, que quem o trouxer não espera a portaria. A decisão
+        // `admitido` é gravada em nome dele — ver `portaria::entrar_pelo_convite`.
+        //
+        // **O banimento vem antes**, e é a terceira camada continuando a
+        // valer: a conta banida seria barrada adiante, no `is_banned`, mas só
+        // depois de o convite ter gasto um uso e gravado uma admissão em nome
+        // de quem não entra. Uma recusa por banimento aqui não gasta nada.
+        if let Some((passe, chave)) = convite_direto {
+            if chave_banida(&guard, &chave) {
+                return Err(Refusal {
+                    reason: DisconnectReason::Banned,
+                    detail: format!("portaria: {impressao} está banida; o convite não vale"),
+                });
+            }
+            return match crate::portaria::entrar_pelo_convite(
+                &mut guard, &passe, &impressao, &nickname,
+            ) {
+                Ok(Ok(crate::portaria::Resposta::Entra)) => {
+                    tracing::info!(%impressao, %nickname, "entrou direto pelo convite");
+                    Ok(())
+                }
+                Ok(Ok(crate::portaria::Resposta::Recusado)) => Err(Refusal {
+                    reason: DisconnectReason::AdmissionDenied,
+                    detail: format!("portaria: {impressao} foi recusada; o convite não desfaz"),
+                }),
+                Ok(Ok(crate::portaria::Resposta::Pendente)) => Err(Refusal {
+                    reason: DisconnectReason::AdmissionPending,
+                    detail: format!("portaria: {impressao} aguarda decisão"),
+                }),
+                // Perdeu a corrida pelo último uso, ou o convite foi revogado
+                // no meio do aperto: a recusa uniforme de sempre.
+                Ok(Err(recusa)) => Err(Refusal {
+                    reason: DisconnectReason::CredentialRejected,
+                    detail: format!("admissão recusada ao gastar: {recusa:?}"),
+                }),
+                Err(error) => {
+                    tracing::error!(%error, "could not admit by the invite");
+                    Err(Refusal {
+                        reason: DisconnectReason::AdmissionPending,
+                        detail: format!("could not admit by the invite: {error}"),
+                    })
+                }
+            };
+        }
 
         // Aqui a impressão digital **está provada**: a assinatura sobre o nonce
         // foi conferida acima. É o primeiro ponto do aperto de mão onde dá para
@@ -1255,6 +1463,8 @@ async fn admitir(
         passe,
         recusa_adiada,
         chegada,
+        pela_ponte,
+        material_e2ee,
     } = provado;
 
     // **As APIs de MOD, antes da portaria e do convite** (a P7c do plano F1b).
@@ -1314,17 +1524,39 @@ async fn admitir(
     //
     // Nada espera. Um pedido pendente derruba a conexão neste instante e fica
     // gravado; ver o cabeçalho de `portaria`.
+    let impressao = seele_proto::transport::key_fingerprint(&public_key);
+    // O token do convite válido com que esta conexão chegou, antes de o
+    // membro abaixo deixar de gastá-lo: num servidor cego, é ele que devolve
+    // às chaves quem tinha sido expulso (ADR 0076, migração 26).
+    let convite_valido = passe
+        .as_ref()
+        .and_then(|passe| passe.token().map(str::to_owned));
+    // **Quem já é membro não gasta uso de convite** (ADR 0071, pedido do dono
+    // em 01/12/2026). Um link VIP circula no grupo, e o membro que clica nele
+    // entra pela porta que já tinha — a portaria que o admitiu, ou a conta
+    // num servidor sem portaria —, sem comer o uso que era para gente nova.
+    // Sem passe, nada se gasta aqui nem no fim do aperto.
+    let passe = if passe.is_some() && ja_e_membro(server, &impressao, &public_key).await {
+        tracing::info!(%impressao, "já é membro; entra sem gastar o convite");
+        None
+    } else {
+        passe
+    };
     consultar_portaria(
         server,
-        seele_proto::transport::key_fingerprint(&public_key),
+        impressao.clone(),
         nickname.clone(),
         recusa_adiada,
         chegada,
+        passe
+            .as_ref()
+            .filter(|passe| passe.entra_direto())
+            .map(|passe| (passe.clone(), public_key.clone())),
     )
     .await?;
 
     // PERMISSIONS turns the proven key into an account.
-    let account = {
+    let mut account = {
         let guard = server.persistence.lock().await;
         let permissions = Permissions::new(&guard);
 
@@ -1410,6 +1642,14 @@ async fn admitir(
         }
     };
 
+    // **O material de chave, num servidor cego** (ADR 0076): conferido contra
+    // a identidade provada e guardado; ausente ou torto, a pessoa entra sem
+    // material (e sem chave), e o registro diz.
+    if server.cego.is_some() {
+        let guard = server.persistence.lock().await;
+        crate::cego::guardar_material(&guard, account.id, &public_key, material_e2ee.as_deref());
+    }
+
     // ---------------------------------------------------------------- MODs
     //
     // ADR 0045: «quem não aceita, não entra».
@@ -1449,7 +1689,10 @@ async fn admitir(
     // mesmo convite no mesmo instante — e a recusa dele continua uniforme.
     if let Some(passe) = passe.as_ref() {
         let mut guard = server.persistence.lock().await;
-        match crate::admissao::gastar(&mut guard, passe) {
+        // Por pessoa (ADR 0071): quem entrou direto já gastou o uso na
+        // portaria, e quem volta com o convite com que já entrou não gasta
+        // outro — as duas coisas são a mesma linha de `convite_usos`.
+        match crate::admissao::gastar(&mut guard, passe, &impressao, &nickname) {
             Ok(Ok(())) => {}
             Ok(Err(recusa)) => {
                 return Err(Refusal {
@@ -1464,7 +1707,35 @@ async fn admitir(
                 });
             }
         }
+        // **O convite do dono** (ADR 0076, `seeled convite --dono`): gasto num
+        // servidor sem dono declarado, declara dono quem o gastou. Antes do
+        // `Session`, para as permissões que saem nele já serem as de dono.
+        if let Some(token) = passe.token() {
+            match crate::admissao::cumprir_convite_do_dono(&guard, token, &impressao) {
+                Ok(true) => {
+                    tracing::info!(%impressao, "o convite do dono foi gasto: este é o dono");
+                    // As permissões do `Session` já são as de dono.
+                    let permissions = Permissions::new(&guard);
+                    account.permissions = permissions.permissions(account.id).unwrap_or_default();
+                    let may = |p| permissions.may(account.id, p).unwrap_or(false);
+                    account.may_speak = may(Permission::Speak);
+                    account.may_write = may(Permission::WriteChannel);
+                }
+                Ok(false) => {}
+                Err(erro) => tracing::warn!(%erro, "não deu para conferir o convite do dono"),
+            }
+        }
     }
+
+    // **Quem foi expulso de um servidor cego e entrou de novo por um convite
+    // válido** volta às chaves: é o que expulsar quer dizer (ADR 0076). Sem
+    // convite, a expulsão gravada continua valendo, também depois de um
+    // reinício. Como ele já é membro, o convite não foi gasto acima (ADR
+    // 0071); mas o envelope dele com a chave chega igual, pela `Session`.
+    let readmitida = server.cego.is_some() && convite_valido.is_some() && {
+        let guard = server.persistence.lock().await;
+        crate::cego::readmitir(server, &guard, account.id)
+    };
 
     // Lido do PERSISTENCE, e não da [`ServerConfig`] que subiu o processo: renomear
     // com o servidor no ar é o caso normal — ADR 0032 —, e um nome que voltasse ao
@@ -1728,6 +1999,14 @@ async fn admitir(
         protocol_version: version,
         conjunto_aceito,
         aviso_de_mods,
+        pela_ponte,
+        convite: if readmitida {
+            convite_valido
+        } else {
+            passe
+                .as_ref()
+                .and_then(|passe| passe.token().map(str::to_owned))
+        },
     })
 }
 
@@ -2143,8 +2422,10 @@ async fn run_session(
     let mut midia_rtp: Option<crate::midia::MidiaDaSessao> = None;
     // Guardada até a sessão acabar: largar o guarda abortaria a tarefa.
     let mut tarefas_da_midia: Vec<AbortaAoSair> = Vec::new();
-    // A entrada por RTP da transmissão desta pessoa, enquanto há uma.
-    let mut tela_por_midia: Option<tokio::task::JoinHandle<()>> = None;
+    // A geração da transmissão desta conexão que está na sala agora (do
+    // canal `u`, da mídia RTP ou da nuvem), e como mandá-la parar: a próxima
+    // só abre depois de a anterior fechar (ver [`GeracaoDaTela`]).
+    let geracao_da_tela = VezDaTela::default();
     // Por onde a tarefa que escreve as transmissões fica sabendo que a saída
     // passou a ser a mídia. Lido a cada transmissão que começa.
     let saida_por_midia = Arc::new(std::sync::OnceLock::new());
@@ -2178,6 +2459,7 @@ async fn run_session(
         let sessao = session.id;
         let apelido = session.nickname.clone();
         let salas = Arc::clone(voice_rooms);
+        let vez = Arc::clone(&geracao_da_tela);
         tokio::spawn(async move {
             while let Ok(mut fluxo) = conexao.accept_uni().await {
                 let anexos = anexos.clone();
@@ -2205,10 +2487,12 @@ async fn run_session(
                         // Uma tarefa por transmissão, como abaixo: quem
                         // compartilha não pode fazer fila com quem manda
                         // arquivo.
+                        let vez = Arc::clone(&vez);
                         tokio::spawn(async move {
-                            if let Err(erro) =
-                                receber_tela(&contexto, &salas, pessoa, sessao, &avisos, &mut fluxo)
-                                    .await
+                            if let Err(erro) = receber_tela(
+                                &contexto, &salas, pessoa, sessao, &avisos, &vez, &mut fluxo,
+                            )
+                            .await
                             {
                                 tracing::debug!(%pessoa, %erro, "o fluxo de tela terminou");
                             }
@@ -2314,6 +2598,8 @@ async fn run_session(
         let contexto = Arc::clone(server);
         let conexao = connection.clone();
         let pessoa = session.person;
+        // As respostas saem no número negociado, como todo fluxo desta sessão.
+        let versao = session.protocol_version;
         AbortaAoSair(tokio::spawn(async move {
             let vagas = Arc::new(tokio::sync::Semaphore::new(4));
             while let Ok((mut envio, mut entrada)) = conexao.accept_bi().await {
@@ -2331,6 +2617,7 @@ async fn run_session(
                         crate::mods::volume::atender_imagem(
                             &contexto,
                             pessoa,
+                            versao,
                             &mut envio,
                             &mut entrada,
                         ),
@@ -2459,6 +2746,20 @@ async fn run_session(
             }
         };
     }
+    // **O servidor cego, logo depois da `Session`** (ADR 0076): o estado, as
+    // chaves desta pessoa, o envelope do convite que ela gastou, e o que lhe
+    // cabe pedir. Depois do `subscribe`, pela regra das presenças abaixo: uma
+    // chave entregue entre a leitura e a assinatura chega como `CegoChaves`
+    // em vez de se perder. Num servidor em claro, nada.
+    let mut com_a_chave_do_convite = false;
+    if server.cego.is_some() {
+        let entrada =
+            crate::cego::na_entrada(server, session.person, session.convite.as_deref()).await;
+        com_a_chave_do_convite = entrada.com_a_chave_do_convite;
+        for quadro in &entrada.quadros {
+            escrever!(quadro).await?;
+        }
+    }
     // O Hello contém a base escolhida; o próprio cliente também precisa
     // conhecer o alias canônico usado pela mídia, inclusive no protocolo 10.
     escrever!(&ServerMessage::PersonRenamed {
@@ -2490,7 +2791,22 @@ async fn run_session(
 
     // A origem contra a qual o plano de mídia carimba o último datagrama.
     let inicio = Instant::now();
-    let midia = Arc::new(Midia::nova());
+    // A nuvem de quem hospeda (ADR 0075): esta conexão se apresenta ao ator,
+    // que escreve a ela pelo barramento de avisos, e sai dele quando a sessão
+    // acaba, por onde for que acabe (o `Drop` da guarda).
+    let _na_nuvem = server.nuvem.as_ref().map(|nuvem| {
+        nuvem.entrou(
+            session.id,
+            session.person,
+            session.protocol_version,
+            session.may_speak,
+            avisos_tx.clone(),
+        );
+        SaiDaNuvem(nuvem.clone(), session.id)
+    });
+    let midia = Arc::new(Midia::nova(
+        server.nuvem.clone().map(|nuvem| (nuvem, session.id)),
+    ));
 
     // O plano de mídia sai do `select!` do controle, e esta é a correção.
     //
@@ -2648,6 +2964,17 @@ async fn run_session(
                 ssrc: quem.ssrc,
             },)
             .await?;
+            // A marca de quem entrou pela ponte de um amigo, logo atrás da
+            // chegada dele (protocolo 14): um par 13 não a lê, e não a recebe.
+            if let Some(ponte) = presentes.ponte_de(quem.person) {
+                let marca = ServerMessage::PelaPonte {
+                    pessoa: quem.person,
+                    ponte: Some(ponte),
+                };
+                if entende_a_mensagem(&marca, session.protocol_version) {
+                    escrever!(&marca).await?;
+                }
+            }
         }
         // E esta conexão passa a existir para as próximas. Anunciada só quando
         // é chegada de verdade: uma reconexão dentro da carência é a mesma
@@ -2658,6 +2985,8 @@ async fn run_session(
             ssrc: session.ssrc,
             sessao: session.id,
         });
+        // A marca da ponte é da conexão que acabou de chegar, a vigente.
+        let marca_mudou = presentes.marcar_a_ponte(session.person, session.pela_ponte.clone());
         if chegou {
             let _ = server.events.send(Event::PersonPresent {
                 quem: crate::server::Occupant {
@@ -2666,6 +2995,15 @@ async fn run_session(
                     ssrc: session.ssrc,
                     sessao: session.id,
                 },
+            });
+        }
+        // **Atrás da chegada**, no mesmo barramento e na mesma ordem: quem está
+        // dentro desenha a pessoa e depois a marca. Também quando a mesma
+        // pessoa volta por outro caminho dentro da carência, sem chegada nova.
+        if marca_mudou {
+            let _ = server.events.send(Event::PelaPonte {
+                person: session.person,
+                ponte: session.pela_ponte.clone(),
             });
         }
 
@@ -3028,6 +3366,7 @@ async fn run_session(
                             session.person,
                             connection.stable_id() as u64,
                             &connection,
+                            session.protocol_version,
                             crate::tuneis::PedidoDeTunel { mod_id: &mod_id, nome: &nome, protocolo, porta },
                         )
                         .await
@@ -3455,7 +3794,13 @@ async fn run_session(
                         // dentro do lote. A recusa é a de permissão, a mesma
                         // para os dois casos: outra palavra diria quais ids
                         // existem.
-                        let recusa = {
+                        //
+                        // **E num servidor cego, só um envelope cego** (ADR
+                        // 0076): um corpo em claro é recusado com
+                        // `ServidorCego` e nada é gravado.
+                        let recusa = if !crate::cego::corpo_aceito(server, &body) {
+                            Some(MessageRefusal::ServidorCego)
+                        } else {
                             let mut guarda = server.persistence.lock().await;
                             if !crate::autorizacao::canal_existe(&guarda, channel)
                                 .unwrap_or(false)
@@ -3861,6 +4206,10 @@ async fn run_session(
                             person: alvo,
                             reason: DisconnectReason::Kicked,
                         });
+                        // Num servidor cego, quem é expulso fica fora das
+                        // chaves novas (gravado no banco, até voltar por
+                        // convite) e a chave gira sem ele (ADR 0076).
+                        crate::cego::expulsar(server, alvo).await;
                     }
                     ClientMessage::BanPerson { person: alvo, reason, expires_at } => {
                         // Banning yourself locks a server whose only Comandante
@@ -3902,6 +4251,9 @@ async fn run_session(
                                     let _ =
                                         server.events.send(Event::MembroBanido { person: alvo });
                                 }
+                                // Num servidor cego, quem sai do grupo gira a
+                                // chave (ADR 0076).
+                                crate::cego::girar(server, alvo).await;
                             }
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
@@ -4020,6 +4372,22 @@ async fn run_session(
                         };
                         if alvo.author != session.person || !escreve {
                             recusar(&mut send, session.protocol_version, session.person, "EditMessage").await?;
+                            continue;
+                        }
+                        // **Num servidor cego, a edição também chega cifrada**
+                        // (ADR 0076), e um corpo em claro não é gravado. Uma
+                        // edição não tem chave de quem escreveu: a recusa vai
+                        // com a chave zero, que nenhuma mensagem nova usa.
+                        if !crate::cego::corpo_aceito(server, &body) {
+                            tracing::warn!(person = %session.person, %id, "edição em claro num servidor cego, recusada");
+                            let aviso = ServerMessage::MessageRejected {
+                                channel: alvo.channel,
+                                client_message_id: ClientMessageId(0),
+                                reason: MessageRefusal::ServidorCego,
+                            };
+                            if entende_a_mensagem(&aviso, session.protocol_version) {
+                                escrever!(&aviso).await?;
+                            }
                             continue;
                         }
                         let feito = {
@@ -4316,9 +4684,12 @@ async fn run_session(
                         let para_fora = connection.clone();
                         let contexto = Arc::clone(server);
                         let avisos = avisos_tx.clone();
+                        // O número negociado: o fluxo da entrega é lido por
+                        // quem negociou, e não por quem fala o desta build.
+                        let versao = session.protocol_version;
                         tokio::spawn(async move {
                             match crate::transfer::deliver(
-                                &anexos, &contexto, &para_fora, attachment,
+                                &anexos, &contexto, &para_fora, attachment, versao,
                             ).await {
                                 Ok(Ok(bytes)) => {
                                     tracing::debug!(%attachment, bytes, "attachment delivered");
@@ -4465,6 +4836,34 @@ async fn run_session(
                         if let (Some(dono), Some(voice_room)) = (dono, current_voice_room) {
                             let assistir =
                                 matches!(message, ClientMessage::WatchScreen { .. });
+                            // **A nuvem primeiro** (ADR 0075): quem assiste e
+                            // quem transmite estão os dois na nuvem, e então a
+                            // assinatura é dela e o cano de quem hospeda não
+                            // abre — e fecha, se a sala o abriu sozinha. Largar
+                            // vai sempre aos dois: a nuvem esquece o pedido, e
+                            // o cano de hoje fecha abaixo.
+                            let pela_nuvem = match &server.nuvem {
+                                Some(nuvem) => {
+                                    nuvem.assistir(session.id, screen, dono, assistir);
+                                    assistir && nuvem.assiste_pela_nuvem(session.id, dono).await
+                                }
+                                None => false,
+                            };
+                            if pela_nuvem {
+                                // E a sala não o liga sozinha depois, numa
+                                // geração da nuvem (N14): o pedido pode chegar
+                                // antes de o fluxo de quem transmite abrir.
+                                let _ = voice_rooms
+                                    .of(voice_room)
+                                    .await
+                                    .send(VoiceRoomCommand::TelaPelaNuvem {
+                                        person: session.person,
+                                        screen,
+                                    })
+                                    .await;
+                                telas_pedidas.insert(screen);
+                                continue;
+                            }
                             // **O caminho entre pares é perguntado antes do
                             // cano do servidor**, e é o ponto inteiro da malha:
                             // quando um par assume, esta cópia não sai desta
@@ -4487,6 +4886,7 @@ async fn run_session(
                                 VoiceRoomCommand::TelaAssistir {
                                     person: session.person,
                                     screen,
+                                    anunciada_por: Some(dono),
                                 }
                             } else {
                                 // **Desligado, e não «não ligado».** Quem entra
@@ -4608,30 +5008,58 @@ async fn run_session(
                     }
 
                     ClientMessage::TelaPorMidia { abertura } => {
-                        // Só quem ligou a mídia (`MidiaLigada`) chega aqui com
-                        // ela. De um par que não ligou, a transmissão não tem
-                        // por onde subir: fica no registro.
-                        let Some(midia) = midia_rtp.as_ref() else {
-                            tracing::warn!(
-                                person = %session.person,
-                                "um par sem a mídia ligada abriu uma transmissão por RTP; ignorada"
-                            );
-                            continue;
+                        // **Quem transmite pela nuvem** (ADR 0075): a abertura
+                        // é da nuvem, que a leva a quem assina a tela, e a
+                        // entrada RTP até quem hospeda não abre. Vale sem
+                        // `MidiaLigada`: a página não tem mídia com quem
+                        // hospeda e transmite pela nuvem do mesmo jeito.
+                        //
+                        // E para quem assiste pelo caminho de hoje (os membros
+                        // antigos) a transmissão abre na sala como qualquer
+                        // outra, com a entrada que a ponte de quem hospeda
+                        // alimenta com o que decifra da nuvem. Sem ninguém
+                        // antigo assistindo, nada chega a ela.
+                        let na_nuvem = match &server.nuvem {
+                            Some(nuvem) if nuvem.na_nuvem(session.id).await => Some(nuvem),
+                            _ => None,
                         };
                         // Uma geração nova troca a entrada: a anterior vê o
                         // fim e diz à sala que fechou, e só então a nova abre —
                         // a mesma ordem de dois canais `u` seguidos.
-                        let entrada = midia.abrir_entrada();
-                        let anterior = tela_por_midia.take();
+                        let entrada = if let Some(nuvem) = na_nuvem {
+                            nuvem.abertura(session.id, abertura);
+                            let Ok((cabecalho, _)) =
+                                seele_proto::screen::ScreenHeader::decode(&abertura)
+                            else {
+                                continue;
+                            };
+                            crate::midia::EntradaPorMidia::da_nuvem(
+                                nuvem.tela_da_ponte(session.person),
+                                server.events.clone(),
+                                cabecalho.screen,
+                                session.person,
+                            )
+                        } else {
+                            // Só quem ligou a mídia (`MidiaLigada`) chega aqui
+                            // com ela. De um par que não ligou, a transmissão
+                            // não tem por onde subir: fica no registro.
+                            let Some(midia) = midia_rtp.as_ref() else {
+                                tracing::warn!(
+                                    person = %session.person,
+                                    "um par sem a mídia ligada abriu uma transmissão por RTP; ignorada"
+                                );
+                                continue;
+                            };
+                            midia.abrir_entrada()
+                        };
                         let contexto = Arc::clone(server);
                         let salas = Arc::clone(voice_rooms);
                         let avisos = avisos_tx.clone();
                         let pessoa = session.person;
                         let sessao = session.id;
-                        tela_por_midia = Some(tokio::spawn(async move {
-                            if let Some(anterior) = anterior {
-                                let _ = anterior.await;
-                            }
+                        let (vez, anterior) = GeracaoDaTela::trocar(&geracao_da_tela);
+                        tokio::spawn(async move {
+                            let parar = vez.depois_de(anterior).await;
                             if let Err(erro) = encaminhar_tela(
                                 &contexto,
                                 &salas,
@@ -4640,12 +5068,13 @@ async fn run_session(
                                 &avisos,
                                 abertura,
                                 FonteDaTela::Midia(entrada),
+                                parar,
                             )
                             .await
                             {
                                 tracing::debug!(%pessoa, %erro, "a tela por RTP terminou");
                             }
-                        }));
+                        });
                     }
 
                     // **O cliente relata a própria recepção** (protocolo 13):
@@ -4831,8 +5260,45 @@ async fn run_session(
                                 .send(VoiceRoomCommand::TelaAssistir {
                                     person: session.person,
                                     screen,
+                                    anunciada_por: None,
                                 })
                                 .await;
+                        }
+                    }
+
+                    // A nuvem (protocolo 15, ADR 0075): quem conduz é o ator
+                    // da nuvem, e a resposta volta pelo barramento de avisos.
+                    // Num servidor sem nuvem, nada: o membro nunca recebe
+                    // `NuvemLigada` e segue pelo caminho de hoje. A ordem e o
+                    // que chega fora dela são do ator, que ignora sem derrubar
+                    // a sessão.
+                    m @ (ClientMessage::NuvemPossivel
+                    | ClientMessage::NuvemAbrir { .. }
+                    | ClientMessage::NuvemPublicar { .. }
+                    | ClientMessage::NuvemResposta { .. }
+                    | ClientMessage::NuvemRecebido { .. }
+                    | ClientMessage::NuvemCaiu
+                    | ClientMessage::NuvemQueroPublicar) => {
+                        if let Some(nuvem) = &server.nuvem {
+                            nuvem.mensagem(session.id, m);
+                        }
+                    }
+
+                    // O servidor cego (ADR 0076): `crate::cego` atende, e
+                    // devolve o que responder a quem pediu; o que vai aos
+                    // outros sai pelo barramento. Num servidor em claro, a
+                    // recusa `NaoECego`.
+                    m @ (ClientMessage::CegoNovaEpoca { .. }
+                    | ClientMessage::CegoEntregar { .. }
+                    | ClientMessage::CegoCriarConvite { .. }
+                    | ClientMessage::CegoPedirRemetente) => {
+                        let respostas =
+                            crate::cego::atender(server, session.person, com_a_chave_do_convite, m)
+                                .await;
+                        for resposta in &respostas {
+                            if entende_a_mensagem(resposta, session.protocol_version) {
+                                escrever!(resposta).await?;
+                            }
                         }
                     }
 
@@ -4850,7 +5316,11 @@ async fn run_session(
                     ClientMessage::Response { .. }
                     | ClientMessage::Hello { .. }
                     | ClientMessage::AceitarMods { .. }
-                    | ClientMessage::RecusarMods => break,
+                    | ClientMessage::RecusarMods
+                    // A declaração da ponte também é do aperto de mão: dizer
+                    // depois que se entrou por outro caminho não muda a
+                    // entrada que já aconteceu.
+                    | ClientMessage::EntroPelaPonte { .. } => break,
                 }
             }
 
@@ -5082,6 +5552,16 @@ async fn run_session(
                 }
 
                 match &event {
+                    // O servidor cego (ADR 0076): o aviso diz a quem vai, e
+                    // perguntar se esta pessoa tem uma época é ao banco.
+                    Event::Cego(aviso) => {
+                        if crate::cego::e_para(server, session.person, aviso).await
+                            && entende_a_mensagem(&aviso.mensagem, session.protocol_version)
+                        {
+                            escrever!(&aviso.mensagem).await?;
+                        }
+                        continue;
+                    }
                     // O teto contado do ADR 0038. Entregue só a quem pode agir:
                     // quem entrou numa sala não decide nada sobre o cano da
                     // casa, e um alerta sobre banda na tela de quem não pode
@@ -6116,6 +6596,7 @@ async fn devolver_ao_servidor(
             .send(VoiceRoomCommand::TelaAssistir {
                 person: repasse.assiste,
                 screen: repasse.screen,
+                anunciada_por: None,
             })
             .await;
     }
@@ -6279,6 +6760,7 @@ async fn receber_tela(
     person: PersonId,
     sessao: SessionId,
     avisos: &mpsc::Sender<ServerMessage>,
+    geracao_da_tela: &VezDaTela,
     fluxo: &mut crate::transporte::Recebe,
 ) -> Result<()> {
     if server.telas.lock().await.de(person, sessao).is_none() {
@@ -6294,6 +6776,10 @@ async fn receber_tela(
     // byte dele. Era isto que o `primeiro` carregava de volta para cá.
     let mut abertura = [0_u8; SCREEN_HEADER_LEN];
     fluxo.read_exact(&mut abertura).await?;
+    // Só um fluxo de quem transmite troca a geração: um que chegou sem pedir
+    // já parou acima, e não derruba a que está na sala.
+    let (vez, anterior) = GeracaoDaTela::trocar(geracao_da_tela);
+    let parar = vez.depois_de(anterior).await;
     encaminhar_tela(
         server,
         voice_rooms,
@@ -6302,8 +6788,81 @@ async fn receber_tela(
         avisos,
         abertura,
         FonteDaTela::Canal(fluxo),
+        parar,
     )
     .await
+}
+
+/// A geração vigente da transmissão de uma conexão, partilhada entre o laço
+/// da sessão (que abre as da mídia e da nuvem, no `TelaPorMidia`) e a tarefa
+/// que aceita os fluxos (que abre as do canal `u`).
+type VezDaTela = Arc<std::sync::Mutex<Option<GeracaoDaTela>>>;
+
+/// **Uma geração da transmissão na sala por vez, e na ordem** (N9).
+///
+/// A mesma transmissão muda de caminho sem mudar de nome: quem transmite pela
+/// nuvem e cai sozinho dela (`NuvemCaiu`) volta pelo canal `u` com a mesma
+/// tela, e quem volta à nuvem abre outro `TelaPorMidia`. A sala guarda uma
+/// transmissão por pessoa e recusa a mesma tela abrindo de novo; e a geração
+/// da nuvem não acaba sozinha (a entrada que a ponte alimenta só fecha quando
+/// a nuvem desliga). Sem esta ordem, o fluxo novo era recusado como «já
+/// tomado», seus bytes iam parar na geração velha, e quando ela fechava levava
+/// os espectadores junto: quem assistia via a tela fechar sem reabrir, e o
+/// `WatchScreen` que mandava de novo não achava transmissão (achado da N7, o
+/// `derrubar-nuvem` da bancada `nuvem-na-pagina.cjs`).
+///
+/// Cada geração nova manda a anterior parar e espera o fim dela, que diz à
+/// sala que fechou (`TelaFechou`), antes de dizer que abriu (`TelaAbriu`). A
+/// sala guarda quem assistia entre as duas (`VoiceRoom::tela_abriu`).
+struct GeracaoDaTela {
+    parar: tokio::sync::watch::Sender<bool>,
+    /// Fecha quando a tarefa da geração acaba (o `Sender` cai com ela).
+    terminou: tokio::sync::watch::Receiver<()>,
+}
+
+/// O lado da geração nova: o que ela segura enquanto vive.
+struct MinhaVez {
+    parar: tokio::sync::watch::Receiver<bool>,
+    _vivo: tokio::sync::watch::Sender<()>,
+}
+
+/// Quanto a geração nova espera a anterior fechar. Parar é imediato (as duas
+/// esperas de [`encaminhar_tela`] olham o pedido); isto só cobre uma tarefa
+/// presa, e depois dele a nova abre como antes.
+const ESPERA_DA_GERACAO_ANTERIOR: std::time::Duration = std::time::Duration::from_secs(2);
+
+impl GeracaoDaTela {
+    /// Põe uma geração nova na vez e devolve a anterior, se havia.
+    fn trocar(vez: &VezDaTela) -> (MinhaVez, Option<Self>) {
+        let (parar_tx, parar) = tokio::sync::watch::channel(false);
+        let (vivo, terminou) = tokio::sync::watch::channel(());
+        let nova = Self {
+            parar: parar_tx,
+            terminou,
+        };
+        let anterior = match vez.lock() {
+            Ok(mut vez) => vez.replace(nova),
+            Err(_) => None,
+        };
+        (MinhaVez { parar, _vivo: vivo }, anterior)
+    }
+}
+
+impl MinhaVez {
+    /// Manda a anterior parar e espera ela fechar; devolve o pedido de parada
+    /// desta, que a tarefa olha enquanto encaminha.
+    async fn depois_de(self, anterior: Option<GeracaoDaTela>) -> Self {
+        if let Some(mut anterior) = anterior {
+            let _ = anterior.parar.send(true);
+            // `changed` só volta com erro, quando o `Sender` da anterior cai
+            // com a tarefa dela: é o fim.
+            let _ = tokio::time::timeout(ESPERA_DA_GERACAO_ANTERIOR, async {
+                while anterior.terminou.changed().await.is_ok() {}
+            })
+            .await;
+        }
+        self
+    }
 }
 
 /// De onde vêm os bytes de uma transmissão: do canal `u`, como sempre, ou da
@@ -6339,6 +6898,10 @@ impl FonteDaTela<'_> {
 ///
 /// O que [`receber_tela`] sempre fez, agora com a fonte dita: os bytes vêm do
 /// canal ou da mídia, e daqui em diante a sala não distingue.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a geração (`vez`) é o oitavo: o que a tela é, de onde vem e quando para"
+)]
 async fn encaminhar_tela(
     server: &Server,
     voice_rooms: &crate::voice_room::VoiceRooms,
@@ -6347,6 +6910,7 @@ async fn encaminhar_tela(
     avisos: &mpsc::Sender<ServerMessage>,
     abertura: [u8; SCREEN_HEADER_LEN],
     mut fonte: FonteDaTela<'_>,
+    mut vez: MinhaVez,
 ) -> Result<()> {
     let Some((voice_room, screen)) = server.telas.lock().await.de(person, sessao) else {
         fonte.cortar();
@@ -6365,11 +6929,15 @@ async fn encaminhar_tela(
     // Uma vaga só: o servidor encerra uma transmissão uma vez, e a segunda razão
     // não teria o que dizer.
     let (fim_tx, mut fim_rx) = mpsc::channel::<crate::tela::FimDaTela>(1);
+    // Uma geração da nuvem (a entrada que a ponte alimenta) não liga sozinha
+    // quem assiste esta tela pela nuvem (N14).
+    let da_nuvem = matches!(&fonte, FonteDaTela::Midia(entrada) if entrada.vem_da_nuvem());
     sala.send(VoiceRoomCommand::TelaAbriu {
         from: person,
         screen,
         abertura: abertura.to_vec(),
         fim: fim_tx,
+        da_nuvem,
     })
     .await?;
 
@@ -6378,7 +6946,8 @@ async fn encaminhar_tela(
         // Consultado entre duas leituras e não dentro de um `select!`: a
         // leitura do `quinn` não é cancel-safe, e um `select!` que a cancelasse
         // no meio perderia os bytes já retirados do fluxo — o mesmo defeito que
-        // a tarefa leitora do controle existe para não ter.
+        // a tarefa leitora do controle existe para não ter. (A parada pela
+        // geração nova, abaixo, pode: ela larga o fluxo.)
         if let Ok(motivo) = fim_rx.try_recv() {
             tracing::info!(%person, %voice_room, %screen, ?motivo, "o servidor encerrou uma transmissão");
             fonte.cortar();
@@ -6441,7 +7010,27 @@ async fn encaminhar_tela(
                 .await;
             return Ok(());
         }
-        match fonte.ler(&mut buffer).await? {
+        // **Uma geração nova manda esta parar** ([`GeracaoDaTela`]): esta
+        // acaba, diz à sala que fechou, e só então a nova abre. Aqui a leitura
+        // pode ser cancelada: parando, o fluxo é largado inteiro, e o que já
+        // tinha saído dele não serve a ninguém. O pedido cuja ponta caiu (a
+        // sessão acabou) desliga o braço, e a leitura segue sozinha.
+        let lido = tokio::select! {
+            lido = fonte.ler(&mut buffer) => lido?,
+            true = async { vez.parar.wait_for(|parar| *parar).await.is_ok() } => {
+                fonte.cortar();
+                tracing::info!(%person, %screen, "a transmissão mudou de caminho; esta geração fecha para a próxima abrir");
+                let _ = sala
+                    .send(VoiceRoomCommand::TelaFechou {
+                        from: person,
+                        sessao,
+                        screen,
+                    })
+                    .await;
+                return Ok(());
+            }
+        };
+        match lido {
             // Nada desta vez (a mídia não tem «o fluxo fechou»): volta às
             // duas conferências acima.
             crate::midia::Lido::Nada => {}
@@ -6494,6 +7083,10 @@ pub(crate) async fn aplicar_os_cargos(
             )
         };
         voice_rooms.permissoes(pessoa, fala, compartilha).await;
+        // Na nuvem, quem não pode falar sai dos ouvidos de todos (ADR 0075).
+        if let Some(nuvem) = &server.nuvem {
+            nuvem.fala(pessoa, fala);
+        }
         if !compartilha {
             // As transmissões dela, e só elas: o que ela assiste continua.
             let encerradas = server.telas.lock().await.encerrar_de(pessoa, None);
@@ -6919,6 +7512,8 @@ fn translate(
         // não tem como fazê-la. Quem o entrega é o braço de eventos do laço, que
         // pode esperar. Ver o ADR 0038.
         Event::VoiceRoomOverHostUplink { .. } => None,
+        // Atendido no laço (`crate::cego::e_para`), que pergunta ao banco.
+        Event::Cego(_) => None,
         // A imagem de alguém, para todo mundo. Sem filtro de canal nem de
         // sala: o roster é do servidor inteiro, e uma pessoa aparece em
         // qualquer lista onde tenha estado — a imagem tem de chegar junto.
@@ -7073,6 +7668,14 @@ fn translate(
         }
         Event::PersonGone { person } => {
             (*person != self_person).then_some(ServerMessage::PersonGone { person: *person })
+        }
+        // Como a chegada, não volta para quem a causou: a própria pessoa sabe
+        // por onde entrou.
+        Event::PelaPonte { person, ponte } => {
+            (*person != self_person).then(|| ServerMessage::PelaPonte {
+                pessoa: *person,
+                ponte: ponte.clone(),
+            })
         }
         // Echoed back to the person it describes, unlike the two above.
         //
@@ -8141,6 +8744,8 @@ mod fim_de_tela_por_sessao {
             avisador_de_maquinas: Arc::new(crate::mods::aviso::Avisador::default()),
             impressao: [0; 32],
             recepcao: None,
+            nuvem: None,
+            cego: None,
             persistence,
             events,
             writes,
@@ -8160,6 +8765,7 @@ mod fim_de_tela_por_sessao {
             versao_do_anuncio: seele_proto::mods::VERSAO_DO_ANUNCIO,
             telas: Arc::new(Mutex::new(Telas::default())),
             anexos: None,
+            perfis: None,
             caminho_bps: None,
             // Nenhum destes testes executa MOD: eles medem o fim de tela. Sem
             // pasta, um pedido de MOD é recusado antes de chegar ao runtime, que
@@ -8749,6 +9355,7 @@ mod batida_com_disco_ocupado {
             "Pessoa".into(),
             None,
             (crate::portaria::Segredo::Aberto, String::new()),
+            None,
         )
         .await;
         let transcorrido = inicio.elapsed();

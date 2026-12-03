@@ -64,7 +64,7 @@
 }
 
 .cartela-padrao-kanji {
-  font-weight: 900;
+  font-weight: 700;
   font-size: 15px;
   color: var(--seele-osso-apagado);
 }
@@ -173,7 +173,7 @@
 
 .auth-par { display: flex; justify-content: space-between; gap: 8px; }
 
-.auth-par dt { letter-spacing: 0.16em; }
+.auth-par dt { letter-spacing: 0.01em; }
 
 .auth-par dd { margin: 0; }
 
@@ -246,7 +246,7 @@
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 12px;
-  letter-spacing: .06em;
+  letter-spacing: 0.01em;
   color: inherit;
   line-height: 1.5;
 }
@@ -372,7 +372,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-laranja-nerv);
 }
 /* O ponto que pulsa: alguém do outro lado decide, e a tela continua viva. */
@@ -417,7 +416,6 @@
   color: var(--seele-rotulo-painel);
   border-bottom: 0;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
 }
 .auth-server-nome {
   margin: 0;
@@ -431,7 +429,7 @@
 .auth-server-sub {
   margin: 0;
   font-size: 11px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   font-family: var(--seele-ui);
 }
@@ -524,7 +522,6 @@
   font-size: 11px;
   line-height: 1.5;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 .auth-titulo-nome { display: block; }

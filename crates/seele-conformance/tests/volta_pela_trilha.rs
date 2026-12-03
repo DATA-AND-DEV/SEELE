@@ -206,6 +206,7 @@ fn config(
         audio: false,
         capture_device: None,
         playback_device: None,
+        relays: None,
     }
 }
 

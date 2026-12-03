@@ -69,7 +69,7 @@
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 50%, transparent);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 55%, var(--seele-negro-absoluto));
   overflow: hidden;
 }
@@ -114,7 +114,7 @@
   color: var(--seele-osso-apagado);
   background: none;
   border: 0;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -143,7 +143,7 @@
    kanji é acento — a palavra ALERTA carrega a informação". Daí `aria-hidden` na
    marcação: quem ouve a tela já recebeu ALERTA em latim. */
 .alerta-kanji {
-  font-weight: 900;
+  font-weight: 700;
   font-size: 44px;
   line-height: 1;
 }
@@ -152,7 +152,7 @@
   font-family: var(--seele-ui);
   font-weight: 700;
   font-size: 13px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
 }
 
 .alerta-dizeres {
@@ -197,7 +197,7 @@
   border-radius: var(--seele-raio-pilula);
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 50%, transparent);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   background: var(--seele-laranja-fraco);
   color: var(--seele-laranja-claro);
 }
@@ -261,7 +261,7 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 

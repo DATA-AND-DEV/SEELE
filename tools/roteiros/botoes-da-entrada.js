@@ -1,6 +1,6 @@
 // Os três botões da entrada abrem o que prometem.
 //
-// Um deles — `CONECTAR` — ficou sem responder por três versões: uma chamada
+// Um deles — `Conectar` — ficou sem responder por três versões: uma chamada
 // morta no topo do `tela-boot.js` estourava antes de o `click` ser registrado.
 for (const [botao, camada] of [
   ["botao-conectar", "servidores"],

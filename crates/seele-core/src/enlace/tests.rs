@@ -1176,6 +1176,7 @@ async fn quem_esta_na_mesma_casa_comeca_sem_esperar_o_quarto() {
         Arc::new(crate::tofu::MemoryPinStore::new()),
         olhos,
         Some(quarto),
+        None,
     ));
     let primeira = tokio::time::timeout(Duration::from_millis(500), tentativas.recv()).await;
     // E quem precisa de furo continua esperando o quarto, que não veio.
@@ -1369,6 +1370,7 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
         endereco: "198.51.100.7:14178".parse().expect("endereço"),
         dicas: vec!["192.168.0.9:8383".parse().expect("endereço")],
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     let do_convite_v6 = [
         candidato("[2804:7f0:b0c0:1234::10]:8383", false),
@@ -1422,6 +1424,7 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
         endereco: "[2804:7f0:b0c0:1234::10]:8383".parse().expect("endereço"),
         dicas: Vec::new(),
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     assert_eq!(
         destinos_da_segunda_chamada(&modelo, &por_ipv6, &do_convite_v6).len(),
@@ -1451,12 +1454,25 @@ fn a_segunda_chamada_disca_o_que_o_ponto_deu_e_os_ipv6_do_convite() {
     }
 
     // E a segunda chamada cabe no prazo do lote: sem o dobro, ela nasceria
-    // com o prazo já gasto pela discagem da primeira.
-    assert_eq!(prazo_do_lote(true), prazo_do_lote(false) * 2);
+    // com o prazo já gasto pela discagem da primeira. Mais a chamada do relay
+    // de quem hospeda (onda 3, parte H), quando nenhuma segunda foi atendida.
     assert_eq!(
-        prazo_do_lote(false),
+        prazo_do_lote(true, false),
+        prazo_do_lote(false, false) * 2 + crate::encontro::PRAZO_DA_CHAMADA
+    );
+    assert_eq!(
+        prazo_do_lote(false, false),
         crate::encontro::PRAZO_DA_CHAMADA + PRAZO_DA_DISCAGEM_NA_CORRIDA
     );
+    // E a volta pelo relay também: a alocação e mais uma chamada com a
+    // discagem, depois das duas de antes.
+    assert_eq!(
+        prazo_do_lote(true, true),
+        prazo_do_lote(false, false) * 3
+            + seele_enlace::relay::PRAZO_DA_ALOCACAO
+            + crate::encontro::PRAZO_DA_CHAMADA
+    );
+    assert_eq!(prazo_do_lote(false, true), prazo_do_lote(false, false));
 }
 
 #[test]
@@ -1465,6 +1481,7 @@ fn a_volta_disca_de_novo_o_ipv6_da_sessao_depois_do_furo() {
         endereco: "198.51.100.7:14178".parse().expect("endereço"),
         dicas: vec!["192.168.0.9:8383".parse().expect("endereço")],
         credencial: "u".repeat(32),
+        relays: Vec::new(),
     };
     let texto =
         |alvos: Vec<SocketAddr>| -> Vec<String> { alvos.iter().map(ToString::to_string).collect() };
@@ -1583,7 +1600,7 @@ impl PinStore for LojaComVizinho {
 
 /// Destino de teste: `nome_tls` de sempre, a chave de pino que o teste
 /// escolhe, e a impressão esperada que ele quiser.
-fn destino_na_chave(onde: SocketAddr, chave: &str, esperada: Option<&str>) -> Destino {
+pub(super) fn destino_na_chave(onde: SocketAddr, chave: &str, esperada: Option<&str>) -> Destino {
     Destino {
         servidor: onde,
         nome_tls: "localhost".into(),
@@ -3141,6 +3158,7 @@ fn motor_de_teste() -> Motor {
         chave: SigningKey::from_bytes(&[7; 32]),
         pins: Arc::new(crate::tofu::MemoryPinStore::new()),
         cliente: None,
+        midia_cega: crate::midia_cega::MidiaCega::default(),
         bateria: Battery::new(),
         inicio: Instant::now(),
         voice_room: None,
@@ -3151,6 +3169,9 @@ fn motor_de_teste() -> Motor {
         isolamento: false,
         avisos,
         rtt: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        par: Arc::new(std::sync::Mutex::new(None)),
+        relays_usados: Arc::new(std::sync::Mutex::new(Vec::new())),
+        relay_da_sessao: Arc::default(),
         tela_pedida: None,
         tela_viva: None,
         faixa: FAIXA_INICIAL,
@@ -3161,6 +3182,8 @@ fn motor_de_teste() -> Motor {
         ultima_chave_pela_midia: None,
         chave_devida: false,
         ultima_mudanca_da_midia: None,
+        fonte_da_banda: None,
+        desejada_da_midia: None,
         caminho_medido: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         protocolo: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         atendendo_pares: Arc::new(std::sync::atomic::AtomicBool::new(false)),

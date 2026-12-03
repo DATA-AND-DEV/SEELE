@@ -209,7 +209,49 @@ use thiserror::Error;
 /// ([`crate::vocabulario::desde`]); um cliente 13 diante de um servidor 12 não
 /// escreve os três verbos ([`crate::vocabulario::desde_do_cliente`]), e a
 /// casca recebe um erro com nome em vez de silêncio.
-pub const PROTOCOL_VERSION: u8 = 13;
+///
+/// **14 desde 02/12/2026: a entrada num servidor pela ponte de um amigo**
+/// (onda 4 do alcance, parte A; ADR 0074).
+///
+/// A 13 **está publicada** (v1.2.0), então nada pôde pegar carona nela.
+/// Entram, no fim das listas, a declaração de quem entra
+/// (`ClientMessage::EntroPelaPonte`, que sai entre o desafio e a prova), a
+/// marca da lista de pessoas (`ServerMessage::PelaPonte`) e a recusa de quem
+/// hospeda com a opção desligada (`DisconnectReason::PonteRecusada`).
+///
+/// **Um par 13 continua entrando** e não vê nada disto: o cliente só declara
+/// quando o `Challenge` veio carimbado com 14 ou mais, e o servidor só manda a
+/// marca e a recusa a quem negociou o 14 ([`crate::vocabulario::desde`]). Um
+/// servidor 13 recebe a entrada pela ponte como qualquer outra, como antes.
+///
+/// **15 desde 02/12/2026: a voz e a tela pela nuvem de quem hospeda**
+/// (desenho «tela pela nuvem»; plano, parte N3).
+///
+/// Entram, no fim das listas, a negociação da segunda conexão com o SFU da
+/// Cloudflare (`NuvemAbrir`/`NuvemAberta`, `NuvemPublicar`/`NuvemPublicada`,
+/// `NuvemAssinar`/`NuvemResposta`, `NuvemFechou`), a chave do grupo
+/// (`ChaveDoGrupo`), o estado da nuvem (`NuvemPossivel`, `NuvemLigada`,
+/// `NuvemDesligada`) e o relato para o teto (`NuvemRecebido`).
+///
+/// **Um par 14 continua entrando** e não vê nada disto: o servidor só manda a
+/// quem negociou o 15 ([`crate::vocabulario::desde`]), e um cliente 15 não
+/// manda nada disto a um servidor 14 ([`crate::vocabulario::desde_do_cliente`]).
+/// Ele ouve e assiste pelo caminho de hoje, no mesmo servidor e ao mesmo tempo.
+///
+/// **16 desde 03/12/2026: a 2.0, num número só** (decisão do coordenador). O
+/// 15 nunca saiu; a 2.0 o fecha e soma, no fim das listas, primeiro **o
+/// servidor cego** (ADR 0076: `CegoNovaEpoca`, `CegoEntregar`,
+/// `CegoCriarConvite`, `CegoPedirRemetente` do cliente; `CegoEstado`,
+/// `CegoChaves`, `CegoGire`, `CegoFaltaChave`, `CegoEnvelopeDoConvite`,
+/// `CegoConviteCriado`, `CegoRemetente`, `CegoRecusado` do servidor; a recusa
+/// `MessageRefusal::ServidorCego`). Um par 15 entra num servidor em claro como
+/// antes e não vê nada disto; num servidor cego, não entra (`Incompatible`).
+///
+/// **O importador não está no 16.** Ele saiu da 2.0 antes de ela sair (ADR
+/// 0077, adiado): as variantes 74–77 do cliente e a 86 do servidor ficam
+/// reservadas para ele, não existem nesta build e são recusadas como
+/// desconhecidas.
+pub const PROTOCOL_VERSION: u8 = 16;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -506,7 +548,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 16);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -607,7 +649,7 @@ mod tests {
         assert_eq!(
             negociar(Faixa {
                 minima: 10,
-                maxima: 13
+                maxima: PROTOCOL_VERSION + 2
             }),
             Ok(PROTOCOL_VERSION),
             "uma 2.3 que encontra esta build desce até ela"
@@ -658,7 +700,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 13);
+        assert_eq!(PROTOCOL_VERSION, 16);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

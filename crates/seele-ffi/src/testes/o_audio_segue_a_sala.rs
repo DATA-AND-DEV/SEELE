@@ -679,6 +679,7 @@ fn sem_voz_viva_a_conexao_guarda_a_tecla_de_falar() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     connection.set_talking(true);
@@ -804,6 +805,7 @@ fn sem_voz_viva_a_conexao_guarda_o_som_da_tela() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(
         connection.ajustar_volume_da_tela(0.3),
@@ -829,6 +831,7 @@ fn sem_voz_viva_a_conexao_guarda_o_som_da_tela() {
         shared: compartilhado(false),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(
         sem_audio.ajustar_volume_da_tela(0.3),
@@ -853,6 +856,7 @@ fn sem_voz_viva_o_som_da_tela_mostra_o_que_ficou_guardado() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     connection
         .calar_a_tela(true)
@@ -885,6 +889,7 @@ fn sem_voz_viva_o_som_da_tela_mostra_o_que_ficou_guardado() {
         shared: compartilhado(false),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(
         sem_audio.som_da_tela(),
@@ -1090,6 +1095,13 @@ fn compartilhado(quer_audio: bool) -> std::sync::Arc<super::Shared> {
         rtt_micros: AtomicU64::new(0),
         jitter_de_chegada_micros: AtomicU64::new(0),
         caminho: Mutex::new(None),
+        par_escolhido: Mutex::new(None),
+        relay_do_caminho: Mutex::new(None),
+        pela_nuvem: std::sync::atomic::AtomicBool::new(false),
+        falando_pela_nuvem: Mutex::new(std::collections::BTreeSet::new()),
+        perda_na_subida: std::sync::atomic::AtomicU32::new(
+            crate::amostra_da_voz::SEM_PERDA_NA_SUBIDA,
+        ),
         impressao_do_servidor: Mutex::new(None),
         signal: AtomicU8::new(0),
         running: AtomicBool::new(true),
@@ -1119,6 +1131,7 @@ fn a_sessao_sem_audio_deixa_os_controles_da_voz_para_o_disco() {
         shared: compartilhado(false),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     assert_eq!(
         connection.controles_da_voz(),
@@ -1144,6 +1157,7 @@ fn fora_de_sala_a_conexao_guarda_os_controles_e_o_retrato_os_mostra() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
 
     connection.set_muted(true).expect("o mudo fora de sala");
@@ -1197,6 +1211,7 @@ fn o_silencio_digital_chega_na_telemetria_pelo_nome_que_a_tela_le() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     let retrato = serde_json::to_value(connection.snapshot()).expect("o retrato vira JSON");
     assert_eq!(
@@ -1841,6 +1856,7 @@ fn a_troca_de_nome_que_o_servidor_anuncia_move_o_volume_pela_conexao() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     {
         let mut room = connection.shared.room.lock().expect("a sala");
@@ -1890,6 +1906,7 @@ fn o_volume_mora_na_conexao_e_volumes_locais_o_devolve() {
         shared: compartilhado(true),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     {
         let mut room = connection.shared.room.lock().expect("a sala");
@@ -1950,6 +1967,7 @@ fn o_volume_mora_na_conexao_e_volumes_locais_o_devolve() {
         shared: compartilhado(false),
         encerrada: Mutex::new(None),
         ligacao: None,
+        qualidade: Default::default(),
     };
     sem_audio
         .shared
