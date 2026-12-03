@@ -58,6 +58,7 @@ docker run --rm -i \
     -w /work \
     -e CARGO_TARGET_DIR=/work/target-linux \
     -e VERSAO="$VERSAO" \
+    -e SEELE_VERSAO="$VERSAO" \
     -e DEBIAN_FRONTEND=noninteractive \
     -e TAURI_SIGNING_PRIVATE_KEY="${TAURI_SIGNING_PRIVATE_KEY:-}" \
     -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
