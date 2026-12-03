@@ -12491,7 +12491,8 @@ fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
     for arquivo in ["ponte-web.js", "sessao-web.js", "cego-web.js"] {
         let texto = without_comments(&read(&format!("ui/{arquivo}")));
         for linha in texto.lines().map(str::trim) {
-            let nomeia = names(linha, "segredoCego") || (arquivo == "cego-web.js" && names(linha, "convite"));
+            let nomeia = names(linha, "segredoCego")
+                || (arquivo == "cego-web.js" && names(linha, "convite"));
             if nomeia {
                 assert!(
                     CAMINHO
@@ -12507,7 +12508,9 @@ fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
     }
     for (arquivo, linha) in CAMINHO {
         assert!(
-            vistas.iter().any(|(dono, vista)| dono == arquivo && vista == linha),
+            vistas
+                .iter()
+                .any(|(dono, vista)| dono == arquivo && vista == linha),
             "a lista deste guarda tem uma linha que `{arquivo}` não tem mais:\n  {linha}"
         );
     }
@@ -12517,7 +12520,10 @@ fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
             continue;
         }
         assert!(
-            !names(&without_comments(&read(&format!("ui/{nome}"))), "segredoCego"),
+            !names(
+                &without_comments(&read(&format!("ui/{nome}"))),
+                "segredoCego"
+            ),
             "`{nome}` nomeia o segredo cego, que só vai da identidade ao chaveiro"
         );
     }

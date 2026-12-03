@@ -8313,7 +8313,7 @@ mod a_nuvem {
     #[test]
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
         // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076).
-        assert!(PROTOCOL_VERSION >= 15);
+        assert_eq!(PROTOCOL_VERSION, 16);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

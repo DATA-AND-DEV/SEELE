@@ -39,8 +39,8 @@
 //! 9. **a cifra só no `.wasm` dela**: o `seele_web.wasm` sem a `nuvem_cifrar`,
 //!    e o `seele_web_cifra.wasm` com ela, abaixo de [`TETO_DO_WASM_DA_CIFRA`];
 //! 10. **o chaveiro cego só no `.wasm` dele**: nem o `seele_web.wasm` nem o
-//!    `seele_web_cifra.wasm` com a `cego_operar`, e o `seele_web_cego.wasm`
-//!    com ela, abaixo de [`TETO_DO_WASM_DO_CEGO`].
+//!     `seele_web_cifra.wasm` com a `cego_operar`, e o `seele_web_cego.wasm`
+//!     com ela, abaixo de [`TETO_DO_WASM_DO_CEGO`].
 //!
 //! 7. **o `404.html`**, sem script. Com ele o Pages responde 404 a um caminho
 //!    que não existe; sem ele, trata o pacote como SPA e responde 200 com o
@@ -1135,8 +1135,7 @@ mod tests {
             (
                 "cego-sem-feature",
                 &|p| {
-                    std::fs::write(p.join("seele_web_cego.wasm"), wasm_com("nada", b"\0"))
-                        .unwrap()
+                    std::fs::write(p.join("seele_web_cego.wasm"), wasm_com("nada", b"\0")).unwrap()
                 },
                 "não saiu com a feature `cego`",
             ),
