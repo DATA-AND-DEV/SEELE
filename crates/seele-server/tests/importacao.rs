@@ -828,9 +828,8 @@ async fn no_servidor_cego_o_corpo_cifrado_e_guardado_como_veio() -> Result<()> {
     };
     let canal = dona.canal;
     const SEGREDO: &str = "texto em claro que o servidor cego nunca vê";
-    // O blob como o app o faria: `seele_proto::cego::cifrar_corpo` com a
-    // chave da época, a AD presa ao canal e à pessoa importada. Montado aqui
-    // quando a frente cega juntar (a assinatura da função é dela).
+    // O blob como o app o faz: `seele_proto::cego::cifrar_corpo` com a
+    // chave da época, a AD presa ao canal e à pessoa importada.
     let corpo = cifrado_de_teste(SEGREDO, canal, ana);
     assert_eq!(
         dona.importar(historico(
@@ -857,8 +856,32 @@ async fn no_servidor_cego_o_corpo_cifrado_e_guardado_como_veio() -> Result<()> {
     Ok(())
 }
 
-/// O lugar do blob cifrado no teste do cego. Hoje, um texto qualquer que não
-/// contém o segredo; vira `cego::cifrar_corpo` quando a frente cega juntar.
-fn cifrado_de_teste(segredo: &str, _canal: ChannelId, _autor: PersonId) -> String {
-    format!("cifrado:{}", segredo.len())
+/// O blob como o app o manda a um servidor cego (ADR 0076 e 0077): o corpo de
+/// `cego::cifrar_corpo`, com a chave de uma época, a AD presa ao canal e ao
+/// autor — aqui, a pessoa importada. Confere, antes de devolver, que quem tem a
+/// chave abre o blob e lê o segredo.
+fn cifrado_de_teste(segredo: &str, canal: ChannelId, autor: PersonId) -> String {
+    use seele_proto::cego::{abrir_corpo, cifrar_corpo, ChaveDoGrupo, Conteudo, Grupo};
+    let chave = ChaveDoGrupo::sortear(1).expect("a chave sorteada");
+    let grupo = Grupo([7; seele_proto::cego::BYTES_DO_GRUPO]);
+    let blob = cifrar_corpo(
+        &chave,
+        &grupo,
+        canal,
+        autor,
+        [3; 12],
+        &Conteudo::texto(segredo),
+    )
+    .expect("a cifra do corpo");
+    assert!(!blob.contains(segredo), "o blob tem o texto em claro");
+    let aberto = abrir_corpo(
+        |epoca| (epoca == chave.epoca).then_some(&chave),
+        &grupo,
+        canal,
+        autor,
+        &blob,
+    )
+    .expect("o blob abre");
+    assert_eq!(aberto.texto, segredo);
+    blob
 }
