@@ -57,8 +57,12 @@ conteúdo, mas vê:
 
 Essa proteção vale para o programa do servidor como o SEELE o publica. Quem
 trocar o programa da VPS por um adulterado poderia, por exemplo, colocar no
-grupo alguém que ninguém convidou. Por isso o aplicativo mostra a todos a lista
-de quem recebeu a chave: confira de vez em quando se só tem gente conhecida.
+grupo alguém que ninguém convidou, e os aplicativos entregariam a chave a essa
+pessoa como a qualquer membro. Nesta versão o aplicativo ainda não mostra a
+lista de quem recebeu a chave, que deixaria perceber alguém a mais; contra um
+servidor adulterado, cada aplicativo só recusa duas transmissões de voz ou de
+tela com a mesma marca de remetente. Por isso instale o servidor pelo comando
+publicado e não deixe ninguém trocar o programa da VPS.
 
 ## Quanto custa
 
@@ -117,8 +121,9 @@ Abra este link no SEELE: você vira o dono deste servidor. Ele vale uma vez.
 
 Copie esse link e cole no aplicativo SEELE. Quem abrir primeiro vira o dono do
 servidor, então abra você mesmo, logo, e não mande para ninguém. Depois, chame
-o resto do grupo criando convites pelo aplicativo (**Configurações › Entrada ›
-Criar convite**).
+o resto do grupo pelo aplicativo (clique no selo **Servidor cego**, no alto do
+servidor, e em **Convidar com a chave**) ou pelo terminal (veja
+[Chamar mais gente](#chamar-mais-gente)).
 
 > **Se o endereço do link começar com 10., 172. ou 192.168.**, a VPS só
 > conhece o endereço interno dela, e o script avisa. O jeito mais simples é
@@ -166,8 +171,11 @@ sudo systemctl restart seeled
 
 ## Chamar mais gente
 
-O jeito simples é pelo aplicativo, como dono: **Configurações › Entrada ›
-Criar convite**. Pelo terminal da VPS também dá:
+O jeito simples é pelo aplicativo: clique no selo **Servidor cego**, no alto do
+servidor, e em **Convidar com a chave**. O link leva a chave junto, então quem
+entra por ele lê a conversa na hora: mande só para quem vai entrar. Ele vale
+para uma pessoa. Pelo terminal da VPS também dá (sem a chave: quem entra
+recebe a chave de um membro conectado):
 
 ```sh
 sudo -u seele env SEELE_DB=/var/lib/seele/seele.db seeled convite "nome da pessoa"

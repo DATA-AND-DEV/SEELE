@@ -538,9 +538,9 @@ voltar.
 O alcance (relay da Cloudflare de cada um e ponte de um amigo,
 `docs/superpowers/specs/2026-12-01-alcance-relay-e-ponte-design.md`) e a conta
 (`docs/superpowers/specs/2026-12-01-conta-seele-design.md`, decisão M) pedem
-três coisas que só um ponto novo faz. **Elas estão prontas no código e paradas
-antes do deploy**, que é do dono. Até ele, o app novo funciona como hoje com o
-ponto de produção.
+três coisas que só um ponto novo faz. **O ponto oficial foi atualizado em
+03/12/2026** (ver «Reimplantado em 03/12/2026 para a 2.0», acima). Um ponto
+próprio de antes continua servindo ao app novo como antes, sem as três.
 
 **O fio, e por que nada antigo quebra.** Tudo entra pelo truque da segunda
 linha (ADR 0068), generalizado: depois da primeira linha de um datagrama do
