@@ -598,7 +598,31 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             },
         ),
         ("CegoPedirRemetente", ClientMessage::CegoPedirRemetente),
+        // O 17: a lista de quem tem a chave (ADR 0076). 74–77 são reservas
+        // do importador e não são mensagens: ver `as_reservas_nao_sao_mensagens`.
+        (
+            "CegoRegistrar",
+            ClientMessage::CegoRegistrar {
+                registros: vec![registro_cego()],
+            },
+        ),
     ]
+}
+
+/// O registro dos exemplares (a forma, não uma assinatura que confere).
+fn registro_cego() -> seele_proto::quem_tem_a_chave::RegistroDaChave {
+    seele_proto::quem_tem_a_chave::RegistroDaChave {
+        epoca: 2,
+        para: PersonId(42),
+        identidade_para: vec![0x1D; 32],
+        material_para: vec![0x3A; seele_proto::cego::BYTES_DO_MATERIAL],
+        nome_para: "Maya".into(),
+        por: PersonId(7),
+        identidade_por: vec![0x2E; 32],
+        quando: 1_796_300_000,
+        resumo: vec![0x4F; 32],
+        assinatura: vec![0x5A; 64],
+    }
 }
 
 /// O envelope cego dos exemplares.
@@ -1433,6 +1457,27 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 motivo: seele_proto::cego::RecusaCega::EpocaFora,
             },
         ),
+        // O 17: a lista de quem tem a chave (ADR 0076). 86 é reserva do
+        // importador e não é mensagem.
+        (
+            "CegoLista",
+            ServerMessage::CegoLista {
+                entradas: vec![
+                    seele_proto::quem_tem_a_chave::EntradaDaLista {
+                        epoca: 2,
+                        para: PersonId(42),
+                        registro: Some(registro_cego()),
+                    },
+                    seele_proto::quem_tem_a_chave::EntradaDaLista {
+                        epoca: 2,
+                        para: PersonId(43),
+                        registro: None,
+                    },
+                ],
+                de_novo: true,
+                resposta: false,
+            },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -1703,17 +1748,19 @@ fn toda_variante_das_listas_de_cima_tem_um_exemplar() {
             "cliente:",
             ClientMessage::CONHECIDAS,
             seele_proto::vocabulario::variantes::<ClientMessage>().unwrap(),
+            ClientMessage::RESERVADAS,
         ),
         (
             "servidor:",
             ServerMessage::CONHECIDAS,
             seele_proto::vocabulario::variantes::<ServerMessage>().unwrap(),
+            ServerMessage::RESERVADAS,
         ),
     ];
-    for (prefixo, conhecidas, nomes) in listas {
+    for (prefixo, conhecidas, nomes, reservadas) in listas {
         let tem = ordinais(&todos, prefixo);
         let faltam: Vec<&str> = (0..conhecidas)
-            .filter(|ordinal| !tem.contains(ordinal))
+            .filter(|ordinal| !tem.contains(ordinal) && !reservadas.contains(ordinal))
             .map(|ordinal| nomes[ordinal as usize])
             .collect();
         assert!(faltam.is_empty(), "sem exemplar em {prefixo} {faltam:?}");
@@ -2184,5 +2231,70 @@ fn os_quadros_de_tela_do_ouro_voltam_pelo_leitor() {
             (TipoDeQuadro::Chave, vec![0, 0, 0, 1, 0x65]),
             (TipoDeQuadro::Som, vec![0xFC, 0xFF]),
         ]
+    );
+}
+
+/// **As reservas do importador (74–77 do cliente, 86 do servidor) não são
+/// mensagens** (ADR 0077, protocolo 17): ocupam o ordinal para o 78 e o 87
+/// existirem, e quem as recebe recusa. O `encode` não as escreve, o `decode`
+/// as recusa com `Reservado`, e a leitura da lista de cima as pula como
+/// desconhecidas, como um par 16 fazia.
+#[test]
+fn as_reservas_nao_sao_mensagens() {
+    use seele_proto::control::{decode, decode_da_lista, ControlError, Lido};
+    for ordinal in ClientMessage::RESERVADAS {
+        let quadro = [17_u8, u8::try_from(*ordinal).unwrap()];
+        assert_eq!(
+            decode::<ClientMessage>(&quadro),
+            Err(ControlError::Reservado),
+            "cliente {ordinal}"
+        );
+        assert_eq!(
+            decode_da_lista::<ClientMessage>(&quadro),
+            Ok(Lido::Desconhecida { ordinal: *ordinal })
+        );
+    }
+    for ordinal in ServerMessage::RESERVADAS {
+        let quadro = [17_u8, u8::try_from(*ordinal).unwrap()];
+        assert_eq!(
+            decode::<ServerMessage>(&quadro),
+            Err(ControlError::Reservado),
+            "servidor {ordinal}"
+        );
+        assert_eq!(
+            decode_da_lista::<ServerMessage>(&quadro),
+            Ok(Lido::Desconhecida { ordinal: *ordinal })
+        );
+    }
+    assert_eq!(
+        encode_em(17, &ClientMessage::ReservadoAoImportador74),
+        Err(ControlError::Reservado)
+    );
+    assert_eq!(
+        encode_em(17, &ServerMessage::ReservadoAoImportador86),
+        Err(ControlError::Reservado)
+    );
+    // E as novas: 78 e 87.
+    assert_eq!(
+        u32::try_from(
+            seele_proto::vocabulario::variantes::<ClientMessage>()
+                .unwrap()
+                .iter()
+                .position(|n| *n == "CegoRegistrar")
+                .unwrap()
+        )
+        .unwrap(),
+        78
+    );
+    assert_eq!(
+        u32::try_from(
+            seele_proto::vocabulario::variantes::<ServerMessage>()
+                .unwrap()
+                .iter()
+                .position(|n| *n == "CegoLista")
+                .unwrap()
+        )
+        .unwrap(),
+        87
     );
 }

@@ -44,6 +44,7 @@ pub mod pack;
 pub mod perfil;
 pub mod prefixo;
 pub mod quadro;
+pub mod quem_tem_a_chave;
 pub mod repasse_de_amigo;
 pub mod screen;
 pub mod signal;

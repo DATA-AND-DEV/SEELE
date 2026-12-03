@@ -198,8 +198,18 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         | ServerMessage::CegoConviteCriado { .. }
         | ServerMessage::CegoRemetente { .. }
         | ServerMessage::CegoRecusado { .. } => 16,
+        // A lista de quem tem a chave (ADR 0076): o 17. Um par 16 (a 2.0.0)
+        // continua entrando num servidor cego e não a recebe.
+        ServerMessage::CegoLista { .. } => 17,
+        // Reservado ao importador (ADR 0077): não é mensagem, e nenhum par a
+        // entende.
+        ServerMessage::ReservadoAoImportador86 => NINGUEM,
     }
 }
+
+/// O número de uma variante reservada (ADR 0077): acima de qualquer faixa,
+/// então nenhum portão a deixa passar.
+pub const NINGUEM: u8 = u8::MAX;
 
 /// Em que número um pedido do fluxo de imagem passou a existir.
 ///
@@ -321,6 +331,13 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::CegoEntregar { .. }
         | ClientMessage::CegoCriarConvite { .. }
         | ClientMessage::CegoPedirRemetente => 16,
+        // A lista de quem tem a chave (ADR 0076): o 17.
+        ClientMessage::CegoRegistrar { .. } => 17,
+        // Reservado ao importador (ADR 0077).
+        ClientMessage::ReservadoAoImportador74
+        | ClientMessage::ReservadoAoImportador75
+        | ClientMessage::ReservadoAoImportador76
+        | ClientMessage::ReservadoAoImportador77 => NINGUEM,
     }
 }
 
