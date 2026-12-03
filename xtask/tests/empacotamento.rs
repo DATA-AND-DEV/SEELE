@@ -1187,8 +1187,8 @@ printf 'curl %s\n' "$url" >> "$SEELE_TESTE_DIARIO"
 pagina=
 case "$url" in
     https://@ORIGEM@/) pagina='<main id="tela-boot"></main>'
-        [ "${FALSO_ATIVACAO:-ok}" = spa ] && pagina='<title>SEELE: texto, voz e vídeo auto-hospedados</title>' ;;
-    https://get.seele.sh/) pagina='<title>SEELE: texto, voz e vídeo auto-hospedados</title>' ;;
+        [ "${FALSO_ATIVACAO:-ok}" = spa ] && pagina='<title>SEELE · Voz, tela e mensagens em grupo</title>' ;;
+    https://get.seele.sh/) pagina='<title>SEELE · Voz, tela e mensagens em grupo</title>' ;;
     https://docs.seele.sh/) pagina='<title>Começar · Documentação do SEELE</title>' ;;
     https://mods.seele.sh/) pagina='<title>SEELE MODS: o catálogo de mods da comunidade</title>' ;;
     https://mods.seele.sh/*) pagina='bytes de mentira' ;;

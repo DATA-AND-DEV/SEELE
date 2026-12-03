@@ -2698,7 +2698,7 @@ print(m.group(1) if m else "")' "$RAIZ/crates/seele-proto/src/uri.rs") || pda_or
         fi
     }
     for pda_par in "https://$pda_origem/|id=\"tela-boot\"|o web app (apps/seele-app/ui/index.html)" \
-        "https://get.seele.sh/|texto, voz e vídeo auto-hospedados|o site (SEELE-SITE)" \
+        "https://get.seele.sh/|Voz, tela e mensagens em grupo|o site (SEELE-SITE)" \
         "https://docs.seele.sh/|Documentação do SEELE|a documentação (gerar_docs.py)" \
         "https://mods.seele.sh/|SEELE MODS|o índice dos MODs (SEELE-MODS-INDEXER)"; do
         pda_url=${pda_par%%|*}; pda_resto=${pda_par#*|}; pda_marca=${pda_resto%%|*}; pda_quem=${pda_resto#*|}
