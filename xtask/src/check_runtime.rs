@@ -363,7 +363,15 @@ mod tests {
     ///   roda com ele o VideoToolbox no macOS). O que ela pegou na cifra está
     ///   coberto no CI pelo vetor gravado (`cifra_de_midia` e
     ///   `xtask/web/nuvem.mjs`). Mesma medida.
-    const SEM_LUGAR: [&str; 7] = [
+    /// - `conta-pelo-site.cjs` prova a **página de criar a conta do site**
+    ///   (get.seele.sh/conta/), que mora no repositório SEELE-SITE, e não
+    ///   neste: ela recebe a pasta do site por argumento, monta-a com o
+    ///   `vite build` dela (o `node_modules` de lá) e prova o `.wasm` que o site
+    ///   leva em `public/conta/`. Roda à mão, a cada versão da página. O que é
+    ///   deste repositório tem prova no CI: as ações `gerar`, `conferir` e
+    ///   `criar` no `crates/seele-web/tests/conta.rs`, e entrar pela página na
+    ///   `conta-na-pagina.cjs`.
+    const SEM_LUGAR: [&str; 8] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",
         "previa-ui-v2.cjs",
@@ -371,6 +379,7 @@ mod tests {
         "tela-cheia-nativa.cjs",
         "prova-da-nuvem.cjs",
         "app-para-a-pagina-pela-nuvem.cjs",
+        "conta-pelo-site.cjs",
     ];
 
     /// Os jobs do `ci.yml` que rodam bancadas de navegador: o `bancadas`, de

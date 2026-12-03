@@ -1383,6 +1383,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/ponte-no-servidor.cjs
     uma_bancada node apps/seele-app/bancada/conta.cjs
     uma_bancada node apps/seele-app/bancada/conta-telas.cjs
+    uma_bancada node apps/seele-app/bancada/quem-tem-a-chave.cjs
     uma_bancada node apps/seele-app/bancada/ajustes-v013.cjs
     uma_bancada node apps/seele-app/bancada/escolha-de-versao-de-mod.cjs
     uma_bancada node apps/seele-app/bancada/gif-na-conversa.cjs

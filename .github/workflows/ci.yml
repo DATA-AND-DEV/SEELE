@@ -413,6 +413,12 @@ jobs:
       - run: node apps/seele-app/bancada/conta-telas.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A lista de quem tem a chave no painel do selo «Servidor cego» (ADR
+      # 0076): o que confere, o «Confira» da entrega sem registro, o alarme do
+      # que não confere, o servidor 2.0.0 sem a lista, e o celular.
+      - run: node apps/seele-app/bancada/quem-tem-a-chave.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # **Estas três não rodaram em lugar nenhum até 01/10/2026.** Entraram em
       # 21/09/2026 (`ajustes-v013.cjs` e `gif-na-conversa.cjs` em `970cb67`,
       # `escolha-de-versao-de-mod.cjs` em `0018e71`), e nenhum workflow nem a
