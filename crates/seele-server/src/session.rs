@@ -4729,10 +4729,13 @@ async fn run_session(
                                 None => false,
                             };
                             if pela_nuvem {
+                                // E a sala não o liga sozinha depois, numa
+                                // geração da nuvem (N14): o pedido pode chegar
+                                // antes de o fluxo de quem transmite abrir.
                                 let _ = voice_rooms
                                     .of(voice_room)
                                     .await
-                                    .send(VoiceRoomCommand::TelaParouDeAssistir {
+                                    .send(VoiceRoomCommand::TelaPelaNuvem {
                                         person: session.person,
                                         screen,
                                     })
@@ -6777,11 +6780,15 @@ async fn encaminhar_tela(
     // Uma vaga só: o servidor encerra uma transmissão uma vez, e a segunda razão
     // não teria o que dizer.
     let (fim_tx, mut fim_rx) = mpsc::channel::<crate::tela::FimDaTela>(1);
+    // Uma geração da nuvem (a entrada que a ponte alimenta) não liga sozinha
+    // quem assiste esta tela pela nuvem (N14).
+    let da_nuvem = matches!(&fonte, FonteDaTela::Midia(entrada) if entrada.vem_da_nuvem());
     sala.send(VoiceRoomCommand::TelaAbriu {
         from: person,
         screen,
         abertura: abertura.to_vec(),
         fim: fim_tx,
+        da_nuvem,
     })
     .await?;
 

@@ -338,6 +338,12 @@ impl EntradaPorMidia {
         }
     }
 
+    /// Se é a entrada de uma transmissão que vem da nuvem ([`Self::da_nuvem`]).
+    #[must_use]
+    pub fn vem_da_nuvem(&self) -> bool {
+        matches!(self.remetente, QuemDaAChave::Controle { .. })
+    }
+
     /// O próximo pedaço.
     pub async fn ler(&mut self) -> Lido {
         let quadro = match tokio::time::timeout(ESPERA_DA_ENTRADA, self.quadros.recv()).await {
