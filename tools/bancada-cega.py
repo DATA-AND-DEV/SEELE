@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""A bancada da página num servidor cego (ADR 0076): o navegador de verdade
+contra um `seeled --cego` de verdade.
+
+**O que ela prova.** As bancadas da casca usam um duble do Tauri, e as do
+`xtask web` rodam os `.wasm` no node, sem servidor. Esta sobe um `seeled
+--cego` num banco novo, serve o pacote da página (`cargo xtask pacote-web`) em
+127.0.0.1 e põe duas páginas no Chromium, cada uma com o próprio IndexedDB:
+
+1. **Ana entra com o convite do dono**: a página manda a chave de envelope no
+   `Hello`, responde ao pedido da primeira época e fica com a chave
+   (`tem_a_chave`), sem que a chave do grupo vá a disco.
+2. **Ana escreve** e lê de volta o claro; no banco do servidor o corpo é
+   `cego1:` e o claro não aparece em lugar nenhum.
+3. **Ana sai, e Bia entra** por um convite comum: sem ninguém com a chave
+   online, a mensagem de Ana chega **trancada** («ainda sem a chave») e a
+   página não quebra.
+4. **Ana volta** (a mesma origem, o registro guardado): recebe de novo a chave
+   selada para o envelope dela, sela para Bia, e a trancada de Bia **abre
+   sozinha**.
+5. **Bia responde** cifrado, e Ana lê.
+6. **Ana manda um anexo** de mais de um bloco: no servidor ele tem o nome e o
+   tipo neutros e os bytes cifrados; Bia o baixa e o abre igual ao que saiu.
+
+A voz e a tela cifradas não entram: o Chromium sem cabeça não captura
+microfone nem tela aqui, e a cifra da mídia é provada nos testes nativos do
+`seele-web-cifra` (o rodapé, a troca de época, a carga calada).
+
+Uso:
+    cargo build -p seele-server --bin seeled && cargo xtask pacote-web
+    python3 tools/bancada-cega.py
+    python3 tools/bancada-cega.py --pacote target/pacote-web --seeled target/debug/seeled
+
+Precisa do Playwright com o Chromium (`python3 -m pip install playwright` e
+`python3 -m playwright install chromium`). Sai com 1 se algo reprovar.
+"""
+
+import argparse
+import contextlib
+import functools
+import http.server
+import pathlib
+import re
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from playwright.sync_api import sync_playwright
+
+RAIZ = pathlib.Path(__file__).resolve().parent.parent
+PRAZO_MS = 30_000
+
+ENTRAR = """async ([link, apelido]) => {
+  const identidade = await identidadeDaPagina();
+  await identidade.abrir(link);
+  const feito = await identidade.entrar(apelido);
+  return feito && feito.ok ? "ok" : JSON.stringify(feito ?? null);
+}"""
+
+VOLTAR = """async ([apelido]) => {
+  const identidade = await identidadeDaPagina();
+  const [servidor] = await identidade.conhecidos();
+  if (!servidor) return "nenhum servidor guardado";
+  const feito = await identidade.entrarNoConhecido(servidor.impressao, apelido);
+  return feito && feito.ok ? "ok" : JSON.stringify(feito ?? null);
+}"""
+
+ESTADO = """() => {
+  const sessao = sessaoDaPonte.atual;
+  if (!sessao || sessao.acabou) return null;
+  const retrato = sessao.retrato();
+  const sala = retrato?.sala ?? retrato ?? {};
+  return {
+    cego: sala.cego ?? null,
+    canais: (sala.channels ?? []).map((canal) => canal.id),
+    chaveiro: sessao.cego ? { ativo: sessao.cego.ativo(), aberto: sessao.cego.aberto(), contas: { ...sessao.cego.contas } } : null,
+  };
+}"""
+
+MENSAGENS = """async ([canal]) => {
+  await invocarNaPonte("open_channel", { channel: canal });
+  return (await invocarNaPonte("messages", {})).map((m) => ({ id: m.id, body: m.body, cego: m.cego ?? null }));
+}"""
+
+ESCREVER = """async ([canal, texto]) => invocarNaPonte("send_message", { channel: canal, body: texto })"""
+
+SAIR = """async () => { await invocarNaPonte("disconnect", {}); return true; }"""
+
+CONTEUDO_DO_ANEXO = "fotos da praia, " * 9000
+
+ANEXAR = """async ([canal, conteudo]) => {
+  ALCAS_DA_PONTE.set("bancada-cega", { arquivo: new File([conteudo], "praia.txt", { type: "text/plain" }) });
+  return invocarNaPonte("enviar_anexo", { channel: canal, body: "as fotos", caminho: "bancada-cega", nome: "praia.txt", tipo: "text/plain" });
+}"""
+
+BAIXAR = """async ([canal]) => {
+  await invocarNaPonte("open_channel", { channel: canal });
+  const mensagem = (await invocarNaPonte("messages", {})).find((m) => m.body === "as fotos" && m.attachment);
+  if (!mensagem) return null;
+  const lido = await receberUmAnexo(sessaoDaPonte.atual, mensagem.attachment.id);
+  return { nome: mensagem.attachment.file_name, texto: lido.bytes ? new TextDecoder().decode(lido.bytes) : null, lido: Object.keys(lido) };
+}"""
+
+
+class Manipulador(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def porta_livre(tipo=socket.SOCK_STREAM):
+    with socket.socket(socket.AF_INET, tipo) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def link_do_navegador(seele):
+    return "https://seele.sh/#" + seele.removeprefix("seele://")
+
+
+class Bancada:
+    def __init__(self):
+        self.falhas = []
+
+    def confere(self, caso, condicao, detalhe=""):
+        print(("  ok    " if condicao else "  FALHA ") + caso + ("" if condicao else f": {detalhe}"))
+        if not condicao:
+            self.falhas.append(f"{caso}: {detalhe}")
+        return condicao
+
+
+def esperar(pagina, funcao, args=None, prazo_ms=PRAZO_MS, intervalo=0.25):
+    """Repete `funcao` na página até ela dar verdadeiro; devolve o último valor."""
+    ate = time.monotonic() + prazo_ms / 1000
+    valor = None
+    while time.monotonic() < ate:
+        valor = pagina.evaluate(funcao, args) if args is not None else pagina.evaluate(funcao)
+        if valor:
+            return valor
+        time.sleep(intervalo)
+    return valor
+
+
+def main():
+    argumentos = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    argumentos.add_argument("--pacote", default=str(RAIZ / "target/pacote-web"))
+    argumentos.add_argument("--seeled", default=str(RAIZ / "target/debug/seeled"))
+    argumentos.add_argument("--mostrar", action="store_true", help="o Chromium com janela")
+    a = argumentos.parse_args()
+    pacote = pathlib.Path(a.pacote)
+    if not (pacote / "seele_web_cego.wasm").exists():
+        sys.exit(f"sem o pacote da página em {pacote}: rode `cargo xtask pacote-web`")
+    bancada = Bancada()
+
+    with tempfile.TemporaryDirectory(prefix="bancada-cega-") as pasta, contextlib.ExitStack() as pilha:
+        pasta = pathlib.Path(pasta)
+        banco = pasta / "seele.db"
+        porta = porta_livre(socket.SOCK_DGRAM)
+        endereco = f"127.0.0.1:{porta}"
+        ambiente = {"SEELE_DB": str(banco), "PATH": "/usr/bin:/bin", "RUST_LOG": "info"}
+        registro = open(pasta / "seeled.log", "w")
+        servidor = subprocess.Popen([a.seeled, "--cego", endereco], cwd=pasta, env=ambiente,
+                                    stdout=registro, stderr=subprocess.STDOUT)
+        pilha.callback(servidor.wait)
+        pilha.callback(servidor.terminate)
+        time.sleep(3)
+
+        def convite(*extra):
+            saida = subprocess.run([a.seeled, "convite", *extra, "--endereco", endereco], cwd=pasta,
+                                   env=ambiente, capture_output=True, text=True, check=True).stdout
+            achado = re.search(r"seele://\S+", saida)
+            if not achado:
+                sys.exit(f"o seeled não deu convite: {saida}")
+            return link_do_navegador(achado.group(0))
+
+        do_dono = convite("--dono")
+        da_bia = convite("bia")
+
+        manipulador = functools.partial(Manipulador, directory=str(pacote))
+        http_servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), manipulador)
+        threading.Thread(target=http_servidor.serve_forever, daemon=True).start()
+        pilha.callback(http_servidor.shutdown)
+        pagina_url = f"http://127.0.0.1:{http_servidor.server_address[1]}/index.html"
+
+        with sync_playwright() as pw:
+            navegador = pw.chromium.launch(headless=not a.mostrar)
+            contexto_ana = navegador.new_context()
+            contexto_bia = navegador.new_context()
+
+            def abrir(contexto, quem):
+                pagina = contexto.new_page()
+                pagina.on("console", lambda m: print(f"    [{quem}] {m.text}") if m.type in ("warning", "error") and "cego" in m.text else None)
+                pagina.goto(pagina_url)
+                pagina.wait_for_function("typeof identidadeDaPagina === 'function' && typeof criarOCegoDaSessao === 'function'")
+                return pagina
+
+            print("1. Ana entra com o convite do dono")
+            ana = abrir(contexto_ana, "ana")
+            bancada.confere("Ana entrou", ana.evaluate(ENTRAR, [do_dono, "ana"]) == "ok")
+            estado = esperar(ana, "() => { const e = (" + ESTADO + ")(); return e?.cego?.tem_a_chave ? e : null; }")
+            bancada.confere("Ana tem a chave da época 1", bool(estado), str(estado))
+            if not estado:
+                return relatar(bancada, pasta)
+            canal = estado["canais"][0]
+            bancada.confere("o chaveiro da Ana está aberto", estado["chaveiro"] and estado["chaveiro"]["aberto"], str(estado))
+
+            print("2. Ana escreve, e o servidor guarda o cifrado")
+            ana.evaluate(ESCREVER, [canal, "segredo de família"])
+            lidas = esperar(ana, "async ([c]) => { const m = await (" + MENSAGENS + ")([c]); return m.some((x) => x.id && x.body === 'segredo de família') ? m : null; }", [canal])
+            bancada.confere("Ana lê o próprio claro, confirmado", bool(lidas), str(lidas))
+            corpos = [linha[0] for linha in sqlite3.connect(banco).execute("SELECT body FROM messages")]
+            bancada.confere("no banco, o corpo é cego1:", bool(corpos) and all(c.startswith("cego1:") for c in corpos), str(corpos)[:200])
+            bancada.confere("no banco, o claro não aparece", not any("segredo" in c for c in corpos))
+
+            print("3. Ana sai, e Bia entra sem ninguém com a chave")
+            ana.evaluate(SAIR)
+            ana.close()
+            bia = abrir(contexto_bia, "bia")
+            bancada.confere("Bia entrou", bia.evaluate(ENTRAR, [da_bia, "bia"]) == "ok")
+            trancada = esperar(bia, "async ([c]) => { const m = await (" + MENSAGENS + ")([c]); return m.some((x) => x.cego?.trancada) ? m : null; }", [canal])
+            bancada.confere("a mensagem de Ana chega trancada", bool(trancada), str(trancada))
+            estado_bia = bia.evaluate(ESTADO)
+            bancada.confere("Bia ainda sem a chave, e a sessão de pé",
+                            estado_bia is not None and not (estado_bia["cego"] or {}).get("tem_a_chave"), str(estado_bia))
+            recusa = bia.evaluate("async ([c]) => { try { await invocarNaPonte('send_message', { channel: c, body: 'oi' }); return 'saiu'; } catch (e) { return String(e); } }", [canal])
+            bancada.confere("sem a chave, o envio é recusado e o claro não sai", recusa == "AindaSemAChave", recusa)
+
+            print("4. Ana volta, e a trancada de Bia abre sozinha")
+            ana = abrir(contexto_ana, "ana")
+            bancada.confere("Ana voltou pelo registro guardado", ana.evaluate(VOLTAR, ["ana"]) == "ok")
+            aberta = esperar(bia, "async ([c]) => { const m = await (" + MENSAGENS + ")([c]); return m.some((x) => x.body === 'segredo de família') ? m : null; }", [canal])
+            bancada.confere("a trancada de Bia abriu", bool(aberta), str(trancada))
+
+            print("5. Bia responde, e Ana lê")
+            bia.evaluate(ESCREVER, [canal, "recebido, mana"])
+            resposta = esperar(ana, "async ([c]) => { const m = await (" + MENSAGENS + ")([c]); return m.some((x) => x.body === 'recebido, mana') ? m : null; }", [canal])
+            bancada.confere("Ana lê a resposta de Bia", bool(resposta), str(resposta))
+            corpos = [linha[0] for linha in sqlite3.connect(banco).execute("SELECT body FROM messages")]
+            bancada.confere("no banco, nada em claro", all(c.startswith("cego1:") for c in corpos) and not any("mana" in c for c in corpos))
+
+            print("6. Ana manda um anexo, e Bia o baixa e abre")
+            ana.evaluate(ANEXAR, [canal, CONTEUDO_DO_ANEXO])
+            baixado = esperar(bia, BAIXAR, [canal], intervalo=0.5)
+            bancada.confere("Bia abre o anexo igual ao que saiu", bool(baixado) and baixado["texto"] == CONTEUDO_DO_ANEXO,
+                            str(baixado)[:200])
+            anexos = list(sqlite3.connect(banco).execute("SELECT file_name, declared_type, byte_size FROM attachments"))
+            bancada.confere("no servidor, o nome e o tipo neutros e o tamanho do cifrado",
+                            len(anexos) == 1 and anexos[0][:2] == ("cifrado", "application/octet-stream")
+                            and anexos[0][2] > len(CONTEUDO_DO_ANEXO), str(anexos))
+            if baixado:
+                print(f"    (a conversa de Bia mostra o anexo como {baixado['nome']!r})")
+            navegador.close()
+        return relatar(bancada, pasta)
+
+
+def relatar(bancada, pasta):
+    if bancada.falhas:
+        print("\nREPROVOU:\n  " + "\n  ".join(bancada.falhas))
+        registro = pasta / "seeled.log"
+        if registro.exists():
+            print("\núltimas linhas do seeled:\n" + "\n".join(registro.read_text().splitlines()[-25:]))
+        return 1
+    print("\na página no servidor cego: tudo certo")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
