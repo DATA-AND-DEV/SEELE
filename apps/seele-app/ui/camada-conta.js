@@ -27,9 +27,35 @@ function quandoNaConta(valor, emSegundos = false) {
   return new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-/** Escreve no status da seção. */
-function statusDaConta(texto) {
-  $("conta-status").textContent = texto;
+/** O corpo do bloco do último botão apertado na seção: a resposta vai para lá. */
+let blocoDaUltimaAcao = null;
+$("painel-conta").addEventListener("click", (evento) => {
+  const corpo = evento.target.closest?.("button")?.closest(".server-bloco-corpo");
+  if (corpo) blocoDaUltimaAcao = corpo;
+});
+
+/** Um elemento que está de fato na tela (nem ele nem um pai escondido). */
+function aVistaNaConta(el) {
+  return Boolean(el?.isConnected && !el.closest("[hidden]"));
+}
+
+/**
+ * Escreve a resposta, no fim do bloco de quem apertou: no pé da seção, ela
+ * ficava a uma tela de rolagem do botão («E-mail ou senha não conferem» longe
+ * do «Entrar»). Se o pedido escondeu aquele bloco, ela vai para o primeiro.
+ * `tom` é `"erro"` para uma recusa.
+ */
+function statusDaConta(texto, tom = "") {
+  const status = $("conta-status");
+  const alvo = aVistaNaConta(blocoDaUltimaAcao)
+    ? blocoDaUltimaAcao
+    : $("painel-conta").querySelector(".server-bloco:not([hidden]) .server-bloco-corpo");
+  if (alvo && status.parentElement !== alvo) alvo.append(status);
+  status.textContent = texto;
+  if (tom) status.dataset.tom = tom;
+  else delete status.dataset.tom;
+  // Na janela pequena, a resposta pode cair abaixo da dobra: ela vem à vista.
+  if (texto && texto !== FRASES_DA_CONTA.aguarde) status.scrollIntoView?.({ block: "nearest" });
 }
 
 /** Um `<li>` com texto e, se vier, um botão. */
@@ -92,6 +118,9 @@ function pintarConta(tela) {
       : FRASES_DA_CONTA.semConta;
   $("conta-formulario").hidden = entrou;
   $("conta-confirmar").hidden = !faltaConfirmar;
+  // Uma ação principal por vez: esperando a confirmação, é colar o link; sem
+  // conta, é criá-la.
+  $("conta-criar").className = faltaConfirmar ? "botao-fantasma" : "botao";
   $("conta-aberta").hidden = !entrou;
   $("conta-bloco-aparelhos").hidden = !entrou;
   $("conta-bloco-servidores").hidden = !entrou;
@@ -115,8 +144,11 @@ function pintarConta(tela) {
     const lista = $("conta-troca-hospedados");
     lista.replaceChildren();
     if (troca.hospedados.length) {
-      lista.append(itemDaConta(FRASES_DA_CONTA.trocaHospedados));
-      for (const nome of troca.hospedados) lista.append(itemDaConta(`· ${nome}`));
+      // A frase abre a lista e não é um item dela: sem a linha de baixo.
+      const titulo = itemDaConta(FRASES_DA_CONTA.trocaHospedados);
+      titulo.className = "conta-lista-titulo";
+      lista.append(titulo);
+      for (const nome of troca.hospedados) lista.append(itemDaConta(nome));
     }
   }
 
@@ -155,7 +187,7 @@ async function desenharConta() {
   try {
     pintarConta(await invoke("conta_estado"));
   } catch (falha) {
-    statusDaConta(fraseDaContaRecusada(falha));
+    statusDaConta(fraseDaContaRecusada(falha), "erro");
     return;
   }
   if (contaEmMaos?.estado.entrou) desenharAparelhos().catch((falha) => console.warn("conta:", falha));
@@ -195,7 +227,7 @@ async function mexerNaConta(pedido, frase) {
     statusDaConta(typeof frase === "function" ? frase(resposta) : (frase ?? ""));
     return resposta ?? null;
   } catch (falha) {
-    statusDaConta(fraseDaContaRecusada(falha));
+    statusDaConta(fraseDaContaRecusada(falha), "erro");
     return undefined;
   }
 }
@@ -281,6 +313,8 @@ $("conta-mostrar-frase").addEventListener("click", async () => {
     campos.append(rotulo);
   }
   $("conta-frase-confirmar").hidden = false;
+  // Com as palavras à vista, o «Mostrar» não tem mais o que mostrar.
+  $("conta-mostrar-frase").hidden = true;
 });
 
 $("conta-conferir-frase").addEventListener("click", async () => {
@@ -290,13 +324,14 @@ $("conta-conferir-frase").addEventListener("click", async () => {
   ]);
   const confere = await mexerNaConta(() => invoke("conta_conferir_frase", { respostas }), null);
   if (confere === undefined) return;
-  statusDaConta(confere ? FRASES_DA_CONTA.fraseConfere : FRASES_DA_CONTA.fraseNaoConfere);
+  statusDaConta(confere ? FRASES_DA_CONTA.fraseConfere : FRASES_DA_CONTA.fraseNaoConfere, confere ? "" : "erro");
   if (confere) {
     // Conferida, a frase sai da tela: ela foi para o papel.
     $("conta-frase").replaceChildren();
     $("conta-frase").hidden = true;
     $("conta-frase-confirmar").hidden = true;
     $("conta-frase-campos").replaceChildren();
+    $("conta-mostrar-frase").hidden = false;
   }
 });
 

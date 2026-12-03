@@ -179,7 +179,9 @@ function ponteDaConta() {
   });
 }
 
-(async () => {
+module.exports = { ponteDaConta };
+
+if (require.main === module) (async () => {
   const server = servir();
   await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
   const browser = await chromium().launch({ headless: true });

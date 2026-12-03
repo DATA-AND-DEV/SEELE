@@ -4985,6 +4985,11 @@
 -->
 <section id="painel-conta" class="server-painel-secao"
          aria-labelledby="secao-conta" hidden>
+  <!-- Uma coluna, como o cartão do protótipo (`Admin.tsx`): os blocos aparecem
+       e somem com o estado da conta, e numa grade de duas colunas cada troca
+       abria um buraco ao lado. As ações de cada bloco ficam em `.conta-acoes`:
+       juntas, à direita, com a principal por último (no celular, empilhadas, a
+       principal embaixo). -->
   <div class="server-bloco">
     <div class="server-bloco-topo">
       <!-- «Conta opcional», como o cartão do protótipo (`Admin.tsx`): o
@@ -4993,7 +4998,18 @@
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-estado" class="server-frase">—</p>
-      <p id="conta-aviso-aparelhos" class="server-frase" hidden></p>
+      <p id="conta-aviso-aparelhos" class="server-frase conta-aviso" hidden></p>
+      <!-- Esperando a confirmação, o link vem antes de tudo: é o passo que falta. -->
+      <div id="conta-confirmar" class="server-campo" hidden>
+        <label class="server-nome-campo">
+          <span class="rotulo">Link do e-mail de confirmação</span>
+          <input id="conta-link" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="2048">
+        </label>
+        <div class="conta-acoes">
+          <button id="conta-confirmar-email" class="botao" type="button">Confirmar e-mail</button>
+        </div>
+      </div>
       <div id="conta-formulario" class="server-campo">
         <label class="server-nome-campo">
           <span class="rotulo">E-mail</span>
@@ -5005,27 +5021,19 @@
           <input id="conta-senha" type="password" spellcheck="false"
                  autocomplete="current-password" maxlength="1024">
         </label>
-        <div class="porta-linha">
+        <div class="conta-acoes">
           <button id="conta-entrar" class="botao-fantasma" type="button">Entrar</button>
           <button id="conta-criar" class="botao" type="button">Criar conta</button>
         </div>
         <p id="conta-criar-nota" class="nota"></p>
       </div>
-      <div id="conta-confirmar" class="server-campo" hidden>
-        <label class="server-nome-campo">
-          <span class="rotulo">Link do e-mail de confirmação</span>
-          <input id="conta-link" spellcheck="false" autocomplete="off"
-                 autocapitalize="none" maxlength="2048">
-        </label>
-        <div class="porta-linha">
-          <button id="conta-confirmar-email" class="botao-fantasma" type="button">Confirmar e-mail</button>
+      <div id="conta-aberta" class="server-campo" hidden>
+        <div class="conta-acoes">
+          <button id="conta-sincronizar" class="botao-fantasma" type="button">Sincronizar agora</button>
+          <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
         </div>
+        <p id="conta-sair-nota" class="nota"></p>
       </div>
-      <div id="conta-aberta" class="porta-linha" hidden>
-        <button id="conta-sincronizar" class="botao-fantasma" type="button">Sincronizar agora</button>
-        <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
-      </div>
-      <p id="conta-sair-nota" class="nota"></p>
     </div>
   </div>
 
@@ -5035,10 +5043,10 @@
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-troca-texto" class="server-frase"></p>
-      <ul id="conta-troca-hospedados" class="server-lista"></ul>
-      <div class="porta-linha">
-        <button id="conta-troca-confirmar" class="botao-fantasma" type="button">Trocar de pessoa</button>
+      <ul id="conta-troca-hospedados" class="server-lista conta-lista"></ul>
+      <div class="conta-acoes">
         <button id="conta-troca-desistir" class="botao-fantasma" type="button">Não trocar</button>
+        <button id="conta-troca-confirmar" class="botao" type="button">Trocar de pessoa</button>
       </div>
     </div>
   </div>
@@ -5048,7 +5056,7 @@
       <h3 class="server-bloco-nome">Aparelhos conectados</h3>
     </div>
     <div class="server-bloco-corpo">
-      <ul id="conta-aparelhos" class="server-lista"></ul>
+      <ul id="conta-aparelhos" class="server-lista conta-lista"></ul>
       <p id="conta-aparelhos-nota" class="nota"></p>
     </div>
   </div>
@@ -5058,55 +5066,61 @@
       <h3 class="server-bloco-nome">Servidores da conta</h3>
     </div>
     <div class="server-bloco-corpo">
-      <ul id="conta-servidores" class="server-lista"></ul>
+      <ul id="conta-servidores" class="server-lista conta-lista"></ul>
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div id="conta-bloco-frase" class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">As 24 palavras de recuperação</h3>
-      <p class="nota">As 24 palavras são a sua identidade escrita de outro jeito</p>
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-frase-aviso" class="server-frase"></p>
-      <div class="porta-linha">
+      <div class="conta-acoes">
         <button id="conta-mostrar-frase" class="botao-fantasma" type="button">Mostrar as 24 palavras</button>
       </div>
       <ol id="conta-frase" class="server-lista" hidden></ol>
       <div id="conta-frase-confirmar" class="server-campo" hidden>
         <p id="conta-frase-pedido" class="nota"></p>
-        <div id="conta-frase-campos"></div>
-        <div class="porta-linha">
-          <button id="conta-conferir-frase" class="botao-fantasma" type="button">Conferir</button>
+        <div id="conta-frase-campos" class="conta-frase-campos"></div>
+        <div class="conta-acoes">
+          <button id="conta-conferir-frase" class="botao" type="button">Conferir</button>
         </div>
       </div>
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div id="conta-bloco-recuperar" class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Recuperar com as 24 palavras</h3>
       <p class="nota">Também sem conta</p>
     </div>
     <div class="server-bloco-corpo">
-      <label class="server-nome-campo">
-        <span class="rotulo">As 24 palavras, na ordem</span>
-        <textarea id="conta-palavras" rows="3" spellcheck="false" autocomplete="off"
-                  autocapitalize="none"></textarea>
-      </label>
-      <p id="conta-sugestao" class="nota" aria-live="polite"></p>
-      <div class="porta-linha">
-        <button id="conta-recuperar" class="botao-fantasma" type="button">Recuperar a identidade</button>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">As 24 palavras, na ordem</span>
+          <textarea id="conta-palavras" rows="3" spellcheck="false" autocomplete="off"
+                    autocapitalize="none"></textarea>
+        </label>
+        <p id="conta-sugestao" class="nota" aria-live="polite"></p>
+        <div class="conta-acoes">
+          <button id="conta-recuperar" class="botao-fantasma" type="button">Recuperar a identidade</button>
+        </div>
       </div>
-      <label class="server-nome-campo">
-        <span class="rotulo">Senha nova da conta</span>
-        <input id="conta-senha-pela-frase" type="password" spellcheck="false"
-               autocomplete="new-password" maxlength="1024">
-      </label>
-      <div class="porta-linha">
-        <button id="conta-nova-senha-pela-frase" class="botao-fantasma" type="button">Esqueci a senha: trocar com as 24 palavras</button>
+      <!-- O «esqueci a senha» usa as mesmas palavras de cima: uma parte do mesmo
+           bloco, separada por uma linha, com o campo dela e o botão dela. -->
+      <div class="server-campo conta-parte">
+        <h4 class="conta-parte-nome">Esqueci a senha</h4>
+        <label class="server-nome-campo">
+          <span class="rotulo">Senha nova da conta</span>
+          <input id="conta-senha-pela-frase" type="password" spellcheck="false"
+                 autocomplete="new-password" maxlength="1024">
+        </label>
+        <div class="conta-acoes">
+          <button id="conta-nova-senha-pela-frase" class="botao-fantasma" type="button">Trocar a senha com as 24 palavras</button>
+        </div>
+        <p id="conta-esqueci-nota" class="nota"></p>
       </div>
-      <p id="conta-esqueci-nota" class="nota"></p>
     </div>
   </div>
 
@@ -5115,65 +5129,71 @@
       <h3 class="server-bloco-nome">Trocar a senha</h3>
     </div>
     <div class="server-bloco-corpo">
-      <label class="server-nome-campo">
-        <span class="rotulo">Senha nova</span>
-        <input id="conta-senha-nova" type="password" spellcheck="false"
-               autocomplete="new-password" maxlength="1024">
-      </label>
-      <div class="porta-linha">
-        <button id="conta-trocar-senha" class="botao-fantasma" type="button">Trocar a senha</button>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">Senha nova</span>
+          <input id="conta-senha-nova" type="password" spellcheck="false"
+                 autocomplete="new-password" maxlength="1024">
+        </label>
+        <div class="conta-acoes">
+          <button id="conta-trocar-senha" class="botao-fantasma" type="button">Trocar a senha</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div id="conta-bloco-arquivadas" class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Identidades guardadas</h3>
       <p class="nota">As que já foram usadas neste computador; nenhuma é apagada</p>
     </div>
     <div class="server-bloco-corpo">
-      <ul id="conta-arquivadas" class="server-lista"></ul>
+      <ul id="conta-arquivadas" class="server-lista conta-lista"></ul>
       <ol id="conta-frase-arquivada" class="server-lista" hidden></ol>
       <p id="conta-remover-nota" class="nota"></p>
-      <div class="porta-linha">
-        <button id="conta-remover-identidade" class="botao-fantasma" type="button">Remover minha identidade deste computador</button>
+      <div class="conta-acoes">
+        <button id="conta-remover-identidade" class="botao-fantasma conta-perigo" type="button">Remover minha identidade deste computador</button>
       </div>
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div id="conta-bloco-dados" class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Seus dados</h3>
       <p class="nota">O que a conta guarda, e onde</p>
     </div>
     <div class="server-bloco-corpo">
       <p id="conta-lgpd" class="server-frase"></p>
-      <div class="porta-linha">
+      <div class="conta-acoes">
+        <button id="conta-apagar" class="botao-fantasma conta-perigo" type="button" hidden>Apagar a conta</button>
         <button id="conta-exportar" class="botao-fantasma" type="button" hidden>Exportar meus dados</button>
-        <button id="conta-apagar" class="botao-fantasma" type="button" hidden>Apagar a conta</button>
       </div>
-      <pre id="conta-exportado" class="nota" hidden></pre>
+      <pre id="conta-exportado" class="nota conta-exportado" hidden></pre>
     </div>
   </div>
 
-  <div class="server-bloco">
+  <div id="conta-bloco-servico" class="server-bloco">
     <div class="server-bloco-topo">
       <h3 class="server-bloco-nome">Serviço de contas</h3>
       <p class="nota">Para quem roda o próprio serviço de contas</p>
     </div>
     <div class="server-bloco-corpo">
-      <label class="server-nome-campo">
-        <span class="rotulo">Endereço</span>
-        <input id="conta-url" spellcheck="false" autocomplete="off"
-               autocapitalize="none" maxlength="512">
-      </label>
-      <div class="porta-linha">
-        <button id="conta-guardar-url" class="botao-fantasma" type="button">Guardar o endereço</button>
+      <div class="server-campo">
+        <label class="server-nome-campo">
+          <span class="rotulo">Endereço</span>
+          <input id="conta-url" spellcheck="false" autocomplete="off"
+                 autocapitalize="none" maxlength="512">
+        </label>
+        <div class="conta-acoes">
+          <button id="conta-guardar-url" class="botao-fantasma" type="button">Guardar o endereço</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <p id="conta-status" class="nota" role="status"></p>
+  <!-- A resposta de cada pedido: `camada-conta.js` a põe no fim do bloco do
+       botão apertado, perto de quem apertou, e não no pé da seção. -->
+  <p id="conta-status" class="nota conta-status" role="status"></p>
 </section>
 <!-- CONTA-APP-FIM -->
 

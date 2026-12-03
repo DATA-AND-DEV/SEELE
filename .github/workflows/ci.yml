@@ -409,6 +409,10 @@ jobs:
       - run: node apps/seele-app/bancada/conta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A forma de cada estado da conta no app, em 1280×800, 720×480 e 390×844.
+      - run: node apps/seele-app/bancada/conta-telas.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # **Estas três não rodaram em lugar nenhum até 01/10/2026.** Entraram em
       # 21/09/2026 (`ajustes-v013.cjs` e `gif-na-conversa.cjs` em `970cb67`,
       # `escolha-de-versao-de-mod.cjs` em `0018e71`), e nenhum workflow nem a
