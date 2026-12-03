@@ -1,6 +1,7 @@
 # 0075 — A voz e a tela pela nuvem de quem hospeda
 
-Status: **proposto** · partes N5 (o servidor), N6 (o app) e N7 (a página) do
+Status: **proposto** · partes N5 (o servidor), N6 (o app), N7 (a página) e N11
+(a vez de oferecer) do
 plano `docs/superpowers/plans/2026-12-02-voz-e-tela-pela-nuvem.md`, desenho
 `docs/superpowers/specs/2026-12-02-tela-pela-nuvem-design.md`, prova
 `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`
@@ -80,7 +81,9 @@ dela é ignorado sem derrubar a sessão (registrado).
    resposta }`. Uma sessão do SFU por conexão. Um segundo `NuvemAbrir` da
    mesma conexão troca a sessão: as faixas da velha são fechadas e as
    assinaturas refeitas na nova.
-3. **Publicar.** `NuvemPublicar { oferta, faixas }` → `tracks/new` com nomes
+3. **Publicar.** Primeiro a vez: `NuvemQueroPublicar` (sem SDP) →
+   `NuvemSuaVez` (ver «a vez», abaixo). Só então `NuvemPublicar { oferta,
+   faixas }` → `tracks/new` com nomes
    aleatórios → `NuvemPublicada { resposta, remetentes }`. Publicar não depende
    de permissão: quem decide o que chega a quem é a assinatura (abaixo). Cada
    faixa ganha um remetente que **nunca se repete enquanto o servidor estiver
@@ -100,20 +103,36 @@ dela é ignorado sem derrubar a sessão (registrado).
    `NuvemResposta { resposta }` (levada a `renegotiate`). **Uma de cada vez
    por membro:** o que mais houver para assinar espera a resposta e sai junto
    na assinatura seguinte.
-   **A colisão:** **todo `NuvemPublicar` ainda não atendido quando sai um
-   `NuvemAssinar` é nulo** (a Cloudflare não desfaz a oferta dela: 406). O que
-   chega enquanto o servidor espera a `NuvemResposta` é descartado, e o que
-   ficou guardado enquanto a chamada da assinatura voava também (N10): o
-   membro não tem como saber qual dos dois aconteceu, e publicar a guardada
-   seria publicar uma oferta que ele já desfez (o SFU a recusa e a nuvem
-   desliga por falha).
-   O membro é o «par educado» da negociação perfeita: ao receber
-   `NuvemAssinar` com uma oferta própria sem resposta — na página, desde antes
-   do `createOffer`, e não só depois de o `NuvemPublicar` sair —, desfaz a dele (no
-   `str0m`, o `accept_offer` invalida a `SdpPendingOffer`, e o `merge` a
-   reaproveita; no navegador, o `setRemoteDescription` faz o rollback),
-   responde, e manda o `NuvemPublicar` de novo. Um `NuvemPublicar` que chega
-   com outra chamada em voo espera a vez.
+   **A vez de oferecer** (N11, decisão do coordenador de 02/12/2026): a
+   colisão saiu do protocolo em vez de ser tratada. Até a N10, um
+   `NuvemPublicar` que cruzava com um `NuvemAssinar` era nulo e o membro, o
+   «par educado», desfazia a oferta dele e respondia à do servidor; na
+   Cloudflare real isso falha nos dois motores: depois do rollback, o
+   `setRemoteDescription` da oferta da Cloudflare dá `RTP extension ID
+   reassignment not supported (collision on active MID 1, old_uri=
+   ssrc-audio-level, new_uri=transport-wide-cc)` — a Cloudflare reusa o
+   `mid` desfeito com outro mapa de extensões, e o navegador ainda o
+   considera ativo (o `SfuDeTeste`, com o mapa do `str0m`, não reproduz).
+   Agora:
+   - o membro com faixa nova manda `ClientMessage::NuvemQueroPublicar`
+     (sem SDP) e **não cria oferta** até `ServerMessage::NuvemSuaVez`;
+   - o servidor dá a vez só quando aquele membro não tem nada em aberto
+     (nenhuma chamada em voo, nenhum `NuvemAssinar` sem resposta), e com a
+     vez dada **não manda `NuvemAssinar` a ele** até a `NuvemPublicada` (um
+     erro da API desliga a nuvem); a vez vem antes de fechar e de assinar
+     o que estiver devido, porque é a publicação dele que os outros
+     esperam;
+   - um `NuvemPublicar` sem vez é recusado (registrado), e a vez vence em
+     `PRAZO_DA_VEZ` (5 s, conferido no tique) para um membro que sumiu não
+     travar as assinaturas dele;
+   - as duas mensagens entram no fim das listas do 15, ainda não
+     publicado (exemplares em `fio_2_0` e sementes do fuzz).
+   Nunca há duas ofertas cruzadas, e ninguém faz rollback. O par educado
+   fica **só como defesa** para a vez que venceu antes de a oferta sair (o
+   servidor recusou o `NuvemPublicar` e mandou um `NuvemAssinar`): o membro
+   desfaz, responde e pede a vez de novo. No `str0m` isso é seguro; no
+   navegador é o caso que falha na Cloudflare, e só acontece com uma página
+   que levou mais de 5 s entre a vez e a oferta.
    **Só o que já tem pacotes:** a Cloudflare prende a sessão inteira de quem
    assina uma faixa ainda sem pacotes (achados 3 e 4 da prova). Antes de
    assinar para um membro, o servidor **sonda** a faixa numa sessão
@@ -155,6 +174,16 @@ pacote perdido já fazia uma queda falsa, e a 200 ms são precisos quatro
 seguidos (~1 em um milhão a 3% de perda).
 
 ### Assistir e pedir quadro-chave
+
+- **A abertura que chega antes da sessão** (achado B da medida na
+  Cloudflare real, N11): o app que transmite logo que a nuvem liga
+  (`Aviso::PelaNuvem(true)`) manda o `TelaPorMidia` com a sessão do SFU dele
+  ainda abrindo. Para a sessão, ele está na nuvem desde o `NuvemLigada`
+  (`Conducao::na_nuvem` não exige mais a sessão aberta), e a condução guarda
+  a abertura até a sessão abrir, quando ela vale como qualquer outra (vai a
+  quem assina a tela dele); se a pessoa parar de transmitir antes, é
+  esquecida. Antes disso, quem assinava a tela decifrava os quadros e nunca
+  a abria.
 
 - `WatchScreen` de um membro pela nuvem, de uma transmissão de alguém pela
   nuvem, **não abre o cano de quem hospeda** (e fecha o que a sala tivesse
@@ -250,12 +279,13 @@ O orquestrador é `seele_core::nuvem::membro`: um ator por conexão
 (`ParaOMotor`) e é abortado quando a conexão cai.
 
 - **A negociação.** Com `NuvemLigada`, o membro abre a conexão com o SFU
-  (`NuvemAbrir`, só o canal de dados) e publica a voz (`NuvemPublicar`); a tela
-  e a câmera são publicadas ao transmitir. Uma negociação por vez. Na
-  **colisão** (um `NuvemAssinar` que cruza com o `NuvemPublicar` dele), o
-  membro é o par educado: desfaz a oferta dele
-  (`RemetenteDaNuvem::responder_desfazendo`), responde a do servidor e publica
-  de novo.
+  (`NuvemAbrir`, só o canal de dados) e publica a voz; a tela e a câmera são
+  publicadas ao transmitir. Uma negociação por vez, e cada publicação pede a
+  vez (`NuvemQueroPublicar`, estado `PedindoAVez`): a oferta só é criada com o
+  `NuvemSuaVez`, e um `NuvemAssinar` que chega antes da vez é respondido na
+  hora. Um `NuvemAssinar` com a oferta dele sem resposta (só se a vez venceu)
+  é a defesa: desfaz (`RemetenteDaNuvem::responder_desfazendo`), responde e
+  pede a vez de novo.
 - **A voz** sai pela nuvem quando ela está ligada (`MediaChannel` ganha o ramo
   `VozDaNuvem`), cifrada com a chave do grupo (`ChaveDoGrupo`; uma época nova
   recria os cifradores), e a que desce entra na mesma cadeia dos datagramas.
@@ -328,9 +358,15 @@ A página fala com o SFU por uma `RTCPeerConnection` (`ui/nuvem-web.js`,
   dele), só guarda a chave e a passa ao worker; o `seele_web_cifra.wasm` (teto
   `TETO_DO_WASM_DA_CIFRA`, 72 000 bytes) só é baixado quando a nuvem liga. Dois
   workers por conexão, um para o que sai e um para o que chega.
-- **A negociação** segue a do app: uma por vez, e o par educado na colisão (o
-  `setRemoteDescription` com a oferta do servidor em `have-local-offer` desfaz a
-  oferta da página, que publica de novo depois).
+- **A negociação** segue a do app: uma por vez, e cada publicação pede a vez
+  (`nuvem_quero_publicar`). O pedido fica **fora** da fila das descrições de
+  sessão: a vez espera a resposta a um `NuvemAssinar` em aberto, e esse
+  `NuvemAssinar` precisa passar pela fila. Com o `NuvemSuaVez`, a publicação
+  mais antiga entra na fila e a oferta sai; ao terminar, a página pede a vez
+  da seguinte. Os transceptores da faixa nova são acrescentados antes da vez
+  (os do `addTransceiver` nunca são casados com uma oferta remota, então a
+  assinatura que chega nesse meio tempo não os toca). O desfazer na
+  colisão ficou só como defesa (a vez que venceu).
 - **A voz** sai pela faixa da nuvem: a faixa leva um silêncio do
   `AudioContext`, e o worker troca cada quadro pelo Opus do portão de hoje (ou
   pela voz calada, a cada `INTERVALO_DA_VOZ_CALADA_MS`). A que desce entra na
@@ -364,7 +400,13 @@ usa o `servidor_da_bancada --nuvem-de-teste` (o `SfuDeTeste`) e roda seis
 casos:
 
 1. a nuvem liga;
-2. a voz vai e volta pela nuvem;
+2. a voz vai e volta pela nuvem, com uma das duas ordens que colidiam
+   forçada (`--colisao antes`, o padrão: o pedido de vez sai com o
+   `NuvemAssinar` sem resposta, e a vez espera a resposta; `--colisao
+   depois`: o Beto entra primeiro, recebe a vez e segura a oferta enquanto a
+   Ana entra e publica, e a assinatura da voz dela espera a publicação dele;
+   `--colisao nenhuma`: a ordem da rede), exigindo zero colisão, uma
+   publicação e a ordem da vez no rastro;
 3. a tela vai e volta pela nuvem, e o pedido de quadro-chave vira chave em até
    1 s, sem nenhuma queda vista até ali, com a pausa do WebKit dentro;
 4. um membro fora da nuvem ouve e vê quem está nela, e é ouvido e visto;
@@ -375,7 +417,7 @@ No WebKit, a maior lacuna medida entre pacotes que chegam fica em ~1,05 s
 (a pausa da renegociação); no Chromium, em ~35 ms.
 
 **A pausa do WebKit, medida na N10** (20 rodadas no WebKit, com a colisão
-forçada e tratada em todas): o maior silêncio da voz do WebKit em quem o
+forçada e tratada em todas, antes da vez da N11): o maior silêncio da voz do WebKit em quem o
 assina sozinho ficou entre 410 e 1070 ms nas 19 rodadas verdes (~1,05 s na
 maioria); em **1 de 20** a voz não voltou dentro dos 1500 ms, quem a assinava
 viu queda e **voltou pela ponte** (o recuo funcionou: a voz seguiu pelo caminho
@@ -392,6 +434,24 @@ falha.
   sozinho viu queda (1 em 3 rodadas).
 - Esses números são do WebKit do Playwright, e não do Safari: a pausa (e o
   1 em 20 acima de 1500 ms da N10) vai à conferência no Safari real.
+
+### A medida da vez (N11)
+
+Contra a **Cloudflare real** (`servidor_da_bancada --nuvem-da-cloudflare`,
+02/12/2026), a bancada `nuvem-na-pagina.cjs` com `--colisao antes` e
+`--colisao depois`, no Chromium e no WebKit: todas verdes, zero colisão, uma
+publicação, e a ordem da vez no rastro (por exemplo, no WebKit `antes`:
+`NuvemAssinar` → pedido de vez → resposta → `NuvemSuaVez` 514 ms depois →
+`NuvemPublicar` → `NuvemPublicada`). As mesmas quatro contra o `SfuDeTeste`.
+Os testes de ponta a ponta do servidor
+(`pedir_a_vez_com_a_assinatura_em_voo_espera_e_nada_cruza`,
+`com_a_vez_na_mao_a_assinatura_espera_a_publicacao`) cobrem as duas ordens
+com o `SfuDeTeste`, e o segundo falha com a vez que não segura a
+assinatura.
+
+O preço da vez é uma ida e volta a mais no controle antes de cada
+publicação (na bancada local, ~2 ms; na Cloudflare, a vez sai assim que a
+resposta da assinatura em aberto volta da API).
 
 ## O SPS fora do que se confere (N12)
 

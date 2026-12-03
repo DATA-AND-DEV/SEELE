@@ -196,6 +196,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "nuvem_ler_abertura",
     "nuvem_possivel",
     "nuvem_publicar",
+    "nuvem_quero_publicar",
     "nuvem_reassistir",
     "nuvem_recebido",
     "nuvem_resposta",
@@ -1174,6 +1175,12 @@ fn atender_na_sessao(
             saida.mensagens.push(ClientMessage::NuvemAbrir {
                 oferta: a.texto("oferta")?,
             });
+            Ok(Value::Null)
+        }
+        // **A vez de oferecer** (N11, ADR 0075): a página pede a vez sem SDP
+        // e só cria a oferta da publicação com o `NuvemSuaVez`.
+        "nuvem_quero_publicar" => {
+            saida.mensagens.push(ClientMessage::NuvemQueroPublicar);
             Ok(Value::Null)
         }
         "nuvem_publicar" => {
@@ -3120,6 +3127,7 @@ mod tests {
             "nuvem_abrir",
             json!({ "oferta": "v=0 a" }),
         );
+        let _ = atender(&mut ligacao, &mut chaves, "nuvem_quero_publicar", json!({}));
         let _ = atender(
             &mut ligacao,
             &mut chaves,
@@ -3152,6 +3160,7 @@ mod tests {
                 ClientMessage::NuvemAbrir {
                     oferta: "v=0 a".into()
                 },
+                ClientMessage::NuvemQueroPublicar,
                 ClientMessage::NuvemPublicar {
                     oferta: "v=0 b".into(),
                     faixas: vec![

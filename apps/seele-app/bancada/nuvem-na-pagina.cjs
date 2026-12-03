@@ -22,13 +22,15 @@
 //    a conexão com o SFU abre (`NuvemAberta`).
 // 2. **Ouvir e falar**: na sala de voz, a voz de cada uma sai pela nuvem
 //    (`enviadosPelaNuvem`) e chega à outra decifrada e decodificada
-//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter. **A colisão é
-//    forçada** (N10): a oferta da voz do Beto segura até chegar o
-//    `NuvemAssinar` da voz da Ana, que a encontra sem resposta. Com
-//    `--colisao antes` (o padrão), a oferta segura antes de ir a quem hospeda
-//    (a janela entre o `createOffer` e o `NuvemPublicar`); com `--colisao
-//    depois`, ela vai, e quem segura é o `NuvemAssinar`, que a página só lê
-//    depois de mandar o `NuvemPublicar` (o servidor o descarta).
+//    (`chegadosDaNuvem`), sem ficar presa no buffer de jitter. **As duas
+//    ordens que colidiam são forçadas** (N10, e a vez da N11): a publicação
+//    da voz do Beto e a assinatura da voz da Ana cruzam no tempo, e nada
+//    colide — o Beto pede a vez (`NuvemQueroPublicar`) e só oferece com ela
+//    (`NuvemSuaVez`). Com `--colisao antes` (o padrão), o pedido de vez sai
+//    com o `NuvemAssinar` já chegado e ainda sem resposta (a vez espera a
+//    resposta); com `--colisao depois`, o Beto entra primeiro, recebe a vez e
+//    segura a oferta enquanto a Ana entra e publica (a assinatura da voz
+//    dela espera a publicação dele).
 // 3. **Transmitir e assistir**: Ana compartilha a tela; ela sai pela nuvem
 //    (o espelho dela vem dos quadros em claro do worker), Beto pede para
 //    assistir e a tela chega pela assinatura (`ScreenOpened` com as medidas
@@ -56,8 +58,8 @@
 // num disco de RAM (`SEELE_PASTA_DA_CREDENCIAL`). O caso 5 não roda (não se
 // derruba a Cloudflare); os outros são os mesmos.
 //
-// `--colisao nenhuma` não força a colisão do caso 2 (a ordem fica a que a
-// rede der).
+// `--colisao nenhuma` não força ordem nenhuma no caso 2 (fica a que a rede
+// der).
 //
 // Sai com 1 se algum caso falhar, dizendo qual.
 
@@ -282,58 +284,106 @@ async function entrarNaVoz(pagina, nome, sala) {
 }
 
 /**
- * **Força a colisão** (N10) na próxima publicação desta página: a oferta dela
- * e o próximo `NuvemAssinar` cruzam, seja qual for a ordem em que chegariam
- * (no WebKit, a faixa da voz fica pronta depois da assinatura).
+ * **Força a primeira ordem que colidia** (`--colisao antes`) na próxima
+ * publicação desta página: o pedido de vez (`nuvem_quero_publicar`) sai com
+ * o `NuvemAssinar` já chegado e ainda não lido (o servidor espera a
+ * `NuvemResposta`), e o `NuvemAssinar` só é lido 300 ms depois. Era a janela
+ * em que a oferta da página cruzava com a do servidor; com a vez, ela espera
+ * a resposta.
  *
- * - `antes`: o `NuvemAssinar` só é lido com a oferta segura antes do
- *   `setLocalDescription`, e ela só segue depois de ele ser lido (a janela
- *   entre o `createOffer` e o `NuvemPublicar`, o achado da N9).
- * - `depois`: a oferta segura até o `NuvemAssinar` chegar (sem ser lido: o
- *   servidor já espera a resposta), e ele só é lido depois de a página mandar
- *   o `NuvemPublicar` (que o servidor descarta).
- *
- * Em `window.colisaoForcada`, se cruzou; em `window.rastroDaColisao`, a ordem.
+ * Em `window.colisaoForcada`, se o pedido saiu com o `NuvemAssinar` sem
+ * resposta; em `window.rastroDaColisao`, a ordem.
  */
-const forcarAColisao = (aba, quando) =>
-  aba.evaluate((quando) => {
+const forcarAOrdemAntes = (aba) =>
+  aba.evaluate(() => {
     window.colisaoForcada = null;
     const t0 = performance.now();
     window.rastroDaColisao = [];
     const anotar = (o_que) => window.rastroDaColisao.push(`${Math.round(performance.now() - t0)} ${o_que}`);
-    const ate = async (condicao) => {
-      const fim = Date.now() + 8000;
-      while (!condicao() && Date.now() < fim) await new Promise((pronto) => setTimeout(pronto, 10));
-      return condicao();
-    };
     const sessao = sessaoDaPonte.atual;
-    let segurando = false;
-    let publicou = false;
+    let assinar = null;
+    let pedido = false;
+    let pedidoGuardado = false;
     let lido = false;
-    let chegou = false;
     const atender = sessao.atender.bind(sessao);
+    const lerOAssinar = () => {
+      const mensagem = assinar;
+      setTimeout(() => {
+        anotar("o NuvemAssinar é lido");
+        lido = true;
+        aoDobrar(mensagem);
+      }, 300);
+    };
+    const pedirAVez = (args) => {
+      pedido = true;
+      window.colisaoForcada = assinar !== null && !lido;
+      anotar("nuvem_quero_publicar sai");
+      atender("nuvem_quero_publicar", args);
+      if (assinar) lerOAssinar();
+    };
     sessao.atender = (comando, args) => {
+      if (comando === "nuvem_quero_publicar" && !pedido) {
+        if (!assinar) {
+          // Segura o pedido até o `NuvemAssinar` chegar.
+          anotar("nuvem_quero_publicar segura");
+          pedidoGuardado = args;
+          return { resposta: null };
+        }
+        pedirAVez(args);
+        return { resposta: null };
+      }
       if (comando.startsWith("nuvem_")) anotar(comando);
-      const feito = atender(comando, args);
-      if (comando === "nuvem_publicar") publicou = true;
-      return feito;
+      return atender(comando, args);
     };
     const aoDobrar = sessao.aoDobrar;
-    let armada = true;
     sessao.aoDobrar = (mensagem) => {
       const nome = typeof mensagem === "string" ? mensagem : Object.keys(mensagem ?? {})[0] ?? "";
       if (/^Nuvem/.test(nome)) anotar(nome);
-      if (armada && nome === "NuvemAssinar") {
-        armada = false;
-        chegou = true;
-        ate(() => (quando === "antes" ? segurando : publicou)).then((cruzou) => {
-          window.colisaoForcada = cruzou;
-          anotar("o NuvemAssinar é lido");
-          aoDobrar(mensagem);
-          lido = true;
-        });
+      if (nome === "NuvemAssinar" && assinar === null) {
+        assinar = mensagem;
+        if (pedidoGuardado) pedirAVez(pedidoGuardado);
+        else if (!pedido) {
+          // O pedido ainda não veio: o `NuvemAssinar` espera por ele.
+          setTimeout(() => {
+            if (!pedido) {
+              anotar("o pedido não veio em 8 s");
+              lido = true;
+              aoDobrar(mensagem);
+            }
+          }, 8000);
+        }
         return;
       }
+      return aoDobrar(mensagem);
+    };
+  });
+
+/**
+ * **Força a segunda ordem que colidia** (`--colisao depois`): a página
+ * segura a oferta da próxima publicação (com a vez já na mão) até
+ * `window.liberarAOferta`, ou 4,5 s (o prazo da vez no servidor é 5 s). Quem
+ * roda a bancada faz a outra pessoa entrar e publicar nesse meio tempo: a
+ * assinatura da voz dela fica devida a esta página, e o servidor a segura
+ * até a `NuvemPublicada`.
+ */
+const forcarAOrdemDepois = (aba) =>
+  aba.evaluate(() => {
+    window.colisaoForcada = null;
+    window.segurandoAOferta = false;
+    window.liberarAOferta = false;
+    const t0 = performance.now();
+    window.rastroDaColisao = [];
+    const anotar = (o_que) => window.rastroDaColisao.push(`${Math.round(performance.now() - t0)} ${o_que}`);
+    const sessao = sessaoDaPonte.atual;
+    const atender = sessao.atender.bind(sessao);
+    sessao.atender = (comando, args) => {
+      if (comando.startsWith("nuvem_")) anotar(comando);
+      return atender(comando, args);
+    };
+    const aoDobrar = sessao.aoDobrar;
+    sessao.aoDobrar = (mensagem) => {
+      const nome = typeof mensagem === "string" ? mensagem : Object.keys(mensagem ?? {})[0] ?? "";
+      if (/^Nuvem/.test(nome)) anotar(nome);
       return aoDobrar(mensagem);
     };
     const original = RTCPeerConnection.prototype.setLocalDescription;
@@ -341,13 +391,18 @@ const forcarAColisao = (aba, quando) =>
       if (descricao?.type === "offer") {
         RTCPeerConnection.prototype.setLocalDescription = original;
         anotar("a oferta segura");
-        segurando = true;
-        await ate(() => (quando === "antes" ? lido : chegou));
-        anotar("a oferta segue");
+        window.segurandoAOferta = true;
+        const fim = Date.now() + 4500;
+        while (!window.liberarAOferta && Date.now() < fim) await new Promise((pronto) => setTimeout(pronto, 10));
+        window.colisaoForcada = window.liberarAOferta;
+        anotar(window.liberarAOferta ? "a oferta segue" : "a oferta segue sozinha (4,5 s)");
       }
       return original.call(this, descricao);
     };
-  }, quando);
+  });
+
+/** Onde `o_que` aparece no rastro (pelo fim do texto), ou -1. */
+const noRastro = (rastro, o_que) => (rastro ?? []).findIndex((linha) => linha.endsWith(` ${o_que}`) || linha.split(" ").slice(1).join(" ").startsWith(o_que));
 
 /** A nuvem da sessão e a voz, de uma vez. */
 const lerANuvem = (aba) =>
@@ -426,9 +481,29 @@ const errosDoConsole = (pagina) =>
 
     // ------------------------------------------------ 2. ouvir e falar
     const sala = (await invocar(ana.aba, "snapshot", {})).ok?.voice_rooms?.[0]?.id;
-    await entrarNaVoz(ana, "ana", sala);
-    if (COLISAO !== "nenhuma") await forcarAColisao(beto.aba, COLISAO);
-    await entrarNaVoz(beto, "beto", sala);
+    if (COLISAO === "depois") {
+      // O Beto entra primeiro, recebe a vez e segura a oferta; a Ana entra e
+      // publica nesse meio tempo, e a assinatura da voz dela fica devida a
+      // ele. A oferta segue um segundo depois da publicação da Ana.
+      await forcarAOrdemDepois(beto.aba);
+      await entrarNaVoz(beto, "beto", sala);
+      const segurou = await esperar(beto.aba, () => ({ pronto: window.segurandoAOferta === true }), undefined, 10_000);
+      confere("2", segurou.pronto, "a oferta da voz do beto não chegou a ser segura (a vez não veio?)");
+      await entrarNaVoz(ana, "ana", sala);
+      const publicou = await esperar(ana.aba, () => {
+        const contas = sessaoDaPonte.atual.nuvem.contas();
+        return { pronto: contas.publicadas >= 1, contas };
+      }, undefined, 3_000);
+      // A sonda da voz da Ana (duas chamadas à API) antes de a assinatura
+      // ficar devida ao Beto.
+      await dormir(1000);
+      await beto.aba.evaluate(() => (window.liberarAOferta = true));
+      medidas.ana_publicou_com_a_vez_no_beto = publicou.pronto;
+    } else {
+      await entrarNaVoz(ana, "ana", sala);
+      if (COLISAO === "antes") await forcarAOrdemAntes(beto.aba);
+      await entrarNaVoz(beto, "beto", sala);
+    }
     for (const [nome, pagina, outra] of [["ana", ana, "beto"], ["beto", beto, "ana"]]) {
       const ouviu = await esperar(pagina.aba, async () => {
         const voz = (await vozDaPonte.atual.contas()).pagina;
@@ -441,9 +516,20 @@ const errosDoConsole = (pagina) =>
     const colisao = await beto.aba.evaluate(() => ({ forcada: window.colisaoForcada, contas: sessaoDaPonte.atual.nuvem.contas() }));
     medidas.colisao = { quando: COLISAO, forcada: colisao.forcada, colisoes: colisao.contas.colisoes, publicadas: colisao.contas.publicadas, rastro: await beto.aba.evaluate(() => window.rastroDaColisao) };
     medidas.mensagens_beto_no_caso_2 = await beto.aba.evaluate(() => window.mensagensDaNuvem.slice(0, 20));
+    // Com a vez (N11), nenhuma ordem colide: o Beto nunca desfaz uma oferta.
+    confere("2", colisao.contas.colisoes === 0 && colisao.contas.publicadas === 1, `o beto colidiu (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
+    confere("2", colisao.contas.vezes >= 1, `o beto publicou sem pedir a vez: ${JSON.stringify(colisao.contas)}`);
     if (COLISAO !== "nenhuma") {
-      confere("2", colisao.forcada === true, `a colisão (${COLISAO}) não foi forçada: o NuvemAssinar não cruzou com a oferta do beto`);
-      confere("2", colisao.contas.colisoes === 1 && colisao.contas.publicadas === 1, `o beto não tratou a colisão (${COLISAO}): ${JSON.stringify(colisao.contas)}`);
+      const rastro = medidas.colisao.rastro;
+      confere("2", colisao.forcada === true, `a ordem (${COLISAO}) não foi forçada: ${JSON.stringify(rastro)}`);
+      const [assinar, vez, publicada] = ["NuvemAssinar", "NuvemSuaVez", "NuvemPublicada"].map((o_que) => noRastro(rastro, o_que));
+      if (COLISAO === "antes") {
+        const resposta = noRastro(rastro, "nuvem_resposta");
+        confere("2", assinar >= 0 && resposta > assinar && vez > resposta, `a vez não esperou a resposta da assinatura: ${JSON.stringify(rastro)}`);
+      } else {
+        confere("2", medidas.ana_publicou_com_a_vez_no_beto === true, `a ana não publicou enquanto o beto segurava a oferta: ${JSON.stringify(rastro)}`);
+        confere("2", vez >= 0 && publicada > vez && assinar > publicada, `a assinatura não esperou a publicação do beto: ${JSON.stringify(rastro)}`);
+      }
     }
 
     // ---------------------------------------- 3. transmitir e assistir

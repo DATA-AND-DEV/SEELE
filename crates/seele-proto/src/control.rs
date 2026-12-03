@@ -2280,6 +2280,14 @@ pub enum ClientMessage {
     /// antigos) sem derrubar a nuvem dos outros, e a desliga para todos se
     /// metade da sala cair em 5 s.
     NuvemCaiu,
+    /// **Quero publicar** (N11, ADR 0075): tenho faixa nova para a nuvem e
+    /// peço a vez de oferecer. Vai sem SDP: a oferta só é criada quando quem
+    /// hospeda responde [`ServerMessage::NuvemSuaVez`], e quem hospeda não
+    /// manda [`ServerMessage::NuvemAssinar`] a este membro enquanto a vez
+    /// está com ele. Assim nunca há duas ofertas cruzadas, e ninguém desfaz
+    /// a sua (a Cloudflare reusa o `mid` desfeito com outro mapa de
+    /// extensões, e o navegador recusa).
+    NuvemQueroPublicar,
 }
 
 /// Server to client.
@@ -3370,6 +3378,12 @@ pub enum ServerMessage {
         /// Por quê.
         motivo: crate::nuvem::MotivoDaNuvem,
     },
+    /// **A vez é sua** (N11): a resposta a [`ClientMessage::NuvemQueroPublicar`].
+    /// Só agora o membro cria a oferta e manda [`ClientMessage::NuvemPublicar`];
+    /// até a [`Self::NuvemPublicada`] (ou o prazo da vez), quem hospeda não
+    /// lhe manda [`Self::NuvemAssinar`]. Um `NuvemPublicar` sem vez é
+    /// recusado.
+    NuvemSuaVez,
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3500,11 +3514,11 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 }
 
 impl ListaDeCima for ClientMessage {
-    const CONHECIDAS: u32 = 69;
+    const CONHECIDAS: u32 = 70;
 }
 
 impl ListaDeCima for ServerMessage {
-    const CONHECIDAS: u32 = 77;
+    const CONHECIDAS: u32 = 78;
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -4128,7 +4142,10 @@ impl Validate for ClientMessage {
             // aplica sem derrubar a sessão. Ver a variante.
             | Self::RelatoDeRecepcao(_) => Ok(()),
             Self::EntroPelaPonte { ponte } => check_nome_da_ponte(ponte),
-            Self::NuvemPossivel | Self::NuvemRecebido { .. } | Self::NuvemCaiu => Ok(()),
+            Self::NuvemPossivel
+            | Self::NuvemRecebido { .. }
+            | Self::NuvemCaiu
+            | Self::NuvemQueroPublicar => Ok(()),
             Self::NuvemAbrir { oferta } => crate::nuvem::check_sdp(oferta),
             Self::NuvemResposta { resposta } => crate::nuvem::check_sdp(resposta),
             Self::NuvemPublicar { oferta, faixas } => {
@@ -4496,7 +4513,10 @@ impl Validate for ServerMessage {
                     },
                 )
             }
-            Self::ChaveDoGrupo { .. } | Self::NuvemLigada | Self::NuvemDesligada { .. } => Ok(()),
+            Self::ChaveDoGrupo { .. }
+            | Self::NuvemLigada
+            | Self::NuvemDesligada { .. }
+            | Self::NuvemSuaVez => Ok(()),
         }
     }
 }
@@ -6221,16 +6241,18 @@ mod o_vocabulario_e_a_versao {
         // quando alguém acrescenta, e é a que faltava.
         assert_eq!(
             // 68: o `NuvemCaiu`, no fim do 15 ainda não publicado (decisão do
-            // coordenador de 02/12/2026; ADR 0075).
+            // coordenador de 02/12/2026; ADR 0075). 69: o `NuvemQueroPublicar`
+            // (N11, a vez de oferecer), no mesmo 15.
             ultima_variante::<ClientMessage>(),
-            68,
+            69,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
         );
         assert_eq!(
+            // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
             ultima_variante::<ServerMessage>(),
-            76,
+            77,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -7022,7 +7044,8 @@ mod mesa_de_texto {
                     "NuvemPublicar",
                     "NuvemResposta",
                     "NuvemRecebido",
-                    "NuvemCaiu"
+                    "NuvemCaiu",
+                    "NuvemQueroPublicar"
                 ][..]
             )
         );
@@ -7041,7 +7064,8 @@ mod mesa_de_texto {
                     "NuvemFechou",
                     "ChaveDoGrupo",
                     "NuvemLigada",
-                    "NuvemDesligada"
+                    "NuvemDesligada",
+                    "NuvemSuaVez"
                 ][..]
             )
         );
@@ -8078,6 +8102,7 @@ mod a_nuvem {
             },
             ClientMessage::NuvemRecebido { bytes: 123_456_789 },
             ClientMessage::NuvemCaiu,
+            ClientMessage::NuvemQueroPublicar,
         ]
     }
 
@@ -8133,6 +8158,7 @@ mod a_nuvem {
             ServerMessage::NuvemDesligada {
                 motivo: MotivoDaNuvem::Desligada,
             },
+            ServerMessage::NuvemSuaVez,
         ]
     }
 

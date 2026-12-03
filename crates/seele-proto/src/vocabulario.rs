@@ -185,7 +185,8 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         | ServerMessage::NuvemFechou { .. }
         | ServerMessage::ChaveDoGrupo { .. }
         | ServerMessage::NuvemLigada
-        | ServerMessage::NuvemDesligada { .. } => 15,
+        | ServerMessage::NuvemDesligada { .. }
+        | ServerMessage::NuvemSuaVez => 15,
     }
 }
 
@@ -302,7 +303,8 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::NuvemPublicar { .. }
         | ClientMessage::NuvemResposta { .. }
         | ClientMessage::NuvemRecebido { .. }
-        | ClientMessage::NuvemCaiu => 15,
+        | ClientMessage::NuvemCaiu
+        | ClientMessage::NuvemQueroPublicar => 15,
     }
 }
 

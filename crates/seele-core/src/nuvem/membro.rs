@@ -8,8 +8,9 @@
 //! - diz `NuvemPossivel` ao entrar e, com o `NuvemLigada`, abre a conexão com a
 //!   nuvem ([`seele_enlace::nuvem::ConexaoDaNuvem`]) e conduz o fio 15 do lado
 //!   do membro: `NuvemAbrir`, `NuvemPublicar` (a voz logo na abertura, a tela
-//!   ou a câmera e o som dela quando a transmissão começa) e as respostas aos
-//!   `NuvemAssinar`;
+//!   ou a câmera e o som dela quando a transmissão começa, cada uma depois de
+//!   pedir a vez com `NuvemQueroPublicar` e recebê-la em `NuvemSuaVez`) e as
+//!   respostas aos `NuvemAssinar`;
 //! - guarda a chave do grupo (`ChaveDoGrupo`) e cifra e decifra cada quadro
 //!   ([`seele_proto::cifra_de_midia`]);
 //! - entrega o que chega: a voz, como datagramas iguais aos de hoje, ao
@@ -372,6 +373,7 @@ const fn interessa(mensagem: &ServerMessage) -> bool {
             | ServerMessage::NuvemAberta { .. }
             | ServerMessage::NuvemPublicada { .. }
             | ServerMessage::NuvemAssinar { .. }
+            | ServerMessage::NuvemSuaVez
             | ServerMessage::NuvemFechou { .. }
             | ServerMessage::ChaveDoGrupo { .. }
             | ServerMessage::Session { .. }
@@ -386,6 +388,9 @@ const fn interessa(mensagem: &ServerMessage) -> bool {
 #[derive(Debug)]
 enum Negociando {
     Abrindo,
+    /// Pediu a vez (`NuvemQueroPublicar`) e espera o `NuvemSuaVez`: ainda sem
+    /// oferta, então um `NuvemAssinar` nesse meio tempo é respondido na hora.
+    PedindoAVez,
     Publicando(Vec<(String, TipoDeFaixa)>),
 }
 
@@ -418,6 +423,16 @@ pub fn datagrama_da_voz(ssrc: Ssrc, seq: u16, tempo: u64, opus: &[u8]) -> Option
     let tamanho = cabecalho.encode_datagram(opus, &mut saida).ok()?;
     saida.truncate(tamanho);
     Some(saida)
+}
+
+/// Se esta faixa já sai pela nuvem.
+fn publicada_em(comum: &Comum, tipo: TipoDeFaixa) -> bool {
+    let saida = match tipo {
+        TipoDeFaixa::Voz => &comum.voz,
+        TipoDeFaixa::Tela | TipoDeFaixa::Camera => &comum.video,
+        TipoDeFaixa::SomDaTela => &comum.som_da_tela,
+    };
+    travar(saida).as_ref().is_some_and(|s| s.tipo == tipo)
 }
 
 /// A faixa de vídeo que uma origem de transmissão publica.
@@ -530,6 +545,7 @@ impl Ator {
                 resposta,
                 remetentes,
             } => self.publicada(&resposta, &remetentes).await,
+            ServerMessage::NuvemSuaVez => self.sua_vez().await,
             ServerMessage::NuvemAssinar { oferta, faixas } => match self.negociando.take() {
                 // A abertura ainda sem resposta: a nuvem não assina antes
                 // dela, mas se assinar, espera.
@@ -537,15 +553,26 @@ impl Ator {
                     self.negociando = Some(Negociando::Abrindo);
                     self.assinar_depois = Some((oferta, faixas));
                 }
-                // **A colisão** (ADR 0075): o servidor descarta o nosso
-                // `NuvemPublicar` quando ele cruza com um `NuvemAssinar`. O
-                // membro é o par educado: desfaz a oferta, responde a do
-                // servidor e publica de novo, com oferta nova.
+                // Com a vez pedida e ainda não dada, não há oferta nossa: a
+                // assinatura é respondida, e a vez vem depois dela.
+                Some(Negociando::PedindoAVez) => {
+                    self.negociando = Some(Negociando::PedindoAVez);
+                    self.assinar(&oferta, faixas).await;
+                }
+                // **Só defesa** (ADR 0075, «a vez»): o servidor não assina
+                // para quem tem a vez, então isto só acontece se a vez
+                // venceu antes da oferta chegar, e ele recusou o nosso
+                // `NuvemPublicar`. No `str0m`, desfazer a oferta pendente é
+                // seguro (o defeito do rollback é do navegador): responde a
+                // dele e pede a vez de novo.
                 Some(Negociando::Publicando(faixas_pendentes)) => {
+                    tracing::warn!(
+                        "um NuvemAssinar com a nossa oferta sem resposta (a vez venceu?)"
+                    );
                     let tipos: Vec<TipoDeFaixa> =
                         faixas_pendentes.into_iter().map(|(_, tipo)| tipo).collect();
                     self.a_publicar.push_front(tipos);
-                    self.assinar_desfazendo(&oferta, faixas).await;
+                    self.responder(&oferta, faixas, true).await;
                     self.seguir().await;
                 }
                 None => {
@@ -624,7 +651,8 @@ impl Ator {
         self.seguir().await;
     }
 
-    /// A próxima negociação, se nenhuma está em curso.
+    /// A próxima negociação, se nenhuma está em curso: com algo a publicar,
+    /// pede a vez (a oferta só sai com o `NuvemSuaVez`, em [`Self::sua_vez`]).
     async fn seguir(&mut self) {
         if self.negociando.is_some() {
             return;
@@ -632,6 +660,26 @@ impl Ator {
         if let Some((oferta, faixas)) = self.assinar_depois.take() {
             self.assinar(&oferta, faixas).await;
         }
+        if self.remetente().is_none() {
+            return;
+        }
+        self.a_publicar
+            .retain(|tipos| tipos.iter().any(|t| !publicada_em(&self.comum, *t)));
+        if !self.a_publicar.is_empty() {
+            self.dizer(ParaOMotor::Escrever(ClientMessage::NuvemQueroPublicar));
+            self.negociando = Some(Negociando::PedindoAVez);
+        }
+    }
+
+    /// `NuvemSuaVez`: só agora a oferta da publicação é criada. Nada mais a
+    /// publicar (a tela parou nesse meio tempo) deixa a vez vencer no
+    /// servidor.
+    async fn sua_vez(&mut self) {
+        if !matches!(self.negociando, Some(Negociando::PedindoAVez)) {
+            tracing::debug!("um NuvemSuaVez sem pedido");
+            return;
+        }
+        self.negociando = None;
         let Some(remetente) = self.remetente() else {
             return;
         };
@@ -665,15 +713,11 @@ impl Ator {
                 Err(erro) => tracing::warn!(%erro, "a oferta da publicação na nuvem não saiu"),
             }
         }
+        tracing::info!("a vez da nuvem chegou sem nada a publicar; ela vence no servidor");
     }
 
     fn publicada_ja(&self, tipo: TipoDeFaixa) -> bool {
-        let saida = match tipo {
-            TipoDeFaixa::Voz => &self.comum.voz,
-            TipoDeFaixa::Tela | TipoDeFaixa::Camera => &self.comum.video,
-            TipoDeFaixa::SomDaTela => &self.comum.som_da_tela,
-        };
-        travar(saida).as_ref().is_some_and(|s| s.tipo == tipo)
+        publicada_em(&self.comum, tipo)
     }
 
     async fn publicada(
@@ -730,10 +774,6 @@ impl Ator {
 
     async fn assinar(&mut self, oferta: &str, faixas: Vec<FaixaAssinada>) {
         self.responder(oferta, faixas, false).await;
-    }
-
-    async fn assinar_desfazendo(&mut self, oferta: &str, faixas: Vec<FaixaAssinada>) {
-        self.responder(oferta, faixas, true).await;
     }
 
     async fn responder(&mut self, oferta: &str, faixas: Vec<FaixaAssinada>, desfazer: bool) {

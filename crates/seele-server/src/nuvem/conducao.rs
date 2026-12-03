@@ -17,19 +17,22 @@
 //!
 //! A sessão de um membro no SFU é uma conexão WebRTC: uma renegociação no
 //! meio de outra é recusada (a Cloudflare responde 406). Por isso cada membro
-//! tem no máximo **uma** coisa em aberto ([`Ocupacao`]): uma chamada à API, ou
-//! um `NuvemAssinar` esperando a `NuvemResposta`. O que chega enquanto isso
-//! espera a vez (`NuvemAbrir` e `NuvemPublicar` ficam guardados; as
-//! assinaturas saem da conta seguinte).
+//! tem no máximo **uma** coisa em aberto ([`Ocupacao`]): uma chamada à API, um
+//! `NuvemAssinar` esperando a `NuvemResposta`, ou a vez de oferecer dada a ele.
+//! O que chega enquanto isso espera (`NuvemAbrir` fica guardado, o pedido de
+//! vez também; as assinaturas saem da conta seguinte).
 //!
-//! **A colisão** (`NuvemPublicar` do membro cruzando com um `NuvemAssinar`
-//! nosso): **todo `NuvemPublicar` ainda não atendido quando sai um
-//! `NuvemAssinar` é nulo** — o que chega enquanto o servidor espera a
-//! `NuvemResposta` é descartado, e o que ficou guardado enquanto a chamada da
-//! assinatura voava também (o membro não tem como saber qual dos dois
-//! aconteceu). O membro, ao receber `NuvemAssinar` com uma oferta própria
-//! sem resposta, desfaz a dele, responde a nossa e manda o `NuvemPublicar` de
-//! novo (é o «par educado» da negociação perfeita do WebRTC).
+//! # A vez de oferecer (N11)
+//!
+//! Duas ofertas cruzadas — a do membro (`NuvemPublicar`) e a nossa
+//! (`NuvemAssinar`) — não têm conserto com a Cloudflare: o membro que desfaz a
+//! dele recebe na oferta dela o mesmo `mid` com outro mapa de extensões, e o
+//! navegador recusa. Por isso a colisão saiu do protocolo: o membro pede a vez
+//! (`NuvemQueroPublicar`, sem SDP), e quem hospeda a dá (`NuvemSuaVez`) só
+//! quando ele não tem nada em aberto; com a vez dada, **nenhum `NuvemAssinar`
+//! sai a esse membro** até a `NuvemPublicada` (ou o erro, que desliga a
+//! nuvem). Só com a vez o membro cria a oferta. Um `NuvemPublicar` sem vez é
+//! recusado, e a vez vence em [`PRAZO_DA_VEZ`].
 //!
 //! # Assinar só o que já tem pacotes: a sonda
 //!
@@ -76,6 +79,11 @@ pub const INTERVALO_DO_TESTE: Duration = Duration::from_secs(30);
 /// a tela que eles assistem —, decifra e entrega pelo caminho de hoje
 /// (`super::ponte`). Para a condução é um membro como os outros, sem pessoa.
 pub const PONTE: SessionId = SessionId(u64::MAX);
+
+/// **O prazo da vez** (N11): quem recebeu `NuvemSuaVez` e não mandou o
+/// `NuvemPublicar` nesse tempo perde a vez, e as assinaturas dele seguem. O
+/// `NuvemPublicar` que chega depois não tem vez e é recusado.
+pub const PRAZO_DA_VEZ: Duration = Duration::from_secs(5);
 
 /// De quanto em quanto tempo uma faixa sem pacotes é sondada de novo.
 pub const INTERVALO_DA_RESSONDA: Duration = Duration::from_secs(1);
@@ -141,6 +149,11 @@ pub enum Evento {
         oferta: String,
         /// As faixas.
         faixas: Vec<FaixaPublicada>,
+    },
+    /// `ClientMessage::NuvemQueroPublicar`: o membro pede a vez de oferecer.
+    QueroPublicar {
+        /// Quem mandou.
+        sessao: SessionId,
     },
     /// `ClientMessage::NuvemResposta`.
     Resposta {
@@ -367,6 +380,8 @@ enum Ocupacao {
     Chamando(u64),
     /// Um `NuvemAssinar` mandado, esperando a `NuvemResposta`.
     EsperandoResposta,
+    /// A vez de oferecer, dada neste instante: esperando o `NuvemPublicar`.
+    Vez(Instant),
 }
 
 /// Para que foi uma chamada em voo.
@@ -409,10 +424,16 @@ struct Membro {
     publicadas: Vec<Publicada>,
     assinadas: Vec<Assinada>,
     ocupacao: Option<Ocupacao>,
+    /// Pediu a vez de oferecer (`NuvemQueroPublicar`) e ainda não a recebeu.
+    quer_vez: bool,
     abrir_pendente: Option<String>,
     publicar_pendente: Option<(String, Vec<FaixaPublicada>)>,
     /// O que este membro relatou desde o último [`Conducao::tomar_uso`].
     relatado: u64,
+    /// A abertura da tela que chegou antes de a sessão do SFU abrir (achado
+    /// B da medida na Cloudflare: o app que transmite logo que a nuvem liga):
+    /// vale quando a sessão abre, e some se a pessoa parar de transmitir.
+    abertura_pendente: Option<[u8; SCREEN_HEADER_LEN]>,
 }
 
 impl Membro {
@@ -561,12 +582,14 @@ impl Conducao {
         &self.chaveiro
     }
 
-    /// Se esta conexão está na nuvem (ligada, com a sessão do SFU aberta): a
-    /// tela que ela transmite sobe pela nuvem, e o `TelaPorMidia` dela é da
-    /// nuvem, e não da mídia RTP até quem hospeda.
+    /// Se esta conexão está na nuvem (recebeu `NuvemLigada`, e a sessão do
+    /// SFU está aberta ou abrindo): a tela que ela transmite sobe pela nuvem,
+    /// e o `TelaPorMidia` dela é da nuvem, e não da mídia RTP até quem
+    /// hospeda. O membro transmite pela nuvem assim que a vê ligada, antes de
+    /// a sessão abrir (achado B): a abertura fica guardada até ela abrir.
     #[must_use]
     pub fn na_nuvem(&self, sessao: SessionId) -> bool {
-        self.ligada && self.membros.get(&sessao).is_some_and(Membro::ativo)
+        self.ligada && self.membros.get(&sessao).is_some_and(|m| m.ligado)
     }
 
     /// Se `WatchScreen` desta conexão, de uma transmissão de `dono`, vai pela
@@ -635,13 +658,21 @@ impl Conducao {
                 faixas,
             } => {
                 if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
-                    if membro.ocupacao == Some(Ocupacao::EsperandoResposta) {
-                        tracing::info!(
-                            %sessao,
-                            "nuvem: NuvemPublicar cruzou com um NuvemAssinar; descartado (o membro manda de novo)"
-                        );
-                    } else {
+                    if matches!(membro.ocupacao, Some(Ocupacao::Vez(_))) {
+                        membro.ocupacao = None;
                         membro.publicar_pendente = Some((oferta, faixas));
+                    } else {
+                        tracing::warn!(
+                            %sessao,
+                            "nuvem: NuvemPublicar sem a vez (NuvemSuaVez); recusado"
+                        );
+                    }
+                }
+            }
+            Evento::QueroPublicar { sessao } => {
+                if let Some(membro) = self.membros.get_mut(&sessao).filter(|m| m.ligado) {
+                    if !matches!(membro.ocupacao, Some(Ocupacao::Vez(_))) {
+                        membro.quer_vez = true;
                     }
                 }
             }
@@ -705,9 +736,10 @@ impl Conducao {
                     self.sem_pacotes.clear();
                 }
                 self.testar(agora, &mut efeitos);
+                self.vencer_as_vezes(agora);
             }
         }
-        self.reconciliar(&mut efeitos);
+        self.reconciliar(agora, &mut efeitos);
         efeitos
     }
 
@@ -762,8 +794,10 @@ impl Conducao {
         membro.caiu = true;
         membro.ligado = false;
         membro.ocupacao = None;
+        membro.quer_vez = false;
         membro.abrir_pendente = None;
         membro.publicar_pendente = None;
+        membro.abertura_pendente = None;
         let sala = membro.sala;
         if let Some(sfu) = membro.sfu.take() {
             let mids: Vec<String> = membro
@@ -811,14 +845,17 @@ impl Conducao {
         abertura: [u8; SCREEN_HEADER_LEN],
         efeitos: &mut Vec<Efeito>,
     ) {
-        let Some(pessoa) = self
-            .membros
-            .get(&sessao)
-            .filter(|m| m.ativo())
-            .and_then(|m| m.pessoa)
-        else {
+        let Some(membro) = self.membros.get_mut(&sessao) else {
             return;
         };
+        let Some(pessoa) = membro.pessoa else {
+            return;
+        };
+        if !membro.ativo() {
+            // A sessão do SFU ainda não abriu: vale quando abrir.
+            membro.abertura_pendente = Some(abertura);
+            return;
+        }
         self.aberturas.insert(pessoa, abertura);
         // A geração nova, a quem já assina a tela desta pessoa.
         let de_quem: BTreeSet<SessionId> = self
@@ -845,6 +882,11 @@ impl Conducao {
         if let Some(dono) = self.telas.remove(&screen) {
             if !self.telas.values().any(|d| *d == dono) {
                 self.aberturas.remove(&dono);
+                for membro in self.membros.values_mut() {
+                    if membro.pessoa == Some(dono) {
+                        membro.abertura_pendente = None;
+                    }
+                }
             }
         }
         for membro in self.membros.values_mut() {
@@ -931,12 +973,14 @@ impl Conducao {
             return;
         }
         let mut limpar = None;
+        let mut abertura_guardada = None;
         let Some(membro) = self.membros.get_mut(&sessao) else {
             return;
         };
         membro.ocupacao = None;
         match (proposito, resultado) {
             (Proposito::Abrir, Ok(Resposta::Aberta { sfu, sdp })) => {
+                abertura_guardada = membro.abertura_pendente.take();
                 if let Some(velha) = membro.sfu.replace(sfu) {
                     let mids = membro
                         .publicadas
@@ -1010,15 +1054,6 @@ impl Conducao {
                     });
                 }
                 membro.ocupacao = Some(Ocupacao::EsperandoResposta);
-                // Um `NuvemPublicar` guardado enquanto esta assinatura voava
-                // é nulo: o membro, ao ver o `NuvemAssinar` com a oferta dele
-                // sem resposta, a desfaz e manda outra (a colisão, acima).
-                if membro.publicar_pendente.take().is_some() {
-                    tracing::info!(
-                        %sessao,
-                        "nuvem: NuvemPublicar cruzou com um NuvemAssinar; descartado (o membro manda de novo)"
-                    );
-                }
                 efeitos.push(Efeito::Mandar {
                     sessao,
                     mensagem: ServerMessage::NuvemAssinar { oferta, faixas },
@@ -1041,6 +1076,9 @@ impl Conducao {
         }
         if let Some((sfu, mids)) = limpar {
             self.limpar(sfu, mids, efeitos);
+        }
+        if let Some(abertura) = abertura_guardada {
+            self.abertura(sessao, abertura, efeitos);
         }
     }
 
@@ -1077,6 +1115,8 @@ impl Conducao {
             }
             membro.ligado = false;
             membro.ocupacao = None;
+            membro.quer_vez = false;
+            membro.abertura_pendente = None;
             membro.abrir_pendente = None;
             membro.publicar_pendente = None;
             if let Some(sfu) = membro.sfu.take() {
@@ -1158,6 +1198,19 @@ impl Conducao {
         });
     }
 
+    /// A vez dada há [`PRAZO_DA_VEZ`] sem o `NuvemPublicar` volta: o membro
+    /// sumiu ou travou, e as assinaturas dele não esperam mais.
+    fn vencer_as_vezes(&mut self, agora: Instant) {
+        for (sessao, membro) in &mut self.membros {
+            if let Some(Ocupacao::Vez(desde)) = membro.ocupacao {
+                if agora.saturating_duration_since(desde) >= PRAZO_DA_VEZ {
+                    tracing::warn!(%sessao, "nuvem: a vez venceu sem o NuvemPublicar");
+                    membro.ocupacao = None;
+                }
+            }
+        }
+    }
+
     fn pedido(&mut self) -> u64 {
         let pedido = self.proximo_pedido;
         self.proximo_pedido = self.proximo_pedido.wrapping_add(1);
@@ -1215,8 +1268,8 @@ impl Conducao {
     }
 
     /// Para cada membro sem nada em aberto, a próxima coisa: abrir, publicar,
-    /// fechar o que sobra, assinar o que falta.
-    fn reconciliar(&mut self, efeitos: &mut Vec<Efeito>) {
+    /// dar a vez, fechar o que sobra, assinar o que falta.
+    fn reconciliar(&mut self, agora: Instant, efeitos: &mut Vec<Efeito>) {
         if !self.ligada {
             return;
         }
@@ -1255,6 +1308,22 @@ impl Conducao {
                 continue;
             };
             if !membro.ligado || membro.ocupacao.is_some() {
+                continue;
+            }
+            // A vez vem antes de fechar e de assinar: é a publicação dele que
+            // os outros esperam para assinar. A oferta guardada (já com a
+            // vez) sai antes, em `proxima`.
+            if membro.quer_vez
+                && membro.sfu.is_some()
+                && membro.abrir_pendente.is_none()
+                && membro.publicar_pendente.is_none()
+            {
+                membro.quer_vez = false;
+                membro.ocupacao = Some(Ocupacao::Vez(agora));
+                efeitos.push(Efeito::Mandar {
+                    sessao,
+                    mensagem: ServerMessage::NuvemSuaVez,
+                });
                 continue;
             }
             let Some((chamada, proposito)) = proxima(membro, desejadas, &mut self.chaveiro) else {

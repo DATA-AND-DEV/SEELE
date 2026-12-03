@@ -273,6 +273,14 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
         "cliente-nuvem-caiu".to_owned(),
         quadro(&ClientMessage::NuvemCaiu),
     );
+    controle.insert(
+        "cliente-nuvem-quero-publicar".to_owned(),
+        quadro(&ClientMessage::NuvemQueroPublicar),
+    );
+    controle.insert(
+        "servidor-nuvem-sua-vez".to_owned(),
+        quadro(&ServerMessage::NuvemSuaVez),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 
