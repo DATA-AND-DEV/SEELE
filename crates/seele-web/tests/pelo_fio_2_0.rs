@@ -59,7 +59,9 @@ fn cada_mensagem_do_cliente_sai_pela_ponte_com_os_bytes_do_fio() {
     let quadros = ouro("cliente:");
     assert_eq!(
         variantes(&quadros),
-        ClientMessage::CONHECIDAS as usize,
+        // As reservas do importador (74–77 e 86) não são mensagens: não têm
+        // exemplar, e nenhum quadro com elas decodifica.
+        ClientMessage::CONHECIDAS as usize - ClientMessage::RESERVADAS.len(),
         "o arquivo devia trazer um exemplar de cada mensagem do cliente"
     );
     for (nome, quadro) in quadros {
@@ -78,7 +80,9 @@ fn cada_mensagem_do_servidor_chega_pela_ponte_sem_perder_nada() {
     let quadros = ouro("servidor:");
     assert_eq!(
         variantes(&quadros),
-        ServerMessage::CONHECIDAS as usize,
+        // As reservas do importador (74–77 e 86) não são mensagens: não têm
+        // exemplar, e nenhum quadro com elas decodifica.
+        ServerMessage::CONHECIDAS as usize - ServerMessage::RESERVADAS.len(),
         "o arquivo devia trazer um exemplar de cada mensagem do servidor"
     );
     for (nome, quadro) in quadros {

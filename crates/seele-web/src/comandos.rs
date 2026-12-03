@@ -237,7 +237,9 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "cego_link_do_convite",
     "cego_dispensar_aviso",
     "cego_esperar",
+    "cego_lista",
     "cego_mandar",
+    "cego_nomes",
     "cego_trancadas",
 ];
 
@@ -939,6 +941,32 @@ fn atender_na_sessao(
             }
             Ok(json!(feito.server))
         }
+        // A lista de quem tem a chave, conferida no `.wasm` do cego (ou
+        // `null`: o servidor não a guarda), de volta ao retrato.
+        "cego_lista" => {
+            let lista = match a.campo("lista") {
+                None | Some(Value::Null) => None,
+                Some(valor) => Some(
+                    serde_json::from_value::<seele_proto::quem_tem_a_chave::ListaConferida>(
+                        valor.clone(),
+                    )
+                    .map_err(|_| a.invalido("lista", "uma lista conferida"))?,
+                ),
+            };
+            let feito = sessao.room.lista_do_chaveiro(lista);
+            if feito.server {
+                saida.eventos.push(json!("ServerChanged"));
+            }
+            Ok(json!(feito.server))
+        }
+        // Os nomes que o `Room` conhece: vão no registro de quem recebe a
+        // chave.
+        "cego_nomes" => Ok(json!(sessao
+            .room
+            .nomes_conhecidos()
+            .into_iter()
+            .map(|(id, nome)| json!([id.0, nome]))
+            .collect::<Vec<_>>())),
         "cego_dispensar_aviso" => {
             let dispensou = sessao.room.dispensar_aviso_ao_dono();
             if dispensou {
@@ -1542,6 +1570,11 @@ fn mensagem_cega(valor: &Value) -> Option<ClientMessage> {
             observacao: campos.get("observacao")?.as_str()?.to_owned(),
             entra_direto: campos.get("entra_direto")?.as_bool()?,
             envelope: serde_json::from_value(campos.get("envelope")?.clone()).ok()?,
+        }),
+        // A lista de quem tem a chave (o 17): os registros que a página
+        // assinou. Só sai depois de o servidor mandar a lista.
+        "CegoRegistrar" => Some(ClientMessage::CegoRegistrar {
+            registros: serde_json::from_value(campos.get("registros")?.clone()).ok()?,
         }),
         _ => None,
     }
@@ -4343,6 +4376,20 @@ mod tests {
                 entra_direto: true,
                 envelope: vec![3; 12 + 36 + 16],
             },
+            ClientMessage::CegoRegistrar {
+                registros: vec![seele_proto::quem_tem_a_chave::RegistroDaChave {
+                    epoca: 2,
+                    para: PersonId(8),
+                    identidade_para: vec![1; 32],
+                    material_para: vec![2; seele_proto::cego::BYTES_DO_MATERIAL],
+                    nome_para: "tia".into(),
+                    por: PersonId(1),
+                    identidade_por: vec![3; 32],
+                    quando: 1_796_300_000,
+                    resumo: vec![4; 32],
+                    assinatura: vec![5; 64],
+                }],
+            },
         ];
         for cega in &cegas {
             let _ = atender(
@@ -4363,6 +4410,33 @@ mod tests {
             .unwrap();
         assert!(recusa.is_err());
         assert!(escritos(&mut ligacao).is_empty());
+
+        // A lista conferida vai ao retrato, e `null` a tira.
+        let lista = seele_proto::quem_tem_a_chave::ListaConferida {
+            pessoas: vec![],
+            sumidas: vec![],
+            duas_origens: false,
+            codigo: "0000 0000 0000 0000".into(),
+            alarmes: 0,
+            para_conferir: 0,
+        };
+        let feito = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_lista",
+            json!({ "lista": lista }),
+        );
+        assert!(feito.eventos.contains(&json!("ServerChanged")));
+        let retrato = serde_json::to_value(ligacao.sessao().unwrap().retrato()).unwrap();
+        assert_eq!(retrato["cego"]["lista"]["codigo"], "0000 0000 0000 0000");
+        let _ = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_lista",
+            json!({ "lista": null }),
+        );
+        let retrato = serde_json::to_value(ligacao.sessao().unwrap().retrato()).unwrap();
+        assert!(retrato["cego"]["lista"].is_null());
     }
 
     /// O envelope do pedido vai ao `Hello` no formato do `cego::material`, e

@@ -67,6 +67,10 @@ anyhow = "1"
 # do seele-server e do seele-enlace.
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tempfile = "3.27.0"
+# O teste da lista de quem tem a chave (`servidor_cego.rs`) faz o papel do
+# servidor adulterado: muda um registro no banco. A mesma versão e feature do
+# seele-server.
+rusqlite = { version = "0.41", features = ["bundled"] }
 serde_json = "1.0.151"
 # O transporte da linha 2 (ADR 0063): os testes que falam o fio cru — um par
 # que «compartilha» a tela, um servidor de mentira que só recusa, a prova

@@ -5623,6 +5623,8 @@ const FRASES_DO_ESTADO_DA_PESSOA = Object.freeze({
 const FRASES_DO_CEGO = Object.freeze({
   selo: "Servidor cego",
   seloRotulo: "Servidor cego. Abrir o que isso quer dizer",
+  seloComAlarme: "Servidor cego · atenção",
+  seloRotuloComAlarme: "Servidor cego. Algo na lista de quem tem a chave não confere: abrir",
   titulo: "Servidor cego",
   explicacao:
     "O que vocês escrevem, mandam, falam e mostram fica trancado com uma chave que só quem está no grupo tem. " +
@@ -5660,4 +5662,56 @@ const FRASES_DO_CEGO = Object.freeze({
     NaoECego: "Este servidor não é cego: a conversa nele não fica trancada com a chave do grupo.",
   }),
   recusaDesconhecida: "O servidor recusou o pedido. Tente de novo.",
+  // **Quem tem a chave** (a lista que o servidor guarda e este app confere,
+  // ADR 0076). Sem «época», «envelope» nem nome de algoritmo: a pessoa lê
+  // quem tem a chave, quem pôs, quando, e se algo não bate.
+  quemTitulo: "Quem tem a chave",
+  quemExplicacao:
+    "Cada pessoa abaixo recebeu a chave de alguém do grupo, que assinou a entrega. " +
+    "O servidor guarda a lista, mas não consegue mudá-la sem que este aparelho perceba.",
+  quemSemLista: "Este servidor ainda não mostra a lista de quem tem a chave. Ele precisa ser atualizado para isso.",
+  quemVazia: "Ninguém recebeu a chave ainda.",
+  quemTudoConfere: (n) => (n === 1 ? "1 pessoa tem a chave. Tudo confere." : `${n} pessoas têm a chave. Tudo confere.`),
+  quemConfira: (n) =>
+    n === 1
+      ? "Confira se você conhece a pessoa marcada abaixo."
+      : `Confira se você conhece as ${n} pessoas marcadas abaixo.`,
+  quemAlarmeTitulo: "Atenção: algo nesta lista não confere",
+  quemAlarme:
+    "Alguém pode ter sido colocado no grupo sem que ninguém do grupo tenha entregado a chave. " +
+    "Não mande nada que você não quer que essa pessoa leia, e avise quem cuida do servidor.",
+  quemDuasOrigens: "Duas pessoas aparecem como quem criou a chave. Só uma delas pode ser verdade.",
+  quemSumida: (nome) => `Você entregou a chave a ${nome}, e o servidor não mostra isso.`,
+  criouAChave: "Criou a chave",
+  adicionadaPor: (nome) => `Adicionada por ${nome}`,
+  quemAdicionouNaoSeSabe: "Quem adicionou não ficou registrado",
+  semAAtual: "Teve a chave, mas não tem a de agora",
+  voce: "você",
+  pessoaSemNome: (id) => `Pessoa nº ${id}`,
+  situacoes: Object.freeze({
+    Conferida: "Confere",
+    SemRegistro: "Confira",
+    SemOrigem: "Confira",
+    NaoConfere: "Não confere",
+  }),
+  explicacoes: Object.freeze({
+    SemRegistro: "Foi adicionada por um aplicativo antigo, que não assina a entrega. Confira se você conhece.",
+    SemOrigem: "Não dá para ligar esta entrada a quem criou a chave. Confira se você conhece.",
+    NaoConfere: "Esta entrada foi inventada ou alterada: a assinatura não bate.",
+  }),
+  // Os detalhes, recolhidos: só para quem quer conferir à mão.
+  detalhes: "Detalhes para conferir",
+  codigoTitulo: "Código desta lista",
+  codigoExplicacao:
+    "Leia em voz alta com outra pessoa do grupo. Se o código for o mesmo nos dois aparelhos, vocês veem a mesma lista.",
+  impressao: (impressao) => `Impressão: ${impressao}`,
+  entrega: ({ quando, por }) => (por ? `${quando}: entregue por ${por}` : `${quando}: entrega sem registro`),
+  semData: "sem data",
+  motivos: Object.freeze({
+    Assinatura: "A assinatura não bate com quem diz ter entregado.",
+    Material: "A chave pública da pessoa não bate com a identidade dela.",
+    ForaDoLugar: "Quem entregou não tinha a chave naquele momento.",
+    EnvelopeTrocado: "A chave que este aparelho recebeu não é a que foi registrada.",
+    IdentidadeTrocada: "A mesma pessoa aparece com identidades diferentes.",
+  }),
 });

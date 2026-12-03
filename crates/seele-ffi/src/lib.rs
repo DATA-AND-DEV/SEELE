@@ -6540,6 +6540,8 @@ async fn drive(
     // A chave de envelope do servidor cego (ADR 0076), derivada da mesma
     // identidade, antes de a chegada levar a chave.
     let chave_de_envelope = seele_core::cego::chave_de_envelope(&key);
+    // E quem registra o que este app sela (a lista de quem tem a chave).
+    let quem_registra = seele_core::cego::quem_registra(&key);
     let cegos = seele_core::cego::ServidoresCegos::na_casa(std::path::Path::new(&config.home));
     let chegou = chegada
         .chegar_ate(key, pins, async move {
@@ -6606,6 +6608,8 @@ async fn drive(
         // que este app sabe cego espera o `CegoEstado` antes de qualquer
         // texto sair.
         room.armar_cego(chave_de_envelope, None, seele_core::cego::acaso);
+        let (identidade, material, assinador) = quem_registra;
+        room.assinar_registros_cegos(identidade, material, assinador);
         let impressao = shared
             .impressao_do_servidor
             .lock()

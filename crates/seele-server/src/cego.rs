@@ -23,6 +23,7 @@ use seele_proto::cego::{
 };
 use seele_proto::control::{ClientMessage, Permission, ServerMessage};
 use seele_proto::ids::PersonId;
+use seele_proto::quem_tem_a_chave::{EntradaDaLista, RegistroDaChave, MAX_REGISTROS_POR_MENSAGEM};
 
 use crate::persistence::Persistence;
 use crate::server::{Event, Server};
@@ -307,6 +308,53 @@ fn em_partes(envelopes: Vec<EnvelopeDaChave>) -> Vec<ServerMessage> {
         .collect()
 }
 
+/// **A lista em partes** (protocolo 17): a primeira com `de_novo` quando é a
+/// inteira. Uma lista inteira vazia ainda sai, numa parte: é ela que diz ao
+/// app que este servidor guarda a lista.
+fn lista_em_partes(entradas: &[EntradaDaLista], inteira: bool) -> Vec<ServerMessage> {
+    if entradas.is_empty() {
+        return if inteira {
+            vec![ServerMessage::CegoLista {
+                entradas: Vec::new(),
+                de_novo: true,
+                resposta: false,
+            }]
+        } else {
+            Vec::new()
+        };
+    }
+    entradas
+        .chunks(MAX_REGISTROS_POR_MENSAGEM)
+        .enumerate()
+        .map(|(n, parte)| ServerMessage::CegoLista {
+            entradas: parte.to_vec(),
+            de_novo: inteira && n == 0,
+            resposta: false,
+        })
+        .collect()
+}
+
+/// **Avisa a todos as linhas da lista que mudaram** (um envelope novo, um
+/// registro novo), menos `exceto`. O portão por versão da sessão deixa um par
+/// 16 de fora.
+fn avisar_linhas(
+    server: &Server,
+    persistence: &Persistence,
+    quais: &[(u32, PersonId)],
+    exceto: Option<PersonId>,
+) {
+    if quais.is_empty() {
+        return;
+    }
+    let entradas = crate::persistence::cego::entradas(persistence, quais).unwrap_or_else(|erro| {
+        tracing::warn!(%erro, "servidor cego: não deu para ler as linhas da lista");
+        Vec::new()
+    });
+    for parte in lista_em_partes(&entradas, false) {
+        avisar(server, Destino::Todos, exceto, parte);
+    }
+}
+
 /// O que uma conexão recebe ao entrar num servidor cego.
 #[derive(Debug, Default)]
 pub struct Entrada {
@@ -340,6 +388,14 @@ pub async fn na_entrada(server: &Server, pessoa: PersonId, convite: Option<&str>
         grupo: cego.grupo,
         epoca: estado.epoca,
     });
+    // A lista de quem tem a chave, inteira, logo depois do estado (o 17; a
+    // sessão não a escreve a um par 16). Vem antes de qualquer pedido de giro
+    // ou de entrega: é por ela que o app sabe que pode registrar o que selar.
+    let lista = crate::persistence::cego::lista(&guard).unwrap_or_else(|erro| {
+        tracing::warn!(%erro, "servidor cego: não deu para ler a lista de quem tem a chave");
+        Vec::new()
+    });
+    entrada.quadros.extend(lista_em_partes(&lista, true));
     let minhas = crate::persistence::cego::envelopes_de(&guard, pessoa).unwrap_or_default();
     let tem_a_atual = estado.epoca > 0 && minhas.iter().any(|e| e.epoca == estado.epoca);
     entrada.quadros.extend(em_partes(minhas));
@@ -414,6 +470,9 @@ pub async fn atender(
             entra_direto,
             envelope,
         } => criar_convite(server, pessoa, observacao, entra_direto, &envelope).await,
+        ClientMessage::CegoRegistrar { registros } => {
+            registrar(server, cego, pessoa, &registros).await
+        }
         ClientMessage::CegoPedirRemetente => {
             let guard = server.persistence.lock().await;
             match cego.remetente(&guard) {
@@ -481,6 +540,8 @@ async fn nova_epoca(
         .into_iter()
         .filter(|falta| matches!(falta, ServerMessage::CegoFaltaChave { epocas, .. } if epocas.contains(&epoca)))
         .collect::<Vec<_>>();
+    let linhas: Vec<(u32, PersonId)> = criada.envelopes.iter().map(|e| (e.epoca, e.para)).collect();
+    avisar_linhas(server, &guard, &linhas, None);
     drop(guard);
     for envelope in criada.envelopes {
         avisar(
@@ -543,6 +604,12 @@ async fn entregar(
     if para_removidos {
         entrega.recusa.get_or_insert(RecusaCega::SemPermissao);
     }
+    {
+        let linhas: Vec<(u32, PersonId)> =
+            entrega.gravados.iter().map(|e| (e.epoca, e.para)).collect();
+        let guard = server.persistence.lock().await;
+        avisar_linhas(server, &guard, &linhas, None);
+    }
     let mut por_pessoa: HashMap<PersonId, Vec<EnvelopeDaChave>> = HashMap::new();
     for envelope in entrega.gravados {
         por_pessoa.entry(envelope.para).or_default().push(envelope);
@@ -560,6 +627,49 @@ async fn entregar(
             vec![ServerMessage::CegoRecusado { motivo }]
         })
         .unwrap_or_default()
+}
+
+/// **Os registros de quem selou** (o 17): guarda os que conferem
+/// ([`crate::persistence::cego::guardar_registro`]), responde a quem mandou
+/// com as linhas como ficaram (`resposta`: é por ela que o app confere que o
+/// que ele entregou aparece) e avisa os outros das que mudaram.
+async fn registrar(
+    server: &Server,
+    cego: &Cego,
+    pessoa: PersonId,
+    registros: &[RegistroDaChave],
+) -> Vec<ServerMessage> {
+    let guard = server.persistence.lock().await;
+    let mut guardados = Vec::new();
+    for registro in registros {
+        match crate::persistence::cego::guardar_registro(&guard, &cego.grupo, pessoa, registro) {
+            Ok(Ok(())) => guardados.push((registro.epoca, registro.para)),
+            Ok(Err(motivo)) => {
+                tracing::info!(
+                    %pessoa,
+                    para = %registro.para,
+                    epoca = registro.epoca,
+                    ?motivo,
+                    "servidor cego: registro da chave não guardado"
+                );
+            }
+            Err(erro) => {
+                tracing::warn!(%pessoa, %erro, "servidor cego: não deu para gravar o registro");
+            }
+        }
+    }
+    let pedidas: Vec<(u32, PersonId)> = registros.iter().map(|r| (r.epoca, r.para)).collect();
+    let resposta = crate::persistence::cego::entradas(&guard, &pedidas).unwrap_or_default();
+    avisar_linhas(server, &guard, &guardados, Some(pessoa));
+    drop(guard);
+    if !guardados.is_empty() {
+        tracing::info!(%pessoa, quantos = guardados.len(), "servidor cego: registros da chave guardados");
+    }
+    vec![ServerMessage::CegoLista {
+        entradas: resposta,
+        de_novo: false,
+        resposta: true,
+    }]
 }
 
 async fn criar_convite(

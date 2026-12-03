@@ -190,13 +190,16 @@ async function envelopeDoPedidoWeb(envelope, chave) {
  * - `sessao`: a da `sessao-web.js` (`atender`).
  * - `envelope`: o do registro do servidor (`nascerOEnvelopeWeb`), ou `null`:
  *   sem ele, a página entra e não recebe a chave (o registro diz).
+ * - `chave`: o par Ed25519 da identidade desta entrada (WebCrypto), ou
+ *   `null`. Com ele, o que esta página sela vai com um registro assinado (a
+ *   lista de quem tem a chave, o 17); sem ele, sela sem registrar.
  * - `segredoCego`: o `cego=` do link, quando a entrada foi por um convite com
  *   a chave; vai ao `Abrir` e é esquecido aqui.
  * - `esperado`: a página já sabe que o servidor é cego (o link, ou a entrada
  *   de antes): o `.wasm` recusa o claro antes do `CegoEstado`.
  * - `aoSaberCego()`: o servidor disse que é cego (a ponte o lembra no registro).
  */
-function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {
+function criarOCegoDaSessao({ sessao, envelope = null, chave: identidade = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {
   let cego = null;
   let carregando = null;
   let aberto = false;
@@ -252,7 +255,9 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
     }
     const chave = await chaveDoEnvelopeWeb(envelope);
     if (fechado) return false;
-    const resposta = cego.operar({ Abrir: { eu, chave, convite } });
+    const quem = await quemRegistra();
+    if (fechado) return false;
+    const resposta = cego.operar({ Abrir: { eu, chave, convite, ...quem } });
     convite = null;
     if (resposta.erro) {
       console.warn("cego: o chaveiro não abriu:", resposta.erro);
@@ -261,6 +266,55 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
     aberto = true;
     espelhar(resposta, false);
     return true;
+  }
+
+  /**
+   * A identidade e o material desta entrada, em hex, para o chaveiro
+   * registrar o que selar; `{}` sem a identidade (sela sem registrar).
+   */
+  async function quemRegistra() {
+    if (!identidade?.privateKey || !identidade?.publicKey) return {};
+    try {
+      const assinado = await envelopeDoPedidoWeb(envelope, identidade);
+      if (!assinado) return {};
+      const publica = new Uint8Array(await crypto.subtle.exportKey("raw", identidade.publicKey));
+      return { identidade: hexDoCego(publica), material: `01${assinado.publica}${assinado.assinatura}` };
+    } catch (falha) {
+      console.warn("cego: sem a identidade para registrar o que esta página sela:", falha);
+      return {};
+    }
+  }
+
+  /** Os registros que o chaveiro pediu, assinados pela identidade (WebCrypto). */
+  async function registrar(porAssinar) {
+    if (!porAssinar?.length || !identidade?.privateKey) return;
+    const registros = [];
+    for (const { registro, assinar } of porAssinar) {
+      const assinatura = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, identidade.privateKey, bytesDoHexDoCego(assinar)));
+      registros.push({ ...registro, assinatura: Array.from(assinatura) });
+    }
+    if (fechado) return;
+    const feito = cego.operar({ Registrar: { registros } });
+    if (feito.erro) {
+      console.warn("cego: os registros não saíram:", feito.erro);
+      return;
+    }
+    for (const enviar of feito.enviar ?? []) atender("cego_mandar", { mensagem: enviar });
+    espelharALista(feito.lista);
+  }
+
+  /** A lista conferida no retrato (`Room::lista_do_chaveiro`). */
+  function espelharALista(lista) {
+    atender("cego_lista", { lista: lista ?? null });
+  }
+
+  /** Os nomes que o `Room` conhece e a hora: vão nos registros. */
+  function darOsNomes() {
+    try {
+      cego.operar({ Nomes: { nomes: atender("cego_nomes"), agora: Math.floor(Date.now() / 1000) } });
+    } catch (falha) {
+      console.warn("cego: os nomes não chegaram ao chaveiro:", falha);
+    }
   }
 
   /** O espelho do chaveiro no retrato (`Room::chaves_do_chaveiro`). */
@@ -280,6 +334,7 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
     try {
       if (!cego) await carregar();
       if (!cego || fechado || !(await abrir())) return;
+      if (fila.length) darOsNomes();
       while (fila.length && !fechado) {
         const mensagem = fila.shift();
         const recebido = cego.operar({ Receber: mensagem });
@@ -291,6 +346,8 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
         }
         for (const enviar of recebido.enviar ?? []) atender("cego_mandar", { mensagem: enviar });
         espelhar(recebido, recebido.criou_a_primeira);
+        if ("lista" in recebido) espelharALista(recebido.lista);
+        await registrar(recebido.por_assinar);
         if (recebido.remetente != null) remetentes.shift()?.resolver(recebido.remetente);
         // O convite com a chave que esta página pediu: a tela monta o link
         // (`link_do_convite_cego`), como no app.

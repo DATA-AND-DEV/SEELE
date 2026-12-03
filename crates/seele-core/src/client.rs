@@ -1675,6 +1675,7 @@ impl Client {
                 | ClientMessage::CegoEntregar { .. }
                 | ClientMessage::CegoCriarConvite { .. }
                 | ClientMessage::CegoPedirRemetente
+                | ClientMessage::CegoRegistrar { .. }
         ) {
             anyhow::bail!("só as mensagens cegas saem por esta porta");
         }

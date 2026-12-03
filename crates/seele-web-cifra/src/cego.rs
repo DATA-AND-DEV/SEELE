@@ -38,6 +38,7 @@ use seele_proto::cego::{
 use seele_proto::cifra_de_midia::{Carga, Cifrador, Decifrador, ErroDeCifra};
 use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{ChannelId, PersonId};
+use seele_proto::quem_tem_a_chave::{EntradaDaLista, RegistroDaChave};
 use seele_sessao::cego::Chaveiro;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -137,6 +138,11 @@ pub enum CegoDoServidor {
     CegoRecusado {
         motivo: RecusaCega,
     },
+    CegoLista {
+        entradas: Vec<EntradaDaLista>,
+        de_novo: bool,
+        resposta: bool,
+    },
 }
 
 impl From<CegoDoServidor> for ServerMessage {
@@ -154,6 +160,15 @@ impl From<CegoDoServidor> for ServerMessage {
             CegoDoServidor::CegoConviteCriado { token } => Self::CegoConviteCriado { token },
             CegoDoServidor::CegoRemetente { remetente } => Self::CegoRemetente { remetente },
             CegoDoServidor::CegoRecusado { motivo } => Self::CegoRecusado { motivo },
+            CegoDoServidor::CegoLista {
+                entradas,
+                de_novo,
+                resposta,
+            } => Self::CegoLista {
+                entradas,
+                de_novo,
+                resposta,
+            },
         }
     }
 }
@@ -176,6 +191,9 @@ pub enum CegoDoCliente {
         envelope: Vec<u8>,
     },
     CegoPedirRemetente,
+    CegoRegistrar {
+        registros: Vec<RegistroDaChave>,
+    },
 }
 
 impl CegoDoCliente {
@@ -197,6 +215,7 @@ impl CegoDoCliente {
                 envelope,
             }),
             C::CegoPedirRemetente => Some(Self::CegoPedirRemetente),
+            C::CegoRegistrar { registros } => Some(Self::CegoRegistrar { registros }),
             _ => None,
         }
     }
@@ -252,7 +271,31 @@ pub enum Pedido {
         chave: String,
         /// O `cego=` do link, quando a entrada foi por um convite com a chave.
         convite: Option<String>,
+        /// A identidade Ed25519 desta entrada (a pública, em hex), para
+        /// registrar o que selar e conferir a lista (o 17). Sem ela, sela sem
+        /// registrar, como a 2.0.0.
+        #[serde(default)]
+        identidade: Option<String>,
+        /// O `material_e2ee` desta entrada, em hex.
+        #[serde(default)]
+        material: Option<String>,
     },
+    /// Os nomes que a página conhece e a hora de agora (segundos desde
+    /// 1970): vão nos registros do que o chaveiro selar.
+    Nomes {
+        /// `[id, nome]`.
+        nomes: Vec<(u64, String)>,
+        /// Agora, em segundos.
+        agora: u64,
+    },
+    /// Os registros que a página assinou (o `por_assinar` de uma resposta,
+    /// com a `assinatura` posta): devolve o que mandar ao servidor.
+    Registrar {
+        /// Os registros assinados.
+        registros: Vec<RegistroDaChave>,
+    },
+    /// A lista de quem tem a chave, conferida (ou `null`).
+    Lista,
     /// Uma mensagem cega do servidor, no JSON do `ServerMessage`.
     Receber(Value),
     /// Cifra um corpo para o canal.
@@ -443,11 +486,29 @@ impl CegoDaPagina {
                 (Some(p), Some(a)) => json!({ "material": hex(&cego::material(&p, &a)) }),
                 _ => erro("material"),
             },
-            Pedido::Abrir { eu, chave, convite } => {
+            Pedido::Abrir {
+                eu,
+                chave,
+                convite,
+                identidade,
+                material,
+            } => {
                 let Some(bytes) = de_hex::<32>(&chave) else {
                     return erro("chave");
                 };
                 let mut chaveiro = Chaveiro::novo(PersonId(eu), ChaveDeEnvelope::de_bytes(bytes));
+                match (
+                    identidade.as_deref().and_then(de_hex::<32>),
+                    material
+                        .as_deref()
+                        .and_then(de_hex::<{ cego::BYTES_DO_MATERIAL }>),
+                ) {
+                    (Some(identidade), Some(material)) => {
+                        chaveiro = chaveiro.com_identidade(identidade.to_vec(), material.to_vec());
+                    }
+                    (None, None) => {}
+                    _ => return erro("identidade"),
+                }
                 if let Some(link) = convite {
                     match cego::segredo_do_link(&link) {
                         Ok(segredo) => chaveiro = chaveiro.com_segredo_do_convite(segredo),
@@ -461,6 +522,26 @@ impl CegoDaPagina {
                 self.estado()
             }
             Pedido::Receber(mensagem) => self.receber(mensagem),
+            Pedido::Nomes { nomes, agora } => {
+                let Some(chaveiro) = self.chaveiro.as_mut() else {
+                    return erro("SemChaveiro");
+                };
+                chaveiro.conhecer_nomes(nomes.into_iter().map(|(id, nome)| (PersonId(id), nome)));
+                chaveiro.agora(agora);
+                Value::Null
+            }
+            Pedido::Registrar { registros } => {
+                let Some(chaveiro) = self.chaveiro.as_mut() else {
+                    return erro("SemChaveiro");
+                };
+                let enviar: Vec<CegoDoCliente> = chaveiro
+                    .registrar(registros)
+                    .into_iter()
+                    .filter_map(CegoDoCliente::de)
+                    .collect();
+                json!({ "enviar": enviar, "lista": chaveiro.lista_conferida() })
+            }
+            Pedido::Lista => json!(self.chaveiro.as_ref().and_then(Chaveiro::lista_conferida)),
             Pedido::Cifrar {
                 canal,
                 texto,
@@ -579,6 +660,7 @@ impl CegoDaPagina {
         }
         let acaso = &mut self.acaso;
         let recebido = chaveiro.receber(&lida.into(), &mut |b| acaso.encher(b));
+        let lista = chaveiro.lista_conferida();
         if recebido.chaves_novas {
             self.trocar_chaves_da_midia();
         }
@@ -593,8 +675,18 @@ impl CegoDaPagina {
             .into_iter()
             .filter_map(CegoDoCliente::de)
             .collect();
+        // Os registros do que acabou de ser selado: a página assina
+        // `assinar` com a identidade (WebCrypto) e devolve em `Registrar`.
+        let por_assinar: Vec<Value> = recebido
+            .por_assinar
+            .iter()
+            .map(|p| json!({ "registro": p.registro, "assinar": hex(&p.assinar) }))
+            .collect();
         let mut resposta = json!({
             "enviar": enviar,
+            "por_assinar": por_assinar,
+            "lista_mudou": recebido.lista_mudou,
+            "lista": lista,
             "chaves_novas": recebido.chaves_novas,
             "recusa": recebido.recusa,
             "convite_criado": recebido.convite_criado,
@@ -873,6 +965,110 @@ mod testes {
         (dono, maria)
     }
 
+    /// **A página registra o que sela e confere a lista** (o 17), pelo JSON:
+    /// abre com a identidade, vê a lista do servidor, sela no giro, assina
+    /// `assinar` (aqui com a Ed25519 do teste; na página, o WebCrypto) e
+    /// manda o `CegoRegistrar`.
+    #[test]
+    fn a_pagina_registra_o_que_sela_e_confere_a_lista() {
+        let mut dono = Pagina::nova(1, 1);
+        let maria = Pagina::nova(2, 2);
+        let identidade = hex(dono.identidade.verifying_key().as_bytes());
+        let material = hex(&dono.material);
+        let r = op(
+            &mut dono.cego,
+            json!({ "Abrir": { "eu": 1, "chave": dono.chave, "convite": null,
+                               "identidade": identidade, "material": material } }),
+        );
+        assert_eq!(r["aberto"], true, "{r}");
+        dono.receber(&ServerMessage::CegoEstado {
+            grupo: Grupo([7; 16]),
+            epoca: 0,
+        });
+        assert!(
+            op(&mut dono.cego, json!("Lista")).is_null(),
+            "sem a lista do servidor"
+        );
+        let r = dono.receber(&ServerMessage::CegoLista {
+            entradas: vec![],
+            de_novo: true,
+            resposta: false,
+        });
+        assert_eq!(r["lista_mudou"], true);
+        assert!(r["lista"].is_object());
+        op(
+            &mut dono.cego,
+            json!({ "Nomes": { "nomes": [[1, "Dono"], [2, "Maria"]], "agora": 1_796_300_000_u64 } }),
+        );
+        let r = dono.receber(&ServerMessage::CegoGire {
+            epoca: 1,
+            membros: vec![dono.membro(), maria.membro()],
+        });
+        let [ClientMessage::CegoNovaEpoca { envelopes, .. }] = &enviados(&r)[..] else {
+            panic!("{r}");
+        };
+        let envelopes = envelopes.clone();
+        let por_assinar = r["por_assinar"].as_array().unwrap();
+        assert_eq!(por_assinar.len(), 2);
+        let registros: Vec<Value> = por_assinar
+            .iter()
+            .map(|p| {
+                let assinar: Vec<u8> = {
+                    let h = p["assinar"].as_str().unwrap();
+                    (0..h.len() / 2)
+                        .map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).unwrap())
+                        .collect()
+                };
+                let mut registro = p["registro"].clone();
+                registro["assinatura"] = json!(dono.identidade.sign(&assinar).to_bytes().to_vec());
+                registro
+            })
+            .collect();
+        let r = op(
+            &mut dono.cego,
+            json!({ "Registrar": { "registros": registros } }),
+        );
+        let [ClientMessage::CegoRegistrar { registros }] = &enviados(&r)[..] else {
+            panic!("{r}");
+        };
+        assert_eq!(registros[1].nome_para, "Maria");
+        // O servidor devolve as chaves e responde com as linhas guardadas.
+        dono.receber(&chaves_para(&envelopes, 1));
+        let entradas: Vec<EntradaDaLista> = envelopes
+            .iter()
+            .map(|e| EntradaDaLista {
+                epoca: e.epoca,
+                para: e.para,
+                registro: registros.iter().find(|r| r.para == e.para).cloned(),
+            })
+            .collect();
+        let r = dono.receber(&ServerMessage::CegoLista {
+            entradas,
+            de_novo: false,
+            resposta: true,
+        });
+        let lista = &r["lista"];
+        assert_eq!(lista["alarmes"], 0, "{lista}");
+        assert_eq!(lista["para_conferir"], 0, "{lista}");
+        assert_eq!(lista["pessoas"].as_array().unwrap().len(), 2);
+        assert_eq!(lista["sumidas"].as_array().unwrap().len(), 0);
+    }
+
+    fn registro_de_teste() -> RegistroDaChave {
+        RegistroDaChave {
+            epoca: 2,
+            para: PersonId(4),
+            identidade_para: vec![5; 32],
+            material_para: vec![6; 97],
+            nome_para: "Maria".into(),
+            por: PersonId(1),
+            identidade_por: vec![7; 32],
+            quando: 1_796_300_000,
+            resumo: vec![8; 32],
+            assinatura: vec![9; 64],
+        }
+    }
+
     #[test]
     fn o_espelho_fala_o_json_do_fio() {
         let envelope = EnvelopeDaChave {
@@ -909,6 +1105,22 @@ mod testes {
             ServerMessage::CegoRecusado {
                 motivo: RecusaCega::EpocaFora,
             },
+            ServerMessage::CegoLista {
+                entradas: vec![
+                    EntradaDaLista {
+                        epoca: 2,
+                        para: PersonId(4),
+                        registro: Some(registro_de_teste()),
+                    },
+                    EntradaDaLista {
+                        epoca: 2,
+                        para: PersonId(5),
+                        registro: None,
+                    },
+                ],
+                de_novo: true,
+                resposta: false,
+            },
         ];
         for m in do_servidor {
             let json = serde_json::to_value(&m).unwrap();
@@ -930,6 +1142,9 @@ mod testes {
                 envelope: vec![2; 50],
             },
             ClientMessage::CegoPedirRemetente,
+            ClientMessage::CegoRegistrar {
+                registros: vec![registro_de_teste()],
+            },
         ];
         for m in do_cliente {
             let espelho = CegoDoCliente::de(m.clone()).unwrap();

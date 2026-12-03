@@ -5688,6 +5688,7 @@ dependencies = [
  "rand 0.10.2",
  "ratatui",
  "reqwest",
+ "rusqlite",
  "rustls",
  "seele-audio",
  "seele-core",

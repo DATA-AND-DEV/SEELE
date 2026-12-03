@@ -41,6 +41,23 @@ pub fn chave_de_envelope(identidade: &SigningKey) -> ChaveDeEnvelope {
     ChaveDeEnvelope::da_semente(&identidade.to_bytes())
 }
 
+/// **Quem registra o que este app sela** (a lista de quem tem a chave, o
+/// 17): a identidade, o material do `Hello` e quem assina com a
+/// `identity.key`. Vai ao `Room::assinar_registros_cegos`.
+#[must_use]
+pub fn quem_registra(
+    identidade: &SigningKey,
+) -> (Vec<u8>, Vec<u8>, seele_sessao::sala_cega::Assinador) {
+    let chave = identidade.clone();
+    (
+        identidade.verifying_key().to_bytes().to_vec(),
+        material_do_hello(identidade),
+        seele_sessao::sala_cega::Assinador(std::sync::Arc::new(move |bytes: &[u8]| {
+            chave.sign(bytes).to_bytes()
+        })),
+    )
+}
+
 /// Enche `buf` com bytes do sistema. Um sistema sem acaso é um sistema
 /// quebrado; aqui ele não derruba a sessão, e o que sair com zeros é
 /// recusado adiante (uma época de zeros não sela).

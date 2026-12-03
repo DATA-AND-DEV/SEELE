@@ -304,6 +304,37 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             }],
         }),
     );
+    // O 17: a lista de quem tem a chave (ADR 0076).
+    let registro = seele_proto::quem_tem_a_chave::RegistroDaChave {
+        epoca: 2,
+        para: seele_proto::ids::PersonId(3),
+        identidade_para: vec![0x1D; 32],
+        material_para: vec![0x3A; seele_proto::cego::BYTES_DO_MATERIAL],
+        nome_para: "Maya".into(),
+        por: seele_proto::ids::PersonId(1),
+        identidade_por: vec![0x2E; 32],
+        quando: 1_796_300_000,
+        resumo: vec![0x4F; 32],
+        assinatura: vec![0x5A; 64],
+    };
+    controle.insert(
+        "cliente-cego-registrar".to_owned(),
+        quadro(&ClientMessage::CegoRegistrar {
+            registros: vec![registro.clone()],
+        }),
+    );
+    controle.insert(
+        "servidor-cego-lista".to_owned(),
+        quadro(&ServerMessage::CegoLista {
+            entradas: vec![seele_proto::quem_tem_a_chave::EntradaDaLista {
+                epoca: 2,
+                para: seele_proto::ids::PersonId(3),
+                registro: Some(registro),
+            }],
+            de_novo: true,
+            resposta: false,
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

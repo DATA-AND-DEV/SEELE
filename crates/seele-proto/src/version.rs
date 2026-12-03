@@ -251,7 +251,17 @@ use thiserror::Error;
 /// 0077, adiado): as variantes 74–77 do cliente e a 86 do servidor ficam
 /// reservadas para ele, não existem nesta build e são recusadas como
 /// desconhecidas.
-pub const PROTOCOL_VERSION: u8 = 16;
+///
+/// **17 desde 03/12/2026: a lista de quem tem a chave** (ADR 0076, seção «A
+/// lista de quem tem a chave»). O 16 está publicado (v2.0.0), então nada pôde
+/// pegar carona nele. Entram `ClientMessage::CegoRegistrar` (ordinal 78) e
+/// `ServerMessage::CegoLista` (87); os ordinais 74–77 do cliente e 86 do
+/// servidor viram reservas do importador que **não** são mensagens válidas
+/// (`ControlError::Reservado`). **Um par 16 continua entrando** num servidor
+/// cego 17 e não recebe a lista ([`crate::vocabulario::desde`]); um app 17
+/// diante de um servidor 16 negocia o 16, nunca recebe a lista, e por isso
+/// nunca registra (ele só registra depois de ver uma `CegoLista`).
+pub const PROTOCOL_VERSION: u8 = 17;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -548,7 +558,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 16);
+        assert_eq!(PROTOCOL_VERSION, 17);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -700,7 +710,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 16);
+        assert_eq!(PROTOCOL_VERSION, 17);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

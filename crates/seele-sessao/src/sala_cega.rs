@@ -25,6 +25,7 @@
 use seele_proto::cego::{RecusaCega, PREFIXO_DO_CORPO};
 use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{ChannelId, MessageId, PersonId};
+use seele_proto::quem_tem_a_chave::ListaConferida;
 
 use crate::state::{Changed, Room};
 
@@ -48,6 +49,7 @@ pub const fn e_mensagem_cega(mensagem: &ServerMessage) -> bool {
             | ServerMessage::CegoConviteCriado { .. }
             | ServerMessage::CegoRemetente { .. }
             | ServerMessage::CegoRecusado { .. }
+            | ServerMessage::CegoLista { .. }
     )
 }
 
@@ -141,6 +143,9 @@ pub struct SalaCega {
     pub recusa: Option<RecusaCega>,
     /// Sobe a cada chave nova: quem cifra e decifra mídia refaz os seus.
     pub marca_das_chaves: u64,
+    /// **A lista de quem tem a chave, conferida** (o 17): `None` enquanto o
+    /// servidor não a mandou (um servidor 2.0.0 nunca manda).
+    pub lista: Option<ListaConferida>,
     a_mandar: Vec<ClientMessage>,
     convites: Vec<ConviteCriado>,
     remetentes: Vec<u32>,
@@ -165,6 +170,9 @@ pub struct RetratoCego {
     pub recusa: Option<RecusaCega>,
     /// Sobe a cada chave nova.
     pub marca_das_chaves: u64,
+    /// **Quem tem a chave**, conferida por este app. `None` num servidor que
+    /// não guarda a lista (o 2.0.0): a interface diz isso em palavras simples.
+    pub lista: Option<ListaConferida>,
 }
 
 /// O que a interface desenha de uma mensagem cega. `None` numa comum.
@@ -197,6 +205,7 @@ pub fn retrato_cego(room: &Room) -> Option<RetratoCego> {
         aviso_ao_dono: cego.aviso_ao_dono,
         recusa: cego.recusa,
         marca_das_chaves: cego.marca_das_chaves,
+        lista: cego.lista.clone(),
     })
 }
 
@@ -266,6 +275,28 @@ impl Room {
         changed.server =
             novas || antes != (cego.tem_a_chave, cego.epoca_do_servidor, cego.aviso_ao_dono);
         changed
+    }
+
+    /// **O espelho da lista conferida**, de quem a confere fora do `Room` (a
+    /// página, pelo `.wasm` do cego).
+    pub fn lista_do_chaveiro(&mut self, lista: Option<ListaConferida>) -> Changed {
+        let mut changed = Changed::default();
+        if self.cego.lista != lista {
+            self.cego.lista = lista;
+            changed.server = true;
+        }
+        changed
+    }
+
+    /// Os nomes que este `Room` conhece, para o registro de quem recebe a
+    /// chave: o dos membros, e por cima o de quem está aqui.
+    #[must_use]
+    pub fn nomes_conhecidos(&self) -> Vec<(PersonId, String)> {
+        let mut nomes: std::collections::BTreeMap<PersonId, String> = self.membros.clone();
+        for (id, pessoa) in &self.people {
+            nomes.insert(*id, pessoa.nickname.clone());
+        }
+        nomes.into_iter().collect()
     }
 
     /// As mensagens cegas que esperam a chave, de todos os canais.
@@ -440,6 +471,27 @@ mod armado {
     /// O acaso do sistema, que a casca dá: `getrandom` no app.
     pub type Acaso = fn(&mut [u8]);
 
+    /// **Quem assina os registros da lista** (o 17): a identidade da pessoa,
+    /// dada pela casca (a `identity.key` no app nativo).
+    #[derive(Clone)]
+    pub struct Assinador(pub std::sync::Arc<Assinar>);
+
+    /// O que assina: os bytes, e a assinatura Ed25519.
+    pub type Assinar = dyn Fn(&[u8]) -> [u8; 64] + Send + Sync;
+
+    impl core::fmt::Debug for Assinador {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("Assinador(..)")
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    struct QuemAssina {
+        identidade: Vec<u8>,
+        material: Vec<u8>,
+        assinador: Assinador,
+    }
+
     #[derive(Debug, Clone)]
     pub(super) struct Armado {
         chave: ChaveDeEnvelope,
@@ -449,6 +501,7 @@ mod armado {
         convites_no_ar: VecDeque<[u8; 32]>,
         /// O envelope do convite que chegou antes do segredo do link.
         envelope_do_convite: Option<ServerMessage>,
+        quem_assina: Option<QuemAssina>,
     }
 
     impl From<Conteudo> for Aberta {
@@ -488,8 +541,33 @@ mod armado {
                 chaveiro: None,
                 convites_no_ar: VecDeque::new(),
                 envelope_do_convite: None,
+                quem_assina: None,
             });
             self.nascer_o_chaveiro();
+        }
+
+        /// **Registra o que selar** (a lista de quem tem a chave, o 17): a
+        /// identidade Ed25519 da pessoa, o `material_e2ee` que ela publica e
+        /// quem assina com a identidade. Depois de [`Self::armar_cego`]. Num
+        /// servidor que não guarda a lista, nada muda.
+        pub fn assinar_registros_cegos(
+            &mut self,
+            identidade: Vec<u8>,
+            material: Vec<u8>,
+            assinador: Assinador,
+        ) {
+            let Some(armado) = self.cego.armado.as_mut() else {
+                return;
+            };
+            if let Some(chaveiro) = armado.chaveiro.take() {
+                armado.chaveiro =
+                    Some(chaveiro.com_identidade(identidade.clone(), material.clone()));
+            }
+            armado.quem_assina = Some(QuemAssina {
+                identidade,
+                material,
+                assinador,
+            });
         }
 
         /// **O segredo do `cego=` do link**, entregue depois de armar (a casca
@@ -592,11 +670,15 @@ mod armado {
             if let Some(segredo) = armado.segredo_do_link {
                 chaveiro = chaveiro.com_segredo_do_convite(segredo);
             }
+            if let Some(quem) = &armado.quem_assina {
+                chaveiro = chaveiro.com_identidade(quem.identidade.clone(), quem.material.clone());
+            }
             armado.chaveiro = Some(chaveiro);
         }
 
         pub(super) fn dobrar_no_chaveiro(&mut self, mensagem: &ServerMessage) -> Changed {
             self.nascer_o_chaveiro();
+            let nomes = self.nomes_conhecidos();
             let Some(armado) = self.cego.armado.as_mut() else {
                 return Changed::default();
             };
@@ -610,7 +692,31 @@ mod armado {
                 return Changed::default();
             }
             let mut acaso = armado.acaso;
-            let recebido = chaveiro.receber(mensagem, &mut acaso);
+            chaveiro.conhecer_nomes(nomes);
+            chaveiro.agora(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            );
+            let mut recebido = chaveiro.receber(mensagem, &mut acaso);
+            // Os registros do que acabou de ser selado, assinados aqui, saem
+            // depois dos envelopes.
+            if let Some(quem) = &armado.quem_assina {
+                let assinados: Vec<_> = std::mem::take(&mut recebido.por_assinar)
+                    .into_iter()
+                    .map(|mut por| {
+                        por.registro.assinatura = (quem.assinador.0)(&por.assinar).to_vec();
+                        por.registro
+                    })
+                    .collect();
+                if !assinados.is_empty() {
+                    let registrar = chaveiro.registrar(assinados);
+                    recebido.enviar.extend(registrar);
+                }
+            }
+            // Conferida de novo a cada mensagem cega (são raras): a época atual,
+            // as chaves e a lista mudam a conferência.
+            let lista = Some(chaveiro.lista_conferida());
             let criou_a_primeira = recebido
                 .enviar
                 .iter()
@@ -622,6 +728,9 @@ mod armado {
             );
             self.cego.a_mandar.extend(recebido.enviar);
             let mut changed = self.chaves_do_chaveiro(tem, atual, epocas, criou_a_primeira);
+            if let Some(lista) = lista {
+                changed.server |= self.lista_do_chaveiro(lista).server;
+            }
             if recebido.chaves_novas {
                 let abertas = self.abrir_com_o_chaveiro(None);
                 changed.messages |= abertas.messages;
@@ -663,7 +772,7 @@ mod armado {
 }
 
 #[cfg(feature = "cego")]
-pub use armado::Acaso;
+pub use armado::{Acaso, Assinador, Assinar};
 
 #[cfg(test)]
 mod testes {
@@ -916,6 +1025,67 @@ mod testes {
                     .cloned()
                     .collect(),
             }
+        }
+
+        /// **O `Room` armado registra o que sela** num servidor que guarda a
+        /// lista: o `CegoRegistrar` sai depois do `CegoNovaEpoca`, assinado
+        /// pela identidade, e a lista conferida chega ao retrato.
+        #[test]
+        fn o_room_armado_registra_o_que_sela_e_mostra_a_lista() {
+            use ed25519_dalek::Signer as _;
+            let mut room = armada();
+            let eu = membro(EU);
+            let chave = ed25519_dalek::SigningKey::from_bytes(&semente(EU));
+            room.assinar_registros_cegos(
+                eu.identidade.clone(),
+                eu.material.clone(),
+                Assinador(std::sync::Arc::new(move |bytes: &[u8]| {
+                    chave.sign(bytes).to_bytes()
+                })),
+            );
+            room.apply(&ServerMessage::CegoEstado {
+                grupo: Grupo([1; 16]),
+                epoca: 0,
+            });
+            assert!(
+                retrato_cego(&room).unwrap().lista.is_none(),
+                "sem a lista do servidor, nada a mostrar"
+            );
+            room.apply(&ServerMessage::CegoLista {
+                entradas: vec![],
+                de_novo: true,
+                resposta: false,
+            });
+            assert!(retrato_cego(&room).unwrap().lista.is_some());
+            room.apply(&ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![membro(EU), membro(ANA)],
+            });
+            let mandar = room.cego_a_mandar();
+            let [ClientMessage::CegoNovaEpoca { envelopes, .. }, ClientMessage::CegoRegistrar { registros }] =
+                &mandar[..]
+            else {
+                panic!("{mandar:?}");
+            };
+            assert_eq!(registros.len(), 2);
+            let entradas: Vec<_> = envelopes
+                .iter()
+                .map(|e| seele_proto::quem_tem_a_chave::EntradaDaLista {
+                    epoca: e.epoca,
+                    para: e.para,
+                    registro: registros.iter().find(|r| r.para == e.para).cloned(),
+                })
+                .collect();
+            room.apply(&chaves_para(envelopes, EU));
+            room.apply(&ServerMessage::CegoLista {
+                entradas,
+                de_novo: false,
+                resposta: true,
+            });
+            let lista = retrato_cego(&room).unwrap().lista.unwrap();
+            assert_eq!(lista.pessoas.len(), 2);
+            assert_eq!(lista.alarmes + lista.para_conferir, 0, "{lista:#?}");
+            assert!(lista.pessoas.iter().all(|p| p.tem_a_atual));
         }
 
         #[test]

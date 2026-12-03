@@ -440,6 +440,10 @@ pub enum ControlError {
     /// The bytes after the version byte are not a message.
     #[error("frame body is malformed")]
     Malformed,
+    /// Um ordinal guardado para uma variante que ainda não existe (o
+    /// importador, ADR 0077): nunca é mensagem válida.
+    #[error("frame carries a reserved message ordinal")]
+    Reservado,
 
     /// A field exceeded its documented limit.
     #[error("field `{field}` is {len} bytes, over its {limit}-byte limit")]
@@ -2333,11 +2337,37 @@ pub enum ClientMessage {
     //
     // `ImportarCargo`, `ImportarCanal`, `ImportarPessoa` e `ImportarHistorico`
     // saíram da 2.0 antes de publicar (decisão do dono de 03/12/2026; o código
-    // está no ramo `feat/importar-do-discord`). Hoje esses ordinais passam de
-    // `CONHECIDAS` e são recusados como desconhecidos. Para eles voltarem com
-    // os mesmos números, a próxima variante que não for do importador entra
-    // em 78: o `serde` conta pela posição, então quem a acrescentar põe antes
-    // dela quatro variantes no lugar destas (ou as do importador de volta).
+    // está no ramo `feat/importar-do-discord`). Desde o 17 estas quatro
+    // variantes guardam os ordinais (o `serde` conta pela posição, e o
+    // `CegoRegistrar` precisava do 78), e **nenhuma é mensagem válida**: o
+    // `validate` as recusa (`ControlError::Reservado`), então elas não saem
+    // por `encode` nem entram por `decode`, e `decode_da_lista` as lê como
+    // desconhecidas ([`ListaDeCima::RESERVADAS`]). Quando o importador voltar,
+    // as dele tomam estes lugares, com os campos dele.
+    /// Reservado ao importador (ordinal 74). Nunca vai ao fio.
+    #[doc(hidden)]
+    ReservadoAoImportador74,
+    /// Reservado ao importador (ordinal 75). Nunca vai ao fio.
+    #[doc(hidden)]
+    ReservadoAoImportador75,
+    /// Reservado ao importador (ordinal 76). Nunca vai ao fio.
+    #[doc(hidden)]
+    ReservadoAoImportador76,
+    /// Reservado ao importador (ordinal 77). Nunca vai ao fio.
+    #[doc(hidden)]
+    ReservadoAoImportador77,
+
+    // ---- a lista de quem tem a chave (protocolo 17, ADR 0076) ----
+    /// **Os registros das chaves que eu selei** (ordinal 78): um por envelope
+    /// de um [`Self::CegoNovaEpoca`] ou [`Self::CegoEntregar`] que este app
+    /// acabou de mandar, assinado pela identidade dele. O servidor guarda o
+    /// que confere (a assinatura, quem assina é quem manda, e o resumo bate
+    /// com o envelope guardado) e responde [`ServerMessage::CegoLista`] com
+    /// `resposta`. Só a um servidor que mandou a lista (17 ou acima).
+    CegoRegistrar {
+        /// Até [`crate::quem_tem_a_chave::MAX_REGISTROS_POR_MENSAGEM`].
+        registros: Vec<crate::quem_tem_a_chave::RegistroDaChave>,
+    },
 }
 
 /// Server to client.
@@ -3491,8 +3521,28 @@ pub enum ServerMessage {
     // ---- 86: reservado: importador do Discord, adiado — ADR 0077 ----
     //
     // `ImportacaoRespondida` saiu da 2.0 com os quatro verbos do cliente
-    // (74–77). A próxima variante que não for do importador entra em 87, com
-    // uma variante no lugar desta antes dela, como no fim de `ClientMessage`.
+    // (74–77). Desde o 17 esta variante guarda o ordinal para a `CegoLista`
+    // entrar em 87, e não é mensagem válida (recusada pelo `validate`, como
+    // as quatro do cliente).
+    /// Reservado ao importador (ordinal 86). Nunca vai ao fio.
+    #[doc(hidden)]
+    ReservadoAoImportador86,
+
+    // ---- a lista de quem tem a chave (protocolo 17, ADR 0076) ----
+    /// **Quem tem a chave** (ordinal 87): as linhas da lista, um envelope
+    /// guardado e o registro assinado de quem o selou. Inteira logo depois do
+    /// [`Self::CegoEstado`] (em partes, a primeira com `de_novo`), e linha a
+    /// linha quando um envelope ou um registro chega. Só a quem negociou 17
+    /// ou acima; quem a recebe sabe que este servidor guarda a lista.
+    CegoLista {
+        /// Até [`crate::quem_tem_a_chave::MAX_REGISTROS_POR_MENSAGEM`].
+        entradas: Vec<crate::quem_tem_a_chave::EntradaDaLista>,
+        /// Esqueça a lista que você tem: esta é a primeira parte da inteira.
+        de_novo: bool,
+        /// A resposta ao seu [`ClientMessage::CegoRegistrar`]: as linhas dos
+        /// registros que você mandou, como ficaram guardadas.
+        resposta: bool,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3620,16 +3670,25 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
     /// Escrito como número, e não perguntado ao `serde` a cada quadro, e preso
     /// ao que o `serde` conta em `as_conhecidas_sao_as_que_o_serde_conta`.
     const CONHECIDAS: u32;
+
+    /// Os ordinais guardados para variantes que ainda não existem (o
+    /// importador, ADR 0077): abaixo de [`Self::CONHECIDAS`], mas lidos como
+    /// desconhecidos, e recusados pelo `validate` de quem os decodifica.
+    const RESERVADAS: &'static [u32] = &[];
 }
 
 impl ListaDeCima for ClientMessage {
-    // 74–77 ficam de fora: reservado: importador do Discord, adiado — ADR 0077.
-    const CONHECIDAS: u32 = 74;
+    // 74–77: reservado: importador do Discord, adiado — ADR 0077. 78: o
+    // `CegoRegistrar` (17).
+    const CONHECIDAS: u32 = 79;
+    const RESERVADAS: &'static [u32] = &[74, 75, 76, 77];
 }
 
 impl ListaDeCima for ServerMessage {
-    // 86 fica de fora: reservado: importador do Discord, adiado — ADR 0077.
-    const CONHECIDAS: u32 = 86;
+    // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
+    // `CegoLista` (17).
+    const CONHECIDAS: u32 = 88;
+    const RESERVADAS: &'static [u32] = &[86];
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -3673,7 +3732,7 @@ pub fn decode_da_lista<T: ListaDeCima>(frame: &[u8]) -> Result<Lido<T>, ControlE
         expected: PROTOCOL_VERSION,
     })?;
     let ordinal = ler_ordinal(body).ok_or(ControlError::Malformed)?;
-    if ordinal >= T::CONHECIDAS {
+    if ordinal >= T::CONHECIDAS || T::RESERVADAS.contains(&ordinal) {
         return Ok(Lido::Desconhecida { ordinal });
     }
     decode::<T>(frame).map(Lido::Mensagem)
@@ -4275,6 +4334,13 @@ impl Validate for ClientMessage {
                 }
             }
             Self::CegoPedirRemetente => Ok(()),
+            Self::CegoRegistrar { registros } => {
+                crate::quem_tem_a_chave::conferir_registros(registros)
+            }
+            Self::ReservadoAoImportador74
+            | Self::ReservadoAoImportador75
+            | Self::ReservadoAoImportador76
+            | Self::ReservadoAoImportador77 => Err(ControlError::Reservado),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4661,6 +4727,10 @@ impl Validate for ServerMessage {
             Self::CegoEstado { .. } | Self::CegoRemetente { .. } | Self::CegoRecusado { .. } => {
                 Ok(())
             }
+            Self::CegoLista { entradas, .. } => {
+                crate::quem_tem_a_chave::conferir_entradas(entradas)
+            }
+            Self::ReservadoAoImportador86 => Err(ControlError::Reservado),
         }
     }
 }
@@ -6388,9 +6458,10 @@ mod o_vocabulario_e_a_versao {
             // coordenador de 02/12/2026; ADR 0075). 69: o `NuvemQueroPublicar`
             // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
             // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
-            // Discord, adiado — ADR 0077; a próxima variante nova é a 78.
+            // Discord, adiado — ADR 0077. 78: o `CegoRegistrar`, no 17 (a lista
+            // de quem tem a chave).
             ultima_variante::<ClientMessage>(),
-            73,
+            78,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -6398,9 +6469,10 @@ mod o_vocabulario_e_a_versao {
         assert_eq!(
             // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
             // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
-            // importador do Discord, adiado — ADR 0077; a próxima é a 87.
+            // importador do Discord, adiado — ADR 0077. 87: a `CegoLista`, no
+            // 17 (a lista de quem tem a chave).
             ultima_variante::<ServerMessage>(),
-            85,
+            87,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6551,9 +6623,14 @@ mod o_vocabulario_e_a_versao {
         // **16 em 03/12/2026: a 2.0** (o 15 nunca saiu). Primeiro o servidor
         // cego (ADR 0076): quatro no fim do cliente (70 a 73) e oito no fim
         // do servidor (78 a 85); o importador vem depois deles.
+        //
+        // **17 em 03/12/2026: a lista de quem tem a chave** (o 16 está
+        // publicado, v2.0.0). As reservas do importador viram variantes que
+        // não são mensagem (74 a 77 no cliente, 86 no servidor, recusadas pelo
+        // `validate`), e entram o `CegoRegistrar` (78) e a `CegoLista` (87).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            16,
+            17,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -7202,7 +7279,14 @@ mod mesa_de_texto {
                     "CegoNovaEpoca",
                     "CegoEntregar",
                     "CegoCriarConvite",
-                    "CegoPedirRemetente"
+                    "CegoPedirRemetente",
+                    // 74–77: reservado ao importador (ADR 0077).
+                    "ReservadoAoImportador74",
+                    "ReservadoAoImportador75",
+                    "ReservadoAoImportador76",
+                    "ReservadoAoImportador77",
+                    // O 17: a lista de quem tem a chave.
+                    "CegoRegistrar"
                 ][..]
             )
         );
@@ -7231,7 +7315,11 @@ mod mesa_de_texto {
                     "CegoEnvelopeDoConvite",
                     "CegoConviteCriado",
                     "CegoRemetente",
-                    "CegoRecusado"
+                    "CegoRecusado",
+                    // 86: reservado ao importador (ADR 0077).
+                    "ReservadoAoImportador86",
+                    // O 17: a lista de quem tem a chave.
+                    "CegoLista"
                 ][..]
             )
         );
@@ -8330,8 +8418,9 @@ mod a_nuvem {
 
     #[test]
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
-        // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076).
-        assert_eq!(PROTOCOL_VERSION, 16);
+        // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076), e a
+        // lista de quem tem a chave, o 17.
+        assert_eq!(PROTOCOL_VERSION, 17);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

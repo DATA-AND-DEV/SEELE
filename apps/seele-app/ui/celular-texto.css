@@ -338,6 +338,13 @@
 :where(:root[data-casca="celular"]) .cego-campo { font-size: inherit; }
 :where(:root[data-casca="celular"]) .cego-link { font-size: calc(0.75rem * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cego-botao { font-size: inherit; }
+:where(:root[data-casca="celular"]) .cego-quem-marca { font-size: calc(0.72rem * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cego-quem-origem,
+:where(:root[data-casca="celular"]) .cego-quem-nota { font-size: calc(0.8rem * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cego-quem-porque { font-size: calc(0.8rem * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cego-quem-codigo { font-size: calc(0.95rem * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cego-quem-impressao { font-size: calc(0.75rem * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cego-quem-entrega { font-size: calc(0.75rem * var(--cel-escala)); }
 
 /* camada-alerta.css */
 :where(:root[data-casca="celular"]) .alerta-fechar { font-size: calc(20px * var(--cel-escala)); }

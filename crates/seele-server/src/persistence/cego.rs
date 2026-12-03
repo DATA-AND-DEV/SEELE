@@ -16,6 +16,7 @@ use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension as _};
 use seele_proto::cego::{ChaveDeMembro, EnvelopeDaChave, Grupo, RecusaCega, BYTES_DO_GRUPO};
 use seele_proto::ids::PersonId;
+use seele_proto::quem_tem_a_chave::{EntradaDaLista, RegistroDaChave};
 
 use super::Persistence;
 
@@ -625,4 +626,161 @@ mod testes {
         assert_eq!(de_hex(&hex(&grupo)), Some(grupo));
         assert_eq!(de_hex("zz"), None);
     }
+}
+
+// ---------------------------------------------------------------------------
+// A lista de quem tem a chave (protocolo 17)
+// ---------------------------------------------------------------------------
+
+/// Por que um registro não foi guardado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistroRecusado {
+    /// Quem mandou não é quem diz que selou, ou a identidade não é a dele.
+    NaoEQuemSelou,
+    /// A identidade de quem recebeu não é a que este servidor conhece.
+    OutraPessoa,
+    /// A assinatura ou o material não conferem.
+    NaoConfere,
+    /// Não há envelope guardado para aquela época e pessoa, ou o resumo não
+    /// é o dele.
+    SemEnvelope,
+    /// Já havia um registro: o primeiro vale.
+    JaHavia,
+}
+
+/// **Guarda um registro**, se ele confere: quem o mandou é quem selou (pela
+/// identidade guardada), a pessoa que recebeu é a que o servidor conhece, a
+/// assinatura e o material conferem, e o resumo é o do envelope guardado.
+///
+/// # Errors
+///
+/// O banco. As recusas são `Ok(Err(_))`.
+pub fn guardar_registro(
+    persistence: &Persistence,
+    grupo: &Grupo,
+    quem: PersonId,
+    registro: &RegistroDaChave,
+) -> Result<std::result::Result<(), RegistroRecusado>> {
+    let conexao = persistence.connection();
+    if registro.por != quem
+        || identidade(persistence, quem)?.as_deref() != Some(&registro.identidade_por[..])
+    {
+        return Ok(Err(RegistroRecusado::NaoEQuemSelou));
+    }
+    if identidade(persistence, registro.para)?.as_deref() != Some(&registro.identidade_para[..]) {
+        return Ok(Err(RegistroRecusado::OutraPessoa));
+    }
+    if seele_proto::quem_tem_a_chave::conferir_registro(grupo, registro).is_err() {
+        return Ok(Err(RegistroRecusado::NaoConfere));
+    }
+    let selado: Option<Vec<u8>> = conexao
+        .query_row(
+            "SELECT selado FROM cego_envelopes WHERE epoca = ?1 AND pessoa = ?2",
+            params![i64::from(registro.epoca), registro.para.get() as i64],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    let confere = selado.is_some_and(|selado| {
+        seele_proto::quem_tem_a_chave::resumo_do_selado(&selado)[..] == registro.resumo[..]
+    });
+    if !confere {
+        return Ok(Err(RegistroRecusado::SemEnvelope));
+    }
+    let gravou = conexao.execute(
+        "INSERT OR IGNORE INTO cego_registros
+            (epoca, pessoa, identidade_para, material_para, nome_para, por, identidade_por,
+             quando, resumo, assinatura)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            i64::from(registro.epoca),
+            registro.para.get() as i64,
+            registro.identidade_para,
+            registro.material_para,
+            registro.nome_para,
+            registro.por.get() as i64,
+            registro.identidade_por,
+            i64::try_from(registro.quando).unwrap_or(i64::MAX),
+            registro.resumo,
+            registro.assinatura,
+        ],
+    )?;
+    Ok(if gravou == 1 {
+        Ok(())
+    } else {
+        Err(RegistroRecusado::JaHavia)
+    })
+}
+
+const SELECT_DA_LISTA: &str =
+    "SELECT e.epoca, e.pessoa, r.identidade_para, r.material_para, r.nome_para, r.por,
+            r.identidade_por, r.quando, r.resumo, r.assinatura
+       FROM cego_envelopes e
+       LEFT JOIN cego_registros r ON r.epoca = e.epoca AND r.pessoa = e.pessoa";
+
+fn entrada_da_linha(linha: &rusqlite::Row<'_>) -> rusqlite::Result<EntradaDaLista> {
+    let epoca = u32::try_from(linha.get::<_, i64>(0)?).unwrap_or(u32::MAX);
+    let para = PersonId(u64::try_from(linha.get::<_, i64>(1)?).unwrap_or(0));
+    let registro = match linha.get::<_, Option<Vec<u8>>>(2)? {
+        None => None,
+        Some(identidade_para) => Some(RegistroDaChave {
+            epoca,
+            para,
+            identidade_para,
+            material_para: linha.get(3)?,
+            nome_para: linha.get(4)?,
+            por: PersonId(u64::try_from(linha.get::<_, i64>(5)?).unwrap_or(0)),
+            identidade_por: linha.get(6)?,
+            quando: u64::try_from(linha.get::<_, i64>(7)?).unwrap_or(0),
+            resumo: linha.get(8)?,
+            assinatura: linha.get(9)?,
+        }),
+    };
+    Ok(EntradaDaLista {
+        epoca,
+        para,
+        registro,
+    })
+}
+
+/// **A lista inteira**: cada envelope guardado, e o registro dele se houver,
+/// em ordem de época e pessoa.
+///
+/// # Errors
+///
+/// O banco.
+pub fn lista(persistence: &Persistence) -> Result<Vec<EntradaDaLista>> {
+    let conexao = persistence.connection();
+    let mut consulta = conexao.prepare(&format!("{SELECT_DA_LISTA} ORDER BY e.epoca, e.pessoa"))?;
+    let entradas = consulta
+        .query_map([], entrada_da_linha)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(entradas)
+}
+
+/// As linhas da lista destas (época, pessoa), as que existem.
+///
+/// # Errors
+///
+/// O banco.
+pub fn entradas(
+    persistence: &Persistence,
+    quais: &[(u32, PersonId)],
+) -> Result<Vec<EntradaDaLista>> {
+    let conexao = persistence.connection();
+    let mut consulta = conexao.prepare(&format!(
+        "{SELECT_DA_LISTA} WHERE e.epoca = ?1 AND e.pessoa = ?2"
+    ))?;
+    let mut feitas = Vec::new();
+    for (epoca, pessoa) in quais {
+        if let Some(entrada) = consulta
+            .query_row(
+                params![i64::from(*epoca), pessoa.get() as i64],
+                entrada_da_linha,
+            )
+            .optional()?
+        {
+            feitas.push(entrada);
+        }
+    }
+    Ok(feitas)
 }
