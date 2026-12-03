@@ -30,56 +30,58 @@ As imagens lado a lado (protótipo à esquerda, app à direita) estão em `compa
 
 As quatro capturas mostram a mesma casa: faixa do alto, trilho de servidores, coluna do servidor
 (canais, salas, chamada, pessoa), conversa ou chamada no centro e membros à direita. As
-diferenças da casa valem para as quatro; depois vêm as de cada captura.
+diferenças da casa valem para as quatro; depois vêm as de cada captura. **Feito** marca o que
+foi aplicado; quando a execução mudou a decisão, a coluna diz como ficou.
 
 ### A casa (vale para as quatro)
 
 | Item | Protótipo | Entregue | Decisão |
 | --- | --- | --- | --- |
-| Faixa do alto | «SEELE \| Aplicativo» (Chama + nome) à esquerda; «Dados de exemplo» à direita | Faixa fina com «Clube do Vale» e «Servidor» em azul (o estado da conexão) | Seguir o protótipo: Chama + SEELE na faixa (que continua sendo a barra que arrasta a janela). Sem «Aplicativo» nem «Dados de exemplo» (decisão do agente: no app real os dois não dizem nada). O nome do servidor sai da faixa (já está no alto da coluna); o aviso de conexão não confirmada continua no chip do alto da coluna, onde já aparecia |
-| Faixa do alto na página (`web-desktop-conversa`) | «SEELE \| SEELE Web» | Sem faixa | Manter sem faixa (decisão do agente: na página quem desenha o alto é o navegador; a Chama fica no alto do trilho, como já está) |
-| Topo do trilho | Botão Início (casa), separador | A Chama | Seguir o protótipo: Início (casa) abre «Meus servidores» (o mesmo caminho do item do menu do servidor); separador fino abaixo. A Chama vai para a faixa do alto |
-| Marcas dos servidores | Imagem do servidor em quadrado arredondado; o atual com barrinha laranja à esquerda | Sigla (CDV, OL) em cinza; o atual com barra laranja | Manter a sigla quando o servidor não tem imagem (o app real só tem a imagem que o servidor manda), mas no quadrado colorido do protótipo (um tom por servidor) e no tamanho dele |
-| Selo «Voz» sob a sigla | Não existe: quem diz onde está a chamada é o painel da chamada | Selo verde «Voz» no servidor da chamada | Decisão do agente: o selo de texto sai; fica um ponto discreto com o alto-falante no canto da marca, para a trilha ainda dizer onde está a voz (o nome acessível continua dizendo) |
-| Ordem dos grupos | «Canais de texto», depois «Salas de voz» | «Salas de voz», depois «Canais» | Seguir o protótipo, com os títulos dele |
-| Botões de criar (+) e a ajuda (?) nos títulos | Não existem | «+» e «?» sempre visíveis | Decisão do agente: criar canal/sala e a ajuda existem de verdade; ficam nos títulos, mas só aparecem ao passar o ponteiro ou com foco no grupo |
-| Canal na lista | `#` + nome; o atual em fundo laranja escuro | Igual, com × (excluir) e lápis (renomear) sempre visíveis | Seguir o protótipo: × e lápis só ao passar o ponteiro ou com foco na linha |
-| Sala de voz na lista | Item de lista: alto-falante + nome + contador; quem está dentro logo abaixo (foto pequena, nome, barras de quem fala); entra-se clicando | Caixa com «2/8», lista com «fala», botão grande «Entrar na sala» e lixeira sempre visível; «Ninguém aqui» com a sala vazia | Seguir o protótipo: o item inteiro é o botão, e o clique chama o mesmo caminho de «Entrar na sala» (já na sala, o clique abre a chamada). Contador só com o número de pessoas; o limite (8) fica no nome acessível e na dica. Lixeira só ao passar o ponteiro. Sem «Ninguém aqui» |
-| Cabeçalho do canal | Ícone `#` em caixa; nome do servidor pequeno acima; nome do canal sem `#` | «Clube do Vale» acima e «#geral» grande; lupa solta à direita | Seguir o protótipo. A busca existe de verdade: fica como botão de ícone no canto do cabeçalho |
-| Painel da direita: título | «Membros» + contador em caixa | «Pessoas» + «2 em salas · 4 no servidor» | Seguir o protótipo |
-| Painel da direita: grupos | «Na chamada · 2» e «Disponíveis · 2» | «Fora das salas de voz», «Sala de jogos · 2/8», «No servidor, fora das salas de voz · 1» | Seguir o protótipo: um grupo por sala com gente («Na Sala de jogos · 2»; o app tem várias salas, o protótipo uma só — decisão do agente) e «Disponíveis» para o resto, você incluído |
-| Painel da direita: pessoa | Foto, nome (+ «você» pequeno), linha de estado («Dono do servidor», «Compartilhando tela», «Na chamada», «Disponível»); ícone de tela de quem compartilha | Iniciais, nome, seta à direita; quem fala com moldura verde | Seguir o protótipo: sem seta (a linha continua abrindo a ficha da pessoa ao clicar), com a linha de estado e o ícone de tela. Iniciais quando não há foto (função real) |
-| «Convidar pessoas» | Botão contornado sob a lista (para quem pode convidar) | Não existe no painel | Seguir o protótipo: mesmo caminho do «Convidar pessoas» do menu do servidor |
-| «Pessoas banidas» | No menu do servidor (moderação) | Botão solto no pé do painel | Seguir o protótipo: sai do painel; o menu do servidor ganhou «Pessoas banidas» (frente das janelas, 130c1b94) |
-| Painel da chamada (fora da sala da chamada) | «● Conexão boa», sala, servidor; microfone, som, câmera, tela, sair | Igual em conteúdo; câmera e tela só aparecem em alguns casos; «×» para sair | Seguir o protótipo: os cinco, com o ícone de sair do protótipo |
-| Área da pessoa | Foto, nome, «Disponível», ajustes; embaixo microfone e som | Igual, mais um terceiro botão «Sair do servidor» | Seguir o protótipo: microfone e som. Sair do servidor fica no menu do servidor, onde já existe |
-| Barra de status no rodapé | Não existe | «Conectado», Atraso, Oscilação, Perdas, Voz 64k, Conectado há, Sala, Sinal da sala, Caminho | Seguir o protótipo e o DESIGN-APP: os números vão para «Detalhes técnicos», recolhidos, que abrem ao clicar em «Conexão boa» (painel da chamada e cabeçalho da chamada). Avisos de falha do aparelho e o que um mod põe nessa faixa continuam aparecendo, só quando existem (função real) |
+| Faixa do alto | «SEELE \| Aplicativo» (Chama + nome) à esquerda; «Dados de exemplo» à direita | Faixa fina com «Clube do Vale» e «Servidor» em azul (o estado da conexão) | **Feito.** Chama + SEELE na faixa (que continua arrastando a janela: toda peça nova tem `data-tauri-drag-region`). Sem «Aplicativo» nem «Dados de exemplo» (decisão do agente: no app real os dois não dizem nada). O nome do servidor sai da faixa (já está no alto da coluna); o aviso de conexão continua no chip do alto da coluna |
+| Faixa do alto na página (`web-desktop-conversa`) | «SEELE \| SEELE Web» | Sem faixa | **Feito.** Decisão do agente: na página quem desenha o alto é o navegador, e a faixa não volta; a Chama fica no alto do trilho, acima do Início (`larga-base.css`) |
+| Topo do trilho | Botão Início (casa), separador | A Chama | **Feito.** Início (casa) abre «Meus servidores» (o mesmo caminho do item do menu do servidor); separador fino abaixo. No aplicativo a Chama vai para a faixa do alto |
+| Marcas dos servidores | Imagem do servidor em quadrado arredondado; o atual com barrinha laranja à esquerda | Sigla (CDV, OL) em cinza; o atual com barra laranja | **Feito.** A sigla fica quando o servidor não tem imagem (o app real só tem a imagem que o servidor manda), mas no quadrado com gradiente do protótipo (um tom por posição) e no tamanho dele; o `+` logo depois dos servidores |
+| Selo «Voz» sob a sigla | Não existe: quem diz onde está a chamada é o painel da chamada | Selo verde «Voz» no servidor da chamada | **Feito.** Decisão do agente: o selo de texto sai; fica um ponto laranja com o alto-falante no canto da marca, para a trilha ainda dizer onde está a voz (o nome acessível continua dizendo) |
+| Ordem dos grupos | «Canais de texto», depois «Salas de voz» | «Salas de voz», depois «Canais» | **Feito**, com os títulos do protótipo |
+| Botões de criar (+) e a ajuda (?) nos títulos | Não existem | «+» e «?» sempre visíveis | **Feito.** Decisão do agente: criar canal/sala e a ajuda existem de verdade; ficam nos títulos e aparecem ao passar o ponteiro ou com foco no grupo (o teclado os alcança) |
+| Canal na lista | `#` + nome; o atual em fundo laranja escuro | Igual, com × (excluir) e lápis (renomear) sempre visíveis | **Feito.** × e lápis só com o ponteiro na linha ou com foco nela. Nota: um pedido anterior do dono (0.19) trouxe o lápis visível para renomear; ele continua lá, a um gesto, e o teclado o mostra ao focar a linha — o protótipo aprovado agora é a referência |
+| Sala de voz na lista | Item de lista: alto-falante + nome + contador; quem está dentro logo abaixo (foto pequena, nome, barras de quem fala); entra-se clicando | Caixa com «2/8», lista com «fala», botão grande «Entrar na sala» e lixeira sempre visível; «Ninguém aqui» com a sala vazia | **Feito.** O item inteiro é o mesmo botão de «Entrar na sala» (`button[data-voice_room]`, o mesmo caminho; já na sala, abre a chamada); o nome acessível diz «Entrar na sala X, N pessoas de L». Contador só com o número de pessoas. Lápis e lixeira só com o ponteiro ou o foco. Sem «Ninguém aqui». Quem fala ganha as barras laranja; o «mudo» fica escrito pequeno |
+| Cabeçalho do canal | Ícone `#` em caixa; nome do servidor pequeno acima; nome do canal sem `#` | «Clube do Vale» acima e «#geral» grande; lupa solta à direita | **Feito.** A busca existe de verdade e fica como ícone no canto |
+| Painel da direita: título | «Membros» + contador em caixa | «Pessoas» + «2 em salas · 4 no servidor» | **Feito.** O contador é quantas pessoas estão no servidor; o nome acessível diz «N pessoas no servidor» |
+| Painel da direita: grupos | «Na chamada · 2» e «Disponíveis · 2» | «Fora das salas de voz», «Sala de jogos · 2/8», «No servidor, fora das salas de voz · 1» | **Feito.** Com uma sala ocupada, o grupo é «Na chamada»; com mais de uma (o protótipo só tem uma), cada grupo leva o nome da sala (decisão do agente). «Disponíveis» junta quem está fora das salas, você no fim |
+| Painel da direita: pessoa | Foto, nome (+ «você» pequeno), linha de estado («Dono do servidor», «Compartilhando tela», «Na chamada», «Disponível»); ícone de tela de quem compartilha | Iniciais, nome, seta à direita; quem fala com moldura verde | **Feito.** Sem a seta (a linha continua abrindo a ficha), foto/iniciais de 35 px, a situação embaixo do nome («Compartilhando tela», «Na chamada», «Disponível») e o ícone de tela. Decisão do agente: o papel («Dono do servidor») fica na ficha da pessoa; a linha diz a situação, que muda e é o que se procura ali. Nunca «falando» (pedido do dono, 0.19: quem fala ganha o contorno) |
+| «Convidar pessoas» | Botão contornado sob a lista (para quem pode convidar) | Não existe no painel | **Feito.** O mesmo caminho e a mesma condição do «Convidar pessoas» do menu do servidor |
+| «Pessoas banidas» | No menu do servidor (moderação) | Botão solto no pé do painel | **Feito.** Sai do painel no computador; o menu do servidor ganhou «Pessoas banidas» (frente das janelas, 130c1b94). O botão continua no documento, escondido, porque a moderação o lê |
+| Painel da chamada (fora da sala da chamada) | «● Conexão boa», sala, servidor; microfone, som, câmera, tela, sair | Igual em conteúdo; câmera e tela só aparecem em alguns casos; «×» para sair | **Feito.** «Conexão boa» virou o botão que abre os detalhes técnicos. Ordem câmera → tela nos três lugares (o painel, com os botões de verdade ou as cópias de outra sessão; a bandeja da chamada; o cartão do operador); `bancada/camera.cjs` passou a medir a câmera à esquerda do compartilhar. O × de sair fica (o glifo do núcleo, igual nas três saídas) |
+| Área da pessoa | Foto, nome, «Disponível», ajustes; embaixo microfone e som | Igual, mais um terceiro botão «Sair do servidor» | **Feito, com ajuste.** Embaixo, só microfone e som. O SAIR do operador é peça do núcleo da API de mods (sempre à vista e ao alcance, `bancada/nucleo.cjs`), e não pode sumir: fica discreto na linha do nome, ao lado dos ajustes (decisão do agente). Na sala desta sessão ele sobe para o painel da chamada, como antes |
+| Barra de status no rodapé | Não existe | «Conectado», Atraso, Oscilação, Perdas, Voz 64k, Conectado há, Sala, Sinal da sala, Caminho | **Feito.** Os números ficam em «Detalhes técnicos», recolhidos; abrem pelo «Conexão boa» (painel da chamada) e pelo estado do enlace (cabeçalho da chamada), e fecham pelo × ou Escape, devolvendo o foco. Fechada, a faixa só aparece com o que precisa ser visto sem pedir (a falha do áudio deste aparelho, o que um MOD pôs nela, o jogo em andamento) |
 
 ### `desktop-conversa` e `web-desktop-conversa`
 
 | Item | Protótipo | Entregue | Decisão |
 | --- | --- | --- | --- |
 | Separador do dia | «Hoje» | «Hoje · 3 dez» | Manter (o app real mostra conversas de vários dias, e o dia ajuda) |
-| Avatares | Foto de 36 px, quadrado arredondado | Iniciais em quadrado de 40 px | Iniciais quando não há foto (função real), no tamanho e no raio do protótipo |
-| Mensagem seguida do mesmo autor | Sem hora na margem | Hora pequena na margem | Manter (a hora aparece; no protótipo ela só some); decisão do agente: só ao passar o ponteiro |
+| Avatares | Foto de 36 px, quadrado arredondado | Iniciais em quadrado de 40 px | **Feito.** Iniciais quando não há foto (função real), em 36 px e raio de 35% |
+| Mensagem seguida do mesmo autor | Sem hora na margem | Hora pequena na margem | **Feito.** Decisão do agente: a hora só aparece com o ponteiro ou o foco na mensagem |
 | Cartão «Tela de Bia · Ao vivo» na conversa | Existe | Não existe | Fica de fora: o app real não publica a tela compartilhada na conversa (não inventar função) |
-| Rótulo acima do campo | Não há (só para leitor de tela) | «Sua mensagem em #geral» | Seguir o protótipo: o rótulo fica só para leitor de tela |
-| Campo | «Escrever em #geral» | «Escreva no canal — Enter envia» | Seguir o protótipo |
-| Dica sob o campo | «Enter envia · Shift+Enter quebra a linha» | Não existe | Seguir o protótipo |
-| Botão de enviar | Avião de papel + «Enviar», apagado sem texto | Laranja com seta para cima, sempre aceso | Seguir o protótipo |
-| Anexar | Não existe | Clipe ao lado do campo | Manter (função real), como botão de ícone discreto |
-| Pessoa da sala | Ravi «Na chamada», Bia com barras de quem fala | «fala» escrito ao lado do nome | Seguir o protótipo: barras laranja para quem fala |
+| Rótulo acima do campo | Não há (só para leitor de tela) | «Sua mensagem em #geral» | **Feito.** O rótulo fica só para o leitor de tela |
+| Campo | «Escrever em #geral» | «Escreva no canal — Enter envia» | **Feito.** O texto de um MOD no campo continua valendo (só se troca o de fábrica) |
+| Dica sob o campo | «Enter envia · Shift+Enter quebra a linha» | Não existe | **Feito** |
+| Botão de enviar | Avião de papel + «Enviar», apagado sem texto | Laranja com seta para cima, sempre aceso | **Feito.** Apagado com o campo vazio e sem anexo; o clique continua não enviando nada vazio |
+| Anexar | Não existe | Clipe ao lado do campo | Manter (função real), como ícone discreto |
+| Pessoa da sala | Ravi «Na chamada», Bia com barras de quem fala | «fala» escrito ao lado do nome | **Feito.** Barras laranja para quem fala |
 
 ### `desktop-chamada`
 
 | Item | Protótipo | Entregue | Decisão |
 | --- | --- | --- | --- |
-| Coluna de canais na chamada | Continua aberta | Recolhida atrás de «Salas e canais» | Seguir o protótipo: a coluna fica |
-| Cabeçalho | Alto-falante em caixa, servidor acima, nome da sala | «Sala de voz · Clube do Vale», «Sala de jogos», chips «Conectado», «No ar · 00:00:00» e «Chat» | Seguir o protótipo (mesmo cabeçalho dos canais). Duração e enlace vão para os Detalhes técnicos; «Chat» (ligação direta) só onde ele existe |
-| Linha de estado | «3 na chamada · Bia está falando» e «● Conexão boa» à direita | Não existe | Seguir o protótipo; «Conexão boa» abre os Detalhes técnicos |
-| Tela compartilhada | Ladrilho da grade com «Tela de Bia», «Ver tela», «Ampliar» | Palco acima da grade com «Tela compartilhada · 2 pessoas assistindo», Silenciar, Volume, Tela cheia, Parar de assistir, e a escolha «Bia» / «Parar de ver» embaixo | Decisão do agente: o palco do app (que decodifica a transmissão) continua, mas vestido como o ladrilho do protótipo: barra embaixo com o ícone de tela e «Tela de Bia», e as ações como chips (silenciar, volume, tela cheia, parar de assistir). A escolha entre transmissões só aparece quando há mais de uma |
-| Ladrilhos das pessoas | Grandes (16:10), foto no meio, nome e estado embaixo («falando», «compartilhando a tela», «microfone silenciado») | Cartões baixos com iniciais e nome | Seguir o protótipo |
-| Controles | Cinco botões com rótulo: Ligar microfone, Desligar som, Desligar câmera, Compartilhar tela, Sair da chamada | Seis ícones redondos sem rótulo | Seguir o protótipo: com rótulo |
+| Coluna de canais na chamada | Continua aberta | Recolhida atrás de «Salas e canais» | **Feito** a partir de 901 px; abaixo disso a gaveta continua (não cabe a coluna) |
+| Cabeçalho | Alto-falante em caixa, servidor acima, nome da sala | «Sala de voz · Clube do Vale», «Sala de jogos», chips «Conectado», «No ar · 00:00:00» e «Chat» | **Feito.** A duração vai para os detalhes técnicos («Conectado há»). O estado do enlace («● Conectado», com o caminho quando há) fica à direita da linha de estado e abre os detalhes técnicos (decisão do agente: é o «● Conexão boa» do protótipo, com a palavra real do estado). O «Chat» sai a partir de 901 px: a coluna com os canais está à vista |
+| Linha de estado | «3 na chamada · Bia está falando» e «● Conexão boa» à direita | Não existe | **Feito** |
+| Tela compartilhada | Ladrilho da grade com «Tela de Bia», «Ver tela», «Ampliar» | Palco acima da grade com «Tela compartilhada · 2 pessoas assistindo», Silenciar, Volume, Tela cheia, Parar de assistir, e a escolha «Bia» / «Parar de ver» embaixo | **Feito, com ajuste.** Decisão do agente: o palco do app (que decodifica a transmissão, com som e volume próprios) continua acima da grade, num ladrilho de cantos de 12 px e com as ações como pastilhas. A tela cabe no palco desde 680 px de vista (era 820, e a coluna de volta deixava a vista em ~760). A escolha entre transmissões fica (as bancadas do palco a usam para trocar e parar de ver) |
+| Ladrilhos das pessoas | Grandes (16:10), foto no meio, nome e estado embaixo («falando», «compartilhando a tela», «microfone silenciado») | Cartões baixos com iniciais e nome | **Feito.** 16:10 com o nome à esquerda e o estado à direita; com uma tela no ar, os cartões ficam deitados (a altura vai para a tela, decisão já existente em `tela-chamada.css`) |
+| Controles | Cinco botões com rótulo: Ligar microfone, Desligar som, Desligar câmera, Compartilhar tela, Sair da chamada | Seis ícones redondos sem rótulo | **Feito.** Com a palavra do protótipo, que acompanha o estado; «Sair do servidor» sai da bandeja (está no menu do servidor). Na janela baixa (até 600 px de altura) a bandeja volta a só ícones, para não cobrir os nomes |
+| Área da pessoa na chamada | Microfone e som | Microfone, som, tela e câmera | **Feito.** Na vista da chamada a tela e a câmera ficam só na bandeja |
 | Câmera de quem olha | Na grade | Não aparece (a ponte simulada não tem câmera) | Fora (a cena não tem câmera) |
 
 ### `desktop-chamada-em-outro-servidor`
@@ -87,9 +89,9 @@ diferenças da casa valem para as quatro; depois vêm as de cada captura.
 | Item | Protótipo | Entregue | Decisão |
 | --- | --- | --- | --- |
 | Caixa «Sua voz está em Clube do Vale» + «Trazer a voz para cá» | Não existe | Existe | Não é desta frente: o outro agente (i2-voz-troca) tira esse bloco |
-| Canal vazio | «Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.» em caixa com borda laranja | Nada | Seguir o protótipo |
-| Sala vazia na lista | «Sala de jogos 0» | «0/8», «Ninguém aqui», «Entrar na sala» | Seguir o protótipo (item da lista) |
-| Membros | «Disponíveis · 1», Alex «Dono do servidor» | «0 em salas · 1 no servidor», «Fora das salas de voz» | Seguir o protótipo |
+| Canal vazio | «Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.» em caixa com borda laranja | Nada | **Feito** (só depois da primeira leitura do canal, para não dizer «vazio» de um canal que ainda chega) |
+| Sala vazia na lista | «Sala de jogos 0» | «0/8», «Ninguém aqui», «Entrar na sala» | **Feito** (item da lista) |
+| Membros | «Disponíveis · 1», Alex «Dono do servidor» | «0 em salas · 1 no servidor», «Fora das salas de voz» | **Feito** («Disponíveis · 1»; a linha diz «Disponível», o papel fica na ficha) |
 
 ## Entrada, diálogos e configurações
 
@@ -148,7 +150,7 @@ No app, as Configurações (`#tela-server`) e a portaria (`#portaria`) já são 
 |---|---|---|---|
 | Título, subtítulo, duas opções, textos | iguais | iguais | — |
 | Seta das opções | chevron de traço (`›`) | triângulo cheio (`▸`) | seguir o protótipo |
-| Desfoque atrás | sessão desfocada | sessão escurecida, nítida | seguir o protótipo |
+| Desfoque atrás | sessão desfocada | sessão escurecida, nítida | manter por ora (a moldura é de `navegacao-2.css` e do componente `camada-nomear`, compartilhado) |
 
 ### desktop-previa-convite
 
@@ -231,13 +233,51 @@ No app, as Configurações (`#tela-server`) e a portaria (`#portaria`) já são 
 | Item | Protótipo | Entregue | Decisão |
 |---|---|---|---|
 | Tela | cartão «Você recebeu um convite / Clube do Vale» + «Como você quer aparecer?» + nome + «Entrar» | entrada larga com o diálogo «Onde você já esteve» e o endereço posto | captura refeita pelo caminho real (`oferecerOLinkDoNavegador`); a página pede o nome no `#tela-auth` depois de conectar |
-| Herói «Boas-vindas» atrás do diálogo | não | sim | decisão do agente: a boas-vindas é do app no computador; na página aberta pelo convite ela sai |
+| Herói «Boas-vindas» atrás do diálogo | não | sim | manter (motivo: esconder pela casca larga exigiria ler a marca da casca numa folha do desktop, o que `tests/celular.rs` proíbe) |
 
 ### web-desktop-previa-convite
 
 | Item | Protótipo | Entregue | Decisão |
 |---|---|---|---|
 | Cena | a mesma prévia do desktop, «Convite por código», dentro da página | sem captura | decisão do agente: cena nova com a prévia do convite aberta na página (a mesma janela de `camada-servidores.js`) |
+
+### Feito
+
+| Tela | O que mudou | Commit |
+|---|---|---|
+| desktop-menu-do-servidor | «Moderação» abre a escolha de quem moderar; «Pessoas banidas» (só para quem pode banir, num servidor que conhece a lista) chama o mesmo `abrirBanidos` do botão do pé do painel de pessoas | `130c1b94` |
+| desktop-menu-do-servidor | caixa da largura do conteúdo, item de 37 px e 13 px, ícones na cor do texto, «Mods», número laranja de pedidos (folha nova `menu-servidor.css`, depois de `navegacao-2.css`) | `0e8aaa05` |
+| todas as Configurações (convite, conta, mods, nuvem, recuperação) | caixa centrada sobre a sessão escurecida e desfocada, raio 12, sombra, ✕ no canto (o mesmo `#server-fechar`; o texto «Voltar ao servidor» continua sendo o nome acessível) | `dc752738` |
+| desktop-convite | bloco «Convidar pessoas»: «Link de convite» (o do navegador) com «Copiar link» principal, «Código curto» num campo com «Copiar código», «Para quem tem o SEELE» (o `seele://`), e «Detalhes técnicos» recolhidos com a validade, os links reserva e a explicação do alcance | `dc752738` |
+| desktop-conta | «Conta opcional» no nome do cartão; «Criar conta» como ação principal | `dc752738` |
+| desktop-mods | a chamada laranja do alto («Mods acrescentam jogos e ferramentas ao servidor / Ligue só os mods que fazem sentido…»); «Descartar alterações» | `dc752738` |
+| desktop-pedidos | caixa compacta de até 760 px, «Pedidos para entrar» com o nome do servidor embaixo, os pedidos primeiro e a nota do protótipo; decididos, convites e «Como se entra» abaixo, na mesma rolagem; ✕ | `61edea6c` |
+| desktop-adicionar-servidor, desktop-previa-convite | chevrons de traço do `Icon.tsx`; a regra da porta primeiro, com o escudo laranja; os outros fatos discretos; a sigla no quadrado azulado | `0b44e3c9` |
+| desktop-compartilhar | «O que você quer mostrar?», «Quem está na {sala}, em {servidor}, vê só o que você escolher.», ✕ redondo (Esc continua) | `2820c0a6` |
+| desktop-boas-vindas | «Começar» (abre «Seu perfil», o nome) e «Já tenho as 24 palavras» (abre Conta no campo de recuperar) | `7bf959c9` |
+| desktop-recuperacao | as 24 palavras na grade de três colunas, número pequeno + palavra em mono, cada casa lida como «n. palavra» | `7bf959c9` |
+| desktop-servidores | sigla de duas letras do nome (CV, OL, DA) em laranja e «Abrir →» como texto laranja | `7d42b08c` |
+| capturas | cenas novas: desktop-servidores, desktop-recuperacao, desktop-nuvem, web-desktop-previa-convite | `7d42b08c` |
+| desktop-boas-vindas | o brilho da Chama abria 7 px de rolagem horizontal a 1280 (`entrada-simples.cjs` reprovava desde `e2b52693`) | `ea2e63dd` |
+
+### Ficou como está (e por quê)
+
+- **Índice das Configurações em coluna, e não em abas**: dez seções reais.
+- **Mods com «Ativar/Desativar», versão e código**, em vez da chave Ligado/Desligado com nome e
+  descrição: o `ModInstalado` não traz nome legível nem descrição, e o rascunho com «Salvar
+  alterações» já é o ato único do protótipo. As abas Catálogo, Armazenamento, Permissões e
+  Diagnóstico são funções reais.
+- **Prévia com o endereço no título e «Entrar»**: antes de bater, o app não sabe o nome nem se há
+  aprovação.
+- **Sem assistente de 4 passos na primeira abertura**: o app cria a identidade sozinho; o nome é o
+  perfil e as 24 palavras ficam na Conta. As ações da boas-vindas levam a esses dois lugares.
+- **Desfoque atrás de «Adicionar um servidor»**: a moldura dessa janela mora em `navegacao-2.css`
+  e no componente `camada-nomear` (compartilhado); fica para quem cuida dele.
+- **web-desktop-convite**: a página aberta pelo convite mostra a entrada larga com o diálogo de
+  endereço posto; o cartão «Você recebeu um convite / Como você quer aparecer?» do protótipo
+  pediria uma tela nova na página, fora deste escopo. A boas-vindas continua atrás do diálogo,
+  porque esconder pela casca larga exigiria ler a marca da casca numa folha do desktop
+  (`tests/celular.rs` proíbe).
 
 ## Celular
 
@@ -272,7 +312,7 @@ passada não desfaz, orientam várias decisões:
 | Cabeçalho | 62 px, borda embaixo: ícone do lugar (`#` ou alto-falante, laranja), nome do servidor em 10–11 px em cima, nome do canal/sala em 19 px peso 680 | selo «Servidor · Conexão protegida» em pílula azul + título gigante (`#geral` 40 px, `Sala de jogos` 48 px) | seguir o protótipo no cabeçalho; manter (motivo: o estado da conexão é o aviso de segurança do celular, à vista em toda aba) o selo, numa linha fina sem pílula acima do cabeçalho |
 | Busca da conversa | não tem | botão redondo de 44 com lupa ao lado do título | manter (função real: buscar na conversa), como ícone no canto direito do cabeçalho compacto |
 | Faixa da chamada (barra compacta) | `‹` + nome da sala (negrito) + «Clube do Vale · ● Conexão boa» + microfone (44, canto 12) + sair (44, vermelho escuro) | borda verde à esquerda, «Sala de jogos 3/8», «Bia fala · sinal 94», três botões redondos com rótulo (Sair, Som, Segure) | seguir o protótipo: seta, nome, servidor · qualidade (as mesmas palavras do painel da chamada do desktop), botões quadrados de 44 só com ícone; decisão do agente: o SOM fica como terceiro botão (função real, e fora da chamada a faixa é o único lugar dele) e a ocupação «3/8» fica ao lado do nome; os estados que já trocavam a segunda linha (reconectando, áudio abrindo) continuam trocando |
-| Faixa dentro da chamada | a mesma barra, `‹` | «▾ Minimizar» no lugar do nome | seguir o protótipo: o nome da sala continua, a seta gira para baixo e o rótulo de leitor de tela diz «Recolher a chamada» |
+| Faixa dentro da chamada | a mesma barra, `‹` | «▾ Minimizar» no lugar do nome | seguir o protótipo: o nome da sala continua, a seta gira para baixo e o rótulo de leitor de tela diz «Recolher a chamada»; decisão do agente: a segunda linha diz «Minimizar» enquanto a chamada está aberta (o toque recolhe, e sem a palavra a seta sozinha não diz isso) |
 | SEGURE (aperte para falar) | não existe | o MUDO vira «Segure» | manter (função real: modo segurar para falar); a palavra fica no rótulo de leitor de tela e o botão ganha o estado visual |
 
 ### celular-canais (a gaveta de canais)
@@ -281,14 +321,14 @@ passada não desfaz, orientam várias decisões:
 |---|---|---|---|
 | Organização | gaveta da esquerda (min(305 px, 88 vw)) por cima da conversa escurecida, com X para fechar | página inteira da aba SERVIDOR | seguir o protótipo: gaveta sobre a conversa escurecida, X e toque fora fecham (voltam à Conversa); decisão do agente: a gaveta para acima da faixa de voz e da navegação, que ficam ao alcance (regra do núcleo) |
 | Cabeçalho da gaveta | marca do servidor (37 px, canto 11), nome 16 px peso 650, subtítulo «Servidor de amigos», seta do menu, X | selo + «Clube do Vale» gigante no topo, e de novo «Clube do Vale» com seta | seguir o protótipo: marca (a sigla do servidor), nome, subtítulo e seta do menu do servidor, X; manter (função real) o endereço como subtítulo, já que o app não tem a descrição do servidor |
-| Trilha de servidores | não aparece no celular; trocar é pelo menu do servidor («Meus servidores») | Chama + «CDV» + «+» deitados no alto | decisão do agente: fica, compacta, sob o cabeçalho (trocar entre as conversas abertas é função real e a bancada exige a trilha acima das salas); a Chama decorativa sai |
+| Trilha de servidores | não aparece no celular; trocar é pelo menu do servidor («Meus servidores») | Chama + «CDV» + «+» deitados no alto | decisão do agente: fica, compacta, no alto da gaveta, acima do cabeçalho do servidor (trocar entre as conversas abertas é função real e a bancada exige a trilha acima das salas); quadrados de 44, canto 12; a Chama decorativa sai |
 | Ordem dos grupos | «Canais de texto» e depois «Salas de voz» | «Salas de voz» e depois «Canais» | seguir o protótipo |
 | Título dos canais | «Canais de texto» | «Canais» | seguir o protótipo |
 | Linha de canal | `#` cinza + nome 14 px, 40 px de altura, sem divisória; o atual com fundo `#392b28` e texto `#ffb284` | `#` laranja + nome 17 px, divisória entre linhas, atual sem destaque de fundo | seguir o protótipo (alvo de 44 px) |
 | Linha da sala de voz | alto-falante + nome + contagem num selinho (`2`); tocar entra | cartão com «Sala de jogos 2/8» e dois botões «Entrar na sala» e «Mudo» | seguir o protótipo: linha com alto-falante, nome e selinho; tocar a linha entra; decisão do agente: o selinho mostra «2/8» (o limite é real) e o ENTRAR MUDO fica como botão de ícone de 44 no fim da linha (função real: chegar calado) |
 | Pessoas na sala | avatar 21 px + nome 12 px + barrinhas laranja de quem fala | ponto + nome + «fala» em verde | seguir o protótipo: a inicial colorida (o app não tem retrato aqui) e as barrinhas laranja; «fala» continua para o leitor de tela |
 | Marcas da sala (aqui, senha, cheia) | não tem | «Você está aqui», «Pede senha», «Cheia» | manter (função real) como selinhos pequenos na linha |
-| «Adicionar servidor» | linha com `+` no fim da lista | `+` na trilha | seguir o protótipo: linha «Adicionar servidor» que abre o mesmo adicionar; o `+` da trilha sai para não repetir |
+| «Adicionar servidor» | linha com `+` no fim da lista | `+` na trilha | decisão do agente (mudou na correção): o `+` fica na trilha, que é a versão deitada da trilha do desktop e já está no alto da gaveta; uma linha a mais no fim da lista repetiria o mesmo adicionar |
 | Aviso «Salas e canais» | não tem | caixa tracejada «Criar, renomear e apagar… é pelo SEELE no computador» | manter (só aparece para quem administra, e explica por que não há `+`), como nota pequena sem caixa |
 | Rodapé da gaveta | avatar 34 + nome + «● Disponível» + engrenagem (configurações); embaixo microfone e fone lado a lado | não tem (o operador do desktop some no celular) | seguir o protótipo: o operador do desktop volta no rodapé da gaveta (retrato, nome, estado, engrenagem que abre Ajustes, MUDO e SOM), com alvos de 44 |
 
@@ -312,7 +352,7 @@ passada não desfaz, orientam várias decisões:
 | Tela compartilhada | a imagem enche um cartão de canto 16, com «Tela de Bia» em chip sobre a imagem e «Ver tela» / «Ampliar» em chips | cabeçalho «Tela compartilhada · 2 pessoas assistindo» + botão «Tela cheia», imagem num quadro dentro do cartão | seguir o protótipo: imagem enchendo o cartão, os controles em chips por cima; manter (funções reais) «Tela cheia» (é o «Ver tela» do app) e «2 pessoas assistindo»; «Ampliar» não existe no app (não inventar) |
 | Cartões das pessoas | retrato grande no centro, nome embaixo à esquerda sobre degradê, canto 16 | inicial pequena no canto, nome embaixo dela, borda verde em quem fala | seguir o protótipo: inicial grande no centro, nome embaixo; quem fala ganha o anel laranja do protótipo |
 | Fileira de controles na chamada | Silenciar, Som, Câmera, Tela, Sair | não tem; os controles estão na faixa | decisão do agente: não repetir. O celular não tem câmera nem compartilhar tela pelo navegador, e Silenciar, Som e Sair estão na faixa logo abaixo, no mesmo lugar dentro e fora da chamada (dois MUDOs seriam ambíguos) |
-| Navegação embaixo da faixa | continua | some na chamada (a telemetria entra no lugar) | manter (comportamento da chamada no celular: a fileira da telemetria tem a altura das abas) |
+| Navegação embaixo da faixa | continua | some na chamada, e a faixa desce para o lugar dela | manter (comportamento da chamada no celular desde a 0.18: o MUDO não muda de coluna ao abrir a chamada, e a bancada cobra isso) |
 
 ### celular-chamada-no-texto
 
@@ -342,3 +382,64 @@ passada não desfaz, orientam várias decisões:
 |---|---|---|---|
 | Cena | «Tela de Bia», «● Ao vivo», «Mirante do lago», «Ampliar pixels», X; imagem centrada no preto | não havia cena; o app tem o «Tela cheia» (cinema) com o botão «Sair da tela cheia» | acrescentar a cena (abre a chamada com a tela da Bia e toca «Tela cheia») |
 | Cabeçalho | título, «Ao vivo», nome da janela, botões | só o botão «Sair da tela cheia» preso embaixo | seguir o protótipo: faixa de cima com «Tela de Bia», «Ao vivo» e o fechar (X) no lugar do botão de baixo; o nome da janela não chega ao celular (não inventar); «Ampliar pixels» não existe no app |
+
+### Depois da correção
+
+Ramo `feat/i2-fid-celular`, commits `d8180567` (comum), `0e55725d` (gaveta), `7fd13f63`
+(conversa), `9566989d` (chamada), `d2542bbf` (convite), `07923b59` (tela cheia e cena
+`celular-tela`), `06ebc20b` (o namespace do SVG) e os consertos que a bancada do celular
+achou: `f6acb05d` (a gaveta e a bancada), `05a025e4` (servidor acima do canal) e `4c743f7a`
+(contraste sob tema claro). As capturas novas estão em
+`docs/evidencias/interface-2.0/` com os nomes das cenas. O que ficou diferente do plano acima:
+
+- **Gaveta**: a trilha com o `+` fica no alto da gaveta (ver «Adicionar servidor»). O
+  cabeçalho mostra a marca, o nome, o apoio que o app já tinha, a seta do menu do servidor e
+  o X. A conversa fica atrás, escurecida e inerte (`inert`), e o véu e o X voltam a ela.
+- **Faixa**: o MUDO, o SOM e o SAIR são quadrados de 44 numa placa do núcleo; a borda deles é
+  uma cor inteira do núcleo (`--nucleo-apagado`), porque a mistura com transparência dava
+  1,18:1 contra a placa e a bancada pede 3:1.
+- **Qualidade da conexão** (decisão do agente): o ponto leva a cor e a palavra («Conexão boa»)
+  fica no tom da linha. No protótipo a palavra é verde, mas sob um tema claro de servidor o
+  verde ficava a 4,17:1, abaixo dos 4,5 de uma letra de 12 px.
+- **Palco**: as fichas sobre a imagem e os controles embaixo dela usam as cores do núcleo, que
+  o tema do servidor não alcança (a imagem não tem tema; sob um tema claro o texto do tema
+  ficava a 1,06:1 sobre o escuro do palco).
+- **Chamada**: a ficha de cima do palco diz de quem é a tela com as palavras do palco do app
+  («Bia · Tela»), e não «Tela de Bia»; a escolha das transmissões e os controles do palco
+  (silenciar, volume, parar de assistir) ficam embaixo da imagem, com 44 de alvo, porque são
+  funções reais que o protótipo não tem.
+- **Tela cheia**: a barra de cima usa as mesmas palavras do palco («Bia · Tela») e o selo «Ao
+  vivo»; o SAIR vira o X redondo de 44 e continua com o nome «Sair da tela cheia» para o
+  leitor de tela. No modo ampliado na página (sem tela cheia de verdade) ele segue com a
+  palavra «Voltar à imagem». Deitado, a barra sai e a imagem fica com a tela toda.
+- **Convite**: como planejado. O título com o endereço, a pergunta em 26 px, a ficha técnica
+  em «Detalhes técnicos» fechado, Entrar e Agora não no pé.
+
+### O que mudou na bancada do celular
+
+`tools/bancada-do-celular.py` passa a conferir a gaveta, sem afrouxar o resto:
+
+- na aba SERVIDOR, os painéis à vista são o dos canais e a conversa atrás, que tem de estar
+  inerte e coberta pelo véu; nas outras abas, só o painel da aba, e a conversa não pode ter
+  ficado inerte;
+- o nome do servidor é conferido no cabeçalho da gaveta, acima das listas (o topo continua com
+  o selo da conexão, conferido como antes);
+- a sigla do servidor (marca de 37 px) e a inicial de quem está numa sala (caixa de 21 px)
+  entram em `TEXTO_COM_TETO`, como as outras iniciais em caixa fixa.
+
+## Na junção
+
+O que mudou ao juntar as três frentes (sessão, janelas e celular) no ramo `feat/i2-fidelidade`:
+
+- **A caixa das Configurações tem 1260 px** (era 1180, `def7b935`). A 1440 px ela ocupava 82% da
+  janela, e a `bancada/area-util.cjs` reprova abaixo de 85% nas telas de configurar (pedido do
+  dono, 0.17: nada aglomerado numa coluna estreita). A 1260 px são 87%, e ela continua caixa.
+- **O menu do servidor não tem folha própria**: o `menu-servidor.css` citado na tabela «Feito» das
+  janelas saiu antes da junção (`9ab02583`); as regras do menu moram em `navegacao-2.css`, porque
+  `tests/frontend.rs` reprova a mesma classe desenhada por duas folhas.
+- **A placa da chamada diz só o servidor** («Clube do Vale», acima do nome da sala), no computador
+  e no celular, como no protótipo; no computador o alto-falante em caixa diz que é sala de voz.
+- **Ordem câmera → tela** nos três lugares do computador (o painel da chamada, a bandeja da vista
+  da chamada e o cartão do operador), a pedido de quem coordena e como no protótipo.
+- **O `celular-texto.css` foi regerado** depois de cada junção (`SEELE_REGERAR_TEXTO=1`), e não
+  resolvido à mão.
