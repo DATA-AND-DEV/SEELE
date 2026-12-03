@@ -947,7 +947,71 @@ enum Comando {
         payload: String,
         resposta: tokio::sync::oneshot::Sender<Result<String, FalhaDoPedidoDaMaquina>>,
     },
+    /// Um verbo de importação (ADR 0077); o motor dá o número do pedido, e a
+    /// resposta vai por `resposta`.
+    Importar {
+        verbo: crate::importacao::VerboDeImportacao,
+        resposta: EsperaDaImportacao,
+    },
+    /// Um anexo histórico pelo fluxo próprio (byte 4), já cifrado no cego.
+    ImportarAnexo {
+        channel: ChannelId,
+        mensagem: seele_proto::importacao::MensagemHistorica,
+        file_name: String,
+        declared_type: String,
+        bytes: Vec<u8>,
+        resposta: EsperaDaImportacao,
+    },
     Sair,
+}
+
+/// Por onde a resposta de um verbo de importação volta.
+type EsperaDaImportacao = tokio::sync::oneshot::Sender<
+    Result<seele_proto::importacao::RespostaDaImportacao, crate::importacao::FalhaDaImportacao>,
+>;
+
+/// O que o app sabe do servidor desta sessão para a cifra da importação,
+/// dividido entre o motor (que lê o `CegoEstado`) e o `Enlace` (que cifra).
+type ModoDividido = Arc<std::sync::Mutex<crate::importacao::ModoDoServidor>>;
+
+/// Quanto se espera a resposta de um verbo de importação. O servidor grava um
+/// lote de 32 mensagens num instante; o prazo é para a sessão que caiu sem
+/// dizer.
+const PRAZO_DA_IMPORTACAO: Duration = Duration::from_secs(30);
+
+/// Quanto se espera a resposta de um anexo histórico: o arquivo sobe antes.
+const PRAZO_DO_ANEXO_HISTORICO: Duration = Duration::from_secs(300);
+
+/// Os pedidos de importação no ar, e o modo do servidor.
+#[derive(Debug, Default)]
+struct LadoDaImportacao {
+    contador: u32,
+    no_ar: std::collections::HashMap<u32, EsperaDaImportacao>,
+    modo: ModoDividido,
+}
+
+impl LadoDaImportacao {
+    fn proximo(&mut self, resposta: EsperaDaImportacao) -> u32 {
+        // Quem desistiu (o prazo venceu do lado do `Enlace`) não precisa de
+        // lugar: sem isto, um servidor que nunca responde encheria a tabela.
+        self.no_ar.retain(|_, espera| !espera.is_closed());
+        self.contador = self.contador.wrapping_add(1).max(1);
+        self.no_ar.insert(self.contador, resposta);
+        self.contador
+    }
+
+    fn falhar(&mut self, pedido: u32, falha: crate::importacao::FalhaDaImportacao) {
+        if let Some(espera) = self.no_ar.remove(&pedido) {
+            let _ = espera.send(Err(falha));
+        }
+    }
+
+    /// A conexão caiu: nada no ar terá resposta.
+    fn soltar(&mut self) {
+        for (_, espera) in self.no_ar.drain() {
+            let _ = espera.send(Err(crate::importacao::FalhaDaImportacao::SemResposta));
+        }
+    }
 }
 
 impl Comando {
@@ -1005,6 +1069,8 @@ impl Comando {
             Self::PararTunel { .. } => "PararTunel",
             Self::VerboDaMaquina(_) => "VerboDaMaquina",
             Self::PedidoDaMaquina { .. } => "PedidoDaMaquina",
+            Self::Importar { .. } => "Importar",
+            Self::ImportarAnexo { .. } => "ImportarAnexo",
             Self::Sair => "Sair",
         }
     }
@@ -1469,6 +1535,9 @@ pub struct Enlace {
     /// Se este enlace tem tela para mostrar um pedido de máquina. Dividido
     /// com o motor, que é quem decide na chegada do pedido.
     com_tela: Arc<std::sync::atomic::AtomicBool>,
+    /// O modo do servidor para a cifra da importação: claro, ou cego com o
+    /// grupo e (se este app a tem) a chave da época. Dividido com o motor.
+    modo_do_servidor: ModoDividido,
     /// A tarefa do motor. `None` depois de [`Enlace::sair`], que a espera
     /// terminar — ou a aborta, vencido o teto.
     tarefa: Option<tokio::task::JoinHandle<()>>,
@@ -2868,6 +2937,8 @@ impl Enlace {
         let maquina = tuneis.estado_da_maquina();
         let lado_da_maquina = LadoDaMaquina::default();
         let com_tela = Arc::clone(&lado_da_maquina.com_tela);
+        let importacao = LadoDaImportacao::default();
+        let modo_do_servidor = Arc::clone(&importacao.modo);
         let motor = Motor {
             destino,
             // Guardado para a reconexão, e não só para a primeira entrada: uma
@@ -2916,6 +2987,7 @@ impl Enlace {
             tarefas_de_par: TarefasDePar::default(),
             tuneis,
             lado_da_maquina,
+            importacao,
         };
         // **Não declara identidade aqui.** Achado do fix round 2:
         // `conectar_por` é o funil que **cada candidato** de uma conexão com
@@ -2947,6 +3019,7 @@ impl Enlace {
             protocolo,
             maquina,
             com_tela,
+            modo_do_servidor,
             tarefa: Some(tarefa),
         })
     }
@@ -4180,6 +4253,159 @@ impl Enlace {
     async fn mandar(&self, comando: Comando) -> Result<(), Fechado> {
         self.comandos.send(comando).await.map_err(|_| Fechado)
     }
+
+    // ---- a importação (protocolo 16, ADR 0077) ----
+
+    /// **Se o servidor desta sessão é cego** (`ServerMessage::CegoEstado`).
+    #[must_use]
+    pub fn servidor_cego(&self) -> bool {
+        self.modo_do_servidor
+            .lock()
+            .is_ok_and(|modo| modo.e_cego())
+    }
+
+    /// **Dá à importação a chave da época atual** de um servidor cego: o ponto
+    /// em que o guardador das chaves do cego (a frente cega, ADR 0076) a
+    /// entrega. Sem ela, todo verbo que leva corpo recusa com
+    /// `falta-a-chave`. Num servidor claro, não faz nada.
+    pub fn chave_cega_da_importacao(&self, chave: seele_proto::cego::ChaveDoGrupo) {
+        if let Ok(mut modo) = self.modo_do_servidor.lock() {
+            if let crate::importacao::ModoDoServidor::Cego { chave: atual, .. } = &mut *modo {
+                *atual = Some(chave);
+            }
+        }
+    }
+
+    /// **Um verbo de importação, e a resposta**: o motor dá o número do
+    /// pedido, escreve, e entrega o que voltar com ele. A `Recusada` do
+    /// servidor vira [`crate::importacao::FalhaDaImportacao::Recusada`].
+    ///
+    /// Um `Historico` vai como veio: quem quer a cifra do cego e os lotes que
+    /// cabem chama [`Self::importar_historico`].
+    ///
+    /// # Errors
+    ///
+    /// As de [`crate::importacao::FalhaDaImportacao`].
+    pub async fn importar(
+        &self,
+        verbo: crate::importacao::VerboDeImportacao,
+    ) -> Result<seele_proto::importacao::RespostaDaImportacao, crate::importacao::FalhaDaImportacao>
+    {
+        let (resposta, caixa) = tokio::sync::oneshot::channel();
+        self.mandar(Comando::Importar { verbo, resposta })
+            .await
+            .map_err(|_| crate::importacao::FalhaDaImportacao::SemResposta)?;
+        esperar_a_importacao(caixa, PRAZO_DA_IMPORTACAO).await
+    }
+
+    /// **Um pedaço de histórico**: cifra cada corpo no servidor cego (com o
+    /// autor importado na AD), divide em lotes que cabem no quadro e manda um
+    /// por um, somando o que o servidor gravou e o que já estava.
+    ///
+    /// # Errors
+    ///
+    /// As de [`crate::importacao::FalhaDaImportacao`]; um lote recusado para
+    /// os seguintes (os anteriores ficaram gravados, e repetir é idempotente
+    /// pela origem).
+    pub async fn importar_historico(
+        &self,
+        channel: ChannelId,
+        mut mensagens: Vec<seele_proto::importacao::MensagemHistorica>,
+    ) -> Result<(u32, u32), crate::importacao::FalhaDaImportacao> {
+        use seele_proto::importacao::RespostaDaImportacao;
+        {
+            let modo = self
+                .modo_do_servidor
+                .lock()
+                .map_err(|_| crate::importacao::FalhaDaImportacao::SemResposta)?;
+            crate::importacao::cifrar_lote(&modo, channel, &mut mensagens)?;
+        }
+        let versao = self.protocolo.load(std::sync::atomic::Ordering::Relaxed);
+        let lotes = crate::importacao::lotes_que_cabem(channel, mensagens, versao)?;
+        let (mut gravadas, mut ja_estavam) = (0_u32, 0_u32);
+        for lote in lotes {
+            match self
+                .importar(crate::importacao::VerboDeImportacao::Historico { channel, lote })
+                .await?
+            {
+                RespostaDaImportacao::Historico {
+                    gravadas: g,
+                    ja_estavam: j,
+                } => {
+                    gravadas = gravadas.saturating_add(u32::from(g));
+                    ja_estavam = ja_estavam.saturating_add(u32::from(j));
+                }
+                _ => return Err(crate::importacao::FalhaDaImportacao::SemResposta),
+            }
+        }
+        Ok((gravadas, ja_estavam))
+    }
+
+    /// **Um anexo histórico**: a mensagem e o arquivo pelo fluxo próprio
+    /// (byte 4), cifrados no servidor cego (`importacao::cifrar_anexo`). A
+    /// mensagem só nasce no servidor quando os bytes fecharam; a resposta é
+    /// `Anexo { mensagem, novo }`, ou a recusa (`anexo-grande` antes do
+    /// primeiro byte).
+    ///
+    /// # Errors
+    ///
+    /// As de [`crate::importacao::FalhaDaImportacao`].
+    pub async fn importar_anexo(
+        &self,
+        channel: ChannelId,
+        mut mensagem: seele_proto::importacao::MensagemHistorica,
+        file_name: String,
+        declared_type: String,
+        bytes: Vec<u8>,
+    ) -> Result<seele_proto::importacao::RespostaDaImportacao, crate::importacao::FalhaDaImportacao>
+    {
+        let pronto = {
+            let modo = self
+                .modo_do_servidor
+                .lock()
+                .map_err(|_| crate::importacao::FalhaDaImportacao::SemResposta)?;
+            crate::importacao::cifrar_anexo(
+                &modo,
+                channel,
+                mensagem.autor,
+                std::mem::take(&mut mensagem.corpo),
+                file_name,
+                declared_type,
+                bytes,
+            )?
+        };
+        mensagem.corpo = pronto.corpo;
+        let (resposta, caixa) = tokio::sync::oneshot::channel();
+        self.mandar(Comando::ImportarAnexo {
+            channel,
+            mensagem,
+            file_name: pronto.file_name,
+            declared_type: pronto.declared_type,
+            bytes: pronto.bytes,
+            resposta,
+        })
+        .await
+        .map_err(|_| crate::importacao::FalhaDaImportacao::SemResposta)?;
+        esperar_a_importacao(caixa, PRAZO_DO_ANEXO_HISTORICO).await
+    }
+}
+
+/// Espera a resposta de um verbo de importação até `prazo`, e transforma a
+/// `Recusada` do servidor em falha nomeada.
+async fn esperar_a_importacao(
+    caixa: tokio::sync::oneshot::Receiver<
+        Result<seele_proto::importacao::RespostaDaImportacao, crate::importacao::FalhaDaImportacao>,
+    >,
+    prazo: Duration,
+) -> Result<seele_proto::importacao::RespostaDaImportacao, crate::importacao::FalhaDaImportacao> {
+    use seele_proto::importacao::RespostaDaImportacao;
+    match tokio::time::timeout(prazo, caixa).await {
+        Ok(Ok(Ok(RespostaDaImportacao::Recusada(recusa)))) => {
+            Err(crate::importacao::FalhaDaImportacao::Recusada(recusa))
+        }
+        Ok(Ok(resultado)) => resultado,
+        Ok(Err(_)) | Err(_) => Err(crate::importacao::FalhaDaImportacao::SemResposta),
+    }
 }
 
 /// Se um servidor que negociou `negociado` conhece o relato de recepção
@@ -4574,6 +4800,8 @@ struct Motor {
     /// A máquina de jogo do lado de quem a opera: se há tela, os pedidos já
     /// avisados e os pedidos à metade de servidor no ar.
     lado_da_maquina: LadoDaMaquina,
+    /// Os pedidos de importação no ar e o modo do servidor (ADR 0077).
+    importacao: LadoDaImportacao,
 }
 
 /// O que uma conexão que caiu deixa para a volta. Ver [`Motor::queda`].
@@ -5207,8 +5435,12 @@ impl Motor {
                         // aviso próprio (ou recusa, sem tela), e a resposta de
                         // um pedido da máquina não chega à casca como um
                         // `ModReply` que ela não pediu.
-                        if let Some(mensagem) = self.a_maquina_ouviu(mensagem).await {
-                            let _ = self.avisos.send(Aviso::Mensagem(Box::new(mensagem)));
+                        // A importação consome a resposta dela (só quem pediu a
+                        // espera), e lê o `CegoEstado` sem consumi-lo.
+                        if let Some(mensagem) = self.a_importacao_ouviu(mensagem) {
+                            if let Some(mensagem) = self.a_maquina_ouviu(mensagem).await {
+                                let _ = self.avisos.send(Aviso::Mensagem(Box::new(mensagem)));
+                            }
                         }
                         if let Some(reason) = despedida {
                             tracing::info!(?reason, "o servidor acabou com esta sessão");
@@ -5373,6 +5605,7 @@ impl Motor {
         // aqui com `ServidorSaiu`, inclusive o direto.
         self.tuneis.sem_anfitriao();
         self.lado_da_maquina.soltar();
+        self.importacao.soltar();
     }
 
     /// O caminho entre pares não sobrevive à conexão que o montou.
@@ -5624,6 +5857,21 @@ impl Motor {
                     .await;
                 return;
             }
+            Comando::Importar { verbo, resposta } => {
+                self.importar(verbo, resposta).await;
+                return;
+            }
+            Comando::ImportarAnexo {
+                channel,
+                mensagem,
+                file_name,
+                declared_type,
+                bytes,
+                resposta,
+            } => {
+                self.importar_anexo(channel, mensagem, file_name, declared_type, bytes, resposta);
+                return;
+            }
             Comando::SairDoTunel { mod_id, nome } => {
                 self.sair_do_tunel(&mod_id, &nome).await;
                 return;
@@ -5798,7 +6046,9 @@ impl Motor {
             | Comando::ServirTunel { .. }
             | Comando::PararTunel { .. }
             | Comando::VerboDaMaquina(_)
-            | Comando::PedidoDaMaquina { .. } => Ok(()),
+            | Comando::PedidoDaMaquina { .. }
+            | Comando::Importar { .. }
+            | Comando::ImportarAnexo { .. } => Ok(()),
 
             // Numa tarefa própria, e não aqui dentro. Executar vinte megabytes
             // no laço de comandos devolveria, dentro do cliente, exatamente o
@@ -6221,6 +6471,122 @@ impl Motor {
                     .resposta
                     .send(Err(FalhaDoPedidoDaMaquina::SemResposta));
             }
+        }
+    }
+
+    /// Um verbo de importação: o número sai do lado da importação, e a
+    /// resposta chega em [`Self::a_importacao_ouviu`].
+    async fn importar(
+        &mut self,
+        verbo: crate::importacao::VerboDeImportacao,
+        resposta: EsperaDaImportacao,
+    ) {
+        use crate::importacao::FalhaDaImportacao;
+        use seele_proto::control::Validate as _;
+        let qual = verbo.nome();
+        let pedido = self.importacao.proximo(resposta);
+        let mensagem = verbo.no_fio(pedido);
+        // Antes do fio: uma escrita que falha é tratada como queda, e um campo
+        // acima do teto é recusa local, e não rede.
+        if mensagem.validate().is_err() {
+            self.importacao.falhar(pedido, FalhaDaImportacao::ValorInvalido);
+            return;
+        }
+        let Some(cliente) = self.cliente.as_mut() else {
+            self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+            return;
+        };
+        match cliente.importar(&mensagem).await {
+            Ok(()) => tracing::debug!(pedido, verbo = qual, "importação: pedido no ar"),
+            Err(crate::client::NaoSaiu::ServidorAntigo) => {
+                self.importacao.falhar(pedido, FalhaDaImportacao::ServidorAntigo);
+            }
+            Err(crate::client::NaoSaiu::Escrita(porque)) => {
+                tracing::warn!(%porque, verbo = qual, "o fluxo de controle não aceitou o verbo de importação");
+                self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+                self.cair();
+            }
+        }
+    }
+
+    /// Um anexo histórico: o número sai do lado da importação, e o arquivo
+    /// sobe numa tarefa própria (pela razão de `Comando::Anexar`); a resposta
+    /// vem pelo controle.
+    fn importar_anexo(
+        &mut self,
+        channel: ChannelId,
+        mensagem: seele_proto::importacao::MensagemHistorica,
+        file_name: String,
+        declared_type: String,
+        bytes: Vec<u8>,
+        resposta: EsperaDaImportacao,
+    ) {
+        use crate::importacao::FalhaDaImportacao;
+        use seele_proto::control::Validate as _;
+        let pedido = self.importacao.proximo(resposta);
+        let cabecalho = seele_proto::importacao::CabecalhoDeAnexoHistorico {
+            pedido,
+            channel,
+            mensagem,
+            file_name,
+            declared_type,
+            declared_len: bytes.len() as u64,
+            content_hash: seele_proto::attachment::hash(&bytes),
+        };
+        if cabecalho.validate().is_err() {
+            self.importacao.falhar(pedido, FalhaDaImportacao::ValorInvalido);
+            return;
+        }
+        let Some(cliente) = self.cliente.as_ref() else {
+            self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+            return;
+        };
+        if cliente.versao_negociada() < 16 {
+            self.importacao.falhar(pedido, FalhaDaImportacao::ServidorAntigo);
+            return;
+        }
+        let transferencias = cliente.transfers();
+        tokio::spawn(async move {
+            // A recusa (`AnexoGrande` antes do primeiro byte) e a resposta vêm
+            // pelo controle; aqui só se registra o que o fluxo viu. Um fluxo
+            // que nem abriu fica para o prazo do `Enlace`.
+            match transferencias.anexo_historico(&cabecalho, &bytes).await {
+                Ok(fim) => tracing::debug!(pedido, ?fim, "importação: anexo histórico subiu"),
+                Err(erro) => tracing::warn!(pedido, %erro, "importação: o fluxo do anexo histórico não abriu"),
+            }
+        });
+    }
+
+    /// O que uma mensagem do servidor faz com a importação: a resposta vai a
+    /// quem a espera (e não à casca), e o `CegoEstado` diz o modo do servidor
+    /// (e segue à casca como sempre).
+    fn a_importacao_ouviu(&mut self, mensagem: ServerMessage) -> Option<ServerMessage> {
+        match mensagem {
+            ServerMessage::ImportacaoRespondida { pedido, resposta } => {
+                match self.importacao.no_ar.remove(&pedido) {
+                    Some(espera) => {
+                        let _ = espera.send(Ok(resposta));
+                    }
+                    None => tracing::debug!(pedido, "importação: resposta de um pedido que ninguém espera mais"),
+                }
+                None
+            }
+            ServerMessage::CegoEstado { grupo, epoca } => {
+                if let Ok(mut modo) = self.importacao.modo.lock() {
+                    // A chave que já havia vale se o grupo é o mesmo e a época
+                    // não mudou; senão, espera a nova.
+                    let chave = match std::mem::take(&mut *modo) {
+                        crate::importacao::ModoDoServidor::Cego {
+                            grupo: antes,
+                            chave: Some(chave),
+                        } if antes == grupo && chave.epoca == epoca => Some(chave),
+                        _ => None,
+                    };
+                    *modo = crate::importacao::ModoDoServidor::Cego { grupo, chave };
+                }
+                Some(ServerMessage::CegoEstado { grupo, epoca })
+            }
+            outra => Some(outra),
         }
     }
 

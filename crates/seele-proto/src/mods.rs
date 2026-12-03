@@ -1251,7 +1251,7 @@ pub fn read_manifest(text: &str) -> Result<Manifest, Refused> {
         if !origem_bem_formada(origem) {
             return Err(Refused::OrigemInvalida { posicao });
         }
-        if manifest.origens[..posicao].contains(origem) {
+        if manifest.origens.iter().take(posicao).any(|antes| antes == origem) {
             return Err(Refused::OrigemRepetida { posicao });
         }
     }

@@ -1000,6 +1000,22 @@ impl Client {
             .map_err(|erro| NaoSaiu::Escrita(erro.to_string()))
     }
 
+    /// Escreve um verbo de importação (protocolo 16, ADR 0077), pelo portão da
+    /// versão: um servidor que negociou menos não o lê, e nada é escrito.
+    ///
+    /// # Errors
+    ///
+    /// [`NaoSaiu::ServidorAntigo`] pelo portão; [`NaoSaiu::Escrita`] quando o
+    /// fluxo de controle não aceita (ou o quadro não passa nos tetos).
+    pub async fn importar(&mut self, mensagem: &ClientMessage) -> Result<(), NaoSaiu> {
+        if seele_sessao::perfil::portao_do_cliente(mensagem, self.carimbo).is_err() {
+            return Err(NaoSaiu::ServidorAntigo);
+        }
+        frame::write_em(&mut self.send, self.carimbo, mensagem)
+            .await
+            .map_err(|erro| NaoSaiu::Escrita(erro.to_string()))
+    }
+
     /// A fila por onde chegam os fluxos de tela, sem o byte de tipo.
     ///
     /// Devolvida como punho e não lida aqui: quem a lê é um braço de um
@@ -4350,6 +4366,45 @@ impl Transfers {
         // up as a failed `write_all` or as a stop code here is a race with the
         // network. Only the channel read to its end is delivery.
         Ok(crate::transporte::esperar_a_entrega(&mut stream, sent).await)
+    }
+
+    /// **Sobe um anexo histórico** (protocolo 16, ADR 0077): o fluxo
+    /// `AnexoHistorico` (byte 4), o cabeçalho e os bytes, como o anexo comum.
+    /// A resposta — o `Anexo { mensagem, novo }` ou a recusa — volta pelo
+    /// controle em `ImportacaoRespondida` com o `pedido` do cabeçalho, e é o
+    /// motor quem a espera.
+    ///
+    /// # Errors
+    ///
+    /// Falha quando o servidor negociou menos que 16 (nada abre) ou o fluxo
+    /// não abre. Uma recusa do servidor não é erro: ela vem pelo controle.
+    pub async fn anexo_historico(
+        &self,
+        cabecalho: &seele_proto::importacao::CabecalhoDeAnexoHistorico,
+        bytes: &[u8],
+    ) -> Result<Sent> {
+        use seele_proto::attachment::BLOCK_LEN;
+
+        anyhow::ensure!(self.carimbo >= 16, "servidor-antigo");
+        let mut stream = self.connection.open_uni().await?;
+        stream.set_priority(TRANSFER_PRIORITY)?;
+        stream
+            .write_all(&[seele_proto::stream::StreamType::AnexoHistorico.byte()])
+            .await?;
+        if let Err(error) = frame::write(&mut stream, cabecalho).await {
+            return Ok(interpret_any(&error, 0));
+        }
+        let mut enviados = 0_u64;
+        for bloco in bytes.chunks(BLOCK_LEN) {
+            if let Err(error) = stream.write_all(bloco).await {
+                return Ok(interpret(&error, enviados));
+            }
+            enviados = enviados.saturating_add(bloco.len() as u64);
+        }
+        if stream.finish().is_err() {
+            return Ok(Sent::Stopped { bytes: enviados });
+        }
+        Ok(crate::transporte::esperar_a_entrega(&mut stream, enviados).await)
     }
 
     /// Envia bytes para o volume de um MOD, por um fluxo próprio — ADR 0048.
