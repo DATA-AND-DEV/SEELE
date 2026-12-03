@@ -28,7 +28,8 @@
 //!   contador inteiro. Nove bytes, a forma da prova (N1).
 //! - **O que se confere sem cifrar** (os dados associados): o tipo da carga, o
 //!   rodapé e o começo em claro, de modo que um byte mudado em qualquer lugar
-//!   recusa o quadro.
+//!   recusa o quadro — **menos no SPS**, que o desempacotador do navegador
+//!   reescreve na chegada (N12, ADR 0075; ver `claro_conferido`).
 //! - **Na voz** nada fica em claro. **No vídeo**, o que [`bytes_em_claro`]
 //!   disser (até a prova dizer outra coisa: o começo do quadro até o cabeçalho
 //!   da primeira unidade NAL de fatia, inclusive). Depois do claro, a parte
@@ -344,10 +345,21 @@ fn unidades(quadro: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     })
 }
 
+/// O tipo de unidade NAL do SPS (7.4.1.2 do H.264).
+const TIPO_SPS: u8 = 7;
+
 /// O começo em claro como entra nos dados associados. No vídeo, as unidades
 /// sem os códigos de início (cada uma com o tamanho na frente): o
 /// desempacotador devolve `00 00 00 01` onde saiu `00 00 01`, e isso não pode
 /// recusar o quadro.
+///
+/// **O SPS fica de fora** (N12, ADR 0075): o desempacotador H.264 do
+/// libwebrtc (Chromium 151, WebKit 26.5) **reescreve na chegada** o SPS que
+/// não traz VUI com `bitstream_restriction`, antes da transformação que
+/// decifra, e o do VideoToolbox não traz VUI nenhum: com o SPS conferido, toda
+/// chave dele era recusada na página. O PPS, o SEI e o começo da fatia o
+/// navegador entrega como saíram, e seguem conferidos. Quem está no meio pode
+/// trocar o SPS sem ser notado (a imagem, não o conteúdo: ver o ADR).
 fn claro_conferido(carga: Carga, claro: &[u8]) -> Vec<u8> {
     match carga {
         Carga::Voz => claro.to_vec(),
@@ -360,8 +372,11 @@ fn claro_conferido(carga: Carga, claro: &[u8]) -> Vec<u8> {
                 antes = resto;
             }
             let mut saida = Vec::with_capacity(claro.len() + 16);
-            let pedacos = core::iter::once(antes)
-                .chain(unidades(claro).map(|(i, f)| claro.get(i..f).unwrap_or_default()));
+            let pedacos = core::iter::once(antes).chain(
+                unidades(claro)
+                    .map(|(i, f)| claro.get(i..f).unwrap_or_default())
+                    .filter(|unidade| unidade.first().map(|b| b & 0x1f) != Some(TIPO_SPS)),
+            );
             for pedaco in pedacos {
                 let tamanho = u32::try_from(pedaco.len()).unwrap_or(u32::MAX);
                 saida.extend_from_slice(&tamanho.to_be_bytes());
@@ -911,6 +926,12 @@ mod testes {
     #[test]
     fn um_byte_mudado_e_recusado() {
         let k = chave(1, 7);
+        // No quadro-chave, o corpo do SPS (os bytes 5 a 9, depois do
+        // cabeçalho `0x67`) fica fora do que se confere: ver
+        // `o_sps_mudado_no_caminho_decifra_e_o_resto_nao`. O byte 10, o
+        // primeiro zero do código de início do PPS, mudado vira o último byte
+        // do SPS (o código fica com 3 bytes), e passa pelo mesmo motivo.
+        let corpo_do_sps = 5..11;
         for (carga, quadro) in [(Carga::Voz, opus()), (Carga::Video, quadro_chave())] {
             let cifrado = Cifrador::novo(&k, 3).cifrar(carga, &quadro).unwrap();
             for i in 0..cifrado.len() {
@@ -919,7 +940,139 @@ mod testes {
                     *b ^= 0x10;
                 }
                 let r = Decifrador::com_chaves(std::slice::from_ref(&k)).decifrar(carga, 3, &torto);
-                assert!(r.is_err(), "{carga:?}: o byte {i} mudou e passou");
+                if carga == Carga::Video && corpo_do_sps.contains(&i) {
+                    let mut esperado = quadro.clone();
+                    *esperado.get_mut(i).unwrap() ^= 0x10;
+                    assert_eq!(r, Ok(esperado), "o SPS mudado não decifrou");
+                } else {
+                    assert!(r.is_err(), "{carga:?}: o byte {i} mudou e passou");
+                }
+            }
+        }
+    }
+
+    /// Os quadros de um vetor gravado pelo exemplo `vetor-do-videotoolbox` do
+    /// `seele-video`: (chave?, bytes).
+    fn vetor(gravado: &[u8]) -> Vec<(bool, Vec<u8>)> {
+        let mut quadros = Vec::new();
+        let mut resto = gravado;
+        while let [chave, a, b, c, d, depois @ ..] = resto {
+            let n = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+            quadros.push((*chave == 1, depois.get(..n).unwrap().to_vec()));
+            resto = depois.get(n..).unwrap();
+        }
+        quadros
+    }
+
+    /// Quadros reais do VideoToolbox (o codificador do sistema do macOS, que o
+    /// app arma): a chave sai `SPS, PPS, SEI(6), IDR`, `profile_idc` 100, e o
+    /// SPS **sem VUI**. Uma chave e dois comuns, 960×540.
+    const DO_VIDEOTOOLBOX: &[u8] = include_bytes!("../tests/vetores/h264-videotoolbox.bin");
+
+    /// A mesma chave do VideoToolbox **como a transformação de quem assiste a
+    /// recebe** no Chromium 151 e no WebKit 26.5 (gravada pela N12, 02/12/2026,
+    /// iguais nos dois): o desempacotador do libwebrtc reescreveu o SPS na
+    /// chegada, pondo um VUI com `bitstream_restriction` (11 → 16 bytes). O
+    /// PPS, o SEI e a fatia chegam como saíram.
+    const DO_VIDEOTOOLBOX_NO_NAVEGADOR: &[u8] =
+        include_bytes!("../tests/vetores/h264-videotoolbox-chave-no-navegador.bin");
+
+    /// Quadros reais do OpenH264 do produto (CABAC, `profile_idc` 100): o SPS
+    /// já traz o VUI, e o navegador o entrega como saiu.
+    const DO_OPENH264: &[u8] = include_bytes!("../tests/vetores/h264-openh264.bin");
+
+    /// O que o caminho faz com um quadro cifrado quando o desempacotador troca
+    /// o começo em claro `enviado` por `recebido` (o resto chega igual).
+    fn pelo_caminho(cifrado: &[u8], enviado: &[u8], recebido: &[u8]) -> Vec<u8> {
+        let (n_enviado, n_recebido) = (
+            bytes_em_claro(Carga::Video, enviado),
+            bytes_em_claro(Carga::Video, recebido),
+        );
+        assert_eq!(
+            enviado.get(n_enviado..),
+            recebido.get(n_recebido..),
+            "o caminho mexeu depois do claro"
+        );
+        let mut saida = recebido.get(..n_recebido).unwrap().to_vec();
+        saida.extend_from_slice(cifrado.get(n_enviado..).unwrap());
+        saida
+    }
+
+    /// **O achado A da medida na Cloudflare real** (N12): toda chave do
+    /// VideoToolbox falhava ao decifrar na página, no Chromium e no WebKit,
+    /// porque o desempacotador reescreve o SPS sem VUI antes da transformação,
+    /// e o SPS entrava no que se confere.
+    #[test]
+    fn a_chave_do_videotoolbox_decifra_com_o_sps_que_o_navegador_reescreve() {
+        let quadros = vetor(DO_VIDEOTOOLBOX);
+        let (chave_vt, enviada) = quadros.first().unwrap();
+        assert!(*chave_vt);
+        let k = chave(4, 1);
+        let cifrado = Cifrador::novo(&k, 8).cifrar(Carga::Video, enviada).unwrap();
+        let chegou = pelo_caminho(&cifrado, enviada, DO_VIDEOTOOLBOX_NO_NAVEGADOR);
+        assert_eq!(
+            Decifrador::com_chaves(&[k]).decifrar(Carga::Video, 8, &chegou),
+            Ok(DO_VIDEOTOOLBOX_NO_NAVEGADOR.to_vec())
+        );
+    }
+
+    /// Os dois vetores reais, inteiros, vão e voltam: o lado do `str0m` (que
+    /// entrega o quadro como saiu) e o da página (o mesmo código, no wasm).
+    #[test]
+    fn os_vetores_reais_do_videotoolbox_e_do_openh264_vao_e_voltam() {
+        let k = chave(2, 5);
+        for (nome, gravado) in [("VideoToolbox", DO_VIDEOTOOLBOX), ("OpenH264", DO_OPENH264)] {
+            let mut cifrador = Cifrador::novo(&k, 1);
+            let mut decifrador = Decifrador::com_chaves(std::slice::from_ref(&k));
+            let quadros = vetor(gravado);
+            assert_eq!(quadros.len(), 3, "{nome}");
+            for (i, (_, quadro)) in quadros.iter().enumerate() {
+                let cifrado = cifrador.cifrar(Carga::Video, quadro).unwrap();
+                assert_eq!(
+                    decifrador.decifrar(Carga::Video, 1, &cifrado).as_ref(),
+                    Ok(quadro),
+                    "{nome}: o quadro {i}"
+                );
+            }
+        }
+    }
+
+    /// **O SPS fica fora do que se confere** (ADR 0075): quem está no meio
+    /// pode trocá-lo sem ser notado. O PPS, o SEI e o começo da fatia
+    /// continuam conferidos.
+    #[test]
+    fn o_sps_mudado_no_caminho_decifra_e_o_resto_nao() {
+        let (_, enviada) = vetor(DO_VIDEOTOOLBOX).swap_remove(0);
+        let k = chave(1, 3);
+        let cifrado = Cifrador::novo(&k, 2)
+            .cifrar(Carga::Video, &enviada)
+            .unwrap();
+        let claro = bytes_em_claro(Carga::Video, &enviada);
+        let unidades: Vec<(u8, usize, usize)> = unidades(enviada.get(..claro).unwrap())
+            .map(|(i, f)| (enviada.get(i).unwrap() & 0x1f, i, f))
+            .collect();
+        assert_eq!(
+            unidades.iter().map(|u| u.0).collect::<Vec<_>>(),
+            [7, 8, 6, 5],
+            "a chave do VideoToolbox"
+        );
+        for (tipo, inicio, fim) in unidades {
+            // O último byte de cada unidade em claro (na fatia, o último do
+            // começo do cabeçalho dela).
+            let mut torto = cifrado.clone();
+            *torto.get_mut(fim - 1).unwrap() ^= 0x10;
+            let r =
+                Decifrador::com_chaves(std::slice::from_ref(&k)).decifrar(Carga::Video, 2, &torto);
+            if tipo == 7 {
+                let mut esperado = enviada.clone();
+                *esperado.get_mut(fim - 1).unwrap() ^= 0x10;
+                assert_eq!(r, Ok(esperado), "o SPS mudado não decifrou");
+            } else {
+                assert_eq!(
+                    r,
+                    Err(ErroDeCifra::Adulterado),
+                    "a unidade de tipo {tipo} (byte {inicio}..{fim}) mudou e passou"
+                );
             }
         }
     }
