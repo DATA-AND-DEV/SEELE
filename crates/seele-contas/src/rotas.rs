@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::correio::{data_utc, textos};
+use crate::correio::{data_brasilia, textos};
 use crate::http::{Pedido, Resposta};
 use crate::servico::{
     enfileirar, Servico, PRAZO_DA_CONFIRMACAO, PRAZO_DA_SESSAO, PRAZO_DO_DESAFIO,
@@ -599,7 +599,7 @@ fn entrar(servico: &Servico, pedido: &Pedido) -> Saida {
     .map_err(interno)?;
     enfileirar(
         &tx,
-        &textos::entrada_nova(&email, &e.aparelho, &data_utc(agora)),
+        &textos::entrada_nova(&email, &e.aparelho, &data_brasilia(agora)),
         agora,
     )
     .map_err(interno)?;
@@ -746,7 +746,12 @@ fn trocar_senha(servico: &Servico, pedido: &Pedido) -> Saida {
         params![t.chave_publica, atual.as_ref().map(|s| s.id.as_str())],
     )
     .map_err(interno)?;
-    enfileirar(&tx, &textos::senha_trocada(&email, &data_utc(agora)), agora).map_err(interno)?;
+    enfileirar(
+        &tx,
+        &textos::senha_trocada(&email, &data_brasilia(agora)),
+        agora,
+    )
+    .map_err(interno)?;
     tx.commit().map_err(interno)?;
     ok(json!({}))
 }
@@ -994,7 +999,12 @@ fn apagar_conta(servico: &Servico, pedido: &Pedido) -> Saida {
         params![email_norm],
     )
     .map_err(interno)?;
-    enfileirar(&tx, &textos::conta_apagada(&email, &data_utc(agora)), agora).map_err(interno)?;
+    enfileirar(
+        &tx,
+        &textos::conta_apagada(&email, &data_brasilia(agora)),
+        agora,
+    )
+    .map_err(interno)?;
     tx.commit().map_err(interno)?;
     ok(json!({}))
 }

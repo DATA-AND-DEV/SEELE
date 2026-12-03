@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS correio (
     para TEXT NOT NULL,
     assunto TEXT NOT NULL,
     corpo TEXT NOT NULL,
+    -- O mesmo corpo em HTML (NULL: só texto). Bancos de antes ganham a
+    -- coluna em `abrir`.
+    html TEXT,
     tentativas INTEGER NOT NULL DEFAULT 0,
     proxima INTEGER NOT NULL
 );
@@ -81,5 +84,55 @@ pub(crate) fn abrir(caminho: &Path) -> rusqlite::Result<Connection> {
     conexao.pragma_update(None, "foreign_keys", "ON")?;
     conexao.busy_timeout(std::time::Duration::from_secs(5))?;
     conexao.execute_batch(ESQUEMA)?;
+    migrar(&conexao)?;
     Ok(conexao)
+}
+
+/// O que mudou no esquema depois da primeira versão implantada. O `CREATE
+/// TABLE IF NOT EXISTS` não acrescenta coluna a uma tabela que já existe.
+fn migrar(conexao: &Connection) -> rusqlite::Result<()> {
+    let tem_html: bool = conexao.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info('correio') WHERE name = 'html'",
+        [],
+        |linha| linha.get(0),
+    )?;
+    if !tem_html {
+        conexao.execute_batch("ALTER TABLE correio ADD COLUMN html TEXT")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn um_banco_de_antes_ganha_a_coluna_do_html_e_guarda_a_fila() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("contas.db");
+        {
+            let velho = Connection::open(&caminho).unwrap();
+            velho
+                .execute_batch(
+                    "CREATE TABLE correio (id INTEGER PRIMARY KEY, para TEXT NOT NULL,
+                     assunto TEXT NOT NULL, corpo TEXT NOT NULL,
+                     tentativas INTEGER NOT NULL DEFAULT 0, proxima INTEGER NOT NULL);
+                     INSERT INTO correio (para, assunto, corpo, proxima)
+                     VALUES ('a@b.c', 'oi', 'texto', 0);",
+                )
+                .unwrap();
+        }
+        let banco = abrir(&caminho).unwrap();
+        let (corpo, html): (String, Option<String>) = banco
+            .query_row("SELECT corpo, html FROM correio", [], |l| {
+                Ok((l.get(0)?, l.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(corpo, "texto");
+        assert_eq!(html, None);
+        // De novo: a migração não roda duas vezes.
+        drop(banco);
+        abrir(&caminho).unwrap();
+    }
 }

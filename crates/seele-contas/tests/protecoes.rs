@@ -208,6 +208,7 @@ async fn o_modo_registrar_escreve_a_mensagem_no_arquivo() {
         para: "ana@exemplo.com".to_owned(),
         assunto: "Olá".to_owned(),
         corpo: "Confirme: https://contas.exemplo/confirmar?token=abc".to_owned(),
+        html: Some("<p>Confirme</p>".to_owned()),
     };
 
     registro.enviar(&mensagem).await.unwrap();
@@ -215,7 +216,39 @@ async fn o_modo_registrar_escreve_a_mensagem_no_arquivo() {
 
     let texto = std::fs::read_to_string(arquivo).unwrap();
     assert_eq!(texto.matches("Para: ana@exemplo.com").count(), 2);
-    assert!(texto.contains("confirmar?token=abc"));
+    // O texto puro legível, com o link inteiro para copiar…
+    assert!(texto.contains("Confirme: https://contas.exemplo/confirmar?token=abc\n"));
+    // …e a mensagem MIME inteira, como iria para o SMTP.
+    assert_eq!(
+        texto.matches("From: SEELE <contas@seele.sh>\r\n").count(),
+        2
+    );
+    assert_eq!(texto.matches("Reply-To: contact@seele.sh\r\n").count(), 2);
+    assert_eq!(
+        texto
+            .matches("Content-Type: multipart/alternative; boundary=")
+            .count(),
+        2
+    );
+    assert_eq!(
+        texto
+            .matches("Content-Type: text/html; charset=utf-8")
+            .count(),
+        2
+    );
+    assert_eq!(texto.matches("--- fim ---").count(), 2);
+
+    // O remetente do registro segue o `--smtp-remetente`.
+    let outro = pasta.path().join("outro.log");
+    CorreioRegistro::no_arquivo(outro.clone())
+        .com_remetente("contas@seele.exemplo", None)
+        .unwrap()
+        .enviar(&mensagem)
+        .await
+        .unwrap();
+    let texto = std::fs::read_to_string(outro).unwrap();
+    assert!(texto.contains("From: SEELE <contas@seele.exemplo>\r\n"));
+    assert!(!texto.contains("Reply-To"));
 }
 
 #[tokio::test]

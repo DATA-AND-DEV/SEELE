@@ -1,8 +1,9 @@
 //! O envio por SMTP: o diálogo mínimo do RFC 5321, com TLS implícito (porta
 //! 465) ou STARTTLS (porta 587), e `AUTH PLAIN` só por dentro do TLS.
 //!
-//! Por que não o `lettre`: ver o `Cargo.toml`. O que sai daqui são mensagens de
-//! texto curtas, de um remetente só, e o diálogo inteiro cabe neste arquivo.
+//! Por que não o `lettre`: ver o `Cargo.toml`. O que sai daqui são mensagens
+//! curtas, de um remetente só, e o diálogo inteiro cabe neste arquivo; o
+//! formato da mensagem (MIME) mora em `mime.rs`.
 //!
 //! **Sem rebaixamento:** no modo STARTTLS, um servidor que não anuncia o
 //! STARTTLS é um erro (e a senha não sai). Sem TLS só se fala com um SMTP na
@@ -10,7 +11,7 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -21,7 +22,8 @@ use tokio_rustls::rustls;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::TlsConnector;
 
-use super::{Correio, Entrega, Mensagem};
+use super::mime::Cabecalhos;
+use super::{mensagem_mime, Correio, Entrega, Mensagem};
 
 /// O teto de uma entrega inteira, da conexão ao `QUIT`.
 const PRAZO: Duration = Duration::from_secs(30);
@@ -44,7 +46,7 @@ pub struct Smtp {
     host: String,
     porta: u16,
     modo: ModoTls,
-    remetente: String,
+    cabecalhos: Cabecalhos,
     credenciais: Option<(String, String)>,
     tls: Arc<rustls::ClientConfig>,
 }
@@ -56,7 +58,8 @@ impl std::fmt::Debug for Smtp {
             .field("host", &self.host)
             .field("porta", &self.porta)
             .field("modo", &self.modo)
-            .field("remetente", &self.remetente)
+            .field("remetente", &self.cabecalhos.remetente)
+            .field("responder_para", &self.cabecalhos.responder_para)
             .field("usuario", &self.credenciais.as_ref().map(|c| &c.0))
             .finish_non_exhaustive()
     }
@@ -72,6 +75,8 @@ fn sem_quebra(texto: &str) -> bool {
 
 impl Smtp {
     /// Um servidor SMTP, conferindo o certificado pelas raízes do sistema.
+    /// O `From` sai `SEELE <remetente>`, com `Reply-To: contact@seele.sh`
+    /// (mude com [`Smtp::com_responder_para`]).
     pub fn novo(
         host: &str,
         porta: u16,
@@ -84,9 +89,7 @@ impl Smtp {
                 "SMTP sem TLS só para um servidor nesta máquina, e {host} não é"
             ));
         }
-        if !sem_quebra(remetente) || !remetente.contains('@') {
-            return Err(format!("remetente inválido: {remetente:?}"));
-        }
+        let cabecalhos = Cabecalhos::novos(remetente, Some(super::mime::RESPONDER_PARA_PADRAO))?;
         let tls = rustls::ClientConfig::builder_with_provider(provedor())
             .with_safe_default_protocol_versions()
             .and_then(|b| b.with_platform_verifier())
@@ -96,10 +99,16 @@ impl Smtp {
             host: host.to_owned(),
             porta,
             modo,
-            remetente: remetente.to_owned(),
+            cabecalhos,
             credenciais,
             tls: Arc::new(tls),
         })
+    }
+
+    /// O `Reply-To` das mensagens; `None` tira o cabeçalho.
+    pub fn com_responder_para(mut self, responder_para: Option<&str>) -> Result<Self, String> {
+        self.cabecalhos = Cabecalhos::novos(&self.cabecalhos.remetente, responder_para)?;
+        Ok(self)
     }
 
     /// Confia só nestas raízes (certificados DER) em vez das do sistema: um
@@ -123,10 +132,11 @@ impl Smtp {
         if !sem_quebra(&mensagem.para) || !sem_quebra(&mensagem.assunto) {
             return Err("destinatário ou assunto com quebra de linha".to_owned());
         }
+        // Montada antes de conectar: um erro aqui não abre conexão à toa.
+        let texto = mensagem_mime(&self.cabecalhos, mensagem)?;
         let tcp = TcpStream::connect((self.host.as_str(), self.porta))
             .await
             .map_err(|e| format!("conectar a {}:{}: {e}", self.host, self.porta))?;
-        let texto = montar(&self.remetente, mensagem, SystemTime::now());
         match self.modo {
             ModoTls::Implicito => {
                 let tls = self.subir_tls(tcp).await?;
@@ -164,9 +174,7 @@ impl Smtp {
     }
 
     fn dominio(&self) -> &str {
-        self.remetente
-            .rsplit_once('@')
-            .map_or("localhost", |(_, dominio)| dominio)
+        self.cabecalhos.dominio()
     }
 
     async fn subir_tls(
@@ -197,7 +205,10 @@ impl Smtp {
                 .await?;
         }
         conversa
-            .comando(&format!("MAIL FROM:<{}>", self.remetente), &[250])
+            .comando(
+                &format!("MAIL FROM:<{}>", self.cabecalhos.remetente),
+                &[250],
+            )
             .await?;
         conversa
             .comando(&format!("RCPT TO:<{}>", mensagem.para), &[250, 251])
@@ -317,43 +328,6 @@ fn pontos(texto: &str) -> String {
         saida.push_str("\r\n");
     }
     saida
-}
-
-/// A mensagem no formato do RFC 5322: cabeçalhos ASCII (o assunto em UTF-8
-/// pela codificação do RFC 2047) e o corpo em base64, com quebras CRLF.
-fn montar(remetente: &str, mensagem: &Mensagem, agora: SystemTime) -> String {
-    let segundos = agora
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let dominio = remetente.rsplit_once('@').map_or("localhost", |(_, d)| d);
-    let id: String = crate::cripto::aleatorio::<16>()
-        .unwrap_or([0; 16])
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let corpo_crlf = mensagem.corpo.replace("\r\n", "\n").replace('\n', "\r\n");
-    let codificado = STANDARD.encode(corpo_crlf.as_bytes());
-    let mut corpo = String::with_capacity(codificado.len() + codificado.len() / 76 * 2 + 2);
-    for pedaco in codificado.as_bytes().chunks(76) {
-        corpo.push_str(&String::from_utf8_lossy(pedaco));
-        corpo.push_str("\r\n");
-    }
-    format!(
-        "Date: {}\r\n\
-         From: {remetente}\r\n\
-         To: {}\r\n\
-         Subject: =?UTF-8?B?{}?=\r\n\
-         Message-ID: <{id}@{dominio}>\r\n\
-         MIME-Version: 1.0\r\n\
-         Content-Type: text/plain; charset=utf-8\r\n\
-         Content-Transfer-Encoding: base64\r\n\
-         \r\n\
-         {corpo}",
-        super::data_rfc5322(segundos),
-        mensagem.para,
-        STANDARD.encode(mensagem.assunto.as_bytes()),
-    )
 }
 
 #[cfg(test)]

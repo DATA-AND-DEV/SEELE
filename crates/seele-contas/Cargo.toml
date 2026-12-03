@@ -45,9 +45,10 @@ base64 = "0.22"
 getrandom = "0.4"
 # O e-mail por SMTP. **Não o `lettre`:** ele traz o `quoted_printable`, de
 # licença 0BSD, que não está na lista do `deny.toml`, e mais quatro pacotes
-# novos. O que este serviço manda são três mensagens de texto curtas (confirmar,
-# entrada nova, senha trocada); o diálogo SMTP com TLS implícito ou STARTTLS
-# cabe em `src/correio/smtp.rs`, sobre o `tokio-rustls` (com `ring`, como no
+# novos. O que este serviço manda são cinco avisos curtos, de um remetente só;
+# o MIME (`multipart/alternative`, quoted-printable, assunto do RFC 2047) cabe
+# em `src/correio/mime.rs` e o diálogo SMTP com TLS implícito ou STARTTLS
+# em `src/correio/smtp.rs`, sobre o `tokio-rustls` (com `ring`, como no
 # `seele-core`) e o verificador da plataforma, que o `reqwest` já traz.
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
 rustls-platform-verifier = "0.7.0"
