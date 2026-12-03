@@ -595,8 +595,8 @@ async function desenharQualidadeDaVoz() {
     // número que ninguém escolheu, mostrado como escolha, faz a pessoa achar que
     // já mexeu nisso.
     valor.textContent = controlesDaVoz.abertura_escolhida
-      ? `Sensibilidade: ${controlesDaVoz.abertura_dbfs.toFixed(1)} dB`
-      : `Sensibilidade: ${controlesDaVoz.abertura_dbfs.toFixed(1)} dB · padrão`;
+      ? `${controlesDaVoz.abertura_dbfs.toFixed(1)} dB`
+      : `${controlesDaVoz.abertura_dbfs.toFixed(1)} dB · padrão`;
   }
   const padrao = $("server-sensibilidade-padrao");
   if (padrao) padrao.hidden = !controlesDaVoz.abertura_escolhida;
