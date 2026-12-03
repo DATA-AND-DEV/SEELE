@@ -118,36 +118,6 @@
   color: var(--seele-vermelho-alerta);
 }
 
-/* ------------------------------------------------------- a linha da voz */
-
-.voz-foco {
-  margin: 4px 0 0;
-  padding: 8px 12px;
-  border: 1px solid var(--seele-vidro-borda);
-  border-left: 2px solid var(--seele-linha-forte);
-  border-radius: var(--seele-raio);
-  background: var(--seele-vidro);
-}
-
-.voz-foco[data-voz="aqui"] { border-left-color: var(--seele-fosforo); }
-.voz-foco[data-voz="noutro"] { border-left-color: var(--seele-laranja-nerv); }
-
-.voz-foco-frase {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--seele-osso);
-}
-
-.voz-foco[data-voz="aqui"] .voz-foco-frase { color: var(--seele-fosforo); }
-
-.voz-foco-trazer {
-  margin: 6px 0 0;
-  width: 100%;
-  min-height: 32px;
-  color: var(--seele-laranja-nerv);
-}
-
 /* -------------------------------------------- as abertas, na entrada */
 
 .boot-sessoes {

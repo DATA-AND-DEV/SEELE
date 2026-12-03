@@ -3626,8 +3626,7 @@ button.linha-nome:hover { text-decoration: underline; }
   white-space: nowrap;
   border: 0;
 }
-:root:not([data-casca="celular"]) .operador > #sessao-ficou-para-tras,
-:root:not([data-casca="celular"]) .operador > .voz-foco { order: 7; flex: 1 0 100%; }
+:root:not([data-casca="celular"]) .operador > #sessao-ficou-para-tras { order: 7; flex: 1 0 100%; }
 :root:not([data-casca="celular"]) .operador-fileira > button { min-height: 44px; font-size: 13px; padding: 0 14px; }
 :root:not([data-casca="celular"]) #ligacao-barra-dica { order: 9; }
 /* A seta da ficha (`perfis.css`) mora à direita da linha: a pastilha não a cobre. */
@@ -4887,7 +4886,7 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-trocar-tela { order: 6; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-vista { order: 7; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-camera { order: 8; }
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador > :is(p, .voz-foco, #sessao-ficou-para-tras) { order: 9; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador > :is(p, #sessao-ficou-para-tras) { order: 9; }
 
 /* Os botões de verdade dentro do painel têm o desenho dos do painel; o SAIR,
    o perigo. Cores do núcleo: com e sem tema, as mesmas (`bancada/nucleo.cjs`). */

@@ -1073,6 +1073,9 @@ jobs:
       - run: node apps/seele-app/bancada/entrada-simples.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/boas-vindas-uma-marca.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/link-na-aba-aberta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

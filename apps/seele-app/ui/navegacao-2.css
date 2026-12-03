@@ -259,33 +259,42 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
 .menu-servidor {
   position: absolute;
   /* Recuado das bordas da coluna, como no protótipo: um menu solto sobre a
-     lista, e não uma faixa da largura dela (passada visual 2). */
+     lista, e não uma faixa da largura dela (passada visual 2). Da largura do
+     conteúdo, entre a do botão e 260 px, como `.ss-server-options` (passada de
+     fidelidade). */
   left: 12px;
-  right: 12px;
+  right: auto;
+  width: max-content;
+  min-width: calc(100% - 24px);
+  max-width: 260px;
   top: calc(100% + var(--seele-e1));
   z-index: 20;
   display: grid;
-  gap: 2px;
-  padding: 6px;
+  gap: 0;
+  padding: 5px;
   border: var(--seele-b) solid var(--seele-linha-forte);
-  border-radius: var(--seele-raio-cartao);
-  background: var(--seele-negro-painel);
-  box-shadow: var(--seele-sombra-menu, none);
+  border-radius: 10px;
+  /* Um passo acima do painel: o `#25262e` do protótipo é a mistura dos dois. */
+  background: color-mix(in srgb, var(--seele-negro-painel), var(--seele-selected));
+  box-shadow: var(--seele-sombra-menu);
 }
 
+/* O item do protótipo: 13 px com 10 px de respiro (37 px de altura), raio 6. */
 .menu-servidor-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 40px;
-  padding: 0 12px;
+  min-height: 0;
+  padding: 10px;
   border: 0;
-  border-radius: var(--seele-raio);
+  border-radius: 6px;
   background: transparent;
   color: var(--seele-osso);
   font-family: var(--seele-ui);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 17px;
+  white-space: nowrap;
   text-align: left;
   text-transform: none;
   letter-spacing: 0;
@@ -294,6 +303,8 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
 .menu-servidor-item:hover,
 .menu-servidor-item:focus-visible { background: var(--seele-selected); outline: none; }
 .menu-servidor-item:focus-visible { box-shadow: inset 0 0 0 2px var(--seele-laranja-hover); }
+/* O número de quem pede para entrar, laranja, encostado à direita (o `<b>` do protótipo). */
+.menu-servidor-contador { margin-left: auto; padding-left: 12px; color: var(--seele-laranja-claro); font-size: 11px; font-weight: 600; }
 .menu-servidor-perigo { color: var(--seele-vermelho-claro); }
 .menu-servidor-perigo:hover { background: var(--seele-vermelho-fraco); }
 
@@ -504,7 +515,8 @@ div.canais-servidor-linha:has(> #canais-servidor-marca) { gap: 12px; }
 #tela-sessao .operador:is([data-capa-de-cor], [data-com-capa]) .operador-estado { color: var(--nucleo-texto); }
 
 /* Os ícones do protótipo (`Icon.tsx`): traço na cor do texto. */
-.menu-servidor-item > svg.icone-ui { flex: 0 0 auto; color: var(--seele-osso-apagado); }
+/* Na cor do texto, como os do protótipo (o `Icon` herda do botão). */
+.menu-servidor-item > svg.icone-ui { flex: 0 0 auto; color: currentColor; }
 .menu-servidor-item:is(:hover, :focus-visible) > svg.icone-ui { color: currentColor; }
 .menu-servidor-perigo > svg.icone-ui { color: currentColor; }
 #botao-server-sessao > svg.icone-ui { width: 18px; height: 18px; }

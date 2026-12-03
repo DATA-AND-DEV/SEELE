@@ -165,9 +165,8 @@
   border-right: 1px solid var(--seele-linha);
 }
 
-/* A frase da voz e o gesto explícito de trazer a voz ficam numa linha própria,
-   acima dos botões. */
-#tela-sessao[data-vista="ligacao"] .operador > :is(.operador-frase, #sessao-ficou-para-tras, #voz-foco) {
+/* A frase da voz fica numa linha própria, acima dos botões. */
+#tela-sessao[data-vista="ligacao"] .operador > :is(.operador-frase, #sessao-ficou-para-tras) {
   flex: 1 1 100%;
   order: -1;
   margin: 0;
@@ -183,12 +182,6 @@
 
 #tela-sessao[data-vista="ligacao"] .operador-fileira > button {
   margin-left: 0;
-}
-
-/* A frase «o microfone é de …» repete o aviso do foco de voz logo abaixo dela
-   quando a voz está em outra sessão: fica só o aviso, que traz o gesto. */
-#tela-sessao[data-vista="ligacao"] .operador:has(.voz-foco:not([hidden])) #voz-estado {
-  display: none;
 }
 
 /* A barra do centro quebra fileira em vez de passar da janela. */

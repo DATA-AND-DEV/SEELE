@@ -501,9 +501,9 @@ const ABERTURA_DO_AUDIO = {
   em_outra_sessao: {
     rodape: "Voz em outro servidor",
     medidor: "— sua voz está em outro servidor",
-    // Sem faixa: quem diz onde a voz está, e oferece trazê-la, é a linha da
-    // voz no operador (`#voz-foco`, `camada-sessoes.js`). A mesma frase em dois
-    // lugares da mesma tela é a mesma frase dita duas vezes.
+    // Sem faixa: quem diz onde a voz está, e leva até lá, é o painel da
+    // chamada acima do nome (`painel-chamada.js`; no celular, a faixa de voz).
+    // A mesma frase em dois lugares da mesma tela é a mesma frase dita duas vezes.
     frase: null,
   },
 };
@@ -2844,20 +2844,25 @@ const FRASES_DAS_SESSOES = Object.freeze({
     aqui ? "hospedado neste computador" : null,
   ].filter(Boolean).join(" · "),
   hospedando: (nome) => `${nome}: hospedado neste computador, no ar. Sair das conversas não o tira do ar.`,
-  vozAqui: (sala) => `Sua voz está neste servidor${sala ? ` (${sala})` : ""}.`,
-  // Curta: a linha de cima do operador já diz aonde a tecla vai e que aqui não
-  // se fala nem se ouve.
-  vozEmOutro: (servidor, sala) => `Sua voz está em ${servidor}${sala ? ` (${sala})` : ""}.`,
   /** O servidor da vista, no topo do celular, e quantas conversas estão abertas. */
   naVistaDoCelular: (nome, n) => `${nome} · ${n} abertas`,
-  vozNinguem: "Sua voz não está em nenhum servidor. Entre numa sala para falar.",
   /** A linha do operador numa vista sem a voz: aonde a tecla e o microfone vão. */
   teclaFalaEm: (tecla, servidor) => `${tecla} fala em ${servidor}`,
   microfoneDe: (servidor) => `o microfone é de ${servidor}`,
   aquiSemVoz: "aqui sem microfone nem som",
-  trazer: "Trazer a voz para cá",
-  trouxe: (saiuDe) =>
-    `A voz veio para cá.${saiuDe ? ` Você saiu da sala ${saiuDe} no outro servidor.` : ""}`,
+  /**
+   * **A chamada que muda de servidor** (Interface 2.0): entrar numa sala daqui
+   * tira a voz da sala de lá, sem tela no meio. Quando a troca não pode ser
+   * feita, e isso se sabe antes, a pessoa fica onde estava e lê por quê; quando
+   * o servidor daqui recusa depois (senha, permissão), o aviso dele diz também
+   * de onde ela saiu. `la` é `{ sala, servidor }`, a chamada de antes. O
+   * título da caixa é o `entrarNaSala`, lá em cima.
+   */
+  trocaSalaCheia: (sala, la) =>
+    `A sala ${sala} está cheia. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
+  trocaSemConexao: (servidor, la) =>
+    `${servidor ? `${servidor} está` : "Este servidor está"} sem conexão agora. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
+  saiuDaChamadaLa: (la) => `Você saiu da chamada em ${la.sala}, ${la.servidor}.`,
   abertasNaEntrada: (n) =>
     `${n === 1 ? "Uma conversa continua aberta" : `${n} conversas continuam abertas`}. Conectar a mais um servidor não fecha nenhuma.`,
   voltarA: "Voltar",
@@ -3746,6 +3751,8 @@ const LINK_CURTO = Object.freeze({
   reserva: "Se o convite ou o link do navegador acima não abrir, mande um destes, que são mais longos e abrem por outro caminho:",
   // O código sozinho, para ditar ou digitar no SEELE.
   codigo: (codigo) => `Código do servidor: ${codigo}. Dá para ditar, ou digitar no SEELE.`,
+  // Debaixo do campo do código, na configuração (o código já está no campo).
+  ondeDigitar: "Quem recebe o código pode digitá-lo em «Adicionar um servidor», no SEELE. Dá para ditar.",
   // Sem link curto, uma linha só, discreta: o convite e o link do navegador,
   // completos, continuam nas linhas de cima.
   ForaDoPontoPadrao: "Para este servidor, o convite e o link do navegador acima são os únicos: não há versões mais curtas.",
@@ -3855,11 +3862,14 @@ const FRASES_DO_CELULAR = Object.freeze({
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
     sair: "Sair da tela cheia", girar: "Vire o celular para ampliar.",
+    // O selo da barra de cima do visualizador do protótipo (`celular-tela`).
+    aoVivo: "Ao vivo",
     voltar: "Voltar à imagem", abrir: "Abrir em tela cheia", preparando: "Preparando…",
     indisponivel: "Ampliado na página; tela cheia indisponível neste navegador.",
   }),
   voz: Object.freeze({
-    abas: { servidor: "Servidor", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
+    // Os nomes do protótipo aprovado (`main.tsx`, `ss-mobile-dock`): a primeira é a gaveta dos canais.
+    abas: { servidor: "Canais", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
     secoes: "seções",
     mic: "Microfone",
     mudo: "Microfone desligado",
@@ -3867,7 +3877,11 @@ const FRASES_DO_CELULAR = Object.freeze({
     surdo: "Sem som",
     sair: "Sair",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
+    // A chamada noutro servidor (Interface 2.0): a faixa diz onde, e o toque
+    // leva até lá.
+    salaDeVozEm: (nome, servidor) => `Sala de voz ${nome}, em ${servidor}`,
     abrirChamada: (nome) => `${nome}: abrir a chamada`,
+    abrirChamadaEm: (nome, servidor) => `${nome}, em ${servidor}: ir até a chamada`,
     sairDaSala: "Sair da sala de voz",
     micAberto: "Microfone aberto. Tocar fecha.",
     micFechado: "Microfone fechado. Tocar abre.",
@@ -3878,6 +3892,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     segurarParaFalar: "Segurar para falar",
     fala: (quem) => `${quem} fala`,
     naSala: (n) => `${n} na sala`,
+    // A linha de estado da CHAMADA, como no protótipo («3 na chamada»).
+    naChamada: (n) => `${n} na chamada`,
     sinal: (n) => `sinal ${n}`,
     // Com o enlace caído (spec §2.5), no lugar de quem fala.
     reconectando: "Sem som. Reconectando…",
@@ -3894,6 +3910,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     salasECanais: NO_COMPUTADOR.salasECanais[0],
     foraSalas: NO_COMPUTADOR.salasECanais[1],
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
+    // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
+    fecharCanais: "Fechar canais",
+    canaisDeTexto: "Canais de texto",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,
@@ -4009,8 +4028,19 @@ const FRASES_DO_CELULAR = Object.freeze({
       impressaoNota: "É a mesma que o SEELE do dono do servidor mostra. Quem atender com outra é recusado.",
       versao: "Versão",
       vale: "Validade do link",
-      apelido: "Como você quer aparecer",
-      primeiraEntrada: "Sua identidade fica neste navegador. Não é transferida para outro aparelho.",
+      // O convite do protótipo aprovado (`main.tsx`, a tela de entrar pelo
+      // link): a linha de cima, a frase de onde o servidor mora, a pergunta e
+      // a caixa do navegador. O título continua com o endereço: antes de
+      // conectar o app não sabe o nome do servidor.
+      sobre: "Você recebeu um convite",
+      ondeMora: "Funciona no computador de quem hospeda o servidor.",
+      detalhes: "Detalhes técnicos",
+      pergunta: "Como você quer aparecer?",
+      apelido: "Seu nome",
+      apelidoAjuda: "É o nome que as pessoas do servidor vão ver. Não pedimos e-mail nem cadastro.",
+      noNavegador: "No navegador você entra por convite.",
+      paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
+      primeiraEntrada: "Sua identidade fica guardada neste navegador, neste aparelho. Apagar os dados do site apaga a identidade junto.",
       entrar: "Entrar",
       // A senha do servidor, pedida depois de uma credencial recusada: as
       // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
@@ -4254,9 +4284,6 @@ const FRASES_DO_TRANSPORTE = Object.freeze({
   redeLocal:
     "O navegador vai pedir acesso à sua rede local.\n" +
     "Permita quando ele perguntar; sem isso, a página só entra por fora.",
-  // A voz no foco de outra sessão (E3), na sessão que não tem o microfone.
-  vozEmOutraSessao:
-    "Sua voz está em outro servidor.\n" + "Entre numa sala de voz aqui para trazer o microfone para cá.",
 });
 
 // --- o teste de conexão (lacuna 8 da análise para a 1.0) ---
@@ -4794,7 +4821,28 @@ const FRASES_DA_FICHA = Object.freeze({
  * leitor de tela anuncia dizem de quem é a mensagem e de que hora, porque
  * «responder», sozinho e repetido em toda fileira, não diz a qual.
  */
+/**
+ * A linha de estado da chamada, sob o nome da sala (protótipo aprovado da
+ * 2.0): quantos estão na chamada e quem fala.
+ */
+const FRASES_DA_SITUACAO_DA_CHAMADA = Object.freeze({
+  quantos: (n) => (n === 1 ? "1 na chamada" : `${n} na chamada`),
+  falando: (nomes) =>
+    nomes.length === 1
+      ? `${nomes[0]} está falando`
+      : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]} estão falando`,
+  // O estado de cada pessoa, embaixo do nome no cartão.
+  compartilhando: "compartilhando a tela",
+  fala: "falando",
+  mudo: "microfone silenciado",
+  semSom: "som desligado",
+  // O estado do enlace, que abre os detalhes técnicos.
+  detalhes: "ver os detalhes técnicos da conexão",
+});
+
 const FRASES_DA_CONVERSA = Object.freeze({
+  // O canal sem mensagens, com a frase do protótipo aprovado da 2.0.
+  canalVazio: "Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.",
   responder: "responder",
   responderA: (quem, hora) => `responder à mensagem de ${quem} das ${hora}`,
   editar: "editar",
@@ -4875,7 +4923,7 @@ const FRASES_DOS_BANIDOS = Object.freeze({
   // O fim da frase de BANIR para sempre, num servidor que tem a lista.
   banirTemVolta:
     "É para sempre, até alguém que pode banir tirar o banimento: a lista fica em «Pessoas banidas», " +
-    "abaixo da lista de pessoas.",
+    "no menu do servidor.",
 });
 
 /**
@@ -5482,6 +5530,15 @@ const FRASES_DAS_CONFIGURACOES = Object.freeze({
   }),
 });
 
+/** A caixa de compartilhar a tela (`camada-compartilhar.js`), com a frase do protótipo (`Call.tsx`). */
+const FRASES_DO_COMPARTILHAR = Object.freeze({
+  quemVe: (sala, servidor) => {
+    if (sala && servidor) return `Quem está na ${sala}, em ${servidor}, vê só o que você escolher.`;
+    if (sala) return `Quem está na ${sala} vê só o que você escolher.`;
+    return null;
+  },
+});
+
 /** O menu do nome do servidor (`menu-servidor.js`). */
 const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   abrir: (servidor) => (servidor ? `Menu de ${servidor}` : "Menu do servidor"),
@@ -5490,7 +5547,8 @@ const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   pedidos: "Pedidos para entrar",
   cargos: "Cargos",
   moderacao: "Moderação",
-  mods: "Mods do servidor",
+  banidos: "Pessoas banidas",
+  mods: "Mods",
   meus: "Meus servidores",
   sair: "Sair do servidor",
 });

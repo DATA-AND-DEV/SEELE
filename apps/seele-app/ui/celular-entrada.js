@@ -29,9 +29,12 @@
 
   const corpo = h("div", { class: "cel-entrada-corpo" });
   const pe = h("div", { class: "cel-entrada-pe" });
+  // Decorativa, como a marca da entrada do desktop: o título diz que tela é
+  // esta. Na «Entrar em» ela é a barra de cima do protótipo, com o VOLTAR à
+  // direita (`entrarEm`).
+  const marca = h("div", { class: "cel-entrada-marca" }, h("img", { src: "marca-assinatura.svg", alt: "" }));
   const tela = h("section", { class: "cel-entrada", "aria-labelledby": "cel-entrada-titulo" },
-    // Decorativa, como a marca da entrada do desktop: o título diz que tela é esta.
-    h("div", { class: "cel-entrada-marca" }, h("img", { src: "marca-assinatura.svg", alt: "" })),
+    marca,
     corpo,
     pe);
   boot.append(tela);
@@ -51,6 +54,7 @@
     delete tela.dataset.inicio;
     delete tela.dataset.tipo;
     desenho += 1;
+    marca.querySelector(".cel-entrada-voltar")?.remove();
     corpo.replaceChildren(...conteudo.flat(Infinity).filter(Boolean));
     pe.replaceChildren(...acoes.filter(Boolean));
     pe.hidden = acoes.filter(Boolean).length === 0;
@@ -358,19 +362,36 @@
       acoes.push(botao(f.servidores, sair, "botao-fantasma"));
     }
 
+    // **O convite do protótipo aprovado**: um cartão com a linha de cima, o
+    // título e a frase de onde o servidor mora; a ficha técnica (endereço,
+    // versão, validade e a identificação em dezesseis grupos) em «Detalhes
+    // técnicos», fechada (decisão do agente: DESIGN-APP põe o jargão lá; a
+    // identificação continua conferida pelo app, que recusa quem atender com
+    // outra); a pergunta do nome e a caixa do navegador.
+    const ajudaDoApelido = campo && h("p", { class: "cel-entrada-nota", id: "cel-entrada-apelido-ajuda", text: f.apelidoAjuda });
+    if (ajudaDoApelido) campo.setAttribute("aria-describedby", "cel-entrada-apelido-ajuda");
     mostrar([
-      h("button", { class: "cel-entrada-voltar", type: "button", onclick: sair }, h("span", { "aria-hidden": "true", text: "‹ " }), h("span", { text: FRASES_DAS_SESSOES.voltar })),
-      cabecaDaEspera,
-      titulo(f.titulo, " ", h("span", { class: "cel-entrada-endereco", text: lido.endereco ? `${lido.endereco}?` : "" })),
-      avisoDoDesfecho,
-      avisoDoEstado,
-      ficha,
-      campo && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-apelido" }, rotulo(f.apelido)), campo],
-      campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
-        h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
-      podeEntrar && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
-      lido.persistencia && h("p", { class: "cel-entrada-nota", text: PALAVRAS.persistencia[lido.persistencia] }),
+      h("div", { class: "cel-entrada-cartao" },
+        cabecaDaEspera,
+        h("p", { class: "cel-entrada-sobre", text: f.sobre }),
+        titulo(f.titulo, " ", h("span", { class: "cel-entrada-endereco", text: lido.endereco ? `${lido.endereco}?` : "" })),
+        h("p", { class: "cel-entrada-onde", text: f.ondeMora }),
+        avisoDoDesfecho,
+        avisoDoEstado,
+        ficha && h("details", { class: "cel-entrada-detalhes" }, h("summary", { text: f.detalhes }), ficha),
+        campo && [
+          h("h2", { class: "cel-entrada-pergunta", text: f.pergunta }),
+          h("label", { class: "cel-entrada-campo", for: "cel-entrada-apelido" }, rotulo(f.apelido)),
+          ajudaDoApelido,
+          campo,
+        ],
+        campoDaSenha && [h("label", { class: "cel-entrada-campo", for: "cel-entrada-senha" }, rotulo(f.senha)), campoDaSenha,
+          h("p", { class: "cel-entrada-nota", id: "cel-entrada-senha-nota", text: f.senhaNota })],
+        podeEntrar && h("p", { class: "cel-entrada-caixa" }, h("strong", { text: f.noNavegador }), " ", f.paraHospedar),
+        podeEntrar && (estado === "pronto" || estado === "numa-aba") && h("p", { class: "cel-entrada-nota", text: f.primeiraEntrada }),
+        lido.persistencia && h("p", { class: "cel-entrada-nota", text: PALAVRAS.persistencia[lido.persistencia] })),
     ], acoes);
+    marca.append(h("button", { class: "cel-entrada-voltar", type: "button", onclick: sair }, h("span", { "aria-hidden": "true", text: "‹ " }), h("span", { text: FRASES_DAS_SESSOES.voltar })));
     tela.dataset.tipo = "entrar-em";
     if (desfecho?.erro === "apelido-tomado") campo?.focus();
     if (campoDaSenha) campoDaSenha.focus();

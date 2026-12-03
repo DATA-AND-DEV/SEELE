@@ -316,10 +316,20 @@ async function asListasEOsCorpos() {
   const caso = "as listas e os corpos";
   const p = pagina();
   const nomes = (lista) => [...p.ler(lista).keys()];
+  const daPagina = [...p.ler("COMANDOS_DA_PAGINA")];
   const atendidos = [
     ...p.ler("COMANDOS_DA_PONTE"),
     ...nomes("SO_NA_CASCA_LARGA"),
+    ...daPagina,
   ];
+  // Os da página são chamados por um script dela (`invocarNaPonte("…")`): um
+  // nome que ninguém chama mais é uma porta que ninguém confere.
+  const scripts = fs.readdirSync(path.join(raiz, "ui")).filter((n) => n.endsWith(".js") && n !== "ponte-web.js")
+    .map((n) => fs.readFileSync(path.join(raiz, "ui", n), "utf8")).join("\n");
+  for (const comando of daPagina) {
+    confere(caso, scripts.includes(`invocarNaPonte("${comando}"`), `\`${comando}\` é da página e nenhum script dela o chama`);
+    confere(caso, !p.ler("COMANDOS_DA_PONTE").has(comando), `\`${comando}\` está na página e nas duas cascas`);
+  }
   const corpos = Object.keys(p.ler("ATENDIMENTOS_DA_PONTE"));
   const aFazer = new Set(nomes("AINDA_A_FAZER"));
   for (const comando of atendidos) {

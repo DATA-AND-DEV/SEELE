@@ -398,6 +398,16 @@ async function comoQuemHospeda(aba) {
   });
 }
 
+/**
+ * Como no protótipo, Alex é o dono do servidor: hospeda, e por isso o painel de
+ * membros traz «Convidar pessoas». Um quadro a mais redesenha a lista.
+ */
+async function comoDonoDoServidor(aba) {
+  await comoQuemHospeda(aba);
+  await aba.evaluate(() => desenhar(window.__cap.retratos[window.__cap.vista()]));
+  await espera(aba, 300);
+}
+
 /** A Bia compartilhando a tela na Sala de jogos, nos nomes do `Snapshot`. */
 function comATelaDaBia(r) {
   return {
@@ -497,7 +507,9 @@ function respostasDaPagina(r) {
 const CENAS = {
   "desktop-boas-vindas": {
     ...DESKTOP,
-    tabela: respostasBase(),
+    // A primeira abertura de verdade: a identidade feita pelo app e nenhum nome
+    // escolhido ainda; é aí que «Começar» e «Já tenho as 24 palavras» aparecem.
+    tabela: respostasBase({ apelido_local: null }),
     // A entrada, na primeira abertura: nenhum servidor guardado nem conhecido.
     levar: async (aba) => { await espera(aba, 900); },
   },
@@ -506,7 +518,10 @@ const CENAS = {
     ...DESKTOP,
     tabela: respostasBase(),
     retratos: { 1: clubeDoVale() },
-    levar: async (aba) => { await naSessao(aba); },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await comoDonoDoServidor(aba);
+    },
   },
 
   "desktop-chamada": {
@@ -515,6 +530,7 @@ const CENAS = {
     retratos: { 1: comATelaDaBia(clubeDoVale({ naSala: true })) },
     levar: async (aba) => {
       await naSessao(aba);
+      await comoDonoDoServidor(aba);
       await abrirAChamada(aba);
       await aTelaDaBia(aba);
     },
@@ -684,6 +700,63 @@ const CENAS = {
     },
   },
 
+  // A entrada com servidores guardados: «Onde você está» com os três do
+  // protótipo, na forma de `Conhecido` (o «Seus servidores» do protótipo).
+  "desktop-servidores": {
+    ...DESKTOP,
+    tabela: respostasBase({
+      conhecidos: [
+        { alvo: "192.168.0.12:8383", nome: "Clube do Vale", apelido: "Alex", visto_em: Math.floor(AGORA / 1000) - 3600, icone: null },
+        { alvo: "10.0.0.7:8383", nome: "Oficina lunar", apelido: "Alex", visto_em: Math.floor(AGORA / 1000) - 86400, icone: null },
+        { alvo: "aula.exemplo.br:8383", nome: "Depois da aula", apelido: "Alex", visto_em: Math.floor(AGORA / 1000) - 3 * 86400, icone: null },
+      ],
+    }),
+    levar: async (aba) => { await espera(aba, 900); },
+  },
+
+  // As 24 palavras à mostra, na Conta (o passo 3 de 4 do protótipo). A cena
+  // aperta MOSTRAR AS 24 PALAVRAS; a ponte simulada responde com as palavras
+  // de exemplo do protótipo, nos blocos de quatro de `conta_mostrar_frase`.
+  "desktop-recuperacao": {
+    ...DESKTOP,
+    tabela: respostasBase({
+      conta_mostrar_frase: {
+        blocos: [0, 1, 2, 3, 4, 5].map((b) => ["abacate", "barco", "cidade", "dente", "escada", "farol", "girafa", "horta",
+          "ilha", "janela", "lagoa", "mapa", "ninho", "ovelha", "panela", "quintal", "roda", "sapato", "tijolo", "uva",
+          "vela", "xícara", "zebra", "árvore"].slice(b * 4, b * 4 + 4).map((p, i) => [b * 4 + i + 1, p])),
+        posicoes: [4, 13, 22],
+      },
+    }),
+    retratos: { 1: clubeDoVale() },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await aba.click("#botao-server-sessao");
+      await espera(aba, 500);
+      await aba.evaluate(() => abrirSecao("secao-conta"));
+      await espera(aba, 400);
+      await aba.click("#conta-mostrar-frase");
+      await espera(aba, 400);
+      await aba.evaluate(() => document.getElementById("conta-frase").scrollIntoView({ block: "center" }));
+      await espera(aba, 200);
+    },
+  },
+
+  // A nuvem: a seção Rede (relay e nuvem da Cloudflare), aberta pelo menu do
+  // servidor de quem hospeda, como as «Configurações do servidor» do protótipo.
+  "desktop-nuvem": {
+    ...DESKTOP,
+    tabela: respostasBase(),
+    retratos: { 1: clubeDoVale() },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await comoQuemHospeda(aba);
+      await aba.click("#botao-server-sessao");
+      await espera(aba, 500);
+      await aba.evaluate(() => abrirSecao("secao-rede"));
+      await espera(aba, 500);
+    },
+  },
+
   // ------------------------------------------------------------- o celular
 
   // A lista do servidor (canais e salas), que no celular é a aba SERVIDOR.
@@ -718,6 +791,22 @@ const CENAS = {
     },
   },
 
+  // A tela da Bia em tela cheia, como o visualizador do protótipo
+  // (`celular-tela`): a mesma chamada da `celular-chamada`, e o toque no TELA
+  // CHEIA do palco, que abre o cinema do celular (`celular-cinema.js`).
+  "celular-tela": {
+    ...CELULAR,
+    tabela: respostasDaPagina(comATelaDaBia(clubeDoVale({ eu: "Lia", naSala: true }))),
+    retratos: { 1: comATelaDaBia(clubeDoVale({ eu: "Lia", naSala: true })) },
+    levar: async (aba) => {
+      await pelaPagina(aba);
+      await tocar(aba, "#voz .voz-sala");
+      await aTelaDaBia(aba);
+      await tocar(aba, "#palco-cheia");
+      await espera(aba, 400);
+    },
+  },
+
   // A conversa com a chamada de pé: a faixa da voz embaixo.
   "celular-chamada-no-texto": {
     ...CELULAR,
@@ -746,6 +835,27 @@ const CENAS = {
     tabela: respostasDaPagina(clubeDoVale({ eu: "Lia" })),
     retratos: { 1: clubeDoVale({ eu: "Lia" }) },
     levar: async (aba) => { await pelaPagina(aba); },
+  },
+
+  // A prévia do convite dentro da página aberta no computador: a mesma janela
+  // de adicionar servidor (`camada-servidores.js`), com um código colado.
+  "web-desktop-previa-convite": {
+    ...WEB,
+    tabela: {
+      ...respostasDaPagina(clubeDoVale({ eu: "Lia" })),
+      analisar_convite: { alvo: "trilha.exemplo.br:8383", token: "token-do-convite", para_entrar: null },
+      conhecidos: [],
+    },
+    retratos: { 1: clubeDoVale({ eu: "Lia" }) },
+    levar: async (aba) => {
+      await pelaPagina(aba);
+      await aba.evaluate(() => abrirEntrarEmMaisUm(null));
+      await espera(aba, 300);
+      await aba.click("#adicionar-convite");
+      await aba.fill("#entrar-mais-campo", "seele://trilha.exemplo.br:8383?convite=TS4K");
+      await aba.click("#entrar-mais-entrar");
+      await espera(aba, 500);
+    },
   },
 
   // O convite aberto numa aba do computador. Na página de verdade, a

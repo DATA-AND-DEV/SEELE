@@ -84,3 +84,13 @@
 :root[data-casca="larga"] #boot-microfone-ajustes {
   display: none;
 }
+
+/* A Chama no alto do trilho (fidelidade ao protótipo da 2.0): na página não há
+   a faixa do alto onde o aplicativo a põe (`fidelidade-2.css`). */
+:root[data-casca="larga"] #tela-sessao .trilha > .trilha-chama {
+  display: block;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin: 2px auto 6px;
+}

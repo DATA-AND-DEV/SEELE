@@ -306,6 +306,16 @@ const SO_NA_CASCA_LARGA = new Map([
   ["tirar_icone_do_server", SO_NO_PC_MODERAR]
 ]);
 
+/**
+ * **Atendidos só para os scripts da própria página**, que chamam
+ * `invocarNaPonte` direto, e nunca pelo `invoke` da casca (por isso ficam fora
+ * das listas que `tests/web.rs` confere contra o que a casca chama). O
+ * `focar_voz`: a conversa pessoal da página (`pessoal-web-entrada.js`) cede a
+ * voz do servidor ao aceitar; o botão «Trazer a voz para cá», que o chamava
+ * pela casca, saiu na troca de chamada da 2.0.
+ */
+const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
+
 /** Atendidos nas duas cascas. */
 const COMANDOS_DA_PONTE = new Set([
   "avisos_dos_dados_locais",
@@ -319,7 +329,7 @@ const COMANDOS_DA_PONTE = new Set([
   "calar_a_tela", "cancelar_ligacao", "codigo_do_mod", "conferir_esta_versao", "conhecidos",
   "connect", "consentir_previa", "controles_da_voz", "descartar_mensagem",
   "destino_do_anexo", "disconnect", "dispensar_aviso", "editar_mensagem", "encerrar_sessao",
-  "focar_voz", "sessoes", "ver_sessao",
+  "sessoes", "ver_sessao",
   "pedir_cargos", "explicar_permissoes", "prever_cargo", "criar_cargo", "editar_cargo",
   "mover_cargo", "apagar_cargo", "atribuir_cargo", "revogar_cargo",
   "dominios_de_gif", "enter_voice_room", "enviar_anexo", "enviar_imagem_mod",
@@ -1323,6 +1333,37 @@ function pelaSessaoComCifra(comando) {
       if (cego && comando === "send_message") cego.lembrarOEnvio(resposta, args);
       return resposta;
     });
+}
+
+/**
+ * Um comando que vale para a página inteira (o mudo, o isolamento): a sessão
+ * do pedido responde, e as outras abertas ficam sabendo. Uma que recusa não
+ * desfaz o que as outras já fizeram, como o `em_todas` do desktop.
+ */
+function emTodasAsSessoesDaPonte(daVez, comando, args) {
+  for (const outra of sessoesDaPonte.values()) {
+    if (outra === daVez || outra.acabou) continue;
+    try {
+      outra.atender(comando, args);
+    } catch (falha) {
+      console.warn(`ponte: ${comando} não chegou a uma das sessões:`, falha);
+    }
+  }
+  return pelaSessaoDe(daVez, comando)(args);
+}
+
+/** Põe numa sessão o mudo e o isolamento da página, se ela estiver diferente. */
+function acertarAsEscolhasDaSessao(sessao) {
+  try {
+    const lido = sessao.retrato?.();
+    const sala = lido?.sala ?? {};
+    if (Boolean(sala.muted) !== vozDaSessao.mudo) sessao.atender("set_muted", { on: vozDaSessao.mudo });
+    if (Boolean(sala.total_isolation) !== vozDaSessao.isolado) {
+      sessao.atender("set_total_isolation", { on: vozDaSessao.isolado });
+    }
+  } catch (falha) {
+    console.warn("ponte: o mudo da página não chegou à sessão que ganhou a voz:", falha);
+  }
 }
 
 function pelaSessao(comando) {
@@ -4093,7 +4134,12 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
           clearTimeout(daLigacao.relogio);
           audioDaLigacao.dono = null;
         }
-        if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) await focarAVozNaPonte(sessao.idDaPonte, true);
+        if (sessao.idDaPonte && focoDaPonte !== sessao.idDaPonte) {
+          await focarAVozNaPonte(sessao.idDaPonte, true);
+          // A sessão que ganha a voz entra como a página está (o mudo e o
+          // isolamento são da página): uma aberta depois do MUDO não sabia dele.
+          acertarAsEscolhasDaSessao(sessao);
+        }
         const resposta = await pelaSessaoDe(sessao, "enter_voice_room")(args);
         if (focoDaPonte === sessao.idDaPonte || !sessao.idDaPonte) conferirAVozDaSessao(sessao);
         return resposta;
@@ -4117,18 +4163,20 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       });
     }),
   // O mudo e o isolamento são escolhas desta ponta (valem fora da sala), e o
-  // servidor fica sabendo.
+  // servidor fica sabendo. **Da página inteira, e não da sessão** (o
+  // `em_todas` do desktop): quem está mudo numa chamada continua mudo ao
+  // trocá-la por outra noutro servidor, e o botão de cada vista diz o mesmo.
   set_muted: ({ on } = {}) =>
-    comASessao(() => {
+    comASessao((sessao) => {
       vozDaSessao.mudo = Boolean(on);
       vozDaPonte.atual?.mudo(vozDaSessao.mudo);
-      return pelaSessao("set_muted")({ on: vozDaSessao.mudo });
+      return emTodasAsSessoesDaPonte(sessao, "set_muted", { on: vozDaSessao.mudo });
     }),
   set_total_isolation: ({ on } = {}) =>
-    comASessao(() => {
+    comASessao((sessao) => {
       vozDaSessao.isolado = Boolean(on);
       vozDaPonte.atual?.isolar(vozDaSessao.isolado);
-      return pelaSessao("set_total_isolation")({ on: vozDaSessao.isolado });
+      return emTodasAsSessoesDaPonte(sessao, "set_total_isolation", { on: vozDaSessao.isolado });
     }),
   // O volume de cada pessoa é da sessão, pelo apelido; o ganho vai à mistura
   // pela alça, que o `.wasm` traduz (a SSRC não chega aqui).

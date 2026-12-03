@@ -536,24 +536,127 @@
 
 /* ------------------------------------- a «ENTRAR EM», como o Cel-entrar.dc */
 
-/* Sem a marca: no alto vem o «‹ voltar», e a conferência começa logo abaixo. */
-:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-marca { display: none; }
+/* A barra de cima do protótipo aprovado (`main.tsx`, o convite): a Chama com
+   o nome SEELE à esquerda, e o «‹ Voltar» à direita, sobre a linha de baixo. */
+:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-marca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  box-sizing: border-box;
+  padding: calc(var(--cel-seguro-topo) + 10px) calc(14px + var(--cel-seguro-dir)) 10px calc(18px + var(--cel-seguro-esq));
+  border-bottom: 1px solid var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-marca img {
+  height: 34px;
+}
 
 :root[data-casca="celular"] #tela-boot .cel-entrada[data-tipo="entrar-em"] .cel-entrada-corpo {
   grid-row: 2;
   align-content: start;
-  padding-top: calc(var(--cel-seguro-topo) + 20px);
+  padding: 20px max(14px, var(--cel-seguro-esq)) 16px;
   gap: 14px;
+}
+
+/* O cartão do convite: canto de 16, o vidro do painel e a borda fina. */
+:root[data-casca="celular"] .cel-entrada-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 18px;
+  background: var(--seele-negro-painel);
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: 16px;
+}
+
+:root[data-casca="celular"] .cel-entrada-sobre {
+  margin: 0 0 -8px;
+  font-family: var(--seele-mono);
+  font-size: calc(12px * var(--cel-escala));
+  letter-spacing: 0.01em;
+  color: var(--seele-laranja-claro);
+}
+
+:root[data-casca="celular"] .cel-entrada-onde {
+  margin: -6px 0 0;
+  padding-bottom: 16px;
+  font-family: var(--seele-ui);
+  font-size: calc(15px * var(--cel-escala));
+  line-height: 1.5;
+  color: var(--seele-osso-apagado);
+  border-bottom: 1px solid var(--seele-vidro-borda);
+}
+
+/* A ficha técnica fica em «Detalhes técnicos», fechada. */
+:root[data-casca="celular"] .cel-entrada-detalhes > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--cel-alvo);
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 560;
+  color: var(--seele-osso-apagado);
+  cursor: pointer;
+}
+
+:root[data-casca="celular"] .cel-entrada-detalhes > summary::-webkit-details-marker { display: none; }
+
+/* O triângulo do protótipo, que gira quando abre (sem animação). */
+:root[data-casca="celular"] .cel-entrada-detalhes > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  margin-right: 10px;
+  border-block: 5px solid transparent;
+  border-left: 7px solid currentColor;
+}
+
+:root[data-casca="celular"] .cel-entrada-detalhes[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+:root[data-casca="celular"] .cel-entrada-detalhes[open] > summary {
+  margin-bottom: 6px;
+}
+
+:root[data-casca="celular"] .cel-entrada-pergunta {
+  margin: 4px 0 0;
+  font-family: var(--seele-display);
+  font-weight: 680;
+  font-size: calc(26px * var(--cel-escala));
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--seele-osso);
+  overflow-wrap: anywhere;
+}
+
+/* A caixa do navegador: o que a página faz, e onde mora o resto. */
+:root[data-casca="celular"] .cel-entrada-caixa {
+  margin: 4px 0 0;
+  padding: 14px 16px;
+  font-family: var(--seele-ui);
+  font-size: calc(15px * var(--cel-escala));
+  line-height: 1.5;
+  color: var(--seele-osso-apagado);
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: 12px;
+}
+
+:root[data-casca="celular"] .cel-entrada-caixa > strong {
+  font-weight: 650;
+  color: var(--seele-osso);
 }
 
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-pe { grid-row: 3; }
 
 :root[data-casca="celular"] .cel-entrada .cel-entrada-voltar {
-  justify-self: start;
+  flex: 0 0 auto;
   width: auto;
   min-height: var(--cel-alvo);
-  margin: -8px 0 -14px;
-  padding: 0 12px 0 0;
+  margin: 0;
+  padding: 0 10px;
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   font-weight: 400;
@@ -567,8 +670,15 @@
 
 /* O título em frase, e não em caixa alta: «Entrar em casa.seele.sh?». */
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-titulo {
-  font-size: calc(30px * var(--cel-escala));
+  font-weight: 680;
+  font-size: calc(26px * var(--cel-escala));
+  letter-spacing: -0.01em;
   text-transform: none;
+}
+
+:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-endereco {
+  font-size: calc(15px * var(--cel-escala));
+  color: var(--seele-osso-apagado);
 }
 
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-titulo::first-letter {
@@ -606,10 +716,11 @@
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-campo > .rotulo::first-letter {
 }
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-nota {
-  font-size: calc(12px * var(--cel-escala));
+  font-size: calc(14px * var(--cel-escala));
   color: var(--seele-rotulo-claro);
 }
-:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-campo > .rotulo { margin-bottom: -8px; }
+:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-campo > .rotulo { margin-bottom: -8px; font-weight: 600; }
+:root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] #cel-entrada-apelido-ajuda { margin-top: -4px; }
 
 /* A tela de autenticação no celular: uma coluna só. Estas quatro regras moravam
    no fim de `tela-auth.css` (49758837), que é do desktop e não cita a marca. */

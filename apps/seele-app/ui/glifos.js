@@ -202,6 +202,21 @@ const GLIFOS = {
     ],
   ],
 
+  // O alto-falante da sala de voz na coluna (Interface 2.0, o ícone `voice` do
+  // protótipo aprovado redesenhado na caixa de 16): o corpo e duas ondas.
+  salaDeVoz: [
+    ["path", { d: "M2 6h2.7L8 2.7v10.6L4.7 10H2z", fill: "none", stroke: "currentColor", "stroke-width": "1.3", "stroke-linejoin": "round" }],
+    ["path", { d: "M10.7 5.3a4 4 0 0 1 0 5.4M12.7 3.3a6.7 6.7 0 0 1 0 9.4", fill: "none", stroke: "currentColor", "stroke-width": "1.3", "stroke-linecap": "round" }],
+  ],
+
+  // A casa do botão Início no alto da trilha (o `home` do protótipo, na caixa
+  // de 16): leva a «Meus servidores».
+  casa: [
+    ["path", { d: "M2 6.7 8 2l6 4.7V14h-4V9.3H6V14H2z", fill: "none", stroke: "currentColor", "stroke-width": "1.3", "stroke-linejoin": "round" }],
+  ],
+
+  // O lápis e a lixeira continuam acima; as barras de quem fala na sala são CSS.
+
   // ▼ e ▶ — o mesmo triângulo girado 90°, aresta de 9 e altura de 6.
   aberto: [["path", { d: "M3.5 5L12.5 5L8 11Z" }]],
   fechado: [["path", { d: "M5 3.5L11 8L5 12.5Z" }]],

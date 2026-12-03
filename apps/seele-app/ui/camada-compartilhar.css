@@ -83,43 +83,35 @@
   margin: 0;
   font-family: var(--seele-display);
   font-weight: 700;
-  font-size: 32px;
+  /* 24 px, o título em frase do protótipo (`Call.tsx`, «O que você quer mostrar?»). */
+  font-size: 24px;
   line-height: 1.1;
   letter-spacing: var(--seele-tracking-cartela);
   text-transform: none;
   color: var(--seele-osso);
 }
 
-/* «esc fecha»: a tecla num chip e a palavra ao lado, como no desenho. O botão
-   inteiro segue com 44px de alvo, mas sem moldura própria. */
+/* A frase de quem vê, embaixo do título (`Call.tsx`, `call-dialog__lede`). */
+.compartilhar-sub { margin: -8px 0 4px; color: var(--seele-osso-apagado); font-family: var(--seele-ui); font-size: 14px; }
+
+/* O ✕ redondo do protótipo (`Call.tsx`, `call-icon-btn`), no lugar do «esc
+   fecha»; o Esc continua fechando. */
 .compartilhar-fechar {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 4px;
-  font-family: var(--seele-mono);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--seele-rotulo-painel);
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--seele-osso);
   background: transparent;
-  border: 0;
-  border-radius: var(--seele-raio);
+  border: 1px solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio-pilula);
   cursor: pointer;
 }
 
-.compartilhar-tecla {
-  padding: 0 8px;
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: 8px;
-  background: var(--seele-controle);
-  color: var(--seele-osso);
-}
-
-.compartilhar-fechar:hover .compartilhar-tecla { background: var(--seele-controle-hover); }
+.compartilhar-fechar:hover { background: var(--seele-controle-hover); }
 
 .compartilhar-fechar:focus-visible {
   outline: var(--seele-b-forte) solid var(--seele-osso);
@@ -522,7 +514,7 @@
 @media (max-width: 700px) {
   .camada-compartilhar { padding: 12px; }
   .compartilhar-caixa { padding: 20px 16px; max-height: calc(100dvh - 24px); border-radius: var(--seele-raio-painel); }
-  .compartilhar-titulo { font-size: 26px; }
+  .compartilhar-titulo { font-size: 22px; }
   .compartilhar-permissao, .compartilhar-modulo { grid-template-columns: minmax(0, 1fr); }
   .compartilhar-permissao > button, .compartilhar-modulo > button { grid-column: 1; grid-row: auto; margin: 8px 0 0; justify-self: start; }
   .compartilhar-fontes { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }

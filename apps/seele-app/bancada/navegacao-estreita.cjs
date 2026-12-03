@@ -85,7 +85,9 @@ const medir = () => {
       recuo: parseFloat(estiloDaNav.paddingLeft) + parseFloat(estiloDaNav.borderLeftWidth) },
     conversa: { caixa: caixa(conversa), ...pele(conversa) },
     trilha: caixa(document.querySelector(".paineis > .trilha")),
-    telemetria: caixa(document.querySelector(".telemetria")),
+    // A borda direita da grade dos painéis: era a da telemetria, que desde a
+    // fidelidade ao protótipo da 2.0 fica recolhida («Detalhes técnicos»).
+    telemetria: caixa(document.querySelector("#tela-sessao .paineis")),
     vaoDaGrade: parseFloat(getComputedStyle(document.querySelector("#tela-sessao .paineis")).columnGap),
     controle, portas,
   };
@@ -148,7 +150,7 @@ const dizer = (visto) => JSON.stringify(visto, (_, v) => (typeof v === "number" 
 
       // 2. Na grade, e dentro da janela.
       assert.ok(Math.abs(nav.caixa.left - trilha.left) <= 1, `${onde}: a navegação não começa na borda esquerda da trilha (${Math.round(nav.caixa.left)} e ${Math.round(trilha.left)}): ${dito}`);
-      assert.ok(Math.abs(nav.caixa.right - telemetria.right) <= 1, `${onde}: a navegação não acaba na borda direita da telemetria (${Math.round(nav.caixa.right)} e ${Math.round(telemetria.right)}): ${dito}`);
+      assert.ok(Math.abs(nav.caixa.right - telemetria.right) <= 1, `${onde}: a navegação não acaba na borda direita da grade dos painéis (${Math.round(nav.caixa.right)} e ${Math.round(telemetria.right)}): ${dito}`);
       if (largura <= 900) {
         assert.ok(Math.abs(nav.caixa.right - conversa.caixa.right) <= 1, `${onde}: a navegação não acaba na borda direita do painel da conversa (${Math.round(nav.caixa.right)} e ${Math.round(conversa.caixa.right)}): ${dito}`);
       }

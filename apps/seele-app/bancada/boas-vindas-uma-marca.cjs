@@ -1,0 +1,89 @@
+// A boas-vindas da entrada com UMA marca no alto, e as ações só para quem ainda
+// não começou (Interface 2.0, depois da passada de fidelidade).
+//
+// 1. Na entrada, a faixa do alto (`#barra-janela`) não repete a Chama e o
+//    «SEELE»: o cabeçalho da entrada (`.boot-marca`) já os tem. Na sessão, que
+//    não tem outro, a assinatura da faixa aparece. Na entrada a faixa também
+//    não risca o alto (sem a linha de baixo, ela é só a margem da página).
+// 2. «Começar» e «Já tenho as 24 palavras» aparecem na primeira abertura, sem
+//    nome escolhido (`apelido_local` vazio); com um nome, a identidade já está
+//    feita, e as duas saem. Escolher o nome pelo «Seu perfil» as tira na hora.
+const assert = require('node:assert/strict');
+const { servir, respostas } = require('./telas.cjs');
+const pw = require('./playwright.cjs');
+
+async function abrir(browser, porta, apelido) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const erros = [];
+  page.on('pageerror', (e) => erros.push(e.message));
+  await page.addInitScript((tabela) => {
+    window.__tabela = tabela;
+    window.__TAURI__ = {
+      core: { invoke: async (cmd) => tabela[cmd] ?? null },
+      event: { listen: async () => () => {} },
+      window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+    };
+  }, respostas({ apelido_local: apelido, snapshot: null, microfones: [], saidas: [], amigos: [], servidores: [], conhecidos: [] }));
+  await page.goto(`http://127.0.0.1:${porta}`);
+  await page.locator('#botao-hospedar').waitFor({ state: 'visible' });
+  await page.locator('.boas-vindas').waitFor({ state: 'visible' });
+  await page.waitForTimeout(300);
+  return { page, erros };
+}
+
+const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
+
+(async () => {
+  const server = servir();
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const porta = server.address().port;
+  try {
+    for (const engine of ['chromium', 'webkit']) {
+      const browser = await pw[engine]().launch({ headless: true });
+      try {
+        // Primeira abertura: sem nome.
+        const novo = await abrir(browser, porta, null);
+        assert.equal(await visivel(novo.page, '.boot-marca'), true, 'a entrada perdeu a própria marca');
+        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), false,
+          'duas marcas SEELE no alto da entrada: a faixa repete o cabeçalho');
+        // E a faixa, sem a assinatura, não fica como uma tira vazia: sem a linha de baixo.
+        const linha = (page) => page.evaluate(() => getComputedStyle(document.getElementById('barra-janela')).borderBottomColor);
+        assert.equal(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'a faixa vazia ainda risca o alto da entrada');
+        assert.equal(await visivel(novo.page, '#boas-vindas-comecar'), true, 'sem nome, «Começar» sumiu');
+        assert.equal(await visivel(novo.page, '#boas-vindas-palavras'), true, 'sem nome, «Já tenho as 24 palavras» sumiu');
+        // Escolher o nome (o que o «Seu perfil» grava) e redesenhar o rodapé tira as duas.
+        await novo.page.evaluate(async () => {
+          window.__tabela.apelido_local = 'Alex';
+          await desenharPerfilDaEntrada();
+        });
+        assert.equal(await visivel(novo.page, '#boas-vindas-acoes'), false, 'com o nome escolhido, as ações ficaram');
+        // Na sessão, a assinatura da faixa volta.
+        await novo.page.evaluate(() => {
+          for (const secao of document.querySelectorAll('section.tela')) secao.hidden = true;
+          document.getElementById('tela-sessao').hidden = false;
+        });
+        assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), true, 'a sessão ficou sem a Chama no alto');
+        assert.notEqual(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'na sessão a faixa perdeu a linha de baixo');
+        assert.deepEqual(novo.erros, []);
+        await novo.page.close();
+
+        // Com nome já escolhido: a boas-vindas sem as duas ações.
+        const comNome = await abrir(browser, porta, 'Alex');
+        assert.equal(await visivel(comNome.page, '#boas-vindas-titulo'), true);
+        assert.equal(await visivel(comNome.page, '#boas-vindas-acoes'), false,
+          '«Começar» e «Já tenho as 24 palavras» para quem já tem nome');
+        assert.equal(await visivel(comNome.page, '#barra-janela .barra-assinatura'), false);
+        assert.deepEqual(comNome.erros, []);
+        await comNome.page.close();
+        console.log(`${engine}: uma marca no alto da entrada, a da faixa na sessão; ações só sem nome PASS`);
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    server.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
