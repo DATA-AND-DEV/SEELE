@@ -5963,6 +5963,7 @@ name = "seele-sessao"
 version = "0.0.0"
 dependencies = [
  "color_quant",
+ "ed25519-dalek",
  "image",
  "minisign-verify",
  "png 0.17.16",

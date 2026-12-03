@@ -36,6 +36,10 @@ png = { version = "0.17.16", optional = true }
 # A redução de imagem (`reducao`), com o `image`.
 reducao = ["dep:image", "dep:color_quant", "dep:png"]
 
+[dev-dependencies]
+# Os testes do chaveiro cego assinam o material como o app (ADR 0076).
+ed25519-dalek = { version = "3.0.0", default-features = false }
+
 [lints]
 workspace = true
 

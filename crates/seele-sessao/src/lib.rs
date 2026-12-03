@@ -47,6 +47,7 @@ pub mod base64;
 pub mod battery;
 pub mod cargos;
 pub mod catalogo;
+pub mod cego;
 pub mod comandos;
 pub mod confere_codigo;
 pub mod despedida;
