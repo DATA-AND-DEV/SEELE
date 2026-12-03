@@ -271,6 +271,8 @@ uso() {
 "  TAURI_SIGNING_PRIVATE_KEY_PASSWORD    a senha dela" \
 "  SEELE_WINDOWS_SSH                     usuário@máquina do Windows" \
 "  SEELE_WINDOWS_REPO                    o repositório lá (hoje: C:\\SEELE)" \
+"  SEELE_BATERIA_SEM_WINDOWS=sim         com --validado: os testes do Windows não" \
+"                                        rodaram, e o corpo do release diz isso" \
 "  SEELE_ENCONTRO_DO_PORTAO              o ponto que o portão do ENC/2 confere" \
 "                                        (padrão: rendzvous.seele.sh)" \
 "  SEELE_MANIFESTO_ANTERIOR              manifestos a acumular além do publicado" \
@@ -789,12 +791,19 @@ linha_da_bateria() {
         # `uso`), e a rodada que só refaz a publicação, com `--pular` nos três,
         # não pede o Windows — e a linha diria que a bateria de lá não rodou.
         lb_onde="aqui (fmt, clippy, testes, cargo deny, roteiros da casca) e no Windows (testes)"
+        # A exceção dita por quem publica: os testes do workspace no Windows não
+        # rodaram (a 2.0.0 saiu assim, por decisão do dono, com a máquina de lá
+        # sem disco para o build de testes). Aí a linha não pode dizer que rodaram.
         lb_xtask=""
+        if [ "${SEELE_BATERIA_SEM_WINDOWS:-}" = sim ]; then
+            lb_onde="aqui (fmt, clippy, testes, cargo deny, roteiros da casca)"
+            lb_xtask=" Os testes do workspace no Windows não rodaram nesta versão."
+        fi
         if [ "${5:-nao}" = sim ]; then
-            lb_xtask=" Os testes do \`xtask\`, que estão entre o que mudou, rodaram de novo aqui."
+            lb_xtask="$lb_xtask Os testes do \`xtask\`, que estão entre o que mudou, rodaram de novo aqui."
         fi
         if [ -z "${4:-}" ]; then
-            printf '%s\n' "Bateria: rodou $lb_onde sobre este mesmo commit (\`$3\`), numa rodada anterior desta publicação."
+            printf '%s\n' "Bateria: rodou $lb_onde sobre este mesmo commit (\`$3\`), numa rodada anterior desta publicação.$lb_xtask"
             return 0
         fi
         printf '%s\n' "Bateria: rodou $lb_onde sobre o commit \`$3\`, numa rodada anterior desta publicação. Dele até o commit publicado só mudou o que não entra nos pacotes: $4.$lb_xtask"
