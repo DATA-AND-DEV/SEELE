@@ -44,6 +44,7 @@ pub struct Recebido {
 }
 
 /// As chaves do grupo que este app tem, num servidor cego.
+#[derive(Clone)]
 pub struct Chaveiro {
     eu: PersonId,
     minha: ChaveDeEnvelope,
