@@ -412,8 +412,9 @@
   // --------------------------------------------------------- conectando
 
   /**
-   * A tela de conectar: a única animação da marca, o enlace que se desenha do
-   * nó cheio ao vazio (`docs/marca.md`), e embaixo as etapas de hoje, que o
+   * A tela de conectar: a única animação da marca, a Chama que respira
+   * (`cel-chama`, em `celular-entrada.css`; até a 1.2, o enlace de dois nós
+   * que se desenhava pelo traço), e embaixo as etapas de hoje, que o
    * desktop escreve em `#boot-etapa` pelo `ConnectStageChanged`. Dura o tempo
    * da conexão, e só.
    */
@@ -533,7 +534,7 @@
     await conectando(lido.endereco, async () => ({ ...(await identidade.entrar(apelido, senha)), apelido }), lido);
   }
 
-  /** O símbolo inteiro, lido do arquivo da `ui/` para o enlace poder ser desenhado. */
+  /** O símbolo inteiro, lido do arquivo da `ui/` e posto inline, para a folha poder animá-lo. */
   let simboloLido = null;
   async function simboloDaMarca() {
     if (!simboloLido) {

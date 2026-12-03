@@ -16,6 +16,8 @@
 :where(:root[data-casca="celular"]) .barra-servidor-nome { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .barra-servidor-sub { font-size: calc(9px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .barra-relogio { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #barra-janela .barra-servidor-nome { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) #barra-janela .barra-servidor-sub { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .barra-controle { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) body { font-size: calc(15px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) button,
@@ -1060,7 +1062,7 @@
 :where(:root[data-casca="celular"]) .pessoa-apresentada-estado > .pessoa-nome { font-size: calc(12px * var(--cel-escala)); }
 
 /* navegacao-2.css */
-:where(:root[data-casca="celular"]) .camada-adicionar .adicionar-titulo { font-size: calc(var(--seele-t-titulo) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .camada-adicionar .adicionar-titulo { font-size: calc(18px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-sub { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-escolha { font-size: inherit; }
 :where(:root[data-casca="celular"]) .adicionar-escolha-texto strong { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
@@ -1072,7 +1074,7 @@
 :where(:root[data-casca="celular"]) .adicionar-previa-texto strong { font-size: calc(var(--seele-t-secao) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-texto span { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .adicionar-previa-fatos { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .menu-servidor-item { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .menu-servidor-item { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #painel-chamada-qualidade { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #painel-chamada-sala { font-size: inherit; }
 :where(:root[data-casca="celular"]) #painel-chamada-sala-nome { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
