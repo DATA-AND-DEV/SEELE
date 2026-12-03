@@ -1248,6 +1248,8 @@ mod tests {
             ("voz-web.js", "seele_web.wasm"),
             ("conta-web.js", "seele_web_conta.wasm"),
             ("nuvem-web.js", "seele_web_cifra.wasm"),
+            ("cego-web.js", "seele_web_cego.wasm"),
+            ("index.html", "cego-web.js"),
             ("nuvem-web.js", "nuvem-cifra-worker.js"),
             ("voz-web.js", "voz-worklet.js"),
             ("mods-no-navegador.js", "seele_motor_web.wasm"),

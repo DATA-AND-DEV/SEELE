@@ -232,6 +232,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     // página abre as trancadas no `seele_web_cego.wasm` e devolve aqui o que
     // abriu, o espelho do chaveiro, e as mensagens cegas que ele quer mandar.
     "cego_abertas",
+    "cego_canal_de",
     "cego_chaves",
     "cego_dispensar_aviso",
     "cego_esperar",
@@ -837,6 +838,17 @@ fn atender_na_sessao(
         }
         // As trancadas de todos os canais, e quem sou eu (o autor que vai nos
         // dados associados do que esta página cifra).
+        // O canal de uma mensagem conhecida: a edição cega cifra para ele.
+        "cego_canal_de" => {
+            let id = a.u64("message")?;
+            Ok(json!(sessao
+                .room
+                .mensagens
+                .values()
+                .flatten()
+                .find(|mensagem| mensagem.id.0 == id)
+                .map(|mensagem| mensagem.channel.0)))
+        }
         "cego_trancadas" => Ok(json!({
             "eu": sessao.room.me.map(|pessoa| pessoa.0),
             "cego": sessao.room.e_cego(),
@@ -4136,6 +4148,20 @@ mod tests {
             json!({ "trancada": true, "nao_abriu": false })
         );
 
+        let canal = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_canal_de",
+            json!({ "message": 12 }),
+        );
+        assert_eq!(canal.resposta, json!(1));
+        let nenhum = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_canal_de",
+            json!({ "message": 99 }),
+        );
+        assert_eq!(nenhum.resposta, Value::Null);
         let lidas = atender(&mut ligacao, &mut chaves, "cego_trancadas", json!({}));
         assert_eq!(lidas.resposta["eu"], 7);
         assert_eq!(lidas.resposta["cego"], true);
@@ -4221,24 +4247,25 @@ mod tests {
         assert!(escritos(&mut ligacao).is_empty());
     }
 
-    /// O `material_e2ee` do pedido vai ao `Hello`, e o torto é recusado
-    /// antes de discar.
+    /// O envelope do pedido vai ao `Hello` no formato do `cego::material`, e
+    /// o torto é recusado antes de discar.
     #[test]
     fn o_material_do_pedido_vai_ao_hello() {
-        let material = "01".repeat(seele_proto::cego::BYTES_DO_MATERIAL);
-        let pedido = |material: &str| {
+        let pedido = |publica: &str| {
             json!({ "apelido": "ana", "chave_publica": "05".repeat(32), "impressao": "07".repeat(32),
-                    "impressao_dtls": "08".repeat(32), "material_e2ee": material })
+                    "impressao_dtls": "08".repeat(32),
+                    "envelope": { "publica": publica, "assinatura": "02".repeat(64) } })
             .to_string()
         };
         assert!(Pedido::de_json(&pedido("0102")).is_err());
-        let mut ligacao = Ligacao::abrir(Pedido::de_json(&pedido(&material)).unwrap()).unwrap();
+        let mut ligacao =
+            Ligacao::abrir(Pedido::de_json(&pedido(&"01".repeat(32))).unwrap()).unwrap();
         let [ClientMessage::Hello { material_e2ee, .. }] = &escritos(&mut ligacao)[..] else {
             panic!("o Hello não saiu");
         };
         assert_eq!(
             material_e2ee.as_deref(),
-            Some(&[1_u8; seele_proto::cego::BYTES_DO_MATERIAL][..])
+            Some(&seele_proto::cego::material(&[1; 32], &[2; 64])[..])
         );
     }
 }

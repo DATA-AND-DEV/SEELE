@@ -6672,6 +6672,12 @@
 -->
 <script src="sessao-web.js"></script>
 <!--
+  A página num servidor cego (ADR 0076): o chaveiro no `seele_web_cego.wasm`,
+  que só é baixado na primeira entrada num servidor (a chave de envelope) e
+  numa sessão cega. Na carga só declara.
+-->
+<script src="cego-web.js"></script>
+<!--
   Compartilhar a tela pelo PC (Tarefa 3.10 da F4): o `getDisplayMedia` e o
   `VideoEncoder` em volta do que o `.wasm` escreve no fluxo. Na carga só
   declara; quem o usa é a sessão da ponte, na casca larga.

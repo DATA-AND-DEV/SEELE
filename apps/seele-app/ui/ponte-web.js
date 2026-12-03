@@ -1069,6 +1069,8 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
         // A ligação que acaba (o outro lado encerrou, a conexão caiu) antes de
         // a pessoa entrar na sala solta o áudio do clique de LIGAR.
         soltarOAudioDaLigacaoDaSessao(id);
+        // A chave do grupo some com a sessão (ADR 0076: nunca vai a disco).
+        sessao?.cego?.fechar();
         const aberta = sessoesDaPonte.get(id);
         if (!aberta) return;
         aberta.motivoDoFim = motivo ?? aberta.motivoDoFim ?? "LinkLost";
@@ -1099,6 +1101,21 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
   }
   sessao.idDaPonte = id;
   sessao.geracao = geracao;
+  // **O chaveiro do servidor cego** (ADR 0076), um por sessão: o envelope do
+  // registro, o segredo do convite com a chave (que vai só a ele), e se o
+  // servidor já se disse cego. O servidor que se diz cego fica lembrado.
+  sessao.cego = typeof criarOCegoDaSessao === "function"
+    ? criarOCegoDaSessao({
+      sessao,
+      envelope: alvo.envelope ?? null,
+      segredoCego: preparacao?.segredoCego ?? null,
+      esperado: Boolean(alvo.cego),
+      aoSaberCego: () => {
+        const impressao = sessao.alvo?.impressao;
+        if (impressao) identidadeDaPagina().then((identidade) => identidade.lembrarAAparencia(impressao, { cego: true })).catch(() => {});
+      },
+    })
+    : null;
   // O servidor de um código: a impressão que o código conferiu passa a ser a
   // do alvo, para os aceites de MODs e o «já estou neste servidor».
   sessao.alvo = alvo.codigoDoServidor && sessao.impressaoDeQuemAtendeu && !alvo.impressao
@@ -1131,10 +1148,12 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
     eu: () => sessao.retrato()?.sala?.me ?? null,
     emitir: emitirSeAberta,
     nuvem: () => sessao.nuvem,
+    cego: () => sessao.cego,
   });
   // A voz da página segue a sala confirmada só na sessão com o foco: as
   // outras ficam no texto, na presença e na tela, sem som.
   sessao.aoDobrar = (mensagem) => {
+    sessao.cego?.aoDobrar(mensagem);
     if (focoDaPonte === id) conferirAVozDaSessao(sessao);
     sessao.nuvem?.aoDobrar(mensagem);
     sessao.transmissao.aoDobrar(mensagem);
@@ -1149,6 +1168,8 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
       emitirDaSessao({ CaiuComMotivo: { reason: motivo } });
     }
   };
+  // O selo da chave que chegou no aperto, antes de haver quem ouvisse.
+  for (const mensagem of sessao.tomarAsCegasDeAntes?.() ?? []) sessao.cego?.aoDobrar(mensagem);
   sessao.aCadaVolta = () => {
     seguirOsVolumes().catch((falha) => console.warn("volumes na mistura:", falha));
     sessao.nuvem?.aCadaVolta();
@@ -1281,6 +1302,23 @@ function pelaSessaoDe(sessao, comando) {
     if (!feito) return Promise.reject({ ComandoDesconhecido: { comando } });
     return "erro" in feito ? Promise.reject(feito.erro) : feito.resposta;
   };
+}
+
+/**
+ * **Um envio que, num servidor cego, sai cifrado** (ADR 0076): o chaveiro da
+ * sessão cifra o corpo e o `.wasm` leva o `cifrado` ao fio, guardando o claro
+ * só na pendente. Sem a chave, o envio é recusado (`AindaSemAChave`), e o claro não
+ * sai.
+ */
+function pelaSessaoComCifra(comando) {
+  return (args = {}) =>
+    comASessao(async (sessao) => {
+      const cego = sessao.cego?.ativo() ? sessao.cego : null;
+      const cifrado = cego ? cego.cifradoDoComando(comando, args) : null;
+      const resposta = await pelaSessaoDe(sessao, comando)(cifrado ? { ...args, cifrado } : args);
+      if (cego && comando === "send_message") cego.lembrarOEnvio(resposta, args);
+      return resposta;
+    });
 }
 
 function pelaSessao(comando) {
@@ -1616,6 +1654,8 @@ function conferirAVozDaSessao(sessao) {
     voz.regua(sensibilidade === null ? 0 : Math.round(sensibilidade * 1000));
     voz.volumeDaTela(vozDaSessao.volumeDaTela);
     voz.calarATela(vozDaSessao.telaCalada);
+    // Num servidor cego (ADR 0076), o Opus sai e chega cifrado.
+    voz.cego?.(sessao.cego?.ativo() ? vozCegaDaSessao(sessao.cego) : null);
     voz.entrar(sessao.transporteDaVoz, numero);
     // A recepção recomeça as alças: os ganhos se aplicam de novo.
     ganhosAplicados.clear();
@@ -1952,6 +1992,16 @@ function receberUmAnexo(sessao, anexo, opcoes = {}) {
         for (const pedaco of pedacos) {
           bytes.set(pedaco, onde);
           onde += pedaco.length;
+        }
+        // Num servidor cego o que desce é o cifrado (ADR 0076): o que não abre
+        // é dito como o que não veio.
+        if (sessao.cego?.ativo()) {
+          try {
+            return resolver({ bytes: sessao.cego.anexoDecifrado(bytes) });
+          } catch (falha) {
+            console.warn("ponte: um anexo cego não abriu:", falha);
+            return resolver({ naoVeio: true });
+          }
         }
         resolver({ bytes });
       },
@@ -3700,11 +3750,20 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   enviar_anexo: ({ channel, body, caminho, nome, tipo } = {}) =>
     comASessao(async (sessao) => {
       const guardado = ALCAS_DA_PONTE.get(String(caminho ?? ""));
-      const bytes = guardado ? new Uint8Array(await guardado.arquivo.arrayBuffer()) : new Uint8Array(0);
+      const claro = guardado ? new Uint8Array(await guardado.arquivo.arrayBuffer()) : new Uint8Array(0);
+      // **Num servidor cego** (ADR 0076) sobem os bytes cifrados (o hash e o
+      // tamanho são os deles), e o nome, o tipo e o tamanho reais vão no corpo
+      // cifrado; o `.wasm` põe o nome e o tipo neutros no cabeçalho.
+      const cego = guardado && sessao.cego?.ativo() ? sessao.cego : null;
+      const bytes = cego ? cego.anexoCifrado(claro) : claro;
+      const legenda = String(body ?? "");
+      const corpo = cego
+        ? cego.cifrar(channel, legenda.trim(), { nome: String(nome ?? ""), tipo: String(tipo ?? ""), tamanho: claro.length })
+        : legenda;
       const hash = guardado ? await hashDoArquivo(bytes) : "0".repeat(64);
       const feito = await pelaSessao("cabecalho_do_anexo")({
         channel,
-        body: String(body ?? ""),
+        body: corpo,
         nome: String(nome ?? ""),
         tipo: String(tipo ?? ""),
         tamanho: bytes.length,
@@ -3759,14 +3818,14 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   }),
   messages: pelaSessao("messages"),
   open_channel: pelaSessao("open_channel"),
-  send_message: pelaSessao("send_message"),
-  reenviar_mensagem: pelaSessao("reenviar_mensagem"),
+  send_message: pelaSessaoComCifra("send_message"),
+  reenviar_mensagem: pelaSessaoComCifra("reenviar_mensagem"),
   descartar_mensagem: pelaSessao("descartar_mensagem"),
   remover_mensagem: pelaSessao("remover_mensagem"),
   // A mesa de texto da 1.0: a edição nas duas cascas, e a lista de banidos
   // com o desbanir na larga (`SO_NA_CASCA_LARGA`). Responder é o
   // `send_message` de cima, com `repliesTo`.
-  editar_mensagem: pelaSessao("editar_mensagem"),
+  editar_mensagem: pelaSessaoComCifra("editar_mensagem"),
   desbanir_pessoa: pelaSessao("desbanir_pessoa"),
   listar_banidos: pelaSessao("listar_banidos"),
   banidos: pelaSessao("banidos"),

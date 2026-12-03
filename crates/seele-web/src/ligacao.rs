@@ -104,16 +104,18 @@ pub struct Pedido {
     pub aceito: Option<String>,
     /// **O `material_e2ee` do `Hello`** (ADR 0076): a chave X25519 de envelope
     /// desta pessoa neste servidor, assinada pela identidade
-    /// (`cego::material`, 97 bytes). A página o monta pelo
-    /// `seele_web_cego.wasm` e o WebCrypto; sem ele, um servidor cego não tem
-    /// para quem selar a chave do grupo.
+    /// (`cego::material`, 97 bytes). O formato é montado aqui, a partir da
+    /// pública e da assinatura que a página fez com o WebCrypto sobre o
+    /// `cego::o_que_se_assina` que o `seele_web_cego.wasm` lhe deu; sem ele,
+    /// um servidor cego não tem para quem selar a chave do grupo.
     pub material_e2ee: Option<Vec<u8>>,
 }
 
 impl Pedido {
     /// O pedido no JSON da página: `{"apelido", "chave_publica", "impressao",
-    /// "impressao_dtls", "convite", "aceito"}`, com a chave e as impressões em
-    /// hex (64 dígitos) e os dois últimos podendo faltar. Numa ligação pelo
+    /// "impressao_dtls", "convite", "aceito", "envelope"}`, com a chave e as
+    /// impressões em hex (64 dígitos) e os três últimos podendo faltar; o
+    /// `envelope` é `{"publica", "assinatura"}` em hex (32 e 64 bytes). Numa ligação pelo
     /// código, `{"codigo": "XXXX-…"}` no lugar da `impressao`, que a página não
     /// tem como saber.
     ///
@@ -152,21 +154,30 @@ impl Pedido {
             impressao_dtls: trinta_e_dois("impressao_dtls")?,
             convite: texto_de("convite")?,
             aceito: texto_de("aceito")?,
-            material_e2ee: match texto_de("material_e2ee")? {
-                None => None,
-                Some(hex) => Some(
-                    material_do_hex(&hex)
-                        .ok_or("`material_e2ee` não tem os 97 bytes do material em hex")?,
+            material_e2ee: match lido.get("envelope") {
+                None | Some(Value::Null) => None,
+                Some(envelope) => Some(
+                    material_do_envelope(envelope)
+                        .ok_or("`envelope` não é {publica, assinatura} com 32 e 64 bytes em hex")?,
                 ),
             },
         })
     }
 }
 
-/// O `material_e2ee` em hex: os [`seele_proto::cego::BYTES_DO_MATERIAL`]
-/// bytes. A forma por dentro (a versão, a assinatura) é de quem sela conferir.
-fn material_do_hex(hex: &str) -> Option<Vec<u8>> {
-    if hex.len() != seele_proto::cego::BYTES_DO_MATERIAL * 2 || !hex.is_ascii() {
+/// O `material_e2ee` do envelope da página (`cego::material`): a conferência
+/// da assinatura é de quem sela (o servidor e os outros membros).
+fn material_do_envelope(envelope: &Value) -> Option<Vec<u8>> {
+    let publica = bytes_do_hex(envelope.get("publica")?.as_str()?)?;
+    let assinatura: [u8; 64] = hex_de_tamanho(envelope.get("assinatura")?.as_str()?, 64)?
+        .try_into()
+        .ok()?;
+    Some(seele_proto::cego::material(&publica, &assinatura))
+}
+
+/// `n` bytes de `2n` dígitos hex.
+fn hex_de_tamanho(hex: &str, n: usize) -> Option<Vec<u8>> {
+    if hex.len() != n * 2 || !hex.is_ascii() {
         return None;
     }
     hex.as_bytes()
