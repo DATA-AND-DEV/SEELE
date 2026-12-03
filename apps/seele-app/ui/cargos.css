@@ -38,9 +38,9 @@
 }
 
 /* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada — o negro quente com a
-   grade de pontos, e sobre ele painéis de vidro de 24px separados por 12px: o
-   cabeçalho, a lista, o editor. A camada ocupa a JANELA INTEIRA (o esqueleto da
+   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
+   por 12px: o cabeçalho, a lista, o editor (na 2.0, sobre o grafite liso e sem
+   a grade de pontos). A camada ocupa a JANELA INTEIRA (o esqueleto da
    área útil): o cabeçalho, as abas e a regra em cima, e embaixo a lista e o
    editor lado a lado, cada um rolando na própria linha. O que fica estreito é o
    parágrafo (`--seele-leitura`), e não a caixa. Os recuos do aparelho (a ilha e
@@ -58,10 +58,9 @@
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
   padding-bottom: max(16px, env(safe-area-inset-bottom));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   overflow: hidden;
 }
 
@@ -105,7 +104,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
   overflow-wrap: anywhere;
 }
@@ -125,14 +123,14 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .cargos-fechar:hover { background: var(--seele-controle-hover); }
 
 .cargos-fechar:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 3px;
 }
 
@@ -194,7 +192,7 @@
   color: var(--seele-rotulo-claro);
   background: none;
   border: 1px solid transparent;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -205,7 +203,7 @@
 }
 
 .cargos-aba:hover { color: var(--seele-osso); }
-.cargos-aba:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: -2px; }
+.cargos-aba:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -2px; }
 
 .cargos-estado {
   order: 4;
@@ -346,12 +344,12 @@
   color: var(--seele-osso);
   background: none;
   border: var(--seele-b) solid transparent;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   cursor: pointer;
 }
 
 .cargos-item-botao:hover { background: var(--seele-controle); }
-.cargos-item-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-item-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 .cargos-item-botao[aria-current="true"] {
   background: var(--seele-controle-hover);
@@ -422,7 +420,7 @@
 .cargos-ordem-botao .glifo { width: 12px; height: 12px; fill: currentColor; }
 .cargos-ordem-subir .glifo { transform: rotate(180deg); }
 .cargos-ordem-botao:hover:not(:disabled) { background: var(--seele-controle-hover); }
-.cargos-ordem-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 1px; }
+.cargos-ordem-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 1px; }
 
 /* Desligado e ainda legível: o `title` diz o motivo, e o texto não some em
    cinza ilegível — o motivo também está escrito no detalhe. */
@@ -449,13 +447,13 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .cargos-botao:hover:not(:disabled) { background: var(--seele-controle-hover); }
-.cargos-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* NOVO CARGO fica no pé da lista, como no desenho. */
 .cargos-mestre > .cargos-botao { margin-top: auto; }
@@ -491,7 +489,7 @@
   cursor: pointer;
 }
 
-.cargos-voltar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-voltar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 .cargos-botoes {
   display: flex;
@@ -525,7 +523,7 @@
   overflow-wrap: anywhere;
 }
 
-.cargos-editor-titulo:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; border-radius: var(--seele-raio-miudo); }
+.cargos-editor-titulo:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; border-radius: var(--seele-raio-miudo); }
 
 .cargos-vazio {
   margin: 0;
@@ -680,7 +678,7 @@
 .cargos-botao[hidden] { display: none; }
 
 .cargos-chave {
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: var(--seele-t-micro);
   color: var(--seele-rotulo-claro);
 }
@@ -697,7 +695,7 @@
   gap: 2px;
   padding: 2px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .cargos-opcao {
@@ -706,12 +704,12 @@
   align-items: center;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   padding: 0 10px;
   min-height: 36px;
   white-space: nowrap;
   color: var(--seele-rotulo-painel);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -728,7 +726,7 @@
 .cargos-opcao:has(input:checked) { color: var(--seele-osso); background: var(--seele-controle-hover); }
 .cargos-opcao-concede:has(input:checked) { color: var(--seele-fosforo); background: color-mix(in srgb, var(--seele-fosforo) 14%, transparent); }
 .cargos-opcao-restringe:has(input:checked) { color: var(--seele-laranja-claro); background: color-mix(in srgb, var(--seele-laranja-nerv) 16%, transparent); }
-.cargos-opcao:has(input:focus-visible) { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-opcao:has(input:focus-visible) { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .cargos-opcao:has(input:disabled) { cursor: not-allowed; }
 .cargos-opcao:has(input:disabled:not(:checked)) { color: var(--seele-linha-forte); }
 
@@ -815,7 +813,7 @@
   padding: 8px 12px;
   min-height: 44px;
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
   cursor: pointer;
 }
@@ -827,7 +825,7 @@
   accent-color: var(--seele-laranja-nerv);
 }
 
-.cargos-atribuicao:has(input:focus-visible) { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-atribuicao:has(input:focus-visible) { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .cargos-atribuicao:has(input:disabled) { cursor: not-allowed; }
 
 .cargos-atribuicao-nome {
@@ -855,7 +853,7 @@
   align-items: baseline;
   padding: 10px 12px;
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 
@@ -864,7 +862,7 @@
   font-family: var(--seele-mono);
   font-weight: 700;
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .cargos-veredito-pode { color: var(--seele-fosforo); }
@@ -907,7 +905,7 @@
   .cargos-titulo { font-size: 18px; }
   .cargos-regra { padding: 8px 12px; }
   /* As três abas dividem a largura e QUEBRAM a palavra se for preciso: com `min-width: auto` elas passavam de 320px e a página rolava de lado. */
-  .cargos-aba { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; letter-spacing: 0.08em; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+  .cargos-aba { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; letter-spacing: 0.01em; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
   .cargos-painel { grid-template-columns: 1fr; }
   .cargos-mestre { border-right: 0; padding: 12px; }
   .cargos-detalhe { padding: 12px; }

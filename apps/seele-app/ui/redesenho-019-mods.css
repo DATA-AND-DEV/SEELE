@@ -77,7 +77,7 @@
 }
 :root:not([data-casca="celular"]) #tela-sessao.com-pagina-de-mod #lista-linhas .linha.aberto .linha-cerquilha { color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) :is(#lista-mods-navegacao .entrada-de-mod, #lista-linhas .linha):focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 /* A coluna inteira rola acima do cartão do operador: com várias entradas, o
@@ -196,11 +196,11 @@
   min-height: 36px;
   padding: 2px 4px 2px 12px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   overflow: hidden;
   white-space: nowrap;
@@ -214,7 +214,7 @@
 :root:not([data-casca="celular"]) .canal-cabecalho-mods :is(button, a) {
   min-height: 32px;
   padding: 0 10px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-size: 11px;
 }
 
@@ -223,7 +223,7 @@
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -254,8 +254,7 @@
   padding-bottom: calc(16px + var(--recorte-baixo, 0px));
   padding-left: calc(16px + var(--recorte-esquerda, 0px));
   background-color: color-mix(in srgb, var(--seele-negro-absoluto) 94%, transparent);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
 }
 :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] {
   max-width: none;
@@ -295,7 +294,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem::before { content: "MOD · "; }
@@ -305,7 +303,7 @@
   font-weight: 700;
   font-size: 26px;
   line-height: 1.1;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--seele-tracking-cartela);
   text-transform: none;
   overflow-wrap: anywhere;
 }
@@ -315,7 +313,7 @@
   min-height: 44px;
   width: 100%;
   justify-content: center;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 14px;
@@ -370,7 +368,7 @@
 :root:not([data-casca="celular"]) :is(.folha-de-mod, .painel-de-mod, .dialogo-de-mod) .superficie-de-mod-sair {
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 14px;
@@ -382,7 +380,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -404,7 +401,7 @@
   gap: 18px;
   padding: 36px 44px 32px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: 32px;
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-negro-painel);
   box-sizing: border-box;
 }
@@ -474,7 +471,7 @@
   text-transform: lowercase;
   color: var(--seele-osso);
 }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { text-transform: uppercase; }
+:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { }
 :root:not([data-casca="celular"]) .superficie-de-mod label.regiao-de-mod-parte:not([data-forma="interruptor"]) { gap: 8px; }
 :root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, .regiao-de-mod-area, select.regiao-de-mod-escolha) {
   font-family: var(--seele-ui);
@@ -488,7 +485,7 @@
 :root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, select.regiao-de-mod-escolha) { min-height: 48px; padding-left: 16px; }
 :root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-area { padding: 12px 16px; line-height: 1.5; }
 :root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, .regiao-de-mod-area, select.regiao-de-mod-escolha):focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 1px;
   border-color: transparent;
 }
@@ -500,7 +497,7 @@
   min-height: 44px;
   padding: 0 20px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -524,7 +521,7 @@
 }
 :root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte:focus-visible,
 :root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > :focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 /* O seletor de arquivo: uma pílula com o clipe, o nome em caixa de frase e o
@@ -538,7 +535,7 @@
   max-width: 100%;
   text-transform: lowercase;
 }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { text-transform: uppercase; }
+:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { }
 :root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
   font-family: var(--seele-mono);
   font-weight: 400;
@@ -594,7 +591,7 @@
   font-family: var(--seele-mono);
   font-size: 13px;
 }
-.mods-seletor:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 1px; }
+.mods-seletor:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 1px; }
 .mods-seletor:disabled { opacity: 0.6; }
 #lista-apresentacoes > .mods-linha-gestao {
   display: grid;
@@ -617,7 +614,7 @@
   cursor: pointer;
 }
 .mods-radio:hover { background: var(--seele-controle); }
-.mods-radio:focus-within { outline: 2px solid var(--seele-laranja-nerv); outline-offset: -2px; }
+.mods-radio:focus-within { outline: 3px solid var(--seele-laranja-hover); outline-offset: -2px; }
 .mods-radio-marca {
   flex: 0 0 auto;
   width: 20px;
@@ -666,7 +663,7 @@
   min-height: 44px;
   padding: 0 18px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -675,7 +672,7 @@
   cursor: pointer;
 }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-chat:hover { background: var(--seele-controle-hover); }
-:root:not([data-casca="celular"]) #vista-chamada .chamada-chat:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 2px; }
+:root:not([data-casca="celular"]) #vista-chamada .chamada-chat:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-chat .glifo { width: 16px; height: 16px; }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-campo .rotulo { font-size: 0; }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-campo .rotulo::before { content: "NO AR ·"; font-size: 11px; }
@@ -696,7 +693,7 @@
   margin: auto auto 16px;
   padding: 10px 14px;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
   position: sticky;
   bottom: 16px;
@@ -765,7 +762,7 @@
 }
 .chamada-controle[hidden] { display: none; }
 .chamada-controle:hover { background: var(--seele-controle-hover); }
-.chamada-controle:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 2px; }
+.chamada-controle:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .chamada-controle .glifo { width: 18px; height: 18px; }
 .chamada-controle[aria-pressed="true"] { color: var(--seele-laranja-nerv); border-color: color-mix(in srgb, var(--seele-laranja-nerv) 55%, transparent); }
 /* Sem captura de tela nesta máquina: apagado, e o porquê no `title`; o clique
@@ -793,12 +790,12 @@
     width: 44px;
     height: 44px;
     border: 1px solid color-mix(in srgb, var(--seele-tinta-no-acento) 35%, transparent);
-    border-radius: var(--seele-raio-pilula);
+    border-radius: var(--seele-raio);
     background: color-mix(in srgb, var(--seele-tinta-no-acento) 8%, transparent);
     color: var(--seele-tinta-no-acento);
     cursor: pointer;
   }
-  :root:not([data-casca="celular"]) .pessoas-recolher:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+  :root:not([data-casca="celular"]) .pessoas-recolher:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
   :root:not([data-casca="celular"]) .pessoas-recolher .glifo { width: 16px; height: 16px; }
   :root:not([data-casca="celular"]) .painel-pessoas .pessoas-cartela { min-height: 64px; padding-right: 64px; }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .paineis {

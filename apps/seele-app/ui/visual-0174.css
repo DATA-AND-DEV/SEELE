@@ -29,7 +29,7 @@
   overflow-x: auto;
   flex: 0 0 auto;
 }
-.sessao-assinatura { font-family:var(--seele-display); font-weight:900; font-size:28px; line-height:1; color: var(--seele-laranja-nerv); align-self: center; padding-right: 12px; }
+.sessao-assinatura { font-family:var(--seele-display); font-weight: 700; font-size:28px; line-height:1; color: var(--seele-laranja-nerv); align-self: center; padding-right: 12px; }
 .sessao-contexto { align-self: center; padding: 0 24px; border-left: 1px solid var(--seele-linha-forte); border-right: 1px solid var(--seele-linha-forte); white-space: nowrap; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
 
 /* Condições de composição, após os valores padrão do componente. */

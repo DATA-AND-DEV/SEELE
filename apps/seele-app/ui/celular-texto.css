@@ -6,7 +6,7 @@
  * `NO_TAMANHO_DO_DESKTOP`) e no spec, §5. */
 
 /* base.css */
-:where(:root[data-casca="celular"]) .rotulo { font-size: calc(10px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .rotulo { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .coordenada { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .legenda-ausente { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) input { font-size: inherit; }
@@ -33,7 +33,7 @@
 :where(:root[data-casca="celular"]) .botao-fantasma,
 :where(:root[data-casca="celular"]) .botao-secundario { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .rotulo,
-:where(:root[data-casca="celular"]) .coordenada { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .coordenada { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
 
 /* tela-boot.css */
 :where(:root[data-casca="celular"]) .visitados-titulo { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }

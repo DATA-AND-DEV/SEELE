@@ -62,7 +62,7 @@
 .travessia-acoes > button {
   flex: 1 1 140px;
   min-height: 44px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
 }
 
 #travessia-prosseguir { flex: 2 1 240px; }
@@ -89,14 +89,13 @@
   padding: 30px 32px;
   border: 1px solid var(--seele-controle-borda);
   background: var(--seele-negro-painel);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   font-family: var(--seele-ui);
 }
 .travessia-marca {
   margin: 0;
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-laranja-nerv);
   font-family: var(--seele-ui);
   font-weight: 500;
@@ -152,6 +151,6 @@
   white-space: normal;
 }
 @media (max-width: 560px) {
-  .travessia-caixa { padding: 22px 18px; border-radius: 24px; }
+  .travessia-caixa { padding: 22px 18px; border-radius: var(--seele-raio-painel); }
   .travessia-titulo { font-size: 26px; }
 }

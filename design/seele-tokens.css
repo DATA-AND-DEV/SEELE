@@ -1,30 +1,49 @@
-/* SEELE — tokens de design (redesign 0.19)
-   Fonte: o canvas «SEELE — novo design» (claude.ai/artifact/Ttg4Rdvze1WaVMyrHA1Rij).
-   Antes: comp v2, ADR 0014 e docs/tokens-achados.md.
-   Célula de terminal: 8px × 16px. Todo espaçamento é múltiplo de célula.
-   A 0.19 troca o canto reto por painéis de vidro arredondados (24px), controles
-   em pílula e campos de 16px, sobre um negro quente com grade de pontos. Sem
-   sombra decorativa. Os NOMES ficam: a API de tema dos MODs os lê. */
+/* SEELE — tokens de design (Frequência, 2.0)
+   Fonte: os protótipos de interface aprovados pelo dono em 03/12/2026
+   (`prototipos-interface/DESIGN-APP.md` e as folhas `shell.css`, `room.css`,
+   `call.css` do protótipo). Antes: o canvas da 0.19, o comp v2, o ADR 0014 e
+   `docs/tokens-achados.md`.
+
+   A 2.0 deixa a estética de console (negro quente, grade de pontos, caixa alta
+   monoespaçada, réguas) e passa ao sistema Frequência: tons de grafite em torno
+   de #17181E separando navegação e conversa, Inter nos controles, Inter Tight
+   nos títulos, JetBrains Mono só onde há código ou identificador, cantos de 8px
+   nos controles e laranja só para ação principal, foco e seleção.
+
+   **Os NOMES ficam.** A API de tema dos MODs escreve seis deles (`TEMA_DA_API`,
+   em `base.js`) e as folhas novas da 2.0 são escritas contra eles; trocar um
+   nome quebraria um tema publicado em silêncio. O que mudou foi o valor, e
+   alguns nomes ("negro", "osso") hoje descrevem a história e não a cor. */
 
 :root {
   /* ---- cor ----
-     O índice ANSI 256 ao lado de cada cor é o mesmo do seele-tokens.json e é o
-     que a TUI usa ao degradar de truecolor. Calculado por vizinho mais próximo
-     em CIELAB, restrito a 16–255. Contraste medido sobre --seele-negro-painel. */
-  --seele-negro-absoluto: #050403; /* ansi 16 · fundo do app, negro quente */
-  --seele-negro-painel:   #0D0C0A; /* ansi 232 · painel opaco (o vidro sobre o fundo) */
-  --seele-linha:          #201E1B; /* ansi 234 · borda 1px padrão */
-  --seele-linha-forte:    #3D3934; /* ansi 237 · controle, painel ativo, réguas */
-  --seele-osso:           #EAE3CF; /* ansi 254 · texto corrido, creme */
-  --seele-osso-apagado:   #A39D92; /* ansi 247 · texto secundário */
-  --seele-laranja-nerv:   #F47732; /* ansi 166 · acento primário institucional */
-  --seele-laranja-fraco:  #331704; /* ansi 234 · preenchimento laranja */
-  --seele-vermelho-alerta:#FF6262; /* ansi 203 · EXCLUSIVO alerta e queda de conexão */
-  --seele-vermelho-fraco: #2F1413; /* ansi 234 · preenchimento de alerta */
-  --seele-fosforo:        #6BFFB6; /* ansi 85 · telemetria e valores nominais */
-  --seele-fosforo-fraco:  #06220F; /* ansi 234 · preenchimento nominal */
-  --seele-padrao-azul:    #2F8FE0; /* ansi 32 · identidade verificada */
-  --seele-azul-fraco:     #04182B; /* ansi 233 · preenchimento de identidade */
+     O índice ANSI 256 ao lado de cada cor é o vizinho mais próximo dela na
+     paleta de 256 (16–255). **A TUI não lê este arquivo**: ela segue com
+     `seele-tokens.json`, que continua com a paleta do terminal, porque um
+     terminal não tem grafite para mostrar e a degradação de truecolor foi
+     medida contra aquela paleta. Contraste medido sobre --seele-negro-painel,
+     a superfície mais clara das duas e por isso o pior caso para texto claro.
+
+     As duas superfícies são as do protótipo: #17181E embaixo (trilha de
+     servidores, topo, corpo) e #202127 em cima (conversa, painéis, diálogos).
+     O tom do meio, o das colunas de canais e de pessoas, **não é token** de
+     propósito: ele é `color-mix()` dos dois na própria folha, e assim
+     acompanha o tema de um MOD que reescreve fundo e painel. Um terceiro hex
+     aqui seria uma superfície que nenhum tema alcança. */
+  --seele-negro-absoluto: #17181E; /* ansi 234 · fundo 1: app, trilha, topo */
+  --seele-negro-painel:   #202127; /* ansi 235 · fundo 2: conversa, painel, diálogo */
+  --seele-linha:          #2F3039; /* ansi 236 · separador 1px entre colunas */
+  --seele-linha-forte:    #44454F; /* ansi 238 · borda de controle e de menu */
+  --seele-osso:           #F1F0F4; /* ansi 255 · texto */
+  --seele-osso-apagado:   #B4B3BF; /* ansi 249 · texto secundário · 7,7:1 */
+  --seele-laranja-nerv:   #F47732; /* ansi 208 · ação principal, foco, seleção · 5,8:1 */
+  --seele-laranja-fraco:  #3A2A25; /* ansi 236 · fundo do item selecionado */
+  --seele-vermelho-alerta:#FF6B6B; /* ansi 203 · perigo, alerta e queda de conexão */
+  --seele-vermelho-fraco: #3B2427; /* ansi 236 · preenchimento de alerta */
+  --seele-fosforo:        #7DD9A8; /* ansi 115 · quem fala, valor nominal */
+  --seele-fosforo-fraco:  #1E3329; /* ansi 236 · preenchimento nominal */
+  --seele-padrao-azul:    #5AA7EE; /* ansi 75 · identidade verificada */
+  --seele-azul-fraco:     #213040; /* ansi 236 · preenchimento de identidade (azul sobre ele 5,25:1; a ΔE 3,4 do que a casca deriva a um passo do grafite) */
 
   /* ---- placas da marca (docs/marca.md) ----
      A profundidade do ícone de app é cor plana deslocada, nunca sombra: as três
@@ -38,10 +57,13 @@
   --seele-placa-laranja-2:#C4400F;
   --seele-placa-laranja-3:#8E2A08;   /* placa mais próxima, sobre laranja */
 
-  /* ---- rótulo miúdo ----
-     A coordenada de cada painel (`A·01`, `B·02`, `C·02`), todo título de painel
-     e todo rótulo de 9–10px passam por este nome, e nunca por `osso-apagado`
-     direto.
+  /* ---- rótulo ----
+     Título de grupo («Canais de texto», «Na chamada · 2»), título de painel e
+     rótulo de campo passam por este nome, e nunca por `osso-apagado` direto.
+     Na 2.0 o rótulo deixou a caixa alta e o tracking largo: é texto de 12px em
+     Inter 600, como o título de grupo do protótipo. A história abaixo continua
+     valendo como piso: o valor novo mede 6,2:1 sobre o painel e 6,8:1 sobre o
+     fundo, acima dos 5,52:1 que a varredura cobrava.
 
      A decisão que `docs/tokens-achados.md` deixou pendente no achado 3 veio, e
      é a primeira das duas opções: subir a cor. `osso-apagado` mede 4,11:1 e
@@ -57,7 +79,7 @@
      custa de contraste"): sob o véu isto entrega 4,97:1, e dentro da faixa que
      desce, 4,81:1. Uma cor escolhida para bater 4,5:1 no vácuo chegaria à tela
      abaixo de AA nas duas condições em que a tela de fato é vista. */
-  --seele-rotulo-painel:  #8A847A;   /* ansi 102 · rótulo miúdo · 5,1:1 AA sobre o painel */
+  --seele-rotulo-painel:  #A09FAD;   /* ansi 247 · rótulo e título de grupo · 6,2:1 sobre o painel */
 
   /* O mesmo papel, uma camada acima — V02 da validação visual de 20/09/2026:
      «texto secundário pequeno e fraco».
@@ -68,18 +90,18 @@
      a outra ponta da mesma medida: 5,52:1 é o piso de onde a cor **precisa**
      estar, e num fundo limpo ela pode subir sem custo nenhum.
 
-     Medido: 6,99:1 sobre `negro-absoluto` e 6,82:1 sobre `negro-painel`.
+     Medido na 2.0: 9,0:1 sobre `negro-absoluto` e 8,2:1 sobre `negro-painel`.
 
      Um nome novo e não um valor mais claro no de cima: subir `rotulo-painel`
      mudaria também o rótulo sob a varredura, que é justamente onde o número
      foi escolhido. Dois papéis parecidos em duas condições diferentes são dois
      tokens. */
-  --seele-rotulo-claro:   #A39D92;   /* ansi 247 · rótulo miúdo em camada · 7,1:1 AA */
+  --seele-rotulo-claro:   #B9B8C4;   /* ansi 250 · rótulo em camada · 8,2:1 sobre o painel */
 
   /* Preenchimento de bloco em carga — o polígono MAGI que ainda não acendeu.
-     `#2B0F05`, e não `laranja-fraco #331704`: o comp v2 escureceu este valor
-     (inventário do comp, §11.5) e os dois convivem no mesmo desenho. */
-  --seele-laranja-carga:  #2B0F05;   /* ansi 234 · bloco em carga */
+     Um degrau abaixo de `laranja-fraco`, como no comp v2 (inventário do comp,
+     §11.5): os dois convivem no mesmo desenho. */
+  --seele-laranja-carga:  #2E211D;   /* ansi 235 · bloco em carga */
 
   /* ---- faixas da Taxa de Sincronização (specs/07, ADR 0024) ----
      Três, e não quatro: os cortes são os do comp v2, e quem os decide é o core
@@ -95,7 +117,14 @@
 
   /* ---- tipografia ---- */
   --seele-display: "Inter Tight", "Inter", "Helvetica Neue", Arial, sans-serif; /* títulos */
-  --seele-mono: var(--seele-pilha-mono); /* todo dado */
+  /* **A face do dado é Inter na 2.0.** `--seele-mono` é o interruptor que a API
+     de tema já tinha (`MEDIDAS_DA_API.fonte`, em `base.js`): o nome ficou, o
+     padrão passou a ser a pilha sans, e um MOD que pede `fonte: 'mono'` ganha a
+     interface monoespaçada de volta. Código, chave, endereço e identificador
+     que alguém compara letra a letra leem `--seele-codigo`, que é monoespaçada
+     sempre — um tema não tem por que embaralhar um `0` com um `O`. */
+  --seele-mono: var(--seele-pilha-sans); /* dado (o tema escolhe a pilha) */
+  --seele-codigo: var(--seele-pilha-mono); /* código e identificador, sempre mono */
 
   /* As duas pilhas que existem, nomeadas para poderem ser escolhidas.
      A API de tema deixa um MOD trocar `--seele-mono` entre elas, na sessão e
@@ -106,12 +135,15 @@
   --seele-jp: "Noto Sans JP", "Hiragino Kaku Gothic ProN", sans-serif; /* acento em kanji */
 
   --seele-cartela: 700;   /* peso de cartela */
-  --seele-tracking-cartela: -0.045em; /* Inter Tight fechada, como no canvas */
-  --seele-tracking-rotulo: 0.12em;
+  --seele-peso-titulo: 650; /* título de coluna e de cabeçalho (Inter Tight) */
+  --seele-tracking-cartela: -0.025em; /* Inter Tight levemente fechada, como no protótipo */
+  /* O rótulo deixou a caixa alta: sem ela, tracking largo só separa as letras
+     que a palavra precisa juntas. Fica um respiro mínimo para o 12px. */
+  --seele-tracking-rotulo: 0.01em;
 
   --seele-t-cartela: 56px;
-  --seele-t-titulo: 34px;
-  --seele-t-secao: 18px;
+  --seele-t-titulo: 22px;   /* nome do canal no cabeçalho */
+  --seele-t-secao: 16px;    /* título de coluna, de painel e de diálogo pequeno */
   --seele-t-corpo: 15px;
   --seele-t-dado: 14px;
   /* **Dez virou doze, e nove virou dez** — U04 da auditoria de 20/09/2026:
@@ -128,9 +160,12 @@
      alvos; não declarar conformidade sem medida». É o tamanho em que este
      rótulo, nesta face e com este tracking, deixa de pedir aproximação. O
      micro acompanha porque ele é a régua ao lado, e uma régua menor que o que
-     ela mede não ajuda ninguém. */
-  --seele-t-rotulo: 12px;   /* uppercase, tracking largo */
-  --seele-t-micro: 12px;    /* réguas e coordenadas */
+     ela mede não ajuda ninguém.
+
+     Na 2.0 o rótulo segue em 12px, agora em caixa baixa e peso 600 — ele
+     ficou mais legível sem crescer, porque a caixa baixa devolveu a altura de x. */
+  --seele-t-rotulo: 12px;   /* rótulo e título de grupo, sem caixa alta */
+  --seele-t-micro: 12px;    /* hora, contador, legenda */
 
   /* ---- espaçamento: múltiplos de célula ---- */
   --seele-celula-x: 8px;
@@ -142,34 +177,47 @@
   --seele-e6: 48px;
   --seele-e8: 64px;
 
-  /* ---- borda ---- */
+  /* ---- borda ----
+     Os raios do protótipo: 8px no controle (botão, campo, item de lista), 10px
+     no cartão e no menu, 13px no ícone de servidor, 14px no diálogo. A pílula
+     ficou só para o que é redondo de fato (ponto, contador, chip): o botão da
+     2.0 é um retângulo de canto suave, e não mais uma cápsula. */
   --seele-b: 1px;
   --seele-b-forte: 2px;
-  --seele-raio: 16px;          /* campo, cartão pequeno, caixa de código */
-  --seele-raio-painel: 24px;   /* painel de vidro */
-  --seele-raio-cartao: 18px;   /* linha de lista em cartão */
-  --seele-raio-icone: 12px;    /* avatar quadrado, ícone de servidor */
-  --seele-raio-miudo: 8px;     /* tecla, selo pequeno */
-  --seele-raio-pilula: 999px;  /* botão, chip, aba */
+  --seele-raio: 8px;           /* botão, campo, item de lista, caixa de código */
+  --seele-raio-painel: 14px;   /* diálogo, folha, painel destacado */
+  --seele-raio-cartao: 10px;   /* cartão, menu suspenso, linha em cartão */
+  --seele-raio-icone: 13px;    /* ícone de servidor, avatar quadrado */
+  --seele-raio-miudo: 6px;     /* tecla, selo, contador */
+  --seele-raio-pilula: 999px;  /* ponto, chip, contador redondo */
   --seele-sombra: none;
+  /* A única sombra do produto: a de quem flutua sobre a tela (menu suspenso,
+     popover, gaveta). Não é decoração — é o que separa uma camada solta do
+     painel embaixo dela quando os dois são grafite. O tema não a escreve. */
+  --seele-sombra-menu: 0 12px 32px rgba(0, 0, 0, 0.4);
 
-  /* ---- vidro (0.19) ----
-     O painel do canvas é branco a 3% sobre o negro, com borda a 7%: a grade
-     de pontos aparece por trás. Translúcidos de propósito; quem precisa de
-     opaco (o contraste medido) usa `negro-painel`. */
+  /* ---- camadas translúcidas ----
+     Branco em poucos por cento sobre o grafite: cartão sobre painel, botão
+     secundário, linha em hover. Translúcidos de propósito, porque assim servem
+     sobre as duas superfícies e sobre a de qualquer tema; quem precisa de opaco
+     (o contraste medido) usa `negro-painel`.
+
+     A grade de pontos da 0.19 saiu: o valor é transparente, e as folhas que
+     ainda a desenham desenham nada. O nome fica porque um MOD pode lê-lo. */
   --seele-vidro:            rgba(255, 255, 255, 0.03);
   --seele-vidro-borda:      rgba(255, 255, 255, 0.07);
-  --seele-controle:         rgba(255, 255, 255, 0.04);
+  --seele-controle:         rgba(255, 255, 255, 0.05);
   --seele-controle-borda:   rgba(255, 255, 255, 0.12);
-  --seele-controle-hover:   rgba(255, 255, 255, 0.08);
-  --seele-campo:            rgba(0, 0, 0, 0.55);
-  --seele-campo-borda:      rgba(255, 255, 255, 0.14);
-  --seele-grade-pontos:     rgba(255, 255, 255, 0.045);
-  --seele-tinta-no-acento:  #1A0A04; /* texto sobre o laranja cheio */
-  --seele-laranja-claro:    #FFB48A; /* texto de chip laranja */
-  --seele-laranja-hover:    #FFA070;
-  --seele-azul-claro:       #9CCBF5; /* texto de chip azul */
+  --seele-controle-hover:   rgba(255, 255, 255, 0.09);
+  --seele-campo:            rgba(0, 0, 0, 0.18);
+  --seele-campo-borda:      rgba(255, 255, 255, 0.13);
+  --seele-grade-pontos:     rgba(255, 255, 255, 0);
+  --seele-tinta-no-acento:  #21160F; /* texto sobre o laranja cheio · 6,3:1 */
+  --seele-laranja-claro:    #FFB284; /* texto do item selecionado · 7,8:1 sobre laranja-fraco */
+  --seele-laranja-hover:    #FFA070; /* hover do principal e cor do anel de foco */
+  --seele-azul-claro:       #A9CFF5; /* texto de chip azul */
   --seele-vermelho-claro:   #FFC9C9; /* texto de botão de perigo */
+  --seele-veu:              rgba(12, 12, 18, 0.66); /* o que escurece a tela atrás de uma gaveta ou diálogo */
 }
 
 /* specs/07: movimento é diagnóstico, nunca decorativo. */
@@ -190,11 +238,11 @@
   --seele-border: var(--seele-linha);
   --seele-control-border: var(--seele-linha-forte);
   --seele-accent: var(--seele-laranja-nerv);
-  --seele-selected: #1A1814;
+  --seele-selected: #2A2B33;
   --seele-ui: var(--seele-pilha-sans); /* texto de interface (0.19) */
   --seele-alert: var(--seele-vermelho-alerta);
   --seele-radius: var(--seele-raio);
-  --seele-header-height: 64px;
+  --seele-header-height: 72px;
   --seele-status-height: 32px;
   --seele-content-width: 1120px;
   --seele-form-width: 480px;

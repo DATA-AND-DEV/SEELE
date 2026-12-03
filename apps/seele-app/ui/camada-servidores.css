@@ -83,7 +83,7 @@
 }
 
 .servidor-endereco {
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 12px;
   color: var(--seele-rotulo-painel);
   overflow: hidden;
@@ -127,7 +127,7 @@
   color: var(--seele-osso-apagado);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 

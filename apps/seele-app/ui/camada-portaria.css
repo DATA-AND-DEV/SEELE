@@ -49,9 +49,10 @@
 }
 
 /* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada — o negro quente com a
-   grade de pontos e, sobre ele, painéis de vidro de 24px separados por 12px: o
-   cabeçalho, a fila e as camadas de entrada. */
+   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
+   por 12px: o cabeçalho, a fila e as camadas de entrada. Na 2.0 (Frequência) o
+   fundo é o grafite liso, sem a grade de pontos, e os painéis deixaram o vidro
+   pelos raios de `tokens.css`. */
 .portaria-caixa {
   position: relative;
   box-sizing: border-box;
@@ -63,10 +64,9 @@
   gap: 12px;
   padding: 16px;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   box-shadow: var(--seele-sombra);
   overflow: hidden;
 }
@@ -104,7 +104,7 @@
   padding: 2px 12px;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   border: var(--seele-b) solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -141,12 +141,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .portaria-fechar:hover { background: var(--seele-controle-hover); }
-.portaria-fechar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.portaria-fechar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O corpo é uma grade de duas colunas: a fila e o histórico à esquerda (a
    decisão que a pessoa veio tomar, e por isso a coluna larga), as camadas de
@@ -296,7 +296,7 @@
 }
 
 #portaria-ligar:hover::before { border-color: var(--seele-osso-apagado); }
-#portaria-ligar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; border-radius: var(--seele-raio-pilula); }
+#portaria-ligar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; border-radius: var(--seele-raio); }
 
 /* O estado em palavras, e nunca só por cor ou por posição de um interruptor.
    `specs/06-clientes-gui.md` pede a palavra, e aqui ela é o que separa «senha
@@ -373,7 +373,7 @@
   padding: 16px 18px;
   border: var(--seele-b) solid var(--seele-controle-borda);
   background: color-mix(in srgb, var(--seele-osso) 3.5%, transparent);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 .portaria-cartao:not(:has(.portaria-veredito)) {
@@ -420,9 +420,9 @@
 .portaria-impressao {
   margin: 0;
   padding: 10px 14px;
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-azul-claro);
   background: color-mix(in srgb, var(--seele-azul-fraco) 70%, transparent);
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-padrao-azul) 40%, transparent);
@@ -445,7 +445,7 @@
 .portaria-diz {
   font-family: var(--seele-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -476,7 +476,7 @@
   color: var(--seele-osso-apagado);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .portaria-veredito-sim {
@@ -594,7 +594,7 @@
   flex-direction: column;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
 }
 
@@ -754,7 +754,7 @@
 .portaria-quem-nome.ausente { font-style: italic; color: var(--seele-osso-apagado); }
 
 .portaria-quem-impressao {
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 11px;
 }
 

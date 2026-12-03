@@ -148,7 +148,7 @@
   color: var(--seele-osso);
 }
 
-.chamada-barra .rotulo { font-size: var(--seele-t-rotulo); letter-spacing: 0.18em; }
+.chamada-barra .rotulo { font-size: var(--seele-t-rotulo); letter-spacing: 0.01em; }
 
 /* As duas notas da barra ficam numa linha só. A barra tem altura fixa para
    alinhar com o cabeçalho da tela de operação, e uma nota que quebrasse em duas
@@ -183,7 +183,7 @@
   background: var(--seele-negro-painel);
   margin: 16px 24px 0;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   overflow: hidden;
 }
 
@@ -257,7 +257,6 @@
   font: inherit;
   font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-osso-apagado);
   background: var(--seele-negro-painel);
   border: 0;
@@ -336,7 +335,7 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   padding: 4px 10px;
   cursor: pointer;
 }
@@ -363,7 +362,7 @@
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
 }
 
@@ -568,7 +567,7 @@
   font-family: var(--seele-display);
   font-weight: var(--seele-cartela);
   font-size: 16px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 1.05;
 }
 
@@ -582,7 +581,7 @@
    aparecendo em forma além de aparecer escrito. */
 /* No título, e não no botão: o título tem peso próprio e venceria a herança —
    a regra ficaria escrita, correta e sem efeito nenhum. */
-.chamada-acao-at .chamada-acao-titulo { font-weight: 900; }
+.chamada-acao-at .chamada-acao-titulo { font-weight: 700; }
 
 .chamada-acao-at[data-ativo="sim"] {
   background: var(--seele-laranja-nerv);
@@ -622,7 +621,7 @@
   box-shadow: inset 0 0 0 var(--seele-b) var(--seele-vermelho-alerta);
 }
 
-.chamada-acao-ejetar .chamada-acao-titulo { font-weight: 900; }
+.chamada-acao-ejetar .chamada-acao-titulo { font-weight: 700; }
 .chamada-acao-ejetar .chamada-acao-glifo,
 .chamada-acao-ejetar .nota { color: inherit; }
 
@@ -654,7 +653,7 @@
   font-family: var(--seele-mono);
   font-size: var(--seele-t-micro);
   font-weight: normal;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   /* Aceso, e é do comp: dos rótulos de 9px desta tela, só este é laranja — ele
      é o nome do painel inteiro. */
   color: var(--seele-laranja-nerv);
@@ -682,7 +681,7 @@
 .chamada-monitor .rotulo {
   margin: 0;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
 }
 
 /* Quem está falando agora, em 26px. Vem de `people.filter(speaking)`, que o
@@ -691,10 +690,10 @@
 .chamada-falando-nome {
   margin: 0;
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 18px;
   line-height: 1.1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
   overflow-wrap: anywhere;
 }
@@ -890,7 +889,7 @@ body[data-vendo-tela="sim"] .varredura {
   margin: 8px 0 0;
   font-family: var(--seele-display);
   font-size: 12px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   text-align: center;
   color: var(--seele-vermelho-alerta);
 }
@@ -920,7 +919,7 @@ body[data-vendo-tela="sim"] .varredura {
   border-bottom: var(--seele-b) solid var(--seele-linha);
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 .chamada-topo, .chamada-acoes { background: var(--seele-negro-absoluto); }
 #chamada-grade { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); align-content: start; }
@@ -967,7 +966,7 @@ body[data-vendo-tela="sim"] .varredura {
   border-radius: var(--seele-raio-pilula);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   white-space: nowrap;
 }
@@ -981,7 +980,7 @@ body[data-vendo-tela="sim"] .varredura {
   background: color-mix(in srgb, var(--seele-vermelho-fraco) 70%, transparent);
   color: var(--seele-vermelho-alerta);
 }
-.chamada-campo .rotulo { font-size: 11px; letter-spacing: 0.06em; }
+.chamada-campo .rotulo { font-size: 11px; letter-spacing: 0.01em; }
 
 /* Por onde a ligação anda, quando não é direto (alcance, onda 4, parte C):
    dentro da pílula do estado, depois de CONEXÃO NO AR, um tom abaixo dela.
@@ -1024,7 +1023,7 @@ body[data-vendo-tela="sim"] .varredura {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-weight: 500;
@@ -1049,7 +1048,7 @@ body[data-vendo-tela="sim"] .varredura {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-weight: 500;
@@ -1090,7 +1089,7 @@ body[data-vendo-tela="sim"] .varredura {
 #tela-sessao[data-vista="ligacao"] .operador {
   margin: 0;
   padding: 8px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-painel);
   border: 1px solid var(--seele-controle-borda);
   background: color-mix(in srgb, var(--seele-osso) 5%, transparent);
 }
@@ -1154,7 +1153,7 @@ body[data-vendo-tela="sim"] .varredura {
      fica só dentro do vídeo (`.chamada-palco-imagem`). */
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
 }
 /* Sem transmissão, sem caixa: o `display: flex` da moldura venceria o
    `hidden`, e a caixa vazia voltaria. */
@@ -1176,7 +1175,7 @@ body[data-vendo-tela="sim"] .varredura {
 :root:not([data-casca="celular"]) #palco .chamada-palco-volume {
   min-height: 36px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -1201,7 +1200,7 @@ body[data-vendo-tela="sim"] .varredura {
 :root:not([data-casca="celular"]) .chamada-cartao {
   padding: 0;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 :root:not([data-casca="celular"]) .chamada-cartao[data-fala="sim"] {
@@ -1231,7 +1230,7 @@ body[data-vendo-tela="sim"] .varredura {
   position: relative;
 }
 .chamada-cartao-abrir:hover { background: var(--seele-vidro); }
-.chamada-cartao-abrir:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: -4px; }
+.chamada-cartao-abrir:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -4px; }
 .chamada-avatar-caixa { position: relative; flex: 0 0 auto; display: inline-flex; }
 :root:not([data-casca="celular"]) .chamada-avatar {
   width: 72px;
@@ -1277,7 +1276,7 @@ body[data-vendo-tela="sim"] .varredura {
   flex: 0 0 auto;
   margin: 12px 22px 0;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   font-family: var(--seele-ui);
   font-size: 14px;
   line-height: 1.4;

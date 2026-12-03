@@ -63,7 +63,7 @@
   padding: 32px 36px;
   background: color-mix(in srgb, var(--seele-osso) 4%, var(--seele-negro-painel));
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
   overflow: hidden;
 }
 
@@ -111,7 +111,7 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -195,7 +195,7 @@
   min-width: 24px;
   box-sizing: border-box;
   padding: 0 var(--seele-e1);
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: var(--seele-t-micro);
   font-weight: 400;
   letter-spacing: 0;
@@ -239,7 +239,7 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
