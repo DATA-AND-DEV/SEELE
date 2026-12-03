@@ -1308,3 +1308,57 @@ body[data-vendo-tela="sim"] .varredura {
 .chamada-barras[data-faixa="Critical"] { color: var(--seele-sync-critico); }
 .chamada-barras[data-faixa="Degraded"] i:nth-child(3),
 .chamada-barras[data-faixa="Critical"] i:nth-child(n+2) { background: var(--seele-controle-borda); }
+
+/* ---------- a tela compartilhada cabe no palco (2.0) ----------
+   O palco divide a altura com a grade (`flex: 1 1 40%`), mas a fileira com
+   quebra (`flex-wrap`) não passa essa altura à imagem: a tela crescia até o
+   `max-height: 60vh` e a parte de baixo ficava sob a rolagem do palco (a
+   1440 × 900, 540 px de imagem num palco de 380). Como no protótipo
+   (`desktop-chamada`, `desktop-compartilhar`), a tela inteira cabe na moldura:
+   o palco vira uma grade (a fileira de cima, a imagem com o que sobra, o
+   aperto embaixo) e a imagem é `contain` na altura do palco. Só onde a
+   fileira de cima cabe numa linha: mais estreito, fica a fileira com quebra
+   de antes, que rola. Na tela cheia (`body[data-cinema]`) vale a regra dela. */
+:root:not([data-casca="celular"]) #vista-chamada { container: vista-chamada / inline-size; }
+@container vista-chamada (min-width: 820px) {
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 0;
+    row-gap: 0;
+    overflow: hidden;
+  }
+  /* Com a tela no ar, ela é o maior quadro (protótipo): as pessoas descem
+     para o cartão compacto que a janela baixa já usa (retrato e nome lado a
+     lado, fileira de 96 px, `redesenho-019-mods.css`), e o palco fica com a
+     altura que sobra. */
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade { grid-auto-rows: minmax(96px, auto); }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-abrir { flex-direction: row; padding: 12px 16px; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-nome { min-width: 0; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-titulo { grid-area: 1 / 1; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-razao {
+    grid-area: 1 / 2;
+    min-width: 0;
+    margin: 0 0 0 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-mudo { grid-area: 1 / 3; margin: 0 0 0 10px; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-volume { grid-area: 1 / 4; margin: 0 0 0 10px; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-cheia { grid-area: 1 / 5; margin: 0 0 0 10px; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-parar-de-assistir { grid-area: 1 / 6; margin: 0 14px 0 10px; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-corpo {
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch;
+    min-height: 0;
+  }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-aperto { grid-area: 3 / 1 / 4 / -1; }
+  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-imagem {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+    max-height: none;
+  }
+}
