@@ -105,6 +105,7 @@
      (ver o topo dele), e antes das do celular e de `acessibilidade.css`, que
      vencem por virem depois (o texto do sistema e o alto contraste). -->
 <link rel="stylesheet" href="navegacao-2.css">
+<link rel="stylesheet" href="fidelidade-2.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -153,6 +154,11 @@
 -->
 <header id="barra-janela" class="barra-janela" data-plataforma="" data-tauri-drag-region>
   <span class="barra-marca" data-tauri-drag-region>SEELE</span>
+  <!-- A Chama e o nome, como no alto do protótipo aprovado da 2.0 («SEELE |
+       Aplicativo», sem o «Aplicativo»): `fidelidade-2.css` mostra este e
+       esconde o `.barra-marca` de texto. Partes da barra que arrastam, como as
+       outras. -->
+  <span class="barra-assinatura" data-tauri-drag-region><img class="barra-chama" src="marca-simbolo.svg" width="20" height="20" alt="" data-tauri-drag-region><span class="barra-nome" data-tauri-drag-region><b data-tauri-drag-region>SEE</b>LE</span></span>
   <span class="barra-servidor" data-tauri-drag-region>
     <span id="barra-servidor-nome" class="barra-servidor-nome" data-tauri-drag-region></span>
     <span id="barra-servidor-sub" class="barra-servidor-sub" data-tauri-drag-region></span>
@@ -1483,10 +1489,14 @@
       imagem se reconhece de relance, três letras se leem.
     -->
     <nav class="trilha" aria-labelledby="trilha-titulo">
-      <!-- A marca no alto da trilha: a Chama (Interface 2.0). O arquivo é o
-           símbolo oficial do pacote da marca, e não uma cópia do desenho aqui:
-           trocar a marca é trocar `marca-simbolo.svg`. Desenho, e não dado. -->
-      <img class="trilha-logo" src="marca-simbolo.svg" width="32" height="32" alt="" aria-hidden="true">
+      <!-- **Início no alto da trilha** (Interface 2.0, fidelidade ao protótipo
+           aprovado: a casa, e um separador abaixo dela). Abre «Meus
+           servidores», o mesmo caminho do item do menu do servidor
+           (`abrirServidores`). A Chama, que morava aqui, subiu para a faixa do
+           alto, onde o protótipo a desenha. -->
+      <button id="trilha-inicio" class="trilha-inicio" type="button"
+              aria-label="Meus servidores" title="Meus servidores" data-glifo="casa"></button>
+      <span class="trilha-separador" aria-hidden="true"></span>
       <h2 id="trilha-titulo" class="trilha-titulo">Redes</h2>
       <!--
         **As sessões abertas, o servidor no ar e o histórico, separados** (E3 da
@@ -1646,15 +1656,18 @@
           <p id="relatorio-perfis-erro" class="nomear-erro" role="alert" hidden></p>
           <button id="relatorio-perfis-entendi" class="botao-fantasma" type="button">Entendi</button>
         </section>
-        <div class="canais-cabeca">
-          <!--
-            **O código do painel saiu.** `B·03` era herança do comp v2, que
-            numerava os painéis como um console numera módulos. A comp da 0.9.0
-            não os traz, e o espaço vale mais para os botões que agem.
-          -->
-          <h2 class="painel-titulo"><span>Salas de voz</span></h2>
-          <button id="nova-voice_room" class="painel-acao" type="button"
-                  aria-label="Nova sala de voz" title="nova sala de voz">+</button>
+        <!--
+          **Os canais de texto vêm antes das salas de voz** (Interface 2.0,
+          fidelidade ao protótipo aprovado: «Canais de texto», depois «Salas de
+          voz», com esses títulos). O `+` de criar e a ajuda continuam nos
+          títulos, e no computador só aparecem com o ponteiro ou o foco no grupo
+          (`fidelidade-2.css`): o protótipo não os desenha, e o app os tem de
+          verdade.
+        -->
+        <div class="canais-cabeca canais-cabeca-linhas">
+          <h2 class="painel-titulo"><span>Canais de texto</span></h2>
+          <button id="nova-linha" class="painel-acao" type="button"
+                  aria-label="Novo canal" title="novo canal">+</button>
           <!--
             A ajuda, e ela fica aqui por um motivo: é neste canto que a pessoa
             encontra primeiro as palavras deste produto — o que é uma sala de
@@ -1664,15 +1677,14 @@
           <button id="ajuda-abrir" class="painel-acao painel-ajuda" type="button"
                   aria-label="Ajuda: o vocabulário do SEELE e as teclas">?</button>
         </div>
-        <ul id="lista-voice_rooms" class="canais"></ul>
-
-
-        <div class="canais-cabeca canais-cabeca-linhas">
-          <h2 class="painel-titulo"><span>Canais</span></h2>
-          <button id="nova-linha" class="painel-acao" type="button"
-                  aria-label="Novo canal" title="novo canal">+</button>
-        </div>
         <ul id="lista-linhas" class="canais"></ul>
+
+        <div class="canais-cabeca canais-cabeca-salas">
+          <h2 class="painel-titulo"><span>Salas de voz</span></h2>
+          <button id="nova-voice_room" class="painel-acao" type="button"
+                  aria-label="Nova sala de voz" title="nova sala de voz">+</button>
+        </div>
+        <ul id="lista-voice_rooms" class="canais"></ul>
 
         <!--
           As entradas que os MODs deste servidor registram - ADR 0052.
@@ -1741,7 +1753,9 @@
           nenhuma lógica de voz mora aqui (`painel-chamada.js`).
         -->
         <section id="painel-chamada" class="painel-chamada" aria-labelledby="painel-chamada-sala-nome" hidden>
-          <p id="painel-chamada-qualidade" class="painel-chamada-qualidade" role="status"></p>
+          <!-- «Conexão boa» abre os detalhes técnicos (a faixa `#telemetria`). -->
+          <button id="painel-chamada-qualidade" class="painel-chamada-qualidade" type="button"
+                  aria-controls="telemetria" aria-expanded="false"></button>
           <button id="painel-chamada-sala" class="painel-chamada-sala" type="button">
             <span id="painel-chamada-sala-nome" class="painel-chamada-sala-nome"></span>
             <span id="painel-chamada-servidor" class="painel-chamada-servidor"></span>
@@ -2493,7 +2507,11 @@
           -->
           <span id="compositor-ferramentas" class="compositor-ferramentas"></span>
           <button id="botao-enviar" class="compor-enviar" type="submit"
-                  aria-label="Enviar a mensagem">Enviar<svg class="compor-enviar-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+                  aria-label="Enviar a mensagem"><svg class="compor-enviar-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 16-8-6 16-2-7zM12 13l8-9"/></svg>Enviar</button>
+          <!-- A dica do Enter sob o campo, como no protótipo aprovado da 2.0;
+               só no computador (`fidelidade-2.css`): no celular o Return quebra
+               a linha e só o Enviar envia (`CASCA.enterEnvia`). -->
+          <p id="compor-dica" class="compor-dica" aria-hidden="true">Enter envia · Shift+Enter quebra a linha</p>
         </form>
       </div>
     </section>
@@ -2532,7 +2550,7 @@
     -->
     <section class="painel painel-pessoas" aria-labelledby="titulo-pessoas">
       <h2 id="titulo-pessoas" class="pessoas-cartela">
-        <span>Pessoas</span>
+        <span>Membros</span>
         <!--
           A contagem é do que a lista de fato carrega — quantas pessoas estão em
           salas de voz —, e o rótulo diz isso por extenso. Um número solto ao
@@ -2587,6 +2605,10 @@
         em `camada-moderar.js`): só para quem pode banir, e só num servidor que
         tem a lista. No celular ela não aparece — moderar é pelo computador.
       -->
+      <!-- «Convidar pessoas» sob a lista, como no protótipo aprovado da 2.0: o
+           mesmo item do menu do servidor (`menu-servidor-convidar`), com a
+           mesma regra de quem o vê (`desenharPessoas`). -->
+      <button id="pessoas-convidar" class="pessoas-convidar" type="button" hidden><svg class="icone-ui" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 20v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M18 6v6m-3-3h6"/></svg>Convidar pessoas</button>
       <button id="abrir-banidos" class="roster-banidos" type="button" hidden></button>
       <!--
         O perfil de outra pessoa (0.19, §5.3): uma folha à direita, no lugar do
@@ -2689,7 +2711,18 @@
     cartão dela, na faixa, onde está o nome de quem ele mede. O que desce é só
     a média, que não é de ninguém.
   -->
-  <footer class="telemetria">
+  <!--
+    **Os números da conexão são «Detalhes técnicos», recolhidos** (Interface
+    2.0, fidelidade ao protótipo aprovado e ao `DESIGN-APP.md`: «termos que a
+    pessoa precisa procurar num painel externo em Detalhes técnicos, fechado ao
+    abrir»). No computador a faixa só abre ao apertar «Conexão boa» (o painel
+    da chamada e o cabeçalho da chamada; `alternarDetalhesTecnicos`, em
+    `tela-sessao.js`). Fechada, ela só aparece com o que precisa ser visto sem
+    pedir: a falha do áudio deste aparelho e o que um MOD pôs na faixa
+    (`fidelidade-2.css`, seção 8).
+  -->
+  <footer id="telemetria" class="telemetria" aria-labelledby="telemetria-titulo">
+    <span id="telemetria-titulo" class="telemetria-titulo">Detalhes técnicos</span>
     <span id="tel-estado" class="telemetria-estado" data-estado="normal">Normal</span>
     <span class="metrica"><b class="rotulo">Atraso</b> <span id="tel-rtt">·</span></span>
     <span class="metrica"><b class="rotulo">Oscilação</b> <span id="tel-jit">·</span></span>
@@ -2783,6 +2816,8 @@
       decorava. Se um dia o protocolo disser qual subsistema mudou e para quê,
       este é o lugar dela de volta.
     -->
+    <button id="telemetria-fechar" class="telemetria-fechar" type="button"
+            aria-label="Fechar os detalhes técnicos" title="fechar os detalhes técnicos">×</button>
   </footer>
 </section>
 

@@ -4790,6 +4790,8 @@ const FRASES_DA_FICHA = Object.freeze({
  * «responder», sozinho e repetido em toda fileira, não diz a qual.
  */
 const FRASES_DA_CONVERSA = Object.freeze({
+  // O canal sem mensagens, com a frase do protótipo aprovado da 2.0.
+  canalVazio: "Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.",
   responder: "responder",
   responderA: (quem, hora) => `responder à mensagem de ${quem} das ${hora}`,
   editar: "editar",
