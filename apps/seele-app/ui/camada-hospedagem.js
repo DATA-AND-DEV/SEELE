@@ -90,7 +90,7 @@ async function pararDeHospedarOMeuServidor() {
 }
 
 $("boot-voltar-ao-meu-servidor").addEventListener("click", () => {
-  irAoServidorHospedado().catch((falha) => console.warn("VOLTAR AO MEU SERVIDOR:", falha));
+  irAoServidorHospedado().catch((falha) => console.warn("Voltar ao meu servidor:", falha));
 });
 
 $("boot-parar-de-hospedar").addEventListener("click", () => {

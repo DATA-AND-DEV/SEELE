@@ -1835,7 +1835,7 @@ const FRASES = {
 
     // Por que um texto colado não é um convite. O Rust devolve o nome da
     // falha; a frase é daqui, como todas as outras.
-    DominioDescontinuado: "Este endereço foi aposentado. Peça um link novo.",
+    DominioDescontinuado: "Este link não funciona mais. Peça um link novo.",
     EsquemaDesconhecido: "Isto não é um link do SEELE.\nCopie o link inteiro da mensagem que você recebeu.",
     // As variantes de um link que chegou estragado dizem a mesma coisa a quem
     // lê: ninguém distingue o endereço, a impressão, o convite ou a sala de
@@ -2247,7 +2247,7 @@ const FRASES_DO_CONVITE = Object.freeze({
   // O estado da camada COMO SE ENTRA, em palavras.
   camada: (valendo) =>
     valendo === 0
-      ? "nenhum convite valendo"
+      ? "Nenhum convite valendo"
       : `${valendo} ${valendo === 1 ? "convite valendo" : "convites valendo"}`,
 });
 

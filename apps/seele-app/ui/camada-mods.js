@@ -2383,7 +2383,7 @@ async function desenharOsContadoresDaSessao() {
       .map(
         (m) =>
           `#${m.instancia} ${m.id} (sessão ${m.geracao}, ${m.hash}…)` +
-          (m.encerrando ? " ENCERRANDO" : "") +
+          (m.encerrando ? " encerrando" : "") +
           ` · fila ${m.entrada_na_fila}↓/${m.saida_na_fila}↑` +
           (m.saida_recusadas + m.entrada_recusadas > 0
             ? ` · recusadas ${m.entrada_recusadas}↓/${m.saida_recusadas}↑`
@@ -2440,7 +2440,7 @@ function linhaDePacoteNoCache(pacote) {
         // roda como sempre rodou.
         : APIS_DO_SERVIDOR_0_15.includes(dele)
           ? "Este mod foi feito para uma versão antiga do SEELE (servidor 0.15). "
-            + "Procure uma versão nova dele no catálogo, ou hospede com a versão 0.15 do servidor, que roda o mod como está. "
+            + "Procure uma versão nova dele no catálogo, ou hospede com a versão 0.15 do servidor, pela tela de versões do SEELE, que roda o mod como está. "
             + `(Versão dos mods: ${dele}; este SEELE: ${APIS_ACEITAS_DITAS_E}.)`
           // Uma mais velha que essas, como as do layout antigo, nenhum
           // servidor de hoje roda (lote 58-1, rodada 2): só a versão nova serve.

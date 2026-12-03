@@ -281,7 +281,7 @@ function instalarConversasPessoaisWeb() {
         ["saída de som", typeof AudioContext === "function" && typeof AudioWorkletNode === "function"],
         ["microfone", typeof navigator.mediaDevices?.getUserMedia === "function"]].filter(([, existe]) => !existe).map(([nome]) => nome);
       if (faltam.length) {
-        const erro = new Error(`ESTE NAVEGADOR NÃO CONSEGUE FAZER LIGAÇÕES DE VOZ. Abra no Chrome, Edge, Firefox ou Safari atualizados (falta: ${faltam.join(", ")}).`);
+        const erro = new Error(`Este navegador não consegue fazer ligações de voz. Abra no Chrome, Edge, Firefox ou Safari atualizados (falta: ${faltam.join(", ")}).`);
         erro.capacidadeAusente = true; throw erro;
       }
       return criarServicoDeChamadasWeb({
@@ -394,7 +394,7 @@ function instalarConversasPessoaisWeb() {
         if (erro.status === 404 || String(erro.message).endsWith("SemRegistro")) {
           vista.fechar(); return { ausente: true };
         }
-        vista.falha(`NÃO DEU PARA LIGAR. Tente de novo daqui a pouco (${tecnicoCurto(erro)}).`); throw erro;
+        vista.falha(`Não foi possível ligar. Tente de novo daqui a pouco (${tecnicoCurto(erro)}).`); throw erro;
       }
     },
     atender: () => { abrirAudioNoGesto(); return servico?.atender({ apelido: nomeLocal() }); }, recusar: () => servico?.recusar(), encerrar: terminar,

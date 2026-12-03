@@ -693,7 +693,7 @@ async function convidarParaALigacao() {
 }
 
 $("ligacao-convidar").addEventListener("click", () => {
-  convidarParaALigacao().catch((falha) => console.warn("CONVIDAR:", falha));
+  convidarParaALigacao().catch((falha) => console.warn("Convidar:", falha));
 });
 
 $("ligacao-voltar").addEventListener("click", () => {

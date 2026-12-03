@@ -117,12 +117,12 @@ function cartao(pedido, botoes, veredito = null) {
   const apelido = elemento("p", "portaria-apelido");
   if (escolhido) {
     apelido.append(
-      elemento("span", "portaria-diz", "diz chamar-se"),
+      elemento("span", "portaria-diz", "Diz chamar-se"),
       elemento("span", "portaria-nome", `«${escolhido}»`),
     );
   } else {
     apelido.append(
-      elemento("span", "portaria-diz", "nome:"),
+      elemento("span", "portaria-diz", "Nome:"),
       elemento("span", "portaria-nome ausente", "sem nome"),
     );
   }

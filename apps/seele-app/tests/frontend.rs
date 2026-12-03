@@ -9491,7 +9491,7 @@ fn a_knock_is_identified_by_its_fingerprint_and_never_by_the_name_it_claims() {
 
     // And the nickname is presented as a claim rather than as a fact.
     assert!(
-        corpo.contains("diz chamar-se"),
+        corpo.contains("Diz chamar-se"),
         "the card states the nickname flatly, so it reads as identity rather \
          than as something the knocker asked to be called:\n{corpo}"
     );
