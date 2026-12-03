@@ -91,18 +91,18 @@ O instalador próprio (`apps/seele-instalador`) usa o mesmo `.ico` e o mesmo
 `.bmp`, sem cópia. `empacotar/marca-do-instalador.py` escreve só a lombada, pela
 mesma função do gerador; ele não desenha nada por conta própria.
 
-### A boas-vindas — a LE
+### A boas-vindas — a Chama
 
 Na primeira abertura (lista de servidores vazia), a entrada do computador mostra
-a **LE** acenando ao lado de «Boas-vindas ao SEELE», como no protótipo aprovado
-(`ui/boas-vindas.css`). A LE é personagem da marca, não a marca: ela não
-substitui a Chama em lugar nenhum, e não aparece no celular, que entra pelo
-convite.
+a **Chama** grande ao lado de «Boas-vindas ao SEELE» (`ui/boas-vindas.css`). O
+protótipo aprovado punha ali a LE acenando; o dono decidiu (dezembro de 2026)
+que os personagens SEE e LE são do site e **não entram no aplicativo** — nem na
+boas-vindas, nem em estado vazio, erro ou conexão, no computador, no celular ou
+na página. O app usa só a Chama.
 
-- WebP transparente, `ui/le-oi-260.webp` e `ui/le-oi-520.webp` — até duas vezes
-  a largura exibida, nunca mais;
-- o brilho laranja atrás dela e a sombra de chão sob os pés são CSS, com as
-  variáveis de `tokens.css`, e não pintados na imagem.
+- o mesmo `ui/marca-simbolo.svg` da trilha, sem cópia nem bitmap;
+- o brilho laranja atrás dela e a sombra no chão são CSS, com as variáveis de
+  `tokens.css`, e não pintados na imagem.
 
 ---
 
@@ -213,4 +213,4 @@ duas vezes, ele escreve os mesmos bytes.
 `specs/07-estetica.md` vale aqui inteiro: a estética é referência, não material
 do anime, e o 0034 continua de pé — nenhum frame, nenhum logotipo de terceiro
 entra no produto ou no repositório. A Chama, a LE e o SEE são desenho original
-do projeto; o nome sai numa fonte livre.
+do projeto (os dois personagens, só no site); o nome sai numa fonte livre.

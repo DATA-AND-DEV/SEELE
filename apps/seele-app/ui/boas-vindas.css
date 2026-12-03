@@ -1,10 +1,12 @@
 /* SEELE · a boas-vindas da entrada (`.boas-vindas`, dentro de `#tela-boot`).
 
    O herói do protótipo aprovado da 2.0 (`desktop-boas-vindas.png`, `Entry.tsx`,
-   `entry.css`): título e subtítulo à esquerda, LE acenando à direita, com o
-   brilho laranja atrás dela e a sombra de chão sob os pés desenhados aqui, e
-   não na imagem (ADR 0078). Só variáveis de `tokens.css`: o tema que troca o
-   laranja troca o brilho junto.
+   `entry.css`): título e subtítulo à esquerda, a Chama grande à direita, com o
+   brilho laranja atrás dela e a sombra no chão desenhados aqui, e não na
+   imagem (ADR 0078). No protótipo era a LE acenando; os personagens são do
+   site, e o dono decidiu que no app quem recebe é a Chama, a marca do app. Só
+   variáveis de `tokens.css`: o tema que troca o laranja troca o brilho junto
+   (a Chama, não: a palheta dela é dela, ADR 0078).
 
    **Quando aparece.** Na primeira abertura, que é quando a lista de servidores
    ainda está vazia: `camada-servidores.js` já mostra `#boot-servidores-vazio`
@@ -13,7 +15,7 @@
    respondeu que não há servidor — quem já tem servidor nunca a vê piscar.
 
    **Onde não aparece.** No celular: ele entra pelo convite, em
-   `celular-entrada.js`, e o protótipo não põe a LE na entrada do celular. */
+   `celular-entrada.js`, e o protótipo não põe herói na entrada do celular. */
 
 .boas-vindas {
   display: none;
@@ -53,13 +55,13 @@
   line-height: 1.55;
 }
 
-/* A LE: até 260 px de largura, que é o 1x do arquivo; o 2x é o de 520. */
+/* A Chama: até 220 px, o SVG da marca escalado (não há bitmap a respeitar). */
 .boas-vindas-arte {
   position: relative;
   isolation: isolate;
   justify-self: center;
-  width: clamp(160px, 18vw, 260px);
-  margin: 0;
+  width: clamp(140px, 15vw, 220px);
+  margin: 0 var(--seele-e3) var(--seele-e2) 0;
 }
 
 .boas-vindas-arte img {
@@ -77,31 +79,34 @@
   pointer-events: none;
 }
 
-/* O brilho: o laranja da casa a 14%, no peito dela, e nunca até a borda. */
+/* O brilho: o laranja da casa em volta da Chama, maior que ela e sem borda,
+   como o halo do herói do protótipo. */
 .boas-vindas-arte::before {
-  inset: 0;
-  background: radial-gradient(ellipse 48% 45% at 53% 48%,
-    color-mix(in srgb, var(--seele-laranja-nerv) 14%, transparent), transparent 75%);
+  inset: -45%;
+  background: radial-gradient(circle at 50% 56%,
+    color-mix(in srgb, var(--seele-laranja-nerv) 26%, transparent) 0%,
+    color-mix(in srgb, var(--seele-laranja-nerv) 10%, transparent) 38%,
+    transparent 68%);
 }
 
-/* A sombra de chão: sob o pé de apoio (à direita, como no protótipo). */
+/* A sombra no chão: a Chama flutua um pouco acima dela. */
 .boas-vindas-arte::after {
-  width: 38%;
-  height: 6%;
-  left: 62%;
-  top: 98.4%;
+  width: 62%;
+  height: 7%;
+  left: 50%;
+  top: 106%;
   transform: translate(-50%, -50%);
-  background: radial-gradient(ellipse, rgb(0 0 0 / 0.48), transparent 70%);
-  filter: blur(2px);
+  background: radial-gradient(ellipse, rgb(0 0 0 / 0.5), transparent 70%);
+  filter: blur(3px);
 }
 
 /* **Com um aviso de falha, o herói recolhe** (passada visual da 2.0). A falha
    da entrada (`#boot-erro`) e o «Testar a conexão» que vem com ela moram no pé
    da coluna do meio: com o herói inteiro por cima (título de 52 px, subtítulo
-   e a LE), a 1280 × 860 eles caíam abaixo da janela (`bancada/teste-de-
+   e a Chama), a 1280 × 860 eles caíam abaixo da janela (`bancada/teste-de-
    conexao.cjs`, B). O protótipo só desenha o herói sozinho, na primeira
    abertura; com uma falha a dizer, o que importa é ela: fica o título, numa
-   linha, e a LE e o subtítulo saem. */
+   linha, e a Chama e o subtítulo saem. */
 :root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])):has(#boot-erro:not([hidden])) .boas-vindas {
   padding-block: var(--seele-e2) 0;
 }
@@ -112,18 +117,18 @@
   font-size: 28px;
 }
 
-/* **Janela baixa: o herói encolhe pela altura** (a LE e o título acompanham a
+/* **Janela baixa: o herói encolhe pela altura** (a Chama e o título acompanham a
    altura da janela, e não só a largura), para as colunas da entrada
    começarem dentro da primeira tela. Acima de 900 px de altura, nada muda. */
 @media (max-height: 900px) {
-  .boas-vindas-arte { width: clamp(120px, min(18vw, 26vh), 260px); }
+  .boas-vindas-arte { width: clamp(110px, min(15vw, 22vh), 220px); }
   .boas-vindas-titulo { font-size: 44px; }
 }
 @media (max-height: 760px) {
   .boas-vindas-titulo { font-size: 36px; }
 }
 
-/* Janela estreita: a LE vai para cima do título, menor, como no protótipo. */
+/* Janela estreita: a Chama vai para cima do título, menor, como no protótipo. */
 @media (max-width: 720px) {
   :root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
     grid-template-columns: minmax(0, 1fr);
@@ -134,7 +139,8 @@
   }
   .boas-vindas-arte {
     order: -1;
-    width: min(50vw, 200px);
+    width: min(36vw, 140px);
+    margin: var(--seele-e3) 0 var(--seele-e3);
   }
 }
 

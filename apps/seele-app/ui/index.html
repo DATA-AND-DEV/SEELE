@@ -407,11 +407,13 @@
 
     <!--
       **A boas-vindas** (ADR 0078; o protótipo aprovado da 2.0,
-      `desktop-boas-vindas.png`): LE acenando para quem chega, com o título do
-      protótipo. O subtítulo do protótipo dizia «Não pedimos e-mail nem senha»,
-      e no app isso é falso: a conta opcional da 2.0 pede os dois
-      (`camada-conta.js`). O daqui diz que entrar pede só um nome, que a conta é
-      opcional, e para que ela serve.
+      `desktop-boas-vindas.png`): a Chama grande, com o brilho laranja, ao lado
+      do título do protótipo. No protótipo quem acenava era a LE; o dono decidiu
+      que os personagens (SEE e LE) são do site e não entram no app, e a marca
+      do app é a Chama (`marca-simbolo.svg`). O subtítulo do protótipo dizia
+      «Não pedimos e-mail nem senha», e no app isso é falso: a conta opcional
+      da 2.0 pede os dois (`camada-conta.js`). O daqui diz que entrar pede só um
+      nome, que a conta é opcional, e para que ela serve.
 
       Só na primeira abertura, e quem decide isso é o CSS (`boas-vindas.css`),
       sem script novo: a seção aparece enquanto a lista de servidores diz que
@@ -419,20 +421,17 @@
       `camada-servidores.js` já escreve). O `hidden` daquela nota nasce posto, e
       por isso quem já tem servidor não vê a boas-vindas piscar ao abrir.
 
-      Só no computador: o celular entra pelo convite (`celular-entrada.js`), e o
-      protótipo não põe a LE na entrada do celular.
+      Só no computador: o celular entra pelo convite (`celular-entrada.js`).
 
-      A LE é WebP transparente com até duas vezes a largura exibida (até 260 px
-      na tela, 520 px no arquivo); o brilho laranja e a sombra de chão são CSS.
+      A Chama é o SVG da marca, sem cópia; o brilho laranja é CSS.
     -->
     <section class="boas-vindas" aria-labelledby="boas-vindas-titulo">
       <div class="boas-vindas-texto">
         <h1 id="boas-vindas-titulo" class="boas-vindas-titulo">Boas-vindas ao SEELE</h1>
         <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, basta um nome. A conta, com e-mail e senha, é opcional: serve para usar a mesma identidade em outros aparelhos.</p>
       </div>
-      <figure class="boas-vindas-arte">
-        <img src="le-oi-260.webp" srcset="le-oi-260.webp 1x, le-oi-520.webp 2x"
-             width="260" height="322" alt="LE acena para quem chega." decoding="async">
+      <figure class="boas-vindas-arte" aria-hidden="true">
+        <img src="marca-simbolo.svg" width="200" height="200" alt="" decoding="async">
       </figure>
     </section>
 
