@@ -92,12 +92,11 @@
    fundo do tema; na 0.19 elas são vidro (`--seele-vidro`), e o que havia atrás
    delas era o `body`, com a cor da raiz: sob um tema claro, o texto escuro do
    tema ficava sobre o negro do produto (`bancada/tema-do-servidor.cjs`, §11).
-   O mesmo fundo do `body` — a cor e a grade de pontos —, lido em `#tela-sessao`,
-   onde o tema escreve: sem tema, o desenho não muda. */
+   O mesmo fundo do `body`, lido em `#tela-sessao`, onde o tema escreve: sem
+   tema, o desenho não muda. (A grade de pontos saiu na 2.0.) */
 :root:not([data-casca="celular"]) #tela-sessao {
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
 }
 
 /* ---------- topo ----------
@@ -318,7 +317,7 @@
   position: relative;
   width: 44px;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   overflow: visible;
 }
 
@@ -425,7 +424,7 @@
   width: 44px;
   margin-top: auto;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
   font-family: var(--seele-ui);
 }
 
@@ -924,7 +923,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
   flex: 0 0 auto;
   background: color-mix(in srgb, var(--seele-tinta-do-vidro, var(--seele-osso)) 5%, transparent);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 /* **A capa de uma pessoa** (`pessoa.capa`; rascunho da API 6, §4; tarefa 6):
@@ -2908,7 +2907,7 @@ button.linha-nome:hover { text-decoration: underline; }
   flex: 0 0 auto;
   margin: 0 12px 12px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-tinta-do-vidro, var(--seele-osso)) 6%, transparent);
 }
 .compor-enviar {
@@ -3230,7 +3229,7 @@ button.linha-nome:hover { text-decoration: underline; }
   gap: 0 8px;
   padding: 6px 10px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: var(--seele-raio-cartao);
 }
 .roster .pessoa:hover { background: var(--seele-controle); }
 .roster .pessoa.falando {
@@ -3462,7 +3461,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: var(--seele-controle-borda);
 }
 :root:not([data-casca="celular"]) .trilha-grupo { margin: 6px 0 0; font-size: 9px; letter-spacing: var(--seele-tracking-rotulo); color: var(--seele-rotulo-painel); }
-:root:not([data-casca="celular"]) .trilha-item { font-family: var(--seele-ui); font-weight: 600; font-size: 15px; border-radius: 14px; }
+:root:not([data-casca="celular"]) .trilha-item { font-family: var(--seele-ui); font-weight: 600; font-size: 15px; border-radius: var(--seele-raio-cartao); }
 /* A barra do servidor atual encosta na borda do vidro, e o vidro corta o que
    passa dele: o `overflow` da trilha é o que a escondia. */
 :root:not([data-casca="celular"]) #tela-sessao .paineis > .trilha { overflow-x: visible; overflow-y: auto; }
@@ -3516,7 +3515,7 @@ button.linha-nome:hover { text-decoration: underline; }
 /* ---------- salas de voz e canais ---------- */
 :root:not([data-casca="celular"]) .canais-cabeca .painel-titulo { font-size: 11px; }
 :root:not([data-casca="celular"]) .painel-acao { width: 28px; height: 28px; border-radius: var(--seele-raio); background: var(--seele-controle); border: 1px solid var(--seele-controle-borda); color: var(--seele-osso); }
-:root:not([data-casca="celular"]) .voice_room { padding: 10px 12px; border-radius: 16px; gap: 6px; }
+:root:not([data-casca="celular"]) .voice_room { padding: 10px 12px; border-radius: var(--seele-raio-cartao); gap: 6px; }
 :root:not([data-casca="celular"]) .voice_room .canal-cabeca { align-items: center; gap: 8px; }
 :root:not([data-casca="celular"]) .voice_room-nome::before { content: "\25C9"; margin-right: 8px; color: var(--seele-laranja-nerv); }
 :root:not([data-casca="celular"]) .voice_room-ocupacao { font-size: 12px; color: var(--seele-rotulo-painel); }
@@ -3560,7 +3559,7 @@ button.linha-nome:hover { text-decoration: underline; }
   gap: 10px 4px;
   padding: 12px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-tinta-do-vidro, var(--seele-osso)) 5%, transparent);
 }
 :root:not([data-casca="celular"]) .operador-topo,
@@ -3721,7 +3720,7 @@ button.linha-nome:hover { text-decoration: underline; }
   align-items: center;
   gap: 8px;
   padding: 10px 8px 8px;
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
 }
 /* **Sem a caixa preta** (0.19, pedido do dono depois do teste do 0.19.0-4): o
    canvas punha a linha de escrever e as ações numa caixa negra a 85% dentro da
@@ -3815,7 +3814,7 @@ button.linha-nome:hover { text-decoration: underline; }
   margin-top: 6px;
   padding: 10px 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 16px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-controle);
 }
 :root:not([data-casca="celular"]) .mensagem .anexo > .glifo { grid-area: ic; width: 18px; height: 18px; color: var(--seele-osso-apagado); }
@@ -4321,7 +4320,7 @@ button.mensagem-citacao { cursor: pointer; }
      raio de pílula as pontas cortavam o aviso. E o microfone vem antes: o
      DESLIGAR fecha a fileira. */
   :root:not([data-casca="celular"]) #tela-sessao[data-vista="ligacao"] .operador {
-    border-radius: 24px;
+    border-radius: var(--seele-raio-painel);
     padding: 12px 20px;
     margin: 8px 0 0;
   }
@@ -4376,7 +4375,10 @@ button.mensagem-citacao { cursor: pointer; }
    ========================================================================== */
 
 :root:not([data-casca="celular"]) #tela-sessao {
-  --freq-meio: color-mix(in srgb, var(--seele-negro-painel) 55%, var(--seele-negro-absoluto));
+  /* O tom do meio é um véu claro sobre o fundo, e não uma cor opaca: o fundo
+     do tema chega às colunas através dele (`bancada/tema-do-servidor.cjs`,
+     §11), e sem tema ele dá o grafite do meio do protótipo, entre o fundo e o painel. */
+  --freq-meio: rgba(255, 255, 255, 0.022);
   --freq-cabeca: color-mix(in srgb, var(--seele-negro-painel) 80%, var(--seele-negro-absoluto));
   --freq-cabeca-altura: 72px;
   background-color: var(--seele-negro-absoluto);
@@ -4523,7 +4525,7 @@ button.mensagem-citacao { cursor: pointer; }
   font-weight: 600;
   color: var(--seele-osso-apagado);
 }
-:root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa { font-size: 13px; color: var(--seele-osso-apagado); }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa { font-size: 13px; color: var(--seele-osso); }
 :root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa::before { content: none; }
 :root:not([data-casca="celular"]) #tela-sessao .voice_room-dentro { padding-left: 16px; }
 :root:not([data-casca="celular"]) #tela-sessao .voice_room-aqui { min-height: 20px; padding: 0 8px; border-radius: var(--seele-raio-miudo); font-size: 11px; font-weight: 600; letter-spacing: 0; }
@@ -4663,58 +4665,70 @@ button.mensagem-citacao { cursor: pointer; }
    ao lado, o Enviar no laranja do principal. O rótulo de cima («Sua mensagem
    em #canal») continua no documento para o leitor de tela e fica fora da
    vista: o campo já diz onde se escreve. */
-:root:not([data-casca="celular"]) #tela-sessao .compor {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas:
-    "rotulo rotulo rotulo"
-    "caixa anexar enviar"
-    "ferr ferr ferr";
-  margin: 0;
-  padding: 14px clamp(16px, 2.2vw, 36px) 12px;
-  border: 0;
-  border-top: 1px solid var(--seele-linha);
-  border-radius: 0;
-  background: var(--seele-negro-painel);
-  column-gap: 10px;
-  row-gap: 6px;
+/* Acima de 700px: abaixo disso a grade do compositor é a da janela estreita
+   (`#form-mensagem`, mais acima), que põe o anexo à esquerda e encolhe o
+   Enviar, e as duas grades não se somam. */
+@media (min-width: 701px) {
+  :root:not([data-casca="celular"]) #tela-sessao .compor {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "rotulo rotulo rotulo"
+      "caixa anexar enviar"
+      "ferr ferr ferr";
+    margin: 0;
+    padding: 14px clamp(16px, 2.2vw, 36px) 12px;
+    border: 0;
+    border-top: 1px solid var(--seele-linha);
+    border-radius: 0;
+    background: var(--seele-negro-painel);
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao #form-mensagem > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa {
+    margin: 0;
+    padding: 0 4px 0 14px;
+    min-height: 46px;
+    border: 1px solid var(--seele-campo-borda);
+    border-radius: var(--seele-raio);
+    background: var(--seele-campo);
+    align-items: center;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa:focus-within { border-color: var(--seele-laranja-nerv); }
+  :root:not([data-casca="celular"]) #tela-sessao .compor:has(textarea:focus-visible) > .compor-caixa { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+  :root:not([data-casca="celular"]) #tela-sessao .compor-caixa .prompt { display: none; }
+  :root:not([data-casca="celular"]) #tela-sessao .compor-caixa textarea { font-family: var(--seele-ui); font-size: 15px; background: none; border: 0; }
+  /* O anexo, só o ícone, entre o campo e o Enviar: o mesmo alvo de 46px. */
+  :root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar { grid-area: anexar; margin: 0; align-self: center; width: 46px; min-height: 46px; border-radius: var(--seele-raio); }
+  :root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+  :root:not([data-casca="celular"]) #tela-sessao .compor > #botao-enviar {
+    grid-area: enviar;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 0 18px;
+    border-radius: var(--seele-raio);
+    font-weight: 650;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao .compor > .compositor-ferramentas { margin: 0; }
 }
-:root:not([data-casca="celular"]) #tela-sessao #form-mensagem > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+@media (max-width: 700px) {
+  :root:not([data-casca="celular"]) #tela-sessao .compor { margin: 0; border: 0; border-top: 1px solid var(--seele-linha); border-radius: 0; background: var(--seele-negro-painel); }
+  :root:not([data-casca="celular"]) #tela-sessao #form-mensagem > label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :root:not([data-casca="celular"]) #tela-sessao #form-mensagem .compor-caixa { margin: 0; border: 1px solid var(--seele-campo-borda); border-radius: var(--seele-raio); background: var(--seele-campo); }
+  :root:not([data-casca="celular"]) #tela-sessao #form-mensagem .compor-caixa:focus-within { border-color: var(--seele-laranja-nerv); }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .paineis { padding: 0; gap: 0; }
 }
-:root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa {
-  margin: 0;
-  padding: 0 4px 0 14px;
-  min-height: 46px;
-  border: 1px solid var(--seele-campo-borda);
-  border-radius: var(--seele-raio);
-  background: var(--seele-campo);
-  align-items: center;
-}
-:root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa:focus-within { border-color: var(--seele-laranja-nerv); }
-:root:not([data-casca="celular"]) #tela-sessao .compor:has(textarea:focus-visible) > .compor-caixa { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
-:root:not([data-casca="celular"]) #tela-sessao .compor-caixa .prompt { display: none; }
-:root:not([data-casca="celular"]) #tela-sessao .compor-caixa textarea { font-family: var(--seele-ui); font-size: 15px; background: none; border: 0; }
-/* O anexo, só o ícone, entre o campo e o Enviar: o mesmo alvo de 46px. */
-:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar { grid-area: anexar; margin: 0; align-self: center; width: 46px; min-height: 46px; border-radius: var(--seele-raio); }
-:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
-:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-enviar {
-  grid-area: enviar;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: var(--seele-raio);
-  font-weight: 650;
-}
-:root:not([data-casca="celular"]) #tela-sessao .compor > .compositor-ferramentas { margin: 0; }
 
 /* ---------- as pessoas ---------- */
 /* O título da coluna é título, e não uma faixa laranja: o laranja é da ação
@@ -4775,7 +4789,8 @@ button.mensagem-citacao { cursor: pointer; }
   border: 0;
   border-bottom: 1px solid var(--seele-linha);
   border-radius: 0;
-  background: var(--freq-cabeca);
+  /* O pano da conversa (`bancada/navegacao-estreita.cjs`, §1). */
+  background: var(--seele-negro-painel);
 }
 :root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button { border-radius: var(--seele-raio); }
 :root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button[aria-expanded="true"] { color: var(--seele-laranja-claro); border-color: transparent; background: var(--seele-laranja-fraco); }
