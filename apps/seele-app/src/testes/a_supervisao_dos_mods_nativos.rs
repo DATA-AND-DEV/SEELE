@@ -618,6 +618,7 @@ fn nenhuma_geracao_morta_e_recusada_por_fora_de_recusar_se_morta() {
         ("async fn salvar_do_mod(", 2),
         ("async fn escolher_para_o_mod(", 2),
         ("fn pedaco_do_escolhido(", 1),
+        ("async fn porta_do_importador(", 1),
     ] {
         let feitas = sem_espaco(super::corpo_de(&fonte, funcao))
             .matches(&regra)
