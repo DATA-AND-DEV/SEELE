@@ -1795,6 +1795,11 @@ const FRASES = {
       "A CONEXÃO NÃO ESTÁ LEVANDO A CÂMERA NO RITMO DELA.\n" +
       "Parte da imagem ficou para trás; ela se refaz sozinha no quadro seguinte.",
     CameraBadSize: "ESTA CÂMERA ENTREGA UMA IMAGEM QUE O SEELE NÃO TRANSMITE.\nEscolha outra câmera no sistema e ligue de novo.",
+    // Servidor cego (ADR 0076): o envio, a edição, o anexo ou o convite sem a
+    // chave do grupo. A página usa o mesmo nome. O resto mora em `FRASES_DO_CEGO`.
+    AindaSemAChave:
+      "AINDA SEM A CHAVE DO GRUPO.\n" +
+      "Assim que alguém do grupo estiver conectado, a chave chega e dá para mandar.",
 
     ScreenShareUnavailable:
       "NÃO DEU PARA COMPARTILHAR A TELA.\n" +
@@ -5407,3 +5412,52 @@ const FRASES_DA_PONTE_NO_SERVIDOR = Object.freeze({
   marca: (ponte) => `entrou pela ponte de ${ponte}`,
 });
 // PONTE-NO-SERVIDOR-FIM
+
+// ---- servidor cego (ADR 0076) ----
+/**
+ * **O servidor cego** (`cego.js`): o selo no cabeçalho, o painel, a mensagem
+ * trancada, o aviso ao dono na primeira chave e o convite com a chave. O que
+ * o servidor vê e não vê é dito com a mesma precisão do ADR: nenhuma frase
+ * aqui promete mais do que a cifra entrega.
+ */
+const FRASES_DO_CEGO = Object.freeze({
+  selo: "SERVIDOR CEGO",
+  seloRotulo: "Servidor cego. Abrir o que isso quer dizer",
+  titulo: "SERVIDOR CEGO",
+  explicacao:
+    "O que vocês escrevem, mandam, falam e mostram fica trancado com uma chave que só quem está no grupo tem. " +
+    "Quem cuida da máquina não consegue ler.",
+  oQueVe:
+    "O que ele ainda vê: quem está conectado, de que endereço, quando, e o tamanho do que passa. Não vê o conteúdo.",
+  comAChave: "Este aparelho tem a chave do grupo.",
+  semAChave: "Ainda sem a chave. Assim que alguém do grupo estiver conectado, as mensagens abrem sozinhas.",
+  esperando: "Esperando o servidor dizer qual é a chave do grupo. Até lá, nada sai deste aparelho.",
+  // A mensagem que chegou e ainda não abre.
+  trancada: "Ainda sem a chave. Esta mensagem abre sozinha assim que alguém do grupo estiver conectado.",
+  naoAbriu: "Esta mensagem não abre com nenhuma chave que este aparelho tem.",
+  // A recusa de uma mensagem escrita aqui (`MessageRefusal::ServidorCego`),
+  // no selo do envio, que completa «não foi gravada: …».
+  recusaDoEnvio: "ainda sem a chave do grupo",
+  avisoAoDonoTitulo: "VOCÊ CRIOU A CHAVE DESTE SERVIDOR",
+  avisoAoDono: "Se todos os aparelhos com a chave se perderem, o histórico não volta: o servidor não tem a chave.",
+  entendi: "ENTENDI",
+  fechar: "FECHAR",
+  convidarTitulo: "CONVIDAR COM A CHAVE",
+  convidarExplicacao:
+    "O link leva a chave junto. Mande só para quem vai entrar: quem tiver o link consegue ler a conversa.",
+  paraQuem: "Para quem (só você vê)",
+  criarLink: "CRIAR LINK",
+  criando: "Criando o link…",
+  linkPronto: "Link pronto e copiado. Ele vale para uma pessoa entrar.",
+  linkSemCopia: "Link pronto. Copie e mande para quem vai entrar.",
+  copiar: "COPIAR",
+  // O que o servidor recusou (`RecusaCega`), dito no painel.
+  recusas: Object.freeze({
+    EpocaFora: "A chave do grupo acabou de trocar. Tente de novo.",
+    SemPermissao: "Você não tem permissão para isso neste servidor.",
+    EnvelopeInvalido: "O servidor não aceitou a chave que este aparelho mandou. Tente de novo.",
+    FalhaDoServidor: "O servidor não conseguiu guardar a chave. Tente de novo daqui a pouco.",
+    NaoECego: "Este servidor não é cego: a conversa nele não fica trancada com a chave do grupo.",
+  }),
+  recusaDesconhecida: "O servidor recusou o pedido. Tente de novo.",
+});

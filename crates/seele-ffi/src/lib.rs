@@ -2970,11 +2970,20 @@ impl Connection {
     /// 0076), em base64url. Um texto que não é segredo é ignorado: a pessoa
     /// entra igual e lê quando alguém do grupo estiver conectado.
     pub fn entregar_segredo_cego(&self, segredo: &str) {
-        let Ok(segredo) = seele_core::cego::segredo_do_link(segredo) else {
-            return;
-        };
+        if let Ok(segredo) = seele_core::cego::segredo_do_link(segredo) {
+            self.entregar_segredo_cego_do_convite(&seele_core::uri::SegredoCego(segredo));
+        }
+    }
+
+    /// O mesmo, com o segredo como o convite lido o traz
+    /// (`uri::Convite::segredo_cego`). Um link com `cego=` diz também que o
+    /// servidor é cego: nada sai em claro até o `CegoEstado`.
+    pub fn entregar_segredo_cego_do_convite(&self, segredo: &seele_core::uri::SegredoCego) {
         let mudou = match self.shared.room.lock() {
-            Ok(mut room) => room.entregar_segredo_do_link(segredo),
+            Ok(mut room) => {
+                room.esperar_cego();
+                room.entregar_segredo_do_link(segredo.0)
+            }
             Err(_) => return,
         };
         if mudou.messages {
@@ -2983,6 +2992,26 @@ impl Connection {
         if mudou.any() {
             self.shared.notify(&Event::ServerChanged);
         }
+    }
+
+    /// **O link de um convite cego** (`CegoConviteCriado` →
+    /// [`Event::ConviteCegoCriado`]): o endereço por onde esta sessão entrou,
+    /// a impressão do certificado, o token e o `cego=` com o segredo. O
+    /// segredo só existe neste link: o servidor nunca o viu.
+    #[must_use]
+    pub fn link_do_convite_cego(
+        &self,
+        endereco: &str,
+        token: &str,
+        segredo: Option<&str>,
+    ) -> String {
+        let mut convite = seele_core::uri::Convite::novo(endereco);
+        convite.impressao_digital = self.impressao_do_servidor();
+        convite.token = Some(token.to_owned());
+        if let Some(segredo) = segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()) {
+            convite = convite.com_segredo_cego(segredo);
+        }
+        convite.to_string()
     }
 
     /// O dono leu o aviso da primeira época («se todos os aparelhos com a
