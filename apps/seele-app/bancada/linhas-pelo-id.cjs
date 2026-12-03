@@ -342,8 +342,11 @@ async function abrir(browser, url, r) {
 
     // 3. Alguém de fora das salas entra na sala dois: o nó vai junto.
     const caso3 = await page.evaluate(async ({ alvo }) => {
+      // Pela sala, e não pelo título: com uma sala ocupada o grupo dela se
+      // chama «Na chamada», e com duas leva o nome da sala (protótipo aprovado
+      // da 2.0) — o mesmo grupo, com outro título.
       const grupos = () => new Map([...document.querySelectorAll("#lista-roster li.roster-grupo")]
-        .map((g) => [g.querySelector(".roster-sala-nome")?.textContent, g]));
+        .map((g) => [g.dataset.sala ? `sala:${g.dataset.sala}` : g.querySelector(".roster-sala-nome")?.textContent, g]));
       const antes = linhasPorApelido();
       const gruposAntes = grupos();
       const novo = structuredClone(testTable.snapshot);
@@ -502,8 +505,10 @@ async function abrir(browser, url, r) {
     //    botão é o mesmo nó, e o mesmo retrato não mexe em nada.
     const caso6 = await page.evaluate(async ({ alvo }) => {
       const coluna = document.getElementById("lista-voice_rooms");
+      // A sala é um item de lista (protótipo aprovado da 2.0): o nome visível é
+      // o da sala, e o ENTRAR NA SALA está no nome acessível do item.
       const entrar = () => [...coluna.querySelectorAll("button.voice_room-entrar")]
-        .find((b) => b.textContent === "Entrar na sala") ?? null;
+        .find((b) => (b.getAttribute("aria-label") ?? "").startsWith("Entrar na sala")) ?? null;
       const linhaNaSala = (nome) => [...coluna.querySelectorAll("li.voice_room-pessoa")]
         .find((li) => li.querySelector(".voice_room-pessoa-nome")?.textContent === nome) ?? null;
       const botao = entrar();
@@ -562,7 +567,9 @@ async function abrir(browser, url, r) {
       novo.voice_rooms[1].name = nomeNovo;
       const chegou = await pelaPonte(novo, (d) => d?.voice_rooms?.[1]?.name === nomeNovo);
       const depois = linhasNaColuna();
-      const botao = [...coluna.querySelectorAll("button.voice_room-nome")].find((b) => b.textContent === nomeNovo);
+      // O renomear é o lápis da sala (protótipo aprovado da 2.0), com o nome
+      // no rótulo acessível.
+      const botao = [...coluna.querySelectorAll("button.voice_room-nome")].find((b) => b.getAttribute("aria-label") === `Renomear ${nomeNovo}`);
       botao?.click();
       await quadros(2);
       const valor = document.getElementById("nomear-valor")?.value ?? null;

@@ -475,17 +475,19 @@ function assistindo(quantos) {
 }
 
 /** A barra de cima: o nome da sala, o enlace e o relógio da sessão. */
+/** A folha da casca põe os detalhes técnicos atrás do estado do enlace? (`fidelidade-2.css`) */
+function detalhesNoEnlace() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--seele-detalhes-no-enlace").trim() === "sim";
+}
+
 function desenharBarraDaChamada(snapshot, voice_room) {
   // `SALA DE VOZ · CASA`, como o canvas 0.19: o rótulo acima do nome diz de que
   // servidor é a sala. O nome vem do mesmo `snapshot.server` do cabeçalho.
   const placa = document.querySelector("#vista-chamada .chamada-placa");
   if (placa) {
-    // No computador, o servidor acima do nome da sala, como no protótipo
-    // aprovado da 2.0 (o ícone de alto-falante diz que é sala de voz).
-    const celular = document.documentElement.dataset.casca === "celular";
-    const fraseDaPlaca = !celular && snapshot?.server
-      ? snapshot.server
-      : snapshot?.server ? `Sala de voz · ${snapshot.server}` : "Sala de voz";
+    // O servidor acima do nome da sala, como no protótipo aprovado da 2.0
+    // (o ícone de alto-falante, no computador, diz que é sala de voz).
+    const fraseDaPlaca = snapshot?.server || "Sala de voz";
     if (placa.textContent !== fraseDaPlaca) placa.textContent = fraseDaPlaca;
   }
   const nome = $("chamada-nome");
@@ -521,8 +523,9 @@ function desenharBarraDaChamada(snapshot, voice_room) {
     const frase = pessoas.length === 0 ? "" : [S.quantos(pessoas.length), ...(falando.length ? [S.falando(falando)] : [])].join(" · ");
     if (situacao.textContent !== frase) situacao.textContent = frase;
   }
-  if (caixa.getAttribute("aria-controls") !== "telemetria" && document.documentElement.dataset.casca !== "celular") {
-    // O estado do enlace abre os detalhes técnicos (`alternarDetalhesTecnicos`).
+  if (caixa.getAttribute("aria-controls") !== "telemetria" && detalhesNoEnlace()) {
+    // O estado do enlace abre os detalhes técnicos (`alternarDetalhesTecnicos`),
+    // onde a folha diz que eles existem.
     caixa.setAttribute("role", "button");
     caixa.tabIndex = 0;
     caixa.setAttribute("aria-controls", "telemetria");

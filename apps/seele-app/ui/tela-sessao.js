@@ -51,6 +51,9 @@
 let desenhado = null;
 /** A Linha aberta, para saber para onde vai o que se digita. */
 let linhaAberta = null;
+/** O texto de exemplo do campo de fábrica, e o último que `desenharCanais` escreveu. */
+const EXEMPLO_DE_FABRICA = document.getElementById("campo-mensagem")?.placeholder ?? "";
+let exemploEscrito = null;
 /** Um desenho de mensagens que a tela escondida engoliu. Ver `desenharMensagens`. */
 let mensagensPorDesenhar = false;
 
@@ -1893,12 +1896,15 @@ function desenharLinha(snapshot) {
   // O rótulo da caixa de escrever diz em que canal a mensagem vai.
   const rotuloDoCanal = $("compor-rotulo-canal");
   if (rotuloDoCanal) porOTexto(rotuloDoCanal, aberta ? `#${aberta.name}` : "");
-  // E o campo também, como no protótipo aprovado da 2.0 («Escrever em #geral»):
-  // no computador o rótulo de cima fica só para o leitor de tela
-  // (`fidelidade-2.css`), e a dica do Enter mora embaixo do campo. O celular
-  // tem a frase dele (o Return quebra a linha lá), e fica como está.
-  if (document.documentElement.dataset.casca !== "celular") {
-    porOAtributo($("campo-mensagem"), "placeholder", aberta ? `Escrever em #${aberta.name}` : "Escrever no canal");
+  // E o campo também, como no protótipo aprovado da 2.0 («Escrever em #geral»,
+  // a mesma frase do celular): no computador o rótulo de cima fica só para o
+  // leitor de tela (`fidelidade-2.css`), e a dica do Enter mora embaixo do
+  // campo. O texto de um MOD no campo (a região `compositor`) fica: só se
+  // troca o de fábrica ou o que esta linha escreveu.
+  const campo = $("campo-mensagem");
+  if (campo.placeholder === EXEMPLO_DE_FABRICA || campo.placeholder === exemploEscrito) {
+    exemploEscrito = aberta ? `Escrever em #${aberta.name}` : "Escrever no canal";
+    porOAtributo(campo, "placeholder", exemploEscrito);
   }
   if (pode) {
     porOTitulo(nome, `renomear #${aberta.name}`);
@@ -3707,6 +3713,9 @@ function grupoDeSala(nome, ocupacao, nossa, cartoes, sala = null) {
   // A chave do grupo é a sala; `FORA DE SALA` e o saguão, que não são salas,
   // pelo nome que esta tela lhes dá. Ver `reconciliarALista`.
   chaveNaLista.set(grupo, sala !== null ? `sala:${sala}` : `grupo:${nome}`);
+  // O título de uma sala muda sem a sala mudar («Na chamada» com uma sala
+  // ocupada, o nome dela com duas): o grupo diz de que sala é.
+  if (sala !== null) grupo.dataset.sala = String(sala);
   if (nossa) grupo.dataset.nossa = "sim";
 
   const cabeca = elemento("h3", "roster-sala");
@@ -4357,7 +4366,11 @@ function linhaNativaDoRoster(pessoa, temAudio, comoDetalhe = false) {
       "pessoa-situacao",
       pessoa.compartilhando ? "Compartilhando tela" : pessoa.emSala ? "Na chamada" : "Disponível",
     ));
-    if (pessoa.compartilhando) identidade.append(glifo("tela"));
+    if (pessoa.compartilhando) {
+      const tela = glifo("tela");
+      tela.classList.add("pessoa-situacao-tela");
+      identidade.append(tela);
+    }
   }
   // «pronomes · status» também fora do recolhido: o celular desenha a linha em
   // grade e mostra este; o desktop o esconde e mostra o de dentro do recolhido
@@ -6455,6 +6468,17 @@ async function sairDoServidorParaAEntrada() {
  * escrito.
  */
 function esquecerOEstadoDaSessao() {
+  // O exemplo do campo («Escrever em #geral») é do canal deste servidor: volta
+  // ao de fábrica, a não ser que um MOD tenha escrito o dele.
+  const campoDoExemplo = $("campo-mensagem");
+  if (campoDoExemplo && exemploEscrito !== null && campoDoExemplo.placeholder === exemploEscrito) {
+    campoDoExemplo.placeholder = EXEMPLO_DE_FABRICA;
+  }
+  exemploEscrito = null;
+  // Os detalhes técnicos fecham com o servidor, e o foco não volta a um botão
+  // dele.
+  $("telemetria")?.removeAttribute("data-aberta");
+  quemAbriuOsDetalhes = null;
   // Se o servidor é desta máquina é pergunta de um servidor: o próximo pergunta de novo.
   hospedagemDaCabeca = { chave: null, guardado: null };
   // Quem falou por último é de um servidor (a escolha das capas animadas); a

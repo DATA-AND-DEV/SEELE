@@ -265,7 +265,8 @@
       const bSala = comGlifo(null); bSala.className = "chamada-controle chamada-controle-sair";
       bSala.addEventListener("click", () => sair.click());
       espelhar(bSala, sair, { icone: true, curto: () => "Sair da chamada", mostrar: () => sair.dataset.alvo === "sala" });
-      controles.append(bMudo, bSurdo, bVista, ...(camera ? [bCamera] : []), bTroca, bServidor, bSala);
+      // A ordem do protótipo aprovado da 2.0: microfone, som, câmera, tela, sair.
+      controles.append(bMudo, bSurdo, ...(camera ? [bCamera] : []), bVista, bTroca, bServidor, bSala);
       // O estado da câmera, por extenso, na própria bandeja: nesta vista a
       // coluna do operador sai de cena, e a frase que mora nela
       // (`camera-estado`) sairia junto — a câmera negada ou parada ficaria só

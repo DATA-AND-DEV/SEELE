@@ -1188,6 +1188,14 @@ const ENDERECOS_DA_PAGINA: &[(&str, &str, &str)] = &[
         "a `PAGINA_DO_APP`, BAIXAR O APP DO SEELE (o site de downloads, get.seele.sh)",
     ),
     ("ui/glifos.js", "http://www.w3.org", "o namespace do SVG"),
+    // O mesmo namespace nos ícones da fidelidade ao protótipo da 2.0 desenhados
+    // como imagem `data:` (o alto-falante do cabeçalho da chamada, o do selo de
+    // voz na trilha): sem ele o navegador não desenha o SVG.
+    (
+        "ui/fidelidade-2.css",
+        "http://www.w3.org",
+        "o namespace do SVG (os ícones em `data:` da fidelidade à 2.0)",
+    ),
     // O mesmo namespace, nos outros arquivos que desenham SVG pelo
     // `createElementNS`. É um nome do XML, e o navegador não o busca: não é
     // origem de ninguém, mas o `createElementNS` só aceita ele escrito inteiro.

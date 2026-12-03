@@ -70,6 +70,9 @@ const REGIOES = [
     teto: {
       aVista: ["#tel-rtt", "#tel-codec", "#tel-local"],
       mostrar: ["#tel-local"],
+      // Os números moram nos «Detalhes técnicos», recolhidos até a pessoa
+      // pedir (fidelidade ao protótipo da 2.0): a medida é com eles abertos.
+      abrir: ["#telemetria"],
       descobertos: ["#tel-rtt", "#tel-codec", "#tel-local"],
     },
   },
@@ -217,7 +220,10 @@ const REGIOES = [
           // lado dos alvos e passava sem a região conter nada (medido).
           // O que a bancada mostra para medir é mostrado **depois** de cada
           // desenho: o desenho do produto o esconde de novo.
-          const mostrar = () => { for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = false; };
+          const mostrar = () => {
+            for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = false;
+            for (const seletor of teto.abrir ?? []) document.querySelector(seletor).setAttribute("data-aberta", "");
+          };
           const linhas = [
             ...Array.from({ length: 16 }, (_, i) => ({ forma: "texto", chave: `l${i}`, dentro: `linha ${i} `.repeat(24) })),
             // E uma linha sem quebra, ~2 500 px: é ela que espremeria uma
@@ -269,6 +275,7 @@ const REGIOES = [
             return !noCentro || !alvoDoProduto.contains(noCentro);
           });
           for (const seletor of teto.mostrar ?? []) document.querySelector(seletor).hidden = true;
+          for (const seletor of teto.abrir ?? []) document.querySelector(seletor).removeAttribute("data-aberta");
           contribuicoesDosMods.revogar(grande.handle, { id: "mod/regiao", instancia });
           modsCarregados.delete("mod/regiao");
           desenhar(r);
@@ -446,8 +453,9 @@ const REGIOES = [
         { ponto: "canal.cabecalho", alvo: aberto.id, lugar: (no) => !!no.closest("#canal-cabecalho-mods") },
         { ponto: "canal.cabecalho", alvo: aberto.id, acao: true, lugar: (no) => !!no.closest("#canal-cabecalho-mods") },
         { ponto: "compositor.ferramentas", acao: true, lugar: (no) => !!no.closest("#form-mensagem #compositor-ferramentas") },
-        { ponto: "sala.acoes", alvo: salaDeLia.id, lugar: (no) => no.closest("li.roster-grupo")?.querySelector(":scope > .roster-sala .roster-sala-nome")?.textContent === salaDeLia.name && !!no.closest(".roster-sala") },
-        { ponto: "sala.acoes", alvo: salaDeLia.id, acao: true, lugar: (no) => no.closest("li.roster-grupo")?.querySelector(":scope > .roster-sala .roster-sala-nome")?.textContent === salaDeLia.name && !!no.closest(".roster-sala") },
+        // O grupo pela sala, e não pelo título («Na chamada» com uma sala ocupada).
+        { ponto: "sala.acoes", alvo: salaDeLia.id, lugar: (no) => no.closest("li.roster-grupo")?.dataset.sala === String(salaDeLia.id) && !!no.closest(".roster-sala") },
+        { ponto: "sala.acoes", alvo: salaDeLia.id, acao: true, lugar: (no) => no.closest("li.roster-grupo")?.dataset.sala === String(salaDeLia.id) && !!no.closest(".roster-sala") },
       ];
       const instancia = new InstanciaDeMod("mod/pontos", "h", geracaoDaSessao, {
         pedirEncerramento() {}, async encerrou() { return true; }, entregar() {},

@@ -36,7 +36,14 @@ const engines = require('./playwright.cjs');
      assert.ok(main.width>=200 && main.left>=0 && main.right<=width,`${view} ${width}: chat ${JSON.stringify(main)}`);
      if(width<=1240)assert.ok(main.right>=width-32,`${view} ${width}: coluna vazia rouba espaço ${JSON.stringify(main)}`);
      assert.equal(await page.locator('.trilha').isVisible(),true,`${width}: servidores acessíveis`);
-     if(width<=900 || view==='call') {
+     // Na chamada a coluna de canais fica à vista a partir de 901 px
+     // (fidelidade ao protótipo da 2.0): a gaveta é só abaixo disso.
+     if(view==='call' && width>900) {
+      const coluna=await inspect('.painel-canais');
+      assert.ok(coluna.visible&&coluna.width>=180&&coluna.left>=0&&coluna.right<=width,`${view} ${width}: a coluna de canais saiu da chamada ${JSON.stringify(coluna)}`);
+      assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),false,`${view} ${width}: a gaveta de canais junto da coluna`);
+     }
+     if(width<=900) {
       const toggle=page.locator('.sessao-navegacao .linha-canais');
       await toggle.click();
       const panel=await inspect('.painel-canais');

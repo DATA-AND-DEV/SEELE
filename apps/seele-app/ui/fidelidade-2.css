@@ -556,8 +556,8 @@
 }
 .pessoa-situacao { display: none; }
 :root:not([data-casca="celular"]) #tela-sessao #lista-roster .pessoa-situacao { display: block; }
-:root:not([data-casca="celular"]) #tela-sessao #lista-roster .pessoa-identidade > svg.glifo { display: block; }
-:root[data-casca="celular"] #lista-roster .pessoa-identidade > svg.glifo { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao #lista-roster .pessoa-identidade > svg.pessoa-situacao-tela { display: block; }
+#lista-roster .pessoa-identidade > svg.pessoa-situacao-tela { display: none; }
 /* «você» pequeno ao lado do nome, como no protótipo. */
 :root:not([data-casca="celular"]) #tela-sessao #lista-roster .pessoa-rodape { padding-left: 45px; }
 
@@ -673,10 +673,14 @@
    saem, porque o caminho está à vista. Abaixo disso, a gaveta continua. */
 @media (min-width: 901px) {
   :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis > .painel-canais { display: flex; }
-  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) :is(.sessao-navegacao, .linha-canais) { display: none; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .linha-canais { display: none; }
   :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-chat { display: none; }
 }
 @media (min-width: 1241px) {
+  /* A barra de cima só existia na chamada por causa da gaveta; daqui para
+     cima as pessoas são coluna, e a barra fica vazia. Até 1240 ela continua,
+     com a porta «Pessoas». */
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .sessao-navegacao { display: none; }
   :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis {
     grid-template-columns: 72px minmax(264px, 316px) minmax(0, 1fr) minmax(280px, 300px) auto;
     grid-template-areas: "trilha canais linha pessoas painelmod";
@@ -828,8 +832,8 @@
 }
 
 /* Os controles: cinco, com a palavra junto do ícone, como no protótipo
-   (microfone, som, tela, câmera, sair). A câmera continua logo à direita do
-   compartilhar (`bancada/camera.cjs`). «Sair do servidor» sai da bandeja: mora
+   (microfone, som, câmera, tela, sair; a câmera ao lado do compartilhar,
+   `bancada/camera.cjs`). «Sair do servidor» sai da bandeja: mora
    no menu do servidor. Na janela baixa a bandeja volta a só ícones, para não
    cobrir os nomes (`bancada/desktop-estreito.cjs`). */
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle-servidor { display: none; }
@@ -885,12 +889,22 @@
 
 /* Na página não há a faixa do alto (quem desenha o alto é o navegador): a
    Chama fica no alto do trilho, acima do Início. No aplicativo ela está na
-   faixa, e aqui some. */
+   faixa, e aqui some; quem a mostra na página é `larga-base.css`. */
 .trilha-chama { display: none; }
-:root[data-casca="larga"] #tela-sessao .trilha > .trilha-chama {
-  display: block;
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  margin: 2px auto 6px;
-}
+
+
+/* O estado do enlace, no cabeçalho da chamada, abre os detalhes técnicos só
+   onde eles existem (no celular a faixa não existe: os números estão na
+   CHAMADA e em AJUSTES › CONEXÃO). A folha diz, e o script lê. */
+:root:not([data-casca="celular"]) { --seele-detalhes-no-enlace: sim; }
+
+/* A ordem do protótipo aprovado da 2.0 nos três lugares (o painel da chamada,
+   a bandeja da vista da chamada e o cartão do operador): câmera, tela, o
+   TROCAR TELA junto da tela, e o SAIR no fim. As cópias de outra sessão já
+   vêm nessa ordem na marcação. */
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-camera { order: 1; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-vista { order: 2; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-trocar-tela { order: 3; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-camera { order: 6; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-vista { order: 7; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-trocar-tela { order: 8; }
