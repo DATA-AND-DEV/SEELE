@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEELE · protótipo dos e-mails da conta</title>
+<style>
+:root{color-scheme:dark;--bg:#14151B;--surface:#20212B;--ink:#F3F1FF;--muted:#B6B4C6;--accent:#F47732;--on-accent:#21160F;--line:#41414F;--focus:#FFA070}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{padding:32px clamp(20px,4vw,72px) 64px}
+h1{font:700 clamp(26px,3vw,36px)/1.15 "Inter Tight",Inter,system-ui,sans-serif;margin:0 0 8px}
+.marca{display:flex;align-items:center;gap:12px;margin-bottom:24px;font:670 20px "Inter Tight",Inter,sans-serif;letter-spacing:.5px}
+.marca b{font-weight:780}.marca span{font-weight:510}
+.sub{color:var(--muted);max-width:72ch;margin:0 0 24px}
+.controles{display:flex;flex-wrap:wrap;gap:16px 32px;margin:0 0 28px;padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;position:sticky;top:12px;z-index:1}
+fieldset{border:0;margin:0;padding:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+legend{float:left;margin-right:8px;font:12px "JetBrains Mono",ui-monospace,monospace;color:var(--muted)}
+label{cursor:pointer}
+input{position:absolute;opacity:0}
+label span{display:inline-block;padding:6px 12px;border:1px solid #868396;border-radius:999px;font-size:14px;transition:background 160ms,border-color 160ms}
+input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+input:focus-visible+span{outline:3px solid var(--focus);outline-offset:3px}
+.grade{display:grid;gap:24px;grid-template-columns:repeat(5,minmax(0,1fr));align-items:start}
+.grade.celular{grid-template-columns:repeat(5,minmax(0,375px))}
+@media (max-width:1500px){.grade:not(.celular){grid-template-columns:repeat(auto-fill,minmax(420px,1fr))}}
+@media (max-width:1100px){.grade.celular{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}}
+.caixa{background:var(--surface);border:1px solid var(--line);border-radius:12px 12px 0 0;padding:12px 14px;border-bottom:0}
+.caixa p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.de{font-size:13px;color:var(--muted)}.assunto{font-weight:650}.pre{font-size:14px;color:var(--muted)}
+.quadro{display:block;border:1px solid var(--line);border-radius:0 0 12px 12px;overflow:hidden;background:#000}
+.quadro img{display:block;width:100%;height:auto}
+.arquivos{font-size:14px;color:var(--muted);margin:10px 0}
+a{color:var(--accent)}a:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+code,pre{font:13px/1.55 "JetBrains Mono",ui-monospace,monospace}
+code{color:var(--muted)}
+pre{white-space:pre-wrap;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;margin:8px 0 0}
+summary{cursor:pointer;color:var(--muted);font-size:14px}
+.nota{margin-top:48px;max-width:80ch;color:var(--muted)}
+.nota h2{color:var(--ink);font:700 22px/1.2 "Inter Tight",Inter,sans-serif}
+</style>
+</head>
+<body>
+<main>
+<div class="marca"><img src="imagens/chama@2x.png" width="36" height="36" alt=""><div><b>SEE</b><span>LE</span></div></div>
+<h1>Os 5 e-mails da conta SEELE</h1>
+<p class="sub">Protótipo para aprovação. Cada quadro é a captura do HTML de verdade, o que vai ser mandado. Clique num quadro para abrir o HTML. Nenhum e-mail foi enviado.</p>
+<form class="controles" aria-label="O que mostrar">
+  <fieldset><legend>tela</legend>
+    <label><input type="radio" name="tela" value="600" checked><span>Computador (600 px)</span></label>
+    <label><input type="radio" name="tela" value="375"><span>Celular (375 px)</span></label>
+  </fieldset>
+  <fieldset><legend>modo</legend>
+    <label><input type="radio" name="modo" value="claro" checked><span>Claro</span></label>
+    <label><input type="radio" name="modo" value="escuro"><span>Escuro</span></label>
+    <label><input type="radio" name="modo" value="inversao"><span>Pior caso: cores invertidas</span></label>
+    <label><input type="radio" name="modo" value="sem-imagens"><span>Imagens bloqueadas</span></label>
+  </fieldset>
+  <fieldset><legend>motor</legend>
+    <label><input type="radio" name="motor" value="chromium" checked><span>Chromium</span></label>
+    <label><input type="radio" name="motor" value="webkit"><span>WebKit (Apple Mail)</span></label>
+  </fieldset>
+</form>
+<section class="grade" id="grade">
+<article class="email">
+  <header class="caixa">
+    <p class="de">SEELE &lt;contas@seele.sh&gt;</p>
+    <p class="assunto">Confirme seu e-mail para ativar a conta SEELE</p>
+    <p class="pre">Falta só um passo. O link vale por 48 horas.</p>
+  </header>
+  <a class="quadro" href="html/1-confirmar.html" title="Abrir o HTML"><img data-id="1-confirmar" alt="Captura: Confirme seu e-mail para ativar a conta SEELE" loading="lazy"></a>
+  <p class="arquivos"><a href="html/1-confirmar.html">HTML</a> · <a href="texto/1-confirmar.txt">texto</a> · <a href="eml/1-confirmar.eml">.eml</a> · <code>textos::confirmar(para, link)</code></p>
+  <details><summary>Versão em texto puro</summary><pre>Assunto: Confirme seu e-mail para ativar a conta SEELE
+
+Confirme seu e-mail
+
+Oi! Uma conta SEELE acabou de ser criada com este endereço, provavelmente por você.
+
+Para ativar a conta, abra o link abaixo e confirme na página que abrir.
+
+Confirmar meu e-mail:
+https://contas.seele.sh/confirmar?token=Qm9hLW5vaXRlLWVzdGUtZS1zby11bS1leGVtcGxvLTE
+
+O link vale por 48 horas.
+
+Não foi você? Pode ignorar este e-mail. Sem a confirmação, ninguém entra numa conta com este endereço.
+
+--
+Você recebeu este e-mail porque este endereço foi usado para criar uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
+</pre></details>
+</article>
+<article class="email">
+  <header class="caixa">
+    <p class="de">SEELE &lt;contas@seele.sh&gt;</p>
+    <p class="assunto">Alguém tentou criar uma conta SEELE com seu e-mail</p>
+    <p class="pre">Sua conta continua como estava: nada mudou.</p>
+  </header>
+  <a class="quadro" href="html/2-ja-tem-conta.html" title="Abrir o HTML"><img data-id="2-ja-tem-conta" alt="Captura: Alguém tentou criar uma conta SEELE com seu e-mail" loading="lazy"></a>
+  <p class="arquivos"><a href="html/2-ja-tem-conta.html">HTML</a> · <a href="texto/2-ja-tem-conta.txt">texto</a> · <a href="eml/2-ja-tem-conta.eml">.eml</a> · <code>textos::email_ja_tem_conta(para)</code></p>
+  <details><summary>Versão em texto puro</summary><pre>Assunto: Alguém tentou criar uma conta SEELE com seu e-mail
+
+Este e-mail já tem uma conta
+
+Alguém tentou criar uma conta SEELE com este endereço, mas ele já tem uma conta. Nada mudou na sua conta.
+
+Foi você? Entre com a sua senha no app. Se esqueceu, use «Esqueci a senha» e troque-a com as suas 24 palavras de recuperação.
+
+Não foi você? Não precisa fazer nada. Só o seu e-mail não basta para entrar na sua conta.
+
+--
+Você recebeu este e-mail porque este endereço foi usado para criar uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
+</pre></details>
+</article>
+<article class="email">
+  <header class="caixa">
+    <p class="de">SEELE &lt;contas@seele.sh&gt;</p>
+    <p class="assunto">Nova entrada na sua conta SEELE</p>
+    <p class="pre">iPhone de Marina entrou na sua conta. Se foi você, está tudo certo.</p>
+  </header>
+  <a class="quadro" href="html/3-entrada-nova.html" title="Abrir o HTML"><img data-id="3-entrada-nova" alt="Captura: Nova entrada na sua conta SEELE" loading="lazy"></a>
+  <p class="arquivos"><a href="html/3-entrada-nova.html">HTML</a> · <a href="texto/3-entrada-nova.txt">texto</a> · <a href="eml/3-entrada-nova.eml">.eml</a> · <code>textos::entrada_nova(para, aparelho, quando)</code></p>
+  <details><summary>Versão em texto puro</summary><pre>Assunto: Nova entrada na sua conta SEELE
+
+Sua conta foi aberta num aparelho
+
+Alguém acabou de entrar na sua conta SEELE:
+
+Aparelho: iPhone de Marina
+Quando: 3 de dezembro de 2026, às 14:32 (horário de Brasília)
+
+Foi você? Está tudo certo, não precisa fazer nada.
+
+Não foi você? Troque a senha agora no app. Se não conseguir entrar, troque-a com as suas 24 palavras de recuperação. Ao trocar a senha, todos os outros aparelhos saem da conta. Depois, confira a lista de aparelhos em «Configurações › Conta».
+
+--
+Você recebeu este e-mail porque este endereço está ligado a uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
+</pre></details>
+</article>
+<article class="email">
+  <header class="caixa">
+    <p class="de">SEELE &lt;contas@seele.sh&gt;</p>
+    <p class="assunto">A senha da sua conta SEELE mudou</p>
+    <p class="pre">Os outros aparelhos saíram da conta. Se foi você, está tudo certo.</p>
+  </header>
+  <a class="quadro" href="html/4-senha-trocada.html" title="Abrir o HTML"><img data-id="4-senha-trocada" alt="Captura: A senha da sua conta SEELE mudou" loading="lazy"></a>
+  <p class="arquivos"><a href="html/4-senha-trocada.html">HTML</a> · <a href="texto/4-senha-trocada.txt">texto</a> · <a href="eml/4-senha-trocada.eml">.eml</a> · <code>textos::senha_trocada(para, quando)</code></p>
+  <details><summary>Versão em texto puro</summary><pre>Assunto: A senha da sua conta SEELE mudou
+
+Sua senha mudou
+
+A senha da sua conta SEELE foi trocada em:
+
+3 de dezembro de 2026, às 14:32 (horário de Brasília)
+
+Os outros aparelhos que estavam na conta saíram e vão pedir a senha nova.
+
+Foi você? Está tudo certo, não precisa fazer nada.
+
+Não foi você? Quem trocou a senha tem as suas 24 palavras de recuperação ou usou um aparelho seu. Troque a senha de novo com as 24 palavras e, se puder, crie uma identidade nova no app: quem tem as palavras consegue se passar por você.
+
+--
+Você recebeu este e-mail porque este endereço está ligado a uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
+</pre></details>
+</article>
+<article class="email">
+  <header class="caixa">
+    <p class="de">SEELE &lt;contas@seele.sh&gt;</p>
+    <p class="assunto">Sua conta SEELE foi apagada</p>
+    <p class="pre">Sua identidade continua nos seus aparelhos e nas suas 24 palavras.</p>
+  </header>
+  <a class="quadro" href="html/5-conta-apagada.html" title="Abrir o HTML"><img data-id="5-conta-apagada" alt="Captura: Sua conta SEELE foi apagada" loading="lazy"></a>
+  <p class="arquivos"><a href="html/5-conta-apagada.html">HTML</a> · <a href="texto/5-conta-apagada.txt">texto</a> · <a href="eml/5-conta-apagada.eml">.eml</a> · <code>textos::conta_apagada(para, quando)</code></p>
+  <details><summary>Versão em texto puro</summary><pre>Assunto: Sua conta SEELE foi apagada
+
+Sua conta foi apagada
+
+A sua conta SEELE foi apagada em:
+
+3 de dezembro de 2026, às 14:32 (horário de Brasília)
+
+O servidor de contas apagou na hora o seu e-mail e tudo o que guardava da conta. As cópias de segurança, que são cifradas, somem em até 30 dias. Este é o último e-mail que vamos mandar para este endereço.
+
+A sua identidade continua nos seus aparelhos e nas suas 24 palavras de recuperação. Você pode criar uma conta nova quando quiser.
+
+Foi você? Não precisa fazer nada.
+
+Não foi você? Quem apagou a conta tem as suas 24 palavras de recuperação ou usou um aparelho seu. Crie uma identidade nova no app: quem tem as palavras consegue se passar por você.
+
+--
+Você recebeu este e-mail porque este endereço está ligado a uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
+</pre></details>
+</article>
+</section>
+<section class="nota">
+<h2>Como ler os modos</h2>
+<p><b>Claro e escuro:</b> o e-mail é grafite nos dois e declara <code>color-scheme: light dark</code>, então o Apple Mail e o iOS não mexem nas cores. <b>Pior caso:</b> o Gmail no iPhone, no modo escuro, inverte as cores de qualquer e-mail; a captura simula isso com um filtro de inversão (aproximação do algoritmo do Gmail). O texto continua legível e o botão continua laranja. <b>Imagens bloqueadas:</b> a Chama some e o nome SEELE, em texto, fica no lugar.</p>
+<p>Remetente <code>SEELE &lt;contas@seele.sh&gt;</code>, resposta para <code>contact@seele.sh</code>, imagem em <code>https://seele.sh/email/chama@2x.png</code> (arquivo pronto em <code>imagens/chama@2x.png</code>). Decisões e o que falta no <a href="LEIAME.md">LEIAME.md</a>; conferência em <a href="CONFERENCIA.md">CONFERENCIA.md</a>.</p>
+</section>
+</main>
+<script>
+const form = document.querySelector('.controles')
+const grade = document.getElementById('grade')
+function mostrar() {
+  const d = new FormData(form)
+  const tela = d.get('tela'), modo = d.get('modo'), motor = d.get('motor')
+  grade.classList.toggle('celular', tela === '375')
+  for (const img of grade.querySelectorAll('img[data-id]')) img.src = 'capturas/' + img.dataset.id + '--' + motor + '-' + tela + '-' + modo + '.png'
+}
+form.addEventListener('change', mostrar)
+mostrar()
+</script>
+</body>
+</html>
