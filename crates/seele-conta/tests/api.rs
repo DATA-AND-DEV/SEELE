@@ -295,3 +295,55 @@ fn os_pedidos_tem_os_campos_do_contrato() {
         ("Authorization", "Bearer tok".to_owned())
     );
 }
+
+/// **O vetor de criar a conta, do lado do app.** A sequência é a do
+/// `seele_core::conta::Conta::criar`: o sal sai do acaso, a senha deriva com
+/// os parâmetros de produção, o cofre sela com o nonce que segue no mesmo
+/// acaso, e a identidade assina. A página de criar do get.seele.sh faz o mesmo
+/// pelo `seele_web_conta.wasm` (`crates/seele-web/tests/conta.rs`, e dentro do
+/// `.wasm` em `xtask/web/conta.mjs`), e os três fixam estes mesmos bytes: se
+/// um lado mudar, a conta criada num deixa de abrir no outro.
+#[test]
+fn criar_conta_repete_o_vetor_fixo_que_a_pagina_tambem_repete() {
+    struct Replay(Vec<u8>, usize);
+    impl seele_conta::Aleatorio for Replay {
+        fn preencher(&mut self, destino: &mut [u8]) {
+            for byte in destino {
+                *byte = self.0[self.1];
+                self.1 += 1;
+            }
+        }
+    }
+    let acaso: Vec<u8> = (0u8..28)
+        .map(|i| i.wrapping_mul(37).wrapping_add(11))
+        .collect();
+    let mut acaso = Replay(acaso, 0);
+    let sal = seele_conta::senha::novo_sal(&mut acaso);
+    let chaves = seele_conta::senha::derivar("Açaí na praça", &sal).unwrap();
+    let selado = seele_conta::cofre::selar(&chaves.cofre, &IDENTIDADE, &mut acaso);
+    let pedido = PedidoCriarConta::assinar(
+        &IDENTIDADE,
+        "ana@exemplo.com".to_owned(),
+        sal.into(),
+        chaves.auth.into(),
+        selado.try_into().unwrap(),
+        Desafio::from([0x07; 32]),
+    );
+    assert!(pedido.verificar());
+    let json = serde_json::to_value(&pedido).unwrap();
+    for (campo, valor) in [
+        ("chave_publica", "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI"),
+        ("sal", "CzBVep_E6Q4zWH2ix-wRNg"),
+        ("hash_auth_cliente", "0RGRa6ano4BwehhALDhPJs6YMGdyNQigyzAcorGRWe4"),
+        (
+            "cofre",
+            "AVuApcrvFDleg6jN8hLFvlulNE8uUBzkcU5J650qaTaw6Ag831LC6m7JZR1GHZIQPwDufU6BsM5ujAZdzg",
+        ),
+        (
+            "assinatura",
+            "gdHbpUE_xiPooWxMkQHHy8QXQ6Fs0qwG1SuVhDdMxtS1p2q52_Mrv_fWF70CayhWoubCeWtYdG6QdcApfq-_Cw",
+        ),
+    ] {
+        assert_eq!(json[campo], json!(valor), "o vetor fixo mudou em {campo}");
+    }
+}

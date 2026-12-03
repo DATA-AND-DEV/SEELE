@@ -139,6 +139,19 @@ A página do navegador (C4) chama a API de outra origem. Só as origens dadas em
 responde 204 com `GET, POST, DELETE` e os cabeçalhos `authorization,
 content-type`).
 
+São duas origens em produção, cada uma com o seu `--origem`:
+
+- `https://seele.sh`, a página do navegador, que **entra** na conta;
+- `https://get.seele.sh`, a página de **criar** conta do site
+  (`get.seele.sh/conta/`, desde 03/12/2026; acréscimo à decisão F do desenho
+  da conta). Ela chama `POST /v1/desafio`, `POST /v1/contas` e
+  `POST /v1/confirmar`. Sem esta linha o navegador barra a resposta, e a
+  página diz que o serviço não respondeu.
+
+A comparação é exata (esquema, domínio, sem barra no fim):
+`crates/seele-contas/tests/binario.rs`,
+`as_duas_origens_da_implantacao_ganham_cors_para_criar_a_conta`.
+
 ## Compilar
 
 ```sh
@@ -181,6 +194,7 @@ ExecStart=/opt/seele/seele-contas \
     --url-publica https://contas.seele.sh \
     --confiar-proxy \
     --origem https://seele.sh \
+    --origem https://get.seele.sh \
     --correio smtp --smtp-modo starttls --smtp-host smtp.provedor.exemplo \
     --smtp-remetente contas@seele.sh --smtp-usuario contas@seele.sh \
     --responder-para contact@seele.sh

@@ -23,7 +23,12 @@
 // 3. uma senha errada não abre (`nao-abre`), e um `abrir` sem `derivar` é
 //    `sem-senha`;
 // 4. as listas: um amigo mudado aqui sobe cifrado, e o que sobe se junta de
-//    volta numa lista vazia com o nome legível.
+//    volta numa lista vazia com o nome legível;
+// 5. **criar pela página** (acréscimo de 03/12/2026 à decisão F, a página de
+//    criar do get.seele.sh): o `criar` dá, dentro do `.wasm`, o vetor fixo do
+//    app (`crates/seele-conta/tests/api.rs`) byte a byte; o `gerar` dá uma
+//    identidade cujas 24 palavras o `conferir` aceita nas posições sorteadas;
+//    e a conta criada assim abre pelo `derivar` + `abrir`.
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 
@@ -132,8 +137,46 @@ confere("criar", criar.codigo === 0 && criar.saida.cofre, JSON.stringify(criar.s
   confere("listas", juntou.saida.amigos?.[0]?.nome === "Bia", JSON.stringify(juntou.saida));
 }
 
+// 5. Criar pela página.
+{
+  const acasoDoVetor = Uint8Array.from({ length: 28 }, (_, i) => (i * 37 + 11) & 0xff);
+  const { codigo, saida } = conta({
+    acao: "criar", identidade: b64(new Uint8Array(32).fill(0x42)), email: "ana@exemplo.com",
+    senha: "Açaí na praça", desafio: b64(new Uint8Array(32).fill(0x07)), acaso: b64(acasoDoVetor),
+  });
+  confere("criar", codigo === 0, JSON.stringify(saida));
+  const vetor = {
+    chave_publica: "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+    sal: "CzBVep_E6Q4zWH2ix-wRNg",
+    hash_auth_cliente: "0RGRa6ano4BwehhALDhPJs6YMGdyNQigyzAcorGRWe4",
+    cofre: "AVuApcrvFDleg6jN8hLFvlulNE8uUBzkcU5J650qaTaw6Ag831LC6m7JZR1GHZIQPwDufU6BsM5ujAZdzg",
+    assinatura: "gdHbpUE_xiPooWxMkQHHy8QXQ6Fs0qwG1SuVhDdMxtS1p2q52_Mrv_fWF70CayhWoubCeWtYdG6QdcApfq-_Cw",
+  };
+  for (const [campo, valor] of Object.entries(vetor)) {
+    confere("criar", saida.pedido?.[campo] === valor, `o vetor fixo do app mudou em ${campo}: ${saida.pedido?.[campo]}`);
+  }
+
+  const gerou = conta({ acao: "gerar", acaso: acaso(96) });
+  confere("gerar", gerou.codigo === 0 && gerou.saida.blocos?.flat().length === 24 && gerou.saida.posicoes?.length === 3, JSON.stringify(gerou.saida));
+  const palavras = gerou.saida.blocos.flat().map(([, palavra]) => palavra);
+  const respostas = gerou.saida.posicoes.map((n) => [n, palavras[n - 1]]);
+  confere("conferir", conta({ acao: "conferir", identidade: gerou.saida.identidade, respostas }).saida.confere === true, "as palavras certas não conferem");
+  const trocadas = respostas.map(([n], i) => [n, palavras[(n + i) % 24]]);
+  confere("conferir", conta({ acao: "conferir", identidade: gerou.saida.identidade, respostas: trocadas }).saida.confere === false, "palavras trocadas conferem");
+
+  const criou = conta({ acao: "criar", identidade: gerou.saida.identidade, email: "caio@exemplo.com", senha: "senha do caio", desafio: acaso(32), acaso: acaso(28) });
+  confere("criar", criou.codigo === 0, JSON.stringify(criou.saida));
+  conta({ acao: "derivar", senha: "senha do caio", sal: criou.saida.pedido.sal });
+  const abriu = conta({ acao: "abrir", cofre: criou.saida.pedido.cofre, chave_publica: criou.saida.pedido.chave_publica });
+  confere("criar", abriu.saida.identidade === gerou.saida.identidade && abriu.saida.pkcs8 === criou.saida.pkcs8, JSON.stringify(abriu.saida));
+  const privada = await webcrypto.subtle.importKey("pkcs8", deB64(criou.saida.pkcs8), { name: "Ed25519" }, false, ["sign"]);
+  const publica = await webcrypto.subtle.importKey("raw", Uint8Array.from(criou.saida.publica), { name: "Ed25519" }, true, ["verify"]);
+  const assinatura = await webcrypto.subtle.sign("Ed25519", privada, enc.encode("SEELE"));
+  confere("criar", await webcrypto.subtle.verify("Ed25519", publica, assinatura, enc.encode("SEELE")), "a chave da conta criada não assina");
+}
+
 if (falhas.length) {
   console.error(`conta: ${falhas.length} falha(s)\n${falhas.join("\n")}`);
   process.exit(1);
 }
-console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto e as listas, dentro do .wasm");
+console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto, as listas e criar pela página, dentro do .wasm");

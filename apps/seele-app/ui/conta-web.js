@@ -4,9 +4,12 @@
 //
 // # O que a página faz com a conta
 //
-// **Só entra.** Criar conta é no app: as chaves desta página são do WebCrypto e
-// não exportáveis (`identidade-web.js`), então não viram cofre nem 24 palavras.
-// Entrar é o caminho da senha do desenho, e nada dele passa pelo servidor de
+// **Só entra.** Criar conta é na página do site (`https://get.seele.sh/conta/`,
+// o link «Criar conta» da aba; acréscimo de 03/12/2026 à decisão F) ou no app.
+// As chaves desta página são do WebCrypto e não exportáveis
+// (`identidade-web.js`), então não viram cofre nem 24 palavras: a página do
+// site gera uma identidade nova com o mesmo `.wasm` da conta, e é ela que
+// chega aqui ao entrar. Entrar é o caminho da senha do desenho, e nada dele passa pelo servidor de
 // contas às claras:
 //
 // 1. `POST /v1/sal` dá o sal do e-mail;

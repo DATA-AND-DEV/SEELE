@@ -629,7 +629,21 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_665_000;
 ///   crate novo no grafo. O teto deixa a mesma folga relativa que o anterior
 ///   deixava sobre a base (0,46%), e não autoriza o próximo crescimento sem
 ///   nova medida.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_004_000;
+/// - **03/12/2026 (criar a conta pela página do site, acréscimo à decisão F
+///   do desenho da conta), medido antes de subir:** as ações `gerar`,
+///   `conferir` e `criar` levam ao `.wasm` as 24 palavras (a lista portuguesa
+///   do BIP39, 2048 palavras), o sorteio das posições e a normalização do que a
+///   pessoa digita. Base (`origin/main`, 2.0.0) medida no mesmo checkout:
+///   2 990 344 bytes (gzip -9 916 313). Com a frase pelo `Mnemonic` do `bip39`
+///   dava 3 084 480 (+94 136): a língua escolhida em tempo de execução levava
+///   a lista inglesa junto. O `Frase::da_chave` passou a fazer a conta do
+///   BIP39 só na lista portuguesa (`palavras_em_portugues`, igual ao `bip39`
+///   em 515 chaves), e esta linha dá **3 046 741** (+56 397, 1,89% sobre a
+///   base; gzip -9 936 798). Nenhum crate novo no grafo. O teto deixa a mesma
+///   folga relativa de antes (0,46%), e não autoriza o próximo crescimento sem
+///   nova medida. O tamanho muda alguns bytes com o caminho do checkout (o
+///   da base no ramo do cego dava 2 990 277).
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_061_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
