@@ -101,6 +101,10 @@
 <link rel="stylesheet" href="visual-0174.css">
 <link rel="stylesheet" href="redesenho-019-mods.css">
 <link rel="stylesheet" href="perfis.css">
+<!-- A navegação da Interface 2.0: um arquivo novo, depois das folhas do desktop
+     (ver o topo dele), e antes das do celular e de `acessibilidade.css`, que
+     vencem por virem depois (o texto do sistema e o alto contraste). -->
+<link rel="stylesheet" href="navegacao-2.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -1480,9 +1484,11 @@
       imagem se reconhece de relance, três letras se leem.
     -->
     <nav class="trilha" aria-labelledby="trilha-titulo">
-      <!-- A marca do canvas 0.19 no alto da trilha: desenho, e não dado. -->
-      <svg class="trilha-logo" viewBox="0 0 96 96" width="32" height="32" aria-hidden="true"><path d="M34 34L62 62" fill="none" stroke="currentColor" stroke-width="4"/><rect x="12" y="12" width="24" height="24" fill="currentColor"/><rect x="62" y="62" width="20" height="20" fill="none" stroke="currentColor" stroke-width="4"/></svg>
-      <h2 id="trilha-titulo" class="trilha-titulo">REDES</h2>
+      <!-- A marca no alto da trilha: a Chama (Interface 2.0). O arquivo é o
+           símbolo oficial do pacote da marca, e não uma cópia do desenho aqui:
+           trocar a marca é trocar `marca-simbolo.svg`. Desenho, e não dado. -->
+      <img class="trilha-logo" src="marca-simbolo.svg" width="32" height="32" alt="" aria-hidden="true">
+      <h2 id="trilha-titulo" class="trilha-titulo">Redes</h2>
       <!--
         **As sessões abertas, o servidor no ar e o histórico, separados** (E3 da
         0.17). Com várias sessões cliente ao mesmo tempo, a coluna diz três
@@ -1500,11 +1506,11 @@
         Com a ponte de antes (uma sessão por vez), os três somem e a coluna é a
         de sempre: o atual e o histórico.
       -->
-      <p id="trilha-sessoes-titulo" class="trilha-grupo" hidden>ABERTAS</p>
+      <p id="trilha-sessoes-titulo" class="trilha-grupo" hidden>Abertas</p>
       <ul id="trilha-sessoes" class="trilha-outros" aria-labelledby="trilha-sessoes-titulo" hidden></ul>
-      <p id="trilha-hospedando-titulo" class="trilha-grupo" hidden>NO AR</p>
+      <p id="trilha-hospedando-titulo" class="trilha-grupo" hidden>Em funcionamento</p>
       <ul id="trilha-hospedando" class="trilha-outros" aria-labelledby="trilha-hospedando-titulo" hidden></ul>
-      <p id="trilha-recentes-titulo" class="trilha-grupo" hidden>RECENTES</p>
+      <p id="trilha-recentes-titulo" class="trilha-grupo" hidden>Recentes</p>
       <button id="trilha-server" class="trilha-item trilha-atual" type="button"
               aria-current="true" disabled>—</button>
       <!--
@@ -1522,30 +1528,23 @@
       -->
       <div id="trilha-mods" class="trilha-mods" hidden></div>
       <!--
-        O `+`, e com **um** significado — que é a correção do comp v3.
+        O `+`, e com **um** significado — que é a correção do comp v3: acrescentar.
 
         No v2 ele acumulava «entrar noutro Server» e «sair deste», e um teste
         entre duas máquinas encontrou o que isso significa na prática: a pessoa
-        não achou como sair. A resposta daquela vez foi tirar o `+` da tela e pôr
-        `DESCONECTAR` escrito no cabeçalho. O `DESCONECTAR` fica onde está; o que
-        volta aqui é só a metade que ele nunca teve: acrescentar.
+        não achou como sair. Sair continua tendo porta própria; o `+` só soma.
 
-        Acrescentar, aqui, é levar à entrada com o campo do endereço vazio e sob
-        o cursor. Ele passa pela mesma saída que o `DESCONECTAR` porque com uma
-        conexão por vez não existe outro caminho — mas não é o mesmo controle
-        dito duas vezes: um diz «encerrar», e deixa o formulário como estava para
-        quem vai voltar ao mesmo lugar; o outro diz «conectar a um servidor que
-        ainda não está nesta coluna», e limpa o campo porque um endereço velho
-        num formulário que promete um servidor novo é o começo de uma conexão
-        errada. É a mesma relação que `/` e `BUSCAR` já têm: duas portas com
-        nomes diferentes, uma coisa atrás.
-
-        Sair no meio de uma sessão é o que a caixa de confirmação diz antes, com
-        o nome do servidor dentro — ver `pedirAEntrada` em `tela-sessao.js`.
+        Desde a Interface 2.0 ele abre a janela «Adicionar um servidor»
+        (`#entrar-mais`): entrar com um convite, com a prévia antes de entrar,
+        ou criar um servidor. Por cima da sessão, sem tirá-la da tela. O que
+        custa, quando custa — com a ponte de uma sessão só, entrar noutro é sair
+        deste —, é dito no passo que o gasta, pela caixa de confirmação desta
+        janela, com o nome do servidor dentro: ver `pedirTrocaDeServidor` e
+        `pedirAEntrada` em `tela-sessao.js`.
       -->
       <button id="trilha-adicionar" class="trilha-mais" type="button"
-              aria-label="Conectar a outro servidor"
-              title="sai deste servidor e volta à entrada para você digitar outro endereço">+</button>
+              aria-label="Adicionar um servidor" aria-haspopup="dialog"
+              title="entrar com um convite ou criar um servidor">+</button>
     </nav>
 
     <!--
@@ -1579,13 +1578,39 @@
         `desenharCabecaDoServidor`, em `tela-sessao.js`, escreve os nós com o
         que `#barra-servidor-*` já escreve. O endereço saiu na 0.19.1.
       -->
+      <!--
+        **O menu do nome do servidor** (Interface 2.0, protótipo `ServerMenu.tsx`).
+        As configurações ficam em duas portas, e nunca duas engrenagens lado a
+        lado: o que é **seu** (áudio, vídeo, identidade, conta, aparência,
+        atalhos, rede) abre pela engrenagem junto ao seu nome, embaixo; o que é
+        **do servidor** (convidar, pedidos para entrar, cargos, moderação, MODs,
+        nome e imagem, sair) abre por aqui. O botão cobre o cabeçalho inteiro —
+        o nome continua sendo o `<h2>` que `desenharCabecaDoServidor` escreve —,
+        e cada item só aparece para quem pode usá-lo (`menu-servidor.js`).
+      -->
       <div class="canais-servidor">
+        <button id="menu-servidor-abrir" class="menu-servidor-abrir" type="button"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="menu-servidor">
+          <span class="menu-servidor-seta" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+        </button>
         <div class="canais-servidor-linha">
           <h2 id="canais-servidor-nome" class="canais-servidor-nome"></h2>
           <span id="canais-servidor-chip" class="canais-servidor-chip" data-padrao="">
             <svg class="canais-servidor-escudo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
             <span id="canais-servidor-chip-texto"></span>
           </span>
+        </div>
+        <div id="menu-servidor" class="menu-servidor" role="menu" aria-labelledby="menu-servidor-abrir" hidden>
+          <button id="menu-servidor-configuracoes" class="menu-servidor-item" type="button" role="menuitem" data-icone="ajustes"></button>
+          <button id="menu-servidor-convidar" class="menu-servidor-item" type="button" role="menuitem" data-icone="convidar"></button>
+          <button id="menu-servidor-pedidos" class="menu-servidor-item" type="button" role="menuitem" data-icone="pedidos"></button>
+          <button id="menu-servidor-cargos" class="menu-servidor-item" type="button" role="menuitem" data-icone="cargos"></button>
+          <button id="menu-servidor-moderacao" class="menu-servidor-item" type="button" role="menuitem" data-icone="moderacao"></button>
+          <button id="menu-servidor-mods" class="menu-servidor-item" type="button" role="menuitem" data-icone="mods"></button>
+          <button id="menu-servidor-meus" class="menu-servidor-item" type="button" role="menuitem" data-icone="casa"></button>
+          <button id="menu-servidor-sair" class="menu-servidor-item menu-servidor-perigo" type="button" role="menuitem" data-icone="sair" data-perigo></button>
         </div>
       </div>
       <div class="canais-rolagem">
@@ -1604,7 +1629,7 @@
           </details>
           <p id="relatorio-perfis-antigos" class="relatorio-perfis-frase relatorio-perfis-nota"></p>
           <p id="relatorio-perfis-erro" class="nomear-erro" role="alert" hidden></p>
-          <button id="relatorio-perfis-entendi" class="botao-fantasma" type="button">ENTENDI</button>
+          <button id="relatorio-perfis-entendi" class="botao-fantasma" type="button">Entendi</button>
         </section>
         <div class="canais-cabeca">
           <!--
@@ -1612,7 +1637,7 @@
             numerava os painéis como um console numera módulos. A comp da 0.9.0
             não os traz, e o espaço vale mais para os botões que agem.
           -->
-          <h2 class="painel-titulo"><span>SALAS DE VOZ</span></h2>
+          <h2 class="painel-titulo"><span>Salas de voz</span></h2>
           <button id="nova-voice_room" class="painel-acao" type="button"
                   aria-label="Nova sala de voz" title="nova sala de voz">+</button>
           <!--
@@ -1628,7 +1653,7 @@
 
 
         <div class="canais-cabeca canais-cabeca-linhas">
-          <h2 class="painel-titulo"><span>CANAIS</span></h2>
+          <h2 class="painel-titulo"><span>Canais</span></h2>
           <button id="nova-linha" class="painel-acao" type="button"
                   aria-label="Novo canal" title="novo canal">+</button>
         </div>
@@ -1669,7 +1694,7 @@
         </ul>
 
         <div id="cabeca-mods-navegacao" class="canais-cabeca" hidden>
-          <h2 class="painel-titulo"><span>DOS MODS</span></h2>
+          <h2 class="painel-titulo"><span>Dos mods</span></h2>
         </div>
         <ul id="lista-mods-navegacao" class="canais" hidden></ul>
 
@@ -1693,6 +1718,27 @@
           não empurra o SAIR para fora da vista.
         -->
         <div id="operador-mods" class="operador-mods" hidden></div>
+        <!--
+          **O painel da chamada** (Interface 2.0, protótipo `CallPanel.tsx`):
+          com a grade fora da tela — ou a voz numa sala de outro servidor —, a
+          conexão, a sala (que leva de volta à chamada), o servidor e os
+          controles. Cada botão aperta o do operador e copia o estado dele:
+          nenhuma lógica de voz mora aqui (`painel-chamada.js`).
+        -->
+        <section id="painel-chamada" class="painel-chamada" aria-labelledby="painel-chamada-sala-nome" hidden>
+          <p id="painel-chamada-qualidade" class="painel-chamada-qualidade" role="status"></p>
+          <button id="painel-chamada-sala" class="painel-chamada-sala" type="button">
+            <span id="painel-chamada-sala-nome" class="painel-chamada-sala-nome"></span>
+            <span id="painel-chamada-servidor" class="painel-chamada-servidor"></span>
+          </button>
+          <div id="painel-chamada-controles" class="painel-chamada-controles" role="group">
+            <button id="painel-chamada-mudo" class="painel-chamada-botao" type="button"></button>
+            <button id="painel-chamada-surdo" class="painel-chamada-botao" type="button"></button>
+            <button id="painel-chamada-camera" class="painel-chamada-botao" type="button" hidden></button>
+            <button id="painel-chamada-tela" class="painel-chamada-botao" type="button" hidden></button>
+            <button id="painel-chamada-sair" class="painel-chamada-botao" type="button" data-perigo></button>
+          </div>
+        </section>
         <div class="operador-topo">
           <!--
             O bloco do operador vira botão na 0.9.0, e abre o perfil. A comp o
@@ -1763,7 +1809,7 @@
         <p id="sessao-ficou-para-tras" class="nota" role="status" hidden></p>
         <div id="voz-foco" class="voz-foco" hidden>
           <p id="voz-foco-frase" class="voz-foco-frase" role="status"></p>
-          <button id="voz-foco-trazer" class="botao-fantasma voz-foco-trazer" type="button" hidden>TRAZER A VOZ PARA CÁ</button>
+          <button id="voz-foco-trazer" class="botao-fantasma voz-foco-trazer" type="button" hidden>Trazer a voz para cá</button>
         </div>
         <!--
           A linha da sala pessoal, na sessão (tarefa 23 da F7): a mesma da
@@ -1828,12 +1874,12 @@
             três, porque não dizia de qual sala nem de qual canal falava.
           -->
           <button id="operador-sair" class="operador-glifo" type="button"
-                  aria-label="SAIR DO SERVIDOR"
+                  aria-label="Sair do servidor"
                   title="sair deste servidor e voltar à tela de entrada"></button>
           <button id="operador-trocar-tela" class="operador-glifo" type="button" hidden
-                  aria-label="TROCAR TELA" data-glifo="trocar" title="trocar a tela ou janela compartilhada"></button>
+                  aria-label="Trocar tela" data-glifo="trocar" title="trocar a tela ou janela compartilhada"></button>
           <button id="operador-vista" class="operador-glifo" type="button" hidden
-                  aria-label="COMPARTILHAR" data-glifo="tela"
+                  aria-label="Compartilhar" data-glifo="tela"
                   title="mostrar um monitor ou uma janela sua para quem está na sala"></button>
           <!--
             **A câmera** (1.0, protocolo 13), ao lado do COMPARTILHAR e no lugar
@@ -1845,7 +1891,7 @@
             com o porquê.
           -->
           <button id="operador-camera" class="operador-glifo" type="button" hidden
-                  aria-label="LIGAR A CÂMERA" aria-pressed="false" data-glifo="camera" data-estado="desligada"
+                  aria-label="Ligar a câmera" aria-pressed="false" data-glifo="camera" data-estado="desligada"
                   title="mostrar a sua câmera para quem está na sala"></button>
           <!--
             Só na vista da ligação pessoal (0.17), onde esta fileira vira a
@@ -1854,7 +1900,7 @@
             fora dela pelo CSS.
           -->
           <button id="ligacao-chat" class="botao-fantasma ligacao-chat" type="button"
-                  aria-haspopup="dialog" aria-expanded="false">CHAT</button>
+                  aria-haspopup="dialog" aria-expanded="false">Mensagens</button>
           <!--
             CONVIDAR (1.0, ADR 0068): o grupo cresce com a terceira pessoa
             ligando para o código de quem hospeda a ligação. O botão copia o
@@ -1862,8 +1908,8 @@
             foi copiado, de quem é o código e quem atende; se a cópia falhar, o
             link fica selecionado num campo, para copiar pelo teclado.
           -->
-          <button id="ligacao-convidar" class="botao-fantasma ligacao-convidar" type="button">CONVIDAR</button>
-          <button id="ligacao-desligar" class="ligacao-desligar" type="button">DESLIGAR</button>
+          <button id="ligacao-convidar" class="botao-fantasma ligacao-convidar" type="button">Convidar</button>
+          <button id="ligacao-desligar" class="ligacao-desligar" type="button">Desligar</button>
           <!--
             **`DESCONECTAR` saiu, e a saída não sumiu com ele.**
 
@@ -2175,9 +2221,16 @@
       </div>
       <div id="vista-conversa">
         <div class="linha-barra">
+          <!--
+            **O canal só no alto** (Interface 2.0, captura
+            `desktop-chamada-em-outro-servidor.png`): o nome do servidor
+            pequeno, numa linha acima do `#` e do nome do canal, e a conversa
+            logo abaixo. Ele toma o lugar do «conversa do servidor», que dizia o
+            mesmo para todo canal. Escrito por `desenharCabecaDoServidor`.
+          -->
+          <span id="linha-servidor" class="linha-servidor"></span>
           <span class="linha-barra-cerquilha" aria-hidden="true">#</span>
           <span id="linha-nome" class="linha-nome">—</span>
-          <span class="linha-sub">conversa do servidor</span>
           <!--
             `canal.cabecalho` - ADR 0052. O que um MOD acrescenta a barra do
             canal aberto: um estado da mesa, um aviso do tema, uma contagem.
@@ -3030,8 +3083,16 @@
   comentário e culpou o elemento errado. Escrever o nome do atributo dentro de
   um comentário é escondê-lo de quem lê e mostrá-lo a quem varre.)
 -->
+<!--
+  **Duas portas, uma camada** (Interface 2.0). `data-porta` diz por onde se
+  entrou: `pessoal` (a engrenagem junto ao seu nome: este dispositivo, os MODs
+  desta máquina, o aplicativo) ou `servidor` (o menu do nome do servidor: este
+  servidor e os MODs dele). As seções são as mesmas de sempre, nenhuma sumiu: o
+  índice só mostra as da porta (`data-porta-da-secao` em cada grupo, e
+  `abrirSecao` troca de porta quando alguém abre direto uma seção da outra).
+-->
 <div id="tela-server" class="camada-server" role="dialog" aria-modal="true"
-     tabindex="-1" hidden
+     tabindex="-1" hidden data-porta="pessoal"
      data-foco="secao-audio"
      data-anuncio="Configurações. Deste computador, e do servidor para quem pode mudá-lo.">
   <div class="server">
@@ -3045,7 +3106,7 @@
           metade do que a tela faz - e a outra metade e justamente a que alguem
           nao encontraria procurando por ela.
         -->
-        <h1 class="server-marca-titulo">CONFIGURAÇÕES</h1>
+        <h1 id="server-marca-titulo" class="server-marca-titulo">Configurações</h1>
         <!--
           A frase era «Ajustes deste computador, e não deste servidor», e a
           segunda metade deixou de ser verdade no dia em que a última seção
@@ -3094,12 +3155,12 @@
         continuam: o grupo inteiro fica vazio nesse caso, e um cabeçalho de
         grupo sem nada embaixo é o que `desenharGruposDaConfiguracao` esconde.
       -->
-      <p class="server-grupo" id="server-grupo-dispositivo">ESTE DISPOSITIVO</p>
+      <p class="server-grupo" id="server-grupo-dispositivo">Este aparelho</p>
       <ul class="server-secoes" aria-labelledby="server-grupo-dispositivo">
 <li>
           <button id="secao-audio" class="server-secao" type="button"
                   data-painel="painel-audio"
-                  data-titulo="MICROFONE E SOM"
+                  data-titulo="Microfone e som"
                   data-sub="Escolha o microfone e a saída deste aparelho">
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
@@ -3107,18 +3168,18 @@
                    que o `data-titulo` deste botão já dizia: o trilho chamava a
                    seção de uma coisa e o painel de outra. A nota saiu junto —
                    ela era «Microfone e som», que agora é o próprio nome. -->
-              <span class="server-secao-nome">MICROFONE E SOM</span>
+              <span class="server-secao-nome">Microfone e som</span>
             </span>
           </button>
         </li>
 <li>
           <button id="secao-atalhos" class="server-secao" type="button"
                   data-painel="painel-atalhos"
-                  data-titulo="ATALHOS"
+                  data-titulo="Atalhos"
                   data-sub="Teclas para agir sem tirar a mão do teclado">
             <span class="server-secao-icone" data-glifo="teclado"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">ATALHOS</span>
+              <span class="server-secao-nome">Atalhos</span>
             </span>
           </button>
         </li>
@@ -3136,22 +3197,22 @@
           -->
           <button id="secao-aparencia" class="server-secao" type="button"
                   data-painel="painel-aparencia"
-                  data-titulo="APARÊNCIA"
+                  data-titulo="Aparência"
                   data-sub="De onde vêm as cores e o contraste desta janela">
             <span class="server-secao-icone" data-glifo="aparencia"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">APARÊNCIA</span>
+              <span class="server-secao-nome">Aparência</span>
             </span>
           </button>
         </li>
 <li>
           <button id="secao-identidade" class="server-secao" type="button"
                   data-painel="painel-identidade"
-                  data-titulo="IDENTIDADE"
+                  data-titulo="Identidade"
                   data-sub="A chave que prova quem você é nos servidores">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">IDENTIDADE</span>
+              <span class="server-secao-nome">Identidade</span>
             </span>
           </button>
         </li>
@@ -3164,19 +3225,19 @@
           -->
           <button id="secao-conta-web" class="server-secao" type="button"
                   data-painel="painel-conta-web"
-                  data-titulo="CONTA"
+                  data-titulo="Conta"
                   data-sub="Seus servidores e amigos neste navegador">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">CONTA</span>
+              <span class="server-secao-nome">Conta</span>
               <span class="nota">Entrar na sua conta</span>
             </span>
           </button>
         </li>
 <!-- CONTA-WEB-FIM -->
       </ul>
-      <p class="server-grupo" id="server-grupo-mods">MODS</p>
-      <ul class="server-secoes" aria-labelledby="server-grupo-mods">
+      <p class="server-grupo" id="server-grupo-mods" data-porta-da-secao="ambas">Mods</p>
+      <ul class="server-secoes" aria-labelledby="server-grupo-mods" data-porta-da-secao="ambas">
 <li>
           <!--
             MODS — ADR 0045. Aqui, e não na sessão, pelo mesmo argumento que põe
@@ -3191,7 +3252,7 @@
           -->
           <button id="secao-mods" class="server-secao" type="button"
                   data-painel="painel-mods"
-                  data-titulo="MODS"
+                  data-titulo="Mods"
                   data-sub="O que está instalado neste aparelho e a quem você já disse sim">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
@@ -3200,8 +3261,8 @@
           </button>
         </li>
       </ul>
-      <p class="server-grupo" id="server-grupo-servidor">ESTE SERVIDOR</p>
-      <ul class="server-secoes" aria-labelledby="server-grupo-servidor">
+      <p class="server-grupo" id="server-grupo-servidor" data-porta-da-secao="servidor">Este servidor</p>
+      <ul class="server-secoes" aria-labelledby="server-grupo-servidor" data-porta-da-secao="servidor">
 <li id="secao-porta-item" hidden>
           <!--
             A PORTA só existe para quem hospeda, como o bloco do convite na
@@ -3211,22 +3272,22 @@
           -->
           <button id="secao-porta" class="server-secao" type="button"
                   data-painel="painel-porta"
-                  data-titulo="A PORTA"
+                  data-titulo="Entrada no servidor"
                   data-sub="O link deste servidor e quem pode atravessá-lo">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">A PORTA</span>
+              <span class="server-secao-nome">Entrada</span>
             </span>
           </button>
         </li>
 <li id="secao-servidor-item" hidden>
           <button id="secao-servidor" class="server-secao" type="button"
                   data-painel="painel-servidor"
-                  data-titulo="ESTE SERVIDOR"
+                  data-titulo="Este servidor"
                   data-sub="O nome e a imagem que todo mundo vê ao entrar aqui">
             <span class="server-secao-icone" data-glifo="aparencia"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">NOME E IMAGEM</span>
+              <span class="server-secao-nome">Nome e imagem</span>
             </span>
           </button>
         </li>
@@ -3240,12 +3301,12 @@
                   data-sub="Quem pode o quê neste servidor, e por quê">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">CARGOS E PERMISSÕES</span>
+              <span class="server-secao-nome">Cargos e permissões</span>
             </span>
           </button>
         </li>
       </ul>
-      <p class="server-grupo" id="server-grupo-aplicativo">APLICATIVO</p>
+      <p class="server-grupo" id="server-grupo-aplicativo">Aplicativo</p>
       <ul class="server-secoes" aria-labelledby="server-grupo-aplicativo">
 <li>
           <!--
@@ -3256,11 +3317,11 @@
           -->
           <button id="secao-versoes" class="server-secao" type="button"
                   data-painel="painel-versoes"
-                  data-titulo="VERSÕES"
+                  data-titulo="Versões"
                   data-sub="As versões guardadas neste computador, lado a lado">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">VERSÕES</span>
+              <span class="server-secao-nome">Versões</span>
             </span>
           </button>
         </li>
@@ -3273,11 +3334,11 @@
           -->
           <button id="secao-rede" class="server-secao" type="button"
                   data-painel="painel-rede"
-                  data-titulo="REDE"
+                  data-titulo="Rede"
                   data-sub="Por onde a ligação passa quando o caminho direto não abre">
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">REDE</span>
+              <span class="server-secao-nome">Rede</span>
               <span class="nota">Sua Cloudflare: relay e nuvem</span>
             </span>
           </button>
@@ -3292,11 +3353,11 @@
           -->
           <button id="secao-conta" class="server-secao" type="button"
                   data-painel="painel-conta"
-                  data-titulo="CONTA"
+                  data-titulo="Conta"
                   data-sub="Entrar se quiser, e ser a mesma pessoa em todo aparelho">
             <span class="server-secao-icone" data-glifo="chave"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">CONTA</span>
+              <span class="server-secao-nome">Conta</span>
               <span class="nota">Opcional</span>
             </span>
           </button>
@@ -3305,11 +3366,11 @@
 <li>
           <button id="secao-malha" class="server-secao" type="button"
                   data-painel="painel-malha"
-                  data-titulo="CAMINHO ENTRE PARES"
+                  data-titulo="Transmissão de tela entre participantes"
                   data-sub="Receber a tela de quem transmite, e emprestar sua subida">
             <span class="server-secao-icone" data-glifo="audio"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">MALHA</span>
+              <span class="server-secao-nome">Transmissão de tela</span>
               <span class="nota">Tela entre pares</span>
             </span>
           </button>
@@ -3317,11 +3378,11 @@
 <li>
           <button id="secao-atualizacao" class="server-secao" type="button"
                   data-painel="painel-atualizacao"
-                  data-titulo="VERSÃO E ATUALIZAÇÃO"
+                  data-titulo="Versão e atualização"
                   data-sub="Pergunte se há versão nova, e instale-a sem sair daqui">
             <span class="server-secao-icone" data-glifo="atualizar"></span>
             <span class="server-secao-texto">
-              <span class="server-secao-nome">ATUALIZAÇÃO</span>
+              <span class="server-secao-nome">Atualização</span>
               <span class="nota">Versão nova</span>
             </span>
           </button>
@@ -3351,7 +3412,7 @@
         -->
         <button id="server-fechar" class="server-voltar" type="button">
           <span data-glifo="recuar"></span>
-          <span id="server-voltar-texto">VOLTAR</span>
+          <span id="server-voltar-texto">Voltar</span>
         </button>
         <!-- Só no celular (< 700px), dentro de uma seção: volta ao ÍNDICE das seções. O VOLTAR de cima continua fechando a configuração. -->
         <button id="server-ao-indice" class="server-voltar server-so-celular" type="button">
@@ -5494,8 +5555,8 @@
      aria-labelledby="servidores-titulo" tabindex="-1" hidden>
   <div class="nomear-caixa servidores-caixa">
     <div class="nomear-cabeca perfil-cabeca">
-      <h2 id="servidores-titulo" class="nomear-titulo">ONDE VOCÊ JÁ ESTEVE</h2>
-      <button id="servidores-fechar" class="botao-fantasma" type="button">FECHAR</button>
+      <h2 id="servidores-titulo" class="nomear-titulo">Onde você já esteve</h2>
+      <button id="servidores-fechar" class="botao-fantasma" type="button">Fechar</button>
     </div>
     <div class="nomear-corpo">
       <!--
@@ -5509,7 +5570,7 @@
       <form id="servidores-forma" class="porta-linha" autocomplete="off">
         <input id="servidores-endereco" name="endereco" spellcheck="false"
                autocomplete="off" placeholder="outro endereço, ou um link seele://">
-        <button type="submit" class="nomear-confirmar">ENTRAR</button>
+        <button type="submit" class="nomear-confirmar">Entrar</button>
       </form>
       <p id="servidores-erro" class="nomear-erro" role="alert" hidden></p>
       <!-- Entrar num servidor de outra versão do servidor: a frase das
@@ -5519,8 +5580,8 @@
         <p id="versoes-confirmar-frase" class="nota"></p>
         <p id="versoes-confirmar-estado" class="nota" role="status"></p>
         <div class="boot-saidas">
-          <button id="versoes-confirmar-sim" class="nomear-confirmar" type="button">ABRIR</button>
-          <button id="versoes-confirmar-nao" class="botao-fantasma" type="button">VOLTAR</button>
+          <button id="versoes-confirmar-sim" class="nomear-confirmar" type="button">Abrir</button>
+          <button id="versoes-confirmar-nao" class="botao-fantasma" type="button">Voltar</button>
         </div>
       </div>
     </div>
@@ -5528,22 +5589,72 @@
 </div>
 
 <!--
-  **O `+` da trilha: mais um servidor, por cima da sessão** (desenho de 01/12,
-  «O + abre um modal»; `camada-servidores.js`). O `+` levava à tela inicial, e
-  «clicar em mais e voltar para a tela inicial é desconfortável»: aqui se cola
-  o link e se fica onde se estava. Entrar é o mesmo caminho da tela inicial
-  (`irParaOServidor`); a recusa aparece aqui, com as mesmas frases. Os textos
-  vêm de `FRASES_DE_ENTRAR_EM_MAIS_UM`, em `frases.js`.
+  **«Adicionar um servidor»: o `+` da trilha** (Interface 2.0, protótipo
+  aprovado `AddServer.tsx`; `camada-servidores.js`). O `+` abria direto o campo
+  de colar o link; agora abre a janela com as duas escolhas — **Entrar com um
+  convite** e **Criar um servidor** — e o convite ganha a **prévia** antes de
+  entrar: o que o app já sabe ler do link ou do código sem discar nada.
+
+  É a mesma camada `#entrar-mais` de antes, em três passos (`data-passo`):
+  `escolha`, `convite` (o formulário de sempre, com os mesmos ids, que é o que
+  `lerOQueFoiColado` e os ganchos do `conectar` já conduzem) e `previa`.
+  Entrar continua sendo o caminho da tela inicial (`irParaOServidor`); a recusa
+  simples aparece aqui, com as mesmas frases. Fechar não perde o que se digitou:
+  o texto fica guardado em memória (`rascunhoDoConvite`) até seguir para uma
+  tentativa, e o campo da página sai vazio, como antes.
 -->
-<div id="entrar-mais" class="camada-nomear" role="dialog" aria-modal="true"
-     aria-labelledby="entrar-mais-titulo" aria-describedby="entrar-mais-rotulo" tabindex="-1" hidden>
-  <div class="nomear-caixa entrar-mais-caixa">
-    <div class="nomear-cabeca">
-      <h2 id="entrar-mais-titulo" class="nomear-titulo"></h2>
+<div id="entrar-mais" class="camada-nomear camada-adicionar" role="dialog" aria-modal="true"
+     aria-labelledby="entrar-mais-titulo" aria-describedby="adicionar-sub" tabindex="-1"
+     data-passo="escolha" hidden>
+  <div class="nomear-caixa entrar-mais-caixa adicionar-caixa">
+    <div class="nomear-cabeca adicionar-cabeca">
+      <button id="adicionar-voltar" class="adicionar-icone adicionar-voltar" type="button" hidden>
+        <span data-glifo="recuar"></span>
+      </button>
+      <div class="adicionar-cabeca-texto">
+        <h2 id="entrar-mais-titulo" class="nomear-titulo adicionar-titulo" tabindex="-1"></h2>
+        <p id="adicionar-sub" class="adicionar-sub"></p>
+      </div>
+      <button id="adicionar-fechar" class="adicionar-icone adicionar-fechar" type="button">
+        <span data-glifo="xis"></span>
+      </button>
     </div>
-    <form id="entrar-mais-forma" class="nomear-corpo" autocomplete="off">
+    <!-- O primeiro passo: as duas escolhas. «Criar» só hospeda no app do
+         computador; no navegador e no celular ele explica onde se cria. -->
+    <div id="adicionar-escolha" class="adicionar-corpo adicionar-escolhas">
+      <button id="adicionar-convite" class="adicionar-escolha" type="button">
+        <span class="adicionar-escolha-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c.9-3.6 3.6-6 7-6s6.1 2.4 7 6M19 8v6M16 11h6"/></svg>
+        </span>
+        <span class="adicionar-escolha-texto">
+          <strong id="adicionar-convite-nome"></strong>
+          <span id="adicionar-convite-nota"></span>
+        </span>
+        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+      </button>
+      <button id="adicionar-criar" class="adicionar-escolha" type="button">
+        <span class="adicionar-escolha-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span class="adicionar-escolha-texto">
+          <strong id="adicionar-criar-nome"></strong>
+          <span id="adicionar-criar-nota"></span>
+        </span>
+        <span class="adicionar-escolha-seta" data-glifo="avancar"></span>
+      </button>
+    </div>
+    <!-- «Criar» onde não se hospeda: o porquê, e o caminho do convite. -->
+    <div id="adicionar-so-no-app" class="adicionar-corpo" hidden>
+      <p id="adicionar-so-no-app-frase" class="adicionar-texto"></p>
+      <div class="boot-saidas adicionar-acoes">
+        <button id="adicionar-so-no-app-convite" class="nomear-confirmar" type="button"></button>
+      </div>
+    </div>
+    <form id="entrar-mais-forma" class="nomear-corpo adicionar-corpo" autocomplete="off" hidden>
       <label id="entrar-mais-rotulo" class="nota" for="entrar-mais-campo"></label>
-      <input id="entrar-mais-campo" name="link" spellcheck="false" autocomplete="off">
+      <input id="entrar-mais-campo" name="link" spellcheck="false" autocomplete="off"
+             autocapitalize="off" aria-describedby="adicionar-dica">
+      <p id="adicionar-dica" class="nota adicionar-dica"></p>
       <p id="entrar-mais-erro" class="nomear-erro" role="alert" hidden></p>
       <!-- A oferta do TESTAR A CONEXÃO, quando a recusa é de rede (`oferecerOTesteDeConexao`). -->
       <div id="entrar-mais-teste" hidden></div>
@@ -5553,6 +5664,26 @@
         <button id="entrar-mais-cancelar" class="botao-fantasma" type="button"></button>
       </div>
     </form>
+    <!--
+      A prévia: o que o app sabe do convite **sem discar**. O link não traz o
+      nome do servidor (`ConviteLido`, no Rust), então o nome só aparece quando
+      já se esteve lá (a lista de conhecidos); senão, o endereço ou o código.
+      Se o servidor pede aprovação ou senha, isso só se sabe ao bater, e a
+      frase diz exatamente isso, em vez de prometer o que não se leu.
+    -->
+    <div id="adicionar-previa" class="adicionar-corpo" hidden>
+      <div class="adicionar-previa-cartao">
+        <span id="adicionar-previa-marca" class="adicionar-previa-marca" aria-hidden="true"></span>
+        <span class="adicionar-previa-texto">
+          <strong id="adicionar-previa-nome"></strong>
+          <span id="adicionar-previa-tipo"></span>
+        </span>
+      </div>
+      <ul id="adicionar-previa-fatos" class="adicionar-previa-fatos"></ul>
+      <div class="boot-saidas adicionar-acoes">
+        <button id="adicionar-previa-entrar" class="nomear-confirmar" type="button"></button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -6787,6 +6918,10 @@
 <script src="palco-imagem.js"></script>
 <script src="camada-compartilhar.js"></script>
 <script src="tela-server.js"></script>
+<!-- O menu do nome do servidor: a porta das configurações do servidor (Interface 2.0). -->
+<script src="menu-servidor.js"></script>
+<!-- O painel da chamada acima do nome (Interface 2.0); depois de tela-chamada.js e camada-sessoes.js. -->
+<script src="painel-chamada.js"></script>
 <!-- PONTE-NO-SERVIDOR: a opção da porta (ADR 0074). -->
 <script src="entradas-pela-ponte.js"></script>
 <script src="tela-fim.js"></script>

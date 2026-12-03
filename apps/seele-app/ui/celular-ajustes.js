@@ -70,6 +70,22 @@
     }
   }).observe(sessao, { attributes: true, attributeFilter: ["data-aba"] });
 
+  // **As duas portas da Interface 2.0 são uma aba só aqui.** No desktop a
+  // engrenagem junto ao nome abre a porta pessoal e o menu do nome do servidor
+  // abre a do servidor (`menu-servidor.js`), e o índice filtra pelos grupos.
+  // No celular as seções saem dos grupos para os cartões desta aba (mais
+  // abaixo), e AJUSTES já é o lugar único dos dois lados: a porta fica sempre
+  // na `tudo` (a lista inteira, sem filtro), e o menu do nome do servidor, que abre a
+  // camada de fora da aba, leva a pessoa à aba AJUSTES em vez de abrir a
+  // camada solta por cima da aba SERVIDOR.
+  new MutationObserver(() => {
+    if (camada.dataset.porta !== "tudo") porNaPorta("tudo");
+    if (camada.hidden || sessao.dataset.aba === "ajustes" || camada.dataset.celOrigem === "inicio") return;
+    if (!sessao.checkVisibility()) return;
+    camada.setAttribute("data-cel-pagina", "lista");
+    CELULAR.ajudante("abrirAba")("ajustes");
+  }).observe(camada, { attributes: true, attributeFilter: ["hidden", "data-porta"] });
+
   // A tela fechada por outro caminho (o Escape do desktop) devolve a pessoa à
   // conversa, e não a uma aba vazia.
   new MutationObserver(() => {

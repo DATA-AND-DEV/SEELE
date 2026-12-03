@@ -5407,3 +5407,98 @@ const FRASES_DA_PONTE_NO_SERVIDOR = Object.freeze({
   marca: (ponte) => `entrou pela ponte de ${ponte}`,
 });
 // PONTE-NO-SERVIDOR-FIM
+
+// NAVEGACAO-2-INICIO
+/**
+ * **A navegação da Interface 2.0** (frente de navegação, protótipo aprovado):
+ * a janela «Adicionar um servidor» do `+`, as duas portas das configurações e
+ * o painel da chamada. Um bloco só, no fim do arquivo, para não colidir com a
+ * frente de textos, que revisa o arquivo inteiro. O vocabulário é o do
+ * GLOSSARIO: frase comum, sem caixa alta, sem nome de peça interna.
+ */
+const FRASES_DE_ADICIONAR = Object.freeze({
+  /** O `+` da trilha: o nome acessível (a dica do ponteiro é de `desenharSessoes`). */
+  botao: "Adicionar um servidor",
+  titulo: "Adicionar um servidor",
+  sub: "Escolha como você quer começar.",
+  voltarAsEscolhas: "Voltar às opções",
+  voltarAoConvite: "Voltar ao convite",
+  fechar: "Fechar",
+  convite: "Entrar com um convite",
+  conviteNota: "Cole o link ou digite o código que alguém te mandou.",
+  conviteSub: "Use o link ou o código que alguém te mandou.",
+  dica: "Nada é aberto ao colar: o SEELE só lê o convite para mostrar o servidor.",
+  verServidor: "Ver servidor",
+  cancelar: "Cancelar",
+  criar: "Criar um servidor",
+  criarNota: "O servidor funciona neste computador e você decide quem entra.",
+  criarNotaSoNoApp: "Disponível só no aplicativo do computador.",
+  soNoApp:
+    "Um servidor do SEELE funciona no computador de quem cria. Por isso, criar um servidor só dá certo no " +
+    "aplicativo instalado num computador. Aqui você entra em servidores com um convite.",
+  previaSub: "Confira antes de entrar.",
+  /** O que o convite é, pela leitura do Rust (`ler_entrada`). */
+  tipo: Object.freeze({
+    link: "Convite por link",
+    codigo: "Código do servidor",
+    endereco: "Endereço do servidor",
+    pessoa: "Código de uma pessoa",
+  }),
+  jaEsteve: (quando) => (quando ? `Você já entrou neste servidor (${quando}).` : "Você já entrou neste servidor."),
+  primeiraVez: "Você ainda não entrou neste servidor.",
+  usoUnico: "O link traz um convite de uso único: ele vale para uma entrada.",
+  porta:
+    "Se quem cuida do servidor aprova cada entrada, ou se ele tem senha, você vê isso ao pedir para entrar.",
+  continua: "O servidor em que você está continua aberto.",
+  sai: (daqui) => `Para entrar, você sai de ${daqui}.`,
+  pessoa: (nome) => `Ligar para ${nome}. A conversa começa quando a pessoa atender.`,
+  outraVersao: "Este servidor usa outra versão do SEELE. Antes de entrar, o app mostra o que muda.",
+  entrar: "Entrar",
+  ligar: "Ligar",
+  continuar: "Continuar",
+  abriu: "Adicionar um servidor. Escape fecha e guarda o que você digitou.",
+});
+
+/** As duas portas das configurações: o título e o anúncio de cada uma. */
+const FRASES_DAS_CONFIGURACOES = Object.freeze({
+  pessoal: Object.freeze({
+    titulo: "Configurações",
+    anuncio: "Configurações. Áudio, vídeo, identidade, conta, aparência, atalhos e rede deste aparelho.",
+    botao: "Configurações",
+    dica: "suas configurações: áudio, vídeo, identidade, conta, aparência, atalhos e rede",
+  }),
+  tudo: Object.freeze({
+    titulo: "Configurações",
+    anuncio: "Configurações. Deste aparelho, e do servidor para quem pode mudá-lo.",
+  }),
+  servidor: Object.freeze({
+    titulo: "Configurações do servidor",
+    anuncio: "Configurações do servidor. O link, quem entra, o nome e a imagem, e os MODs dele.",
+  }),
+});
+
+/** O menu do nome do servidor (`menu-servidor.js`). */
+const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
+  abrir: (servidor) => (servidor ? `Menu de ${servidor}` : "Menu do servidor"),
+  configuracoes: "Configurações do servidor",
+  convidar: "Convidar pessoas",
+  pedidos: "Pedidos para entrar",
+  cargos: "Cargos",
+  moderacao: "Moderação",
+  mods: "Mods do servidor",
+  meus: "Meus servidores",
+  sair: "Sair do servidor",
+});
+
+/** O painel da chamada acima do nome (`painel-chamada.js`). */
+const FRASES_DO_PAINEL_DA_CHAMADA = Object.freeze({
+  rotulo: "Chamada em andamento",
+  controles: "Controles da chamada",
+  qualidade: Object.freeze({ boa: "Conexão boa", instavel: "Conexão instável", caiu: "Conexão caiu" }),
+  voltar: (sala, servidor) => (servidor ? `Voltar à chamada em ${sala}, ${servidor}` : `Voltar à chamada em ${sala}`),
+  cameraLa: (servidor) => `Abrir a chamada em ${servidor} para ligar a câmera`,
+  telaLa: (servidor) => `Abrir a chamada em ${servidor} para compartilhar a tela`,
+  sair: "Sair da chamada",
+  sairDe: (sala, servidor) => `Sair de ${sala}, em ${servidor}: você para de ouvir e de falar nessa sala`,
+});
+// NAVEGACAO-2-FIM

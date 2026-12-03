@@ -2900,9 +2900,80 @@ def ajustes_medida(pg: Page) -> list[str]:
 
 # CONEXÃO saiu na 0.18 (`5dfe9c59`, com a telemetria da CHAMADA), e CARGOS E
 # PERMISSÕES entrou (a camada da 0.17, E6, que a 0.18 pôs na lista).
-ORDEM_DE_AJUSTES = ["ÁUDIO", "APARÊNCIA", "ESTE SERVIDOR", "MODS DESTE SERVIDOR", "IDENTIDADE",
+# APARÊNCIA e IDENTIDADE vêm do índice do desktop, em frase normal desde a
+# Interface 2.0; as outras são do celular (`FRASES_DO_CELULAR`).
+ORDEM_DE_AJUSTES = ["ÁUDIO", "Aparência", "ESTE SERVIDOR", "MODS DESTE SERVIDOR", "Identidade",
                     "O QUE O CELULAR NÃO FAZ", "PÔR NA TELA INICIAL", "COMO ESTA PÁGINA ABRE", "CARGOS E PERMISSÕES",
                     "SOBRE", "SAIR DO SERVIDOR"]
+
+
+def menu_do_servidor(pg: Page) -> list[str]:
+    """O menu do nome do servidor (Interface 2.0, `menu-servidor.js`) no celular.
+
+    No desktop ele abre a porta do servidor das configurações; aqui as duas
+    portas são a aba AJUSTES, e o menu leva a ela, com a lista inteira, em vez
+    de abrir a camada solta por cima da aba SERVIDOR. Sem permissão para mudar o
+    servidor, ele oferece só o que se pode usar.
+    """
+    falhas = []
+    # O duble permite tudo; sem a permissão de mudar o servidor, primeiro.
+    pg.evaluate("SEELE_QUADRO.may_customise_server = false")
+    if not ir_para_aba(pg, "servidor", falhas):
+        return falhas
+    esperar_quadro(pg)
+    ler_menu = """(() => {
+        const visivel = (e) => !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0;
+        return {
+            botao: visivel(document.getElementById('menu-servidor-abrir')),
+            menu: visivel(document.getElementById('menu-servidor')),
+            itens: [...document.querySelectorAll('#menu-servidor .menu-servidor-item')].filter(visivel).map((b) => b.id),
+        };
+    })()"""
+    pg.click("#menu-servidor-abrir")
+    visto = pg.evaluate(ler_menu)
+    if not visto["botao"] or not visto["menu"]:
+        falhas.append(f"o nome do servidor não abre o menu na aba SERVIDOR: {visto}")
+    if "menu-servidor-configuracoes" in visto["itens"] or "menu-servidor-sair" not in visto["itens"]:
+        falhas.append(f"sem permissão, o menu oferece {visto['itens']}")
+    pg.keyboard.press("Escape")
+    # Com permissão para mudar o nome e a imagem.
+    pg.evaluate("SEELE_QUADRO.may_customise_server = true")
+    esperar_quadro(pg)
+    pg.click("#menu-servidor-abrir")
+    visto = pg.evaluate(ler_menu)
+    if "menu-servidor-configuracoes" not in visto["itens"]:
+        falhas.append(f"com permissão, falta «Configurações do servidor»: {visto['itens']}")
+        return falhas
+    pg.click("#menu-servidor-configuracoes")
+    pg.wait_for_timeout(500)
+    depois = pg.evaluate("""(() => {
+        const visivel = (e) => !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0;
+        const camada = document.getElementById('tela-server');
+        const coluna = camada.querySelector('.server-coluna');
+        return {
+            aba: document.getElementById('tela-sessao').dataset.aba,
+            aberta: visivel(camada),
+            porta: camada.dataset.porta,
+            pagina: camada.getAttribute('data-cel-pagina'),
+            itens: [...coluna.querySelectorAll('button')].filter(visivel)
+                .filter((b) => !b.closest('.cel-perfil')).map((b) => (b.querySelector('.server-secao-nome') ?? b).textContent.trim()),
+        };
+    })()""")
+    if depois["aba"] != "ajustes" or not depois["aberta"] or depois["pagina"] != "lista":
+        falhas.append(f"«Configurações do servidor» não leva à aba AJUSTES: {depois}")
+    if depois["porta"] != "tudo" or depois["itens"] != ORDEM_DE_AJUSTES:
+        falhas.append(f"a aba AJUSTES perdeu seções pelo menu: {depois['itens']} (porta {depois['porta']})")
+    # O canal só no alto (item 6): na CONVERSA, o servidor acima do nome do canal.
+    if ir_para_aba(pg, "conversa", falhas):
+        cabeca = pg.evaluate("""(() => {
+            const servidor = document.getElementById('linha-servidor');
+            const nome = document.getElementById('linha-nome');
+            return { servidor: servidor.textContent, alto: servidor.getBoundingClientRect().height,
+                     acima: servidor.getBoundingClientRect().bottom <= nome.getBoundingClientRect().top + 2 };
+        })()""")
+        if cabeca["servidor"] != "TÓQUIO-3" or cabeca["alto"] <= 0 or not cabeca["acima"]:
+            falhas.append(f"a CONVERSA não diz o servidor acima do canal: {cabeca}")
+    return falhas
 
 
 def aba_ajustes(pg: Page) -> list[str]:
@@ -4154,6 +4225,7 @@ CASOS: dict[str, Caso] = {
     # Termina fora do servidor (SAIR DO SERVIDOR): as medidas do aparelho
     # ficam com o ajustes-medida, que termina na lista.
     "aba-ajustes": Caso(levar=aba_ajustes, medir=False),
+    "menu-do-servidor": Caso(levar=menu_do_servidor, medir=False),
     # O aparelho (Tarefa 12). O texto do sistema a 150 % passa pelas abas já
     # adaptadas, com as mesmas medidas.
     "faixa-de-voz-150": Caso(levar=faixa_de_voz, escala=1.5, raiz="#voz, .cel-abas, #aviso-fone, #aviso-audio"),

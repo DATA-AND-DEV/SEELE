@@ -800,6 +800,13 @@ function desenharCabecaDoServidor(snapshot) {
   const escrever = (no, texto) => { if (no.textContent !== texto) no.textContent = texto; };
   escrever(nome, snapshot.server || "");
   porOTitulo(nome, snapshot.server || "");
+  // E acima do nome do canal, no cabeçalho da conversa (Interface 2.0).
+  const noCanal = $("linha-servidor");
+  if (noCanal) escrever(noCanal, snapshot.server || "");
+  // O menu do nome do servidor fala pelo nome dele (`menu-servidor.js`).
+  // Ele também guarda o retrato: as permissões dos itens vêm dele, a cada
+  // quadro, e não da configuração, que só se redesenha aberta.
+  if (typeof rotularOMenuDoServidor === "function") rotularOMenuDoServidor(snapshot);
   const chip = $("canais-servidor-chip");
   porODado(chip, "padrao", snapshot.link_state);
   porOEscondido(chip, !snapshot.link_state || snapshot.link_state === "Verified");
@@ -1526,6 +1533,11 @@ function porOGlifoComEstado(botao, nome, cortado, rotulo) {
   botao.glifoPosto = { chave, no };
 }
 
+/** A frase com maiúscula só na primeira letra («microfone mudo» → «Microfone mudo»). */
+function primeiraMaiuscula(frase) {
+  return frase ? frase.charAt(0).toLocaleUpperCase("pt-BR") + frase.slice(1) : frase;
+}
+
 /** A tira do operador, no rodapé da coluna de canais. */
 function desenharOperador(snapshot) {
   aplicarARegiao("operador.barra", $("operador-mods"));
@@ -1591,7 +1603,9 @@ function desenharOperador(snapshot) {
     Open: "microfone aberto",
   }[snapshot.voice_mode] ?? "microfone disponível";
   const estadoDoMicrofone = snapshot.muted ? "microfone mudo" : comoAbre;
-  const mudoRotulo = (estadoDoMicrofone + (!snapshot.muted && snapshot.speaking ? " · no ar" : "")).toUpperCase();
+  // Em frase normal (Interface 2.0): maiúscula só no começo. O nome da tecla
+  // fica como `nomeDaTecla` o escreve, a grafia que o teclado mostra.
+  const mudoRotulo = primeiraMaiuscula(estadoDoMicrofone) + (!snapshot.muted && snapshot.speaking ? " · no ar" : "");
   // **Com a voz noutra sessão** (E3 da 0.17), o `title` diz de qual: lido
   // aqui, antes de escrevê-lo, para ele ser escrito uma vez só por quadro.
   const vozNoutra = typeof vozNoutraSessao === "function" ? vozNoutraSessao() : null;
@@ -1601,7 +1615,7 @@ function desenharOperador(snapshot) {
   porODado(mudo, "ativo", snapshot.muted ? "sim" : "nao");
 
   const surdo = $("botao-surdo");
-  const surdoRotulo = snapshot.total_isolation ? "ISOLAMENTO TOTAL" : "OUVINDO";
+  const surdoRotulo = snapshot.total_isolation ? "Isolamento total" : "Ouvindo";
   porOGlifoComEstado(surdo, "fone", snapshot.total_isolation, surdoRotulo);
   porOAtributo(surdo, "aria-label", surdoRotulo);
   // **«ninguém» dizia gente, e ele cala a tela também.**
@@ -1644,6 +1658,11 @@ function desenharOperador(snapshot) {
   // ouve. Dizer «microfone abre enquanto segura ESPAÇO · ouvindo» nesta vista
   // afirmaria sobre esta conversa o que é da outra. A tecla nunca traz a voz
   // para cá: só o TRAZER A VOZ PARA CÁ, ou entrar numa sala daqui.
+  //
+  // O painel da chamada acima do nome (Interface 2.0, `painel-chamada.js`):
+  // aqui, depois do microfone e do fone que ele espelha, e antes da saída da
+  // voz noutra sessão — que é justamente um dos casos em que ele aparece.
+  if (typeof desenharOPainelDaChamada === "function") desenharOPainelDaChamada(snapshot);
   if (vozNoutra) {
     escreverOTexto($("voz-estado"), [
       snapshot.voice_mode === "PushToTalk"
@@ -1666,7 +1685,6 @@ function desenharOperador(snapshot) {
   ]
     .filter(Boolean)
     .join(" · "));
-
 }
 
 /**
@@ -6092,7 +6110,13 @@ function consequenciaDeIrParaAEntrada(daqui, noMeuServidor) {
  * produto: a que escreve a consequência com o nome dentro e põe o foco no
  * CANCELAR. Uma segunda seria uma segunda forma de esquecer de escrever a frase.
  */
-async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false) {
+/**
+ * `entrarDepois`, quando vem, é como entrar depois de sair deste: a prévia do
+ * `+` com a ponte de uma sessão só (`entrarPelaPrevia`, em
+ * `camada-servidores.js`) entra pelo caminho do link colado da tela inicial,
+ * que é o que leva o convite de uso único — e esta caixa só decide o sair.
+ */
+async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false, entrarDepois = null) {
   const daqui = nomeDesteServidor();
   const noMeuServidor = await estouNoMeuServidor();
   // **O nome, e o endereço só quando não há nome.**
@@ -6124,19 +6148,34 @@ async function pedirTrocaDeServidor(alvo, apelido, nome, ligar = false) {
     "TROCAR DE SERVIDOR",
     consequenciaDeTrocar(daqui, chamado, noMeuServidor),
     `ENTRAR EM ${chamado}`,
-    () => trocarDeServidor(alvo, apelido),
+    typeof entrarDepois === "function"
+      ? async () => {
+        await ejetar();
+        await entrarDepois();
+      }
+      : () => trocarDeServidor(alvo, apelido),
   );
 }
 
-/** O mesmo, para o `+`: a entrada, sem destino escolhido. */
-async function pedirAEntrada() {
+/**
+ * O mesmo, para o `+`: a entrada, sem destino escolhido.
+ *
+ * Desde a Interface 2.0 quem chama é o «Criar um servidor» da janela do `+`
+ * com a ponte de uma sessão só (`criarUmServidor`, em `camada-servidores.js`):
+ * criar é hospedar, e hospedar daqui é sair deste. `depois` é o que vem com a
+ * pessoa já na entrada (a tela de hospedar).
+ */
+async function pedirAEntrada(depois = null) {
   const daqui = nomeDesteServidor();
   const noMeuServidor = await estouNoMeuServidor();
   abrirConfirmacao(
     "CONECTAR A OUTRO SERVIDOR",
     consequenciaDeIrParaAEntrada(daqui, noMeuServidor),
     `SAIR DE ${daqui}`,
-    sairDoServidorParaAEntrada,
+    async () => {
+      await sairDoServidorParaAEntrada();
+      if (typeof depois === "function") depois();
+    },
   );
 }
 
@@ -6199,10 +6238,14 @@ async function trocarDeServidor(alvo, apelido, ligacao = null) {
  */
 async function sairDoServidorParaAEntrada() {
   await ejetar();
-  // **Nada a limpar.** O token do convite não sobrevive a lugar nenhum desde a
-  // 0.9.0: ele viaja como argumento de `conectar`, dentro da mesma chamada em
-  // que é lido, e não há campo nem variável que o guarde entre uma conexão e a
-  // seguinte. Havia um `limparConvite()` aqui, e ele não existia mais.
+  // **Quase nada a limpar.** O token do convite não sobrevive a lugar nenhum
+  // desde a 0.9.0: ele viaja como argumento de `conectar`, dentro da mesma
+  // chamada em que é lido, e não há campo nem variável que o guarde entre uma
+  // conexão e a seguinte. Havia um `limparConvite()` aqui, e ele não existia
+  // mais. O que sobra é o **texto** ainda não usado da janela do `+` (o
+  // rascunho que fechar a janela guarda, Interface 2.0): ele era desta visita,
+  // e sai junto com ela.
+  if (typeof esquecerORascunhoDoConvite === "function") esquecerORascunhoDoConvite();
 }
 
 /**
@@ -7182,14 +7225,13 @@ $("trilha-outros").addEventListener("click", (evento) => {
 });
 
 $("trilha-adicionar").addEventListener("click", () => {
-  // O `+` também soma (E3 da 0.17), e desde o desenho de 01/12 sem sair da
-  // tela: abre o modal de colar o link por cima da sessão
-  // (`abrirEntrarEmMaisUm`, em `camada-servidores.js`).
-  if (typeof variasSessoes === "function" && variasSessoes()) {
-    abrirEntrarEmMaisUm($("trilha-adicionar"));
-    return;
-  }
-  pedirAEntrada();
+  // O `+` abre a janela «Adicionar um servidor» (Interface 2.0) por cima da
+  // sessão, com ou sem o contrato de várias sessões: entrar com um convite ou
+  // criar um servidor (`abrirEntrarEmMaisUm`, em `camada-servidores.js`). O
+  // que custa — com uma sessão só, sair desta — é perguntado no passo que o
+  // gasta: o ENTRAR da prévia (`pedirTrocaDeServidor`) e o criar
+  // (`pedirAEntrada`), com o nome do servidor que fica para trás.
+  abrirEntrarEmMaisUm($("trilha-adicionar"));
 });
 
 // A outra saída, escrita — ver a nota no `index.html`. Ela sai deste servidor;

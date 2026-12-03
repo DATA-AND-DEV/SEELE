@@ -4728,7 +4728,7 @@ fn a_configuracao_diz_o_nome_dela_e_o_escopo_de_cada_grupo() {
     let tela = screen_markup(&pagina, "tela-server", "tela-fim");
 
     assert!(
-        tela.contains(">CONFIGURAÇÕES<"),
+        tela.contains(">Configurações<"),
         "a tela de configuração voltou a se chamar outra coisa"
     );
     assert!(
@@ -4739,7 +4739,9 @@ fn a_configuracao_diz_o_nome_dela_e_o_escopo_de_cada_grupo() {
 
     // O escopo fica nos nomes dos grupos e na descrição do painel, sem
     // repetir quatro parágrafos fixos na navegação.
-    for grupo in ["ESTE DISPOSITIVO", "MODS", "ESTE SERVIDOR", "APLICATIVO"] {
+    // Em frase normal, no vocabulário do glossário da Interface 2.0
+    // («dispositivo» vira «aparelho», §2.7).
+    for grupo in ["Este aparelho", "Mods", "Este servidor", "Aplicativo"] {
         assert!(
             tela.contains(&format!(">{grupo}<")),
             "o grupo {grupo} sumiu"

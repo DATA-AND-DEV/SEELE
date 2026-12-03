@@ -887,11 +887,12 @@ function desenharSessoes() {
   const grupos = ["trilha-sessoes-titulo", "trilha-sessoes", "trilha-recentes-titulo"];
   for (const id of grupos) porOEscondido($(id), !varias);
   porOEscondido($("trilha-server"), varias);
-  // O `+` diz o que custa: com várias sessões, nada (ele soma, pelo modal de
-  // `camada-servidores.js`); sem, sair.
+  // O `+` diz o que custa: com várias sessões, nada (ele soma, pela janela
+  // «Adicionar um servidor» de `camada-servidores.js`); sem, entrar noutro
+  // sai deste — perguntado no passo que o gasta.
   porOTitulo($("trilha-adicionar"), varias
-    ? "abre um campo para colar o link de outro servidor, sem sair deste"
-    : "sai deste servidor e volta à entrada para você digitar outro endereço");
+    ? "entrar com um convite ou criar um servidor, sem sair deste"
+    : "entrar com um convite ou criar um servidor; entrar noutro sai deste");
   // **Um servidor, uma placa** (0.19: o dono viu o mesmo servidor em ABERTAS,
   // com o ícone, e de novo em NO AR, só com a sigla). Com uma conversa aberta
   // no servidor que esta máquina hospeda (achada como em

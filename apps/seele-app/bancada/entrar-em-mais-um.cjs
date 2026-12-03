@@ -1,5 +1,9 @@
 // **O `+` da trilha abre um modal para entrar em mais um servidor** (desenho
-// de 01/12, «O + abre um modal»; `camada-servidores.js`).
+// de 01/12, «O + abre um modal»; `camada-servidores.js`). Desde a Interface 2.0
+// o modal é a janela «Adicionar um servidor»: o `+` abre as duas escolhas, e o
+// campo é o passo «Entrar com um convite», com a prévia antes de entrar. A
+// bancada `adicionar-servidor.cjs` prova os passos novos; esta continua
+// provando o caminho de entrada por baixo deles.
 //
 // # O que ela prova
 //
@@ -7,8 +11,8 @@
 // como em `telas.cjs`: o `ui/` é o de verdade, e quem responde é esta bancada.
 // Duas sessões a caminho, a primeira na vista, com um rascunho no campo. Então:
 //
-// 1. **abre**: o `+` abre o modal por cima da sessão, com o foco no campo, e a
-//    sessão continua na tela atrás dele;
+// 1. **abre**: o `+` abre o modal por cima da sessão, e «Entrar com um
+//    convite» leva ao campo, com o foco nele; a sessão continua na tela atrás;
 // 2. **a recusa da leitura fica no modal**: um código com erro de digitação diz
 //    a frase de `ENTRADA_COLADA`, dentro do modal, e o texto fica no campo;
 // 3. **a recusa do servidor fica no modal**: um link que o servidor recusa
@@ -125,9 +129,22 @@ function lerATela() {
 
 async function colarEEntrar(aba, texto) {
   await aba.fill("#entrar-mais-campo", texto);
+  // VER SERVIDOR lê o texto; a prévia, quando a leitura passa, tem o ENTRAR.
   await aba.click("#entrar-mais-entrar");
+  await aba.waitForTimeout(300);
+  if (await aba.evaluate(() => document.getElementById("entrar-mais").dataset.passo === "previa")) {
+    await aba.click("#adicionar-previa-entrar");
+  }
   await aba.waitForTimeout(500);
   return aba.evaluate(lerATela);
+}
+
+/** O `+`, e a escolha do convite. */
+async function abrirOConvite(aba) {
+  await aba.click("#trilha-adicionar");
+  await aba.waitForTimeout(150);
+  await aba.click("#adicionar-convite");
+  await aba.waitForTimeout(150);
 }
 
 (async () => {
@@ -171,11 +188,11 @@ async function colarEEntrar(aba, texto) {
   };
 
   // 1. abre
-  await aba.click("#trilha-adicionar");
-  await aba.waitForTimeout(200);
+  await abrirOConvite(aba);
   let tela = await aba.evaluate(lerATela);
+  const tituloDoConvite = await aba.evaluate(() => FRASES_DE_ADICIONAR.convite);
   confere("abre por cima da sessão, com o foco no campo",
-    tela.modal && tela.sessao && tela.foco === "entrar-mais-campo" && tela.titulo === "ENTRAR EM MAIS UM SERVIDOR", tela);
+    tela.modal && tela.sessao && tela.foco === "entrar-mais-campo" && tela.titulo === tituloDoConvite, tela);
   await aba.fill("#entrar-mais-campo", LINK_BOM);
   await aba.screenshot({ path: path.join(saida, "entrar-em-mais-um.png") });
   await aba.fill("#entrar-mais-campo", "");
@@ -200,9 +217,8 @@ async function colarEEntrar(aba, texto) {
   tela = await aba.evaluate(lerATela);
   confere("Escape fecha e devolve o foco ao +", !tela.modal && tela.sessao && tela.foco === "trilha-adicionar", tela);
 
-  // 5. o sucesso
-  await aba.click("#trilha-adicionar");
-  await aba.waitForTimeout(150);
+  // 5. o sucesso (depois de uma tentativa, o modal reabre nas duas escolhas)
+  await abrirOConvite(aba);
   tela = await colarEEntrar(aba, LINK_BOM);
   await aba.waitForTimeout(300);
   tela = await aba.evaluate(lerATela);
@@ -220,8 +236,7 @@ async function colarEEntrar(aba, texto) {
     await verSessao(1);
   });
   await aba.waitForTimeout(300);
-  await aba.click("#trilha-adicionar");
-  await aba.waitForTimeout(150);
+  await abrirOConvite(aba);
   tela = await colarEEntrar(aba, LINK_PORTARIA);
   confere("a espera da portaria não fica no modal: vai à tela dela", !tela.modal && tela.espera && tela.erro === null, tela);
 

@@ -170,13 +170,19 @@ async function modosNaConfiguracao(aba, origem) {
       let lido = await ler(aba);
       assert.ok(lido.faixaAVista, `${onde}: quem entrou na sala com o microfone por voz não foi avisado`);
       assert.equal(lido.faixaDiz, frase, `${onde}: a faixa não diz a frase do frases.js`);
-      // Os nomes da frase são os da configuração: é para lá que ela manda.
+      // Os nomes da frase são os da configuração: é para lá que ela manda. Sem
+      // olhar a caixa: a Interface 2.0 escreve os rótulos em frase normal
+      // («Microfone e som») e a frase pode citá-los de um jeito ou de outro; o
+      // que a pessoa precisa achar é o mesmo nome.
+      const caixaDe = (texto) => texto.toLocaleLowerCase("pt-BR");
       for (const nome of ["CONFIGURAÇÕES", naEntrada.secao, naEntrada.nomes.PushToTalk, ...(modo === "Open" ? [naEntrada.nomes.VoiceActivated, "SEMPRE ABERTO"] : [])]) {
-        assert.ok(lido.faixaDiz.includes(nome), `${onde}: a faixa não diz «${nome}»: «${lido.faixaDiz}»`);
+        assert.ok(caixaDe(lido.faixaDiz).includes(caixaDe(nome)), `${onde}: a faixa não diz «${nome}»: «${lido.faixaDiz}»`);
       }
       assert.ok(lido.faixaCabe, `${onde}: a faixa (ou o ENTENDI) sai da janela`);
       assert.ok(lido.linha.startsWith(daLinha), `${onde}: a linha do operador diz «${lido.linha}»`);
-      assert.equal(lido.botao, daLinha.toUpperCase(), `${onde}: o botão do microfone diz «${lido.botao}»`);
+      // O rótulo do botão é a linha em frase normal: maiúscula só no começo.
+      const emFrase = (texto) => texto.charAt(0).toLocaleUpperCase("pt-BR") + texto.slice(1);
+      assert.equal(lido.botao, emFrase(daLinha), `${onde}: o botão do microfone diz «${lido.botao}»`);
       assert.equal(lido.minhaMarca, null, `${onde}: calada, a pessoa aparece como «${lido.minhaMarca}»`);
       if (process.env.SEELE_CAPTURAS) {
         await aba.screenshot({ path: require("node:path").join(process.env.SEELE_CAPTURAS, `microfone-${modo === "Open" ? "aberto" : "por-voz"}-${largura}x${altura}.png`) });
@@ -189,7 +195,7 @@ async function modosNaConfiguracao(aba, origem) {
       // A frase do por voz aponta a marca; a do sempre aberto aponta o botão que cala.
       if (modo === "VoiceActivated") assert.ok(lido.faixaDiz.includes(`«${lido.minhaMarca}»`), `${onde}: a faixa promete uma marca que a sala não mostra`);
       assert.ok(lido.linha.endsWith("no ar"), `${onde}: falando, a linha do operador diz «${lido.linha}»`);
-      assert.equal(lido.botao, `${daLinha.toUpperCase()} · NO AR`, `${onde}: falando, o botão diz «${lido.botao}»`);
+      assert.equal(lido.botao, `${emFrase(daLinha)} · no ar`, `${onde}: falando, o botão diz «${lido.botao}»`);
 
       // Sair da sala apaga; voltar sem ter lido acende de novo.
       await desenhar(aba, foraDeSala(modo));
