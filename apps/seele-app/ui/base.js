@@ -3948,16 +3948,12 @@ async function atenderOImportador(mod, instancia, m) {
     }
     case "importar-cargo": {
       const o = objetoDoImportador(mod, tipo, m.valor);
-      valor = await invoke("importar_cargo", {
-        geracao,
-        id: mod.id,
-        ...carimbo,
-        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
-        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
-        concede: textosDoImportador(mod, tipo, o.concede, "concede"),
-        restringe: textosDoImportador(mod, tipo, o.restringe, "restringe"),
-        posicao: inteiroDoImportador(mod, tipo, o.posicao ?? 0, "posicao"),
-      });
+      const origem = textoDoImportador(mod, tipo, o.origem, "origem");
+      const nome = textoDoImportador(mod, tipo, o.nome, "nome");
+      const concede = textosDoImportador(mod, tipo, o.concede, "concede");
+      const restringe = textosDoImportador(mod, tipo, o.restringe, "restringe");
+      const posicao = inteiroDoImportador(mod, tipo, o.posicao ?? 0, "posicao");
+      valor = await invoke("importar_cargo", { geracao, id: mod.id, ...carimbo, origem, nome, concede, restringe, posicao });
       break;
     }
     case "importar-canal": {
@@ -3965,29 +3961,23 @@ async function atenderOImportador(mod, instancia, m) {
       if (o.tipo !== "texto" && o.tipo !== "voz") {
         throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} com «tipo» que não é texto nem voz`, { campo: "tipo" });
       }
+      const origem = textoDoImportador(mod, tipo, o.origem, "origem");
+      const nome = textoDoImportador(mod, tipo, o.nome, "nome");
+      const limite = inteiroDoImportador(mod, tipo, o.limite ?? 0, "limite");
+      const leituraExige = inteiroDoImportador(mod, tipo, o.leituraExige, "leituraExige", { opcional: true });
+      const escritaExige = inteiroDoImportador(mod, tipo, o.escritaExige, "escritaExige", { opcional: true });
       valor = await invoke("importar_canal", {
-        geracao,
-        id: mod.id,
-        ...carimbo,
-        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
-        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
-        tipo: o.tipo,
-        limite: inteiroDoImportador(mod, tipo, o.limite ?? 0, "limite"),
-        leituraExige: inteiroDoImportador(mod, tipo, o.leituraExige, "leituraExige", { opcional: true }),
-        escritaExige: inteiroDoImportador(mod, tipo, o.escritaExige, "escritaExige", { opcional: true }),
+        geracao, id: mod.id, ...carimbo, origem, nome, tipo: o.tipo, limite, leituraExige, escritaExige,
       });
       break;
     }
     case "importar-pessoa": {
       const o = objetoDoImportador(mod, tipo, m.valor);
+      const origem = textoDoImportador(mod, tipo, o.origem, "origem");
+      const nome = textoDoImportador(mod, tipo, o.nome, "nome");
       const figura = textoDoImportador(mod, tipo, o.figura, "figura", { opcional: true });
       valor = await invoke("importar_pessoa", {
-        geracao,
-        id: mod.id,
-        ...carimbo,
-        origem: textoDoImportador(mod, tipo, o.origem, "origem"),
-        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
-        ...(figura === null ? {} : { figura }),
+        geracao, id: mod.id, ...carimbo, origem, nome, ...(figura === null ? {} : { figura }),
       });
       break;
     }
@@ -3996,13 +3986,9 @@ async function atenderOImportador(mod, instancia, m) {
       if (!Array.isArray(o.mensagens) || o.mensagens.length === 0) {
         throw recusaAoMod("valor-invalido", `${mod.id}: ${tipo} sem mensagens`, { campo: "mensagens" });
       }
-      valor = await invoke("importar_historico", {
-        geracao,
-        id: mod.id,
-        ...carimbo,
-        canal: inteiroDoImportador(mod, tipo, o.canal, "canal"),
-        mensagens: o.mensagens.map((mensagem) => mensagemDoImportador(mod, tipo, mensagem)),
-      });
+      const canal = inteiroDoImportador(mod, tipo, o.canal, "canal");
+      const mensagens = o.mensagens.map((mensagem) => mensagemDoImportador(mod, tipo, mensagem));
+      valor = await invoke("importar_historico", { geracao, id: mod.id, ...carimbo, canal, mensagens });
       break;
     }
     case "importar-anexo": {
@@ -4011,16 +3997,13 @@ async function atenderOImportador(mod, instancia, m) {
       if (!url.startsWith("https://") || url.length > 2048) {
         throw recusaAoMod("fora-das-origens", `${mod.id}: ${tipo} com um endereço que não é https`);
       }
+      const canal = inteiroDoImportador(mod, tipo, o.canal, "canal");
+      const mensagem = mensagemDoImportador(mod, tipo, o.mensagem);
+      const nome = textoDoImportador(mod, tipo, o.nome, "nome");
+      const tipoDoArquivo = textoDoImportador(mod, tipo, o.tipo, "tipo");
+      const tamanho = inteiroDoImportador(mod, tipo, o.tamanho, "tamanho");
       valor = await invoke("importar_anexo", {
-        geracao,
-        id: mod.id,
-        ...carimbo,
-        canal: inteiroDoImportador(mod, tipo, o.canal, "canal"),
-        mensagem: mensagemDoImportador(mod, tipo, o.mensagem),
-        url,
-        nome: textoDoImportador(mod, tipo, o.nome, "nome"),
-        tipo: textoDoImportador(mod, tipo, o.tipo, "tipo"),
-        tamanho: inteiroDoImportador(mod, tipo, o.tamanho, "tamanho"),
+        geracao, id: mod.id, ...carimbo, canal, mensagem, url, nome, tipo: tipoDoArquivo, tamanho,
       });
       break;
     }
