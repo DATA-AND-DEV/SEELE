@@ -1200,6 +1200,29 @@ function desenharTransmissoes(snapshot) {
 }
 
 /**
+ * **As transmissões alheias da sala que não estão na imagem**, para a grade da
+ * chamada desenhar um quadro para cada uma (`quadrosDasTelas`, em
+ * `tela-chamada.js`; protótipo aprovado da 2.0: cada tela é um quadro).
+ *
+ * Mora aqui pelo mesmo motivo da fileira (`desenharTransmissoes`): quem sabe o
+ * que foi pedido e o que está sendo recebido é este arquivo. A que conta é a
+ * **pedida**, e não só a que já chegou — entre o clique e a imagem a nova já é
+ * a do palco, e a antiga já é um quadro de fora.
+ *
+ * **Vazio quando nada está pedido** (PARAR DE VER, ou ninguém decidiu e nada
+ * abriu): aí o palco mostra a fileira inteira, com o VER de cada uma e o
+ * PARAR DE VER marcado, e um quadro a mais por tela repetiria a mesma escolha.
+ */
+function telasForaDaImagem(snapshot) {
+  const lista = Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : [];
+  const pedida = telaQuerida !== undefined
+    ? telaQuerida
+    : telaEmCurso ?? snapshot?.tela?.tela ?? null;
+  if (pedida === null) return [];
+  return lista.filter((transmissao) => !transmissao.e_minha && transmissao.tela !== pedida);
+}
+
+/**
  * Quantas vezes a intenção mudou nesta janela.
  *
  * # O que ela conserta

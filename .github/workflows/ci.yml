@@ -381,6 +381,13 @@ jobs:
       - run: node apps/seele-app/bancada/painel-da-chamada.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A tela compartilhada como um quadro da grade (protótipo da 2.0): do
+      # tamanho dos cartões com 1, 2, 4 e 9 pessoas, «Ver tela» e o clique
+      # ampliam e o Escape volta, a segunda tela vira um quadro que troca a
+      # imagem, e no celular o toque abre a tela cheia.
+      - run: node apps/seele-app/bancada/tela-na-grade.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/convite-vip.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

@@ -1141,50 +1141,10 @@ body[data-vendo-tela="sim"] .varredura {
 :root:not([data-casca="celular"]) #vista-chamada .chamada-campo { grid-area: campo; grid-row: 1 / 3; align-self: center; }
 :root:not([data-casca="celular"]) #vista-chamada #palco-de-mods-ver-o-palco { grid-row: 1 / 3; }
 
-/* ---------- a tela compartilhada: cabeçalho e controles na mesma fileira ---------- */
-:root:not([data-casca="celular"]) #palco {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 12px 22px 0;
-  /* **Vidro, e não a laje preta** (0.19, pedido do dono): a moldura da tela
-     compartilhada é a mesma bandeja de vidro do compositor do chat. O escuro
-     fica só dentro do vídeo (`.chamada-palco-imagem`). */
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-cartao);
-}
-/* Sem transmissão, sem caixa: o `display: flex` da moldura venceria o
-   `hidden`, e a caixa vazia voltaria. */
+/* Sem transmissão, sem caixa: o `display` da moldura venceria o `hidden`, e
+   a caixa vazia voltaria. (A moldura agora é um quadro da grade: ver «a tela
+   como quadro da grade», no fim deste arquivo.) */
 .chamada-palco[hidden] { display: none; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-cabeca,
-:root:not([data-casca="celular"]) #palco .chamada-palco-controles { display: contents; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-controles[hidden] { display: none; }
-:root:not([data-casca="celular"]) #palco .chamada-titulo { order: 1; padding: 10px 0 10px 14px; border: 0; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-razao { order: 2; padding: 10px 0; }
-:root:not([data-casca="celular"]) #palco #palco-mudo { order: 10; margin-left: auto; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-volume { order: 11; }
-:root:not([data-casca="celular"]) #palco #palco-cheia { order: 12; margin-left: 0; }
-:root:not([data-casca="celular"]) #palco #palco-cheia:not([hidden]) + .chamada-palco-controles { order: 12; }
-:root:not([data-casca="celular"]) #palco #palco-parar-de-assistir { order: 13; margin-right: 14px; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-corpo { order: 20; flex: 1 0 100%; border-top: 1px solid var(--seele-vidro-borda); }
-:root:not([data-casca="celular"]) #palco .chamada-palco-aperto { order: 30; flex: 1 0 100%; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-acao,
-:root:not([data-casca="celular"]) #palco .chamada-palco-cheia,
-:root:not([data-casca="celular"]) #palco .chamada-palco-volume {
-  min-height: 36px;
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
-  background: var(--seele-controle);
-  color: var(--seele-osso);
-  font-family: var(--seele-ui);
-  font-weight: 500;
-  font-size: 13px;
-  letter-spacing: 0;
-  padding: 0 16px;
-}
-:root:not([data-casca="celular"]) #palco .chamada-palco-volume .rotulo { font-family: var(--seele-ui); font-size: 13px; letter-spacing: 0; color: inherit; }
 
 /* ---------- os cartões das pessoas ----------
    Grandes e simples (0.19, pedido do dono): o fundo (a capa ou a cor do
@@ -1264,8 +1224,6 @@ body[data-vendo-tela="sim"] .varredura {
 }
 .chamada-estado-icone .glifo { width: 16px; height: 16px; }
 
-:root:not([data-casca="celular"]) #palco { justify-content: flex-end; }
-:root:not([data-casca="celular"]) #palco .chamada-palco-razao { margin-right: auto; }
 
 /* ---------- o aviso de qualidade ----------
    Uma frase só, acima da grade, quando o núcleo a acende
@@ -1309,58 +1267,291 @@ body[data-vendo-tela="sim"] .varredura {
 .chamada-barras[data-faixa="Degraded"] i:nth-child(3),
 .chamada-barras[data-faixa="Critical"] i:nth-child(n+2) { background: var(--seele-controle-borda); }
 
-/* ---------- a tela compartilhada cabe no palco (2.0) ----------
-   O palco divide a altura com a grade (`flex: 1 1 40%`), mas a fileira com
-   quebra (`flex-wrap`) não passa essa altura à imagem: a tela crescia até o
-   `max-height: 60vh` e a parte de baixo ficava sob a rolagem do palco (a
-   1440 × 900, 540 px de imagem num palco de 380). Como no protótipo
-   (`desktop-chamada`, `desktop-compartilhar`), a tela inteira cabe na moldura:
-   o palco vira uma grade (a fileira de cima, a imagem com o que sobra, o
-   aperto embaixo) e a imagem é `contain` na altura do palco. Só onde a
-   fileira de cima cabe numa linha: mais estreito, fica a fileira com quebra
-   de antes, que rola. Na tela cheia (`body[data-cinema]`) vale a regra dela.
-   680 px desde a fidelidade ao protótipo (a coluna do servidor fica na
-   chamada, e as ações viraram pastilhas menores, `fidelidade-2.css`). */
-:root:not([data-casca="celular"]) #vista-chamada { container: vista-chamada / inline-size; }
-@container vista-chamada (min-width: 680px) {
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    column-gap: 0;
-    row-gap: 0;
-    overflow: hidden;
-  }
-  /* Com a tela no ar, ela é o maior quadro (protótipo): as pessoas descem
-     para o cartão compacto que a janela baixa já usa (retrato e nome lado a
-     lado, fileira de 96 px, `redesenho-019-mods.css`), e o palco fica com a
-     altura que sobra. */
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade { grid-auto-rows: minmax(96px, auto); }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-abrir { flex-direction: row; padding: 12px 16px; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-nome { min-width: 0; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-titulo { grid-area: 1 / 1; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-razao {
-    grid-area: 1 / 2;
-    min-width: 0;
-    margin: 0 0 0 10px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-mudo { grid-area: 1 / 3; margin: 0 0 0 10px; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-volume { grid-area: 1 / 4; margin: 0 0 0 10px; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-cheia { grid-area: 1 / 5; margin: 0 0 0 10px; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco #palco-parar-de-assistir { grid-area: 1 / 6; margin: 0 14px 0 10px; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-corpo {
-    grid-area: 2 / 1 / 3 / -1;
-    align-self: stretch;
-    min-height: 0;
-  }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-aperto { grid-area: 3 / 1 / 4 / -1; }
-  :root:not([data-casca="celular"]) body:not([data-cinema="sim"]) #palco .chamada-palco-imagem {
-    flex: 1 1 0;
-    min-height: 0;
-    height: auto;
-    max-height: none;
-  }
+
+/* ---------- a tela como quadro da grade (protótipo aprovado da 2.0) ----------
+   Pedido do dono em 03/12/2026: a tela compartilhada é UM QUADRO A MAIS na
+   grade, junto das pessoas e do mesmo tamanho delas (`Room.tsx`,
+   `.room-tile--screen`), e não mais uma área grande em cima da grade. O
+   palco mora no primeiro item da `#chamada-grade` (`#palco-quadro`); a imagem
+   enche o quadro (`contain`), e por cima dela flutuam, em fichas escuras do
+   núcleo (o tema do servidor não alcança a imagem): o rótulo «Tela de Bia» à
+   esquerda, e «Ver tela» e TELA CHEIA à direita. Embaixo, o som desta
+   transmissão e PARAR DE ASSISTIR.
+
+   «Ver tela» (ou um clique na imagem) amplia o quadro dentro da chamada: a
+   grade ganha `data-foco="tela"`, o quadro fica com a coluna larga e os outros
+   descem para uma faixa à direita (`--quadros-na-faixa`, escrito por
+   `desenharCartoes`). «Ver todos na sala», outro clique ou o Escape voltam. */
+:root:not([data-casca="celular"]) #palco-quadro {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--seele-negro-absoluto);
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
 }
+:root:not([data-casca="celular"]) #palco-quadro > #palco {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+/* A imagem enche o quadro; sobra fundo, e não se corta a tela (`contain`). */
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-corpo {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 50px 12px 54px;
+  border: 0;
+}
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-imagem {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+  background: var(--seele-negro-absoluto);
+  cursor: zoom-in;
+}
+:root:not([data-casca="celular"]) #chamada-grade[data-foco="tela"] #palco-quadro .chamada-palco-imagem { cursor: zoom-out; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-corpo > :not(.chamada-palco-imagem) {
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
+  text-align: center;
+}
+/* As fichas sobre a imagem: o rótulo, as pastilhas e a fileira de baixo. */
+:root:not([data-casca="celular"]) #palco-quadro :is(.chamada-palco-quem, .chamada-palco-razao, .chamada-palco-foco, .chamada-palco-cheia, .chamada-palco-acao, .chamada-palco-volume, .chamada-palco-escolha button) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+}
+:root:not([data-casca="celular"]) #palco-quadro :is(.chamada-palco-foco, .chamada-palco-cheia, .chamada-palco-acao, .chamada-palco-escolha button) { cursor: pointer; }
+:root:not([data-casca="celular"]) #palco-quadro :is(.chamada-palco-foco, .chamada-palco-cheia, .chamada-palco-acao, .chamada-palco-escolha button):is(:hover, :focus-visible) {
+  color: var(--nucleo-texto);
+  background: var(--nucleo-vidro-aceso);
+  border-color: var(--nucleo-acento);
+}
+:root:not([data-casca="celular"]) #palco-quadro :is(.chamada-palco-acao, .chamada-palco-escolha button)[aria-pressed="true"] {
+  color: var(--nucleo-tinta-no-acento);
+  background: var(--nucleo-acento);
+  border-color: var(--nucleo-acento);
+}
+:root:not([data-casca="celular"]) #palco-quadro #palco :is(.chamada-palco-foco, .chamada-palco-cheia, .chamada-palco-escolha)[hidden] { display: none; }
+/* «Tela de Bia», no alto à esquerda (a ficha do protótipo). */
+:root:not([data-casca="celular"]) #palco-quadro #palco[data-transmitindo="sim"] #palco-quem {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  display: block;
+  max-width: calc(100% - 210px);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 28px;
+}
+:root:not([data-casca="celular"]) #palco-quadro #palco[data-transmitindo="nao"] #palco-quem {
+  background: none;
+  border: 0;
+  color: var(--nucleo-apagado);
+  white-space: normal;
+}
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-cabeca {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* O título nomeia a seção para o leitor de tela; à vista, quem diz de quem é a
+   tela é o rótulo. «3 pessoas assistindo» só no quadro ampliado. */
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-cabeca .chamada-titulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+:root:not([data-casca="celular"]) #palco-quadro #palco .chamada-palco-razao { display: none; }
+:root:not([data-casca="celular"]) #chamada-grade[data-foco="tela"] #palco-quadro #palco .chamada-palco-razao:not(:empty) { display: inline-flex; font-weight: 500; }
+/* Com a imagem no ar, trocar de tela é pelos quadros das outras, e parar é o
+   PARAR DE ASSISTIR de baixo: a fileira de escolha fica para quando não se
+   está vendo nenhuma (o VER de cada uma e o PARAR DE VER marcado). */
+:root:not([data-casca="celular"]) #palco-quadro #palco[data-transmitindo="sim"] #palco-escolha { display: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-escolha { justify-content: center; }
+/* O som desta transmissão e PARAR DE ASSISTIR, embaixo, sobre um degradê. */
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-controles {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 0;
+  padding: 18px 10px 10px;
+  border: 0;
+  background: linear-gradient(to top, color-mix(in srgb, var(--seele-negro-absoluto) 85%, transparent), transparent);
+}
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-controles[hidden] { display: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume { gap: 8px; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume .rotulo { font: inherit; color: inherit; letter-spacing: 0; text-transform: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-volume input[type="range"] { width: 90px; min-height: 0; accent-color: var(--nucleo-acento); }
+/* No quadro do tamanho dos cartões o volume não cabe ao lado dos dois botões:
+   ele aparece no quadro ampliado (e continua na ficha de cada pessoa). */
+:root:not([data-casca="celular"]) #chamada-grade:not([data-foco="tela"]) #palco-quadro #palco .chamada-palco-volume { display: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-aperto { display: none; }
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-parada,
+:root:not([data-casca="celular"]) #palco-quadro .chamada-palco-falha {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--nucleo-painel);
+}
+:root:not([data-casca="celular"]) #palco-quadro .nota:empty { display: none; }
+
+/* As outras telas da sala, uma por quadro: o rótulo no alto e o VER TELA no
+   meio. O quadro inteiro é o botão (troca a imagem para ela). */
+:root:not([data-casca="celular"]) .chamada-quadro-outra {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--seele-osso) 5%, transparent), transparent 65%), var(--seele-negro-absoluto);
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
+}
+:root:not([data-casca="celular"]) .chamada-quadro-outra-ver {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 50px 12px 12px;
+  color: var(--nucleo-texto);
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) .chamada-quadro-outra-ver:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -3px; }
+:root:not([data-casca="celular"]) .chamada-quadro-outra .chamada-quadro-rotulo {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 28px;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+}
+:root:not([data-casca="celular"]) .chamada-quadro-outra .chamada-quadro-acao {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 16px;
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-vidro);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+}
+:root:not([data-casca="celular"]) .chamada-quadro-outra-ver:is(:hover, :focus-visible) .chamada-quadro-acao {
+  background: var(--nucleo-vidro-aceso);
+  border-color: var(--nucleo-acento);
+}
+
+/* O quadro ampliado: a coluna larga, e os outros numa faixa à direita. Três
+   ids, para vencer a grade da fidelidade (`fidelidade-2.css`) e a da ligação
+   pessoal (`camada-sala.css`, que é flex). */
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) clamp(150px, 22%, 230px);
+  grid-template-rows: repeat(var(--quadros-na-faixa, 1), max-content) minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: stretch;
+  min-height: min(480px, 72vh);
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] > #palco-quadro {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  align-self: start;
+  /* A altura da faixa, até a da janela: com muita gente a faixa passa da
+     vista, e a tela fica presa no alto enquanto ela rola. */
+  position: sticky;
+  top: 0;
+  height: 100%;
+  max-height: max(320px, calc(100dvh - 320px));
+  aspect-ratio: auto;
+  max-width: none;
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] > :not(#palco-quadro) {
+  grid-column: 2;
+  min-height: 0;
+  max-width: none;
+  aspect-ratio: 16 / 10;
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] > .chamada-cartao .chamada-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] > .chamada-cartao .chamada-cartao-estado { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao #vista-chamada #chamada-grade[data-foco="tela"] > .chamada-cartao .chamada-cartao-nome { max-width: calc(100% - 24px); }

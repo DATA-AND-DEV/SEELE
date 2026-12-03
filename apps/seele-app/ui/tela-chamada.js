@@ -335,6 +335,7 @@ function desenharPalco(snapshot, voice_room) {
     // o estado continuam escritos nele (a bancada os lê), e COMPARTILHAR mora
     // na barra de baixo, e só lá.
     palco.hidden = !(snapshot && snapshot.transmissoes && snapshot.transmissoes.length > 0);
+    desenharOQuadroDaTela(palco);
     $("palco-parada").hidden = true;
     $("palco-controles").hidden = true;
     $("palco-aperto").hidden = true;
@@ -344,16 +345,20 @@ function desenharPalco(snapshot, voice_room) {
 
   palco.dataset.transmitindo = "sim";
   palco.hidden = false;
+  desenharOQuadroDaTela(palco);
 
   // `tela.de` é o identificador de quem compartilha, e o nome vem do roster da
   // sala. Sem casamento — a pessoa saiu entre dois quadros — a frase diz que
   // alguém está, e não um nome que esta janela inventaria.
   const dono = voice_room ? voice_room.people.find((pessoa) => pessoa.id === tela.de) : null;
+  //
+  // **«Tela de Bia»**, como o rótulo do quadro do protótipo aprovado da 2.0:
+  // a tela agora é um quadro da grade, ao lado do cartão da própria Bia, e o
+  // rótulo diz de quem ela é. Antes de a abertura declarar o tipo, «Bia · Ao
+  // vivo» — ele não afirma tela nem câmera (`palavrasDaTransmissao`).
   $("palco-quem").textContent = tela.e_minha
     ? palavras.sua
-    : dono
-      ? `${apelidoApresentado(dono.id, dono.nickname)} · ${palavras.rotulo}`
-      : `Alguém desta sala · ${palavras.rotulo}`;
+    : palavras.deQuem(dono ? apelidoApresentado(dono.id, dono.nickname) : "alguém desta sala");
 
   // Só a contagem, e ela é a do **servidor**: `ScreenViewers` conta assinaturas
   // de verdade. A resolução saiu daqui junto com as três caixas de métrica — ela
@@ -390,6 +395,115 @@ function desenharPalco(snapshot, voice_room) {
   // não passa por ele — é a prévia da mídia —, e o botão abriria um quadro
   // vazio em tela cheia.
   botaoDeCinema(!ehAMinhaCamera(tela.tela));
+}
+
+// ------------------------------------------------- a tela como quadro da grade
+
+/**
+ * **Se a tela está ampliada dentro da chamada** («Ver tela» do protótipo).
+ *
+ * A tela compartilhada é um quadro da grade, do mesmo tamanho dos cartões
+ * (protótipo aprovado da 2.0, `Room.tsx`; pedido do dono em 03/12/2026: «como no
+ * protótipo»). Ver em tamanho grande continua possível, e do jeito do
+ * protótipo: o quadro cresce e os outros vão para uma faixa ao lado. Volta com
+ * «Ver todos na sala», com outro clique na imagem ou com o Escape. A janela
+ * inteira continua sendo o TELA CHEIA — e no celular, onde a tela já tem a
+ * largura toda, ampliar é ela (o toque na imagem, abaixo).
+ *
+ * Uma variável desta janela e não do Rust: é a disposição da vista, como a
+ * rolagem, e não uma escolha que sobrevive à sessão. Volta a `false` quando a
+ * imagem sai (`aplicarFocoDaTela`): uma faixa de cartões em volta de nada não
+ * diz a ninguém como voltar.
+ */
+let focoNaTela = false;
+
+/** Amplia ou devolve a tela à grade. */
+function trocarFocoDaTela(ligado) {
+  focoNaTela = Boolean(ligado);
+  aplicarFocoDaTela();
+}
+
+/**
+ * Escreve o foco na grade e no botão, só quando muda (a chamada redesenha duas
+ * vezes por segundo, e a tela parada não muda o DOM — `base.js`).
+ */
+function aplicarFocoDaTela() {
+  const palco = $("palco");
+  const grade = $("chamada-grade");
+  const botao = $("palco-foco");
+  if (!palco || !grade) return;
+  const comImagem = !palco.hidden && palco.dataset.transmitindo === "sim";
+  if (!comImagem) focoNaTela = false;
+  if (focoNaTela) porODado(grade, "foco", "tela");
+  else if ("foco" in grade.dataset) delete grade.dataset.foco;
+  if (!botao) return;
+  const F = FRASES_DA_TELA_NA_GRADE;
+  porOEscondido(botao, !comImagem);
+  porOTexto(botao, focoNaTela ? F.verTodos : F.ver);
+  porOTitulo(botao, focoNaTela ? F.dicaDeVerTodos : F.dicaDeVer);
+  porOAtributo(botao, "aria-pressed", focoNaTela ? "true" : "false");
+}
+
+/** O quadro do palco acompanha o palco: some com ele, e leva o foco junto. */
+function desenharOQuadroDaTela(palco) {
+  const quadro = $("palco-quadro");
+  if (quadro) porOEscondido(quadro, palco.hidden);
+  aplicarFocoDaTela();
+}
+
+/** Os quadros das outras telas, por número da transmissão: repintados, e não refeitos. */
+const quadrosDasOutrasTelas = new Map();
+
+/**
+ * **As telas da grade**: o palco primeiro, e depois um quadro por transmissão
+ * da sala que não está na imagem agora.
+ *
+ * Uma pessoa assiste a **uma** transmissão por vez (`palco-imagem.js`: uma
+ * cópia na descida, um decodificador), e isso não muda aqui — é só interface.
+ * O protótipo mostra cada tela como um quadro; a que não está na imagem vira um
+ * quadro com o rótulo e o VER TELA, que troca a imagem para ela, como a
+ * fileira de escolha do palco já fazia. Quem escolheu não ver nenhuma
+ * (`telasForaDaImagem` devolve vazio) continua escolhendo pela fileira do
+ * próprio palco, onde mora o PARAR DE VER.
+ */
+function quadrosDasTelas(snapshot, voice_room) {
+  const palco = $("palco-quadro");
+  const fora = typeof telasForaDaImagem === "function" ? telasForaDaImagem(snapshot) : [];
+  const F = FRASES_DA_TELA_NA_GRADE;
+  const vistos = new Set();
+  const outras = fora.map((transmissao) => {
+    const chave = String(transmissao.tela);
+    vistos.add(chave);
+    let quadro = quadrosDasOutrasTelas.get(chave);
+    if (!quadro) {
+      quadro = elemento("li", "chamada-quadro-tela chamada-quadro-outra");
+      quadro.dataset.tela = chave;
+      const botao = elemento("button", "chamada-quadro-outra-ver");
+      botao.type = "button";
+      botao.append(elemento("span", "chamada-quadro-rotulo"), elemento("span", "chamada-quadro-acao"));
+      botao.addEventListener("click", () => {
+        trocarDeTransmissao(transmissao.tela).catch((falha) => console.warn("trocar de transmissão:", falha));
+      });
+      quadro.append(botao);
+      quadrosDasOutrasTelas.set(chave, quadro);
+    }
+    const pessoa = voice_room?.people.find((uma) => uma.id === transmissao.de);
+    const quem = pessoa
+      ? apelidoApresentado(pessoa.id, pessoa.nickname)
+      : typeof nomeDeQuem === "function" ? nomeDeQuem(snapshot, transmissao.de) : "—";
+    const palavras = palavrasDaTransmissao(transmissao.tela);
+    const rotulo = palavras.deQuem(quem);
+    const botao = quadro.firstChild;
+    porOTexto(botao.firstChild, rotulo);
+    porOTexto(botao.lastChild, F.verOutra);
+    porOTitulo(botao, palavras.ver(quem));
+    porOAtributo(botao, "aria-label", `${F.nomeDaOutra(rotulo)}. ${palavras.ver(quem)}`);
+    return quadro;
+  });
+  for (const chave of [...quadrosDasOutrasTelas.keys()]) {
+    if (!vistos.has(chave)) quadrosDasOutrasTelas.delete(chave);
+  }
+  return palco ? [palco, ...outras] : outras;
 }
 
 /**
@@ -627,6 +741,8 @@ function desenharANuvemDeQuemHospeda(snapshot) {
  */
 function desenharCartoes(snapshot, voice_room) {
   const grade = $("chamada-grade");
+  // As telas vêm primeiro, como no protótipo: o palco e as outras da sala.
+  const telas = quadrosDasTelas(snapshot, voice_room);
 
   if (!voice_room || voice_room.people.length === 0) {
     const frase = !snapshot
@@ -634,8 +750,9 @@ function desenharCartoes(snapshot, voice_room) {
       : voice_room
         ? "Esta sala está vazia"
         : "Você não está em nenhuma sala";
-    if (grade.children.length === 1 && grade.children[0].textContent === frase) return;
-    repovoar(grade, [elemento("li", "chamada-vazio", frase)]);
+    let vazio = [...grade.children].find((no) => no.classList.contains("chamada-vazio"));
+    if (!vazio || vazio.textContent !== frase) vazio = elemento("li", "chamada-vazio", frase);
+    repovoar(grade, [...telas, vazio]);
     return;
   }
 
@@ -657,10 +774,12 @@ function desenharCartoes(snapshot, voice_room) {
     return cartao;
   });
 
-  const mesma =
-    cartoes.length === grade.children.length &&
-    cartoes.every((cartao, onde) => cartao === grade.children[onde]);
-  if (!mesma) repovoar(grade, cartoes);
+  repovoar(grade, [...telas, ...cartoes]);
+  // Quantos quadros vão para a faixa quando a tela é ampliada: a grade do foco
+  // tem uma linha por quadro da faixa e a última com o resto da altura, que é
+  // onde a tela se estica (`tela-chamada.css`).
+  const naFaixa = String(Math.max(1, telas.length - 1 + cartoes.length));
+  if (grade.style.getPropertyValue("--quadros-na-faixa") !== naFaixa) grade.style.setProperty("--quadros-na-faixa", naFaixa);
 }
 
 /**
@@ -1154,6 +1273,14 @@ window.addEventListener("keydown", (evento) => {
   // **Na vista pessoal o Escape só fecha as sobreposições** (acima): fechar a
   // grade não tira ninguém da sala, e o painel «fora da sala» só aparece depois
   // de uma saída confirmada.
+  // **Com a tela ampliada, o Escape volta à grade** (protótipo: «Ver todos na
+  // sala»), e não fecha a chamada: quem amplia e aperta Esc quer a grade de
+  // volta, e não os canais de texto. Vale também na vista pessoal.
+  if (evento.key === "Escape" && focoNaTela && !$("vista-chamada").hidden && !porCima) {
+    evento.preventDefault();
+    trocarFocoDaTela(false);
+    return;
+  }
   if (evento.key === "Escape" && !$("vista-chamada").hidden && !porCima && !naVistaPessoal()) {
     evento.preventDefault();
     fecharChamada();
@@ -1186,6 +1313,40 @@ listen("seele://event", (evento) => {
 setInterval(() => {
   if (!$("vista-chamada").hidden) atualizarChamada();
 }, 500);
+
+// --------------------------------------------- ampliar a tela dentro da grade
+
+$("palco-foco").addEventListener("click", () => trocarFocoDaTela(!focoNaTela));
+
+// **Clicar na imagem amplia, e clicar de novo volta** (o gesto do protótipo).
+// Espera o tempo de um duplo clique antes de agir: o duplo clique na imagem é
+// o TELA CHEIA (`palco-imagem.js`), e sem a espera ele ampliaria e voltaria
+// por baixo da tela cheia. Só a imagem conta: os botões do palco (a escolha,
+// o som, parar de assistir) fazem o que dizem e nada mais.
+let cliqueNaImagem = null;
+$("palco-quadro").addEventListener("click", (evento) => {
+  if (evento.target.closest("button, input, label, a, select")) return;
+  if (!evento.target.closest(".chamada-palco-corpo")) return;
+  if ($("palco").dataset.transmitindo !== "sim" || document.body.dataset.cinema === "sim") return;
+  // **Onde o «Ver tela» não aparece** (a casca do celular o esconde: lá a tela
+  // já tem a largura inteira), ampliar é a tela cheia — o visualizador do
+  // protótipo (`celular-tela`). Agora, e não depois da espera: o navegador só
+  // abre a tela cheia dentro do gesto. Sem TELA CHEIA (a própria câmera, que
+  // não passa pelo decodificador), não há o que abrir.
+  if ($("palco-foco").getClientRects().length === 0) {
+    if (!$("palco-cheia").hidden) trocarCinema(true).catch((falha) => console.warn("cinema:", falha));
+    return;
+  }
+  clearTimeout(cliqueNaImagem);
+  cliqueNaImagem = setTimeout(() => {
+    cliqueNaImagem = null;
+    trocarFocoDaTela(!focoNaTela);
+  }, 260);
+});
+$("palco-quadro").addEventListener("dblclick", () => {
+  clearTimeout(cliqueNaImagem);
+  cliqueNaImagem = null;
+});
 
 // ---------------------------------------------------- os controles do palco
 //
