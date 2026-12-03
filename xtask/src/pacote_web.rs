@@ -582,26 +582,26 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   `NuvemCaiu` que a mesma decisão acrescenta ao fio 15 (~7 KB). Brotli não
 ///   medido, nem o download no aparelho.
 ///
-/// - **03/12/2026 (2.0: o servidor cego, ADR 0076, e o importador do
-///   Discord, ADR 0077), medido de novo depois das duas junções em
-///   `entrega/2.0.0`, antes de subir:** a base da 2.0 (`2bcc6ffa`) dava
-///   2 605 700 bytes neste perfil, sob o teto de 2 612 000. O servidor cego
-///   sozinho a levava a ~2 658 694 (medida do coordenador no ramo dele): é o
-///   vocabulário do protocolo 16 (as mensagens `Cego*` do cliente e do
-///   servidor, o `material_e2ee` do `Hello`, a `RecusaCega`), que a página lê
-///   e escreve pelos quatro caminhos de serde da ponte, e a abertura cega que
-///   ela precisa ler (o envelope do corpo e do anexo; o chaveiro em si mora no
-///   `seele_web_cego.wasm`, [`TETO_DO_WASM_DO_CEGO`]). O importador soma o
-///   vocabulário dele ao mesmo fio (as `Importar*` e a
-///   `ImportacaoRespondida`): esta linha dá **2 697 945** (+92 245, 3,54%
-///   sobre a base); gzip -9 local, 780 111. Nenhum crate novo no grafo deste
-///   `.wasm`. O teto deixa a mesma folga relativa que o anterior deixava
-///   sobre a base (0,24%), e não autoriza o próximo crescimento sem nova
-///   medida. Brotli não medido, nem o download no aparelho.
+/// - **03/12/2026 (2.0: o servidor cego, ADR 0076), medido de novo em
+///   `entrega/2.0.0` depois de o importador do Discord (ADR 0077) sair da
+///   2.0, antes de subir:** a base da 2.0 (`2bcc6ffa`) dava 2 605 700 bytes
+///   neste perfil, sob o teto de 2 612 000. É o vocabulário do protocolo 16
+///   (as mensagens `Cego*` do cliente e do servidor, o `material_e2ee` do
+///   `Hello`, a `RecusaCega`), que a página lê e escreve pelos quatro
+///   caminhos de serde da ponte, e a abertura cega que ela precisa ler (o
+///   envelope do corpo e do anexo; o chaveiro em si mora no
+///   `seele_web_cego.wasm`, [`TETO_DO_WASM_DO_CEGO`]): esta linha dá
+///   **2 658 694** (+52 994, 2,03% sobre a base), byte a byte a medida do
+///   coordenador no ramo do cego; gzip -9 local, 771 226. Com o importador
+///   junto dava 2 697 945 (gzip 780 111), e o teto tinha ido a 2 705 000:
+///   desce de volta. Nenhum crate novo no grafo deste `.wasm`. O teto deixa
+///   a mesma folga relativa que o anterior deixava sobre a base (0,24%), e
+///   não autoriza o próximo crescimento sem nova medida. Brotli não medido,
+///   nem o download no aparelho.
 ///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_705_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_665_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
@@ -617,17 +617,19 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_705_000;
 ///   dá 2 893 889 bytes (gzip -9 897 166), e o `seele_web.wasm` volta aos
 ///   2 561 308 de antes, byte a byte. O teto deixa ~2% sobre a medida, e não
 ///   autoriza o próximo crescimento sem nova medida.
-/// - **03/12/2026 (2.0: o servidor cego e o importador), medido de novo
-///   depois das duas junções em `entrega/2.0.0`, antes de subir:** a base da
-///   2.0 (`2bcc6ffa`, já com o fio 15 da nuvem) dava 2 938 408 bytes, sob o
-///   teto de 2 952 000; o servidor cego sozinho a levava a ~2 990 277 (medida
-///   do coordenador). É o mesmo crescimento do [`TETO_DO_WASM_DA_PAGINA`]: o
-///   vocabulário do protocolo 16 e a abertura cega que a página precisa ler,
-///   mais o vocabulário do importador. Esta linha dá **3 029 558** (+91 150,
-///   3,10% sobre a base); gzip -9 local, 924 303. Nenhum crate novo no grafo.
-///   O teto deixa a mesma folga relativa que o anterior deixava sobre a base
-///   (0,46%), e não autoriza o próximo crescimento sem nova medida.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_044_000;
+/// - **03/12/2026 (2.0: o servidor cego), medido de novo em `entrega/2.0.0`
+///   depois de o importador do Discord (ADR 0077) sair da 2.0, antes de
+///   subir:** a base da 2.0 (`2bcc6ffa`, já com o fio 15 da nuvem) dava
+///   2 938 408 bytes, sob o teto de 2 952 000. É o mesmo crescimento do
+///   [`TETO_DO_WASM_DA_PAGINA`]: o vocabulário do protocolo 16 e a abertura
+///   cega que a página precisa ler. Esta linha dá **2 990 277** (+51 869,
+///   1,77% sobre a base), byte a byte a medida do coordenador no ramo do
+///   cego; gzip -9 local, 916 323. Com o importador junto dava 3 029 558
+///   (gzip 924 303), e o teto tinha ido a 3 044 000: desce de volta. Nenhum
+///   crate novo no grafo. O teto deixa a mesma folga relativa que o anterior
+///   deixava sobre a base (0,46%), e não autoriza o próximo crescimento sem
+///   nova medida.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_004_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
