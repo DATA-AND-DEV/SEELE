@@ -461,4 +461,9 @@ O que mudou ao juntar a fidelidade e a troca de chamada (`i2-voz-troca`) sobre a
   abaixo da lista, e não preso ao pé da coluna. Quem não pode convidar não o vê
   (`bancada/configuracoes-em-duas-portas.cjs` cobra as duas coisas e o caminho até A PORTA).
 - **Uma marca só no alto da boas-vindas** e as ações só sem nome escolhido
-  (`bancada/boas-vindas-uma-marca.cjs`).
+  (`bancada/boas-vindas-uma-marca.cjs`). Na entrada, a faixa da janela perde a linha de baixo e o
+  cabeçalho encosta nela: sem a assinatura, ela ficava como uma tira escura vazia. Ela não sai
+  (é por onde se arrasta a janela, e onde ficam os semáforos do macOS e os botões do Windows), e
+  por isso o cabeçalho também não sobe para dentro dela.
+- **Sem cor fora dos tokens** (`tests/tokens.rs` reprovava já na fidelidade): os tons das marcas
+  da trilha e o fundo do palco do celular são misturas das cores da palheta, no mesmo tom.
