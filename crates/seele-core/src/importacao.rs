@@ -20,9 +20,11 @@
 
 use seele_proto::cego::{self, AnexoCego, ChaveDoGrupo, Conteudo, Grupo};
 use seele_proto::control::{ClientMessage, MAX_FRAME_LEN};
-use seele_proto::ids::ChannelId;
-use seele_proto::importacao::{
-    MensagemHistorica, RecusaDeImportacao, TipoDeCanalImportado, MAX_LOTE_DE_HISTORICO,
+pub use seele_proto::ids::{ChannelId, MessageId, PersonId, RoleId, VoiceRoomId};
+use seele_proto::importacao::MAX_LOTE_DE_HISTORICO;
+pub use seele_proto::importacao::{
+    MensagemHistorica, RecusaDeImportacao, RespostaDaImportacao, TipoDeCanalImportado, DATA_MINIMA,
+    MAX_NOME_IMPORTADO_LEN, MAX_ORIGEM_LEN,
 };
 
 /// O nome de arquivo que um anexo cego leva no cabeçalho (ADR 0076, «Os
@@ -373,11 +375,28 @@ pub fn cifrar_anexo(
     })
 }
 
+/// **Se uma figura serve** para uma pessoa importada: a regra do ícone (PNG,
+/// até 8 KiB, lado até 256), a mesma que o servidor confere.
+#[must_use]
+pub fn figura_cabe(bytes: &[u8]) -> bool {
+    seele_proto::control::check_server_icon(Some(bytes)).is_ok()
+}
+
+/// **O nome curto e estável de um servidor no disco**: os 16 primeiros
+/// hexadecimais do SHA-256 da impressão do certificado dele. O que o app usa
+/// para guardar o aceite e o estado do importador por servidor.
+#[must_use]
+pub fn nome_do_servidor(impressao: &str) -> String {
+    seele_proto::attachment::hash(impressao.as_bytes())
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
-    use seele_proto::ids::PersonId;
-    use seele_proto::importacao::DATA_MINIMA;
 
     fn mensagem(n: usize, corpo: &str) -> MensagemHistorica {
         MensagemHistorica {
@@ -400,7 +419,13 @@ mod testes {
         assert!(lotes.iter().all(|l| l.len() <= MAX_LOTE_DE_HISTORICO));
         assert_eq!(lotes.iter().map(Vec::len).sum::<usize>(), 100);
         assert_eq!(lotes[0][0].origem, "discord:0");
-        assert_eq!(lotes.last().and_then(|l| l.last()).map(|m| m.origem.as_str()), Some("discord:99"));
+        assert_eq!(
+            lotes
+                .last()
+                .and_then(|l| l.last())
+                .map(|m| m.origem.as_str()),
+            Some("discord:99")
+        );
 
         let longas: Vec<_> = (0..20).map(|n| mensagem(n, &"a".repeat(3_000))).collect();
         let lotes = lotes_que_cabem(ChannelId(1), longas, v).expect("lotes");
@@ -420,7 +445,10 @@ mod testes {
     #[test]
     fn a_mensagem_que_nao_cabe_sozinha_e_recusada() {
         let v = seele_proto::version::PROTOCOL_VERSION;
-        let grande = vec![mensagem(1, &"a".repeat(seele_proto::control::MAX_BODY_LEN + 1))];
+        let grande = vec![mensagem(
+            1,
+            &"a".repeat(seele_proto::control::MAX_BODY_LEN + 1),
+        )];
         assert_eq!(
             lotes_que_cabem(ChannelId(1), grande, v),
             Err(FalhaDaImportacao::ValorInvalido)
@@ -447,14 +475,21 @@ mod testes {
         let corpo = &lote[0].corpo;
         assert!(cego::e_corpo_cego(corpo));
         assert!(!corpo.contains("segredo"));
-        let ModoDoServidor::Cego { chave: Some(chave), .. } = &modo else {
+        let ModoDoServidor::Cego {
+            chave: Some(chave), ..
+        } = &modo
+        else {
             unreachable!()
         };
         let aberto = cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(3), PersonId(9), corpo)
             .expect("abre com o autor importado");
         assert_eq!(aberto.texto, "segredo do passado");
-        assert!(cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(3), PersonId(8), corpo).is_err());
-        assert!(cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(4), PersonId(9), corpo).is_err());
+        assert!(
+            cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(3), PersonId(8), corpo).is_err()
+        );
+        assert!(
+            cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(4), PersonId(9), corpo).is_err()
+        );
     }
 
     /// Sem a chave da época, a recusa é local e o lote fica como estava; num
@@ -499,11 +534,20 @@ mod testes {
         assert_eq!(pronto.file_name, NOME_DO_ANEXO_CEGO);
         assert_eq!(pronto.declared_type, TIPO_DO_ANEXO_CEGO);
         assert!(!pronto.bytes.windows(5).any(|w| w == b"bytes"));
-        let ModoDoServidor::Cego { chave: Some(chave), .. } = &modo else {
+        let ModoDoServidor::Cego {
+            chave: Some(chave), ..
+        } = &modo
+        else {
             unreachable!()
         };
-        let aberto = cego::abrir_corpo(|_| Some(chave), &grupo, ChannelId(5), PersonId(9), &pronto.corpo)
-            .expect("abre");
+        let aberto = cego::abrir_corpo(
+            |_| Some(chave),
+            &grupo,
+            ChannelId(5),
+            PersonId(9),
+            &pronto.corpo,
+        )
+        .expect("abre");
         assert_eq!(aberto.anexo.map(|a| a.nome), Some("foto.png".to_owned()));
         let claro = cego::decifrar_anexo(|_| Some(chave), &pronto.bytes).expect("abre os bytes");
         assert_eq!(claro, b"bytes da foto");
@@ -537,7 +581,8 @@ mod testes {
             FiguraInvalida,
             Falhou,
         ];
-        let nomes: std::collections::BTreeSet<_> = todas.iter().map(|r| nome_da_recusa(*r)).collect();
+        let nomes: std::collections::BTreeSet<_> =
+            todas.iter().map(|r| nome_da_recusa(*r)).collect();
         assert_eq!(nomes.len(), todas.len());
     }
 }

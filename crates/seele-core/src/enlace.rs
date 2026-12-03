@@ -4256,12 +4256,45 @@ impl Enlace {
 
     // ---- a importação (protocolo 16, ADR 0077) ----
 
+    /// **O punho da importação**: clonável, para quem não pode emprestar o
+    /// `Enlace` enquanto espera (o laço da FFI). Ver [`Importador`].
+    #[must_use]
+    pub fn importador(&self) -> Importador {
+        Importador {
+            comandos: self.comandos.clone(),
+            modo_do_servidor: Arc::clone(&self.modo_do_servidor),
+            protocolo: Arc::clone(&self.protocolo),
+        }
+    }
+}
+
+/// **O punho da importação** (ADR 0077): os verbos do proprietário, o
+/// histórico em lotes e o anexo histórico, por fora do `Enlace`. Fala com o
+/// mesmo motor pela mesma fila de comandos, e lê o mesmo modo do servidor
+/// (claro, ou cego com a chave da época).
+#[derive(Clone)]
+pub struct Importador {
+    comandos: mpsc::Sender<Comando>,
+    modo_do_servidor: ModoDividido,
+    protocolo: Arc<std::sync::atomic::AtomicU8>,
+}
+
+impl std::fmt::Debug for Importador {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // O modo pode levar a chave da época: nunca no registro.
+        f.debug_struct("Importador").finish_non_exhaustive()
+    }
+}
+
+impl Importador {
+    async fn mandar(&self, comando: Comando) -> Result<(), Fechado> {
+        self.comandos.send(comando).await.map_err(|_| Fechado)
+    }
+
     /// **Se o servidor desta sessão é cego** (`ServerMessage::CegoEstado`).
     #[must_use]
     pub fn servidor_cego(&self) -> bool {
-        self.modo_do_servidor
-            .lock()
-            .is_ok_and(|modo| modo.e_cego())
+        self.modo_do_servidor.lock().is_ok_and(|modo| modo.e_cego())
     }
 
     /// **Dá à importação a chave da época atual** de um servidor cego: o ponto
@@ -6489,21 +6522,25 @@ impl Motor {
         // Antes do fio: uma escrita que falha é tratada como queda, e um campo
         // acima do teto é recusa local, e não rede.
         if mensagem.validate().is_err() {
-            self.importacao.falhar(pedido, FalhaDaImportacao::ValorInvalido);
+            self.importacao
+                .falhar(pedido, FalhaDaImportacao::ValorInvalido);
             return;
         }
         let Some(cliente) = self.cliente.as_mut() else {
-            self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+            self.importacao
+                .falhar(pedido, FalhaDaImportacao::SemResposta);
             return;
         };
         match cliente.importar(&mensagem).await {
             Ok(()) => tracing::debug!(pedido, verbo = qual, "importação: pedido no ar"),
             Err(crate::client::NaoSaiu::ServidorAntigo) => {
-                self.importacao.falhar(pedido, FalhaDaImportacao::ServidorAntigo);
+                self.importacao
+                    .falhar(pedido, FalhaDaImportacao::ServidorAntigo);
             }
             Err(crate::client::NaoSaiu::Escrita(porque)) => {
                 tracing::warn!(%porque, verbo = qual, "o fluxo de controle não aceitou o verbo de importação");
-                self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+                self.importacao
+                    .falhar(pedido, FalhaDaImportacao::SemResposta);
                 self.cair();
             }
         }
@@ -6534,15 +6571,18 @@ impl Motor {
             content_hash: seele_proto::attachment::hash(&bytes),
         };
         if cabecalho.validate().is_err() {
-            self.importacao.falhar(pedido, FalhaDaImportacao::ValorInvalido);
+            self.importacao
+                .falhar(pedido, FalhaDaImportacao::ValorInvalido);
             return;
         }
         let Some(cliente) = self.cliente.as_ref() else {
-            self.importacao.falhar(pedido, FalhaDaImportacao::SemResposta);
+            self.importacao
+                .falhar(pedido, FalhaDaImportacao::SemResposta);
             return;
         };
         if cliente.versao_negociada() < 16 {
-            self.importacao.falhar(pedido, FalhaDaImportacao::ServidorAntigo);
+            self.importacao
+                .falhar(pedido, FalhaDaImportacao::ServidorAntigo);
             return;
         }
         let transferencias = cliente.transfers();
@@ -6552,7 +6592,9 @@ impl Motor {
             // que nem abriu fica para o prazo do `Enlace`.
             match transferencias.anexo_historico(&cabecalho, &bytes).await {
                 Ok(fim) => tracing::debug!(pedido, ?fim, "importação: anexo histórico subiu"),
-                Err(erro) => tracing::warn!(pedido, %erro, "importação: o fluxo do anexo histórico não abriu"),
+                Err(erro) => {
+                    tracing::warn!(pedido, %erro, "importação: o fluxo do anexo histórico não abriu")
+                }
             }
         });
     }
@@ -6567,7 +6609,10 @@ impl Motor {
                     Some(espera) => {
                         let _ = espera.send(Ok(resposta));
                     }
-                    None => tracing::debug!(pedido, "importação: resposta de um pedido que ninguém espera mais"),
+                    None => tracing::debug!(
+                        pedido,
+                        "importação: resposta de um pedido que ninguém espera mais"
+                    ),
                 }
                 None
             }

@@ -3971,7 +3971,10 @@ fn a_resposta_da_importacao_vai_a_quem_a_espera() {
             resposta: resposta_do_servidor.clone(),
         })
         .is_none());
-    assert_eq!(caixa.try_recv().expect("entregue"), Ok(resposta_do_servidor));
+    assert_eq!(
+        caixa.try_recv().expect("entregue"),
+        Ok(resposta_do_servidor)
+    );
     assert!(motor
         .a_importacao_ouviu(ServerMessage::ImportacaoRespondida {
             pedido: 999,
