@@ -334,6 +334,70 @@ async fn outra_origem_nao_ganha_cors() {
     assert!(!pedido.cabecalhos.contains("access-control-allow-origin"));
 }
 
+/// Os cabeçalhos e o corpo crus de um pedido HTTP/1.1 ao serviço.
+async fn cru(endereco: std::net::SocketAddr, pedido: &[u8]) -> (String, Vec<u8>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut conexao = tokio::net::TcpStream::connect(endereco).await.unwrap();
+    conexao.write_all(pedido).await.unwrap();
+    let mut bruto = Vec::new();
+    conexao.read_to_end(&mut bruto).await.unwrap();
+    let fim = bruto.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    let cabeca = String::from_utf8(bruto[..fim].to_vec())
+        .unwrap()
+        .to_lowercase();
+    (cabeca, bruto[fim + 4..].to_vec())
+}
+
+/// O `HEAD` da Chama responde igual ao `GET`, sem corpo: há proxy de imagem
+/// e verificador de link que perguntam antes de baixar, e um 404 ali faz a
+/// imagem parecer quebrada.
+#[tokio::test]
+async fn o_head_da_chama_responde_como_o_get_sem_corpo() {
+    let ambiente = subir().await;
+    let (cabeca_get, corpo_get) = cru(
+        ambiente.endereco,
+        b"GET /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (cabeca, corpo) = cru(
+        ambiente.endereco,
+        b"HEAD /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(cabeca.starts_with("http/1.1 200"), "{cabeca}");
+    assert!(cabeca.contains("content-type: image/png"), "{cabeca}");
+    assert!(cabeca.contains("cache-control: public, max-age=31536000, immutable"));
+    assert!(cabeca.contains("x-content-type-options: nosniff"));
+    let tamanho = include_bytes!("../src/correio/modelos/chama@2x.png").len();
+    assert!(
+        cabeca.contains(&format!("content-length: {tamanho}")),
+        "o HEAD não disse o tamanho do PNG: {cabeca}"
+    );
+    assert!(
+        corpo.is_empty(),
+        "o HEAD mandou {} bytes de corpo",
+        corpo.len()
+    );
+    // As mesmas linhas de cabeçalho do GET, menos a data.
+    let sem_data = |cabeca: &str| {
+        cabeca
+            .lines()
+            .filter(|linha| !linha.starts_with("date:"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sem_data(&cabeca), sem_data(&cabeca_get));
+    assert_eq!(corpo_get.len(), tamanho);
+
+    // E o HEAD do que não existe continua 404.
+    let (outro, _) = cru(
+        ambiente.endereco,
+        b"HEAD /email/outra.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(outro.starts_with("http/1.1 404"), "{outro}");
+}
+
 #[tokio::test]
 async fn a_chama_do_email_sai_do_proprio_servico_com_cache_longo() {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

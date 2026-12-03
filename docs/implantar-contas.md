@@ -258,7 +258,7 @@ para `crates/seele-contas/src/correio/modelos/`:
 
 A única imagem dos e-mails é a Chama do topo, em
 `https://contas.seele.sh/email/chama@2x.png`. **O próprio serviço a serve**
-(`GET /email/chama@2x.png`, `image/png`, embutida no binário), com
+(`GET` e `HEAD /email/chama@2x.png`, `image/png`, embutida no binário), com
 `Cache-Control: public, max-age=31536000, immutable`: o proxy de imagens do
 Gmail e afins guarda e não volta a pedir. A URL é a mesma para todo mundo, sem
 parâmetro: buscá-la não diz quem abriu. Não depende do site estar publicado.
