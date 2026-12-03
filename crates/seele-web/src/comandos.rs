@@ -819,20 +819,10 @@ fn atender_na_sessao(
         }
         // O que o chaveiro do `seele_web_cego.wasm` quer mandar: só as cegas.
         "cego_mandar" => {
-            let mensagem: ClientMessage = a
+            let mensagem = a
                 .campo("mensagem")
-                .cloned()
-                .and_then(|valor| serde_json::from_value(valor).ok())
-                .ok_or_else(|| a.invalido("mensagem", "uma ClientMessage"))?;
-            if !matches!(
-                mensagem,
-                ClientMessage::CegoNovaEpoca { .. }
-                    | ClientMessage::CegoEntregar { .. }
-                    | ClientMessage::CegoCriarConvite { .. }
-                    | ClientMessage::CegoPedirRemetente
-            ) {
-                return Err(a.invalido("mensagem", "uma mensagem cega"));
-            }
+                .and_then(mensagem_cega)
+                .ok_or_else(|| a.invalido("mensagem", "uma mensagem cega"))?;
             saida.mensagens.push(mensagem);
             Ok(Value::Null)
         }
@@ -1500,6 +1490,42 @@ fn corpo_cego_ou_recusa(sessao: &Sessao, a: &Args<'_>) -> Result<Option<String>,
 }
 
 /// A mensagem com o corpo trocado pelo cifrado, quando há um.
+/// Uma das quatro mensagens cegas do cliente, no JSON do `ClientMessage` que o
+/// chaveiro escreve; `None` para qualquer outra. Lida à mão, e não por um
+/// `serde_json::from_value::<ClientMessage>`, que traria ao `seele_web.wasm` o
+/// `Deserialize` do enum inteiro (~110 KB medidos).
+fn mensagem_cega(valor: &Value) -> Option<ClientMessage> {
+    if valor.as_str() == Some("CegoPedirRemetente") {
+        return Some(ClientMessage::CegoPedirRemetente);
+    }
+    let objeto = valor.as_object()?;
+    if objeto.len() != 1 {
+        return None;
+    }
+    let (nome, campos) = objeto.iter().next()?;
+    let envelopes = || {
+        serde_json::from_value::<Vec<seele_proto::cego::EnvelopeDaChave>>(
+            campos.get("envelopes")?.clone(),
+        )
+        .ok()
+    };
+    match nome.as_str() {
+        "CegoNovaEpoca" => Some(ClientMessage::CegoNovaEpoca {
+            epoca: u32::try_from(campos.get("epoca")?.as_u64()?).ok()?,
+            envelopes: envelopes()?,
+        }),
+        "CegoEntregar" => Some(ClientMessage::CegoEntregar {
+            envelopes: envelopes()?,
+        }),
+        "CegoCriarConvite" => Some(ClientMessage::CegoCriarConvite {
+            observacao: campos.get("observacao")?.as_str()?.to_owned(),
+            entra_direto: campos.get("entra_direto")?.as_bool()?,
+            envelope: serde_json::from_value(campos.get("envelope")?.clone()).ok()?,
+        }),
+        _ => None,
+    }
+}
+
 fn com_o_corpo(mut mensagem: ClientMessage, cifrado: Option<String>) -> ClientMessage {
     if let Some(cifrado) = cifrado {
         if let ClientMessage::SendMessage { body, .. } | ClientMessage::EditMessage { body, .. } =
@@ -4235,6 +4261,35 @@ mod tests {
             escritos(&mut ligacao),
             vec![ClientMessage::CegoPedirRemetente]
         );
+        // As outras três, no JSON que o chaveiro escreve (o do `ClientMessage`).
+        let envelope = seele_proto::cego::EnvelopeDaChave {
+            para: PersonId(8),
+            epoca: 2,
+            selado: vec![9; seele_proto::cego::BYTES_DO_SELADO],
+        };
+        let cegas = vec![
+            ClientMessage::CegoNovaEpoca {
+                epoca: 2,
+                envelopes: vec![envelope.clone()],
+            },
+            ClientMessage::CegoEntregar {
+                envelopes: vec![envelope],
+            },
+            ClientMessage::CegoCriarConvite {
+                observacao: "tia".into(),
+                entra_direto: true,
+                envelope: vec![3; 12 + 36 + 16],
+            },
+        ];
+        for cega in &cegas {
+            let _ = atender(
+                &mut ligacao,
+                &mut chaves,
+                "cego_mandar",
+                json!({ "mensagem": serde_json::to_value(cega).unwrap() }),
+            );
+        }
+        assert_eq!(escritos(&mut ligacao), cegas);
         let recusa = ligacao
             .atender(
                 "cego_mandar",
