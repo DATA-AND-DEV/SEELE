@@ -2461,10 +2461,24 @@ async fn run_session(
                         continue;
                     }
                     Ok(seele_proto::stream::StreamType::Attachment) => {}
-                    // PROVISÓRIO (contrato da importação, ADR 0077): o anexo
-                    // histórico é parado até a frente do servidor o receber.
+                    // **O anexo histórico da importação** (ADR 0077): a
+                    // mensagem do passado e o arquivo dela, só do proprietário.
+                    // Uma tarefa por fluxo, como o anexo comum; a resposta
+                    // volta pelo controle.
                     Ok(seele_proto::stream::StreamType::AnexoHistorico) => {
-                        let _ = fluxo.stop(crate::tela::CODIGO_DE_CORTE);
+                        let avisos = avisos.clone();
+                        tokio::spawn(async move {
+                            if let Some(resposta) = crate::importacao::receber_anexo(
+                                anexos.as_deref(),
+                                &contexto,
+                                pessoa,
+                                &mut fluxo,
+                            )
+                            .await
+                            {
+                                let _ = avisos.send(resposta).await;
+                            }
+                        });
                         continue;
                     }
                     // Inclusive o zero, que é o valor que a leitura antiga
@@ -2661,6 +2675,9 @@ async fn run_session(
                         let detalhe = {
                             let guard = server.persistence.lock().await;
                             Permissions::new(&guard).identidade_apresentada(id)?
+                        };
+                        let Some(detalhe) = detalhe else {
+                            continue;
                         };
                         escrever_vigiando(
                             &mut send,
@@ -5178,19 +5195,25 @@ async fn run_session(
                         tracing::debug!(pessoa = %session.person, "pedido cego num servidor em claro");
                     }
 
-                    // PROVISÓRIO (contrato da importação, ADR 0077): recusado
-                    // até a frente do servidor atender os verbos.
-                    ClientMessage::ImportarCargo { pedido, .. }
-                    | ClientMessage::ImportarCanal { pedido, .. }
-                    | ClientMessage::ImportarPessoa { pedido, .. }
-                    | ClientMessage::ImportarHistorico { pedido, .. } => {
-                        escrever!(&ServerMessage::ImportacaoRespondida {
-                            pedido,
-                            resposta: seele_proto::importacao::RespostaDaImportacao::Recusada(
-                                seele_proto::importacao::RecusaDeImportacao::Falhou,
-                            ),
-                        })
-                        .await?;
+                    // **A importação** (ADR 0077): só o proprietário,
+                    // idempotente pela origem, e o histórico não é notícia —
+                    // `crate::importacao` decide e grava; aqui, os avisos vão
+                    // ao barramento (o lote de histórico não tem nenhum) e a
+                    // resposta, só a quem pediu.
+                    m @ (ClientMessage::ImportarCargo { .. }
+                    | ClientMessage::ImportarCanal { .. }
+                    | ClientMessage::ImportarPessoa { .. }
+                    | ClientMessage::ImportarHistorico { .. }) => {
+                        let atendido = {
+                            let mut db = server.persistence.lock().await;
+                            crate::importacao::atender(&mut db, session.person, &m)
+                        };
+                        if let Some(atendido) = atendido {
+                            escrever!(&atendido.mensagem()).await?;
+                            for aviso in atendido.avisos {
+                                let _ = server.events.send(aviso);
+                            }
+                        }
                     }
 
                     // The handshake is over. Repeating it is a protocol

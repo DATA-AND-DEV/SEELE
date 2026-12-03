@@ -138,15 +138,22 @@ impl<'a> Permissions<'a> {
     ///
     /// Os mesmos de [`Self::register_or_find`].
     pub fn registrar_ou_achar(&self, public_key: &[u8], nickname: &str) -> Result<(Person, bool)> {
-        if let Some(id) = self
+        if let Some((id, importada)) = self
             .connection
             .query_row(
-                "SELECT id FROM people WHERE public_key = ?1",
+                "SELECT id, importada_de IS NOT NULL FROM people WHERE public_key = ?1",
                 [public_key],
-                |row| row.get::<_, i64>(0),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
             )
             .optional()?
         {
+            // **A linha de uma pessoa importada não é conta** (ADR 0077). A
+            // chave dela são bytes aleatórios cuja privada ninguém tem, então
+            // chegar aqui com ela já é impossível; recusar mesmo assim é a
+            // defesa que não depende disso.
+            if importada {
+                return Err(Refusal::UnknownPerson.into());
+            }
             self.connection.execute(
                 "UPDATE people SET last_seen_at = ?1 WHERE id = ?2",
                 params![now_seconds(), id],
@@ -225,20 +232,28 @@ impl<'a> Permissions<'a> {
     }
 
     /// Apresentação completa, separada do alias compatível usado pela mídia.
+    ///
+    /// `None` para quem não tem tag: a pessoa importada (ADR 0077), que não é
+    /// conta e cujo apelido (`Ana · Discord`) já é o nome inteiro. Mandar a
+    /// identidade dela com a tag vazia derrubava a sessão de quem lia o
+    /// histórico — a tag tem de ter quatro caracteres no fio.
     pub fn identidade_apresentada(
         &self,
         id: PersonId,
-    ) -> Result<seele_proto::control::ServerMessage> {
+    ) -> Result<Option<seele_proto::control::ServerMessage>> {
         let (base, tag) = self.connection.query_row(
             "SELECT nickname_base, nickname_tag FROM people WHERE id = ?1",
             [id.get() as i64],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
-        Ok(seele_proto::control::ServerMessage::IdentidadeApresentada {
+        if tag.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(seele_proto::control::ServerMessage::IdentidadeApresentada {
             pessoa: id,
             base,
             tag,
-        })
+        }))
     }
 
     /// Carrega uma conta.
@@ -458,7 +473,7 @@ impl<'a> Permissions<'a> {
     pub fn membros(&self) -> Result<Vec<Membro>> {
         let mut statement = self.connection.prepare(
             "SELECT id, nickname FROM people
-             WHERE id NOT IN (
+             WHERE importada_de IS NULL AND id NOT IN (
                  SELECT person_id FROM bans
                  WHERE expires_at IS NULL OR expires_at > ?1
              )
