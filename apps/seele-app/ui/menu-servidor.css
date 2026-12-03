@@ -1,0 +1,46 @@
+/* SEELE — o menu do nome do servidor (`menu-servidor.js`), nas medidas do
+   protótipo aprovado (`ServerMenu.tsx`, `.ss-server-options` em `shell.css`).
+
+   Carrega logo depois de `navegacao-2.css`, que desenha o menu desde a 2.0
+   (posição, cores do foco, ícones): aqui só o que a passada de fidelidade
+   aproximou do protótipo —
+
+   - a caixa da largura do conteúdo (`max-content`, entre a largura do botão e
+     260 px), e não uma faixa da largura da coluna;
+   - o fundo um passo acima do painel (o `#25262e` do protótipo é a mistura
+     do painel com o selecionado), borda de menu, raio 10, sombra de menu;
+   - o item de 13 px com 10 px de respiro (37 px de altura), raio 6;
+   - o número de pedidos, laranja-claro, encostado à direita. */
+
+.menu-servidor {
+  right: auto;
+  width: max-content;
+  min-width: calc(100% - 24px);
+  max-width: 260px;
+  gap: 0;
+  padding: 5px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--seele-negro-painel), var(--seele-selected));
+  box-shadow: var(--seele-sombra-menu);
+}
+
+.menu-servidor-item {
+  gap: 10px;
+  min-height: 0;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.menu-servidor-contador {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--seele-laranja-claro);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Os ícones na cor do texto, como os do protótipo (o `Icon` herda do botão). */
+.menu-servidor-item > svg.icone-ui { color: currentColor; }

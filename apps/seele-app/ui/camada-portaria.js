@@ -269,6 +269,24 @@ function desenharCamadas(estado) {
     : "Nenhum servidor ligado neste computador";
 }
 
+/**
+ * O número de quem espera, no «Pedidos para entrar» do menu do nome do servidor
+ * (o `<b>` laranja do protótipo, `ServerMenu.tsx`). Só o número: o nome
+ * acessível do item ganha a frase inteira, porque «Pedidos para entrar 2» não
+ * diz nada a quem ouve.
+ */
+function contarNoMenuDoServidor(estado) {
+  const contador = $("menu-servidor-pedidos-contador");
+  if (!contador) return;
+  const n = estado?.hospedando ? Number(estado.pendentes) || 0 : 0;
+  porOEscondido(contador, n === 0);
+  porOTexto(contador, n > 0 ? String(n) : "");
+  const item = $("menu-servidor-pedidos");
+  const rotulo = n > 0 ? `${FRASES_DO_MENU_DO_SERVIDOR.pedidos}: ${rotuloDaPorta(estado)}` : null;
+  if (rotulo) item.setAttribute("aria-label", rotulo);
+  else item.removeAttribute("aria-label");
+}
+
 /** O que o botão de abrir esta camada diz sobre a porta. */
 function rotuloDaPorta(estado) {
   if (!estado.hospedando) return "Entrada";
@@ -720,6 +738,7 @@ async function atualizarPorta() {
   try {
     const estado = await invoke("estado_da_porta");
     $("portaria-abrir").textContent = rotuloDaPorta(estado);
+    contarNoMenuDoServidor(estado);
     // Na entrada, o estado da hospedagem acompanha a porta: um servidor que
     // subiu ou caiu sem a entrada mudar de tela aparece em até cinco segundos
     // (`camada-hospedagem.js`).

@@ -5486,7 +5486,7 @@ const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   cargos: "Cargos",
   moderacao: "Moderação",
   banidos: "Pessoas banidas",
-  mods: "Mods do servidor",
+  mods: "Mods",
   meus: "Meus servidores",
   sair: "Sair do servidor",
 });
