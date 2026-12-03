@@ -738,7 +738,11 @@ async function desenharAPrevia(lido) {
   marca.dataset.comImagem = icone ? "sim" : "nao";
   $("adicionar-previa-nome").textContent = nome;
   $("adicionar-previa-tipo").textContent = tipo;
-  repovoar($("adicionar-previa-fatos"), fatos.map((frase) => elemento("li", "", frase)));
+  // Como a prévia do protótipo (`AddServer.tsx`): a regra da porta vem primeiro,
+  // com o escudo; os outros fatos, embaixo, mais discretos (`camada-servidores.css`).
+  const ordem = [...fatos.filter((frase) => frase === f.porta), ...fatos.filter((frase) => frase !== f.porta)];
+  repovoar($("adicionar-previa-fatos"), ordem.map((frase) =>
+    elemento("li", frase === f.porta ? "adicionar-previa-porta" : "", frase)));
   $("adicionar-previa-entrar").textContent = botao;
 }
 
