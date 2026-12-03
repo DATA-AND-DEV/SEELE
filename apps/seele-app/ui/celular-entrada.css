@@ -129,7 +129,7 @@
   color: var(--seele-osso);
   background: var(--seele-vidro);
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   cursor: pointer;
 }
 
@@ -162,7 +162,7 @@
   padding: 14px 16px;
   background: var(--seele-vidro);
   border: var(--seele-b) solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   color: var(--seele-osso-apagado);
@@ -253,7 +253,7 @@
   padding-top: 14px;
   padding-bottom: 4px;
   border-top: 1px solid color-mix(in srgb, var(--seele-padrao-azul) 45%, transparent);
-  border-radius: 18px 18px 0 0;
+  border-radius: var(--seele-raio-cartao) var(--seele-raio-cartao) 0 0;
 }
 
 :root[data-casca="celular"] .cel-entrada-ficha dt:has(+ dd > .cel-entrada-impressao) .rotulo {
@@ -292,7 +292,7 @@
   padding: 14px 16px;
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 70%, transparent);
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] .cel-entrada-aviso[data-tipo="erro"] {
@@ -333,9 +333,12 @@
 
 /* -------------------------------------------------------------- conectando
  *
- * A única animação da marca (docs/marca.md): o enlace se desenha do nó cheio ao
- * vazio, e dura o tempo da conexão. Sob movimento reduzido, o símbolo fica
- * inteiro e parado. */
+ * A única animação da marca (docs/marca.md): a Chama respira — cresce um pouco
+ * e acende — no ritmo de uma respiração, e dura o tempo da conexão. Até a 1.2 o
+ * símbolo era o enlace de dois nós, e a animação desenhava o traço de um nó ao
+ * outro (`stroke-dashoffset`); a Chama não tem traço, e a animação passou a ser
+ * do desenho inteiro (`transform` e `opacity`, que o compositor faz sem
+ * repintar). Sob movimento reduzido, a Chama fica inteira e parada. */
 
 :root[data-casca="celular"] .cel-entrada-conectando {
   min-height: 100%;
@@ -352,18 +355,14 @@
   height: 96px;
 }
 
-:root[data-casca="celular"] .cel-entrada-conectando svg path {
-  stroke-dasharray: 40;
-  stroke-dashoffset: 40;
-  animation: cel-enlace 1200ms linear infinite;
+:root[data-casca="celular"] .cel-entrada-conectando svg {
+  transform-origin: 50% 85%;
+  animation: cel-chama 1600ms ease-in-out infinite;
 }
 
-
-
 /* Sob movimento reduzido, quem para a animação é o `acessibilidade.css`, para
-   tudo. Esta regra é a outra metade: parado, o enlace fica desenhado inteiro, e
-   não no começo do traço, que é invisível. */
-
+   tudo. A regra do `@media` no fim desta folha é a outra metade: parada, a
+   Chama fica no tamanho e na luz de repouso, e não no meio de um quadro. */
 
 :root[data-casca="celular"] .cel-entrada-conectando #boot-etapa {
   max-width: 340px;
@@ -500,13 +499,15 @@
 }
 
 /* Condições de composição, após os valores padrão do componente. */
-@keyframes cel-enlace {
-  to { stroke-dashoffset: 0; }
+@keyframes cel-chama {
+  0%, 100% { transform: scale(0.94); opacity: 0.72; }
+  50% { transform: scale(1.04); opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-casca="celular"] .cel-entrada-conectando svg path {
-    stroke-dashoffset: 0;
+  :root[data-casca="celular"] .cel-entrada-conectando svg {
+    transform: none;
+    opacity: 1;
   }
 }
 
@@ -627,7 +628,7 @@
   padding: 18px 18px 16px;
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 70%, transparent);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] .cel-entrada-espera-rotulo {

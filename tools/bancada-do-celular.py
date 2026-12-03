@@ -888,21 +888,22 @@ def entrada_desfechos(pg: Page) -> list[str]:
     if recusado != {"titulo": f["inicio"]["titulo"], "tentativa": None}:
         falhas.append(f"o RECUSAR não encerrou a tentativa: {recusado}")
 
-    # Conectando: o enlace, parado sob movimento reduzido e desenhado sem ele.
+    # Conectando: a Chama, parada sob movimento reduzido e respirando sem ele.
     usar_a_entrada(pg, link="https://pagina.invalid/#pronto")
     pg.evaluate('window.__respostas.push("espera")')
     pg.fill("#cel-entrada-apelido", "rafa")
     tocar_acao(pg, entrar)
     pg.wait_for_timeout(400)
-    # Sem movimento reduzido, o enlace se desenha; com ele, fica parado e
-    # desenhado inteiro (o traço no fim, e não no começo, que é invisível).
-    enlace = "(() => { const p = document.querySelector('.cel-entrada-conectando svg path'); return p ? [getComputedStyle(p).animationName, getComputedStyle(p).strokeDashoffset] : null; })()"
+    # Sem movimento reduzido, a Chama respira; com ele, fica parada e no
+    # repouso (sem escala e acesa por inteiro, e não no meio de um quadro).
+    # Até a 1.2 era o enlace de dois nós, que se desenhava pelo traço.
+    enlace = "(() => { const s = document.querySelector('.cel-entrada-conectando svg'); if (!s) return null; const c = getComputedStyle(s); return [c.animationName, c.transform, c.opacity]; })()"
     parado = pg.evaluate(enlace)
     pg.emulate_media(reduced_motion="no-preference")
     andando = pg.evaluate(enlace)
     pg.emulate_media(reduced_motion="reduce")
-    if parado != ["none", "0px"] or not andando or andando[0] != "cel-enlace":
-        falhas.append(f"o enlace da conexão está {andando!r} sem movimento reduzido e {parado!r} com ele")
+    if parado != ["none", "none", "1"] or not andando or andando[0] != "cel-chama":
+        falhas.append(f"a Chama da conexão está {andando!r} sem movimento reduzido e {parado!r} com ele")
     if not pg.evaluate("typeof window.__soltarAConexao === 'function'"):
         falhas.append("o ENTRAR não chegou à conexão que espera: a tela de conectar não foi medida")
         return falhas
