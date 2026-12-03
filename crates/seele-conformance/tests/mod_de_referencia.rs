@@ -221,7 +221,7 @@ fn a_metade_de_janela_do_vetor_so_chama_o_que_a_api_expoe() {
     // API oferece, e o guarda cobrava do vetor um `.assert(` que a API não
     // oferece. Quem prova o console são os testes do executor, e não este
     // vetor.
-    let api_do_preludio = sem_a_metade_de_maquina(&sem_o_console(preludio));
+    let api_do_preludio = sem_o_importador(&sem_a_metade_de_maquina(&sem_o_console(preludio)));
     // **O prelúdio da API deste build, e não o texto inteiro** (P51-28, no
     // corte da API 6). O prelúdio é um só para toda API, e monta cada membro
     // pela capacidade: `...(capacidades.has('X') ? { m: … } : {})` só existe
@@ -486,6 +486,24 @@ fn sem_o_console(preludio: &str) -> String {
 /// `apps/seele-app/src/maquina.rs` (`o_aviso_chega_e_as_quedas_voltam_como_pares`).
 fn sem_a_metade_de_maquina(preludio: &str) -> String {
     sem_o_bloco(preludio, "if (daMaquina) {", "}", "a metade de máquina")
+}
+
+/// O prelúdio sem `SeeleUI.importar` (API 9, ADR 0077).
+///
+/// **É do poder, e não da versão**: a capacidade `importar` vem de
+/// `"poderes": ["importar"]` no manifesto (`capacidades_do_manifesto`), como o
+/// `tunel` vem da `porta`, e um MOD com esse poder só roda no app e exige as
+/// `origens`. O vetor roda nas duas plataformas e não declara poder nenhum,
+/// então não pode exercitá-lo; quem o prova são o teste do motor
+/// (`o_importador_so_existe_com_a_capacidade`), a bancada
+/// `importar-pela-janela.cjs` e os testes do MOD em `mods/importar-do-discord/`.
+fn sem_o_importador(preludio: &str) -> String {
+    sem_o_bloco(
+        preludio,
+        "const importar = comCapacidade('importar', Object.freeze({",
+        "}));",
+        "o importador (do poder `importar`)",
+    )
 }
 
 /// O prelúdio sem o bloco que abre na linha `abre` e fecha em `fecha`, no
