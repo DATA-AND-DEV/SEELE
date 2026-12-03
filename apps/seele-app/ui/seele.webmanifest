@@ -9,8 +9,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#050403",
-  "theme_color": "#050403",
+  "background_color": "#17181E",
+  "theme_color": "#17181E",
   "icons": [
     {
       "src": "icone-192.png",
