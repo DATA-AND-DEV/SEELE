@@ -88,7 +88,8 @@ placa do ladrilho do site:
 | Página e celular | `ui/icone-{180,192,512}.png` | quadrado grafite cheio, opaco, Chama a 0,74 (o iOS recorta os cantos e pinta transparência de preto) |
 
 O instalador próprio (`apps/seele-instalador`) usa o mesmo `.ico` e o mesmo
-`.bmp`, sem cópia.
+`.bmp`, sem cópia. `empacotar/marca-do-instalador.py` escreve só a lombada, pela
+mesma função do gerador; ele não desenha nada por conta própria.
 
 ### A boas-vindas — a LE
 

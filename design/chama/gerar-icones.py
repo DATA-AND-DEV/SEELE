@@ -340,6 +340,15 @@ def bmp24(img, destino, fundo):
     q.save(destino, format="BMP")
 
 
+def escrever_lombada(destino):
+    """A lombada do instalador do Windows: a Chama solta de 48 px sobre o
+    painel, num quadro de 52, em 24 bits. Também é o que
+    `empacotar/marca-do-instalador.py` chama, para haver uma lombada só."""
+    lomb = Image.new("RGBA", (52, 52), PAINEL_INSTALADOR + (255,))
+    lomb.alpha_composite(chama_solta(48), (2, 2))
+    bmp24(lomb, destino, PAINEL_INSTALADOR)
+
+
 def conferir(saida):
     """Reprova antes de dar por pronto: o .ico traz os sete tamanhos, o .icns
     existe, os PNGs são RGBA, e a Chama lê nas faixas miúdas — a 32 px os dois
@@ -425,9 +434,7 @@ def main():
                         str(icons / "icon.icns")], check=True)
 
     # Instalador do Windows: lombada 52x52, 24 bits, sobre o painel.
-    lomb = Image.new("RGBA", (52, 52), PAINEL_INSTALADOR + (255,))
-    lomb.alpha_composite(chama_solta(48), (2, 2))
-    bmp24(lomb, saida / "apps/seele-app/marca-instalador.bmp", PAINEL_INSTALADOR)
+    escrever_lombada(saida / "apps/seele-app/marca-instalador.bmp")
 
     # Página e celular.
     for lado in (180, 192, 512):

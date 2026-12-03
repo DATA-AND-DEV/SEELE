@@ -52,7 +52,10 @@ interface.
   como no protótipo: WebP transparente, brilho e sombra de chão em CSS.
 
 `design/marca/` (os dois nós, com o gerador de wordmark e a cartela) e
-`design/mascote/` saem do repositório; a história os guarda. `docs/marca.md` foi
+`design/mascote/` saem do repositório; a história os guarda.
+`empacotar/marca-do-instalador.py`, que desenhava os dois nós na lombada e
+estava parado desde a 1.2, passa a delegar: escreve só a lombada, pela mesma
+função do gerador da Chama. `docs/marca.md` foi
 reescrita para a Chama, e `apps/seele-app/tests/marca.rs` cobra as propriedades
 novas com o que cobrava antes dito por extenso.
 
@@ -65,8 +68,6 @@ novas com o que cobrava antes dito por extenso.
 - **A forma no terminal.** A folha antiga descrevia uma forma de três células
   (`■—□`) para a TUI; nenhum código do repositório a desenha hoje, e ela não tem
   equivalente na Chama. Até uma decisão própria, o terminal diz só o nome.
-- **`empacotar/marca-do-instalador.py`**, que desenhava os dois nós na lombada
-  e já estava parado desde a 1.2 (quem escreve a lombada é o gerador da marca).
 
 ## Consequências
 

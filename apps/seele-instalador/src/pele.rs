@@ -66,7 +66,9 @@ pub(crate) const SAIRA_500: &[u8] = include_bytes!("../fontes/saira-condensed-50
 /// A monoespaçada, para todo o resto — prosa, caminho, medida.
 pub(crate) const PLEX_400: &[u8] = include_bytes!("../fontes/ibm-plex-mono-400.otf");
 
-/// A marca, já desenhada, para a lombada. Ver `empacotar/marca-do-instalador.py`.
+/// A marca, já desenhada, para a lombada: a Chama (ADR 0077), escrita por
+/// `design/chama/gerar-icones.py` — ou só ela, por `empacotar/marca-do-instalador.py`,
+/// que chama a mesma função.
 pub(crate) const MARCA: &[u8] = include_bytes!("../../seele-app/marca-instalador.bmp");
 
 #[cfg(test)]

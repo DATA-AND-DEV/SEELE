@@ -1648,9 +1648,11 @@ pub(crate) fn abrir(modo: Modo, pasta: &std::path::Path) -> Result<(), String> {
 /// destruí-lo seria dois objetos a mais para vazar num caminho que roda a cada
 /// repintura.
 ///
-/// O fundo do arquivo já é `--seele-negro-painel`, que é a cor da lombada: por
-/// isso ele encaixa sem transparência nenhuma. Ver
-/// `empacotar/marca-do-instalador.py`.
+/// O fundo do arquivo já é o painel (`#0A0806`, o do instalador NSIS, a três
+/// níveis do `PAINEL` desta janela), e por isso ele encaixa sem transparência
+/// nenhuma. Quem o escreve é `design/chama/gerar-icones.py`, com a Chama
+/// (ADR 0077); `empacotar/marca-do-instalador.py` escreve só a lombada, pela
+/// mesma função.
 fn marca(hdc: HDC, x: i32, y: i32, estado: &Estado) {
     // 14 bytes de cabeçalho de arquivo, e o `BITMAPINFOHEADER` logo depois. O
     // deslocamento dos pixels vem do próprio cabeçalho, e não de uma conta:
