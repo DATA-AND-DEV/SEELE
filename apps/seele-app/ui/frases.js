@@ -4010,8 +4010,19 @@ const FRASES_DO_CELULAR = Object.freeze({
       impressaoNota: "É a mesma que o SEELE do dono do servidor mostra. Quem atender com outra é recusado.",
       versao: "Versão",
       vale: "Validade do link",
-      apelido: "Como você quer aparecer",
-      primeiraEntrada: "Sua identidade fica neste navegador. Não é transferida para outro aparelho.",
+      // O convite do protótipo aprovado (`main.tsx`, a tela de entrar pelo
+      // link): a linha de cima, a frase de onde o servidor mora, a pergunta e
+      // a caixa do navegador. O título continua com o endereço: antes de
+      // conectar o app não sabe o nome do servidor.
+      sobre: "Você recebeu um convite",
+      ondeMora: "Funciona no computador de quem hospeda o servidor.",
+      detalhes: "Detalhes técnicos",
+      pergunta: "Como você quer aparecer?",
+      apelido: "Seu nome",
+      apelidoAjuda: "É o nome que as pessoas do servidor vão ver. Não pedimos e-mail nem cadastro.",
+      noNavegador: "No navegador você entra por convite.",
+      paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
+      primeiraEntrada: "Sua identidade fica guardada neste navegador, neste aparelho. Apagar os dados do site apaga a identidade junto.",
       entrar: "Entrar",
       // A senha do servidor, pedida depois de uma credencial recusada: as
       // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
