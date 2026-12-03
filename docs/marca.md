@@ -84,7 +84,7 @@ placa do ladrilho do site:
 | --- | --- | --- |
 | macOS | `icons/icon.icns` | placa grafite `#14151B` em superelipse (824 em 1024), transparente fora; Chama a 0,8 da placa (0,9 e 0,96 nas faixas miúdas) |
 | Windows e Linux | `icons/icon.ico` (7 tamanhos), PNGs | a Chama solta, fundo transparente, quadro inteiro |
-| Instalador do Windows | `marca-instalador.bmp` | Chama de 48 px sobre o painel `#0A0806` do instalador, 24 bits (o NSIS não tem alfa) |
+| Instalador do Windows | `marca-instalador.bmp` | Chama de 48 px sobre o painel `#202127` do instalador, 24 bits (o NSIS não tem alfa) |
 | Página e celular | `ui/icone-{180,192,512}.png` | quadrado grafite cheio, opaco, Chama a 0,74 (o iOS recorta os cantos e pinta transparência de preto) |
 
 O instalador próprio (`apps/seele-instalador`) usa o mesmo `.ico` e o mesmo

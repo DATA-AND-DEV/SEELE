@@ -38,7 +38,7 @@ reduzido do maior.
 - **Windows e Linux** (`icon.ico`, PNGs): a Chama sozinha, fundo transparente,
   no quadro inteiro (o «símbolo solto» do site).
 - **Lombada do instalador** (`marca-instalador.bmp`, 52x52, 24 bits): a Chama
-  sobre o painel `#0A0806` do instalador, sem canal alfa (o NSIS não tem). O
+  sobre o painel `#202127` do instalador, sem canal alfa (o NSIS não tem). O
   painel é a cor que `instalador.nsh` pinta em volta, e não é da marca.
 - **Página e celular** (`ui/icone-*.png`): opacos, quadrado grafite cheio,
   porque o iOS recorta os cantos sozinho e pinta transparência de preto (o
@@ -78,7 +78,7 @@ COR = {
     "pupila": "#1C1410",
     "grafite": "#14151B",
 }
-PAINEL_INSTALADOR = (10, 8, 6)  # #0A0806, o painel que o instalador pinta em volta
+PAINEL_INSTALADOR = (0x20, 0x21, 0x27)  # #202127, o painel que o instalador pinta em volta (--seele-negro-painel)
 TINTA_DO_NOME = "#F3F1FF"       # o texto claro da Frequência, sobre o grafite
 
 COROA = ("M13.5 36C13 28 17.5 22 22 17c2.5-3 3.5-6 3-10 4.5 3 7 7.5 7.5 12"

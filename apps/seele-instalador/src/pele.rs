@@ -27,18 +27,18 @@ pub(crate) const fn cor(rgb: u32) -> u32 {
     (b << 16) | (g << 8) | r
 }
 
-/// `--seele-negro-absoluto`: o fundo, e nunca um cinza-carvão neutro.
-pub(crate) const NEGRO: u32 = cor(0x05_04_03);
+/// `--seele-negro-absoluto`: o fundo, o grafite azulado da Frequência (2.0).
+pub(crate) const NEGRO: u32 = cor(0x17_18_1E);
 /// `--seele-negro-painel`: a lombada, a barra de título e o rodapé.
-pub(crate) const PAINEL: u32 = cor(0x0D_0C_0A);
+pub(crate) const PAINEL: u32 = cor(0x20_21_27);
 /// `--seele-linha`: a borda de 1px que separa as faixas.
-pub(crate) const LINHA: u32 = cor(0x20_1E_1B);
+pub(crate) const LINHA: u32 = cor(0x2F_30_39);
 /// `--seele-linha-forte`: a borda de um campo, e a moldura da janela.
-pub(crate) const LINHA_FORTE: u32 = cor(0x3D_39_34);
+pub(crate) const LINHA_FORTE: u32 = cor(0x44_45_4F);
 /// `--seele-osso`: texto corrido.
-pub(crate) const OSSO: u32 = cor(0xEA_E3_CF);
+pub(crate) const OSSO: u32 = cor(0xF1_F0_F4);
 /// `--seele-rotulo-painel`: rótulo miúdo, 9–10px, em caixa alta.
-pub(crate) const ROTULO: u32 = cor(0x8A_84_7A);
+pub(crate) const ROTULO: u32 = cor(0xA0_9F_AD);
 /// `--seele-laranja-nerv`: o acento, e o passo em que se está.
 pub(crate) const LARANJA: u32 = cor(0xF47732);
 // `--seele-fosforo` entra junto com o log do passo 03, e não antes: a bateria
@@ -73,7 +73,7 @@ pub(crate) const MARCA: &[u8] = include_bytes!("../../seele-app/marca-instalador
 
 #[cfg(test)]
 mod testes {
-    use super::{cor, LARANJA, LINHA, LINHA_FORTE, NEGRO, OSSO, PAINEL, ROTULO};
+    use super::{cor, LARANJA, LINHA, LINHA_FORTE, MARCA, NEGRO, OSSO, PAINEL, ROTULO};
 
     #[test]
     fn a_ordem_dos_canais_e_a_do_gdi_e_nao_a_do_css() {
@@ -86,8 +86,8 @@ mod testes {
         assert_eq!(LARANJA, 0x00_32_77_F4);
         assert_eq!(cor(0xFF_00_00), 0x00_00_00_FF, "vermelho puro");
         assert_eq!(cor(0x00_00_FF), 0x00_FF_00_00, "azul puro");
-        assert_eq!(NEGRO, 0x00_03_04_05);
-        assert_eq!(OSSO, 0x00_CF_E3_EA);
+        assert_eq!(NEGRO, 0x00_1E_18_17);
+        assert_eq!(OSSO, 0x00_F4_F0_F1);
     }
 
     #[test]
@@ -142,5 +142,54 @@ mod testes {
                  pinta a primeira tela do produto com a cor de ontem."
             );
         }
+    }
+
+    #[test]
+    fn o_nsis_e_a_lombada_estao_na_mesma_cor() {
+        // O instalador do Tauri (NSIS) pinta a janela com as cores do
+        // `instalador.nsh`, e a lombada (`marca-instalador.bmp`) é a mesma
+        // para ele e para esta janela. Sem conferência, o `.nsh` ficou na cor
+        // da 0.18 até a 2.0, e a lombada num quadrado de outro painel.
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../seele-app");
+        let Ok(nsh) = std::fs::read_to_string(raiz.join("instalador.nsh")) else {
+            panic!("não li o instalador.nsh");
+        };
+        let rgb = |gdi: u32| ((gdi & 0xFF) << 16) | (gdi & 0xFF00) | ((gdi >> 16) & 0xFF);
+        for (nome, constante) in [
+            ("SEELE_NEGRO", NEGRO),
+            ("SEELE_PAINEL", PAINEL),
+            ("SEELE_LINHA", LINHA),
+            ("SEELE_OSSO", OSSO),
+            ("SEELE_ROTULO", ROTULO),
+            ("SEELE_LARANJA", LARANJA),
+        ] {
+            let esperado = format!("0x{:06X}", rgb(constante));
+            let declarada = nsh.lines().find_map(|linha| {
+                let mut partes = linha.split_whitespace();
+                (partes.next() == Some("!define") && partes.next() == Some(nome))
+                    .then(|| partes.next().map(str::to_owned))
+                    .flatten()
+            });
+            assert_eq!(
+                declarada.as_deref(),
+                Some(esperado.as_str()),
+                "o `instalador.nsh` não define `{nome} {esperado}`, a cor da pele"
+            );
+        }
+
+        // O primeiro pixel da lombada (24 bits, BGR), a partir do deslocamento
+        // que o próprio cabeçalho diz.
+        let Some(&[a, b, c, d]) = MARCA.get(10..14) else {
+            panic!("o .bmp não tem cabeçalho");
+        };
+        let inicio = u32::from_le_bytes([a, b, c, d]) as usize;
+        let Some(&[b, g, r]) = MARCA.get(inicio..inicio + 3) else {
+            panic!("o .bmp não tem pixels");
+        };
+        assert_eq!(
+            cor((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)),
+            PAINEL,
+            "o fundo da lombada não é o `PAINEL`: regere com design/chama/gerar-icones.py"
+        );
     }
 }
