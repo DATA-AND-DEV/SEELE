@@ -36,7 +36,7 @@
   // `glifos.js` são os da face mono do desktop, de 16, e cada tela do celular
   // que segue o protótipo usa estes. Sempre decoração: o nome do controle
   // mora no rótulo dele, e o desenho sai `aria-hidden`.
-  const SVG_NS = "http://www.w3.org/2000/svg";
+  // O namespace do SVG é o `SVG` de `glifos.js`, que carrega antes desta casca.
   const ICONES = {
     lista: [["path", { d: "M4 6h16M4 12h16M4 18h16" }]],
     cerquilha: [["path", { d: "M5 9h14M5 15h14M10 3.5 8 20.5M16 3.5l-2 17" }]],
@@ -57,13 +57,13 @@
   };
   /** Um ícone do protótipo; `cortado` põe a barra de «desligado» por cima. */
   function icone(nome, { classe = "cel-icone", cortado = false } = {}) {
-    const desenho = document.createElementNS(SVG_NS, "svg");
+    const desenho = document.createElementNS(SVG, "svg");
     desenho.setAttribute("class", classe);
     desenho.setAttribute("viewBox", "0 0 24 24");
     desenho.setAttribute("aria-hidden", "true");
     const formas = cortado ? [...ICONES[nome], ["path", { d: "M4 4l16 16" }]] : ICONES[nome];
     for (const [tag, atributos] of formas) {
-      const forma = document.createElementNS(SVG_NS, tag);
+      const forma = document.createElementNS(SVG, tag);
       for (const [atributo, valor] of Object.entries(atributos)) forma.setAttribute(atributo, String(valor));
       desenho.append(forma);
     }
