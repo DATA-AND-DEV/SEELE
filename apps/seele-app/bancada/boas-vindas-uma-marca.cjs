@@ -3,7 +3,8 @@
 //
 // 1. Na entrada, a faixa do alto (`#barra-janela`) não repete a Chama e o
 //    «SEELE»: o cabeçalho da entrada (`.boot-marca`) já os tem. Na sessão, que
-//    não tem outro, a assinatura da faixa aparece.
+//    não tem outro, a assinatura da faixa aparece. Na entrada a faixa também
+//    não risca o alto (sem a linha de baixo, ela é só a margem da página).
 // 2. «Começar» e «Já tenho as 24 palavras» aparecem na primeira abertura, sem
 //    nome escolhido (`apelido_local` vazio); com um nome, a identidade já está
 //    feita, e as duas saem. Escolher o nome pelo «Seu perfil» as tira na hora.
@@ -45,6 +46,9 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
         assert.equal(await visivel(novo.page, '.boot-marca'), true, 'a entrada perdeu a própria marca');
         assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), false,
           'duas marcas SEELE no alto da entrada: a faixa repete o cabeçalho');
+        // E a faixa, sem a assinatura, não fica como uma tira vazia: sem a linha de baixo.
+        const linha = (page) => page.evaluate(() => getComputedStyle(document.getElementById('barra-janela')).borderBottomColor);
+        assert.equal(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'a faixa vazia ainda risca o alto da entrada');
         assert.equal(await visivel(novo.page, '#boas-vindas-comecar'), true, 'sem nome, «Começar» sumiu');
         assert.equal(await visivel(novo.page, '#boas-vindas-palavras'), true, 'sem nome, «Já tenho as 24 palavras» sumiu');
         // Escolher o nome (o que o «Seu perfil» grava) e redesenhar o rodapé tira as duas.
@@ -59,6 +63,7 @@ const visivel = (page, seletor) => page.locator(seletor).first().isVisible();
           document.getElementById('tela-sessao').hidden = false;
         });
         assert.equal(await visivel(novo.page, '#barra-janela .barra-assinatura'), true, 'a sessão ficou sem a Chama no alto');
+        assert.notEqual(await linha(novo.page), 'rgba(0, 0, 0, 0)', 'na sessão a faixa perdeu a linha de baixo');
         assert.deepEqual(novo.erros, []);
         await novo.page.close();
 

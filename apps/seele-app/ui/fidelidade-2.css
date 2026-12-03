@@ -52,6 +52,15 @@
    boas-vindas, os servidores, o preparar — o cabeçalho delas já traz a Chama e
    o nome, e a faixa repetida punha duas marcas SEELE uma sobre a outra. */
 :root:not([data-casca="celular"]):not(:has(#tela-sessao:not([hidden]))) #barra-janela .barra-assinatura { display: none; }
+/* **Na entrada, a faixa não é faixa.** Sem a assinatura, ela ficava como uma
+   tira escura vazia sobre o cabeçalho da entrada. Ela não sai: é por onde se
+   arrasta a janela, e onde moram os semáforos do macOS e os botões do Windows
+   (por isso o cabeçalho não sobe para dentro dela, onde bateria neles). Sem a
+   linha de baixo, ela é só a margem de cima da página, e o cabeçalho encosta
+   nela. O recuo sai da altura da faixa: na página ela é 0 (e o cabeçalho
+   fica com os 18 px de sempre). */
+:root:not([data-casca="celular"]):has(#tela-boot:not([hidden])) #barra-janela { border-bottom-color: transparent; }
+:root:not([data-casca="celular"]) #tela-boot > .boot-topo { padding-top: max(2px, calc(18px - var(--seele-barra-janela))); }
 /* No macOS os semáforos ocupam o canto esquerdo: a assinatura vem logo depois
    deles, e não do outro lado (era o lugar do `.barra-marca`). */
 :root:not([data-casca="celular"]) #barra-janela[data-plataforma="macos"] .barra-assinatura { order: 0; padding-left: 4px; }
