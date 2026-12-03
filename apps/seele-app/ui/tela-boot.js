@@ -769,22 +769,22 @@ function mostrarAlcance(
       const abrir = document.createElement("button");
       abrir.type = "button";
       abrir.className = "convite-alcance-conserto";
-      abrir.textContent = "ABRIR A PORTA AGORA";
-      abrir.title = "o Windows vai pedir permissão de administrador uma vez";
+      abrir.textContent = "Permitir conexões de fora";
+      abrir.title = "O Windows vai pedir sua permissão uma vez.";
       abrir.addEventListener("click", async () => {
         abrir.disabled = true;
-        abrir.textContent = "PEDINDO AO WINDOWS…";
+        abrir.textContent = "Esperando o Windows…";
         try {
           await invoke("abrir_a_porta_no_firewall");
           // Relido e não presumido: quem responde se a regra existe é o Windows,
           // e o botão que se declara vitorioso é o mesmo defeito do atualizador
           // que fechava o app sem saber se instalou.
           parede.textContent =
-            "Regra criada. Mande o link de novo — agora as conexões chegam.";
+            "Pronto. Mande o convite de novo: agora as pessoas conseguem entrar.";
           abrir.remove();
         } catch (falha) {
           abrir.disabled = false;
-          abrir.textContent = "ABRIR A PORTA AGORA";
+          abrir.textContent = "Permitir conexões de fora";
           parede.textContent = fraseDeErro(falha);
         }
       });
@@ -1072,7 +1072,7 @@ async function desenharSaidasDeQuemHospeda(mods, servidor, opcoesDaTela) {
   const geracao = ++geracaoDasSaidas;
   const incorporados = opcoes.incorporados instanceof Map ? opcoes.incorporados : new Map();
   const bloco = $("boot-saidas");
-  const esperando = elemento("p", "nota", "consultando o catálogo de MODs…");
+  const esperando = elemento("p", "nota", "Procurando no catálogo…");
   esperando.dataset.esperando = "";
   bloco.replaceChildren(esperando);
   bloco.hidden = false;
@@ -1181,7 +1181,7 @@ async function desenharSaidasDeQuemHospeda(mods, servidor, opcoesDaTela) {
       elemento(
         "p",
         "nota",
-        `Sem o catálogo de MODs agora, não dá para atualizar: ${fraseDeErro(catalogo.falha)}`,
+        `Não deu para acessar o catálogo, então não dá para atualizar agora: ${fraseDeErro(catalogo.falha)}`,
       ),
     );
   }
@@ -1206,7 +1206,7 @@ async function desenharSaidasDeQuemHospeda(mods, servidor, opcoesDaTela) {
       elemento(
         "span",
         "antes-linha-sub",
-        api ? `feito para a API ${api}` : "o pacote deste MOD não está nesta máquina",
+        api ? `Feito para outra versão do SEELE (versão dos mods: ${api})` : "Este mod não está neste computador",
       ),
     );
     item.append(texto);
@@ -1216,7 +1216,7 @@ async function desenharSaidasDeQuemHospeda(mods, servidor, opcoesDaTela) {
       const nova = versaoParaEsteApp(catalogo.lido?.mods?.find((m) => m.id === id)?.versoes);
       if (nova) {
         acoes.append(
-          saida(item, "atualizar", `ATUALIZAR PARA ${nova.versao}`, async () => {
+          saida(item, "atualizar", `Atualizar para ${nova.versao}`, async () => {
             await invoke("instalar_mod_do_catalogo", { id, versao: nova.versao, uso: "obter" });
             await estagiar(id, { atualizar: { hash: nova.hash } });
           }, FRASES_ANTES_DE_HOSPEDAR.modAAtualizar(nova.versao)),
@@ -1226,13 +1226,13 @@ async function desenharSaidasDeQuemHospeda(mods, servidor, opcoesDaTela) {
           elemento(
             "span",
             "antes-linha-sub",
-            `ainda não há versão dele para a API ${APIS_ACEITAS_DITAS_OU}`,
+            `Ainda não há versão deste mod para este SEELE (versão dos mods: ${APIS_ACEITAS_DITAS_OU})`,
           ),
         );
       }
     }
 
-    acoes.append(saida(item, "desligar", "DESLIGAR", () => estagiar(id, "desligar"),
+    acoes.append(saida(item, "desligar", "Desativar", () => estagiar(id, "desligar"),
       FRASES_ANTES_DE_HOSPEDAR.modADesligar));
     item.append(acoes);
     const ja = jaEscolhidas.get(id);
@@ -1351,7 +1351,7 @@ async function abrirHospedagem() {
     guardados = await invoke("servidores_guardados");
   } catch (falha) {
     console.warn("servidores:", falha);
-    $("boot-dados-locais").textContent = "Não consegui ler o registro dos servidores. Os arquivos foram preservados; recupere uma cópia válida antes de hospedar.";
+    $("boot-dados-locais").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado. Restaure uma cópia antes de ligar o servidor.";
     $("boot-dados-locais").hidden = false;
     await avisarDadosLocais();
     return;
@@ -1384,20 +1384,20 @@ function desenharServidoresGuardados(guardados) {
       // quem só quer reconhecer o próprio servidor; a frase diz qual é.
       const adotado = !s.nome && s.caminho === null;
       texto.append(
-        elemento("span", "mods-id", s.nome || (adotado ? "O SERVIDOR QUE JÁ ESTAVA AQUI" : s.id)),
+        elemento("span", "mods-id", s.nome || (adotado ? "Servidor que já existia neste computador" : s.id)),
       );
       if (s.versao) {
         texto.append(elemento("span", "mods-versao", `criado na ${s.versao}`));
       } else if (adotado) {
         texto.append(
-          elemento("span", "mods-versao", "as conversas que você já tinha, onde sempre estiveram"),
+          elemento("span", "mods-versao", "Suas conversas antigas continuam aqui"),
         );
       }
       caixa.append(texto);
 
       const botao = elemento("button", "botao-fantasma");
       botao.type = "button";
-      botao.textContent = "HOSPEDAR";
+      botao.textContent = "Ligar servidor";
       botao.addEventListener("click", () => {
         hospedarDaLista(s).catch((falha) => console.warn("hospedar:", falha));
       });
@@ -1405,13 +1405,13 @@ function desenharServidoresGuardados(guardados) {
       // APAGAR é o único ato sem volta desta lista, e não pode ter o mesmo
       // peso do HOSPEDAR ao lado: mais discreto, com o nome no rótulo
       // acessível, e a confirmação de sempre antes de qualquer coisa.
-      const apagar = elemento("button", "botao-fantasma servidores-apagar", "APAGAR");
+      const apagar = elemento("button", "botao-fantasma servidores-apagar", "Apagar");
       apagar.setAttribute("aria-label", `Apagar ${s.nome || (adotado ? "o servidor que já estava aqui" : s.id)}`);
       apagar.type = "button";
       apagar.addEventListener("click", () => abrirConfirmacao(
-        "APAGAR SERVIDOR?",
-        `Apagar ${s.nome || s.id}, suas conversas e os dados dos MODs? Esta ação não pode ser desfeita.`,
-        "APAGAR SERVIDOR", async () => {
+        "Apagar servidor?",
+        `Apagar ${s.nome || s.id}, as conversas e os dados dos mods? Não dá para desfazer.`,
+        "Apagar servidor", async () => {
           try {
             await invoke("apagar_servidor", { id: s.id });
             desenharServidoresGuardados(await invoke("servidores_guardados"));
@@ -1693,13 +1693,13 @@ async function abrirPreparar(existente = null) {
   prepararExistente = existente;
   $("preparar-do-novo").hidden = existente !== null;
   $("preparar-titulo").textContent =
-    existente === null ? "PREPARAR ESTE SERVIDOR" : "O SERVIDOR QUE JÁ ESTAVA AQUI";
+    existente === null ? "Configurar servidor" : "Servidor que já existia neste computador";
   // O anúncio diz o que a tela mostra: com o nome e a imagem escondidos, ele
   // não pode prometê-los. Os dois rótulos que estão na tela, sem frase nova.
   $("tela-preparar").dataset.anuncio =
     existente === null
-      ? "Preparar este servidor: nome, imagem e versão."
-      : "O SERVIDOR QUE JÁ ESTAVA AQUI. VERSÃO QUE VAI HOSPEDAR.";
+      ? "Escolha nome, imagem e versão."
+      : "Servidor que já existia neste computador. Escolha a versão.";
   $("preparar-erro").hidden = true;
   $("preparar-etapa").hidden = true;
   $("preparar-versao-aviso").hidden = true;
@@ -1733,7 +1733,7 @@ async function abrirPreparar(existente = null) {
     regra.textContent =
       Number.isFinite(kib) && Number.isFinite(lado)
         ? `Até ${Math.round(kib / 1024)} KiB, ${lado} px de lado. ` +
-          `Uma foto maior é reduzida aqui mesmo.`
+          `Fotos grandes são reduzidas neste computador.`
         : "Uma foto maior é reduzida aqui mesmo.";
   } catch (falha) {
     console.warn("regras do ícone:", falha);
@@ -1925,8 +1925,8 @@ async function desenharVersoesParaHospedar() {
       const item = elemento("li");
       const caixa = elemento("div", "server-dispositivo mods-linha-gestao");
       const texto = elemento("span", "server-dispositivo-nome");
-      texto.append(elemento("span", "mods-id", `SERVIDOR ${l.servidor}`));
-      const apis = l.apis.length > 0 ? `MODs da API ${l.apis.join(", ")}` : "sem MODs";
+      texto.append(elemento("span", "mods-id", `Versão ${l.servidor} do servidor`));
+      const apis = l.apis.length > 0 ? `versão dos mods: ${l.apis.join(", ")}` : "sem mods";
       const compatibilidade = elemento("details", "preparar-compatibilidade");
       compatibilidade.append(elemento("summary", "mods-versao", "Compatibilidade"));
       compatibilidade.append(elemento("span", "mods-versao", apis));
@@ -1938,7 +1938,7 @@ async function desenharVersoesParaHospedar() {
           elemento(
             "span",
             "mods-versao",
-            l.tem_pacote ? "será baixada" : "sem pacote para este sistema",
+            l.tem_pacote ? "vai ser baixada" : "não existe para este sistema",
           ),
         );
       }
@@ -1947,7 +1947,7 @@ async function desenharVersoesParaHospedar() {
       const botao = elemento("button", "botao-fantasma");
       botao.type = "button";
       const escolhida = l.esta ? linhaEscolhida === null : linhaEscolhida?.linha === l.linha;
-      botao.textContent = escolhida ? "ESCOLHIDA" : "USAR ESTA";
+      botao.textContent = escolhida ? "Escolhida" : "Usar esta";
       botao.disabled = escolhida || (!l.esta && !l.instalada && !l.tem_pacote);
       botao.addEventListener("click", () => escolherVersaoParaHospedar(l));
       caixa.append(botao);
@@ -1975,14 +1975,14 @@ function escolherVersaoParaHospedar(l, porque = "") {
   if (linhaEscolhida !== null) {
     aviso.textContent =
       porque +
-      "Quem hospeda é outra janela do SEELE, com as conversas daquela versão. " +
-      `${CONVERSAS_NAO_PASSAM} O nome, a imagem e quem pode entrar você define lá.` +
-      (l.perde_conversas ? " Nesta máquina ele ainda não tem conversa nenhuma." : "");
+      "Este servidor vai abrir em outra janela do SEELE, com as conversas daquela versão. " +
+      `${CONVERSAS_NAO_PASSAM} Nome, imagem e quem pode entrar você escolhe lá.` +
+      (l.perde_conversas ? " Neste computador ele ainda não tem conversas." : "");
   }
   $("preparar-confirmar").textContent =
     linhaEscolhida === null
-      ? "HOSPEDAR"
-      : `${l.instalada ? "ABRIR" : "BAIXAR E ABRIR"} O SERVIDOR ${l.servidor} PARA HOSPEDAR`;
+      ? "Ligar servidor"
+      : `${l.instalada ? "Abrir" : "Baixar e abrir"} a versão ${l.servidor}`;
   desenharVersoesParaHospedar().catch((f) => console.warn("versoes:", f));
 }
 
@@ -2033,7 +2033,7 @@ async function confirmarPreparar() {
       const etapa = $("preparar-etapa");
       etapa.hidden = false;
       if (!linhaEscolhida.instalada) {
-        etapa.textContent = `baixando o SEELE do Servidor ${linhaEscolhida.servidor}…`;
+        etapa.textContent = `Baixando o SEELE ${linhaEscolhida.servidor}…`;
         try {
           await invoke("baixar_versao", { linha: linhaEscolhida.linha });
         } catch (falha) {
@@ -2049,7 +2049,7 @@ async function confirmarPreparar() {
         link: null,
       });
       etapa.textContent =
-        `o SEELE do Servidor ${linhaEscolhida.servidor} abriu noutra janela para hospedar`;
+        `O SEELE ${linhaEscolhida.servidor} abriu em outra janela.`;
       return;
     }
 

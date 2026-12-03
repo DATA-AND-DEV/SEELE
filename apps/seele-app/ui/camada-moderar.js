@@ -168,12 +168,12 @@ function quemPodeSerModerado(pessoa, snapshot) {
  */
 function botaoDeRemoverMensagem(mensagem, pode) {
   if (!mensagem.own && !pode) return null;
-  const botao = elemento("button", "moderar-remover", "remover");
+  const botao = elemento("button", "moderar-remover", "Remover");
   botao.type = "button";
   botao.dataset.moderarMensagem = String(mensagem.id);
   botao.setAttribute(
     "aria-label",
-    `remover a mensagem de ${apelidoApresentado(mensagem.author, mensagem.author_nickname)} das ${relogio(mensagem.at_seconds)}`,
+    `Remover a mensagem de ${apelidoApresentado(mensagem.author, mensagem.author_nickname)} das ${relogio(mensagem.at_seconds)}`,
   );
   return botao;
 }
@@ -202,11 +202,11 @@ function botaoDeApagarVoiceRoom(voice_room, snapshot, ultimo) {
   botao.append(glifo("lixeira"));
   botao.type = "button";
   botao.dataset.apagarVoiceRoom = String(voice_room.id);
-  botao.setAttribute("aria-label", `apagar a sala de voz ${voice_room.name}`);
+  botao.setAttribute("aria-label", `Apagar a sala de voz ${voice_room.name}`);
   botao.disabled = ultimo;
   botao.title = ultimo
-    ? `${voice_room.name} é a única sala de voz deste servidor, e um servidor sem sala de voz não tem onde falar. Faça outra antes.`
-    : `destruir ${voice_room.name} e pôr para fora quem estiver dentro`;
+    ? `${voice_room.name} é a única sala de voz do servidor. Crie outra antes de apagar esta.`
+    : `Apagar ${voice_room.name} e tirar todo mundo de dentro`;
   return botao;
 }
 
@@ -224,8 +224,8 @@ function botaoDeApagarLinha(linha, snapshot) {
   const botao = elemento("button", "linha-apagar", "\u00d7");
   botao.type = "button";
   botao.dataset.apagarLinha = String(linha.id);
-  botao.setAttribute("aria-label", `apagar o canal ${linha.name}`);
-  botao.title = `destruir #${linha.name} e tudo que foi escrito nela`;
+  botao.setAttribute("aria-label", `Apagar o canal ${linha.name}`);
+  botao.title = `Apagar #${linha.name} e todas as mensagens`;
   return botao;
 }
 
@@ -279,8 +279,8 @@ function atualizarPortaDoAlerta(snapshot) {
   const pode = podeModerarPersonos(snapshot);
   porta.disabled = !pode;
   porOTitulo(porta, pode
-    ? "escolher quem, e o que fazer: expulsar, banir ou mover"
-    : "este servidor não deu a você nenhuma permissão de moderação");
+    ? "Escolher quem, e o que fazer: expulsar, banir ou mover"
+    : "Você não tem permissão para moderar neste servidor");
   // A outra porta desta camada anda com o mesmo retrato.
   atualizarPortaDosBanidos(snapshot);
 }
@@ -803,9 +803,8 @@ function desenharBanidos(falha = null) {
  */
 function consequenciaDeExpulsar(quem) {
   return (
-    `${quem.nome} sai desta sessão agora, no meio do que estiver fazendo, e ` +
-    `quem estiver em ${quem.voice_room} vê a saída.\n` +
-    `Não é banimento: ${quem.nome} pode entrar de novo em seguida.`
+    `${quem.nome} sai do servidor agora, e quem está em ${quem.voice_room} vê a saída.\n` +
+    `Isso não é banimento: ${quem.nome} pode voltar logo depois.`
   );
 }
 
@@ -826,19 +825,19 @@ function consequenciaDeExpulsar(quem) {
  */
 function consequenciaDeBanir(quem, ate, temVolta = false) {
   const comum =
-    `${quem.nome} sai desta sessão agora e não consegue entrar de novo neste servidor.\n`;
+    `${quem.nome} sai do servidor agora e não vai conseguir voltar a ele.\n`;
   if (ate === null) {
     if (temVolta) return comum + FRASES_DOS_BANIDOS.banirTemVolta;
     return (
       comum +
-      "É para sempre. Nenhuma tela deste produto desfaz um banimento neste servidor, " +
-      "que é de antes da 1.0: só quem tiver acesso ao arquivo do servidor, à mão, " +
+      "É para sempre. O SEELE não tem botão para desfazer um banimento neste servidor, " +
+      "que é de antes da 1.0: só dá para reverter mexendo nos arquivos do servidor, " +
       "no computador que o hospeda."
     );
   }
   return (
     comum +
-    `A barreira cai sozinha em ${new Date(ate * 1000).toLocaleString()}; depois disso a pessoa entra de novo.`
+    `O banimento acaba em ${new Date(ate * 1000).toLocaleString()}. Depois disso, a pessoa pode voltar.`
   );
 }
 
@@ -852,9 +851,9 @@ function consequenciaDeBanir(quem, ate, temVolta = false) {
  */
 function consequenciaDeMover(quem, destino) {
   return (
-    `${quem.nome} é tirada de ${quem.voice_room} e posta em ${destino} sem ter pedido, ` +
-    `e continua na sessão.\n` +
-    `Ela recebe um aviso de que foi movida; quem está em ${quem.voice_room} a vê sair, ` +
+    `${quem.nome} vai ser levado de ${quem.voice_room} para ${destino} sem ter pedido, ` +
+    `e continua no servidor.\n` +
+    `A pessoa recebe um aviso de que foi movida; quem está em ${quem.voice_room} a vê sair, ` +
     `e quem está em ${destino} a vê entrar.`
   );
 }
@@ -873,13 +872,13 @@ function consequenciaDeApagarVoiceRoom(voice_room, linhaPresa) {
   const gente =
     dentro === 0
       ? `Não há ninguém dentro de ${voice_room.name} agora.`
-      : `Isto põe ${dentro} ${dentro === 1 ? "pessoa" : "pessoas"} para fora de ` +
-        `${voice_room.name} agora, no meio do que estiverem falando, e cada uma recebe ` +
+      : `${dentro} ${dentro === 1 ? "pessoa vai" : "pessoas vão"} sair de ` +
+        `${voice_room.name} agora, mesmo no meio da conversa, e cada uma recebe ` +
         `um aviso dizendo o que aconteceu.`;
   const texto = linhaPresa
     ? `\nO canal #${linhaPresa.name} continua, com tudo que foi escrito nele: ele não é apagado junto.`
     : "";
-  return `${gente}${texto}\nNenhuma tela deste produto traz esta sala de voz de volta.`;
+  return `${gente}${texto}\nNão dá para recuperar esta sala depois.`;
 }
 
 /**
@@ -898,12 +897,12 @@ function consequenciaDeApagarLinha(linha, peso, voice_roomsPresos) {
   const escrito =
     peso.messages === 0
       ? `Ninguém escreveu nada em #${linha.name} ainda.`
-      : `Isto destrói ${peso.messages.toLocaleString()} ` +
+      : `Isso apaga ${peso.messages.toLocaleString()} ` +
         `${peso.messages === 1 ? "mensagem" : "mensagens"} de ${peso.authors} ` +
         `${peso.authors === 1 ? "pessoa" : "pessoas"}, ` +
         `${peso.messages === 1 ? "escrita" : "escritas"} desde ` +
-        `${dataDeInicio(peso.oldest_at_seconds)}. Nenhuma tela deste produto ` +
-        `as traz de volta.`;
+        `${dataDeInicio(peso.oldest_at_seconds)}. Não dá para ` +
+        `recuperá-las depois.`;
   // Uma sala de voz que apontava para esta Linha sobrevive e sai sem Linha nenhuma. É
   // uma mudança que ninguém pediu, e as caixas deste produto nomeiam o que
   // fazem.
@@ -912,10 +911,10 @@ function consequenciaDeApagarLinha(linha, peso, voice_roomsPresos) {
       ? ""
       : `\n${voice_roomsPresos.map((voice_room) => voice_room.name).join(", ")} ` +
         `${voice_roomsPresos.length === 1 ? "fica" : "ficam"} sem canal, e ` +
-        `${voice_roomsPresos.length === 1 ? "continua" : "continuam"} de pé.`;
+        `${voice_roomsPresos.length === 1 ? "continua" : "continuam"} existindo.`;
   return (
     `${escrito}${soltos}\n` +
-    `Quem estiver lendo #${linha.name} agora a perde da tela no mesmo instante.`
+    `Quem estiver lendo #${linha.name} vai deixar de ver o canal na hora.`
   );
 }
 
@@ -969,11 +968,11 @@ $("lista-mensagens").addEventListener("click", (evento) => {
   const mensagem = mensagens.find((m) => String(m.id) === alvo.dataset.moderarMensagem);
   if (!mensagem) return;
   abrirConfirmacao(
-    "REMOVER MENSAGEM",
+    "Remover mensagem?",
     `A mensagem de ${apelidoApresentado(mensagem.author, mensagem.author_nickname)} das ${relogio(mensagem.at_seconds)} some ` +
-      `deste canal para todo mundo, e não há como trazê-la de volta.\n` +
+      `deste canal para todos, e não dá para recuperar.\n` +
       `«${mensagem.body}»`,
-    "REMOVER",
+    "Remover",
     () => invoke("remover_mensagem", { message: mensagem.id }),
   );
 });
@@ -997,9 +996,9 @@ $("lista-voice_rooms").addEventListener("click", async (evento) => {
   // uma Linha chamada como a sala e nenhuma ligação entre as duas.
   const presa = snapshot.channels.find((linha) => linha.id === voice_room.channel) ?? null;
   abrirConfirmacao(
-    `APAGAR A SALA DE VOZ ${voice_room.name} ?`,
+    `Apagar a sala de voz ${voice_room.name}?`,
     consequenciaDeApagarVoiceRoom(voice_room, presa),
-    `APAGAR ${voice_room.name}`,
+    `Apagar ${voice_room.name}`,
     // camelCase: ver a nota em `tela-sessao.js`, no `enter_voice_room`.
     () => invoke("apagar_voice_room", { voiceRoom: id }),
   );
@@ -1022,11 +1021,11 @@ $("lista-linhas").addEventListener("click", (evento) => {
   const linha = desenhado?.channels?.find((l) => l.id === id);
   if (!linha) return;
   abrirNomear({
-    titulo: "RENOMEAR O CANAL",
-    rotulo: "NOME DO CANAL",
+    titulo: "Renomear canal",
+    rotulo: "Nome do canal",
     exemplo: linha.name,
     valor: linha.name,
-    acao: "RENOMEAR",
+    acao: "Renomear",
     aoConfirmar: (escolhido) => invoke("renomear_linha", { channel: id, name: escolhido }),
   });
 });
@@ -1048,7 +1047,7 @@ $("lista-linhas").addEventListener("click", async (evento) => {
     peso = await invoke("peso_da_linha", { channel: id });
   } catch (falha) {
     abrirRecusa(
-      `APAGAR O CANAL #${linha.name} ?`,
+      `Apagar o canal #${linha.name}?`,
       `Não foi possível contar as mensagens de #${linha.name}, e o canal não foi apagado.\n` +
         `${fraseDeErro(falha)}`,
     );
@@ -1056,13 +1055,13 @@ $("lista-linhas").addEventListener("click", async (evento) => {
   }
 
   abrirConfirmacao(
-    `APAGAR O CANAL #${linha.name} ?`,
+    `Apagar o canal #${linha.name}?`,
     consequenciaDeApagarLinha(
       linha,
       peso,
       snapshot.voice_rooms.filter((voice_room) => voice_room.channel === id),
     ),
-    `APAGAR #${linha.name}`,
+    `Apagar #${linha.name}`,
     () => invoke("apagar_linha", { channel: id }),
   );
 });
@@ -1102,7 +1101,7 @@ listen("seele://event", (evento) => {
 $("moderar-expulsar").addEventListener("click", () => {
   const quem = quemEstaEscolhido();
   if (!quem) return;
-  armarAto(`EXPULSAR ${quem.nome}`, consequenciaDeExpulsar(quem), () =>
+  armarAto(`Expulsar ${quem.nome}`, consequenciaDeExpulsar(quem), () =>
     invoke("expulsar_pessoa", { person: quem.id }),
     `Expulsar ${quem.nome}?`,
   );
@@ -1132,7 +1131,7 @@ $("moderar-banir").addEventListener("click", async () => {
   const ate = dias > 0 ? Math.floor(Date.now() / 1000) + dias * SEGUNDOS_POR_DIA : null;
   // Se este servidor tem como desfazer um banimento, pelo retrato de agora.
   const temVolta = podeVerBanidos(await lerSnapshot());
-  armarAto(`BANIR ${quem.nome}`, consequenciaDeBanir(quem, ate, temVolta), () =>
+  armarAto(`Banir ${quem.nome}`, consequenciaDeBanir(quem, ate, temVolta), () =>
     invoke("banir_pessoa", {
       person: quem.id,
       // O motivo é para o registro de quem hospeda e nunca chega a quem foi
@@ -1149,7 +1148,7 @@ $("moderar-mover").addEventListener("click", () => {
   if (!quem) return;
   const para = $("moderar-para");
   const destino = para.options[para.selectedIndex]?.textContent ?? "";
-  armarAto(`MOVER ${quem.nome}`, consequenciaDeMover(quem, destino), () =>
+  armarAto(`Mover ${quem.nome}`, consequenciaDeMover(quem, destino), () =>
     invoke("mover_pessoa", { person: quem.id, voiceRoom: Number(para.value) }),
     `Mover ${quem.nome}?`,
   );

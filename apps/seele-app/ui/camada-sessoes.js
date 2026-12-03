@@ -869,7 +869,7 @@ function placaDoHospedado(meu) {
   const linha = elemento("li");
   const botao = elemento("button", "trilha-item trilha-outro trilha-hospedado");
   botao.type = "button";
-  const nome = meu.nome || "O SEU SERVIDOR";
+  const nome = meu.nome || "Seu servidor";
   vestirItemDaTrilha(botao, sigla(nome), FRASES_DAS_SESSOES.hospedando(nome), null);
   botao.append(elemento("span", "trilha-marca trilha-marca-noar", FRASES_DAS_SESSOES.marcaNoAr));
   botao.lastChild.setAttribute("aria-hidden", "true");
@@ -890,8 +890,8 @@ function desenharSessoes() {
   // O `+` diz o que custa: com várias sessões, nada (ele soma, pelo modal de
   // `camada-servidores.js`); sem, sair.
   porOTitulo($("trilha-adicionar"), varias
-    ? "abre um campo para colar o link de outro servidor, sem sair deste"
-    : "sai deste servidor e volta à entrada para você digitar outro endereço");
+    ? "Abre um campo para colar o link de outro servidor, sem sair deste"
+    : "Sai deste servidor e volta ao início para você digitar outro endereço");
   // **Um servidor, uma placa** (0.19: o dono viu o mesmo servidor em ABERTAS,
   // com o ícone, e de novo em NO AR, só com a sigla). Com uma conversa aberta
   // no servidor que esta máquina hospeda (achada como em

@@ -224,12 +224,12 @@ function sondarOCodificadorDeVideo(codec) {
 function fraseDaTransmissaoQueParou(estaVez, passo) {
   if (estaVez?.camera) return FRASES_DA_CAMERA.parou[passo];
   return {
-    abrir: "Não foi possível abrir a transmissão. Compartilhe a tela novamente.",
-    ler: "Não foi possível ler a captura. Compartilhe a tela novamente.",
-    codificar: "A imagem compartilhada parou. Compartilhe a tela novamente.",
-    escrever: "A conexão da transmissão parou. Compartilhe a tela novamente.",
-    continuar: "Não foi possível continuar lendo a captura. Compartilhe a tela novamente.",
-    terminar: "A captura da imagem terminou. Compartilhe a tela novamente.",
+    abrir: "Não deu para começar a compartilhar. Compartilhe a tela de novo.",
+    ler: "Não deu para continuar compartilhando. Compartilhe a tela de novo.",
+    codificar: "A imagem compartilhada parou. Compartilhe a tela de novo.",
+    escrever: "A conexão do compartilhamento parou. Compartilhe a tela de novo.",
+    continuar: "Não deu para continuar compartilhando. Compartilhe a tela de novo.",
+    terminar: "O compartilhamento terminou. Compartilhe a tela de novo.",
   }[passo];
 }
 
@@ -783,7 +783,7 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
       estaVez.fluxo = null;
       abrir().catch((falha) => {
         console.warn("tela: o fluxo não reabriu com os limites novos:", falha);
-        if (viva === estaVez) parar("Não foi possível mudar a qualidade. Compartilhe a tela novamente.");
+        if (viva === estaVez) parar("Não deu para mudar a qualidade. Compartilhe a tela de novo.");
       });
       return;
     }

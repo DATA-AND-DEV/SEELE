@@ -58,9 +58,9 @@ function vazaoEmTexto(bytesPorSegundo) {
 /** Por onde o tráfego anda, em frase: nomeia a pessoa quando a ligação é direta. */
 function caminhoEmTexto(caminho) {
   if (caminho?.tipo === "direto") {
-    return caminho.apelido ? `ligação direta com ${caminho.apelido}` : "ligação direta";
+    return caminho.apelido ? `conexão direta com ${caminho.apelido}` : "conexão direta";
   }
-  return "pela estrela (via o computador do dono do servidor)";
+  return "pelo computador de quem hospeda";
 }
 
 function elementoDaFaixa(tag, classe, texto) {
@@ -117,18 +117,18 @@ function desenharUmTunel(entrada) {
 
   if (entrada.estado === "recusada") {
     linha.append(
-      elementoDaFaixa("span", "tunel-porta", "porta fechada"),
-      ` — ${entrada.modId} não abriu ${entrada.nome}: ${fraseDoTunel("recusas", entrada.motivo)}`,
+      elementoDaFaixa("span", "tunel-porta", `${entrada.nome} não conectou`),
+      `: ${fraseDoTunel("recusas", entrada.motivo)} (mod ${entrada.modId})`,
     );
   } else if (entrada.estado === "fechada") {
     linha.append(
-      elementoDaFaixa("span", "tunel-porta", `porta ${entrada.porta}`),
-      ` de ${dono} fechou: ${FRASES_DO_TUNEL.fins[entrada.motivo] ?? fraseDoTunel("quedas", entrada.motivo)}`,
+      elementoDaFaixa("span", "tunel-porta", `${dono} desconectou`),
+      `: ${FRASES_DO_TUNEL.fins[entrada.motivo] ?? fraseDoTunel("quedas", entrada.motivo)}`,
     );
   } else {
     linha.append(
-      elementoDaFaixa("span", "tunel-porta", `porta ${entrada.porta}`),
-      ` aberta para ${dono}`,
+      elementoDaFaixa("span", "tunel-porta", `${dono} conectado`),
+      ` · endereço para usar no jogo: localhost:${entrada.porta}`,
     );
     const r = entrada.relatorio;
     const naEstrela = Number(r?.conexoes_pela_estrela) || 0;
@@ -137,7 +137,7 @@ function desenharUmTunel(entrada) {
       // «Direto» descreve as conexões NOVAS. As que começaram na estrela ficam
       // nela até acabar, e a faixa diz quantas são em vez de calar.
       ...(r?.caminho?.tipo === "direto" && naEstrela > 0 ? [FRASES_DO_TUNEL.aindaPeloAnfitriao(naEstrela)] : []),
-      r ? (r.latencia_ms === null ? "medindo…" : `${r.latencia_ms} ms`) : "medindo…",
+      r ? (r.latencia_ms === null ? "Medindo…" : `atraso ${r.latencia_ms} ms`) : "Medindo…",
       vazaoEmTexto(r?.bytes_por_segundo ?? 0),
     ];
     for (const parte of partes) linha.append(` · ${parte}`);
@@ -147,23 +147,23 @@ function desenharUmTunel(entrada) {
   // A porta trocada, dita com o número que a pessoa precisa usar.
   if (entrada.estado === "aberta" && entrada.preferida === false) {
     const queria = entrada.desejada ? `a ${entrada.desejada}` : "a porta do jogo";
-    bloco.append(elementoDaFaixa("p", "tunel-nota", `${queria} estava ocupada; use localhost:${entrada.porta}`));
+    bloco.append(elementoDaFaixa("p", "tunel-nota", `${queria} estava ocupada. No jogo, conecte em localhost:${entrada.porta}.`));
   }
   if (entrada.ultimaQueda) {
     const { motivo, vezes } = entrada.ultimaQueda;
     bloco.append(elementoDaFaixa(
       "p", "tunel-nota",
-      `última queda: ${fraseDoTunel("quedas", motivo)} (${vezesEmTexto(vezes)})`,
+      `Última desconexão: ${fraseDoTunel("quedas", motivo)} (${vezesEmTexto(vezes)})`,
     ));
   }
   if (entrada.naoFechou) {
     bloco.append(elementoDaFaixa(
       "p", "tunel-nota",
-      `não consegui fechar esta porta: ${fraseDoTunel("recusas", entrada.naoFechou)}`,
+      `Não deu para encerrar a conexão do jogo: ${fraseDoTunel("recusas", entrada.naoFechou)}`,
     ));
   }
   if (entrada.estado !== "aberta") {
-    const dispensar = elementoDaFaixa("button", "tunel-dispensar", "DISPENSAR");
+    const dispensar = elementoDaFaixa("button", "tunel-dispensar", "Dispensar");
     dispensar.type = "button";
     dispensar.addEventListener("click", () => {
       for (const [chave, outra] of tuneisNaFaixa) if (outra === entrada) tuneisNaFaixa.delete(chave);

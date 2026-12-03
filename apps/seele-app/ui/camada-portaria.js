@@ -79,16 +79,16 @@ function comoChegou(pedido) {
   // quem o criou, e o cartão diz qual.
   if (pedido.segredo === "convite-direto") {
     return pedido.observacao === ""
-      ? "entrou direto com um convite"
-      : `entrou direto com o convite «${pedido.observacao}»`;
+      ? "Entrou com um convite"
+      : `Entrou com o convite «${pedido.observacao}»`;
   }
   if (pedido.segredo === "convite") {
     return pedido.observacao === ""
-      ? "chegou com um convite de uso único"
-      : `chegou com o convite «${pedido.observacao}»`;
+      ? "Pediu para entrar com um convite de uso único"
+      : `Pediu para entrar com o convite «${pedido.observacao}»`;
   }
-  if (pedido.segredo === "senha") return "chegou com a senha do servidor";
-  return "chegou sem segredo nenhum — o servidor estava aberto";
+  if (pedido.segredo === "senha") return "Pediu para entrar com a senha do servidor";
+  return "Pediu para entrar sem convite nem senha (o servidor estava aberto)";
 }
 
 /**
@@ -122,8 +122,8 @@ function cartao(pedido, botoes, veredito = null) {
     );
   } else {
     apelido.append(
-      elemento("span", "portaria-diz", "sem apelido:"),
-      elemento("span", "portaria-nome ausente", "quem bateu não escolheu um"),
+      elemento("span", "portaria-diz", "nome:"),
+      elemento("span", "portaria-nome ausente", "sem nome"),
     );
   }
 
@@ -132,20 +132,20 @@ function cartao(pedido, botoes, veredito = null) {
     "p",
     "portaria-quando",
     pedido.batidas > 1
-      ? `bateu ${quando(pedido.bateu_em)}, e ${pedido.batidas} vezes ao todo`
-      : `bateu ${quando(pedido.bateu_em)}`,
+      ? `Pediu ${quando(pedido.bateu_em)} · ${pedido.batidas} pedidos`
+      : `Pediu ${quando(pedido.bateu_em)}`,
   );
 
   const acoes = elemento("div", "portaria-acoes");
   acoes.append(...botoes);
   const identidade = elemento("details", "portaria-identidade");
   identidade.append(
-    elemento("summary", "", "Conferir impressão digital"),
+    elemento("summary", "", "Conferir código de segurança"),
     impressao,
     elemento(
       "p",
       "portaria-identidade-nota",
-      "Você está decidindo sobre a impressão digital, não sobre o nome. Confira por outro canal antes.",
+      "Qualquer um pode usar esse nome. O código de segurança, não. Antes de aprovar, confirme o código com a pessoa por mensagem ou chamada.",
     ),
   );
 
@@ -212,11 +212,11 @@ async function desenharPortaria() {
   const qual = $("portaria-qual-servidor");
   const nomeDaPorta = portariaAberta.nome ?? meuServidorNoAr?.nome ?? null;
   $("portaria-titulo").textContent =
-    estado.hospedando && nomeDaPorta ? `A porta de ${nomeDaPorta}` : "A porta deste servidor";
+    estado.hospedando && nomeDaPorta ? `Entrada de ${nomeDaPorta}` : "Quem pode entrar neste servidor";
   if (qual) {
     qual.textContent = estado.hospedando
-      ? `A PORTA DE ${(portariaAberta.nome ?? meuServidorNoAr?.nome ?? "O SEU SERVIDOR").toLocaleUpperCase("pt-BR")}, hospedado neste computador`
-      : "Este computador não está hospedando agora.";
+      ? `Pedidos para entrar em ${portariaAberta.nome ?? meuServidorNoAr?.nome ?? "seu servidor"} · neste computador`
+      : "Nenhum servidor ligado neste computador.";
   }
   desenharFila(pedidos, estado);
   desenharConvites(convites ?? [], estado);
@@ -238,21 +238,21 @@ async function aindaEAMesmaHospedagem(hospedagem) {
 /** As três camadas, cada uma com o estado escrito. */
 function desenharCamadas(estado) {
   $("portaria-estado-senha").textContent = estado.tem_senha
-    ? "definida"
-    : "nenhuma — a senha não fecha nada";
+    ? "Definida"
+    : "Sem senha";
   // A senha posta ou tirada aqui muda o aviso junto do link.
   mostrarOAvisoDaSenha(Boolean(estado.tem_senha));
   $("portaria-estado-convites").textContent = estado.aceita_convites
-    ? "há convites emitidos"
-    : "nenhum convite emitido";
+    ? "Há convites ativos"
+    : "Nenhum convite ativo";
 
   const ligada = estado.portaria_ligada;
   $("portaria-estado-portaria").textContent = ligada
-    ? "ligada — quem nunca entrou precisa da sua permissão"
-    : "desligada — quem passa pelo segredo entra sem perguntar";
+    ? "Ativada: quem entra pela primeira vez precisa da sua aprovação"
+    : "Desativada: quem tem convite ou senha entra direto";
 
   const interruptor = $("portaria-ligar");
-  interruptor.textContent = ligada ? "DESLIGAR" : "LIGAR";
+  interruptor.textContent = ligada ? "Desativar" : "Ativar";
   interruptor.setAttribute("aria-pressed", String(ligada));
 
   // O rótulo do botão que abre esta camada carrega o estado, porque é a única
@@ -265,16 +265,16 @@ function desenharCamadas(estado) {
   chip.textContent = rotuloDaPorta(estado);
   chip.dataset.batendo = String(estado.pendentes > 0);
   $("portaria-eyebrow").textContent = estado.hospedando
-    ? "HOSPEDADO NESTE COMPUTADOR"
-    : "ESTE COMPUTADOR NÃO ESTÁ HOSPEDANDO";
+    ? "Neste computador"
+    : "Nenhum servidor ligado neste computador";
 }
 
 /** O que o botão de abrir esta camada diz sobre a porta. */
 function rotuloDaPorta(estado) {
-  if (!estado.hospedando) return "porta";
-  if (estado.pendentes > 0) return `PORTA · ${estado.pendentes} BATENDO`;
-  if (estado.aberto && !estado.portaria_ligada) return "PORTA · ABERTA";
-  return "PORTA · FECHADA";
+  if (!estado.hospedando) return "Entrada";
+  if (estado.pendentes > 0) return estado.pendentes === 1 ? "1 pedido para entrar" : `${estado.pendentes} pedidos para entrar`;
+  if (estado.aberto && !estado.portaria_ligada) return "Entrada livre";
+  return "Entrada protegida";
 }
 
 /**
@@ -297,9 +297,9 @@ function desenharAlarme(estado) {
   }
   alarme.hidden = false;
   alarme.textContent =
-    "ESTE SERVIDOR ESTÁ ABERTO E ALCANÇÁVEL DE FORA DA SUA REDE.\n" +
-    "Qualquer um que chegue ao endereço entra e ganha uma conta. " +
-    "Ligue a portaria, ponha uma senha, ou as duas.";
+    "Qualquer pessoa com o endereço pode entrar neste servidor, mesmo de fora da sua rede.\n" +
+    "Quem entra ganha um perfil nele. " +
+    "Para controlar quem entra, ative a aprovação de entrada, crie uma senha, ou as duas.";
 }
 
 /**
@@ -338,8 +338,8 @@ function desenharFila(pedidos, estado) {
       // RECUSAR antes de ADMITIR, na ordem de leitura e de Tab: o desenho põe o
       // verbo que decide à direita, e a ordem visual e a do teclado são a mesma.
       cartao(pedido, [
-        botao("RECUSAR", () => perguntarEDecidir(pedido, false, hospedagem)),
-        botao("ADMITIR", () => perguntarEDecidir(pedido, true, hospedagem)),
+        botao("Recusar", () => perguntarEDecidir(pedido, false, hospedagem)),
+        botao("Aprovar", () => perguntarEDecidir(pedido, true, hospedagem)),
       ]),
     ),
   );
@@ -349,11 +349,11 @@ function desenharFila(pedidos, estado) {
     decididos.map((pedido) => {
       return cartao(
         pedido,
-        [botao("REVOGAR", () => perguntarERevogar(pedido, hospedagem))],
+        [botao("Desfazer", () => perguntarERevogar(pedido, hospedagem))],
         elemento(
           "span",
           pedido.admitido ? "portaria-veredito portaria-veredito-sim" : "portaria-veredito",
-          pedido.admitido ? "ADMITIDO" : "RECUSADO",
+          pedido.admitido ? "Aprovado" : "Recusado",
         ),
       );
     }),
@@ -537,19 +537,19 @@ function desenharEscolhasDoConvite() {
 function perguntarEDecidir(pedido, admitir, hospedagem = portariaAberta) {
   const nome = `«${pedido.apelido}»`;
   const consequencia = admitir
-    ? `A chave que se diz ${nome} passa a entrar neste servidor sem perguntar, ` +
-      `agora e sempre, até você revogar.\n` +
-      `Você está decidindo sobre a impressão digital, e não sobre o nome: ` +
+    ? `Quem usa o nome ${nome} vai poder entrar neste servidor sempre, sem pedir de novo, ` +
+      `até você desfazer a aprovação.\n` +
+      `Qualquer um pode usar esse nome; o código de segurança, não. Ele é este: ` +
       `${agrupar(pedido.impressao)}\n` +
-      `Confira por outro canal antes, porque depois disto ninguém pergunta de novo.`
-    : `A chave que se diz ${nome} não entra, e vai ler que o dono do servidor recusou.\n` +
-      `Não é banimento: você pode voltar atrás aqui mesmo, e ela pode bater de novo. ` +
-      `Quem já está dentro não é derrubado por isto.`;
+      `Confirme o código com a pessoa por mensagem ou chamada antes, porque depois disto ninguém pergunta de novo.`
+    : `Quem usa o nome ${nome} não vai entrar e vai ver que o dono do servidor recusou.\n` +
+      `Isso não é banimento: você pode mudar de ideia aqui, e a pessoa pode pedir de novo. ` +
+      `Quem já está no servidor continua.`;
 
   abrirConfirmacao(
-    admitir ? "ADMITIR QUEM BATEU" : "RECUSAR QUEM BATEU",
+    admitir ? `Aprovar ${nome}?` : `Recusar ${nome}?`,
     consequencia,
-    admitir ? "ADMITIR" : "RECUSAR",
+    admitir ? "Aprovar" : "Recusar",
     // **A decisão é do servidor em que o diálogo abriu** (achado do Codex,
     // E7): duas conferências. A da janela, logo antes, para não pedir nada
     // à toa; e a do Rust, que é o portão — a hospedagem vai junto, e outra
@@ -570,13 +570,12 @@ function perguntarEDecidir(pedido, admitir, hospedagem = portariaAberta) {
  */
 function perguntarERevogar(pedido, hospedagem = portariaAberta) {
   abrirConfirmacao(
-    "REVOGAR A DECISÃO",
-    `A chave que se diz «${pedido.apelido}» volta a ser desconhecida: ` +
-      `na próxima vez que bater, você é perguntado de novo.\n` +
-      `Isto não derruba ninguém que esteja dentro agora, e não é banir — ` +
-      `banir é para sempre e mora na caixa de moderação.\n` +
+    "Desfazer a decisão?",
+    `Na próxima vez que «${pedido.apelido}» pedir para entrar, você vai ser perguntado de novo.\n` +
+      `Quem já está no servidor continua. Isso não é banir: para impedir de vez, ` +
+      `use Banir, em Moderação.\n` +
       agrupar(pedido.impressao),
-    "REVOGAR",
+    "Desfazer",
     // Da hospedagem em que o diálogo abriu, como o ADMITIR e o RECUSAR.
     () => atoDaPortaria(async () => {
       if (!(await aindaEAMesmaHospedagem(hospedagem))) throw { HospedagemNaoConfere: { agora: null } };
@@ -594,12 +593,12 @@ function perguntarERevogar(pedido, hospedagem = portariaAberta) {
  */
 function perguntarETirarSenha(estado) {
   const sobra = estado.portaria_ligada
-    ? "A portaria continua ligada, então quem nunca entrou ainda precisa da sua permissão."
-    : "Nada mais fecha esta porta: com a portaria desligada, qualquer um que chegue ao endereço entra.";
+    ? "A aprovação de entrada continua ativada: quem entra pela primeira vez ainda precisa da sua aprovação."
+    : "Sem senha e sem aprovação, qualquer pessoa com o endereço entra.";
   abrirConfirmacao(
-    "TIRAR A SENHA DO SERVIDOR",
-    `Ninguém mais precisa saber a senha para chegar à porta deste servidor.\n${sobra}`,
-    "TIRAR",
+    "Remover a senha?",
+    `Ninguém mais vai precisar da senha para entrar ou pedir para entrar.\n${sobra}`,
+    "Remover",
     async () => {
       await invoke("definir_senha_do_server", { senha: null });
       await desenharPortaria();
@@ -615,13 +614,13 @@ function perguntarETirarSenha(estado) {
  */
 function perguntarEDesligar(estado) {
   const sobra = estado.tem_senha
-    ? "A senha do servidor continua valendo, então ainda é preciso sabê-la para chegar."
-    : "Não há senha nem portaria: qualquer um que chegue ao endereço entra e ganha uma conta.";
+    ? "A senha continua valendo: quem não tiver a senha não entra."
+    : "Sem senha e sem aprovação, qualquer pessoa com o endereço entra e ganha um perfil no servidor.";
   abrirConfirmacao(
-    "DESLIGAR A PORTARIA",
-    `Quem nunca entrou passa a entrar sem você ser perguntado.\n${sobra}\n` +
-      `O que você já decidiu fica guardado, e volta a valer se você religar.`,
-    "DESLIGAR",
+    "Desativar a aprovação de entrada?",
+    `Quem entra pela primeira vez não vai mais precisar da sua aprovação.\n${sobra}\n` +
+      `Suas decisões ficam guardadas e voltam a valer se você ativar de novo.`,
+    "Desativar",
     async () => {
       await invoke("ligar_portaria", { ligada: false });
       await desenharPortaria();
@@ -663,7 +662,7 @@ async function abrirPortaria() {
   focoAntesDaPortaria = document.activeElement;
   $("portaria").hidden = false;
   $("portaria").focus();
-  anunciar("A porta deste servidor. Quem está batendo, e as três camadas de entrada.");
+  anunciar("Entrada do servidor: pedidos para entrar e as regras de entrada.");
   await desenharPortaria();
 }
 
@@ -888,8 +887,8 @@ function avisarQueBatem(pendentes) {
 
   const frase =
     chaves.length === 1
-      ? "ALGUÉM ESTÁ BATENDO À PORTA DESTE SERVIDOR"
-      : `${chaves.length} PESSOAS ESTÃO BATENDO À PORTA DESTE SERVIDOR`;
+      ? "Alguém pediu para entrar no servidor"
+      : `${chaves.length} pessoas pediram para entrar`;
   $("portaria-batendo-texto").textContent = frase;
 
   // Aparece se há UM pedido que ninguém calou, e não se o número subiu.
@@ -1362,7 +1361,7 @@ function abrirPorta(alcance) {
   // feita para o atalho do teclado.
   $("porta-link").focus();
   $("porta-link").select();
-  anunciar("A porta deste servidor. O link de convite. Escape fecha.");
+  anunciar("Convite e entrada do servidor. Esc fecha.");
 }
 
 /** Fecha, devolvendo o teclado a quem estava com ele. */

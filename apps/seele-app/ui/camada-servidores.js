@@ -80,7 +80,7 @@ function linhaDoServidor(conhecido) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      const entrar = elemento("span", "servidor-entrar", "ENTRAR");
+      const entrar = elemento("span", "servidor-entrar", "Entrar");
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),
@@ -90,7 +90,7 @@ function linhaDoServidor(conhecido) {
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
-  const esquecer = elemento("button", "servidor-esquecer", "REMOVER");
+  const esquecer = elemento("button", "servidor-esquecer", "Remover");
   esquecer.type = "button";
   esquecer.dataset.esquecer = conhecido.alvo;
   esquecer.title = `esquecer ${nome}`;
@@ -106,7 +106,7 @@ async function desenharServidores() {
     conhecidos = await invoke("conhecidos");
   } catch (falha) {
     console.warn("conhecidos:", falha);
-    $("servidores-vazio").textContent = "Não consegui ler a lista de servidores. Os arquivos foram preservados para recuperação.";
+    $("servidores-vazio").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado.";
     $("servidores-vazio").hidden = false;
     await avisarDadosLocais();
     return;
@@ -143,7 +143,7 @@ async function lerOsServidoresDaEntrada() {
   } catch (falha) {
     conhecidos = null;
     if (!PONTE_NO_LUGAR_DO_TAURI) {
-      $("boot-dados-locais").textContent = "Não consegui ler os servidores salvos. Os arquivos foram preservados para recuperação.";
+      $("boot-dados-locais").textContent = "Não deu para ler os servidores salvos. Nenhum arquivo foi apagado.";
       $("boot-dados-locais").hidden = false;
     }
   }
@@ -178,7 +178,7 @@ async function abrirServidores(voltarPara = document.activeElement) {
   await desenharServidores();
   $("servidores").hidden = false;
   $("servidores-endereco").focus();
-  anunciar("Onde você já esteve. Escape fecha.");
+  anunciar("Servidores em que você já entrou. Esc fecha.");
 }
 
 // O convite do navegador chega também numa aba já aberta. A identidade
@@ -233,7 +233,7 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
   if (esquecer) {
     try {
       await invoke("esquecer", { alvo: esquecer.dataset.esquecer });
-      anunciar("Servidor esquecido.");
+      anunciar("Servidor removido da lista.");
     } catch (falha) {
       console.warn("esquecer:", falha);
     }
@@ -816,21 +816,21 @@ async function desenharMalha() {
   // desta tela, e o comentário de APARÊNCIA a diz inteira: uma linha que
   // informa vale mais que um controle que promete.
   $("malha-assiste-estado").textContent = assiste
-    ? "aceito: a tela pode vir de outra pessoa"
-    : "não aceito: a tela vem sempre do servidor";
+    ? "Sim: posso receber telas repassadas por outra pessoa"
+    : "Não: recebo as telas só do servidor";
   $("malha-empresta-estado").textContent = empresta
-    ? "aceito: posso servir a tela a mais alguém"
-    : "não empresto a minha subida";
-  $("malha-assiste").textContent = assiste ? "DESLIGAR" : "LIGAR";
-  $("malha-empresta").textContent = empresta ? "DESLIGAR" : "LIGAR";
+    ? "Sim: uso minha internet para repassar a tela a outra pessoa"
+    : "Não: não uso minha internet para repassar telas";
+  $("malha-assiste").textContent = assiste ? "Desativar" : "Ativar";
+  $("malha-empresta").textContent = empresta ? "Desativar" : "Ativar";
 
   // O teto vem do núcleo, e não escrito aqui: duas cópias do mesmo número
   // divergem no dia em que ele subir, e a tela passaria a prometer o que o
   // cliente não cumpre.
   $("malha-teto").textContent =
     malhaEmMaos.teto_desta_versao === 1
-      ? "Esta versão serve no máximo uma pessoa por vez."
-      : `Esta versão serve no máximo ${malhaEmMaos.teto_desta_versao} pessoas ao mesmo tempo.`;
+      ? "Você repassa a tela para no máximo 1 pessoa por vez."
+      : `Você repassa a tela para no máximo ${malhaEmMaos.teto_desta_versao} pessoas ao mesmo tempo.`;
 }
 
 /** Guarda a escolha, e a declara na sessão se houver uma. */
@@ -847,8 +847,8 @@ async function guardarMalha(empresta, assiste) {
     // de desligar precisa saber que isso já aconteceu.
     estado.textContent =
       empresta || assiste
-        ? "Guardado. Vale nesta sessão e nas próximas."
-        : "Guardado: você não participa da malha. A tela vem do servidor.";
+        ? "Salvo. Vale agora e nas próximas vezes."
+        : "Salvo. Você não repassa telas e recebe tudo do servidor.";
   } catch (falha) {
     estado.textContent = fraseDeErro(falha);
   }

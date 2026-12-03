@@ -76,18 +76,18 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
     el.textContent = texto;
     return el;
   };
-  const desenhos = { "SAÍDA DE ÁUDIO": "fone", VOLTAR: "recuar", "ENTRAR NA CONVERSA": "avancar", "CRIAR CONVERSA": "avancar", "COPIAR LINK": "anexo", ATENDER: "fone", RECUSAR: "sair", ENVIAR: "avancar", "LIGAR MICROFONE": "microfone", "DESLIGAR MICROFONE": "microfone", "COMPARTILHAR TELA": "tela", "PARAR COMPARTILHAMENTO": "tela", "TROCAR TELA": "trocar", "SAIR DA CONVERSA": "xis", CANCELAR: "sair", "ENCERRAR CONVITE": "sair",
+  const desenhos = { "Saída de áudio": "fone", VOLTAR: "recuar", "Entrar na conversa": "avancar", "Criar conversa": "avancar", "Copiar link": "anexo", ATENDER: "fone", RECUSAR: "sair", ENVIAR: "avancar", "Ligar microfone": "microfone", "Desligar microfone": "microfone", "Compartilhar tela": "tela", "Parar compartilhamento": "tela", "Trocar tela": "trocar", "Sair da conversa": "xis", CANCELAR: "sair", "Encerrar convite": "sair",
     // A câmera tem o desenho dela: sem esta linha o botão caía no `avancar`, a seta de «entrar».
     [FRASES_DA_CAMERA.pessoalLigar]: "camera", [FRASES_DA_CAMERA.pessoalDesligar]: "camera" };
   const rotular = (el, texto) => {
     if (el.getAttribute("aria-label") === texto && el.querySelector(".glifo")) return;
     el.setAttribute("aria-label", texto);
-    const icone = texto === "LIGAR MICROFONE" ? glifoComEstado("microfone", true) : glifo(desenhos[texto] || "avancar");
-    const curto = { "LIGAR MICROFONE": "MICROFONE", "DESLIGAR MICROFONE": "MICROFONE", "COMPARTILHAR TELA": "TELA", "PARAR COMPARTILHAMENTO": "PARAR TELA", "SAIR DA CONVERSA": "SAIR",
+    const icone = texto === "Ligar microfone" ? glifoComEstado("microfone", true) : glifo(desenhos[texto] || "avancar");
+    const curto = { "Ligar microfone": "Microfone", "Desligar microfone": "Microfone", "Compartilhar tela": "Tela", "Parar compartilhamento": "Parar tela", "Sair da conversa": "Sair",
       // No celular a palavra sob o círculo é o nome da coisa, como no microfone: o estado
       // quem diz é o `aria-pressed` (o anel laranja), e o rótulo inteiro segue no `aria-label`.
       [FRASES_DA_CAMERA.pessoalLigar]: FRASES_DA_CAMERA.rotulos.camera, [FRASES_DA_CAMERA.pessoalDesligar]: FRASES_DA_CAMERA.rotulos.camera,
-      "TROCAR TELA": "TROCAR", "SAÍDA DE ÁUDIO": "SAÍDA" };
+      "Trocar tela": "Trocar", "Saída de áudio": "Saída" };
     // Em janela larga o botão diz o rótulo inteiro (o canvas); em janela estreita, o curto.
     el.replaceChildren(icone, no("span", "pessoal-web-botao-texto", curto[texto] || texto), no("span", "pessoal-web-botao-longo", texto));
   };
@@ -105,7 +105,7 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   raiz.setAttribute("aria-label", "Conversa pessoal");
   const topo = no("header", "pessoal-web-topo");
   const titulo = no("h1", "pessoal-web-titulo", "Conversa pessoal");
-  const voltar = botao("VOLTAR", () => acoes.voltar());
+  const voltar = botao("Voltar", () => acoes.voltar());
   const assinatura = no("div", "pessoal-web-assinatura");
   const marca = no("img", "pessoal-web-marca");
   marca.src = "marca-simbolo.svg"; marca.alt = "SEELE";
@@ -125,11 +125,11 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   nome.autocomplete = "nickname";
   nome.required = true;
   nomeRotulo.append(nome);
-  const entrar = botao("ENTRAR NA CONVERSA", () => {
+  const entrar = botao("Entrar na conversa", () => {
     if (!nome.reportValidity()) return;
     return acoes.chamar(nome.value.trim());
   }, true);
-  const criar = botao("CRIAR CONVERSA", () => {
+  const criar = botao("Criar conversa", () => {
     if (!nome.reportValidity()) return;
     return acoes.criar(nome.value.trim());
   }, true);
@@ -137,10 +137,10 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   const link = no("input", "pessoal-web-link");
   link.readOnly = true;
   link.setAttribute("aria-label", "Link da conversa");
-  const copiar = botao("COPIAR LINK", () => acoes.copiar(link.value), true);
+  const copiar = botao("Copiar link", () => acoes.copiar(link.value), true);
   convite.append(link, copiar);
-  const atender = botao("ATENDER", () => acoes.atender(), true);
-  const recusar = botao("RECUSAR", () => acoes.recusar());
+  const atender = botao("Atender", () => acoes.atender(), true);
+  const recusar = botao("Recusar", () => acoes.recusar());
   const conviteAcoes = no("div", "pessoal-web-acoes");
   conviteAcoes.append(criar, entrar, atender, recusar);
   const participantes = no("div", "pessoal-web-participantes");
@@ -155,7 +155,7 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   }
   const meuCartao = cartao(), outroCartao = cartao();
   const entradaTitulo = no("h2", "pessoal-web-entrada-titulo", "Conversa pessoal");
-  const secaoRotulo = no("span", "pessoal-web-secao-rotulo", "CRIAR UMA CONVERSA");
+  const secaoRotulo = no("span", "pessoal-web-secao-rotulo", "Criar uma conversa");
   secaoRotulo.setAttribute("aria-hidden", "true");
   centro.append(entradaTitulo, secaoRotulo, estado, participantes, nomeRotulo, convite, conviteAcoes);
   const tela = no("div", "pessoal-web-tela");
@@ -174,9 +174,9 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   texto.maxLength = 2000;
   texto.placeholder = "Escreva uma mensagem";
   texto.setAttribute("aria-label", "Mensagem");
-  const enviar = no("button", "botao", "ENVIAR");
+  const enviar = no("button", "botao", "Enviar");
   enviar.type = "submit";
-  rotular(enviar, "ENVIAR");
+  rotular(enviar, "Enviar");
   form.append(texto, enviar);
   form.addEventListener("submit", event => {
     event.preventDefault();
@@ -194,14 +194,14 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
       form.requestSubmit();
     }
   });
-  const chatTitulo = no("h2", "pessoal-web-chat-titulo", "CHAT DA CONVERSA");
+  const chatTitulo = no("h2", "pessoal-web-chat-titulo", "Chat da conversa");
   chat.append(chatTitulo, mensagens, form);
   corpo.append(palco, chat);
   const rodape = no("footer", "pessoal-web-rodape");
-  const mic = botao("LIGAR MICROFONE", () => acoes.microfone());
+  const mic = botao("Ligar microfone", () => acoes.microfone());
   mic.setAttribute("aria-pressed", "false");
   let telaNoAr = false;
-  const compartilhar = botao("COMPARTILHAR TELA", () => acoes.compartilhar());
+  const compartilhar = botao("Compartilhar tela", () => acoes.compartilhar());
   // A câmera, no lugar da tela: uma imagem por vez também aqui. As frases são
   // de `frases.js` (`FRASES_DA_CAMERA`), e a prévia vem da própria mídia.
   let cameraNoAr = false;
@@ -211,8 +211,8 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   previa.className = "pessoal-web-previa";
   previa.muted = true; previa.playsInline = true; previa.hidden = true;
   previa.setAttribute("aria-label", FRASES_DA_CAMERA.previa);
-  const trocarTela = botao("TROCAR TELA", () => acoes.trocarTela());
-  const saida = botao("SAÍDA DE ÁUDIO", () => {
+  const trocarTela = botao("Trocar tela", () => acoes.trocarTela());
+  const saida = botao("Saída de áudio", () => {
     painelDaSaida.hidden = !painelDaSaida.hidden;
     saida.setAttribute("aria-expanded", String(!painelDaSaida.hidden));
     if (!painelDaSaida.hidden) listaDaSaida.focus();
@@ -230,13 +230,13 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
   listaDaSaida.setAttribute("aria-label", "Saída de áudio");
   rotuloDaSaida.append(listaDaSaida);
   listaDaSaida.addEventListener("change", () => executar(() => acoes.saida(listaDaSaida.value)));
-  const escolherSaida = botao("ESCOLHER DISPOSITIVO", () => acoes.saida());
+  const escolherSaida = botao("Escolher dispositivo", () => acoes.saida());
   painelDaSaida.append(rotuloDaSaida, escolherSaida);
   painelDaSaida.addEventListener("keydown", evento => {
     if (evento.key === "Escape") { painelDaSaida.hidden = true; saida.setAttribute("aria-expanded", "false"); saida.focus(); }
   });
   let estadoDaSaida = { disponivel: false };
-  const desligar = botao("SAIR DA CONVERSA", () => acoes.encerrar());
+  const desligar = botao("Sair da conversa", () => acoes.encerrar());
   const erro = no("p", "pessoal-web-erro");
   erro.setAttribute("role", "alert");
   erro.hidden = true;
@@ -289,10 +289,10 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
     const iniciais = texto => texto.trim().split(/\s+/u).filter(Boolean).slice(0, 2).map(p => Array.from(p)[0]).join("").toUpperCase();
     meuCartao.nome.textContent = nome.value.trim() || "Você";
     meuCartao.inicial.textContent = iniciais(nome.value) || "—";
-    meuCartao.papel.textContent = "VOCÊ";
+    meuCartao.papel.textContent = "Você";
     outroCartao.nome.textContent = nomeDoPar;
     outroCartao.inicial.textContent = iniciais(nomeDoPar);
-    outroCartao.papel.textContent = dentro ? "NA CONVERSA" : fase === "tocando" ? "QUER ENTRAR" : "CONECTANDO";
+    outroCartao.papel.textContent = dentro ? "Na conversa" : fase === "tocando" ? "Quer entrar" : "Conectando…";
     outroCartao.el.hidden = !nomeDoPar;
     participantes.hidden = !["dentro", "conectando", "reconectando", "tocando"].includes(fase);
     estado.textContent = fase === "tocando" && retrato.apelido
@@ -316,8 +316,8 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
     compartilhar.disabled = ocupado || (!telaNoAr && !acoes.podeCompartilhar());
     compartilhar.title = telaNoAr ? "Parar de compartilhar a tela" : acoes.podeCompartilhar() ? "Compartilhar tela sem som do sistema" : "Captura de tela indisponível";
     desligar.hidden = ["livre", "encerrada"].includes(fase);
-    rotular(desligar, fase === "recebendo" ? "ENCERRAR CONVITE"
-      : dentro ? "SAIR DA CONVERSA" : "CANCELAR");
+    rotular(desligar, fase === "recebendo" ? "Encerrar convite"
+      : dentro ? "Sair da conversa" : "Cancelar");
     enviar.disabled = texto.disabled = !dentro || ocupado;
     for (const item of [criar, entrar, atender, recusar, copiar, mic]) item.disabled = ocupado;
     // Sair e voltar continuam disponíveis durante operações demoradas.
@@ -388,7 +388,7 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
       desenhar();
     },
     microfone(ligado) {
-      rotular(mic, ligado ? "DESLIGAR MICROFONE" : "LIGAR MICROFONE");
+      rotular(mic, ligado ? "Desligar microfone" : "Ligar microfone");
       mic.setAttribute("aria-pressed", String(ligado));
     },
     /**
@@ -397,7 +397,7 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
      */
     compartilhando(ligado, { camera: eCamera = false, midia = null } = {}) {
       telaNoAr = ligado && !eCamera; cameraNoAr = ligado && eCamera; desenhar();
-      rotular(compartilhar, telaNoAr ? "PARAR COMPARTILHAMENTO" : "COMPARTILHAR TELA"); compartilhar.setAttribute("aria-pressed", String(telaNoAr));
+      rotular(compartilhar, telaNoAr ? "Parar compartilhamento" : "Compartilhar tela"); compartilhar.setAttribute("aria-pressed", String(telaNoAr));
       rotular(camera, cameraNoAr ? FRASES_DA_CAMERA.pessoalDesligar : FRASES_DA_CAMERA.pessoalLigar); camera.setAttribute("aria-pressed", String(cameraNoAr));
       if (cameraNoAr && midia) { previa.srcObject = midia; previa.hidden = false; previa.play().catch(() => {}); }
       else { previa.pause(); previa.srcObject = null; previa.hidden = true; }
@@ -413,8 +413,8 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
       retrato = { estado: "livre" };
       limparHistorico(); link.value = "";
       tela.replaceChildren(); tela.hidden = true; erro.hidden = true;
-      rotular(mic, "LIGAR MICROFONE"); mic.setAttribute("aria-pressed", "false");
-      rotular(compartilhar, "COMPARTILHAR TELA"); compartilhar.setAttribute("aria-pressed", "false");
+      rotular(mic, "Ligar microfone"); mic.setAttribute("aria-pressed", "false");
+      rotular(compartilhar, "Compartilhar tela"); compartilhar.setAttribute("aria-pressed", "false");
       desenhar();
     },
     fechar() { ++operacao; ocupado = false; raiz.hidden = true; link.value = ""; marcarOTempo(false); },

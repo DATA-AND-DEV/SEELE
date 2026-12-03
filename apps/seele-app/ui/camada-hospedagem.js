@@ -26,7 +26,7 @@ let meuServidorNoAr = null;
 
 /** O nome que a frase usa: o da lista, ou «o seu servidor». */
 function nomeDoMeuServidor() {
-  return meuServidorNoAr?.nome || "O SEU SERVIDOR";
+  return meuServidorNoAr?.nome || "Seu servidor";
 }
 
 /**
@@ -96,10 +96,10 @@ $("boot-voltar-ao-meu-servidor").addEventListener("click", () => {
 $("boot-parar-de-hospedar").addEventListener("click", () => {
   const nome = nomeDoMeuServidor();
   abrirConfirmacao(
-    "PARAR DE HOSPEDAR",
-    `${nome} sai do ar agora, e todo mundo que estiver nele sai junto.\n` +
-      "O link de convite dele deixa de levar a algum lugar.",
-    `PARAR ${nome}`,
+    "Desligar o servidor?",
+    `${nome} vai ser desligado agora, e todo mundo que estiver nele vai sair.\n` +
+      "O link de convite dele para de funcionar.",
+    `Desligar ${nome}`,
     pararDeHospedarOMeuServidor,
   );
 });
@@ -174,12 +174,12 @@ Promise.resolve(
     }
     // Com o servidor no ar, a pergunta dele vale mais: ela diz quem cai junto.
     pedido.preventDefault();
-    const nome = meu.nome || "O SEU SERVIDOR";
+    const nome = meu.nome || "Seu servidor";
     abrirConfirmacao(
-      "FECHAR O SEELE",
-      `${nome} sai do ar quando o SEELE fecha, e todo mundo que estiver nele sai junto.\n` +
-        "Para sair sem derrubá-lo, saia do servidor e deixe o SEELE aberto.",
-      `FECHAR E TIRAR ${nome} DO AR`,
+      "Fechar o SEELE?",
+      `${nome} desliga quando o SEELE fecha, e todo mundo que estiver nele sai.\n` +
+        "Para sair sem desligar o servidor, saia dele e deixe o SEELE aberto.",
+      `Fechar e desligar ${nome}`,
       async () => {
         fecharSemPerguntar = true;
         await janelaDoApp.close();

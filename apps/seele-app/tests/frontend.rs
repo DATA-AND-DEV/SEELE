@@ -1656,9 +1656,9 @@ const primeiros = [
   [{ FirstContactVerified: { fingerprint: A } }, { origem: "Lista", aListaGuardou: true }],
 ];
 const alarmes = [
-  [{ InviteDisagrees: { expected: A, offered: B } }, null, "O LINK NÃO CORRESPONDE A ESTE SERVIDOR"],
-  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: true }, "A LISTA GUARDAVA OUTRA IDENTIFICAÇÃO"],
-  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: false }, "A LISTA GUARDA OUTRA IDENTIFICAÇÃO"],
+  [{ InviteDisagrees: { expected: A, offered: B } }, null, "Este link não é deste servidor."],
+  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: true }, "A identificação deste servidor mudou desde a última vez."],
+  [{ InviteDisagrees: { expected: A, offered: B } }, { origem: "Lista", aListaGuardou: false }, "A identificação deste servidor não é a mesma da sua lista."],
 ];
 
 for (const [v, deOnde] of primeiros) {
@@ -1670,8 +1670,8 @@ for (const [v, deOnde] of primeiros) {
   mostrar(v, deOnde);
   confere(`${nome}: a faixa ficou acesa, ou com texto`, !acesa() && texto() === "");
   const dito = await conferir(v, deOnde);
-  confere(`${nome}: o aperto ainda escreve o primeiro contato: ${dito}`, !/PRIMEIRO CONTATO|CONFIRMOU A CHAVE/.test(dito) && !dito.includes(A));
-  confere(`${nome}: o aperto diz «nada mudou» numa primeira entrada: ${dito}`, !/NADA MUDOU/.test(dito));
+  confere(`${nome}: o aperto ainda escreve o primeiro contato: ${dito}`, !/primeiro contato|confirmou a chave|primeira vez/i.test(dito) && !dito.includes(A));
+  confere(`${nome}: o aperto diz «nada mudou» numa primeira entrada: ${dito}`, !/NADA MUDOU|mesmo servidor da última vez/i.test(dito));
 }
 
 for (const [v, deOnde, titulo] of alarmes) {
@@ -1688,7 +1688,7 @@ for (const [v, deOnde, titulo] of alarmes) {
 confere("Known ganhou frase", frase("Known") === null);
 mostrar("Known");
 confere("Known acendeu a faixa", !acesa());
-confere("o aperto do Known não diz que conferiu", (await conferir("Known")).includes("CHAVE CONFERIDA — NADA MUDOU DESDE A ÚLTIMA ENTRADA"));
+confere("o aperto do Known não diz que conferiu", (await conferir("Known")).includes("É o mesmo servidor da última vez"));
 
 const recusa = (erro) => vm.runInContext(`fraseDeErro(${JSON.stringify(erro)}, null, null)`, m.ctx);
 const trocada = recusa({ PinChanged: { pinned: A, offered: B } });
@@ -1899,8 +1899,8 @@ fn a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio() {
     };
 
     assert!(
-        do_link.contains("O LINK NÃO CORRESPONDE A ESTE SERVIDOR")
-            && do_link.contains("Você entrou no servidor de sempre. O link é que não leva a ele."),
+        do_link.contains("Este link não é deste servidor.")
+            && do_link.contains("Você entrou no servidor de sempre; o link aponta para outro."),
         "a faixa de uma impressão que veio do link perdeu a frase de sempre:\n{do_link}"
     );
     let minusculas = da_lista.to_lowercase();
@@ -1921,11 +1921,11 @@ fn a_faixa_de_um_pino_que_a_impressao_desmente_diz_de_onde_ela_veio() {
         );
     };
     assert!(
-        guardou.contains("passou a guardar"),
+        guardou.contains("foi atualizada com a identificação nova"),
         "quando a lista gravou a chave de quem atendeu, a faixa não diz isso:\n{guardou}"
     );
     assert!(
-        !nao_guardou.contains("passou a guardar")
+        !nao_guardou.contains("foi atualizada com a identificação nova")
             && nao_guardou.contains("continua com a identificação antiga")
             && !nao_guardou.contains("não conseguiu"),
         "quando a lista não gravou, a faixa promete que gravou, ou não diz que a lista \
@@ -2540,7 +2540,7 @@ fn the_screen_says_which_microphone_is_open_and_not_only_which_was_chosen() {
     // desenhadas pelo mesmo código. O que o teste exige não mudou.
     let uma = body_of(&scripts(), "function marcarUmaLista");
     assert!(
-        uma.contains("EM USO") && uma.contains("ESCOLHIDO"),
+        uma.contains("Em uso") && uma.contains("Escolhido"),
         "the picker has one word for both states, so it cannot show them apart:\n{uma}"
     );
 
@@ -4147,7 +4147,7 @@ fn entering_and_leaving_a_voice_room_are_labelled_buttons_and_not_a_click_on_the
     // controles nomeados, e não um clique numa fileira que teclado nenhum
     // alcança. Mudou onde cada um mora.
     assert!(
-        lista.contains("ENTRAR NA SALA") && lista.contains("VER A CHAMADA"),
+        lista.contains("Entrar na sala") && lista.contains("Voltar à chamada"),
         "a fileira da sala tem que oferecer os dois sentidos da navegação por \
          extenso: entrar, e voltar para a grade de onde já se está"
     );
@@ -4161,7 +4161,7 @@ fn entering_and_leaving_a_voice_room_are_labelled_buttons_and_not_a_click_on_the
     // enquanto se está numa sala, que é a condição em que ela faz sentido.
     let rodape = without_comments(&read("ui/tela-chamada.js"));
     assert!(
-        rodape.contains("SAIR DA SALA") && rodape.contains("leave_voice_room"),
+        rodape.contains("Sair da sala") && rodape.contains("leave_voice_room"),
         "nada nesta janela larga a sala: o botão do rodapé perdeu o rótulo ou o \
          comando, e a fileira da sala não os tem mais"
     );
@@ -4350,7 +4350,7 @@ fn the_add_server_button_carries_one_verb_and_not_the_two_the_v2_conflated() {
         "the `+` no longer asks before spending a live session: {pede}"
     );
     assert!(
-        pede.contains("SAIR DE"),
+        pede.contains("Sair de"),
         "the `+`'s confirmation does not say `SAIR DE` on the button that \
          decides, so leaving is unnamed again and the glyph carries two \
          consequences in silence: {pede}"
@@ -4451,7 +4451,7 @@ fn entering_another_server_leaves_this_one_and_says_so_with_both_names() {
     );
     let continua = js_function(&sessao, "function oMeuServidorContinua(");
     assert!(
-        continua.contains("continua no ar") && continua.contains("VOLTAR AO MEU SERVIDOR"),
+        continua.contains("continua no ar") && continua.contains("«Voltar ao meu servidor»"),
         "the sentence for leaving one's own server no longer says it stays up, and \
          how to come back: {continua}"
     );
@@ -5271,7 +5271,7 @@ fn the_settings_screen_omits_what_the_product_lacks_instead_of_drawing_it_dead()
     // O recorte é o painel, e não a tela: tudo o mais continua conferido
     // inteiro, e o áudio segue sem botão nenhum de confirmar.
     let fora_dos_mods = sem_secao(&server, "painel-mods");
-    for absent in ["SALVAR", "DESCARTAR"] {
+    for absent in ["Salvar", "Descartar"] {
         assert!(
             !names(&fora_dos_mods, absent),
             "the settings screen draws `{absent}` outside the MODs panel. The \
@@ -5280,7 +5280,7 @@ fn the_settings_screen_omits_what_the_product_lacks_instead_of_drawing_it_dead()
         );
     }
     assert!(
-        names(&server, "SALVAR"),
+        names(&server, "Salvar"),
         "the MODs panel lost its `SALVAR`: without it every switch writes to \
          the server on the spot, and turning three MODs on drops everybody in \
          the session three times"
@@ -5309,7 +5309,7 @@ fn the_settings_screen_omits_what_the_product_lacks_instead_of_drawing_it_dead()
     // ele tem o que carregar: o comando `diagnostico_da_ultima_chamada` lê o
     // registro local da última chamada (`src/registro_de_chamada.rs`) e
     // `copiarDiagnostico`, em `tela-server.js`, o põe na área de transferência.
-    for absent in ["TEMA", "GANHO", "GERAR"] {
+    for absent in ["Tema", "Ganho", "Gerar"] {
         assert!(
             !names(&server, absent),
             "the settings screen draws `{absent}`, which nothing in this product \
@@ -5322,7 +5322,7 @@ fn the_settings_screen_omits_what_the_product_lacks_instead_of_drawing_it_dead()
     // conveniência: a palavra que saiu **tem** de estar desenhada, e o comando
     // atrás dela tem de existir.
     assert!(
-        names(&server, "RUÍDO"),
+        names(&server, "ruído"),
         "a redução de ruído saiu da tela: F02 entregou o filtro, e um filtro sem \
          controle é um filtro que quase ninguém tem"
     );
@@ -6169,7 +6169,7 @@ fn the_update_screen_says_the_window_closes_and_that_a_hosted_server_falls_with_
     }
 
     // And it has to be above the button, not beside the failure afterwards.
-    let Some(warning) = painel.find("ANTES DE INSTALAR") else {
+    let Some(warning) = painel.find("Antes de instalar") else {
         panic!("the update panel no longer heads its warning");
     };
     let Some(button) = painel.find("id=\"atualizacao-instalar\"") else {
@@ -6428,9 +6428,9 @@ console.log(JSON.stringify({
         ("that it is forever", "para sempre"),
         (
             "that no screen here undoes it",
-            "Nenhuma tela deste produto desfaz",
+            "O SEELE não tem botão para desfazer",
         ),
-        ("who can undo it, and how", "arquivo do servidor"),
+        ("who can undo it, and how", "arquivos do servidor"),
         ("why: the server is older than 1.0", "antes da 1.0"),
     ] {
         assert!(
@@ -6460,20 +6460,20 @@ console.log(JSON.stringify({
         );
     }
     assert!(
-        !com_volta.contains("Nenhuma tela deste produto desfaz")
-            && !com_volta.contains("arquivo do servidor"),
+        !com_volta.contains("O SEELE não tem botão para desfazer")
+            && !com_volta.contains("arquivos do servidor"),
         "on a server that can unban, the ban confirmation still says nothing \
          in this product undoes it — which stopped being true:\n{com_volta}"
     );
     for (qual, texto) in [("semVolta", &sem_volta), ("comVolta", &com_volta)] {
         assert!(
-            texto.starts_with("Lia sai desta sessão agora"),
+            texto.starts_with("Lia sai do servidor agora"),
             "the `{qual}` sentence does not open with who it is about:\n{texto}"
         );
     }
     let com_prazo = frase("comPrazo");
     assert!(
-        com_prazo.contains("cai sozinha") && !com_prazo.contains("para sempre"),
+        com_prazo.contains("Depois disso, a pessoa pode voltar") && !com_prazo.contains("para sempre"),
         "a timed ban does not say it lifts by itself:\n{com_prazo}"
     );
 }
@@ -6499,7 +6499,7 @@ fn moving_somebody_says_they_did_not_ask_and_that_both_rooms_watch_it_happen() {
         );
     }
     assert!(
-        body.contains("continua na sessão"),
+        body.contains("continua no servidor"),
         "the move confirmation does not say the person stays connected, so it \
          reads like a kick with extra steps:\n{body}"
     );
@@ -8279,13 +8279,13 @@ fn destroying_a_room_says_what_it_does_to_the_people_and_to_the_other_room() {
         ("how many people are inside", "voice_room.people.length"),
         (
             "that it happens mid-sentence",
-            "no meio do que estiverem falando",
+            "no meio da conversa",
         ),
         ("that they are told", "aviso"),
         ("that the bound Channel survives", "não é apagado junto"),
         (
             "that nothing here brings it back",
-            "Nenhuma tela deste produto",
+            "Não dá para recuperar esta sala",
         ),
     ] {
         assert!(
@@ -8301,9 +8301,9 @@ fn destroying_a_room_says_what_it_does_to_the_people_and_to_the_other_room() {
     for (what, needle) in [
         (
             "that no screen brings the writing back",
-            "Nenhuma tela deste produto",
+            "recuperá-las depois",
         ),
-        ("what happens to whoever is reading it", "perde da tela"),
+        ("what happens to whoever is reading it", "deixar de ver o canal"),
         ("which rooms come out without o canal", "sem canal"),
     ] {
         assert!(
@@ -8977,7 +8977,7 @@ fn a_message_whose_file_expired_still_says_what_the_file_was() {
     // and nobody learns there was ever a file.
     let bloco = js_function(&read("ui/tela-sessao.js"), "function blocoDeAnexo(");
     assert!(
-        bloco.contains("EXPIROU"),
+        bloco.contains("não está mais disponível"),
         "an expired attachment says nothing, so it is indistinguishable from a \
          message that never had one: {bloco}"
     );
@@ -11628,11 +11628,11 @@ fn a_ajuda_so_promete_teclas_que_a_janela_atende() {
 
     // O que a tecla desenhada na ajuda vira num `KeyboardEvent`.
     let atalhos = [
-        ("ESPAÇO", "\"Space\""),
+        ("Espaço", "\"Space\""),
         ("/", "\"/\""),
-        ("ENTER", "\"Enter\""),
+        ("Enter", "\"Enter\""),
         ("?", "\"?\""),
-        ("ESC", "\"Escape\""),
+        ("Esc", "\"Escape\""),
     ];
 
     let mut desenhadas = Vec::new();
@@ -11834,7 +11834,7 @@ fn a_ajuda_escreve_a_tecla_de_falar_que_esta_gravada() {
     // lê; quem abre a ajuda escreve por cima a tecla gravada.
     let pagina = without_comments(&read("ui/index.html"));
     assert!(
-        pagina.contains("<span id=\"ajuda-tecla-falar\" class=\"ajuda-tecla\">ESPAÇO</span>"),
+        pagina.contains("<span id=\"ajuda-tecla-falar\" class=\"ajuda-tecla\">Espaço</span>"),
         "a tecla de falar da ajuda perdeu o `id` por onde a tecla gravada é \
          escrita, ou deixou de partir do padrão ESPAÇO — sem um, a ajuda ensina \
          a tecla errada a quem trocou; sem o outro, ela abre vazia"
@@ -11860,9 +11860,9 @@ fn a_ajuda_escreve_a_tecla_de_falar_que_esta_gravada() {
     };
     assert_eq!(
         diz.split_whitespace().collect::<Vec<_>>().join(" "),
-        "Segure para falar, no modo tecla. Vale com a janela do SEELE na frente \
-         e fora da caixa de mensagem. Com outra janela na frente, só ligando em \
-         CONFIGURAÇÕES · ATALHOS.",
+        "Segure para falar, no modo «Segurar tecla». Vale com a janela do SEELE na frente \
+         e fora da caixa de mensagem. Com outra janela na frente, só se você ativar em \
+         Configurações › Atalhos.",
         "a ajuda não diz mais onde a tecla de falar vale; quem a segura na caixa \
          de mensagem ou com outra janela na frente acha que o microfone quebrou \
          (a segunda frase entrou com a tecla de falar fora da janela, que nasce \
@@ -12714,12 +12714,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // segredo. A linha inteira é revisada; outros usos de convite continuam guardados.
         (
             "ponte-web.js",
-            r#"DominioDescontinuado: "Este endereço foi aposentado. Peça um novo convite.","#,
+            r#"DominioDescontinuado: "Este link não funciona mais. Peça um novo convite.","#,
         ),
         ("ponte-web.js", "let linkColadoDaPonte = null;"),
         (
             "ponte-web.js",
-            "\"convite-vencido\": \"este link venceu: peça ao dono do servidor um link novo\",",
+            "\"convite-vencido\": \"Este link expirou. Peça um novo ao dono do servidor.\",",
         ),
         ("ponte-web.js", "if (linkColadoDaPonte?.alvo === server) {"),
         ("ponte-web.js", "const { texto } = linkColadoDaPonte;"),
@@ -15212,7 +15212,7 @@ fn sem_nome_o_primeiro_conectar_pergunta_antes() {
     // A pergunta é o perfil com outro título, e a entrada espera ele fechar.
     let nomear = read("ui/camada-nomear.js");
     let perguntar = js_function(&nomear, "async function perguntarONome(");
-    let abre = perguntar.find("abrirPerfil(\"COMO OS OUTROS VÃO TE CHAMAR?\")");
+    let abre = perguntar.find("abrirPerfil(\"Como você quer aparecer?\")");
     let espera = perguntar.find("await fechou");
     let rele = perguntar.find("invoke(\"apelido_local\")");
     assert!(
@@ -15295,13 +15295,13 @@ fn sem_nome_o_primeiro_conectar_pergunta_antes() {
     // E o perfil de sempre continua sendo o de sempre.
     let abrir = js_function(&nomear, "async function abrirPerfil(");
     assert!(
-        abrir.contains("$(\"perfil-titulo\").textContent = \"SEU PERFIL\""),
+        abrir.contains("$(\"perfil-titulo\").textContent = \"Seu perfil\""),
         "o perfil aberto sem título deixou de se chamar SEU PERFIL, e o diálogo \
          de todo dia herda a pergunta da primeira entrada:\n{abrir}"
     );
     let pagina = without_comments(&read("ui/index.html"));
     assert!(
-        pagina.contains("<h2 id=\"perfil-titulo\" class=\"nomear-titulo\">SEU PERFIL</h2>"),
+        pagina.contains("<h2 id=\"perfil-titulo\" class=\"nomear-titulo\">Seu perfil</h2>"),
         "o título do perfil no HTML deixou de ser SEU PERFIL"
     );
 
@@ -15408,7 +15408,7 @@ fn o_isolamento_total_diz_que_cala_a_tela_tambem() {
     let sessao = read("ui/tela-sessao.js");
     let corpo = without_comments(&sessao);
     assert!(
-        corpo.contains("nem o som de uma tela compartilhada"),
+        corpo.contains("inclusive o da tela compartilhada"),
         "o botão de isolamento voltou a dizer só que cala pessoas.\n\
          Ele cala a tela compartilhada junto, e quem não souber vai procurar \
          defeito no compartilhamento."
@@ -15608,7 +15608,7 @@ fn o_rodape_do_operador_muda_de_oficio_com_a_sala() {
          sempre o que o HTML escreveu"
     );
 
-    for frase in ["SAIR DA SALA", "SAIR DO SERVIDOR", "COMPARTILHAR"] {
+    for frase in ["Sair da sala", "Sair do servidor", "Compartilhar tela"] {
         assert!(
             desenho.contains(frase),
             "«{frase}» sumiu do rodapé, e um dos dois estados ficou sem rótulo:\n{desenho}"
@@ -15825,7 +15825,7 @@ fn a_caixa_de_compartilhar_troca_de_janela_sem_parar_antes() {
          jeito de trocar de janela"
     );
     assert!(
-        caixa.contains("\"TROCAR\""),
+        caixa.contains("\"Trocar\""),
         "o botão não diz o que faz quando já há transmissão sua"
     );
 
@@ -15932,7 +15932,7 @@ fn a_escolha_da_transmissao_e_uma_intencao_e_nao_o_estado_do_fluxo() {
         .unwrap_or_default()
         .to_owned();
     assert!(
-        desenho.contains("const pedida =") && desenho.contains("ABRINDO"),
+        desenho.contains("const pedida =") && desenho.contains("abrindo…"),
         "a fileira deixou de mostrar o pedido e o estado de espera:\n{desenho}"
     );
 }
@@ -16120,7 +16120,7 @@ fn a_parede_do_firewall_traz_o_conserto_junto() {
          reinstalar por causa de uma regra que um clique cria"
     );
     assert!(
-        boot.contains("ABRIR A PORTA AGORA"),
+        boot.contains("Permitir conexões de fora"),
         "o botão perdeu o rótulo que diz o que ele faz"
     );
 
@@ -17055,7 +17055,7 @@ fn o_tema_recusa_pelo_nome_em_vez_de_escolher_sozinho() {
     let mede = js_function(&base, "function oTemaAlcancaOsPisos(");
 
     assert!(
-        aplicar.contains("já é do MOD"),
+        aplicar.contains("já é do mod"),
         "o segundo MOD a pedir um token volta a sobrescrever o primeiro sem \
          dizer nada: {aplicar}"
     );
@@ -17358,7 +17358,7 @@ fn a_janela_nao_le_um_seele_mods_global_que_ela_nao_tem_mais() {
 fn a_manutencao_do_disco_e_um_bloco_proprio_e_nao_apaga_o_que_o_servidor_exige() {
     let pagina = read("ui/index.html");
     for peca in [
-        "ESPAÇO EM DISCO",
+        "Espaço em disco",
         "lista-cache",
         "cache-total",
         "cache-erro",
@@ -17373,10 +17373,10 @@ fn a_manutencao_do_disco_e_um_bloco_proprio_e_nao_apaga_o_que_o_servidor_exige()
     let linha = js_function(&camada, "function linhaDePacoteNoCache(");
     // Um pacote em uso não ganha botão morto: ele ganha a frase que diz por quê.
     let rotulo = linha
-        .find("EM USO POR ESTE SERVIDOR")
+        .find("Em uso neste servidor")
         .expect("a linha deixou de dizer que o pacote está em uso");
     let botao = linha
-        .find("APAGAR")
+        .find("\"Apagar\"")
         .expect("a linha deixou de saber apagar o que ninguém exige");
     assert!(
         rotulo < botao,
@@ -19011,7 +19011,7 @@ fn quem_entrou_nao_recebe_interruptor_para_o_que_o_servidor_exige() {
         .find("modsExigidos")
         .expect("a linha tem de perguntar se este MOD é exigido por este servidor");
     let botao = linha
-        .find("DESLIGAR")
+        .find("\"Desativar\"")
         .expect("a linha continua sabendo desligar, para quem hospeda");
     assert!(
         rotulo < botao,
@@ -19079,7 +19079,7 @@ fn o_que_o_servidor_exige_e_nao_esta_aqui_tem_linha_na_gestao() {
         "a linha do que falta deixou de dizer em que pé está: {falta}"
     );
     assert!(
-        falta.contains("EXIGIDO POR ESTE SERVIDOR"),
+        falta.contains("Necessário neste servidor"),
         "a linha do que falta não diz que ele é exigido: {falta}"
     );
     assert!(
@@ -19569,7 +19569,7 @@ fn a_gestao_de_mods_nomeia_o_servidor_em_que_esta_mexendo() {
     // E o caso do legado é dito, em vez de aparecer como um nome vazio: a
     // máquina que já hospedava antes de haver lista não tem identificador.
     assert!(
-        desenhar.contains("servidor de sempre deste computador"),
+        desenhar.contains("o seu servidor neste computador"),
         "o servidor legado deixou de ser nomeado, e a linha some ou fica vazia \
          justamente para quem hospeda há mais tempo: {desenhar}"
     );
@@ -25181,7 +25181,7 @@ await tick();
 await c.toque(ANA);
 confere("fora de ligação, a faixa não diz que está ligando: " + c.m.$("toque-texto").textContent,
   c.m.$("toque").hidden === false && /«ana» · K9P2-CSM7-NBFR-AYQ3 está ligando/.test(c.m.$("toque-texto").textContent));
-confere("fora de ligação, o botão não é ATENDER", c.m.$("toque-atender").textContent === "ATENDER");
+confere("fora de ligação, o botão não é ATENDER", c.m.$("toque-atender").textContent === "Atender");
 
 // Com uma ligação em curso: a faixa e o botão dizem que a pessoa entra nela.
 c = cenario("Pessoal");
@@ -25208,7 +25208,7 @@ const cheia = c.m.$("toque-texto").textContent;
 confere("cheia, a faixa sumiu como se a pessoa tivesse entrado", c.m.$("toque").hidden === false);
 confere("cheia, a faixa não diz quem não entrou nem o teto: " + cheia, /A ligação está cheia \(limite de 6 pessoas\): «ana» não entrou/.test(cheia));
 confere("cheia, ainda há o que atender", c.m.$("toque-atender").hidden === true);
-confere("cheia, o segundo botão não fecha", c.m.$("toque-recusar").textContent === "FECHAR");
+confere("cheia, o segundo botão não fecha", c.m.$("toque-recusar").textContent === "Fechar");
 confere("cheia, o desfecho não foi dito", c.ditas.some((d) => /A ligação está cheia \(limite de 6 pessoas\)/.test(d)));
 await c.m.$("toque-recusar").click();
 confere("FECHAR não fechou a faixa de quem não coube", c.m.$("toque").hidden === true);
@@ -26855,7 +26855,7 @@ await c.comecar();
 confere("a falha não foi tentada: " + JSON.stringify(c.enviadas), c.enviadas.length === 1);
 confere("a escolha sobreviveu à falha", c.armada() === null);
 confere("a lista não foi refeita depois da falha: " + JSON.stringify(c.ordem), c.relistas() === 2);
-confere("a caixa não pede a escolha de novo: " + c.$("compartilhar-erro").textContent, /Escolha outra vez/.test(c.$("compartilhar-erro").textContent));
+confere("a caixa não pede a escolha de novo: " + c.$("compartilhar-erro").textContent, /Escolha de novo/.test(c.$("compartilhar-erro").textContent));
 await c.comecar();
 confere("outro início saiu sobre a lista consumida: " + JSON.stringify(c.enviadas), c.enviadas.length === 1);
 await c.clicarNaFonte("SEELE");
@@ -28695,7 +28695,7 @@ async function cenarios(pecas) {
     await tick();
     const antes = c.fechados();
     c.pendentes[0].r(null); await p; await tick();
-    chk("(a) a resposta tardia não reabre a UI", textoDoBotao(c) !== "PARAR O TESTE" && c.intervalos.length === 0 && c.ctx.__estado().relogio === null);
+    chk("(a) a resposta tardia não reabre a UI", textoDoBotao(c) !== "Parar o teste" && c.intervalos.length === 0 && c.ctx.__estado().relogio === null);
     chk("(a) a resposta tardia fecha o que abriu", c.fechados() > antes); }
   // (b) abandonarServer (a queda) antes de resolver.
   { const c = await montar();
@@ -28704,7 +28704,7 @@ async function cenarios(pecas) {
     await tick();
     const antes = c.fechados();
     c.pendentes[0].r(null); await p; await tick();
-    chk("(b) sem reativação", textoDoBotao(c) !== "PARAR O TESTE" && c.intervalos.length === 0);
+    chk("(b) sem reativação", textoDoBotao(c) !== "Parar o teste" && c.intervalos.length === 0);
     chk("(b) a resposta tardia fecha o que abriu", c.fechados() > antes); }
   // (c) abrir A, parar, abrir B; A resolve tarde: o fechar de A entra na fila ANTES do abrir de B, e B fica vivo.
   { const c = await montar();
@@ -28713,10 +28713,10 @@ async function cenarios(pecas) {
     const pb = c.comecar(); await tick();
     chk("(c) o abrir de B espera a fila (A ainda pendente)", c.pendentes.length === 1);
     c.pendentes[0].r(null); await pa; await parou; await tick();
-    chk("(c) A tardia não toca a UI", textoDoBotao(c) !== "PARAR O TESTE" || c.pendentes.length === 2);
+    chk("(c) A tardia não toca a UI", textoDoBotao(c) !== "Parar o teste" || c.pendentes.length === 2);
     chk("(c) o fechar de A saiu antes do abrir de B", c.fechados() === 1 && c.pendentes.length === 2);
     c.pendentes[1].r(null); await pb; await tick();
-    chk("(c) B fica vivo", textoDoBotao(c) === "PARAR O TESTE" && c.intervalos.length === 1 && c.ctx.__estado().relogio !== null);
+    chk("(c) B fica vivo", textoDoBotao(c) === "Parar o teste" && c.intervalos.length === 1 && c.ctx.__estado().relogio !== null);
     chk("(c) nada fechou B", c.fechados() === 1); }
   // (d) áudio → outra seção para o teste; sem teste, não fecha à toa.
   { const c = await montar();
@@ -28995,13 +28995,13 @@ async function cenarios(pecas) {
     let p = c.comecar(); await tick(); c.abrirs[0].r(null); await p; await tick();      // o teste A, vivo
     c.lentos.fechar = true;
     const parou = c.ctx.__parar(); await tick();                                       // o fechar de A, pendente
-    chk("(a) a UI já voltou ao parado, sem esperar o fechar", ui(c).rotulo === "COMEÇAR O TESTE" && ui(c).medidor === true);
+    chk("(a) a UI já voltou ao parado, sem esperar o fechar", ui(c).rotulo === "Começar o teste" && ui(c).medidor === true);
     const pb = c.comecar(); await tick();                                              // COMEÇAR novo, com o fechar ainda pendente
     chk("(a) o abrir novo espera o fechar (um só abrir até ele resolver)", c.abertos() === 1);
     c.fechars[0].r(null); await parou; await tick();
     chk("(a) resolvido o fechar, o abrir novo sai", c.abertos() === 2);
     c.abrirs[1].r(null); await pb; await tick();
-    chk("(a) a UI fica com o teste NOVO", ui(c).rotulo === "PARAR O TESTE" && ui(c).medidor === false && c.ctx.__estado().relogio !== null);
+    chk("(a) a UI fica com o teste NOVO", ui(c).rotulo === "Parar o teste" && ui(c).medidor === false && c.ctx.__estado().relogio !== null);
     chk("(a) o fechar de A não voltou a mexer na UI do novo", c.fechados() === 1); }
 
   // (b) um estado velho (nulo) chega depois de um abrir novo: o novo continua e ninguém chama PARAR.
@@ -29013,9 +29013,9 @@ async function cenarios(pecas) {
     const parou = c.ctx.__parar(); await tick(); await parou;                          // A para
     const fechadosAntes = c.fechados();
     const pb = c.comecar(); await tick(); c.abrirs[1].r(null); await pb; await tick(); // B vivo
-    chk("(b) B está vivo", c.ctx.__estado().relogio !== null && ui(c).rotulo === "PARAR O TESTE");
+    chk("(b) B está vivo", c.ctx.__estado().relogio !== null && ui(c).rotulo === "Parar o teste");
     c.estados[0].r(null); await tick(); await tick();                                  // o estado VELHO (nulo) de A chega agora
-    chk("(b) o estado velho não encerra o teste novo", c.ctx.__estado().relogio !== null && ui(c).rotulo === "PARAR O TESTE");
+    chk("(b) o estado velho não encerra o teste novo", c.ctx.__estado().relogio !== null && ui(c).rotulo === "Parar o teste");
     chk("(b) ninguém chamou o fechar por causa dele", c.fechados() === fechadosAntes); }
 
   // (c) duplo clique em COMEÇAR com a abertura pendente: um só abrir.
@@ -30308,8 +30308,8 @@ fn tunel_o_botao_leva_o_bilhete_e_a_faixa_e_do_produto() {
         "tuneis_abertos",
         "TunnelReport",
         "porta ",
-        "ligação direta com",
-        "pela estrela",
+        "conexão direta com",
+        "pelo computador de quem hospeda",
     ] {
         assert!(camada.contains(oque), "a faixa dos túneis perdeu «{oque}»");
     }
@@ -31708,7 +31708,7 @@ fn the_people_list_does_not_write_transmitindo_but_still_says_it() {
     let script = scripts();
     let estados = body_of(&script, "function estadosDaPessoa");
     assert!(
-        estados.contains("\"TRANSMITINDO\"") && estados.contains("dataset.estado"),
+        estados.contains("\"Falando\"") && estados.contains("dataset.estado"),
         "the word is still written, for the screen reader and the person's modal"
     );
 }
@@ -32045,7 +32045,7 @@ for (const comandos of [{{ estado_da_tecla_global: () => null }}, {{}}]) {{
   const pedidos = so(m, "ligar_tecla_global");
   confere("ligar não chamou `ligar_tecla_global` com `ligada: true`", pedidos.length === 1 && pedidos[0].args.ligada === true);
   const dito = m.$("server-tecla-global-estado").textContent;
-  confere("a tecla que não serve de atalho não é dita na tela: " + dito, /SHIFT ESQ não serve de atalho/.test(dito));
+  confere("a tecla que não serve de atalho não é dita na tela: " + dito, /Shift esquerdo não serve de atalho/.test(dito));
   confere("a falha não foi ao anúncio uma vez: " + anuncios.length, anuncios.length === 1 && anuncios[0] === dito);
   confere("a linha do operador não diz que fora da janela não vale", m.js("teclaGlobalNaLinha()") === m.js("FRASES_DA_TECLA_GLOBAL.linhaFalhou"));
   await m.js("atualizarTeclaGlobal()");
@@ -33758,7 +33758,7 @@ console.log(JSON.stringify([
         .unwrap_or_else(|| panic!("o `NaoEntraPorCodigo` saiu do `FRASES_DA_VERSAO`"));
     assert_eq!(
         nao_entra,
-        "Esta versão do SEELE não entra por código. Peça o convite completo a quem te mandou."
+        "Esta versão do SEELE precisa do link de convite inteiro, não só do código. Peça o link a quem te convidou."
     );
     todas.push(nao_entra.to_owned());
     for frase in &todas {

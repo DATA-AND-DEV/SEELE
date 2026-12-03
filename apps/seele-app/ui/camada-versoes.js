@@ -34,26 +34,26 @@
  * Sem «linha» nas frases: o ADR 0033 tirou a palavra da tela.
  */
 const FRASES_DA_VERSAO = {
-  IdentificadorInvalido: "ESTE PEDIDO NÃO DIZ UMA VERSÃO QUE SE POSSA ABRIR.",
+  IdentificadorInvalido: "Não dá para saber qual versão abrir.",
   SemCatalogo:
-    "AINDA NÃO HÁ A LISTA DE VERSÕES NESTE COMPUTADOR.\nConecte-se à internet uma vez para buscá-la.",
-  NaoPublicada: "ESTA VERSÃO NÃO ESTÁ NA LISTA DE VERSÕES PUBLICADAS.",
-  LinhaNaoDeclarada: "A LISTA DE VERSÕES NÃO DIZ QUE SERVIDOR ESTA VERSÃO FALA.",
+    "Ainda não temos a lista de versões.\nConecte-se à internet uma vez para baixá-la.",
+  NaoPublicada: "Esta versão não existe na lista oficial.",
+  LinhaNaoDeclarada: "A lista de versões não diz com qual servidor esta versão funciona.",
   InstalacaoIncompleta:
-    "A CÓPIA GUARDADA DESTA VERSÃO NÃO TERMINOU DE INSTALAR.\nBaixe de novo.",
-  ExecutavelAusente: "O PROGRAMA DESTA VERSÃO SUMIU DO COMPUTADOR.\nBaixe de novo.",
+    "A instalação desta versão ficou incompleta.\nBaixe de novo.",
+  ExecutavelAusente: "Esta versão não está mais no computador.\nBaixe de novo.",
   ExecutavelNaoDeclarado:
-    "A LISTA DE VERSÕES NÃO DIZ QUAL PROGRAMA ABRIR NESTE SISTEMA.",
+    "Esta versão não existe para o seu sistema.",
   ExecutavelInvalido:
-    "A LISTA DE VERSÕES APONTA UM PROGRAMA FORA DA PASTA DA VERSÃO, E ELE NÃO FOI ABERTO.",
+    "Por segurança, esta versão não foi aberta: a lista aponta para um arquivo fora da pasta dela.",
   InstalacaoAlterada:
-    "O PROGRAMA GUARDADO DESTA VERSÃO NÃO É MAIS O QUE FOI INSTALADO.\nApague-o em CONFIGURAÇÕES · VERSÕES: ele é baixado de novo na próxima vez que for preciso.",
+    "Esta versão foi alterada depois de instalada e não vai abrir.\nApague em Configurações › Versões; ela é baixada de novo quando precisar.",
   ListaDeRevogacaoRecusada:
-    "A LISTA DE VERSÕES REVOGADAS QUE CHEGOU NÃO CONFERE.\nTente de novo mais tarde.",
+    "Não deu para confirmar a lista de versões com problema.\nTente de novo mais tarde.",
   CatalogoNaoRespondeu:
-    "A LISTA DE VERSÕES NÃO RESPONDEU.\nConfira a conexão e tente de novo daqui a pouco.",
+    "Não deu para baixar a lista de versões.\nConfira sua internet e tente de novo daqui a pouco.",
   // O link curto aponta para uma versão anterior ao código do servidor (ADR 0069).
-  NaoEntraPorCodigo: "Esta versão do SEELE não entra por código. Peça o convite completo a quem te mandou.",
+  NaoEntraPorCodigo: "Esta versão do SEELE precisa do link de convite inteiro, não só do código. Peça o link a quem te convidou.",
 };
 
 /** A frase de uma recusa do launcher, ou a de sempre quando não é dele. */
@@ -65,30 +65,30 @@ function fraseDaVersao(falha) {
     // O link curto que não abre (ADR 0069): a frase do motivo, a do `ler_entrada`.
     if (falha.LinkComErro) return fraseDoCodigoDoServidor(falha.LinkComErro);
     if (falha.LinhaNaoPublicada) {
-      return `NÃO HÁ VERSÃO PUBLICADA DO SERVIDOR ${falha.LinhaNaoPublicada}.`;
+      return `Não existe versão publicada do servidor ${falha.LinhaNaoPublicada}.`;
     }
     if (falha.Revogada) {
       const { defeito, corrigida_em: corrigida } = falha.Revogada;
       return (
-        "ESTA VERSÃO FOI REVOGADA.\n" +
-        `O defeito: ${defeito}` +
+        "Esta versão foi retirada por um problema.\n" +
+        `O problema: ${defeito}` +
         (corrigida ? `\nA ${corrigida} corrige.` : "")
       );
     }
     if (falha.NaoInstalada) {
       return falha.NaoInstalada.tem_pacote
-        ? "ESTA VERSÃO AINDA NÃO ESTÁ NESTE COMPUTADOR."
-        : "NÃO HÁ PACOTE DESTA VERSÃO PARA ESTE SISTEMA.";
+        ? "Esta versão ainda não foi baixada."
+        : "Esta versão não existe para o seu sistema.";
     }
     if (falha.SemPacoteParaEsteSistema) {
-      return "NÃO HÁ PACOTE DESTA VERSÃO PARA ESTE SISTEMA.";
+      return "Esta versão não existe para o seu sistema.";
     }
-    if (falha.NaoBaixei) return "O DOWNLOAD NÃO TERMINOU.\nTente de novo.";
+    if (falha.NaoBaixei) return "O download não terminou.\nTente de novo.";
     if (falha.PacoteRecusado) {
-      return "O PACOTE BAIXADO NÃO PASSOU NA CONFERÊNCIA, E NADA FOI INSTALADO.";
+      return "O arquivo baixado não passou na verificação de segurança. Nada foi instalado.";
     }
-    if (falha.CatalogoNaoServe) return "A LISTA DE VERSÕES NÃO PÔDE SER LIDA.";
-    if (falha.NaoIniciou) return "O SISTEMA NÃO DEIXOU ABRIR A OUTRA JANELA.";
+    if (falha.CatalogoNaoServe) return "Não deu para ler a lista de versões.";
+    if (falha.NaoIniciou) return "O sistema não deixou abrir a outra janela.";
   }
   return fraseDeErro(falha);
 }
@@ -105,11 +105,11 @@ function confirmarOutraVersao(servidor, perdeConversas, vaiBaixar) {
   const sim = $("versoes-confirmar-sim");
   const nao = $("versoes-confirmar-nao");
   $("versoes-confirmar-frase").textContent =
-    `Este servidor é de outra versão. Ele abre noutra janela do SEELE, ` +
+    `Este servidor usa outra versão. Ele abre em outra janela do SEELE, ` +
     `com as conversas dele. ${CONVERSAS_NAO_PASSAM}` +
-    (perdeConversas ? " Neste computador ele ainda não tem conversa nenhuma." : "");
+    (perdeConversas ? " Neste computador ele ainda não tem conversas." : "");
   $("versoes-confirmar-estado").textContent = "";
-  sim.textContent = vaiBaixar ? "BAIXAR E ABRIR" : "ABRIR";
+  sim.textContent = vaiBaixar ? "Baixar e abrir" : "Abrir";
   sim.hidden = false;
   sim.disabled = false;
   caixa.hidden = false;
@@ -158,8 +158,8 @@ async function entrarPelaLinha(decisao, link, aoVoltar) {
   }
   if (decisao.LinhaNaoOferecida) {
     recusarServidor(
-      `Este servidor roda o Servidor ${decisao.LinhaNaoOferecida.linha}, que ` +
-        "deixou de ser oferecido. Peça ao dono do servidor para passar a uma versão mais nova.",
+      `Este servidor usa a versão ${decisao.LinhaNaoOferecida.linha}, que ` +
+        "não tem mais suporte. Peça ao dono do servidor para atualizar.",
     );
     return;
   }
@@ -177,7 +177,7 @@ async function entrarPelaLinha(decisao, link, aoVoltar) {
   sim.disabled = true;
   try {
     if (vaiBaixar) {
-      estado.textContent = `baixando o SEELE do Servidor ${dados.servidor}…`;
+      estado.textContent = `Baixando o SEELE ${dados.servidor}…`;
       try {
         await invoke("baixar_versao", { linha: dados.linha });
       } catch (falha) {
@@ -186,7 +186,7 @@ async function entrarPelaLinha(decisao, link, aoVoltar) {
         if (!(falha && typeof falha === "object" && "JaInstalada" in falha)) throw falha;
       }
     }
-    estado.textContent = `abrindo o SEELE do Servidor ${dados.servidor}…`;
+    estado.textContent = `Abrindo o SEELE ${dados.servidor}…`;
     await invoke("abrir_versao", {
       versao: null,
       linha: dados.linha,
@@ -198,9 +198,9 @@ async function entrarPelaLinha(decisao, link, aoVoltar) {
     // uma entrada da lista e um endereço digitado não têm o `seele://` que a
     // outra versão lê no `--entrar`.
     estado.textContent = link
-      ? `O SEELE do Servidor ${dados.servidor} abriu noutra janela, já indo para lá. ` +
+      ? `O SEELE ${dados.servidor} abriu em outra janela, já indo para lá. ` +
         "Esta continua aberta."
-      : `O SEELE do Servidor ${dados.servidor} abriu noutra janela. Entre no servidor ` +
+      : `O SEELE ${dados.servidor} abriu em outra janela. Entre no servidor ` +
         "por lá, pela lista ou pelo link. Esta continua aberta.";
     sim.hidden = true;
   } catch (falha) {
@@ -306,7 +306,7 @@ async function desenharPainelDeVersoes() {
     // **Vazia não é defeito**, e a frase precisa dizer isso: é o estado de toda
     // instalação que nunca guardou uma segunda versão, que é quase todas.
     repovoar(lista, [
-      elemento("li", "server-dispositivos-vazio", "NENHUMA VERSÃO GUARDADA AO LADO DESTA"),
+      elemento("li", "server-dispositivos-vazio", "Nenhuma outra versão instalada"),
     ]);
     return;
   }
@@ -316,11 +316,11 @@ async function desenharPainelDeVersoes() {
     const texto = elemento("span", "server-dispositivo-nome");
     texto.append(elemento("span", "mods-id", v.versao));
     if (v.em_uso) {
-      texto.append(elemento("span", "mods-versao", "é a que está aberta agora"));
+      texto.append(elemento("span", "mods-versao", "Esta é a versão aberta agora"));
     } else if (!v.abrivel) {
       // Dita, e não oferecida: a instalação está lá e não sabe dizer o que
       // rodar — marcador antigo, ou executável apagado depois.
-      texto.append(elemento("span", "mods-recusado", "sem procedência: apague para baixar de novo"));
+      texto.append(elemento("span", "mods-recusado", "Origem desconhecida: apague para baixar de novo"));
     }
     if (tamanhoDe.has(v.versao)) {
       texto.append(elemento("span", "mods-versao", tamanhoLegivel(tamanhoDe.get(v.versao))));
@@ -329,7 +329,7 @@ async function desenharPainelDeVersoes() {
     if (!v.em_uso && v.abrivel) {
       const abrir = elemento("button", "botao-fantasma");
       abrir.type = "button";
-      abrir.textContent = "ABRIR";
+      abrir.textContent = "Abrir";
       abrir.addEventListener("click", () => {
         invoke("abrir_versao", {
           versao: v.versao,
@@ -344,7 +344,7 @@ async function desenharPainelDeVersoes() {
     if (!v.em_uso && tamanhoDe.has(v.versao)) {
       const remover = elemento("button", "botao-fantasma");
       remover.type = "button";
-      remover.textContent = "REMOVER";
+      remover.textContent = "Remover";
       remover.addEventListener("click", () => {
         removerVersao(v.versao).catch((falha) => console.warn("remover versão:", falha));
       });
@@ -357,9 +357,9 @@ async function desenharPainelDeVersoes() {
     const linha = elemento("li");
     const caixa = elemento("div", "server-dispositivo mods-linha-gestao");
     const texto = elemento("span", "server-dispositivo-nome");
-    texto.append(elemento("span", "mods-id", `conversas do Servidor ${d.linha}`));
+    texto.append(elemento("span", "mods-id", `Conversas do servidor ${d.linha}`));
     texto.append(
-      elemento("span", "mods-versao", `${tamanhoLegivel(d.bytes)} — ficam mesmo apagando o app`),
+      elemento("span", "mods-versao", `${tamanhoLegivel(d.bytes)} · continuam aqui mesmo se você apagar o app`),
     );
     caixa.append(texto);
     linha.append(caixa);
@@ -375,8 +375,8 @@ async function removerVersao(versao) {
   try {
     const liberado = await invoke("remover_versao", { versao });
     estado.textContent =
-      `${versao} apagada: ${tamanhoLegivel(liberado)} liberados. As conversas ficaram, ` +
-      "e são abertas pelo próximo app da mesma versão do servidor.";
+      `${versao} apagada, ${tamanhoLegivel(liberado)} liberados. As conversas continuam guardadas ` +
+      "e voltam quando você instalar essa versão de novo.";
   } catch (falha) {
     estado.textContent =
       falha && typeof falha === "object" && "NaoRemovi" in falha
@@ -392,11 +392,11 @@ async function baixarAMaisNova() {
   const botao = $("versoes-baixar");
   const estado = $("versoes-estado");
   botao.disabled = true;
-  estado.textContent = "procurando no catálogo…";
+  estado.textContent = "Procurando no catálogo…";
   estado.classList.remove("mods-recusado");
   try {
     const versao = await invoke("baixar_versao", { linha: null });
-    estado.textContent = `${versao} guardada ao lado desta. Ela não substituiu nada — a versão aberta continua sendo a mesma.`;
+    estado.textContent = `${versao} instalada ao lado desta. Ela não substituiu nada: a versão aberta continua a mesma.`;
   } catch (falha) {
     // `JaInstalada` não é falha e não merece vermelho: é a resposta certa para
     // quem apertou duas vezes.

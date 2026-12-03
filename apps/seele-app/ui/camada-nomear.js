@@ -60,7 +60,7 @@ function abrirNomear(pedido) {
   // quase sempre trocar o nome inteiro, e quem só quiser emendar aperta uma
   // seta. O contrário obrigaria todo mundo a apagar antes de escrever.
   campo.select();
-  anunciar(`${pedido.titulo}. Escape fecha.`);
+  anunciar(`${pedido.titulo}. Esc fecha.`);
 }
 
 /**
@@ -192,7 +192,7 @@ async function abrirPerfil(titulo) {
   if (titulo !== undefined) {
     $("perfil-titulo").textContent = titulo;
   } else if ($("perfil").hidden) {
-    $("perfil-titulo").textContent = "SEU PERFIL";
+    $("perfil-titulo").textContent = "Seu perfil";
     perguntandoONome = false;
   }
   focoAntesDoPerfil = document.activeElement;
@@ -270,7 +270,7 @@ async function abrirPerfil(titulo) {
   // O título que está escrito, e não um fixo: na pergunta do nome, quem não vê
   // a tela precisa ouvir a pergunta, e não «seu perfil».
   const cabeca = $("perfil-titulo").textContent;
-  anunciar(cabeca === "SEU PERFIL" ? "Seu perfil. Escape fecha." : `${cabeca} Escape fecha.`);
+  anunciar(cabeca === "Seu perfil" ? "Seu perfil. Esc fecha." : `${cabeca} Esc fecha.`);
 }
 
 /**
@@ -332,7 +332,7 @@ async function perguntarONome() {
   // Antes de abrir: é `abrirPerfil` que desenha as notas, com o campo já cheio.
   perguntandoONome = true;
   try {
-    await abrirPerfil("COMO OS OUTROS VÃO TE CHAMAR?");
+    await abrirPerfil("Como você quer aparecer?");
     // O teclado no nome, e não na imagem, onde o perfil de sempre o põe: a
     // pergunta é o nome, e escrever e apertar Enter é a resposta inteira.
     $("perfil-apelido").focus();
@@ -460,7 +460,7 @@ async function guardarOApelido(escolhido) {
       // com que se entra vira o nome do perfil padrão, se ele ainda não tem um.
       if (modo === "nativo" && typeof semearONomeDoPadrao === "function") await semearONomeDoPadrao(escolhido);
     }
-    anunciar(`Agora você é ${escolhido}.`);
+    anunciar(`Pronto! Seu nome agora é ${escolhido}.`);
     return true;
   } catch (falha) {
     console.warn("escolher_apelido:", falha);

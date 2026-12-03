@@ -285,7 +285,7 @@ async function abrirImagemDaTela(tela, largura, altura) {
 
   if (typeof VideoDecoder === "undefined") {
     console.warn("esta janela não tem VideoDecoder; a tela alheia não será desenhada");
-    naoDeuParaMostrar("ESTA JANELA NÃO SABE DECODIFICAR VÍDEO · ATUALIZE O APLICATIVO");
+    naoDeuParaMostrar("Não dá para mostrar vídeo nesta versão. Atualize o SEELE.");
     return;
   }
 
@@ -338,7 +338,7 @@ async function armarPeloSps(bytes) {
     const codec = codecDoSps(bytes);
     if (!codec) {
       console.warn("o quadro-chave veio sem SPS; não dá para saber o perfil");
-      naoDeuParaMostrar("O QUADRO NÃO DISSE EM QUE FORMATO VEIO");
+      naoDeuParaMostrar("A imagem chegou num formato desconhecido.");
       return;
     }
     const config = {
@@ -358,7 +358,7 @@ async function armarPeloSps(bytes) {
       console.warn("esta janela não decodifica", config.codec);
       // O código do perfil junto: é ele que diz a quem conserta **qual**
       // formato esta máquina recusou, e sem ele a frase não ajuda ninguém.
-      naoDeuParaMostrar(`ESTE APARELHO NÃO DECODIFICA ${config.codec}`);
+      naoDeuParaMostrar(`Este aparelho não consegue mostrar esta tela. (Formato: ${config.codec}.)`);
       return;
     }
 
@@ -375,7 +375,7 @@ async function armarPeloSps(bytes) {
       error: (falha) => {
         console.warn("decodificador de tela:", falha);
         if (decodificador !== este || !aindaDoPalco(minha)) return;
-        naoDeuParaMostrar("O DECODIFICADOR DE VÍDEO PAROU · ESPERANDO O PRÓXIMO QUADRO-CHAVE");
+        naoDeuParaMostrar("A imagem travou. Voltando em instantes…");
         // Morreu: o próximo quadro-chave arma outro. Não adianta insistir com
         // este — um `VideoDecoder` em erro não volta.
         decodificador = null;
@@ -420,7 +420,7 @@ async function armarPeloSps(bytes) {
   } catch (falha) {
     console.warn("armar o decodificador:", falha);
     // A falha de uma armação velha não fala por cima da abertura nova.
-    if (aindaDoPalco(minha)) naoDeuParaMostrar("NÃO CONSEGUI PREPARAR O VÍDEO NESTE APARELHO");
+    if (aindaDoPalco(minha)) naoDeuParaMostrar("Não deu para mostrar vídeo neste aparelho.");
   } finally {
     // Só a armação de pé solta a marca: a velha que termina depois não
     // destrava a nova no meio da espera dela.
@@ -439,7 +439,7 @@ function quadroDaTela(tela, chave, base64) {
     for (let i = 0; i < cru.length; i += 1) bytes[i] = cru.charCodeAt(i);
   } catch (falha) {
     console.warn("quadro de tela ilegível:", falha);
-    naoDeuParaMostrar("UM QUADRO CHEGOU ILEGÍVEL");
+    naoDeuParaMostrar("Parte da imagem chegou com erro.");
     return;
   }
 
@@ -507,7 +507,7 @@ function entregarAoDecodificador(chave, bytes) {
     );
   } catch (falha) {
     console.warn("decode:", falha);
-    naoDeuParaMostrar("ESTE VÍDEO NÃO ESTÁ SENDO ACEITO PELO DECODIFICADOR");
+    naoDeuParaMostrar("Não deu para mostrar esta tela.");
   }
 }
 
@@ -744,7 +744,7 @@ async function religarPeloRetrato(tela) {
   telaQuerida = tela;
   const sessao = vistaDaJanela.sessao;
   const geracao = vistaDaJanela.geracao;
-  naoDeuParaMostrar("A IMAGEM DESTA TRANSMISSÃO NÃO ESTAVA CHEGANDO · REABRINDO");
+  naoDeuParaMostrar("A imagem parou de chegar. Tentando de novo…");
   await invoke("assistir", { tela, quero: false }).catch((falha) => {
     if (falha !== "NotConnected") console.warn("religar (largar):", falha);
   });
@@ -929,13 +929,13 @@ async function trocarCinema(ligada) {
       sair.id = "palco-sair-desktop";
       sair.className = "palco-sair-desktop";
       sair.type = "button";
-      sair.textContent = "SAIR DA TELA CHEIA";
+      sair.textContent = "Sair da tela cheia";
       sair.addEventListener("click", () => void trocarCinema(false));
       document.body.append(sair);
     } else if (!ligada) sair?.remove();
   }
   const botao = $("palco-cheia");
-  if (botao) botao.textContent = ligada ? "SAIR DA TELA CHEIA" : "TELA CHEIA";
+  if (botao) botao.textContent = ligada ? "Sair da tela cheia" : "Tela cheia";
   try {
     const resultado = await invoke("tela_cheia", { ligada });
     if (minha !== vezDoCinema) {
@@ -1060,7 +1060,7 @@ listen("seele://event", (evento) => {
     // ela pode fazer está na frase.
     console.warn("transmissão ilegível:", carga.ScreenUnreadable.reason);
     naoDeuParaMostrar(
-      "ALGUÉM ESTÁ COMPARTILHANDO NUMA VERSÃO QUE ESTA NÃO LÊ · ATUALIZE O SEELE",
+      "Alguém está compartilhando com uma versão diferente do SEELE. Atualize o SEELE para ver.",
     );
   }
 });
@@ -1154,18 +1154,18 @@ function desenharTransmissoes(snapshot) {
     // Relatado assim: «tem botão pra parar de ver live, mas não tem botão pra
     // voltar a ver a live». O botão existia e não dizia que era um.
     const rotulo = esperando
-      ? `${quem} · ABRINDO`
+      ? `${quem} · abrindo…`
       : pedida === null
-        ? `VER ${quem}`
+        ? `Ver ${quem}`
         : quem;
     const botao = elemento("button", null, rotulo);
     botao.type = "button";
     botao.setAttribute("aria-pressed", escolhida ? "true" : "false");
     botao.dataset.esperando = esperando ? "sim" : "nao";
     botao.title = esperando
-      ? `pedido; a imagem começa no próximo quadro-chave de ${quem}`
+      ? `Abrindo a imagem de ${quem}…`
       : noPalco
-        ? `${quem} está no palco`
+        ? `Você está vendo a imagem de ${quem}`
         : palavrasDaTransmissao(transmissao.tela).ver(quem);
     botao.addEventListener("click", () => {
       trocarDeTransmissao(transmissao.tela).catch((falha) =>
@@ -1184,13 +1184,13 @@ function desenharTransmissoes(snapshot) {
   // Marcado como qualquer um dos outros — `aria-pressed` — porque ele é uma
   // opção da mesma escolha, e não uma ação à parte: estar sem ver nenhuma é um
   // dos estados possíveis, e quem chega tem de conseguir dizer em qual está.
-  const nenhuma = elemento("button", null, "NÃO VER");
+  const nenhuma = elemento("button", null, "Parar de ver");
   nenhuma.type = "button";
   nenhuma.setAttribute("aria-pressed", pedida === null ? "true" : "false");
   nenhuma.title =
     pedida === null
-      ? "você não está recebendo transmissão nenhuma"
-      : "parar de receber a transmissão e ficar só no áudio";
+      ? "Você não está vendo nenhuma tela"
+      : "Parar de ver e ficar só no áudio";
   nenhuma.addEventListener("click", () => {
     pararDeVer().catch((falha) => console.warn("parar de ver:", falha));
   });

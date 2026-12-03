@@ -99,8 +99,8 @@ const LADOS = [
  * botão que promete o lugar errado é pior que um botão genérico.
  */
 const VOLTA = {
-  "tela-boot": "VOLTAR À ENTRADA",
-  "tela-sessao": "VOLTAR AO SERVIDOR",
+  "tela-boot": "Voltar ao início",
+  "tela-sessao": "Voltar ao servidor",
 };
 
 // ------------------------------------------------------------------- seções
@@ -251,12 +251,12 @@ async function desenharUmLado(lado) {
   if (dispositivos.length === 0) {
     // Lista vazia é "a máquina não quis enumerar", e não "não há aparelho".
     // Quem escreve a segunda frase aqui mente para quem tem áudio funcionando.
-    const vazio = elemento("li", "server-dispositivos-vazio", "ESTE APARELHO NÃO LISTOU DISPOSITIVO NENHUM");
+    const vazio = elemento("li", "server-dispositivos-vazio", "Nenhum dispositivo encontrado neste aparelho");
     repovoar(lista, [vazio]);
     return;
   }
 
-  const linhas = [linhaDeDispositivo(lado, "", "PADRÃO DA MÁQUINA", false)];
+  const linhas = [linhaDeDispositivo(lado, "", "Padrão do sistema", false)];
   for (const dispositivo of dispositivos) {
     linhas.push(linhaDeDispositivo(lado, dispositivo.id, dispositivo.name, dispositivo.default));
   }
@@ -323,9 +323,9 @@ function marcarUmaLista(chave, lista, aberto) {
     botao.dataset.escolhido = escolhido ? "sim" : "nao";
 
     let marca = "";
-    if (aberto !== null && aberto === id) marca = "EM USO";
-    else if (escolhido) marca = "ESCOLHIDO";
-    else if (botao.dataset.padrao === "sim") marca = "PADRÃO";
+    if (aberto !== null && aberto === id) marca = "Em uso";
+    else if (escolhido) marca = "Escolhido";
+    else if (botao.dataset.padrao === "sim") marca = "Padrão";
 
     const alvo = botao.querySelector(".server-dispositivo-marca");
     if (alvo) alvo.textContent = marca;
@@ -374,8 +374,8 @@ function marcarUmaLista(chave, lista, aberto) {
       resolvido = nomeDe[chave].get(aberto);
     }
     nome.textContent = resolvido
-      ? `PADRÃO DA MÁQUINA · ${resolvido}`
-      : "PADRÃO DA MÁQUINA";
+      ? `Padrão do sistema · ${resolvido}`
+      : "Padrão do sistema";
   }
 }
 
@@ -397,7 +397,7 @@ function desenharNivel(snapshot) {
     const abertura = snapshot
       ? ABERTURA_DO_AUDIO[snapshot.abertura_do_audio] ?? ABERTURA_DO_AUDIO.fora_de_sala
       : null;
-    medidor.textContent = abertura?.medidor ?? "— SEM SESSÃO";
+    medidor.textContent = abertura?.medidor ?? "— sem conexão";
     // **A frase de baixo sai do mesmo estado que a de cima** — U08. Ela era
     // fixa, e dizia «Fale normalmente: os blocos sobem com a sua voz» debaixo
     // de um medidor que acabara de dizer que não há sessão de áudio.
@@ -478,7 +478,7 @@ function desenharIdentidade(snapshot) {
   // não um símbolo.
   const foraDeSessao = !snapshot;
   alvo.textContent = foraDeSessao
-    ? "você ainda não entrou num servidor"
+    ? "Você ainda não entrou num servidor"
     : (apelido === "" ? "sem apelido reservado aqui" : apelido);
   alvo.classList.toggle("ausente", foraDeSessao || apelido === "");
 
@@ -487,8 +487,8 @@ function desenharIdentidade(snapshot) {
   const frase = $("server-identidade-frase");
   if (!frase) return;
   frase.textContent = foraDeSessao
-    ? "A sua chave é deste aparelho e vale em todo servidor. O apelido é de cada servidor."
-    : "Neste servidor o seu apelido é preso à sua chave: ninguém mais consegue usá-lo.";
+    ? "Sua identidade fica neste aparelho e é a mesma em todos os servidores. O nome que aparece pode mudar de um servidor para outro."
+    : "Neste servidor, seu nome está reservado para a sua identidade: ninguém mais pode usá-lo.";
 }
 
 /**
@@ -515,10 +515,10 @@ async function desenharPreviasConsentidas() {
   const itens = dominios.map((dominio) => {
     const item = elemento("li", "server-lista-item");
     item.append(elemento("span", "server-lista-valor", dominio));
-    const botao = elemento("button", "server-lista-acao", "ESQUECER");
+    const botao = elemento("button", "server-lista-acao", "Esquecer");
     botao.type = "button";
     botao.dataset.esquecerPrevia = dominio;
-    botao.title = `imagens de ${dominio} voltam a pedir permissão antes de serem buscadas`;
+    botao.title = `Imagens de ${dominio} voltam a pedir permissão antes de aparecer`;
     item.append(botao);
     return item;
   });
@@ -595,8 +595,8 @@ async function desenharQualidadeDaVoz() {
     // número que ninguém escolheu, mostrado como escolha, faz a pessoa achar que
     // já mexeu nisso.
     valor.textContent = controlesDaVoz.abertura_escolhida
-      ? `${controlesDaVoz.abertura_dbfs.toFixed(1)} dBFS`
-      : `${controlesDaVoz.abertura_dbfs.toFixed(1)} dBFS · padrão`;
+      ? `Sensibilidade: ${controlesDaVoz.abertura_dbfs.toFixed(1)} dB`
+      : `Sensibilidade: ${controlesDaVoz.abertura_dbfs.toFixed(1)} dB · padrão`;
   }
   const padrao = $("server-sensibilidade-padrao");
   if (padrao) padrao.hidden = !controlesDaVoz.abertura_escolhida;
@@ -703,7 +703,7 @@ $("server-testar-microfone")?.addEventListener("click", async () => {
   // Foi parado, abandonado ou trocado enquanto a abertura estava pendente: não reabre a UI (o fechar que PARAR enfileirou encerra este).
   if (minha !== geracaoDoTeste) return;
   abrindoOTeste = false;
-  $("server-testar-microfone").textContent = "PARAR O TESTE";
+  $("server-testar-microfone").textContent = "Parar o teste";
   $("server-ouvir-microfone").hidden = false;
   $("server-nivel-da-voz").hidden = false;
   // Dez vezes por segundo: o medidor tem de acompanhar a fala, e um quadro de
@@ -725,7 +725,7 @@ $("server-ouvir-microfone")?.addEventListener("click", async () => {
   // O teste mudou (parou, ou outro começou) enquanto a resposta vinha: ela não toca a UI de quem não a pediu.
   if (minha !== geracaoDoTeste) return;
   botao.setAttribute("aria-pressed", ligado ? "true" : "false");
-  botao.textContent = ligado ? "PARAR DE OUVIR" : "OUVIR-ME";
+  botao.textContent = ligado ? "Parar de ouvir" : "Ouvir a minha voz";
 });
 
 /** Lê o teste e desenha o medidor. */
@@ -760,10 +760,10 @@ async function lerOTesteDeMicrofone(minha) {
   // «o produto sabe e não conta» na forma em que ele custa mais.
   const subiu = controlesDaVoz && estado.corte_dbfs > controlesDaVoz.abertura_dbfs + 0.5;
   $("server-nivel-frase").textContent =
-    `${estado.nivel_dbfs.toFixed(1)} dBFS · ` +
-    `${estado.aberto ? "TRANSMITINDO" : "em silêncio"} · ` +
-    `${estado.aberturas} abertura${estado.aberturas === 1 ? "" : "s"}` +
-    (subiu ? ` · corte em ${estado.corte_dbfs.toFixed(1)} dBFS pelo ruído da sala` : "");
+    `${estado.aberto ? "Falando" : "Em silêncio"} · ` +
+    `o microfone ligou ${estado.aberturas} ${estado.aberturas === 1 ? "vez" : "vezes"}` +
+    ` · nível ${estado.nivel_dbfs.toFixed(1)} dB` +
+    (subiu ? ` · o barulho do ambiente está alto; o microfone só liga com voz mais forte (a partir de ${estado.corte_dbfs.toFixed(1)} dB)` : "");
 }
 
 /** Fecha o teste e devolve os botões ao estado parado. */
@@ -778,12 +778,12 @@ async function pararOTesteDeMicrofone() {
   // **A UI volta ao parado AGORA, antes do `await`**: o fechar pode demorar, e um COMEÇAR novo no meio dele não pode ser re-rotulado nem
   // escondido por um reset que chegasse depois.
   const botao = $("server-testar-microfone");
-  if (botao) botao.textContent = "COMEÇAR O TESTE";
+  if (botao) botao.textContent = "Começar o teste";
   const ouvir = $("server-ouvir-microfone");
   if (ouvir) {
     ouvir.hidden = true;
     ouvir.setAttribute("aria-pressed", "false");
-    ouvir.textContent = "OUVIR-ME";
+    ouvir.textContent = "Ouvir a minha voz";
   }
   const medidor = $("server-nivel-da-voz");
   if (medidor) medidor.hidden = true;
@@ -848,7 +848,7 @@ async function abrirServer(origem) {
   // A recusa da seção do servidor some junto: ela é sobre o arquivo que alguém
   // escolheu da última vez, e reabrir a tela não é tentar de novo.
   $("server-servidor-erro").hidden = true;
-  $("server-voltar-texto").textContent = VOLTA[origem] ?? "VOLTAR";
+  $("server-voltar-texto").textContent = VOLTA[origem] ?? "Voltar";
   // **A faixa de contexto certa no primeiro quadro.** A tela já está visível
   // (`hidden = false` acima), e o primeiro `await` desta função entrega o
   // quadro ao navegador. `atualizarServer` escreve a faixa antes do primeiro
@@ -900,7 +900,7 @@ function desenharTeclaDeColar() {
     navigator.userAgentData?.platform ?? navigator.platform ?? "",
   ).toLowerCase();
   const ehMac = plataforma.includes("mac");
-  const texto = ehMac ? "CMD+V" : "CTRL+V";
+  const texto = ehMac ? "Cmd+V" : "Ctrl+V";
   if (tecla.textContent !== texto) tecla.textContent = texto;
 }
 
@@ -986,7 +986,7 @@ function desenharContextoDaSessao() {
     Open: "microfone aberto",
   }[retrato.voice_mode] ?? "microfone aberto");
   const partes = [
-    sala ? `Na sala ${sala.name}` : "Fora de sala",
+    sala ? `Na sala ${sala.name}` : "Fora das salas",
     retrato.muted ? "microfone mudo" : comoAbre,
 
   ];
@@ -1008,11 +1008,11 @@ function fecharServer() {
   // alguém clicou em VOLTAR.
   if (typeof haRascunhoPorSalvar === "function" && haRascunhoPorSalvar()) {
     abrirConfirmacao(
-      "SAIR SEM SALVAR?",
-      "Você mudou quais MODs este servidor exige e ainda não salvou.\n" +
-        "Sair agora descarta essas mudanças — o servidor continua exigindo o " +
-        "conjunto de antes.",
-      "SAIR SEM SALVAR",
+      "Sair sem salvar?",
+      "Você mudou os mods deste servidor e ainda não salvou.\n" +
+        "Se sair agora, as mudanças se perdem e o servidor continua com a " +
+        "lista anterior.",
+      "Sair sem salvar",
       () => {
         descartarORascunho();
         fecharServerMesmo();
@@ -1319,7 +1319,7 @@ async function desenharEstadoDoServidor() {
     topo.className = "server-bloco-topo";
     const nome = document.createElement("h3");
     nome.className = "server-bloco-nome";
-    nome.textContent = "VERSÕES DE QUEM ENTRA";
+    nome.textContent = "Versões de quem entra";
     topo.append(nome);
     // No corpo, como os outros blocos do painel: direto no bloco, a frase
     // encostava na borda (1 px, medido no roteiro `apps-mais-novos.js`).
@@ -1362,14 +1362,14 @@ async function desenharEstadoDoServidor() {
 function desenharRegraDoIcone() {
   if (!regrasDoIcone) return;
   $("server-icone-regra").textContent =
-    "Qualquer imagem. Ela é reduzida a um distintivo de até " +
+    "Qualquer imagem. Ela é reduzida a um ícone de até " +
     `${regrasDoIcone.lado} pixels e ${emKibibytes(regrasDoIcone.limite_bytes)} ` +
-    "antes de ir para quem está conectado.";
+    "antes de ser enviada aos outros.";
 }
 
 /** `8 KiB` — o teto como uma pessoa o lê. */
 function emKibibytes(bytes) {
-  return `${Math.round(bytes / 1024)} KiB`;
+  return `${Math.round(bytes / 1024)} KB`;
 }
 
 /**
@@ -1384,13 +1384,13 @@ function emKibibytes(bytes) {
 function fraseDeIcone(falha) {
   if (falha === "IconNotAPicture") {
     return (
-      "ESTE ARQUIVO NÃO SERVE COMO IMAGEM DESTE SERVIDOR.\n" +
-      "PNG, JPEG, WebP e GIF servem; o que o app não conseguir abrir como imagem, não."
+      "Este arquivo não pode ser usado como imagem do servidor.\n" +
+      "Use PNG, JPEG, WebP ou GIF que o app consiga abrir."
     );
   }
   if (falha && typeof falha === "object" && falha.IconTooBig) {
     const teto = emKibibytes(falha.IconTooBig.limit_bytes);
-    return `ESTA IMAGEM É PESADA DEMAIS.\nO máximo é ${teto}.`;
+    return `Imagem grande demais.\nO máximo é ${teto}.`;
   }
   return fraseDeErro(falha);
 }
@@ -1514,9 +1514,9 @@ function desenharAndamentoDoDownload(andamento) {
   if (!andamento.total) {
     naoMedido(
       barra,
-      "não dá para saber quanto falta — só quanto já veio",
+      "Baixando…",
     );
-    contagem.textContent = `${emMegabytes(andamento.baixados)} até agora`;
+    contagem.textContent = `Baixando… (${emMegabytes(andamento.baixados)} até agora)`;
     return;
   }
 
@@ -1541,14 +1541,14 @@ function desenharAchado(nova) {
   atualizacaoAchada = nova ?? null;
   if (!nova) {
     achado.hidden = true;
-    $("atualizacao-estado").textContent = "VOCÊ ESTÁ NA ÚLTIMA VERSÃO.";
+    $("atualizacao-estado").textContent = "Você está na versão mais recente.";
     return;
   }
 
   // «da X para a Y», e não uma seta: a face de dados embarcada não tem seta, e
   // as duas versões escritas por extenso são o que uma pessoa compara.
   $("atualizacao-estado").textContent =
-    `HÁ VERSÃO NOVA: da ${nova.instalada} para a ${nova.versao}.`;
+    `Nova versão disponível: ${nova.versao} (você tem a ${nova.instalada}).`;
 
   // **A que muda a versão do servidor é dita aqui também** (E4 da 0.17), e não
   // só no aviso: quem lê as notas antes de apertar já sabe o que o aviso vai
@@ -1557,7 +1557,7 @@ function desenharAchado(nova) {
   const fronteira = nova.fronteira;
   if (nova.pede_aviso && fronteira?.tipo === "cruza") {
     muda.textContent =
-      `MUDA A VERSÃO DO SERVIDOR. Quem ficar na ${nova.instalada} não conversa com a ${nova.versao}.` + (nova.adiada ? ` ${FRASES_DA_TRAVESSIA.adiadaAntes}` : "");
+      `Esta atualização muda a versão do servidor. Quem continuar na ${nova.instalada} não vai conseguir conversar com quem estiver na ${nova.versao}.` + (nova.adiada ? ` ${FRASES_DA_TRAVESSIA.adiadaAntes}` : "");
     muda.hidden = false;
   } else if (nova.pede_aviso) {
     muda.textContent = FRASES_DA_TRAVESSIA.naoSabe;
@@ -1734,7 +1734,7 @@ async function procurarAtualizacao() {
   const erro = $("atualizacao-erro");
   botao.disabled = true;
   erro.hidden = true;
-  $("atualizacao-estado").textContent = "PROCURANDO…";
+  $("atualizacao-estado").textContent = "Procurando…";
   try {
     desenharAchado(await invoke("procurar_atualizacao"));
   } catch (falha) {
@@ -1774,9 +1774,9 @@ async function instalarAtualizacao(confirmada = null) {
   procurar.disabled = true;
   erro.hidden = true;
   $("atualizacao-estado").textContent =
-    "BAIXANDO E CONFERINDO A ASSINATURA. O SEELE VAI FECHAR E ABRIR DE NOVO SOZINHO.";
+    "Baixando e conferindo a atualização. O SEELE vai fechar e abrir de novo sozinho.";
   $("atualizacao-andamento").hidden = false;
-  naoMedido($("atualizacao-barra"), "o download ainda não relatou nada");
+  naoMedido($("atualizacao-barra"), "Começando o download…");
   $("atualizacao-baixados").textContent = "";
 
   try {
@@ -2014,7 +2014,7 @@ if ($("server-tecla-falar")) {
     botao.dataset.ouvindo = "sim";
     // O rótulo muda junto da cor: `06-clientes-gui.md` proíbe informação que
     // só a cor carregue, e «este botão está esperando» é informação.
-    botao.textContent = "APERTE UMA TECLA";
+    botao.textContent = "Aperte uma tecla";
   });
 
   // Fase de captura: esta janela tem outros ouvintes de `keydown`, e enquanto
@@ -2161,8 +2161,8 @@ function marcarOTomDosMods() {
   if (!lista) return;
   for (const estado of lista.querySelectorAll(".mods-estado")) {
     const frase = estado.textContent;
-    const tom = frase.startsWith("ATIVO") ? "ativo"
-      : frase.startsWith("SELECIONADO") || frase.startsWith("SERÁ") ? "pendente"
+    const tom = frase.startsWith("Ativo") ? "ativo"
+      : frase.startsWith("Vai ser") ? "pendente"
         : "neutro";
     if (estado.dataset.tom !== tom) estado.dataset.tom = tom;
   }
