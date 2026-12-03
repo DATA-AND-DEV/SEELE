@@ -1391,7 +1391,10 @@ exec "{}" "$@"
             .env("FALSO_SSH_HEAD", &self.commit)
             .env_remove("GITHUB_TOKEN")
             .env_remove("GH_TOKEN")
-            .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD");
+            .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+            // Quem publica pode tê-la exportada (o publicar-2.0.0.zsh exporta), e
+            // ela muda a linha da bateria: cada teste que a quer, a pede.
+            .env_remove("SEELE_BATERIA_SEM_WINDOWS");
         for (chave, valor) in ambiente {
             if valor.is_empty() {
                 comando.env_remove(chave);
@@ -2571,6 +2574,48 @@ fn o_validado_diz_o_windows_mesmo_quando_so_refaz_a_publicacao() {
         saida.corpos.contains("e no Windows (testes) sobre ")
             && saida.corpos.contains(&format!("`{validado}`")),
         "a versão validada nas duas máquinas saiu sem dizer o Windows:\n{}",
+        saida.corpos
+    );
+}
+
+#[test]
+fn sem_os_testes_do_windows_a_linha_da_bateria_nao_afirma_o_windows() {
+    // A 2.0.0 saiu validada só no Mac, por decisão do dono: os testes do
+    // workspace no Windows não couberam no disco de lá. Com
+    // SEELE_BATERIA_SEM_WINDOWS=sim a página não pode dizer que rodaram, e diz
+    // que não rodaram.
+    let Some(bancada) = Bancada::nova() else {
+        return;
+    };
+    let validado = bancada.commit.clone();
+    escrever(
+        &bancada.repo.join("entrega/SEELE_1.2.3_aarch64.dmg"),
+        "dmg de mentira\n",
+        false,
+    );
+    let saida = bancada.rodar(
+        &[
+            "1.2.3",
+            "--pular",
+            "macos,windows,linux",
+            "--validado",
+            &validado,
+        ],
+        &[("SEELE_BATERIA_SEM_WINDOWS", "sim")],
+    );
+
+    assert_eq!(
+        saida.estado, 0,
+        "a rodada que só publica tinha que passar:\n{}",
+        saida.texto
+    );
+    assert!(
+        !saida.corpos.contains("e no Windows (testes)")
+            // Os corpos vêm em JSON, com os acentos escapados: confere-se o
+            // trecho sem acento.
+            && saida.corpos.contains("Os testes do workspace no Windows n")
+            && saida.corpos.contains(&format!("`{validado}`")),
+        "a linha da bateria afirmou o Windows, ou calou que ele não rodou:\n{}",
         saida.corpos
     );
 }
