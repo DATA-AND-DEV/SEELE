@@ -473,7 +473,7 @@
    O desenho escreve os títulos e rótulos em caixa de frase («Seu perfil»,
    «Nome da sala»). O texto continua o mesmo no DOM; a caixa baixa com a
    primeira letra alta é só apresentação, e só onde não há sigla no meio. */
-.nomear-titulo, .nomear-campo > .rotulo { text-transform: lowercase; }
+.nomear-titulo, .nomear-campo > .rotulo { text-transform: none; }
 .nomear-titulo::first-letter, .nomear-campo > .rotulo::first-letter { }
 .perfil-rotulo-nota { font-weight: 400; color: var(--seele-osso-apagado); }
 .perfil-rotulo-nota::first-letter { text-transform: none; }

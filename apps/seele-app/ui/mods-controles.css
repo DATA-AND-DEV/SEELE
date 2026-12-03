@@ -411,7 +411,7 @@ button.regiao-de-mod-parte[data-forma="link"] {
   width: auto;
   max-width: 12ch;
   font-variant-numeric: tabular-nums;
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 /* Um controle inválido é dito por borda **e** por texto: a mensagem sai de

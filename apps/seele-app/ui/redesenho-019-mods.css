@@ -206,7 +206,7 @@
   white-space: nowrap;
 }
 :root:not([data-casca="celular"]) .canal-cabecalho-mods > .contribuicao-de-mod::before {
-  content: "MOD ·";
+  content: "Mod ·";
   flex: 0 0 auto;
   color: var(--seele-rotulo-painel);
 }
@@ -296,7 +296,7 @@
   letter-spacing: var(--seele-tracking-rotulo);
   color: var(--seele-rotulo-painel);
 }
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem::before { content: "MOD · "; }
+:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem::before { content: "Mod · "; }
 :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo {
   padding: 0 12px;
   font-family: var(--seele-display);
@@ -468,7 +468,7 @@
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso);
 }
 :root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { }
@@ -533,7 +533,7 @@
   gap: 8px;
   width: fit-content;
   max-width: 100%;
-  text-transform: lowercase;
+  text-transform: none;
 }
 :root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { }
 :root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
@@ -675,7 +675,7 @@
 :root:not([data-casca="celular"]) #vista-chamada .chamada-chat:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-chat .glifo { width: 16px; height: 16px; }
 :root:not([data-casca="celular"]) #vista-chamada .chamada-campo .rotulo { font-size: 0; }
-:root:not([data-casca="celular"]) #vista-chamada .chamada-campo .rotulo::before { content: "NO AR ·"; font-size: 11px; }
+:root:not([data-casca="celular"]) #vista-chamada .chamada-campo .rotulo::before { content: "No ar ·"; font-size: 11px; }
 
 /* A barra de baixo (0.19, pedido do dono: «tire esse fundo preto»): uma
    bandeja de vidro, a mesma do compositor do chat — `--seele-vidro`, a borda do

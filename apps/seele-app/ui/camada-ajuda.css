@@ -176,7 +176,7 @@
   font-family: var(--seele-mono);
   font-size: var(--seele-t-dado);
   font-weight: 700;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso);
 }
 
@@ -200,7 +200,7 @@
   font-weight: 400;
   letter-spacing: 0;
   text-align: center;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-laranja-nerv);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);

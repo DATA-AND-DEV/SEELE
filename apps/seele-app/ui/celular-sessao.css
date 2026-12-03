@@ -498,7 +498,7 @@
 /* O título de AJUSTES é uma palavra do produto, em caixa alta; o do servidor é
    um nome próprio e fica como está. */
 :root[data-casca="celular"] #tela-sessao[data-aba="ajustes"] .cel-topo-titulo {
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] #tela-sessao[data-aba="ajustes"] .cel-topo-titulo::first-letter {
@@ -1171,7 +1171,7 @@
   font-size: calc(30px * var(--cel-escala));
   letter-spacing: var(--seele-tracking-cartela);
   line-height: 1.1;
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] .painel-pessoas .pessoas-cartela > span:first-child::first-letter {
@@ -1913,7 +1913,7 @@
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   text-decoration: underline;
   color: var(--seele-laranja-nerv);
 }
@@ -1976,7 +1976,7 @@
   flex: 1 1 auto;
   min-width: 0;
   /* Frase, e não caixa alta: «Este servidor», e não «ESTE SERVIDOR». */
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] #tela-server .cel-ajustes-lista :is(.server-secao, .cel-ajustes-acao) > .server-secao-texto::first-letter,
@@ -2332,7 +2332,7 @@
   font-size: calc(32px * var(--cel-escala));
   letter-spacing: var(--seele-tracking-cartela);
   line-height: 1.1;
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] #tela-server .server-titulo::first-letter {

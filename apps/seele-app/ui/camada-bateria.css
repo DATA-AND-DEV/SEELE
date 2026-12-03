@@ -147,7 +147,7 @@
   font-family: var(--seele-ui);
   font-size: 14px;
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso-apagado);
 }
 

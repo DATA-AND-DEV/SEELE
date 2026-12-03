@@ -557,7 +557,7 @@
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   font-weight: 400;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso-apagado);
   background: none;
   border: 0;
@@ -568,7 +568,7 @@
 /* O título em frase, e não em caixa alta: «Entrar em casa.seele.sh?». */
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-titulo {
   font-size: calc(30px * var(--cel-escala));
-  text-transform: lowercase;
+  text-transform: none;
 }
 
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-titulo::first-letter {
@@ -579,7 +579,7 @@
   font-family: var(--seele-ui);
   font-size: calc(14px * var(--cel-escala));
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso-apagado);
 }
 
@@ -601,7 +601,7 @@
 }
 
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-campo > .rotulo {
-  text-transform: lowercase;
+  text-transform: none;
 }
 :root[data-casca="celular"] .cel-entrada[data-tipo="entrar-em"] .cel-entrada-campo > .rotulo::first-letter {
 }

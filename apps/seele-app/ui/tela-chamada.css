@@ -843,7 +843,7 @@ body[data-cinema="sim"] #palco-imagem {
  * pessoa entrou aqui para ver.
  */
 body[data-cinema="sim"]::after {
-  content: "ESC PARA SAIR DA TELA CHEIA";
+  content: "Esc para sair da tela cheia";
   position: fixed;
   bottom: 24px;
   left: 50%;

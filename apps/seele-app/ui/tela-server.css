@@ -1824,7 +1824,7 @@
     font-size: 26px;
     line-height: 1.1;
     letter-spacing: var(--seele-tracking-cartela);
-    text-transform: lowercase;
+    text-transform: none;
   }
   .server-marca-titulo::first-letter { }
 
@@ -1838,7 +1838,7 @@
     color: color-mix(in srgb, var(--seele-osso) 85%, var(--seele-negro-painel));
   }
   .server-secao-icone { display: none; }
-  .server-secao-nome { text-transform: lowercase; }
+  .server-secao-nome { text-transform: none; }
   .server-secao-nome::first-letter { }
   #secao-mods .server-secao-nome { text-transform: none; }
   .server-secao:hover { background: var(--seele-controle); }
@@ -1885,7 +1885,7 @@
   .server-titulo {
     font-size: 34px;
     letter-spacing: var(--seele-tracking-cartela);
-    text-transform: lowercase;
+    text-transform: none;
   }
   .server-titulo::first-letter { }
   .server-corpo:has(#painel-mods:not([hidden])) .server-titulo { text-transform: none; }
@@ -1910,7 +1910,7 @@
     font-weight: 600;
     letter-spacing: 0;
     line-height: 1.6;
-    text-transform: lowercase;
+    text-transform: none;
     color: var(--seele-osso);
   }
   #painel-audio .server-campo > .rotulo::first-letter { }
@@ -1942,7 +1942,7 @@
     white-space: nowrap;
   }
   #painel-atualizacao .server-bloco { position: relative; }
-  #painel-atualizacao #atualizacao-estado { text-transform: lowercase; font-size: 16px; }
+  #painel-atualizacao #atualizacao-estado { text-transform: none; font-size: 16px; }
   #painel-atualizacao #atualizacao-estado::first-letter { }
   #painel-atualizacao #atualizacao-andamento {
     max-width: 760px;
