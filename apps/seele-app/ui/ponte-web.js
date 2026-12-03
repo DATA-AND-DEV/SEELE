@@ -1110,6 +1110,7 @@ async function abrirASessaoPelaPonte({ alvo, nickname, joinSecret, server, prepa
       envelope: alvo.envelope ?? null,
       segredoCego: preparacao?.segredoCego ?? null,
       esperado: Boolean(alvo.cego),
+      emitir: (evento) => emitirSeAberta(evento),
       aoSaberCego: () => {
         const impressao = sessao.alvo?.impressao;
         if (impressao) identidadeDaPagina().then((identidade) => identidade.lembrarAAparencia(impressao, { cego: true })).catch(() => {});
@@ -3826,6 +3827,20 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // com o desbanir na larga (`SO_NA_CASCA_LARGA`). Responder é o
   // `send_message` de cima, com `repliesTo`.
   editar_mensagem: pelaSessaoComCifra("editar_mensagem"),
+  // **O servidor cego** (ADR 0076), como no app: o convite com a chave (o
+  // token chega no evento `ConviteCegoCriado`, com o segredo para o link) e o
+  // aviso ao dono.
+  criar_convite_cego: ({ observacao = "", entraDireto = false } = {}) =>
+    comASessao(async (sessao) => {
+      if (!sessao.cego?.ativo()) return Promise.reject("NotConnected");
+      sessao.cego.criarConvite(observacao, entraDireto);
+      return null;
+    }),
+  link_do_convite_cego: ({ token, segredo = null } = {}) =>
+    comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_convite")({
+      endereco: sessao.alvo?.endereco, impressao: sessao.alvo?.impressao, token, segredo,
+    })),
+  dispensar_aviso_cego: pelaSessao("cego_dispensar_aviso"),
   desbanir_pessoa: pelaSessao("desbanir_pessoa"),
   listar_banidos: pelaSessao("listar_banidos"),
   banidos: pelaSessao("banidos"),

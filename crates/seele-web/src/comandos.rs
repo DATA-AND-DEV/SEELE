@@ -234,6 +234,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "cego_abertas",
     "cego_canal_de",
     "cego_chaves",
+    "cego_link_do_convite",
     "cego_dispensar_aviso",
     "cego_esperar",
     "cego_mandar",
@@ -828,6 +829,21 @@ fn atender_na_sessao(
         }
         // As trancadas de todos os canais, e quem sou eu (o autor que vai nos
         // dados associados do que esta página cifra).
+        // O link de um convite com a chave (o `link_do_convite_cego` do app):
+        // o endereço por onde a página entrou, a impressão, o token que o
+        // servidor deu e o `cego=` que o chaveiro sorteou.
+        "cego_link_do_convite" => {
+            let mut convite = seele_proto::uri::Convite::novo(a.texto("endereco")?);
+            convite.impressao_digital = Some(a.texto("impressao")?);
+            convite.token = Some(a.texto("token")?);
+            if let Some(segredo) = a
+                .texto_opcional("segredo")?
+                .and_then(|s| seele_proto::cego::segredo_do_link(&s).ok())
+            {
+                convite = convite.com_segredo_cego(segredo);
+            }
+            Ok(json!(convite.to_string()))
+        }
         // O canal de uma mensagem conhecida: a edição cega cifra para ele.
         "cego_canal_de" => {
             let id = a.u64("message")?;
@@ -4174,6 +4190,16 @@ mod tests {
             json!({ "trancada": true, "nao_abriu": false })
         );
 
+        let link = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_link_do_convite",
+            json!({ "endereco": "casa.exemplo:8383", "impressao": "ab".repeat(32), "token": "TOK",
+                    "segredo": seele_proto::cego::segredo_para_o_link(&[5; 32]) }),
+        );
+        let lido = seele_proto::uri::analisar(link.resposta.as_str().unwrap()).unwrap();
+        assert_eq!(lido.token.as_deref(), Some("TOK"));
+        assert_eq!(lido.segredo_cego.map(|s| s.0), Some([5; 32]));
         let canal = atender(
             &mut ligacao,
             &mut chaves,

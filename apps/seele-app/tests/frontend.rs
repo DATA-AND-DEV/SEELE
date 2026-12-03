@@ -12478,7 +12478,7 @@ fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
         ("ponte-web.js", "segredoCego: preparacao?.segredoCego ?? null,"),
         (
             "cego-web.js",
-            "function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {} }) {",
+            "function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {",
         ),
         ("cego-web.js", "let convite = segredoCego ?? null;"),
         (

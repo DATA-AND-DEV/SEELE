@@ -196,7 +196,7 @@ async function envelopeDoPedidoWeb(envelope, chave) {
  *   de antes): o `.wasm` recusa o claro antes do `CegoEstado`.
  * - `aoSaberCego()`: o servidor disse que é cego (a ponte o lembra no registro).
  */
-function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {} }) {
+function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {
   let cego = null;
   let carregando = null;
   let aberto = false;
@@ -208,6 +208,8 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
   const fila = [];
   /** Quem espera um `CegoRemetente`, na ordem dos pedidos. */
   const remetentes = [];
+  /** Os segredos dos convites pedidos, na ordem: o token chega depois. */
+  const convitesPedidos = [];
   /** O claro de cada envio, pela chave do cliente: o reenvio cifra de novo. */
   const enviados = new Map();
   const contas = { recebidas: 0, abertas: 0, naoAbriram: 0, semEnvelope: 0, midiaSemChave: 0, midiaNaoAbriu: 0 };
@@ -290,6 +292,11 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
         for (const enviar of recebido.enviar ?? []) atender("cego_mandar", { mensagem: enviar });
         espelhar(recebido, recebido.criou_a_primeira);
         if (recebido.remetente != null) remetentes.shift()?.resolver(recebido.remetente);
+        // O convite com a chave que esta página pediu: a tela monta o link
+        // (`link_do_convite_cego`), como no app.
+        if (recebido.convite_criado != null) {
+          emitir({ ConviteCegoCriado: { token: recebido.convite_criado, segredo: convitesPedidos.shift() ?? null } });
+        }
         if (recebido.chaves_novas) abrirAsTrancadas();
       }
       abrirAsTrancadas();
@@ -438,6 +445,7 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
       const feito = cego.operar({ Convite: { observacao: String(observacao), entra_direto: Boolean(entraDireto) } });
       if (feito.erro) throw feito.erro;
       for (const enviar of feito.enviar ?? []) atender("cego_mandar", { mensagem: enviar });
+      convitesPedidos.push(feito.segredo);
       return feito.segredo;
     },
     /** A sessão acabou: o chaveiro (e a chave do grupo) some com ela. */
@@ -445,6 +453,7 @@ function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esper
       if (fechado) return;
       fechado = true;
       for (const quem of remetentes.splice(0)) quem.rejeitar("NotConnected");
+      convitesPedidos.length = 0;
       enviados.clear();
       try {
         cego?.operar("Fechar");
