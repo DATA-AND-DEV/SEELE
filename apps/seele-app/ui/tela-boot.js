@@ -1406,7 +1406,7 @@ function desenharServidoresGuardados(guardados) {
       // peso do HOSPEDAR ao lado: mais discreto, com o nome no rótulo
       // acessível, e a confirmação de sempre antes de qualquer coisa.
       const apagar = elemento("button", "botao-fantasma servidores-apagar", "Apagar");
-      apagar.setAttribute("aria-label", `Apagar ${s.nome || (adotado ? "o servidor que já estava aqui" : s.id)}`);
+      apagar.setAttribute("aria-label", `Apagar ${s.nome || (adotado ? "o servidor que já existia neste computador" : s.id)}`);
       apagar.type = "button";
       apagar.addEventListener("click", () => abrirConfirmacao(
         "Apagar servidor?",

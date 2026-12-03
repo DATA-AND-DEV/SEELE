@@ -2340,7 +2340,7 @@ function seloDoEnvio(mensagem) {
   } else {
     selo.dataset.envio = "falhou";
     const motivo = typeof estado === "object" ? estado.Recusada : null;
-    selo.append(elemento("span", "envio-frase", `Não enviada: ${fraseDaRecusa(motivo)}`));
+    selo.append(elemento("span", "envio-frase", `Não foi salva: ${fraseDaRecusa(motivo)}`));
     semVolta = motivo === "Apagada";
   }
 
@@ -5718,7 +5718,7 @@ async function verPrevia(anexo) {
   // a próxima mensagem, e sumiria então sem motivo à vista.
   if (previasRecolhidas.size > antes) {
     desenharMensagens();
-    if (previa.image) anunciar("Uma prévia antiga foi ocultada para abrir esta.");
+    if (previa.image) anunciar("Uma prévia antiga ficou oculta para economizar espaço e dar lugar a esta.");
   }
 }
 

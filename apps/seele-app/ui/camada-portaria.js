@@ -79,8 +79,8 @@ function comoChegou(pedido) {
   // quem o criou, e o cartão diz qual.
   if (pedido.segredo === "convite-direto") {
     return pedido.observacao === ""
-      ? "Entrou com um convite"
-      : `Entrou com o convite «${pedido.observacao}»`;
+      ? "Entrou direto com um convite"
+      : `Entrou direto com o convite «${pedido.observacao}»`;
   }
   if (pedido.segredo === "convite") {
     return pedido.observacao === ""

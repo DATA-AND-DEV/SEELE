@@ -76,7 +76,7 @@ function criarVistaDaConversaPessoal({ acoes, documento = document }) {
     el.textContent = texto;
     return el;
   };
-  const desenhos = { "Saída de áudio": "fone", VOLTAR: "recuar", "Entrar na conversa": "avancar", "Criar conversa": "avancar", "Copiar link": "anexo", ATENDER: "fone", RECUSAR: "sair", ENVIAR: "avancar", "Ligar microfone": "microfone", "Desligar microfone": "microfone", "Compartilhar tela": "tela", "Parar compartilhamento": "tela", "Trocar tela": "trocar", "Sair da conversa": "xis", CANCELAR: "sair", "Encerrar convite": "sair",
+  const desenhos = { "Saída de áudio": "fone", Voltar: "recuar", "Entrar na conversa": "avancar", "Criar conversa": "avancar", "Copiar link": "anexo", Atender: "fone", Recusar: "sair", Enviar: "avancar", "Ligar microfone": "microfone", "Desligar microfone": "microfone", "Compartilhar tela": "tela", "Parar compartilhamento": "tela", "Trocar tela": "trocar", "Sair da conversa": "xis", Cancelar: "sair", "Encerrar convite": "sair",
     // A câmera tem o desenho dela: sem esta linha o botão caía no `avancar`, a seta de «entrar».
     [FRASES_DA_CAMERA.pessoalLigar]: "camera", [FRASES_DA_CAMERA.pessoalDesligar]: "camera" };
   const rotular = (el, texto) => {

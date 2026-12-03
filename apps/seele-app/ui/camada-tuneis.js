@@ -122,7 +122,7 @@ function desenharUmTunel(entrada) {
     );
   } else if (entrada.estado === "fechada") {
     linha.append(
-      elementoDaFaixa("span", "tunel-porta", `${dono} desconectou`),
+      elementoDaFaixa("span", "tunel-porta", `${dono} em localhost:${entrada.porta} desconectou`),
       `: ${FRASES_DO_TUNEL.fins[entrada.motivo] ?? fraseDoTunel("quedas", entrada.motivo)}`,
     );
   } else {

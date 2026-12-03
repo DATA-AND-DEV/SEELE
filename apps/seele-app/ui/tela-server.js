@@ -143,8 +143,8 @@ function abrirSecao(id) {
       pararOTesteDeMicrofone().catch((falha) => console.warn("teste:", falha));
     }
     if (!atual) continue;
-    // «MODS» é a única sigla do título: o CSS põe o resto em caixa de frase e deixa esta como está.
-    $("server-titulo").textContent = botao.dataset.titulo === "MODS" ? "MODs" : botao.dataset.titulo;
+    // «Mods» se escreve assim (GLOSSARIO), venha o título da navegação em caixa alta ou não.
+    $("server-titulo").textContent = botao.dataset.titulo === "MODS" ? "Mods" : botao.dataset.titulo;
     $("server-subtitulo").textContent = botao.dataset.sub;
     // **Desenhada ao abrir, e não ao subir a janela.** As duas listas de MODS
     // leem disco e perguntam ao servidor hospedado; fazê-lo no arranque

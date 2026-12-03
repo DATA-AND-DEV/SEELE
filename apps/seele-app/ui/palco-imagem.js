@@ -1189,7 +1189,7 @@ function desenharTransmissoes(snapshot) {
   nenhuma.setAttribute("aria-pressed", pedida === null ? "true" : "false");
   nenhuma.title =
     pedida === null
-      ? "Você não está vendo nenhuma tela"
+      ? "Você não está vendo nada agora"
       : "Parar de ver e ficar só no áudio";
   nenhuma.addEventListener("click", () => {
     pararDeVer().catch((falha) => console.warn("parar de ver:", falha));

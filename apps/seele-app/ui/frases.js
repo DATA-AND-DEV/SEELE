@@ -299,8 +299,8 @@ const AVISOS = {
 const PEDIDOS_RECUSADOS = {
   CreateVoiceRoom: "criar a sala de voz",
   CreateChannel: "criar o canal",
-  RenameVoiceRoom: "Renomear a sala de voz",
-  RenameChannel: "Renomear o canal",
+  RenameVoiceRoom: "renomear a sala de voz",
+  RenameChannel: "renomear o canal",
   RenameServer: "renomear o servidor",
   SetNickname: "trocar o seu apelido",
   SetPersonIcon: "trocar a sua imagem",
@@ -725,7 +725,7 @@ function fraseDeEtapa(etapa) {
  * cuja frase por isso diz «deve funcionar».
  */
 const CAMINHOS = {
-  RedeLocal: "Pela mesma rede",
+  RedeLocal: "Mesma rede",
   Ipv6Direto: "Direto pela internet (IPv6)",
   EnderecoPublico: "Pelo endereço público",
   FuroDeNat: "Direto, atravessando o roteador",
@@ -1674,7 +1674,7 @@ function desconhecida(erro) {
 function fraseDoTeto(teto, bytes) {
   return (
     `Longo demais: encurte.\n` +
-    `Cabem ${teto} letras sem acento; uma letra acentuada conta como duas, e um ideograma, como três. Este tem ${bytes}.`
+    `Cabem ${teto} letras sem acento; uma letra acentuada conta como duas, e um ideograma, como três. Este texto conta como ${bytes}.`
   );
 }
 
@@ -2176,7 +2176,7 @@ const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
   // só com senha: quem copia o link na hora de mandar é quem precisa ler isto.
   senhaAParte: "Este servidor tem senha. Mande a senha à parte: ela não vai no link.",
   mostrar: "Mostrar senha",
-  ocultar: "Ocultar",
+  ocultar: "Ocultar senha",
   recusas: Object.freeze({
     Vazia: () => "Digite a senha do servidor.\nPara hospedar sem senha, escolha «Com a sua aprovação».",
     ComEspacoNaPonta: () =>
@@ -4503,7 +4503,7 @@ const FRASES_DOS_CARGOS = Object.freeze({
   salvo: (nome) => `${nome} salvo.`,
   ordenado: (nome, n) => `${nome} agora é o ${n}º.`,
   desatualizado:
-    "Outra pessoa mudou este cargo enquanto você editava.\nSuas mudanças continuam aqui, sem salvar. Confira o que mudou e refaça sobre o atual.",
+    "Outra pessoa mudou este cargo enquanto você editava.\nSuas mudanças continuam aqui, sem salvar. Confira o que mudou e refaça sobre a versão salva.",
   refazer: "Refazer sobre a versão salva",
   refeito: "Suas mudanças agora partem do cargo como ele está. Confira a prévia e salve.",
   mudouFora: (antes, agora) => `Mudou agora: estava ${antes}, ficou ${agora}.`,
@@ -4777,7 +4777,7 @@ const FRASES_DA_FICHA = Object.freeze({
   moderarFora: "Moderar é pelo SEELE no computador.",
   // O estado na ficha de um membro que não está conectado (1.0.1): o nome do
   // grupo da lista, e não um estado que ninguém mediu.
-  foraDoAr: "Desconectados",
+  foraDoAr: "Desconectado",
 });
 
 /**
@@ -4828,7 +4828,7 @@ const FRASES_DA_CONVERSA = Object.freeze({
   // O autocompletar do `@`.
   pessoasParaChamar: "Pessoas para mencionar",
   ninguemComEsseNome: "Ninguém neste servidor com esse nome.",
-  foraDoAr: "desconectado",
+  foraDoAr: "Desconectado",
   // As não lidas de um canal, para quem escuta a tela: o número sozinho ao
   // lado do nome não diz do que é a conta.
   naoLidas: (n) => (n === 1 ? "1 mensagem não lida" : `${n} mensagens não lidas`),
@@ -4860,8 +4860,8 @@ const FRASES_DOS_BANIDOS = Object.freeze({
   semMotivo: "sem motivo escrito",
   motivo: (texto) => `motivo: ${texto}`,
   desbanir: "Retirar banimento",
-  desbanirDe: (quem) => `Desbanir ${quem}`,
-  tituloDeDesbanir: (quem) => `Desbanir ${quem}?`,
+  desbanirDe: (quem) => `Retirar o banimento de ${quem}`,
+  tituloDeDesbanir: (quem) => `Retirar o banimento de ${quem}?`,
   // A consequência, com o nome dentro: o que acontece, o que não acontece, e
   // que o ato tem volta — banir de novo continua sendo possível.
   consequenciaDeDesbanir: (quem) =>
@@ -4994,7 +4994,7 @@ const FRASES_DO_RELAY = Object.freeze({
     token_vazio: "Cole o código de acesso da chave.",
     token_invalido: "O código de acesso não tem espaço nem acento. Copie de novo do painel da Cloudflare.",
     disco: "Não consegui guardar neste computador. Confira o espaço em disco e tente de novo.",
-    sem_chave: "Cole o identificador e o código de acesso e guarde antes de testar.",
+    sem_chave: "Cole o identificador da chave e o código de acesso e guarde antes de testar.",
     sem_aceite: "Leia e aceite o texto acima antes de usar o retransmissor.",
     no_teto: "O uso do mês chegou ao limite: o retransmissor só volta no mês que vem, ou aumentando o limite.",
     chave_recusada: "A Cloudflare recusou a chave. Ela pode ter sido apagada, ou o identificador e o código de acesso não são da mesma chave.",
@@ -5123,7 +5123,7 @@ const FRASES_DA_CONTA_WEB = Object.freeze({
   entrarNoServidor: "Entrar",
   amigos: "Amigos da conta",
   semAmigos: "Nenhum amigo na conta ainda.",
-  ePonte: "ponte",
+  ePonte: "aceita repassar chamadas",
   arquivo: "As identidades que este navegador usava antes de entrar ficam guardadas aqui, sem apagar: os amigos que você tinha nesta página foram somados aos da conta.",
   sincronizando: "Trazendo os servidores e os amigos da conta…",
   recusas: Object.freeze({
@@ -5270,34 +5270,34 @@ const FRASES_DA_PONTE_DE_AMIGO = Object.freeze({
     "Ligada, quando a ligação de um amigo seu não abre de jeito nenhum, ela pode passar por este computador. " +
     "A conversa continua criptografada de ponta a ponta: este computador só repassa, não ouve nem guarda nada, " +
     "mas vê o endereço de internet de cada lado. Só quem está em «Amigos» pode pedir, e quem recebe a ligação aceita antes.",
-  ligada: "Ligada: seus amigos podem usar este computador como ponte.",
-  desligada: "Desligada: ninguém usa este computador como ponte.",
+  ligada: "Ligada: seus amigos podem fazer chamadas por este computador.",
+  desligada: "Desligada: ninguém faz chamadas por este computador.",
   botaoLigar: "Permitir chamadas por este computador",
   botaoDesligar: "Parar chamadas por este computador",
   agoraNao: Object.freeze({
     desligada: "",
     rede_medida:
       "Agora não serve: a rede parece ser de celular ou ter franquia de dados, ou o SEELE não conseguiu saber. " +
-      "Num Mac ligado ao Wi‑Fi de um celular, o SEELE não percebe: desligue a ponte nessa hora.",
+      "Num Mac ligado ao Wi‑Fi de um celular, o SEELE não percebe: pare as chamadas por este computador nessa hora.",
     sem_caminho:
       "Agora não serve: ninguém de fora alcança este computador direto. Para isso, ele precisa de um endereço próprio na internet, " +
-      "ou de um roteador que libere sozinho as portas 8390 a 8394. (Detalhe: IPv6, IP público ou UPnP; portas UDP.) A ponte só funciona com a sua sala pessoal no ar e alcançável.",
+      "ou de um roteador que libere sozinho as portas 8390 a 8394. (Detalhe: IPv6, IP público ou UPnP; portas UDP.) As chamadas por este computador só funcionam com a sua sala pessoal no ar e alcançável.",
     no_teto: "Agora não serve: o uso do mês chegou ao limite. Volta quando o mês virar, ou aumentando o limite.",
     ocupada: "Agora não serve: este computador já está repassando o que pode.",
   }),
-  pronta: "Pronta: se um amigo precisar agora, este computador serve de ponte.",
-  uso: ({ mes, usados, teto }) => `Em ${mes}, passaram ${usados} GB pela ponte, de ${teto} GB.`,
-  tetoGuardado: (gb) => `Limite da ponte guardado: ${gb} GB por mês.`,
+  pronta: "Pronta: se um amigo precisar agora, a chamada dele pode passar por este computador.",
+  uso: ({ mes, usados, teto }) => `Em ${mes}, passaram ${usados} GB de chamadas de amigos por este computador, de ${teto} GB.`,
+  tetoGuardado: (gb) => `Limite de dados para chamadas de amigos salvo: ${gb} GB por mês.`,
   tetoInvalido: "Escreva o limite em GB, um número inteiro de 1 a 10.000.",
   disco: "Não consegui guardar neste computador. Confira o espaço em disco e tente de novo.",
-  naPagina: "A ponte de um amigo é do app do SEELE: no navegador, a página não empresta o computador.",
+  naPagina: "Permitir chamadas por este computador só funciona no app do SEELE: no navegador, a página não repassa chamadas de amigos.",
   // A pergunta a quem recebe, na hora da ligação.
   aceite: ({ quemLiga, quemRepassa }) =>
     `${quemLiga} está ligando, e a conexão direta não abre. Ela pode passar pelo computador de ${quemRepassa}, ` +
     "que não ouve a conversa, mas vê o seu endereço de internet. Aceitar?",
   botaoAceitar: "Aceitar",
   botaoRecusar: "Recusar",
-  aceiteCaducou: "A pergunta da ponte já tinha passado do prazo: a ligação não abriu.",
+  aceiteCaducou: "O prazo para aceitar a chamada pelo computador do amigo acabou: a ligação não abriu.",
 });
 
 // REDE-RELAY-INICIO — por onde a ligação anda, na tela da ligação (alcance,
@@ -5400,10 +5400,10 @@ const FRASES_DA_PONTE_NO_SERVIDOR = Object.freeze({
   explicacao:
     "Quem não alcança este servidor direto pode entrar pelo computador de um amigo dele, que repassa a conversa " +
     "criptografada sem ouvir nada. Ligada, essas pessoas entram sem você precisar aprovar cada uma, e aparecem " +
-    "marcadas na lista de pessoas. Desligada, quem chega pela ponte não entra.",
-  ligada: "Ligada: quem chega pela ponte de um amigo entra, marcado na lista.",
-  desligada: "Desligada: quem chega pela ponte de um amigo não entra.",
-  falhou: "Não consegui ler nem guardar a opção da ponte neste servidor. Tente de novo.",
-  marca: (ponte) => `entrou pela ponte de ${ponte}`,
+    "marcadas na lista de pessoas. Desligada, quem chega pelo computador de um amigo não entra.",
+  ligada: "Ligada: quem chega pelo computador de um amigo entra, marcado na lista.",
+  desligada: "Desligada: quem chega pelo computador de um amigo não entra.",
+  falhou: "Não consegui ler nem salvar a opção «Aceitar entradas pelo computador de um amigo» neste servidor. Tente de novo.",
+  marca: (ponte) => `entrou pelo computador de ${ponte}`,
 });
 // PONTE-NO-SERVIDOR-FIM

@@ -2589,7 +2589,7 @@
     <span id="tel-estado" class="telemetria-estado" data-estado="normal">Normal</span>
     <span class="metrica"><b class="rotulo">Atraso</b> <span id="tel-rtt">·</span></span>
     <span class="metrica"><b class="rotulo">Oscilação</b> <span id="tel-jit">·</span></span>
-    <span class="metrica"><b class="rotulo">Dados perdidos na chamada</b> <span id="tel-loss">·</span></span>
+    <span class="metrica"><b class="rotulo">Perdas</b> <span id="tel-loss">·</span></span>
     <span class="metrica"><b class="rotulo">Voz</b> <span id="tel-codec">·</span></span>
     <!--
       Qual codificador de vídeo está produzindo a transmissão desta pessoa
@@ -2600,7 +2600,7 @@
       um travessão permanente seria uma célula a mais sem dizer nada.
     -->
     <span class="metrica" id="tel-video-celula" hidden><b class="rotulo">Vídeo</b> <span id="tel-video">·</span></span>
-    <span class="metrica"><b class="rotulo">Tempo conectado</b> <span id="tel-uptime">·</span></span>
+    <span class="metrica"><b class="rotulo">Conectado há</b> <span id="tel-uptime">·</span></span>
     <span class="metrica"><b class="rotulo">Sala</b> <span id="tel-voice_room">·</span></span>
     <!--
       A média de sinal da sala ocupada. Ela chega do core já com faixa
@@ -4749,7 +4749,7 @@
        `desenharPonteDeAmigo` (`camada-servidores.js`). -->
   <div class="server-bloco">
     <div class="server-bloco-topo">
-      <h3 class="server-bloco-nome">Deixar meus amigos usarem este computador como ponte</h3>
+      <h3 class="server-bloco-nome">Permitir que amigos façam chamadas por este computador</h3>
       <p class="nota">Desligada por padrão</p>
     </div>
     <div class="server-bloco-corpo">
@@ -4758,12 +4758,12 @@
         <span class="server-dispositivo-nome">
           <span id="ponte-amigo-estado" class="mods-id">—</span>
         </span>
-        <button id="ponte-amigo-ligar" class="botao-fantasma" type="button">Ligar a ponte</button>
+        <button id="ponte-amigo-ligar" class="botao-fantasma" type="button">Permitir chamadas por este computador</button>
       </div>
       <p id="ponte-amigo-agora" class="nota"></p>
       <div class="server-campo">
         <label class="server-nome-campo">
-          <span class="rotulo">Limite da ponte em GB</span>
+          <span class="rotulo">Limite de dados para chamadas de amigos (GB)</span>
           <input id="ponte-amigo-teto" type="number" min="1" max="10000" step="1" inputmode="numeric">
         </label>
         <div class="porta-linha">

@@ -1085,7 +1085,7 @@ $("moderar-banidos-lista").addEventListener("click", (evento) => {
   if (!banido) return;
   const nome = apelidoApresentado(banido.person, banido.nickname);
   armarAto(
-    `${FRASES_DOS_BANIDOS.desbanir} ${nome}`,
+    FRASES_DOS_BANIDOS.desbanirDe(nome),
     FRASES_DOS_BANIDOS.consequenciaDeDesbanir(nome),
     () => invoke("desbanir_pessoa", { person: banido.person }),
     FRASES_DOS_BANIDOS.tituloDeDesbanir(nome),
