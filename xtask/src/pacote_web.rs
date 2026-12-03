@@ -661,8 +661,17 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_721_000;
 ///   da lista conferida). Nenhum crate novo no grafo. O teto deixa a mesma
 ///   folga relativa (0,46%), por decisão do coordenador; outro ramo que mexa
 ///   neste `.wasm` soma a medida dele na integração.
-/// - **03/12/2026 (integração da 2.0.1: as duas linhas de cima juntas):** MEDIDA_DA_INTEGRACAO.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_130_000;
+/// - **03/12/2026 (integração da 2.0.1: as duas linhas de cima juntas),
+///   medido no ramo `entrega/2.0.1`:** as 24 palavras do site e a lista de
+///   quem tem a chave no mesmo `.wasm` dão **3 100 586** (+110 242, 3,69%
+///   sobre os 2 990 344 da base; gzip -9 local, 948 332). É a soma das duas
+///   medidas de cima menos alguns bytes de código que elas compartilham.
+///   Nenhum crate novo no grafo. O teto deixa a mesma folga relativa (0,46%),
+///   arredondada ao milhar para cima como as anteriores, e não autoriza o
+///   próximo crescimento sem nova medida. Na mesma rodada, a página
+///   (`seele_web.wasm`) deu 2 713 837 (gzip -9 784 815) e o cego
+///   (`seele_web_cego.wasm`) 522 113 (gzip -9 196 175), sob os tetos deles.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_115_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
