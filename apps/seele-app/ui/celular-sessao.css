@@ -1564,6 +1564,9 @@
   border-radius: 14px;
 }
 
+/* Com o campo vazio o enviar fica cinza, como no protótipo; ele continua
+   tocável (o desktop decide o que um envio vazio faz). */
+:root[data-casca="celular"] #form-mensagem:has(#campo-mensagem:placeholder-shown) .compor-enviar,
 :root[data-casca="celular"] #form-mensagem .compor-enviar:disabled {
   color: var(--seele-rotulo-painel);
   background: var(--seele-controle);
