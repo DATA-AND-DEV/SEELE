@@ -594,6 +594,7 @@ mod testes {
             plataformas: Vec::new(),
             poderes,
             maquina: false,
+            origens: Vec::new(),
             refused: None,
         };
         let o_que_ve = |instalado: &seele_ffi::mods::ModInstalado| {

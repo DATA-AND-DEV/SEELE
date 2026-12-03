@@ -192,3 +192,18 @@ d10e67f96793d648ec0c5941c7d5c000ada385e4b707e5020b97df3f5f3908c7  v7.json
 #   31/10/2026 no release (`curl` do CLAUDE.md): a mais nova é a v0.18.3, e a
 #   v8 segue sem release.
 b980efbbec57784a030997a64dabd02a65c2dbfc0530593dccfb39ec7b04234f  v8.json
+#
+# ## v9 nasceu em 03/12/2026 (API 9, o importador; ADR 0077), e emenda antes da publicação
+#
+# A v9 é a v8 inteira, mais o poder `importar` e a chave `origens` do
+# manifesto. `MOD_API_VERSION` já está em 9, e por isso ela conta como
+# oferecida: o `check-api` exige a linha dela desde o commit que a cria. Até a
+# v9 sair numa release (a 2.0), cada emenda a refaz aqui, na regra da v6, da v7
+# e da v8, e escreve só o que já foi entregue. Quando sair, ela congela.
+#
+# - Criação (03/12/2026): a v8 com `aceitas = [9, 8, 7, 6]`, a capacidade
+#   `importar` em `capacidades-por-poder`, `manifesto.origens` e o sentido do
+#   poder e das origens, com as recusas novas do manifesto. O `SeeleUI.importar`
+#   (os comandos `importar_*` e a tela de aceite) entra numa emenda, quando a
+#   casca e o app o entregarem.
+91ab08e98c7cd50cb99cdb32b4d14d31e3635ace02358eb6a09e6abe0c95f734  v9.json
