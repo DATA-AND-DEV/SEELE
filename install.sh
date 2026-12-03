@@ -331,6 +331,13 @@ instalar_o_servidor() {
             && convite_ok=sim || convite_ok=nao
         CONVITE_DO_DONO=$(printf '%s\n' "$saida_do_convite" \
             | sed -n 's/^  \(seele:\/\/[^ ]*\).*$/\1/p' | head -n1)
+        # Um `seeled` de antes da 2.0 não conhece o `--dono` e o lê como o
+        # nome de um convite comum: o link sairia, e não faria ninguém dono.
+        if printf '%s\n' "$saida_do_convite" | grep -q 'para --dono'; then
+            convite_ok=nao
+            saida_do_convite="esta versão do seeled não sabe criar o convite do dono (ele chegou na 2.0).
+       Instale a 2.0 ou mais nova: SEELE_VERSION=v2.0.0"
+        fi
         if [ "$convite_ok" = sim ] && [ -n "$CONVITE_DO_DONO" ]; then
             date '+%d/%m/%Y %H:%M' > "${RAIZ}${MARCA_DO_DONO}"
             chown seele:seele "${RAIZ}${MARCA_DO_DONO}"

@@ -449,6 +449,22 @@ fn sem_o_convite_do_dono_num_servidor_novo_o_servico_nao_liga() {
 }
 
 #[test]
+fn um_seeled_que_nao_conhece_o_convite_do_dono_nao_vira_convite_do_dono() {
+    // O `seeled convite` de antes da 2.0 lê `--dono` como o nome do convite:
+    // imprime um link comum, que não faria ninguém dono.
+    let antigo = seeled_de_mentira("antigo", "203.0.113.7")
+        .replace("convite criado para dono", "convite criado para --dono");
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &antigo);
+
+    let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
+
+    assert_ne!(estado, 0, "um convite comum saiu como convite do dono:\n{texto}");
+    assert!(texto.contains("não sabe criar o convite do dono"), "não disse por quê:\n{texto}");
+    assert!(!texto.contains("Abra este link"), "imprimiu o link como se fosse do dono:\n{texto}");
+}
+
+#[test]
 fn um_convite_com_endereco_interno_vem_com_o_aviso_de_trocar() {
     let bancada = Bancada::nova(DEBIAN);
     bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "10.0.0.5"));
