@@ -14,7 +14,7 @@
 //   da coluna de canais (porta `servidor`).
 //
 // Nenhum item aqui faz nada novo: cada um chama o que já existe (`abrirServer`
-// com a porta, `abrirSecao`, `abrirPortaria`, `abrirCargos`, `abrirBanidos`,
+// com a porta, `abrirSecao`, `abrirPortaria`, `abrirCargos`, `abrirModeracao`, `abrirBanidos`,
 // `abrirServidores`, `sairDoServidorParaAEntrada`). E cada um só aparece para
 // quem pode usá-lo, pela mesma regra que já esconde a seção correspondente na
 // configuração — o menu lê o `hidden` dela, em vez de ter uma segunda regra.
@@ -80,8 +80,18 @@ const ITENS_DO_MENU_DO_SERVIDOR = [
   {
     id: "menu-servidor-moderacao",
     texto: () => FRASES_DO_MENU_DO_SERVIDOR.moderacao,
-    // A lista dos banidos aparece na lista de pessoas para quem pode banir.
-    mostra: () => !$("abrir-banidos").hidden && typeof abrirBanidos === "function",
+    // A caixa de escolher quem e o que fazer (expulsar, banir, mover), a do
+    // `Moderação` do protótipo; só para quem tem algum desses verbos.
+    mostra: () => typeof abrirModeracao === "function" && podeModerarPersonos(retratoDoMenuDoServidor),
+    fazer: () => abrirModeracao(null),
+  },
+  {
+    id: "menu-servidor-banidos",
+    texto: () => FRASES_DO_MENU_DO_SERVIDOR.banidos,
+    // A lista dos banidos com o retirar banimento: só para quem pode banir, num
+    // servidor que a conhece (a regra de `podeVerBanidos`, em `camada-moderar.js`).
+    // Até a interface 2.0 a porta morava no pé do painel de pessoas.
+    mostra: () => typeof abrirBanidos === "function" && podeVerBanidos(retratoDoMenuDoServidor),
     fazer: () => abrirBanidos(),
   },
   {

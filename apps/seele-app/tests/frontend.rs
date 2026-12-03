@@ -33982,7 +33982,10 @@ await tick(); liberar(); await pedido; await tick();
 for (const sufixo of ["", "-config"]) {
   confere(`${sufixo}: a linha CONVITE não leva o convite curto`, v("porta-link" + sufixo) === CURTO.convite_curto);
   confere(`${sufixo}: a linha NAVEGADOR não leva o link curto`, v("porta-link-navegador" + sufixo) === CURTO.curto && ve("porta-navegador" + sufixo));
-  confere(`${sufixo}: o código sozinho não aparece`, ve("porta-curto-codigo" + sufixo) && m.$("porta-curto-codigo" + sufixo).textContent.includes(CURTO.codigo));
+  confere(`${sufixo}: o código sozinho não aparece`, ve("porta-curto-codigo" + sufixo) && (sufixo === ""
+    ? m.$("porta-curto-codigo").textContent.includes(CURTO.codigo)
+    // Na configuração o código vai num campo com o seu COPIAR CÓDIGO, e a frase de baixo diz onde digitá-lo.
+    : ve("porta-codigo-linha-config") && v("porta-codigo-config") === CURTO.codigo && m.$("porta-curto-codigo-config").textContent !== ""));
   confere(`${sufixo}: a reserva não aparece`, ve("porta-reserva" + sufixo) && m.$("porta-reserva-nota" + sufixo).textContent !== "");
   confere(`${sufixo}: a reserva não leva o convite completo`, v("porta-link-completo" + sufixo) === CONVITE);
   confere(`${sufixo}: a reserva não leva o link completo do navegador`, v("porta-link-navegador-completo" + sufixo) === NAVEGADOR);
@@ -34001,7 +34004,8 @@ for (const sufixo of ["", "-config"]) {
   confere(`${sufixo}: sem link curto, a linha CONVITE não leva o completo`, v("porta-link" + sufixo) === CONVITE);
   confere(`${sufixo}: sem link curto, a linha NAVEGADOR não leva o completo`, v("porta-link-navegador" + sufixo) === NAVEGADOR);
   confere(`${sufixo}: sem link curto, a reserva aparece`, !ve("porta-reserva" + sufixo));
-  confere(`${sufixo}: sem link curto, o código aparece`, !ve("porta-curto-codigo" + sufixo));
+  confere(`${sufixo}: sem link curto, o código aparece`, !ve("porta-curto-codigo" + sufixo)
+    && (sufixo === "" || (!ve("porta-codigo-linha-config") && v("porta-codigo-config") === "")));
   confere(`${sufixo}: fora do ponto padrão, a linha discreta não aparece`, ve("porta-curto-nota" + sufixo)
     && m.$("porta-curto-nota" + sufixo).textContent === LINK_CURTO_TEXTO);
 }

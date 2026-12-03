@@ -19,6 +19,11 @@
 
 .boas-vindas {
   display: none;
+  /* O brilho da Chama (`::before`, maior que ela) é recortado na borda da
+     seção, em vez de abrir uma rolagem horizontal de alguns pixels
+     (`bancada/entrada-simples.cjs`, 1280 px). */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 :root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
@@ -150,4 +155,12 @@
   .boas-vindas-arte::after {
     display: none;
   }
+}
+/* As ações do protótipo (`Entry.tsx`, `.ent-acoes`): o principal e o
+   secundário lado a lado, sob o subtítulo. */
+.boas-vindas-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: var(--seele-e1);
 }

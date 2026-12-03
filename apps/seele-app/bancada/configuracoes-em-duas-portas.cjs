@@ -18,6 +18,8 @@
 // 5. **nenhuma seção se perdeu**: a soma das duas portas é a lista inteira;
 // 6. **abrir direto uma seção da outra porta troca de porta** (o caminho da
 //    portaria, `abrirSecao("secao-porta")`);
+// 7a. **«Moderação» e «Pessoas banidas» no menu**, para quem pode moderar e
+//    banir: cada um abre a sua caixa (a escolha, a lista dos banidos);
 // 7. **sem hospedar e sem permissão**, o menu não oferece o que não se pode
 //    usar: só «Meus servidores» e «Sair do servidor»;
 // 8. **nunca duas engrenagens lado a lado**: um botão de configuração no rodapé
@@ -92,7 +94,8 @@ function lerATela() {
   const aba = await navegador.newPage({ viewport: { width: 1280, height: 860 } });
   const erros = [];
   aba.on("pageerror", (e) => erros.push(String(e.message).slice(0, 200)));
-  const R = retrato({ server: "Casa do Lago" });
+  // Protocolo 13: um servidor que conhece a lista de banidos («Pessoas banidas»).
+  const R = retrato({ server: "Casa do Lago", protocolo: 13 });
   await aba.addInitScript(ponte, { fixas: respostas(), retrato1: R });
   await aba.goto(`http://127.0.0.1:${servidor.address().port}/`);
   await aba.waitForTimeout(700);
@@ -139,7 +142,7 @@ function lerATela() {
   confere("o nome do servidor abre o menu de quem hospeda, com o foco no primeiro item",
     tela.menu && tela.expandido === "true" && tela.foco === "menu-servidor-configuracoes" &&
       ["menu-servidor-configuracoes", "menu-servidor-convidar", "menu-servidor-pedidos", "menu-servidor-cargos",
-        "menu-servidor-mods", "menu-servidor-meus", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
+        "menu-servidor-moderacao", "menu-servidor-banidos", "menu-servidor-mods", "menu-servidor-meus", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
   await aba.screenshot({ path: path.join(saida, "configuracoes-menu.png") });
 
   // 9. os ícones do protótipo
@@ -220,11 +223,42 @@ function lerATela() {
   await aba.click("#server-fechar");
   await aba.waitForTimeout(250);
 
+  // 7a. «Pessoas banidas» abre a lista dos banidos (o mesmo `abrirBanidos` que
+  // a porta do pé do painel de pessoas chamava), e «Moderação» a escolha.
+  await aba.click("#menu-servidor-abrir");
+  await aba.waitForTimeout(200);
+  await aba.click("#menu-servidor-banidos");
+  await aba.waitForTimeout(300);
+  const banidos = await aba.evaluate(() => ({
+    caixa: !document.getElementById("moderar").hidden,
+    lista: !document.getElementById("moderar-banidos").hidden,
+    titulo: document.getElementById("moderar-titulo").textContent,
+    esperado: FRASES_DOS_BANIDOS.titulo,
+    menu: !document.getElementById("menu-servidor").hidden,
+  }));
+  confere("«Pessoas banidas», no menu do servidor, abre a lista dos banidos",
+    banidos.caixa && banidos.lista && banidos.titulo === banidos.esperado && !banidos.menu, banidos);
+  await aba.click("#moderar-fechar");
+  await aba.waitForTimeout(200);
+  await aba.click("#menu-servidor-abrir");
+  await aba.waitForTimeout(200);
+  await aba.click("#menu-servidor-moderacao");
+  await aba.waitForTimeout(300);
+  const moderar = await aba.evaluate(() => ({
+    caixa: !document.getElementById("moderar").hidden,
+    escolha: !document.getElementById("moderar-escolha").hidden,
+    lista: !document.getElementById("moderar-banidos").hidden,
+  }));
+  confere("«Moderação», no menu do servidor, abre a escolha de quem moderar",
+    moderar.caixa && moderar.escolha && !moderar.lista, moderar);
+  await aba.click("#moderar-fechar");
+  await aba.waitForTimeout(200);
+
   // 7. sem hospedar e sem permissão
   await aba.evaluate((r) => {
     esquecerOLinkDaPorta();
     // Na fonte: o próximo quadro da ponte diz o mesmo.
-    window.__retrato = { ...r, may_customise_server: false, may_ban: false };
+    window.__retrato = { ...r, may_customise_server: false, may_ban: false, may_kick: false, may_move_person: false };
     desenhar(window.__retrato);
   }, R);
   await aba.waitForTimeout(300);
@@ -234,7 +268,7 @@ function lerATela() {
   confere("sem hospedar nem permissão, o menu só oferece o que se pode usar",
     tela.menu && !tela.itens.includes("menu-servidor-configuracoes") && !tela.itens.includes("menu-servidor-convidar") &&
       !tela.itens.includes("menu-servidor-pedidos") && !tela.itens.includes("menu-servidor-mods") &&
-      !tela.itens.includes("menu-servidor-moderacao") &&
+      !tela.itens.includes("menu-servidor-moderacao") && !tela.itens.includes("menu-servidor-banidos") &&
       tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
   await aba.keyboard.press("Escape");
 

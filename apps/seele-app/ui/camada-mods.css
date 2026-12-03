@@ -609,3 +609,17 @@
   font-size: 12px;
   color: var(--seele-osso-apagado);
 }
+
+/* A chamada do alto da seção Mods, como a do protótipo (`admin.css`,
+   `.adm-hero`): borda laranja, fundo laranja fraco, título e uma frase. */
+.mods-chamada {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 4px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 55%, transparent);
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--seele-laranja-fraco), transparent 85%);
+}
+.mods-chamada-titulo { margin: 0; color: var(--seele-osso); font-family: var(--seele-ui); font-size: 14px; font-weight: 600; }
+.mods-chamada-texto { margin: 0; color: var(--seele-osso); font-family: var(--seele-ui); font-size: 13px; line-height: 1.5; }

@@ -3741,6 +3741,8 @@ const LINK_CURTO = Object.freeze({
   reserva: "Se o convite ou o link do navegador acima não abrir, mande um destes, que são mais longos e abrem por outro caminho:",
   // O código sozinho, para ditar ou digitar no SEELE.
   codigo: (codigo) => `Código do servidor: ${codigo}. Dá para ditar, ou digitar no SEELE.`,
+  // Debaixo do campo do código, na configuração (o código já está no campo).
+  ondeDigitar: "Quem recebe o código pode digitá-lo em «Adicionar um servidor», no SEELE. Dá para ditar.",
   // Sem link curto, uma linha só, discreta: o convite e o link do navegador,
   // completos, continuam nas linhas de cima.
   ForaDoPontoPadrao: "Para este servidor, o convite e o link do navegador acima são os únicos: não há versões mais curtas.",
@@ -4891,7 +4893,7 @@ const FRASES_DOS_BANIDOS = Object.freeze({
   // O fim da frase de BANIR para sempre, num servidor que tem a lista.
   banirTemVolta:
     "É para sempre, até alguém que pode banir tirar o banimento: a lista fica em «Pessoas banidas», " +
-    "abaixo da lista de pessoas.",
+    "no menu do servidor.",
 });
 
 /**
@@ -5498,6 +5500,15 @@ const FRASES_DAS_CONFIGURACOES = Object.freeze({
   }),
 });
 
+/** A caixa de compartilhar a tela (`camada-compartilhar.js`), com a frase do protótipo (`Call.tsx`). */
+const FRASES_DO_COMPARTILHAR = Object.freeze({
+  quemVe: (sala, servidor) => {
+    if (sala && servidor) return `Quem está na ${sala}, em ${servidor}, vê só o que você escolher.`;
+    if (sala) return `Quem está na ${sala} vê só o que você escolher.`;
+    return null;
+  },
+});
+
 /** O menu do nome do servidor (`menu-servidor.js`). */
 const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   abrir: (servidor) => (servidor ? `Menu de ${servidor}` : "Menu do servidor"),
@@ -5506,7 +5517,8 @@ const FRASES_DO_MENU_DO_SERVIDOR = Object.freeze({
   pedidos: "Pedidos para entrar",
   cargos: "Cargos",
   moderacao: "Moderação",
-  mods: "Mods do servidor",
+  banidos: "Pessoas banidas",
+  mods: "Mods",
   meus: "Meus servidores",
   sair: "Sair do servidor",
 });

@@ -136,3 +136,14 @@
   background: var(--seele-vermelho-alerta);
   border-color: var(--seele-vermelho-alerta);
 }
+
+/* A prévia do convite, como a do protótipo (`AddServer.tsx`, `add-server.css`):
+   a regra da porta numa linha com o escudo laranja, e os outros fatos embaixo,
+   menores e sem marcador (pelo id: `navegacao-2.css`, que desenha os marcadores, carrega depois). O escudo é o `shield` do `Icon.tsx`, clonado do `<template>` da janela. */
+#adicionar-previa-fatos { list-style: none; padding: 0; display: grid; gap: 6px; }
+#adicionar-previa-fatos > li { position: relative; padding-left: 24px; color: var(--seele-osso-apagado); font-size: 12px; line-height: 1.5; }
+#adicionar-previa-fatos > li::before { content: none; }
+#adicionar-previa-fatos > li.adicionar-previa-porta { color: var(--seele-osso); font-size: 13px; margin-bottom: 2px; }
+#adicionar-previa-fatos > li > .adicionar-previa-escudo { position: absolute; left: 1px; top: 2px; color: var(--seele-laranja-nerv); }
+/* A sigla do servidor num quadrado azulado, como o «NJ» do protótipo. */
+#adicionar-previa-marca[data-com-imagem="nao"] { background-color: var(--seele-azul-fraco); color: var(--seele-osso); border-radius: 10px; }
