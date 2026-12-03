@@ -1150,6 +1150,25 @@ jobs:
       - run: node apps/seele-app/bancada/codigo-do-servidor.cjs target/debug/seele-encontro target/debug/examples/guardado_da_bancada target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A página num servidor cego (ADR 0076): o Chromium de verdade contra um
+      # `seeled --cego` de verdade, com o pacote que o `cargo xtask pacote-web`
+      # montou acima. É Python, como a do celular: o `setup-python` fica no fim
+      # do job pelo mesmo motivo (não trocar o Python dos passos de antes). O
+      # teste `toda_bancada_de_navegador_e_a_do_celular_rodam_no_ci_e_no_publicar`
+      # exige este passo aqui e na bateria do `publicar.sh`.
+      - uses: actions/setup-python@v5
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install playwright
+        if: ${{ !cancelled() }}
+      - run: python3 -m playwright install --with-deps chromium
+        if: ${{ !cancelled() }}
+      - run: cargo build --quiet --package seele-server --bin seeled
+        if: ${{ !cancelled() }}
+      - run: python3 tools/bancada-cega.py
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
 
   # O `cargo deny` sobre o `deny.toml`, que nenhum job daqui rodava.
   #
