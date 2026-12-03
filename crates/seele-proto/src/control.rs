@@ -4642,9 +4642,9 @@ impl Validate for ServerMessage {
                 }
             }
             Self::CegoConviteCriado { token } => check("token", token.len(), MAX_CLIENT_NAME_LEN),
-            Self::CegoEstado { .. }
-            | Self::CegoRemetente { .. }
-            | Self::CegoRecusado { .. } => Ok(()),
+            Self::CegoEstado { .. } | Self::CegoRemetente { .. } | Self::CegoRecusado { .. } => {
+                Ok(())
+            }
         }
     }
 }
