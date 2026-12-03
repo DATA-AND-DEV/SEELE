@@ -3223,7 +3223,10 @@ fn the_path_is_written_beside_the_numbers_and_then_left_alone() {
     // what somebody does is a rule about sentences. The path is a channel next to
     // them, written once when the session comes up and quiet afterwards.
     let page = read("ui/index.html");
-    let Some(rodape) = page.split("<footer id=\"telemetria\" class=\"telemetria\"").nth(1) else {
+    let Some(rodape) = page
+        .split("<footer id=\"telemetria\" class=\"telemetria\"")
+        .nth(1)
+    else {
         panic!("the telemetry footer is gone, and the path has nowhere to be");
     };
     let Some(rodape) = rodape.split("</footer>").next() else {
