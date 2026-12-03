@@ -8,7 +8,7 @@ const cx = (id) => {
 relatar("entrada: " + ["boot-perfil", "botao-server"].map(cx).join(" "));
 await entrarNaSessao();
 relatar("cabecalho: " + ["nova-voice_room", "ajuda-abrir"].map(cx).join(" "));
-// O alternador `CONVERSA`/`CHAMADA` saiu do rodapé; a navegação é clicar numa
+// O alternador `CONVERSA`/`Chamada` saiu do rodapé; a navegação é clicar numa
 // sala ou num canal. Ver `rodape-do-operador.js`, que mede o rodapé novo.
 const naSala = document.querySelector("#lista-voice_rooms button[data-dentro='nao']");
 if (naSala) naSala.click();

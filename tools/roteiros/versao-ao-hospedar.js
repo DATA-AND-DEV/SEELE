@@ -35,7 +35,7 @@ const hospedarDaLista = async (nome) => {
   await ate(() => document.getElementById("tela-servidores")?.hidden === false, 1000);
   const linha = [...document.querySelectorAll("#lista-servidores li")]
     .find((li) => li.textContent.includes(nome));
-  [...linha.querySelectorAll("button")].find((b) => b.textContent === "HOSPEDAR").click();
+  [...linha.querySelectorAll("button")].find((b) => b.textContent === "Ligar servidor").click();
   await ate(() => chamou("hospedar") || document.getElementById("tela-preparar")?.hidden === false, 1000);
 };
 
@@ -46,14 +46,14 @@ exigir(visivel("boot-versoes") === "AUSENTE" && !naEntrada.includes("Hospedar co
   "a tela inicial ainda oferece hospedar com outra versão do SEELE");
 
 // ---- 2. O servidor que já estava aqui pergunta, e o Servidor 0.15 abre a v0.15.2.
-await hospedarDaLista("O SERVIDOR QUE JÁ ESTAVA AQUI");
+await hospedarDaLista("Servidor que já existia neste computador");
 relatar(`o que já estava aqui: preparar ${visivel("tela-preparar")} · versões ${visivel("preparar-versoes")} · hospedou ${chamou("hospedar")}`);
 exigir(!chamou("hospedar") && visivel("tela-preparar") === "VISIVEL" && visivel("preparar-versoes") === "VISIVEL",
   "o HOSPEDAR do servidor que já estava aqui subiu sem perguntar a versão, havendo o Servidor 0.15");
 exigir(visivel("preparar-do-novo") === "escondida",
   "a pergunta da versão do servidor que já estava aqui mostra o nome e a imagem de um servidor novo");
 const usar015 = [...document.querySelectorAll("#preparar-lista-versoes li")]
-  .find((li) => li.textContent.includes("SERVIDOR 0.15"))?.querySelector("button");
+  .find((li) => li.textContent.includes("Versão 0.15 do servidor"))?.querySelector("button");
 usar015.click();
 await espera(100);
 document.getElementById("preparar-confirmar").click();
@@ -64,7 +64,7 @@ exigir(aberta.linha === "0.15" && aberta.hospedar === true && !chamou("hospedar"
   `o Servidor 0.15 escolhido não abriu a v0.15.2 para hospedar: ${JSON.stringify(aberta)}`);
 
 // ---- 3. O padrão é o Servidor 1.0: confirmar sem escolher sobe aqui o que já estava.
-await hospedarDaLista("O SERVIDOR QUE JÁ ESTAVA AQUI");
+await hospedarDaLista("Servidor que já existia neste computador");
 document.getElementById("preparar-confirmar").click();
 await ate(() => chamou("hospedar"), 1000);
 const subiu = window.__SEELE_ARGS.hospedar ?? {};
@@ -80,7 +80,7 @@ exigir(chamou("hospedar") && window.__SEELE_ARGS.hospedar?.servidor === "abc",
 
 // ---- 5. Com uma versão só, nada a escolher.
 SEELE_RESPOSTAS.linhas_para_hospedar = [LINHA_1];
-await hospedarDaLista("O SERVIDOR QUE JÁ ESTAVA AQUI");
+await hospedarDaLista("Servidor que já existia neste computador");
 relatar(`uma versão só: subiu ${chamou("hospedar")} · preparar ${visivel("tela-preparar")}`);
 exigir(chamou("hospedar") && window.__SEELE_ARGS.hospedar?.servidor === "raiz",
   "com uma versão só, o HOSPEDAR do servidor que já estava aqui perguntou uma escolha que não existe");

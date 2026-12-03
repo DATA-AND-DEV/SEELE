@@ -149,7 +149,7 @@ async function modosNaConfiguracao(aba, origem) {
       // (decisão do dono, 13/11/2026), e o por voz.
       for (const modo of ["Open", "VoiceActivated"]) {
       const onde = `${largura}×${altura}, ${modo}`;
-      const daLinha = modo === "Open" ? "microfone aberto" : "microfone abre por voz";
+      const daLinha = modo === "Open" ? "Microfone sempre ligado" : "Microfone liga quando você fala";
       const contexto = await browser.newContext({ viewport: { width: largura, height: altura } });
       const { aba, erros } = await abrir(contexto, url, modo);
       const frase = await aba.evaluate((m) => (m === "Open" ? AVISO_DO_MICROFONE_ABERTO : AVISO_DO_MICROFONE_POR_VOZ), modo);
@@ -171,12 +171,12 @@ async function modosNaConfiguracao(aba, origem) {
       assert.ok(lido.faixaAVista, `${onde}: quem entrou na sala com o microfone por voz não foi avisado`);
       assert.equal(lido.faixaDiz, frase, `${onde}: a faixa não diz a frase do frases.js`);
       // Os nomes da frase são os da configuração: é para lá que ela manda.
-      for (const nome of ["CONFIGURAÇÕES", naEntrada.secao, naEntrada.nomes.PushToTalk, ...(modo === "Open" ? [naEntrada.nomes.VoiceActivated, "SEMPRE ABERTO"] : [])]) {
+      for (const nome of ["Configurações", naEntrada.secao, naEntrada.nomes.PushToTalk, ...(modo === "Open" ? [naEntrada.nomes.VoiceActivated, "Seu microfone fica sempre ligado"] : [])]) {
         assert.ok(lido.faixaDiz.includes(nome), `${onde}: a faixa não diz «${nome}»: «${lido.faixaDiz}»`);
       }
       assert.ok(lido.faixaCabe, `${onde}: a faixa (ou o ENTENDI) sai da janela`);
       assert.ok(lido.linha.startsWith(daLinha), `${onde}: a linha do operador diz «${lido.linha}»`);
-      assert.equal(lido.botao, daLinha.toUpperCase(), `${onde}: o botão do microfone diz «${lido.botao}»`);
+      assert.equal(lido.botao, daLinha, `${onde}: o botão do microfone diz «${lido.botao}»`);
       assert.equal(lido.minhaMarca, null, `${onde}: calada, a pessoa aparece como «${lido.minhaMarca}»`);
       if (process.env.SEELE_CAPTURAS) {
         await aba.screenshot({ path: require("node:path").join(process.env.SEELE_CAPTURAS, `microfone-${modo === "Open" ? "aberto" : "por-voz"}-${largura}x${altura}.png`) });
@@ -188,8 +188,8 @@ async function modosNaConfiguracao(aba, origem) {
       assert.equal(lido.minhaMarca, "fala", `${onde}: falando, o nome da pessoa na sala não diz «fala»`);
       // A frase do por voz aponta a marca; a do sempre aberto aponta o botão que cala.
       if (modo === "VoiceActivated") assert.ok(lido.faixaDiz.includes(`«${lido.minhaMarca}»`), `${onde}: a faixa promete uma marca que a sala não mostra`);
-      assert.ok(lido.linha.endsWith("no ar"), `${onde}: falando, a linha do operador diz «${lido.linha}»`);
-      assert.equal(lido.botao, `${daLinha.toUpperCase()} · NO AR`, `${onde}: falando, o botão diz «${lido.botao}»`);
+      assert.ok(lido.linha.endsWith("falando"), `${onde}: falando, a linha do operador diz «${lido.linha}»`);
+      assert.equal(lido.botao, `${daLinha} · falando`, `${onde}: falando, o botão diz «${lido.botao}»`);
 
       // Sair da sala apaga; voltar sem ter lido acende de novo.
       await desenhar(aba, foraDeSala(modo));
@@ -252,7 +252,7 @@ async function modosNaConfiguracao(aba, origem) {
       lido = await ler(aba3);
       assert.equal(lido.faixaAVista, false, `${onde}: quem está na tecla foi avisado de um microfone por voz`);
       assert.equal(lido.lido, null, `${onde}: a marca de lida foi gravada sem a faixa ter aparecido`);
-      assert.ok(lido.linha.startsWith("microfone abre enquanto segura ESPAÇO"), `${onde}: na tecla, a linha diz «${lido.linha}»`);
+      assert.ok(lido.linha.startsWith("Fale segurando Espaço"), `${onde}: na tecla, a linha diz «${lido.linha}»`);
       assert.deepEqual(erros3, [], `${onde}: erros de página: ${erros3.join(" | ")}`);
       await antigo.close();
     }
@@ -261,10 +261,10 @@ async function modosNaConfiguracao(aba, origem) {
     const ajuda = await browser.newContext();
     const { aba: aba4 } = await abrir(ajuda, url, "VoiceActivated");
     const diz = await aba4.evaluate(() => {
-      const termo = [...document.querySelectorAll("#ajuda .ajuda-termo")].find((t) => t.textContent.trim() === "MICROFONE");
+      const termo = [...document.querySelectorAll("#ajuda .ajuda-termo")].find((t) => t.textContent.trim() === "Microfone");
       return termo?.nextElementSibling?.textContent ?? null;
     });
-    assert.ok(diz && diz.includes("CONFIGURAÇÕES · MICROFONE E SOM") && diz.includes("quando você fala") && diz.includes("tecla"),
+    assert.ok(diz && diz.includes("Configurações › Microfone e som") && diz.includes("quando você fala") && diz.includes("tecla"),
       `a ajuda não diz como o microfone abre nem onde se escolhe: «${diz}»`);
     await ajuda.close();
 

@@ -1,4 +1,4 @@
-// **O TESTAR A CONEXÃO e o «copiar diagnóstico».**
+// **O Testar a conexão e o «copiar diagnóstico».**
 //
 // A lacuna 8 da análise para a 1.0 (`docs/analise-para-a-1.0-2026-11-09.md`,
 // seção 5): a página de diagnóstico de rede existia e nada na interface levava
@@ -14,7 +14,7 @@
 // O que ela prende:
 //
 //  A. **No app** (a casca larga com a ponte do Tauri):
-//     1. uma falha de rede na entrada oferece TESTAR A CONEXÃO, à vista;
+//     1. uma falha de rede na entrada oferece Testar a conexão, à vista;
 //     2. o aperto pede `abrir_o_teste_de_rede` com o NOME da falha e mais nada,
 //        não navega esta janela, e a tela diz que abriu;
 //     3. se o navegador não abre, a tela diz o endereço;
@@ -284,9 +284,9 @@ async function noApp(navegador, url) {
   // 1. A falha de rede oferece o caminho, à vista, debaixo da frase dela.
   await tentar({ error: "NatNaoAbriu", trail: [] });
   const frase = await pagina.evaluate(() => $("boot-erro").textContent);
-  assert.match(frase, /^UMA DAS INTERNETS BLOQUEOU A CONEXÃO DIRETA COM O SERVIDOR/, `a entrada diz: ${frase}`);
-  assert.ok(await aVista(pagina, botao), "A1: a falha de rede da entrada não oferece TESTAR A CONEXÃO à vista");
-  assert.equal(await pagina.locator(botao).textContent(), "TESTAR A CONEXÃO");
+  assert.match(frase, /^Uma das redes bloqueou a conexão com o servidor/, `a entrada diz: ${frase}`);
+  assert.ok(await aVista(pagina, botao), "A1: a falha de rede da entrada não oferece Testar a conexão à vista");
+  assert.equal(await pagina.locator(botao).textContent(), "Testar a conexão");
   assert.match(await pagina.locator("#boot-teste-de-conexao .teste-de-conexao-nota").textContent(), /Abre no navegador/,
     "A1: a nota não diz o que o botão abre");
   await capturar(pagina, "1280-app-entrada-nat-nao-abriu");
@@ -306,7 +306,7 @@ async function noApp(navegador, url) {
   await pagina.locator(botao).click();
   await chegou(pagina, (s) => /NÃO DEU/.test(document.querySelector(s)?.textContent ?? ""), estado);
   const naoAbriu = await pagina.locator(estado).textContent();
-  assert.match(naoAbriu, /^NÃO DEU PARA ABRIR O NAVEGADOR\./, `A3: o teste não abriu, e a tela diz «${naoAbriu}»`);
+  assert.match(naoAbriu, /^Não deu para abrir o navegador\./, `A3: o teste não abriu, e a tela diz «${naoAbriu}»`);
   assert.ok(naoAbriu.includes(endereco.replace("https://", "")), `A3: a tela não diz o endereço: ${naoAbriu}`);
   assert.equal(await pagina.locator(estado).getAttribute("data-tipo"), "erro", "A3: a falha não está marcada como falha");
   assert.ok(await aVista(pagina, estado), "A3: a frase da falha não está à vista");
@@ -339,14 +339,14 @@ async function noApp(navegador, url) {
   // 5. A oferta some quando a frase dela some: outro escritor, e a tentativa nova.
   await tentar({ error: "NatNaoAbriu", trail: [] });
   assert.ok(await desenhado(pagina, botao));
-  await pagina.evaluate(() => { $("boot-erro").textContent = "ESTE SERVIDOR EXIGE MODS QUE VOCÊ AINDA NÃO ACEITOU."; });
+  await pagina.evaluate(() => { $("boot-erro").textContent = "Este servidor usa mods que você ainda não aceitou."; });
   await pagina.waitForTimeout(50);
-  assert.equal(await desenhado(pagina, botao), false, "A5: a frase da entrada mudou, e o TESTAR A CONEXÃO continuou debaixo dela");
+  assert.equal(await desenhado(pagina, botao), false, "A5: a frase da entrada mudou, e o Testar a conexão continuou debaixo dela");
   await tentar({ error: "NatNaoAbriu", trail: [] });
   assert.ok(await desenhado(pagina, botao));
   await pagina.evaluate(() => { $("boot-erro").hidden = true; });
   await pagina.waitForTimeout(50);
-  assert.equal(await desenhado(pagina, botao), false, "A5: a frase da entrada sumiu, e o TESTAR A CONEXÃO ficou");
+  assert.equal(await desenhado(pagina, botao), false, "A5: a frase da entrada sumiu, e o Testar a conexão ficou");
 
   // 6. Uma ligação pelo código não oferece: o teste não tem o que medir.
   await tentar({ error: "NatNaoAbriu", trail: [] }, { nome: "bia" });
@@ -357,7 +357,7 @@ async function noApp(navegador, url) {
   const doFim = "#fim-teste-de-conexao .teste-de-conexao-abrir";
   await pagina.evaluate(() => mostrarFim("LinkLost"));
   assert.equal(await pagina.evaluate(() => $("fim-motivo").textContent), "A CONEXÃO COM O SERVIDOR CAIU E NÃO VOLTOU.\nConfira a sua internet e entre de novo.");
-  assert.ok(await aVista(pagina, doFim), "A7: o enlace perdido não oferece TESTAR A CONEXÃO na tela de fim");
+  assert.ok(await aVista(pagina, doFim), "A7: o enlace perdido não oferece Testar a conexão na tela de fim");
   const antes = (await pedidos()).length;
   await pagina.locator(doFim).click();
   assert.deepEqual((await pedidos()).slice(antes), [{ erro: "LinkLost" }], "A7: o aperto da tela de fim não pediu o teste com `LinkLost`");
@@ -406,10 +406,10 @@ async function naPaginaLarga(navegador, url) {
     await conectar("192.0.2.1:8383", "ana");
   })()`);
   const frase = await pagina.evaluate(() => ($("boot-erro").hidden ? null : $("boot-erro").textContent));
-  assert.match(String(frase), /^A SUA INTERNET E A DO SERVIDOR NÃO CONSEGUIRAM SE CONECTAR DIRETO\./,
+  assert.match(String(frase), /^Não foi possível conectar você ao servidor\./,
     `B: a falha do enlace chegou à entrada da página como «${frase}»`);
   const botao = "#boot-teste-de-conexao .teste-de-conexao-abrir";
-  assert.ok(await aVista(pagina, botao), "B: a falha do enlace não oferece TESTAR A CONEXÃO na casca larga da página");
+  assert.ok(await aVista(pagina, botao), "B: a falha do enlace não oferece Testar a conexão na casca larga da página");
   assert.match(await pagina.locator("#boot-teste-de-conexao .teste-de-conexao-nota").textContent(), /Abre numa aba nova/);
   await capturar(pagina, "1280-pagina-entrada-caminho-nao-abriu");
 
@@ -461,10 +461,10 @@ async function noCelular(navegador, url) {
 
   // A falta de rede oferece, dentro do aviso, com alvo de toque.
   const pagina = await entrarEFalhar(ENLACE_FALHOU("SinalMudo"));
-  assert.equal(await pagina.locator(".cel-entrada-aviso-titulo").first().textContent(), "NÃO DEU PARA CONECTAR AO SERVIDOR");
-  assert.ok(await desenhado(pagina, botao), "C: o `sem-rede` da entrada do celular não oferece TESTAR A CONEXÃO");
+  assert.equal(await pagina.locator(".cel-entrada-aviso-titulo").first().textContent(), "Não foi possível conectar ao servidor");
+  assert.ok(await desenhado(pagina, botao), "C: o `sem-rede` da entrada do celular não oferece Testar a conexão");
   await pagina.locator(botao).scrollIntoViewIfNeeded();
-  assert.ok(await aVista(pagina, botao), "C: o TESTAR A CONEXÃO do celular não fica à vista");
+  assert.ok(await aVista(pagina, botao), "C: o Testar a conexão do celular não fica à vista");
   const alvo = await pagina.locator(botao).boundingBox();
   assert.ok(alvo.height >= 44 && alvo.width >= 44, `C: o alvo de toque tem ${alvo.width}×${alvo.height}`);
   const lado = await pagina.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -486,9 +486,9 @@ async function noCelular(navegador, url) {
   // A aba que o navegador bloqueia é dita, com o endereço.
   await pagina.evaluate(() => { window.open = () => null; });
   await pagina.locator(botao).click();
-  await chegou(pagina, (s) => /NÃO DEIXOU/.test(document.querySelector(s)?.textContent ?? ""), estado);
+  await chegou(pagina, (s) => /bloqueou a nova aba/.test(document.querySelector(s)?.textContent ?? ""), estado);
   const bloqueada = await pagina.locator(estado).textContent();
-  assert.match(bloqueada, /^O NAVEGADOR NÃO DEIXOU ABRIR A ABA\./, `C: a aba bloqueada, e a tela diz «${bloqueada}»`);
+  assert.match(bloqueada, /^O navegador bloqueou a nova aba\./, `C: a aba bloqueada, e a tela diz «${bloqueada}»`);
   assert.ok(bloqueada.includes(`${new URL(url).host}/diagnostico-rede.html?erro=SinalMudo`), `C: a tela não diz o endereço: ${bloqueada}`);
   assert.equal(await pagina.locator(estado).getAttribute("data-tipo"), "erro");
   await pagina.locator(estado).scrollIntoViewIfNeeded();
@@ -512,7 +512,7 @@ async function noCelular(navegador, url) {
   const doFim = "#fim-teste-de-conexao .teste-de-conexao-abrir";
   assert.ok(await desenhado(fim, doFim), "C: a tela de fim do celular não oferece o teste para o enlace perdido");
   await fim.locator(doFim).scrollIntoViewIfNeeded();
-  assert.ok(await aVista(fim, doFim), "C: o TESTAR A CONEXÃO da tela de fim não fica à vista no celular");
+  assert.ok(await aVista(fim, doFim), "C: o Testar a conexão da tela de fim não fica à vista no celular");
   const ladoDoFim = await fim.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(ladoDoFim <= 0, `C: a tela de fim do celular rola ${ladoDoFim}px de lado com a oferta`);
   await capturar(fim, "390-celular-fim-enlace-perdido");

@@ -284,7 +284,7 @@ function medirNaPagina({ raiz, barra, caixa }) {
   const salvar = tela.querySelector("#cargos-salvar");
   if (salvar && visivel(salvar)) {
     salvar.scrollIntoView({ block: "nearest" });
-    const cancelar = [...tela.querySelectorAll("#cargos-form button")].find((b) => /CANCELAR|DESCARTAR/i.test(b.textContent));
+    const cancelar = [...tela.querySelectorAll("#cargos-form button")].find((b) => /Cancelar|Descartar/i.test(b.textContent));
     const info = (b) => { const r = b.getBoundingClientRect(); const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { top: Math.round(r.top), bottom: Math.round(r.bottom), altura: Math.round(r.height), dentro_da_janela: r.top >= 0 && r.bottom <= vh, livre: topo === b || b.contains(topo) }; };
     medida.cargos_acoes = { salvar: info(salvar), cancelar: cancelar ? info(cancelar) : null, fonte_px: getComputedStyle(salvar).fontSize };
   }

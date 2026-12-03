@@ -45,7 +45,7 @@ const pw = require('./playwright.cjs');
   await mobile.locator('#tela-boot .inicio-conectar').waitFor({state:'visible'});
   assert.equal(await mobile.locator('.cel-entrada').isVisible(),false,'o início mostra a seção da ENTRAR EM');
   const campo=mobile.locator('#tela-boot .inicio-conectar input');
-  const conectar=mobile.getByRole('button',{name:'CONECTAR',exact:true});
+  const conectar=mobile.getByRole('button',{name:'Conectar',exact:true});
   await conectar.waitFor({state:'visible'});
   await mobile.waitForTimeout(200);
   assert.equal(await mobile.evaluate(()=>document.querySelector('#tela-boot').scrollWidth<=innerWidth+1),true,'o início rola de lado a 390');

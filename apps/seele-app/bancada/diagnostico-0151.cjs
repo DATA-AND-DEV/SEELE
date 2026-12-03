@@ -145,7 +145,7 @@ const GRAVADO = {
           .filter((el) => el.getClientRects().length > 0).map((el) => el.innerText).join('\n');
         // Um ESTADO, e não o texto fixo da entrada («ponha o seu no ar»), que
         // casava com a regex antiga e aprovava a tela vazia (medido em 24/10).
-        return { menciona: /HOSPEDANDO|est[aá] no ar|voc[eê] (est[aá] )?hosped|seu servidor est[aá]/i.test(texto) };
+        return { menciona: /Hospedando|est[aá] no ar|voc[eê] (est[aá] )?hosped|seu servidor est[aá]/i.test(texto) };
       });
       relatorio.requisitos.R4_indicacao_de_que_hospeda_fora_da_sessao = r4.menciona;
     }

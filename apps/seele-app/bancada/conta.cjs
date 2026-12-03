@@ -237,7 +237,7 @@ function ponteDaConta() {
     await page.waitForFunction(() => window.contaDeMentira.pedidos.some((p) => p.cmd === "conta_estado"));
     await page.waitForTimeout(50);
     assert.equal(await visivel("painel-conta"), true, "a seção CONTA não abriu");
-    assert.match(await texto("conta-estado"), /Sem conta\. Este PC funciona como sempre/);
+    assert.match(await texto("conta-estado"), /Sem conta\. Este computador funciona como sempre/);
     assert.match(await texto("conta-lgpd"), /some em até 30 dias/);
     assert.match(await texto("conta-lgpd"), /o serviço não consegue abri-la/);
     assert.match(
@@ -281,12 +281,12 @@ function ponteDaConta() {
     assert.equal(await valor("conta-senha"), "", "a senha ficou no campo depois de entrar");
     assert.equal(await visivel("conta-aviso-aparelhos"), true, "o aviso da decisão M não apareceu");
     assert.match(await texto("conta-aviso-aparelhos"), /outro aparelho.*Só um aparelho deve ficar recebendo ligações/);
-    assert.match(await texto("conta-estado"), /Conectado como ana@exemplo\.com, neste PC \(MacBook-da-Ana\)/);
+    assert.match(await texto("conta-estado"), /Conectado como ana@exemplo\.com, neste computador \(MacBook-da-Ana\)/);
     assert.match(await texto("conta-servidores"), /Clube do Livro/);
-    assert.match(await texto("conta-servidores"), /Mesa de RPG · hospedado no PC Torre/);
+    assert.match(await texto("conta-servidores"), /Mesa de RPG · hospedado no computador Torre/);
     await page.waitForFunction(() => document.getElementById("conta-aparelhos").children.length === 2);
-    assert.match(await texto("conta-aparelhos"), /MacBook-da-Ana \(este PC\)/);
-    assert.match(await texto("conta-aparelhos-nota"), /quem estiver com ele continua com a sua chave/);
+    assert.match(await texto("conta-aparelhos"), /MacBook-da-Ana \(este computador\)/);
+    assert.match(await texto("conta-aparelhos-nota"), /quem estiver com ele continua com a sua identidade/);
     assert.equal(await visivel("conta-formulario"), false, "o formulário de entrar ficou com a conta aberta");
     await page.click("#conta-aparelhos li:nth-child(2) button");
     await page.waitForFunction(() => document.getElementById("conta-aparelhos").children.length === 1);
@@ -312,8 +312,8 @@ function ponteDaConta() {
     assert.equal(await texto("conta-frase"), "");
 
     // 6. Sair, sem trocar de pessoa.
-    assert.match(await texto("conta-sair-nota"), /A sua identidade e o seu código continuam neste PC/);
-    assert.match(await clicar("conta-sair"), /Este PC continua sendo você/);
+    assert.match(await texto("conta-sair-nota"), /A sua identidade e o seu código continuam neste computador/);
+    assert.match(await clicar("conta-sair"), /Este computador continua sendo você/);
     assert.match(await texto("conta-estado"), /Sem conta/);
     assert.equal(await visivel("conta-bloco-aparelhos"), false);
     assert.equal(await visivel("conta-aviso-aparelhos"), false);
@@ -328,13 +328,13 @@ function ponteDaConta() {
     await page.click("#conta-entrar");
     await page.waitForFunction(() => !document.getElementById("conta-troca").hidden);
     const troca = await texto("conta-troca");
-    assert.match(troca, /Este PC já é outra pessoa \(código AAAA-BBBB-CCCC-DDDD\)/);
+    assert.match(troca, /Este computador já é outra pessoa \(código AAAA-BBBB-CCCC-DDDD\)/);
     assert.match(troca, /código KKKK-LLLL-MMMM-NNNN/);
-    assert.match(troca, /fica guardada em IDENTIDADES GUARDADAS/);
+    assert.match(troca, /fica guardada em «Identidades guardadas»/);
     assert.match(troca, /passam para a pessoa da conta.*Mesa de RPG/);
     assert.equal((await pedidos("conta_confirmar_troca")).length, 0, "trocou sem o clique");
     if (capturas) await page.screenshot({ path: path.join(capturas, "conta-troca.png"), fullPage: true });
-    assert.match(await clicar("conta-troca-confirmar"), /Este PC agora é a pessoa da conta/);
+    assert.match(await clicar("conta-troca-confirmar"), /Este computador agora é a pessoa da conta/);
     assert.equal(await visivel("conta-troca"), false);
     assert.match(await texto("conta-arquivadas"), /AAAA-BBBB-CCCC-DDDD · guardada/);
     await page.click("#conta-arquivadas button");
@@ -346,7 +346,7 @@ function ponteDaConta() {
     await page.fill("#conta-palavras", "zoo abando");
     await page.waitForFunction(() => /abandon/.test(document.getElementById("conta-sugestao").textContent));
     assert.match(await texto("conta-sugestao"), /Você quis dizer «abandon»/);
-    assert.match(await clicar("conta-recuperar"), /já é a identidade deste PC/);
+    assert.match(await clicar("conta-recuperar"), /já são a identidade deste computador/);
     assert.equal(await valor("conta-palavras"), "", "as palavras ficaram no campo");
     assert.deepEqual((await pedidos("conta_recuperar_pela_frase")).at(-1).args, { palavras: "zoo abando" });
 

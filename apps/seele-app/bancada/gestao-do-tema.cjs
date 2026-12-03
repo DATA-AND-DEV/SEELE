@@ -141,16 +141,16 @@ function aLinhaDoMod(aba, id) {
     assert.deepEqual(pergunta.linhas.map((l) => l.id), ["seele/estilo", "seele/noite"],
       "a pergunta tem de listar os dois MODs com a porta, e só eles");
     const [doEstilo, daNoite] = pergunta.linhas;
-    assert.match(doEstilo.texto, /PINTA ESTE SERVIDOR/,
+    assert.match(doEstilo.texto, /Define a aparência/,
       "o MOD com `pinta: true` não está marcado como o que pinta");
     assert.equal(doEstilo.botao, null, "o que já pinta não pode ter botão: ele não mudaria nada");
-    assert.doesNotMatch(daNoite.texto, /PINTA ESTE SERVIDOR/,
+    assert.doesNotMatch(daNoite.texto, /Define a aparência/,
       "o MOD com `pinta: false` foi marcado como o que pinta");
     assert.equal(daNoite.botao, "PINTAR COM ESTE", "o outro MOD de tema não é oferecido");
-    assert.match(pergunta.nota, /seele\/estilo pinta/, "a nota não diz quem pinta");
-    assert.match(await aLinhaDoMod(aba, "seele/estilo"), /pinta a aparência deste servidor/,
+    assert.match(pergunta.nota, /seele\/estilo define a aparência deste servidor/, "a nota não diz quem pinta");
+    assert.match(await aLinhaDoMod(aba, "seele/estilo"), /Muda a aparência deste servidor/,
       "a linha do MOD que pinta não diz isso");
-    assert.match(await aLinhaDoMod(aba, "seele/noite"), /pode pintar a aparência do servidor/,
+    assert.match(await aLinhaDoMod(aba, "seele/noite"), /Pode mudar a aparência do servidor/,
       "a linha de um MOD com a porta não diz que ele pode pintar");
     assert.doesNotMatch(await aLinhaDoMod(aba, "seele/perfis"), /aparência/,
       "um MOD sem a porta não pode dizer que pinta nada");
@@ -164,13 +164,13 @@ function aLinhaDoMod(aba, id) {
     });
     await aba.waitForFunction(() =>
       [...document.querySelectorAll("#mods-aparencia-do-servidor li")]
-        .some((li) => li.textContent.includes("seele/noite") && li.textContent.includes("PINTA ESTE SERVIDOR")),
+        .some((li) => li.textContent.includes("seele/noite") && li.textContent.includes("Define a aparência")),
     null, { timeout: 3000 }).catch(() => {});
     const pedidos = await aba.evaluate(() =>
       window.__chamadas.filter((c) => c.cmd === "escolher_o_tema_do_servidor").map((c) => c.args));
     assert.deepEqual(pedidos, [{ id: "seele/noite" }], "escolher não mandou o comando com o identificador");
     pergunta = await aPergunta(aba);
-    assert.match(pergunta.linhas[1].texto, /PINTA ESTE SERVIDOR/, "depois de escolher, o novo não está marcado");
+    assert.match(pergunta.linhas[1].texto, /Define a aparência/, "depois de escolher, o novo não está marcado");
     assert.equal(pergunta.linhas[0].botao, "PINTAR COM ESTE", "depois de escolher, o antigo não é oferecido");
 
     // --------------------------------------------------- 3. nenhum pinta ainda
@@ -180,7 +180,7 @@ function aLinhaDoMod(aba, id) {
     ]);
     pergunta = await aPergunta(aba);
     assert.equal(pergunta.visivel, true);
-    assert.match(pergunta.nota, /[Nn]enhum dos dois pinta ainda/, "sem escolhido, a nota não diz que nenhum pinta");
+    assert.match(pergunta.nota, /Nenhum dos dois define a aparência ainda/, "sem escolhido, a nota não diz que nenhum pinta");
     assert.deepEqual(pergunta.linhas.map((l) => l.botao), ["PINTAR COM ESTE", "PINTAR COM ESTE"],
       "sem escolhido, os dois têm de ser oferecidos");
 
@@ -202,7 +202,7 @@ function aLinhaDoMod(aba, id) {
       await salvarAlteracoes();
       return document.getElementById("moderar-consequencia")?.textContent ?? "";
     });
-    assert.match(consequencia, /seele\/estilo e seele\/noite podem pintar a aparência deste servidor/,
+    assert.match(consequencia, /seele\/estilo e seele\/noite podem mudar a aparência, mas só um pode valer/,
       `o SALVAR não avisa que o segundo MOD de tema pede a escolha — diz «${consequencia}»`);
     await aba.evaluate(() => { document.getElementById("moderar").hidden = true; descartarORascunho(); });
 
@@ -216,9 +216,9 @@ function aLinhaDoMod(aba, id) {
       await salvarAlteracoes();
       return document.getElementById("moderar-consequencia")?.textContent ?? "";
     });
-    assert.match(troca, /Passa a exigir: seele\/perfis \(revisão dddddddd\)/,
+    assert.match(troca, /Entram: seele\/perfis \(revisão dddddddd\)/,
       `a troca de revisão não diz qual entra — diz «${troca}»`);
-    assert.match(troca, /Deixa de exigir: seele\/perfis \(revisão cccccccc\)/,
+    assert.match(troca, /Saem: seele\/perfis \(revisão cccccccc\)/,
       `a troca de revisão não diz qual sai — diz «${troca}»`);
     await aba.evaluate(() => { document.getElementById("moderar").hidden = true; descartarORascunho(); });
 
@@ -234,7 +234,7 @@ function aLinhaDoMod(aba, id) {
       const no = document.getElementById("mods-gestao-erro");
       return no.hidden ? "" : no.textContent;
     });
-    assert.match(erro, /porta do tema/, `a recusa do servidor não chegou com a frase — diz «${erro}»`);
+    assert.match(erro, /não declara que muda a aparência/, `a recusa do servidor não chegou com a frase — diz «${erro}»`);
   } finally {
     await nav.close();
     s.close();

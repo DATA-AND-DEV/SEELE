@@ -414,37 +414,37 @@ async function quemPintaCadaLugar(navegador, servidor) {
   }
 
   let cartao = await linha("pessoa.cartao");
-  assert.match(cartao, /desenhado por mod\/a/, `sem preferência, quem vale é o de maior prioridade: ${cartao}`);
+  assert.match(cartao, /Visual de mod\/a/, `sem preferência, quem vale é o de maior prioridade: ${cartao}`);
   assert.match(cartao, /pediram e não receberam: mod\/b/, `quem perdeu a disputa não foi dito: ${cartao}`);
-  assert.match(cartao, /preferência deste aparelho: automática/, `a preferência automática não foi dita: ${cartao}`);
+  assert.match(cartao, /Preferência deste aparelho: automático/, `a preferência automática não foi dita: ${cartao}`);
 
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", "mod/b"));
   cartao = await linha("pessoa.cartao");
-  assert.match(cartao, /desenhado por mod\/b/, `com mod/b escolhido, ele não foi dito como quem desenha: ${cartao}`);
+  assert.match(cartao, /Visual de mod\/b/, `com mod/b escolhido, ele não foi dito como quem desenha: ${cartao}`);
   assert.match(cartao, /pediram e não receberam: mod\/a/, `com mod/b escolhido, mod/a não foi dito como quem perdeu: ${cartao}`);
-  assert.match(cartao, /preferência deste aparelho: mod\/b/, `a escolha desta máquina não foi dita: ${cartao}`);
-  await esperarALinha(pagina, "pessoa.cartao", /mídia: \d+ carregando$/, "o cartão de mod/b, escolhido, não montou a mídia dele");
+  assert.match(cartao, /Preferência deste aparelho: mod\/b/, `a escolha desta máquina não foi dita: ${cartao}`);
+  await esperarALinha(pagina, "pessoa.cartao", /Imagens e sons: \d+ carregando$/, "o cartão de mod/b, escolhido, não montou a mídia dele");
 
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", APRESENTACAO_NATIVA));
   cartao = await linha("pessoa.cartao");
-  assert.match(cartao, /o SEELE desenha, por escolha deste aparelho/, `o SEELE escolhido não foi dito como quem desenha: ${cartao}`);
-  assert.match(cartao, /preferência deste aparelho: o SEELE desenha/, `o valor reservado «o SEELE desenha» não foi dito: ${cartao}`);
+  assert.match(cartao, /Visual padrão, por escolha deste aparelho/, `o SEELE escolhido não foi dito como quem desenha: ${cartao}`);
+  assert.match(cartao, /Preferência deste aparelho: visual padrão/, `o valor reservado «o SEELE desenha» não foi dito: ${cartao}`);
   // **A mídia é de quem pinta.** O cartão de mod/b continua montado, com a
   // mídia a caminho, e quem pinta é o SEELE.
   assert.match(
     cartao,
-    /mídia: nenhuma em uso agora$/,
+    /Nenhuma imagem ou som em uso$/,
     `a mídia do cartão de mod/b, que perdeu, foi dita ao lado de «o SEELE desenha»: ${cartao}`,
   );
   assert.match(await linha("pessoa.avatar"), /O cartão de cada pessoa/, "a preferência que o avatar herda do cartão não foi dita");
 
   // **A mídia acompanha a tela.** Dois canais, dois selos carregando; os bytes
   // chegam e a aba muda sozinha.
-  await esperarALinha(pagina, "canal.item", /mídia: 2 carregando/, "os dois selos em voo não foram contados");
+  await esperarALinha(pagina, "canal.item", /Imagens e sons: 2 carregando/, "os dois selos em voo não foram contados");
   await pagina.evaluate(() => {
     for (const pronto of pendentes.splice(0)) pronto({ papel: "imagem", uri: foto(), bytes: 64 });
   });
-  await esperarALinha(pagina, "canal.item", /mídia: 2 prontas/, "os bytes chegaram e a aba não se redesenhou");
+  await esperarALinha(pagina, "canal.item", /Imagens e sons: 2 prontas/, "os bytes chegaram e a aba não se redesenhou");
 
   // Uma recusa diz o motivo que o Rust deu, com o MOD na frente.
   await pagina.evaluate(() => {
@@ -460,10 +460,10 @@ async function quemPintaCadaLugar(navegador, servidor) {
     /2 recusadas — mod\/b: arquivo-nao-declarado/,
     "a recusa não disse o motivo que o Rust deu, com o MOD na frente",
   );
-  assert.match(await linha("canal.item"), /acrescentam: mod\/a, mod\/b/, "quem acrescenta a um lugar não foi dito");
+  assert.match(await linha("canal.item"), /Acrescentam: mod\/a, mod\/b/, "quem acrescenta a um lugar não foi dito");
 
   // Um lugar sem MOD fica na lista, e diz que está vazio.
-  assert.match(await linha("compositor.ferramentas"), /nenhum MOD usa este lugar agora/, "um lugar sem MOD não disse que está vazio");
+  assert.match(await linha("compositor.ferramentas"), /Nenhum mod muda esta parte/, "um lugar sem MOD não disse que está vazio");
 
   // **O registro também redesenha a aba.** Um MOD que passa a usar um lugar
   // sem mídia nenhuma não dispara o aviso da mídia: só o `aoMudar` do registro
@@ -477,7 +477,7 @@ async function quemPintaCadaLugar(navegador, servidor) {
   await esperarALinha(
     pagina,
     "compositor.ferramentas",
-    /acrescentam: mod\/a/,
+    /Acrescentam: mod\/a/,
     "um MOD passou a usar um lugar, sem mídia, e a aba não se redesenhou",
   );
 
@@ -495,16 +495,16 @@ async function quemPintaCadaLugar(navegador, servidor) {
     contribuicoesDosMods.registrar({ id: "mod/b" }, modsCarregados.get("mod/b"), avatar("2"));
     contribuicoesDosMods.registrar({ id: "mod/a" }, modsCarregados.get("mod/a"), avatar("1"));
   });
-  await esperarALinha(pagina, "pessoa.avatar", /mídia: 2 prontas$/, "os retratos de mod/b e de mod/a, cada um de quem o declarou, não chegaram");
+  await esperarALinha(pagina, "pessoa.avatar", /Imagens e sons: 2 prontas$/, "os retratos de mod/b e de mod/a, cada um de quem o declarou, não chegaram");
   let avatar = await linha("pessoa.avatar");
   assert.match(
     avatar,
-    /desenhado por mod\/b e mod\/a, cada um para quem declarou/,
+    /Visual de mod\/b e mod\/a, cada um para quem escolheu/,
     `no automático, cada MOD de avatar desenha quem declarou, e a linha não disse: ${avatar}`,
   );
   assert.doesNotMatch(
     avatar,
-    /o SEELE desenha os outros/,
+    /os outros veem o visual padrão/,
     `toda pessoa declarada tem quem a desenhe, e a linha disse que o SEELE desenha alguma: ${avatar}`,
   );
 
@@ -516,14 +516,14 @@ async function quemPintaCadaLugar(navegador, servidor) {
   avatar = await linha("pessoa.avatar");
   assert.match(
     avatar,
-    /desenhado por mod\/b, para quem declarou; o SEELE desenha os outros/,
+    /Visual de mod\/b, para quem escolheu; os outros veem o visual padrão/,
     `com mod/b escolhido, o Alex (que só mod/a declarou) é desenhado pelo SEELE, e a linha não disse: ${avatar}`,
   );
   assert.match(avatar, /pediram e não receberam: mod\/a/, `com mod/b escolhido, mod/a não foi dito como quem perdeu: ${avatar}`);
-  assert.doesNotMatch(avatar, /não está de pé/, `mod/b desenha a Lia e foi dito como quem não está de pé: ${avatar}`);
+  assert.doesNotMatch(avatar, /não está ativo/, `mod/b desenha a Lia e foi dito como quem não está de pé: ${avatar}`);
   assert.match(
     avatar,
-    /mídia: 1 pronta$/,
+    /Imagens e sons: 1 pronta$/,
     `o retrato de mod/a, que perdeu, foi contado como mídia de quem pinta: ${avatar}`,
   );
 
@@ -726,17 +726,17 @@ async function oEscolhidoDePeNaoEDitoComoQuemNaoEstaDePe(navegador, servidor) {
   await esperarALinha(
     pagina,
     "pessoa.avatar",
-    /a escolha de «O cartão de cada pessoa» é mod\/a, que não desenha avatares: o SEELE desenha/,
+    /A escolha de «O cartão de cada pessoa» é mod\/a, que não muda as fotos: usando o visual padrão/,
     "o avatar herdou a escolha do cartão, mod/a, que está de pé e não desenha avatares, e a aba não disse isso",
   );
-  await esperarALinha(pagina, "pessoa.cartao", /desenhado por mod\/a/, "o cartão de mod/a, escolhido, não foi dito como quem desenha");
+  await esperarALinha(pagina, "pessoa.cartao", /Visual de mod\/a/, "o cartão de mod/a, escolhido, não foi dito como quem desenha");
 
   // O revogado: mod/a tira o cartão e continua rodando.
   await pagina.evaluate(() => contribuicoesDosMods.revogar(cartaoDeA.handle));
   await esperarALinha(
     pagina,
     "pessoa.cartao",
-    /você escolheu mod\/a, que está de pé e não substitui este lugar: o SEELE desenha/,
+    /Você escolheu mod\/a, que está ativo mas não muda esta parte: usando o visual padrão/,
     "mod/a, escolhido, revogou o cartão e continua de pé, e a aba não disse isso",
   );
 
@@ -750,12 +750,12 @@ async function oEscolhidoDePeNaoEDitoComoQuemNaoEstaDePe(navegador, servidor) {
   await esperarALinha(
     pagina,
     "pessoa.cartao",
-    /você escolheu mod\/c, que está de pé e não substitui este lugar: o SEELE desenha.*acrescentam: mod\/c/,
+    /Você escolheu mod\/c, que está ativo mas não muda esta parte: usando o visual padrão.*Acrescentam: mod\/c/,
     "mod/c, escolhido, só acrescenta ao cartão e está de pé, e a aba não disse isso",
   );
   const naoEstaDePe = await pagina.evaluate(() => [...document.querySelectorAll("#lista-quem-pinta li")]
     .map((li) => li.textContent)
-    .filter((texto) => texto.includes("não está de pé")));
+    .filter((texto) => texto.includes("não está ativo")));
   assert.deepEqual(
     naoEstaDePe,
     [],
@@ -808,11 +808,11 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   let linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "apresentado por mod/a (escolha automática)",
+    "Visual de mod/a (automático)",
     `sem escolha, quem vale é o de maior prioridade, e a gestão disse outra coisa: ${linha.estado}`,
   );
   assert.ok(
-    !linha.botoes.includes("DECIDIR AUTOMATICAMENTE"),
+    !linha.botoes.includes("Escolher automaticamente"),
     `no automático, a gestão ofereceu voltar ao automático: ${linha.botoes.join(", ")}`,
   );
 
@@ -820,11 +820,11 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "apresentado por mod/b",
+    "Visual de mod/b",
     `com mod/b escolhido nesta máquina, a gestão não disse que ele apresenta por escolha: ${linha.estado}`,
   );
   assert.ok(
-    linha.botoes.includes("DECIDIR AUTOMATICAMENTE") && linha.botoes.includes("USAR mod/a"),
+    linha.botoes.includes("Escolher automaticamente") && linha.botoes.includes("Usar mod/a"),
     `com mod/b escolhido, a gestão não ofereceu voltar ao automático nem trocar para mod/a: ${linha.botoes.join(", ")}`,
   );
 
@@ -832,11 +832,11 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "o SEELE desenha; nenhum MOD substitui este lugar",
+    "Visual padrão do SEELE: nenhum mod muda esta parte",
     `com o SEELE escolhido nesta máquina, a gestão não disse que o SEELE desenha: ${linha.estado}`,
   );
   assert.ok(
-    linha.botoes.includes("DECIDIR AUTOMATICAMENTE") && !linha.botoes.includes("USAR APRESENTAÇÃO DO SEELE"),
+    linha.botoes.includes("Escolher automaticamente") && !linha.botoes.includes("Usar visual padrão"),
     `com o SEELE escolhido, a gestão não ofereceu voltar ao automático, ou ofereceu o que já vale: ${linha.botoes.join(", ")}`,
   );
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", ""));
@@ -855,7 +855,7 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   });
   linha = await linhaDaGestao(pagina, cartao);
   assert.ok(
-    !linha.botoes.includes("USAR mod/c") && !linha.botoes.includes("USAR mod/d") && linha.botoes.includes("USAR mod/b"),
+    !linha.botoes.includes("Usar mod/c") && !linha.botoes.includes("Usar mod/d") && linha.botoes.includes("Usar mod/b"),
     "a gestão ofereceu «usar» a um MOD que só acrescenta ao cartão, ou deixou de oferecer a quem o substitui: "
       + `${linha.botoes.join(", ")}`,
   );
@@ -866,14 +866,14 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "você escolheu mod/c, que está de pé e não substitui este lugar — o SEELE desenha",
+    "Você escolheu mod/c, que está ativo mas não muda esta parte: usando o visual padrão",
     `mod/c, escolhido, está de pé e só acrescenta, e a gestão disse outra coisa: ${linha.estado}`,
   );
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", "mod/z"));
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "você escolheu mod/z, e ele não está de pé agora — o SEELE desenha",
+    "Você escolheu mod/z, mas ele não está ativo: usando o visual padrão",
     `mod/z, escolhido, não está carregado, e a gestão não disse que ele não está de pé: ${linha.estado}`,
   );
 
@@ -891,26 +891,26 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   });
   linha = await linhaDaGestao(pagina, cartao);
   assert.ok(
-    linha.botoes.includes("USAR mod/e"),
+    linha.botoes.includes("Usar mod/e"),
     `mod/e substitui o cartão da Lia, e a gestão não ofereceu escolhê-lo: ${linha.botoes.join(", ")}`,
   );
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", "mod/e"));
   linha = await linhaDaGestao(pagina, cartao);
   assert.equal(
     linha.estado,
-    "apresentado por mod/e, para quem declarou; o SEELE desenha os outros",
+    "Visual de mod/e, para quem escolheu; os outros veem o visual padrão",
     `mod/e, escolhido, desenha a Lia e o SEELE desenha os outros, e a gestão disse outra coisa: ${linha.estado}`,
   );
   assert.ok(
-    linha.botoes.includes("USAR APRESENTAÇÃO DO SEELE")
-      && linha.botoes.includes("DECIDIR AUTOMATICAMENTE")
-      && !linha.botoes.includes("USAR mod/e"),
+    linha.botoes.includes("Usar visual padrão")
+      && linha.botoes.includes("Escolher automaticamente")
+      && !linha.botoes.includes("Usar mod/e"),
     "com mod/e escolhido e desenhando a Lia, a gestão escondeu «usar apresentação do SEELE» ou «decidir "
       + `automaticamente», ou ofereceu de novo o que já vale: ${linha.botoes.join(", ")}`,
   );
   assert.match(
     linha.nota,
-    /não o receberam: mod\/a, mod\/b\./,
+    /Outros mods também querem mudar esta parte: mod\/a, mod\/b\./,
     `com mod/e escolhido, mod/a e mod/b pediram o cartão e não o receberam, e a gestão não disse: «${linha.nota}»`,
   );
   // E a aba DIAGNÓSTICO, que lê o mesmo registro e a mesma escolha, diz o
@@ -920,7 +920,7 @@ async function quemDesenhaOQueDizAEscolhaDestaMaquina(navegador, servidor) {
   )[0]);
   assert.equal(
     naAba,
-    "desenhado por mod/e, para quem declarou; o SEELE desenha os outros",
+    "Visual de mod/e, para quem escolheu; os outros veem o visual padrão",
     `com mod/e escolhido, a aba DIAGNÓSTICO não disse que ele desenha a Lia — a gestão e a aba se desmentem: ${naAba}`,
   );
   await pagina.evaluate(() => escolherApresentacao("pessoa.cartao", ""));
@@ -1460,7 +1460,7 @@ async function oSomDeModTocaPorWebAudioSobACspDoProduto(navegador, servidor) {
   }));
   assert.equal(montado.audios, 0, "um elemento <audio> voltou à página, e a CSP desta janela recusa o data: dele");
   assert.equal(montado.figura, "pronta", `o som não chegou a ficar pronto: ${montado.figura} (${montado.porque})`);
-  assert.equal(montado.botao, "TOCAR", `o botão do produto não começou em TOCAR: ${montado.botao}`);
+  assert.equal(montado.botao, "Tocar", `o botão do produto não começou em Tocar: ${montado.botao}`);
   assert.equal(montado.eventos, 0, "o som tocou sem que o MOD declarasse e sem que alguém apertasse");
   assert.deepEqual(
     montado.pedido,
@@ -1474,14 +1474,14 @@ async function oSomDeModTocaPorWebAudioSobACspDoProduto(navegador, servidor) {
   await esperarOSino(pagina, "tocando");
   assert.equal(
     await pagina.textContent(".superficie-de-mod .regiao-de-mod-som"),
-    "PAUSAR",
-    "o som começou e o botão do produto não passou a PAUSAR",
+    "Pausar",
+    "o som começou e o botão do produto não passou a Pausar",
   );
   await esperarOSino(pagina, "terminou");
   assert.equal(
     await pagina.textContent(".superficie-de-mod .regiao-de-mod-som"),
-    "TOCAR",
-    "o som terminou e o botão do produto ficou em PAUSAR",
+    "Tocar",
+    "o som terminou e o botão do produto ficou em Pausar",
   );
 
   // A declaração do MOD toca **na mudança**; e sair no meio do som para o som.

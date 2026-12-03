@@ -768,8 +768,8 @@ const REGIOES = [
         falhas.push(`pessoas.lista: uma substituição com outra forma não foi recusada pelo nome (${lista.recusa || "aceita"})`);
       }
       const esperado = [
-        { sala: "Sala principal", linhas: ["[MESA 1]", "Lia", "[OUTRAS PESSOAS]", "Alex (você)"] },
-        { sala: "NO SERVIDOR, FORA DAS SALAS", linhas: ["[MESA 1]", "Rafa"] },
+        { sala: "Sala principal", linhas: ["[MESA 1]", "Lia", "[Outras pessoas]", "Alex (você)"] },
+        { sala: "No servidor, fora das salas de voz", linhas: ["[MESA 1]", "Rafa"] },
       ];
       if (JSON.stringify(lista.com) !== JSON.stringify(esperado)) {
         falhas.push(`pessoas.lista: as seções saíram ${JSON.stringify(lista.com)}, e o esperado é ${JSON.stringify(esperado)}`);
@@ -1014,10 +1014,10 @@ const REGIOES = [
       if (s.avisos !== 1) falhas.push(`regiao-ausente: o MOD recebeu ${s.avisos} aviso(s) de região ausente, e o certo é um`);
       if (s.noRetrato) falhas.push("regiao-ausente: o retrato diz que a casca tem a região que ela não tem");
       if (!ausente.comARegiao) falhas.push("regiao-ausente: a região voltou, e a contribuição registrada não desenhou");
-      if (!s.diag.some((f) => /^esta casca não tem este lugar: .*1 contribuição avisada nesta sessão\)$/.test(f))) {
+      if (!s.diag.some((f) => /^Esta versão do app não tem esta parte: .*1 contribuição avisada nesta sessão\)$/.test(f))) {
         falhas.push(`regiao-ausente: o DIAGNÓSTICO não diz que a casca não tem o lugar, com a contagem — diz ${JSON.stringify(s.diag)}`);
       }
-      if (ausente.diagComARegiao.some((f) => /não tem este lugar/.test(f))) {
+      if (ausente.diagComARegiao.some((f) => /não tem esta parte/.test(f))) {
         falhas.push("regiao-ausente: a região voltou, e o DIAGNÓSTICO ainda diz que a casca não a tem");
       }
     }
@@ -1101,7 +1101,7 @@ const REGIOES = [
     // o MOD toma **a ordem e os grupos** de cada lista — salas e canais —, e a
     // linha de cada sala e de cada canal continua do produto, com ENTRAR, o
     // renomear e o apagar. Ninguém some: quem não está em grupo vai para
-    // OUTRAS SALAS / OUTROS CANAIS. Uma substituição não vira entrada «DOS
+    // Outras salas / Outros canais. Uma substituição não vira entrada «DOS
     // MODS», e uma declaração com outra forma é recusada pelo nome.
     const navegacao = await page.evaluate(async () => {
       const r = window.testTable.snapshot;
@@ -1173,7 +1173,7 @@ const REGIOES = [
       if (!navegacao.recusa.includes("servidor.navegacao")) {
         falhas.push(`servidor.navegacao: uma substituição com outra forma não foi recusada pelo nome (${navegacao.recusa || "aceita"})`);
       }
-      const esperado = ["MESA 1", "combinados", "OUTROS CANAIS", "geral"];
+      const esperado = ["MESA 1", "combinados", "Outros canais", "geral"];
       if (JSON.stringify(navegacao.com.canais) !== JSON.stringify(esperado)) {
         falhas.push(`servidor.navegacao: os canais saíram ${JSON.stringify(navegacao.com.canais)}, e o esperado é ${JSON.stringify(esperado)}`);
       }

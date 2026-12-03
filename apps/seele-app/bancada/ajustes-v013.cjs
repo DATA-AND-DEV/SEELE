@@ -262,7 +262,7 @@ async function aVoltaDoAceiteLevaACredencial(browser, porta) {
 
   // ---- 4. Desistir esquece, por qualquer das três portas da pergunta.
   const desistencias = [
-    ['RECUSAR E VOLTAR', () => page.click('#mods-recusar')],
+    ['Recusar e voltar', () => page.click('#mods-recusar')],
     ['Escape', () => page.keyboard.press('Escape')],
     ['clicar fora', async () => {
       const ponto = await pontoDoVeu(page);
@@ -439,7 +439,7 @@ async function aVoltaDoAceiteLevaACredencial(browser, porta) {
     const linha = document.getElementById('boot-erro');
     return linha.hidden ? null : linha.textContent;
   });
-  assert.ok(disse && disse.includes('FICOU GRAVADO') && disse.includes(ALVO_R) && disse.includes('SERVIDORES A QUEM VOCÊ DISSE SIM'),
+  assert.ok(disse && disse.includes('continua salva') && disse.includes(ALVO_R) && disse.includes('Servidores com mods autorizados'),
     'a pessoa recusou enquanto o sim dos MODs era gravado, desfazê-lo falhou, e a tela não disse que o sim ficou nem onde ' +
     `desfazê-lo — a entrada diz ${JSON.stringify(disse)}: na próxima entrada o MOD roda contra o «não» dela, e ela não sabe`);
   await page.evaluate((alvo) => { testAtraso = {}; testFalhas = {}; delete testAceites[alvo]; }, ALVO_R);
@@ -742,7 +742,7 @@ async function oApelidoTomadoNaoPerdeATentativa(browser, porta) {
   //
   // A credencial **muda de lugar**: a tentativa a tira do lugar do apelido
   // tomado ao começar (parte 6 do guarda) e, parando na pergunta dos MODs, a
-  // entrega à pergunta (lote R); RECUSAR E VOLTAR a esquece de lá. Cada
+  // entrega à pergunta (lote R); Recusar e voltar a esquece de lá. Cada
   // asserção mede o passo onde ele acontece (rodada 1, M6): a do lugar do
   // apelido logo depois da tentativa — o RECUSAR não mexe nele, e conferi-lo
   // depois do RECUSAR atribuía a ele o que a tentativa fez —, e a da pergunta
@@ -1028,7 +1028,7 @@ async function aTentativaSubstituidaNaoFala(browser, porta) {
   assert.equal(naEspera.frase, naEspera.esperada,
     `com a espera da portaria na frente, a recusa pelos MODs da tentativa anterior, a ${ALVO_W}, tomou o lugar da frase ` +
     `da espera: «${naEspera.frase}»`);
-  assert.equal(naEspera.botao, 'AGUARDANDO PERMISSÃO',
+  assert.equal(naEspera.botao, 'Esperando o dono do servidor aprovar',
     `a recusa da tentativa anterior trocou o estado da espera para «${naEspera.botao}»`);
   await dizONoRegistro(ALVO_W, 'ModsNaoAceitos');
   await page.evaluate(() => voltarParaAEntrada());
@@ -2073,7 +2073,7 @@ async function aLinhaDeEtapaEDaMaisNova(browser, porta) {
       const naEntrada = await link.evaluate(() => document.getElementById('boot-erro').textContent);
       assert.fail(`aberta por um link sem nome nesta máquina, a janela não perguntou o nome — a entrada diz «${naEntrada}»`);
     }
-    assert.equal(await link.evaluate(() => $('perfil-titulo').textContent), 'COMO OS OUTROS VÃO TE CHAMAR?',
+    assert.equal(await link.evaluate(() => $('perfil-titulo').textContent), 'Como você quer aparecer?',
       'a caixa que abriu pela entrada por link não é a pergunta do nome: quem chega sem nome lê outro título, e não sabe que o que se pede é como os outros vão chamá-lo');
     assert.equal(await link.evaluate(() => testCalls.filter(c => c.cmd === 'connect').length), 0,
       'a entrada por link conectou antes de a pergunta do nome ser respondida');

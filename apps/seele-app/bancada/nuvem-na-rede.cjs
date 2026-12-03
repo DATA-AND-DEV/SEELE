@@ -191,7 +191,7 @@ function ponteDaNuvem() {
     assert.match(await texto("rede-nuvem-explicacao"), /na sua conta/);
     const aceite = await texto("rede-nuvem-aceite");
     assert.match(aceite, /não ouve a voz nem vê a tela/);
-    assert.match(aceite, /os endereços IP, os horários e os tamanhos/);
+    assert.match(aceite, /os endereços de internet \(IP\), os horários e os tamanhos/);
     assert.match(aceite, /a Cloudflare cobra você/);
     assert.match(aceite, /90% do limite/);
     assert.ok(!aceite.includes("*"), `o aceite saiu com o asterisco da marcação: ${aceite}`);
@@ -199,10 +199,10 @@ function ponteDaNuvem() {
       [...document.querySelectorAll("#rede-nuvem-explicacao strong, #rede-nuvem-aceite strong")].map((s) => s.textContent),
     );
     assert.deepEqual(destaques, ["sua", "você"]);
-    assert.match(await texto("rede-nuvem-onde-token"), /O token não fica guardado/);
+    assert.match(await texto("rede-nuvem-onde-token"), /O código de acesso não fica guardado/);
 
     // 2. Sem app.
-    assert.match(await texto("rede-nuvem-estado"), /Nenhum app do SFU/);
+    assert.match(await texto("rede-nuvem-estado"), /Nenhum app de transmissão/);
     assert.equal(await visivel("rede-nuvem-esquecer"), false, "ESQUECER apareceu sem app");
     let antes = await texto("rede-nuvem-status");
     await page.click("#rede-nuvem-testar");
@@ -218,7 +218,7 @@ function ponteDaNuvem() {
     await page.click("#rede-nuvem-criar");
     assert.equal(await page.inputValue("#rede-nuvem-token"), "", "o token ficou no campo");
     let status = await esperarStatus(antes);
-    assert.match(status, /recusou o token/);
+    assert.match(status, /recusou o código de acesso/);
     assert.ok(!status.includes("token-com-realtime"), `a recusa repetiu o token: ${status}`);
     await page.evaluate(() => {
       window.nuvemDeMentira.criacao = null;
@@ -242,14 +242,14 @@ function ponteDaNuvem() {
     antes = await texto("rede-nuvem-status");
     await page.click("#rede-nuvem-guardar");
     status = await esperarStatus(antes);
-    assert.match(status, /App ID/);
+    assert.match(status, /O identificador do app/);
     assert.ok(!status.includes("a/b"), `a recusa repetiu o texto colado: ${status}`);
     assert.equal(await page.inputValue("#rede-nuvem-segredo"), "", "o segredo ficou no campo depois da recusa");
     await page.fill("#rede-nuvem-id", " 2a95132c15732412d22c1476fa83beef ");
     await page.fill("#rede-nuvem-segredo", "segredo-de-verdade");
     antes = await texto("rede-nuvem-status");
     await page.click("#rede-nuvem-guardar");
-    assert.match(await esperarStatus(antes), /guardado neste PC/);
+    assert.match(await esperarStatus(antes), /guardado neste computador/);
     assert.deepEqual((await pedidos("configurar_nuvem_cloudflare")).at(-1).args, {
       id: " 2a95132c15732412d22c1476fa83beef ",
       segredo: "segredo-de-verdade",
@@ -263,7 +263,7 @@ function ponteDaNuvem() {
     await page.click("#rede-nuvem-aceitar");
     await page.waitForFunction(() => /^Aceito/.test(document.getElementById("rede-nuvem-aceite-estado").textContent));
     assert.deepEqual((await pedidos("aceitar_nuvem_cloudflare")).at(-1).args, { aceito: true });
-    assert.equal(await texto("rede-nuvem-aceitar"), "RETIRAR O ACEITE");
+    assert.equal(await texto("rede-nuvem-aceitar"), "Retirar o aceite");
 
     // 6. O uso e o limite único.
     await page.evaluate(() => {
@@ -276,10 +276,10 @@ function ponteDaNuvem() {
     let uso = await texto("rede-nuvem-uso");
     assert.match(uso, /dezembro de 2026/);
     assert.match(uso, /0,8 GB pela nuvem de voz e tela/);
-    assert.match(uso, /0,5 GB pelo relay/);
+    assert.match(uso, /0,5 GB pelo retransmissor/);
     assert.match(uso, /1,3 GB de 500 GB/);
-    assert.match(uso, /o mesmo limite do relay/);
-    assert.match(await texto("rede-relay-uso"), /pelo relay e pela nuvem de voz e tela/);
+    assert.match(uso, /o mesmo limite do retransmissor/);
+    assert.match(await texto("rede-relay-uso"), /pelo retransmissor e pela nuvem de voz e tela/);
     // Trocar o limite (o do relay) redesenha a nuvem.
     const vezes = (await pedidos("nuvem_cloudflare")).length;
     await page.fill("#rede-relay-teto", "120");
@@ -297,7 +297,7 @@ function ponteDaNuvem() {
     await page.evaluate(() => desenharRede());
     await page.waitForFunction(() => /90%/.test(document.getElementById("rede-nuvem-uso").textContent));
     uso = await texto("rede-nuvem-uso");
-    assert.match(uso, /voltaram a sair deste PC/);
+    assert.match(uso, /voltaram a sair deste computador/);
 
     // 7. TESTAR.
     await page.evaluate(() => {
@@ -320,7 +320,7 @@ function ponteDaNuvem() {
     antes = await texto("rede-nuvem-status");
     await page.click("#rede-nuvem-esquecer");
     await esperarStatus(antes);
-    assert.match(await texto("rede-nuvem-estado"), /Nenhum app do SFU/);
+    assert.match(await texto("rede-nuvem-estado"), /Nenhum app de transmissão/);
     assert.equal(await visivel("rede-nuvem-esquecer"), false);
 
     // 9. Nada estourou.

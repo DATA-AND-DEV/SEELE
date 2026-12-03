@@ -175,7 +175,7 @@ async function colarEEntrar(aba, texto) {
   await aba.waitForTimeout(200);
   let tela = await aba.evaluate(lerATela);
   confere("abre por cima da sessão, com o foco no campo",
-    tela.modal && tela.sessao && tela.foco === "entrar-mais-campo" && tela.titulo === "ENTRAR EM MAIS UM SERVIDOR", tela);
+    tela.modal && tela.sessao && tela.foco === "entrar-mais-campo" && tela.titulo === "Entrar em mais um servidor", tela);
   await aba.fill("#entrar-mais-campo", LINK_BOM);
   await aba.screenshot({ path: path.join(saida, "entrar-em-mais-um.png") });
   await aba.fill("#entrar-mais-campo", "");
