@@ -7163,6 +7163,13 @@ document.addEventListener("click", (evento) => {
   const botao = evento.target.closest('[aria-controls="telemetria"]');
   if (botao) alternarDetalhesTecnicos(null, botao);
 });
+document.addEventListener("keydown", (evento) => {
+  if (evento.key !== "Enter" && evento.key !== " ") return;
+  const papel = evento.target.closest?.('[aria-controls="telemetria"][role="button"]');
+  if (!papel) return;
+  evento.preventDefault();
+  alternarDetalhesTecnicos(null, papel);
+});
 $("telemetria-fechar").addEventListener("click", () => alternarDetalhesTecnicos(false));
 $("telemetria").addEventListener("keydown", (evento) => {
   if (evento.key === "Escape" && $("telemetria").hasAttribute("data-aberta")) {

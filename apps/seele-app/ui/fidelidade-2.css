@@ -663,3 +663,220 @@
   cursor: pointer;
 }
 :root:not([data-casca="celular"]) #tela-sessao .telemetria[data-aberta] > .telemetria-fechar:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+
+/* ------------------------------------------------ 9. a chamada */
+
+/* **A coluna do servidor fica na chamada**, como no protótipo: dela se volta a
+   um canal de texto ou se vai a outra sala. Até aqui ela saía de cena com a
+   grade à vista e voltava como gaveta («Salas e canais»); a partir de 901 px
+   ela é coluna, e a gaveta e o CHAT do cabeçalho (que só voltava à conversa)
+   saem, porque o caminho está à vista. Abaixo disso, a gaveta continua. */
+@media (min-width: 901px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis > .painel-canais { display: flex; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) :is(.sessao-navegacao, .linha-canais) { display: none; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-chat { display: none; }
+}
+@media (min-width: 1241px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis {
+    grid-template-columns: 72px minmax(264px, 316px) minmax(0, 1fr) minmax(280px, 300px) auto;
+    grid-template-areas: "trilha canais linha pessoas painelmod";
+  }
+  :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"]:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis {
+    grid-template-columns: 72px minmax(264px, 316px) minmax(0, 1fr) 72px auto;
+  }
+}
+@media (min-width: 901px) and (max-width: 1240px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .paineis {
+    grid-template-columns: 72px 264px minmax(0, 1fr) auto;
+    grid-template-areas: "trilha canais linha painelmod";
+  }
+}
+
+/* O cabeçalho: o alto-falante numa caixa, o servidor pequeno acima e a sala
+   embaixo (o mesmo do canal de texto); na linha de baixo, «3 na chamada · Bia
+   está falando» e, à direita, o estado do enlace, que abre os detalhes
+   técnicos. A duração vai para os detalhes técnicos («Conectado há»). */
+.chamada-situacao { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "placa mods chat" "nome mods chat" "situacao enlace enlace";
+  row-gap: 0;
+  padding: 16px clamp(16px, 2.2vw, 36px) 4px calc(clamp(16px, 2.2vw, 36px) + 37px + 12px);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra::before {
+  content: "";
+  position: absolute;
+  left: clamp(16px, 2.2vw, 36px);
+  top: 18px;
+  width: 37px;
+  height: 37px;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 22%, var(--seele-linha-forte));
+  border-radius: 10px;
+  background:
+    no-repeat center / 18px 18px
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9a58a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h4l5-5v16l-5-5H3z'/%3E%3Cpath d='M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14'/%3E%3C/svg%3E"),
+    color-mix(in srgb, var(--seele-laranja-fraco) 70%, var(--seele-negro-painel));
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-placa {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-nome { font-size: 22px; line-height: 1.25; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #palco-de-mods-ver-o-palco { grid-area: mods; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-campo { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-situacao {
+  grid-area: situacao;
+  display: block;
+  margin-top: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
+  /* A linha começa na margem da coluna, sob a caixa do ícone. */
+  margin-left: calc(-37px - 12px);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace {
+  grid-area: enlace;
+  align-self: end;
+  justify-self: end;
+  margin-top: 18px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  background: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace:hover { text-decoration: underline; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+
+/* A tela compartilhada: um ladrilho de cantos de 12 px, com as ações como
+   pastilhas pequenas (o «Ver tela» e o «Ampliar» do protótipo). */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco {
+  margin: 10px clamp(16px, 2.2vw, 36px) 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--seele-negro-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco :is(.chamada-palco-acao, .chamada-palco-cheia, .chamada-palco-volume, .chamada-palco-escolha button) {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #palco .chamada-titulo { font-size: 12px; }
+
+/* As pessoas: ladrilhos 16:10, o retrato no meio, o nome embaixo à esquerda e
+   o estado à direita (na janela baixa o ladrilho continua deitado). */
+.chamada-cartao-estado { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  padding: 10px clamp(16px, 2.2vw, 36px) 16px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao {
+  padding: 0;
+  border-radius: 12px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--seele-osso) 6%, var(--seele-negro-painel)), var(--seele-negro-painel));
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-grade .chamada-cartao-estado {
+  display: block;
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--seele-osso-apagado);
+}
+/* Com uma tela compartilhada à vista, os ladrilhos continuam deitados e
+   baixos (a decisão de `tela-chamada.css`: a altura vai para a tela); o
+   estado fica à direita do nome. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:has(> #palco[data-transmitindo="sim"]:not([hidden])) > #chamada-grade .chamada-cartao-estado {
+  position: static;
+  margin-left: auto;
+}
+@media (min-height: 601px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao { aspect-ratio: 16 / 10; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao-abrir { padding: 0 0 24px; }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-cartao-nome {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--seele-ui);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not(:has(> #palco[data-transmitindo="sim"]:not([hidden]))) > #chamada-grade .chamada-avatar {
+    width: 64px;
+    height: 64px;
+    border-radius: 35%;
+    font-size: 22px;
+  }
+}
+
+/* Os controles: cinco, com a palavra junto do ícone, como no protótipo
+   (microfone, som, tela, câmera, sair). A câmera continua logo à direita do
+   compartilhar (`bancada/camera.cjs`). «Sair do servidor» sai da bandeja: mora
+   no menu do servidor. Na janela baixa a bandeja volta a só ícones, para não
+   cobrir os nomes (`bancada/desktop-estreito.cjs`). */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle-servidor { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles {
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--seele-negro-painel) 88%, transparent);
+}
+@media (min-height: 601px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle[data-rotulo] {
+    flex-direction: column;
+    gap: 4px;
+    width: auto;
+    min-width: 92px;
+    height: auto;
+    min-height: 54px;
+    padding: 7px 12px;
+    border-radius: 10px;
+  }
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle[data-rotulo]::after {
+    content: attr(data-rotulo);
+    font-family: var(--seele-ui);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle:is([data-rotulo="Ligar microfone"], [data-rotulo="Ligar som"]) {
+  border-color: color-mix(in srgb, var(--seele-laranja-nerv) 55%, transparent);
+  background: var(--seele-laranja-fraco);
+  color: var(--seele-laranja-claro);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle[aria-pressed="true"] {
+  border-color: var(--seele-laranja-nerv);
+  background: var(--seele-laranja-nerv);
+  color: var(--seele-tinta-no-acento);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #chamada-controles .chamada-controle-sair {
+  border-color: var(--nucleo-perigo-borda);
+  background: var(--nucleo-perigo-fundo);
+  color: var(--nucleo-perigo);
+}
+
+/* Na vista da chamada, a área da pessoa fica com o microfone e o som (o
+   protótipo): a tela e a câmera estão na bandeja de baixo, e o SAIR, peça do
+   núcleo, continua na linha do nome. */
+@media (min-width: 901px) {
+  :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .operador-fileira > :is(#operador-vista, #operador-camera, #operador-trocar-tela) { display: none; }
+}

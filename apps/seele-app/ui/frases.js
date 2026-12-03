@@ -4789,6 +4789,25 @@ const FRASES_DA_FICHA = Object.freeze({
  * leitor de tela anuncia dizem de quem é a mensagem e de que hora, porque
  * «responder», sozinho e repetido em toda fileira, não diz a qual.
  */
+/**
+ * A linha de estado da chamada, sob o nome da sala (protótipo aprovado da
+ * 2.0): quantos estão na chamada e quem fala.
+ */
+const FRASES_DA_SITUACAO_DA_CHAMADA = Object.freeze({
+  quantos: (n) => (n === 1 ? "1 na chamada" : `${n} na chamada`),
+  falando: (nomes) =>
+    nomes.length === 1
+      ? `${nomes[0]} está falando`
+      : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]} estão falando`,
+  // O estado de cada pessoa, embaixo do nome no cartão.
+  compartilhando: "compartilhando a tela",
+  fala: "falando",
+  mudo: "microfone silenciado",
+  semSom: "som desligado",
+  // O estado do enlace, que abre os detalhes técnicos.
+  detalhes: "ver os detalhes técnicos da conexão",
+});
+
 const FRASES_DA_CONVERSA = Object.freeze({
   // O canal sem mensagens, com a frase do protótipo aprovado da 2.0.
   canalVazio: "Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.",

@@ -182,10 +182,13 @@
     controles.className = "chamada-controles";
     controles.setAttribute("role", "toolbar");
     controles.setAttribute("aria-label", "Controles da chamada");
-    const espelhar = (botao, original, { icone = false, rotulo = null, mostrar = () => !original.hidden } = {}) => {
+    const espelhar = (botao, original, { icone = false, rotulo = null, curto = null, mostrar = () => !original.hidden } = {}) => {
       const atualizar = () => {
         // Só o que mudou, como a fileira estreita de cima.
         porOEscondido(botao, !mostrar());
+        // A palavra junto do ícone (protótipo aprovado da 2.0: «Ligar
+        // microfone», «Desligar som»…), desenhada pela folha a partir daqui.
+        if (curto) porODado(botao, "rotulo", curto());
         if (botao.disabled !== original.disabled) botao.disabled = original.disabled;
         const desligado = original.getAttribute("aria-disabled");
         if (desligado !== null) porOAtributo(botao, "aria-disabled", desligado);
@@ -224,31 +227,35 @@
     if (mudo && surdo && vista && sair) {
       const bMudo = comGlifo(null); bMudo.className = "chamada-controle";
       bMudo.addEventListener("click", () => mudo.click());
-      espelhar(bMudo, mudo, { icone: true });
+      espelhar(bMudo, mudo, { icone: true, curto: () => (mudo.dataset.ativo === "sim" ? "Ligar microfone" : "Desligar microfone") });
       const bSurdo = comGlifo(null); bSurdo.className = "chamada-controle";
       bSurdo.addEventListener("click", () => surdo.click());
-      espelhar(bSurdo, surdo, { icone: true });
+      espelhar(bSurdo, surdo, { icone: true, curto: () => (surdo.dataset.ativo === "sim" ? "Ligar som" : "Desligar som") });
       // **Todos redondos e só ícone** (0.19, pedido do dono): o mesmo desenho do
       // cartão do operador — a tela, a porta e o × —, e a palavra no nome
       // acessível e no `title`. O desenho, o nome, o `aria-disabled` e o porquê
       // do indisponível vêm do botão original (`espelhar` com `icone`).
       const bVista = comGlifo(null); bVista.className = "chamada-controle";
       bVista.addEventListener("click", () => vista.click());
-      espelhar(bVista, vista, { icone: true });
+      espelhar(bVista, vista, { icone: true, curto: () => vista.getAttribute("aria-label") || "Compartilhar tela" });
       // A CÂMERA, ao lado do COMPARTILHAR: o mesmo espelho do botão do operador,
       // com o estado, o indisponível e o porquê dele.
       const camera = document.getElementById("operador-camera");
       const bCamera = comGlifo(null); bCamera.className = "chamada-controle";
       if (camera) {
         bCamera.addEventListener("click", () => camera.click());
-        espelhar(bCamera, camera, { icone: true, mostrar: () => !camera.hidden });
+        espelhar(bCamera, camera, {
+          icone: true,
+          curto: () => (camera.getAttribute("aria-label") || "Ligar a câmera").replace(/ a câmera$/, " câmera"),
+          mostrar: () => !camera.hidden,
+        });
       }
       const troca = document.getElementById("operador-trocar-tela");
       const bTroca = comGlifo(null); bTroca.className = "chamada-controle";
       bTroca.addEventListener("click", () => troca.click());
-      espelhar(bTroca, troca, { icone: true, mostrar: () => !troca.hidden });
+      espelhar(bTroca, troca, { icone: true, curto: () => "Trocar tela", mostrar: () => !troca.hidden });
       // SAIR DO SERVIDOR: a mesma função do SAIR do operador fora de sala.
-      const bServidor = comGlifo("porta"); bServidor.className = "chamada-controle";
+      const bServidor = comGlifo("porta"); bServidor.className = "chamada-controle chamada-controle-servidor";
       bServidor.setAttribute("aria-label", "Sair do servidor");
       bServidor.title = "Sair do servidor e voltar à tela inicial";
       bServidor.addEventListener("click", () => {
@@ -257,7 +264,7 @@
       // SAIR DA SALA: o × do operador, com o rótulo e o alvo dele.
       const bSala = comGlifo(null); bSala.className = "chamada-controle chamada-controle-sair";
       bSala.addEventListener("click", () => sair.click());
-      espelhar(bSala, sair, { icone: true, mostrar: () => sair.dataset.alvo === "sala" });
+      espelhar(bSala, sair, { icone: true, curto: () => "Sair da chamada", mostrar: () => sair.dataset.alvo === "sala" });
       controles.append(bMudo, bSurdo, bVista, ...(camera ? [bCamera] : []), bTroca, bServidor, bSala);
       // O estado da câmera, por extenso, na própria bandeja: nesta vista a
       // coluna do operador sai de cena, e a frase que mora nela
