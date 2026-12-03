@@ -1180,6 +1180,18 @@ function desenharAceiteDoRelay() {
   });
 }
 
+/**
+ * **A nuvem de voz e tela fica fora do app na 2.0** (decisão do coordenador,
+ * a confirmar pelo dono): o interruptor único. Desligado, os blocos
+ * `[data-nuvem-no-app]` de REDE ficam escondidos e `desenharNuvem` não pergunta
+ * nada ao Rust. A hospedagem do app já passa sempre `nuvem: None`
+ * (`seele_server::hospedagem`); a nuvem só liga no `seeled --nuvem <arquivo>`,
+ * para quem quiser testar. O código e o aceite ficam: para voltar, `true`.
+ */
+const NUVEM_NO_APP = false;
+
+for (const bloco of document.querySelectorAll("[data-nuvem-no-app]")) bloco.hidden = !NUVEM_NO_APP;
+
 /** Desenha a seção REDE a partir do estado do Rust. */
 async function desenharRede() {
   desenharPonteDeAmigo().catch((falha) => console.warn("ponte de amigo:", falha));
@@ -1307,6 +1319,7 @@ function escreverComDestaque(alvo, texto) {
 
 /** Desenha a nuvem de voz e tela a partir do estado do Rust. */
 async function desenharNuvem() {
+  if (!NUVEM_NO_APP) return;
   escreverComDestaque($("rede-nuvem-explicacao"), FRASES_DA_NUVEM_NA_REDE.explicacao);
   escreverComDestaque($("rede-nuvem-aceite"), FRASES_DA_NUVEM_NA_REDE.aceite);
   $("rede-nuvem-onde-token").textContent = FRASES_DA_NUVEM_NA_REDE.ondeToken;

@@ -6,6 +6,14 @@
 //
 // # O que ela prende
 //
+// 0. **Na 2.0 a nuvem fica fora do app** (`NUVEM_NO_APP = false`, em
+//    `camada-servidores.js`): com o arquivo como ele sai, REDE abre sem os dois
+//    blocos da nuvem, sem perguntar nada da nuvem ao Rust, e o uso do
+//    retransmissor não fala da nuvem.
+//
+// Daqui em diante, a página é servida com o interruptor ligado (a única troca,
+// `servir({ trocas })`), para o código que fica guardado continuar provado:
+//
 // 1. **A seção abre** com a explicação e o aceite à vista: o que a Cloudflare
 //    vê e não vê, e os 90%; o «sua» e o «você» em destaque.
 // 2. **Sem app**: a tela diz que não há app, o ESQUECER fica escondido, e
@@ -130,16 +138,15 @@ function ponteDaNuvem() {
   });
 }
 
-(async () => {
-  const server = servir();
-  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-  const browser = await chromium().launch({ headless: true });
-  let falhou = false;
-  try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
-    const erros = [];
-    page.on("pageerror", (e) => erros.push(e.message));
-    await page.addInitScript((table) => {
+/** O interruptor como ele está no arquivo, e como a bancada o liga. */
+const DESLIGADA = "const NUVEM_NO_APP = false;";
+const LIGADA = "const NUVEM_NO_APP = true;";
+
+/** Uma página com a ponte de mentira, servida por `server`. */
+async function abrir(browser, server, erros) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  page.on("pageerror", (e) => erros.push(e.message));
+  await page.addInitScript((table) => {
       window.testTable = table;
       window.__TAURI__ = {
         core: {
@@ -151,25 +158,69 @@ function ponteDaNuvem() {
         event: { listen: async () => () => {} },
         window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
       };
-    }, respostas({ snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }));
-    await page.addInitScript(ponteDaNuvem);
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.evaluate(() => abrirServer("tela-boot"));
-    await page.click("#secao-rede");
+  }, respostas({ snapshot: null, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }));
+  await page.addInitScript(ponteDaNuvem);
+  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.evaluate(() => abrirServer("tela-boot"));
+  await page.click("#secao-rede");
+  return page;
+}
+
+/** O elemento está à vista: nenhum ancestral escondido, e com tamanho. */
+const visivelEm = (page, id) =>
+  page.evaluate((id) => {
+    const el = document.getElementById(id);
+    if (!el) return false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const e = getComputedStyle(n);
+      if (n.hidden || e.display === "none" || e.visibility === "hidden") return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }, id);
+
+/** 0. Com o arquivo como ele sai, a nuvem não aparece em REDE. */
+async function semANuvem(browser, erros) {
+  const fonte = require("node:fs").readFileSync(path.resolve(__dirname, "../ui/camada-servidores.js"), "utf8");
+  assert.equal(fonte.split(DESLIGADA).length - 1, 1, `camada-servidores.js não tem «${DESLIGADA}» uma vez`);
+  const server = servir();
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  try {
+    const page = await abrir(browser, server, erros);
+    await page.waitForFunction(() => window.nuvemDeMentira.pedidos.some((p) => p.cmd === "relay_cloudflare"));
+    await page.waitForFunction(() => document.getElementById("rede-relay-uso").textContent.trim() !== "");
+    assert.ok(await visivelEm(page, "rede-relay-guardar"), "REDE não abriu (o retransmissor não está à vista)");
+    for (const id of ["rede-nuvem-explicacao", "rede-nuvem-criar", "rede-nuvem-guardar", "rede-nuvem-aceitar", "rede-nuvem-testar"]) {
+      assert.equal(await visivelEm(page, id), false, `com NUVEM_NO_APP desligado, «${id}» apareceu`);
+    }
+    const blocos = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-nuvem-no-app]")].map((b) => ({ hidden: b.hidden, h3: b.querySelector("h3")?.textContent })),
+    );
+    assert.equal(blocos.length, 2, `esperava os dois blocos da nuvem marcados, achei ${blocos.length}`);
+    assert.ok(blocos.every((b) => b.hidden), `um bloco da nuvem ficou à mostra: ${JSON.stringify(blocos)}`);
+    const textoDeRede = await page.evaluate(() => document.getElementById("painel-rede").innerText);
+    assert.ok(!/nuvem/i.test(textoDeRede), `REDE ainda fala da nuvem: ${textoDeRede.match(/.{0,60}nuvem.{0,60}/i)?.[0]}`);
+    const daNuvem = await page.evaluate(() => window.nuvemDeMentira.pedidos.filter((p) => /nuvem/.test(p.cmd)).map((p) => p.cmd));
+    assert.deepEqual(daNuvem, [], `com a nuvem fora do app, a tela perguntou ao Rust: ${daNuvem}`);
+    await page.close();
+  } finally {
+    server.close();
+  }
+}
+
+(async () => {
+  const server = servir({ trocas: { "camada-servidores.js": [[DESLIGADA, LIGADA]] } });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const browser = await chromium().launch({ headless: true });
+  let falhou = false;
+  try {
+    const erros = [];
+    await semANuvem(browser, erros);
+    const page = await abrir(browser, server, erros);
     await page.waitForFunction(() => window.nuvemDeMentira.pedidos.some((p) => p.cmd === "nuvem_cloudflare"));
     await page.waitForFunction(() => document.getElementById("rede-nuvem-estado").textContent !== "—");
 
-    const visivel = (id) =>
-      page.evaluate((id) => {
-        const el = document.getElementById(id);
-        if (!el) return false;
-        for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-          const e = getComputedStyle(n);
-          if (n.hidden || e.display === "none" || e.visibility === "hidden") return false;
-        }
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      }, id);
+    const visivel = (id) => visivelEm(page, id);
     const texto = (id) => page.evaluate((id) => document.getElementById(id).textContent.replace(/\s+/g, " ").trim(), id);
     const pedidos = (cmd) => page.evaluate((cmd) => window.nuvemDeMentira.pedidos.filter((p) => p.cmd === cmd), cmd);
     const transitorias = ["criando", "testando"];
@@ -279,7 +330,9 @@ function ponteDaNuvem() {
     assert.match(uso, /0,5 GB pelo retransmissor/);
     assert.match(uso, /1,3 GB de 500 GB/);
     assert.match(uso, /o mesmo limite do retransmissor/);
-    assert.match(await texto("rede-relay-uso"), /pelo retransmissor e pela nuvem de voz e tela/);
+    // O uso do retransmissor é o total da conta, sem falar da nuvem: a conta
+    // separada é a do bloco da nuvem, logo acima.
+    assert.match(await texto("rede-relay-uso"), /passaram 1,3 GB pela sua conta Cloudflare neste computador, de 500 GB/);
     // Trocar o limite (o do relay) redesenha a nuvem.
     const vezes = (await pedidos("nuvem_cloudflare")).length;
     await page.fill("#rede-relay-teto", "120");
