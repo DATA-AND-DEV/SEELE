@@ -155,7 +155,20 @@
     "ler-imagem": "ler_imagem_mod",
     "superficie-atualizar": "SuperficieDeMod::atualizar",
     "acao": "AcaoDeMod",
-    "acao-pela-ponte": "acao_de_mod"
+    "acao-pela-ponte": "acao_de_mod",
+    "importar.dono": "importar_dono",
+    "importar.aceite": "importar_aceite",
+    "importar.chave.pedir": "importar_chave_guardar",
+    "importar.chave.tem": "importar_chave_tem",
+    "importar.chave.esquecer": "importar_chave_esquecer",
+    "importar.buscar": "importar_buscar",
+    "importar.cargo": "importar_cargo",
+    "importar.canal": "importar_canal",
+    "importar.pessoa": "importar_pessoa",
+    "importar.historico": "importar_historico",
+    "importar.anexo": "importar_anexo",
+    "importar.estado.ler": "importar_estado_ler",
+    "importar.estado.gravar": "importar_estado_gravar"
   },
   "own": {
     "dados": "recolher_quintal",
@@ -228,7 +241,8 @@
     "oferta.instalar": "Opcional na oferta de mundo.maquinas.pedir, com a forma de rodar ({ comando, argumentos }): o passo de instalar, antes do servidor (o instalador do loader de um modpack: Fabric, Quilt, Forge, NeoForge). É um segundo comando aceito; a tela do aceite mostra os dois, e programa.rodar aceita um ou outro, cada um com os argumentos dele, e nada que misture os dois. Mudar o instalar pede aceite novo (o campo entra no resumo).",
     "oferta.por_sistema": "Opcional na oferta de mundo.maquinas.pedir: [{ plataformas, rodar?, instalar? }]. Cada entrada nomeia sistemas de PLATAFORMAS_DE_MAQUINA (ao menos um; um sistema numa entrada só; no máximo cinco entradas) e traz o par rodar/instalar deles, com a forma de rodar. Numa máquina de um sistema nomeado, o par da entrada substitui o rodar e o instalar de cima inteiros (uma entrada sem instalar é «sem passo de instalar» ali, e não herda o de cima); nos outros, vale o de cima. É o que deixa o Forge e o NeoForge rodarem no Windows: o instalador escreve @libraries/…/unix_args.txt (classpath com :) e @libraries/…/win_args.txt (com ;), e cada sistema roda o seu. O resumo amarra todas as entradas (aceitar no Mac aceita a oferta inteira); a tela do aceite mostra só o par desta máquina, e diz quantos outros sistemas têm comandos próprios; programa.rodar aceita só o par desta máquina (comando-fora-do-aceito para o de outro sistema), e o que o aceite prende (o comando e o @arquivo) é o do par que roda. A forma recusada volta com o nome da chave; a regra, com por_sistema ou por_sistema_plataformas (oferta-invalida).",
     "oferta.pack": "O hash do pack (o .mrpack; no MOD de multiplayer, o sha512 que volume.pack ou a API do Modrinth dão). A tela do aceite o mostra; programa.trazer só grava bytes com este hash. Pelo link do Modrinth, o .mrpack vai também como artefato (de cdn.modrinth.com, com o mesmo hash), e a máquina o baixa direto.",
-    "origens": "No mod.json: [\"discord.com\", \"cdn.discordapp.com\", \"media.discordapp.net\"] — os hosts de onde o MOD importa, só o nome, minúsculo, com ao menos um ponto, rótulos de [a-z0-9-], sem esquema, porta, caminho, * nem endereço IP (origem_bem_formada), até MAX_ORIGENS (8). Exigida com o poder importar e só com ele: importar sem origens (ou com a lista vazia) é ImportarSemOrigens, e origens sem o poder é OrigensSemImportar; mais de 8 é OrigensDemais, uma que não é host é OrigemInvalida, e uma repetida é OrigemRepetida, todas com a posição. É o que a tela de aceite do importar mostra, e o produto só faz pedido do importador a esses hosts."
+    "origens": "No mod.json: [\"discord.com\", \"cdn.discordapp.com\", \"media.discordapp.net\"] — os hosts de onde o MOD importa, só o nome, minúsculo, com ao menos um ponto, rótulos de [a-z0-9-], sem esquema, porta, caminho, * nem endereço IP (origem_bem_formada), até MAX_ORIGENS (8). Exigida com o poder importar e só com ele: importar sem origens (ou com a lista vazia) é ImportarSemOrigens, e origens sem o poder é OrigensSemImportar; mais de 8 é OrigensDemais, uma que não é host é OrigemInvalida, e uma repetida é OrigemRepetida, todas com a posição. É o que a tela de aceite do importar mostra, e o produto só faz pedido do importador a esses hosts.",
+    "importar": "SeeleUI.importar existe só para o MOD da API 9 que declara o poder importar (a capacidade importar vem do poder) e só no app (no navegador: so-no-app). dono() → { dono, cego }: se quem roda é o proprietário declarado do servidor, e se o servidor é cego. aceite() → { aceito }: dentro de um clique, abre a tela do produto que diz as origens e o que será criado; o aceite fica guardado por MOD, versão do pacote e servidor. chave.pedir({ nome, titulo, explicacao }), chave.tem(nome), chave.esquecer(nome): a chave do robô é digitada na janela do produto, guardada num arquivo só do dono (0600) e nunca volta ao MOD. buscar({ url, chave?, esquema? }) → { status, corpo, retryAfter, restantes, reiniciaEm, global }: GET só https, só aos hosts das origens do manifesto (o redirecionamento também), 30 s, corpo até 192 KiB; com chave, o produto põe Authorization: <esquema> <chave> (Bot ou Bearer). cargo, canal, pessoa, historico e anexo criam no servidor, pela origem (pedir de novo devolve o mesmo, novo: false): o histórico entra sem avisar ninguém, com o autor importado e a data original; no servidor cego o produto cifra o corpo (cego::cifrar_corpo) e o anexo. A figura e o anexo são baixados pelo produto das origens. estado.ler(chave) e estado.gravar(chave, texto): até 8 KiB por chave, 4096 chaves por MOD e servidor, guardadas nesta máquina. Fora dono e aceite, todo verbo exige o aceite guardado e o proprietário, conferidos no Rust; o servidor confere de novo a cada verbo. As recusas estão em recusas.importar."
   },
   "moments": [
     "PersonJoined",
@@ -978,6 +992,32 @@
       "nao-gravei (o disco recusou o caminho escolhido)",
       "sessao-encerrada",
       "arquivo-grande-demais (tamanho, teto)"
+    ],
+    "importar": [
+      "recusado (SeeleUI.importar.aceite: a pessoa disse AGORA NÃO, apertou Esc, ou o MOD saiu com a tela aberta)",
+      "ocupado (outra janela do importador já está aberta)",
+      "fora-de-um-clique (aceite ou chave.pedir de novo depois de uma recusa, sem o bilhete de gesto de um clique)",
+      "so-no-app (o navegador não importa)",
+      "mod-sem-importar (o MOD não está de pé com o poder importar)",
+      "so-o-dono (quem roda não é o proprietário do servidor)",
+      "sem-aceite (o aceite deste pacote neste servidor não está guardado)",
+      "fora-das-origens (o endereço não é https ou o host não está nas origens do manifesto)",
+      "sem-chave (buscar pediu uma chave que não está guardada)",
+      "grande-demais (a resposta passa de 192 KiB, ou o texto do estado passa de 8 KiB: tamanho, teto)",
+      "rede (a busca não chegou ou passou do prazo de 30 s)",
+      "anexo-grande (o anexo passa do teto do servidor)",
+      "falta-a-chave (servidor cego sem a chave da época para cifrar o corpo)",
+      "origem-invalida (a origem está vazia, grande demais ou tem caractere de controle)",
+      "nome-invalido (o nome está vazio, grande demais ou tem caractere de controle)",
+      "canal-nao-existe (o canal do lote não existe ou não é de texto)",
+      "cargo-nao-existe (o cargo exigido para ler ou escrever não existe)",
+      "autor-nao-importado (o autor de uma mensagem não é uma pessoa importada)",
+      "data-invalida (a data de uma mensagem está antes da mínima ou no futuro)",
+      "figura-invalida (a figura não é um PNG que caiba no teto do ícone)",
+      "servidor-antigo (o servidor negociou menos que 16 e não conhece a importação: nada foi escrito no fio)",
+      "valor-invalido (a forma do pedido está errada: campo)",
+      "sessao-encerrada",
+      "falhou"
     ]
   },
   "manifesto": {

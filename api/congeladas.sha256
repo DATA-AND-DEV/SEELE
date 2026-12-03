@@ -206,4 +206,9 @@ b980efbbec57784a030997a64dabd02a65c2dbfc0530593dccfb39ec7b04234f  v8.json
 #   poder e das origens, com as recusas novas do manifesto. O `SeeleUI.importar`
 #   (os comandos `importar_*` e a tela de aceite) entra numa emenda, quando a
 #   casca e o app o entregarem.
-91ab08e98c7cd50cb99cdb32b4d14d31e3635ace02358eb6a09e6abe0c95f734  v9.json
+# - Emenda (03/12/2026): o `SeeleUI.importar` entregue. `actions` ganha os
+#   treze `importar.*`, cada um apontando ao comando Tauri que o atende
+#   (`importar_dono` … `importar_estado_gravar`, em `main.rs`), `sentido` ganha
+#   `importar` (o que cada verbo faz, os tetos e quem confere), e `recusas`
+#   ganha `importar`, a lista fechada que a tela traduz, com `servidor-antigo`.
+a40451ef85c6a183477993e36d8458245cee25244203ad425da4a438e1cee6e7  v9.json

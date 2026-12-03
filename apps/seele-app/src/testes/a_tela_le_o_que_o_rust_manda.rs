@@ -97,7 +97,7 @@ fn mods_instalados_diz_os_poderes_de_cada_mod() {
                 plataformas: Vec::new(),
                 poderes,
                 maquina: false,
-            origens: Vec::new(),
+                origens: Vec::new(),
                 refused: None,
             },
             enabled: false,
