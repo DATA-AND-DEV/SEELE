@@ -80,6 +80,11 @@ pub use seele_sessao::reducao;
 /// O retrato da sala: os tipos de vista do `Snapshot` e a projeção que os
 /// monta a partir do `Room`, para o desktop e o navegador (Tarefa 2.2 da F4).
 pub use seele_sessao::retrato;
+/// O servidor cego dentro do `Room` (ADR 0076): a mensagem trancada, o
+/// retrato cego e o chaveiro do `Room` armado, de onde a FFI os lê.
+pub use seele_sessao::sala_cega;
+/// O chaveiro do servidor cego (ADR 0076), o mesmo da página.
+pub use seele_sessao::cego as chaveiro_cego;
 /// O piso do que um som de MOD ocupa decodificado, de onde o desktop e o
 /// navegador o leem (Tarefa 2.6 da F4).
 pub use seele_sessao::som;
@@ -89,6 +94,9 @@ pub use seele_sessao::volta;
 pub mod arquivo_local;
 pub mod bomba;
 pub mod caminho;
+pub mod cego;
+/// A voz, a tela e a câmera num servidor cego (ADR 0076).
+pub mod midia_cega;
 pub mod chegada;
 pub mod client;
 pub mod confere_codigo;

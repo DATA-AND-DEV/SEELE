@@ -121,9 +121,16 @@ o resto do grupo criando convites pelo aplicativo (**Configurações › Entrada
 Criar convite**).
 
 > **Se o endereço do link começar com 10., 172. ou 192.168.**, a VPS só
-> conhece o endereço interno dela, e o script avisa. Troque, no link, esse
-> número pelo endereço público da VPS (o painel do provedor mostra), mantendo o
-> `:8383` e todo o resto.
+> conhece o endereço interno dela, e o script avisa. O jeito mais simples é
+> dizer o endereço público já na instalação (o painel do provedor mostra):
+>
+> ```sh
+> sudo sh install.sh --servidor --cego --endereco 203.0.113.7
+> ```
+>
+> Se o convite já saiu, troque no link esse número pelo endereço público,
+> mantendo o `:8383` e todo o resto. Para os próximos convites pelo terminal:
+> `seeled convite --endereco 203.0.113.7 "nome da pessoa"`.
 
 ### Libere a porta no painel do provedor
 

@@ -15,6 +15,8 @@
 //! seguro, provado pelos testes nativos, e a fronteira é provada dentro do
 //! `.wasm` pelo `cargo xtask web` (`xtask/web/nuvem.mjs`).
 
+#[cfg(feature = "cego")]
+pub mod cego;
 pub mod cifra;
 pub mod fronteira;
 pub mod vigia;

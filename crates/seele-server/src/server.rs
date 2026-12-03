@@ -649,6 +649,11 @@ pub enum Event {
         /// A subida medida desta máquina. Nunca zero: sem medida não há aviso.
         medido_bps: u32,
     },
+
+    // ---- o servidor cego (ADR 0076) ----
+    /// Um aviso cego, com o destino dito nele (`crate::cego::Destino`): a
+    /// sessão de cada conexão decide se é dela.
+    Cego(Arc<crate::cego::Aviso>),
 }
 
 /// Quem está compartilhando tela em cada sala de voz.
@@ -1850,6 +1855,9 @@ pub struct Server {
     pub recepcao: Option<Arc<crate::recepcao::Recepcao>>,
     /// O ator da nuvem de quem hospeda (ADR 0075), quando configurada.
     pub nuvem: Option<crate::nuvem::Nuvem>,
+    /// **O servidor cego** (ADR 0076), quando este servidor é um: o grupo e o
+    /// que vive só na memória. `None` é o servidor em claro de sempre.
+    pub cego: Option<Arc<crate::cego::Cego>>,
 }
 
 /// Um pacote de MOD cujo hash já foi conferido.

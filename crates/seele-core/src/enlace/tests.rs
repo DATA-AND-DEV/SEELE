@@ -3158,6 +3158,7 @@ fn motor_de_teste() -> Motor {
         chave: SigningKey::from_bytes(&[7; 32]),
         pins: Arc::new(crate::tofu::MemoryPinStore::new()),
         cliente: None,
+        midia_cega: crate::midia_cega::MidiaCega::default(),
         bateria: Battery::new(),
         inicio: Instant::now(),
         voice_room: None,

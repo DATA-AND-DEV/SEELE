@@ -153,8 +153,12 @@ async fn recarregar_o_conjunto(
     despachante: &Despachante,
     raizes: &crate::RaizesDosMods,
 ) -> Vec<(String, String)> {
+    let cego;
     let exigidos: Vec<(String, String)> = {
         let banco = persistence.lock().await;
+        cego = crate::persistence::cego::estado(&banco)
+            .map(|estado| estado.is_some())
+            .unwrap_or(true);
         // **As permissões que o conjunto novo declara, no mesmo passo.** Só o
         // arranque as gravava (`lib.rs`), e o SALVAR da tela liga o MOD com o
         // servidor de pé: o MOD respondia, e nenhuma ação dele passava pelos
@@ -181,6 +185,7 @@ async fn recarregar_o_conjunto(
     for queixa in queixas {
         tracing::error!("MOD exigido e não carregado — {queixa}");
     }
+    let fontes = super::os_que_rodam_aqui(fontes, cego);
     let com_maquina: Vec<String> = fontes
         .iter()
         .filter(|metade| metade.portas.maquinas)

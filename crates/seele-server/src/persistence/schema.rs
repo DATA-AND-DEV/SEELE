@@ -920,14 +920,47 @@ pub const MIGRATIONS: &[Migration] = &[
                 VALUES ('entradas_pela_ponte', 'aceitas');
         "#,
     },
+    // O servidor cego (ADR 0076). As chaves de estado (`cego`, `cego_grupo`,
+    // `cego_epoca`, `cego_giro_pendente`, `cego_proximo_remetente`) moram na
+    // `config` da 1, como o proprietário, e só são escritas quando o banco
+    // nasce cego (`persistence::cego::nascer`): esta migração não decide nada
+    // por um banco em claro. A 25 é do importador do Discord.
+    Migration {
+        version: 24,
+        description: "o servidor cego: os envelopes das chaves por época, o material de cada pessoa e o envelope de cada convite com a chave",
+        sql: r#"
+            -- A chave de cada época selada para cada pessoa: o servidor guarda
+            -- e entrega, e não abre. Nunca sobrescrita.
+            CREATE TABLE IF NOT EXISTS cego_envelopes (
+                epoca  INTEGER NOT NULL CHECK (epoca >= 1),
+                pessoa INTEGER NOT NULL REFERENCES people(id),
+                selado BLOB    NOT NULL,
+                PRIMARY KEY (epoca, pessoa)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS cego_envelopes_por_pessoa ON cego_envelopes (pessoa, epoca);
+
+            -- O `material_e2ee` que a pessoa publicou no `Hello`, já conferido
+            -- contra a identidade dela.
+            CREATE TABLE IF NOT EXISTS cego_materiais (
+                pessoa   INTEGER PRIMARY KEY REFERENCES people(id),
+                material BLOB    NOT NULL
+            ) STRICT;
+
+            -- O envelope das chaves que um convite leva (o segredo que o abre
+            -- vai só no link).
+            CREATE TABLE IF NOT EXISTS cego_convites (
+                token    TEXT PRIMARY KEY REFERENCES convites(token),
+                envelope BLOB NOT NULL
+            ) STRICT;
+        "#,
+    },
     // **A importação** (ADR 0077): cargos, canais, salas, pessoas e mensagens
     // trazidos de outro lugar guardam o identificador que tinham lá, e é ele
     // que deixa a importação rodar de novo sem duplicar nada.
     //
-    // VIRA 25 quando a 24 do cego juntar (a do servidor cego, ADR 0076, vem
-    // antes desta no fio 16 e no esquema).
+    // Depois da 24 do servidor cego (ADR 0076), como no fio 16.
     Migration {
-        version: 24,
+        version: 25,
         description: "a importação: a origem de cada coisa trazida de outro lugar, e a pessoa importada",
         sql: r#"
             -- `origem` é `discord:<id>` (ou o prefixo de outro lugar): NULL em

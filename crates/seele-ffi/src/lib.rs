@@ -1392,6 +1392,9 @@ enum Command {
     EnterVoiceRoom(VoiceRoomId, Option<String>),
     LeaveVoiceRoom,
     OpenChannel(ChannelId),
+    /// Uma mensagem do servidor cego (ADR 0076) que esta ponta pediu: o
+    /// convite com a chave, ou o pedido de remetente de mídia.
+    Cego(Box<seele_core::ClientMessage>),
     Send {
         channel: ChannelId,
         body: String,
@@ -2922,7 +2925,8 @@ impl Connection {
         // shell needs it **now**, to hang a bar on. Nothing else about a
         // message has ever had to be known before it was sent.
         let id = next_client_message_id();
-        self.command(Command::Attach(Box::new(seele_core::enlace::Anexo {
+        let tamanho = std::fs::metadata(&path).map_or(0, |dados| dados.len());
+        let anexo = seele_core::enlace::Anexo {
             linha: ChannelId(channel),
             id: ClientMessageId(id),
             corpo: body,
@@ -2932,8 +2936,108 @@ impl Connection {
             caminho: std::path::PathBuf::from(path),
             nome: file_name,
             tipo: declared_type,
-        })))?;
+            cego: None,
+        };
+        // **Num servidor cego o arquivo sobe cifrado** (ADR 0076), com o nome
+        // e o tipo neutros; o de verdade vai dentro do corpo cifrado.
+        let anexo = {
+            let room = self
+                .shared
+                .room
+                .lock()
+                .map_err(|_| ConnectionError::NotConnected)?;
+            seele_core::cego::anexo_para_o_fio(&room, anexo, tamanho)
+        }
+        .map_err(erro_do_cego)?;
+        self.command(Command::Attach(Box::new(anexo)))?;
         Ok(id)
+    }
+
+    /// **Pede um convite com a chave** num servidor cego (ADR 0076): o
+    /// servidor o cria (exige `AdministerServer`) e a resposta chega como
+    /// [`Event::ConviteCegoCriado`], com o token e o segredo do `cego=`. O
+    /// segredo nunca vai ao servidor: só ao link.
+    ///
+    /// # Errors
+    ///
+    /// [`ConnectionError::AindaSemAChave`] num servidor que não é cego ou
+    /// sem chave nenhuma; [`ConnectionError::NotConnected`].
+    pub fn criar_convite_cego(
+        &self,
+        observacao: String,
+        entra_direto: bool,
+    ) -> Result<(), ConnectionError> {
+        let pedido = {
+            let mut room = self
+                .shared
+                .room
+                .lock()
+                .map_err(|_| ConnectionError::NotConnected)?;
+            room.pedir_convite_cego(observacao, entra_direto)
+                .map_err(|_| ConnectionError::AindaSemAChave)?
+        };
+        self.command(Command::Cego(Box::new(pedido)))
+    }
+
+    /// **O segredo do `cego=` do link** por onde esta sessão entrou (ADR
+    /// 0076), em base64url. Um texto que não é segredo é ignorado: a pessoa
+    /// entra igual e lê quando alguém do grupo estiver conectado.
+    pub fn entregar_segredo_cego(&self, segredo: &str) {
+        if let Ok(segredo) = seele_core::cego::segredo_do_link(segredo) {
+            self.entregar_segredo_cego_do_convite(&seele_core::uri::SegredoCego(segredo));
+        }
+    }
+
+    /// O mesmo, com o segredo como o convite lido o traz
+    /// (`uri::Convite::segredo_cego`). Um link com `cego=` diz também que o
+    /// servidor é cego: nada sai em claro até o `CegoEstado`.
+    pub fn entregar_segredo_cego_do_convite(&self, segredo: &seele_core::uri::SegredoCego) {
+        let mudou = match self.shared.room.lock() {
+            Ok(mut room) => {
+                room.esperar_cego();
+                room.entregar_segredo_do_link(segredo.0)
+            }
+            Err(_) => return,
+        };
+        if mudou.messages {
+            self.shared.messages_changed();
+        }
+        if mudou.any() {
+            self.shared.notify(&Event::ServerChanged);
+        }
+    }
+
+    /// **O link de um convite cego** (`CegoConviteCriado` →
+    /// [`Event::ConviteCegoCriado`]): o endereço por onde esta sessão entrou,
+    /// a impressão do certificado, o token e o `cego=` com o segredo. O
+    /// segredo só existe neste link: o servidor nunca o viu.
+    #[must_use]
+    pub fn link_do_convite_cego(
+        &self,
+        endereco: &str,
+        token: &str,
+        segredo: Option<&str>,
+    ) -> String {
+        let mut convite = seele_core::uri::Convite::novo(endereco);
+        convite.impressao_digital = self.impressao_do_servidor();
+        convite.token = Some(token.to_owned());
+        if let Some(segredo) = segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()) {
+            convite = convite.com_segredo_cego(segredo);
+        }
+        convite.to_string()
+    }
+
+    /// O dono leu o aviso da primeira época («se todos os aparelhos com a
+    /// chave se perderem, o histórico não volta»).
+    pub fn dispensar_aviso_cego(&self) {
+        let mudou = self
+            .shared
+            .room
+            .lock()
+            .is_ok_and(|mut room| room.dispensar_aviso_ao_dono());
+        if mudou {
+            self.shared.notify(&Event::ServerChanged);
+        }
     }
 
     /// Salva um anexo em `folder`, com o nome que veio com ele — ou ao lado.
@@ -5193,6 +5297,7 @@ impl Connection {
             cargos_revision: sala.cargos_revision,
             perfis_revision: sala.perfis_revision,
             pendencia_do_perfil: sala.pendencia_do_perfil,
+            cego: sala.cego,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -5630,6 +5735,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
                 // that it could not be confused with this one.
                 expired: anexo.state == seele_core::AttachmentState::Expired,
             }),
+            cego: seele_core::sala_cega::vista_cega(message),
         })
         .collect();
 
@@ -5660,6 +5766,7 @@ fn messages_of(room: &Room) -> Vec<Message> {
         estado: pendente.estado.into(),
         client_message_id: Some(pendente.client_message_id.get().to_string()),
         attachment: None,
+        cego: None,
     }));
     lista
 }
@@ -6531,6 +6638,10 @@ async fn drive(
         })
     });
 
+    // A chave de envelope do servidor cego (ADR 0076), derivada da mesma
+    // identidade, antes de a chegada levar a chave.
+    let chave_de_envelope = seele_core::cego::chave_de_envelope(&key);
+    let cegos = seele_core::cego::ServidoresCegos::na_casa(std::path::Path::new(&config.home));
     let chegou = chegada
         .chegar_ate(key, pins, async move {
             match cancelamento {
@@ -6595,6 +6706,20 @@ async fn drive(
 
     if let Ok(mut room) = shared.room.lock() {
         room.adopt(client.sessao(), &config.nickname);
+        // O chaveiro do servidor cego vive no `Room` (ADR 0076). Um servidor
+        // que este app sabe cego espera o `CegoEstado` antes de qualquer
+        // texto sair.
+        room.armar_cego(chave_de_envelope, None, seele_core::cego::acaso);
+        let impressao = shared
+            .impressao_do_servidor
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if impressao.is_some_and(|impressao| cegos.e_cego(&impressao)) {
+            room.esperar_cego();
+            // Nem a voz sai em claro enquanto o `CegoEstado` não chega.
+            client.midia_cega().chaves(true, &[]);
+        }
     }
     shared
         .link_state
@@ -6639,6 +6764,7 @@ async fn drive(
                 match aviso {
                     seele_core::enlace::Aviso::Mensagem(message) => {
                         receber_a_mensagem_do_motor(&shared, &message);
+                        escoar_o_cego(&client, &shared, &message, &cegos).await;
                         // A razão de uma recusa, que o `Room` guardou ao dobrar
                         // a mensagem. Drenada em vez de lida: duas
                         // transferências podem estar no ar, e a segunda falhar
@@ -7037,6 +7163,14 @@ async fn drive(
                     shared.notify(&Event::TelemetryChanged);
                 }
                 relatar_a_recepcao(&mut relator, &client, &shared).await;
+                // Num servidor cego, um remetente por fonte de mídia que abriu
+                // (ADR 0076): até ele chegar, o que ela produz não sai.
+                for _ in 0..client.midia_cega().pedidos() {
+                    let pedido = seele_core::ClientMessage::CegoPedirRemetente;
+                    if client.mandar_cego(pedido).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
 
@@ -9267,11 +9401,29 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
             // conferido contra o teto de bytes, que é o que impede este `dizer`
             // de falhar na codificação e derrubar a sessão inteira por causa de
             // um acento.
-            if client
-                .dizer(channel, body.trim().to_owned(), replies_to, id)
-                .await
-                .is_err()
-            {
+            // **Num servidor cego o texto sai cifrado** (ADR 0076), e nunca
+            // em claro: sem a chave, a pendente é recusada e nada sai.
+            let corpo = shared
+                .room
+                .lock()
+                .map_err(|_| seele_core::cego::NaoSai::AindaSemAChave)
+                .and_then(|room| seele_core::cego::corpo_para_o_fio(&room, channel, body.trim()));
+            let corpo = match corpo {
+                Ok(corpo) => corpo,
+                Err(nao_sai) => {
+                    if let Ok(mut room) = shared.room.lock() {
+                        room.recusar_envio(id, nao_sai.recusa());
+                    }
+                    shared.messages_changed();
+                    return true;
+                }
+            };
+            if client.dizer(channel, corpo, replies_to, id).await.is_err() {
+                return false;
+            }
+        }
+        Command::Cego(mensagem) => {
+            if client.mandar_cego(*mensagem).await.is_err() {
                 return false;
             }
         }
@@ -9324,7 +9476,16 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         Command::SaveAttachment { attachment, folder } => {
             match destino_de(shared, attachment, &folder) {
                 Ok((pasta, nome)) => {
-                    if client.salvar_anexo(attachment, pasta, nome).await.is_err() {
+                    let chaves = shared
+                        .room
+                        .lock()
+                        .ok()
+                        .and_then(|room| seele_core::cego::chaves_para_baixar(&room));
+                    if client
+                        .salvar_anexo_cego(attachment, pasta, nome, chaves)
+                        .await
+                        .is_err()
+                    {
                         return false;
                     }
                 }
@@ -9448,7 +9609,20 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
             }
         }
         Command::EditMessage { message, body } => {
-            if client.editar_mensagem(message, body).await.is_err() {
+            // A edição também sai cifrada num servidor cego, com o canal da
+            // mensagem nos dados associados; sem a chave, nada sai.
+            let corpo = shared.room.lock().ok().and_then(|room| {
+                if room.pode_mandar_em_claro() {
+                    return Some(body.clone());
+                }
+                let canal = seele_core::cego::canal_da_mensagem(&room, message)?;
+                seele_core::cego::corpo_para_o_fio(&room, canal, &body).ok()
+            });
+            let Some(corpo) = corpo else {
+                tracing::info!(%message, "a edição não saiu: servidor cego, ainda sem a chave");
+                return true;
+            };
+            if client.editar_mensagem(message, corpo).await.is_err() {
                 return false;
             }
         }
@@ -9501,7 +9675,12 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         // choose the decoder.
         Command::PreviewAttachment { attachment, answer } => {
             let claimed = declared_type_of(shared, attachment).unwrap_or_default();
-            let Ok(caixa) = client.prever_anexo(attachment).await else {
+            let chaves = shared
+                .room
+                .lock()
+                .ok()
+                .and_then(|room| seele_core::cego::chaves_para_baixar(&room));
+            let Ok(caixa) = client.prever_anexo_cego(attachment, chaves).await else {
                 return false;
             };
             // In a task of its own, and not awaited here. This queue is what
@@ -9838,6 +10017,73 @@ fn fim_da_recusa(erro: &seele_core::ConnectError) -> EndReason {
 /// O que o braço `Aviso::Mensagem` de `drive` faz com a mensagem: dobra no
 /// `Room` ([`receber`]) e, se ela é uma despedida recuperável, avisa a casca
 /// com [`Event::CaiuComMotivo`], carimbado pela geração que caiu.
+/// A recusa do servidor cego no vocabulário da `Connection`.
+fn erro_do_cego(nao_sai: seele_core::cego::NaoSai) -> ConnectionError {
+    match nao_sai {
+        seele_core::cego::NaoSai::AindaSemAChave => ConnectionError::AindaSemAChave,
+        seele_core::cego::NaoSai::Longo => ConnectionError::MensagemGrandeDemais {
+            limite_bytes: seele_core::cego::MAX_TEXTO as u64,
+        },
+    }
+}
+
+/// **O que o servidor cego pede de volta** (ADR 0076), depois de cada
+/// mensagem dobrada: o que o chaveiro do `Room` quer mandar (a época nova,
+/// as chaves entregues), os convites com a chave que ficaram prontos e,
+/// quando o servidor diz que é cego, a impressão dele lembrada (na próxima
+/// entrada nada sai em claro antes do `CegoEstado`).
+async fn escoar_o_cego(
+    client: &seele_core::enlace::Enlace,
+    shared: &Arc<Shared>,
+    message: &seele_core::ServerMessage,
+    cegos: &seele_core::cego::ServidoresCegos,
+) {
+    if !seele_core::sala_cega::e_mensagem_cega(message) {
+        return;
+    }
+    let (mandar, convites, remetentes, cego, chaves) = match shared.room.lock() {
+        Ok(mut room) => (
+            room.cego_a_mandar(),
+            room.convites_criados(),
+            room.remetentes_chegados(),
+            !room.pode_mandar_em_claro(),
+            room.chaveiro()
+                .map(seele_core::chaveiro_cego::Chaveiro::chaves_de_midia)
+                .unwrap_or_default(),
+        ),
+        Err(_) => return,
+    };
+    // As chaves de mídia vão a quem cifra a voz e a tela (a época nova troca
+    // a chave dos cifradores vivos, mantendo o remetente).
+    let midia = client.midia_cega();
+    midia.chaves(cego, &chaves);
+    for mensagem in mandar {
+        if client.mandar_cego(mensagem).await.is_err() {
+            return;
+        }
+    }
+    for convite in convites {
+        shared.notify(&Event::ConviteCegoCriado {
+            token: convite.token,
+            segredo: convite.segredo,
+        });
+    }
+    // Os remetentes de mídia vão a quem cifra a voz e a tela.
+    midia.remetentes_chegaram(&remetentes);
+    if matches!(message, seele_core::ServerMessage::CegoEstado { .. }) {
+        let impressao = shared
+            .impressao_do_servidor
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(impressao) = impressao {
+            if let Err(erro) = cegos.lembrar(&impressao) {
+                tracing::warn!(%erro, "não consegui lembrar que o servidor é cego");
+            }
+        }
+    }
+}
+
 fn receber_a_mensagem_do_motor(shared: &Arc<Shared>, message: &seele_core::ServerMessage) {
     receber(shared, message);
     if let Some(caiu) = caiu_com_motivo(message) {

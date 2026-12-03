@@ -29,6 +29,7 @@ use seele_proto::ids::PersonId;
 pub mod aparencia;
 pub mod attachments;
 pub mod cargos;
+pub mod cego;
 pub mod channels;
 pub mod importacao;
 pub mod instancia;
@@ -850,7 +851,7 @@ mod tests {
                                       denials     = replace(denials,     ',\"AttachFile\"', '');
                      DELETE FROM schema_version WHERE version >= 3;
 
-                     -- A migração da importação (ADR 0077), pela regra de
+                     -- A migração 25 (a importação, ADR 0077), pela regra de
                      -- baixo: os cinco índices parciais e as cinco colunas
                      -- de origem saem, senão o replay para com «duplicate
                      -- column name». Os índices antes das colunas, que o

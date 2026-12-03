@@ -53,6 +53,7 @@ async fn main() -> Result<()> {
     // impressão da chave dele, a mesma que a portaria mostra.
     let mut proprietario = None;
     let mut nuvem = None;
+    let mut cego = false;
     let mut posicionais = Vec::new();
     let mut resto = argumentos.iter();
     while let Some(argumento) = resto.next() {
@@ -62,6 +63,9 @@ async fn main() -> Result<()> {
                     .next()
                     .context("`--nuvem` precisa do arquivo da nuvem")?,
             ));
+        } else if argumento == "--cego" {
+            // O servidor cego (ADR 0076): nasce cego, gravado no banco.
+            cego = true;
         } else if argumento == "--proprietario" {
             proprietario = Some(
                 resto
@@ -95,12 +99,23 @@ async fn main() -> Result<()> {
         database: banco(),
         proprietario,
         nuvem: nuvem.map(conferir_a_nuvem).transpose()?,
+        cego,
         ..seele_server::ServerConfig::default()
     };
 
     let server = seele_server::Daemon::bind(server).await?;
     let bound = server.local_addr()?;
     println!("seeled listening on {bound}");
+    if server.e_cego() {
+        println!();
+        println!("  SERVIDOR CEGO: o que as pessoas escrevem, mandam, falam e mostram chega");
+        println!("  trancado com uma chave que só quem está no grupo tem. Esta máquina não lê.");
+        println!("  Ela ainda vê quem está conectado, de que endereço, quando, e o tamanho");
+        println!("  do que passa.");
+        if !cego {
+            println!("  (O banco é de um servidor cego: ele sobe cego mesmo sem --cego.)");
+        }
+    }
 
     // What to type on the other machine. A server that only reports
     // `0.0.0.0:8383` has told the operator nothing they can use, and the first
@@ -310,9 +325,14 @@ fn uso() {
     println!("  seeled [endereço]              sobe o servidor (padrão [::]:8383)");
     println!("  seeled --proprietario <impressão>  declara o dono (a impressão da chave dele)");
     println!("  seeled --nuvem <arquivo>       a voz e a tela pela nuvem (o arquivo da Cloudflare do app)");
+    println!("  seeled --cego                  nasce cego: o conteúdo chega cifrado e a máquina não lê (ADR 0076)");
     println!("  seeled senha <senha>           exige esta senha para entrar");
     println!("  seeled senha --remover         volta a aceitar qualquer um");
     println!("  seeled convite [para quem]     gera um convite de uso único");
+    println!(
+        "  seeled convite --dono [obs]    o convite do dono: quem o usar primeiro vira o dono"
+    );
+    println!("  seeled convite ... --endereco <host[:porta]>  o endereço que vai no link");
     println!("  seeled anexos                  mostra o teto de disco dos anexos");
     println!("  seeled anexos <tamanho>        escolhe o teto (ex.: 2G, 500M)");
     println!("  seeled backup <pasta>          guarda banco, anexos e perfis numa pasta nova");
@@ -337,43 +357,127 @@ fn abrir_banco() -> anyhow::Result<seele_server::persistence::Persistence> {
     seele_server::persistence::Persistence::open(&banco())
 }
 
+/// O que `seeled convite` recebeu: `[--dono] [--endereco <host[:porta]>]
+/// [para quem]`, em qualquer ordem.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PedidoDeConvite {
+    dono: bool,
+    endereco: Option<String>,
+    observacao: String,
+}
+
+fn ler_pedido_de_convite(argumentos: &[String]) -> anyhow::Result<PedidoDeConvite> {
+    let mut pedido = PedidoDeConvite::default();
+    let mut resto = argumentos.iter().skip(1);
+    let mut palavras = Vec::new();
+    while let Some(argumento) = resto.next() {
+        match argumento.as_str() {
+            "--dono" => pedido.dono = true,
+            "--endereco" => {
+                let alvo = resto
+                    .next()
+                    .context("`--endereco` precisa do endereço (host ou host:porta)")?;
+                pedido.endereco = Some(alvo_do_link(alvo)?);
+            }
+            _ => palavras.push(argumento.clone()),
+        }
+    }
+    pedido.observacao = palavras.join(" ");
+    Ok(pedido)
+}
+
+/// O alvo do link a partir do que o operador escreveu: `host`, `host:porta`,
+/// um IPv4, um IPv6 com ou sem colchetes. Sem porta, a padrão.
+fn alvo_do_link(texto: &str) -> anyhow::Result<String> {
+    let texto = texto.trim();
+    anyhow::ensure!(!texto.is_empty(), "`--endereco` veio vazio");
+    if let Ok(endereco) = texto.parse::<SocketAddr>() {
+        return Ok(endereco.to_string());
+    }
+    if let Ok(ip) = texto
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        return Ok(SocketAddr::new(ip, seele_proto::transport::DEFAULT_PORT).to_string());
+    }
+    let (host, porta) = match texto.rsplit_once(':') {
+        Some((host, porta)) => (
+            host,
+            porta
+                .parse::<u16>()
+                .with_context(|| format!("a porta de `{texto}` não é um número de porta"))?,
+        ),
+        None => (texto, seele_proto::transport::DEFAULT_PORT),
+    };
+    anyhow::ensure!(
+        !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'),
+        "`{texto}` não parece um nome de máquina nem um endereço"
+    );
+    Ok(format!("{host}:{porta}"))
+}
+
 fn criar_convite(argumentos: &[String]) -> anyhow::Result<()> {
-    let observacao = argumentos.get(1).cloned().unwrap_or_default();
+    let pedido = ler_pedido_de_convite(argumentos)?;
+    let observacao = pedido.observacao.clone();
     let mut persistence = abrir_banco()?;
-    let token = seele_server::admissao::criar_convite(&mut persistence, &observacao)?;
+    let token = if pedido.dono {
+        seele_server::admissao::criar_convite_do_dono(&mut persistence, &observacao)?
+    } else {
+        seele_server::admissao::criar_convite(&mut persistence, &observacao)?
+    };
 
     // Cria a identidade se o servidor ainda não subiu nenhuma vez. Sem isto o
     // primeiro convite sairia sem impressão digital — justamente o convite que
     // mais precisa dela, porque é o primeiro contato de alguém.
     let _ = seele_server::tls::Identity::load_or_create(&persistence, vec!["localhost".into()]);
     let impressao = seele_server::Daemon::fingerprint_do_banco(&persistence).ok();
-    let alvo = lan_address().map_or_else(
-        || format!("SEU-ENDERECO:{}", seele_proto::transport::DEFAULT_PORT),
-        // `SocketAddr` e não `format!("{ip}:{porta}")`: o `Display` do
-        // `SocketAddr` põe os colchetes quando o endereço é IPv6, e a
-        // interpolação à mão escreveria `2001:db8::1:8383` — exatamente a forma
-        // que o cliente agora recusa. Gerar torto e recusar educadamente seria
-        // pôr uma frase bonita em cima de um defeito nosso.
-        |ip| SocketAddr::new(ip, seele_proto::transport::DEFAULT_PORT).to_string(),
-    );
+    let alvo = pedido.endereco.clone().unwrap_or_else(|| {
+        lan_address().map_or_else(
+            || format!("SEU-ENDERECO:{}", seele_proto::transport::DEFAULT_PORT),
+            // `SocketAddr` e não `format!("{ip}:{porta}")`: o `Display` do
+            // `SocketAddr` põe os colchetes quando o endereço é IPv6, e a
+            // interpolação à mão escreveria `2001:db8::1:8383` — exatamente a forma
+            // que o cliente agora recusa. Gerar torto e recusar educadamente seria
+            // pôr uma frase bonita em cima de um defeito nosso.
+            |ip| SocketAddr::new(ip, seele_proto::transport::DEFAULT_PORT).to_string(),
+        )
+    });
 
     let mut convite = seele_proto::uri::Convite::novo(alvo).com_token(&token);
     if let Some(impressao) = impressao {
         convite = convite.com_impressao_digital(impressao);
     }
 
-    println!(
-        "convite criado{}",
-        if observacao.is_empty() {
-            String::new()
-        } else {
-            format!(" para {observacao}")
-        }
-    );
+    let para = if observacao.is_empty() {
+        String::new()
+    } else {
+        format!(" ({observacao})")
+    };
+    if pedido.dono {
+        println!("convite do dono criado{para}");
+    } else {
+        println!(
+            "convite criado{}",
+            if observacao.is_empty() {
+                String::new()
+            } else {
+                format!(" para {observacao}")
+            }
+        );
+    }
     println!();
     println!("  {convite}");
     println!();
-    println!("  Vale uma vez só e por sete dias.");
+    if pedido.dono {
+        println!("  Vale uma vez só e não vence. Quem entrar com ele primeiro vira o dono");
+        println!("  deste servidor.");
+    } else {
+        println!("  Vale uma vez só e por sete dias.");
+    }
     Ok(())
 }
 
@@ -594,6 +698,58 @@ mod testes {
                  `Hospedagem::iniciar_com_o_ponto_padrao` ou `Convocacao::com_o_ponto_padrao`"
             );
         }
+    }
+
+    #[test]
+    fn o_endereco_do_convite_aceita_host_ip_e_porta() {
+        assert_eq!(
+            alvo_do_link("vps.exemplo.org").unwrap(),
+            "vps.exemplo.org:8383"
+        );
+        assert_eq!(
+            alvo_do_link("vps.exemplo.org:9000").unwrap(),
+            "vps.exemplo.org:9000"
+        );
+        assert_eq!(alvo_do_link("203.0.113.7").unwrap(), "203.0.113.7:8383");
+        assert_eq!(
+            alvo_do_link("203.0.113.7:9000").unwrap(),
+            "203.0.113.7:9000"
+        );
+        assert_eq!(alvo_do_link("2001:db8::1").unwrap(), "[2001:db8::1]:8383");
+        assert_eq!(alvo_do_link("[2001:db8::1]").unwrap(), "[2001:db8::1]:8383");
+        assert_eq!(
+            alvo_do_link("[2001:db8::1]:9000").unwrap(),
+            "[2001:db8::1]:9000"
+        );
+        assert!(alvo_do_link("").is_err());
+        assert!(alvo_do_link("vps:porta").is_err());
+        assert!(alvo_do_link("com espaço").is_err());
+    }
+
+    #[test]
+    fn o_convite_le_dono_endereco_e_observacao_em_qualquer_ordem() {
+        let pedido = |args: &[&str]| {
+            let mut todos = vec!["convite".to_owned()];
+            todos.extend(args.iter().map(|a| (*a).to_owned()));
+            ler_pedido_de_convite(&todos).unwrap()
+        };
+        assert_eq!(
+            pedido(&["--dono", "dono"]),
+            PedidoDeConvite {
+                dono: true,
+                endereco: None,
+                observacao: "dono".into()
+            }
+        );
+        assert_eq!(
+            pedido(&["Ana", "--endereco", "vps.exemplo.org", "Souza"]),
+            PedidoDeConvite {
+                dono: false,
+                endereco: Some("vps.exemplo.org:8383".into()),
+                observacao: "Ana Souza".into()
+            }
+        );
+        assert!(ler_pedido_de_convite(&["convite".into(), "--endereco".into()]).is_err());
     }
 
     #[test]

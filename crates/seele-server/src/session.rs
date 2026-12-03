@@ -326,6 +326,10 @@ pub struct Session {
     /// do amigo que quem entrou declarou. `None` é qualquer outro caminho. A
     /// lista de pessoas de todo mundo a marca.
     pub pela_ponte: Option<String>,
+    /// O token do convite que esta conexão gastou ao entrar, quando foi por
+    /// um: num servidor cego, é por ele que o envelope do convite com a chave
+    /// chega (`CegoEnvelopeDoConvite`, ADR 0076).
+    pub convite: Option<String>,
 }
 
 /// Runs the handshake, then the session, then cleans up.
@@ -897,6 +901,8 @@ struct Provado {
     /// O nome da ponte por onde esta entrada chegou, quando declarou
     /// (protocolo 14).
     pela_ponte: Option<String>,
+    /// O material de chave do `Hello` (ADR 0076). Só um servidor cego o lê.
+    material_e2ee: Option<Vec<u8>>,
 }
 
 async fn handshake(
@@ -940,8 +946,8 @@ async fn handshake(
             detail: format!("could not read Hello: {error}"),
         })?;
 
-    // O assento do E2EE fica de fora: o Servidor 1.0 não guarda nem repassa
-    // material nenhum (adendo de 08/10/2026, §10).
+    // O assento do E2EE: só um servidor cego o guarda (ADR 0076); o em claro
+    // continua sem guardar nem repassar (adendo de 08/10/2026, §10).
     let ClientMessage::Hello {
         faixa,
         client,
@@ -949,6 +955,7 @@ async fn handshake(
         nickname,
         public_key,
         apis_de_mod,
+        material_e2ee,
         ..
     } = hello
     else {
@@ -967,6 +974,19 @@ async fn handshake(
     })?;
     // Daqui em diante, toda recusa e todo quadro saem no número negociado.
     *carimbo = version;
+
+    // **Um servidor cego não admite quem negociou antes do 16** (ADR 0076):
+    // um par desses mandaria texto em claro e não leria nada. Antes do
+    // porteiro e da prova: não há o que conferir de quem não vai entrar.
+    if server.cego.is_some() && version < crate::cego::protocolo_minimo() {
+        return Err(Refusal {
+            reason: DisconnectReason::Incompatible,
+            detail: format!(
+                "este servidor é cego e pede o protocolo {}; o par negociou {version}",
+                crate::cego::protocolo_minimo()
+            ),
+        });
+    }
 
     // O porteiro, antes do desafio criptográfico. Quem não tem direito de estar
     // batendo à porta não deve custar uma verificação de assinatura, e um
@@ -1193,6 +1213,7 @@ async fn handshake(
         recusa_adiada,
         chegada,
         pela_ponte,
+        material_e2ee,
     })
 }
 
@@ -1443,6 +1464,7 @@ async fn admitir(
         recusa_adiada,
         chegada,
         pela_ponte,
+        material_e2ee,
     } = provado;
 
     // **As APIs de MOD, antes da portaria e do convite** (a P7c do plano F1b).
@@ -1528,7 +1550,7 @@ async fn admitir(
     .await?;
 
     // PERMISSIONS turns the proven key into an account.
-    let account = {
+    let mut account = {
         let guard = server.persistence.lock().await;
         let permissions = Permissions::new(&guard);
 
@@ -1614,6 +1636,14 @@ async fn admitir(
         }
     };
 
+    // **O material de chave, num servidor cego** (ADR 0076): conferido contra
+    // a identidade provada e guardado; ausente ou torto, a pessoa entra sem
+    // material (e sem chave), e o registro diz.
+    if server.cego.is_some() {
+        let guard = server.persistence.lock().await;
+        crate::cego::guardar_material(&guard, account.id, &public_key, material_e2ee.as_deref());
+    }
+
     // ---------------------------------------------------------------- MODs
     //
     // ADR 0045: «quem não aceita, não entra».
@@ -1669,6 +1699,24 @@ async fn admitir(
                     reason: DisconnectReason::CredentialRejected,
                     detail: format!("could not spend the invite: {error}"),
                 });
+            }
+        }
+        // **O convite do dono** (ADR 0076, `seeled convite --dono`): gasto num
+        // servidor sem dono declarado, declara dono quem o gastou. Antes do
+        // `Session`, para as permissões que saem nele já serem as de dono.
+        if let Some(token) = passe.token() {
+            match crate::admissao::cumprir_convite_do_dono(&guard, token, &impressao) {
+                Ok(true) => {
+                    tracing::info!(%impressao, "o convite do dono foi gasto: este é o dono");
+                    // As permissões do `Session` já são as de dono.
+                    let permissions = Permissions::new(&guard);
+                    account.permissions = permissions.permissions(account.id).unwrap_or_default();
+                    let may = |p| permissions.may(account.id, p).unwrap_or(false);
+                    account.may_speak = may(Permission::Speak);
+                    account.may_write = may(Permission::WriteChannel);
+                }
+                Ok(false) => {}
+                Err(erro) => tracing::warn!(%erro, "não deu para conferir o convite do dono"),
             }
         }
     }
@@ -1936,6 +1984,9 @@ async fn admitir(
         conjunto_aceito,
         aviso_de_mods,
         pela_ponte,
+        convite: passe
+            .as_ref()
+            .and_then(|passe| passe.token().map(str::to_owned)),
     })
 }
 
@@ -2694,6 +2745,20 @@ async fn run_session(
                 Ok::<(), anyhow::Error>(())
             }
         };
+    }
+    // **O servidor cego, logo depois da `Session`** (ADR 0076): o estado, as
+    // chaves desta pessoa, o envelope do convite que ela gastou, e o que lhe
+    // cabe pedir. Depois do `subscribe`, pela regra das presenças abaixo: uma
+    // chave entregue entre a leitura e a assinatura chega como `CegoChaves`
+    // em vez de se perder. Num servidor em claro, nada.
+    let mut com_a_chave_do_convite = false;
+    if server.cego.is_some() {
+        let entrada =
+            crate::cego::na_entrada(server, session.person, session.convite.as_deref()).await;
+        com_a_chave_do_convite = entrada.com_a_chave_do_convite;
+        for quadro in &entrada.quadros {
+            escrever!(quadro).await?;
+        }
     }
     // O Hello contém a base escolhida; o próprio cliente também precisa
     // conhecer o alias canônico usado pela mídia, inclusive no protocolo 10.
@@ -3728,7 +3793,13 @@ async fn run_session(
                         // dentro do lote. A recusa é a de permissão, a mesma
                         // para os dois casos: outra palavra diria quais ids
                         // existem.
-                        let recusa = {
+                        //
+                        // **E num servidor cego, só um envelope cego** (ADR
+                        // 0076): um corpo em claro é recusado com
+                        // `ServidorCego` e nada é gravado.
+                        let recusa = if !crate::cego::corpo_aceito(server, &body) {
+                            Some(MessageRefusal::ServidorCego)
+                        } else {
                             let mut guarda = server.persistence.lock().await;
                             if !crate::autorizacao::canal_existe(&guarda, channel)
                                 .unwrap_or(false)
@@ -4134,6 +4205,8 @@ async fn run_session(
                             person: alvo,
                             reason: DisconnectReason::Kicked,
                         });
+                        // Num servidor cego, quem sai do grupo gira a chave.
+                        crate::cego::girar(server, alvo).await;
                     }
                     ClientMessage::BanPerson { person: alvo, reason, expires_at } => {
                         // Banning yourself locks a server whose only Comandante
@@ -4175,6 +4248,9 @@ async fn run_session(
                                     let _ =
                                         server.events.send(Event::MembroBanido { person: alvo });
                                 }
+                                // Num servidor cego, quem sai do grupo gira a
+                                // chave (ADR 0076).
+                                crate::cego::girar(server, alvo).await;
                             }
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
@@ -4293,6 +4369,22 @@ async fn run_session(
                         };
                         if alvo.author != session.person || !escreve {
                             recusar(&mut send, session.protocol_version, session.person, "EditMessage").await?;
+                            continue;
+                        }
+                        // **Num servidor cego, a edição também chega cifrada**
+                        // (ADR 0076), e um corpo em claro não é gravado. Uma
+                        // edição não tem chave de quem escreveu: a recusa vai
+                        // com a chave zero, que nenhuma mensagem nova usa.
+                        if !crate::cego::corpo_aceito(server, &body) {
+                            tracing::warn!(person = %session.person, %id, "edição em claro num servidor cego, recusada");
+                            let aviso = ServerMessage::MessageRejected {
+                                channel: alvo.channel,
+                                client_message_id: ClientMessageId(0),
+                                reason: MessageRefusal::ServidorCego,
+                            };
+                            if entende_a_mensagem(&aviso, session.protocol_version) {
+                                escrever!(&aviso).await?;
+                            }
                             continue;
                         }
                         let feito = {
@@ -5186,13 +5278,22 @@ async fn run_session(
                         }
                     }
 
-                    // O servidor cego (ADR 0076). Num servidor em claro, só a
-                    // recusa: nada disto vale.
-                    ClientMessage::CegoNovaEpoca { .. }
+                    // O servidor cego (ADR 0076): `crate::cego` atende, e
+                    // devolve o que responder a quem pediu; o que vai aos
+                    // outros sai pelo barramento. Num servidor em claro, a
+                    // recusa `NaoECego`.
+                    m @ (ClientMessage::CegoNovaEpoca { .. }
                     | ClientMessage::CegoEntregar { .. }
                     | ClientMessage::CegoCriarConvite { .. }
-                    | ClientMessage::CegoPedirRemetente => {
-                        tracing::debug!(pessoa = %session.person, "pedido cego num servidor em claro");
+                    | ClientMessage::CegoPedirRemetente) => {
+                        let respostas =
+                            crate::cego::atender(server, session.person, com_a_chave_do_convite, m)
+                                .await;
+                        for resposta in &respostas {
+                            if entende_a_mensagem(resposta, session.protocol_version) {
+                                escrever!(resposta).await?;
+                            }
+                        }
                     }
 
                     // **A importação** (ADR 0077): só o proprietário,
@@ -5466,6 +5567,16 @@ async fn run_session(
                 }
 
                 match &event {
+                    // O servidor cego (ADR 0076): o aviso diz a quem vai, e
+                    // perguntar se esta pessoa tem uma época é ao banco.
+                    Event::Cego(aviso) => {
+                        if crate::cego::e_para(server, session.person, aviso).await
+                            && entende_a_mensagem(&aviso.mensagem, session.protocol_version)
+                        {
+                            escrever!(&aviso.mensagem).await?;
+                        }
+                        continue;
+                    }
                     // O teto contado do ADR 0038. Entregue só a quem pode agir:
                     // quem entrou numa sala não decide nada sobre o cano da
                     // casa, e um alerta sobre banda na tela de quem não pode
@@ -7416,6 +7527,8 @@ fn translate(
         // não tem como fazê-la. Quem o entrega é o braço de eventos do laço, que
         // pode esperar. Ver o ADR 0038.
         Event::VoiceRoomOverHostUplink { .. } => None,
+        // Atendido no laço (`crate::cego::e_para`), que pergunta ao banco.
+        Event::Cego(_) => None,
         // A imagem de alguém, para todo mundo. Sem filtro de canal nem de
         // sala: o roster é do servidor inteiro, e uma pessoa aparece em
         // qualquer lista onde tenha estado — a imagem tem de chegar junto.
@@ -8647,6 +8760,7 @@ mod fim_de_tela_por_sessao {
             impressao: [0; 32],
             recepcao: None,
             nuvem: None,
+            cego: None,
             persistence,
             events,
             writes,

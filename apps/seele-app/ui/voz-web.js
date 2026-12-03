@@ -315,7 +315,22 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
           contas.enviadosPelaNuvem++;
           return;
         }
-        const codigo = comBytes(opus, (p, n) => w.voz_empacotar(carimbo, p, n));
+        // **Num servidor cego** (ADR 0076), o Opus sai cifrado com o rodapé
+        // cego: a voz calada (até 2 bytes) não sai, como o DTX de sempre, e
+        // sem a chave (ou antes do remetente) nada sai.
+        let carga = opus;
+        if (vivo.cego) {
+          if (opus.length <= 2) {
+            contas.dtx++;
+            return;
+          }
+          carga = vivo.cego.cifrar(opus);
+          if (!carga) {
+            contas.cegosSemChave = (contas.cegosSemChave ?? 0) + 1;
+            return;
+          }
+        }
+        const codigo = comBytes(carga, (p, n) => w.voz_empacotar(carimbo, p, n));
         if (codigo === 2) {
           contas.dtx++;
         } else if (codigo !== 0) {
@@ -513,8 +528,19 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     const bytes = saida();
     const vista = new DataView(bytes.buffer);
     const alca = vista.getUint32(0, true);
+    let opus = bytes.subarray(10);
+    // Num servidor cego, o Opus decifrado; o que não abre não toca, e a carga
+    // de até 2 bytes é a voz calada.
+    if (vivo.cego) {
+      opus = vivo.cego.decifrar(opus);
+      if (!opus) {
+        contas.cegosQueNaoAbriram = (contas.cegosQueNaoAbriram ?? 0) + 1;
+        return;
+      }
+      if (opus.length <= 2) return;
+    }
     try {
-      decodificar(alca, { seq: vista.getUint16(4, true), carimbo: vista.getUint32(6, true), chegada: agora }, bytes.subarray(10));
+      decodificar(alca, { seq: vista.getUint16(4, true), carimbo: vista.getUint32(6, true), chegada: agora }, opus);
     } catch (erro) {
       contas.tropecosDaEscuta++;
       falha(`decodificador da alça ${alca}`, erro);
@@ -1185,6 +1211,8 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
   /** Sai da voz da sala, com o áudio ainda aberto. */
   function sair() {
     vivo.dentro = false;
+    vivo.cego?.soltar();
+    vivo.cego = null;
     if (vivo.pararDeOuvir) vivo.pararDeOuvir();
     vivo.pararDeOuvir = null;
     vivo.transporte = null;
@@ -1330,6 +1358,14 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
     pedirARecepcao,
     /** Quantas vezes esta página estragou a voz que chegou (`contas.tropecosDaEscuta`). */
     tropecosDaEscuta: () => contas.tropecosDaEscuta,
+    /**
+     * A voz num servidor cego (ADR 0076): `{ cifrar(opus) → bytes|null,
+     * decifrar(carga) → bytes|null, soltar() }`, ou `null`. Vale até a saída.
+     */
+    cego(saidaCega) {
+      vivo.cego?.soltar();
+      vivo.cego = saidaCega ?? null;
+    },
     /** A voz pela nuvem (N7): `{ enviarVoz(opus) → bool }`, ou `null` para voltar a quem hospeda. */
     nuvem(saidaDaNuvem) {
       vivo.nuvem = saidaDaNuvem ?? null;

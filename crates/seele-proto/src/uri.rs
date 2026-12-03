@@ -171,6 +171,17 @@ fn link_aposentado(texto: &str) -> bool {
 /// o corpo inteiro vai no fragmento ([`Convite::link_do_navegador`]).
 pub const CAMINHO_DO_NAVEGADOR: &str = "/";
 
+/// O segredo do `cego=` de um link (ADR 0076): 32 bytes, escritos em
+/// base64url sem preenchimento ([`crate::cego::segredo_para_o_link`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SegredoCego(pub [u8; 32]);
+
+impl fmt::Debug for SegredoCego {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SegredoCego(…)")
+    }
+}
+
 /// Um convite para entrar num servidor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Convite {
@@ -196,6 +207,11 @@ pub struct Convite {
     pub impressao_digital: Option<String>,
     /// Token de uso único, se o link o trouxe.
     pub token: Option<String>,
+    /// **O segredo do convite com a chave** (`cego=`, ADR 0076): os 32 bytes
+    /// que abrem o envelope do convite num servidor cego. Vai **só no link**
+    /// (e, na forma do navegador, só no fragmento): nunca no `Hello` nem em
+    /// pedido nenhum ao servidor. O `Debug` não o mostra.
+    pub segredo_cego: Option<SegredoCego>,
     /// sala de voz a entrar assim que conectar.
     pub voice_room: Option<u32>,
     /// Qual versão do SEELE hospeda este servidor, quando o link a traz.
@@ -226,9 +242,17 @@ impl Convite {
             bilhete: None,
             impressao_digital: None,
             token: None,
+            segredo_cego: None,
             voice_room: None,
             versao: None,
         }
+    }
+
+    /// Acrescenta o segredo do convite com a chave (`cego=`, ADR 0076).
+    #[must_use]
+    pub const fn com_segredo_cego(mut self, segredo: [u8; 32]) -> Self {
+        self.segredo_cego = Some(SegredoCego(segredo));
+        self
     }
 
     /// Diz que versão hospeda este servidor.
@@ -554,6 +578,12 @@ impl fmt::Display for Convite {
             write!(formatador, "{separador}convite={token}")?;
             separador = '&';
         }
+        // Ao lado do `convite=` (ADR 0076): é dele, e sem ele não abre nada.
+        if let Some(segredo) = &self.segredo_cego {
+            let segredo = crate::cego::segredo_para_o_link(&segredo.0);
+            write!(formatador, "{separador}cego={segredo}")?;
+            separador = '&';
+        }
         if let Some(voice_room) = self.voice_room {
             write!(formatador, "{separador}room={voice_room}")?;
             separador = '&';
@@ -649,6 +679,14 @@ fn analisar_seele(texto: &str) -> Result<Convite, ErroDeUri> {
             "convite" => {
                 validar_token(valor)?;
                 convite.token = Some(valor.to_ascii_uppercase());
+            }
+            // O segredo do convite com a chave (ADR 0076). Um valor torto é
+            // **ignorado**, e não recusado: sem ele a pessoa entra do mesmo
+            // jeito e lê quando alguém do grupo estiver conectado.
+            "cego" => {
+                if let Ok(segredo) = crate::cego::segredo_do_link(valor) {
+                    convite.segredo_cego = Some(SegredoCego(segredo));
+                }
             }
             // Os outros endereços do mesmo servidor. Cada um é validado como o
             // principal: este texto termina num `connect` igual ao outro.
@@ -1476,6 +1514,54 @@ mod tests {
 
         let texto = original.to_string();
         assert_eq!(analisar(&texto).expect("analisar"), original);
+    }
+
+    #[test]
+    fn o_segredo_cego_vai_ao_lado_do_convite_e_volta() {
+        let original = Convite::novo("server.exemplo:8383")
+            .com_impressao_digital(FP)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_segredo_cego([7; 32]);
+        let texto = original.to_string();
+        let segredo = crate::cego::segredo_para_o_link(&[7; 32]);
+        assert!(
+            texto.contains(&format!("convite=7K4MNPQRSTVWXYZ23456&cego={segredo}")),
+            "{texto}"
+        );
+        let lido = analisar(&texto).expect("analisar");
+        assert_eq!(lido, original);
+        assert_eq!(lido.segredo_cego, Some(SegredoCego([7; 32])));
+    }
+
+    #[test]
+    fn o_segredo_cego_nao_aparece_no_debug() {
+        let convite = Convite::novo("a:1").com_segredo_cego([7; 32]);
+        let segredo = crate::cego::segredo_para_o_link(&[7; 32]);
+        assert!(!format!("{convite:?}").contains(&segredo));
+    }
+
+    #[test]
+    fn um_cego_torto_e_ignorado_e_o_convite_entra() {
+        let lido = analisar(&format!(
+            "seele://a:1?fp={FP}&convite=7K4MNPQRSTVWXYZ23456&cego=curto"
+        ))
+        .expect("analisar");
+        assert_eq!(lido.segredo_cego, None);
+        assert_eq!(lido.token.as_deref(), Some("7K4MNPQRSTVWXYZ23456"));
+    }
+
+    #[test]
+    fn o_segredo_cego_vai_no_fragmento_do_link_do_navegador() {
+        let convite = Convite::novo("server.exemplo:8383")
+            .com_impressao_digital(FP)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_segredo_cego([9; 32]);
+        let link = convite.link_do_navegador().expect("link");
+        let (antes, fragmento) = link.split_once('#').expect("fragmento");
+        assert!(!antes.contains("cego="));
+        assert!(fragmento.contains("cego="));
+        let lido = analisar(&link).expect("o desktop lê a forma do navegador");
+        assert_eq!(lido.segredo_cego, Some(SegredoCego([9; 32])));
     }
 
     #[test]

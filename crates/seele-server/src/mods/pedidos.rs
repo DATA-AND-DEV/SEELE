@@ -792,6 +792,7 @@ mod tests {
             impressao: [0; 32],
             recepcao: None,
             nuvem: None,
+            cego: None,
             persistence,
             events,
             writes,

@@ -50,7 +50,8 @@ fn escrever(caminho: &Path, conteudo: &str, executavel: bool) {
     }
 }
 
-const DEBIAN: &str = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\nVERSION_ID=\"12\"\n";
+const DEBIAN: &str =
+    "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nID=debian\nVERSION_ID=\"12\"\n";
 const UBUNTU: &str = "NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"24.04\"\n";
 
 /// O `seeled` de mentira. `convite` imprime como o de verdade
@@ -66,7 +67,13 @@ fn seeled_de_mentira(marca: &str, endereco: &str) -> String {
                  if [ -f \"$FALHA_DO_CONVITE\" ]; then echo 'erro: o banco não abriu' >&2; exit 1; fi\n\
                  echo 'convite criado para dono'\n\
                  echo\n\
-                 echo '  seele://{endereco}:8383/?convite=tok123&fp=abcdef'\n\
+                 alvo='{endereco}:8383'\n\
+                 anterior=''\n\
+                 for arg in \"$@\"; do\n\
+                     if [ \"$anterior\" = --endereco ]; then alvo=\"$arg\"; case \"$arg\" in *:*) ;; *) alvo=\"$arg:8383\" ;; esac; fi\n\
+                     anterior=\"$arg\"\n\
+                 done\n\
+                 echo \"  seele://$alvo/?convite=tok123&fp=abcdef\"\n\
                  echo\n\
                  echo '  Vale uma vez só e por sete dias.'\n\
                  ;;\n\
@@ -166,7 +173,10 @@ impl Bancada {
             .arg("seeled")
             .output()
             .expect("o tar tem que executar");
-        assert!(tar.status.success(), "não consegui montar o pacote de mentira");
+        assert!(
+            tar.status.success(),
+            "não consegui montar o pacote de mentira"
+        );
         let saida = Command::new("shasum")
             .arg("-a")
             .arg("256")
@@ -215,12 +225,18 @@ impl Bancada {
             .arg(raiz_do_repositorio().join("install.sh"))
             .args(argumentos)
             .env("SEELE_VERSION", "v9.9.9")
-            .env("SEELE_BASE", format!("file://{}", self.base.join("versao").display()))
+            .env(
+                "SEELE_BASE",
+                format!("file://{}", self.base.join("versao").display()),
+            )
             .env("SEELE_RAIZ", self.raiz())
             .env("REGISTRO", self.base.join("registro"))
             .env("USUARIO_SEELE", self.base.join("usuario-seele"))
             .env("FALHA_DO_CONVITE", self.base.join("falha-do-convite"))
-            .env("PATH", format!("{}:{caminho}", self.ferramentas().display()));
+            .env(
+                "PATH",
+                format!("{}:{caminho}", self.ferramentas().display()),
+            );
         for (nome, valor) in ambiente {
             comando.env(nome, valor);
         }
@@ -244,7 +260,9 @@ impl Drop for Bancada {
 
 /// A posição da primeira linha do registro que começa com `prefixo`.
 fn posicao(registro: &str, prefixo: &str) -> Option<usize> {
-    registro.lines().position(|linha| linha.starts_with(prefixo))
+    registro
+        .lines()
+        .position(|linha| linha.starts_with(prefixo))
 }
 
 #[test]
@@ -258,8 +276,15 @@ fn o_modo_servidor_cego_instala_o_servico_e_imprime_o_convite_do_dono() {
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
     let registro = bancada.registro();
 
-    assert_eq!(estado, 0, "o modo servidor não instalou:\n{texto}\n{registro}");
-    assert_eq!(bancada.instalado(), Some(seeled), "o seeled instalado não é o do pacote");
+    assert_eq!(
+        estado, 0,
+        "o modo servidor não instalou:\n{texto}\n{registro}"
+    );
+    assert_eq!(
+        bancada.instalado(),
+        Some(seeled),
+        "o seeled instalado não é o do pacote"
+    );
 
     let dados = bancada.raiz().join("var/lib/seele");
     let modo = std::fs::metadata(&dados)
@@ -316,19 +341,27 @@ fn o_modo_servidor_cego_instala_o_servico_e_imprime_o_convite_do_dono() {
         "o convite do dono não foi criado no banco do servidor:\n{linha_do_convite}"
     );
     assert!(
-        registro.lines().take(convite).any(|l| l.starts_with("runuser -u seele --")),
+        registro
+            .lines()
+            .take(convite)
+            .any(|l| l.starts_with("runuser -u seele --")),
         "o convite do dono não rodou como o usuário seele:\n{registro}"
     );
     let ligou = posicao(&registro, "systemctl restart seeled.service")
         .unwrap_or_else(|| panic!("não ligou o serviço:\n{registro}"));
-    assert!(convite < ligou, "o serviço ligou antes do convite do dono:\n{registro}");
+    assert!(
+        convite < ligou,
+        "o serviço ligou antes do convite do dono:\n{registro}"
+    );
     assert!(
         registro.contains("systemctl enable --quiet seeled.service"),
         "não deixou o serviço ligando com a máquina:\n{registro}"
     );
 
     assert!(
-        texto.contains("Abra este link no SEELE: você vira o dono deste servidor. Ele vale uma vez."),
+        texto.contains(
+            "Abra este link no SEELE: você vira o dono deste servidor. Ele vale uma vez."
+        ),
         "a frase do convite do dono não saiu:\n{texto}"
     );
     assert!(
@@ -344,11 +377,18 @@ fn o_modo_servidor_cego_instala_o_servico_e_imprime_o_convite_do_dono() {
 #[test]
 fn reexecutar_atualiza_o_programa_sem_criar_outro_dono_nem_outro_usuario() {
     let bancada = Bancada::nova(UBUNTU);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
     assert_eq!(estado, 0, "a primeira instalação falhou:\n{texto}");
     // O banco que o seeled de verdade teria criado ao subir.
-    escrever(&bancada.raiz().join("var/lib/seele/seele.db"), "banco", false);
+    escrever(
+        &bancada.raiz().join("var/lib/seele/seele.db"),
+        "banco",
+        false,
+    );
 
     let novo = bancada.publicar(
         "seele-cli-9.9.9-linux.tar.gz",
@@ -358,8 +398,15 @@ fn reexecutar_atualiza_o_programa_sem_criar_outro_dono_nem_outro_usuario() {
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
     let registro = bancada.registro();
 
-    assert_eq!(estado, 0, "a segunda instalação falhou:\n{texto}\n{registro}");
-    assert_eq!(bancada.instalado(), Some(novo), "reexecutar não atualizou o programa");
+    assert_eq!(
+        estado, 0,
+        "a segunda instalação falhou:\n{texto}\n{registro}"
+    );
+    assert_eq!(
+        bancada.instalado(),
+        Some(novo),
+        "reexecutar não atualizou o programa"
+    );
     assert_eq!(
         std::fs::read_to_string(bancada.raiz().join("var/lib/seele/seele.db")).ok(),
         Some("banco".to_owned()),
@@ -378,22 +425,32 @@ fn reexecutar_atualiza_o_programa_sem_criar_outro_dono_nem_outro_usuario() {
         "reexecutar não reiniciou o serviço com o programa novo:\n{registro}"
     );
     assert!(
-        texto.contains("Este servidor já tem dono") && texto.contains("seeled convite \"nome da pessoa\""),
+        texto.contains("Este servidor já tem dono")
+            && texto.contains("seeled convite \"nome da pessoa\""),
         "reexecutar não disse como criar um convite comum:\n{texto}"
     );
-    assert!(!texto.contains("Abra este link"), "reexecutar imprimiu convite de dono:\n{texto}");
+    assert!(
+        !texto.contains("Abra este link"),
+        "reexecutar imprimiu convite de dono:\n{texto}"
+    );
 }
 
 #[test]
 fn um_servidor_comum_sobe_sem_cego_e_um_cego_nao_volta_atras() {
     // Comum, com o ufw desligado: sem --cego na unidade, e sem mexer no ufw.
     let bancada = Bancada::nova(DEBIAN);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
     let (estado, texto) =
         bancada.rodar_com(&["--servidor"], "Linux", "x86_64", &[("UFW", "inactive")]);
     assert_eq!(estado, 0, "o servidor comum não instalou:\n{texto}");
     assert!(
-        bancada.unidade().lines().any(|l| l == "ExecStart=/usr/local/bin/seeled"),
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled"),
         "o servidor comum não ficou comum:\n{}",
         bancada.unidade()
     );
@@ -404,46 +461,79 @@ fn um_servidor_comum_sobe_sem_cego_e_um_cego_nao_volta_atras() {
     );
 
     // Comum e com dados: pedir --cego é recusado, e nada muda.
-    escrever(&bancada.raiz().join("var/lib/seele/seele.db"), "banco", false);
+    escrever(
+        &bancada.raiz().join("var/lib/seele/seele.db"),
+        "banco",
+        false,
+    );
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
-    assert_ne!(estado, 0, "um servidor comum com dados virou cego:\n{texto}");
-    assert!(texto.contains("só\n       é cego se nascer cego"), "a recusa não disse por quê:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "um servidor comum com dados virou cego:\n{texto}"
+    );
     assert!(
-        bancada.unidade().lines().any(|l| l == "ExecStart=/usr/local/bin/seeled"),
+        texto.contains("só\n       é cego se nascer cego"),
+        "a recusa não disse por quê:\n{texto}"
+    );
+    assert!(
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled"),
         "a recusa mexeu na unidade"
     );
 
     // Cego uma vez, cego sempre: reexecutar sem --cego mantém.
     let cega = Bancada::nova(DEBIAN);
-    cega.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
+    cega.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
     assert_eq!(cega.rodar(&["--servidor", "--cego"], "x86_64").0, 0);
     let (estado, texto) = cega.rodar(&["--servidor"], "x86_64");
     assert_eq!(estado, 0, "reexecutar um cego sem --cego falhou:\n{texto}");
     assert!(
-        cega.unidade().lines().any(|l| l == "ExecStart=/usr/local/bin/seeled --cego"),
+        cega.unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego"),
         "um servidor cego deixou de ser cego:\n{}",
         cega.unidade()
     );
-    assert!(texto.contains("continua cego"), "não avisou que continua cego:\n{texto}");
+    assert!(
+        texto.contains("continua cego"),
+        "não avisou que continua cego:\n{texto}"
+    );
 }
 
 #[test]
 fn sem_o_convite_do_dono_num_servidor_novo_o_servico_nao_liga() {
     let bancada = Bancada::nova(DEBIAN);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
     escrever(&bancada.base.join("falha-do-convite"), "", false);
 
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
     let registro = bancada.registro();
 
-    assert_ne!(estado, 0, "sem convite do dono, o script terminou bem:\n{texto}");
-    assert!(texto.contains("o banco não abriu"), "não mostrou o que o seeled disse:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "sem convite do dono, o script terminou bem:\n{texto}"
+    );
+    assert!(
+        texto.contains("o banco não abriu"),
+        "não mostrou o que o seeled disse:\n{texto}"
+    );
     assert!(
         !registro.contains("systemctl restart") && !registro.contains("systemctl enable"),
         "sem convite, o servidor ligou aberto a qualquer um:\n{registro}"
     );
     assert!(
-        !bancada.raiz().join("var/lib/seele/.convite-do-dono-criado").exists(),
+        !bancada
+            .raiz()
+            .join("var/lib/seele/.convite-do-dono-criado")
+            .exists(),
         "marcou um convite de dono que não saiu"
     );
 }
@@ -459,15 +549,27 @@ fn um_seeled_que_nao_conhece_o_convite_do_dono_nao_vira_convite_do_dono() {
 
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
 
-    assert_ne!(estado, 0, "um convite comum saiu como convite do dono:\n{texto}");
-    assert!(texto.contains("não sabe criar o convite do dono"), "não disse por quê:\n{texto}");
-    assert!(!texto.contains("Abra este link"), "imprimiu o link como se fosse do dono:\n{texto}");
+    assert_ne!(
+        estado, 0,
+        "um convite comum saiu como convite do dono:\n{texto}"
+    );
+    assert!(
+        texto.contains("não sabe criar o convite do dono"),
+        "não disse por quê:\n{texto}"
+    );
+    assert!(
+        !texto.contains("Abra este link"),
+        "imprimiu o link como se fosse do dono:\n{texto}"
+    );
 }
 
 #[test]
 fn um_convite_com_endereco_interno_vem_com_o_aviso_de_trocar() {
     let bancada = Bancada::nova(DEBIAN);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "10.0.0.5"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "10.0.0.5"),
+    );
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
     assert_eq!(estado, 0, "{texto}");
     assert!(
@@ -476,10 +578,45 @@ fn um_convite_com_endereco_interno_vem_com_o_aviso_de_trocar() {
     );
 }
 
+/// `--endereco` vai ao `seeled convite --dono --endereco`, e o convite sai
+/// com o endereço público, sem o aviso de trocar.
+#[test]
+fn o_endereco_publico_vai_ao_convite_do_dono() {
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "10.0.0.5"),
+    );
+    let (estado, texto) = bancada.rodar(
+        &["--servidor", "--cego", "--endereco", "203.0.113.7"],
+        "x86_64",
+    );
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        bancada
+            .registro()
+            .contains("convite --dono --endereco 203.0.113.7 dono"),
+        "o endereço não foi ao seeled:\n{}",
+        bancada.registro()
+    );
+    assert!(
+        texto.contains("seele://203.0.113.7:8383") && !texto.contains("só vale dentro da rede"),
+        "{texto}"
+    );
+    let (estado, texto) =
+        Bancada::nova(DEBIAN).rodar(&["--servidor", "--endereco", "a b"], "x86_64");
+    assert_ne!(estado, 0, "{texto}");
+    let (estado, texto) = Bancada::nova(DEBIAN).rodar(&["--endereco", "1.2.3.4"], "x86_64");
+    assert_ne!(estado, 0, "{texto}");
+}
+
 #[test]
 fn arm64_baixa_o_pacote_dele_e_sem_ele_recebe_a_frase_de_compilar() {
     let bancada = Bancada::nova(DEBIAN);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("x86", "203.0.113.7"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("x86", "203.0.113.7"),
+    );
 
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "aarch64");
     assert_ne!(estado, 0, "instalou o pacote x86_64 numa arm64:\n{texto}");
@@ -489,39 +626,73 @@ fn arm64_baixa_o_pacote_dele_e_sem_ele_recebe_a_frase_de_compilar() {
             && texto.contains("Docker"),
         "a recusa da arm64 não diz o que fazer:\n{texto}"
     );
-    assert_eq!(bancada.instalado(), None, "a recusa deixou um seeled instalado");
+    assert_eq!(
+        bancada.instalado(),
+        None,
+        "a recusa deixou um seeled instalado"
+    );
 
     let arm = bancada.publicar(
         "seele-cli-9.9.9-linux-arm64.tar.gz",
         &seeled_de_mentira("arm", "203.0.113.7"),
     );
     let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "aarch64");
-    assert_eq!(estado, 0, "com o pacote arm64 publicado, não instalou:\n{texto}");
-    assert_eq!(bancada.instalado(), Some(arm), "não instalou o pacote arm64");
+    assert_eq!(
+        estado, 0,
+        "com o pacote arm64 publicado, não instalou:\n{texto}"
+    );
+    assert_eq!(
+        bancada.instalado(),
+        Some(arm),
+        "não instalou o pacote arm64"
+    );
 }
 
 #[test]
 fn o_modo_servidor_recusa_o_que_nao_conhece_sem_instalar_nada() {
     for (os_release, sistema, arquitetura, frase) in [
-        ("ID=fedora\nVERSION_ID=41\n", "Linux", "x86_64", "conhece Debian e Ubuntu"),
+        (
+            "ID=fedora\nVERSION_ID=41\n",
+            "Linux",
+            "x86_64",
+            "conhece Debian e Ubuntu",
+        ),
         (DEBIAN, "Darwin", "arm64", "é para uma VPS com Linux"),
         (DEBIAN, "Linux", "riscv64", "x86_64 e arm64"),
     ] {
         let bancada = Bancada::nova(os_release);
-        bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
-        let (estado, texto) = bancada.rodar_com(&["--servidor", "--cego"], sistema, arquitetura, &[]);
+        bancada.publicar(
+            "seele-cli-9.9.9-linux.tar.gz",
+            &seeled_de_mentira("um", "203.0.113.7"),
+        );
+        let (estado, texto) =
+            bancada.rodar_com(&["--servidor", "--cego"], sistema, arquitetura, &[]);
         assert_ne!(estado, 0, "{sistema} {arquitetura}: instalou:\n{texto}");
-        assert!(texto.contains(frase), "{sistema} {arquitetura}: a recusa não diz por quê:\n{texto}");
-        assert_eq!(bancada.instalado(), None, "{sistema} {arquitetura}: instalou o seeled");
-        assert!(bancada.registro().is_empty(), "{sistema} {arquitetura}: mexeu no sistema");
+        assert!(
+            texto.contains(frase),
+            "{sistema} {arquitetura}: a recusa não diz por quê:\n{texto}"
+        );
+        assert_eq!(
+            bancada.instalado(),
+            None,
+            "{sistema} {arquitetura}: instalou o seeled"
+        );
+        assert!(
+            bancada.registro().is_empty(),
+            "{sistema} {arquitetura}: mexeu no sistema"
+        );
     }
 }
 
 #[test]
 fn sem_root_roda_de_novo_com_sudo_e_as_opcoes_erradas_sao_recusadas() {
     let bancada = Bancada::nova(DEBIAN);
-    let (_, texto) =
-        bancada.rodar_com(&["--servidor", "--cego"], "Linux", "x86_64", &[("ID_U", "1000")]);
+    let (_, texto) = bancada.rodar_com(
+        &["--servidor", "--cego"],
+        "Linux",
+        "x86_64",
+        &[("ID_U", "1000")],
+    );
     let registro = bancada.registro();
     let script = raiz_do_repositorio().join("install.sh");
     assert!(
@@ -529,12 +700,18 @@ fn sem_root_roda_de_novo_com_sudo_e_as_opcoes_erradas_sao_recusadas() {
             && l.ends_with(&format!("sh {} --servidor --cego", script.display()))),
         "sem root, não rodou de novo com sudo e as mesmas opções:\n{registro}\n{texto}"
     );
-    assert!(texto.contains("precisa de root"), "não disse por que pediu o sudo:\n{texto}");
+    assert!(
+        texto.contains("precisa de root"),
+        "não disse por que pediu o sudo:\n{texto}"
+    );
     assert_eq!(bancada.instalado(), None, "sem root, instalou mesmo assim");
 
     let (estado, texto) = bancada.rodar(&["--cego"], "x86_64");
     assert_ne!(estado, 0, "--cego sozinho foi aceito:\n{texto}");
-    assert!(texto.contains("--cego vale só junto com --servidor"), "{texto}");
+    assert!(
+        texto.contains("--cego vale só junto com --servidor"),
+        "{texto}"
+    );
 
     let (estado, texto) = bancada.rodar(&["--servidr"], "x86_64");
     assert_ne!(estado, 0, "uma opção errada foi aceita:\n{texto}");
@@ -544,9 +721,16 @@ fn sem_root_roda_de_novo_com_sudo_e_as_opcoes_erradas_sao_recusadas() {
 #[test]
 fn desinstalar_para_o_servico_e_guarda_os_dados() {
     let bancada = Bancada::nova(DEBIAN);
-    bancada.publicar("seele-cli-9.9.9-linux.tar.gz", &seeled_de_mentira("um", "203.0.113.7"));
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
     assert_eq!(bancada.rodar(&["--servidor", "--cego"], "x86_64").0, 0);
-    escrever(&bancada.raiz().join("var/lib/seele/seele.db"), "banco", false);
+    escrever(
+        &bancada.raiz().join("var/lib/seele/seele.db"),
+        "banco",
+        false,
+    );
     escrever(&bancada.base.join("registro"), "", false);
 
     // Sem rede nenhuma: a base aponta para uma porta que recusa.
@@ -564,7 +748,10 @@ fn desinstalar_para_o_servico_e_guarda_os_dados() {
         "não parou o serviço:\n{registro}"
     );
     assert!(bancada.unidade().is_empty(), "a unidade ficou");
-    assert!(registro.contains("ufw delete allow 8383/udp"), "não fechou a porta:\n{registro}");
+    assert!(
+        registro.contains("ufw delete allow 8383/udp"),
+        "não fechou a porta:\n{registro}"
+    );
     assert_eq!(
         std::fs::read_to_string(bancada.raiz().join("var/lib/seele/seele.db")).ok(),
         Some("banco".to_owned()),

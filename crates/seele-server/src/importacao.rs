@@ -381,7 +381,15 @@ async fn receber_bytes(
         }
     };
 
-    let chegou = crate::transfer::drain(fluxo, reserva.scratch(), cabecalho.declared_len).await;
+    // Num servidor cego, o cabeçalho cego é conferido antes de qualquer byte
+    // ir ao disco, como no anexo comum.
+    let chegou = crate::transfer::drain(
+        fluxo,
+        reserva.scratch(),
+        cabecalho.declared_len,
+        server.cego.is_some(),
+    )
+    .await;
     let resumo = match chegou {
         Ok(resumo) if resumo == cabecalho.content_hash => resumo,
         Ok(_) | Err(_) => {
