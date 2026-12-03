@@ -7166,7 +7166,19 @@ $("lista-voice_rooms").addEventListener("click", alternarCanal);
  * quem os pede: «Conexão boa», no painel da chamada e no cabeçalho dela. Fechar
  * devolve o foco a quem abriu.
  */
+/** A folha da casca põe os detalhes técnicos atrás do estado do enlace? (`fidelidade-2.css`) */
+function detalhesNoEnlace() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--seele-detalhes-no-enlace").trim() === "sim";
+}
+
 let quemAbriuOsDetalhes = null;
+// O «Conexão boa» do painel da chamada abre a faixa onde a folha da casca diz
+// que ela existe (`detalhesNoEnlace`, em `tela-chamada.js`); no celular os
+// números estão na CHAMADA e em AJUSTES › CONEXÃO, e o botão só diz a conexão.
+if (detalhesNoEnlace()) {
+  $("painel-chamada-qualidade").setAttribute("aria-controls", "telemetria");
+  $("painel-chamada-qualidade").setAttribute("aria-expanded", "false");
+}
 function alternarDetalhesTecnicos(abrir, quem = null) {
   const faixa = $("telemetria");
   if (!faixa) return;

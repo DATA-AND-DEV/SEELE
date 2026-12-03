@@ -331,6 +331,9 @@
   color: var(--seele-osso-apagado);
 }
 :root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa > .glifo { display: none; }
+/* O nome de quem está na sala na cor do texto (claro, como no protótipo), que
+   acompanha o tema de um MOD (`bancada/tema-claro-legivel.cjs`). */
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa-nome { color: var(--seele-osso); }
 :root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa-foto {
   flex: none;
   display: grid;

@@ -102,7 +102,14 @@ const engines = require('./playwright.cjs');
    //    que aparece: o estilo dela não pode morar num `@media` que não vale.
    await page.evaluate(()=>abrirChamada());
    const porta={};
-   for(const width of [800,1100,1280,1920]) {
+   // Desde a fidelidade ao protótipo da 2.0 a porta só existe até 900 px: daí
+   // para cima a coluna de canais fica à vista na chamada.
+   for(const width of [1100,1280,1920]) {
+    await page.setViewportSize({width,height:800});
+    assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),false,`${engine} chamada ${width}: a porta dos canais junto da coluna`);
+    assert.equal(await page.locator('.painel-canais').isVisible(),true,`${engine} chamada ${width}: a coluna de canais`);
+   }
+   for(const width of [800,640,900]) {
     await page.setViewportSize({width,height:800});
     assert.equal(await page.locator('.sessao-navegacao .linha-canais').isVisible(),true,`${engine} chamada ${width}: a porta dos canais`);
     porta[width]=await page.locator('.sessao-navegacao .linha-canais').evaluate(el=>{const c=getComputedStyle(el);return {fundo:c.backgroundColor,cor:c.color,borda:c.borderTopWidth+' '+c.borderTopStyle+' '+c.borderTopColor,letra:c.fontSize+' '+c.letterSpacing,altura:c.minHeight};});

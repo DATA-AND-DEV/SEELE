@@ -475,11 +475,6 @@ function assistindo(quantos) {
 }
 
 /** A barra de cima: o nome da sala, o enlace e o relógio da sessão. */
-/** A folha da casca põe os detalhes técnicos atrás do estado do enlace? (`fidelidade-2.css`) */
-function detalhesNoEnlace() {
-  return getComputedStyle(document.documentElement).getPropertyValue("--seele-detalhes-no-enlace").trim() === "sim";
-}
-
 function desenharBarraDaChamada(snapshot, voice_room) {
   // `SALA DE VOZ · CASA`, como o canvas 0.19: o rótulo acima do nome diz de que
   // servidor é a sala. O nome vem do mesmo `snapshot.server` do cabeçalho.

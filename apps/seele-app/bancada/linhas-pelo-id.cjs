@@ -1323,7 +1323,9 @@ async function abrir(browser, url, r) {
       assert.ok(media.mesmoNo, "a média passou do travessão ao número trocando o nó de texto");
       assert.deepEqual(media.mutacoes, [], `a mesma média, redesenhada pelo tique, mexeu na célula: ${media.mutacoes.join(", ")}`);
       assert.ok(contador.redesenhou, "caso 12 (e): quem chegou não chegou à tela pelo tique");
-      assert.equal(contador.texto, `${NA_SALA} em salas · ${PESSOAS + 1} no servidor`, `o contador diz ${JSON.stringify(contador.texto)}`);
+      // «Membros 51», como no protótipo aprovado da 2.0: quantas pessoas estão no
+      // servidor (quantas estão em salas, cada grupo de sala diz).
+      assert.equal(contador.texto, `${PESSOAS + 1}`, `o contador diz ${JSON.stringify(contador.texto)}`);
       assert.ok(contador.mesmoNo, "o contador mudou trocando o nó de texto");
     }
 
