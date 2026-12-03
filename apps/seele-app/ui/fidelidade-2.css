@@ -92,24 +92,28 @@
 /* As marcas dos servidores: o quadrado em gradiente do protótipo (um tom por
    servidor, pela posição na trilha; a imagem do servidor, quando ele manda
    uma, fica por cima). A sigla é a letra clara sobre ele. */
+/* Os tons do protótipo (#5b3634, #504764, #365852…) saem das cores da palheta
+   misturadas ao fundo: a folha não nomeia cor fora dos tokens (ADR 0014,
+   `tests/tokens.rs`). */
+:root:not([data-casca="celular"]) #tela-sessao .trilha { --trilha-vinho: color-mix(in srgb, var(--seele-vermelho-alerta) 30%, var(--seele-negro-absoluto)); }
 :root:not([data-casca="celular"]) #tela-sessao .trilha-item {
   color: var(--seele-osso);
-  background: linear-gradient(155deg, color-mix(in srgb, var(--seele-laranja-nerv) 52%, #5b3634), #5b3634);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--seele-laranja-nerv) 52%, var(--trilha-vinho)), var(--trilha-vinho));
   font-size: 13px;
 }
 :root:not([data-casca="celular"]) #tela-sessao .trilha-outros > li:nth-child(3n + 2) .trilha-item,
 :root:not([data-casca="celular"]) #tela-sessao .trilha-outros > .trilha-item:nth-child(3n + 2) {
-  background: linear-gradient(145deg, #504764, #343143);
+  background: linear-gradient(145deg, color-mix(in srgb, color-mix(in srgb, var(--seele-padrao-azul), var(--seele-vermelho-alerta)) 38%, var(--seele-negro-absoluto)), color-mix(in srgb, color-mix(in srgb, var(--seele-padrao-azul), var(--seele-vermelho-alerta)) 22%, var(--seele-negro-absoluto)));
 }
 :root:not([data-casca="celular"]) #tela-sessao .trilha-outros > li:nth-child(3n + 3) .trilha-item,
 :root:not([data-casca="celular"]) #tela-sessao .trilha-outros > .trilha-item:nth-child(3n + 3) {
-  background: linear-gradient(145deg, #365852, #243a37);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--seele-fosforo) 30%, var(--seele-negro-absoluto)), color-mix(in srgb, var(--seele-fosforo) 15%, var(--seele-negro-absoluto)));
 }
 /* O atual: a barra laranja do canto e a borda clara do protótipo, sobre o
    mesmo gradiente (o atual é sempre o primeiro da trilha). */
 :root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-atual {
   border-color: var(--seele-laranja-hover);
-  background: linear-gradient(155deg, color-mix(in srgb, var(--seele-laranja-nerv) 52%, #5b3634), #5b3634);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--seele-laranja-nerv) 52%, var(--trilha-vinho)), var(--trilha-vinho));
   color: var(--seele-osso);
 }
 /* O `+` logo depois dos servidores, como no protótipo, e não no pé. */
