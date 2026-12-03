@@ -12477,6 +12477,68 @@ fn nenhum_convite_sobrevive_a_troca_de_servidor() {
     );
 }
 
+#[test]
+fn o_segredo_cego_do_link_so_vai_ao_chaveiro() {
+    // **O `cego=` do convite com a chave** (ADR 0076) abre a chave do grupo:
+    // da identidade (`segredos`, conferida no guarda da credencial) ele vai ao
+    // `connect` pelo preparo, da ponte ao chaveiro da sessão, e do chaveiro ao
+    // `Abrir` do `.wasm` do cego, que o esquece. Cada linha que o nomeia nesses
+    // três arquivos está aqui.
+    const CAMINHO: &[(&str, &str)] = &[
+        ("ponte-web.js", "segredoCego: preparacao?.segredoCego ?? null,"),
+        (
+            "cego-web.js",
+            "function criarOCegoDaSessao({ sessao, envelope = null, segredoCego = null, esperado = false, aoSaberCego = () => {}, emitir = () => {} }) {",
+        ),
+        ("cego-web.js", "let convite = segredoCego ?? null;"),
+        (
+            "cego-web.js",
+            "const resposta = cego.operar({ Abrir: { eu, chave, convite } });",
+        ),
+        ("cego-web.js", "convite = null;"),
+    ];
+    let mut vistas = Vec::new();
+    for arquivo in ["ponte-web.js", "sessao-web.js", "cego-web.js"] {
+        let texto = without_comments(&read(&format!("ui/{arquivo}")));
+        for linha in texto.lines().map(str::trim) {
+            let nomeia = names(linha, "segredoCego")
+                || (arquivo == "cego-web.js" && names(linha, "convite"));
+            if nomeia {
+                assert!(
+                    CAMINHO
+                        .iter()
+                        .any(|(dono, conhecida)| *dono == arquivo && *conhecida == linha),
+                    "o segredo cego ganhou um caminho novo em `{arquivo}`:\n  {linha}\n\
+                     Ele vai só ao chaveiro: confira que este caminho não o leva ao console, \
+                     ao armazenamento nem a um evento, e acrescente a linha a este guarda."
+                );
+                vistas.push((arquivo, linha.to_owned()));
+            }
+        }
+    }
+    for (arquivo, linha) in CAMINHO {
+        assert!(
+            vistas
+                .iter()
+                .any(|(dono, vista)| dono == arquivo && vista == linha),
+            "a lista deste guarda tem uma linha que `{arquivo}` não tem mais:\n  {linha}"
+        );
+    }
+    // E nenhum outro script o nomeia.
+    for nome in ui_files(".js") {
+        if ["identidade-web.js", "ponte-web.js", "cego-web.js"].contains(&nome.as_str()) {
+            continue;
+        }
+        assert!(
+            !names(
+                &without_comments(&read(&format!("ui/{nome}"))),
+                "segredoCego"
+            ),
+            "`{nome}` nomeia o segredo cego, que só vai da identidade ao chaveiro"
+        );
+    }
+}
+
 /// **A credencial da tentativa só vai ao `connect`, e morre com a pergunta.**
 ///
 /// Lote R da F5. A batida que para na pergunta dos MODs entrega o segredo com
@@ -12650,7 +12712,15 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // O token e o link só em `segredos`, e esquecidos juntos.
         (
             "identidade-web.js",
-            "const segredos = { credencial: null, link: null, senha: null };",
+            "const segredos = { credencial: null, link: null, senha: null, segredoCego: null };",
+        ),
+        // O `cego=` do link (ADR 0076): em `segredos`, esquecido com eles, e
+        // levado só pelo preparo do `connect` (ver o guarda do segredo cego).
+        ("identidade-web.js", "segredos.segredoCego = null;"),
+        ("identidade-web.js", "segredos.segredoCego = segredoCego ?? null;"),
+        (
+            "identidade-web.js",
+            "cego: Boolean(esta.conhecido?.cego || segredos.segredoCego),",
         ),
         ("identidade-web.js", "segredos.credencial = null;"),
         ("identidade-web.js", "segredos.link = null;"),
@@ -12674,7 +12744,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         ),
         (
             "identidade-web.js",
-            "const ligando = Promise.resolve(conectar(alvo, apelido, credencial, preparo)).then((entrada) => {",
+            "const ligando = Promise.resolve(conectar(alvo, apelido, credencial, { ...preparo, segredoCego: segredos.segredoCego })).then((entrada) => {",
         ),
         // O `conectar` da identidade da página: o `connect` da ponte, que na
         // 2.6 é a sessão pelo navegador. A credencial vai ao `connect`, e a
@@ -12934,7 +13004,7 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // A entrada pelo navegador (3.4): o link da página, com o token da
         // tentativa. Só quem não é conhecido o leva. O quarto argumento da
         // identidade é somente { sinal, ate }, sem outro caminho para o token.
-        ("identidade-web.js", "alvo, apelido, credencial, preparo"),
+        ("identidade-web.js", "alvo, apelido, credencial, { ...preparo, segredoCego: segredos.segredoCego }"),
         // A senha do servidor, digitada debaixo de CREDENCIAL RECUSADA (1.1.1):
         // lida do campo no envio, e entregue aqui. Não é reconexão: é a pessoa
         // respondendo à recusa, e uma senha não se gasta.
@@ -13332,7 +13402,9 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // 44 em 02/12/2026 (voz e tela pela nuvem, N6): `pela_nuvem`, um
     // booleano: a voz e a tela desta sessão saem pela nuvem de quem hospeda.
     // Nenhuma credencial, sessão ou endereço do SFU.
-    const CAMPOS_DO_SNAPSHOT: usize = 44;
+    // 45 com o `cego` (ADR 0076): o retrato do servidor cego — se há a chave, a
+    // época, a espera, o aviso ao dono, a recusa e um contador. Nenhum segredo.
+    const CAMPOS_DO_SNAPSHOT: usize = 45;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

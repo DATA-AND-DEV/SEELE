@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1-confirmar",
+    "assunto": "Confirme seu e-mail para ativar a conta SEELE",
+    "preCabecalho": "Falta só um passo. O link vale por 48 horas.",
+    "bytesHtml": 11107
+  },
+  {
+    "id": "2-ja-tem-conta",
+    "assunto": "Alguém tentou criar uma conta SEELE com seu e-mail",
+    "preCabecalho": "Sua conta continua como estava: nada mudou.",
+    "bytesHtml": 8945
+  },
+  {
+    "id": "3-entrada-nova",
+    "assunto": "Nova entrada na sua conta SEELE",
+    "preCabecalho": "iPhone de Marina entrou na sua conta. Se foi você, está tudo certo.",
+    "bytesHtml": 10318
+  },
+  {
+    "id": "4-senha-trocada",
+    "assunto": "A senha da sua conta SEELE mudou",
+    "preCabecalho": "Os outros aparelhos saíram da conta. Se foi você, está tudo certo.",
+    "bytesHtml": 9989
+  },
+  {
+    "id": "5-conta-apagada",
+    "assunto": "Sua conta SEELE foi apagada",
+    "preCabecalho": "Sua identidade continua nos seus aparelhos e nas suas 24 palavras.",
+    "bytesHtml": 10361
+  }
+]

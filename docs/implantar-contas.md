@@ -170,7 +170,8 @@ ExecStart=/opt/seele/seele-contas \
     --confiar-proxy \
     --origem https://seele.sh \
     --correio smtp --smtp-modo starttls --smtp-host smtp.provedor.exemplo \
-    --smtp-remetente contas@seele.sh --smtp-usuario contas@seele.sh
+    --smtp-remetente contas@seele.sh --smtp-usuario contas@seele.sh \
+    --responder-para contact@seele.sh
 EnvironmentFile=/etc/seele-contas/smtp.env
 Restart=always
 DynamicUser=yes
@@ -211,8 +212,9 @@ contas.seele.sh {
 }
 ```
 
-Valide antes de aplicar (`caddy validate --config <arquivo> --adapter
-caddyfile`) e guarde a cópia de antes, como no `docs/ponto-de-encontro.md`. O
+O `reverse_proxy` passa todos os caminhos, inclusive a imagem dos e-mails
+(`/email/chama@2x.png`, ver abaixo): nada a mais no Caddy. Valide antes de
+aplicar (`caddy validate --config <arquivo> --adapter caddyfile`) e guarde a cópia de antes, como no `docs/ponto-de-encontro.md`. O
 serviço não fala TLS, e só ouve no loopback.
 
 ### O e-mail
@@ -229,6 +231,53 @@ O certificado do SMTP é conferido pelas raízes do sistema. A autenticação é
 `AUTH PLAIN`, só por dentro do TLS. O remetente precisa estar autorizado no
 provedor (SPF/DKIM do domínio são do provedor de e-mail, não daqui).
 
+#### O que sai
+
+Os 5 avisos (confirmar o e-mail, «já tem conta», entrada nova, senha trocada,
+conta apagada) são os do protótipo aprovado (`prototipos-email/`), copiados
+para `crates/seele-contas/src/correio/modelos/`:
+
+- **`multipart/alternative`**: o texto puro primeiro, o HTML depois, as duas
+  partes em quoted-printable (linhas de até 76 caracteres) e o assunto em UTF-8
+  pelo RFC 2047.
+- **`From: SEELE <remetente>`**: o endereço é o `--smtp-remetente`, o nome de
+  exibição é sempre SEELE.
+- **`Reply-To: contact@seele.sh`** (mude com `--responder-para`): quem responde
+  «Dúvidas? Responda a este e-mail» cai no contato do site. **Esse endereço
+  precisa receber.**
+- **`Auto-Submitted: auto-generated`** (RFC 3834), para resposta automática de
+  férias não voltar. **Sem `List-Unsubscribe`** e sem link de descadastro: são
+  avisos da conta, não lista, e o rodapé diz isso.
+- **A data no horário de Brasília**, como «3 de dezembro de 2026, às 14:32
+  (horário de Brasília)» (UTC−3 fixo: o Brasil não tem horário de verão desde
+  2019). O cabeçalho `Date` continua no formato do RFC 5322, em UTC.
+- **O nome do aparelho e o link são escapados no HTML** e limpos de caracteres
+  de controle e de direção no texto: o nome vem de quem entra na conta.
+
+#### A imagem: a Chama
+
+A única imagem dos e-mails é a Chama do topo, em
+`https://contas.seele.sh/email/chama@2x.png`. **O próprio serviço a serve**
+(`GET` e `HEAD /email/chama@2x.png`, `image/png`, embutida no binário), com
+`Cache-Control: public, max-age=31536000, immutable`: o proxy de imagens do
+Gmail e afins guarda e não volta a pedir. A URL é a mesma para todo mundo, sem
+parâmetro: buscá-la não diz quem abriu. Não depende do site estar publicado.
+Uma Chama nova pede um nome de arquivo novo (por causa do cache de um ano).
+Sem a imagem (leitor que bloqueia), o nome SEELE continua em texto logo abaixo.
+
+#### Na Brevo: rastreio desligado
+
+**Desligue o rastreio de abertura e o de cliques dos e-mails transacionais**
+(nas configurações de rastreio dos e-mails transacionais da Brevo; o nome do menu muda de tempos em tempos). Ligados, a
+Brevo injeta um pixel invisível em cada e-mail e troca cada link por um link
+dela, inclusive o de confirmação, e o serviço passa a contar quem abriu o quê.
+Confira no primeiro e-mail real (o código-fonte, «mostrar original» no Gmail):
+nenhuma imagem além de `contas.seele.sh/email/chama@2x.png`, nenhum link fora de
+`seele.sh` e `contas.seele.sh`, e as duas partes (`text/plain` e `text/html`).
+As regras de `prototipos-email/ferramentas/conferir.mjs` dizem o que procurar.
+
+#### A fila
+
 Os e-mails vão por uma fila no banco: o pedido HTTP grava, o entregador manda a
 cada 2 segundos e apaga. Uma falha volta à fila com espera crescente (1, 2, 4…
 minutos, até 1 hora) e desiste depois de 10 tentativas. Uma queda do processo
@@ -237,14 +286,19 @@ não perde mensagem nenhuma.
 ### Testar a implantação antes do SMTP
 
 `--correio registrar --registro /var/lib/seele-contas/correio.log` escreve cada
-mensagem inteira no arquivo em vez de mandar. **Só para testar:** o link de
-confirmação fica no arquivo. Um teste de fumaça:
+mensagem inteira no arquivo em vez de mandar: primeiro o texto puro, legível
+(o link de confirmação se copia dali), depois a mensagem MIME exatamente como
+iria para o SMTP, com os cabeçalhos (o remetente é o `--smtp-remetente`, ou
+`contas@seele.sh` sem ele). **Só para testar:** o link de confirmação fica no
+arquivo. Um teste de fumaça:
 
 ```sh
 curl -s -X POST https://contas.seele.sh/v1/desafio -d '{}'
 # {"desafio":"…43 caracteres…"}
 curl -s -X POST https://contas.seele.sh/v1/sal -d '{"email":"teste@exemplo.com"}'
 # {"sal":"…22 caracteres…"} — o mesmo a cada vez
+curl -sI https://contas.seele.sh/email/chama@2x.png
+# HTTP/2 200, content-type: image/png, cache-control: public, max-age=31536000, immutable
 ```
 
 ## O backup, cifrado e fora da VPS
@@ -304,8 +358,15 @@ teste).
 ## Se você for mexer no código
 
 `crates/seele-contas`: `rotas.rs` (o contrato), `http.rs` (o HTTP e o CORS),
-`banco.rs` (o esquema), `cripto.rs`, `limites.rs`, `correio/` (a fila, os
-textos, o SMTP). Os testes de integração falam HTTP com um serviço de verdade
+`banco.rs` (o esquema), `cripto.rs`, `limites.rs`, `correio/` (a fila em
+`mod.rs`, os textos em `textos.rs`, o MIME em `mime.rs`, o SMTP em `smtp.rs`).
+
+Os modelos dos e-mails (`correio/modelos/`) e os exemplos dos testes
+(`tests/emails/`) são cópias do protótipo: mude lá
+(`prototipos-email/ferramentas/gerar.mjs`), rode `node gerar.mjs` e `node
+gerar.mjs --modelo`, e copie `modelos/html`, `modelos/texto` e a Chama para
+`correio/modelos/`, e `html/` e `texto/` para `tests/emails/`. O
+`tests/modelos.rs` falha se as cópias divergirem do protótipo. Os testes de integração falam HTTP com um serviço de verdade
 numa porta local (`tests/`), um arquivo por parte do contrato, e o
 `tests/smtp.rs` conversa com um servidor SMTP de teste com TLS.
 

@@ -811,6 +811,8 @@ function desenharCabecaDoServidor(snapshot) {
   porODado(chip, "padrao", snapshot.link_state);
   porOEscondido(chip, !snapshot.link_state || snapshot.link_state === "Verified");
   escrever($("canais-servidor-chip-texto"), FRASES_DA_CABECA_DO_SERVIDOR.conexao[snapshot.link_state] ?? "");
+  // O selo do servidor cego (ADR 0076), em `cego.js`.
+  if (typeof desenharServidorCego === "function") desenharServidorCego(snapshot);
   desenharMarcaEApoioDoServidor(snapshot);
 }
 
@@ -2241,7 +2243,11 @@ function itemDeMensagem(mensagem, indice, segue) {
   // Os nós do MOD entram pelo marcador (`noDeMod`): são os mesmos de um desenho
   // para o outro, e a conversa reconciliada (`desenharMensagens`) os põe onde o
   // marcador está, sem tirá-los do documento (lote R63).
-  if (desenhoDoMod) {
+  // A mensagem de um servidor cego que ainda não abriu (`cego.js`).
+  const trancada = typeof corpoDaMensagemCega === "function" ? corpoDaMensagemCega(mensagem) : null;
+  if (trancada) {
+    conteudo.append(trancada);
+  } else if (desenhoDoMod) {
     const miolo = elemento("span", "mensagem-miolo");
     miolo.append(noDeMod(desenhoDoMod));
     conteudo.append(miolo);
@@ -2388,6 +2394,8 @@ const RECUSAS_DE_MENSAGEM = {
   // A moderação apagou a mensagem enquanto quem a escreveu estava fora, e a
   // repetição não a traz de volta. Tentar de novo nunca passa: ver `seloDoEnvio`.
   Apagada: "apagada pela moderação",
+  // Servidor cego sem a chave do grupo (ADR 0076): nada saiu em claro.
+  ServidorCego: FRASES_DO_CEGO.recusaDoEnvio,
 };
 
 /**

@@ -2993,6 +2993,7 @@ mod a_tela_ligada_pelo_servidor {
             impressao_dtls: [8; 32],
             convite: None,
             aceito: None,
+            material_e2ee: None,
         })
         .unwrap();
         let _ = ligacao.chegou(&do_servidor(&ServerMessage::Challenge {
@@ -3167,6 +3168,7 @@ mod a_tela_ligada_pelo_servidor {
                     impressao_dtls: [8; 32],
                     convite: None,
                     aceito: None,
+                    material_e2ee: None,
                 },
                 crate::sessao::Escolhas::default(),
             );

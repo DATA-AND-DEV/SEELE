@@ -34,7 +34,13 @@ async fn entrar_devolve_sessao_chave_e_cofre_e_avisa_por_email() {
     let aviso = emails.last().unwrap();
     assert_eq!(aviso.para, "ana@exemplo.com");
     assert!(aviso.corpo.contains("Notebook da Ana"));
-    assert!(aviso.corpo.contains("2027-01-15 08:00 UTC"));
+    assert!(aviso
+        .corpo
+        .contains("15 de janeiro de 2027, às 05:00 (horário de Brasília)"));
+    let html = aviso.html.as_deref().unwrap();
+    assert!(html.contains("Notebook da Ana"));
+    assert!(html.contains("15 de janeiro de 2027, às 05:00 (horário de Brasília)"));
+    assert_eq!(aviso.assunto, "Nova entrada na sua conta SEELE");
 }
 
 #[tokio::test]
@@ -245,4 +251,44 @@ async fn a_sessao_parada_por_90_dias_acaba() {
         .await;
 
     assert_eq!(resposta.status, 401);
+}
+
+#[tokio::test]
+async fn um_nome_de_aparelho_hostil_chega_escapado_no_email() {
+    let ambiente = subir().await;
+    let pessoa = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &pessoa).await;
+    // Sem caracteres de controle (o `/v1/entrar` recusa), mas com tudo o que
+    // quebraria o HTML: tags, aspas, `&`, um marcador e emoji.
+    let hostil = "<img src=x onerror=\"alert(1)\"> & 'oi' {{link}} 🔥";
+
+    let resposta = ambiente
+        .post(
+            "/v1/entrar",
+            json!({ "email": "ana@exemplo.com", "auth": b64(&pessoa.auth), "aparelho": hostil }),
+        )
+        .await;
+
+    assert_eq!(resposta.status, 200, "{resposta:?}");
+    let aviso = ambiente.emails().await.pop().unwrap();
+    let html = aviso.html.unwrap();
+    assert!(!html.contains("onerror=\"alert"));
+    assert_eq!(html.matches("<img ").count(), 1, "só a Chama");
+    assert_eq!(
+        html.matches(
+            "&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;oi&#39; {{link}} 🔥"
+        )
+        .count(),
+        2
+    );
+    assert!(aviso.corpo.contains(&format!("Aparelho: {hostil}\n")));
+
+    // Com quebra de linha, o nome nem passa da porta.
+    let resposta = ambiente
+        .post(
+            "/v1/entrar",
+            json!({ "email": "ana@exemplo.com", "auth": b64(&pessoa.auth), "aparelho": "PC\r\nNão foi você?" }),
+        )
+        .await;
+    assert_eq!(resposta.status, 400);
 }

@@ -281,6 +281,12 @@ impl Passe {
             .is_some_and(|convite| convite.entra_direto)
     }
 
+    /// O token do convite que abriu a porta, quando foi por um.
+    #[must_use]
+    pub fn token(&self) -> Option<&str> {
+        self.convite.as_ref().map(|convite| convite.token.as_str())
+    }
+
     /// A observação do convite que abriu a porta, quando foi por um.
     #[must_use]
     pub fn observacao(&self) -> Option<&str> {
@@ -469,6 +475,87 @@ pub fn criar_convite_com(
         ],
     )?;
     Ok(token)
+}
+
+/// A chave da `config` que guarda o token do convite do dono.
+const CHAVE_DO_CONVITE_DO_DONO: &str = "convite_do_dono";
+
+/// Por que o convite do dono não sai.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SemConviteDoDono {
+    /// O servidor já tem dono declarado: um convite de dono não declararia
+    /// ninguém.
+    #[error(
+        "este servidor já tem dono declarado, e um convite do dono não faria ninguém dono. \
+         Para chamar mais alguém, crie um convite comum: seeled convite \"nome da pessoa\""
+    )]
+    JaTemDono,
+}
+
+/// **O convite do dono** (ADR 0076, `seeled convite --dono`): um convite de
+/// uso único, que entra direto e não vence, e que, gasto num servidor sem
+/// dono declarado, declara dono quem o gastou. É o que o `install.sh
+/// --servidor` imprime: numa VPS, quem instala não tem a impressão da própria
+/// chave à mão para o `--proprietario`. Um segundo convite do dono substitui o
+/// primeiro (só o último vale).
+///
+/// # Errors
+///
+/// [`SemConviteDoDono::JaTemDono`] num servidor com dono, ou o banco.
+pub fn criar_convite_do_dono(persistence: &mut Persistence, observacao: &str) -> Result<String> {
+    if crate::persistence::cargos::impressao_do_proprietario(persistence.connection())?.is_some() {
+        return Err(SemConviteDoDono::JaTemDono.into());
+    }
+    let token = criar_convite_com(
+        persistence,
+        &TermosDoConvite {
+            observacao: observacao.to_owned(),
+            usos_maximos: 1,
+            validade_s: None,
+            entra_direto: true,
+        },
+    )?;
+    persistence.connection().execute(
+        "INSERT INTO config (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![CHAVE_DO_CONVITE_DO_DONO, token],
+    )?;
+    Ok(token)
+}
+
+/// Se `token` é o convite do dono e o servidor ainda não tem dono, declara
+/// dono a impressão de quem o gastou (já provada) e devolve `true`. O
+/// `--proprietario` da linha de comando continua acima: ele é regravado a
+/// cada arranque.
+///
+/// # Errors
+///
+/// O banco.
+pub fn cumprir_convite_do_dono(
+    persistence: &Persistence,
+    token: &str,
+    impressao: &str,
+) -> Result<bool> {
+    let conexao = persistence.connection();
+    let do_dono: Option<String> = conexao
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [CHAVE_DO_CONVITE_DO_DONO],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    if do_dono.as_deref() != Some(token) {
+        return Ok(false);
+    }
+    conexao.execute(
+        "DELETE FROM config WHERE key = ?1",
+        [CHAVE_DO_CONVITE_DO_DONO],
+    )?;
+    if crate::persistence::cargos::impressao_do_proprietario(conexao)?.is_some() {
+        return Ok(false);
+    }
+    crate::cargos::declarar_proprietario(persistence, impressao)?;
+    Ok(true)
 }
 
 /// Um convite, como quem hospeda o vê (ADR 0071).

@@ -122,6 +122,8 @@ impl StreamType {
             1 => Ok(Self::Attachment),
             2 => Ok(Self::Screen),
             3 => Ok(Self::ModVolume),
+            // 4: reservado: importador do Discord, adiado — ADR 0077 (era o
+            // `AnexoHistorico`). Recusado como desconhecido até ele voltar.
             _ => Err(StreamTypeError::Unknown { code }),
         }
     }
@@ -204,7 +206,8 @@ mod tests {
         // §5.2 names the third kind of stream as the thing the old arithmetic
         // could not survive. It arrived — ADR 0048 gave MOD volume the byte 3 —
         // and this is what meeting the *fourth* looks like: a refusal that says
-        // the number, not a reader chosen at random.
+        // the number, not a reader chosen at random. The byte 4 is reserved for
+        // the Discord importer, postponed (ADR 0077), and refused like any other.
         for code in [4_u8, 5, 200, 255] {
             assert_eq!(
                 StreamType::decode(code),

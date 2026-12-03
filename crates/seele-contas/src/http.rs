@@ -43,7 +43,16 @@ pub(crate) struct Resposta {
     pub(crate) status: u16,
     pub(crate) tipo: &'static str,
     pub(crate) corpo: Vec<u8>,
+    /// O `Cache-Control`. Tudo é `no-store`, menos a imagem do e-mail.
+    pub(crate) cache: &'static str,
 }
+
+/// O `Cache-Control` de quase tudo: nada de resposta da API em cache.
+const SEM_CACHE: &str = "no-store";
+
+/// O da Chama do e-mail: um ano, igual para todo mundo (o proxy de imagens do
+/// Gmail e afins guarda e não volta a pedir). Uma Chama nova pede um nome novo.
+const CACHE_LONGO: &str = "public, max-age=31536000, immutable";
 
 impl Resposta {
     pub(crate) fn json(status: u16, valor: &serde_json::Value) -> Self {
@@ -51,6 +60,7 @@ impl Resposta {
             status,
             tipo: "application/json; charset=utf-8",
             corpo: serde_json::to_vec(valor).unwrap_or_default(),
+            cache: SEM_CACHE,
         }
     }
 
@@ -63,6 +73,17 @@ impl Resposta {
             status,
             tipo: "text/html; charset=utf-8",
             corpo: html.into_bytes(),
+            cache: SEM_CACHE,
+        }
+    }
+
+    /// Uma imagem fixa, com cache longo.
+    pub(crate) fn png(bytes: &'static [u8]) -> Self {
+        Resposta {
+            status: 200,
+            tipo: "image/png",
+            corpo: bytes.to_vec(),
+            cache: CACHE_LONGO,
         }
     }
 }
@@ -115,6 +136,7 @@ async fn tratar(
             status: 204,
             tipo: "text/plain; charset=utf-8",
             corpo: Vec::new(),
+            cache: SEM_CACHE,
         }
     } else {
         ler_e_atender(servico, par, pedido).await
@@ -125,7 +147,7 @@ async fn tratar(
         hyper::StatusCode::from_u16(resposta.status).unwrap_or(hyper::StatusCode::OK);
     let cabecalhos = saida.headers_mut();
     cabecalhos.insert(CONTENT_TYPE, HeaderValue::from_static(resposta.tipo));
-    cabecalhos.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    cabecalhos.insert(CACHE_CONTROL, HeaderValue::from_static(resposta.cache));
     cabecalhos.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),

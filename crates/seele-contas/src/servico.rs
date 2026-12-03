@@ -97,7 +97,7 @@ impl Servico {
         let pendentes: Vec<(i64, Mensagem, u32)> = {
             let banco = self.banco();
             let consulta = banco.prepare(
-                "SELECT id, para, assunto, corpo, tentativas FROM correio
+                "SELECT id, para, assunto, corpo, html, tentativas FROM correio
                  WHERE proxima <= ?1 ORDER BY id LIMIT 100",
             );
             match consulta.and_then(|mut consulta| {
@@ -109,8 +109,9 @@ impl Servico {
                                 para: linha.get(1)?,
                                 assunto: linha.get(2)?,
                                 corpo: linha.get(3)?,
+                                html: linha.get(4)?,
                             },
-                            linha.get(4)?,
+                            linha.get(5)?,
                         ))
                     })?
                     .collect()
@@ -181,8 +182,14 @@ pub(crate) fn enfileirar(
     agora: u64,
 ) -> rusqlite::Result<()> {
     banco.execute(
-        "INSERT INTO correio (para, assunto, corpo, proxima) VALUES (?1, ?2, ?3, ?4)",
-        params![mensagem.para, mensagem.assunto, mensagem.corpo, agora],
+        "INSERT INTO correio (para, assunto, corpo, html, proxima) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            mensagem.para,
+            mensagem.assunto,
+            mensagem.corpo,
+            mensagem.html,
+            agora
+        ],
     )?;
     Ok(())
 }

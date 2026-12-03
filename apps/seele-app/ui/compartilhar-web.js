@@ -252,7 +252,7 @@ function base64DosBytes(bytes) {
  * `wasm` as exportações da página (o `tela_quadro`), `eu()` a pessoa desta
  * sessão, e `emitir(evento)` o canal da casca.
  */
-function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => null }) {
+function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => null, cego = () => null }) {
   const memoria = () => new Uint8Array(wasm.memory.buffer);
   const cabecalhoDoQuadro = (tipo, tamanho) =>
     wasm.tela_quadro(tipo, tamanho) === 0 ? memoria().slice(wasm.saida_ptr(), wasm.saida_ptr() + wasm.saida_len()) : null;
@@ -389,6 +389,23 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
       largura: medidas.largura,
       altura: medidas.altura,
     });
+    // **Num servidor cego** (ADR 0076), a imagem e o som saem cifrados, cada
+    // fonte com o seu remetente: sem eles, a transmissão não abre.
+    const chaveiro = cego();
+    if (chaveiro?.ativo()) {
+      try {
+        estaVez.cegas = { imagem: null, som: null };
+        estaVez.cegas.imagem = await chaveiro.fonteDeMidia(estaVez.camera ? MIDIA_CEGA.Camera : MIDIA_CEGA.Tela);
+        estaVez.cegas.som = await chaveiro.fonteDeMidia(MIDIA_CEGA.SomDaTela);
+      } catch (falha) {
+        console.warn("tela: a fonte cega não ganhou remetente:", falha);
+      }
+      if (viva !== estaVez) return;
+      if (!estaVez.cegas.imagem || !estaVez.cegas.som) {
+        parar(fraseDaTransmissaoQueParou(estaVez, "escrever"));
+        return;
+      }
+    }
     const escritor = (await sessao.abrirUmFluxo()).getWriter();
     if (viva !== estaVez) {
       escritor.close().catch(() => {});
@@ -600,11 +617,18 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
   function quadro(estaVez, tipo, bytes) {
     const fluxo = estaVez.fluxo;
     if (!fluxo || viva !== estaVez) return;
-    const cabecalho = cabecalhoDoQuadro(tipo, bytes.length);
+    // Num servidor cego, a carga do codec cifrada (o cabeçalho fica em
+    // claro); sem a chave, o quadro não sai. O espelho é o claro.
+    let carga = bytes;
+    if (estaVez.cegas) {
+      carga = (tipo === 2 ? estaVez.cegas.som : estaVez.cegas.imagem)?.cifrar(bytes);
+      if (!carga) return;
+    }
+    const cabecalho = cabecalhoDoQuadro(tipo, carga.length);
     if (!cabecalho) return;
-    const junto = new Uint8Array(cabecalho.length + bytes.length);
+    const junto = new Uint8Array(cabecalho.length + carga.length);
     junto.set(cabecalho);
-    junto.set(bytes, cabecalho.length);
+    junto.set(carga, cabecalho.length);
     escrever(fluxo, junto);
     // O espelho é da tela. Quem liga a câmera se vê pela própria mídia.
     if (tipo !== 2 && !estaVez.camera) emitir({ ScreenFrame: { screen: estaVez.tela, key: tipo === 1, data: base64DosBytes(bytes) } });
@@ -729,6 +753,8 @@ function criarATransmissaoDoNavegador({ sessao, wasm, eu, emitir, nuvem = () => 
     const estaVez = viva;
     viva = null;
     if (!estaVez) return;
+    estaVez.cegas?.imagem?.soltar();
+    estaVez.cegas?.som?.soltar();
     estaVez.pelaNuvem?.parar();
     const fluxo = estaVez.fluxo;
     if (fluxo) {

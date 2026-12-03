@@ -310,6 +310,27 @@ mod testes {
         p
     }
 
+    /// **Um arquivo novo não liga a nuvem** (plano 2.0, frente E: opcional e
+    /// desligada por padrão). Vazio de tudo, ou com a chave mas sem o aceite,
+    /// nada de cliente: só a chave da pessoa e o aceite dela ligam.
+    #[test]
+    fn um_arquivo_novo_nao_liga_a_nuvem() {
+        let novo = ArquivoDaNuvem::default();
+        assert_eq!(
+            novo.motivo_sem_nuvem_em(COMECO_DE_DEZEMBRO),
+            Some(SemNuvem::SemCredencial)
+        );
+        let caminho = pasta().join("relay-cloudflare.json");
+        escrever(&caminho, "{}");
+        let lido = ler(&caminho).unwrap();
+        assert_eq!(
+            lido.motivo_sem_nuvem_em(COMECO_DE_DEZEMBRO),
+            Some(SemNuvem::SemCredencial)
+        );
+        let base = Url::parse("https://exemplo.invalid/v1/").unwrap();
+        assert!(lido.cliente_do_sfu(base, COMECO_DE_DEZEMBRO).is_err());
+    }
+
     /// Escreve um arquivo só do dono.
     fn escrever(caminho: &Path, texto: &str) {
         std::fs::write(caminho, texto).unwrap();

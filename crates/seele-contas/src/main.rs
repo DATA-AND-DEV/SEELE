@@ -21,6 +21,12 @@ use seele_contas::{
 /// De quanto em quanto tempo a fila de e-mail e a limpeza rodam.
 const INTERVALO_DO_ENTREGADOR: Duration = Duration::from_secs(2);
 
+/// O `Reply-To` padrão: o endereço de contato que o site já usa.
+const RESPONDER_PARA_PADRAO: &str = "contact@seele.sh";
+
+/// O remetente do modo registrar quando não vem `--smtp-remetente`.
+const REMETENTE_DO_REGISTRO: &str = "contas@seele.sh";
+
 /// A variável de ambiente da senha do SMTP: nunca em argumento, que qualquer
 /// usuário da máquina lê em `ps`.
 const VARIAVEL_DA_SENHA: &str = "SEELE_CONTAS_SMTP_SENHA";
@@ -38,8 +44,9 @@ seele-contas — o serviço de contas do SEELE
   --smtp-host HOST
   --smtp-porta PORTA       (padrão: 465 implícito, 587 starttls, 25 local)
   --smtp-modo implicito|starttls|local   (padrão: starttls)
-  --smtp-remetente E-MAIL
+  --smtp-remetente E-MAIL  o endereço do From (sai como «SEELE <E-MAIL>»)
   --smtp-usuario USUÁRIO   a senha vai em SEELE_CONTAS_SMTP_SENHA
+  --responder-para E-MAIL  o Reply-To (padrão: contact@seele.sh)
   --ajuda
 ";
 
@@ -56,6 +63,7 @@ struct Opcoes {
     smtp_modo: ModoTls,
     smtp_remetente: Option<String>,
     smtp_usuario: Option<String>,
+    responder_para: String,
 }
 
 enum Leitura {
@@ -77,6 +85,7 @@ fn ler_argumentos() -> Result<Leitura, String> {
         smtp_modo: ModoTls::StartTls,
         smtp_remetente: None,
         smtp_usuario: None,
+        responder_para: RESPONDER_PARA_PADRAO.to_owned(),
     };
     let mut argumentos = std::env::args().skip(1);
     while let Some(argumento) = argumentos.next() {
@@ -115,6 +124,7 @@ fn ler_argumentos() -> Result<Leitura, String> {
             }
             "--smtp-remetente" => o.smtp_remetente = Some(valor("--smtp-remetente")?),
             "--smtp-usuario" => o.smtp_usuario = Some(valor("--smtp-usuario")?),
+            "--responder-para" => o.responder_para = valor("--responder-para")?,
             "--ajuda" | "-h" | "--help" => return Ok(Leitura::Ajuda),
             outro => return Err(format!("não conheço {outro}")),
         }
@@ -129,10 +139,14 @@ fn montar_correio(o: &Opcoes) -> Result<Arc<dyn Correio>, String> {
                 "seele-contas: correio no modo registrar — o link de confirmação vai para o \
                  registro, não para a pessoa. Só para testar a implantação."
             );
-            Ok(Arc::new(match &o.registro {
+            let registro = match &o.registro {
                 Some(arquivo) => CorreioRegistro::no_arquivo(arquivo.clone()),
                 None => CorreioRegistro::na_saida(),
-            }))
+            };
+            Ok(Arc::new(registro.com_remetente(
+                o.smtp_remetente.as_deref().unwrap_or(REMETENTE_DO_REGISTRO),
+                Some(&o.responder_para),
+            )?))
         }
         Some("smtp") => {
             let host = o
@@ -157,13 +171,10 @@ fn montar_correio(o: &Opcoes) -> Result<Arc<dyn Correio>, String> {
                 }
                 None => None,
             };
-            Ok(Arc::new(Smtp::novo(
-                host,
-                porta,
-                o.smtp_modo,
-                remetente,
-                credenciais,
-            )?))
+            Ok(Arc::new(
+                Smtp::novo(host, porta, o.smtp_modo, remetente, credenciais)?
+                    .com_responder_para(Some(&o.responder_para))?,
+            ))
         }
         Some(outro) => Err(format!("--correio não conhece {outro} (registrar ou smtp)")),
         None => Err("falta --correio (registrar ou smtp)".to_owned()),

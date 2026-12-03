@@ -25,6 +25,7 @@
 pub mod assinatura;
 pub mod attachment;
 pub mod cargos;
+pub mod cego;
 pub mod chamada;
 pub mod cifra_de_midia;
 pub mod codigo;

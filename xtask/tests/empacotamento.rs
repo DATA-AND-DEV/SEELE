@@ -880,6 +880,19 @@ print("bancada do celular: tudo passou")
 "#,
             true,
         );
+        // A da página num servidor cego (ADR 0076) sobe um `seeled --cego` e o
+        // Chromium de verdade: aqui, só o diário.
+        escrever(
+            &repo.join("tools/bancada-cega.py"),
+            r#"#!/usr/bin/env python3
+import os, sys
+
+with open(os.environ["SEELE_TESTE_DIARIO"], "a", encoding="utf-8") as diario:
+    diario.write("bancada tools/bancada-cega.py " + " ".join(sys.argv[1:]) + "\n")
+print("bancada cega: tudo passou")
+"#,
+            true,
+        );
 
         // O que o preflight de ativação lê do produto: a origem do web app
         // (o mesmo texto que o `xtask/web/links.mjs` lê) e a chave do catálogo.

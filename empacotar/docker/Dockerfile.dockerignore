@@ -1,0 +1,18 @@
+# O contexto do `Dockerfile` ao lado é a raiz do repositório. O BuildKit lê
+# este arquivo (o nome do Dockerfile + `.dockerignore`) no lugar de um
+# `.dockerignore` na raiz, que valeria para todo `docker build` dela.
+#
+# Fica de fora o que é grande e não entra no `seeled`. O resto vai inteiro: o
+# Cargo precisa do manifesto de cada membro do workspace para abri-lo, mesmo
+# compilando um binário só.
+.git
+target
+target-*
+**/node_modules
+docs
+design
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
+measurements
+**/.DS_Store

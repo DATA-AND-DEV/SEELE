@@ -920,6 +920,73 @@ pub const MIGRATIONS: &[Migration] = &[
                 VALUES ('entradas_pela_ponte', 'aceitas');
         "#,
     },
+    // O servidor cego (ADR 0076). As chaves de estado (`cego`, `cego_grupo`,
+    // `cego_epoca`, `cego_giro_pendente`, `cego_proximo_remetente`) moram na
+    // `config` da 1, como o proprietário, e só são escritas quando o banco
+    // nasce cego (`persistence::cego::nascer`): esta migração não decide nada
+    // por um banco em claro. A 25 é do importador do Discord.
+    Migration {
+        version: 24,
+        description: "o servidor cego: os envelopes das chaves por época, o material de cada pessoa e o envelope de cada convite com a chave",
+        sql: r#"
+            -- A chave de cada época selada para cada pessoa: o servidor guarda
+            -- e entrega, e não abre. Nunca sobrescrita.
+            CREATE TABLE IF NOT EXISTS cego_envelopes (
+                epoca  INTEGER NOT NULL CHECK (epoca >= 1),
+                pessoa INTEGER NOT NULL REFERENCES people(id),
+                selado BLOB    NOT NULL,
+                PRIMARY KEY (epoca, pessoa)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS cego_envelopes_por_pessoa ON cego_envelopes (pessoa, epoca);
+
+            -- O `material_e2ee` que a pessoa publicou no `Hello`, já conferido
+            -- contra a identidade dela.
+            CREATE TABLE IF NOT EXISTS cego_materiais (
+                pessoa   INTEGER PRIMARY KEY REFERENCES people(id),
+                material BLOB    NOT NULL
+            ) STRICT;
+
+            -- O envelope das chaves que um convite leva (o segredo que o abre
+            -- vai só no link).
+            CREATE TABLE IF NOT EXISTS cego_convites (
+                token    TEXT PRIMARY KEY REFERENCES convites(token),
+                envelope BLOB NOT NULL
+            ) STRICT;
+        "#,
+    },
+    // **Reservado: importador do Discord, adiado — ADR 0077.** A migração da
+    // importação era a 25 e saiu da 2.0 antes de publicar (decisão do dono de
+    // 03/12/2026; o código está no ramo `feat/importar-do-discord`). Fica
+    // vazia só porque o executor exige números sem buraco
+    // (`versions_start_at_one_and_never_skip`), e a 26 do servidor cego não
+    // muda de número. Um banco que passou por esta 25 vazia não a roda de
+    // novo: quando o importador voltar, a migração dele entra com um número
+    // novo, e não aqui.
+    Migration {
+        version: 25,
+        description: "reservado: importador do Discord, adiado (ADR 0077); não faz nada",
+        sql: r#"
+            -- Reservado: importador do Discord, adiado — ADR 0077. Sem SQL.
+        "#,
+    },
+    // **A expulsão no servidor cego** (ADR 0076): quem foi expulso fica de
+    // fora das chaves novas — das listas de giro, dos pedidos de entrega e dos
+    // envelopes — até entrar de novo por um convite válido, que é o que
+    // expulsar quer dizer. Era só da memória do processo, e um reinício do
+    // `seeled` devolvia a chave a quem tinha sido expulso sem convite nenhum.
+    // O banido não precisa disto: ele já sai pela tabela `bans`.
+    //
+    // `IF NOT EXISTS`, como as da 24: a tabela só é escrita num banco cego, e a
+    // rebobinagem dos testes de migração a replaya sem tê-la largado.
+    Migration {
+        version: 26,
+        description: "o servidor cego: quem foi expulso fica fora das chaves novas até voltar por convite",
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS cego_expulsos (
+                pessoa INTEGER PRIMARY KEY REFERENCES people(id)
+            ) STRICT;
+        "#,
+    },
 ];
 
 #[cfg(test)]

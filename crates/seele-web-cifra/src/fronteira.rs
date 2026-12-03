@@ -17,11 +17,29 @@
 //! | [`nuvem_vigia_chegou`] | chegou um pacote de uma faixa assinada |
 //! | [`nuvem_vigia_assinou`] | uma faixa foi assinada agora |
 //! | [`nuvem_vigia_calou`] | 1 se a nuvem calou (a queda), 0 se não |
+//!
+//! **O servidor cego** (ADR 0076; `crate::cego`), só com a feature `cego` (o
+//! `seele_web_cego.wasm`, que a página carrega na thread dela; o
+//! `seele_web_cifra.wasm` do worker da nuvem não as leva):
+//!
+//! | exportação | o que faz |
+//! |---|---|
+//! | `cego_acaso` | mistura bytes do `crypto.getRandomValues` (antes de toda operação que sorteia) |
+//! | `cego_operar` | um pedido de JSON ao chaveiro (`cego::Pedido`): 0, e a resposta em JSON |
+//! | `cego_anexo_novo` | um cifrador de anexo: a alça (o cabeçalho na saída), ou 0 |
+//! | `cego_anexo_bloco` | o próximo bloco cifrado de um anexo |
+//! | `cego_anexo_decifrar` | um anexo inteiro decifrado |
+//! | `cego_midia_cifrador` | um cifrador com o rodapé cego para uma fonte: a alça, ou 0 |
+//! | `cego_midia_soltar` | esquece o cifrador de uma fonte que fechou |
+//! | `cego_midia_cifrar` | cifra a carga do codec da fonte da alça |
+//! | `cego_midia_decifrar` | decifra um quadro: o remetente (u32, little-endian) e a carga |
 #![allow(unsafe_code)]
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 use std::cell::RefCell;
 
+#[cfg(feature = "cego")]
+use crate::cego::CegoDaPagina;
 use crate::cifra::{tipo_de, CifraDaPagina, ErroDaNuvem};
 use crate::vigia::Vigia;
 
@@ -29,6 +47,16 @@ thread_local! {
     static SAIDA: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static CIFRA: RefCell<Option<CifraDaPagina>> = const { RefCell::new(None) };
     static VIGIA: RefCell<Vigia> = const { RefCell::new(Vigia::novo()) };
+}
+
+#[cfg(feature = "cego")]
+thread_local! {
+    static CEGO: RefCell<Option<CegoDaPagina>> = const { RefCell::new(None) };
+}
+
+#[cfg(feature = "cego")]
+fn com_o_cego<T>(f: impl FnOnce(&mut CegoDaPagina) -> T) -> T {
+    CEGO.with(|c| f(c.borrow_mut().get_or_insert_with(CegoDaPagina::nova)))
 }
 
 fn dizer(bytes: Vec<u8>, codigo: u32) -> u32 {
@@ -202,4 +230,156 @@ pub extern "C" fn nuvem_vigia_assinou(agora_ms: f64) {
 #[no_mangle]
 pub extern "C" fn nuvem_vigia_calou(agora_ms: f64, vozes: u32) -> u32 {
     VIGIA.with(|v| u32::from(v.borrow().calou(agora_ms, vozes)))
+}
+
+/// Mistura bytes sorteados pela página (`crypto.getRandomValues`, 32 ou mais)
+/// no acaso do chaveiro cego.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_acaso(ptr: *const u8, len: usize) {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    com_o_cego(|cego| cego.misturar_acaso(bytes));
+}
+
+/// Um pedido de JSON ao chaveiro cego: 0, e a resposta em JSON na saída.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_operar(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let Ok(texto) = std::str::from_utf8(bytes) else {
+        return dizer(br#"{"erro":"utf8"}"#.to_vec(), 0);
+    };
+    let resposta = com_o_cego(|cego| cego.operar(texto));
+    dizer(resposta.to_string().into_bytes(), 0)
+}
+
+/// Um cifrador de anexo com a chave atual: a alça, com o cabeçalho do
+/// arquivo cifrado na saída; 0 com o motivo na saída.
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub extern "C" fn cego_anexo_novo() -> u32 {
+    match com_o_cego(CegoDaPagina::anexo_novo) {
+        Ok((alca, cabecalho)) => {
+            dizer(cabecalho, 0);
+            alca
+        }
+        Err(falha) => {
+            erro(&format!("{falha:?}"));
+            0
+        }
+    }
+}
+
+/// O próximo bloco de um anexo (`ultimo` 1 no último, que esquece a alça).
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_anexo_bloco(
+    alca: u32,
+    ptr: *const u8,
+    len: usize,
+    ultimo: u32,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let claro = unsafe { entrada(ptr, len) };
+    match com_o_cego(|cego| cego.anexo_bloco(alca, claro, ultimo != 0)) {
+        Ok(bloco) => dizer(bloco, 0),
+        Err(falha) => erro(&format!("{falha:?}")),
+    }
+}
+
+/// Um anexo cego inteiro, decifrado.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_anexo_decifrar(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let cifrado = unsafe { entrada(ptr, len) };
+    match com_o_cego(|cego| cego.anexo_decifrar(cifrado)) {
+        Ok(claro) => dizer(claro, 0),
+        Err(falha) => erro(&format!("{falha:?}")),
+    }
+}
+
+/// Um cifrador de mídia com o rodapé cego, para uma fonte nova (`tipo` como
+/// em [`nuvem_cifrador`]), com o remetente do `CegoRemetente`: a alça, ou 0
+/// com o motivo na saída.
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub extern "C" fn cego_midia_cifrador(remetente: u32, tipo: u32) -> u32 {
+    let Some(tipo) = tipo_de(tipo) else {
+        erro(&ErroDaNuvem::TipoDesconhecido.to_string());
+        return 0;
+    };
+    match com_o_cego(|cego| cego.midia_cifrador(remetente, tipo.carga())) {
+        Ok(alca) => alca,
+        Err(falha) => {
+            erro(&falha.to_string());
+            0
+        }
+    }
+}
+
+/// Esquece o cifrador de mídia de uma fonte que fechou.
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub extern "C" fn cego_midia_soltar(alca: u32) {
+    com_o_cego(|cego| cego.midia_soltar(alca));
+}
+
+/// Cifra a carga do codec da fonte da alça.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_midia_cifrar(alca: u32, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let quadro = unsafe { entrada(ptr, len) };
+    match com_o_cego(|cego| cego.midia_cifrar(alca, quadro)) {
+        Ok(cifrado) => dizer(cifrado, 0),
+        Err(falha) => erro(&falha.to_string()),
+    }
+}
+
+/// Decifra um quadro que chegou pelo servidor cego: na saída, o remetente
+/// (u32, little-endian) e a carga do codec.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[cfg(feature = "cego")]
+#[no_mangle]
+pub unsafe extern "C" fn cego_midia_decifrar(tipo: u32, ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let quadro = unsafe { entrada(ptr, len) };
+    let Some(tipo) = tipo_de(tipo) else {
+        return erro(&ErroDaNuvem::TipoDesconhecido.to_string());
+    };
+    match com_o_cego(|cego| cego.midia_decifrar(tipo.carga(), quadro)) {
+        Ok((remetente, claro)) => {
+            let mut saida = Vec::with_capacity(4 + claro.len());
+            saida.extend_from_slice(&remetente.to_le_bytes());
+            saida.extend_from_slice(&claro);
+            dizer(saida, 0)
+        }
+        Err(falha) => erro(&falha.to_string()),
+    }
 }

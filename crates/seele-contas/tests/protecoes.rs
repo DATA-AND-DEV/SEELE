@@ -208,6 +208,7 @@ async fn o_modo_registrar_escreve_a_mensagem_no_arquivo() {
         para: "ana@exemplo.com".to_owned(),
         assunto: "Olá".to_owned(),
         corpo: "Confirme: https://contas.exemplo/confirmar?token=abc".to_owned(),
+        html: Some("<p>Confirme</p>".to_owned()),
     };
 
     registro.enviar(&mensagem).await.unwrap();
@@ -215,7 +216,39 @@ async fn o_modo_registrar_escreve_a_mensagem_no_arquivo() {
 
     let texto = std::fs::read_to_string(arquivo).unwrap();
     assert_eq!(texto.matches("Para: ana@exemplo.com").count(), 2);
-    assert!(texto.contains("confirmar?token=abc"));
+    // O texto puro legível, com o link inteiro para copiar…
+    assert!(texto.contains("Confirme: https://contas.exemplo/confirmar?token=abc\n"));
+    // …e a mensagem MIME inteira, como iria para o SMTP.
+    assert_eq!(
+        texto.matches("From: SEELE <contas@seele.sh>\r\n").count(),
+        2
+    );
+    assert_eq!(texto.matches("Reply-To: contact@seele.sh\r\n").count(), 2);
+    assert_eq!(
+        texto
+            .matches("Content-Type: multipart/alternative; boundary=")
+            .count(),
+        2
+    );
+    assert_eq!(
+        texto
+            .matches("Content-Type: text/html; charset=utf-8")
+            .count(),
+        2
+    );
+    assert_eq!(texto.matches("--- fim ---").count(), 2);
+
+    // O remetente do registro segue o `--smtp-remetente`.
+    let outro = pasta.path().join("outro.log");
+    CorreioRegistro::no_arquivo(outro.clone())
+        .com_remetente("contas@seele.exemplo", None)
+        .unwrap()
+        .enviar(&mensagem)
+        .await
+        .unwrap();
+    let texto = std::fs::read_to_string(outro).unwrap();
+    assert!(texto.contains("From: SEELE <contas@seele.exemplo>\r\n"));
+    assert!(!texto.contains("Reply-To"));
 }
 
 #[tokio::test]
@@ -299,4 +332,107 @@ async fn outra_origem_nao_ganha_cors() {
         .await;
     assert!(!previa.cabecalhos.contains("access-control-allow-origin"));
     assert!(!pedido.cabecalhos.contains("access-control-allow-origin"));
+}
+
+/// Os cabeçalhos e o corpo crus de um pedido HTTP/1.1 ao serviço.
+async fn cru(endereco: std::net::SocketAddr, pedido: &[u8]) -> (String, Vec<u8>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut conexao = tokio::net::TcpStream::connect(endereco).await.unwrap();
+    conexao.write_all(pedido).await.unwrap();
+    let mut bruto = Vec::new();
+    conexao.read_to_end(&mut bruto).await.unwrap();
+    let fim = bruto.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    let cabeca = String::from_utf8(bruto[..fim].to_vec())
+        .unwrap()
+        .to_lowercase();
+    (cabeca, bruto[fim + 4..].to_vec())
+}
+
+/// O `HEAD` da Chama responde igual ao `GET`, sem corpo: há proxy de imagem
+/// e verificador de link que perguntam antes de baixar, e um 404 ali faz a
+/// imagem parecer quebrada.
+#[tokio::test]
+async fn o_head_da_chama_responde_como_o_get_sem_corpo() {
+    let ambiente = subir().await;
+    let (cabeca_get, corpo_get) = cru(
+        ambiente.endereco,
+        b"GET /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    let (cabeca, corpo) = cru(
+        ambiente.endereco,
+        b"HEAD /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(cabeca.starts_with("http/1.1 200"), "{cabeca}");
+    assert!(cabeca.contains("content-type: image/png"), "{cabeca}");
+    assert!(cabeca.contains("cache-control: public, max-age=31536000, immutable"));
+    assert!(cabeca.contains("x-content-type-options: nosniff"));
+    let tamanho = include_bytes!("../src/correio/modelos/chama@2x.png").len();
+    assert!(
+        cabeca.contains(&format!("content-length: {tamanho}")),
+        "o HEAD não disse o tamanho do PNG: {cabeca}"
+    );
+    assert!(
+        corpo.is_empty(),
+        "o HEAD mandou {} bytes de corpo",
+        corpo.len()
+    );
+    // As mesmas linhas de cabeçalho do GET, menos a data.
+    let sem_data = |cabeca: &str| {
+        cabeca
+            .lines()
+            .filter(|linha| !linha.starts_with("date:"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sem_data(&cabeca), sem_data(&cabeca_get));
+    assert_eq!(corpo_get.len(), tamanho);
+
+    // E o HEAD do que não existe continua 404.
+    let (outro, _) = cru(
+        ambiente.endereco,
+        b"HEAD /email/outra.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n",
+    )
+    .await;
+    assert!(outro.starts_with("http/1.1 404"), "{outro}");
+}
+
+#[tokio::test]
+async fn a_chama_do_email_sai_do_proprio_servico_com_cache_longo() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let ambiente = subir().await;
+
+    let mut conexao = tokio::net::TcpStream::connect(ambiente.endereco)
+        .await
+        .unwrap();
+    conexao
+        .write_all(b"GET /email/chama@2x.png HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut bruto = Vec::new();
+    conexao.read_to_end(&mut bruto).await.unwrap();
+    let fim = bruto.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    let cabeca = String::from_utf8(bruto[..fim].to_vec())
+        .unwrap()
+        .to_lowercase();
+    let corpo = &bruto[fim + 4..];
+
+    assert!(cabeca.starts_with("http/1.1 200"), "{cabeca}");
+    assert!(cabeca.contains("content-type: image/png"));
+    assert!(cabeca.contains("cache-control: public, max-age=31536000, immutable"));
+    assert!(cabeca.contains("x-content-type-options: nosniff"));
+    assert!(!cabeca.contains("set-cookie"));
+    // O PNG da Chama, 128 × 128, igual ao do protótipo.
+    assert_eq!(&corpo[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&corpo[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
+    assert_eq!(corpo, include_bytes!("../src/correio/modelos/chama@2x.png"));
+
+    // A API continua sem cache, e outro caminho em /email/ não existe.
+    let api = ambiente.post("/v1/desafio", json!({})).await;
+    assert!(api.cabecalhos.contains("cache-control: no-store"));
+    let outro = ambiente
+        .pedir_com("GET", "/email/outra.png", b"", None, "198.51.100.1", &[])
+        .await;
+    assert_eq!(outro.status, 404);
 }

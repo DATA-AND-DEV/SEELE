@@ -33,6 +33,9 @@ fn pedido(apelido: &str) -> Pedido {
         impressao_dtls: [8; 32],
         convite: None,
         aceito: None,
+        // Num servidor em claro, sem material (ADR 0076): a recusa vem antes
+        // de o servidor olhar para ele.
+        material_e2ee: None,
     }
 }
 

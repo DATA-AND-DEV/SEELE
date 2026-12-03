@@ -662,7 +662,7 @@ pub fn conversa_de(room: &Room) -> Vec<Value> {
         .mensagens_do_canal(aberto)
         .iter()
         .map(|mensagem| {
-            json!({
+            let mut linha = json!({
                 "id": mensagem.id.0,
                 "channel": mensagem.channel.0,
                 "author": mensagem.author.0,
@@ -682,7 +682,16 @@ pub fn conversa_de(room: &Room) -> Vec<Value> {
                     "byte_size": anexo.byte_size,
                     "expired": anexo.state == AttachmentState::Expired,
                 })),
-            })
+            });
+            // A vista de uma mensagem cega (ADR 0076), só nela: num servidor
+            // comum o JSON fica o mesmo da FFI, campo a campo.
+            if let (Some(vista), Some(objeto)) = (
+                seele_sessao::sala_cega::vista_cega(mensagem),
+                linha.as_object_mut(),
+            ) {
+                objeto.insert("cego".into(), json!(vista));
+            }
+            linha
         })
         .collect();
     let eu = room.me.map_or(0, |pessoa| pessoa.0);

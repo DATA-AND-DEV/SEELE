@@ -1,19 +1,24 @@
-//! O e-mail: a fila no banco, quem entrega e os textos.
+//! O e-mail: a fila no banco, quem entrega, os textos e o formato MIME.
 //!
 //! O pedido HTTP só grava a mensagem na tabela `correio`; o entregador
 //! ([`crate::Servico::entregar_correio`]) manda e apaga. Assim a resposta não
 //! espera o SMTP (nem conta pelo tempo se havia e-mail a mandar), e uma queda
 //! no meio não perde a confirmação de ninguém.
 
+pub(crate) mod mime;
 pub(crate) mod smtp;
+pub(crate) mod textos;
 
 use std::future::Future;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Uma mensagem de texto.
+use mime::Cabecalhos;
+
+/// Uma mensagem: o texto puro e, se houver, a mesma coisa em HTML.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mensagem {
     /// O endereço, como a pessoa escreveu.
@@ -22,6 +27,25 @@ pub struct Mensagem {
     pub assunto: String,
     /// O corpo, texto puro.
     pub corpo: String,
+    /// O corpo em HTML. Com ele, a mensagem sai `multipart/alternative`.
+    pub html: Option<String>,
+}
+
+/// Os segundos Unix de agora (zero se o relógio estiver antes de 1970).
+fn agora_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// A mensagem inteira, pronta para o `DATA` do SMTP (ou para o registro).
+pub(crate) fn mensagem_mime(
+    cabecalhos: &Cabecalhos,
+    mensagem: &Mensagem,
+) -> Result<String, String> {
+    let aleatorio = crate::cripto::aleatorio::<32>().map_err(|e| e.to_string())?;
+    mime::montar(cabecalhos, mensagem, agora_unix(), aleatorio)
 }
 
 /// A entrega futura de um [`Correio`].
@@ -59,31 +83,52 @@ impl Correio for CorreioMemoria {
 /// O modo «registrar em log»: escreve a mensagem inteira num arquivo (ou na
 /// saída de erro), em vez de mandar. Para testar a implantação antes de ter o
 /// SMTP. **Não use em produção:** o link de confirmação fica no log.
+///
+/// Primeiro o texto puro, legível (o link se copia dali), depois a mensagem
+/// MIME exatamente como iria para o SMTP.
 #[derive(Debug, Clone)]
 pub struct CorreioRegistro {
     destino: Option<PathBuf>,
+    cabecalhos: Cabecalhos,
 }
 
 impl CorreioRegistro {
     /// Na saída de erro.
     pub fn na_saida() -> Self {
-        CorreioRegistro { destino: None }
+        CorreioRegistro {
+            destino: None,
+            cabecalhos: Cabecalhos::default(),
+        }
     }
 
     /// Acrescentando a um arquivo.
     pub fn no_arquivo(caminho: PathBuf) -> Self {
         CorreioRegistro {
             destino: Some(caminho),
+            cabecalhos: Cabecalhos::default(),
         }
+    }
+
+    /// O remetente e o endereço de resposta dos cabeçalhos (padrão:
+    /// `contas@seele.sh` e `contact@seele.sh`).
+    pub fn com_remetente(
+        mut self,
+        remetente: &str,
+        responder_para: Option<&str>,
+    ) -> Result<Self, String> {
+        self.cabecalhos = Cabecalhos::novos(remetente, responder_para)?;
+        Ok(self)
     }
 }
 
 impl Correio for CorreioRegistro {
     fn enviar<'a>(&'a self, mensagem: &'a Mensagem) -> Entrega<'a> {
         Box::pin(async move {
+            let mime = mensagem_mime(&self.cabecalhos, mensagem)?;
             let texto = format!(
-                "--- e-mail (modo registrar) ---\nPara: {}\nAssunto: {}\n\n{}\n--- fim ---\n",
-                mensagem.para, mensagem.assunto, mensagem.corpo
+                "--- e-mail (modo registrar) ---\nPara: {}\nAssunto: {}\n\n{}\n\
+                 --- a mensagem MIME, como iria para o SMTP ---\n{}--- fim ---\n",
+                mensagem.para, mensagem.assunto, mensagem.corpo, mime
             );
             match &self.destino {
                 None => {
@@ -98,81 +143,6 @@ impl Correio for CorreioRegistro {
                     .map_err(|e| e.to_string()),
             }
         })
-    }
-}
-
-/// Os textos das mensagens.
-pub(crate) mod textos {
-    use super::Mensagem;
-
-    pub(crate) fn confirmar(para: &str, link: &str) -> Mensagem {
-        Mensagem {
-            para: para.to_owned(),
-            assunto: "Confirme o seu e-mail na conta SEELE".to_owned(),
-            corpo: format!(
-                "Olá!\n\n\
-                 Alguém (provavelmente você) criou uma conta SEELE com este endereço. \
-                 Para confirmar, abra o link abaixo e aperte o botão:\n\n\
-                 {link}\n\n\
-                 O link vale por 48 horas. Se não foi você, ignore esta mensagem: \
-                 sem a confirmação, ninguém entra na conta por este endereço.\n"
-            ),
-        }
-    }
-
-    pub(crate) fn email_ja_tem_conta(para: &str) -> Mensagem {
-        Mensagem {
-            para: para.to_owned(),
-            assunto: "Tentaram criar uma conta SEELE com o seu e-mail".to_owned(),
-            corpo: "Olá!\n\n\
-                    Alguém tentou criar uma conta SEELE com este endereço, que já tem uma \
-                    conta. Nada mudou na sua conta.\n\n\
-                    Se foi você, entre com a sua senha. Se esqueceu a senha, troque-a pela \
-                    frase de 24 palavras.\n"
-                .to_owned(),
-        }
-    }
-
-    pub(crate) fn entrada_nova(para: &str, aparelho: &str, quando: &str) -> Mensagem {
-        Mensagem {
-            para: para.to_owned(),
-            assunto: "Nova entrada na sua conta SEELE".to_owned(),
-            corpo: format!(
-                "Olá!\n\n\
-                 A sua conta SEELE acabou de ser aberta num aparelho:\n\n\
-                 Aparelho: {aparelho}\nQuando: {quando}\n\n\
-                 Se foi você, não precisa fazer nada. Se não foi, troque a senha pela \
-                 frase de 24 palavras e encerre esse aparelho em Configurações › Conta.\n"
-            ),
-        }
-    }
-
-    pub(crate) fn senha_trocada(para: &str, quando: &str) -> Mensagem {
-        Mensagem {
-            para: para.to_owned(),
-            assunto: "A senha da sua conta SEELE mudou".to_owned(),
-            corpo: format!(
-                "Olá!\n\n\
-                 A senha da sua conta SEELE foi trocada em {quando}, e os outros \
-                 aparelhos conectados saíram.\n\n\
-                 Se não foi você, alguém tem a sua frase de 24 palavras ou a chave de um \
-                 aparelho seu: troque a senha de novo pela frase e, se puder, troque de \
-                 identidade.\n"
-            ),
-        }
-    }
-
-    pub(crate) fn conta_apagada(para: &str, quando: &str) -> Mensagem {
-        Mensagem {
-            para: para.to_owned(),
-            assunto: "A sua conta SEELE foi apagada".to_owned(),
-            corpo: format!(
-                "Olá!\n\n\
-                 A sua conta SEELE foi apagada em {quando}. O servidor de contas não \
-                 guarda mais nada dela; o backup expira no prazo dele.\n\n\
-                 A sua identidade continua nos seus aparelhos e nas suas 24 palavras.\n"
-            ),
-        }
     }
 }
 
@@ -195,11 +165,35 @@ fn calendario(segundos: u64) -> (i64, i64, i64, i64, u64) {
     (ano, mes, dia, semana, segundos % 86_400)
 }
 
-/// Uma data Unix como `2027-01-15 08:00 UTC`, para os textos.
-pub(crate) fn data_utc(segundos: u64) -> String {
-    let (ano, mes, dia, _, resto) = calendario(segundos);
+/// Uma data Unix no horário de Brasília, para os textos: «3 de dezembro de
+/// 2026, às 14:32 (horário de Brasília)». O servidor não sabe o fuso de cada
+/// pessoa, e Brasília é o melhor palpite para um produto em português. UTC−3
+/// fixo: o Brasil não tem horário de verão desde 2019.
+pub(crate) fn data_brasilia(segundos: u64) -> String {
+    const MESES: [&str; 12] = [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro",
+    ];
+    let (ano, mes, dia, _, resto) = calendario(segundos.saturating_sub(3 * 3600));
+    let nome_mes = MESES.get((mes - 1) as usize).copied().unwrap_or("janeiro");
+    // O primeiro dia do mês se escreve com o ordinal: «1º de julho».
+    let dia = if dia == 1 {
+        "1º".to_owned()
+    } else {
+        dia.to_string()
+    };
     format!(
-        "{ano:04}-{mes:02}-{dia:02} {:02}:{:02} UTC",
+        "{dia} de {nome_mes} de {ano}, às {:02}:{:02} (horário de Brasília)",
         resto / 3600,
         (resto % 3600) / 60
     )
@@ -227,10 +221,33 @@ mod testes {
     use super::*;
 
     #[test]
-    fn a_data_sai_no_calendario_certo() {
-        assert_eq!(data_utc(0), "1970-01-01 00:00 UTC");
-        assert_eq!(data_utc(951_782_400), "2000-02-29 00:00 UTC");
-        assert_eq!(data_utc(1_800_000_000), "2027-01-15 08:00 UTC");
+    fn a_data_sai_no_horario_de_brasilia() {
+        // 2026-12-03 17:32 UTC.
+        assert_eq!(
+            data_brasilia(1_796_319_120),
+            "3 de dezembro de 2026, às 14:32 (horário de Brasília)"
+        );
+        // 2027-01-15 08:00 UTC.
+        assert_eq!(
+            data_brasilia(1_800_000_000),
+            "15 de janeiro de 2027, às 05:00 (horário de Brasília)"
+        );
+        // A virada do dia: 2000-03-01 02:00 UTC ainda é 29 de fevereiro.
+        assert_eq!(
+            data_brasilia(951_876_000),
+            "29 de fevereiro de 2000, às 23:00 (horário de Brasília)"
+        );
+        // A virada do ano: 2027-01-01 01:05 UTC.
+        assert_eq!(
+            data_brasilia(1_798_765_500),
+            "31 de dezembro de 2026, às 22:05 (horário de Brasília)"
+        );
+        // Em julho (inverno, quando haveria horário de verão no hemisfério
+        // norte) continua UTC−3: 2026-07-01 12:00 UTC.
+        assert_eq!(
+            data_brasilia(1_782_907_200),
+            "1º de julho de 2026, às 09:00 (horário de Brasília)"
+        );
     }
 
     #[test]

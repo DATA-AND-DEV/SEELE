@@ -47,6 +47,11 @@ pub mod base64;
 pub mod battery;
 pub mod cargos;
 pub mod catalogo;
+/// O chaveiro do servidor cego (ADR 0076). Atrás da feature `cego`: o
+/// `seele_web.wasm` (que tem teto) não o leva; a página o usa pelo
+/// `seele_web_cifra.wasm`.
+#[cfg(feature = "cego")]
+pub mod cego;
 pub mod comandos;
 pub mod confere_codigo;
 pub mod despedida;
@@ -65,6 +70,7 @@ pub mod recusa;
 #[cfg(feature = "reducao")]
 pub mod reducao;
 pub mod retrato;
+pub mod sala_cega;
 pub mod search;
 pub mod som;
 pub mod state;

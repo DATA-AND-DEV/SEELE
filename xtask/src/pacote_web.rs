@@ -13,6 +13,8 @@
 //! - o `seele_web_cifra.wasm` (N7, ADR 0075), a cifra do grupo do worker da
 //!   nuvem, num crate próprio (`seele-web-cifra`), que a página só baixa
 //!   quando a nuvem liga;
+//! - o `seele_web_cego.wasm` (ADR 0076), o mesmo crate com a feature `cego`: o
+//!   chaveiro do servidor cego, que a página só baixa ao entrar num servidor;
 //! - o `seele_motor_web.wasm`, com o wasi-sdk já conferido. Este passo **nunca
 //!   baixa** o SDK ([`crate::wasi_sdk::caminho_sem_baixar`]);
 //! - o `_headers` e o `404.html` de `apps/seele-app/web/` ([`DA_ORIGEM`]).
@@ -35,7 +37,10 @@
 //! 8. **a conta só no `.wasm` dela**: o `seele_web.wasm` sem a `conta_operar`,
 //!    e o `seele_web_conta.wasm` com ela;
 //! 9. **a cifra só no `.wasm` dela**: o `seele_web.wasm` sem a `nuvem_cifrar`,
-//!    e o `seele_web_cifra.wasm` com ela, abaixo de [`TETO_DO_WASM_DA_CIFRA`].
+//!    e o `seele_web_cifra.wasm` com ela, abaixo de [`TETO_DO_WASM_DA_CIFRA`];
+//! 10. **o chaveiro cego só no `.wasm` dele**: nem o `seele_web.wasm` nem o
+//!     `seele_web_cifra.wasm` com a `cego_operar`, e o `seele_web_cego.wasm`
+//!     com ela, abaixo de [`TETO_DO_WASM_DO_CEGO`].
 //!
 //! 7. **o `404.html`**, sem script. Com ele o Pages responde 404 a um caminho
 //!    que não existe; sem ele, trata o pacote como SPA e responde 200 com o
@@ -342,11 +347,13 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
         Some(Some(_)) => {}
     }
 
-    // 5. e 6., para os três `.wasm` da página: o dela, o da conta e o da cifra.
+    // 5. e 6., para os quatro `.wasm` da página: o dela, o da conta, o da
+    // cifra e o do servidor cego.
     for (arquivo, teto) in [
         ("seele_web.wasm", TETO_DO_WASM_DA_PAGINA),
         ("seele_web_conta.wasm", TETO_DO_WASM_DA_CONTA),
         ("seele_web_cifra.wasm", TETO_DO_WASM_DA_CIFRA),
+        ("seele_web_cego.wasm", TETO_DO_WASM_DO_CEGO),
     ] {
         let Ok(bytes) = std::fs::read(pasta.join(arquivo)) else {
             motivos.push(format!("o pacote não tem o `{arquivo}`"));
@@ -412,6 +419,23 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
             motivos.push(format!(
                 "o `seele_web_cifra.wasm` não leva `{EXPORTACAO_DA_CIFRA}`: ele não é o do \
                  `seele-web-cifra`"
+            ));
+        }
+        // 10. O chaveiro cego mora só no quarto: o da página tem teto, e o do
+        // worker da nuvem não precisa dele.
+        let leva_o_cego = bytes
+            .windows(EXPORTACAO_DO_CEGO.len())
+            .any(|janela| janela == EXPORTACAO_DO_CEGO.as_bytes());
+        if matches!(arquivo, "seele_web.wasm" | "seele_web_cifra.wasm") && leva_o_cego {
+            motivos.push(format!(
+                "o `{arquivo}` leva `{EXPORTACAO_DO_CEGO}`: o chaveiro cego (a feature `cego` \
+                 do `seele-web-cifra`) vai só no `seele_web_cego.wasm`"
+            ));
+        }
+        if arquivo == "seele_web_cego.wasm" && !leva_o_cego {
+            motivos.push(format!(
+                "o `seele_web_cego.wasm` não leva `{EXPORTACAO_DO_CEGO}`: ele não saiu com a \
+                 feature `cego`"
             ));
         }
     }
@@ -558,9 +582,26 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   `NuvemCaiu` que a mesma decisão acrescenta ao fio 15 (~7 KB). Brotli não
 ///   medido, nem o download no aparelho.
 ///
+/// - **03/12/2026 (2.0: o servidor cego, ADR 0076), medido de novo em
+///   `entrega/2.0.0` depois de o importador do Discord (ADR 0077) sair da
+///   2.0, antes de subir:** a base da 2.0 (`2bcc6ffa`) dava 2 605 700 bytes
+///   neste perfil, sob o teto de 2 612 000. É o vocabulário do protocolo 16
+///   (as mensagens `Cego*` do cliente e do servidor, o `material_e2ee` do
+///   `Hello`, a `RecusaCega`), que a página lê e escreve pelos quatro
+///   caminhos de serde da ponte, e a abertura cega que ela precisa ler (o
+///   envelope do corpo e do anexo; o chaveiro em si mora no
+///   `seele_web_cego.wasm`, [`TETO_DO_WASM_DO_CEGO`]): esta linha dá
+///   **2 658 694** (+52 994, 2,03% sobre a base), byte a byte a medida do
+///   coordenador no ramo do cego; gzip -9 local, 771 226. Com o importador
+///   junto dava 2 697 945 (gzip 780 111), e o teto tinha ido a 2 705 000:
+///   desce de volta. Nenhum crate novo no grafo deste `.wasm`. O teto deixa
+///   a mesma folga relativa que o anterior deixava sobre a base (0,24%), e
+///   não autoriza o próximo crescimento sem nova medida. Brotli não medido,
+///   nem o download no aparelho.
+///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_612_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_665_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
@@ -576,7 +617,19 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_612_000;
 ///   dá 2 893 889 bytes (gzip -9 897 166), e o `seele_web.wasm` volta aos
 ///   2 561 308 de antes, byte a byte. O teto deixa ~2% sobre a medida, e não
 ///   autoriza o próximo crescimento sem nova medida.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 2_952_000;
+/// - **03/12/2026 (2.0: o servidor cego), medido de novo em `entrega/2.0.0`
+///   depois de o importador do Discord (ADR 0077) sair da 2.0, antes de
+///   subir:** a base da 2.0 (`2bcc6ffa`, já com o fio 15 da nuvem) dava
+///   2 938 408 bytes, sob o teto de 2 952 000. É o mesmo crescimento do
+///   [`TETO_DO_WASM_DA_PAGINA`]: o vocabulário do protocolo 16 e a abertura
+///   cega que a página precisa ler. Esta linha dá **2 990 277** (+51 869,
+///   1,77% sobre a base), byte a byte a medida do coordenador no ramo do
+///   cego; gzip -9 local, 916 323. Com o importador junto dava 3 029 558
+///   (gzip 924 303), e o teto tinha ido a 3 044 000: desce de volta. Nenhum
+///   crate novo no grafo. O teto deixa a mesma folga relativa que o anterior
+///   deixava sobre a base (0,46%), e não autoriza o próximo crescimento sem
+///   nova medida.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_004_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
@@ -593,6 +646,26 @@ pub(crate) const TETO_DO_WASM_DA_CIFRA: usize = 72_000;
 
 /// A exportação que só o `.wasm` da cifra tem.
 const EXPORTACAO_DA_CIFRA: &str = "nuvem_cifrar";
+
+/// **O teto do `.wasm` do servidor cego** (`seele_web_cego.wasm`, a feature
+/// `cego` do `seele-web-cifra`; ADR 0076), em bytes, com o
+/// [`PERFIL_DA_PAGINA`].
+///
+/// - **03/12/2026, medido:** 401 360 bytes (gzip -9 162 250): o chaveiro do
+///   `seele_sessao::cego` (o X25519, o SHA-256, o AES-GCM do texto e dos
+///   anexos), a conferência Ed25519 do material de cada membro (o SHA-512 e a
+///   curva), o `serde_json` das operações com a casca, e a cifra da nuvem, que
+///   é o mesmo crate (~70 KB). Ficou fora do `seele_web.wasm` (que já passava
+///   do teto dele com o fio 16) e do `seele_web_cifra.wasm` (que o worker da
+///   nuvem baixa, e não precisa disto), por decisão do coordenador. A página
+///   só o baixa ao entrar num servidor. Brotli não medido, nem o download no
+///   aparelho. O teto deixa ~2% sobre a medida, e não autoriza o próximo
+///   crescimento sem nova medida; tirar o `serde_json` (~100 KB, com a
+///   formatação de número) é a folga conhecida.
+pub(crate) const TETO_DO_WASM_DO_CEGO: usize = 410_000;
+
+/// A exportação que só o `.wasm` do servidor cego tem.
+const EXPORTACAO_DO_CEGO: &str = "cego_operar";
 
 /// Os nomes das seções próprias (`custom`) de um `.wasm`, lidas do formato:
 /// o cabeçalho, e cada seção com o id e o tamanho em LEB128.
@@ -650,6 +723,17 @@ fn compilar_wasm_da_conta() -> Result<Vec<u8>, String> {
 /// O `seele_web_cifra.wasm` (N7): o crate `seele-web-cifra`, com o perfil da
 /// página, no mesmo `target/` próprio. Devolve os bytes.
 fn compilar_wasm_da_cifra() -> Result<Vec<u8>, String> {
+    compilar_seele_web_cifra(&[])
+}
+
+/// O `seele_web_cego.wasm` (ADR 0076): o `seele-web-cifra` com a feature
+/// `cego`, no mesmo `target/` próprio. Devolve os bytes, porque o da cifra
+/// sai no mesmo lugar.
+fn compilar_wasm_do_cego() -> Result<Vec<u8>, String> {
+    compilar_seele_web_cifra(&["--features", "cego"])
+}
+
+fn compilar_seele_web_cifra(features: &[&str]) -> Result<Vec<u8>, String> {
     let construcao = raiz().join("target/pacote-web-build");
     rodar(
         cargo()
@@ -662,6 +746,7 @@ fn compilar_wasm_da_cifra() -> Result<Vec<u8>, String> {
                 "--target",
                 "wasm32-unknown-unknown",
             ])
+            .args(features)
             .args(
                 PERFIL_DA_PAGINA
                     .iter()
@@ -708,6 +793,8 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
     // O da conta primeiro: o da página sai depois, no mesmo caminho.
     let wasm_da_conta = compilar_wasm_da_conta()?;
     let wasm = compilar_wasm_da_pagina()?;
+    // O do cego antes do da cifra, pelo mesmo motivo.
+    let wasm_do_cego = compilar_wasm_do_cego()?;
     let wasm_da_cifra = compilar_wasm_da_cifra()?;
     // O motor não tem `prova`: o `target/` de sempre, o mesmo do `xtask web`.
     rodar(
@@ -741,6 +828,8 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
         .map_err(|e| format!("seele_web_conta.wasm: {e}"))?;
     std::fs::write(pasta.join("seele_web_cifra.wasm"), &wasm_da_cifra)
         .map_err(|e| format!("seele_web_cifra.wasm: {e}"))?;
+    std::fs::write(pasta.join("seele_web_cego.wasm"), &wasm_do_cego)
+        .map_err(|e| format!("seele_web_cego.wasm: {e}"))?;
     for nome in DA_ORIGEM {
         let de = raiz.join("apps/seele-app/web").join(nome);
         std::fs::copy(&de, pasta.join(nome)).map_err(|e| format!("{}: {e}", de.display()))?;
@@ -907,6 +996,11 @@ mod tests {
             wasm_com("nada", b"nuvem_cifrar"),
         )
         .unwrap();
+        std::fs::write(
+            pasta.join("seele_web_cego.wasm"),
+            wasm_com("nada", b"cego_operar nuvem_cifrar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(pasta.join("404.html"), "<!doctype html><p>não existe</p>").unwrap();
         pasta
@@ -928,7 +1022,7 @@ mod tests {
     /// Cada regra, estragada sozinha, reprova com a frase dela.
     #[test]
     fn cada_regra_reprova_o_que_ela_guarda() {
-        let casos: [Estrago<'_>; 17] = [
+        let casos: [Estrago<'_>; 22] = [
             (
                 "tokens",
                 &|p| std::fs::write(p.join("tokens.css"), ":root { --cor: #fff; }\n").unwrap(),
@@ -1047,6 +1141,48 @@ mod tests {
                 },
                 "`seele_web_cifra.wasm` tem",
             ),
+            // O chaveiro cego (ADR 0076) só no `.wasm` dele, com o teto dele.
+            (
+                "cego-na-pagina",
+                &|p| {
+                    std::fs::write(p.join("seele_web.wasm"), wasm_com("nada", b"cego_operar"))
+                        .unwrap()
+                },
+                "vai só no `seele_web_cego.wasm`",
+            ),
+            (
+                "cego-na-cifra",
+                &|p| {
+                    std::fs::write(
+                        p.join("seele_web_cifra.wasm"),
+                        wasm_com("nada", b"nuvem_cifrar cego_operar"),
+                    )
+                    .unwrap()
+                },
+                "vai só no `seele_web_cego.wasm`",
+            ),
+            (
+                "cego-sem-feature",
+                &|p| {
+                    std::fs::write(p.join("seele_web_cego.wasm"), wasm_com("nada", b"\0")).unwrap()
+                },
+                "não saiu com a feature `cego`",
+            ),
+            (
+                "sem-cego",
+                &|p| std::fs::remove_file(p.join("seele_web_cego.wasm")).unwrap(),
+                "não tem o `seele_web_cego.wasm`",
+            ),
+            (
+                "cego-grande",
+                &|p| {
+                    let mut grande = vec![0_u8; TETO_DO_WASM_DO_CEGO];
+                    grande.extend_from_slice(b"cego_operar");
+                    std::fs::write(p.join("seele_web_cego.wasm"), wasm_com("nada", &grande))
+                        .unwrap()
+                },
+                "`seele_web_cego.wasm` tem",
+            ),
             // Sem o `404.html` o Pages trata o pacote como SPA e responde a
             // qualquer caminho com o `index.html` e 200, sem a CSP da página
             // (as regras do `_headers` casam com o caminho pedido).
@@ -1120,6 +1256,11 @@ mod tests {
             wasm_com("nada", b"nuvem_cifrar"),
         )
         .unwrap();
+        std::fs::write(
+            pasta.join("seele_web_cego.wasm"),
+            wasm_com("nada", b"cego_operar nuvem_cifrar"),
+        )
+        .unwrap();
         std::fs::write(pasta.join("seele_motor_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         let congelados = std::fs::read_to_string(raiz.join("design/seele-tokens.css")).unwrap();
         let fronteira =
@@ -1135,6 +1276,8 @@ mod tests {
             ("voz-web.js", "seele_web.wasm"),
             ("conta-web.js", "seele_web_conta.wasm"),
             ("nuvem-web.js", "seele_web_cifra.wasm"),
+            ("cego-web.js", "seele_web_cego.wasm"),
+            ("index.html", "cego-web.js"),
             ("nuvem-web.js", "nuvem-cifra-worker.js"),
             ("voz-web.js", "voz-worklet.js"),
             ("mods-no-navegador.js", "seele_motor_web.wasm"),
