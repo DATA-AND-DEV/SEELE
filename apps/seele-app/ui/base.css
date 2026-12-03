@@ -925,8 +925,12 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
 /* O rótulo da 2.0: frase com inicial maiúscula, Inter 600 em 12px, sem caixa
    alta pintada pela folha e sem tracking largo. O texto em si é de `frases.js`. */
 .rotulo, .coordenada { font-family: var(--seele-ui); font-size: var(--seele-t-rotulo); font-weight: 600; letter-spacing: var(--seele-tracking-rotulo); text-transform: none; color: var(--seele-rotulo-painel); }
+/* O painel é véu (`--seele-vidro`) sobre o fundo, e não `negro-painel`
+   opaco: um tema que traz o fundo e não o painel (o claro da bancada do
+   celular) tem de aparecer atrás dele. Sem tema, o véu sobre o grafite dá o
+   tom do painel. */
 :where(.boot, .area-cartao, .server-bloco, .painel, .nomear-caixa, .portaria-caixa, .mods-caixa, .moderar-caixa, .cargos-caixa, .superficie-de-mod) {
-  background: var(--seele-negro-painel);
+  background: var(--seele-vidro);
   border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
 }

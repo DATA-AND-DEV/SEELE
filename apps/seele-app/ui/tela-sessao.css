@@ -3652,7 +3652,7 @@ button.linha-nome:hover { text-decoration: underline; }
 
 /* ---------- a conversa: cabeçalho ---------- */
 :root:not([data-casca="celular"]) .linha-barra { flex-wrap: wrap; }
-.linha-sub { flex: 0 0 auto; font-family: var(--seele-ui); font-size: 13px; color: var(--seele-osso-apagado); }
+.linha-sub { flex: 0 0 auto; font-family: var(--seele-ui); font-size: 13px; color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) .linha-barra .espaco { flex: 1 1 0; }
 :root:not([data-casca="celular"]) .canal-cabecalho-mods { display: flex; align-items: center; gap: 8px; }
 

@@ -57,6 +57,13 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  /* **O fundo do tema chega à sessão** (2.0), como no desktop
+     (`tela-sessao.css`, «O fundo do tema chega à sessão»): o tema mora aqui, e
+     sem esta cor o que ficava atrás do texto era o `body`, com o grafite do
+     produto. Sob um tema claro, o texto escuro do tema ficava sobre ele; a
+     grade de pontos do `body` (até a 1.2) escondia isso da bancada, que não
+     mede texto sobre imagem. Sem tema, a cor é a mesma do `body`. */
+  background-color: var(--seele-negro-absoluto);
 }
 
 :root[data-casca="celular"] #tela-sessao > main.paineis {
@@ -269,7 +276,7 @@
   margin: 0 calc(10px + var(--cel-seguro-dir)) 8px calc(10px + var(--cel-seguro-esq));
   overflow: hidden;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-osso) 5%, var(--seele-negro-painel));
 }
 
@@ -369,7 +376,7 @@
   margin: 4px;
   padding: 4px 6px;
   background: var(--nucleo-fundo);
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 /* Os três controles do núcleo: o círculo é o glifo, e o nome fica embaixo.
@@ -639,7 +646,7 @@
   gap: 8px;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   box-shadow: none;
 }
 
@@ -713,7 +720,7 @@
 }
 
 :root[data-casca="celular"] :is(.cel-marca-cheia, .cel-marca-senha) {
-  color: var(--seele-osso-apagado);
+  color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] .cel-marca .glifo {
@@ -733,7 +740,7 @@
 :root[data-casca="celular"] #lista-voice_rooms .voice_room.aberto .voice_room-pessoa {
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
-  color: var(--seele-osso-apagado);
+  color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] #lista-voice_rooms .voice_room-pessoa-marca {
@@ -808,10 +815,10 @@
   margin: 16px 0 0;
   padding: 12px 16px;
   border: 1px dashed var(--seele-controle-borda);
-  border-radius: 16px;
+  border-radius: var(--seele-raio-cartao);
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
-  color: var(--seele-osso-apagado);
+  color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] .cel-fora .rotulo {
@@ -889,7 +896,11 @@
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="0"] { color: var(--seele-azul-claro); }
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="1"] { color: var(--seele-laranja-claro); }
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="2"] { color: var(--seele-fosforo); }
-:root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="3"] { color: var(--seele-vermelho-claro); }
+/* O matiz 3 é o vermelho de estado (que o tema deriva) a meio caminho do texto
+   do tema: sem tema, o rosado do protótipo; sob um tema claro, um vermelho
+   escuro. O `--seele-vermelho-claro` é fixo, feito para o grafite, e sob o
+   tema claro da bancada saía a 1,24:1. */
+:root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="3"] { color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, var(--seele-osso)); }
 :root[data-casca="celular"] #lista-mensagens .mensagem-autor[data-matiz="4"] { color: var(--seele-osso); }
 
 /* A minha, à direita, num balão laranja, com a hora antes do nome. */
@@ -909,7 +920,7 @@
 :root[data-casca="celular"] #lista-mensagens .mensagem.propria .corpo {
   max-width: 82%;
   padding: 10px 14px;
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-laranja-nerv) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 40%, transparent);
 }
@@ -1041,7 +1052,7 @@
   padding: 6px;
   background: color-mix(in srgb, var(--seele-tinta-do-vidro, var(--seele-osso)) 6%, transparent);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 24px;
+  border-radius: var(--seele-raio-painel);
 }
 
 :root[data-casca="celular"] #form-mensagem #botao-anexar,
@@ -1187,7 +1198,7 @@
   overflow: hidden;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] #lista-roster .roster-sala {
@@ -1434,7 +1445,7 @@
   color: var(--seele-rotulo-painel);
   background: var(--seele-controle);
   border: 1px solid var(--seele-campo-borda);
-  border-radius: 16px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] .pessoas-busca-lupa {
@@ -1479,7 +1490,7 @@
   font-family: var(--seele-ui);
   font-size: calc(13px * var(--cel-escala));
   font-weight: 500;
-  color: var(--seele-osso-apagado);
+  color: var(--seele-rotulo-painel);
   background: none;
   border: 0;
   border-radius: var(--seele-raio);
@@ -1568,7 +1579,7 @@
   overflow: hidden;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 /* A cabeça do palco quebra fileira, e o TELA CHEIA não encolhe abaixo do nome
@@ -1652,7 +1663,7 @@
   padding: 12px;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 18px;
+  border-radius: var(--seele-raio-cartao);
   cursor: pointer;
 }
 
@@ -1721,8 +1732,7 @@
   bottom: var(--cel-ajustes-pe, 0px);
   padding: 0;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
 }
 
 :root[data-casca="celular"] #tela-server::before {
@@ -1917,7 +1927,7 @@
   overflow: hidden;
   background: var(--seele-vidro);
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
 }
 
 :root[data-casca="celular"] .cel-ajustes-lista:last-child {
