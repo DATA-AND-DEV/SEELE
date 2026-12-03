@@ -1,23 +1,11 @@
-<!-- SEELE · assinatura. Gerado por `design/marca/gerar-wordmark.py` a partir
-     de `simbolo.svg` e da Saira Condensed 900 embarcada. NÃO editar à mão.
-
-     Símbolo mais o wordmark SEELE em Saira Condensed 900, tracking 0,06 em,
-     separados pelo respiro de um nó cheio. A caixa alta do wordmark é 48 —
-     metade do quadro do símbolo — e a linha de base cai em 72, que põe o
-     centro óptico da palavra no centro do símbolo.
-
-     O respiro à direita fecha em 11,8 e não em 12: a largura do wordmark é
-     de tipo, não de grade, e é melhor arredondar a caixa que a letra. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 96" width="280" height="96" role="img" aria-label="SEELE">
-  <title>SEELE</title>
-  <path d="M34 34L62 62" stroke="#EAE3CF" stroke-width="4"/>
-  <rect x="12" y="12" width="24" height="24" fill="#F2521F"/>
-  <rect x="62" y="62" width="20" height="20" fill="none" stroke="#F2521F" stroke-width="4"/>
-  <g fill="#EAE3CF" transform="translate(106.3953 72) scale(0.069767442 -0.069767442)">
-    <path d="M225 -8Q179 -8 126 -2.5Q73 3 36 11V147Q83 143 117 141.5Q151 140 173 140Q196 140 214 141.5Q232 143 238 151Q248 162 248 199Q248 227 244 240.5Q240 254 227 260Q214 266 185 271L100 287Q58 295 40.5 344.5Q23 394 23 484Q23 554 39.5 596.5Q56 639 85 660.5Q114 682 152.5 689Q191 696 236 696Q288 696 332 690Q376 684 401 678V541Q371 545 340.5 546.5Q310 548 278 548Q253 548 238 547Q223 546 215 539Q203 528 203 490Q203 459 208.5 447Q214 435 243 430L316 416Q350 409 373.5 394Q397 379 412 341Q421 319 424.5 289.5Q428 260 428 223Q428 141 411.5 90Q395 39 351 15.5Q307 -8 225 -8Z"/>
-    <path transform="translate(509 0)" d="M40 0V688H393V540H220V421H367V274H220V148H393V0Z"/>
-    <path transform="translate(995 0)" d="M40 0V688H393V540H220V421H367V274H220V148H393V0Z"/>
-    <path transform="translate(1481 0)" d="M40 0V688H220V153H372V0Z"/>
-    <path transform="translate(1926 0)" d="M40 0V688H393V540H220V421H367V274H220V148H393V0Z"/>
-  </g>
+<!-- SEELE · assinatura (ADR 0077). A Chama mais o nome SEELE em Inter Tight, em
+     contorno: SEE a 780 e LE a 510, como o nome do site. Nome a 0,8 do lado da
+     Chama e respiro de 1/3, a proporção do topo do protótipo (Chama de 30 px,
+     nome de 24 px, vão de 10 px). Gerado por `design/chama/gerar-icones.py` a
+     partir de `design/chama/fontes/inter-tight-latin.woff2`. NÃO editar à mão. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 235 64" width="235" height="64" role="img" aria-label="SEELE">
+<title>SEELE</title>
+<g transform="translate(32 32) scale(1.148) translate(-32 -33)"><path fill="#E0560F" d="M13.5 36C13 28 17.5 22 22 17c2.5-3 3.5-6 3-10 4.5 3 7 7.5 7.5 12C34 14 38 9.5 44 6c-1 5 0 9 2.5 13 3 4.5 5 10 4 17Z"/><ellipse fill="#E0560F" cx="32" cy="42" rx="20" ry="18"/><ellipse fill="#FFF8EF" cx="25.5" cy="43" rx="4.4" ry="5.2"/><circle fill="#1C1410" cx="25.8" cy="42.1" r="2.3"/><circle fill="#FFF8EF" cx="24.926" cy="41.134" r=".782"/><ellipse fill="#FFF8EF" cx="38.5" cy="43" rx="4.4" ry="5.2"/><circle fill="#1C1410" cx="38.8" cy="42.1" r="2.3"/><circle fill="#FFF8EF" cx="37.926" cy="41.134" r=".782"/></g>
+<path fill="#F3F1FF" d="M101.84 52.12Q97.19 52.12 93.75 50.72Q90.3 49.32 88.38 46.48Q86.46 43.65 86.39 39.36H94.8Q94.92 41.16 95.8 42.38Q96.68 43.61 98.19 44.22Q99.71 44.84 101.73 44.84Q103.58 44.84 104.91 44.33Q106.24 43.83 106.96 42.92Q107.67 42.01 107.67 40.82Q107.67 39.73 107.01 38.97Q106.35 38.21 105.01 37.63Q103.68 37.06 101.63 36.61L97.69 35.69Q92.89 34.59 90.13 32.1Q87.36 29.61 87.36 25.38Q87.36 21.93 89.23 19.34Q91.1 16.76 94.36 15.32Q97.63 13.88 101.85 13.88Q106.15 13.88 109.32 15.33Q112.49 16.79 114.25 19.4Q116 22.02 116.04 25.46H107.62Q107.44 23.41 105.97 22.28Q104.49 21.14 101.81 21.14Q100.05 21.14 98.84 21.61Q97.64 22.08 97.03 22.91Q96.42 23.74 96.42 24.8Q96.42 25.94 97.11 26.73Q97.79 27.52 99.04 28.06Q100.29 28.59 101.95 28.97L105.17 29.72Q107.85 30.31 109.96 31.29Q112.08 32.26 113.55 33.63Q115.02 35 115.78 36.8Q116.54 38.6 116.54 40.84Q116.54 44.35 114.79 46.89Q113.03 49.42 109.75 50.77Q106.46 52.12 101.84 52.12ZM119.77 51.62V14.38H145.57V21.53H128.52V29.3H144.22V36.31H128.52V44.47H145.56V51.62ZM149.82 51.62V14.38H175.62V21.53H158.57V29.3H174.27V36.31H158.57V44.47H175.61V51.62Z"/>
+<path fill="#F3F1FF" d="M180.68 51.62V14.38H186.41V46.71H203.25V51.62ZM207.45 51.62V14.38H230.91V19.29H213.19V30.39H229.67V35.25H213.19V46.71H231.08V51.62Z"/>
 </svg>

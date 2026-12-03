@@ -31,10 +31,10 @@
 -->
 <script src="ponte-web.js"></script>
 <!--
-  Favicon é a forma muda: o símbolo sozinho, redesenhado para a faixa de 16px —
-  traço mais grosso e furo maior, senão o nó vazio fecha e os dois nós viram a
-  mesma forma. Com o nome dentro, uma aba de navegador não teria onde pôr as
-  cinco letras; sem ele, os dois nós e a diagonal ainda se leem a 16px.
+  Favicon é a forma muda: a Chama só em silhueta, coroa e corpo, redesenhada
+  para a faixa de 16px (ADR 0077). Não é a Chama encolhida: a 16px um olho
+  vale 2px e vira sujeira na aba, e a silhueta das duas pontas lê sozinha. Com
+  o nome dentro, uma aba de navegador não teria onde pôr as cinco letras.
 -->
 <link rel="icon" href="marca-muda.svg" type="image/svg+xml">
 <!--
@@ -347,13 +347,12 @@
       <!--
         A marca, do arquivo e não desenhada aqui.
 
-        A comp traz o SVG embutido — e é o **mesmo** desenho: mesmo `viewBox`,
-        mesmo caminho, mesmos dois quadrados. Ela copiou a marca do produto.
-
-        Então fica o arquivo, que é o que o `marca-simbolo.svg` manda em cima
-        dele mesmo: «NÃO editar à mão: é a fonte de todos os tamanhos». Dois
-        desenhos da mesma marca é um que fica para trás no dia em que ela mudar,
-        e o `docs/marca.md` já registra que ela mudou uma vez.
+        A comp trazia o SVG embutido, e era o **mesmo** desenho do produto
+        copiado. Então fica o arquivo, que é o que o `marca-simbolo.svg` manda
+        em cima dele mesmo: «NÃO editar à mão». Dois desenhos da mesma marca é
+        um que fica para trás no dia em que ela mudar — e ela mudou: era o
+        símbolo de dois nós, e desde o ADR 0077 é a Chama. Esta linha não mudou
+        uma letra na troca, que é o argumento inteiro a favor do arquivo.
       -->
       <img src="marca-simbolo.svg" alt="" class="boot-simbolo" width="72" height="72">
       <span class="boot-marca-texto">
@@ -6100,7 +6099,7 @@
      aria-labelledby="mods-titulo" tabindex="-1" hidden>
   <div class="mods-caixa">
     <div class="mods-cabeca">
-      <span class="mods-eyebrow"><svg class="mods-marca" viewBox="0 0 96 96" width="24" height="24" aria-hidden="true" focusable="false"><rect class="mods-marca-cheio" x="12" y="12" width="24" height="24"/><rect class="mods-marca-vazio" x="62" y="62" width="20" height="20"/><path class="mods-marca-traco" d="M34 34L62 62"/></svg>Antes de entrar</span>
+      <span class="mods-eyebrow"><img class="mods-marca" src="marca-simbolo.svg" alt="" width="24" height="24">Antes de entrar</span>
       <span id="mods-contagem" class="mods-contagem"></span>
       <h2 id="mods-titulo" class="mods-titulo">ESTE SERVIDOR USA MODS</h2>
     </div>
