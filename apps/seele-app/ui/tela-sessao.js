@@ -810,11 +810,108 @@ function desenharCabecaDoServidor(snapshot) {
   const chip = $("canais-servidor-chip");
   porODado(chip, "padrao", snapshot.link_state);
   porOEscondido(chip, !snapshot.link_state || snapshot.link_state === "Verified");
-  escrever($("canais-servidor-chip-texto"), {
-    Offline: "SEM CONEXÃO",
-    Unverified: "NÃO VERIFICADA",
-    Verified: "SEGURA",
-  }[snapshot.link_state] ?? "");
+  escrever($("canais-servidor-chip-texto"), FRASES_DA_CABECA_DO_SERVIDOR.conexao[snapshot.link_state] ?? "");
+  desenharMarcaEApoioDoServidor(snapshot);
+}
+
+/**
+ * **A imagem e a linha de apoio do cabeçalho da coluna** (Interface 2.0, o
+ * protótipo aprovado `ServerMenu.tsx`).
+ *
+ * A imagem é a mesma que a trilha desenha (`iconeDesenhado`, de
+ * `tela-server.js`, baixada só quando a revisão anda); sem imagem, a sigla do
+ * nome, pela mesma regra da trilha (`sigla`). As duas são desenho: o nome
+ * inteiro está ao lado, e o quadrado é `aria-hidden`.
+ *
+ * A linha de apoio diz só o que o app sabe. O protótipo escreve «Servidor de
+ * amigos» para quem não hospeda, e o app não sabe de quem um servidor é: sabe
+ * se ele roda nesta máquina (`onde_estou` responde `Guardado`, a mesma pergunta
+ * de `tela-chamada.js`) e o endereço em que entrou (`alvoDoServer`). Então:
+ * «Seu servidor», ou o endereço curto — e só quando ele é um endereço de
+ * verdade (nome ou IP, com porta ou sem). Um convite colado pode levar token de
+ * uso único, e não se escreve na tela. Enquanto a resposta não chega, a linha
+ * fica vazia, para o `127.0.0.1` de quem hospeda não piscar antes de virar
+ * «Seu servidor».
+ */
+let hospedagemDaCabeca = { chave: null, guardado: null };
+
+function perguntarSeOServidorEDestaMaquina(chave) {
+  if (hospedagemDaCabeca.chave === chave) return;
+  hospedagemDaCabeca.chave = chave;
+  hospedagemDaCabeca.guardado = null;
+  Promise.resolve()
+    .then(() => invoke("onde_estou"))
+    .catch(() => null)
+    .then((onde) => {
+      if (hospedagemDaCabeca.chave === chave) hospedagemDaCabeca.guardado = onde === "Guardado";
+    });
+}
+
+/** O endereço sem esquema, sem caminho e sem porta; vazio se não for um endereço. */
+function enderecoCurtoDoServidor(alvo) {
+  if (typeof alvo !== "string") return "";
+  const host = alvo.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/$/, "");
+  if (!/^(\[[0-9a-f:.]+\]|[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*)(:\d{1,5})?$/iu.test(host)) return "";
+  return host.replace(/:\d{1,5}$/, "").replace(/[[\]]/g, "");
+}
+
+function desenharMarcaEApoioDoServidor(snapshot) {
+  const marca = $("canais-servidor-marca");
+  if (!marca) return;
+  const uri = typeof iconeDesenhado === "object" && iconeDesenhado ? iconeDesenhado.uri : null;
+  const imagem = $("canais-servidor-imagem");
+  if (uri) {
+    if (imagem.getAttribute("src") !== uri) imagem.setAttribute("src", uri);
+  } else if (imagem.hasAttribute("src")) {
+    imagem.removeAttribute("src");
+  }
+  porOEscondido(imagem, !uri);
+  porOTexto($("canais-servidor-sigla"), uri || !snapshot.server ? "" : sigla(snapshot.server));
+  porODado(marca, "imagem", uri ? "sim" : "nao");
+  porOEscondido(marca, !uri && !snapshot.server);
+
+  const sessao = typeof vistaDaJanela === "object" && vistaDaJanela ? `${vistaDaJanela.sessao ?? ""}:${vistaDaJanela.geracao ?? 0}` : "";
+  perguntarSeOServidorEDestaMaquina(`${sessao}|${alvoDoServer ?? ""}`);
+  const apoio = hospedagemDaCabeca.guardado === null
+    ? ""
+    : hospedagemDaCabeca.guardado
+      ? FRASES_DA_CABECA_DO_SERVIDOR.seu
+      : enderecoCurtoDoServidor(alvoDoServer);
+  const linha = $("canais-servidor-apoio");
+  porOTexto(linha, apoio);
+  porOEscondido(linha, !apoio);
+}
+
+/**
+ * **O estado sob o nome da pessoa** (Interface 2.0; o protótipo escreve
+ * «Disponível» com um ponto verde). Só o que o retrato já diz, no vocabulário
+ * do glossário: fora de chamada, «Disponível» (ou «Sem conexão», com a ligação
+ * caída); numa chamada, o que pesa mais primeiro — «Som desligado», depois
+ * «Microfone desligado», «Falando», e «Na chamada». Com a voz noutra sessão, só
+ * «Na chamada»: o microfone e o som daqui não são os de lá.
+ *
+ * É desenho, e não o anúncio: quem lê a tela ouve a troca pelo `#voz-estado`
+ * (`role="status"`), e o botão do nome tem o nome acessível dele.
+ */
+function estadoDaPessoa(snapshot, vozNoutra) {
+  const F = FRASES_DO_ESTADO_DA_PESSOA;
+  if (snapshot.link_state === "Offline") return ["sem-conexao", F.semConexao];
+  if (vozNoutra) return ["chamada", F.naChamada];
+  if (!snapshot.voice_rooms?.some((sala) => sala.occupied_by_us)) return ["disponivel", F.disponivel];
+  if (snapshot.total_isolation) return ["som-desligado", F.somDesligado];
+  if (snapshot.muted) return ["microfone-desligado", F.microfoneDesligado];
+  if (snapshot.speaking) return ["falando", F.falando];
+  return ["chamada", F.naChamada];
+}
+
+function desenharEstadoDaPessoa(snapshot) {
+  const linha = $("operador-estado");
+  if (!linha) return;
+  const vozNoutra = typeof vozNoutraSessao === "function" ? vozNoutraSessao() : null;
+  const [chave, frase] = estadoDaPessoa(snapshot, vozNoutra);
+  porOTexto(linha, frase);
+  porODado(linha, "estado", chave);
+  porOEscondido(linha, false);
 }
 
 /**
@@ -1547,10 +1644,13 @@ function desenharOperador(snapshot) {
   // `base.js`): este desenho roda a cada tique, com o retrato quase sempre
   // igual ao de antes.
   porOTexto($("operador-nome"), exibidoDoOperador || apelidoApresentado(snapshot.me, snapshot.nickname));
-  // **Embaixo do nome, nada** (0.19, pedido do dono): nem «operador» nem «a voz
-  // está aqui · sala». A sala em que se está já vem marcada na lista de salas
-  // (VOCÊ ESTÁ AQUI) e no rodapé (sala …); o cartão é só quem você é.
+  // **Embaixo do nome, nem «operador» nem a sala** (0.19, pedido do dono): a
+  // sala em que se está já vem marcada na lista de salas e no painel da
+  // chamada. O que fica embaixo, desde a Interface 2.0, é o estado da pessoa
+  // (o protótipo aprovado: «Disponível», «Microfone desligado»…), uma palavra
+  // e não uma frase de sala (`desenharEstadoDaPessoa`).
   porOEscondido(document.querySelector("#tela-sessao .operador-rotulo"), true);
+  desenharEstadoDaPessoa(snapshot);
   // O apelido também abre a linha de escrever, como no canvas: `alex ❯`.
   const prompt = document.querySelector("#form-mensagem .prompt");
   const fraseDoPrompt = `${apelidoApresentado(snapshot.me, snapshot.nickname)} \u276f`;
@@ -6272,6 +6372,8 @@ async function sairDoServidorParaAEntrada() {
  * escrito.
  */
 function esquecerOEstadoDaSessao() {
+  // Se o servidor é desta máquina é pergunta de um servidor: o próximo pergunta de novo.
+  hospedagemDaCabeca = { chave: null, guardado: null };
   // Quem falou por último é de um servidor (a escolha das capas animadas); a
   // marca do quadro agendado volta junto.
   falouPorUltimo.clear();

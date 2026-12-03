@@ -132,7 +132,8 @@ function rotularOMenuDoServidor(snapshot) {
 function desenharOMenuDoServidor() {
   for (const item of ITENS_DO_MENU_DO_SERVIDOR) {
     const botao = $(item.id);
-    if (botao.textContent !== item.texto()) botao.textContent = item.texto();
+    // O texto no `<span>` dele: o ícone do protótipo, ao lado, é da marcação.
+    porOTexto(botao.querySelector(".menu-servidor-texto"), item.texto());
     let mostra = false;
     try {
       mostra = item.mostra();
@@ -208,7 +209,8 @@ document.addEventListener("pointerdown", (evento) => {
   fecharOMenuDoServidor(false);
 });
 
-// A engrenagem junto ao nome diz que é a porta pessoal.
+// O botão de ajustes junto ao nome (o ícone `sliders` do protótipo) diz que é
+// a porta pessoal.
 (() => {
   const engrenagem = $("botao-server-sessao");
   engrenagem.setAttribute("aria-label", FRASES_DAS_CONFIGURACOES.pessoal.botao);

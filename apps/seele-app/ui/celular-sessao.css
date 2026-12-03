@@ -2401,3 +2401,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* O cabeçalho da coluna de canais fica como era (Interface 2.0): a imagem do
+   servidor e a linha de apoio que o desktop desenha ao lado do nome
+   (`navegacao-2.css`, seção 6) não entram aqui: o nome e a trilha já estão no
+   topo da casca, e um quadrado e uma segunda linha a mais empurravam a coluna
+   para baixo do topo fixo (bancada do celular, `aba-servidor`). */
+:root[data-casca="celular"] :is(#canais-servidor-marca, #canais-servidor-apoio) { display: none; }

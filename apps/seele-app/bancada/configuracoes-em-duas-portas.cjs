@@ -21,7 +21,15 @@
 // 7. **sem hospedar e sem permissão**, o menu não oferece o que não se pode
 //    usar: só «Meus servidores» e «Sair do servidor»;
 // 8. **nunca duas engrenagens lado a lado**: um botão de configuração no rodapé
-//    da coluna, e nenhum no cabeçalho.
+//    da coluna, e nenhum no cabeçalho;
+// 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
+//    SVG de traço, e o botão de ajustes pessoais com o `sliders`;
+// 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
+//    linha de apoio só com o que o app sabe — «Seu servidor» quando
+//    `onde_estou` diz `Guardado`, o endereço curto noutro, e nada quando o que
+//    se discou não é um endereço (um convite pode levar token);
+// 11. **o estado sob o nome**: «Disponível» fora de sala; «Na chamada»,
+//    «Falando», «Microfone desligado» e «Som desligado» dentro.
 //
 //   node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs [pasta-de-saida]
 //
@@ -45,7 +53,7 @@ function ponte({ fixas, retrato1 }) {
       invoke: async (cmd, args) => {
         window.__chamadas.push({ cmd, args: JSON.parse(JSON.stringify(args ?? null)) });
         if (cmd === "snapshot") return window.__retrato;
-        if (cmd === "onde_estou") return "Outro";
+        if (cmd === "onde_estou") return window.__onde ?? "Outro";
         if (cmd === "microfones" || cmd === "saidas") return [];
         return Object.hasOwn(fixas, cmd) ? fixas[cmd] : null;
       },
@@ -72,7 +80,7 @@ function lerATela() {
     itens: [...document.querySelectorAll("#menu-servidor .menu-servidor-item")].filter((b) => !b.hidden).map((b) => b.id),
     rotuloDoMenu: document.getElementById("menu-servidor-abrir").getAttribute("aria-label"),
     foco: document.activeElement?.id ?? null,
-    engrenagens: [...document.querySelectorAll('[data-glifo="engrenagem"]')].filter(visivel).map((b) => b.id),
+    engrenagens: [...document.querySelectorAll('[data-glifo="engrenagem"], [data-icone="ajustes"]')].filter(visivel).map((b) => b.id),
   };
 }
 
@@ -133,6 +141,26 @@ function lerATela() {
       ["menu-servidor-configuracoes", "menu-servidor-convidar", "menu-servidor-pedidos", "menu-servidor-cargos",
         "menu-servidor-mods", "menu-servidor-meus", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
   await aba.screenshot({ path: path.join(saida, "configuracoes-menu.png") });
+
+  // 9. os ícones do protótipo
+  const SLIDERS = "M3 6h6m4 0h8 M3 12h10m4 0h4 M3 18h3m4 0h11 M9 3v6 M16 9v6 M7 15v6";
+  const icones = await aba.evaluate(() => ({
+    itens: [...document.querySelectorAll("#menu-servidor .menu-servidor-item")].filter((b) => !b.hidden).map((b) => ({
+      id: b.id,
+      svgs: b.querySelectorAll("svg.icone-ui path").length,
+      traco: b.querySelector("svg.icone-ui")?.getAttribute("stroke"),
+      oculto: b.querySelector("svg.icone-ui")?.getAttribute("aria-hidden"),
+      texto: b.querySelector(".menu-servidor-texto")?.textContent,
+      nome: b.textContent.trim(),
+    })),
+    ajustes: document.querySelector("#botao-server-sessao svg.icone-ui path")?.getAttribute("d"),
+    configuracoes: document.querySelector("#menu-servidor-configuracoes svg.icone-ui path")?.getAttribute("d"),
+  }));
+  confere("cada item do menu tem o ícone do protótipo (traço, currentColor, escondido do leitor) e o texto",
+    icones.itens.length >= 6 && icones.itens.every((i) => i.svgs === 1 && i.traco === "currentColor" && i.oculto === "true" && i.texto && i.nome === i.texto),
+    icones);
+  confere("os ajustes pessoais e as configurações do servidor usam o sliders do protótipo",
+    icones.ajustes === SLIDERS && icones.configuracoes === SLIDERS, icones);
   await aba.keyboard.press("ArrowDown");
   tela = await aba.evaluate(lerATela);
   confere("as setas andam pelo menu", tela.foco === "menu-servidor-convidar", tela);
@@ -209,6 +237,54 @@ function lerATela() {
       !tela.itens.includes("menu-servidor-moderacao") &&
       tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
   await aba.keyboard.press("Escape");
+
+  // 10. o cabeçalho da coluna
+  const cabeca = (onde, alvo) => aba.evaluate(async ([onde, alvo]) => {
+    window.__onde = onde;
+    guardarAlvoDoServer(alvo);
+    desenhar(window.__retrato);
+    await new Promise((pronto) => setTimeout(pronto, 60));
+    desenhar(window.__retrato);
+    const apoio = document.getElementById("canais-servidor-apoio");
+    const marca = document.getElementById("canais-servidor-marca").getBoundingClientRect();
+    const nome = document.getElementById("canais-servidor-nome").getBoundingClientRect();
+    const linha = apoio.getBoundingClientRect();
+    return {
+      apoio: apoio.checkVisibility() ? apoio.textContent : null,
+      sigla: document.getElementById("canais-servidor-sigla").textContent,
+      marcaAEsquerda: marca.width > 0 && marca.right <= nome.left,
+      apoioEmbaixo: !apoio.checkVisibility() || linha.top >= nome.bottom - 1,
+    };
+  }, [onde, alvo]);
+  let c = await cabeca("Guardado", "127.0.0.1:7777");
+  confere("o servidor desta máquina diz «Seu servidor», com a sigla à esquerda do nome",
+    c.apoio === "Seu servidor" && c.sigla === "CDL" && c.marcaAEsquerda && c.apoioEmbaixo, c);
+  await aba.screenshot({ path: path.join(saida, "configuracoes-cabeca.png"), clip: { x: 0, y: 0, width: 400, height: 120 } });
+  c = await cabeca("Outro", "casa.exemplo.net:7777");
+  confere("o de outra máquina diz o endereço curto, sem a porta", c.apoio === "casa.exemplo.net", c);
+  c = await cabeca("Outro", "seele://entrar?convite=AB12#token-de-uso-unico");
+  confere("um convite não vira linha de apoio (pode levar token)", c.apoio === null, c);
+
+  // 11. o estado sob o nome
+  const estado = (mudancas) => aba.evaluate(([r, mudancas]) => {
+    const salas = r.voice_rooms.map((sala, i) => ({ ...sala, occupied_by_us: mudancas.naSala && i === 0 }));
+    window.__retrato = { ...r, ...mudancas.retrato, voice_rooms: salas };
+    desenhar(window.__retrato);
+    const linha = document.getElementById("operador-estado");
+    const nome = document.getElementById("operador-nome").getBoundingClientRect();
+    return { texto: linha.checkVisibility() ? linha.textContent : null, embaixo: linha.getBoundingClientRect().top >= nome.bottom - 1 };
+  }, [R, mudancas]);
+  const vistos = {
+    fora: await estado({ naSala: false, retrato: { muted: true } }),
+    sala: await estado({ naSala: true, retrato: { muted: false, speaking: false, total_isolation: false } }),
+    falando: await estado({ naSala: true, retrato: { muted: false, speaking: true, total_isolation: false } }),
+    mudo: await estado({ naSala: true, retrato: { muted: true, speaking: false, total_isolation: false } }),
+    surdo: await estado({ naSala: true, retrato: { muted: true, speaking: false, total_isolation: true } }),
+  };
+  confere("o estado sob o nome diz o que o retrato diz, no vocabulário do glossário",
+    vistos.fora.texto === "Disponível" && vistos.sala.texto === "Na chamada" && vistos.falando.texto === "Falando" &&
+      vistos.mudo.texto === "Microfone desligado" && vistos.surdo.texto === "Som desligado" &&
+      Object.values(vistos).every((v) => v.embaixo), vistos);
 
   await navegador.close();
   servidor.close();

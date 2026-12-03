@@ -5501,4 +5501,20 @@ const FRASES_DO_PAINEL_DA_CHAMADA = Object.freeze({
   sair: "Sair da chamada",
   sairDe: (sala, servidor) => `Sair de ${sala}, em ${servidor}: você para de ouvir e de falar nessa sala`,
 });
+/** O cabeçalho da coluna de canais: a linha de apoio e a conexão (`tela-sessao.js`). */
+const FRASES_DA_CABECA_DO_SERVIDOR = Object.freeze({
+  seu: "Seu servidor",
+  conexao: Object.freeze({ Offline: "Sem conexão", Unverified: "Não verificada", Verified: "Segura" }),
+});
+
+/** O estado sob o nome da pessoa, embaixo à esquerda (`tela-sessao.js`). */
+const FRASES_DO_ESTADO_DA_PESSOA = Object.freeze({
+  disponivel: "Disponível",
+  naChamada: "Na chamada",
+  falando: "Falando",
+  microfoneDesligado: "Microfone desligado",
+  somDesligado: "Som desligado",
+  semConexao: "Sem conexão",
+});
+
 // NAVEGACAO-2-FIM

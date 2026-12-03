@@ -432,3 +432,76 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
    o tablet) desenham a barra numa linha só, e o servidor, com a largura toda,
    empurrava o nome do canal e a busca para fora da janela (`area-util.cjs`). */
 #vista-conversa > div.linha-barra:has(> #linha-servidor:not(:empty)) { flex-wrap: wrap; }
+
+/* ---------- 6. a imagem e a linha de apoio do servidor; o estado da pessoa */
+
+/* O cabeçalho da coluna como no protótipo: a imagem (ou a sigla) à esquerda, o
+   nome e, embaixo, «Seu servidor» ou o endereço curto (`desenharMarcaEApoioDoServidor`). */
+div.canais-servidor-linha:has(> #canais-servidor-marca) { gap: 12px; }
+.canais-servidor-marca {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-controle);
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+.canais-servidor-marca[hidden] { display: none; }
+.canais-servidor-marca > img { width: 100%; height: 100%; object-fit: cover; }
+.canais-servidor-marca > img[hidden],
+.canais-servidor-marca > img:not([hidden]) + span { display: none; }
+.canais-servidor-textos { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; gap: 1px; }
+.canais-servidor-titulo { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.canais-servidor-apoio {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--seele-rotulo-painel);
+}
+.canais-servidor-apoio[hidden] { display: none; }
+
+/* O estado sob o nome, com o ponto do protótipo: verde disponível ou na
+   chamada, laranja com microfone ou som desligado, vermelho sem conexão. */
+#tela-sessao span.operador-quem-texto:has(> #operador-estado) { flex-direction: column; align-items: flex-start; }
+.operador-estado {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-rotulo-painel);
+  white-space: nowrap;
+}
+.operador-estado[hidden] { display: none; }
+.operador-estado::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--seele-raio-pilula);
+  background: var(--seele-fosforo);
+}
+.operador-estado:is([data-estado="microfone-desligado"], [data-estado="som-desligado"])::before { background: var(--seele-laranja-claro); }
+.operador-estado[data-estado="sem-conexao"]::before { background: var(--seele-vermelho-claro); }
+
+/* Os ícones do protótipo (`Icon.tsx`): traço na cor do texto. */
+.menu-servidor-item > svg.icone-ui { flex: 0 0 auto; color: var(--seele-osso-apagado); }
+.menu-servidor-item:is(:hover, :focus-visible) > svg.icone-ui { color: currentColor; }
+.menu-servidor-perigo > svg.icone-ui { color: currentColor; }
+#botao-server-sessao > svg.icone-ui { width: 18px; height: 18px; }
+
