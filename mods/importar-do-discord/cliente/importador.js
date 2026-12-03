@@ -652,6 +652,15 @@ const ImportadorDoDiscord = (() => {
       return (Array.isArray(lista) ? lista : []).map((g) => ({ id: String(g.id), nome: String(g.name ?? "") }));
     }
 
+    /**
+     * Quem é o robô: o id dele é o do aplicativo, e é com ele que se monta o
+     * link de convite.
+     */
+    async function robo() {
+      const eu = await pedir("/users/@me");
+      return { id: String(eu?.id ?? ""), nome: String(eu?.global_name || eu?.username || "") };
+    }
+
     /** Lê a guilda, os cargos e os canais. */
     async function ler(guilda) {
       const g = await pedir(`/guilds/${guilda}`);
@@ -989,7 +998,7 @@ const ImportadorDoDiscord = (() => {
         .replace(/<a?:(\w+):\d+>/g, (_, nome) => `:${nome}:`);
     }
 
-    return { servidores, ler, previa, importar, planejar };
+    return { robo, servidores, ler, previa, importar, planejar };
   }
 
   /**
@@ -1067,8 +1076,17 @@ const ImportadorDoDiscord = (() => {
     }
   }
 
+  /**
+   * O link que convida o robô a um servidor do Discord: só «Ver canais» e
+   * «Ler histórico de mensagens» (66560), nada de escrever nem moderar.
+   */
+  function linkDeConvite(idDoRobo) {
+    return `https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(idDoRobo)}&scope=bot&permissions=66560`;
+  }
+
   return {
     criarImportador,
+    linkDeConvite,
     planejar,
     mapearPermissoes,
     relatorioEmLinhas,
