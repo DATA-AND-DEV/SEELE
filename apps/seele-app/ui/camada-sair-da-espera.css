@@ -68,7 +68,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 

@@ -140,7 +140,7 @@
   text-align: left;
   border-inline: 0;
   padding-inline: 16px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
 }
 
 :root[data-casca="celular"] #tela-sessao > .cel-aviso-recolhido {
@@ -219,8 +219,7 @@
      outra (medido a 150%: 106 px de texto em 98 de aba). O nome inteiro da aba
      continua no leitor de tela, e o conteúdo de cada aba cresce sem teto. */
   font-size: min(calc(var(--seele-t-micro) * var(--cel-escala)), 12px);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   cursor: pointer;
 }
 
@@ -390,9 +389,8 @@
      de acessibilidade, os rótulos fixos em 10 px deixavam pequenos justamente
      os controles mais importantes da tela. A 1,4× a faixa ainda cabe a 360. */
   font-size: calc(10px * min(var(--cel-escala), 1.4));
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 1.2;
-  text-transform: uppercase;
   color: var(--nucleo-texto);
   background: none;
   border: 0;
@@ -469,7 +467,6 @@
   font-family: var(--seele-mono);
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
   /* Quebra, e não corta: o estado da conexão mora nesta linha, e com o texto
      do sistema a 150 % as reticências o engoliam (medido no protótipo). */
@@ -498,7 +495,6 @@
 }
 
 :root[data-casca="celular"] #tela-sessao[data-aba="ajustes"] .cel-topo-titulo::first-letter {
-  text-transform: uppercase;
 }
 
 /* O selo da conexão é do núcleo: um tema não apaga nem falsifica o estado da
@@ -510,7 +506,7 @@
   padding: 1px 8px;
   font-family: var(--nucleo-pilha);
   font-size: calc(10px * var(--cel-escala));
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--nucleo-seguro);
   background: var(--nucleo-fundo);
   border: 1px solid var(--nucleo-seguro);
@@ -703,8 +699,7 @@
   align-items: center;
   font-family: var(--seele-mono);
   font-size: calc(10px * var(--cel-escala));
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   padding: 1px 8px;
   border: 1px solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -1030,7 +1025,7 @@
   padding: 0 12px;
   font-family: var(--nucleo-pilha);
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--nucleo-texto);
   background: var(--nucleo-fundo);
   border: 1px solid var(--nucleo-rotulo);
@@ -1169,7 +1164,6 @@
 }
 
 :root[data-casca="celular"] .painel-pessoas .pessoas-cartela > span:first-child::first-letter {
-  text-transform: uppercase;
 }
 
 :root[data-casca="celular"] .painel-pessoas .pessoas-conta {
@@ -1219,7 +1213,6 @@
   font-weight: 400;
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -1366,7 +1359,7 @@
   padding: 0;
   font-family: var(--seele-mono);
   font-size: calc(11px * var(--cel-escala));
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   background: none;
   border: 0;
   border-radius: 0;
@@ -1978,7 +1971,6 @@
 
 :root[data-casca="celular"] #tela-server .cel-ajustes-lista :is(.server-secao, .cel-ajustes-acao) > .server-secao-texto::first-letter,
 :root[data-casca="celular"] #tela-server .cel-ajustes-lista .server-secao-nome::first-letter {
-  text-transform: uppercase;
 }
 
 :root[data-casca="celular"] #tela-server .cel-ajustes-lista :is(.server-secao, .cel-ajustes-acao)::after {
@@ -2069,7 +2061,7 @@
   align-items: center;
   min-height: var(--cel-alvo);
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  letter-spacing: 0.18em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2206,7 +2198,7 @@
   margin: 0;
   text-align: center;
   font-family: var(--seele-mono);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   font-size: 0.8rem;
   color: var(--seele-osso);
   opacity: 0.8;
@@ -2247,7 +2239,7 @@
   display: block;
   margin-top: 4px;
   font-size: calc(11px * var(--cel-escala));
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
 
@@ -2334,7 +2326,6 @@
 }
 
 :root[data-casca="celular"] #tela-server .server-titulo::first-letter {
-  text-transform: uppercase;
 }
 
 /* ------------------------------------------------ DOS MODS (0.19, `Cel-servidor`)

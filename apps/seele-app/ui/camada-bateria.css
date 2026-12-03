@@ -77,7 +77,6 @@
   font-weight: 400;
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   line-height: 1.5;
 }
 
@@ -92,7 +91,7 @@
 }
 @keyframes seele-pulso-bateria { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .bateria-nome::before { animation: none; } }
-.bateria-kanji { font-weight: 900; font-size: 16px; }
+.bateria-kanji { font-weight: 700; font-size: 16px; }
 
 /* ---------- o corpo de cima ---------- */
 

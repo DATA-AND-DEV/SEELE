@@ -105,7 +105,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
   overflow-wrap: anywhere;
 }
@@ -706,7 +705,7 @@
   align-items: center;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   padding: 0 10px;
   min-height: 36px;
   white-space: nowrap;
@@ -864,7 +863,7 @@
   font-family: var(--seele-mono);
   font-weight: 700;
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .cargos-veredito-pode { color: var(--seele-fosforo); }
@@ -907,7 +906,7 @@
   .cargos-titulo { font-size: 18px; }
   .cargos-regra { padding: 8px 12px; }
   /* As três abas dividem a largura e QUEBRAM a palavra se for preciso: com `min-width: auto` elas passavam de 320px e a página rolava de lado. */
-  .cargos-aba { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; letter-spacing: 0.08em; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+  .cargos-aba { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; letter-spacing: 0.01em; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
   .cargos-painel { grid-template-columns: 1fr; }
   .cargos-mestre { border-right: 0; padding: 12px; }
   .cargos-detalhe { padding: 12px; }

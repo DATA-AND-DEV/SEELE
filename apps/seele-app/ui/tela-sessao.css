@@ -127,9 +127,9 @@
 
 .marca {
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 16px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
 }
 
@@ -169,10 +169,10 @@
    Server **no cabeçalho da sessão**, e o prefixo diz de quem ele é. */
 .topo-server-nome {
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 20px;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -181,7 +181,7 @@
 
 .topo-server-sub {
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -205,7 +205,7 @@
 
 .relogio {
   font-size: var(--seele-t-dado);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   font-variant-numeric: tabular-nums;
 }
@@ -713,7 +713,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
 .voice_room-pessoa-marca {
   margin-left: auto;
   flex: 0 0 auto;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
 }
 
@@ -731,7 +731,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
@@ -858,7 +858,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
 .barra {
   display: block;
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   line-height: 16px;
   color: var(--seele-linha-forte);
   white-space: nowrap;
@@ -1039,7 +1039,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
   padding: 4px 12px;
   font-family: var(--seele-mono);
   font-size: var(--seele-t-dado);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--nucleo-fundo);
   background: var(--nucleo-acento);
   pointer-events: none;
@@ -1157,7 +1157,6 @@ button.voice_room-nome:hover { text-decoration: underline; }
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--seele-mono);
-  text-transform: uppercase;
 }
 
 /* `canal.cabecalho` substituído (rascunho da API 6, §3): o miolo da barra, no
@@ -1346,7 +1345,7 @@ button.linha-nome:hover { text-decoration: underline; }
   margin: 18px 0 4px;
   font-family: var(--seele-mono);
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -1382,7 +1381,7 @@ button.linha-nome:hover { text-decoration: underline; }
   gap: 8px;
   flex-wrap: wrap;
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
 }
 .mensagens .envio-frase { color: var(--seele-osso-apagado); }
 /* «enviando» é o estado de espera, e ele é discreto de propósito: quase toda
@@ -1402,7 +1401,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-osso);
   font: inherit;
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   padding: 2px 6px;
   cursor: pointer;
 }
@@ -1420,7 +1419,7 @@ button.linha-nome:hover { text-decoration: underline; }
   display: block;
   color: var(--seele-vermelho-alerta);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   padding-top: 4px;
 }
 /* A moldura do campo acompanha, para quem lê a caixa antes de ler a frase. */
@@ -1652,7 +1651,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
@@ -1675,7 +1674,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
@@ -1716,7 +1715,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
@@ -1859,7 +1858,6 @@ button.linha-nome:hover { text-decoration: underline; }
   min-height: 32px;
   border: 0;
   border-radius: 10px;
-  text-transform: uppercase;
 }
 
 .roster-sala-nome {
@@ -1883,8 +1881,7 @@ button.linha-nome:hover { text-decoration: underline; }
 .roster-sala-aqui {
   margin-left: auto;
   flex: 0 0 auto;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -1992,7 +1989,7 @@ button.linha-nome:hover { text-decoration: underline; }
   padding: 0 0 0 8px;
   border-left: 1px solid var(--seele-linha-forte);
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.18em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2104,7 +2101,7 @@ button.linha-nome:hover { text-decoration: underline; }
   align-items: center;
   gap: 8px;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
 }
 
 .pessoa-estados { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -2130,7 +2127,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: none;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .pastilha[data-estado="at"] { background: var(--seele-laranja-nerv); }
@@ -2185,7 +2182,7 @@ button.linha-nome:hover { text-decoration: underline; }
 
 .metrica .rotulo {
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.18em;
+  letter-spacing: 0.01em;
   font-weight: normal;
   color: var(--seele-osso-apagado);
 }
@@ -2244,7 +2241,7 @@ button.linha-nome:hover { text-decoration: underline; }
   padding: 0 14px;
   border-left: 1px solid var(--seele-linha);
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
 }
 
@@ -2330,7 +2327,6 @@ button.linha-nome:hover { text-decoration: underline; }
   font: inherit;
   font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-laranja-nerv);
   background: none;
   border: 1px solid var(--seele-laranja-nerv);
@@ -2475,7 +2471,7 @@ button.linha-nome:hover { text-decoration: underline; }
 .previa-convite-frase {
   color: var(--seele-osso-apagado);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -2485,7 +2481,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-osso);
   font: inherit;
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   padding: 2px 6px;
   cursor: pointer;
   flex: 0 0 auto;
@@ -2661,7 +2657,7 @@ button.linha-nome:hover { text-decoration: underline; }
   flex: 0 0 auto;
   font: inherit;
   font-size: 11px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   background: none;
   border: 1px solid var(--seele-linha-forte);
@@ -2862,7 +2858,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-mono);
   font-size: 12px;
   font-weight: normal;
-  letter-spacing: .04em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
   line-height: 1.5;
 }
@@ -2895,7 +2891,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-display);
   font-weight: var(--seele-cartela);
   font-size: 20px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   min-width: 0;
   overflow: hidden;
@@ -2925,7 +2921,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-tinta-no-acento);
   font-family: var(--seele-ui);
   font-size: 14px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   cursor: pointer;
   border-radius: var(--seele-raio-pilula);
   font-weight: 600;
@@ -2962,7 +2958,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-ui);
   font-weight: 700;
   font-size: 13px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   flex: 0 0 auto;
   border-bottom: 0;
   font-family:var(--seele-mono); font-weight:normal; font-size:14px; line-height:1.5;
@@ -2975,7 +2971,7 @@ button.linha-nome:hover { text-decoration: underline; }
   align-items: center;
   justify-content: center;
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 14px;
   color: var(--seele-osso);
   border: 1px solid var(--seele-linha-forte);
@@ -3116,7 +3112,6 @@ button.linha-nome:hover { text-decoration: underline; }
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 .painel-acao:hover { background: var(--seele-controle-hover); color: var(--seele-osso); border-color: var(--seele-controle-borda); }
@@ -3278,9 +3273,9 @@ button.linha-nome:hover { text-decoration: underline; }
 .roster .volume { margin: 0 0 6px; padding: 0 2px 0 42px; box-sizing: border-box; }
 
 /* ---------- a telemetria: uma pílula só ---------- */
-.metrica .rotulo { font-family: var(--seele-mono); font-size: 12px; letter-spacing: 0.04em; text-transform: none; color: var(--seele-rotulo-painel); }
+.metrica .rotulo { font-family: var(--seele-mono); font-size: 12px; letter-spacing: 0.01em; text-transform: none; color: var(--seele-rotulo-painel); }
 .telemetria .metrica { gap: 6px; font-family: var(--seele-mono); }
-.telemetria .rotulo { font-size: 12px; letter-spacing: 0.04em; }
+.telemetria .rotulo { font-size: 12px; letter-spacing: 0.01em; }
 
 @media (max-width: 1240px) { .telemetria { border-radius: var(--seele-raio-painel); } }
 
@@ -3503,7 +3498,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-azul-claro);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 .canais-servidor-chip[data-padrao="Unverified"] {
@@ -3536,7 +3531,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
   color: var(--seele-fosforo);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 :root:not([data-casca="celular"]) .voice_room-apagar { width: 28px; height: 28px; }
@@ -3753,14 +3748,14 @@ button.linha-nome:hover { text-decoration: underline; }
 
 /* ---------- as pessoas ---------- */
 :root:not([data-casca="celular"]) .pessoas-conta { font-size: 12px; text-transform: lowercase; letter-spacing: 0; }
-:root:not([data-casca="celular"]) .roster-sala { gap: 8px; font-size: 11px; letter-spacing: var(--seele-tracking-rotulo); color: var(--seele-rotulo-painel); text-transform: uppercase; }
+:root:not([data-casca="celular"]) .roster-sala { gap: 8px; font-size: 11px; letter-spacing: var(--seele-tracking-rotulo); color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) .roster-sala-nome::before { content: "\25BE"; margin-right: 8px; color: var(--seele-laranja-nerv); }
 :root:not([data-casca="celular"]) .roster-sala-conta::before { content: "\00b7\00a0"; }
 :root:not([data-casca="celular"]) .roster-sala-aqui { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :root:not([data-casca="celular"]) .roster .pessoa { padding: 4px 10px; min-height: 46px; }
 :root:not([data-casca="celular"]) .pessoa-nome { font-family: var(--seele-ui); font-size: 14px; }
 :root:not([data-casca="celular"]) .pessoa-diagnostico-resumo { font-size: 11px; color: var(--seele-rotulo-painel); }
-:root:not([data-casca="celular"]) .pastilha { min-height: 22px; padding: 0 10px; border-radius: var(--seele-raio-pilula); font-size: 11px; letter-spacing: 0.06em; }
+:root:not([data-casca="celular"]) .pastilha { min-height: 22px; padding: 0 10px; border-radius: var(--seele-raio-pilula); font-size: 11px; letter-spacing: 0.01em; }
 
 /* ---------- a telemetria ---------- */
 .telemetria-estado {
@@ -4356,3 +4351,432 @@ button.mensagem-citacao { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 /* PONTE-NO-SERVIDOR-FIM */
+
+/* ==========================================================================
+   Frequência (2.0): a operação em colunas de grafite.
+
+   Fonte: os protótipos aprovados pelo dono em 03/12/2026 (`shell.css` e
+   `room.css` do protótipo, captura `desktop-conversa.png`). A 0.19 desenhava
+   quatro painéis de vidro de 24px soltos sobre a grade de pontos; a 2.0 junta
+   as colunas, de borda a borda da janela, e separa navegação e conversa pelo
+   **tom** de cada uma e por uma borda de 1px:
+
+   - a trilha de servidores no tom mais fundo (`negro-absoluto`);
+   - salas, canais e pessoas no tom do meio — `color-mix` das duas superfícies,
+     e não um terceiro hex, para acompanhar o tema de um MOD que escreve
+     `fundo` e `painel` em `#tela-sessao`;
+   - a conversa no tom de cima (`negro-painel`).
+
+   No fim da folha de propósito: as regras da sessão foram reescritas quatro
+   vezes mais acima (o v3, a 0.9.0, a 0.19 e a mesa de texto da 1.0), e é a
+   ordem que decide. Com `#tela-sessao` no seletor, para empatar com as folhas
+   que carregam depois (`redesenho-019-mods.css`, `perfis.css`). Só pele: as
+   colunas, as gavetas e os pontos de quebra continuam sendo os de cima, e a
+   casca do celular tem a folha dela. Cores: só tokens e `color-mix`.
+   ========================================================================== */
+
+:root:not([data-casca="celular"]) #tela-sessao {
+  --freq-meio: color-mix(in srgb, var(--seele-negro-painel) 55%, var(--seele-negro-absoluto));
+  --freq-cabeca: color-mix(in srgb, var(--seele-negro-painel) 80%, var(--seele-negro-absoluto));
+  --freq-cabeca-altura: 72px;
+  background-color: var(--seele-negro-absoluto);
+  background-image: none;
+}
+
+/* ---------- as colunas, juntas ---------- */
+:root:not([data-casca="celular"]) #tela-sessao .paineis { gap: 0; padding: 0; }
+:root:not([data-casca="celular"]) #tela-sessao .paineis > .painel {
+  border: 0;
+  border-right: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: var(--freq-meio);
+}
+:root:not([data-casca="celular"]) #tela-sessao .paineis > .painel-linha { background: var(--seele-negro-painel); }
+:root:not([data-casca="celular"]) #tela-sessao .paineis > .painel-pessoas { border-right: 0; border-left: 1px solid var(--seele-linha); }
+:root:not([data-casca="celular"]) #tela-sessao .paineis > .trilha {
+  padding: 16px 0;
+  gap: 11px;
+  border: 0;
+  border-right: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: var(--seele-negro-absoluto);
+}
+:root:not([data-casca="celular"]) #tela-sessao .barra-janela,
+:root:not([data-casca="celular"]) #tela-sessao ~ .barra-janela { background: var(--seele-negro-absoluto); border-bottom-color: var(--seele-linha); }
+
+/* ---------- a trilha de servidores ---------- */
+:root:not([data-casca="celular"]) #tela-sessao .trilha-titulo,
+:root:not([data-casca="celular"]) #tela-sessao .trilha-grupo { font-family: var(--seele-ui); font-size: 11px; font-weight: 600; letter-spacing: 0; color: var(--seele-rotulo-painel); }
+:root:not([data-casca="celular"]) #tela-sessao .trilha-item {
+  width: 44px;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: var(--seele-raio-icone);
+  background: var(--seele-controle-hover);
+  color: var(--seele-osso-apagado);
+  font-family: var(--seele-display);
+  font-weight: var(--seele-peso-titulo);
+  font-size: 14px;
+  letter-spacing: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-outro:hover,
+:root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-outro:focus-visible {
+  background: color-mix(in srgb, var(--seele-osso) 14%, transparent);
+  color: var(--seele-osso);
+  border-color: transparent;
+}
+/* O servidor em que se está: o contorno no laranja claro e a barra do canto,
+   como no protótipo. A barra sozinha não é o sinal: há o `aria-current`. */
+:root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-atual {
+  border-color: var(--seele-laranja-hover);
+  background: var(--seele-laranja-fraco);
+  color: var(--seele-laranja-claro);
+}
+:root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-atual::before { left: -15px; top: 10px; width: 4px; height: 23px; border-radius: 0 4px 4px 0; background: var(--seele-laranja-nerv); }
+:root:not([data-casca="celular"]) #tela-sessao .trilha-mais {
+  width: 44px;
+  height: 44px;
+  border: 1px dashed var(--seele-linha-forte);
+  border-radius: var(--seele-raio-icone);
+  background: none;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) #tela-sessao .trilha-mais:hover { border-color: var(--seele-rotulo-painel); color: var(--seele-osso); background: var(--seele-controle); }
+
+/* ---------- salas, canais e quem opera ---------- */
+:root:not([data-casca="celular"]) #tela-sessao .painel-canais { padding: 0 0 0; gap: 0; }
+/* O nome do servidor no alto da coluna, na altura do cabeçalho da conversa:
+   as duas faixas de 72px se encontram numa linha só, como no protótipo. */
+:root:not([data-casca="celular"]) #tela-sessao .canais-servidor {
+  display: flex;
+  align-items: center;
+  min-height: var(--freq-cabeca-altura);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--seele-linha);
+}
+:root:not([data-casca="celular"]) #tela-sessao .canais-servidor-linha { flex: 1 1 auto; min-width: 0; }
+:root:not([data-casca="celular"]) #tela-sessao .canais-servidor-nome {
+  font-family: var(--seele-display);
+  font-weight: var(--seele-peso-titulo);
+  font-size: var(--seele-t-secao);
+  letter-spacing: -0.01em;
+}
+:root:not([data-casca="celular"]) #tela-sessao .canais-servidor-chip { min-height: 20px; padding: 0 8px; border-radius: var(--seele-raio-miudo); font-family: var(--seele-ui); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+:root:not([data-casca="celular"]) #tela-sessao .canais-rolagem { padding: 20px 11px 12px; }
+:root:not([data-casca="celular"]) #tela-sessao .canais-cabeca { padding: 0 9px 6px; }
+:root:not([data-casca="celular"]) #tela-sessao .canais-cabeca-linhas { margin-top: 20px; }
+:root:not([data-casca="celular"]) #tela-sessao .canais-cabeca .painel-titulo {
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-rotulo);
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao .painel-acao {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  background: none;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao .painel-acao:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+
+/* Um canal: a linha inteira é o alvo, e o aberto é a seleção — laranja fraco
+   de fundo, laranja claro na letra, como o item atual do protótipo. */
+:root:not([data-casca="celular"]) #tela-sessao .linha {
+  min-height: 38px;
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: none;
+  color: var(--seele-osso-apagado);
+  font-family: var(--seele-ui);
+  font-size: 14px;
+}
+:root:not([data-casca="celular"]) #tela-sessao .linha:hover { background: var(--seele-controle); color: var(--seele-osso); }
+:root:not([data-casca="celular"]) #tela-sessao .linha.aberto {
+  background: var(--seele-laranja-fraco);
+  color: var(--seele-laranja-claro);
+  font-weight: 600;
+}
+:root:not([data-casca="celular"]) #tela-sessao .linha-cerquilha { color: var(--seele-rotulo-painel); }
+:root:not([data-casca="celular"]) #tela-sessao .linha.aberto .linha-cerquilha { color: var(--seele-laranja-nerv); }
+
+/* Uma sala de voz: sem cartão. O nome é uma linha como a do canal; quem está
+   dentro desce recuado embaixo, e a sala em que se está ganha o fundo de
+   controle, não o laranja — o laranja é do canal aberto. */
+:root:not([data-casca="celular"]) #tela-sessao .voice_room {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: none;
+}
+:root:not([data-casca="celular"]) #tela-sessao .voice_room:hover { background: var(--seele-controle); }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room.aberto { background: var(--seele-controle); border: 0; }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-nome { font-family: var(--seele-ui); font-size: 14px; color: var(--seele-osso); }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-nome::before { content: none; }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-ocupacao {
+  padding: 1px 6px;
+  border-radius: var(--seele-raio-miudo);
+  background: var(--seele-controle-hover);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa { font-size: 13px; color: var(--seele-osso-apagado); }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-pessoa::before { content: none; }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-dentro { padding-left: 16px; }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-aqui { min-height: 20px; padding: 0 8px; border-radius: var(--seele-raio-miudo); font-size: 11px; font-weight: 600; letter-spacing: 0; }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-entrar {
+  min-height: 36px;
+  border: 1px solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-controle);
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-entrar:hover { background: var(--seele-controle-hover); border-color: var(--seele-controle-borda); }
+:root:not([data-casca="celular"]) #tela-sessao .voice_room-entrar.aqui { border-color: var(--seele-controle-borda); color: var(--seele-osso); }
+:root:not([data-casca="celular"]) #tela-sessao :is(.voice_room-apagar, .linha-apagar, .linha-renomear) {
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+  background: none;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao :is(.voice_room-apagar, .linha-apagar, .linha-renomear):hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+
+/* Quem opera: a faixa do pé da coluna, com a borda de cima e o tom de baixo,
+   e não mais um cartão de vidro solto. */
+:root:not([data-casca="celular"]) #tela-sessao .operador {
+  margin: auto 0 0;
+  padding: 14px;
+  border: 0;
+  border-top: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 60%, var(--seele-negro-painel));
+}
+:root:not([data-casca="celular"]) #tela-sessao .operador-nome { font-family: var(--seele-ui); font-weight: 600; font-size: 13px; }
+:root:not([data-casca="celular"]) #tela-sessao .operador-inicial { border-radius: var(--seele-raio-icone); }
+:root:not([data-casca="celular"]) #tela-sessao :is(.operador-glifo, .operador-config) {
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: var(--nucleo-vidro);
+  color: var(--nucleo-texto);
+}
+:root:not([data-casca="celular"]) #tela-sessao :is(.operador-glifo, .operador-config):hover { background: var(--nucleo-vidro-aceso); }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador :is(#botao-mudo, #botao-surdo, #botao-server-sessao, #operador-sair, #operador-vista, #operador-camera) {
+  height: 40px;
+  min-height: 40px;
+  border-radius: var(--seele-raio);
+}
+
+/* ---------- a conversa: o cabeçalho do canal ---------- */
+:root:not([data-casca="celular"]) #tela-sessao .linha-barra {
+  min-height: var(--freq-cabeca-altura);
+  padding: 0 clamp(16px, 2.2vw, 36px);
+  border-bottom: 1px solid var(--seele-linha);
+  background: var(--freq-cabeca);
+}
+:root:not([data-casca="celular"]) #tela-sessao :is(.linha-nome, button.linha-nome) {
+  font-family: var(--seele-display);
+  font-weight: var(--seele-peso-titulo);
+  font-size: var(--seele-t-titulo);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+:root:not([data-casca="celular"]) #tela-sessao .linha-barra-cerquilha { color: var(--seele-rotulo-painel); }
+:root:not([data-casca="celular"]) #tela-sessao .linha-sub { font-size: 12px; color: var(--seele-osso-apagado); }
+:root:not([data-casca="celular"]) #tela-sessao .linha-buscar {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--seele-raio);
+  background: none;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) #tela-sessao :is(.linha-buscar:hover, .linha-buscar[aria-expanded="true"]) { background: var(--seele-controle-hover); color: var(--seele-osso); }
+
+/* ---------- a conversa: as mensagens ----------
+   Avatar de 40px à esquerda, nome e hora numa linha, o corpo embaixo — o
+   desenho do protótipo, que a segunda passada da 0.19 tinha trocado por uma
+   linha de terminal (hora na calha, `autor ▸ corpo`). A continuação de uma
+   rajada não repete avatar nem nome, e a calha do avatar recebe a hora, como
+   no v3: um dado que só o ponteiro revela não está na tela. */
+:root:not([data-casca="celular"]) #tela-sessao .mensagens { padding: 16px clamp(16px, 2.2vw, 36px); gap: 2px; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem,
+:root:not([data-casca="celular"]) #tela-sessao .mensagem:not(.mensagem-segue) {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: start;
+  padding: 2px 0;
+  border: 0;
+  min-height: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao .mensagem:not(.mensagem-segue) { margin-top: 14px; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagens-dia + .mensagem,
+:root:not([data-casca="celular"]) #tela-sessao .mensagens > li:first-child { margin-top: 0; }
+:root:not([data-casca="celular"]) #tela-sessao :is(.mensagem-avatar, .mensagem.propria .mensagem-avatar) {
+  display: flex;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--seele-raio-icone);
+  background-color: var(--seele-controle-hover);
+  color: var(--seele-osso);
+  font-family: var(--seele-display);
+  font-weight: var(--seele-peso-titulo);
+  font-size: 14px;
+}
+:root:not([data-casca="celular"]) #tela-sessao .mensagem.propria .mensagem-avatar { background-color: var(--seele-laranja-fraco); color: var(--seele-laranja-claro); }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-conteudo { display: flex; flex-direction: column; gap: 2px; max-width: 76ch; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-cabeca { display: flex; align-items: baseline; gap: 8px; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-autor { font-family: var(--seele-ui); font-weight: 600; font-size: 15px; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-autor::after { content: none; }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem.propria .mensagem-autor { color: var(--seele-laranja-claro); }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-hora {
+  position: static;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao .mensagem-hora-calha {
+  position: static;
+  width: 40px;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+  font-family: var(--seele-ui);
+  font-size: 11px;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao .mensagem .corpo { display: block; font-size: 15px; line-height: 1.55; color: var(--seele-osso); }
+:root:not([data-casca="celular"]) #tela-sessao .mensagem .anexo { border-radius: var(--seele-raio-cartao); }
+:root:not([data-casca="celular"]) #tela-sessao .mensagens-dia { gap: 12px; font-family: var(--seele-ui); font-size: 12px; font-weight: 600; text-transform: none; color: var(--seele-rotulo-painel); }
+:root:not([data-casca="celular"]) #tela-sessao :is(.mensagens-dia::before, .mensagens-dia::after) { flex: 1 1 auto; background: var(--seele-linha); opacity: 1; }
+
+/* ---------- o compositor: o campo e o Enviar ----------
+   O campo é uma caixa de 8px no tom do campo, com a borda que acende no foco;
+   ao lado, o Enviar no laranja do principal. O rótulo de cima («Sua mensagem
+   em #canal») continua no documento para o leitor de tela e fica fora da
+   vista: o campo já diz onde se escreve. */
+:root:not([data-casca="celular"]) #tela-sessao .compor {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "rotulo rotulo rotulo"
+    "caixa anexar enviar"
+    "ferr ferr ferr";
+  margin: 0;
+  padding: 14px clamp(16px, 2.2vw, 36px) 12px;
+  border: 0;
+  border-top: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: var(--seele-negro-painel);
+  column-gap: 10px;
+  row-gap: 6px;
+}
+:root:not([data-casca="celular"]) #tela-sessao #form-mensagem > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa {
+  margin: 0;
+  padding: 0 4px 0 14px;
+  min-height: 46px;
+  border: 1px solid var(--seele-campo-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-campo);
+  align-items: center;
+}
+:root:not([data-casca="celular"]) #tela-sessao .compor > .compor-caixa:focus-within { border-color: var(--seele-laranja-nerv); }
+:root:not([data-casca="celular"]) #tela-sessao .compor:has(textarea:focus-visible) > .compor-caixa { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+:root:not([data-casca="celular"]) #tela-sessao .compor-caixa .prompt { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao .compor-caixa textarea { font-family: var(--seele-ui); font-size: 15px; background: none; border: 0; }
+/* O anexo, só o ícone, entre o campo e o Enviar: o mesmo alvo de 46px. */
+:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar { grid-area: anexar; margin: 0; align-self: center; width: 46px; min-height: 46px; border-radius: var(--seele-raio); }
+:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-anexar:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
+:root:not([data-casca="celular"]) #tela-sessao .compor > #botao-enviar {
+  grid-area: enviar;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: var(--seele-raio);
+  font-weight: 650;
+}
+:root:not([data-casca="celular"]) #tela-sessao .compor > .compositor-ferramentas { margin: 0; }
+
+/* ---------- as pessoas ---------- */
+/* O título da coluna é título, e não uma faixa laranja: o laranja é da ação
+   principal, e «Pessoas» não é uma. Mesma altura do cabeçalho da conversa. */
+:root:not([data-casca="celular"]) #tela-sessao .pessoas-cartela {
+  min-height: var(--freq-cabeca-altura);
+  padding: 0 18px;
+  border-bottom: 1px solid var(--seele-linha);
+  background: none;
+  color: var(--seele-osso);
+  font-family: var(--seele-display);
+  font-weight: var(--seele-peso-titulo);
+  font-size: var(--seele-t-secao);
+  letter-spacing: -0.01em;
+}
+:root:not([data-casca="celular"]) #tela-sessao .pessoas-cartela .pessoas-conta,
+:root:not([data-casca="celular"]) #tela-sessao .pessoas-cartela > span + span {
+  font-family: var(--seele-ui);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--seele-osso-apagado);
+}
+:root:not([data-casca="celular"]) #tela-sessao .roster-sala {
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-rotulo);
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao .roster-sala-nome::before { content: none; }
+:root:not([data-casca="celular"]) #tela-sessao .roster .pessoa { border-radius: var(--seele-raio); }
+:root:not([data-casca="celular"]) #tela-sessao .roster .pessoa:hover { background: var(--seele-controle); }
+:root:not([data-casca="celular"]) #tela-sessao .pessoa-avatar { border-radius: var(--seele-raio-icone); font-family: var(--seele-display); font-weight: var(--seele-peso-titulo); }
+:root:not([data-casca="celular"]) #tela-sessao .pessoa-nome { font-family: var(--seele-ui); font-weight: 600; font-size: 13px; }
+:root:not([data-casca="celular"]) #tela-sessao .pastilha { border-radius: var(--seele-raio-miudo); font-family: var(--seele-ui); font-weight: 600; letter-spacing: 0; }
+
+/* ---------- a telemetria ----------
+   Rodapé discreto, de borda a borda, sem pílulas: rótulo apagado, valor claro.
+   O estado da sala ainda é a única pastilha com cor, porque é a única que muda
+   o que se pode fazer. */
+:root:not([data-casca="celular"]) #tela-sessao .telemetria {
+  margin: 0;
+  padding: 4px 12px;
+  gap: 2px 14px;
+  border: 0;
+  border-top: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: var(--seele-negro-absoluto);
+}
+:root:not([data-casca="celular"]) #tela-sessao .telemetria .metrica { padding: 2px 0; background: none; border-radius: 0; font-family: var(--seele-ui); font-size: 11px; }
+:root:not([data-casca="celular"]) #tela-sessao .telemetria .rotulo { font-size: 11px; font-weight: 500; color: var(--seele-rotulo-painel); }
+:root:not([data-casca="celular"]) #tela-sessao .telemetria-estado { padding: 1px 8px; border-radius: var(--seele-raio-miudo); font-family: var(--seele-ui); font-weight: 650; font-size: 11px; }
+
+/* ---------- a navegação estreita e os avisos ---------- */
+:root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao {
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: var(--freq-cabeca);
+}
+:root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button { border-radius: var(--seele-raio); }
+:root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button[aria-expanded="true"] { color: var(--seele-laranja-claro); border-color: transparent; background: var(--seele-laranja-fraco); }
+:root:not([data-casca="celular"]) #tela-sessao :is(.veredito, #aviso-fone) { border-radius: var(--seele-raio-cartao); }

@@ -36,7 +36,7 @@ main {
   background: var(--seele-vidro);
 }
 .diag-marca { display: flex; align-items: center; gap: 12px; }
-.diag-marca-rotulo { margin: 0; font-size: 11px; letter-spacing: var(--seele-tracking-rotulo); text-transform: uppercase; color: var(--seele-rotulo-painel); }
+.diag-marca-rotulo { margin: 0; font-size: 11px; letter-spacing: var(--seele-tracking-rotulo); color: var(--seele-rotulo-painel); }
 .diag-campo { display: flex; flex-direction: column; gap: 8px; }
 .diag-dica { margin: 0; font-family: var(--seele-ui); font-size: 12px; color: var(--seele-osso-apagado); }
 .diag-etapas {
@@ -59,7 +59,7 @@ main {
 textarea[aria-invalid="true"] { border-color: var(--seele-vermelho-alerta); }
 .diag-bruto { font-size: 12px; color: var(--seele-osso-apagado); }
 .diag-bruto:has(pre:empty) { display: none; }
-.diag-bruto > summary { cursor: pointer; min-height: 24px; letter-spacing: var(--seele-tracking-rotulo); text-transform: uppercase; }
+.diag-bruto > summary { cursor: pointer; min-height: 24px; letter-spacing: var(--seele-tracking-rotulo); }
 .diag-bruto > pre { margin-top: 10px; }
 .diag-marca img { display: block; flex: 0 0 auto; }
 h1 {
@@ -90,7 +90,6 @@ textarea::placeholder { color: var(--seele-rotulo-painel); }
 textarea:focus { outline: none; border-color: var(--seele-laranja-nerv); }
 .diag-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 button, a.diag-primario {
-  text-transform: uppercase;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;

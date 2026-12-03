@@ -104,7 +104,7 @@
   padding: 2px 12px;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   border: var(--seele-b) solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -422,7 +422,7 @@
   padding: 10px 14px;
   font-family: var(--seele-mono);
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-azul-claro);
   background: color-mix(in srgb, var(--seele-azul-fraco) 70%, transparent);
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-padrao-azul) 40%, transparent);
@@ -445,7 +445,7 @@
 .portaria-diz {
   font-family: var(--seele-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -476,7 +476,7 @@
   color: var(--seele-osso-apagado);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .portaria-veredito-sim {

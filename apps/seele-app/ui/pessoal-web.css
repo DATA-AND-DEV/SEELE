@@ -148,9 +148,8 @@
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 1;
-  text-transform: uppercase;
   color: var(--seele-fosforo);
 }
 .pessoal-web[data-fase="dentro"] .pessoal-web-estado::before { content: "\25CF"; }
@@ -208,7 +207,6 @@
   font-weight: 400;
   color: var(--seele-rotulo-painel);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   margin: 0;
 }
 .pessoal-web-texto {
@@ -367,8 +365,8 @@
   border: 1px solid color-mix(in srgb, var(--seele-fosforo) 45%, transparent);
   border-radius: var(--seele-raio-pilula);
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
-  font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.06em; line-height: 1;
-  text-transform: uppercase; color: var(--seele-fosforo); white-space: nowrap;
+  font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.01em; line-height: 1;
+ color: var(--seele-fosforo); white-space: nowrap;
 }
 .pessoal-web-estado-topo::before { content: "\25CF"; }
 .pessoal-web-tempo { font-family: var(--seele-mono); font-size: 12px; color: var(--seele-rotulo-painel); font-variant-numeric: tabular-nums; }
@@ -397,7 +395,7 @@
   .pessoal-web-participante-papel {
     display: inline-flex; align-items: center; min-height: 20px; padding: 0 10px;
     border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio-pilula);
-    font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.06em; color: var(--seele-osso-apagado);
+    font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.01em; color: var(--seele-osso-apagado);
   }
   /* A barra de ações, na base do painel. */
   .pessoal-web-rodape { margin: auto auto 0; max-width: 100%; width: fit-content; background: color-mix(in srgb, var(--seele-osso) 5%, transparent); }
@@ -467,7 +465,7 @@
   .pessoal-web-rodape { border: 0; border-top: 1px solid var(--seele-vidro-borda); border-radius: 0; background: none; max-width: none; width: 100%; margin: 0; padding: 10px 8px 12px; gap: 4px; justify-content: space-around; }
   .pessoal-web .pessoal-web-rodape > button {
     flex: 1 1 0; flex-direction: column; gap: 6px; min-width: 44px; min-height: 44px; width: auto; padding: 0;
-    border: 0; background: none; font-size: 10px; letter-spacing: 0.06em; color: var(--seele-osso-apagado);
+    border: 0; background: none; font-size: 10px; letter-spacing: 0.01em; color: var(--seele-osso-apagado);
     container-type: inline-size;
   }
   .pessoal-web .pessoal-web-rodape > button:hover { background: none; }

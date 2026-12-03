@@ -228,7 +228,7 @@
   flex-direction: column;
   gap: 3px;
   font-size: var(--seele-t-corpo);
-  letter-spacing: 0.16em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
 }
 
@@ -236,7 +236,7 @@
 .boot-sistema {
   margin: 0;
   font-size: 11px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -372,9 +372,9 @@
    cartela é o que diz isso sem uma segunda cor nem uma segunda borda. */
 .boot-conectar {
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 17px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
 }
 
 
@@ -583,7 +583,7 @@
   font-family: var(--seele-mono);
   font-size: 12px;
   line-height: 18px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   white-space: normal;
 }
@@ -635,7 +635,7 @@
 
 .boot-saidas > button {
   width: 100%;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.01em;
   padding: 14px 16px;
 }
 
@@ -735,8 +735,7 @@
 .boot-nome-publico > summary {
   cursor: pointer;
   font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
   padding: 6px 0;
 }
@@ -971,7 +970,7 @@
 
 .boot-nome {
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 32px;
   line-height: 1;
   letter-spacing: 0.02em;
@@ -981,7 +980,6 @@
 .boot-marca-sub {
   font-size: 12px;
   letter-spacing: 0;
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -1174,7 +1172,7 @@
   margin: 0;
   color: var(--seele-laranja-nerv);
   font-size: 12px;
-  letter-spacing: .06em;
+  letter-spacing: 0.01em;
   flex-basis: 100%;
 }
 
@@ -1350,7 +1348,7 @@
   font-family: var(--seele-ui);
   font-size: 14px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
 
@@ -1693,7 +1691,6 @@
   font-size: 11px;
   font-weight: 400;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 #tela-boot .inicio-conectar h2 {
@@ -1788,7 +1785,7 @@
   background: transparent;
   font-family: var(--seele-mono);
   font-size: 18px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
 #tela-boot #boot-copiar-codigo { min-height: 36px; margin-left: auto; padding: 0 16px; }
@@ -1918,7 +1915,7 @@
 }
 
 @media (max-width: 1100px) {
-  #tela-boot #boot-codigo-valor { font-size: 15px; letter-spacing: 0.04em; }
+  #tela-boot #boot-codigo-valor { font-size: 15px; letter-spacing: 0.01em; }
 }
 
 
@@ -1957,7 +1954,7 @@
   border-radius: var(--seele-raio-pilula);
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
   color: var(--seele-fosforo);
-  font-size: 11px; letter-spacing: 0.06em;
+  font-size: 11px; letter-spacing: 0.01em;
 }
 #tela-boot .boot-faixa-texto { flex: 1 1 auto; min-width: 0; }
 #tela-boot .boot-faixa-web .botao-fantasma {
@@ -1974,7 +1971,7 @@
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-marca { gap: 10px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-simbolo { width: 40px; height: 40px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-nome {
-  font-size: 28px; font-weight: 800; letter-spacing: 0.06em; color: var(--seele-osso);
+  font-size: 28px; font-weight: 700; letter-spacing: 0.01em; color: var(--seele-osso);
 }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-marca-texto { gap: 4px 20px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-marca-sub {
@@ -2013,7 +2010,7 @@
 #tela-boot .boot-painel-rotulo, #tela-boot .boot-hospedar-titulo {
   display: block; margin: 0;
   font-family: var(--seele-mono); font-size: 11px; font-weight: 400; line-height: 1.6;
-  letter-spacing: var(--seele-tracking-rotulo); text-transform: uppercase;
+  letter-spacing: var(--seele-tracking-rotulo);
   color: var(--seele-rotulo-painel);
 }
 #tela-boot .boot-painel-titulo {
@@ -2112,7 +2109,7 @@
 #tela-boot:not(:has(.inicio-introducao)) #boot-codigo-titulo,
 #tela-boot:not(:has(.inicio-introducao)) #boot-amigos-titulo {
   margin: 0; font-family: var(--seele-mono); font-size: 11px; font-weight: 400; letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase; color: var(--seele-rotulo-painel);
+ color: var(--seele-rotulo-painel);
 }
 #tela-boot:not(:has(.inicio-introducao)) #boot-codigo-estado {
   color: var(--seele-fosforo); font-family: var(--seele-mono); font-size: 12px;
@@ -2189,7 +2186,7 @@
 #tela-boot:has(.larga-hospedar) .boot-fora { order: 2; }
 
 /* ---- ajustes da segunda passada */
-#tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-nome { font-size: 24px; letter-spacing: 0.1em; }
+#tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-nome { font-size: 24px; letter-spacing: 0.01em; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-linha { padding-right: 16px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq li:hover .servidor-linha,
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq li:focus-within .servidor-linha { padding-right: 64px; }
@@ -2228,7 +2225,7 @@
    código usa o corpo menor, e abaixo de 1340 px as ações descem para uma
    fileira própria. */
 @media (min-width: 1101px) and (max-width: 1500px) {
-  #tela-boot #boot-codigo-valor { font-size: 15px; letter-spacing: 0.04em; }
+  #tela-boot #boot-codigo-valor { font-size: 15px; letter-spacing: 0.01em; }
   #tela-boot:not(:has(.inicio-introducao)) .amigo-texto { flex-direction: column; align-items: stretch; gap: 0; }
   #tela-boot:not(:has(.inicio-introducao)) .amigo-nome { flex: none; width: 100%; max-width: none; }
   #tela-boot:not(:has(.inicio-introducao)) .amigo-detalhe { flex-direction: column; }

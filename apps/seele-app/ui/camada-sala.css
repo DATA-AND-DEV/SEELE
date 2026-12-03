@@ -29,7 +29,7 @@
 .perfil-sala-codigo input {
   flex: 1;
   min-width: 0;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
 }
 
 .perfil-sala-receber {
@@ -123,7 +123,7 @@
 
 .perfil-agenda-amigo {
   color: var(--seele-padrao-azul);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
 }
 
 /* A vista da ligação pessoal (0.17): a grade da chamada, o palco e o operador
@@ -278,7 +278,7 @@
   padding: 2px 8px;
   border: 1px solid var(--seele-linha-forte);
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   white-space: nowrap;
 }
@@ -391,7 +391,7 @@
   padding-left: 12px;
   border-left: 2px solid var(--seele-padrao-azul);
   color: var(--seele-osso);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -434,7 +434,7 @@
   font-family: var(--seele-display);
   font-weight: 700;
   font-size: 17px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   background: none;
   border: 0;
@@ -455,7 +455,7 @@
 
 .amigo-codigo {
   white-space: nowrap;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   font-size: var(--seele-t-dado);
   color: var(--seele-osso-apagado);
 }
@@ -473,7 +473,7 @@
   padding: 0 20px;
   font: inherit;
   font-size: var(--seele-t-dado);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   color: var(--seele-negro-absoluto);
   background: var(--seele-laranja-nerv);
   border: 1px solid var(--seele-laranja-nerv);
@@ -499,7 +499,7 @@
   padding: 4px 2px;
   font: inherit;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   background: none;
   border: 0;
@@ -621,7 +621,7 @@
 /* No centro, o SEU CÓDIGO é a peça de cima: o código grande, para ler e copiar. */
 .boot-centro .boot-codigo #boot-codigo-valor {
   font-size: 20px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   padding: 10px 12px;
 }
 
@@ -728,9 +728,9 @@
   justify-content: center;
   border: 1px solid var(--seele-linha-forte);
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 15px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
   background: var(--seele-negro-absoluto);
   border-radius: var(--seele-raio);

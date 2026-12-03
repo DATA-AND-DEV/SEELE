@@ -200,7 +200,7 @@
   background: var(--seele-controle);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   overflow: hidden;
   white-space: nowrap;
@@ -295,7 +295,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem::before { content: "MOD · "; }
@@ -382,7 +381,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -474,7 +472,7 @@
   text-transform: lowercase;
   color: var(--seele-osso);
 }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { text-transform: uppercase; }
+:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { }
 :root:not([data-casca="celular"]) .superficie-de-mod label.regiao-de-mod-parte:not([data-forma="interruptor"]) { gap: 8px; }
 :root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, .regiao-de-mod-area, select.regiao-de-mod-escolha) {
   font-family: var(--seele-ui);
@@ -538,7 +536,7 @@
   max-width: 100%;
   text-transform: lowercase;
 }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { text-transform: uppercase; }
+:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { }
 :root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
   font-family: var(--seele-mono);
   font-weight: 400;

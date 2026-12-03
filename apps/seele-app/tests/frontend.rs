@@ -11939,7 +11939,10 @@ fn a_entrada_desenha_a_marca_nova_e_nenhuma_citacao_do_anime() {
     }
 
     // E o nome tem de sair na face embarcada, não numa qualquer: a folha diz
-    // Saira Condensed 900, e `--seele-display` é o nome dela nesta casa.
+    // Inter Tight 700, e `--seele-display` é o nome dela nesta casa. Era
+    // Saira Condensed 900 até a 0.19; a 2.0 (Frequência) tirou o 900 das
+    // folhas porque a Inter Tight embarcada para em 700 (`fontes.css`), e um
+    // peso que nenhum arquivo serve é um peso que o navegador escolhe sozinho.
     let folha = without_comments(&read("ui/tela-boot.css"));
     let Some(depois) = folha.split(".boot-nome {").nth(1) else {
         panic!("`tela-boot.css` não pinta mais `.boot-nome`");
@@ -11948,8 +11951,8 @@ fn a_entrada_desenha_a_marca_nova_e_nenhuma_citacao_do_anime() {
         panic!("a regra de `.boot-nome` nunca fecha");
     };
     assert!(
-        regra.contains("var(--seele-display)") && regra.contains("900"),
-        "o nome da marca não sai na Saira Condensed 900:\n{regra}"
+        regra.contains("var(--seele-display)") && regra.contains("font-weight: 700"),
+        "o nome da marca não sai na Inter Tight 700:\n{regra}"
     );
 }
 

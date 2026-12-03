@@ -75,7 +75,6 @@
   font-weight: 400;
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -183,7 +182,7 @@
 
 :root[data-casca="celular"] .cel-folha-sinal-estado {
   font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -383,7 +382,7 @@
   overflow-wrap: anywhere;
 }
 
-:root[data-casca="celular"] #bateria .bateria-nome::first-letter { text-transform: uppercase; }
+:root[data-casca="celular"] #bateria .bateria-nome::first-letter { }
 :root[data-casca="celular"] #bateria .bateria-nome::before { display: none; }
 
 :root[data-casca="celular"] #bateria .bateria-frase {
@@ -537,7 +536,7 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: calc(var(--seele-t-dado) * var(--cel-escala));
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
 }
 
 /* Os dois à direita, juntos: as duas margens automáticas dividiriam o vão. */
@@ -559,7 +558,7 @@
   padding-left: 12px;
   font-family: var(--nucleo-pilha);
   font-size: calc(var(--seele-t-dado) * var(--cel-escala));
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
   color: var(--nucleo-texto);
   background: var(--nucleo-painel);
   border: 1px solid var(--nucleo-acento);
@@ -633,8 +632,7 @@
 :root[data-casca="celular"] #mods-aceite .mods-eyebrow {
   font-family: var(--seele-mono);
   font-size: calc(11px * var(--cel-escala));
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-claro);
   gap: 0;
 }
@@ -651,7 +649,7 @@
   text-transform: lowercase;
 }
 
-:root[data-casca="celular"] #mods-aceite .mods-titulo::first-letter { text-transform: uppercase; }
+:root[data-casca="celular"] #mods-aceite .mods-titulo::first-letter { }
 
 :root[data-casca="celular"] #mods-aceite .mods-corpo-geral {
   padding: 12px calc(20px + var(--cel-seguro-dir)) 0 calc(20px + var(--cel-seguro-esq));
@@ -746,7 +744,6 @@
 }
 
 :root[data-casca="celular"] :is(#cel-folha-mensagem, #cel-folha-anexar) .cel-folha-acoes > button::first-letter {
-  text-transform: uppercase;
 }
 
 /* ------------------------------------------------- o perfil público (0.19)

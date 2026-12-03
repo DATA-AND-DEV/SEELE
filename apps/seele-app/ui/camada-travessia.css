@@ -62,7 +62,7 @@
 .travessia-acoes > button {
   flex: 1 1 140px;
   min-height: 44px;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.01em;
 }
 
 #travessia-prosseguir { flex: 2 1 240px; }
@@ -96,7 +96,6 @@
   margin: 0;
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-laranja-nerv);
   font-family: var(--seele-ui);
   font-weight: 500;

@@ -158,7 +158,7 @@
   gap: 8px;
   font: inherit;
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   text-align: left;
   color: var(--seele-osso);
   background: var(--seele-controle);
@@ -238,7 +238,6 @@
   font-size: var(--seele-t-rotulo);
   font-weight: normal;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-osso-apagado);
 }
 
@@ -318,7 +317,7 @@
 
 .server-dispositivo-marca {
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   padding: 0 10px;
   border: 1px solid var(--seele-controle-borda);
@@ -345,7 +344,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 1.6;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
   overflow-wrap: anywhere;
 }
@@ -467,7 +466,7 @@
    única coisa nesta lista que a pessoa vai procurar com o olho. */
 .server-atalho-tecla {
   font-size: 12px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   color: var(--seele-laranja-nerv);
   background: var(--seele-negro-absoluto);
@@ -647,7 +646,7 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   padding: 0 14px;
   cursor: pointer;
   flex: 0 0 auto;
@@ -749,7 +748,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 1.6;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
   overflow-wrap: anywhere;
 }
@@ -891,7 +890,7 @@
 
 .aparencia-estado {
   font-size: 9px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
 }
 
@@ -899,7 +898,7 @@
   font-family: var(--seele-display);
   font-weight: 700;
   font-size: 13px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
 }
 
 /* Os detalhes sob demanda — U30.
@@ -1107,7 +1106,6 @@
   line-height: 1.6;
   letter-spacing: var(--seele-tracking-rotulo);
   color: var(--seele-rotulo-painel);
-  text-transform: uppercase;
 }
 
 .server-painel-secao > * {
@@ -1600,7 +1598,7 @@
   font-family: var(--seele-ui);
   font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
 }
 #painel-mods .mods-aba:hover { color: var(--seele-osso); }
 #painel-mods .mods-aba[aria-selected="true"] {
@@ -1688,7 +1686,7 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   border: 1px solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -1829,9 +1827,9 @@
     letter-spacing: -0.045em;
     text-transform: lowercase;
   }
-  .server-marca-titulo::first-letter { text-transform: uppercase; }
+  .server-marca-titulo::first-letter { }
 
-  .server-grupo { padding: 14px 12px 4px; letter-spacing: 0.12em; }
+  .server-grupo { padding: 14px 12px 4px; letter-spacing: 0.01em; }
   .server-marca + .server-grupo { padding-top: 8px; }
 
   .server-secao {
@@ -1842,7 +1840,7 @@
   }
   .server-secao-icone { display: none; }
   .server-secao-nome { text-transform: lowercase; }
-  .server-secao-nome::first-letter { text-transform: uppercase; }
+  .server-secao-nome::first-letter { }
   #secao-mods .server-secao-nome { text-transform: none; }
   .server-secao:hover { background: var(--seele-controle); }
   .server-secao[aria-current="true"],
@@ -1881,8 +1879,7 @@
     order: -1;
     text-align: left;
     font-family: var(--seele-mono);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
     color: var(--seele-rotulo-painel);
   }
   .server-faixa-texto { flex: 0 0 auto; gap: 4px; }
@@ -1891,7 +1888,7 @@
     letter-spacing: -0.045em;
     text-transform: lowercase;
   }
-  .server-titulo::first-letter { text-transform: uppercase; }
+  .server-titulo::first-letter { }
   .server-corpo:has(#painel-mods:not([hidden])) .server-titulo { text-transform: none; }
   .server-faixa-texto > .nota { font-family: var(--seele-ui); font-size: 14px; }
   .server-painel { padding-top: 16px; }
@@ -1917,7 +1914,7 @@
     text-transform: lowercase;
     color: var(--seele-osso);
   }
-  #painel-audio .server-campo > .rotulo::first-letter { text-transform: uppercase; }
+  #painel-audio .server-campo > .rotulo::first-letter { }
   #painel-audio .server-campo:first-child { border-top: 1px solid var(--seele-vidro-borda); }
 
   /* O medidor de entrada é barra desenhada: o texto é só o número, e o CSS põe o nível em `--parte`. */
@@ -1947,7 +1944,7 @@
   }
   #painel-atualizacao .server-bloco { position: relative; }
   #painel-atualizacao #atualizacao-estado { text-transform: lowercase; font-size: 16px; }
-  #painel-atualizacao #atualizacao-estado::first-letter { text-transform: uppercase; }
+  #painel-atualizacao #atualizacao-estado::first-letter { }
   #painel-atualizacao #atualizacao-andamento {
     max-width: 760px;
     padding-top: 8px;

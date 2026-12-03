@@ -118,7 +118,7 @@
    ele sai `aria-hidden` na marcação: quem ouve a tela receberia a mesma coisa
    duas vezes, uma delas em japonês. */
 .moderar-kanji {
-  font-weight: 900;
+  font-weight: 700;
   font-size: 32px;
   line-height: 1;
 }
@@ -384,7 +384,7 @@
   font: inherit;
   font-size: var(--seele-t-rotulo);
   line-height: 1.2;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
   padding: 0 8px;
   color: var(--seele-osso);
   background: var(--seele-controle);

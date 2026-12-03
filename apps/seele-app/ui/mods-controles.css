@@ -64,7 +64,6 @@ label.regiao-de-mod-parte {
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -125,7 +124,6 @@ button.regiao-de-mod-parte {
   font-family: var(--seele-display);
   font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -151,7 +149,6 @@ figure.regiao-de-mod-parte::before {
   font-family: var(--seele-display);
   font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -496,7 +493,7 @@ form.regiao-de-mod-parte[data-erro]::before {
   color: var(--seele-osso-apagado);
   font: inherit;
   font-size: 13px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   cursor: pointer;
   border-radius: var(--seele-raio-pilula);
   font-family: var(--seele-ui);
@@ -553,7 +550,6 @@ span.regiao-de-mod-parte[data-forma="retrato"] {
   border: 1px solid var(--seele-linha-forte);
   color: var(--seele-osso-apagado);
   font-size: var(--seele-t-dado);
-  text-transform: uppercase;
 }
 
 span.regiao-de-mod-parte[data-formato="circulo"] { border-radius: 999px; }
@@ -674,7 +670,6 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
   font-family: var(--seele-pilha-mono);
   font-size: var(--seele-t-micro, 10px);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--nucleo-rotulo);
   background: var(--nucleo-painel);
 }
@@ -730,7 +725,6 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
   font-family: var(--seele-display);
   font-size: var(--seele-t-micro);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-osso-apagado);
 }
 
@@ -775,7 +769,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
   color: var(--seele-osso-apagado);
   font: inherit;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
   border-color: var(--seele-controle-borda);

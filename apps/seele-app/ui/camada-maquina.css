@@ -149,7 +149,7 @@
   font-family: var(--seele-ui);
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -176,7 +176,7 @@
   color: var(--seele-osso-apagado);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 .maquina-estado[data-ligada="sim"] {
@@ -249,7 +249,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 .maquina-chip {
@@ -264,7 +263,7 @@
   color: var(--seele-laranja-claro);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 .maquina-chip:empty { display: none; }
@@ -468,7 +467,7 @@
   font-family: var(--seele-ui);
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   cursor: pointer;
 }
 .maquina-ler:not(:disabled):hover { background: var(--seele-controle-hover); }

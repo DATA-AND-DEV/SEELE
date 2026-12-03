@@ -92,7 +92,7 @@
   border: 1px solid var(--seele-linha-forte);
   background: var(--seele-negro-absoluto);
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 28px;
   color: var(--seele-laranja-nerv);
 }
@@ -110,7 +110,7 @@
   font-family: var(--seele-display);
   font-weight: 700;
   font-size: 17px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
 
@@ -440,7 +440,7 @@
   min-height: 36px;
   border-radius: var(--seele-raio);
   font-family: var(--seele-mono);
-  letter-spacing: .08em;
+  letter-spacing: 0.01em;
 }
 #perfil .perfil-sala-receber { display: flex; align-items: center; gap: 10px; font-family: var(--seele-ui); }
 #perfil .perfil-sala-receber input { width: 18px; height: 18px; min-height: 0; padding: 0; accent-color: var(--seele-laranja-nerv); }
@@ -474,7 +474,7 @@
    «Nome da sala»). O texto continua o mesmo no DOM; a caixa baixa com a
    primeira letra alta é só apresentação, e só onde não há sigla no meio. */
 .nomear-titulo, .nomear-campo > .rotulo { text-transform: lowercase; }
-.nomear-titulo::first-letter, .nomear-campo > .rotulo::first-letter { text-transform: uppercase; }
+.nomear-titulo::first-letter, .nomear-campo > .rotulo::first-letter { }
 .perfil-rotulo-nota { font-weight: 400; color: var(--seele-osso-apagado); }
 .perfil-rotulo-nota::first-letter { text-transform: none; }
 
@@ -512,7 +512,6 @@
   font-family: var(--seele-mono);
   font-size: 10px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 #perfil .perfil-cartao-codigo > .rotulo {

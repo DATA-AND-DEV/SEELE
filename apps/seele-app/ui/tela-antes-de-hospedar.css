@@ -100,14 +100,13 @@
 
 .antes-linha-nome {
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
 }
 
 /* O que já foi resolvido numa linha: a palavra, e não só o filete. */
 .antes-linha-feito {
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
 }
 
@@ -371,7 +370,6 @@
   font-family: var(--seele-ui);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 #tela-antes-de-hospedar .boot-titulo {
@@ -702,14 +700,13 @@
 }
 #tela-antes-de-hospedar .antes-corpo { align-content: start; }
 .antes-estado {
-  text-transform: uppercase;
   border: 1px solid var(--seele-controle-borda);
   color: var(--seele-osso-apagado);
   margin-top: 8px;
   padding: 0 10px;
   border-radius: var(--seele-raio-pilula);
   font-size: 10px;
-  letter-spacing: .1em;
+  letter-spacing: 0.01em;
   grid-column: 3;
   grid-row: 1;
   justify-self: start;

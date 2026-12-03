@@ -148,7 +148,7 @@
   color: var(--seele-osso);
 }
 
-.chamada-barra .rotulo { font-size: var(--seele-t-rotulo); letter-spacing: 0.18em; }
+.chamada-barra .rotulo { font-size: var(--seele-t-rotulo); letter-spacing: 0.01em; }
 
 /* As duas notas da barra ficam numa linha só. A barra tem altura fixa para
    alinhar com o cabeçalho da tela de operação, e uma nota que quebrasse em duas
@@ -257,7 +257,6 @@
   font: inherit;
   font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-osso-apagado);
   background: var(--seele-negro-painel);
   border: 0;
@@ -336,7 +335,7 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: var(--seele-t-rotulo);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   padding: 4px 10px;
   cursor: pointer;
 }
@@ -568,7 +567,7 @@
   font-family: var(--seele-display);
   font-weight: var(--seele-cartela);
   font-size: 16px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 1.05;
 }
 
@@ -582,7 +581,7 @@
    aparecendo em forma além de aparecer escrito. */
 /* No título, e não no botão: o título tem peso próprio e venceria a herança —
    a regra ficaria escrita, correta e sem efeito nenhum. */
-.chamada-acao-at .chamada-acao-titulo { font-weight: 900; }
+.chamada-acao-at .chamada-acao-titulo { font-weight: 700; }
 
 .chamada-acao-at[data-ativo="sim"] {
   background: var(--seele-laranja-nerv);
@@ -622,7 +621,7 @@
   box-shadow: inset 0 0 0 var(--seele-b) var(--seele-vermelho-alerta);
 }
 
-.chamada-acao-ejetar .chamada-acao-titulo { font-weight: 900; }
+.chamada-acao-ejetar .chamada-acao-titulo { font-weight: 700; }
 .chamada-acao-ejetar .chamada-acao-glifo,
 .chamada-acao-ejetar .nota { color: inherit; }
 
@@ -654,7 +653,7 @@
   font-family: var(--seele-mono);
   font-size: var(--seele-t-micro);
   font-weight: normal;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   /* Aceso, e é do comp: dos rótulos de 9px desta tela, só este é laranja — ele
      é o nome do painel inteiro. */
   color: var(--seele-laranja-nerv);
@@ -682,7 +681,7 @@
 .chamada-monitor .rotulo {
   margin: 0;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
 }
 
 /* Quem está falando agora, em 26px. Vem de `people.filter(speaking)`, que o
@@ -691,10 +690,10 @@
 .chamada-falando-nome {
   margin: 0;
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 18px;
   line-height: 1.1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
   overflow-wrap: anywhere;
 }
@@ -890,7 +889,7 @@ body[data-vendo-tela="sim"] .varredura {
   margin: 8px 0 0;
   font-family: var(--seele-display);
   font-size: 12px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   text-align: center;
   color: var(--seele-vermelho-alerta);
 }
@@ -967,7 +966,7 @@ body[data-vendo-tela="sim"] .varredura {
   border-radius: var(--seele-raio-pilula);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   white-space: nowrap;
 }
@@ -981,7 +980,7 @@ body[data-vendo-tela="sim"] .varredura {
   background: color-mix(in srgb, var(--seele-vermelho-fraco) 70%, transparent);
   color: var(--seele-vermelho-alerta);
 }
-.chamada-campo .rotulo { font-size: 11px; letter-spacing: 0.06em; }
+.chamada-campo .rotulo { font-size: 11px; letter-spacing: 0.01em; }
 
 /* Por onde a ligação anda, quando não é direto (alcance, onda 4, parte C):
    dentro da pílula do estado, depois de CONEXÃO NO AR, um tom abaixo dela.

@@ -86,7 +86,7 @@
 
 :root[data-casca="celular"] .coordenada {
   font-size: calc(var(--seele-t-micro) * var(--cel-escala));
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
 }
 
 /* Todo controle tem 44 de alvo, e nenhum estilo de MOD o desce

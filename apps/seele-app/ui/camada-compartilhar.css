@@ -462,7 +462,7 @@
   display: block;
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
