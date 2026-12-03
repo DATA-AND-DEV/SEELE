@@ -178,7 +178,11 @@ async function criarConta(servico, { email, senha, identidade, confirmar }) {
   if (!confirmar) return pedido;
   let token = null;
   for (let i = 0; i < 100 && !token; i += 1) {
-    const linhas = fs.existsSync(servico.registro) ? fs.readFileSync(servico.registro, "utf8") : "";
+    const cru = fs.existsSync(servico.registro) ? fs.readFileSync(servico.registro, "utf8") : "";
+    // Desde os e-mails em multipart (seele-contas, 0d259226), cada corpo vai em
+    // quoted-printable: o `=` do link vira `=3D` e a linha longa quebra em `=`
+    // no fim. Lido cru, o token sai com «3D» na frente e o serviço o recusa.
+    const linhas = cru.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
     const todos = [...linhas.matchAll(/confirmar\?token=([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
     token = todos.length > 0 ? todos[todos.length - 1] : null;
     if (!token) await new Promise((ok) => setTimeout(ok, 100));
