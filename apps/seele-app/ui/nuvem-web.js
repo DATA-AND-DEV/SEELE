@@ -166,6 +166,17 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     return feito.resposta;
   }
 
+  /**
+   * **Um palco por tela** (N14): cada evento de tela da nuvem passa pela
+   * leitura vigente da sessão (`telaDaNuvem`, o filtro dos fluxos de quem
+   * hospeda). O que é de um caminho substituído — a nuvem depois de a tela
+   * voltar ao fluxo — não chega ao palco.
+   */
+  function emitirATela(evento) {
+    if (sessao.telaDaNuvem?.(evento) === false) return;
+    emitir(evento);
+  }
+
   function falhou(onde, falha) {
     const registro = `${onde}: ${falha?.message ?? falha}`;
     contas.falhas.push(registro);
@@ -615,7 +626,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     if (!lida || assinada.aberta === lida) return;
     assinada.aberta = lida;
     assinada.tela = lida.tela;
-    emitir({ ScreenOpened: { screen: lida.tela, width: lida.largura, height: lida.altura, source: lida.fonte } });
+    emitirATela({ ScreenOpened: { screen: lida.tela, width: lida.largura, height: lida.altura, source: lida.fonte } });
     try {
       pedir("nuvem_tela", { tela: lida.tela, aberta: true });
     } catch (falha) {
@@ -634,7 +645,7 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     const tela = assinada.tela;
     assinada.tela = null;
     assinada.aberta = null;
-    emitir({ ScreenClosed: { screen: tela } });
+    emitirATela({ ScreenClosed: { screen: tela } });
     try {
       pedir("nuvem_tela", { tela, aberta: false });
     } catch {
@@ -720,9 +731,9 @@ function criarANuvemDaPagina({ sessao, bytesDoWasm = carregarOWasmDaCifra, voz, 
     if (faixa.faixa === "Voz") {
       if (faixa.fonte) voz()?.chegouDaNuvem?.(faixa.fonte, m.seq, m.carimbo, bytes);
     } else if (faixa.faixa === "SomDaTela") {
-      if (faixa.tela !== null) voz()?.somDaTela?.(faixa.tela, bytes);
+      if (faixa.tela !== null && sessao.somDaNuvem?.(faixa.tela) !== false) voz()?.somDaTela?.(faixa.tela, bytes);
     } else if (faixa.tela !== null) {
-      emitir({ ScreenFrame: { screen: faixa.tela, key: m.chave, data: base64DaNuvem(bytes) } });
+      emitirATela({ ScreenFrame: { screen: faixa.tela, key: m.chave, data: base64DaNuvem(bytes) } });
     }
   }
 

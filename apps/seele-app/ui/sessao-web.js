@@ -212,9 +212,19 @@ function fronteiraDaLigacao(w) {
  * A entrada fica depois do `ScreenClosed` de propósito: o quadro tardio de
  * uma leitura velha, com a tela já fechada, também é descartado. Um evento de
  * tela sem abertura vista (nenhuma vigente) passa como sempre passou.
+ *
+ * **A nuvem é mais uma leitura** (N14, ADR 0075): a mesma tela pode chegar
+ * pelo fluxo de quem hospeda e pela nuvem (`nuvem-web.js`), e a página tem um
+ * palco só para ela. A abertura mais nova vence, de qualquer caminho: o
+ * `ScreenClosed` do fluxo que quem hospeda fecha ao passar a tela à nuvem —
+ * e que chega por outro canal, sem ordem com o controle — não apaga o palco
+ * da nuvem, nem o fim da nuvem apaga o do fluxo na volta. Como o
+ * `LEITURA_DA_NUVEM` da tela ligada do `.wasm` (`Sessao::nuvem_tela`).
  */
 function criarOFiltroDasLeituras(registrar = (texto) => console.debug(texto)) {
   const vigente = new Map();
+  /** A alça da nuvem: nenhuma alça de fluxo (`fluxo_novo`, um número) é ela. */
+  const LEITURA_DA_NUVEM = "nuvem";
   return {
     /** O som da tela só segue se a alça é a vigente dela (o `TelaSom` do nativo). */
     valeOSom(alca, tela) {
@@ -238,6 +248,14 @@ function criarOFiltroDasLeituras(registrar = (texto) => console.debug(texto)) {
         return false;
       }
       return true;
+    },
+    /** Um evento de tela da nuvem: a leitura da nuvem, no mesmo filtro. */
+    daNuvem(evento) {
+      return this.vale(LEITURA_DA_NUVEM, evento);
+    },
+    /** O som de uma tela pela nuvem só segue se a nuvem é a leitura vigente dela. */
+    somDaNuvem(tela) {
+      return this.valeOSom(LEITURA_DA_NUVEM, tela);
     },
   };
 }
@@ -1096,6 +1114,13 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
     },
     /** O retrato do `.wasm`: a sala, os contados e a telemetria. */
     retrato: () => ligacao.retrato(),
+    /**
+     * Se um evento de tela da nuvem (`nuvem-web.js`) chega à página: a nuvem é
+     * uma leitura no mesmo filtro dos fluxos (um palco por tela, N14).
+     */
+    telaDaNuvem: (evento) => leituras.daNuvem(evento),
+    /** Se o som de uma tela pela nuvem segue (o mesmo filtro). */
+    somDaNuvem: (tela) => leituras.somDaNuvem(tela),
     /**
      * Um comando da sessão: `{ resposta }`, `{ erro }`, ou `null` quando ele
      * não é da sessão. Os eventos saem para a casca antes de a resposta voltar.

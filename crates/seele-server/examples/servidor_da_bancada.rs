@@ -71,6 +71,17 @@ use seele_server::mods::instalar::{instalar_de_pasta, raizes_de_um_mundo};
 use seele_server::persistence::mods::{enable, EnabledMod};
 use seele_server::persistence::{Location, Persistence};
 
+/// Apaga o arquivo da credencial quando sai de escopo (a saída por erro).
+struct ApagarAoSair(Option<std::path::PathBuf>);
+
+impl Drop for ApagarAoSair {
+    fn drop(&mut self) {
+        if let Some(arquivo) = &self.0 {
+            let _ = std::fs::remove_file(arquivo);
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     // **O rastro**, só com `RUST_LOG` (por exemplo
@@ -218,6 +229,8 @@ async fn main() -> Result<()> {
         .is_some()
         .then(|| nuvem.as_ref().map(|config| config.arquivo.clone()))
         .flatten();
+    // Um erro na subida (o `?` abaixo) também apaga o arquivo da credencial.
+    let _apagar_ao_sair = ApagarAoSair(arquivo_da_credencial.clone());
     let opcoes = OpcoesDoGuardado {
         pasta_dos_mods: raizes,
         ponto: if local {
@@ -262,18 +275,42 @@ async fn main() -> Result<()> {
             let _ = linhas.send(linha);
         }
     });
-    while let Some(pedido) = pedidos.recv().await {
-        if pedido.trim() == "derrubar-nuvem" {
-            if let Some(sfu) = &sfu {
-                sfu.derrubar();
-            }
+    // **Ou até um sinal** (N14): a bancada que acaba encerra o servidor com
+    // `kill` (SIGTERM), e o Ctrl-C de quem roda à mão é SIGINT. Sem isto, o
+    // processo morria ali, e o `nuvem-<pid>.json` — com a credencial do dono,
+    // no `--nuvem-da-cloudflare` — ficava na pasta.
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let por_sinal = loop {
+        tokio::select! {
+            pedido = pedidos.recv() => match pedido {
+                Some(pedido) => {
+                    if pedido.trim() == "derrubar-nuvem" {
+                        if let Some(sfu) = &sfu {
+                            sfu.derrubar();
+                        }
+                    }
+                }
+                None => break false,
+            },
+            _ = sigterm.recv() => break true,
+            _ = tokio::signal::ctrl_c() => break true,
         }
-    }
-    leitora.await?;
-    hospedagem.encerrar().await;
+    };
+    // O arquivo da credencial sai primeiro: o encerramento pode demorar, e um
+    // segundo sinal não o espera.
     if let Some(arquivo) = &arquivo_da_credencial {
         let _ = std::fs::remove_file(arquivo);
     }
+    if !por_sinal {
+        // A leitora só acaba com a entrada fechada; depois de um sinal ela
+        // pode estar presa no `stdin`, e o processo sai sem esperá-la.
+        leitora.await?;
+    }
+    hospedagem.encerrar().await;
     let _ = std::fs::remove_dir_all(&pasta);
+    if por_sinal {
+        // A leitora presa no `stdin` seguraria o fim do runtime.
+        std::process::exit(0);
+    }
     Ok(())
 }

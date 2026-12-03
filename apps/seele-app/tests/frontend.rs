@@ -23832,6 +23832,129 @@ fn o_fluxo_do_servidor_passa_pelo_filtro_da_leitura_vigente() {
     );
 }
 
+/// **Um palco por tela na troca de caminho (N14, ADR 0075).** A mesma tela
+/// chega por dois caminhos: o fluxo de quem hospeda (uma alça por leitura) e
+/// a nuvem (`nuvem-web.js`). Achado da N12 (Chromium, 3 de 10 com o
+/// VideoToolbox): a página recebia o `ScreenOpened` pelo fluxo, depois o da
+/// nuvem, e o `ScreenClosed` do fluxo — que quem hospeda fecha ao passar a
+/// assinatura à nuvem, e que chega por outro canal, sem ordem com o controle —
+/// apagava o palco com os quadros da nuvem ainda chegando. A nuvem é uma
+/// leitura como as do fluxo, no mesmo filtro (`criarOFiltroDasLeituras`, a
+/// fonte real no `node`):
+///
+/// (a) fluxo abre, nuvem abre, o fim do fluxo chega: descartado, e os quadros
+///     e o som da nuvem seguem;
+/// (b) a volta (a nuvem caiu, a tela é pedida pelo fluxo de novo): o fim e os
+///     quadros tardios da nuvem não chegam ao palco do fluxo;
+/// (c) uma geração nova pela nuvem (outra abertura) continua da nuvem, e o
+///     fim dela passa.
+///
+/// `SEELE_FLUXO_SESSAO_WEB` troca o arquivo lido: a mutação roda numa cópia.
+#[test]
+fn a_troca_de_caminho_da_tela_deixa_um_palco_so_na_web() {
+    use std::io::Write;
+    let fonte = match std::env::var("SEELE_FLUXO_SESSAO_WEB") {
+        Ok(caminho) => std::fs::read_to_string(caminho).expect("a cópia da mutação"),
+        Err(_) => read("ui/sessao-web.js"),
+    };
+    let script = r#"
+const fs = require("fs"), vm = require("vm");
+const fonte = fs.readFileSync(0, "utf8");
+const ctx = vm.createContext({ console: { debug() {}, info() {}, warn() {} } });
+vm.runInContext(fonte + "\n;globalThis.criar = criarOFiltroDasLeituras;", ctx);
+const falhas = [];
+const confere = (caso, ok) => { if (!ok) falhas.push(caso); };
+const novo = () => ctx.criar(() => {});
+const abre = (t) => ({ ScreenOpened: { screen: t, width: 1, height: 1 } });
+const quadro = (t) => ({ ScreenFrame: { screen: t, key: true, data: "" } });
+const fecha = (t) => ({ ScreenClosed: { screen: t } });
+{ const f = novo();
+  if (typeof f.daNuvem !== "function" || typeof f.somDaNuvem !== "function") {
+    console.log("o filtro das leituras não conhece a nuvem (daNuvem, somDaNuvem)"); process.exit(1);
+  }
+  f.vale(1, abre(1)); f.daNuvem(abre(1));
+  confere("(a) o ScreenClosed do fluxo apagou o palco da nuvem", f.vale(1, fecha(1)) === false);
+  confere("(a) o quadro da nuvem foi barrado", f.daNuvem(quadro(1)) === true);
+  confere("(a) o som da nuvem foi barrado", f.somDaNuvem(1) === true);
+  confere("(a) o quadro tardio do fluxo chegou ao decoder da nuvem", f.vale(1, quadro(1)) === false);
+  confere("(a) o som tardio do fluxo chegou à mistura", f.valeOSom(1, 1) === false); }
+{ const f = novo(); f.daNuvem(abre(1)); f.vale(2, abre(1));
+  confere("(b) o fim da nuvem apagou o palco do fluxo", f.daNuvem(fecha(1)) === false);
+  confere("(b) o quadro tardio da nuvem chegou ao palco do fluxo", f.daNuvem(quadro(1)) === false);
+  confere("(b) o som tardio da nuvem chegou à mistura", f.somDaNuvem(1) === false);
+  confere("(b) o quadro do fluxo foi barrado", f.vale(2, quadro(1)) === true); }
+{ const f = novo(); f.vale(1, abre(1)); f.daNuvem(abre(1)); f.daNuvem(abre(1));
+  confere("(c) a segunda abertura pela nuvem deixou de ser a vigente", f.daNuvem(quadro(1)) === true);
+  confere("(c) o fim da nuvem vigente não fechou", f.daNuvem(fecha(1)) === true); }
+{ const f = novo(); f.vale(1, abre(1)); f.daNuvem(abre(2));
+  confere("outra tela não é troca de caminho", f.vale(1, fecha(1)) === true && f.daNuvem(quadro(2)) === true); }
+if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
+"#;
+    let mut filho = match std::process::Command::new("node")
+        .args(["-e", script])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(filho) => filho,
+        Err(erro) if std::env::var_os("CI").is_none() => {
+            eprintln!("sem `node` ({erro}): o guarda do palco único não rodou");
+            return;
+        }
+        Err(erro) => panic!("o CI tem `node`, e ele não subiu: {erro}"),
+    };
+    filho
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(fonte.as_bytes())
+        .expect("a fonte ao node");
+    let saida = filho.wait_with_output().expect("node");
+    assert!(
+        saida.status.success(),
+        "a troca de caminho deixa dois palcos para a mesma tela:\n{}{}",
+        String::from_utf8_lossy(&saida.stdout),
+        String::from_utf8_lossy(&saida.stderr)
+    );
+}
+
+/// O filtro está ligado à nuvem de verdade: cada evento de tela que a
+/// `nuvem-web.js` emite passa por `telaDaNuvem` (sem isso (a)-(c) acima
+/// passariam sem uso), e a sessão o liga ao mesmo filtro dos fluxos.
+#[test]
+fn a_nuvem_da_pagina_passa_pelo_filtro_da_leitura_vigente() {
+    let nuvem = without_comments(&read("ui/nuvem-web.js"));
+    for evento in ["ScreenOpened", "ScreenFrame", "ScreenClosed"] {
+        let diretos: Vec<&str> = nuvem
+            .lines()
+            .filter(|linha| linha.contains(&format!("emitir({{ {evento}")))
+            .collect();
+        assert!(
+            diretos.is_empty(),
+            "a `nuvem-web.js` emite `{evento}` sem passar pelo filtro da leitura vigente: {diretos:?}"
+        );
+        assert!(
+            nuvem.contains(&format!("emitirATela({{ {evento}")),
+            "a `nuvem-web.js` não emite `{evento}` por `emitirATela`"
+        );
+    }
+    assert!(
+        nuvem.contains("if (sessao.telaDaNuvem?.(evento) === false) return;"),
+        "`emitirATela` não pergunta à sessão se a nuvem é a leitura vigente"
+    );
+    assert!(
+        nuvem.contains("sessao.somDaNuvem?.(faixa.tela) !== false"),
+        "o som da tela pela nuvem não pergunta se a nuvem é a leitura vigente"
+    );
+    let sessao = without_comments(&read("ui/sessao-web.js"));
+    assert!(
+        sessao.contains("telaDaNuvem: (evento) => leituras.daNuvem(evento),")
+            && sessao.contains("somDaNuvem: (tela) => leituras.somDaNuvem(tela),"),
+        "a sessão não liga a nuvem ao filtro das leituras dos fluxos"
+    );
+}
+
 /// **AJUSTES no celular não deixa promessa recusada sem dono (D1 do mobile real).**
 /// Na página do navegador a ponte recusa `saidas` e `saida_escolhida` com a
 /// `RecusaDaPonte` «o celular toca pela saída de som do sistema». Isso é o que

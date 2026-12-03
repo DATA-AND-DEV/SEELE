@@ -188,6 +188,18 @@ seguidos (~1 em um milhão a 3% de perda).
 - `WatchScreen` de um membro pela nuvem, de uma transmissão de alguém pela
   nuvem, **não abre o cano de quem hospeda** (e fecha o que a sala tivesse
   aberto sozinha): vira assinatura. Nos outros casos, o caminho de hoje.
+- **E a sala não o abre sozinha depois** (N14; achado da N12, Chromium, 3 de
+  10): a sala liga todo mundo à transmissão única a cada geração que abre, e
+  o `WatchScreen` pela nuvem podia chegar antes de o fluxo de quem transmite
+  abrir na sala. O fechamento não achava o que fechar, a abertura ligava a
+  página, e ela ganhava um cano de quem hospeda (uma cópia na subida, e um
+  `ScreenOpened` por outro caminho) até o pedido seguinte, cujo fim apagava o
+  palco da nuvem. A sessão diz à sala que a pessoa assiste aquela tela pela
+  nuvem (`VoiceRoomCommand::TelaPelaNuvem`), e uma geração que **vem da
+  nuvem** (a entrada que a ponte alimenta; `TelaAbriu::da_nuvem`) não a liga.
+  Uma geração pelo caminho de hoje (quem transmite caiu da nuvem) liga todos,
+  como antes, e é por ela que quem assistia continua vendo; um `WatchScreen`
+  pelo caminho de hoje desfaz a marca.
 - **A abertura da tela** (os onze bytes do `ScreenHeader`) vai sem mensagem
   nova: quem transmite pela nuvem manda `ClientMessage::TelaPorMidia {
   abertura }` a cada geração, **sem precisar de `MidiaLigada`** (a página não
@@ -379,6 +391,13 @@ A página fala com o SFU por uma `RTCPeerConnection` (`ui/nuvem-web.js`,
   o `42001f`. A abertura vai pelo `TelaPorMidia`, com as medidas reais, e o
   palco (`palco-imagem.js`) não mudou: recebe os mesmos `ScreenOpened`,
   `ScreenFrame` e `ScreenClosed` do fluxo de quem hospeda.
+- **Um palco por tela** (N14): a mesma tela pode chegar pelos dois caminhos
+  (a troca de caminho, e o fim do cano de quem hospeda, que vem por outro
+  canal, sem ordem com o controle). A nuvem é **mais uma leitura** no filtro
+  das leituras dos fluxos (`criarOFiltroDasLeituras`, em `sessao-web.js`, pelo
+  `telaDaNuvem` da sessão), como o `LEITURA_DA_NUVEM` da tela ligada do
+  `.wasm`: a abertura mais nova vence, de qualquer caminho, e o fim, os
+  quadros e o som de um caminho substituído não chegam ao palco.
 - **O quadro-chave** pedido pelo controle (`KeyFrameRequested`): no WebKit
   26.5, pelo `RTCRtpScriptTransformer.generateKeyFrame` (12–40 ms até a
   chave). **O Chromium 151 não tem** nem esse nem o
