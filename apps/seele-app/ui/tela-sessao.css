@@ -1019,6 +1019,12 @@ button.voice_room-nome:hover { text-decoration: underline; }
      1,09:1 sobre o creme do tema (`bancada/tema-claro-legivel.cjs`). */
   --nucleo-vidro: color-mix(in srgb, var(--seele-osso) 9%, var(--seele-negro-absoluto));
   --nucleo-vidro-aceso: color-mix(in srgb, var(--seele-osso) 13%, var(--seele-negro-absoluto));
+  /* O perigo do núcleo (2.0): o SAIR quando sobe para o painel da chamada
+     (`painel-chamada.js`, `abrigarNoPainel`). O tema reescreve o
+     `--seele-vermelho-fraco` em `#tela-sessao`; aqui ele fica o do produto. */
+  --nucleo-perigo: var(--seele-vermelho-claro);
+  --nucleo-perigo-fundo: var(--seele-vermelho-fraco);
+  --nucleo-perigo-borda: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
 }
 
 #voz-estado {
@@ -4406,7 +4412,23 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) #tela-sessao .barra-janela,
 :root:not([data-casca="celular"]) #tela-sessao ~ .barra-janela { background: var(--seele-negro-absoluto); border-bottom-color: var(--seele-linha); }
 
-/* ---------- a trilha de servidores ---------- */
+/* ---------- a trilha de servidores ----------
+   **Sem rótulo à vista quando não há o que separar** (passada visual 2): o
+   protótipo tem a Chama, os ícones e o `+`. O «Redes» é o nome da trilha para
+   o leitor de tela (`aria-labelledby`) e sai só de vista; o rótulo de um grupo
+   (Abertas, Em funcionamento, Recentes) também, quando é o único à vista. Com
+   dois ou mais grupos, eles separam, e ficam. */
+:root:not([data-casca="celular"]) #tela-sessao .trilha > .trilha-titulo,
+:root:not([data-casca="celular"]) #tela-sessao .trilha:not(:has(.trilha-grupo:not([hidden]) ~ .trilha-grupo:not([hidden]))) > .trilha-grupo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 :root:not([data-casca="celular"]) #tela-sessao .trilha-titulo,
 :root:not([data-casca="celular"]) #tela-sessao .trilha-grupo { font-family: var(--seele-ui); font-size: 11px; font-weight: 600; letter-spacing: 0; color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) #tela-sessao .trilha-item {
@@ -4427,10 +4449,11 @@ button.mensagem-citacao { cursor: pointer; }
   color: var(--seele-osso);
   border-color: transparent;
 }
-/* O servidor em que se está: o contorno no laranja claro e a barra do canto,
-   como no protótipo. A barra sozinha não é o sinal: há o `aria-current`. */
+/* O servidor em que se está: o preenchimento do acento e a barra do canto,
+   como no protótipo, sem o contorno claro (que se lia como o anel de foco). A
+   barra sozinha não é o sinal: há o `aria-current`. */
 :root:not([data-casca="celular"]) #tela-sessao .trilha-item.trilha-atual {
-  border-color: var(--seele-laranja-hover);
+  border-color: transparent;
   background: var(--seele-laranja-fraco);
   color: var(--seele-laranja-claro);
 }
@@ -4438,7 +4461,8 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) #tela-sessao .trilha-mais {
   width: 44px;
   height: 44px;
-  border: 1px dashed var(--seele-linha-forte);
+  /* O `+` do protótipo é o ícone, sem a placa tracejada. */
+  border: 1px solid transparent;
   border-radius: var(--seele-raio-icone);
   background: none;
   color: var(--seele-osso-apagado);
@@ -4781,6 +4805,11 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) #tela-sessao .telemetria .metrica { padding: 2px 0; background: none; border-radius: 0; font-family: var(--seele-ui); font-size: 11px; }
 :root:not([data-casca="celular"]) #tela-sessao .telemetria .rotulo { font-size: 11px; font-weight: 500; color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) #tela-sessao .telemetria-estado { padding: 1px 8px; border-radius: var(--seele-raio-miudo); font-family: var(--seele-ui); font-weight: 650; font-size: 11px; }
+/* **Dado secundário** (passada visual 2): o valor também no tom apagado, e o
+   estado da sala como pastilha clara sobre o preenchimento do fósforo, e não
+   o fósforo cheio — a cor continua dizendo «na sala», sem gritar no canto. */
+:root:not([data-casca="celular"]) #tela-sessao .telemetria .metrica > span { color: var(--seele-osso-apagado); }
+:root:not([data-casca="celular"]) #tela-sessao .telemetria-estado[data-estado="sala"] { background: var(--seele-fosforo-fraco); color: var(--seele-fosforo); }
 
 /* ---------- a navegação estreita e os avisos ---------- */
 :root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao {
@@ -4795,3 +4824,109 @@ button.mensagem-citacao { cursor: pointer; }
 :root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button { border-radius: var(--seele-raio); }
 :root:not([data-casca="celular"]) #tela-sessao .sessao-navegacao button[aria-expanded="true"] { color: var(--seele-laranja-claro); border-color: transparent; background: var(--seele-laranja-fraco); }
 :root:not([data-casca="celular"]) #tela-sessao :is(.veredito, #aviso-fone) { border-radius: var(--seele-raio-cartao); }
+
+/* ---------- a área da pessoa (passada visual 2 da 2.0) ----------
+   O protótipo (`desktop-chamada-em-outro-servidor.png`): o painel da chamada
+   em cima, com os cinco controles; embaixo a linha da pessoa, com a imagem, o
+   nome e a engrenagem à direita; e embaixo dela só o microfone e o som. Até
+   aqui a fileira do operador punha seis comandos numa linha (microfone, fone,
+   engrenagem, sair, tela, câmera), repetindo os do painel. Agora, numa sala,
+   a câmera, a tela e o SAIR **de verdade** sobem para o painel
+   (`painel-chamada.js`, `abrigarNoPainel`); fora de sala o SAIR DO SERVIDOR,
+   peça do núcleo, fica nesta linha, ao lado do microfone e do som. Fora da
+   vista da ligação, que tem a barra dela (`camada-sala.css`). */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 6px;
+  padding: 12px 14px 14px;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador > #painel-chamada {
+  order: -2;
+  margin: -12px -14px 4px;
+  width: calc(100% + 28px);
+  flex-basis: calc(100% + 28px);
+  padding: 12px 14px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--seele-linha);
+  border-radius: 0;
+  background: transparent;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-quem {
+  order: 0;
+  flex: 1 1 0;
+  min-width: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-inicial { width: 36px; height: 36px; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-nome {
+  font-size: var(--seele-t-corpo);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A engrenagem à direita do nome, sem placa: um ícone de ajustes, como no
+   protótipo, e não um sétimo botão da fileira. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador #botao-server-sessao {
+  order: 1;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  background: transparent;
+  color: var(--nucleo-rotulo);
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador #botao-server-sessao:hover {
+  background: var(--nucleo-vidro);
+  color: var(--nucleo-texto);
+}
+/* A quebra: o que vem depois da engrenagem desce para a linha de baixo. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador::after {
+  content: "";
+  order: 2;
+  flex: 0 0 100%;
+  height: 0;
+}
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador #botao-mudo { order: 3; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador #botao-surdo { order: 4; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-sair { order: 5; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-trocar-tela { order: 6; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-vista { order: 7; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador-fileira > #operador-camera { order: 8; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .operador > :is(p, .voz-foco, #sessao-ficou-para-tras) { order: 9; }
+
+/* Os botões de verdade dentro do painel têm o desenho dos do painel; o SAIR,
+   o perigo. Cores do núcleo: com e sem tema, as mesmas (`bancada/nucleo.cjs`). */
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista, #operador-trocar-tela, #operador-sair) {
+  flex: initial;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 40px;
+  padding: 0;
+  border: var(--seele-b) solid var(--nucleo-borda);
+  border-radius: var(--seele-raio);
+  background: var(--nucleo-painel);
+  color: var(--nucleo-texto);
+}
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista, #operador-trocar-tela, #operador-sair)[hidden] { display: none; }
+/* A ordem do protótipo (microfone, som, câmera, tela, sair): as regras de
+   `order` da fileira (0.19) valem por id, e seguiriam os botões até aqui. */
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-camera { order: 1; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-vista { order: 2; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-trocar-tela { order: 3; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-sair { order: 4; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista, #operador-trocar-tela):hover { background: var(--nucleo-vidro); }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista):is([data-ativo="sim"], [aria-pressed="true"], [data-estado="ligada"]) {
+  border-color: var(--nucleo-acento);
+  background: var(--nucleo-acento-fraco);
+  color: var(--nucleo-acento-claro);
+}
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-sair {
+  border-color: var(--nucleo-perigo-borda);
+  background: var(--nucleo-perigo-fundo);
+  color: var(--nucleo-perigo);
+}
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-sair:hover {
+  border-color: var(--seele-vermelho-alerta);
+}

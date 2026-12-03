@@ -12,10 +12,13 @@
 //
 // # O que ele não é
 //
-// Uma segunda chamada. **Nenhuma lógica de voz mora aqui**: na sessão à vista
-// cada botão aperta o botão de verdade do operador (`botao-mudo`,
+// Uma segunda chamada. **Nenhuma lógica de voz mora aqui**: o microfone e o
+// som do painel apertam os do operador; numa sala desta sessão, a câmera, a
+// tela e o SAIR do painel **são** os do operador, que sobem para cá
+// (`abrigarNoPainel`, passada visual 2). Com a voz noutra sessão, as cópias
+// daqui valem por elas. Os botões de verdade são os do operador (`botao-mudo`,
 // `botao-surdo`, `operador-camera`, `operador-vista`, `operador-sair`, de
-// `tela-sessao.js` e `tela-chamada.js`), e espelha o estado dele — o rótulo, o
+// `tela-sessao.js` e `tela-chamada.js`), e cada cópia espelha o estado do seu — o rótulo, o
 // `title`, o `aria-pressed`, o «indisponível, e dito», o glifo. É o mesmo
 // acordo do `celular-voz.js` (`doDesktop("botao-mudo").click()`).
 //
@@ -41,6 +44,42 @@ const ESPELHOS_DA_SALA_AQUI = [
   ["painel-chamada-tela", "operador-vista"],
   ["painel-chamada-sair", "operador-sair"],
 ];
+
+/**
+ * **Os botões de verdade que o painel abriga** quando a chamada é desta sessão
+ * (passada visual 2 da 2.0). Até aqui o painel tinha cópias da câmera, da tela
+ * e do SAIR, e a fileira do operador continuava com os originais embaixo do
+ * nome: o mesmo controle duas vezes à vista. O SAIR do operador é peça do
+ * núcleo (a API de mods o garante à vista e fora do alcance de um MOD,
+ * `bancada/nucleo.cjs`), e não pode sumir; então é ele que sobe para o painel,
+ * e não uma cópia. Na ordem do protótipo (câmera, tela, sair), com o TROCAR
+ * TELA junto da tela. Voltam à fileira, na ordem dela, quando o painel some
+ * (a grade à vista, fora de sala, a ligação pessoal) ou é de outra sessão.
+ */
+const ABRIGADOS_NO_PAINEL = ["operador-camera", "operador-vista", "operador-trocar-tela", "operador-sair"];
+const ORDEM_DA_FILEIRA = ["operador-sair", "operador-trocar-tela", "operador-vista", "operador-camera"];
+const COPIAS_DOS_ABRIGADOS = ["painel-chamada-camera", "painel-chamada-tela", "painel-chamada-sair"];
+
+function abrigarNoPainel(abrigar) {
+  const controles = $("painel-chamada-controles");
+  const fileira = document.querySelector("#tela-sessao .operador-fileira");
+  const sair = $("operador-sair");
+  if (!controles || !fileira || !sair) return;
+  // Só com o painel desenhado de fato: onde a folha não o mostra (a casca do
+  // celular desenha a voz pela faixa dela), os botões ficam onde estão.
+  const aqui = abrigar && $("painel-chamada").getClientRects().length > 0;
+  if (aqui === (sair.parentElement === controles)) return;
+  // Mover um nó tira o foco dele: quem tabulava até o botão continua nele.
+  const focado = document.activeElement;
+  if (aqui) {
+    controles.append(...ABRIGADOS_NO_PAINEL.map((id) => $(id)));
+    sair.setAttribute("data-perigo", "");
+  } else {
+    fileira.prepend(...ORDEM_DA_FILEIRA.map((id) => $(id)));
+    sair.removeAttribute("data-perigo");
+  }
+  if (focado && focado !== document.activeElement && focado.isConnected) focado.focus({ preventScroll: true });
+}
 
 /** O que se copia do botão de verdade para o do painel. */
 const ATRIBUTOS_ESPELHADOS = ["aria-label", "aria-pressed", "aria-disabled", "title",
@@ -123,6 +162,7 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   const origem = origemDaChamada(retratoDoPainel);
   origemDoPainel = origem;
   porOEscondido(painel, !origem);
+  abrigarNoPainel(origem?.tipo === "aqui");
   porODado(painel, "origem", origem?.tipo ?? "");
   if (!origem) return;
   const F = FRASES_DO_PAINEL_DA_CHAMADA;
@@ -139,7 +179,10 @@ function desenharOPainelDaChamada(snapshot = retratoDoPainel) {
   porOTitulo(voltar, F.voltar(origem.sala, origem.servidor));
 
   for (const [copia, original] of ESPELHOS_DO_PAINEL) espelhar($(copia), $(original));
-  if (origem.tipo === "aqui") {
+  if (origem.tipo === "aqui" && $("operador-sair").parentElement === $("painel-chamada-controles")) {
+    // Os originais estão no painel (`abrigarNoPainel`): as cópias saem.
+    for (const id of COPIAS_DOS_ABRIGADOS) porOEscondido($(id), true);
+  } else if (origem.tipo === "aqui") {
     for (const [copia, original] of ESPELHOS_DA_SALA_AQUI) espelhar($(copia), $(original));
   } else {
     porProprio($("painel-chamada-camera"), "camera", F.cameraLa(origem.servidor), F.cameraLa(origem.servidor));

@@ -56,6 +56,9 @@ function ponte({ fixas, retrato1 }) {
 
 function lerOPainel() {
   const visivel = (no) => Boolean(no) && !no.hidden && no.checkVisibility();
+  const sairDoPainel = () => ["operador-sair", "painel-chamada-sair"]
+    .map((id) => document.getElementById(id))
+    .find((b) => document.getElementById("painel-chamada").contains(b) && visivel(b)) ?? null;
   const p = document.getElementById("painel-chamada");
   const painel = document.getElementById("painel-chamada");
   const nomeAcima = painel.getBoundingClientRect().bottom <= document.getElementById("operador-quem").getBoundingClientRect().top + 1;
@@ -69,8 +72,16 @@ function lerOPainel() {
     servidor: document.getElementById("painel-chamada-servidor").textContent,
     mudo: document.getElementById("painel-chamada-mudo").getAttribute("aria-label"),
     mudoDoOperador: document.getElementById("botao-mudo").getAttribute("aria-label"),
-    sair: document.getElementById("painel-chamada-sair").getAttribute("aria-label"),
-    sairPerigo: document.getElementById("painel-chamada-sair").hasAttribute("data-perigo"),
+    // O SAIR à vista no painel: na chamada desta sessão é o do operador, que
+    // sobe para o painel (`abrigarNoPainel`); com a voz noutra sessão, a cópia.
+    sair: sairDoPainel()?.getAttribute("aria-label") ?? null,
+    sairPerigo: Boolean(sairDoPainel()?.hasAttribute("data-perigo")),
+    sairEhODoOperador: sairDoPainel()?.id === "operador-sair",
+    // **Nada repetido à vista** (passada visual 2): fora do painel, na área da
+    // pessoa, só o microfone, o som e a engrenagem — e o SAIR DO SERVIDOR
+    // quando ele não está no painel.
+    foraDoPainel: [...document.querySelectorAll("#tela-sessao .operador button")]
+      .filter((b) => !painel.contains(b) && visivel(b)).map((b) => b.id),
     // A fileira é `display: contents` (os botões vivem na linha do nome): o
     // SAIR DA SALA dela é quem diz se ela está à vista.
     fileira: document.getElementById("operador-sair").getClientRects().length > 0,
@@ -118,6 +129,9 @@ function lerOPainel() {
       p.servidor === "Casa do Lago" && p.nomeAcima, p);
   // O SAIR do operador é do núcleo (§10): continua à vista com o painel.
   confere("o SAIR do operador continua à vista com o painel", p.fileira, p);
+  confere("na chamada desta sessão, o SAIR do painel é o do operador, e não uma cópia", p.sairEhODoOperador, p);
+  confere("nada do painel se repete na área da pessoa: só o nome, o microfone, o som e a engrenagem",
+    JSON.stringify(p.foraDoPainel) === JSON.stringify(["operador-quem", "botao-mudo", "botao-surdo", "botao-server-sessao"]), p);
   await aba.screenshot({ path: path.join(saida, "painel-aqui.png") });
   await aba.locator(".painel-canais").screenshot({ path: path.join(saida, "painel-coluna.png") });
 
@@ -189,7 +203,7 @@ function lerOPainel() {
   p = await aba.evaluate(lerOPainel);
   confere("sair da chamada é perigo", p.sairPerigo, p);
   const antesSair = (await chamadas("leave_voice_room")).length;
-  await aba.click("#painel-chamada-sair");
+  await aba.click("#painel-chamada #operador-sair");
   await aba.waitForTimeout(300);
   confere("sair da chamada chama leave_voice_room", (await chamadas("leave_voice_room")).length === antesSair + 1,
     await chamadas("leave_voice_room"));
@@ -212,6 +226,10 @@ function lerOPainel() {
   p = await aba.evaluate(lerOPainel);
   confere("com a voz noutra sessão, o painel diz a sala e o servidor de lá",
     p.visivel && p.origem === "outra" && p.sala === "Sala do fundo" && p.servidor === "Oficina da Lia" && p.sair === F.sair, p);
+  // Esta sessão está fora de sala: o SAIR do operador (sair do servidor) volta
+  // à linha da pessoa, à vista, e o do painel é o da sala de lá.
+  confere("com a voz noutra sessão, o SAIR do operador volta à linha da pessoa",
+    p.fileira && !p.sairEhODoOperador && p.foraDoPainel.includes("operador-sair"), p);
   await aba.locator(".painel-canais").screenshot({ path: path.join(saida, "painel-outra-sessao.png") });
   const antes7 = (await chamadas("leave_voice_room")).length;
   await aba.click("#painel-chamada-sair");
