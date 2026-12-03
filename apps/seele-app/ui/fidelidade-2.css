@@ -880,3 +880,17 @@
 @media (min-width: 901px) {
   :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .operador-fileira > :is(#operador-vista, #operador-camera, #operador-trocar-tela) { display: none; }
 }
+
+/* ------------------------------------------------ 10. a página (casca larga) */
+
+/* Na página não há a faixa do alto (quem desenha o alto é o navegador): a
+   Chama fica no alto do trilho, acima do Início. No aplicativo ela está na
+   faixa, e aqui some. */
+.trilha-chama { display: none; }
+:root[data-casca="larga"] #tela-sessao .trilha > .trilha-chama {
+  display: block;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin: 2px auto 6px;
+}
