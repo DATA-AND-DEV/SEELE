@@ -300,7 +300,7 @@ async function abrirAba(navegador, porta, varias) {
   await espera(unica.aba, 400);
   tela = await unica.aba.evaluate(lerATela);
   confere("com uma sessão só, ENTRAR pergunta antes, com o nome do servidor",
-    !tela.janela && tela.confirmacao === "ENTRAR EM Oficina da Lia" && tela.saidas.length === 0 && tela.connects.length === 0, tela);
+    !tela.janela && tela.confirmacao === "Entrar em Oficina da Lia" && tela.saidas.length === 0 && tela.connects.length === 0, tela);
   await unica.aba.click("#moderar-confirmar");
   await espera(unica.aba, 700);
   tela = await unica.aba.evaluate(lerATela);
