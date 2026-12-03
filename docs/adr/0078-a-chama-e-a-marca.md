@@ -1,4 +1,4 @@
-# 0077 — A Chama é a marca, e o ícone, em todo lugar
+# 0078 — A Chama é a marca, e o ícone, em todo lugar
 
 Status: **aceito** · decidido pelo dono em 03/12/2026 (aprovação dos protótipos
 da interface 2.0 e do site, pedido 7 do pacote da 2.0)

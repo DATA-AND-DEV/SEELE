@@ -227,7 +227,7 @@ const COM_O_DESKTOP_FORA_DO_CELULAR: &[&str] = &[
     "tela-sessao.css",
     "tela-chamada.css",
     "redesenho-019-mods.css",
-    // A boas-vindas da entrada (ADR 0077) é só do computador, e se esconde do
+    // A boas-vindas da entrada (ADR 0078) é só do computador, e se esconde do
     // celular pela mesma forma negativa: o celular entra pelo convite.
     "boas-vindas.css",
 ];

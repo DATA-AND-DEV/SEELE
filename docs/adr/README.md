@@ -65,7 +65,7 @@ o ganho é de estética.
 | [0031](0031-varios-dogmas-ao-mesmo-tempo.md) | Vários servidores ao mesmo tempo: a sessão é do servidor, o microfone é da máquina | **proposto** · nada construído | — (pedido do dono; o `+` da trilha) |
 | [0032](0032-personalizacao-de-um-dogma.md) | Personalização de um servidor: nome, cor e ícone | **aceito** · nome e ícone construídos; a cor foi absorvida pelo `0045` | — (pedido do dono; reusa a resolução do `0029`) |
 | [0033](0033-o-vocabulario-sai-da-interface-a-estetica-fica.md) | O vocabulário de Evangelion sai da interface; a estética fica | aceito | `07` — o vocabulário na tela |
-| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito · o símbolo de dois nós foi substituído pela Chama no `0077` | `07` — a marca na imagem |
+| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito · o símbolo de dois nós foi substituído pela Chama no `0078` | `07` — a marca na imagem |
 | [0035](0035-o-codigo-deixa-de-falar-evangelion.md) | O código deixa de falar Evangelion | aceito | `07` — o vocabulário no código |
 | [0036](0036-bitrate-adaptativo-em-faixas.md) | Bitrate adaptativo em faixas, sobre perda de subida medida no servidor | aceito | `03` — o bitrate adaptativo que a spec pede |
 | [0037](0037-candidatos-do-convite-em-paralelo.md) | Um `Endpoint`, muitas conexões: os candidatos do convite correm juntos | aceito | `02` — alcançar um servidor pela internet |
@@ -105,7 +105,7 @@ o ganho é de estética.
 | [0073](0073-a-identidade-acompanha-a-pessoa-pela-conta.md) | A identidade acompanha a pessoa pela conta, e o `identity.key` continua cru | proposto · 02/12/2026 | emenda o 0061: cofre aberto só no aparelho, 24 palavras, trocar e remover arquivam, id de aparelho e a linha `APARELHO` do `MORO3` (parte C3 do plano de alcance e conta) |
 | [0074](0074-o-relay-de-quem-usa-e-a-ponte-de-um-amigo.md) | O relay de quem usa e a ponte de um amigo entram na escada | proposto · 02/12/2026 | emenda o 0022 e o 0063: o relay TURN da Cloudflare na conta de quem liga e a ponte do PC de um amigo (só amigos, com aceite de quem recebe, desligada por padrão); parte P5 do plano de alcance e conta |
 | [0075](0075-a-voz-e-a-tela-pela-nuvem-de-quem-hospeda.md) | A voz e a tela pela nuvem de quem hospeda | proposto · 02/12/2026 | emenda o 0067: o servidor conduz a sessão de cada membro 15 no SFU da Cloudflare de quem hospeda, entrega a chave do grupo, conta o uso, cai de volta ao caminho de hoje, e a ponte de quem hospeda leva aos membros antigos; quem hospeda dá a vez de oferecer, e nenhuma oferta cruza (partes N5, N6, N7 e N11 do plano da voz e a tela pela nuvem) |
-| [0077](0077-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
+| [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
 
 ## O que ainda não tem ADR
 

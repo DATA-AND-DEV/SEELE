@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gera a marca e os ícones do SEELE a partir da Chama (ADR 0077).
+"""Gera a marca e os ícones do SEELE a partir da Chama (ADR 0078).
 
     python3 design/chama/gerar-icones.py              # escreve no repositório
     python3 design/chama/gerar-icones.py SAIDA/       # escreve numa pasta, com a folha de conferência
@@ -148,18 +148,18 @@ def cabecalho(texto):
     return "<!-- " + texto.strip().replace("--", "—") + " -->\n"
 
 
-CAB_SIMBOLO = """SEELE · a Chama (ADR 0077). O símbolo inteiro, com o rosto: coroa, corpo,
+CAB_SIMBOLO = """SEELE · a Chama (ADR 0078). O símbolo inteiro, com o rosto: coroa, corpo,
      esclera, pupila e brilho, no quadro de 64. É o símbolo oficial do site, o
      mesmo texto de `public/marca/icone-app/chama.svg` de lá. Gerado por
      `design/chama/gerar-icones.py`. NÃO editar à mão."""
-CAB_PONTOS = """SEELE · a Chama da faixa de 17 a 32 px (ADR 0077): só as pupilas, maiores.
+CAB_PONTOS = """SEELE · a Chama da faixa de 17 a 32 px (ADR 0078): só as pupilas, maiores.
      A 32 px a esclera e o brilho viram meio pixel de cinza; as pupilas de raio
      4,1 ainda dão dois olhos. Gerado por `design/chama/gerar-icones.py`."""
-CAB_MUDA = """SEELE · a Chama muda (ADR 0077): só a silhueta, coroa e corpo, para a faixa
+CAB_MUDA = """SEELE · a Chama muda (ADR 0078): só a silhueta, coroa e corpo, para a faixa
      de 16 px. É o favicon: na aba um olho de 2 px é sujeira, e a silhueta lê
      sozinha. O mesmo texto do `favicon.svg` do site. Gerado por
      `design/chama/gerar-icones.py`. NÃO editar à mão."""
-CAB_ASSINATURA = """SEELE · assinatura (ADR 0077). A Chama mais o nome SEELE em Inter Tight, em
+CAB_ASSINATURA = """SEELE · assinatura (ADR 0078). A Chama mais o nome SEELE em Inter Tight, em
      contorno: SEE a 780 e LE a 510, como o nome do site. Nome a 0,8 do lado da
      Chama e respiro de 1/3, a proporção do topo do protótipo (Chama de 30 px,
      nome de 24 px, vão de 10 px). Gerado por `design/chama/gerar-icones.py` a

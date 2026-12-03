@@ -1,4 +1,4 @@
-<!-- SEELE · a Chama muda (ADR 0077): só a silhueta, coroa e corpo, para a faixa
+<!-- SEELE · a Chama muda (ADR 0078): só a silhueta, coroa e corpo, para a faixa
      de 16 px. É o favicon: na aba um olho de 2 px é sujeira, e a silhueta lê
      sozinha. O mesmo texto do `favicon.svg` do site. Gerado por
      `design/chama/gerar-icones.py`. NÃO editar à mão. -->

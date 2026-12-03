@@ -14,7 +14,7 @@
 //!   nós e uma ligação.
 //! - A **1.2** pôs o mascote de pixel art no ícone de app, e deixou os dois nós
 //!   no resto.
-//! - O **ADR 0077** pôs a **Chama** em todo lugar: ícone de app, instalador,
+//! - O **ADR 0078** pôs a **Chama** em todo lugar: ícone de app, instalador,
 //!   favicon, página instalada e a marca dentro da interface. A fonte dela é
 //!   `design/chama/`, e `design/marca/` (dois nós) e `design/mascote/` saíram.
 
@@ -109,7 +109,7 @@ fn a_marca_servida_pelo_app_e_a_marca_de_design() {
     // Duas cópias de um arquivo é uma que vai ficar para trás. As do `ui/`
     // existem porque a CSP do app só aceita `'self'`, e o gerador é quem copia.
     //
-    // Os nomes servidos ficaram de propósito com o ADR 0077: `marca-simbolo.svg`,
+    // Os nomes servidos ficaram de propósito com o ADR 0078: `marca-simbolo.svg`,
     // `marca-muda.svg` e `marca-assinatura.svg` são referenciados pela entrada,
     // pelo celular, pelo diagnóstico e pela trilha, e trocar o conteúdo sem
     // trocar o nome mantém todas essas referências valendo. O que mudou é de
@@ -192,7 +192,7 @@ fn a_marca_so_usa_as_cores_da_chama() {
     // `#F2521F`, negro `#050403`, osso `#EAE3CF`, osso apagado `#7A7061`), para
     // a folha de marca e os tokens não divergirem.
     //
-    // O ADR 0077 desligou a marca dos tokens de propósito. A Chama é um desenho
+    // O ADR 0078 desligou a marca dos tokens de propósito. A Chama é um desenho
     // com palheta própria — a do pacote oficial do site —, e o laranja dela
     // (`#E0560F`) não é o acento da interface (`--seele-laranja-nerv`): o acento
     // é cor de ação, foco e seleção, e muda com o tema; a Chama é a mesma em
@@ -380,7 +380,7 @@ fn cada_faixa_de_icone_aguenta_os_pixeis_dela() {
 #[test]
 fn os_icones_de_windows_e_linux_sao_png_de_32_bits() {
     // Desde a 1.2 o ícone de Windows e Linux vai sozinho, de fundo transparente,
-    // e o do macOS sobre uma placa em superelipse. Com o ADR 0077 quem vai é a
+    // e o do macOS sobre uma placa em superelipse. Com o ADR 0078 quem vai é a
     // Chama, e a placa do macOS passou de negra a grafite (a do site).
     // O que dá para conferir daqui sem um decodificador é o formato — assinatura
     // de PNG e tipo de cor 6 (RGBA) no byte 25, que é o que o gerador escreve

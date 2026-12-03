@@ -6,7 +6,7 @@ governa a estética do produto — cores, densidade, tipo — e esta folha gover
 
 O **ADR 0034** tirou as duas citações do anime da imagem (o katakana `ゼーレ` e a
 silhueta do plug) e pôs o símbolo de dois nós. A **1.2** pôs um mascote de pixel
-art no ícone de app. O **ADR 0077** trocou as duas imagens por uma só: a
+art no ícone de app. O **ADR 0078** trocou as duas imagens por uma só: a
 **Chama**, a mesma do site e dos protótipos aprovados da 2.0, em todo lugar onde
 o produto mostra uma imagem de si.
 
@@ -140,7 +140,7 @@ convite.
 | Nome na assinatura | `#F3F1FF` |
 
 **A palheta é da Chama, e não dos tokens.** Até a 1.2 a marca usava só cores de
-`tokens.css`; o ADR 0077 desligou as duas coisas de propósito. O laranja da
+`tokens.css`; o ADR 0078 desligou as duas coisas de propósito. O laranja da
 Chama não é o acento da interface (`--seele-laranja-nerv`): o acento é cor de
 ação, foco e seleção, e muda com o tema; a Chama é a mesma em todo lugar,
 inclusive no Dock e na barra de tarefas, onde tema nenhum chega. Um teste
@@ -152,7 +152,7 @@ desenha com a mesma lista.
 ## O comportamento
 
 No app a Chama é **parada**. O site a anima (piscar, olhar o ponteiro, falar), e
-essa vida não entrou no app com o ADR 0077.
+essa vida não entrou no app com o ADR 0078.
 
 A animação que a folha antiga permitia — o enlace que se desenhava do nó cheio
 ao vazio enquanto o celular conecta (`celular-entrada.css`) — não tem assunto na

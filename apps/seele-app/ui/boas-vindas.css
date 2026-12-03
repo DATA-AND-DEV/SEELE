@@ -3,7 +3,7 @@
    O herói do protótipo aprovado da 2.0 (`desktop-boas-vindas.png`, `Entry.tsx`,
    `entry.css`): título e subtítulo à esquerda, LE acenando à direita, com o
    brilho laranja atrás dela e a sombra de chão sob os pés desenhados aqui, e
-   não na imagem (ADR 0077). Só variáveis de `tokens.css`: o tema que troca o
+   não na imagem (ADR 0078). Só variáveis de `tokens.css`: o tema que troca o
    laranja troca o brilho junto.
 
    **Quando aparece.** Na primeira abertura, que é quando a lista de servidores

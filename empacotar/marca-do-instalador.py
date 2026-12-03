@@ -7,7 +7,7 @@
 
 Este arquivo desenhava ele mesmo o símbolo de dois nós, em Python puro, num
 `.bmp` de 52 × 52. Desde a 1.2 quem escreve a lombada é o gerador da marca, e
-desde o ADR 0077 a marca é a Chama: o desenho de cá ficou para trás e, rodado,
+desde o ADR 0078 a marca é a Chama: o desenho de cá ficou para trás e, rodado,
 teria posto os dois nós de volta no instalador.
 
 Agora ele **delega**: chama as mesmas funções de `design/chama/gerar-icones.py`

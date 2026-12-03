@@ -1651,7 +1651,7 @@ pub(crate) fn abrir(modo: Modo, pasta: &std::path::Path) -> Result<(), String> {
 /// O fundo do arquivo já é o painel (`#0A0806`, o do instalador NSIS, a três
 /// níveis do `PAINEL` desta janela), e por isso ele encaixa sem transparência
 /// nenhuma. Quem o escreve é `design/chama/gerar-icones.py`, com a Chama
-/// (ADR 0077); `empacotar/marca-do-instalador.py` escreve só a lombada, pela
+/// (ADR 0078); `empacotar/marca-do-instalador.py` escreve só a lombada, pela
 /// mesma função.
 fn marca(hdc: HDC, x: i32, y: i32, estado: &Estado) {
     // 14 bytes de cabeçalho de arquivo, e o `BITMAPINFOHEADER` logo depois. O
