@@ -80,7 +80,7 @@ function linhaDoServidor(conhecido) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      const entrar = elemento("span", "servidor-entrar", "ENTRAR");
+      const entrar = elemento("span", "servidor-entrar", "Entrar");
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),
@@ -90,7 +90,7 @@ function linhaDoServidor(conhecido) {
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
-  const esquecer = elemento("button", "servidor-esquecer", "REMOVER");
+  const esquecer = elemento("button", "servidor-esquecer", "Remover");
   esquecer.type = "button";
   esquecer.dataset.esquecer = conhecido.alvo;
   esquecer.title = `esquecer ${nome}`;

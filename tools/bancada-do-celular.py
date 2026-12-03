@@ -2899,7 +2899,9 @@ def ajustes_medida(pg: Page) -> list[str]:
 
 # CONEXÃO saiu na 0.18 (`5dfe9c59`, com a telemetria da CHAMADA), e CARGOS E
 # PERMISSÕES entrou (a camada da 0.17, E6, que a 0.18 pôs na lista).
-ORDEM_DE_AJUSTES = ["ÁUDIO", "APARÊNCIA", "ESTE SERVIDOR", "MODS DESTE SERVIDOR", "IDENTIDADE",
+# APARÊNCIA e IDENTIDADE vêm do índice do desktop, em frase normal desde a
+# Interface 2.0; as outras são do celular (`FRASES_DO_CELULAR`).
+ORDEM_DE_AJUSTES = ["ÁUDIO", "Aparência", "ESTE SERVIDOR", "MODS DESTE SERVIDOR", "Identidade",
                     "O QUE O CELULAR NÃO FAZ", "PÔR NA TELA INICIAL", "COMO ESTA PÁGINA ABRE", "CARGOS E PERMISSÕES",
                     "SOBRE", "SAIR DO SERVIDOR"]
 

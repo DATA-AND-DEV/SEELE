@@ -412,3 +412,8 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
   white-space: nowrap;
 }
 #linha-servidor:empty { display: none; }
+
+/* A quebra é o que põe o servidor acima. Algumas larguras (o celular deitado,
+   o tablet) desenham a barra numa linha só, e o servidor, com a largura toda,
+   empurrava o nome do canal e a busca para fora da janela (`area-util.cjs`). */
+#vista-conversa > div.linha-barra:has(> #linha-servidor:not(:empty)) { flex-wrap: wrap; }

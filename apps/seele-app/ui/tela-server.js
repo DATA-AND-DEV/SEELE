@@ -99,8 +99,8 @@ const LADOS = [
  * botão que promete o lugar errado é pior que um botão genérico.
  */
 const VOLTA = {
-  "tela-boot": "VOLTAR À ENTRADA",
-  "tela-sessao": "VOLTAR AO SERVIDOR",
+  "tela-boot": "Voltar ao início",
+  "tela-sessao": "Voltar ao servidor",
 };
 
 // ------------------------------------------------------------------- seções
@@ -187,8 +187,8 @@ function abrirSecao(id) {
       pararOTesteDeMicrofone().catch((falha) => console.warn("teste:", falha));
     }
     if (!atual) continue;
-    // «MODS» é a única sigla do título: o CSS põe o resto em caixa de frase e deixa esta como está.
-    $("server-titulo").textContent = botao.dataset.titulo === "MODS" ? "MODs" : botao.dataset.titulo;
+    // O título é o `data-titulo` do botão, já em frase normal (Interface 2.0).
+    $("server-titulo").textContent = botao.dataset.titulo;
     $("server-subtitulo").textContent = botao.dataset.sub;
     // **Desenhada ao abrir, e não ao subir a janela.** As duas listas de MODS
     // leem disco e perguntam ao servidor hospedado; fazê-lo no arranque
@@ -912,7 +912,7 @@ async function abrirServer(origem, porta = origem === "tela-sessao" ? "pessoal" 
   // A recusa da seção do servidor some junto: ela é sobre o arquivo que alguém
   // escolheu da última vez, e reabrir a tela não é tentar de novo.
   $("server-servidor-erro").hidden = true;
-  $("server-voltar-texto").textContent = VOLTA[origem] ?? "VOLTAR";
+  $("server-voltar-texto").textContent = VOLTA[origem] ?? "Voltar";
   // **A faixa de contexto certa no primeiro quadro.** A tela já está visível
   // (`hidden = false` acima), e o primeiro `await` desta função entrega o
   // quadro ao navegador. `atualizarServer` escreve a faixa antes do primeiro

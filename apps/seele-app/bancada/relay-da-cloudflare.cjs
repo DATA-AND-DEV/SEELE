@@ -142,7 +142,7 @@ function ponteDoRelay() {
 
     // 1. A seção abre, com o aceite à vista.
     assert.ok(await visivel("painel-rede"), "o painel REDE não abriu");
-    assert.equal(await texto("server-titulo"), "REDE");
+    assert.equal(await texto("server-titulo"), "Rede");
     const aceite = await texto("rede-relay-aceite");
     assert.match(aceite, /na sua conta/);
     assert.match(aceite, /não ouve, não lê e não guarda/);

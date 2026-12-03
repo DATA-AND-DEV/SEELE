@@ -1533,6 +1533,11 @@ function porOGlifoComEstado(botao, nome, cortado, rotulo) {
   botao.glifoPosto = { chave, no };
 }
 
+/** A frase com maiúscula só na primeira letra («microfone mudo» → «Microfone mudo»). */
+function primeiraMaiuscula(frase) {
+  return frase ? frase.charAt(0).toLocaleUpperCase("pt-BR") + frase.slice(1) : frase;
+}
+
 /** A tira do operador, no rodapé da coluna de canais. */
 function desenharOperador(snapshot) {
   aplicarARegiao("operador.barra", $("operador-mods"));
@@ -1598,7 +1603,9 @@ function desenharOperador(snapshot) {
     Open: "microfone aberto",
   }[snapshot.voice_mode] ?? "microfone disponível";
   const estadoDoMicrofone = snapshot.muted ? "microfone mudo" : comoAbre;
-  const mudoRotulo = (estadoDoMicrofone + (!snapshot.muted && snapshot.speaking ? " · no ar" : "")).toUpperCase();
+  // Em frase normal (Interface 2.0): maiúscula só no começo. O nome da tecla
+  // fica como `nomeDaTecla` o escreve, a grafia que o teclado mostra.
+  const mudoRotulo = primeiraMaiuscula(estadoDoMicrofone) + (!snapshot.muted && snapshot.speaking ? " · no ar" : "");
   // **Com a voz noutra sessão** (E3 da 0.17), o `title` diz de qual: lido
   // aqui, antes de escrevê-lo, para ele ser escrito uma vez só por quadro.
   const vozNoutra = typeof vozNoutraSessao === "function" ? vozNoutraSessao() : null;
@@ -1608,7 +1615,7 @@ function desenharOperador(snapshot) {
   porODado(mudo, "ativo", snapshot.muted ? "sim" : "nao");
 
   const surdo = $("botao-surdo");
-  const surdoRotulo = snapshot.total_isolation ? "ISOLAMENTO TOTAL" : "OUVINDO";
+  const surdoRotulo = snapshot.total_isolation ? "Isolamento total" : "Ouvindo";
   porOGlifoComEstado(surdo, "fone", snapshot.total_isolation, surdoRotulo);
   porOAtributo(surdo, "aria-label", surdoRotulo);
   // **«ninguém» dizia gente, e ele cala a tela também.**
