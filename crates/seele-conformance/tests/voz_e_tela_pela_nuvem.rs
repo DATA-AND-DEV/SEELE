@@ -930,3 +930,154 @@ async fn a_reconexao_abre_sessao_nova_e_fecha_a_velha() -> Result<()> {
     b.sair().await;
     Ok(())
 }
+
+/// Os quadros de um vetor gravado pelo exemplo `vetor-do-videotoolbox` do
+/// `seele-video` (o formato está lá): (chave?, bytes).
+fn vetor(gravado: &[u8]) -> Vec<(bool, Vec<u8>)> {
+    let mut quadros = Vec::new();
+    let mut resto = gravado;
+    while let [chave, a, b, c, d, depois @ ..] = resto {
+        let n = u32::from_be_bytes([*a, *b, *c, *d]) as usize;
+        quadros.push((*chave == 1, depois[..n].to_vec()));
+        resto = &depois[n..];
+    }
+    quadros
+}
+
+/// A transmite os quadros reais de `gravado` (a chave quando pedida, os
+/// comuns no resto) pelo SFU de teste, e devolve o que B recebeu.
+async fn quadros_reais_pela_nuvem(
+    gravado: &[u8],
+) -> Result<(Vec<(bool, Vec<u8>)>, Vec<(bool, Vec<u8>)>)> {
+    let enviados = vetor(gravado);
+    let sfu = SfuDeTeste::subir().await;
+    let pasta = tempfile::tempdir()?;
+    let (endereco, _daemon) = servidor(&sfu, pasta.path()).await?;
+    let mut a = pessoa(endereco, DONO).await;
+    let mut b = pessoa(endereco, 72).await;
+    ate_a_nuvem(&mut a, true).await;
+    ate_a_nuvem(&mut b, true).await;
+
+    let (entrada, quadros) = seele_core::de_fora::canal_de_fora(960, 540);
+    a.compartilhar_tela(PedidoDeTela::DeFora(quadros), LimitesDeTela::default())
+        .await
+        .unwrap();
+    let pediu_chave = Arc::new(AtomicBool::new(true));
+    let mandando = {
+        let pediu_chave = Arc::clone(&pediu_chave);
+        let enviados = enviados.clone();
+        tokio::spawn(async move {
+            let comuns: Vec<_> = enviados.iter().filter(|q| !q.0).cloned().collect();
+            let chave = enviados.iter().find(|q| q.0).cloned().unwrap();
+            let mut tique = tokio::time::interval(Duration::from_millis(33));
+            for n in 0_usize.. {
+                tique.tick().await;
+                let (e_chave, bytes) = if pediu_chave.swap(false, Ordering::Relaxed) {
+                    chave.clone()
+                } else {
+                    comuns[n % comuns.len()].clone()
+                };
+                let _ = entrada.quadro(e_chave, bytes);
+            }
+        })
+    };
+    let mut tela: Option<ScreenId> = None;
+    assert!(
+        ate(&mut b, PRAZO, |aviso| match aviso {
+            Aviso::Mensagem(m) => match m.as_ref() {
+                ServerMessage::ScreenShareStarted { screen, .. } => {
+                    tela = Some(*screen);
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        })
+        .await,
+        "B não ouviu a transmissão começar"
+    );
+    let tela = tela.unwrap();
+    b.assistir(tela, true).await.unwrap();
+    let ler_a = {
+        let pediu_chave = Arc::clone(&pediu_chave);
+        tokio::spawn(async move {
+            let _ = ate(&mut a, Duration::from_secs(4), |aviso| {
+                if let Aviso::Camera {
+                    sinal: seele_core::de_fora::SinalParaFora::Chave,
+                    ..
+                } = aviso
+                {
+                    pediu_chave.store(true, Ordering::Relaxed);
+                }
+                false
+            })
+            .await;
+            a
+        })
+    };
+    let mut recebidos = Vec::new();
+    let _ = ate(&mut b, Duration::from_secs(4), |aviso| {
+        if let Aviso::TelaQuadro {
+            tela: t,
+            chave,
+            bytes,
+            ..
+        } = aviso
+        {
+            if *t == tela {
+                recebidos.push((*chave, bytes.clone()));
+            }
+        }
+        false
+    })
+    .await;
+    let mut a = ler_a.await.unwrap();
+    mandando.abort();
+    escoar(&mut a, Duration::from_millis(10)).await;
+    a.sair().await;
+    b.sair().await;
+    Ok((enviados, recebidos))
+}
+
+/// **Os quadros reais do VideoToolbox e do OpenH264 chegam iguais, app →
+/// app, pela nuvem** (N12, ADR 0075): o empacotador e o desempacotador do
+/// `str0m` não mexem no SPS, no PPS nem no SEI da chave do VideoToolbox
+/// (`SPS, PPS, SEI, IDR`, SPS sem VUI), e a cifra decifra cada um. O caminho
+/// que reescreve o SPS (o navegador) está no teste da cifra
+/// (`a_chave_do_videotoolbox_decifra_com_o_sps_que_o_navegador_reescreve`) e
+/// na bancada `app-para-a-pagina-pela-nuvem.cjs`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn os_quadros_reais_do_videotoolbox_e_do_openh264_chegam_iguais_pela_nuvem() -> Result<()> {
+    let _vaga = vaga::minha();
+    for (nome, gravado) in [
+        (
+            "VideoToolbox",
+            &include_bytes!("../../seele-proto/tests/vetores/h264-videotoolbox.bin")[..],
+        ),
+        (
+            "OpenH264",
+            &include_bytes!("../../seele-proto/tests/vetores/h264-openh264.bin")[..],
+        ),
+    ] {
+        let (enviados, recebidos) = quadros_reais_pela_nuvem(gravado).await?;
+        let chaves = recebidos.iter().filter(|q| q.0).count();
+        println!(
+            "{nome}: {} quadros recebidos, {chaves} chaves",
+            recebidos.len()
+        );
+        assert!(chaves >= 1, "{nome}: nenhuma chave chegou");
+        assert!(
+            recebidos.len() >= 30,
+            "{nome}: só {} quadros",
+            recebidos.len()
+        );
+        for (i, recebido) in recebidos.iter().enumerate() {
+            assert!(
+                enviados.contains(recebido),
+                "{nome}: o quadro {i} (chave: {}) não chegou como saiu",
+                recebido.0
+            );
+        }
+    }
+    Ok(())
+}

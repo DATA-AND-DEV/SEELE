@@ -393,6 +393,54 @@ falha.
 - Esses números são do WebKit do Playwright, e não do Safari: a pausa (e o
   1 em 20 acima de 1500 ms da N10) vai à conferência no Safari real.
 
+## O SPS fora do que se confere (N12)
+
+**O defeito** (achado A da medida na Cloudflare real, bancada
+`app-para-a-pagina-pela-nuvem.cjs`): com o app transmitindo pelo VideoToolbox
+(o codificador do sistema do macOS), toda chave falhava ao decifrar na página,
+no Chromium e no WebKit, e nada decodificava; com o OpenH264, nenhuma.
+
+**A causa, com o rastro** (N12, 02/12/2026): o SPS do VideoToolbox não traz
+VUI (`vui_parameters_present_flag = 0`), e o desempacotador H.264 do libwebrtc
+(Chromium 151, WebKit 26.5) **reescreve o SPS na chegada**, antes da
+`RTCRtpScriptTransform` de quem assiste, pondo um VUI com
+`bitstream_restriction`: saiu `27 64 00 1f ac 56 80 f0 11 7e d0` (11 bytes),
+chegou `27 64 00 1f ac 56 80 f0 11 7e e0 1b 41 10 8d 40` (16 bytes). O PPS, o
+SEI (que a suspeita inicial apontava) e a fatia chegam como saíram. O SPS
+estava nos dados associados da cifra (`claro_conferido`), e a etiqueta não
+conferia. O SPS do OpenH264 já traz o VUI e não é reescrito; o `str0m` não
+reescreve nada; e os codificadores dos navegadores entregam à transformação
+de envio um SPS com VUI e sem SEI. Por isso só app (VideoToolbox) → página
+falhava; app → app, página → app e página → página não.
+
+**A decisão** (aprovada pelo coordenador): o SPS fica em claro **sem ser
+conferido**. O PPS, o SEI, o cabeçalho da fatia em claro e todo o resto do
+começo continuam nos dados associados. A outra saída, o app reescrever o SPS
+como o libwebrtc reescreveria para que o navegador não mexa, foi descartada:
+dependeria de uma regra interna do navegador, que pode mudar entre versões e
+quebrar em silêncio.
+
+**O risco que fica:** quem está no meio (a Cloudflare, ou quem estiver entre
+ela e um membro) pode trocar o SPS de uma chave sem ser notado. Ele não lê
+nada da imagem (o conteúdo continua cifrado e autenticado), mas pode bagunçar
+a imagem (outra resolução, outro perfil) ou entregar ao decodificador de quem
+assiste um SPS hostil. É risco que o decodificador já corre: ele recebe bytes
+não confiáveis dos próprios membros, que têm a chave.
+
+**Compatibilidade:** a mudança altera os dados associados de toda chave de
+vídeo. App e página precisam da mesma versão da cifra; nada disso foi
+publicado.
+
+**Os testes:** o vetor real do VideoToolbox (e o do OpenH264) gravado pelo
+exemplo `vetor-do-videotoolbox` do `seele-video`, e a chave como o navegador a
+entregou à transformação, em `crates/seele-proto/tests/vetores/`. Eles provam,
+na `cifra_de_midia` e no `.wasm` do worker (`xtask/web/nuvem.mjs`), que a chave
+com o SPS reescrito decifra, e que o PPS, o SEI ou o começo da fatia mudados
+continuam recusados (`Adulterado`); no `str0m`, app → app pelo SFU de teste,
+os quadros reais chegam iguais. A bancada `app-para-a-pagina-pela-nuvem.cjs ...
+sistema --sfu-de-teste` roda o VideoToolbox de verdade até o decodificador da
+página.
+
 ## O que ficou de fora
 
 - Simulcast, a sala pessoal, as máquinas do SEELE, o uso pela API de

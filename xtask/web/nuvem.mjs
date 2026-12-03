@@ -79,6 +79,27 @@ confere("o claro do H.264", igual([...telaCifrada.subarray(0, 23)], [...h264.sub
 const telaDeVolta = decifrar(quemAssina, TELA, 4, telaCifrada);
 confere("a tela volta", telaDeVolta && igual([...telaDeVolta], [...h264]));
 
+// **A chave real do VideoToolbox** (N12, ADR 0075): `SPS, PPS, SEI, IDR`, o
+// SPS sem VUI. O desempacotador do Chromium e do WebKit o reescreve antes da
+// transformação de quem assiste (o vetor `…-chave-no-navegador.bin` é a chave
+// como ela chegou lá); o SPS fica fora do que se confere, e a chave decifra.
+// O PPS mudado no caminho continua recusado.
+{
+  const vetores = new URL("../../crates/seele-proto/tests/vetores/", import.meta.url);
+  const gravado = readFileSync(new URL("h264-videotoolbox.bin", vetores));
+  const enviada = gravado.subarray(5, 5 + gravado.readUInt32BE(1));
+  const noNavegador = readFileSync(new URL("h264-videotoolbox-chave-no-navegador.bin", vetores));
+  // O SPS de quem envia, e o que chegou: só ele muda (11 → 16 bytes).
+  const fimDoSps = (q) => q.indexOf(Buffer.from([0, 0, 0, 1, 0x28]));
+  const cifradaVt = cifrar(tela, enviada);
+  const pelaRede = Buffer.concat([noNavegador.subarray(0, fimDoSps(noNavegador)), cifradaVt.subarray(fimDoSps(enviada))]);
+  const vtDeVolta = decifrar(quemAssina, TELA, 4, pelaRede);
+  confere("a chave do VideoToolbox com o SPS reescrito", vtDeVolta && igual([...vtDeVolta], [...noNavegador]), String(vtDeVolta?.length));
+  const ppsTorto = Buffer.from(cifrar(tela, enviada));
+  ppsTorto[fimDoSps(enviada) + 6] ^= 0x10;
+  confere("o PPS mudado é recusado", decifrar(quemAssina, TELA, 4, ppsTorto) === null);
+}
+
 // A troca de época: quem publica passa à chave nova com o mesmo remetente;
 // quem assina e tem a nova decifra; quem saiu (sem a nova) não.
 const chave2 = new Uint8Array(32).fill(2);

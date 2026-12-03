@@ -357,8 +357,12 @@ mod tests {
     ///   `docs/medidas/2026-12-02-voz-e-tela-pela-nuvem.md`.
     /// - `app-para-a-pagina-pela-nuvem.cjs` é o cruzado da onda 3 (o app
     ///   transmite pela câmera de fora com o codificador do produto, a página
-    ///   assiste): só existe contra a Cloudflare real, com a credencial do
-    ///   dono e o módulo do OpenH264, que o CI não tem. Mesma medida.
+    ///   assiste): contra a Cloudflare real, com a credencial do dono, e com o
+    ///   módulo do OpenH264 ou o VideoToolbox (só no macOS), que o CI não tem.
+    ///   Com `--sfu-de-teste` dispensa a credencial, não o codificador (a N12
+    ///   roda com ele o VideoToolbox no macOS). O que ela pegou na cifra está
+    ///   coberto no CI pelo vetor gravado (`cifra_de_midia` e
+    ///   `xtask/web/nuvem.mjs`). Mesma medida.
     const SEM_LUGAR: [&str; 7] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",

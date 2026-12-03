@@ -1,6 +1,8 @@
 // O cruzado da onda 3 (plano «a voz e a tela pela nuvem», ADR 0075): **o app
-// transmite, a página assiste, pela Cloudflare de verdade.** Fora do CI:
-// precisa da credencial do dono e do módulo do OpenH264.
+// transmite, a página assiste, pela Cloudflare de verdade** (ou pelo SFU de
+// teste, com `--sfu-de-teste`). Fora do CI: precisa da credencial do dono
+// (menos com `--sfu-de-teste`), do módulo do OpenH264 ou do VideoToolbox (o
+// codificador do sistema, só no macOS).
 //
 //     set -a; . ~/.seele-prova-nuvem.env; set +a   # só no comando
 //     SEELE_PASTA_DA_CREDENCIAL=<disco de RAM> \
@@ -9,10 +11,13 @@
 //       target/wasm32-unknown-unknown/release/seele_web_cifra.wasm \
 //       target/debug/examples/servidor_da_bancada \
 //       target/debug/examples/nuvem_real \
-//       <webkit|chromium> <openh264|sistema> [--json <arquivo>]
+//       <webkit|chromium> <openh264|sistema> [--sfu-de-teste] [--json <arquivo>]
 //
 // O servidor da bancada hospeda com a Cloudflare real (`--local
-// --nuvem-da-cloudflare`). O **app** é o `nuvem_real transmitir`: uma pessoa
+// --nuvem-da-cloudflare`), ou com o SFU de teste (`--local --nuvem-de-teste`,
+// sem credencial). **Com o `sistema` no macOS** (o VideoToolbox), a chave sai
+// `SPS, PPS, SEI, IDR` com o SPS sem VUI, que o desempacotador do navegador
+// reescreve antes da transformação de quem assiste: o caso da N12. O **app** é o `nuvem_real transmitir`: uma pessoa
 // pelo `seele_core::enlace::Enlace`, com o ator da nuvem do produto, que
 // transmite um padrão que anda, codificado pelo codificador do produto (o
 // OpenH264 com CABAC, que declara `profile_idc = 100` no SPS, ou o do
@@ -41,14 +46,15 @@ const argumentos = process.argv.slice(2);
 const opcao = (nome) => (argumentos.includes(nome) ? argumentos[argumentos.indexOf(nome) + 1] : null);
 const posicionais = argumentos.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["--json"].includes(argumentos[i - 1])));
 const [caminhoDoWasm, caminhoDaCifra, caminhoDoServidor, caminhoDoApp, motor, codificador] = posicionais;
+const SFU_DE_TESTE = argumentos.includes("--sfu-de-teste");
 if (
   ![caminhoDoWasm, caminhoDaCifra, caminhoDoServidor, caminhoDoApp].every((caminho) => caminho && fs.existsSync(caminho)) ||
   !["chromium", "webkit"].includes(motor) ||
   !["openh264", "sistema"].includes(codificador) ||
-  !process.env.SEELE_PASTA_DA_CREDENCIAL
+  (!SFU_DE_TESTE && !process.env.SEELE_PASTA_DA_CREDENCIAL)
 ) {
   console.error(
-    "uso: SEELE_PASTA_DA_CREDENCIAL=<pasta> node apps/seele-app/bancada/app-para-a-pagina-pela-nuvem.cjs <seele_web.wasm> <seele_web_cifra.wasm> <servidor_da_bancada> <nuvem_real> <webkit|chromium> <openh264|sistema> [--json <arquivo>]",
+    "uso: SEELE_PASTA_DA_CREDENCIAL=<pasta> node apps/seele-app/bancada/app-para-a-pagina-pela-nuvem.cjs <seele_web.wasm> <seele_web_cifra.wasm> <servidor_da_bancada> <nuvem_real> <webkit|chromium> <openh264|sistema> [--sfu-de-teste] [--json <arquivo>] (a pasta só sem --sfu-de-teste)",
   );
   process.exit(2);
 }
@@ -135,8 +141,14 @@ const invocar = (aba, comando, args) =>
   const pagina = servirAPagina();
   await new Promise((resolve) => pagina.servidor.listen(0, "127.0.0.1", resolve));
   const endereco = `http://localhost:${pagina.servidor.address().port}/`;
-  const servidor = await subir(caminhoDoServidor, ["--local", "--nuvem-da-cloudflare", process.env.SEELE_PASTA_DA_CREDENCIAL], () => true, "o servidor");
-  confere("0", servidor.json.nuvem?.api === "cloudflare", `o servidor não subiu com a Cloudflare: ${JSON.stringify(servidor.json.nuvem)}`);
+  const daNuvem = SFU_DE_TESTE ? ["--nuvem-de-teste"] : ["--nuvem-da-cloudflare", process.env.SEELE_PASTA_DA_CREDENCIAL];
+  const servidor = await subir(caminhoDoServidor, ["--local", ...daNuvem], () => true, "o servidor");
+  medidas.nuvem = SFU_DE_TESTE ? "sfu-de-teste" : "cloudflare";
+  confere(
+    "0",
+    SFU_DE_TESTE ? /^http:\/\/127\.0\.0\.1:/.test(servidor.json.nuvem?.api ?? "") : servidor.json.nuvem?.api === "cloudflare",
+    `o servidor não subiu com a nuvem pedida: ${JSON.stringify(servidor.json.nuvem)}`,
+  );
   const navegador = motor === "webkit" ? await webkit().launch() : await chromium().launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
   let app = null;
   try {
@@ -259,6 +271,22 @@ const invocar = (aba, comando, args) =>
         abriu: abriu?.ScreenOpened ?? null,
         mensagens: window.mensagensDaNuvem.slice(0, 30),
         tiposDeEvento: [...new Set(eventos.map((e) => (e && typeof e === "object" ? Object.keys(e)[0] : String(e))))],
+        // A ordem dos eventos da tela (sem os quadros, contados entre eles):
+        // o que se lê quando o palco para.
+        ordemDaTela: (() => {
+          const ordem = [];
+          let quadrosAntes = 0;
+          for (const e of window.eventosDaBancada) {
+            const nome = e && typeof e === "object" ? Object.keys(e)[0] : String(e);
+            if (nome === "ScreenFrame") quadrosAntes += 1;
+            else if (/^Screen/.test(nome)) {
+              ordem.push({ quadrosAntes, [nome]: e[nome] });
+              quadrosAntes = 0;
+            }
+          }
+          ordem.push({ quadrosAntes });
+          return ordem.slice(0, 20);
+        })(),
         quadros: quadros.length,
         chaves: quadros.filter((e) => e.ScreenFrame.key).length,
         decodificador: window.contasDoDecodificador,
