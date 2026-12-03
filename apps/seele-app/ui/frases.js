@@ -3874,6 +3874,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     segurarParaFalar: "Segurar para falar",
     fala: (quem) => `${quem} fala`,
     naSala: (n) => `${n} na sala`,
+    // A linha de estado da CHAMADA, como no protótipo («3 na chamada»).
+    naChamada: (n) => `${n} na chamada`,
     sinal: (n) => `sinal ${n}`,
     // Com o enlace caído (spec §2.5), no lugar de quem fala.
     reconectando: "Sem som. Reconectando…",

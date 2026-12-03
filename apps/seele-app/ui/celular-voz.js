@@ -259,6 +259,17 @@
   // mesma altura.
 
   const vistaDaChamada = doDesktop("vista-chamada");
+
+  // O cabeçalho da CHAMADA como o da sala do protótipo: o alto-falante antes
+  // do nome, e embaixo a linha de estado, com quantos estão na chamada à
+  // esquerda e o estado do enlace do desktop (`#chamada-enlace`) à direita.
+  const barraDaChamada = vistaDaChamada.querySelector(".vista-chamada-barra");
+  barraDaChamada.prepend(CELULAR.icone("altofalante", { classe: "cel-icone cel-chamada-icone" }));
+  const quantosNaChamada = h("span", { class: "cel-chamada-conta" });
+  const estadoDaChamada = h("p", { class: "cel-chamada-estado" }, quantosNaChamada);
+  const enlace = doDesktop("chamada-enlace");
+  if (enlace) estadoDaChamada.append(enlace);
+  barraDaChamada.after(estadoDaChamada);
   const vistaAberta = () => !vistaDaChamada.hidden;
   let nomeDaSala = "";
   function desenharChamada() {
@@ -285,7 +296,9 @@
   }).observe(vistaDaChamada, { attributes: true, attributeFilter: ["hidden"] });
 
   CASCA.depoisDeDesenhar.push((snapshot) => {
-    nomeDaSala = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us)?.name ?? "";
+    const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
+    nomeDaSala = aqui?.name ?? "";
+    porOTexto(quantosNaChamada, aqui ? PALAVRAS.naChamada(aqui.people.length) : "");
     desenharChamada();
   });
 

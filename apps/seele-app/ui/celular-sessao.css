@@ -1926,80 +1926,279 @@
 }
 
 :root[data-casca="celular"] #vista-chamada .vista-chamada-barra {
-  display: flex;
-  flex-wrap: wrap;
+  /* O cabeçalho da sala do protótipo (`.ss-roomhead`): o alto-falante, o
+     servidor em cima e a sala embaixo, 62 px com a linha de baixo. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   align-items: center;
-  gap: 2px 10px;
-  padding: 0 calc(20px + var(--cel-seguro-dir)) 8px calc(20px + var(--cel-seguro-esq));
-  background: none;
+  align-content: center;
+  column-gap: 12px;
+  row-gap: 1px;
+  min-height: 62px;
+  box-sizing: border-box;
+  padding: 6px calc(14px + var(--cel-seguro-dir)) 6px calc(14px + var(--cel-seguro-esq));
+  background: var(--seele-negro-painel);
   border: 0;
+  border-bottom: 1px solid var(--seele-vidro-borda);
 }
 
-/* A linha de cima é o rótulo; o nome da sala é o título (Cel-chamada.dc). */
+:root[data-casca="celular"] #vista-chamada .vista-chamada-barra > .cel-chamada-icone {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  width: 24px;
+  height: 24px;
+  color: var(--seele-laranja-claro);
+}
+
+:root[data-casca="celular"] #vista-chamada .vista-chamada-barra > :not(.cel-chamada-icone, .chamada-placa, .chamada-nome) {
+  grid-column: 3;
+  grid-row: 1 / 3;
+}
+
+/* A linha de cima é o servidor; o nome da sala é o título, em 19. */
 :root[data-casca="celular"] #vista-chamada .chamada-placa {
-  flex: 1 0 100%;
+  grid-column: 2;
+  grid-row: 1;
   min-width: 0;
-  /* Quebra com o texto do sistema grande: a 2, «SALA DE VOZ · TÓQUIO-3» numa
+  /* Quebra com o texto do sistema grande: a 2, «Sala de voz · TÓQUIO-3» numa
      linha só passava da tela (bancada do celular, `texto-maior`). */
   white-space: normal;
   overflow-wrap: anywhere;
   padding: 0;
-  font-family: var(--seele-mono);
-  font-size: calc(var(--seele-t-rotulo) * var(--cel-escala));
-  letter-spacing: var(--seele-tracking-rotulo);
+  font-family: var(--seele-ui);
+  font-size: calc(11px * var(--cel-escala));
+  letter-spacing: 0;
+  line-height: 1.25;
   color: var(--seele-rotulo-painel);
   background: none;
   border: 0;
 }
 
 :root[data-casca="celular"] #vista-chamada .chamada-nome {
-  flex: 0 1 auto;
+  grid-column: 2;
+  grid-row: 2;
   min-width: 0;
   font-family: var(--seele-display);
-  font-weight: var(--seele-cartela);
-  font-size: calc(34px * var(--cel-escala));
-  letter-spacing: var(--seele-tracking-cartela);
-  line-height: 1.05;
+  font-weight: 680;
+  font-size: calc(19px * var(--cel-escala));
+  letter-spacing: -0.01em;
+  line-height: 1.15;
   text-transform: none;
   color: var(--seele-osso);
-}
-
-:root[data-casca="celular"] #vista-chamada .vista-chamada-barra > .espaco {
-  flex: 1 1 0;
-}
-
-/* O palco é um cartão de vidro: a tela de quem compartilha, ou o aviso de que
-   ninguém compartilha. */
-:root[data-casca="celular"] #vista-chamada .chamada-palco {
-  margin: 4px calc(16px + var(--cel-seguro-dir)) 4px calc(16px + var(--cel-seguro-esq));
-  overflow: hidden;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-cartao);
-}
-
-/* A cabeça do palco quebra fileira, e o TELA CHEIA não encolhe abaixo do nome
-   dele: com o texto do sistema a 150 %, a fileira única do desktop passava da
-   tela. */
-:root[data-casca="celular"] #vista-chamada .chamada-palco-cabeca {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
-:root[data-casca="celular"] #vista-chamada .chamada-palco-razao {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-:root[data-casca="celular"] #palco-cheia {
-  flex-shrink: 0;
+:root[data-casca="celular"] #vista-chamada .vista-chamada-barra > .espaco {
+  display: none;
+}
+
+/* A linha de estado do protótipo: «3 na chamada» à esquerda e o estado do
+   enlace à direita, com o ponto da cor dele, sem a pílula do desktop. */
+:root[data-casca="celular"] #vista-chamada .cel-chamada-estado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 14px calc(16px + var(--cel-seguro-dir)) 12px calc(16px + var(--cel-seguro-esq));
+  font-family: var(--seele-ui);
+  font-size: calc(14px * var(--cel-escala));
+  color: var(--seele-rotulo-painel);
+}
+
+:root[data-casca="celular"] #vista-chamada .cel-chamada-estado > .chamada-enlace {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--seele-ui);
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 560;
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+:root[data-casca="celular"] #vista-chamada .cel-chamada-estado > .chamada-enlace .chamada-enlace-marca {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* O palco do protótipo (`.room-tile--screen`): a imagem enche o cartão de
+   canto 16, e os controles flutuam por cima dela em fichas escuras. */
+:root[data-casca="celular"] #vista-chamada .chamada-palco {
+  /* A CHAMADA rola; o palco não encolhe (encolhido, ele cortava os controles
+     de baixo, que ficavam fora da vista sem ninguém saber). */
+  flex: 0 0 auto;
+  position: relative;
+  margin: 0 calc(10px + var(--cel-seguro-dir)) 8px calc(10px + var(--cel-seguro-esq));
+  padding: 0;
+  overflow: hidden;
+  background: #07070a;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] #vista-chamada .chamada-palco-cabeca {
+  display: contents;
+}
+
+:root[data-casca="celular"] #vista-chamada .chamada-palco-corpo {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+:root[data-casca="celular"] #vista-chamada .chamada-palco-imagem {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  border: 0;
+  border-radius: 0;
+}
+
+/* O título do palco («Tela compartilhada») nomeia a seção para o leitor de
+   tela; à vista, quem diz de quem é a tela é a ficha de cima (`#palco-quem`). */
+:root[data-casca="celular"] #vista-chamada .chamada-palco[data-transmitindo="sim"] #palco-titulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+/* As fichas sobre a imagem: de quem é a tela e quantos assistem à esquerda,
+   em cima; o TELA CHEIA à direita. */
+:root[data-casca="celular"] #vista-chamada .chamada-palco[data-transmitindo="sim"] :is(#palco-quem, #palco-razao, #palco-cheia),
+:root[data-casca="celular"] #vista-chamada :is(#palco-titulo, #palco-razao, #palco-cheia) {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-osso);
+  background: color-mix(in srgb, var(--seele-negro-painel) 82%, transparent);
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+}
+
+:root[data-casca="celular"] #vista-chamada #palco-titulo {
+  top: 10px;
+  left: 10px;
+  min-height: 32px;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 620;
+}
+
+:root[data-casca="celular"] #vista-chamada .chamada-palco[data-transmitindo="sim"] #palco-quem {
+  top: 10px;
+  left: 10px;
+  min-height: 32px;
+  max-width: calc(100% - 150px);
+  overflow: hidden;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 620;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root[data-casca="celular"] #vista-chamada #palco-razao {
+  top: 48px;
+  left: 10px;
+  min-height: 28px;
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 500;
+}
+
+:root[data-casca="celular"] #vista-chamada #palco-razao:empty {
+  display: none;
+}
+
+:root[data-casca="celular"] #vista-chamada #palco-cheia {
+  top: 6px;
+  right: 6px;
+  min-height: var(--cel-alvo);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 560;
+  cursor: pointer;
+}
+
+/* Sem tela, o palco é o aviso de quem não compartilha: as fichas voltam ao
+   fluxo, e o título fica como texto. */
+:root[data-casca="celular"] #vista-chamada .chamada-palco:not([data-transmitindo="sim"]) :is(#palco-titulo, #palco-razao, #palco-cheia) {
+  position: static;
+  margin: 10px;
 }
 
 :root[data-casca="celular"] #palco-escolha,
 :root[data-casca="celular"] #palco-controles {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+}
+
+:root[data-casca="celular"] #palco-escolha + #palco-falha,
+:root[data-casca="celular"] #palco-escolha:not([hidden]) {
+  border-top: 1px solid var(--seele-vidro-borda);
+}
+
+/* Os controles do palco numa fileira: SILENCIAR, o volume, que cede a
+   largura, e PARAR DE ASSISTIR, com 44 de alvo. */
+:root[data-casca="celular"] #palco-controles {
+  flex-wrap: nowrap;
+  border-top: 1px solid var(--seele-vidro-borda);
+}
+
+:root[data-casca="celular"] #palco-controles .chamada-palco-acao,
+:root[data-casca="celular"] #palco-escolha button {
+  flex: 0 0 auto;
+  min-height: var(--cel-alvo);
+  padding: 0 12px;
+  font-family: var(--seele-ui);
+  font-size: calc(13px * var(--cel-escala));
+  letter-spacing: 0;
+  border-radius: 10px;
+}
+
+:root[data-casca="celular"] #palco-controles .chamada-palco-volume {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+:root[data-casca="celular"] #palco-controles .chamada-palco-volume > .rotulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+:root[data-casca="celular"] #palco-controles #palco-volume {
+  width: 100%;
+  min-width: 0;
 }
 
 :root[data-casca="celular"] #palco-escolha[hidden],
@@ -2038,83 +2237,76 @@
   flex: 1 1 12ch;
 }
 
-/* A grade em duas colunas, cada cartão numa placa opaca. O volume das dez
+/* A grade do protótipo (`.room-grid` a 560 px): duas colunas, cartões de
+   canto 16 e 140 de altura, a inicial grande no centro e o nome embaixo, à
+   esquerda, sobre o degradê. Quem fala ganha o anel laranja. O volume das dez
    celas do desktop sai do cartão: ele mora na folha da pessoa. */
 :root[data-casca="celular"] #chamada-grade {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(140px, auto);
   align-content: start;
-  gap: 8px;
-  padding: 6px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+  gap: 10px;
+  padding: 2px calc(10px + var(--cel-seguro-dir)) 16px calc(10px + var(--cel-seguro-esq));
 }
 
-/* Cada pessoa é um cartão pequeno: o avatar, o nome, e o estado em mono. Quem
-   fala ganha a borda do fósforo. */
 :root[data-casca="celular"] #chamada-grade > .chamada-cartao {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  padding: 12px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-cartao);
+  padding: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--seele-osso) 5%, transparent), transparent 65%), var(--seele-vidro);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--seele-vidro-borda);
   cursor: pointer;
 }
 
 :root[data-casca="celular"] #chamada-grade > .chamada-cartao[data-fala="sim"] {
-  border-color: color-mix(in srgb, var(--seele-fosforo) 60%, transparent);
+  box-shadow: inset 0 0 0 2px var(--seele-laranja-nerv), 0 0 0 4px color-mix(in srgb, var(--seele-laranja-nerv) 12%, transparent);
 }
 
-:root[data-casca="celular"] #chamada-grade .chamada-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  /* As iniciais são marca numa caixa fixa de 44 (`TEXTO_COM_TETO` da bancada
-     do celular): com teto, ou a 2 o «RA» passava da caixa (46 > 44). */
-  font-size: min(calc(18px * var(--cel-escala)), 22px);
-}
-
-/* O cartão simples (0.19): o cartão inteiro é o botão que abre a folha da
-   pessoa; o retrato em cima, à esquerda, e o nome por inteiro embaixo. */
+/* O cartão inteiro é o botão que abre a folha da pessoa (0.19). */
 :root[data-casca="celular"] #chamada-grade .chamada-cartao-abrir {
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 140px;
+  padding: 14px 12px 36px;
   text-align: left;
 }
 
-:root[data-casca="celular"] #chamada-grade .chamada-cartao-nome { text-align: left; text-wrap: wrap; }
+:root[data-casca="celular"] #chamada-grade .chamada-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  /* As iniciais são marca numa caixa fixa (`TEXTO_COM_TETO` da bancada do
+     celular): com teto de metade da caixa. */
+  font-size: min(calc(24px * var(--cel-escala)), 30px);
+}
+
+:root[data-casca="celular"] #chamada-grade .chamada-cartao[data-fala="sim"] .chamada-avatar {
+  box-shadow: 0 0 0 3px var(--seele-negro-painel), 0 0 0 5px var(--seele-laranja-nerv);
+}
 
 :root[data-casca="celular"] #chamada-grade .chamada-cartao-nome {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  overflow: hidden;
   font-family: var(--seele-ui);
-  font-weight: 600;
+  font-weight: 620;
   font-size: calc(14px * var(--cel-escala));
   letter-spacing: 0;
+  text-align: left;
   text-transform: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--seele-osso);
 }
-
-/* O cartão em três fileiras (Cel-chamada.dc): o avatar, o nome, e numa só o
-   estado e o sinal em mono. A frase «está só ouvindo» repete a palavra do
-   estado ao lado dela, e a barra repete o número: saem da vista do cartão, que
-   é pequeno, e ficam na folha da pessoa. */
-:root[data-casca="celular"] #chamada-grade > .chamada-cartao {
-  flex-flow: row wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  padding: 14px;
-}
-
-:root[data-casca="celular"] #chamada-grade .chamada-cartao .chamada-avatar {
-  flex: 0 0 44px;
-  margin-right: calc(100% - 44px);
-  margin-bottom: 6px;
-}
-
-:root[data-casca="celular"] #chamada-grade .chamada-cartao-nome { font-size: calc(15px * var(--cel-escala)); }
 
 /* ------------------------------------------------------------ a aba AJUSTES
  *
