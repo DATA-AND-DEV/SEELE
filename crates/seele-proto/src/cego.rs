@@ -251,9 +251,7 @@ pub(crate) fn conferir_membros(
 }
 
 /// O teto de forma de um membro.
-pub(crate) fn conferir_membro(
-    membro: &ChaveDeMembro,
-) -> Result<(), crate::control::ControlError> {
+pub(crate) fn conferir_membro(membro: &ChaveDeMembro) -> Result<(), crate::control::ControlError> {
     use crate::control::ControlError;
     if membro.identidade.len() != 32 {
         return Err(ControlError::FieldOutOfRange {
