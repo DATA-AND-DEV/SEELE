@@ -2169,3 +2169,34 @@
 #painel-porta .porta-detalhes { border-top: 1px solid var(--seele-linha); padding-top: 10px; }
 #painel-porta .porta-detalhes > summary { cursor: pointer; color: var(--seele-osso-apagado); font-family: var(--seele-mono); font-size: 12px; }
 #painel-porta .porta-detalhes[open] > summary { margin-bottom: 10px; }
+
+/* As 24 palavras como a folha do protótipo (`entry.css`, `.ent-palavras`): três
+   colunas, cada palavra numa casa, o número pequeno à esquerda, em mono. */
+.conta-palavras-grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.conta-palavras-grade > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: 6px;
+  background: var(--seele-negro-absoluto);
+  color: var(--seele-osso);
+  font-family: var(--seele-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.conta-palavras-grade .conta-palavra-numero {
+  min-width: 1.6em;
+  text-align: right;
+  color: var(--seele-osso-apagado);
+  font-size: 10px;
+  font-weight: 400;
+}

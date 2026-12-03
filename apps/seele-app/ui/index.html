@@ -430,6 +430,18 @@
       <div class="boas-vindas-texto">
         <h1 id="boas-vindas-titulo" class="boas-vindas-titulo">Boas-vindas ao SEELE</h1>
         <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, basta um nome. A conta, com e-mail e senha, é opcional: serve para usar a mesma identidade em outros aparelhos.</p>
+        <!--
+          As duas ações do protótipo (`Entry.tsx`), pelos caminhos que o app
+          já tem: COMEÇAR abre «Seu perfil», onde se escolhe o nome com que se
+          aparece (o primeiro passo do protótipo, «Como você quer aparecer?»);
+          JÁ TENHO AS 24 PALAVRAS abre Configurações → Conta, no campo de
+          recuperar. A «sala de exemplo» do protótipo não existe no app e não
+          entra. Ligadas em `tela-boot.js`.
+        -->
+        <div class="boas-vindas-acoes">
+          <button id="boas-vindas-comecar" class="botao" type="button">Começar</button>
+          <button id="boas-vindas-palavras" class="botao-fantasma" type="button">Já tenho as 24 palavras</button>
+        </div>
       </div>
       <figure class="boas-vindas-arte" aria-hidden="true">
         <img src="marca-simbolo.svg" width="200" height="200" alt="" decoding="async">

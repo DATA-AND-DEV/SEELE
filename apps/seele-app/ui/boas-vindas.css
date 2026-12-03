@@ -151,3 +151,11 @@
     display: none;
   }
 }
+/* As ações do protótipo (`Entry.tsx`, `.ent-acoes`): o principal e o
+   secundário lado a lado, sob o subtítulo. */
+.boas-vindas-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: var(--seele-e1);
+}

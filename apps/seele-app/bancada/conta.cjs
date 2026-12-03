@@ -15,7 +15,7 @@
 //  4. **Confirmar e entrar**: o link vai ao `conta_confirmar_email`; entrar com
 //     outro aparelho aberto mostra o aviso da decisão M; os servidores da conta
 //     aparecem com «hospedado no PC X»; os aparelhos, com ENCERRAR.
-//  5. **A frase**: só sob pedido, em seis blocos de quatro; a confirmação pede
+//  5. **A frase**: só sob pedido, uma casa por palavra, na ordem; a confirmação pede
 //     as posições que o Rust sorteou; errada diz que não confere, certa diz
 //     que confere e a frase sai da tela.
 //  6. **Sair** volta a «sem conta» sem trocar de pessoa.
@@ -298,8 +298,10 @@ function ponteDaConta() {
     assert.equal(await visivel("conta-frase"), false, "a frase aparece sem ser pedida");
     assert.equal((await pedidos("conta_mostrar_frase")).length, 0, "a frase foi pedida sem o clique");
     await clicar("conta-mostrar-frase").catch(() => {});
-    await page.waitForFunction(() => document.getElementById("conta-frase").children.length === 6);
-    assert.match(await texto("conta-frase"), /1\. palavra1 .*24\. palavra24/);
+    // Uma casa por palavra, na ordem (a grade do protótipo), cada uma lida como «n. palavra».
+    await page.waitForFunction(() => document.getElementById("conta-frase").children.length === 24);
+    const casas = await page.evaluate(() => [...document.getElementById("conta-frase").children].map((li) => li.getAttribute("aria-label")));
+    assert.deepEqual(casas, Array.from({ length: 24 }, (_, i) => `${i + 1}. palavra${i + 1}`));
     assert.match(await texto("conta-frase-pedido"), /número 3, 9, 15 e 22/);
     const campos = "#conta-frase-campos input";
     assert.equal(await page.locator(campos).count(), 4);
@@ -339,7 +341,7 @@ function ponteDaConta() {
     assert.match(await texto("conta-arquivadas"), /AAAA-BBBB-CCCC-DDDD · guardada/);
     await page.click("#conta-arquivadas button");
     await page.waitForFunction(() => !document.getElementById("conta-frase-arquivada").hidden);
-    assert.match(await texto("conta-frase-arquivada"), /1\. velha1/);
+    assert.equal(await page.evaluate(() => document.querySelector("#conta-frase-arquivada li")?.getAttribute("aria-label")), "1. velha1");
     assert.deepEqual((await pedidos("conta_frase_arquivada")).at(-1).args, { nome: "AAAABBBBCCCCDDDD-1796200000.key" });
 
     // 8. Recuperar pela frase.

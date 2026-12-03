@@ -1658,6 +1658,18 @@ $("boot-perfil").addEventListener("click", () => {
 
 desenharPerfilDaEntrada().catch((falha) => console.warn("perfil da entrada:", falha));
 
+// As ações da boas-vindas (protótipo `Entry.tsx`): COMEÇAR é o nome, pelo mesmo
+// «Seu perfil» do botão do alto; JÁ TENHO AS 24 PALAVRAS abre a Conta já no
+// campo de recuperar (`camada-conta.js`).
+$("boas-vindas-comecar").addEventListener("click", () => $("boot-perfil").click());
+$("boas-vindas-palavras").addEventListener("click", () => {
+  const abrindo = abrirServer("tela-boot");
+  abrirSecao("secao-conta");
+  Promise.resolve(abrindo)
+    .then(() => $("conta-palavras")?.focus())
+    .catch((falha) => console.warn("abrir a recuperação:", falha));
+});
+
 
 // --------------------------------------------------------------------------
 // Preparar o servidor antes de levantá-lo
