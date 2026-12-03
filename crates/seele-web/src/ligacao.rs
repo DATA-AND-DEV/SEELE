@@ -102,6 +102,12 @@ pub struct Pedido {
     pub convite: Option<String>,
     /// O conjunto de MODs que esta pessoa já aceitou neste servidor.
     pub aceito: Option<String>,
+    /// **O `material_e2ee` do `Hello`** (ADR 0076): a chave X25519 de envelope
+    /// desta pessoa neste servidor, assinada pela identidade
+    /// (`cego::material`, 97 bytes). A página o monta pelo
+    /// `seele_web_cego.wasm` e o WebCrypto; sem ele, um servidor cego não tem
+    /// para quem selar a chave do grupo.
+    pub material_e2ee: Option<Vec<u8>>,
 }
 
 impl Pedido {
@@ -146,8 +152,27 @@ impl Pedido {
             impressao_dtls: trinta_e_dois("impressao_dtls")?,
             convite: texto_de("convite")?,
             aceito: texto_de("aceito")?,
+            material_e2ee: match texto_de("material_e2ee")? {
+                None => None,
+                Some(hex) => Some(
+                    material_do_hex(&hex)
+                        .ok_or("`material_e2ee` não tem os 97 bytes do material em hex")?,
+                ),
+            },
         })
     }
+}
+
+/// O `material_e2ee` em hex: os [`seele_proto::cego::BYTES_DO_MATERIAL`]
+/// bytes. A forma por dentro (a versão, a assinatura) é de quem sela conferir.
+fn material_do_hex(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() != seele_proto::cego::BYTES_DO_MATERIAL * 2 || !hex.is_ascii() {
+        return None;
+    }
+    hex.as_bytes()
+        .chunks(2)
+        .map(|par| u8::from_str_radix(std::str::from_utf8(par).ok()?, 16).ok())
+        .collect()
 }
 
 /// 32 bytes de 64 dígitos hex, em maiúsculas ou minúsculas.
@@ -449,7 +474,7 @@ impl Ligacao {
             nickname: pedido.apelido,
             public_key: pedido.chave_publica.to_vec(),
             join_secret: pedido.convite,
-            material_e2ee: None,
+            material_e2ee: pedido.material_e2ee,
         })
         .map_err(|_| em_json(&Recusa::Unreachable))
     }
@@ -936,6 +961,7 @@ mod tests {
             impressao_dtls: [8; 32],
             convite: Some("segredo".into()),
             aceito: None,
+            material_e2ee: None,
         }
     }
 
