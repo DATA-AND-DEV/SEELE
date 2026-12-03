@@ -201,8 +201,15 @@ function initScript(estado) {
     naoBranco(c.alto, 'o alto do miolo');
     capaCheia(c, AZUL, 'a capa enche o botão');
     assert.equal(await page.locator('#boot-perfil-inicial').textContent(), '', 'sem inicial por cima da foto');
+    // O valor do --seele-osso é o do sistema visual em vigor (o creme até a
+    // 1.x, o claro da Frequência na 2.0): o que se prende é o token, resolvido.
+    const osso = await page.evaluate(() => {
+      const e = document.createElement('span'); e.style.color = 'var(--seele-osso)';
+      document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c;
+    });
+    assert.notEqual(osso, 'rgb(0, 0, 0)', 'o --seele-osso não resolveu');
     assert.equal(await page.locator('#boot-perfil-nome').evaluate((n) => getComputedStyle(n).color),
-      'rgb(234, 227, 207)', 'o nome segue no creme (--seele-osso)');
+      osso, 'o nome segue no creme (--seele-osso)');
 
     // 2c. O hover, com a capa cheia: o interior muda.
     await page.hover('#boot-perfil');

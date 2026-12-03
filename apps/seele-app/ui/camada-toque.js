@@ -98,17 +98,17 @@ async function desenharToque() {
   if (tocando) naoCoube = null;
 
   let frase;
-  let rotuloDoAtender = "ATENDER";
-  let rotuloDoRecusar = "RECUSAR";
+  let rotuloDoAtender = "Atender";
+  let rotuloDoRecusar = "Recusar";
   let comNota = notaDoToque;
   if (ligacaoEncerrada) {
     frase = SALA_PESSOAL.encerrada;
     rotuloDoAtender = null;
-    rotuloDoRecusar = "FECHAR";
+    rotuloDoRecusar = "Fechar";
   } else if (atendimentoFalho) {
     frase = SALA_PESSOAL.naoEntrou;
     rotuloDoAtender = SALA_PESSOAL.tentarDeNovo;
-    rotuloDoRecusar = "ENCERRAR";
+    rotuloDoRecusar = "Encerrar";
   } else if (tocando) {
     frase = SALA_PESSOAL.ligando(tocando);
     if (tocando.com_som === false) comNota ??= SALA_PESSOAL.semSom;
@@ -127,7 +127,7 @@ async function desenharToque() {
   } else if (naoCoube) {
     frase = SALA_PESSOAL.conversaCheia(naoCoube);
     rotuloDoAtender = null;
-    rotuloDoRecusar = "FECHAR";
+    rotuloDoRecusar = "Fechar";
   } else {
     notaDoToque = null;
     faixa.hidden = true;
@@ -266,10 +266,10 @@ async function recusarOToque() {
 }
 
 $("toque-atender").addEventListener("click", () => {
-  atenderOToque().catch((falha) => console.warn("ATENDER:", falha));
+  atenderOToque().catch((falha) => console.warn("Atender:", falha));
 });
 $("toque-recusar").addEventListener("click", () => {
-  recusarOToque().catch((falha) => console.warn("RECUSAR:", falha));
+  recusarOToque().catch((falha) => console.warn("Recusar:", falha));
 });
 
 listen("seele://toque", ({ payload }) => {
@@ -330,10 +330,10 @@ async function responderAceiteDaPonte(aceito) {
 }
 
 $("aceite-da-ponte-aceitar").addEventListener("click", () => {
-  responderAceiteDaPonte(true).catch((falha) => console.warn("ACEITAR:", falha));
+  responderAceiteDaPonte(true).catch((falha) => console.warn("Aceitar:", falha));
 });
 $("aceite-da-ponte-recusar").addEventListener("click", () => {
-  responderAceiteDaPonte(false).catch((falha) => console.warn("RECUSAR:", falha));
+  responderAceiteDaPonte(false).catch((falha) => console.warn("Recusar:", falha));
 });
 
 listen("seele://aceite-da-ponte", ({ payload }) => {

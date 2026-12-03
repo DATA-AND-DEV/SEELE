@@ -5,7 +5,7 @@
 // mesmo para a conversa. Os três são estado de DOM depois de um quadro, e não
 // uma string dentro de um arquivo.
 //
-// Substitui `alternador.js`, que media o rótulo `CONVERSA`/`CHAMADA` de um botão
+// Substitui `alternador.js`, que media o rótulo `CONVERSA`/`Chamada` de um botão
 // que não existe mais: a navegação passou para as listas da esquerda.
 
 function rodape() {
@@ -50,4 +50,4 @@ relatar("depois de apertar a sala: vista-chamada " + visivel("vista-chamada"));
 const controles = document.querySelector("#lista-linhas .linha-controles");
 relatar("controles do canal: " + (controles
   ? [...controles.children].map((b) => b.className).join(" + ")
-  : "NENHUM (sem permissão, ou some)"));
+  : "Nenhum (sem permissão, ou some)"));

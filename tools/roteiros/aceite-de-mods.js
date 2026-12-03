@@ -133,7 +133,7 @@ ANUNCIADOS.forEach((mod, i) => {
 });
 const contagem = document.getElementById("mods-contagem").textContent;
 relatar(`contagem: ${contagem}`);
-exigir(contagem === `${ANUNCIADOS.length} MODS`,
+exigir(contagem === `${ANUNCIADOS.length} mods`,
   `a contagem do diálogo diz «${contagem}», e o anúncio trouxe ${ANUNCIADOS.length}`);
 relatar(`aviso de lista mudada: ${visivel("mods-mudou")}`);
 exigir(visivel("mods-mudou") === "VISIVEL",

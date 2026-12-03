@@ -86,7 +86,7 @@ const wasm = process.env.SEELE_CHAMADA_WASM || path.join(raiz,'target/wasm32-unk
       const hostNovo = new URL(origem).hostname;
       for (const host of ['seele.app.br', 'web.seele.app.br', 'outra.seele.app.br.', `${hostNovo}.exemplo.invalid`, 'seele.app.br.exemplo.invalid']) {
         try { servico.abrirConvite(`https://${host}/${url.hash}`); recusas.push({host, aceitou:true}); }
-        catch (e) { recusas.push({host, marcada:e.origemDoConviteInvalida === true, aposentado:e.message.includes('aposentado')}); }
+        catch (e) { recusas.push({host, marcada:e.origemDoConviteInvalida === true, aposentado:e.message.includes('funciona mais')}); } // só ASCII: o servidor desta bancada manda o .js sem charset
       }
       for (const candidata of [origem.replace('https:','http:'), `${origem}:444`, 'javascript:alert(1)']) {
         try { servico.abrirConvite(candidata + '/' + url.hash); recusas.push({host:candidata, aceitou:true}); }

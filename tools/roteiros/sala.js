@@ -1,5 +1,5 @@
 // O SEU CÓDIGO, a agenda, «receber ligações» e a linha da sala (tarefas 23 e 29
-// da F7; spec de 23/09, «"SEU CÓDIGO" e a agenda» e «Erros e frases», «Quem
+// da F7; spec de 23/09, «"Seu código" e a agenda» e «Erros e frases», «Quem
 // recebe»).
 //
 // 1. **A linha da sala só fala quando há o que dizer.** A sala no ar e achável
@@ -57,10 +57,10 @@ exigir(
   "a porta ocupada não foi dita no perfil (ou a entrada falou): «" + texto("perfil-sala-estado") + "»",
 );
 sala({ estado: "NoAr", registro: { registro: "SemResposta" }, firewall: null });
-await ate(() => texto("perfil-sala-estado").startsWith("NINGUÉM CONSEGUE LIGAR PARA VOCÊ PELO CÓDIGO AGORA"), 1000);
+await ate(() => texto("perfil-sala-estado").startsWith("Quem liga pelo seu código não encontra você agora"), 1000);
 relatar("sem resposta: " + texto("perfil-sala-estado"));
 exigir(
-  texto("perfil-sala-estado").startsWith("NINGUÉM CONSEGUE LIGAR PARA VOCÊ PELO CÓDIGO AGORA") && !naEntrada(),
+  texto("perfil-sala-estado").startsWith("Quem liga pelo seu código não encontra você agora") && !naEntrada(),
   "o código não achável não foi dito no perfil: «" + texto("perfil-sala-estado") + "»",
 );
 
@@ -95,7 +95,7 @@ exigir(
   "a linha da agenda não mostra o apelido entre aspas e o código",
 );
 // Pelo rótulo: desde a 0.18 a linha tem ADICIONAR AOS AMIGOS antes do BLOQUEAR.
-const bloquear = [...linha.querySelectorAll("button")].find((b) => b.textContent.trim() === "BLOQUEAR");
+const bloquear = [...linha.querySelectorAll("button")].find((b) => b.textContent.trim() === "Bloquear");
 exigir(bloquear !== undefined, "a linha da agenda não tem BLOQUEAR");
 bloquear.click();
 await ate(() => window.__SEELE_ARGS.bloquear !== undefined, 1000);
@@ -139,12 +139,12 @@ const semRegra = { motivo: "SemRegra", frase: "o firewall do Windows não tem um
 sala({ estado: "NoAr", registro: { registro: "Registrado" }, firewall: semRegra });
 await ate(() => botao() === "VISIVEL", 1000);
 document.getElementById("perfil-sala-firewall-abrir").click();
-await ate(() => texto("perfil-sala-firewall").includes("Regra criada"), 1000);
+await ate(() => texto("perfil-sala-firewall").includes("Pronto. Agora quem está fora da sua rede consegue ligar"), 1000);
 exigir(window.__SEELE_HISTORICO.some(([cmd]) => cmd === "abrir_a_porta_no_firewall"), "o botão não pediu a regra");
 sala({ estado: "NoAr", registro: { registro: "Esperando" }, firewall: semRegra });
 await espera(100);
 exigir(
-  botao() === "escondida" && texto("perfil-sala-firewall").includes("Regra criada"),
+  botao() === "escondida" && texto("perfil-sala-firewall").includes("Pronto. Agora quem está fora da sua rede consegue ligar"),
   "a regra foi criada, e o reanúncio do estado da sala devolveu o botão e a frase de antes",
 );
 

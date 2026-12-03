@@ -253,7 +253,7 @@ async function oCaminhoInteiro(navegador, url, casca) {
     v = await ver(aba);
     const mencao = v.mostradas[1];
     confere(v.mostradas.length === 2, `com a página atrás a menção não notificou: ${JSON.stringify(v.contasDaRegra)}`);
-    confere(mencao?.titulo === "Você foi chamado" && mencao?.corpo === "numa conversa do SEELE", `o texto da menção: ${JSON.stringify(mencao)}`);
+    confere(mencao?.titulo === "Mencionaram você" && mencao?.corpo === "numa conversa do SEELE", `o texto da menção: ${JSON.stringify(mencao)}`);
     await emitir(aba, "seele://event", MENCAO(78));
     v = await ver(aba);
     confere(v.mostradas.length === 2 && v.contasDaRegra.porque.repetida === 1, `a menção repetida notificou de novo: ${v.mostradas.length}, ${JSON.stringify(v.contasDaRegra)}`);
@@ -309,7 +309,7 @@ async function aRecusa(navegador, url, casca) {
     await aba.waitForFunction(() => document.getElementById("notificacoes-estado").dataset.permissao === "Negada");
     let v = await ver(aba);
     confere(v.pedidos.length === 1 && v.pedidos[0].noGesto === true, `a pergunta: ${JSON.stringify(v.pedidos)}`);
-    confere(v.dito.startsWith("O NAVEGADOR NÃO DEIXA ESTA PÁGINA NOTIFICAR") && v.dito.includes("permissões do navegador"), `a recusa não ficou dita com o caminho: ${v.dito}`);
+    confere(v.dito.startsWith("O navegador bloqueou as notificações desta página") && v.dito.includes("permissões do navegador"), `a recusa não ficou dita com o caminho: ${v.dito}`);
     confere(v.aVista && v.estado.altura > 0, "a frase da recusa não está à vista");
     confere(v.mostradas.length === 0, "negada, a confirmação apareceu");
     confere(!v.rolaDeLado && v.estado.direita <= v.larguraDaJanela, `a frase da recusa sai da janela: ${JSON.stringify(v.estado)} em ${v.larguraDaJanela}`);

@@ -52,7 +52,7 @@
   background: color-mix(in srgb, var(--seele-vermelho-fraco) 40%, var(--seele-negro-absoluto));
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  border-radius: 28px;
+  border-radius: var(--seele-raio-painel);
 }
 
 /* ---------- a cabeça ----------
@@ -77,7 +77,6 @@
   font-weight: 400;
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   line-height: 1.5;
 }
 
@@ -92,7 +91,7 @@
 }
 @keyframes seele-pulso-bateria { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .bateria-nome::before { animation: none; } }
-.bateria-kanji { font-weight: 900; font-size: 16px; }
+.bateria-kanji { font-weight: 700; font-size: 16px; }
 
 /* ---------- o corpo de cima ---------- */
 
@@ -148,7 +147,7 @@
   font-family: var(--seele-ui);
   font-size: 14px;
   letter-spacing: 0;
-  text-transform: lowercase;
+  text-transform: none;
   color: var(--seele-osso-apagado);
 }
 
@@ -236,7 +235,7 @@
   opacity: 1;
 }
 
-@media(max-width:700px) { .bateria-caixa { padding:24px 20px; border-radius:24px; } #bateria-conta { font-size:56px; } }
+@media(max-width:700px) { .bateria-caixa { padding:24px 20px; border-radius: var(--seele-raio-painel); } #bateria-conta { font-size:56px; } }
 
 /* ================= redesign 0.19, segunda passada: a queda =================
 

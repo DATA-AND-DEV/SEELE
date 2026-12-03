@@ -1,0 +1,297 @@
+// **Configurações num lugar só, com duas portas** (Interface 2.0, protótipo
+// aprovado `ServerMenu.tsx`; `menu-servidor.js` e `tela-server.js`).
+//
+// # O que ela prova
+//
+// A casca do desktop num Chromium do Playwright, com a ponte do Tauri simulada
+// (`telas.cjs`), a sessão desenhada como quem hospeda (o link da porta posto):
+//
+// 1. **a engrenagem junto ao nome abre a porta pessoal**: «Configurações», com
+//    os grupos deste dispositivo, dos MODs e do aplicativo, e sem ESTE SERVIDOR;
+// 2. **o nome do servidor abre o menu**, com os itens de quem hospeda
+//    (configurações do servidor, convidar, pedidos, cargos, MODs, meus
+//    servidores, sair), o foco no primeiro, as setas andando e o Escape
+//    fechando e devolvendo o foco;
+// 3. **«Configurações do servidor» abre a porta do servidor**: o título dela,
+//    ESTE SERVIDOR à vista, e nada de microfone, atalhos ou conta;
+// 4. **«Convidar pessoas» abre A PORTA**, onde está o link;
+// 5. **nenhuma seção se perdeu**: a soma das duas portas é a lista inteira;
+// 6. **abrir direto uma seção da outra porta troca de porta** (o caminho da
+//    portaria, `abrirSecao("secao-porta")`);
+// 7. **sem hospedar e sem permissão**, o menu não oferece o que não se pode
+//    usar: só «Meus servidores» e «Sair do servidor»;
+// 8. **nunca duas engrenagens lado a lado**: um botão de configuração no rodapé
+//    da coluna, e nenhum no cabeçalho;
+// 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
+//    SVG de traço, e o botão de ajustes pessoais com o `sliders`;
+// 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
+//    linha de apoio só com o que o app sabe — «Seu servidor» quando
+//    `onde_estou` diz `Guardado`, o endereço curto noutro, e nada quando o que
+//    se discou não é um endereço (um convite pode levar token);
+// 11. **o estado sob o nome**: «Disponível» fora de sala; «Na chamada»,
+//    «Falando», «Microfone desligado» e «Som desligado» dentro.
+//
+//   node apps/seele-app/bancada/configuracoes-em-duas-portas.cjs [pasta-de-saida]
+//
+// Retratos em `<pasta>/configuracoes-*.png`. Sai com 0 só se todos passarem.
+
+"use strict";
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { servir, respostas, retrato } = require("./telas.cjs");
+
+const saida = process.argv[2] ?? fs.mkdtempSync(path.join(os.tmpdir(), "configuracoes-"));
+fs.mkdirSync(saida, { recursive: true });
+
+function ponte({ fixas, retrato1 }) {
+  window.__chamadas = [];
+  window.__retrato = retrato1;
+  window.__TAURI__ = {
+    core: {
+      invoke: async (cmd, args) => {
+        window.__chamadas.push({ cmd, args: JSON.parse(JSON.stringify(args ?? null)) });
+        if (cmd === "snapshot") return window.__retrato;
+        if (cmd === "onde_estou") return window.__onde ?? "Outro";
+        if (cmd === "microfones" || cmd === "saidas") return [];
+        return Object.hasOwn(fixas, cmd) ? fixas[cmd] : null;
+      },
+    },
+    event: { listen: async () => () => {} },
+    window: { getCurrentWindow: () => ({ onCloseRequested: () => {}, isMaximized: async () => false }) },
+  };
+}
+
+function lerATela() {
+  const visivel = (no) => Boolean(no) && !no.hidden && no.checkVisibility();
+  const tela = document.getElementById("tela-server");
+  const secoes = [...document.querySelectorAll("#tela-server .server-secao")];
+  return {
+    aberta: visivel(tela),
+    porta: tela.dataset.porta,
+    titulo: document.getElementById("server-marca-titulo").textContent,
+    secoesVisiveis: secoes.filter(visivel).map((b) => b.id),
+    todas: secoes.map((b) => b.id),
+    gruposVisiveis: [...document.querySelectorAll("#tela-server .server-grupo")].filter(visivel).map((p) => p.id),
+    atual: document.querySelector('.server-secao[aria-current="true"]')?.id ?? null,
+    menu: visivel(document.getElementById("menu-servidor")),
+    expandido: document.getElementById("menu-servidor-abrir").getAttribute("aria-expanded"),
+    itens: [...document.querySelectorAll("#menu-servidor .menu-servidor-item")].filter((b) => !b.hidden).map((b) => b.id),
+    rotuloDoMenu: document.getElementById("menu-servidor-abrir").getAttribute("aria-label"),
+    foco: document.activeElement?.id ?? null,
+    engrenagens: [...document.querySelectorAll('[data-glifo="engrenagem"], [data-icone="ajustes"]')].filter(visivel).map((b) => b.id),
+  };
+}
+
+(async () => {
+  const chromium = require("./playwright.cjs").chromium();
+  const servidor = servir();
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  const navegador = await chromium.launch({ headless: true });
+  const aba = await navegador.newPage({ viewport: { width: 1280, height: 860 } });
+  const erros = [];
+  aba.on("pageerror", (e) => erros.push(String(e.message).slice(0, 200)));
+  const R = retrato({ server: "Casa do Lago" });
+  await aba.addInitScript(ponte, { fixas: respostas(), retrato1: R });
+  await aba.goto(`http://127.0.0.1:${servidor.address().port}/`);
+  await aba.waitForTimeout(700);
+  await aba.evaluate((r) => {
+    for (const secao of document.querySelectorAll("section.tela")) secao.hidden = true;
+    document.getElementById("tela-sessao").hidden = false;
+    desenhar(r);
+    // Quem hospeda: o link da porta posto, como o `atualizarPorta` faz.
+    guardarOLinkDaPorta("seele://127.0.0.1:8383?fp=00&convite=AAA");
+  }, R);
+  await aba.waitForTimeout(400);
+
+  const casos = {};
+  const confere = (nome, ok, dado) => {
+    casos[nome] = ok;
+    if (!ok) console.error(`REPROVOU ${nome}: ${JSON.stringify(dado)}`);
+  };
+  const F = await aba.evaluate(() => ({ c: FRASES_DAS_CONFIGURACOES, m: FRASES_DO_MENU_DO_SERVIDOR, menuDe: FRASES_DO_MENU_DO_SERVIDOR.abrir("Casa do Lago") }));
+
+  // 8. uma engrenagem só, no rodapé
+  let tela = await aba.evaluate(lerATela);
+  confere("uma engrenagem só, junto ao nome, e nenhuma no cabeçalho",
+    tela.engrenagens.length === 1 && tela.engrenagens[0] === "botao-server-sessao", tela);
+  confere("o botão do menu fala pelo nome do servidor", tela.rotuloDoMenu === F.menuDe, tela);
+
+  // 1. a engrenagem: porta pessoal
+  await aba.click("#botao-server-sessao");
+  await aba.waitForTimeout(400);
+  tela = await aba.evaluate(lerATela);
+  const pessoais = tela.secoesVisiveis;
+  confere("a engrenagem abre a porta pessoal, sem ESTE SERVIDOR",
+    tela.aberta && tela.porta === "pessoal" && tela.titulo === F.c.pessoal.titulo &&
+      pessoais.includes("secao-audio") && pessoais.includes("secao-atalhos") && pessoais.includes("secao-conta") &&
+      !pessoais.includes("secao-porta") && !pessoais.includes("secao-servidor") &&
+      !tela.gruposVisiveis.includes("server-grupo-servidor"), tela);
+  await aba.screenshot({ path: path.join(saida, "configuracoes-pessoal.png") });
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
+  // 2. o menu
+  await aba.click("#menu-servidor-abrir");
+  await aba.waitForTimeout(200);
+  tela = await aba.evaluate(lerATela);
+  confere("o nome do servidor abre o menu de quem hospeda, com o foco no primeiro item",
+    tela.menu && tela.expandido === "true" && tela.foco === "menu-servidor-configuracoes" &&
+      ["menu-servidor-configuracoes", "menu-servidor-convidar", "menu-servidor-pedidos", "menu-servidor-cargos",
+        "menu-servidor-mods", "menu-servidor-meus", "menu-servidor-sair"].every((id) => tela.itens.includes(id)), tela);
+  await aba.screenshot({ path: path.join(saida, "configuracoes-menu.png") });
+
+  // 9. os ícones do protótipo
+  const SLIDERS = "M3 6h6m4 0h8 M3 12h10m4 0h4 M3 18h3m4 0h11 M9 3v6 M16 9v6 M7 15v6";
+  const icones = await aba.evaluate(() => ({
+    itens: [...document.querySelectorAll("#menu-servidor .menu-servidor-item")].filter((b) => !b.hidden).map((b) => ({
+      id: b.id,
+      svgs: b.querySelectorAll("svg.icone-ui path").length,
+      traco: b.querySelector("svg.icone-ui")?.getAttribute("stroke"),
+      oculto: b.querySelector("svg.icone-ui")?.getAttribute("aria-hidden"),
+      texto: b.querySelector(".menu-servidor-texto")?.textContent,
+      nome: b.textContent.trim(),
+    })),
+    ajustes: document.querySelector("#botao-server-sessao svg.icone-ui path")?.getAttribute("d"),
+    configuracoes: document.querySelector("#menu-servidor-configuracoes svg.icone-ui path")?.getAttribute("d"),
+  }));
+  confere("cada item do menu tem o ícone do protótipo (traço, currentColor, escondido do leitor) e o texto",
+    icones.itens.length >= 6 && icones.itens.every((i) => i.svgs === 1 && i.traco === "currentColor" && i.oculto === "true" && i.texto && i.nome === i.texto),
+    icones);
+  confere("os ajustes pessoais e as configurações do servidor usam o sliders do protótipo",
+    icones.ajustes === SLIDERS && icones.configuracoes === SLIDERS, icones);
+  await aba.keyboard.press("ArrowDown");
+  tela = await aba.evaluate(lerATela);
+  confere("as setas andam pelo menu", tela.foco === "menu-servidor-convidar", tela);
+  await aba.keyboard.press("End");
+  tela = await aba.evaluate(lerATela);
+  confere("End vai ao último item (sair)", tela.foco === "menu-servidor-sair", tela);
+  await aba.keyboard.press("Escape");
+  await aba.waitForTimeout(100);
+  tela = await aba.evaluate(lerATela);
+  confere("Escape fecha o menu e devolve o foco ao botão",
+    !tela.menu && tela.expandido === "false" && tela.foco === "menu-servidor-abrir", tela);
+
+  // 3. configurações do servidor
+  await aba.click("#menu-servidor-abrir");
+  await aba.click("#menu-servidor-configuracoes");
+  await aba.waitForTimeout(400);
+  tela = await aba.evaluate(lerATela);
+  const doServidor = tela.secoesVisiveis;
+  confere("«Configurações do servidor» abre a porta do servidor, sem os ajustes pessoais",
+    tela.aberta && !tela.menu && tela.porta === "servidor" && tela.titulo === F.c.servidor.titulo &&
+      doServidor.includes("secao-porta") && doServidor.includes("secao-servidor") &&
+      !doServidor.includes("secao-audio") && !doServidor.includes("secao-atalhos") && !doServidor.includes("secao-conta") &&
+      tela.gruposVisiveis.includes("server-grupo-servidor") && !tela.gruposVisiveis.includes("server-grupo-dispositivo") &&
+      ["secao-porta", "secao-servidor"].includes(tela.atual), tela);
+  await aba.screenshot({ path: path.join(saida, "configuracoes-servidor.png") });
+
+  // 5. nenhuma seção se perdeu (as escondidas por regra, como a conta da página, ficam de fora das duas)
+  const escondidasPorRegra = await aba.evaluate(() =>
+    [...document.querySelectorAll("#tela-server .server-secao")].filter((b) => b.closest("li")?.hidden).map((b) => b.id));
+  const soma = new Set([...pessoais, ...doServidor, ...escondidasPorRegra]);
+  confere("a soma das duas portas é a lista inteira de seções",
+    tela.todas.every((id) => soma.has(id)), { faltam: tela.todas.filter((id) => !soma.has(id)) });
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
+  // 4. convidar
+  await aba.click("#menu-servidor-abrir");
+  await aba.click("#menu-servidor-convidar");
+  await aba.waitForTimeout(500);
+  tela = await aba.evaluate(lerATela);
+  confere("«Convidar pessoas» abre A PORTA, onde está o link",
+    tela.aberta && tela.porta === "servidor" && tela.atual === "secao-porta", tela);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
+  // 6. abrir direto uma seção da outra porta
+  await aba.evaluate(async () => {
+    // Como a portaria faz (`camada-portaria.js`). A lista de aparelhos não tem
+    // resposta nesta ponte, e a recusa dela não é o que se prova aqui.
+    await abrirServer("tela-sessao", "pessoal").catch(() => {});
+    abrirSecao("secao-porta");
+  });
+  await aba.waitForTimeout(300);
+  tela = await aba.evaluate(lerATela);
+  confere("abrir direto A PORTA pela porta pessoal troca para a do servidor",
+    tela.porta === "servidor" && tela.atual === "secao-porta" && tela.secoesVisiveis.includes("secao-porta"), tela);
+  await aba.click("#server-fechar");
+  await aba.waitForTimeout(250);
+
+  // 7. sem hospedar e sem permissão
+  await aba.evaluate((r) => {
+    esquecerOLinkDaPorta();
+    // Na fonte: o próximo quadro da ponte diz o mesmo.
+    window.__retrato = { ...r, may_customise_server: false, may_ban: false };
+    desenhar(window.__retrato);
+  }, R);
+  await aba.waitForTimeout(300);
+  await aba.click("#menu-servidor-abrir");
+  await aba.waitForTimeout(200);
+  tela = await aba.evaluate(lerATela);
+  confere("sem hospedar nem permissão, o menu só oferece o que se pode usar",
+    tela.menu && !tela.itens.includes("menu-servidor-configuracoes") && !tela.itens.includes("menu-servidor-convidar") &&
+      !tela.itens.includes("menu-servidor-pedidos") && !tela.itens.includes("menu-servidor-mods") &&
+      !tela.itens.includes("menu-servidor-moderacao") &&
+      tela.itens.includes("menu-servidor-meus") && tela.itens.includes("menu-servidor-sair"), tela);
+  await aba.keyboard.press("Escape");
+
+  // 10. o cabeçalho da coluna
+  const cabeca = (onde, alvo) => aba.evaluate(async ([onde, alvo]) => {
+    window.__onde = onde;
+    guardarAlvoDoServer(alvo);
+    desenhar(window.__retrato);
+    await new Promise((pronto) => setTimeout(pronto, 60));
+    desenhar(window.__retrato);
+    const apoio = document.getElementById("canais-servidor-apoio");
+    const marca = document.getElementById("canais-servidor-marca").getBoundingClientRect();
+    const nome = document.getElementById("canais-servidor-nome").getBoundingClientRect();
+    const linha = apoio.getBoundingClientRect();
+    return {
+      apoio: apoio.checkVisibility() ? apoio.textContent : null,
+      sigla: document.getElementById("canais-servidor-sigla").textContent,
+      marcaAEsquerda: marca.width > 0 && marca.right <= nome.left,
+      apoioEmbaixo: !apoio.checkVisibility() || linha.top >= nome.bottom - 1,
+    };
+  }, [onde, alvo]);
+  let c = await cabeca("Guardado", "127.0.0.1:7777");
+  confere("o servidor desta máquina diz «Seu servidor», com a sigla à esquerda do nome",
+    c.apoio === "Seu servidor" && c.sigla === "CDL" && c.marcaAEsquerda && c.apoioEmbaixo, c);
+  await aba.screenshot({ path: path.join(saida, "configuracoes-cabeca.png"), clip: { x: 0, y: 0, width: 400, height: 120 } });
+  c = await cabeca("Outro", "casa.exemplo.net:7777");
+  confere("o de outra máquina diz o endereço curto, sem a porta", c.apoio === "casa.exemplo.net", c);
+  c = await cabeca("Outro", "seele://entrar?convite=AB12#token-de-uso-unico");
+  confere("um convite não vira linha de apoio (pode levar token)", c.apoio === null, c);
+
+  // 11. o estado sob o nome
+  const estado = (mudancas) => aba.evaluate(([r, mudancas]) => {
+    const salas = r.voice_rooms.map((sala, i) => ({ ...sala, occupied_by_us: mudancas.naSala && i === 0 }));
+    window.__retrato = { ...r, ...mudancas.retrato, voice_rooms: salas };
+    desenhar(window.__retrato);
+    const linha = document.getElementById("operador-estado");
+    const nome = document.getElementById("operador-nome").getBoundingClientRect();
+    return { texto: linha.checkVisibility() ? linha.textContent : null, embaixo: linha.getBoundingClientRect().top >= nome.bottom - 1 };
+  }, [R, mudancas]);
+  const vistos = {
+    fora: await estado({ naSala: false, retrato: { muted: true } }),
+    sala: await estado({ naSala: true, retrato: { muted: false, speaking: false, total_isolation: false } }),
+    falando: await estado({ naSala: true, retrato: { muted: false, speaking: true, total_isolation: false } }),
+    mudo: await estado({ naSala: true, retrato: { muted: true, speaking: false, total_isolation: false } }),
+    surdo: await estado({ naSala: true, retrato: { muted: true, speaking: false, total_isolation: true } }),
+  };
+  confere("o estado sob o nome diz o que o retrato diz, no vocabulário do glossário",
+    vistos.fora.texto === "Disponível" && vistos.sala.texto === "Na chamada" && vistos.falando.texto === "Falando" &&
+      vistos.mudo.texto === "Microfone desligado" && vistos.surdo.texto === "Som desligado" &&
+      Object.values(vistos).every((v) => v.embaixo), vistos);
+
+  await navegador.close();
+  servidor.close();
+  const reprovados = Object.entries(casos).filter(([, ok]) => !ok).map(([nome]) => nome);
+  console.log(JSON.stringify({ casos, erros_de_pagina: erros, retratos: saida }, null, 2));
+  process.exit(reprovados.length === 0 && erros.length === 0 ? 0 : 1);
+})().catch((falha) => {
+  console.error(falha);
+  process.exit(1);
+});

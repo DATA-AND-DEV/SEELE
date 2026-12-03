@@ -82,7 +82,7 @@ function desenharEstadoDaSala() {
 
 /** A direção da última ligação, numa palavra que a agenda mostra. */
 const DIRECOES_DA_AGENDA = Object.freeze({
-  liguei: "você ligou",
+  liguei: "Você ligou",
   recebi: "atendida",
   perdida: "perdida",
 });
@@ -97,7 +97,7 @@ function linhaDaAgenda(contato) {
   nome.value = contato.nome ?? "";
   nome.maxLength = 48;
   nome.spellcheck = false;
-  nome.placeholder = "dar um nome";
+  nome.placeholder = "Dar um nome";
   nome.setAttribute("aria-label", `Nome para ${contato.codigo}`);
   nome.addEventListener("change", () => {
     invoke("dar_nome_na_agenda", { codigo: contato.codigo, nome: nome.value.trim() })
@@ -117,7 +117,7 @@ function linhaDaAgenda(contato) {
   const bloquear = document.createElement("button");
   bloquear.type = "button";
   bloquear.className = "botao-fantasma";
-  bloquear.textContent = contato.bloqueado ? "DESBLOQUEAR" : "BLOQUEAR";
+  bloquear.textContent = contato.bloqueado ? "Desbloquear" : "Bloquear";
   bloquear.addEventListener("click", () => {
     invoke("bloquear", { codigo: contato.codigo, bloqueado: !contato.bloqueado })
       .then(() => Promise.all([desenharAgenda(), desenharAmigos()]))
@@ -205,7 +205,7 @@ function linhaDoAmigo(contato) {
   nome.value = contato.nome ?? contato.apelido ?? "";
   nome.maxLength = 48;
   nome.spellcheck = false;
-  nome.placeholder = "dar um nome";
+  nome.placeholder = "Dar um nome";
   nome.title = "clique para renomear";
   nome.setAttribute("aria-label", `Nome para ${contato.codigo}`);
   nome.addEventListener("change", () => {
@@ -337,7 +337,7 @@ async function desenharSalaNoPerfil() {
     return;
   }
   $("perfil-codigo").value = codigo;
-  $("perfil-copiar-codigo").textContent = "COPIAR";
+  $("perfil-copiar-codigo").textContent = "Copiar";
   desenharEstadoDaSala();
   await desenharAgenda();
   bloco.hidden = false;
@@ -390,7 +390,7 @@ $("perfil-sala-firewall-abrir").addEventListener("click", async () => {
   try {
     await invoke("abrir_a_porta_no_firewall");
     $("perfil-sala-firewall-frase").textContent =
-      "Regra criada. Quem liga pelo seu código de fora da sua rede passa a chegar.";
+      "Pronto. Agora quem está fora da sua rede consegue ligar para você pelo seu código.";
     regraDoFirewallCriada = true;
     abrir.hidden = true;
   } catch (falha) {

@@ -76,7 +76,7 @@ const minha = (codificador) => ({ tela: 9, de: 1, e_minha: true, espectadores: 1
     // 1. O nome do software, à vista.
     let visto = await desenhado(retrato({ minha_transmissao: minha('OpenH264 (software)') }));
     assert.equal(visto.aVista, true, 'com a transmissão no ar e o codificador no retrato, a célula VÍDEO do rodapé não está à vista');
-    assert.equal(visto.rotulo, 'VÍDEO');
+    assert.equal(visto.rotulo, 'Vídeo');
     assert.equal(visto.texto, 'OpenH264 (software)', 'o rodapé não diz o codificador que o retrato traz');
     assert.equal(visto.cabe && visto.noRodape, true, `o nome do codificador não cabe no rodapé: ${JSON.stringify(visto)}`);
     assert.deepEqual(visto.vizinhas, [], 'a célula VÍDEO tirou uma vizinha do rodapé');

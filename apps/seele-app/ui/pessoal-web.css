@@ -3,7 +3,7 @@
 .pessoal-web[hidden], .pessoal-web [hidden] { display: none !important; }
 .pessoal-web button { margin: 0; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .pessoal-web button .glifo { width: 20px; height: 20px; flex: 0 0 auto; }
-.pessoal-web button:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 3px; }
+.pessoal-web button:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 3px; }
 .pessoal-web-topo, .pessoal-web-rodape, .pessoal-web-acoes, .pessoal-web-convite { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; }
 
 .pessoal-web-assinatura { display: flex; align-items: center; gap: 20px; }
@@ -40,7 +40,8 @@
 
 .pessoal-web-rodape > button[aria-pressed="true"] { border-color: var(--seele-laranja-nerv); color: var(--seele-laranja-claro); }
 /* SAIR DA CONVERSA é o primário do canvas: laranja cheio. */
-.pessoal-web-rodape > button:last-child { border-color: var(--seele-laranja-nerv); background: var(--seele-laranja-nerv); color: var(--seele-tinta-no-acento); font-weight: 600; }
+/* O SAIR é perigo, e não ação principal (2.0): vermelho fraco com a palavra clara, o «Sair da chamada» do protótipo. */
+.pessoal-web-rodape > button:last-child { border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent); background: var(--seele-vermelho-fraco); color: var(--seele-vermelho-claro); font-weight: 600; }
 .pessoal-web-rodape > button:last-child:hover { background: var(--seele-laranja-hover); border-color: var(--seele-laranja-hover); }
 
 .pessoal-web-tela { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
@@ -69,8 +70,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   color: var(--seele-osso);
   padding: 0;
   gap: 0;
@@ -87,7 +87,7 @@
   font-family: var(--seele-display);
   font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--seele-tracking-cartela);
   line-height: 1.1;
 }
 .pessoal-web-marca {
@@ -103,11 +103,12 @@
   width: 100%;
   margin: 0 auto;
 }
-/* O palco e o chat são os dois painéis de vidro do canvas. */
+/* O palco e o chat: os dois painéis (vidro na 0.19; na 2.0, o tom do painel
+   com a borda de 1px, como as colunas do aplicativo). */
 .pessoal-web-palco, .pessoal-web-chat {
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-painel);
 }
 .pessoal-web-centro {
   width: min(100%, 960px);
@@ -148,13 +149,12 @@
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
   font-family: var(--seele-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 1;
-  text-transform: uppercase;
   color: var(--seele-fosforo);
 }
 .pessoal-web[data-fase="dentro"] .pessoal-web-estado::before { content: "\25CF"; }
-.pessoal-web-entrada-titulo { margin: 0; font-family: var(--seele-display); font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: -0.045em; }
+.pessoal-web-entrada-titulo { margin: 0; font-family: var(--seele-display); font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: var(--seele-tracking-cartela); }
 .pessoal-web-participante {
   display: flex;
   flex-direction: column;
@@ -164,7 +164,7 @@
   min-width: 0;
   padding: 24px 16px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: 22px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-negro-painel);
 }
 /* Quem fala e quem ouve: o ladrilho do canvas, com a inicial em quadrado. */
@@ -208,7 +208,6 @@
   font-weight: 400;
   color: var(--seele-rotulo-painel);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   margin: 0;
 }
 .pessoal-web-texto {
@@ -224,7 +223,7 @@
 /* A barra de ações é a pílula de vidro do canvas, centrada sob os painéis. */
 .pessoal-web-rodape {
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-controle);
   gap: 8px;
   padding: 8px;
@@ -236,7 +235,7 @@
   gap: 8px;
   padding: 0 18px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 14px;
@@ -354,7 +353,7 @@
 .pessoal-web-painel-saida { position: absolute; z-index: 3; bottom: 74px; right: 12px; width: min(300px, calc(100% - 24px)); max-height: calc(100% - 100px); overflow: auto; padding: 12px; background: var(--seele-negro-painel); border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio); }
 .pessoal-web-painel-saida label { display: grid; gap: 6px; }
 .pessoal-web-painel-saida select { width: 100%; min-width: 0; min-height: 44px; }
-.pessoal-web-painel-saida button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: var(--seele-raio-pilula); }
+.pessoal-web-painel-saida button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: var(--seele-raio); }
 
 
 /* ---- a segunda passada (Web-pessoal do canvas), da janela larga para cima.
@@ -367,8 +366,8 @@
   border: 1px solid color-mix(in srgb, var(--seele-fosforo) 45%, transparent);
   border-radius: var(--seele-raio-pilula);
   background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
-  font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.06em; line-height: 1;
-  text-transform: uppercase; color: var(--seele-fosforo); white-space: nowrap;
+  font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.01em; line-height: 1;
+ color: var(--seele-fosforo); white-space: nowrap;
 }
 .pessoal-web-estado-topo::before { content: "\25CF"; }
 .pessoal-web-tempo { font-family: var(--seele-mono); font-size: 12px; color: var(--seele-rotulo-painel); font-variant-numeric: tabular-nums; }
@@ -390,14 +389,14 @@
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0;
   }
   .pessoal-web-participantes { gap: 12px; }
-  .pessoal-web-participante { min-height: min(384px, 46vh); border-radius: 22px; border-color: var(--seele-vidro-borda); background: var(--seele-negro-painel); }
+  .pessoal-web-participante { min-height: min(384px, 46vh); border-radius: var(--seele-raio-cartao); border-color: var(--seele-vidro-borda); background: var(--seele-negro-painel); }
   /* A outra pessoa à esquerda, como no canvas; o DOM guarda a ordem de sempre. */
   .pessoal-web-participante:last-child { order: -1; }
   .pessoal-web-participante-nome { font-family: var(--seele-ui); font-size: 14px; font-weight: 600; }
   .pessoal-web-participante-papel {
     display: inline-flex; align-items: center; min-height: 20px; padding: 0 10px;
     border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio-pilula);
-    font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.06em; color: var(--seele-osso-apagado);
+    font-family: var(--seele-mono); font-size: 11px; letter-spacing: 0.01em; color: var(--seele-osso-apagado);
   }
   /* A barra de ações, na base do painel. */
   .pessoal-web-rodape { margin: auto auto 0; max-width: 100%; width: fit-content; background: color-mix(in srgb, var(--seele-osso) 5%, transparent); }
@@ -417,7 +416,7 @@
   .pessoal-web-hora { flex: 0 0 auto; margin-right: 10px; color: var(--seele-rotulo-painel); }
   .pessoal-web-autor { margin-right: 6px; }
   .pessoal-web-mensagem[data-eu="sim"] .pessoal-web-autor { color: var(--seele-laranja-nerv); }
-  .pessoal-web-texto { height: 44px; min-height: 44px; max-height: 44px; resize: none; padding: 10px 14px; border-radius: 14px; }
+  .pessoal-web-texto { height: 44px; min-height: 44px; max-height: 44px; resize: none; padding: 10px 14px; border-radius: var(--seele-raio-cartao); }
   .pessoal-web-escrever { align-items: stretch; }
   .pessoal-web-escrever > button { padding: 0 18px; }
   .pessoal-web-escrever > button .glifo { display: none; }
@@ -441,7 +440,7 @@
   .pessoal-web-hora::before { content: "\00B7\00A0"; }
   .pessoal-web-mensagem .pessoal-web-conteudo {
     grid-row: 2; grid-column: 1 / -1;
-    padding: 10px 14px; border: 1px solid var(--seele-vidro-borda); border-radius: 16px; background: var(--seele-vidro);
+    padding: 10px 14px; border: 1px solid var(--seele-linha); border-radius: var(--seele-raio-cartao); background: var(--seele-negro-absoluto);
     font-size: 15px; line-height: 1.4;
   }
   .pessoal-web-mensagem .pessoal-web-conteudo { justify-self: start; }
@@ -453,7 +452,7 @@
     border-color: color-mix(in srgb, var(--seele-laranja-nerv) 40%, transparent);
     background: color-mix(in srgb, var(--seele-laranja-fraco) 55%, transparent);
   }
-  .pessoal-web-texto { border-radius: 28px; padding: 14px 18px; height: 52px; min-height: 52px; max-height: 52px; }
+  .pessoal-web-texto { border-radius: var(--seele-raio-painel); padding: 14px 18px; height: 52px; min-height: 52px; max-height: 52px; }
   /* A barra: ícone redondo com a palavra embaixo; SAIR é o laranja cheio.
      **Com a câmera (1.0) são cinco controles, e seis enquanto a tela está no ar.**
      A barra da 0.19 dava a cada um a largura do próprio conteúdo no mínimo, e a
@@ -467,7 +466,7 @@
   .pessoal-web-rodape { border: 0; border-top: 1px solid var(--seele-vidro-borda); border-radius: 0; background: none; max-width: none; width: 100%; margin: 0; padding: 10px 8px 12px; gap: 4px; justify-content: space-around; }
   .pessoal-web .pessoal-web-rodape > button {
     flex: 1 1 0; flex-direction: column; gap: 6px; min-width: 44px; min-height: 44px; width: auto; padding: 0;
-    border: 0; background: none; font-size: 10px; letter-spacing: 0.06em; color: var(--seele-osso-apagado);
+    border: 0; background: none; font-size: 10px; letter-spacing: 0.01em; color: var(--seele-osso-apagado);
     container-type: inline-size;
   }
   .pessoal-web .pessoal-web-rodape > button:hover { background: none; }
@@ -477,11 +476,11 @@
   }
   .pessoal-web-rodape > button .glifo {
     box-sizing: content-box; width: 20px; height: 20px; padding: min(16px, calc((100cqw - 22px) / 2));
-    border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio-pilula); background: var(--seele-controle);
+    border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio); background: var(--seele-controle);
     color: var(--seele-osso);
   }
   .pessoal-web-rodape > button[aria-pressed="true"] .glifo { border-color: var(--seele-laranja-nerv); }
-  .pessoal-web-rodape > button:last-child .glifo { background: var(--seele-laranja-nerv); border-color: var(--seele-laranja-nerv); color: var(--seele-tinta-no-acento); }
+  .pessoal-web-rodape > button:last-child .glifo { background: var(--seele-vermelho-fraco); border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent); color: var(--seele-vermelho-claro); }
   .pessoal-web .pessoal-web-rodape > button:last-child { background: none; border: 0; color: var(--seele-osso-apagado); }
   .pessoal-web .pessoal-web-rodape > .pessoal-web-saida { order: 1; flex: 1 1 0; width: auto; padding: 0; }
   .pessoal-web .pessoal-web-rodape > button:nth-child(2) { order: 2; }

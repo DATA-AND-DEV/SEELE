@@ -47,9 +47,10 @@
   --nucleo-seguro: var(--seele-padrao-azul);
   --nucleo-alerta: var(--seele-vermelho-alerta);
   --nucleo-alerta-fundo: var(--seele-vermelho-fraco);
-  /* A letra também: o tema troca `--seele-mono` pela pilha sem serifa, e o
-     núcleo não muda de forma com o tema. */
-  --nucleo-pilha: var(--seele-pilha-mono);
+  /* A letra também: o tema troca `--seele-mono` entre as duas pilhas, e o
+     núcleo não muda de forma com o tema. Na 2.0 a forma fixa é a Inter, a
+     face de interface do produto (Frequência); até a 0.19 era a mono. */
+  --nucleo-pilha: var(--seele-pilha-sans);
 
   /* Sem zoom de toque duplo (MUDO e SURDO tocados em seguida ampliavam a
      página), e sem o iOS crescer a letra sozinho ao deitar o aparelho. A
@@ -86,7 +87,7 @@
 
 :root[data-casca="celular"] .coordenada {
   font-size: calc(var(--seele-t-micro) * var(--cel-escala));
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
 }
 
 /* Todo controle tem 44 de alvo, e nenhum estilo de MOD o desce
@@ -128,6 +129,6 @@
   padding-block: 8px;
 }
 :root[data-casca="celular"] .cel-entrada-identidade > summary:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }

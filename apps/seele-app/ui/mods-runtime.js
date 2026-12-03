@@ -110,7 +110,7 @@ function executorNativo(id, geracao, hash) {
             try {
               await aoReceber(JSON.parse(fala.corpo));
             } catch {
-              aoFalhar("o MOD mandou o que não é JSON");
+              aoFalhar("o mod mandou o que não é JSON");
             }
             continue;
           }

@@ -34,7 +34,7 @@ let botaoSair = null;
 
 function saidaSecundaria() {
   if (botaoSair) return botaoSair;
-  botaoSair = elemento("button", "botao-fantasma fim-sair", "SAIR");
+  botaoSair = elemento("button", "botao-fantasma fim-sair", "Sair");
   botaoSair.type = "button";
   botaoSair.addEventListener("click", sairParaAEntrada);
   return botaoSair;
@@ -103,7 +103,7 @@ function mostrarFim(motivo) {
   etiqueta.hidden = partes.length === 0;
 
   const frase = MOTIVOS[motivo] ?? null;
-  $("fim-motivo").textContent = frase ?? "CONEXÃO ENCERRADA";
+  $("fim-motivo").textContent = frase ?? "Conexão encerrada";
   // **O enlace que caiu e não voltou tem um caminho além de RECONECTAR**
   // (lacuna 8 da análise para a 1.0): o TESTAR A CONEXÃO, só para os motivos
   // que são da rede (`falhaDeRede`). Uma expulsão, um banimento ou uma
@@ -124,8 +124,8 @@ function mostrarFim(motivo) {
 
 /** O que a tela diz enquanto volta sozinha ao servidor cujo conjunto quem hospeda acabou de salvar. */
 const FRASE_DA_VOLTA_DO_CONJUNTO =
-  "O CONJUNTO DE MODS QUE VOCÊ SALVOU PASSOU A VALER.\n" +
-  "Você já aceitou este conjunto ao salvar: voltando ao servidor.";
+  "Os mods que você salvou já estão valendo.\n" +
+  "Você já aceitou esta lista ao salvar: voltando ao servidor…";
 
 /**
  * **Quem hospeda não cai do próprio servidor ao salvar o conjunto** (e2e de
@@ -185,12 +185,12 @@ function desenharSaidas() {
   if (alvoDoFim === null) {
     // Sem para onde voltar, o botão principal **é** a saída, e a secundária
     // sairia duas vezes pela mesma porta.
-    principal.textContent = "SAIR";
+    principal.textContent = "Sair";
     sair.remove();
     return;
   }
 
-  principal.textContent = `RECONECTAR — ${alvoDoFim}`;
+  principal.textContent = `Conectar de novo a ${alvoDoFim}`;
   principal.after(sair);
 }
 

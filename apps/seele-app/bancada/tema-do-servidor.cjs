@@ -312,31 +312,31 @@ const CLARO = { fundo: '#f2ece0', painel: '#e6dfd0', texto: '#12100e', apagado: 
     let linhaDaAparencia = await aparencia();
     assert.ok(linhaDaAparencia.secao && linhaDaAparencia.texto,
       `QUEM DESENHA O QUE não tem a linha da aparência com o tema do servidor: ${JSON.stringify(linhaDaAparencia)}`);
-    assert.match(linhaDaAparencia.texto, /pintada pelo tema deste servidor, de seele\/estilo/);
-    assert.deepEqual(linhaDaAparencia.botoes, ['USAR APRESENTAÇÃO DO SEELE']);
+    assert.match(linhaDaAparencia.texto, /Aparência definida pelo tema deste servidor, do mod seele\/estilo/);
+    assert.deepEqual(linhaDaAparencia.botoes, ['Usar visual padrão']);
     assert.ok(linhaDaAparencia.ligado, 'o seletor da aparência está desligado, e a ação não se escolhe');
     const frasesComOTema = await diagnostico();
-    assert.ok(frasesComOTema.some((f) => /tema deste servidor, de seele\/estilo/.test(f)),
+    assert.ok(frasesComOTema.some((f) => /tema deste servidor, do mod seele\/estilo/.test(f)),
       `o DIAGNÓSTICO não diz que o tema do servidor pinta a aparência: ${JSON.stringify(frasesComOTema)}`);
     assert.ok(!frasesComOTema.some((f) => /API 3/.test(f)),
       `o DIAGNÓSTICO chama o tema do servidor de tema da API 3: ${JSON.stringify(frasesComOTema)}`);
     assert.ok(!frasesComOTema.some((f) => /tema pedido por/.test(f)),
       `o DIAGNÓSTICO conta o tema do servidor de novo como pedido do caminho antigo: ${JSON.stringify(frasesComOTema)}`);
     // A troca pelo botão vale **na hora**, sem outro retrato.
-    await apertar('USAR APRESENTAÇÃO DO SEELE');
+    await apertar('Usar visual padrão');
     assert.deepEqual(await tokens(), {}, '«o SEELE desenha» só tirou o tema do servidor no retrato seguinte');
     assert.equal((await ultimoEvento())?.estado, 'nativo', 'o MOD não soube, na hora, que quem vê escolheu o SEELE');
     linhaDaAparencia = await aparencia();
-    assert.match(linhaDaAparencia.texto, /o SEELE desenha, por escolha deste aparelho/);
-    assert.deepEqual(linhaDaAparencia.botoes, ['USAR O TEMA DO SERVIDOR']);
+    assert.match(linhaDaAparencia.texto, /Você escolheu o visual padrão neste aparelho/);
+    assert.deepEqual(linhaDaAparencia.botoes, ['Usar tema do servidor']);
     assert.ok(linhaDaAparencia.ligado, 'o seletor da aparência está desligado, e voltar ao tema não se escolhe');
-    await apertar('USAR O TEMA DO SERVIDOR');
+    await apertar('Usar tema do servidor');
     assert.equal((await tokens()).fundo, CLARO.fundo, 'voltar ao tema do servidor só valeu no retrato seguinte');
     assert.equal((await ultimoEvento())?.estado, 'aplicado', 'o MOD não soube, na hora, que o tema voltou');
     // O recusado é dito, e não dado como aplicado.
     await desenharCom({ mod_id: 'seele/estilo', valores: JSON.stringify({ ...CLARO, acento: CLARO.fundo }) });
     linhaDaAparencia = await aparencia();
-    assert.match(linhaDaAparencia.texto, /tema deste servidor, de seele\/estilo, foi recusado neste aparelho/,
+    assert.match(linhaDaAparencia.texto, /O tema deste servidor, do mod seele\/estilo foi bloqueado neste aparelho/,
       `um tema recusado aparece como se pintasse: ${linhaDaAparencia.texto}`);
     // Sem tema do servidor, sem a linha.
     await desenharCom(null);

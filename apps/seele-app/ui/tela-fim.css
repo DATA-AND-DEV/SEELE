@@ -101,7 +101,6 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 .fim-etiqueta[hidden] { display: none; }
@@ -117,8 +116,8 @@
   display: block;
   margin: 0;
   overflow-wrap: anywhere;
-  text-transform: lowercase;
+  text-transform: none;
 }
-.fim-titulo::first-letter { text-transform: uppercase; }
-#tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; padding: 0 26px; border-radius: var(--seele-raio-pilula); }
+.fim-titulo::first-letter { }
+#tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; padding: 0 26px; border-radius: var(--seele-raio); }
 @media (max-width: 700px) { #tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; } }

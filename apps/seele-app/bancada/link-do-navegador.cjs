@@ -98,7 +98,7 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     assert.deepEqual(tela.pedido, { convite: CONVITE }, 'o pedido não levou o convite que a porta mostra');
     assert.ok(tela.linha && tela.linhaNaConfig, 'o link do navegador não aparece');
     assert.equal(tela.campo, LINK);
-    assert.match(tela.aviso ?? '', /QUALQUER REDE/, `o aviso de quem alcança: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /qualquer rede/, `o aviso de quem alcança: ${tela.aviso}`);
     assert.equal(tela.curto, false, 'quem alcança ganhou a cor de quem não alcança');
     assert.equal(tela.avisoNaConfig, tela.aviso, 'o aviso da configuração não é o do diálogo');
     assert.match(tela.nota, /Vale até \d\d\/\d\d, às \d\d:\d\d/, `a nota não diz até quando: ${tela.nota}`);
@@ -108,25 +108,25 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     assert.ok(tela.linha && tela.campo === LINK, 'o link do navegador sumiu quando só o encontro alcança');
     // Na 0.17 o navegador também passa pelo ponto de encontro (D7): o aviso
     // diz que quem está fora entra por ele, e o caso em que o caminho não abre.
-    assert.match(tela.aviso ?? '', /ENTRA PELO PONTO DE ENCONTRO/, `o aviso não diz por onde quem está fora entra: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /entra pelo serviço de encontro/, `o aviso não diz por onde quem está fora entra: ${tela.aviso}`);
     assert.match(tela.aviso, /a conexão pode não abrir/, `o aviso não diz quando o caminho pode não abrir: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /NAT/, `o aviso voltou a falar em NAT, jargão que a 0.19 tirou da tela: ${tela.aviso}`);
     assert.doesNotMatch(tela.aviso, /não usa o encontro/, `o aviso repete a frase da 0.16, falsa na 0.17: ${tela.aviso}`);
-    assert.match(tela.aviso, /porta 8383 \(UDP\)/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
+    assert.match(tela.aviso, /porta 8383 no roteador \(tipo UDP\)/, `o aviso não diz qual porta abrir: ${tela.aviso}`);
     assert.match(tela.aviso, /IPv6/, `o aviso não oferece o IPv6: ${tela.aviso}`);
     assert.equal(tela.curto, true, 'o aviso de quem só alcança pelo encontro não tem a cor do alcance curto');
 
     // 3. Não se sabe.
     tela = await comAlcance(resposta('NaoSeSabe'));
     assert.ok(tela.linha, 'o link do navegador sumiu quando não se sabe');
-    assert.match(tela.aviso ?? '', /PODE NÃO ABRIR DE FORA/, `o aviso de quando não se sabe: ${tela.aviso}`);
-    assert.doesNotMatch(tela.aviso, /QUALQUER REDE/, 'o «não se sabe» prometeu alcance');
+    assert.match(tela.aviso ?? '', /pode não funcionar fora/, `o aviso de quando não se sabe: ${tela.aviso}`);
+    assert.doesNotMatch(tela.aviso, /qualquer rede/, 'o «não se sabe» prometeu alcance');
 
     // 4. Só na rede, e um alcance desconhecido.
     tela = await comAlcance(resposta('SoNaRede'));
-    assert.match(tela.aviso ?? '', /SÓ FUNCIONA NA SUA REDE/, `o aviso de só na rede: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /só funciona na sua rede/, `o aviso de só na rede: ${tela.aviso}`);
     tela = await comAlcance(resposta('UmDegrauNovo'));
-    assert.match(tela.aviso ?? '', /PODE NÃO ABRIR DE FORA/, `um alcance desconhecido não caiu no «não se sabe»: ${tela.aviso}`);
+    assert.match(tela.aviso ?? '', /pode não funcionar fora/, `um alcance desconhecido não caiu no «não se sabe»: ${tela.aviso}`);
 
     // 4b. **A 0.17 não manda validade** (achado do Codex no app nativo: «Vale
     //     até NaN/NaN, às NaN:NaN»): sem `ate`, a nota não diz data nenhuma, e
@@ -142,10 +142,10 @@ const LINK = 'https://' + ORIGEM + '/#203.0.113.7:8383?fp=' + 'ab'.repeat(32) + 
     await page.evaluate(() => mostrarAlcance('SoEstaMaquina', null, null, null, null));
     tela = await comAlcance(resposta('SoNaRede'));
     const doConvite = await page.evaluate(() => $('convite-alcance').textContent);
-    assert.match(doConvite, /SÓ FUNCIONA NESTE COMPUTADOR/, `o convite não diz «neste computador»: ${doConvite}`);
-    assert.doesNotMatch(doConvite, /SoEstaMaquina|SUA REDE/, `o convite mostra o nome cru ou promete a rede: ${doConvite}`);
-    assert.match(tela.aviso ?? '', /SÓ FUNCIONA NESTE COMPUTADOR/, `o link não diz «neste computador»: ${tela.aviso}`);
-    assert.doesNotMatch(tela.aviso ?? '', /SUA REDE/, `o link promete a rede com o servidor só aqui: ${tela.aviso}`);
+    assert.match(doConvite, /só funciona neste computador/, `o convite não diz «neste computador»: ${doConvite}`);
+    assert.doesNotMatch(doConvite, /SoEstaMaquina|sua rede|mesmo Wi-Fi/, `o convite mostra o nome cru ou promete a rede: ${doConvite}`);
+    assert.match(tela.aviso ?? '', /só funciona neste computador/, `o link não diz «neste computador»: ${tela.aviso}`);
+    assert.doesNotMatch(tela.aviso ?? '', /sua rede|mesmo Wi-Fi/, `o link promete a rede com o servidor só aqui: ${tela.aviso}`);
     await page.evaluate(() => mostrarAlcance('SoRedeLocal', null, null, null, null));
 
     // 5. Sem janelas.

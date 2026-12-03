@@ -1,10 +1,10 @@
-// **O HOSPEDAR AQUI com o servidor já no ar** (revisão visual do Codex sobre o
+// **O Hospedar aqui com o servidor já no ar** (revisão visual do Codex sobre o
 // E7). Com o HTML e os scripts reais; a ponte do Tauri é um duble.
 //
 // # O que ela mede
 //
-// 1. **Sem servidor no ar**, o rótulo é HOSPEDAR AQUI, sem descrição presa.
-// 2. **Com ele no ar**, o rótulo é VER O SERVIDOR HOSPEDADO, ligado pelo
+// 1. **Sem servidor no ar**, o rótulo é Hospedar aqui, sem descrição presa.
+// 2. **Com ele no ar**, o rótulo é Ver o servidor hospedado, ligado pelo
 //    `aria-describedby` à frase que diz qual servidor; o clique NUNCA chama
 //    `hospedar`, e entra no servidor pelo endereço desta máquina (`connect`).
 // 3. **Com várias sessões e uma conversa já aberta nele**, o clique mostra
@@ -63,7 +63,7 @@ const sessao = (n, nome, onde, extra = {}) => ({
     // 1. Sem servidor no ar.
     let { page, erros } = await abrir({ meu_servidor: null });
     let b = await lerBotao(page);
-    assert.equal(b.rotulo, "HOSPEDAR AQUI");
+    assert.equal(b.rotulo, "Hospedar aqui");
     assert.equal(b.descrito, null, "sem servidor no ar, o botão descreve uma frase escondida");
     assert.deepEqual(erros, []);
     await page.close();
@@ -71,7 +71,7 @@ const sessao = (n, nome, onde, extra = {}) => ({
     // 2. Com o servidor no ar, uma sessão só (sem o contrato de várias).
     ({ page, erros } = await abrir({ meu_servidor: MEU }));
     b = await lerBotao(page);
-    assert.equal(b.rotulo, "VER O SERVIDOR HOSPEDADO", `o rótulo não diz o estado: ${b.rotulo}`);
+    assert.equal(b.rotulo, "Ver o servidor hospedado", `o rótulo não diz o estado: ${b.rotulo}`);
     assert.equal(b.estado, "no-ar");
     assert.equal(b.descrito, "boot-meu-servidor-frase", "o botão não está ligado à frase do servidor no ar");
     assert.ok(b.bloco && /Casa do Lago/.test(b.frase), `a frase não diz qual servidor: ${b.frase}`);
@@ -114,5 +114,5 @@ const sessao = (n, nome, onde, extra = {}) => ({
     await browser.close();
     server.close();
   }
-  console.log("hospedar com o servidor no ar: o rótulo é VER O SERVIDOR HOSPEDADO, ligado à frase; o clique entra nele (ou mostra a conversa já aberta) e nunca hospeda de novo.");
+  console.log("hospedar com o servidor no ar: o rótulo é Ver o servidor hospedado, ligado à frase; o clique entra nele (ou mostra a conversa já aberta) e nunca hospeda de novo.");
 })().catch((e) => { console.error(e); process.exit(1); });

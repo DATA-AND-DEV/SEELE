@@ -326,7 +326,7 @@ async function verFraseArquivada(nome) {
 }
 
 $("conta-remover-identidade").addEventListener("click", () => {
-  abrirConfirmacao("REMOVER MINHA IDENTIDADE", FRASES_DA_CONTA.confirmarRemover, "REMOVER", () =>
+  abrirConfirmacao("Remover minha identidade?", FRASES_DA_CONTA.confirmarRemover, "Remover", () =>
     mexerNaConta(() => invoke("conta_remover_identidade"), FRASES_DA_CONTA.removida),
   );
 });
@@ -339,7 +339,7 @@ $("conta-exportar").addEventListener("click", async () => {
 });
 
 $("conta-apagar").addEventListener("click", () => {
-  abrirConfirmacao("APAGAR A CONTA", FRASES_DA_CONTA.confirmarApagar, "APAGAR", () =>
+  abrirConfirmacao("Apagar a conta?", FRASES_DA_CONTA.confirmarApagar, "Apagar", () =>
     mexerNaConta(() => invoke("conta_apagar"), FRASES_DA_CONTA.apagada),
   );
 });

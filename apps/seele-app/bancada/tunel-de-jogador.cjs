@@ -174,7 +174,7 @@ async function caso(motor, numero, prova) {
           assert.equal(chamada.geracao, 1, `${motor}: 1 · ${JSON.stringify(chamada)}`);
           assert.equal(Object.hasOwn(chamada, "gesto"), false, `${motor}: 1 · o bilhete foi para o Rust, e a fronteira é daqui`);
           const faixa = await pagina.evaluate(() => faixa());
-          assert.match(faixa, /porta 25565 aberta para minecraft-1 \(x\/jogo\)/, `${motor}: 1 · ${faixa}`);
+          assert.match(faixa, /minecraft-1 \(x\/jogo\) conectado · endereço para usar no jogo: localhost:25565/, `${motor}: 1 · ${faixa}`);
         });
 
         // 2. Sem bilhete: recusado pelo nome, e nada vai ao Rust.
@@ -235,7 +235,7 @@ async function caso(motor, numero, prova) {
           const resposta = await entrar("minecraft-5", gesto);
           assert.equal(resposta.valor, 25566, `${motor}: 5 · ${JSON.stringify(resposta)}`);
           const faixa = await pagina.evaluate(() => faixa());
-          assert.match(faixa, /a 25565 estava ocupada; use localhost:25566/, `${motor}: 5 · ${faixa}`);
+          assert.match(faixa, /a 25565 estava ocupada\. No jogo, conecte em localhost:25566\./, `${motor}: 5 · ${faixa}`);
           await pagina.evaluate(() => { table.tunel_entrar = () => ({ porta: 25565, preferida: true, desejada: 25565 }); });
         });
 
@@ -250,7 +250,7 @@ async function caso(motor, numero, prova) {
           const faixa = await pagina.evaluate(() => faixa());
           assert.match(
             faixa,
-            /porta 25565 aberta para minecraft-1 \(x\/jogo\) · ligação direta com Fulano · 34 ms · 120 KB\/s/,
+            /minecraft-1 \(x\/jogo\) conectado · endereço para usar no jogo: localhost:25565 · conexão direta com Fulano · atraso 34 ms · 120 KB\/s/,
             `${motor}: 8 · ${faixa}`,
           );
         });
@@ -266,8 +266,8 @@ async function caso(motor, numero, prova) {
           } } }));
           const faixa = await pagina.evaluate(() => faixa());
           const linha = faixa.split("\n").join(" ");
-          assert.match(linha, /minecraft-5 \(x\/jogo\) · pela estrela/, `${motor}: 9 · ${faixa}`);
-          assert.match(linha, /última queda: a conexão com o jogo caiu \(2 vezes\)/, `${motor}: 9 · ${faixa}`);
+          assert.match(linha, /minecraft-5 \(x\/jogo\) conectado · endereço para usar no jogo: localhost:25566 · pelo computador de quem hospeda/, `${motor}: 9 · ${faixa}`);
+          assert.match(linha, /Última desconexão: a conexão com o jogo caiu \(2 vezes\)/, `${motor}: 9 · ${faixa}`);
           assert.doesNotMatch(linha, /rede/, `${motor}: 9 · a queda acusa a rede, e ela também é a do jogo que recusou: ${faixa}`);
           assert.doesNotMatch(linha, /conexão foi fechada/, `${motor}: 9 · uma conexão que acabou como devia virou queda: ${faixa}`);
         });
@@ -281,7 +281,7 @@ async function caso(motor, numero, prova) {
             conexoes: 0, quedas: [], udp_descartados: 0, encerrado: "maquina-saiu",
           } } }));
           const faixa = await pagina.evaluate(() => faixa());
-          assert.match(faixa.split("\n").join(" "), /minecraft-3a \(x\/jogo\) fechou: a máquina do jogo saiu do servidor/, `${motor}: 10 · ${faixa}`);
+          assert.match(faixa.split("\n").join(" "), /minecraft-3a \(x\/jogo\) em localhost:\d+ desconectou: o computador do jogo saiu do servidor/, `${motor}: 10 · ${faixa}`);
           // Quem fecha é quem joga (ou o MOD ao sair): «fechada», e não a frase
           // de uma conexão que acabou.
           await pagina.evaluate(() => emitir("seele://event", { TunnelReport: { report: {
@@ -290,7 +290,7 @@ async function caso(motor, numero, prova) {
             bytes_por_segundo: 0, bytes_por_segundo_ida: 0, bytes_por_segundo_volta: 0,
             conexoes: 0, quedas: [], udp_descartados: 0, encerrado: "fechado",
           } } }));
-          assert.match((await pagina.evaluate(() => faixa())).split("\n").join(" "), /minecraft-4a \(x\/jogo\) fechou: a porta foi fechada/, `${motor}: 10 · o fim por quem abriu`);
+          assert.match((await pagina.evaluate(() => faixa())).split("\n").join(" "), /minecraft-4a \(x\/jogo\) em localhost:\d+ desconectou: a porta do jogo foi fechada/, `${motor}: 10 · o fim por quem abriu`);
           // Na sessão, a faixa mora no painel do selo, na barra de baixo (0.19.2).
           await pagina.click('.selo-de-jogo');
           await pagina.click('#tuneis [data-nome="minecraft-3a"] .tunel-dispensar');
@@ -308,7 +308,7 @@ async function caso(motor, numero, prova) {
           const faixa = await pagina.evaluate(() => faixa());
           assert.match(
             faixa.split("\n").join(" "),
-            /x\/jogo não abriu minecraft-11: você não tem a permissão de entrar no jogo/,
+            /minecraft-11 não conectou: você não tem a permissão de entrar no jogo \(mod x\/jogo\)/,
             `${motor}: 11 · ${faixa}`,
           );
           await pagina.evaluate(() => { table.tunel_entrar = () => ({ porta: 25565, preferida: true, desejada: 25565 }); });
@@ -367,7 +367,7 @@ async function caso(motor, numero, prova) {
           } } }));
           await pagina.evaluate(() => window.dispatchEvent(new CustomEvent("seele-tunel-aberto", { detail: { modId: "x/jogo", nome: "mescla", porta: 25565, preferida: true, desejada: 25565 } })));
           const linha = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(linha, /mescla \(x\/jogo\) · ligação direta com Fulano · 12 ms/, `${motor}: 16 · ${linha}`);
+          assert.match(linha, /mescla \(x\/jogo\) conectado · endereço para usar no jogo: localhost:\d+ · conexão direta com Fulano · atraso 12 ms/, `${motor}: 16 · ${linha}`);
         });
 
         // 7. Um MOD sem `porta` que posta `tunel-entrar` direto.
@@ -441,13 +441,13 @@ async function caso(motor, numero, prova) {
           } } });
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(1, 2));
           let faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /minecraft-17 \(x\/jogo\) · ligação direta com Fulano · 2 conexões ainda pelo computador do dono do servidor · 34 ms/, `${motor}: 17 · ${faixa}`);
+          assert.match(faixa, /minecraft-17 \(x\/jogo\) conectado · endereço para usar no jogo: localhost:\d+ · conexão direta com Fulano · 2 conexões ainda pelo computador do dono do servidor · atraso 34 ms/, `${motor}: 17 · ${faixa}`);
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(1, 1));
           faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /ligação direta com Fulano · 1 conexão ainda pelo computador do dono do servidor · 34 ms/, `${motor}: 17 · ${faixa}`);
+          assert.match(faixa, /conexão direta com Fulano · 1 conexão ainda pelo computador do dono do servidor · atraso 34 ms/, `${motor}: 17 · ${faixa}`);
           await pagina.evaluate((r) => emitir("seele://event", r), relatorio(2, 0));
           faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /minecraft-17 \(x\/jogo\) · ligação direta com Fulano · 34 ms/, `${motor}: 17 · ${faixa}`);
+          assert.match(faixa, /minecraft-17 \(x\/jogo\) conectado · endereço para usar no jogo: localhost:\d+ · conexão direta com Fulano · atraso 34 ms/, `${motor}: 17 · ${faixa}`);
           assert.doesNotMatch(faixa, /ainda pelo computador do dono do servidor/, `${motor}: 17 · nenhuma conexão na estrela e a faixa ainda diz que há: ${faixa}`);
         });
 
@@ -464,7 +464,7 @@ async function caso(motor, numero, prova) {
           } } }));
           const faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
           assert.match(faixa, /minecraft-18 \(x\/jogo\)/, `${motor}: 18 · ${faixa}`);
-          assert.match(faixa, /última queda: o servidor não tinha mais canais livres para o seu jogo/, `${motor}: 18 · ${faixa}`);
+          assert.match(faixa, /Última desconexão: o servidor não tinha mais canais livres para o seu jogo/, `${motor}: 18 · ${faixa}`);
         });
 
         // 19. `nome-tomado` é de outra máquina servir o nome, e não de quem joga
@@ -472,7 +472,7 @@ async function caso(motor, numero, prova) {
         await caso(motor, "19", async () => {
           await pagina.evaluate(() => dizerARecusaDoTunel(jogo.mod, "minecraft-19", "nome-tomado"));
           const faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
-          assert.match(faixa, /x\/jogo não abriu minecraft-19: outra máquina já serve um jogo com esse nome/, `${motor}: 19 · ${faixa}`);
+          assert.match(faixa, /minecraft-19 não conectou: outro computador já roda um jogo com esse nome neste mod \(mod x\/jogo\)/, `${motor}: 19 · ${faixa}`);
           assert.doesNotMatch(faixa, /você já tem uma porta/, `${motor}: 19 · a frase velha voltou: ${faixa}`);
         });
 
@@ -497,10 +497,10 @@ async function caso(motor, numero, prova) {
           const faixa = (await pagina.evaluate(() => faixa())).split("\n").join(" ");
           assert.match(
             faixa,
-            /porta 25570 de minecraft-20 \(x\/jogo\) fechou: a porta foi fechada porque você trocou de servidor/,
+            /minecraft-20 \(x\/jogo\) em localhost:25570 desconectou: a porta do jogo foi fechada porque você trocou de servidor/,
             `${motor}: 20 · ${faixa}`,
           );
-          assert.doesNotMatch(faixa, /por você ou pelo MOD ao sair/, `${motor}: 20 · o «fechado» genérico: ${faixa}`);
+          assert.doesNotMatch(faixa, /por você ou pelo mod ao sair/, `${motor}: 20 · o «fechado» genérico: ${faixa}`);
           const log = await pagina.evaluate(() => chamadas.filter((c) => c.cmd === "registrar_da_janela").map((c) => c.args.oQue).join("\n"));
           assert.match(log, /x\/jogo: a porta 25570 de minecraft-20 fechou porque a vista trocou de servidor/, `${motor}: 20 · o registro não diz por quê: ${log}`);
         });

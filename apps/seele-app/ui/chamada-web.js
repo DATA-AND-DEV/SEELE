@@ -450,8 +450,8 @@ async function criarServicoDeChamadasWeb({
     if (aposentado || endereco.origin !== origem.origin || origem.origin === "null"
         || endereco.username || endereco.password || !["https:", "http:"].includes(endereco.protocol)) {
       const erro = new Error(aposentado
-        ? "Este endereço foi aposentado. Peça um novo convite."
-        : "Este convite usa outro endereço. Peça um novo convite.");
+        ? "Este link não funciona mais. Peça um novo convite."
+        : "Este convite é de outro endereço. Peça um novo.");
       erro.origemDoConviteInvalida = true;
       throw erro;
     }

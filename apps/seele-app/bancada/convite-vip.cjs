@@ -111,7 +111,7 @@ const decidido = {
     assert.equal(await page.evaluate(() => $("portaria-convite-usos-outro").hidden), false, "o campo do «outro» não apareceu");
     await page.evaluate(() => { chamadas.length = 0; });
     await page.click("#portaria-gerar");
-    assert.match(await page.evaluate(() => $("portaria-erro").textContent), /DIGITE QUANTOS USOS/);
+    assert.match(await page.evaluate(() => $("portaria-erro").textContent), /Digite quantas vezes o convite pode ser usado/);
     assert.equal(await page.evaluate(() => chamadas.filter((c) => c.cmd === "criar_convite_do_server").length), 0,
       "gerou um convite sem número de usos");
     await page.fill("#portaria-convite-usos-outro", "12");
@@ -126,20 +126,20 @@ const decidido = {
       quem: [...li.querySelectorAll(".portaria-quem")].map((q) => q.textContent),
     })));
     assert.match(cartoes[0].texto, /«para a turma»/);
-    assert.match(cartoes[0].texto, /ENTRA DIRETO/);
+    assert.match(cartoes[0].texto, /Entra direto/);
     assert.match(cartoes[0].texto, /2 de 5 usos/);
     assert.match(cartoes[0].texto, /vale até/);
-    assert.match(cartoes[0].texto, /VALENDO/);
+    assert.match(cartoes[0].texto, /Ativo/);
     assert.equal(cartoes[0].quem.length, 2, "a lista não diz quem entrou com o convite");
     assert.match(cartoes[0].quem[0], /Iria/);
     assert.match(cartoes[0].quem[0], /9f2c8a11 40de77b3/, "a impressão curta não aparece em grupos");
     assert.match(cartoes[0].quem[1], /sem apelido/);
-    assert.deepEqual(cartoes[0].botoes, ["COPIAR LINK", "REVOGAR"]);
-    assert.match(cartoes[1].texto, /PASSA PELO PORTEIRO/);
+    assert.deepEqual(cartoes[0].botoes, ["Copiar o link", "Desativar"]);
+    assert.match(cartoes[1].texto, /Espera a sua aprovação/);
     assert.match(cartoes[1].texto, /sem prazo/);
     assert.match(cartoes[1].texto, /0 de 1 uso\b/);
     assert.match(cartoes[1].texto, /Ninguém entrou com ele ainda/);
-    assert.match(cartoes[2].texto, /REVOGADO/);
+    assert.match(cartoes[2].texto, /Desativado/);
     assert.deepEqual(cartoes[2].botoes, [], "um convite revogado ainda oferece botões");
     assert.match(await page.evaluate(() => $("portaria-estado-convites").textContent), /2 convites valendo/);
 
@@ -159,7 +159,7 @@ const decidido = {
     );
 
     // 5. Quem o convite admitiu, em JÁ DECIDIDOS.
-    assert.match(await page.evaluate(() => $("portaria-decididos").textContent), /entrou direto com o convite «para a turma»/);
+    assert.match(await page.evaluate(() => $("portaria-decididos").textContent), /Entrou direto com o convite «para a turma»/);
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(" | ")}`);
   } finally {

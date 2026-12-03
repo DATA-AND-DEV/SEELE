@@ -456,14 +456,14 @@ async function encerrarOServidor(s) {
 
     // -------------------------------------------------- 2. criar e editar
     caso = "2-criar-e-editar";
-    await criarCargo(dona.aba, "Gestão", [["GERIR CARGOS", "concede"], ["EXPULSAR", "concede"]]);
-    await criarCargo(dona.aba, "Guarda", [["BANIR", "concede"]]);
-    await criarCargo(dona.aba, "Quarentena", [["BANIR", "restringe"]]);
+    await criarCargo(dona.aba, "Gestão", [["Editar cargos", "concede"], ["Expulsar", "concede"]]);
+    await criarCargo(dona.aba, "Guarda", [["Banir", "concede"]]);
+    await criarCargo(dona.aba, "Quarentena", [["Banir", "restringe"]]);
     const doServidor = await quadroDaSessao(gi.aba);
     const gestao = doServidor.cargos.find((c) => c.nome === "Gestão");
     const quarentena = doServidor.cargos.find((c) => c.nome === "Quarentena");
     if (!gestao || !gestao.concede.some((p) => p.Produto === "ManageRoles")) throw new Error(`a Gestão não chegou ao servidor como foi feita: ${JSON.stringify(gestao)}`);
-    if (!quarentena || !quarentena.restringe.some((p) => p.Produto === "Ban")) throw new Error(`a Quarentena não restringe BANIR no servidor: ${JSON.stringify(quarentena)}`);
+    if (!quarentena || !quarentena.restringe.some((p) => p.Produto === "Ban")) throw new Error(`a Quarentena não restringe Banir no servidor: ${JSON.stringify(quarentena)}`);
     passou(caso, { lista: await nomesDaLista(dona.aba) });
 
     // ------------------------------------------------------------ 3. ordenar
@@ -492,7 +492,7 @@ async function encerrarOServidor(s) {
     caso = "4-atribuir";
     const deGi = await darOuTirar(dona.aba, "gi", "Gestão", true);
     // O apelido da prévia é o que o servidor registra, com a tag da identidade desde a 0.18 («gi#VC8C»).
-    if (!/gi(#[0-9A-Z]{4})? PASSA A PODER: .*GERIR CARGOS/.test(deGi.previa)) throw new Error(`a prévia não diz o que a Gi ganha: ${deGi.previa}`);
+    if (!/gi(#[0-9A-Z]{4})? ganha: .*Editar cargos/.test(deGi.previa)) throw new Error(`a prévia não diz o que a Gi ganha: ${deGi.previa}`);
     await confirmar(dona.aba, deGi.caixa, true);
     const deTeo = await darOuTirar(dona.aba, "teo", "Gestão", true);
     await confirmar(dona.aba, deTeo.caixa, true);
@@ -510,7 +510,7 @@ async function encerrarOServidor(s) {
     const darGuarda = await darOuTirar(dona.aba, "gi", "Guarda", true);
     await confirmar(dona.aba, darGuarda.caixa, true);
     const tirarGuarda = await darOuTirar(dona.aba, "gi", "Guarda", false);
-    if (!/gi(#[0-9A-Z]{4})? DEIXA DE PODER: .*BANIR/.test(tirarGuarda.previa)) throw new Error(`a prévia de tirar não diz o que a Gi perde: ${tirarGuarda.previa}`);
+    if (!/gi(#[0-9A-Z]{4})? perde: .*Banir/.test(tirarGuarda.previa)) throw new Error(`a prévia de tirar não diz o que a Gi perde: ${tirarGuarda.previa}`);
     await confirmar(dona.aba, tirarGuarda.caixa, false);
     const idDaGi = await gi.aba.evaluate(() => desenhado.me);
     const idDaGuarda = doServidor.cargos.find((c) => c.nome === "Guarda").id;
@@ -525,14 +525,14 @@ async function encerrarOServidor(s) {
     await gi.aba.click("#cargos-aba-cargos");
     await gi.aba.click(botaoDoCargo("Quarentena"));
     await gi.aba.waitForSelector("#cargos-form:not([hidden])");
-    await gi.aba.check(radio("BANIR", "neutro"));
+    await gi.aba.check(radio("Banir", "neutro"));
     await gi.aba.waitForFunction(() => /vai recusar/.test($("cargos-previa-lista").textContent), null, { timeout: 8000 });
     const previaRecusada = await texto(gi.aba, "#cargos-previa-lista");
-    if (!/isto daria a rui BANIR, que você não tem/.test(previaRecusada)) throw new Error(`a prévia não nomeia o ganho: ${previaRecusada}`);
+    if (!/isto daria a rui Banir, que você não tem/.test(previaRecusada)) throw new Error(`a prévia não nomeia o ganho: ${previaRecusada}`);
     if (!(await gi.aba.$eval("#cargos-salvar", (b) => b.disabled))) throw new Error("SALVAR ficou apertável com a prévia do servidor recusando");
     await gi.aba.click("#cargos-descartar");
     const tirarQuarentena = await darOuTirar(gi.aba, "rui", "Quarentena", false);
-    if (!/isto daria a rui BANIR, que você não tem/.test(tirarQuarentena.previa) || tirarQuarentena.podeConfirmar) {
+    if (!/isto daria a rui Banir, que você não tem/.test(tirarQuarentena.previa) || tirarQuarentena.podeConfirmar) {
       throw new Error(`tirar a Quarentena do Rui não foi antecipado como recusa: ${tirarQuarentena.previa}`);
     }
     await gi.aba.click("#cargos-pendente-cancelar");
@@ -544,11 +544,11 @@ async function encerrarOServidor(s) {
     await gi.aba.click("#cargos-aba-cargos");
     await gi.aba.click(botaoDoCargo("Guarda"));
     await gi.aba.waitForSelector("#cargos-form:not([hidden])");
-    await gi.aba.check(radio("ANEXAR ARQUIVOS", "restringe"));
+    await gi.aba.check(radio("Anexar arquivos", "restringe"));
     await gi.aba.waitForFunction(() => !/calculando/.test($("cargos-previa-lista").textContent));
     await teo.aba.click(botaoDoCargo("Guarda"));
     await teo.aba.waitForSelector("#cargos-form:not([hidden])");
-    await teo.aba.check(radio("FALAR", "restringe"));
+    await teo.aba.check(radio("Falar", "restringe"));
     await teo.aba.waitForFunction(() => !$("cargos-salvar").disabled);
     await teo.aba.click("#cargos-salvar");
     await esperarGravado(teo.aba);
@@ -561,7 +561,7 @@ async function encerrarOServidor(s) {
         rascunho: $("cargos-rascunho").hidden ? null : $("cargos-rascunho").textContent,
         salvar: $("cargos-salvar").disabled ? "desligado" : "ligado",
         titulo: $("cargos-editor-titulo").textContent,
-        anexar: [...document.querySelectorAll('#cargos-permissoes fieldset.cargos-permissao')].find((f) => f.querySelector("legend").textContent === "ANEXAR ARQUIVOS")?.querySelector("input:checked")?.value ?? null,
+        anexar: [...document.querySelectorAll('#cargos-permissoes fieldset.cargos-permissao')].find((f) => f.querySelector("legend").textContent === "Anexar arquivos")?.querySelector("input:checked")?.value ?? null,
         revisao: cargosNaTela?.quadro?.revisao ?? null,
         base: cargosNaTela?.rascunho?.base?.revisaoDoQuadro ?? null,
       }));
@@ -574,12 +574,12 @@ async function encerrarOServidor(s) {
       await gi.aba.click("#cargos-salvar");
       await gi.aba.waitForSelector("#cargos-form-erro:not([hidden])");
       const recusa = await texto(gi.aba, "#cargos-form-erro");
-      if (!/outro gestor mudou os cargos antes de você salvar/.test(recusa)) throw new Error(`a recusa da revisão velha não veio: ${recusa}`);
+      if (!/outra pessoa mudou os cargos antes de você salvar/.test(recusa)) throw new Error(`a recusa da revisão velha não veio: ${recusa}`);
       await gi.aba.waitForSelector(".cargos-permissao-mudou");
     }
     R.casos.caminhoDaRevisao = pelo;
     const mudou = await gi.aba.$$eval(".cargos-permissao-mudou", (fs) => fs.map((f) => f.querySelector("legend").textContent));
-    if (!mudou.includes("FALAR")) throw new Error(`o destaque não aponta o que o Teo mudou: ${mudou}`);
+    if (!mudou.includes("Falar")) throw new Error(`o destaque não aponta o que o Teo mudou: ${mudou}`);
     if (!(await gi.aba.$eval("#cargos-salvar", (b) => b.disabled))) throw new Error("dá para salvar por cima sem refazer");
     await gi.aba.click("#cargos-refazer");
     await gi.aba.waitForFunction(() => !$("cargos-salvar").disabled);
@@ -637,7 +637,7 @@ async function encerrarOServidor(s) {
     const emT = await nomesDaLista(dona.aba);
     if (emT.includes("Gestão")) throw new Error(`os cargos de S aparecem em T: ${emT}`);
     const semDono = await texto(dona.aba, "#cargos-regra-proprietario");
-    if (!/NÃO TEM PROPRIETÁRIO DECLARADO/.test(semDono)) throw new Error(`T não diz que não tem dono: ${semDono}`);
+    if (!/ainda não tem dono nos cargos/.test(semDono)) throw new Error(`T não diz que não tem dono: ${semDono}`);
     if (!(await dona.aba.$eval("#cargos-novo", (b) => b.disabled))) throw new Error("em T, sem gerir cargos, NOVO CARGO ficou apertável");
     // De volta a S POR CLIQUE na placa de S da trilha (a camada de T cobre a
     // trilha: fecha-se a camada antes, como a pessoa faria). A camada de S volta

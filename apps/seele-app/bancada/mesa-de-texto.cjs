@@ -256,7 +256,7 @@ async function noComputador(navegador, servidor, motor, medida) {
   assert.equal(await texto(pagina, `${canal(2)} .linha-nao-lidas-conta`), "3");
   assert.equal(await texto(pagina, `${canal(2)} .linha-nao-lidas-frase`), "3 mensagens não lidas");
   assert.equal(await texto(pagina, `${canal(3)} .linha-nao-lidas-conta`), "@ 5", "a conta de quem foi chamado não traz o @");
-  assert.equal(await texto(pagina, `${canal(3)} .linha-nao-lidas-frase`), "5 mensagens não lidas, 2 chamam você");
+  assert.equal(await texto(pagina, `${canal(3)} .linha-nao-lidas-frase`), "5 mensagens não lidas, 2 mencionam você");
   assert.equal(await pagina.locator(`${canal(3)} .linha-nao-lidas`).evaluate((el) => el.classList.contains("com-chamada")), true);
   assert.equal(await visivel(pagina, `${canal(3)} .linha-nao-lidas-conta`), true, "a conta não está à vista");
   const fundos = await pagina.evaluate(() => [2, 3].map((id) => getComputedStyle(document.querySelector(`#lista-linhas button[data-linha="${id}"] .linha-nao-lidas`)).backgroundColor));
@@ -386,12 +386,12 @@ async function noComputador(navegador, servidor, motor, medida) {
   await campo.fill("   ");
   await campo.press("Enter");
   await pagina.waitForFunction(() => !document.getElementById("compor-modo-erro").hidden);
-  assert.match(await texto(pagina, "#compor-modo-erro"), /A edição não foi salva\. A MENSAGEM FICOU VAZIA/);
+  assert.match(await texto(pagina, "#compor-modo-erro"), /A edição não foi salva\. A mensagem está vazia/);
   assert.equal(await pagina.locator("#compor-modo").getAttribute("data-modo"), "editar", "a recusa tirou a pessoa da edição");
   // O corpo grande demais.
   await campo.fill("á".repeat(3000));
   await campo.press("Enter");
-  await pagina.waitForFunction(() => /LONGA DEMAIS/.test(document.getElementById("compor-modo-erro").textContent));
+  await pagina.waitForFunction(() => /passou do tamanho máximo/.test(document.getElementById("compor-modo-erro").textContent));
   // O aviso de tamanho não toma o lugar do campo: o texto que ele pede para
   // cortar continua ao alcance (o campo ficava com 0px de largura).
   const larguraDoCampo = await campo.evaluate((el) => el.getBoundingClientRect().width);
@@ -400,8 +400,8 @@ async function noComputador(navegador, servidor, motor, medida) {
   await pagina.evaluate(() => { mesa.falhar = { editar_mensagem: { ServidorAntigo: { negociado: 12, exige: 13 } } }; });
   await campo.fill("outra coisa");
   await campo.press("Enter");
-  await pagina.waitForFunction(() => /DE ANTES DA 1\.0/.test(document.getElementById("compor-modo-erro").textContent));
-  assert.doesNotMatch(await texto(pagina, "#compor-modo-erro"), /ALGO DEU ERRADO|ServidorAntigo/);
+  await pagina.waitForFunction(() => /de uma versão antiga/.test(document.getElementById("compor-modo-erro").textContent));
+  assert.doesNotMatch(await texto(pagina, "#compor-modo-erro"), /Algo deu errado|ServidorAntigo/);
   await pagina.evaluate(() => { mesa.falhar = null; });
 
   // A edição que sai: o comando, a marca «editada», e o rascunho de volta.
@@ -467,7 +467,7 @@ async function noComputador(navegador, servidor, motor, medida) {
   const todas = await pagina.locator("#mencoes-lista li.mencoes-opcao .mencoes-nome").allTextContents();
   // Quem está aqui antes de quem está fora do ar; os homônimos com a marca; nunca a própria pessoa.
   assert.deepEqual(todas, ["@Lia#K7Q2", "@Lia#Z9Z9", "@Rafa", "@Marina"]);
-  assert.match(await texto(pagina, "#mencoes-lista li:last-child"), /fora do ar/);
+  assert.match(await texto(pagina, "#mencoes-lista li:last-child"), /Desconectado/);
   assert.equal(await pagina.locator("#mencoes-lista li[aria-selected=true]").count(), 1);
   assert.equal(await campo.getAttribute("aria-activedescendant"), "mencao-0");
   await captura(pagina, `autocompletar-${sufixo}`);
@@ -583,7 +583,7 @@ async function noComputador(navegador, servidor, motor, medida) {
     rotulo: el.querySelector("button[data-desbanir]").getAttribute("aria-label"),
   })));
   assert.equal(fileiras.length, 2);
-  assert.deepEqual({ ...fileiras[0] }, { nome: "kaworu", motivo: "motivo: spam de convites", prazo: "permanente", botao: "DESBANIR", rotulo: "Desbanir kaworu" });
+  assert.deepEqual({ ...fileiras[0] }, { nome: "kaworu", motivo: "motivo: spam de convites", prazo: "permanente", botao: "Retirar banimento", rotulo: "Retirar o banimento de kaworu" });
   assert.equal(fileiras[1].motivo, "sem motivo escrito");
   assert.match(fileiras[1].prazo, /^até \d/);
   assert.equal(await visivel(pagina, "#moderar-escolha"), false, "a escolha de pessoa aparece junto da lista de banidos");
@@ -591,9 +591,9 @@ async function noComputador(navegador, servidor, motor, medida) {
   // O DESBANIR arma a confirmação, com a consequência e o nome; nada saiu ainda.
   await pagina.locator('#moderar-banidos-lista button[data-desbanir="21"]').click();
   assert.equal(await visivel(pagina, "#moderar-confirmacao"), true);
-  assert.equal(await texto(pagina, "#moderar-titulo"), "Desbanir kaworu?");
+  assert.equal(await texto(pagina, "#moderar-titulo"), "Retirar o banimento de kaworu?");
   assert.match(await texto(pagina, "#moderar-consequencia"), /^kaworu volta a poder entrar neste servidor, e reaparece entre as pessoas/);
-  assert.equal(await texto(pagina, "#moderar-confirmar"), "DESBANIR kaworu");
+  assert.equal(await texto(pagina, "#moderar-confirmar"), "Retirar o banimento de kaworu");
   assert.equal(await pagina.evaluate(() => document.activeElement?.id), "moderar-cancelar", "o foco não pousou no CANCELAR");
   assert.deepEqual(await chamadasDe(pagina, "desbanir_pessoa"), [], "o DESBANIR saiu sem confirmação");
   await captura(pagina, `desbanir-confirmar-${sufixo}`);
@@ -625,7 +625,7 @@ async function noComputador(navegador, servidor, motor, medida) {
   await pagina.keyboard.press("Escape");
   await pagina.evaluate(() => { mesa.falhar = { listar_banidos: "NotConnected" }; });
   await abrirBanidos();
-  await pagina.waitForFunction(() => document.getElementById("moderar-banidos-estado").textContent === "VOCÊ NÃO ESTÁ CONECTADO AGORA.");
+  await pagina.waitForFunction(() => document.getElementById("moderar-banidos-estado").textContent === "Você não está conectado agora.");
   await pagina.keyboard.press("Escape");
   await pagina.evaluate(() => { mesa.falhar = null; mesa.listaMuda = false; });
 
@@ -634,8 +634,8 @@ async function noComputador(navegador, servidor, motor, medida) {
   await pagina.waitForSelector("#moderar:not([hidden]) #moderar-banir");
   await pagina.locator("#moderar-banir").click();
   await pagina.waitForSelector("#moderar-confirmacao:not([hidden])");
-  assert.match(await texto(pagina, "#moderar-consequencia"), /até alguém que pode banir tirar o banimento: a lista fica em BANIDOS/);
-  assert.doesNotMatch(await texto(pagina, "#moderar-consequencia"), /Nenhuma tela deste produto desfaz/);
+  assert.match(await texto(pagina, "#moderar-consequencia"), /até alguém que pode banir tirar o banimento: a lista fica em «Pessoas banidas»/);
+  assert.doesNotMatch(await texto(pagina, "#moderar-consequencia"), /O SEELE não tem botão para desfazer/);
   await pagina.keyboard.press("Escape");
 
   // Quem não pode banir não vê a porta.
@@ -674,7 +674,7 @@ async function noServidorAntigo(navegador, servidor, motor) {
   await pagina.waitForSelector("#moderar:not([hidden]) #moderar-banir");
   await pagina.locator("#moderar-banir").click();
   await pagina.waitForSelector("#moderar-confirmacao:not([hidden])");
-  assert.match(await texto(pagina, "#moderar-consequencia"), /Nenhuma tela deste produto desfaz um banimento neste servidor/);
+  assert.match(await texto(pagina, "#moderar-consequencia"), /O SEELE não tem botão para desfazer um banimento neste servidor/);
   await pagina.keyboard.press("Escape");
   // O servidor é atualizado no meio da sessão (uma reconexão negocia o 13): o EDITAR aparece sem ninguém escrever.
   await pagina.evaluate(() => { mesa.protocolo = 13; mesa.retrato.protocolo = 13; return atualizar(); });

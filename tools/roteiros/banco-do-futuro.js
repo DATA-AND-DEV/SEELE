@@ -21,7 +21,7 @@ exigir(document.getElementById("antes-dados")?.dataset.estado === "resolva",
   "o passo dos dados não pede para resolver um banco de uma versão mais nova");
 const dita = erro.textContent;
 relatar("hospedar: " + dita.split("\n")[0]);
-exigir(dita.startsWith("OS DADOS DESTE SERVIDOR SÃO DE UMA VERSÃO MAIS NOVA DO SEELE."),
+exigir(dita.startsWith("Os dados deste servidor são de uma versão mais nova do SEELE."),
   "a tela não disse que os dados são de uma versão mais nova: " + dita);
 exigir(/atualize o app/i.test(dita), "a tela não disse o que fazer: " + dita);
-exigir(dita.includes("esquema 17") && dita.includes("até o 16"), "os números para quem relata sumiram: " + dita);
+exigir(dita.includes("formato dos dados: 17") && dita.includes("até o 16"), "os números para quem relata sumiram: " + dita);

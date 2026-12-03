@@ -20,7 +20,7 @@ const pedidos = () => window.__SEELE_CHAMADAS.filter((c) => c === "membros_fora_
 
 exigir(await ate(() => grupo() !== null, 1500), "o grupo FORA DO AR não apareceu com dois membros fora do ar");
 relatar("revisão 1: " + grupo().querySelector(".roster-sala").textContent + " · " + nomes().join(", "));
-exigir(grupo().querySelector(".roster-sala-nome").textContent === "FORA DO AR",
+exigir(grupo().querySelector(".roster-sala-nome").textContent === "Desconectados",
   "o grupo se chama «" + grupo().querySelector(".roster-sala-nome").textContent + "»");
 exigir(grupo().querySelector(".roster-sala-conta").textContent === "2",
   "a conta do grupo diz «" + grupo().querySelector(".roster-sala-conta").textContent + "», e são dois");

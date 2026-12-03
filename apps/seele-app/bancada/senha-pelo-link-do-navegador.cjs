@@ -18,7 +18,7 @@
 //    segue; a senha errada é recusada igual; a certa entra, e o retrato é o do
 //    servidor.
 // 2. **Na casca de celular**: o ENTRAR recusado mostra as duas possibilidades (o
-//    convite, ou a senha) e o campo SENHA DO SERVIDOR; a errada devolve o campo
+//    convite, ou a senha) e o campo «Senha do servidor»; a errada devolve o campo
 //    vazio; a certa abre a sessão.
 // 3. **Na casca larga**: debaixo da credencial recusada, o mesmo campo da
 //    entrada do app; a errada o devolve vazio; a certa abre a sessão.
@@ -276,10 +276,10 @@ const oQueAPaginaGuarda = (aba) => aba.evaluate(async () => {
     aCertaEntra: i.comCerta.ok && Boolean(i.comCerta.servidor),
     oCelularDizAsDuasEPedeASenha:
       c.casca === "celular" && /já foi usado/.test(c.aviso ?? "") && /tem senha/.test(c.aviso ?? "")
-      && c.rotulo === "SENHA DO SERVIDOR" && (c.botoes ?? []).includes("ENTRAR COM A SENHA"),
+      && c.rotulo === "Senha do servidor" && (c.botoes ?? []).includes("Entrar com a senha"),
     oCelularDevolveOCampoVazio: c.vazioDepoisDaErrada === true,
     oCelularEntra: c.entrou,
-    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /O SERVIDOR NÃO ACEITOU A SUA ENTRADA/.test(l.frase ?? "") && l.rotulo === "SENHA DO SERVIDOR" && /^Se este servidor tem senha/.test(l.nota ?? ""),
+    aLargaPedeASenha: l.casca === "larga" && l.aVista === true && l.opacidade === 1 && /O servidor não aceitou a sua entrada/.test(l.frase ?? "") && l.rotulo === "Senha do servidor" && /^Se este servidor tem senha/.test(l.nota ?? ""),
     aLargaDevolveOCampoVazio: l.vazioDepoisDaErrada === true,
     aLargaEntra: l.entrou,
     aSenhaNaoFicaEmLugarNenhum: i.semASenha && c.semASenha && l.semASenha,

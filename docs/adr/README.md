@@ -65,7 +65,7 @@ o ganho é de estética.
 | [0031](0031-varios-dogmas-ao-mesmo-tempo.md) | Vários servidores ao mesmo tempo: a sessão é do servidor, o microfone é da máquina | **proposto** · nada construído | — (pedido do dono; o `+` da trilha) |
 | [0032](0032-personalizacao-de-um-dogma.md) | Personalização de um servidor: nome, cor e ícone | **aceito** · nome e ícone construídos; a cor foi absorvida pelo `0045` | — (pedido do dono; reusa a resolução do `0029`) |
 | [0033](0033-o-vocabulario-sai-da-interface-a-estetica-fica.md) | O vocabulário de Evangelion sai da interface; a estética fica | aceito | `07` — o vocabulário na tela |
-| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito | `07` — a marca na imagem |
+| [0034](0034-a-marca-abandona-as-duas-citacoes-do-anime.md) | A marca abandona as duas citações do anime | aceito · o símbolo de dois nós foi substituído pela Chama no `0078` | `07` — a marca na imagem |
 | [0035](0035-o-codigo-deixa-de-falar-evangelion.md) | O código deixa de falar Evangelion | aceito | `07` — o vocabulário no código |
 | [0036](0036-bitrate-adaptativo-em-faixas.md) | Bitrate adaptativo em faixas, sobre perda de subida medida no servidor | aceito | `03` — o bitrate adaptativo que a spec pede |
 | [0037](0037-candidatos-do-convite-em-paralelo.md) | Um `Endpoint`, muitas conexões: os candidatos do convite correm juntos | aceito | `02` — alcançar um servidor pela internet |
@@ -107,6 +107,7 @@ o ganho é de estética.
 | [0075](0075-a-voz-e-a-tela-pela-nuvem-de-quem-hospeda.md) | A voz e a tela pela nuvem de quem hospeda | proposto · 02/12/2026 | emenda o 0067: o servidor conduz a sessão de cada membro 15 no SFU da Cloudflare de quem hospeda, entrega a chave do grupo, conta o uso, cai de volta ao caminho de hoje, e a ponte de quem hospeda leva aos membros antigos; quem hospeda dá a vez de oferecer, e nenhuma oferta cruza (partes N5, N6, N7 e N11 do plano da voz e a tela pela nuvem) |
 | [0076](0076-o-servidor-cego.md) | O servidor cego | proposto · 03/12/2026 | o `seeled --cego` guarda texto, anexos e as chaves do grupo sem poder abrir nada: a chave nasce no app do dono e chega a cada membro selada para a chave dele (X25519 da Ed25519); tirar alguém gira a época, e o expulso fica fora das chaves novas até voltar por convite; voz e tela com a cifra de grupo do 0075; o servidor não modera conteúdo nem roda MODs que leem mensagens; o instalador da VPS (frente C do plano da 2.0) |
 | [0077](0077-importar-de-outro-lugar.md) | Importar de outro lugar: o poder `importar` e o histórico que não é notícia | adiado · 03/12/2026 (decisão do dono: fora da 2.0; o código está no ramo `feat/importar-do-discord`) | o MOD importador do Discord roda no app do dono; a rede ao Discord é do produto, presa às `origens`, e o token não sai da máquina; quatro verbos do fio 16 só do proprietário, idempotentes pela origem; o histórico importado não notifica nem chega a MODs; a pessoa importada não tem chave; no servidor cego, o app cifra cada corpo |
+| [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
 
 ## O que ainda não tem ADR
 

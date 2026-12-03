@@ -22,7 +22,7 @@ const sair = document.getElementById("operador-sair");
 const rotulo = (sair.getAttribute("aria-label") || sair.textContent).trim();
 relatar("recém-chegado, dentro da PONTE: " + rotulo);
 exigir(
-  rotulo === "SAIR DA SALA" && sair.dataset.alvo === "sala",
+  rotulo === "Sair da sala" && sair.dataset.alvo === "sala",
   "quem chega já dentro de uma sala vê «" + rotulo +
     "» no rodapé, e não SAIR DA SALA: o rótulo só é desenhado com a chamada na frente",
 );

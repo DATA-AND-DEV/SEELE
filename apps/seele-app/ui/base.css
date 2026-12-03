@@ -105,13 +105,14 @@ body { overflow: hidden; }
 
 .kanji { font-family: var(--seele-jp); }
 
-/* 10px em caixa alta é texto pequeno pelo critério do WCAG, e por isso a cor sai
-   de `--seele-rotulo-painel` e não de `osso-apagado` direto: aquele mede 4,11:1
-   e vale só para texto grande. Ver o achado 3 de `docs/tokens-achados.md`. */
+/* O rótulo: a cor sai de `--seele-rotulo-painel` e não de `osso-apagado`
+   direto, porque é o nome semântico que o tema de um MOD escreve (`apagado`).
+   Na 2.0 ele deixou a caixa alta e o tracking largo (a seção Frequência, no fim
+   desta folha, dá o corpo e o peso); o achado 3 de `docs/tokens-achados.md`
+   continua sendo a razão de passar por um nome. */
 .rotulo {
-  font-size: 10px;
+  font-size: var(--seele-t-rotulo);
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-rotulo-painel);
 }
 
@@ -129,7 +130,7 @@ body { overflow: hidden; }
   margin: 0;
   font-size: var(--seele-t-micro);
   font-weight: normal;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -150,7 +151,7 @@ body { overflow: hidden; }
 .legenda-ausente {
   margin: 0;
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.14em;
+  letter-spacing: 0.01em;
   color: var(--seele-rotulo-painel);
 }
 
@@ -197,7 +198,7 @@ input:focus {
 /* O foco do teclado nos campos também tem anel: a cor da borda sozinha, de 1px, é pouco para quem navega por Tab (a bancada de área útil
    mede o anel de cada parada). O clique do ponteiro continua só com a borda. */
 input:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 1px;
 }
 
@@ -288,7 +289,7 @@ input:focus-visible {
 .teste-de-conexao-estado[data-tipo="erro"] { color: var(--seele-vermelho-alerta); }
 
 .botao:disabled { opacity: 0.5; cursor: default; }
-.botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O secundário: mesmo alvo, peso menor.
  *
@@ -476,28 +477,32 @@ input:focus-visible {
  * também leem. Escrever só a padrão perderia a borda do polegar; escrever só a
  * `-webkit-` perderia quem já migrou.
  *
- * Valores da comp da 0.9.0. A borda de 3px no polegar não é enfeite: ela é o
- * negro do fundo, e é o que faz o polegar parecer flutuar em vez de encostar
- * nas paredes do trilho. */
+ * A borda de 3px no polegar não é enfeite: transparente e com o fundo recortado
+ * dentro dela (`background-clip`), ela é o que faz o polegar parecer flutuar em
+ * vez de encostar nas paredes do trilho — sobre qualquer superfície, e não só
+ * sobre o negro do fundo, como era na comp da 0.9.0. */
 *::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
-*::-webkit-scrollbar-track { background: var(--seele-negro-absoluto); }
+*::-webkit-scrollbar-track { background: transparent; }
 
 *::-webkit-scrollbar-thumb {
   background: var(--seele-linha-forte);
-  border: 3px solid var(--seele-negro-absoluto);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--seele-raio-pilula);
 }
 
-/* Laranja ao passar, como todo controle desta janela. */
-*::-webkit-scrollbar-thumb:hover { background: var(--seele-laranja-nerv); }
+/* Mais claro ao passar. Na 2.0 o laranja é só de ação principal, foco e
+   seleção, e uma barra de rolagem não é nenhum dos três. */
+*::-webkit-scrollbar-thumb:hover { background: var(--seele-rotulo-painel); background-clip: padding-box; }
 
 /* Onde as duas barras se encontram, numa lista que rola nos dois eixos. Sem
    isto o canto fica com o cinza do sistema, que é o defeito que estas regras
    existem para tirar — só que num quadrado de 10px que ninguém procura. */
-*::-webkit-scrollbar-corner { background: var(--seele-negro-absoluto); }
+*::-webkit-scrollbar-corner { background: transparent; }
 
 * {
   scrollbar-width: thin;
@@ -523,9 +528,9 @@ input:focus-visible {
   justify-content: center;
   border-right: 1px solid var(--seele-linha);
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 14px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-laranja-nerv);
 }
 
@@ -563,9 +568,9 @@ input:focus-visible {
 
 .barra-servidor-nome {
   font-family: var(--seele-display);
-  font-weight: 900;
+  font-weight: 700;
   font-size: 13px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   white-space: nowrap;
   overflow: hidden;
@@ -581,7 +586,7 @@ input:focus-visible {
  * alcança. */
 .barra-servidor-sub {
   font-size: 9px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   white-space: nowrap;
 }
@@ -596,10 +601,27 @@ input:focus-visible {
   padding: 0 14px;
   border-left: 1px solid var(--seele-linha);
   font-size: 11px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso);
   font-variant-numeric: tabular-nums;
 }
+
+/* **A faixa discreta da 2.0** (passada visual 2). O protótipo não tem relógio
+   nem a palavra SEELE em laranja no alto: a marca já está no alto da trilha (a
+   Chama), e a hora é a do sistema. Os dois continuam na marcação — são pedaços
+   da barra que arrastam (`a_barra_da_janela_arrasta_nos_dois_mecanismos`) —,
+   e a folha os tira de vista. O nome do servidor fica, em letra de dado e no
+   tom apagado; o estado da conexão ao lado dele também, porque a cor dele é o
+   estado verificado ou não. */
+#barra-janela :is(.barra-marca, .barra-relogio) { display: none; }
+#barra-janela .barra-servidor-nome {
+  font-family: var(--seele-ui);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0;
+  color: var(--seele-osso-apagado);
+}
+#barra-janela .barra-servidor-sub { font-size: 11px; font-weight: 500; letter-spacing: 0; }
 
 .barra-controles {
   display: flex;
@@ -769,12 +791,12 @@ button { cursor: pointer; }
 button:not(:disabled):hover { border-color: var(--seele-laranja-nerv); }
 button:active:not(:disabled) { background: var(--seele-selected); }
 button:disabled { cursor: default; opacity: .55; }
-:where(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 3px; }
+:where(button, input, select, textarea, summary, a):focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 3px; }
 input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select {
   min-height: 40px; padding: 8px 12px; border: 1px solid var(--seele-linha-forte); background: var(--seele-negro-absoluto); color: var(--seele-osso); min-width: 0;
 }
 input::placeholder, textarea::placeholder { color: var(--seele-osso-apagado); opacity: 1; }
-.rotulo, .coordenada { font-size: 12px; line-height: 1.5; letter-spacing: .04em; }
+.rotulo, .coordenada { font-size: 12px; line-height: 1.5; letter-spacing: 0.01em; }
 .nota {
   display: block;
   font-family: var(--seele-ui);
@@ -802,36 +824,54 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 
 .camada-server .estado-sem-sessao { position: relative; flex: 0 0 auto; margin-top: 0; }
 
-/* ---------- redesign 0.19: a base do canvas ----------
-   O canvas «SEELE — novo design» é a fonte. Esta seção traduz os primitivos
-   dele para os da casa, e **vem depois** da direção 0.17.4 para ganhar dela
-   pela ordem, não por especificidade:
+/* ---------- Frequência (2.0): a base comum ----------
+   Fonte: os protótipos de interface aprovados pelo dono em 03/12/2026
+   (`prototipos-interface/DESIGN-APP.md`, `shell.css` e `room.css`). Esta seção
+   substitui a base do canvas da 0.19 e **vem depois** da direção 0.17.4, para
+   ganhar dela pela ordem e não por especificidade:
 
-   - fundo negro quente com grade de pontos de 6px;
-   - texto de dado em JetBrains Mono, controles em Inter, títulos em Inter Tight;
-   - painel de vidro (branco a 3%, borda a 7%, canto de 24px);
-   - botão em pílula de 44px: o primário cheio de laranja, o resto de vidro;
-   - campo de 48px, canto de 16px, fundo negro a 55%.
+   - grafite liso: o fundo é `negro-absoluto`, grafite, sem grade de pontos, e
+     a separação entre navegação e conversa é feita pelo tom das superfícies e
+     por uma borda de 1px, não por vidro sobre textura;
+   - Inter em todo controle e texto (`--seele-ui`), Inter Tight nos títulos
+     (`--seele-display`), JetBrains Mono só em código (`--seele-codigo`);
+   - nada em caixa alta pela folha: o rótulo é Inter 600 em 12px;
+   - controles de canto suave (8px), e não pílulas: o principal cheio de laranja,
+     o secundário em branco translúcido com borda;
+   - foco num anel de 3px no laranja claro, afastado 2px, igual em todo controle;
+   - o laranja é reservado: ação principal, foco e seleção.
 
    Cada tela refina isto na própria folha; aqui só o que mais de uma usa. */
 html, body {
   background-color: var(--seele-negro-absoluto);
-  background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-  background-size: 6px 6px;
+  background-image: none;
   font-size: 14px;
+  font-synthesis: none;
 }
-h1, h2, h3 { font-family: var(--seele-display); letter-spacing: var(--seele-tracking-cartela); line-height: 1.1; }
+h1, h2, h3 { font-family: var(--seele-display); font-weight: var(--seele-peso-titulo); letter-spacing: var(--seele-tracking-cartela); line-height: 1.15; }
 button, input, textarea, select { border-radius: var(--seele-raio); }
 button:not(:disabled):hover { border-color: var(--seele-controle-borda); }
 button:active:not(:disabled) { background: var(--seele-controle-hover); }
+/* **O anel de foco é um só, em todo controle**: 3px no laranja claro, a 2px da
+   borda — o do protótipo. Mais grosso que a borda laranja de um campo em foco
+   e de outra luminosidade que o botão principal, para que o foco nunca se
+   confunda com «isto é a ação principal». */
+:where(button, input, select, textarea, summary, a, [tabindex]):focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
+}
 input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select {
-  min-height: 48px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 14px;
   border: 1px solid var(--seele-campo-borda);
   border-radius: var(--seele-raio);
   background: var(--seele-campo);
+  font-family: var(--seele-ui);
 }
-textarea { padding: 12px 16px; }
+textarea { padding: 10px 14px; }
+input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):hover:not(:focus):not(:disabled), textarea:hover:not(:focus):not(:disabled), select:hover:not(:focus):not(:disabled) {
+  border-color: var(--seele-controle-borda);
+}
 /* A borda laranja no foco, e **o anel do teclado preservado**: a primeira
    versão desta regra apagava o `outline` em todo foco e, por vir depois e ser
    mais específica, levava junto o `input:focus-visible` de cima — a bancada de
@@ -843,10 +883,14 @@ input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus:not(:
   outline: none;
 }
 input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
+input:disabled, textarea:disabled, select:disabled { opacity: 0.5; cursor: default; }
 input::placeholder, textarea::placeholder { color: var(--seele-rotulo-painel); }
+/* As caixas de marcar e os deslizantes no laranja do produto, e não no azul
+   do sistema: a seleção é um dos três usos do acento. */
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--seele-laranja-nerv); }
 .botao, .botao-fantasma, .botao-secundario {
   display: inline-flex;
   align-items: center;
@@ -854,40 +898,64 @@ input::placeholder, textarea::placeholder { color: var(--seele-rotulo-painel); }
   gap: 8px;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
   font-size: 14px;
   font-weight: 500;
   letter-spacing: 0;
+  text-transform: none;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 /* O botão fantasma fica na ponta da linha, como antes da 0.19. */
 .botao-fantasma { margin-left: auto; }
-/* O primário: laranja cheio, tinta escura. */
+/* O principal: laranja cheio, tinta escura — o único botão cheio de cor. */
 .botao {
   color: var(--seele-tinta-no-acento);
   background: var(--seele-laranja-nerv);
   border: 1px solid var(--seele-laranja-nerv);
-  font-weight: 600;
+  font-weight: 650;
 }
 .botao:not(:disabled):hover { background: var(--seele-laranja-hover); border-color: var(--seele-laranja-hover); }
-/* O resto: vidro. */
+.botao:not(:disabled):active { background: var(--seele-laranja-nerv); filter: brightness(0.92); }
+/* O secundário: branco translúcido com borda, texto claro. */
 .botao-fantasma, .botao-secundario {
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
 }
-.botao-fantasma:not(:disabled):hover, .botao-secundario:not(:disabled):hover { background: var(--seele-controle-hover); }
-.rotulo, .coordenada { font-size: 11px; letter-spacing: var(--seele-tracking-rotulo); text-transform: uppercase; color: var(--seele-rotulo-painel); }
+.botao-fantasma:not(:disabled):hover, .botao-secundario:not(:disabled):hover { background: var(--seele-controle-hover); border-color: var(--seele-controle-borda); }
+.botao-fantasma:not(:disabled):active, .botao-secundario:not(:disabled):active { background: var(--seele-selected); }
+/* O de perigo: a mesma forma, no vermelho fraco, com a palavra clara. Quem
+   desenha uma ação sem volta acrescenta `data-perigo` ao botão que já tem. */
+:is(.botao, .botao-fantasma, .botao-secundario)[data-perigo] {
+  color: var(--seele-vermelho-claro);
+  background: var(--seele-vermelho-fraco);
+  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent);
+}
+:is(.botao, .botao-fantasma, .botao-secundario)[data-perigo]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--seele-vermelho-alerta) 22%, var(--seele-vermelho-fraco));
+  border-color: var(--seele-vermelho-alerta);
+}
+:is(.botao, .botao-fantasma, .botao-secundario):disabled { opacity: 0.5; cursor: default; filter: none; }
+/* O rótulo da 2.0: frase com inicial maiúscula, Inter 600 em 12px, sem caixa
+   alta pintada pela folha e sem tracking largo. O texto em si é de `frases.js`. */
+.rotulo, .coordenada { font-family: var(--seele-ui); font-size: var(--seele-t-rotulo); font-weight: 600; letter-spacing: var(--seele-tracking-rotulo); text-transform: none; color: var(--seele-rotulo-painel); }
+/* O painel é véu (`--seele-vidro`) sobre o fundo, e não `negro-painel`
+   opaco: um tema que traz o fundo e não o painel (o claro da bancada do
+   celular) tem de aparecer atrás dele. Sem tema, o véu sobre o grafite dá o
+   tom do painel. */
 :where(.boot, .area-cartao, .server-bloco, .painel, .nomear-caixa, .portaria-caixa, .mods-caixa, .moderar-caixa, .cargos-caixa, .superficie-de-mod) {
   background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
 }
-:where(.servidor-linha, .amigo, .roster .pessoa) { border-radius: var(--seele-raio-cartao); }
+:where(.servidor-linha, .amigo, .roster .pessoa) { border-radius: var(--seele-raio); }
 :where(.operador-inicial, .perfil-previa, .pessoa-imagem, .trilha-placa) { border-radius: var(--seele-raio-icone); }
-/* A rolagem do canvas: fina, laranja translúcida. */
+/* O texto selecionado no tom do laranja escurecido, como no protótipo. */
+::selection { background: color-mix(in srgb, var(--seele-laranja-nerv) 45%, var(--seele-negro-absoluto)); color: var(--seele-osso); }
+/* A rolagem: fina, no tom da borda de controle, sobre trilho transparente. */
 * { scrollbar-width: thin; scrollbar-color: var(--seele-linha-forte) transparent; }
 
 /* Condições de composição, após os valores padrão do componente. */
@@ -909,7 +977,7 @@ input::placeholder, textarea::placeholder { color: var(--seele-rotulo-painel); }
   }
   .area-barra > p { flex: 0 0 auto; }
   .area-barra .boot-saidas { flex-direction: column; }
-  .area-barra .boot-saidas > button { width: 100%; min-height: 44px; letter-spacing: 0.12em; padding-inline: 8px; }
+  .area-barra .boot-saidas > button { width: 100%; min-height: 44px; letter-spacing: 0.01em; padding-inline: 8px; }
 }
 
 @media (max-width: 700px), (max-height: 500px) {

@@ -162,14 +162,16 @@
 ; fina a bifurcação, mais barato rebifurcar.
 ; ============================================================================
 
-; As cores de `apps/seele-app/ui/tokens.css`. Em 0xRRGGBB, que é como o
-; `SetCtlColors` as quer — e não em BGR, que é como o BMP as guarda.
-!define SEELE_NEGRO   0x050403
-!define SEELE_PAINEL  0x0A0806
-!define SEELE_LINHA   0x241F19
-!define SEELE_OSSO    0xEAE3CF
-!define SEELE_ROTULO  0x908574
-!define SEELE_LARANJA 0xF2521F
+; As cores de `apps/seele-app/ui/tokens.css` (a Frequência, da 2.0), as mesmas
+; de `apps/seele-instalador/src/pele.rs`: um teste de lá compara as três. Em
+; 0xRRGGBB, que é como o `SetCtlColors` as quer — e não em BGR, que é como o BMP
+; as guarda.
+!define SEELE_NEGRO   0x17181E
+!define SEELE_PAINEL  0x202127
+!define SEELE_LINHA   0x2F3039
+!define SEELE_OSSO    0xF1F0F4
+!define SEELE_ROTULO  0xA09FAD
+!define SEELE_LARANJA 0xF47732
 
 Var SeeleDialogo
 Var SeeleFonteCartela

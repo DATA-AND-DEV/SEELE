@@ -170,10 +170,10 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     assert.deepEqual(de('seele/estilo').botoes.map(b => b.saida), ['atualizar', 'desligar'],
       `o estilo não tem ATUALIZAR e DESLIGAR, nesta ordem: ${JSON.stringify(de('seele/estilo'))}`);
     assert.ok(de('seele/estilo').botoes.every(b => b.visivel), 'uma saída do estilo não aparece');
-    assert.match(de('seele/estilo').botoes[0].rotulo, /^ATUALIZAR PARA 4\.0\.0$/, 'ATUALIZAR não diz a versão da API 6, ou promete hospedar');
+    assert.match(de('seele/estilo').botoes[0].rotulo, /^Atualizar para 4\.0\.0$/, 'ATUALIZAR não diz a versão da API 6, ou promete hospedar');
     assert.deepEqual(de('seele/mesa').botoes.map(b => b.saida), ['desligar'],
       `sem versão da API 6 no catálogo, a mesa oferece ATUALIZAR: ${JSON.stringify(de('seele/mesa'))}`);
-    assert.match(de('seele/mesa').texto, /ainda não há versão dele para a API 6/, 'a mesa não diz que não há versão para a 6');
+    assert.match(de('seele/mesa').texto, /Ainda não há versão deste mod para este SEELE \(versão dos mods: 6/, 'a mesa não diz que não há versão para a 6');
     assert.deepEqual(de('x/sumido').botoes.map(b => b.saida), ['atualizar', 'desligar'],
       `o pacote que falta não oferece ATUALIZAR e DESLIGAR: ${JSON.stringify(de('x/sumido'))}`);
     assert.doesNotMatch(de('x/sumido').texto, /API 0/, 'o pacote que falta escreveu «API 0»');
@@ -204,8 +204,8 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
       `ATUALIZAR não estagiou o hash da 4.0.0 no servidor que recusou: ${JSON.stringify(resolveu)}`);
     assert.equal((await page.evaluate(() => chamadas('hospedar'))).length, 0, 'ATUALIZAR hospedou sozinho');
     const linhaEstilo = (await page.evaluate(() => saidas())).find(v => v.mod === 'seele/estilo');
-    assert.match(linhaEstilo.texto, /A APLICAR AO HOSPEDAR: ATUALIZAR PARA 4\.0\.0/, `a linha não diz que a escolha é a aplicar: ${linhaEstilo.texto}`);
-    assert.doesNotMatch(linhaEstilo.texto, /ATUALIZADO/, 'a linha diz «feito» antes de aplicar');
+    assert.match(linhaEstilo.texto, /Será atualizado para a 4\.0\.0 quando você hospedar/, `a linha não diz que a escolha é a aplicar: ${linhaEstilo.texto}`);
+    assert.doesNotMatch(linhaEstilo.texto, /Atualizado/, 'a linha diz «feito» antes de aplicar');
     assert.equal(await page.evaluate(() => $('antes-hospedar').getAttribute('aria-disabled')), 'true', 'HOSPEDAR aceso com dois MODs pendentes');
     assert.doesNotMatch(await page.evaluate(() => $('antes-resumo').textContent), /[Nn]ada foi mudado|nada mudou/,
       'o resumo afirma que nada mudou');
@@ -213,7 +213,7 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     // 6. Uma recusa da saída é dita, e não hospeda.
     await page.evaluate(() => { testCalls.length = 0; testTable.resolver_mod_de_api_antiga = () => { throw 'ServidorNoAr'; }; });
     await page.click('#boot-saidas [data-mod="seele/mesa"] [data-saida="desligar"]');
-    await esperar(() => /PARE A HOSPEDAGEM/.test($('boot-saidas').textContent), 'a recusa da saída não é dita debaixo das saídas');
+    await esperar(() => /Pare de hospedar/.test($('boot-saidas').textContent), 'a recusa da saída não é dita debaixo das saídas');
     assert.equal((await page.evaluate(() => chamadas('hospedar'))).length, 0, 'com a saída recusada, hospedou');
     assert.equal(await page.evaluate(() => document.querySelector('#boot-saidas [data-mod="seele/mesa"]').dataset.resolvido ?? null), null,
       'a saída recusada marcou a linha como escolhida');
@@ -230,9 +230,9 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
       { servidor: 'srv-1', id: 'x/sumido', saida: 'desligar' },
     ], 'DESLIGAR não estagiou «desligar» no servidor que recusou');
     assert.equal(await page.evaluate(() => $('antes-mods').dataset.estado), 'leia', 'o bloco dos MODs não diz LEIA ANTES (escolhido, a aplicar)');
-    assert.match(await page.evaluate(() => $('antes-hospedar-motivo').textContent), /Aplica as 3 escolhas de MOD depois da cópia/,
+    assert.match(await page.evaluate(() => $('antes-hospedar-motivo').textContent), /Aplica as 3 escolhas de mod depois da cópia/,
       'o botão do fim não diz que aplica as escolhas');
-    assert.equal(await page.evaluate(() => $('antes-hospedar').textContent), 'APLICAR AS ESCOLHAS E HOSPEDAR',
+    assert.equal(await page.evaluate(() => $('antes-hospedar').textContent), 'Aplicar as escolhas e hospedar',
       'o botão do fim não diz que aplica');
     assert.doesNotMatch(await page.evaluate(() => $('antes-versao-frase').textContent), /só rodam no Servidor 0\.15/,
       'depois de escolhidos, os MODs continuam prendendo o servidor ao 0.15 na frase');
@@ -253,7 +253,7 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     await esperar(() => document.querySelector('#boot-saidas [data-mod="seele/estilo"]')?.dataset.resolvido === 'desligar',
       'a escolha guardada no backend não apareceu na tela reaberta');
     let reaberta = (await page.evaluate(() => saidas()))[0];
-    assert.match(reaberta.texto, /A APLICAR AO HOSPEDAR: DESLIGAR/);
+    assert.match(reaberta.texto, /Será desligado quando você hospedar/);
     assert.deepEqual(reaberta.botoes.map(b => b.saida), ['desfazer'], 'a escolha guardada não pode ser desfeita');
     assert.equal(await page.evaluate(() => $('antes-hospedar').getAttribute('aria-disabled')), 'false',
       'com a única escolha guardada, o HOSPEDAR continua apagado');
@@ -268,7 +268,7 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
       [{ servidor: 'srv-1', id: 'seele/estilo' }], 'DESFAZER não pediu ao backend que esquecesse a escolha');
     reaberta = (await page.evaluate(() => saidas()))[0];
     assert.deepEqual(reaberta.botoes.map(b => b.saida), ['atualizar', 'desligar'], `DESFAZER não devolveu as saídas: ${JSON.stringify(reaberta)}`);
-    assert.doesNotMatch(reaberta.texto, /A APLICAR/, 'a linha continua dizendo que vai aplicar');
+    assert.doesNotMatch(reaberta.texto, /quando você hospedar/, 'a linha continua dizendo que vai aplicar');
     assert.equal(await page.evaluate(() => $('antes-hospedar').getAttribute('aria-disabled')), 'true',
       'desfeita a escolha, o HOSPEDAR continua aceso');
 
@@ -277,7 +277,7 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     await esperar(() => document.querySelector('#boot-saidas [data-mod="seele/estilo"]').dataset.resolvido === 'desligar', 'DESLIGAR não marcou');
     await page.evaluate(() => { testTable.desfazer_escolha_de_mod = () => { throw { NaoGuardou: 'disco cheio' }; }; });
     await page.click('#boot-saidas [data-mod="seele/estilo"] [data-saida="desfazer"]');
-    await esperar(() => /NÃO FOI GUARDADA: disco cheio/.test($('boot-saidas').textContent), 'a recusa do DESFAZER não é dita');
+    await esperar(() => /A escolha para este mod não foi salva: disco cheio/.test($('boot-saidas').textContent), 'a recusa do DESFAZER não é dita');
     assert.equal(await page.evaluate(() => document.querySelector('#boot-saidas [data-mod="seele/estilo"]').dataset.resolvido), 'desligar',
       'a recusa do DESFAZER tirou a escolha da tela');
     await page.evaluate(() => { testTable.desfazer_escolha_de_mod = null; testTable.antes_de_hospedar = null; });
@@ -288,7 +288,7 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     const semCatalogo = await page.evaluate(() => fraseDeErro({ NaoRespondeu: 'tempo esgotado' }));
     for (const v of vistas) {
       assert.ok(!v.botoes.some(b => b.saida === 'atualizar'), `sem catálogo, ${v.mod} oferece ATUALIZAR`);
-      assert.doesNotMatch(v.texto, /ainda não há versão/, `sem catálogo, ${v.mod} afirma que não há versão`);
+      assert.doesNotMatch(v.texto, /Ainda não há versão/, `sem catálogo, ${v.mod} afirma que não há versão`);
     }
     const textoDasSaidas = await page.evaluate(() => $('boot-saidas').textContent);
     assert.ok(textoDasSaidas.includes(semCatalogo.split('\n')[0]), `sem catálogo, a falha dele não é dita: ${textoDasSaidas}`);
@@ -302,17 +302,17 @@ const RECUSA = { ModsDeApiAntiga: { mods: [['seele/estilo', 4], ['seele/mesa', 4
     const preparar = await page.evaluate(() => ({
       antes: $('tela-antes-de-hospedar').hidden,
       escolhida: [...document.querySelectorAll('#preparar-lista-versoes li')]
-        .filter(li => li.querySelector('button')?.textContent === 'ESCOLHIDA')
+        .filter(li => li.querySelector('button')?.textContent === 'Escolhida')
         .map(li => li.textContent),
       aviso: $('preparar-versao-aviso').textContent,
       confirmar: $('preparar-confirmar').textContent,
     }));
     assert.equal(preparar.antes, true, 'a tela ANTES DE HOSPEDAR ficou por cima da de preparar');
     assert.equal(preparar.escolhida.length, 1, `não há uma versão escolhida: ${JSON.stringify(preparar)}`);
-    assert.match(preparar.escolhida[0], /SERVIDOR 0\.15/, `a escolhida não é a 0.15: ${JSON.stringify(preparar)}`);
+    assert.match(preparar.escolhida[0], /Versão 0\.15 do servidor/, `a escolhida não é a 0.15: ${JSON.stringify(preparar)}`);
     assert.match(preparar.aviso, /seele\/estilo/, `a frase não diz qual MOD leva à 0.15: ${preparar.aviso}`);
-    assert.match(preparar.aviso, /Quem hospeda é outra janela do SEELE/, `a frase não diz que hospedar é feito lá: ${preparar.aviso}`);
-    assert.match(preparar.confirmar, /SERVIDOR 0\.15 PARA HOSPEDAR/, `o botão de confirmar não é o da 0.15: ${preparar.confirmar}`);
+    assert.match(preparar.aviso, /Este servidor vai abrir em outra janela do SEELE/, `a frase não diz que hospedar é feito lá: ${preparar.aviso}`);
+    assert.match(preparar.confirmar, /Abrir a versão 0\.15/, `o botão de confirmar não é o da 0.15: ${preparar.confirmar}`);
 
     assert.deepEqual(erros, [], `erros na página: ${erros.join(' | ')}`);
   } finally {

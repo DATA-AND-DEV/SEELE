@@ -142,7 +142,7 @@ function ponteDoRelay() {
 
     // 1. A seção abre, com o aceite à vista.
     assert.ok(await visivel("painel-rede"), "o painel REDE não abriu");
-    assert.equal(await texto("server-titulo"), "REDE");
+    assert.equal(await texto("server-titulo"), "Rede");
     const aceite = await texto("rede-relay-aceite");
     assert.match(aceite, /na sua conta/);
     assert.match(aceite, /não ouve, não lê e não guarda/);
@@ -153,14 +153,14 @@ function ponteDoRelay() {
       [...document.querySelectorAll("#rede-relay-aceite strong")].map((s) => s.textContent),
     );
     assert.deepEqual(destaques, ["sua", "você"]);
-    assert.match(await texto("rede-relay-por-app"), /a mesma chave em outro PC não soma/);
+    assert.match(await texto("rede-relay-por-app"), /A mesma chave usada em outro computador não entra nesta conta/);
 
     // 2. Sem chave.
     assert.match(await texto("rede-relay-estado"), /Nenhuma chave/);
     assert.equal(await visivel("rede-relay-esquecer"), false, "ESQUECER apareceu sem chave");
     let antes = await texto("rede-relay-status");
     await page.click("#rede-relay-testar");
-    assert.match(await esperarStatus(antes), /Cole o ID da chave e o token/);
+    assert.match(await esperarStatus(antes), /Cole o identificador da chave e o código de acesso/);
 
     // 4. A recusa, pelo código, sem o texto colado.
     await page.fill("#rede-relay-id", "a/b");
@@ -168,7 +168,7 @@ function ponteDoRelay() {
     antes = await texto("rede-relay-status");
     await page.click("#rede-relay-guardar");
     let status = await esperarStatus(antes);
-    assert.match(status, /ID da chave/);
+    assert.match(status, /identificador da chave/);
     assert.ok(!status.includes("a/b"), `a recusa repetiu o texto colado: ${status}`);
 
     // 3. Colar e guardar.
@@ -190,7 +190,7 @@ function ponteDoRelay() {
     await page.waitForFunction(() => window.relayDeMentira.estado.aceito);
     await page.waitForFunction(() => /^Aceito/.test(document.getElementById("rede-relay-aceite-estado").textContent));
     assert.deepEqual((await pedidos("aceitar_relay_cloudflare")).at(-1).args, { aceito: true });
-    assert.equal(await texto("rede-relay-aceitar"), "RETIRAR O ACEITE");
+    assert.equal(await texto("rede-relay-aceitar"), "Retirar o aceite");
 
     // 6. O teto e o uso.
     await page.fill("#rede-relay-teto", "120");

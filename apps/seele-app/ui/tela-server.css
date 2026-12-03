@@ -98,7 +98,7 @@
 }
 
 .server-secao:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 
@@ -158,7 +158,7 @@
   gap: 8px;
   font: inherit;
   font-size: 13px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   text-align: left;
   color: var(--seele-osso);
   background: var(--seele-controle);
@@ -166,7 +166,7 @@
   cursor: pointer;
   font-family: var(--seele-ui);
   font-weight: 500;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .server-voltar:hover {
@@ -174,7 +174,7 @@
 }
 
 .server-voltar:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 
@@ -238,7 +238,6 @@
   font-size: var(--seele-t-rotulo);
   font-weight: normal;
   letter-spacing: var(--seele-tracking-rotulo);
-  text-transform: uppercase;
   color: var(--seele-osso-apagado);
 }
 
@@ -299,7 +298,7 @@
 }
 
 .server-dispositivo:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 
@@ -318,7 +317,7 @@
 
 .server-dispositivo-marca {
   font-size: 11px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   padding: 0 10px;
   border: 1px solid var(--seele-controle-borda);
@@ -345,7 +344,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 1.6;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
   overflow-wrap: anywhere;
 }
@@ -382,7 +381,7 @@
 }
 
 .server-modo:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -467,7 +466,7 @@
    única coisa nesta lista que a pessoa vai procurar com o olho. */
 .server-atalho-tecla {
   font-size: 12px;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   color: var(--seele-laranja-nerv);
   background: var(--seele-negro-absoluto);
@@ -647,14 +646,14 @@
   color: var(--seele-osso);
   font: inherit;
   font-size: 12px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   padding: 0 14px;
   cursor: pointer;
   flex: 0 0 auto;
   min-height: 32px;
   font-family: var(--seele-ui);
   font-weight: 500;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .server-lista-acao:hover,
@@ -749,7 +748,7 @@
   margin: 0;
   font-size: 11px;
   line-height: 1.6;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
   color: var(--seele-fosforo);
   overflow-wrap: anywhere;
 }
@@ -891,7 +890,7 @@
 
 .aparencia-estado {
   font-size: 9px;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
 }
 
@@ -899,7 +898,7 @@
   font-family: var(--seele-display);
   font-weight: 700;
   font-size: 13px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.01em;
 }
 
 /* Os detalhes sob demanda — U30.
@@ -922,7 +921,7 @@
 }
 
 .server-detalhes > summary:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -940,7 +939,7 @@
 /* O foco visível dos controles nativos (a caixa de marcar e a régua): o anel do sistema varia entre motores, e este é o mesmo dos botões da tela. */
 .server-marcar input:focus-visible,
 .server-regua input[type="range"]:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -1107,7 +1106,6 @@
   line-height: 1.6;
   letter-spacing: var(--seele-tracking-rotulo);
   color: var(--seele-rotulo-painel);
-  text-transform: uppercase;
 }
 
 .server-painel-secao > * {
@@ -1420,12 +1418,11 @@
    Inter Tight, controles em pílula e cartões de 18px.
    ====================================================================== */
 
-/* ---- a casca: coluna de seções + painel de conteúdo, sobre a grade de pontos ---- */
+/* ---- a casca: coluna de seções + painel de conteúdo, sobre o fundo (a grade de pontos saiu na 2.0) ---- */
 @media (min-width: 701px) {
   .camada-server {
     padding: 16px;
-    background-image: radial-gradient(var(--seele-grade-pontos) 1px, transparent 1px);
-    background-size: 6px 6px;
+    background-image: none;
   }
   .camada-server > .server {
     grid-template-columns: 248px minmax(0, 1fr);
@@ -1524,7 +1521,7 @@
 #painel-audio .server-campo > .rotulo { grid-column: 1; align-self: start; padding-top: 4px; }
 #painel-audio .server-campo > :not(.rotulo) { grid-column: 2; min-width: 0; }
 #painel-audio .server-dispositivos { max-width: 520px; }
-#painel-audio .server-dispositivo { background: var(--seele-campo); border-color: var(--seele-campo-borda); border-radius: 14px; }
+#painel-audio .server-dispositivo { background: var(--seele-campo); border-color: var(--seele-campo-borda); border-radius: var(--seele-raio-cartao); }
 #painel-audio .server-dispositivo[data-escolhido="sim"] { border-color: color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent); }
 #painel-audio .server-modos,
 #painel-audio .server-regua { max-width: 520px; }
@@ -1574,7 +1571,7 @@
   background: var(--seele-osso);
 }
 #painel-audio .alertas-chave input[role="switch"]:focus-visible {
-  outline: 2px solid var(--seele-osso);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 /* O interruptor parado (as notificações onde o navegador não as tem): apagado, e sem a mão de clicar. */
@@ -1594,13 +1591,13 @@
   min-height: 40px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: transparent;
   color: var(--seele-osso-apagado);
   font-family: var(--seele-ui);
   font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.01em;
 }
 #painel-mods .mods-aba:hover { color: var(--seele-osso); }
 #painel-mods .mods-aba[aria-selected="true"] {
@@ -1688,7 +1685,7 @@
   font-family: var(--seele-mono);
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--seele-osso-apagado);
   border: 1px solid var(--seele-controle-borda);
   border-radius: var(--seele-raio-pilula);
@@ -1731,7 +1728,7 @@
   margin: 0;
   padding: 10px 10px 10px 18px;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: 20px;
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-vidro);
 }
 #painel-mods .mods-rascunho:has(#mods-salvar:not(:disabled)) {
@@ -1826,12 +1823,12 @@
   .server-marca-titulo {
     font-size: 26px;
     line-height: 1.1;
-    letter-spacing: -0.045em;
-    text-transform: lowercase;
+    letter-spacing: var(--seele-tracking-cartela);
+    text-transform: none;
   }
-  .server-marca-titulo::first-letter { text-transform: uppercase; }
+  .server-marca-titulo::first-letter { }
 
-  .server-grupo { padding: 14px 12px 4px; letter-spacing: 0.12em; }
+  .server-grupo { padding: 14px 12px 4px; letter-spacing: 0.01em; }
   .server-marca + .server-grupo { padding-top: 8px; }
 
   .server-secao {
@@ -1841,8 +1838,8 @@
     color: color-mix(in srgb, var(--seele-osso) 85%, var(--seele-negro-painel));
   }
   .server-secao-icone { display: none; }
-  .server-secao-nome { text-transform: lowercase; }
-  .server-secao-nome::first-letter { text-transform: uppercase; }
+  .server-secao-nome { text-transform: none; }
+  .server-secao-nome::first-letter { }
   #secao-mods .server-secao-nome { text-transform: none; }
   .server-secao:hover { background: var(--seele-controle); }
   .server-secao[aria-current="true"],
@@ -1881,17 +1878,16 @@
     order: -1;
     text-align: left;
     font-family: var(--seele-mono);
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
     color: var(--seele-rotulo-painel);
   }
   .server-faixa-texto { flex: 0 0 auto; gap: 4px; }
   .server-titulo {
     font-size: 34px;
-    letter-spacing: -0.045em;
-    text-transform: lowercase;
+    letter-spacing: var(--seele-tracking-cartela);
+    text-transform: none;
   }
-  .server-titulo::first-letter { text-transform: uppercase; }
+  .server-titulo::first-letter { }
   .server-corpo:has(#painel-mods:not([hidden])) .server-titulo { text-transform: none; }
   .server-faixa-texto > .nota { font-family: var(--seele-ui); font-size: 14px; }
   .server-painel { padding-top: 16px; }
@@ -1914,10 +1910,10 @@
     font-weight: 600;
     letter-spacing: 0;
     line-height: 1.6;
-    text-transform: lowercase;
+    text-transform: none;
     color: var(--seele-osso);
   }
-  #painel-audio .server-campo > .rotulo::first-letter { text-transform: uppercase; }
+  #painel-audio .server-campo > .rotulo::first-letter { }
   #painel-audio .server-campo:first-child { border-top: 1px solid var(--seele-vidro-borda); }
 
   /* O medidor de entrada é barra desenhada: o texto é só o número, e o CSS põe o nível em `--parte`. */
@@ -1946,8 +1942,8 @@
     white-space: nowrap;
   }
   #painel-atualizacao .server-bloco { position: relative; }
-  #painel-atualizacao #atualizacao-estado { text-transform: lowercase; font-size: 16px; }
-  #painel-atualizacao #atualizacao-estado::first-letter { text-transform: uppercase; }
+  #painel-atualizacao #atualizacao-estado { text-transform: none; font-size: 16px; }
+  #painel-atualizacao #atualizacao-estado::first-letter { }
   #painel-atualizacao #atualizacao-andamento {
     max-width: 760px;
     padding-top: 8px;
@@ -1981,7 +1977,7 @@
     gap: 8px;
     min-height: 44px;
     padding: 0 18px;
-    border-radius: var(--seele-raio-pilula);
+    border-radius: var(--seele-raio);
   }
   /* O canto do INSTALAR DE UMA PASTA, só na página dos MODs: nas outras o
      VOLTAR da faixa (redesenho-019-mods.css) vai até a ponta direita. */
@@ -2011,7 +2007,7 @@
   /* O canvas põe DESCARTAR antes de SALVAR. */
   #painel-mods .mods-rascunho-botoes { display: flex; flex-direction: row-reverse; gap: 8px; }
   #painel-mods #mods-salvar,
-  #painel-mods #mods-descartar { min-height: 44px; padding: 0 18px; border-radius: var(--seele-raio-pilula); }
+  #painel-mods #mods-descartar { min-height: 44px; padding: 0 18px; border-radius: var(--seele-raio); }
 
   /* Uma linha de MOD: ícone, nome e fatos, estado em pílula, ações. */
   #painel-mods #lista-mods > li > .mods-linha-gestao {
@@ -2021,7 +2017,7 @@
     column-gap: 0;
     row-gap: 2px;
     padding: 14px 16px;
-    border-radius: 18px;
+    border-radius: var(--seele-raio-cartao);
   }
   #painel-mods #lista-mods > li > .mods-linha-gestao::before {
     content: "";

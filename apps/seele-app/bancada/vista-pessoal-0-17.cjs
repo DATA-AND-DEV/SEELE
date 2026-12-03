@@ -156,8 +156,8 @@ const MEDIDOR = `
       // COMPARTILHAR da barra de baixo. O palco vazio é medido abaixo.
       "COMPARTILHAR (na barra)": "#operador-vista",
       "o microfone": "#botao-mudo",
-      "AJUSTES (dispositivos)": "#botao-server-sessao",
-      "SAIR DA SALA": "#operador-sair",
+      "Ajustes (dispositivos)": "#botao-server-sessao",
+      "Sair da sala": "#operador-sair",
       "a trilha das sessões": "#trilha-sessoes",
       "a faixa da ligação pessoal": "#sessao-ligacao",
     };
@@ -202,7 +202,7 @@ const MEDIDOR = `
 
     // Sem transmissão na ligação, sem a moldura do palco (0.19): uma caixa
     // preta numa ligação em que ninguém compartilha parecia tela travada.
-    assert.equal(await page.evaluate(() => $("palco-quem").textContent.trim()), "SEM COMPARTILHAMENTO",
+    assert.equal(await page.evaluate(() => $("palco-quem").textContent.trim()), "Ninguém está compartilhando a tela",
       "a bancada mede o palco vazio, e a ligação tem transmissão");
     assert.ok(!(await visivel("#palco")), "na vista pessoal sem transmissão o palco vazio aparece");
     for (const [quem, seletor] of Object.entries({
@@ -213,7 +213,7 @@ const MEDIDOR = `
       const achados = [];
       const andar = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n = andar.nextNode(); n; n = andar.nextNode()) {
-        if (!/NO SERVIDOR|SALAS DE VOZ|dois|só entre/i.test(n.textContent)) continue;
+        if (!/No servidor|Salas de voz|dois|só entre/i.test(n.textContent)) continue;
         const el = n.parentElement;
         if (!el || el.closest("[hidden]")) continue;
         let oculto = false;
@@ -225,7 +225,7 @@ const MEDIDOR = `
     assert.deepEqual(textos, [], `a vista pessoal escreve texto de servidor ou promessa falsa: ${textos}`);
     const quantasAna = await page.evaluate(() => [...document.querySelectorAll(".chamada-cartao")].filter((c) => c.dataset.pessoa === "Ana" && c.getClientRects().length > 0).length);
     assert.equal(quantasAna, 1, `a participante aparece ${quantasAna} vezes na grade`);
-    assert.match(await page.textContent("#sessao-ligacao"), /^LIGAÇÃO PESSOAL · Ana$/, "o rótulo da ligação não é LIGAÇÃO PESSOAL e o nome");
+    assert.match(await page.textContent("#sessao-ligacao"), /^Ligação com Ana$/, "o rótulo da ligação não é «Ligação com» e o nome");
     const semRolagemLateral = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     assert.ok(semRolagemLateral, "a vista pessoal rola na horizontal");
     const cartoes = await page.evaluate(() => document.querySelectorAll("#chamada-grade > *").length);
@@ -316,7 +316,7 @@ const MEDIDOR = `
     assert.deepEqual(await page.evaluate(() => window.__copiado), [LINK],
       "o CONVIDAR não copiou o link do código de quem hospeda a ligação");
     const copiou = await page.textContent("#ligacao-convidar-dito");
-    assert.ok(copiou.startsWith(`COPIADO: ${LINK}. É o código de quem hospeda esta ligação`),
+    assert.ok(copiou.startsWith(`Link copiado: ${LINK}. É o código de quem hospeda esta ligação`),
       `o CONVIDAR não diz o que copiou nem de quem é o código: ${copiou}`);
     assert.match(copiou, /entra quando essa pessoa atender/, `o CONVIDAR não diz quem atende: ${copiou}`);
     assert.ok(await visivel("#ligacao-convidar-dito"), "o que o CONVIDAR copiou não está à vista");
@@ -327,9 +327,9 @@ const MEDIDOR = `
     // selecionado num campo à vista, para o teclado.
     await page.evaluate(() => { window.__negar = true; document.execCommand = () => false; });
     await page.click("#ligacao-convidar");
-    await page.waitForFunction(() => /NÃO DEU PARA COPIAR/.test($("ligacao-convidar-dito").textContent));
+    await page.waitForFunction(() => /Não foi possível copiar automaticamente/.test($("ligacao-convidar-dito").textContent));
     const naoCopiou = await page.textContent("#ligacao-convidar-dito");
-    assert.match(naoCopiou, /^NÃO DEU PARA COPIAR SOZINHO: o link desta ligação está selecionado aqui embaixo\. Copie com (Cmd|Ctrl)\+C\.$/,
+    assert.match(naoCopiou, /^Não foi possível copiar automaticamente: o link desta ligação está selecionado aqui embaixo\. Copie com (Cmd|Ctrl)\+C\.$/,
       `a cópia que falhou não diz a falha nem o que fazer: ${naoCopiou}`);
     assert.ok(await visivel("#ligacao-convidar-link"), "a cópia falhou e o link não ficou à vista para copiar");
     const selecao = await page.evaluate(() => { const c = $("ligacao-convidar-link"); return [c.value, c.selectionStart, c.selectionEnd, c.readOnly]; });
@@ -361,7 +361,7 @@ const MEDIDOR = `
     await page.evaluate(() => { const de = window.__invokeDeAntes; window.invoke = async (comando, args) => { if (comando === "meu_codigo") throw "sem-codigo"; return de(comando, args); }; });
     const antes = (await page.evaluate(() => window.__copiado)).length;
     await page.click("#ligacao-convidar");
-    await page.waitForFunction(() => /NÃO DEU PARA LER O CÓDIGO/.test($("ligacao-convidar-dito").textContent));
+    await page.waitForFunction(() => /Não foi possível ler o código/.test($("ligacao-convidar-dito").textContent));
     assert.equal((await page.evaluate(() => window.__copiado)).length, antes, "sem código, o CONVIDAR copiou alguma coisa");
     await page.evaluate(() => {
       const sessao = [...sessoesDaPonte.values()].find((s) => s.onde === "Pessoal");
@@ -384,10 +384,10 @@ const MEDIDOR = `
       for (const [quem, seletor] of Object.entries({
         "o estado da ligação": "#ligacao-fora-estado",
         "DESLIGAR": "#ligacao-encerrar", "VOLTAR": "#ligacao-voltar",
-        [esperaEntrar ? "ENTRAR NA SALA" : "VOLTAR À CHAMADA"]: esperaEntrar ? "#ligacao-entrar" : "#ligacao-reabrir",
+        [esperaEntrar ? "Entrar na sala" : "Voltar à chamada"]: esperaEntrar ? "#ligacao-entrar" : "#ligacao-reabrir",
       })) assert.ok(await visivel(seletor), `${como}: ${quem} não está visível`);
       assert.ok(!(await visivel(esperaEntrar ? "#ligacao-reabrir" : "#ligacao-entrar")),
-        `${como}: oferece ${esperaEntrar ? "VOLTAR À CHAMADA" : "ENTRAR NA SALA"}, que não é o caso`);
+        `${como}: oferece ${esperaEntrar ? "Voltar à chamada" : "Entrar na sala"}, que não é o caso`);
       assert.ok(!(await visivel("#vista-conversa")), `${como}: a conversa de servidor apareceu na ligação`);
     };
     const estadoDoFora = () => page.textContent("#ligacao-fora-estado");
@@ -406,7 +406,7 @@ const MEDIDOR = `
     await page.screenshot({ path: path.join(capturas, `escape-mantem-a-grade-${navegador}-${tam}.png`) });
 
     // (b) A saída FALHA: a grade fecha mas a pessoa continua sentada. O painel
-    //     diz a ocupação real e oferece VOLTAR À CHAMADA, não ENTRAR.
+    //     diz a ocupação real e oferece Voltar à chamada, não ENTRAR.
     await page.evaluate(() => { window.falharSaida = true; });
     marca = await tamanho();
     await page.click("#operador-sair");
@@ -417,7 +417,7 @@ const MEDIDOR = `
     await page.screenshot({ path: path.join(capturas, `saida-falhou-continua-na-sala-${navegador}-${tam}.png`) });
     await page.click("#ligacao-reabrir");
     await page.waitForTimeout(500);
-    assert.ok(await visivel("#chamada-grade"), "(b) VOLTAR À CHAMADA não reabriu a grade");
+    assert.ok(await visivel("#chamada-grade"), "(b) Voltar à chamada não reabriu a grade");
     assert.ok(!(await visivel("#vista-ligacao-fora")), "(b) o painel ficou sobre a grade");
 
     // (b2) A saída CONFIRMADA: o painel «fora da sala» com ENTRAR.
@@ -497,7 +497,7 @@ const MEDIDOR = `
     const sairVisiveis = await page.evaluate(() =>
       // Pelo nome acessível: desde a 0.19 a saída é um ícone, e a palavra mora
       // no `aria-label` (`desenharOperador`, pedido do dono).
-      [...document.querySelectorAll("button")].filter((b) => /^SAIR DA SALA$/.test((b.getAttribute("aria-label") ?? b.textContent).trim()) && window.__medir && b.getClientRects().length > 0).length);
+      [...document.querySelectorAll("button")].filter((b) => /^Sair da sala$/.test((b.getAttribute("aria-label") ?? b.textContent).trim()) && window.__medir && b.getClientRects().length > 0).length);
     assert.equal(sairVisiveis, 1, `SAIR DA SALA aparece ${sairVisiveis} vezes`);
 
     // 5. A corrida: abrir a vista pessoal e trocar logo para o servidor, com a
@@ -526,7 +526,7 @@ const MEDIDOR = `
     assert.ok(await visivel("#chamada-grade"), "corrida: voltar à pessoal não mostra a grade");
     await page.screenshot({ path: path.join(capturas, `corrida-volta-pessoal-${navegador}-${tam}.png`) });
 
-    // 6. DESLIGAR / SAIR DESTA LIGAÇÃO saem SÓ desta sessão. O servidor aberto
+    // 6. DESLIGAR / Sair desta ligação saem SÓ desta sessão. O servidor aberto
     //    continua; a sala pessoal desta máquina (que o navegador não tem, e aqui
     //    é só o comando `encerrar_a_ligacao`, que nunca pode passar) não é tocada.
     const saidas = () => page.evaluate(() => ({
@@ -538,7 +538,7 @@ const MEDIDOR = `
     await page.evaluate(() => { passou.length = 0; anotado.length = 0; });
     await page.click("#operador-sair");
     await page.waitForTimeout(600);
-    assert.equal((await page.textContent("#ligacao-encerrar")).trim(), "DESLIGAR", "quem ligou não vê DESLIGAR");
+    assert.equal((await page.textContent("#ligacao-encerrar")).trim(), "Desligar", "quem ligou não vê Desligar");
     await page.click("#ligacao-encerrar");
     await page.waitForTimeout(700);
     let s = await saidas();
@@ -562,14 +562,14 @@ const MEDIDOR = `
     await page.waitForTimeout(500);
     await page.click("#operador-sair");
     await page.waitForTimeout(600);
-    assert.equal((await page.textContent("#ligacao-encerrar")).trim(), "SAIR DESTA LIGAÇÃO", "quem recebeu não vê SAIR DESTA LIGAÇÃO");
+    assert.equal((await page.textContent("#ligacao-encerrar")).trim(), "Sair desta ligação", "quem recebeu não vê Sair desta ligação");
     assert.match(await page.textContent("#ligacao-fora-estado"), /sua sala pessoal continuam/,
       `o estado não diz o que o botão faz: ${JSON.stringify(await page.evaluate(() => ({ passou: passou.slice(), fora: !$("vista-ligacao-fora").hidden, grade: !$("vista-chamada").hidden, leituras: leiturasDoFora, ep: epocaDaVista })))}`);
     await page.screenshot({ path: path.join(capturas, `recebida-fora-da-sala-${navegador}-${tam}.png`) });
     await page.click("#ligacao-encerrar");
     await page.waitForTimeout(700);
     s = await saidas();
-    assert.ok(!s.passou.includes("encerrar_a_ligacao"), `SAIR DESTA LIGAÇÃO encerrou para todos: ${s.passou}`);
+    assert.ok(!s.passou.includes("encerrar_a_ligacao"), `Sair desta ligação encerrou para todos: ${s.passou}`);
     assert.deepEqual(s.anotado.filter((c) => /encerrar/.test(c)), ["Beto:encerrar"], `a saída tocou noutra sessão: ${s.anotado}`);
     assert.deepEqual(s.sessoes, ["Casa do Lago"], `as outras sessões não continuam: ${s.sessoes}`);
 
@@ -601,7 +601,7 @@ const MEDIDOR = `
     assert.ok(!(await visivel("#vista-chamada")), "(a) a grade vazia apareceu com a pessoa fora da sala");
     const primeiro = await page.textContent("#ligacao-fora-estado");
     assert.ok(/Você está fora da sala da ligação com Carla\./.test(primeiro) && !/saiu/i.test(primeiro), `(a) o primeiro acesso não diz o estado neutro: ${primeiro}`);
-    assert.ok(!(await visivel("#ligacao-reabrir")), "(a) ofereceu VOLTAR À CHAMADA a quem não está na sala");
+    assert.ok(!(await visivel("#ligacao-reabrir")), "(a) ofereceu Voltar à chamada a quem não está na sala");
     const inicial = await page.evaluate(() => ({ passou: passou.slice(), foco: focoDaPonte, antes: window.__foco, nomes: sessoesNaTela.map((x) => x.nome) }));
     assert.ok(!inicial.passou.includes("enter_voice_room"), `(a) entrou na sala sozinha: ${inicial.passou}`);
     assert.equal(inicial.foco, inicial.antes, "(a) o foco de voz mudou sem ação da pessoa");
@@ -792,7 +792,7 @@ const MEDIDOR = `
     c = await doConectado();
     const fraseDaRecusa = await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.recusada(fraseDeErro("SalaCheia")));
     assert.equal(c.erro, fraseDaRecusa, `(11 iii) a falha não diz que não deu para entrar sozinho, e por quê: ${JSON.stringify(c)}`);
-    assert.match(c.erro, /^Não deu para entrar na chamada sozinho\. .+ Toque em ENTRAR NA SALA para tentar de novo\.$/, "(11 iii) a frase da falha não é a do produto");
+    assert.match(c.erro, /^Não deu para entrar na chamada sozinho\. .+ Toque em «Entrar na sala» para tentar de novo\.$/, "(11 iii) a frase da falha não é a do produto");
     await foraDaSala("(11 iii) a entrada sozinha que falhou", true);
     await page.screenshot({ path: path.join(capturas, `ligacao-entrada-sozinha-falhou-${navegador}-${tam}.png`) });
     await page.evaluate(() => { window.falharEntrada = false; });
@@ -906,7 +906,7 @@ const MEDIDOR = `
     for (const [quem, seletor] of Object.entries({
       "o cabeçalho": "#ligacao-cabeca", "o nome": "#sessao-ligacao", "o estado": "#ligacao-cabeca-estado",
       "a grade": "#chamada-grade", "o microfone": "#botao-mudo", "a surdez": "#botao-surdo",
-      "AJUSTES": "#botao-server-sessao", "COMPARTILHAR": "#operador-vista", "CHAT": "#ligacao-chat",
+      "Ajustes": "#botao-server-sessao", "COMPARTILHAR": "#operador-vista", "CHAT": "#ligacao-chat",
       "CONVIDAR": "#ligacao-convidar", "DESLIGAR": "#ligacao-desligar", "a trilha": "#trilha-sessoes",
     })) assert.ok(await visivel(seletor), `(10) na ligação ${quem} (${seletor}) não está visível`);
     for (const [quem, seletor] of Object.entries({
@@ -915,7 +915,7 @@ const MEDIDOR = `
       // Sem ninguém compartilhando, sem palco (0.19; ver o passo 2).
       "o palco vazio": "#palco", "a cópia da barra da chamada": "#chamada-controles",
     })) assert.ok(!(await visivel(seletor)), `(10) na ligação ${quem} (${seletor}) ainda aparece`);
-    assert.match(await page.textContent("#ligacao-cabeca-estado"), /NA SALA DE VOZ/, "(10) o estado da ligação não diz que está na sala");
+    assert.match(await page.textContent("#ligacao-cabeca-estado"), /Na sala de voz/, "(10) o estado da ligação não diz que está na sala");
     // A barra fica embaixo do centro, e o cabeçalho em cima dele.
     const geometria = await page.evaluate(() => {
       const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -1057,7 +1057,7 @@ const MEDIDOR = `
     for (const [quem, seletor] of Object.entries({
       "o bloco SEU CÓDIGO": "#boot-codigo",
       "o código": "#boot-codigo-valor",
-      "COPIAR": "#boot-copiar-codigo",
+      "Copiar": "#boot-copiar-codigo",
       "a frase da sala": "#boot-codigo-estado",
       "a lista de AMIGOS": "#boot-amigos",
       "o LIGAR do amigo": "#boot-amigos-lista button",
@@ -1066,8 +1066,8 @@ const MEDIDOR = `
       assert.ok(await entrada.evaluate((s) => window.__visivel(s), seletor), `na entrada ${quem} (${seletor}) não está visível`);
     }
     const ligares = await entrada.evaluate(() => [...document.querySelectorAll("#boot-amigos-lista button")].map((b) => [b.textContent, b.disabled]));
-    assert.ok(ligares.some(([t, d]) => t === "LIGAR" && d === true), `o amigo bloqueado pode ser ligado: ${JSON.stringify(ligares)}`);
-    assert.ok(ligares.some(([t, d]) => t === "LIGAR" && d === false), `o amigo livre não pode ser ligado: ${JSON.stringify(ligares)}`);
+    assert.ok(ligares.some(([t, d]) => t === "Ligar" && d === true), `o amigo bloqueado pode ser ligado: ${JSON.stringify(ligares)}`);
+    assert.ok(ligares.some(([t, d]) => t === "Ligar" && d === false), `o amigo livre não pode ser ligado: ${JSON.stringify(ligares)}`);
     // «Recebendo ligações.» (`FRASES_DA_LIGACAO.codigo.recebendo`, desde a
     // 0.18): a frase curta da sala registrada.
     assert.match(await entrada.evaluate(() => document.getElementById("boot-codigo-estado").textContent), /^Recebendo ligações\.$/, "a sala registrada não diz que recebe");
@@ -1130,9 +1130,9 @@ const MEDIDOR = `
       assert.equal(lateral, lado, `(v2 ${rotulo}) esperava ${lado} coluna(s) lado a lado e achou ${lateral}: ${JSON.stringify(cs)}`);
       assert.ok(!(await entrada.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)), `(v2 ${rotulo}) a entrada rola na horizontal`);
       for (const [quem, seletor] of Object.entries({
-        "a lista de SERVIDORES": "#boot-servidores-lista button", "CONECTAR": "#botao-conectar", "o código": "#boot-codigo-valor",
-        "COPIAR": "#boot-copiar-codigo", "o LIGAR": "#boot-amigos-lista button", "ADICIONAR": "#boot-amigo-adicionar",
-        "HOSPEDAR AQUI": "#botao-hospedar", "o PERFIL": "#boot-perfil", "a engrenagem": "#botao-server",
+        "a lista de SERVIDORES": "#boot-servidores-lista button", "Conectar": "#botao-conectar", "o código": "#boot-codigo-valor",
+        "Copiar": "#boot-copiar-codigo", "o LIGAR": "#boot-amigos-lista button", "Adicionar": "#boot-amigo-adicionar",
+        "Hospedar aqui": "#botao-hospedar", "o perfil": "#boot-perfil", "a engrenagem": "#botao-server",
       })) assert.ok(await visivelNaPagina(seletor), `(v2 ${rotulo}) ${quem} (${seletor}) não está visível`);
       const fora = await entrada.evaluate(() => ["#botao-conectar", "#botao-hospedar", "#boot-perfil", "#boot-copiar-codigo"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.left >= 0 && r.right <= innerWidth]; }).filter(([, ok]) => !ok));
       assert.deepEqual(fora, [], `(v2 ${rotulo}) botões fora da janela: ${JSON.stringify(fora)}`);
@@ -1222,7 +1222,7 @@ const MEDIDOR = `
     await entrada.click("#botao-hospedar");
     await entrada.waitForTimeout(500);
     const dohospedar = await entrada.evaluate(() => window.__cmds.slice());
-    assert.ok(dohospedar.includes("meu_servidor"), `(v2) HOSPEDAR AQUI não chamou o handler real: ${dohospedar}`);
+    assert.ok(dohospedar.includes("meu_servidor"), `(v2) Hospedar aqui não chamou o handler real: ${dohospedar}`);
     await entrada.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; document.getElementById("tela-boot").hidden = false; });
     await entrada.waitForTimeout(300);
 

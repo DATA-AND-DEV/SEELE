@@ -201,7 +201,7 @@ function executorNoNavegador(id, geracao, hash) {
       const fonte = codigo?.fonte;
       const capacidades = codigo?.capacidades;
       if (typeof fonte !== "string" || !Array.isArray(capacidades)) {
-        aoFalhar(`MOD ${id}: o código chegou sem fonte ou sem capacidades`);
+        aoFalhar(`Mod ${id}: o código chegou sem fonte ou sem capacidades`);
         concluir();
         return;
       }
@@ -234,7 +234,7 @@ function executorNoNavegador(id, geracao, hash) {
                   try {
                     valor = JSON.parse(corpo);
                   } catch {
-                    aoFalhar("o MOD mandou o que não é JSON");
+                    aoFalhar("o mod mandou o que não é JSON");
                     return;
                   }
                   try {

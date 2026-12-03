@@ -1130,7 +1130,7 @@ function criarVozDoNavegador({ wasm, bytesDoWasm, aoAcontecer = () => {}, porOnd
       if (faixa !== vivo.faixa) return;
       if (vivo.testando) {
         vivo.falhaDoTeste =
-          "o microfone parou durante o teste: o aparelho saiu, ou o navegador o tomou de volta. Tente de novo ou escolha outro microfone.";
+          "O microfone parou durante o teste. Ele pode ter sido desconectado ou usado por outro programa. Tente de novo ou escolha outro microfone.";
       }
       aoAcontecer({ tipo: "captura", estado: "encerrada" });
       // **A captura que parou sozinha, em uso** (o navegador ou o sistema). O
