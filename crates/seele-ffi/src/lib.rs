@@ -5406,8 +5406,21 @@ impl Connection {
             .is_some_and(|importador| importador.servidor_cego())
     }
 
+    /// O punho da importação, já com a chave da época atual do chaveiro cego
+    /// da sala (ADR 0076), se a sala a tem: o importador cifra cada corpo com
+    /// ela, e sem ela recusa com `falta-a-chave`. A chave é relida a cada
+    /// verbo, para um giro no meio da importação valer no próximo lote.
     fn importador(&self) -> Option<seele_core::enlace::Importador> {
-        self.shared.importador.lock().ok()?.clone()
+        let importador = self.shared.importador.lock().ok()?.clone()?;
+        let chave = self.shared.room.lock().ok().and_then(|room| {
+            room.chaveiro()
+                .and_then(seele_core::chaveiro_cego::Chaveiro::chave_atual)
+                .cloned()
+        });
+        if let Some(chave) = chave {
+            importador.chave_cega_da_importacao(chave);
+        }
+        Some(importador)
     }
 
     /// **Um verbo de importação** (cargo, canal ou pessoa), e a resposta do

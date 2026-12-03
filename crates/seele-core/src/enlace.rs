@@ -4369,10 +4369,10 @@ impl Importador {
         self.modo_do_servidor.lock().is_ok_and(|modo| modo.e_cego())
     }
 
-    /// **Dá à importação a chave da época atual** de um servidor cego: o ponto
-    /// em que o guardador das chaves do cego (a frente cega, ADR 0076) a
-    /// entrega. Sem ela, todo verbo que leva corpo recusa com
-    /// `falta-a-chave`. Num servidor claro, não faz nada.
+    /// **Dá à importação a chave da época atual** de um servidor cego: a FFI
+    /// a tira do chaveiro da sala (ADR 0076) antes de cada verbo. Sem ela,
+    /// todo verbo que leva corpo recusa com `falta-a-chave`. Num servidor
+    /// claro, não faz nada.
     pub fn chave_cega_da_importacao(&self, chave: seele_proto::cego::ChaveDoGrupo) {
         if let Ok(mut modo) = self.modo_do_servidor.lock() {
             if let crate::importacao::ModoDoServidor::Cego { chave: atual, .. } = &mut *modo {
