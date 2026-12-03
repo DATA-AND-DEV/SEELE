@@ -3,7 +3,7 @@
 .pessoal-web[hidden], .pessoal-web [hidden] { display: none !important; }
 .pessoal-web button { margin: 0; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .pessoal-web button .glifo { width: 20px; height: 20px; flex: 0 0 auto; }
-.pessoal-web button:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 3px; }
+.pessoal-web button:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 3px; }
 .pessoal-web-topo, .pessoal-web-rodape, .pessoal-web-acoes, .pessoal-web-convite { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; }
 
 .pessoal-web-assinatura { display: flex; align-items: center; gap: 20px; }
@@ -87,7 +87,7 @@
   font-family: var(--seele-display);
   font-size: 26px;
   font-weight: 700;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--seele-tracking-cartela);
   line-height: 1.1;
 }
 .pessoal-web-marca {
@@ -153,7 +153,7 @@
   color: var(--seele-fosforo);
 }
 .pessoal-web[data-fase="dentro"] .pessoal-web-estado::before { content: "\25CF"; }
-.pessoal-web-entrada-titulo { margin: 0; font-family: var(--seele-display); font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: -0.045em; }
+.pessoal-web-entrada-titulo { margin: 0; font-family: var(--seele-display); font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: var(--seele-tracking-cartela); }
 .pessoal-web-participante {
   display: flex;
   flex-direction: column;
@@ -222,7 +222,7 @@
 /* A barra de ações é a pílula de vidro do canvas, centrada sob os painéis. */
 .pessoal-web-rodape {
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-painel);
   background: var(--seele-controle);
   gap: 8px;
   padding: 8px;
@@ -234,7 +234,7 @@
   gap: 8px;
   padding: 0 18px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 14px;
@@ -352,7 +352,7 @@
 .pessoal-web-painel-saida { position: absolute; z-index: 3; bottom: 74px; right: 12px; width: min(300px, calc(100% - 24px)); max-height: calc(100% - 100px); overflow: auto; padding: 12px; background: var(--seele-negro-painel); border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio); }
 .pessoal-web-painel-saida label { display: grid; gap: 6px; }
 .pessoal-web-painel-saida select { width: 100%; min-width: 0; min-height: 44px; }
-.pessoal-web-painel-saida button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: var(--seele-raio-pilula); }
+.pessoal-web-painel-saida button { width: 100%; min-height: 44px; margin-top: 8px; border-radius: var(--seele-raio); }
 
 
 /* ---- a segunda passada (Web-pessoal do canvas), da janela larga para cima.
@@ -475,7 +475,7 @@
   }
   .pessoal-web-rodape > button .glifo {
     box-sizing: content-box; width: 20px; height: 20px; padding: min(16px, calc((100cqw - 22px) / 2));
-    border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio-pilula); background: var(--seele-controle);
+    border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio); background: var(--seele-controle);
     color: var(--seele-osso);
   }
   .pessoal-web-rodape > button[aria-pressed="true"] .glifo { border-color: var(--seele-laranja-nerv); }

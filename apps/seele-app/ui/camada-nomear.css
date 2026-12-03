@@ -370,7 +370,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
   font-size: 14px;
   font-weight: 600;
@@ -380,7 +380,7 @@
   background: var(--seele-laranja-hover);
   border-color: var(--seele-laranja-hover);
 }
-.nomear-confirmar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.nomear-confirmar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .nomear-acoes > button { min-height: 44px; }
 
 /* ---- o perfil: diálogo de 560px ---- */
@@ -439,7 +439,7 @@
 #perfil #perfil-codigo {
   min-height: 36px;
   border-radius: var(--seele-raio);
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   letter-spacing: 0.01em;
 }
 #perfil .perfil-sala-receber { display: flex; align-items: center; gap: 10px; font-family: var(--seele-ui); }

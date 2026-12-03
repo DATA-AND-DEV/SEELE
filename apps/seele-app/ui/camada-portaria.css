@@ -141,12 +141,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .portaria-fechar:hover { background: var(--seele-controle-hover); }
-.portaria-fechar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.portaria-fechar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O corpo é uma grade de duas colunas: a fila e o histórico à esquerda (a
    decisão que a pessoa veio tomar, e por isso a coluna larga), as camadas de
@@ -296,7 +296,7 @@
 }
 
 #portaria-ligar:hover::before { border-color: var(--seele-osso-apagado); }
-#portaria-ligar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; border-radius: var(--seele-raio-pilula); }
+#portaria-ligar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; border-radius: var(--seele-raio); }
 
 /* O estado em palavras, e nunca só por cor ou por posição de um interruptor.
    `specs/06-clientes-gui.md` pede a palavra, e aqui ela é o que separa «senha
@@ -420,7 +420,7 @@
 .portaria-impressao {
   margin: 0;
   padding: 10px 14px;
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 13px;
   letter-spacing: 0.01em;
   color: var(--seele-azul-claro);
@@ -754,7 +754,7 @@
 .portaria-quem-nome.ausente { font-style: italic; color: var(--seele-osso-apagado); }
 
 .portaria-quem-impressao {
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 11px;
 }
 

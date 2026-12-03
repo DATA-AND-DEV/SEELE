@@ -143,7 +143,7 @@
   min-height: 36px;
   padding: 0 18px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -158,7 +158,7 @@
 .maquina-dispensar:not(:disabled):hover { background: var(--seele-controle-hover); }
 .maquina-desligar:disabled { opacity: 0.5; cursor: default; }
 .maquina-desligar:focus-visible,
-.maquina-dispensar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.maquina-dispensar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* ------------------------------------------------ a lista, nas configurações */
 
@@ -452,7 +452,7 @@
   min-width: 0;
   padding-left: 30px;
   color: var(--seele-osso-apagado);
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: var(--seele-t-rotulo);
   overflow-wrap: anywhere;
 }
@@ -461,7 +461,7 @@
   min-height: 32px;
   padding: 0 14px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -473,7 +473,7 @@
 .maquina-ler:not(:disabled):hover { background: var(--seele-controle-hover); }
 
 .maquina-ler:focus-visible,
-.maquina-termo-caixa:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.maquina-termo-caixa:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 #maquina-erro { flex: 0 0 auto; margin: 0; }
 

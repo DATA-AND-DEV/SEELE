@@ -758,7 +758,7 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 :root[data-casca="celular"] .cel-sala-entrar {
@@ -1482,7 +1482,7 @@
   color: var(--seele-osso-apagado);
   background: none;
   border: 0;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -1992,7 +1992,7 @@
   justify-content: center;
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-weight: 500;
 }
 
@@ -2173,7 +2173,7 @@
   color: var(--seele-osso);
   background: color-mix(in srgb, var(--seele-negro-painel) 75%, transparent);
   border: var(--seele-b) solid color-mix(in srgb, var(--seele-osso) 18%, transparent);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 

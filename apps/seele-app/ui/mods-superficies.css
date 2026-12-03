@@ -413,14 +413,14 @@
   letter-spacing: 0.01em;
   cursor: pointer;
   border-color: var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
   font-weight: 500;
 }
 
 .superficie-de-mod-sair:hover { border-color: var(--seele-laranja-nerv); }
 .superficie-de-mod-sair:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 

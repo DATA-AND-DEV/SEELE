@@ -693,7 +693,7 @@
 
 :root[data-casca="celular"] #mods-aceite :is(.mods-repo, .mods-hash) > span:last-child { overflow-wrap: anywhere; }
 
-:root[data-casca="celular"] #mods-aceite .mods-versao { font-family: var(--seele-mono); }
+:root[data-casca="celular"] #mods-aceite .mods-versao { font-family: var(--seele-codigo); }
 
 /* As ações no pé, a que aceita primeiro, sobre um degradê que não corta a lista. */
 :root[data-casca="celular"] #mods-aceite .mods-acoes {

@@ -93,7 +93,7 @@
 :root[data-casca="celular"] .cel-entrada-endereco {
   display: block;
   margin-top: 4px;
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-weight: 400;
   font-size: calc(var(--seele-t-secao) * var(--cel-escala));
   letter-spacing: 0;

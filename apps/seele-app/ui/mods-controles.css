@@ -108,7 +108,7 @@ select.regiao-de-mod-escolha {
 
 .regiao-de-mod-escolha:focus-visible,
 .regiao-de-mod-caixa:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 1px;
 }
 
@@ -337,7 +337,7 @@ button.regiao-de-mod-parte[data-forma="link"] {
 .regiao-de-mod-deslizante:focus-visible,
 .regiao-de-mod-marca:focus-visible,
 .regiao-de-mod-cor:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -510,7 +510,7 @@ form.regiao-de-mod-parte[data-erro]::before {
 }
 
 .regiao-de-mod-tira:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 
@@ -533,7 +533,7 @@ section.regiao-de-mod-parte[data-forma="aba"] {
   flex-direction: column;
   gap: var(--mod-respiro, 16px);
 }
-section.regiao-de-mod-parte:focus-visible { outline: 2px solid var(--seele-laranja-nerv); }
+section.regiao-de-mod-parte:focus-visible { outline: 3px solid var(--seele-laranja-hover); }
 
 /* --------------------------------------------------- retrato */
 
@@ -625,7 +625,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
 }
 
 .pessoa-apresentada-porta:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 
@@ -701,7 +701,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
 
 .pessoa-nativo-resumo::-webkit-details-marker { display: none; }
 .pessoa-nativo-resumo:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -773,7 +773,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
   cursor: pointer;
   white-space: nowrap;
   border-color: var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .acao-de-mod:hover {
@@ -782,7 +782,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
 }
 
 .acao-de-mod:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -831,7 +831,7 @@ button.regiao-de-mod-parte {
   min-height: 44px;
   padding: 0 18px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 14px;

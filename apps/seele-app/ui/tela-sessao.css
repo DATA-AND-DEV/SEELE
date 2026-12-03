@@ -531,7 +531,7 @@
   cursor: pointer;
   min-height: 28px;
   padding: 0;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
 }
 
@@ -737,7 +737,7 @@ button.voice_room-nome:hover { text-decoration: underline; }
   border: 1px solid var(--seele-controle-borda);
   cursor: pointer;
   padding: 0 18px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .voice_room-entrar:hover {
@@ -1235,7 +1235,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
   cursor: pointer;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .linha-buscar:hover,
@@ -1512,7 +1512,7 @@ button.linha-nome:hover { text-decoration: underline; }
 
 
 .compor-enviar:hover { border-color: var(--seele-laranja-nerv); color: var(--seele-laranja-nerv); }
-.compor-enviar:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 2px; }
+.compor-enviar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O campo cresce com o que se escreve, até o teto que `cresceOCampo` aplica.
    `resize: none` porque a alça do navegador competiria com esse crescimento —
@@ -1537,7 +1537,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
   cursor: pointer;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .compor-anexar:hover {
@@ -1655,7 +1655,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -1678,7 +1678,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -1719,7 +1719,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -1950,7 +1950,7 @@ button.linha-nome:hover { text-decoration: underline; }
   background: color-mix(in srgb, var(--seele-osso) 4%, transparent);
 }
 .membro-fora-do-ar-abrir:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
 /* Com o foco do teclado, a linha deixa de estar apagada: o contorno a 70% não
@@ -2048,7 +2048,7 @@ button.linha-nome:hover { text-decoration: underline; }
 .pessoa-diagnostico-resumo::-webkit-details-marker { display: none; }
 
 .pessoa-diagnostico-resumo:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -2123,7 +2123,7 @@ button.linha-nome:hover { text-decoration: underline; }
   align-items: center;
   min-height: 24px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-miudo);
   background: none;
   font-family: var(--seele-mono);
   font-size: 11px;
@@ -2923,7 +2923,7 @@ button.linha-nome:hover { text-decoration: underline; }
   font-size: 14px;
   letter-spacing: 0.01em;
   cursor: pointer;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   font-weight: 600;
 }
 .telemetria {
@@ -2940,7 +2940,7 @@ button.linha-nome:hover { text-decoration: underline; }
   flex-wrap: wrap;
   margin: 0 16px 16px;
   border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-painel);
 }
 .telemetria .metrica { font-size: 12px; gap: 8px; }
 .telemetria .rotulo { font-size: 12px; letter-spacing: 0; }
@@ -3137,7 +3137,7 @@ button.linha-nome:hover { text-decoration: underline; }
   width: 28px;
   height: 28px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
 }
 .voice_room-apagar:hover, .linha-apagar:hover, .linha-renomear:hover {
@@ -3160,7 +3160,7 @@ button.linha-nome:hover { text-decoration: underline; }
   width: 44px;
   height: 44px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--nucleo-vidro);
   color: var(--nucleo-texto);
 }
@@ -3206,7 +3206,7 @@ button.linha-nome:hover { text-decoration: underline; }
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 11px;
@@ -3515,7 +3515,7 @@ button.linha-nome:hover { text-decoration: underline; }
 
 /* ---------- salas de voz e canais ---------- */
 :root:not([data-casca="celular"]) .canais-cabeca .painel-titulo { font-size: 11px; }
-:root:not([data-casca="celular"]) .painel-acao { width: 28px; height: 28px; border-radius: var(--seele-raio-pilula); background: var(--seele-controle); border: 1px solid var(--seele-controle-borda); color: var(--seele-osso); }
+:root:not([data-casca="celular"]) .painel-acao { width: 28px; height: 28px; border-radius: var(--seele-raio); background: var(--seele-controle); border: 1px solid var(--seele-controle-borda); color: var(--seele-osso); }
 :root:not([data-casca="celular"]) .voice_room { padding: 10px 12px; border-radius: 16px; gap: 6px; }
 :root:not([data-casca="celular"]) .voice_room .canal-cabeca { align-items: center; gap: 8px; }
 :root:not([data-casca="celular"]) .voice_room-nome::before { content: "\25C9"; margin-right: 8px; color: var(--seele-laranja-nerv); }
@@ -3543,7 +3543,7 @@ button.linha-nome:hover { text-decoration: underline; }
 :root:not([data-casca="celular"]) .voice_room-pessoa-nome { order: 2; flex: 0 1 auto; }
 :root:not([data-casca="celular"]) .voice_room-pessoa-eu { order: 3; }
 :root:not([data-casca="celular"]) .voice_room-pessoa-marca { order: 4; margin-left: 0; letter-spacing: 0; color: var(--seele-rotulo-painel); }
-:root:not([data-casca="celular"]) .voice_room-entrar { min-height: 36px; margin-top: 2px; border-radius: var(--seele-raio-pilula); font-size: 13px; }
+:root:not([data-casca="celular"]) .voice_room-entrar { min-height: 36px; margin-top: 2px; border-radius: var(--seele-raio); font-size: 13px; }
 :root:not([data-casca="celular"]) .linha-fileira { gap: 2px; }
 :root:not([data-casca="celular"]) .linha { min-height: 44px; border-radius: 12px; border: 1px solid transparent; }
 :root:not([data-casca="celular"]) .linha-controles > button,
@@ -3647,7 +3647,7 @@ button.linha-nome:hover { text-decoration: underline; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 #tela-sessao:not([data-vista="ligacao"]) .operador :is(#operador-sair, #operador-vista, #operador-camera, #botao-server-sessao) .glifo { width: 1.15em; height: 1.15em; }
 
@@ -3739,7 +3739,7 @@ button.linha-nome:hover { text-decoration: underline; }
    prompt tinha 12 — ficava meia letra abaixo do que se escreve. */
 :root:not([data-casca="celular"]) .compor-caixa:has(textarea) .prompt { padding-top: 8px; }
 :root:not([data-casca="celular"]) .compor-caixa textarea { font-size: 15px; min-height: 36px; }
-:root:not([data-casca="celular"]) .compor > #botao-anexar { grid-area: anexar; align-self: start; position: relative; margin: 0 8px 0 0; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--seele-osso-apagado); border-radius: var(--seele-raio-pilula); }
+:root:not([data-casca="celular"]) .compor > #botao-anexar { grid-area: anexar; align-self: start; position: relative; margin: 0 8px 0 0; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--seele-osso-apagado); border-radius: var(--seele-raio); }
 :root:not([data-casca="celular"]) .compor > #botao-anexar:hover { color: var(--seele-osso); background: none; }
 :root:not([data-casca="celular"]) .compor > #botao-enviar { display: none; }
 :root:not([data-casca="celular"]) .compor > .compositor-ferramentas { grid-area: ferr; position: relative; margin: 0 0 4px 12px; display: flex; gap: 8px; }
@@ -3755,13 +3755,13 @@ button.linha-nome:hover { text-decoration: underline; }
 :root:not([data-casca="celular"]) .roster .pessoa { padding: 4px 10px; min-height: 46px; }
 :root:not([data-casca="celular"]) .pessoa-nome { font-family: var(--seele-ui); font-size: 14px; }
 :root:not([data-casca="celular"]) .pessoa-diagnostico-resumo { font-size: 11px; color: var(--seele-rotulo-painel); }
-:root:not([data-casca="celular"]) .pastilha { min-height: 22px; padding: 0 10px; border-radius: var(--seele-raio-pilula); font-size: 11px; letter-spacing: 0.01em; }
+:root:not([data-casca="celular"]) .pastilha { min-height: 22px; padding: 0 10px; border-radius: var(--seele-raio-miudo); font-size: 11px; letter-spacing: 0.01em; }
 
 /* ---------- a telemetria ---------- */
 .telemetria-estado {
   flex: 0 0 auto;
   padding: 3px 12px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-miudo);
   background: var(--seele-laranja-nerv);
   color: var(--seele-tinta-no-acento);
   font-family: var(--seele-mono);
@@ -3939,7 +3939,7 @@ button.linha-nome:hover { text-decoration: underline; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]):has(#vista-chamada:not([hidden])) .linha-canais { display: inline-flex; }
 .sessao-navegacao button {
   min-height: 40px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   padding: 0 16px;
   color: var(--seele-osso);
   background: var(--seele-controle);
@@ -3955,7 +3955,7 @@ button.linha-nome:hover { text-decoration: underline; }
   color: var(--seele-laranja-nerv);
   border-color: var(--seele-laranja-nerv);
 }
-.sessao-navegacao button:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 2px; }
+.sessao-navegacao button:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .sessao-navegacao .linha-pessoas { margin-left: auto; }
 @media (max-width: 1240px) {
   :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) .sessao-navegacao { display: flex; }
@@ -4094,7 +4094,7 @@ button.linha-nome:hover { text-decoration: underline; }
 }
 button.mensagem-citacao { cursor: pointer; }
 .mensagem-citacao:hover { border-left-color: var(--seele-laranja-nerv); color: var(--seele-osso); }
-.mensagem-citacao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.mensagem-citacao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .mensagem-citacao-autor { flex: 0 0 auto; font-weight: 600; color: var(--seele-osso); }
 .mensagem-citacao-corpo { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mensagem-citacao-ausente { font-style: italic; }
@@ -4131,7 +4131,7 @@ button.mensagem-citacao { cursor: pointer; }
   margin: 0;
   padding: 2px 10px;
   border: 1px solid transparent;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 :root:not([data-casca="celular"]) .mensagem:hover .mensagem-acoes,
 :root:not([data-casca="celular"]) .mensagem .mensagem-acoes:focus-within {
@@ -4155,7 +4155,7 @@ button.mensagem-citacao { cursor: pointer; }
   opacity: 1;
 }
 .mensagem-acao:hover { color: var(--seele-laranja-nerv); }
-.mensagem-acao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.mensagem-acao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 /* Sem ponteiro que paire (uma tela de toque na casca do computador), não há
    como revelar: os três ficam à vista, numa fileira própria embaixo da
    mensagem, e não por cima do texto. */
@@ -4281,12 +4281,12 @@ button.mensagem-citacao { cursor: pointer; }
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 .roster-banidos[hidden] { display: none; }
 .roster-banidos:hover { background: var(--seele-controle-hover); }
-.roster-banidos:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.roster-banidos:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* ---------- o aviso de tamanho não toma o lugar do campo ----------
    O aviso «Mensagem longa demais» era um irmão do campo na mesma fileira

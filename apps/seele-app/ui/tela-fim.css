@@ -119,5 +119,5 @@
   text-transform: lowercase;
 }
 .fim-titulo::first-letter { }
-#tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; padding: 0 26px; border-radius: var(--seele-raio-pilula); }
+#tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; padding: 0 26px; border-radius: var(--seele-raio); }
 @media (max-width: 700px) { #tela-fim .botao, #tela-fim .fim-sair { min-height: 52px; } }

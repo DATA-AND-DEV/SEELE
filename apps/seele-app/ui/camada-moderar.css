@@ -243,12 +243,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .moderar-verbo:hover { background: var(--seele-controle-hover); }
-.moderar-verbo:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.moderar-verbo:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* ---------- a confirmação ----------
    Ela ocupa a caixa inteira quando aparece, e a escolha some por baixo: o que
@@ -300,12 +300,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .moderar-cancelar:hover { background: var(--seele-controle-hover); }
-.moderar-cancelar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.moderar-cancelar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 .moderar-confirmar {
   flex: 0 1 auto;
@@ -349,12 +349,12 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .moderar-fechar:hover { background: var(--seele-controle-hover); }
-.moderar-fechar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.moderar-fechar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* ---------- as portas ----------
 
@@ -394,7 +394,7 @@
 }
 
 .moderar-porta:hover { color: var(--seele-laranja-nerv); border-color: var(--seele-laranja-nerv); background: var(--seele-controle-hover); }
-.moderar-porta:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 1px; }
+.moderar-porta:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 1px; }
 
 /* **Em repouso ele não está lá.** A comp da 0.9.0 desenha a mensagem com
  * avatar, autor, hora e corpo, e mais nada — e o `remover` sublinhado, repetido
@@ -435,7 +435,7 @@ li:hover .moderar-remover,
 }
 
 .moderar-remover:hover { color: var(--seele-laranja-nerv); }
-.moderar-remover:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.moderar-remover:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 @media (max-width: 700px) {
   .camada-moderar { padding: 12px; }

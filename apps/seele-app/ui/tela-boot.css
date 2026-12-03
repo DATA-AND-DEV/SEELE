@@ -546,7 +546,7 @@
 }
 
 .boot-detalhes > summary:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -936,7 +936,7 @@
 }
 
 .preparar-compatibilidade > summary:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
@@ -1487,9 +1487,12 @@
 
 /* ===================================================== a entrada, 0.19
  *
- * O canvas «SEELE — novo design» (Entrada, Web-navegador): três painéis de
- * vidro sobre a grade de pontos — onde você está, ligar direto, hospedar —, a
- * marca e o perfil em pílula no alto. A composição de 0.17.4
+ * O canvas «SEELE — novo design» (Entrada, Web-navegador): três painéis —
+ * onde você está, ligar direto, hospedar —, a marca e o perfil no alto. Na
+ * 2.0 (Frequência) os painéis deixaram o vidro sobre a grade de pontos: são
+ * cartões no tom do painel com borda de 1px, e as linhas dentro deles ficam no
+ * tom do fundo, como a lista de servidores do protótipo. O brilho laranja do
+ * painel de hospedar saiu: o laranja é só de ação principal, foco e seleção. A composição de 0.17.4
  * (`composicao-0174.js`) reparenta os blocos; aqui só se pinta e se posiciona,
  * e tudo vem DEPOIS de `visual-0174.css` pela especificidade (`#tela-boot`), e
  * não pela ordem. Nenhuma id, classe ou ordem de foco muda. */
@@ -1533,7 +1536,7 @@
   height: 44px;
   padding: 6px 18px 6px 6px;
   gap: 10px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
   font-family: var(--seele-ui);
@@ -1638,7 +1641,7 @@
 }
 #tela-boot .boot-topo .boot-rodape > .botao-fantasma {
   width: 44px; height: 44px;
-  border-radius: 50%;
+  border-radius: var(--seele-raio);
 }
 
 /* ---- a introdução */
@@ -1653,14 +1656,14 @@
   font-weight: 700;
   font-size: 34px;
   line-height: 1.1;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--seele-tracking-cartela);
   margin: 0;
   color: var(--seele-osso);
 }
 #tela-boot .boot-colunas { max-width: none; gap: 12px; align-items: stretch; }
 #tela-boot .boot-coluna { gap: 12px; }
 
-/* ---- o painel de vidro */
+/* ---- o painel (vidro até a 0.19) */
 #tela-boot .inicio-conectar,
 #tela-boot #boot-servidores,
 #tela-boot #boot-sessoes,
@@ -1673,12 +1676,12 @@
   flex-direction: column;
   gap: 18px;
   min-width: 0;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-painel);
 }
 #tela-boot .inicio-hospedar {
-  background: linear-gradient(160deg, color-mix(in srgb, var(--seele-laranja-nerv) 8%, transparent), var(--seele-vidro) 55%);
+  background: var(--seele-negro-painel);
 }
 /* O título de cada painel é o rótulo `.L` do canvas: caixa alta miúda. */
 #tela-boot #boot-servidores-titulo,
@@ -1698,7 +1701,7 @@
   font-weight: 700;
   font-size: 28px;
   line-height: 1.1;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--seele-tracking-cartela);
   text-transform: none;
   margin: 0;
   color: var(--seele-osso);
@@ -1719,9 +1722,9 @@
   align-items: center;
   gap: 14px;
   padding: 14px 16px;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-cartao);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-absoluto);
   font-family: var(--seele-ui);
 }
 #tela-boot .boot-esq .servidor-linha:hover { border-color: var(--seele-controle-borda); background: var(--seele-controle); }
@@ -1739,28 +1742,28 @@
 #tela-boot .boot-esq .servidor-sigla[data-com-imagem="sim"] { border: 0; }
 #tela-boot .boot-esq .servidor-texto { gap: 2px; line-height: 1.35; }
 #tela-boot .boot-esq .servidor-nome { font-family: var(--seele-ui); font-weight: 600; font-size: 14px; letter-spacing: 0; white-space: nowrap; }
-#tela-boot .boot-esq .servidor-endereco { font-family: var(--seele-mono); font-size: 12px; color: var(--seele-rotulo-painel); white-space: nowrap; overflow-wrap: normal; }
+#tela-boot .boot-esq .servidor-endereco { font-family: var(--seele-codigo); font-size: 12px; color: var(--seele-rotulo-painel); white-space: nowrap; overflow-wrap: normal; }
 #tela-boot .boot-esq .servidor-visto { flex: 0 0 auto; flex-basis: auto; padding-left: 0; font-family: var(--seele-mono); font-size: 12px; letter-spacing: 0; color: var(--seele-rotulo-painel); }
 #tela-boot .boot-esq .servidor-esquecer {
   min-width: 0; min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 12px;
   font-weight: 500;
   color: var(--seele-osso-apagado);
 }
-#tela-boot .boot-esq .servidor-esquecer:hover { background: var(--seele-vermelho-alerta); border-color: var(--seele-vermelho-alerta); color: var(--seele-tinta-no-acento); }
+#tela-boot .boot-esq .servidor-esquecer:hover { background: var(--seele-vermelho-fraco); border-color: var(--seele-vermelho-alerta); color: var(--seele-vermelho-claro); }
 
 /* ---- as conversas abertas */
 #tela-boot #boot-sessoes .server-dispositivos { margin: 0; display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
 #tela-boot .boot-sessao {
   padding: 14px 16px; gap: 14px;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-cartao);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-absoluto);
   font-family: var(--seele-ui);
 }
 #tela-boot .boot-sessao-nome { font-weight: 600; font-size: 14px; }
@@ -1783,7 +1786,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: 18px;
   letter-spacing: 0.01em;
   color: var(--seele-osso);
@@ -1799,9 +1802,9 @@
   gap: 4px 12px;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-cartao);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-absoluto);
 }
 #tela-boot .amigo-cartao:hover { border-color: var(--seele-controle-borda); }
 #tela-boot .amigo-avatar {
@@ -1816,14 +1819,14 @@
   color: var(--seele-osso);
 }
 #tela-boot .amigo-nome { min-height: 0; padding: 2px 0; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; font-family: var(--seele-ui); font-weight: 500; font-size: 14px; letter-spacing: 0; }
-#tela-boot .amigo-codigo { font-family: var(--seele-mono); font-size: 12px; letter-spacing: 0; color: var(--seele-rotulo-painel); }
+#tela-boot .amigo-codigo { font-family: var(--seele-codigo); font-size: 12px; letter-spacing: 0; color: var(--seele-rotulo-painel); }
 #tela-boot .amigo-aviso { font-size: 12px; }
 #tela-boot .amigo-acoes { margin: 0; gap: 6px; flex-wrap: nowrap; }
 #tela-boot .amigo-ligar, #tela-boot .amigo-tirar {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-size: 12px;
@@ -1874,7 +1877,7 @@
 #tela-boot .larga-hospedar a {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; margin: 0; padding: 0 18px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-laranja-nerv);
   color: var(--seele-tinta-no-acento);
   font-family: var(--seele-ui); font-size: 14px; font-weight: 600;
@@ -1943,9 +1946,9 @@
 #tela-boot:has(.larga-hospedar) .boot-faixa-web {
   display: flex; align-items: center; gap: 14px;
   margin: 16px 16px 0; padding: 8px 8px 8px 18px;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-painel);
   font-family: var(--seele-mono); font-size: 12px; color: var(--seele-osso);
 }
 #tela-boot .boot-faixa-origem {
@@ -1994,14 +1997,14 @@
   display: flex; flex-direction: column; gap: 18px;
   flex: 1 1 360px; min-width: 0;
   margin: 0; padding: 28px;
-  border: 1px solid var(--seele-vidro-borda);
+  border: 1px solid var(--seele-linha);
   border-radius: var(--seele-raio-painel);
-  background: var(--seele-vidro);
+  background: var(--seele-negro-painel);
   grid-column: auto; grid-row: auto;
 }
 #tela-boot:not(:has(.inicio-introducao)) .boot-dir {
   flex-basis: 340px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--seele-laranja-nerv) 8%, transparent), var(--seele-vidro) 55%);
+  background: var(--seele-negro-painel);
 }
 #tela-boot:not(:has(.inicio-introducao)) .inicio-hospedar { display: contents; }
 
@@ -2016,7 +2019,7 @@
 #tela-boot .boot-painel-titulo {
   margin: 4px 0 0;
   font-family: var(--seele-display); font-weight: 700; font-size: 34px;
-  line-height: 1.1; letter-spacing: -0.045em; text-transform: none;
+  line-height: 1.1; letter-spacing: var(--seele-tracking-cartela); text-transform: none;
   color: var(--seele-osso);
 }
 #tela-boot:not(:has(.inicio-introducao)) .boot-dir > .boot-painel-cabeca .boot-hospedar-titulo { display: block; }
@@ -2058,7 +2061,7 @@
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-entrar {
   display: inline-flex; align-items: center; margin-left: auto;
   min-height: 36px; padding: 0 16px;
-  border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio-pilula);
+  border: 1px solid var(--seele-controle-borda); border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui); font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--seele-osso);
 }
@@ -2137,14 +2140,14 @@
 #tela-boot:not(:has(.inicio-introducao)) .boot-meu-servidor { order: 1; display: flex; flex-direction: column; gap: 14px; }
 #tela-boot:not(:has(.inicio-introducao)) #boot-meu-servidor-frase {
   display: flex; align-items: center; gap: 14px; margin: 0; padding: 14px 16px;
-  border: 1px solid var(--seele-vidro-borda); border-radius: var(--seele-raio-cartao); background: var(--seele-vidro);
+  border: 1px solid var(--seele-linha); border-radius: var(--seele-raio-cartao); background: var(--seele-negro-absoluto);
   font-family: var(--seele-ui); font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--seele-osso);
 }
 #tela-boot:not(:has(.inicio-introducao)) .boot-hospedar-frase { order: 0; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-terminal {
   order: 2; margin: auto 0 0; padding: 14px 16px; overflow-x: auto;
   border: 1px solid var(--seele-vidro-borda); border-radius: var(--seele-raio); background: var(--seele-campo);
-  font-family: var(--seele-mono); font-size: 12px; line-height: 1.8; color: var(--seele-osso);
+  font-family: var(--seele-codigo); font-size: 12px; line-height: 1.8; color: var(--seele-osso);
 }
 #tela-boot .boot-terminal-nota { color: var(--seele-rotulo-painel); }
 #tela-boot .boot-terminal-cifrao { color: var(--seele-laranja-nerv); }
@@ -2156,7 +2159,7 @@
 #tela-boot .boot-identidade-frase { margin: 0; font-family: var(--seele-ui); font-size: 14px; line-height: 1.6; color: var(--seele-osso-apagado); }
 #tela-boot .boot-identidade-cartao {
   display: flex; align-items: center; gap: 14px; padding: 14px 16px;
-  border: 1px solid var(--seele-vidro-borda); border-radius: var(--seele-raio-cartao); background: var(--seele-vidro);
+  border: 1px solid var(--seele-linha); border-radius: var(--seele-raio-cartao); background: var(--seele-negro-absoluto);
 }
 #tela-boot .boot-identidade-avatar {
   flex: 0 0 auto; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;

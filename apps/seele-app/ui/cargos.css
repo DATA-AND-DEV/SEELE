@@ -124,14 +124,14 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
 .cargos-fechar:hover { background: var(--seele-controle-hover); }
 
 .cargos-fechar:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 3px;
 }
 
@@ -193,7 +193,7 @@
   color: var(--seele-rotulo-claro);
   background: none;
   border: 1px solid transparent;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -204,7 +204,7 @@
 }
 
 .cargos-aba:hover { color: var(--seele-osso); }
-.cargos-aba:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: -2px; }
+.cargos-aba:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -2px; }
 
 .cargos-estado {
   order: 4;
@@ -350,7 +350,7 @@
 }
 
 .cargos-item-botao:hover { background: var(--seele-controle); }
-.cargos-item-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-item-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 .cargos-item-botao[aria-current="true"] {
   background: var(--seele-controle-hover);
@@ -421,7 +421,7 @@
 .cargos-ordem-botao .glifo { width: 12px; height: 12px; fill: currentColor; }
 .cargos-ordem-subir .glifo { transform: rotate(180deg); }
 .cargos-ordem-botao:hover:not(:disabled) { background: var(--seele-controle-hover); }
-.cargos-ordem-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 1px; }
+.cargos-ordem-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 1px; }
 
 /* Desligado e ainda legível: o `title` diz o motivo, e o texto não some em
    cinza ilegível — o motivo também está escrito no detalhe. */
@@ -448,13 +448,13 @@
   color: var(--seele-osso);
   background: var(--seele-controle);
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .cargos-botao:hover:not(:disabled) { background: var(--seele-controle-hover); }
-.cargos-botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* NOVO CARGO fica no pé da lista, como no desenho. */
 .cargos-mestre > .cargos-botao { margin-top: auto; }
@@ -490,7 +490,7 @@
   cursor: pointer;
 }
 
-.cargos-voltar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-voltar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 .cargos-botoes {
   display: flex;
@@ -524,7 +524,7 @@
   overflow-wrap: anywhere;
 }
 
-.cargos-editor-titulo:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; border-radius: var(--seele-raio-miudo); }
+.cargos-editor-titulo:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; border-radius: var(--seele-raio-miudo); }
 
 .cargos-vazio {
   margin: 0;
@@ -679,7 +679,7 @@
 .cargos-botao[hidden] { display: none; }
 
 .cargos-chave {
-  font-family: var(--seele-mono);
+  font-family: var(--seele-codigo);
   font-size: var(--seele-t-micro);
   color: var(--seele-rotulo-claro);
 }
@@ -696,7 +696,7 @@
   gap: 2px;
   padding: 2px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
 }
 
 .cargos-opcao {
@@ -710,7 +710,7 @@
   min-height: 36px;
   white-space: nowrap;
   color: var(--seele-rotulo-painel);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 
@@ -727,7 +727,7 @@
 .cargos-opcao:has(input:checked) { color: var(--seele-osso); background: var(--seele-controle-hover); }
 .cargos-opcao-concede:has(input:checked) { color: var(--seele-fosforo); background: color-mix(in srgb, var(--seele-fosforo) 14%, transparent); }
 .cargos-opcao-restringe:has(input:checked) { color: var(--seele-laranja-claro); background: color-mix(in srgb, var(--seele-laranja-nerv) 16%, transparent); }
-.cargos-opcao:has(input:focus-visible) { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-opcao:has(input:focus-visible) { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .cargos-opcao:has(input:disabled) { cursor: not-allowed; }
 .cargos-opcao:has(input:disabled:not(:checked)) { color: var(--seele-linha-forte); }
 
@@ -826,7 +826,7 @@
   accent-color: var(--seele-laranja-nerv);
 }
 
-.cargos-atribuicao:has(input:focus-visible) { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.cargos-atribuicao:has(input:focus-visible) { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .cargos-atribuicao:has(input:disabled) { cursor: not-allowed; }
 
 .cargos-atribuicao-nome {

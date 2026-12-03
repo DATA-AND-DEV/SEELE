@@ -87,7 +87,7 @@
 .tunel-bloco[data-estado="fechada"] .tunel-linha,
 .tunel-bloco[data-estado="recusada"] .tunel-linha { color: var(--seele-vermelho-claro); }
 
-.tunel-porta { color: var(--seele-fosforo); font-family: var(--seele-mono); font-weight: 700; }
+.tunel-porta { color: var(--seele-fosforo); font-family: var(--seele-codigo); font-weight: 700; }
 .tunel-bloco[data-estado="fechada"] .tunel-porta,
 .tunel-bloco[data-estado="recusada"] .tunel-porta { color: var(--seele-vermelho-alerta); }
 
@@ -112,7 +112,7 @@
   min-height: 36px;
   padding: 0 18px;
   border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -123,4 +123,4 @@
   cursor: pointer;
 }
 .tunel-dispensar:not(:disabled):hover { background: var(--seele-controle-hover); }
-.tunel-dispensar:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.tunel-dispensar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }

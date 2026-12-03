@@ -362,7 +362,7 @@
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
 }
 
@@ -1023,7 +1023,7 @@ body[data-vendo-tela="sim"] .varredura {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-weight: 500;
@@ -1048,7 +1048,7 @@ body[data-vendo-tela="sim"] .varredura {
   min-height: 36px;
   padding: 0 14px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   font-family: var(--seele-ui);
   font-weight: 500;
@@ -1089,7 +1089,7 @@ body[data-vendo-tela="sim"] .varredura {
 #tela-sessao[data-vista="ligacao"] .operador {
   margin: 0;
   padding: 8px;
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio-painel);
   border: 1px solid var(--seele-controle-borda);
   background: color-mix(in srgb, var(--seele-osso) 5%, transparent);
 }
@@ -1175,7 +1175,7 @@ body[data-vendo-tela="sim"] .varredura {
 :root:not([data-casca="celular"]) #palco .chamada-palco-volume {
   min-height: 36px;
   border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
@@ -1230,7 +1230,7 @@ body[data-vendo-tela="sim"] .varredura {
   position: relative;
 }
 .chamada-cartao-abrir:hover { background: var(--seele-vidro); }
-.chamada-cartao-abrir:focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: -4px; }
+.chamada-cartao-abrir:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -4px; }
 .chamada-avatar-caixa { position: relative; flex: 0 0 auto; display: inline-flex; }
 :root:not([data-casca="celular"]) .chamada-avatar {
   width: 72px;

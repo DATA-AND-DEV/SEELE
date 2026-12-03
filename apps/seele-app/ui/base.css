@@ -198,7 +198,7 @@ input:focus {
 /* O foco do teclado nos campos também tem anel: a cor da borda sozinha, de 1px, é pouco para quem navega por Tab (a bancada de área útil
    mede o anel de cada parada). O clique do ponteiro continua só com a borda. */
 input:focus-visible {
-  outline: 2px solid var(--seele-laranja-nerv);
+  outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 1px;
 }
 
@@ -289,7 +289,7 @@ input:focus-visible {
 .teste-de-conexao-estado[data-tipo="erro"] { color: var(--seele-vermelho-alerta); }
 
 .botao:disabled { opacity: 0.5; cursor: default; }
-.botao:focus-visible { outline: 2px solid var(--seele-osso); outline-offset: 2px; }
+.botao:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
 /* O secundário: mesmo alvo, peso menor.
  *
@@ -774,7 +774,7 @@ button { cursor: pointer; }
 button:not(:disabled):hover { border-color: var(--seele-laranja-nerv); }
 button:active:not(:disabled) { background: var(--seele-selected); }
 button:disabled { cursor: default; opacity: .55; }
-:where(button, input, select, textarea, summary, a):focus-visible { outline: 2px solid var(--seele-laranja-nerv); outline-offset: 3px; }
+:where(button, input, select, textarea, summary, a):focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 3px; }
 input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select {
   min-height: 40px; padding: 8px 12px; border: 1px solid var(--seele-linha-forte); background: var(--seele-negro-absoluto); color: var(--seele-osso); min-width: 0;
 }
