@@ -34,8 +34,11 @@
     type: "button",
     "aria-label": PALAVRAS.anexar,
     onclick: () => CELULAR.ajudante("folhaDeAnexar")(() => doDesktop("botao-anexar").click()),
-  }, glifo("anexo"));
+  }, CELULAR.icone("mais"));
   doDesktop("form-mensagem").prepend(anexar);
+  // O ENVIAR com o avião de papel do protótipo; a seta do desktop fica no
+  // botão, escondida (`celular-sessao.css`).
+  doDesktop("botao-enviar").append(CELULAR.icone("enviar"));
 
   // O texto de exemplo do desktop promete que o Enter envia. Um MOD pode
   // escrever o dele no mesmo campo (a região `compositor`), e esse fica.

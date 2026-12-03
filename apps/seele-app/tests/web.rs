@@ -1210,11 +1210,6 @@ const ENDERECOS_DA_PAGINA: &[(&str, &str, &str)] = &[
         "o namespace do SVG (as folhas do celular)",
     ),
     (
-        "ui/celular-voz.js",
-        "http://www.w3.org",
-        "o namespace do SVG (a voz do celular)",
-    ),
-    (
         "ui/mods-superficies.js",
         "http://www.w3.org",
         "o namespace do SVG (as superfícies de MOD)",

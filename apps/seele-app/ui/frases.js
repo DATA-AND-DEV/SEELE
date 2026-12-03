@@ -3852,11 +3852,14 @@ const FRASES_DO_CELULAR = Object.freeze({
   // a saída é um botão sempre à vista, e não o Esc, que o iPhone não tem.
   cinema: Object.freeze({
     sair: "Sair da tela cheia", girar: "Vire o celular para ampliar.",
+    // O selo da barra de cima do visualizador do protótipo (`celular-tela`).
+    aoVivo: "Ao vivo",
     voltar: "Voltar à imagem", abrir: "Abrir em tela cheia", preparando: "Preparando…",
     indisponivel: "Ampliado na página; tela cheia indisponível neste navegador.",
   }),
   voz: Object.freeze({
-    abas: { servidor: "Servidor", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
+    // Os nomes do protótipo aprovado (`main.tsx`, `ss-mobile-dock`): a primeira é a gaveta dos canais.
+    abas: { servidor: "Canais", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
     secoes: "seções",
     mic: "Microfone",
     mudo: "Microfone desligado",
@@ -3875,6 +3878,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     segurarParaFalar: "Segurar para falar",
     fala: (quem) => `${quem} fala`,
     naSala: (n) => `${n} na sala`,
+    // A linha de estado da CHAMADA, como no protótipo («3 na chamada»).
+    naChamada: (n) => `${n} na chamada`,
     sinal: (n) => `sinal ${n}`,
     // Com o enlace caído (spec §2.5), no lugar de quem fala.
     reconectando: "Sem som. Reconectando…",
@@ -3891,6 +3896,9 @@ const FRASES_DO_CELULAR = Object.freeze({
     salasECanais: NO_COMPUTADOR.salasECanais[0],
     foraSalas: NO_COMPUTADOR.salasECanais[1],
     mudoNaoRespondeu: "O botão «Mudo» não respondeu, e a entrada na sala não foi feita.",
+    // A gaveta dos canais (protótipo aprovado, `main.tsx`): o X e o véu fecham.
+    fecharCanais: "Fechar canais",
+    canaisDeTexto: "Canais de texto",
   }),
   conversa: Object.freeze({
     escrever: (canal) => `Escrever em #${canal}`,
@@ -4006,8 +4014,19 @@ const FRASES_DO_CELULAR = Object.freeze({
       impressaoNota: "É a mesma que o SEELE do dono do servidor mostra. Quem atender com outra é recusado.",
       versao: "Versão",
       vale: "Validade do link",
-      apelido: "Como você quer aparecer",
-      primeiraEntrada: "Sua identidade fica neste navegador. Não é transferida para outro aparelho.",
+      // O convite do protótipo aprovado (`main.tsx`, a tela de entrar pelo
+      // link): a linha de cima, a frase de onde o servidor mora, a pergunta e
+      // a caixa do navegador. O título continua com o endereço: antes de
+      // conectar o app não sabe o nome do servidor.
+      sobre: "Você recebeu um convite",
+      ondeMora: "Funciona no computador de quem hospeda o servidor.",
+      detalhes: "Detalhes técnicos",
+      pergunta: "Como você quer aparecer?",
+      apelido: "Seu nome",
+      apelidoAjuda: "É o nome que as pessoas do servidor vão ver. Não pedimos e-mail nem cadastro.",
+      noNavegador: "No navegador você entra por convite.",
+      paraHospedar: "Para hospedar um servidor seu, use o app do SEELE no computador.",
+      primeiraEntrada: "Sua identidade fica guardada neste navegador, neste aparelho. Apagar os dados do site apaga a identidade junto.",
       entrar: "Entrar",
       // A senha do servidor, pedida depois de uma credencial recusada: as
       // mesmas palavras da entrada do app (`FRASES_DA_SENHA_NA_ENTRADA`).
