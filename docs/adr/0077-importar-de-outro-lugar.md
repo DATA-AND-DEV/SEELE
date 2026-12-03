@@ -102,8 +102,12 @@ Protocolo 16, depois do bloco do servidor cego: `ImportarCargo`,
 Cada `corpo` vai como o blob de `seele_proto::cego::cifrar_corpo`, com a chave
 da época, e a AD prende o canal e o **autor: a pessoa importada** (é ela quem
 aparece como autora, e é contra ela que todo membro confere). O anexo vai pela
-cifra de anexo do cego. O servidor guarda o que recebeu e não lê. O que ele
-ainda vê é o que o ADR 0076 já diz: quem é o dono, quando, e o tamanho.
+cifra de anexo do cego. A chave é a da época atual do chaveiro da sala do dono,
+relida a cada verbo; sem ela, o app recusa com `falta-a-chave` e nada sai. O
+servidor guarda o que recebeu e não lê, e **recusa o claro**: um lote com um
+corpo que não é envelope cego, ou um anexo histórico em claro, volta como
+`servidor-cego` e nada é gravado (a regra do envio comum). O que ele ainda vê é
+o que o ADR 0076 já diz: quem é o dono, quando, e o tamanho.
 
 ### 7. Pessoas importadas
 
