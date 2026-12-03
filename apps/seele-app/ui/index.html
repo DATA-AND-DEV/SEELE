@@ -59,6 +59,7 @@
 -->
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="tela-boot.css">
+<link rel="stylesheet" href="boas-vindas.css">
 <link rel="stylesheet" href="tela-antes-de-hospedar.css">
 <link rel="stylesheet" href="tela-sessao.css">
 <link rel="stylesheet" href="camada-alerta.css">
@@ -399,6 +400,34 @@
     </div>
 
     </header>
+
+    <!--
+      **A boas-vindas** (ADR 0077; o protótipo aprovado da 2.0,
+      `desktop-boas-vindas.png`): LE acenando para quem chega, com o título e o
+      subtítulo do protótipo.
+
+      Só na primeira abertura, e quem decide isso é o CSS (`boas-vindas.css`),
+      sem script novo: a seção aparece enquanto a lista de servidores diz que
+      ainda não há nenhum (`#boot-servidores-vazio` visível, que é o que
+      `camada-servidores.js` já escreve). O `hidden` daquela nota nasce posto, e
+      por isso quem já tem servidor não vê a boas-vindas piscar ao abrir.
+
+      Só no computador: o celular entra pelo convite (`celular-entrada.js`), e o
+      protótipo não põe a LE na entrada do celular.
+
+      A LE é WebP transparente com até duas vezes a largura exibida (até 260 px
+      na tela, 520 px no arquivo); o brilho laranja e a sombra de chão são CSS.
+    -->
+    <section class="boas-vindas" aria-labelledby="boas-vindas-titulo">
+      <div class="boas-vindas-texto">
+        <h1 id="boas-vindas-titulo" class="boas-vindas-titulo">Boas-vindas ao SEELE</h1>
+        <p class="boas-vindas-lead">Os servidores funcionam no computador de quem hospeda. Para entrar, você só precisa de um nome. Não pedimos e-mail nem senha.</p>
+      </div>
+      <figure class="boas-vindas-arte">
+        <img src="le-oi-260.webp" srcset="le-oi-260.webp 1x, le-oi-520.webp 2x"
+             width="260" height="322" alt="LE acena para quem chega." decoding="async">
+      </figure>
+    </section>
 
     <div class="boot-colunas">
       <nav class="boot-coluna boot-esq" aria-label="Servidores e conversas">

@@ -1,0 +1,119 @@
+/* SEELE · a boas-vindas da entrada (`.boas-vindas`, dentro de `#tela-boot`).
+
+   O herói do protótipo aprovado da 2.0 (`desktop-boas-vindas.png`, `Entry.tsx`,
+   `entry.css`): título e subtítulo à esquerda, LE acenando à direita, com o
+   brilho laranja atrás dela e a sombra de chão sob os pés desenhados aqui, e
+   não na imagem (ADR 0077). Só variáveis de `tokens.css`: o tema que troca o
+   laranja troca o brilho junto.
+
+   **Quando aparece.** Na primeira abertura, que é quando a lista de servidores
+   ainda está vazia: `camada-servidores.js` já mostra `#boot-servidores-vazio`
+   exatamente aí, e o `:has()` lê isso sem script novo. A nota nasce `hidden`,
+   então a boas-vindas também nasce escondida e só entra quando a lista
+   respondeu que não há servidor — quem já tem servidor nunca a vê piscar.
+
+   **Onde não aparece.** No celular: ele entra pelo convite, em
+   `celular-entrada.js`, e o protótipo não põe a LE na entrada do celular. */
+
+.boas-vindas {
+  display: none;
+}
+
+:root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--seele-e4);
+  padding: var(--seele-e3) var(--seele-e4) var(--seele-e2);
+}
+
+.boas-vindas-texto {
+  display: grid;
+  gap: var(--seele-e2);
+  justify-items: start;
+}
+
+.boas-vindas-titulo {
+  margin: 0;
+  color: var(--seele-osso);
+  font-family: var(--seele-display);
+  font-weight: 650;
+  font-size: 52px;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.boas-vindas-lead {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--seele-osso-apagado);
+  font-family: var(--seele-ui);
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+/* A LE: até 260 px de largura, que é o 1x do arquivo; o 2x é o de 520. */
+.boas-vindas-arte {
+  position: relative;
+  isolation: isolate;
+  justify-self: center;
+  width: clamp(160px, 18vw, 260px);
+  margin: 0;
+}
+
+.boas-vindas-arte img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.boas-vindas-arte::before,
+.boas-vindas-arte::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* O brilho: o laranja da casa a 14%, no peito dela, e nunca até a borda. */
+.boas-vindas-arte::before {
+  inset: 0;
+  background: radial-gradient(ellipse 48% 45% at 53% 48%,
+    color-mix(in srgb, var(--seele-laranja-nerv) 14%, transparent), transparent 75%);
+}
+
+/* A sombra de chão: sob o pé de apoio (à direita, como no protótipo). */
+.boas-vindas-arte::after {
+  width: 38%;
+  height: 6%;
+  left: 62%;
+  top: 98.4%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, rgb(0 0 0 / 0.48), transparent 70%);
+  filter: blur(2px);
+}
+
+/* Janela estreita: a LE vai para cima do título, menor, como no protótipo. */
+@media (max-width: 720px) {
+  :root:not([data-casca="celular"]) #tela-boot:has(#boot-servidores-vazio:not([hidden])) .boas-vindas {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: var(--seele-e2);
+  }
+  .boas-vindas-titulo {
+    font-size: 36px;
+  }
+  .boas-vindas-arte {
+    order: -1;
+    width: min(50vw, 200px);
+  }
+}
+
+/* Alto contraste: o brilho e a sombra são decoração, e o sistema pinta por cima. */
+@media (forced-colors: active) {
+  .boas-vindas-arte::before,
+  .boas-vindas-arte::after {
+    display: none;
+  }
+}

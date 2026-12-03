@@ -150,6 +150,13 @@
   :where(:root[data-casca="celular"]) #tela-boot #boot-codigo-valor { font-size: calc(15px * var(--cel-escala)); }
 }
 
+/* boas-vindas.css */
+:where(:root[data-casca="celular"]) .boas-vindas-titulo { font-size: calc(52px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .boas-vindas-lead { font-size: calc(17px * var(--cel-escala)); }
+@media (max-width: 720px) {
+  :where(:root[data-casca="celular"]) .boas-vindas-titulo { font-size: calc(36px * var(--cel-escala)); }
+}
+
 /* tela-antes-de-hospedar.css */
 :where(:root[data-casca="celular"]) .antes-linha-texto { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .antes-linha-feito { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
