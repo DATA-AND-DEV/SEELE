@@ -1239,6 +1239,8 @@
 :root[data-casca="celular"] #vista-conversa #linha-servidor {
   display: block;
   min-width: 0;
+  /* Sem a margem negativa do desktop: o servidor termina antes do canal. */
+  margin: 0;
   overflow: hidden;
   font-family: var(--seele-ui);
   font-size: calc(11px * var(--cel-escala));
@@ -1254,7 +1256,9 @@
   /* O toque no nome abre a folha de renomear: 44 de alvo, com o texto colado
      ao servidor em cima pela margem negativa. */
   min-height: var(--cel-alvo);
-  margin: -9px 0 -9px;
+  /* Só para baixo: em cima ele começaria antes do fim do servidor, que tem de
+     ficar acima do canal (bancada do celular, `menu-do-servidor`). */
+  margin: 0 0 -9px;
   padding: 0;
   overflow: hidden;
   font-family: var(--seele-display);
