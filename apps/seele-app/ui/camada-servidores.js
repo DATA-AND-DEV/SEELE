@@ -37,6 +37,22 @@ function quandoFoi(segundos) {
   return `há ${Math.floor(passou / 86_400)} d`;
 }
 
+/**
+ * A sigla de duas letras de um servidor guardado, como o «CV» do protótipo
+ * (`Entry.tsx`, `iniciais`): as iniciais das duas primeiras palavras do nome,
+ * sem «do», «da», «de», «e»; sem nome, as duas primeiras do endereço.
+ */
+function siglaDoConhecido(conhecido) {
+  const nome = (conhecido.nome ?? "").trim();
+  if (nome) {
+    const palavras = nome.split(/\s+/).filter((p) => !/^(d[aeo]s?|e)$/i.test(p));
+    const letras = palavras.slice(0, 2).map((p) => Array.from(p)[0] ?? "").join("");
+    if (palavras.length === 1) return Array.from(palavras[0]).slice(0, 2).join("").toLocaleUpperCase("pt-BR");
+    if (letras) return letras.toLocaleUpperCase("pt-BR");
+  }
+  return Array.from(siglaDoAlvo(conhecido.alvo)).slice(0, 2).join("");
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
 function linhaDoServidor(conhecido) {
   const item = elemento("li");
@@ -59,7 +75,7 @@ function linhaDoServidor(conhecido) {
   // A sigla continua sendo o que aparece sem imagem, e passa a sair do nome
   // quando ele existe: `CA` de «Casa» é o que alguém reconhece, e `19` de
   // `192.168.0.39` não é nada.
-  const ladrilho = elemento("span", "servidor-sigla", Array.from(siglaDoAlvo(nome))[0] ?? "");
+  const ladrilho = elemento("span", "servidor-sigla", siglaDoConhecido(conhecido));
   if (conhecido.icone) {
     ladrilho.style.backgroundImage = `url(${uriDeIcone(conhecido.icone)})`;
     ladrilho.textContent = "";
@@ -80,7 +96,8 @@ function linhaDoServidor(conhecido) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      const entrar = elemento("span", "servidor-entrar", "Entrar");
+      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»).
+      const entrar = elemento("span", "servidor-entrar", "Abrir →");
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),

@@ -2239,3 +2239,22 @@
   }
   #tela-boot:not(:has(.inicio-introducao)) .amigo-acoes { justify-content: flex-end; }
 }
+
+/* Fidelidade ao protótipo («Seus servidores», `Entry.tsx`): a sigla em laranja
+   no quadrado escuro, e «Abrir →» como texto laranja, sem moldura de botão (o
+   botão é a linha inteira). */
+#tela-boot .boot-esq .servidor-sigla:not([data-com-imagem="sim"]) {
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--seele-osso) 7%, transparent);
+  color: var(--seele-laranja-nerv);
+}
+#tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-entrar {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--seele-laranja-nerv);
+  font-size: 12px;
+  font-weight: 600;
+}
+#tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-linha:hover .servidor-entrar { background: transparent; color: var(--seele-laranja-claro); }
