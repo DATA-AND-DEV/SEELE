@@ -116,12 +116,18 @@ fn a_marca_servida_pelo_app_e_a_marca_de_design() {
     // onde vêm: antes de `design/marca/{simbolo,muda,assinatura}.svg`, os dois
     // nós; agora da Chama.
     for (origem, servida) in [
-        ("design/chama/chama.svg", "apps/seele-app/ui/marca-simbolo.svg"),
+        (
+            "design/chama/chama.svg",
+            "apps/seele-app/ui/marca-simbolo.svg",
+        ),
         (
             "design/chama/assinatura.svg",
             "apps/seele-app/ui/marca-assinatura.svg",
         ),
-        ("design/chama/chama-muda.svg", "apps/seele-app/ui/marca-muda.svg"),
+        (
+            "design/chama/chama-muda.svg",
+            "apps/seele-app/ui/marca-muda.svg",
+        ),
     ] {
         assert_eq!(
             ler(origem),
@@ -315,7 +321,12 @@ fn cada_faixa_de_icone_aguenta_os_pixeis_dela() {
 
     let completo = desenho(&ler("design/chama/chama.svg")).to_owned();
     let brilhos = elementos(&completo, "circle", |c| c.contains(OLHO));
-    assert_eq!(brilhos.len(), 2, "a Chama completa tem {} brilhos", brilhos.len());
+    assert_eq!(
+        brilhos.len(),
+        2,
+        "a Chama completa tem {} brilhos",
+        brilhos.len()
+    );
     for brilho in brilhos {
         let r = atributo(brilho, "r", "chama.svg");
         assert!(
@@ -331,7 +342,12 @@ fn cada_faixa_de_icone_aguenta_os_pixeis_dela() {
         "a Chama das pupilas ainda tem esclera ou brilho, que a 32 px são cinza"
     );
     let pupilas = elementos(&pontos, "circle", |c| c.contains(PUPILA));
-    assert_eq!(pupilas.len(), 2, "a Chama das pupilas tem {} pupilas", pupilas.len());
+    assert_eq!(
+        pupilas.len(),
+        2,
+        "a Chama das pupilas tem {} pupilas",
+        pupilas.len()
+    );
     let (a, b) = (pupilas[0], pupilas[1]);
     let (ra, rb) = (
         atributo(a, "r", "chama-pontos.svg"),
@@ -353,7 +369,9 @@ fn cada_faixa_de_icone_aguenta_os_pixeis_dela() {
 
     let muda = desenho(&ler("design/chama/chama-muda.svg")).to_owned();
     assert_eq!(
-        muda.matches("<path").count() + muda.matches("<ellipse").count() + muda.matches("<circle").count(),
+        muda.matches("<path").count()
+            + muda.matches("<ellipse").count()
+            + muda.matches("<circle").count(),
         2,
         "a forma muda é coroa e corpo, e nada mais"
     );

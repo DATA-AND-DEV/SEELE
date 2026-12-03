@@ -6475,7 +6475,8 @@ console.log(JSON.stringify({
     }
     let com_prazo = frase("comPrazo");
     assert!(
-        com_prazo.contains("Depois disso, a pessoa pode voltar") && !com_prazo.contains("para sempre"),
+        com_prazo.contains("Depois disso, a pessoa pode voltar")
+            && !com_prazo.contains("para sempre"),
         "a timed ban does not say it lifts by itself:\n{com_prazo}"
     );
 }
@@ -7381,7 +7382,10 @@ console.log(JSON.stringify({
         ),
         "o canal em que a pessoa foi chamada não o diz com texto"
     );
-    assert_eq!(marca("umaChamada").2, "1 mensagem não lida, 1 menciona você");
+    assert_eq!(
+        marca("umaChamada").2,
+        "1 mensagem não lida, 1 menciona você"
+    );
     assert_eq!(
         marca("muitas").1,
         "99+",
@@ -8279,10 +8283,7 @@ fn destroying_a_room_says_what_it_does_to_the_people_and_to_the_other_room() {
     let voice_room = body_of(&scripts(), "function consequenciaDeApagarVoiceRoom");
     for (what, needle) in [
         ("how many people are inside", "voice_room.people.length"),
-        (
-            "that it happens mid-sentence",
-            "no meio da conversa",
-        ),
+        ("that it happens mid-sentence", "no meio da conversa"),
         ("that they are told", "aviso"),
         ("that the bound Channel survives", "não é apagado junto"),
         (
@@ -8305,7 +8306,10 @@ fn destroying_a_room_says_what_it_does_to_the_people_and_to_the_other_room() {
             "that no screen brings the writing back",
             "recuperá-las depois",
         ),
-        ("what happens to whoever is reading it", "deixar de ver o canal"),
+        (
+            "what happens to whoever is reading it",
+            "deixar de ver o canal",
+        ),
         ("which rooms come out without o canal", "sem canal"),
     ] {
         assert!(
@@ -15242,7 +15246,8 @@ fn sem_nome_o_primeiro_conectar_pergunta_antes() {
         .map(literals_in)
         .unwrap_or_default();
     assert_eq!(
-        escrita, "Você vai entrar com um nome criado a partir da sua identidade. Dá para trocar no perfil.",
+        escrita,
+        "Você vai entrar com um nome criado a partir da sua identidade. Dá para trocar no perfil.",
         "`frases.js` não diz mais com que nome entra quem fecha a pergunta sem \
          responder"
     );
