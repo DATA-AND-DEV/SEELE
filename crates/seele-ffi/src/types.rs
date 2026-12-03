@@ -381,6 +381,9 @@ pub enum MotivoDaRecusa {
     /// A moderação apagou esta mensagem enquanto quem a escreveu estava fora, e
     /// a repetição não a traz de volta. Tentar de novo nunca passa.
     Apagada,
+    /// O servidor é cego e a mensagem não saiu cifrada (ADR 0076): nada foi
+    /// guardado.
+    ServidorCego,
 }
 
 impl From<seele_core::MessageRefusal> for MotivoDaRecusa {
@@ -391,6 +394,7 @@ impl From<seele_core::MessageRefusal> for MotivoDaRecusa {
             seele_core::MessageRefusal::TooLong { limit } => Self::TooLong { limit },
             seele_core::MessageRefusal::StorageFailed => Self::StorageFailed,
             seele_core::MessageRefusal::Apagada => Self::Apagada,
+            seele_core::MessageRefusal::ServidorCego => Self::ServidorCego,
         }
     }
 }

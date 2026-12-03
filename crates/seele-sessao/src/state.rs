@@ -2200,6 +2200,16 @@ impl Room {
             | ServerMessage::NuvemLigada
             | ServerMessage::NuvemDesligada { .. }
             | ServerMessage::NuvemSuaVez => {}
+            // O servidor cego (ADR 0076): o chaveiro do grupo é da casca
+            // (`seele_sessao::cego`), e não do retrato da sala.
+            ServerMessage::CegoEstado { .. }
+            | ServerMessage::CegoChaves { .. }
+            | ServerMessage::CegoGire { .. }
+            | ServerMessage::CegoFaltaChave { .. }
+            | ServerMessage::CegoEnvelopeDoConvite { .. }
+            | ServerMessage::CegoConviteCriado { .. }
+            | ServerMessage::CegoRemetente { .. }
+            | ServerMessage::CegoRecusado { .. } => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —

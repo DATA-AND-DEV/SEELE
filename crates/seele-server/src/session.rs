@@ -5163,6 +5163,15 @@ async fn run_session(
                         }
                     }
 
+                    // O servidor cego (ADR 0076). Num servidor em claro, só a
+                    // recusa: nada disto vale.
+                    ClientMessage::CegoNovaEpoca { .. }
+                    | ClientMessage::CegoEntregar { .. }
+                    | ClientMessage::CegoCriarConvite { .. }
+                    | ClientMessage::CegoPedirRemetente => {
+                        tracing::debug!(pessoa = %session.person, "pedido cego num servidor em claro");
+                    }
+
                     // The handshake is over. Repeating it is a protocol
                     // violation, not a re-authentication.
                     //
