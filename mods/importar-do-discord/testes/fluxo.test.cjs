@@ -42,7 +42,21 @@ test("o manifesto pede o poder importar, só no app, com as três origens", () =
 });
 
 /** A janela de mentira: o produto, do ponto de vista do MOD. */
-function criarJanela({ falso, s, aceite = true, dono = true, chaveJaGuardada = false }) {
+function criarJanela({ falso, s, aceite = true, dono = true, chaveJaGuardada = false, respostas = null }) {
+  // A regra da casca (base.js, `exigirOCliqueDepoisDeRecusar`): uma janela
+  // que a pessoa recusou só reabre com o bilhete do clique, que só existe na
+  // mesma volta do ouvinte do `botao`, antes de qualquer `await`.
+  let naVolta = false;
+  const pedeClique = { aceite: false, chave: false };
+  const janela = async (qual, decide) => {
+    if (pedeClique[qual] && !naVolta) throw { erro: "fora-de-um-clique" };
+    const sim = await decide();
+    pedeClique[qual] = !sim;
+    return sim;
+  };
+  // Respostas da pessoa, na ordem: `respostas.aceite = [false, true]` recusa a
+  // primeira tela do aceite e aceita a segunda.
+  const proxima = (qual, padrao) => (respostas?.[qual]?.length ? respostas[qual].shift() : padrao);
   let ouvinte = null;
   const montagens = [];
   const avisos = [];
@@ -89,13 +103,16 @@ function criarJanela({ falso, s, aceite = true, dono = true, chaveJaGuardada = f
     importar: {
       dono: async () => ({ dono, cego: false }),
       aceite: async () => {
-        if (!aceite) throw new Error("recusado");
+        const sim = await janela("aceite", async () => proxima("aceite", aceite));
+        if (!sim) throw new Error("recusado");
         return { aceito: true };
       },
       chave: {
         // A janela do produto: a pessoa cola, o valor vai ao cofre, e o MOD só sabe que deu certo.
         pedir: async (pedido) => {
           registrar("chave.pedir", pedido);
+          const colou = await janela("chave", async () => proxima("chave", true));
+          if (!colou) return null;
           cofre[pedido.nome] = TOKEN;
           return { guardada: true };
         },
@@ -130,7 +147,15 @@ function criarJanela({ falso, s, aceite = true, dono = true, chaveJaGuardada = f
   const titulo = () => ultima().find((n) => n.forma === "titulo")?.dentro ?? "";
   const ocupado = () => ultima().some((n) => n.chave === "ocupado");
   const aviso = () => ultima().find((n) => n.chave === "aviso")?.dentro ?? "";
-  const emitir = (evento) => ouvinte(evento);
+  const emitir = (evento) => {
+    // O bilhete vale só na parte síncrona do ouvinte.
+    naVolta = evento.nome === "botao";
+    try {
+      return ouvinte(evento);
+    } finally {
+      naVolta = false;
+    }
+  };
   async function esperarAte(pred, o_que) {
     const limite = Date.now() + 10000;
     while (!pred()) {
@@ -229,6 +254,31 @@ test("o aceite recusado não importa nada, e diz isso", async () => {
     assert.equal(j.cofre.discord, null, "nem a chave foi pedida");
     assert.equal(falso.pedidos.length, 0);
     assert.equal(s.chamadas.length, 0);
+  } finally {
+    await falso.fechar();
+  }
+});
+
+test("depois de um «agora não», o aceite e a chave reabrem pelo clique (o bilhete da volta)", async () => {
+  const falso = await iniciar({ token: TOKEN });
+  try {
+    const j = criarJanela({ falso, s: criarSeele(), respostas: { aceite: [false, true], chave: [false, true] } });
+    await j.esperarAte(() => j.contribuicoes.length === 1, "a entrada");
+    j.emitir({ nome: "acao", acao: "abrir-importador" });
+    await j.esperarAte(() => j.titulo() === "IMPORTAR DO DISCORD", "o início");
+    // 1. Recusa o aceite; o segundo COMEÇAR reabre, porque o MOD o chama na volta do clique.
+    j.emitir({ nome: "botao", chave: "comecar" });
+    await j.esperarAte(() => j.aviso().includes("nada foi importado"), "a frase da recusa");
+    await j.esperarAte(() => !j.ocupado(), "o fim do passo");
+    j.emitir({ nome: "botao", chave: "comecar" });
+    // 2. Aceita, e a primeira janela da chave (sem clique) a pessoa fecha sem colar.
+    await j.esperarAte(() => j.aviso().includes("COLAR A CHAVE DO ROBÔ"), "o aviso sem a chave");
+    await j.esperarAte(() => !j.ocupado(), "o fim do passo");
+    assert.ok(j.textoDe(j.ultima()).includes("\"colar-chave\""), "o botão de colar a chave");
+    // 3. O botão reabre a janela da chave, com o bilhete do clique.
+    j.emitir({ nome: "botao", chave: "colar-chave" });
+    await j.esperarAte(() => j.cofre.discord === TOKEN, "a chave guardada");
+    await j.esperarAte(() => j.titulo() === "QUAL SERVIDOR DO DISCORD?", "a lista de servidores");
   } finally {
     await falso.fechar();
   }

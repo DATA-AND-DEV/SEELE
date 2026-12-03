@@ -1270,7 +1270,7 @@ function telaDoGuia() {
       ? { forma: "link", chave: "convite", endereco: convite, dentro: "CONVIDAR O ROBÔ PARA UM SERVIDOR" }
       : texto("sem-convite", "O link de convite aparece aqui depois que você cola a chave do robô."),
     texto("manual", "Prefere montar o convite à mão? No portal, em «OAuth2», marque «bot» e, em permissões, só «View Channels» e «Read Message History»."),
-    { forma: "acoes", chave: "a", dentro: [botao("comecar", "COLAR A CHAVE DO ROBÔ"), botao("voltar", "VOLTAR")] },
+    { forma: "acoes", chave: "a", dentro: [botao("colar-chave", "COLAR A CHAVE DO ROBÔ"), botao("voltar", "VOLTAR")] },
   ];
 }
 
@@ -1291,7 +1291,10 @@ function telaDeInicio() {
   if (ui.cego) {
     nos.push(texto("cego", "Este servidor guarda tudo cifrado: as mensagens são cifradas neste computador antes de sair, como as que você escreve."));
   }
-  nos.push({ forma: "acoes", chave: "a", dentro: [botao("comecar", "COMEÇAR"), botao("guia", "COMO CRIAR O ROBÔ")] });
+  const acoes = ui.semChave
+    ? [botao("colar-chave", "COLAR A CHAVE DO ROBÔ"), botao("guia", "COMO CRIAR O ROBÔ")]
+    : [botao("comecar", "COMEÇAR"), botao("guia", "COMO CRIAR O ROBÔ")];
+  nos.push({ forma: "acoes", chave: "a", dentro: acoes });
   return nos;
 }
 
@@ -1461,28 +1464,69 @@ async function abrir() {
   await ui.pagina.mostrar();
 }
 
-/** O aceite, a chave e a lista de servidores. */
-async function comecar() {
+/** O pedido da janela da chave, do produto. */
+function pedirAChave() {
+  return SeeleUI.importar.chave.pedir({
+    nome: CHAVE,
+    titulo: "Chave do robô do Discord",
+    explicacao: "Cole a chave que o Discord mostrou em «Bot» › «Reset Token». Ela fica guardada só neste computador e é usada só para ler o seu servidor do Discord.",
+  });
+}
+
+/**
+ * O aceite, a chave e a lista de servidores.
+ *
+ * **O aceite chega já pedido** (`aceite`, a promessa): o clique em COMEÇAR o
+ * chama na mesma volta do ouvinte, antes de qualquer `await`, porque a casca
+ * só reabre uma janela recusada com o bilhete daquele clique — e o bilhete
+ * acaba na primeira espera. Pela mesma razão, a chave recusada antes volta
+ * pelo botão COLAR A CHAVE DO ROBÔ (`colarAChave`), e não daqui.
+ */
+async function comecar(aceite) {
   // 1. O aceite é a tela do produto: ela diz o que este mod vai fazer.
-  await SeeleUI.importar.aceite();
-  // 2. A chave: se ainda não há, a janela do produto pede.
+  await aceite;
+  // 2. A chave: se ainda não há, a janela do produto pede (a primeira vez
+  // abre sem clique; depois de um «agora não», só pelo botão).
   let tem = await SeeleUI.importar.chave.tem(CHAVE);
   if (tem && typeof tem === "object") tem = tem.tem === true;
   if (!tem) {
-    const r = await SeeleUI.importar.chave.pedir({
-      nome: CHAVE,
-      titulo: "Chave do robô do Discord",
-      explicacao: "Cole a chave que o Discord mostrou em «Bot» › «Reset Token». Ela fica guardada só neste computador e é usada só para ler o seu servidor do Discord.",
-    });
+    let r = null;
+    try {
+      r = await pedirAChave();
+    } catch (falha) {
+      if (motivoDe(falha) !== "fora-de-um-clique") throw falha;
+    }
     if (!r || r.guardada !== true) {
-      ui.aviso = "Sem a chave do robô não dá para ler o Discord. Veja o passo a passo.";
+      semAChave();
       return;
     }
   }
   await procurar();
 }
 
+/** A chave pedida de dentro do clique (`pedido`, já em voo). */
+async function colarAChave(pedido) {
+  const r = await pedido;
+  if (!r || r.guardada !== true) {
+    semAChave();
+    return;
+  }
+  await procurar();
+}
+
+function semAChave() {
+  ui.aviso = "Sem a chave do robô não dá para ler o Discord. Aperte COLAR A CHAVE DO ROBÔ quando tiver a chave, ou veja o passo a passo.";
+  ui.semChave = true;
+}
+
+/** O nome da recusa, venha ela como `{ erro }`, `{ Recusado }` ou `Error`. */
+function motivoDe(falha) {
+  const r = falha?.Recusado ?? falha?.recusado ?? falha;
+  return String(r?.motivo ?? r?.erro ?? r?.message ?? r ?? "");
+}
+
 async function procurar() {
+  ui.semChave = false;
   ui.robo = await importador.robo();
   ui.servidores = await importador.servidores();
   if (!ui.servidores.some((s) => s.id === ui.servidor)) ui.servidor = ui.servidores[0]?.id ?? "";
@@ -1493,7 +1537,8 @@ async function trocarChave() {
   await SeeleUI.importar.chave.esquecer(CHAVE);
   ui.robo = null;
   ui.servidores = [];
-  await comecar();
+  semAChave();
+  ui.aviso = "A chave antiga foi esquecida. Aperte COLAR A CHAVE DO ROBÔ para colar a nova.";
 }
 
 async function escolherServidor() {
@@ -1591,9 +1636,20 @@ function apertar(chave) {
       ui.tela = ui.servidores.length ? "servidores" : "inicio";
       desenhar();
       break;
-    case "comecar":
-      passo(comecar);
+    case "comecar": {
+      // Na mesma volta do clique, antes de qualquer `await` (ver `comecar`).
+      const aceite = SeeleUI.importar.aceite();
+      aceite.catch(() => {});
+      passo(() => comecar(aceite));
       break;
+    }
+    case "colar-chave": {
+      // Idem: a janela da chave reabre só com o bilhete deste clique.
+      const pedido = pedirAChave();
+      pedido.catch(() => {});
+      passo(() => colarAChave(pedido));
+      break;
+    }
     case "procurar":
       passo(procurar);
       break;
