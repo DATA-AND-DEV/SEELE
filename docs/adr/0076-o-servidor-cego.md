@@ -37,13 +37,15 @@ da versão, sem esconder; a interface diz os metadados, no painel do selo):
   membro alguém que ninguém convidou e receber a chave dele como receberia
   qualquer membro, ou dar o mesmo remetente de mídia a duas faixas. A defesa
   está nos apps, e é parcial: cada app recusa um remetente que já recebeu na
-  mesma época. **Na 2.0 é só isso.** A lista «quem tem a chave», que mostraria
-  a todos quem recebeu a chave da época (com a impressão de cada um), é
-  trabalho futuro: o app não a mostra, e o fio do 16 não leva a ninguém além de
-  quem sela a relação de quem recebeu (`CegoGire` e `CegoFaltaChave` vão só a
-  quem entrega; `CegoChaves` leva só os envelopes da própria pessoa). Sem ela,
-  um `seeled` adulterado que ponha alguém no grupo não é percebido pelos
-  membros. Uma transparência de chaves de verdade fica para depois dela.
+  mesma época. Na 2.0.0 era só isso. **Desde o fio 17**, a lista de quem tem
+  a chave (seção [A lista de quem tem a chave](#a-lista-de-quem-tem-a-chave))
+  mostra a cada membro quem recebeu a chave, quem a entregou e quando, com a
+  assinatura de quem entregou conferida no app: um estranho posto no grupo
+  pelo servidor aparece como uma entrada que não confere, ou que pede
+  conferência. Ela **detecta**, não impede: o servidor adulterado ainda
+  recebe a chave do estranho, e os membros veem o alarme. Uma transparência
+  de chaves de verdade (um registro só-de-acrescentar, auditado de fora)
+  continua para depois.
 - **Metadados.** O servidor continua sabendo **quem** está conectado, **de que
   IP**, **quando**, em que sala e canal, e **o tamanho** do que trafega (o
   texto vai enchido até múltiplos de 32 bytes, o que esconde o tamanho exato,
@@ -252,6 +254,9 @@ cego (lembrado pela impressão do certificado, ou o `cego=` do link); num
 servidor que ele ainda não conhece, o servidor recusa o claro de qualquer
 jeito e nada é guardado, mas aquele texto passou pela memória do servidor.
 
+Desde o fio 17, a lista de quem tem a chave acrescenta `CegoRegistrar` (app)
+e `CegoLista` (servidor), na seção dela abaixo.
+
 ### O banco
 
 Migração embutida (como todas): `config` ganha `cego`, `cego_grupo`,
@@ -259,6 +264,206 @@ Migração embutida (como todas): `config` ganha `cego`, `cego_grupo`,
 `cego_envelopes (epoca, pessoa, selado)`, `cego_materiais (pessoa, material)`
 e `cego_convites (token, envelope)`. As mensagens ficam em `mensagens.body`,
 como `cego1:…`; os anexos, como os blobs cifrados, na pasta de sempre.
+
+## A lista de quem tem a chave
+
+*Adendo de 03/12/2026, fio 17.*
+
+### A decisão
+
+O modelo de ameaça deixava de fora o servidor ativo e malicioso: um `seeled`
+adulterado pode pôr no grupo uma identidade que ninguém convidou, pedir a um
+membro que sele a chave para ela, e ler tudo dali em diante. O app sela para
+quem o servidor diz que é membro; sem uma lista, ninguém vê a mais.
+
+**Cada entrega da chave vira uma entrada assinada por quem a entregou**, e o
+servidor guarda essas entradas junto do envelope e as entrega a todos os
+membros. O app de cada membro confere a lista sozinho, sem confiar no
+servidor, e mostra quem tem a chave: o nome, quem o adicionou, quando, e um
+aviso quando algo não confere. O servidor pode **esconder** uma entrada ou
+**recusar** guardá-la, mas não consegue **mudá-la** nem **inventá-la** sem a
+identidade de um membro: a assinatura quebra, e cada app vê.
+
+Por que assim, e não outra coisa:
+
+- **Quem assina é quem selou**, com a identidade Ed25519 que já é a pessoa no
+  SEELE (ADR 0004). Não há chave nova a guardar, e «adicionado por Lia» quer
+  dizer que a identidade de Lia assinou.
+- **O servidor guarda e repete, não decide.** Ele já guarda os envelopes; a
+  entrada vai na mesma linha lógica (época, pessoa), e só é guardada se o
+  resumo dela bate com o envelope guardado. Uma lista que o servidor
+  montasse seria a palavra dele.
+- **Detectar, e não impedir.** Impedir pediria que cada membro aprovasse
+  cada entrada antes de selar (um acordo entre apps que nem sempre estão
+  ligados). A lista deixa o grupo funcionar como antes e põe o alarme na
+  frente de todos, que é o que dá para fazer sem mudar como a chave anda.
+- **Um código para ler em voz alta.** Um servidor que mostre listas
+  diferentes a membros diferentes (esconder o estranho de uns e não de
+  outros) é pego por duas pessoas que comparam o código da lista.
+
+### Cada entrada (`RegistroDaChave`)
+
+Em `seele_proto::quem_tem_a_chave`:
+
+| Campo | O quê |
+|---|---|
+| `epoca` | a época da chave entregue |
+| `para` | o `PersonId` de quem recebeu |
+| `identidade_para` | a identidade Ed25519 de quem recebeu (32 bytes) |
+| `material_para` | o material de chave dela, o do `Hello` (97 bytes: a X25519 assinada pela identidade) |
+| `nome_para` | o nome de quem recebeu, como quem entregou o via (até 64 bytes) |
+| `por` | o `PersonId` de quem entregou |
+| `identidade_por` | a identidade de quem entregou (32 bytes) |
+| `quando` | segundos desde 1970, no relógio de quem entregou |
+| `resumo` | SHA-256 do envelope selado (32 bytes) |
+| `assinatura` | Ed25519 de `identidade_por` sobre o texto abaixo (64 bytes) |
+
+O texto assinado tem rótulo e domínio próprios, e o tamanho na frente de cada
+campo variável (dois registros diferentes nunca assinam os mesmos bytes):
+
+```text
+"SEELE-CEGO-v1 registro\0" ‖ grupo (16) ‖ época u32 BE ‖ para u64 BE
+  ‖ identidade_para (u16 BE + bytes) ‖ material_para (u16 BE + bytes)
+  ‖ nome_para (u16 BE + UTF-8) ‖ por u64 BE ‖ identidade_por (u16 BE + bytes)
+  ‖ quando u64 BE ‖ resumo (u16 BE + bytes)
+```
+
+Os vetores fixos estão em `crates/seele-proto/tests/vetores/quem-tem-a-chave.txt`.
+
+### O que o servidor guarda
+
+A migração 27 cria `cego_registros (epoca, pessoa, identidade_para,
+material_para, nome_para, por, identidade_por, quando, resumo, assinatura)`,
+chave (época, pessoa). O servidor guarda um registro só se:
+
+- quem o mandou é o `por` dele, e a `identidade_por` é a identidade com que
+  essa pessoa entrou;
+- a `identidade_para` é a identidade guardada de `para`;
+- a assinatura e o material conferem (as funções de forma e de assinatura do
+  `seele-proto`, as mesmas do app);
+- existe o envelope (época, para), e o `resumo` bate com ele;
+- ainda não há registro para (época, para): o primeiro vale.
+
+A lista que ele manda é `cego_envelopes` com `cego_registros` ao lado (LEFT
+JOIN): uma entrega sem registro (de um app 2.0.0) aparece como linha sem
+registro, e não some.
+
+### Como o app confere, sem confiar no servidor
+
+`conferir_lista` (pura, no `seele-proto`; o chaveiro do `seele-sessao` a chama
+no app e na página) olha cada linha e dá a ela uma situação, da melhor à pior:
+
+- **Conferida:** a assinatura é de `identidade_por` sobre o texto acima, o
+  material é da `identidade_para`, e quem entregou já tinha a chave naquela
+  época (a cadeia, abaixo).
+- **Sem registro:** a entrega existe e veio sem entrada (um app 2.0.0 a fez).
+  Não dá para dizer quem adicionou.
+- **Sem origem:** a assinatura confere, mas quem entregou não está na cadeia.
+- **Não confere:** a assinatura não bate (`Assinatura`), o material não é da
+  identidade (`Material`), o registro fala de outra linha (`ForaDoLugar`), o
+  envelope que **este app recebeu** não é o registrado (`EnvelopeTrocado`), ou
+  a mesma pessoa aparece com duas identidades (`IdentidadeTrocada`).
+
+**A cadeia.** A raiz é a entrada da época 1 que alguém fez para si mesmo
+(quem criou a chave). Duas raízes acendem o alarme («duas pessoas aparecem
+como quem criou a chave») e nenhuma vale. A identidade deste app também é
+âncora. Uma entrada de outra pessoa precisa de quem entregou já na cadeia na
+mesma época; a entrada que alguém faz para si numa época nova precisa dele na
+cadeia na época anterior (é o giro).
+
+**O que este app sabe sozinho.** O resumo do envelope que ele recebeu, que o
+servidor não consegue trocar sem que a linha dele deixe de conferir; e as
+entregas que ele mesmo fez e o servidor confirmou: uma delas que suma da lista
+vira «Você entregou a chave a X, e o servidor não mostra isso».
+
+**O código da lista** é o SHA-256 das linhas em ordem (época, pessoa), com o
+texto assinado e a assinatura de cada uma, em quatro grupos de hex: quem
+recebeu a mesma lista vê o mesmo código, e um campo mudado muda o código.
+
+### O aviso que o app mostra
+
+No painel do selo «Servidor cego», a seção **Quem tem a chave** (a mesma no
+app, na página e no celular; frases em `FRASES_DO_CEGO`):
+
+- cada pessoa com o nome, «Criou a chave» ou «Adicionada por Lia», e quando;
+- «Confira» (tracejado, sem vermelho) para sem registro e sem origem, com o
+  porquê em palavras simples;
+- «Não confere» em vermelho para a entrada adulterada, e no alto: «**Atenção:
+  algo nesta lista não confere.** Alguém pode ter sido colocado no grupo sem
+  que ninguém do grupo tenha entregado a chave. Não mande nada que você não
+  quer que essa pessoa leia, e avise quem cuida do servidor.»; também para a
+  entrega que sumiu e para duas origens;
+- com alarme, o selo fica vermelho («Servidor cego · atenção») e o painel
+  abre sozinho, uma vez por lista;
+- recolhidos, em «Detalhes para conferir»: o código da lista para ler em voz
+  alta, a impressão curta de cada pessoa e as entregas dela;
+- num servidor que não guarda a lista: «Este servidor ainda não mostra a lista
+  de quem tem a chave. Ele precisa ser atualizado para isso.»
+
+Sem «época», «envelope» nem nome de algoritmo na tela.
+
+### O fio 17
+
+`PROTOCOL_VERSION` vai a 17, com as variantes no fim das listas (ADR 0058):
+
+| Do app | Do servidor |
+|---|---|
+| 74–77 reservadas ao importador (ADR 0077) | 86 reservada ao importador |
+| 78 `CegoRegistrar { registros }` (até 32) | 87 `CegoLista { entradas, de_novo, resposta }` (até 32 linhas por mensagem) |
+
+As reservas são variantes sem campo que `validate` recusa
+(`ControlError::Reservado`) e que o decodificador da lista trata como
+desconhecidas: nada as manda, e um quadro com elas não vira mensagem.
+
+- **Na entrada**, logo depois do `CegoEstado`, o servidor manda a lista
+  inteira em partes (`de_novo` na primeira; uma lista vazia ainda é uma
+  mensagem), antes de qualquer `CegoGire` ou `CegoFaltaChave`.
+- **Quando chegam envelopes ou registros**, as linhas mudadas vão a todos os
+  membros 17.
+- **Ao `CegoRegistrar`**, quem mandou ouve um `CegoLista { resposta: true }`
+  com as linhas que pediu: é como o app sabe o que o servidor guardou (e o
+  que sumir depois disso é «entrega sumida»).
+- **O app só registra depois de ver um `CegoLista`**: é como ele sabe que o
+  servidor é 17.
+
+**Compatível com a 2.0.0 nos dois sentidos**, sem negociação nova:
+
+- **App 2.0.0 num servidor 17:** negocia 16; o servidor nunca lhe manda
+  `CegoLista` (o portão de versão de sempre, também nos quadros da entrada),
+  e ele entra, recebe a chave, entrega e conversa como antes. As entregas que
+  ele faz aparecem aos outros como «Confira» (sem registro).
+- **App 17 num servidor 2.0.0:** negocia 16; nenhum `CegoLista` chega, o app
+  nunca manda `CegoRegistrar`, e a interface diz que este servidor ainda não
+  mostra a lista.
+
+Provado com binários reais da v2.0.0 (`tools/bancada-cega.py`, a página de
+verdade contra o `seeled --cego` de verdade): a página 2.0.0 no servidor novo
+e a página nova no servidor 2.0.0 negociam 16 e fazem o roteiro inteiro; a
+nova no novo negocia 17, as duas páginas veem o mesmo código, e um registro
+mudado no banco não confere na página que volta.
+
+### Limites
+
+- **Detecta, não impede.** O estranho recebe a chave; o alarme diz isso a
+  todos, e o remédio é humano (tirar, banir, não usar aquele servidor).
+- **Esconder é possível.** O servidor pode não mostrar uma entrega. O app
+  pega a que ele mesmo fez e o servidor confirmou, e duas pessoas que
+  comparam o código pegam listas diferentes; uma entrega de terceiros
+  escondida de todos igualmente não aparece (é também uma entrega que não
+  aconteceu para ninguém ver).
+- **A entrega sumida é por sessão.** O app lembra as entregas confirmadas
+  enquanto está ligado; reiniciado, só as da sessão nova contam.
+- **Quem entrou pelo convite com a chave** se registra a si mesmo e aparece
+  como «Confira» (sem origem): quem selou o convite não estava ligado para
+  registrar. O convite em si é do dono, e o aviso pede só que se confira.
+- **Entregas de apps 2.0.0** aparecem como «Confira» até a pessoa receber de
+  novo a chave de um app 17 (num giro).
+- **Sem fixar a raiz** (TOFU): um servidor que mostre a um membro novo uma
+  lista inteira diferente, com raiz própria, só é pego comparando o código.
+- **Uma entrega desfeita por uma corrida com o banimento** pode aparecer como
+  sumida.
+- O nome em `nome_para` é o que quem entregou via: um apelido trocado depois
+  não muda a entrada.
 
 ## O que a interface diz
 

@@ -111,10 +111,17 @@ de forma dela. O que é do servidor:
   `cego_epoca`, `cego_giro_pendente` e `cego_proximo_remetente`; a migração 24 cria `cego_envelopes (epoca, pessoa,
   selado)`, `cego_materiais (pessoa, material)` e `cego_convites (token, envelope)`. Um banco cego sobe cego sem a
   opção (e diz); `--cego` num banco com mensagens em claro é recusado com uma frase; `--cego --nuvem` também.
-- **Só o protocolo 16.** Um par que negociou menos é recusado no aperto de mão com `Incompatible`.
+- **Do protocolo 16 em diante.** Um par que negociou menos é recusado no aperto de mão com `Incompatible`. O 16
+  (a 2.0.0) entra e conversa como sempre; só não recebe a lista de quem tem a chave.
+- **A lista de quem tem a chave (fio 17).** A migração 27 cria `cego_registros`. `CegoRegistrar` guarda, para cada
+  envelope, o registro assinado por quem o selou, se quem manda é o `por`, as identidades são as guardadas, a
+  assinatura e o material conferem e o `resumo` bate com o envelope (o primeiro vale). A lista (envelopes com os
+  registros ao lado) vai inteira, em partes, logo depois do `CegoEstado` a cada par 17; as linhas mudadas vão a todos
+  quando chegam envelopes ou registros, e quem registrou ouve um `CegoLista { resposta: true }`. O servidor não decide
+  nada da lista: quem confere é cada app (ADR 0076, «A lista de quem tem a chave»).
 - **O material de chave** do `Hello` (`material_e2ee`) é conferido contra a identidade e guardado; torto ou ausente,
   a pessoa entra sem material e não recebe chave (o registro diz).
-- **Logo depois da `Session`**: `CegoEstado`, as `CegoChaves` da pessoa (em partes), o `CegoEnvelopeDoConvite` de
+- **Logo depois da `Session`**: `CegoEstado`, a `CegoLista` (só ao par 17), as `CegoChaves` da pessoa (em partes), o `CegoEnvelopeDoConvite` de
   quem entrou por um convite com a chave, e os pedidos: o `CegoGire { 1 }` ao dono enquanto não há época, o giro
   pendente a quem tem a época atual, e um `CegoFaltaChave` para cada membro sem alguma época. Quem chega sem chave
   dispara o `CegoFaltaChave` aos conectados que têm a época atual.
