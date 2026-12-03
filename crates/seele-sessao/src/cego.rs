@@ -17,7 +17,7 @@
 //!    um [`ErroCego::SemChave`] é «ainda sem a chave», não um erro: a
 //!    mensagem abre quando a chave chegar ([`Recebido::chaves_novas`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use seele_proto::cego::{
     self, ChaveDeEnvelope, ChaveDeMembro, ChaveDoGrupo, Conteudo, EnvelopeDaChave, ErroCego, Grupo,
@@ -26,6 +26,10 @@ use seele_proto::cego::{
 use seele_proto::cifra_de_midia::ChaveDaEpoca;
 use seele_proto::control::{ClientMessage, ServerMessage};
 use seele_proto::ids::{ChannelId, PersonId};
+use seele_proto::quem_tem_a_chave::{
+    self, EntradaDaLista, ListaConferida, RegistroDaChave, BYTES_DO_RESUMO,
+    MAX_REGISTROS_POR_MENSAGEM,
+};
 
 /// O que uma mensagem cega do servidor provocou.
 #[derive(Debug, Default, PartialEq)]
@@ -41,6 +45,53 @@ pub struct Recebido {
     pub convite_criado: Option<String>,
     /// Um remetente de mídia que o servidor deu.
     pub remetente: Option<u32>,
+    /// **Os registros a assinar** (o 17): um por envelope que este app
+    /// acabou de selar, num servidor que guarda a lista. A casca assina
+    /// [`PorAssinar::assinar`] com a identidade da pessoa, põe a assinatura no
+    /// registro e entrega a [`Chaveiro::registrar`].
+    pub por_assinar: Vec<PorAssinar>,
+    /// A lista de quem tem a chave mudou: leia [`Chaveiro::lista_conferida`].
+    pub lista_mudou: bool,
+}
+
+/// Um registro que espera a assinatura da identidade de quem selou.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PorAssinar {
+    /// O registro, com a assinatura vazia.
+    pub registro: RegistroDaChave,
+    /// Os bytes que a identidade assina
+    /// ([`quem_tem_a_chave::o_que_o_registro_assina`]).
+    pub assinar: Vec<u8>,
+}
+
+/// Um envelope que este app selou, com quem o recebe.
+struct Selagem<'a> {
+    membro: &'a ChaveDeMembro,
+    envelope: &'a EnvelopeDaChave,
+}
+
+/// O que o chaveiro sabe da lista de quem tem a chave.
+#[derive(Debug, Clone, Default)]
+struct Lista {
+    /// O servidor mandou a lista (é 17 ou acima): registre o que selar.
+    tem: bool,
+    linhas: BTreeMap<(u32, PersonId), EntradaDaLista>,
+    /// O resumo de cada envelope que chegou para mim.
+    meus_resumos: BTreeMap<u32, [u8; BYTES_DO_RESUMO]>,
+    /// As entregas de cada `CegoRegistrar` que ainda espera a resposta.
+    no_ar: VecDeque<Vec<(u32, PersonId, [u8; BYTES_DO_RESUMO])>>,
+    /// As entregas que o servidor já respondeu.
+    respondidas: Vec<(u32, PersonId, [u8; BYTES_DO_RESUMO])>,
+}
+
+/// Quem este app é, para registrar o que sela: a identidade Ed25519, o
+/// material publicado no `Hello` e os nomes que a casca conhece.
+#[derive(Debug, Clone, Default)]
+struct QuemSela {
+    identidade: Vec<u8>,
+    material: Vec<u8>,
+    nomes: BTreeMap<PersonId, String>,
+    agora: u64,
 }
 
 /// As chaves do grupo que este app tem, num servidor cego.
@@ -52,6 +103,8 @@ pub struct Chaveiro {
     epoca_atual: u32,
     chaves: BTreeMap<u32, ChaveDoGrupo>,
     segredo_do_convite: Option<[u8; 32]>,
+    lista: Lista,
+    quem_sela: Option<QuemSela>,
 }
 
 impl core::fmt::Debug for Chaveiro {
@@ -78,6 +131,152 @@ impl Chaveiro {
             epoca_atual: 0,
             chaves: BTreeMap::new(),
             segredo_do_convite: None,
+            lista: Lista::default(),
+            quem_sela: None,
+        }
+    }
+
+    /// **Quem esta pessoa é**, para registrar o que selar (a lista de quem
+    /// tem a chave): a identidade Ed25519 (32 bytes) e o `material_e2ee` que
+    /// ela publicou no `Hello`. Sem isto, o chaveiro sela sem registrar,
+    /// como a 2.0.0, e confere a lista sem saber quem é.
+    #[must_use]
+    pub fn com_identidade(mut self, identidade: Vec<u8>, material: Vec<u8>) -> Self {
+        self.quem_sela = Some(QuemSela {
+            identidade,
+            material,
+            ..QuemSela::default()
+        });
+        self
+    }
+
+    /// Os nomes que a casca conhece: vão no registro de quem recebe.
+    pub fn conhecer_nomes(&mut self, nomes: impl IntoIterator<Item = (PersonId, String)>) {
+        if let Some(quem) = self.quem_sela.as_mut() {
+            quem.nomes.extend(nomes);
+        }
+    }
+
+    /// A hora de agora, em segundos desde 1970: vai no registro. O chaveiro
+    /// não tem relógio (roda no `.wasm`).
+    pub fn agora(&mut self, segundos: u64) {
+        if let Some(quem) = self.quem_sela.as_mut() {
+            quem.agora = segundos;
+        }
+    }
+
+    /// Se o servidor guarda a lista de quem tem a chave (mandou uma
+    /// `CegoLista`). Um servidor 2.0.0 nunca manda.
+    #[must_use]
+    pub const fn servidor_mostra_a_lista(&self) -> bool {
+        self.lista.tem
+    }
+
+    /// **A lista de quem tem a chave, conferida** por este app. `None` antes
+    /// do `CegoEstado` ou num servidor que não a guarda.
+    #[must_use]
+    pub fn lista_conferida(&self) -> Option<ListaConferida> {
+        let grupo = self.grupo?;
+        if !self.lista.tem {
+            return None;
+        }
+        let entradas: Vec<EntradaDaLista> = self.lista.linhas.values().cloned().collect();
+        let identidade = self.quem_sela.as_ref().map(|q| q.identidade.clone());
+        Some(quem_tem_a_chave::conferir_lista(
+            &quem_tem_a_chave::Contexto {
+                grupo,
+                epoca_atual: self.epoca_atual,
+                eu: identidade.as_deref().map(|id| (self.eu, id)),
+                meus_envelopes: &self.lista.meus_resumos,
+                minhas_entregas: &self.lista.respondidas,
+            },
+            &entradas,
+        ))
+    }
+
+    /// **Os registros assinados**, em mensagens para o servidor. Cada
+    /// mensagem espera a sua resposta: é por ela que a lista confere que o que
+    /// este app entregou aparece.
+    pub fn registrar(&mut self, registros: Vec<RegistroDaChave>) -> Vec<ClientMessage> {
+        registros
+            .chunks(MAX_REGISTROS_POR_MENSAGEM)
+            .map(|parte| {
+                self.lista.no_ar.push_back(
+                    parte
+                        .iter()
+                        .filter_map(|r| {
+                            let resumo: [u8; BYTES_DO_RESUMO] =
+                                r.resumo.as_slice().try_into().ok()?;
+                            Some((r.epoca, r.para, resumo))
+                        })
+                        .collect(),
+                );
+                ClientMessage::CegoRegistrar {
+                    registros: parte.to_vec(),
+                }
+            })
+            .collect()
+    }
+
+    /// Os registros a assinar dos envelopes que este app acabou de selar.
+    fn por_assinar(&self, selagens: &[Selagem<'_>]) -> Vec<PorAssinar> {
+        let (Some(grupo), Some(quem), true) = (self.grupo, self.quem_sela.as_ref(), self.lista.tem)
+        else {
+            return Vec::new();
+        };
+        selagens
+            .iter()
+            .map(|selagem| {
+                let mut nome = quem
+                    .nomes
+                    .get(&selagem.membro.pessoa)
+                    .cloned()
+                    .unwrap_or_default();
+                while nome.len() > quem_tem_a_chave::MAX_NOME_NO_REGISTRO {
+                    nome.pop();
+                }
+                let registro = RegistroDaChave {
+                    epoca: selagem.envelope.epoca,
+                    para: selagem.membro.pessoa,
+                    identidade_para: selagem.membro.identidade.clone(),
+                    material_para: selagem.membro.material.clone(),
+                    nome_para: nome,
+                    por: self.eu,
+                    identidade_por: quem.identidade.clone(),
+                    quando: quem.agora,
+                    resumo: quem_tem_a_chave::resumo_do_selado(&selagem.envelope.selado).to_vec(),
+                    assinatura: Vec::new(),
+                };
+                PorAssinar {
+                    assinar: quem_tem_a_chave::o_que_o_registro_assina(&grupo, &registro),
+                    registro,
+                }
+            })
+            .collect()
+    }
+
+    /// Eu, como membro para quem selar.
+    fn eu_como_membro(&self) -> Option<ChaveDeMembro> {
+        let quem = self.quem_sela.as_ref()?;
+        Some(ChaveDeMembro {
+            pessoa: self.eu,
+            identidade: quem.identidade.clone(),
+            material: quem.material.clone(),
+        })
+    }
+
+    fn receber_a_lista(&mut self, entradas: &[EntradaDaLista], de_novo: bool, resposta: bool) {
+        self.lista.tem = true;
+        if de_novo {
+            self.lista.linhas.clear();
+        }
+        for entrada in entradas {
+            quem_tem_a_chave::juntar(&mut self.lista.linhas, entrada.clone());
+        }
+        if resposta {
+            if let Some(entregas) = self.lista.no_ar.pop_front() {
+                self.lista.respondidas.extend(entregas);
+            }
         }
     }
 
@@ -167,16 +366,36 @@ impl Chaveiro {
             }
             ServerMessage::CegoGire { epoca, membros } => {
                 if let Some(nova) = self.gire(*epoca, membros, acaso) {
+                    recebido.por_assinar = self.assinar_o_que_sai(&nova, membros);
                     recebido.enviar.push(nova);
                 }
             }
             ServerMessage::CegoFaltaChave { membro, epocas } => {
-                recebido.enviar.extend(self.entregar(membro, epocas, acaso));
+                let enviar = self.entregar(membro, epocas, acaso);
+                for mensagem in &enviar {
+                    recebido
+                        .por_assinar
+                        .extend(self.assinar_o_que_sai(mensagem, std::slice::from_ref(membro)));
+                }
+                recebido.enviar.extend(enviar);
             }
             ServerMessage::CegoEnvelopeDoConvite { envelope } => {
                 let (novas, enviar) = self.abrir_o_convite(envelope, acaso);
                 recebido.chaves_novas = novas;
+                for mensagem in &enviar {
+                    recebido
+                        .por_assinar
+                        .extend(self.assinar_o_que_sai(mensagem, &[]));
+                }
                 recebido.enviar.extend(enviar);
+            }
+            ServerMessage::CegoLista {
+                entradas,
+                de_novo,
+                resposta,
+            } => {
+                self.receber_a_lista(entradas, *de_novo, *resposta);
+                recebido.lista_mudou = true;
             }
             ServerMessage::CegoConviteCriado { token } => {
                 recebido.convite_criado = Some(token.clone());
@@ -190,12 +409,43 @@ impl Chaveiro {
         recebido
     }
 
+    /// Os registros a assinar dos envelopes de uma mensagem que sai
+    /// (`CegoNovaEpoca`, `CegoEntregar`), com os membros para quem se selou
+    /// (eu entro sozinho).
+    fn assinar_o_que_sai(
+        &self,
+        mensagem: &ClientMessage,
+        membros: &[ChaveDeMembro],
+    ) -> Vec<PorAssinar> {
+        let envelopes = match mensagem {
+            ClientMessage::CegoNovaEpoca { envelopes, .. }
+            | ClientMessage::CegoEntregar { envelopes } => envelopes,
+            _ => return Vec::new(),
+        };
+        let eu = self.eu_como_membro();
+        let selagens: Vec<Selagem<'_>> = envelopes
+            .iter()
+            .filter_map(|envelope| {
+                let membro = membros
+                    .iter()
+                    .find(|m| m.pessoa == envelope.para)
+                    .or_else(|| eu.as_ref().filter(|eu| eu.pessoa == envelope.para))?;
+                Some(Selagem { membro, envelope })
+            })
+            .collect();
+        self.por_assinar(&selagens)
+    }
+
     fn guardar(&mut self, envelopes: &[EnvelopeDaChave]) -> bool {
         let Some(grupo) = self.grupo else {
             return false;
         };
         let mut novas = false;
         for envelope in envelopes.iter().filter(|e| e.para == self.eu) {
+            self.lista.meus_resumos.insert(
+                envelope.epoca,
+                quem_tem_a_chave::resumo_do_selado(&envelope.selado),
+            );
             if self.chaves.contains_key(&envelope.epoca) {
                 continue;
             }
@@ -775,5 +1025,236 @@ mod testes {
         let mut cifrado = anexo.cabecalho().to_vec();
         cifrado.extend(anexo.bloco(b"conteudo", true).unwrap());
         assert_eq!(dono.decifrar_anexo(&cifrado).unwrap(), b"conteudo");
+    }
+
+    // ---- a lista de quem tem a chave (o 17) ----
+
+    impl Pessoa {
+        fn assinante(&self) -> ed25519_dalek::SigningKey {
+            ed25519_dalek::SigningKey::from_bytes(&self.semente)
+        }
+
+        fn chaveiro_que_registra(&self) -> Chaveiro {
+            let membro = self.membro();
+            let mut c = self
+                .chaveiro()
+                .com_identidade(membro.identidade, membro.material);
+            c.conhecer_nomes([(DONO.id, "Dono".to_owned()), (MARIA.id, "Maria".to_owned())]);
+            c.agora(1_796_300_000);
+            c
+        }
+
+        /// Assina o que o chaveiro pediu e devolve os `CegoRegistrar`.
+        fn assinar(
+            &self,
+            chaveiro: &mut Chaveiro,
+            por_assinar: Vec<PorAssinar>,
+        ) -> Vec<ClientMessage> {
+            use ed25519_dalek::Signer as _;
+            let assinados = por_assinar
+                .into_iter()
+                .map(|mut p| {
+                    p.registro.assinatura = self.assinante().sign(&p.assinar).to_bytes().to_vec();
+                    p.registro
+                })
+                .collect();
+            chaveiro.registrar(assinados)
+        }
+    }
+
+    fn lista_vazia() -> ServerMessage {
+        ServerMessage::CegoLista {
+            entradas: vec![],
+            de_novo: true,
+            resposta: false,
+        }
+    }
+
+    /// O servidor de mentira guardando: envelope e registro viram linhas.
+    fn linhas(envelopes: &[EnvelopeDaChave], registrar: &[ClientMessage]) -> Vec<EntradaDaLista> {
+        let registros: Vec<&RegistroDaChave> = registrar
+            .iter()
+            .flat_map(|m| match m {
+                ClientMessage::CegoRegistrar { registros } => registros.iter().collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        envelopes
+            .iter()
+            .map(|e| EntradaDaLista {
+                epoca: e.epoca,
+                para: e.para,
+                registro: registros
+                    .iter()
+                    .find(|r| r.epoca == e.epoca && r.para == e.para)
+                    .map(|r| (*r).clone()),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn num_servidor_sem_a_lista_o_chaveiro_sela_sem_registrar() {
+        let mut acaso = acaso();
+        let mut dono = DONO.chaveiro_que_registra();
+        let r = dono.receber(
+            &ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![DONO.membro()],
+            },
+            &mut acaso,
+        );
+        assert_eq!(r.enviar.len(), 1);
+        assert!(
+            r.por_assinar.is_empty(),
+            "um servidor 2.0.0 não guarda registro"
+        );
+        assert!(!dono.servidor_mostra_a_lista());
+        assert!(dono.lista_conferida().is_none());
+    }
+
+    #[test]
+    fn com_a_lista_cada_envelope_ganha_um_registro_e_tudo_confere() {
+        let mut acaso = acaso();
+        let mut dono = DONO.chaveiro_que_registra();
+        let mut maria = MARIA.chaveiro_que_registra();
+        dono.receber(&lista_vazia(), &mut acaso);
+        maria.receber(&lista_vazia(), &mut acaso);
+        assert!(dono.servidor_mostra_a_lista());
+
+        // O dono cria a primeira época, sela para os dois e registra.
+        let r = dono.receber(
+            &ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![DONO.membro(), MARIA.membro()],
+            },
+            &mut acaso,
+        );
+        let [ClientMessage::CegoNovaEpoca { envelopes, .. }] = &r.enviar[..] else {
+            panic!("{r:?}");
+        };
+        assert_eq!(r.por_assinar.len(), 2);
+        assert_eq!(r.por_assinar[1].registro.nome_para, "Maria");
+        let envelopes = envelopes.clone();
+        let registrar = DONO.assinar(&mut dono, r.por_assinar);
+        assert_eq!(registrar.len(), 1);
+
+        // O servidor devolve as chaves e a lista: a resposta ao dono, e a
+        // linha a linha à Maria.
+        dono.receber(&chaves_para(&envelopes, DONO.id), &mut acaso);
+        maria.receber(&chaves_para(&envelopes, MARIA.id), &mut acaso);
+        let entradas = linhas(&envelopes, &registrar);
+        assert!(entradas.iter().all(|e| e.registro.is_some()));
+        dono.receber(
+            &ServerMessage::CegoLista {
+                entradas: entradas.clone(),
+                de_novo: false,
+                resposta: true,
+            },
+            &mut acaso,
+        );
+        maria.receber(
+            &ServerMessage::CegoLista {
+                entradas,
+                de_novo: false,
+                resposta: false,
+            },
+            &mut acaso,
+        );
+        let do_dono = dono.lista_conferida().unwrap();
+        let da_maria = maria.lista_conferida().unwrap();
+        assert_eq!(do_dono.codigo, da_maria.codigo);
+        for lista in [&do_dono, &da_maria] {
+            assert_eq!(lista.alarmes + lista.para_conferir, 0, "{lista:#?}");
+            assert!(lista.sumidas.is_empty());
+            assert_eq!(lista.pessoas.len(), 2);
+        }
+        let maria_na_lista = da_maria
+            .pessoas
+            .iter()
+            .find(|p| p.pessoa == MARIA.id)
+            .unwrap();
+        assert_eq!(maria_na_lista.adicionada_por, Some(DONO.id));
+        assert_eq!(
+            maria_na_lista.nome_de_quem_adicionou.as_deref(),
+            Some("Dono")
+        );
+    }
+
+    #[test]
+    fn a_entrega_que_o_servidor_esconde_aparece_para_quem_a_fez() {
+        let mut acaso = acaso();
+        let mut dono = DONO.chaveiro_que_registra();
+        dono.receber(&lista_vazia(), &mut acaso);
+        let r = dono.receber(
+            &ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![DONO.membro(), MARIA.membro()],
+            },
+            &mut acaso,
+        );
+        let [ClientMessage::CegoNovaEpoca { envelopes, .. }] = &r.enviar[..] else {
+            panic!();
+        };
+        let envelopes = envelopes.clone();
+        let registrar = DONO.assinar(&mut dono, r.por_assinar);
+        dono.receber(&chaves_para(&envelopes, DONO.id), &mut acaso);
+        // O servidor responde só com a linha do dono: a da Maria some.
+        let so_a_minha: Vec<EntradaDaLista> = linhas(&envelopes, &registrar)
+            .into_iter()
+            .filter(|e| e.para == DONO.id)
+            .collect();
+        dono.receber(
+            &ServerMessage::CegoLista {
+                entradas: so_a_minha,
+                de_novo: false,
+                resposta: true,
+            },
+            &mut acaso,
+        );
+        let lista = dono.lista_conferida().unwrap();
+        assert_eq!(lista.sumidas.len(), 1);
+        assert_eq!(lista.sumidas[0].para, MARIA.id);
+    }
+
+    #[test]
+    fn a_linha_do_envelope_que_chega_depois_nao_apaga_o_registro() {
+        let mut acaso = acaso();
+        let mut dono = DONO.chaveiro_que_registra();
+        dono.receber(&lista_vazia(), &mut acaso);
+        let r = dono.receber(
+            &ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![DONO.membro()],
+            },
+            &mut acaso,
+        );
+        let [ClientMessage::CegoNovaEpoca { envelopes, .. }] = &r.enviar[..] else {
+            panic!();
+        };
+        let envelopes = envelopes.clone();
+        let registrar = DONO.assinar(&mut dono, r.por_assinar);
+        dono.receber(&chaves_para(&envelopes, DONO.id), &mut acaso);
+        let com = linhas(&envelopes, &registrar);
+        dono.receber(
+            &ServerMessage::CegoLista {
+                entradas: com,
+                de_novo: false,
+                resposta: true,
+            },
+            &mut acaso,
+        );
+        dono.receber(
+            &ServerMessage::CegoLista {
+                entradas: linhas(&envelopes, &[]),
+                de_novo: false,
+                resposta: false,
+            },
+            &mut acaso,
+        );
+        let lista = dono.lista_conferida().unwrap();
+        assert_eq!(
+            lista.pessoas[0].situacao,
+            quem_tem_a_chave::Situacao::Conferida
+        );
     }
 }

@@ -2231,12 +2231,16 @@ impl Room {
             | ServerMessage::CegoEnvelopeDoConvite { .. }
             | ServerMessage::CegoConviteCriado { .. }
             | ServerMessage::CegoRemetente { .. }
-            | ServerMessage::CegoRecusado { .. } => {
+            | ServerMessage::CegoRecusado { .. }
+            | ServerMessage::CegoLista { .. } => {
                 let cego = self.dobrar_cego(message);
                 changed.server |= cego.server;
                 changed.messages |= cego.messages;
                 changed.notice |= cego.notice;
             }
+            // As reservas do importador (ADR 0077) nunca chegam: o `decode`
+            // as recusa.
+            ServerMessage::ReservadoAoImportador86 => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —
