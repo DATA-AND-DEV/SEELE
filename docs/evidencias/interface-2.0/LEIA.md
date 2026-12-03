@@ -36,9 +36,13 @@ PLAYWRIGHT=/caminho/para/node_modules/playwright node tools/capturas-interface-2
   ou de roteiro). No fim, lista os comandos que a ponte simulada respondeu com
   `null`: é o que falta na massa, se alguém quiser completá-la.
 
-As imagens lado a lado de `comparacao/` saem das capturas do protótipo e destas, com o
-protótipo à esquerda (o roteiro que as monta ficou fora do repositório: é uma colagem de duas
-imagens com um rótulo em cima).
+As imagens lado a lado de `comparacao/` saem das capturas do protótipo
+(`capturas-interface/` do protótipo aprovado) e destas, com o protótipo à esquerda (o roteiro
+que as monta ficou fora do repositório: é uma colagem de duas imagens, cada uma reduzida a
+1000 px de largura, 20 px entre elas, com o rótulo laranja numa faixa de 40 px em cima).
+
+As capturas de `troca-de-chamada/` têm roteiro próprio, com a página e o servidor de verdade
+(`tools/capturas-troca-de-chamada.cjs`; o uso está no alto dele).
 
 `docs/evidencias/` está no `.gitignore` (é onde as bancadas escrevem). Estes
 arquivos foram versionados à força (`git add -f`); depois disso o Git os
@@ -87,11 +91,11 @@ comentário de cada uma:
 
 | Captura | Como ficou | O que o app real tem a mais, ou não tem |
 | --- | --- | --- |
-| `desktop-boas-vindas` | A Chama grande com o brilho laranja no lugar da LE; «Começar» (abre o perfil) e «Já tenho as 24 palavras» (abre a conta, no recuperar) | Os três painéis da entrada embaixo (onde você está, ligar direto, seu servidor). Não há sala de exemplo nem assistente de quatro passos: o app cria a identidade sozinho |
+| `desktop-boas-vindas` | A Chama grande com o brilho laranja no lugar da LE; uma marca só no alto (a da faixa da janela é da sessão); «Começar» (abre o perfil) e «Já tenho as 24 palavras» (abre a conta, no recuperar), só na primeira abertura, sem nome escolhido — com um nome, as duas saem | Os três painéis da entrada embaixo (onde você está, ligar direto, seu servidor). Não há sala de exemplo nem assistente de quatro passos: o app cria a identidade sozinho |
 | `desktop-recuperacao` | As 24 palavras na grade de três colunas do protótipo, dentro da caixa das Configurações | — |
 | `desktop-servidores` | A lista de servidores com a sigla em laranja e «Abrir →» | — |
-| `desktop-conversa` | Faixa do alto com a Chama e SEELE; trilha com Início e separador; «Canais de texto» antes de «Salas de voz»; a sala como item de lista com quem está dentro e as barras de quem fala; cabeçalho com o `#` em caixa; «Escrever em #geral», Enviar com o avião de papel e a dica do Enter; «Membros 4» com «Na chamada» e «Disponíveis» e a situação sob o nome | O anexar (clipe), a busca, criar/renomear/apagar canais e salas (aparecem com o ponteiro), a hora das mensagens seguidas (com o ponteiro). A barra técnica virou «Detalhes técnicos» recolhidos. Não tem o cartão «Tela de Bia» na conversa: a tela compartilhada só aparece na chamada |
-| `desktop-chamada` | A coluna do servidor continua à vista; cabeçalho com o alto-falante em caixa; «3 na chamada · Bia está falando» e o estado da conexão (que abre os detalhes técnicos); ladrilhos com nome e estado; controles com a palavra do protótipo, numa saída só | A tela compartilhada é um palco acima da grade (com silenciar, volume, tela cheia, parar de assistir e a escolha entre transmissões), e não um ladrilho da grade. A câmera de quem olha não aparece: a ponte simulada não tem câmera |
+| `desktop-conversa` | Faixa do alto com a Chama e SEELE; trilha com Início e separador; «Canais de texto» antes de «Salas de voz»; a sala como item de lista com quem está dentro e as barras de quem fala; cabeçalho com o `#` em caixa; «Escrever em #geral», Enviar com o avião de papel e a dica do Enter; «Membros 4» com «Na chamada» e «Disponíveis», a situação sob o nome e «Convidar pessoas» logo abaixo da lista (o Alex é o dono do servidor, como no protótipo; quem não pode convidar não vê o botão) | O anexar (clipe), a busca, criar/renomear/apagar canais e salas (aparecem com o ponteiro), a hora das mensagens seguidas (com o ponteiro). A barra técnica virou «Detalhes técnicos» recolhidos. Não tem o cartão «Tela de Bia» na conversa: a tela compartilhada só aparece na chamada |
+| `desktop-chamada` | A coluna do servidor continua à vista; cabeçalho com o alto-falante em caixa; «3 na chamada · Bia está falando» e o estado da conexão (que abre os detalhes técnicos); ladrilhos com nome e estado; controles com a palavra do protótipo, numa saída só; «Convidar pessoas» sob os membros | A tela compartilhada é um palco acima da grade (com silenciar, volume, tela cheia, parar de assistir e a escolha entre transmissões), e não um ladrilho da grade. A câmera de quem olha não aparece: a ponte simulada não tem câmera |
 | `desktop-chamada-em-outro-servidor` | O painel da chamada com «Conexão boa» (abre os detalhes técnicos), a sala e o servidor de lá («Sala de jogos · Clube do Vale»), e os cinco controles na ordem do protótipo; o canal vazio com a frase do protótipo; a sala vazia como «Sala de jogos 0»; «Disponíveis · 1». Sem caixa no meio: entrar numa sala daqui leva a chamada para cá com um clique (ver `troca-de-chamada/`, abaixo) | — |
 | `desktop-adicionar-servidor` | A janela com as duas escolhas e os chevrons de traço do protótipo | — |
 | `desktop-previa-convite` | A prévia com a regra da porta primeiro, com o escudo laranja | O endereço no título: antes de entrar o app não sabe o nome do servidor |

@@ -14,8 +14,9 @@ foi entregue e a decisão:
 app**. Onde o protótipo punha a LE (a boas-vindas), o app mostra a Chama grande com o brilho
 laranja (`e2b52693`). Não havia outro uso de personagem no app.
 
-**Fora desta frente:** o comportamento de entrar e trocar de chamada entre servidores (o bloco
-«Trazer a voz para cá») é de outro agente (`i2-voz-troca`).
+**Troca de chamada entre servidores:** o comportamento veio de outra frente (`i2-voz-troca`) e
+está junto desde a junção na entrega 2.0 (ver «Na entrega 2.0», no fim): entrar numa sala de
+outro servidor vai direto, como no Discord, e o bloco «Trazer a voz para cá» não existe mais.
 
 As imagens lado a lado (protótipo à esquerda, app à direita) estão em `comparacao/`.
 
@@ -88,7 +89,7 @@ foi aplicado; quando a execução mudou a decisão, a coluna diz como ficou.
 
 | Item | Protótipo | Entregue | Decisão |
 | --- | --- | --- | --- |
-| Caixa «Sua voz está em Clube do Vale» + «Trazer a voz para cá» | Não existe | Existe | Não é desta frente: o outro agente (i2-voz-troca) tira esse bloco |
+| Caixa «Sua voz está em Clube do Vale» + «Trazer a voz para cá» | Não existe | Existia | **Feito** pela troca de chamada (`i2-voz-troca`, junta na entrega 2.0): o bloco saiu; o painel da chamada diz a sala e o servidor de lá («Sala de jogos · Clube do Vale»), e entrar numa sala daqui leva a chamada com um clique |
 | Canal vazio | «Ainda não há mensagens. O que você escrever aqui aparece para todo mundo do servidor.» em caixa com borda laranja | Nada | **Feito** (só depois da primeira leitura do canal, para não dizer «vazio» de um canal que ainda chega) |
 | Sala vazia na lista | «Sala de jogos 0» | «0/8», «Ninguém aqui», «Entrar na sala» | **Feito** (item da lista) |
 | Membros | «Disponíveis · 1», Alex «Dono do servidor» | «0 em salas · 1 no servidor», «Fora das salas de voz» | **Feito** («Disponíveis · 1»; a linha diz «Disponível», o papel fica na ficha) |
@@ -127,7 +128,8 @@ No app, as Configurações (`#tela-server`) e a portaria (`#portaria`) já são 
 | Subtítulo | «…você só precisa de um nome. Não pedimos e-mail nem senha.» | «…basta um nome. A conta, com e-mail e senha, é opcional…» | manter (motivo: a conta opcional da 2.0 pede e-mail e senha; a frase do protótipo seria falsa) |
 | Ações do herói | «Começar» (principal), «Já tenho as 24 palavras», link «Explorar sala de exemplo» | nenhuma ação no herói; os três painéis embaixo | decisão do agente: «Começar» leva ao nome (o perfil, que é onde o app guarda o nome) e «Já tenho as 24 palavras» abre Configurações → Conta → Recuperar; a sala de exemplo não existe no app e fica fora |
 | Passos 1–4 (nome, aviso, 24 palavras, conferir) | assistente de 4 passos | o app cria a identidade sozinho; nome no perfil; 24 palavras em Conta | manter (motivo: o app não tem assistente; não inventar) |
-| Cabeçalho | Chama + «SEE**LE**» (LE mais claro), selo «Dados de exemplo» | Chama + «SEELE» + «Voz, vídeo e texto num servidor seu» + Perfil + ajustes | manter (motivo: perfil e ajustes são funções reais; o selo é só do protótipo) |
+| Cabeçalho | Chama + «SEE**LE**» (LE mais claro), selo «Dados de exemplo» | Chama + «SEELE» + «Voz, vídeo e texto num servidor seu» + Perfil + ajustes | manter (motivo: perfil e ajustes são funções reais; o selo é só do protótipo). **Uma marca só no alto:** a assinatura da faixa da janela (Chama + SEELE) é da sessão, e sai das outras telas, onde o cabeçalho já traz a marca (entrega 2.0) |
+| Ações com o nome já escolhido | — (o protótipo só desenha a primeira abertura) | «Começar» e «Já tenho as 24 palavras» apareciam também para quem já tinha nome | **Feito** (entrega 2.0): as duas são de quem ainda não escolheu o nome; com um nome, saem (`desenharPerfilDaEntrada`). A captura mostra a primeira abertura de verdade, sem nome («—» no canto) |
 | Painéis «Onde você está», «Ligar pelo código», «Hospedar» | não existem na primeira abertura | existem | manter (motivo: conectar, amigos e hospedar são funções reais da entrada) |
 
 ### desktop-recuperacao
@@ -443,3 +445,20 @@ O que mudou ao juntar as três frentes (sessão, janelas e celular) no ramo `fea
   da chamada e o cartão do operador), a pedido de quem coordena e como no protótipo.
 - **O `celular-texto.css` foi regerado** depois de cada junção (`SEELE_REGERAR_TEXTO=1`), e não
   resolvido à mão.
+
+## Na entrega 2.0
+
+O que mudou ao juntar a fidelidade e a troca de chamada (`i2-voz-troca`) sobre a entrega 2.0
+(servidor cego), no ramo `feat/ajustes-sobre-entrega`:
+
+- **A troca de chamada manda no comportamento, a fidelidade na aparência.** No celular, a faixa
+  da voz é a barra compacta do protótipo também com a chamada noutro servidor: a seta, a sala
+  em cima e o servidor de lá embaixo, e o toque e o SAIR apertam os do painel da chamada do
+  desktop (`celular-voz.js`). «Trazer a voz para cá» não voltou em lugar nenhum.
+- **«Convidar pessoas» no painel de membros** (desktop-conversa, desktop-chamada): o botão já
+  existia (`e2cb4c72`), mas só aparece para quem hospeda, e as capturas mostravam o Alex sem
+  hospedar. Agora as duas cenas são do dono do servidor, como no protótipo, e o botão fica logo
+  abaixo da lista, e não preso ao pé da coluna. Quem não pode convidar não o vê
+  (`bancada/configuracoes-em-duas-portas.cjs` cobra as duas coisas e o caminho até A PORTA).
+- **Uma marca só no alto da boas-vindas** e as ações só sem nome escolhido
+  (`bancada/boas-vindas-uma-marca.cjs`).

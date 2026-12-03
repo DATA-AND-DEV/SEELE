@@ -398,6 +398,16 @@ async function comoQuemHospeda(aba) {
   });
 }
 
+/**
+ * Como no protótipo, Alex é o dono do servidor: hospeda, e por isso o painel de
+ * membros traz «Convidar pessoas». Um quadro a mais redesenha a lista.
+ */
+async function comoDonoDoServidor(aba) {
+  await comoQuemHospeda(aba);
+  await aba.evaluate(() => desenhar(window.__cap.retratos[window.__cap.vista()]));
+  await espera(aba, 300);
+}
+
 /** A Bia compartilhando a tela na Sala de jogos, nos nomes do `Snapshot`. */
 function comATelaDaBia(r) {
   return {
@@ -497,7 +507,9 @@ function respostasDaPagina(r) {
 const CENAS = {
   "desktop-boas-vindas": {
     ...DESKTOP,
-    tabela: respostasBase(),
+    // A primeira abertura de verdade: a identidade feita pelo app e nenhum nome
+    // escolhido ainda; é aí que «Começar» e «Já tenho as 24 palavras» aparecem.
+    tabela: respostasBase({ apelido_local: null }),
     // A entrada, na primeira abertura: nenhum servidor guardado nem conhecido.
     levar: async (aba) => { await espera(aba, 900); },
   },
@@ -506,7 +518,10 @@ const CENAS = {
     ...DESKTOP,
     tabela: respostasBase(),
     retratos: { 1: clubeDoVale() },
-    levar: async (aba) => { await naSessao(aba); },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await comoDonoDoServidor(aba);
+    },
   },
 
   "desktop-chamada": {
@@ -515,6 +530,7 @@ const CENAS = {
     retratos: { 1: comATelaDaBia(clubeDoVale({ naSala: true })) },
     levar: async (aba) => {
       await naSessao(aba);
+      await comoDonoDoServidor(aba);
       await abrirAChamada(aba);
       await aTelaDaBia(aba);
     },
