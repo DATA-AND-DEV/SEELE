@@ -718,8 +718,8 @@ def entrada(pg: Page) -> list[str]:
         usar_a_entrada(pg, link=f"https://pagina.invalid/#{'pronto' if estado == 'numa-aba' else estado}")
         lido = pg.evaluate(ENTRADA_LIDA)
         com_endereco = estado in ("pronto", "numa-aba", "vencido")
-        if com_endereco and lido["titulo"] != "ENTRAR EM 198.51.100.7:8383?":
-            falhas.append(f"{estado}: o título diz «{lido['titulo']}», e não «ENTRAR EM 198.51.100.7:8383?»")
+        if com_endereco and lido["titulo"] != "Entrar em 198.51.100.7:8383?":
+            falhas.append(f"{estado}: o título diz «{lido['titulo']}», e não «Entrar em 198.51.100.7:8383?»")
         if com_endereco and (len(lido["grupos"]) != 16 or any(len(g) != 4 for g in lido["grupos"])):
             falhas.append(f"{estado}: a impressão sai em {lido['grupos']}")
         if not lido["impressaoCabe"] or lido["vaza"]:
@@ -2159,7 +2159,7 @@ def faixa_de_voz(pg: Page) -> list[str]:
     })()""")
     if faixa is None:
         return ["não há faixa de voz (#voz)"]
-    if "Ponte" not in faixa["nome"] or faixa["conta"] != "3/8":
+    if "PONTE" not in faixa["nome"] or faixa["conta"] != "3/8":
         falhas.append(f"a faixa diz «{faixa['nome']}» «{faixa['conta']}», e não PONTE 3/8")
     # Escondida, não há o que tocar: o resto do caso esperaria o tempo-limite do
     # Playwright e estouraria, em vez de dizer o que reprovou.
@@ -2297,8 +2297,8 @@ def segurar(pg: Page) -> list[str]:
             falhas.append(f"{jeito}: apertar não abriu a fala (set_talking {falas})")
         elif falas[-1] is not False:
             falhas.append(f"{jeito}: o microfone ficou aberto (set_talking {falas})")
-        if jeito == "soltar" and "NO AR" not in no_ar:
-            falhas.append(f"segurando, o controle diz «{no_ar}», e não NO AR")
+        if jeito == "soltar" and "Falando" not in no_ar:
+            falhas.append(f"segurando, o controle diz «{no_ar}», e não Falando")
         if pg.evaluate("window.__SEELE_HISTORICO.some(([c]) => c === 'set_muted')"):
             falhas.append(f"{jeito}: segurar alternou o MUDO")
     return falhas
@@ -2350,11 +2350,11 @@ def aba_servidor(pg: Page) -> list[str]:
     })()""")
     if not visto["topo"] or "TÓQUIO-3" not in visto["topo"]:
         falhas.append(f"o topo da aba SERVIDOR não diz o servidor: {visto['topo']!r}")
-    if not visto["selo"] or "Conexão segura" not in visto["selo"][0] or visto["selo"][1] != "Verified":
+    if not visto["selo"] or "Conexão protegida" not in visto["selo"][0] or visto["selo"][1] != "Verified":
         falhas.append(f"o selo da conexão diz {visto['selo']}")
     if not visto["trilha"]:
         falhas.append("a trilha não é uma faixa deitada, marcada para rolar de lado, acima das salas")
-    esperadas = {"Ponte": ["Você está aqui"], "OFICINA": ["Cheia"], "SILÊNCIO": ["Pede senha"], "PALCO": []}
+    esperadas = {"PONTE": ["Você está aqui"], "OFICINA": ["Cheia"], "SILÊNCIO": ["Pede senha"], "PALCO": []}
     for nome, marcas in esperadas.items():
         sala = visto["salas"].get(nome)
         if sala is None:
@@ -2364,7 +2364,7 @@ def aba_servidor(pg: Page) -> list[str]:
             falhas.append(f"{nome} tem as marcas {sala['marcas']}, e não {marcas}")
         if not sala["entrarAtivo"]:
             falhas.append(f"o ENTRAR de {nome} está desligado (quem recusa uma sala lotada é o servidor)")
-        if sala["mudo"] != (nome != "Ponte"):
+        if sala["mudo"] != (nome != "PONTE"):
             falhas.append(f"o ENTRAR MUDO de {nome} {'falta' if nome != 'PONTE' else 'sobra'}")
         if sala["nomeEhBotao"]:
             falhas.append(f"o nome de {nome} é um botão (renomear é pelo SEELE no computador)")
@@ -2672,8 +2672,8 @@ def chamada(pg: Page) -> list[str]:
     z = visto["voz"]
     if z is None or (abas_antes and z[1] + z[3] > abas_antes[1] + abas_antes[3]):
         falhas.append(f"a faixa desceu além do pé das abas: faixa {z}, abas {abas_antes}")
-    if "Recolher" not in visto["sala"]:
-        falhas.append(f"na CHAMADA, a faixa diz «{visto['sala']}», e não RECOLHER")
+    if "Minimizar" not in visto["sala"]:
+        falhas.append(f"na CHAMADA, a faixa diz «{visto['sala']}», e não Minimizar")
 
     palco = pg.evaluate("""(() => {
         const alto = (e) => e && !e.closest('[hidden]') ? Math.round(e.getBoundingClientRect().height) : null;
@@ -2899,9 +2899,9 @@ def ajustes_medida(pg: Page) -> list[str]:
 
 # CONEXÃO saiu na 0.18 (`5dfe9c59`, com a telemetria da CHAMADA), e CARGOS E
 # PERMISSÕES entrou (a camada da 0.17, E6, que a 0.18 pôs na lista).
-ORDEM_DE_AJUSTES = ["Áudio", "APARÊNCIA", "ESTE SERVIDOR", "Mods deste servidor", "IDENTIDADE",
-                    "Disponível só no computador", "Adicionar à tela inicial", "Versão desta página", "CARGOS E PERMISSÕES",
-                    "Sobre", "SAIR DO SERVIDOR"]
+ORDEM_DE_AJUSTES = ["Áudio", "APARÊNCIA", "Este servidor", "Mods deste servidor", "IDENTIDADE",
+                    "Disponível só no computador", "Adicionar à tela inicial", "Versão desta página", "Cargos e permissões",
+                    "Sobre", "Sair do servidor"]
 
 
 def aba_ajustes(pg: Page) -> list[str]:
@@ -2937,7 +2937,7 @@ def aba_ajustes(pg: Page) -> list[str]:
         fora = pg.evaluate("""(() => [...document.querySelectorAll('#cel-painel-fora .cel-fora-grupo')].map((g) => ({
             grupo: g.querySelector('.rotulo').textContent, itens: g.querySelectorAll('li').length,
             link: g.querySelector('a.cel-baixar')?.href ?? null })))()""")
-        if [g["grupo"] for g in fora] != ["Só no app do SEELE", "no computador"] or [g["itens"] for g in fora] != [8, 6]:
+        if [g["grupo"] for g in fora] != ["Só no app do SEELE", "No SEELE para computador"] or [g["itens"] for g in fora] != [8, 6]:
             falhas.append(f"O QUE O CELULAR NÃO FAZ mostra {fora}")
         elif fora[0]["link"] != "https://get.seele.sh/#baixar":
             falhas.append(f"HOSPEDAR UM SERVIDOR não leva a quem baixa o app: {fora[0]['link']}")
@@ -3934,7 +3934,7 @@ def casca_larga(pg: Page) -> list[str]:
         }""", [painel, visivel])
 
     atualizacao = secao("secao-atualizacao", "painel-atualizacao")
-    if atualizacao and ("origem" not in atualizacao["frase"] or atualizacao["procurar"] or atualizacao["blocos"]):
+    if atualizacao and ("carregada do site do SEELE" not in atualizacao["frase"] or atualizacao["procurar"] or atualizacao["blocos"]):
         falhas.append(f"ATUALIZAÇÃO não diz que a página vem da origem, ou ainda procura e instala: {atualizacao}")
     versoes = secao("secao-versoes", "painel-versoes")
     if versoes and ("app do SEELE" not in versoes["frase"] or versoes["blocos"]):
@@ -3946,7 +3946,7 @@ def casca_larga(pg: Page) -> list[str]:
     if "Espaço" not in contexto:
         falhas.append(f"a faixa de contexto da larga não nomeia a tecla de falar: «{contexto}»")
     atalhos = secao("secao-atalhos", "painel-atalhos")
-    if atalhos and "foco" not in atalhos["frase"]:
+    if atalhos and "só vale com esta aba na frente" not in atalhos["frase"]:
         falhas.append(f"a tecla de falar não diz que só vale com a página em foco: {atalhos}")
     # O teste do microfone fora da sala existe no PC (decisão da orquestradora,
     # 09/10): a D-52 é do áudio da sessão, e o teste a pessoa abre de propósito.
@@ -4016,7 +4016,7 @@ def microfone_negado(pg: Page) -> list[str]:
     pg.wait_for_timeout(800)
     visto = pg.evaluate("""(() => { const v = (id) => { const e = document.getElementById(id); return !!e && !e.closest('[hidden]') && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; };
         return { bloco: v('boot-microfone'), diz: document.getElementById('boot-microfone-diz').textContent, botao: v('boot-microfone-ajustes') }; })()""")
-    if not visto["bloco"] or "NAVEGADOR" not in visto["diz"]:
+    if not visto["bloco"] or "O navegador bloqueou o microfone" not in visto["diz"]:
         falhas.append(f"com o microfone negado pelo navegador, ÁUDIO não diz nada: {visto}")
     if visto["botao"]:
         falhas.append("o botão dos ajustes do sistema aparece, e a página não os abre")

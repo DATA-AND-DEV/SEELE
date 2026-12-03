@@ -125,7 +125,7 @@ function controles(extra = {}) {
     // com filtro, e sem ele o limiar antigo volta.
     assert.match(
       filtro.valor,
-      /Sensibilidade: -42\.0 dB · padrão/,
+      /-42\.0 dB · padrão/,
       `sem filtro o padrão deveria voltar a −42 dBFS: ${filtro.valor}`,
     );
     console.log("F02 OK: o marcador e o padrão da sensibilidade seguem o filtro");
