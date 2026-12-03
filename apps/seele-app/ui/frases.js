@@ -3854,7 +3854,8 @@ const FRASES_DO_CELULAR = Object.freeze({
     indisponivel: "Ampliado na página; tela cheia indisponível neste navegador.",
   }),
   voz: Object.freeze({
-    abas: { servidor: "Servidor", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
+    // Os nomes do protótipo aprovado (`main.tsx`, `ss-mobile-dock`): a primeira é a gaveta dos canais.
+    abas: { servidor: "Canais", conversa: "Conversa", pessoas: "Pessoas", ajustes: "Ajustes" },
     secoes: "seções",
     mic: "Microfone",
     mudo: "Microfone desligado",
