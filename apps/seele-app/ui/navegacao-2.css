@@ -30,6 +30,9 @@ nav.trilha > img.trilha-logo {
 
 .camada-adicionar .adicionar-caixa {
   width: min(480px, calc(100vw - 2 * var(--seele-e3)));
+  /* A caixa é também uma `.nomear-caixa`, que limita a 400px: a do protótipo
+     tem 480 (passada visual 2). */
+  max-width: none;
   max-height: min(720px, calc(100dvh - 2 * var(--seele-e3)));
   display: flex;
   flex-direction: column;
@@ -54,7 +57,9 @@ nav.trilha > img.trilha-logo {
 .camada-adicionar .adicionar-titulo {
   margin: 0;
   font-family: var(--seele-display);
-  font-size: var(--seele-t-titulo);
+  /* 18px, a medida do título da janela no protótipo; o 22 do --seele-t-titulo
+     é o das páginas. */
+  font-size: 18px;
   font-weight: 650;
   letter-spacing: 0;
   text-transform: none;
@@ -159,6 +164,10 @@ nav.trilha > img.trilha-logo {
 .adicionar-dica { margin: 0; color: var(--seele-osso-apagado); font-size: var(--seele-t-rotulo); }
 
 .adicionar-acoes { justify-content: flex-end; }
+/* A ação da prévia do tamanho da palavra, à direita, como no protótipo: a
+   `.nomear-confirmar` estica na largura da caixa. */
+.camada-adicionar :is(.adicionar-acoes, .entrar-mais-saidas) { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-top: 4px; }
+.camada-adicionar :is(.adicionar-acoes, .entrar-mais-saidas) > button { flex: 0 0 auto; width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 0 20px; }
 
 /* A prévia. */
 .adicionar-previa-cartao {
@@ -249,8 +258,10 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
 
 .menu-servidor {
   position: absolute;
-  left: 0;
-  right: 0;
+  /* Recuado das bordas da coluna, como no protótipo: um menu solto sobre a
+     lista, e não uma faixa da largura dela (passada visual 2). */
+  left: 12px;
+  right: 12px;
   top: calc(100% + var(--seele-e1));
   z-index: 20;
   display: grid;
@@ -274,7 +285,7 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
   background: transparent;
   color: var(--seele-osso);
   font-family: var(--seele-ui);
-  font-size: var(--seele-t-corpo);
+  font-size: 14px;
   text-align: left;
   text-transform: none;
   letter-spacing: 0;
@@ -388,10 +399,12 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
 #painel-chamada :is(button):focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 #painel-chamada-controles svg { width: 18px; height: 18px; }
 
-/* A fileira do operador (SAIR, compartilhar, câmera) continua à vista com o
-   painel: o SAIR é peça do núcleo que a API de mods garante sempre visível e
-   fora do alcance de um mod (§10, bancada `nucleo.cjs`). Esconder a fileira
-   tirava essa garantia; a repetição visual fica para a frente visual decidir. */
+/* A fileira do operador (SAIR, compartilhar, câmera) e o painel: o SAIR é peça
+   do núcleo que a API de mods garante sempre visível e fora do alcance de um
+   mod (§10, bancada `nucleo.cjs`). Na passada visual 2, numa sala desta sessão,
+   os botões **de verdade** sobem para o painel no lugar das cópias
+   (`painel-chamada.js`, `abrigarNoPainel`), e o desenho deles ali está em
+   `tela-sessao.css` («a área da pessoa»): nada repetido, e o SAIR à vista. */
 
 /* ------------------------------ 5. o cabeçalho do canal, com o servidor acima */
 
@@ -406,7 +419,9 @@ div.canais-servidor:has(> #menu-servidor-abrir) > div.canais-servidor-linha {
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--seele-osso-apagado);
+  /* O apagado que o tema escreve: o --seele-osso-apagado, sob um tema claro,
+     só alcança 3:1 (bancada do celular, `aba-conversa` no claro). */
+  color: var(--seele-rotulo-painel);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
