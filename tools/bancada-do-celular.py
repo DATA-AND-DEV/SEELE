@@ -568,8 +568,11 @@ class Caso:
 # O que a página pede e a cópia da `ui/` não tem, de propósito. O `.wasm` sai do
 # `cargo xtask web`, e não mora na `ui/`: a `identidadeDaPagina()` da F4 o pede
 # na carga, falha, e a tela do celular segue sem ela (o `catch` do
-# `celular-entrada.js`); os casos da entrada passam a identidade deles.
-AUSENTES_NA_COPIA = frozenset({"seele_web.wasm"})
+# `celular-entrada.js`); os casos da entrada passam a identidade deles. O do
+# servidor cego (`seele_web_cego.wasm`, ADR 0076) também sai do `xtask web`: a
+# página o pede quando a sessão recebe o `CegoEstado`, e sem ele as mensagens
+# cegas ficam trancadas (o `catch` de `compilarOCego`, em `cego-web.js`).
+AUSENTES_NA_COPIA = frozenset({"seele_web.wasm", "seele_web_cego.wasm"})
 
 
 @contextlib.contextmanager
