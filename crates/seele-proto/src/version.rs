@@ -237,7 +237,17 @@ use thiserror::Error;
 /// quem negociou o 15 ([`crate::vocabulario::desde`]), e um cliente 15 não
 /// manda nada disto a um servidor 14 ([`crate::vocabulario::desde_do_cliente`]).
 /// Ele ouve e assiste pelo caminho de hoje, no mesmo servidor e ao mesmo tempo.
-pub const PROTOCOL_VERSION: u8 = 15;
+///
+/// **16 desde 03/12/2026: a 2.0, num número só** (decisão do coordenador). O
+/// 15 nunca saiu; a 2.0 o fecha e soma, no fim das listas, primeiro **o
+/// servidor cego** (ADR 0076: `CegoNovaEpoca`, `CegoEntregar`,
+/// `CegoCriarConvite`, `CegoPedirRemetente` do cliente; `CegoEstado`,
+/// `CegoChaves`, `CegoGire`, `CegoFaltaChave`, `CegoEnvelopeDoConvite`,
+/// `CegoConviteCriado`, `CegoRemetente`, `CegoRecusado` do servidor; a recusa
+/// `MessageRefusal::ServidorCego`) e depois **o importador**. Um par 15 entra
+/// num servidor em claro como antes e não vê nada disto; num servidor cego,
+/// não entra (`Incompatible`).
+pub const PROTOCOL_VERSION: u8 = 16;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -534,7 +544,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 15);
+        assert_eq!(PROTOCOL_VERSION, 16);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -686,7 +696,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 15);
+        assert_eq!(PROTOCOL_VERSION, 16);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

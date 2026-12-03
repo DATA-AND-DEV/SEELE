@@ -172,6 +172,101 @@ impl ChaveDoGrupo {
 }
 
 // ---------------------------------------------------------------------------
+// O que viaja no fio (protocolo 16)
+// ---------------------------------------------------------------------------
+
+/// A chave de uma época selada para uma pessoa: o que o servidor guarda e
+/// entrega, sem poder abrir.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct EnvelopeDaChave {
+    /// Para quem.
+    pub para: PersonId,
+    /// De que época.
+    pub epoca: u32,
+    /// O envelope ([`BYTES_DO_SELADO`] bytes, de [`selar`]).
+    pub selado: Vec<u8>,
+}
+
+/// Um membro para quem selar: a identidade Ed25519 que o servidor conhece e
+/// o material que a pessoa publicou no `Hello` (quem sela confere com
+/// [`conferir_material`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ChaveDeMembro {
+    /// A pessoa.
+    pub pessoa: PersonId,
+    /// A identidade Ed25519 (32 bytes).
+    pub identidade: Vec<u8>,
+    /// O `material_e2ee` ([`BYTES_DO_MATERIAL`] bytes).
+    pub material: Vec<u8>,
+}
+
+/// Por que o servidor cego recusou um pedido cego.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RecusaCega {
+    /// A época não é a seguinte à atual (outro membro girou primeiro), ou o
+    /// envelope é de uma época que não existe.
+    EpocaFora,
+    /// Quem pediu não pode: não foi chamado a girar, não tem a época que
+    /// entrega, ou não administra o servidor (convite).
+    SemPermissao,
+    /// Um envelope fora da forma, para alguém que não é membro, ou repetido.
+    EnvelopeInvalido,
+    /// O servidor não conseguiu gravar.
+    FalhaDoServidor,
+    /// Este servidor não é cego.
+    NaoECego,
+}
+
+/// O teto de forma de uma lista de envelopes.
+pub(crate) fn conferir_envelopes(
+    envelopes: &[EnvelopeDaChave],
+) -> Result<(), crate::control::ControlError> {
+    use crate::control::ControlError;
+    if envelopes.len() > MAX_ENVELOPES_POR_MENSAGEM {
+        return Err(ControlError::FieldTooLong {
+            field: "envelopes",
+            len: envelopes.len(),
+            limit: MAX_ENVELOPES_POR_MENSAGEM,
+        });
+    }
+    if envelopes.iter().any(|e| e.selado.len() != BYTES_DO_SELADO) {
+        return Err(ControlError::FieldOutOfRange { field: "selado" });
+    }
+    Ok(())
+}
+
+/// O teto de forma de uma lista de membros.
+pub(crate) fn conferir_membros(
+    membros: &[ChaveDeMembro],
+) -> Result<(), crate::control::ControlError> {
+    use crate::control::ControlError;
+    if membros.len() > MAX_MEMBROS_POR_MENSAGEM {
+        return Err(ControlError::FieldTooLong {
+            field: "membros",
+            len: membros.len(),
+            limit: MAX_MEMBROS_POR_MENSAGEM,
+        });
+    }
+    membros.iter().try_for_each(conferir_membro)
+}
+
+/// O teto de forma de um membro.
+pub(crate) fn conferir_membro(
+    membro: &ChaveDeMembro,
+) -> Result<(), crate::control::ControlError> {
+    use crate::control::ControlError;
+    if membro.identidade.len() != 32 {
+        return Err(ControlError::FieldOutOfRange {
+            field: "identidade",
+        });
+    }
+    if membro.material.len() != BYTES_DO_MATERIAL {
+        return Err(ControlError::FieldOutOfRange { field: "material" });
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // A chave de envelope de cada pessoa
 // ---------------------------------------------------------------------------
 
