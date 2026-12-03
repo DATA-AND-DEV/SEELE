@@ -100,6 +100,44 @@ O protocolo de controle não mudou para isto: o `Tocando` e as razões `ChamadaR
 **Limites ditos**: a ligação não sobrevive a quem hospeda sair nem à troca de rede dele; quem hospeda não é
 avisado de uma ligação recusada sem tocar (a ligação cheia, ou alguém bloqueado).
 
+## Servidor cego (desde a 2.0, ADR 0076)
+
+`seeled --cego` faz o servidor **nascer cego**: o texto, os anexos, a voz e a tela chegam cifrados com a chave do
+grupo, que só os apps dos membros têm. O desenho inteiro, o modelo de ameaça e os formatos estão no
+[ADR 0076](../docs/adr/0076-o-servidor-cego.md); a cripto está em `seele_proto::cego`, e o servidor só usa as funções
+de forma dela. O que é do servidor:
+
+- **Gravado no banco, sem volta.** A `config` ganha `cego`, `cego_grupo` (16 bytes sorteados ao nascer),
+  `cego_epoca`, `cego_giro_pendente` e `cego_proximo_remetente`; a migração 24 cria `cego_envelopes (epoca, pessoa,
+  selado)`, `cego_materiais (pessoa, material)` e `cego_convites (token, envelope)`. Um banco cego sobe cego sem a
+  opção (e diz); `--cego` num banco com mensagens em claro é recusado com uma frase; `--cego --nuvem` também.
+- **Só o protocolo 16.** Um par que negociou menos é recusado no aperto de mão com `Incompatible`.
+- **O material de chave** do `Hello` (`material_e2ee`) é conferido contra a identidade e guardado; torto ou ausente,
+  a pessoa entra sem material e não recebe chave (o registro diz).
+- **Logo depois da `Session`**: `CegoEstado`, as `CegoChaves` da pessoa (em partes), o `CegoEnvelopeDoConvite` de
+  quem entrou por um convite com a chave, e os pedidos: o `CegoGire { 1 }` ao dono enquanto não há época, o giro
+  pendente a quem tem a época atual, e um `CegoFaltaChave` para cada membro sem alguma época. Quem chega sem chave
+  dispara o `CegoFaltaChave` aos conectados que têm a época atual.
+- **As épocas.** `CegoNovaEpoca` vale só para a época atual + 1, de quem foi chamado a girar (o dono na primeira),
+  numa transação: dois giros ao mesmo tempo, o primeiro vale e o outro ouve `EpocaFora`. A época nova vai a cada
+  destinatário em `CegoChaves`, e um `CegoEstado` novo vai a todos (é como quem ficou sem a chave sabe que a época
+  subiu). `CegoEntregar` grava só épocas que quem entrega tem (ou as próprias, de quem entrou com a chave no
+  convite), para membros, sem sobrescrever. Banir e expulsar marcam o giro e pedem a época seguinte, sem quem saiu; o expulso fica de fora das
+  chaves novas enquanto o processo viver (o banido, pelo banco).
+- **O que ele recusa.** Um corpo que não é `cego1:` (`MessageRefusal::ServidorCego`, nada gravado; na edição, com a
+  chave zero) e um anexo sem o nome e o tipo neutros, sem corpo cego ou cujos primeiros bytes não são `SCA1`
+  (`AttachmentRefusal::Malformed`, conferido antes de um byte ir ao disco).
+- **O que ele não faz.** Não calcula menção (já era do app), não carrega metade de servidor de MOD que trata
+  `MessageReceived`/`MessageEdited` (recusada no registro), e não gera prévia de anexo (nunca gerou: os ícones e as
+  imagens de perfil são metadados públicos e continuam).
+- **A mídia** passa como sempre: a voz é repassada byte a byte, e a tela também; o detector de quadro-chave do
+  caminho RTP lê só o NAL em claro do começo do quadro. Os remetentes de mídia (`CegoPedirRemetente`) saem de um
+  contador gravado no banco em blocos de 1024, e nunca se repetem, nem depois de um reinício.
+- **Convites.** `CegoCriarConvite` (exige `AdministerServer`) guarda o envelope do convite junto ao token.
+  `seeled convite --dono [obs]` cria o convite do dono (uso único, entra direto, não vence): gasto num servidor sem
+  dono, declara dono quem o gastou (o `--proprietario` continua acima). `--endereco <host[:porta]>` escolhe o
+  endereço que vai no link.
+
 ## Concorrência
 
 - Uma task `tokio` por conexão, tratando o stream de controle.
@@ -119,7 +157,7 @@ Controle de fluxo: limite por remetente de quadros por segundo (um cliente hones
 
 ## Persistência (PERSISTENCE)
 
-SQLite, arquivo único, WAL ligado. Tabelas: `pessoas`, `papeis` (os cargos, com `position`), `pessoas_papeis`, `voice_rooms`, `linhas`, `mensagens`, `banimentos`, `config` (o `proprietario` declarado), `mod_permissoes`, `revisao_dos_cargos`, `schema_version`.
+SQLite, arquivo único, WAL ligado. Tabelas: `pessoas`, `papeis` (os cargos, com `position`), `pessoas_papeis`, `voice_rooms`, `linhas`, `mensagens`, `banimentos`, `config` (o `proprietario` declarado e, num servidor cego, o estado cego), `mod_permissoes`, `cego_envelopes`, `cego_materiais`, `cego_convites`, `revisao_dos_cargos`, `schema_version`.
 
 - Migrações embutidas no binário, aplicadas no boot, versionadas e irreversíveis.
 - Histórico de mensagens com retenção configurável (padrão: ilimitado).
