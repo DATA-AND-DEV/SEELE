@@ -306,6 +306,16 @@ const SO_NA_CASCA_LARGA = new Map([
   ["tirar_icone_do_server", SO_NO_PC_MODERAR]
 ]);
 
+/**
+ * **Atendidos só para os scripts da própria página**, que chamam
+ * `invocarNaPonte` direto, e nunca pelo `invoke` da casca (por isso ficam fora
+ * das listas que `tests/web.rs` confere contra o que a casca chama). O
+ * `focar_voz`: a conversa pessoal da página (`pessoal-web-entrada.js`) cede a
+ * voz do servidor ao aceitar; o botão «Trazer a voz para cá», que o chamava
+ * pela casca, saiu na troca de chamada da 2.0.
+ */
+const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
+
 /** Atendidos nas duas cascas. */
 const COMANDOS_DA_PONTE = new Set([
   "avisos_dos_dados_locais",
