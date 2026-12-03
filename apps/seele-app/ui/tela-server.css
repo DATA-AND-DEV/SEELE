@@ -2093,7 +2093,10 @@
   }
   .camada-server > .server {
     flex: 0 1 auto;
-    width: min(1180px, 100%);
+    /* 1260 e não 1180: a caixa do protótipo, mas com a área útil que o dono
+       pediu para as telas de configurar (≥ 85% da janela a 1440 px,
+       `bancada/area-util.cjs`). */
+    width: min(1260px, 100%);
     height: min(820px, 100%);
     grid-template-columns: 220px minmax(0, 1fr);
     gap: 0;
