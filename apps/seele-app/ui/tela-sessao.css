@@ -4904,11 +4904,13 @@ button.mensagem-citacao { cursor: pointer; }
   color: var(--nucleo-texto);
 }
 :root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista, #operador-trocar-tela, #operador-sair)[hidden] { display: none; }
-/* A ordem do protótipo (microfone, som, câmera, tela, sair): as regras de
-   `order` da fileira (0.19) valem por id, e seguiriam os botões até aqui. */
-:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-camera { order: 1; }
+/* A ordem da fileira e da chamada: a CÂMERA logo à direita do COMPARTILHAR
+   («o mesmo controle, ao lado do mesmo vizinho», `bancada/camera.cjs`), o
+   TROCAR antes dele, e o SAIR no fim. As regras de `order` da fileira (0.19)
+   valem por id e seguiriam os botões até aqui; estas as vencem no painel. */
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-trocar-tela { order: 1; }
 :root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-vista { order: 2; }
-:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-trocar-tela { order: 3; }
+:root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-camera { order: 3; }
 :root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > #operador-sair { order: 4; }
 :root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista, #operador-trocar-tela):hover { background: var(--nucleo-vidro); }
 :root:not([data-casca="celular"]) #tela-sessao #painel-chamada-controles > :is(#operador-camera, #operador-vista):is([data-ativo="sim"], [aria-pressed="true"], [data-estado="ligada"]) {
