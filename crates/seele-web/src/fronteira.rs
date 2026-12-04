@@ -108,6 +108,14 @@
 //! | | 1 | o `ErroDoPerfil` (`"Heic"`, `"TipoRecusado"`…) |
 //! | `perfil_recortar(capa, x, y, largura, altura, bytes)` | 0 | a imagem recortada e dentro do teto do lado: o que sobe e fica guardado |
 //! | | 1 | o `ErroDoPerfil` (`"Mudou"`, `"TipoRecusado"`) |
+//! | `banner_imagem_enviar(bytes)` | 0 | o começo do fluxo que sobe o banner do servidor (protocolo 18); os bytes seguem no fluxo |
+//! | | 1 | o `ErroDoPerfil` |
+//! | `banner_imagem_ler(hash)` | 0 | o começo do fluxo que lê o banner (o hash em hexadecimal); a resposta acaba em `perfil_imagem_acabou` |
+//! | | 1 | o `ErroDoPerfil` |
+//! | `banner_recortar(x, y, largura, altura, bytes)` | 0 | o banner recortado em 3:1 e reduzido pelo degrau que cabe |
+//! | | 1 | o `ErroDoPerfil` (`"Mudou"`, `"TipoRecusado"`, `{"ImagemGrandeDemais": …}`) |
+//! | `banner_para_a_janela(bytes)` | 0 | o banner reduzido ao maior degrau, para a página |
+//! | | 1 | `"TipoRecusado"` |
 //! | `catalogo_endereco()` | 0 | o endereço do catálogo |
 //! | `catalogo_ler(catalogo, assinatura)` | 0 | nada: conferido e lido |
 //! | | 1 | a `FalhaNoCatalogo` do desktop |
@@ -1922,6 +1930,101 @@ pub unsafe extern "C" fn perfil_recortar(
     match crate::perfil::recortada(bytes, capa != 0, recorte) {
         Ok(recortada) => dizer(recortada, 0),
         Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O começo do fluxo que sobe o banner do servidor** (protocolo 18, SEELE
+/// 2.0.2): `bytes` são os do banner já recortado, que a página escreve no
+/// fluxo logo atrás do pedido. A mesma conferência da capa e o portão de
+/// versão. Devolve 0 com o pedido enquadrado, ou 1 com o `ErroDoPerfil`; a
+/// resposta acaba em [`perfil_imagem_acabou`], sem hash.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn banner_imagem_enviar(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let Some(negociado) = protocolo_negociado() else {
+        return erro_do_perfil(&seele_sessao::perfil::ErroDoPerfil::NotConnected);
+    };
+    match crate::perfil::pedido_de_enviar_o_banner(bytes, negociado) {
+        Ok(pedido) => dizer(pedido, 0),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O começo do fluxo que lê o banner**: o hash em hexadecimal, como o retrato
+/// o traz (`banner_do_servidor.hash`). Devolve 0 com o pedido enquadrado, ou 1
+/// com o `ErroDoPerfil`; a resposta acaba em [`perfil_imagem_acabou`], com o
+/// mesmo hash, que confere os bytes.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn banner_imagem_ler(ptr: *const u8, len: usize) -> u32 {
+    use seele_sessao::perfil::{hash_de_hex, ErroDoPerfil};
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let hash = texto_de(unsafe { entrada(ptr, len) });
+    let Some(negociado) = protocolo_negociado() else {
+        return erro_do_perfil(&ErroDoPerfil::NotConnected);
+    };
+    let Some(hash) = hash_de_hex(hash) else {
+        return erro_do_perfil(&ErroDoPerfil::Mudou);
+    };
+    match crate::perfil::pedido_de_ler_o_banner(hash, negociado) {
+        Ok(pedido) => dizer(pedido, 0),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O banner escolhido, recortado em 3:1 e reduzido**
+/// ([`crate::perfil::banner_recortado`]), pelo mesmo código do desktop, **sem
+/// sessão**. O recorte é em pixels da imagem inteira, como a prévia a mediu.
+/// Devolve 0 com os bytes que sobem, ou 1 com o `ErroDoPerfil`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn banner_recortar(
+    x: u32,
+    y: u32,
+    largura: u32,
+    altura: u32,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let recorte = seele_sessao::reducao::Recorte {
+        x,
+        y,
+        largura,
+        altura,
+    };
+    match crate::perfil::banner_recortado(bytes, recorte) {
+        Ok(recortado) => dizer(recortado, 0),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O banner como ele vai à página** ([`crate::perfil::banner_para_a_janela`]),
+/// **sem sessão**. Devolve 0 com os bytes (os mesmos, quando já cabiam), ou 1
+/// com `"TipoRecusado"`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn banner_para_a_janela(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    match crate::perfil::banner_para_a_janela(bytes) {
+        Ok(reduzido) => dizer(reduzido, 0),
+        Err(_) => dizer(b"\"TipoRecusado\"".to_vec(), 1),
     }
 }
 
