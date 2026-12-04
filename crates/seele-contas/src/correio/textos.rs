@@ -1,6 +1,7 @@
-//! Os textos das mensagens: os 5 modelos aprovados (`modelos/`, gerados pelo
+//! Os textos das mensagens: os 6 modelos aprovados (`modelos/`, gerados pelo
 //! `prototipos-email/ferramentas/gerar.mjs --modelo`), cada um em HTML e em
-//! texto puro, com os marcadores `{{link}}`, `{{aparelho}}` e `{{quando}}`.
+//! texto puro, com os marcadores `{{link}}`, `{{aparelho}}`, `{{quando}}` e
+//! `{{servidor}}`.
 //!
 //! **Tudo o que vem de fora é limpo e, no HTML, escapado.** O nome do aparelho
 //! é escrito por quem entra na conta (até 64 caracteres) e pode trazer `<`,
@@ -39,6 +40,10 @@ const SENHA_TROCADA: Modelo = Modelo {
 const CONTA_APAGADA: Modelo = Modelo {
     html: include_str!("modelos/5-conta-apagada.html"),
     texto: include_str!("modelos/5-conta-apagada.txt"),
+};
+const SERVIDOR_DORMINDO: Modelo = Modelo {
+    html: include_str!("modelos/6-servidor-dormindo.html"),
+    texto: include_str!("modelos/6-servidor-dormindo.txt"),
 };
 
 /// A Chama do topo dos e-mails (128 × 128, mostrada em 64 × 64), servida em
@@ -160,6 +165,16 @@ pub(crate) fn conta_apagada(para: &str, quando: &str) -> Mensagem {
     montar(para, &CONTA_APAGADA, &[("quando", quando)])
 }
 
+/// O servidor na VPS do SEELE dormiu; `quando` é a data em que ele vira
+/// apagado.
+pub(crate) fn servidor_dormindo(para: &str, servidor: &str, quando: &str) -> Mensagem {
+    montar(
+        para,
+        &SERVIDOR_DORMINDO,
+        &[("servidor", servidor), ("quando", quando)],
+    )
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod testes {
@@ -171,8 +186,9 @@ mod testes {
         "https://contas.seele.sh/confirmar?token=Qm9hLW5vaXRlLWVzdGUtZS1zby11bS1leGVtcGxvLTE";
     const APARELHO: &str = "iPhone de Marina";
     const QUANDO: &str = "3 de dezembro de 2026, às 14:32 (horário de Brasília)";
+    const SERVIDOR: &str = "040G2-08104-0G208-1040A";
 
-    fn exemplos() -> [(Mensagem, &'static str, &'static str); 5] {
+    fn exemplos() -> [(Mensagem, &'static str, &'static str); 6] {
         let para = "voce@exemplo.com.br";
         [
             (
@@ -200,11 +216,16 @@ mod testes {
                 include_str!("../../tests/emails/5-conta-apagada.html"),
                 include_str!("../../tests/emails/5-conta-apagada.txt"),
             ),
+            (
+                servidor_dormindo(para, SERVIDOR, QUANDO),
+                include_str!("../../tests/emails/6-servidor-dormindo.html"),
+                include_str!("../../tests/emails/6-servidor-dormindo.txt"),
+            ),
         ]
     }
 
     #[test]
-    fn os_cinco_batem_byte_a_byte_com_o_prototipo_aprovado() {
+    fn os_seis_batem_byte_a_byte_com_o_prototipo_aprovado() {
         for (mensagem, html, texto) in exemplos() {
             assert_eq!(mensagem.html.as_deref(), Some(html), "{}", mensagem.assunto);
             assert_eq!(
@@ -225,6 +246,7 @@ mod testes {
                 "Nova entrada na sua conta SEELE",
                 "A senha da sua conta SEELE mudou",
                 "Sua conta SEELE foi apagada",
+                "Seu servidor no SEELE está dormindo",
             ]
         );
     }

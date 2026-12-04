@@ -43,6 +43,8 @@ impl Servidor {
             confiar_proxy: false,
             limites: Limites::padrao(),
             origens: Vec::new(),
+            premium_ligado: false,
+            plataforma: seele_contas::Plataforma::default(),
         };
         let servico =
             Servico::abrir(config, Arc::new(correio.clone()), Relogio::sistema()).unwrap();

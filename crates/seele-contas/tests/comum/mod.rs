@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-use seele_contas::{Config, CorreioMemoria, Limites, ParametrosArgon, Relogio, Servico};
+use seele_contas::{
+    Config, CorreioMemoria, Limites, ParametrosArgon, Plataforma, Relogio, Servico,
+};
 
 pub const AGORA: u64 = 1_800_000_000;
 
@@ -52,6 +54,29 @@ pub async fn subir_completo(
     entregador: Arc<dyn seele_contas::Correio>,
     correio: CorreioMemoria,
 ) -> Ambiente {
+    subir_tudo(limites, entregador, correio, false, Plataforma::default()).await
+}
+
+/// Sobe com a plataforma à escolha (planos, chaves e a chave geral).
+pub async fn subir_com_plataforma(premium_ligado: bool, plataforma: Plataforma) -> Ambiente {
+    let correio = CorreioMemoria::default();
+    subir_tudo(
+        Limites::padrao(),
+        Arc::new(correio.clone()),
+        correio,
+        premium_ligado,
+        plataforma,
+    )
+    .await
+}
+
+pub async fn subir_tudo(
+    limites: Limites,
+    entregador: Arc<dyn seele_contas::Correio>,
+    correio: CorreioMemoria,
+    premium_ligado: bool,
+    plataforma: Plataforma,
+) -> Ambiente {
     let pasta = tempfile::tempdir().unwrap();
     let relogio = Relogio::manual(AGORA);
     let config = Config {
@@ -61,6 +86,8 @@ pub async fn subir_completo(
         confiar_proxy: true,
         limites,
         origens: vec![ORIGEM.to_owned()],
+        premium_ligado,
+        plataforma,
     };
     let servico = Servico::abrir(config, entregador, relogio.clone()).unwrap();
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -74,6 +74,89 @@ CREATE TABLE IF NOT EXISTS correio (
     tentativas INTEGER NOT NULL DEFAULT 0,
     proxima INTEGER NOT NULL
 );
+
+-- ------------------------------------------------------------ a plataforma
+-- Os direitos (desenho de hospedagem, nomes e Premium, pedaço B). Nenhuma
+-- destas tabelas guarda conteúdo de servidor. As contas são a chave pública em
+-- base64url, como em `contas`. Bancos de antes ganham as tabelas aqui mesmo:
+-- `CREATE TABLE IF NOT EXISTS` é a migração.
+
+-- Uma assinatura muda de estado só por um aviso da cobrança ou pela concessão
+-- do administrador. `ate` é o fim do período (NULL: sem fim); em carência,
+-- `carencia_ate` é quando ela vira `encerrada`. A atual de uma conta é a
+-- mais nova que não está `encerrada`.
+CREATE TABLE IF NOT EXISTS assinaturas (
+    id INTEGER PRIMARY KEY,
+    conta TEXT NOT NULL REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    plano TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('ativa', 'em_carencia', 'encerrada')),
+    origem TEXT NOT NULL CHECK (origem IN ('cobranca', 'concessao')),
+    desde INTEGER NOT NULL,
+    ate INTEGER,
+    carencia_ate INTEGER
+);
+CREATE INDEX IF NOT EXISTS assinaturas_da_conta ON assinaturas(conta, estado);
+CREATE TABLE IF NOT EXISTS familias (
+    id INTEGER PRIMARY KEY,
+    titular TEXT NOT NULL UNIQUE REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    criada_em INTEGER NOT NULL
+);
+-- `convidado` é o código de pessoa (`@XXXX-XXXX-XXXX-XXXX`) ou o e-mail
+-- normalizado; `conta` fica vazia até a pessoa aceitar. Uma pessoa está em
+-- uma família só.
+CREATE TABLE IF NOT EXISTS familia_membros (
+    id TEXT PRIMARY KEY,
+    familia INTEGER NOT NULL REFERENCES familias(id) ON DELETE CASCADE,
+    convidado TEXT NOT NULL,
+    conta TEXT REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    estado TEXT NOT NULL CHECK (estado IN ('convidado', 'membro')),
+    convidado_em INTEGER NOT NULL,
+    entrou_em INTEGER,
+    UNIQUE (familia, convidado)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uma_familia_por_pessoa
+    ON familia_membros(conta) WHERE conta IS NOT NULL;
+-- `nome` na forma canônica de `seele_proto::nome_do_servidor`; o código na
+-- forma de exibição. `vale_ate`: o fim de um nome avulso ou concedido com
+-- prazo (NULL: enquanto houver o direito). Um nome `liberado` pode ser
+-- reservado de novo, por qualquer um.
+CREATE TABLE IF NOT EXISTS nomes (
+    nome TEXT PRIMARY KEY,
+    conta TEXT NOT NULL REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    codigo_do_servidor TEXT NOT NULL,
+    origem TEXT NOT NULL CHECK (origem IN ('incluido', 'avulso', 'concessao')),
+    estado TEXT NOT NULL CHECK (estado IN ('ativo', 'guardado', 'liberado')),
+    guardado_ate INTEGER,
+    vale_ate INTEGER,
+    criado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS nomes_da_conta ON nomes(conta);
+-- Preenchida pela frota (pedaço C), pela rota interna. Sem chave estrangeira
+-- para `contas`: o registro é da frota, e um servidor de quem apagou a conta
+-- continua na lista dela até dormir (`bancado` falso).
+-- `bancado_por`: `assinatura:<chave em base64url>` ou `contribuicoes`.
+CREATE TABLE IF NOT EXISTS servidores_na_vps (
+    id TEXT PRIMARY KEY,
+    conta_titular TEXT NOT NULL,
+    codigo_do_servidor TEXT,
+    host_da_frota TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('criando', 'no_ar', 'dormindo', 'apagado')),
+    bancado_por TEXT NOT NULL,
+    aparencia_pendente TEXT,
+    criado_em INTEGER NOT NULL,
+    atualizado_em INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS servidores_do_titular ON servidores_na_vps(conta_titular);
+-- Só a estrutura: ainda não há cobrança. Ativa no período [desde, ate).
+CREATE TABLE IF NOT EXISTS contribuicoes (
+    id INTEGER PRIMARY KEY,
+    servidor TEXT NOT NULL REFERENCES servidores_na_vps(id) ON DELETE CASCADE,
+    conta TEXT NOT NULL,
+    valor_centavos INTEGER NOT NULL,
+    desde INTEGER NOT NULL,
+    ate INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS contribuicoes_do_servidor ON contribuicoes(servidor);
 ";
 
 /// Abre (ou cria) o banco, com WAL e as chaves estrangeiras ligadas.
@@ -131,6 +214,17 @@ mod testes {
             .unwrap();
         assert_eq!(corpo, "texto");
         assert_eq!(html, None);
+        // E ganha as tabelas da plataforma.
+        let tabelas: u32 = banco
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN
+                 ('assinaturas', 'familias', 'familia_membros', 'nomes',
+                  'servidores_na_vps', 'contribuicoes')",
+                [],
+                |l| l.get(0),
+            )
+            .unwrap();
+        assert_eq!(tabelas, 6);
         // De novo: a migração não roda duas vezes.
         drop(banco);
         abrir(&caminho).unwrap();

@@ -14,11 +14,22 @@ license.workspace = true
 # processo na VPS do ponto de encontro, ao lado dele, e uma árvore nova ali é
 # mais coisa para acompanhar no `cargo deny`.
 #
-# **Uma folha:** não depende de nenhum crate do workspace. O formato do fio é o
-# contrato da API no plano (`docs/superpowers/plans/2026-12-01-alcance-e-conta.md`)
-# e os tipos do lado do cliente moram no `seele-conta` (C2); o servidor não
-# precisa conhecer sala, pessoa ou ligação.
+# **Quase uma folha:** do workspace, só o `seele-proto`, e só por dois módulos
+# dele. O formato do fio da conta é o contrato da API no plano
+# (`docs/superpowers/plans/2026-12-01-alcance-e-conta.md`) e os tipos do lado do
+# cliente moram no `seele-conta` (C2); o servidor não precisa conhecer sala,
+# pessoa ou ligação. Mas a credencial Premium e a assinatura de um nome
+# (desenho de hospedagem, nomes e Premium, pedaço B) são lidas pela frota, pelo
+# repasse e pelo app, e moram num lugar só: `seele_proto::credencial_premium` e
+# `seele_proto::nome_do_servidor`, com o código de servidor e o código de pessoa
+# que elas usam. O `seele-proto` não depende de ninguém, então a aresta não traz
+# o resto do produto para a VPS.
 [dependencies]
+seele-proto = { path = "../seele-proto" }
+# O `planos.toml` (os números do Premium, lidos na subida, e não no código). Já
+# está no `Cargo.lock`, na mesma versão, pelo `tauri-build` e afins; sem os
+# recursos de escrever TOML.
+toml = { version = "1.1.4", default-features = false, features = ["parse", "serde", "std"] }
 # O HTTP/1.1 atrás do proxy TLS da VPS (o mesmo que já serve o `--sinal`). O
 # `hyper` cru, sem framework: são onze rotas, e o roteamento cabe num `match`.
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "net", "macros", "time", "signal", "sync", "io-util"] }

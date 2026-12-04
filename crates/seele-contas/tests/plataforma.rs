@@ -1,0 +1,651 @@
+//! A plataforma (desenho de hospedagem, nomes e Premium, pedaço B): a chave
+//! geral, o plano, a concessão do administrador, a credencial, os nomes, a
+//! carência e a família, pelo HTTP de verdade.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
+mod comum;
+
+use comum::*;
+use serde_json::json;
+
+use seele_contas::{administracao, ChaveDoServico, Planos, Plataforma};
+use seele_proto::codigo::Codigo;
+use seele_proto::codigo_do_servidor::CodigoDoServidor;
+use seele_proto::credencial_premium::{CredencialPremium, Direitos};
+use seele_proto::nome_do_servidor::{conferir_apontamento, NomeDoServidor};
+
+const SEMENTE_DO_SERVICO: [u8; 32] = [21; 32];
+const CODIGO_A: &str = "040G2-08104-0G208-1040A";
+const CODIGO_B: &str = "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZK";
+const DIA: u64 = 24 * 3600;
+
+fn planos() -> Planos {
+    Planos::do_texto(include_str!("../planos.exemplo.toml")).unwrap()
+}
+
+fn plataforma() -> Plataforma {
+    Plataforma {
+        planos: planos(),
+        chave_do_servico: Some(ChaveDoServico::da_semente(SEMENTE_DO_SERVICO)),
+        chave_da_frota: None,
+    }
+}
+
+fn publica_do_servico() -> [u8; 32] {
+    ChaveDoServico::da_semente(SEMENTE_DO_SERVICO).publica()
+}
+
+/// Sobe, cria e confirma a conta da Ana e devolve a sessão dela.
+async fn com_ana(ligado: bool) -> (Ambiente, Pessoa, String) {
+    let ambiente = subir_com_plataforma(ligado, plataforma()).await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    (ambiente, ana, sessao)
+}
+
+fn banco(ambiente: &Ambiente) -> std::path::PathBuf {
+    ambiente.servico.config().banco.clone()
+}
+
+fn conceder_plano(ambiente: &Ambiente, email: &str, plano: &str, dias: Option<u32>) {
+    administracao::conceder_plano(
+        &banco(ambiente),
+        &planos(),
+        email,
+        plano,
+        dias,
+        ambiente.relogio.agora(),
+    )
+    .unwrap();
+}
+
+async fn get(ambiente: &Ambiente, caminho: &str, sessao: Option<&str>) -> Resposta {
+    ambiente
+        .pedir(Pedido {
+            metodo: "GET",
+            caminho,
+            corpo: None,
+            sessao,
+            ip: "198.51.100.1",
+        })
+        .await
+}
+
+#[tokio::test]
+async fn desligado_le_a_estrutura_e_recusa_o_que_contrata() {
+    let (ambiente, _ana, sessao) = com_ana(false).await;
+
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao)).await;
+    assert_eq!(plano.status, 200, "{plano:?}");
+    assert_eq!(plano.corpo["premium_ligado"], json!(false));
+    assert_eq!(plano.corpo["atual"]["plano"], json!("gratis"));
+    assert_eq!(plano.corpo["atual"]["estado"], json!(null));
+    assert_eq!(
+        plano.corpo["direitos"],
+        json!({ "servidores_na_vps": 0, "nomes": 0, "chamadas_pela_vps": false })
+    );
+    assert_eq!(plano.corpo["planos"][0]["id"], json!("premium"));
+    assert_eq!(plano.corpo["planos"][0]["preco_centavos"], json!(null));
+    assert_eq!(plano.corpo["planos"][1]["pessoas_na_familia"], json!(6));
+    assert_eq!(plano.corpo["carencia_dias"], json!(30));
+    assert_eq!(plano.corpo["nome_avulso_preco_centavos"], json!(null));
+
+    for (metodo, caminho, corpo) in [
+        ("POST", "/v1/assinatura", json!({ "plano": "premium" })),
+        (
+            "POST",
+            "/v1/nomes",
+            json!({ "nome": "serginho", "codigo": CODIGO_A }),
+        ),
+        (
+            "POST",
+            "/v1/familia/convites",
+            json!({ "para": "bia@exemplo.com" }),
+        ),
+        ("POST", "/v1/familia/aceitar", json!({})),
+    ] {
+        let resposta = ambiente
+            .com_sessao(metodo, caminho, Some(corpo), &sessao)
+            .await;
+        assert_eq!(resposta.status, 403, "{caminho}: {resposta:?}");
+        assert_eq!(resposta.erro(), "premium_em_breve", "{caminho}");
+    }
+    // Sem sessão, primeiro o 401.
+    let sem = ambiente
+        .post("/v1/assinatura", json!({ "plano": "premium" }))
+        .await;
+    assert_eq!(sem.status, 401);
+    // O webhook sem provedor não existe.
+    let aviso = ambiente.post("/v1/aviso-de-cobranca", json!({})).await;
+    assert_eq!(aviso.status, 404);
+}
+
+#[tokio::test]
+async fn ligado_sem_meio_de_pagamento_responde_cobranca_indisponivel() {
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao)).await;
+    assert_eq!(plano.corpo["premium_ligado"], json!(true));
+
+    let assinar = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/assinatura",
+            Some(json!({ "plano": "premium" })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(assinar.status, 503, "{assinar:?}");
+    assert_eq!(assinar.erro(), "cobranca_indisponivel");
+    let desconhecido = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/assinatura",
+            Some(json!({ "plano": "ouro" })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(desconhecido.erro(), "plano_desconhecido");
+    // Sem cota incluída, o nome vira compra avulsa, que não há.
+    let nome = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/nomes",
+            Some(json!({ "nome": "serginho", "codigo": CODIGO_A })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(nome.status, 503, "{nome:?}");
+    assert_eq!(nome.erro(), "cobranca_indisponivel");
+}
+
+#[tokio::test]
+async fn a_concessao_da_a_credencial_e_os_nomes_que_resolvem_assinados() {
+    let (ambiente, ana, sessao) = com_ana(true).await;
+    // Sem direito, sem credencial.
+    let sem = ambiente
+        .com_sessao("POST", "/v1/credencial", None, &sessao)
+        .await;
+    assert_eq!(sem.status, 403);
+    assert_eq!(sem.erro(), "sem_direito");
+
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(30));
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao)).await;
+    assert_eq!(plano.corpo["atual"]["plano"], json!("premium"));
+    assert_eq!(plano.corpo["atual"]["estado"], json!("ativa"));
+    assert_eq!(plano.corpo["atual"]["ate"], json!(AGORA + 30 * DIA));
+    assert_eq!(
+        plano.corpo["direitos"],
+        json!({ "servidores_na_vps": 2, "nomes": 2, "chamadas_pela_vps": true })
+    );
+
+    // A credencial confere pelo seele-proto, com a pública do serviço.
+    let resposta = ambiente
+        .com_sessao("POST", "/v1/credencial", None, &sessao)
+        .await;
+    assert_eq!(resposta.status, 200, "{resposta:?}");
+    let transporte = resposta.corpo["credencial"].as_str().unwrap();
+    let credencial =
+        CredencialPremium::conferir(transporte, &publica_do_servico(), AGORA + 60).unwrap();
+    assert_eq!(credencial.conta, ana.chave.verifying_key().to_bytes());
+    assert_eq!(
+        credencial.direitos,
+        Direitos {
+            servidores_na_vps: 2,
+            chamadas_pela_vps: true,
+            nomes: 2
+        }
+    );
+
+    // Dois nomes incluídos; o terceiro já seria compra avulsa.
+    for nome in ["serginho", "os-amigos"] {
+        let r = ambiente
+            .com_sessao(
+                "POST",
+                "/v1/nomes",
+                Some(json!({ "nome": nome, "codigo": CODIGO_A })),
+                &sessao,
+            )
+            .await;
+        assert_eq!(r.status, 201, "{r:?}");
+        assert_eq!(r.corpo["origem"], json!("incluido"));
+    }
+    let terceiro = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/nomes",
+            Some(json!({ "nome": "terceiro", "codigo": CODIGO_A })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(terceiro.erro(), "cobranca_indisponivel");
+    // Um nome tomado.
+    let tomado = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/nomes",
+            Some(json!({ "nome": "Serginho", "codigo": CODIGO_A })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(tomado.status, 409);
+    assert_eq!(tomado.erro(), "em_uso");
+
+    let lista = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
+    assert_eq!(
+        lista.corpo["nomes"][1],
+        json!({ "nome": "serginho", "codigo": CODIGO_A, "origem": "incluido",
+                "estado": "ativo", "guardado_ate": null })
+    );
+
+    // O resolver é público, assinado e com cache curto.
+    let resolvido = get(&ambiente, "/v1/resolver/serginho", None).await;
+    assert_eq!(resolvido.status, 200, "{resolvido:?}");
+    assert!(resolvido
+        .cabecalhos
+        .contains("cache-control: public, max-age=60"));
+    assert_eq!(resolvido.corpo["codigo"], json!(CODIGO_A));
+    conferir_apontamento(
+        &publica_do_servico(),
+        &NomeDoServidor::ler("serginho").unwrap(),
+        &CodigoDoServidor::ler(CODIGO_A).unwrap(),
+        resolvido.corpo["assinatura"].as_str().unwrap(),
+    )
+    .unwrap();
+
+    // Apontar para outro servidor.
+    let apontado = ambiente
+        .com_sessao(
+            "PUT",
+            "/v1/nomes/serginho",
+            Some(json!({ "codigo": CODIGO_B })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(apontado.status, 200, "{apontado:?}");
+    let resolvido = get(&ambiente, "/v1/resolver/serginho", None).await;
+    assert_eq!(resolvido.corpo["codigo"], json!(CODIGO_B));
+    conferir_apontamento(
+        &publica_do_servico(),
+        &NomeDoServidor::ler("serginho").unwrap(),
+        &CodigoDoServidor::ler(CODIGO_B).unwrap(),
+        resolvido.corpo["assinatura"].as_str().unwrap(),
+    )
+    .unwrap();
+
+    // Largar: o nome fica livre na hora.
+    let largado = ambiente
+        .com_sessao("DELETE", "/v1/nomes/serginho", None, &sessao)
+        .await;
+    assert_eq!(largado.status, 200);
+    let sumiu = get(&ambiente, "/v1/resolver/serginho", None).await;
+    assert_eq!(sumiu.status, 404);
+    assert_eq!(sumiu.erro(), "nome_nao_encontrado");
+    assert!(sumiu
+        .cabecalhos
+        .contains("cache-control: public, max-age=60"));
+    let livre = get(&ambiente, "/v1/nomes/disponivel/serginho", None).await;
+    assert_eq!(
+        livre.corpo,
+        json!({ "nome": "serginho", "disponivel": true })
+    );
+}
+
+#[tokio::test]
+async fn desligado_a_concessao_de_um_nome_resolve_e_o_dono_aponta() {
+    let (ambiente, _ana, sessao) = com_ana(false).await;
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let resolvido = get(&ambiente, "/v1/resolver/serginho", None).await;
+    assert_eq!(resolvido.status, 200, "{resolvido:?}");
+    assert_eq!(resolvido.corpo["nome"], json!("serginho"));
+    // Apontar não contrata nada: vale com a chave desligada.
+    let apontado = ambiente
+        .com_sessao(
+            "PUT",
+            "/v1/nomes/serginho",
+            Some(json!({ "codigo": CODIGO_B })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(apontado.status, 200, "{apontado:?}");
+    // Outra conta não aponta o nome da Ana.
+    let bia = Pessoa::nova(9, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &bia).await;
+    let sessao_bia = entrar(&ambiente, &bia, "PC").await;
+    let alheio = ambiente
+        .com_sessao(
+            "PUT",
+            "/v1/nomes/serginho",
+            Some(json!({ "codigo": CODIGO_A })),
+            &sessao_bia,
+        )
+        .await;
+    assert_eq!(alheio.status, 404);
+    // A concessão de um nome de outra conta é recusada.
+    assert!(administracao::conceder_nome(
+        &banco(&ambiente),
+        "bia@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .is_err());
+    // A listagem do administrador mostra o nome.
+    let lista = administracao::listar(&banco(&ambiente), None).unwrap();
+    assert!(
+        lista.contains("serginho → ZZZZZ-ZZZZZ-ZZZZZ-ZZZZK  ana@exemplo.com"),
+        "{lista}"
+    );
+    administracao::revogar_nome(&banco(&ambiente), "serginho").unwrap();
+    assert_eq!(
+        get(&ambiente, "/v1/resolver/serginho", None).await.status,
+        404
+    );
+}
+
+#[tokio::test]
+async fn disponivel_diz_o_motivo() {
+    let (ambiente, _ana, _sessao) = com_ana(false).await;
+    for (nome, motivo) in [
+        ("ab", "formato"),
+        ("-abc", "formato"),
+        ("040G2-08104-0G208-1040A", "formato"),
+        ("seele", "reservado"),
+        ("localhost", "reservado"),
+    ] {
+        let r = get(&ambiente, &format!("/v1/nomes/disponivel/{nome}"), None).await;
+        assert_eq!(r.status, 200, "{nome}");
+        assert_eq!(r.corpo["disponivel"], json!(false), "{nome}");
+        assert_eq!(r.corpo["motivo"], json!(motivo), "{nome}");
+    }
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let r = get(&ambiente, "/v1/nomes/disponivel/serginho", None).await;
+    assert_eq!(
+        r.corpo,
+        json!({ "nome": "serginho", "disponivel": false, "motivo": "em_uso" })
+    );
+}
+
+#[tokio::test]
+async fn as_rotas_publicas_tem_limite_de_taxa() {
+    let mut limites = seele_contas::Limites::padrao();
+    limites.resolver_por_ip = 2;
+    limites.disponivel_por_ip = 2;
+    let correio = seele_contas::CorreioMemoria::default();
+    let ambiente = subir_tudo(
+        limites,
+        std::sync::Arc::new(correio.clone()),
+        correio,
+        false,
+        plataforma(),
+    )
+    .await;
+    for _ in 0..2 {
+        assert_eq!(
+            get(&ambiente, "/v1/resolver/serginho", None).await.status,
+            404
+        );
+        assert_eq!(
+            get(&ambiente, "/v1/nomes/disponivel/serginho", None)
+                .await
+                .status,
+            200
+        );
+    }
+    let resolver = get(&ambiente, "/v1/resolver/serginho", None).await;
+    assert_eq!(resolver.status, 429);
+    assert_eq!(resolver.erro(), "limite");
+    assert_eq!(
+        get(&ambiente, "/v1/nomes/disponivel/serginho", None)
+            .await
+            .status,
+        429
+    );
+}
+
+#[tokio::test]
+async fn sem_a_chave_do_servico_credencial_e_resolver_respondem_503() {
+    let ambiente = subir_com_plataforma(
+        true,
+        Plataforma {
+            planos: planos(),
+            ..Plataforma::default()
+        },
+    )
+    .await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", None);
+    let credencial = ambiente
+        .com_sessao("POST", "/v1/credencial", None, &sessao)
+        .await;
+    assert_eq!(credencial.status, 503);
+    assert_eq!(credencial.erro(), "sem_chave_do_servico");
+    assert_eq!(
+        get(&ambiente, "/v1/resolver/serginho", None).await.status,
+        503
+    );
+}
+
+#[tokio::test]
+async fn quando_a_assinatura_acaba_vem_a_carencia_e_o_nome_fica_guardado() {
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(1));
+    let r = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/nomes",
+            Some(json!({ "nome": "serginho", "codigo": CODIGO_A })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(r.status, 201, "{r:?}");
+
+    // Venceu: carência de 30 dias, o nome guardado, sem credencial.
+    ambiente.relogio.avancar(DIA);
+    ambiente.servico.limpar();
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao)).await;
+    assert_eq!(plano.corpo["atual"]["estado"], json!("em_carencia"));
+    assert_eq!(
+        plano.corpo["atual"]["carencia_ate"],
+        json!(AGORA + DIA + 30 * DIA)
+    );
+    assert_eq!(plano.corpo["direitos"]["nomes"], json!(0));
+    let nomes = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
+    assert_eq!(nomes.corpo["nomes"][0]["estado"], json!("guardado"));
+    assert_eq!(
+        nomes.corpo["nomes"][0]["guardado_ate"],
+        json!(AGORA + DIA + 30 * DIA)
+    );
+    assert_eq!(
+        get(&ambiente, "/v1/resolver/serginho", None).await.status,
+        404
+    );
+    let guardado = get(&ambiente, "/v1/nomes/disponivel/serginho", None).await;
+    assert_eq!(guardado.corpo["motivo"], json!("em_uso"));
+    let credencial = ambiente
+        .com_sessao("POST", "/v1/credencial", None, &sessao)
+        .await;
+    assert_eq!(credencial.erro(), "sem_direito");
+
+    // Voltar a assinar na carência devolve o nome.
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(1));
+    ambiente.servico.limpar();
+    assert_eq!(
+        get(&ambiente, "/v1/resolver/serginho", None).await.status,
+        200
+    );
+
+    // Vencer de novo e passar da guarda: o nome é liberado, a assinatura encerrada.
+    ambiente.relogio.avancar(DIA);
+    ambiente.servico.limpar();
+    ambiente.relogio.avancar(30 * DIA);
+    ambiente.servico.limpar();
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao)).await;
+    assert_eq!(plano.corpo["atual"]["plano"], json!("gratis"));
+    let nomes = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
+    assert_eq!(nomes.corpo["nomes"], json!([]));
+    let livre = get(&ambiente, "/v1/nomes/disponivel/serginho", None).await;
+    assert_eq!(livre.corpo["disponivel"], json!(true));
+}
+
+#[tokio::test]
+async fn a_familia_divide_as_chamadas_e_o_titular_tira_quem_quiser() {
+    let (ambiente, ana, sessao) = com_ana(true).await;
+    let bia = Pessoa::nova(9, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &bia).await;
+    let sessao_bia = entrar(&ambiente, &bia, "PC").await;
+
+    // Sem plano família, não convida.
+    let sem = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/familia/convites",
+            Some(json!({ "para": "bia@exemplo.com" })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(sem.status, 403);
+    assert_eq!(sem.erro(), "sem_plano_familia");
+
+    conceder_plano(&ambiente, "ana@exemplo.com", "familia", Some(30));
+    let codigo_bia = Codigo::da_chave(&bia.chave.verifying_key().to_bytes()).to_string();
+    let convite = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/familia/convites",
+            Some(json!({ "para": format!("@{codigo_bia}") })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(convite.status, 201, "{convite:?}");
+    let repetido = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/familia/convites",
+            Some(json!({ "para": codigo_bia.to_lowercase() })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(repetido.erro(), "ja_convidado");
+
+    let familia = get(&ambiente, "/v1/familia", Some(&sessao)).await;
+    assert_eq!(familia.corpo["titular"], json!(ana.chave_publica()));
+    assert_eq!(familia.corpo["teto"], json!(6));
+    assert_eq!(familia.corpo["membros"][0]["estado"], json!("convidado"));
+    assert_eq!(
+        familia.corpo["membros"][0]["convidado"],
+        json!(format!("@{codigo_bia}"))
+    );
+
+    let aceite = ambiente
+        .com_sessao("POST", "/v1/familia/aceitar", Some(json!({})), &sessao_bia)
+        .await;
+    assert_eq!(aceite.status, 200, "{aceite:?}");
+
+    // A Bia ganha as chamadas; a cota de servidores e de nomes fica com a Ana.
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao_bia)).await;
+    assert_eq!(plano.corpo["atual"]["plano"], json!("familia"));
+    assert_eq!(plano.corpo["atual"]["pela_familia"], json!(true));
+    assert_eq!(
+        plano.corpo["direitos"],
+        json!({ "servidores_na_vps": 0, "nomes": 0, "chamadas_pela_vps": true })
+    );
+    let credencial = ambiente
+        .com_sessao("POST", "/v1/credencial", None, &sessao_bia)
+        .await;
+    let credencial = CredencialPremium::conferir(
+        credencial.corpo["credencial"].as_str().unwrap(),
+        &publica_do_servico(),
+        AGORA,
+    )
+    .unwrap();
+    assert!(credencial.direitos.chamadas_pela_vps);
+    assert_eq!(credencial.direitos.servidores_na_vps, 0);
+
+    // O membro vê a família, sem o e-mail ou o código de ninguém.
+    let vista = get(&ambiente, "/v1/familia", Some(&sessao_bia)).await;
+    assert_eq!(
+        vista.corpo["membros"][0]["conta"],
+        json!(bia.chave_publica())
+    );
+    assert_eq!(vista.corpo["membros"][0]["convidado"], json!(null));
+
+    // A Ana tira a Bia; ela volta ao grátis.
+    let tirada = ambiente
+        .com_sessao(
+            "DELETE",
+            &format!("/v1/familia/membros/{}", bia.chave_publica()),
+            None,
+            &sessao,
+        )
+        .await;
+    assert_eq!(tirada.status, 200, "{tirada:?}");
+    let plano = get(&ambiente, "/v1/plano", Some(&sessao_bia)).await;
+    assert_eq!(plano.corpo["atual"]["plano"], json!("gratis"));
+}
+
+#[tokio::test]
+async fn o_cors_deixa_o_painel_usar_put() {
+    let ambiente = subir_com_plataforma(false, plataforma()).await;
+    let resposta = ambiente
+        .pedir_com(
+            "OPTIONS",
+            "/v1/nomes/serginho",
+            b"",
+            None,
+            "198.51.100.1",
+            &[("Origin", ORIGEM), ("Access-Control-Request-Method", "PUT")],
+        )
+        .await;
+    assert_eq!(resposta.status, 204);
+    assert!(resposta
+        .cabecalhos
+        .contains("access-control-allow-methods: get, post, put, delete, options"));
+    assert!(resposta
+        .cabecalhos
+        .contains(&format!("access-control-allow-origin: {ORIGEM}")));
+}
+
+#[tokio::test]
+async fn exportar_traz_a_assinatura_e_os_nomes() {
+    let (ambiente, _ana, sessao) = com_ana(false).await;
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", None);
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let exportado = get(&ambiente, "/v1/exportar", Some(&sessao)).await;
+    assert_eq!(
+        exportado.corpo["plataforma"]["assinaturas"][0]["plano"],
+        json!("premium")
+    );
+    assert_eq!(
+        exportado.corpo["plataforma"]["nomes"][0]["nome"],
+        json!("serginho")
+    );
+}

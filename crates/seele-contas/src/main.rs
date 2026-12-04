@@ -6,6 +6,15 @@
 //!     --origem https://seele.exemplo \
 //!     --correio smtp --smtp-host smtp.exemplo.com --smtp-remetente contas@seele.exemplo \
 //!     --smtp-usuario contas@seele.exemplo        # senha em SEELE_CONTAS_SMTP_SENHA
+//!     --planos /etc/seele-contas/planos.toml \
+//!     --chave-do-servico /etc/seele-contas/servico.chave
+//!
+//! seele-contas conceder --banco … --planos … --email ana@exemplo.com --plano premium --dias 30
+//! seele-contas conceder --banco … --email ana@exemplo.com --nome serginho --codigo XXXXX-…
+//! seele-contas revogar  --banco … --planos … --email ana@exemplo.com
+//! seele-contas revogar  --banco … --nome serginho
+//! seele-contas listar   --banco … [--email ana@exemplo.com]
+//! seele-contas chave-publica --chave-do-servico /etc/seele-contas/servico.chave
 //! ```
 
 use std::net::SocketAddr;
@@ -15,7 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use seele_contas::{
-    Config, Correio, CorreioRegistro, Limites, ModoTls, ParametrosArgon, Relogio, Servico, Smtp,
+    administracao, ChaveDoServico, Config, Correio, CorreioRegistro, Limites, ModoTls,
+    ParametrosArgon, Planos, Plataforma, Relogio, Servico, Smtp,
 };
 
 /// De quanto em quanto tempo a fila de e-mail e a limpeza rodam.
@@ -47,7 +57,21 @@ seele-contas — o serviço de contas do SEELE
   --smtp-remetente E-MAIL  o endereço do From (sai como «SEELE <E-MAIL>»)
   --smtp-usuario USUÁRIO   a senha vai em SEELE_CONTAS_SMTP_SENHA
   --responder-para E-MAIL  o Reply-To (padrão: contact@seele.sh)
+
+  A plataforma (Premium, família, nomes; desligada por padrão):
+  --premium-ligado         liga a chave geral do Premium (sem ela, contratar dá 403)
+  --planos ARQUIVO         o planos.toml com os números (padrão: nenhum plano)
+  --chave-do-servico ARQUIVO  a chave Ed25519 do serviço (criada com modo 600 se não existe)
+  --chave-da-frota HEX64   a chave pública da frota, para as rotas /interno/
   --ajuda
+
+  Subcomandos locais (sem rota HTTP), com --banco e, onde o plano importa, --planos:
+  conceder --email E-MAIL --plano ID [--dias N]
+  conceder --email E-MAIL --nome NOME --codigo CÓDIGO [--dias N]
+  revogar  --email E-MAIL        (a assinatura)
+  revogar  --nome NOME
+  listar   [--email E-MAIL]
+  chave-publica --chave-do-servico ARQUIVO   (imprime a pública, para o planos.toml)
 ";
 
 struct Opcoes {
@@ -64,11 +88,45 @@ struct Opcoes {
     smtp_remetente: Option<String>,
     smtp_usuario: Option<String>,
     responder_para: String,
+    premium_ligado: bool,
+    planos: Option<PathBuf>,
+    chave_do_servico: Option<PathBuf>,
+    chave_da_frota: Option<[u8; 32]>,
+    // Os subcomandos.
+    email: Option<String>,
+    plano: Option<String>,
+    dias: Option<u32>,
+    nome: Option<String>,
+    codigo: Option<String>,
+}
+
+/// O que fazer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comando {
+    Servir,
+    Conceder,
+    Revogar,
+    Listar,
+    ChavePublica,
 }
 
 enum Leitura {
-    Rodar(Box<Opcoes>),
+    Rodar(Comando, Box<Opcoes>),
     Ajuda,
+}
+
+/// 64 caracteres hexadecimais → 32 bytes.
+fn de_hex64(texto: &str) -> Option<[u8; 32]> {
+    let bytes = texto.trim().as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut saida = [0_u8; 32];
+    for (byte, par) in saida.iter_mut().zip(bytes.chunks_exact(2)) {
+        let texto = std::str::from_utf8(par).ok()?;
+        *byte = u8::from_str_radix(texto, 16).ok()?;
+    }
+    Some(saida)
 }
 
 fn ler_argumentos() -> Result<Leitura, String> {
@@ -86,8 +144,27 @@ fn ler_argumentos() -> Result<Leitura, String> {
         smtp_remetente: None,
         smtp_usuario: None,
         responder_para: RESPONDER_PARA_PADRAO.to_owned(),
+        premium_ligado: false,
+        planos: None,
+        chave_do_servico: None,
+        chave_da_frota: None,
+        email: None,
+        plano: None,
+        dias: None,
+        nome: None,
+        codigo: None,
     };
-    let mut argumentos = std::env::args().skip(1);
+    let mut argumentos = std::env::args().skip(1).peekable();
+    let comando = match argumentos.peek().map(String::as_str) {
+        Some("conceder") => Comando::Conceder,
+        Some("revogar") => Comando::Revogar,
+        Some("listar") => Comando::Listar,
+        Some("chave-publica") => Comando::ChavePublica,
+        _ => Comando::Servir,
+    };
+    if comando != Comando::Servir {
+        argumentos.next();
+    }
     while let Some(argumento) = argumentos.next() {
         let mut valor = |nome: &str| {
             argumentos
@@ -125,11 +202,33 @@ fn ler_argumentos() -> Result<Leitura, String> {
             "--smtp-remetente" => o.smtp_remetente = Some(valor("--smtp-remetente")?),
             "--smtp-usuario" => o.smtp_usuario = Some(valor("--smtp-usuario")?),
             "--responder-para" => o.responder_para = valor("--responder-para")?,
+            "--premium-ligado" => o.premium_ligado = true,
+            "--planos" => o.planos = Some(PathBuf::from(valor("--planos")?)),
+            "--chave-do-servico" => {
+                o.chave_do_servico = Some(PathBuf::from(valor("--chave-do-servico")?));
+            }
+            "--chave-da-frota" => {
+                o.chave_da_frota = Some(
+                    de_hex64(&valor("--chave-da-frota")?)
+                        .ok_or("--chave-da-frota pede a chave pública em 64 hexadecimais")?,
+                );
+            }
+            "--email" => o.email = Some(valor("--email")?),
+            "--plano" => o.plano = Some(valor("--plano")?),
+            "--dias" => {
+                o.dias = Some(
+                    valor("--dias")?
+                        .parse()
+                        .map_err(|_| "--dias pede um número".to_owned())?,
+                );
+            }
+            "--nome" => o.nome = Some(valor("--nome")?),
+            "--codigo" => o.codigo = Some(valor("--codigo")?),
             "--ajuda" | "-h" | "--help" => return Ok(Leitura::Ajuda),
             outro => return Err(format!("não conheço {outro}")),
         }
     }
-    Ok(Leitura::Rodar(Box::new(o)))
+    Ok(Leitura::Rodar(comando, Box::new(o)))
 }
 
 fn montar_correio(o: &Opcoes) -> Result<Arc<dyn Correio>, String> {
@@ -187,13 +286,21 @@ fn main() -> ExitCode {
             print!("{AJUDA}");
             return ExitCode::SUCCESS;
         }
-        Ok(Leitura::Rodar(opcoes)) => opcoes,
+        Ok(Leitura::Rodar(comando, opcoes)) => (comando, opcoes),
         Err(erro) => {
             eprintln!("seele-contas: {erro}\n\n{AJUDA}");
             return ExitCode::FAILURE;
         }
     };
-    match rodar(&opcoes) {
+    let (comando, opcoes) = opcoes;
+    let resultado = match comando {
+        Comando::Servir => rodar(&opcoes),
+        Comando::Conceder | Comando::Revogar | Comando::Listar => {
+            administrar(comando, &opcoes).map(|texto| println!("{}", texto.trim_end()))
+        }
+        Comando::ChavePublica => chave_publica(&opcoes),
+    };
+    match resultado {
         Ok(()) => ExitCode::SUCCESS,
         Err(erro) => {
             eprintln!("seele-contas: {erro}");
@@ -215,6 +322,10 @@ fn rodar(o: &Opcoes) -> Result<(), String> {
         ));
     }
     let correio = montar_correio(o)?;
+    let plataforma = montar_plataforma(o)?;
+    if o.premium_ligado {
+        eprintln!("seele-contas: o Premium está LIGADO (--premium-ligado)");
+    }
     let config = Config {
         banco: o.banco.clone(),
         url_publica,
@@ -222,6 +333,8 @@ fn rodar(o: &Opcoes) -> Result<(), String> {
         confiar_proxy: o.confiar_proxy,
         limites: Limites::padrao(),
         origens: o.origens.clone(),
+        premium_ligado: o.premium_ligado,
+        plataforma,
     };
     let servico = Servico::abrir(config, correio, Relogio::sistema()).map_err(|e| e.to_string())?;
     let executor = tokio::runtime::Builder::new_multi_thread()
@@ -251,6 +364,102 @@ fn rodar(o: &Opcoes) -> Result<(), String> {
         }
         Ok(())
     })
+}
+
+fn ler_planos(o: &Opcoes) -> Result<Planos, String> {
+    match &o.planos {
+        Some(caminho) => Planos::do_arquivo(caminho),
+        None => Ok(Planos::default()),
+    }
+}
+
+/// Os planos e as chaves. A chave do serviço é criada (modo `600`) se o
+/// arquivo não existe; e, se o `planos.toml` publica uma pública, ela tem de
+/// ser a desta chave. Só a pública aparece na saída.
+fn montar_plataforma(o: &Opcoes) -> Result<Plataforma, String> {
+    let planos = ler_planos(o)?;
+    let chave_do_servico = match &o.chave_do_servico {
+        Some(caminho) => {
+            let (chave, gerada) = ChaveDoServico::ler_ou_gerar(caminho)?;
+            if gerada {
+                eprintln!(
+                    "seele-contas: chave do serviço nova em {} (modo 600)",
+                    caminho.display()
+                );
+            }
+            match &planos.chave_publica_do_servico {
+                Some(publicada) if *publicada != chave.publica_em_texto() => {
+                    return Err(format!(
+                        "o planos.toml publica a chave {publicada}, e a chave do serviço em {} \
+                         é outra ({}): quem confere a credencial recusaria tudo",
+                        caminho.display(),
+                        chave.publica_em_texto()
+                    ));
+                }
+                Some(_) => {}
+                None => eprintln!(
+                    "seele-contas: publique no planos.toml: chave_publica_do_servico = \"{}\"",
+                    chave.publica_em_texto()
+                ),
+            }
+            Some(chave)
+        }
+        None => {
+            eprintln!(
+                "seele-contas: sem --chave-do-servico, a credencial Premium e a resolução de \
+                 nomes respondem 503"
+            );
+            None
+        }
+    };
+    Ok(Plataforma {
+        planos,
+        chave_do_servico,
+        chave_da_frota: o.chave_da_frota,
+    })
+}
+
+/// `conceder`, `revogar` e `listar`: escrevem no banco direto, sem HTTP.
+fn administrar(comando: Comando, o: &Opcoes) -> Result<String, String> {
+    let agora = Relogio::sistema().agora();
+    let planos = ler_planos(o);
+    let email = || o.email.as_deref().ok_or("falta --email");
+    match comando {
+        Comando::Conceder => match (&o.plano, &o.nome) {
+            (Some(plano), None) => {
+                administracao::conceder_plano(&o.banco, &planos?, email()?, plano, o.dias, agora)
+            }
+            (None, Some(nome)) => {
+                let codigo = o.codigo.as_deref().ok_or("conceder --nome pede --codigo")?;
+                administracao::conceder_nome(&o.banco, email()?, nome, codigo, o.dias, agora)
+            }
+            _ => Err("conceder pede --plano ou --nome (um dos dois)".to_owned()),
+        },
+        Comando::Revogar => match &o.nome {
+            Some(nome) => administracao::revogar_nome(&o.banco, nome),
+            None => administracao::revogar_plano(&o.banco, &planos?, email()?, agora),
+        },
+        Comando::Listar => administracao::listar(&o.banco, o.email.as_deref()),
+        Comando::Servir | Comando::ChavePublica => Err("comando errado".to_owned()),
+    }
+}
+
+/// `chave-publica`: imprime a pública da chave do serviço (criando-a se não
+/// existe), para o `planos.toml`. A semente nunca sai.
+fn chave_publica(o: &Opcoes) -> Result<(), String> {
+    let caminho = o
+        .chave_do_servico
+        .as_deref()
+        .ok_or("chave-publica pede --chave-do-servico")?;
+    let (chave, gerada) = ChaveDoServico::ler_ou_gerar(caminho)?;
+    if gerada {
+        eprintln!(
+            "seele-contas: chave do serviço nova em {} (modo 600)",
+            caminho.display()
+        );
+    }
+    println!("{}", chave.publica_em_texto());
+    Ok(())
 }
 
 /// Espera o Ctrl-C ou, no Unix, o SIGTERM do systemd. Todo o estado já está no

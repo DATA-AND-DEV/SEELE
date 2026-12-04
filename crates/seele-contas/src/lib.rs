@@ -10,15 +10,27 @@
 //! (`docs/superpowers/plans/2026-12-01-alcance-e-conta.md`, «Contrato da API») e
 //! as decisões que o completam em `docs/implantar-contas.md`.
 //!
+//! Desde a 2.0.2 ele guarda também os **direitos** (desenho de hospedagem,
+//! nomes e Premium, pedaço B): a assinatura, a família, os nomes
+//! personalizados e os servidores da frota. Tudo atrás de uma chave geral
+//! desligada ([`Config::premium_ligado`]), com o pagamento numa tomada vazia
+//! ([`Cobranca`], [`SemCobranca`]). Ele nunca guarda conteúdo de servidor.
+//!
 //! **Sem estado em memória que não possa cair:** desafios, sessões, limites de
 //! tentativa e a fila de e-mail moram no banco. Matar o processo no meio de
 //! qualquer coisa e subir de novo não perde nada que importe.
 
+pub mod administracao;
 mod banco;
+mod chave_do_servico;
+mod cobranca;
 mod correio;
 mod cripto;
 mod http;
+mod interno;
 mod limites;
+mod planos;
+mod plataforma;
 mod rotas;
 mod servico;
 
@@ -27,9 +39,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use chave_do_servico::ChaveDoServico;
+pub use cobranca::{
+    AvisoDeCobranca, ChaveDaConta, Cobranca, ErroDeCobranca, IdDaAssinatura, SemCobranca,
+    UrlDePagamento,
+};
 pub use correio::smtp::{ModoTls, Smtp};
 pub use correio::{Correio, CorreioMemoria, CorreioRegistro, Entrega, Mensagem};
 pub use http::servir;
+pub use planos::{Plano, Planos};
 pub use servico::Servico;
 
 /// O que muda de uma implantação para outra.
@@ -52,6 +70,27 @@ pub struct Config {
     /// `https://seele.exemplo`: a página do navegador entra na conta (C4).
     /// Vazio, nenhuma.
     pub origens: Vec<String>,
+    /// A chave geral do Premium (`--premium-ligado`), desligada por padrão.
+    /// Desligada, as rotas de leitura funcionam e toda rota que contrata,
+    /// compra ou cria responde `403 premium_em_breve`; a concessão manual do
+    /// administrador (`seele-contas conceder`) continua valendo.
+    pub premium_ligado: bool,
+    /// Os planos, as chaves e o resto da plataforma.
+    pub plataforma: Plataforma,
+}
+
+/// O que a plataforma (pedaço B) precisa além da conta.
+#[derive(Debug, Clone, Default)]
+pub struct Plataforma {
+    /// Os números do `planos.toml` (`--planos`). Sem arquivo, nenhum plano.
+    pub planos: Planos,
+    /// A chave que assina a credencial Premium e os nomes
+    /// (`--chave-do-servico`). Sem ela, `POST /v1/credencial` e
+    /// `GET /v1/resolver/{nome}` respondem `503 sem_chave_do_servico`.
+    pub chave_do_servico: Option<ChaveDoServico>,
+    /// A chave pública Ed25519 da frota (`--chave-da-frota`). Sem ela, as rotas
+    /// `/interno/` respondem 404.
+    pub chave_da_frota: Option<[u8; 32]>,
 }
 
 /// O custo do Argon2id do servidor.
@@ -115,6 +154,10 @@ pub struct Limites {
     pub itens_por_conta: u32,
     /// Bytes de lista cifrada guardados por conta.
     pub bytes_por_conta: u64,
+    /// Perguntas «este nome está livre?» por IP na janela (sem sessão).
+    pub disponivel_por_ip: u32,
+    /// Resoluções de nome por IP na janela (sem sessão).
+    pub resolver_por_ip: u32,
 }
 
 impl Limites {
@@ -132,6 +175,8 @@ impl Limites {
             sessao_por_ip: 1200,
             itens_por_conta: 5000,
             bytes_por_conta: 16 * 1024 * 1024,
+            disponivel_por_ip: 120,
+            resolver_por_ip: 600,
         }
     }
 }

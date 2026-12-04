@@ -1,0 +1,17 @@
+Assunto: Seu servidor no SEELE está dormindo
+
+Seu servidor está dormindo
+
+O seu servidor na VPS do SEELE dormiu porque ninguém está bancando ele: nem uma assinatura Premium, nem contribuições dos membros.
+
+Servidor: {{servidor}}
+Apagado em: {{quando}}
+
+Até essa data, nada se perde. Para acordá-lo, basta voltar a bancá-lo. O grupo também pode baixar a cópia cifrada e hospedar o servidor no computador de um membro: como o servidor é cego, nada do que está nele se perde na mudança.
+
+Depois dessa data, o servidor e a cópia cifrada são apagados da VPS do SEELE.
+
+--
+Você recebeu este e-mail porque este endereço está ligado a uma conta SEELE. É um aviso da sua conta, por isso não tem opção de descadastro.
+Dúvidas? Responda a este e-mail.
+SEELE · https://seele.sh
