@@ -29,6 +29,11 @@ pub(crate) const CORPO_DAS_LISTAS: usize = 4 * 1024 * 1024;
 /// assinada leva a imagem e o banner do servidor.
 pub(crate) const CORPO_DA_APARENCIA: usize = 512 * 1024;
 
+/// O teto do corpo de `PUT /v1/imagens/{id}`: a imagem de até 10 MiB e o
+/// envelope do selo (`seele_conta::imagens::TETO_DA_IMAGEM_CIFRADA`, conferido
+/// em `tests/imagens.rs`).
+pub(crate) const CORPO_DA_IMAGEM: usize = 10 * 1024 * 1024 + 94;
+
 /// Um pedido já lido.
 #[derive(Debug)]
 pub(crate) struct Pedido {
@@ -103,6 +108,16 @@ impl Resposta {
             status,
             tipo: "text/html; charset=utf-8",
             corpo: html.into_bytes(),
+            cache: SEM_CACHE,
+        }
+    }
+
+    /// Bytes opacos (a imagem cifrada do cofre), sem cache.
+    pub(crate) fn binario(corpo: Vec<u8>) -> Self {
+        Resposta {
+            status: 200,
+            tipo: "application/octet-stream",
+            corpo,
             cache: SEM_CACHE,
         }
     }
@@ -207,6 +222,8 @@ async fn ler_e_atender(
         CORPO_DAS_LISTAS
     } else if caminho.starts_with("/v1/servidores-na-vps/") && caminho.ends_with("/aparencia") {
         CORPO_DA_APARENCIA
+    } else if caminho.starts_with("/v1/imagens/") {
+        CORPO_DA_IMAGEM
     } else {
         CORPO_COMUM
     };

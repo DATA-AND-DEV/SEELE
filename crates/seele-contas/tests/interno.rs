@@ -189,6 +189,7 @@ async fn o_put_grava_o_get_diz_se_esta_bancado_e_dormir_avisa_uma_vez() {
             "conta_titular": hex(ana.chave.verifying_key().as_bytes()),
             "estado": "no_ar",
             "bancado": false,
+            "titular_beta": false,
             "sem_bancar_desde": AGORA,
         }])
     );
@@ -306,4 +307,52 @@ async fn o_put_recusa_o_que_nao_e_do_contrato() {
     )
     .await;
     assert_eq!(r.status, 204, "{r:?}");
+}
+
+async fn beta(ambiente: &Ambiente) -> Value {
+    let lista = pedir_como_frota(ambiente, "GET", "/interno/v1/servidores-na-vps", None).await;
+    lista.corpo["servidores"][0]["titular_beta"].clone()
+}
+
+#[tokio::test]
+async fn a_marca_beta_do_titular_vai_para_a_frota_e_so_o_administrador_a_da() {
+    let ambiente = com_frota().await;
+    let ana = Pessoa::nova(7, "ana@exemplo.com");
+    conta_confirmada(&ambiente, &ana).await;
+    let caminho = format!("/interno/v1/servidores-na-vps/{ID}");
+    let r = pedir_como_frota(
+        &ambiente,
+        "PUT",
+        &caminho,
+        Some(corpo_do_servidor(&ana, "no_ar")),
+    )
+    .await;
+    assert_eq!(r.status, 204, "{r:?}");
+    let banco = ambiente.servico.config().banco.clone();
+    assert_eq!(beta(&ambiente).await, json!(false));
+
+    // O administrador dá a marca; dar de novo não muda nada.
+    let dito = administracao::conceder_beta(&banco, "ana@exemplo.com", AGORA).unwrap();
+    assert!(dito.contains("beta tester"), "{dito}");
+    let dito = administracao::conceder_beta(&banco, "ana@exemplo.com", AGORA + 5).unwrap();
+    assert!(dito.contains("já era"), "{dito}");
+    assert_eq!(beta(&ambiente).await, json!(true));
+    let lista = administracao::listar(&banco, None).unwrap();
+    assert!(
+        lista.contains("beta testers:\n  ana@exemplo.com  desde "),
+        "{lista}"
+    );
+
+    // O titular vê a marca no plano; nenhuma rota pública a muda.
+    let sessao = entrar(&ambiente, &ana, "PC").await;
+    let plano = ambiente.com_sessao("GET", "/v1/plano", None, &sessao).await;
+    assert_eq!(plano.corpo["beta_tester"], json!(true));
+
+    // Revogar tira; revogar de novo é erro, e um e-mail sem conta também.
+    administracao::revogar_beta(&banco, "ana@exemplo.com").unwrap();
+    assert!(administracao::revogar_beta(&banco, "ana@exemplo.com").is_err());
+    assert!(administracao::conceder_beta(&banco, "ninguem@exemplo.com", AGORA).is_err());
+    assert_eq!(beta(&ambiente).await, json!(false));
+    let plano = ambiente.com_sessao("GET", "/v1/plano", None, &sessao).await;
+    assert_eq!(plano.corpo["beta_tester"], json!(false));
 }

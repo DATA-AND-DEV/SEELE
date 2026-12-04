@@ -237,7 +237,13 @@ fn plano(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
     let planos = planos(servico);
     let agora = servico.relogio.agora();
-    let situacao = situacao(&servico.banco(), planos, &s.chave_publica, agora).map_err(interno)?;
+    let (situacao, beta_tester) = {
+        let banco = servico.banco();
+        (
+            situacao(&banco, planos, &s.chave_publica, agora).map_err(interno)?,
+            e_beta_tester(&banco, &s.chave_publica).map_err(interno)?,
+        )
+    };
     let atual = match (&situacao.propria, &situacao.da_familia) {
         (Some(propria), _) if propria.vale(agora) || situacao.da_familia.is_none() => json!({
             "plano": propria.plano,
@@ -284,6 +290,7 @@ fn plano(servico: &Servico, pedido: &Pedido) -> Saida {
     ok(json!({
         "premium_ligado": servico.config.premium_ligado,
         "atual": atual,
+        "beta_tester": beta_tester,
         "direitos": direitos_em_json(&situacao.direitos),
         "planos": lista,
         "nome_avulso_preco_centavos": planos.nome_avulso_preco_centavos,
@@ -1036,6 +1043,26 @@ pub(crate) fn manter(banco: &Connection, planos: &Planos, agora: u64) -> rusqlit
 }
 
 /// O que sai no `GET /v1/exportar` sobre a plataforma.
+/// **Esta conta é beta tester?** A marca que o administrador dá
+/// (`seele-contas conceder --email … --beta`) e tira (`revogar --beta`), na
+/// tabela `beta_testers`. `conta` é a chave pública em base64url, como em
+/// `contas`.
+///
+/// Quem lê: a rota interna da frota (`titular_beta`, que tira o uso justo de
+/// tráfego dos servidores do titular), o `GET /v1/plano` (`beta_tester`) e o
+/// selo do perfil.
+///
+/// # Errors
+///
+/// O erro do SQLite.
+pub fn e_beta_tester(banco: &Connection, conta: &str) -> rusqlite::Result<bool> {
+    banco.query_row(
+        "SELECT COUNT(*) > 0 FROM beta_testers WHERE conta = ?1",
+        params![conta],
+        |linha| linha.get(0),
+    )
+}
+
 pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Value> {
     let mut consulta = banco.prepare(
         "SELECT plano, estado, origem, desde, ate, carencia_ate FROM assinaturas
@@ -1056,5 +1083,6 @@ pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Valu
     Ok(json!({
         "assinaturas": assinaturas,
         "nomes": nomes_da_conta(banco, conta)?,
+        "beta_tester": e_beta_tester(banco, conta)?,
     }))
 }

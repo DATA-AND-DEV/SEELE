@@ -56,6 +56,18 @@ CREATE TABLE IF NOT EXISTS itens (
     PRIMARY KEY (chave_publica, id)
 );
 CREATE INDEX IF NOT EXISTS itens_por_versao ON itens(chave_publica, versao);
+-- O cofre de imagens (desde a 2.0.2): a foto e a capa do perfil completo,
+-- cifradas no aparelho com uma chave que o serviço não tem. O `id` é do acaso
+-- do cliente (nada derivado do conteúdo); `bytes` é o tamanho de `cifrado`,
+-- para a cota. Bancos de antes ganham a tabela aqui mesmo.
+CREATE TABLE IF NOT EXISTS imagens (
+    chave_publica TEXT NOT NULL REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    cifrado BLOB NOT NULL,
+    bytes INTEGER NOT NULL,
+    criada_em INTEGER NOT NULL,
+    PRIMARY KEY (chave_publica, id)
+);
 CREATE TABLE IF NOT EXISTS tentativas (
     chave TEXT PRIMARY KEY,
     inicio INTEGER NOT NULL,
@@ -157,6 +169,15 @@ CREATE TABLE IF NOT EXISTS contribuicoes (
     ate INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS contribuicoes_do_servidor ON contribuicoes(servidor);
+-- A marca «beta tester» (desde a 2.0.2): dada e tirada só pelo administrador
+-- (`seele-contas conceder --beta`, `revogar --beta`), sem rota pública. Hoje
+-- ela tira o uso justo de tráfego dos servidores do titular na VPS do SEELE
+-- (a frota a lê pela rota interna) e dá o selo «Premium · Beta tester». Não é
+-- um plano e não dá direito nenhum sozinha.
+CREATE TABLE IF NOT EXISTS beta_testers (
+    conta TEXT PRIMARY KEY REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    desde INTEGER NOT NULL
+);
 ";
 
 /// Abre (ou cria) o banco, com WAL e as chaves estrangeiras ligadas.
@@ -225,6 +246,15 @@ mod testes {
             )
             .unwrap();
         assert_eq!(tabelas, 6);
+        // E o cofre de imagens da 2.0.2.
+        let imagens: u32 = banco
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'imagens'",
+                [],
+                |l| l.get(0),
+            )
+            .unwrap();
+        assert_eq!(imagens, 1);
         // De novo: a migração não roda duas vezes.
         drop(banco);
         abrir(&caminho).unwrap();

@@ -13,6 +13,8 @@
 //! seele-contas conceder --banco … --email ana@exemplo.com --nome serginho --codigo XXXXX-…
 //! seele-contas revogar  --banco … --planos … --email ana@exemplo.com
 //! seele-contas revogar  --banco … --nome serginho
+//! seele-contas conceder --banco … --email dono@exemplo.com --beta
+//! seele-contas revogar  --banco … --email dono@exemplo.com --beta
 //! seele-contas listar   --banco … [--email ana@exemplo.com]
 //! seele-contas chave-publica --chave-do-servico /etc/seele-contas/servico.chave
 //! ```
@@ -70,6 +72,8 @@ seele-contas — o serviço de contas do SEELE
   conceder --email E-MAIL --nome NOME --codigo CÓDIGO [--dias N]
   revogar  --email E-MAIL        (a assinatura)
   revogar  --nome NOME
+  conceder --email E-MAIL --beta   (beta tester: sem o uso justo de tráfego)
+  revogar  --email E-MAIL --beta
   listar   [--email E-MAIL]
   chave-publica --chave-do-servico ARQUIVO   (imprime a pública, para o planos.toml)
 ";
@@ -98,6 +102,8 @@ struct Opcoes {
     dias: Option<u32>,
     nome: Option<String>,
     codigo: Option<String>,
+    /// `conceder --beta` e `revogar --beta`: a marca «beta tester».
+    beta: bool,
 }
 
 /// O que fazer.
@@ -153,6 +159,7 @@ fn ler_argumentos() -> Result<Leitura, String> {
         dias: None,
         nome: None,
         codigo: None,
+        beta: false,
     };
     let mut argumentos = std::env::args().skip(1).peekable();
     let comando = match argumentos.peek().map(String::as_str) {
@@ -224,6 +231,7 @@ fn ler_argumentos() -> Result<Leitura, String> {
             }
             "--nome" => o.nome = Some(valor("--nome")?),
             "--codigo" => o.codigo = Some(valor("--codigo")?),
+            "--beta" => o.beta = true,
             "--ajuda" | "-h" | "--help" => return Ok(Leitura::Ajuda),
             outro => return Err(format!("não conheço {outro}")),
         }
@@ -425,6 +433,18 @@ fn administrar(comando: Comando, o: &Opcoes) -> Result<String, String> {
     let planos = ler_planos(o);
     let email = || o.email.as_deref().ok_or("falta --email");
     match comando {
+        Comando::Conceder if o.beta => {
+            if o.plano.is_some() || o.nome.is_some() {
+                return Err("conceder --beta não vai junto com --plano nem --nome".to_owned());
+            }
+            administracao::conceder_beta(&o.banco, email()?, agora)
+        }
+        Comando::Revogar if o.beta => {
+            if o.nome.is_some() {
+                return Err("revogar --beta não vai junto com --nome".to_owned());
+            }
+            administracao::revogar_beta(&o.banco, email()?)
+        }
         Comando::Conceder => match (&o.plano, &o.nome) {
             (Some(plano), None) => {
                 administracao::conceder_plano(&o.banco, &planos?, email()?, plano, o.dias, agora)

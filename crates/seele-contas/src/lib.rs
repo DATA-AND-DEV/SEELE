@@ -4,7 +4,8 @@
 //! Ele guarda, por conta: a chave pública da identidade (que **é** a conta), o
 //! e-mail, o sal e o hash da chave de autenticação, o cofre (a chave da
 //! identidade cifrada no aparelho, que ele não consegue abrir) e as listas
-//! cifradas. A senha nunca chega aqui; nem a chave.
+//! cifradas. A senha nunca chega aqui; nem a chave. Desde a 2.0.2, também o
+//! cofre de imagens: a foto e a capa do perfil, cifradas no aparelho.
 //!
 //! O contrato da API está no plano
 //! (`docs/superpowers/plans/2026-12-01-alcance-e-conta.md`, «Contrato da API») e
@@ -154,6 +155,9 @@ pub struct Limites {
     pub itens_por_conta: u32,
     /// Bytes de lista cifrada guardados por conta.
     pub bytes_por_conta: u64,
+    /// Bytes do cofre de imagens (a foto e a capa do perfil, cifradas)
+    /// guardados por conta.
+    pub bytes_de_imagens_por_conta: u64,
     /// Perguntas «este nome está livre?» por IP na janela (sem sessão).
     pub disponivel_por_ip: u32,
     /// Resoluções de nome por IP na janela (sem sessão).
@@ -175,6 +179,7 @@ impl Limites {
             sessao_por_ip: 1200,
             itens_por_conta: 5000,
             bytes_por_conta: 16 * 1024 * 1024,
+            bytes_de_imagens_por_conta: 25 * 1024 * 1024,
             disponivel_por_ip: 120,
             resolver_por_ip: 600,
         }

@@ -1,5 +1,6 @@
 //! A concessão manual pelo administrador: `seele-contas conceder | revogar |
-//! listar`, rodado na VPS pelo dono, **sem rota HTTP**.
+//! listar`, rodado na VPS pelo dono, **sem rota HTTP**. Concede e revoga um
+//! plano, um nome ou a marca «beta tester» (`--beta`).
 //!
 //! É a única exceção à chave geral desligada (desenho de hospedagem, nomes e
 //! Premium, pedaço B): com ela, o dono testa tudo de verdade (a credencial, os
@@ -19,6 +20,8 @@ use seele_proto::nome_do_servidor::NomeDoServidor;
 use crate::correio::data_brasilia;
 use crate::planos::Planos;
 use crate::{banco, plataforma};
+
+pub use crate::plataforma::e_beta_tester;
 
 /// Um dia, em segundos.
 const DIA: u64 = 24 * 3600;
@@ -188,7 +191,48 @@ pub fn revogar_nome(caminho: &Path, nome: &str) -> Result<String, String> {
     Ok(format!("nome {nome} liberado"))
 }
 
-/// As assinaturas e os nomes, de todas as contas ou de um e-mail.
+/// Dá ao e-mail a marca «beta tester» ([`e_beta_tester`]): os servidores
+/// dele na VPS do SEELE ficam sem o uso justo de tráfego. Dar de novo não muda
+/// nada (fica o `desde` da primeira vez).
+///
+/// # Errors
+///
+/// A frase do erro: sem conta.
+pub fn conceder_beta(caminho: &Path, email: &str, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let conta = conta_do_email(&banco, email)?;
+    let nova = banco
+        .execute(
+            "INSERT OR IGNORE INTO beta_testers (conta, desde) VALUES (?1, ?2)",
+            params![conta, agora],
+        )
+        .map_err(erro)?;
+    Ok(if nova == 0 {
+        format!("{email} já era beta tester")
+    } else {
+        format!("{email}: beta tester (sem o uso justo de tráfego)")
+    })
+}
+
+/// Tira do e-mail a marca «beta tester».
+///
+/// # Errors
+///
+/// A frase do erro: sem conta, ou a conta não era beta tester.
+pub fn revogar_beta(caminho: &Path, email: &str) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let conta = conta_do_email(&banco, email)?;
+    let mudou = banco
+        .execute("DELETE FROM beta_testers WHERE conta = ?1", params![conta])
+        .map_err(erro)?;
+    if mudou == 0 {
+        return Err(format!("{email} não é beta tester"));
+    }
+    Ok(format!("{email}: não é mais beta tester"))
+}
+
+/// As assinaturas, os nomes e os beta testers, de todas as contas ou de um
+/// e-mail.
 ///
 /// # Errors
 ///
@@ -231,6 +275,26 @@ pub fn listar(caminho: &Path, email: Option<&str>) -> Result<String, String> {
                 saida.push_str(&format!("  carência até {}", data_brasilia(carencia_ate)));
             }
             saida.push('\n');
+        }
+    }
+    saida.push_str("beta testers:\n");
+    {
+        let mut consulta = banco
+            .prepare(
+                "SELECT c.email, b.desde
+                 FROM beta_testers b JOIN contas c ON c.chave_publica = b.conta
+                 WHERE (?1 IS NULL OR b.conta = ?1)
+                 ORDER BY c.email_norm",
+            )
+            .map_err(erro)?;
+        let linhas = consulta
+            .query_map(params![filtro], |linha| {
+                Ok((linha.get::<_, String>(0)?, linha.get::<_, u64>(1)?))
+            })
+            .map_err(erro)?;
+        for linha in linhas {
+            let (email, desde) = linha.map_err(erro)?;
+            saida.push_str(&format!("  {email}  desde {}\n", data_brasilia(desde)));
         }
     }
     saida.push_str("nomes:\n");

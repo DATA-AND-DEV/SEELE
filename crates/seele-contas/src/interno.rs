@@ -10,7 +10,10 @@
 //!   bancado_por: {assinatura_de: hex64}|{contribuicoes: true}}` → 204,
 //!   idempotente.
 //! - `GET /interno/v1/servidores-na-vps` → `{servidores:[{id, conta_titular,
-//!   estado, bancado, sem_bancar_desde, aparencia_pendente?}]}`.
+//!   estado, bancado, titular_beta, sem_bancar_desde, aparencia_pendente?}]}`.
+//!   `titular_beta` (desde a 2.0.2): o titular tem a marca «beta tester»
+//!   (`plataforma::e_beta_tester`), e os servidores dele não têm o uso justo
+//!   de tráfego. Uma frota de antes ignora o campo.
 //! - **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix, ±300 s do
 //!   relógio do serviço) e `Seele-Frota-Assinatura` = base64url sem `=` da
 //!   Ed25519 da frota sobre `seele/frota/interno/v1\n` ‖ MÉTODO ‖ `\n` ‖
@@ -318,6 +321,7 @@ fn listar(servico: &Servico) -> Saida {
             "conta_titular": conta_em_hex(&titular),
             "estado": estado,
             "bancado": bancado,
+            "titular_beta": crate::plataforma::e_beta_tester(&banco, &titular).map_err(interno)?,
             "sem_bancar_desde": if bancado { None } else { Some(fim.unwrap_or(criado_em).max(criado_em)) },
         });
         if let Some(aparencia) = aparencia_em_json(aparencia) {

@@ -38,6 +38,9 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
         ("POST", "/v1/senha") => trocar_senha(servico, pedido),
         ("GET", "/v1/listas") => ler_listas(servico, pedido),
         ("POST", "/v1/listas") => gravar_listas(servico, pedido),
+        ("PUT" | "GET" | "DELETE", caminho) if caminho.starts_with("/v1/imagens/") => {
+            imagem(servico, pedido, caminho.trim_start_matches("/v1/imagens/"))
+        }
         ("GET", "/v1/exportar") => exportar(servico, pedido),
         ("DELETE", "/v1/conta") => apagar_conta(servico, pedido),
         // O HEAD responde igual, e o hyper não escreve o corpo de um HEAD
@@ -913,6 +916,110 @@ fn gravar_listas(servico: &Servico, pedido: &Pedido) -> Saida {
     ok(json!({ "versao": versao, "itens": gravados }))
 }
 
+// ---------------------------------------------------------------- imagens
+
+/// O id de uma imagem do cofre: 32 bytes do acaso do cliente, em base64url
+/// sem padding (43 caracteres).
+fn id_de_imagem_valido(id: &str) -> bool {
+    id.len() == 43 && exato::<32>(id).is_some()
+}
+
+/// O cofre de imagens (desde a 2.0.2): a foto e a capa do perfil completo,
+/// cifradas no aparelho. O corpo do `PUT` e a resposta do `GET` são os bytes
+/// cifrados, crus; o serviço não lê nada deles. O teto do corpo
+/// (`http::CORPO_DA_IMAGEM`) é conferido antes de chegar aqui.
+fn imagem(servico: &Servico, pedido: &Pedido, id: &str) -> Saida {
+    let s = sessao(servico, pedido)?;
+    if !id_de_imagem_valido(id) {
+        return Err(invalido());
+    }
+    match pedido.metodo.as_str() {
+        "PUT" => gravar_imagem(servico, pedido, &s, id),
+        "GET" => {
+            let cifrado: Option<Vec<u8>> = servico
+                .banco()
+                .query_row(
+                    "SELECT cifrado FROM imagens WHERE chave_publica = ?1 AND id = ?2",
+                    params![s.chave_publica, id],
+                    |linha| linha.get(0),
+                )
+                .optional()
+                .map_err(interno)?;
+            cifrado
+                .map(Resposta::binario)
+                .ok_or_else(|| Resposta::erro(404, "nao_encontrado"))
+        }
+        _ => {
+            let apagadas = servico
+                .banco()
+                .execute(
+                    "DELETE FROM imagens WHERE chave_publica = ?1 AND id = ?2",
+                    params![s.chave_publica, id],
+                )
+                .map_err(interno)?;
+            if apagadas == 1 {
+                ok(json!({}))
+            } else {
+                Err(Resposta::erro(404, "nao_encontrado"))
+            }
+        }
+    }
+}
+
+/// Grava (ou regrava, no mesmo id) uma imagem, dentro da cota da conta.
+fn gravar_imagem(servico: &Servico, pedido: &Pedido, s: &Sessao, id: &str) -> Saida {
+    if pedido.corpo.is_empty() {
+        return Err(invalido());
+    }
+    let tamanho = pedido.corpo.len() as u64;
+    let cota = servico.config.limites.bytes_de_imagens_por_conta;
+    let agora = servico.relogio.agora();
+    let mut banco = servico.banco();
+    let tx = banco.transaction().map_err(interno)?;
+    // Regravar o mesmo id troca os bytes: o tamanho de antes sai da conta.
+    let outras: u64 = tx
+        .query_row(
+            "SELECT COALESCE(SUM(bytes), 0) FROM imagens WHERE chave_publica = ?1 AND id <> ?2",
+            params![s.chave_publica, id],
+            |linha| linha.get(0),
+        )
+        .map_err(interno)?;
+    let usados = outras.saturating_add(tamanho);
+    if usados > cota {
+        return Err(Resposta::erro(413, "cota"));
+    }
+    tx.execute(
+        "INSERT INTO imagens (chave_publica, id, cifrado, bytes, criada_em)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(chave_publica, id) DO UPDATE SET
+             cifrado = ?3, bytes = ?4, criada_em = ?5",
+        params![s.chave_publica, id, pedido.corpo, tamanho, agora],
+    )
+    .map_err(interno)?;
+    tx.commit().map_err(interno)?;
+    ok(json!({ "id": id, "bytes": tamanho, "usados": usados, "cota": cota }))
+}
+
+/// As imagens do cofre de uma conta: o id, o tamanho e quando chegou (os
+/// bytes cifrados ficam de fora do exportar: são opacos, e cada um se baixa
+/// pelo `GET /v1/imagens/{id}`).
+fn imagens_da_conta(
+    banco: &rusqlite::Connection,
+    chave_publica: &str,
+) -> rusqlite::Result<Vec<serde_json::Value>> {
+    let mut consulta = banco.prepare(
+        "SELECT id, bytes, criada_em FROM imagens WHERE chave_publica = ?1 ORDER BY criada_em, id",
+    )?;
+    let linhas = consulta.query_map(params![chave_publica], |linha| {
+        Ok(json!({
+            "id": linha.get::<_, String>(0)?,
+            "bytes": linha.get::<_, u64>(1)?,
+            "criada_em": linha.get::<_, u64>(2)?,
+        }))
+    })?;
+    linhas.collect()
+}
+
 // ---------------------------------------------------------------- exportar
 
 /// Tudo o que o servidor tem da conta (LGPD), menos o que é segredo de
@@ -941,11 +1048,13 @@ fn exportar(servico: &Servico, pedido: &Pedido) -> Saida {
         .map_err(interno)?;
     let aparelhos = lista_de_aparelhos(&banco, &s.chave_publica).map_err(interno)?;
     let itens = itens_da_conta(&banco, &s.chave_publica, 0).map_err(interno)?;
+    let imagens = imagens_da_conta(&banco, &s.chave_publica).map_err(interno)?;
     let plataforma = plataforma::exportar(&banco, &s.chave_publica).map_err(interno)?;
     ok(json!({
         "conta": conta,
         "aparelhos": aparelhos,
         "itens": itens,
+        "imagens": imagens,
         "plataforma": plataforma,
     }))
 }
@@ -997,7 +1106,8 @@ fn apagar_conta(servico: &Servico, pedido: &Pedido) -> Saida {
     let Some((email, email_norm)) = conta else {
         return Err(Resposta::erro(404, "nao_encontrado"));
     };
-    // As sessões, os itens e as confirmações caem junto (ON DELETE CASCADE).
+    // As sessões, os itens, as imagens e as confirmações caem junto (ON
+    // DELETE CASCADE).
     tx.execute(
         "DELETE FROM contas WHERE chave_publica = ?1",
         params![a.chave_publica],

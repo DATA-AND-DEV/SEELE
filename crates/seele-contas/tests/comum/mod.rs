@@ -196,6 +196,36 @@ impl Ambiente {
         }
     }
 
+    /// Um pedido de corpo binário (o cofre de imagens), com a resposta em
+    /// bytes: o código HTTP, a cabeça em minúsculas e o corpo cru.
+    pub async fn pedir_binario(
+        &self,
+        metodo: &str,
+        caminho: &str,
+        corpo: &[u8],
+        sessao: &str,
+    ) -> (u16, String, Vec<u8>) {
+        let mut conexao = tokio::net::TcpStream::connect(self.endereco).await.unwrap();
+        let cabecalho = format!(
+            "{metodo} {caminho} HTTP/1.1\r\nHost: contas.exemplo\r\nConnection: close\r\n\
+             Content-Type: application/octet-stream\r\nContent-Length: {}\r\n\
+             X-Forwarded-For: 198.51.100.1\r\nAuthorization: Bearer {sessao}\r\n\r\n",
+            corpo.len()
+        );
+        conexao.write_all(cabecalho.as_bytes()).await.unwrap();
+        // O serviço pode responder (413) antes de ler o corpo inteiro e fechar.
+        let _ = conexao.write_all(corpo).await;
+        let mut bruto = Vec::new();
+        let _ = conexao.read_to_end(&mut bruto).await;
+        let fim = bruto
+            .windows(4)
+            .position(|janela| janela == b"\r\n\r\n")
+            .unwrap();
+        let cabeca = String::from_utf8(bruto[..fim].to_vec()).unwrap();
+        let status = cabeca.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, cabeca.to_lowercase(), bruto[fim + 4..].to_vec())
+    }
+
     pub async fn post(&self, caminho: &str, corpo: Value) -> Resposta {
         self.pedir(Pedido {
             metodo: "POST",
@@ -379,7 +409,7 @@ impl Pessoa {
 /// Quantas linhas do banco ainda falam desta chave (lido direto do arquivo).
 pub fn linhas_da_chave(ambiente: &Ambiente, chave_publica: &str) -> u64 {
     let banco = rusqlite::Connection::open(&ambiente.servico.config().banco).unwrap();
-    ["contas", "confirmacoes", "sessoes", "itens"]
+    ["contas", "confirmacoes", "sessoes", "itens", "imagens"]
         .iter()
         .map(|tabela| {
             banco
