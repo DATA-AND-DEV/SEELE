@@ -29,8 +29,10 @@
 //    «Casa» e sem imagem). A imagem e o banner passam pelo recorte das
 //    Configurações (`#recorte`, quadrado e 3:1) já no setup. A frota recebe só
 //    o nome, como rótulo; quem os aplica é esta janela, depois de entrar como
-//    dono: `renomear_server`, `aplicar_icone_do_server` e
-//    `enviar_banner_do_novo`, antes de `lembrar_aparencia_do_servidor`, para a
+//    dono: `renomear_server`, `aplicar_icone_do_server`, a versão animada do
+//    mesmo PNG (`enviar_icone_animado_do_novo`, que só sobe de um GIF e só
+//    num servidor 18) e `enviar_banner_do_novo`, antes de
+//    `lembrar_aparencia_do_servidor`, para a
 //    lista não guardar «Casa». E a entrada não para na tela «Entrar no
 //    servidor»: `#tela-auth` nunca aparece, e a sessão abre direto.
 //
@@ -325,7 +327,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         .catch(() => {});
       const depois = await page.evaluate(() => ({
         pedidos: chamadas
-          .filter((c) => ["hospedar_na_vps_do_seele", "connect", "renomear_server", "aplicar_icone_do_server", "enviar_banner_do_novo", "lembrar_aparencia_do_servidor"].includes(c.cmd))
+          .filter((c) => ["hospedar_na_vps_do_seele", "connect", "renomear_server", "aplicar_icone_do_server", "enviar_icone_animado_do_novo", "enviar_banner_do_novo", "lembrar_aparencia_do_servidor"].includes(c.cmd))
           .map((c) => (c.cmd === "connect" ? { cmd: c.cmd, server: c.args.server, joinSecret: c.args.joinSecret } : c)),
         sessao: !$("tela-sessao").hidden,
         auth: !$("tela-auth").hidden,
@@ -336,6 +338,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         { cmd: "connect", server: "216.238.100.11:9001", joinSecret: "convite-de-dono" },
         { cmd: "renomear_server", args: { name: "Clube do Vale" } },
         { cmd: "aplicar_icone_do_server", args: { icone: ICONE } },
+        { cmd: "enviar_icone_animado_do_novo", args: { icone: ICONE } },
         { cmd: "enviar_banner_do_novo", args: undefined },
         { cmd: "lembrar_aparencia_do_servidor", args: undefined },
       ], "o nome e a imagem escolhidos não chegaram ao servidor da VPS do SEELE, ou chegaram depois de a lista guardar a aparência");

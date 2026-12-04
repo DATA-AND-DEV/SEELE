@@ -1738,9 +1738,21 @@ function tomarAAparenciaDoNovo(alvo, nossoServidor) {
  * e a falha vai ao registro (o dono ainda tem CONFIGURAÇÕES › NOME E IMAGEM).
  */
 async function aplicarAAparenciaDoNovo(pedida) {
+  // A versão animada de um GIF (protocolo 18) sobe depois do PNG que ela anima,
+  // como nas Configurações; ela espera no Rust (`recortar_icone_para_o_novo`),
+  // e sem o PNG aplicado não vai.
+  let iconeAplicado = false;
   const passos = [
     ["renomear_server", pedida.nome ? () => invoke("renomear_server", { name: pedida.nome }) : null],
-    ["aplicar_icone_do_server", pedida.icone ? () => invoke("aplicar_icone_do_server", { icone: pedida.icone }) : null],
+    ["aplicar_icone_do_server", pedida.icone
+      ? async () => {
+        await invoke("aplicar_icone_do_server", { icone: pedida.icone });
+        iconeAplicado = true;
+      }
+      : null],
+    ["enviar_icone_animado_do_novo", pedida.icone
+      ? () => (iconeAplicado ? invoke("enviar_icone_animado_do_novo", { icone: pedida.icone }) : null)
+      : null],
     ["enviar_banner_do_novo", pedida.banner ? () => invoke("enviar_banner_do_novo") : null],
   ];
   for (const [comando, passo] of passos) {
@@ -2146,7 +2158,10 @@ async function escolherParaONovo(lado) {
     const escolhida = await invoke(icone ? "escolher_imagem_do_server_para_recortar" : "escolher_banner_para_recortar");
     // `escolheu: false` é ter fechado o seletor sem escolher, e não é falha.
     if (!escolhida?.escolheu) return;
-    const recorte = await recortarAImagem({ lado, ...escolhida });
+    // O servidor que nasce desta janela fala o 18: o GIF do ícone sobe também
+    // animado (`enviar_icone_animado_do_novo`), e o recorte não diz que ele
+    // fica parado.
+    const recorte = await recortarAImagem({ lado, ...escolhida, animaNoServidor: icone });
     if (!recorte) {
       invoke("esquecer_imagem_a_recortar", { alca: escolhida.alca })
         .catch((falha) => console.warn("esquecer_imagem_a_recortar:", falha));

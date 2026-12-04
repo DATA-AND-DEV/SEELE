@@ -260,6 +260,36 @@ impl BannerDoNovo {
     }
 }
 
+/// **A versão animada do ícone escolhido ao criar, esperando o servidor
+/// nascer** (pedido do dono de 04/12, «GIF se mexe em todo lugar»): o servidor
+/// recém-criado mandava só o PNG. O GIF (até o teto da imagem) fica aqui, ao
+/// lado do SHA-256 do PNG que ele anima, como o [`BannerDoNovo`]; a entrada
+/// como dono o envia depois do `aplicar_icone_do_server`
+/// (`enviar_icone_animado_do_novo`), pelo mesmo caminho das Configurações.
+///
+/// Um só, e de um PNG só: escolher outra imagem troca (uma parada esquece o
+/// que esperava), e quem tira entrega o PNG que aplicou — de outro PNG não sai
+/// nada, porque o servidor só anuncia a animação do PNG que guarda.
+#[derive(Default)]
+pub(crate) struct IconeAnimadoDoNovo(Mutex<Option<([u8; 32], Vec<u8>)>>);
+
+impl IconeAnimadoDoNovo {
+    /// Guarda a versão animada de `png` no lugar da que esperava; `None` (a
+    /// imagem parada) só esquece a de antes.
+    pub(crate) fn guardar(&self, png: &[u8], animado: Option<Vec<u8>>) {
+        if let Ok(mut guardado) = self.0.lock() {
+            *guardado = animado.map(|gif| (seele_ffi::perfis::hash_da_imagem(png), gif));
+        }
+    }
+
+    /// A versão animada que esperava, que deixa de esperar, se for a do `png`
+    /// aplicado.
+    pub(crate) fn tirar(&self, png: &[u8]) -> Option<([u8; 32], Vec<u8>)> {
+        let (hash, gif) = self.0.lock().ok()?.take()?;
+        (hash == seele_ffi::perfis::hash_da_imagem(png)).then_some((hash, gif))
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -415,6 +445,51 @@ mod testes {
             icone_animado_do_servidor(&animada, fora),
             Err(ErroDoPerfil::Mudou)
         ));
+    }
+
+    /// **O GIF escolhido ao criar nasce animado** (pedido do dono de 04/12):
+    /// a versão animada espera ao lado do PNG e sai uma vez só, com o SHA-256
+    /// do PNG que ela anima; uma imagem parada esquece a de antes, e de outro
+    /// PNG não sai nada (o servidor só anunciaria a animação do PNG guardado).
+    #[test]
+    fn o_icone_animado_do_novo_espera_o_seu_png_uma_vez() {
+        let png_a = b"png do primeiro quadro".to_vec();
+        let png_b = b"outro png".to_vec();
+        let gif = b"GIF89a animado".to_vec();
+        let do_novo = IconeAnimadoDoNovo::default();
+        assert_eq!(
+            do_novo.tirar(&png_a),
+            None,
+            "nada esperando antes de escolher"
+        );
+
+        do_novo.guardar(&png_a, Some(gif.clone()));
+        assert_eq!(
+            do_novo.tirar(&png_a),
+            Some((seele_ffi::perfis::hash_da_imagem(&png_a), gif.clone())),
+            "a animação do PNG aplicado, com o hash dele"
+        );
+        assert_eq!(
+            do_novo.tirar(&png_a),
+            None,
+            "enviada uma vez, não espera mais"
+        );
+
+        do_novo.guardar(&png_a, Some(gif.clone()));
+        do_novo.guardar(&png_b, None);
+        assert_eq!(
+            do_novo.tirar(&png_b),
+            None,
+            "a imagem parada esquece o GIF de antes"
+        );
+
+        do_novo.guardar(&png_a, Some(gif));
+        assert_eq!(do_novo.tirar(&png_b), None, "de outro PNG não sai animação");
+        assert_eq!(
+            do_novo.tirar(&png_a),
+            None,
+            "e a que esperava não fica para depois"
+        );
     }
 
     /// **O banner escolhido ao criar é o pedaço 3:1, e espera uma vez só**

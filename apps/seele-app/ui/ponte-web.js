@@ -156,6 +156,7 @@ const RECUSAS_NOMEADAS = new Map([
   // A imagem e o banner escolhidos ao criar (04/12/2026), recortados antes de
   // o servidor existir: também da tela de preparar, que o navegador não tem.
   ["recortar_icone_para_o_novo", RECUSA_HOSPEDAR],
+  ["enviar_icone_animado_do_novo", RECUSA_HOSPEDAR],
   ["recortar_banner_para_o_novo", RECUSA_HOSPEDAR],
   ["esquecer_banner_do_novo", RECUSA_HOSPEDAR],
   ["enviar_banner_do_novo", RECUSA_HOSPEDAR],

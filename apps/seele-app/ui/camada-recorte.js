@@ -257,8 +257,8 @@ function recortarAImagem({ lado, previa, largura, altura, animada, animaNoServid
     const notas = [];
     if (r.zoomMaximo <= 1) notas.push(f.semZoom);
     // A imagem do servidor só continua animada num servidor 18, que guarda a
-    // versão animada ao lado do PNG (`animaNoServidor`); nos outros, e no
-    // servidor que ainda vai nascer, ela vira o primeiro quadro.
+    // versão animada ao lado do PNG (`animaNoServidor`, também no servidor que
+    // vai nascer desta janela); nos outros, ela vira o primeiro quadro.
     if (animada) notas.push(r.lado === "Servidor" && !animaNoServidor ? f.animadaNoServidor : f.animada);
     if (r.lado === "Capa") notas.push(f.capa);
     if (r.lado === "Banner") notas.push(f.banner);

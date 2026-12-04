@@ -6787,18 +6787,55 @@ async fn enviar_banner_do_servidor(
 
 /// O pedaço quadrado escolhido no setup, virado no ícone que o servidor novo
 /// vai receber (`recorte::icone_do_servidor`, o mesmo das Configurações).
+///
+/// De uma imagem que anima, a versão animada do mesmo pedaço
+/// (`recorte::icone_animado_do_servidor`, a das Configurações) espera no Rust
+/// ao lado do PNG, até a entrada como dono (`enviar_icone_animado_do_novo`);
+/// uma imagem parada esquece a que esperava.
 #[tauri::command]
 async fn recortar_icone_para_o_novo(
     a_recortar: State<'_, recorte::ImagensARecortar>,
+    animado_do_novo: State<'_, recorte::IconeAnimadoDoNovo>,
     alca: u64,
     recorte: reducao::Recorte,
 ) -> Result<Vec<u8>, seele_ffi::perfis::ErroDoPerfil> {
     use seele_ffi::perfis::ErroDoPerfil;
 
     let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
-    tauri::async_runtime::spawn_blocking(move || recorte::icone_do_servidor(&bytes, recorte))
-        .await
-        .map_err(|_| ErroDoPerfil::TipoRecusado)?
+    let (icone, animado) = tauri::async_runtime::spawn_blocking(move || {
+        let icone = recorte::icone_do_servidor(&bytes, recorte)?;
+        let animado = recorte::icone_animado_do_servidor(&bytes, recorte)?;
+        Ok::<_, ErroDoPerfil>((icone, animado))
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::TipoRecusado)??;
+    animado_do_novo.guardar(&icone, animado);
+    Ok(icone)
+}
+
+/// Já dentro do servidor novo, como dono, depois do `aplicar_icone_do_server`:
+/// envia a versão animada do `icone` aplicado, se ela esperava
+/// (`recortar_icone_para_o_novo`) e o servidor a entende (negociou o 18; num
+/// 17 o PNG fica sendo o ícone, como nas Configurações). `false` quando nada
+/// foi enviado.
+#[tauri::command]
+async fn enviar_icone_animado_do_novo(
+    session: State<'_, Session>,
+    animado_do_novo: State<'_, recorte::IconeAnimadoDoNovo>,
+    carimbo: sessoes::CarimboDaJanela,
+    icone: Vec<u8>,
+) -> Result<bool, seele_ffi::perfis::FalhaNoPerfil> {
+    let conexao = session.conexao(carimbo)?;
+    let Some((png, animado)) = animado_do_novo.tirar(&icone) else {
+        return Ok(false);
+    };
+    if !conexao.fala_o_banner() {
+        return Ok(false);
+    }
+    conexao
+        .enviar_icone_animado_do_servidor(animado, png)
+        .await?;
+    Ok(true)
 }
 
 /// O pedaço 3:1 escolhido no setup, recortado e guardado até o servidor novo
@@ -15645,6 +15682,7 @@ fn main() {
         // A imagem do perfil que espera o passo de recorte (`recorte.rs`).
         .manage(recorte::ImagensARecortar::default())
         .manage(recorte::BannerDoNovo::default())
+        .manage(recorte::IconeAnimadoDoNovo::default())
         // O relay da Cloudflare de cada um, um só para a tela e a ligação (`rede.rs`).
         .manage(rede::RelayDoApp::default())
         // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
@@ -16041,6 +16079,7 @@ fn main() {
             enviar_banner_do_servidor,
             tirar_banner_do_servidor,
             recortar_icone_para_o_novo,
+            enviar_icone_animado_do_novo,
             recortar_banner_para_o_novo,
             esquecer_banner_do_novo,
             enviar_banner_do_novo,
