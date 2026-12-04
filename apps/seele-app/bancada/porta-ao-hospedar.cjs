@@ -166,7 +166,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
 
       // 1. O passo pergunta, com um grupo de opções de verdade.
       const grupo = await page.evaluate(() => {
-        const grupo = document.querySelector("#tela-preparar [role=radiogroup]");
+        const grupo = document.querySelector("#tela-preparar .preparar-porta [role=radiogroup]");
         const radios = [...grupo.querySelectorAll("input[type=radio]")];
         return {
           nome: document.getElementById(grupo.getAttribute("aria-labelledby"))?.textContent.trim(),

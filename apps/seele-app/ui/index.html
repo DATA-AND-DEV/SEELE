@@ -13,6 +13,11 @@
      deploy do dono. Vazio, a aba CONTA do navegador diz que a conta ainda não
      está aqui. A origem desta página tem de estar no `--origem` do serviço. -->
 <meta name="seele-servico-de-contas" content="">
+<!-- A chave pública do serviço de contas (base64url, como o `planos.toml` a
+     publica), com que a página confere a assinatura de um nome
+     (`seele://serginho`, emenda de 03/12/2026 ao ADR 0069). Vazia, a página
+     diz que esta versão ainda não abre nomes. -->
+<meta name="seele-chave-do-servico" content="">
 <!-- CONTA-WEB-FIM -->
 <title>SEELE</title>
 <!--
@@ -748,6 +753,41 @@
          (tela-boot.js, `abrirPreparar`). `display: contents`: o nome e a imagem
          são dois cartões da mesma grade da versão. -->
     <div id="preparar-do-novo" class="preparar-do-novo">
+
+    <!--
+      **ONDE O SERVIDOR RODA** (desenho de hospedagem, nomes e Premium,
+      03/12/2026, pedaço F): NESTE COMPUTADOR, o de sempre, ou NA VPS DO SEELE,
+      um servidor sempre ligado na frota do SEELE, para quem tem o Premium.
+
+      O mesmo grupo de rádios de QUEM PODE ENTRAR. A VPS do SEELE nasce
+      **desabilitada**, com o selo «Premium · em breve», e só se acende quando
+      o Rust diz que pode (`estado_do_premium`: a chave geral do serviço, uma
+      credencial com servidores e uma frota a quem pedir). Desabilitada, ela
+      continua à vista e o leitor de tela a lê, com o motivo na linha de baixo:
+      sumir com ela seria esconder que ela vem.
+
+      Com a VPS escolhida, a versão e a porta deste computador saem de cena
+      (`data-onde="vps"`): quem hospeda é a frota, e o HOSPEDAR pede o servidor
+      a ela e entra como dono pelo convite que ela devolve.
+    -->
+    <div class="area-cartao preparar-onde">
+    <h2 id="preparar-onde-titulo" class="hospedagem-bloco-titulo">Onde o servidor roda</h2>
+    <div class="preparar-porta-opcoes preparar-onde-opcoes" role="radiogroup" aria-labelledby="preparar-onde-titulo">
+      <label class="preparar-porta-opcao">
+        <input type="radio" name="preparar-onde" id="preparar-onde-aqui" value="aqui" checked
+               aria-describedby="preparar-onde-aqui-nota">
+        <span class="preparar-porta-nome">Neste computador</span>
+        <span id="preparar-onde-aqui-nota" class="preparar-porta-nota"></span>
+      </label>
+      <label class="preparar-porta-opcao preparar-onde-vps">
+        <input type="radio" name="preparar-onde" id="preparar-onde-vps" value="vps" disabled
+               aria-describedby="preparar-onde-vps-selo preparar-onde-vps-nota">
+        <span class="preparar-porta-nome">Na VPS do SEELE
+          <span id="preparar-onde-vps-selo" class="preparar-onde-selo"></span></span>
+        <span id="preparar-onde-vps-nota" class="preparar-porta-nota"></span>
+      </label>
+    </div>
+    </div>
 
 
     <!-- IDENTIDADE: o nome e a imagem juntos, num cartão só; a versão é o outro. -->

@@ -280,8 +280,9 @@ lerOsServidoresDaEntrada();
  * - `{ recusa }`: a frase, e nada sai com o texto;
  * - `{ ligar: { alvo, nome } }`: o código de uma pessoa;
  * - `{ outraLinha }`: o servidor é de outra linha (`entrarPelaLinha`);
- * - `{ entrar: { alvo, token, linkColado } }`: um servidor, com o convite
- *   quando o link trouxe um.
+ * - `{ entrar: { alvo, token, linkColado, tipo, nome } }`: um servidor, com o
+ *   convite quando o link trouxe um, e o nome e o código quando ele veio por
+ *   nome (`seele://serginho`).
  */
 async function lerOQueFoiColado(escrito) {
   let lida;
@@ -296,6 +297,24 @@ async function lerOQueFoiColado(escrito) {
   // trocado, de outro endereço. O motivo vem inteiro do `ler_entrada`, com o
   // número de símbolos e o caractere, e a frase é a dele.
   if (lida?.CodigoDoServidorComErro) return { recusa: fraseDoCodigoDoServidor(lida.CodigoDoServidorComErro) };
+  // **O nome de um servidor** (`seele://serginho`, emenda de 03/12/2026 ao ADR
+  // 0069): nunca é endereço. O `resolver_nome` pergunta ao serviço de contas,
+  // confere a assinatura dele e devolve o convite curto do código; daqui em
+  // diante o texto **é** esse convite curto, e segue o caminho do código, que
+  // confere a impressão do servidor. O nome e o código ficam para a prévia
+  // dizer «serginho → XXXXX-…».
+  let nome = null;
+  if (lida?.NomeDoServidor) {
+    try {
+      const resolvido = await invoke("resolver_nome", { link: escrito });
+      nome = { nome: resolvido.nome, codigo: resolvido.codigo };
+      escrito = resolvido.convite_curto;
+      lida = { CodigoDoServidor: { codigo: resolvido.codigo } };
+    } catch (falha) {
+      console.warn("resolver_nome:", falha);
+      return { recusa: fraseDeErro(typeof falha === "string" ? falha : "NomeSemServico") };
+    }
+  }
   if (lida?.Codigo) {
     // Ligar: o nome é o que a agenda dá a quem tem esse código, e sem ele o
     // código, que é o que a pessoa colou.
@@ -327,7 +346,9 @@ async function lerOQueFoiColado(escrito) {
       // (`versoes::para_entrar`); `camada-versoes.js` conduz o resto, com a
       // frase das conversas antes de abrir.
       const ir = convite.para_entrar;
-      if (ir && typeof ir === "object") return { outraLinha: ir };
+      // O link que vai à outra versão é o lido: o convite curto, quando o
+      // texto era um nome (a outra versão leria o nome como uma máquina).
+      if (ir && typeof ir === "object") return { outraLinha: ir, linkDaOutraLinha: escrito };
     } catch (falha) {
       console.warn("analisar_convite:", falha);
       return { recusa: fraseDeErro(falha) };
@@ -344,8 +365,8 @@ async function lerOQueFoiColado(escrito) {
   const linkColado = lida?.Convite || (doCodigo && eLink) ? escrito : null;
   // O que o texto era, para a prévia do `+` dizer (`desenharAPrevia`): quem
   // classifica continua sendo o `ler_entrada`, e aqui só se guarda a variante.
-  const tipo = lida?.Convite ? "link" : doCodigo ? "codigo" : "endereco";
-  return { entrar: { alvo, token, linkColado, tipo } };
+  const tipo = nome ? "nome" : lida?.Convite ? "link" : doCodigo ? "codigo" : "endereco";
+  return { entrar: { alvo, token, linkColado, tipo, nome } };
 }
 
 // O campo: um endereço cru, um `seele://`, ou o código de uma pessoa.
@@ -392,7 +413,7 @@ $("servidores-forma").addEventListener("submit", async (evento) => {
   }
   if (lido.outraLinha) {
     consumirOCampo();
-    entrarPelaLinha(lido.outraLinha, escrito);
+    entrarPelaLinha(lido.outraLinha, lido.linkDaOutraLinha ?? escrito);
     return;
   }
   const { alvo, token, linkColado } = lido.entrar;
@@ -738,11 +759,14 @@ async function desenharAPrevia(lido) {
     botao = f.continuar;
     fatos.push(f.outraVersao);
   } else {
-    const { alvo, token, tipo: qual } = lido.entrar;
+    const { alvo, token, tipo: qual, nome: peloNome } = lido.entrar;
     const conhecido = await conhecidoPeloAlvo(alvo);
-    nome = conhecido?.nome || alvo;
+    nome = conhecido?.nome || peloNome?.nome || alvo;
     icone = conhecido?.icone ?? null;
     tipo = f.tipo[qual] ?? f.tipo.endereco;
+    // O nome e o código a que ele leva, para quem quiser conferir com quem
+    // mandou (emenda de 03/12/2026 ao ADR 0069).
+    if (peloNome) fatos.push(f.nomeLevaAo(peloNome.nome, peloNome.codigo), f.nomeConferido);
     fatos.push(conhecido ? f.jaEsteve(quandoFoi(conhecido.visto_em)) : f.primeiraVez);
     if (token) fatos.push(f.usoUnico);
     fatos.push(f.porta);
@@ -812,7 +836,7 @@ async function entrarPelaPrevia() {
     // A pergunta da outra versão mora no diálogo de servidores.
     fecharEntrarEmMaisUm(false);
     await abrirServidores($("trilha-adicionar"));
-    entrarPelaLinha(lido.outraLinha, escrito);
+    entrarPelaLinha(lido.outraLinha, lido.linkDaOutraLinha ?? escrito);
     return;
   }
   const { alvo, token, linkColado } = lido.entrar;

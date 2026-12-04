@@ -2865,7 +2865,7 @@ fn every_relay_a_connection_can_take_has_a_sentence_on_the_call_screen() {
     let tipos = seele_ffi::relay_do_caminho::tipos();
     assert_eq!(
         tipos.len(),
-        3,
+        4,
         "`seele_ffi::relay_do_caminho::tipos` mudou de tamanho: {tipos:?}"
     );
     for tipo in &tipos {
@@ -12628,6 +12628,15 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
             "entrarPelaRecusa(motivo, linkColado).catch((f) => console.warn(\"entrar pela recusa:\", f));",
         ),
         ("tela-boot.js", "joinSecret: credencial ?? null,"),
+        // «Na VPS do SEELE» (desenho de 03/12/2026, pedaço F): o convite de
+        // dono que a frota devolve é lido como um link colado, e o token vai
+        // ao `irParaOServidor`, que o leva ao `connect`, e a nenhum outro
+        // lugar.
+        ("tela-boot.js", "const { alvo, token, linkColado } = lido.entrar;"),
+        (
+            "tela-boot.js",
+            "await irParaOServidor(alvo, null, token, nome || undefined, linkColado);",
+        ),
         // O apelido tomado (lote W): o lugar, a leitura presa ao alvo e o
         // esquecimento no começo de toda tentativa, e a guarda na recusa.
         ("tela-boot.js", "let recusaDoApelido = null;"),
@@ -12848,6 +12857,17 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         // `token` do `ler_entrada` do desktop, e o link fica guardado como o
         // link colado, até o `connect` o entregar à identidade.
         ("ponte-web.js", "token: lido.convite ?? null,"),
+        // O convite por nome (emenda de 03/12/2026 ao ADR 0069): o convite do
+        // link vai à tela como o `token` do `ler_entrada` do desktop, como o
+        // do link curto, e dali o `resolver_nome` o leva ao convite curto.
+        (
+            "ponte-web.js",
+            "const { nome, convite, sala, versao } = lida.NomeDoServidor;",
+        ),
+        (
+            "ponte-web.js",
+            "return { NomeDoServidor: { nome, token: convite ?? null, sala: sala ?? null, versao: versao ?? null } };",
+        ),
         ("ponte-web.js", "linkColadoDaPonte = { texto, alvo, impressao: null };"),
         ("sessao-web.js", "convite = null,"),
         // O pedido da volta é o mesmo sem ele: o convite é de uso único.
