@@ -272,6 +272,7 @@ const SO_NA_CASCA_LARGA = new Map([
   ["apagar_linha", SO_NO_PC_MODERAR],
   ["apagar_voice_room", SO_NO_PC_MODERAR],
   ["aplicar_icone_do_server", SO_NO_PC_MODERAR],
+  ["aplicar_imagem_recortada_do_server", SO_NO_PC_MODERAR],
   ["banidos", SO_NO_PC_MODERAR],
   ["banir_pessoa", SO_NO_PC_MODERAR],
   ["codificacao_da_camera", SO_NO_PC_CAMERA],
@@ -281,7 +282,7 @@ const SO_NA_CASCA_LARGA = new Map([
   ["criar_voice_room", SO_NO_PC_MODERAR],
   ["desbanir_pessoa", SO_NO_PC_MODERAR],
   ["descrever_arquivo", SO_NO_PC_ARRASTAR],
-  ["escolher_icone_do_server", SO_NO_PC_MODERAR],
+  ["escolher_imagem_do_server_para_recortar", SO_NO_PC_MODERAR],
   ["escolher_saida", SO_NO_PC_SAIDA],
   ["escolher_tecla_de_falar", SO_NO_PC_TECLA],
   ["estado_do_teste_de_microfone", SO_NO_PC_TESTE],
@@ -2938,6 +2939,26 @@ async function enviarAImagemDoPerfil(lado, alca, recorte) {
   return { icone_nativo: iconeNativo };
 }
 
+/**
+ * `aplicar_imagem_recortada_do_server` (2.0.2): a imagem que espera sob a
+ * `alca`, recortada no pedaço da moldura quadrada e virada num ícone que cabe,
+ * e o `SetServerIcon` de sempre. A conta é a do desktop
+ * (`recorte::icone_do_servidor`), pelo mesmo código no `.wasm`: o recorte da
+ * foto do perfil (`perfil_recortar`, até 512) e a escada do ícone
+ * (`perfil_icone`, até 256 px e 8 KiB). O escolher é o mesmo da foto
+ * (`escolherAImagemParaRecortar`).
+ */
+async function aplicarAImagemRecortadaDoServidor(alca, recorte) {
+  // A sessão do pedido só vale na parte síncrona do atendimento.
+  const sessao = sessaoDaPonte.atual;
+  if (!sessao) throw "NotConnected";
+  const pedaco = await recortarAImagemQueEspera("Foto", alca, recorte);
+  const icone = sessao.perfil.icone(pedaco);
+  if (!icone.png) throw "IconNotAPicture";
+  await pelaSessaoDe(sessao, "aplicar_icone_do_server")({ icone: Array.from(icone.png) });
+  return null;
+}
+
 // ------------------------------------------------------- o perfil padrão
 //
 // **O «Seu perfil» da tela inicial, guardado nesta origem** (0.19, «Padrão +
@@ -3831,15 +3852,6 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
       const png = await encolherAImagem(arquivo);
       return png ? Array.from(png) : Promise.reject("IconNotAPicture");
     }),
-  // O seletor abre antes de a sessão ser conferida, como no desktop.
-  escolher_icone_do_server: () =>
-    escolherUmaImagem().then(async (arquivo) => {
-      if (!arquivo) return false;
-      const png = await encolherAImagem(arquivo);
-      if (!png) return Promise.reject("IconNotAPicture");
-      await pelaSessao("aplicar_icone_do_server")({ icone: Array.from(png) });
-      return true;
-    }),
   // Guardada nesta origem, e subida agora se há sessão; sem sessão, sobe na
   // próxima entrada, como no desktop.
   escolher_minha_imagem: () =>
@@ -3906,6 +3918,10 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     return null;
   },
   enviar_imagem_do_perfil: ({ lado, alca, recorte } = {}) => enviarAImagemDoPerfil(lado, alca, recorte),
+  // **A imagem do servidor pelo recorte** (2.0.2): o mesmo passo da foto, com
+  // a moldura quadrada, e o ícone que cabe (`aplicarAImagemRecortadaDoServidor`).
+  escolher_imagem_do_server_para_recortar: () => escolherAImagemParaRecortar(),
+  aplicar_imagem_recortada_do_server: ({ alca, recorte } = {}) => aplicarAImagemRecortadaDoServidor(alca, recorte),
   imagem_do_perfil: (args) => lerAImagemDoPerfil(args ?? {}),
   // **O perfil padrão** (0.19): os mesmos comandos, argumentos e respostas do
   // desktop (`perfil_padrao.rs`). A sessão é pega antes de qualquer espera:

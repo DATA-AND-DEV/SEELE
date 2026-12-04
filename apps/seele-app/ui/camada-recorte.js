@@ -1,4 +1,5 @@
-// SEELE — o passo de recorte da foto e da capa do perfil (`#recorte`, 1.0.1).
+// SEELE — o passo de recorte da foto e da capa do perfil (`#recorte`, 1.0.1),
+// e da imagem do servidor (2.0.2).
 //
 // **O pedido do dono**: «às vezes a imagem é muito maior, um wallpaper, e eu
 // quero uma parte específica. Deveria ter um crop: dar zoom na imagem e
@@ -39,12 +40,20 @@
  * As molduras, pelo lado: a proporção de destino, e a menor largura (em pixels
  * da imagem) que o zoom deixa escolher — abaixo disso o que sobe é um borrão.
  * A foto é quadrada; a capa é 16:9, a proporção da amostra do editor e do teto
- * em que ela é guardada (1280 × 720).
+ * em que ela é guardada (1280 × 720). A imagem do servidor (2.0.2) é quadrada
+ * como a foto: ela vira um ícone de até 256 px (`MAX_SERVER_ICON_LEN`), e o
+ * corte é do Rust (`recorte::icone_do_servidor`).
  */
 const MOLDURAS_DO_RECORTE = Object.freeze({
   Foto: Object.freeze({ largura: 1, altura: 1, menor: 96 }),
   Capa: Object.freeze({ largura: 16, altura: 9, menor: 320 }),
+  Servidor: Object.freeze({ largura: 1, altura: 1, menor: 96 }),
 });
+
+/** O lado da moldura que a camada desenha: o que não é capa nem servidor é a foto. */
+function ladoDoRecorte(lado) {
+  return Object.hasOwn(MOLDURAS_DO_RECORTE, lado) ? lado : "Foto";
+}
 
 /** Até onde o zoom vai, quando a imagem tem pixels para isso. */
 const ZOOM_MAXIMO_DO_RECORTE = 8;
@@ -207,7 +216,7 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
   // Um recorte por vez: abrir outro cancela o que estava aberto.
   if (recorteAberto) fecharORecorte(null);
   const f = FRASES_DOS_PERFIS.recorte;
-  const ladoDaMoldura = lado === "Capa" ? "Capa" : "Foto";
+  const ladoDaMoldura = ladoDoRecorte(lado);
   return new Promise((responder) => {
     recorteAberto = {
       lado: ladoDaMoldura,
@@ -244,7 +253,7 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
     zoom.disabled = r.zoomMaximo <= 1;
     const notas = [];
     if (r.zoomMaximo <= 1) notas.push(f.semZoom);
-    if (animada) notas.push(f.animada);
+    if (animada) notas.push(r.lado === "Servidor" ? f.animadaNoServidor : f.animada);
     if (r.lado === "Capa") notas.push(f.capa);
     const nota = $("recorte-nota");
     nota.textContent = notas.join(" ");

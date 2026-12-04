@@ -6435,49 +6435,21 @@ const TETO_DO_ICONE: u64 = 8 * 1024;
 /// Cópia do lado máximo do protocolo. Veja `regras_do_icone_do_server`.
 const LADO_DO_ICONE: u32 = 256;
 
-/// Abre o seletor, lê o que a pessoa escolheu e o põe como imagem do servidor.
+/// Abre o seletor, lê e encolhe — e devolve os bytes, sem aplicar nada.
 ///
-/// Um comando e não dois — escolher e aplicar — porque esta tela não tem
-/// SALVAR: a escolha vale na hora, como a do microfone ao lado. `Ok(false)` é
-/// desistir do seletor, que é o desfecho mais comum e não é falha nenhuma.
+/// A metade comum dos lugares que escolhem uma imagem sem recorte. Era duas
+/// cópias com um comentário dizendo que eram cópias de propósito; a terceira é
+/// que não cabia, porque a tela de preparar o servidor precisa da imagem
+/// **antes** de existir servidor para aplicá-la. (A imagem do servidor, nas
+/// configurações, passa pelo recorte desde a 2.0.2:
+/// [`escolher_imagem_do_server_para_recortar`].)
 ///
 /// **Sem filtro de extensão**, pela razão do ADR 0027 que `escolher_arquivo` já
 /// segue: um filtro esconde justamente o arquivo que a pessoa quer, e um
-/// `rename` o contorna. O que separa uma imagem aceitável de outra é o
-/// conteúdo, e quem o lê é o protocolo.
-///
-/// **Fora da linha principal**, como `escolher_arquivo` e pelo mesmo motivo: o
-/// diálogo é modal e roda no laço de eventos da janela, e a versão bloqueante
-/// trava esse laço se for chamada de dentro dele.
-///
-/// **A imagem escolhida é encolhida aqui**, e é o que faz este botão servir para
-/// alguma coisa. O teto do protocolo é 8 KiB, e nenhuma imagem que uma pessoa
-/// tem no computador tem 8 KiB: a versão anterior lia o arquivo, ouvia «não
-/// cabe» do protocolo e devolvia isso à tela, o que na prática queria dizer
-/// «arrume um PNG minúsculo por conta própria». Ver `icone::encolher`.
-///
-/// Lê no máximo `icone::TETO_DA_ORIGEM`, que é o teto do **arquivo escolhido** e
-/// não o do ícone: sem um corte, escolher um vídeo de dois gigabytes seria
-/// lê-lo inteiro para a memória antes de descobrir que não é imagem.
-#[tauri::command]
-async fn escolher_icone_do_server(
-    app: AppHandle,
-    session: State<'_, Session>,
-    carimbo: sessoes::CarimboDaJanela,
-) -> Result<bool, ConnectionError> {
-    let Some(pronto) = escolher_e_encolher(&app, "Escolha a imagem deste servidor").await? else {
-        return Ok(false);
-    };
-    session.conexao(carimbo)?.set_server_icon(Some(pronto))?;
-    Ok(true)
-}
-
-/// Abre o seletor, lê e encolhe — e devolve os bytes, sem aplicar nada.
-///
-/// A metade comum dos três lugares que escolhem uma imagem. Era duas cópias com
-/// um comentário dizendo que eram cópias de propósito; a terceira é que não
-/// cabia, porque a tela de preparar o servidor precisa da imagem **antes** de
-/// existir servidor para aplicá-la.
+/// `rename` o contorna. **Fora da linha principal**: o diálogo é modal e roda
+/// no laço de eventos da janela. **Encolhe aqui** (`icone::encolher`): o teto
+/// do protocolo é 8 KiB, e nenhuma imagem que uma pessoa tem no computador tem
+/// 8 KiB. Lê no máximo `icone::TETO_DA_ORIGEM`.
 ///
 /// `Ok(None)` é ter fechado o seletor sem escolher, e é o desfecho mais comum.
 ///
@@ -6556,10 +6528,9 @@ async fn preparar_icone_do_server(app: AppHandle) -> Result<Option<Vec<u8>>, Con
 
 /// Põe no servidor uma imagem que já veio pronta.
 ///
-/// Gêmea de [`escolher_icone_do_server`] sem o seletor: os bytes vêm da tela de
-/// preparar, que os escolheu antes de hospedar. **Não** encolhe de novo — eles
-/// já passaram por `icone::encolher`, e encolher duas vezes só perderia
-/// qualidade para chegar ao mesmo lugar.
+/// Os bytes vêm da tela de preparar, que os escolheu antes de hospedar.
+/// **Não** encolhe de novo — eles já passaram por `icone::encolher`, e
+/// encolher duas vezes só perderia qualidade para chegar ao mesmo lugar.
 ///
 /// # Errors
 ///
@@ -6571,6 +6542,60 @@ fn aplicar_icone_do_server(
     icone: Vec<u8>,
 ) -> Result<(), ConnectionError> {
     session.conexao(carimbo)?.set_server_icon(Some(icone))
+}
+
+/// **Escolhe a imagem do servidor para o passo de recorte** (2.0.2): o mesmo
+/// seletor, a mesma conferência e a mesma prévia da foto do perfil
+/// ([`escolher_imagem_para_recortar`]), com o título do servidor. Os bytes
+/// inteiros esperam em [`recorte::ImagensARecortar`]; a janela abre a camada
+/// de recorte com a moldura quadrada e devolve o pedaço a
+/// [`aplicar_imagem_recortada_do_server`].
+///
+/// O teto do arquivo é o da imagem do perfil (10 MiB), e não o
+/// `icone::TETO_DA_ORIGEM` (12 MiB) do caminho sem recorte: é o mesmo passo, e
+/// a prévia de uma foto de câmera cabe com folga nele.
+///
+/// # Errors
+///
+/// `ImagemGrandeDemais`, `Heic`, `TipoRecusado`, `ImagemVazia`,
+/// `ArquivoIlegivel`.
+#[tauri::command]
+async fn escolher_imagem_do_server_para_recortar(
+    app: AppHandle,
+) -> Result<recorte::ParaRecortar, seele_ffi::perfis::ErroDoPerfil> {
+    escolher_para_recortar(app, "Escolha a imagem deste servidor").await
+}
+
+/// **Põe no servidor o pedaço escolhido da imagem que esperava o recorte**
+/// (2.0.2): quem recorta é o Rust, sobre os bytes de origem, e depois a escada
+/// de sempre do ícone até o teto do protocolo (`recorte::icone_do_servidor`).
+/// A permissão (`AdministerServer`) é do servidor, como em
+/// em todo verbo que troca a imagem do servidor.
+///
+/// # Errors
+///
+/// `Mudou` (a alça não é a da imagem que espera, ou o recorte caiu fora dela),
+/// `TipoRecusado`, e o que a sessão devolver, incluindo a recusa do servidor.
+#[tauri::command]
+async fn aplicar_imagem_recortada_do_server(
+    session: State<'_, Session>,
+    a_recortar: State<'_, recorte::ImagensARecortar>,
+    carimbo: sessoes::CarimboDaJanela,
+    alca: u64,
+    recorte: reducao::Recorte,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    use seele_ffi::perfis::ErroDoPerfil;
+
+    let conexao = session.conexao(carimbo)?;
+    let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
+    // Fora da linha principal: decodificar uma foto de câmera e descer a escada
+    // do ícone leva um tempo que se vê.
+    let icone =
+        tauri::async_runtime::spawn_blocking(move || recorte::icone_do_servidor(&bytes, recorte))
+            .await
+            .map_err(|_| ErroDoPerfil::TipoRecusado)??;
+    conexao.set_server_icon(Some(icone))?;
+    Ok(())
 }
 
 /// Tira a imagem do servidor, deixando-o sem nenhuma.
@@ -9955,7 +9980,7 @@ async fn quem_pinta_o_servidor(session: &State<'_, Session>) -> Result<Option<St
 
 /// Abre o seletor e põe a imagem escolhida como **a sua**.
 ///
-/// Gêmeo de [`escolher_icone_do_server`], e o corpo é o mesmo por escolha e não
+/// Gêmeo de [`preparar_icone_do_server`], e o corpo é o mesmo por escolha e não
 /// por descuido: a imagem é do mesmo formato, do mesmo tamanho, e passa pelo
 /// mesmo `icone::encolher` — que é o que permite escolher uma foto de câmera e
 /// não um arquivo já preparado.
@@ -10210,16 +10235,28 @@ async fn escolher_imagem_para_recortar(
     app: AppHandle,
     lado: seele_ffi::perfis::LadoDoPerfil,
 ) -> Result<recorte::ParaRecortar, seele_ffi::perfis::ErroDoPerfil> {
-    use seele_ffi::perfis::{ErroDoPerfil, LadoDoPerfil};
+    use seele_ffi::perfis::LadoDoPerfil;
+
+    let titulo = match lado {
+        LadoDoPerfil::Foto => "Escolha a sua foto",
+        LadoDoPerfil::Capa => "Escolha a sua capa",
+    };
+    escolher_para_recortar(app, titulo).await
+}
+
+/// **O seletor e a prévia do passo de recorte**, com o título que o chamador
+/// dá: a metade comum da foto e da capa do perfil e da imagem do servidor.
+async fn escolher_para_recortar(
+    app: AppHandle,
+    titulo: &str,
+) -> Result<recorte::ParaRecortar, seele_ffi::perfis::ErroDoPerfil> {
+    use seele_ffi::perfis::ErroDoPerfil;
     use tauri_plugin_dialog::DialogExt as _;
 
     let (envia, mut recebe) = tauri::async_runtime::channel(1);
     app.dialog()
         .file()
-        .set_title(match lado {
-            LadoDoPerfil::Foto => "Escolha a sua foto",
-            LadoDoPerfil::Capa => "Escolha a sua capa",
-        })
+        .set_title(titulo)
         .pick_file(move |escolha| {
             let _ = envia.try_send(escolha);
         });
@@ -15259,9 +15296,10 @@ fn main() {
             regras_do_icone_do_server,
             modulo_de_video_a_baixar,
             baixar_modulo_de_video,
-            escolher_icone_do_server,
             preparar_icone_do_server,
             aplicar_icone_do_server,
+            escolher_imagem_do_server_para_recortar,
+            aplicar_imagem_recortada_do_server,
             escolher_minha_imagem,
             perfis,
             gravar_perfil,

@@ -4743,16 +4743,15 @@ const FRASES_DOS_PERFIS = Object.freeze({
   // foto ou a capa, a pessoa põe na moldura o pedaço que quer e confirma.
   abrindo: "Abrindo a imagem…",
   recorte: Object.freeze({
-    titulo: (lado) => (lado === "Capa" ? "Recortar a capa" : "Recortar a foto"),
+    // O lado «Servidor» é a imagem do servidor (2.0.2), pela mesma camada.
+    titulo: (lado) => ({ Capa: "Recortar a capa", Servidor: "Recortar a imagem do servidor" })[lado] ?? "Recortar a foto",
     ajuda: "Arraste para posicionar e use o zoom para aproximar. O que fica dentro da moldura é o que aparece.",
     palco: (lado) =>
-      lado === "Capa"
-        ? "Área de recorte da capa. As setas movem a moldura; mais e menos mudam o zoom."
-        : "Área de recorte da foto. As setas movem a moldura; mais e menos mudam o zoom.",
+      `Área de recorte ${({ Capa: "da capa", Servidor: "da imagem do servidor" })[lado] ?? "da foto"}. ` +
+      "As setas movem a moldura; mais e menos mudam o zoom.",
     aberto: (lado) =>
-      lado === "Capa"
-        ? "Recortar a capa. As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela."
-        : "Recortar a foto. As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela.",
+      `Recortar ${({ Capa: "a capa", Servidor: "a imagem do servidor" })[lado] ?? "a foto"}. ` +
+      "As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela.",
     zoom: "Zoom",
     menos: "Diminuir o zoom",
     mais: "Aumentar o zoom",
@@ -4761,6 +4760,7 @@ const FRASES_DOS_PERFIS = Object.freeze({
     posicao: (x, y, vezes) => `Moldura a ${x}% da esquerda e ${y}% do alto, zoom de ${vezes} vezes.`,
     semZoom: "Esta imagem é pequena: não há o que aproximar.",
     animada: "A imagem é animada: o recorte vale para todos os quadros, e ela continua animada.",
+    animadaNoServidor: "A imagem é animada: a do servidor fica com o primeiro quadro, parada.",
     capa: "Os dois traços marcam a faixa do meio, que é a que o cartão do perfil mostra.",
     cancelar: "Cancelar",
     confirmar: "Confirmar",

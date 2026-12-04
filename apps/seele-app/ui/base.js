@@ -84,6 +84,7 @@ const COMANDOS_DA_SESSAO = new Set([
   "send_message", "reenviar_mensagem", "descartar_mensagem", "remover_mensagem",
   "dispensar_aviso", "escolher_apelido", "icone_do_server", "imagem_da_pessoa",
   "apagar_linha", "apagar_voice_room", "aplicar_icone_do_server", "banir_pessoa",
+  "aplicar_imagem_recortada_do_server",
   "criar_linha", "criar_voice_room", "expulsar_pessoa", "mover_pessoa",
   "renomear_linha", "renomear_server", "renomear_voice_room", "tirar_icone_do_server",
   "peso_da_linha", "assistir", "pedir_quadro_chave", "enter_voice_room",
