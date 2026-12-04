@@ -431,7 +431,7 @@ ExecStart=/usr/local/bin/seele-repasse-servico \
     --chave-do-servico <a chave pública das contas, base64url> \
     --http 127.0.0.1:8397 \
     --turn-v4 0.0.0.0:3478 --ip-v4 <IPv4 público> \
-    --turn-v6 [::]:3478 --ip-v6 <IPv6 público> \
+    --turn-v6 [<IPv6 público>]:3478 --ip-v6 <IPv6 público> \
     --portas 49152-65535 \
     --teto-por-conta 20 --teto-mes 2000 \
     --uso /var/lib/seele-repasse/uso.json
@@ -447,6 +447,11 @@ PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
 ```
+
+A escuta IPv6 vai no endereço público, e não em `[::]:3478`: no Linux, com o
+`net.ipv6.bindv6only = 0` de fábrica, o `[::]` também toma o IPv4 da porta, e
+o serviço não sobe ao lado do `0.0.0.0:3478` («Address already in use»).
+Visto no primeiro host, em 04/12/2026.
 
 O Caddy:
 
