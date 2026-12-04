@@ -347,11 +347,13 @@
   height: var(--cel-alvo);
 }
 
-/* O rodapé do diálogo: as ações preenchem a linha, e a que sobra numa linha
-   nova fica da largura da tela — um botão solto à direita, longe do polegar,
-   parecia esquecido ali. */
+/* As ações do diálogo e da folha — no rodapé ou no fim de um formulário —
+   preenchem a linha, e a que sobra numa linha nova fica da largura da tela:
+   um botão solto à direita, longe do polegar, parecia esquecido ali. Só os
+   botões das ações; um botão no meio do conteúdo do MOD guarda o tamanho. */
 :root[data-casca="celular"] .dialogo-de-mod-rodape > .regiao-de-mod-parte[data-forma="acoes"] { width: 100%; }
-:root[data-casca="celular"] .dialogo-de-mod-rodape :is(.regiao-de-mod-parte[data-forma="acoes"], .regiao-de-mod-acoes-do-formulario) > :is(button, .botao, .botao-fantasma) {
+:root[data-casca="celular"] :is(.dialogo-de-mod, .folha-de-mod) :is(.regiao-de-mod-parte[data-forma="acoes"][data-fixas="sim"], .regiao-de-mod-acoes-do-formulario) > :is(button, .botao, .botao-fantasma),
+:root[data-casca="celular"] .dialogo-de-mod-rodape .regiao-de-mod-parte[data-forma="acoes"] > :is(button, .botao, .botao-fantasma) {
   flex: 1 1 auto;
 }
 
