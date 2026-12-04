@@ -648,4 +648,151 @@ mod testes {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// **Ponta a ponta com um `seele-contas` de verdade** (desde a 2.0.2): a
+    /// máquina A salva o perfil padrão com foto e capa, cria a conta e
+    /// sincroniza; a máquina B (outra pasta de config, outra identidade) entra
+    /// com o e-mail e a senha, confirma a troca de pessoa como a tela faz,
+    /// sincroniza e fica com o mesmo padrão, imagens
+    /// incluídas. O que cada uma mostra no «Seu perfil» (o `perfil_padrao`
+    /// da tela) vai para `SEELE_E2E_SAIDA/{a,b}.json`, para as capturas.
+    ///
+    /// Ignorado: pede o serviço no ar. `SEELE_CONTAS` (a URL),
+    /// `SEELE_E2E_CORREIO` (o `--registro` do modo registrar, de onde sai o
+    /// link de confirmação), `SEELE_E2E_FOTO` e `SEELE_E2E_CAPA` (PNGs) e
+    /// `SEELE_E2E_SAIDA` (uma pasta vazia):
+    /// `cargo test -p seele-app --bin seele-app ponta_a_ponta -- --ignored`.
+    #[test]
+    #[ignore = "pede um seele-contas local no ar"]
+    fn ponta_a_ponta_o_perfil_inteiro_vai_da_maquina_a_para_a_b() {
+        use seele_ffi::perfis::{Efeito, EntradaDoPerfil, LadoDoPerfil};
+        let var = |nome: &str| std::env::var(nome).unwrap_or_else(|_| panic!("falta {nome}"));
+        let saida = std::path::PathBuf::from(var("SEELE_E2E_SAIDA"));
+        let correio = var("SEELE_E2E_CORREIO");
+        let foto = std::fs::read(var("SEELE_E2E_FOTO")).unwrap();
+        let capa = std::fs::read(var("SEELE_E2E_CAPA")).unwrap();
+        let (a, b) = (saida.join("maquina-a"), saida.join("maquina-b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let (a, b) = (
+            a.to_str().unwrap().to_owned(),
+            b.to_str().unwrap().to_owned(),
+        );
+        let email = format!("perfil-{}@exemplo.com", std::process::id());
+        let senha = "Perfil inteiro na conta 2026";
+
+        // A: o padrão salvo aqui, como a tela salva.
+        armazem(&a)
+            .gravar_textos(&EntradaDoPerfil {
+                nome_exibido: "Ana Lima".to_owned(),
+                pronomes: "ela/dela".to_owned(),
+                status: "jogando no Clube do Vale".to_owned(),
+                bio: "Desenho de dia, jogo de noite.\nFoto e capa vindas da outra máquina."
+                    .to_owned(),
+                cor: "#b48cff".to_owned(),
+                efeito: Efeito::Aurora,
+            })
+            .unwrap();
+        armazem(&a)
+            .guardar_imagem(LadoDoPerfil::Foto, &foto)
+            .unwrap();
+        armazem(&a)
+            .guardar_imagem(LadoDoPerfil::Capa, &capa)
+            .unwrap();
+
+        tauri::async_runtime::block_on(async {
+            let maquina_a = ContaDoApp::default();
+            let conta = maquina_a.conta(&a).unwrap();
+            conta.criar(&email, senha).await.unwrap();
+            // O e-mail sai pela fila do serviço, não na resposta: espera o registro.
+            let token_no_registro = || {
+                let log = std::fs::read_to_string(&correio).unwrap_or_default();
+                log.split("--- e-mail (modo registrar) ---")
+                    .filter(|m| m.contains(&format!("Para: {email}")))
+                    .filter_map(|m| m.split("confirmar?token=").nth(1))
+                    .last()
+                    .and_then(|depois| {
+                        depois
+                            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+                            .next()
+                    })
+                    .map(str::to_owned)
+            };
+            let mut link = None;
+            for _ in 0..100 {
+                link = token_no_registro();
+                if link.is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            let link = link.expect("o link de confirmação não chegou ao registro do correio");
+            conta.confirmar(&link).await.unwrap();
+            let entrou = conta.entrar(&email, senha).await.unwrap();
+            assert!(matches!(
+                entrou,
+                seele_ffi::conta::Entrou::MesmaPessoa { .. }
+            ));
+            let subiu = maquina_a.sincronizar(&a).await.unwrap();
+            assert_eq!(subiu.perfil_falhou, None);
+
+            // B já tem a identidade dela (a do primeiro uso): entrar pede a
+            // troca, e a pessoa confirma, como em `conta_confirmar_troca`.
+            let maquina_b = ContaDoApp::default();
+            let conta_b = maquina_b.conta(&b).unwrap();
+            match conta_b.entrar(&email, senha).await.unwrap() {
+                seele_ffi::conta::Entrou::MesmaPessoa { .. } => {}
+                seele_ffi::conta::Entrou::OutraPessoa(troca) => {
+                    assert!(conta_b.confirmar_troca(troca).unwrap().entrou);
+                }
+            }
+            let chegou = maquina_b.sincronizar(&b).await.unwrap();
+            assert!(
+                chegou.perfil_completo.is_some(),
+                "o perfil inteiro não chegou à B"
+            );
+            // Uma segunda rodada de cada lado não muda nada.
+            let de_novo = maquina_a.sincronizar(&a).await.unwrap();
+            assert!(
+                de_novo.perfil_completo.is_none(),
+                "a A recebeu de volta o que mandou"
+            );
+        });
+
+        let (pa, pb) = (armazem(&a).ler(), armazem(&b).ler());
+        assert_eq!(
+            (
+                &pb.nome_exibido,
+                &pb.pronomes,
+                &pb.status,
+                &pb.bio,
+                &pb.cor,
+                pb.efeito
+            ),
+            (
+                &pa.nome_exibido,
+                &pa.pronomes,
+                &pa.status,
+                &pa.bio,
+                &pa.cor,
+                pa.efeito
+            )
+        );
+        assert_eq!(pb.foto, pa.foto, "a foto da B não é a da A");
+        assert_eq!(pb.capa, pa.capa, "a capa da B não é a da A");
+        for (lado, imagem) in [
+            (LadoDoPerfil::Foto, &pb.foto),
+            (LadoDoPerfil::Capa, &pb.capa),
+        ] {
+            let hash = &imagem.as_ref().unwrap().hash;
+            assert_eq!(
+                armazem(&b).bytes_da_imagem(lado, hash).unwrap(),
+                armazem(&a).bytes_da_imagem(lado, hash).unwrap()
+            );
+        }
+        for (nome, config) in [("a", &a), ("b", &b)] {
+            let tela = serde_json::to_string_pretty(&armazem(config).na_tela()).unwrap();
+            std::fs::write(saida.join(format!("{nome}.json")), tela).unwrap();
+        }
+    }
 }
