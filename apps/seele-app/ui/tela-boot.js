@@ -466,6 +466,17 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
     //
     // O `?? falha` não é zelo: `analisar_convite` e o `AlreadyConnected` deste
     // mesmo comando respondem com o enum cru, e a mesma função lê os dois.
+    // **O servidor já tem sessão aberta nesta janela** (2.0.3, defeito do dono
+    // de 04/12: cada clique no cartão de um servidor conectado abria mais uma
+    // conexão a ele). O Rust não abre outra e diz qual é a aberta (`ja_aberta`,
+    // em `main.rs`), pela identidade do servidor e não pelo texto: o cartão, o
+    // `seele://`, o campo e o convite chegam todos aqui. A janela volta para
+    // ela, como o VOLTAR, sem frase de recusa; o `finally` devolve o CONECTAR.
+    // Só a tentativa mais nova mexe na vista.
+    if (falha?.ja_aberta != null) {
+      if (esta === tentativas) voltarASessaoAberta(falha.ja_aberta, alvo, pelaJanela);
+      return;
+    }
     const motivo = falha?.error ?? falha;
     if (Array.isArray(falha?.trail) && falha.trail.length > 0) {
       console.warn("chegada:", falha.trail);
@@ -612,6 +623,18 @@ async function conectar(alvo, apelido, credencial, linkColado = null, ligacao = 
     // Provas: `tools/roteiros/etapa-da-tentativa.js` e os três casos de
     // `aLinhaDeEtapaEDaMaisNova`, na `ajustes-v013.cjs`.
     if (esta === tentativas) mostrarEtapa(null);
+  }
+}
+
+/**
+ * **Volta para a sessão que já é do servidor pedido** (`ja_aberta` do
+ * `connect`), em vez de abrir outra. O modal do `+` fecha como numa entrada.
+ */
+function voltarASessaoAberta(sessao, alvo, pelaJanela) {
+  registrarNoAnfitriao("entrada", `${alvo} já tem sessão aberta nesta janela: a vista voltou para ela`, "info");
+  pelaJanela?.entrou();
+  if (typeof verSessao === "function") {
+    verSessao(sessao).catch((falha) => console.warn("ver sessão:", falha));
   }
 }
 

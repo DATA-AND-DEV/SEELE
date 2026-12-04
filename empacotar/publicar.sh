@@ -1294,6 +1294,7 @@ roteiros_da_casca() {
         --roteiro tools/roteiros/rodape-do-operador.js \
         --roteiro tools/roteiros/sair-da-sala.js \
         --roteiro tools/roteiros/sala.js \
+        --roteiro tools/roteiros/servidor-ja-aberto.js \
         --roteiro tools/roteiros/sessao.js \
         --roteiro tools/roteiros/tela-de-outra-versao.js \
         --roteiro tools/roteiros/tetos-dos-campos.js \

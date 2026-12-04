@@ -313,6 +313,31 @@ impl Registro {
         todas
     }
 
+    /// **A sessão aberta que já é deste servidor**, se há uma (2.0.3, defeito
+    /// do dono de 04/12: cada clique no cartão de um servidor conectado abria
+    /// mais uma conexão a ele, e a trilha ganhava o mesmo servidor de novo).
+    ///
+    /// Pela identidade do servidor, e não pelo texto que levou a ele: o mesmo
+    /// endereço na forma canônica, uma das `impressoes` que se sabe deste alvo
+    /// (a guardada na lista, a do convite, a que o aperto de mão mostrou), ou o
+    /// código de um alvo `#CÓDIGO` que confere a impressão da sessão. Uma
+    /// sessão encerrada não conta: voltar a ela é entrar de novo.
+    pub(crate) fn do_mesmo_servidor(
+        &self,
+        alvo: &str,
+        impressoes: &[Option<&str>],
+    ) -> Option<Arc<SessaoCliente>> {
+        self.todas().into_iter().find(|sessao| {
+            sessao.marcas.encerrada().is_none()
+                && mesmo_servidor(
+                    &sessao.endereco,
+                    sessao.conexao.impressao_do_servidor().as_deref(),
+                    alvo,
+                    impressoes,
+                )
+        })
+    }
+
     /// **A conexão de um comando**, pelo carimbo que ele trouxe.
     ///
     /// Nunca «a que está na tela»: um clique feito na tela de A, que chega
@@ -411,6 +436,57 @@ pub(crate) struct RetratoNaSessao {
     /// O retrato.
     #[serde(flatten)]
     pub(crate) retrato: seele_ffi::Snapshot,
+}
+
+/// A impressão em hexadecimal minúsculo, sem separadores: a forma em que duas
+/// impressões do mesmo certificado se comparam.
+fn impressao_canonica(impressao: &str) -> String {
+    impressao
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// **`alvo` leva ao servidor da sessão que entrou por `endereco`?** Ver
+/// [`Registro::do_mesmo_servidor`]. Sem a impressão da sessão, só o endereço
+/// decide.
+pub(crate) fn mesmo_servidor(
+    endereco: &str,
+    impressao_da_sessao: Option<&str>,
+    alvo: &str,
+    impressoes: &[Option<&str>],
+) -> bool {
+    // O mesmo endereço, na forma canônica (a porta padrão preenchida, o
+    // `#CÓDIGO` normalizado); o que não é endereço (`@CÓDIGO` de uma ligação)
+    // compara pelo texto.
+    let mesmo_endereco = match (
+        seele_ffi::chave_do_servidor(endereco),
+        seele_ffi::chave_do_servidor(alvo),
+    ) {
+        (Some(um), Some(outro)) => um == outro,
+        _ => endereco.trim() == alvo.trim(),
+    };
+    if mesmo_endereco {
+        return true;
+    }
+    let Some(da_sessao) = impressao_da_sessao.map(impressao_canonica) else {
+        return false;
+    };
+    if da_sessao.is_empty() {
+        return false;
+    }
+    if impressoes
+        .iter()
+        .flatten()
+        .any(|impressao| impressao_canonica(impressao) == da_sessao)
+    {
+        return true;
+    }
+    alvo.trim()
+        .strip_prefix('#')
+        .and_then(|codigo| seele_ffi::CodigoDoServidor::ler(codigo).ok())
+        .is_some_and(|codigo| codigo.confere_impressao_hex(&da_sessao))
 }
 
 /// Onde a sessão está, em relação às hospedagens deste app: o mesmo nome que
@@ -588,6 +664,93 @@ mod a_ordem_dos_pedidos_de_vista {
         // Uma instância que ninguém emitiu também não passa.
         assert!(dominio.conferir(pedido(segunda + 7, 1)).is_err());
         assert_eq!(dominio.conferir(pedido(segunda, 2)), Ok(()));
+    }
+}
+
+#[cfg(test)]
+mod o_mesmo_servidor {
+    use super::mesmo_servidor;
+
+    const IMPRESSAO: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    /// O código de servidor da [`IMPRESSAO`], como a FFI o tira.
+    fn codigo() -> String {
+        seele_ffi::CodigoDoServidor::da_impressao_hex(IMPRESSAO)
+            .expect("o código da impressão")
+            .to_string()
+    }
+
+    #[test]
+    fn o_mesmo_endereco_em_outra_grafia_e_o_mesmo_servidor() {
+        assert!(mesmo_servidor(
+            "216.238.100.11:9000",
+            None,
+            "216.238.100.11:9000",
+            &[]
+        ));
+        assert!(mesmo_servidor(
+            " 216.238.100.11:9000",
+            None,
+            "216.238.100.11:9000 ",
+            &[]
+        ));
+        assert!(!mesmo_servidor(
+            "216.238.100.11:9000",
+            None,
+            "216.238.100.11:9001",
+            &[]
+        ));
+        // Uma ligação pelo código de uma pessoa: pelo texto.
+        assert!(mesmo_servidor("@ABCDE", None, "@ABCDE", &[]));
+    }
+
+    #[test]
+    fn pela_impressao_o_endereco_nao_importa() {
+        let maiuscula = IMPRESSAO.to_ascii_uppercase();
+        assert!(mesmo_servidor(
+            "#XXXXX",
+            Some(IMPRESSAO),
+            "10.0.0.5:9000",
+            &[None, Some(&maiuscula)]
+        ));
+        assert!(!mesmo_servidor(
+            "216.238.100.11:9000",
+            Some(IMPRESSAO),
+            "10.0.0.5:9000",
+            &[Some("00ff")]
+        ));
+        assert!(!mesmo_servidor(
+            "216.238.100.11:9000",
+            None,
+            "10.0.0.5:9000",
+            &[Some(IMPRESSAO)]
+        ));
+    }
+
+    /// Conectado pelo endereço, e o `seele://` resolvido no `#CÓDIGO`: o
+    /// mesmo servidor. E o contrário.
+    #[test]
+    fn o_codigo_que_confere_a_impressao_e_o_mesmo_servidor() {
+        let pelo_codigo = format!("#{}", codigo());
+        assert!(mesmo_servidor(
+            "216.238.100.11:9000",
+            Some(IMPRESSAO),
+            &pelo_codigo,
+            &[]
+        ));
+        assert!(mesmo_servidor(
+            &pelo_codigo,
+            Some(IMPRESSAO),
+            &pelo_codigo.to_ascii_lowercase(),
+            &[]
+        ));
+        let outra = "0000000000000000000000000000000000000000000000000000000000000001";
+        assert!(!mesmo_servidor(
+            "216.238.100.11:9000",
+            Some(outra),
+            &pelo_codigo,
+            &[]
+        ));
     }
 }
 

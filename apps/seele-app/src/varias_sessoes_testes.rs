@@ -1869,3 +1869,106 @@ fn hospedando_sair_e_voltar_so_do_amigo_devolve_a_voz_ao_amigo_com_tres_sessoes(
     let _vez = vez();
     runtime().block_on(sair_e_voltar_so_do_amigo(true));
 }
+
+/// Uma entrada pelo `connect` da casca, com o resultado inteiro: a recusa é o
+/// que se mede.
+async fn tentar(
+    app: &AppHandle<MockRuntime>,
+    alvo: &str,
+) -> Result<Entrada, super::FalhaDaEntrada> {
+    tokio::time::timeout(
+        PRAZO,
+        connect(
+            app.clone(),
+            app.state::<Session>(),
+            alvo.to_owned(),
+            "dona".to_owned(),
+            false,
+            None,
+            None,
+        ),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("o `connect` a {alvo} não voltou"))
+}
+
+/// **Entrar de novo num servidor que já tem sessão aberta volta para ela**
+/// (2.0.3, defeito do dono de 04/12): cada clique no cartão de um servidor
+/// conectado abria mais uma conexão a ele, e a trilha ganhava o mesmo servidor
+/// uma vez a mais a cada clique.
+///
+/// Pela identidade do servidor, e não pelo texto: dois cliques no cartão (o
+/// mesmo endereço), o `#CÓDIGO` dele (o `seele://nome` resolvido) e outro
+/// endereço que só o aperto de mão revela ser o mesmo servidor. Em todos, o
+/// `connect` responde `ja_aberta` com a sessão de A, o registro continua com
+/// duas sessões e o servidor A com uma pessoa presente.
+#[test]
+fn entrar_de_novo_no_mesmo_servidor_volta_para_a_sessao_aberta() {
+    let _vez = vez();
+    runtime().block_on(async {
+        let app = app();
+        let session = app.state::<Session>();
+        // A no loopback do IPv6: `localhost` chega a ele por outro texto.
+        let servidor_a = Arc::new(
+            Daemon::bind(ServerConfig {
+                name: "A".into(),
+                listen: SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)),
+                database: Location::Memory,
+                ..ServerConfig::default()
+            })
+            .await
+            .expect("o servidor A não subiu no [::1]"),
+        );
+        let a = servidor_a.local_addr().expect("o endereço de A");
+        let servindo = Arc::clone(&servidor_a);
+        tokio::spawn(async move {
+            let _ = servindo.run().await;
+        });
+        let (b, _servidor_b) = seeled("B", 0, Location::Memory).await;
+        let em_a = entrar(app, a, "dona").await;
+        let em_b = entrar(app, b, "dona").await;
+        let codigo_de_a = session
+            .sessoes
+            .buscar(em_a.carimbo.sessao)
+            .and_then(|sessao| sessao.conexao.codigo_do_servidor())
+            .expect("o código do servidor A");
+
+        let mut caminhos = vec![
+            ("o 1º clique no cartão", a.to_string()),
+            ("o 2º clique no cartão", a.to_string()),
+            ("o código do servidor", format!("#{codigo_de_a}")),
+        ];
+        // Outro texto para o mesmo endereço (`[::1]`): nem a lista nem o código
+        // o reconhecem antes de discar, e só o aperto de mão diz quem é.
+        caminhos.push((
+            "outro endereço do mesmo servidor",
+            format!("localhost:{}", a.port()),
+        ));
+        for (caminho, alvo) in caminhos {
+            let falha = tentar(app, &alvo).await.expect_err(&format!(
+                "{caminho} ({alvo}) abriu outra sessão no servidor A"
+            ));
+            assert_eq!(
+                falha.ja_aberta,
+                Some(em_a.carimbo.sessao),
+                "{caminho} ({alvo}) não voltou para a sessão aberta de A: {falha:?}"
+            );
+            let na_tela = sessoes_na_tela(&session);
+            assert_eq!(
+                na_tela.iter().map(|s| s.carimbo.sessao).collect::<Vec<_>>(),
+                [em_a.carimbo.sessao, em_b.carimbo.sessao],
+                "{caminho} ({alvo}) mudou o registro de sessões: {na_tela:?}"
+            );
+        }
+        // A conexão do aperto de mão fechou: o servidor A volta a uma pessoa.
+        let fim = tokio::time::Instant::now() + PRAZO;
+        while presentes(&servidor_a).await != 1 && tokio::time::Instant::now() < fim {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(
+            presentes(&servidor_a).await,
+            1,
+            "o servidor A ficou com mais de uma conexão desta janela"
+        );
+    });
+}

@@ -1418,6 +1418,14 @@ struct FalhaDaEntrada {
     /// chegava.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     substituida: bool,
+    /// **O servidor já tem sessão aberta nesta janela**: o `SessaoId` dela
+    /// (2.0.3, defeito do dono de 04/12). Nenhuma conexão nova fica de pé, e
+    /// a janela volta para a sessão aberta (`ver_sessao`) em vez de dizer uma
+    /// recusa. Ver [`Registro::do_mesmo_servidor`](sessoes::Registro::do_mesmo_servidor).
+    ///
+    /// Fora do JSON quando não há: toda outra recusa chega como chegava.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ja_aberta: Option<u64>,
 }
 
 impl From<ConnectionError> for FalhaDaEntrada {
@@ -1427,8 +1435,54 @@ impl From<ConnectionError> for FalhaDaEntrada {
             falha: ConnectFailure::from(error),
             de_onde: DeOndeVeio::default(),
             substituida: false,
+            ja_aberta: None,
         }
     }
+}
+
+impl FalhaDaEntrada {
+    /// A entrada num servidor que já tem a sessão `sessao` aberta.
+    fn ja_aberta(sessao: u64) -> Self {
+        Self {
+            ja_aberta: Some(sessao),
+            ..Self::from(ConnectionError::AlreadyConnected)
+        }
+    }
+}
+
+/// **A sessão aberta que já é do servidor de `alvo`**, antes de discar nada.
+///
+/// Com o que se sabe dele sem rede e sem efeito: o endereço, o código de um
+/// alvo `#CÓDIGO`, a impressão que a lista de conhecidos guardou para ele e a
+/// do convite colado para ele. Só lê: o convite fica onde está, e a geração
+/// não é revogada, então a sessão da vista e os MODs dela não param por um
+/// clique num servidor em que a pessoa já está. O que esta conferência não
+/// reconhece (outro endereço do mesmo servidor, sem nada guardado) a do fim do
+/// aperto de mão reconhece, pela impressão que ele mostrou.
+fn sessao_ja_aberta<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    session: &Session,
+    alvo: &str,
+) -> Option<u64> {
+    if session.sessoes.todas().is_empty() {
+        return None;
+    }
+    let do_convite = session.convite.lock().ok().and_then(|slot| {
+        slot.as_ref()
+            .filter(|convite| convite.alvo == alvo)
+            .and_then(|convite| convite.impressao_digital.clone())
+    });
+    let guardada = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(app))
+        .ok()
+        .and_then(|lista| {
+            lista
+                .buscar(alvo)
+                .and_then(|conhecido| conhecido.impressao.clone())
+        });
+    session
+        .sessoes
+        .do_mesmo_servidor(alvo, &[do_convite.as_deref(), guardada.as_deref()])
+        .map(|sessao| sessao.id())
 }
 
 /// **Fecha a conexão de uma tentativa que outra substituiu, e diz.**
@@ -1462,6 +1516,7 @@ fn largar_a_substituida(
             a_lista_guardou: false,
         },
         substituida: true,
+        ja_aberta: None,
     }
 }
 
@@ -1475,6 +1530,14 @@ async fn connect<R: tauri::Runtime>(
     join_secret: Option<String>,
     tentativa: Option<u64>,
 ) -> Result<Entrada, FalhaDaEntrada> {
+    // **Um servidor que já tem sessão aberta não ganha outra** (2.0.3, defeito
+    // do dono de 04/12): a janela volta para a aberta. Antes de revogar a
+    // geração, que pararia os MODs da vista por nada.
+    if let Some(aberta) = sessao_ja_aberta(&app, &session, &server) {
+        tracing::info!(alvo = %server, sessao = aberta, "este servidor já tem sessão aberta: a janela volta para ela");
+        return Err(FalhaDaEntrada::ja_aberta(aberta));
+    }
+
     // **Conferir que não há sessão e revogar, com o slot na mão** (M1 da
     // revisão do lote E54). Eram duas linhas soltas — `connection().is_ok()`
     // aqui e `revogar()` logo abaixo —, e uma tentativa velha podia gravar o
@@ -1828,6 +1891,7 @@ async fn connect<R: tauri::Runtime>(
                 a_lista_guardou: false,
             },
             substituida: false,
+            ja_aberta: None,
         }
     })?;
 
@@ -1852,6 +1916,26 @@ async fn connect<R: tauri::Runtime>(
             &alvo,
             origem_da_impressao,
         ));
+    }
+
+    // **E o mesmo servidor por outro caminho** (2.0.3): um endereço que a
+    // conferência de antes não conhecia, e que o aperto de mão mostrou ser de
+    // um servidor que já tem sessão aberta. A conexão nova fecha aqui, antes de
+    // qualquer efeito de entrada e do registro, e a janela volta para a aberta.
+    if let Some(aberta) = session
+        .sessoes
+        .do_mesmo_servidor(&alvo, &[connection.impressao_do_servidor().as_deref()])
+    {
+        marcas
+            .viva
+            .store(false, std::sync::atomic::Ordering::Release);
+        connection.disconnect();
+        tracing::info!(
+            alvo = %alvo,
+            sessao = aberta.id(),
+            "o aperto de mão mostrou um servidor que já tem sessão aberta: a conexão nova fechou, e a janela volta para a aberta"
+        );
+        return Err(FalhaDaEntrada::ja_aberta(aberta.id()));
     }
 
     connection.subscribe(ponte);

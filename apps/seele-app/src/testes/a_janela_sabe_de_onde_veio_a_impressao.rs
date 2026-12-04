@@ -51,6 +51,7 @@ fn a_falha_leva_o_erro_a_trilha_e_a_origem_no_topo() {
             a_lista_guardou: false,
         },
         substituida: false,
+        ja_aberta: None,
     };
     let Ok(serde_json::Value::Object(mapa)) = serde_json::to_value(&falha) else {
         panic!("a falha da entrada tem de serializar para objeto");
@@ -60,6 +61,11 @@ fn a_falha_leva_o_erro_a_trilha_e_a_origem_no_topo() {
     assert!(
         !mapa.contains_key("substituida"),
         "uma recusa que não é de tentativa substituída chegou à janela com a marca: {mapa:?}"
+    );
+    // E a da sessão já aberta (2.0.3): só quando há uma.
+    assert!(
+        !mapa.contains_key("ja_aberta"),
+        "uma recusa que não é de servidor já aberto chegou à janela com a marca: {mapa:?}"
     );
     for chave in ["error", "trail", "origem_da_impressao", "a_lista_guardou"] {
         assert!(
@@ -114,4 +120,25 @@ fn a_janela_le_o_que_o_rust_manda() {
                  a frase da lista nunca aparece ali"
         );
     }
+}
+
+/// **A sessão já aberta chega à janela como `ja_aberta`**, com o `SessaoId`
+/// (2.0.3): `tela-boot.js` lê esse nome para voltar a ela em vez de dizer a
+/// recusa.
+#[test]
+fn a_sessao_ja_aberta_chega_a_janela_pelo_numero() {
+    let Ok(serde_json::Value::Object(mapa)) = serde_json::to_value(FalhaDaEntrada::ja_aberta(42))
+    else {
+        panic!("a falha da entrada tem de serializar para objeto");
+    };
+    assert_eq!(
+        mapa.get("ja_aberta"),
+        Some(&serde_json::json!(42)),
+        "{mapa:?}"
+    );
+    assert_eq!(
+        mapa.get("error"),
+        Some(&serde_json::json!("AlreadyConnected")),
+        "{mapa:?}"
+    );
 }
