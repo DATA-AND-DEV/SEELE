@@ -1463,6 +1463,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/icone-das-sessoes.cjs
     uma_bancada node apps/seele-app/bancada/banner-do-servidor.cjs
     uma_bancada node apps/seele-app/bancada/servidores-na-inicial.cjs
+    uma_bancada node apps/seele-app/bancada/banner-largura.cjs
     uma_bancada node apps/seele-app/bancada/convites-e-membros.cjs
     uma_bancada node apps/seele-app/bancada/alto-da-conversa.cjs
     uma_bancada node apps/seele-app/bancada/selo-do-perfil.cjs

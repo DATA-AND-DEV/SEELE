@@ -170,18 +170,36 @@
 .servidor-linha[data-banner]:hover,
 #tela-boot .boot-esq .servidor-linha[data-banner]:hover { --fundo-do-cartao: var(--seele-controle); }
 
+/* O `<li>` com banner é grade, e não flex: o padding em porcentagem de um
+   item de grade se mede pela largura da área dele (a do cartão), e não pela
+   do `<li>` inteiro. No celular o `<li>` leva o «Remover» ao lado, e com flex
+   o cartão abria um terço da largura da linha toda: espaço maior que a faixa,
+   e o ícone caía abaixo dela. */
+.servidores-lista li:has(> .servidor-linha[data-banner]) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A faixa tem a altura do espaço que o cartão abre, pelo mesmo
+   `padding-top`, e a largura dele inteira (2.0.3, captura do dono de 04/12):
+   com `aspect-ratio: 3/1` e `max-height: 128px`, o WebKit passava o teto da
+   altura pela proporção para a largura, e a faixa parava em 384 px num cartão
+   de 750. A imagem cobre a faixa por `cover`: acima de 384 px de largura, o
+   corte é em cima e embaixo. `bancada/banner-largura.cjs` mede. */
 .servidor-linha > .servidor-banner {
   position: absolute;
   inset: 0 0 auto 0;
-  width: 100%;
-  aspect-ratio: 3 / 1;
-  max-height: 128px;
+  height: 0;
+  padding-top: min(33.333%, 128px);
   overflow: hidden;
   pointer-events: none;
   background: color-mix(in srgb, var(--seele-osso) 6%, transparent);
 }
 .servidor-linha > .servidor-banner[hidden] { display: none; }
 .servidor-banner > img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
