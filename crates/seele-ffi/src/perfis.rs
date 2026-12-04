@@ -387,6 +387,59 @@ impl Connection {
         self.comando_de_perfil(Command::TirarBannerDoServidor)
     }
 
+    /// **Os selos do perfil que valem agora** (protocolo 18), em ordem de
+    /// pessoa: os transportes que o servidor devolveu, conferidos contra a
+    /// chave do serviço oficial
+    /// (`seele_core::conta::premium::chave_do_servico`), o relógio de agora e,
+    /// no seu, a sua chave ([`seele_core::perfil::selos_na_tela`]). O que não
+    /// confere não aparece. A casca relê quando `perfis_revision` anda.
+    #[must_use]
+    pub fn selos(&self) -> Vec<seele_core::perfil::SeloNaTela> {
+        let chave = seele_core::conta::premium::chave_do_servico();
+        let agora = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        self.shared
+            .room
+            .lock()
+            .map(|room| {
+                seele_core::perfil::selos_na_tela(
+                    &room.selos,
+                    chave.as_ref(),
+                    room.me,
+                    Some(&self.shared.minha_chave),
+                    agora,
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    /// **Publica (ou tira) o seu selo do perfil** neste servidor (protocolo
+    /// 18). Quando o servidor já guarda exatamente este (o `SeloDoMembro` de
+    /// você), nada sai: a casca pode chamar isto a cada releitura dos perfis
+    /// sem encher o fio.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::ServidorAntigo`] num servidor 17, ou
+    /// [`ErroDoPerfil::NotConnected`].
+    pub fn publicar_selo(&self, selo: Option<String>) -> Result<(), ErroDoPerfil> {
+        portao_do_cliente(
+            &seele_core::ClientMessage::PublicarSelo { selo: None },
+            self.shared.perfis.protocolo(),
+        )?;
+        let ja_esta = self
+            .shared
+            .room
+            .lock()
+            .map(|room| room.me.and_then(|eu| room.selos.get(&eu)).cloned() == selo)
+            .unwrap_or(false);
+        if ja_esta {
+            return Ok(());
+        }
+        self.comando_de_perfil(Command::PublicarSelo(selo))
+    }
+
     /// **Os bytes do banner** de hash `hash` (o `banner_do_servidor.hash` do
     /// retrato, em hexadecimal), pelo fluxo de imagem e pelo mesmo cache
     /// permanente das imagens de perfil.
@@ -697,6 +750,45 @@ mod testes {
             .unwrap()
             .recusas_de_perfil
             .is_empty());
+    }
+
+    /// **O selo do perfil** (protocolo 18): não sai para um servidor 17; sai
+    /// para um 18; e não sai de novo quando o servidor já guarda o mesmo.
+    #[test]
+    fn o_selo_sai_so_para_o_18_e_so_quando_muda() {
+        let (conexao, mut fila) = conexao(17);
+        assert_eq!(
+            conexao.publicar_selo(Some("um.selo".into())),
+            Err(ErroDoPerfil::ServidorAntigo {
+                negociado: 17,
+                exige: 18,
+            })
+        );
+        assert!(fila.try_recv().is_err());
+
+        let (conexao, mut fila) = conexao_de_novo(18);
+        assert_eq!(conexao.publicar_selo(Some("um.selo".into())), Ok(()));
+        assert!(matches!(
+            fila.try_recv(),
+            Ok(Command::PublicarSelo(Some(selo))) if selo == "um.selo"
+        ));
+        // O servidor devolveu o mesmo: publicar de novo não escreve nada.
+        crate::receber(
+            &conexao.shared,
+            &ServerMessage::SeloDoMembro {
+                pessoa: PersonId(7),
+                selo: Some("um.selo".into()),
+            },
+        );
+        assert_eq!(conexao.publicar_selo(Some("um.selo".into())), Ok(()));
+        assert!(fila.try_recv().is_err());
+        // Tirar, sim.
+        assert_eq!(conexao.publicar_selo(None), Ok(()));
+        assert!(matches!(fila.try_recv(), Ok(Command::PublicarSelo(None))));
+        // Sem chave do serviço conhecida (a dos testes), nenhum selo aparece.
+        if seele_core::conta::premium::chave_do_servico().is_none() {
+            assert!(conexao.selos().is_empty());
+        }
     }
 
     /// **Nenhum verbo novo sai para um servidor 11**, e nenhum pedido de imagem

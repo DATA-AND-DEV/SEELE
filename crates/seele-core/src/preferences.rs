@@ -93,6 +93,8 @@ const RECEBER_LIGACOES: &str = "receber_ligacoes";
 const TECLA_DE_FALAR_GLOBAL: &str = "tecla_de_falar_global";
 /// Se o sistema avisa com a janela fora da frente. `sim` ou `nao`.
 const NOTIFICACOES_DO_SISTEMA: &str = "notificacoes_do_sistema";
+/// Se o selo Premium vai ao perfil nos servidores. `sim` ou `nao`.
+const MOSTRAR_SELO: &str = "mostrar_selo";
 
 /// The local settings, on disk.
 #[derive(Debug, Clone, Default)]
@@ -183,6 +185,10 @@ pub struct Preferences {
     /// quem nunca escolheu não é avisado pelo sistema: ver
     /// [`Preferences::notificacoes_do_sistema`].
     notificacoes_do_sistema: Option<bool>,
+    /// Se o selo do perfil (Premium, Premium · Beta tester) vai ao perfil que
+    /// o app publica nos servidores. `None` é «não escolhido», e quem nunca
+    /// escolheu mostra: ver [`Preferences::mostrar_selo`].
+    mostrar_selo: Option<bool>,
 }
 
 impl Preferences {
@@ -216,6 +222,7 @@ impl Preferences {
             receber_ligacoes: None,
             tecla_de_falar_global: None,
             notificacoes_do_sistema: None,
+            mostrar_selo: None,
         };
         if let Some(bytes) = crate::arquivo_local::ler(&settings.path, arquivo_valido)? {
             settings.havia_arquivo = true;
@@ -299,6 +306,13 @@ impl Preferences {
                     }
                     NOTIFICACOES_DO_SISTEMA => {
                         settings.notificacoes_do_sistema = match value.as_deref() {
+                            Some("sim") => Some(true),
+                            Some("nao") => Some(false),
+                            _ => None,
+                        }
+                    }
+                    MOSTRAR_SELO => {
+                        settings.mostrar_selo = match value.as_deref() {
                             Some("sim") => Some(true),
                             Some("nao") => Some(false),
                             _ => None,
@@ -796,6 +810,26 @@ impl Preferences {
         self.write()
     }
 
+    /// Se o selo do perfil vai ao perfil nos servidores: «Mostrar o selo no
+    /// perfil», em CONFIGURAÇÕES › CONTA.
+    ///
+    /// **Quem nunca escolheu mostra.** O selo é o que a pessoa comprou, e
+    /// esconder é um gesto dela; o serviço nem sabe da escolha.
+    #[must_use]
+    pub fn mostrar_selo(&self) -> bool {
+        self.mostrar_selo.unwrap_or(true)
+    }
+
+    /// Escreve a escolha de mostrar o selo.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser escrito.
+    pub fn set_mostrar_selo(&mut self, mostrar: bool) -> Result<()> {
+        self.mostrar_selo = Some(mostrar);
+        self.write()
+    }
+
     fn write(&self) -> Result<()> {
         // Every setting, not only the one that just changed: this rewrites the
         // whole file, so a line left out here is a line deleted from disk. That
@@ -826,6 +860,9 @@ impl Preferences {
         let notificacoes = self
             .notificacoes_do_sistema
             .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
+        let selo = self
+            .mostrar_selo
+            .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
         for (name, value) in [
             (CAPTURE, &self.capture),
             (PLAYBACK, &self.playback),
@@ -842,6 +879,7 @@ impl Preferences {
             (RECEBER_LIGACOES, &receber),
             (TECLA_DE_FALAR_GLOBAL, &tecla_global),
             (NOTIFICACOES_DO_SISTEMA, &notificacoes),
+            (MOSTRAR_SELO, &selo),
         ] {
             let Some(value) = value else {
                 continue;
@@ -1401,6 +1439,30 @@ mod tests {
     /// «Não receber ligações», no PERFIL (tarefa 23 da F7): o padrão de quem
     /// nunca escolheu é receber, a escolha atravessa o processo, e escrevê-la
     /// não apaga as outras.
+    #[test]
+    fn esconder_o_selo_atravessa_o_processo_e_o_padrao_e_mostrar() {
+        let caminho = scratch("mostrar-selo");
+        assert!(
+            Preferences::open(caminho.clone())
+                .expect("abrir")
+                .mostrar_selo(),
+            "uma instalação nova nasceu escondendo o selo"
+        );
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            p.set_receber_ligacoes(false).expect("ligações");
+            p.set_mostrar_selo(false).expect("esconder");
+        }
+        let p = Preferences::open(caminho.clone()).expect("reabrir");
+        assert!(!p.mostrar_selo(), "o selo voltou depois de escondido");
+        assert!(!p.receber_ligacoes(), "esconder o selo apagou as ligações");
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            p.set_mostrar_selo(true).expect("mostrar");
+        }
+        assert!(Preferences::open(caminho).expect("reabrir").mostrar_selo());
+    }
+
     #[test]
     fn nao_receber_ligacoes_atravessa_o_processo_e_o_padrao_e_receber() {
         let caminho = scratch("receber-ligacoes");

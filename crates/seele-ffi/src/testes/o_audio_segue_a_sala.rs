@@ -1075,6 +1075,7 @@ fn a_sessao_sem_audio_nao_abre_aparelho_na_sala() {
 fn compartilhado(quer_audio: bool) -> std::sync::Arc<super::Shared> {
     use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8};
     std::sync::Arc::new(super::Shared {
+        minha_chave: [0; 32],
         caminho_medido: AtomicU32::new(0),
         link_battery: AtomicBool::new(false),
         link_seconds: AtomicU64::new(0),

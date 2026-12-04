@@ -2425,6 +2425,7 @@ fn a_pong_wakes_nobody() {
     }
 
     let shared = Arc::new(Shared {
+        minha_chave: [0; 32],
         caminho_medido: std::sync::atomic::AtomicU32::new(0),
         link_battery: AtomicBool::new(false),
         link_seconds: std::sync::atomic::AtomicU64::new(0),
@@ -2598,6 +2599,7 @@ fn o_numero_do_fora_do_ar_ja_subiu_quando_o_aviso_chega() {
 
 pub(super) fn compartilhado_de_teste() -> Arc<Shared> {
     Arc::new(Shared {
+        minha_chave: [0; 32],
         caminho_medido: std::sync::atomic::AtomicU32::new(0),
         link_battery: AtomicBool::new(false),
         link_seconds: std::sync::atomic::AtomicU64::new(0),

@@ -1446,6 +1446,9 @@ enum Command {
     },
     /// Tira o banner do servidor (protocolo 18).
     TirarBannerDoServidor,
+    /// Publica (ou tira) o selo do perfil de quem usa esta conexão
+    /// (protocolo 18).
+    PublicarSelo(Option<String>),
     SetServerIcon {
         icon: Option<Vec<u8>>,
     },
@@ -1644,6 +1647,9 @@ struct TabelaDeTuneis {
 
 /// State the driver thread writes and the shell reads.
 struct Shared {
+    /// A chave pública da identidade desta conexão: é contra ela que o app
+    /// confere o **próprio** selo do perfil (`Connection::selos`).
+    minha_chave: [u8; 32],
     /// O caminho de subida que a sonda mediu, em bits por segundo.
     ///
     /// Zero é «ninguém mediu ainda»: a sonda mede **enquanto a tela transmite**,
@@ -2725,7 +2731,9 @@ impl Connection {
             ConnectionError::IdentityUnavailable
         })?);
 
+        let minha_chave = key.verifying_key().to_bytes();
         let shared = Arc::new(Shared {
+            minha_chave,
             caminho_medido: std::sync::atomic::AtomicU32::new(0),
             link_battery: AtomicBool::new(false),
             link_seconds: std::sync::atomic::AtomicU64::new(0),
@@ -9565,6 +9573,13 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         }
         Command::TirarBannerDoServidor => {
             if client.tirar_banner_do_servidor().await.is_err() {
+                return false;
+            }
+        }
+        // Nada vai ao `Room`: o selo guardado é o que o servidor devolve no
+        // `SeloDoMembro`.
+        Command::PublicarSelo(selo) => {
+            if client.publicar_selo(selo).await.is_err() {
                 return false;
             }
         }

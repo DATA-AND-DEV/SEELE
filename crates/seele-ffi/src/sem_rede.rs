@@ -18,6 +18,7 @@ use crate::{EscolhaDeTela, Room, Shared, VozDaSala};
 /// O `Shared` de uma conexão que nunca abriu, com `apelido` digitado.
 pub(crate) fn shared(apelido: &str) -> Arc<Shared> {
     Arc::new(Shared {
+        minha_chave: [0; 32],
         caminho_medido: std::sync::atomic::AtomicU32::new(0),
         link_battery: AtomicBool::new(false),
         link_seconds: std::sync::atomic::AtomicU64::new(0),

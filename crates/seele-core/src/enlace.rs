@@ -787,6 +787,12 @@ enum Comando {
     },
     /// Tira o banner do servidor (protocolo 18).
     TirarBannerDoServidor,
+    /// Publica (ou tira) o selo do perfil de quem está usando este cliente
+    /// (protocolo 18).
+    PublicarSelo {
+        /// O transporte do selo, ou `None` para tirar.
+        selo: Option<String>,
+    },
     Expulsar {
         pessoa: PersonId,
     },
@@ -988,6 +994,7 @@ impl Comando {
             Self::TirarImagemDoPerfil { .. } => "TirarImagemDoPerfil",
             Self::IconeDoServer { .. } => "IconeDoServer",
             Self::TirarBannerDoServidor => "TirarBannerDoServidor",
+            Self::PublicarSelo { .. } => "PublicarSelo",
             Self::Expulsar { .. } => "Expulsar",
             Self::Cargo(_) => "Cargo",
             Self::Banir { .. } => "Banir",
@@ -3423,6 +3430,15 @@ impl Enlace {
         self.mandar(Comando::TirarBannerDoServidor).await
     }
 
+    /// Publica (ou tira) **o seu** selo do perfil (protocolo 18).
+    ///
+    /// # Errors
+    ///
+    /// Falha se a sessão já tiver acabado.
+    pub async fn publicar_selo(&self, selo: Option<String>) -> Result<(), Fechado> {
+        self.mandar(Comando::PublicarSelo { selo }).await
+    }
+
     /// Põe ou tira **a sua** imagem de perfil.
     ///
     /// Diferente do ícone do servidor num ponto: aquele exige permissão, este
@@ -5855,6 +5871,7 @@ impl Motor {
             Comando::RenomearServer { nome } => cliente.rename_server(&nome).await,
             Comando::IconeDoServer { icone } => cliente.set_server_icon(icone).await,
             Comando::TirarBannerDoServidor => cliente.tirar_banner_do_servidor().await,
+            Comando::PublicarSelo { selo } => cliente.publicar_selo(selo).await,
             Comando::MinhaImagem { icone } => cliente.set_person_icon(icone).await,
             Comando::MeuApelido { nome } => cliente.set_nickname(nome).await,
             Comando::GravarPerfil(mensagem) => cliente.gravar_perfil(mensagem).await,

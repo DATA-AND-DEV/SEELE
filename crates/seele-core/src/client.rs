@@ -1670,6 +1670,19 @@ impl Client {
             .await
     }
 
+    /// Publica (ou, com `None`, tira) **o seu** selo do perfil (protocolo 18):
+    /// o transporte como o serviço de contas o emitiu
+    /// (`conta::premium::SeloEmVigor`). O portão de versão segura o verbo
+    /// diante de um servidor 17.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::gravar_perfil`].
+    pub async fn publicar_selo(&mut self, selo: Option<String>) -> Result<()> {
+        self.escrever_com_portao(&ClientMessage::PublicarSelo { selo })
+            .await
+    }
+
     /// Escreve uma mensagem **depois de conferir o portão de versão**: a que o
     /// servidor negociado não conhece não sai.
     /// Escreve uma mensagem do servidor cego (ADR 0076): só as `Cego*` que o
