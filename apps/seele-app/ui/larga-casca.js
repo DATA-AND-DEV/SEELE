@@ -120,12 +120,6 @@
     pelaTela.hidden = guardada() === null;
   }
   pelaTela.hidden = guardada() === null;
-  // A faixa da entrada: o mesmo ABRIR COMO CELULAR de CONFIGURAÇÕES, e como a
-  // escolha só vale na próxima abertura, a faixa abre a página de novo.
-  document.getElementById("boot-abrir-como-celular").addEventListener("click", () => {
-    escolherCasca("celular");
-    if (guardada() === "celular") location.reload();
-  });
   document.getElementById("tela-server").querySelector(".server-painel").append(
     h("section", { id: "larga-painel-casca", class: "server-painel-secao", hidden: true },
       h("p", { class: "larga-frase", text: PALAVRAS.abriuComoComputador }),

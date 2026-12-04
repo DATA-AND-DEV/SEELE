@@ -1979,7 +1979,7 @@
 #tela-boot:not(:has(.inicio-introducao)) .boot-so-web { display: none; }
 #tela-boot:has(.larga-hospedar) .boot-so-web { display: revert; }
 #tela-boot:has(.larga-hospedar) .boot-so-app { display: none; }
-#tela-boot:has(.inicio-introducao) :is(.boot-painel-cabeca, .boot-so-web, .boot-faixa-web, .boot-hospedar-frase, .boot-terminal, .boot-fora) { display: none; }
+#tela-boot:has(.inicio-introducao) :is(.boot-painel-cabeca, .boot-so-web, .boot-hospedar-frase, .boot-terminal, .boot-fora) { display: none; }
 #tela-boot:has(.inicio-introducao) :is(#boot-conversa-pessoal, #boot-copiar-codigo) .boot-icone { display: none; }
 #tela-boot:has(.inicio-introducao) #botao-server { font-size: inherit; }
 #tela-boot .boot-icone {
@@ -1987,36 +1987,11 @@
   fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
 }
 
-/* ---- a faixa do navegador (só na casca larga) */
-#tela-boot .boot-faixa-web { display: none; }
-#tela-boot:has(.larga-hospedar) .boot-faixa-web {
-  display: flex; align-items: center; gap: 14px;
-  margin: 16px 16px 0; padding: 8px 8px 8px 18px;
-  border: 1px solid var(--seele-linha);
-  border-radius: var(--seele-raio-painel);
-  background: var(--seele-negro-painel);
-  font-family: var(--seele-mono); font-size: 12px; color: var(--seele-osso);
-}
-#tela-boot .boot-faixa-origem {
-  padding: 2px 10px;
-  border: 1px solid color-mix(in srgb, var(--seele-fosforo) 45%, transparent);
-  border-radius: var(--seele-raio-pilula);
-  background: color-mix(in srgb, var(--seele-fosforo-fraco) 70%, transparent);
-  color: var(--seele-fosforo);
-  font-size: 11px; letter-spacing: 0.01em;
-}
-#tela-boot .boot-faixa-texto { flex: 1 1 auto; min-width: 0; }
-#tela-boot .boot-faixa-web .botao-fantasma {
-  flex: 0 0 auto; min-height: 44px; padding: 0 18px; margin-left: auto;
-  font-family: var(--seele-ui); font-size: 13px; font-weight: 500; letter-spacing: 0;
-}
-
 /* ---- o topo: marca à esquerda, perfil e configuração à direita */
 #tela-boot:not(:has(.inicio-introducao)) > .boot-topo {
   width: auto; min-height: 0; margin: 16px 16px 0; padding: 6px 10px;
   gap: 12px 20px; border: 0; flex-wrap: wrap;
 }
-#tela-boot:has(.larga-hospedar) > .boot-faixa-web + .boot-topo { margin-top: 12px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-marca { gap: 10px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-simbolo { width: 40px; height: 40px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-nome {
@@ -2256,7 +2231,6 @@
 #tela-boot:not(:has(.inicio-introducao)) .amigo-nome { flex: 0 1 9ch; width: 9ch; text-align: left; field-sizing: initial; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-sub { flex-wrap: nowrap; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-endereco { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; min-width: 0; }
-#tela-boot:has(.larga-hospedar) .boot-faixa-web { padding: 0 0 0 18px; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-meu-servidor .boot-saidas > button { padding: 0 14px; font-size: 13px; }
 #tela-boot:not(:has(.inicio-introducao)) #boot-meu-servidor-frase { font-size: 13px; font-weight: 500; }
 #tela-boot:has(.larga-hospedar) .larga-hospedar { order: -1; margin: 0; gap: 14px; }

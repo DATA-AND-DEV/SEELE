@@ -67,8 +67,8 @@ const TIPOS = {
 // ------------------------------------------------------------------- a origem
 
 /**
- * De onde a página vem: o endereço de quem hospeda, como o convidado o vê na
- * faixa da página (`location.host`). Nenhum servidor escuta nele: o Playwright
+ * De onde a página vem: o endereço de quem hospeda, o `location.host` que o
+ * convidado tem na barra do navegador. Nenhum servidor escuta nele: o Playwright
  * atende cada pedido a esta origem com o arquivo da `ui/` (`atender`), e a
  * origem continua https, que é o que o `VideoFrame` do palco exige.
  */

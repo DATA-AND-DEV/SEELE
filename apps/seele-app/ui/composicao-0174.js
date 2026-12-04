@@ -19,12 +19,6 @@
     }
     proposito?.remove();
     boot.prepend(topo);
-    const faixa = boot.querySelector(".boot-faixa-web");
-    if (faixa) {
-      // De onde a página veio: a origem que a serviu, e não um nome escrito à mão (D-web-2).
-      faixa.querySelectorAll("[data-origem-da-pagina]").forEach(nome => { nome.textContent = location.host; });
-      boot.prepend(faixa);
-    }
   }
   const esquerda = boot?.querySelector(".boot-esq");
   const direita = boot?.querySelector(".boot-dir");

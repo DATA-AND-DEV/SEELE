@@ -114,9 +114,6 @@
   :where(:root[data-casca="celular"]) #tela-boot #boot-codigo-valor { font-size: calc(15px * var(--cel-escala)); }
 }
 :where(:root[data-casca="celular"]) #tela-boot:has(.inicio-introducao) #botao-server { font-size: inherit; }
-:where(:root[data-casca="celular"]) #tela-boot:has(.larga-hospedar) .boot-faixa-web { font-size: calc(12px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) #tela-boot .boot-faixa-origem { font-size: calc(11px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) #tela-boot .boot-faixa-web .botao-fantasma { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-nome { font-size: calc(28px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #tela-boot:not(:has(.inicio-introducao)) .boot-topo .boot-marca-sub { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #tela-boot .boot-painel-rotulo,
