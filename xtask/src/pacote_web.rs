@@ -682,7 +682,22 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_734_000;
 ///   próximo crescimento sem nova medida. Na mesma rodada, a página
 ///   (`seele_web.wasm`) deu 2 713 837 (gzip -9 784 815) e o cego
 ///   (`seele_web_cego.wasm`) 522 113 (gzip -9 196 175), sob os tetos deles.
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_115_000;
+/// - **03/12/2026 (2.0.2: «esqueci a senha» no get.seele.sh), medido antes de
+///   subir, no ramo `entrega/2.0.2`:** a ação `ler_frase` lê as 24 palavras
+///   para o `POST /v1/senha` sem sessão. A base deste ramo (`f10ee7b9`, já
+///   com o que a 2.0.2 juntou) dava 3 114 248 bytes, a 752 do teto de
+///   3 115 000; esta linha dá **3 122 497** (+8 249, 0,26%; gzip -9 local,
+///   954 695). O `frase::ler` passou a fazer a conta do BIP39 de volta só na
+///   lista portuguesa, como o `Frase::da_chave` (igual ao `bip39` em 515
+///   chaves e 512 trocas, `ler_em_portugues_e_o_bip39`): pelo `Mnemonic`, a
+///   língua em tempo de execução levaria a lista inglesa de novo, a mesma
+///   conta dos +94 136 da linha das 24 palavras. Fica só a leitura, a
+///   sugestão e o JSON dos erros. Nenhum crate novo no grafo. O teto deixa a
+///   mesma folga relativa (0,46%), arredondada ao milhar para cima, e não
+///   autoriza o próximo crescimento sem nova medida. Na mesma rodada, a
+///   página (`seele_web.wasm`) deu 2 727 510 (gzip -9 789 638), o mesmo de
+///   antes, e o cego 522 115 (gzip -9 196 187).
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_137_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";
