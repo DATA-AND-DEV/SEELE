@@ -44,6 +44,13 @@ pub struct Plano {
     /// Se as chamadas pessoais podem passar pelo retransmissor do SEELE.
     #[serde(default)]
     pub chamadas_pela_vps: bool,
+    /// O teto de anexos de cada servidor na VPS do SEELE, em bytes (ADR 0027:
+    /// o que o `seeled anexos` grava). Ausente, a frota usa o padrão dela,
+    /// 5 GiB. Quem lê o número para valer é a frota (`seele-frota
+    /// --planos`), que o grava no servidor antes da primeira subida e o
+    /// conta na admissão por disco; aqui ele só é conferido e mostrado.
+    #[serde(default)]
+    pub anexos_por_servidor_bytes: Option<u64>,
 }
 
 /// O arquivo inteiro.
@@ -119,6 +126,12 @@ impl Planos {
                     plano.id
                 ));
             }
+            if plano.anexos_por_servidor_bytes == Some(0) {
+                return Err(format!(
+                    "planos.toml: anexos_por_servidor_bytes do plano {:?} não pode ser 0",
+                    plano.id
+                ));
+            }
             if plano.pessoas_na_familia == Some(0) || plano.pessoas_na_familia == Some(1) {
                 return Err(format!(
                     "planos.toml: pessoas_na_familia do plano {:?} conta quem assina: pelo menos 2",
@@ -166,14 +179,19 @@ mod testes {
     fn o_exemplo_do_repositorio_le() {
         let texto = include_str!("../planos.exemplo.toml");
         let planos = Planos::do_texto(texto).unwrap();
+        // Os números do dono (03/12): Premium R$ 30, Família R$ 50.
         let premium = planos.plano("premium").unwrap();
         assert_eq!(premium.servidores_na_vps, 2);
         assert_eq!(premium.nomes_incluidos, 2);
-        assert_eq!(premium.preco_centavos, None);
+        assert_eq!(premium.preco_centavos, Some(3000));
+        assert_eq!(premium.moeda.as_deref(), Some("BRL"));
+        assert_eq!(premium.anexos_por_servidor_bytes, Some(5 << 30));
         let familia = planos.plano("familia").unwrap();
         assert_eq!(familia.pessoas_na_familia, Some(6));
-        assert_eq!(familia.servidores_na_vps, 4);
-        assert_eq!(familia.nomes_incluidos, 4);
+        assert_eq!(familia.servidores_na_vps, 2);
+        assert_eq!(familia.nomes_incluidos, 3);
+        assert_eq!(familia.preco_centavos, Some(5000));
+        assert_eq!(familia.anexos_por_servidor_bytes, Some(10 << 30));
         assert_eq!(planos.nome_avulso_preco_centavos, None);
     }
 
@@ -192,6 +210,7 @@ mod testes {
             "[[plano]]\nid = \"a\"\nnome = \"x\"\n[[plano]]\nid = \"a\"\nnome = \"y\"",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\npreco_centavos = 100",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\npessoas_na_familia = 1",
+            "[[plano]]\nid = \"a\"\nnome = \"x\"\nanexos_por_servidor_bytes = 0",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\ncampo_que_nao_existe = 1",
             "chave_publica_do_servico = \"curta\"",
         ] {

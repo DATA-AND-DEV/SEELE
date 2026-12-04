@@ -87,7 +87,13 @@ async fn desligado_le_a_estrutura_e_recusa_o_que_contrata() {
         json!({ "servidores_na_vps": 0, "nomes": 0, "chamadas_pela_vps": false })
     );
     assert_eq!(plano.corpo["planos"][0]["id"], json!("premium"));
-    assert_eq!(plano.corpo["planos"][0]["preco_centavos"], json!(null));
+    // O preço aparece; contratar continua recusado com a chave desligada.
+    assert_eq!(plano.corpo["planos"][0]["preco_centavos"], json!(3000));
+    assert_eq!(plano.corpo["planos"][0]["moeda"], json!("BRL"));
+    assert_eq!(
+        plano.corpo["planos"][1]["anexos_por_servidor_bytes"],
+        json!(10_u64 << 30)
+    );
     assert_eq!(plano.corpo["planos"][1]["pessoas_na_familia"], json!(6));
     assert_eq!(plano.corpo["carencia_dias"], json!(30));
     assert_eq!(plano.corpo["nome_avulso_preco_centavos"], json!(null));

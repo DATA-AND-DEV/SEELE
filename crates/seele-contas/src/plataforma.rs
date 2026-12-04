@@ -277,6 +277,7 @@ fn plano(servico: &Servico, pedido: &Pedido) -> Saida {
                 "nomes_incluidos": p.nomes_incluidos,
                 "pessoas_na_familia": p.pessoas_na_familia,
                 "chamadas_pela_vps": p.chamadas_pela_vps,
+                "anexos_por_servidor_bytes": p.anexos_por_servidor_bytes,
             })
         })
         .collect();

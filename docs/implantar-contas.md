@@ -154,10 +154,14 @@ cancelamento ao provedor e espera o aviso dele.
 #### Os números: `--planos`
 
 O `planos.toml` (exemplo em `crates/seele-contas/planos.exemplo.toml`, com
-valores **provisórios**) tem, por plano, `id`, `nome`, `preco_centavos` e
-`moeda` (ausentes enquanto não houver preço; os dois juntos ou nenhum),
+os preços do dono de 03/12: Premium R$ 30, Família R$ 50) tem, por plano,
+`id`, `nome`, `preco_centavos` e `moeda` (os dois juntos ou nenhum; ter preço
+não cobra nada com a chave geral desligada),
 `servidores_na_vps`, `nomes_incluidos`, `pessoas_na_familia` (só no plano
-família, contando quem assina) e `chamadas_pela_vps`; e, fora dos planos,
+família, contando quem assina), `chamadas_pela_vps` e
+`anexos_por_servidor_bytes` (o teto de anexos de cada servidor na VPS do
+SEELE; quem o aplica é a frota, `seele-frota --planos`, ver
+`docs/implantar-frota.md`); e, fora dos planos,
 `nome_avulso_preco_centavos`, `carencia_dias` (padrão 30) e
 `chave_publica_do_servico`. Campo desconhecido é erro na subida. Sem
 `--planos`, nenhum plano: o painel mostra «Grátis» e nada para contratar.
@@ -223,7 +227,8 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
   "concessao", pela_familia}, direitos:{servidores_na_vps, nomes,
   chamadas_pela_vps}, planos:[{id, nome, preco_centavos|null, moeda|null,
   servidores_na_vps, nomes_incluidos, pessoas_na_familia|null,
-  chamadas_pela_vps}], nome_avulso_preco_centavos|null, carencia_dias}`.
+  chamadas_pela_vps, anexos_por_servidor_bytes|null}],
+  nome_avulso_preco_centavos|null, carencia_dias}`.
 - **`POST /v1/assinatura {plano}`** → `200 {url_de_pagamento}`; `400
   plano_desconhecido`; `403 premium_em_breve`; `503 cobranca_indisponivel`
   (sem meio de pagamento, hoje sempre).

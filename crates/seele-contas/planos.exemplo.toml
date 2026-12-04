@@ -1,11 +1,17 @@
-# Os números do Premium do SEELE, lidos pelo `seele-contas --planos <arquivo>`.
+# Os números do Premium do SEELE, lidos pelo `seele-contas --planos <arquivo>`
+# e pelo `seele-frota --planos <arquivo>` (o teto de anexos de cada servidor).
 #
-# ATENÇÃO: TODOS OS VALORES ABAIXO SÃO PROVISÓRIOS. São uma escolha do
-# coordenador para o desenho (docs/superpowers/specs/
-# 2026-12-03-hospedagem-nomes-e-premium-design.md, pedaço B) e quem decide os
-# de verdade é o dono. Não há preço: enquanto `preco_centavos` e `moeda`
-# estiverem ausentes, nada se contrata, e o Premium continua desligado
-# (`--premium-ligado` fora da linha de comando).
+# Os preços e as cotas abaixo são os do dono (03/12/2026): Premium R$ 30 por
+# mês, Família R$ 50 por mês. Os servidores da Família (2, e não 4) são
+# proposta do coordenador para fechar a conta do disco; o dono confirma. O que
+# ainda é provisório está marcado.
+#
+# Ter preço aqui NÃO cobra nada: sem `--premium-ligado` o Premium continua
+# desligado (contratar responde `403 premium_em_breve`), e sem um provedor de
+# pagamento ligado ele responde `503 cobranca_indisponivel`. Os preços só
+# aparecem no painel.
+#
+# Desenho: docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md.
 
 # A chave pública do serviço, em base64url (43 caracteres): a que confere a
 # credencial Premium e a assinatura de um nome. O próprio serviço a imprime:
@@ -23,20 +29,24 @@ carencia_dias = 30
 [[plano]]
 id = "premium"
 nome = "Premium"
-# PROVISÓRIO, sem preço ainda.
-# preco_centavos = 0
-# moeda = "BRL"
-servidores_na_vps = 2   # PROVISÓRIO
-nomes_incluidos = 2     # PROVISÓRIO
+preco_centavos = 3000   # R$ 30 por mês
+moeda = "BRL"
+servidores_na_vps = 2
+nomes_incluidos = 2
 chamadas_pela_vps = true
+# O teto de anexos de cada servidor, em bytes: 5 GiB, o «5G» do
+# `seeled anexos` (ADR 0027 conta em binário). A frota o grava no servidor
+# antes da primeira subida.
+anexos_por_servidor_bytes = 5368709120
 
 [[plano]]
 id = "familia"
 nome = "Família"
-# PROVISÓRIO, sem preço ainda.
-# preco_centavos = 0
-# moeda = "BRL"
-servidores_na_vps = 4   # PROVISÓRIO
-nomes_incluidos = 4     # PROVISÓRIO
-pessoas_na_familia = 6  # PROVISÓRIO: conta quem assina
+preco_centavos = 5000   # R$ 50 por mês
+moeda = "BRL"
+servidores_na_vps = 2   # proposta do coordenador (era 4); o dono confirma
+nomes_incluidos = 3     # um a mais que o Premium
+pessoas_na_familia = 6  # conta quem assina
 chamadas_pela_vps = true
+# 10 GiB por servidor, o «10G» do `seeled anexos`.
+anexos_por_servidor_bytes = 10737418240
