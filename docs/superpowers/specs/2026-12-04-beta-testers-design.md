@@ -388,3 +388,19 @@ Todas em
 | `3-aceitar.html` / `3-aceitar-1440.png`, `3-aceitar-390.png` | a página do convite no painel, logada, e os estados sem sessão, aceito e inválido |
 | `4-admin.html` / `4-admin-1440.png` | Administração › Convites beta: criar, o código mostrado uma vez, a lista de convites e a turma |
 | `5-servidor.html` / `5-servidor-1440.png` | o carimbo da bancada no cartão do servidor, ao lado do lugar dos efeitos Premium |
+
+## Decisões do dono (04/12)
+
+1. Convidado que assina o Premium **não** ganha a isenção do uso justo (só o
+   administrador dá `isento_uso_justo`).
+2. A Administração de convites no painel entra **já na 2.0.3** (além da linha
+   de comando).
+3. Teto da turma menor: **padrão 30**, configurável pelo administrador
+   (planos/config das contas), sem recompilar.
+4. As 4 regalias aprovadas: selo próprio (`TipoDoSelo::Beta`, hexágono
+   violeta), moldura Prisma, canal beta de atualização, carimbo da bancada no
+   cartão do servidor (parado).
+
+Tudo entra na próxima publicação (2.0.3): o fio 18 ainda não foi publicado,
+então o que o desenho punha no fio 19 (`Efeito::Prisma`) pode entrar no 18,
+só acrescentado.
