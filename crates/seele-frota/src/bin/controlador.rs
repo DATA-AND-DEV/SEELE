@@ -1,0 +1,2 @@
+//! O controlador.
+fn main() {}

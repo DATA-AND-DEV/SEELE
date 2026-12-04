@@ -5848,6 +5848,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "seele-frota"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "seele-proto",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "seele-instalador"
 version = "0.0.0"
 dependencies = [

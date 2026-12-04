@@ -23,6 +23,7 @@ members = [
     "apps/seele-instalador",
     "crates/seele-conformance",
     "crates/seele-contas",
+    "crates/seele-frota",
     "xtask",
 ]
 
