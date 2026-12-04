@@ -69,6 +69,46 @@ pub enum Efeito {
     Brilho,
     /// `pulse` no MOD.
     Pulso,
+    /// A moldura «Prisma» da turma beta (desde o protocolo 18, SEELE 2.0.3):
+    /// um gradiente cônico violeta → fósforo → osso girando em volta da foto.
+    ///
+    /// **Acrescentada no fim**, de carona no 18 ainda não publicado. Um par
+    /// abaixo de [`DESDE_A_PRISMA`] não conhece o ordinal, então quem escreve
+    /// a troca por [`Efeito::Aurora`] ([`Efeito::para_a_versao`], chamado pelo
+    /// próprio `control::encode_em`). E quem vê só desenha a Prisma se o selo
+    /// da pessoa conferir como da turma
+    /// (`selo_do_perfil::TipoDoSelo::e_da_turma`); sem ele, desenha a Aurora.
+    /// O servidor não confere nada: guarda e repassa o que a pessoa escolheu.
+    Prisma,
+}
+
+/// O primeiro protocolo que conhece [`Efeito::Prisma`].
+pub const DESDE_A_PRISMA: u8 = 18;
+
+impl Efeito {
+    /// O efeito que um par que fala `versao` consegue ler: a
+    /// [`Efeito::Prisma`] vira [`Efeito::Aurora`] abaixo de
+    /// [`DESDE_A_PRISMA`]; o resto passa igual.
+    #[must_use]
+    pub const fn para_a_versao(self, versao: u8) -> Self {
+        match self {
+            Self::Prisma if versao < DESDE_A_PRISMA => Self::Aurora,
+            outro => outro,
+        }
+    }
+}
+
+impl PerfilPublico {
+    /// O perfil como um par que fala `versao` o lê, ou `None` quando ele já
+    /// serve como está (ver [`Efeito::para_a_versao`]).
+    #[must_use]
+    pub fn para_a_versao(&self, versao: u8) -> Option<Self> {
+        let efeito = self.efeito.para_a_versao(versao);
+        (efeito != self.efeito).then(|| Self {
+            efeito,
+            ..self.clone()
+        })
+    }
 }
 
 /// Qual das duas imagens.
@@ -441,6 +481,65 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// **A Prisma não chega a quem fala 17.** O quadro que sai carimbado com
+    /// 17 é, byte a byte, o da Aurora; com 18, é o da Prisma.
+    #[test]
+    fn a_prisma_vira_aurora_abaixo_do_18_no_proprio_codificador() {
+        use crate::control::encode_em;
+        use crate::{ClientMessage, ServerMessage};
+
+        let com = |efeito| PerfilPublico {
+            efeito,
+            ..o_pior_perfil()
+        };
+        let prisma = ServerMessage::PerfilMudou(com(Efeito::Prisma));
+        let aurora = ServerMessage::PerfilMudou(com(Efeito::Aurora));
+        assert_eq!(
+            encode_em(17, &prisma).unwrap()[1..],
+            encode_em(17, &aurora).unwrap()[1..]
+        );
+        assert_ne!(
+            encode_em(18, &prisma).unwrap(),
+            encode_em(18, &aurora).unwrap()
+        );
+        let parte = |efeito| ServerMessage::Perfis {
+            parte: vec![com(Efeito::Brilho), com(efeito)],
+            ultima: true,
+        };
+        assert_eq!(
+            encode_em(17, &parte(Efeito::Prisma)).unwrap(),
+            encode_em(17, &parte(Efeito::Aurora)).unwrap()
+        );
+        let gravar = |efeito| ClientMessage::GravarPerfil {
+            revisao: 1,
+            nome_exibido: "Maya".into(),
+            pronomes: String::new(),
+            status: String::new(),
+            bio: String::new(),
+            cor: COR_PADRAO,
+            efeito,
+        };
+        assert_eq!(
+            encode_em(17, &gravar(Efeito::Prisma)).unwrap(),
+            encode_em(17, &gravar(Efeito::Aurora)).unwrap()
+        );
+        assert_ne!(
+            encode_em(18, &gravar(Efeito::Prisma)).unwrap(),
+            encode_em(18, &gravar(Efeito::Aurora)).unwrap()
+        );
+        // O resto passa igual em qualquer número.
+        for efeito in [
+            Efeito::Nenhum,
+            Efeito::Aurora,
+            Efeito::Brilho,
+            Efeito::Pulso,
+        ] {
+            assert_eq!(efeito.para_a_versao(12), efeito);
+        }
+        assert_eq!(Efeito::Prisma.para_a_versao(18), Efeito::Prisma);
+        assert!(com(Efeito::Brilho).para_a_versao(12).is_none());
     }
 
     #[test]

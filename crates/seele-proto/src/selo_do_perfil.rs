@@ -1,6 +1,7 @@
 //! O selo do perfil: o que o serviço de contas assina para dizer que uma
-//! pessoa é **Premium** ou **Premium · Beta tester**, e o que o app de quem vê
-//! confere antes de desenhar o selo ao lado do nome.
+//! pessoa é **Premium**, **Premium · Beta tester** ou **Beta tester** (desde a
+//! 2.0.3), e o que o app de quem vê confere antes de desenhar o selo ao lado
+//! do nome.
 //!
 //! O pedido do dono é um selo visível no perfil «que ninguém consegue
 //! fingir». Fingir seria escrever o selo no próprio perfil, ou copiar o de
@@ -71,9 +72,16 @@ pub const MAX_TRANSPORTE: usize = 256;
 pub enum TipoDoSelo {
     /// «Premium»: o titular de uma assinatura Premium ou Família que vale.
     Premium,
-    /// «Premium · Beta tester»: o mesmo, com a marca de beta tester que só o
-    /// administrador dá (`seele-contas conceder --beta`).
+    /// «Premium · Beta tester»: o mesmo, e da turma beta (por convite ou pelo
+    /// administrador). A isenção do uso justo **não** entra no selo: é uma
+    /// marca interna do serviço (desenho da turma beta, decisão 1 do dono).
     PremiumBeta,
+    /// «Beta tester» (desde a 2.0.3, ordinal 2): da turma, **sem** Premium.
+    ///
+    /// Acrescentado no fim: um app que só conhece os dois primeiros falha a
+    /// leitura (o postcard recusa o ordinal), e um selo que não lê é um
+    /// perfil sem selo, calado. Então o app antigo só não desenha o novo.
+    Beta,
 }
 
 impl TipoDoSelo {
@@ -83,7 +91,26 @@ impl TipoDoSelo {
         match self {
             Self::Premium => "Premium",
             Self::PremiumBeta => "Premium · Beta tester",
+            Self::Beta => "Beta tester",
         }
+    }
+
+    /// O nome curto que a casca recebe (`data-selo`) e o serviço devolve em
+    /// `POST /v1/selo` (`tipo`).
+    #[must_use]
+    pub const fn texto(self) -> &'static str {
+        match self {
+            Self::Premium => "premium",
+            Self::PremiumBeta => "premium_beta",
+            Self::Beta => "beta",
+        }
+    }
+
+    /// Se o selo é da turma beta (o que dá a moldura Prisma, o canal beta e
+    /// o carimbo da bancada).
+    #[must_use]
+    pub const fn e_da_turma(self) -> bool {
+        matches!(self, Self::PremiumBeta | Self::Beta)
     }
 }
 
@@ -327,9 +354,14 @@ mod testes {
     const VETOR: &str = "ASKvTAwfHUO77AibtNLFUbkrMb2hIVFAITenUQ4218SpAICFyNgGgPrs2AY.\
                          ow4zGiys3vnLWvyZUPfA2vfngYHs8vvuHpYjnABkvB65Fuiq-i74m-VeO1yTYpM4zTwBYKSeo4R1mL30f_l4CA";
 
-    /// O mesmo, do tipo Beta tester.
+    /// O mesmo, do tipo Premium · Beta tester (ordinal 1).
     const VETOR_BETA: &str = "ASKvTAwfHUO77AibtNLFUbkrMb2hIVFAITenUQ4218SpAYCFyNgGgPrs2AY.\
                               TQzyG_1wf3XNTQJFBqNvUE6jl8NUIObhuQ75qVitWw4ctVMFfNjF7w7lbePHiTdNF01to9rtZu_An1zFXo4QCA";
+
+    /// O mesmo, do tipo Beta tester (ordinal 2, desde a 2.0.3), pelo mesmo
+    /// `cryptography` do Python.
+    const VETOR_SO_BETA: &str = "ASKvTAwfHUO77AibtNLFUbkrMb2hIVFAITenUQ4218SpAoCFyNgGgPrs2AY.\
+                                 Fuf2G2z18dc7r6KZihecSkZWLeTq0YsM_lmwY1-ks8X-dAvzoalIlbVM8wZ5j9HV_WhtrrHBwQP0W8Fs8SE7DA";
 
     const EMITIDO: u64 = 1_796_342_400;
 
@@ -364,6 +396,51 @@ mod testes {
         assert_eq!(premium.emitir(&chave()), VETOR);
         let beta = SeloDoPerfil::novo(&da_pessoa(), TipoDoSelo::PremiumBeta, EMITIDO);
         assert_eq!(beta.emitir(&chave()), VETOR_BETA);
+        let so_beta = SeloDoPerfil::novo(&da_pessoa(), TipoDoSelo::Beta, EMITIDO);
+        assert_eq!(so_beta.emitir(&chave()), VETOR_SO_BETA);
+    }
+
+    #[test]
+    fn o_beta_e_o_ordinal_2_e_confere() {
+        assert_eq!(
+            SeloDoPerfil::novo(&da_pessoa(), TipoDoSelo::Beta, EMITIDO)
+                .bytes()
+                .get(33),
+            Some(&2)
+        );
+        let selo =
+            SeloDoPerfil::conferir_de(VETOR_SO_BETA, &publica(), &da_pessoa(), EMITIDO).unwrap();
+        assert_eq!(selo.tipo, TipoDoSelo::Beta);
+        assert_eq!(TipoDoSelo::Beta.nome_acessivel(), "Beta tester");
+        assert_eq!(
+            [
+                TipoDoSelo::Premium,
+                TipoDoSelo::PremiumBeta,
+                TipoDoSelo::Beta
+            ]
+            .map(TipoDoSelo::texto),
+            ["premium", "premium_beta", "beta"]
+        );
+        assert!(!TipoDoSelo::Premium.e_da_turma());
+        assert!(TipoDoSelo::PremiumBeta.e_da_turma() && TipoDoSelo::Beta.e_da_turma());
+    }
+
+    #[test]
+    fn um_ordinal_depois_do_beta_nao_le() {
+        // O que um app da 2.0.3 faz com um tipo que só chega numa versão
+        // futura: não lê, e o perfil fica sem selo.
+        let mut bytes = SeloDoPerfil::novo(&da_pessoa(), TipoDoSelo::Beta, EMITIDO).bytes();
+        *bytes.get_mut(33).unwrap() = 3;
+        let assinatura = chave().sign(&mensagem(&bytes));
+        let futuro = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(&bytes),
+            URL_SAFE_NO_PAD.encode(assinatura.to_bytes())
+        );
+        assert_eq!(
+            SeloDoPerfil::conferir(&futuro, &publica(), EMITIDO),
+            Err(SeloInvalido::Codificacao)
+        );
     }
 
     #[test]

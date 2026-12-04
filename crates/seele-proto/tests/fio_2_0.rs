@@ -620,6 +620,21 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
             "PublicarSelo.None",
             ClientMessage::PublicarSelo { selo: None },
         ),
+        // A moldura Prisma da turma beta (SEELE 2.0.3), no 18: um ordinal
+        // novo no fim do `Efeito`, não uma mensagem nova. Sai com o carimbo
+        // 18 (ver `carimbo`); abaixo dele, o codificador escreve a Aurora.
+        (
+            "GravarPerfil.Prisma",
+            ClientMessage::GravarPerfil {
+                revisao: 3,
+                nome_exibido: "Maya".into(),
+                pronomes: "ela/dela".into(),
+                status: "ao vivo".into(),
+                bio: "oi\ntchau".into(),
+                cor: [0xf2, 0x52, 0x1f],
+                efeito: Efeito::Prisma,
+            },
+        ),
     ]
 }
 
@@ -1305,6 +1320,14 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
             },
         ),
         ("PerfilMudou", ServerMessage::PerfilMudou(perfil_publico())),
+        // A Prisma (SEELE 2.0.3, no 18): ver `GravarPerfil.Prisma`.
+        (
+            "PerfilMudou.Prisma",
+            ServerMessage::PerfilMudou(PerfilPublico {
+                efeito: Efeito::Prisma,
+                ..perfil_publico()
+            }),
+        ),
         (
             "PerfilRecusado",
             ServerMessage::PerfilRecusado {
@@ -1807,6 +1830,17 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
     todos
 }
 
+/// O carimbo de um exemplar: o número em que a variante nasceu, ou o 18
+/// para os que levam a Prisma (`seele_proto::perfil::DESDE_A_PRISMA`), que é
+/// um valor novo dentro de uma variante velha e, abaixo dele, sairia Aurora.
+fn carimbo(nome: &str, desde: u8) -> u8 {
+    if nome.ends_with(".Prisma") {
+        seele_proto::perfil::DESDE_A_PRISMA
+    } else {
+        desde.max(10)
+    }
+}
+
 fn exemplares() -> Vec<(String, Vec<u8>)> {
     let mut todos = Vec::new();
     for (nome, mensagem) in clientes() {
@@ -1815,7 +1849,7 @@ fn exemplares() -> Vec<(String, Vec<u8>)> {
         todos.push((
             format!("cliente:{nome}"),
             encode_em(
-                seele_proto::vocabulario::desde_do_cliente(&mensagem).max(10),
+                carimbo(nome, seele_proto::vocabulario::desde_do_cliente(&mensagem)),
                 &mensagem,
             )
             .unwrap(),
@@ -1825,7 +1859,7 @@ fn exemplares() -> Vec<(String, Vec<u8>)> {
         todos.push((
             format!("servidor:{nome}"),
             encode_em(
-                seele_proto::vocabulario::desde(&mensagem).max(10),
+                carimbo(nome, seele_proto::vocabulario::desde(&mensagem)),
                 &mensagem,
             )
             .unwrap(),
@@ -1996,7 +2030,19 @@ fn os_enums_aninhados_nao_mudam_de_ordem() {
         &'static [&'static str],
     );
 
-    let casos: [Caso; 28] = [
+    let casos: [Caso; 30] = [
+        // A moldura e o selo do perfil: a Prisma (ordinal 4) e o Beta tester
+        // (ordinal 2) entram no 18 da 2.0.3, só no fim.
+        (
+            "Efeito",
+            variantes::<Efeito>(),
+            &["Nenhum", "Aurora", "Brilho", "Pulso", "Prisma"],
+        ),
+        (
+            "TipoDoSelo",
+            variantes::<seele_proto::selo_do_perfil::TipoDoSelo>(),
+            &["Premium", "PremiumBeta", "Beta"],
+        ),
         // O 15 (a voz e a tela pela nuvem): os dois nasceram com ele.
         (
             "TipoDeFaixa",

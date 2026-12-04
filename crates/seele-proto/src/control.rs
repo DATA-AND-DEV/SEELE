@@ -3703,6 +3703,8 @@ pub fn encode_em<T: Serialize + Validate>(
     message: &T,
 ) -> Result<Vec<u8>, ControlError> {
     message.validate()?;
+    let rebaixada = message.para_a_versao(versao);
+    let message = rebaixada.as_ref().unwrap_or(message);
     let mut frame = Vec::with_capacity(64);
     frame.push(versao);
     frame = postcard::to_extend(message, frame).map_err(|_| ControlError::Malformed)?;
@@ -3949,6 +3951,18 @@ pub trait Validate {
     ///
     /// Returns [`ControlError::FieldTooLong`] for the first field over its limit.
     fn validate(&self) -> Result<(), ControlError>;
+
+    /// A mensagem como um par que fala `versao` a lê, quando ela leva um
+    /// valor que nasceu depois desse número e tem um equivalente de antes
+    /// (hoje só a [`crate::perfil::Efeito::Prisma`], que vira Aurora abaixo
+    /// do 18). `None`: serve como está. [`encode_em`] chama isto antes de
+    /// escrever, então nenhum dos lados precisa lembrar.
+    fn para_a_versao(&self, _versao: u8) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        None
+    }
 }
 
 fn check(field: &'static str, len: usize, limit: usize) -> Result<(), ControlError> {
@@ -4226,6 +4240,29 @@ impl Validate for PersonState {
 }
 
 impl Validate for ClientMessage {
+    fn para_a_versao(&self, versao: u8) -> Option<Self> {
+        match self {
+            Self::GravarPerfil {
+                revisao,
+                nome_exibido,
+                pronomes,
+                status,
+                bio,
+                cor,
+                efeito,
+            } if efeito.para_a_versao(versao) != *efeito => Some(Self::GravarPerfil {
+                revisao: *revisao,
+                nome_exibido: nome_exibido.clone(),
+                pronomes: pronomes.clone(),
+                status: status.clone(),
+                bio: bio.clone(),
+                cor: *cor,
+                efeito: efeito.para_a_versao(versao),
+            }),
+            _ => None,
+        }
+    }
+
     fn validate(&self) -> Result<(), ControlError> {
         match self {
             Self::Hello {
@@ -4485,6 +4522,24 @@ impl Validate for ClientMessage {
 }
 
 impl Validate for ServerMessage {
+    fn para_a_versao(&self, versao: u8) -> Option<Self> {
+        match self {
+            Self::PerfilMudou(perfil) => perfil.para_a_versao(versao).map(Self::PerfilMudou),
+            Self::Perfis { parte, ultima }
+                if parte.iter().any(|p| p.para_a_versao(versao).is_some()) =>
+            {
+                Some(Self::Perfis {
+                    parte: parte
+                        .iter()
+                        .map(|p| p.para_a_versao(versao).unwrap_or_else(|| p.clone()))
+                        .collect(),
+                    ultima: *ultima,
+                })
+            }
+            _ => None,
+        }
+    }
+
     fn validate(&self) -> Result<(), ControlError> {
         match self {
             Self::IdentidadeApresentada { base, tag, .. } => {

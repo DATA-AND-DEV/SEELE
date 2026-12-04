@@ -1018,7 +1018,11 @@ fn selo_do_codigo(
 /// qualquer outro. Uma função à parte para quem acrescentar um tipo ter um
 /// lugar só para dizer onde ele entra.
 fn melhor_selo(tipos: &[TipoDoSelo]) -> Option<TipoDoSelo> {
-    const ORDEM: [TipoDoSelo; 2] = [TipoDoSelo::PremiumBeta, TipoDoSelo::Premium];
+    const ORDEM: [TipoDoSelo; 3] = [
+        TipoDoSelo::PremiumBeta,
+        TipoDoSelo::Premium,
+        TipoDoSelo::Beta,
+    ];
     ORDEM
         .into_iter()
         .find(|tipo| tipos.contains(tipo))
@@ -1093,14 +1097,16 @@ pub(crate) fn tipo_do_selo_da_conta(
     let titular = situacao.da_familia.is_none()
         && situacao.propria.as_ref().is_some_and(|a| a.vale(agora))
         && situacao.direitos.algum();
-    if !titular {
-        return Ok(None);
-    }
-    Ok(Some(if e_beta_tester(banco, conta)? {
-        TipoDoSelo::PremiumBeta
-    } else {
-        TipoDoSelo::Premium
-    }))
+    // A turma beta (desenho da turma beta, seção 1): com Premium de titular,
+    // «Premium · Beta tester»; sem ele (membro de família e carência
+    // incluídos), «Beta tester». A isenção do uso justo não entra no selo.
+    let turma = e_beta_tester(banco, conta)?;
+    Ok(match (titular, turma) {
+        (true, true) => Some(TipoDoSelo::PremiumBeta),
+        (true, false) => Some(TipoDoSelo::Premium),
+        (false, true) => Some(TipoDoSelo::Beta),
+        (false, false) => None,
+    })
 }
 
 /// `POST /v1/selo` → `{selo, tipo, valido_ate}`; 403 `sem_selo`.
@@ -1127,10 +1133,7 @@ fn selo(servico: &Servico, pedido: &Pedido) -> Saida {
     let selo = SeloDoPerfil::novo(&conta.0, tipo, agora);
     ok(json!({
         "selo": selo.emitir(chave.assinante()),
-        "tipo": match tipo {
-            TipoDoSelo::Premium => "premium",
-            TipoDoSelo::PremiumBeta => "premium_beta",
-        },
+        "tipo": tipo.texto(),
         "valido_ate": selo.valido_ate,
     }))
 }

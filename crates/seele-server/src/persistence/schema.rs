@@ -1013,6 +1013,20 @@ pub const MIGRATIONS: &[Migration] = &[
             ) STRICT;
         "#,
     },
+    // SEELE 2.0.3: a moldura Prisma da turma beta (`Efeito::Prisma`, no fio
+    // 18). O `CHECK` da 20 não conhece um quinto efeito, e trocá-lo pediria
+    // refazer a tabela (um `DROP`, que esta lista não aceita). Então a Prisma
+    // grava `efeito = 'aurora'` e `prisma = 1`: um servidor de antes que abra
+    // este banco lê a Aurora, que é o que a Prisma vira para quem não a
+    // conhece.
+    Migration {
+        version: 28,
+        description: "a moldura Prisma da turma beta, guardada como Aurora marcada",
+        sql: r#"
+            ALTER TABLE perfis ADD COLUMN prisma INTEGER NOT NULL DEFAULT 0
+                CHECK (prisma IN (0, 1));
+        "#,
+    },
 ];
 
 #[cfg(test)]

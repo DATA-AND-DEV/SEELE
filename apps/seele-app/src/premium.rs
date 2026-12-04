@@ -115,9 +115,9 @@ fn tela_de(
 /// O selo desta conta, para CONFIGURAÇÕES › CONTA e o «Seu perfil».
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TelaDoSelo {
-    /// `premium`, `premium_beta`, ou `None` sem selo.
+    /// `premium`, `premium_beta`, `beta` (desde a 2.0.3), ou `None` sem selo.
     pub tipo: Option<&'static str>,
-    /// «Premium» ou «Premium · Beta tester»; vazio sem selo.
+    /// «Premium», «Premium · Beta tester» ou «Beta tester»; vazio sem selo.
     pub nome: &'static str,
     /// Se o selo vai ao perfil nos servidores (a escolha da pessoa).
     pub mostrar: bool,
@@ -129,6 +129,7 @@ fn tipo_na_tela(tipo: seele_ffi::selo_do_perfil::TipoDoSelo) -> &'static str {
     match tipo {
         seele_ffi::selo_do_perfil::TipoDoSelo::Premium => "premium",
         seele_ffi::selo_do_perfil::TipoDoSelo::PremiumBeta => "premium_beta",
+        seele_ffi::selo_do_perfil::TipoDoSelo::Beta => "beta",
     }
 }
 

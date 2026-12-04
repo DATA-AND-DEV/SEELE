@@ -312,9 +312,9 @@ pub struct PerfilNaTela {
 pub struct SeloNaTela {
     /// De quem é.
     pub pessoa: u64,
-    /// `premium` ou `premium_beta`.
+    /// `premium`, `premium_beta` ou `beta` (desde a 2.0.3).
     pub tipo: &'static str,
-    /// «Premium» ou «Premium · Beta tester».
+    /// «Premium», «Premium · Beta tester» ou «Beta tester».
     pub nome: &'static str,
 }
 
@@ -340,7 +340,7 @@ pub fn selos_na_tela(
     minha_chave: Option<&[u8; 32]>,
     agora: u64,
 ) -> Vec<SeloNaTela> {
-    use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
+    use seele_proto::selo_do_perfil::SeloDoPerfil;
     let Some(chave) = chave_do_servico else {
         return Vec::new();
     };
@@ -354,10 +354,7 @@ pub fn selos_na_tela(
             .ok()?;
             Some(SeloNaTela {
                 pessoa: pessoa.0,
-                tipo: match selo.tipo {
-                    TipoDoSelo::Premium => "premium",
-                    TipoDoSelo::PremiumBeta => "premium_beta",
-                },
+                tipo: selo.tipo.texto(),
                 nome: selo.tipo.nome_acessivel(),
             })
         })

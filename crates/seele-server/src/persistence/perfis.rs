@@ -68,13 +68,22 @@ pub struct TrocaDeImagem {
 // Texto <-> tipos do protocolo
 // ---------------------------------------------------------------------------
 
+/// O texto da coluna `efeito`. A [`Efeito::Prisma`] (SEELE 2.0.3) grava
+/// `aurora` aqui e `1` na coluna `prisma` (migração 28): o `CHECK` da 20 não
+/// conhece um quinto nome e o SQLite não troca um `CHECK` sem refazer a
+/// tabela. Com isso, um servidor de antes que abra este banco lê a Aurora.
 const fn efeito_em_texto(efeito: Efeito) -> &'static str {
     match efeito {
         Efeito::Nenhum => "nenhum",
-        Efeito::Aurora => "aurora",
+        Efeito::Aurora | Efeito::Prisma => "aurora",
         Efeito::Brilho => "brilho",
         Efeito::Pulso => "pulso",
     }
+}
+
+/// A coluna `prisma` (migração 28): `1` só para a [`Efeito::Prisma`].
+fn prisma_em_coluna(efeito: Efeito) -> i64 {
+    i64::from(efeito == Efeito::Prisma)
 }
 
 fn efeito_de_texto(texto: &str) -> Result<Efeito> {
@@ -137,13 +146,18 @@ fn imagem_da_linha(
 
 const SELECIONAR: &str =
     "SELECT pessoa, revisao, nome_exibido, pronomes, status, bio, cor, efeito, \
-     foto_hash, foto_tipo, foto_bytes, capa_hash, capa_tipo, capa_bytes FROM perfis";
+     foto_hash, foto_tipo, foto_bytes, capa_hash, capa_tipo, capa_bytes, prisma FROM perfis";
 
 fn perfil_da_linha(linha: &rusqlite::Row<'_>) -> Result<PerfilPublico> {
     let pessoa: i64 = linha.get(0)?;
     let revisao: i64 = linha.get(1)?;
     let cor: String = linha.get(6)?;
     let efeito: String = linha.get(7)?;
+    let prisma: i64 = linha.get(14)?;
+    let efeito = match efeito_de_texto(&efeito)? {
+        Efeito::Aurora if prisma == 1 => Efeito::Prisma,
+        efeito => efeito,
+    };
     Ok(PerfilPublico {
         pessoa: PersonId(pessoa as u64),
         revisao: u32::try_from(revisao).context("revisão fora da faixa")?,
@@ -153,7 +167,7 @@ fn perfil_da_linha(linha: &rusqlite::Row<'_>) -> Result<PerfilPublico> {
         bio: linha.get(5)?,
         // Uma cor ilegível no banco não derruba a lista inteira: volta ao padrão.
         cor: cor_de_texto(&cor).unwrap_or(COR_PADRAO),
-        efeito: efeito_de_texto(&efeito)?,
+        efeito,
         foto: imagem_da_linha(linha.get(8)?, linha.get(9)?, linha.get(10)?)?,
         capa: imagem_da_linha(linha.get(11)?, linha.get(12)?, linha.get(13)?)?,
     })
@@ -266,12 +280,12 @@ pub fn gravar(
     }
     let nova = proxima(atual)?;
     transacao.execute(
-        "INSERT INTO perfis (pessoa, revisao, nome_exibido, pronomes, status, bio, cor, efeito)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO perfis (pessoa, revisao, nome_exibido, pronomes, status, bio, cor, efeito, prisma)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(pessoa) DO UPDATE SET
            revisao = excluded.revisao, nome_exibido = excluded.nome_exibido,
            pronomes = excluded.pronomes, status = excluded.status, bio = excluded.bio,
-           cor = excluded.cor, efeito = excluded.efeito",
+           cor = excluded.cor, efeito = excluded.efeito, prisma = excluded.prisma",
         params![
             pessoa.get() as i64,
             i64::from(nova),
@@ -281,6 +295,7 @@ pub fn gravar(
             perfil.bio,
             cor_em_texto(perfil.cor),
             efeito_em_texto(efeito),
+            prisma_em_coluna(efeito),
         ],
     )?;
     transacao.commit()?;
@@ -1063,6 +1078,30 @@ mod tests {
             foto,
             capa,
         }
+    }
+
+    /// **A Prisma vai e volta pelo banco** (migração 28), gravada como
+    /// `aurora` com `prisma = 1`; trocar para outro efeito apaga a marca.
+    #[test]
+    fn a_prisma_vai_e_volta_pelo_banco_como_aurora_marcada() {
+        let p = banco();
+        let ana = pessoa(&p, 1);
+        let perfil = validado("Ana");
+        assert_eq!(gravar(&p, ana, 0, &perfil, Efeito::Prisma).unwrap(), Ok(1));
+        assert_eq!(ler(&p, ana).unwrap().unwrap().efeito, Efeito::Prisma);
+        let (texto, prisma): (String, i64) = p
+            .connection()
+            .query_row(
+                "SELECT efeito, prisma FROM perfis WHERE pessoa = ?1",
+                [ana.get() as i64],
+                |l| Ok((l.get(0)?, l.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((texto.as_str(), prisma), ("aurora", 1));
+        assert_eq!(gravar(&p, ana, 1, &perfil, Efeito::Brilho).unwrap(), Ok(2));
+        assert_eq!(ler(&p, ana).unwrap().unwrap().efeito, Efeito::Brilho);
+        assert_eq!(gravar(&p, ana, 2, &perfil, Efeito::Aurora).unwrap(), Ok(3));
+        assert_eq!(ler(&p, ana).unwrap().unwrap().efeito, Efeito::Aurora);
     }
 
     /// **O livro da migração faz a viagem de ida e volta.** Reverter o

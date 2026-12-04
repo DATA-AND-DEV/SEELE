@@ -760,6 +760,33 @@ async fn o_selo_e_so_do_titular_e_a_marca_beta_o_troca() {
     assert_eq!(anonimo.status, 401, "{anonimo:?}");
 }
 
+/// **O selo «Beta tester»** (2.0.3): da turma sem Premium, e isso inclui a
+/// carência; quem volta a ser titular vira «Premium · Beta tester».
+#[tokio::test]
+async fn a_turma_sem_premium_ganha_o_selo_beta() {
+    let (ambiente, ana, sessao) = com_ana(true).await;
+    administracao::conceder_beta(&banco(&ambiente), "ana@exemplo.com", AGORA).unwrap();
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.corpo["tipo"], json!("beta"));
+    let selo = SeloDoPerfil::conferir_de(
+        r.corpo["selo"].as_str().unwrap(),
+        &publica_do_servico(),
+        &ana.chave.verifying_key().to_bytes(),
+        AGORA,
+    )
+    .unwrap();
+    assert_eq!(selo.tipo, TipoDoSelo::Beta);
+
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(1));
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.corpo["tipo"], json!("premium_beta"));
+    ambiente.relogio.avancar(2 * DIA);
+    ambiente.servico.limpar();
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.corpo["tipo"], json!("beta"), "{r:?}");
+}
+
 /// Venceu a assinatura (carência), venceu o selo.
 #[tokio::test]
 async fn na_carencia_nao_ha_selo() {
@@ -888,9 +915,23 @@ async fn o_servidor_de_um_titular_premium_leva_o_selo_do_servidor() {
     let apagado = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_B}"), None).await;
     assert_eq!(apagado.status, 404, "{apagado:?}");
 
-    // Venceu a assinatura (carência): nenhum servidor dela leva selo.
+    // Venceu a assinatura (carência): sem Premium, a Ana ainda é da turma
+    // beta, e o servidor dela leva o selo «Beta tester» (2.0.3), o do
+    // carimbo da bancada.
     ambiente.relogio.avancar(31 * DIA);
     ambiente.servico.limpar();
+    let so_beta = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+    assert_eq!(so_beta.status, 200, "{so_beta:?}");
+    let selo = SeloDoServidor::conferir_de(
+        so_beta.corpo["selo"].as_str().unwrap(),
+        &publica_do_servico(),
+        &codigo_a,
+        AGORA + 31 * DIA,
+    )
+    .unwrap();
+    assert_eq!(selo.tipo, TipoDoSelo::Beta);
+    // Fora da turma também: nenhum servidor dela leva selo.
+    administracao::revogar_beta(&banco(&ambiente), "ana@exemplo.com").unwrap();
     let vencido = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
     assert_eq!(vencido.status, 404, "{vencido:?}");
     let _ = sessao;
