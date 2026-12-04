@@ -413,6 +413,9 @@ const COMANDOS_DA_PONTE = new Set([
   // O banner do servidor (protocolo 18): se o servidor o fala, e os bytes dele
   // pelo fluxo de imagem, como os do perfil.
   "fala_o_banner", "banner_do_servidor",
+  // O ícone animado do servidor (protocolo 18): os bytes pelo fluxo de imagem,
+  // como os do banner.
+  "icone_animado_do_servidor",
   // O perfil padrão (0.19, `perfil-padrao.js`): guardado no IndexedDB desta
   // origem, e subido pela sessão da vista como no desktop.
   "perfil_padrao", "gravar_perfil_padrao", "guardar_imagem_do_perfil_padrao",
@@ -3052,11 +3055,53 @@ async function aplicarAImagemRecortadaDoServidor(alca, recorte) {
   // A sessão do pedido só vale na parte síncrona do atendimento.
   const sessao = sessaoDaPonte.atual;
   if (!sessao) throw "NotConnected";
+  // A imagem inteira continua aqui para a versão animada: o recorte da foto
+  // abaixo a tira da espera.
+  const inteira = IMAGEM_A_RECORTAR.alca === alca ? IMAGEM_A_RECORTAR.bytes : null;
   const pedaco = await recortarAImagemQueEspera("Foto", alca, recorte);
   const icone = sessao.perfil.icone(pedaco);
   if (!icone.png) throw "IconNotAPicture";
+  // A versão animada (protocolo 18, «GIF se mexe em todo lugar»), como no
+  // desktop: só num servidor que a entende, e só de uma imagem que anima. O
+  // recorte é o mesmo pedaço, de cada quadro da imagem inteira, pelo `.wasm`.
+  let animado = null;
+  if (inteira && (await pelaSessaoDe(sessao, "fala_o_banner")({})) === true) {
+    const recortado = (await regraDoPadrao()).recortarOIconeAnimado({
+      x: inteiroDoRecorte(recorte?.x),
+      y: inteiroDoRecorte(recorte?.y),
+      largura: inteiroDoRecorte(recorte?.largura),
+      altura: inteiroDoRecorte(recorte?.altura),
+    }, inteira);
+    if (recortado.falha) throw recortado.falha;
+    animado = recortado.bytes;
+  }
   await pelaSessaoDe(sessao, "aplicar_icone_do_server")({ icone: Array.from(icone.png) });
+  // O PNG continua sendo o ícone; o GIF é a versão animada dele, e a ordem
+  // entre os dois não importa ao servidor.
+  if (animado) {
+    const montado = sessao.perfil.iconeAnimadoEnviar(icone.png, animado);
+    if (montado.falha) throw montado.falha;
+    await transferirAImagemDoPerfil(sessao, montado.pedido, animado, "");
+  }
   return null;
+}
+
+/** `icone_animado_do_servidor`: os bytes da versão animada do ícone, pelo hash, no cache das imagens de perfil. */
+async function lerOIconeAnimadoDoServidor(hash) {
+  if (typeof hash !== "string") throw "Mudou";
+  const guardada = IMAGENS_DO_PERFIL_LIDAS.get(hash);
+  if (guardada) return guardada.url;
+  const sessao = sessaoDaPonte.atual;
+  if (!sessao) throw "NotConnected";
+  const montado = sessao.perfil.iconeAnimadoLer(hash);
+  if (montado.falha) throw montado.falha;
+  const lidos = await transferirAImagemDoPerfil(sessao, montado.pedido, null, hash);
+  const reduzida = sessao.perfil.iconeAnimadoParaAJanela(lidos);
+  if (reduzida.falha) throw reduzida.falha;
+  const bytes = reduzida.bytes;
+  const url = `data:${tipoDaImagemDoPerfil(bytes)};base64,${(await osModsDaPagina()).base64De(bytes)}`;
+  guardarAImagemDoPerfil(hash, url, bytes.length);
+  return url;
 }
 
 // ------------------------------------------- o banner do servidor (18)
@@ -3218,6 +3263,18 @@ async function regraDoPadrao() {
     recortarOBanner(recorte, bytes) {
       const codigo = com(bytes, (p, n) =>
         w.banner_recortar(recorte.x, recorte.y, recorte.largura, recorte.altura, p, n));
+      return codigo === 0
+        ? { bytes: memoria().slice(w.saida_ptr(), w.saida_ptr() + w.saida_len()) }
+        : { falha: JSON.parse(saida()) };
+    },
+    /**
+     * A versão animada do ícone do servidor, recortada em até 256 px (a mesma
+     * conta do desktop), sem sessão. `bytes: null` para a imagem parada.
+     */
+    recortarOIconeAnimado(recorte, bytes) {
+      const codigo = com(bytes, (p, n) =>
+        w.icone_animado_recortar(recorte.x, recorte.y, recorte.largura, recorte.altura, p, n));
+      if (codigo === 2) return { bytes: null };
       return codigo === 0
         ? { bytes: memoria().slice(w.saida_ptr(), w.saida_ptr() + w.saida_len()) }
         : { falha: JSON.parse(saida()) };
@@ -4088,6 +4145,7 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // O banner do servidor (protocolo 18), como no desktop.
   fala_o_banner: pelaSessao("fala_o_banner"),
   banner_do_servidor: ({ hash } = {}) => lerOBannerDoServidor(hash),
+  icone_animado_do_servidor: ({ hash } = {}) => lerOIconeAnimadoDoServidor(hash),
   // **O perfil padrão** (0.19): os mesmos comandos, argumentos e respostas do
   // desktop (`perfil_padrao.rs`). A sessão é pega antes de qualquer espera:
   // a do pedido só vale na parte síncrona do atendimento.

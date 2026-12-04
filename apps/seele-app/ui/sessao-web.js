@@ -170,6 +170,29 @@ function fronteiraDaLigacao(w) {
       const codigo = comBytes(bytes, (p, n) => w.banner_para_a_janela(p, n));
       return codigo === 0 ? { bytes: saida() } : { falha: saidaEmJson() };
     },
+    // **O ícone animado do servidor** (protocolo 18, «GIF se mexe em todo
+    // lugar»): a versão animada do ícone PNG, pelo mesmo fluxo do banner. O
+    // envio leva o SHA-256 do PNG que ela anima, que o `.wasm` calcula.
+    iconeAnimadoEnviar(png, bytes) {
+      const texto = png ?? new Uint8Array(0);
+      const p = w.alocar(texto.length);
+      memoria().set(texto, p);
+      try {
+        const codigo = comBytes(bytes, (pb, nb) => w.icone_animado_imagem_enviar(p, texto.length, pb, nb));
+        return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
+      } finally {
+        w.liberar(p, texto.length);
+      }
+    },
+    iconeAnimadoLer(hash) {
+      const codigo = comBytes(codificador.encode(hash ?? ""), (p, n) => w.icone_animado_imagem_ler(p, n));
+      return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
+    },
+    /** O ícone animado reduzido a 256 px (a mesma conta do desktop). */
+    iconeAnimadoParaAJanela(bytes) {
+      const codigo = comBytes(bytes, (p, n) => w.icone_animado_para_a_janela(p, n));
+      return codigo === 0 ? { bytes: saida() } : { falha: saidaEmJson() };
+    },
     // **O pedido de imagem de um MOD** (`seele_web::volume`) também mora aqui,
     // e não na instância dos MODs: ele sai carimbado com o número que ESTA
     // ligação negociou (um servidor 1.2 negocia o 13 e recusa um pedido 16).
@@ -1239,6 +1262,9 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       bannerEnviar: (bytes) => ligacao.bannerEnviar(bytes),
       bannerLer: (hash) => ligacao.bannerLer(hash),
       bannerParaAJanela: (bytes) => ligacao.bannerParaAJanela(bytes),
+      iconeAnimadoEnviar: (png, bytes) => ligacao.iconeAnimadoEnviar(png, bytes),
+      iconeAnimadoLer: (hash) => ligacao.iconeAnimadoLer(hash),
+      iconeAnimadoParaAJanela: (bytes) => ligacao.iconeAnimadoParaAJanela(bytes),
     }),
     /**
      * Fecha a sessão, sem `Ended`: quem fecha é esta ponta (o `disconnect`, a

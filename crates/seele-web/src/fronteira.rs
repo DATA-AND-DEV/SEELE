@@ -116,6 +116,15 @@
 //! | | 1 | o `ErroDoPerfil` (`"Mudou"`, `"TipoRecusado"`, `{"ImagemGrandeDemais": …}`) |
 //! | `banner_para_a_janela(bytes)` | 0 | o banner reduzido ao maior degrau, para a página |
 //! | | 1 | `"TipoRecusado"` |
+//! | `icone_animado_imagem_enviar(png, bytes)` | 0 | o começo do fluxo que sobe a versão animada do ícone do servidor (protocolo 18), com o SHA-256 do PNG que ela anima; os bytes seguem no fluxo |
+//! | | 1 | o `ErroDoPerfil` |
+//! | `icone_animado_imagem_ler(hash)` | 0 | o começo do fluxo que lê a versão animada do ícone (o hash em hexadecimal); a resposta acaba em `perfil_imagem_acabou` |
+//! | | 1 | o `ErroDoPerfil` |
+//! | `icone_animado_recortar(x, y, largura, altura, bytes)` | 0 | a versão animada do ícone, recortada e em até 256 px |
+//! | | 2 | nada: a imagem é parada, e o PNG basta |
+//! | | 1 | o `ErroDoPerfil` (`"Mudou"`, `"TipoRecusado"`, `{"ImagemGrandeDemais": …}`) |
+//! | `icone_animado_para_a_janela(bytes)` | 0 | o ícone animado reduzido a 256 px, para a página |
+//! | | 1 | `"TipoRecusado"` |
 //! | `catalogo_endereco()` | 0 | o endereço do catálogo |
 //! | `catalogo_ler(catalogo, assinatura)` | 0 | nada: conferido e lido |
 //! | | 1 | a `FalhaNoCatalogo` do desktop |
@@ -2038,6 +2047,111 @@ pub unsafe extern "C" fn banner_para_a_janela(ptr: *const u8, len: usize) -> u32
     // SAFETY: repassa o contrato desta função ao de `entrada`.
     let bytes = unsafe { entrada(ptr, len) };
     match crate::perfil::banner_para_a_janela(bytes) {
+        Ok(reduzido) => dizer(reduzido, 0),
+        Err(_) => dizer(b"\"TipoRecusado\"".to_vec(), 1),
+    }
+}
+
+/// **O começo do fluxo que sobe a versão animada do ícone do servidor**
+/// (protocolo 18, pedido do dono de 04/12): `png` são os bytes do ícone PNG que
+/// ela anima (o pedido leva o SHA-256 deles), e `bytes` os da animação já
+/// recortada, que a página escreve no fluxo logo atrás do pedido. A mesma
+/// conferência da capa e o portão de versão. Devolve 0 com o pedido
+/// enquadrado, ou 1 com o `ErroDoPerfil`; a resposta acaba em
+/// [`perfil_imagem_acabou`], sem hash.
+///
+/// # Safety
+///
+/// `png_ptr` e `png_len`, `ptr` e `len`, cada par como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn icone_animado_imagem_enviar(
+    png_ptr: *const u8,
+    png_len: usize,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`, par a par.
+    let png = unsafe { entrada(png_ptr, png_len) };
+    // SAFETY: idem.
+    let bytes = unsafe { entrada(ptr, len) };
+    let Some(negociado) = protocolo_negociado() else {
+        return erro_do_perfil(&seele_sessao::perfil::ErroDoPerfil::NotConnected);
+    };
+    match crate::perfil::pedido_de_enviar_o_icone_animado(png, bytes, negociado) {
+        Ok(pedido) => dizer(pedido, 0),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O começo do fluxo que lê a versão animada do ícone**: o hash em
+/// hexadecimal, como o retrato o traz (`icone_animado_do_servidor.hash`).
+/// Devolve 0 com o pedido enquadrado, ou 1 com o `ErroDoPerfil`; a resposta
+/// acaba em [`perfil_imagem_acabou`], com o mesmo hash, que confere os bytes.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn icone_animado_imagem_ler(ptr: *const u8, len: usize) -> u32 {
+    use seele_sessao::perfil::{hash_de_hex, ErroDoPerfil};
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let hash = texto_de(unsafe { entrada(ptr, len) });
+    let Some(negociado) = protocolo_negociado() else {
+        return erro_do_perfil(&ErroDoPerfil::NotConnected);
+    };
+    let Some(hash) = hash_de_hex(hash) else {
+        return erro_do_perfil(&ErroDoPerfil::Mudou);
+    };
+    match crate::perfil::pedido_de_ler_o_icone_animado(hash, negociado) {
+        Ok(pedido) => dizer(pedido, 0),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **A versão animada do ícone, recortada e reduzida**
+/// ([`crate::perfil::icone_animado_recortado`]), pelo mesmo código do desktop,
+/// **sem sessão**. Devolve 0 com os bytes que sobem, 2 sem nada (a imagem é
+/// parada, e o PNG basta), ou 1 com o `ErroDoPerfil`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn icone_animado_recortar(
+    x: u32,
+    y: u32,
+    largura: u32,
+    altura: u32,
+    ptr: *const u8,
+    len: usize,
+) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let recorte = seele_sessao::reducao::Recorte {
+        x,
+        y,
+        largura,
+        altura,
+    };
+    match crate::perfil::icone_animado_recortado(bytes, recorte) {
+        Ok(Some(animado)) => dizer(animado, 0),
+        Ok(None) => dizer(Vec::new(), 2),
+        Err(erro) => erro_do_perfil(&erro),
+    }
+}
+
+/// **O ícone animado como ele vai à página**
+/// ([`crate::perfil::icone_animado_para_a_janela`]), **sem sessão**. Devolve 0
+/// com os bytes (os mesmos, quando já cabiam), ou 1 com `"TipoRecusado"`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn icone_animado_para_a_janela(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    match crate::perfil::icone_animado_para_a_janela(bytes) {
         Ok(reduzido) => dizer(reduzido, 0),
         Err(_) => dizer(b"\"TipoRecusado\"".to_vec(), 1),
     }

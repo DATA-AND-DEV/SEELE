@@ -238,6 +238,86 @@ pub fn banner_para_a_janela(bytes: &[u8]) -> Result<Vec<u8>, ErroDoPerfil> {
         .map_err(|_| ErroDoPerfil::TipoRecusado)
 }
 
+/// **O pedido de enviar a versão animada do ícone do servidor** (protocolo 18,
+/// pedido do dono de 04/12, «GIF se mexe em todo lugar»), pelo fluxo e com a
+/// conferência da capa. `png` são os bytes do ícone PNG que ela anima (o do
+/// `SetServerIcon`): o pedido leva o SHA-256 deles, e o servidor só anuncia a
+/// animação enquanto o PNG guardado for esse. A recusa de quem não administra
+/// volta como `SemPermissao`.
+///
+/// # Errors
+///
+/// Os de [`conferir_imagem`] e [`ErroDoPerfil::ServidorAntigo`] num servidor
+/// 17.
+pub fn pedido_de_enviar_o_icone_animado(
+    png: &[u8],
+    bytes: &[u8],
+    negociado: u8,
+) -> Result<Vec<u8>, ErroDoPerfil> {
+    conferir_imagem(bytes)?;
+    enquadrado(
+        &PedidoDeImagem::EnviarAoIcone {
+            png: hash_da_imagem(png),
+            bytes: bytes.len() as u64,
+        },
+        negociado,
+    )
+}
+
+/// **O pedido de ler a versão animada do ícone**, com o hash que o retrato
+/// traz (`icone_animado_do_servidor.hash`).
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::ServidorAntigo`] num servidor 17.
+pub fn pedido_de_ler_o_icone_animado(
+    hash: [u8; 32],
+    negociado: u8,
+) -> Result<Vec<u8>, ErroDoPerfil> {
+    enquadrado(&PedidoDeImagem::LerDoIcone { hash }, negociado)
+}
+
+/// **A versão animada do ícone, recortada** no pedaço quadrado e reduzida a
+/// 256 px, em GIF (`seele_sessao::reducao::icone_animado_recortado`, o mesmo
+/// código do desktop). `None` para a imagem parada: o PNG basta.
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::Mudou`] para um recorte sem pixel nenhum dentro da imagem,
+/// [`ErroDoPerfil::ImagemGrandeDemais`] para a animação que não coube, e
+/// [`ErroDoPerfil::TipoRecusado`] para o que não decodifica.
+pub fn icone_animado_recortado(
+    bytes: &[u8],
+    recorte: seele_sessao::reducao::Recorte,
+) -> Result<Option<Vec<u8>>, ErroDoPerfil> {
+    use seele_sessao::reducao::{GRANDE_DEMAIS, RECORTE_VAZIO};
+    seele_sessao::reducao::icone_animado_recortado(bytes, recorte).map_err(|motivo| {
+        if motivo == RECORTE_VAZIO {
+            ErroDoPerfil::Mudou
+        } else if motivo == GRANDE_DEMAIS {
+            ErroDoPerfil::ImagemGrandeDemais {
+                limite_bytes: seele_proto::perfil::TETO_DA_IMAGEM as u64,
+            }
+        } else {
+            ErroDoPerfil::TipoRecusado
+        }
+    })
+}
+
+/// **O ícone animado como ele vai à página**: reduzido ao teto do ícone
+/// animado (`seele_sessao::reducao::TETO_DO_ICONE_ANIMADO`, 256 px), como no
+/// desktop.
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::TipoRecusado`] para o que não decodifica.
+pub fn icone_animado_para_a_janela(bytes: &[u8]) -> Result<Vec<u8>, ErroDoPerfil> {
+    use seele_sessao::reducao::{reduzir, TETO_DO_ICONE_ANIMADO};
+    reduzir(bytes, &TETO_DO_ICONE_ANIMADO)
+        .map(|reduzida| reduzida.bytes)
+        .map_err(|_| ErroDoPerfil::TipoRecusado)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -319,6 +399,53 @@ mod tests {
         assert_eq!(pedido_de_ler_o_banner([9; 32], 17), Err(antigo));
         assert_eq!(
             pedido_de_enviar_o_banner(b"%PDF-1.7 ....", 18),
+            Err(ErroDoPerfil::TipoRecusado)
+        );
+    }
+
+    /// O ícone animado (protocolo 18) sai pelo fluxo de imagem com o SHA-256
+    /// do PNG que ele anima, e **nenhum pedido dele sai para um servidor 17**;
+    /// a imagem parada não tem versão animada.
+    #[test]
+    fn os_pedidos_do_icone_animado_saem_no_18_com_o_hash_do_png() {
+        let enviar = pedido_de_enviar_o_icone_animado(PNG_4X4, PNG, 18).unwrap();
+        assert!(
+            matches!(
+                pedido_lido(&enviar),
+                PedidoDeImagem::EnviarAoIcone { png, bytes }
+                    if png == hash_da_imagem(PNG_4X4) && bytes == PNG.len() as u64
+            ),
+            "{:?}",
+            pedido_lido(&enviar)
+        );
+        let ler = pedido_de_ler_o_icone_animado([7; 32], 18).unwrap();
+        assert!(matches!(
+            pedido_lido(&ler),
+            PedidoDeImagem::LerDoIcone { hash } if hash == [7; 32]
+        ));
+        let antigo = ErroDoPerfil::ServidorAntigo {
+            negociado: 17,
+            exige: 18,
+        };
+        assert_eq!(
+            pedido_de_enviar_o_icone_animado(PNG_4X4, PNG, 17),
+            Err(antigo.clone())
+        );
+        assert_eq!(pedido_de_ler_o_icone_animado([7; 32], 17), Err(antigo));
+        assert_eq!(
+            pedido_de_enviar_o_icone_animado(PNG_4X4, b"%PDF-1.7 ....", 18),
+            Err(ErroDoPerfil::TipoRecusado)
+        );
+        let todo = seele_sessao::reducao::Recorte {
+            x: 0,
+            y: 0,
+            largura: 4,
+            altura: 4,
+        };
+        assert_eq!(icone_animado_recortado(PNG_4X4, todo), Ok(None));
+        assert_eq!(icone_animado_para_a_janela(PNG_4X4).unwrap(), PNG_4X4);
+        assert_eq!(
+            icone_animado_para_a_janela(b"isto nao e imagem"),
             Err(ErroDoPerfil::TipoRecusado)
         );
     }
