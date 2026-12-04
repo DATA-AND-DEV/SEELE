@@ -261,6 +261,38 @@ async fn a_concessao_da_a_credencial_e_os_nomes_que_resolvem_assinados() {
     )
     .unwrap();
 
+    // O caminho de volta: do código ao nome, com a mesma assinatura, e o
+    // código em qualquer escrita que a leitura aceite. Dois nomes no mesmo
+    // código, criados no mesmo segundo: no empate, a ordem alfabética, e a
+    // resposta é sempre «os-amigos».
+    let de_volta = get(
+        &ambiente,
+        &format!(
+            "/v1/nome-do-codigo/{}",
+            CODIGO_A.replace('-', "").to_lowercase()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(de_volta.status, 200, "{de_volta:?}");
+    assert!(de_volta
+        .cabecalhos
+        .contains("cache-control: public, max-age=60"));
+    assert_eq!(de_volta.corpo["nome"], json!("os-amigos"));
+    assert_eq!(de_volta.corpo["codigo"], json!(CODIGO_A));
+    conferir_apontamento(
+        &publica_do_servico(),
+        &NomeDoServidor::ler("os-amigos").unwrap(),
+        &CodigoDoServidor::ler(CODIGO_A).unwrap(),
+        de_volta.corpo["assinatura"].as_str().unwrap(),
+    )
+    .unwrap();
+    let sem_nome = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_B}"), None).await;
+    assert_eq!(sem_nome.status, 404);
+    assert_eq!(sem_nome.erro(), "nome_nao_encontrado");
+    let torto = get(&ambiente, "/v1/nome-do-codigo/nao-e-codigo", None).await;
+    assert_eq!(torto.status, 404);
+
     // Apontar para outro servidor.
     let apontado = ambiente
         .com_sessao(
@@ -286,6 +318,8 @@ async fn a_concessao_da_a_credencial_e_os_nomes_que_resolvem_assinados() {
         .com_sessao("DELETE", "/v1/nomes/serginho", None, &sessao)
         .await;
     assert_eq!(largado.status, 200);
+    let largado_de_volta = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_B}"), None).await;
+    assert_eq!(largado_de_volta.status, 404);
     let sumiu = get(&ambiente, "/v1/resolver/serginho", None).await;
     assert_eq!(sumiu.status, 404);
     assert_eq!(sumiu.erro(), "nome_nao_encontrado");

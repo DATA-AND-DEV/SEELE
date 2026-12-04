@@ -326,6 +326,23 @@ impl Cliente {
         .await
     }
 
+    /// `GET /v1/nome-do-codigo/{codigo}`, **sem sessão**: o caminho de volta
+    /// do [`Self::resolver`], com a mesma resposta assinada. Quem confere é
+    /// [`super::nomes`].
+    pub(crate) async fn nome_do_codigo(
+        &self,
+        codigo: &seele_proto::codigo_do_servidor::CodigoDoServidor,
+    ) -> Result<super::nomes::RespostaDoResolver, ErroDaConta> {
+        // A forma de exibição: `[0-9A-Z-]`, nada a escapar no caminho.
+        self.pedir(
+            reqwest::Method::GET,
+            &format!("/v1/nome-do-codigo/{codigo}"),
+            None,
+            None,
+        )
+        .await
+    }
+
     /// `POST /v1/credencial` (desenho de 03/12, pedaço B): a credencial
     /// Premium desta conta, no transporte `base64url.base64url`. Quem confere
     /// é [`super::premium`].

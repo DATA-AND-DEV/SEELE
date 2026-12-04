@@ -62,6 +62,11 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
         ("GET", _) if caminho.starts_with("/v1/resolver/") => {
             resolver(servico, pedido, caminho.trim_start_matches("/v1/resolver/"))
         }
+        ("GET", _) if caminho.starts_with("/v1/nome-do-codigo/") => nome_do_codigo(
+            servico,
+            pedido,
+            caminho.trim_start_matches("/v1/nome-do-codigo/"),
+        ),
         ("POST", "/v1/credencial") => credencial(servico, pedido),
         ("POST", "/v1/selo") => selo(servico, pedido),
         ("POST", "/v1/aviso-de-cobranca") => aviso_de_cobranca(servico, pedido),
@@ -894,6 +899,52 @@ fn resolver(servico: &Servico, pedido: &Pedido, texto: &str) -> Saida {
         .map_err(interno)?;
     let codigo = codigo
         .and_then(|texto| CodigoDoServidor::ler(&texto).ok())
+        .ok_or_else(nao)?;
+    let assinatura = nome_do_servidor::assinar_apontamento(chave.assinante(), &nome, &codigo);
+    Ok(Resposta::json(
+        200,
+        &json!({ "nome": nome.as_str(), "codigo": codigo.to_string(), "assinatura": assinatura }),
+    )
+    .com_cache(CACHE_CURTO))
+}
+
+/// `GET /v1/nome-do-codigo/{codigo}`, **público**: o caminho de volta do
+/// [`resolver`]. Dado o código de um servidor, o nome ativo que aponta para
+/// ele, com a **mesma** assinatura do apontamento, para o app conferir pela
+/// mesma função (`conferir_apontamento`).
+///
+/// Existe para a tela não mostrar IP (pedido do dono de 04/12, «nada de IP à
+/// vista»): sob o nome de um servidor aparece o `seele://nome` dele, e quem
+/// entrou por convite ou por código não sabe o nome. O código é identidade
+/// pública (ADR 0069), e o nome que aponta para ele já é público pelo
+/// `resolver`: nada de novo fica à vista. Com mais de um nome no mesmo
+/// código, o mais antigo (no empate, o primeiro em ordem alfabética), para a
+/// resposta não variar de um pedido a outro.
+/// O limite por IP é o do `resolver`, a mesma porta.
+fn nome_do_codigo(servico: &Servico, pedido: &Pedido, texto: &str) -> Saida {
+    limitar_ip(
+        servico,
+        pedido,
+        "resolver",
+        servico.config.limites.resolver_por_ip,
+    )?;
+    let Some(chave) = &servico.config.plataforma.chave_do_servico else {
+        return Err(Resposta::erro(503, "sem_chave_do_servico"));
+    };
+    let nao = || Resposta::erro(404, "nome_nao_encontrado").com_cache(CACHE_CURTO);
+    let codigo = CodigoDoServidor::ler(texto).map_err(|_| nao())?;
+    let nome: Option<String> = servico
+        .banco()
+        .query_row(
+            "SELECT nome FROM nomes WHERE codigo_do_servidor = ?1 AND estado = 'ativo'
+             ORDER BY criado_em, nome LIMIT 1",
+            params![codigo.to_string()],
+            |linha| linha.get(0),
+        )
+        .optional()
+        .map_err(interno)?;
+    let nome = nome
+        .and_then(|texto| NomeDoServidor::ler(&texto).ok())
         .ok_or_else(nao)?;
     let assinatura = nome_do_servidor::assinar_apontamento(chave.assinante(), &nome, &codigo);
     Ok(Resposta::json(

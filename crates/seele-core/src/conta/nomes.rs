@@ -105,6 +105,59 @@ pub async fn resolver(
     conferir(chave, nome, &resposta)
 }
 
+/// **O nome de um código** (pedido do dono de 04/12, «nada de IP à vista»):
+/// pergunta ao serviço em `url` qual `seele://nome` aponta para `codigo` e
+/// confere a resposta como a do [`resolver`]. `Ok(None)`: o código não tem
+/// nome, ou o serviço ainda não conhece esta rota (um serviço anterior a ela
+/// responde 404, e é a mesma coisa para a tela: mostrar o código).
+///
+/// # Errors
+///
+/// [`ErroDoNome`], menos o `NaoAchado`, que é `Ok(None)`.
+pub async fn nome_do_codigo(
+    url: &str,
+    chave: Option<&[u8; 32]>,
+    codigo: &CodigoDoServidor,
+) -> Result<Option<NomeDoServidor>, ErroDoNome> {
+    let chave = chave.ok_or(ErroDoNome::SemChave)?;
+    let cliente = Cliente::novo(url).map_err(|_| ErroDoNome::SemServico)?;
+    let resposta = match cliente.nome_do_codigo(codigo).await {
+        Ok(resposta) => resposta,
+        Err(ErroDaConta::Servico(erro))
+            if matches!(
+                erro.as_str(),
+                "nome_nao_encontrado" | "nao_encontrado" | "http_404"
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(ErroDaConta::Limite) => return Err(ErroDoNome::Limite),
+        Err(outro) => {
+            tracing::info!(erro = %outro, "o serviço de nomes não respondeu");
+            return Err(ErroDoNome::SemServico);
+        }
+    };
+    conferir_de_volta(chave, codigo, &resposta).map(Some)
+}
+
+/// A conferência do caminho de volta: o código da resposta é o pedido, e a
+/// assinatura do serviço é sobre o par (nome, código).
+fn conferir_de_volta(
+    chave: &[u8; 32],
+    codigo: &CodigoDoServidor,
+    resposta: &RespostaDoResolver,
+) -> Result<NomeDoServidor, ErroDoNome> {
+    let da_resposta =
+        CodigoDoServidor::ler(&resposta.codigo).map_err(|_| ErroDoNome::NaoConfere)?;
+    if &da_resposta != codigo {
+        return Err(ErroDoNome::NaoConfere);
+    }
+    let nome = NomeDoServidor::ler(&resposta.nome).map_err(|_| ErroDoNome::NaoConfere)?;
+    conferir_apontamento(chave, &nome, codigo, &resposta.assinatura)
+        .map_err(|_| ErroDoNome::NaoConfere)?;
+    Ok(nome)
+}
+
 /// A conferência da resposta, à parte da rede.
 fn conferir(
     chave: &[u8; 32],
@@ -138,6 +191,24 @@ impl Conta {
             &self.url(),
             super::premium::chave_do_servico().as_ref(),
             nome,
+        )
+        .await
+    }
+
+    /// O nome de `codigo` no serviço de contas desta conta, conferido
+    /// ([`nome_do_codigo`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoNome`].
+    pub async fn nome_do_codigo(
+        &self,
+        codigo: &CodigoDoServidor,
+    ) -> Result<Option<NomeDoServidor>, ErroDoNome> {
+        nome_do_codigo(
+            &self.url(),
+            super::premium::chave_do_servico().as_ref(),
+            codigo,
         )
         .await
     }
@@ -223,6 +294,31 @@ mod testes {
         );
     }
 
+    #[test]
+    fn o_caminho_de_volta_confere_o_codigo_pedido_e_a_assinatura() {
+        let publica = chave().verifying_key().to_bytes();
+        assert_eq!(
+            conferir_de_volta(&publica, &codigo(), &resposta("serginho", "serginho")),
+            Ok(nome("serginho"))
+        );
+        // O nome trocado depois da assinatura.
+        assert_eq!(
+            conferir_de_volta(&publica, &codigo(), &resposta("outro", "serginho")),
+            Err(ErroDoNome::NaoConfere)
+        );
+        // A resposta é de outro código: não serve para este, mesmo assinada.
+        let outro = CodigoDoServidor::da_impressao(&[1; 32]);
+        assert_eq!(
+            conferir_de_volta(&publica, &outro, &resposta("serginho", "serginho")),
+            Err(ErroDoNome::NaoConfere)
+        );
+        let alheia = SigningKey::from_bytes(&[3; 32]).verifying_key().to_bytes();
+        assert_eq!(
+            conferir_de_volta(&alheia, &codigo(), &resposta("serginho", "serginho")),
+            Err(ErroDoNome::NaoConfere)
+        );
+    }
+
     /// **A resolução pelo HTTP**, contra um serviço de nomes de mentira.
     mod pelo_servico {
         use super::*;
@@ -250,6 +346,38 @@ mod testes {
             assert!(
                 !pedidos[0].com_sessao,
                 "o resolver é público: nada de sessão"
+            );
+        }
+
+        #[tokio::test]
+        async fn o_codigo_da_o_nome_e_sem_nome_e_nenhum() {
+            let servico = ServidorFalso::subir().await;
+            let publica = chave().verifying_key().to_bytes();
+            let caminho = format!("/v1/nome-do-codigo/{}", codigo());
+            servico.responder(&caminho, 200, &corpo("serginho", "serginho"));
+            assert_eq!(
+                nome_do_codigo(&servico.url, Some(&publica), &codigo()).await,
+                Ok(Some(nome("serginho")))
+            );
+            let pedidos = servico.pedidos();
+            assert_eq!(pedidos[0].caminho, caminho);
+            assert!(!pedidos[0].com_sessao, "público: nada de sessão");
+
+            // Um serviço sem a rota, ou um código sem nome: nenhum nome.
+            let outro = CodigoDoServidor::da_impressao(&[1; 32]);
+            servico.responder(
+                &format!("/v1/nome-do-codigo/{outro}"),
+                404,
+                r#"{"erro":"nome_nao_encontrado"}"#,
+            );
+            assert_eq!(
+                nome_do_codigo(&servico.url, Some(&publica), &outro).await,
+                Ok(None)
+            );
+            // Sem a chave, nem se pergunta.
+            assert_eq!(
+                nome_do_codigo(&servico.url, None, &codigo()).await,
+                Err(ErroDoNome::SemChave)
             );
         }
 
