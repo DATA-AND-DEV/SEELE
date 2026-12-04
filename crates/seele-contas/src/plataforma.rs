@@ -1,5 +1,5 @@
-//! As rotas da plataforma: plano, assinatura, família, nomes, credencial e os
-//! servidores da frota (desenho de hospedagem, nomes e Premium, pedaço B).
+//! As rotas da plataforma: plano, assinatura, família, nomes, credencial, o
+//! selo do perfil e os servidores da frota (desenho de hospedagem, nomes e Premium, pedaço B).
 //!
 //! **A chave geral.** Com [`crate::Config::premium_ligado`] desligado, as rotas
 //! de leitura funcionam (o painel mostra a estrutura) e toda rota que
@@ -22,6 +22,7 @@ use seele_proto::codigo::Codigo;
 use seele_proto::codigo_do_servidor::CodigoDoServidor;
 use seele_proto::credencial_premium::{CredencialPremium, Direitos};
 use seele_proto::nome_do_servidor::{self, NomeDoServidor, NomeInvalido};
+use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
 
 use crate::cobranca::{AvisoDeCobranca, ChaveDaConta, ErroDeCobranca, IdDaAssinatura};
 use crate::cripto;
@@ -62,6 +63,7 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
             resolver(servico, pedido, caminho.trim_start_matches("/v1/resolver/"))
         }
         ("POST", "/v1/credencial") => credencial(servico, pedido),
+        ("POST", "/v1/selo") => selo(servico, pedido),
         ("POST", "/v1/aviso-de-cobranca") => aviso_de_cobranca(servico, pedido),
         ("GET", "/v1/servidores-na-vps") => servidores_na_vps(servico, pedido),
         ("POST", _)
@@ -920,6 +922,49 @@ fn credencial(servico: &Servico, pedido: &Pedido) -> Saida {
     ok(json!({
         "credencial": credencial.emitir(chave.assinante()),
         "vale_ate": credencial.vale_ate,
+    }))
+}
+
+// ---------------------------------------------------------------- selo do perfil
+
+/// `POST /v1/selo` → `{selo, tipo, valido_ate}`; 403 `sem_selo`.
+///
+/// O selo «Premium» (ou «Premium · Beta tester», com a marca de
+/// [`e_beta_tester`]) que o app põe no perfil que publica nos servidores
+/// (`seele_proto::selo_do_perfil`). **Só o titular** de uma assinatura
+/// própria que vale e dá algum direito: o membro de uma família ganha as
+/// chamadas do titular, e não o selo — quem paga é quem aparece como
+/// Premium **(escolha do coordenador)**. A chave geral não entra, como na
+/// credencial: com ela desligada, só a concessão do administrador chega aqui.
+fn selo(servico: &Servico, pedido: &Pedido) -> Saida {
+    let s = sessao(servico, pedido)?;
+    let Some(chave) = &servico.config.plataforma.chave_do_servico else {
+        return Err(Resposta::erro(503, "sem_chave_do_servico"));
+    };
+    let agora = servico.relogio.agora();
+    let banco = servico.banco();
+    let situacao = situacao(&banco, planos(servico), &s.chave_publica, agora).map_err(interno)?;
+    let titular = situacao.da_familia.is_none()
+        && situacao.propria.as_ref().is_some_and(|a| a.vale(agora))
+        && situacao.direitos.algum();
+    if !titular {
+        return Err(Resposta::erro(403, "sem_selo"));
+    }
+    let tipo = if e_beta_tester(&banco, &s.chave_publica).map_err(interno)? {
+        TipoDoSelo::PremiumBeta
+    } else {
+        TipoDoSelo::Premium
+    };
+    drop(banco);
+    let conta = chave_da_conta(&s.chave_publica).ok_or_else(invalido)?;
+    let selo = SeloDoPerfil::novo(&conta.0, tipo, agora);
+    ok(json!({
+        "selo": selo.emitir(chave.assinante()),
+        "tipo": match tipo {
+            TipoDoSelo::Premium => "premium",
+            TipoDoSelo::PremiumBeta => "premium_beta",
+        },
+        "valido_ate": selo.valido_ate,
     }))
 }
 

@@ -14,6 +14,7 @@ use seele_proto::codigo::Codigo;
 use seele_proto::codigo_do_servidor::CodigoDoServidor;
 use seele_proto::credencial_premium::{CredencialPremium, Direitos};
 use seele_proto::nome_do_servidor::{conferir_apontamento, NomeDoServidor};
+use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo, VALIDADE as VALIDADE_DO_SELO};
 
 const SEMENTE_DO_SERVICO: [u8; 32] = [21; 32];
 const CODIGO_A: &str = "040G2-08104-0G208-1040A";
@@ -654,4 +655,87 @@ async fn exportar_traz_a_assinatura_e_os_nomes() {
         exportado.corpo["plataforma"]["nomes"][0]["nome"],
         json!("serginho")
     );
+}
+
+/// O selo do perfil: sem assinatura, nada; o titular ganha «Premium», que
+/// confere pelo seele-proto com a chave dele; com a marca beta, «Premium ·
+/// Beta tester»; o membro da família, nada.
+#[tokio::test]
+async fn o_selo_e_so_do_titular_e_a_marca_beta_o_troca() {
+    let (ambiente, ana, sessao) = com_ana(true).await;
+    let sem = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(sem.status, 403, "{sem:?}");
+    assert_eq!(sem.erro(), "sem_selo");
+
+    conceder_plano(&ambiente, "ana@exemplo.com", "familia", Some(30));
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(r.corpo["tipo"], json!("premium"));
+    assert_eq!(r.corpo["valido_ate"], json!(AGORA + VALIDADE_DO_SELO));
+    let chave_da_ana = ana.chave.verifying_key().to_bytes();
+    let selo = SeloDoPerfil::conferir_de(
+        r.corpo["selo"].as_str().unwrap(),
+        &publica_do_servico(),
+        &chave_da_ana,
+        AGORA + 60,
+    )
+    .unwrap();
+    assert_eq!(selo.tipo, TipoDoSelo::Premium);
+
+    // A marca beta, dada pelo administrador, troca o tipo.
+    administracao::conceder_beta(&banco(&ambiente), "ana@exemplo.com", AGORA).unwrap();
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.corpo["tipo"], json!("premium_beta"));
+    let selo = SeloDoPerfil::conferir_de(
+        r.corpo["selo"].as_str().unwrap(),
+        &publica_do_servico(),
+        &chave_da_ana,
+        AGORA,
+    )
+    .unwrap();
+    assert_eq!(selo.tipo, TipoDoSelo::PremiumBeta);
+
+    // A Bia entra na família: tem as chamadas, não o selo.
+    let bia = Pessoa::nova(9, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &bia).await;
+    let sessao_bia = entrar(&ambiente, &bia, "PC").await;
+    let codigo_bia = Codigo::da_chave(&bia.chave.verifying_key().to_bytes()).to_string();
+    let convite = ambiente
+        .com_sessao(
+            "POST",
+            "/v1/familia/convites",
+            Some(json!({ "para": format!("@{codigo_bia}") })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(convite.status, 201, "{convite:?}");
+    let aceite = ambiente
+        .com_sessao("POST", "/v1/familia/aceitar", Some(json!({})), &sessao_bia)
+        .await;
+    assert_eq!(aceite.status, 200, "{aceite:?}");
+    let da_bia = ambiente
+        .com_sessao("POST", "/v1/selo", None, &sessao_bia)
+        .await;
+    assert_eq!(da_bia.status, 403, "{da_bia:?}");
+    assert_eq!(da_bia.erro(), "sem_selo");
+
+    // Sem sessão, nada.
+    let anonimo = ambiente
+        .com_sessao("POST", "/v1/selo", None, "sessao-que-nao-existe")
+        .await;
+    assert_eq!(anonimo.status, 401, "{anonimo:?}");
+}
+
+/// Venceu a assinatura (carência), venceu o selo.
+#[tokio::test]
+async fn na_carencia_nao_ha_selo() {
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(1));
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    ambiente.relogio.avancar(2 * DIA);
+    ambiente.servico.limpar();
+    let r = ambiente.com_sessao("POST", "/v1/selo", None, &sessao).await;
+    assert_eq!(r.status, 403, "{r:?}");
+    assert_eq!(r.erro(), "sem_selo");
 }
