@@ -166,7 +166,7 @@ impl Servico {
     /// Esquece o que venceu: desafios, janelas de tentativa, contas que nunca
     /// confirmaram o e-mail, sessões paradas. E anda o relógio dos direitos:
     /// assinaturas que venceram passam à carência, nomes sem direito ficam
-    /// guardados e depois liberados ([`plataforma::manter`]).
+    /// guardados e depois liberados (`plataforma::manter`).
     pub fn limpar(&self) {
         let agora = self.relogio.agora();
         let banco = self.banco();
