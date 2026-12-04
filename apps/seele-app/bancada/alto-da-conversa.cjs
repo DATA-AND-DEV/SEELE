@@ -17,7 +17,8 @@
 //    desenho com 20 (era 14, minúsculo), e o nome acessível;
 // 5. **o botão do canto dos membros se explica**: 36 de lado, no meio da
 //    altura do topo, com nome e `title`, e o desenho na cor dos rótulos (era a
-//    tinta escura de cima do acento, um quadrado apagado no tema escuro);
+//    tinta escura de cima do acento, um quadrado apagado no tema escuro); e,
+//    recolhida a lista, ele continua no meio do topo, com a linha de baixo;
 // 6. **o alto da chamada segue o canal**: sem o servidor acima da sala, o
 //    nome da sala no meio da faixa de 72 e a linha de baixo na altura das
 //    outras duas colunas.
@@ -168,6 +169,27 @@ function lerOAltoDaChamada() {
         r.nomeAcessivel.length > 0 && r.titulo.length > 0 && r.cor === a.corDosRotulos && r.desenho.largura >= 20,
       { recolher: r, cartela: a.cartela, cor: a.corDosRotulos });
     await aba.locator("#tela-sessao").screenshot({ path: path.join(saida, `alto-conversa-${largura}.png`) });
+
+    // 5b. recolhida
+    await aba.click("#pessoas-recolher");
+    await aba.waitForTimeout(200);
+    const recolhida = await aba.evaluate(() => {
+      const painel = document.querySelector("#tela-sessao .painel-pessoas");
+      const topo = painel.getBoundingClientRect().top;
+      const b = document.getElementById("pessoas-recolher").getBoundingClientRect();
+      const primeiro = painel.querySelector(".pessoas-mini > *")?.getBoundingClientRect() ?? null;
+      return {
+        recolhida: document.getElementById("tela-sessao").dataset.pessoasRecolhidas,
+        meio: b.top + b.height / 2 - topo,
+        linha: getComputedStyle(painel).backgroundPositionY,
+        primeiroAbaixoDaLinha: primeiro ? primeiro.top - topo >= 72 : null,
+      };
+    });
+    confere(`recolhida, o alternador fica no meio do topo, com a linha de baixo, e os retratos abaixo dela${em}`,
+      recolhida.recolhida === "sim" && Math.abs(recolhida.meio - 36) <= 1 && recolhida.linha === "71px" && recolhida.primeiroAbaixoDaLinha === true,
+      recolhida);
+    await aba.click("#pessoas-recolher");
+    await aba.waitForTimeout(200);
 
     // 6
     await aba.evaluate(() => abrirChamada());

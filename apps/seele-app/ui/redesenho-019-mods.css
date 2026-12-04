@@ -807,10 +807,18 @@
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .paineis {
     grid-template-columns: 72px minmax(264px, 316px) minmax(0, 1fr) 72px auto;
   }
-  :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .painel-pessoas { overflow: hidden; }
+  /* Recolhida, a faixa guarda a linha de baixo do topo, na altura das outras
+     colunas: o alternador fica no meio dela, como aberto (2.0.2). */
+  :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .painel-pessoas {
+    overflow: hidden;
+    background-image: linear-gradient(var(--seele-linha), var(--seele-linha));
+    background-repeat: no-repeat;
+    background-size: 100% 1px;
+    background-position: 0 calc(var(--freq-cabeca-altura, 72px) - 1px);
+  }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .pessoas-recolher {
     position: static;
-    margin: calc((var(--freq-cabeca-altura, 72px) - 36px) / 2) auto 8px;
+    margin: calc((var(--freq-cabeca-altura, 72px) - 36px) / 2) auto;
   }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .painel-pessoas > :not(.pessoas-recolher):not(.pessoas-mini) { display: none; }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .pessoas-mini {
@@ -819,7 +827,7 @@
     align-items: center;
     gap: 10px;
     margin: 0;
-    padding: 4px 0 12px;
+    padding: 12px 0;
     list-style: none;
     overflow-y: auto;
   }
