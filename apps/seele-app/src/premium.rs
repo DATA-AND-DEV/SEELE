@@ -1,0 +1,233 @@
+//! **O Premium e os nomes, do lado da casca** (desenho de hospedagem, nomes e
+//! Premium, `docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+//! pedaço F e a parte do app do pedaço D).
+//!
+//! A regra mora no núcleo (`seele_ffi::conta::premium`, `conta::nomes`,
+//! `frota`, `retransmissor_do_seele`); aqui fica o que a tela lê e o que a
+//! escada das chamadas recebe:
+//!
+//! - **«Na VPS do SEELE»** no HOSPEDAR: desabilitada com «Premium · em breve»
+//!   enquanto a chave geral está desligada ou a credencial não dá servidores
+//!   ([`estado`]); com direito, [`hospedar_na_vps`] pede o servidor à frota e
+//!   devolve o convite de dono, por onde a tela entra como dono.
+//! - **`seele://nome`**: [`resolver_nome`] pergunta ao serviço de contas,
+//!   confere a assinatura e devolve o convite curto do código, que a tela
+//!   segue como um código de servidor, mostrando «nome → código».
+//! - **O degrau do retransmissor do SEELE** ([`degrau_do_seele`]), só nas
+//!   ligações pessoais e só com o endereço configurado e uma conta aberta; a
+//!   credencial é perguntada na hora em que o direto não abriu, e sem ela (ou
+//!   com a chave desligada) o degrau não pede nada a ninguém.
+//!
+//! **A credencial nunca atravessa a webview**: a tela só vê o resumo.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::conta::ContaDoApp;
+
+/// O que a tela de HOSPEDAR lê do Premium.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct TelaDoPremium {
+    /// A chave geral do serviço.
+    pub premium_ligado: bool,
+    /// Se há uma conta aberta neste aparelho.
+    pub com_conta: bool,
+    /// Quantos servidores a credencial dá na VPS do SEELE.
+    pub servidores_na_vps: u8,
+    /// Se a credencial dá as chamadas pela VPS do SEELE.
+    pub chamadas_pela_vps: bool,
+    /// Se este aparelho conhece uma frota a quem pedir.
+    pub frota_configurada: bool,
+    /// Se o «Na VPS do SEELE» se acende: a chave, a cota e a frota.
+    pub pode_hospedar_na_vps: bool,
+}
+
+/// O Premium desta conta, para a tela. Nunca falha: sem conta, sem rede ou
+/// sem chave do serviço, tudo desligado.
+pub(crate) async fn estado(conta: &ContaDoApp, config: &str) -> TelaDoPremium {
+    let frota_configurada = seele_ffi::frota::url_da_frota().is_some();
+    let premium = match conta.conta(config) {
+        Ok(conta) => conta.premium().await,
+        Err(_) => seele_ffi::conta::premium::EstadoDoPremium::default(),
+    };
+    tela_de(premium, frota_configurada)
+}
+
+/// A tela de um [`seele_ffi::conta::premium::EstadoDoPremium`].
+fn tela_de(
+    premium: seele_ffi::conta::premium::EstadoDoPremium,
+    frota_configurada: bool,
+) -> TelaDoPremium {
+    TelaDoPremium {
+        premium_ligado: premium.premium_ligado,
+        com_conta: premium.com_conta,
+        servidores_na_vps: premium.direitos.servidores_na_vps,
+        chamadas_pela_vps: premium.direitos.chamadas_pela_vps,
+        frota_configurada,
+        pode_hospedar_na_vps: premium.pode_hospedar_na_vps() && frota_configurada,
+    }
+}
+
+/// Quanto se espera a frota criar um host novo.
+const PRAZO_DA_FROTA: Duration = Duration::from_secs(10 * 60);
+/// De quanto em quanto se pergunta à frota enquanto ela cria.
+const INTERVALO_DA_FROTA: Duration = Duration::from_secs(5);
+
+/// **Pede um servidor à frota** e devolve o convite de dono. Só com a chave
+/// ligada, cota e frota: sem isso, `"premium_em_breve"`, e nada vai à rede.
+///
+/// # Errors
+///
+/// `"premium_em_breve"`, ou o código do [`seele_ffi::frota::ErroDaFrota`].
+pub(crate) async fn hospedar_na_vps(
+    conta: &ContaDoApp,
+    config: &str,
+    nome: &str,
+) -> Result<String, String> {
+    if !estado(conta, config).await.pode_hospedar_na_vps {
+        return Err("premium_em_breve".to_owned());
+    }
+    let url = seele_ffi::frota::url_da_frota()
+        .ok_or_else(|| seele_ffi::frota::ErroDaFrota::SemFrota.codigo().to_owned())?;
+    let cliente =
+        seele_ffi::frota::ClienteDaFrota::novo(&url).map_err(|erro| erro.codigo().to_owned())?;
+    let aberta = conta.conta(config)?;
+    let (id, convite) = seele_ffi::frota::pedir_e_esperar(
+        &cliente,
+        || {
+            let aberta = Arc::clone(&aberta);
+            async move {
+                aberta
+                    .credencial_premium()
+                    .await
+                    .map(|credencial| credencial.transporte)
+            }
+        },
+        nome.trim(),
+        INTERVALO_DA_FROTA,
+        PRAZO_DA_FROTA,
+    )
+    .await
+    .map_err(|erro| erro.codigo().to_owned())?;
+    tracing::info!(%id, "a frota do SEELE deu o servidor");
+    Ok(convite)
+}
+
+/// Um nome resolvido, para a tela: o nome, o código e o convite curto por onde
+/// a entrada segue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct NomeResolvido {
+    /// O nome, em minúsculas.
+    pub nome: String,
+    /// O código do servidor, na forma de exibição.
+    pub codigo: String,
+    /// O convite curto `seele://CÓDIGO?…`, com a consulta do link do nome.
+    pub convite_curto: String,
+}
+
+/// **Abre `seele://nome`**: lê o link, pergunta ao serviço de contas desta
+/// conta, confere a assinatura e devolve o convite curto do código.
+///
+/// # Errors
+///
+/// `"NomeInvalido"` para um texto que não é convite por nome, ou o código do
+/// `seele_ffi::conta::nomes::ErroDoNome`.
+pub(crate) async fn resolver_nome(
+    conta: &ContaDoApp,
+    config: &str,
+    link: &str,
+) -> Result<NomeResolvido, String> {
+    let Some(Ok(lido)) = seele_ffi::uri::convite_por_nome_do_texto(link) else {
+        return Err("NomeInvalido".to_owned());
+    };
+    let codigo = conta
+        .conta(config)
+        .map_err(|_| {
+            seele_ffi::conta::nomes::ErroDoNome::SemServico
+                .codigo()
+                .to_owned()
+        })?
+        .resolver_nome(&lido.nome)
+        .await
+        .map_err(|erro| erro.codigo().to_owned())?;
+    let convite_curto = lido
+        .com_codigo(codigo)
+        .link_do_app()
+        .map_err(|_| "NomeInvalido".to_owned())?;
+    Ok(NomeResolvido {
+        nome: lido.nome.to_string(),
+        codigo: codigo.to_string(),
+        convite_curto,
+    })
+}
+
+/// **O degrau do retransmissor do SEELE** de uma ligação pessoal: `None` sem
+/// endereço configurado ou sem conta aberta. Com ele, a fonte pergunta a
+/// credencial na hora (só a dá com a chave ligada e `chamadas_pela_vps`), e
+/// sem credencial não pede nada ao retransmissor.
+pub(crate) fn degrau_do_seele(
+    conta: Option<&ContaDoApp>,
+    config: &str,
+) -> Option<seele_ffi::FonteDeRelays> {
+    let url = seele_ffi::retransmissor_do_seele::url_do_retransmissor()?;
+    let aberta = conta?.conta(config).ok()?;
+    if !aberta.estado().entrou {
+        return None;
+    }
+    Some(seele_ffi::retransmissor_do_seele::fonte(url, move || {
+        let aberta = Arc::clone(&aberta);
+        async move {
+            aberta
+                .credencial_premium()
+                .await
+                .filter(|credencial| credencial.credencial.direitos.chamadas_pela_vps)
+                .map(|credencial| credencial.transporte)
+        }
+    }))
+}
+
+#[cfg(test)]
+mod testes {
+    #![allow(clippy::indexing_slicing, reason = "num teste, o pânico é o relatório")]
+    use super::*;
+    use seele_ffi::conta::premium::EstadoDoPremium;
+
+    #[test]
+    fn a_vps_do_seele_so_acende_com_a_chave_a_cota_e_a_frota() {
+        let com_direito = EstadoDoPremium {
+            premium_ligado: true,
+            com_conta: true,
+            direitos: seele_ffi::credencial_premium::Direitos {
+                servidores_na_vps: 2,
+                chamadas_pela_vps: true,
+                nomes: 2,
+            },
+        };
+        assert!(tela_de(com_direito, true).pode_hospedar_na_vps);
+        assert!(
+            !tela_de(com_direito, false).pode_hospedar_na_vps,
+            "sem frota"
+        );
+        let desligada = EstadoDoPremium {
+            premium_ligado: false,
+            ..com_direito
+        };
+        assert!(
+            !tela_de(desligada, true).pode_hospedar_na_vps,
+            "chave desligada"
+        );
+        assert!(!tela_de(EstadoDoPremium::default(), true).pode_hospedar_na_vps);
+        let json = serde_json::to_value(tela_de(desligada, false)).unwrap();
+        assert_eq!(json["premium_ligado"], false);
+        assert_eq!(json["servidores_na_vps"], 2);
+        assert!(json.get("transporte").is_none() && json.get("credencial").is_none());
+    }
+
+    /// Sem conta, o degrau não existe, com ou sem endereço.
+    #[test]
+    fn sem_conta_o_degrau_do_seele_nao_existe() {
+        assert!(degrau_do_seele(None, "/nao/existe").is_none());
+    }
+}

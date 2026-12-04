@@ -62,6 +62,20 @@ pub(crate) enum EntradaColada {
     /// O motivo diz a frase: `{"motivo": "Tamanho", "simbolos": 19,
     /// "caractere": null}`, ver `seele_ffi::entrada::MotivoDoCodigoDoServidor`.
     CodigoDoServidorComErro(seele_ffi::entrada::MotivoDoCodigoDoServidor),
+    /// **O nome de um servidor** (`seele://serginho`, emenda de 03/12/2026 ao
+    /// ADR 0069). Não é endereço: a tela pede `resolver_nome`, que confere a
+    /// assinatura do serviço e devolve o convite curto do código, e segue por
+    /// ele como num código de servidor.
+    NomeDoServidor {
+        /// O nome, em minúsculas.
+        nome: String,
+        /// O convite de uso único (`convite=`), quando o link trouxe um.
+        token: Option<String>,
+        /// A sala de voz a entrar (`room=`), quando o link trouxe uma.
+        sala: Option<u32>,
+        /// A versão de quem hospeda (`v=`), quando o link a trouxe.
+        versao: Option<String>,
+    },
 }
 
 /// [`EntradaColada`] de um texto, com o código desta máquina, quando ele se
@@ -96,6 +110,12 @@ pub(crate) fn ler_entrada_em(
                 seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
             )
         }
+        seele_ffi::entrada::Entrada::NomeDoServidor(link) => EntradaColada::NomeDoServidor {
+            nome: link.nome.to_string(),
+            token: link.token,
+            sala: link.voice_room,
+            versao: link.versao,
+        },
     }
 }
 
@@ -422,6 +442,32 @@ mod a_entrada_colada {
         assert_eq!(
             ler_entrada_em(&comum, None, sem_nome),
             EntradaColada::Convite(comum.clone())
+        );
+    }
+
+    /// **O convite por nome** (emenda de 03/12/2026 ao ADR 0069) chega à tela
+    /// como nome, para ela resolver antes de discar; com porta, é convite.
+    #[test]
+    fn o_convite_por_nome_vai_a_tela_como_nome_e_nunca_como_endereco() {
+        assert_eq!(
+            serde_json::to_value(ler_entrada_em(
+                "seele://Serginho?convite=7k4m&room=3&v=2.0.2",
+                None,
+                sem_nome
+            ))
+            .ok(),
+            Some(serde_json::json!({
+                "NomeDoServidor": {
+                    "nome": "serginho",
+                    "token": "7K4M",
+                    "sala": 3,
+                    "versao": "2.0.2",
+                }
+            }))
+        );
+        assert_eq!(
+            ler_entrada_em("seele://serginho:8383", None, sem_nome),
+            EntradaColada::Convite("seele://serginho:8383".to_owned())
         );
     }
 

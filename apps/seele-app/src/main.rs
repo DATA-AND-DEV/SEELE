@@ -57,6 +57,7 @@ mod maquina;
 mod mods;
 mod notificacao;
 mod perfil_padrao;
+mod premium;
 // A imagem escolhida que espera o recorte, e a prévia que a janela desenha.
 mod recorte;
 // CONFIGURAÇÕES › CONTA: a conta SEELE no aparelho (plano alcance e conta, C3).
@@ -1698,6 +1699,17 @@ async fn connect<R: tauri::Runtime>(
     // quem hospeda decidiu pela opção «aceitar entradas por ponte de amigos»,
     // e a entrada declara a ponte no aperto de mão. Sem amigo lembrado como
     // ponte, nada muda.
+    // **O retransmissor do SEELE, entre a Cloudflare e a ponte** (Premium,
+    // desenho de 03/12/2026, pedaço D): só numa ligação pessoal para outra
+    // pessoa, e só com o endereço configurado e uma conta aberta. A credencial
+    // é perguntada quando o direto não abre; com a chave geral desligada ou
+    // sem `chamadas_pela_vps`, o degrau não pede nada a ninguém.
+    let degrau_do_seele = matches!(
+        repasse_de_amigo::ponte_na_entrada(&server, codigo_da_sala.is_some()),
+        Some(Some(_))
+    )
+    .then(|| premium::degrau_do_seele(app.try_state::<conta::ContaDoApp>().as_deref(), &home))
+    .flatten();
     let ponte_da_ligacao = repasse_de_amigo::ponte_na_entrada(&server, codigo_da_sala.is_some())
         .and_then(|aceite_de| {
             repasse_de_amigo::fonte_da_ligacao(
@@ -1741,6 +1753,7 @@ async fn connect<R: tauri::Runtime>(
             app.try_state::<rede::RelayDoApp>()
                 .and_then(|estado| estado.relay(std::path::Path::new(&casa)).ok())
                 .map(rede::relays_da_ligacao),
+            degrau_do_seele,
             ponte_da_ligacao,
         ),
     };
@@ -3140,6 +3153,12 @@ fn link_para_outra_versao(
             Err(versoes::FalhaAoAbrirVersao::LinkComErro(
                 seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
             ))
+        }
+        // **O convite por nome não vai a outra versão** (emenda de 03/12/2026
+        // ao ADR 0069): uma versão de antes o leria como nome de máquina. A
+        // tela o resolve antes e manda o convite curto do código.
+        seele_ffi::entrada::Entrada::NomeDoServidor(_) => {
+            Err(versoes::FalhaAoAbrirVersao::IdentificadorInvalido)
         }
         _ => match seele_ffi::uri::analisar(bruto) {
             Ok(_) => Ok(Some(bruto.to_owned())),
@@ -12345,6 +12364,52 @@ fn conta_estado(
     conta::tela(&conta, &config_dir(&app))
 }
 
+/// **O Premium desta conta, para o HOSPEDAR** (desenho de 03/12/2026, pedaço
+/// F): a chave geral, o que a credencial dá e se o «Na VPS do SEELE» se
+/// acende. Nunca falha: sem conta, sem rede ou sem a chave do serviço, tudo
+/// desligado. A credencial fica na memória do núcleo e não atravessa.
+#[tauri::command]
+async fn estado_do_premium(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<premium::TelaDoPremium, String> {
+    Ok(premium::estado(&conta, &config_dir(&app)).await)
+}
+
+/// **«Na VPS do SEELE»**: pede o servidor à frota e devolve o convite de
+/// dono, por onde a tela entra como dono. Só com a chave geral ligada, cota e
+/// frota; sem isso, `"premium_em_breve"` e nada vai à rede.
+///
+/// # Errors
+///
+/// `"premium_em_breve"`, ou o código da recusa da frota.
+#[tauri::command]
+async fn hospedar_na_vps_do_seele(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    nome: String,
+) -> Result<String, String> {
+    premium::hospedar_na_vps(&conta, &config_dir(&app), &nome).await
+}
+
+/// **Abre `seele://nome`** (emenda de 03/12/2026 ao ADR 0069): pergunta ao
+/// serviço de contas, confere a assinatura dele e devolve `{nome, codigo,
+/// convite_curto}`; a tela segue pelo convite curto, que confere a impressão
+/// do servidor contra o código.
+///
+/// # Errors
+///
+/// `"NomeInvalido"`, `"NomeNaoAchado"`, `"NomeSemServico"`, `"NomeLimite"`,
+/// `"NomeNaoConfere"` ou `"NomeSemChave"`.
+#[tauri::command]
+async fn resolver_nome(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    link: String,
+) -> Result<premium::NomeResolvido, String> {
+    premium::resolver_nome(&conta, &config_dir(&app), &link).await
+}
+
 /// Troca o endereço do serviço de contas (vazio volta ao do projeto).
 ///
 /// # Errors
@@ -13094,6 +13159,12 @@ fn analisar_convite(
             return Err(nome_do_erro_do_codigo_do_servidor(
                 &seele_ffi::entrada::MotivoDoCodigoDoServidor::de(&erro),
             ));
+        }
+        // **O nome nunca vai ao DNS** (emenda de 03/12/2026 ao ADR 0069): o
+        // `analisar` o leria como uma máquina. A tela pede o `resolver_nome`
+        // antes, e analisa o convite curto que ele devolve.
+        seele_ffi::entrada::Entrada::NomeDoServidor(_) => {
+            return Err("NomeSemResolver".to_owned());
         }
         _ => {}
     }
@@ -15159,6 +15230,9 @@ fn main() {
             esquecer_nuvem_cloudflare,
             testar_nuvem_cloudflare,
             conta_estado,
+            estado_do_premium,
+            hospedar_na_vps_do_seele,
+            resolver_nome,
             conta_definir_url,
             conta_criar,
             conta_confirmar_email,

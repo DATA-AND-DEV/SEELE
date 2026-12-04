@@ -441,12 +441,24 @@ pub(crate) fn ponte_na_entrada(
     Some(pessoal)
 }
 
-/// Junta a ponte aos relays da Cloudflare de uma ligação: a Cloudflare
-/// primeiro, a ponte só sem ela (desenho de alcance, decisão 1).
+/// **A escada dos relays de uma ligação** (desenho de alcance, decisão 1; e o
+/// degrau Premium do desenho de 03/12/2026, pedaço D), nesta ordem: a
+/// Cloudflare de quem liga; **o retransmissor do SEELE**, quando quem monta
+/// a escada o deu (só nas ligações pessoais, com a credencial e a chave geral
+/// ligada, `premium::degrau_do_seele`); e a ponte de um amigo. Cada degrau só
+/// é perguntado sem o de cima.
 pub(crate) fn com_a_ponte(
     relays: Option<seele_ffi::RelaysDaLigacao>,
+    do_seele: Option<seele_ffi::FonteDeRelays>,
     ponte: Option<seele_ffi::FonteDeRelays>,
 ) -> Option<seele_ffi::RelaysDaLigacao> {
+    let ponte = match (do_seele, ponte) {
+        (None, ponte) => ponte,
+        (Some(do_seele), None) => Some(do_seele),
+        (Some(do_seele), Some(ponte)) => Some(seele_ffi::FonteDeRelays::em_sequencia(vec![
+            do_seele, ponte,
+        ])),
+    };
     match (relays, ponte) {
         (relays, None) => relays,
         (None, Some(ponte)) => Some(seele_ffi::RelaysDaLigacao {
@@ -637,5 +649,76 @@ mod testes {
         assert!(estado.responder_aceite(3, true));
         assert_eq!(resposta.try_recv(), Ok(true));
         assert!(!estado.responder_aceite(3, false), "respondido uma vez só");
+    }
+
+    fn relay(origem: seele_ffi::OrigemDoRelay) -> seele_ffi::Relay {
+        seele_ffi::Relay {
+            endereco: "127.0.0.1:3478".parse().unwrap(),
+            usuario: "u".to_owned(),
+            senha: "s".to_owned(),
+            origem,
+        }
+    }
+
+    /// Uma fonte que dá `relays` e conta quantas vezes foi perguntada.
+    fn contando(
+        relays: Vec<seele_ffi::Relay>,
+    ) -> (
+        seele_ffi::FonteDeRelays,
+        Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let vezes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let conta = Arc::clone(&vezes);
+        let fonte = seele_ffi::FonteDeRelays::nova(move || {
+            conta.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::future::ready(relays.clone())
+        });
+        (fonte, vezes)
+    }
+
+    /// **A escada, na ordem do desenho**: a Cloudflare de quem liga, o
+    /// retransmissor do SEELE, a ponte de um amigo; cada degrau só sem o de
+    /// cima, e sem o degrau do SEELE a escada é a de antes.
+    #[tokio::test]
+    async fn o_retransmissor_do_seele_fica_entre_a_cloudflare_e_a_ponte() {
+        let destino = seele_ffi::DestinoDoRelay {
+            ips_do_anfitriao: vec!["203.0.113.7".parse().unwrap()],
+        };
+        let da_cloudflare = |relays| seele_ffi::RelaysDaLigacao {
+            fonte: seele_ffi::FonteDeRelays::fixa(relays),
+            somar_uso_da_cloudflare: Arc::new(|_| {}),
+        };
+        let do_seele = vec![relay(seele_ffi::OrigemDoRelay::DoSeele)];
+        let da_ponte = vec![relay(seele_ffi::OrigemDoRelay::Repasse {
+            nome: "Maria".to_owned(),
+        })];
+
+        // A Cloudflare sem relay agora: o do SEELE, e a ponte nem é perguntada.
+        let (seele, _) = contando(do_seele.clone());
+        let (ponte, vezes_da_ponte) = contando(da_ponte.clone());
+        let escada =
+            com_a_ponte(Some(da_cloudflare(Vec::new())), Some(seele), Some(ponte)).unwrap();
+        assert_eq!(escada.fonte.pedir(destino.clone()).await, do_seele);
+        assert_eq!(vezes_da_ponte.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // O do SEELE sem relay (recusado, ou sem credencial): a ponte.
+        let (seele, vezes_do_seele) = contando(Vec::new());
+        let (ponte, _) = contando(da_ponte.clone());
+        let escada = com_a_ponte(None, Some(seele), Some(ponte)).unwrap();
+        assert_eq!(escada.fonte.pedir(destino.clone()).await, da_ponte);
+        assert_eq!(vezes_do_seele.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // A Cloudflare com relay: nenhum dos dois de baixo é perguntado.
+        let cf = vec![relay(seele_ffi::OrigemDoRelay::SuaCloudflare)];
+        let (seele, vezes_do_seele) = contando(do_seele.clone());
+        let escada = com_a_ponte(Some(da_cloudflare(cf.clone())), Some(seele), None).unwrap();
+        assert_eq!(escada.fonte.pedir(destino.clone()).await, cf);
+        assert_eq!(vezes_do_seele.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        // Sem o degrau do SEELE (chave desligada, sem credencial): a de antes.
+        let (ponte, _) = contando(da_ponte.clone());
+        let escada = com_a_ponte(None, None, Some(ponte)).unwrap();
+        assert_eq!(escada.fonte.pedir(destino.clone()).await, da_ponte);
+        assert!(com_a_ponte(None, None, None).is_none());
     }
 }
