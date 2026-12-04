@@ -5,7 +5,9 @@
 //! JSON sobre HTTPS, prefixo `/v1`. Todo binário vai em **base64url sem
 //! padding**, com tamanho conferido na leitura: chave pública 32 bytes, sal 16,
 //! autenticação 32, desafio 32, assinatura 64, cofre até 4 KiB, item cifrado
-//! até 64 KiB. A sessão vai no cabeçalho `Authorization: Bearer <sessao>`
+//! até 64 KiB. A imagem do cofre de imagens (desde a 2.0.2) é a exceção: vai
+//! crua no corpo de `PUT /v1/imagens/{id}` e volta crua no `GET`, até
+//! [`TETO_DA_IMAGEM_CIFRADA`]. A sessão vai no cabeçalho `Authorization: Bearer <sessao>`
 //! ([`cabecalho_da_sessao`]). Erro: `{"erro": "<código>"}` ([`ErroDaApi`]).
 //!
 //! # A assinatura
@@ -42,6 +44,11 @@ pub const ROTULO: &str = "SEELE-CONTA-v1";
 pub const TETO_DO_COFRE: usize = 4 * 1024;
 /// O teto de um item cifrado das listas no contrato.
 pub const TETO_DO_ITEM: usize = 64 * 1024;
+/// O teto do corpo de `PUT /v1/imagens/{id}`: a imagem de até 10 MiB e o
+/// envelope do selo ([`crate::imagens`]).
+pub const TETO_DA_IMAGEM_CIFRADA: usize = crate::imagens::TETO_DA_IMAGEM_CIFRADA;
+/// O espaço do cofre de imagens por conta: 25 MiB (413 `cota` acima disso).
+pub const COTA_DE_IMAGENS: u64 = 25 * 1024 * 1024;
 
 /// Um binário de tamanho fixo, em base64url sem padding no JSON.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -554,6 +561,8 @@ impl ErroDaApi {
 pub mod erros {
     /// `POST /v1/entrar` antes de confirmar o e-mail (HTTP 403).
     pub const EMAIL_NAO_CONFIRMADO: &str = "email_nao_confirmado";
+    /// A conta passou do espaço das listas ou do cofre de imagens (HTTP 413).
+    pub const COTA: &str = "cota";
 }
 
 /// O cabeçalho da sessão: `Authorization: Bearer <sessao>`.
@@ -585,6 +594,15 @@ pub mod rotas {
     pub const EXPORTAR: &str = "/v1/exportar";
     /// `DELETE`: apaga a conta.
     pub const CONTA: &str = "/v1/conta";
+    /// O cofre de imagens (sessão): `PUT`, `GET` e `DELETE` em
+    /// [`imagem`]`(id)`.
+    pub const IMAGENS: &str = "/v1/imagens";
+
+    /// `PUT` (sessão, corpo binário = a imagem cifrada), `GET` (devolve o
+    /// cifrado) e `DELETE` (sessão): uma imagem do cofre.
+    pub fn imagem(id: &str) -> String {
+        format!("{IMAGENS}/{id}")
+    }
 
     /// `DELETE` (sessão): encerra um aparelho.
     pub fn aparelho(id: &str) -> String {

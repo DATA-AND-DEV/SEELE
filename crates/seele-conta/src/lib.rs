@@ -11,6 +11,8 @@
 //! - [`listas`]: servidores, amigos, perfil e preferências, cifrados por item
 //!   com uma chave que sai da identidade (decisão N), com id opaco e junção
 //!   por item.
+//! - [`imagens`]: a foto e a capa do perfil completo, seladas com uma subchave
+//!   das listas para o cofre de imagens do serviço (desde a 2.0.2).
 //! - [`api`]: os tipos do contrato HTTP do serviço de contas e a assinatura
 //!   das ações que a chave autoriza. O cliente HTTP em si mora em quem usa
 //!   (o app e a página), não aqui.
@@ -28,6 +30,7 @@ pub mod api;
 mod cifra;
 pub mod cofre;
 pub mod frase;
+pub mod imagens;
 pub mod listas;
 pub mod senha;
 

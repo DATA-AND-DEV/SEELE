@@ -2,6 +2,14 @@
 //! perfil e preferências (desenho da conta, «O que entra», item 5, e decisões
 //! A, L e N).
 //!
+//! **O perfil inteiro** (desde a 2.0.2) vai num item próprio,
+//! [`Conteudo::PerfilCompleto`]: os textos, a cor, o efeito e as duas imagens
+//! por referência ao cofre de imagens ([`crate::imagens`]), que passam do teto
+//! de um item. O [`Conteudo::Perfil`] antigo continua sendo escrito só com o
+//! nome, para o app 2.0.1, que não conhece o novo e o guarda como
+//! [`Conteudo::Desconhecido`] sem regravar: ele nunca apaga o resto. Quem lê
+//! prefere o `perfil_completo`.
+//!
 //! - **A chave sai da identidade** (decisão N): `HKDF-SHA-256(ikm =
 //!   identidade, sem sal, info = "seele-listas-v1")`. As 24 palavras recuperam
 //!   a identidade e, com ela, as listas.
@@ -40,6 +48,7 @@ use crate::Aleatorio;
 const ROTULO_DAS_LISTAS: &[u8] = b"seele-listas-v1";
 const INFO_CIFRA: &[u8] = b"seele-listas-v1/cifra";
 const INFO_IDS: &[u8] = b"seele-listas-v1/ids";
+const INFO_IMAGENS: &[u8] = b"seele-listas-v1/imagens";
 const CONTEXTO: &str = "seele-listas-v1\n";
 /// O id é o HMAC truncado em 16 bytes: 128 bits, sem colisão por acaso.
 const BYTES_DO_ID: usize = 16;
@@ -73,6 +82,15 @@ impl ChaveDasListas {
     /// A chave das listas em si (a das subchaves).
     pub fn bytes(&self) -> &[u8; 32] {
         &self.raiz
+    }
+
+    /// A subchave da cifra das imagens do perfil ([`crate::imagens`]):
+    /// `HKDF-SHA-256(ikm = chave das listas, info = "seele-listas-v1/imagens")`.
+    /// Sai da identidade como as outras, e só o aparelho (ou a página) a tem.
+    pub(crate) fn subchave_das_imagens(&self) -> [u8; 32] {
+        let mut imagens = [0u8; 32];
+        let _ = Hkdf::<Sha256>::new(None, &self.raiz).expand(INFO_IMAGENS, &mut imagens);
+        imagens
     }
 
     /// O id opaco de um item: o mesmo em todo aparelho da pessoa, e só dela.
@@ -156,6 +174,87 @@ pub struct Perfil {
     pub banner: Option<String>,
 }
 
+/// Uma imagem do perfil completo, guardada cifrada no cofre de imagens
+/// (`PUT /v1/imagens/{id}`, [`crate::imagens`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imagem {
+    /// O endereço no cofre: 32 bytes do acaso do cliente, em base64url
+    /// ([`crate::imagens::novo_id`]). Nada derivado do conteúdo, para o
+    /// serviço não reconhecer a mesma foto em duas contas.
+    pub id: String,
+    /// O tipo de mídia (`image/png`, `image/jpeg`, `image/gif`, `image/webp`).
+    pub tipo: String,
+    /// O tamanho dos bytes em claro.
+    pub bytes: u32,
+    /// O SHA-256 dos bytes em claro, em hexadecimal minúsculo: o mesmo
+    /// endereço com que o perfil padrão e o servidor guardam a imagem. Por ele
+    /// o aparelho sabe, sem baixar, que já tem esta imagem, e confere a que
+    /// baixou.
+    pub sha256: String,
+}
+
+/// **O perfil inteiro**: um item só por conta, ao lado do [`Perfil`] antigo.
+///
+/// Os campos são os do perfil padrão do app (`seele_proto::perfil`), como
+/// texto: a regra que os valida (a do servidor) mora em quem usa o crate, e
+/// não aqui, que não depende do protocolo. A `revisao` sobe a cada mudança do
+/// perfil na conta; quem vence entre dois aparelhos é a junção de sempre
+/// ([`vence`]), e não ela.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerfilCompleto {
+    /// Sobe a cada mudança do perfil na conta.
+    #[serde(default)]
+    pub revisao: u64,
+    /// O nome exibido.
+    #[serde(default)]
+    pub nome_exibido: String,
+    /// Os pronomes.
+    #[serde(default)]
+    pub pronomes: String,
+    /// O status.
+    #[serde(default)]
+    pub status: String,
+    /// A bio, com quebras de linha.
+    #[serde(default)]
+    pub bio: String,
+    /// A cor, `#rrggbb`.
+    #[serde(default)]
+    pub cor: String,
+    /// A moldura, pelo nome do `seele_proto::perfil::Efeito` (`Nenhum`,
+    /// `Aurora`, `Brilho`, `Pulso`).
+    #[serde(default)]
+    pub efeito: String,
+    /// A foto, quando há.
+    #[serde(default)]
+    pub foto: Option<Imagem>,
+    /// A capa, quando há.
+    #[serde(default)]
+    pub capa: Option<Imagem>,
+}
+
+impl PerfilCompleto {
+    /// O mesmo perfil, sem olhar a revisão nem os endereços no cofre: o que a
+    /// pessoa vê. Duas cópias com o mesmo conteúdo mostram o mesmo, mesmo que
+    /// cada uma tenha subido a foto com outro id.
+    #[must_use]
+    pub fn mesmo_conteudo(&self, outro: &Self) -> bool {
+        let imagem = |i: &Option<Imagem>| i.as_ref().map(|i| (i.sha256.clone(), i.tipo.clone()));
+        self.nome_exibido == outro.nome_exibido
+            && self.pronomes == outro.pronomes
+            && self.status == outro.status
+            && self.bio == outro.bio
+            && self.cor == outro.cor
+            && self.efeito == outro.efeito
+            && imagem(&self.foto) == imagem(&outro.foto)
+            && imagem(&self.capa) == imagem(&outro.capa)
+    }
+
+    /// As imagens que o perfil usa (a foto, depois a capa).
+    pub fn imagens(&self) -> impl Iterator<Item = &Imagem> {
+        self.foto.iter().chain(self.capa.iter())
+    }
+}
+
 /// Uma preferência que faz sentido entre aparelhos. Quais são é de quem usa o
 /// crate; aqui é só nome e valor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -174,8 +273,10 @@ pub enum Conteudo {
     Servidor(Servidor),
     /// Um amigo.
     Amigo(Amigo),
-    /// O perfil.
+    /// O perfil (só o nome, para o app 2.0.1).
     Perfil(Perfil),
+    /// O perfil inteiro (desde a 2.0.2).
+    PerfilCompleto(PerfilCompleto),
     /// Uma preferência.
     Preferencia(Preferencia),
     /// Um tipo que um aparelho mais novo gravou e esta versão não conhece.
@@ -191,6 +292,7 @@ impl Conteudo {
             Conteudo::Servidor(s) => ("servidor", &s.chave),
             Conteudo::Amigo(a) => ("amigo", &a.codigo),
             Conteudo::Perfil(_) => ("perfil", ""),
+            Conteudo::PerfilCompleto(_) => ("perfil_completo", ""),
             Conteudo::Preferencia(p) => ("preferencia", &p.nome),
             Conteudo::Desconhecido => ("desconhecido", ""),
         }
