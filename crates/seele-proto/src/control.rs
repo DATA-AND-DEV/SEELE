@@ -3578,6 +3578,40 @@ pub enum ServerMessage {
         /// A imagem, ou `None` quando o servidor não tem nenhuma.
         banner: Option<crate::perfil::ImagemDoPerfil>,
     },
+
+    // ---- o uso justo de tráfego (protocolo 18, SEELE 2.0.2) ----
+    /// **O teto da tela deste servidor** (ordinal 89): até onde uma
+    /// transmissão de tela pode ir, e até quando.
+    ///
+    /// Existe para o uso justo dos servidores na VPS do SEELE (desenho de
+    /// hospedagem, nomes e Premium): um servidor que passou da franquia de
+    /// tráfego do mês transmite a tela em 720p a 30 quadros
+    /// ([`crate::degraus::TETO_DO_USO_JUSTO`]) até o mês virar. Nada é
+    /// cortado: voz e texto seguem iguais, e a tela continua, mais baixa.
+    ///
+    /// **`altura == 0` quer dizer livre**, e aí `quadros` e `ate` também são
+    /// zero: é o que o servidor manda quando o teto sai. Com teto, `ate` é o
+    /// instante (segundos UNIX) em que ele sai, o 1º dia do mês seguinte à
+    /// 00:00 UTC, que a casca escreve como «até dia 1».
+    ///
+    /// Quem transmite respeita o teto na escolha (§5 do desenho da tela) e
+    /// lê a frase ao lado do botão; o servidor só vê a altura no cabeçalho da
+    /// abertura (`screen::ScreenHeader`) e corta a que passa dela, com
+    /// [`AlertReason::ScreenShareOverHostUplink`] (o que um par 17, que não
+    /// recebe esta mensagem, também entende). A cadência ele não vê: o quadro
+    /// é cego.
+    ///
+    /// Logo depois do aperto de mão quando há teto, e a todos quando ele
+    /// muda. Só a quem negociou 18 ou acima. Os números vêm em campos, e não
+    /// numa frase: a casca escreve a sentença (ADR 0012).
+    TetoDaTela {
+        /// A altura máxima, em pixels, ou 0 para livre.
+        altura: u16,
+        /// Os quadros por segundo no máximo, ou 0 para livre.
+        quadros: u8,
+        /// Quando o teto sai, em segundos UNIX, ou 0 para livre.
+        ate: u64,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3721,8 +3755,9 @@ impl ListaDeCima for ClientMessage {
 
 impl ListaDeCima for ServerMessage {
     // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
-    // `CegoLista` (17). 88: o `ServerBannerChanged` (18).
-    const CONHECIDAS: u32 = 89;
+    // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
+    // `TetoDaTela` (18).
+    const CONHECIDAS: u32 = 90;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4768,6 +4803,11 @@ impl Validate for ServerMessage {
             }
             Self::ReservadoAoImportador86 => Err(ControlError::Reservado),
             Self::ServerBannerChanged { banner } => check_imagem_do_banner(banner.as_ref()),
+            Self::TetoDaTela {
+                altura,
+                quadros,
+                ate,
+            } => check_teto_da_tela(*altura, *quadros, *ate),
         }
     }
 }
@@ -4790,6 +4830,25 @@ fn validar_perfil_publico(perfil: &crate::perfil::PerfilPublico) -> Result<(), C
         }
     }
     Ok(())
+}
+
+/// O teto da tela (protocolo 18): livre é tudo zero; com teto, uma altura que
+/// um cabeçalho de tela aceitaria, entre 1 e 60 quadros e um fim.
+fn check_teto_da_tela(altura: u16, quadros: u8, ate: u64) -> Result<(), ControlError> {
+    let fora = Err(ControlError::FieldOutOfRange {
+        field: "teto_da_tela",
+    });
+    match altura {
+        0 if quadros == 0 && ate == 0 => Ok(()),
+        0 => fora,
+        _ if altura > crate::screen::MAX_SCREEN_SIDE
+            || !(1..=60).contains(&quadros)
+            || ate == 0 =>
+        {
+            fora
+        }
+        _ => Ok(()),
+    }
 }
 
 /// A referência do banner (protocolo 18): a regra da foto e da capa, porque o
@@ -6092,6 +6151,69 @@ mod icon_tests {
     }
 }
 
+/// O teto da tela do uso justo (protocolo 18): vai e volta, livre é tudo zero,
+/// e nasce no 18.
+#[cfg(test)]
+mod teto_da_tela_tests {
+    use super::*;
+
+    #[test]
+    fn o_teto_e_o_livre_vao_e_voltam() {
+        for teto in [
+            ServerMessage::TetoDaTela {
+                altura: 720,
+                quadros: 30,
+                ate: 1_798_761_600,
+            },
+            ServerMessage::TetoDaTela {
+                altura: 0,
+                quadros: 0,
+                ate: 0,
+            },
+        ] {
+            let quadro = encode(&teto).unwrap();
+            assert_eq!(decode::<ServerMessage>(&quadro).unwrap(), teto);
+        }
+    }
+
+    #[test]
+    fn o_que_nao_e_teto_nem_livre_e_recusado_nas_duas_direcoes() {
+        for (altura, quadros, ate) in [
+            (0, 30, 0),
+            (0, 0, 5),
+            (720, 0, 5),
+            (720, 61, 5),
+            (720, 30, 0),
+            (1921, 30, 5),
+        ] {
+            let teto = ServerMessage::TetoDaTela {
+                altura,
+                quadros,
+                ate,
+            };
+            let erro = ControlError::FieldOutOfRange {
+                field: "teto_da_tela",
+            };
+            assert_eq!(encode(&teto), Err(erro.clone()), "{teto:?}");
+            let mut quadro = vec![PROTOCOL_VERSION];
+            quadro = postcard::to_extend(&teto, quadro).unwrap();
+            assert_eq!(decode::<ServerMessage>(&quadro), Err(erro), "{teto:?}");
+        }
+    }
+
+    #[test]
+    fn o_teto_da_tela_nasce_no_18() {
+        assert_eq!(
+            crate::vocabulario::desde(&ServerMessage::TetoDaTela {
+                altura: 0,
+                quadros: 0,
+                ate: 0,
+            }),
+            18
+        );
+    }
+}
+
 /// O banner do servidor (protocolo 18): a referência vai e volta, o teto é o
 /// da capa, e o verbo de tirar não leva nada.
 #[cfg(test)]
@@ -6598,9 +6720,9 @@ mod o_vocabulario_e_a_versao {
             // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
             // importador do Discord, adiado — ADR 0077. 87: a `CegoLista`, no
             // 17 (a lista de quem tem a chave). 88: o `ServerBannerChanged`,
-            // no 18.
+            // no 18. 89: o `TetoDaTela`, também no 18 (o uso justo).
             ultima_variante::<ServerMessage>(),
-            88,
+            89,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6760,6 +6882,8 @@ mod o_vocabulario_e_a_versao {
         // **18 em 03/12/2026: o banner do servidor** (o 17 está publicado,
         // v2.0.1): o `RemoveServerBanner` (79) e o `ServerBannerChanged` (88);
         // os bytes vão pelo fluxo de imagem (`EnviarAoBanner`, `LerDoBanner`).
+        // E, de carona no mesmo 18 ainda não publicado, o `TetoDaTela` (89),
+        // o uso justo de tráfego.
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
             18,
@@ -7455,7 +7579,9 @@ mod mesa_de_texto {
                     // O 17: a lista de quem tem a chave.
                     "CegoLista",
                     // O 18: o banner do servidor.
-                    "ServerBannerChanged"
+                    "ServerBannerChanged",
+                    // O 18: o uso justo de tráfego.
+                    "TetoDaTela"
                 ][..]
             )
         );

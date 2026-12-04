@@ -44,6 +44,14 @@ pub const CODEC_H264_DA_CASCA: &str = "avc1.42E028";
 /// a voz da sala.
 pub const TETO_DA_CAMERA: (u32, u32) = (720, 30);
 
+/// **O teto da tela no uso justo**, em (altura, quadros): 720p a 30. É o
+/// degrau a que desce a transmissão de um servidor na VPS do SEELE que passou
+/// da franquia de tráfego do mês (`control::ServerMessage::TetoDaTela`), e é
+/// o mesmo número da câmera: o orçamento de referência de 720p
+/// ([`orcamento_de_referencia`] do degrau 1, 2,79 Mbps) contra os 6,24 Mbps
+/// de 1080p, menos da metade dos bytes por cópia.
+pub const TETO_DO_USO_JUSTO: (u32, u32) = (720, 30);
+
 /// **Quantos bits um quadro de cada degrau precisa para não sair borrado**, na
 /// ordem de [`DEGRAUS`]: 540p, 720p, 1080p.
 ///

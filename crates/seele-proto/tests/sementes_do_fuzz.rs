@@ -350,6 +350,15 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             }),
         }),
     );
+    // O 18: o teto da tela do uso justo (SEELE 2.0.2).
+    controle.insert(
+        "servidor-teto-da-tela".to_owned(),
+        quadro(&ServerMessage::TetoDaTela {
+            altura: 720,
+            quadros: 30,
+            ate: 1_798_761_600,
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

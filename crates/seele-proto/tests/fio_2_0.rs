@@ -1496,6 +1496,23 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
             "ServerBannerChanged.None",
             ServerMessage::ServerBannerChanged { banner: None },
         ),
+        // O 18: o uso justo de tráfego (SEELE 2.0.2).
+        (
+            "TetoDaTela",
+            ServerMessage::TetoDaTela {
+                altura: 720,
+                quadros: 30,
+                ate: 1_798_761_600,
+            },
+        ),
+        (
+            "TetoDaTela.Livre",
+            ServerMessage::TetoDaTela {
+                altura: 0,
+                quadros: 0,
+                ate: 0,
+            },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -2338,5 +2355,19 @@ fn o_banner_entra_no_18_nos_proximos_ordinais() {
     assert_eq!(posicao(do_servidor, "ServerBannerChanged"), 88);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
     assert_eq!(ServerMessage::RESERVADAS, &[86]);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+}
+
+/// **O teto da tela do uso justo entra no 18** (SEELE 2.0.2), de carona no
+/// número ainda não publicado: o `TetoDaTela` no ordinal 89 do servidor, logo
+/// depois do banner. Nenhuma variante nova no cliente.
+#[test]
+fn o_teto_da_tela_entra_no_18_depois_do_banner() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_servidor, "TetoDaTela"), 89);
+    assert_eq!(do_servidor.len(), 90);
+    assert_eq!(do_cliente.len(), 80);
     assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
 }

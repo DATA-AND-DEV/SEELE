@@ -207,6 +207,10 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // O banner do servidor (SEELE 2.0.2): o 18. Um par 17 (a 2.0.1) entra
         // como antes e não o recebe.
         ServerMessage::ServerBannerChanged { .. } => 18,
+        // O uso justo de tráfego (SEELE 2.0.2), de carona no 18 ainda não
+        // publicado. Um par 17 não o recebe; o servidor corta a abertura dele
+        // acima do teto com `ScreenShareOverHostUplink`, que ele entende.
+        ServerMessage::TetoDaTela { .. } => 18,
     }
 }
 

@@ -301,6 +301,18 @@ pub struct RecusaDoPerfil {
     pub campos: Vec<seele_proto::perfil::ErroDeCampo>,
 }
 
+/// O teto que o servidor pôs na tela (`ServerMessage::TetoDaTela`): até que
+/// altura e quantos quadros, e até quando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TetoDaTela {
+    /// A altura máxima, em pixels (720 no uso justo).
+    pub altura: u16,
+    /// Os quadros por segundo no máximo (30 no uso justo).
+    pub quadros: u8,
+    /// Quando o teto sai, em segundos UNIX: o 1º dia do mês seguinte.
+    pub ate: u64,
+}
+
 /// Everything this client knows about the server it is attached to.
 #[derive(Debug, Default, Clone)]
 pub struct Room {
@@ -508,6 +520,10 @@ pub struct Room {
     /// parando **porque o servidor não mediu**, que é o oposto do que a
     /// ausência quer dizer.
     pub caminho_de_quem_hospeda_bps: Option<u32>,
+    /// **O teto da tela deste servidor** (`ServerMessage::TetoDaTela`,
+    /// protocolo 18): o uso justo de tráfego de um servidor na VPS do SEELE.
+    /// `None` é livre, e é o que um servidor 17 nunca muda.
+    pub teto_da_tela: Option<TetoDaTela>,
     /// O último pedido de quadro-chave recebido, para quem está compartilhando.
     ///
     /// Uma vaga só, e não uma fila: §3.3 conta o que um quadro-chave custa —
@@ -838,6 +854,9 @@ impl Room {
         // servidor. Carregar a subida do anterior seria dimensionar o teto pela
         // casa errada, que é o defeito que o §5.1 mandou corrigir.
         self.caminho_de_quem_hospeda_bps = None;
+        // O teto da tela é do servidor desta conexão; um servidor novo diz o
+        // dele (ou nada, e aí é livre).
+        self.teto_da_tela = None;
         // E pelo mesmo motivo outra vez: a perda de subida é o que **este**
         // enlace estava perdendo, e o enlace acabou. Herdá-la faria a interface
         // acusar a rede nova pelo que a velha fez, e — pior — o servidor novo
@@ -2012,6 +2031,22 @@ impl Room {
             // isto é o painel da tela — o teto, e a frase que explica por que
             // ele apertou (§5.1) —, e não os números de RTT e perda que a
             // telemetria desenha.
+            // O uso justo (protocolo 18): altura zero é livre.
+            ServerMessage::TetoDaTela {
+                altura,
+                quadros,
+                ate,
+            } => {
+                let teto = (*altura != 0).then_some(TetoDaTela {
+                    altura: *altura,
+                    quadros: *quadros,
+                    ate: *ate,
+                });
+                if self.teto_da_tela != teto {
+                    self.teto_da_tela = teto;
+                    changed.telas = true;
+                }
+            }
             ServerMessage::HostUplink { bps } => {
                 let medido = (*bps != 0).then_some(*bps);
                 if self.caminho_de_quem_hospeda_bps != medido {
