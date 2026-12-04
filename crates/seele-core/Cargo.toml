@@ -184,6 +184,10 @@ str0m = { version = "=0.24.1", default-features = false }
 # (`tests/conta_no_aparelho.rs`) falar o contrato pelo HTTP de verdade. Só em
 # teste: o produto nunca o conhece (exceção nominal em `xtask/src/check_deps.rs`).
 seele-contas = { path = "../seele-contas" }
+# O banco do serviço de contas de teste, aberto direto para mexer numa imagem
+# do cofre e provar que o aparelho confere o sha256 (`tests/conta_no_aparelho.rs`).
+# A mesma versão do `seele-contas`, já no `Cargo.lock`.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 # A pasta de cada aparelho de teste. Já na árvore pelo `seele-server`.
 tempfile = "3.27.0"
 

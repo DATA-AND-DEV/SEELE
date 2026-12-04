@@ -858,13 +858,30 @@ impl Conta {
             tracing::warn!(erro = %format!("{erro:#}"), "as listas locais não leram ou gravaram");
             ErroDaConta::Disco
         };
+        let imagens = seele_conta::imagens::ChaveDasImagens::das_listas(&chave);
+        // O perfil inteiro que chegou: as imagens que este aparelho não tem
+        // vêm do cofre antes de aplicar. Sem rede no meio, a rodada para aqui,
+        // sem gravar nada, e a próxima tenta de novo.
+        for conteudo in &chegou {
+            if let listas::Conteudo::PerfilCompleto(perfil) = conteudo {
+                self.baixar_imagens(&cliente, &sessao, &imagens, perfil, fontes)
+                    .await?;
+            }
+        }
         fontes.aplicar(&chegou, &saiu).map_err(falha_de_disco)?;
+        // As imagens do perfil daqui que a conta ainda não tem sobem antes do
+        // item que aponta para elas.
+        let ids_na_conta = sincronia::ids_da_lista(&lista);
+        let (ids, subidas, perfil_falhou) = self
+            .subir_imagens(&cliente, &sessao, &imagens, &ids_na_conta, fontes)
+            .await?;
         sincronia::comparar(
             &mut lista,
             &chave,
             fontes,
             agora_ms(),
             &self.config.aparelho,
+            &ids,
         )
         .map_err(falha_de_disco)?;
         let envio = lista
@@ -873,10 +890,31 @@ impl Conta {
         let levou = envio.pedido.itens.len();
         if levou > 0 {
             let gravou = cliente.gravar_listas(&sessao, &envio.pedido).await;
-            let gravou = self.vencida(gravou)?;
+            let gravou = match self.vencida(gravou) {
+                Ok(gravou) => gravou,
+                Err(erro) => {
+                    // O item não foi: as imagens que subiram para ele sobram.
+                    self.apagar_imagens(&cliente, &sessao, &subidas).await;
+                    return Err(erro);
+                }
+            };
             lista.enviado(&envio, &gravou);
         }
+        // Gravado o item novo, as imagens que ele deixou de usar saem do
+        // cofre (e as que subiram e não entraram nele, também).
+        let usadas = sincronia::ids_da_lista(&lista);
+        let sobrando: Vec<String> = ids_na_conta
+            .values()
+            .chain(subidas.iter())
+            .filter(|id| !usadas.values().any(|usada| usada == *id))
+            .cloned()
+            .collect();
+        self.apagar_imagens(&cliente, &sessao, &sobrando).await;
         let agora = agora_ms();
+        let perfil_completo = fontes.perfil_completo_que_chegou();
+        let perfil = fontes
+            .perfil_que_chegou()
+            .filter(|_| perfil_antigo_e_mais_novo(&lista, &chave));
         self.mudar(|disco| {
             disco.lista = lista;
             disco.sincronizado_em = Some(agora);
@@ -885,8 +923,168 @@ impl Conta {
             trouxe: chegou.len().saturating_add(saiu.len()),
             levou,
             ilegiveis: juntou.ilegiveis.len(),
-            perfil: fontes.perfil_que_chegou(),
+            perfil,
+            perfil_completo,
+            perfil_falhou,
         })
+    }
+
+    /// Baixa do cofre as imagens do perfil que este aparelho não tem, abre e
+    /// confere cada uma contra o sha256 do perfil, e as entrega às fontes.
+    /// Uma imagem que não está no cofre, não abre ou não é a do perfil fica
+    /// de fora (dito no registro): o perfil chega sem ela.
+    async fn baixar_imagens(
+        &self,
+        cliente: &Cliente,
+        sessao: &str,
+        chave: &seele_conta::imagens::ChaveDasImagens,
+        perfil: &listas::PerfilCompleto,
+        fontes: &mut (dyn sincronia::FontesLocais + Send),
+    ) -> Result<(), ErroDaConta> {
+        for imagem in perfil.imagens() {
+            if fontes.tem_imagem(&imagem.sha256) {
+                continue;
+            }
+            if !seele_conta::imagens::id_valido(&imagem.id) {
+                tracing::warn!("uma imagem do perfil da conta tem um id que não é do cofre");
+                continue;
+            }
+            let cifrado = match cliente.ler_imagem(sessao, &imagem.id).await {
+                Ok(cifrado) => cifrado,
+                Err(ErroDaConta::Servico(codigo)) if codigo == "nao_encontrado" => {
+                    tracing::warn!("uma imagem do perfil da conta não está no cofre");
+                    continue;
+                }
+                Err(erro) => return self.vencida(Err(erro)),
+            };
+            match seele_conta::imagens::abrir(chave, &cifrado) {
+                Ok(aberta) if aberta.sha256 == imagem.sha256 => {
+                    fontes
+                        .guardar_imagem(&imagem.sha256, &aberta.bytes)
+                        .map_err(|erro| {
+                            tracing::warn!(erro = %format!("{erro:#}"), "a imagem do perfil não gravou");
+                            ErroDaConta::Disco
+                        })?;
+                }
+                Ok(_) => tracing::warn!("uma imagem do cofre não é a que o perfil da conta diz"),
+                Err(erro) => tracing::warn!(?erro, "uma imagem do cofre não abriu"),
+            }
+        }
+        Ok(())
+    }
+
+    /// Sobe ao cofre as imagens do perfil daqui que a conta ainda não tem
+    /// (`ids_na_conta`, por sha256). Devolve os ids por sha256 para o item,
+    /// os ids que subiram agora, e a falha do perfil, se uma imagem não subiu:
+    /// então o perfil sai desta rodada (o resto das listas segue) e o que
+    /// subiu para ele é apagado. Na cota, as imagens que nenhum perfil usa
+    /// (de uma corrida entre dois aparelhos) saem antes de tentar de novo.
+    async fn subir_imagens(
+        &self,
+        cliente: &Cliente,
+        sessao: &str,
+        chave: &seele_conta::imagens::ChaveDasImagens,
+        ids_na_conta: &std::collections::BTreeMap<String, String>,
+        fontes: &mut (dyn sincronia::FontesLocais + Send),
+    ) -> Result<
+        (
+            std::collections::BTreeMap<String, String>,
+            Vec<String>,
+            Option<String>,
+        ),
+        ErroDaConta,
+    > {
+        let mut ids = ids_na_conta.clone();
+        let mut subidas = Vec::new();
+        let Some(local) = fontes.perfil_completo() else {
+            return Ok((ids, subidas, None));
+        };
+        let mut limpou = false;
+        let mut falha = None;
+        for imagem in local.imagens() {
+            if ids.contains_key(&imagem.sha256) {
+                continue;
+            }
+            let Some(bytes) = fontes.imagem(&imagem.sha256) else {
+                falha = Some("imagem_sumiu".to_owned());
+                break;
+            };
+            let selada =
+                match seele_conta::imagens::selar(chave, &imagem.tipo, &bytes, &mut AcasoDoSistema)
+                {
+                    Ok(selada) => selada,
+                    Err(erro) => {
+                        tracing::warn!(?erro, "uma imagem do perfil não selou");
+                        falha = Some("imagem_invalida".to_owned());
+                        break;
+                    }
+                };
+            let id = seele_conta::imagens::novo_id(&mut AcasoDoSistema);
+            let mut gravou = cliente
+                .gravar_imagem(sessao, &id, selada.cifrado.clone())
+                .await;
+            if gravou == Err(ErroDaConta::Cota) && !limpou {
+                limpou = true;
+                let usadas: Vec<String> = ids.values().chain(subidas.iter()).cloned().collect();
+                self.limpar_imagens_soltas(cliente, sessao, &usadas).await;
+                gravou = cliente.gravar_imagem(sessao, &id, selada.cifrado).await;
+            }
+            match gravou {
+                Ok(()) => {
+                    ids.insert(imagem.sha256.clone(), id.clone());
+                    subidas.push(id);
+                }
+                Err(ErroDaConta::SessaoVencida) => {
+                    self.apagar_imagens(cliente, sessao, &subidas).await;
+                    return self.vencida(Err(ErroDaConta::SessaoVencida));
+                }
+                Err(erro) => {
+                    tracing::info!(erro = %erro, "uma imagem do perfil não subiu ao cofre");
+                    falha = Some(erro.codigo().to_owned());
+                    break;
+                }
+            }
+        }
+        if falha.is_some() {
+            fontes.sem_perfil_completo();
+            self.apagar_imagens(cliente, sessao, &subidas).await;
+            subidas.clear();
+            return Ok((ids_na_conta.clone(), subidas, falha));
+        }
+        Ok((ids, subidas, None))
+    }
+
+    /// Apaga imagens do cofre, sem parar a rodada: uma que não sai fica para
+    /// a limpeza da cota ([`Self::limpar_imagens_soltas`]).
+    async fn apagar_imagens(&self, cliente: &Cliente, sessao: &str, ids: &[String]) {
+        for id in ids {
+            match cliente.apagar_imagem(sessao, id).await {
+                Ok(()) => {}
+                Err(ErroDaConta::Servico(codigo)) if codigo == "nao_encontrado" => {}
+                Err(erro) => {
+                    tracing::info!(erro = %erro, "uma imagem velha do perfil ficou no cofre")
+                }
+            }
+        }
+    }
+
+    /// A cota do cofre encheu: as imagens que nenhum perfil usa (`usadas`)
+    /// saem. A lista do cofre vem do `GET /v1/exportar`, a única rota que a
+    /// dá; é rara (só na cota), então o custo dela não pesa.
+    async fn limpar_imagens_soltas(&self, cliente: &Cliente, sessao: &str, usadas: &[String]) {
+        let Ok(exportado) = cliente.exportar(sessao).await else {
+            return;
+        };
+        let soltas: Vec<String> = exportado
+            .get("imagens")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|imagem| imagem.get("id").and_then(serde_json::Value::as_str))
+            .filter(|id| !usadas.iter().any(|usada| usada == id))
+            .map(ToOwned::to_owned)
+            .collect();
+        self.apagar_imagens(cliente, sessao, &soltas).await;
     }
 
     /// Os servidores da conta, como a última sincronização os deixou: os
@@ -907,6 +1105,38 @@ impl Conta {
     #[must_use]
     pub fn home(&self) -> &Path {
         &self.config.home
+    }
+}
+
+/// O perfil antigo (só o nome) mudou depois do perfil inteiro? É o caso de um
+/// app 2.0.1, que só conhece o antigo, trocar o nome: o nome dele vale por
+/// cima. Sem perfil inteiro na conta, vale o antigo.
+fn perfil_antigo_e_mais_novo(lista: &Lista, chave: &listas::ChaveDasListas) -> bool {
+    let quando = |conteudo: listas::Conteudo| {
+        lista
+            .registro(&chave.id_do_item(&conteudo))
+            .filter(|r| r.conteudo.is_some())
+            .map(|r| r.mudado_em)
+    };
+    let antigo = quando(listas::Conteudo::Perfil(listas::Perfil {
+        nome: None,
+        avatar: None,
+        banner: None,
+    }));
+    let inteiro = quando(listas::Conteudo::PerfilCompleto(listas::PerfilCompleto {
+        revisao: 0,
+        nome_exibido: String::new(),
+        pronomes: String::new(),
+        status: String::new(),
+        bio: String::new(),
+        cor: String::new(),
+        efeito: String::new(),
+        foto: None,
+        capa: None,
+    }));
+    match (antigo, inteiro) {
+        (Some(antigo), Some(inteiro)) => antigo > inteiro,
+        _ => true,
     }
 }
 

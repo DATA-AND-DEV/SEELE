@@ -19,9 +19,19 @@
 //! - **Servidores hospedados** neste aparelho, dados pela casca: nos outros
 //!   aparelhos aparecem como «hospedado no PC X» ([`super::Conta::servidores_da_conta`])
 //!   e **não** entram nos conhecidos de lá (o banco não sai daqui).
-//! - **O perfil** (o nome; a foto e a capa passam do teto de 64 KiB de um item
-//!   e ficam por aparelho), dado pela casca e devolvido a ela quando mudou na
-//!   conta ([`Sincronizou::perfil`]).
+//! - **O perfil** antigo (só o nome, para o app 2.0.1), dado pela casca e
+//!   devolvido a ela quando mudou na conta ([`Sincronizou::perfil`]) e é mais
+//!   novo que o perfil inteiro.
+//! - **O perfil inteiro** (desde a 2.0.2, [`PerfilCompleto`]): os textos, a
+//!   cor, o efeito e a foto e a capa. As imagens passam do teto de 64 KiB de
+//!   um item: vão seladas para o cofre de imagens do serviço
+//!   (`seele_conta::imagens`), e o item leva o id no cofre e o sha256 de cada
+//!   uma. A rodada **sobe** as imagens que a conta ainda não tem antes de
+//!   gravar o item, **baixa** as que este aparelho não tem (pelo sha256, nada
+//!   se baixa duas vezes) e confere cada uma contra o sha256 do item, e
+//!   **apaga** do cofre as que o item novo deixou de usar, depois de gravado.
+//!   O perfil que chegou volta para a casca ([`Sincronizou::perfil_completo`]),
+//!   que o aplica ao perfil padrão.
 //! - Preferências: nenhuma nesta entrega. As que fazem sentido entre aparelhos
 //!   (tema, idioma) ainda moram na webview, não no núcleo.
 //!
@@ -29,7 +39,9 @@
 //!
 //! [`FontesLocais::representa`]: um servidor hospedado noutro aparelho, ou um
 //! item de tipo que esta versão não conhece, nunca é apagado por não estar
-//! aqui.
+//! aqui. E o perfil inteiro nunca é apagado por faltar
+//! ([`FontesLocais::apaga_se_sumir`]): um aparelho que nunca salvou o perfil
+//! padrão não o leva, e nem por isso tira o da conta.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -38,7 +50,9 @@ use anyhow::{Context, Result};
 use base64::Engine as _;
 use serde::Serialize;
 
-use seele_conta::listas::{Amigo, ChaveDasListas, Conteudo, Lista, Perfil, Servidor};
+use seele_conta::listas::{
+    Amigo, ChaveDasListas, Conteudo, Lista, Perfil, PerfilCompleto, Servidor,
+};
 
 use crate::agenda::Agenda;
 use crate::conhecidos::Conhecidos;
@@ -77,6 +91,51 @@ pub trait FontesLocais {
     fn perfil_que_chegou(&self) -> Option<Perfil> {
         None
     }
+
+    /// Um item que [`Self::representa`] e sumiu daqui vira marca de apagado?
+    /// Por padrão, sim.
+    fn apaga_se_sumir(&self, conteudo: &Conteudo) -> bool {
+        self.representa(conteudo)
+    }
+
+    /// O perfil inteiro deste aparelho, se ele entra nesta rodada. As imagens
+    /// podem vir com o `id` vazio: o id no cofre é da rodada.
+    fn perfil_completo(&self) -> Option<PerfilCompleto> {
+        None
+    }
+
+    /// Tira o perfil inteiro desta rodada (as imagens dele não subiram): ele
+    /// fica para a próxima, e o resto das listas segue.
+    fn sem_perfil_completo(&mut self) {}
+
+    /// O perfil inteiro que chegou da conta, se mudou: a casca o aplica.
+    fn perfil_completo_que_chegou(&self) -> Option<PerfilCompleto> {
+        None
+    }
+
+    /// Este aparelho já tem a imagem de `sha256`? Uma que ele tem não se
+    /// baixa.
+    fn tem_imagem(&self, sha256: &str) -> bool {
+        let _ = sha256;
+        false
+    }
+
+    /// Os bytes da imagem de `sha256`, conferidos contra ele.
+    fn imagem(&self, sha256: &str) -> Option<Vec<u8>> {
+        let _ = sha256;
+        None
+    }
+
+    /// Guarda uma imagem que veio do cofre, já aberta e conferida contra o
+    /// `sha256` do perfil.
+    ///
+    /// # Errors
+    ///
+    /// O disco recusou gravar.
+    fn guardar_imagem(&mut self, sha256: &str, bytes: &[u8]) -> Result<()> {
+        let _ = (sha256, bytes);
+        Ok(())
+    }
 }
 
 /// O que uma rodada fez.
@@ -88,8 +147,57 @@ pub struct Sincronizou {
     pub levou: usize,
     /// Itens da conta que não abriram (outra chave, bytes mexidos).
     pub ilegiveis: usize,
-    /// O perfil da conta, quando ele mudou: a casca o aplica.
+    /// O perfil antigo (só o nome), quando ele mudou na conta e é mais novo
+    /// que o perfil inteiro (um app 2.0.1 trocou o nome): a casca aplica o
+    /// nome.
     pub perfil: Option<Perfil>,
+    /// O perfil inteiro da conta, quando ele mudou: a casca o aplica ao perfil
+    /// padrão (as imagens já estão na pasta das imagens, pelo sha256).
+    pub perfil_completo: Option<PerfilCompleto>,
+    /// O perfil inteiro daqui não subiu nesta rodada (o código da falha: uma
+    /// imagem que não coube na cota, ou que sumiu do disco). O resto subiu.
+    pub perfil_falhou: Option<String>,
+}
+
+/// O perfil inteiro como ele vai para a conta: cada imagem com o id dela no
+/// cofre (`ids`, por sha256) e a revisão contada sobre a da conta. Quando o
+/// conteúdo é o mesmo que a conta já tem, é o da conta, como está: nada muda.
+pub(crate) fn perfil_para_a_conta(
+    mut local: PerfilCompleto,
+    na_conta: Option<&PerfilCompleto>,
+    ids: &BTreeMap<String, String>,
+) -> PerfilCompleto {
+    if let Some(na_conta) = na_conta.filter(|c| c.mesmo_conteudo(&local)) {
+        return na_conta.clone();
+    }
+    for imagem in local.foto.iter_mut().chain(local.capa.iter_mut()) {
+        if let Some(id) = ids.get(&imagem.sha256) {
+            imagem.id.clone_from(id);
+        }
+    }
+    local.revisao = na_conta.map_or(1, |c| c.revisao.saturating_add(1));
+    local
+}
+
+/// O perfil inteiro da lista, se há.
+pub(crate) fn perfil_completo_da_lista(lista: &Lista) -> Option<&PerfilCompleto> {
+    lista.itens().find_map(|(_, conteudo)| match conteudo {
+        Conteudo::PerfilCompleto(perfil) => Some(perfil),
+        _ => None,
+    })
+}
+
+/// Os ids no cofre das imagens do perfil inteiro da lista, por sha256.
+pub(crate) fn ids_da_lista(lista: &Lista) -> BTreeMap<String, String> {
+    perfil_completo_da_lista(lista)
+        .map(|perfil| {
+            perfil
+                .imagens()
+                .filter(|i| !i.id.is_empty())
+                .map(|i| (i.sha256.clone(), i.id.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// O que a rodada aplica e compara, sobre uma [`Lista`]: o miolo de
@@ -100,11 +208,22 @@ pub(crate) fn comparar(
     fontes: &dyn FontesLocais,
     agora_ms: u64,
     aparelho: &str,
+    ids_das_imagens: &BTreeMap<String, String>,
 ) -> Result<()> {
     let locais = fontes.ler()?;
     let mut vistos = std::collections::BTreeSet::new();
     for local in locais {
         let id = chave.id_do_item(&local);
+        let local = match (local, lista.conteudo(&id)) {
+            (Conteudo::PerfilCompleto(perfil), na_conta) => {
+                let na_conta = match na_conta {
+                    Some(Conteudo::PerfilCompleto(c)) => Some(c),
+                    _ => None,
+                };
+                Conteudo::PerfilCompleto(perfil_para_a_conta(perfil, na_conta, ids_das_imagens))
+            }
+            (local, _) => local,
+        };
         let completo = fontes.completar(local, lista.conteudo(&id));
         if lista.conteudo(&id) != Some(&completo) {
             lista.mudar(chave, completo, agora_ms, aparelho);
@@ -113,7 +232,7 @@ pub(crate) fn comparar(
     }
     let sumidos: Vec<String> = lista
         .itens()
-        .filter(|(id, conteudo)| !vistos.contains(*id) && fontes.representa(conteudo))
+        .filter(|(id, conteudo)| !vistos.contains(*id) && fontes.apaga_se_sumir(conteudo))
         .map(|(id, _)| id.to_owned())
         .collect();
     for id in sumidos {
@@ -157,6 +276,10 @@ pub struct FontesDaLinha {
     hospedados: Vec<Servidor>,
     perfil: Option<Perfil>,
     perfil_que_chegou: Option<Perfil>,
+    /// O perfil inteiro: se ele entra nas rodadas, o daqui (`None`: este
+    /// aparelho nunca salvou um) e a pasta das imagens por sha256.
+    perfil_completo: Option<(Option<PerfilCompleto>, PathBuf)>,
+    perfil_completo_que_chegou: Option<PerfilCompleto>,
 }
 
 impl FontesDaLinha {
@@ -171,7 +294,31 @@ impl FontesDaLinha {
             hospedados: Vec::new(),
             perfil: None,
             perfil_que_chegou: None,
+            perfil_completo: None,
+            perfil_completo_que_chegou: None,
         }
+    }
+
+    /// O perfil inteiro entra nas rodadas: `perfil` é o deste aparelho
+    /// (`None` quando ele nunca salvou o perfil padrão: nada sobe, e o da
+    /// conta chega), e `pasta_das_imagens` é onde as imagens moram, cada uma
+    /// num arquivo com o sha256 dela por nome (a pasta do perfil padrão). As
+    /// que chegam da conta são gravadas ali.
+    #[must_use]
+    pub fn com_perfil_completo(
+        mut self,
+        perfil: Option<PerfilCompleto>,
+        pasta_das_imagens: PathBuf,
+    ) -> Self {
+        self.perfil_completo = Some((perfil, pasta_das_imagens));
+        self
+    }
+
+    /// O arquivo da imagem de `sha256`: só 64 hexadecimais viram caminho.
+    fn arquivo_da_imagem(&self, sha256: &str) -> Option<PathBuf> {
+        let (_, pasta) = self.perfil_completo.as_ref()?;
+        (sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| pasta.join(sha256.to_ascii_lowercase()))
     }
 
     /// Os servidores hospedados neste aparelho (`hospedado_em` é posto aqui,
@@ -246,6 +393,9 @@ impl FontesLocais for FontesDaLinha {
         if let Some(perfil) = &self.perfil {
             itens.push(Conteudo::Perfil(perfil.clone()));
         }
+        if let Some((Some(perfil), _)) = &self.perfil_completo {
+            itens.push(Conteudo::PerfilCompleto(perfil.clone()));
+        }
         Ok(itens)
     }
 
@@ -257,9 +407,8 @@ impl FontesLocais for FontesDaLinha {
                 Some(onde) => *onde == self.aparelho,
             },
             Conteudo::Perfil(_) => self.perfil.is_some(),
-            Conteudo::PerfilCompleto(_) | Conteudo::Preferencia(_) | Conteudo::Desconhecido => {
-                false
-            }
+            Conteudo::PerfilCompleto(_) => self.perfil_completo.is_some(),
+            Conteudo::Preferencia(_) | Conteudo::Desconhecido => false,
         }
     }
 
@@ -312,6 +461,12 @@ impl FontesLocais for FontesDaLinha {
                     self.perfil = Some(perfil.clone());
                     self.perfil_que_chegou = Some(perfil.clone());
                 }
+                Conteudo::PerfilCompleto(perfil) => {
+                    if let Some((daqui, _)) = &mut self.perfil_completo {
+                        *daqui = Some(perfil.clone());
+                    }
+                    self.perfil_completo_que_chegou = Some(perfil.clone());
+                }
                 _ => {}
             }
         }
@@ -340,5 +495,40 @@ impl FontesLocais for FontesDaLinha {
 
     fn perfil_que_chegou(&self) -> Option<Perfil> {
         self.perfil_que_chegou.clone()
+    }
+
+    fn apaga_se_sumir(&self, conteudo: &Conteudo) -> bool {
+        !matches!(conteudo, Conteudo::PerfilCompleto(_)) && self.representa(conteudo)
+    }
+
+    fn perfil_completo(&self) -> Option<PerfilCompleto> {
+        self.perfil_completo.as_ref().and_then(|(p, _)| p.clone())
+    }
+
+    fn sem_perfil_completo(&mut self) {
+        if let Some((daqui, _)) = &mut self.perfil_completo {
+            *daqui = None;
+        }
+    }
+
+    fn perfil_completo_que_chegou(&self) -> Option<PerfilCompleto> {
+        self.perfil_completo_que_chegou.clone()
+    }
+
+    fn tem_imagem(&self, sha256: &str) -> bool {
+        self.arquivo_da_imagem(sha256).is_some_and(|a| a.is_file())
+    }
+
+    fn imagem(&self, sha256: &str) -> Option<Vec<u8>> {
+        let bytes = std::fs::read(self.arquivo_da_imagem(sha256)?).ok()?;
+        (seele_conta::imagens::sha256_hex(&bytes) == sha256.to_ascii_lowercase()).then_some(bytes)
+    }
+
+    fn guardar_imagem(&mut self, sha256: &str, bytes: &[u8]) -> Result<()> {
+        let arquivo = self
+            .arquivo_da_imagem(sha256)
+            .context("uma imagem sem sha256 válido")?;
+        crate::arquivo_local::gravar(&arquivo, bytes, |_| true)
+            .with_context(|| format!("a imagem {sha256} do perfil não gravou"))
     }
 }

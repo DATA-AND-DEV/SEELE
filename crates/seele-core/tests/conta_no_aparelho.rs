@@ -34,6 +34,10 @@ struct Servidor {
 
 impl Servidor {
     async fn subir() -> Self {
+        Self::subir_com(Limites::padrao()).await
+    }
+
+    async fn subir_com(limites: Limites) -> Self {
         let pasta = tempfile::tempdir().unwrap();
         let correio = CorreioMemoria::default();
         let config = Config {
@@ -41,7 +45,7 @@ impl Servidor {
             url_publica: "https://contas.exemplo".to_owned(),
             argon: ParametrosArgon::para_teste(),
             confiar_proxy: false,
-            limites: Limites::padrao(),
+            limites,
             origens: Vec::new(),
             premium_ligado: false,
             plataforma: seele_contas::Plataforma::default(),
@@ -621,5 +625,263 @@ mod listas {
         let mut nomes: Vec<_> = amigos(&pc).into_iter().filter_map(|(_, n)| n).collect();
         nomes.sort();
         assert_eq!(nomes, ["Maria", "Rafa"]);
+    }
+}
+
+/// **O perfil inteiro na conta** (desde a 2.0.2): os textos e a foto e a capa
+/// saem de um aparelho e chegam iguais ao outro, as imagens pelo cofre.
+mod perfil_completo {
+    use super::*;
+    use seele_conta::imagens::sha256_hex;
+    use seele_core::conta::listas::{Imagem, PerfilCompleto};
+    use seele_core::conta::sincronia::FontesDaLinha;
+
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+    const GIF: &[u8] = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;";
+    const WEBP: &[u8] = b"RIFF\x0c\x00\x00\x00WEBPVP8 ";
+
+    /// A pasta das imagens do perfil padrão de uma casa.
+    fn pasta(casa: &Casa) -> PathBuf {
+        casa.arquivo("perfil-padrao").join("imagens")
+    }
+
+    /// Guarda a imagem na pasta, pelo sha256, e devolve a referência sem id
+    /// (como o app a monta do perfil padrão).
+    fn guardada(casa: &Casa, bytes: &[u8], tipo: &str) -> Imagem {
+        let sha256 = sha256_hex(bytes);
+        std::fs::create_dir_all(pasta(casa)).unwrap();
+        std::fs::write(pasta(casa).join(&sha256), bytes).unwrap();
+        Imagem {
+            id: String::new(),
+            tipo: tipo.to_owned(),
+            bytes: bytes.len() as u32,
+            sha256,
+        }
+    }
+
+    fn perfil(foto: Option<Imagem>, capa: Option<Imagem>) -> PerfilCompleto {
+        PerfilCompleto {
+            revisao: 7,
+            nome_exibido: "Ana".to_owned(),
+            pronomes: "ela/dela".to_owned(),
+            status: "no ar".to_owned(),
+            bio: "um\ndois".to_owned(),
+            cor: "#b48cff".to_owned(),
+            efeito: "Brilho".to_owned(),
+            foto,
+            capa,
+        }
+    }
+
+    fn fontes(casa: &Casa, aparelho: &str, perfil: Option<PerfilCompleto>) -> FontesDaLinha {
+        FontesDaLinha::nova(casa.caminho(), aparelho).com_perfil_completo(perfil, pasta(casa))
+    }
+
+    async fn imagens_no_cofre(conta: &Conta) -> Vec<String> {
+        let exportado: serde_json::Value =
+            serde_json::from_str(&conta.exportar().await.unwrap()).unwrap();
+        exportado["imagens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    async fn dois_aparelhos(servidor: &Servidor) -> (Casa, Conta, Casa, Conta) {
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+        (pc, conta_pc, nb, conta_nb)
+    }
+
+    #[tokio::test]
+    async fn o_perfil_com_foto_e_capa_sai_de_um_aparelho_e_chega_igual_ao_outro() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+
+        // O PC salvou o perfil padrão com foto e capa.
+        let daqui = perfil(
+            Some(guardada(&pc, PNG, "image/png")),
+            Some(guardada(&pc, GIF, "image/gif")),
+        );
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui.clone())))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+        assert_eq!(feito.perfil_falhou, None);
+        assert_eq!(imagens_no_cofre(&conta_pc).await.len(), 2);
+
+        // O notebook nunca salvou um perfil: não leva nada, e recebe tudo.
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", None))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 0, "o notebook levou um perfil que não tinha");
+        let chegou = feito.perfil_completo.expect("o perfil inteiro chegou");
+        assert!(chegou.mesmo_conteudo(&daqui), "{chegou:?}");
+        assert_eq!(chegou.revisao, 1, "a revisão é a da conta");
+        assert!(chegou
+            .imagens()
+            .all(|i| seele_conta::imagens::id_valido(&i.id)));
+        for bytes in [PNG, GIF] {
+            assert_eq!(
+                std::fs::read(pasta(&nb).join(sha256_hex(bytes))).unwrap(),
+                bytes,
+                "a imagem não chegou igual"
+            );
+        }
+        // Aplicado o perfil, a próxima rodada não muda nada.
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Some(chegou.clone())))
+            .await
+            .unwrap();
+        assert_eq!((feito.trouxe, feito.levou), (0, 0), "{feito:?}");
+
+        // O notebook troca a capa: a nova sobe, a velha sai do cofre, e o PC
+        // baixa só a nova (a foto ele já tem).
+        let mut trocado = chegou.clone();
+        trocado.capa = Some(guardada(&nb, WEBP, "image/webp"));
+        trocado.bio = "trocada no notebook".to_owned();
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", Some(trocado.clone())))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+        let no_cofre = imagens_no_cofre(&conta_nb).await;
+        assert_eq!(
+            no_cofre.len(),
+            2,
+            "a capa velha ficou no cofre: {no_cofre:?}"
+        );
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui)))
+            .await
+            .unwrap();
+        let no_pc = feito.perfil_completo.expect("a troca chegou ao PC");
+        assert!(no_pc.mesmo_conteudo(&trocado));
+        assert_eq!(no_pc.revisao, 2);
+        assert_eq!(
+            feito.levou, 0,
+            "o PC regravou o perfil que acabou de receber"
+        );
+        assert_eq!(
+            std::fs::read(pasta(&pc).join(sha256_hex(WEBP))).unwrap(),
+            WEBP
+        );
+    }
+
+    /// **Sem espaço no cofre, o perfil espera e o resto segue**: a falha é
+    /// dita, nada fica pela metade (nem item sem imagem, nem imagem solta).
+    #[tokio::test]
+    async fn sem_espaco_no_cofre_o_perfil_fica_para_depois_e_o_resto_sobe() {
+        let servidor = Servidor::subir_com(Limites {
+            bytes_de_imagens_por_conta: 50,
+            ..Limites::padrao()
+        })
+        .await;
+        let (pc, conta_pc, _nb, _conta_nb) = dois_aparelhos(&servidor).await;
+        seele_core::agenda::Agenda::abrir(pc.arquivo("agenda"))
+            .unwrap()
+            .adicionar_amigo(seele_core::Codigo::da_chave(&[33; 32]), "Maria")
+            .unwrap();
+        let mut grande = PNG.to_vec();
+        grande.resize(200, 0);
+        let daqui = perfil(Some(guardada(&pc, &grande, "image/png")), None);
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui)))
+            .await
+            .unwrap();
+        assert_eq!(feito.perfil_falhou.as_deref(), Some("cota"));
+        assert_eq!(feito.levou, 1, "a amiga não subiu: {feito:?}");
+        assert!(imagens_no_cofre(&conta_pc).await.is_empty());
+    }
+
+    /// **Uma imagem mexida no cofre não entra**: o perfil chega, e a imagem que
+    /// não é a do sha256 dele fica de fora.
+    #[tokio::test]
+    async fn uma_imagem_que_nao_confere_com_o_sha256_fica_de_fora() {
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let daqui = perfil(Some(guardada(&pc, PNG, "image/png")), None);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui)))
+            .await
+            .unwrap();
+        // Troca os bytes guardados no cofre pelos de outra imagem da mesma conta.
+        let banco = rusqlite::Connection::open(&servidor.servico.config().banco).unwrap();
+        let chave = seele_conta::imagens::ChaveDasImagens::da_identidade(&[7; 32]);
+        struct Zeros;
+        impl seele_conta::Aleatorio for Zeros {
+            fn preencher(&mut self, destino: &mut [u8]) {
+                destino.fill(0);
+            }
+        }
+        let outra = seele_conta::imagens::selar(&chave, "image/gif", GIF, &mut Zeros).unwrap();
+        banco
+            .execute("UPDATE imagens SET cifrado = ?1", [outra.cifrado])
+            .unwrap();
+        let feito = conta_nb
+            .sincronizar(&mut fontes(&nb, "notebook", None))
+            .await
+            .unwrap();
+        assert!(feito.perfil_completo.is_some());
+        assert!(!pasta(&nb).join(sha256_hex(GIF)).exists());
+        assert!(!pasta(&nb).join(sha256_hex(PNG)).exists());
+    }
+
+    /// **Um app 2.0.1 só conhece o `perfil` antigo** e o regrava com o nome:
+    /// o item inteiro fica como estava (ninguém o apaga), e o nome novo, mais
+    /// novo que ele, volta para a casca aplicar por cima. Quando os dois mudam
+    /// juntos (o mesmo aparelho 2.0.2), vale o inteiro.
+    #[tokio::test]
+    async fn o_nome_trocado_por_um_app_2_0_1_vale_por_cima_do_perfil_inteiro() {
+        use seele_core::conta::listas::Perfil;
+        let servidor = Servidor::subir().await;
+        let (pc, conta_pc, nb, conta_nb) = dois_aparelhos(&servidor).await;
+        let nome = |n: &str| {
+            Some(Perfil {
+                nome: Some(n.to_owned()),
+                avatar: None,
+                banner: None,
+            })
+        };
+        let daqui = perfil(Some(guardada(&pc, PNG, "image/png")), None);
+        conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui.clone())).com_perfil(nome("Ana")))
+            .await
+            .unwrap();
+        // O notebook faz as vezes do 2.0.1: o perfil antigo, e nada do inteiro.
+        let como_2_0_1 = || FontesDaLinha::nova(nb.caminho(), "notebook 2.0.1");
+        let feito = conta_nb
+            .sincronizar(&mut como_2_0_1().com_perfil(nome("Ana")))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 0);
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let feito = conta_nb
+            .sincronizar(&mut como_2_0_1().com_perfil(nome("Ana Maria")))
+            .await
+            .unwrap();
+        assert_eq!(feito.levou, 1, "{feito:?}");
+
+        let feito = conta_pc
+            .sincronizar(&mut fontes(&pc, "PC", Some(daqui.clone())).com_perfil(nome("Ana")))
+            .await
+            .unwrap();
+        assert_eq!(
+            feito.perfil.and_then(|p| p.nome).as_deref(),
+            Some("Ana Maria"),
+            "o nome do 2.0.1 não chegou"
+        );
+        assert_eq!(feito.perfil_completo, None, "o inteiro não mudou");
+        assert!(
+            !imagens_no_cofre(&conta_pc).await.is_empty(),
+            "o 2.0.1 apagou a foto"
+        );
     }
 }

@@ -78,13 +78,32 @@ impl Cliente {
         corpo: Option<Vec<u8>>,
         sessao: Option<&str>,
     ) -> Result<T, ErroDaConta> {
+        let corpo = corpo.map(|corpo| (corpo, "application/json"));
+        let bytes = self.pedir_bytes(metodo, caminho, corpo, sessao).await?;
+        let bytes = if bytes.is_empty() {
+            b"null".to_vec()
+        } else {
+            bytes
+        };
+        serde_json::from_slice(&bytes).map_err(|_| ErroDaConta::Servico("formato".to_owned()))
+    }
+
+    /// Um pedido, com a resposta de sucesso em bytes, como veio: o JSON das
+    /// rotas comuns, ou a imagem cifrada do cofre. `corpo` leva o tipo dele.
+    async fn pedir_bytes(
+        &self,
+        metodo: reqwest::Method,
+        caminho: &str,
+        corpo: Option<(Vec<u8>, &'static str)>,
+        sessao: Option<&str>,
+    ) -> Result<Vec<u8>, ErroDaConta> {
         let mut pedido = self
             .http
             .request(metodo, format!("{}{caminho}", self.base))
             .header(reqwest::header::ACCEPT, "application/json");
-        if let Some(corpo) = corpo {
+        if let Some((corpo, tipo)) = corpo {
             pedido = pedido
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::CONTENT_TYPE, tipo)
                 .body(corpo);
         }
         if let Some(sessao) = sessao {
@@ -104,13 +123,7 @@ impl Cliente {
             bytes.extend_from_slice(&pedaco);
         }
         if status.is_success() {
-            let bytes = if bytes.is_empty() {
-                b"null".to_vec()
-            } else {
-                bytes
-            };
-            return serde_json::from_slice(&bytes)
-                .map_err(|_| ErroDaConta::Servico("formato".to_owned()));
+            return Ok(bytes);
         }
         let codigo = serde_json::from_slice::<ErroDaApi>(&bytes)
             .map(|erro| erro.erro)
@@ -241,6 +254,47 @@ impl Cliente {
         pedido: &PedidoGravarListas,
     ) -> Result<RespostaGravarListas, ErroDaConta> {
         self.post(api::rotas::LISTAS, pedido, Some(sessao)).await
+    }
+
+    /// `PUT /v1/imagens/{id}`: guarda uma imagem cifrada no cofre (o corpo é
+    /// o cifrado, cru). O `id` já passou por `seele_conta::imagens::id_valido`.
+    pub(crate) async fn gravar_imagem(
+        &self,
+        sessao: &str,
+        id: &str,
+        cifrado: Vec<u8>,
+    ) -> Result<(), ErroDaConta> {
+        self.pedir_bytes(
+            reqwest::Method::PUT,
+            &api::rotas::imagem(id),
+            Some((cifrado, "application/octet-stream")),
+            Some(sessao),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// `GET /v1/imagens/{id}`: a imagem cifrada, crua.
+    pub(crate) async fn ler_imagem(&self, sessao: &str, id: &str) -> Result<Vec<u8>, ErroDaConta> {
+        self.pedir_bytes(
+            reqwest::Method::GET,
+            &api::rotas::imagem(id),
+            None,
+            Some(sessao),
+        )
+        .await
+    }
+
+    /// `DELETE /v1/imagens/{id}`.
+    pub(crate) async fn apagar_imagem(&self, sessao: &str, id: &str) -> Result<(), ErroDaConta> {
+        self.pedir_bytes(
+            reqwest::Method::DELETE,
+            &api::rotas::imagem(id),
+            None,
+            Some(sessao),
+        )
+        .await
+        .map(drop)
     }
 
     /// `GET /v1/exportar`, como veio.
