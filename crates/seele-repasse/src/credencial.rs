@@ -26,8 +26,15 @@ const VIDA_DA_NONCE: Duration = Duration::from_secs(600);
 pub(crate) struct Emitida {
     pub(crate) chave: [u8; 16],
     pub(crate) par: [SocketAddr; 2],
+    /// A conta que paga a banda desta credencial (o modo de serviço); `None`
+    /// na ponte de um amigo, que só tem os tetos do repasse inteiro.
+    pub(crate) conta: Option<Conta>,
     vence: Instant,
 }
+
+/// A conta de quem pediu a credencial, no modo de serviço: a chave pública da
+/// identidade (32 bytes).
+pub type Conta = [u8; 32];
 
 /// `de` casa com o padrão: o mesmo IP e, se o padrão tem porta, a mesma porta.
 /// Porta zero no padrão quer dizer qualquer porta daquele IP — o caso do NAT
@@ -102,6 +109,7 @@ impl Credenciais {
         &mut self,
         par: [SocketAddr; 2],
         validade: Duration,
+        conta: Option<Conta>,
         agora: Instant,
     ) -> (String, String) {
         self.varrer(agora);
@@ -122,6 +130,7 @@ impl Credenciais {
             Emitida {
                 chave,
                 par,
+                conta,
                 vence: agora + validade,
             },
         );
@@ -206,15 +215,15 @@ mod testes {
         let t0 = Instant::now();
         let mut c = novas(t0);
         let par = [end("10.0.0.1:1000"), end("10.0.0.2:2000")];
-        let (u1, s1) = c.emitir(par, Duration::from_secs(10), t0);
-        let (u2, s2) = c.emitir(par, Duration::from_secs(10), t0);
+        let (u1, s1) = c.emitir(par, Duration::from_secs(10), None, t0);
+        let (u2, s2) = c.emitir(par, Duration::from_secs(10), None, t0);
         assert_ne!(u1, u2);
         assert_ne!(s1, s2);
         let e = c.valida(&u1, t0).unwrap();
         assert_eq!(e.chave, chave_de_longo_prazo(&u1, "seele", &s1));
         // Outro segredo, outra senha para o mesmo contador.
         let mut outra = Credenciais::novas([8; 32], "seele".into(), t0);
-        assert_ne!(outra.emitir(par, Duration::from_secs(10), t0).1, s1);
+        assert_ne!(outra.emitir(par, Duration::from_secs(10), None, t0).1, s1);
     }
 
     #[test]
@@ -222,7 +231,7 @@ mod testes {
         let t0 = Instant::now();
         let mut c = novas(t0);
         let par = [end("10.0.0.1:1000"), end("10.0.0.2:2000")];
-        let (u, _) = c.emitir(par, Duration::from_secs(10), t0);
+        let (u, _) = c.emitir(par, Duration::from_secs(10), None, t0);
         assert!(c.valida(&u, t0 + Duration::from_secs(9)).is_some());
         assert!(c.valida(&u, t0 + Duration::from_secs(10)).is_none());
         assert!(!c.alguma_casa(par[0], t0 + Duration::from_secs(11)));
@@ -233,9 +242,9 @@ mod testes {
         let t0 = Instant::now();
         let mut c = novas(t0);
         let par = [end("10.0.0.1:1000"), end("10.0.0.2:2000")];
-        let (primeira, _) = c.emitir(par, Duration::from_secs(10), t0);
+        let (primeira, _) = c.emitir(par, Duration::from_secs(10), None, t0);
         for _ in 0..TETO_DE_CREDENCIAIS {
-            c.emitir(par, Duration::from_secs(10), t0);
+            c.emitir(par, Duration::from_secs(10), None, t0);
         }
         assert!(c.valida(&primeira, t0).is_none());
         assert_eq!(c.vivas.len(), TETO_DE_CREDENCIAIS);
@@ -246,7 +255,7 @@ mod testes {
         let t0 = Instant::now();
         let mut c = novas(t0);
         let par = [end("10.0.0.1:1000"), end("10.0.0.2:0")];
-        let (u, _) = c.emitir(par, Duration::from_secs(10), t0);
+        let (u, _) = c.emitir(par, Duration::from_secs(10), None, t0);
         let e = c.valida(&u, t0).unwrap().clone();
         assert_eq!(e.outro_lado(end("10.0.0.1:1000")), Some(par[1]));
         assert_eq!(e.outro_lado(end("10.0.0.1:1001")), None);

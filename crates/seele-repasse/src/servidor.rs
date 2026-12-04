@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::credencial::{casa, Credenciais};
+use crate::credencial::{casa, Conta, Credenciais};
 use crate::stun::{self, atributo, metodo, Classe, Escritor, Mensagem};
 use crate::teto::Balde;
 
@@ -44,10 +44,14 @@ pub(crate) struct Limites {
     pub(crate) portas: Option<RangeInclusive<u16>>,
     pub(crate) teto_alocacoes: usize,
     pub(crate) teto_mes: u64,
+    /// Bytes no mês por conta, no modo de serviço.
+    pub(crate) teto_por_conta: Option<u64>,
 }
 
 struct Alocacao {
     usuario: String,
+    /// Quem paga a banda (o modo de serviço).
+    conta: Option<Conta>,
     /// O padrão do outro lado do par: o único destino permitido.
     outro: SocketAddr,
     soquete: Arc<UdpSocket>,
@@ -99,6 +103,8 @@ pub(crate) struct Estado {
     limites: Limites,
     alocacoes: HashMap<SocketAddr, Alocacao>,
     usado_no_mes: u64,
+    /// Bytes no mês por conta (o modo de serviço).
+    por_conta: HashMap<Conta, u64>,
     banda: Balde,
     desafios: HashMap<IpAddr, Balde>,
     /// As linhas das alocações, para o `encerrar` esperar por todas.
@@ -120,6 +126,7 @@ impl Compartilhado {
         limites: Limites,
         teto_banda: u64,
         usado_no_mes: u64,
+        por_conta: HashMap<Conta, u64>,
     ) -> Compartilhado {
         Compartilhado {
             estado: Mutex::new(Estado {
@@ -127,6 +134,7 @@ impl Compartilhado {
                 limites,
                 alocacoes: HashMap::new(),
                 usado_no_mes,
+                por_conta,
                 banda: Balde::novo(teto_banda, Instant::now()),
                 desafios: HashMap::new(),
                 linhas: Vec::new(),
@@ -145,8 +153,29 @@ impl Compartilhado {
 }
 
 impl Estado {
-    pub(crate) fn emitir(&mut self, par: [SocketAddr; 2], validade: Duration) -> (String, String) {
-        self.credenciais.emitir(par, validade, Instant::now())
+    pub(crate) fn emitir(
+        &mut self,
+        par: [SocketAddr; 2],
+        validade: Duration,
+        conta: Option<Conta>,
+    ) -> (String, String) {
+        self.credenciais
+            .emitir(par, validade, conta, Instant::now())
+    }
+
+    pub(crate) fn por_conta(&self) -> &HashMap<Conta, u64> {
+        &self.por_conta
+    }
+
+    pub(crate) fn zerar_contas(&mut self) {
+        self.por_conta.clear();
+    }
+
+    /// A conta já passou do teto dela?
+    pub(crate) fn conta_no_teto(&self, conta: &Conta) -> bool {
+        self.limites
+            .teto_por_conta
+            .is_some_and(|teto| self.por_conta.get(conta).copied().unwrap_or(0) >= teto)
     }
 
     pub(crate) fn usado_no_mes(&self) -> u64 {
@@ -166,16 +195,33 @@ impl Estado {
         std::mem::take(&mut self.linhas)
     }
 
-    /// Cabe passar `entrada + saida` bytes? Se cabe, já conta no mês e na banda.
-    fn pode_passar(&mut self, entrada: usize, saida: usize, agora: Instant) -> bool {
+    /// Cabe passar `entrada + saida` bytes? Se cabe, já conta no mês, na
+    /// banda e na conta de quem paga (o modo de serviço).
+    fn pode_passar(
+        &mut self,
+        entrada: usize,
+        saida: usize,
+        conta: Option<Conta>,
+        agora: Instant,
+    ) -> bool {
         let total = (entrada as u64).saturating_add(saida as u64);
         if self.usado_no_mes.saturating_add(total) > self.limites.teto_mes {
             return false;
+        }
+        let da_conta = conta.map(|c| self.por_conta.get(&c).copied().unwrap_or(0));
+        if let (Some(usado), Some(teto)) = (da_conta, self.limites.teto_por_conta) {
+            if usado.saturating_add(total) > teto {
+                return false;
+            }
         }
         if !self.banda.tirar(total, agora) {
             return false;
         }
         self.usado_no_mes += total;
+        if let Some(c) = conta {
+            let usado = self.por_conta.entry(c).or_insert(0);
+            *usado = usado.saturating_add(total);
+        }
         true
     }
 
@@ -268,6 +314,7 @@ impl Estado {
             usuario: usuario.to_owned(),
             chave,
             outro,
+            conta: emitida.conta,
         })
     }
 }
@@ -276,6 +323,7 @@ struct Autenticado {
     usuario: String,
     chave: [u8; 16],
     outro: SocketAddr,
+    conta: Option<Conta>,
 }
 
 fn sucesso(m: &Mensagem<'_>) -> Escritor {
@@ -428,7 +476,10 @@ fn alocar(
     if e.alocacoes.values().any(|a| a.usuario == auth.usuario) {
         return falha(m, 486, &auth.chave);
     }
-    if e.alocacoes.len() >= e.limites.teto_alocacoes || e.usado_no_mes >= e.limites.teto_mes {
+    if e.alocacoes.len() >= e.limites.teto_alocacoes
+        || e.usado_no_mes >= e.limites.teto_mes
+        || auth.conta.is_some_and(|c| e.conta_no_teto(&c))
+    {
         return falha(m, 508, &auth.chave);
     }
     let Some(soquete) = abrir_soquete(e.limites.ip_de_escuta, &e.limites.portas) else {
@@ -463,6 +514,7 @@ fn alocar(
         de,
         Alocacao {
             usuario: auth.usuario.clone(),
+            conta: auth.conta,
             outro: auth.outro,
             soquete,
             vence: agora + Duration::from_secs(u64::from(segundos)),
@@ -611,7 +663,8 @@ fn enviar(c: &Compartilhado, m: &Mensagem<'_>, tamanho: usize, de: SocketAddr) {
         return;
     }
     let soquete = Arc::clone(&a.soquete);
-    if e.pode_passar(tamanho, dados.len(), agora) {
+    let conta = a.conta;
+    if e.pode_passar(tamanho, dados.len(), conta, agora) {
         let _ = soquete.send_to(dados, para_o_soquete(&soquete, par));
     }
 }
@@ -633,7 +686,8 @@ fn canal_do_cliente(c: &Compartilhado, d: &[u8], de: SocketAddr) {
         return;
     }
     let soquete = Arc::clone(&a.soquete);
-    if e.pode_passar(d.len(), dados.len(), agora) {
+    let conta = a.conta;
+    if e.pode_passar(d.len(), dados.len(), conta, agora) {
         let _ = soquete.send_to(dados, para_o_soquete(&soquete, par));
     }
 }
@@ -665,6 +719,7 @@ fn ouvir_o_par(
         if !a.permite(de, agora) {
             continue;
         }
+        let conta = a.conta;
         let mensagem = match a.canal_do_par(de, agora) {
             Some(numero) => stun::escrever_canal(numero, dados),
             None => {
@@ -679,7 +734,7 @@ fn ouvir_o_par(
                 w.digital()
             }
         };
-        if e.pode_passar(n, mensagem.len(), agora) {
+        if e.pode_passar(n, mensagem.len(), conta, agora) {
             let _ = c.escuta.send_to(&mensagem, cliente);
         }
     }

@@ -5862,6 +5862,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rustls",
+ "seele-frota",
  "seele-proto",
  "serde",
  "serde_json",
@@ -5945,10 +5946,20 @@ name = "seele-repasse"
 version = "0.0.0"
 dependencies = [
  "crc32fast",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "md-5",
+ "reqwest",
+ "seele-proto",
+ "seele-repasse",
+ "serde",
+ "serde_json",
  "sha1",
+ "tokio",
 ]
 
 [[package]]
