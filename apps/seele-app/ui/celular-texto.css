@@ -696,7 +696,6 @@
 :where(:root[data-casca="celular"]) .servidor-endereco { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-visto { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-esquecer { font-size: calc(12px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .servidor-desconectar { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-conectado { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #adicionar-previa-fatos > li { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #adicionar-previa-fatos > li.adicionar-previa-porta { font-size: calc(13px * var(--cel-escala)); }

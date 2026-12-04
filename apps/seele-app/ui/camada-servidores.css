@@ -75,7 +75,7 @@
 /* A linha de apoio (o «conectado», o `seele://` ou o código, e o «há 3 d»)
    quebra dentro do cartão, e o endereço comprido termina em reticências: como
    `span` solto, o `nowrap` dele vazava do cartão no celular e passava por
-   baixo do «Abrir →» (2.0.3). O «Abrir →» / «Voltar →» não quebra. */
+   baixo do «Abrir →» (2.0.3). O «Abrir →» não quebra. */
 .servidor-sub {
   display: flex;
   flex-wrap: wrap;
@@ -155,9 +155,8 @@
  *
  * A segunda lista da entrada saiu (`camada-servidores.js`, «as sessões
  * abertas, no cartão»): o cartão de um servidor conectado diz «conectado» com
- * o ponto verde do operador (`.operador-estado`), o «Abrir →» vira «Voltar →»,
- * e o «Desconectar» fica ao lado, no lugar do «Remover». O `<li>` é grade, como
- * o do banner, para o padding do banner se medir pela largura do cartão. */
+ * o ponto verde do operador (`.operador-estado`), e o botão continua «Abrir →».
+ * Nem «Voltar» nem «Desconectar» no cartão (decisão do dono). */
 .servidor-conectado {
   display: inline-flex;
   align-items: center;
@@ -174,41 +173,9 @@
   border-radius: var(--seele-raio-pilula);
   background: var(--seele-fosforo);
 }
-.servidores-lista li:has(> .servidor-desconectar),
-#tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidores-lista li:has(> .servidor-desconectar) {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-/* No celular o «Desconectar» vai embaixo do cartão, à direita: ao lado, ele
-   tirava do cartão a largura do «conectado» e do «Voltar →». */
-:root[data-casca="celular"] .servidores-lista li:has(> .servidor-desconectar),
-:root[data-casca="celular"] #tela-boot .boot-esq .servidores-lista li:has(> .servidor-desconectar) {
-  grid-auto-flow: row;
-}
-:root[data-casca="celular"] .servidores-lista li > .servidor-desconectar { justify-self: end; }
-/* Sem o × de esquecer no canto, o cartão não abre espaço para ele. */
-#tela-boot:not(:has(.inicio-introducao)) .boot-esq li:has(> .servidor-desconectar) .servidor-linha { padding-right: 16px; }
-.servidor-desconectar {
-  width: auto;
-  min-width: 0;
-  min-height: 44px;
-  padding-inline: 12px;
-  font: inherit;
-  font-family: var(--seele-ui);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--seele-osso-apagado);
-  background: var(--seele-controle);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
-  cursor: pointer;
-}
-.servidor-desconectar:hover { color: var(--seele-osso); background: var(--seele-controle-hover); }
-.servidor-desconectar:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
+/* O cartão de um conectado que não está na lista não tem o × de esquecer, e
+   não abre espaço para ele ao passar o ponteiro. */
+#tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidores-lista li:not(:has(> .servidor-esquecer)) .servidor-linha { padding-right: 16px; }
 
 /* A prévia do convite, como a do protótipo (`AddServer.tsx`, `add-server.css`):
    a regra da porta numa linha com o escudo laranja, e os outros fatos embaixo,

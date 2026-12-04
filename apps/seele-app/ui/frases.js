@@ -2967,17 +2967,15 @@ const FRASES_DAS_SESSOES = Object.freeze({
     `${servidor ? `${servidor} está` : "Este servidor está"} sem conexão agora. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
   saiuDaChamadaLa: (la) => `Você saiu da chamada em ${la.sala}, ${la.servidor}.`,
   /**
-   * O cartão do servidor de uma conversa aberta, na entrada (2.0.3): a marca,
-   * o VOLTAR e o DESCONECTAR, que eram a segunda lista de antes.
+   * O cartão do servidor de uma conversa aberta, na entrada (2.0.3): só a
+   * marca «conectado». O botão é «Abrir →» como o de qualquer servidor, e
+   * abrir volta à conversa aberta (decisão do dono: nem «Voltar» nem
+   * «Desconectar» no cartão; desconectar é o «Sair do servidor» da sessão).
    */
   conectado: "conectado",
-  voltarNoCartao: "Voltar →",
-  voltarA: (nome) => `voltar a ${nome}`,
+  abrirNoCartao: "Abrir →",
+  abrirConectado: (nome) => `abrir ${nome}, que já está conectado`,
   ligacaoNoCartao: "ligação",
-  desconectar: "Desconectar",
-  desconectarDe: (nome, hospedado) =>
-    `Desconectar de ${nome}; as outras conversas continuam.` +
-    (hospedado ? " O servidor continua no ar: para desligá-lo, use «Parar de hospedar»." : ""),
   /**
    * A queda recuperável (`CaiuComMotivo`): a conexão volta sozinha. Honesta:
    * diz que foi esta ponta que não acompanhou, e que nada precisa ser feito.

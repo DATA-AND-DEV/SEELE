@@ -294,12 +294,16 @@ function imagemDoConhecido(comando, conhecido) {
 // entrada tinha, embaixo dos cartões, uma segunda lista com os mesmos
 // servidores («2 conversas continuam abertas…», VOLTAR e SAIR em cada um), que
 // duplicava os cartões e mostrava o IP. Agora o cartão de um servidor
-// conectado diz «conectado» (o ponto verde do operador), o «Abrir →» vira
-// «Voltar →» e leva à sessão aberta (`verSessao`, sem conexão nova), e o
-// «Remover» dá lugar ao «Desconectar» (o `encerrar_sessao` do SAIR de antes).
+// conectado diz «conectado» (o ponto verde do operador), e só: o botão continua
+// «Abrir →», e abrir leva à sessão aberta (`verSessao`, sem conexão nova).
+// **Nada de «Voltar» nem «Desconectar» no cartão** (decisão do dono sobre a
+// primeira versão: «o botão deve sempre ser abrir nos servidores; voltar e
+// desconectar não fazem sentido em nenhum dos casos»). Desconectar é o «Sair do
+// servidor» de dentro da sessão (`menu-servidor.js`, `celular-ajustes.js`).
 // Um servidor conectado que não está na lista (entrou pelo endereço digitado,
-// por uma ligação) ganha um cartão igual enquanto estiver conectado. O servidor
-// desta máquina não: o «Você continua hospedando» já leva a ele.
+// por uma ligação) ganha um cartão igual enquanto estiver conectado, sem o
+// «Remover», que não teria o que esquecer. O servidor desta máquina não: o
+// «Você continua hospedando» já leva a ele.
 
 /** A última lista que a entrada desenhou (`undefined` antes da primeira leitura). */
 let conhecidosDaEntrada;
@@ -334,6 +338,8 @@ function conhecidoDaSessao(s) {
     codigo: s.codigo ?? null,
     visto_em: null,
     ligacao: s.ligacao != null || s.onde === "Pessoal",
+    // Não está na lista: o cartão vive enquanto a sessão vive.
+    daSessao: true,
   };
 }
 
@@ -421,31 +427,21 @@ function linhaDoServidor(conhecido, aberta = null) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»);
-      // «Voltar →» com a sessão aberta.
-      const entrar = elemento("span", "servidor-entrar", aberta ? FRASES_DAS_SESSOES.voltarNoCartao : "Abrir →");
+      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»),
+      // conectado ou não: com a sessão aberta, abrir é voltar a ela.
+      const entrar = elemento("span", "servidor-entrar", FRASES_DAS_SESSOES.abrirNoCartao);
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),
   );
   botao.title = aberta
-    ? FRASES_DAS_SESSOES.voltarA(nome)
+    ? FRASES_DAS_SESSOES.abrirConectado(nome)
     : `entrar em ${nome} como ${conhecido.apelido || "você mesmo"}`;
   vestirOSelo(botao);
   item.append(botao);
 
-  // **Desconectar**, fora do botão que volta, no lugar do «Remover»: esquecer
-  // um servidor em que se está conectado não é o gesto. As outras sessões
-  // continuam, e o servidor desta máquina continua no ar.
-  if (aberta) {
-    const desconectar = elemento("button", "servidor-desconectar", FRASES_DAS_SESSOES.desconectar);
-    desconectar.type = "button";
-    desconectar.dataset.desconectar = String(aberta.carimbo.sessao);
-    desconectar.setAttribute("aria-label", FRASES_DAS_SESSOES.desconectarDe(nome, aberta.onde === "Guardado"));
-    desconectar.title = desconectar.getAttribute("aria-label");
-    item.append(desconectar);
-    return item;
-  }
+  // O cartão de uma sessão que não está na lista não tem o que esquecer.
+  if (conhecido.daSessao) return item;
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
@@ -646,26 +642,10 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
     await desenharServidores();
     return;
   }
-  // **Desconectar** (`encerrar_sessao`, pelo carimbo dela): as outras
-  // sessões continuam.
-  const desconectar = evento.target.closest("button[data-desconectar]");
-  if (desconectar) {
-    desconectar.disabled = true;
-    const sessao = Number(desconectar.dataset.desconectar);
-    const s = sessoesAbertas().find((x) => x.carimbo.sessao === sessao);
-    try {
-      if (s) await invoke("encerrar_sessao", { carimbo: s.carimbo });
-    } catch (falha) {
-      console.warn("encerrar sessão:", falha);
-    } finally {
-      if (typeof recarregarSessoes === "function") await recarregarSessoes();
-    }
-    return;
-  }
   const linha = evento.target.closest("button[data-alvo]");
   if (!linha) return;
   if (doDialogo) fecharServidores();
-  // Conectado: volta à sessão aberta, como o VOLTAR de antes, sem discar.
+  // Conectado: o «Abrir →» leva à sessão aberta, sem discar.
   if (linha.dataset.sessao && typeof verSessao === "function") {
     verSessao(Number(linha.dataset.sessao)).catch((falha) => console.warn("ver sessão:", falha));
     return;

@@ -9,8 +9,13 @@
 // já conectado, levam a vista à sessão dele pelo `ver_sessao`, sem frase de
 // recusa e com o CONECTAR de volta.
 //
+// E o cartão dele, na entrada: o botão é «Abrir →» como o de qualquer
+// servidor, nunca «Voltar →» nem DESCONECTAR (decisão do dono), com a marca
+// «conectado»; o clique leva à sessão aberta, sem `connect`.
+//
 // **Reprova** se a casca não chamar o `ver_sessao` com a sessão aberta, se a
-// recusa virar a linha vermelha da entrada, ou se a tela de sessão não abrir.
+// recusa virar a linha vermelha da entrada, se a tela de sessão não abrir, ou
+// se o cartão do conectado disser outra coisa que «Abrir →».
 
 const ALVO = "216.238.100.11:9000";
 const sessao = (n, endereco, nome, na_vista) => ({
@@ -30,6 +35,24 @@ SEELE_RESPOSTAS.connect = {
 await recarregarSessoes();
 
 const vistas = () => window.__SEELE_HISTORICO.filter(([cmd]) => cmd === "ver_sessao").map(([, a]) => a?.sessao);
+const conexoes = () => window.__SEELE_HISTORICO.filter(([cmd]) => cmd === "connect").length;
+
+// O cartão, na entrada: «Abrir →» e «conectado», sem Voltar nem Desconectar.
+desenharServidoresNaEntrada([{ alvo: ALVO, apelido: "Alex", nome: "Esquiz0boys", visto_em: null, caminhos: [] }]);
+const cartao = document.querySelector('#boot-servidores-lista li');
+const entrar = cartao?.querySelector(".servidor-entrar")?.textContent ?? null;
+const texto = (cartao?.innerText ?? "").replace(/\s+/g, " ").trim();
+relatar(`cartão: «${texto}» · botão «${entrar}»`);
+exigir(entrar === "Abrir →", `o cartão do servidor conectado diz «${entrar}», e não «Abrir →»`);
+exigir(cartao.querySelector(".servidor-conectado") !== null, "o cartão do servidor conectado perdeu a marca «conectado»");
+exigir(!/Voltar|Desconectar/i.test(texto), `«Voltar» ou «Desconectar» no cartão: ${texto}`);
+{
+  const antes = vistas().length;
+  const discadas = conexoes();
+  cartao.querySelector(".servidor-linha").click();
+  await ate(() => vistas().length > antes, 2000);
+  exigir(vistas().at(-1) === 1 && conexoes() === discadas, `o «Abrir →» do conectado não voltou à sessão sem discar: ver_sessao ${JSON.stringify(vistas())}, connect ${conexoes() - discadas}`);
+}
 for (const clique of [1, 2]) {
   // A entrada na frente, como na captura do dono.
   for (const secao of document.querySelectorAll("section.tela")) secao.hidden = true;
