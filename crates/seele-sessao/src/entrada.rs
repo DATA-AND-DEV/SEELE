@@ -18,6 +18,13 @@
 //!    que separa o convite curto de um convite comum é a de
 //!    `seele_proto::uri::convite_curto_do_texto`: com `fp=`, `alt=`, `enc=`,
 //!    porta ou ponto, é sempre convite;
+//!
+//!    **Logo depois, o convite por nome** `seele://serginho…` (emenda de
+//!    03/12/2026 ao ADR 0069), lido por [`convite_por_nome_do_texto`]: é nome
+//!    do servidor, que quem chama resolve no serviço de contas antes de seguir
+//!    pelo caminho do código. Um nome com a consulta torta é código de
+//!    servidor com erro, com o motivo do campo. Com ponto, porta, `fp=`,
+//!    `alt=` ou `enc=`, é sempre convite;
 //! 3. `seele://…` é convite;
 //! 4. um texto sem `.`, `:`, `[`, `]` nem `/` que normaliza para 16 símbolos de
 //!    base32 Crockford é código de pessoa, com o verificador certo, ou erro de
@@ -68,7 +75,10 @@ use seele_proto::codigo::{Codigo, CodigoInvalido};
 use seele_proto::codigo_do_servidor::{
     na_forma_de_exibicao, CodigoDoServidor, CodigoDoServidorInvalido,
 };
-use seele_proto::uri::{link_curto_do_texto, ErroDeUri, ErroDoLinkCurto, LinkCurto};
+use seele_proto::uri::{
+    convite_por_nome_do_texto, link_curto_do_texto, ErroDeUri, ErroDoLinkCurto, LinkCurto,
+    LinkPorNome,
+};
 
 /// O que um texto colado é.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +104,13 @@ pub enum Entrada {
     /// consulta. Dito sem consultar a rede. Para as cascas, o motivo vai como
     /// [`MotivoDoCodigoDoServidor`].
     CodigoDoServidorComErro(ErroDoLinkCurto),
+    /// **O nome de um servidor** (`seele://serginho`, emenda de 03/12/2026 ao
+    /// ADR 0069), com o convite, a sala e a versão do link.
+    ///
+    /// Não é endereço, e **nunca vai ao DNS**: quem chama pergunta ao serviço
+    /// de contas, confere a assinatura e segue com
+    /// [`LinkPorNome::com_codigo`] como num código de servidor.
+    NomeDoServidor(LinkPorNome),
 }
 
 /// Classifica um texto colado em CONECTAR.
@@ -112,6 +129,11 @@ pub fn ler_entrada(texto: &str) -> Entrada {
     //    o que era.
     if let Some(lido) = link_curto_do_texto(texto, seele_proto::uri::ORIGEM_DO_NAVEGADOR) {
         return lido.map_or_else(Entrada::CodigoDoServidorComErro, Entrada::CodigoDoServidor);
+    }
+    // 2, ainda. O convite por nome, depois do convite curto: nada que o convite
+    //    curto reconhece é nome.
+    if let Some(lido) = convite_por_nome_do_texto(texto) {
+        return lido.map_or_else(Entrada::CodigoDoServidorComErro, Entrada::NomeDoServidor);
     }
     // 3. Um convite.
     if texto.starts_with(seele_proto::uri::ESQUEMA) {
@@ -621,9 +643,9 @@ mod tests {
             format!("seele://7JYFP-0GJV9-SRZ2E-1AVFZ?fp={}", "ab".repeat(32)),
             "seele://192.168.0.7:8383?fp=ab".to_owned(),
             "seele://casa.exemplo".to_owned(),
-            "seele://servidor".to_owned(),
-            "seele://my-home-media-server-001".to_owned(),
-            "seele://7JYFP0GJV9SRZ2E1AVF".to_owned(),
+            "seele://servidor:8383".to_owned(),
+            "seele://my-home-media-server-001.local".to_owned(),
+            "seele://7JYFP0GJV9SRZ2E1AVF:8383".to_owned(),
         ] {
             assert_eq!(
                 ler_entrada(&convite),
@@ -634,6 +656,69 @@ mod tests {
         assert_eq!(
             ler_entrada("seele://@CSM7-NBFR-CAYQ-EV4Y"),
             Entrada::Codigo(zeros())
+        );
+    }
+
+    /// **O convite por nome** (emenda de 03/12/2026 ao ADR 0069): é nome do
+    /// servidor, e não endereço; com porta, ponto ou `fp=`, continua convite.
+    #[test]
+    fn o_convite_por_nome_e_nome_do_servidor_e_nunca_endereco() {
+        let nome = |texto: &str| {
+            seele_proto::nome_do_servidor::NomeDoServidor::ler(texto).expect("é nome")
+        };
+        assert_eq!(
+            ler_entrada("seele://serginho"),
+            Entrada::NomeDoServidor(LinkPorNome {
+                nome: nome("serginho"),
+                token: None,
+                voice_room: None,
+                versao: None,
+            })
+        );
+        assert_eq!(
+            ler_entrada("seele://Clube-do-Vale?convite=7k4m&room=2&v=2.0.2"),
+            Entrada::NomeDoServidor(LinkPorNome {
+                nome: nome("clube-do-vale"),
+                token: Some("7K4M".to_owned()),
+                voice_room: Some(2),
+                versao: Some("2.0.2".to_owned()),
+            })
+        );
+        // O que antes era convite para uma máquina da rede local sem porta.
+        for antes_maquina in [
+            "seele://servidor",
+            "seele://my-home-media-server-001",
+            "seele://7JYFP0GJV9SRZ2E1AVF",
+        ] {
+            assert!(
+                matches!(ler_entrada(antes_maquina), Entrada::NomeDoServidor(_)),
+                "{antes_maquina}"
+            );
+        }
+        assert_eq!(
+            ler_entrada("seele://serginho?room=x"),
+            Entrada::CodigoDoServidorComErro(ErroDoLinkCurto::Convite(
+                ErroDeUri::VoiceRoomInvalido
+            ))
+        );
+        for convite in [
+            "seele://serginho:8383",
+            "seele://serginho.local",
+            "seele://localhost",
+            "seele://ab",
+        ] {
+            assert_eq!(
+                ler_entrada(convite),
+                Entrada::Convite(convite.to_owned()),
+                "{convite}"
+            );
+        }
+        let com_fp = format!("seele://serginho?fp={}", "ab".repeat(32));
+        assert_eq!(ler_entrada(&com_fp), Entrada::Convite(com_fp.clone()));
+        // Digitado solto, sem `seele://`, um nome continua endereço.
+        assert_eq!(
+            ler_entrada("serginho"),
+            Entrada::Endereco("serginho".to_owned())
         );
     }
 }
