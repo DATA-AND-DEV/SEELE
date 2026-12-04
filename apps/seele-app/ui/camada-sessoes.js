@@ -14,8 +14,9 @@
 //   meio (Interface 2.0, como o Discord): a sessão anterior para de receber o
 //   microfone e sai da sala dela antes de esta entrar (o Rust garante a ordem),
 //   e o painel da chamada diz onde a voz está;
-// - **a entrada** lista as conversas que continuam abertas, com a volta para
-//   cada uma: ir à entrada para conectar a mais um servidor não fecha nenhuma.
+// - **a entrada** mostra cada conversa aberta no cartão do servidor dela
+//   (`camada-servidores.js`, 2.0.3): «conectado», o VOLTAR e o DESCONECTAR; ir à
+//   entrada para conectar a mais um servidor não fecha nenhuma.
 //
 // A casca pequena reaproveita a trilha (deitada na aba SERVIDOR)
 // e o operador, e por isso não tem cópia nenhuma disto.
@@ -1213,46 +1214,14 @@ listen("seele://event", ({ payload }) => {
 
 // ----------------------------------------------------------------- a entrada
 
-/** As conversas abertas, na entrada, com a volta para cada uma. */
+/**
+ * **As conversas abertas, na entrada**: no cartão do servidor de cada uma
+ * (`desenharAsSessoesNosCartoes`, em `camada-servidores.js`). Até a 2.0.3 era
+ * uma segunda lista embaixo dos cartões, com os mesmos servidores, o endereço e
+ * o VOLTAR e o SAIR de cada um; o dono a achou sem sentido (04/12), e ela saiu.
+ */
 function desenharSessoesNaEntrada() {
-  const bloco = $("boot-sessoes");
-  const abertas = variasSessoes() ? sessoesNaTela : [];
-  bloco.hidden = abertas.length === 0;
-  if (abertas.length === 0) return;
-  $("boot-sessoes-frase").textContent = FRASES_DAS_SESSOES.abertasNaEntrada(abertas.length);
-  repovoar($("boot-sessoes-lista"), abertas.map((s) => {
-    const item = elemento("li", "boot-sessao");
-    const texto = elemento("span", "boot-sessao-texto");
-    texto.append(elemento("span", "boot-sessao-nome", nomeDaSessao(s)));
-    texto.append(elemento("span", "boot-sessao-sub", FRASES_DAS_SESSOES.placa({
-      nome: null, endereco: s.endereco, enlace: s.enlace, naoLidas: s.nao_lidas ?? 0,
-      voz: s.foco_de_voz, aqui: s.onde && s.onde !== "Outro", naVista: false, sala: s.na_sala_de_voz,
-    })));
-    item.append(texto);
-    const voltar = elemento("button", "botao-fantasma", FRASES_DAS_SESSOES.voltarA);
-    voltar.type = "button";
-    voltar.setAttribute("aria-label", `${FRASES_DAS_SESSOES.voltarA} a ${nomeDaSessao(s)}`);
-    voltar.addEventListener("click", () => verSessao(s.carimbo.sessao).catch((falha) => console.warn("ver sessão:", falha)));
-    // **Sair de uma conversa sem abri-la** (`encerrar_sessao`, pelo carimbo
-    // dela): as outras continuam, e sair do servidor que esta máquina hospeda
-    // não o tira do ar — quem derruba é o PARAR DE HOSPEDAR.
-    const sair = elemento("button", "botao-fantasma", FRASES_DAS_SESSOES.sairDesta);
-    sair.type = "button";
-    sair.setAttribute("aria-label", FRASES_DAS_SESSOES.sairDe(nomeDaSessao(s), s.onde === "Guardado"));
-    sair.title = sair.getAttribute("aria-label");
-    sair.addEventListener("click", async () => {
-      sair.disabled = true;
-      try {
-        await invoke("encerrar_sessao", { carimbo: s.carimbo });
-      } catch (falha) {
-        console.warn("encerrar sessão:", falha);
-      } finally {
-        await recarregarSessoes();
-      }
-    });
-    item.append(voltar, sair);
-    return item;
-  }));
+  if (typeof desenharAsSessoesNosCartoes === "function") desenharAsSessoesNosCartoes();
 }
 
 // ------------------------------------------------------------ os sinais

@@ -288,8 +288,57 @@ function imagemDoConhecido(comando, conhecido) {
   return pedido;
 }
 
+// ------------------------------------------- as sessões abertas, no cartão
+//
+// **O estado mora no próprio cartão** (2.0.3, pedido do dono de 04/12). A
+// entrada tinha, embaixo dos cartões, uma segunda lista com os mesmos
+// servidores («2 conversas continuam abertas…», VOLTAR e SAIR em cada um), que
+// duplicava os cartões e mostrava o IP. Agora o cartão de um servidor
+// conectado diz «conectado» (o ponto verde do operador), o «Abrir →» vira
+// «Voltar →» e leva à sessão aberta (`verSessao`, sem conexão nova), e o
+// «Remover» dá lugar ao «Desconectar» (o `encerrar_sessao` do SAIR de antes).
+// Um servidor conectado que não está na lista (entrou pelo endereço digitado,
+// por uma ligação) ganha um cartão igual enquanto estiver conectado. O servidor
+// desta máquina não: o «Você continua hospedando» já leva a ele.
+
+/** A última lista que a entrada desenhou (`undefined` antes da primeira leitura). */
+let conhecidosDaEntrada;
+
+/** O que dos cartões depende das sessões, na última vez que eles foram desenhados. */
+let assinaturaDasSessoesNosCartoes = "";
+
+/** As sessões abertas (`camada-sessoes.js`), ou nenhuma sem o contrato. */
+function sessoesAbertas() {
+  if (typeof variasSessoes !== "function" || !variasSessoes()) return [];
+  return sessoesNaTela.filter((s) => s.enlace !== "encerrada" && s.carimbo?.sessao != null);
+}
+
+/**
+ * A sessão aberta do servidor deste cartão: pelo código do servidor (a
+ * identidade dele, qualquer que tenha sido o endereço), senão pelo endereço.
+ */
+function sessaoDoConhecido(conhecido, abertas) {
+  return abertas.find((s) =>
+    (s.codigo && conhecido.codigo && s.codigo === conhecido.codigo) || s.endereco === conhecido.alvo) ?? null;
+}
+
+/**
+ * O cartão de uma sessão sem cartão na lista, montado como o de um conhecido.
+ * Nunca o endereço à vista: o `seele://`, o código, ou «ligação».
+ */
+function conhecidoDaSessao(s) {
+  return {
+    alvo: s.endereco,
+    apelido: "",
+    nome: (s.nome ?? "").trim() || "servidor sem nome",
+    codigo: s.codigo ?? null,
+    visto_em: null,
+    ligacao: s.ligacao != null || s.onde === "Pessoal",
+  };
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
-function linhaDoServidor(conhecido) {
+function linhaDoServidor(conhecido, aberta = null) {
   const item = elemento("li");
   const botao = elemento("button", "servidor-linha");
   botao.type = "button";
@@ -297,6 +346,8 @@ function linhaDoServidor(conhecido) {
   botao.dataset.apelido = conhecido.apelido ?? "";
   // O nome, para a caixa de confirmação da troca falar por nome.
   if (conhecido.nome) botao.dataset.nome = conhecido.nome;
+  // Conectado: o clique volta à sessão aberta, e não disca.
+  if (aberta) botao.dataset.sessao = String(aberta.carimbo.sessao);
 
   const nome = conhecido.nome || conhecido.alvo;
   // **O ladrilho traz a imagem do servidor quando há uma.**
@@ -348,7 +399,7 @@ function linhaDoServidor(conhecido) {
       botao.dataset.banner = "";
     });
   }
-  const apoio = apoioDoConhecido(conhecido);
+  const apoio = conhecido.ligacao ? FRASES_DAS_SESSOES.ligacaoNoCartao : apoioDoConhecido(conhecido);
   const endereco = elemento("span", "servidor-endereco", apoio);
   if (conhecido.codigo) endereco.dataset.codigo = conhecido.codigo;
   // O código no cartão: é por ele que o selo do servidor se acha.
@@ -358,9 +409,11 @@ function linhaDoServidor(conhecido) {
     (() => {
       const texto = elemento("span", "servidor-texto");
       const sub = elemento("span", "servidor-sub");
+      if (aberta) sub.append(elemento("span", "servidor-conectado", FRASES_DAS_SESSOES.conectado));
       sub.append(
         endereco,
-        elemento("span", "servidor-visto", quandoFoi(conhecido.visto_em)),
+        // Conectado agora, «há 2 min» não diz nada.
+        elemento("span", "servidor-visto", aberta ? "" : quandoFoi(conhecido.visto_em)),
       );
       texto.append(elemento("span", "servidor-nome", nome), sub);
       return texto;
@@ -368,15 +421,31 @@ function linhaDoServidor(conhecido) {
     // O ENTRAR do cartão é desenho: quem entra é o botão inteiro, e o nome
     // dele (title) já diz o que faz.
     (() => {
-      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»).
-      const entrar = elemento("span", "servidor-entrar", "Abrir →");
+      // «Abrir →», o texto laranja do protótipo (`Entry.tsx`, «Seus servidores»);
+      // «Voltar →» com a sessão aberta.
+      const entrar = elemento("span", "servidor-entrar", aberta ? FRASES_DAS_SESSOES.voltarNoCartao : "Abrir →");
       entrar.setAttribute("aria-hidden", "true");
       return entrar;
     })(),
   );
-  botao.title = `entrar em ${nome} como ${conhecido.apelido || "você mesmo"}`;
+  botao.title = aberta
+    ? FRASES_DAS_SESSOES.voltarA(nome)
+    : `entrar em ${nome} como ${conhecido.apelido || "você mesmo"}`;
   vestirOSelo(botao);
   item.append(botao);
+
+  // **Desconectar**, fora do botão que volta, no lugar do «Remover»: esquecer
+  // um servidor em que se está conectado não é o gesto. As outras sessões
+  // continuam, e o servidor desta máquina continua no ar.
+  if (aberta) {
+    const desconectar = elemento("button", "servidor-desconectar", FRASES_DAS_SESSOES.desconectar);
+    desconectar.type = "button";
+    desconectar.dataset.desconectar = String(aberta.carimbo.sessao);
+    desconectar.setAttribute("aria-label", FRASES_DAS_SESSOES.desconectarDe(nome, aberta.onde === "Guardado"));
+    desconectar.title = desconectar.getAttribute("aria-label");
+    item.append(desconectar);
+    return item;
+  }
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
@@ -407,7 +476,8 @@ async function desenharServidores() {
   // defeito, e este é o estado de quem abriu o produto pela primeira vez.
   $("servidores-vazio").hidden = conhecidos.length > 0;
 
-  lista.replaceChildren(...conhecidos.map(linhaDoServidor));
+  const abertas = sessoesAbertas();
+  lista.replaceChildren(...conhecidos.map((c) => linhaDoServidor(c, sessaoDoConhecido(c, abertas))));
   desenharServidoresNaEntrada(conhecidos);
 }
 
@@ -433,17 +503,43 @@ document.addEventListener("DOMContentLoaded", () => {
  * (o navegador recusa), ela fica escondida inteira.
  */
 function desenharServidoresNaEntrada(conhecidos) {
+  conhecidosDaEntrada = conhecidos;
   const bloco = $("boot-servidores");
-  if (!Array.isArray(conhecidos)) {
+  const abertas = sessoesAbertas();
+  assinaturaDasSessoesNosCartoes = assinaturaDasSessoes(abertas);
+  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const cartoes = lista.map((c) => linhaDoServidor(c, sessaoDoConhecido(c, abertas)));
+  // As sessões que nenhum cartão casou ganham o seu, menos a do servidor
+  // desta máquina (o «Você continua hospedando» já leva a ela).
+  const casadas = new Set(lista.map((c) => sessaoDoConhecido(c, abertas)).filter(Boolean));
+  const soltas = abertas.filter((s) => !casadas.has(s) && s.onde !== "Guardado");
+  cartoes.push(...soltas.map((s) => linhaDoServidor(conhecidoDaSessao(s), s)));
+  if (!Array.isArray(conhecidos) && cartoes.length === 0) {
     bloco.hidden = true;
     return;
   }
   bloco.hidden = false;
-  $("boot-servidores-vazio").hidden = conhecidos.length > 0;
-  $("boot-servidores-lista").replaceChildren(...conhecidos.map(linhaDoServidor));
-  redesenharQuandoCarregar(conhecidos);
-  const codigos = conhecidos.map((c) => c.codigo);
+  $("boot-servidores-vazio").hidden = cartoes.length > 0;
+  $("boot-servidores-lista").replaceChildren(...cartoes);
+  if (Array.isArray(conhecidos)) redesenharQuandoCarregar(conhecidos);
+  const codigos = [...lista.map((c) => c.codigo), ...soltas.map((s) => s.codigo)];
   conhecerOsNomes(codigos).finally(() => conhecerOsSelos(codigos));
+}
+
+function assinaturaDasSessoes(abertas) {
+  return JSON.stringify(abertas.map((s) => [s.carimbo.sessao, s.endereco, s.codigo ?? null, s.nome ?? null, s.onde, s.ligacao ?? null]));
+}
+
+/**
+ * **As sessões mudaram** (`camada-sessoes.js`, a cada releitura): os cartões
+ * se redesenham só se o que eles mostram das sessões mudou. A releitura vem a
+ * cada 2 s, e redesenhar sempre reiniciaria os GIFs e tiraria o foco do cartão.
+ */
+function desenharAsSessoesNosCartoes() {
+  if (conhecidosDaEntrada === undefined) return;
+  if (assinaturaDasSessoes(sessoesAbertas()) === assinaturaDasSessoesNosCartoes) return;
+  desenharServidoresNaEntrada(conhecidosDaEntrada);
+  if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
 }
 
 async function lerOsServidoresDaEntrada() {
@@ -550,9 +646,30 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
     await desenharServidores();
     return;
   }
+  // **Desconectar** (`encerrar_sessao`, pelo carimbo dela): as outras
+  // sessões continuam.
+  const desconectar = evento.target.closest("button[data-desconectar]");
+  if (desconectar) {
+    desconectar.disabled = true;
+    const sessao = Number(desconectar.dataset.desconectar);
+    const s = sessoesAbertas().find((x) => x.carimbo.sessao === sessao);
+    try {
+      if (s) await invoke("encerrar_sessao", { carimbo: s.carimbo });
+    } catch (falha) {
+      console.warn("encerrar sessão:", falha);
+    } finally {
+      if (typeof recarregarSessoes === "function") await recarregarSessoes();
+    }
+    return;
+  }
   const linha = evento.target.closest("button[data-alvo]");
   if (!linha) return;
   if (doDialogo) fecharServidores();
+  // Conectado: volta à sessão aberta, como o VOLTAR de antes, sem discar.
+  if (linha.dataset.sessao && typeof verSessao === "function") {
+    verSessao(Number(linha.dataset.sessao)).catch((falha) => console.warn("ver sessão:", falha));
+    return;
+  }
   irParaOServidor(linha.dataset.alvo, linha.dataset.apelido, null, linha.dataset.nome);
 }
 

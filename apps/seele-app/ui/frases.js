@@ -2966,9 +2966,18 @@ const FRASES_DAS_SESSOES = Object.freeze({
   trocaSemConexao: (servidor, la) =>
     `${servidor ? `${servidor} está` : "Este servidor está"} sem conexão agora. Você continua na chamada em ${la.sala}, ${la.servidor}.`,
   saiuDaChamadaLa: (la) => `Você saiu da chamada em ${la.sala}, ${la.servidor}.`,
-  abertasNaEntrada: (n) =>
-    `${n === 1 ? "Uma conversa continua aberta" : `${n} conversas continuam abertas`}. Conectar a mais um servidor não fecha nenhuma.`,
-  voltarA: "Voltar",
+  /**
+   * O cartão do servidor de uma conversa aberta, na entrada (2.0.3): a marca,
+   * o VOLTAR e o DESCONECTAR, que eram a segunda lista de antes.
+   */
+  conectado: "conectado",
+  voltarNoCartao: "Voltar →",
+  voltarA: (nome) => `voltar a ${nome}`,
+  ligacaoNoCartao: "ligação",
+  desconectar: "Desconectar",
+  desconectarDe: (nome, hospedado) =>
+    `Desconectar de ${nome}; as outras conversas continuam.` +
+    (hospedado ? " O servidor continua no ar: para desligá-lo, use «Parar de hospedar»." : ""),
   /**
    * A queda recuperável (`CaiuComMotivo`): a conexão volta sozinha. Honesta:
    * diz que foi esta ponta que não acompanhou, e que nada precisa ser feito.
@@ -2977,10 +2986,6 @@ const FRASES_DAS_SESSOES = Object.freeze({
     FellBehind: "Você ficou para trás do servidor: a conexão não acompanhou. Reconectando sozinha…",
     outro: "A conexão caiu e está voltando sozinha. Reconectando…",
   }),
-  sairDesta: "Sair",
-  sairDe: (nome, hospedado) =>
-    `Sair de ${nome}; as outras conversas continuam.` +
-    (hospedado ? " O servidor continua no ar: para desligá-lo, use «Parar de hospedar»." : ""),
   trocando: (nome) => `abrindo ${nome}…`,
 });
 

@@ -546,7 +546,12 @@ const MEDIDOR = `
     assert.ok(s.passou.includes("encerrar_sessao"), `DESLIGAR não saiu da sessão: ${s.passou}`);
     assert.deepEqual(s.anotado.filter((c) => /encerrar/.test(c)), ["Ana:encerrar"], `DESLIGAR tocou noutra sessão: ${s.anotado}`);
     assert.deepEqual(s.sessoes, ["Casa do Lago"], `o servidor não continua aberto sozinho: ${s.sessoes}`);
-    assert.ok(await visivel("#boot-sessoes"), "depois de desligar a entrada não lista o servidor que continua aberto");
+    // A conversa que continua aberta está no cartão do servidor dela (2.0.3).
+    assert.ok(
+      await page.evaluate(() => [...document.querySelectorAll("#boot-servidores-lista .servidor-linha[data-sessao]")]
+        .some((b) => b.dataset.nome === "Casa do Lago" && b.offsetParent !== null)),
+      "depois de desligar a entrada não mostra o servidor que continua aberto",
+    );
     await page.screenshot({ path: path.join(capturas, `depois-de-desligar-${navegador}-${tam}.png`) });
     // (b) quem RECEBEU, na minha sala: o rótulo diz «sair», não «encerrar para todos».
     await page.evaluate(async () => {

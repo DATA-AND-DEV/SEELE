@@ -477,16 +477,10 @@
       <ul id="boot-servidores-lista" class="servidores-lista"></ul>
     </section>
     <!--
-      **As conversas que continuam abertas** (E3 da 0.17). Ir à entrada para
-      conectar a mais um servidor não fecha as sessões abertas, e quem está aqui
-      precisa do caminho de volta para cada uma. À parte do bloco de cima: o de
-      cima é onde se HOSPEDA, este é onde se CONVERSA. Desenhado por
-      `camada-sessoes.js`; escondido sem sessão aberta.
+      As conversas abertas não têm bloco próprio desde a 2.0.3: cada uma está
+      no cartão do servidor dela, logo acima («conectado», VOLTAR e
+      DESCONECTAR; `camada-servidores.js`).
     -->
-    <div id="boot-sessoes" class="boot-sessoes" hidden>
-      <p id="boot-sessoes-frase" class="nota" role="status"></p>
-      <ul id="boot-sessoes-lista" class="server-dispositivos"></ul>
-    </div>
     <div class="boot-saidas">
       <button id="botao-conectar" type="button" class="botao">Conectar</button>
     </div>

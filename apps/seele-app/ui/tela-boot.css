@@ -1713,7 +1713,6 @@
 /* ---- o painel (vidro até a 0.19) */
 #tela-boot .inicio-conectar,
 #tela-boot #boot-servidores,
-#tela-boot #boot-sessoes,
 #tela-boot #boot-codigo,
 #tela-boot #boot-amigos,
 #tela-boot .inicio-hospedar {
@@ -1804,17 +1803,6 @@
 }
 #tela-boot .boot-esq .servidor-esquecer:hover { background: var(--seele-vermelho-fraco); border-color: var(--seele-vermelho-alerta); color: var(--seele-vermelho-claro); }
 
-/* ---- as conversas abertas */
-#tela-boot #boot-sessoes .server-dispositivos { margin: 0; display: flex; flex-direction: column; gap: 10px; padding: 0; list-style: none; }
-#tela-boot .boot-sessao {
-  padding: 14px 16px; gap: 14px;
-  border: 1px solid var(--seele-linha);
-  border-radius: var(--seele-raio-cartao);
-  background: var(--seele-negro-absoluto);
-  font-family: var(--seele-ui);
-}
-#tela-boot .boot-sessao-nome { font-weight: 600; font-size: 14px; }
-#tela-boot .boot-sessao-sub { font-family: var(--seele-mono); font-size: 12px; color: var(--seele-rotulo-painel); }
 
 /* ---- o seu código: a caixa de código do canvas, com o COPIAR dentro */
 #tela-boot .boot-codigo .perfil-sala-codigo {
@@ -1939,11 +1927,10 @@
 @media (min-width: 1101px) {
   #tela-boot .boot-colunas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
   #tela-boot .boot-esq, #tela-boot .boot-dir, #tela-boot .boot-centro { display: contents; }
-  #tela-boot .inicio-conectar, #tela-boot #boot-servidores, #tela-boot #boot-sessoes,
+  #tela-boot .inicio-conectar, #tela-boot #boot-servidores,
   #tela-boot #boot-codigo, #tela-boot #boot-amigos, #tela-boot .inicio-hospedar { margin-bottom: 12px; }
   #tela-boot #boot-servidores { grid-column: 1; grid-row: 1 / span 2; }
   #tela-boot .inicio-conectar { grid-column: 1; grid-row: 3; }
-  #tela-boot #boot-sessoes { grid-column: 1; grid-row: 4; }
   #tela-boot #boot-codigo { grid-column: 2; grid-row: 1; order: 0; align-self: start; }
   #tela-boot #boot-amigos { grid-column: 2; grid-row: 2 / span 2; }
   #tela-boot .inicio-hospedar { grid-column: 3; grid-row: 1 / span 3; }
@@ -1954,7 +1941,7 @@
 }
 
 @media (max-width: 700px) {
-  #tela-boot .inicio-conectar, #tela-boot #boot-servidores, #tela-boot #boot-sessoes,
+  #tela-boot .inicio-conectar, #tela-boot #boot-servidores,
   #tela-boot #boot-codigo, #tela-boot #boot-amigos, #tela-boot .inicio-hospedar { padding: 18px; gap: 14px; }
   #tela-boot .inicio-introducao h1 { font-size: 28px; }
   #tela-boot > .boot-topo { padding: 10px 16px 4px; }
@@ -2050,14 +2037,13 @@
 #tela-boot .boot-hospedar-frase { font-family: var(--seele-ui); font-size: 14px; line-height: 1.6; color: var(--seele-osso-apagado); }
 
 /* Cada bloco dentro do painel deixa de ser painel. */
-#tela-boot:not(:has(.inicio-introducao)) :is(#boot-servidores, #boot-sessoes, #boot-codigo, #boot-amigos) {
+#tela-boot:not(:has(.inicio-introducao)) :is(#boot-servidores, #boot-codigo, #boot-amigos) {
   margin: 0; padding: 0; border: 0; border-radius: 0; background: none; gap: 6px;
 }
 #tela-boot:not(:has(.inicio-introducao)) #boot-servidores { order: 1; gap: 10px; }
 #tela-boot:not(:has(.inicio-introducao)) #boot-servidores-titulo {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
-#tela-boot:not(:has(.inicio-introducao)) #boot-sessoes { order: 2; display: flex; flex-direction: column-reverse; gap: 10px; }
 #tela-boot:not(:has(.inicio-introducao)) .inicio-conectar {
   order: 3; margin: auto 0 0; padding: 0; border: 0; background: none;
   display: flex; flex-direction: column; gap: 8px;
@@ -2101,16 +2087,6 @@
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq li:hover .servidor-esquecer,
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq li:focus-within .servidor-esquecer { opacity: 1; }
 
-/* ---- as conversas abertas: o cartão do canvas em laranja, e a nota com a régua */
-#tela-boot:not(:has(.inicio-introducao)) .boot-sessao {
-  border-color: color-mix(in srgb, var(--seele-laranja-nerv) 40%, transparent);
-  background: color-mix(in srgb, var(--seele-laranja-fraco) 35%, transparent);
-}
-#tela-boot:not(:has(.inicio-introducao)) #boot-sessoes-frase {
-  margin: 0; padding-left: 12px;
-  border-left: 2px solid rgba(255, 255, 255, 0.15);
-  font-family: var(--seele-ui); font-size: 13px; line-height: 1.6; color: var(--seele-osso-apagado);
-}
 
 /* ---- conectar, no pé do painel */
 #tela-boot:not(:has(.inicio-introducao)) .inicio-conectar-linha { display: flex; align-items: flex-end; gap: 8px; }

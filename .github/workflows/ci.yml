@@ -1155,6 +1155,11 @@ jobs:
       - run: node apps/seele-app/bancada/banner-largura.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O servidor conectado no próprio cartão da entrada, sem a segunda lista
+      # das conversas abertas (2.0.3, captura do dono de 04/12).
+      - run: node apps/seele-app/bancada/conectados-no-cartao.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/convites-e-membros.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

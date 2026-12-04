@@ -1932,6 +1932,12 @@ fn entrar_de_novo_no_mesmo_servidor_volta_para_a_sessao_aberta() {
             .buscar(em_a.carimbo.sessao)
             .and_then(|sessao| sessao.conexao.codigo_do_servidor())
             .expect("o código do servidor A");
+        // A entrada casa a sessão com o cartão pelo código (2.0.3).
+        assert_eq!(
+            sessoes_na_tela(&session)[0].codigo.as_deref(),
+            Some(codigo_de_a.as_str()),
+            "a trilha não diz o código do servidor da sessão"
+        );
 
         let mut caminhos = vec![
             ("o 1º clique no cartão", a.to_string()),

@@ -10,6 +10,9 @@
 // 3. **Com várias sessões e uma conversa já aberta nele**, o clique mostra
 //    essa conversa (`ver_sessao` da sessão dele), sem `connect` e sem
 //    `hospedar`; o VOLTAR AO MEU SERVIDOR faz o mesmo.
+// 4. **Na entrada, a conversa aberta mora no cartão** (2.0.3): «conectado»,
+//    «Voltar →» (o `ver_sessao` dela) e DESCONECTAR (o `encerrar_sessao` dela),
+//    sem IP; a do servidor hospedado não ganha cartão.
 //
 // Rodar:  node apps/seele-app/bancada/hospedar-com-servidor-no-ar.cjs
 
@@ -99,15 +102,33 @@ const sessao = (n, nome, onde, extra = {}) => ({
       assert.equal(feitos[0].args?.carimbo?.sessao ?? feitos[0].args?.sessao, 1, `${botao} mostrou outra sessão: ${JSON.stringify(feitos)}`);
       await page.evaluate(() => { $("tela-boot").hidden = false; });
     }
-    // 4. Na entrada, SAIR de uma conversa a encerra pelo carimbo dela, e só ela;
-    //    a do servidor hospedado diz que ele continua no ar.
+    // 4. Na entrada, a conversa aberta mora no cartão do servidor dela (2.0.3):
+    //    «conectado», «Voltar →» e DESCONECTAR, sem IP; o clique no cartão
+    //    mostra a conversa (`ver_sessao`, sem `connect`), e DESCONECTAR a
+    //    encerra pelo carimbo dela, e só ela. A do servidor hospedado não ganha
+    //    cartão: o «Você continua hospedando» já leva a ela.
     await page.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; $("tela-boot").hidden = false; desenharSessoesNaEntrada(); chamadas.length = 0; });
-    const sairs = await page.evaluate(() => [...document.querySelectorAll("#boot-sessoes-lista li")].map((li) => li.querySelectorAll("button")[1]?.getAttribute("aria-label")));
-    assert.match(sairs[0] ?? "", /continua no ar/, `o SAIR do hospedado não diz que ele continua no ar: ${sairs}`);
-    await page.evaluate(() => document.querySelectorAll("#boot-sessoes-lista li")[1].querySelectorAll("button")[1].click());
+    const cartoes = await page.evaluate(() => [...document.querySelectorAll("#boot-servidores-lista li")].map((li) => ({
+      sessao: li.querySelector(".servidor-linha")?.dataset.sessao ?? null,
+      texto: li.innerText.replace(/\s+/g, " "),
+      desconectar: li.querySelector(".servidor-desconectar")?.getAttribute("aria-label") ?? null,
+    })));
+    assert.deepEqual(cartoes.map((c) => c.sessao), ["2"], `os cartões não são só o da conversa aberta fora daqui: ${JSON.stringify(cartoes)}`);
+    assert.match(cartoes[0].texto, /Oficina da Lia/);
+    assert.match(cartoes[0].texto, /conectado/);
+    assert.match(cartoes[0].texto, /Voltar →/);
+    assert.doesNotMatch(cartoes[0].texto, /\d{1,3}(\.\d{1,3}){3}/, `IP à vista no cartão: ${cartoes[0].texto}`);
+    assert.match(cartoes[0].desconectar ?? "", /Desconectar de Oficina da Lia/);
+    assert.equal(await page.locator("#boot-sessoes").count(), 0, "a segunda lista de conversas voltou à entrada");
+    await page.click("#boot-servidores-lista .servidor-linha[data-sessao='2']");
+    await page.waitForFunction(() => chamadas.some((c) => c.cmd === "ver_sessao"));
+    feitos = await pedidos(page, ["connect", "ver_sessao"]);
+    assert.deepEqual(feitos.map((c) => [c.cmd, c.args?.carimbo?.sessao ?? c.args?.sessao]), [["ver_sessao", 2]], `o cartão conectado fez outra coisa: ${JSON.stringify(feitos)}`);
+    await page.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; $("tela-boot").hidden = false; chamadas.length = 0; });
+    await page.click("#boot-servidores-lista .servidor-desconectar");
     await page.waitForFunction(() => chamadas.some((c) => c.cmd === "encerrar_sessao"));
     feitos = await pedidos(page, ["encerrar_sessao", "disconnect", "parar_de_hospedar"]);
-    assert.deepEqual(feitos.map((c) => [c.cmd, c.args?.carimbo?.sessao]), [["encerrar_sessao", 2]], `SAIR fez outra coisa: ${JSON.stringify(feitos)}`);
+    assert.deepEqual(feitos.map((c) => [c.cmd, c.args?.carimbo?.sessao]), [["encerrar_sessao", 2]], `DESCONECTAR fez outra coisa: ${JSON.stringify(feitos)}`);
     assert.deepEqual(erros, []);
     await page.close();
   } finally {

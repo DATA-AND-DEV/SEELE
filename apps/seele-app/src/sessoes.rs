@@ -500,6 +500,11 @@ pub(crate) struct SessaoNaTela {
     pub(crate) carimbo: Carimbo,
     /// Por onde entrou.
     pub(crate) endereco: String,
+    /// **O código do servidor** (ADR 0069), da impressão que o aperto de mão
+    /// conferiu: a identidade dele. A entrada casa a sessão com o cartão do
+    /// servidor por ele (2.0.3), qualquer que tenha sido o endereço. `None`
+    /// antes do aperto de mão.
+    pub(crate) codigo: Option<String>,
     /// O nome do servidor, quando ele disse um.
     pub(crate) nome: Option<String>,
     /// É a que a janela mostra.
@@ -544,6 +549,7 @@ impl SessaoCliente {
         SessaoNaTela {
             carimbo: self.conexao.carimbo(),
             endereco: self.endereco.clone(),
+            codigo: self.conexao.codigo_do_servidor(),
             nome: Some(retrato.server.clone()).filter(|nome| !nome.trim().is_empty()),
             na_vista,
             foco_de_voz: self.conexao.id_no_foco().is_some() && self.conexao.tem_o_foco_de_voz(),
