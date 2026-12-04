@@ -531,13 +531,13 @@ function folhaDeClassesDeMod(escopo, classes, conta = null) {
   const regras = [];
   const raiz = `[data-escopo-de-mod="${escopo}"]`;
 
-  const corpoDaRegra = (estilo) => {
+  const corpoDaRegra = (estilo, daConsulta = false) => {
     const pares = estiloDeMod(estilo, conta);
     if (!pares.length) return "";
     // Cada valor já é uma constante deste arquivo ou um número formatado por
     // ele. Ainda assim: nada que carregue `}` ou `;` atravessa, porque nada
     // aqui vem de texto do MOD.
-    return pares.map(([p, v]) => `${p}:${v}`).join(";");
+    return pares.map(([p, v]) => `${p}:${v}${daConsulta && p !== "font-size" ? " !important" : ""}`).join(";");
   };
 
   for (const [nome, declarado] of nomes) {
@@ -561,13 +561,24 @@ function folhaDeClassesDeMod(escopo, classes, conta = null) {
     // **Consultas do contêiner, e não da janela.** Um painel que a pessoa
     // arrastou para 300 px continua numa janela de 1400; perguntar à janela
     // daria a resposta errada exatamente onde a resposta importa.
+    //
+    // **E a consulta vence o estilo do nó** (2.0.2, pedido do ESTILO e da
+    // MESA). O `estilo` do nó vira estilo em linha (`aplicarEstiloDeMod`), e
+    // estilo em linha vence qualquer regra sem `!important`: a forma que a doc
+    // ensina — `direcao: 'linha'` no nó, `consultas: [{ ateLargura: 560,
+    // estilo: { direcao: 'coluna' } }]` na classe — nunca empilhava. A
+    // consulta é a exceção estreita de quem a declarou, então ela leva
+    // `!important`. Os pisos do celular continuam por cima: o de 44 px e o do
+    // `escalar` são `!important` com seletor mais forte que o desta folha, e a
+    // letra fica de fora (`font-size` sem `!important`), para não furar os
+    // 16 px de campo, que não são `!important`.
     const consultas = Array.isArray(declarado.consultas)
       ? declarado.consultas.slice(0, LIMITES_DO_ESTILO.consultas)
       : [];
     for (const consulta of consultas) {
       const ate = numeroNoIntervalo(consulta?.ateLargura, { minimo: 120, maximo: 2400 });
       if (ate === null) { anotarNoEstilo(conta, "consulta", { classe: limpo }); continue; }
-      const corpo = corpoDaRegra(consulta.estilo);
+      const corpo = corpoDaRegra(consulta.estilo, true);
       if (!corpo) continue;
       regras.push(`@container superficie-de-mod (max-width:${Math.round(ate)}px){${alvo}{${corpo}}}`);
     }

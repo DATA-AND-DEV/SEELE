@@ -496,7 +496,13 @@ superfícies com a classe `cartao` não se alcançam, e nenhuma alcança o SEELE
 estados são seletores — sem eles, uma cor de passar o mouse custaria um evento
 por movimento. `consultas: [{ ateLargura, estilo }]` aplica o estilo até uma
 largura, **a da superfície**, e não a da janela: um diálogo de 400 px numa
-janela de 1400 é estreito.
+janela de 1400 é estreito. A consulta vence também o `estilo` do próprio nó
+(desde o app 2.0.2): `direcao: 'linha'` no nó e `consultas: [{ ateLargura:
+560, estilo: { direcao: 'coluna' } }]` na classe empilham abaixo de 560 px. Só
+a letra (`corpo`) da consulta não passa por cima do `estilo` do nó, e os pisos
+do celular (44 px de alvo, 16 px de campo) continuam valendo. Num app anterior
+à 2.0.2, a consulta perde para o `estilo` do nó: ponha na `base` da classe o
+que a consulta troca.
 
 **Fora do alcance de qualquer estilo**: `url(...)`, `@import`, HTML ativo,
 seletor que alcance fora da superfície, `keyframes` do MOD e família de tipo
