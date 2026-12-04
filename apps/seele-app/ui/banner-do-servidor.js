@@ -54,11 +54,9 @@ function pintarBanner() {
   const faixa = $("canais-servidor-banner");
   const imagem = $("canais-servidor-banner-imagem");
   if (faixa && imagem) {
-    if (uri) {
-      if (imagem.getAttribute("src") !== uri) imagem.src = uri;
-    } else {
-      imagem.removeAttribute("src");
-    }
+    // Um banner GIF anima, e para no 1º quadro com o movimento reduzido
+    // (`porImagemQueSeMexe`, em `base.js`).
+    porImagemQueSeMexe(imagem, uri);
     faixa.hidden = !uri;
     const cabeca = faixa.parentElement;
     if (cabeca) {
@@ -68,11 +66,7 @@ function pintarBanner() {
   }
   const previa = $("server-banner-previa");
   if (previa) {
-    if (uri) {
-      if (previa.getAttribute("src") !== uri) previa.src = uri;
-    } else {
-      previa.removeAttribute("src");
-    }
+    porImagemQueSeMexe(previa, uri);
     previa.hidden = !uri;
   }
   const vazio = $("server-banner-vazio");

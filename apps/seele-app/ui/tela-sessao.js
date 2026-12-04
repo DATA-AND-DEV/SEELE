@@ -833,45 +833,81 @@ function desenharCabecaDoServidor(snapshot) {
  * A linha de apoio diz só o que o app sabe. O protótipo escreve «Servidor de
  * amigos» para quem não hospeda, e o app não sabe de quem um servidor é: sabe
  * se ele roda nesta máquina (`onde_estou` responde `Guardado`, a mesma pergunta
- * de `tela-chamada.js`) e o endereço em que entrou (`alvoDoServer`). Então:
- * «Seu servidor», ou o endereço curto — e só quando ele é um endereço de
- * verdade (nome ou IP, com porta ou sem). Um convite colado pode levar token de
- * uso único, e não se escreve na tela. Enquanto a resposta não chega, a linha
- * fica vazia, para o `127.0.0.1` de quem hospeda não piscar antes de virar
- * «Seu servidor».
+ * de `tela-chamada.js`), e qual servidor é: o código dele
+ * (`codigo_do_servidor_da_sessao`, da impressão do certificado) e o
+ * `seele://nome` que aponta para esse código, se o serviço de contas o
+ * conferiu (`apoioDoServidor`, em `camada-servidores.js`). Então: «Seu
+ * servidor», o `seele://nome`, ou o código.
+ *
+ * **Nunca o IP:porta** (pedido do dono de 04/12, «nada de IP à vista»): o
+ * endereço mora em Configurações › Este servidor › Conexão. Enquanto as
+ * respostas não chegam, a linha fica vazia, para o código de quem hospeda não
+ * piscar antes de virar «Seu servidor».
  */
-let hospedagemDaCabeca = { chave: null, guardado: null };
+let hospedagemDaCabeca = { chave: null, guardado: null, codigo: null };
+/** O último retrato desenhado no cabeçalho, para redesenhar quando uma resposta chega. */
+let retratoDaCabeca = null;
 
 function perguntarSeOServidorEDestaMaquina(chave) {
   if (hospedagemDaCabeca.chave === chave) return;
-  hospedagemDaCabeca.chave = chave;
-  hospedagemDaCabeca.guardado = null;
+  hospedagemDaCabeca = { chave, guardado: null, codigo: null };
+  const redesenhar = () => {
+    if (hospedagemDaCabeca.chave === chave && retratoDaCabeca) {
+      desenharMarcaEApoioDoServidor(retratoDaCabeca);
+    }
+  };
   Promise.resolve()
     .then(() => invoke("onde_estou"))
     .catch(() => null)
     .then((onde) => {
       if (hospedagemDaCabeca.chave === chave) hospedagemDaCabeca.guardado = onde === "Guardado";
+      redesenhar();
+    });
+  Promise.resolve()
+    .then(() => invoke("codigo_do_servidor_da_sessao"))
+    .catch(() => null)
+    .then(async (codigo) => {
+      if (hospedagemDaCabeca.chave !== chave || typeof codigo !== "string") return;
+      hospedagemDaCabeca.codigo = codigo;
+      redesenhar();
+      if (typeof conhecerOsNomes === "function" && (await conhecerOsNomes([codigo]))) redesenhar();
     });
 }
 
-/** O endereço sem esquema, sem caminho e sem porta; vazio se não for um endereço. */
-function enderecoCurtoDoServidor(alvo) {
-  if (typeof alvo !== "string") return "";
-  const host = alvo.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/$/, "");
-  if (!/^(\[[0-9a-f:.]+\]|[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)*)(:\d{1,5})?$/iu.test(host)) return "";
-  return host.replace(/:\d{1,5}$/, "").replace(/[[\]]/g, "");
+/**
+ * **O ícone animado do servidor no cabeçalho** (protocolo 18): os bytes
+ * pedidos pelo hash (`icone_animado_do_servidor`), uma vez por hash. Sem ele,
+ * o ícone PNG de sempre (`iconeDesenhado`).
+ */
+let iconeAnimadoDaCabeca = { hash: null, uri: null };
+
+function iconeAnimadoDoServidor(snapshot) {
+  const hash = snapshot?.icone_animado_do_servidor?.hash ?? null;
+  if (hash !== iconeAnimadoDaCabeca.hash) {
+    iconeAnimadoDaCabeca.hash = hash;
+    iconeAnimadoDaCabeca.uri = null;
+    if (hash) {
+      Promise.resolve()
+        .then(() => invoke("icone_animado_do_servidor", { hash }))
+        .catch(() => null)
+        .then((uri) => {
+          if (iconeAnimadoDaCabeca.hash !== hash) return;
+          iconeAnimadoDaCabeca.uri = typeof uri === "string" && uri.startsWith("data:image/") ? uri : null;
+          if (retratoDaCabeca) desenharMarcaEApoioDoServidor(retratoDaCabeca);
+        });
+    }
+  }
+  return iconeAnimadoDaCabeca.uri;
 }
 
 function desenharMarcaEApoioDoServidor(snapshot) {
   const marca = $("canais-servidor-marca");
   if (!marca) return;
-  const uri = typeof iconeDesenhado === "object" && iconeDesenhado ? iconeDesenhado.uri : null;
+  retratoDaCabeca = snapshot;
+  const uri = iconeAnimadoDoServidor(snapshot)
+    ?? (typeof iconeDesenhado === "object" && iconeDesenhado ? iconeDesenhado.uri : null);
   const imagem = $("canais-servidor-imagem");
-  if (uri) {
-    if (imagem.getAttribute("src") !== uri) imagem.setAttribute("src", uri);
-  } else if (imagem.hasAttribute("src")) {
-    imagem.removeAttribute("src");
-  }
+  porImagemQueSeMexe(imagem, uri);
   porOEscondido(imagem, !uri);
   porOTexto($("canais-servidor-sigla"), uri || !snapshot.server ? "" : sigla(snapshot.server));
   porODado(marca, "imagem", uri ? "sim" : "nao");
@@ -883,7 +919,9 @@ function desenharMarcaEApoioDoServidor(snapshot) {
     ? ""
     : hospedagemDaCabeca.guardado
       ? FRASES_DA_CABECA_DO_SERVIDOR.seu
-      : enderecoCurtoDoServidor(alvoDoServer);
+      : typeof apoioDoServidor === "function"
+        ? apoioDoServidor(hospedagemDaCabeca.codigo)
+        : "";
   const linha = $("canais-servidor-apoio");
   porOTexto(linha, apoio);
   porOEscondido(linha, !apoio);
@@ -1071,7 +1109,8 @@ function desenharTrilha(snapshot) {
   // sem o histórico mudar, e a comparação só sabe do histórico.
   aplicarARegiao("redes", $("trilha-mods"));
   const nome = snapshot.server;
-  const uri = iconeDesenhado.uri;
+  // O ícone animado (protocolo 18) ganha do PNG quando há um.
+  const uri = iconeAnimadoDoServidor(snapshot) ?? iconeDesenhado.uri;
   // Com várias sessões (E3 da 0.17, `camada-sessoes.js`), o histórico não
   // repete as abertas, e o VOLTAR AO MEU SERVIDOR vira o grupo NO AR.
   const varias = typeof variasSessoes === "function" && variasSessoes();
@@ -1084,7 +1123,7 @@ function desenharTrilha(snapshot) {
   const chave = [
     varias ? "varias" : "uma",
     voltar ? `voltar|${voltar.alvo}|${voltar.nome}` : "",
-    ...outros.map((conhecido) => `${conhecido.alvo}|${conhecido.nome ?? ""}|${conhecido.icone ? 1 : 0}`),
+    ...outros.map((conhecido) => `${conhecido.alvo}|${conhecido.nome ?? ""}|${conhecido.icone ? 1 : 0}|${conhecido.tem_icone_animado ? 1 : 0}|${typeof apoioDoConhecido === "function" ? apoioDoConhecido(conhecido) : ""}`),
   ].join("\n");
   if (
     trilhaDesenhada !== null &&
@@ -1141,13 +1180,23 @@ function desenharTrilha(snapshot) {
       //
       // O endereço continua sendo o recuo, e é o certo: uma entrada anotada por
       // uma versão anterior, ou por uma visita pelo terminal, não tem nome.
-      const rotulo = conhecido.nome || conhecido.alvo;
+      //
+      // **Sem IP à vista** (pedido do dono de 04/12): o que separa dois
+      // servidores de mesmo nome no rótulo é o `seele://nome` ou o código
+      // (`apoioDoConhecido`, em `camada-servidores.js`), e não o endereço.
+      // Uma linha antiga, sem nome nem código, diz «Servidor sem nome».
+      const apoio = typeof apoioDoConhecido === "function" ? apoioDoConhecido(conhecido) : "";
+      const rotulo = conhecido.nome || apoio || "Servidor sem nome";
+      const nomeInteiro = conhecido.nome && apoio ? `${conhecido.nome} · ${apoio}` : rotulo;
+      if (conhecido.tem_icone_animado && typeof imagemDoConhecido === "function") {
+        imagemDoConhecido("icone_animado_do_conhecido", conhecido).then((animado) => {
+          if (animado && botao.isConnected) vestirItemDaTrilha(botao, "", nomeInteiro, animado);
+        });
+      }
       vestirItemDaTrilha(
         botao,
         conhecido.nome ? sigla(conhecido.nome) : siglaDoAlvo(conhecido.alvo),
-        // O endereço vai junto do nome no rótulo acessível: dois servidores
-        // podem se chamar igual, e é o endereço que os separa.
-        conhecido.nome ? `${conhecido.nome} · ${conhecido.alvo}` : conhecido.alvo,
+        nomeInteiro,
         // `uriDeIcone` de `tela-server.js`, e não uma cópia aqui: escrever
         // `image/png` num segundo arquivo é o que `frontend.rs` proíbe, e com
         // razão. A exceção que ele abre é para **um** lugar compor o tipo, e
@@ -1178,7 +1227,8 @@ function vestirItemDaTrilha(botao, abreviacao, nomeInteiro, uri) {
   if (uri) {
     const imagem = document.createElement("img");
     imagem.className = "trilha-icone";
-    imagem.src = uri;
+    // Um GIF anima, e para com o movimento reduzido (`base.js`).
+    porImagemQueSeMexe(imagem, uri);
     imagem.alt = "";
     botao.replaceChildren(imagem);
   } else {
@@ -6559,7 +6609,9 @@ function esquecerOEstadoDaSessao() {
   $("telemetria")?.removeAttribute("data-aberta");
   quemAbriuOsDetalhes = null;
   // Se o servidor é desta máquina é pergunta de um servidor: o próximo pergunta de novo.
-  hospedagemDaCabeca = { chave: null, guardado: null };
+  hospedagemDaCabeca = { chave: null, guardado: null, codigo: null };
+  retratoDaCabeca = null;
+  iconeAnimadoDaCabeca = { hash: null, uri: null };
   // Quem falou por último é de um servidor (a escolha das capas animadas); a
   // marca do quadro agendado volta junto.
   falouPorUltimo.clear();
@@ -7987,6 +8039,8 @@ function fundos() {
     pintados: new WeakMap(),
     pedidos: new WeakMap(),
     restos: new WeakMap(),
+    // Os que mostram o quadro parado de um GIF (movimento reduzido).
+    parados: new WeakMap(),
   });
 }
 
@@ -8018,11 +8072,25 @@ function pintarOFundo(alvo, url, agora = false) {
     }
     return;
   }
-  if ((pintados.get(alvo) ?? null) === url) return;
-  if (url) {
+  // **Um GIF que se mexe para com o movimento reduzido** (pedido do dono de
+  // 04/12): o avatar animado vira o 1º quadro (`quadroParadoDe`, em
+  // `base.js`). A troca da preferência com a tela aberta repinta: o que conta
+  // como «a mesma imagem» é a fonte **e** se ela está parada.
+  const parar = Boolean(url) && typeof podeSeMexer === "function" && podeSeMexer(url) && movimentoReduzido();
+  const { parados } = fundos();
+  if ((pintados.get(alvo) ?? null) === url && (parados.get(alvo) ?? false) === parar) return;
+  if (url && parar) {
+    pintados.set(alvo, url);
+    parados.set(alvo, true);
+    quadroParadoDe(url).then((parado) => {
+      if (parado && pintados.get(alvo) === url && parados.get(alvo)) alvo.style.backgroundImage = `url(${parado})`;
+    });
+  } else if (url) {
     alvo.style.backgroundImage = `url(${url})`;
     pintados.set(alvo, url);
+    parados.delete(alvo);
   } else {
+    parados.delete(alvo);
     alvo.style.removeProperty("background-image");
     pintados.delete(alvo);
   }

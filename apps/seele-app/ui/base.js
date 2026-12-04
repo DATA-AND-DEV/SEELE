@@ -1880,6 +1880,108 @@ function quadroEstatico(imagem) {
 }
 
 /**
+ * **GIF que se mexe, e que para** (pedido do dono de 04/12, «GIF se mexe em
+ * todo lugar»).
+ *
+ * Os ícones e banners de pessoas e de servidores animam onde aparecem: no
+ * cartão do perfil, na lista de membros, na barra de servidores, no cartão do
+ * servidor e no cabeçalho. Com `prefers-reduced-motion: reduce`, param no 1º
+ * quadro: `animation: none` não para um GIF, e trocar a fonte pelo quadro
+ * parado ([`quadroEstatico`]) para.
+ *
+ * Fora da tela, não há o que fazer aqui: o WebKit (macOS, celular) e o
+ * Chromium (WebView2, navegador) não decodificam quadros de uma imagem animada
+ * que não está à vista — nem a que está num nó escondido (`hidden`, a sessão
+ * de outra aba). Um `IntersectionObserver` por imagem pagaria um observador
+ * para repetir o que o motor já faz.
+ *
+ * O quadro parado sai de um `canvas`, uma vez por imagem, e fica guardado
+ * pelo `data:` de origem (poucos: um por imagem à vista). Enquanto ele não
+ * está pronto, nada se desenha — e não a imagem andando por um instante.
+ */
+const QUADROS_PARADOS = new Map();
+const TETO_DOS_QUADROS_PARADOS = 40;
+
+/** Se a pessoa pediu menos movimento ao sistema. */
+function movimentoReduzido() {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Se uma fonte pode ser animada: GIF ou WebP, pelo tipo que o Rust conferiu nos bytes. */
+function podeSeMexer(uri) {
+  return typeof uri === "string" && /^data:image\/(gif|webp)[;,]/i.test(uri);
+}
+
+/** O 1º quadro de `uri`, parado, como `data:` (guardado); `null` se não deu. */
+function quadroParadoDe(uri) {
+  const guardado = QUADROS_PARADOS.get(uri);
+  if (guardado) return guardado;
+  const pronto = new Promise((ok) => {
+    const imagem = new Image();
+    imagem.onload = () => ok(quadroEstatico(imagem));
+    imagem.onerror = () => ok(null);
+    imagem.src = uri;
+  });
+  QUADROS_PARADOS.set(uri, pronto);
+  while (QUADROS_PARADOS.size > TETO_DOS_QUADROS_PARADOS) {
+    QUADROS_PARADOS.delete(QUADROS_PARADOS.keys().next().value);
+  }
+  return pronto;
+}
+
+/** A fonte de cada nó posto por [`porImagemQueSeMexe`] (e se é de fundo). */
+const FONTES_QUE_SE_MEXEM = new WeakMap();
+
+/**
+ * **Põe uma imagem que talvez se mexa** num `<img>` (`src`) ou num nó de
+ * fundo (`fundo: true`, `background-image`). Com o movimento reduzido, uma
+ * fonte animada vira o quadro parado; uma estática passa como veio. `null`
+ * tira a imagem. O nó ganha `data-mexe` (vazio: a fonte fica num `WeakMap`,
+ * e não copiada num atributo), para a troca da preferência com a tela aberta
+ * ([`reaplicarImagensQueSeMexem`]), e `data-parada` enquanto mostra o quadro
+ * parado.
+ */
+function porImagemQueSeMexe(no, uri, { fundo = false } = {}) {
+  if (!no) return;
+  const fonte = uri || null;
+  FONTES_QUE_SE_MEXEM.set(no, { uri: fonte, fundo });
+  no.dataset.mexe = "";
+  const escrever = (desenho) => {
+    if (FONTES_QUE_SE_MEXEM.get(no)?.uri !== fonte) return; // outra fonte chegou antes
+    if (fundo) {
+      const valor = desenho ? `url("${desenho}")` : "";
+      if (no.style.backgroundImage !== valor) no.style.backgroundImage = valor;
+    } else if (desenho) {
+      if (no.getAttribute("src") !== desenho) no.setAttribute("src", desenho);
+    } else if (no.hasAttribute("src")) {
+      no.removeAttribute("src");
+    }
+  };
+  if (!fonte || !podeSeMexer(fonte) || !movimentoReduzido()) {
+    delete no.dataset.parada;
+    escrever(fonte);
+    return;
+  }
+  no.dataset.parada = "";
+  quadroParadoDe(fonte).then(escrever);
+}
+
+/** Redesenha toda imagem posta por [`porImagemQueSeMexe`], com a preferência de agora. */
+function reaplicarImagensQueSeMexem() {
+  for (const no of document.querySelectorAll("[data-mexe]")) {
+    const lembrada = FONTES_QUE_SE_MEXEM.get(no);
+    if (lembrada?.uri) porImagemQueSeMexe(no, lembrada.uri, { fundo: lembrada.fundo });
+  }
+}
+
+if (typeof matchMedia === "function") {
+  const preferencia = matchMedia("(prefers-reduced-motion: reduce)");
+  if (typeof preferencia.addEventListener === "function") {
+    preferencia.addEventListener("change", reaplicarImagensQueSeMexem);
+  }
+}
+
+/**
  * **A imagem de pessoa que um MOD contribui** — o avatar ou a capa —, com a
  * carga, o cache por contribuição e a troca do `atualizar`. Devolve o estado
  * da carga (`{ uri, estatico, situacao, … }`), ou `null` enquanto não há

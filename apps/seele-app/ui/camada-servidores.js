@@ -53,6 +53,94 @@ function siglaDoConhecido(conhecido) {
   return Array.from(siglaDoAlvo(conhecido.alvo)).slice(0, 2).join("");
 }
 
+/**
+ * **Os nomes `seele://` já conferidos, pelo código do servidor** (pedido do
+ * dono de 04/12, «nada de IP à vista»). Quem confere é o Rust
+ * (`nomes_dos_servidores`): o serviço de contas assina o par nome–código, e
+ * o app confere a assinatura antes de guardar. `null` é «perguntado, sem
+ * nome»; ausente é «ainda não perguntado».
+ */
+const NOMES_DOS_CODIGOS = new Map();
+
+/**
+ * **O que vai embaixo do nome de um servidor**: o `seele://nome` dele, se
+ * houver um conferido; senão o código do servidor (`XXXXX-XXXXX-XXXXX-XXXXX`,
+ * a identidade dele, ADR 0069). **Nunca o IP:porta**: o endereço fica em
+ * Configurações › Este servidor › Conexão. Vazio quando não há nem um nem
+ * outro (uma linha gravada antes de a lista guardar a impressão).
+ */
+function apoioDoServidor(codigo) {
+  if (!codigo) return "";
+  const nome = NOMES_DOS_CODIGOS.get(codigo);
+  return nome ? `seele://${nome}` : codigo;
+}
+
+function apoioDoConhecido(conhecido) {
+  return apoioDoServidor(conhecido.codigo);
+}
+
+/**
+ * Pergunta os nomes dos códigos que ainda não foram perguntados, e redesenha
+ * as linhas de apoio que mudaram. Um app sem o comando (o navegador, uma
+ * versão anterior) fica com o código.
+ */
+async function conhecerOsNomes(codigos) {
+  const faltam = [...new Set(codigos.filter((c) => c && !NOMES_DOS_CODIGOS.has(c)))];
+  if (faltam.length === 0) return false;
+  for (const codigo of faltam) NOMES_DOS_CODIGOS.set(codigo, null);
+  let achados = {};
+  try {
+    achados = (await invoke("nomes_dos_servidores", { codigos: faltam })) ?? {};
+  } catch (falha) {
+    console.debug("nomes_dos_servidores:", falha);
+    return false;
+  }
+  let mudou = false;
+  for (const [codigo, nome] of Object.entries(achados)) {
+    if (typeof nome === "string" && nome && NOMES_DOS_CODIGOS.get(codigo) !== nome) {
+      NOMES_DOS_CODIGOS.set(codigo, nome);
+      mudou = true;
+    }
+  }
+  if (mudou) {
+    for (const no of document.querySelectorAll(".servidor-endereco[data-codigo]")) {
+      const apoio = apoioDoServidor(no.dataset.codigo);
+      if (no.textContent !== apoio) no.textContent = apoio;
+    }
+  }
+  return mudou;
+}
+
+/**
+ * **As imagens grandes de um servidor guardado** — o banner e o ícone
+ * animado —, que não vêm na lista: cada uma pode ter centenas de KiB, e a
+ * lista é lida mais de uma vez por desenho. Pedidas uma vez por visita (a
+ * chave leva `visto_em`, que anda a cada entrada no servidor).
+ */
+const IMAGENS_DOS_CONHECIDOS = new Map();
+
+/** Os comandos de cada imagem guardada, escritos por inteiro (`frontend.rs` os procura). */
+const PEDIDOS_DE_IMAGEM_DO_CONHECIDO = Object.freeze({
+  banner_do_conhecido: (alvo) => invoke("banner_do_conhecido", { alvo }),
+  icone_animado_do_conhecido: (alvo) => invoke("icone_animado_do_conhecido", { alvo }),
+});
+
+function imagemDoConhecido(comando, conhecido) {
+  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}`;
+  let pedido = IMAGENS_DOS_CONHECIDOS.get(chave);
+  if (!pedido) {
+    pedido = Promise.resolve()
+      .then(() => PEDIDOS_DE_IMAGEM_DO_CONHECIDO[comando](conhecido.alvo))
+      .catch(() => null)
+      .then((uri) => (typeof uri === "string" && uri.startsWith("data:image/") ? uri : null));
+    IMAGENS_DOS_CONHECIDOS.set(chave, pedido);
+    while (IMAGENS_DOS_CONHECIDOS.size > 24) {
+      IMAGENS_DOS_CONHECIDOS.delete(IMAGENS_DOS_CONHECIDOS.keys().next().value);
+    }
+  }
+  return pedido;
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
 function linhaDoServidor(conhecido) {
   const item = elemento("li");
@@ -76,18 +164,53 @@ function linhaDoServidor(conhecido) {
   // quando ele existe: `CA` de «Casa» é o que alguém reconhece, e `19` de
   // `192.168.0.39` não é nada.
   const ladrilho = elemento("span", "servidor-sigla", siglaDoConhecido(conhecido));
-  if (conhecido.icone) {
-    ladrilho.style.backgroundImage = `url(${uriDeIcone(conhecido.icone)})`;
+  // `uriDeIcone` é de `tela-server.js`, que carrega depois desta camada: uma
+  // lista lida antes dele (um `invoke` que responde depressa) desenha a sigla,
+  // e não some inteira com um `ReferenceError`.
+  if (conhecido.icone && typeof uriDeIcone === "function") {
+    porImagemQueSeMexe(ladrilho, uriDeIcone(conhecido.icone), { fundo: true });
     ladrilho.textContent = "";
     ladrilho.dataset.comImagem = "sim";
   }
+  // **O ícone animado** (protocolo 18), quando o servidor tem um: por cima do
+  // PNG, que fica enquanto ele não chega.
+  if (conhecido.tem_icone_animado) {
+    imagemDoConhecido("icone_animado_do_conhecido", conhecido).then((uri) => {
+      if (!uri) return;
+      porImagemQueSeMexe(ladrilho, uri, { fundo: true });
+      ladrilho.textContent = "";
+      ladrilho.dataset.comImagem = "sim";
+    });
+  }
+  // **O banner** (pedido do dono de 04/12): a faixa 3:1 no alto do cartão,
+  // com o ícone por cima, como no cabeçalho da lista de canais. Sem banner, o
+  // cartão de sempre. Desenho, e não conteúdo: `aria-hidden`.
+  if (conhecido.tem_banner) {
+    const faixa = elemento("span", "servidor-banner");
+    faixa.setAttribute("aria-hidden", "true");
+    faixa.hidden = true;
+    const imagem = elemento("img");
+    imagem.alt = "";
+    imagem.decoding = "async";
+    faixa.append(imagem);
+    botao.append(faixa);
+    imagemDoConhecido("banner_do_conhecido", conhecido).then((uri) => {
+      if (!uri) return;
+      porImagemQueSeMexe(imagem, uri);
+      faixa.hidden = false;
+      botao.dataset.banner = "";
+    });
+  }
+  const apoio = apoioDoConhecido(conhecido);
+  const endereco = elemento("span", "servidor-endereco", apoio);
+  if (conhecido.codigo) endereco.dataset.codigo = conhecido.codigo;
   botao.append(
     ladrilho,
     (() => {
       const texto = elemento("span", "servidor-texto");
       const sub = elemento("span", "servidor-sub");
       sub.append(
-        elemento("span", "servidor-endereco", conhecido.alvo),
+        endereco,
         elemento("span", "servidor-visto", quandoFoi(conhecido.visto_em)),
       );
       texto.append(elemento("span", "servidor-nome", nome), sub);
@@ -139,6 +262,23 @@ async function desenharServidores() {
 }
 
 /**
+ * Uma lista desenhada antes de `tela-server.js` carregar ficou com as siglas:
+ * redesenha uma vez, com as imagens, quando a página terminar de carregar.
+ */
+let redesenharDepoisDeCarregar = null;
+function redesenharQuandoCarregar(conhecidos) {
+  if (typeof uriDeIcone === "function" || document.readyState !== "loading") return;
+  redesenharDepoisDeCarregar = conhecidos;
+}
+document.addEventListener("DOMContentLoaded", () => {
+  if (redesenharDepoisDeCarregar) {
+    const conhecidos = redesenharDepoisDeCarregar;
+    redesenharDepoisDeCarregar = null;
+    desenharServidoresNaEntrada(conhecidos);
+  }
+});
+
+/**
  * A mesma lista, sempre à vista na entrada (0.17). Onde `conhecidos` não existe
  * (o navegador recusa), ela fica escondida inteira.
  */
@@ -151,6 +291,8 @@ function desenharServidoresNaEntrada(conhecidos) {
   bloco.hidden = false;
   $("boot-servidores-vazio").hidden = conhecidos.length > 0;
   $("boot-servidores-lista").replaceChildren(...conhecidos.map(linhaDoServidor));
+  redesenharQuandoCarregar(conhecidos);
+  conhecerOsNomes(conhecidos.map((c) => c.codigo));
 }
 
 async function lerOsServidoresDaEntrada() {

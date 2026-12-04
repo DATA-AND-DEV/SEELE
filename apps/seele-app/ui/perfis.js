@@ -504,12 +504,15 @@ function vestirComAsImagensDoPadrao(capa, foto, { foto: urlDaFoto = null, capa: 
   if (urlDaCapa) {
     const camada = elemento("span", "capa-camada");
     camada.setAttribute("aria-hidden", "true");
-    camada.style.backgroundImage = `url(${urlDaCapa})`;
+    if (typeof porImagemQueSeMexe === "function") porImagemQueSeMexe(camada, urlDaCapa, { fundo: true });
+    else camada.style.backgroundImage = `url(${urlDaCapa})`;
     capa.prepend(camada);
     capa.dataset.comCapa = "sim";
   }
   if (urlDaFoto) {
-    foto.style.backgroundImage = `url(${urlDaFoto})`;
+    // Um GIF anima, e para com o movimento reduzido (`base.js`).
+    if (typeof porImagemQueSeMexe === "function") porImagemQueSeMexe(foto, urlDaFoto, { fundo: true });
+    else foto.style.backgroundImage = `url(${urlDaFoto})`;
     foto.dataset.comRetrato = "sim";
     foto.textContent = "";
   }

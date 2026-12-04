@@ -701,6 +701,8 @@
 :where(:root[data-casca="celular"]) .servidor-esquecer { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #adicionar-previa-fatos > li { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #adicionar-previa-fatos > li.adicionar-previa-porta { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .servidor-linha[data-banner] > .servidor-sigla,
+:where(:root[data-casca="celular"]) #tela-boot .boot-esq .servidor-linha[data-banner] > .servidor-sigla { font-size: calc(15px * var(--cel-escala)); }
 
 /* camada-sessoes.css */
 :where(:root[data-casca="celular"]) .trilha-grupo { font-size: calc(9px * var(--cel-escala)); }

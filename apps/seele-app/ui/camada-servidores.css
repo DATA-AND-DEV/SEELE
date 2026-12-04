@@ -147,3 +147,65 @@
 #adicionar-previa-fatos > li > .adicionar-previa-escudo { position: absolute; left: 1px; top: 2px; color: var(--seele-laranja-nerv); }
 /* A sigla do servidor num quadrado azulado, como o «NJ» do protótipo. */
 #adicionar-previa-marca[data-com-imagem="nao"] { background-color: var(--seele-azul-fraco); color: var(--seele-osso); border-radius: 10px; }
+
+/* ---- O banner no cartão do servidor (pedido do dono de 04/12)
+ *
+ * A faixa 3:1 do banner no alto do cartão, com o ícone por cima, como o
+ * cabeçalho da lista de canais a desenha (`banner-do-servidor.css`). A faixa
+ * fica atrás, presa ao alto do cartão, e o cartão abre espaço para ela com o
+ * `padding-top`: em porcentagem, o padding é medido pela largura, então o
+ * espaço é sempre um terço da largura do cartão — o 3:1 —, até 128px. O
+ * ícone sobe metade da altura para dentro da faixa, com um anel na cor do
+ * cartão, e o texto fica embaixo dela. Sem banner (`data-banner` ausente), o
+ * cartão de sempre: nenhuma regra daqui vale. */
+.servidor-linha[data-banner],
+#tela-boot .boot-esq .servidor-linha[data-banner] {
+  --fundo-do-cartao: var(--seele-vidro);
+  position: relative;
+  overflow: hidden;
+  align-items: flex-start;
+  padding-top: min(33.333%, 128px);
+}
+#tela-boot .boot-esq .servidor-linha[data-banner] { --fundo-do-cartao: var(--seele-negro-absoluto); }
+.servidor-linha[data-banner]:hover,
+#tela-boot .boot-esq .servidor-linha[data-banner]:hover { --fundo-do-cartao: var(--seele-controle); }
+
+.servidor-linha > .servidor-banner {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  max-height: 128px;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--seele-osso) 6%, transparent);
+}
+.servidor-linha > .servidor-banner[hidden] { display: none; }
+.servidor-banner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.servidor-linha[data-banner] > .servidor-sigla,
+#tela-boot .boot-esq .servidor-linha[data-banner] > .servidor-sigla {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  box-shadow: 0 0 0 3px var(--fundo-do-cartao);
+  font-size: 15px;
+}
+/* A sigla, sem imagem, precisa de fundo opaco por cima da faixa. */
+.servidor-linha[data-banner] > .servidor-sigla:not([data-com-imagem="sim"]) {
+  background-color: color-mix(in srgb, var(--seele-osso) 14%, var(--fundo-do-cartao));
+}
+.servidor-linha[data-banner] > .servidor-texto { position: relative; padding-top: 8px; }
+.servidor-linha[data-banner] > .servidor-entrar { position: relative; align-self: center; }
+
+/* Sem código guardado (uma linha de antes da impressão), o apoio fica vazio:
+   some, e o «·» de antes do «há 3 d» some junto. O endereço não volta para
+   preencher o lugar. */
+.servidor-endereco:empty { display: none; }
+#tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-endereco:empty + .servidor-visto::before { content: none; }
