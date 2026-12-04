@@ -611,6 +611,10 @@ function ligarAAbaContaWeb() {
     return;
   }
   secao.closest("li").hidden = false;
+  // O endereço de criar vem das frases, e não do `href` no HTML: a página do
+  // app só nomeia arquivos de `ui/` (`the_page_loads_only_files_that_are_shipped`),
+  // e um endereço de fora no HTML era lido como um arquivo que faltava.
+  document.getElementById("conta-web-criar").href = FRASES_DA_CONTA_WEB.enderecoDeCriar;
   const status = document.getElementById("conta-web-status");
   const botao = document.getElementById("conta-web-entrar");
   const senha = document.getElementById("conta-web-senha");
