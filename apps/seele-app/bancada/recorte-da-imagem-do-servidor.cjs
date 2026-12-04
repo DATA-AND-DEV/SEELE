@@ -317,7 +317,10 @@ async function naPaginaDeVerdade(browser, origem, falhas) {
       }
       return { bytes: png.length, largura: imagem.width, altura: imagem.height, vermelhos, solta, comandos: anotados.map((a) => a.comando) };
     });
-    assert.deepEqual(visto.comandos, ["aplicar_icone_do_server"]);
+    // Antes do ícone, a ponte pergunta se o servidor fala o 18 (a versão
+    // animada, 0479c283/6160416e); a sessão de mentira não responde que sim, e
+    // nada além do PNG sobe.
+    assert.deepEqual(visto.comandos, ["fala_o_banner", "aplicar_icone_do_server"]);
     assert.ok(visto.bytes <= 8192, `o ícone passou do teto: ${visto.bytes} bytes`);
     assert.deepEqual([visto.largura, visto.altura], [256, 256]);
     assert.equal(visto.vermelhos, 0, "o ícone tinha de ser só o azul da metade direita");
