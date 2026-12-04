@@ -174,7 +174,7 @@ pub use seele_core::repasse_de_amigo;
 /// regra é do núcleo; a casca abre a conta por [`abrir_conta`].
 pub use seele_core::conta;
 
-pub use seele_core::{credencial_premium, nome_do_servidor};
+pub use seele_core::{credencial_premium, nome_do_servidor, selo_do_perfil};
 /// O Premium (desenho de hospedagem, nomes e Premium, pedaços B, C, D e F):
 /// a credencial e o nome assinados pelo serviço, o cliente da frota do SEELE
 /// («Na VPS do SEELE») e o degrau do retransmissor do SEELE na escada das

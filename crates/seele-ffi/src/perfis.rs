@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex};
 pub use seele_core::perfil::hash_da_imagem;
 pub use seele_core::perfil::{
     conferir_imagem, entrada_validada, hash_de_hex, tipo_de_midia, EntradaDoPerfil, ErroDoPerfil,
-    ImagemNaTela, PerfilNaTela, NOME_DO_QUE_MUDOU,
+    ImagemNaTela, PerfilNaTela, SeloNaTela, NOME_DO_QUE_MUDOU,
 };
 use seele_core::perfil::{
     conferir_tamanho, erro_do_servidor, mensagem_de_tirar, montar_gravar, portao_do_cliente,

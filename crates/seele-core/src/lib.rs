@@ -209,7 +209,7 @@ pub use seele_audio::toque::VOLUME as VOLUME_DO_TOQUE;
 pub use seele_proto::degraus;
 /// A credencial Premium e o nome do servidor (desenho de 03/12/2026, pedaço
 /// B), para a casca, pela FFI.
-pub use seele_proto::{credencial_premium, nome_do_servidor};
+pub use seele_proto::{credencial_premium, nome_do_servidor, selo_do_perfil};
 /// As medidas de um degrau na proporção da fonte e o teto de banda da prova,
 /// pelo `seele-video`, que os lê de `seele_proto::degraus`.
 pub use seele_video::codec::{medidas_para, TETO_DA_PROVA_BPS};
