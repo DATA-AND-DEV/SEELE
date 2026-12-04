@@ -1,4 +1,4 @@
-//! O nome e o ícone que o servidor diz sobre si mesmo.
+//! O nome, o ícone e o banner que o servidor diz sobre si mesmo.
 //!
 //! Duas linhas na tabela `configuracao`, pelo critério que a própria migração 2
 //! escreveu ao criá-la — «configuração do servidor que não cabe num arquivo,
@@ -32,6 +32,7 @@
 
 use anyhow::Result;
 use rusqlite::{params, OptionalExtension};
+use seele_proto::perfil::ImagemDoPerfil;
 
 use super::Persistence;
 
@@ -48,6 +49,16 @@ pub const CHAVE_NOME: &str = "server_nome";
 /// mais de «a linha existe e os bytes sumiram» — três coisas que os anexos
 /// pagam porque não têm escolha, e que uma linha de 8 KiB não paga.
 pub const CHAVE_ICONE: &str = "server_icone";
+
+/// Onde mora a **referência** do banner (protocolo 18, SEELE 2.0.2).
+///
+/// Os bytes não ficam aqui: o banner segue o caminho da capa do perfil, e o
+/// arquivo mora em `perfis/<sha256>` (`crate::perfis::imagens`), endereçado
+/// pelo conteúdo e com teto de `perfil::TETO_DA_IMAGEM`. Esta linha guarda só
+/// a `ImagemDoPerfil` (hash, tipo e tamanho), em JSON. Por isso nenhuma
+/// migração: a tabela `configuracao` existe desde a 2, e uma linha ausente é o
+/// «sem banner» de todo servidor que já existia.
+pub const CHAVE_BANNER: &str = "server_banner";
 
 /// Como este servidor se chama agora.
 ///
@@ -145,6 +156,65 @@ pub fn definir_icone(persistence: &Persistence, icone: Option<&[u8]>) -> Result<
         }
     }
     Ok(())
+}
+
+/// O banner deste servidor, se ele tiver um: a referência do arquivo em
+/// `perfis/`.
+///
+/// Uma linha que não se lê como referência (escrita à mão, ou de uma versão
+/// que um dia guarde outra coisa) é tratada como ausência, com aviso: uma
+/// aparência nunca custa a conexão de ninguém.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn banner(persistence: &Persistence) -> Result<Option<ImagemDoPerfil>> {
+    let guardado: Option<String> = persistence
+        .connection()
+        .query_row(
+            "SELECT valor FROM configuracao WHERE chave = ?1",
+            params![CHAVE_BANNER],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    Ok(guardado.and_then(|texto| match serde_json::from_str(&texto) {
+        Ok(imagem) => Some(imagem),
+        Err(erro) => {
+            tracing::warn!(%erro, "a referência do banner no banco não se lê; seguindo sem banner");
+            None
+        }
+    }))
+}
+
+/// Grava a referência do banner, ou a tira, e devolve o hash da anterior —
+/// para quem chama apagar o arquivo que ficou solto, **depois** desta
+/// escrita. `None` apaga a linha, como em [`definir_icone`].
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn definir_banner(
+    persistence: &Persistence,
+    banner: Option<&ImagemDoPerfil>,
+) -> Result<Option<[u8; 32]>> {
+    let anterior = self::banner(persistence)?.map(|imagem| imagem.hash);
+    let conexao = persistence.connection();
+    match banner {
+        Some(imagem) => {
+            conexao.execute(
+                "INSERT INTO configuracao (chave, valor) VALUES (?1, ?2)
+                 ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                params![CHAVE_BANNER, serde_json::to_string(imagem)?],
+            )?;
+        }
+        None => {
+            conexao.execute(
+                "DELETE FROM configuracao WHERE chave = ?1",
+                params![CHAVE_BANNER],
+            )?;
+        }
+    }
+    Ok(anterior)
 }
 
 #[cfg(test)]
@@ -278,5 +348,63 @@ mod testes {
         let persistence = Persistence::open(&arquivo).unwrap();
         assert_eq!(nome(&persistence, "Casa").unwrap(), "Casa");
         assert_eq!(icone(&persistence).unwrap(), Some(bytes));
+    }
+
+    #[test]
+    fn o_banner_grava_troca_tira_e_sobrevive_a_um_reinicio() {
+        use seele_proto::perfil::TipoDaImagem;
+        let diretorio = tempfile::tempdir().unwrap();
+        let arquivo = Location::File(diretorio.path().join("seele.db"));
+        let primeira = ImagemDoPerfil {
+            hash: [1; 32],
+            tipo: TipoDaImagem::Png,
+            bytes: 10,
+        };
+        let segunda = ImagemDoPerfil {
+            hash: [2; 32],
+            tipo: TipoDaImagem::Gif,
+            bytes: 300_000,
+        };
+        {
+            let persistence = Persistence::open(&arquivo).unwrap();
+            assert_eq!(banner(&persistence).unwrap(), None);
+            assert_eq!(definir_banner(&persistence, Some(&primeira)).unwrap(), None);
+            assert_eq!(
+                definir_banner(&persistence, Some(&segunda)).unwrap(),
+                Some([1; 32]),
+                "a troca devolve o hash da anterior, para o arquivo dela sair"
+            );
+            // O banner não pisa no ícone: são duas linhas.
+            definir_icone(&persistence, Some(&[9])).unwrap();
+        }
+        let persistence = Persistence::open(&arquivo).unwrap();
+        assert_eq!(banner(&persistence).unwrap(), Some(segunda));
+        assert_eq!(icone(&persistence).unwrap(), Some(vec![9]));
+
+        assert_eq!(definir_banner(&persistence, None).unwrap(), Some([2; 32]));
+        assert_eq!(banner(&persistence).unwrap(), None);
+        let linhas: i64 = persistence
+            .connection()
+            .query_row(
+                "SELECT COUNT(*) FROM configuracao WHERE chave = ?1",
+                params![CHAVE_BANNER],
+                |linha| linha.get(0),
+            )
+            .unwrap();
+        assert_eq!(linhas, 0, "sobrou linha de banner depois de tirá-lo");
+        assert_eq!(icone(&persistence).unwrap(), Some(vec![9]));
+    }
+
+    #[test]
+    fn uma_referencia_ilegivel_e_ausencia() {
+        let persistence = memoria();
+        persistence
+            .connection()
+            .execute(
+                "INSERT INTO configuracao (chave, valor) VALUES (?1, 'lixo')",
+                params![CHAVE_BANNER],
+            )
+            .unwrap();
+        assert_eq!(banner(&persistence).unwrap(), None);
     }
 }

@@ -1746,7 +1746,14 @@ async fn admitir(
     // Uma segunda tomada do mutex, e não um campo a mais na `Account`: são duas
     // perguntas sobre coisas diferentes — o que esta pessoa é, e o que este
     // servidor é — e o aperto de mão já toma este mutex mais de uma vez.
-    let (nome_do_server, icone_do_server, icones_das_pessoas, identidade_da_instancia, tema) = {
+    let (
+        nome_do_server,
+        icone_do_server,
+        banner_do_server,
+        icones_das_pessoas,
+        identidade_da_instancia,
+        tema,
+    ) = {
         let guard = server.persistence.lock().await;
         // **Qual servidor é este**, e não por onde se chegou a ele. Lida no
         // mesmo mutex que o nome, pela mesma razão: são perguntas sobre o
@@ -1768,6 +1775,9 @@ async fn admitir(
                 config.name.clone()
             });
         let icone = crate::persistence::aparencia::icone(&guard).unwrap_or_default();
+        // O banner (protocolo 18), na mesma tomada e com a mesma regra: um
+        // banco que não responde deixa quem entra sem banner, e não de fora.
+        let banner = crate::persistence::aparencia::banner(&guard).unwrap_or_default();
         // As imagens de perfil, lidas de uma vez com o resto: uma consulta por
         // pessoa transformaria uma sala de vinte em vinte idas ao banco no
         // instante mais sensível da conexão. Uma leitura que falha não impede
@@ -1785,7 +1795,7 @@ async fn admitir(
             None
         });
 
-        (nome, icone, imagens, identidade, tema)
+        (nome, icone, banner, imagens, identidade, tema)
     };
 
     let (fresh_ssrc, session_id) = registry.issue();
@@ -1935,6 +1945,30 @@ async fn admitir(
                 })?,
             Err(erro) => {
                 tracing::warn!(%erro, "o ícone guardado não é um ícone; seguindo sem ele");
+            }
+        }
+    }
+
+    // O banner (protocolo 18), logo depois do ícone e pelas mesmas regras: só
+    // quando há um, e um banner que não passa na conferência é descartado em
+    // vez de derrubar o aperto de mão. E **só a quem negociou o 18**: um par 17
+    // (a 2.0.1) não conhece a mensagem e entra exatamente como antes.
+    if let Some(banner) = banner_do_server {
+        let anuncio = ServerMessage::ServerBannerChanged {
+            banner: Some(banner),
+        };
+        // Só a referência: quem quer os bytes os pede pelo fluxo de imagem.
+        if entende_a_mensagem(&anuncio, version) {
+            match anuncio.validate() {
+                Ok(()) => frame::write_em(send, version, &anuncio)
+                    .await
+                    .map_err(|error| Refusal {
+                        reason: DisconnectReason::ProtocolViolation,
+                        detail: format!("could not send the server banner: {error}"),
+                    })?,
+                Err(erro) => {
+                    tracing::warn!(%erro, "o banner guardado não é um banner; seguindo sem ele");
+                }
             }
         }
     }
@@ -4176,6 +4210,31 @@ async fn run_session(
                                     "the server changed its icon"
                                 );
                                 let _ = server.events.send(Event::ServerIconChanged { icon });
+                            }
+                            Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
+                        }
+                    }
+                    // O banner (protocolo 18). Pôr é pelo fluxo de imagem
+                    // (`EnviarAoBanner`, em `perfis::imagens`); tirar é este
+                    // verbo. Um par que negociou menos não o conhece; se
+                    // mandar assim mesmo, é ignorado e dito no log.
+                    m @ ClientMessage::RemoveServerBanner
+                        if session.protocol_version < seele_proto::vocabulario::desde_do_cliente(&m) =>
+                    {
+                        tracing::warn!(
+                            person = %session.person,
+                            versao = session.protocol_version,
+                            "um RemoveServerBanner de um par que não negociou o 18: ignorado"
+                        );
+                    }
+                    ClientMessage::RemoveServerBanner => {
+                        if !pode(server, session.person, Permission::AdministerServer).await {
+                            recusar(&mut send, session.protocol_version, session.person, "RemoveServerBanner").await?;
+                            continue;
+                        }
+                        match crate::perfis::imagens::tirar_banner(server).await {
+                            Ok(()) => {
+                                tracing::info!(by = %session.person, "the server took its banner down");
                             }
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
@@ -7733,6 +7792,11 @@ fn translate(
         Event::ServerRenamed { name } => Some(ServerMessage::ServerRenamed { name: name.clone() }),
         Event::ServerIconChanged { icon } => {
             Some(ServerMessage::ServerIconChanged { icon: icon.clone() })
+        }
+        // A todos, como o ícone; quem negociou menos que 18 fica de fora no
+        // portão da escrita (`entende_a_mensagem`).
+        Event::ServerBannerChanged { banner } => {
+            Some(ServerMessage::ServerBannerChanged { banner: *banner })
         }
         // A todos, inclusive à janela de quem pediu a troca: ela também desenha
         // a sessão, e é por este quadro que a casca sabe que o tema publicado é

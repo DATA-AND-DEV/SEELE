@@ -304,22 +304,23 @@ async fn apagar_se_solto(server: &Server, pasta: &Path, anterior: Option<[u8; 32
     }
 }
 
-/// Recebe a foto ou a capa de `pessoa`, grava, troca no banco e difunde.
-///
-/// # Errors
-///
-/// [`Falha`]: a recusa certa, ou o texto do que deu errado.
-pub async fn enviar(
-    server: &Server,
+/// O que um envio deixou publicado em `perfis/<sha256>`, com a guarda da
+/// pasta ainda tomada: quem chama troca a linha no banco e só então solta.
+struct Publicada<'a> {
+    imagem: ImagemDoPerfil,
+    guarda: tokio::sync::MutexGuard<'a, ()>,
+}
+
+/// **O miolo de um envio**, o mesmo para a foto, a capa e o banner do
+/// servidor: o teto antes de qualquer byte, um envio por vez por pessoa, o
+/// balde de bytes, o fluxo em blocos e o `rename` para o endereço do conteúdo.
+async fn receber_e_publicar<'a>(
+    estado: &'a EstadoDaPasta,
+    pasta: &Path,
     pessoa: PersonId,
-    lado: LadoDoPerfil,
     declarado: u64,
     fonte: &mut impl Fonte,
-) -> Result<(), Falha> {
-    let pasta = server
-        .perfis
-        .clone()
-        .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
+) -> Result<Publicada<'a>, Falha> {
     // Antes de qualquer byte, e antes de tocar o disco.
     if declarado > TETO_DA_IMAGEM as u64 {
         return Err(RecusaDePerfil::GrandeDemais.into());
@@ -327,7 +328,6 @@ pub async fn enviar(
     if declarado == 0 {
         return Err(RecusaDePerfil::Incompleto.into());
     }
-    let estado = estado_de(&pasta);
 
     // Um envio por vez por pessoa: o seguinte espera (o prazo do fluxo limita).
     let fila = {
@@ -351,7 +351,7 @@ pub async fn enviar(
         return Err(Falha::Outra("limite-de-bytes".to_owned()));
     }
 
-    let chegou = match receber(&estado, &pasta, fonte, declarado).await {
+    let chegou = match receber(estado, pasta, fonte, declarado).await {
         Ok(chegou) => chegou,
         Err(falha) => {
             // O que não foi gasto de verdade volta ao balde.
@@ -363,7 +363,7 @@ pub async fn enviar(
             return Err(falha);
         }
     };
-    let destino = caminho_do_arquivo(&pasta, &chegou.imagem.hash);
+    let destino = caminho_do_arquivo(pasta, &chegou.imagem.hash);
 
     let guarda = estado.guarda.lock().await;
     // O mesmo conteúdo já está lá (a mesma foto de duas pessoas, ou de novo):
@@ -373,10 +373,35 @@ pub async fn enviar(
             .await
             .map_err(|erro| Falha::outra(format!("nao-gravei: {erro}")))?;
     }
+    Ok(Publicada {
+        imagem: chegou.imagem,
+        guarda,
+    })
+}
+
+/// Recebe a foto ou a capa de `pessoa`, grava, troca no banco e difunde.
+///
+/// # Errors
+///
+/// [`Falha`]: a recusa certa, ou o texto do que deu errado.
+pub async fn enviar(
+    server: &Server,
+    pessoa: PersonId,
+    lado: LadoDoPerfil,
+    declarado: u64,
+    fonte: &mut impl Fonte,
+) -> Result<(), Falha> {
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
+    let estado = estado_de(&pasta);
+    let Publicada { imagem, guarda } =
+        receber_e_publicar(&estado, &pasta, pessoa, declarado, fonte).await?;
 
     let troca = {
         let db = server.persistence.lock().await;
-        let troca = banco::trocar_imagem(&db, pessoa, lado, &chegou.imagem);
+        let troca = banco::trocar_imagem(&db, pessoa, lado, &imagem);
         // A pessoa agiu sobre as imagens: o aviso da migração foi visto.
         if troca.is_ok() {
             let _ = banco::marcar_avisada(&db, pessoa);
@@ -386,20 +411,137 @@ pub async fn enviar(
     match troca {
         Ok(troca) => {
             // O commit já aconteceu: agora, e só agora, o antigo pode sair.
-            if troca.anterior != Some(chegou.imagem.hash) {
+            if troca.anterior != Some(imagem.hash) {
                 apagar_se_solto(server, &pasta, troca.anterior).await;
             }
             drop(guarda);
             difundir(server, pessoa).await.map_err(Falha::outra)?;
-            tracing::info!(%pessoa, ?lado, bytes = chegou.imagem.bytes, "perfis: imagem trocada");
+            tracing::info!(%pessoa, ?lado, bytes = imagem.bytes, "perfis: imagem trocada");
             Ok(())
         }
         Err(erro) => {
             // A linha não mudou: o arquivo novo, se ninguém o aponta, sai.
-            apagar_se_solto(server, &pasta, Some(chegou.imagem.hash)).await;
+            apagar_se_solto(server, &pasta, Some(imagem.hash)).await;
             Err(Falha::outra(erro))
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// O banner do servidor (protocolo 18, SEELE 2.0.2)
+// ---------------------------------------------------------------------------
+//
+// O banner segue o caminho da capa: o mesmo miolo de envio, a mesma pasta, o
+// mesmo teto e o mesmo cache pelo hash do lado de quem lê. O que muda é a
+// linha que aponta o arquivo — `configuracao.server_banner`
+// (`persistence::aparencia`), e não uma linha de `perfis` —, a permissão
+// (`AdministerServer`, perguntada antes de qualquer byte) e o que se difunde
+// (`ServerBannerChanged`, só a referência).
+
+/// Se `pessoa` pode trocar o banner agora. Falha do banco lê como não.
+async fn administra(server: &Server, pessoa: PersonId) -> bool {
+    let db = server.persistence.lock().await;
+    crate::permissions::Permissions::new(&db)
+        .may(pessoa, seele_proto::control::Permission::AdministerServer)
+        .unwrap_or(false)
+}
+
+/// O nome da recusa de quem não tem `AdministerServer`.
+pub const SEM_PERMISSAO: &str = "sem-permissao";
+
+/// Recebe o banner do servidor, grava, troca a referência e difunde.
+///
+/// # Errors
+///
+/// [`Falha`]: [`SEM_PERMISSAO`], a recusa certa do perfil, ou o texto do que
+/// deu errado.
+pub async fn enviar_banner(
+    server: &Server,
+    pessoa: PersonId,
+    declarado: u64,
+    fonte: &mut impl Fonte,
+) -> Result<(), Falha> {
+    if !administra(server, pessoa).await {
+        return Err(Falha::Outra(SEM_PERMISSAO.to_owned()));
+    }
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
+    let estado = estado_de(&pasta);
+    let Publicada { imagem, guarda } =
+        receber_e_publicar(&estado, &pasta, pessoa, declarado, fonte).await?;
+    let troca = {
+        let db = server.persistence.lock().await;
+        crate::persistence::aparencia::definir_banner(&db, Some(&imagem))
+    };
+    match troca {
+        Ok(anterior) => {
+            if anterior != Some(imagem.hash) {
+                apagar_se_solto(server, &pasta, anterior).await;
+            }
+            drop(guarda);
+            let _ = server.events.send(Event::ServerBannerChanged {
+                banner: Some(imagem),
+            });
+            tracing::info!(by = %pessoa, bytes = imagem.bytes, "the server changed its banner");
+            Ok(())
+        }
+        Err(erro) => {
+            apagar_se_solto(server, &pasta, Some(imagem.hash)).await;
+            Err(Falha::outra(erro))
+        }
+    }
+}
+
+/// Tira o banner do servidor e difunde. Sem banner, não há escrita nem
+/// difusão. A permissão é de quem chama (`session`, que responde a recusa).
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub async fn tirar_banner(server: &Server) -> Result<()> {
+    let pasta = server.perfis.clone();
+    let estado = pasta.as_deref().map(estado_de);
+    let guarda = match &estado {
+        Some(estado) => Some(estado.guarda.lock().await),
+        None => None,
+    };
+    let anterior = {
+        let db = server.persistence.lock().await;
+        crate::persistence::aparencia::definir_banner(&db, None)?
+    };
+    let Some(anterior) = anterior else {
+        return Ok(());
+    };
+    if let Some(pasta) = &pasta {
+        apagar_se_solto(server, pasta, Some(anterior)).await;
+    }
+    drop(guarda);
+    let _ = server
+        .events
+        .send(Event::ServerBannerChanged { banner: None });
+    Ok(())
+}
+
+/// Abre o banner, se o hash ainda é o atual. Qualquer pessoa conectada lê:
+/// é aparência pública do servidor, como o ícone.
+///
+/// # Errors
+///
+/// `"mudou"` quando o hash já não é o do banner, ou o texto do que deu errado.
+pub async fn abrir_banner(
+    server: &Server,
+    hash: [u8; 32],
+) -> Result<(tokio::fs::File, u64), String> {
+    let atual = {
+        let db = server.persistence.lock().await;
+        crate::persistence::aparencia::banner(&db).map_err(|erro| erro.to_string())?
+    };
+    let Some(imagem) = atual.filter(|imagem| imagem.hash == hash) else {
+        return Err("mudou".to_owned());
+    };
+    abrir_arquivo(server, &imagem).await
 }
 
 /// Tira a foto ou a capa de `pessoa` e difunde. Sem imagem naquele lado, não
@@ -448,7 +590,6 @@ pub async fn abrir(
     lado: LadoDoPerfil,
     hash: [u8; 32],
 ) -> Result<(tokio::fs::File, u64), String> {
-    let pasta = server.perfis.clone();
     let perfil = {
         let db = server.persistence.lock().await;
         banco::ler(&db, pessoa).map_err(|erro| erro.to_string())?
@@ -460,8 +601,20 @@ pub async fn abrir(
     let Some(imagem) = atual.filter(|imagem| imagem.hash == hash) else {
         return Err("mudou".to_owned());
     };
-    let pasta = pasta.ok_or_else(|| nome_da_recusa(RecusaDePerfil::SemPastaDePerfis).to_owned())?;
-    let arquivo = tokio::fs::File::open(caminho_do_arquivo(&pasta, &hash))
+    abrir_arquivo(server, &imagem).await
+}
+
+/// O arquivo de `imagem` em `perfis/`, conferido contra o tamanho que o banco
+/// guarda.
+async fn abrir_arquivo(
+    server: &Server,
+    imagem: &ImagemDoPerfil,
+) -> Result<(tokio::fs::File, u64), String> {
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or_else(|| nome_da_recusa(RecusaDePerfil::SemPastaDePerfis).to_owned())?;
+    let arquivo = tokio::fs::File::open(caminho_do_arquivo(&pasta, &imagem.hash))
         .await
         .map_err(|erro| format!("nao-encontrada: {erro}"))?;
     let tamanho = arquivo
@@ -554,6 +707,45 @@ pub async fn atender_envio(
             Err(anyhow!("{}", falha.texto()))
         }
     }
+}
+
+/// `EnviarAoBanner` (protocolo 18): recebe o banner do servidor. A recusa vai
+/// no fluxo; uma recusa do vocabulário do perfil também vai à pessoa pelo
+/// controle (`PerfilRecusado`), como num envio ao perfil.
+///
+/// # Errors
+///
+/// Com o texto que vai em `RespostaDeImagem::erro`.
+pub async fn atender_envio_do_banner(
+    server: &Server,
+    pessoa: PersonId,
+    declarado: u64,
+    entrada: &mut crate::transporte::Recebe,
+) -> Result<()> {
+    match enviar_banner(server, pessoa, declarado, entrada).await {
+        Ok(()) => Ok(()),
+        Err(falha) => {
+            if let Falha::Recusa(motivo) = &falha {
+                let _ = server.events.send(Event::PerfilRecusado {
+                    pessoa,
+                    motivo: *motivo,
+                });
+            }
+            Err(anyhow!("{}", falha.texto()))
+        }
+    }
+}
+
+/// `LerDoBanner` (protocolo 18): o banner, se o hash ainda é o atual.
+///
+/// # Errors
+///
+/// Com o texto que vai em `RespostaDeImagem::erro` (`"mudou"` incluído).
+pub async fn atender_leitura_do_banner(server: &Server, hash: [u8; 32]) -> Result<tokio::fs::File> {
+    abrir_banner(server, hash)
+        .await
+        .map(|(arquivo, _)| arquivo)
+        .map_err(|texto| anyhow!("{texto}"))
 }
 
 /// `LerDoPerfil`: a imagem, se o hash ainda é o atual.
