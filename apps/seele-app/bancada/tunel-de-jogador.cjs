@@ -9,6 +9,8 @@
 //
 // O que se prova (os sete casos do plano, na ordem, e depois os da faixa):
 //
+//  0. ao carregar, sem sessão na vista, a faixa não pergunta pelos túneis, e
+//     o registro não ganha «tuneis_abertos falhou»;
 //  1. o clique no `botao` do MOD leva o bilhete; `tunel-entrar` com ele chama
 //     `tunel_entrar`, o MOD recebe a porta (25565), e a faixa do produto mostra
 //     a porta e o nome;
@@ -63,6 +65,12 @@ async function caso(motor, numero, prova) {
         pagina.on("pageerror", (e) => erros.push(e.message));
         await pagina.addInitScript((tabela) => {
           window.table = tabela;
+          // Como o Tauri: um comando de sessão sem o `carimbo` é recusado antes
+          // de chegar ao Rust (o argumento é obrigatório).
+          table.tuneis_abertos = (args) => {
+            if (!args?.carimbo) throw "invalid args `carimbo` for command `tuneis_abertos`: command tuneis_abertos missing required key carimbo";
+            return [];
+          };
           window.chamadas = [];
           window.ouvintes = [];
           window.__TAURI__ = {
@@ -80,6 +88,18 @@ async function caso(motor, numero, prova) {
         }));
         await pagina.goto(`http://127.0.0.1:${servidor.address().port}`);
         await pagina.waitForFunction(() => !conferindoMods);
+
+        // 0. Ao carregar, sem sessão nenhuma na vista, a faixa não pergunta
+        //    pelos túneis (não há porta aberta sem sessão) e o registro não
+        //    ganha «tuneis_abertos falhou» (teste do dono, 04/12/2026).
+        await caso(motor, "0", async () => {
+          const carga = await pagina.evaluate(() => ({
+            semCarimbo: chamadas.filter((c) => c.cmd === "tuneis_abertos" && !c.args?.carimbo).length,
+            registro: chamadas.filter((c) => c.cmd === "registrar_da_janela").map((c) => c.args.oQue).join("\n"),
+          }));
+          assert.equal(carga.semCarimbo, 0, `${motor}: 0 · a faixa perguntou pelos túneis sem sessão`);
+          assert.doesNotMatch(carga.registro, /tuneis_abertos falhou/, `${motor}: 0 · ${carga.registro}`);
+        });
 
         // A sessão desenhada, e dois MODs da API 8 de pé: um com o poder
         // `porta`, e um sem.

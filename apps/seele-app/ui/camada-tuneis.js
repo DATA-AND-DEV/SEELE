@@ -22,7 +22,7 @@
 // # De onde vem o que ela mostra
 //
 // - `tuneis_abertos`, ao carregar e quando a sessão da vista muda
-//   (`seele-tuneis-reler`): o que já estava de pé;
+//   (`seele-tuneis-reler`): o que já estava de pé — e só com sessão na vista;
 // - `TunnelReport`, no `seele://event`: o relatório de cada túnel; o último de
 //   um túnel traz `encerrado` com o motivo, e a linha vira «fechou: …», com um
 //   DISPENSAR;
@@ -194,6 +194,11 @@ async function relerOsTuneis() {
     if (!(entrada.estado === "fechada" && entrada.motivo === "troca-de-vista")) tuneisNaFaixa.delete(chave);
   }
   desenharOsTuneis();
+  // Sem sessão na vista (ao carregar, antes de entrar), não há porta aberta, e
+  // a pergunta sairia sem o carimbo, que o comando exige: o Tauri a recusaria,
+  // e o registro ganharia «tuneis_abertos falhou» em toda abertura do app. A
+  // entrada numa sessão relê (`seele-tuneis-reler`).
+  if (typeof vistaDaJanela !== "object" || vistaDaJanela?.sessao == null) return;
   let abertos;
   try {
     abertos = await invoke("tuneis_abertos");
