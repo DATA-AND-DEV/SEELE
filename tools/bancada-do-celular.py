@@ -3977,7 +3977,9 @@ def voltar(pg: Page) -> list[str]:
 
 def deitado(pg: Page) -> list[str]:
     """O aparelho deitado na CHAMADA (Tarefa 12, vindo da 8): o palco toma o
-    espaço acima da faixa, e a faixa continua à mão."""
+    espaço acima da faixa, e a faixa continua à mão. Desde que a tela virou um
+    quadro da grade (965113a8), o palco mora no `#palco-quadro`; e com a imagem
+    de verdade os controles dele ficam dentro do palco."""
     falhas = []
     # Sem transmissão o palco não existe (0.19, pedido do dono): a sala ganha
     # a tela de juli, assistida, como no caso `chamada`.
@@ -4002,6 +4004,18 @@ def deitado(pg: Page) -> list[str]:
         falhas.append(f"deitado, o palco não toma o espaço acima da faixa: palco {visto['palco']}, faixa {visto['voz']}")
     if visto["topo"] is not None:
         falhas.append("deitado, com a tela no palco, o topo ainda come altura")
+    # Com a imagem de verdade (16:9 na largura toda passa da altura deitada),
+    # ela cede o que os controles pedem: o SILENCIAR, o volume e o PARAR DE
+    # ASSISTIR ficam inteiros dentro do palco, e a imagem não some.
+    com_imagem = pg.evaluate("""(() => {
+        const c = document.getElementById('palco-imagem');
+        c.hidden = false; c.width = 1920; c.height = 1080;
+        const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+        return { palco: r(document.getElementById('palco')), controles: r(document.getElementById('palco-controles')), imagem: r(c) };
+    })()""")
+    if (com_imagem["controles"][1] > com_imagem["palco"][1] + 1 or com_imagem["imagem"][1] > com_imagem["controles"][0] + 1
+            or com_imagem["imagem"][1] - com_imagem["imagem"][0] < 100):
+        falhas.append(f"deitado, com a imagem 16:9, os controles saem do palco, a imagem passa por baixo deles, ou some: {com_imagem}")
     return falhas
 
 

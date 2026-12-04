@@ -2860,7 +2860,13 @@
     padding: 0;
   }
 
+  /* O quadro também é uma coluna flex: sem isso ele fica `list-item` (é um
+     `li` da grade, desde 965113a8), o `flex` do palco não vale, e o palco
+     encolhia à altura dos controles (67 px de 297), com o resto do quadro
+     vazio acima da faixa. */
   :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada:has(#palco[data-transmitindo="sim"]) #palco-quadro {
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
     border-radius: 0;
@@ -2873,6 +2879,20 @@
        inteiro acima da faixa (bancada do celular, `deitado`), como o palco da
        ligação pessoal abaixo de 400px de altura. */
     margin: 0;
+  }
+
+  /* A imagem fica com a altura que sobra dos controles, inteira (o
+     `object-fit: contain` de sempre): em 16:9 na largura toda ela passava da
+     altura do celular deitado, e os controles de baixo saíam do palco. */
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada #palco[data-transmitindo="sim"] .chamada-palco-corpo {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  :root[data-casca="celular"] #tela-sessao[data-chamada] #vista-chamada #palco[data-transmitindo="sim"] .chamada-palco-imagem {
+    height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
   }
 }
 
