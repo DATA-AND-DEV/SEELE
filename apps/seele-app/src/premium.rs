@@ -9,7 +9,12 @@
 //! - **«Na VPS do SEELE»** no HOSPEDAR: desabilitada com «Premium · em breve»
 //!   enquanto a chave geral está desligada ou a credencial não dá servidores
 //!   ([`estado`]); com direito, [`hospedar_na_vps`] pede o servidor à frota e
-//!   devolve o convite de dono, por onde a tela entra como dono.
+//!   devolve o convite de dono, por onde a tela entra como dono. O pedido leva
+//!   as mesmas escolhas do «Neste computador»: a linha (a versão que vai
+//!   hospedar, entre as que a frota oferece, [`TelaDoPremium::linhas_na_vps`])
+//!   e quem pode entrar (com a aprovação, ou com senha). **A senha em texto
+//!   claro não sai daqui**: vira o hash Argon2id do próprio servidor
+//!   (`seele_server::admissao::hash_da_senha`) antes de ir à frota.
 //! - **`seele://nome`**: [`resolver_nome`] pergunta ao serviço de contas,
 //!   confere a assinatura e devolve o convite curto do código, que a tela
 //!   segue como um código de servidor, mostrando «nome → código».
@@ -35,7 +40,7 @@ use serde::Serialize;
 use crate::conta::ContaDoApp;
 
 /// O que a tela de HOSPEDAR lê do Premium.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct TelaDoPremium {
     /// A chave geral do serviço.
     pub premium_ligado: bool,
@@ -49,11 +54,40 @@ pub(crate) struct TelaDoPremium {
     pub frota_configurada: bool,
     /// Se o «Na VPS do SEELE» se acende: a chave, a cota e a frota.
     pub pode_hospedar_na_vps: bool,
+    /// As linhas que a VPS do SEELE hospeda agora (ids, como
+    /// `LinhaParaHospedar.linha`). Vazio = não perguntou (sem direito) ou não
+    /// soube: a tela trata como só a linha desta janela.
+    pub linhas_na_vps: Vec<String>,
 }
 
 /// O Premium desta conta, para a tela. Nunca falha: sem conta, sem rede ou
 /// sem chave do serviço, tudo desligado.
 pub(crate) async fn estado(conta: &ContaDoApp, config: &str) -> TelaDoPremium {
+    let mut tela = estado_sem_linhas(conta, config).await;
+    // Só quem pode hospedar pergunta à frota: para os outros, nada vai à rede.
+    if tela.pode_hospedar_na_vps {
+        tela.linhas_na_vps = linhas_da_frota().await;
+    }
+    tela
+}
+
+/// As linhas que a frota hospeda; vazio sem frota, sem rede ou sem resposta
+/// que leia (a pergunta tem prazo curto).
+async fn linhas_da_frota() -> Vec<String> {
+    let Some(url) = seele_ffi::frota::url_da_frota() else {
+        return Vec::new();
+    };
+    match seele_ffi::frota::ClienteDaFrota::novo(&url) {
+        Ok(cliente) => cliente.linhas().await.unwrap_or_else(|erro| {
+            tracing::info!(%erro, "a frota não disse as linhas que hospeda");
+            Vec::new()
+        }),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// [`estado`] sem perguntar as linhas à frota.
+async fn estado_sem_linhas(conta: &ContaDoApp, config: &str) -> TelaDoPremium {
     let frota_configurada = seele_ffi::frota::url_da_frota().is_some();
     let premium = match conta.conta(config) {
         Ok(conta) => conta.premium().await,
@@ -74,6 +108,7 @@ fn tela_de(
         chamadas_pela_vps: premium.direitos.chamadas_pela_vps,
         frota_configurada,
         pode_hospedar_na_vps: premium.pode_hospedar_na_vps() && frota_configurada,
+        linhas_na_vps: Vec::new(),
     }
 }
 
@@ -135,20 +170,58 @@ const PRAZO_DA_FROTA: Duration = Duration::from_secs(10 * 60);
 /// De quanto em quanto se pergunta à frota enquanto ela cria.
 const INTERVALO_DA_FROTA: Duration = Duration::from_secs(5);
 
-/// **Pede um servidor à frota** e devolve o convite de dono. Só com a chave
-/// ligada, cota e frota: sem isso, `"premium_em_breve"`, e nada vai à rede.
+/// Quem pode entrar, como vai à frota: `None` é o portão; com senha, ela é
+/// conferida com a regra do HOSPEDAR e vira o hash do servidor, fora do
+/// executor assíncrono (Argon2 é caro de propósito).
 ///
 /// # Errors
 ///
-/// `"premium_em_breve"`, ou o código do [`seele_ffi::frota::ErroDaFrota`].
+/// `"senha_invalida"` (a regra; a tela já a confere antes), ou
+/// `"senha_sem_hash"` quando o Argon2 falhou.
+async fn porta_do_pedido(senha: Option<String>) -> Result<seele_ffi::frota::PortaDoPedido, String> {
+    let Some(senha) = senha else {
+        return Ok(seele_ffi::frota::PortaDoPedido::Portao);
+    };
+    let senha =
+        crate::senha_do_servidor::conferir(&senha).map_err(|_| "senha_invalida".to_owned())?;
+    let senha_phc =
+        tokio::task::spawn_blocking(move || seele_server::admissao::hash_da_senha(senha.texto()))
+            .await
+            .map_err(|_| "senha_sem_hash".to_owned())?
+            .map_err(|erro| {
+                tracing::warn!(erro = %format!("{erro:#}"), "o hash da senha não saiu");
+                "senha_sem_hash".to_owned()
+            })?;
+    Ok(seele_ffi::frota::PortaDoPedido::Senha { senha_phc })
+}
+
+/// **Pede um servidor à frota** e devolve o convite de dono. Só com a chave
+/// ligada, cota e frota: sem isso, `"premium_em_breve"`, e nada vai à rede.
+///
+/// `linha` é a versão que vai hospedar (`None`: a padrão da frota); `senha`
+/// em texto claro, `None` para «Com a sua aprovação». A senha nunca vai a
+/// registro nem à frota: só o hash.
+///
+/// # Errors
+///
+/// `"premium_em_breve"`, `"senha_invalida"`, `"senha_sem_hash"`, ou o código
+/// do [`seele_ffi::frota::ErroDaFrota`] (`linha_indisponivel`,
+/// `porta_invalida`…).
 pub(crate) async fn hospedar_na_vps(
     conta: &ContaDoApp,
     config: &str,
     nome: &str,
+    linha: Option<String>,
+    senha: Option<String>,
 ) -> Result<String, String> {
-    if !estado(conta, config).await.pode_hospedar_na_vps {
+    if !estado_sem_linhas(conta, config).await.pode_hospedar_na_vps {
         return Err("premium_em_breve".to_owned());
     }
+    let pedido = seele_ffi::frota::PedidoDeServidor {
+        nome: nome.trim().to_owned(),
+        linha: linha.filter(|l| !l.trim().is_empty()),
+        porta: porta_do_pedido(senha).await?,
+    };
     let url = seele_ffi::frota::url_da_frota()
         .ok_or_else(|| seele_ffi::frota::ErroDaFrota::SemFrota.codigo().to_owned())?;
     let cliente =
@@ -165,13 +238,13 @@ pub(crate) async fn hospedar_na_vps(
                     .map(|credencial| credencial.transporte)
             }
         },
-        nome.trim(),
+        &pedido,
         INTERVALO_DA_FROTA,
         PRAZO_DA_FROTA,
     )
     .await
     .map_err(|erro| erro.codigo().to_owned())?;
-    tracing::info!(%id, "a frota do SEELE deu o servidor");
+    tracing::info!(%id, linha = ?pedido.linha, "a frota do SEELE deu o servidor");
     Ok(convite)
 }
 

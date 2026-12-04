@@ -9,14 +9,20 @@
 //! # O contrato (servido pelo controlador da frota, `crates/seele-frota`)
 //!
 //! - `POST {frota}/v1/servidores`, com `Authorization: SEELE-Premium
-//!   <credencial>` e o corpo `{nome}`:
+//!   <credencial>` e o corpo [`PedidoDeServidor`], `{nome, linha?, porta}`
+//!   (a linha de servidor, e quem pode entrar: `{"modo": "portao"}` ou
+//!   `{"modo": "senha", "senha_phc": "$argon2id$…"}`; **a senha em texto
+//!   claro não sai do app**, só o hash que o servidor grava):
 //!   - `201 {id, convite_de_dono}`: o servidor está no ar;
 //!   - `202 {id, convite_de_dono: null, estado: "criando"}`: nenhum host tinha
 //!     folga, e a frota pediu um novo, o que leva minutos. O app pergunta
 //!     `GET {frota}/v1/servidores/{id}`, com o mesmo cabeçalho, até
 //!     `200 {id, estado: "no_ar", convite_de_dono}`.
+//! - `GET {frota}/v1/linhas`, sem credencial: `200 {linhas: ["2"]}`, as
+//!   linhas de servidor que a frota hospeda ([`ClienteDaFrota::linhas`]).
 //! - As recusas são `{erro}`: `403 frota_desligada | sem_cota | sem_direito`,
-//!   `401 credencial_invalida`, `429 devagar` ([`ErroDaFrota`]).
+//!   `401 credencial_invalida`, `422 linha_indisponivel | porta_invalida`,
+//!   `429 devagar` ([`ErroDaFrota`]).
 //!
 //! **O endereço é configurável** ([`VARIAVEL_DA_FROTA`]) e não há padrão: até
 //! a frota existir, nada aqui vai à rede.
@@ -42,6 +48,63 @@ const PRAZO_DO_PEDIDO: Duration = Duration::from_secs(20);
 
 /// O teto do que se lê de uma resposta da frota.
 const TETO_DA_RESPOSTA: usize = 64 * 1024;
+
+/// O prazo da pergunta pelas linhas: a tela de HOSPEDAR espera por ela.
+const PRAZO_DAS_LINHAS: Duration = Duration::from_secs(4);
+
+/// **Quem pode entrar** no servidor pedido: os dois modos do HOSPEDAR.
+#[derive(Clone, PartialEq, Eq)]
+pub enum PortaDoPedido {
+    /// «Com a sua aprovação»: a portaria ligada.
+    Portao,
+    /// «Com senha»: o hash Argon2id (PHC) da senha, calculado neste aparelho
+    /// com a mesma função com que o servidor grava a dele. O `Debug` não o
+    /// mostra.
+    Senha {
+        /// O PHC, `$argon2id$v=19$…`.
+        senha_phc: String,
+    },
+}
+
+impl std::fmt::Debug for PortaDoPedido {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Portao => f.write_str("Portao"),
+            Self::Senha { .. } => f.debug_struct("Senha").finish_non_exhaustive(),
+        }
+    }
+}
+
+/// O pedido de um servidor à frota.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PedidoDeServidor {
+    /// O nome que a pessoa deu.
+    pub nome: String,
+    /// A linha de servidor (como `LinhaParaHospedar.linha`); `None` é a
+    /// padrão da frota.
+    pub linha: Option<String>,
+    /// Quem pode entrar.
+    pub porta: PortaDoPedido,
+}
+
+impl PedidoDeServidor {
+    /// O corpo do `POST`.
+    fn corpo(&self) -> serde_json::Value {
+        let porta = match &self.porta {
+            PortaDoPedido::Portao => serde_json::json!({ "modo": "portao" }),
+            PortaDoPedido::Senha { senha_phc } => {
+                serde_json::json!({ "modo": "senha", "senha_phc": senha_phc })
+            }
+        };
+        let mut corpo = serde_json::Map::new();
+        corpo.insert("nome".into(), self.nome.trim().into());
+        if let Some(linha) = &self.linha {
+            corpo.insert("linha".into(), linha.clone().into());
+        }
+        corpo.insert("porta".into(), porta);
+        serde_json::Value::Object(corpo)
+    }
+}
 
 /// O endereço da frota que este aparelho usa, se há um que serve.
 #[must_use]
@@ -69,6 +132,10 @@ pub enum ErroDaFrota {
     CredencialInvalida,
     /// Pedidos demais (`429 devagar`).
     Devagar,
+    /// A frota não hospeda a linha pedida (`422 linha_indisponivel`).
+    LinhaIndisponivel,
+    /// O modo de entrar não serve (`422 porta_invalida`).
+    PortaInvalida,
     /// A frota não respondeu.
     SemRede,
     /// A frota respondeu outra coisa.
@@ -88,6 +155,8 @@ impl ErroDaFrota {
             Self::SemDireito => "sem_direito",
             Self::CredencialInvalida => "credencial_invalida",
             Self::Devagar => "devagar",
+            Self::LinhaIndisponivel => "linha_indisponivel",
+            Self::PortaInvalida => "porta_invalida",
             Self::SemRede => "frota_sem_rede",
             Self::Resposta => "frota_resposta",
             Self::Demorou => "frota_demorou",
@@ -100,6 +169,8 @@ impl ErroDaFrota {
             (_, "frota_desligada") => Self::FrotaDesligada,
             (_, "sem_cota") => Self::SemCota,
             (_, "sem_direito") => Self::SemDireito,
+            (_, "linha_indisponivel") => Self::LinhaIndisponivel,
+            (_, "porta_invalida") => Self::PortaInvalida,
             (401, _) | (_, "credencial_invalida") => Self::CredencialInvalida,
             (429, _) | (_, "devagar") => Self::Devagar,
             _ => Self::Resposta,
@@ -190,7 +261,7 @@ impl ClienteDaFrota {
         Ok(Self { base, http })
     }
 
-    /// `POST /v1/servidores`: pede um servidor com este nome.
+    /// `POST /v1/servidores`: pede um servidor.
     ///
     /// # Errors
     ///
@@ -198,14 +269,56 @@ impl ClienteDaFrota {
     pub async fn pedir(
         &self,
         credencial: &str,
-        nome: &str,
+        pedido: &PedidoDeServidor,
     ) -> Result<ServidorDaFrota, ErroDaFrota> {
         let pedido = self
             .http
             .post(format!("{}/v1/servidores", self.base))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(serde_json::json!({ "nome": nome }).to_string());
+            .body(pedido.corpo().to_string());
         self.mandar(pedido, credencial).await
+    }
+
+    /// `GET /v1/linhas`: as linhas de servidor que a frota hospeda agora,
+    /// sem credencial e com prazo curto.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDaFrota::SemRede`], ou [`ErroDaFrota::Resposta`] para o que não
+    /// é uma lista de linhas.
+    pub async fn linhas(&self) -> Result<Vec<String>, ErroDaFrota> {
+        #[derive(Deserialize)]
+        struct Linhas {
+            linhas: Vec<String>,
+        }
+        let mut resposta = self
+            .http
+            .get(format!("{}/v1/linhas", self.base))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .timeout(PRAZO_DAS_LINHAS)
+            .send()
+            .await
+            .map_err(|_| ErroDaFrota::SemRede)?;
+        if resposta.status().as_u16() != 200 {
+            return Err(ErroDaFrota::Resposta);
+        }
+        let mut bytes = Vec::new();
+        while let Some(pedaco) = resposta.chunk().await.map_err(|_| ErroDaFrota::SemRede)? {
+            if bytes.len().saturating_add(pedaco.len()) > TETO_DA_RESPOSTA {
+                return Err(ErroDaFrota::Resposta);
+            }
+            bytes.extend_from_slice(&pedaco);
+        }
+        let lidas: Linhas = serde_json::from_slice(&bytes).map_err(|_| ErroDaFrota::Resposta)?;
+        // Só o que tem forma de linha (`2`, `0.15`): o resto vai à tela.
+        Ok(lidas
+            .linhas
+            .into_iter()
+            .filter(|l| {
+                !l.is_empty() && l.len() <= 16 && l.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            })
+            .take(32)
+            .collect())
     }
 
     /// `GET /v1/servidores/{id}`: como está o servidor pedido.
@@ -278,7 +391,7 @@ impl ClienteDaFrota {
 pub async fn pedir_e_esperar<F, P>(
     cliente: &ClienteDaFrota,
     credencial: F,
-    nome: &str,
+    pedido: &PedidoDeServidor,
     intervalo: Duration,
     prazo: Duration,
 ) -> Result<(String, String), ErroDaFrota>
@@ -288,7 +401,7 @@ where
 {
     let inicio = tokio::time::Instant::now();
     let transporte = credencial().await.ok_or(ErroDaFrota::SemDireito)?;
-    let mut servidor = cliente.pedir(&transporte, nome).await?;
+    let mut servidor = cliente.pedir(&transporte, pedido).await?;
     loop {
         match servidor {
             ServidorDaFrota::NoAr {
@@ -322,6 +435,15 @@ mod testes {
         Some(CREDENCIAL.to_owned())
     }
 
+    /// O pedido de um app de antes da linha e do modo: o portão, sem linha.
+    fn no_portao(nome: &str) -> PedidoDeServidor {
+        PedidoDeServidor {
+            nome: nome.to_owned(),
+            linha: None,
+            porta: PortaDoPedido::Portao,
+        }
+    }
+
     #[tokio::test]
     async fn no_ar_de_primeira_vem_o_convite_de_dono() {
         let frota = ServidorFalso::subir().await;
@@ -335,7 +457,7 @@ mod testes {
         let (id, convite) = pedir_e_esperar(
             &cliente,
             com_credencial,
-            "Clube do Vale",
+            &no_portao("Clube do Vale"),
             Duration::from_millis(10),
             Duration::from_secs(5),
         )
@@ -351,7 +473,10 @@ mod testes {
             Some("SEELE-Premium AAAA.BBBB")
         );
         let corpo: serde_json::Value = serde_json::from_str(&pedidos[0].corpo).unwrap();
-        assert_eq!(corpo, serde_json::json!({ "nome": "Clube do Vale" }));
+        assert_eq!(
+            corpo,
+            serde_json::json!({ "nome": "Clube do Vale", "porta": { "modo": "portao" } })
+        );
         // O convite não vai a registro: o `Debug` só diz o id.
         let visto = format!(
             "{:?}",
@@ -361,6 +486,57 @@ mod testes {
             }
         );
         assert!(!visto.contains("DONO"), "{visto}");
+    }
+
+    #[tokio::test]
+    async fn a_senha_vai_so_como_hash_com_a_linha() {
+        let frota = ServidorFalso::subir().await;
+        frota.responder(
+            "/v1/servidores",
+            201,
+            r#"{"id":"srv-9","estado":"no_ar","convite_de_dono":"seele://h:1?convite=D"}"#,
+        );
+        let cliente = ClienteDaFrota::novo(&frota.url).unwrap();
+        let pedido = PedidoDeServidor {
+            nome: "  Casa  ".into(),
+            linha: Some("2".into()),
+            porta: PortaDoPedido::Senha {
+                senha_phc: "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA".into(),
+            },
+        };
+        // O `Debug` do pedido não leva o hash.
+        assert!(!format!("{pedido:?}").contains("argon2"), "{pedido:?}");
+        cliente.pedir(CREDENCIAL, &pedido).await.unwrap();
+        let corpo: serde_json::Value = serde_json::from_str(&frota.pedidos()[0].corpo).unwrap();
+        assert_eq!(
+            corpo,
+            serde_json::json!({
+                "nome": "Casa",
+                "linha": "2",
+                "porta": { "modo": "senha", "senha_phc": "$argon2id$v=19$m=19456,t=2,p=1$c2Fs$aGFzaA" },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn as_linhas_da_frota_sem_credencial() {
+        let frota = ServidorFalso::subir().await;
+        frota.responder("/v1/linhas", 200, r#"{"linhas":["2","0.15","../x",""]}"#);
+        let cliente = ClienteDaFrota::novo(&frota.url).unwrap();
+        assert_eq!(
+            cliente.linhas().await,
+            Ok(vec!["2".to_owned(), "0.15".to_owned()])
+        );
+        let pedido = &frota.pedidos()[0];
+        assert_eq!(
+            (pedido.metodo.as_str(), pedido.caminho.as_str()),
+            ("GET", "/v1/linhas")
+        );
+        assert_eq!(pedido.autorizacao, None, "as linhas não pedem credencial");
+        frota.responder("/v1/linhas", 404, r#"{"erro":"rota_desconhecida"}"#);
+        assert_eq!(cliente.linhas().await, Err(ErroDaFrota::Resposta));
+        frota.responder("/v1/linhas", 200, r#"{"outra":1}"#);
+        assert_eq!(cliente.linhas().await, Err(ErroDaFrota::Resposta));
     }
 
     #[tokio::test]
@@ -383,7 +559,7 @@ mod testes {
                 pedir_e_esperar(
                     &cliente,
                     com_credencial,
-                    "x",
+                    &no_portao("x"),
                     Duration::from_millis(20),
                     Duration::from_secs(10),
                 )
@@ -427,6 +603,16 @@ mod testes {
                 ErroDaFrota::CredencialInvalida,
             ),
             (429, r#"{"erro":"devagar"}"#, ErroDaFrota::Devagar),
+            (
+                422,
+                r#"{"erro":"linha_indisponivel"}"#,
+                ErroDaFrota::LinhaIndisponivel,
+            ),
+            (
+                422,
+                r#"{"erro":"porta_invalida"}"#,
+                ErroDaFrota::PortaInvalida,
+            ),
             (500, "oops", ErroDaFrota::Resposta),
             (
                 201,
@@ -436,7 +622,7 @@ mod testes {
         ] {
             frota.responder("/v1/servidores", status, corpo);
             assert_eq!(
-                cliente.pedir(CREDENCIAL, "x").await,
+                cliente.pedir(CREDENCIAL, &no_portao("x")).await,
                 Err(esperado),
                 "{corpo}"
             );
@@ -455,7 +641,7 @@ mod testes {
             pedir_e_esperar(
                 &cliente,
                 com_credencial,
-                "x",
+                &no_portao("x"),
                 Duration::from_millis(10),
                 Duration::from_millis(60),
             )
@@ -466,7 +652,7 @@ mod testes {
             pedir_e_esperar(
                 &cliente,
                 || async { None },
-                "x",
+                &no_portao("x"),
                 Duration::from_millis(10),
                 Duration::from_secs(1),
             )
