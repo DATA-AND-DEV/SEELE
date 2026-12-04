@@ -620,10 +620,21 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   folga relativa (0,24%), por decisão do coordenador, e não autoriza o
 ///   próximo crescimento sem nova medida. Brotli não medido, nem o download
 ///   no aparelho.
+/// - **04/12/2026 (2.0.2: o uso justo da tela e o selo do perfil), medido
+///   antes de subir, no ramo `entrega/2.0.2` (`710c767d`):** a base é a linha
+///   de cima, 2 727 510. Esta linha dá **2 738 414** (+10 904, 0,40%); gzip -9
+///   local, 792 457. É o serde do `TetoDaTela` (fio 18, ordinal 89) e o
+///   `teto_da_tela` no retrato, e o do selo: `PublicarSelo` (80), `SeloDoMembro`
+///   (90), a conferência da assinatura do selo pela chave do serviço e a ação
+///   `selos`. No meio do caminho (`1ef2a1dc`, só com o teto da tela) a página
+///   media 2 732 293. `cargo xtask check-deps` segue em 24 crates. O teto
+///   deixa a mesma folga relativa (0,24%), por decisão do coordenador, e não
+///   autoriza o próximo crescimento sem nova medida. Brotli não medido, nem o
+///   download no aparelho.
 ///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_734_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_745_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
