@@ -541,13 +541,17 @@ form.regiao-de-mod-parte[data-erro]::before {
 
    **Uma fileira, e não três** (a página da MESA no celular quebrava as cinco
    abas em três linhas de pílula): sem quebra, ela rola de lado quando não
-   cabe. */
+   cabe.
+
+   **Vinte e quatro até o conteúdo** (2.0.2, pedido da MESA e do
+   MULTIPLAYER): com 4 px o primeiro título da aba encostava no sublinhado; as
+   Configurações da 2.0 deixam 24 entre a fileira de abas e o painel. */
 .regiao-de-mod-tiras {
   display: flex;
   flex-wrap: nowrap;
   gap: 4px;
   min-width: 0;
-  margin-bottom: 4px;
+  margin-bottom: 24px;
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: var(--seele-b) solid var(--seele-linha);
