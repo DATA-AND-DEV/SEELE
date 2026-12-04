@@ -1411,6 +1411,7 @@ todas_as_bancadas_de_navegador() {
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS seele-contas"
     uma_bancada node apps/seele-app/bancada/conta-na-pagina.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/wasm32-unknown-unknown/release/seele_web_conta.wasm target/debug/seele-contas
     uma_bancada node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+    uma_bancada node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
     # O servidor de verdade da bancada da sessão pelo navegador (Tarefa 2.6 da F4).
     cargo build --quiet --package seele-server --example servidor_da_bancada ||
         BANCADAS_VERMELHAS="$BANCADAS_VERMELHAS servidor_da_bancada"
@@ -1461,6 +1462,10 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/entrada-dos-mods.cjs
     uma_bancada node apps/seele-app/bancada/icone-das-sessoes.cjs
     uma_bancada node apps/seele-app/bancada/banner-do-servidor.cjs
+    uma_bancada node apps/seele-app/bancada/servidores-na-inicial.cjs
+    uma_bancada node apps/seele-app/bancada/convites-e-membros.cjs
+    uma_bancada node apps/seele-app/bancada/alto-da-conversa.cjs
+    uma_bancada node apps/seele-app/bancada/selo-do-perfil.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-layout-0181.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-entrada.cjs
@@ -1478,6 +1483,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/copia-antes-de-converter.cjs
     uma_bancada node apps/seele-app/bancada/hospedar-com-servidor-no-ar.cjs
     uma_bancada node apps/seele-app/bancada/porta-ao-hospedar.cjs
+    uma_bancada node apps/seele-app/bancada/vps-do-seele-ao-hospedar.cjs
     uma_bancada node apps/seele-app/bancada/senha-na-entrada.cjs
     uma_bancada node apps/seele-app/bancada/perfil-da-entrada.cjs
     uma_bancada node apps/seele-app/bancada/espera-e-carregando.cjs

@@ -978,6 +978,11 @@ jobs:
       - run: node apps/seele-app/bancada/recorte-do-perfil.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # O recorte da imagem do servidor (2.0.2), nas Configurações: o mesmo
+      # `.wasm` corta o pedaço na página. O mesmo teste de ordem segura esta.
+      - run: node apps/seele-app/bancada/recorte-da-imagem-do-servidor.cjs target/wasm32-unknown-unknown/release/seele_web.wasm
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       # A sessão pelo navegador de ponta a ponta (Tarefa 2.6 da F4): a página
       # inteira entra pela WebTransport num servidor de verdade (o `Daemon`, pelo
       # exemplo `servidor_da_bancada`), conversa, a voz atravessa entre duas
@@ -1137,6 +1142,20 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/banner-do-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      # As telas da 2.0.2: os servidores na inicial (sem IP, banner e GIF), os
+      # convites e membros, o alto da conversa e o selo do perfil.
+      - run: node apps/seele-app/bancada/servidores-na-inicial.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/convites-e-membros.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/alto-da-conversa.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+      - run: node apps/seele-app/bancada/selo-do-perfil.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
       - run: node apps/seele-app/bancada/pessoal-web.cjs
