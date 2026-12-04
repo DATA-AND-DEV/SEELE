@@ -215,7 +215,7 @@ function dizerAPosicaoDoRecorte() {
  * em pixels da imagem inteira (CONFIRMAR, Enter), ou com `null` (CANCELAR, Esc,
  * apertar fora, o voltar do aparelho): nada muda, e quem chamou solta a imagem.
  */
-function recortarAImagem({ lado, previa, largura, altura, animada }) {
+function recortarAImagem({ lado, previa, largura, altura, animada, animaNoServidor = false }) {
   // Um recorte por vez: abrir outro cancela o que estava aberto.
   if (recorteAberto) fecharORecorte(null);
   const f = FRASES_DOS_PERFIS.recorte;
@@ -256,7 +256,10 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
     zoom.disabled = r.zoomMaximo <= 1;
     const notas = [];
     if (r.zoomMaximo <= 1) notas.push(f.semZoom);
-    if (animada) notas.push(r.lado === "Servidor" ? f.animadaNoServidor : f.animada);
+    // A imagem do servidor só continua animada num servidor 18, que guarda a
+    // versão animada ao lado do PNG (`animaNoServidor`); nos outros, e no
+    // servidor que ainda vai nascer, ela vira o primeiro quadro.
+    if (animada) notas.push(r.lado === "Servidor" && !animaNoServidor ? f.animadaNoServidor : f.animada);
     if (r.lado === "Capa") notas.push(f.capa);
     if (r.lado === "Banner") notas.push(f.banner);
     const nota = $("recorte-nota");

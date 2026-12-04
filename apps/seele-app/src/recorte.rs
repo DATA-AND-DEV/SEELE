@@ -178,6 +178,36 @@ pub(crate) fn icone_do_servidor(bytes: &[u8], recorte: Recorte) -> Result<Vec<u8
     crate::icone::encolher(&pedaco).ok_or(ErroDoPerfil::TipoRecusado)
 }
 
+/// **A versão animada do ícone do servidor** (pedido do dono de 04/12, «GIF
+/// se mexe em todo lugar»): o mesmo pedaço quadrado de [`icone_do_servidor`],
+/// cortado de cada quadro e reduzido a 256 px, em GIF
+/// (`reducao::icone_animado_recortado`). Sobe ao lado do ícone PNG, que
+/// continua sendo o ícone (um app 17 só vê ele). `None` para a imagem parada:
+/// o PNG basta.
+///
+/// Decodifica a imagem: chame fora da linha principal.
+///
+/// # Errors
+///
+/// Os de [`recortada`], e [`ErroDoPerfil::ImagemGrandeDemais`] para a animação
+/// que não coube no teto da imagem do protocolo.
+pub(crate) fn icone_animado_do_servidor(
+    bytes: &[u8],
+    recorte: Recorte,
+) -> Result<Option<Vec<u8>>, ErroDoPerfil> {
+    reducao::icone_animado_recortado(bytes, recorte).map_err(|motivo| {
+        if motivo == reducao::RECORTE_VAZIO {
+            ErroDoPerfil::Mudou
+        } else if motivo == reducao::GRANDE_DEMAIS {
+            ErroDoPerfil::ImagemGrandeDemais {
+                limite_bytes: seele_ffi::perfis::TETO_DA_IMAGEM as u64,
+            }
+        } else {
+            ErroDoPerfil::TipoRecusado
+        }
+    })
+}
+
 /// **O banner do servidor, recortado em 3:1 e do tamanho em que é guardado**
 /// (`reducao::banner_do_servidor_recortado`: até 1500 × 500, dentro do teto da
 /// imagem do protocolo). O mesmo corte para as Configurações
@@ -317,6 +347,73 @@ mod testes {
         assert!(matches!(
             icone_do_servidor(b"isto nao e imagem", qualquer),
             Err(ErroDoPerfil::TipoRecusado)
+        ));
+    }
+
+    /// **O GIF animado vira o PNG de sempre e a versão animada dele** (pedido
+    /// do dono de 04/12, «GIF se mexe em todo lugar»): o mesmo pedaço nos dois,
+    /// o PNG no teto do protocolo, e o GIF com os quadros. A imagem parada não
+    /// tem versão animada.
+    #[test]
+    fn o_gif_do_servidor_vira_png_e_a_versao_animada() {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{AnimationDecoder as _, Delay, Frame};
+
+        let mut animada = Vec::new();
+        {
+            let mut gravador = GifEncoder::new(&mut animada);
+            gravador.set_repeat(Repeat::Infinite).expect("repetir");
+            for i in 0..3_u8 {
+                let quadro =
+                    image::RgbaImage::from_pixel(600, 400, image::Rgba([80 * i, 40, 200, 255]));
+                gravador
+                    .encode_frame(Frame::from_parts(
+                        quadro,
+                        0,
+                        0,
+                        Delay::from_numer_denom_ms(100, 1),
+                    ))
+                    .expect("gravar o quadro");
+            }
+        }
+        let pedaco = Recorte {
+            x: 100,
+            y: 0,
+            largura: 400,
+            altura: 400,
+        };
+        let icone = icone_do_servidor(&animada, pedaco).expect("vira ícone");
+        assert!(icone.len() <= 8 * 1024);
+        assert_eq!(
+            image::guess_format(&icone).expect("é imagem"),
+            image::ImageFormat::Png
+        );
+        let gif = icone_animado_do_servidor(&animada, pedaco)
+            .expect("recorta")
+            .expect("anima");
+        let quadros = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(&gif))
+            .expect("é GIF")
+            .into_frames()
+            .collect_frames()
+            .expect("quadros");
+        assert_eq!(quadros.len(), 3);
+        assert!(quadros
+            .iter()
+            .all(|quadro| quadro.buffer().dimensions() == (256, 256)));
+
+        assert!(matches!(
+            icone_animado_do_servidor(&png(400, 400), pedaco),
+            Ok(None)
+        ));
+        let fora = Recorte {
+            x: 900,
+            y: 0,
+            largura: 50,
+            altura: 50,
+        };
+        assert!(matches!(
+            icone_animado_do_servidor(&animada, fora),
+            Err(ErroDoPerfil::Mudou)
         ));
     }
 

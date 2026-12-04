@@ -6647,13 +6647,34 @@ async fn aplicar_imagem_recortada_do_server(
 
     let conexao = session.conexao(carimbo)?;
     let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
+    // A versão animada (protocolo 18, pedido do dono de 04/12: «GIF se mexe em
+    // todo lugar») só para quem a entende; num servidor 17 o GIF continua
+    // virando o PNG do primeiro quadro, como sempre.
+    let animar = conexao.fala_o_banner();
     // Fora da linha principal: decodificar uma foto de câmera e descer a escada
     // do ícone leva um tempo que se vê.
-    let icone =
-        tauri::async_runtime::spawn_blocking(move || recorte::icone_do_servidor(&bytes, recorte))
-            .await
-            .map_err(|_| ErroDoPerfil::TipoRecusado)??;
+    let (icone, animado) = tauri::async_runtime::spawn_blocking(move || {
+        let icone = recorte::icone_do_servidor(&bytes, recorte)?;
+        let animado = if animar {
+            recorte::icone_animado_do_servidor(&bytes, recorte)?
+        } else {
+            None
+        };
+        Ok::<_, ErroDoPerfil>((icone, animado))
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::TipoRecusado)??;
+    let png = seele_ffi::perfis::hash_da_imagem(&icone);
     conexao.set_server_icon(Some(icone))?;
+    // O PNG continua sendo o ícone; o GIF é a versão animada **dele**, e o
+    // servidor só a anuncia enquanto o PNG guardado for este (a ordem entre os
+    // dois não importa). Uma imagem parada não manda nada: o `SetServerIcon`
+    // com outro PNG já cala a animação de antes.
+    if let Some(animado) = animado {
+        conexao
+            .enviar_icone_animado_do_servidor(animado, png)
+            .await?;
+    }
     Ok(())
 }
 
@@ -6875,6 +6896,52 @@ async fn banner_do_servidor(
         &session,
         carimbo,
         seele_ffi::conhecidos::ImagemGrande::Banner,
+        Some(&bytes),
+    );
+    Ok(format!(
+        "data:{};base64,{}",
+        tipo_de_midia(tipo),
+        seele_ffi::base64_de(&bytes)
+    ))
+}
+
+/// **O ícone animado do servidor em `data:`** (protocolo 18, pedido do dono de
+/// 04/12) para a janela desenhar no lugar do PNG. `hash` é o
+/// `icone_animado_do_servidor.hash` do retrato; os bytes vêm do cache pelo
+/// hash, ou do fluxo de imagem, e são reduzidos ao teto do ícone animado
+/// (256 px) antes de atravessar a ponte: quem subiu pode ter sido outro app.
+/// Ficam também na lista de servidores, para o cartão da inicial.
+///
+/// # Errors
+///
+/// `Mudou` (a tela relê o retrato), `Incompleto`, `ServidorAntigo`,
+/// `NotConnected`.
+#[tauri::command]
+async fn icone_animado_do_servidor(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    hash: String,
+) -> Result<String, seele_ffi::perfis::FalhaNoPerfil> {
+    use seele_ffi::perfis::{conferir_imagem, hash_de_hex, tipo_de_midia, ErroDoPerfil};
+
+    let conexao = session.conexao(carimbo)?;
+    let hash = hash_de_hex(&hash).ok_or(ErroDoPerfil::Mudou)?;
+    let bytes = conexao.icone_animado_do_servidor(hash).await?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        reducao::reduzir(&bytes, &reducao::TETO_DO_ICONE_ANIMADO).map(|r| r.bytes)
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::TipoRecusado)?
+    .map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    let tipo = conferir_imagem(&bytes).map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    // Na lista de servidores, para o cartão da inicial e a trilha o
+    // desenharem sem sessão aberta.
+    guardar_imagem_do_conhecido(
+        &app,
+        &session,
+        carimbo,
+        seele_ffi::conhecidos::ImagemGrande::IconeAnimado,
         Some(&bytes),
     );
     Ok(format!(
@@ -15917,6 +15984,7 @@ fn main() {
             esquecer_banner_do_novo,
             enviar_banner_do_novo,
             banner_do_servidor,
+            icone_animado_do_servidor,
             banner_do_conhecido,
             icone_animado_do_conhecido,
             nomes_dos_servidores,

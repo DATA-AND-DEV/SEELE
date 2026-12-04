@@ -1542,7 +1542,11 @@ async function escolherIcone() {
     // mais comum de todos e não é falha nenhuma.
     const escolhida = await invoke("escolher_imagem_do_server_para_recortar");
     if (escolhida?.escolheu) {
-      const recorte = await recortarAImagem({ lado: "Servidor", ...escolhida });
+      // Num servidor 18 o GIF sobe também animado, ao lado do PNG
+      // (`aplicar_imagem_recortada_do_server`), e o recorte não diz mais que
+      // ele fica parado.
+      const animaNoServidor = await invoke("fala_o_banner").then((fala) => fala === true, () => false);
+      const recorte = await recortarAImagem({ lado: "Servidor", ...escolhida, animaNoServidor });
       if (!recorte) {
         // Cancelou o recorte: nada muda, e os bytes que esperavam são soltos.
         invoke("esquecer_imagem_a_recortar", { alca: escolhida.alca })
