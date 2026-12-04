@@ -14052,6 +14052,19 @@ fn link_do_convite_cego(
     Ok(connection.link_do_convite_cego(&endereco, &token, segredo.as_deref()))
 }
 
+/// **O código do servidor desta sessão** (ADR 0069), `XXXXX-XXXXX-XXXXX-XXXXX`,
+/// da impressão do certificado por onde ela entrou: a seção CONVITES E
+/// SEGURANÇA o mostra com COPIAR CÓDIGO (pedido do dono de 04/12, «o código
+/// do servidor não aparece em lugar nenhum»). É identidade, e não segredo.
+/// `None` antes do aperto de mão, sem impressão conhecida.
+#[tauri::command]
+fn codigo_do_servidor_da_sessao(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<Option<String>, ConnectionError> {
+    Ok(session.conexao(carimbo)?.codigo_do_servidor())
+}
+
 /// O dono leu o aviso da primeira época do servidor cego.
 #[tauri::command]
 fn dispensar_aviso_cego(
@@ -15816,6 +15829,7 @@ fn main() {
             prever_anexo,
             criar_convite_cego,
             link_do_convite_cego,
+            codigo_do_servidor_da_sessao,
             dispensar_aviso_cego,
             regras_de_previa,
             pasta_de_downloads,

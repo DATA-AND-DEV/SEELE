@@ -131,6 +131,9 @@ const RECUSA_ATALHO = "Falar segurando uma tecla com outra janela aberta só fun
 
 /** Recusados nas duas cascas: o comando e a frase. */
 const RECUSAS_NOMEADAS = new Map([
+  // O código do servidor vem da impressão, que o app lê da conexão; a página
+  // não o mostra (a seção diz o resto sem ele).
+  ["codigo_do_servidor_da_sessao", RECUSA_NATIVO],
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],

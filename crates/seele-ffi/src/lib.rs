@@ -5391,6 +5391,18 @@ impl Connection {
             .and_then(|slot| slot.clone())
     }
 
+    /// **O código deste servidor** (ADR 0069), `XXXXX-XXXXX-XXXXX-XXXXX`, da
+    /// impressão por onde esta sessão entrou ([`Self::impressao_do_servidor`]).
+    /// É a identidade do servidor, e não segredo: a casca o mostra para quem
+    /// quer convidar. `None` antes do aperto de mão.
+    #[must_use]
+    pub fn codigo_do_servidor(&self) -> Option<String> {
+        self.impressao_do_servidor()
+            .as_deref()
+            .and_then(CodigoDoServidor::da_impressao_hex)
+            .map(|codigo| codigo.to_string())
+    }
+
     /// Ends the session.
     pub fn disconnect(&self) {
         self.shared.running.store(false, Ordering::Relaxed);
