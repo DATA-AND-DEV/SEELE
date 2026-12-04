@@ -281,6 +281,66 @@ fn respeita_o_teto_do_mes_e_conta_o_uso() {
 }
 
 #[test]
+fn respeita_o_teto_por_conta_sem_tocar_nas_outras() {
+    const ANA: [u8; 32] = [1; 32];
+    const BETO: [u8; 32] = [2; 32];
+    let mut c = config();
+    c.teto_por_conta = Some(1_000 + 5 * 404);
+    c.usado_por_conta.insert(ANA, 1_000);
+    let alca = Repasse::subir(c).unwrap();
+    let alocado = |conta: [u8; 32]| {
+        let a = soquete();
+        let b = soquete();
+        let cred = alca.emitir_para_conta(
+            [a.local_addr().unwrap(), b.local_addr().unwrap()],
+            Duration::from_secs(60),
+            conta,
+        );
+        let mut cliente = Cliente::novo(a, alca.endereco(), &cred);
+        cliente.alocar().expect("alocação do par autorizado");
+        let b_end = b.local_addr().unwrap();
+        cliente.ligar_canal(0x4000, b_end).sucesso();
+        (cliente, b)
+    };
+    let mandar = |cliente: &Cliente, b: &std::net::UdpSocket, vezes: usize| {
+        let carga = [7u8; 200];
+        (0..vezes)
+            .filter(|_| {
+                cliente.enviar_canal(0x4000, &carga);
+                receber(b, CURTO).is_some()
+            })
+            .count()
+    };
+    let (ana, b_da_ana) = alocado(ANA);
+    assert_eq!(mandar(&ana, &b_da_ana, 20), 5, "a Ana para no teto dela");
+    assert!(alca.conta_no_teto(&ANA));
+    // O Beto, na mesma hora e no mesmo repasse, passa.
+    let (beto, b_do_beto) = alocado(BETO);
+    assert_eq!(mandar(&beto, &b_do_beto, 3), 3);
+    let uso = alca.uso_por_conta();
+    assert_eq!(uso[&ANA], 1_000 + 5 * 404);
+    assert_eq!(uso[&BETO], 3 * 404);
+    // A Ana no teto não aloca de novo; virado o mês, volta.
+    let x = soquete();
+    let y = soquete();
+    let par = [x.local_addr().unwrap(), y.local_addr().unwrap()];
+    let cred = alca.emitir_para_conta(par, Duration::from_secs(60), ANA);
+    assert_eq!(
+        Cliente::novo(x, alca.endereco(), &cred)
+            .alocar()
+            .unwrap_err()
+            .erro(),
+        Some(508)
+    );
+    alca.zerar_contas();
+    assert!(!alca.conta_no_teto(&ANA));
+    // A ponte de um amigo (sem conta) não conta em conta nenhuma.
+    let (sem_conta, _b, _r) = par_alocado(&alca);
+    drop(sem_conta);
+    assert!(alca.uso_por_conta().is_empty());
+}
+
+#[test]
 fn subir_ja_no_teto_do_mes_nao_aloca() {
     let mut c = config();
     c.usado_no_mes = 5_000;

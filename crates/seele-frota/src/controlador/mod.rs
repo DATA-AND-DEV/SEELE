@@ -1,0 +1,853 @@
+//! **O controlador da frota** (`seele-frota`): roda na VPS do SEELE, ao lado
+//! do serviço de contas.
+//!
+//! # O pedido
+//!
+//! Quem tem a `CredencialPremium` (emitida pelas contas, conferida aqui com a
+//! chave pública do serviço) pede um servidor ([`Controlador::pedir`]). Com a
+//! frota **desligada** (o padrão), a resposta é `403 frota_desligada`. Ligada:
+//!
+//! 1. a credencial tem de valer e ter `servidores_na_vps > 0`, e a conta tem de
+//!    estar abaixo da cota (os servidores dela que não estão apagados);
+//! 2. o servidor nasce no host de menor carga com folga ([`escolha`]); o
+//!    agente cria, e o convite de dono volta **só** na resposta a quem pediu;
+//! 3. sem folga, o controlador pede um host novo à Vultr (um de cada vez, e
+//!    nunca além de [`ConfigDoControlador::hosts_no_maximo`]) e responde
+//!    `criando`; o [`Controlador::passo`] coloca o servidor quando o host
+//!    registrar, e quem pediu busca o convite em
+//!    [`Controlador::consultar`].
+//!
+//! O convite fica no banco do controlador só até ser entregue, ou por 24 h,
+//! o que vier antes. O SEELE não guarda a chave do grupo: o servidor é cego.
+//!
+//! # O passo
+//!
+//! A cada [`INTERVALO_DO_PASSO`], [`Controlador::passo`]:
+//!
+//! - registra os hosts que nasceram (a prova da ficha, [`crate::tls`]) e
+//!   devolve à Vultr os que não registraram em
+//!   [`ConfigDoControlador::prazo_do_registro`];
+//! - lê a carga dos hosts e devolve à Vultr o host vazio há mais de
+//!   [`ConfigDoControlador::dias_para_devolver`] dias;
+//! - coloca os servidores que esperam host;
+//! - aplica a **carência** pelo que as contas dizem: sem ninguém bancando há
+//!   [`ConfigDoControlador::carencia_dias`], o servidor **dorme** (os dados
+//!   ficam, e o grupo pode levar a cópia cifrada para casa); depois de outra
+//!   carência dormindo, é **apagado**. Se alguém volta a bancar, ele acorda;
+//! - entrega ao agente a aparência que o dono assinou no painel, depois de
+//!   conferir que a assinatura é do titular do servidor ([`crate::aparencia`]);
+//! - grava nas contas o que mudou e ainda não foi gravado.
+
+pub mod api;
+pub mod banco;
+pub mod escolha;
+
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use seele_proto::credencial_premium::CredencialPremium;
+use serde::Serialize;
+use sha2::{Digest as _, Sha256};
+
+use crate::cliente_do_agente::{ClienteDoAgente, ErroDoAgente};
+use crate::cloud_init::{self, ParaOCloudInit};
+use crate::contas::{BancadoPor, ClienteDasContas, EstadoNaConta, Gravacao};
+use crate::ordens::{IdDoServidor, Ordem, RespostaDoAgente};
+use crate::tls::{self, Alfinete, Identidade};
+use crate::vultr::{ClienteDaVultr, PedidoDeInstancia, ETIQUETA_DA_FROTA};
+use banco::{Banco, EstadoDoHost, Servidor};
+use escolha::{Candidato, Tetos};
+
+/// De quanto em quanto tempo o [`Controlador::passo`] roda.
+pub const INTERVALO_DO_PASSO: Duration = Duration::from_secs(30);
+
+/// Por quanto tempo o convite de dono fica guardado esperando quem pediu.
+pub const GUARDA_DO_CONVITE: u64 = 24 * 60 * 60;
+
+/// O intervalo mínimo entre dois pedidos da mesma conta.
+pub const INTERVALO_ENTRE_PEDIDOS: u64 = 30;
+
+const DIA: u64 = 24 * 60 * 60;
+
+/// Como o controlador sobe.
+#[derive(Debug, Clone)]
+pub struct ConfigDoControlador {
+    /// A chave geral. Desligada (o padrão), o controlador sobe, responde ao
+    /// estado e recusa criar.
+    pub frota_ligada: bool,
+    /// A chave pública do serviço de contas, que assina as credenciais.
+    pub chave_do_servico: [u8; 32],
+    /// Os tetos por host.
+    pub tetos: Tetos,
+    /// Depois de quantos dias vazio um host é devolvido.
+    pub dias_para_devolver: u64,
+    /// A carência, em dias: sem ninguém bancando, dorme depois disso; e é
+    /// apagado depois de outro tanto dormindo.
+    pub carencia_dias: u64,
+    /// O maior número de hosts da frota (a trava de custo).
+    pub hosts_no_maximo: u32,
+    /// Quanto tempo um host pedido tem para nascer e registrar, em segundos.
+    pub prazo_do_registro: u64,
+    /// A região da Vultr.
+    pub regiao: String,
+    /// O plano da Vultr.
+    pub plano: String,
+    /// O sistema (`os_id`) da Vultr.
+    pub os_id: u32,
+    /// A porta TCP do agente nos hosts.
+    pub porta_do_agente: u16,
+    /// A faixa UDP dos servidores nos hosts.
+    pub portas: RangeInclusive<u16>,
+    /// O IP de onde o controlador fala com os agentes (o firewall dos hosts).
+    pub ip_do_controlador: Option<IpAddr>,
+    /// O pacote com `seeled` e `seele-frota-agente`.
+    pub url_do_pacote: String,
+    /// O SHA-256 do pacote.
+    pub sha256_do_pacote: String,
+}
+
+impl ConfigDoControlador {
+    /// Os padrões, desligada: São Paulo, `vc2-1c-2gb`, Debian 12, 20
+    /// servidores e 1,5 TB por host, devolver depois de 3 dias vazio,
+    /// carência de 7 dias, no máximo 5 hosts.
+    #[must_use]
+    pub fn nova(chave_do_servico: [u8; 32]) -> Self {
+        Self {
+            frota_ligada: false,
+            chave_do_servico,
+            tetos: Tetos {
+                servidores_por_host: 20,
+                banda_do_mes_por_host: 1_500_000_000_000,
+            },
+            dias_para_devolver: 3,
+            carencia_dias: 7,
+            hosts_no_maximo: 5,
+            prazo_do_registro: 30 * 60,
+            regiao: "sao".into(),
+            plano: "vc2-1c-2gb".into(),
+            os_id: 2136,
+            porta_do_agente: crate::agente::PORTA_DO_AGENTE,
+            portas: crate::agente::FAIXA_PADRAO,
+            ip_do_controlador: None,
+            url_do_pacote: String::new(),
+            sha256_do_pacote: String::new(),
+        }
+    }
+}
+
+/// Uma recusa a quem pediu: o status e o código do `{"erro"}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recusa {
+    /// O status HTTP.
+    pub status: u16,
+    /// O código.
+    pub codigo: &'static str,
+}
+
+impl Recusa {
+    const fn nova(status: u16, codigo: &'static str) -> Self {
+        Self { status, codigo }
+    }
+}
+
+const DESLIGADA: Recusa = Recusa::nova(403, "frota_desligada");
+const CREDENCIAL_INVALIDA: Recusa = Recusa::nova(401, "credencial_invalida");
+const SEM_DIREITO: Recusa = Recusa::nova(403, "sem_direito");
+const SEM_COTA: Recusa = Recusa::nova(403, "sem_cota");
+const DEVAGAR: Recusa = Recusa::nova(429, "devagar");
+const NAO_EXISTE: Recusa = Recusa::nova(404, "servidor_nao_existe");
+const INTERNO: Recusa = Recusa::nova(500, "interno");
+
+/// Um servidor, como quem pediu o vê.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VistaDoServidor {
+    /// O identificador.
+    pub id: IdDoServidor,
+    /// O nome que a pessoa deu.
+    pub nome: String,
+    /// `criando`, `no_ar`, `dormindo`, `apagado`.
+    pub estado: EstadoNaConta,
+    /// O código do servidor (ADR 0069).
+    pub codigo: Option<String>,
+    /// O convite de dono: vem **uma vez**, e some do controlador.
+    pub convite_de_dono: Option<String>,
+}
+
+/// O que o passo fez (para o registro e para os testes).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Relatorio {
+    /// Uma linha por ação, sem segredo nenhum.
+    pub acoes: Vec<String>,
+}
+
+/// O relógio, em segundos UNIX. Trocável nos testes da carência.
+pub type Relogio = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+fn relogio_do_sistema() -> Relogio {
+    Arc::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default()
+    })
+}
+
+/// O controlador.
+pub struct Controlador {
+    config: ConfigDoControlador,
+    banco: Mutex<Banco>,
+    identidade: Identidade,
+    vultr: Option<ClienteDaVultr>,
+    contas: Option<ClienteDasContas>,
+    colocacao: tokio::sync::Mutex<()>,
+    ultimo_pedido: Mutex<HashMap<String, u64>>,
+    porta_do_agente: AtomicU16,
+    relogio: Relogio,
+}
+
+impl std::fmt::Debug for Controlador {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Controlador")
+            .field("frota_ligada", &self.config.frota_ligada)
+            .field("identidade", &self.identidade)
+            .field("vultr", &self.vultr)
+            .finish_non_exhaustive()
+    }
+}
+
+fn falhou<E: std::fmt::Display>(onde: &str) -> impl FnOnce(E) -> Recusa + '_ {
+    move |erro| {
+        eprintln!("seele-frota: {onde}: {erro}");
+        INTERNO
+    }
+}
+
+impl Controlador {
+    /// O controlador. Sem a Vultr (`None`), ele não pede host novo; sem as
+    /// contas, não grava nem aplica a carência.
+    #[must_use]
+    pub fn novo(
+        config: ConfigDoControlador,
+        banco: Banco,
+        identidade: Identidade,
+        vultr: Option<ClienteDaVultr>,
+        contas: Option<ClienteDasContas>,
+    ) -> Self {
+        Self {
+            porta_do_agente: AtomicU16::new(config.porta_do_agente),
+            config,
+            banco: Mutex::new(banco),
+            identidade,
+            vultr,
+            contas,
+            colocacao: tokio::sync::Mutex::new(()),
+            ultimo_pedido: Mutex::new(HashMap::new()),
+            relogio: relogio_do_sistema(),
+        }
+    }
+
+    /// O mesmo controlador com outro relógio (os testes da carência).
+    #[must_use]
+    pub fn com_relogio(mut self, relogio: Relogio) -> Self {
+        self.relogio = relogio;
+        self
+    }
+
+    /// A porta do agente que vai no cloud-init dos próximos hosts.
+    pub fn usar_porta_do_agente(&self, porta: u16) {
+        self.porta_do_agente.store(porta, Ordering::Relaxed);
+    }
+
+    /// O alfinete do certificado do controlador.
+    #[must_use]
+    pub fn alfinete(&self) -> Alfinete {
+        self.identidade.alfinete()
+    }
+
+    fn agora(&self) -> u64 {
+        (self.relogio)()
+    }
+
+    fn banco(&self) -> MutexGuard<'_, Banco> {
+        self.banco.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn conferir(&self, credencial: &str) -> Result<CredencialPremium, Recusa> {
+        CredencialPremium::conferir(
+            credencial.trim(),
+            &self.config.chave_do_servico,
+            self.agora(),
+        )
+        .map_err(|_| CREDENCIAL_INVALIDA)
+    }
+
+    /// O estado público: a chave geral e os números da frota, sem conta
+    /// nenhuma.
+    ///
+    /// # Errors
+    ///
+    /// O banco não respondeu.
+    pub fn estado(&self) -> Result<serde_json::Value, Recusa> {
+        let b = self.banco();
+        let hosts = b.hosts().map_err(falhou("estado"))?;
+        let servidores = b.servidores(None).map_err(falhou("estado"))?;
+        Ok(serde_json::json!({
+            "frota_ligada": self.config.frota_ligada,
+            "hosts": hosts.iter().filter(|h| h.estado == EstadoDoHost::NoAr).count(),
+            "hosts_pedidos": hosts.iter().filter(|h| h.estado == EstadoDoHost::Pedido).count(),
+            "servidores": servidores.iter().filter(|s| s.estado != EstadoNaConta::Apagado).count(),
+        }))
+    }
+
+    /// Pede um servidor. Ver o módulo.
+    ///
+    /// # Errors
+    ///
+    /// A [`Recusa`]: `frota_desligada`, `credencial_invalida`, `sem_direito`,
+    /// `sem_cota`, `devagar`.
+    pub async fn pedir(&self, credencial: &str, nome: &str) -> Result<VistaDoServidor, Recusa> {
+        if !self.config.frota_ligada {
+            return Err(DESLIGADA);
+        }
+        let c = self.conferir(credencial)?;
+        if c.direitos.servidores_na_vps == 0 {
+            return Err(SEM_DIREITO);
+        }
+        let conta = tls::hex(&c.conta);
+        let agora = self.agora();
+        {
+            let mut ultimos = self.ultimo_pedido.lock().unwrap_or_else(|e| e.into_inner());
+            if ultimos
+                .get(&conta)
+                .is_some_and(|t| agora < t.saturating_add(INTERVALO_ENTRE_PEDIDOS))
+            {
+                return Err(DEVAGAR);
+            }
+            ultimos.retain(|_, t| agora < t.saturating_add(INTERVALO_ENTRE_PEDIDOS));
+            ultimos.insert(conta.clone(), agora);
+        }
+        let nome = nome_limpo(nome);
+        let id = IdDoServidor::sortear().map_err(falhou("sortear o id"))?;
+        {
+            // A cota e a anotação de uma vez só, com o banco na mão: dois
+            // pedidos juntos não passam os dois.
+            let b = self.banco();
+            if b.na_cota(&conta).map_err(falhou("cota"))? >= u32::from(c.direitos.servidores_na_vps)
+            {
+                return Err(SEM_COTA);
+            }
+            b.novo_servidor(&id, &conta, &nome, agora)
+                .map_err(falhou("anotar o servidor"))?;
+        }
+        self.gravar_nas_contas(&id).await;
+        let mut relatorio = Relatorio::default();
+        self.colocar(&id, &mut relatorio).await;
+        for acao in &relatorio.acoes {
+            eprintln!("seele-frota: {acao}");
+        }
+        self.entregar(&id)
+    }
+
+    /// Um servidor de quem pede, com o convite de dono se ele ainda está
+    /// guardado (e então ele some).
+    ///
+    /// # Errors
+    ///
+    /// `credencial_invalida`, ou `servidor_nao_existe` (que é também a
+    /// resposta para o servidor de outra conta).
+    pub fn consultar(&self, credencial: &str, id: &str) -> Result<VistaDoServidor, Recusa> {
+        let c = self.conferir(credencial)?;
+        let id = IdDoServidor::novo(id).ok_or(NAO_EXISTE)?;
+        let servidor = self.banco().servidor(&id).map_err(falhou("consultar"))?;
+        match servidor {
+            Some(s) if s.conta == tls::hex(&c.conta) => self.entregar(&id),
+            _ => Err(NAO_EXISTE),
+        }
+    }
+
+    /// Os servidores de quem pede, sem os convites.
+    ///
+    /// # Errors
+    ///
+    /// `credencial_invalida`.
+    pub fn listar(&self, credencial: &str) -> Result<Vec<VistaDoServidor>, Recusa> {
+        let c = self.conferir(credencial)?;
+        let lista = self
+            .banco()
+            .servidores(Some(&tls::hex(&c.conta)))
+            .map_err(falhou("listar"))?;
+        Ok(lista
+            .into_iter()
+            .map(|s| VistaDoServidor {
+                id: s.id,
+                nome: s.nome,
+                estado: s.estado,
+                codigo: s.codigo,
+                convite_de_dono: None,
+            })
+            .collect())
+    }
+
+    fn entregar(&self, id: &IdDoServidor) -> Result<VistaDoServidor, Recusa> {
+        let b = self.banco();
+        let s = b
+            .servidor(id)
+            .map_err(falhou("entregar"))?
+            .ok_or(NAO_EXISTE)?;
+        let convite = s
+            .convite
+            .clone()
+            .filter(|_| s.convite_ate.is_some_and(|ate| self.agora() < ate));
+        if s.convite.is_some() {
+            b.tirar_convite(id).map_err(falhou("tirar o convite"))?;
+        }
+        Ok(VistaDoServidor {
+            id: s.id,
+            nome: s.nome,
+            estado: s.estado,
+            codigo: s.codigo,
+            convite_de_dono: convite,
+        })
+    }
+
+    fn agente(&self, host: &banco::Host) -> Option<ClienteDoAgente> {
+        let ip: IpAddr = host.ip.as_deref()?.parse().ok()?;
+        let alfinete = Alfinete::do_hex(host.alfinete.as_deref()?)?;
+        ClienteDoAgente::fixado(
+            &self.identidade,
+            SocketAddr::new(ip, host.porta_do_agente),
+            alfinete,
+        )
+        .ok()
+    }
+
+    fn agente_do_servidor(&self, s: &Servidor) -> Option<ClienteDoAgente> {
+        let host = self.banco().host(s.host.as_deref()?).ok()??;
+        self.agente(&host)
+    }
+
+    /// Põe o servidor num host, se algum tem folga; senão, pede um host novo.
+    async fn colocar(&self, id: &IdDoServidor, relatorio: &mut Relatorio) {
+        let _vez = self.colocacao.lock().await;
+        let (servidor, escolhido) = {
+            let b = self.banco();
+            let Ok(Some(servidor)) = b.servidor(id) else {
+                return;
+            };
+            if servidor.estado != EstadoNaConta::Criando || servidor.host.is_some() {
+                return;
+            }
+            let hosts = b.hosts().unwrap_or_default();
+            let candidatos: Vec<Candidato> = hosts
+                .iter()
+                .filter(|h| h.estado == EstadoDoHost::NoAr)
+                .map(|h| Candidato {
+                    id: h.id.clone(),
+                    servidores: b
+                        .ocupacao(&h.id)
+                        .unwrap_or(u32::MAX)
+                        .max(h.servidores_no_agente),
+                    banda_do_mes: h.banda_do_mes,
+                    cpu_por_mil: h.cpu_por_mil,
+                })
+                .collect();
+            let escolhido = escolha::escolher(&candidatos, &self.config.tetos)
+                .and_then(|c| hosts.iter().find(|h| h.id == c.id).cloned());
+            (servidor, escolhido)
+        };
+        let Some(host) = escolhido else {
+            self.talvez_pedir_host(relatorio).await;
+            return;
+        };
+        let (Some(agente), Some(ip)) = (
+            self.agente(&host),
+            host.ip.as_deref().and_then(|i| i.parse::<IpAddr>().ok()),
+        ) else {
+            return;
+        };
+        let ordem = Ordem::Criar {
+            id: id.clone(),
+            dono: servidor.conta.clone(),
+            ip_publico: ip,
+            rotulo: servidor.nome.clone(),
+        };
+        match agente.ordem(&ordem).await {
+            Ok(RespostaDoAgente::Criado {
+                porta,
+                convite_de_dono,
+                codigo,
+            }) => {
+                let agora = self.agora();
+                let b = self.banco();
+                let _ = b.servidor_no_ar(
+                    id,
+                    &host.id,
+                    porta,
+                    codigo.as_deref(),
+                    &convite_de_dono,
+                    agora + GUARDA_DO_CONVITE,
+                );
+                let _ = b.vazio_desde(&host.id, None);
+                relatorio.acoes.push(format!(
+                    "servidor {id} no ar no host {} (porta {porta})",
+                    host.id
+                ));
+            }
+            Ok(RespostaDoAgente::Feito) => {}
+            Err(ErroDoAgente::Recusou { status: 409, .. }) => {
+                // Criado numa tentativa cuja resposta se perdeu: o convite
+                // sumiu junto. Apaga e cria de novo no próximo passo.
+                let _ = agente.ordem(&Ordem::Apagar { id: id.clone() }).await;
+                relatorio.acoes.push(format!(
+                    "servidor {id}: sobra de tentativa apagada no host {}",
+                    host.id
+                ));
+            }
+            Err(erro) => {
+                relatorio.acoes.push(format!(
+                    "servidor {id}: o host {} não criou ({erro})",
+                    host.id
+                ));
+            }
+        }
+        drop(_vez);
+        self.gravar_nas_contas(id).await;
+    }
+
+    async fn talvez_pedir_host(&self, relatorio: &mut Relatorio) {
+        if !self.config.frota_ligada {
+            return;
+        }
+        let Some(vultr) = &self.vultr else {
+            relatorio
+                .acoes
+                .push("sem folga e sem a Vultr configurada: nenhum host novo".into());
+            return;
+        };
+        let hosts = self.banco().hosts().unwrap_or_default();
+        if hosts.iter().any(|h| h.estado == EstadoDoHost::Pedido) {
+            return;
+        }
+        if hosts.len() >= self.config.hosts_no_maximo as usize {
+            relatorio.acoes.push(format!(
+                "sem folga, e a frota já tem {} hosts (o máximo): nenhum host novo",
+                hosts.len()
+            ));
+            return;
+        }
+        let mut ficha = [0u8; 32];
+        if getrandom::fill(&mut ficha).is_err() {
+            return;
+        }
+        let porta = self.porta_do_agente.load(Ordering::Relaxed);
+        let texto = match cloud_init::gerar(&ParaOCloudInit {
+            controlador: self.alfinete(),
+            ficha,
+            ip_do_controlador: self.config.ip_do_controlador,
+            porta_do_agente: porta,
+            portas: self.config.portas.clone(),
+            url_do_pacote: self.config.url_do_pacote.clone(),
+            sha256_do_pacote: self.config.sha256_do_pacote.clone(),
+        }) {
+            Ok(t) => t,
+            Err(erro) => {
+                relatorio
+                    .acoes
+                    .push(format!("o cloud-init não saiu: {erro}"));
+                return;
+            }
+        };
+        let agora = self.agora();
+        let pedido = PedidoDeInstancia {
+            regiao: self.config.regiao.clone(),
+            plano: self.config.plano.clone(),
+            os_id: self.config.os_id,
+            rotulo: format!("seele-frota-{agora}"),
+            etiquetas: vec![ETIQUETA_DA_FROTA.into()],
+            cloud_init: texto,
+        };
+        match vultr.criar_instancia(&pedido).await {
+            Ok(instancia) => {
+                let _ = self
+                    .banco()
+                    .novo_host(&instancia.id, porta, &tls::hex(&ficha), agora);
+                relatorio
+                    .acoes
+                    .push(format!("host novo pedido à Vultr: {}", instancia.id));
+            }
+            Err(erro) => relatorio
+                .acoes
+                .push(format!("a Vultr não criou o host: {erro}")),
+        }
+    }
+
+    async fn gravar_nas_contas(&self, id: &IdDoServidor) {
+        let Some(contas) = &self.contas else {
+            return;
+        };
+        let Ok(Some(s)) = self.banco().servidor(id) else {
+            return;
+        };
+        let gravacao = Gravacao {
+            conta_titular: s.conta.clone(),
+            codigo_do_servidor: s.codigo.clone(),
+            host_da_frota: s.host.clone(),
+            estado: s.estado,
+            bancado_por: BancadoPor::Assinatura {
+                assinatura_de: s.conta.clone(),
+            },
+        };
+        if contas.gravar(id, &gravacao).await.is_ok() {
+            let _ = self.banco().contas_em_dia(id);
+        }
+    }
+
+    /// Uma rodada da manutenção. Ver o módulo.
+    pub async fn passo(&self) -> Relatorio {
+        let mut r = Relatorio::default();
+        let agora = self.agora();
+        if let Ok(n) = self.banco().tirar_convites_vencidos(agora) {
+            if n > 0 {
+                r.acoes.push(format!(
+                    "{n} convite(s) de dono vencido(s) apagado(s) sem entrega"
+                ));
+            }
+        }
+        self.cuidar_dos_hosts(agora, &mut r).await;
+        let esperando: Vec<IdDoServidor> = self
+            .banco()
+            .servidores(None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.estado == EstadoNaConta::Criando && s.host.is_none())
+            .map(|s| s.id)
+            .collect();
+        if self.config.frota_ligada {
+            for id in esperando {
+                self.colocar(&id, &mut r).await;
+            }
+        }
+        self.aplicar_o_que_as_contas_dizem(agora, &mut r).await;
+        let atrasados: Vec<IdDoServidor> = self
+            .banco()
+            .servidores(None)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| !s.contas_em_dia)
+            .map(|s| s.id)
+            .collect();
+        for id in atrasados {
+            self.gravar_nas_contas(&id).await;
+        }
+        r
+    }
+
+    async fn cuidar_dos_hosts(&self, agora: u64, r: &mut Relatorio) {
+        let hosts = self.banco().hosts().unwrap_or_default();
+        for host in hosts {
+            match host.estado {
+                EstadoDoHost::Pedido => self.registrar(&host, agora, r).await,
+                EstadoDoHost::NoAr => {
+                    if let Some(agente) = self.agente(&host) {
+                        match agente.carga().await {
+                            Ok(carga) => {
+                                let _ = self.banco().carga(&host.id, &carga, agora);
+                            }
+                            Err(erro) => r
+                                .acoes
+                                .push(format!("host {}: carga não veio ({erro})", host.id)),
+                        }
+                    }
+                    let ocupacao = self.banco().ocupacao(&host.id).unwrap_or(u32::MAX);
+                    if ocupacao > 0 {
+                        if host.vazio_desde.is_some() {
+                            let _ = self.banco().vazio_desde(&host.id, None);
+                        }
+                        continue;
+                    }
+                    let Some(desde) = host.vazio_desde else {
+                        let _ = self.banco().vazio_desde(&host.id, Some(agora));
+                        continue;
+                    };
+                    if agora >= desde.saturating_add(self.config.dias_para_devolver * DIA) {
+                        self.devolver(&host.id, "vazio", r).await;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn registrar(&self, host: &banco::Host, agora: u64, r: &mut Relatorio) {
+        if agora >= host.criado_em.saturating_add(self.config.prazo_do_registro) {
+            self.devolver(&host.id, "não registrou a tempo", r).await;
+            return;
+        }
+        let (Some(vultr), Some(ficha)) = (
+            &self.vultr,
+            host.ficha.as_deref().and_then(tls::de_hex::<32>),
+        ) else {
+            return;
+        };
+        let instancia = match vultr.instancia(&host.id).await {
+            Ok(i) => i,
+            Err(erro) => {
+                r.acoes.push(format!(
+                    "host {}: a Vultr não disse como ele está ({erro})",
+                    host.id
+                ));
+                return;
+            }
+        };
+        let (Some(ip), true) = (instancia.ip(), instancia.no_ar()) else {
+            return;
+        };
+        let endereco = SocketAddr::new(ip, host.porta_do_agente);
+        match ClienteDoAgente::registrar(&self.identidade, endereco, &ficha).await {
+            Ok(alfinete) => {
+                let _ = self
+                    .banco()
+                    .host_registrado(&host.id, &ip.to_string(), &alfinete.em_hex());
+                r.acoes.push(format!("host {} registrado ({ip})", host.id));
+            }
+            Err(ErroDoAgente::ProvaErrada) => {
+                r.acoes.push(format!(
+                    "host {}: a prova de registro não bateu; alguém no meio? Ele será devolvido no prazo",
+                    host.id
+                ));
+            }
+            // O agente ainda está subindo: tenta no próximo passo.
+            Err(_) => {}
+        }
+    }
+
+    async fn devolver(&self, host: &str, motivo: &str, r: &mut Relatorio) {
+        let Some(vultr) = &self.vultr else {
+            return;
+        };
+        match vultr.apagar_instancia(host).await {
+            Ok(()) => {
+                let _ = self.banco().esquecer_host(host);
+                r.acoes
+                    .push(format!("host {host} devolvido à Vultr ({motivo})"));
+            }
+            Err(erro) => r
+                .acoes
+                .push(format!("host {host}: a Vultr não apagou ({erro})")),
+        }
+    }
+
+    async fn aplicar_o_que_as_contas_dizem(&self, agora: u64, r: &mut Relatorio) {
+        let Some(contas) = &self.contas else {
+            return;
+        };
+        let lista = match contas.listar().await {
+            Ok(l) => l,
+            Err(erro) => {
+                r.acoes.push(format!(
+                    "as contas não listaram ({erro}); a carência fica para o próximo passo"
+                ));
+                return;
+            }
+        };
+        let carencia = self.config.carencia_dias * DIA;
+        for na_conta in lista {
+            let Ok(Some(s)) = self.banco().servidor(&na_conta.id) else {
+                continue;
+            };
+            let ordem_e_estado = match (s.estado, na_conta.bancado, na_conta.sem_bancar_desde) {
+                (EstadoNaConta::NoAr, false, Some(desde))
+                    if agora >= desde.saturating_add(carencia) =>
+                {
+                    Some((Ordem::Dormir { id: s.id.clone() }, EstadoNaConta::Dormindo))
+                }
+                (EstadoNaConta::Dormindo, false, Some(desde))
+                    if agora >= desde.saturating_add(carencia.saturating_mul(2)) =>
+                {
+                    Some((Ordem::Apagar { id: s.id.clone() }, EstadoNaConta::Apagado))
+                }
+                (EstadoNaConta::Dormindo, true, _) => {
+                    Some((Ordem::Acordar { id: s.id.clone() }, EstadoNaConta::NoAr))
+                }
+                _ => None,
+            };
+            if let Some((ordem, novo)) = ordem_e_estado {
+                let Some(agente) = self.agente_do_servidor(&s) else {
+                    continue;
+                };
+                match agente.ordem(&ordem).await {
+                    Ok(_) => {
+                        let _ = self.banco().mudar_estado(&s.id, novo);
+                        r.acoes
+                            .push(format!("servidor {}: {}", s.id, novo.como_texto()));
+                    }
+                    Err(erro) => r
+                        .acoes
+                        .push(format!("servidor {}: a ordem não foi ({erro})", s.id)),
+                }
+                continue;
+            }
+            if let (Some(aparencia), EstadoNaConta::NoAr) = (&na_conta.aparencia_pendente, s.estado)
+            {
+                let texto = aparencia.to_string();
+                let resumo = tls::hex(&Sha256::digest(texto.as_bytes()));
+                if s.aparencia_aplicada.as_deref() == Some(resumo.as_str()) {
+                    continue;
+                }
+                // A prova de dono: a chave da ordem é a do titular e a
+                // assinatura bate (`crate::aparencia`). Recusada, fica
+                // anotada para não ser tentada a cada passo.
+                let dono = tls::de_hex::<32>(&s.conta).unwrap_or_default();
+                if let Err(motivo) = crate::aparencia::conferir(aparencia, &s.id, &dono) {
+                    let _ = self.banco().aparencia_aplicada(&s.id, &resumo);
+                    r.acoes
+                        .push(format!("servidor {}: aparência recusada ({motivo})", s.id));
+                    continue;
+                }
+                let Some(agente) = self.agente_do_servidor(&s) else {
+                    continue;
+                };
+                let ordem = Ordem::AplicarAparencia {
+                    id: s.id.clone(),
+                    ordem_do_dono: texto,
+                };
+                if agente.ordem(&ordem).await.is_ok() {
+                    let _ = self.banco().aparencia_aplicada(&s.id, &resumo);
+                    r.acoes
+                        .push(format!("servidor {}: aparência entregue ao host", s.id));
+                }
+            }
+        }
+    }
+}
+
+/// O nome que a pessoa deu, sem controle, até 64 caracteres; vazio vira
+/// «Servidor».
+fn nome_limpo(nome: &str) -> String {
+    let limpo: String = nome
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(crate::ordens::TETO_DO_ROTULO)
+        .collect();
+    let limpo = limpo.trim();
+    if limpo.is_empty() {
+        "Servidor".into()
+    } else {
+        limpo.into()
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn o_nome() {
+        assert_eq!(nome_limpo("  Casa\n da Ana "), "Casa da Ana");
+        assert_eq!(nome_limpo(""), "Servidor");
+        assert_eq!(nome_limpo(&"é".repeat(100)).chars().count(), 64);
+    }
+}

@@ -5850,6 +5850,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "seele-frota"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rcgen",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "seele-frota",
+ "seele-proto",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
 name = "seele-instalador"
 version = "0.0.0"
 dependencies = [
@@ -5923,10 +5948,19 @@ name = "seele-repasse"
 version = "0.0.0"
 dependencies = [
  "crc32fast",
+ "ed25519-dalek",
  "getrandom 0.4.3",
  "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "md-5",
+ "seele-proto",
+ "seele-repasse",
+ "serde",
+ "serde_json",
  "sha1",
+ "tokio",
 ]
 
 [[package]]

@@ -1,0 +1,388 @@
+# A frota do SEELE e o retransmissor Premium, e como implantá-los
+
+A frota é o jeito 3 do desenho de hospedagem
+(`docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+pedaços C e D): servidores **cegos** do Premium em VPS da Vultr que o SEELE
+aluga, e um repasse TURN para as chamadas pessoais de quem tem Premium.
+
+**Nada disto está implantado.** Tudo nasce **desligado**: o controlador sobe,
+responde ao estado e recusa criar até alguém passar `--frota-ligada`, e as
+contas só emitem a credencial Premium com a chave geral delas ligada. Ligar é
+decisão do dono, com preço e meio de pagamento escolhidos.
+
+Este documento não tem segredo nenhum. Onde um segredo entra, ele diz em que
+arquivo ele mora e com que permissão, nunca o valor.
+
+## As peças
+
+| Peça | Binário | Onde roda | O que faz |
+|---|---|---|---|
+| controlador | `seele-frota` (crate `seele-frota`) | VPS do SEELE, ao lado das contas | recebe os pedidos do app, escolhe o host, pede hosts à Vultr, aplica a carência, grava nas contas |
+| agente | `seele-frota-agente` (crate `seele-frota`) | cada host da frota | roda vários `seeled --cego`, cada um com porta e pasta próprias; informa a carga |
+| retransmissor Premium | `seele-repasse-servico` (crate `seele-repasse`, feature `servico`) | uma VPS com IP público (pode ser a do SEELE, ou um host da frota) | emite a credencial TURN de uma ligação a quem tem `chamadas_pela_vps`, com teto de banda por conta |
+
+```text
+ app ──HTTPS── frota.seele.sh ──▶ seele-frota (127.0.0.1:8396)
+                                     │  ├─ API da Vultr (token: /etc/seele-frota/vultr.env)
+                                     │  ├─ contas: /interno/v1 (assinado com a chave da frota)
+                                     │  └─ HTTPS mútuo Ed25519 ──▶ seele-frota-agente (host:8443)
+                                     │                               └─ seele-cego@<id> … (UDP 9000–9499)
+ app ──HTTPS── turn.seele.sh/v1/turn ──▶ seele-repasse-servico (127.0.0.1:8397)
+ app ──UDP──── turn.seele.sh:3478 ─────▶ (o mesmo processo: o TURN)
+```
+
+## Os segredos, e onde moram
+
+| Segredo | Arquivo | Permissão | Quem cria |
+|---|---|---|---|
+| o token da API da Vultr | `/etc/seele-frota/vultr.env` (`SEELE_FROTA_VULTR_TOKEN=…`) | `600`, root | o dono, à mão, no painel da Vultr |
+| a chave da frota (Ed25519, assina a rota interna das contas) | `/var/lib/seele-frota/controlador/chave-da-frota` | `600` | o controlador, na primeira subida |
+| a identidade TLS do controlador | `/var/lib/seele-frota/controlador/identidade/` | `600` (a chave) | o controlador, na primeira subida |
+| a identidade TLS de cada agente | `/var/lib/seele-frota/agente/identidade/` no host | `600` | o agente, no primeiro boot |
+| a ficha de registro de um host | `/etc/seele-frota/agente.env` no host, e no banco do controlador até o registro | `600` | o controlador, ao pedir o host |
+
+O token da Vultr nunca vai a registro, saída ou erro: no código ele vive num
+`Segredo`, sem `Display` e com o `Debug` oculto, e só sai no cabeçalho
+`Authorization`. Os testes usam uma API da Vultr de mentira; **nada no CI nem
+nos testes chama a Vultr de verdade**.
+
+A ficha de registro vai no cloud-init, que fica guardado na Vultr. Ela só
+serve até o controlador registrar o host: depois disso, o controlador só fala
+com o alfinete daquele agente, e a ficha não abre nada.
+
+## Os contratos
+
+### O app e a frota
+
+- `POST https://frota.seele.sh/v1/servidores`, `Authorization: SEELE-Premium
+  <credencial>`, corpo `{"nome": "…"}`:
+  - `201 {id, nome, estado: "no_ar", codigo, convite_de_dono}`: o servidor
+    nasceu num host com folga;
+  - `202 {id, nome, estado: "criando", codigo: null, convite_de_dono: null}`:
+    nenhum host tinha folga e um host novo foi pedido à Vultr (leva minutos).
+    O app pergunta `GET /v1/servidores/{id}` até vir `no_ar` com o convite.
+- `GET /v1/servidores/{id}` (mesmo cabeçalho): o servidor; o convite de dono
+  vem **uma vez** e some do controlador (ou some sozinho em 24 h).
+- `GET /v1/servidores` (mesmo cabeçalho): os servidores da conta, sem
+  convites.
+- `GET /v1/estado`: `{frota_ligada, hosts, hosts_pedidos, servidores}`, sem
+  conta nenhuma.
+- Recusas `{"erro"}`: 403 `frota_desligada`, `sem_direito`
+  (`servidores_na_vps` zero), `sem_cota`; 401 `credencial_invalida`; 429
+  `devagar` (um pedido por conta a cada 30 s); 404 `servidor_nao_existe`
+  (também para o servidor de outra conta).
+
+O dono do servidor criado é a identidade de quem pediu: o `seeled` sobe com
+`--proprietario <impressão da chave dela>` e o convite de dono de sempre. O
+SEELE não guarda a chave do grupo: o servidor é cego.
+
+### O app e o retransmissor Premium
+
+`POST https://turn.seele.sh/v1/turn`, `Authorization: SEELE-Premium
+<credencial>`, corpo `{"destino": "<ip do outro lado>"}` → `200 {endereco:
+"host:porta", usuario, senha, vale_ate}`.
+
+- A credencial TURN vale só para o par (o IP de quem pediu, qualquer porta) e
+  (o destino, qualquer porta). O app pede pela mesma família (IPv4 ou IPv6)
+  pela qual vai alocar; o `endereco` volta nessa família.
+- Recusas: 401 `credencial_invalida`; 403 `sem_direito` (sem
+  `chamadas_pela_vps`) ou `cota_de_banda` (a conta passou do teto do mês); 400
+  `destino_invalido` (torto, outra família, ou fora da internet: laço, rede
+  privada, metadados da VPS, CGNAT); 429 `devagar` (10 por minuto por conta).
+
+**A parte do app (não feita nesta frente):** a escada das chamadas pessoais
+ganha o degrau 3, entre o TURN da Cloudflare da própria pessoa e a ponte de um
+amigo. Com a `CredencialPremium` na memória e `chamadas_pela_vps`, o app pede
+`/v1/turn` com o IP público do outro lado (o que o ponto de encontro já dá) e
+usa `endereco`, `usuario` e `senha` como um servidor TURN comum, com o realm
+`seele.sh`. Sem a credencial, ou com a chave geral desligada, o degrau não
+aparece.
+
+### A frota e as contas (rota interna)
+
+Combinado com a frente da plataforma em 03/12:
+
+- `PUT /interno/v1/servidores-na-vps/{id}` com `{conta_titular, codigo_do_servidor,
+  host_da_frota, estado, bancado_por}` → 204;
+- `GET /interno/v1/servidores-na-vps` → `{servidores: [{id, conta_titular,
+  estado, bancado, sem_bancar_desde, aparencia_pendente?}]}`;
+- os dois com os cabeçalhos `Seele-Frota-Carimbo` (segundos UNIX, ±300 s) e
+  `Seele-Frota-Assinatura` (base64url sem `=`): a Ed25519 da chave da frota
+  sobre `"seele/frota/interno/v1\n" + MÉTODO + "\n" + caminho + "\n" + carimbo
+  + "\n" + sha256(corpo)` (o resumo em 32 bytes crus; o caminho sem a
+  consulta);
+- as contas conhecem a chave pública da frota por `--chave-da-frota <64 hex>`;
+  sem ela, `/interno` responde 404.
+
+### O controlador e o agente
+
+HTTPS com TLS 1.3 mútuo, chaves Ed25519 e **alfinetes** (o SHA-256 do
+certificado de cada ponta), sem autoridade certificadora. O agente nasce
+sabendo o alfinete do controlador (vem no cloud-init) e recusa qualquer outro
+cliente no aperto de mão. O controlador aprende o alfinete do agente no
+registro: no primeiro contato aceita qualquer certificado, anota o que viu e
+confere a prova `HMAC-SHA256(ficha, "seele/frota/registro/v1" || alfinete)`.
+Quem estivesse no meio não teria como provar o próprio alfinete.
+
+As ordens (`POST /v1/ordem`): criar, parar, dormir, acordar, apagar, aplicar
+aparência e instalar mod. `GET /v1/carga`: servidores, banda do mês, CPU.
+
+## Compilar
+
+```sh
+cargo build --release --locked -p seele-frota                     # seele-frota e seele-frota-agente
+cargo build --release --locked -p seele-repasse --features servico --bin seele-repasse-servico
+cargo build --release --locked -p seele-server --bin seeled       # para o pacote dos hosts
+```
+
+**O pacote dos hosts** é um `.tar.gz` com `seeled` e `seele-frota-agente` na
+raiz, para Linux x86_64 (o plano padrão da Vultr):
+
+```sh
+tar -czf seele-frota-linux-x86_64.tar.gz -C target/release seeled seele-frota-agente
+sha256sum seele-frota-linux-x86_64.tar.gz
+```
+
+Publique-o num endereço HTTPS (um release do GitHub serve) e passe a URL e o
+SHA-256 ao controlador (`--pacote-url`, `--pacote-sha256`). O cloud-init de
+cada host novo baixa e **confere o SHA-256** antes de instalar.
+
+## Subir o controlador (desligado)
+
+Na VPS do SEELE, como root:
+
+```sh
+install -d -m 700 /etc/seele-frota /var/lib/seele-frota/controlador
+install -m 755 target/release/seele-frota /usr/local/bin/
+
+# A chave pública da frota, para as contas, e o alfinete, para conferir:
+seele-frota chave-publica --pasta /var/lib/seele-frota/controlador
+```
+
+Leve a chave pública (64 hex) ao `--chave-da-frota` do `seele-contas` (ver
+`docs/implantar-contas.md`) e reinicie as contas.
+
+O token da Vultr, quando for a hora de ligar (desligada, a frota não precisa
+dele): crie a chave de API no painel da Vultr, **restrita ao IP da VPS do
+SEELE**, e grave-a sem passar pelo histórico do shell:
+
+```sh
+install -m 600 /dev/null /etc/seele-frota/vultr.env
+${EDITOR:-nano} /etc/seele-frota/vultr.env     # uma linha: SEELE_FROTA_VULTR_TOKEN=…
+```
+
+A unidade `/etc/systemd/system/seele-frota.service`:
+
+```ini
+[Unit]
+Description=SEELE, o controlador da frota
+After=network-online.target seele-contas.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/seele-frota/vultr.env
+ExecStart=/usr/local/bin/seele-frota \
+    --escuta 127.0.0.1:8396 \
+    --pasta /var/lib/seele-frota/controlador \
+    --chave-do-servico <a chave pública das contas, base64url, a do planos.toml> \
+    --contas http://127.0.0.1:8390 \
+    --ip-do-controlador <o IPv4 público desta VPS>
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/seele-frota
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+O Caddy termina o TLS e repassa:
+
+```caddy
+frota.seele.sh {
+    reverse_proxy 127.0.0.1:8396
+}
+```
+
+Conferir:
+
+```sh
+systemctl enable --now seele-frota
+curl -s https://frota.seele.sh/v1/estado      # {"frota_ligada":false,"hosts":0,...}
+```
+
+## Ligar a frota
+
+Só com a decisão do dono. Acrescente ao `ExecStart`:
+
+```text
+--frota-ligada \
+--pacote-url https://…/seele-frota-linux-x86_64.tar.gz \
+--pacote-sha256 <o sha256 do pacote>
+```
+
+Ligada, o controlador exige o token da Vultr e o pacote, e recusa subir sem
+eles. Os números (padrões entre parênteses, **provisórios**):
+
+| Opção | O quê |
+|---|---|
+| `--regiao` (`sao`), `--plano` (`vc2-1c-2gb`), `--os` (`2136`, Debian 12 x64; confira em `GET /v2/os`) | o host novo |
+| `--servidores-por-host` (20) | teto de servidores num host, contando os que dormem |
+| `--banda-por-host` (1500 GB) | teto de banda do mês num host (entrada e saída); fique abaixo da franquia do plano |
+| `--hosts-no-maximo` (5) | **a trava de custo**: nunca mais hosts que isto |
+| `--dias-para-devolver` (3) | um host vazio por mais que isto volta para a Vultr |
+| `--carencia-dias` (7) | sem ninguém bancando, o servidor dorme depois disto, e é apagado depois de outro tanto dormindo |
+
+O controlador pede **um host de cada vez**: enquanto um host pedido não
+registra, nenhum outro é pedido. Um host que não registra em 30 minutos volta
+para a Vultr.
+
+## Os hosts
+
+O cloud-init (`crates/seele-frota/src/cloud_init.rs`) faz tudo no primeiro
+boot: cria o usuário `seele`, escreve `/etc/seele-frota/agente.env`, a
+unidade-modelo `seele-cego@.service` e a do agente, baixa e confere o pacote,
+liga o `ufw` (SSH, a porta 8443/TCP **só para o IP do controlador**, e a faixa
+9000–9499/UDP dos servidores) e liga o agente. Sem `--ip-do-controlador`, a
+8443 fica aberta para todos: o TLS mútuo ainda recusa quem não é o
+controlador, mas passe a opção.
+
+**Por que systemd, e não processos filhos do agente:** cada servidor é uma
+instância `seele-cego@<id>` com porta, pasta e arquivo de ambiente próprios.
+O agente pode cair, ser atualizado ou reiniciar sem derrubar nenhum servidor;
+o systemd reinicia quem cai e religa tudo no boot; e cada unidade tem o
+endurecimento do `install.sh`, com `ReadWritePaths` só na pasta dela. O preço
+é o agente rodar como root (para o `systemctl` e o `runuser`). Ele só aceita o
+controlador no aperto de mão e só executa programas fixos, com argumentos que
+já passaram pela forma estrita do id; nada do fio vira comando de shell.
+
+Num host, para olhar (com SSH pela chave que a Vultr pôs, se houver):
+
+```sh
+systemctl status seele-frota-agente
+systemctl list-units 'seele-cego@*'
+journalctl -u seele-cego@<id> -f
+ls /var/lib/seele-frota/servidores/      # uma pasta por servidor, de dono seele
+```
+
+## O retransmissor Premium
+
+Numa VPS com IP público (a do SEELE serve), como root:
+
+```sh
+install -m 755 target/release/seele-repasse-servico /usr/local/bin/
+install -d -m 700 /var/lib/seele-repasse
+ufw allow 3478/udp
+ufw allow 49152:65535/udp     # a faixa dos endereços repassados (a do --portas)
+```
+
+`/etc/systemd/system/seele-repasse-servico.service`:
+
+```ini
+[Unit]
+Description=SEELE, o retransmissor Premium das chamadas pessoais
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/seele-repasse-servico \
+    --chave-do-servico <a chave pública das contas, base64url> \
+    --http 127.0.0.1:8397 \
+    --turn-v4 0.0.0.0:3478 --ip-v4 <IPv4 público> \
+    --turn-v6 [::]:3478 --ip-v6 <IPv6 público> \
+    --portas 49152-65535 \
+    --teto-por-conta 20 --teto-mes 2000 \
+    --uso /var/lib/seele-repasse/uso.json
+Restart=on-failure
+RestartSec=5
+DynamicUser=yes
+StateDirectory=seele-repasse
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+```
+
+O Caddy:
+
+```caddy
+turn.seele.sh {
+    reverse_proxy /v1/turn 127.0.0.1:8397
+}
+```
+
+O uso por conta vai a `uso.json` a cada minuto e zera na virada do mês (UTC).
+O contador do repasse inteiro sobe com o processo; reinicie o serviço no dia 1
+(um `systemd` timer simples) para o teto do mês recomeçar também.
+
+## A carência, passo a passo
+
+1. A assinatura do titular acaba e ninguém contribui: as contas passam a
+   responder `bancado: false` e `sem_bancar_desde`.
+2. Passados `--carencia-dias`, o controlador manda **dormir** (`systemctl
+   disable --now`; os dados ficam) e grava `estado: dormindo` nas contas, que
+   avisam o titular por e-mail com a data do apagamento.
+3. Se alguém volta a bancar, o servidor **acorda** no passo seguinte.
+4. Passada mais uma carência dormindo, o controlador manda **apagar** (a pasta
+   sai do host) e grava `estado: apagado`. O lugar no host e a cota da conta
+   ficam livres; o host vazio volta para a Vultr depois de
+   `--dias-para-devolver`.
+
+## A aparência e os mods pelo painel
+
+O painel manda às contas a ordem de aparência assinada pela chave da
+identidade («aparencia-do-servidor» na mensagem `SEELE-CONTA-v1`, sobre o id,
+o nome, a descrição e o SHA-256 da imagem e do banner). As contas guardam sem
+ler. **O controlador confere** que a chave é a do titular do servidor e que a
+assinatura bate (`crates/seele-frota/src/aparencia.rs`), e só então manda a
+ordem ao agente, que a deixa em
+`/var/lib/seele-frota/servidores/<id>/ordens-do-dono/`.
+
+## O que falta (os próximos passos)
+
+- **O `seeled` ler `ordens-do-dono/`.** A caixa existe e a ordem chega
+  conferida, mas o `seeled` da 2.0.2 ainda não a consome. Falta: ler a ordem,
+  conferir de novo a assinatura contra o proprietário declarado, aplicar como
+  se o dono tivesse mandado pelo app (nome, imagem, banner, descrição),
+  guardar a última aplicada para recusar uma mais velha (o desafio não é
+  conferido por ninguém no caminho) e apagar o arquivo. O mesmo para «instalar
+  mod», cuja ordem o painel ainda não assina.
+- **Baixar a cópia cifrada na carência.** O desenho quer que o grupo possa
+  levar o servidor dormindo para casa. Falta a ordem «exportar» no agente
+  (`seeled backup` com a unidade parada, num `.tar` cifrado como já está) e uma
+  rota autenticada no controlador para o titular baixar.
+- **O servidor bancado só por contribuições.** Hoje só cria quem tem
+  `servidores_na_vps` na credencial. A carência já respeita as contribuições
+  (o `bancado` das contas), mas criar um servidor só com contribuições espera a
+  cobrança existir.
+- **O app**: a opção «Na VPS do SEELE» (frente F) e o degrau 3 da escada das
+  chamadas (acima).
+- **Provar o cloud-init num host de verdade**, com o dono, antes de ligar:
+  nada aqui rodou contra a Vultr. Em especial, conferir que o endurecimento da
+  unidade do agente (`NoNewPrivileges`, `ProtectHome`, `PrivateTmp`) não
+  atrapalha o `runuser` e o `systemctl`.
+- **Um controlador só.** Se ele cair, os servidores continuam no ar (o agente e
+  o systemd não dependem dele), mas ninguém novo entra e a carência para. O
+  banco é um SQLite em `/var/lib/seele-frota/controlador/controlador.db`: entra
+  no mesmo backup cifrado das contas.
+
+## Testar sem a Vultr
+
+```sh
+CARGO_BUILD_JOBS=3 cargo test -p seele-frota
+CARGO_BUILD_JOBS=3 cargo test -p seele-repasse
+```
+
+Os testes da frota sobem a API da Vultr e as contas de mentira em
+`127.0.0.1`, agentes de verdade com um executor de mentira (nenhum
+`systemctl`), e andam um relógio de mentira para a carência. Os do repasse
+alocam de verdade com a credencial que o `/v1/turn` emite.

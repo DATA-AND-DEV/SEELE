@@ -28,6 +28,36 @@ crc32fast = "1.5"
 # árvore pelo `seele-encontro`, na mesma versão.
 getrandom = "0.4"
 
+# **O modo de serviço** (desenho «hospedagem, nomes e Premium», pedaço D): o
+# repasse rodando na frota do SEELE, que só emite a credencial TURN de uma
+# ligação a quem apresenta uma `CredencialPremium` com `chamadas_pela_vps`.
+# Só com a feature: o app, que embute o repasse da ponte, continua com a folha
+# sem crate da casa e sem tokio do ADR 0072. Nada novo no `Cargo.lock`: tudo
+# já vem pelo `seele-contas` e pelo `seele-proto`.
+seele-proto = { path = "../seele-proto", optional = true }
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "net", "macros", "time", "signal", "sync", "io-util"], optional = true }
+hyper = { version = "1.11", features = ["server", "http1"], optional = true }
+hyper-util = { version = "0.1.20", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1.4", optional = true }
+
+[features]
+servico = [
+    "dep:seele-proto",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:hyper",
+    "dep:hyper-util",
+    "dep:http-body-util",
+]
+
+[[bin]]
+name = "seele-repasse-servico"
+path = "src/bin/servico.rs"
+required-features = ["servico"]
+
 [lints]
 workspace = true
 
@@ -39,3 +69,9 @@ hmac = "0.12.1"
 sha1 = "0.10.7"
 md-5 = "0.10"
 crc32fast = "1.5"
+# O modo de serviço nos testes (a credencial é assinada com uma chave de
+# teste; o HTTP é chamado à mão, sobre TCP).
+seele-repasse = { path = ".", features = ["servico"] }
+ed25519-dalek = "3.0.0"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+serde_json = "1"

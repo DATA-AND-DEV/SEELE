@@ -1,0 +1,536 @@
+//! O controlador de ponta a ponta: a Vultr e as contas de mentira, um agente
+//! de verdade (com o executor de mentira) em `127.0.0.1`, e um relógio que o
+//! teste anda. Nada fala com a Vultr de verdade.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    missing_docs
+)]
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use ed25519_dalek::SigningKey;
+use seele_frota::agente::executor::ExecutorDeMentira;
+use seele_frota::agente::{Agente, ConfigDoAgente, Ficha};
+use seele_frota::contas::{ChaveDaFrota, ClienteDasContas, EstadoNaConta};
+use seele_frota::controlador::banco::Banco;
+use seele_frota::controlador::{api, ConfigDoControlador, Controlador, Recusa};
+use seele_frota::segredo::Segredo;
+use seele_frota::teste::{ContasDeMentira, VultrDeMentira};
+use seele_frota::tls::{self, Alfinete, Identidade};
+use seele_frota::vultr::ClienteDaVultr;
+use seele_proto::credencial_premium::{CredencialPremium, Direitos};
+
+const TOKEN: &str = "token-de-mentira-da-vultr";
+const DIA: u64 = 24 * 60 * 60;
+const T0: u64 = 1_796_342_559;
+
+struct Mundo {
+    controlador: Arc<Controlador>,
+    vultr: VultrDeMentira,
+    contas: ContasDeMentira,
+    servico: SigningKey,
+    relogio: Arc<AtomicU64>,
+    alfinete_do_controlador: Alfinete,
+    identidade_do_controlador: Identidade,
+    pasta: tempfile::TempDir,
+}
+
+impl Mundo {
+    fn agora(&self) -> u64 {
+        self.relogio.load(Ordering::Relaxed)
+    }
+
+    fn andar(&self, segundos: u64) {
+        self.relogio.fetch_add(segundos, Ordering::Relaxed);
+    }
+
+    fn credencial(&self, conta: [u8; 32], servidores: u8) -> String {
+        CredencialPremium::nova(
+            conta,
+            Direitos {
+                servidores_na_vps: servidores,
+                chamadas_pela_vps: true,
+                nomes: 2,
+            },
+            self.agora(),
+        )
+        .emitir(&self.servico)
+    }
+
+    /// Sobe um agente para a instância da Vultr `indice`, com a ficha do
+    /// cloud-init dela, no ouvinte já aberto.
+    async fn subir_agente(
+        &self,
+        indice: usize,
+        ouvinte: tokio::net::TcpListener,
+    ) -> Arc<ExecutorDeMentira> {
+        let instancia = &self.vultr.instancias()[indice];
+        let ficha = linha(&instancia.cloud_init, "SEELE_FROTA_FICHA=");
+        let controlador = linha(&instancia.cloud_init, "SEELE_FROTA_CONTROLADOR=");
+        assert_eq!(
+            Alfinete::do_hex(&controlador),
+            Some(self.alfinete_do_controlador)
+        );
+        let pasta = self.pasta.path().join(format!("host-{indice}"));
+        let executor = Arc::new(ExecutorDeMentira::novo(pasta.join("servidores")));
+        let agente = Agente::novo(
+            ConfigDoAgente {
+                escuta: ouvinte.local_addr().unwrap(),
+                controlador: self.alfinete_do_controlador,
+                ficha: Ficha(tls::de_hex::<32>(&ficha).unwrap()),
+                portas: 8400..=8999,
+                pasta: pasta.join("agente"),
+            },
+            Arc::clone(&executor),
+        )
+        .unwrap();
+        tokio::spawn(agente.servir(ouvinte));
+        self.vultr.nascer(&instancia.id);
+        executor
+    }
+}
+
+fn linha(texto: &str, prefixo: &str) -> String {
+    texto
+        .lines()
+        .find_map(|l| l.trim().strip_prefix(prefixo))
+        .unwrap()
+        .to_owned()
+}
+
+async fn mundo(ajustar: impl FnOnce(&mut ConfigDoControlador)) -> Mundo {
+    let pasta = tempfile::tempdir().unwrap();
+    let servico = SigningKey::from_bytes(&[9; 32]);
+    let mut config = ConfigDoControlador::nova(servico.verifying_key().to_bytes());
+    config.frota_ligada = true;
+    config.url_do_pacote = "https://exemplo.invalid/seele-frota.tar.gz".into();
+    config.sha256_do_pacote = "00".repeat(32);
+    ajustar(&mut config);
+    let vultr = VultrDeMentira::subir(TOKEN).await;
+    let chave = ChaveDaFrota::da_semente([3; 32]);
+    let contas = ContasDeMentira::subir(chave.publica()).await;
+    let identidade = Identidade::gerar("controlador").unwrap();
+    let relogio = Arc::new(AtomicU64::new(T0));
+    let r = Arc::clone(&relogio);
+    let controlador = Controlador::novo(
+        config,
+        Banco::em_memoria().unwrap(),
+        identidade.clone(),
+        Some(ClienteDaVultr::novo(
+            vultr.url(),
+            Segredo::novo(TOKEN).unwrap(),
+        )),
+        Some(ClienteDasContas::novo(&contas.url(), chave).unwrap()),
+    )
+    .com_relogio(Arc::new(move || r.load(Ordering::Relaxed)));
+    Mundo {
+        alfinete_do_controlador: identidade.alfinete(),
+        identidade_do_controlador: identidade,
+        controlador: Arc::new(controlador),
+        vultr,
+        contas,
+        servico,
+        relogio,
+        pasta,
+    }
+}
+
+/// A ordem de aparência como o painel a assina (ver `seele_frota::aparencia`).
+fn ordem_de_aparencia(chave: &SigningKey, id: &str, nome: &str) -> serde_json::Value {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+    use ed25519_dalek::Signer as _;
+    use sha2::{Digest as _, Sha256};
+    let resumo = |s: &str| tls::hex(&Sha256::digest(s.as_bytes()));
+    let corpo = format!("{id}\n{nome}\n\n\n\n");
+    let mensagem = format!(
+        "SEELE-CONTA-v1\naparencia-do-servidor\nd\n{}",
+        resumo(&corpo)
+    );
+    serde_json::json!({
+        "nome": nome, "descricao": "", "imagem": null, "banner": null,
+        "chave_publica": URL_SAFE_NO_PAD.encode(chave.verifying_key().as_bytes()),
+        "desafio": "d",
+        "assinatura": URL_SAFE_NO_PAD.encode(chave.sign(mensagem.as_bytes()).to_bytes()),
+    })
+}
+
+async fn ouvinte() -> tokio::net::TcpListener {
+    tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
+}
+
+#[tokio::test]
+async fn desligada_responde_ao_estado_e_recusa_criar() {
+    let m = mundo(|c| c.frota_ligada = false).await;
+    let estado = m.controlador.estado().unwrap();
+    assert_eq!(estado["frota_ligada"], false);
+    let credencial = m.credencial([1; 32], 2);
+    assert_eq!(
+        m.controlador.pedir(&credencial, "x").await.unwrap_err(),
+        Recusa {
+            status: 403,
+            codigo: "frota_desligada"
+        }
+    );
+    // Nem o passo pede host, nem a Vultr ouviu nada.
+    m.controlador.passo().await;
+    assert_eq!(m.vultr.pedidos(), 0);
+
+    // E pelo HTTP, com o cabeçalho do contrato.
+    let o = ouvinte().await;
+    let url = format!("http://{}", o.local_addr().unwrap());
+    tokio::spawn(api::servir(Arc::clone(&m.controlador), o));
+    let http = reqwest::Client::new();
+    let r = http.get(format!("{url}/v1/estado")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let r = http
+        .post(format!("{url}/v1/servidores"))
+        .header("Authorization", format!("SEELE-Premium {credencial}"))
+        .json(&serde_json::json!({"nome": "Casa"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+    assert_eq!(
+        r.json::<serde_json::Value>().await.unwrap()["erro"],
+        "frota_desligada"
+    );
+}
+
+#[tokio::test]
+async fn sem_host_pede_um_registra_coloca_e_entrega_o_convite_uma_vez() {
+    let m = mundo(|_| {}).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+
+    let conta = [7; 32];
+    let credencial = m.credencial(conta, 1);
+    let pedido = m
+        .controlador
+        .pedir(&credencial, "Casa da Ana")
+        .await
+        .unwrap();
+    assert_eq!(pedido.estado, EstadoNaConta::Criando);
+    assert_eq!(pedido.convite_de_dono, None);
+    // Um host novo foi pedido, com a etiqueta da frota, e o cloud-init não
+    // leva o token.
+    let instancias = m.vultr.instancias();
+    assert_eq!(instancias.len(), 1);
+    assert_eq!(instancias[0].regiao, "sao");
+    assert_eq!(instancias[0].etiquetas, vec!["seele-frota".to_owned()]);
+    assert!(!instancias[0].cloud_init.contains(TOKEN));
+    // As contas já sabem que ele está sendo criado.
+    let na_conta = m.contas.servidor(pedido.id.como_texto()).unwrap();
+    assert_eq!(na_conta.gravacao["estado"], "criando");
+    assert_eq!(na_conta.gravacao["conta_titular"], tls::hex(&conta));
+
+    // Um passo antes de a máquina nascer não faz nada de mais.
+    m.controlador.passo().await;
+    assert_eq!(m.vultr.instancias().len(), 1, "um host pedido de cada vez");
+
+    let executor = m.subir_agente(0, o).await;
+    let relatorio = m.controlador.passo().await;
+    assert!(
+        relatorio.acoes.iter().any(|a| a.contains("registrado")),
+        "{relatorio:?}"
+    );
+    assert!(
+        relatorio.acoes.iter().any(|a| a.contains("no ar")),
+        "{relatorio:?}"
+    );
+    let impressao = seele_proto::transport::key_fingerprint(&conta);
+    assert!(executor.chamadas()[0].ends_with(&impressao));
+
+    // O convite vem uma vez.
+    let vista = m
+        .controlador
+        .consultar(&credencial, pedido.id.como_texto())
+        .unwrap();
+    assert_eq!(vista.estado, EstadoNaConta::NoAr);
+    assert!(vista
+        .convite_de_dono
+        .unwrap()
+        .starts_with("seele://127.0.0.1:8400/?fp="));
+    assert!(vista.codigo.is_some());
+    let de_novo = m
+        .controlador
+        .consultar(&credencial, pedido.id.como_texto())
+        .unwrap();
+    assert_eq!(de_novo.convite_de_dono, None);
+    // As contas ficaram em dia: no ar, com o código e o host.
+    m.controlador.passo().await;
+    let na_conta = m.contas.servidor(pedido.id.como_texto()).unwrap();
+    assert_eq!(na_conta.gravacao["estado"], "no_ar");
+    assert_eq!(
+        na_conta.gravacao["host_da_frota"],
+        m.vultr.instancias()[0].id
+    );
+    assert_eq!(
+        na_conta.gravacao["codigo_do_servidor"],
+        vista.codigo.unwrap()
+    );
+    assert_eq!(m.contas.contagem().1, 0, "nenhuma assinatura recusada");
+
+    // Outra conta não vê o servidor; a mesma conta não passa da cota.
+    let alheia = m.credencial([8; 32], 1);
+    assert_eq!(
+        m.controlador
+            .consultar(&alheia, pedido.id.como_texto())
+            .unwrap_err()
+            .codigo,
+        "servidor_nao_existe"
+    );
+    m.andar(60);
+    let credencial = m.credencial(conta, 1);
+    assert_eq!(
+        m.controlador
+            .pedir(&credencial, "outro")
+            .await
+            .unwrap_err()
+            .codigo,
+        "sem_cota"
+    );
+    assert_eq!(m.controlador.listar(&credencial).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn com_folga_o_convite_vem_na_hora_e_sem_folga_pede_outro_host() {
+    let m = mundo(|c| c.tetos.servidores_por_host = 1).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    // Um primeiro pedido traz o host.
+    let a = m.credencial([1; 32], 2);
+    let primeiro = m.controlador.pedir(&a, "a").await.unwrap();
+    m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+
+    // Pelo HTTP: o segundo pedido de outra conta não cabe (teto 1) e vira 202.
+    let o2 = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o2.local_addr().unwrap().port());
+    let api_ouvinte = ouvinte().await;
+    let url = format!("http://{}", api_ouvinte.local_addr().unwrap());
+    tokio::spawn(api::servir(Arc::clone(&m.controlador), api_ouvinte));
+    let http = reqwest::Client::new();
+    let b = m.credencial([2; 32], 1);
+    let r = http
+        .post(format!("{url}/v1/servidores"))
+        .header("Authorization", format!("SEELE-Premium {b}"))
+        .json(&serde_json::json!({"nome": "b"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 202);
+    let corpo: serde_json::Value = r.json().await.unwrap();
+    assert!(corpo["convite_de_dono"].is_null());
+    assert_eq!(m.vultr.instancias().len(), 2, "pediu outro host");
+
+    // O segundo host nasce; o servidor nasce nele e o convite vem pelo GET.
+    m.subir_agente(1, o2).await;
+    m.controlador.passo().await;
+    let r = http
+        .get(format!(
+            "{url}/v1/servidores/{}",
+            corpo["id"].as_str().unwrap()
+        ))
+        .header("Authorization", format!("SEELE-Premium {b}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let vista: serde_json::Value = r.json().await.unwrap();
+    assert_eq!(vista["estado"], "no_ar");
+    assert!(vista["convite_de_dono"]
+        .as_str()
+        .unwrap()
+        .starts_with("seele://"));
+
+    // Com o teto 1 e o primeiro host ocupado, cada pedido novo cai no host
+    // de menor carga com folga — nenhum. Liberando um lugar (apagando pela
+    // carência, mais abaixo em outro teste), volta a caber. Aqui basta a
+    // credencial inválida e o sem direito:
+    let sem = m.credencial([3; 32], 0);
+    assert_eq!(
+        m.controlador.pedir(&sem, "x").await.unwrap_err().codigo,
+        "sem_direito"
+    );
+    assert_eq!(
+        m.controlador
+            .pedir("lixo.lixo", "x")
+            .await
+            .unwrap_err()
+            .codigo,
+        "credencial_invalida"
+    );
+    let outra_chave = SigningKey::from_bytes(&[1; 32]);
+    let forjada = CredencialPremium::nova(
+        [4; 32],
+        Direitos {
+            servidores_na_vps: 9,
+            chamadas_pela_vps: true,
+            nomes: 9,
+        },
+        m.agora(),
+    )
+    .emitir(&outra_chave);
+    assert_eq!(
+        m.controlador.pedir(&forjada, "x").await.unwrap_err().codigo,
+        "credencial_invalida"
+    );
+    // O mesmo dono pedindo de novo logo em seguida: devagar.
+    assert_eq!(
+        m.controlador.pedir(&a, "a2").await.unwrap_err().codigo,
+        "devagar"
+    );
+    let _ = primeiro;
+}
+
+#[tokio::test]
+async fn a_carencia_dorme_apaga_e_o_host_vazio_volta_para_a_vultr() {
+    let m = mundo(|c| {
+        c.carencia_dias = 7;
+        c.dias_para_devolver = 3;
+    })
+    .await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let conta = [5; 32];
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(conta, 1), "x")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.como_texto().to_owned();
+
+    // Ninguém mais banca: antes da carência, nada; depois, dorme.
+    m.contas.deixar_de_bancar(&id, m.agora());
+    m.andar(6 * DIA);
+    m.controlador.passo().await;
+    assert!(!executor.chamadas().iter().any(|c| c.starts_with("dormir")));
+    m.andar(DIA);
+    let r = m.controlador.passo().await;
+    assert!(
+        executor.chamadas().contains(&format!("dormir {id}")),
+        "{r:?}"
+    );
+    assert_eq!(
+        m.contas.servidor(&id).unwrap().gravacao["estado"],
+        "dormindo"
+    );
+
+    // Voltou a bancar: acorda.
+    m.contas.voltar_a_bancar(&id);
+    m.controlador.passo().await;
+    assert!(executor.chamadas().contains(&format!("acordar {id}")));
+    assert_eq!(m.contas.servidor(&id).unwrap().gravacao["estado"], "no_ar");
+
+    // Parou de novo: dorme na carência e é apagado depois de outra.
+    m.contas.deixar_de_bancar(&id, m.agora());
+    m.andar(7 * DIA);
+    m.controlador.passo().await;
+    m.andar(7 * DIA);
+    m.controlador.passo().await;
+    assert!(executor.chamadas().contains(&format!("apagar {id}")));
+    assert_eq!(
+        m.contas.servidor(&id).unwrap().gravacao["estado"],
+        "apagado"
+    );
+
+    // O host ficou vazio: volta para a Vultr depois de 3 dias.
+    m.controlador.passo().await;
+    assert_eq!(m.vultr.instancias().len(), 1);
+    m.andar(3 * DIA);
+    let r = m.controlador.passo().await;
+    assert!(m.vultr.instancias().is_empty(), "{r:?}");
+    // E a cota da conta liberou.
+    m.andar(60);
+    assert!(
+        m.controlador.listar(&m.credencial(conta, 1)).unwrap()[0].estado == EstadoNaConta::Apagado
+    );
+}
+
+#[tokio::test]
+async fn a_aparencia_pendente_vai_ao_host_uma_vez() {
+    let m = mundo(|_| {}).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let dono = SigningKey::from_bytes(&[0x50; 32]);
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(dono.verifying_key().to_bytes(), 1), "x")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.como_texto();
+    let entregas = || {
+        executor
+            .chamadas()
+            .iter()
+            .filter(|c| c.starts_with("ordem-do-dono"))
+            .count()
+    };
+    // Assinada por quem não é o dono: não vai ao host.
+    let intruso = SigningKey::from_bytes(&[0x51; 32]);
+    m.contas
+        .pendurar_aparencia(id, ordem_de_aparencia(&intruso, id, "Tomado"));
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes.iter().any(|a| a.contains("aparência recusada")),
+        "{r:?}"
+    );
+    assert_eq!(entregas(), 0);
+    // Assinada pelo dono (a identidade que pediu o servidor): vai, uma vez.
+    m.contas
+        .pendurar_aparencia(id, ordem_de_aparencia(&dono, id, "Casa da Ana"));
+    m.controlador.passo().await;
+    m.controlador.passo().await;
+    assert_eq!(entregas(), 1);
+}
+
+#[tokio::test]
+async fn o_host_que_nao_registra_volta_e_um_intruso_nao_registra() {
+    let m = mundo(|c| c.prazo_do_registro = 600).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    m.controlador
+        .pedir(&m.credencial([1; 32], 1), "x")
+        .await
+        .unwrap();
+    // Um agente com a ficha errada no lugar: a prova não bate.
+    let instancia = m.vultr.instancias()[0].clone();
+    let pasta = m.pasta.path().join("intruso");
+    let intruso = Agente::novo(
+        ConfigDoAgente {
+            escuta: o.local_addr().unwrap(),
+            controlador: m.alfinete_do_controlador,
+            ficha: Ficha([0xee; 32]),
+            portas: 8400..=8999,
+            pasta,
+        },
+        Arc::new(ExecutorDeMentira::novo(m.pasta.path().join("x"))),
+    )
+    .unwrap();
+    tokio::spawn(intruso.servir(o));
+    m.vultr.nascer(&instancia.id);
+    let r = m.controlador.passo().await;
+    assert!(r.acoes.iter().any(|a| a.contains("não bateu")), "{r:?}");
+    // Passado o prazo, o host volta para a Vultr, e o servidor que ainda
+    // espera pede um host no lugar dele.
+    m.andar(601);
+    let r = m.controlador.passo().await;
+    let agora: Vec<String> = m.vultr.instancias().into_iter().map(|i| i.id).collect();
+    assert!(!agora.contains(&instancia.id), "{r:?}");
+    assert_eq!(agora.len(), 1, "{r:?}");
+    let _ = &m.identidade_do_controlador;
+}

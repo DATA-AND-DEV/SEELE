@@ -1,0 +1,72 @@
+[package]
+name = "seele-frota"
+description = "A frota do SEELE: o controlador que escolhe e pede hosts à Vultr, e o agente que roda os servidores cegos em cada host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Desenho `docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+# pedaço C. Dois binários do mesmo crate: o controlador (`seele-frota`), que
+# roda na VPS do SEELE ao lado do serviço de contas, e o agente
+# (`seele-frota-agente`), que roda em cada host da frota.
+#
+# **0 crates novas** contra o `Cargo.lock`: tudo já vinha pelo `seele-contas`,
+# pelo `seele-core`, pelo `seele-server` e pelo `seele-conformance`, nas
+# mesmas versões.
+[dependencies]
+# O código do servidor (ADR 0069), a impressão da chave do dono
+# (`key_fingerprint`) e, quando chegar, a `CredencialPremium`.
+seele-proto = { path = "../seele-proto" }
+# O HTTP/1.1 do controlador (atrás do proxy TLS da VPS, como o das contas) e o
+# HTTPS do agente, os dois em `hyper` cru: são poucas rotas.
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "net", "macros", "time", "signal", "sync", "io-util", "process", "fs"] }
+hyper = { version = "1.11", features = ["server", "http1"] }
+hyper-util = { version = "0.1.20", features = ["tokio"] }
+http-body-util = "0.1.4"
+# Os clientes: a API da Vultr, a rota interna das contas e o agente. A pilha
+# de TLS é a do processo (`rustls-no-provider`), com o `ring` de sempre.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
+# O certificado Ed25519 que cada ponta gera para si (o TLS mútuo entre o
+# controlador e o agente).
+rcgen = "0.14.8"
+# O estado do controlador: hosts e servidores.
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+# A assinatura dos pedidos à rota interna das contas.
+ed25519-dalek = "3.0.0"
+# O resumo dos certificados (o alfinete) e o HMAC da prova de registro.
+sha2 = "0.11.0"
+hmac = "0.13.0"
+base64 = "0.22"
+getrandom = "0.4"
+
+[features]
+# A API da Vultr e as contas de mentira (`seele_frota::teste`), para os testes
+# deste crate e de quem a usa. Nunca no produto.
+de-mentira = []
+
+[dev-dependencies]
+tempfile = "3.27.0"
+# As peças de mentira (`teste`, o executor de mentira) nos testes de
+# integração em `tests/`.
+seele-frota = { path = ".", features = ["de-mentira"] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "seele_frota"
+path = "src/lib.rs"
+
+[[bin]]
+name = "seele-frota"
+path = "src/bin/controlador.rs"
+
+[[bin]]
+name = "seele-frota-agente"
+path = "src/bin/agente.rs"

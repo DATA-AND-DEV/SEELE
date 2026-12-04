@@ -28,7 +28,9 @@
 //!   servidor STUN aberto). O desafio 401/438, maior do que o pedido, vai só
 //!   aos lados de um par, e racionado por IP.
 //! - **Tetos de banda e do mês**, somando o que entra e o que sai no
-//!   repasse. O contador do mês começa do que quem embute passou em
+//!   repasse. No modo de serviço ([`servico`]), também **um teto por conta**
+//!   ([`Config::teto_por_conta`]): cada credencial emitida com
+//!   [`Alca::emitir_para_conta`] conta os bytes da conta que a pediu. O contador do mês começa do que quem embute passou em
 //!   [`Config::usado_no_mes`] e volta em [`Alca::uso`] e no [`Alca::encerrar`],
 //!   para ser guardado; virar o mês é de quem embute.
 //!
@@ -40,6 +42,7 @@
 //! escuta na porta zero, a porta de escuta sai da faixa também. Com IPv6
 //! global ou IP público, não precisa de faixa.
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::ops::RangeInclusive;
@@ -49,9 +52,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 mod credencial;
+#[cfg(feature = "servico")]
+pub mod servico;
 mod servidor;
 mod stun;
 mod teto;
+
+pub use credencial::Conta;
 
 use servidor::{Compartilhado, Limites};
 
@@ -80,6 +87,12 @@ pub struct Config {
     pub teto_mes: u64,
     /// O que já passou neste mês, guardado por quem embute.
     pub usado_no_mes: u64,
+    /// Bytes no mês por conta (entrada e saída), no modo de serviço; `None`
+    /// sem teto por conta (a ponte de um amigo). Na conta que chega ao teto,
+    /// nada passa e nada aloca.
+    pub teto_por_conta: Option<u64>,
+    /// O que cada conta já usou neste mês, guardado por quem embute.
+    pub usado_por_conta: HashMap<Conta, u64>,
 }
 
 impl Config {
@@ -96,6 +109,8 @@ impl Config {
             teto_banda: 2_500_000,
             teto_mes: 50_000_000_000,
             usado_no_mes: 0,
+            teto_por_conta: None,
+            usado_por_conta: HashMap::new(),
         }
     }
 }
@@ -143,6 +158,7 @@ impl Repasse {
             portas: config.portas,
             teto_alocacoes: config.teto_alocacoes,
             teto_mes: config.teto_mes,
+            teto_por_conta: config.teto_por_conta,
         };
         let credenciais = credencial::Credenciais::novas(segredo, config.realm, Instant::now());
         let compartilhado = Arc::new(Compartilhado::novo(
@@ -151,6 +167,7 @@ impl Repasse {
             limites,
             config.teto_banda,
             config.usado_no_mes,
+            config.usado_por_conta,
         ));
         let linha = {
             let c = Arc::clone(&compartilhado);
@@ -162,6 +179,7 @@ impl Repasse {
             compartilhado,
             escuta: Some(linha),
             endereco,
+            ip_anunciado,
         })
     }
 }
@@ -188,6 +206,7 @@ pub struct Alca {
     compartilhado: Arc<Compartilhado>,
     escuta: Option<JoinHandle<()>>,
     endereco: SocketAddr,
+    ip_anunciado: IpAddr,
 }
 
 impl std::fmt::Debug for Alca {
@@ -204,6 +223,11 @@ impl Alca {
         self.endereco
     }
 
+    /// O endereço que o cliente usa: o IP anunciado com a porta de escuta.
+    pub fn endereco_anunciado(&self) -> SocketAddr {
+        SocketAddr::new(self.ip_anunciado, self.endereco.port())
+    }
+
     /// Emite uma credencial curta para **um par de endereços**: `(usuario,
     /// senha)`. Um dos dois aloca, e o repasse só repassa para o outro.
     ///
@@ -213,7 +237,35 @@ impl Alca {
     /// em `validade`: depois disso não aloca nem renova, e a alocação morre no
     /// fim da vida dela.
     pub fn emitir(&self, par: [SocketAddr; 2], validade: Duration) -> (String, String) {
-        self.compartilhado.estado().emitir(par, validade)
+        self.compartilhado.estado().emitir(par, validade, None)
+    }
+
+    /// Como [`Alca::emitir`], e os bytes que passarem pela alocação desta
+    /// credencial contam também para `conta` ([`Config::teto_por_conta`]).
+    pub fn emitir_para_conta(
+        &self,
+        par: [SocketAddr; 2],
+        validade: Duration,
+        conta: Conta,
+    ) -> (String, String) {
+        self.compartilhado
+            .estado()
+            .emitir(par, validade, Some(conta))
+    }
+
+    /// Se `conta` já chegou ao teto dela neste mês.
+    pub fn conta_no_teto(&self, conta: &Conta) -> bool {
+        self.compartilhado.estado().conta_no_teto(conta)
+    }
+
+    /// O que cada conta usou neste mês, para quem embute guardar.
+    pub fn uso_por_conta(&self) -> HashMap<Conta, u64> {
+        self.compartilhado.estado().por_conta().clone()
+    }
+
+    /// Zera o uso das contas (a virada do mês, que é de quem embute).
+    pub fn zerar_contas(&self) {
+        self.compartilhado.estado().zerar_contas();
     }
 
     /// O uso agora.
