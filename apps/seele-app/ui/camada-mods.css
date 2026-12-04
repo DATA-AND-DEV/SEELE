@@ -405,7 +405,7 @@
 @media (max-width: 700px) {
   .mods-caixa { border-radius: var(--seele-raio-painel); }
   .mods-cabeca { padding: 24px 20px 0; }
-  .mods-titulo { font-size: 30px; }
+  .mods-titulo { font-size: 26px; }
   .mods-corpo-geral { padding: 16px 20px 0; gap: 16px; }
   .mods-item { padding: 14px; gap: 12px; }
   .mods-ordem { flex-basis: 36px; height: 36px; }
@@ -420,9 +420,11 @@
   margin: 0;
   font-family: var(--seele-display);
   font-weight: var(--seele-cartela);
-  font-size: 44px;
+  /* 32 e não os 44 da cartela da 0.19 (2.0.2): é a medida dos títulos de
+     caixa da interface nova, e a pergunta continua a maior coisa da caixa. */
+  font-size: 32px;
   letter-spacing: var(--seele-tracking-cartela);
-  line-height: 1.1;
+  line-height: 1.15;
   color: var(--seele-osso);
   flex: 0 0 100%;
   order: 3;
@@ -531,9 +533,9 @@
   border-radius: var(--seele-raio-cartao);
   background: color-mix(in srgb, var(--seele-laranja-fraco) 50%, transparent);
 }
-.mods-acoes > button { min-height: 52px; padding: 0 22px; }
+.mods-acoes > button { min-height: 44px; padding: 0 18px; }
 @media (max-width: 700px) {
-  .mods-titulo { font-size: 30px; }
+  .mods-titulo { font-size: 26px; }
   .mods-prosa { font-size: 16px; }
 }
 .mods-etiqueta {
@@ -623,3 +625,14 @@
 }
 .mods-chamada-titulo { margin: 0; color: var(--seele-osso); font-family: var(--seele-ui); font-size: 14px; font-weight: 600; }
 .mods-chamada-texto { margin: 0; color: var(--seele-osso); font-family: var(--seele-ui); font-size: 13px; line-height: 1.5; }
+
+/* ---- 2.0.2: o INSTALAR MOD DE UMA PASTA e o ✕ das Configurações ----
+   Na caixa das Configurações da 2.0 o VOLTAR virou o ✕ do canto
+   (`tela-server.css`, `.camada-server .server-voltar`), a 14px da borda, e o
+   botão de instalar continuou preso ao canto de cima (`right: 28px`): o ✕
+   ficava por cima dele. Ele se afasta o bastante para o ✕ (32px a 14px da
+   borda) e fica na linha do título. Mais específico que a regra de lá, que
+   carrega depois. */
+@media (min-width: 901px) {
+  .camada-server #painel-mods #mods-instalar { right: 64px; }
+}
