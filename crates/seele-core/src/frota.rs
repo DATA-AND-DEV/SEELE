@@ -29,8 +29,10 @@ use serde::Deserialize;
 /// `http://` só neste aparelho).
 pub const VARIAVEL_DA_FROTA: &str = "SEELE_FROTA";
 
-/// O endereço da frota oficial. Vazio até ela existir.
-pub const URL_DA_FROTA_PADRAO: Option<&str> = None;
+/// O endereço da frota oficial: o controlador atrás do Caddy de
+/// `contas.seele.sh` (`handle_path /frota/*`, desde 04/12/2026). A variável
+/// [`VARIAVEL_DA_FROTA`] passa à frente dele.
+pub const URL_DA_FROTA_PADRAO: Option<&str> = Some("https://contas.seele.sh/frota");
 
 /// O cabeçalho com que a credencial Premium vai à frota e ao retransmissor.
 pub const ESQUEMA_DA_AUTORIZACAO: &str = "SEELE-Premium";
