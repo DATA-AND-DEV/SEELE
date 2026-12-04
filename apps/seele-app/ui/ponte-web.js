@@ -148,6 +148,12 @@ const RECUSAS_NOMEADAS = new Map([
   // nem na frota.
   ["estado_do_premium", RECUSA_HOSPEDAR],
   ["hospedar_na_vps_do_seele", RECUSA_HOSPEDAR],
+  // A imagem e o banner escolhidos ao criar (04/12/2026), recortados antes de
+  // o servidor existir: também da tela de preparar, que o navegador não tem.
+  ["recortar_icone_para_o_novo", RECUSA_HOSPEDAR],
+  ["recortar_banner_para_o_novo", RECUSA_HOSPEDAR],
+  ["esquecer_banner_do_novo", RECUSA_HOSPEDAR],
+  ["enviar_banner_do_novo", RECUSA_HOSPEDAR],
   // O relatório da migração dos perfis é do banco de quem hospeda (0.19): a
   // casca só o dispensa depois de mostrá-lo, e no navegador ele nunca aparece.
   ["dispensar_relatorio", RECUSA_HOSPEDAR],
@@ -306,7 +312,6 @@ const SO_NA_CASCA_LARGA = new Map([
   ["pedir_permissao_de_tela", SO_NO_PC_COMPARTILHAR],
   ["permissao_de_tela", SO_NO_PC_COMPARTILHAR],
   ["peso_da_linha", SO_NO_PC_MODERAR],
-  ["preparar_icone_do_server", SO_NO_PC_MODERAR],
   ["previas_de_tela", SO_NO_PC_COMPARTILHAR],
   ["renomear_linha", SO_NO_PC_MODERAR],
   ["renomear_server", SO_NO_PC_MODERAR],
@@ -4001,12 +4006,6 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     }),
   // **As imagens**: o seletor dentro do gesto, a escada do desktop, e o fio
   // pelo `.wasm` (que confere o PNG como o `check_server_icon`).
-  preparar_icone_do_server: () =>
-    escolherUmaImagem().then(async (arquivo) => {
-      if (!arquivo) return null;
-      const png = await encolherAImagem(arquivo);
-      return png ? Array.from(png) : Promise.reject("IconNotAPicture");
-    }),
   // Guardada nesta origem, e subida agora se há sessão; sem sessão, sobe na
   // próxima entrada, como no desktop.
   escolher_minha_imagem: () =>

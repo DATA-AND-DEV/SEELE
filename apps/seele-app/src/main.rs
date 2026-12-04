@@ -6584,25 +6584,6 @@ async fn escolher_e_encolher(
     pronto.map(Some).ok_or(ConnectionError::IconNotAPicture)
 }
 
-/// Escolhe a imagem do servidor **antes** de existir servidor.
-///
-/// A tela de preparar hospedagem precisa mostrar a imagem escolhida enquanto
-/// ainda não há nada para aplicá-la: `renomear_server` e `set_server_icon` são
-/// verbos de protocolo e só valem depois de conectar. Então esta devolve os
-/// bytes já encolhidos, a página os segura, e `aplicar_icone_do_server` os
-/// manda quando o servidor estiver de pé.
-///
-/// `Ok(None)` é ter fechado o seletor sem escolher.
-///
-/// # Errors
-///
-/// [`ConnectionError::IconNotAPicture`] quando o arquivo não vira um PNG dentro
-/// do teto.
-#[tauri::command]
-async fn preparar_icone_do_server(app: AppHandle) -> Result<Option<Vec<u8>>, ConnectionError> {
-    escolher_e_encolher(&app, "Escolha a imagem deste servidor").await
-}
-
 /// Põe no servidor uma imagem que já veio pronta.
 ///
 /// Os bytes vêm da tela de preparar, que os escolheu antes de hospedar.
@@ -6764,23 +6745,85 @@ async fn enviar_banner_do_servidor(
 
     let conexao = session.conexao(carimbo)?;
     let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
-    let pronto = tauri::async_runtime::spawn_blocking(move || {
-        reducao::banner_do_servidor_recortado(&bytes, recorte).map_err(|motivo| {
-            if motivo == reducao::RECORTE_VAZIO {
-                ErroDoPerfil::Mudou
-            } else if motivo == reducao::GRANDE_DEMAIS {
-                ErroDoPerfil::ImagemGrandeDemais {
-                    limite_bytes: seele_ffi::perfis::TETO_DA_IMAGEM as u64,
-                }
-            } else {
-                ErroDoPerfil::TipoRecusado
-            }
-        })
-    })
-    .await
-    .map_err(|_| ErroDoPerfil::ArquivoIlegivel)??;
+    let pronto =
+        tauri::async_runtime::spawn_blocking(move || recorte::banner_do_servidor(&bytes, recorte))
+            .await
+            .map_err(|_| ErroDoPerfil::ArquivoIlegivel)??;
     conexao.enviar_banner_do_servidor(pronto).await?;
     Ok(())
+}
+
+// --------------------------- a imagem e o banner escolhidos ao criar (2.0.2)
+//
+// O teste do dono (04/12/2026): o servidor criado nascia «Casa», sem imagem e
+// sem banner, e o setup de criar não tinha o recorte das Configurações. Agora
+// o setup escolhe os dois com a mesma camada de recorte (`recortarAImagem`, a
+// moldura quadrada e a 3:1), e o corte é feito aqui, **antes** de o servidor
+// existir — não há conexão a quem mandar ainda. A janela guarda o ícone pronto
+// e aplica os dois pela conexão logo que entra como dono (`aparenciaDoNovo`,
+// em `tela-boot.js`), no PC e na VPS do SEELE.
+
+/// O pedaço quadrado escolhido no setup, virado no ícone que o servidor novo
+/// vai receber (`recorte::icone_do_servidor`, o mesmo das Configurações).
+#[tauri::command]
+async fn recortar_icone_para_o_novo(
+    a_recortar: State<'_, recorte::ImagensARecortar>,
+    alca: u64,
+    recorte: reducao::Recorte,
+) -> Result<Vec<u8>, seele_ffi::perfis::ErroDoPerfil> {
+    use seele_ffi::perfis::ErroDoPerfil;
+
+    let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
+    tauri::async_runtime::spawn_blocking(move || recorte::icone_do_servidor(&bytes, recorte))
+        .await
+        .map_err(|_| ErroDoPerfil::TipoRecusado)?
+}
+
+/// O pedaço 3:1 escolhido no setup, recortado e guardado até o servidor novo
+/// existir. Devolve a prévia em `data:`, para o setup mostrar o que vai subir.
+#[tauri::command]
+async fn recortar_banner_para_o_novo(
+    a_recortar: State<'_, recorte::ImagensARecortar>,
+    do_novo: State<'_, recorte::BannerDoNovo>,
+    alca: u64,
+    recorte: reducao::Recorte,
+) -> Result<String, seele_ffi::perfis::ErroDoPerfil> {
+    use seele_ffi::perfis::{conferir_imagem, tipo_de_midia, ErroDoPerfil};
+
+    let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
+    let pronto =
+        tauri::async_runtime::spawn_blocking(move || recorte::banner_do_servidor(&bytes, recorte))
+            .await
+            .map_err(|_| ErroDoPerfil::ArquivoIlegivel)??;
+    let previa = format!(
+        "data:{};base64,{}",
+        tipo_de_midia(conferir_imagem(&pronto)?),
+        seele_ffi::base64_de(&pronto)
+    );
+    do_novo.guardar(pronto);
+    Ok(previa)
+}
+
+/// TIRAR, no setup: o banner que esperava o servidor novo é esquecido.
+#[tauri::command]
+fn esquecer_banner_do_novo(do_novo: State<'_, recorte::BannerDoNovo>) {
+    drop(do_novo.tirar());
+}
+
+/// Já dentro do servidor novo, como dono: envia o banner que esperava.
+/// `false` quando não havia nenhum (nada é enviado).
+#[tauri::command]
+async fn enviar_banner_do_novo(
+    session: State<'_, Session>,
+    do_novo: State<'_, recorte::BannerDoNovo>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<bool, seele_ffi::perfis::FalhaNoPerfil> {
+    let conexao = session.conexao(carimbo)?;
+    let Some(pronto) = do_novo.tirar() else {
+        return Ok(false);
+    };
+    conexao.enviar_banner_do_servidor(pronto).await?;
+    Ok(true)
 }
 
 /// Tira o banner do servidor.
@@ -10200,8 +10243,10 @@ async fn quem_pinta_o_servidor(session: &State<'_, Session>) -> Result<Option<St
 
 /// Abre o seletor e põe a imagem escolhida como **a sua**.
 ///
-/// Gêmeo de [`preparar_icone_do_server`], e o corpo é o mesmo por escolha e não
-/// por descuido: a imagem é do mesmo formato, do mesmo tamanho, e passa pelo
+/// O corpo é o do antigo `preparar_icone_do_server` por escolha e não por
+/// descuido (aquele saiu em 04/12/2026: o setup de um servidor novo escolhe a
+/// imagem pelo recorte, `recortar_icone_para_o_novo`): a imagem é do mesmo
+/// formato, do mesmo tamanho, e passa pelo
 /// mesmo `icone::encolher` — que é o que permite escolher uma foto de câmera e
 /// não um arquivo já preparado.
 ///
@@ -12722,16 +12767,26 @@ fn escolher_mostrar_selo(app: AppHandle, mostrar: bool) -> Result<(), String> {
 /// dono, por onde a tela entra como dono. Só com a chave geral ligada, cota e
 /// frota; sem isso, `"premium_em_breve"` e nada vai à rede.
 ///
+/// O mesmo setup do servidor deste computador (teste do dono, 04/12/2026):
+/// `linha` é a versão do servidor que a frota sobe (`None`: a padrão dela), e
+/// `senha` é «Com senha» (`None`: «Com a sua aprovação»). A senha não sai
+/// deste computador em texto claro: `premium::hospedar_na_vps` manda à frota
+/// só o hash dela. O nome, a imagem e o banner a janela aplica depois, pela
+/// conexão, ao entrar como dono.
+///
 /// # Errors
 ///
-/// `"premium_em_breve"`, ou o código da recusa da frota.
+/// `"premium_em_breve"`, `"senha_invalida"`, `"senha_sem_hash"`, ou o código
+/// da recusa da frota (`"linha_indisponivel"`, `"porta_invalida"`, …).
 #[tauri::command]
 async fn hospedar_na_vps_do_seele(
     app: AppHandle,
     conta: State<'_, conta::ContaDoApp>,
     nome: String,
+    linha: Option<String>,
+    senha: Option<String>,
 ) -> Result<String, String> {
-    premium::hospedar_na_vps(&conta, &config_dir(&app), &nome).await
+    premium::hospedar_na_vps(&conta, &config_dir(&app), &nome, linha, senha).await
 }
 
 /// **Abre `seele://nome`** (emenda de 03/12/2026 ao ADR 0069): pergunta ao
@@ -15328,6 +15383,7 @@ fn main() {
         .manage(tecla_global::TeclaGlobal::default())
         // A imagem do perfil que espera o passo de recorte (`recorte.rs`).
         .manage(recorte::ImagensARecortar::default())
+        .manage(recorte::BannerDoNovo::default())
         // O relay da Cloudflare de cada um, um só para a tela e a ligação (`rede.rs`).
         .manage(rede::RelayDoApp::default())
         // A conta SEELE deste PC e a troca de pessoa pendente (`conta.rs`).
@@ -15692,7 +15748,6 @@ fn main() {
             regras_do_icone_do_server,
             modulo_de_video_a_baixar,
             baixar_modulo_de_video,
-            preparar_icone_do_server,
             aplicar_icone_do_server,
             escolher_imagem_do_server_para_recortar,
             aplicar_imagem_recortada_do_server,
@@ -15724,6 +15779,10 @@ fn main() {
             escolher_banner_para_recortar,
             enviar_banner_do_servidor,
             tirar_banner_do_servidor,
+            recortar_icone_para_o_novo,
+            recortar_banner_para_o_novo,
+            esquecer_banner_do_novo,
+            enviar_banner_do_novo,
             banner_do_servidor,
             mods_instalados,
             mod_request,

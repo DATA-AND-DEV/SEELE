@@ -24,13 +24,22 @@
 // 6. **A frota desligada (`403 frota_desligada`) é o «em breve»**: a opção
 //    volta a se apagar, com o selo «Premium · em breve», e NESTE COMPUTADOR
 //    volta marcado.
+// 7. **Com a frota respondendo, o nome, a imagem e o banner chegam ao
+//    servidor** (o teste do dono em 04/12: os dois servidores dele ficaram
+//    «Casa» e sem imagem). A imagem e o banner passam pelo recorte das
+//    Configurações (`#recorte`, quadrado e 3:1) já no setup. A frota recebe só
+//    o nome, como rótulo; quem os aplica é esta janela, depois de entrar como
+//    dono: `renomear_server`, `aplicar_icone_do_server` e
+//    `enviar_banner_do_novo`, antes de `lembrar_aparencia_do_servidor`, para a
+//    lista não guardar «Casa». E a entrada não para na tela «Entrar no
+//    servidor»: `#tela-auth` nunca aparece, e a sessão abre direto.
 //
 // Rodar:  node apps/seele-app/bancada/vps-do-seele-ao-hospedar.cjs [pasta-das-capturas]
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { servir, respostas } = require("./telas.cjs");
+const { servir, respostas, retrato } = require("./telas.cjs");
 const { chromium } = require("./playwright.cjs");
 
 const JANELAS = [
@@ -96,7 +105,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
   const browser = await chromium().launch({ headless: true });
   try {
     /** Abre a casca com o duble, e devolve a página e o que ela disse. */
-    const abrir = async (viewport, premium, falhas = {}) => {
+    const abrir = async (viewport, premium, falhas = {}, extra = {}) => {
       const page = await browser.newPage({ viewport });
       const erros = [];
       page.on("pageerror", (e) => erros.push(e.message));
@@ -106,7 +115,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
           core: { invoke: async (cmd, args) => {
             chamadas.push({ cmd, args: args === undefined ? undefined : JSON.parse(JSON.stringify(args)) });
             if (cmd in falhas) throw falhas[cmd];
-            if (cmd === "connect") return new Promise(() => {});
+            if (cmd === "connect" && !("connect" in tabela)) return new Promise(() => {});
             return tabela[cmd] ?? null;
           } },
           event: { listen: async () => () => {} },
@@ -119,6 +128,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         criar_servidor: { id: "srv-novo", nome: "", versao: "2.0.2", caminho: "servidores/srv-novo" },
         hospedar: ANFITRIAO,
         estado_do_premium: premium,
+        ...extra,
       }), falhas });
       await page.goto(`http://127.0.0.1:${server.address().port}`);
       await page.waitForTimeout(300);
@@ -260,9 +270,78 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       assert.deepEqual(erros, []);
       await page.close();
     }
+
+    // 7. A frota responde: entra como dono, sem a tela «Entrar no servidor», e
+    //    aplica o nome e a imagem escolhidos.
+    for (const viewport of [JANELAS[2]]) {
+      const ICONE = [137, 80, 78, 71, 13, 10, 26, 10];
+      const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+      const { page, erros } = await abrir(viewport, COM_DIREITO, {}, {
+        escolher_imagem_do_server_para_recortar: { escolheu: true, alca: 1, previa: PNG, largura: 600, altura: 600, animada: false },
+        escolher_banner_para_recortar: { escolheu: true, alca: 2, previa: PNG, largura: 1500, altura: 500, animada: false },
+        recortar_icone_para_o_novo: ICONE,
+        recortar_banner_para_o_novo: PNG,
+        hospedar_na_vps_do_seele: "seele://216.238.100.11:9001#dono",
+        ler_entrada: { Convite: {} },
+        analisar_convite: { alvo: "216.238.100.11:9001", token: "convite-de-dono", para_entrar: null },
+        connect: { snapshot: retrato({ server: "Casa" }), veredito: "FirstContactVerified", geracao: 1 },
+        snapshot: retrato({ server: "Clube do Vale" }),
+      });
+      await page.evaluate(() => {
+        window.aTelaDeEntrarApareceu = false;
+        new MutationObserver(() => {
+          if (!$("tela-auth").hidden && $("tela-auth").dataset.modo === "aperto") window.aTelaDeEntrarApareceu = true;
+        }).observe($("tela-auth"), { attributes: true, attributeFilter: ["hidden", "data-modo"] });
+      });
+      await preparar(page);
+      await page.click("#preparar-onde-vps");
+      await page.fill("#preparar-nome", "Clube do Vale");
+      for (const [botao, lado] of [["#preparar-icone-escolher", "Servidor"], ["#preparar-banner-escolher", "Banner"]]) {
+        await page.click(botao);
+        await page.waitForFunction(() => !$("recorte").hidden);
+        await page.click("#recorte-confirmar");
+        await page.waitForFunction((lado) => (lado === "Servidor" ? iconePreparado !== null : bannerPreparado !== null), lado);
+      }
+      const noSetup = await page.evaluate(() => ({
+        icone: !$("preparar-icone-previa").hidden,
+        banner: !$("preparar-banner-previa").hidden,
+        recortes: chamadas.filter((c) => c.cmd.startsWith("recortar_")).map((c) => [c.cmd, c.args.alca, Object.keys(c.args.recorte).sort().join()]),
+      }));
+      assert.deepEqual(noSetup.recortes, [
+        ["recortar_icone_para_o_novo", 1, "altura,largura,x,y"],
+        ["recortar_banner_para_o_novo", 2, "altura,largura,x,y"],
+      ], "o setup não recortou a imagem e o banner pelo recorte das Configurações");
+      assert.ok(noSetup.icone && noSetup.banner, "o setup não mostra a imagem e o banner recortados");
+      await retratar(page, "setup-com-recortes", viewport);
+      await page.click("#preparar-confirmar");
+      await page.waitForFunction(() => !$("tela-sessao").hidden && chamadas.some((c) => c.cmd === "lembrar_aparencia_do_servidor"), null, { timeout: 5_000 })
+        .catch(() => {});
+      const depois = await page.evaluate(() => ({
+        pedidos: chamadas
+          .filter((c) => ["hospedar_na_vps_do_seele", "connect", "renomear_server", "aplicar_icone_do_server", "enviar_banner_do_novo", "lembrar_aparencia_do_servidor"].includes(c.cmd))
+          .map((c) => (c.cmd === "connect" ? { cmd: c.cmd, server: c.args.server, joinSecret: c.args.joinSecret } : c)),
+        sessao: !$("tela-sessao").hidden,
+        auth: !$("tela-auth").hidden,
+        apareceu: window.aTelaDeEntrarApareceu,
+      }));
+      assert.deepEqual(depois.pedidos, [
+        { cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale" } },
+        { cmd: "connect", server: "216.238.100.11:9001", joinSecret: "convite-de-dono" },
+        { cmd: "renomear_server", args: { name: "Clube do Vale" } },
+        { cmd: "aplicar_icone_do_server", args: { icone: ICONE } },
+        { cmd: "enviar_banner_do_novo", args: undefined },
+        { cmd: "lembrar_aparencia_do_servidor", args: undefined },
+      ], "o nome e a imagem escolhidos não chegaram ao servidor da VPS do SEELE, ou chegaram depois de a lista guardar a aparência");
+      assert.equal(depois.apareceu, false, "a entrada parou na tela «Entrar no servidor»");
+      assert.equal(depois.auth, false, "a tela «Entrar no servidor» ficou na frente");
+      assert.equal(depois.sessao, true, "a sessão não abriu depois de entrar como dono");
+      await retratar(page, "entrou-como-dono", viewport);
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
   } finally {
     await browser.close();
     server.close();
   }
-  console.log("a VPS do SEELE ao hospedar: nasce desabilitada com «Premium · em breve» em cada caso sem direito, o HOSPEDAR de sempre não chama a frota, e com direito ela se acende e pede o servidor à frota, em 720×480, 900×600 e 1600×919.");
+  console.log("a VPS do SEELE ao hospedar: nasce desabilitada com «Premium · em breve» em cada caso sem direito, o HOSPEDAR de sempre não chama a frota, e com direito ela se acende e pede o servidor à frota, que entra direto como dono e aplica o nome, a imagem e o banner escolhidos, em 720×480, 900×600 e 1600×919.");
 })().catch((e) => { console.error(e); process.exit(1); });

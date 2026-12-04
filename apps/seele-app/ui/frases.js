@@ -2223,6 +2223,15 @@ const FRASES_DE_ONDE_O_SERVIDOR_RODA = Object.freeze({
     frota_sem_endereco: "Esta versão do SEELE ainda não sabe onde pedir o servidor.",
     frota_demorou: "A máquina demorou demais para ficar pronta.\nTente de novo daqui a pouco.",
     frota_resposta: "A resposta do SEELE veio estranha, e nada foi usado.\nTente de novo daqui a pouco.",
+    linha_indisponivel: "Esta versão do servidor ainda não roda na VPS do SEELE.\nEscolha outra versão e tente de novo.",
+    porta_invalida: "O SEELE não aceitou a escolha de quem pode entrar.\nEscolha de novo e tente outra vez.",
+    senha_invalida: "Esta senha não serve para o servidor.\nConfira a regra abaixo do campo e tente de novo.",
+    senha_sem_hash: "Não deu para preparar a senha neste computador, e nada foi pedido.\nTente de novo.",
+  }),
+  /** Na lista de versões, com a VPS escolhida: a versão que a frota sobe. */
+  versoes: Object.freeze({
+    naVps: "roda na VPS do SEELE",
+    foraDaVps: "ainda não roda na VPS do SEELE",
   }),
 });
 

@@ -573,13 +573,9 @@ const invocar = (aba, comando, args) =>
     // ------------------------------------------------------------ 9. as imagens
     const imagem = path.join(os.tmpdir(), `sessao-no-navegador-${process.pid}.png`);
     fs.writeFileSync(imagem, pngDeRuido(250, 250));
-    const icone = await escolherNoSeletor(a.aba, imagem, "preparar_icone_do_server");
-    const bytes = Buffer.from(icone.ok ?? []);
-    confere(
-      "9",
-      bytes.length > 0 && bytes.length <= 8192 && bytes.subarray(1, 4).toString() === "PNG" && bytes.readUInt32BE(16) <= 256,
-      `o ícone preparado: ${bytes.length} bytes, lado ${bytes.length > 24 ? bytes.readUInt32BE(16) : "?"}`,
-    );
+    // (O `preparar_icone_do_server` saiu em 04/12/2026: o setup de um servidor
+    // novo escolhe a imagem pelo recorte, e a página não hospeda. A escada de
+    // encolher é a mesma do `escolher_minha_imagem`, conferida aqui embaixo.)
     const retratoDaA = await escolherNoSeletor(a.aba, imagem, "escolher_minha_imagem");
     confere("9", retratoDaA.ok === true, `o escolher_minha_imagem: ${JSON.stringify(retratoDaA)}`);
     const meu = (await invocar(a.aba, "meu_retrato", {})).ok;

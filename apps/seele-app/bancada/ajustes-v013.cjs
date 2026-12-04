@@ -243,7 +243,8 @@ async function aVoltaDoAceiteLevaACredencial(browser, porta) {
   assert.equal(volta.joinSecret, CONVITE_R,
     `a volta que aceita os MODs saiu sem a credencial da tentativa (joinSecret ${JSON.stringify(volta.joinSecret)}): ` +
     'num servidor fechado por convite ela recebe CREDENCIAL RECUSADA, e o convite que o servidor guardou intacto não serve para nada');
-  await page.waitForFunction(() => !document.getElementById('tela-auth').hidden, null, { timeout: 3000 })
+  // Entrar é a sessão abrir: a tela «Entrar no servidor» saiu em 04/12/2026.
+  await page.waitForFunction(() => !document.getElementById('tela-sessao').hidden, null, { timeout: 3000 })
     .catch(async () => assert.fail(`a volta com a credencial não entrou — a entrada diz «${await page.evaluate(() => $('boot-erro').textContent)}»`));
 
   // ---- 2. Ela é esquecida ao entrar — e o link colado também.
@@ -704,7 +705,7 @@ async function oApelidoTomadoNaoPerdeATentativa(browser, porta) {
   assert.equal(segunda.joinSecret ?? null, CONVITE_W,
     `a tentativa seguinte ao mesmo servidor saiu sem o convite (joinSecret ${JSON.stringify(segunda.joinSecret ?? null)}): ` +
     'o servidor o guardou intacto e a frase diz que não é o convite, e a tela acaba dizendo CREDENCIAL RECUSADA sobre um convite válido');
-  await page.waitForFunction(() => !document.getElementById('tela-auth').hidden, null, { timeout: 3000 })
+  await page.waitForFunction(() => !document.getElementById('tela-sessao').hidden, null, { timeout: 3000 })
     .catch(async () => assert.fail(`com o apelido novo e o convite, a tentativa seguinte não entrou — a entrada diz «${await page.evaluate(() => $('boot-erro').textContent)}»`));
   assert.equal(await credencialDoApelido(page), null,
     'a credencial que o apelido tomado deixou continuou guardada depois de a pessoa entrar: um convite de uso único já gasto ficou na memória da janela');

@@ -820,13 +820,10 @@ const MEDIDOR = `
     assert.ok(!c.passou.includes("enter_voice_room"), `(11 iii) sem o microfone, entrou mesmo assim: ${c.passou}`);
     assert.equal(c.erro, await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.semMicrofone), `(11 iii) o microfone negado não foi dito: ${JSON.stringify(c)}`);
     await foraDaSala("(11 iii) o microfone negado", true);
-    // (v) Um SERVIDOR COMUM pelo mesmo caminho: o aperto espera o clique, e
-    //     depois dele ninguém entra em sala de voz nenhuma sozinho.
+    // (v) Um SERVIDOR COMUM pelo mesmo caminho: entra direto (a tela «Entrar
+    //     no servidor» saiu em 04/12/2026), e ninguém entra em sala de voz
+    //     nenhuma sozinho.
     await conectou("Oficina", null);
-    await page.waitForTimeout(500);
-    c = await doConectado();
-    assert.ok(c.auth, `(11 v) o servidor comum pulou o aperto: ${JSON.stringify(c)}`);
-    await page.click("#auth-botao");
     await page.waitForFunction(() => !$("tela-sessao").hidden && $("tela-auth").hidden, null, { timeout: 5000 });
     // A vista vem da lista das sessões, relida pelo aviso (ou pelo laço de 2 s).
     await page.waitForFunction(() => $("tela-sessao").dataset.vista === "servidor", null, { timeout: 5000 });
@@ -834,13 +831,9 @@ const MEDIDOR = `
     c = await doConectado();
     assert.ok(c.vista === "servidor" && !c.passou.includes("enter_voice_room"), `(11 v) o servidor comum entrou numa sala de voz sozinho: ${JSON.stringify(c)}`);
     // (g) A mesma ligação aberta SEM o gesto (uma linha da lista de servidores,
-    //     ou a trilha): o aperto espera o clique, e depois dele o painel com o
-    //     ENTRAR, sem entrar sozinha.
+    //     ou a trilha): entra direto, e o painel com o ENTRAR, sem entrar
+    //     sozinha na sala.
     await conectou("Mara", "7MMM-AAAA-BBBB-CCCC", { gesto: false });
-    await page.waitForTimeout(500);
-    c = await doConectado();
-    assert.ok(c.auth, `(11 g) a ligação sem o gesto pulou o aperto: ${JSON.stringify(c)}`);
-    await page.click("#auth-botao");
     await page.waitForFunction(() => vistaPessoalAberta === window.__nova, null, { timeout: 5000 });
     await page.waitForTimeout(800);
     c = await doConectado();

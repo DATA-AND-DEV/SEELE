@@ -178,6 +178,58 @@ pub(crate) fn icone_do_servidor(bytes: &[u8], recorte: Recorte) -> Result<Vec<u8
     crate::icone::encolher(&pedaco).ok_or(ErroDoPerfil::TipoRecusado)
 }
 
+/// **O banner do servidor, recortado em 3:1 e do tamanho em que é guardado**
+/// (`reducao::banner_do_servidor_recortado`: até 1500 × 500, dentro do teto da
+/// imagem do protocolo). O mesmo corte para as Configurações
+/// (`enviar_banner_do_servidor`) e para o servidor que ainda vai nascer
+/// (`recortar_banner_para_o_novo`).
+///
+/// Decodifica a imagem: chame fora da linha principal.
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::Mudou`] para um recorte sem pixel nenhum dentro da imagem,
+/// [`ErroDoPerfil::ImagemGrandeDemais`] para o que nem o menor degrau fez
+/// caber, e [`ErroDoPerfil::TipoRecusado`] para o que não decodifica.
+pub(crate) fn banner_do_servidor(bytes: &[u8], recorte: Recorte) -> Result<Vec<u8>, ErroDoPerfil> {
+    reducao::banner_do_servidor_recortado(bytes, recorte).map_err(|motivo| {
+        if motivo == reducao::RECORTE_VAZIO {
+            ErroDoPerfil::Mudou
+        } else if motivo == reducao::GRANDE_DEMAIS {
+            ErroDoPerfil::ImagemGrandeDemais {
+                limite_bytes: seele_ffi::perfis::TETO_DA_IMAGEM as u64,
+            }
+        } else {
+            ErroDoPerfil::TipoRecusado
+        }
+    })
+}
+
+/// **O banner escolhido ao criar um servidor, esperando o servidor nascer**
+/// (teste do dono, 04/12/2026: o setup de criar escolhe o ícone e o banner, com
+/// o recorte das Configurações, e o servidor já nasce com os dois).
+///
+/// O ícone cabe num `Vec` que a janela guarda (até 8 KiB); o banner não é
+/// coisa de atravessar a ponte duas vezes à toa (até o teto da imagem), e fica
+/// aqui, já recortado, até a entrada como dono o enviar
+/// (`enviar_banner_do_novo`). Um só: escolher outro troca, e tirar esquece.
+#[derive(Default)]
+pub(crate) struct BannerDoNovo(Mutex<Option<Vec<u8>>>);
+
+impl BannerDoNovo {
+    /// Guarda o banner pronto no lugar do que esperava.
+    pub(crate) fn guardar(&self, pronto: Vec<u8>) {
+        if let Ok(mut guardado) = self.0.lock() {
+            *guardado = Some(pronto);
+        }
+    }
+
+    /// O banner que esperava, que deixa de esperar.
+    pub(crate) fn tirar(&self) -> Option<Vec<u8>> {
+        self.0.lock().ok()?.take()
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -264,6 +316,41 @@ mod testes {
         };
         assert!(matches!(
             icone_do_servidor(b"isto nao e imagem", qualquer),
+            Err(ErroDoPerfil::TipoRecusado)
+        ));
+    }
+
+    /// **O banner escolhido ao criar é o pedaço 3:1, e espera uma vez só**
+    /// (teste do dono, 04/12/2026): recortado antes de o servidor existir,
+    /// guardado, e entregue a quem o envia na entrada como dono; um segundo
+    /// pedido não acha nada, e não sobe de novo.
+    #[test]
+    fn o_banner_do_novo_e_o_pedaco_3_por_1_e_espera_uma_vez() {
+        let original = png(1800, 900);
+        let faixa = Recorte {
+            x: 0,
+            y: 150,
+            largura: 1800,
+            altura: 600,
+        };
+        let pronto = banner_do_servidor(&original, faixa).expect("vira banner");
+        assert!(pronto.len() <= seele_ffi::perfis::TETO_DA_IMAGEM);
+        let imagem = image::load_from_memory(&pronto).expect("é imagem");
+        assert_eq!(imagem.width(), imagem.height() * 3, "a proporção 3:1");
+        assert!(
+            imagem.width() <= 1500,
+            "o teto do banner: {}",
+            imagem.width()
+        );
+
+        let do_novo = BannerDoNovo::default();
+        assert_eq!(do_novo.tirar(), None, "nada esperando antes de escolher");
+        do_novo.guardar(pronto.clone());
+        do_novo.guardar(pronto.clone());
+        assert_eq!(do_novo.tirar(), Some(pronto), "o último escolhido");
+        assert_eq!(do_novo.tirar(), None, "enviado uma vez, não espera mais");
+        assert!(matches!(
+            banner_do_servidor(b"isto nao e imagem", faixa),
             Err(ErroDoPerfil::TipoRecusado)
         ));
     }

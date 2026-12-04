@@ -172,7 +172,15 @@ function depoisDeConectar(resposta, alvo, nossoServidor = false) {
   desenhar(snapshot);
   // E de onde veio a impressão conferida, para a faixa do veredito dizer a
   // frase da origem certa. Ver `deOndeVeio`.
-  entrarNaAutenticacao(snapshot, veredito, alvo, nossoServidor, deOndeVeio(resposta));
+  const entrar = () => entrarNaAutenticacao(snapshot, veredito, alvo, nossoServidor, deOndeVeio(resposta));
+  // O servidor que acabou de nascer recebe o nome, a imagem e o banner
+  // escolhidos **antes** de a sessão abrir (`aparenciaDoNovo`).
+  const aparencia = tomarAAparenciaDoNovo(alvo, nossoServidor);
+  if (aparencia === null) {
+    entrar();
+    return;
+  }
+  aplicarAAparenciaDoNovo(aparencia).finally(entrar);
 }
 
 /**
@@ -1682,14 +1690,94 @@ $("boas-vindas-palavras").addEventListener("click", () => {
 /** Qual servidor guardado a próxima chamada a `hospedar` deve levantar. */
 let servidorEscolhido = null;
 
-/** A imagem escolhida, já encolhida pelo Rust, esperando um servidor. */
+/**
+ * A imagem escolhida e recortada no setup, já virada em ícone pelo Rust
+ * (`recortar_icone_para_o_novo`), esperando o servidor nascer.
+ */
 let iconePreparado = null;
+
+/**
+ * A prévia (`data:`) do banner escolhido e recortado no setup, ou `null`. O
+ * banner pronto espera no Rust (`recortar_banner_para_o_novo`), e não aqui.
+ */
+let bannerPreparado = null;
+
+/**
+ * **O nome, a imagem e o banner escolhidos ao criar, esperando a entrada como
+ * dono** (teste do dono, 04/12/2026: «ele criou "teste" e entrou "Casa"»).
+ *
+ * `{ aqui, alvo, nome, icone, banner }`: `aqui` para o servidor que esta janela
+ * sobe (casado pela bandeira `nossoServidor` do `conectar`), ou o `alvo` que a
+ * VPS do SEELE devolveu no convite de dono. `banner` diz se há um esperando no
+ * Rust.
+ *
+ * O servidor nasce com o nome padrão nos dois caminhos: o daqui sobe antes de
+ * existir conexão, e o da frota recebe o nome só como rótulo do convite de dono
+ * (o `seeled` da frota não tem nome de partida). Quem os aplica é esta janela,
+ * pela conexão, **antes** de a sessão abrir (`depoisDeConectar`): o cabeçalho e
+ * a lista de servidores já nascem com o nome e a imagem certos, e o dono não
+ * refaz nada depois. Antes, o caminho daqui aplicava depois do `hospedar`, e o
+ * da VPS do SEELE não aplicava nada.
+ */
+let aparenciaDoNovo = null;
+
+/**
+ * A aparência escolhida, se esta entrada é a do servidor que acabou de nascer:
+ * tirada (vale uma vez), ou `null`.
+ */
+function tomarAAparenciaDoNovo(alvo, nossoServidor) {
+  const pedida = aparenciaDoNovo;
+  if (!pedida || (pedida.aqui ? !nossoServidor : pedida.alvo !== alvo)) return null;
+  aparenciaDoNovo = null;
+  return pedida;
+}
+
+/**
+ * Aplica o nome, a imagem e o banner escolhidos, já dentro do servidor novo,
+ * como dono. Cada um por si: um que falha não segura os outros nem a entrada,
+ * e a falha vai ao registro (o dono ainda tem CONFIGURAÇÕES › NOME E IMAGEM).
+ */
+async function aplicarAAparenciaDoNovo(pedida) {
+  const passos = [
+    ["renomear_server", pedida.nome ? () => invoke("renomear_server", { name: pedida.nome }) : null],
+    ["aplicar_icone_do_server", pedida.icone ? () => invoke("aplicar_icone_do_server", { icone: pedida.icone }) : null],
+    ["enviar_banner_do_novo", pedida.banner ? () => invoke("enviar_banner_do_novo") : null],
+  ];
+  for (const [comando, passo] of passos) {
+    if (!passo) continue;
+    try {
+      await passo();
+    } catch (falha) {
+      const dito = falha instanceof Error ? String(falha) : JSON.stringify(falha);
+      registrarNoAnfitriao("criar", `${comando} no servidor recém-criado falhou: ${dito}`, "aviso");
+    }
+  }
+}
 
 /**
  * A linha de servidor escolhida, como `linhas_para_hospedar` a devolve, ou
  * `null` para «a desta janela».
  */
 let linhaEscolhida = null;
+
+/**
+ * A versão escolhida para a VPS do SEELE: o id da linha (`LinhaParaHospedar.linha`),
+ * sempre dito (a desta janela, se a VPS a hospeda, é a padrão), ou `null`
+ * antes de a lista ser desenhada. Separada de `linhaEscolhida` porque a escolha
+ * quer dizer outra coisa lá: aqui, outra versão abre em outra janela; na VPS,
+ * é a versão do `seeled` que a frota sobe, e esta janela entra como dono.
+ */
+let linhaDaVps = null;
+
+/**
+ * As versões que a VPS do SEELE hospeda agora (`TelaDoPremium.linhas_na_vps`),
+ * ou, sem resposta, só a desta janela.
+ */
+function linhasNaVps(linhas) {
+  const ditas = premiumDoPreparar?.linhas_na_vps;
+  if (Array.isArray(ditas) && ditas.length > 0) return new Set(ditas);
+  return new Set(linhas.filter((l) => l.esta).map((l) => l.linha));
+}
 
 /**
  * O servidor guardado cuja versão a tela de preparar pergunta, ou `null` para
@@ -1705,6 +1793,10 @@ let prepararExistente = null;
  */
 async function abrirPreparar(existente = null) {
   iconePreparado = null;
+  bannerPreparado = null;
+  aparenciaDoNovo = null;
+  linhaDaVps = null;
+  invoke("esquecer_banner_do_novo").catch((falha) => console.warn("esquecer_banner_do_novo:", falha));
   linhaEscolhida = null;
   prepararExistente = existente;
   $("preparar-do-novo").hidden = existente !== null;
@@ -1720,6 +1812,7 @@ async function abrirPreparar(existente = null) {
   $("preparar-etapa").hidden = true;
   $("preparar-versao-aviso").hidden = true;
   pintarIconePreparado();
+  pintarBannerPreparado();
   // Quem pode entrar volta ao portão, que é o padrão, e nenhuma senha de uma
   // visita anterior a esta tela fica nos campos.
   $("preparar-porta-portao").checked = true;
@@ -1910,7 +2003,25 @@ function desenharOndeORoda() {
         ? f.notaSemConta
         : f.notaSemCota;
   const naVps = pode && vps.checked;
+  const antes = $("tela-preparar").dataset.onde;
   $("tela-preparar").dataset.onde = naVps ? "vps" : "aqui";
+  // **O mesmo setup nos dois lugares** (teste do dono, 04/12/2026): a versão e
+  // quem pode entrar continuam à vista com a VPS escolhida, e a lista de
+  // versões muda de sentido — lá é a versão que a frota sobe.
+  if (antes !== $("tela-preparar").dataset.onde) {
+    desenharVersoesParaHospedar().catch((falha) => console.warn("versoes:", falha));
+    desenharOBotaoDoPreparar();
+  }
+}
+
+/** O rótulo do HOSPEDAR, pelo lugar e pela versão escolhidos. */
+function desenharOBotaoDoPreparar() {
+  const naVps = $("tela-preparar").dataset.onde === "vps";
+  const l = linhaEscolhida;
+  $("preparar-confirmar").textContent =
+    naVps || l === null
+      ? "Ligar servidor"
+      : `${l.instalada ? "Abrir" : "Baixar e abrir"} a versão ${l.servidor}`;
 }
 
 for (const opcao of ["preparar-onde-aqui", "preparar-onde-vps"]) {
@@ -1924,7 +2035,7 @@ for (const opcao of ["preparar-onde-aqui", "preparar-onde-vps"]) {
  * `irParaOServidor`), que confere o servidor. O convite de dono vale uma vez e
  * não é guardado aqui.
  */
-async function hospedarNaVpsDoSeele(nome) {
+async function hospedarNaVpsDoSeele(nome, linha = null, senha = null) {
   const f = FRASES_DE_ONDE_O_SERVIDOR_RODA;
   const etapa = $("preparar-etapa");
   etapa.hidden = false;
@@ -1932,7 +2043,10 @@ async function hospedarNaVpsDoSeele(nome) {
   const avisoDeEspera = setTimeout(() => { etapa.textContent = f.esperando; }, 4_000);
   let convite;
   try {
-    convite = await invoke("hospedar_na_vps_do_seele", { nome });
+    // A versão escolhida e a senha (`null`: com a sua
+    // aprovação) vão ao Rust, que manda à frota só o hash da senha
+    // (`premium::hospedar_na_vps`): o texto claro não sai deste computador.
+    convite = await invoke("hospedar_na_vps_do_seele", { nome, linha, senha });
   } catch (falha) {
     etapa.hidden = true;
     // **A frota desligada é o «em breve»**: a opção volta a se apagar, com o
@@ -1949,10 +2063,17 @@ async function hospedarNaVpsDoSeele(nome) {
   const lido = await lerOQueFoiColado(convite);
   if (!lido?.entrar) throw { fraseDaVps: lido?.recusa ?? f.recusas.frota_resposta };
   const { alvo, token, linkColado } = lido.entrar;
+  // A aparência escolhida espera a entrada como dono neste alvo
+  // (`aparenciaDoNovo`): a frota não a leva ao `seeled`.
+  const pedida = { alvo, nome, icone: iconePreparado, banner: bannerPreparado !== null };
+  aparenciaDoNovo = pedida;
   $("tela-preparar").hidden = true;
   $("tela-boot").hidden = false;
   voltarParaTela("tela-boot");
+  // Da entrada direto para a sessão, sem tela no meio: era daqui que a
+  // entrada parava em «Entrar no servidor» (`entrarNaAutenticacao`).
   await irParaOServidor(alvo, null, token, nome || undefined, linkColado);
+  if (aparenciaDoNovo === pedida) aparenciaDoNovo = null;
 }
 
 // A recusa some quando a pessoa volta a digitar: ela é sobre o que estava no
@@ -1993,6 +2114,60 @@ $("tela-preparar").addEventListener("keydown", (evento) => {
   }
 });
 
+/** Desenha a prévia do banner escolhido, ou a ausência dele. */
+function pintarBannerPreparado() {
+  const previa = $("preparar-banner-previa");
+  if (bannerPreparado) {
+    previa.src = bannerPreparado;
+    previa.hidden = false;
+  } else {
+    previa.removeAttribute("src");
+    previa.hidden = true;
+  }
+  $("preparar-banner-vazio").hidden = Boolean(bannerPreparado);
+  $("preparar-banner-tirar").hidden = !bannerPreparado;
+}
+
+/**
+ * **O seletor e o recorte do setup**, os mesmos das Configurações
+ * (`escolherIcone` em `tela-server.js`, `escolherBannerDoServidor` em
+ * `banner-do-servidor.js`): o quadrado para a imagem e o 3:1 para o banner.
+ * A diferença é o fim: aqui não há servidor ainda, então o Rust corta e
+ * devolve (o ícone) ou guarda (o banner), e a entrada como dono os aplica.
+ * Desistir em qualquer passo não muda nada e solta a imagem que esperava.
+ */
+async function escolherParaONovo(lado) {
+  const icone = lado === "Servidor";
+  const botao = $(icone ? "preparar-icone-escolher" : "preparar-banner-escolher");
+  const erro = $("preparar-erro");
+  erro.hidden = true;
+  botao.disabled = true;
+  try {
+    const escolhida = await invoke(icone ? "escolher_imagem_do_server_para_recortar" : "escolher_banner_para_recortar");
+    // `escolheu: false` é ter fechado o seletor sem escolher, e não é falha.
+    if (!escolhida?.escolheu) return;
+    const recorte = await recortarAImagem({ lado, ...escolhida });
+    if (!recorte) {
+      invoke("esquecer_imagem_a_recortar", { alca: escolhida.alca })
+        .catch((falha) => console.warn("esquecer_imagem_a_recortar:", falha));
+      return;
+    }
+    if (icone) {
+      iconePreparado = await invoke("recortar_icone_para_o_novo", { alca: escolhida.alca, recorte });
+      pintarIconePreparado();
+    } else {
+      bannerPreparado = await invoke("recortar_banner_para_o_novo", { alca: escolhida.alca, recorte });
+      pintarBannerPreparado();
+    }
+  } catch (falha) {
+    erro.hidden = false;
+    erro.textContent = fraseDaImagemDoPerfil(falha);
+  } finally {
+    botao.disabled = false;
+    botao.focus({ preventScroll: true });
+  }
+}
+
 /** Desenha a prévia da imagem escolhida, ou a ausência dela. */
 function pintarIconePreparado() {
   const previa = $("preparar-icone-previa");
@@ -2028,6 +2203,16 @@ async function desenharVersoesParaHospedar() {
   }
   $("preparar-versoes").hidden = linhas.length === 0;
   if (linhas.length === 0) return;
+  const naVps = $("tela-preparar").dataset.onde === "vps";
+  const daVps = linhasNaVps(linhas);
+  const fv = FRASES_DE_ONDE_O_SERVIDOR_RODA.versoes;
+  // Na VPS, a escolhida tem de ser uma que ela hospeda: a desta janela, se
+  // ela hospedar, ou a primeira que ela disser.
+  if (naVps && !daVps.has(linhaDaVps)) {
+    linhaDaVps = (linhas.find((l) => l.esta && daVps.has(l.linha)) ?? linhas.find((l) => daVps.has(l.linha)))?.linha ?? null;
+  }
+  // O aviso de «outra janela» é deste computador; na VPS ele não vale.
+  $("preparar-versao-aviso").hidden = naVps || linhaEscolhida === null;
 
   repovoar(
     $("preparar-lista-versoes"),
@@ -2041,7 +2226,9 @@ async function desenharVersoesParaHospedar() {
       compatibilidade.append(elemento("summary", "mods-versao", "Compatibilidade"));
       compatibilidade.append(elemento("span", "mods-versao", apis));
       texto.append(compatibilidade);
-      if (l.esta) {
+      if (naVps) {
+        texto.append(elemento("span", "mods-versao", daVps.has(l.linha) ? fv.naVps : fv.foraDaVps));
+      } else if (l.esta) {
         texto.append(elemento("span", "mods-versao", "esta janela"));
       } else if (!l.instalada) {
         texto.append(
@@ -2056,9 +2243,13 @@ async function desenharVersoesParaHospedar() {
 
       const botao = elemento("button", "botao-fantasma");
       botao.type = "button";
-      const escolhida = l.esta ? linhaEscolhida === null : linhaEscolhida?.linha === l.linha;
+      const escolhida = naVps
+        ? linhaDaVps === l.linha
+        : l.esta ? linhaEscolhida === null : linhaEscolhida?.linha === l.linha;
       botao.textContent = escolhida ? "Escolhida" : "Usar esta";
-      botao.disabled = escolhida || (!l.esta && !l.instalada && !l.tem_pacote);
+      botao.disabled = naVps
+        ? escolhida || !daVps.has(l.linha)
+        : escolhida || (!l.esta && !l.instalada && !l.tem_pacote);
       botao.addEventListener("click", () => escolherVersaoParaHospedar(l));
       caixa.append(botao);
       item.append(caixa);
@@ -2075,6 +2266,13 @@ async function desenharVersoesParaHospedar() {
  * 5b) diz qual MOD leva àquela versão.
  */
 function escolherVersaoParaHospedar(l, porque = "") {
+  // Na VPS do SEELE a escolha é a versão que a frota sobe: nada abre em outra
+  // janela, e o nome, a imagem e quem pode entrar continuam valendo daqui.
+  if ($("tela-preparar").dataset.onde === "vps") {
+    linhaDaVps = l.linha;
+    desenharVersoesParaHospedar().catch((f) => console.warn("versoes:", f));
+    return;
+  }
   linhaEscolhida = l.esta ? null : l;
   // **A frase existe porque o nome, a imagem e as conversas não
   // atravessam.** Quem hospeda passa a ser a outra janela, com as
@@ -2089,33 +2287,33 @@ function escolherVersaoParaHospedar(l, porque = "") {
       `${CONVERSAS_NAO_PASSAM} Nome, imagem e quem pode entrar você escolhe lá.` +
       (l.perde_conversas ? " Neste computador ele ainda não tem conversas." : "");
   }
-  $("preparar-confirmar").textContent =
-    linhaEscolhida === null
-      ? "Ligar servidor"
-      : `${l.instalada ? "Abrir" : "Baixar e abrir"} a versão ${l.servidor}`;
+  desenharOBotaoDoPreparar();
   desenharVersoesParaHospedar().catch((f) => console.warn("versoes:", f));
 }
 
 $("preparar-voltar").addEventListener("click", fecharPreparar);
 
 $("preparar-icone-escolher").addEventListener("click", () => {
-  $("preparar-erro").hidden = true;
-  invoke("preparar_icone_do_server")
-    .then((bytes) => {
-      // `null` é ter fechado o seletor sem escolher, e não é falha de nada.
-      if (!bytes) return;
-      iconePreparado = bytes;
-      pintarIconePreparado();
-    })
-    .catch((falha) => {
-      $("preparar-erro").hidden = false;
-      $("preparar-erro").textContent = fraseDeErro(falha);
-    });
+  escolherParaONovo("Servidor").catch((falha) => console.warn("imagem do novo:", falha));
 });
 
 $("preparar-icone-tirar").addEventListener("click", () => {
   iconePreparado = null;
   pintarIconePreparado();
+});
+
+$("preparar-banner-escolher").textContent = FRASES_DO_BANNER.escolher;
+$("preparar-banner-vazio").textContent = FRASES_DO_BANNER.vazio;
+$("preparar-banner-regra").textContent = FRASES_DO_BANNER.regra;
+
+$("preparar-banner-escolher").addEventListener("click", () => {
+  escolherParaONovo("Banner").catch((falha) => console.warn("banner do novo:", falha));
+});
+
+$("preparar-banner-tirar").addEventListener("click", () => {
+  bannerPreparado = null;
+  pintarBannerPreparado();
+  invoke("esquecer_banner_do_novo").catch((falha) => console.warn("esquecer_banner_do_novo:", falha));
 });
 
 $("preparar-confirmar").addEventListener("click", () => {
@@ -2143,7 +2341,25 @@ async function confirmarPreparar() {
     // A versão e a porta deste computador não valem para lá (a tela as tirou),
     // e por isso esta pergunta vem antes da versão escolhida.
     if (prepararExistente === null && $("tela-preparar").dataset.onde === "vps") {
-      await hospedarNaVpsDoSeele($("preparar-nome").value.trim());
+      const nome = $("preparar-nome").value.trim();
+      // O mesmo teto do caminho daqui, antes de pedir: o nome chega ao
+      // `renomear_server` só depois da entrada, com o servidor já criado.
+      const grandeDemais = await passaDoTeto("nome_do_servidor", nome);
+      if (grandeDemais) {
+        erro.hidden = false;
+        erro.textContent = grandeDemais;
+        $("preparar-nome").focus();
+        return;
+      }
+      // Quem pode entrar, conferido como no caminho daqui antes de pedir: uma
+      // senha que não serve é dita ao lado do campo, e nada é pedido.
+      const porta = lerAPortaPreparada();
+      if (porta.recusa) {
+        recusarASenhaPreparada(porta.recusa, porta.campo);
+        return;
+      }
+      esquecerASenhaPreparada();
+      await hospedarNaVpsDoSeele(nome, linhaDaVps, porta.senha);
       return;
     }
     if (linhaEscolhida !== null) {
@@ -2207,11 +2423,14 @@ async function confirmarPreparar() {
     $("tela-preparar").hidden = true;
     $("tela-boot").hidden = false;
     voltarParaTela("tela-boot");
+    // O nome, a imagem e o banner viajam pela conexão: esperam a entrada como
+    // dono (`depoisDeConectar`), que os aplica antes de a sessão abrir.
+    const pedida = { aqui: true, nome, icone: iconePreparado, banner: bannerPreparado !== null };
+    aparenciaDoNovo = pedida;
     await hospedar(porta.senha);
-
-    // Depois de conectar, e só depois: os dois viajam pela conexão.
-    if (nome !== "") await invoke("renomear_server", { name: nome });
-    if (iconePreparado) await invoke("aplicar_icone_do_server", { icone: iconePreparado });
+    // Subiu e entrou, e a aparência já foi tirada; ou não entrou, e ela não
+    // pode ficar esperando para cair em outro servidor desta máquina depois.
+    if (aparenciaDoNovo === pedida) aparenciaDoNovo = null;
   } catch (falha) {
     // Se `hospedar` já mostrou o erro na tela de entrada, esta linha não é
     // alcançada — ela cobre o nome, a imagem e a abertura de outra versão, que

@@ -54,7 +54,7 @@ async function main() {
 }
 async function extras() {
   const {CENAS,principal}=require('./navegacao-0-17.cjs');
-  const nomes=['app-auth-aperto','app-auth-espera','app-porta','app-portaria-da-entrada','app-sessao-moderar','app-sessao-ajuda','app-sessao-queda','app-sessao-fim','web-celular-auth-aperto','web-celular-auth-espera','web-celular-consentimento-mods'];
+  const nomes=['app-auth-espera','app-porta','app-portaria-da-entrada','app-sessao-moderar','app-sessao-ajuda','app-sessao-queda','app-sessao-fim','web-celular-auth-espera','web-celular-consentimento-mods'];
   const originais=CENAS.filter(c=>nomes.includes(c.nome));
   originais.push({nome:'app-cargos-editor',casca:'app',sessao:true,espera:500,
     resposta:{pedir_cargos:{quadro:{revisao:1,combinacao:'restringe_vence',proprietario:1,eu:{pessoa:1,proprietario:true},

@@ -4859,6 +4859,11 @@ fn every_section_of_the_settings_screen_carries_the_panel_and_the_heading_it_ope
             // de uma lista plana, como era antes.
             "secao-porta",
             "secao-servidor",
+            // CONEXÃO (04/12/2026): o endereço deste servidor e o que a entrada
+            // fez — o diagnóstico que morava na tela «Entrar no servidor», que
+            // saiu. Deste servidor, e para qualquer pessoa conectada, porque é
+            // a conexão dela que ele descreve.
+            "secao-conexao",
             // ---- APLICATIVO: o SEELE em si ----
             //
             // VERSÕES continua vizinha de MODS na leitura — uma versão guardada
@@ -9352,18 +9357,22 @@ fn the_button_that_stopped_inserting_the_plug_stopped_saying_it_does() {
     // The other half, and the one that rots quietly: behaviour moves, the label
     // stays. A button reading «INSERIR PLUG» that no longer inserts is worse
     // than an unnamed one, because this particular promise is about a microphone.
+    //
+    // **Since 04/12/2026 there is no button at all** (the «Entrar no servidor»
+    // screen left, for everybody): the two steps run on their own. So the
+    // promise that can rot now is a step that still writes a label on a button
+    // nobody presses — or the old label coming back anywhere.
     let script = without_comments(&scripts());
     let segundo = body_of(&script, "async function verificarIdentidade");
 
     assert!(
-        !segundo.contains("INSERIR PLUG"),
-        "the second step still calls itself «INSERIR PLUG», and it no longer \
-         inserts anything:\n{segundo}"
+        !script.contains("INSERIR PLUG"),
+        "«INSERIR PLUG» came back somewhere, and nothing inserts a plug on a press"
     );
     assert!(
-        segundo.contains("botao.textContent"),
-        "the second step stopped naming itself at all, so the button keeps \
-         whatever the first step wrote:\n{segundo}"
+        !segundo.contains("botao.textContent") && !segundo.contains("auth-botao"),
+        "the second step writes on a button again, and that button is no longer \
+         part of the entry:\n{segundo}"
     );
 }
 // ---------------------------------------------------------------------------
@@ -10733,12 +10742,34 @@ fn the_entrance_screen_stopped_drawing_the_four_values_this_protocol_never_carri
         );
     }
 
-    // The ones that are real stay, or this passes by deleting the panel.
-    for vivo in ["auth-voice_rooms", "auth-linhas", "auth-server-nome"] {
+    // **A ficha do servidor e a cartela da conexão saíram com a tela «Entrar
+    // no servidor»** (teste do dono, 04/12/2026): esta `<section>` é só a
+    // espera da portaria, que não tem snapshot. O que elas diziam e é
+    // diagnóstico mora em CONFIGURAÇÕES › CONEXÃO — e tem de morar, ou isto
+    // passa apagando o diagnóstico junto.
+    for foi in [
+        "auth-voice_rooms",
+        "auth-linhas",
+        "auth-server-nome",
+        "auth-padrao",
+    ] {
         assert!(
-            tela.contains(vivo),
-            "`{vivo}` left the entry screen too, and that one comes straight out \
-             of the snapshot"
+            !tela.contains(foi),
+            "`{foi}` voltou à tela da espera, que não tem snapshot para desenhá-lo"
+        );
+    }
+    let pagina = without_comments(&read("ui/index.html"));
+    let Some(conexao) = pagina
+        .split("id=\"painel-conexao\"")
+        .nth(1)
+        .and_then(|depois| depois.split("</section>").next())
+    else {
+        panic!("CONFIGURAÇÕES › CONEXÃO sumiu: o diagnóstico da entrada não tem mais onde morar");
+    };
+    for vivo in ["conexao-endereco", "conexao-padrao", "conexao-registro"] {
+        assert!(
+            conexao.contains(vivo),
+            "`{vivo}` saiu de CONFIGURAÇÕES › CONEXÃO, e o diagnóstico da entrada some"
         );
     }
 
@@ -14238,33 +14269,41 @@ fn a_dispensa_de_conferir_a_propria_chave_vem_da_chave_desta_conexao() {
         );
     }
 
-    // **E a bandeira tem de decidir alguma coisa do outro lado.**
+    // **E nenhuma entrada para numa tela de conferir** (teste do dono,
+    // 04/12/2026: «essa tela quando cria server não dá, tem que ser removida,
+    // pra todo mundo»). A dispensa era só do servidor daqui; agora é de todos.
+    // A bandeira continua chegando, e escolhe só a frase do registro.
     //
-    // Ela chegava a `entrarNaAutenticacao`, era combinada num `direto` — e o
-    // `if` continuava testando só o `liberado` de antes. O valor calculado e
-    // nunca lido: nada quebra, nada avisa, e hospedar continuou pedindo para
-    // conferir a própria chave por mais uma versão. Foi relatado em campo duas
-    // vezes, a segunda depois de eu dizer que estava consertado.
-    let auth = read("ui/tela-auth.js");
+    // Por comportamento de texto, e não por nome de variável: a função não
+    // abre `#tela-auth`, não a põe em modo nenhum, e entra sem condição.
+    let auth = without_comments(&read("ui/tela-auth.js"));
     let entrar = js_function(&auth, "function entrarNaAutenticacao(");
     assert!(
         entrar.contains("nossoServidor"),
-        "`entrarNaAutenticacao` não recebe a bandeira: {entrar}"
+        "`entrarNaAutenticacao` não recebe mais a bandeira: {entrar}"
     );
-    let Some((antes_do_ramo, _)) = entrar.split_once("if (direto)") else {
-        panic!(
-            "nada em `entrarNaAutenticacao` ramifica por `direto`, então a \
-             bandeira é calculada e nunca lida: {entrar}"
+    for volta in [
+        "abrirTela(\"tela-auth\"",
+        "dataset.modo = \"aperto\"",
+        "$(\"tela-auth\").hidden = false",
+        "if (direto)",
+    ] {
+        assert!(
+            !entrar.contains(volta),
+            "a tela «Entrar no servidor» voltou a aparecer no caminho da entrada \
+             (`{volta}`): {entrar}"
         );
+    }
+    let Some((_, fim_da_funcao)) = entrar.rsplit_once("entrarNoServidor()") else {
+        panic!("`entrarNaAutenticacao` não entra no servidor: {entrar}");
     };
     assert!(
-        antes_do_ramo.contains("const direto"),
-        "`direto` é usado antes de ser definido: {entrar}"
+        !fim_da_funcao.contains("return"),
+        "a entrada ficou atrás de uma condição: {entrar}"
     );
     assert!(
-        antes_do_ramo.contains("nossoServidor"),
-        "`direto` não leva a bandeira em conta, então hospedar continua \
-         passando pela conferência: {entrar}"
+        !auth.contains("$(\"auth-botao\").addEventListener(\"click\""),
+        "o ENTRAR da tela que saiu voltou a ter ouvinte"
     );
 }
 
@@ -24749,10 +24788,9 @@ confere("(g) a armada não foi gasta uma vez só", js("gastarAEntradaArmada('@K9
 /// **Só a ligação de um LIGAR ou ATENDER entra direto na sala; o servidor
 /// comum, não** (pedido do dono, e a regra de sempre para o servidor de outra
 /// pessoa). A entrada lê se a sessão que conectou é uma ligação pelo metadado do
-/// Rust (`ligacao`, ou `onde: "Pessoal"`); só o gesto (LIGAR, ATENDER) arma o
-/// pedido, pelo alvo que disca; e o aperto só é pulado com o veredito que o
-/// código conferiu. Tudo por comportamento: as funções reais, com a tela de
-/// mentira.
+/// Rust (`ligacao`, ou `onde: "Pessoal"`); e só o gesto (LIGAR, ATENDER) arma
+/// o pedido, pelo alvo que disca. Tudo por comportamento: as funções reais, com
+/// a tela de mentira.
 #[test]
 fn so_a_ligacao_entra_direto_na_sala_e_o_servidor_comum_nao() {
     rodar_node(
@@ -24782,37 +24820,11 @@ vm.runInContext(funcao("camada-sessoes.js", "vistaDaSessao") + funcao("tela-auth
 const lidoNaFalha = await vm.runInContext("lerALigacaoDaEntrada(3)", falhou.ctx);
 confere("a pergunta que falhou não ficou marcada", lidoNaFalha?.sessao === 3 && lidoNaFalha?.semLeitura === true);
 
-// (f) **O aperto só é pulado com o veredito conferido, e só para a ligação
-// armada**: `FirstContact` (ninguém confirmou a chave), `InviteDisagrees`,
-// um veredito desconhecido como `PinChanged`, a ligação sem gesto e o servidor
-// comum continuam no aperto, esperando o clique.
-const aperto = (veredito, { ligacao = { sessao: 2 }, endereco = "@K9", armar = true, clicado = false } = {}) => {
-  const a = mundo({});
-  carregar(a, "frases.js");
-  const entrou = [];
-  Object.assign(a.ctx, { registrar: () => {}, anunciar: () => {}, entrarNoServidor: async () => { entrou.push(1); } });
-  vm.runInContext(`let aperto = null;` + ARMAR + funcao("tela-auth.js", "seALigacaoEntrarDireto"), a.ctx);
-  a.$("tela-auth").hidden = false;
-  a.$("tela-auth").dataset.modo = "aperto";
-  a.$("auth-botao").disabled = clicado;
-  if (armar) vm.runInContext(`armarAEntradaSozinha("@K9")`, a.ctx);
-  a.ctx.__aperto = { veredito, endereco, ligacao: Promise.resolve(ligacao) };
-  vm.runInContext("aperto = __aperto; seALigacaoEntrarDireto(aperto);", a.ctx);
-  return { entrou };
-};
-const casos = [
-  ["Known", {}, 1], [{ FirstContactVerified: { fingerprint: "ab" } }, {}, 1],
-  [{ FirstContact: { fingerprint: "ab" } }, {}, 0], [{ PinChanged: { expected: "a", offered: "b" } }, {}, 0],
-  [{ InviteDisagrees: { expected: "a", offered: "b" } }, {}, 0], [null, {}, 0],
-  ["Known", { ligacao: null, endereco: "10.0.0.2:8383" }, 0],
-  ["Known", { armar: false }, 0],
-  ["Known", { endereco: "@OUTRO" }, 0],
-  ["Known", { ligacao: { sessao: 2, semLeitura: true } }, 0],
-  ["Known", { clicado: true }, 0],
-];
-const resultados = casos.map(([v, op]) => aperto(v, op));
-await tick();
-casos.forEach(([v, op, esperado], i) => confere(`(f) o aperto com ${JSON.stringify(v)} ${JSON.stringify(op)} entrou ${resultados[i].entrou.length} vez(es)`, resultados[i].entrou.length === esperado));
+// (f) saiu em 04/12/2026 com a tela «Entrar no servidor»: o aperto que só a
+// ligação pulava não existe mais, e toda entrada segue direto
+// (`a_dispensa_de_conferir_a_propria_chave_vem_da_chave_desta_conexao`). O
+// que continua só da ligação armada é entrar SOZINHO na sala de voz, e é o (g)
+// e o `inserirPlug` (`marcarAEntradaSozinha`).
 
 // (g) **Só o LIGAR arma** (o ATENDER arma em `entrarNaSalaAoAtender`): a
 // linha da lista de servidores, com o mesmo `irParaOServidorNativo`, não; e a
@@ -33684,6 +33696,11 @@ fn a_porta_de_um_servidor_novo_e_um_grupo_de_opcoes_e_a_senha_so_vai_ao_hospedar
             "if (Number.isFinite(regrasDaSenha?.maximo_em_bytes) && bytesDe(senha) > regrasDaSenha.maximo_em_bytes) {",
             "if ($(\"preparar-senha-de-novo\").value !== senha) {",
             "return { senha };",
+            // O mesmo setup na VPS do SEELE (04/12/2026): a senha vai só ao
+            // `invoke`, e o Rust manda à frota só o hash dela.
+            "async function hospedarNaVpsDoSeele(nome, linha = null, senha = null) {",
+            "convite = await invoke(\"hospedar_na_vps_do_seele\", { nome, linha, senha });",
+            "await hospedarNaVpsDoSeele(nome, linhaDaVps, porta.senha);",
             "await hospedar(porta.senha);",
         ],
         "uma linha de `tela-boot.js` passou a tocar uma senha de servidor (ou deixou de). \

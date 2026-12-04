@@ -216,6 +216,11 @@ function abrirSecao(id) {
     if (atual && botao.dataset.painel === "painel-malha") {
       desenharMalha().catch((falha) => console.warn("malha:", falha));
     }
+    // CONEXÃO: o registro da entrada cresce depois de a seção existir (a
+    // espera, a entrada direta), e é lido na hora de olhar.
+    if (atual && botao.dataset.painel === "painel-conexao" && typeof desenharDetalhesDaConexao === "function") {
+      desenharDetalhesDaConexao();
+    }
     // REDE pelo mesmo motivo: o uso do mês muda a cada ligação que precisou dele.
     if (atual && botao.dataset.painel === "painel-rede") {
       desenharRede().catch((falha) => console.warn("rede:", falha));
@@ -1342,11 +1347,19 @@ function desenharServidor(snapshot) {
   $("secao-servidor-item").hidden = !pode;
   // Os cargos são de um servidor: só com uma sessão desenhada.
   $("secao-cargos-item").hidden = !snapshot || typeof abrirCargos !== "function";
+  // CONEXÃO: o diagnóstico da entrada desta janela, em toda sessão (a tela
+  // «Entrar no servidor», que o mostrava, saiu). Aberta, acompanha o retrato.
+  $("secao-conexao-item").hidden = !snapshot || typeof desenharDetalhesDaConexao !== "function";
+  if (snapshot && !$("painel-conexao").hidden) desenharDetalhesDaConexao(snapshot);
 
   // Perder a permissão — ou a sessão — com a seção aberta deixaria o painel de
   // pé com o botão que o abre já apagado da coluna. Volta para a primeira, que
   // é a que existe sempre.
   if (!pode && $("secao-servidor").getAttribute("aria-current") === "true") {
+    abrirSecao("secao-audio");
+  }
+  // E a CONEXÃO sem sessão, pelo mesmo motivo.
+  if (!snapshot && $("secao-conexao").getAttribute("aria-current") === "true") {
     abrirSecao("secao-audio");
   }
   // O bloco «Banner» (protocolo 18), em `banner-do-servidor.js`: ele mesmo se

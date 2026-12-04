@@ -643,10 +643,10 @@ async function passaDoTeto(campo, texto) {
 //   - `fraseDoModo`: como o microfone abre, na faixa de contexto de
 //     CONFIGURAÇÕES. Recebe o modo e a frase do desktop, e o padrão a devolve:
 //     a frase, com o nome da tecla, continua no `tela-server.js`;
-//   - `entradaDireta`: se a casca dispensa o aperto da tela de entrada para
-//     este veredito (P11, em `entrarNaAutenticacao`; D-celular-3). Devolve
-//     `null`, e o aperto aparece como hoje, ou as frases do registro e do
-//     anúncio da entrada direta. O passo de entrar roda igual nos dois casos.
+//   - `entradaDireta`: as frases do registro e do anúncio da entrada para
+//     este veredito (P11, em `entrarNaAutenticacao`; D-celular-3), ou `null`
+//     para as comuns. Toda entrada segue direto desde que a tela «Entrar no
+//     servidor» saiu (04/12/2026); a casca só escolhe o que dizer.
 //   - `vestirASala`: o que a casca acrescenta ao `li` de uma sala de voz (no
 //     `desenharCanais`), sobre a linha **montada** e antes da reconciliação da
 //     coluna: o que ela põe ali é casado com o quadro anterior como o resto, e

@@ -334,9 +334,7 @@ const CENAS = [
   //     são só do app (hospedar, a portaria, atualizar) ficam no FHD e no
   //     mínimo da janela, 720×480.
   ...[["app", FHD, "app"], ["web-celular", CELULAR, "celular"]].flatMap(([prefixo, viewport, casca]) => [
-    { nome: `${prefixo}-auth-aperto`, casca, viewport, toque: casca === "celular",
-      passos: `for (const t of document.querySelectorAll("section.tela")) t.hidden = true;
-        entrarNaAutenticacao(window.__retrato, { FirstContactVerified: { fingerprint: "9f2c8a1140de77b31c05e6f92a84db309f2c8a1140de77b31c05e6f92a84db30" } }, "lia.exemplo.br:8383");` },
+    // (A cena `auth-aperto` saiu em 04/12/2026 com a tela «Entrar no servidor».)
     { nome: `${prefixo}-auth-espera`, casca, viewport, toque: casca === "celular",
       passos: `levarParaAEspera({ Refused: { reason: "AdmissionPending" } }, "lia.exemplo.br:8383", 0);` },
     { nome: `${prefixo}-porta`, casca, viewport, toque: casca === "celular", sessao: true,

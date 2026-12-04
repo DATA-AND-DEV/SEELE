@@ -1400,8 +1400,9 @@
   color: var(--seele-osso-apagado);
 }
 
-#tela-preparar[data-onde="vps"] .preparar-porta,
-#tela-preparar[data-onde="vps"] #preparar-versoes { display: none; }
+/* Com a VPS do SEELE escolhida, QUEM PODE ENTRAR e a VERSÃO continuam à vista:
+   o setup é o mesmo nos dois lugares (teste do dono, 04/12/2026), e os dois
+   chegam ao `seeled` da frota (`hospedar_na_vps_do_seele`). */
 
 /* Os dois campos lado a lado quando cabem, o MOSTRAR ao lado deles, e a regra e a recusa na linha inteira, abaixo. Estreito, empilham. */
 .preparar-senha-campos {

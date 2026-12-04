@@ -732,7 +732,7 @@
 -->
 <section id="tela-preparar" class="tela" tabindex="-1" hidden
          data-foco="preparar-confirmar" aria-labelledby="preparar-titulo"
-         data-anuncio="Preparar este servidor: nome, imagem e versão.">
+         data-anuncio="Preparar este servidor: nome, imagem, banner, quem pode entrar e versão.">
   <div class="boot-caixa area">
     <header class="area-cabeca">
       <p class="hospedagem-etapa">Hospedagem / Preparar</p>
@@ -783,7 +783,9 @@
     </div>
 
 
-    <!-- IDENTIDADE: o nome e a imagem juntos, num cartão só; a versão é o outro. -->
+    <!-- IDENTIDADE: o nome, a imagem e o banner juntos, num cartão só; a versão
+         é o outro. Os três nascem com o servidor, no PC e na VPS do SEELE: a
+         janela os aplica logo que entra como dono (`aparenciaDoNovo`). -->
     <div class="area-cartao preparar-identidade">
     <h2 class="hospedagem-bloco-titulo">Identidade do servidor</h2>
     <div class="server-campo">
@@ -808,6 +810,27 @@
       <div class="server-icone-botoes">
         <button id="preparar-icone-escolher" class="botao-fantasma" type="button">Escolher imagem</button>
         <button id="preparar-icone-tirar" class="botao-fantasma" type="button" hidden>Tirar</button>
+      </div>
+    </div>
+    <!--
+      **O BANNER, escolhido antes de o servidor nascer** (teste do dono,
+      04/12/2026: «o dono escolhe ícone E banner, e o recorte dos dois aparece
+      ali mesmo, igual ao de editar»). A mesma moldura 3:1 e as mesmas frases do
+      bloco «Banner» das Configurações (`banner-do-servidor.css`,
+      `FRASES_DO_BANNER`), e o mesmo recorte (`recortarAImagem`, lado
+      `Banner`). O corte é do Rust e o banner pronto espera lá
+      (`recortar_banner_para_o_novo`) até a entrada como dono o enviar.
+    -->
+    <div class="server-campo">
+      <span class="rotulo">Banner</span>
+      <div class="server-banner-molde">
+        <img id="preparar-banner-previa" class="server-banner-previa" alt="" hidden>
+        <span id="preparar-banner-vazio" class="server-banner-vazio"></span>
+      </div>
+      <p id="preparar-banner-regra" class="server-frase"></p>
+      <div class="server-icone-botoes">
+        <button id="preparar-banner-escolher" class="botao-fantasma" type="button"></button>
+        <button id="preparar-banner-tirar" class="botao-fantasma" type="button" hidden>Tirar</button>
       </div>
     </div>
     </div>
@@ -2933,47 +2956,28 @@
 -->
 
 <!--
-  Autenticação — a entrada em Server Central, painéis A·02, B·02 e C·02.
+  A espera da portaria (ADR 0030) — e só ela.
 
-  Passo próprio, e não uma tarja dentro da sessão (Q8 do inventário: "Tela
-  própria, como o comp. Dá lugar para o aperto de mão aparecer"). Hoje o único
-  vestígio do aperto de mão na janela é o `CONEXÃO SEGURA` do cabeçalho da
-  sessão, que aparece depois de tudo já ter acontecido. Aqui ele é a etapa: o
-  `connect` já correu — é ele o aperto de mão — e esta tela é onde o veredito
-  dele é lido antes de o connection entrar.
-
-  Daí o botão — **um**, e não os dois passos do comp. Ele era VERIFICAR
-  IDENTIDADE e depois ENTRAR NO SERVIDOR, e as duas metades sempre foram
-  obrigatórias na mesma ordem: não há entrar sem conferir, e conferir sem entrar
-  é uma tela que não leva a lugar nenhum. Duas metades obrigatórias de um
-  movimento não são duas decisões; são uma decisão cobrada duas vezes, e foi
-  assim que quem usou descreveu — «fica clicando repetidas vezes num mesmo
-  lugar». A conferência continua acontecendo e continua escrita no B·02:
-  ninguém entra num VoiceRoom sem que a impressão digital do servidor tenha passado por
-  uma tela. O que ela deixou de ser é um pedágio.
--->
-<!--
-  `data-modo` é o que separa os dois trabalhos desta tela, e ele vale para a
-  `<section>` inteira porque muda três painéis de uma vez.
-
-  `aperto` — o caminho de sempre: o `connect` deu certo, e o veredito da chave é
-  lido antes de o connection entrar em VoiceRoom nenhum.
+  Esta `<section>` era também a tela «Entrar no servidor» (`data-modo="aperto"`,
+  painéis A·02, B·02 e C·02): o nome do servidor, o endereço, a cartela
+  «Conexão protegida», a ficha com as salas e os canais e um botão ENTRAR, no
+  caminho de toda entrada. O dono parou nela ao criar um servidor na VPS do
+  SEELE (teste de 04/12/2026) e mandou tirar, «pra todo mundo». Toda entrada
+  segue direto para a sessão (`entrarNaAutenticacao`, em `tela-auth.js`); a
+  cartela e a ficha do servidor saíram daqui, e o diagnóstico que elas e os
+  «Detalhes da conexão» davam mora em CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO
+  (`#painel-conexao`).
 
   `espera` — o `connect` foi derrubado por `AdmissionPending`. Não há snapshot,
-  não há veredito e não há sessão: a cartela de padrão e a ficha do servidor não
-  têm o que dizer, e a folha as esconde em vez de desenhá-las vazias. O botão
-  fica, desabilitado, dizendo o estado — porque um botão que some é um botão que
-  a pessoa procura —, e o que aparece no lugar é o que aconteceu, o que fazer, e
-  o que não adianta fazer.
-
-  `data-foco` é reescrito pelo script entre os dois modos: em `aperto` o alvo é
-  o botão, que é a única coisa que a tela pede; em `espera` é a saída, que é o
-  único controle vivo ali.
+  não há veredito e não há sessão. O botão fica, desabilitado, dizendo o estado
+  — porque um botão que some é um botão que a pessoa procura —, e o que aparece
+  é o que aconteceu, o que fazer, e o que não adianta fazer. O foco vai à saída
+  (`auth-voltar`), que é o único controle vivo ali.
 -->
 <section id="tela-auth" class="tela" tabindex="-1" hidden
-         data-modo="aperto"
-         data-foco="auth-botao"
-         data-anuncio="Entrada no servidor. Um botão confere a identidade e entra.">
+         data-modo="espera"
+         data-foco="auth-voltar"
+         data-anuncio="Esperando para entrar no servidor.">
   <div class="auth-grade">
 
     <!-- ---------------- A·02 ---------------- -->
@@ -2991,15 +2995,7 @@
         <p id="auth-espera-nao-e-erro" class="auth-espera-nao-e-erro"></p>
       </div>
       <div class="auth-cabeca">
-        <h1 class="auth-titulo"><span class="auth-eyebrow">Entrar no servidor</span> <span id="auth-titulo-nome" class="auth-titulo-nome">——</span></h1>
-        <div class="auth-selo">
-        <div id="auth-padrao" class="cartela-padrao" data-padrao="Offline">
-          <svg class="auth-chip-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/></svg>
-          <span id="auth-padrao-rotulo" class="cartela-padrao-rotulo">Sem conexão</span>
-          <span id="auth-padrao-kanji" class="cartela-padrao-kanji kanji" lang="ja"></span>
-        </div>
-        <p id="auth-padrao-nota" class="auth-nota"></p>
-        </div>
+        <h1 class="auth-titulo"><span class="auth-eyebrow">Entrar no servidor</span></h1>
       </div>
 
       <div class="auth-corpo">
@@ -3106,37 +3102,6 @@
       -->
       <ol id="auth-registro" class="registro-linhas"></ol>
     </details>
-    </div>
-
-    <!-- ---------------- C·02 ---------------- -->
-    <div class="auth-server">
-      <h2 class="auth-servidor-cabecalho">Servidor</h2>
-      <div class="auth-server-corpo">
-        <div class="auth-server-ident">
-          <p id="auth-server-nome" class="auth-server-nome">——</p>
-          <p class="auth-server-sub">Servidor</p>
-        </div>
-        <!--
-          Duas linhas, e não sete.
-
-          O que saiu daqui e do painel ao lado: OPERADORES e ROTA, que o comp v2
-          preenche e o protocolo não tem — não existe população total do servidor, e
-          "rota" não é conceito em lugar nenhum do core; CODEC, que só ganha
-          valor depois de o connection entrar num VoiceRoom, e nesta tela ninguém entrou
-          ainda; e a CHAVE DE IDENTIDADE local, que não atravessa a FFI.
-
-          A convenção anterior era manter a moldura e escrever a falta, para a
-          lacuna ficar visível. Ela vale para uma lacuna que se pretende fechar;
-          estas quatro não se fechavam, e quatro travessões de sete campos não
-          ensinam nada a ninguém — deixam uma tela que parece quebrada. A lacuna
-          está registrada onde lacuna se registra, que é aqui e no cabeçalho de
-          `tela-auth.js`, e não em quatro caixas vazias na frente de quem entra.
-        -->
-        <dl class="auth-pares">
-          <div class="auth-par"><dt class="rotulo">Salas de voz</dt><dd id="auth-voice_rooms">——</dd></div>
-          <div class="auth-par"><dt class="rotulo">Canais</dt><dd id="auth-linhas">——</dd></div>
-        </dl>
-      </div>
     </div>
   </div>
 </section>
@@ -3433,6 +3398,26 @@
             </span>
           </button>
         </li>
+<!-- CONEXAO-INICIO -->
+<li id="secao-conexao-item" hidden>
+          <!--
+            CONEXÃO (04/12/2026): o diagnóstico da entrada que a tela «Entrar
+            no servidor» mostrava no caminho de todo mundo — o endereço, o
+            estado da conexão e o registro do que a entrada fez. A tela saiu
+            (pedido do dono), e isto mudou de lugar em vez de sumir. Visível em
+            toda sessão, como CARGOS: é desta conexão, e não de quem hospeda.
+          -->
+          <button id="secao-conexao" class="server-secao" type="button"
+                  data-painel="painel-conexao"
+                  data-titulo="Conexão"
+                  data-sub="O endereço deste servidor e o que a entrada fez">
+            <span class="server-secao-icone" data-glifo="chave"></span>
+            <span class="server-secao-texto">
+              <span class="server-secao-nome">Conexão</span>
+            </span>
+          </button>
+        </li>
+<!-- CONEXAO-FIM -->
       </ul>
       <p class="server-grupo" id="server-grupo-aplicativo">Aplicativo</p>
       <ul class="server-secoes" aria-labelledby="server-grupo-aplicativo">
@@ -4837,6 +4822,49 @@
   outros*; ser servida é *aceito que o meu endereço seja entregue a quem me
   servir*. Quem aceita uma não aceita a outra por tabela.
 -->
+<!-- CONEXAO-INICIO -->
+<!--
+  CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO. Desenhado ao abrir por
+  `desenharDetalhesDaConexao` (`tela-auth.js`), do que a entrada desta janela
+  guardou: o endereço da sessão, a cartela do estado da conexão (a mesma
+  `.cartela-padrao` que a tela de entrada vestia) e uma cópia do registro da
+  entrada (`#auth-registro`). Só leitura: não há o que decidir aqui.
+-->
+<section id="painel-conexao" class="server-painel-secao"
+         aria-labelledby="secao-conexao" hidden>
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">Este servidor</h3>
+    </div>
+    <div class="server-bloco-corpo conexao-corpo">
+      <div class="server-campo">
+        <span class="rotulo">Endereço do servidor</span>
+        <output id="conexao-endereco" class="conexao-endereco">——</output>
+      </div>
+      <div class="server-campo">
+        <span class="rotulo">Estado da conexão</span>
+        <div class="conexao-estado">
+          <div id="conexao-padrao" class="cartela-padrao" data-padrao="Offline">
+            <svg class="auth-chip-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/></svg>
+            <span id="conexao-padrao-rotulo" class="cartela-padrao-rotulo">Sem conexão</span>
+          </div>
+          <p id="conexao-padrao-nota" class="nota"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="server-bloco">
+    <div class="server-bloco-topo">
+      <h3 class="server-bloco-nome">Detalhes da conexão</h3>
+      <p class="nota">O que esta janela observou ao entrar, com a hora deste computador</p>
+    </div>
+    <div class="server-bloco-corpo">
+      <ol id="conexao-registro" class="registro-linhas"></ol>
+      <p id="conexao-registro-vazio" class="nota">Nada registrado nesta entrada.</p>
+    </div>
+  </div>
+</section>
+<!-- CONEXAO-FIM -->
 <!-- REDE-RELAY-INICIO -->
 <!--
   CONFIGURAÇÕES › REDE (desenho de alcance, §2). A regra mora em

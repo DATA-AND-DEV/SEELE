@@ -1,19 +1,14 @@
-// SEELE — a entrada no servidor (`#tela-auth`).
+// SEELE — a entrada no servidor, e a espera da portaria (`#tela-auth`).
 //
-// Duas entradas e dois trabalhos, escolhidos por `data-modo` na `<section>`.
+// Um trabalho só com tela, o `data-modo="espera"` da `<section>`.
 //
-// `aperto` — chega pelo `connect` bem-sucedido de `tela-boot.js` e sai para
-// `#tela-sessao`. É o aperto de mão virando etapa: antes dela, o único vestígio
-// dele na janela era o `CONEXÃO SEGURA` no cabeçalho da sessão, escrito depois
-// de tudo já ter acontecido, inclusive de já se estar dentro de uma sala de voz.
-//
-// Ela **não** aparece quando o servidor é o que esta janela acabou de subir. A
-// conferência é o assunto inteiro desta tela, e hospedando não há chave alheia
-// a conferir: o certificado foi gerado por este mesmo processo, nesta máquina,
-// segundos antes. A pergunta veio de campo assim — «se eu vou hospedar o
-// server, por que preciso ir pra tela onde mostra entrar no servidor?» — e um
-// pedágio que não decide nada ensina a atravessar sem ler, o que estraga a tela
-// justamente no dia em que ela decidir alguma coisa.
+// A entrada em si não tem tela (`entrarNaAutenticacao`): o `connect`
+// bem-sucedido de `tela-boot.js` segue direto para `#tela-sessao`. Até
+// 04/12/2026 havia aqui um segundo modo, `aperto` — a tela «Entrar no
+// servidor», com o nome, o endereço, a cartela da conexão e um botão ENTRAR —,
+// que o dono mandou tirar «pra todo mundo» depois de parar nela ao criar um
+// servidor na VPS do SEELE. O diagnóstico que ela mostrava mora em
+// CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO.
 //
 // `espera` — chega pelo `connect` **derrubado** com `AdmissionPending`, a
 // portaria do ADR 0030. Nasceu de um teste de verdade: um amigo bateu, leu a
@@ -21,21 +16,6 @@
 // fazer com ela. Aqui a mesma frase tem tela, e a tela responde as três
 // perguntas de quem espera — o que aconteceu, o que fazer agora, e o que não
 // adianta fazer.
-//
-// ---- um movimento, e não três ----
-//
-// Esta tela pedia três apertos no MESMO botão para uma coisa só: um para
-// conferir a identidade, outro para entrar, e — na primeira vez de toda pessoa
-// nova, que é justamente quando o servidor ainda não a liberou — um terceiro,
-// repetido quantas vezes fossem precisas até acertar o instante em que quem
-// hospeda decidiu. Quem usou descreveu assim: «fica clicando repetidas vezes
-// num mesmo lugar».
-//
-// Agora é um. A conferência não sumiu — ela é o que impede alguém no meio do
-// caminho, continua acontecendo dentro do `connect` e continua escrita no B·02
-// —, o que ela deixou de ser é um pedágio que se paga com o dedo. O que ela
-// ganhou em troca foi voz: o botão diz que está conferindo enquanto confere,
-// porque um botão que fica mudo trabalhando é um botão que se aperta de novo.
 //
 // ---- e a espera passou a esperar sozinha ----
 //
@@ -56,27 +36,13 @@
 // de quem é o dedo, e por quanto tempo: enquanto esta tela estiver aberta.
 // Fechou, parou — e o pedido continua guardado lá, que é o ponto do ADR.
 //
-// ---- o que esta tela sabe, e o que ela deixou de desenhar ----
+// ---- o registro ----
 //
-// O `connect` devolve duas coisas: o snapshot e o veredito da chave. As duas são
-// fato apurado, e são o que os painéis mostram.
-//
-// Quatro campos do comp v2 saíram, e a saída é a correção de uma convenção
-// aplicada longe demais. Eles eram desenhados com a moldura de pé e o valor
-// escrito como ausente — a contagem de operadores do servidor, a rota, o codec e a
-// chave de identidade local —, e nenhum deles existe: os dois primeiros não são
-// conceito em lugar nenhum do protocolo, o codec só ganha valor depois de o
-// entrar numa sala de voz e nesta tela ninguém entrou ainda, e a chave local não
-// atravessa a FFI. Mostrar a falta serve a uma lacuna que se pretende fechar;
-// nenhuma destas se fechava, e sete campos com quatro travessões não ensinam
-// nada — dão uma tela que parece quebrada. A lacuna fica registrada aqui e no
-// `index.html`, que é onde lacuna se registra.
-//
-// O carimbo de hora das linhas do B·02 é o relógio local no instante em que
-// **esta janela** observou o fato. Não é um tempo que veio do servidor, e não
-// pretende ser: é estado da casca, da mesma natureza do relógio do cabeçalho.
-// Em `espera` é ele que guarda o histórico das tentativas, que é a única coisa
-// que essa tela tem para contar e ninguém mais conta.
+// O carimbo de hora das linhas do `#auth-registro` é o relógio local no
+// instante em que **esta janela** observou o fato. Não é um tempo que veio do
+// servidor, e não pretende ser: é estado da casca, da mesma natureza do relógio
+// do cabeçalho. Na espera ele guarda o histórico das tentativas; numa entrada
+// direta, o que a entrada fez — e CONFIGURAÇÕES › CONEXÃO o mostra.
 
 "use strict";
 
@@ -141,7 +107,7 @@ const PADROES = {
 const AUSENTE = "——";
 
 /**
- * Quantas linhas o B·02 guarda antes de esquecer as mais velhas.
+ * Quantas linhas o `#auth-registro` guarda antes de esquecer as mais velhas.
  *
  * A lista era curta por construção enquanto cada linha custava um aperto de
  * botão. Agora a espera escreve duas linhas por batida, sozinha, enquanto esta
@@ -155,17 +121,35 @@ const AUSENTE = "——";
 const LINHAS_DO_REGISTRO = 200;
 
 /**
- * Entra na tela de autenticação com o que o `connect` acabou de devolver.
+ * Entra no servidor com o que o `connect` acabou de devolver, **sem tela no
+ * meio**.
  *
  * Chamada de `tela-boot.js`, de dentro do manipulador do formulário — que é
  * sempre depois de os sete arquivos terem rodado, e é o que permite a uma tela
- * chamar a outra sem `import` (ADR 0019).
+ * chamar a outra sem `import` (ADR 0019). Também chamada **de dentro desta
+ * tela**, quando uma batida da espera enfim passou (`liberado`).
  *
- * Também chamada **de dentro desta tela**, quando uma batida da espera enfim
- * passou. Esse caso não para para pedir um clique, e a diferença é `liberado`:
- * quem esperava já apertou o botão que valia, lá atrás, e foi cuidar da vida
- * enquanto o dono decidia. Pedir a ele mais um aperto seria devolver o pedágio
- * na única entrada em que, por construção, ninguém está olhando para a tela.
+ * ---- a tela «Entrar no servidor» saiu (teste do dono, 04/12/2026) ----
+ *
+ * Aqui havia o modo `aperto`: o nome do servidor em letras grandes, o endereço,
+ * a cartela «Conexão protegida», a ficha com as salas e os canais, os «Detalhes
+ * da conexão» e um botão ENTRAR. O dono criou um servidor na VPS do SEELE e
+ * parou nela: «essa tela quando cria server não dá, tem que ser removida, pra
+ * todo mundo, não faz sentido nenhum ela existir ainda.» Ela já era pulada para
+ * o servidor desta máquina e, no celular, para o veredito conferido; o que
+ * sobrava era um pedágio que não decidia nada: a conferência da chave acontece
+ * dentro do `connect` (ADR 0003), e o que pede decisão antes de entrar — a
+ * chave trocada (`PinChanged`), o convite que aponta para outra chave
+ * (`InviteMismatch`), a senha, o aceite de MODs, o apelido tomado, a espera da
+ * portaria — chega como **recusa** do `connect`, com a tela ou a pergunta dela,
+ * e nunca passou por aqui.
+ *
+ * Então toda entrada segue direto: o passo de entrar roda igual
+ * (`entrarNoServidor`), e só a ESPERA da portaria continua tendo tela, porque
+ * nela há o que esperar. O que a tela mostrava e é diagnóstico (o endereço, o
+ * estado da conexão, o veredito e o registro da entrada) não sumiu: mora em
+ * CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO (`desenharDetalhesDaConexao`). O
+ * veredito que tem frase continua indo à faixa da sessão (`mostrarVeredito`).
  *
  * `deOnde` diz de onde veio a impressão que o `connect` conferiu, e se a lista
  * a guardou (`deOndeVeio`, em `tela-boot.js`). Ele fica no `aperto` junto do
@@ -174,22 +158,12 @@ const LINHAS_DO_REGISTRO = 200;
  */
 function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = false, deOnde = null) {
   const tela = $("tela-auth");
-  // Dois casos entram direto, e por razões diferentes.
-  //
-  // `liberado` — a portaria acabou de conceder a permissão pela qual esta tela
-  // estava esperando. A pessoa já pediu para entrar; fazê-la pedir de novo é
-  // não ter ouvido.
-  //
-  // `nossoServidor` — é o servidor que esta janela subiu. Não há chave alheia a
-  // conferir, e a conferência é o assunto inteiro desta tela.
+  // `liberado` — a portaria acabou de conceder a permissão pela qual a espera
+  // estava esperando. A tela da espera fica na frente até a sessão abrir.
   const liberado = !tela.hidden && tela.dataset.modo === "espera";
-  // P11 (D-celular-3): a casca pode dispensar o aperto para um veredito que já
-  // foi conferido onde a pessoa decidiu entrar. Pula-se a tela, e não o passo:
-  // a entrada abaixo roda igual, e uma falha nela fica nesta tela, com a frase.
-  // No desktop o padrão devolve `null`, e nada muda.
-  const daCasca = liberado || nossoServidor ? null : CASCA.entradaDireta(veredito, deOnde);
-  const direto = liberado || nossoServidor || daCasca !== null;
-  tela.toggleAttribute("data-entrada-direta", daCasca !== null);
+  // As frases da casca para a entrada (P11, D-celular-3): o celular diz que a
+  // conferência foi feita onde a pessoa decidiu entrar. No desktop, `null`.
+  const daCasca = liberado ? null : CASCA.entradaDireta(veredito, deOnde);
   esperando = false;
   pararDeBater();
 
@@ -197,110 +171,36 @@ function entrarNaAutenticacao(snapshot, veredito, endereco, nossoServidor = fals
   // **Se a sessão que entrou é uma ligação pessoal** (pedido do dono: a
   // ligação entra direto na chamada). Lido do metadado do Rust, como a vista
   // pessoal o lê, e não do endereço: `{ sessao }`, ou `null`. Quem usa é o
-  // aperto abaixo e o `inserirPlug`, que pede a entrada sozinha na sala.
+  // `inserirPlug`, que pede a entrada sozinha na sala.
   aperto.ligacao = lerALigacaoDaEntrada(vistaDaJanela.sessao);
   // E o alvo discado: só a entrada de um LIGAR ou ATENDER para ele entra sozinha
-  // (`entradaEstaArmada`, em `camada-sessoes.js`).
+  // na sala de voz (`entradaEstaArmada`, em `camada-sessoes.js`).
   aperto.endereco = endereco;
+  // O que CONFIGURAÇÕES › CONEXÃO mostra desta entrada.
+  conexaoDaEntrada = { endereco: endereco || null, snapshot, veredito, deOnde };
 
-  // Só faz sentido vindo da entrada. Numa liberação o foco já está nesta tela,
-  // e não há foco da tela de entrada para guardar.
+  // Só faz sentido vindo da entrada. Numa liberação o foco já está na espera.
   if (!liberado) guardarFoco("tela-boot");
-  $("tela-boot").hidden = true;
-  $("tela-auth").hidden = false;
-  // De volta ao aperto de mão: a admissão saiu, e a tela que a esperava não tem
-  // mais assunto.
-  tela.dataset.modo = "aperto";
-  // O alvo do foco volta a ser o botão. Em espera ele é a saída, porque lá o
-  // botão está desabilitado e um alvo que não aceita foco cai na `<section>`.
-  tela.dataset.foco = "auth-botao";
-  $("auth-parede").hidden = true;
-
-  $("auth-endereco").textContent = endereco || AUSENTE;
   // A sessão precisa do mesmo endereço para a porta do cabeçalho, e este é o
   // último ponto do caminho que ainda o tem: o `Snapshot` não o carrega.
   guardarAlvoDoServer(endereco);
-  desenharPadrao(snapshot);
-  desenharServerDaEntrada(snapshot);
-  // **A tela de conferir não afirma nada sobre a chave** (decisão do dono,
-  // 30/11/2026: «Sim, tirar», à pergunta de tirar também a linha «O CONVITE (ou
-  // A LISTA) JÁ CONFIRMOU A CHAVE DESTE SERVIDOR»). A linha `auth-conferido`
-  // saiu, com a impressão em grupos de quatro que ela mostrava no primeiro
-  // contato verificado. Desde então a impressão do servidor não aparece em
-  // lugar nenhum na primeira entrada: quem quiser conferi-la à mão não tem
-  // onde, e o que protege é a conferência automática (o convite, o código, a
-  // lista e o pino), que continua no `connect`.
 
-  // Um botão, um movimento. Conferir e entrar eram dois passos deste mesmo
-  // botão, e a pessoa pagava os dois para fazer uma coisa só.
-  const botao = $("auth-botao");
-  botao.textContent = "Entrar";
-  botao.disabled = false;
-
-  if (direto) {
-    // O servidor desta máquina passa direto, e sai por aqui antes do resto:
-    // o que vem abaixo é o texto de quem estava **esperando** permissão, e
-    // quem acabou de subir o próprio servidor não esperou por nada.
-    //
-    // A entrada fica escrita mesmo passando batido. O registro é o que
-    // alguém lê depois para entender por onde a janela andou, e um degrau
-    // que não deixa rastro é um degrau que ninguém consegue investigar.
-    if (!liberado) {
-      registrar(daCasca?.registro ?? "Entrando no seu servidor…", "azul");
-      anunciar(daCasca?.anuncio ?? "Servidor deste computador. Entrando.");
-      entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
-      return;
-    }
+  // A entrada fica escrita mesmo sem tela. O registro é o que alguém lê depois
+  // (em CONEXÃO) para entender por onde a janela andou, e um degrau que não
+  // deixa rastro é um degrau que ninguém consegue investigar.
+  if (liberado) {
     // O registro da espera **não** é limpo aqui: ele é o histórico das
-    // tentativas, e a última linha dele é a boa notícia.
+    // tentativas, e a última linha dele é a boa notícia. Dito em voz alta
+    // antes de a sessão se anunciar: quem esperava não estava olhando.
     registrar("Entrada aprovada. Entrando…", "azul");
-    // Dito em voz alta antes de a sessão se anunciar: quem esperava não estava
-    // olhando, e a notícia é a liberação, não a tela que vem depois dela.
     anunciar("Entrada aprovada. Entrando no servidor.");
-    entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
-    return;
+  } else {
+    repovoar($("auth-registro"), []);
+    registrar(`Procurando ${endereco || AUSENTE}…`, "apagado");
+    registrar(daCasca?.registro ?? (nossoServidor ? "Entrando no seu servidor…" : "Entrando…"), "azul");
+    anunciar(daCasca?.anuncio ?? (nossoServidor ? "Servidor deste computador. Entrando." : "Entrando no servidor."));
   }
-
-  // Uma linha, e ela é verdade: este endereço foi resolvido, agora, por esta
-  // janela. As outras quatro do `AUTH_LOG_BASE` do comp descrevem etapas de um
-  // aperto de mão que o core faz inteiro do lado de lá, sem relatar nenhuma.
-  repovoar($("auth-registro"), []);
-  registrar(`Procurando ${endereco || AUSENTE}…`, "apagado");
-
-  // No fim, e não junto do `hidden`: o alvo é o `auth-botao`, e ele acabou de
-  // ser reescrito e reabilitado duas dúzias de linhas acima.
-  abrirTela("tela-auth");
-  seALigacaoEntrarDireto(aperto);
-}
-
-/**
- * **A ligação pessoal não para no aperto** (pedido do dono: depois de LIGAR e
- * a outra pessoa atender, ou de ATENDER, a pessoa entra direto na chamada).
- * Quem liga já escolheu o contato pelo código, e o código foi conferido contra
- * a chave dentro do TLS (`confere_codigo`): o veredito chega `Known` ou
- * `FirstContactVerified`, e a tela de conferir não tem o que perguntar — a
- * mesma regra da entrada direta do celular (`CASCA.entradaDireta`). Quem atende
- * entra na própria sala, conferindo o próprio código.
- *
- * Só para a ligação, e só com esse veredito: um servidor comum continua no
- * aperto como sempre, e um veredito que pede leitura também. O que pede
- * decisão antes de entrar (o aceite de MODs, o apelido tomado, a espera da
- * portaria) nem chega aqui: é recusa do `connect`, com a tela dela. Quem já
- * apertou o ENTRAR NO SERVIDOR, ou saiu da tela, não é empurrado de novo.
- */
-function seALigacaoEntrarDireto(esteAperto) {
-  const tela = $("tela-auth");
-  Promise.resolve(esteAperto?.ligacao).then((ligacao) => {
-    if (!ligacao || ligacao.semLeitura || aperto !== esteAperto) return;
-    if (tela.hidden || tela.dataset.modo !== "aperto" || $("auth-botao").disabled) return;
-    // Só a ligação de um LIGAR ou ATENDER: a aberta por uma linha da lista para.
-    if (typeof entradaEstaArmada !== "function" || !entradaEstaArmada(esteAperto.endereco)) return;
-    const veredito = esteAperto.veredito;
-    if (!(veredito === "Known" || veredito?.FirstContactVerified)) return;
-    registrar("Ligação atendida. Entrando…", "azul");
-    anunciar("Ligação atendida. Entrando na chamada.");
-    entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
-  });
+  entrarNoServidor().catch((falha) => console.warn("entrada:", falha));
 }
 
 /**
@@ -324,51 +224,39 @@ async function lerALigacaoDaEntrada(sessao) {
 }
 
 /**
- * A cartela do estado da conexão, a nota que a acompanha, e o botão que a veste.
+ * **O que CONFIGURAÇÕES › CONEXÃO mostra da entrada desta janela**:
+ * `{ endereco, snapshot, veredito, deOnde }`, ou `null` antes de entrar.
  *
- * O kanji ao lado do rótulo saiu junto com o resto do japonês decorativo. O
- * elemento continua na marcação e é esvaziado aqui: uma cartela que guardasse o
- * 青 da entrada anterior ficaria com o único caractere que já não é dito.
+ * Era a tela «Entrar no servidor» que mostrava isto, no caminho de toda
+ * entrada; ela saiu (teste do dono, 04/12/2026), e o diagnóstico mudou de
+ * lugar em vez de sumir: quem quer saber por onde a janela andou abre a seção,
+ * e quem só quer entrar não para em nada.
  */
-function desenharPadrao(snapshot) {
-  const padrao = PADROES[snapshot?.link_state] ?? PADROES.Offline;
-  const cartela = $("auth-padrao");
-  cartela.dataset.padrao = snapshot?.link_state ?? "Offline";
-  $("auth-padrao-rotulo").textContent = padrao.rotulo;
-  $("auth-padrao-kanji").textContent = "";
-  $("auth-padrao-nota").textContent = padrao.nota;
-  $("auth-botao").dataset.padrao = snapshot?.link_state ?? "Offline";
+let conexaoDaEntrada = null;
+
+/**
+ * Desenha CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO: o endereço, o estado da
+ * conexão (a cartela que a tela de entrada mostrava, com o retrato de agora,
+ * e não o do aperto de mão) e o registro da entrada, que é o mesmo `#auth-registro`
+ * que a espera da portaria escreve, copiado na hora de olhar.
+ */
+function desenharDetalhesDaConexao(snapshot = null) {
+  const agora = snapshot ?? conexaoDaEntrada?.snapshot ?? null;
+  const padrao = PADROES[agora?.link_state] ?? PADROES.Offline;
+  // O endereço da sessão que a janela mostra agora (`alvoDaSessao`, o mesmo
+  // da porta do cabeçalho), e o da última entrada quando ele ainda não há.
+  const endereco = (typeof alvoDaSessao === "function" && alvoDaSessao()) || conexaoDaEntrada?.endereco;
+  $("conexao-endereco").textContent = endereco || AUSENTE;
+  $("conexao-padrao").dataset.padrao = agora?.link_state ?? "Offline";
+  $("conexao-padrao-rotulo").textContent = padrao.rotulo;
+  $("conexao-padrao-nota").textContent = padrao.nota;
+  const linhas = [...$("auth-registro").children].map((linha) => linha.cloneNode(true));
+  repovoar($("conexao-registro"), linhas);
+  $("conexao-registro-vazio").hidden = linhas.length > 0;
 }
 
 /**
- * A ficha do servidor — C·02.
- *
- * Três valores, e os três saem do snapshot: o nome do servidor, quantas salas
- * de voz e quantos canais de texto. O travessão que sobra é o do carregamento,
- * e não o de um valor que não existe: um snapshot sem lista é um snapshot que
- * ainda não chegou.
- *
- * O codec estava aqui e saiu. Ele lia `telemetry.bitrate_bps`, que só ganha
- * valor depois de se entrar numa sala de voz — e nesta tela ninguém entrou ainda,
- * então ele saía `——` em toda entrada que já aconteceu. Um campo que é sempre
- * travessão é um campo, e não uma lacuna: a telemetria de verdade está na barra
- * permanente da sessão, que é onde ela tem o que medir.
- */
-function desenharServerDaEntrada(snapshot) {
-  $("auth-server-nome").textContent = snapshot?.server || AUSENTE;
-  $("auth-titulo-nome").textContent = snapshot?.server || AUSENTE;
-  $("auth-titulo-nome").hidden = !snapshot?.server;
-  $("auth-voice_rooms").textContent = doisDigitos(snapshot?.voice_rooms?.length);
-  $("auth-linhas").textContent = doisDigitos(snapshot?.channels?.length);
-}
-
-/** `03`, como o comp escreve — e `——` quando não há lista para contar. */
-function doisDigitos(quantos) {
-  return typeof quantos === "number" ? String(quantos).padStart(2, "0") : AUSENTE;
-}
-
-/**
- * Uma linha no B·02, com o relógio local do instante em que ela foi observada.
+ * Uma linha no `#auth-registro`, com o relógio local do instante em que ela foi observada.
  *
  * `tom` escolhe a cor, e nunca é o que carrega a informação: o texto da linha
  * diz o que aconteceu por escrito (`specs/06-clientes-gui.md`).
@@ -391,45 +279,24 @@ function registrar(texto, tom) {
 }
 
 /**
- * Conferir e entrar, num aperto só.
- *
- * Eram dois passos do mesmo botão, e a ordem entre eles nunca foi uma escolha
- * de quem usa — não existe entrar sem conferir, e conferir sem entrar é uma
- * tela que não leva a lugar nenhum. Duas metades obrigatórias de um movimento
- * não são duas decisões; são uma decisão cobrada duas vezes.
- *
- * O botão é desabilitado durante as duas e reescrito no fim: se a entrada
- * falhar, o que fica na tela é um botão que volta a dizer o que faz, e não um
- * rótulo de meio caminho.
+ * Conferir e entrar, num movimento só, e sem botão: era o ENTRAR da tela que
+ * saiu. A conferência continua acontecendo dentro do `connect` e continua
+ * escrita no registro; entrar é a sessão abrir.
  */
 async function entrarNoServidor() {
-  const botao = $("auth-botao");
-  botao.disabled = true;
-  try {
-    await verificarIdentidade();
-    await inserirPlug();
-  } finally {
-    botao.textContent = "Entrar";
-    botao.disabled = false;
-  }
+  await verificarIdentidade();
+  await inserirPlug();
 }
 
 /**
- * A primeira metade do movimento: dizer o que o aperto de mão decidiu.
+ * A primeira metade do movimento: escrever no registro o que o aperto de mão
+ * decidiu.
  *
  * Nenhuma comparação acontece aqui — ela já aconteceu, em Rust, dentro do
- * `connect` (ADR 0003), e o que chegou foi o resultado mais a impressão digital
- * para uma pessoa conferir por outro canal. O que mudou é que este resultado
- * deixou de ser cobrado como um clique à parte: ele é escrito no caminho.
- *
- * O rótulo do botão vira o que está acontecendo. Não é enfeite: entre o aperto
- * e a sessão há uma ida ao core, e um botão que emudece durante uma espera é um
- * botão que se aperta de novo.
+ * `connect` (ADR 0003). O resultado não é cobrado como um clique: ele é escrito
+ * no caminho, e quem quiser lê-lo abre CONFIGURAÇÕES › CONEXÃO.
  */
 async function verificarIdentidade() {
-  const botao = $("auth-botao");
-  botao.textContent = "Confirmando o servidor…";
-
   const frase = fraseDoVeredito(aperto?.veredito, aperto?.deOnde);
   if (frase) {
     registrar(frase, "atencao");
@@ -449,8 +316,7 @@ async function verificarIdentidade() {
   try {
     const snapshot = await invoke("snapshot");
     aperto.snapshot = snapshot;
-    desenharPadrao(snapshot);
-    desenharServerDaEntrada(snapshot);
+    if (conexaoDaEntrada) conexaoDaEntrada.snapshot = snapshot;
     registrar(PADROES[snapshot.link_state]?.rotulo ?? PADROES.Offline.rotulo, tomDoPadrao(snapshot));
   } catch (falha) {
     console.warn("snapshot:", falha);
@@ -516,11 +382,23 @@ async function inserirPlug() {
     } catch (falha) {
       console.warn("snapshot ao entrar:", falha);
     }
+    // **Abrir o canal não decide se a sessão abre.** Com a tela «Entrar no
+    // servidor» fora, uma falha aqui ficava numa tela escondida, com a janela
+    // parada na entrada e a sessão já de pé. O canal que não abriu agora é
+    // aberto do outro lado (`abrirLinhaSozinho`, em `tela-sessao.js`), e a
+    // falha fica no registro de CONEXÃO.
     if (snapshot?.channels?.length > 0) {
-      await invoke("open_channel", { channel: snapshot.channels[0].id });
+      try {
+        await invoke("open_channel", { channel: snapshot.channels[0].id });
+      } catch (falha) {
+        console.warn("open_channel ao entrar:", falha);
+        registrar(fraseDeErro(falha), "atencao");
+      }
     }
 
+    // A tela que estava na frente sai (a entrada ou a espera), e a sessão entra.
     $("tela-auth").hidden = true;
+    $("tela-boot").hidden = true;
     $("tela-sessao").hidden = false;
     // O veredito continua indo para a faixa da sessão. Ele foi lido aqui por
     // quem estava olhando esta tela; a faixa é onde ele fica disponível para
@@ -766,8 +644,7 @@ let batendoDaEspera = null;
  * a falha é calada em `levarParaAEspera` (lote W2), e a entrada é largada em
  * `conectar` (lote E54 da F5). A entrada largada era a que faltava: sair da
  * espera não começa outra tentativa, então a batida continuava sendo a mais
- * nova, e, admitida depois, reabria esta tela em aperto de mão por cima da
- * entrada (medido na `ajustes-v013.cjs`, `aEntradaVelhaNaoTomaATela`, passo 3).
+ * nova, e, admitida depois, entrava por cima da entrada que a pessoa escolheu (medido na `ajustes-v013.cjs`, `aEntradaVelhaNaoTomaATela`, passo 3).
  */
 function aBatidaFoiLargada(tentativa) {
   return $("tela-auth").hidden && batendoDaEspera !== null && batendoDaEspera === tentativa;
@@ -847,8 +724,7 @@ function alguemOlhando() {
  *
  * Reaproveita o `conectar` da tela de entrada inteiro — mesmo endereço e mesmo
  * apelido —, e é ele quem decide para onde isto vai: admitido,
- * `entrarNaAutenticacao` reescreve esta tela como aperto de mão e segue direto
- * para a sessão; ainda não, `levarParaAEspera` a reescreve como espera e
+ * `entrarNaAutenticacao` segue direto para a sessão; ainda não, `levarParaAEspera` a reescreve como espera e
  * recomeça a contagem.
  *
  * **Sem credencial própria.** Este comentário dizia «mesmo convite», e a batida
@@ -884,9 +760,7 @@ async function baterDeNovo() {
  * Sai da espera pela porta por onde se entrou.
  *
  * Existe só em `espera`, e existe porque ali não há sessão: quem espera pode
- * querer outro servidor, outro apelido, ou só fechar o assunto. No aperto de mão
- * não há esta saída, e não deve haver — lá a sessão está aberta, e o caminho de
- * volta é encerrá-la.
+ * querer outro servidor, outro apelido, ou só fechar o assunto.
  *
  * Sair para de bater. A espera é desta tela, e não do app: o pedido continua
  * guardado no servidor, que é o que o ADR 0030 garante.
@@ -904,8 +778,9 @@ function voltarParaAEntrada() {
 }
 
 // ------------------------------------------------------------------- ligação
-
-$("auth-botao").addEventListener("click", entrarNoServidor);
+//
+// O `#auth-botao` não tem mais ouvinte: era o ENTRAR da tela que saiu, e na
+// espera ele é só o estado, desabilitado (`levarParaAEspera`).
 
 /**
  * Se a `#tela-auth` está na frente com um pedido esperando a decisão de quem
@@ -930,8 +805,7 @@ function sairDaEspera() {
 $("auth-voltar").addEventListener("click", sairDaEspera);
 
 // Esc numa espera pendente também é tentar sair, e ganha a mesma pergunta. Fora
-// dela não faz nada, como antes: o aperto de mão não tem saída, e a recusa sai
-// pelo botão.
+// dela não faz nada, como antes: a recusa sai pelo botão.
 document.addEventListener("keydown", (evento) => {
   if (evento.key !== "Escape" || evento.defaultPrevented || !esperaPendenteNaTela()) return;
   if (!$("tela-auth").contains(document.activeElement) && document.activeElement !== document.body) return;

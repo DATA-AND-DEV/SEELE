@@ -620,20 +620,16 @@
   // ---------------------------------------- a entrada direta (D-celular-3)
   //
   // Com a impressão conferida (a chave de sempre, ou a primeira conferida pelo
-  // link), o aperto da tela de entrada do desktop não aparece: a pessoa já
-  // conferiu o endereço e a impressão na «ENTRAR EM», e o navegador só abriu a
-  // conexão com o certificado que o link anuncia. O passo de entrar roda igual
-  // (P11, em `tela-auth.js`), e uma falha nele fica na tela, com a frase. Um
-  // veredito diferente continua indo ao aperto.
-  //
-  // O registro da conexão (DETALHES DA CONEXÃO, um `<details>` fechado no
-  // desktop) fica aberto na entrada direta: é nele que o `inserirPlug` escreve
-  // a falha, e sem o aperto não há outro lugar na tela onde ela apareça.
+  // link), a entrada diz no registro e em voz alta que a pessoa já conferiu o
+  // endereço e a impressão na «ENTRAR EM», e que o navegador só abriu a conexão
+  // com o certificado que o link anuncia. Desde 04/12/2026 toda entrada segue
+  // direto (a tela «Entrar no servidor» saiu, `entrarNaAutenticacao`); o que a
+  // casca escolhe aqui são só essas frases, e um veredito diferente fica com as
+  // frases comuns.
   // A espera da portaria volta pela lista deste aparelho (`camada-sair-da-espera.js`).
   CASCA.esperaNoAparelho = true;
   CASCA.entradaDireta = (veredito) => {
     if (!(veredito === "Known" || veredito?.FirstContactVerified)) return null;
-    document.querySelector("#tela-auth .auth-aperto").open = true;
     return PALAVRAS.entradaDireta;
   };
 
