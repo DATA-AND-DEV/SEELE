@@ -2368,6 +2368,21 @@ pub enum ClientMessage {
         /// Até [`crate::quem_tem_a_chave::MAX_REGISTROS_POR_MENSAGEM`].
         registros: Vec<crate::quem_tem_a_chave::RegistroDaChave>,
     },
+
+    // ---- o banner do servidor (protocolo 18, SEELE 2.0.2) ----
+    //
+    // O banner viaja pelo caminho da capa do perfil: os bytes vão e voltam
+    // pelo fluxo de imagem (`volume::PedidoDeImagem::EnviarAoBanner` e
+    // `LerDoBanner`), em `perfis/<sha256>`, até `perfil::TETO_DA_IMAGEM`, e o
+    // controle só leva a referência ([`ServerMessage::ServerBannerChanged`]).
+    // Pôr um banner é, portanto, um envio pelo fluxo; tirar é este verbo.
+    /// **Tira o banner do servidor** (ordinal 79).
+    /// [`Permission::AdministerServer`], como [`Self::SetServerIcon`]: muda o
+    /// que todo mundo vê do servidor. Sem banner, não há escrita nem difusão.
+    ///
+    /// Só a um servidor que negociou 18 ou acima: um app novo diante de um
+    /// servidor 17 não oferece trocar o banner.
+    RemoveServerBanner,
 }
 
 /// Server to client.
@@ -3543,6 +3558,26 @@ pub enum ServerMessage {
         /// registros que você mandou, como ficaram guardadas.
         resposta: bool,
     },
+
+    // ---- o banner do servidor (protocolo 18, SEELE 2.0.2) ----
+    /// **O banner do servidor** (ordinal 88): a **referência** da imagem — o
+    /// SHA-256, o tipo e o tamanho, como a foto e a capa de um
+    /// [`crate::perfil::PerfilPublico`] —, e nunca os bytes. Quem quer a imagem
+    /// a pede pelo fluxo de imagem (`volume::PedidoDeImagem::LerDoBanner`) e a
+    /// guarda pelo hash, para sempre.
+    ///
+    /// Logo depois do aperto de mão quando o servidor tem um (como o
+    /// [`Self::ServerIconChanged`]), e a todos quando ele muda ou é tirado
+    /// (`None`). Só a quem negociou 18 ou acima.
+    ///
+    /// Por que a referência e não os bytes, como o ícone: uma faixa larga e
+    /// caprichada (até 10 MiB, animada se for GIF) não cabe num quadro de
+    /// controle de 16 KiB, e o caminho da capa já resolve o resto — o teto, o
+    /// tipo pelos bytes, o balde de bytes por pessoa e o cache pelo hash.
+    ServerBannerChanged {
+        /// A imagem, ou `None` quando o servidor não tem nenhuma.
+        banner: Option<crate::perfil::ImagemDoPerfil>,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3679,15 +3714,15 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 
 impl ListaDeCima for ClientMessage {
     // 74–77: reservado: importador do Discord, adiado — ADR 0077. 78: o
-    // `CegoRegistrar` (17).
-    const CONHECIDAS: u32 = 79;
+    // `CegoRegistrar` (17). 79: o `RemoveServerBanner` (18).
+    const CONHECIDAS: u32 = 80;
     const RESERVADAS: &'static [u32] = &[74, 75, 76, 77];
 }
 
 impl ListaDeCima for ServerMessage {
     // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
-    // `CegoLista` (17).
-    const CONHECIDAS: u32 = 88;
+    // `CegoLista` (17). 88: o `ServerBannerChanged` (18).
+    const CONHECIDAS: u32 = 89;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4341,6 +4376,7 @@ impl Validate for ClientMessage {
             | Self::ReservadoAoImportador75
             | Self::ReservadoAoImportador76
             | Self::ReservadoAoImportador77 => Err(ControlError::Reservado),
+            Self::RemoveServerBanner => Ok(()),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4731,6 +4767,7 @@ impl Validate for ServerMessage {
                 crate::quem_tem_a_chave::conferir_entradas(entradas)
             }
             Self::ReservadoAoImportador86 => Err(ControlError::Reservado),
+            Self::ServerBannerChanged { banner } => check_imagem_do_banner(banner.as_ref()),
         }
     }
 }
@@ -4753,6 +4790,21 @@ fn validar_perfil_publico(perfil: &crate::perfil::PerfilPublico) -> Result<(), C
         }
     }
     Ok(())
+}
+
+/// A referência do banner (protocolo 18): a regra da foto e da capa, porque o
+/// caminho é o delas — não vazia e até [`crate::perfil::TETO_DA_IMAGEM`].
+fn check_imagem_do_banner(
+    banner: Option<&crate::perfil::ImagemDoPerfil>,
+) -> Result<(), ControlError> {
+    match banner {
+        Some(imagem)
+            if imagem.bytes == 0 || imagem.bytes as usize > crate::perfil::TETO_DA_IMAGEM =>
+        {
+            Err(ControlError::FieldOutOfRange { field: "banner" })
+        }
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -6040,6 +6092,81 @@ mod icon_tests {
     }
 }
 
+/// O banner do servidor (protocolo 18): a referência vai e volta, o teto é o
+/// da capa, e o verbo de tirar não leva nada.
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+    use crate::perfil::{ImagemDoPerfil, TipoDaImagem, TETO_DA_IMAGEM};
+
+    fn imagem(bytes: u32) -> ImagemDoPerfil {
+        ImagemDoPerfil {
+            hash: [0x5B; 32],
+            tipo: TipoDaImagem::Gif,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn a_referencia_vai_e_volta_e_none_e_valor() {
+        for banner in [Some(imagem(480_000)), None] {
+            let anuncio = ServerMessage::ServerBannerChanged { banner };
+            let quadro = encode(&anuncio).unwrap();
+            assert_eq!(decode::<ServerMessage>(&quadro).unwrap(), anuncio);
+        }
+        let tirar = ClientMessage::RemoveServerBanner;
+        assert_eq!(
+            decode::<ClientMessage>(&encode(&tirar).unwrap()).unwrap(),
+            tirar
+        );
+    }
+
+    #[test]
+    fn a_referencia_fora_do_teto_da_capa_e_recusada_nas_duas_direcoes() {
+        let teto = u32::try_from(TETO_DA_IMAGEM).unwrap();
+        assert!(encode(&ServerMessage::ServerBannerChanged {
+            banner: Some(imagem(teto)),
+        })
+        .is_ok());
+        for fora in [0, teto + 1] {
+            let anuncio = ServerMessage::ServerBannerChanged {
+                banner: Some(imagem(fora)),
+            };
+            assert_eq!(
+                encode(&anuncio),
+                Err(ControlError::FieldOutOfRange { field: "banner" })
+            );
+            let mut quadro = vec![PROTOCOL_VERSION];
+            quadro = postcard::to_extend(&anuncio, quadro).unwrap();
+            assert_eq!(
+                decode::<ServerMessage>(&quadro),
+                Err(ControlError::FieldOutOfRange { field: "banner" })
+            );
+        }
+    }
+
+    #[test]
+    fn o_anuncio_e_pequeno_porque_so_leva_a_referencia() {
+        let quadro = encode(&ServerMessage::ServerBannerChanged {
+            banner: Some(imagem(u32::try_from(TETO_DA_IMAGEM).unwrap())),
+        })
+        .unwrap();
+        assert!(quadro.len() < 64, "o anúncio tem {} bytes", quadro.len());
+    }
+
+    #[test]
+    fn o_banner_nasce_no_18() {
+        assert_eq!(
+            crate::vocabulario::desde(&ServerMessage::ServerBannerChanged { banner: None }),
+            18
+        );
+        assert_eq!(
+            crate::vocabulario::desde_do_cliente(&ClientMessage::RemoveServerBanner),
+            18
+        );
+    }
+}
+
 /// What a screen transmission says on the control stream.
 ///
 /// Its own module for the reason `icon_tests` has one: these three verbs are
@@ -6459,9 +6586,9 @@ mod o_vocabulario_e_a_versao {
             // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
             // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
             // Discord, adiado — ADR 0077. 78: o `CegoRegistrar`, no 17 (a lista
-            // de quem tem a chave).
+            // de quem tem a chave). 79: o `SetServerBanner`, no 18.
             ultima_variante::<ClientMessage>(),
-            78,
+            79,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -6470,9 +6597,10 @@ mod o_vocabulario_e_a_versao {
             // 77: o `NuvemSuaVez` (N11), no fim do 15 ainda não publicado.
             // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
             // importador do Discord, adiado — ADR 0077. 87: a `CegoLista`, no
-            // 17 (a lista de quem tem a chave).
+            // 17 (a lista de quem tem a chave). 88: o `ServerBannerChanged`,
+            // no 18.
             ultima_variante::<ServerMessage>(),
-            87,
+            88,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6628,9 +6756,13 @@ mod o_vocabulario_e_a_versao {
         // publicado, v2.0.0). As reservas do importador viram variantes que
         // não são mensagem (74 a 77 no cliente, 86 no servidor, recusadas pelo
         // `validate`), e entram o `CegoRegistrar` (78) e a `CegoLista` (87).
+        //
+        // **18 em 03/12/2026: o banner do servidor** (o 17 está publicado,
+        // v2.0.1): o `RemoveServerBanner` (79) e o `ServerBannerChanged` (88);
+        // os bytes vão pelo fluxo de imagem (`EnviarAoBanner`, `LerDoBanner`).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            17,
+            18,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -7286,7 +7418,9 @@ mod mesa_de_texto {
                     "ReservadoAoImportador76",
                     "ReservadoAoImportador77",
                     // O 17: a lista de quem tem a chave.
-                    "CegoRegistrar"
+                    "CegoRegistrar",
+                    // O 18: o banner do servidor.
+                    "RemoveServerBanner"
                 ][..]
             )
         );
@@ -7319,7 +7453,9 @@ mod mesa_de_texto {
                     // 86: reservado ao importador (ADR 0077).
                     "ReservadoAoImportador86",
                     // O 17: a lista de quem tem a chave.
-                    "CegoLista"
+                    "CegoLista",
+                    // O 18: o banner do servidor.
+                    "ServerBannerChanged"
                 ][..]
             )
         );
@@ -8419,8 +8555,8 @@ mod a_nuvem {
     #[test]
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
         // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076), e a
-        // lista de quem tem a chave, o 17.
-        assert_eq!(PROTOCOL_VERSION, 17);
+        // lista de quem tem a chave, o 17, e o banner do servidor, o 18.
+        assert_eq!(PROTOCOL_VERSION, 18);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

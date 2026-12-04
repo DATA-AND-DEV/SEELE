@@ -261,7 +261,18 @@ use thiserror::Error;
 /// cego 17 e não recebe a lista ([`crate::vocabulario::desde`]); um app 17
 /// diante de um servidor 16 negocia o 16, nunca recebe a lista, e por isso
 /// nunca registra (ele só registra depois de ver uma `CegoLista`).
-pub const PROTOCOL_VERSION: u8 = 17;
+///
+/// **18 desde 03/12/2026: o banner do servidor** (SEELE 2.0.2, desenho
+/// `docs/superpowers/specs/2026-12-03-visual-do-servidor-2.0.2-design.md`,
+/// parte 3). O 17 está publicado (v2.0.1). Entram
+/// `ClientMessage::RemoveServerBanner` (ordinal 79),
+/// `ServerMessage::ServerBannerChanged` (88, só a referência da imagem) e, no
+/// fluxo de imagem, `PedidoDeImagem::EnviarAoBanner` e `LerDoBanner`: os bytes
+/// seguem o caminho da capa do perfil. As reservas do importador continuam
+/// onde estão. **Um par 17 continua entrando** num servidor 18 e
+/// nunca recebe o banner ([`crate::vocabulario::desde`]); um app 18 diante de
+/// um servidor 17 negocia o 17 e não oferece trocar o banner.
+pub const PROTOCOL_VERSION: u8 = 18;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -558,7 +569,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 17);
+        assert_eq!(PROTOCOL_VERSION, 18);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -710,7 +721,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 17);
+        assert_eq!(PROTOCOL_VERSION, 18);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

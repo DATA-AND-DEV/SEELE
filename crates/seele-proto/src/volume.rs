@@ -215,6 +215,23 @@ pub enum PedidoDeImagem {
         /// SHA-256 que o cliente espera.
         hash: [u8; 32],
     },
+    /// **Põe o banner do servidor** (protocolo 18, SEELE 2.0.2). Pelo caminho
+    /// da capa do perfil, com a mesma conferência (o teto antes do primeiro
+    /// byte, o tipo pelos bytes, os blocos em `perfis/<sha256>`), e mais uma:
+    /// `AdministerServer`, perguntada antes de qualquer byte. Depois do commit
+    /// o servidor difunde `ServerBannerChanged`. O corpo segue o cabeçalho.
+    EnviarAoBanner {
+        /// Tamanho conferido durante a escrita e no EOF; até
+        /// [`crate::perfil::TETO_DA_IMAGEM`].
+        bytes: u64,
+    },
+    /// **Lê o banner do servidor** (protocolo 18). Como em [`Self::LerDoPerfil`],
+    /// o hash é o endereço: se não é mais o atual, o servidor responde
+    /// `erro: "mudou"`.
+    LerDoBanner {
+        /// SHA-256 que o cliente espera.
+        hash: [u8; 32],
+    },
 }
 
 /// **O maior envio que o fio de volume leva**: o maior dos tetos por tipo.
@@ -257,7 +274,7 @@ impl crate::control::Validate for PedidoDeImagem {
                     });
                 }
             }
-            Self::EnviarAoPerfil { bytes, .. } => {
+            Self::EnviarAoPerfil { bytes, .. } | Self::EnviarAoBanner { bytes } => {
                 if *bytes == 0 || *bytes > crate::perfil::TETO_DA_IMAGEM as u64 {
                     return Err(crate::control::ControlError::FieldOutOfRange {
                         field: "perfil_bytes",
@@ -267,7 +284,7 @@ impl crate::control::Validate for PedidoDeImagem {
             // Pessoa, lado e hash têm tamanho fixo: não há o que conferir, e
             // escrever isto em vez de um `_` é o que faz o compilador cobrar a
             // próxima variante.
-            Self::LerDoPerfil { .. } => {}
+            Self::LerDoPerfil { .. } | Self::LerDoBanner { .. } => {}
         }
         Ok(())
     }

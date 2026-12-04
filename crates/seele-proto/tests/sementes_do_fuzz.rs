@@ -335,6 +335,21 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             resposta: false,
         }),
     );
+    // O 18: o banner do servidor (SEELE 2.0.2): só a referência no controle.
+    controle.insert(
+        "cliente-tirar-banner-do-servidor".to_owned(),
+        quadro(&ClientMessage::RemoveServerBanner),
+    );
+    controle.insert(
+        "servidor-banner-do-servidor".to_owned(),
+        quadro(&ServerMessage::ServerBannerChanged {
+            banner: Some(seele_proto::perfil::ImagemDoPerfil {
+                hash: [0x5B; 32],
+                tipo: seele_proto::perfil::TipoDaImagem::Gif,
+                bytes: 480_000,
+            }),
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 
