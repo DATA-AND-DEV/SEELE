@@ -840,11 +840,15 @@ const MEDIDOR = `
     assert.ok(!c.passou.includes("enter_voice_room"), `(11 g) a ligação sem o gesto entrou na sala sozinha: ${c.passou}`);
     await foraDaSala("(11 g) a ligação aberta sem o gesto", true);
     // (f) A ligação armada com um veredito que pede leitura (`FirstContact`:
-    //     ninguém confirmou a chave): o aperto NÃO é pulado.
+    //     ninguém confirmou a chave): entra direto (a tela «Entrar no
+    //     servidor» saiu em 04/12/2026), mas NÃO entra sozinha na sala de voz,
+    //     e o painel diz por quê.
     await conectou("Nina", "8NNN-AAAA-BBBB-CCCC", { veredito: { FirstContact: { fingerprint: "9f2c8a1140de77b31c05e6f92a84db30" } } });
-    await page.waitForTimeout(600);
+    await page.waitForFunction(() => vistaPessoalAberta === window.__nova && !$("ligacao-fora-erro").hidden, null, { timeout: 5000 })
+      .catch(async () => assert.fail(`(11 f) o FirstContact não abriu o painel com a frase: ${JSON.stringify(await doConectado())}`));
     c = await doConectado();
-    assert.ok(c.auth && !c.passou.includes("enter_voice_room"), `(11 f) o FirstContact pulou o aperto: ${JSON.stringify(c)}`);
+    assert.ok(!c.auth && !c.passou.includes("enter_voice_room"), `(11 f) o FirstContact entrou sozinho na sala: ${JSON.stringify(c)}`);
+    assert.equal(c.erro, await page.evaluate(() => FRASES_DAS_SESSOES.naoEntrouSozinho.chaveNaoConferida), `(11 f) a frase da chave não conferida: ${JSON.stringify(c)}`);
     await page.evaluate(() => { for (const t of document.querySelectorAll("section.tela")) t.hidden = true; $("tela-sessao").hidden = false; });
     // (d) O prazo: a sala que não responde vira falha, com o painel, o ENTRAR e
     //     a frase (o prazo de verdade é de 12 s; aqui, curto), e a pessoa não

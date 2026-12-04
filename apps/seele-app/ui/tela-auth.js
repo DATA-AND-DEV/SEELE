@@ -441,7 +441,14 @@ async function inserirPlug() {
     const armada = typeof gastarAEntradaArmada === "function" && gastarAEntradaArmada(esteAperto?.endereco);
     // A pergunta falhou: mais uma vez, agora; se falhar de novo, a frase.
     if (armada && ligacao?.semLeitura) ligacao = await lerALigacaoDaEntrada(ligacao.sessao);
+    // **Só com a chave conferida** (`Known`, ou o primeiro contato que o
+    // código conferiu): era o que a tela «Entrar no servidor» garantia, com um
+    // clique humano antes do microfone. Ela saiu (04/12/2026); a garantia
+    // fica aqui, e a ligação de chave não lida abre no painel com o ENTRAR.
+    const veredito = esteAperto?.veredito;
+    const conferida = veredito === "Known" || Boolean(veredito?.FirstContactVerified);
     if (armada && ligacao?.semLeitura) avisarQueNaoEntrouSozinho(ligacao.sessao, FRASES_DAS_SESSOES.naoEntrouSozinho.semConfirmar);
+    else if (armada && ligacao && !conferida) avisarQueNaoEntrouSozinho(ligacao.sessao, FRASES_DAS_SESSOES.naoEntrouSozinho.chaveNaoConferida);
     else if (armada && ligacao) marcarAEntradaSozinha(ligacao.sessao);
   } catch (falha) {
     registrar(fraseDeErro(falha), "atencao");

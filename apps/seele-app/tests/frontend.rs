@@ -14305,6 +14305,26 @@ fn a_dispensa_de_conferir_a_propria_chave_vem_da_chave_desta_conexao() {
         !auth.contains("$(\"auth-botao\").addEventListener(\"click\""),
         "o ENTRAR da tela que saiu voltou a ter ouvinte"
     );
+
+    // **O que a tela garantia e não pode sair com ela**: um clique humano antes
+    // do microfone quando ninguém conferiu a chave. A ligação armada só entra
+    // sozinha na sala de voz com o veredito conferido; sem ele, o painel diz
+    // por quê, e a pessoa decide.
+    let plug = js_function(&auth, "async function inserirPlug(");
+    let Some((antes, _)) = plug.split_once("marcarAEntradaSozinha(") else {
+        panic!("`inserirPlug` não pede mais a entrada sozinha da ligação: {plug}");
+    };
+    for exigido in [
+        "veredito === \"Known\"",
+        "FirstContactVerified",
+        "naoEntrouSozinho.chaveNaoConferida",
+    ] {
+        assert!(
+            antes.contains(exigido),
+            "a ligação entra sozinha na sala de voz sem conferir a chave \
+             (`{exigido}` saiu de antes do `marcarAEntradaSozinha`): {plug}"
+        );
+    }
 }
 
 /// A frase de uma falha desconhecida lê `Error` antes de tentar `JSON.stringify`.

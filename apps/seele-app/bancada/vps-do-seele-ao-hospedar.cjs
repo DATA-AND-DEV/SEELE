@@ -223,8 +223,10 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       await page.close();
     }
 
-    // 5. Com direito: o selo «Premium», a versão e a porta saem de cena, e
-    //    HOSPEDAR pede à frota, sem criar nada aqui. A recusa tem frase.
+    // 5. Com direito: o selo «Premium»; a versão e quem pode entrar continuam à
+    //    vista (o mesmo setup nos dois lugares, teste do dono de 04/12/2026), e
+    //    HOSPEDAR pede à frota com a versão e o portão, sem criar nada aqui. A
+    //    recusa tem frase.
     for (const viewport of JANELAS) {
       const { page, erros } = await abrir(viewport, COM_DIREITO, { hospedar_na_vps_do_seele: "sem_cota" });
       await preparar(page);
@@ -235,8 +237,13 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       await page.click("#preparar-onde-vps");
       vista = await aVps(page);
       assert.equal(vista.onde, "vps");
-      assert.equal(vista.porta, false, "com a VPS escolhida, a porta deste computador continuou à vista");
-      assert.equal(await page.evaluate(() => $("preparar-versoes").getBoundingClientRect().height), 0, "a versão deste computador continuou à vista");
+      assert.equal(vista.porta, true, "com a VPS escolhida, «Quem pode entrar» saiu de cena");
+      const versoes = await page.evaluate(() => ({
+        altura: $("preparar-versoes").getBoundingClientRect().height,
+        texto: $("preparar-lista-versoes").textContent,
+      }));
+      assert.ok(versoes.altura > 0, "com a VPS escolhida, a versão saiu de cena");
+      assert.match(versoes.texto, /roda na VPS do SEELE/, `a lista de versões não diz o que a VPS hospeda: ${versoes.texto}`);
       await retratar(page, "com-direito", viewport);
 
       await page.fill("#preparar-nome", "Clube do Vale");
@@ -246,7 +253,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         pedidos: chamadas.filter((c) => ["criar_servidor", "hospedar", "hospedar_na_vps_do_seele"].includes(c.cmd)),
         erro: $("preparar-erro").textContent,
       }));
-      assert.deepEqual(depois.pedidos, [{ cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale" } }]);
+      assert.deepEqual(depois.pedidos, [{ cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale", linha: "2", senha: null } }]);
       assert.match(depois.erro, /todos os servidores na VPS em uso/, `a recusa da frota ficou sem frase: ${depois.erro}`);
       assert.deepEqual(erros, []);
       await page.close();
@@ -325,7 +332,7 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
         apareceu: window.aTelaDeEntrarApareceu,
       }));
       assert.deepEqual(depois.pedidos, [
-        { cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale" } },
+        { cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale", linha: "2", senha: null } },
         { cmd: "connect", server: "216.238.100.11:9001", joinSecret: "convite-de-dono" },
         { cmd: "renomear_server", args: { name: "Clube do Vale" } },
         { cmd: "aplicar_icone_do_server", args: { icone: ICONE } },
@@ -339,9 +346,59 @@ if (pasta) fs.mkdirSync(pasta, { recursive: true });
       assert.deepEqual(erros, []);
       await page.close();
     }
+
+    // 8. «Com senha» na VPS do SEELE, e uma versão que a VPS ainda não
+    //    hospeda: a senha é conferida aqui antes de pedir, vai só ao Rust (que
+    //    manda à frota o hash), a versão de fora fica apagada e explicada, e a
+    //    recusa da frota tem frase.
+    const SENHA = "pao-de-queijo-9";
+    for (const viewport of JANELAS) {
+      const { page, erros } = await abrir(
+        viewport,
+        { ...COM_DIREITO, linhas_na_vps: ["2"] },
+        { hospedar_na_vps_do_seele: "linha_indisponivel" },
+        { linhas_para_hospedar: [...LINHAS, { linha: "3", servidor: "3.0", apis: [8], app: null, esta: false, instalada: false, tem_pacote: true, perde_conversas: false }] },
+      );
+      await preparar(page);
+      await page.click("#preparar-onde-vps");
+      await page.waitForFunction(() => $("preparar-lista-versoes").children.length === 2);
+      const lista = await page.evaluate(() => [...$("preparar-lista-versoes").children].map((li) => ({
+        texto: li.querySelector(".server-dispositivo-nome").textContent,
+        botao: li.querySelector("button").textContent,
+        apagado: li.querySelector("button").disabled,
+      })));
+      assert.match(lista[0].texto, /roda na VPS do SEELE/);
+      assert.equal(lista[0].botao, "Escolhida", "a versão desta janela, que a VPS hospeda, não veio escolhida");
+      assert.match(lista[1].texto, /ainda não roda na VPS do SEELE/, `a versão de fora não foi explicada: ${lista[1].texto}`);
+      assert.equal(lista[1].apagado, true, "a versão que a VPS não hospeda dá para escolher");
+      assert.equal(await page.evaluate(() => $("preparar-versao-aviso").hidden), true, "o aviso de «outra janela» apareceu na VPS");
+
+      await page.fill("#preparar-nome", "Clube do Vale");
+      await page.click("#preparar-porta-senha");
+      await page.fill("#preparar-senha", SENHA);
+      await page.fill("#preparar-senha-de-novo", `${SENHA}x`);
+      await page.click("#preparar-confirmar");
+      await page.waitForTimeout(200);
+      assert.equal(await page.evaluate(() => chamadas.some((c) => c.cmd === "hospedar_na_vps_do_seele")), false,
+        "duas senhas diferentes foram à frota");
+      await page.fill("#preparar-senha-de-novo", SENHA);
+      await retratar(page, "setup-com-senha", viewport);
+      await page.click("#preparar-confirmar");
+      await page.waitForFunction(() => !$("preparar-erro").hidden);
+      const depois = await page.evaluate(() => ({
+        pedidos: chamadas.filter((c) => ["criar_servidor", "hospedar", "hospedar_na_vps_do_seele"].includes(c.cmd)),
+        erro: $("preparar-erro").textContent,
+        rastro: [document.body.innerHTML, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].join(""),
+      }));
+      assert.deepEqual(depois.pedidos, [{ cmd: "hospedar_na_vps_do_seele", args: { nome: "Clube do Vale", linha: "2", senha: SENHA } }]);
+      assert.match(depois.erro, /ainda não roda na VPS do SEELE/, `a recusa da linha ficou sem frase: ${depois.erro}`);
+      assert.ok(!depois.rastro.includes(SENHA), "a senha ficou escrita na página ou no armazenamento");
+      assert.deepEqual(erros, []);
+      await page.close();
+    }
   } finally {
     await browser.close();
     server.close();
   }
-  console.log("a VPS do SEELE ao hospedar: nasce desabilitada com «Premium · em breve» em cada caso sem direito, o HOSPEDAR de sempre não chama a frota, e com direito ela se acende e pede o servidor à frota, que entra direto como dono e aplica o nome, a imagem e o banner escolhidos, em 720×480, 900×600 e 1600×919.");
+  console.log("a VPS do SEELE ao hospedar: nasce desabilitada com «Premium · em breve» em cada caso sem direito, o HOSPEDAR de sempre não chama a frota, e com direito ela se acende e pede o servidor à frota, que entra direto como dono e aplica o nome, a imagem e o banner escolhidos; a versão e «Com senha» vão no pedido, em 720×480, 900×600 e 1600×919.");
 })().catch((e) => { console.error(e); process.exit(1); });

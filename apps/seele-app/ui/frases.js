@@ -2891,6 +2891,11 @@ const FRASES_DAS_SESSOES = Object.freeze({
     // não respondeu): sem ela a casca não entra sozinha, e diz isso.
     semConfirmar:
       "Não deu para entrar na chamada sozinho: não foi possível confirmar que esta conversa é uma ligação. Toque em «Entrar na sala».",
+    // A chave de quem atendeu ainda não foi conferida por ninguém (o primeiro
+    // contato): sem a tela «Entrar no servidor», que saiu em 04/12/2026, a
+    // casca não abre o microfone sozinha para uma chave que ninguém leu.
+    chaveNaoConferida:
+      "A chamada não abriu sozinha: é a primeira vez que você fala com esta pessoa, e a chave dela ainda não foi conferida. Toque em «Entrar na sala» se é quem você espera.",
     // A entrada foi recusada: a frase do produto para o motivo, no meio.
     recusada: (porque) => {
       const dito = String(porque ?? "").replace(/\.?\s*\n\s*/g, ". ").trim();

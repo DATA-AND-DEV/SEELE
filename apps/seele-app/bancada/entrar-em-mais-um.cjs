@@ -19,8 +19,8 @@
 //    (cheio) diz a frase de `fraseDeErro` no modal; a sessão de antes continua
 //    na vista e na tela, e nada foi desconectado;
 // 4. **Escape fecha** e o foco volta ao `+`;
-// 5. **o sucesso fecha o modal** e a tela vai à sessão nova (o aperto de mão de
-//    sempre, `#tela-auth`), sem desconectar a de antes, e com o rascunho dela
+// 5. **o sucesso fecha o modal** e a tela vai à sessão nova (direto: a tela
+//    «Entrar no servidor» saiu em 04/12/2026), sem desconectar a de antes, e com o rascunho dela
 //    guardado com ela (`guardarOEstadoDaVista`);
 // 6. **a recusa com tela própria** (a portaria: `AdmissionPending`) não fica no
 //    modal: leva à espera, como antes.
@@ -223,7 +223,7 @@ async function abrirOConvite(aba) {
   await aba.waitForTimeout(300);
   tela = await aba.evaluate(lerATela);
   confere("o sucesso fecha o modal e vai à sessão nova, sem desconectar a de antes",
-    !tela.modal && tela.auth && tela.vista === 2 && tela.saidas.length === 0 &&
+    !tela.modal && !tela.auth && tela.sessao && tela.vista === 2 && tela.saidas.length === 0 &&
       tela.guardado === "rascunho da Casa do Lago", tela);
   const placas = await aba.evaluate(async () => (await invoke("sessoes")).map((s) => s.nome));
   confere("as duas sessões continuam abertas na trilha", placas.length === 2, placas);

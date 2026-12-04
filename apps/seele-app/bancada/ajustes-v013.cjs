@@ -597,7 +597,7 @@ async function tentarPeloCampo(page, escrito) {
   await page.waitForFunction(
     (n) => testCalls.filter(c => c.cmd === 'connect').length > n
       && (!document.getElementById('boot-erro').hidden || !document.getElementById('tela-auth').hidden
-        || !document.getElementById('mods-aceite').hidden),
+        || !document.getElementById('tela-sessao').hidden || !document.getElementById('mods-aceite').hidden),
     antes, { timeout: 3000 },
   ).catch(() => assert.fail(`a tentativa por «${escrito}» não chegou a uma resposta`));
   return page.evaluate(() => testCalls.filter(c => c.cmd === 'connect').at(-1).args);
