@@ -25,6 +25,9 @@ use crate::Servico;
 const CORPO_COMUM: usize = 64 * 1024;
 /// O teto do corpo de `POST /v1/listas`.
 pub(crate) const CORPO_DAS_LISTAS: usize = 4 * 1024 * 1024;
+/// O teto do corpo de `POST /v1/servidores-na-vps/{id}/aparencia`: a ordem
+/// assinada leva a imagem e o banner do servidor.
+pub(crate) const CORPO_DA_APARENCIA: usize = 512 * 1024;
 
 /// Um pedido já lido.
 #[derive(Debug)]
@@ -35,6 +38,12 @@ pub(crate) struct Pedido {
     pub(crate) sessao: Option<String>,
     pub(crate) ip: IpAddr,
     pub(crate) corpo: Vec<u8>,
+    /// Os cabeçalhos `Seele-Frota-Carimbo` e `Seele-Frota-Assinatura`, só
+    /// lidos pelas rotas `/interno/`.
+    pub(crate) frota: Option<(String, String)>,
+    /// Todos os cabeçalhos, só em `POST /v1/aviso-de-cobranca`: o provedor
+    /// confere a assinatura dele num cabeçalho que só ele conhece.
+    pub(crate) cabecalhos: Vec<(String, String)>,
 }
 
 /// Uma resposta.
@@ -49,6 +58,11 @@ pub(crate) struct Resposta {
 
 /// O `Cache-Control` de quase tudo: nada de resposta da API em cache.
 const SEM_CACHE: &str = "no-store";
+
+/// O da resolução de um nome (`GET /v1/resolver/{nome}`): um minuto, igual
+/// para todo mundo. A resposta é pública e assinada; trocar o apontamento
+/// leva no máximo isso para valer.
+pub(crate) const CACHE_CURTO: &str = "public, max-age=60";
 
 /// O da Chama do e-mail: um ano, igual para todo mundo (o proxy de imagens do
 /// Gmail e afins guarda e não volta a pedir). Uma Chama nova pede um nome novo.
@@ -66,6 +80,22 @@ impl Resposta {
 
     pub(crate) fn erro(status: u16, codigo: &str) -> Self {
         Self::json(status, &serde_json::json!({ "erro": codigo }))
+    }
+
+    /// Sem corpo (204).
+    pub(crate) fn vazia() -> Self {
+        Resposta {
+            status: 204,
+            tipo: "text/plain; charset=utf-8",
+            corpo: Vec::new(),
+            cache: SEM_CACHE,
+        }
+    }
+
+    /// A mesma resposta, com outro `Cache-Control`.
+    pub(crate) fn com_cache(mut self, cache: &'static str) -> Self {
+        self.cache = cache;
+        self
     }
 
     pub(crate) fn html(status: u16, html: String) -> Self {
@@ -131,17 +161,12 @@ async fn tratar(
                 .is_ok_and(|texto| servico.config.origens.iter().any(|o| o == texto))
         })
         .cloned();
-    let resposta = if pedido.method() == hyper::Method::OPTIONS {
-        Resposta {
-            status: 204,
-            tipo: "text/plain; charset=utf-8",
-            corpo: Vec::new(),
-            cache: SEM_CACHE,
-        }
+    let preflight = pedido.method() == hyper::Method::OPTIONS;
+    let resposta = if preflight {
+        Resposta::vazia()
     } else {
         ler_e_atender(servico, par, pedido).await
     };
-    let preflight = resposta.status == 204;
     let mut saida = hyper::Response::new(Full::new(Bytes::from(resposta.corpo)));
     *saida.status_mut() =
         hyper::StatusCode::from_u16(resposta.status).unwrap_or(hyper::StatusCode::OK);
@@ -158,7 +183,7 @@ async fn tratar(
         if preflight {
             cabecalhos.insert(
                 ACCESS_CONTROL_ALLOW_METHODS,
-                HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
+                HeaderValue::from_static("GET, POST, PUT, DELETE, OPTIONS"),
             );
             cabecalhos.insert(
                 ACCESS_CONTROL_ALLOW_HEADERS,
@@ -180,6 +205,8 @@ async fn ler_e_atender(
     let caminho = partes.uri.path().to_owned();
     let teto = if caminho == "/v1/listas" {
         CORPO_DAS_LISTAS
+    } else if caminho.starts_with("/v1/servidores-na-vps/") && caminho.ends_with("/aparencia") {
+        CORPO_DA_APARENCIA
     } else {
         CORPO_COMUM
     };
@@ -193,6 +220,25 @@ async fn ler_e_atender(
         .and_then(|valor| valor.to_str().ok())
         .and_then(|valor| valor.strip_prefix("Bearer "))
         .map(|valor| valor.trim().to_owned());
+    let cabecalho = |nome: &str| {
+        partes
+            .headers
+            .get(nome)
+            .and_then(|valor| valor.to_str().ok())
+            .map(|valor| valor.trim().to_owned())
+    };
+    let frota = cabecalho("seele-frota-carimbo").zip(cabecalho("seele-frota-assinatura"));
+    let cabecalhos = if caminho == "/v1/aviso-de-cobranca" {
+        partes
+            .headers
+            .iter()
+            .filter_map(|(nome, valor)| {
+                Some((nome.as_str().to_owned(), valor.to_str().ok()?.to_owned()))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let pedido = Pedido {
         metodo: partes.method.as_str().to_owned(),
         caminho,
@@ -200,6 +246,8 @@ async fn ler_e_atender(
         sessao,
         ip,
         corpo,
+        frota,
+        cabecalhos,
     };
     let Ok(_vaga) = servico.vagas.acquire().await else {
         return Resposta::erro(503, "interno");

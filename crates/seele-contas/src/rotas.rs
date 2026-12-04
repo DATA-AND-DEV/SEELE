@@ -11,10 +11,10 @@ use crate::http::{Pedido, Resposta};
 use crate::servico::{
     enfileirar, Servico, PRAZO_DA_CONFIRMACAO, PRAZO_DA_SESSAO, PRAZO_DO_DESAFIO,
 };
-use crate::{cripto, limites};
+use crate::{cripto, interno, limites, plataforma};
 
 /// O resultado de uma rota: a resposta de sucesso ou a de erro.
-type Saida = Result<Resposta, Resposta>;
+pub(crate) type Saida = Result<Resposta, Resposta>;
 
 /// O teto do cofre (a chave da identidade cifrada, mais o que o C2 puser).
 const COFRE_MAXIMO: usize = 4096;
@@ -44,32 +44,36 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
         // (mantém o Content-Length): proxy de imagem e verificador de link
         // perguntam antes de baixar.
         ("GET" | "HEAD", "/email/chama@2x.png") => Ok(Resposta::png(textos::CHAMA_PNG)),
-        _ => Err(Resposta::erro(404, "nao_encontrado")),
+        // A plataforma (pedaço B do desenho de hospedagem, nomes e Premium) e
+        // a rota interna da frota têm os roteadores delas.
+        _ => plataforma::atender(servico, pedido)
+            .or_else(|| interno::atender(servico, pedido))
+            .unwrap_or_else(|| Err(Resposta::erro(404, "nao_encontrado"))),
     };
     saida.unwrap_or_else(|erro| erro)
 }
 
 // ---------------------------------------------------------------- ajudantes
 
-fn interno<E: std::fmt::Display>(erro: E) -> Resposta {
+pub(crate) fn interno<E: std::fmt::Display>(erro: E) -> Resposta {
     eprintln!("erro interno: {erro}");
     Resposta::erro(500, "interno")
 }
 
-fn invalido() -> Resposta {
+pub(crate) fn invalido() -> Resposta {
     Resposta::erro(400, "pedido_invalido")
 }
 
-fn ler<T: DeserializeOwned>(pedido: &Pedido) -> Result<T, Resposta> {
+pub(crate) fn ler<T: DeserializeOwned>(pedido: &Pedido) -> Result<T, Resposta> {
     serde_json::from_slice(&pedido.corpo).map_err(|_| invalido())
 }
 
-fn ok(valor: serde_json::Value) -> Saida {
+pub(crate) fn ok(valor: serde_json::Value) -> Saida {
     Ok(Resposta::json(200, &valor))
 }
 
 /// Conta um pedido do IP na categoria; passou do teto, 429.
-fn limitar_ip(
+pub(crate) fn limitar_ip(
     servico: &Servico,
     pedido: &Pedido,
     categoria: &str,
@@ -110,7 +114,7 @@ fn email_valido(email: &str) -> bool {
     }
 }
 
-fn normalizar_email(email: &str) -> String {
+pub(crate) fn normalizar_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
@@ -478,13 +482,13 @@ fn sal(servico: &Servico, pedido: &Pedido) -> Saida {
 // ---------------------------------------------------------------- sessão
 
 /// Uma sessão válida: de qual conta, e o id dela.
-struct Sessao {
-    chave_publica: String,
-    id: String,
+pub(crate) struct Sessao {
+    pub(crate) chave_publica: String,
+    pub(crate) id: String,
 }
 
 /// A sessão do `Authorization: Bearer`, dada por vista agora; sem ela, 401.
-fn sessao(servico: &Servico, pedido: &Pedido) -> Result<Sessao, Resposta> {
+pub(crate) fn sessao(servico: &Servico, pedido: &Pedido) -> Result<Sessao, Resposta> {
     limitar_ip(
         servico,
         pedido,
@@ -937,7 +941,13 @@ fn exportar(servico: &Servico, pedido: &Pedido) -> Saida {
         .map_err(interno)?;
     let aparelhos = lista_de_aparelhos(&banco, &s.chave_publica).map_err(interno)?;
     let itens = itens_da_conta(&banco, &s.chave_publica, 0).map_err(interno)?;
-    ok(json!({ "conta": conta, "aparelhos": aparelhos, "itens": itens }))
+    let plataforma = plataforma::exportar(&banco, &s.chave_publica).map_err(interno)?;
+    ok(json!({
+        "conta": conta,
+        "aparelhos": aparelhos,
+        "itens": itens,
+        "plataforma": plataforma,
+    }))
 }
 
 // ---------------------------------------------------------------- apagar

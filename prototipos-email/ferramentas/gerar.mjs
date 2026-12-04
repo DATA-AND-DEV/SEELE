@@ -1,4 +1,4 @@
-// Gera os 5 e-mails da conta SEELE (HTML + texto puro + .eml de exemplo) a partir
+// Gera os 6 e-mails da conta SEELE (HTML + texto puro + .eml de exemplo) a partir
 // de um só conjunto de dados. É a fonte da verdade do protótipo: a implementação
 // no seele-contas deve reproduzir o que sai daqui.
 //
@@ -39,14 +39,16 @@ const D = MODELO
       link: '{{link}}',
       aparelho: '{{aparelho}}',
       quando: '{{quando}}',
+      servidor: '{{servidor}}',
     }
   : {
       link: 'https://contas.seele.sh/confirmar?token=Qm9hLW5vaXRlLWVzdGUtZS1zby11bS1leGVtcGxvLTE',
       aparelho: 'iPhone de Marina',
       quando: '3 de dezembro de 2026, às 14:32 (horário de Brasília)',
+      servidor: '040G2-08104-0G208-1040A',
     }
 
-// ---------- Os 5 e-mails ----------
+// ---------- Os 6 e-mails ----------
 // Blocos: p, botao, copiar, dados, foi, naoFoi, nota.
 const MOTIVO_CONTA = 'Você recebeu este e-mail porque este endereço está ligado a uma conta SEELE.'
 const MOTIVO_CRIACAO = 'Você recebeu este e-mail porque este endereço foi usado para criar uma conta SEELE.'
@@ -128,6 +130,24 @@ export const EMAILS = [
       { p: 'A sua identidade continua nos seus aparelhos e nas suas 24 palavras de recuperação. Você pode criar uma conta nova quando quiser.' },
       { foi: 'Não precisa fazer nada.' },
       { naoFoi: 'Quem apagou a conta tem as suas 24 palavras de recuperação ou usou um aparelho seu. Crie uma identidade nova no app: quem tem as palavras consegue se passar por você.' },
+    ],
+    motivo: MOTIVO_CONTA,
+  },
+  {
+    // Desenho de hospedagem, nomes e Premium (03/12/2026), pedaço C: a frota
+    // põe para dormir um servidor que ninguém banca, e o serviço de contas
+    // avisa o titular com a data em que ele vira apagado (+ carencia_dias).
+    id: '6-servidor-dormindo',
+    funcao: 'textos::servidor_dormindo(para, servidor, quando)',
+    assunto: 'Seu servidor no SEELE está dormindo',
+    preCabecalho: 'Ninguém está bancando o servidor. Nada se perdeu, e há prazo para acordá-lo.',
+    rotulo: 'Aviso do servidor',
+    titulo: 'Seu servidor está dormindo',
+    blocos: [
+      { p: 'O seu servidor na VPS do SEELE dormiu porque ninguém está bancando ele: nem uma assinatura Premium, nem contribuições dos membros.' },
+      { dados: [['Servidor', D.servidor], ['Apagado em', D.quando]] },
+      { p: 'Até essa data, nada se perde. Para acordá-lo, basta voltar a bancá-lo. O grupo também pode baixar a cópia cifrada e hospedar o servidor no computador de um membro: como o servidor é cego, nada do que está nele se perde na mudança.' },
+      { p: 'Depois dessa data, o servidor e a cópia cifrada são apagados da VPS do SEELE.' },
     ],
     motivo: MOTIVO_CONTA,
   },

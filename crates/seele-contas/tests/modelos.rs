@@ -8,12 +8,13 @@
 
 use std::path::Path;
 
-const EMAILS: [&str; 5] = [
+const EMAILS: [&str; 6] = [
     "1-confirmar",
     "2-ja-tem-conta",
     "3-entrada-nova",
     "4-senha-trocada",
     "5-conta-apagada",
+    "6-servidor-dormindo",
 ];
 
 #[test]

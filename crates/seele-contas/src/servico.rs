@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use rusqlite::{params, Connection, OptionalExtension as _};
 
+use crate::cobranca::{Cobranca, SemCobranca};
 use crate::correio::{Correio, Mensagem};
-use crate::{banco, cripto, limites, Config, Relogio};
+use crate::{banco, cripto, limites, plataforma, Config, Relogio};
 
 /// Quantas vezes uma mensagem é tentada antes de desistir.
 const TENTATIVAS_DE_ENTREGA: u32 = 10;
@@ -22,6 +23,8 @@ pub struct Servico {
     pub(crate) relogio: Relogio,
     conexao: Mutex<Connection>,
     correio: Arc<dyn Correio>,
+    /// A tomada do pagamento. Hoje, sempre [`SemCobranca`].
+    pub(crate) cobranca: Arc<dyn Cobranca>,
     /// O segredo do sal falso, sorteado na primeira subida e guardado no banco.
     pub(crate) segredo: [u8; 32],
     /// Um hash de Argon2id que não é de ninguém, para o `/v1/entrar` de um
@@ -55,11 +58,22 @@ impl std::fmt::Display for ErroAoAbrir {
 impl std::error::Error for ErroAoAbrir {}
 
 impl Servico {
-    /// Abre o banco (criando o esquema se preciso) e monta o serviço.
+    /// Abre o banco (criando o esquema se preciso) e monta o serviço, sem
+    /// meio de pagamento ([`SemCobranca`]).
     pub fn abrir(
         config: Config,
         correio: Arc<dyn Correio>,
         relogio: Relogio,
+    ) -> Result<Arc<Self>, ErroAoAbrir> {
+        Self::abrir_com_cobranca(config, correio, relogio, Arc::new(SemCobranca))
+    }
+
+    /// [`Self::abrir`], com um meio de pagamento.
+    pub fn abrir_com_cobranca(
+        config: Config,
+        correio: Arc<dyn Correio>,
+        relogio: Relogio,
+        cobranca: Arc<dyn Cobranca>,
     ) -> Result<Arc<Self>, ErroAoAbrir> {
         let erro = |e: rusqlite::Error| ErroAoAbrir(format!("banco {:?}: {e}", config.banco));
         let conexao = banco::abrir(&config.banco).map_err(erro)?;
@@ -73,6 +87,7 @@ impl Servico {
             relogio,
             conexao: Mutex::new(conexao),
             correio,
+            cobranca,
             segredo,
         }))
     }
@@ -149,7 +164,9 @@ impl Servico {
     }
 
     /// Esquece o que venceu: desafios, janelas de tentativa, contas que nunca
-    /// confirmaram o e-mail, sessões paradas.
+    /// confirmaram o e-mail, sessões paradas. E anda o relógio dos direitos:
+    /// assinaturas que venceram passam à carência, nomes sem direito ficam
+    /// guardados e depois liberados (`plataforma::manter`).
     pub fn limpar(&self) {
         let agora = self.relogio.agora();
         let banco = self.banco();
@@ -167,7 +184,8 @@ impl Servico {
                 "DELETE FROM sessoes WHERE visto_em + ?2 <= ?1",
                 params![agora, PRAZO_DA_SESSAO],
             )?;
-            limites::limpar(&banco, agora, self.config.limites.janela)
+            limites::limpar(&banco, agora, self.config.limites.janela)?;
+            plataforma::manter(&banco, &self.config.plataforma.planos, agora)
         })();
         if let Err(erro) = resultado {
             eprintln!("limpeza: {erro}");

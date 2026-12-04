@@ -142,9 +142,12 @@ const RULES: &[(&str, &[&str])] = &[
     // a página) é quem fala com o serviço de contas.
     ("seele-conta", &[]),
     // O serviço de contas (desenho da conta, C1): roda na VPS, atrás do proxy
-    // TLS. Folha: guarda blocos cifrados e confere assinaturas Ed25519, sem
-    // conhecer o protocolo do SEELE.
-    ("seele-contas", &[]),
+    // TLS. Guarda blocos cifrados e confere assinaturas Ed25519, sem conhecer o
+    // protocolo do SEELE. Vê o `seele-proto` só pela credencial Premium e pelo
+    // nome de servidor assinado (desenho de hospedagem, nomes e Premium,
+    // pedaço B): a forma mora num lugar só, lido também pela frota, pelo
+    // repasse e pelo app. O `seele-proto` não depende de ninguém.
+    ("seele-contas", &["seele-proto"]),
     // A volta de um MOD da janela: o QuickJS do cliente, sem thread e sem E/S.
     // Folha: não conhece o protocolo nem o manifesto, e as capacidades de uma
     // API entram como lista. O desktop e o celular a embrulham, cada um com a

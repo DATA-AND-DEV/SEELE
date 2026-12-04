@@ -1,0 +1,42 @@
+# Os números do Premium do SEELE, lidos pelo `seele-contas --planos <arquivo>`.
+#
+# ATENÇÃO: TODOS OS VALORES ABAIXO SÃO PROVISÓRIOS. São uma escolha do
+# coordenador para o desenho (docs/superpowers/specs/
+# 2026-12-03-hospedagem-nomes-e-premium-design.md, pedaço B) e quem decide os
+# de verdade é o dono. Não há preço: enquanto `preco_centavos` e `moeda`
+# estiverem ausentes, nada se contrata, e o Premium continua desligado
+# (`--premium-ligado` fora da linha de comando).
+
+# A chave pública do serviço, em base64url (43 caracteres): a que confere a
+# credencial Premium e a assinatura de um nome. O próprio serviço a imprime:
+#   seele-contas chave-publica --chave-do-servico /etc/seele-contas/servico.chave
+# Na subida, o serviço confere que ela é a pública da chave que ele tem.
+# chave_publica_do_servico = "…"
+
+# PROVISÓRIO. Quantos dias um nome fica guardado, e uma assinatura em carência,
+# depois que o direito acaba.
+carencia_dias = 30
+
+# PROVISÓRIO, e sem preço: o nome personalizado avulso, para quem não é Premium.
+# nome_avulso_preco_centavos = 0
+
+[[plano]]
+id = "premium"
+nome = "Premium"
+# PROVISÓRIO, sem preço ainda.
+# preco_centavos = 0
+# moeda = "BRL"
+servidores_na_vps = 2   # PROVISÓRIO
+nomes_incluidos = 2     # PROVISÓRIO
+chamadas_pela_vps = true
+
+[[plano]]
+id = "familia"
+nome = "Família"
+# PROVISÓRIO, sem preço ainda.
+# preco_centavos = 0
+# moeda = "BRL"
+servidores_na_vps = 4   # PROVISÓRIO
+nomes_incluidos = 4     # PROVISÓRIO
+pessoas_na_familia = 6  # PROVISÓRIO: conta quem assina
+chamadas_pela_vps = true

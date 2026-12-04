@@ -227,6 +227,58 @@ salvo onde se diz o contrário:
 
 Assim o dono testa tudo de verdade, com a chave geral desligada para o público.
 
+**Fechado na implementação (03/12, frente B, com o coordenador, a frota, o
+painel e o app).** O contrato completo, rota por rota e com os códigos de erro,
+está em `docs/implantar-contas.md` («A plataforma» e «O contrato da
+plataforma»). O que ele acrescenta a este desenho:
+
+- **O nome assinado:** `seele/nome/v1` ‖ nome em minúsculas ‖ código em **20
+  símbolos maiúsculos, sem hífen** (`nome_do_servidor::mensagem_assinada`). O
+  código tem tamanho fixo e vai no fim, então a mensagem se lê de um jeito só.
+  Nos JSON, o código sai sempre na forma de exibição
+  (`XXXXX-XXXXX-XXXXX-XXXXX`).
+- **A forma do nome** é `NomeDoServidor::ler`, no `seele-proto`, ao lado da
+  credencial: além das regras acima, recusa o que o convite curto
+  `seele://CÓDIGO` leria como código (chama o próprio
+  `uri::convite_curto_do_texto`), e lê maiúsculas como minúsculas.
+- **A credencial:** vale uma hora; quem confere aceita uma emissão até 2
+  minutos no futuro (relógio torto) e recusa uma que diga valer mais de uma
+  hora. A pública do serviço vai no `planos.toml` em base64url sem `=` (43
+  caracteres). `POST /v1/credencial` → `{credencial, vale_ate}`, 403
+  `sem_direito`; é emitida também com a chave geral desligada.
+- **Gerir o que existe vale com a chave desligada:** apontar ou largar um nome,
+  sair da família, pedir a credencial. Só o que contrata, compra ou cria dá
+  `403 premium_em_breve` (`POST /v1/assinatura`, `POST /v1/nomes`,
+  `POST /v1/familia/convites` e `/aceitar`).
+- **Os direitos de um membro de família** são só as chamadas pela VPS; a cota
+  de servidores e de nomes do plano fica com o titular **(escolha do
+  coordenador)**. O teto `pessoas_na_familia` conta o titular.
+- **Cancelar** (`DELETE /v1/assinatura`) pede ao provedor e responde 202; a
+  carência começa quando o aviso dele chega. Assim o estado continua mudando
+  só por aviso ou concessão. Uma concessão só o administrador revoga.
+- **As tabelas** ganharam `assinaturas.carencia_ate` e `nomes.vale_ate` (o fim
+  de um nome avulso ou concedido com prazo). Um nome `liberado` pode ser
+  reservado de novo.
+- **A chave do serviço** é recusada se outros usuários da máquina a leem; se o
+  `planos.toml` publica outra pública, o serviço não sobe. Ela entra no backup
+  cifrado com o banco.
+- **A rota interna da frota** (aprovada pelo coordenador):
+  `PUT /interno/v1/servidores-na-vps/{id}` (32 hex) com `{conta_titular: hex64,
+  codigo_do_servidor|null, host_da_frota, estado, bancado_por:
+  {assinatura_de: hex64}|{contribuicoes: true}}` → 204, idempotente; e
+  `GET /interno/v1/servidores-na-vps` → `{servidores:[{id, conta_titular,
+  estado, bancado, sem_bancar_desde, aparencia_pendente?}]}`. Autenticada pelos
+  cabeçalhos `Seele-Frota-Carimbo` (±300 s) e `Seele-Frota-Assinatura`
+  (Ed25519 da frota, `--chave-da-frota <hex64>`, sobre
+  `seele/frota/interno/v1\n` ‖ MÉTODO ‖ `\n` ‖ caminho ‖ `\n` ‖ carimbo ‖
+  `\n` ‖ SHA-256 cru do corpo). Sem a chave, 404.
+- **O aviso de que um servidor dormiu:** ao receber `estado = dormindo`, o
+  serviço manda ao titular o 6º e-mail («Seu servidor no SEELE está
+  dormindo»), com a data em que ele vira apagado (agora + `carencia_dias`).
+- **Os JSON que o painel lê** são os do contrato em `docs/implantar-contas.md`;
+  `GET /v1/plano` traz `premium_ligado` no topo e, em `atual`, também
+  `carencia_ate`, `origem` e `pela_familia`.
+
 ### C. A frota do SEELE (crate novo `crates/seele-frota`)
 
 Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.

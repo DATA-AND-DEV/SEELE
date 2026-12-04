@@ -28,5 +28,11 @@
     "assunto": "Sua conta SEELE foi apagada",
     "preCabecalho": "Sua identidade continua nos seus aparelhos e nas suas 24 palavras.",
     "bytesHtml": 10361
+  },
+  {
+    "id": "6-servidor-dormindo",
+    "assunto": "Seu servidor no SEELE está dormindo",
+    "preCabecalho": "Ninguém está bancando o servidor. Nada se perdeu, e há prazo para acordá-lo.",
+    "bytesHtml": 9898
   }
 ]
