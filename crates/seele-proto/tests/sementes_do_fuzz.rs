@@ -359,6 +359,27 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             ate: 1_798_761_600,
         }),
     );
+    // O 18: o selo do perfil (SEELE 2.0.2). O transporte é só um texto para
+    // o fio; quem o confere é o app de quem vê.
+    let selo = seele_proto::selo_do_perfil::SeloDoPerfil::novo(
+        &[5; 32],
+        seele_proto::selo_do_perfil::TipoDoSelo::Premium,
+        1_796_342_400,
+    )
+    .emitir(&ed25519_dalek::SigningKey::from_bytes(&[7; 32]));
+    controle.insert(
+        "cliente-publicar-selo".to_owned(),
+        quadro(&ClientMessage::PublicarSelo {
+            selo: Some(selo.clone()),
+        }),
+    );
+    controle.insert(
+        "servidor-selo-do-membro".to_owned(),
+        quadro(&ServerMessage::SeloDoMembro {
+            pessoa: seele_proto::ids::PersonId(3),
+            selo: Some(selo),
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

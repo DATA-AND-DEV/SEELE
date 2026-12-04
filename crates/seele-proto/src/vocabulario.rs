@@ -211,6 +211,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // publicado. Um par 17 não o recebe; o servidor corta a abertura dele
         // acima do teto com `ScreenShareOverHostUplink`, que ele entende.
         ServerMessage::TetoDaTela { .. } => 18,
+        // O selo do perfil (SEELE 2.0.2), de carona no mesmo 18. Um par 17
+        // não o recebe e desenha o perfil sem selo, como sempre.
+        ServerMessage::SeloDoMembro { .. } => 18,
     }
 }
 
@@ -349,6 +352,9 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::ReservadoAoImportador77 => NINGUEM,
         // O banner do servidor (SEELE 2.0.2): o 18.
         ClientMessage::RemoveServerBanner => 18,
+        // O selo do perfil (SEELE 2.0.2): o 18. Um app novo diante de um
+        // servidor 17 não publica selo.
+        ClientMessage::PublicarSelo { .. } => 18,
     }
 }
 

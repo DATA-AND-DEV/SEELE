@@ -609,7 +609,31 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
         // O 18: o banner do servidor (SEELE 2.0.2). Os bytes vão pelo fluxo
         // de imagem (ver `fluxo:pedido-de-imagem:enviar-ao-banner`).
         ("RemoveServerBanner", ClientMessage::RemoveServerBanner),
+        // O 18: o selo do perfil (SEELE 2.0.2).
+        (
+            "PublicarSelo",
+            ClientMessage::PublicarSelo {
+                selo: Some(selo_do_perfil()),
+            },
+        ),
+        (
+            "PublicarSelo.None",
+            ClientMessage::PublicarSelo { selo: None },
+        ),
     ]
+}
+
+/// Um selo de verdade (a assinatura Ed25519 é determinística): o
+/// `PremiumBeta` da pessoa de semente `0x05`, pela chave de teste `0x07`.
+fn selo_do_perfil() -> String {
+    seele_proto::selo_do_perfil::SeloDoPerfil::novo(
+        &ed25519_dalek::SigningKey::from_bytes(&[5; 32])
+            .verifying_key()
+            .to_bytes(),
+        seele_proto::selo_do_perfil::TipoDoSelo::PremiumBeta,
+        1_796_342_400,
+    )
+    .emitir(&ed25519_dalek::SigningKey::from_bytes(&[7; 32]))
 }
 
 /// O registro dos exemplares (a forma, não uma assinatura que confere).
@@ -1513,6 +1537,21 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 ate: 0,
             },
         ),
+        // O 18: o selo do perfil (SEELE 2.0.2).
+        (
+            "SeloDoMembro",
+            ServerMessage::SeloDoMembro {
+                pessoa: PersonId(3),
+                selo: Some(selo_do_perfil()),
+            },
+        ),
+        (
+            "SeloDoMembro.None",
+            ServerMessage::SeloDoMembro {
+                pessoa: PersonId(3),
+                selo: None,
+            },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -2367,7 +2406,22 @@ fn o_teto_da_tela_entra_no_18_depois_do_banner() {
     let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
     let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
     assert_eq!(posicao(do_servidor, "TetoDaTela"), 89);
-    assert_eq!(do_servidor.len(), 90);
-    assert_eq!(do_cliente.len(), 80);
+    assert_eq!(posicao(do_cliente, "RemoveServerBanner"), 79);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+}
+
+/// **O selo do perfil entra no 18** (SEELE 2.0.2), também de carona no número
+/// ainda não publicado: o `PublicarSelo` no ordinal 80 do cliente, logo depois
+/// do banner, e o `SeloDoMembro` no 90 do servidor, logo depois do teto da
+/// tela. São os últimos de cada lista.
+#[test]
+fn o_selo_do_perfil_entra_no_18_no_fim_das_listas() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_cliente, "PublicarSelo"), 80);
+    assert_eq!(posicao(do_servidor, "SeloDoMembro"), 90);
+    assert_eq!(do_cliente.len(), 81);
+    assert_eq!(do_servidor.len(), 91);
     assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
 }

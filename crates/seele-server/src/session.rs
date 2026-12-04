@@ -4239,6 +4239,12 @@ async fn run_session(
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
                     }
+                    // O selo do perfil (protocolo 18). Ainda sem guarda nem
+                    // difusão neste servidor: o selo é ignorado, e quem vê
+                    // desenha o perfil sem ele.
+                    ClientMessage::PublicarSelo { .. } => {
+                        tracing::debug!(person = %session.person, "um PublicarSelo: ainda não guardado");
+                    }
 
                     // ---- moderation ----
                     //

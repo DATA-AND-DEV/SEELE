@@ -272,6 +272,12 @@ use thiserror::Error;
 /// onde estão. **Um par 17 continua entrando** num servidor 18 e
 /// nunca recebe o banner ([`crate::vocabulario::desde`]); um app 18 diante de
 /// um servidor 17 negocia o 17 e não oferece trocar o banner.
+///
+/// De carona no mesmo 18, ainda não publicado: o teto da tela do uso justo
+/// (`ServerMessage::TetoDaTela`, 89) e **o selo do perfil**
+/// (`ClientMessage::PublicarSelo`, 80, e `ServerMessage::SeloDoMembro`, 90;
+/// a forma em [`crate::selo_do_perfil`]). Um par 17 não recebe nem publica
+/// selo: vê o perfil sem ele, como sempre.
 pub const PROTOCOL_VERSION: u8 = 18;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o

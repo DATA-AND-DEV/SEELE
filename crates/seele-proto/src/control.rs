@@ -2383,6 +2383,25 @@ pub enum ClientMessage {
     /// Só a um servidor que negociou 18 ou acima: um app novo diante de um
     /// servidor 17 não oferece trocar o banner.
     RemoveServerBanner,
+
+    // ---- o selo do perfil (protocolo 18, SEELE 2.0.2) ----
+    /// **Publica (ou tira) o selo do perfil de quem pede** (ordinal 80): o
+    /// transporte de um [`crate::selo_do_perfil::SeloDoPerfil`], como o
+    /// serviço de contas o emitiu, ou `None` para tirar.
+    ///
+    /// Sem campo de pessoa, como [`Self::GravarPerfil`]: o selo é sempre o de
+    /// quem está na sessão. O servidor **não confere a assinatura** (ele não
+    /// conhece a chave do serviço, e nem precisa: quem vê confere); ele só
+    /// recusa, calado, o selo que diz ser de outra identidade que não a da
+    /// sessão ([`crate::selo_do_perfil::SeloDoPerfil::ler_sem_conferir`]), e o
+    /// guarda na memória, sem disco, até a pessoa publicar outro. Até
+    /// [`crate::selo_do_perfil::MAX_TRANSPORTE`] bytes.
+    ///
+    /// Só a um servidor que negociou 18 ou acima.
+    PublicarSelo {
+        /// O transporte do selo, ou `None` para tirar.
+        selo: Option<String>,
+    },
 }
 
 /// Server to client.
@@ -3612,6 +3631,24 @@ pub enum ServerMessage {
         /// Quando o teto sai, em segundos UNIX, ou 0 para livre.
         ate: u64,
     },
+
+    // ---- o selo do perfil (protocolo 18, SEELE 2.0.2) ----
+    /// **O selo do perfil de um membro** (ordinal 90): o que ele publicou com
+    /// [`ClientMessage::PublicarSelo`], como veio, ou `None` quando ele o
+    /// tirou.
+    ///
+    /// Logo depois do aperto de mão, um por membro que tem selo guardado, e a
+    /// todos quando um muda. Quem recebe confere **no próprio app** a
+    /// assinatura do serviço oficial e a validade
+    /// ([`crate::selo_do_perfil::SeloDoPerfil::conferir`]) e, quando conhece a
+    /// chave da pessoa, que o selo é dela; qualquer falha é um perfil sem
+    /// selo, em silêncio. Só a quem negociou 18 ou acima.
+    SeloDoMembro {
+        /// De quem é.
+        pessoa: PersonId,
+        /// O transporte do selo, ou `None`.
+        selo: Option<String>,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3748,16 +3785,17 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 
 impl ListaDeCima for ClientMessage {
     // 74–77: reservado: importador do Discord, adiado — ADR 0077. 78: o
-    // `CegoRegistrar` (17). 79: o `RemoveServerBanner` (18).
-    const CONHECIDAS: u32 = 80;
+    // `CegoRegistrar` (17). 79: o `RemoveServerBanner` (18). 80: o
+    // `PublicarSelo` (18).
+    const CONHECIDAS: u32 = 81;
     const RESERVADAS: &'static [u32] = &[74, 75, 76, 77];
 }
 
 impl ListaDeCima for ServerMessage {
     // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
     // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
-    // `TetoDaTela` (18).
-    const CONHECIDAS: u32 = 90;
+    // `TetoDaTela` (18). 90: o `SeloDoMembro` (18).
+    const CONHECIDAS: u32 = 91;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4412,6 +4450,7 @@ impl Validate for ClientMessage {
             | Self::ReservadoAoImportador76
             | Self::ReservadoAoImportador77 => Err(ControlError::Reservado),
             Self::RemoveServerBanner => Ok(()),
+            Self::PublicarSelo { selo } => check_selo(selo.as_deref()),
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4808,6 +4847,7 @@ impl Validate for ServerMessage {
                 quadros,
                 ate,
             } => check_teto_da_tela(*altura, *quadros, *ate),
+            Self::SeloDoMembro { selo, .. } => check_selo(selo.as_deref()),
         }
     }
 }
@@ -4830,6 +4870,17 @@ fn validar_perfil_publico(perfil: &crate::perfil::PerfilPublico) -> Result<(), C
         }
     }
     Ok(())
+}
+
+/// O selo do perfil (protocolo 18): só o teto de forma, antes de alocar. Não
+/// confere a assinatura nem a forma de dentro: quem decide se o selo vale é o
+/// app de quem vê (`selo_do_perfil::SeloDoPerfil::conferir`).
+fn check_selo(selo: Option<&str>) -> Result<(), ControlError> {
+    match selo {
+        None => Ok(()),
+        Some("") => Err(ControlError::FieldOutOfRange { field: "selo" }),
+        Some(selo) => check_bounds("selo", selo.len(), crate::selo_do_perfil::MAX_TRANSPORTE),
+    }
 }
 
 /// O teto da tela (protocolo 18): livre é tudo zero; com teto, uma altura que
@@ -6214,6 +6265,89 @@ mod teto_da_tela_tests {
     }
 }
 
+/// O selo do perfil (protocolo 18): vai e volta como veio, tem teto nos dois
+/// sentidos, e nasce no 18.
+#[cfg(test)]
+mod selo_do_perfil_tests {
+    use super::*;
+
+    fn um_selo() -> String {
+        crate::selo_do_perfil::SeloDoPerfil::novo(
+            &[5; 32],
+            crate::selo_do_perfil::TipoDoSelo::PremiumBeta,
+            1_796_342_400,
+        )
+        .emitir(&ed25519_dalek::SigningKey::from_bytes(&[7; 32]))
+    }
+
+    #[test]
+    fn o_selo_vai_e_volta_nos_dois_sentidos() {
+        for selo in [Some(um_selo()), None] {
+            let publicar = ClientMessage::PublicarSelo { selo: selo.clone() };
+            assert_eq!(
+                decode::<ClientMessage>(&encode(&publicar).unwrap()).unwrap(),
+                publicar
+            );
+            let do_membro = ServerMessage::SeloDoMembro {
+                pessoa: PersonId(9),
+                selo,
+            };
+            assert_eq!(
+                decode::<ServerMessage>(&encode(&do_membro).unwrap()).unwrap(),
+                do_membro
+            );
+        }
+    }
+
+    #[test]
+    fn um_selo_grande_demais_ou_vazio_e_recusado_nas_duas_direcoes() {
+        let grande = "A".repeat(crate::selo_do_perfil::MAX_TRANSPORTE + 1);
+        let publicar = ClientMessage::PublicarSelo {
+            selo: Some(grande.clone()),
+        };
+        assert!(matches!(
+            encode(&publicar),
+            Err(ControlError::FieldTooLong { field: "selo", .. })
+        ));
+        let mut quadro = vec![PROTOCOL_VERSION];
+        quadro = postcard::to_extend(&publicar, quadro).unwrap();
+        assert!(matches!(
+            decode::<ClientMessage>(&quadro),
+            Err(ControlError::FieldTooLong { field: "selo", .. })
+        ));
+        let vazio = ServerMessage::SeloDoMembro {
+            pessoa: PersonId(1),
+            selo: Some(String::new()),
+        };
+        assert_eq!(
+            encode(&vazio),
+            Err(ControlError::FieldOutOfRange { field: "selo" })
+        );
+        // O teto é de forma: um texto que não é selo atravessa, e quem vê o
+        // descarta ao conferir.
+        let qualquer = ServerMessage::SeloDoMembro {
+            pessoa: PersonId(1),
+            selo: Some("nao-e-selo".into()),
+        };
+        assert!(encode(&qualquer).is_ok());
+    }
+
+    #[test]
+    fn o_selo_nasce_no_18() {
+        assert_eq!(
+            crate::vocabulario::desde(&ServerMessage::SeloDoMembro {
+                pessoa: PersonId(1),
+                selo: None,
+            }),
+            18
+        );
+        assert_eq!(
+            crate::vocabulario::desde_do_cliente(&ClientMessage::PublicarSelo { selo: None }),
+            18
+        );
+    }
+}
+
 /// O banner do servidor (protocolo 18): a referência vai e volta, o teto é o
 /// da capa, e o verbo de tirar não leva nada.
 #[cfg(test)]
@@ -6708,9 +6842,10 @@ mod o_vocabulario_e_a_versao {
             // (N11, a vez de oferecer), no mesmo 15. 70–73: o servidor cego,
             // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
             // Discord, adiado — ADR 0077. 78: o `CegoRegistrar`, no 17 (a lista
-            // de quem tem a chave). 79: o `SetServerBanner`, no 18.
+            // de quem tem a chave). 79: o `SetServerBanner`, no 18. 80: o
+            // `PublicarSelo`, também no 18 (o selo do perfil).
             ultima_variante::<ClientMessage>(),
-            79,
+            80,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -6720,9 +6855,10 @@ mod o_vocabulario_e_a_versao {
             // 78–85: o servidor cego, no 16 (a 2.0, ADR 0076). 86: reservado:
             // importador do Discord, adiado — ADR 0077. 87: a `CegoLista`, no
             // 17 (a lista de quem tem a chave). 88: o `ServerBannerChanged`,
-            // no 18. 89: o `TetoDaTela`, também no 18 (o uso justo).
+            // no 18. 89: o `TetoDaTela`, também no 18 (o uso justo). 90: o
+            // `SeloDoMembro`, também no 18 (o selo do perfil).
             ultima_variante::<ServerMessage>(),
-            89,
+            90,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -6883,7 +7019,8 @@ mod o_vocabulario_e_a_versao {
         // v2.0.1): o `RemoveServerBanner` (79) e o `ServerBannerChanged` (88);
         // os bytes vão pelo fluxo de imagem (`EnviarAoBanner`, `LerDoBanner`).
         // E, de carona no mesmo 18 ainda não publicado, o `TetoDaTela` (89),
-        // o uso justo de tráfego.
+        // o uso justo de tráfego, e o selo do perfil: `PublicarSelo` (80) e
+        // `SeloDoMembro` (90).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
             18,
@@ -7544,7 +7681,9 @@ mod mesa_de_texto {
                     // O 17: a lista de quem tem a chave.
                     "CegoRegistrar",
                     // O 18: o banner do servidor.
-                    "RemoveServerBanner"
+                    "RemoveServerBanner",
+                    // O 18: o selo do perfil.
+                    "PublicarSelo"
                 ][..]
             )
         );
@@ -7581,7 +7720,9 @@ mod mesa_de_texto {
                     // O 18: o banner do servidor.
                     "ServerBannerChanged",
                     // O 18: o uso justo de tráfego.
-                    "TetoDaTela"
+                    "TetoDaTela",
+                    // O 18: o selo do perfil.
+                    "SeloDoMembro"
                 ][..]
             )
         );

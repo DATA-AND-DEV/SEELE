@@ -305,6 +305,65 @@ pub struct PerfilNaTela {
     pub capa: Option<ImagemNaTela>,
 }
 
+/// **Um selo do perfil como a casca o desenha** (protocolo 18): de quem, qual
+/// e o nome que se lê em voz alta. Só existe para um selo que **conferiu**
+/// ([`selos_na_tela`]); o que não confere não chega à casca.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SeloNaTela {
+    /// De quem é.
+    pub pessoa: u64,
+    /// `premium` ou `premium_beta`.
+    pub tipo: &'static str,
+    /// «Premium» ou «Premium · Beta tester».
+    pub nome: &'static str,
+}
+
+/// **Os selos que valem agora**, em ordem de pessoa: cada transporte guardado
+/// na sala conferido contra a chave do serviço (`chave_do_servico`), no
+/// instante `agora` (segundos Unix).
+///
+/// O desenho do selo pede que quem vê confira também que ele é **daquela**
+/// pessoa. O app só conhece a chave de uma pessoa — a dele mesmo
+/// (`minha_chave`, conferida contra o selo de `eu`) —; a dos outros quem
+/// conhece é o servidor, que recusa guardar o selo que diz ser de outra
+/// identidade que não a da sessão que o publica (`seele-server`). Copiar o
+/// selo de alguém, portanto, não passa nem pelo servidor nem, no próprio
+/// perfil, pelo app.
+///
+/// Sem chave do serviço, nenhum selo. Qualquer falha é um perfil sem selo, em
+/// silêncio.
+#[must_use]
+pub fn selos_na_tela(
+    selos: &std::collections::BTreeMap<seele_proto::ids::PersonId, String>,
+    chave_do_servico: Option<&[u8; 32]>,
+    eu: Option<seele_proto::ids::PersonId>,
+    minha_chave: Option<&[u8; 32]>,
+    agora: u64,
+) -> Vec<SeloNaTela> {
+    use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
+    let Some(chave) = chave_do_servico else {
+        return Vec::new();
+    };
+    selos
+        .iter()
+        .filter_map(|(pessoa, transporte)| {
+            let selo = match (Some(*pessoa) == eu, minha_chave) {
+                (true, Some(minha)) => SeloDoPerfil::conferir_de(transporte, chave, minha, agora),
+                _ => SeloDoPerfil::conferir(transporte, chave, agora),
+            }
+            .ok()?;
+            Some(SeloNaTela {
+                pessoa: pessoa.0,
+                tipo: match selo.tipo {
+                    TipoDoSelo::Premium => "premium",
+                    TipoDoSelo::PremiumBeta => "premium_beta",
+                },
+                nome: selo.tipo.nome_acessivel(),
+            })
+        })
+        .collect()
+}
+
 /// O perfil do fio, na forma da casca.
 #[must_use]
 pub fn perfil_na_tela(perfil: &seele_proto::perfil::PerfilPublico) -> PerfilNaTela {
@@ -412,6 +471,93 @@ const TODAS: [RecusaDePerfil; 7] = [
 /// O nome com que a camada de transporte (`Transfers::imagem_de_mod`) recusa,
 /// **antes** de abrir o fluxo, um pedido que o servidor negociado não conhece.
 pub const NOME_DO_SERVIDOR_ANTIGO: &str = "servidor-antigo";
+
+#[cfg(test)]
+mod testes_do_selo {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use seele_proto::ids::PersonId;
+    use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo, VALIDADE};
+    use std::collections::BTreeMap;
+
+    const AGORA: u64 = 1_796_342_400;
+
+    fn servico() -> SigningKey {
+        SigningKey::from_bytes(&[7; 32])
+    }
+
+    fn chave_de(semente: u8) -> [u8; 32] {
+        SigningKey::from_bytes(&[semente; 32])
+            .verifying_key()
+            .to_bytes()
+    }
+
+    fn selo(de: u8, tipo: TipoDoSelo, assinado_por: &SigningKey) -> String {
+        SeloDoPerfil::novo(&chave_de(de), tipo, AGORA).emitir(assinado_por)
+    }
+
+    #[test]
+    fn so_o_que_confere_chega_a_casca() {
+        let publica = servico().verifying_key().to_bytes();
+        let falso = SigningKey::from_bytes(&[8; 32]);
+        let mut selos = BTreeMap::new();
+        selos.insert(PersonId(1), selo(1, TipoDoSelo::Premium, &servico()));
+        selos.insert(PersonId(2), selo(2, TipoDoSelo::PremiumBeta, &servico()));
+        // Assinado por outra chave: sem selo.
+        selos.insert(PersonId(3), selo(3, TipoDoSelo::Premium, &falso));
+        // Lixo: sem selo.
+        selos.insert(PersonId(4), "nao-e-selo".to_owned());
+        let vistos = selos_na_tela(&selos, Some(&publica), None, None, AGORA);
+        assert_eq!(
+            vistos,
+            vec![
+                SeloNaTela {
+                    pessoa: 1,
+                    tipo: "premium",
+                    nome: "Premium"
+                },
+                SeloNaTela {
+                    pessoa: 2,
+                    tipo: "premium_beta",
+                    nome: "Premium · Beta tester"
+                },
+            ]
+        );
+        // Vencido: some sem mensagem nenhuma.
+        assert!(selos_na_tela(&selos, Some(&publica), None, None, AGORA + VALIDADE).is_empty());
+        // Sem chave do serviço: nenhum.
+        assert!(selos_na_tela(&selos, None, None, None, AGORA).is_empty());
+    }
+
+    #[test]
+    fn o_proprio_selo_e_conferido_contra_a_propria_chave() {
+        let publica = servico().verifying_key().to_bytes();
+        let mut selos = BTreeMap::new();
+        // O selo de outra pessoa (semente 9) posto no meu lugar.
+        selos.insert(PersonId(1), selo(9, TipoDoSelo::Premium, &servico()));
+        let minha = chave_de(1);
+        assert!(selos_na_tela(
+            &selos,
+            Some(&publica),
+            Some(PersonId(1)),
+            Some(&minha),
+            AGORA
+        )
+        .is_empty());
+        selos.insert(PersonId(1), selo(1, TipoDoSelo::Premium, &servico()));
+        assert_eq!(
+            selos_na_tela(
+                &selos,
+                Some(&publica),
+                Some(PersonId(1)),
+                Some(&minha),
+                AGORA
+            )
+            .len(),
+            1
+        );
+    }
+}
 
 #[cfg(test)]
 mod testes {

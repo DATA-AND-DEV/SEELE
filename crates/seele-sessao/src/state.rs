@@ -555,6 +555,14 @@ pub struct Room {
     /// mapa de cima é trocado, como `Membros`: uma lista pela metade não apaga
     /// o perfil de quem ainda não chegou.
     perfis_chegando: Option<BTreeMap<PersonId, seele_proto::perfil::PerfilPublico>>,
+    /// **O selo do perfil de cada membro que publicou um** (protocolo 18,
+    /// `ServerMessage::SeloDoMembro`): o transporte como veio, **sem
+    /// conferir**. Quem confere é quem desenha
+    /// ([`crate::perfil::selos_na_tela`]), com a chave do serviço e o relógio
+    /// de agora: um selo que venceu enquanto a sala estava aberta some no
+    /// próximo desenho, sem precisar de mensagem. Muda a
+    /// [`Self::perfis_marca`], como um perfil.
+    pub selos: BTreeMap<PersonId, String>,
     /// **A marca dos perfis**: sobe a cada `Perfis` fechado, `PerfilMudou` e
     /// reabertura que apagou algum. O mesmo acordo do `cargos_revision`: a
     /// casca guarda a última que desenhou e relê os perfis quando ela anda. Da
@@ -831,6 +839,11 @@ impl Room {
         }
         self.perfis.clear();
         self.perfis_chegando = None;
+        // Os selos, pela mesma razão: o servidor reapresenta os que guarda.
+        if !self.selos.is_empty() {
+            self.perfis_marca = self.perfis_marca.wrapping_add(1);
+        }
+        self.selos.clear();
         self.pendencia_do_perfil.clear();
         self.recusas_de_perfil.clear();
         // A lista de banidos é de uma conexão: a seguinte pede de novo. E uma
@@ -2208,6 +2221,23 @@ impl Room {
                 self.perfis.insert(perfil.pessoa, perfil.clone());
                 self.perfis_marca = self.perfis_marca.wrapping_add(1);
                 changed.perfis = true;
+            }
+            // O selo do perfil (protocolo 18): guardado como veio; `None` o
+            // tira. Conferido só por quem desenha.
+            ServerMessage::SeloDoMembro { pessoa, selo } => {
+                let antes = self.selos.get(pessoa).cloned();
+                match selo {
+                    Some(selo) => {
+                        self.selos.insert(*pessoa, selo.clone());
+                    }
+                    None => {
+                        self.selos.remove(pessoa);
+                    }
+                }
+                if antes.as_ref() != selo.as_ref() {
+                    self.perfis_marca = self.perfis_marca.wrapping_add(1);
+                    changed.perfis = true;
+                }
             }
             ServerMessage::PerfilRecusado { motivo, campos } => {
                 self.recusas_de_perfil.push(RecusaDoPerfil {
@@ -4052,6 +4082,56 @@ mod apelido_para_a_faixa_testes {
 #[cfg(test)]
 mod tags_testes {
     use super::*;
+    /// O selo do perfil (protocolo 18): guardado como veio, tirado pelo
+    /// `None`, a marca dos perfis anda só quando muda, e uma sessão nova o
+    /// esquece.
+    #[test]
+    fn o_selo_do_membro_e_guardado_tirado_e_esquecido_na_sessao_nova() {
+        let mut room = Room::new();
+        let marca = room.perfis_marca;
+        let veio = room.apply(&ServerMessage::SeloDoMembro {
+            pessoa: PersonId(4),
+            selo: Some("um.selo".into()),
+        });
+        assert!(veio.perfis);
+        assert_eq!(
+            room.selos.get(&PersonId(4)).map(String::as_str),
+            Some("um.selo")
+        );
+        assert_ne!(room.perfis_marca, marca);
+        let marca = room.perfis_marca;
+        let de_novo = room.apply(&ServerMessage::SeloDoMembro {
+            pessoa: PersonId(4),
+            selo: Some("um.selo".into()),
+        });
+        assert!(!de_novo.perfis);
+        assert_eq!(room.perfis_marca, marca);
+        room.apply(&ServerMessage::SeloDoMembro {
+            pessoa: PersonId(4),
+            selo: None,
+        });
+        assert!(room.selos.is_empty());
+        room.apply(&ServerMessage::SeloDoMembro {
+            pessoa: PersonId(5),
+            selo: Some("outro.selo".into()),
+        });
+        let marca = room.perfis_marca;
+        room.adopt(
+            &SessionInfo {
+                id: SessionId(2),
+                person: PersonId(7),
+                ssrc: Ssrc(700),
+                server: "Casa".into(),
+                voice_rooms: Vec::new(),
+                channels: Vec::new(),
+                permissions: Vec::new(),
+            },
+            "marcela",
+        );
+        assert!(room.selos.is_empty());
+        assert_ne!(room.perfis_marca, marca);
+    }
+
     #[test]
     fn tags_apresentacao_nao_muda_alias_ssrc_nem_snapshot() {
         let mut room = Room::new();
