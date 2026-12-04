@@ -170,7 +170,70 @@ pub fn entrada_lida(texto: &str) -> serde_json::Value {
         Entrada::CodigoDoServidorComErro(erro) => serde_json::json!({
             "CodigoDoServidorComErro": MotivoDoCodigoDoServidor::de(&erro)
         }),
+        Entrada::NomeDoServidor(link) => serde_json::json!({
+            "NomeDoServidor": {
+                "nome": link.nome.to_string(),
+                "convite": link.token,
+                "sala": link.voice_room,
+                "versao": link.versao,
+            }
+        }),
     }
+}
+
+/// **A conferência de um nome resolvido, na página** (emenda de 03/12/2026 ao
+/// ADR 0069): a mesma do app (`seele_core::conta::nomes`), pelo `.wasm`.
+///
+/// A página busca `GET /v1/resolver/{nome}` e manda aqui
+/// `{"link": "seele://nome…", "chave": "<base64url>", "resposta": {nome,
+/// codigo, assinatura}}`. Devolve `{"nome", "codigo", "convite_curto"}`, com
+/// o convite curto do código e a consulta do link, por onde a página segue
+/// como num código de servidor; ou `{"erro"}` com `"NomeInvalido"` (o link não
+/// é um nome), `"NomeSemChave"` (sem a chave do serviço) ou `"NomeNaoConfere"`
+/// (outro nome, o código que não lê, a assinatura que não é do serviço).
+#[must_use]
+pub fn nome_conferido(pedido: &str) -> serde_json::Value {
+    use seele_proto::codigo_do_servidor::CodigoDoServidor;
+    use seele_proto::nome_do_servidor::{conferir_apontamento, NomeDoServidor};
+    let erro = |nome: &str| serde_json::json!({ "erro": nome });
+    let Ok(pedido) = serde_json::from_str::<serde_json::Value>(pedido) else {
+        return erro("NomeInvalido");
+    };
+    let texto = |valor: &serde_json::Value, campo: &str| {
+        valor
+            .get(campo)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let Some(Ok(link)) = seele_proto::uri::convite_por_nome_do_texto(&texto(&pedido, "link"))
+    else {
+        return erro("NomeInvalido");
+    };
+    let Ok(chave) =
+        seele_proto::credencial_premium::chave_publica_do_texto(&texto(&pedido, "chave"))
+    else {
+        return erro("NomeSemChave");
+    };
+    let resposta = pedido.get("resposta").unwrap_or(&serde_json::Value::Null);
+    let conferido = NomeDoServidor::ler(&texto(resposta, "nome"))
+        .ok()
+        .filter(|nome| *nome == link.nome)
+        .and_then(|_| CodigoDoServidor::ler(&texto(resposta, "codigo")).ok())
+        .filter(|codigo| {
+            conferir_apontamento(&chave, &link.nome, codigo, &texto(resposta, "assinatura")).is_ok()
+        });
+    let Some(codigo) = conferido else {
+        return erro("NomeNaoConfere");
+    };
+    let Ok(convite_curto) = link.com_codigo(codigo).link_do_app() else {
+        return erro("NomeInvalido");
+    };
+    serde_json::json!({
+        "nome": link.nome.to_string(),
+        "codigo": codigo.to_string(),
+        "convite_curto": convite_curto,
+    })
 }
 
 /// Um link curto lido, para a página: `{"codigo", "convite", "sala", "versao",
@@ -871,5 +934,86 @@ mod o_sinal {
             entrada_lida(&comum),
             serde_json::json!({ "Convite": comum })
         );
+    }
+
+    /// **O convite por nome na página** (emenda de 03/12/2026 ao ADR 0069): a
+    /// leitura do desktop, e a conferência da resposta do serviço pelo `.wasm`.
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "num teste, o pânico é o relatório")]
+    fn a_pagina_le_o_nome_e_confere_a_resposta_do_servico() {
+        use seele_proto::codigo_do_servidor::CodigoDoServidor;
+        use seele_proto::nome_do_servidor::{assinar_apontamento, NomeDoServidor};
+        assert_eq!(
+            entrada_lida("seele://serginho?convite=7k4m"),
+            serde_json::json!({ "NomeDoServidor": {
+                "nome": "serginho", "convite": "7K4M", "sala": null, "versao": null,
+            } })
+        );
+        let servico = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let chave = seele_proto::credencial_premium::chave_publica_em_texto(
+            &servico.verifying_key().to_bytes(),
+        );
+        let codigo = CodigoDoServidor::ler(DO_SERVIDOR).unwrap();
+        let assinado = |nome: &str| {
+            assinar_apontamento(&servico, &NomeDoServidor::ler(nome).unwrap(), &codigo)
+        };
+        let pedido = |link: &str, chave: &str, nome: &str, assinatura: String| {
+            serde_json::json!({
+                "link": link,
+                "chave": chave,
+                "resposta": { "nome": nome, "codigo": DO_SERVIDOR, "assinatura": assinatura },
+            })
+            .to_string()
+        };
+        assert_eq!(
+            nome_conferido(&pedido(
+                "seele://serginho?convite=7k4m",
+                &chave,
+                "serginho",
+                assinado("serginho")
+            )),
+            serde_json::json!({
+                "nome": "serginho",
+                "codigo": DO_SERVIDOR,
+                "convite_curto": format!("seele://{DO_SERVIDOR}?convite=7K4M"),
+            })
+        );
+        for (link, chave_, nome, assinatura, erro) in [
+            (
+                "seele://serginho",
+                chave.as_str(),
+                "outro",
+                assinado("outro"),
+                "NomeNaoConfere",
+            ),
+            (
+                "seele://serginho",
+                chave.as_str(),
+                "serginho",
+                assinado("outro"),
+                "NomeNaoConfere",
+            ),
+            (
+                "seele://serginho",
+                "",
+                "serginho",
+                assinado("serginho"),
+                "NomeSemChave",
+            ),
+            (
+                "seele://serginho:8383",
+                chave.as_str(),
+                "serginho",
+                assinado("serginho"),
+                "NomeInvalido",
+            ),
+        ] {
+            assert_eq!(
+                nome_conferido(&pedido(link, chave_, nome, assinatura))["erro"],
+                erro,
+                "{link} {nome}"
+            );
+        }
+        assert_eq!(nome_conferido("não é json")["erro"], "NomeInvalido");
     }
 }
