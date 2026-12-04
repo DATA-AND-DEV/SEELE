@@ -22,6 +22,8 @@ pub enum RelayDoCaminho {
         /// O nome do amigo, como quem liga o guarda.
         nome: String,
     },
+    /// O retransmissor do SEELE (Premium, desenho de 03/12/2026, pedaço D).
+    DoSeele,
 }
 
 impl RelayDoCaminho {
@@ -32,6 +34,7 @@ impl RelayDoCaminho {
             seele_core::enlace::RelayNoCaminho::SuaCloudflare => Self::SeuRelay,
             seele_core::enlace::RelayNoCaminho::DeQuemHospeda => Self::DeQuemHospeda,
             seele_core::enlace::RelayNoCaminho::PonteDeAmigo { nome } => Self::Ponte { nome },
+            seele_core::enlace::RelayNoCaminho::DoSeele => Self::DoSeele,
         }
     }
 
@@ -41,7 +44,7 @@ impl RelayDoCaminho {
     pub fn ponte(&self) -> Option<&str> {
         match self {
             Self::Ponte { nome } => Some(nome),
-            Self::SeuRelay | Self::DeQuemHospeda => None,
+            Self::SeuRelay | Self::DeQuemHospeda | Self::DoSeele => None,
         }
     }
 }
@@ -59,6 +62,7 @@ pub fn tipos() -> Vec<&'static str> {
         RelayDoCaminho::Ponte {
             nome: String::new(),
         },
+        RelayDoCaminho::DoSeele,
     ];
     todos
         .iter()
@@ -66,6 +70,7 @@ pub fn tipos() -> Vec<&'static str> {
             RelayDoCaminho::SeuRelay => "SeuRelay",
             RelayDoCaminho::DeQuemHospeda => "DeQuemHospeda",
             RelayDoCaminho::Ponte { .. } => "Ponte",
+            RelayDoCaminho::DoSeele => "DoSeele",
         })
         .collect()
 }
@@ -84,6 +89,10 @@ mod testes {
         assert_eq!(
             RelayDoCaminho::de(RelayNoCaminho::DeQuemHospeda),
             RelayDoCaminho::DeQuemHospeda
+        );
+        assert_eq!(
+            RelayDoCaminho::de(RelayNoCaminho::DoSeele),
+            RelayDoCaminho::DoSeele
         );
         assert_eq!(
             RelayDoCaminho::de(RelayNoCaminho::PonteDeAmigo {
@@ -129,6 +138,6 @@ mod testes {
 
     #[test]
     fn a_lista_dos_tipos_e_a_que_atravessa() {
-        assert_eq!(tipos(), ["SeuRelay", "DeQuemHospeda", "Ponte"]);
+        assert_eq!(tipos(), ["SeuRelay", "DeQuemHospeda", "Ponte", "DoSeele"]);
     }
 }

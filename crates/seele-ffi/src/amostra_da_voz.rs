@@ -118,6 +118,7 @@ impl ParDaVoz {
             relay: par.relay.map(|relay| match relay {
                 seele_core::enlace::TipoDeRelay::SuaCloudflare => "relay_cloudflare",
                 seele_core::enlace::TipoDeRelay::Repasse => "ponte",
+                seele_core::enlace::TipoDeRelay::DoSeele => "relay_do_seele",
             }),
         }
     }

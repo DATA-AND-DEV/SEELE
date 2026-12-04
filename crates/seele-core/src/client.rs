@@ -3998,7 +3998,8 @@ fn prazo_do_toque(prazo_s: u16) -> std::time::Duration {
 fn nome_da_ponte(relay: Option<seele_enlace::OrigemDoRelay>) -> Option<String> {
     match relay {
         Some(seele_enlace::OrigemDoRelay::Repasse { nome }) => Some(nome),
-        Some(seele_enlace::OrigemDoRelay::SuaCloudflare) | None => None,
+        Some(seele_enlace::OrigemDoRelay::SuaCloudflare | seele_enlace::OrigemDoRelay::DoSeele)
+        | None => None,
     }
 }
 

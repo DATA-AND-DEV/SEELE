@@ -28,6 +28,9 @@ pub enum RelayNoCaminho {
     /// O relay da Cloudflare de quem hospeda («pelo relay de quem hospeda»):
     /// quem liga não alocou nada.
     DeQuemHospeda,
+    /// O retransmissor do SEELE (Premium, desenho de 03/12/2026, pedaço D):
+    /// «pelo retransmissor do SEELE».
+    DoSeele,
 }
 
 impl Enlace {
@@ -42,6 +45,7 @@ impl Enlace {
         match visto.relay {
             Some(OrigemDoRelay::SuaCloudflare) => Some(RelayNoCaminho::SuaCloudflare),
             Some(OrigemDoRelay::Repasse { nome }) => Some(RelayNoCaminho::PonteDeAmigo { nome }),
+            Some(OrigemDoRelay::DoSeele) => Some(RelayNoCaminho::DoSeele),
             None => self
                 .relay_da_sessao
                 .lock()

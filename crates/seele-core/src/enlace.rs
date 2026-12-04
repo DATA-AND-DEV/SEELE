@@ -1408,6 +1408,8 @@ pub enum TipoDeRelay {
     SuaCloudflare,
     /// O repasse do app de um amigo.
     Repasse,
+    /// O retransmissor do SEELE (Premium).
+    DoSeele,
 }
 
 impl TipoDeRelay {
@@ -1415,6 +1417,7 @@ impl TipoDeRelay {
         match origem {
             OrigemDoRelay::SuaCloudflare => Self::SuaCloudflare,
             OrigemDoRelay::Repasse { .. } => Self::Repasse,
+            OrigemDoRelay::DoSeele => Self::DoSeele,
         }
     }
 }

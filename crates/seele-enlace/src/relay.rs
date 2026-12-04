@@ -54,6 +54,10 @@ pub enum OrigemDoRelay {
         /// O nome do amigo, como quem liga o conhece.
         nome: String,
     },
+    /// **O retransmissor do SEELE** (Premium, desenho de 03/12/2026, pedaço
+    /// D): o `seele-repasse` em modo serviço, na frota do SEELE, com a
+    /// credencial do par emitida a quem apresentou a credencial Premium.
+    DoSeele,
 }
 
 /// Um relay TURN com credencial, pronto para alocar.
