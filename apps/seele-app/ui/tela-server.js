@@ -1456,6 +1456,13 @@ function fraseDeIcone(falha) {
     const teto = emKibibytes(falha.IconTooBig.limit_bytes);
     return `Imagem grande demais.\nO máximo é ${teto}.`;
   }
+  // As recusas do passo de recorte (2.0.2) são as da foto do perfil: o HEIC
+  // pelo nome, o arquivo grande demais, a imagem que mudou no meio.
+  // Só essas: as outras (a conexão, a permissão) seguem com a frase de sempre.
+  const doRecorte = FRASES_DOS_PERFIS.imagem;
+  const recusasDoRecorte = ["Heic", "TipoRecusado", "ImagemVazia", "ImagemGrandeDemais", "ArquivoIlegivel", "Mudou"];
+  if (typeof falha === "string" && recusasDoRecorte.includes(falha)) return doRecorte[falha];
+  if (falha && typeof falha === "object" && falha.ImagemGrandeDemais) return doRecorte.ImagemGrandeDemais;
   return fraseDeErro(falha);
 }
 
@@ -1500,16 +1507,32 @@ async function renomearServidor() {
   await atualizarServer();
 }
 
-/** Abre o seletor do sistema e põe o que a pessoa escolher. */
+/**
+ * **Abre o seletor, depois o recorte, e põe o pedaço escolhido** (2.0.2, pedido
+ * do dono: «o recorte da imagem do servidor»). O mesmo passo da foto do perfil
+ * (`camada-recorte.js`), com a moldura quadrada: arrastar e aproximar, e
+ * Confirmar direto pega o centro. Quem corta é o Rust, sobre os bytes de
+ * origem (`recorte::icone_do_servidor`, ou o `.wasm` no navegador), e depois
+ * a escada do ícone até 256 px e 8 KiB.
+ */
 async function escolherIcone() {
   const botao = $("server-icone-escolher");
   $("server-servidor-erro").hidden = true;
   botao.disabled = true;
   try {
-    // `false` é ter fechado o seletor sem escolher, que é o desfecho mais
-    // comum de todos e não é falha nenhuma.
-    if (await invoke("escolher_icone_do_server")) {
-      anunciar("Imagem do servidor trocada.");
+    // `escolheu: false` é ter fechado o seletor sem escolher, que é o desfecho
+    // mais comum de todos e não é falha nenhuma.
+    const escolhida = await invoke("escolher_imagem_do_server_para_recortar");
+    if (escolhida?.escolheu) {
+      const recorte = await recortarAImagem({ lado: "Servidor", ...escolhida });
+      if (!recorte) {
+        // Cancelou o recorte: nada muda, e os bytes que esperavam são soltos.
+        invoke("esquecer_imagem_a_recortar", { alca: escolhida.alca })
+          .catch((falha) => console.warn("esquecer_imagem_a_recortar:", falha));
+      } else {
+        await invoke("aplicar_imagem_recortada_do_server", { alca: escolhida.alca, recorte });
+        anunciar("Imagem do servidor trocada.");
+      }
     }
   } catch (falha) {
     erroDoServidor(falha);

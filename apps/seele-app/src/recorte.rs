@@ -152,9 +152,121 @@ pub(crate) fn recortada(
     })
 }
 
+/// **A imagem do servidor, recortada e virada num ícone que cabe** (2.0.2,
+/// pedido do dono: «o recorte da imagem do servidor»).
+///
+/// O mesmo passo da foto do perfil — a moldura quadrada da camada de recorte,
+/// e quem corta é o Rust, sobre os bytes de origem que esperam aqui —, e depois
+/// a escada de sempre do ícone (`icone::encolher`), até o teto do protocolo:
+/// `MAX_SERVER_ICON_LEN` (8 KiB) e 256 px de lado. O pedaço passa antes pelo
+/// teto da foto do perfil (512 px), que é a mesma conta que o navegador faz
+/// pelo `.wasm` (`perfil_recortar` e `perfil_icone`, em `ponte-web.js`):
+/// as duas cascas chegam ao mesmo ícone pelo mesmo código.
+///
+/// Uma imagem animada vira o primeiro quadro, parado: o ícone do servidor é um
+/// PNG.
+///
+/// Decodifica a imagem: chame fora da linha principal.
+///
+/// # Errors
+///
+/// Os de [`recortada`]: [`ErroDoPerfil::Mudou`] para um recorte sem pixel
+/// nenhum dentro da imagem, e [`ErroDoPerfil::TipoRecusado`] para o que não
+/// decodifica ou não vira ícone em degrau nenhum.
+pub(crate) fn icone_do_servidor(bytes: &[u8], recorte: Recorte) -> Result<Vec<u8>, ErroDoPerfil> {
+    let pedaco = recortada(bytes, false, recorte)?;
+    crate::icone::encolher(&pedaco).ok_or(ErroDoPerfil::TipoRecusado)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// **O ícone do servidor é o pedaço escolhido**, quadrado, dentro do lado
+    /// e do teto do protocolo, e da cor do pedaço — não a imagem inteira
+    /// encolhida, que era o que a 2.0.1 mandava.
+    #[test]
+    fn o_icone_do_servidor_e_o_pedaco_quadrado_dentro_do_teto() {
+        let original = png(1200, 600);
+        // A metade direita, azul: um quadrado de 600 que começa no meio.
+        let direita = Recorte {
+            x: 600,
+            y: 0,
+            largura: 600,
+            altura: 600,
+        };
+        let icone = icone_do_servidor(&original, direita).expect("vira ícone");
+        assert!(icone.len() <= 8 * 1024, "saiu com {} bytes", icone.len());
+        let imagem = image::load_from_memory(&icone).expect("é PNG").to_rgba8();
+        assert_eq!(
+            imagem.dimensions(),
+            (256, 256),
+            "o lado do protocolo, quadrado"
+        );
+        assert!(
+            imagem
+                .pixels()
+                .all(|pixel| pixel.0[2] > 150 && pixel.0[0] < 80),
+            "o ícone tinha de ser só o azul da direita"
+        );
+    }
+
+    /// O pior caso do PNG (ruído) ainda cabe no teto, recortado de uma imagem
+    /// maior que a prévia: o recorte é da imagem inteira, e a escada desce.
+    #[test]
+    fn o_icone_do_servidor_cabe_ate_no_ruido() {
+        let mut semente = 0x2545_F491_4F6C_DD1D_u64;
+        let ruido = image::RgbaImage::from_fn(2400, 1600, |_, _| {
+            semente ^= semente << 13;
+            semente ^= semente >> 7;
+            semente ^= semente << 17;
+            let b = semente.to_le_bytes();
+            image::Rgba([b[0], b[1], b[2], 255])
+        });
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(ruido)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .expect("gravar o ruído");
+        let canto = Recorte {
+            x: 1500,
+            y: 700,
+            largura: 900,
+            altura: 900,
+        };
+        let icone = icone_do_servidor(&bytes, canto).expect("vira ícone");
+        assert!(icone.len() <= 8 * 1024, "saiu com {} bytes", icone.len());
+        let imagem = image::load_from_memory(&icone).expect("é PNG");
+        assert!(imagem.width() <= 256 && imagem.width() == imagem.height());
+    }
+
+    /// O recorte fora da imagem é `Mudou`, e o que não é imagem é recusado:
+    /// nada sobe ao servidor.
+    #[test]
+    fn o_icone_do_servidor_recusa_o_vazio_e_o_que_nao_e_imagem() {
+        let fora = Recorte {
+            x: 900,
+            y: 0,
+            largura: 50,
+            altura: 50,
+        };
+        assert!(matches!(
+            icone_do_servidor(&png(400, 400), fora),
+            Err(ErroDoPerfil::Mudou)
+        ));
+        let qualquer = Recorte {
+            x: 0,
+            y: 0,
+            largura: 10,
+            altura: 10,
+        };
+        assert!(matches!(
+            icone_do_servidor(b"isto nao e imagem", qualquer),
+            Err(ErroDoPerfil::TipoRecusado)
+        ));
+    }
 
     fn png(largura: u32, altura: u32) -> Vec<u8> {
         let imagem = image::RgbaImage::from_fn(largura, altura, |x, _| {

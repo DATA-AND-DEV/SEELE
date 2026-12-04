@@ -127,6 +127,10 @@
    perfil: 72px com 20px de raio), e a moldura a mostra assim. O que sai é o
    quadrado inteiro: os cantos são do desenho, não do arquivo. */
 .camada-recorte[data-lado="Foto"] .recorte-moldura { border-radius: 27%; }
+/* A imagem do servidor aparece na trilha e no alto da coluna de canais num
+   quadrado de cantos redondos (36 px com 10 de raio): a moldura a mostra
+   assim. O que sai é o quadrado inteiro, como na foto. */
+.camada-recorte[data-lado="Servidor"] .recorte-moldura { border-radius: 28%; }
 /* A capa é guardada em 16:9 e aparece cortada em faixas: as duas linhas
    marcam a do cartão do perfil (400 × 96), que mostra o meio dela. */
 .camada-recorte[data-lado="Capa"] .recorte-moldura::after {

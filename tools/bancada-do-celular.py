@@ -3003,16 +3003,20 @@ def menu_do_servidor(pg: Page) -> list[str]:
         falhas.append(f"«Configurações do servidor» não leva à aba AJUSTES: {depois}")
     if depois["porta"] != "tudo" or depois["itens"] != ORDEM_DE_AJUSTES:
         falhas.append(f"a aba AJUSTES perdeu seções pelo menu: {depois['itens']} (porta {depois['porta']})")
-    # O canal só no alto (item 6): na CONVERSA, o servidor acima do nome do canal.
+    # O canal numa linha só (2.0.2): na CONVERSA, o `#`, o nome do canal e a
+    # lupa na mesma altura, sem o servidor acima (a aba CANAIS já o diz).
     if ir_para_aba(pg, "conversa", falhas):
         cabeca = pg.evaluate("""(() => {
-            const servidor = document.getElementById('linha-servidor');
+            const barra = document.querySelector('#vista-conversa .linha-barra');
+            const meio = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+            const cerquilha = barra.querySelector('.linha-barra-cerquilha');
             const nome = document.getElementById('linha-nome');
-            return { servidor: servidor.textContent, alto: servidor.getBoundingClientRect().height,
-                     acima: servidor.getBoundingClientRect().bottom <= nome.getBoundingClientRect().top + 2 };
+            const lupa = document.getElementById('botao-buscar');
+            return { servidor: barra.textContent.includes('TÓQUIO-3') || !!document.getElementById('linha-servidor'),
+                     desalinho: Math.max(Math.abs(meio(nome) - meio(cerquilha)), Math.abs(meio(lupa) - meio(cerquilha))) };
         })()""")
-        if cabeca["servidor"] != "TÓQUIO-3" or cabeca["alto"] <= 0 or not cabeca["acima"]:
-            falhas.append(f"a CONVERSA não diz o servidor acima do canal: {cabeca}")
+        if cabeca["servidor"] or cabeca["desalinho"] > 3:
+            falhas.append(f"a CONVERSA não mostra o canal numa linha só, sem o servidor: {cabeca}")
     return falhas
 
 

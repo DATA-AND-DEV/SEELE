@@ -17,7 +17,7 @@
 // 5. **a qualidade acompanha o núcleo**: com o aviso aceso, «Conexão
 //    instável», e a frase do lado no `title`; sem a ponte, «Conexão caiu»;
 // 6. **sair da chamada é o SAIR DA SALA** (`leave_voice_room`), com perigo;
-// 6b. **o cabeçalho do canal** (item 6): o servidor acima do nome do canal;
+// 6b. **o cabeçalho do canal** (2.0.2): só o canal, sem o servidor acima;
 // 7. **com a voz noutra sessão**, o painel diz a sala e o servidor de lá, e
 //    sair sai da sala de lá, pelo carimbo dela, sem trocar a vista.
 //
@@ -160,22 +160,20 @@ function lerOPainel() {
   p = await aba.evaluate(lerOPainel);
   confere("o painel persiste ao trocar de canal", p.visivel && p.sala === "Sala principal", p);
 
-  // O canal só no alto (item 6 da Interface 2.0): o servidor acima do nome do
-  // canal, na mesma barra, e nada de «conversa do servidor».
+  // O canal só no alto, numa linha só (2.0.2): o nome do canal, sem o
+  // servidor acima dele (que a coluna de canais já diz) e sem «conversa do
+  // servidor». O desenho inteiro do alto é da bancada `alto-da-conversa.cjs`.
   const cabeca = await aba.evaluate(() => {
-    const servidor = document.getElementById("linha-servidor");
     const nome = document.getElementById("linha-nome");
-    const barra = servidor.closest(".linha-barra");
+    const barra = nome.closest(".linha-barra");
     return {
-      servidor: servidor.textContent,
-      acima: servidor.getBoundingClientRect().bottom <= nome.getBoundingClientRect().top + 2,
-      mesmaBarra: barra === nome.closest(".linha-barra"),
+      semServidor: !document.getElementById("linha-servidor") && !barra.textContent.includes("Casa do Lago"),
       frase: barra.textContent.includes("conversa do servidor"),
       canal: nome.textContent.trim(),
     };
   });
-  confere("o cabeçalho do canal diz o servidor acima do nome do canal, e só ele",
-    cabeca.servidor === "Casa do Lago" && cabeca.acima && cabeca.mesmaBarra && !cabeca.frase && cabeca.canal.length > 0, cabeca);
+  confere("o cabeçalho do canal diz só o canal, sem o servidor acima",
+    cabeca.semServidor && !cabeca.frase && cabeca.canal.length > 0, cabeca);
 
   // 5
   await aba.evaluate((r) => {

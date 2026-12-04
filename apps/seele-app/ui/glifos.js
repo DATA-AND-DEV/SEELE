@@ -291,6 +291,21 @@ const GLIFOS = {
     ["path", { d: "M4.8 6h6.4M4.8 8h6.4M4.8 10h6.4", stroke: "currentColor", "stroke-width": "1.1", fill: "none" }],
   ],
 
+  // ◨ — recolher ou abrir a coluna dos membros. O quadro de uma janela com a
+  // coluna da direita riscada, e a seta dizendo para onde ela vai: para fora
+  // (recolher) ou de volta (abrir). Sem a coluna, a seta sozinha era um
+  // triângulo solto no canto, que não dizia o que fazia (2.0.2).
+  "recolher-coluna": [
+    ["rect", { x: "2.5", y: "3", width: "11", height: "10", rx: "1.6", fill: "none", stroke: "currentColor", "stroke-width": "1.3" }],
+    ["path", { d: "M10 3v10", stroke: "currentColor", "stroke-width": "1.3", fill: "none" }],
+    ["path", { d: "M5.4 6.2 7.2 8l-1.8 1.8", stroke: "currentColor", "stroke-width": "1.3", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }],
+  ],
+  "abrir-coluna": [
+    ["rect", { x: "2.5", y: "3", width: "11", height: "10", rx: "1.6", fill: "none", stroke: "currentColor", "stroke-width": "1.3" }],
+    ["path", { d: "M10 3v10", stroke: "currentColor", "stroke-width": "1.3", fill: "none" }],
+    ["path", { d: "M7 6.2 5.2 8 7 9.8", stroke: "currentColor", "stroke-width": "1.3", fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }],
+  ],
+
   // ⏻ — sair da sala. O símbolo de energia: haste vertical e aro aberto no
   // topo. O arco é longo e no sentido de baixo, para a abertura ficar em cima.
   desligar: [

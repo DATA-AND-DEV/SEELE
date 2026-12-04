@@ -390,39 +390,61 @@
 
 /* ------------------------------------------------ 4. o cabeçalho do canal */
 
-/* O `#` numa caixa à esquerda, o servidor pequeno acima e o nome do canal
-   embaixo, sem o `#` colado no nome (o protótipo). A barra continua flex com
-   quebra (`navegacao-2.css`, seção 5); a caixa fica fora do fluxo, à
-   esquerda, e a barra abre espaço para ela. */
+/* **Uma linha só** (2.0.2, pedido do dono): o `#` numa caixa de 36 à esquerda,
+   o nome do canal ao lado e, à direita, a lupa. Sem o nome do servidor acima,
+   que repetia o alto da coluna de canais. As medidas ecoam as do alto da
+   coluna de canais: a caixa tem o lado da imagem do servidor (36), o vão até o
+   nome é o mesmo (12) e a barra tem a mesma altura (`--freq-cabeca-altura`),
+   de modo que as três linhas de baixo — canais, conversa e membros — ficam na
+   mesma altura (bancada `alto-da-conversa.cjs`). */
 :root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra {
-  position: relative;
-  padding-left: calc(clamp(16px, 2.2vw, 36px) + 37px + 12px);
+  flex-wrap: nowrap;
+  gap: 12px;
   row-gap: 0;
+  box-sizing: border-box;
+  height: var(--freq-cabeca-altura);
 }
 :root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > .linha-barra-cerquilha {
-  position: absolute;
-  left: clamp(16px, 2.2vw, 36px);
-  top: 50%;
-  transform: translateY(-50%);
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 37px;
-  height: 37px;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
   margin: 0;
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 22%, var(--seele-linha-forte));
   border-radius: 10px;
   background: color-mix(in srgb, var(--seele-laranja-fraco) 70%, var(--seele-negro-painel));
   color: color-mix(in srgb, var(--seele-laranja-claro) 55%, var(--seele-osso-apagado));
   font-family: var(--seele-ui);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 400;
   line-height: 1;
 }
-:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > .linha-barra-cerquilha + .linha-nome { margin-left: 0; }
-:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > #linha-servidor {
-  margin: 0 0 1px;
-  font-size: 11px;
-  color: var(--seele-osso-apagado);
+/* O nome do canal um passo acima dos títulos das colunas (16): é o assunto
+   da tela, sem gritar como os 22 de quando ele dividia a barra com o servidor. */
+:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > :is(.linha-nome, button.linha-nome) {
+  flex: 0 1 auto;
+  margin-left: 0;
+  font-size: 18px;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+/* As ações à direita: a lupa com o tamanho dos outros ícones da tela (20, como
+   a do celular) e uma área de clique de 36, a mesma da caixa do `#`. */
+:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > .linha-buscar {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  color: var(--seele-rotulo-painel);
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > .linha-buscar .glifo {
+  width: 20px;
+  height: 20px;
+}
+:root:not([data-casca="celular"]) #tela-sessao #vista-conversa > .linha-barra > .linha-buscar:focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
 }
 
 /* ------------------------------------------------ 5. a conversa e o campo */
@@ -735,25 +757,29 @@
   }
 }
 
-/* O cabeçalho: o alto-falante numa caixa, o servidor pequeno acima e a sala
-   embaixo (o mesmo do canal de texto); na linha de baixo, «3 na chamada · Bia
-   está falando» e, à direita, o estado do enlace, que abre os detalhes
-   técnicos. A duração vai para os detalhes técnicos («Conectado há»). */
+/* O cabeçalho: o alto-falante numa caixa e o nome da sala ao lado, numa
+   linha de 72 com a linha de baixo, como o canal de texto e os outros dois
+   topos (2.0.2: o servidor pequeno acima da sala saiu, como no canal). Embaixo
+   da linha, «3 na chamada · Bia está falando» e, à direita, o estado do
+   enlace, que abre os detalhes técnicos. A duração vai para os detalhes
+   técnicos («Conectado há»). A linha é um `::after`, e não a borda da barra,
+   porque a barra continua até a linha da situação. */
 .chamada-situacao { display: none; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra {
   position: relative;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: "placa mods chat" "nome mods chat" "situacao enlace enlace";
+  grid-template-rows: var(--freq-cabeca-altura) auto;
+  grid-template-areas: "nome mods chat" "situacao enlace enlace";
   row-gap: 0;
-  padding: 16px clamp(16px, 2.2vw, 36px) 4px calc(clamp(16px, 2.2vw, 36px) + 37px + 12px);
+  padding: 0 clamp(16px, 2.2vw, 36px) 4px calc(clamp(16px, 2.2vw, 36px) + 36px + 12px);
 }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra::before {
   content: "";
   position: absolute;
   left: clamp(16px, 2.2vw, 36px);
-  top: 18px;
-  width: 37px;
-  height: 37px;
+  top: calc((var(--freq-cabeca-altura) - 36px) / 2);
+  width: 36px;
+  height: 36px;
   box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 22%, var(--seele-linha-forte));
   border-radius: 10px;
@@ -762,14 +788,24 @@
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9a58a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h4l5-5v16l-5-5H3z'/%3E%3Cpath d='M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14'/%3E%3C/svg%3E"),
     color-mix(in srgb, var(--seele-laranja-fraco) 70%, var(--seele-negro-painel));
 }
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-placa {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--seele-osso-apagado);
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .vista-chamada-barra::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--freq-cabeca-altura) - 1px);
+  height: 1px;
+  background: var(--seele-linha);
+  pointer-events: none;
 }
-:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-nome { font-size: 22px; line-height: 1.25; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-placa { display: none; }
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #chamada-nome {
+  grid-area: nome;
+  align-self: center;
+  font-size: 18px;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada #palco-de-mods-ver-o-palco { grid-area: mods; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-campo { display: none; }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-situacao {
@@ -782,7 +818,7 @@
   font-size: 12px;
   color: var(--seele-osso-apagado);
   /* A linha começa na margem da coluna, sob a caixa do ícone. */
-  margin-left: calc(-37px - 12px);
+  margin-left: calc(-36px - 12px);
 }
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-enlace {
   grid-area: enlace;
