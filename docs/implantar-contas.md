@@ -119,6 +119,190 @@ que o plano deixava em aberto, fechado com o coordenador para o C2 tipar igual:
   (404), `conta_existe` (409), `grande_demais` (413), `cota` (413), `limite`
   (429), `interno` (500).
 
+### A plataforma: Premium, família, nomes (desde a 2.0.2, desligada)
+
+O desenho de hospedagem, nomes e Premium
+(`docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+pedaço B) deu ao serviço os **direitos**: a assinatura, a família, os nomes
+personalizados (`seele://serginho`), a credencial Premium e o registro dos
+servidores da frota. Nada disso guarda conteúdo de servidor. Tudo existe e
+funciona **atrás da chave geral desligada**, com o pagamento numa tomada vazia
+(`Cobranca`, hoje só `SemCobranca`).
+
+**A chave geral** (`--premium-ligado`, desligada por padrão). Desligada, as
+rotas de leitura funcionam e toda rota que **contrata, compra ou cria**
+responde `403 premium_em_breve`: `POST /v1/assinatura`, `POST /v1/nomes`,
+`POST /v1/familia/convites` e `POST /v1/familia/aceitar`. Gerir o que já existe
+continua valendo (apontar ou largar um nome, sair da família, pedir a
+credencial), para o dono testar com a concessão manual (abaixo).
+
+**Os direitos de uma conta** vêm da assinatura atual dela (`ativa`, dentro do
+prazo) ou, para um membro de família, da do titular: o membro ganha as
+chamadas pela VPS, e a cota de servidores e de nomes fica com o titular
+(escolha do coordenador). O estado de uma assinatura muda **só** por um aviso
+da cobrança ou pela concessão do administrador; `DELETE /v1/assinatura` pede o
+cancelamento ao provedor e espera o aviso dele.
+
+**O relógio dos direitos** roda junto com a limpeza, a cada 2 segundos:
+
+- assinatura `ativa` que passou de `ate` → `em_carencia` por `carencia_dias`;
+  depois → `encerrada`;
+- nome incluído de conta sem assinatura que valha, ou nome com prazo vencido →
+  `guardado` por `carencia_dias` (não resolve, e ninguém o reserva); se a
+  assinatura volta na guarda, o nome volta; passada a guarda → `liberado`.
+
+#### Os números: `--planos`
+
+O `planos.toml` (exemplo em `crates/seele-contas/planos.exemplo.toml`, com
+valores **provisórios**) tem, por plano, `id`, `nome`, `preco_centavos` e
+`moeda` (ausentes enquanto não houver preço; os dois juntos ou nenhum),
+`servidores_na_vps`, `nomes_incluidos`, `pessoas_na_familia` (só no plano
+família, contando quem assina) e `chamadas_pela_vps`; e, fora dos planos,
+`nome_avulso_preco_centavos`, `carencia_dias` (padrão 30) e
+`chave_publica_do_servico`. Campo desconhecido é erro na subida. Sem
+`--planos`, nenhum plano: o painel mostra «Grátis» e nada para contratar.
+
+#### A chave do serviço: `--chave-do-servico`
+
+A chave Ed25519 que assina a credencial Premium e o apontamento de um nome. O
+arquivo tem a semente em base64url; **nunca** vai ao repositório, a um registro
+ou a uma saída. Se ele não existe, a subida (ou `seele-contas chave-publica`)
+gera uma chave nova e o cria com modo `600`; se existe e outros usuários o
+leem, o serviço **não sobe** e pede `chmod 600`. Só a pública é impressa.
+
+- Com `DynamicUser=yes`, ponha a chave **na pasta de estado**
+  (`/var/lib/seele-contas/servico.chave`): é a única que o serviço lê e
+  escreve. Na primeira subida ele a cria ali e diz no registro a linha para o
+  `planos.toml` (`chave_publica_do_servico = "…"`).
+- Se o `planos.toml` publica uma pública que não é a desta chave, o serviço
+  **não sobe**: quem confere recusaria toda credencial.
+- **Perder a chave muda a pública**, e o app embute a do serviço oficial: ela
+  entra no backup cifrado, junto com o banco (ver «O backup»).
+- Sem `--chave-do-servico`, `POST /v1/credencial` e `GET /v1/resolver/{nome}`
+  respondem `503 sem_chave_do_servico`.
+
+#### A frota: `--chave-da-frota`
+
+A chave pública Ed25519 do controlador da frota, em 64 hexadecimais (o
+controlador a imprime com `seele-frota chave-publica`). Sem ela, tudo em
+`/interno/` responde 404.
+
+#### A concessão manual: `seele-contas conceder | revogar | listar`
+
+Rodado na VPS pelo dono, **sem rota HTTP**: é a única exceção à chave geral, e
+é como o dono testa tudo de verdade com o Premium fechado ao público. Escreve
+direto no banco, com o serviço no ar (o SQLite em WAL aceita os dois):
+
+```sh
+C="sudo /opt/seele/seele-contas"
+B="--banco /var/lib/seele-contas/contas.db"
+$C conceder $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com --plano premium --dias 30
+$C conceder $B --email ana@exemplo.com --nome serginho --codigo XXXXX-XXXXX-XXXXX-XXXXX   # [--dias N]
+$C revogar  $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com   # a assinatura
+$C revogar  $B --nome serginho                                                  # libera o nome
+$C listar   $B [--email ana@exemplo.com]
+$C chave-publica --chave-do-servico /var/lib/seele-contas/servico.chave        # só a pública
+```
+
+- `chave-publica` imprime só a pública da chave que o serviço já criou (se o
+  arquivo faltasse, criaria um do root: deixe a primeira subida criá-lo).
+- Sem `--dias`, sem prazo. Conceder um plano encerra a assinatura que houver e
+  põe a nova; conceder um nome que é de outra conta é recusado (revogue antes).
+- Rodado como root, um arquivo novo do SQLite (o `-wal`, se o serviço estiver
+  parado) nasce do root; o `systemctl restart seele-contas` devolve o dono
+  (o systemd ajusta a pasta de estado de um `DynamicUser`).
+
+### O contrato da plataforma
+
+Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
+«sem sessão». Os códigos de servidor saem na forma de exibição
+(`XXXXX-XXXXX-XXXXX-XXXXX`); as contas, como a `chave_publica` (base64url).
+
+- **`GET /v1/plano`** → `{premium_ligado, atual:{plano: "gratis"|id, estado:
+  null|"ativa"|"em_carencia", ate, carencia_ate, origem: null|"cobranca"|
+  "concessao", pela_familia}, direitos:{servidores_na_vps, nomes,
+  chamadas_pela_vps}, planos:[{id, nome, preco_centavos|null, moeda|null,
+  servidores_na_vps, nomes_incluidos, pessoas_na_familia|null,
+  chamadas_pela_vps}], nome_avulso_preco_centavos|null, carencia_dias}`.
+- **`POST /v1/assinatura {plano}`** → `200 {url_de_pagamento}`; `400
+  plano_desconhecido`; `403 premium_em_breve`; `503 cobranca_indisponivel`
+  (sem meio de pagamento, hoje sempre).
+- **`DELETE /v1/assinatura`** → `202 {}` (o provedor avisa depois); `404
+  sem_assinatura`; `403 concessao` (só o administrador revoga);
+  `503 cobranca_indisponivel`.
+- **`GET /v1/familia`** → `{titular|null, teto|null, membros:[{id, conta|null,
+  convidado|null, estado: "convidado"|"membro", convidado_em, entrou_em}]}`.
+  `teto` conta quem assina; `convidado` (o código `@XXXX-XXXX-XXXX-XXXX` ou o
+  e-mail) só o titular vê.
+- **`POST /v1/familia/convites {para}`** (código de pessoa, com ou sem `@`, ou
+  e-mail da conta) → `201 {id}`; `403 sem_plano_familia`; `409 familia_cheia`;
+  `409 ja_convidado`.
+- **`POST /v1/familia/aceitar {titular?}`** → `200 {titular}`; `404
+  sem_convite`; `409 diga_o_titular` (mais de um convite); `409
+  ja_numa_familia`.
+- **`DELETE /v1/familia/membros/{conta ou id do convite}`**: o titular tira
+  qualquer um; o membro, a si mesmo. `200 {}` ou `404`.
+- **`GET /v1/nomes`** → `{nomes:[{nome, codigo, origem: "incluido"|"avulso"|
+  "concessao", estado: "ativo"|"guardado", guardado_ate}]}`.
+- **`GET /v1/nomes/disponivel/{nome}`**, sem sessão, com limite de taxa →
+  `{nome, disponivel, motivo?: "formato"|"reservado"|"em_uso"}`.
+- **`POST /v1/nomes {nome, codigo}`** → `201 {nome, codigo, origem, estado}`
+  pela cota incluída; sem cota, `202 {url_de_pagamento}` (compra avulsa) ou
+  `503 cobranca_indisponivel`; `400 {erro: "nome_invalido", motivo}`; `400
+  codigo_invalido`; `409 em_uso`; `403 premium_em_breve`.
+- **`PUT /v1/nomes/{nome} {codigo}`** → `200 {nome, codigo}`; **`DELETE
+  /v1/nomes/{nome}`** → `200 {}` (o nome fica livre na hora). `404
+  nao_encontrado` para nome que não é da conta.
+- **`GET /v1/resolver/{nome}`**, sem sessão, com limite de taxa e
+  `Cache-Control: public, max-age=60` → `{nome, codigo, assinatura}`; `404
+  nome_nao_encontrado` se o nome não está `ativo`. A assinatura é a Ed25519 da
+  chave do serviço, em base64url sem `=`, sobre `seele/nome/v1` ‖ nome ‖ código
+  em 20 símbolos maiúsculos sem hífen
+  (`seele_proto::nome_do_servidor::mensagem_assinada`).
+- **`POST /v1/credencial`** → `200 {credencial, vale_ate}`, a
+  `CredencialPremium` (`seele_proto::credencial_premium`, uma hora) no
+  transporte `base64url(bytes).base64url(assinatura)`; `403 sem_direito`.
+- **`POST /v1/aviso-de-cobranca`**: o webhook do provedor; com `SemCobranca`,
+  404.
+- **`GET /v1/servidores-na-vps`** → `{servidores:[{id, codigo_do_servidor|null,
+  estado, aparencia_pendente?}]}`, os de que a conta é titular, menos os
+  apagados. **`POST /v1/servidores-na-vps/{id}/aparencia`** com um objeto JSON
+  (a ordem que o navegador do dono assinou; o serviço só a guarda, até
+  512 KiB) → `200 {}`.
+
+Os nomes seguem `seele_proto::nome_do_servidor::NomeDoServidor::ler`: 3 a 32
+caracteres de `[a-z0-9-]` (maiúsculas viram minúsculas), sem hífen nas pontas,
+fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
+`get`, `docs`, `mods`, palavrões óbvios…), e nada que o convite curto
+`seele://CÓDIGO` leria como código.
+
+#### A rota interna da frota
+
+- **`PUT /interno/v1/servidores-na-vps/{id}`** (32 hexadecimais minúsculos,
+  sorteados pela frota), corpo `{conta_titular: hex64, codigo_do_servidor:
+  "XXXXX-…"|null, host_da_frota, estado: "criando"|"no_ar"|"dormindo"|
+  "apagado", bancado_por: {assinatura_de: hex64}|{contribuicoes: true}}` →
+  `204`, idempotente. Ao passar a `dormindo`, o titular recebe o e-mail
+  «Seu servidor no SEELE está dormindo», com a data em que ele vira apagado
+  (agora + `carencia_dias`); um PUT repetido não manda outro.
+- **`GET /interno/v1/servidores-na-vps`** → `{servidores:[{id, conta_titular
+  (hex64), estado, bancado, sem_bancar_desde|null, aparencia_pendente?}]}`.
+  `bancado`: o titular (ou quem `bancado_por` diz) tem assinatura que vale, ou
+  há contribuição ativa. `sem_bancar_desde`: o fim do último direito que o
+  bancava, ou a criação do servidor se nunca houve.
+- **Autenticação:** `Seele-Frota-Carimbo` (segundos Unix em decimal, até
+  ±300 s do relógio do serviço) e `Seele-Frota-Assinatura`: base64url sem `=`
+  (com `=` também passa) da Ed25519 da frota sobre `seele/frota/interno/v1\n`
+  ‖ método em maiúsculas ‖ `\n` ‖ caminho, sem a consulta ‖ `\n` ‖ o texto do
+  carimbo ‖ `\n` ‖ SHA-256 do corpo em 32 bytes crus (o do corpo vazio no
+  GET). Errado: `401 frota_nao_autorizada`. Corpo fora do contrato: `400
+  pedido_invalido`.
+
+Na VPS, o Caddy deve repassar `/interno/` **só** de onde a frota fala; a
+assinatura já basta para recusar o resto, mas não há motivo para expor o
+caminho (um `@interno path /interno/*` com `respond 404`, se a frota falar pelo
+loopback ou por uma rede privada).
+
 ### Limites (padrão)
 
 Contados no banco, numa janela fixa de 15 minutos, então um reinício não zera
@@ -126,7 +310,8 @@ ninguém. Por IP (no IPv6, por /64): 120 desafios, 10 contas criadas, 60 sais,
 30 confirmações, 30 tentativas de entrar, 20 pedidos assinados (senha, apagar),
 1200 pedidos com sessão. Por conta: 10 tentativas **erradas** de entrar, de
 qualquer IP; na 11ª, nem a senha certa entra até a janela passar. Cota por
-conta: 5000 itens e 16 MiB de listas cifradas.
+conta: 5000 itens e 16 MiB de listas cifradas. E, sem sessão, por IP: 120
+perguntas «este nome está livre?» e 600 resoluções de nome.
 
 No máximo 2 a 8 pedidos (um por núcleo) rodam ao mesmo tempo; os outros esperam
 a vez. Cada Argon2id custa 19 MiB, e sem esse teto uma enxurrada de
@@ -136,8 +321,10 @@ a vez. Cada Argon2id custa 19 MiB, e sem esse teto uma enxurrada de
 
 A página do navegador (C4) chama a API de outra origem. Só as origens dadas em
 `--origem` recebem `Access-Control-Allow-Origin` (e a prévia `OPTIONS`
-responde 204 com `GET, POST, DELETE` e os cabeçalhos `authorization,
-content-type`).
+responde 204 com `GET, POST, PUT, DELETE` e os cabeçalhos `authorization,
+content-type`; o `PUT` é do painel, para apontar um nome). As rotas da
+plataforma seguem as mesmas origens: o painel em `get.seele.sh/painel` já está
+coberto pelo `--origem https://get.seele.sh`.
 
 São duas origens em produção, cada uma com o seu `--origem`:
 
@@ -177,6 +364,13 @@ sudo sh -c 'umask 077; printf "SEELE_CONTAS_SMTP_SENHA=%s\n" "a-senha-do-provedo
 A senha vai por variável de ambiente, nunca em argumento: qualquer usuário da
 máquina lê os argumentos de um processo em `ps`.
 
+O `planos.toml` não é segredo, e o serviço (com `DynamicUser`) precisa lê-lo:
+
+```sh
+sudo chmod 0755 /etc/seele-contas            # a smtp.env continua 0600, só do root
+sudo install -m 0644 crates/seele-contas/planos.exemplo.toml /etc/seele-contas/planos.toml
+```
+
 ### O serviço do systemd
 
 `/etc/systemd/system/seele-contas.service`:
@@ -197,7 +391,11 @@ ExecStart=/opt/seele/seele-contas \
     --origem https://get.seele.sh \
     --correio smtp --smtp-modo starttls --smtp-host smtp.provedor.exemplo \
     --smtp-remetente contas@seele.sh --smtp-usuario contas@seele.sh \
-    --responder-para contact@seele.sh
+    --responder-para contact@seele.sh \
+    --planos /etc/seele-contas/planos.toml \
+    --chave-do-servico /var/lib/seele-contas/servico.chave
+# Quando a frota existir: --chave-da-frota <64 hex>. E só com preço e meio de
+# pagamento, por decisão do dono: --premium-ligado.
 EnvironmentFile=/etc/seele-contas/smtp.env
 Restart=always
 DynamicUser=yes
@@ -259,8 +457,8 @@ provedor (SPF/DKIM do domínio são do provedor de e-mail, não daqui).
 
 #### O que sai
 
-Os 5 avisos (confirmar o e-mail, «já tem conta», entrada nova, senha trocada,
-conta apagada) são os do protótipo aprovado (`prototipos-email/`), copiados
+Os 6 avisos (confirmar o e-mail, «já tem conta», entrada nova, senha trocada,
+conta apagada e, desde a 2.0.2, servidor dormindo) são os do protótipo aprovado (`prototipos-email/`), copiados
 para `crates/seele-contas/src/correio/modelos/`:
 
 - **`multipart/alternative`**: o texto puro primeiro, o HTML depois, as duas
@@ -349,7 +547,10 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 # O `.backup` do sqlite3 é consistente com o serviço rodando (WAL).
 sqlite3 /var/lib/seele-contas/contas.db ".backup '$TMP/contas.db'"
-age -r age1...a-chave-publica... -o "$TMP/contas-$DIA.db.age" "$TMP/contas.db"
+# A chave do serviço vai junto: perdê-la muda a pública que o app embute.
+cp /var/lib/seele-contas/servico.chave "$TMP/servico.chave"
+tar -C "$TMP" -cf "$TMP/contas.tar" contas.db servico.chave
+age -r age1...a-chave-publica... -o "$TMP/contas-$DIA.db.age" "$TMP/contas.tar"
 # O destino fora da VPS: um bucket (rclone) ou outra máquina (rsync/scp).
 rclone copy "$TMP/contas-$DIA.db.age" backup-remoto:seele-contas/
 # Guarda 30 dias: é o prazo dito no texto da LGPD.
@@ -369,7 +570,8 @@ tinha passar de 30 dias.
 
 ## Mudar de máquina
 
-Todo o estado é o arquivo do banco (com o segredo do sal falso dentro). Pare o
+Todo o estado é o arquivo do banco (com o segredo do sal falso dentro) e a
+chave do serviço (`servico.chave`, que vai junto e com o modo `600`). Pare o
 serviço, copie `contas.db` (ou volte o último backup), suba na máquina nova com
 os mesmos argumentos e aponte o DNS de `contas.…` para ela. As sessões e os
 pendentes continuam valendo; o sal falso de cada e-mail continua o mesmo.
@@ -386,6 +588,10 @@ teste).
 `crates/seele-contas`: `rotas.rs` (o contrato), `http.rs` (o HTTP e o CORS),
 `banco.rs` (o esquema), `cripto.rs`, `limites.rs`, `correio/` (a fila em
 `mod.rs`, os textos em `textos.rs`, o MIME em `mime.rs`, o SMTP em `smtp.rs`).
+A plataforma: `plataforma.rs` (as rotas e o relógio dos direitos),
+`interno.rs` (a frota), `administracao.rs` (`conceder`), `planos.rs`,
+`cobranca.rs` (a tomada) e `chave_do_servico.rs`; a forma da credencial e do
+nome mora no `seele-proto` (`credencial_premium.rs`, `nome_do_servidor.rs`).
 
 Os modelos dos e-mails (`correio/modelos/`) e os exemplos dos testes
 (`tests/emails/`) são cópias do protótipo: mude lá
