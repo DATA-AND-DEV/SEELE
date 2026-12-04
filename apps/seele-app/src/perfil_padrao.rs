@@ -254,19 +254,20 @@ impl Armazem {
         })
     }
 
-    /// **O padrão guardado**, ou o vazio (revisão zero) quando não há. Um
-    /// arquivo ilegível tenta a cópia validada. Sem cópia, a tela ainda abre,
-    /// mas o aviso identifica o arquivo e a gravação recusa sobrescrevê-lo.
+    /// **O padrão guardado**, ou o vazio (revisão zero) quando não há — em
+    /// silêncio: uma instalação nova não tem `padrao.json`, e isso não é aviso.
+    /// Um arquivo ilegível tenta a cópia validada. Sem cópia, a tela ainda
+    /// abre, mas o aviso identifica o arquivo e a gravação recusa
+    /// sobrescrevê-lo.
     pub(crate) fn ler(&self) -> PerfilPadrao {
         match seele_ffi::arquivo_local::ler(&self.arquivo_do_padrao(), |b| {
             serde_json::from_slice::<PerfilPadrao>(b).is_ok()
-        })
-        .map(|b| b.unwrap_or_else(|| b"{}".to_vec()))
-        {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|erro| {
+        }) {
+            Ok(Some(bytes)) => serde_json::from_slice(&bytes).unwrap_or_else(|erro| {
                 tracing::warn!(%erro, "o perfil padrão desta máquina não se lê; abro vazio");
                 PerfilPadrao::default()
             }),
+            Ok(None) => PerfilPadrao::default(),
             Err(erro) if erro.kind() == std::io::ErrorKind::NotFound => PerfilPadrao::default(),
             Err(erro) => {
                 tracing::warn!(%erro, "não li o perfil padrão desta máquina; abro vazio");
@@ -576,6 +577,32 @@ mod testes {
             cor: "#B48CFF".to_owned(),
             efeito: Efeito::Brilho,
         }
+    }
+
+    /// **Uma instalação nova abre o padrão vazio em silêncio**: sem
+    /// `padrao.json`, o `ler` não inventa um `{}` para desserializar (que
+    /// registrava «missing field `revisao`» como WARN em toda instalação nova).
+    /// Um arquivo torto continua avisando.
+    #[test]
+    fn sem_padrao_guardado_abre_vazio_sem_aviso() {
+        let pasta = pasta();
+        let armazem = Armazem::em(&pasta);
+        let (lido, rastro) = crate::rastro_de_teste::capturar(|| armazem.ler());
+        assert_eq!(lido, PerfilPadrao::default());
+        assert!(
+            !rastro.contains("WARN"),
+            "o padrão nunca salvo deixou aviso no registro: {rastro:?}"
+        );
+
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(armazem.arquivo_do_padrao(), b"{}").unwrap();
+        let (lido, rastro) = crate::rastro_de_teste::capturar(|| armazem.ler());
+        assert_eq!(lido, PerfilPadrao::default());
+        assert!(
+            rastro.contains("WARN"),
+            "um padrão.json torto abriu vazio sem aviso: {rastro:?}"
+        );
+        std::fs::remove_dir_all(pasta).unwrap();
     }
 
     /// **O padrão faz a volta pelo disco**: os textos validados (aparados, a
