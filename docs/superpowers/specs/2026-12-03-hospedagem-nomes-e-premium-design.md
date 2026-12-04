@@ -1,0 +1,360 @@
+# Hospedagem, nomes e Premium: o desenho
+
+**Data:** 03/12/2026 · **Situação:** aprovado pelo dono na conversa de 03/12
+(«C», «A», «B», «pode seguir… confio em você»). Atualiza o
+[2026-12-02-negocio-e-premium.md](2026-12-02-negocio-e-premium.md) onde os dois
+divergem. Itens marcados **(escolha do coordenador)** são do coordenador e o dono
+pode corrigir.
+
+## Por quê
+
+O dono, que criou o SEELE, achou confusa a mistura entre Cloudflare, VPS
+própria, VPS do SEELE e Premium. Este desenho separa os quatro jeitos de usar o
+SEELE e constrói **de verdade, mas desligado**, tudo o que é Premium e tudo o
+que é pago. Isso porque ainda não há meio de pagamento nem preço. Quando o dono
+decidir os dois, liga-se a chave e preenchem-se os números. Não se reescreve
+nada.
+
+## Os quatro jeitos, separados
+
+| Jeito | Para quem | Onde roda o servidor | Como a conexão fica garantida | Custo |
+|---|---|---|---|---|
+| **1. PC próprio** | todos | no computador de quem hospeda, com o app aberto | direto; se não abrir, o retransmissor TURN da **conta Cloudflare grátis da própria pessoa** (já existe) ou a ponte de um amigo | grátis |
+| **2. VPS própria** | todos | numa VPS que a pessoa aluga (Vultr, Hetzner…), servidor cego | IP público: a conexão é garantida | grátis do lado do SEELE |
+| **3. VPS do SEELE (Premium)** | quem tem Premium, ou um servidor bancado por membros | numa VPS da **frota do SEELE**, servidor cego, escolhida pelo controlador | IP público e frota nossa | pago (desligado) |
+| **4. Nuvem SFU da Cloudflare** | quem quiser testar | conta Cloudflare do dono do servidor | — | opcional, fora do Premium |
+
+Com uma VPS (jeitos 2 e 3), o servidor cego já faz o papel de SFU: cada pessoa
+manda a voz e a tela uma vez, e ele repassa a todos. A SFU da Cloudflare só
+ajuda quem hospeda em casa com pouca banda de subida. Por isso fica como ajuda
+opcional e não aparece no Premium.
+
+## Decisões do dono (03/12)
+
+1. **O link gerado pelo SEELE é grátis para todos**, inclusive para a VPS
+   própria. Ele é o convite curto `seele://CÓDIGO` do ADR 0069.
+2. **O nome personalizado** (`seele://serginho`) é **opcional**:
+   - quem não é Premium paga por ele à parte;
+   - o Premium já inclui nomes, para 1 ou 2 servidores.
+3. **O Premium é de quem? Opção C.** A **pessoa** assina e ganha a cota pessoal:
+   - servidores na VPS do SEELE;
+   - nomes incluídos;
+   - chamadas pessoais passando pela VPS do SEELE quando a conexão direta não abre;
+   - o **plano família**, um grupo de pessoas que divide uma assinatura.
+
+   Um **servidor** na VPS do SEELE é bancado pela assinatura de um membro **ou**
+   pela soma das contribuições de vários (o «junta para pagar» de 02/12). Se
+   quem paga sai, o servidor continua enquanto houver contribuição. Se ninguém
+   paga, ele dorme depois de uma carência. Como é cego, o grupo pode levá-lo
+   para o PC de um membro sem perder nada.
+4. **A gestão pelo site vale só para os servidores na VPS do SEELE (opção A).**
+   No site, a pessoa personaliza o servidor e instala mods sem abrir o app,
+   além de ver a assinatura, a família e os nomes.
+5. **Estrutura e motor real, desligados (opção B).** O painel, os planos, a
+   família, os nomes, o controlador da frota e o retransmissor Premium existem
+   e funcionam por trás de uma chave desligada. O pagamento fica numa «tomada»
+   ainda vazia.
+6. **A VPS própria ganha um instalador simples e um passo a passo de verdade**
+   no site: alugar, entrar, rodar um comando, pegar o convite de dono e entrar
+   pelo app. O instalador sai de um endereço curto, sem a pessoa precisar ir
+   ao GitHub.
+
+## Os pedaços e os contratos
+
+### A. VPS própria: instalador curto e passo a passo
+
+- **O endereço do instalador:** `curl -fsSL https://get.seele.sh/vps | sudo sh`.
+  - Ele instala o servidor cego (o mesmo `install.sh --servidor --cego` de
+    hoje, com essas opções já postas) e imprime o convite de dono.
+  - O site serve o script com `Content-Type: text/plain`.
+  - O conteúdo é o `install.sh` do repositório SEELE, copiado para o site por
+    um script de sincronia. Uma conferência no build do site falha se a cópia
+    divergir da tag publicada **(escolha do coordenador)**.
+  - Opções continuam passáveis: `| sudo sh -s -- --porta 8383`.
+- **A página `get.seele.sh/vps`** (o site já tem uma página da VPS; ela vira o
+  passo a passo):
+  1. o que é uma VPS e quanto custa (exemplo: Vultr São Paulo, a partir de
+     US$ 5, sem afiliado);
+  2. alugar (Ubuntu 24.04 ou Debian 12, 1 GB de RAM basta para um grupo);
+  3. entrar por SSH, com comandos para Windows (PowerShell), macOS e Linux;
+  4. rodar o comando;
+  5. copiar o convite de dono que ele imprime;
+  6. no app: **+ › Adicionar um servidor**, colar e entrar como dono;
+  7. abrir a porta no painel do provedor, se ele tiver firewall;
+  8. atualizar (rodar o mesmo comando de novo) e desinstalar.
+  - Cada passo tem o que se espera ver.
+  - A página termina com o «nome personalizado (em breve)».
+- **A mesma explicação no docs.seele.sh** (`site-docs/`), com mais detalhe
+  técnico: portas, systemd, onde ficam os dados, cópia de segurança.
+
+### B. A plataforma no serviço de contas (`crates/seele-contas`)
+
+O serviço de contas já guarda a conta (chave pública da identidade, e-mail,
+cofre que ele não abre). Ele ganha a parte de **direitos**, sem nunca guardar
+conteúdo de servidor.
+
+**A chave geral.** `Config.premium_ligado: bool`, padrão `false` (flag
+`--premium-ligado`). Com ela desligada:
+
+- as rotas de leitura funcionam (o painel mostra a estrutura);
+- toda rota que **contrata, compra ou cria** responde `403 premium_em_breve`;
+- a única exceção é a **concessão manual pelo administrador**, abaixo.
+
+**Os números configuráveis** ficam em `planos.toml`, lido na subida (caminho em
+`--planos`), e não no código. Por plano:
+
+- `id`, `nome`, `preco_centavos` e `moeda`, vazios enquanto não houver preço;
+- `servidores_na_vps` (cota);
+- `nomes_incluidos`;
+- `pessoas_na_familia`, que só vale para o plano família;
+- `chamadas_pela_vps: bool`;
+- também os de fora dos planos: `nome_avulso_preco_centavos` e
+  `carencia_dias`.
+
+O repositório traz um `planos.exemplo.toml` com **valores provisórios marcados
+como provisórios**: Premium com 2 servidores e 2 nomes; Família com 6 pessoas,
+4 servidores e 4 nomes **(escolha do coordenador; o dono decide)**.
+
+**A tomada do pagamento.** Trait `Cobranca` em `seele-contas`:
+
+```rust
+pub trait Cobranca: Send + Sync {
+    fn iniciar_assinatura(&self, conta: &ChaveDaConta, plano: &str) -> Result<UrlDePagamento, ErroDeCobranca>;
+    fn iniciar_compra_de_nome(&self, conta: &ChaveDaConta, nome: &str) -> Result<UrlDePagamento, ErroDeCobranca>;
+    fn cancelar(&self, assinatura: &IdDaAssinatura) -> Result<(), ErroDeCobranca>;
+    /// Uma notificação assinada do provedor (webhook), já com a assinatura conferida.
+    fn interpretar_aviso(&self, corpo: &[u8], cabecalhos: &[(String, String)]) -> Result<AvisoDeCobranca, ErroDeCobranca>;
+}
+```
+
+- A única implementação é `SemCobranca`, que responde
+  `ErroDeCobranca::Indisponivel` a tudo.
+- Um provedor de verdade (Stripe, Pix…) entra depois como mais uma
+  implementação.
+- O estado da assinatura muda **só** por `AvisoDeCobranca` ou pela concessão
+  do administrador.
+
+**As tabelas novas** (migração do banco do serviço de contas):
+
+- `assinaturas`: conta, plano, estado (`ativa`, `em_carencia`, `encerrada`),
+  origem (`cobranca` ou `concessao`), desde e até.
+- `familias` e `familia_membros`:
+  - quem assina é o titular;
+  - o titular convida pelo código de pessoa (`@XXXX-…`) ou pelo e-mail da conta;
+  - o membro aceita entrando no painel;
+  - o teto é `pessoas_na_familia`.
+- `nomes`:
+  - `nome`, em minúsculas, com 3 a 32 caracteres `[a-z0-9-]`, sem começar ou
+    terminar em hífen;
+  - `conta` dona;
+  - `codigo_do_servidor` apontado, os 20 símbolos do ADR 0069;
+  - `origem` (`incluido`, `avulso` ou `concessao`);
+  - `estado` (`ativo`, `guardado` ou `liberado`);
+  - `guardado_ate`;
+  - há uma lista de nomes reservados (`seele`, `admin`, `suporte`,
+    `localhost`, `www`, `api`, `get`, `docs`, `mods`, palavrões óbvios).
+- `servidores_na_vps`, preenchida pela frota (pedaço C):
+  - `id`, `conta_titular`, `codigo_do_servidor` e `host_da_frota`;
+  - `estado` (`criando`, `no_ar`, `dormindo` ou `apagado`);
+  - `bancado_por`: a assinatura ou a lista de contribuições;
+  - `aparencia_pendente`, para a gestão pelo site (pedaço E).
+- `contribuicoes`: servidor, conta, valor, período. É só a estrutura, porque
+  ainda não há cobrança.
+
+**As regras dos nomes:**
+
+- um nome aponta para um servidor;
+- quem tem a conta dona troca o apontamento;
+- se a assinatura ou o avulso acaba, o nome fica `guardado` por
+  `carencia_dias` e depois é `liberado`.
+
+**A credencial Premium.** O serviço assina com Ed25519, usando uma chave própria
+do serviço que fica num arquivo da VPS e nunca vai ao repositório. A forma e a
+conferência moram em `crates/seele-proto/src/credencial_premium.rs`, um lugar
+só, usado pelo serviço, pela frota, pelo repasse e pelo app:
+
+```text
+CredencialPremium {
+    versao: 1,
+    conta: [u8; 32],          // chave pública da identidade
+    direitos: Direitos { servidores_na_vps: u8, chamadas_pela_vps: bool, nomes: u8 },
+    emitida_em: u64, vale_ate: u64,   // segundos UNIX; validade curta: 1 hora
+}
+// codificação: postcard; assinatura Ed25519 sobre b"seele/credencial-premium/v1" || bytes
+// transporte: base64url(bytes) "." base64url(assinatura)
+```
+
+A chave pública do serviço é publicada no `planos.toml`, e quem confere a
+recebe por configuração. O app embute a do serviço oficial.
+
+**As rotas novas** são todas autenticadas pela sessão da conta que já existe,
+salvo onde se diz o contrário:
+
+- `GET /v1/plano`: o plano atual, os direitos, a família e os números do
+  `planos.toml` que o painel mostra. Responde `premium_ligado: false` enquanto
+  a chave estiver desligada.
+- `POST /v1/assinatura`, com `{plano}`: `403 premium_em_breve` se desligada;
+  ligada, chama `Cobranca::iniciar_assinatura`.
+- `DELETE /v1/assinatura`: cancelar; passa a carência.
+- `GET /v1/familia`, `POST /v1/familia/convites`, `POST /v1/familia/aceitar` e
+  `DELETE /v1/familia/membros/{conta}`.
+- `GET /v1/nomes`: os nomes da conta.
+- `GET /v1/nomes/disponivel/{nome}`: sem sessão, com limite de taxa.
+- `POST /v1/nomes`, com `{nome, codigo}`: reservar; respeita a chave e a cota
+  incluída.
+- `PUT /v1/nomes/{nome}`, com `{codigo}`: apontar para outro servidor.
+- `DELETE /v1/nomes/{nome}`.
+- `GET /v1/resolver/{nome}`: **sem sessão** e público, com limite de taxa e
+  cache curto. Responde `{nome, codigo, assinatura}`, onde a assinatura é a
+  do serviço sobre `b"seele/nome/v1" || nome || codigo`. Responde 404 se o
+  nome não está `ativo`.
+- `POST /v1/credencial`: emite a `CredencialPremium` da conta. Responde 403
+  se a conta não tem direito.
+- `POST /v1/aviso-de-cobranca`: o webhook. Com `SemCobranca`, responde 404.
+- `GET /v1/servidores-na-vps` e `POST /v1/servidores-na-vps/{id}/aparencia`:
+  pedaço E.
+- O CORS das rotas novas segue as origens que já existem (`--origem`, que
+  inclui `https://get.seele.sh`).
+
+**A concessão manual pelo administrador.** Subcomando local
+`seele-contas conceder`, rodado na VPS pelo dono, sem rota HTTP:
+
+- `seele-contas conceder --email X --plano premium --dias 30` dá uma
+  assinatura;
+- `seele-contas conceder --email X --nome serginho --codigo XXXXX-…` dá um
+  nome;
+- também `revogar` e `listar`.
+
+Assim o dono testa tudo de verdade, com a chave geral desligada para o público.
+
+### C. A frota do SEELE (crate novo `crates/seele-frota`)
+
+Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.
+
+- **Hosts:**
+  - cada host é uma VPS da Vultr, que roda **vários servidores cegos**
+    (`seeled --cego`), cada um com sua porta e sua pasta de dados;
+  - um agente pequeno no host (`seele-frota-agente`, o mesmo crate com outro
+    binário) recebe ordens do controlador por HTTPS com autenticação mútua por
+    chave Ed25519;
+  - as ordens são: criar servidor, parar, dormir, acordar, apagar, aplicar
+    aparência e instalar mod;
+  - o agente informa a carga: servidores, banda do mês, CPU.
+- **Onde cada servidor nasce:** a escolha é por menor carga entre os hosts com
+  folga, com teto de servidores por host e de banda por mês, configurável.
+  - Sem folga, o controlador **pede um host novo** à API da Vultr:
+    `POST /v2/instances`, região `sao` por padrão, plano configurável, com
+    cloud-init que instala o agente.
+  - Um host vazio por mais de N dias é devolvido.
+- **O token da Vultr** vem de um arquivo de ambiente da VPS (`chmod 600`) e
+  **nunca** vai ao repositório, a registro ou a saída.
+  - Os testes usam um servidor falso da API da Vultr.
+  - Nada no CI chama a API de verdade.
+- **A chave geral.** `--frota-ligada`, padrão desligada. Desligada, o
+  controlador sobe, responde ao estado e recusa criar.
+  - Ligada, cria servidores só para quem tem `CredencialPremium` válida com
+    cota, ou para um servidor com contribuições ativas.
+  - Ele grava em `servidores_na_vps` pelo serviço de contas, com uma rota
+    interna autenticada por chave.
+- **O dono do servidor** criado na VPS é a identidade de quem pediu, com o
+  mesmo convite de dono de hoje. O controlador entrega esse convite **só** a
+  quem pediu, pela resposta autenticada. O SEELE não guarda a chave do grupo:
+  o servidor é cego.
+- **A carência:**
+  - sem pagamento, `dormindo` depois de `carencia_dias`;
+  - o grupo pode baixar a cópia cifrada (`seeled` exporta o banco) para
+    hospedar em casa;
+  - `apagado` só depois de outra carência, com aviso por e-mail.
+
+### D. O retransmissor Premium das chamadas pessoais
+
+O `crates/seele-repasse` (TURN mínimo, ADR 0072) ganha um modo de **serviço**:
+
+- ele roda na frota e só emite a credencial TURN de uma ligação a quem
+  apresenta uma `CredencialPremium` válida com `chamadas_pela_vps`;
+- continua só para o par de endereços da ligação, sem virar relay aberto;
+- tem cota de banda por conta.
+
+No app, a escada das chamadas pessoais ganha um degrau, nesta ordem:
+
+1. direto;
+2. TURN Cloudflare da própria pessoa (se configurado);
+3. **retransmissor do SEELE (Premium)**;
+4. ponte de amigo.
+
+O retransmissor do SEELE só entra se a pessoa tem a credencial e a chave geral
+está ligada. Desligado, o degrau não aparece.
+
+### E. A área de gestão no site (`get.seele.sh/painel`, repositório SEELE-SITE)
+
+- **Entrar** com e-mail e senha da conta. O cofre abre **no navegador** pelo
+  mesmo `.wasm` da conta que o `/conta/` já usa (ação `entrar`). A senha e a
+  identidade nunca vão ao servidor.
+- **Quatro partes:**
+  1. **Assinatura:** o plano atual («Grátis») e os planos com os números do
+     `GET /v1/plano`. Enquanto `premium_ligado` for falso, mostra «O Premium
+     chega em breve. Aqui você vai cuidar da sua assinatura.» e os botões de
+     contratar ficam desabilitados.
+  2. **Meus servidores no SEELE:** a lista de `servidores-na-vps`, vazia com a
+     explicação. Para cada servidor, quando houver:
+     - **aparência**: nome, imagem, banner e descrição, gravados em
+       `aparencia_pendente` e aplicados pela frota com a chave de dono, que só
+       o navegador do dono tem, assinando a ordem;
+     - **mods**: a lista do mods.seele.sh e instalar.
+  3. **Família:** membros, convidar e sair, desabilitado com «em breve».
+  4. **Nomes:**
+     - os nomes da conta;
+     - um campo «Ver se um nome está livre» que **funciona** (é público);
+     - reservar desabilitado com «em breve».
+- **Também no painel:** sair; aparelhos conectados, que já existe na API;
+  apagar a conta, com a mesma confirmação do app.
+- O visual segue o redesign Frequência do site.
+
+### F. O app
+
+- **Hospedar** ganha a opção **«Na VPS do SEELE»**:
+  - desabilitada, com o selo «Premium · em breve», enquanto a credencial não
+    disser o contrário ou a chave geral estiver desligada;
+  - com direito e chave ligada, pede o servidor à frota e entra como dono.
+- **Abrir `seele://nome`:**
+  - o app chama `GET /v1/resolver/{nome}`;
+  - confere a assinatura do serviço;
+  - segue com o código pelo caminho do convite curto, que confere a impressão
+    do servidor (ADR 0069);
+  - a tela de entrada mostra «serginho → XXXXX-XXXXX-…» para quem quiser
+    conferir.
+- **A regra de leitura**, emenda do ADR 0069 **(escolha do coordenador)**: é
+  nome quando a autoridade não tem `.`, `[`, `]`, `%` nem porta, não é
+  `localhost`, não é um código válido, não começa com `@`, casa com
+  `[a-z0-9-]{3,32}` e não há `fp=`, `alt=` nem `enc=`. Sem o serviço de nomes
+  à mão, a frase diz que não deu para achar o nome agora.
+- **A credencial** é pedida com a sessão da conta (`POST /v1/credencial`) e
+  guardada só na memória.
+
+## O que não se faz agora
+
+- Escolher o meio de pagamento, cobrar de verdade, emitir nota ou recibo.
+- Ligar qualquer chave geral em produção. Ligar é decisão do dono, com preços.
+- Gerir pelo site os servidores da VPS própria ou do PC. Fica para depois, se o
+  dono quiser.
+- Moderar conteúdo no servidor cego. Ele não lê.
+
+## Anti-objetivos
+
+- O SEELE ler ou guardar conteúdo de um servidor da frota.
+- Qualquer chave ou token (Vultr, chave do serviço, Cloudflare) em
+  repositório, registro, saída de teste ou commit.
+- Um relay aberto.
+- Um botão que parece funcionar e não faz nada sem dizer «em breve».
+
+## As frentes e a ordem
+
+| Frente | Repositório | Depende de |
+|---|---|---|
+| A. VPS própria | SEELE-SITE (+ `site-docs/` e `install.sh` do SEELE) | — |
+| B. Plataforma nas contas + `credencial_premium.rs` | SEELE | — |
+| C+D. Frota e retransmissor Premium | SEELE | B (a credencial); começa pelo cliente da Vultr e pelo agente |
+| E. Painel | SEELE-SITE | o contrato de B (construir contra ele, testar contra o serviço local) |
+| F. App: «Na VPS do SEELE» e `seele://nome` | SEELE | o contrato de B |
+
+Nada é publicado nem implantado sem o dono autorizar.
