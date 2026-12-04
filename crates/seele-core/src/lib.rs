@@ -115,6 +115,7 @@ pub mod enlace;
 /// ler pela mesma função (pelo `.wasm`).
 pub use seele_sessao::entrada;
 pub mod frame;
+pub mod frota;
 pub mod identity;
 pub mod mods;
 /// A nuvem de voz e tela de quem hospeda: o SFU do Cloudflare Realtime na conta
@@ -128,6 +129,7 @@ pub mod recepcao;
 /// a chave, o aceite, o teto do mês e as credenciais curtas.
 pub mod relay_cloudflare;
 pub mod repasse_de_amigo;
+pub mod retransmissor_do_seele;
 /// O juiz das prévias mora no `seele-sessao` desde a Tarefa 2.6 da F4, como a
 /// busca: é a mesma regra no desktop e no navegador.
 pub use seele_sessao::preview;
@@ -205,6 +207,9 @@ pub use seele_audio::toque::VOLUME as VOLUME_DO_TOQUE;
 /// não vê o `seele-proto` (ADR 0002): o teto da câmera, o codec que a casca
 /// codifica e o teto de banda dela.
 pub use seele_proto::degraus;
+/// A credencial Premium e o nome do servidor (desenho de 03/12/2026, pedaço
+/// B), para a casca, pela FFI.
+pub use seele_proto::{credencial_premium, nome_do_servidor};
 /// As medidas de um degrau na proporção da fonte e o teto de banda da prova,
 /// pelo `seele-video`, que os lê de `seele_proto::degraus`.
 pub use seele_video::codec::{medidas_para, TETO_DA_PROVA_BPS};

@@ -254,6 +254,45 @@ impl Cliente {
         .await
     }
 
+    /// `GET /v1/resolver/{nome}`, **sem sessão** (desenho de 03/12, pedaço B):
+    /// o apontamento assinado de um nome. Quem confere a assinatura é
+    /// [`super::nomes`].
+    pub(crate) async fn resolver(
+        &self,
+        nome: &seele_proto::nome_do_servidor::NomeDoServidor,
+    ) -> Result<super::nomes::RespostaDoResolver, ErroDaConta> {
+        // O nome já passou por `NomeDoServidor::ler`: `[a-z0-9-]`, nada a
+        // escapar no caminho.
+        self.pedir(
+            reqwest::Method::GET,
+            &format!("/v1/resolver/{nome}"),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// `POST /v1/credencial` (desenho de 03/12, pedaço B): a credencial
+    /// Premium desta conta, no transporte `base64url.base64url`. Quem confere
+    /// é [`super::premium`].
+    pub(crate) async fn credencial(
+        &self,
+        sessao: &str,
+    ) -> Result<super::premium::RespostaDaCredencial, ErroDaConta> {
+        self.post("/v1/credencial", &serde_json::json!({}), Some(sessao))
+            .await
+    }
+
+    /// `GET /v1/plano` (desenho de 03/12, pedaço B), só o que o app lê dele:
+    /// a chave geral do Premium.
+    pub(crate) async fn plano(
+        &self,
+        sessao: &str,
+    ) -> Result<super::premium::RespostaDoPlano, ErroDaConta> {
+        self.pedir(reqwest::Method::GET, "/v1/plano", None, Some(sessao))
+            .await
+    }
+
     /// `DELETE /v1/conta`.
     pub(crate) async fn apagar(
         &self,
