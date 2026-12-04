@@ -5303,6 +5303,7 @@ impl Connection {
             pendencia_do_perfil: sala.pendencia_do_perfil,
             cego: sala.cego,
             banner_do_servidor: sala.banner_do_servidor,
+            icone_animado_do_servidor: sala.icone_animado_do_servidor,
             teto_da_tela: sala.teto_da_tela,
             telemetry: Telemetry {
                 rtt_ms,

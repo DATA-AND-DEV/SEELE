@@ -478,6 +478,88 @@ impl Connection {
     }
 }
 
+// ---------------------------------------------------------------------------
+// O ícone animado do servidor (protocolo 18, SEELE 2.0.2)
+// ---------------------------------------------------------------------------
+//
+// O ícone PNG de sempre (`SetServerIcon`, 8 KiB) continua sendo o ícone; esta
+// é a versão animada *dele*, pelo caminho do banner: a mesma conferência antes
+// de subir, a mesma ponte de mídia, o mesmo cache pelo hash. O pedido leva o
+// SHA-256 do PNG que ela anima, e o servidor só a anuncia
+// (`ServerIconImageChanged`) enquanto o PNG guardado for esse. Não há verbo de
+// tirar: outro `SetServerIcon` a cala, e tirar o ícone a apaga.
+
+impl Connection {
+    /// **Põe a versão animada do ícone do servidor**: `bytes` já recortados e
+    /// reduzidos pela casca (`reducao::icone_animado_recortado`), e `png` o
+    /// SHA-256 do ícone PNG (`SetServerIcon`) que eles animam. Aguarda a
+    /// gravação; o anúncio (`ServerIconImageChanged`) chega pelo retrato
+    /// quando o PNG guardado for o declarado, antes ou depois deste envio.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::ServidorAntigo`] num servidor 17, os de
+    /// [`Self::enviar_imagem_do_perfil`], e [`ErroDoPerfil::SemPermissao`] para
+    /// quem não administra o servidor.
+    pub async fn enviar_icone_animado_do_servidor(
+        &self,
+        bytes: Vec<u8>,
+        png: [u8; 32],
+    ) -> Result<(), ErroDoPerfil> {
+        conferir_imagem(&bytes)?;
+        let pedido = seele_core::PedidoDeImagem::EnviarAoIcone {
+            png,
+            bytes: bytes.len() as u64,
+        };
+        portao_do_pedido_de_imagem(&pedido, self.shared.perfis.protocolo())?;
+        self.imagem_de_mod(pedido, bytes)
+            .await
+            .map(|_| ())
+            .map_err(|nome| erro_do_nome(&nome))
+    }
+
+    /// **Os bytes do ícone animado** de hash `hash` (o
+    /// `icone_animado_do_servidor.hash` do retrato, em hexadecimal), pelo
+    /// fluxo de imagem e pelo mesmo cache permanente das imagens de perfil.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::Mudou`] quando o hash já não é o atual (a casca relê o
+    /// retrato), [`ErroDoPerfil::Incompleto`] quando os bytes não são os do
+    /// hash, [`ErroDoPerfil::ServidorAntigo`] num servidor 17, e os de
+    /// transporte.
+    pub async fn icone_animado_do_servidor(
+        &self,
+        hash: [u8; 32],
+    ) -> Result<Arc<Vec<u8>>, ErroDoPerfil> {
+        if let Some(guardada) = self
+            .shared
+            .perfis
+            .imagens
+            .lock()
+            .ok()
+            .and_then(|cache| cache.ler(&hash))
+        {
+            return Ok(guardada);
+        }
+        let pedido = seele_core::PedidoDeImagem::LerDoIcone { hash };
+        portao_do_pedido_de_imagem(&pedido, self.shared.perfis.protocolo())?;
+        let bytes = self
+            .imagem_de_mod(pedido, Vec::new())
+            .await
+            .map_err(|nome| erro_do_nome(&nome))?;
+        if hash_da_imagem(&bytes) != hash {
+            tracing::warn!("o ícone animado que chegou não tem o hash pedido");
+            return Err(ErroDoPerfil::Incompleto);
+        }
+        let bytes = Arc::new(bytes);
+        if let Ok(mut cache) = self.shared.perfis.imagens.lock() {
+            cache.guardar(hash, Arc::clone(&bytes), TETO_DO_CACHE);
+        }
+        Ok(bytes)
+    }
+}
+
 /// O erro tipado que um nome da camada de transporte quer dizer.
 fn erro_do_nome(nome: &str) -> ErroDoPerfil {
     match nome {

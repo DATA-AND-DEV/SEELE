@@ -224,6 +224,53 @@ pub fn banner_do_servidor_recortado(bytes: &[u8], recorte: Recorte) -> Result<Ve
     Err(GRANDE_DEMAIS.to_owned())
 }
 
+/// **O teto do ícone animado do servidor** (protocolo 18, SEELE 2.0.2): o lado
+/// do ícone PNG de sempre (`MAX_SERVER_ICON_LEN`, 256 px), e os quadros e a
+/// duração da capa. 60 quadros de 256 × 256 não passam de 4 MB nem sem
+/// compressão nenhuma, abaixo do teto de bytes da imagem do perfil
+/// (`perfil::TETO_DA_IMAGEM`): não há degraus, como no banner.
+pub const TETO_DO_ICONE_ANIMADO: Teto = Teto {
+    largura: 256,
+    altura: 256,
+    quadros: 60,
+    milissegundos: 10_000,
+};
+
+/// **A versão animada do ícone do servidor, como ela sobe** (pedido do dono
+/// de 04/12, «GIF se mexe em todo lugar»): o pedaço quadrado que a pessoa
+/// escolheu na camada de recorte, cortado de cada quadro da imagem inteira e
+/// reduzido a [`TETO_DO_ICONE_ANIMADO`], em GIF. É a companheira do ícone PNG
+/// (o primeiro quadro, achatado pela escada de sempre do ícone), e não o
+/// substitui: um app 17 continua vendo o PNG.
+///
+/// `None` para o que não é animação: uma imagem parada, e também a animação
+/// cujo recorte sobrou com um quadro só dentro do teto de duração. Nos dois
+/// casos o PNG já é o ícone inteiro, e uma versão animada não acrescenta nada.
+///
+/// # Errors
+///
+/// `formato-desconhecido`, [`GRANDE_DEMAIS`] e [`RECORTE_VAZIO`], como
+/// [`recortar`].
+pub fn icone_animado_recortado(bytes: &[u8], recorte: Recorte) -> Result<Option<Vec<u8>>, String> {
+    // Só GIF e WebP animam neste produto: o PNG e o JPEG nem são abertos.
+    let formato = image::guess_format(bytes).map_err(|_| desconhecido())?;
+    if !matches!(formato, ImageFormat::Gif | ImageFormat::WebP) {
+        return Ok(None);
+    }
+    let pronto = recortar(bytes, &TETO_DO_ICONE_ANIMADO, recorte)?.bytes;
+    // O que sai de `recortar` animado é sempre GIF; uma parada (um WebP sem
+    // animação, um GIF de um quadro) sai PNG.
+    if image::guess_format(&pronto).ok() != Some(ImageFormat::Gif)
+        || !e_animada(&pronto, ImageFormat::Gif)?
+    {
+        return Ok(None);
+    }
+    if pronto.len() > seele_proto::perfil::TETO_DA_IMAGEM {
+        return Err(GRANDE_DEMAIS.to_owned());
+    }
+    Ok(Some(pronto))
+}
+
 /// **Recorta `bytes` e os reduz ao teto**, numa passada só: decodificar duas
 /// vezes uma imagem em 8K, ou regravar um JPEG duas vezes, é pagar o dobro
 /// para perder qualidade.
@@ -1667,6 +1714,94 @@ mod testes {
         assert_eq!(
             banner_do_servidor_recortado(&grande, pedaco(5000, 0, 300, 100)),
             Err(RECORTE_VAZIO.to_owned())
+        );
+    }
+
+    /// **O ícone animado do servidor** (protocolo 18): o pedaço quadrado de
+    /// cada quadro, em até 256 px, continua animado; a imagem parada e a
+    /// animação que sobra com um quadro não têm versão animada.
+    #[test]
+    fn o_icone_animado_sai_quadrado_ate_256_e_anima() {
+        // O pedaço de baixo à direita muda a cada quadro.
+        let mut animada = Vec::new();
+        {
+            let mut gravador = GifEncoder::new(&mut animada);
+            gravador.set_repeat(Repeat::Infinite).expect("repetir");
+            for i in 0..4_u8 {
+                let mut quadro = quadrantes(1200, 900);
+                for (x, y, pixel) in quadro.enumerate_pixels_mut() {
+                    if x >= 600 && y >= 450 {
+                        *pixel = image::Rgba([60 * i, 0, 240 - 60 * i, 255]);
+                    }
+                }
+                gravador
+                    .encode_frame(Frame::from_parts(
+                        quadro,
+                        0,
+                        0,
+                        Delay::from_numer_denom_ms(80, 1),
+                    ))
+                    .expect("gravar o quadro");
+            }
+        }
+        let saida = icone_animado_recortado(&animada, pedaco(650, 500, 400, 400))
+            .expect("corta")
+            .expect("continua animado");
+        assert!(saida.len() <= seele_proto::perfil::TETO_DA_IMAGEM);
+        let quadros = GifDecoder::new(Cursor::new(&saida))
+            .expect("é um GIF")
+            .into_frames()
+            .collect_frames()
+            .expect("quadros");
+        assert_eq!(quadros.len(), 4);
+        for (i, quadro) in quadros.iter().enumerate() {
+            assert_eq!(quadro.buffer().dimensions(), (256, 256));
+            assert_eq!(quadro.delay().numer_denom_ms(), (80, 1));
+            let i = u8::try_from(i).expect("cabe");
+            assert!(
+                perto(
+                    *quadro.buffer().get_pixel(128, 128),
+                    [60 * i, 0, 240 - 60 * i, 255]
+                ),
+                "o quadro {i} não é o pedaço do quadro {i}"
+            );
+        }
+
+        // Pequena, fica do tamanho do pedaço; a imagem inteira também anima.
+        let pequena = gif(90, 90, 3, 100);
+        let saida = icone_animado_recortado(&pequena, pedaco(0, 0, 90, 90))
+            .expect("corta")
+            .expect("anima");
+        assert_eq!(quadros_e_duracao(&saida), (3, 300));
+        assert_eq!(dimensoes(&saida), (90, 90));
+
+        // A parada não tem versão animada: o PNG já é o ícone.
+        let parada = png_de(&quadrantes(600, 600));
+        assert_eq!(
+            icone_animado_recortado(&parada, pedaco(0, 0, 600, 600)),
+            Ok(None)
+        );
+        assert_eq!(
+            icone_animado_recortado(&jpeg_de(&quadrantes(600, 600)), pedaco(0, 0, 300, 300)),
+            Ok(None)
+        );
+        // Nem o GIF de um quadro, nem o que o teto de duração deixa com um.
+        assert_eq!(
+            icone_animado_recortado(&gif(300, 300, 1, 100), pedaco(0, 0, 300, 300)),
+            Ok(None)
+        );
+        assert_eq!(
+            icone_animado_recortado(&gif(300, 300, 3, 20_000), pedaco(0, 0, 200, 200)),
+            Ok(None)
+        );
+
+        assert_eq!(
+            icone_animado_recortado(&pequena, pedaco(500, 0, 40, 40)),
+            Err(RECORTE_VAZIO.to_owned())
+        );
+        assert_eq!(
+            icone_animado_recortado(b"isto nao e imagem", pedaco(0, 0, 1, 1)),
+            Err("formato-desconhecido".to_owned())
         );
     }
 

@@ -4267,7 +4267,8 @@ impl Transfers {
         frame::write_em(&mut envio, self.carimbo, &pedido).await?;
         if let PedidoDeImagem::Enviar { bytes: total, .. }
         | PedidoDeImagem::EnviarAoPerfil { bytes: total, .. }
-        | PedidoDeImagem::EnviarAoBanner { bytes: total } = &pedido
+        | PedidoDeImagem::EnviarAoBanner { bytes: total }
+        | PedidoDeImagem::EnviarAoIcone { bytes: total, .. } = &pedido
         {
             anyhow::ensure!(*total == bytes.len() as u64, "tamanho de imagem mudou");
             for bloco in bytes.chunks(seele_proto::attachment::BLOCK_LEN) {

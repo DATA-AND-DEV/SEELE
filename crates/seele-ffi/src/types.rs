@@ -913,6 +913,13 @@ pub struct Snapshot {
     /// desenhou e pede os bytes com [`crate::Connection::banner_do_servidor`]
     /// quando ele muda.
     pub banner_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
+    /// **O ícone animado do servidor** (protocolo 18, SEELE 2.0.2): a
+    /// referência da versão animada do ícone PNG, na forma da do banner, ou
+    /// `None`. A casca pede os bytes com
+    /// [`crate::Connection::icone_animado_do_servidor`] quando o hash muda e,
+    /// sem ela, desenha o ícone PNG de sempre. Fora do JSON quando `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icone_animado_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
     /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): a altura,
     /// os quadros e o fim (segundos UNIX). O servidor na VPS do SEELE passou
     /// da franquia de tráfego do mês; a casca diz «Este servidor usou a
