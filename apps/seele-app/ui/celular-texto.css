@@ -501,15 +501,15 @@
 :where(:root[data-casca="celular"]) .moderar-banido-prazo { font-size: calc(13px * var(--cel-escala)); }
 
 /* cargos.css */
-:where(:root[data-casca="celular"]) .cargos-titulo { font-size: calc(32px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .cargos-servidor { font-size: calc(11px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .cargos-fechar { font-size: calc(14px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .cargos-regra { font-size: calc(13px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .cargos-regra-frase { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-titulo { font-size: calc(24px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-servidor { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-aba { font-size: calc(14px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-regra-titulo { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-regra-frase { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-regra > .cargos-regra-frase { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-secao { font-size: calc(24px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-estado { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-mestre-titulo { font-size: calc(11px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .cargos-lateral-dica { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-item-pos { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-item-nome { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-item-meta { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
@@ -530,21 +530,10 @@
 :where(:root[data-casca="celular"]) .cargos-opcao { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-previa-titulo { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-previa-item { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .cargos-previa-item:not(.cargos-previa-ganha, .cargos-previa-perde, .cargos-previa-alem) { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-atribuicao-nome { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-veredito { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .cargos-explicado-regra { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-@media (max-width: 760px), (max-height: 500px) {
-  :where(:root[data-casca="celular"]) .cargos-titulo { font-size: calc(18px * var(--cel-escala)); }
-}
-@media (max-width: 760px), (max-height: 500px) {
-  :where(:root[data-casca="celular"]) .cargos-aba { font-size: calc(13px * var(--cel-escala)); }
-}
-@media(max-width:700px) {
-  :where(:root[data-casca="celular"]) .cargos-titulo { font-size: calc(24px * var(--cel-escala)); }
-}
-@media(max-width:700px) {
-  :where(:root[data-casca="celular"]) .cargos-servidor { font-size: calc(12px * var(--cel-escala)); }
-}
 
 /* camada-travessia.css */
 :where(:root[data-casca="celular"]) .travessia-itens > li { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }

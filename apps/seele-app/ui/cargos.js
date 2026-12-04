@@ -948,6 +948,8 @@ function cargosDesenhar(estado) {
     botao.tabIndex = esta ? 0 : -1;
     $(`cargos-painel-${aba}`).hidden = !esta;
   }
+  // O título do corpo é o nome da aba aberta, como a seção nas Configurações.
+  $("cargos-secao").textContent = FRASES_DOS_CARGOS.abas[estado.aba];
 
   if (estado.aba === "cargos") cargosDesenharCargos(estado);
   else if (estado.aba === "pessoas") cargosDesenharPessoas(estado);
@@ -1945,12 +1947,26 @@ function cargosAoEvento(mensagem) {
 }
 Promise.resolve(listen("seele://event", cargosAoEvento)).catch((falha) => console.warn("cargos: ouvir os eventos", falha));
 
-// As abas: setas, Home e End, como um tablist de verdade.
+// As abas: setas, Home e End, como um tablist de verdade. Na caixa larga elas
+// ficam uma embaixo da outra, na coluna (`aria-orientation` vertical, e as
+// setas de cima e de baixo andam); na janela estreita voltam a ser a fileira.
+const CARGOS_COLUNA = typeof window.matchMedia === "function"
+  ? window.matchMedia("(min-width: 761px) and (min-height: 501px)")
+  : null;
+function cargosOrientarAbas() {
+  document.querySelector("#cargos .cargos-abas")
+    ?.setAttribute("aria-orientation", CARGOS_COLUNA?.matches ? "vertical" : "horizontal");
+}
+cargosOrientarAbas();
+CARGOS_COLUNA?.addEventListener?.("change", cargosOrientarAbas);
 $("cargos").addEventListener("keydown", (evento) => {
   const estado = cargosDaTela();
   if (!estado || !evento.target.closest?.(".cargos-aba")) return;
   const i = CARGOS_ABAS.indexOf(estado.aba);
-  const vai = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: CARGOS_ABAS.length - 1 }[evento.key];
+  const vai = {
+    ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowUp: i - 1,
+    Home: 0, End: CARGOS_ABAS.length - 1,
+  }[evento.key];
   if (vai === undefined) return;
   evento.preventDefault();
   const nova = CARGOS_ABAS[(vai + CARGOS_ABAS.length) % CARGOS_ABAS.length];

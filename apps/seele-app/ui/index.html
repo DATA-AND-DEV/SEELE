@@ -6833,7 +6833,12 @@
 <div id="cargos" class="camada-cargos" role="dialog" aria-modal="true"
      aria-labelledby="cargos-titulo" aria-describedby="cargos-servidor" hidden>
   <div class="cargos-caixa">
-    <div class="cargos-cabeca">
+    <!--
+      A caixa das Configurações da 2.0 (2.0.2): a coluna de 220px com o título,
+      as abas uma embaixo da outra (como as seções) e a regra em texto de ajuda
+      no pé; à direita o corpo, com o título da aba aberta e o ✕ no canto.
+    -->
+    <div class="cargos-coluna">
       <div class="cargos-titulos">
         <h2 id="cargos-titulo" class="cargos-titulo">Cargos e permissões</h2>
         <span id="cargos-servidor" class="cargos-servidor"></span>
@@ -6844,132 +6849,139 @@
         <button id="cargos-aba-pessoas" class="cargos-aba" type="button" role="tab"
                 aria-controls="cargos-painel-pessoas" aria-selected="false" tabindex="-1">Pessoas</button>
         <button id="cargos-aba-explicar" class="cargos-aba" type="button" role="tab"
-                aria-controls="cargos-painel-explicar" aria-selected="false" tabindex="-1">Quem pode o quê</button>
+                aria-controls="cargos-painel-explicar" aria-selected="false" tabindex="-1">Permissões por cargo</button>
       </div>
-      <button id="cargos-fechar" class="cargos-fechar" type="button">Fechar</button>
+      <div class="cargos-regra">
+        <h3 class="cargos-regra-titulo">Como os cargos valem</h3>
+        <p id="cargos-regra-hierarquia" class="cargos-regra-frase"></p>
+        <p id="cargos-regra-combinacao" class="cargos-regra-frase"></p>
+        <p id="cargos-regra-proprietario" class="cargos-regra-frase"></p>
+      </div>
     </div>
 
-    <div class="cargos-regra">
-      <p id="cargos-regra-hierarquia" class="cargos-regra-frase"></p>
-      <p id="cargos-regra-combinacao" class="cargos-regra-frase"></p>
-      <p id="cargos-regra-proprietario" class="cargos-regra-frase"></p>
-    </div>
-
-    <p id="cargos-estado" class="cargos-estado" role="status"></p>
-    <!-- Revelado antes de escrito: `role="alert"` não lê o que entrou escondido. -->
-    <p id="cargos-erro" class="erro cargos-recusa" role="alert" hidden></p>
-
-    <section id="cargos-painel-cargos" class="cargos-painel" role="tabpanel"
-             aria-labelledby="cargos-aba-cargos">
-      <div class="cargos-mestre">
-        <h3 class="cargos-mestre-titulo">Ordem</h3>
-        <div class="cargos-rolo">
-          <ol id="cargos-lista" class="cargos-lista"
-              aria-label="cargos, do mais alto ao mais baixo"></ol>
-        </div>
-        <button id="cargos-novo" class="cargos-botao" type="button">Novo cargo</button>
-        <p id="cargos-novo-motivo" class="cargos-motivo" hidden></p>
+    <div class="cargos-corpo">
+      <!-- O ✕ do canto, como o das Configurações: a palavra fica no botão (é o
+           nome que o leitor de tela lê), fora da vista. -->
+      <button id="cargos-fechar" class="cargos-fechar" type="button"><span class="cargos-fechar-texto">Fechar</span></button>
+      <div class="cargos-faixa">
+        <h3 id="cargos-secao" class="cargos-secao">Cargos</h3>
       </div>
 
-      <div class="cargos-detalhe">
-        <button id="cargos-voltar" class="cargos-voltar" type="button">Voltar aos cargos</button>
-        <p id="cargos-editor-vazio" class="cargos-vazio"></p>
-        <form id="cargos-form" class="cargos-form" aria-labelledby="cargos-editor-titulo" hidden>
-          <h3 id="cargos-editor-titulo" class="cargos-editor-titulo cargos-editor-titulo-oculto" tabindex="-1"></h3>
-          <p id="cargos-editor-motivo" class="cargos-motivo" hidden></p>
-          <div class="cargos-campos">
-            <label class="cargos-campo">
-              <span class="rotulo">Nome do cargo</span>
-              <input id="cargos-nome" class="cargos-entrada" name="nome"
-                     spellcheck="false" autocomplete="off">
-            </label>
-            <label class="cargos-campo">
-              <span class="rotulo" id="cargos-cor-rotulo">Cor</span>
-              <!-- O `<select>` segue sendo a fonte da verdade (o script lê e
-                   escreve nele); fora da vista e do foco. Quem escolhe são as
-                   amostras logo abaixo, rádios nativos escritos por
-                   `cargosDesenharAmostras`. -->
-              <select id="cargos-cor" class="cargos-entrada cargos-cor-select" name="cor" aria-hidden="true" tabindex="-1"></select>
-              <span id="cargos-amostras" class="cargos-amostras" role="radiogroup" aria-labelledby="cargos-cor-rotulo"></span>
-            </label>
-          </div>
-          <p id="cargos-estado-nota" class="nota cargos-estado-nota"></p>
+      <p id="cargos-estado" class="cargos-estado" role="status"></p>
+      <!-- Revelado antes de escrito: `role="alert"` não lê o que entrou escondido. -->
+      <p id="cargos-erro" class="erro cargos-recusa" role="alert" hidden></p>
+
+      <section id="cargos-painel-cargos" class="cargos-painel" role="tabpanel"
+               aria-labelledby="cargos-aba-cargos">
+        <div class="cargos-mestre">
+          <h3 class="cargos-mestre-titulo">Ordem</h3>
           <div class="cargos-rolo">
-            <div id="cargos-permissoes" class="cargos-permissoes"></div>
+            <ol id="cargos-lista" class="cargos-lista"
+                aria-label="cargos, do mais alto ao mais baixo"></ol>
           </div>
-          <p id="cargos-rascunho" class="cargos-rascunho" hidden></p>
-          <p id="cargos-form-erro" class="erro cargos-recusa" role="alert" hidden></p>
-          <div class="cargos-botoes">
-            <button id="cargos-apagar" class="cargos-botao cargos-botao-apagar" type="button">Apagar o cargo</button>
-            <button id="cargos-descartar" class="cargos-botao" type="button">Descartar</button>
-            <button id="cargos-refazer" class="cargos-botao" type="button" hidden>Refazer sobre a versão salva</button>
-            <button id="cargos-salvar" class="botao cargos-salvar" type="submit">Salvar o cargo</button>
-          </div>
-        </form>
-      </div>
-
-      <aside class="cargos-lateral">
-        <!--
-          O GANHO EFETIVO, antes de salvar: quem passa a poder e quem deixa de
-          poder o quê, calculado pelo servidor. Tirar uma restrição nunca
-          parece inofensivo aqui: ela aparece como o que devolve.
-        -->
-        <div id="cargos-previa" class="cargos-previa" aria-live="polite" hidden>
-          <h4 class="cargos-previa-titulo">O que muda para as pessoas</h4>
-          <ul id="cargos-previa-lista" class="cargos-previa-lista"></ul>
+          <button id="cargos-novo" class="cargos-botao" type="button">Novo cargo</button>
+          <p id="cargos-novo-motivo" class="cargos-motivo" hidden></p>
         </div>
-        <p class="cargos-lateral-dica">Confira a aba «Quem pode o quê» para ver o resultado por pessoa, com o motivo.</p>
-      </aside>
-    </section>
 
-    <section id="cargos-painel-pessoas" class="cargos-painel" role="tabpanel"
-             aria-labelledby="cargos-aba-pessoas" hidden>
-      <div class="cargos-mestre">
-        <h3 class="cargos-mestre-titulo">Pessoas</h3>
-        <div class="cargos-rolo">
-          <ul id="cargos-pessoas" class="cargos-lista" aria-label="pessoas deste servidor"></ul>
-        </div>
-      </div>
-      <div class="cargos-detalhe">
-        <button id="cargos-pessoas-voltar" class="cargos-voltar" type="button">Voltar às pessoas</button>
-        <p id="cargos-pessoa-vazio" class="cargos-vazio"></p>
-        <div id="cargos-pessoa" class="cargos-form" hidden>
-          <h3 id="cargos-pessoa-titulo" class="cargos-editor-titulo" tabindex="-1"></h3>
-          <p id="cargos-pessoa-motivo" class="cargos-motivo" hidden></p>
-          <div class="cargos-rolo">
-            <ul id="cargos-da-pessoa" class="cargos-atribuicoes" aria-labelledby="cargos-pessoa-titulo"></ul>
-          </div>
-          <!--
-            Dar ou tirar um cargo espera a confirmação, com o que muda escrito:
-            tirar um cargo que restringe devolve permissões, e isso se lê antes.
-          -->
-          <div id="cargos-pendente" class="cargos-previa" aria-live="polite" hidden>
-            <h4 id="cargos-pendente-titulo" class="cargos-previa-titulo"></h4>
-            <ul id="cargos-pendente-lista" class="cargos-previa-lista"></ul>
+        <div class="cargos-detalhe">
+          <button id="cargos-voltar" class="cargos-voltar" type="button">Voltar aos cargos</button>
+          <p id="cargos-editor-vazio" class="cargos-vazio"></p>
+          <form id="cargos-form" class="cargos-form" aria-labelledby="cargos-editor-titulo" hidden>
+            <h3 id="cargos-editor-titulo" class="cargos-editor-titulo cargos-editor-titulo-oculto" tabindex="-1"></h3>
+            <p id="cargos-editor-motivo" class="cargos-motivo" hidden></p>
+            <div class="cargos-campos">
+              <label class="cargos-campo">
+                <span class="rotulo">Nome do cargo</span>
+                <input id="cargos-nome" class="cargos-entrada" name="nome"
+                       spellcheck="false" autocomplete="off">
+              </label>
+              <label class="cargos-campo">
+                <span class="rotulo" id="cargos-cor-rotulo">Cor</span>
+                <!-- O `<select>` segue sendo a fonte da verdade (o script lê e
+                     escreve nele); fora da vista e do foco. Quem escolhe são as
+                     amostras logo abaixo, rádios nativos escritos por
+                     `cargosDesenharAmostras`. -->
+                <select id="cargos-cor" class="cargos-entrada cargos-cor-select" name="cor" aria-hidden="true" tabindex="-1"></select>
+                <span id="cargos-amostras" class="cargos-amostras" role="radiogroup" aria-labelledby="cargos-cor-rotulo"></span>
+              </label>
+            </div>
+            <p id="cargos-estado-nota" class="nota cargos-estado-nota"></p>
+            <div class="cargos-rolo">
+              <div id="cargos-permissoes" class="cargos-permissoes"></div>
+            </div>
+            <!--
+              O GANHO EFETIVO, antes de salvar: quem passa a poder e quem deixa de
+              poder o quê, calculado pelo servidor. Tirar uma restrição nunca
+              parece inofensivo aqui: ela aparece como o que devolve. Mora logo
+              acima dos botões, onde se decide salvar (2.0.2: era uma terceira
+              coluna, vazia enquanto não havia rascunho).
+            -->
+            <div id="cargos-previa" class="cargos-previa" aria-live="polite" hidden>
+              <h4 class="cargos-previa-titulo">O que muda para as pessoas</h4>
+              <ul id="cargos-previa-lista" class="cargos-previa-lista"></ul>
+            </div>
+            <p id="cargos-rascunho" class="cargos-rascunho" hidden></p>
+            <p id="cargos-form-erro" class="erro cargos-recusa" role="alert" hidden></p>
             <div class="cargos-botoes">
-              <button id="cargos-pendente-cancelar" class="cargos-botao" type="button">Cancelar</button>
-              <button id="cargos-pendente-confirmar" class="botao cargos-salvar" type="button">Confirmar</button>
+              <button id="cargos-apagar" class="cargos-botao cargos-botao-apagar" type="button">Apagar o cargo</button>
+              <button id="cargos-descartar" class="cargos-botao" type="button">Descartar</button>
+              <button id="cargos-refazer" class="cargos-botao" type="button" hidden>Refazer sobre a versão salva</button>
+              <button id="cargos-salvar" class="botao cargos-salvar" type="submit">Salvar o cargo</button>
+            </div>
+          </form>
+        </div>
+
+      </section>
+
+      <section id="cargos-painel-pessoas" class="cargos-painel" role="tabpanel"
+               aria-labelledby="cargos-aba-pessoas" hidden>
+        <div class="cargos-mestre">
+          <h3 class="cargos-mestre-titulo">Pessoas</h3>
+          <div class="cargos-rolo">
+            <ul id="cargos-pessoas" class="cargos-lista" aria-label="pessoas deste servidor"></ul>
+          </div>
+        </div>
+        <div class="cargos-detalhe">
+          <button id="cargos-pessoas-voltar" class="cargos-voltar" type="button">Voltar às pessoas</button>
+          <p id="cargos-pessoa-vazio" class="cargos-vazio"></p>
+          <div id="cargos-pessoa" class="cargos-form" hidden>
+            <h3 id="cargos-pessoa-titulo" class="cargos-editor-titulo" tabindex="-1"></h3>
+            <p id="cargos-pessoa-motivo" class="cargos-motivo" hidden></p>
+            <div class="cargos-rolo">
+              <ul id="cargos-da-pessoa" class="cargos-atribuicoes" aria-labelledby="cargos-pessoa-titulo"></ul>
+            </div>
+            <!--
+              Dar ou tirar um cargo espera a confirmação, com o que muda escrito:
+              tirar um cargo que restringe devolve permissões, e isso se lê antes.
+            -->
+            <div id="cargos-pendente" class="cargos-previa" aria-live="polite" hidden>
+              <h4 id="cargos-pendente-titulo" class="cargos-previa-titulo"></h4>
+              <ul id="cargos-pendente-lista" class="cargos-previa-lista"></ul>
+              <div class="cargos-botoes">
+                <button id="cargos-pendente-cancelar" class="cargos-botao" type="button">Cancelar</button>
+                <button id="cargos-pendente-confirmar" class="botao cargos-salvar" type="button">Confirmar</button>
+              </div>
+            </div>
+            <p id="cargos-pessoa-erro" class="erro cargos-recusa" role="alert" hidden></p>
+            <div class="cargos-botoes">
+              <button id="cargos-pessoa-explicar" class="cargos-botao" type="button">Quem pode o quê</button>
             </div>
           </div>
-          <p id="cargos-pessoa-erro" class="erro cargos-recusa" role="alert" hidden></p>
-          <div class="cargos-botoes">
-            <button id="cargos-pessoa-explicar" class="cargos-botao" type="button">Quem pode o quê</button>
-          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="cargos-painel-explicar" class="cargos-painel cargos-painel-unico" role="tabpanel"
-             aria-labelledby="cargos-aba-explicar" hidden>
-      <label class="cargos-campo">
-        <span class="rotulo">Pessoa</span>
-        <select id="cargos-explicar-quem" class="cargos-entrada"></select>
-      </label>
-      <p id="cargos-explicar-resumo" class="cargos-regra-frase"></p>
-      <div class="cargos-rolo">
-        <div id="cargos-explicacao" class="cargos-explicacao"></div>
-      </div>
-    </section>
+      <section id="cargos-painel-explicar" class="cargos-painel cargos-painel-unico" role="tabpanel"
+               aria-labelledby="cargos-aba-explicar" hidden>
+        <label class="cargos-campo">
+          <span class="rotulo">Pessoa</span>
+          <select id="cargos-explicar-quem" class="cargos-entrada"></select>
+        </label>
+        <p id="cargos-explicar-resumo" class="cargos-regra-frase"></p>
+        <div class="cargos-rolo">
+          <div id="cargos-explicacao" class="cargos-explicacao"></div>
+        </div>
+      </section>
+    </div>
   </div>
 </div>
 <!-- /cargos (cargos-ui) -->

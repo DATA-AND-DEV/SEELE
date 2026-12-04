@@ -17,8 +17,21 @@
    só do `.erro` de `base.css`: uma recusa do servidor é uma falha, e um
    controle desligado não é.
 
+   ---- a moldura é a das Configurações da 2.0 (2.0.2) ----
+
+   O dono: «a tela de cargos foge do padrão das outras telas». Ela vestia a
+   página da 0.19 (painéis de vidro separados, «Fechar» escrito, as três notas
+   numeradas no alto e uma terceira coluna quase sempre vazia). Agora é a caixa
+   de `tela-server.css` («a configuração é uma CAIXA sobre a sessão») e do
+   diálogo largo dos MODs (`mods-superficies.css`): até 1260 × 820, a coluna
+   de 220px com o título e as abas desenhadas como as seções, a linha de 1px,
+   o corpo com o título da aba aberta e o ✕ de 32px no canto. A regra vira
+   texto de ajuda no pé da coluna, e a prévia mora no editor, acima do SALVAR.
+
    Nenhuma cor literal aqui, nem em comentário: `tests/tokens.rs` lê tudo. */
 
+/* O véu das Configurações: a sessão aparece atrás, escurecida e desfocada. A
+   cor translúcida, e não `opacity`, para o desfoque não sumir junto. */
 .camada-cargos {
   position: fixed;
   inset: 0;
@@ -26,132 +39,136 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 32px;
+  padding-top: calc(32px + var(--seele-barra-janela, 0px) + var(--recorte-cima, 0px));
 }
 
 .camada-cargos::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--seele-negro-absoluto);
-  opacity: 0.8;
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 62%, transparent);
+  backdrop-filter: blur(6px);
 }
 
-/* ---------- a caixa ----------
-   Redesign 0.19: a página do desenho dentro de uma camada, com painéis separados
-   por 12px: o cabeçalho, a lista, o editor (na 2.0, sobre o grafite liso e sem
-   a grade de pontos). A camada ocupa a JANELA INTEIRA (o esqueleto da
-   área útil): o cabeçalho, as abas e a regra em cima, e embaixo a lista e o
-   editor lado a lado, cada um rolando na própria linha. O que fica estreito é o
-   parágrafo (`--seele-leitura`), e não a caixa. Os recuos do aparelho (a ilha e
-   os cantos, em paisagem) entram como `padding` lateral. */
+/* ---------- a caixa ---------- */
 .cargos-caixa {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
   box-sizing: border-box;
-  width: 100%;
+  width: min(1260px, 100%);
   max-width: none;
-  height: calc(100dvh - 32px);
-  padding: 16px;
-  padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
-  padding-bottom: max(16px, env(safe-area-inset-bottom));
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-painel);
-  background-color: var(--seele-negro-absoluto);
+  height: min(820px, 100%);
+  border: 1px solid var(--seele-linha-forte);
+  border-radius: 12px;
+  background: var(--seele-negro-painel);
   background-image: none;
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--seele-negro-absoluto) 50%, transparent);
   overflow: hidden;
 }
 
-/* O cabeçalho é o primeiro painel de vidro: o rótulo do servidor em cima do
-   título, e FECHAR à direita. */
-.cargos-cabeca {
-  order: 1;
+/* ---------- a coluna: título, abas e a regra ---------- */
+.cargos-coluna {
+  min-height: 0;
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  padding: 18px 24px;
-  color: var(--seele-osso);
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
-  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px 12px 20px;
+  border-right: 1px solid var(--seele-linha);
+  overflow-y: auto;
 }
 
-/* O sobrescrito do desenho em cima do título: o servidor, em mono apagado. A
-   ordem escrita é título e depois servidor (é o que `aria-describedby` lê); é
-   a coluna invertida que põe o servidor por cima. */
+/* O servidor em cima do título, pequeno. A ordem escrita é título e depois
+   servidor (é o que `aria-describedby` lê); a coluna invertida põe o servidor
+   por cima. */
 .cargos-titulos {
   display: flex;
   flex-direction: column-reverse;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
+  padding: 0 8px;
 }
 
 .cargos-titulo {
   margin: 0;
   font-family: var(--seele-display);
   font-weight: 700;
-  font-size: 32px;
-  line-height: 1.1;
+  font-size: 24px;
+  line-height: 1.15;
   letter-spacing: var(--seele-tracking-cartela);
   text-transform: none;
+  color: var(--seele-osso);
 }
 
 .cargos-servidor {
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: var(--seele-tracking-rotulo);
-  color: var(--seele-rotulo-painel);
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  color: var(--seele-osso-apagado);
   overflow-wrap: anywhere;
 }
 
-.cargos-fechar {
-  margin-left: auto;
-  align-self: center;
-  display: inline-flex;
+/* As abas como as seções das Configurações (`.server-secao`): uma embaixo da
+   outra, 44px de alvo, canto de 12px, a aberta no vidro com a borda do
+   controle — e dita também pelo peso, não só pelo fundo. */
+.cargos-abas {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cargos-aba {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  width: 100%;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 8px 12px;
   font-family: var(--seele-ui);
   font-weight: 500;
   font-size: 14px;
   letter-spacing: 0;
-  color: var(--seele-osso);
-  background: var(--seele-controle);
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
+  text-align: left;
+  color: color-mix(in srgb, var(--seele-osso) 82%, var(--seele-negro-painel));
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 12px;
   cursor: pointer;
 }
 
-.cargos-fechar:hover { background: var(--seele-controle-hover); }
+.cargos-aba:hover { color: var(--seele-osso); background: var(--seele-controle); }
 
-.cargos-fechar:focus-visible {
-  outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: 3px;
+.cargos-aba[aria-selected="true"] {
+  color: var(--seele-osso);
+  font-weight: 600;
+  background: var(--seele-controle-hover);
+  border-color: var(--seele-controle-borda);
 }
 
-/* ---------- a regra, sempre à vista ----------
-   Três frases curtas no alto de toda aba: a ordem, a combinação e o
-   proprietário. É a parte do pedido que diz «precisa ficar bem esclarecido», e
-   uma regra que só aparece num tooltip não esclarece ninguém. No desenho é uma
-   linha de texto solta, sem painel. */
+.cargos-aba:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -2px; }
+
+/* A regra, em texto de ajuda: no pé da coluna, à vista em toda aba, sem
+   competir com o que se edita. Era o «precisa ficar bem esclarecido» do
+   pedido da 0.17, em três notas numeradas no alto; o dono pediu discreto. */
 .cargos-regra {
-  order: 3;
-  display: grid;
-  gap: 8px 24px;
-  padding: 0 8px;
-  font-family: var(--seele-ui);
-  font-size: 13px;
-  line-height: 1.6;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  flex: 0 0 auto;
-  counter-reset: regra;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 8px 0;
+  border-top: 1px solid var(--seele-linha);
 }
 
+.cargos-regra-titulo {
+  margin: 0;
+  font-family: var(--seele-mono);
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: var(--seele-tracking-rotulo);
+  color: var(--seele-rotulo-painel);
+}
+
+/* A frase também é a do resumo de «Permissões por cargo»; na regra ela é
+   menor e mais apagada. */
 .cargos-regra-frase {
   margin: 0;
   font-family: var(--seele-ui);
@@ -159,56 +176,100 @@
   line-height: 1.6;
   color: var(--seele-osso-apagado);
   max-width: var(--seele-leitura);
-  counter-increment: regra;
+}
+
+.cargos-regra > .cargos-regra-frase {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--seele-rotulo-painel);
 }
 
 .cargos-regra-frase:empty { display: none; }
 
-/* 1. 2. 3., com o número em laranja, como no desenho. Contador e não texto: as
-   frases vêm do servidor e do script, e a numeração é só de apresentação. */
-.cargos-regra-frase::before {
-  content: counter(regra) ". ";
-  color: var(--seele-laranja-nerv);
-}
-
-/* ---------- as abas ----------
-   Pílulas: a ativa é vidro com borda, as outras só texto. Ficam logo abaixo do
-   cabeçalho, antes da regra (`order` em cada um: cabeçalho 1, abas 2, regra 3,
-   estado e recusa 4, painéis 5): no desenho elas moram dentro do cabeçalho. */
-.cargos-abas {
+/* ---------- o corpo ---------- */
+.cargos-corpo {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  gap: 4px;
-  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 32px 24px;
 }
 
-.cargos-aba {
-  flex: 0 1 auto;
-  font-family: var(--seele-ui);
-  font-weight: 500;
-  font-size: 14px;
-  letter-spacing: 0;
-  padding: 0 16px;
-  min-height: 44px;
-  color: var(--seele-rotulo-claro);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--seele-raio);
+/* O título da aba aberta, como o da seção nas Configurações; à direita, o
+   lugar do ✕. */
+.cargos-faixa {
+  flex: 0 0 auto;
+  padding-right: 40px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.cargos-secao {
+  margin: 0;
+  font-family: var(--seele-display);
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--seele-osso);
+}
+
+/* O ✕ do canto, como o `#server-voltar` das Configurações e o dos diálogos
+   dos MODs: a palavra fica no botão, fora da vista, e o ✕ é desenhado. */
+.cargos-fechar {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--seele-osso-apagado);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
 }
 
-.cargos-aba[aria-selected="true"] {
-  color: var(--seele-osso);
-  background: var(--seele-controle-hover);
-  border-color: var(--seele-controle-borda);
+.cargos-fechar::before,
+.cargos-fechar::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 1.65px;
+  margin: -0.825px 0 0 -8px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
 }
 
-.cargos-aba:hover { color: var(--seele-osso); }
-.cargos-aba:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: -2px; }
+.cargos-fechar::after { transform: rotate(-45deg); }
+.cargos-fechar:hover { color: var(--seele-osso); background: var(--seele-selected); }
+
+.cargos-fechar:focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
+}
+
+.cargos-fechar-texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .cargos-estado {
-  order: 4;
   margin: 0;
-  padding: 0 8px;
   font-size: var(--seele-t-dado);
   color: var(--seele-rotulo-claro);
 }
@@ -216,36 +277,29 @@
 .cargos-estado:empty { display: none; }
 
 .cargos-recusa {
-  order: 4;
-  margin: 0 8px;
+  margin: 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-/* ---------- os painéis: lista e detalhe ---------- */
+/* ---------- os painéis: lista e detalhe ----------
+   Sem caixa dentro da caixa (como as abas dos MODs nas Configurações): a lista
+   à esquerda, a linha de 1px, o detalhe à direita. */
 .cargos-painel {
-  order: 5;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  gap: 12px;
+  gap: 0;
   grid-template-columns: 280px minmax(0, 1fr);
 }
-
-/* A aba dos cargos tem a terceira coluna do desenho: o que muda para as
-   pessoas. */
-.cargos-painel:has(> .cargos-lateral) { grid-template-columns: 280px minmax(0, 1fr) 280px; }
 
 .cargos-painel[hidden] { display: none; }
 
 .cargos-painel-unico {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 22px 26px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
+  gap: 16px;
+  max-width: 760px;
 }
 
 .cargos-mestre {
@@ -253,21 +307,16 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px 12px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
+  padding: 0 20px 0 0;
+  border-right: 1px solid var(--seele-linha);
 }
 
 .cargos-detalhe {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 22px 26px;
+  padding: 0 0 0 28px;
   gap: 16px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
 }
 
 .cargos-mestre-titulo {
@@ -277,30 +326,6 @@
   font-weight: 400;
   font-size: 11px;
   letter-spacing: var(--seele-tracking-rotulo);
-  color: var(--seele-rotulo-painel);
-}
-
-/* A coluna da direita: a prévia (quando há rascunho) e, embaixo, a dica de
-   onde ver o resultado por pessoa. */
-.cargos-lateral {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px 16px;
-  overflow-y: auto;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
-}
-
-.cargos-lateral .cargos-previa-lista { max-height: none; overflow: visible; }
-
-.cargos-lateral-dica {
-  margin: auto 0 0;
-  font-family: var(--seele-ui);
-  font-size: 12px;
-  line-height: 1.6;
   color: var(--seele-rotulo-painel);
 }
 
@@ -588,7 +613,7 @@
    Duas colunas que se equilibram sozinhas (conversa, voz e MODs de um lado;
    moderação e servidor do outro), e cada grupo inteiro numa coluna só. */
 .cargos-permissoes {
-  columns: 2 340px;
+  columns: 2 300px;
   column-gap: 32px;
 }
 
@@ -755,19 +780,22 @@
   color: var(--seele-rotulo-painel);
 }
 
+/* As mudanças em pastilhas lado a lado, logo acima dos botões: a prévia
+   divide a altura com as permissões, e uma por linha as espremia. */
 .cargos-previa-lista {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 160px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  max-height: 140px;
   overflow-y: auto;
 }
 
 .cargos-previa-item {
-  padding: 10px 12px;
+  flex: 0 1 auto;
+  padding: 6px 12px;
   font-family: var(--seele-ui);
   font-size: 13px;
   line-height: 1.45;
@@ -776,6 +804,17 @@
   border: 1px solid var(--seele-vidro-borda);
   border-radius: 14px;
   background: var(--seele-vidro);
+}
+
+/* A linha sem mudança (nada muda, e o aviso de que a prévia é do instante da
+   leitura) é texto de ajuda, e não pastilha: ela não é uma mudança. */
+.cargos-previa-item:not(.cargos-previa-ganha, .cargos-previa-perde, .cargos-previa-alem) {
+  flex-basis: 100%;
+  padding: 0;
+  font-size: 12px;
+  color: var(--seele-rotulo-claro);
+  border: 0;
+  background: none;
 }
 
 .cargos-previa-ganha {
@@ -876,52 +915,6 @@
   color: var(--seele-osso);
 }
 
-/* ---------- celular, janela estreita e celular deitado (altura < 500px): uma coluna, lista ou detalhe ----------
-   A 390 px não cabem duas colunas. A lista aparece primeiro; escolher um cargo
-   ou uma pessoa mostra o detalhe com VOLTAR no alto, e a regra continua à vista
-   no topo — quem só vê um painel por vez também lê a regra. */
-@media (max-width: 760px), (max-height: 500px) {
-  .cargos-painel:has(> .cargos-lateral) { grid-template-columns: 1fr; grid-template-rows: none; }
-  .cargos-painel:not([data-detalhe="sim"]) .cargos-lateral { display: none; }
-  .cargos-lateral { grid-column: auto; grid-row: auto; max-height: none; overflow: visible; }
-  .cargos-mestre { grid-row: auto; }
-  /* Uma página só, que rola inteira: a regra sobe com o resto e devolve a tela
-     ao que se edita. Os rolos de dentro deixam de rolar sozinhos. */
-  .cargos-caixa {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: none;
-    border-width: 0;
-    overflow-y: auto;
-  }
-  .cargos-painel,
-  .cargos-mestre,
-  .cargos-detalhe,
-  .cargos-form,
-  .cargos-rolo { flex: none; min-height: auto; overflow: visible; }
-  .cargos-previa-lista { max-height: none; }
-  .cargos-cabeca { padding: 10px 12px; }
-  .cargos-titulo { font-size: 18px; }
-  .cargos-regra { padding: 8px 12px; }
-  /* As três abas dividem a largura e QUEBRAM a palavra se for preciso: com `min-width: auto` elas passavam de 320px e a página rolava de lado. */
-  .cargos-aba { flex: 1 1 0; min-width: 0; padding: 8px 6px; font-size: 13px; letter-spacing: 0.01em; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-  .cargos-painel { grid-template-columns: 1fr; }
-  .cargos-mestre { border-right: 0; padding: 12px; }
-  .cargos-detalhe { padding: 12px; }
-  .cargos-painel-unico { padding: 12px; }
-  .cargos-painel[data-detalhe="sim"] .cargos-mestre { display: none; }
-  .cargos-painel:not([data-detalhe="sim"]) .cargos-detalhe { display: none; }
-  .cargos-voltar { display: block; }
-  .cargos-tres { flex: 1 0 100%; margin-left: 0; }
-  .cargos-opcao { flex: 1 1 0; justify-content: center; min-height: 44px; }
-  .cargos-campo { min-width: 0; flex: 1 1 140px; }
-  .cargos-botoes { justify-content: stretch; }
-  .cargos-botoes .cargos-botao,
-  .cargos-salvar { flex: 1 1 auto; }
-}
-
-
 /* O nome do cargo que se edita já está no campo ao lado: o título do formulário
    continua na página (é o nome do formulário e o alvo do foco ao escolher um
    cargo), mas fora da vista. */
@@ -1006,22 +999,109 @@
 .cargos-amostra:has(input:disabled) { opacity: 0.5; }
 .cargos-amostra input:disabled { cursor: not-allowed; }
 
-/* O desenho em larguras médias: a coluna da prévia desce para baixo do editor
-   em vez de espremê-lo. */
-@media (min-width: 761px) and (max-width: 1100px) {
-  .cargos-painel:has(> .cargos-lateral) { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .cargos-lateral { grid-column: 2; grid-row: 2; max-height: 200px; }
-  .cargos-mestre { grid-row: 1 / -1; }
-  .cargos-cabeca { gap: 8px 16px; }
-}
-
 /* A nota do editor (como PODE e NÃO PODE combinam) tem a medida de leitura; a classe `.nota` é de `base.css`, e esta é a classe da própria tela. */
 .cargos-estado-nota { max-width: var(--seele-leitura); }
 
-@media(max-width:700px) { .camada-cargos { padding:12px; } .cargos-caixa { height:calc(100dvh - 24px); } .cargos-cabeca,.cargos-regra,.cargos-detalhe { padding:16px; } .cargos-abas { gap:4px; } .cargos-aba { padding:6px 8px; line-height:1.2; } .cargos-painel { grid-template-columns:minmax(0,1fr); } .cargos-botoes { flex-wrap:wrap; } .cargos-botoes > button { min-height:44px; } }
+/* ---------- janela média ----------
+   Até 961px a lista e o editor cabem lado a lado, com a lista mais estreita.
+   Abaixo disso a coluna de 220px fica, mas o corpo já não comporta os dois: a
+   lista aparece primeiro, e escolher um cargo ou uma pessoa mostra o detalhe
+   com VOLTAR no alto (o mesmo caminho do celular). */
+@media (max-width: 1100px) {
+  .cargos-painel { grid-template-columns: 240px minmax(0, 1fr); }
+  .cargos-mestre { padding-right: 16px; }
+  .cargos-detalhe { padding-left: 20px; }
+  .cargos-corpo { padding-inline: 24px; }
+}
 
+@media (max-width: 960px), (max-height: 500px) {
+  .cargos-painel { grid-template-columns: minmax(0, 1fr); }
+  .cargos-mestre { padding: 0; border-right: 0; }
+  .cargos-detalhe { padding: 0; }
+  .cargos-painel[data-detalhe="sim"] .cargos-mestre { display: none; }
+  .cargos-painel:not([data-detalhe="sim"]) .cargos-detalhe { display: none; }
+  .cargos-voltar { display: block; }
+}
 
-
-@media(max-width:700px) { .cargos-regra { grid-template-columns:minmax(0,1fr); gap:8px; } }
-
-@media(max-width:700px) { .cargos-cabeca { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px 12px; } .cargos-titulos { grid-column:1; } .cargos-abas { grid-column:1 / -1; grid-row:2; } .cargos-titulo { grid-column:1; font-size:24px; } .cargos-servidor { grid-column:1; font-size:12px; } .cargos-fechar { grid-column:2; grid-row:1; margin:0; align-self:center; } }
+/* ---------- celular, janela estreita e celular deitado (altura ≤ 500px): uma página só ----------
+   A caixa ocupa a tela, como as Configurações no celular, e rola inteira. A
+   coluna se desfaz (`display: contents`): o título no alto com o ✕ à direita,
+   as abas como a fileira sublinhada dos MODs, o conteúdo, e a regra no pé, em
+   texto de ajuda. Os rolos de dentro deixam de rolar sozinhos. */
+@media (max-width: 760px), (max-height: 500px) {
+  .camada-cargos {
+    align-items: stretch;
+    padding: 0;
+    padding-top: calc(var(--seele-barra-janela, 0px) + var(--recorte-cima, 0px));
+  }
+  .cargos-caixa {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-y: auto;
+  }
+  .cargos-coluna { display: contents; }
+  /* Cada pedaço na altura dele: a página rola, e nada encolhe para caber. */
+  .cargos-titulos,
+  .cargos-abas,
+  .cargos-corpo,
+  .cargos-regra { flex: none; }
+  .cargos-titulos { order: 1; padding: 0 52px 0 0; }
+  .cargos-abas {
+    order: 2;
+    flex-direction: row;
+    gap: 4px;
+    margin-top: 16px;
+    border-bottom: 1px solid var(--seele-linha);
+  }
+  /* As três dividem a largura e QUEBRAM a palavra se for preciso: com
+     `min-width: auto` elas passavam de 320px e a página rolava de lado. */
+  .cargos-aba,
+  .cargos-aba:hover,
+  .cargos-aba[aria-selected="true"] {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    margin-bottom: -1px;
+    padding: 6px 4px;
+    text-align: center;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+  .cargos-aba[aria-selected="true"] { border-bottom-color: var(--seele-laranja-nerv); }
+  .cargos-aba:focus-visible { outline-offset: -3px; border-radius: var(--seele-raio); }
+  .cargos-corpo { order: 3; position: static; padding: 24px 0 0; }
+  .cargos-faixa { display: none; }
+  /* O ✕ com o alvo de toque inteiro, na altura do título. */
+  .cargos-fechar {
+    top: calc(max(16px, env(safe-area-inset-top)) + 2px);
+    right: max(6px, env(safe-area-inset-right));
+    width: 44px;
+    height: 44px;
+  }
+  .cargos-regra { order: 4; margin-top: 28px; }
+  .cargos-painel,
+  .cargos-mestre,
+  .cargos-detalhe,
+  .cargos-form,
+  .cargos-rolo { flex: none; min-height: auto; overflow: visible; }
+  .cargos-painel-unico { max-width: none; }
+  .cargos-previa-lista { max-height: none; }
+  .cargos-tres { flex: 1 0 100%; margin-left: 0; }
+  .cargos-opcao { flex: 1 1 0; justify-content: center; min-height: 44px; }
+  .cargos-campo { min-width: 0; }
+  .cargos-campos > .cargos-campo { flex: 1 1 140px; }
+  .cargos-botoes { justify-content: stretch; }
+  .cargos-botoes .cargos-botao,
+  .cargos-salvar { flex: 1 1 auto; }
+}
