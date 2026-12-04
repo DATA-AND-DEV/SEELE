@@ -27,8 +27,9 @@ contra um `seeled --cego` de verdade.
 8. **O servidor adultera a lista**: um registro mudado no banco (o nome de
    Bia) não confere na página de Ana quando ela volta, e o selo acusa.
 7. **«Convidar pessoas» leva a chave**: Ana é dona e não hospeda (como o dono
-   numa VPS); o botão sob a lista de membros aparece para ela, abre o
-   «Convidar com a chave» do selo e o link criado traz o `cego=`. Bia, sem a
+   numa VPS); o botão sob a lista de membros aparece para ela, abre a seção
+   CONVITES E SEGURANÇA das Configurações no «Convidar com a chave» (nunca A
+   PORTA) e o link criado traz o `cego=`. Bia, sem a
    permissão, não vê o botão.
 
 A voz e a tela cifradas não entram: o Chromium sem cabeça não captura
@@ -108,6 +109,12 @@ DIAGNOSTICO_DO_CONVITE = """() => ({
   escondido: document.getElementById("pessoas-convidar")?.hidden ?? null,
   permissao: typeof retratoDoMenuDoServidor === "undefined" ? "sem menu" : retratoDoMenuDoServidor?.may_customise_server ?? null,
   cego: typeof retratoDoMenuDoServidor === "undefined" ? null : Boolean(retratoDoMenuDoServidor?.cego),
+})"""
+
+DIAGNOSTICO_DO_FOCO = """() => ({
+  ativo: document.activeElement?.id ?? null,
+  campoVisivel: document.getElementById("cego-convite-para-quem")?.checkVisibility() ?? null,
+  camadaVisivel: document.getElementById("tela-server")?.checkVisibility() ?? null,
 })"""
 
 SAIR = """async () => { await invocarNaPonte("disconnect", {}); return true; }"""
@@ -336,8 +343,16 @@ def main():
                             str(bia.evaluate(DIAGNOSTICO_DO_CONVITE)))
             if botao_da_ana:
                 ana.evaluate("() => document.getElementById('pessoas-convidar').click()")
-                aberto = esperar(ana, "() => { const m = " + mostrado + "; return m('cego-painel') && m('cego-convite') && document.getElementById('tela-server').hidden ? document.activeElement?.id ?? '' : null; }")
-                bancada.confere("o botão abre o «Convidar com a chave», e não A PORTA", aberto == "cego-convite-para-quem", str(aberto))
+                # Desde 0fabda24 (04/12) o convite com a chave não é mais um
+                # popover no body: é a seção CONVITES E SEGURANÇA das
+                # Configurações do servidor (`abrirConviteCego`, cego.js). O
+                # botão abre a camada nessa seção, com o foco no «Para quem», e
+                # nunca A PORTA (`painel-porta`), cujo link não leva a chave.
+                aberto = esperar(ana, "() => { const m = " + mostrado + "; return m('tela-server') && m('cego-painel') && m('cego-convite') && document.getElementById('secao-cego')?.getAttribute('aria-current') === 'true' ? { porta: m('painel-porta') } : null; }")
+                foco = esperar(ana, "() => document.activeElement?.id === 'cego-convite-para-quem' ? document.activeElement.id : null", prazo_ms=3000)
+                bancada.confere("o botão abre CONVITES E SEGURANÇA no «Convidar com a chave», e não A PORTA",
+                                bool(aberto) and not aberto["porta"] and foco == "cego-convite-para-quem",
+                                f"{aberto} / foco: {foco} / " + str(ana.evaluate(DIAGNOSTICO_DO_FOCO)))
                 ana.evaluate("() => { document.getElementById('cego-convite-para-quem').value = 'carla'; document.getElementById('cego-convite-criar').click(); }")
                 link = esperar(ana, "() => document.getElementById('cego-convite-link')?.value || null")
                 bancada.confere("o link criado leva a chave (cego=)", bool(link) and "cego=" in link,
