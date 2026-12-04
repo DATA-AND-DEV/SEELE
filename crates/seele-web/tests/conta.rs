@@ -652,3 +652,96 @@ fn conferir_aceita_as_palavras_certas_sem_acento_e_recusa_as_outras() {
         chamar(json!({ "acao": "conferir", "identidade": b64(&identidade), "respostas": [] }));
     assert_eq!(nada, json!({ "confere": false }));
 }
+
+/// As palavras de `gerar`, como a página as recebe nos blocos.
+fn palavras_de(gerou: &Value) -> Vec<String> {
+    gerou["blocos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|bloco| bloco.as_array().unwrap().clone())
+        .map(|par| par[1].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn ler_frase_da_a_mesma_identidade_que_gerar_deu() {
+    let mut bytes = vec![0u8; 96];
+    Contador(11).preencher(&mut bytes);
+    let gerou = chamar(json!({ "acao": "gerar", "acaso": b64(&bytes) }));
+    let palavras = palavras_de(&gerou);
+    let lida = chamar(json!({ "acao": "ler_frase", "frase": palavras.join(" ") }));
+    let identidade: [u8; 32] = bytes[..32].try_into().unwrap();
+    assert_eq!(
+        lida,
+        json!({
+            "identidade": gerou["identidade"],
+            // Aqui em base64url, a forma de `chave_publica` na API (no `abrir`
+            // e no `criar`, a `publica` é a lista de bytes do WebCrypto).
+            "publica": seele_conta::chave_publica(&identidade).to_string(),
+        })
+    );
+}
+
+#[test]
+fn ler_frase_aceita_o_texto_como_a_pessoa_cola() {
+    let identidade = [0x4du8; 32];
+    let palavras = seele_conta::frase::Frase::da_chave(&identidade).palavras();
+    // Copiado dos blocos numerados, com quebras de linha, maiúsculas, espaços
+    // a mais e um acento que a lista não tem.
+    let mut texto = String::from("  \n");
+    for (i, palavra) in palavras.iter().enumerate() {
+        let palavra = if i % 2 == 0 {
+            palavra.to_uppercase()
+        } else {
+            (*palavra).to_owned()
+        };
+        texto.push_str(&format!(
+            "{}. {palavra}{}",
+            i + 1,
+            if i % 4 == 3 { "\n\n" } else { "   " }
+        ));
+    }
+    let texto = texto.replacen('a', "á", 1);
+    let lida = chamar(json!({ "acao": "ler_frase", "frase": texto }));
+    assert_eq!(lida["identidade"], json!(b64(&identidade)), "{lida}");
+}
+
+#[test]
+fn ler_frase_aponta_a_palavra_errada_com_a_posicao_e_a_sugestao() {
+    let palavras = seele_conta::frase::Frase::da_chave(&[3u8; 32]).palavras();
+    let mut erradas: Vec<String> = palavras.iter().map(|p| (*p).to_owned()).collect();
+    erradas[0] = "Abacatte".to_owned();
+    erradas[5] = "xyzwq".to_owned();
+    let lida = chamar(json!({ "acao": "ler_frase", "frase": erradas.join(" ") }));
+    assert_eq!(
+        lida,
+        json!({
+            "erro": "frase-palavras",
+            "erradas": [
+                { "posicao": 1, "palavra": "abacatte", "sugestao": "abacate" },
+                { "posicao": 6, "palavra": "xyzwq", "sugestao": null },
+            ],
+        })
+    );
+}
+
+#[test]
+fn ler_frase_conta_as_palavras_e_confere_a_checagem() {
+    let palavras = seele_conta::frase::Frase::da_chave(&[5u8; 32]).palavras();
+    let curta = chamar(json!({ "acao": "ler_frase", "frase": palavras[..23].join(" ") }));
+    assert_eq!(curta, json!({ "erro": "frase-quantidade", "achadas": 23 }));
+    let vazia = chamar(json!({ "acao": "ler_frase", "frase": " \n " }));
+    assert_eq!(vazia, json!({ "erro": "frase-quantidade", "achadas": 0 }));
+    // A troca de `ler_confere_a_checagem` em `seele-conta`: fixa e conferida.
+    let mut trocada = palavras.to_vec();
+    trocada[0] = if trocada[0] == "zumbido" {
+        "abacate"
+    } else {
+        "zumbido"
+    };
+    let lida = chamar(json!({ "acao": "ler_frase", "frase": trocada.join(" ") }));
+    assert_eq!(lida, json!({ "erro": "frase-checagem" }));
+    let sem_frase = chamar(json!({ "acao": "ler_frase" }));
+    assert_eq!(sem_frase, json!({ "erro": "formato" }));
+}

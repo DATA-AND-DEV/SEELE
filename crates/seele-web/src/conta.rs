@@ -34,17 +34,31 @@
 //! | `gerar` | `{acaso, quantas?}` (32 bytes da identidade + 64 do sorteio; 3 posições sem `quantas`) | `{identidade, blocos, posicoes}` |
 //! | `conferir` | `{identidade, respostas}` (`[[posição, palavra], …]`) | `{confere}` |
 //! | `criar` | `{identidade, email, senha, desafio, acaso}` (16 do sal + 12 do nonce) | `{pedido, pkcs8, publica}` |
+//! | `ler_frase` | `{frase}` (o texto como a pessoa digitou ou colou) | `{identidade, publica}` |
 //! | `listas_juntar` | `{identidade, lista, resposta}` | `{lista, mudaram, ilegiveis, servidores, amigos}` |
 //! | `listas_mudar` | `{identidade, lista, conteudo, agora_ms, aparelho}` | `{lista, id, servidores, amigos}` |
 //! | `listas_enviar` | `{identidade, lista, acaso}` | `{pedido}`: o corpo de `POST /v1/listas` |
 //! | `listas_enviado` | `{identidade, lista, enviada, resposta}` | `{lista, servidores, amigos}` |
 //!
-//! Todo binário vai em base64url sem padding, como no contrato da API. A
+//! Todo binário vai em base64url sem padding, como no contrato da API, menos
+//! a `publica` do `abrir` e do `criar`, que é a lista dos 32 bytes (`[n, …]`)
+//! para o `importKey("raw", …)` do WebCrypto; a `publica` do `ler_frase` é
+//! base64url, a forma de `chave_publica` no `POST /v1/senha`. A
 //! `lista` pode ser `null` (a primeira vez). Erro: `{"erro": código}`, com
 //! `formato`, `senha-vazia`, `sem-senha` (um `abrir` sem `derivar` antes),
 //! `nao-abre`, `outra-pessoa`, `versao`,
-//! `acaso-curto` (com `precisa`, os bytes que faltam pedir) e
-//! `acao-desconhecida`.
+//! `acaso-curto` (com `precisa`, os bytes que faltam pedir),
+//! `frase-quantidade` (com `achadas`, quantas palavras vieram),
+//! `frase-palavras` (com `erradas`, `[{posicao, palavra, sugestao}]`: posição
+//! de 1 a 24, a palavra já sem acento e em minúsculas, e a da lista mais
+//! próxima ou `null`), `frase-checagem` (todas na lista, mas alguma trocada
+//! ou fora de ordem) e `acao-desconhecida`.
+//!
+//! **«Esqueci a senha»** (o `POST /v1/senha` sem sessão, decisão B): o
+//! `ler_frase` dá a identidade das 24 palavras; o `criar` dela, com a senha
+//! nova, dá o sal, a autenticação, o cofre e o PKCS#8; e a página assina
+//! `trocar-senha` com a chave importada, como o painel já faz ao trocar a
+//! senha de quem está logado.
 //!
 //! **A chave da identidade sai daqui em PKCS#8** (RFC 8410), no `abrir` e no
 //! `criar`: a página a importa no WebCrypto como **não exportável**, e é ela
@@ -57,7 +71,7 @@ use seele_conta::api::{
     RespostaListas, Sal,
 };
 use seele_conta::cofre::{self, ErroDoCofre};
-use seele_conta::frase::{self, Frase};
+use seele_conta::frase::{self, ErroDaFrase, Frase};
 use seele_conta::listas::{ChaveDasListas, Conteudo, Lista};
 use seele_conta::senha::{self, ChaveDoCofre, ErroDaSenha};
 use seele_conta::Aleatorio;
@@ -110,6 +124,7 @@ pub fn operar(texto: &str) -> Value {
         Some("gerar") => gerar(&pedido),
         Some("conferir") => conferir(&pedido),
         Some("criar") => criar(&pedido),
+        Some("ler_frase") => ler_frase(&pedido),
         Some("listas_juntar") => listas_juntar(&pedido),
         Some("listas_mudar") => listas_mudar(&pedido),
         Some("listas_enviar") => listas_enviar(&pedido),
@@ -213,6 +228,30 @@ fn conferir(pedido: &Value) -> Result<Value, Value> {
     let respostas: Vec<(usize, String)> = campo(pedido, "respostas")?;
     let confere = Frase::da_chave(identidade.bytes()).conferir(&respostas);
     Ok(json!({ "confere": confere }))
+}
+
+/// A identidade que as 24 palavras escrevem, lidas como o app as lê
+/// (`seele_core::conta`, ao entrar pela frase): maiúsculas, acentos, números
+/// dos blocos, pontuação e quebras de linha não importam.
+fn ler_frase(pedido: &Value) -> Result<Value, Value> {
+    let texto: String = campo(pedido, "frase")?;
+    let identidade = frase::ler(&texto).map_err(|e| match e {
+        ErroDaFrase::Quantidade { achadas } => {
+            json!({ "erro": "frase-quantidade", "achadas": achadas })
+        }
+        ErroDaFrase::Palavras(erradas) => {
+            let erradas: Vec<Value> = erradas
+                .into_iter()
+                .map(|e| json!({ "posicao": e.posicao, "palavra": e.palavra, "sugestao": e.sugestao }))
+                .collect();
+            json!({ "erro": "frase-palavras", "erradas": erradas })
+        }
+        ErroDaFrase::Checagem => erro("frase-checagem"),
+    })?;
+    Ok(json!({
+        "identidade": ChaveDeAuth::from(identidade).to_string(),
+        "publica": seele_conta::chave_publica(&identidade).to_string(),
+    }))
 }
 
 /// O `POST /v1/contas` da identidade dada, como o app o monta

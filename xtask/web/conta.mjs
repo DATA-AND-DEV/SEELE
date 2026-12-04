@@ -28,7 +28,13 @@
 //    criar do get.seele.sh): o `criar` dá, dentro do `.wasm`, o vetor fixo do
 //    app (`crates/seele-conta/tests/api.rs`) byte a byte; o `gerar` dá uma
 //    identidade cujas 24 palavras o `conferir` aceita nas posições sorteadas;
-//    e a conta criada assim abre pelo `derivar` + `abrir`.
+//    e a conta criada assim abre pelo `derivar` + `abrir`;
+// 6. **«esqueci a senha»** (o `POST /v1/senha` pela frase, decisão B): o
+//    `ler_frase` lê as 24 palavras coladas dos blocos numerados, em
+//    maiúsculas e com quebras de linha, e dá a mesma identidade e a chave
+//    pública da conta (em base64url); o `criar` dessa identidade com a senha
+//    nova sela um cofre que a senha nova abre; e uma palavra errada ou que
+//    falta é recusada com o código que a página mostra.
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 
@@ -173,10 +179,26 @@ confere("criar", criar.codigo === 0 && criar.saida.cofre, JSON.stringify(criar.s
   const publica = await webcrypto.subtle.importKey("raw", Uint8Array.from(criou.saida.publica), { name: "Ed25519" }, true, ["verify"]);
   const assinatura = await webcrypto.subtle.sign("Ed25519", privada, enc.encode("SEELE"));
   confere("criar", await webcrypto.subtle.verify("Ed25519", publica, assinatura, enc.encode("SEELE")), "a chave da conta criada não assina");
+
+  const colada = palavras.map((p, i) => `${i + 1}. ${i % 2 ? p : p.toUpperCase()}${i % 4 === 3 ? "\n\n" : "  "}`).join("");
+  const lida = conta({ acao: "ler_frase", frase: colada });
+  confere("frase", lida.codigo === 0 && lida.saida.identidade === gerou.saida.identidade, JSON.stringify(lida.saida));
+  confere("frase", lida.saida.publica === criou.saida.pedido.chave_publica, "a chave pública da frase não é a da conta");
+  const trocou = conta({ acao: "criar", identidade: lida.saida.identidade, email: "caio@exemplo.com", senha: "senha nova do caio", desafio: acaso(32), acaso: acaso(28) });
+  confere("frase", trocou.codigo === 0 && trocou.saida.pedido.chave_publica === lida.saida.publica && trocou.saida.pkcs8 === criou.saida.pkcs8, JSON.stringify(trocou.saida));
+  conta({ acao: "derivar", senha: "senha nova do caio", sal: trocou.saida.pedido.sal });
+  const reaberto = conta({ acao: "abrir", cofre: trocou.saida.pedido.cofre, chave_publica: lida.saida.publica });
+  confere("frase", reaberto.saida.identidade === gerou.saida.identidade, "o cofre da senha nova não abre");
+  const errada = [...palavras];
+  errada[4] = "xyzwq";
+  const recusa = conta({ acao: "ler_frase", frase: errada.join(" ") });
+  confere("frase", recusa.codigo === 1 && recusa.saida.erro === "frase-palavras" && recusa.saida.erradas?.[0]?.posicao === 5 && recusa.saida.erradas[0].sugestao === null, JSON.stringify(recusa.saida));
+  const curta = conta({ acao: "ler_frase", frase: palavras.slice(1).join(" ") });
+  confere("frase", curta.saida.erro === "frase-quantidade" && curta.saida.achadas === 23, JSON.stringify(curta.saida));
 }
 
 if (falhas.length) {
   console.error(`conta: ${falhas.length} falha(s)\n${falhas.join("\n")}`);
   process.exit(1);
 }
-console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto, as listas e criar pela página, dentro do .wasm");
+console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto, as listas, criar pela página e a frase do «esqueci a senha», dentro do .wasm");
