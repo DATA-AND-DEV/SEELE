@@ -237,3 +237,50 @@
 @media (prefers-reduced-motion: reduce) {
   .servidor-brilho { display: none; }
 }
+
+/* ---------------------------------------------- o carimbo da bancada (2.0.3)
+   O servidor cujo dono é da turma beta (selo `beta` ou `premium_beta` do
+   dono, conferido; `pintarOCarimbo`): a pílula «bancada beta» no canto de
+   baixo do banner e as barras de teste da TV na base do conteúdo. Nada se
+   mexe: custo zero de quadros. Sem banner, a pílula vai embaixo do nome, no
+   fluxo do texto, longe do «Abrir →». */
+.servidor-linha[data-selo$="beta"] { position: relative; overflow: hidden; }
+.servidor-carimbo {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 5px;
+  border: 1px solid color-mix(in srgb, var(--seele-violeta) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 80%, transparent);
+  color: var(--seele-violeta);
+  font-family: var(--seele-mono);
+  font-size: 10.5px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.servidor-carimbo > .glifo { width: 13px; height: 13px; }
+.servidor-texto > .servidor-carimbo { position: static; align-self: flex-start; width: fit-content; margin-top: 6px; font-size: 9.5px; padding: 0 7px 0 4px; }
+.servidor-texto > .servidor-carimbo > .glifo { width: 11px; height: 11px; }
+.servidor-linha[data-selo$="beta"]:not([data-banner]) { padding-bottom: 18px; }
+.servidor-barras {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 6px;
+  height: 3px;
+  border-radius: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    var(--seele-osso-apagado) 0 14.28%, var(--seele-laranja-nerv) 0 28.57%,
+    var(--seele-fosforo) 0 42.85%, var(--seele-padrao-azul) 0 57.14%,
+    var(--seele-violeta) 0 71.42%, var(--seele-vermelho-alerta) 0 85.71%,
+    var(--seele-osso) 0 100%);
+  opacity: 0.85;
+}

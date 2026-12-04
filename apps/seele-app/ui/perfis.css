@@ -19,6 +19,16 @@
 [data-moldura-do-perfil][data-efeito="aurora"] { animation: perfil-aurora 6s ease-in-out infinite; }
 [data-moldura-do-perfil][data-efeito="brilho"] { animation: perfil-brilho 2.4s ease-in-out infinite; }
 [data-moldura-do-perfil][data-efeito="pulso"] { animation: perfil-pulso 1.8s ease-in-out infinite; }
+/* **A Prisma** (2.0.3), só da turma beta: o anel não é a cor da pessoa, é o
+   violeta da turma passando a fósforo e a osso, com o brilho dando a volta.
+   Também é `box-shadow` (as fotos da chamada já usam o `::after`). Quem não
+   tem o selo da turma conferido nunca chega aqui: `vestirMolduraDoPerfil` a
+   troca pela Aurora. Parada, fica o anel violeta. */
+[data-moldura-do-perfil][data-efeito="prisma"] {
+  box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta),
+    0 0 12px 2px color-mix(in srgb, var(--seele-violeta) 45%, transparent);
+  animation: perfil-prisma 5s linear infinite;
+}
 
 @keyframes perfil-aurora {
   0%, 100% {
@@ -28,6 +38,28 @@
   50% {
     box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--perfil-cor) 55%, var(--seele-fosforo)),
       0 0 18px 4px color-mix(in srgb, color-mix(in srgb, var(--perfil-cor) 55%, var(--seele-padrao-azul)) 50%, transparent);
+  }
+}
+@keyframes perfil-prisma {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px var(--seele-violeta),
+      0px -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
+      0px 4px 12px 1px color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
+  }
+  25% {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-violeta) 60%, var(--seele-fosforo)),
+      4px 0px 12px 1px color-mix(in srgb, var(--seele-fosforo) 55%, transparent),
+      -4px 0px 12px 1px color-mix(in srgb, var(--seele-osso) 40%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-fosforo) 50%, var(--seele-osso)),
+      0px 4px 12px 1px color-mix(in srgb, var(--seele-osso) 55%, transparent),
+      0px -4px 12px 1px color-mix(in srgb, var(--seele-violeta) 40%, transparent);
+  }
+  75% {
+    box-shadow: 0 0 0 2px var(--seele-negro-painel), 0 0 0 4px color-mix(in srgb, var(--seele-osso) 40%, var(--seele-violeta)),
+      -4px 0px 12px 1px color-mix(in srgb, var(--seele-violeta) 55%, transparent),
+      4px 0px 12px 1px color-mix(in srgb, var(--seele-fosforo) 40%, transparent);
   }
 }
 @keyframes perfil-brilho {
@@ -148,9 +180,9 @@ button.perfil-cartao:focus-visible { outline: 3px solid var(--seele-laranja-hove
 .perfil-cartao-voce { color: var(--seele-laranja-nerv); }
 
 /* **O selo do perfil** (2.0.2). O «Premium» na cor da marca, cheio; o
-   «Premium · Beta tester» no osso, só com o contorno: a mesma família, mais
-   quieta, e diferente pela forma (o glifo) e não só pela cor. Sem azul: o
-   azul é o da identidade verificada, e um selo pago não é isso. */
+   «Premium · Beta tester» (2.0.3) é a mesma pastilha, e difere pela forma (o
+   glifo com o hexágono da turma), não só pela cor. Sem azul: o azul é o da
+   identidade verificada, e um selo pago não é isso. */
 .selo-pastilha {
   display: inline-flex;
   align-items: center;
@@ -167,12 +199,6 @@ button.perfil-cartao:focus-visible { outline: 3px solid var(--seele-laranja-hove
 }
 .selo-pastilha > .glifo { width: 13px; height: 13px; vertical-align: 0; }
 .selo-pastilha-nome { overflow: hidden; text-overflow: ellipsis; }
-.selo-pastilha[data-selo="premium_beta"] {
-  border-color: var(--seele-linha-forte);
-  background: transparent;
-  color: var(--seele-osso-apagado);
-}
-.selo-pastilha[data-selo="premium_beta"] > .glifo { color: var(--seele-osso); }
 /* Na linha da lista de pessoas: só o glifo, dentro do nome, logo depois dele. */
 .selo-icone {
   display: inline-flex;
@@ -181,10 +207,38 @@ button.perfil-cartao:focus-visible { outline: 3px solid var(--seele-laranja-hove
   color: var(--seele-laranja-nerv);
 }
 .selo-icone > .glifo { width: 13px; height: 13px; vertical-align: 0; }
-.selo-icone[data-selo="premium_beta"] { color: var(--seele-osso-apagado); }
+/* **Os selos da turma beta** (2.0.3). O «Premium · Beta tester» é a roseta
+   do Premium, na cor da marca, com o hexágono vazado e o ponto violeta; o
+   «Beta tester» é o hexágono, todo violeta. Forma antes de cor, de novo. */
+.glifo-ponto-da-turma { fill: var(--seele-violeta); }
+.selo-pastilha[data-selo="beta"] {
+  border-color: color-mix(in srgb, var(--seele-violeta) 70%, transparent);
+  background: var(--seele-violeta-fraco);
+  color: var(--seele-violeta);
+}
+.selo-icone[data-selo="beta"] { color: var(--seele-violeta); }
+#perfil .perfil-segmento-turma > .glifo { width: 12px; height: 12px; margin-right: 5px; color: var(--seele-violeta); vertical-align: -0.1em; }
+#perfil .perfil-segmento-turma[aria-pressed="true"] { border-color: var(--seele-violeta); background: var(--seele-violeta-fraco); color: var(--seele-osso); }
 /* CONFIGURAÇÕES › CONTA: o selo que a conta tem, antes da escolha. */
 .conta-selo { margin-top: 16px; }
 .conta-selo-qual { margin: 6px 0 8px; }
+/* CONFIGURAÇÕES › CONTA › Programa beta (2.0.3): o cartão da turma, violeta. */
+.conta-beta { margin-top: 20px; }
+.conta-beta-cartao {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 8px 0 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--seele-violeta) 35%, transparent);
+  border-radius: var(--seele-raio);
+  background: var(--seele-violeta-fraco);
+}
+.conta-beta-glifo { display: inline-flex; color: var(--seele-violeta); }
+.conta-beta-glifo > .glifo { width: 30px; height: 30px; }
+.conta-beta-texto { display: grid; gap: 2px; min-width: 0; }
+.conta-beta-texto > b { font-size: 16px; color: var(--seele-osso); }
+.conta-beta-texto > span { font-size: 12px; color: var(--seele-osso-apagado); }
 .perfil-cartao-linha {
   grid-column: 1 / -1;
   font-size: 13px;

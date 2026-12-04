@@ -160,6 +160,7 @@ function vestirOSelo(botao) {
   const vale = Boolean(selo) && selo.valido_ate > Date.now() / 1000;
   if (vale) botao.dataset.selo = selo.tipo;
   else delete botao.dataset.selo;
+  pintarOCarimbo(botao, vale ? selo.tipo : null);
   const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo);
   botao.classList.toggle("premium", brilha);
   const antes = botao.querySelector(".servidor-brilho");
@@ -175,6 +176,40 @@ function vestirOSelo(botao) {
   brilho.setAttribute("aria-hidden", "true");
   (botao.querySelector(":scope > .servidor-banner") ?? botao).append(brilho);
   vigiarOBrilho(botao);
+}
+
+/** Os selos de dono que ganham o carimbo da bancada (2.0.3): os da turma. */
+const TIPOS_DA_BANCADA = new Set(["beta", "premium_beta"]);
+
+/**
+ * **O carimbo da bancada** (2.0.3, maquete 5 do programa beta): o servidor
+ * cujo dono é da turma beta ganha a pílula «bancada beta» no canto do banner
+ * (sem banner, embaixo do nome) e as barras de teste na base. **Parado**:
+ * o movimento é do Premium (o brilho de `vestirOSelo`), e os dois não
+ * disputam o mesmo pedaço do cartão. Só com o selo do dono conferido pelo
+ * Rust e na validade; desenho, e não conteúdo: `aria-hidden`.
+ */
+function pintarOCarimbo(botao, tipo) {
+  const carimbo = botao.querySelector(".servidor-carimbo");
+  const barras = botao.querySelector(":scope > .servidor-barras");
+  if (!TIPOS_DA_BANCADA.has(tipo)) {
+    carimbo?.remove();
+    barras?.remove();
+    return;
+  }
+  if (!carimbo) {
+    const novo = elemento("span", "servidor-carimbo");
+    novo.setAttribute("aria-hidden", "true");
+    novo.append(glifo("selo-turma"), elemento("span", null, "bancada beta"));
+    // No banner, o canto de baixo; sem banner, embaixo do nome, no fluxo do
+    // texto (no canto, ele disputaria o lugar do «Abrir →»).
+    (botao.querySelector(":scope > .servidor-banner") ?? botao.querySelector(":scope > .servidor-texto") ?? botao).append(novo);
+  }
+  if (!barras) {
+    const novas = elemento("span", "servidor-barras");
+    novas.setAttribute("aria-hidden", "true");
+    botao.append(novas);
+  }
 }
 
 function vestirOsSelos() {

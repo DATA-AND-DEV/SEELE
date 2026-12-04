@@ -193,8 +193,10 @@ async function desenharConta() {
   if (contaEmMaos?.estado.entrou) {
     desenharAparelhos().catch((falha) => console.warn("conta:", falha));
     desenharSeloDaConta().catch((falha) => console.warn("selo:", falha));
+    desenharTurmaBeta().catch((falha) => console.warn("turma beta:", falha));
   } else {
     $("conta-selo").hidden = true;
+    $("conta-beta").hidden = true;
   }
 }
 
@@ -229,6 +231,127 @@ $("conta-selo-mostrar").addEventListener("change", async (evento) => {
   // dos perfis de cada um (ou na publicação de hora em hora).
   if (typeof lerMeuSelo === "function") lerMeuSelo();
   if (typeof publicarOSelo === "function") publicarOSelo();
+});
+
+// ------------------------------------------------------- o programa beta
+
+/**
+ * **O programa beta** (2.0.3). Sem resposta do serviço o bloco some: não há
+ * o que mostrar sem saber se a pessoa está na turma.
+ */
+async function desenharTurmaBeta() {
+  const bloco = $("conta-beta");
+  let turma;
+  try {
+    turma = await invoke("turma_beta");
+  } catch (falha) {
+    console.warn("turma_beta:", falha);
+    bloco.hidden = true;
+    return;
+  }
+  bloco.hidden = false;
+  $("conta-beta-convite-nota").textContent = FRASES_DO_BETA.conviteNota;
+  $("conta-beta-fora").hidden = Boolean(turma.turma);
+  $("conta-beta-dentro").hidden = !turma.turma;
+  if (!turma.turma) return;
+  $("conta-beta-glifo").replaceChildren(glifo("selo-turma"));
+  $("conta-beta-numero").textContent = FRASES_DO_BETA.numero(turma.numero ?? "?");
+  const desde = turma.desde ? new Date(turma.desde * 1000).toLocaleDateString("pt-BR") : "";
+  $("conta-beta-desde").textContent = FRASES_DO_BETA.desde(desde, turma.origem);
+  $("conta-beta-canal").checked = Boolean(turma.canal_beta);
+  $("conta-beta-canal-nota").textContent = FRASES_DO_BETA.canalNota;
+  const agradecendo = typeof turma.agradecimentos === "string";
+  $("conta-beta-agradecer").checked = agradecendo;
+  $("conta-beta-apelido-campo").hidden = !agradecendo;
+  $("conta-beta-apelido").value = turma.agradecimentos ?? "";
+  $("conta-beta-premium-nota").textContent = FRASES_DO_BETA.premiumNota;
+}
+
+/** A frase do bloco beta: a de um código de erro conhecido, ou a da conta. */
+function fraseDoBeta(codigo) {
+  return FRASES_DO_BETA.erros[codigo] ?? fraseDaContaRecusada(codigo);
+}
+
+/** Depois de entrar ou sair: o selo novo vai ao perfil, à prévia e à lista. */
+function relerOSeloDaTurma() {
+  if (typeof lerMeuSelo === "function") lerMeuSelo();
+  if (typeof publicarOSelo === "function") publicarOSelo();
+  desenharSeloDaConta().catch((falha) => console.warn("selo:", falha));
+}
+
+$("conta-beta-aceitar").addEventListener("click", async () => {
+  const codigo = $("conta-beta-codigo").value.trim();
+  if (!codigo) return;
+  const botao = $("conta-beta-aceitar");
+  botao.disabled = true;
+  try {
+    const numero = await invoke("aceitar_convite_beta", { codigo });
+    $("conta-beta-codigo").value = "";
+    await desenharTurmaBeta();
+    $("conta-beta-nota").textContent = FRASES_DO_BETA.entrou(numero);
+    relerOSeloDaTurma();
+  } catch (falha) {
+    $("conta-beta-nota").textContent = fraseDoBeta(String(falha));
+  } finally {
+    botao.disabled = false;
+  }
+});
+
+$("conta-beta-canal").addEventListener("change", async (evento) => {
+  const receber = evento.target.checked;
+  try {
+    await invoke("escolher_canal_beta", { receber });
+    $("conta-beta-nota").textContent = "";
+  } catch (falha) {
+    console.warn("escolher_canal_beta:", falha);
+    evento.target.checked = !receber;
+    $("conta-beta-nota").textContent = FRASES_DO_BETA.canalNaoGuardado;
+  }
+});
+
+/** Grava o apelido dos agradecimentos (`null` desliga). */
+async function gravarAgradecimentos(apelido) {
+  try {
+    const salvo = await invoke("agradecimentos_beta", { apelido });
+    $("conta-beta-agradecer").checked = typeof salvo === "string";
+    $("conta-beta-apelido-campo").hidden = typeof salvo !== "string";
+    $("conta-beta-nota").textContent = typeof salvo === "string" ? FRASES_DO_BETA.apelidoSalvo : "";
+  } catch (falha) {
+    $("conta-beta-nota").textContent = fraseDoBeta(String(falha));
+    await desenharTurmaBeta().catch(() => {});
+  }
+}
+
+$("conta-beta-agradecer").addEventListener("change", (evento) => {
+  if (evento.target.checked) {
+    // Ligar só abre o campo: o nome vai ao ar quando a pessoa o escreve.
+    $("conta-beta-apelido-campo").hidden = false;
+    $("conta-beta-nota").textContent = FRASES_DO_BETA.agradecimentosNota;
+    $("conta-beta-apelido").focus();
+  } else {
+    gravarAgradecimentos(null);
+  }
+});
+
+// O apelido vale quando a pessoa sai do campo (ou aperta Enter), como as
+// outras escolhas da tela: sem botão de salvar.
+$("conta-beta-apelido").addEventListener("change", () => {
+  const apelido = $("conta-beta-apelido").value.trim();
+  if (apelido) gravarAgradecimentos(apelido);
+  else $("conta-beta-nota").textContent = FRASES_DO_BETA.erros.pedido_invalido;
+});
+
+$("conta-beta-sair").addEventListener("click", () => {
+  abrirConfirmacao("Sair da turma beta?", FRASES_DO_BETA.confirmarSair, "Sair da turma", async () => {
+    try {
+      await invoke("sair_da_turma_beta");
+      await desenharTurmaBeta();
+      $("conta-beta-nota").textContent = FRASES_DO_BETA.saiu;
+      relerOSeloDaTurma();
+    } catch (falha) {
+      $("conta-beta-nota").textContent = fraseDoBeta(String(falha));
+    }
+  });
 });
 
 /** A lista de aparelhos conectados. */

@@ -37,8 +37,26 @@ const AMOSTRAS_DE_COR = Object.freeze([
   "#f2521f", "#f47732", "#ffd166", "#6bffb6", "#4fd1c5", "#2f8fe0", "#b48cff", "#eae3cf",
 ]);
 
-/** Os efeitos, na ordem das pílulas; o nome é o do fio (`Efeito`). */
-const EFEITOS_DO_PERFIL = Object.freeze(["Nenhum", "Aurora", "Brilho", "Pulso"]);
+/** Os efeitos, na ordem das pílulas; o nome é o do fio (`Efeito`). A
+ * «Prisma» (2.0.3) é da turma beta: a pílula só aparece com o próprio selo da
+ * turma, e quem vê só a desenha com o selo da pessoa conferido. */
+const EFEITOS_DO_PERFIL = Object.freeze(["Nenhum", "Aurora", "Brilho", "Pulso", "Prisma"]);
+
+/** Os selos, pelo `tipo` que o Rust dá, e o glifo de cada um. A roseta é o
+ * Premium; o hexágono é a turma beta (2.0.3). */
+const GLIFO_DO_SELO = Object.freeze({ premium: "selo", premium_beta: "selo-beta", beta: "selo-turma" });
+
+/** Se o selo é da turma beta: é o que libera a moldura Prisma (2.0.3). */
+function seloDaTurma(selo) {
+  return selo?.tipo === "premium_beta" || selo?.tipo === "beta";
+}
+
+/** Se **esta conta** tem o selo da turma agora (o `meu_selo`, conferido). A
+ * escolha «Mostrar o selo no perfil» não entra: esconder o selo é esconder a
+ * regalia, e a Prisma publicada sem selo seria Aurora para todo mundo. */
+function souDaTurma() {
+  return seloDaTurma(meuSeloDaConta) && Boolean(meuSeloDaConta?.mostrar);
+}
 
 /** O que o armazém sabe da sessão da vista. */
 const perfisOficiais = {
@@ -308,6 +326,7 @@ async function lerMeuSelo() {
     console.warn("meu_selo:", falha);
     return meuSeloDaConta;
   }
+  mostrarAPilulaDaPrisma();
   agendarRedesenhoDosPerfis();
   return meuSeloDaConta;
 }
@@ -321,9 +340,8 @@ async function lerMeuSelo() {
  * escrito, e o glifo calado. Um tipo desconhecido não desenha nada.
  */
 function marcaDoSelo(selo, forma = "pastilha") {
-  if (!selo || (selo.tipo !== "premium" && selo.tipo !== "premium_beta") || !selo.nome) return null;
-  const beta = selo.tipo === "premium_beta";
-  const nomeDoGlifo = beta ? "selo-beta" : "selo";
+  const nomeDoGlifo = selo && Object.hasOwn(GLIFO_DO_SELO, selo.tipo) ? GLIFO_DO_SELO[selo.tipo] : null;
+  if (!nomeDoGlifo || !selo.nome) return null;
   if (forma === "icone") {
     const caixa = elemento("span", "selo-icone");
     caixa.dataset.selo = selo.tipo;
@@ -398,12 +416,16 @@ function redesenharOsPerfis() {
  * reduzido. Só em volta da foto do perfil: quando outro MOD dá o avatar, a
  * moldura do perfil em volta dele seria o perfil assinando o que não é dele.
  */
-function vestirMolduraDoPerfil(no, id, perfil = perfilOficial(id)) {
+function vestirMolduraDoPerfil(no, id, perfil = perfilOficial(id), selo = seloDe(id)) {
   if (!no) return no;
   no.dataset.molduraDoPerfil = id === null || id === undefined ? "" : String(id);
   const doMod = typeof avatarContribuido === "function" && id !== null && id !== undefined && id !== ""
     ? avatarContribuido(String(id)) : null;
-  const efeito = !doMod && perfil?.efeito && perfil.efeito !== "Nenhum" ? perfil.efeito.toLowerCase() : null;
+  let efeito = !doMod && perfil?.efeito && perfil.efeito !== "Nenhum" ? perfil.efeito.toLowerCase() : null;
+  // A Prisma (2.0.3) só com o selo da turma conferido para esta pessoa (na
+  // prévia do editor, o que o cartão mostra); sem ele, a Aurora, que é o que
+  // um app antigo também desenha.
+  if (efeito === "prisma" && !seloDaTurma(selo)) efeito = "aurora";
   if (efeito) {
     no.dataset.efeito = efeito;
     no.style.setProperty("--perfil-cor", perfil.cor || COR_PADRAO_DO_PERFIL);
@@ -464,7 +486,7 @@ function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = fals
   foto.setAttribute("aria-hidden", "true");
   if (imagens) {
     vestirComAsImagensDoPadrao(capa, foto, imagens);
-    vestirMolduraDoPerfil(foto, null, perfil);
+    vestirMolduraDoPerfil(foto, null, perfil, selo);
     // Sem a marca: o redesenho dos perfis relê a moldura pelo id, e o padrão não tem id.
     delete foto.dataset.molduraDoPerfil;
   } else {
@@ -474,7 +496,7 @@ function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = fals
     capa.dataset.corPropria = "sim";
     vestirCapa(capa, id);
     vestirAvatar(foto, id);
-    vestirMolduraDoPerfil(foto, id, perfil);
+    vestirMolduraDoPerfil(foto, id, perfil, selo);
   }
   const nomes = elemento("span", "perfil-cartao-nomes");
   nomes.append(
@@ -885,6 +907,18 @@ function escolherOEfeito(efeito) {
   for (const pilula of $("perfil-efeitos").querySelectorAll("button[data-efeito]")) {
     pilula.setAttribute("aria-pressed", pilula.dataset.efeito === efeito ? "true" : "false");
   }
+  mostrarAPilulaDaPrisma();
+}
+
+/**
+ * **A pílula «Prisma»** (2.0.3) só aparece com o selo da turma desta conta, ou
+ * quando ela já é a escolha guardada: sair da turma não apaga a escolha (quem
+ * vê desenha Aurora até o selo voltar), e a pessoa ainda a vê marcada.
+ */
+function mostrarAPilulaDaPrisma() {
+  const pilula = document.querySelector("#perfil-efeitos button[data-efeito='Prisma']");
+  if (!pilula) return;
+  pilula.hidden = !souDaTurma() && pilula.getAttribute("aria-pressed") !== "true";
 }
 
 /** O contador da bio, em code points, como o servidor conta. */
@@ -1466,7 +1500,18 @@ Promise.resolve(listen("seele://event", perfisAoEvento)).catch((falha) => consol
   }
   const efeitos = $("perfil-efeitos");
   for (const efeito of EFEITOS_DO_PERFIL) {
-    const pilula = elemento("button", "perfil-segmento", FRASES_DOS_PERFIS.efeitos[efeito]);
+    // A da turma (Prisma) leva o hexágono antes do nome, e nasce escondida:
+    // `mostrarAPilulaDaPrisma` a mostra quando o selo da turma chega.
+    const daTurma = efeito === "Prisma";
+    const nome = FRASES_DOS_PERFIS.efeitos[efeito];
+    const pilula = daTurma
+      ? elemento("button", "perfil-segmento perfil-segmento-turma")
+      : elemento("button", "perfil-segmento", nome);
+    if (daTurma) {
+      if (typeof glifo === "function") pilula.append(glifo("selo-turma"));
+      pilula.append(elemento("span", null, nome));
+      pilula.hidden = true;
+    }
     pilula.type = "button";
     pilula.dataset.efeito = efeito;
     pilula.setAttribute("aria-pressed", "false");

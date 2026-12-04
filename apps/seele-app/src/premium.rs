@@ -148,6 +148,37 @@ pub(crate) async fn meu_selo(conta: &ContaDoApp, config: &str, mostrar: bool) ->
     }
 }
 
+/// **O canal beta** (2.0.3): o `latest.json` de um lançamento de etiqueta
+/// fixa, `canal-beta`, no mesmo repositório das versões estáveis, assinado
+/// pela mesma chave. Ele ainda não existe: publicar é do fluxo de versões
+/// (ver o relatório do núcleo beta). Sem ele, a consulta beta volta «sem
+/// rede» e nada se instala.
+pub(crate) const CANAL_BETA: &str =
+    "https://github.com/DATA-AND-DEV/SEELE-RELEASES/releases/download/canal-beta/latest.json";
+
+/// A turma beta desta conta e a escolha do canal beta deste aparelho, para
+/// CONFIGURAÇÕES › CONTA › Programa beta.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct TelaDaTurma {
+    /// O que o serviço disse (`GET /v1/beta`).
+    #[serde(flatten)]
+    pub turma: seele_ffi::conta::beta::TurmaBeta,
+    /// «Receber as versões beta», neste aparelho.
+    pub canal_beta: bool,
+}
+
+/// Se esta conta tem o selo da turma agora (conferido): é o que libera o
+/// canal beta. Nunca falha: sem conta ou sem rede, não.
+pub(crate) async fn sou_da_turma(conta: &ContaDoApp, config: &str) -> bool {
+    let Ok(conta) = conta.conta(config) else {
+        return false;
+    };
+    conta
+        .selo_do_perfil()
+        .await
+        .is_some_and(|selo| selo.tipo.e_da_turma())
+}
+
 /// **O transporte que a sessão publica**: o selo desta conta, se a pessoa
 /// quer mostrá-lo; `None` (que tira o selo do servidor) se não quer, se não há
 /// conta ou se não há selo.

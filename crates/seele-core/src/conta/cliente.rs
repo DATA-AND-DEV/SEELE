@@ -135,6 +135,22 @@ impl Cliente {
         ))
     }
 
+    /// Um pedido JSON com a sessão, para as rotas da turma beta
+    /// ([`super::beta`]).
+    pub(crate) async fn pedir_json<T: DeserializeOwned>(
+        &self,
+        metodo: reqwest::Method,
+        caminho: &str,
+        corpo: Option<serde_json::Value>,
+        sessao: &str,
+    ) -> Result<T, ErroDaConta> {
+        let corpo = corpo
+            .map(|corpo| serde_json::to_vec(&corpo))
+            .transpose()
+            .map_err(|_| ErroDaConta::Disco)?;
+        self.pedir(metodo, caminho, corpo, Some(sessao)).await
+    }
+
     async fn post<C: Serialize, T: DeserializeOwned>(
         &self,
         caminho: &str,

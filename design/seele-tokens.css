@@ -44,6 +44,8 @@
   --seele-fosforo-fraco:  #1E3329; /* ansi 236 · preenchimento nominal */
   --seele-padrao-azul:    #5AA7EE; /* ansi 75 · identidade verificada */
   --seele-azul-fraco:     #213040; /* ansi 236 · preenchimento de identidade (azul sobre ele 5,25:1; a ΔE 3,4 do que a casca deriva a um passo do grafite) */
+  --seele-violeta:        #B4A7FF; /* ansi 147 · a turma beta (2.0.3): selo «Beta tester» e moldura Prisma · 7,6:1 no painel, 6,8:1 no fraco */
+  --seele-violeta-fraco:  #2A2740; /* ansi 236 · preenchimento da turma beta */
 
   /* ---- placas da marca (docs/marca.md) ----
      A profundidade do ícone de app é cor plana deslocada, nunca sombra: as três

@@ -703,6 +703,8 @@
 :where(:root[data-casca="celular"]) #adicionar-previa-fatos > li.adicionar-previa-porta { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .servidor-linha[data-banner] > .servidor-sigla,
 :where(:root[data-casca="celular"]) #tela-boot .boot-esq .servidor-linha[data-banner] > .servidor-sigla { font-size: calc(15px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .servidor-carimbo { font-size: calc(10.5px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .servidor-texto > .servidor-carimbo { font-size: calc(9.5px * var(--cel-escala)); }
 
 /* camada-sessoes.css */
 :where(:root[data-casca="celular"]) .trilha-grupo { font-size: calc(9px * var(--cel-escala)); }
@@ -1053,6 +1055,8 @@
 :where(:root[data-casca="celular"]) .perfil-cartao-apelido,
 :where(:root[data-casca="celular"]) .perfil-cartao-voce { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .selo-pastilha { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .conta-beta-texto > b { font-size: calc(16px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .conta-beta-texto > span { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .perfil-cartao-linha { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .perfil-cartao-bio { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .perfis-pendencia { font-size: calc(12px * var(--cel-escala)); }

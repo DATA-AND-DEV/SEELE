@@ -11,8 +11,10 @@
 //    `textContent` do nome, não acha «Premium» ali.
 // 2. **No cartão do perfil** (a folha da pessoa): a pastilha com o nome
 //    escrito, e nenhuma para quem não tem selo.
-// 3. **A forma difere, e não só a cor**: o glifo do Premium é cheio, o do Beta
-//    tester só contorno.
+// 3. **A forma difere, e não só a cor** (2.0.3): a roseta é o Premium, o
+//    hexágono é a turma. O Premium é a roseta cheia com o visto; o «Premium ·
+//    Beta tester», a roseta cheia com o hexágono vazado e o ponto violeta; o
+//    «Beta tester», o hexágono só no contorno.
 // 4. O mesmo no celular (390×844).
 //
 // Rodar:  node apps/seele-app/bancada/selo-do-perfil.cjs   (SEELE_PREVIEW_DIR grava as telas)
@@ -34,6 +36,7 @@ const PERFIS = [
 const SELOS = [
   { pessoa: 1, tipo: 'premium', nome: 'Premium' },
   { pessoa: 2, tipo: 'premium_beta', nome: 'Premium · Beta tester' },
+  { pessoa: 3, tipo: 'beta', nome: 'Beta tester' },
 ];
 
 function ponte(table) {
@@ -77,6 +80,7 @@ const lerALista = (page) => page.evaluate(() => [1, 2, 3].map((id) => {
     titulo: icone?.title ?? null,
     nome: li?.querySelector('.pessoa-nome')?.textContent ?? null,
     cheio: desenho ? getComputedStyle(desenho.querySelector('path')).fill !== 'none' : null,
+    ponto: desenho ? Boolean(desenho.querySelector('.glifo-ponto-da-turma')) : null,
     visivel: icone ? icone.getBoundingClientRect().width > 0 : null,
   };
 }));
@@ -99,16 +103,19 @@ function conferir(lista, cartoes, onde) {
   assert.deepEqual(lista.map((l) => [l.id, l.tipo, l.rotulo, l.titulo]), [
     [1, 'premium', 'Premium', 'Premium'],
     [2, 'premium_beta', 'Premium · Beta tester', 'Premium · Beta tester'],
-    [3, null, null, null],
+    [3, 'beta', 'Beta tester', 'Beta tester'],
   ], `${onde}: os selos da lista`);
-  assert.ok(lista[0].visivel && lista[1].visivel, `${onde}: um selo da lista não aparece`);
+  assert.ok(lista.every((l) => l.visivel), `${onde}: um selo da lista não aparece`);
   assert.equal(lista[0].cheio, true, `${onde}: o glifo do Premium não é cheio`);
-  assert.equal(lista[1].cheio, false, `${onde}: o glifo do Beta tester não é só contorno`);
+  assert.equal(lista[0].ponto, false, `${onde}: o Premium ganhou o ponto da turma`);
+  assert.equal(lista[1].cheio, true, `${onde}: a roseta do Premium · Beta tester não é cheia`);
+  assert.equal(lista[1].ponto, true, `${onde}: o Premium · Beta tester sem o ponto violeta`);
+  assert.equal(lista[2].cheio, false, `${onde}: o hexágono do Beta tester não é só contorno`);
   for (const l of lista) assert.ok(!/premium/i.test(l.nome), `${onde}: a busca acharia «Premium» no nome de ${l.id}: ${l.nome}`);
   assert.deepEqual(cartoes, [
     { cartao: true, tipo: 'premium', texto: 'Premium' },
     { cartao: true, tipo: 'premium_beta', texto: 'Premium · Beta tester' },
-    { cartao: true, tipo: null, texto: null },
+    { cartao: true, tipo: 'beta', texto: 'Beta tester' },
   ], `${onde}: as pastilhas do cartão`);
 }
 
@@ -130,7 +137,7 @@ function conferir(lista, cartoes, onde) {
     for (const id of [1, 2, 3]) {
       cartoes.push(await lerOCartao(page, id));
       await page.waitForTimeout(100);
-      await gravar(page, `selos-cartao-${['premium', 'beta', 'sem-selo'][id - 1]}-1440.png`);
+      await gravar(page, `selos-cartao-${['premium', 'premium-beta', 'beta'][id - 1]}-1440.png`);
       await page.evaluate(() => fecharFolhaDoPerfil());
     }
     conferir(lista, cartoes, '1440');
@@ -159,12 +166,12 @@ function conferir(lista, cartoes, onde) {
     for (const id of [1, 2, 3]) {
       cartoesNoCelular.push(await lerOCartao(celular, id));
       await celular.waitForTimeout(150);
-      await gravar(celular, `selos-cartao-${['premium', 'beta', 'sem-selo'][id - 1]}-390.png`);
+      await gravar(celular, `selos-cartao-${['premium', 'premium-beta', 'beta'][id - 1]}-390.png`);
       await celular.evaluate(() => fecharFolhaDoPerfil());
     }
     conferir(listaNoCelular, cartoesNoCelular, '390');
     assert.deepEqual(errosDoCelular, []);
-    console.log('selo-do-perfil: Premium cheio e Beta tester em contorno na lista (com o nome acessível) e no cartão (com o nome escrito), sem selo nada; em 1440 e em 390.');
+    console.log('selo-do-perfil: Premium (roseta com visto), Premium · Beta tester (roseta com hexágono e ponto violeta) e Beta tester (hexágono em contorno) na lista, com o nome acessível, e no cartão, com o nome escrito; em 1440 e em 390.');
   } finally {
     await browser.close();
     server.close();

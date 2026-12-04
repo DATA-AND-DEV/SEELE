@@ -12977,6 +12977,106 @@ async fn publicar_selo(
         .map_err(Into::into)
 }
 
+/// **A turma beta desta conta** (CONFIGURAÇÕES › CONTA › Programa beta,
+/// 2.0.3), com a escolha do canal beta deste aparelho.
+///
+/// # Errors
+///
+/// `"nao_entrou"`, `"sem_rede"`, `"sessao_vencida"`.
+#[tauri::command]
+async fn turma_beta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<premium::TelaDaTurma, String> {
+    let turma = conta
+        .conta(&config_dir(&app))?
+        .turma_beta()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    let canal_beta = preferencias(&app).is_some_and(|p| p.canal_beta());
+    Ok(premium::TelaDaTurma { turma, canal_beta })
+}
+
+/// **Aceita um convite beta** colado (o código ou o link): devolve o número
+/// na turma. O selo novo chega no próximo `meu_selo`.
+///
+/// # Errors
+///
+/// `"convite_invalido"` (o mesmo para todo código ruim), `"ja_e_beta"`,
+/// `"turma_cheia"`, `"email_nao_confirmado"`, `"limite"`, `"nao_entrou"`,
+/// `"sem_rede"`.
+#[tauri::command]
+async fn aceitar_convite_beta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    codigo: String,
+) -> Result<i64, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .aceitar_convite_beta(&codigo)
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// **«Meu nome nos agradecimentos»**: o apelido, ou `None` para desligar.
+///
+/// # Errors
+///
+/// `"nao_e_beta"`, `"pedido_invalido"`, `"sem_rede"`.
+#[tauri::command]
+async fn agradecimentos_beta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    apelido: Option<String>,
+) -> Result<Option<String>, String> {
+    conta
+        .conta(&config_dir(&app))?
+        .agradecimentos_beta(apelido.as_deref())
+        .await
+        .map_err(|e| conta::codigo(&e))
+}
+
+/// **Sai da turma beta.** O canal beta deste aparelho volta ao estável.
+///
+/// # Errors
+///
+/// `"isento_so_pela_linha"` (quem o administrador isentou sai pelo
+/// administrador), `"sem_rede"`.
+#[tauri::command]
+async fn sair_da_turma_beta(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<(), String> {
+    conta
+        .conta(&config_dir(&app))?
+        .sair_da_turma_beta()
+        .await
+        .map_err(|e| conta::codigo(&e))?;
+    if let Some(mut p) = preferencias(&app) {
+        if let Err(erro) = p.set_canal_beta(false) {
+            tracing::warn!(erro = %format!("{erro:#}"), "o canal beta não voltou ao estável no disco");
+        }
+    }
+    Ok(())
+}
+
+/// **«Receber as versões beta»**: guarda a escolha neste aparelho. Quem a
+/// cumpre é [`procurar_atualizacao`], e só com o selo da turma.
+///
+/// # Errors
+///
+/// `"disco"` quando a escolha não foi guardada.
+#[tauri::command]
+fn escolher_canal_beta(app: AppHandle, receber: bool) -> Result<(), String> {
+    preferencias(&app)
+        .ok_or_else(|| "disco".to_owned())?
+        .set_canal_beta(receber)
+        .map_err(|erro| {
+            tracing::warn!(erro = %format!("{erro:#}"), "a escolha do canal beta não foi guardada");
+            "disco".to_owned()
+        })
+}
+
 /// **O selo desta conta**, para CONFIGURAÇÕES › CONTA e o «Seu perfil»: qual
 /// é, e se ele vai aos servidores. Nunca falha: sem conta ou sem selo, `tipo`
 /// vem `null`.
@@ -15194,9 +15294,21 @@ async fn procurar_atualizacao(
         return Err(FalhaAoAtualizar::NaoConfigurado);
     }
 
-    let atualizador = app
-        .updater()
-        .map_err(|erro| classificar_atualizacao(&erro))?;
+    // O canal beta (2.0.3): só com a escolha «Receber as versões beta» **e** o
+    // selo da turma conferido agora. Sem o selo, o estável, mesmo com a
+    // escolha ligada: quem saiu da turma não segue recebendo beta.
+    let canal_beta = preferencias(&app).is_some_and(|p| p.canal_beta())
+        && premium::sou_da_turma(&app.state::<conta::ContaDoApp>(), &config_dir(&app)).await;
+    let atualizador = if canal_beta {
+        let endereco =
+            tauri::Url::parse(premium::CANAL_BETA).map_err(|_| FalhaAoAtualizar::NaoConfigurado)?;
+        app.updater_builder()
+            .endpoints(vec![endereco])
+            .and_then(tauri_plugin_updater::UpdaterBuilder::build)
+    } else {
+        app.updater()
+    }
+    .map_err(|erro| classificar_atualizacao(&erro))?;
     let achado = atualizador
         .check()
         .await
@@ -15958,6 +16070,11 @@ fn main() {
             publicar_selo,
             meu_selo,
             escolher_mostrar_selo,
+            turma_beta,
+            aceitar_convite_beta,
+            agradecimentos_beta,
+            sair_da_turma_beta,
+            escolher_canal_beta,
             hospedar_na_vps_do_seele,
             resolver_nome,
             conta_definir_url,

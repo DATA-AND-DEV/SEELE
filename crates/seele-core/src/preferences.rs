@@ -95,6 +95,8 @@ const TECLA_DE_FALAR_GLOBAL: &str = "tecla_de_falar_global";
 const NOTIFICACOES_DO_SISTEMA: &str = "notificacoes_do_sistema";
 /// Se o selo Premium vai ao perfil nos servidores. `sim` ou `nao`.
 const MOSTRAR_SELO: &str = "mostrar_selo";
+/// Se o atualizador procura no canal beta (2.0.3, só da turma). `sim` ou `nao`.
+const CANAL_BETA: &str = "canal_beta";
 
 /// The local settings, on disk.
 #[derive(Debug, Clone, Default)]
@@ -189,6 +191,9 @@ pub struct Preferences {
     /// o app publica nos servidores. `None` é «não escolhido», e quem nunca
     /// escolheu mostra: ver [`Preferences::mostrar_selo`].
     mostrar_selo: Option<bool>,
+    /// «Receber as versões beta» (2.0.3): `None` é «não escolhido», que é não
+    /// receber. Ver [`Preferences::canal_beta`].
+    canal_beta: Option<bool>,
 }
 
 impl Preferences {
@@ -223,6 +228,7 @@ impl Preferences {
             tecla_de_falar_global: None,
             notificacoes_do_sistema: None,
             mostrar_selo: None,
+            canal_beta: None,
         };
         if let Some(bytes) = crate::arquivo_local::ler(&settings.path, arquivo_valido)? {
             settings.havia_arquivo = true;
@@ -313,6 +319,13 @@ impl Preferences {
                     }
                     MOSTRAR_SELO => {
                         settings.mostrar_selo = match value.as_deref() {
+                            Some("sim") => Some(true),
+                            Some("nao") => Some(false),
+                            _ => None,
+                        }
+                    }
+                    CANAL_BETA => {
+                        settings.canal_beta = match value.as_deref() {
                             Some("sim") => Some(true),
                             Some("nao") => Some(false),
                             _ => None,
@@ -830,6 +843,25 @@ impl Preferences {
         self.write()
     }
 
+    /// **«Receber as versões beta»** (CONFIGURAÇÕES › CONTA › Programa beta,
+    /// 2.0.3). **Quem nunca escolheu não recebe**: uma versão beta pode ter
+    /// defeitos, e é a pessoa da turma que pede. A casca só a cumpre com o
+    /// selo da turma conferido; sem ele, o canal é o estável.
+    #[must_use]
+    pub fn canal_beta(&self) -> bool {
+        self.canal_beta.unwrap_or(false)
+    }
+
+    /// Escreve a escolha do canal beta.
+    ///
+    /// # Errors
+    ///
+    /// Falha se o arquivo não puder ser escrito.
+    pub fn set_canal_beta(&mut self, receber: bool) -> Result<()> {
+        self.canal_beta = Some(receber);
+        self.write()
+    }
+
     fn write(&self) -> Result<()> {
         // Every setting, not only the one that just changed: this rewrites the
         // whole file, so a line left out here is a line deleted from disk. That
@@ -863,6 +895,9 @@ impl Preferences {
         let selo = self
             .mostrar_selo
             .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
+        let canal_beta = self
+            .canal_beta
+            .map(|sim| if sim { "sim" } else { "nao" }.to_owned());
         for (name, value) in [
             (CAPTURE, &self.capture),
             (PLAYBACK, &self.playback),
@@ -880,6 +915,7 @@ impl Preferences {
             (TECLA_DE_FALAR_GLOBAL, &tecla_global),
             (NOTIFICACOES_DO_SISTEMA, &notificacoes),
             (MOSTRAR_SELO, &selo),
+            (CANAL_BETA, &canal_beta),
         ] {
             let Some(value) = value else {
                 continue;
@@ -1461,6 +1497,29 @@ mod tests {
             p.set_mostrar_selo(true).expect("mostrar");
         }
         assert!(Preferences::open(caminho).expect("reabrir").mostrar_selo());
+    }
+
+    /// O canal beta: quem nunca escolheu fica no estável, a escolha atravessa
+    /// o processo, e escrevê-la não apaga o selo.
+    #[test]
+    fn o_canal_beta_comeca_desligado_e_atravessa_o_processo() {
+        let caminho = scratch("canal-beta");
+        assert!(!Preferences::open(caminho.clone())
+            .expect("abrir")
+            .canal_beta());
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            p.set_mostrar_selo(false).expect("esconder");
+            p.set_canal_beta(true).expect("ligar");
+        }
+        let p = Preferences::open(caminho.clone()).expect("reabrir");
+        assert!(p.canal_beta(), "o canal beta não ficou ligado");
+        assert!(!p.mostrar_selo(), "ligar o canal beta apagou o selo");
+        {
+            let mut p = Preferences::open(caminho.clone()).expect("abrir");
+            p.set_canal_beta(false).expect("desligar");
+        }
+        assert!(!Preferences::open(caminho).expect("reabrir").canal_beta());
     }
 
     #[test]

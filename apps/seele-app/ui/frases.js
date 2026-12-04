@@ -4748,7 +4748,7 @@ const FRASES_DOS_PERFIS = Object.freeze({
     corHex: "Cor em hexadecimal",
     efeito: "Efeito",
   }),
-  efeitos: Object.freeze({ Nenhum: "Nenhum", Aurora: "Aurora", Brilho: "Brilho", Pulso: "Pulso" }),
+  efeitos: Object.freeze({ Nenhum: "Nenhum", Aurora: "Aurora", Brilho: "Brilho", Pulso: "Pulso", Prisma: "Prisma" }),
   formatoDaFoto: "PNG, JPEG, WebP ou GIF · até 10 MB · quadrada",
   formatoDaCapa: "PNG, JPEG, WebP ou GIF · até 10 MB · 16:9",
   escolher: "Escolher imagem",
@@ -5438,6 +5438,33 @@ const FRASES_DA_CONTA = Object.freeze({
   naPagina: "Esta é a conta do app do SEELE. No navegador, use a seção «Conta» desta página.",
 });
 // CONTA-APP-FIM
+
+// --- o programa beta (CONFIGURAÇÕES › CONTA, 2.0.3) ---
+
+/** **O programa beta**: o convite, a turma e as escolhas dela. */
+const FRASES_DO_BETA = Object.freeze({
+  conviteNota: "Recebeu um convite para a turma beta? Cole o código ou o link aqui.",
+  numero: (n) => `Beta tester nº ${n}`,
+  desde: (quando, origem) =>
+    `turma da 2.0 · desde ${quando}${origem === "administrador" ? " · pelo SEELE" : ""}`,
+  entrou: (n) => `Bem-vindo à turma: você é o beta tester nº ${n}. O selo chega ao seu perfil em instantes.`,
+  canalNota:
+    "O app procura atualizações no canal beta: chegam antes, podem ter defeitos. Para voltar, desligue e espere a próxima versão estável.",
+  canalNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
+  agradecimentosNota: "Aparece na página de agradecimentos com o apelido que você escolher.",
+  apelidoSalvo: "Apelido guardado. Ele entra na próxima vez que a página for atualizada.",
+  premiumNota: "Servidor na VPS do SEELE, nomes e chamadas pela VPS são do Premium. O programa beta não inclui.",
+  confirmarSair: "Sair da turma beta? O selo, a moldura Prisma e o canal beta saem com você, e o número não volta.",
+  saiu: "Você saiu da turma. O canal deste aparelho voltou ao estável.",
+  erros: Object.freeze({
+    convite_invalido: "Esse convite não vale. Confira o código, ou peça outro a quem o mandou.",
+    ja_e_beta: "Você já está na turma beta.",
+    turma_cheia: "A turma está cheia agora. O convite continua valendo: tente de novo mais tarde.",
+    isento_so_pela_linha: "Quem cuida da sua vaga é o SEELE: para sair, fale com quem o convidou.",
+    nao_e_beta: "Você não está mais na turma.",
+    pedido_invalido: "O apelido precisa ter de 1 a 40 caracteres.",
+  }),
+});
 
 // --- a ponte de um amigo (CONFIGURAÇÕES › REDE e o aceite na tela) ---
 

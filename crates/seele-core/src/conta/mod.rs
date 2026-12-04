@@ -21,6 +21,7 @@
 //! atômica, como a identidade): o endereço do serviço, o e-mail, a sessão e a
 //! lista sincronizada (decisão L: só a linha 1, que é a dona do `home`).
 
+pub mod beta;
 mod cliente;
 pub mod identidades;
 pub mod nomes;

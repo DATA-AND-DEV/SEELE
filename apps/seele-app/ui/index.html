@@ -5120,6 +5120,53 @@
           </label>
           <p id="conta-selo-nota" class="nota"></p>
         </div>
+        <!-- **O programa beta** (2.0.3, desenho de 04/12): fora da turma, o
+             campo do convite; dentro, o número, o canal beta deste aparelho
+             e os agradecimentos. O que a turma dá na tela (selo, Prisma,
+             canal) sai do selo assinado, nunca daqui. -->
+        <div id="conta-beta" class="conta-beta" hidden>
+          <h4 class="rotulo">Programa beta</h4>
+          <div id="conta-beta-fora">
+            <p id="conta-beta-convite-nota" class="nota"></p>
+            <label class="server-nome-campo">
+              <span class="rotulo">Código do convite</span>
+              <input id="conta-beta-codigo" spellcheck="false" autocomplete="off"
+                     autocapitalize="characters" maxlength="200">
+            </label>
+            <div class="conta-acoes">
+              <button id="conta-beta-aceitar" class="botao" type="button">Entrar na turma</button>
+            </div>
+          </div>
+          <div id="conta-beta-dentro" hidden>
+            <div class="conta-beta-cartao">
+              <span id="conta-beta-glifo" class="conta-beta-glifo"></span>
+              <span class="conta-beta-texto">
+                <b id="conta-beta-numero"></b>
+                <span id="conta-beta-desde"></span>
+              </span>
+            </div>
+            <label class="server-marcar" for="conta-beta-canal">
+              <input id="conta-beta-canal" type="checkbox" role="switch">
+              <span>Receber as versões beta</span>
+            </label>
+            <p id="conta-beta-canal-nota" class="nota"></p>
+            <label class="server-marcar" for="conta-beta-agradecer">
+              <input id="conta-beta-agradecer" type="checkbox" role="switch">
+              <span>Meu nome nos agradecimentos</span>
+            </label>
+            <div id="conta-beta-apelido-campo" hidden>
+              <label class="server-nome-campo">
+                <span class="rotulo">Apelido nos agradecimentos</span>
+                <input id="conta-beta-apelido" spellcheck="false" autocomplete="off" maxlength="40">
+              </label>
+            </div>
+            <p id="conta-beta-premium-nota" class="nota"></p>
+            <div class="conta-acoes">
+              <button id="conta-beta-sair" class="botao-fantasma" type="button">Sair da turma</button>
+            </div>
+          </div>
+          <p id="conta-beta-nota" class="nota" role="status"></p>
+        </div>
       </div>
     </div>
   </div>
