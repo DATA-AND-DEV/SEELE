@@ -929,6 +929,51 @@ fn listas_mudar_aceita_o_perfil_completo_e_conta_a_revisao() {
     );
 }
 
+/// **A Prisma (2.0.3) entra pela página** como entra pelo app: o
+/// `perfil_validar` e o `listas_mudar` a aceitam (o servidor guarda e repassa,
+/// sem conferir o selo; quem vê é que só a desenha com o selo da turma), ela
+/// vai cifrada com o nome do enum do proto e volta pelo `listas_juntar`. Até a
+/// 2.0.3 a página recusava (`efeito`, `formato`) e não tinha como gravá-la.
+#[test]
+fn a_prisma_da_turma_entra_pela_pagina_e_volta_cifrada() {
+    let mut prisma = perfil_da_pagina("Ana");
+    prisma["efeito"] = json!("Prisma");
+    let validado = chamar(json!({ "acao": "perfil_validar", "perfil": prisma }));
+    assert!(validado.get("erro").is_none(), "{validado}");
+    assert_eq!(validado["perfil"]["efeito"], "Prisma");
+
+    let identidade = [7u8; 32];
+    let mut conteudo = prisma;
+    conteudo["tipo"] = json!("perfil_completo");
+    let mudada = chamar(json!({
+        "acao": "listas_mudar", "identidade": b64(&identidade), "lista": null,
+        "conteudo": conteudo, "agora_ms": 10, "aparelho": "navegador",
+    }));
+    assert!(mudada.get("erro").is_none(), "{mudada}");
+    let envio = chamar(json!({
+        "acao": "listas_enviar", "identidade": b64(&identidade), "lista": mudada["lista"],
+        "acaso": acaso(12),
+    }));
+    let item = &envio["pedido"]["itens"][0];
+    let cifrado: seele_conta::api::Cifrado =
+        serde_json::from_value(item["cifrado"].clone()).unwrap();
+    let chave = ChaveDasListas::da_identidade(&identidade);
+    let aberto = listas::decifrar(&chave, item["id"].as_str().unwrap(), cifrado.bytes()).unwrap();
+    let Some(Conteudo::PerfilCompleto(perfil)) = aberto.conteudo else {
+        panic!("não é o perfil inteiro: {aberto:?}");
+    };
+    // O app lê o efeito pelo enum do proto (`aplicar_perfil_completo`).
+    assert_eq!(
+        serde_json::from_value::<seele_proto::perfil::Efeito>(json!(perfil.efeito)).unwrap(),
+        seele_proto::perfil::Efeito::Prisma
+    );
+    let juntada = chamar(json!({
+        "acao": "listas_juntar", "identidade": b64(&identidade), "lista": null,
+        "resposta": { "itens": [{ "id": item["id"], "versao": 1, "apagado": false, "cifrado": item["cifrado"] }], "versao": 1 },
+    }));
+    assert_eq!(juntada["perfil"]["efeito"], "Prisma", "{juntada}");
+}
+
 /// **Quem só tem o app 2.0.1 tem só o nome**: a página o mostra como perfil,
 /// sem imagens; e sem perfil nenhum, `null`.
 #[test]

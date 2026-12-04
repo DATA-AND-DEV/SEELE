@@ -61,8 +61,12 @@
 //!
 //! A regra do `perfil_validar` é a do servidor (`seele_proto::perfil::validar`):
 //! os textos medidos em code points e aparados, sem controles, a cor
-//! `#rrggbb` (devolvida em minúsculas), o efeito um de `Nenhum`, `Aurora`,
-//! `Brilho`, `Pulso`; cada imagem com um id do cofre, o tipo um de
+//! `#rrggbb` (devolvida em minúsculas), o efeito um dos nomes de
+//! `seele_proto::perfil::Efeito` (`Nenhum`, `Aurora`, `Brilho`, `Pulso` e,
+//! desde a 2.0.3, `Prisma`, a moldura da turma beta: como no servidor, que
+//! guarda e repassa o que a pessoa escolheu, aqui não se confere o selo; quem
+//! vê só desenha a Prisma com o selo da turma, e a página só a oferece a quem
+//! o tem); cada imagem com um id do cofre, o tipo um de
 //! `image/png`, `image/jpeg`, `image/gif`, `image/webp`, de 1 byte a 10 MiB, e
 //! o `sha256` em 64 hexadecimais (devolvido em minúsculas). O `campo` do erro é
 //! o primeiro que não passou (`nome_exibido`, `pronomes`, `status`, `bio`,
@@ -420,8 +424,12 @@ fn perfil_da_lista(lista: &Lista) -> Option<PerfilCompleto> {
     })
 }
 
-/// Os efeitos que o servidor guarda (`seele_proto::perfil::Efeito`).
-const EFEITOS: [&str; 4] = ["Nenhum", "Aurora", "Brilho", "Pulso"];
+/// Um efeito que o servidor guarda: um nome de `seele_proto::perfil::Efeito`,
+/// lido pelo próprio enum, para a Prisma (2.0.3) e os que vierem não ficarem
+/// de fora daqui como ficaram até a 2.0.3.
+fn efeito_conhecido(efeito: &str) -> bool {
+    serde_json::from_value::<seele_proto::perfil::Efeito>(Value::String(efeito.to_owned())).is_ok()
+}
 
 fn invalido(campo: &str, motivo: &str) -> Value {
     json!({ "erro": "perfil-invalido", "campo": campo, "motivo": motivo })
@@ -480,7 +488,7 @@ fn validar_perfil(perfil: &PerfilCompleto) -> Result<PerfilCompleto, Value> {
         };
         invalido(campo, motivo)
     })?;
-    if !EFEITOS.contains(&perfil.efeito.as_str()) {
+    if !efeito_conhecido(&perfil.efeito) {
         return Err(invalido("efeito", "formato"));
     }
     Ok(PerfilCompleto {
