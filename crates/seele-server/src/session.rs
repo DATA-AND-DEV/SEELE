@@ -1750,6 +1750,7 @@ async fn admitir(
         nome_do_server,
         icone_do_server,
         banner_do_server,
+        icone_animado_do_server,
         icones_das_pessoas,
         identidade_da_instancia,
         tema,
@@ -1778,6 +1779,9 @@ async fn admitir(
         // O banner (protocolo 18), na mesma tomada e com a mesma regra: um
         // banco que não responde deixa quem entra sem banner, e não de fora.
         let banner = crate::persistence::aparencia::banner(&guard).unwrap_or_default();
+        // O ícone animado (protocolo 18), com a mesma regra.
+        let icone_animado =
+            crate::persistence::aparencia::icone_animado(&guard).unwrap_or_default();
         // As imagens de perfil, lidas de uma vez com o resto: uma consulta por
         // pessoa transformaria uma sala de vinte em vinte idas ao banco no
         // instante mais sensível da conexão. Uma leitura que falha não impede
@@ -1795,7 +1799,15 @@ async fn admitir(
             None
         });
 
-        (nome, icone, banner, imagens, identidade, tema)
+        (
+            nome,
+            icone,
+            banner,
+            icone_animado,
+            imagens,
+            identidade,
+            tema,
+        )
     };
 
     let (fresh_ssrc, session_id) = registry.issue();
@@ -1968,6 +1980,25 @@ async fn admitir(
                     })?,
                 Err(erro) => {
                     tracing::warn!(%erro, "o banner guardado não é um banner; seguindo sem ele");
+                }
+            }
+        }
+    }
+
+    // O ícone animado (protocolo 18), logo depois do banner e pelas mesmas
+    // regras: só quando vale, e só a quem negociou o 18.
+    if let Some(icone) = icone_animado_do_server {
+        let anuncio = ServerMessage::ServerIconImageChanged { icone: Some(icone) };
+        if entende_a_mensagem(&anuncio, version) {
+            match anuncio.validate() {
+                Ok(()) => frame::write_em(send, version, &anuncio)
+                    .await
+                    .map_err(|error| Refusal {
+                        reason: DisconnectReason::ProtocolViolation,
+                        detail: format!("could not send the animated server icon: {error}"),
+                    })?,
+                Err(erro) => {
+                    tracing::warn!(%erro, "o ícone animado guardado não passa; seguindo sem ele");
                 }
             }
         }
@@ -4225,18 +4256,30 @@ async fn run_session(
                         // teto — `seele_proto::control::check_icon` —, e uma
                         // segunda regra neste arquivo seria a que ficaria para
                         // trás da primeira.
+                        // O ícone animado que valia (protocolo 18): ele vale
+                        // pelo PNG, e trocar o PNG pode calá-lo ou acendê-lo
+                        // (`perfis::imagens::icone_png_mudou`).
                         let feito = {
                             let guard = server.persistence.lock().await;
+                            let antes = crate::persistence::aparencia::icone_animado(&guard)
+                                .unwrap_or_default();
                             crate::persistence::aparencia::definir_icone(&guard, icon.as_deref())
+                                .map(|()| antes)
                         };
                         match feito {
-                            Ok(()) => {
+                            Ok(animado_antes) => {
                                 tracing::info!(
                                     by = %session.person,
                                     bytes = icon.as_ref().map_or(0, Vec::len),
                                     "the server changed its icon"
                                 );
+                                let tirado = icon.is_none();
                                 let _ = server.events.send(Event::ServerIconChanged { icon });
+                                if let Err(erro) =
+                                    crate::perfis::imagens::icone_png_mudou(server, animado_antes, tirado).await
+                                {
+                                    tracing::warn!(%erro, "o ícone animado não acompanhou o ícone");
+                                }
                             }
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
@@ -7883,6 +7926,10 @@ fn translate(
         // portão da escrita (`entende_a_mensagem`).
         Event::ServerBannerChanged { banner } => {
             Some(ServerMessage::ServerBannerChanged { banner: *banner })
+        }
+        // O ícone animado (protocolo 18), pela mesma porta do banner.
+        Event::ServerIconImageChanged { icone } => {
+            Some(ServerMessage::ServerIconImageChanged { icone: *icone })
         }
         // A todos, como o banner: o teto é do servidor, e quem pode transmitir
         // é quase todo mundo. Quem negociou menos que 18 fica de fora no

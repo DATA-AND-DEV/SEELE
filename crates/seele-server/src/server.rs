@@ -236,6 +236,12 @@ pub enum Event {
         /// A imagem, ou `None` quando foi tirada.
         banner: Option<seele_proto::perfil::ImagemDoPerfil>,
     },
+    /// O ícone animado que vale mudou (protocolo 18): chegou, foi trocado, ou
+    /// deixou de valer porque o ícone PNG mudou ou saiu. Só a referência.
+    ServerIconImageChanged {
+        /// A imagem, ou `None` quando não há versão animada que valha.
+        icone: Option<seele_proto::perfil::ImagemDoPerfil>,
+    },
     /// O teto da tela deste servidor mudou (o uso justo de tráfego,
     /// protocolo 18): a frota gravou outro, tirou o dele, ou ele venceu. Ver
     /// [`crate::persistence::tela_teto`]. O portão do 18 é o de sempre, na

@@ -214,6 +214,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // O selo do perfil (SEELE 2.0.2), de carona no mesmo 18. Um par 17
         // não o recebe e desenha o perfil sem selo, como sempre.
         ServerMessage::SeloDoMembro { .. } => 18,
+        // O ícone animado do servidor (SEELE 2.0.2), de carona no mesmo 18.
+        // Um par 17 vê o ícone PNG, como sempre.
+        ServerMessage::ServerIconImageChanged { .. } => 18,
     }
 }
 
@@ -233,6 +236,8 @@ pub const fn desde_o_pedido_de_imagem(pedido: &PedidoDeImagem) -> u8 {
         PedidoDeImagem::EnviarAoPerfil { .. } | PedidoDeImagem::LerDoPerfil { .. } => 12,
         // O banner do servidor (SEELE 2.0.2): o 18.
         PedidoDeImagem::EnviarAoBanner { .. } | PedidoDeImagem::LerDoBanner { .. } => 18,
+        // O ícone animado do servidor (SEELE 2.0.2): também o 18.
+        PedidoDeImagem::EnviarAoIcone { .. } | PedidoDeImagem::LerDoIcone { .. } => 18,
     }
 }
 

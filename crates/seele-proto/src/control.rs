@@ -3649,6 +3649,30 @@ pub enum ServerMessage {
         /// O transporte do selo, ou `None`.
         selo: Option<String>,
     },
+
+    // ---- o ícone animado do servidor (protocolo 18, SEELE 2.0.2) ----
+    /// **A imagem inteira do ícone do servidor** (ordinal 91): a referência —
+    /// o SHA-256, o tipo e o tamanho —, como o [`Self::ServerBannerChanged`], e
+    /// nunca os bytes. É o ícone **animado** (um GIF que se mexe), que não
+    /// cabe no [`Self::ServerIconChanged`]: aquele é PNG de até
+    /// [`MAX_SERVER_ICON_LEN`] (pedido do dono de 04/12, «GIF se mexe em todo
+    /// lugar»).
+    ///
+    /// **O PNG continua sendo o ícone.** Esta imagem é a versão animada
+    /// *daquele* PNG: o envio (`volume::PedidoDeImagem::EnviarAoIcone`) diz o
+    /// SHA-256 do PNG que ela acompanha, e o servidor só a anuncia enquanto o
+    /// PNG guardado for esse. Um `SetServerIcon` com outro PNG (de um app 17,
+    /// que não conhece esta mensagem) ou sem PNG a cala sozinho, com um `None`
+    /// aqui; e a ordem entre o controle e o fluxo de imagem não importa,
+    /// porque o servidor anuncia quando as duas metades se encontram.
+    ///
+    /// Logo depois do aperto de mão quando há uma, e a todos quando ela muda
+    /// ou sai (`None`). Só a quem negociou 18 ou acima. Quem recebe a pede
+    /// pelo fluxo (`volume::PedidoDeImagem::LerDoIcone`) e a guarda pelo hash.
+    ServerIconImageChanged {
+        /// A imagem, ou `None` quando o ícone não tem versão animada.
+        icone: Option<crate::perfil::ImagemDoPerfil>,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3794,8 +3818,9 @@ impl ListaDeCima for ClientMessage {
 impl ListaDeCima for ServerMessage {
     // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
     // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
-    // `TetoDaTela` (18). 90: o `SeloDoMembro` (18).
-    const CONHECIDAS: u32 = 91;
+    // `TetoDaTela` (18). 90: o `SeloDoMembro` (18). 91: o
+    // `ServerIconImageChanged` (18).
+    const CONHECIDAS: u32 = 92;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4848,6 +4873,10 @@ impl Validate for ServerMessage {
                 ate,
             } => check_teto_da_tela(*altura, *quadros, *ate),
             Self::SeloDoMembro { selo, .. } => check_selo(selo.as_deref()),
+            Self::ServerIconImageChanged { icone } => check_imagem_do_banner(icone.as_ref())
+                .map_err(|_| ControlError::FieldOutOfRange {
+                    field: "icone_animado",
+                }),
         }
     }
 }
@@ -6348,6 +6377,83 @@ mod selo_do_perfil_tests {
     }
 }
 
+/// O ícone animado do servidor (protocolo 18): a referência vai e volta, o
+/// teto é o da capa, e nasce no 18.
+#[cfg(test)]
+mod icone_animado_tests {
+    use super::*;
+    use crate::perfil::{ImagemDoPerfil, TipoDaImagem, TETO_DA_IMAGEM};
+
+    fn imagem(bytes: u32) -> ImagemDoPerfil {
+        ImagemDoPerfil {
+            hash: [0x1C; 32],
+            tipo: TipoDaImagem::Gif,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn a_referencia_vai_e_volta_e_none_e_valor() {
+        for icone in [Some(imagem(220_000)), None] {
+            let anuncio = ServerMessage::ServerIconImageChanged { icone };
+            let quadro = encode(&anuncio).unwrap();
+            assert_eq!(decode::<ServerMessage>(&quadro).unwrap(), anuncio);
+            assert!(quadro.len() < 64, "o anúncio tem {} bytes", quadro.len());
+        }
+    }
+
+    #[test]
+    fn fora_do_teto_e_recusada_nas_duas_direcoes() {
+        let teto = u32::try_from(TETO_DA_IMAGEM).unwrap();
+        assert!(encode(&ServerMessage::ServerIconImageChanged {
+            icone: Some(imagem(teto)),
+        })
+        .is_ok());
+        for fora in [0, teto + 1] {
+            let anuncio = ServerMessage::ServerIconImageChanged {
+                icone: Some(imagem(fora)),
+            };
+            let recusa = ControlError::FieldOutOfRange {
+                field: "icone_animado",
+            };
+            assert_eq!(encode(&anuncio).unwrap_err(), recusa);
+            let mut quadro = vec![PROTOCOL_VERSION];
+            quadro = postcard::to_extend(&anuncio, quadro).unwrap();
+            assert_eq!(decode::<ServerMessage>(&quadro).unwrap_err(), recusa);
+        }
+    }
+
+    #[test]
+    fn o_pedido_do_fluxo_confere_o_teto_e_nasce_no_18() {
+        use crate::volume::PedidoDeImagem;
+        let teto = TETO_DA_IMAGEM as u64;
+        let pedido = |bytes| PedidoDeImagem::EnviarAoIcone {
+            png: [0x2D; 32],
+            bytes,
+        };
+        assert!(pedido(teto).validate().is_ok());
+        for fora in [0, teto + 1] {
+            assert_eq!(
+                pedido(fora).validate(),
+                Err(ControlError::FieldOutOfRange {
+                    field: "perfil_bytes"
+                })
+            );
+        }
+        assert_eq!(crate::vocabulario::desde_o_pedido_de_imagem(&pedido(1)), 18);
+        assert_eq!(
+            crate::vocabulario::desde_o_pedido_de_imagem(&PedidoDeImagem::LerDoIcone {
+                hash: [0; 32]
+            }),
+            18
+        );
+        assert_eq!(
+            crate::vocabulario::desde(&ServerMessage::ServerIconImageChanged { icone: None }),
+            18
+        );
+    }
+}
+
 /// O banner do servidor (protocolo 18): a referência vai e volta, o teto é o
 /// da capa, e o verbo de tirar não leva nada.
 #[cfg(test)]
@@ -6856,9 +6962,10 @@ mod o_vocabulario_e_a_versao {
             // importador do Discord, adiado — ADR 0077. 87: a `CegoLista`, no
             // 17 (a lista de quem tem a chave). 88: o `ServerBannerChanged`,
             // no 18. 89: o `TetoDaTela`, também no 18 (o uso justo). 90: o
-            // `SeloDoMembro`, também no 18 (o selo do perfil).
+            // `SeloDoMembro`, também no 18 (o selo do perfil). 91: o
+            // `ServerIconImageChanged`, também no 18 (o ícone animado).
             ultima_variante::<ServerMessage>(),
-            90,
+            91,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -7020,7 +7127,9 @@ mod o_vocabulario_e_a_versao {
         // os bytes vão pelo fluxo de imagem (`EnviarAoBanner`, `LerDoBanner`).
         // E, de carona no mesmo 18 ainda não publicado, o `TetoDaTela` (89),
         // o uso justo de tráfego, e o selo do perfil: `PublicarSelo` (80) e
-        // `SeloDoMembro` (90).
+        // `SeloDoMembro` (90), e o ícone animado do servidor:
+        // `ServerIconImageChanged` (91), com os bytes pelo fluxo de imagem
+        // (`EnviarAoIcone`, `LerDoIcone`).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
             18,
@@ -7722,7 +7831,9 @@ mod mesa_de_texto {
                     // O 18: o uso justo de tráfego.
                     "TetoDaTela",
                     // O 18: o selo do perfil.
-                    "SeloDoMembro"
+                    "SeloDoMembro",
+                    // O 18: o ícone animado do servidor.
+                    "ServerIconImageChanged"
                 ][..]
             )
         );

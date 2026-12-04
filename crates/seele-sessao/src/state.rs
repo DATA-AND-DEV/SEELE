@@ -360,6 +360,12 @@ pub struct Room {
     /// `None` num servidor sem banner e em todo servidor que fala só até o 17;
     /// zerado a cada aperto de mão, como o ícone.
     pub banner: Option<seele_proto::perfil::ImagemDoPerfil>,
+    /// **O ícone animado do servidor** (protocolo 18, SEELE 2.0.2): a
+    /// referência da versão inteira do ícone (um GIF que se mexe), ao lado do
+    /// [`Self::icon`] PNG, que continua sendo o ícone. A casca pede os bytes
+    /// pelo hash, como os do banner. `None` sem versão animada e em todo
+    /// servidor 17; zerado a cada aperto de mão, como o ícone.
+    pub icone_animado: Option<seele_proto::perfil::ImagemDoPerfil>,
 
     /// A imagem de perfil de cada pessoa que tem uma.
     ///
@@ -825,6 +831,7 @@ impl Room {
         // O banner, pela mesma razão: o servidor o reapresenta logo depois do
         // aperto de mão a quem negociou o 18.
         self.banner = None;
+        self.icone_animado = None;
         // As imagens de perfil, pela mesma razão que o ícone do servidor logo
         // acima: quem estava fora enquanto alguém tirou a sua continuaria
         // desenhando a antiga, e o servidor reapresenta as que existem logo
@@ -1859,6 +1866,12 @@ impl Room {
             // O banner (protocolo 18): só a referência.
             ServerMessage::ServerBannerChanged { banner } => {
                 self.banner = *banner;
+                changed.server = true;
+            }
+
+            // O ícone animado (protocolo 18): só a referência.
+            ServerMessage::ServerIconImageChanged { icone } => {
+                self.icone_animado = *icone;
                 changed.server = true;
             }
 
@@ -3642,6 +3655,36 @@ mod tests {
         room.apply(&session());
 
         assert_eq!(room.icon, None, "the old picture survived the handshake");
+    }
+
+    #[test]
+    fn o_icone_animado_chega_sai_e_o_aperto_de_mao_o_esquece() {
+        let imagem = seele_proto::perfil::ImagemDoPerfil {
+            hash: [0x1C; 32],
+            tipo: seele_proto::perfil::TipoDaImagem::Gif,
+            bytes: 220_000,
+        };
+        let mut room = Room::new();
+        room.apply(&session());
+        assert_eq!(room.icone_animado, None);
+        let changed = room.apply(&ServerMessage::ServerIconImageChanged {
+            icone: Some(imagem),
+        });
+        assert_eq!(room.icone_animado, Some(imagem));
+        assert!(changed.server);
+        let retrato = crate::retrato::foto_da_sala(&room, None, None).retrato(String::new);
+        assert_eq!(
+            retrato.icone_animado_do_servidor.map(|b| b.hash),
+            Some("1c".repeat(32))
+        );
+        let changed = room.apply(&ServerMessage::ServerIconImageChanged { icone: None });
+        assert_eq!(room.icone_animado, None);
+        assert!(changed.server);
+        room.apply(&ServerMessage::ServerIconImageChanged {
+            icone: Some(imagem),
+        });
+        room.apply(&session());
+        assert_eq!(room.icone_animado, None, "sobreviveu ao aperto de mão");
     }
 
     #[test]

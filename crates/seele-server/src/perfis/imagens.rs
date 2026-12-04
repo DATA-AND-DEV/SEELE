@@ -544,6 +544,176 @@ pub async fn abrir_banner(
     abrir_arquivo(server, &imagem).await
 }
 
+// ---------------------------------------------------------------------------
+// O ícone animado do servidor (protocolo 18, SEELE 2.0.2)
+// ---------------------------------------------------------------------------
+//
+// O caminho do banner, com uma diferença: o envio diz qual ícone PNG ele
+// anima, e só **vale** enquanto o PNG guardado for esse
+// (`persistence::aparencia::icone_animado`). Quem muda o que vale difunde
+// `ServerIconImageChanged` com o que vale depois: este envio, e o
+// `SetServerIcon` (em `session`, por [`icone_png_mudou`]).
+
+/// Recebe o ícone animado, grava, troca a referência e difunde o que passou a
+/// valer, se mudou.
+///
+/// # Errors
+///
+/// [`Falha`]: [`SEM_PERMISSAO`], a recusa certa do perfil, ou o texto do que
+/// deu errado.
+pub async fn enviar_icone_animado(
+    server: &Server,
+    pessoa: PersonId,
+    png: [u8; 32],
+    declarado: u64,
+    fonte: &mut impl Fonte,
+) -> Result<(), Falha> {
+    if !administra(server, pessoa).await {
+        return Err(Falha::Outra(SEM_PERMISSAO.to_owned()));
+    }
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or(RecusaDePerfil::SemPastaDePerfis)?;
+    let estado = estado_de(&pasta);
+    let Publicada { imagem, guarda } =
+        receber_e_publicar(&estado, &pasta, pessoa, declarado, fonte).await?;
+    let novo = crate::persistence::aparencia::IconeAnimado { imagem, png };
+    let troca = {
+        let db = server.persistence.lock().await;
+        let antes = crate::persistence::aparencia::icone_animado(&db);
+        crate::persistence::aparencia::definir_icone_animado(&db, Some(&novo)).and_then(
+            |anterior| {
+                let depois = crate::persistence::aparencia::icone_animado(&db)?;
+                Ok((anterior, antes?, depois))
+            },
+        )
+    };
+    match troca {
+        Ok((anterior, antes, depois)) => {
+            if anterior != Some(imagem.hash) {
+                apagar_se_solto(server, &pasta, anterior).await;
+            }
+            drop(guarda);
+            if antes != depois {
+                let _ = server
+                    .events
+                    .send(Event::ServerIconImageChanged { icone: depois });
+            }
+            tracing::info!(
+                by = %pessoa,
+                bytes = imagem.bytes,
+                vale = depois.is_some(),
+                "the server changed its animated icon"
+            );
+            Ok(())
+        }
+        Err(erro) => {
+            apagar_se_solto(server, &pasta, Some(imagem.hash)).await;
+            Err(Falha::outra(erro))
+        }
+    }
+}
+
+/// **O ícone PNG mudou** (`SetServerIcon`, já gravado): difunde o ícone
+/// animado que vale agora, se não é o que valia (`antes`, lido antes da
+/// gravação). Sem ícone, a versão animada sai de vez, com o arquivo.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub async fn icone_png_mudou(
+    server: &Server,
+    antes: Option<ImagemDoPerfil>,
+    tirado: bool,
+) -> Result<()> {
+    let pasta = server.perfis.clone();
+    let estado = pasta.as_deref().map(estado_de);
+    let guarda = match &estado {
+        Some(estado) => Some(estado.guarda.lock().await),
+        None => None,
+    };
+    let (anterior, depois) = {
+        let db = server.persistence.lock().await;
+        let anterior = if tirado {
+            crate::persistence::aparencia::definir_icone_animado(&db, None)?
+        } else {
+            None
+        };
+        (anterior, crate::persistence::aparencia::icone_animado(&db)?)
+    };
+    if let (Some(pasta), Some(anterior)) = (&pasta, anterior) {
+        apagar_se_solto(server, pasta, Some(anterior)).await;
+    }
+    drop(guarda);
+    if antes != depois {
+        let _ = server
+            .events
+            .send(Event::ServerIconImageChanged { icone: depois });
+    }
+    Ok(())
+}
+
+/// Abre o ícone animado, se o hash é o do que vale agora. Qualquer pessoa
+/// conectada lê, como o ícone.
+///
+/// # Errors
+///
+/// `"mudou"` quando o hash já não é o do ícone animado que vale, ou o texto
+/// do que deu errado.
+pub async fn abrir_icone_animado(
+    server: &Server,
+    hash: [u8; 32],
+) -> Result<(tokio::fs::File, u64), String> {
+    let atual = {
+        let db = server.persistence.lock().await;
+        crate::persistence::aparencia::icone_animado(&db).map_err(|erro| erro.to_string())?
+    };
+    let Some(imagem) = atual.filter(|imagem| imagem.hash == hash) else {
+        return Err("mudou".to_owned());
+    };
+    abrir_arquivo(server, &imagem).await
+}
+
+/// `EnviarAoIcone` (protocolo 18): recebe o ícone animado. A recusa vai no
+/// fluxo, e a do vocabulário do perfil também pelo controle, como no banner.
+///
+/// # Errors
+///
+/// Com o texto que vai em `RespostaDeImagem::erro`.
+pub async fn atender_envio_do_icone(
+    server: &Server,
+    pessoa: PersonId,
+    png: [u8; 32],
+    declarado: u64,
+    entrada: &mut crate::transporte::Recebe,
+) -> Result<()> {
+    match enviar_icone_animado(server, pessoa, png, declarado, entrada).await {
+        Ok(()) => Ok(()),
+        Err(falha) => {
+            if let Falha::Recusa(motivo) = &falha {
+                let _ = server.events.send(Event::PerfilRecusado {
+                    pessoa,
+                    motivo: *motivo,
+                });
+            }
+            Err(anyhow!("{}", falha.texto()))
+        }
+    }
+}
+
+/// `LerDoIcone` (protocolo 18): o ícone animado, se o hash é o que vale.
+///
+/// # Errors
+///
+/// Com o texto que vai em `RespostaDeImagem::erro` (`"mudou"` incluído).
+pub async fn atender_leitura_do_icone(server: &Server, hash: [u8; 32]) -> Result<tokio::fs::File> {
+    abrir_icone_animado(server, hash)
+        .await
+        .map(|(arquivo, _)| arquivo)
+        .map_err(|texto| anyhow!("{texto}"))
+}
+
 /// Tira a foto ou a capa de `pessoa` e difunde. Sem imagem naquele lado, não
 /// há escrita nem difusão.
 ///

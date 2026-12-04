@@ -232,6 +232,26 @@ pub enum PedidoDeImagem {
         /// SHA-256 que o cliente espera.
         hash: [u8; 32],
     },
+    /// **Põe a versão animada do ícone do servidor** (protocolo 18, SEELE
+    /// 2.0.2). Pelo caminho do banner: o teto antes do primeiro byte, o tipo
+    /// pelos bytes, os blocos em `perfis/<sha256>`, e `AdministerServer`
+    /// perguntada antes de qualquer byte. `png` é o SHA-256 do ícone PNG
+    /// (`SetServerIcon`) que esta imagem anima: o servidor só a anuncia
+    /// (`ServerIconImageChanged`) enquanto o PNG guardado for esse. O corpo
+    /// segue o cabeçalho.
+    EnviarAoIcone {
+        /// SHA-256 do ícone PNG que esta imagem acompanha.
+        png: [u8; 32],
+        /// Tamanho conferido durante a escrita e no EOF; até
+        /// [`crate::perfil::TETO_DA_IMAGEM`].
+        bytes: u64,
+    },
+    /// **Lê a versão animada do ícone do servidor** (protocolo 18). Como em
+    /// [`Self::LerDoBanner`]: se o hash não é mais o atual, `erro: "mudou"`.
+    LerDoIcone {
+        /// SHA-256 que o cliente espera.
+        hash: [u8; 32],
+    },
 }
 
 /// **O maior envio que o fio de volume leva**: o maior dos tetos por tipo.
@@ -274,7 +294,9 @@ impl crate::control::Validate for PedidoDeImagem {
                     });
                 }
             }
-            Self::EnviarAoPerfil { bytes, .. } | Self::EnviarAoBanner { bytes } => {
+            Self::EnviarAoPerfil { bytes, .. }
+            | Self::EnviarAoBanner { bytes }
+            | Self::EnviarAoIcone { bytes, .. } => {
                 if *bytes == 0 || *bytes > crate::perfil::TETO_DA_IMAGEM as u64 {
                     return Err(crate::control::ControlError::FieldOutOfRange {
                         field: "perfil_bytes",
@@ -284,7 +306,7 @@ impl crate::control::Validate for PedidoDeImagem {
             // Pessoa, lado e hash têm tamanho fixo: não há o que conferir, e
             // escrever isto em vez de um `_` é o que faz o compilador cobrar a
             // próxima variante.
-            Self::LerDoPerfil { .. } | Self::LerDoBanner { .. } => {}
+            Self::LerDoPerfil { .. } | Self::LerDoBanner { .. } | Self::LerDoIcone { .. } => {}
         }
         Ok(())
     }

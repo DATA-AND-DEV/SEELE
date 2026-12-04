@@ -60,6 +60,31 @@ pub const CHAVE_ICONE: &str = "server_icone";
 /// «sem banner» de todo servidor que já existia.
 pub const CHAVE_BANNER: &str = "server_banner";
 
+/// Onde mora a **referência** do ícone animado (protocolo 18, SEELE 2.0.2).
+///
+/// Pelo mesmo caminho do banner: os bytes em `perfis/<sha256>`, e aqui só o
+/// JSON de um [`IconeAnimado`] — a imagem e o SHA-256 do ícone PNG
+/// ([`CHAVE_ICONE`]) que ela anima. Nenhuma migração, pela razão do banner.
+pub const CHAVE_ICONE_ANIMADO: &str = "server_icone_animado";
+
+/// **A versão animada do ícone, como está guardada**: a imagem e o PNG que
+/// ela acompanha.
+///
+/// O PNG continua sendo o ícone (o `SetServerIcon` de sempre, que todo app
+/// entende). Esta é a versão inteira dele, que não cabe nos 8 KiB do quadro
+/// de controle. Ela só **vale** ([`icone_animado`]) enquanto o PNG guardado
+/// for o que ela diz acompanhar: um ícone trocado por um app 17, ou tirado, a
+/// cala sem ninguém precisar se lembrar de apagá-la; e um envio que chega
+/// pelo fluxo antes do `SetServerIcon` dele, pelo controle, passa a valer no
+/// instante em que o PNG chega.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct IconeAnimado {
+    /// A imagem em `perfis/`.
+    pub imagem: ImagemDoPerfil,
+    /// O SHA-256 do ícone PNG que ela anima.
+    pub png: [u8; 32],
+}
+
 /// Como este servidor se chama agora.
 ///
 /// `padrao` é o que a [`crate::ServerConfig`] trouxe, e é o que vale enquanto
@@ -211,6 +236,83 @@ pub fn definir_banner(
             conexao.execute(
                 "DELETE FROM configuracao WHERE chave = ?1",
                 params![CHAVE_BANNER],
+            )?;
+        }
+    }
+    Ok(anterior)
+}
+
+/// O ícone animado guardado, valendo ou não. Uma linha ilegível é ausência,
+/// com aviso, como no [`banner`].
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn icone_animado_guardado(persistence: &Persistence) -> Result<Option<IconeAnimado>> {
+    let guardado: Option<String> = persistence
+        .connection()
+        .query_row(
+            "SELECT valor FROM configuracao WHERE chave = ?1",
+            params![CHAVE_ICONE_ANIMADO],
+            |linha| linha.get(0),
+        )
+        .optional()?;
+    Ok(guardado.and_then(|texto| match serde_json::from_str(&texto) {
+        Ok(icone) => Some(icone),
+        Err(erro) => {
+            tracing::warn!(%erro, "a referência do ícone animado no banco não se lê; seguindo sem ela");
+            None
+        }
+    }))
+}
+
+/// **O ícone animado que vale agora**: o guardado, se o PNG guardado é o que
+/// ele acompanha; `None` sem ícone, sem versão animada, ou com outro PNG.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn icone_animado(persistence: &Persistence) -> Result<Option<ImagemDoPerfil>> {
+    let Some(guardado) = icone_animado_guardado(persistence)? else {
+        return Ok(None);
+    };
+    let Some(png) = icone(persistence)? else {
+        return Ok(None);
+    };
+    Ok((hash_do_png(&png) == guardado.png).then_some(guardado.imagem))
+}
+
+/// O SHA-256 de um ícone PNG, como o envio o declara.
+#[must_use]
+pub fn hash_do_png(png: &[u8]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(png).into()
+}
+
+/// Grava o ícone animado, ou o tira, e devolve o hash da imagem anterior —
+/// para quem chama apagar o arquivo que ficou solto, depois desta escrita.
+///
+/// # Errors
+///
+/// Falha se o banco não responder.
+pub fn definir_icone_animado(
+    persistence: &Persistence,
+    icone: Option<&IconeAnimado>,
+) -> Result<Option<[u8; 32]>> {
+    let anterior = icone_animado_guardado(persistence)?.map(|guardado| guardado.imagem.hash);
+    let conexao = persistence.connection();
+    match icone {
+        Some(icone) => {
+            conexao.execute(
+                "INSERT INTO configuracao (chave, valor) VALUES (?1, ?2)
+                 ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                params![CHAVE_ICONE_ANIMADO, serde_json::to_string(icone)?],
+            )?;
+        }
+        None => {
+            conexao.execute(
+                "DELETE FROM configuracao WHERE chave = ?1",
+                params![CHAVE_ICONE_ANIMADO],
             )?;
         }
     }
@@ -393,6 +495,45 @@ mod testes {
             .unwrap();
         assert_eq!(linhas, 0, "sobrou linha de banner depois de tirá-lo");
         assert_eq!(icone(&persistence).unwrap(), Some(vec![9]));
+    }
+
+    #[test]
+    fn o_icone_animado_so_vale_com_o_png_que_ele_acompanha() {
+        let persistence = memoria();
+        let png = b"\x89PNG um".to_vec();
+        let gif = IconeAnimado {
+            imagem: ImagemDoPerfil {
+                hash: [0x1C; 32],
+                tipo: seele_proto::perfil::TipoDaImagem::Gif,
+                bytes: 220_000,
+            },
+            png: hash_do_png(&png),
+        };
+        // Chegou antes do PNG (o fluxo correu mais que o controle): guardado,
+        // mas não vale ainda.
+        assert_eq!(
+            definir_icone_animado(&persistence, Some(&gif)).unwrap(),
+            None
+        );
+        assert_eq!(icone_animado(&persistence).unwrap(), None);
+        assert_eq!(icone_animado_guardado(&persistence).unwrap(), Some(gif));
+        // O PNG chegou: vale.
+        definir_icone(&persistence, Some(&png)).unwrap();
+        assert_eq!(icone_animado(&persistence).unwrap(), Some(gif.imagem));
+        // Outro PNG (um app 17): cala, sem apagar.
+        definir_icone(&persistence, Some(b"\x89PNG dois")).unwrap();
+        assert_eq!(icone_animado(&persistence).unwrap(), None);
+        definir_icone(&persistence, Some(&png)).unwrap();
+        assert_eq!(icone_animado(&persistence).unwrap(), Some(gif.imagem));
+        // Sem ícone: cala.
+        definir_icone(&persistence, None).unwrap();
+        assert_eq!(icone_animado(&persistence).unwrap(), None);
+        // Tirar devolve a anterior, para o arquivo ser apagado.
+        assert_eq!(
+            definir_icone_animado(&persistence, None).unwrap(),
+            Some([0x1C; 32])
+        );
+        assert_eq!(icone_animado_guardado(&persistence).unwrap(), None);
     }
 
     #[test]

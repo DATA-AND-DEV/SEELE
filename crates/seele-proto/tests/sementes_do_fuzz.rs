@@ -380,6 +380,17 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             selo: Some(selo),
         }),
     );
+    // O 18: o ícone animado do servidor (SEELE 2.0.2): só a referência.
+    controle.insert(
+        "servidor-icone-animado-do-servidor".to_owned(),
+        quadro(&ServerMessage::ServerIconImageChanged {
+            icone: Some(seele_proto::perfil::ImagemDoPerfil {
+                hash: [0x1C; 32],
+                tipo: seele_proto::perfil::TipoDaImagem::Gif,
+                bytes: 220_000,
+            }),
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

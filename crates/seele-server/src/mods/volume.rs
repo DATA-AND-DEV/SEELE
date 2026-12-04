@@ -1219,7 +1219,10 @@ pub async fn atender_imagem(
             // **O banner do servidor** (protocolo 18) segue o caminho da capa,
             // em `perfis/imagens.rs`. Um par que negociou menos não conhece
             // estes pedidos (e o decodificador dele nem os leria).
-            PedidoDeImagem::EnviarAoBanner { .. } | PedidoDeImagem::LerDoBanner { .. }
+            PedidoDeImagem::EnviarAoBanner { .. }
+            | PedidoDeImagem::LerDoBanner { .. }
+            | PedidoDeImagem::EnviarAoIcone { .. }
+            | PedidoDeImagem::LerDoIcone { .. }
                 if versao < seele_proto::vocabulario::desde_o_pedido_de_imagem(&pedido) =>
             {
                 Err(anyhow::anyhow!("pedido-desconhecido"))
@@ -1230,6 +1233,14 @@ pub async fn atender_imagem(
             }
             PedidoDeImagem::LerDoBanner { hash } => {
                 Ok(Some(crate::perfis::imagens::atender_leitura_do_banner(server, hash).await?))
+            }
+            // **O ícone animado** (protocolo 18), pelo caminho do banner.
+            PedidoDeImagem::EnviarAoIcone { png, bytes } => {
+                crate::perfis::imagens::atender_envio_do_icone(server, pessoa, png, bytes, entrada).await?;
+                Ok(None)
+            }
+            PedidoDeImagem::LerDoIcone { hash } => {
+                Ok(Some(crate::perfis::imagens::atender_leitura_do_icone(server, hash).await?))
             }
         }
     }.await;

@@ -1552,6 +1552,21 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 selo: None,
             },
         ),
+        // O 18: o ícone animado do servidor (SEELE 2.0.2).
+        (
+            "ServerIconImageChanged",
+            ServerMessage::ServerIconImageChanged {
+                icone: Some(ImagemDoPerfil {
+                    hash: [0x1C; 32],
+                    tipo: TipoDaImagem::Gif,
+                    bytes: 220_000,
+                }),
+            },
+        ),
+        (
+            "ServerIconImageChanged.None",
+            ServerMessage::ServerIconImageChanged { icone: None },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -1752,6 +1767,19 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
     todos.push((
         "fluxo:pedido-de-imagem:ler-do-banner".to_owned(),
         encode(&PedidoDeImagem::LerDoBanner { hash: [0x5B; 32] }).unwrap(),
+    ));
+    // O 18: o ícone animado do servidor, pelo mesmo fluxo.
+    todos.push((
+        "fluxo:pedido-de-imagem:enviar-ao-icone".to_owned(),
+        encode(&PedidoDeImagem::EnviarAoIcone {
+            png: [0x2D; 32],
+            bytes: 220_000,
+        })
+        .unwrap(),
+    ));
+    todos.push((
+        "fluxo:pedido-de-imagem:ler-do-icone".to_owned(),
+        encode(&PedidoDeImagem::LerDoIcone { hash: [0x1C; 32] }).unwrap(),
     ));
     todos.push((
         "fluxo:resposta-de-imagem".to_owned(),
@@ -2422,6 +2450,20 @@ fn o_selo_do_perfil_entra_no_18_no_fim_das_listas() {
     assert_eq!(posicao(do_cliente, "PublicarSelo"), 80);
     assert_eq!(posicao(do_servidor, "SeloDoMembro"), 90);
     assert_eq!(do_cliente.len(), 81);
-    assert_eq!(do_servidor.len(), 91);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+}
+
+/// **O ícone animado do servidor entra no 18** (SEELE 2.0.2), de carona no
+/// número ainda não publicado: o `ServerIconImageChanged` no ordinal 91 do
+/// servidor, logo depois do selo. O cliente não ganha verbo: pôr é um envio
+/// pelo fluxo (`EnviarAoIcone`), e tirar é o `SetServerIcon` de sempre.
+#[test]
+fn o_icone_animado_entra_no_18_no_fim_da_lista_do_servidor() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_servidor, "ServerIconImageChanged"), 91);
+    assert_eq!(do_servidor.len(), 92);
+    assert_eq!(do_cliente.len(), 81);
     assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
 }

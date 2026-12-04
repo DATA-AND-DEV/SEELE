@@ -961,6 +961,8 @@ pub struct FotoDaSala {
     pub cego: Option<crate::sala_cega::RetratoCego>,
     /// O banner do servidor (protocolo 18), `None` sem banner.
     pub banner_do_servidor: Option<BannerDoServidor>,
+    /// O ícone animado do servidor (protocolo 18), `None` sem ele.
+    pub icone_animado_do_servidor: Option<BannerDoServidor>,
     /// O teto da tela do uso justo (protocolo 18), `None` livre.
     pub teto_da_tela: Option<crate::state::TetoDaTela>,
 }
@@ -1068,6 +1070,13 @@ pub struct RetratoDaSala {
     /// `None` quando o servidor não tem um (ou fala só até o 17). A casca pede
     /// os bytes pelo hash quando ele muda.
     pub banner_do_servidor: Option<BannerDoServidor>,
+    /// **O ícone animado do servidor** (protocolo 18, SEELE 2.0.2): a
+    /// referência da versão animada do ícone, na forma da do banner, ou
+    /// `None`. A casca pede os bytes pelo hash quando ele muda e, sem ela,
+    /// desenha o ícone PNG de sempre. Fora do JSON quando `None`, para o
+    /// retrato de sempre continuar o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icone_animado_do_servidor: Option<BannerDoServidor>,
     /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): o servidor
     /// na VPS do SEELE passou da franquia de tráfego do mês, e a transmissão
     /// vai em no máximo esta altura e estes quadros até `ate`. Fora do JSON
@@ -1118,6 +1127,7 @@ impl FotoDaSala {
             pendencia_do_perfil: self.pendencia_do_perfil,
             cego: self.cego,
             banner_do_servidor: self.banner_do_servidor,
+            icone_animado_do_servidor: self.icone_animado_do_servidor,
             teto_da_tela: self.teto_da_tela,
         }
     }
@@ -1177,6 +1187,7 @@ pub fn foto_da_sala(
         pendencia_do_perfil: room.pendencia_do_perfil.clone(),
         cego: crate::sala_cega::retrato_cego(room),
         banner_do_servidor: room.banner.map(BannerDoServidor::from),
+        icone_animado_do_servidor: room.icone_animado.map(BannerDoServidor::from),
         teto_da_tela: room.teto_da_tela,
     }
 }

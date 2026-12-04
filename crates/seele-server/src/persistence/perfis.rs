@@ -396,6 +396,13 @@ pub fn hash_em_uso(persistence: &Persistence, hash: &[u8; 32]) -> Result<bool> {
     if super::aparencia::banner(persistence)?.is_some_and(|banner| banner.hash == *hash) {
         return Ok(true);
     }
+    // E o ícone animado (protocolo 18), guardado mesmo quando não vale: o
+    // PNG dele pode chegar depois.
+    if super::aparencia::icone_animado_guardado(persistence)?
+        .is_some_and(|icone| icone.imagem.hash == *hash)
+    {
+        return Ok(true);
+    }
     Ok(persistence.connection().query_row(
         "SELECT EXISTS(SELECT 1 FROM perfis WHERE foto_hash = ?1 OR capa_hash = ?1)",
         [&hash[..]],
@@ -428,6 +435,10 @@ pub fn hashes_em_uso(persistence: &Persistence) -> Result<HashSet<[u8; 32]>> {
     // ele, a varredura da subida apagaria o banner.
     if let Some(banner) = super::aparencia::banner(persistence)? {
         hashes.insert(banner.hash);
+    }
+    // E o do ícone animado (protocolo 18), pelo mesmo motivo.
+    if let Some(icone) = super::aparencia::icone_animado_guardado(persistence)? {
+        hashes.insert(icone.imagem.hash);
     }
     Ok(hashes)
 }

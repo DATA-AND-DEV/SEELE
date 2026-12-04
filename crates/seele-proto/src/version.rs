@@ -277,7 +277,10 @@ use thiserror::Error;
 /// (`ServerMessage::TetoDaTela`, 89) e **o selo do perfil**
 /// (`ClientMessage::PublicarSelo`, 80, e `ServerMessage::SeloDoMembro`, 90;
 /// a forma em [`crate::selo_do_perfil`]). Um par 17 não recebe nem publica
-/// selo: vê o perfil sem ele, como sempre.
+/// selo: vê o perfil sem ele, como sempre. E **o ícone animado do servidor**
+/// (`ServerMessage::ServerIconImageChanged`, 91; no fluxo de imagem,
+/// `PedidoDeImagem::EnviarAoIcone` e `LerDoIcone`): um par 17 continua com o
+/// ícone PNG de sempre.
 pub const PROTOCOL_VERSION: u8 = 18;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
