@@ -124,8 +124,9 @@ pub(crate) struct TelaDoSelo {
 }
 
 /// O nome de um tipo de selo para a tela, o mesmo de
-/// `seele_core::perfil::SeloNaTela`.
-fn tipo_na_tela(tipo: seele_ffi::selo_do_perfil::TipoDoSelo) -> &'static str {
+/// `seele_core::perfil::SeloNaTela`. Vale também para o selo do servidor
+/// (`nomes_dos_servidores.rs`), que é do mesmo tipo.
+pub(crate) fn tipo_na_tela(tipo: seele_ffi::selo_do_perfil::TipoDoSelo) -> &'static str {
     match tipo {
         seele_ffi::selo_do_perfil::TipoDoSelo::Premium => "premium",
         seele_ffi::selo_do_perfil::TipoDoSelo::PremiumBeta => "premium_beta",

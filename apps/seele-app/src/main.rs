@@ -12541,6 +12541,19 @@ async fn nomes_dos_servidores(
         .await)
 }
 
+/// **Os selos dos servidores de `codigos`** (escolha do dono de 04/12: o
+/// brilho no cartão de um servidor de conta Premium na tela inicial), só do
+/// que `nomes_dos_servidores` guardou, cada um conferido agora — assinatura
+/// do serviço, código e validade. Sem rede: a pergunta é a dos nomes. Código
+/// sem selo que valha não aparece na resposta.
+#[tauri::command]
+fn selos_dos_servidores(
+    app: AppHandle,
+    codigos: Vec<String>,
+) -> std::collections::HashMap<String, nomes_dos_servidores::SeloNaTela> {
+    nomes_dos_servidores::NomesDosServidores::em(&config_dir(&app)).selos(&codigos)
+}
+
 /// O que o sistema deixa este app fazer com o microfone.
 ///
 /// Sem sessão, de propósito: quem desconfia que está mudo quer a resposta antes
@@ -16088,6 +16101,7 @@ fn main() {
             banner_do_conhecido,
             icone_animado_do_conhecido,
             nomes_dos_servidores,
+            selos_dos_servidores,
             mods_instalados,
             mod_request,
             tunel_entrar,

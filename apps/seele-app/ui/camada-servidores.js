@@ -90,7 +90,10 @@ async function conhecerOsNomes(codigos) {
   for (const codigo of faltam) NOMES_DOS_CODIGOS.set(codigo, null);
   let achados = {};
   try {
-    achados = (await invoke("nomes_dos_servidores", { codigos: faltam })) ?? {};
+    const pedido = invoke("nomes_dos_servidores", { codigos: faltam });
+    // A pergunta dos nomes é a que guarda os selos: quem os lê espera ela.
+    nomesEmVoo = Promise.resolve(pedido).catch(() => null);
+    achados = (await pedido) ?? {};
   } catch (falha) {
     console.debug("nomes_dos_servidores:", falha);
     return false;
@@ -109,6 +112,115 @@ async function conhecerOsNomes(codigos) {
     }
   }
   return mudou;
+}
+
+/** A última pergunta dos nomes, enquanto ela não volta (`conhecerOsSelos`). */
+let nomesEmVoo = Promise.resolve();
+
+/**
+ * **Os selos dos servidores, pelo código** (escolha do dono de 04/12: o
+ * brilho no cartão de um servidor de conta Premium). Quem confere é o Rust
+ * (`selos_dos_servidores`): o selo é assinado pelo serviço de contas sobre o
+ * código do servidor — que sai da impressão que o app conferiu —, e o Rust
+ * confere assinatura, código e validade a cada leitura. Nada aqui vem do
+ * servidor. `null` é «perguntado, sem selo».
+ */
+const SELOS_DOS_CODIGOS = new Map();
+
+/** Os tipos que a tela conhece, e os que brilham («beta» só leva o carimbo). */
+const TIPOS_DE_SELO = new Set(["premium", "premium_beta", "beta"]);
+const TIPOS_QUE_BRILHAM = new Set(["premium", "premium_beta"]);
+
+/**
+ * Um só observador para todos os brilhos: o cartão que sai da tela para a
+ * faixa dele (`data-parado`), que volta a andar quando ele reaparece. Vigia o
+ * **cartão**, e não a faixa: parada, ela fica fora do banner, recortada, e
+ * nunca contaria como à vista. Sem o observador (um motor antigo), o brilho
+ * anda sempre — é só `transform`.
+ */
+let vigiaDosBrilhos = null;
+function vigiarOBrilho(botao) {
+  if (typeof IntersectionObserver !== "function") return;
+  vigiaDosBrilhos ??= new IntersectionObserver((vistas) => {
+    for (const vista of vistas) {
+      vista.target.querySelector(".servidor-brilho")?.toggleAttribute("data-parado", !vista.isIntersecting);
+    }
+  });
+  vigiaDosBrilhos.observe(botao);
+}
+
+/**
+ * **Veste o cartão com o selo que vale agora**, ou o despe: `data-selo` com o
+ * tipo (o carimbo lê), e a classe `premium` com a faixa de luz
+ * (`.servidor-brilho`, `camada-servidores.css`) só nos tipos Premium. A faixa
+ * passa no banner, quando há; sem banner, no cartão inteiro.
+ */
+function vestirOSelo(botao) {
+  const selo = SELOS_DOS_CODIGOS.get(botao.dataset.codigo);
+  const vale = Boolean(selo) && selo.valido_ate > Date.now() / 1000;
+  if (vale) botao.dataset.selo = selo.tipo;
+  else delete botao.dataset.selo;
+  const brilha = vale && TIPOS_QUE_BRILHAM.has(selo.tipo);
+  botao.classList.toggle("premium", brilha);
+  const antes = botao.querySelector(".servidor-brilho");
+  if (!brilha) {
+    if (antes) {
+      vigiaDosBrilhos?.unobserve(botao);
+      antes.remove();
+    }
+    return;
+  }
+  if (antes) return;
+  const brilho = elemento("span", "servidor-brilho");
+  brilho.setAttribute("aria-hidden", "true");
+  (botao.querySelector(":scope > .servidor-banner") ?? botao).append(brilho);
+  vigiarOBrilho(botao);
+}
+
+function vestirOsSelos() {
+  for (const botao of document.querySelectorAll(".servidor-linha[data-codigo]")) vestirOSelo(botao);
+}
+
+/** O relógio que tira o brilho na hora em que o selo vence. */
+let fimDoSelo = null;
+function vigiarOFimDosSelos() {
+  clearTimeout(fimDoSelo);
+  const agora = Date.now() / 1000;
+  const fins = [...SELOS_DOS_CODIGOS.values()]
+    .filter((selo) => selo && selo.valido_ate > agora)
+    .map((selo) => selo.valido_ate);
+  if (fins.length === 0) return;
+  const espera = Math.min((Math.min(...fins) - agora) * 1000 + 500, 2 ** 31 - 1);
+  fimDoSelo = setTimeout(() => {
+    vestirOsSelos();
+    vigiarOFimDosSelos();
+  }, espera);
+}
+
+/**
+ * Pergunta ao Rust os selos dos códigos ainda não perguntados — depois da
+ * pergunta dos nomes, que é a que os traz do serviço — e veste os cartões.
+ * Um app sem o comando (o navegador, uma versão anterior) fica sem brilho.
+ */
+async function conhecerOsSelos(codigos) {
+  await nomesEmVoo;
+  const faltam = [...new Set(codigos.filter((c) => c && !SELOS_DOS_CODIGOS.has(c)))];
+  if (faltam.length > 0) {
+    for (const codigo of faltam) SELOS_DOS_CODIGOS.set(codigo, null);
+    let achados = {};
+    try {
+      achados = (await invoke("selos_dos_servidores", { codigos: faltam })) ?? {};
+    } catch (falha) {
+      console.debug("selos_dos_servidores:", falha);
+    }
+    for (const [codigo, selo] of Object.entries(achados)) {
+      if (selo && TIPOS_DE_SELO.has(selo.tipo) && Number.isFinite(selo.valido_ate)) {
+        SELOS_DOS_CODIGOS.set(codigo, { tipo: selo.tipo, valido_ate: selo.valido_ate });
+      }
+    }
+    vigiarOFimDosSelos();
+  }
+  vestirOsSelos();
 }
 
 /**
@@ -204,6 +316,8 @@ function linhaDoServidor(conhecido) {
   const apoio = apoioDoConhecido(conhecido);
   const endereco = elemento("span", "servidor-endereco", apoio);
   if (conhecido.codigo) endereco.dataset.codigo = conhecido.codigo;
+  // O código no cartão: é por ele que o selo do servidor se acha.
+  if (conhecido.codigo) botao.dataset.codigo = conhecido.codigo;
   botao.append(
     ladrilho,
     (() => {
@@ -226,6 +340,7 @@ function linhaDoServidor(conhecido) {
     })(),
   );
   botao.title = `entrar em ${nome} como ${conhecido.apelido || "você mesmo"}`;
+  vestirOSelo(botao);
   item.append(botao);
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
@@ -292,7 +407,8 @@ function desenharServidoresNaEntrada(conhecidos) {
   $("boot-servidores-vazio").hidden = conhecidos.length > 0;
   $("boot-servidores-lista").replaceChildren(...conhecidos.map(linhaDoServidor));
   redesenharQuandoCarregar(conhecidos);
-  conhecerOsNomes(conhecidos.map((c) => c.codigo));
+  const codigos = conhecidos.map((c) => c.codigo);
+  conhecerOsNomes(codigos).finally(() => conhecerOsSelos(codigos));
 }
 
 async function lerOsServidoresDaEntrada() {

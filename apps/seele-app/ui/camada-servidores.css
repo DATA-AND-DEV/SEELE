@@ -209,3 +209,31 @@
    preencher o lugar. */
 .servidor-endereco:empty { display: none; }
 #tela-boot:not(:has(.inicio-introducao)) .boot-esq .servidor-endereco:empty + .servidor-visto::before { content: none; }
+
+/* ------------------------------------------------------- o brilho Premium
+   O cartão de um servidor de conta Premium (escolha do dono de 04/12, efeito
+   B da proposta do t17p): uma faixa de luz diagonal atravessa o banner a cada
+   7 s, e fica parada fora dele. Só `transform`, no compositor: o custo medido
+   é o da linha de base. A classe `premium` e o `.servidor-brilho` vêm de
+   `vestirOSelo`, só com um selo do servidor que o Rust conferiu. Sem banner,
+   a faixa passa pelo cartão inteiro, mais fraca. Para fora da tela
+   (`data-parado`, o observador de `vigiarOBrilho`) e some com
+   `prefers-reduced-motion`. */
+.servidor-linha.premium:not([data-banner]) { position: relative; overflow: hidden; }
+.servidor-brilho {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.55) 48%, rgb(255 255 255 / 0.15) 54%, transparent 62%);
+  transform: translateX(-110%);
+  animation: servidor-brilho 7s ease-in-out infinite;
+}
+.servidor-linha:not([data-banner]) > .servidor-brilho { opacity: 0.5; }
+.servidor-brilho[data-parado] { animation-play-state: paused; }
+@keyframes servidor-brilho {
+  0%, 70% { transform: translateX(-110%); }
+  100% { transform: translateX(110%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .servidor-brilho { display: none; }
+}

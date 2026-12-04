@@ -343,6 +343,22 @@ impl Cliente {
         .await
     }
 
+    /// `GET /v1/selo-do-servidor/{codigo}`, **sem sessão**: o selo de um
+    /// servidor sem nome `seele://` (o do servidor com nome vem no
+    /// [`Self::nome_do_codigo`]). Quem confere é [`super::nomes`].
+    pub(crate) async fn selo_do_servidor(
+        &self,
+        codigo: &seele_proto::codigo_do_servidor::CodigoDoServidor,
+    ) -> Result<super::nomes::RespostaDoSelo, ErroDaConta> {
+        self.pedir(
+            reqwest::Method::GET,
+            &format!("/v1/selo-do-servidor/{codigo}"),
+            None,
+            None,
+        )
+        .await
+    }
+
     /// `POST /v1/credencial` (desenho de 03/12, pedaço B): a credencial
     /// Premium desta conta, no transporte `base64url.base64url`. Quem confere
     /// é [`super::premium`].

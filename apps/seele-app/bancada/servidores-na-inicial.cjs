@@ -11,10 +11,17 @@
 //    senão o `seele://nome`, ou o código (`codigo_do_servidor_da_sessao`).
 // 3. GIF que se mexe: com `prefers-reduced-motion: reduce`, o ícone e o
 //    banner animados param no 1º quadro.
+// 4. O brilho Premium (escolha do dono de 04/12, efeito B): o cartão cujo
+//    código tem selo do servidor conferido (`selos_dos_servidores`) ganha a
+//    faixa de luz no banner (ou no cartão, sem banner), animada só por
+//    `transform`; selo vencido ou ausente, nada; com movimento reduzido, a
+//    faixa some; fora da tela, ela para. `data-selo` leva o tipo.
 //
 // `--antes` só tira as capturas (o estado de antes da mudança); sem ele, as
 // afirmações valem. `--mutante` devolve o endereço ao cartão, e a bancada
-// reprova. As capturas vão para `SEELE_CAPTURAS` (ou a pasta temporária).
+// reprova. `--custo` mede, como a proposta do brilho, a thread principal com
+// e sem o brilho (CDP Performance, 5 s cada) e grava `custo.json`. As
+// capturas vão para `SEELE_CAPTURAS` (ou a pasta temporária).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -24,6 +31,7 @@ const pw = require('./playwright.cjs');
 
 const ANTES = process.argv.includes('--antes');
 const MUTANTE = process.argv.includes('--mutante');
+const CUSTO = process.argv.includes('--custo');
 const PASTA = process.env.SEELE_CAPTURAS || fs.mkdtempSync(path.join(os.tmpdir(), 'servidores-na-inicial-'));
 const SUFIXO = ANTES ? 'antes' : 'depois';
 
@@ -51,7 +59,10 @@ const CONHECIDOS = [
 
 const IP = /\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/;
 
-async function abrir(browser, porta, largura, { reduzido = false, semNomes = false } = {}) {
+/** O selo que o Rust devolveria, já conferido: o de A, Premium, por um dia. */
+const SELOS_PADRAO = { '7JYFP-0GJV9-SRZ2E-1AVFY': { tipo: 'premium', valido_ate: agora + 86400 } };
+
+async function abrir(browser, porta, largura, { reduzido = false, semNomes = false, selos = SELOS_PADRAO } = {}) {
   const page = await browser.newPage({ viewport: { width: largura, height: largura < 600 ? 844 : 900 }, reducedMotion: reduzido ? 'reduce' : 'no-preference' });
   const erros = [];
   page.on('pageerror', (e) => erros.push(e.message));
@@ -68,13 +79,14 @@ async function abrir(browser, porta, largura, { reduzido = false, semNomes = fal
     const uri = (tipo, b64) => `data:${tipo};base64,${b64}`;
     t.tabela.banner_do_conhecido = ({ alvo }) => (alvo === '216.238.100.11:9000' ? uri('image/gif', t.banner) : null);
     t.tabela.icone_animado_do_conhecido = ({ alvo }) => (alvo === '216.238.100.11:9000' ? uri('image/gif', t.icone) : null);
+    t.tabela.selos_dos_servidores = ({ codigos }) => Object.fromEntries((codigos || []).filter((c) => t.selos[c]).map((c) => [c, t.selos[c]]));
     t.tabela.nomes_dos_servidores = t.semNomes ? () => ({}) : ({ codigos }) => Object.fromEntries((codigos || []).filter((c) => c === '7JYFP-0GJV9-SRZ2E-1AVFY').map((c) => [c, 'esquiz0boys']));
     window.__TAURI__ = {
       core: { invoke: async (cmd, args) => { calls.push({ cmd, args }); const r = window.__tabela[cmd]; return typeof r === 'function' ? r(args) : (r ?? null); } },
       event: { listen: async () => () => {} },
       window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
     };
-  }, { tabela: respostas({ snapshot: null, microfones: [], saidas: [], amigos: [], servidores: [], conhecidos: CONHECIDOS, contatos_da_agenda: [] }), banner: BANNER_GIF, icone: ICONE_GIF, semNomes });
+  }, { tabela: respostas({ snapshot: null, microfones: [], saidas: [], amigos: [], servidores: [], conhecidos: CONHECIDOS, contatos_da_agenda: [] }), banner: BANNER_GIF, icone: ICONE_GIF, semNomes, selos });
   await page.goto(`http://127.0.0.1:${porta}`);
   await page.locator('#botao-hospedar').waitFor({ state: 'attached' });
   await page.waitForTimeout(600);
@@ -85,6 +97,46 @@ async function capturar(page, nome) {
   const arquivo = path.join(PASTA, `${nome}-${SUFIXO}.png`);
   await page.screenshot({ path: arquivo, fullPage: false });
   console.log(`captura: ${arquivo}`);
+}
+
+/** O estado do brilho de cada cartão da inicial. */
+async function brilhos(page) {
+  return page.locator('#boot-servidores-lista li .servidor-linha').evaluateAll((linhas) => linhas.map((linha) => {
+    const brilho = linha.querySelector('.servidor-brilho');
+    const animacao = brilho?.getAnimations()[0];
+    return {
+      premium: linha.classList.contains('premium'),
+      selo: linha.dataset.selo ?? null,
+      noBanner: Boolean(brilho?.closest('.servidor-banner')),
+      visivel: Boolean(brilho) && getComputedStyle(brilho).display !== 'none',
+      nome: animacao?.animationName ?? null,
+      estado: animacao?.playState ?? null,
+      // As propriedades que a animação mexe: só `transform` fica no compositor.
+      propriedades: animacao ? [...new Set(animacao.effect.getKeyframes().flatMap((q) => Object.keys(q)))]
+        .filter((k) => !['offset', 'computedOffset', 'easing', 'composite'].includes(k)) : [],
+    };
+  }));
+}
+
+/** Para o brilho na passagem (por padrão 6,2 s do ciclo de 7 s, como a proposta) e captura o cartão. */
+async function capturarOBrilho(page, nome, indice = 0, ms = 6200) {
+  await page.evaluate((ms) => {
+    for (const a of document.querySelectorAll('.servidor-brilho')) for (const x of a.getAnimations()) { x.pause(); x.currentTime = ms; }
+  }, ms);
+  const arquivo = path.join(PASTA, `${nome}-${SUFIXO}.png`);
+  await page.locator('#boot-servidores-lista li').nth(indice).screenshot({ path: arquivo });
+  console.log(`captura: ${arquivo}`);
+}
+
+async function custo(page, segundos = 5) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const ler = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+  const a = await ler();
+  await page.waitForTimeout(segundos * 1000);
+  const b = await ler();
+  const ms = (k) => ((b[k] - a[k]) * 1000 / segundos).toFixed(1);
+  return { tarefa_ms_s: ms('TaskDuration'), estilo_ms_s: ms('RecalcStyleDuration'), layout_ms_s: ms('LayoutDuration'), script_ms_s: ms('ScriptDuration') };
 }
 
 async function sessao(page, { guardado = false } = {}) {
@@ -112,9 +164,36 @@ async function sessao(page, { guardado = false } = {}) {
   try {
     const browser = await pw.chromium().launch({ headless: true });
     try {
+      if (CUSTO) {
+        const medidas = {};
+        for (const [caso, selos] of [['sem_brilho', {}], ['brilho', SELOS_PADRAO]]) {
+          const { page } = await abrir(browser, porta, 1440, { selos });
+          await page.waitForTimeout(800);
+          medidas[caso] = await custo(page);
+          await page.close();
+        }
+        fs.writeFileSync(path.join(PASTA, 'custo.json'), JSON.stringify(medidas, null, 2));
+        console.log(JSON.stringify(medidas, null, 2));
+        return;
+      }
       for (const largura of [1440, 390]) {
         const { page, erros } = await abrir(browser, porta, largura);
         await capturar(page, `inicial-${largura}`);
+        if (!ANTES) {
+          await page.waitForTimeout(300);
+          const [a, b] = await brilhos(page);
+          assert.equal(a.premium, true, 'o cartão com selo Premium ficou sem a classe premium');
+          assert.equal(a.selo, 'premium');
+          assert.equal(a.noBanner, true, 'o brilho não passa no banner');
+          assert.equal(a.visivel, true);
+          assert.equal(a.nome, 'servidor-brilho');
+          assert.equal(a.estado, 'running');
+          assert.deepEqual(a.propriedades, ['transform'], 'o brilho anima algo além de transform');
+          assert.equal(b.premium, false, 'o cartão sem selo brilha');
+          assert.equal(b.selo, null);
+          assert.equal(await page.locator('#boot-servidores-lista li').nth(1).locator('.servidor-brilho').count(), 0);
+          await capturarOBrilho(page, `brilho-${largura}`);
+        }
         if (!ANTES) {
           const linhas = await page.locator('#boot-servidores-lista li').evaluateAll((lis) => lis.map((li) => li.innerText));
           assert.equal(linhas.length, 3, 'a lista de servidores mudou de tamanho');
@@ -148,16 +227,65 @@ async function sessao(page, { guardado = false } = {}) {
         assert.deepEqual([...erros, ...aqui.erros], []);
         await aqui.page.close();
 
+        // O brilho: selo vencido ou ausente, nada; Beta tester sem Premium, o
+        // tipo sem a faixa; sem banner, a faixa no cartão; fora da tela, para.
+        for (const [caso, selos] of [
+          ['vencido', { [CODIGO_A]: { tipo: 'premium', valido_ate: agora - 1 } }],
+          ['sem-selo', {}],
+          ['tipo-desconhecido', { [CODIGO_A]: { tipo: 'ouro', valido_ate: agora + 86400 } }],
+        ]) {
+          const neg = await abrir(browser, porta, 1440, { selos });
+          const [a] = await brilhos(neg.page);
+          assert.equal(a.premium, false, `selo ${caso}: o cartão brilha`);
+          assert.equal(a.selo, null, `selo ${caso}: o cartão leva data-selo`);
+          assert.equal(await neg.page.locator('.servidor-brilho').count(), 0, `selo ${caso}: sobrou faixa`);
+          if (caso === 'vencido') await capturarOBrilho(neg.page, 'brilho-vencido-1440');
+          assert.deepEqual(neg.erros, []);
+          await neg.page.close();
+        }
+        const beta = await abrir(browser, porta, 1440, { selos: { [CODIGO_A]: { tipo: 'beta', valido_ate: agora + 86400 } } });
+        const [soBeta] = await brilhos(beta.page);
+        assert.equal(soBeta.selo, 'beta');
+        assert.equal(soBeta.premium, false, 'o Beta tester sem Premium ganhou o brilho');
+        await beta.page.close();
+        // O selo vence com a tela aberta: o brilho sai na hora.
+        const breve = await abrir(browser, porta, 1440, { selos: { [CODIGO_A]: { tipo: 'premium_beta', valido_ate: Date.now() / 1000 + 2 } } });
+        assert.equal((await brilhos(breve.page))[0].premium, true);
+        await breve.page.waitForTimeout(3200);
+        assert.equal((await brilhos(breve.page))[0].premium, false, 'o selo venceu e o brilho ficou');
+        await breve.page.close();
+        for (const largura of [1440, 390]) {
+          const sem = await abrir(browser, porta, largura, { selos: { [CODIGO_B]: { tipo: 'premium', valido_ate: agora + 86400 } } });
+          const [, b] = await brilhos(sem.page);
+          assert.equal(b.premium, true);
+          assert.equal(b.noBanner, false);
+          assert.equal(b.visivel, true);
+          await capturarOBrilho(sem.page, `brilho-sem-banner-${largura}`, 1, 5800);
+          await sem.page.close();
+        }
+        const longe = await abrir(browser, porta, 1440);
+        await longe.page.evaluate(() => { $('boot-servidores').style.transform = 'translateY(6000px)'; });
+        await longe.page.waitForTimeout(400);
+        assert.equal((await brilhos(longe.page))[0].estado, 'paused', 'fora da tela, o brilho continua andando');
+        await longe.page.evaluate(() => { $('boot-servidores').style.transform = ''; });
+        await longe.page.waitForTimeout(400);
+        assert.equal((await brilhos(longe.page))[0].estado, 'running', 'de volta à tela, o brilho não anda');
+        assert.deepEqual(longe.erros, []);
+        await longe.page.close();
+
         // Movimento reduzido: o banner e o ícone animados param no 1º quadro.
         const calmo = await abrir(browser, porta, 1440, { reduzido: true });
         const fontes = await calmo.page.locator('#boot-servidores-lista li').nth(0).locator('img').evaluateAll((imgs) => imgs.map((i) => i.currentSrc || i.src));
         assert.ok(fontes.length >= 1, 'o cartão animado ficou sem imagem');
         for (const f of fontes) assert.doesNotMatch(f, /^data:image\/gif/, 'com movimento reduzido, um GIF continua se mexendo no cartão');
+        const [calmoA] = await brilhos(calmo.page);
+        assert.equal(calmoA.premium, true);
+        assert.equal(calmoA.visivel, false, 'com movimento reduzido, a faixa de luz continua à vista');
         await capturar(calmo.page, 'inicial-1440-movimento-reduzido');
         assert.deepEqual(calmo.erros, []);
         await calmo.page.close();
       }
-      console.log(ANTES ? 'capturas de antes tiradas' : 'servidores na inicial: sem IP, banner no cartão, GIF parado com movimento reduzido PASS');
+      console.log(ANTES ? 'capturas de antes tiradas' : 'servidores na inicial: sem IP, banner no cartão, GIF parado com movimento reduzido, brilho Premium só com selo PASS');
     } finally {
       await browser.close();
     }

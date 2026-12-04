@@ -20,6 +20,7 @@ use serde::Deserialize;
 
 use seele_proto::codigo_do_servidor::CodigoDoServidor;
 use seele_proto::nome_do_servidor::{conferir_apontamento, NomeDoServidor};
+pub use seele_proto::selo_do_servidor::SeloDoServidor;
 
 use super::{Cliente, Conta, ErroDaConta};
 
@@ -33,6 +34,128 @@ pub(crate) struct RespostaDoResolver {
     pub codigo: String,
     /// A assinatura do serviço, em base64url sem `=`.
     pub assinatura: String,
+    /// O selo do servidor, no `nome-do-codigo` de um servidor ligado a uma
+    /// conta Premium (`seele_proto::selo_do_servidor`). Ausente no
+    /// `resolver` e num serviço anterior ao selo.
+    #[serde(default)]
+    pub selo: Option<String>,
+}
+
+/// A resposta do `GET /v1/selo-do-servidor/{codigo}`: só o transporte
+/// importa, e é ele que se confere.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RespostaDoSelo {
+    /// O selo, no transporte `base64url.base64url`.
+    pub selo: String,
+}
+
+/// **O que o serviço sabe de um código**, conferido: o nome `seele://` que
+/// aponta para ele e o selo do servidor (o brilho do cartão na tela inicial).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FichaDoCodigo {
+    /// O nome, se houver um.
+    pub nome: Option<NomeDoServidor>,
+    /// O selo do servidor **no transporte**, já conferido agora contra a
+    /// chave do serviço e o código pedido. É o transporte, e não o selo lido,
+    /// para quem guarda poder conferir de novo a cada leitura
+    /// ([`selo_que_vale`]): o que está em disco não é verdade.
+    pub selo: Option<String>,
+}
+
+/// Os segundos Unix deste relógio.
+fn agora() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// O selo do servidor `codigo` em `transporte`, se ele vale agora: a
+/// assinatura da chave do serviço que este aparelho conhece, o código (que
+/// quem chama tirou da impressão que conferiu) e o relógio. `None` em
+/// qualquer outro caso — um selo que não confere é um cartão sem brilho.
+#[must_use]
+pub fn selo_que_vale(transporte: &str, codigo: &CodigoDoServidor) -> Option<SeloDoServidor> {
+    let chave = super::premium::chave_do_servico()?;
+    selo_que_vale_com(&chave, transporte, codigo, agora())
+}
+
+/// [`selo_que_vale`] com a chave e o relógio na mão: o que a casca usa para
+/// conferir o que guardou, com a chave que [`super::premium::chave_do_servico`]
+/// lhe deu.
+#[must_use]
+pub fn selo_que_vale_com(
+    chave: &[u8; 32],
+    transporte: &str,
+    codigo: &CodigoDoServidor,
+    agora: u64,
+) -> Option<SeloDoServidor> {
+    match SeloDoServidor::conferir_de(transporte, chave, codigo, agora) {
+        Ok(selo) => Some(selo),
+        Err(erro) => {
+            tracing::info!(%erro, "o selo de um servidor não vale");
+            None
+        }
+    }
+}
+
+/// **O nome e o selo de um código** (o caminho de volta do
+/// [`nome_do_codigo`], mais o selo do servidor): `nome-do-codigo`, que traz
+/// o selo junto quando há nome; sem nome, `selo-do-servidor`. Um selo que
+/// não confere vira «sem selo» e não derruba o nome; um serviço anterior às
+/// rotas do selo é «sem selo».
+///
+/// # Errors
+///
+/// [`ErroDoNome`], menos o `NaoAchado`: sem nome é `nome: None`.
+pub async fn ficha_do_codigo(
+    url: &str,
+    chave: Option<&[u8; 32]>,
+    codigo: &CodigoDoServidor,
+) -> Result<FichaDoCodigo, ErroDoNome> {
+    let chave = chave.ok_or(ErroDoNome::SemChave)?;
+    let cliente = Cliente::novo(url).map_err(|_| ErroDoNome::SemServico)?;
+    let agora = agora();
+    let vale = |transporte: &str| {
+        selo_que_vale_com(chave, transporte, codigo, agora).map(|_| transporte.to_owned())
+    };
+    match cliente.nome_do_codigo(codigo).await {
+        Ok(resposta) => {
+            let nome = conferir_de_volta(chave, codigo, &resposta)?;
+            Ok(FichaDoCodigo {
+                nome: Some(nome),
+                selo: resposta.selo.as_deref().and_then(vale),
+            })
+        }
+        Err(erro) if nao_achado(&erro) => match cliente.selo_do_servidor(codigo).await {
+            Ok(resposta) => Ok(FichaDoCodigo {
+                nome: None,
+                selo: vale(&resposta.selo),
+            }),
+            Err(erro) if nao_achado(&erro) => Ok(FichaDoCodigo::default()),
+            Err(erro) => Err(falha_do_servico(erro)),
+        },
+        Err(erro) => Err(falha_do_servico(erro)),
+    }
+}
+
+/// O 404 do serviço: «sem nome», «sem selo», ou uma rota que ele não tem.
+fn nao_achado(erro: &ErroDaConta) -> bool {
+    matches!(
+        erro,
+        ErroDaConta::Servico(erro)
+            if matches!(
+                erro.as_str(),
+                "nome_nao_encontrado" | "sem_selo" | "nao_encontrado" | "http_404"
+            )
+    )
+}
+
+fn falha_do_servico(erro: ErroDaConta) -> ErroDoNome {
+    if matches!(erro, ErroDaConta::Limite) {
+        return ErroDoNome::Limite;
+    }
+    tracing::info!(erro = %erro, "o serviço de nomes não respondeu");
+    ErroDoNome::SemServico
 }
 
 /// Por que um nome não abriu. A frase é da casca (ADR 0012), pelo
@@ -195,6 +318,24 @@ impl Conta {
         .await
     }
 
+    /// O nome e o selo de `codigo` no serviço de contas desta conta,
+    /// conferidos ([`ficha_do_codigo`]).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoNome`].
+    pub async fn ficha_do_codigo(
+        &self,
+        codigo: &CodigoDoServidor,
+    ) -> Result<FichaDoCodigo, ErroDoNome> {
+        ficha_do_codigo(
+            &self.url(),
+            super::premium::chave_do_servico().as_ref(),
+            codigo,
+        )
+        .await
+    }
+
     /// O nome de `codigo` no serviço de contas desta conta, conferido
     /// ([`nome_do_codigo`]).
     ///
@@ -237,7 +378,35 @@ mod testes {
             nome: nome_.to_owned(),
             codigo: codigo().to_string(),
             assinatura: assinar_apontamento(&chave(), &nome(assinado), &codigo()),
+            selo: None,
         }
+    }
+
+    /// O selo Premium de [`codigo`], emitido `ha` segundos antes de agora.
+    fn selo(ha: u64) -> String {
+        SeloDoServidor::novo(
+            &codigo(),
+            seele_proto::selo_do_servidor::TipoDoSelo::Premium,
+            agora() - ha,
+        )
+        .emitir(&chave())
+    }
+
+    #[test]
+    fn o_selo_vale_so_do_codigo_certo_assinado_e_no_prazo() {
+        let publica = chave().verifying_key().to_bytes();
+        let agora = agora();
+        assert!(selo_que_vale_com(&publica, &selo(0), &codigo(), agora).is_some());
+        // De outro servidor.
+        let outro = CodigoDoServidor::da_impressao(&[1; 32]);
+        assert!(selo_que_vale_com(&publica, &selo(0), &outro, agora).is_none());
+        // Vencido: emitido há mais que a validade.
+        let validade = seele_proto::selo_do_servidor::VALIDADE;
+        assert!(selo_que_vale_com(&publica, &selo(validade), &codigo(), agora).is_none());
+        // De outra chave, ou torto.
+        let alheia = SigningKey::from_bytes(&[3; 32]).verifying_key().to_bytes();
+        assert!(selo_que_vale_com(&alheia, &selo(0), &codigo(), agora).is_none());
+        assert!(selo_que_vale_com(&publica, "torto", &codigo(), agora).is_none());
     }
 
     #[test]
@@ -378,6 +547,97 @@ mod testes {
             assert_eq!(
                 nome_do_codigo(&servico.url, None, &codigo()).await,
                 Err(ErroDoNome::SemChave)
+            );
+        }
+
+        #[tokio::test]
+        async fn a_ficha_traz_o_selo_com_nome_e_sem_nome() {
+            let servico = ServidorFalso::subir().await;
+            let publica = chave().verifying_key().to_bytes();
+            // Com nome: o selo vem junto, e não se pergunta a outra rota.
+            let mut com_selo: serde_json::Value =
+                serde_json::from_str(&corpo("serginho", "serginho")).unwrap();
+            let o_selo = selo(0);
+            com_selo["selo"] = serde_json::json!(o_selo);
+            servico.responder(
+                &format!("/v1/nome-do-codigo/{}", codigo()),
+                200,
+                &com_selo.to_string(),
+            );
+            let ficha = ficha_do_codigo(&servico.url, Some(&publica), &codigo())
+                .await
+                .unwrap();
+            assert_eq!(ficha.nome, Some(nome("serginho")));
+            assert_eq!(ficha.selo, Some(o_selo));
+            assert_eq!(servico.pedidos().len(), 1);
+
+            // Sem nome: a rota do selo, sem sessão.
+            let outro = CodigoDoServidor::da_impressao(&[1; 32]);
+            let do_outro = SeloDoServidor::novo(
+                &outro,
+                seele_proto::selo_do_servidor::TipoDoSelo::PremiumBeta,
+                agora(),
+            )
+            .emitir(&chave());
+            servico.responder(
+                &format!("/v1/nome-do-codigo/{outro}"),
+                404,
+                r#"{"erro":"nome_nao_encontrado"}"#,
+            );
+            servico.responder(
+                &format!("/v1/selo-do-servidor/{outro}"),
+                200,
+                &serde_json::json!({ "selo": do_outro }).to_string(),
+            );
+            let ficha = ficha_do_codigo(&servico.url, Some(&publica), &outro)
+                .await
+                .unwrap();
+            assert_eq!(ficha.nome, None);
+            assert_eq!(ficha.selo, Some(do_outro.clone()));
+            let pedidos = servico.pedidos();
+            assert_eq!(
+                pedidos.last().unwrap().caminho,
+                format!("/v1/selo-do-servidor/{outro}")
+            );
+            assert!(pedidos.iter().all(|p| !p.com_sessao));
+
+            // Um selo de outro servidor, servido para este: sem selo, e o
+            // nome continua.
+            let terceiro = CodigoDoServidor::da_impressao(&[2; 32]);
+            servico.responder(
+                &format!("/v1/nome-do-codigo/{terceiro}"),
+                404,
+                r#"{"erro":"nome_nao_encontrado"}"#,
+            );
+            servico.responder(
+                &format!("/v1/selo-do-servidor/{terceiro}"),
+                200,
+                &serde_json::json!({ "selo": do_outro }).to_string(),
+            );
+            assert_eq!(
+                ficha_do_codigo(&servico.url, Some(&publica), &terceiro).await,
+                Ok(FichaDoCodigo::default())
+            );
+            // Um serviço sem a rota do selo: sem nome e sem selo, sem erro.
+            let quarto = CodigoDoServidor::da_impressao(&[4; 32]);
+            servico.responder(&format!("/v1/nome-do-codigo/{quarto}"), 404, "");
+            servico.responder(&format!("/v1/selo-do-servidor/{quarto}"), 404, "");
+            assert_eq!(
+                ficha_do_codigo(&servico.url, Some(&publica), &quarto).await,
+                Ok(FichaDoCodigo::default())
+            );
+            // Pedidos demais na rota do selo: o erro sobe, para não guardar
+            // «sem selo» por engano.
+            let quinto = CodigoDoServidor::da_impressao(&[5; 32]);
+            servico.responder(&format!("/v1/nome-do-codigo/{quinto}"), 404, "");
+            servico.responder(
+                &format!("/v1/selo-do-servidor/{quinto}"),
+                429,
+                r#"{"erro":"limite"}"#,
+            );
+            assert_eq!(
+                ficha_do_codigo(&servico.url, Some(&publica), &quinto).await,
+                Err(ErroDoNome::Limite)
             );
         }
 
