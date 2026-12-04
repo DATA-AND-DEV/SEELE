@@ -779,34 +779,38 @@
 .pessoas-mini { display: none; }
 @media (min-width: 1241px) {
   :root:not([data-casca="celular"]) .painel-pessoas { position: relative; }
+  /* Aberta, o alternador é uma ação do topo como a lupa da conversa: 36 de
+     lado, sem moldura, centrado na altura do topo e na cor dos rótulos. Ele
+     tinha moldura e glifo na tinta de cima do acento, que é escura: no tema
+     escuro era um quadrado apagado no canto, sem dizer o que fazia (2.0.2). */
   :root:not([data-casca="celular"]) .pessoas-recolher {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: calc((var(--freq-cabeca-altura, 72px) - 36px) / 2);
+    right: 12px;
     z-index: 2;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
-    border: 1px solid color-mix(in srgb, var(--seele-tinta-no-acento) 35%, transparent);
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
     border-radius: var(--seele-raio);
-    background: color-mix(in srgb, var(--seele-tinta-no-acento) 8%, transparent);
-    color: var(--seele-tinta-no-acento);
+    background: none;
+    color: var(--seele-rotulo-painel);
     cursor: pointer;
   }
+  :root:not([data-casca="celular"]) .pessoas-recolher:hover { background: var(--seele-controle-hover); color: var(--seele-osso); }
   :root:not([data-casca="celular"]) .pessoas-recolher:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
-  :root:not([data-casca="celular"]) .pessoas-recolher .glifo { width: 16px; height: 16px; }
-  :root:not([data-casca="celular"]) .painel-pessoas .pessoas-cartela { min-height: 64px; padding-right: 64px; }
+  :root:not([data-casca="celular"]) .pessoas-recolher .glifo { width: 20px; height: 20px; }
+  :root:not([data-casca="celular"]) .painel-pessoas .pessoas-cartela { min-height: 64px; padding-right: 56px; }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .paineis {
     grid-template-columns: 72px minmax(264px, 316px) minmax(0, 1fr) 72px auto;
   }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .painel-pessoas { overflow: hidden; }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .pessoas-recolher {
     position: static;
-    margin: 12px auto 8px;
-    background: var(--seele-laranja-nerv);
-    border-color: var(--seele-laranja-nerv);
+    margin: calc((var(--freq-cabeca-altura, 72px) - 36px) / 2) auto 8px;
   }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .painel-pessoas > :not(.pessoas-recolher):not(.pessoas-mini) { display: none; }
   :root:not([data-casca="celular"]) #tela-sessao[data-pessoas-recolhidas="sim"] .pessoas-mini {

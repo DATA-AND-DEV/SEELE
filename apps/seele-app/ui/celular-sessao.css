@@ -1209,15 +1209,16 @@
 /* ----------------------------------------------------------- a aba CONVERSA
  *
  * O cabeçalho da sala do protótipo (`shell.css`, `.ss-roomhead` a 720 px):
- * 62 px com a linha de baixo, a cerquilha laranja, o servidor em 11 px em cima
- * e o canal em 19 px embaixo. O cabeçalho continua o do desktop porque ele
+ * 62 px com a linha de baixo, a cerquilha laranja e o canal em 19 px, numa
+ * linha só (2.0.2: o servidor em 11 px que ficava em cima saiu, como no
+ * computador; a aba CANAIS e o selo do alto já dizem o servidor). O cabeçalho continua o do desktop porque ele
  * carrega a região de MOD `canal.cabecalho`; o nome do canal é texto, e a
  * busca é um ícone de 44 no canto. */
 
 :root[data-casca="celular"] #vista-conversa .linha-barra {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
   align-items: center;
   align-content: center;
   column-gap: 0;
@@ -1229,38 +1230,23 @@
   border-bottom: 1px solid var(--seele-vidro-borda);
 }
 
-:root[data-casca="celular"] #vista-conversa .linha-barra > .linha-barra-cerquilha { grid-column: 1; grid-row: 1 / 3; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #linha-servidor { grid-column: 2; grid-row: 1; align-self: end; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #linha-nome { grid-column: 2; grid-row: 2; align-self: start; justify-self: start; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-miolo { grid-column: 3; grid-row: 1 / 3; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-mods { grid-column: 4; grid-row: 1 / 3; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #botao-buscar { grid-column: 5; grid-row: 1 / 3; }
-:root[data-casca="celular"] #vista-conversa .linha-barra > #ligacao-chat-fechar { grid-column: 6; grid-row: 1 / 3; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > .linha-barra-cerquilha { grid-column: 1; grid-row: 1; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #linha-nome { grid-column: 2; grid-row: 1; justify-self: start; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-miolo { grid-column: 3; grid-row: 1; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #canal-cabecalho-mods { grid-column: 4; grid-row: 1; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #botao-buscar { grid-column: 5; grid-row: 1; }
+:root[data-casca="celular"] #vista-conversa .linha-barra > #ligacao-chat-fechar { grid-column: 6; grid-row: 1; }
 :root[data-casca="celular"] #vista-conversa .linha-barra > .espaco { display: none; }
-
-:root[data-casca="celular"] #vista-conversa #linha-servidor {
-  display: block;
-  min-width: 0;
-  /* Sem a margem negativa do desktop: o servidor termina antes do canal. */
-  margin: 0;
-  overflow: hidden;
-  font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
-  line-height: 1.2;
-  color: var(--seele-rotulo-painel);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 
 /* O nome do canal: Inter Tight de 19, peso 680. */
 :root[data-casca="celular"] #vista-conversa #linha-nome {
   max-width: 100%;
-  /* O toque no nome abre a folha de renomear: 44 de alvo, com o texto colado
-     ao servidor em cima pela margem negativa. */
+  /* O toque no nome abre a folha de renomear: 44 de alvo, com o texto no
+     meio da altura, na linha do `#` e da lupa. */
   min-height: var(--cel-alvo);
-  /* Só para baixo: em cima ele começaria antes do fim do servidor, que tem de
-     ficar acima do canal (bancada do celular, `menu-do-servidor`). */
-  margin: 0 0 -9px;
+  display: flex;
+  align-items: center;
+  margin: 0;
   padding: 0;
   overflow: hidden;
   font-family: var(--seele-display);
@@ -1965,8 +1951,9 @@
 }
 
 :root[data-casca="celular"] #vista-chamada .vista-chamada-barra {
-  /* O cabeçalho da sala do protótipo (`.ss-roomhead`): o alto-falante, o
-     servidor em cima e a sala embaixo, 62 px com a linha de baixo. */
+  /* O cabeçalho da sala do protótipo (`.ss-roomhead`): o alto-falante e a
+     sala, 62 px com a linha de baixo. O servidor em cima saiu na 2.0.2, como
+     no canal de texto; na ligação pessoal a placa continua (ver abaixo). */
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
@@ -1995,7 +1982,11 @@
   grid-row: 1 / 3;
 }
 
-/* A linha de cima é o servidor; o nome da sala é o título, em 19. */
+/* Na chamada do servidor, a placa (o servidor) não aparece e o nome da sala
+   ocupa as duas linhas, no meio da altura (2.0.2). Na ligação pessoal ela
+   continua como era, na linha de cima; o nome é o título, em 19. */
+:root[data-casca="celular"] #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-placa { display: none; }
+:root[data-casca="celular"] #tela-sessao:not([data-vista="ligacao"]) #vista-chamada .chamada-nome { grid-row: 1 / 3; }
 :root[data-casca="celular"] #vista-chamada .chamada-placa {
   grid-column: 2;
   grid-row: 1;

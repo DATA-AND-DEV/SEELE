@@ -595,7 +595,10 @@ function desenharBarraDaChamada(snapshot, voice_room) {
   const placa = document.querySelector("#vista-chamada .chamada-placa");
   if (placa) {
     // O servidor acima do nome da sala, como no protótipo aprovado da 2.0
-    // (o ícone de alto-falante, no computador, diz que é sala de voz).
+    // (o ícone de alto-falante, no computador, diz que é sala de voz). Na
+    // chamada do servidor ela não aparece desde a 2.0.2, como no canal de
+    // texto: o alto da coluna de canais já diz o servidor (`fidelidade-2.css`
+    // e `celular-sessao.css`). Fica escrita para a ligação pessoal.
     const fraseDaPlaca = snapshot?.server || "Sala de voz";
     if (placa.textContent !== fraseDaPlaca) placa.textContent = fraseDaPlaca;
   }

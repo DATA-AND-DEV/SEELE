@@ -306,7 +306,7 @@
         alternar.setAttribute("aria-expanded", recolhida ? "false" : "true");
         alternar.setAttribute("aria-label", recolhida ? "Abrir a lista de pessoas" : "Recolher a lista de pessoas");
         alternar.title = recolhida ? "abrir a lista de pessoas" : "recolher a lista de pessoas";
-        alternar.replaceChildren(typeof glifo === "function" ? glifo(recolhida ? "recuar" : "avancar") : "");
+        alternar.replaceChildren(typeof glifo === "function" ? glifo(recolhida ? "abrir-coluna" : "recolher-coluna") : "");
       };
       // Recolhida, a faixa mostra um quadrado por pessoa: as iniciais (ou o
       // retrato) e o nome no `title`, lidos da lista de verdade — o produto

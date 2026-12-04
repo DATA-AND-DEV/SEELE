@@ -803,9 +803,7 @@ function desenharCabecaDoServidor(snapshot) {
   const escrever = (no, texto) => { if (no.textContent !== texto) no.textContent = texto; };
   escrever(nome, snapshot.server || "");
   porOTitulo(nome, snapshot.server || "");
-  // E acima do nome do canal, no cabeçalho da conversa (Interface 2.0).
-  const noCanal = $("linha-servidor");
-  if (noCanal) escrever(noCanal, snapshot.server || "");
+  // Só aqui: o cabeçalho da conversa não repete o servidor (2.0.2).
   // O menu do nome do servidor fala pelo nome dele (`menu-servidor.js`).
   // Ele também guarda o retrato: as permissões dos itens vêm dele, a cada
   // quadro, e não da configuração, que só se redesenha aberta.
