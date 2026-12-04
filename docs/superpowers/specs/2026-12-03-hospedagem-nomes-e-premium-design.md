@@ -108,12 +108,29 @@ conteúdo de servidor.
 - `nomes_incluidos`;
 - `pessoas_na_familia`, que só vale para o plano família;
 - `chamadas_pela_vps: bool`;
+- `anexos_por_servidor_bytes`: o teto de anexos de cada servidor na VPS do
+  SEELE (ADR 0027), que a frota grava no servidor e conta na admissão por
+  disco (pedaço C);
 - também os de fora dos planos: `nome_avulso_preco_centavos` e
   `carencia_dias`.
 
-O repositório traz um `planos.exemplo.toml` com **valores provisórios marcados
-como provisórios**: Premium com 2 servidores e 2 nomes; Família com 6 pessoas,
-4 servidores e 4 nomes **(escolha do coordenador; o dono decide)**.
+O repositório traz um `planos.exemplo.toml` com **os números do dono (03/12)**:
+
+| Plano | Preço | Servidores na VPS | Nomes | Pessoas | Anexos por servidor |
+|---|---|---|---|---|---|
+| Premium | R$ 30/mês (`preco_centavos = 3000`, `BRL`) | 2 | 2 | 1 | 5 GiB |
+| Família | R$ 50/mês (`preco_centavos = 5000`, `BRL`) | 2 **(proposta do coordenador, era 4; o dono confirma)** | 3 | 6 | 10 GiB |
+
+- **5 GiB, e não 5 × 10⁹ bytes** (escolha da frente da frota): o dono disse
+  «5 GB», e o `seeled anexos 5G` do ADR 0027 conta em binário. O número no
+  arquivo é o de bytes do `5G` (5 368 709 120), para o servidor mostrar
+  «5 GiB» e não um número quebrado.
+- Ter preço no arquivo **não cobra nada**: sem `--premium-ligado`, contratar
+  responde `403 premium_em_breve`; ligado sem provedor, `503
+  cobranca_indisponivel`. Os preços só aparecem no painel.
+- Os 2 servidores da Família fecham a conta do disco (ver «A conta do disco»,
+  no pedaço C): com 4 servidores de 10 GiB, uma assinatura sozinha passaria
+  de um host de 50 GB inteiro.
 
 **A tomada do pagamento.** Trait `Cobranca` em `seele-contas`:
 
@@ -293,10 +310,22 @@ Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.
     aparência e instalar mod;
   - o agente informa a carga: servidores, banda do mês, CPU.
 - **Onde cada servidor nasce:** a escolha é por menor carga entre os hosts com
-  folga, com teto de servidores por host e de banda por mês, configurável.
+  folga, com teto de servidores por host e de banda por mês, configurável,
+  e **pelo disco**: o agente informa o disco do host (total, livre e o que as
+  pastas dos servidores ocupam) e o controlador só põe um servidor num host
+  se couber o **pior caso** dele (ver «A conta do disco», abaixo).
+- **O teto de anexos de cada servidor** vem do plano
+  (`anexos_por_servidor_bytes` no `planos.toml`, que o controlador lê com
+  `--planos`): o agente o grava com `seeled anexos <bytes>` antes da primeira
+  subida, o mesmo subcomando de quem hospeda numa VPS própria. A credencial
+  não diz o plano; o controlador o acha pelos direitos, que as contas montam
+  exatamente com os números do plano, e não sobe se dois planos com servidor
+  tiverem os mesmos direitos e tetos diferentes.
   - Sem folga, o controlador **pede um host novo** à API da Vultr:
-    `POST /v2/instances`, região `sao` por padrão, plano configurável, com
-    cloud-init que instala o agente.
+    `POST /v2/instances`, região `sao` por padrão, plano configurável
+    (padrão `vhp-1c-2gb`: High Performance, 1 vCPU, 2 GB, 50 GB NVMe), com
+    cloud-init que instala o agente. No máximo de hosts, o servidor espera na
+    fila. Um servidor que não cabe nem num host vazio não faz pedir host.
   - Um host vazio por mais de N dias é devolvido.
 - **O token da Vultr** vem de um arquivo de ambiente da VPS (`chmod 600`) e
   **nunca** vai ao repositório, a registro ou a saída.
@@ -312,6 +341,88 @@ Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.
   mesmo convite de dono de hoje. O controlador entrega esse convite **só** a
   quem pediu, pela resposta autenticada. O SEELE não guarda a chave do grupo:
   o servidor é cego.
+#### A conta do disco (03/12, frente da frota)
+
+**O pior caso de um servidor** é o teto de anexos do plano mais uma reserva de
+**1,5 GiB** para o banco, os perfis e os mods (`--reserva-por-servidor`):
+
+| | Anexos | Reserva | Pior caso por servidor | Por assinatura (2 servidores) |
+|---|---|---|---|---|
+| Premium | 5 GiB | 1,5 GiB | 6,5 GiB | 13 GiB |
+| Família | 10 GiB | 1,5 GiB | 11,5 GiB | 23 GiB |
+
+- **Os anexos não passam do teto, por construção.** O servidor cego usa o
+  mesmo caminho do ADR 0027 (`Store::reserve` em
+  `crates/seele-server/src/transfer.rs`): o mais velho sai antes de o novo
+  entrar, um arquivo sozinho não passa de 1/16 do teto, e o fluxo não grava
+  além do tamanho declarado.
+- **Os mods não têm teto total.** O ADR 0048 decidiu assim: só há teto por
+  envio (100 MiB por imagem, 64 MiB por `.mrpack`) e 4 MiB por arquivo no
+  caminho antigo. A reserva de 1,5 GiB é estimativa, não limite. A admissão
+  usa o disco medido, então um servidor que passa da reserva aperta a conta
+  do host dele. Mesmo assim, nada impede esse servidor de crescer. Dar teto
+  aos mods é decisão do dono e não foi inventada aqui.
+
+**Quanto cabe num host `vhp-1c-2gb` (50 GB NVMe)**, contando por baixo
+(50 × 10⁹ bytes = 46,6 GiB):
+
+| | GiB |
+|---|---|
+| Disco | 46,6 |
+| − metadados do ext4 (~1,5%) e os 5% guardados para o root | ≈ 43,5 utilizáveis pelo usuário `seele` |
+| − sistema: Debian 12, pacotes, `seeled`, agente (~2 GiB) e o registro do systemd, limitado a 500 MiB pelo cloud-init (sem o limite, até 4 GiB) | ≈ 41 livres num host vazio |
+| − folga (`--folga-do-disco`): atualizações, registro, uma cópia de segurança em andamento | 8 |
+| **= o que se pode prometer a servidores** | **≈ 33** |
+
+- **Só Premium:** 5 servidores (5 × 6,5 = 32,5 GiB), ou seja, 2 assinaturas
+  inteiras e um servidor de uma terceira (2,5 assinaturas por host).
+- **Só Família:** 2 servidores (23 GiB): 1 assinatura, e sobram 10 GiB, onde
+  cabe 1 servidor Premium.
+- **O número provisório de 20 servidores por host não fica de pé:** 20 ×
+  6,5 = 130 GiB, quatro vezes o disco. O teto de 20 continua no código como
+  teto de portas e CPU, mas num host de 50 GB o disco limita antes, em cerca
+  de 5. O controlador já admite pelo disco, então nada sobrevende. O que
+  muda é o custo por servidor.
+
+**O custo por assinatura no pior caso**, com o host a ~US$ 12/mês (preço de
+terceiros para o `vhp-1c-2gb`; confira em vultr.com/pricing, e São Paulo pode
+ser diferente) e, como hipótese, **R$ 5,50 por dólar** (o dono troca pelo
+câmbio do dia):
+
+| | Pelo disco que usa (host bem dividido) | Host sem misturar planos | Receita | Sobra no pior caso, antes de taxa de pagamento e imposto |
+|---|---|---|---|---|
+| Premium | 13/33 × US$ 12 = **US$ 4,73** (≈ R$ 26) | US$ 12 ÷ 2 = US$ 6,00 (≈ R$ 33) | R$ 30 (≈ US$ 5,45) | ≈ R$ 4 bem dividido; **negativa** sem misturar |
+| Família | 23/33 × US$ 12 = **US$ 8,36** (≈ R$ 46) | US$ 12 ÷ 1 = US$ 12,00 (≈ R$ 66) | R$ 50 (≈ US$ 9,09) | ≈ R$ 4 bem dividido; **negativa** sem misturar |
+
+**No pior caso, a conta fecha por pouco, e só com os hosts bem divididos.**
+Fica fora dela o controlador, a banda além da franquia, o retransmissor das
+chamadas e a taxa do meio de pagamento, que sozinha pode comer o que sobra. O
+pior caso é raro (um grupo precisa encher 5 ou 10 GiB de anexos), mas a
+admissão o reserva inteiro, então o custo de hosts é o da tabela. **Propostas,
+com custo, para o dono decidir** (nenhuma foi feita):
+
+1. **Ficar como está** (menos servidores por host, o que o código já faz): cerca
+   de 5 Premium por host, ~US$ 2,40 por servidor Premium e ~US$ 4,18 por
+   servidor Família (proporcional). Não custa código. A margem é a da tabela.
+2. **Um plano com disco maior:** por exemplo o `vhp-2c-4gb` (100 GB, ~US$ 24,
+   não conferido). Ele dá ≈ 87 GiB utilizáveis, ≈ 76 depois do sistema e da
+   folga, e 11 servidores Premium: ~US$ 2,18 por servidor. Na Vultr o disco
+   sobe quase junto com o preço, então ganha-se pouco: só o sistema e a
+   folga pesam menos. Muda uma opção (`--plano`), sem código.
+3. **Block storage para os anexos:** um volume por host, com os dados dos
+   servidores nele. NVMe a US$ 0,10/GB/mês; HDD entre US$ 0,025 e 0,04/GB/mês
+   (fontes divergem, e é preciso conferir se São Paulo tem). Para 20
+   servidores Premium (130 GiB, ≈ 140 GB): NVMe US$ 14 + host US$ 12 = US$ 26,
+   **~US$ 1,30 por servidor (US$ 2,60 por assinatura)**; HDD ≈ US$ 3,50–5,60 +
+   US$ 12, **~US$ 0,80 por servidor**. É o que mais barateia. Custa código: o
+   controlador criaria e prenderia o volume pela API, e o cloud-init o
+   formataria e montaria. Também é preciso medir se 1 vCPU e 2 GB aguentam 20
+   servidores cegos.
+4. **Sobrevender** (admitir pelo uso real e não pelo pior caso). É o mais
+   barato e o mais arriscado: um mês em que vários grupos enchem os anexos
+   enche o host. Não recomendado, e contra o pedido de admitir pelo pior
+   caso.
+
 - **A carência:**
   - sem pagamento, `dormindo` depois de `carencia_dias`;
   - o grupo pode baixar a cópia cifrada (`seeled` exporta o banco) para
