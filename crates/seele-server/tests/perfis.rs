@@ -973,3 +973,89 @@ async fn a_pendencia_da_migracao_chega_ate_a_pessoa_trocar_a_imagem() -> Result<
     casa.daemon.shutdown();
     Ok(())
 }
+
+/// O selo do perfil da pessoa de semente `semente`, assinado por uma chave de
+/// teste: o servidor não confere a assinatura, só de quem o selo diz ser.
+fn selo_de(semente: u8) -> String {
+    use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
+    SeloDoPerfil::novo(
+        &SigningKey::from_bytes(&[semente; 32])
+            .verifying_key()
+            .to_bytes(),
+        TipoDoSelo::PremiumBeta,
+        1_796_342_400,
+    )
+    .emitir(&SigningKey::from_bytes(&[77; 32]))
+}
+
+async fn publicar_selo(par: &mut Par, selo: Option<String>) -> Result<()> {
+    frame::write(&mut par.envio, &ClientMessage::PublicarSelo { selo }).await
+}
+
+/// **O selo do perfil** (protocolo 18): o de quem publica chega a todos que
+/// falam o 18, a quem entra depois na entrada, e tirar também chega; um par 17
+/// não recebe nada; o selo de outra pessoa é recusado calado.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn o_selo_de_quem_publica_chega_a_todos_e_o_de_outro_nao_passa() -> Result<()> {
+    let casa = casa().await?;
+    let mut ana = abrir(casa.endereco, 1, 18).await?;
+    let mut bia = abrir(casa.endereco, 2, 18).await?;
+    let mut velho = abrir(casa.endereco, 3, 17).await?;
+
+    publicar_selo(&mut ana, Some(selo_de(1))).await?;
+    let de_ana = ana.pessoa;
+    let visto = bia
+        .esperar(|m| match m {
+            ServerMessage::SeloDoMembro { pessoa, selo } if *pessoa == de_ana => selo.clone(),
+            _ => None,
+        })
+        .await
+        .expect("a Bia não recebeu o selo da Ana");
+    assert_eq!(visto, selo_de(1));
+
+    // A Bia tenta publicar o selo da Ana como o dela: nada sai.
+    publicar_selo(&mut bia, Some(selo_de(1))).await?;
+    let de_bia = bia.pessoa;
+    let vistas = ana.tudo_ate_o_pong().await?;
+    assert!(
+        !vistas.iter().any(|m| matches!(
+            m,
+            ServerMessage::SeloDoMembro { pessoa, .. } if *pessoa == de_bia
+        )),
+        "o selo de outra pessoa passou: {vistas:?}"
+    );
+
+    // O par 17 não conhece o SeloDoMembro, e não o recebe.
+    let vistas = velho.tudo_ate_o_pong().await?;
+    assert!(
+        !vistas
+            .iter()
+            .any(|m| matches!(m, ServerMessage::SeloDoMembro { .. })),
+        "um par 17 recebeu um selo: {vistas:?}"
+    );
+
+    // Quem entra depois recebe o selo guardado logo na entrada.
+    let mut carla = abrir(casa.endereco, 4, 18).await?;
+    let na_entrada = carla
+        .esperar(|m| match m {
+            ServerMessage::SeloDoMembro { pessoa, selo } if *pessoa == de_ana => selo.clone(),
+            _ => None,
+        })
+        .await
+        .expect("quem entrou depois não recebeu o selo guardado");
+    assert_eq!(na_entrada, selo_de(1));
+
+    // Tirar chega a todos como `None`.
+    publicar_selo(&mut ana, None).await?;
+    let tirado = carla
+        .esperar(|m| match m {
+            ServerMessage::SeloDoMembro { pessoa, selo } if *pessoa == de_ana => {
+                Some(selo.is_none())
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(tirado, Some(true));
+    assert!(casa.daemon.server().selos.lock().unwrap().is_empty());
+    Ok(())
+}

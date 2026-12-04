@@ -306,6 +306,15 @@ pub enum Event {
     /// Difundido a todos, como o nome. Quem fala o protocolo 11 não o recebe:
     /// `entende_a_mensagem` o cala, e esse par segue vendo apelido e ícone.
     PerfilMudou(seele_proto::perfil::PerfilPublico),
+    /// **O selo do perfil de alguém mudou** (protocolo 18): o transporte que a
+    /// pessoa publicou, ou `None` quando ela o tirou. Difundido a todos, como
+    /// o perfil; quem negociou menos que o 18 não o recebe.
+    SeloDoMembro {
+        /// De quem.
+        pessoa: PersonId,
+        /// O transporte, como veio, ou `None`.
+        selo: Option<String>,
+    },
     /// Um envio de imagem de perfil foi recusado: **só para quem enviou**.
     ///
     /// O envio corre num fluxo próprio, que responde com texto; este evento é
@@ -1775,6 +1784,16 @@ pub struct Server {
     /// ([`crate::persistence::tela_teto`]); `None` é livre. A sessão o manda
     /// na entrada e corta uma abertura de tela mais alta que ele.
     pub teto_da_tela: Arc<std::sync::Mutex<Option<crate::persistence::tela_teto::TetoDaTela>>>,
+    /// **Os selos do perfil que as pessoas publicaram** (protocolo 18,
+    /// `ClientMessage::PublicarSelo`), o transporte como veio.
+    ///
+    /// **Na memória, e nunca no disco**, de propósito: o selo vale sete dias
+    /// e o app o publica de novo a cada conexão, então um servidor que
+    /// reinicia só deixa sem selo, até voltarem, quem estava fora. O servidor
+    /// não confere a assinatura (não conhece a chave do serviço); ele só
+    /// guarda o selo que diz ser da identidade de quem o publica, e quem vê
+    /// confere o resto no próprio app.
+    pub selos: Arc<std::sync::Mutex<std::collections::BTreeMap<PersonId, String>>>,
     /// A partir de que versão do protocolo o anúncio de MODs sai.
     ///
     /// A cópia de [`crate::ServerConfig::versao_do_anuncio`] que o aperto de

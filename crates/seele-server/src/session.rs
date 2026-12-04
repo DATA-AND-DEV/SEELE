@@ -3253,6 +3253,16 @@ async fn run_session(
         }
     }
 
+    // **Os selos do perfil** que este servidor guarda (protocolo 18), um
+    // quadro por pessoa, a quem negociou o 18: depois do `subscribe()`, como
+    // os perfis, para uma mudança no meio chegar como `SeloDoMembro`. Copiados
+    // antes da escrita, para a trava não atravessar o `.await`.
+    for quadro in crate::selos::os_guardados(server) {
+        if entende_a_mensagem(&quadro, session.protocol_version) {
+            escrever!(&quadro).await?;
+        }
+    }
+
     loop {
         tokio::select! {
             // `recv` num canal é cancel-safe: nada é consumido pelo ramo que
@@ -4256,11 +4266,29 @@ async fn run_session(
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
                     }
-                    // O selo do perfil (protocolo 18). Ainda sem guarda nem
-                    // difusão neste servidor: o selo é ignorado, e quem vê
-                    // desenha o perfil sem ele.
-                    ClientMessage::PublicarSelo { .. } => {
-                        tracing::debug!(person = %session.person, "um PublicarSelo: ainda não guardado");
+                    // **O selo do perfil** (protocolo 18). Sem campo de pessoa:
+                    // o selo é o de quem está na sessão, como o perfil. O
+                    // servidor não confere a assinatura (quem vê confere); ele
+                    // só recusa, calado, o que diz ser de outra identidade, e
+                    // guarda na memória (`Server::selos`). Uma mudança vai a
+                    // todos; publicar o mesmo de novo não difunde nada.
+                    m @ ClientMessage::PublicarSelo { .. }
+                        if session.protocol_version < seele_proto::vocabulario::desde_do_cliente(&m) =>
+                    {
+                        tracing::warn!(
+                            person = %session.person,
+                            versao = session.protocol_version,
+                            "um PublicarSelo de um par que não negociou o 18: ignorado"
+                        );
+                    }
+                    ClientMessage::PublicarSelo { selo } => {
+                        let identidade = {
+                            let guard = server.persistence.lock().await;
+                            crate::persistence::cego::identidade(&guard, session.person)
+                        };
+                        if let Some(mudou) = crate::selos::publicar(server, session.person, selo, identidade) {
+                            let _ = server.events.send(mudou);
+                        }
                     }
 
                     // ---- moderation ----
@@ -7653,6 +7681,12 @@ fn translate(
         // O perfil mudou: para todo mundo, como o nome. Um par 11 é calado por
         // `entende_a_mensagem`, no laço que escreve.
         Event::PerfilMudou(perfil) => Some(ServerMessage::PerfilMudou(perfil.clone())),
+        // O selo do perfil: para todo mundo, como o perfil. Um par 17 é calado
+        // por `entende_a_mensagem`.
+        Event::SeloDoMembro { pessoa, selo } => Some(ServerMessage::SeloDoMembro {
+            pessoa: *pessoa,
+            selo: selo.clone(),
+        }),
         // A recusa de um envio de imagem: só de quem enviou.
         Event::PerfilRecusado { pessoa, motivo } if *pessoa == self_person => {
             Some(ServerMessage::PerfilRecusado {
@@ -8900,6 +8934,7 @@ mod fim_de_tela_por_sessao {
             perfis: None,
             caminho_bps: None,
             teto_da_tela: Arc::new(std::sync::Mutex::new(None)),
+            selos: Arc::default(),
             // Nenhum destes testes executa MOD: eles medem o fim de tela. Sem
             // pasta, um pedido de MOD é recusado antes de chegar ao runtime, que
             // é a resposta certa para um servidor que não hospeda nenhum.

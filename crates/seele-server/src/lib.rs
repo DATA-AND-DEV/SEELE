@@ -53,6 +53,7 @@ pub mod portaria;
 #[cfg(test)]
 pub(crate) mod rastro_de_teste;
 pub mod recepcao;
+pub(crate) mod selos;
 pub mod server;
 pub mod session;
 pub mod sinal;
@@ -961,6 +962,7 @@ impl Daemon {
             perfis: diretorio_de_perfis(&config),
             caminho_bps: config.caminho_bps,
             teto_da_tela: Arc::clone(&teto_da_tela),
+            selos: Arc::default(),
             versao_do_anuncio: config.versao_do_anuncio,
             esperas: Arc::new(std::sync::Mutex::new(mods::volume::Esperas::default())),
             mods_em_curso: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
