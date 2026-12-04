@@ -271,6 +271,14 @@ const RECUSAS_NOMEADAS = new Map([
   ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
   ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
   ["escolher_mostrar_selo", RECUSA_CONTA_DO_APP],
+  // O Programa beta (2.0.3, CONFIGURAÇÕES › CONTA › Programa beta): a turma,
+  // o convite, o canal e os agradecimentos são da conta do app. Com a recusa
+  // de `turma_beta`, o bloco some (`desenharTurmaBeta`).
+  ["turma_beta", RECUSA_CONTA_DO_APP],
+  ["aceitar_convite_beta", RECUSA_CONTA_DO_APP],
+  ["escolher_canal_beta", RECUSA_CONTA_DO_APP],
+  ["agradecimentos_beta", RECUSA_CONTA_DO_APP],
+  ["sair_da_turma_beta", RECUSA_CONTA_DO_APP],
   // CONTA-APP-FIM
 ]);
 
