@@ -184,36 +184,55 @@ pub enum ErroDaFrase {
 }
 
 /// Lê a frase digitada (ou colada) e devolve a chave da identidade.
+///
+/// A conta do BIP39 de volta, feita aqui na lista portuguesa como em
+/// [`Frase::da_chave`]: o índice de cada palavra dá 11 bits, os 256 primeiros
+/// são a chave e os 8 últimos têm de ser os 8 primeiros do SHA-256 dela. É o
+/// mesmo que [`chave_na_lingua`] em português (o teste
+/// `ler_em_portugues_e_o_bip39` confere), sem levar ao `.wasm` da página a
+/// máquina do `Mnemonic` nem a lista inglesa.
 pub fn ler(texto: &str) -> Result<[u8; 32], ErroDaFrase> {
-    chave_na_lingua(Lingua::Portugues, texto)
+    use sha2::{Digest, Sha256};
+    let lista = lista();
+    let mut palavras = separar(texto);
+    let indices = indices_na_lista(lista, &palavras);
+    palavras.zeroize();
+    let mut indices = indices?;
+    let mut bits = [0u8; 33];
+    for (n, indice) in indices.iter().enumerate() {
+        for k in 0..11 {
+            let i = n * 11 + k;
+            if (indice >> (10 - k)) & 1 == 1 {
+                if let Some(byte) = bits.get_mut(i / 8) {
+                    *byte |= 1 << (7 - i % 8);
+                }
+            }
+        }
+    }
+    indices.zeroize();
+    let mut chave = [0u8; 32];
+    if let Some(bytes) = bits.get(..32) {
+        chave.copy_from_slice(bytes);
+    }
+    let checagem = bits.get(32).copied();
+    bits.zeroize();
+    if Sha256::digest(chave).first().copied() != checagem {
+        chave.zeroize();
+        return Err(ErroDaFrase::Checagem);
+    }
+    Ok(chave)
 }
 
-/// [`ler`] na língua dada.
+/// [`ler`] na língua dada, pelo `Mnemonic` do `bip39` (a conta de referência,
+/// e a única para a lista inglesa dos vetores oficiais).
 pub fn chave_na_lingua(lingua: Lingua, texto: &str) -> Result<[u8; 32], ErroDaFrase> {
-    let lista = lingua.do_bip39().word_list();
-    let palavras = separar(texto);
-    if palavras.len() != PALAVRAS_NA_FRASE {
-        return Err(ErroDaFrase::Quantidade {
-            achadas: palavras.len(),
-        });
-    }
-    let erradas: Vec<PalavraErrada> = palavras
-        .iter()
-        .enumerate()
-        .filter(|(_, palavra)| lista.binary_search(&palavra.as_str()).is_err())
-        .map(|(i, palavra)| PalavraErrada {
-            posicao: i + 1,
-            palavra: palavra.clone(),
-            sugestao: sugerir_na_lista(lista, palavra),
-        })
-        .collect();
-    if !erradas.is_empty() {
-        return Err(ErroDaFrase::Palavras(erradas));
-    }
+    let mut palavras = separar(texto);
+    let conferidas = indices_na_lista(lingua.do_bip39().word_list(), &palavras).map(|_| ());
     let mut juntas = palavras.join(" ");
-    let lida = Mnemonic::parse_in_normalized(lingua.do_bip39(), &juntas);
+    palavras.zeroize();
+    let lida = conferidas.map(|()| Mnemonic::parse_in_normalized(lingua.do_bip39(), &juntas));
     juntas.zeroize();
-    let frase = lida.map_err(|erro| match erro {
+    let frase = lida?.map_err(|erro| match erro {
         ErroDoBip39::BadWordCount(achadas) => ErroDaFrase::Quantidade { achadas },
         _ => ErroDaFrase::Checagem,
     })?;
@@ -224,6 +243,37 @@ pub fn chave_na_lingua(lingua: Lingua, texto: &str) -> Result<[u8; 32], ErroDaFr
         _ => return Err(ErroDaFrase::Checagem),
     }
     Ok(chave)
+}
+
+/// O índice de cada palavra na lista; ou quantas palavras vieram, se não são
+/// 24; ou todas as que não estão na lista, com a sugestão de cada uma.
+fn indices_na_lista(
+    lista: &'static [&'static str; 2048],
+    palavras: &[String],
+) -> Result<[usize; PALAVRAS_NA_FRASE], ErroDaFrase> {
+    if palavras.len() != PALAVRAS_NA_FRASE {
+        return Err(ErroDaFrase::Quantidade {
+            achadas: palavras.len(),
+        });
+    }
+    let mut indices = [0usize; PALAVRAS_NA_FRASE];
+    let mut erradas = Vec::new();
+    for (i, (palavra, lugar)) in palavras.iter().zip(indices.iter_mut()).enumerate() {
+        match lista.binary_search(&palavra.as_str()) {
+            Ok(indice) => *lugar = indice,
+            Err(_) => erradas.push(PalavraErrada {
+                posicao: i + 1,
+                palavra: palavra.clone(),
+                sugestao: sugerir_na_lista(lista, palavra),
+            }),
+        }
+    }
+    if erradas.is_empty() {
+        Ok(indices)
+    } else {
+        indices.zeroize();
+        Err(ErroDaFrase::Palavras(erradas))
+    }
 }
 
 /// A palavra da lista mais próxima do que foi digitado: ela mesma, se está na
@@ -421,6 +471,36 @@ mod testes {
                 palavras_em_portugues(&fixa),
                 palavras_na_lingua(Lingua::Portugues, &fixa)
             );
+        }
+    }
+
+    #[test]
+    fn ler_em_portugues_e_o_bip39() {
+        let lista = lista();
+        let mut chave = [0u8; 32];
+        for semente in 0u32..512 {
+            for (i, byte) in chave.iter_mut().enumerate() {
+                *byte = (semente.wrapping_mul(2_654_435_761) >> (i % 24)) as u8 ^ i as u8;
+            }
+            let palavras = palavras_em_portugues(&chave);
+            let texto = palavras.join(" ");
+            assert_eq!(ler(&texto), Ok(chave), "semente {semente}");
+            assert_eq!(ler(&texto), chave_na_lingua(Lingua::Portugues, &texto));
+            // Uma palavra trocada por outra da lista: os dois recusam (ou os
+            // dois aceitam, a chance de 1/256 da checagem) com a mesma chave.
+            let posicao = semente as usize % PALAVRAS_NA_FRASE;
+            let mut trocadas = palavras;
+            trocadas[posicao] = lista[(semente as usize * 7 + 1) % 2048];
+            let trocado = trocadas.join(" ");
+            assert_eq!(
+                ler(&trocado),
+                chave_na_lingua(Lingua::Portugues, &trocado),
+                "semente {semente}"
+            );
+        }
+        for fixa in [[0u8; 32], [0xff; 32], [0x42; 32]] {
+            let texto = palavras_em_portugues(&fixa).join(" ");
+            assert_eq!(ler(&texto), Ok(fixa));
         }
     }
 
