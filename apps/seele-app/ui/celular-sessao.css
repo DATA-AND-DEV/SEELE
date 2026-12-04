@@ -2276,6 +2276,11 @@
   flex: 1 1 12ch;
 }
 
+/* O recuo do palco nesta casca: o da barra dele, com as bordas do aparelho. */
+:root[data-casca="celular"] .palco-de-mods-miolo {
+  padding: 12px calc(16px + var(--cel-seguro-dir)) 16px calc(16px + var(--cel-seguro-esq));
+}
+
 /* A grade do protótipo (`.room-grid` a 560 px): duas colunas, cartões de
    canto 16 e 140 de altura, a inicial grande no centro e o nome embaixo, à
    esquerda, sobre o degradê. Quem fala ganha o anel laranja. O volume das dez

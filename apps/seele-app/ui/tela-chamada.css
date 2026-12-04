@@ -419,11 +419,20 @@
 }
 
 /* O miolo rola por dentro: um palco maior que a coluna não empurra a barra
-   para fora da janela. */
+   para fora da janela.
+
+   **O recuo e a folga do sistema** (2.0.2, pedido da MESA): o tabuleiro
+   colava na borda esquerda da coluna e o fim do conteúdo encostava na barra
+   da chamada. O recuo é o da grade que o palco substitui (24 px,
+   `.chamada-grade`); embaixo, 16 px antes da barra, e a rolagem por teclado
+   ou foco também para antes dela (`scroll-padding`). */
 .palco-de-mods-miolo {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  box-sizing: border-box;
+  padding: 16px 24px;
+  scroll-padding: 16px 0;
 }
 
 .palco-de-mods-acrescimos {
