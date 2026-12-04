@@ -5953,7 +5953,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "md-5",
- "reqwest",
  "seele-proto",
  "seele-repasse",
  "serde",

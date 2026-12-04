@@ -54,16 +54,31 @@ async fn subir(ajustar: impl FnOnce(&mut Config, &mut ConfigDoServico)) -> (Stri
     (url, servico)
 }
 
+/// Um `POST` cru em HTTP/1.1, sem cliente HTTP: o `reqwest` do workspace
+/// vem sem provedor de TLS quando a frota entra na mesma compilação.
 async fn pedir(url: &str, autorizacao: Option<&str>, destino: &str) -> (u16, serde_json::Value) {
-    let mut p = reqwest::Client::new()
-        .post(url)
-        .json(&serde_json::json!({ "destino": destino }));
-    if let Some(a) = autorizacao {
-        p = p.header("Authorization", a);
-    }
-    let r = p.send().await.unwrap();
-    let status = r.status().as_u16();
-    (status, r.json().await.unwrap_or(serde_json::Value::Null))
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let resto = url.strip_prefix("http://").unwrap();
+    let (endereco, caminho) = resto.split_at(resto.find('/').unwrap());
+    let corpo = serde_json::json!({ "destino": destino }).to_string();
+    let cabecalho = autorizacao
+        .map(|a| format!("Authorization: {a}\r\n"))
+        .unwrap_or_default();
+    let pedido = format!(
+        "POST {caminho} HTTP/1.1\r\nHost: {endereco}\r\n{cabecalho}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+        corpo.len()
+    );
+    let mut conexao = tokio::net::TcpStream::connect(endereco).await.unwrap();
+    conexao.write_all(pedido.as_bytes()).await.unwrap();
+    let mut resposta = Vec::new();
+    conexao.read_to_end(&mut resposta).await.unwrap();
+    let resposta = String::from_utf8(resposta).unwrap();
+    let status = resposta[9..12].parse().unwrap();
+    let (_, corpo) = resposta.split_once("\r\n\r\n").unwrap();
+    (
+        status,
+        serde_json::from_str(corpo).unwrap_or(serde_json::Value::Null),
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]

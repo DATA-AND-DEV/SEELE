@@ -22,7 +22,7 @@ fn uso() {
     println!("seele-repasse-servico — o repasse do SEELE para as chamadas do Premium");
     println!();
     println!("  --chave-do-servico <base64url>   a chave pública das contas (obrigatória)");
-    println!("  --http <ip:porta>                padrão 127.0.0.1:8391 (atrás do proxy TLS)");
+    println!("  --http <ip:porta>                padrão 127.0.0.1:8397 (atrás do proxy TLS)");
     println!("  --turn-v4 <ip:porta> --ip-v4 <ip>  a escuta TURN IPv4 e o IP público dela");
     println!("  --turn-v6 <ip:porta> --ip-v6 <ip>  o mesmo em IPv6 (opcional)");
     println!(
@@ -127,7 +127,7 @@ async fn main() {
         return;
     }
     let mut chave = None;
-    let mut http: SocketAddr = ([127, 0, 0, 1], 8391).into();
+    let mut http: SocketAddr = ([127, 0, 0, 1], 8397).into();
     let mut familias: Vec<(SocketAddr, Option<IpAddr>)> = Vec::new();
     let (mut turn_v4, mut ip_v4, mut turn_v6, mut ip_v6) = (None, None, None, None);
     let mut portas = None;

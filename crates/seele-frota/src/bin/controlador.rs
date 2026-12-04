@@ -24,7 +24,7 @@ fn uso() {
     println!("                                  --chave-da-frota das contas) e o alfinete");
     println!();
     println!("  --frota-ligada                  liga a chave geral: cria servidores e pede hosts");
-    println!("  --escuta <ip:porta>             padrão 127.0.0.1:8390 (atrás do proxy TLS)");
+    println!("  --escuta <ip:porta>             padrão 127.0.0.1:8396 (atrás do proxy TLS)");
     println!("  --pasta <pasta>                 padrão /var/lib/seele-frota/controlador");
     println!("  --chave-do-servico <base64url>  a chave pública das contas (planos.toml)");
     println!("  --contas <url>                  a raiz do serviço de contas (rota /interno)");
@@ -58,7 +58,7 @@ struct Opcoes {
 fn ler_opcoes(argumentos: &[String]) -> Opcoes {
     let mut chave_do_servico = None;
     let mut config = ConfigDoControlador::nova([0; 32]);
-    let mut escuta: SocketAddr = ([127, 0, 0, 1], 8390).into();
+    let mut escuta: SocketAddr = ([127, 0, 0, 1], 8396).into();
     let mut pasta = PathBuf::from("/var/lib/seele-frota/controlador");
     let mut contas = None;
     let mut vultr = Url::parse(API_DA_VULTR).unwrap_or_else(|_| sair("a URL da Vultr"));

@@ -70,9 +70,8 @@ sha1 = "0.10.7"
 md-5 = "0.10"
 crc32fast = "1.5"
 # O modo de serviço nos testes (a credencial é assinada com uma chave de
-# teste; o HTTP é chamado com o `reqwest` que o workspace já tem).
+# teste; o HTTP é chamado à mão, sobre TCP).
 seele-repasse = { path = ".", features = ["servico"] }
 ed25519-dalek = "3.0.0"
-reqwest = { version = "0.13", default-features = false, features = ["json"] }
-tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
 serde_json = "1"
