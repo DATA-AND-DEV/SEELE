@@ -36,6 +36,7 @@ async fn com_frota() -> Ambiente {
             planos: planos(),
             chave_do_servico: None,
             chave_da_frota: Some(frota().verifying_key().to_bytes()),
+            admin_no_painel: false,
         },
     )
     .await
@@ -339,14 +340,26 @@ async fn a_marca_beta_do_titular_vai_para_a_frota_e_so_o_administrador_a_da() {
     assert_eq!(beta(&ambiente).await, json!(true));
     let lista = administracao::listar(&banco, None).unwrap();
     assert!(
-        lista.contains("beta testers:\n  ana@exemplo.com  desde "),
+        lista.contains("beta testers:\n  nº 1  ana@exemplo.com  desde "),
         "{lista}"
     );
+    assert!(lista.contains("isento do uso justo"), "{lista}");
 
     // O titular vê a marca no plano; nenhuma rota pública a muda.
     let sessao = entrar(&ambiente, &ana, "PC").await;
     let plano = ambiente.com_sessao("GET", "/v1/plano", None, &sessao).await;
     assert_eq!(plano.corpo["beta_tester"], json!(true));
+    assert_eq!(plano.corpo["isento_uso_justo"], json!(true));
+
+    // Desde a 2.0.3, `titular_beta` é a isenção, e não a turma: só a turma
+    // (`--sem-isencao`, ou um convite) mantém o uso justo.
+    administracao::conceder_beta_com(&banco, "ana@exemplo.com", false, AGORA + 6).unwrap();
+    assert_eq!(beta(&ambiente).await, json!(false));
+    let plano = ambiente.com_sessao("GET", "/v1/plano", None, &sessao).await;
+    assert_eq!(plano.corpo["beta_tester"], json!(true));
+    assert_eq!(plano.corpo["isento_uso_justo"], json!(false));
+    administracao::conceder_beta(&banco, "ana@exemplo.com", AGORA + 7).unwrap();
+    assert_eq!(beta(&ambiente).await, json!(true));
 
     // Revogar tira; revogar de novo é erro, e um e-mail sem conta também.
     administracao::revogar_beta(&banco, "ana@exemplo.com").unwrap();

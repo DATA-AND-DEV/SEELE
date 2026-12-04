@@ -23,7 +23,8 @@
 //! com o desafio no texto base64url e o hex em minúsculas. Os campos de cada
 //! ação, em ordem: `criar-conta` = chave_publica, email, sal,
 //! hash_auth_cliente, cofre; `trocar-senha` = chave_publica, novo_sal,
-//! novo_auth, novo_cofre; `apagar-conta` = chave_publica. A mensagem tem bem
+//! novo_auth, novo_cofre; `apagar-conta` = chave_publica; `elevar-sessao`
+//! (desde a 2.0.3, a Administração do painel) = chave_publica. A mensagem tem bem
 //! mais de 32 bytes e começa com rótulo próprio: um servidor SEELE 0.15
 //! malicioso, que assina qualquer desafio de 32 bytes (ADR 0061), não obtém
 //! dali uma assinatura que valha na conta (decisão J).
@@ -210,6 +211,9 @@ pub enum Acao {
     TrocarSenha,
     /// `DELETE /v1/conta`.
     ApagarConta,
+    /// `POST /v1/admin/elevar` (desde a 2.0.3): a Administração do painel
+    /// pede a senha de novo e esta assinatura, sobre `[chave_publica]`.
+    ElevarSessao,
 }
 
 impl Acao {
@@ -219,6 +223,7 @@ impl Acao {
             Acao::CriarConta => "criar-conta",
             Acao::TrocarSenha => "trocar-senha",
             Acao::ApagarConta => "apagar-conta",
+            Acao::ElevarSessao => "elevar-sessao",
         }
     }
 }

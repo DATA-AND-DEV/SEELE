@@ -30,6 +30,7 @@ fn plataforma() -> Plataforma {
         planos: planos(),
         chave_do_servico: Some(ChaveDoServico::da_semente(SEMENTE_DO_SERVICO)),
         chave_da_frota: None,
+        admin_no_painel: false,
     }
 }
 

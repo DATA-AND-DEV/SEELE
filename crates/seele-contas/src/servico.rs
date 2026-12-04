@@ -184,7 +184,17 @@ impl Servico {
                 "DELETE FROM sessoes WHERE visto_em + ?2 <= ?1",
                 params![agora, PRAZO_DA_SESSAO],
             )?;
-            limites::limpar(&banco, agora, self.config.limites.janela)?;
+            // A janela dos erros do convite beta é de uma hora: a limpeza
+            // espera a maior das duas.
+            limites::limpar(
+                &banco,
+                agora,
+                self.config
+                    .limites
+                    .janela
+                    .max(crate::beta::JANELA_DO_ACEITE),
+            )?;
+            crate::beta::limpar(&banco, agora)?;
             plataforma::manter(&banco, &self.config.plataforma.planos, agora)
         })();
         if let Err(erro) = resultado {

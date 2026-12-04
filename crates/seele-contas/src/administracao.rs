@@ -1,6 +1,9 @@
 //! A concessão manual pelo administrador: `seele-contas conceder | revogar |
 //! listar`, rodado na VPS pelo dono, **sem rota HTTP**. Concede e revoga um
-//! plano, um nome ou a marca «beta tester» (`--beta`).
+//! plano, um nome ou a turma beta (`--beta`, com ou sem a isenção do uso
+//! justo). Desde a 2.0.3, também os convites beta (`convite criar | listar |
+//! cancelar`), o teto da turma (`beta-teto`) e quem administra pelo painel
+//! (`admin conceder | revogar | listar`).
 //!
 //! É a única exceção à chave geral desligada (desenho de hospedagem, nomes e
 //! Premium, pedaço B): com ela, o dono testa tudo de verdade (a credencial, os
@@ -19,9 +22,9 @@ use seele_proto::nome_do_servidor::NomeDoServidor;
 
 use crate::correio::data_brasilia;
 use crate::planos::Planos;
-use crate::{banco, plataforma};
+use crate::{banco, beta, plataforma};
 
-pub use crate::plataforma::e_beta_tester;
+pub use crate::plataforma::{e_beta_tester, e_isento_do_uso_justo};
 
 /// Um dia, em segundos.
 const DIA: u64 = 24 * 3600;
@@ -191,30 +194,49 @@ pub fn revogar_nome(caminho: &Path, nome: &str) -> Result<String, String> {
     Ok(format!("nome {nome} liberado"))
 }
 
-/// Dá ao e-mail a marca «beta tester» ([`e_beta_tester`]): os servidores
-/// dele na VPS do SEELE ficam sem o uso justo de tráfego. Dar de novo não muda
-/// nada (fica o `desde` da primeira vez).
+/// Põe o e-mail na turma beta ([`e_beta_tester`]) **e** dá a isenção do uso
+/// justo (os servidores dele na VPS do SEELE ficam sem o teto de tráfego), como
+/// na 2.0.2. Dar de novo mantém o número e o `desde`.
 ///
 /// # Errors
 ///
 /// A frase do erro: sem conta.
 pub fn conceder_beta(caminho: &Path, email: &str, agora: u64) -> Result<String, String> {
-    let banco = abrir(caminho)?;
+    conceder_beta_com(caminho, email, true, agora)
+}
+
+/// [`conceder_beta`], com a isenção escolhida: `conceder --beta
+/// --sem-isencao` dá só a turma. Em quem já é da turma, a isenção passa a ser
+/// a pedida.
+///
+/// # Errors
+///
+/// A frase do erro: sem conta.
+pub fn conceder_beta_com(
+    caminho: &Path,
+    email: &str,
+    isento: bool,
+    agora: u64,
+) -> Result<String, String> {
+    let mut banco = abrir(caminho)?;
     let conta = conta_do_email(&banco, email)?;
-    let nova = banco
-        .execute(
-            "INSERT OR IGNORE INTO beta_testers (conta, desde) VALUES (?1, ?2)",
-            params![conta, agora],
-        )
-        .map_err(erro)?;
-    Ok(if nova == 0 {
-        format!("{email} já era beta tester")
+    let feito = beta::conceder(&mut banco, &conta, isento, agora).map_err(erro)?;
+    let isencao = if isento {
+        "sem o uso justo de tráfego"
     } else {
-        format!("{email}: beta tester (sem o uso justo de tráfego)")
+        "com o uso justo de tráfego"
+    };
+    Ok(match feito {
+        beta::Concessao::Nova(numero) => {
+            format!("{email}: beta tester nº {numero} ({isencao})")
+        }
+        beta::Concessao::JaEra(numero) => {
+            format!("{email} já era beta tester (nº {numero}); agora {isencao}")
+        }
     })
 }
 
-/// Tira do e-mail a marca «beta tester».
+/// Tira o e-mail da turma beta, e a isenção junto.
 ///
 /// # Errors
 ///
@@ -229,6 +251,210 @@ pub fn revogar_beta(caminho: &Path, email: &str) -> Result<String, String> {
         return Err(format!("{email} não é beta tester"));
     }
     Ok(format!("{email}: não é mais beta tester"))
+}
+
+/// `revogar --beta --convite N`: tira da turma todo mundo que entrou pelo
+/// convite nº `convite` (o que vazou), e o cancela.
+///
+/// # Errors
+///
+/// A frase do erro.
+pub fn revogar_beta_do_convite(caminho: &Path, convite: i64, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let quantos = beta::tirar_do_convite(&banco, convite).map_err(erro)?;
+    let existe = beta::cancelar_convite(&banco, convite, agora).map_err(erro)?;
+    if !existe {
+        return Err(format!("não há convite nº {convite}"));
+    }
+    beta::registrar(&banco, None, "convite_cancelado", Some(convite), agora).map_err(erro)?;
+    Ok(format!(
+        "convite nº {convite} cancelado; {quantos} pessoa(s) saíram da turma"
+    ))
+}
+
+/// `convite criar [--usos N] [--dias N] [--nota TEXTO]`: o link e o código,
+/// **uma vez só** (o banco guarda só o resumo).
+///
+/// # Errors
+///
+/// A frase do erro: números fora dos limites, convites demais em aberto.
+pub fn criar_convite(
+    caminho: &Path,
+    usos: Option<u32>,
+    dias: Option<u32>,
+    nota: Option<&str>,
+    agora: u64,
+) -> Result<String, String> {
+    let (usos, dias, nota) = beta::conferir_convite(usos, dias, nota)?;
+    let banco = abrir(caminho)?;
+    let novo = beta::criar_convite(&banco, usos, dias, nota.as_deref(), None, agora).map_err(
+        |e| match e {
+            beta::ErroAoCriar::Demais => format!(
+                "já há {} convites em aberto; cancele algum antes",
+                beta::EM_ABERTO_MAX
+            ),
+            beta::ErroAoCriar::Acaso => "o gerador do sistema falhou".to_owned(),
+            beta::ErroAoCriar::Banco(e) => e.to_string(),
+        },
+    )?;
+    beta::registrar(&banco, None, "convite_criado", Some(novo.numero), agora).map_err(erro)?;
+    Ok(format!(
+        "convite nº {} ({usos} uso(s), {})\n\n  {}\n\n  código: {}\n\n\
+         O código só aparece agora: o banco guarda só o resumo.",
+        novo.numero,
+        prazo(Some(novo.vale_ate)),
+        novo.link(),
+        novo.codigo,
+    ))
+}
+
+/// `convite listar`: os convites (sem o código, que o banco não tem) e a
+/// turma.
+///
+/// # Errors
+///
+/// A frase do erro.
+pub fn listar_convites(caminho: &Path, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let teto = beta::teto(&banco).map_err(erro)?;
+    let mut saida = String::from("convites:\n");
+    for convite in beta::convites(&banco, agora).map_err(erro)? {
+        let campo = |nome: &str| convite.get(nome).cloned().unwrap_or_default();
+        saida.push_str(&format!(
+            "  nº {}  {}  {}/{} uso(s)  {} entraram  até {}{}\n",
+            campo("numero"),
+            campo("estado").as_str().unwrap_or(""),
+            campo("usos"),
+            campo("usos_max"),
+            campo("entraram"),
+            data_brasilia(campo("vale_ate").as_u64().unwrap_or(0)),
+            campo("nota")
+                .as_str()
+                .map(|nota| format!("  «{nota}»"))
+                .unwrap_or_default(),
+        ));
+    }
+    let na_turma: u32 = banco
+        .query_row("SELECT COUNT(*) FROM beta_testers", [], |linha| {
+            linha.get(0)
+        })
+        .map_err(erro)?;
+    saida.push_str(&format!("turma: {na_turma} de {teto}\n"));
+    Ok(saida)
+}
+
+/// `convite cancelar --numero N`.
+///
+/// # Errors
+///
+/// A frase do erro: o convite não existe.
+pub fn cancelar_convite(caminho: &Path, numero: i64, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    if !beta::cancelar_convite(&banco, numero, agora).map_err(erro)? {
+        return Err(format!("não há convite nº {numero}"));
+    }
+    beta::registrar(&banco, None, "convite_cancelado", Some(numero), agora).map_err(erro)?;
+    Ok(format!(
+        "convite nº {numero} cancelado (quem já entrou continua na turma;          para tirar todos: revogar --beta --convite {numero})"
+    ))
+}
+
+/// `beta-teto [N]`: mostra ou muda o teto da turma.
+///
+/// # Errors
+///
+/// A frase do erro: teto fora de 1 a [`beta::TETO_MAXIMO`].
+pub fn teto_da_turma(caminho: &Path, novo: Option<u32>, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    if let Some(novo) = novo {
+        if !(1..=beta::TETO_MAXIMO).contains(&novo) {
+            return Err(format!("o teto vai de 1 a {}", beta::TETO_MAXIMO));
+        }
+        beta::definir_teto(&banco, novo).map_err(erro)?;
+        beta::registrar(&banco, None, "teto", Some(i64::from(novo)), agora).map_err(erro)?;
+    }
+    let teto = beta::teto(&banco).map_err(erro)?;
+    let na_turma: u32 = banco
+        .query_row("SELECT COUNT(*) FROM beta_testers", [], |linha| {
+            linha.get(0)
+        })
+        .map_err(erro)?;
+    Ok(format!("teto da turma: {teto} ({na_turma} na turma)"))
+}
+
+/// `admin conceder --email E`: a conta passa a ver a Administração no painel
+/// (com a chave `--admin-no-painel` ligada no serviço).
+///
+/// # Errors
+///
+/// A frase do erro: sem conta.
+pub fn conceder_admin(caminho: &Path, email: &str, agora: u64) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let conta = conta_do_email(&banco, email)?;
+    let nova = banco
+        .execute(
+            "INSERT OR IGNORE INTO administradores (conta, desde) VALUES (?1, ?2)",
+            params![conta, agora],
+        )
+        .map_err(erro)?;
+    Ok(if nova == 0 {
+        format!("{email} já administrava")
+    } else {
+        format!("{email}: administra pelo painel")
+    })
+}
+
+/// `admin revogar --email E`.
+///
+/// # Errors
+///
+/// A frase do erro: sem conta, ou a conta não administrava.
+pub fn revogar_admin(caminho: &Path, email: &str) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let conta = conta_do_email(&banco, email)?;
+    let mudou = banco
+        .execute(
+            "DELETE FROM administradores WHERE conta = ?1",
+            params![conta],
+        )
+        .map_err(erro)?;
+    if mudou == 0 {
+        return Err(format!("{email} não administrava"));
+    }
+    // A elevação que houver cai junto.
+    banco
+        .execute(
+            "UPDATE sessoes SET elevada_ate = NULL WHERE chave_publica = ?1",
+            params![conta],
+        )
+        .map_err(erro)?;
+    Ok(format!("{email}: não administra mais"))
+}
+
+/// `admin listar`.
+///
+/// # Errors
+///
+/// A frase do erro.
+pub fn listar_admins(caminho: &Path) -> Result<String, String> {
+    let banco = abrir(caminho)?;
+    let mut consulta = banco
+        .prepare(
+            "SELECT c.email, a.desde FROM administradores a
+             JOIN contas c ON c.chave_publica = a.conta ORDER BY c.email_norm",
+        )
+        .map_err(erro)?;
+    let linhas = consulta
+        .query_map([], |linha| {
+            Ok((linha.get::<_, String>(0)?, linha.get::<_, u64>(1)?))
+        })
+        .map_err(erro)?;
+    let mut saida = String::from("administradores:\n");
+    for linha in linhas {
+        let (email, desde) = linha.map_err(erro)?;
+        saida.push_str(&format!("  {email}  desde {}\n", data_brasilia(desde)));
+    }
+    Ok(saida)
 }
 
 /// As assinaturas, os nomes e os beta testers, de todas as contas ou de um
@@ -281,20 +507,33 @@ pub fn listar(caminho: &Path, email: Option<&str>) -> Result<String, String> {
     {
         let mut consulta = banco
             .prepare(
-                "SELECT c.email, b.desde
+                "SELECT c.email, b.desde, b.numero, b.origem, b.convite, b.isento_uso_justo
                  FROM beta_testers b JOIN contas c ON c.chave_publica = b.conta
                  WHERE (?1 IS NULL OR b.conta = ?1)
-                 ORDER BY c.email_norm",
+                 ORDER BY b.numero",
             )
             .map_err(erro)?;
         let linhas = consulta
             .query_map(params![filtro], |linha| {
-                Ok((linha.get::<_, String>(0)?, linha.get::<_, u64>(1)?))
+                Ok((
+                    linha.get::<_, String>(0)?,
+                    linha.get::<_, u64>(1)?,
+                    linha.get::<_, Option<i64>>(2)?,
+                    linha.get::<_, String>(3)?,
+                    linha.get::<_, Option<i64>>(4)?,
+                    linha.get::<_, bool>(5)?,
+                ))
             })
             .map_err(erro)?;
         for linha in linhas {
-            let (email, desde) = linha.map_err(erro)?;
-            saida.push_str(&format!("  {email}  desde {}\n", data_brasilia(desde)));
+            let (email, desde, numero, origem, convite, isento) = linha.map_err(erro)?;
+            saida.push_str(&format!(
+                "  nº {}  {email}  desde {}  ({}){}\n",
+                numero.map_or_else(|| "?".to_owned(), |n| n.to_string()),
+                data_brasilia(desde),
+                convite.map_or(origem, |n| format!("convite nº {n}")),
+                if isento { "  isento do uso justo" } else { "" },
+            ));
         }
     }
     saida.push_str("nomes:\n");

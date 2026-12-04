@@ -178,6 +178,41 @@ CREATE TABLE IF NOT EXISTS beta_testers (
     conta TEXT PRIMARY KEY REFERENCES contas(chave_publica) ON DELETE CASCADE,
     desde INTEGER NOT NULL
 );
+-- A turma beta da 2.0.3 (`beta.rs`). As colunas novas de `beta_testers`
+-- entram em `migrar`, para o banco de antes e o novo terem a mesma forma.
+-- Os convites: só o resumo do código, nunca o código em claro; a nota some
+-- 30 dias depois do convite encerrado.
+CREATE TABLE IF NOT EXISTS convites_beta (
+    id INTEGER PRIMARY KEY,
+    resumo BLOB NOT NULL UNIQUE,
+    criado_em INTEGER NOT NULL,
+    vale_ate INTEGER NOT NULL,
+    usos_max INTEGER NOT NULL,
+    usos INTEGER NOT NULL DEFAULT 0,
+    esgotado_em INTEGER,
+    cancelado_em INTEGER,
+    nota TEXT,
+    criado_por TEXT REFERENCES contas(chave_publica) ON DELETE SET NULL
+);
+-- Quem vê a Administração no painel: só a linha de comando escreve aqui.
+CREATE TABLE IF NOT EXISTS administradores (
+    conta TEXT PRIMARY KEY REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    desde INTEGER NOT NULL
+);
+-- Cada ação de administração, sem e-mail: quem (NULL pela linha de comando),
+-- qual e o alvo (nº do convite, nº na turma ou o teto).
+CREATE TABLE IF NOT EXISTS registro_admin (
+    id INTEGER PRIMARY KEY,
+    quando INTEGER NOT NULL,
+    quem TEXT REFERENCES contas(chave_publica) ON DELETE SET NULL,
+    acao TEXT NOT NULL,
+    alvo INTEGER
+);
+-- Ajustes numéricos que o administrador muda sem recompilar (o teto da turma).
+CREATE TABLE IF NOT EXISTS ajustes (
+    chave TEXT PRIMARY KEY,
+    valor INTEGER NOT NULL
+);
 ";
 
 /// Abre (ou cria) o banco, com WAL e as chaves estrangeiras ligadas.
@@ -202,6 +237,47 @@ fn migrar(conexao: &Connection) -> rusqlite::Result<()> {
     )?;
     if !tem_html {
         conexao.execute_batch("ALTER TABLE correio ADD COLUMN html TEXT")?;
+    }
+    migrar_a_turma_beta(conexao)
+}
+
+/// Se a tabela tem a coluna.
+fn tem_coluna(conexao: &Connection, tabela: &str, coluna: &str) -> rusqlite::Result<bool> {
+    conexao.query_row(
+        "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+        rusqlite::params![tabela, coluna],
+        |linha| linha.get(0),
+    )
+}
+
+/// A turma beta da 2.0.3: a marca de antes vira «está na turma», e a isenção
+/// do uso justo, uma coluna. `isento_uso_justo` nasce em **1** para as linhas
+/// que já existem (todas dadas à mão pelo administrador, a do dono incluída:
+/// o sentido de antes não muda); o convite grava 0. O número na turma é
+/// dado às linhas antigas pela ordem de `desde`. E a sessão ganha a elevação
+/// da Administração.
+fn migrar_a_turma_beta(conexao: &Connection) -> rusqlite::Result<()> {
+    let colunas = [
+        ("isento_uso_justo", "INTEGER NOT NULL DEFAULT 1"),
+        ("origem", "TEXT NOT NULL DEFAULT 'administrador'"),
+        ("convite", "INTEGER"),
+        ("numero", "INTEGER"),
+        ("agradecimentos", "TEXT"),
+    ];
+    for (coluna, tipo) in colunas {
+        if !tem_coluna(conexao, "beta_testers", coluna)? {
+            conexao.execute_batch(&format!(
+                "ALTER TABLE beta_testers ADD COLUMN {coluna} {tipo}"
+            ))?;
+        }
+    }
+    conexao.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS beta_testers_numero ON beta_testers(numero);
+         CREATE INDEX IF NOT EXISTS beta_testers_convite ON beta_testers(convite);",
+    )?;
+    crate::beta::numerar_as_antigas(conexao)?;
+    if !tem_coluna(conexao, "sessoes", "elevada_ate")? {
+        conexao.execute_batch("ALTER TABLE sessoes ADD COLUMN elevada_ate INTEGER")?;
     }
     Ok(())
 }
@@ -258,5 +334,58 @@ mod testes {
         // De novo: a migração não roda duas vezes.
         drop(banco);
         abrir(&caminho).unwrap();
+    }
+
+    /// **A marca da 2.0.2 vira a turma da 2.0.3** sem mudar de sentido: as
+    /// linhas de antes ficam isentas do uso justo (a do dono incluída) e
+    /// ganham número pela ordem de chegada.
+    #[test]
+    fn a_marca_beta_de_antes_vira_turma_isenta_e_numerada() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("contas.db");
+        {
+            let velho = Connection::open(&caminho).unwrap();
+            velho
+                .execute_batch(
+                    "CREATE TABLE contas (chave_publica TEXT PRIMARY KEY, email TEXT NOT NULL,
+                         email_norm TEXT NOT NULL UNIQUE, confirmada INTEGER NOT NULL DEFAULT 0,
+                         sal TEXT NOT NULL, hash_auth TEXT NOT NULL, cofre TEXT NOT NULL,
+                         versao INTEGER NOT NULL DEFAULT 0, criada_em INTEGER NOT NULL);
+                     CREATE TABLE sessoes (id TEXT PRIMARY KEY, token_hash BLOB NOT NULL UNIQUE,
+                         chave_publica TEXT NOT NULL, nome TEXT NOT NULL,
+                         criado_em INTEGER NOT NULL, visto_em INTEGER NOT NULL);
+                     CREATE TABLE beta_testers (conta TEXT PRIMARY KEY, desde INTEGER NOT NULL);
+                     INSERT INTO contas VALUES ('dono', 'd', 'd', 1, '', '', '', 0, 0);
+                     INSERT INTO contas VALUES ('amigo', 'a', 'a', 1, '', '', '', 0, 0);
+                     INSERT INTO beta_testers VALUES ('amigo', 200);
+                     INSERT INTO beta_testers VALUES ('dono', 100);",
+                )
+                .unwrap();
+        }
+        let banco = abrir(&caminho).unwrap();
+        let linhas: Vec<(String, i64, bool, String)> = banco
+            .prepare(
+                "SELECT conta, numero, isento_uso_justo, origem FROM beta_testers ORDER BY numero",
+            )
+            .unwrap()
+            .query_map([], |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?, l.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            linhas,
+            vec![
+                ("dono".to_owned(), 1, true, "administrador".to_owned()),
+                ("amigo".to_owned(), 2, true, "administrador".to_owned()),
+            ]
+        );
+        assert!(tem_coluna(&banco, "sessoes", "elevada_ate").unwrap());
+        // De novo: nada muda.
+        drop(banco);
+        let banco = abrir(&caminho).unwrap();
+        let maior: i64 = banco
+            .query_row("SELECT MAX(numero) FROM beta_testers", [], |l| l.get(0))
+            .unwrap();
+        assert_eq!(maior, 2);
     }
 }

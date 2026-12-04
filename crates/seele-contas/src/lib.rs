@@ -23,6 +23,7 @@
 
 pub mod administracao;
 mod banco;
+pub mod beta;
 mod chave_do_servico;
 mod cobranca;
 mod correio;
@@ -92,6 +93,10 @@ pub struct Plataforma {
     /// A chave pública Ed25519 da frota (`--chave-da-frota`). Sem ela, as rotas
     /// `/interno/` respondem 404.
     pub chave_da_frota: Option<[u8; 32]>,
+    /// A Administração no painel (`--admin-no-painel`), desligada por padrão:
+    /// desligada, toda rota `/v1/admin/*` responde 404 e `GET /v1/plano` diz
+    /// `administrador: false`; a linha de comando continua valendo.
+    pub admin_no_painel: bool,
 }
 
 /// O custo do Argon2id do servidor.

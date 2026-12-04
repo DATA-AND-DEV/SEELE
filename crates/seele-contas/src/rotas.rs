@@ -11,7 +11,7 @@ use crate::http::{Pedido, Resposta};
 use crate::servico::{
     enfileirar, Servico, PRAZO_DA_CONFIRMACAO, PRAZO_DA_SESSAO, PRAZO_DO_DESAFIO,
 };
-use crate::{cripto, interno, limites, plataforma};
+use crate::{beta, cripto, interno, limites, plataforma};
 
 /// O resultado de uma rota: a resposta de sucesso ou a de erro.
 pub(crate) type Saida = Result<Resposta, Resposta>;
@@ -50,6 +50,7 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Resposta {
         // A plataforma (pedaço B do desenho de hospedagem, nomes e Premium) e
         // a rota interna da frota têm os roteadores delas.
         _ => plataforma::atender(servico, pedido)
+            .or_else(|| beta::atender(servico, pedido))
             .or_else(|| interno::atender(servico, pedido))
             .unwrap_or_else(|| Err(Resposta::erro(404, "nao_encontrado"))),
     };
@@ -139,7 +140,7 @@ fn gastar_desafio(servico: &Servico, desafio: &str) -> Result<bool, Resposta> {
 
 /// Confere desafio e assinatura de uma ação. O desafio é gasto antes da
 /// assinatura ser olhada: uma assinatura errada também queima o desafio.
-fn conferir_assinatura(
+pub(crate) fn conferir_assinatura(
     servico: &Servico,
     acao: &str,
     chave_publica: &[u8; 32],

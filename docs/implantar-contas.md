@@ -250,8 +250,17 @@ $C conceder $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com --
 $C conceder $B --email ana@exemplo.com --nome serginho --codigo XXXXX-XXXXX-XXXXX-XXXXX   # [--dias N]
 $C revogar  $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com   # a assinatura
 $C revogar  $B --nome serginho                                                  # libera o nome
-$C conceder $B --email dono@exemplo.com --beta     # beta tester: sem o uso justo de tráfego
-$C revogar  $B --email dono@exemplo.com --beta
+$C conceder $B --email dono@exemplo.com --beta     # turma beta e isenção do uso justo
+$C conceder $B --email amigo@exemplo.com --beta --sem-isencao   # só a turma
+$C revogar  $B --email dono@exemplo.com --beta     # tira a turma e a isenção
+$C revogar  $B --beta --convite 7                  # tira todos que entraram pelo convite nº 7
+$C convite criar    $B [--usos 1] [--dias 14] [--nota "…"]   # o link e o código, uma vez só
+$C convite listar   $B
+$C convite cancelar $B --numero 7
+$C beta-teto $B [30]                               # mostra ou muda o teto da turma
+$C admin conceder $B --email dono@exemplo.com      # vê a Administração no painel
+$C admin revogar  $B --email dono@exemplo.com
+$C admin listar   $B
 $C listar   $B [--email ana@exemplo.com]
 $C chave-publica --chave-do-servico /var/lib/seele-contas/servico.chave        # só a pública
 ```
@@ -260,11 +269,20 @@ $C chave-publica --chave-do-servico /var/lib/seele-contas/servico.chave        #
   arquivo faltasse, criaria um do root: deixe a primeira subida criá-lo).
 - Sem `--dias`, sem prazo. Conceder um plano encerra a assinatura que houver e
   põe a nova; conceder um nome que é de outra conta é recusado (revogue antes).
-- `--beta` dá ou tira a marca «beta tester» (tabela `beta_testers`, lida por
-  `administracao::e_beta_tester`): os servidores do titular na VPS do SEELE
-  ficam sem o uso justo de tráfego, e o perfil ganha o selo «Premium · Beta
-  tester». Não é plano e não dá direito sozinha. `listar` mostra os beta
-  testers.
+- `--beta` põe ou tira da **turma beta** (tabela `beta_testers`, lida por
+  `administracao::e_beta_tester`): o perfil ganha o selo «Beta tester» (ou
+  «Premium · Beta tester», com Premium de titular) e as regalias da turma.
+  Desde a 2.0.3, a **isenção do uso justo** (os servidores do titular na VPS
+  do SEELE sem o teto de tráfego) é uma coluna à parte
+  (`isento_uso_justo`, lida por `administracao::e_isento_do_uso_justo`):
+  `conceder --beta` dá as duas, `--sem-isencao` só a turma, e quem entra por
+  convite nunca a tem. As linhas de antes da 2.0.3 ficam isentas. `listar`
+  mostra a turma com o número e a origem.
+- Os convites e a Administração do painel estão no desenho
+  `docs/superpowers/specs/2026-12-04-beta-testers-design.md` e em
+  `crates/seele-contas/src/beta.rs`. A Administração só existe com
+  `--admin-no-painel` na linha do serviço **e** para contas de
+  `admin conceder`; cada ação fica em `registro_admin`.
 - Rodado como root, um arquivo novo do SQLite (o `-wal`, se o serviço estiver
   parado) nasce do root; o `systemctl restart seele-contas` devolve o dono
   (o systemd ajusta a pasta de estado de um `DynamicUser`).
@@ -282,8 +300,11 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
   servidores_na_vps, nomes_incluidos, pessoas_na_familia|null,
   chamadas_pela_vps, anexos_por_servidor_bytes|null,
   trafego_por_servidor_bytes|null}], nome_avulso_preco_centavos|null,
-  carencia_dias, beta_tester}`. `beta_tester`: a conta tem a marca do
-  administrador.
+  carencia_dias, beta_tester, isento_uso_justo, administrador}`.
+  `beta_tester`: a conta está na turma beta. `isento_uso_justo`: os
+  servidores dela na VPS não têm o uso justo (só o administrador dá).
+  `administrador`: vê a Administração no painel (`--admin-no-painel` ligado
+  e a conta em `admin conceder`).
 - **`POST /v1/assinatura {plano}`** → `200 {url_de_pagamento}`; `400
   plano_desconhecido`; `403 premium_em_breve`; `503 cobranca_indisponivel`
   (sem meio de pagamento, hoje sempre).
@@ -347,8 +368,10 @@ fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
   (agora + `carencia_dias`); um PUT repetido não manda outro.
 - **`GET /interno/v1/servidores-na-vps`** → `{servidores:[{id, conta_titular
   (hex64), estado, bancado, titular_beta, sem_bancar_desde|null,
-  aparencia_pendente?}]}`. `titular_beta`: o titular é beta tester, e o
-  servidor não tem o uso justo de tráfego.
+  aparencia_pendente?}]}`. `titular_beta`: o servidor não tem o uso justo de
+  tráfego. Desde a 2.0.3 é a isenção do titular
+  (`administracao::e_isento_do_uso_justo`), e não «está na turma beta»; o
+  nome fica porque a frota implantada o lê.
   `bancado`: o titular (ou quem `bancado_por` diz) tem assinatura que vale, ou
   há contribuição ativa. `sem_bancar_desde`: o fim do último direito que o
   bancava, ou a criação do servidor se nunca houve.

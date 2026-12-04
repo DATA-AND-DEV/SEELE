@@ -250,11 +250,14 @@ fn plano(servico: &Servico, pedido: &Pedido) -> Saida {
     let s = sessao(servico, pedido)?;
     let planos = planos(servico);
     let agora = servico.relogio.agora();
-    let (situacao, beta_tester) = {
+    let (situacao, beta_tester, isento, administrador) = {
         let banco = servico.banco();
         (
             situacao(&banco, planos, &s.chave_publica, agora).map_err(interno)?,
             e_beta_tester(&banco, &s.chave_publica).map_err(interno)?,
+            e_isento_do_uso_justo(&banco, &s.chave_publica).map_err(interno)?,
+            servico.config.plataforma.admin_no_painel
+                && crate::beta::e_admin(&banco, &s.chave_publica).map_err(interno)?,
         )
     };
     let atual = match (&situacao.propria, &situacao.da_familia) {
@@ -305,6 +308,8 @@ fn plano(servico: &Servico, pedido: &Pedido) -> Saida {
         "premium_ligado": servico.config.premium_ligado,
         "atual": atual,
         "beta_tester": beta_tester,
+        "isento_uso_justo": isento,
+        "administrador": administrador,
         "direitos": direitos_em_json(&situacao.direitos),
         "planos": lista,
         "nome_avulso_preco_centavos": planos.nome_avulso_preco_centavos,
@@ -1278,6 +1283,23 @@ pub fn e_beta_tester(banco: &Connection, conta: &str) -> rusqlite::Result<bool> 
     )
 }
 
+/// **Os servidores desta conta na VPS estão isentos do uso justo?** Desde a
+/// 2.0.3, a isenção é uma coluna da turma (`beta_testers.isento_uso_justo`)
+/// que só o administrador dá (`seele-contas conceder --beta`, sem
+/// `--sem-isencao`); quem entra por convite não a tem. A rota interna da
+/// frota a entrega no campo `titular_beta`, que mantém o nome de antes.
+///
+/// # Errors
+///
+/// O banco.
+pub fn e_isento_do_uso_justo(banco: &Connection, conta: &str) -> rusqlite::Result<bool> {
+    banco.query_row(
+        "SELECT COUNT(*) > 0 FROM beta_testers WHERE conta = ?1 AND isento_uso_justo = 1",
+        params![conta],
+        |linha| linha.get(0),
+    )
+}
+
 pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Value> {
     let mut consulta = banco.prepare(
         "SELECT plano, estado, origem, desde, ate, carencia_ate FROM assinaturas
@@ -1299,5 +1321,6 @@ pub(crate) fn exportar(banco: &Connection, conta: &str) -> rusqlite::Result<Valu
         "assinaturas": assinaturas,
         "nomes": nomes_da_conta(banco, conta)?,
         "beta_tester": e_beta_tester(banco, conta)?,
+        "beta": crate::beta::exportar(banco, conta)?,
     }))
 }

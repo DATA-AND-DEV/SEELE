@@ -16,6 +16,15 @@
 //! seele-contas conceder --banco … --email dono@exemplo.com --beta
 //! seele-contas revogar  --banco … --email dono@exemplo.com --beta
 //! seele-contas listar   --banco … [--email ana@exemplo.com]
+//! seele-contas conceder --banco … --email amigo@exemplo.com --beta --sem-isencao
+//! seele-contas revogar  --banco … --beta --convite 7
+//! seele-contas convite criar    --banco … [--usos 1] [--dias 14] [--nota "…"]
+//! seele-contas convite listar   --banco …
+//! seele-contas convite cancelar --banco … --numero 7
+//! seele-contas beta-teto --banco … [30]
+//! seele-contas admin conceder --banco … --email dono@exemplo.com
+//! seele-contas admin revogar  --banco … --email dono@exemplo.com
+//! seele-contas admin listar   --banco …
 //! seele-contas chave-publica --chave-do-servico /etc/seele-contas/servico.chave
 //! ```
 
@@ -65,6 +74,7 @@ seele-contas — o serviço de contas do SEELE
   --planos ARQUIVO         o planos.toml com os números (padrão: nenhum plano)
   --chave-do-servico ARQUIVO  a chave Ed25519 do serviço (criada com modo 600 se não existe)
   --chave-da-frota HEX64   a chave pública da frota, para as rotas /interno/
+  --admin-no-painel        liga a Administração da turma beta no painel (rotas /v1/admin/*)
   --ajuda
 
   Subcomandos locais (sem rota HTTP), com --banco e, onde o plano importa, --planos:
@@ -72,9 +82,16 @@ seele-contas — o serviço de contas do SEELE
   conceder --email E-MAIL --nome NOME --codigo CÓDIGO [--dias N]
   revogar  --email E-MAIL        (a assinatura)
   revogar  --nome NOME
-  conceder --email E-MAIL --beta   (beta tester: sem o uso justo de tráfego)
-  revogar  --email E-MAIL --beta
+  conceder --email E-MAIL --beta [--sem-isencao]
+                           (turma beta; sem --sem-isencao, também sem o uso justo de tráfego)
+  revogar  --email E-MAIL --beta   (tira a turma e a isenção)
+  revogar  --beta --convite Nº     (tira da turma todos que entraram pelo convite, e o cancela)
   listar   [--email E-MAIL]
+  convite criar [--usos N] [--dias N] [--nota TEXTO]   (o link e o código, uma vez só)
+  convite listar
+  convite cancelar --numero Nº
+  beta-teto [N]                    (mostra ou muda o teto da turma; padrão 30)
+  admin conceder --email E-MAIL | admin revogar --email E-MAIL | admin listar
   chave-publica --chave-do-servico ARQUIVO   (imprime a pública, para o planos.toml)
 ";
 
@@ -102,8 +119,22 @@ struct Opcoes {
     dias: Option<u32>,
     nome: Option<String>,
     codigo: Option<String>,
-    /// `conceder --beta` e `revogar --beta`: a marca «beta tester».
+    /// `conceder --beta` e `revogar --beta`: a turma beta.
     beta: bool,
+    /// `conceder --beta --sem-isencao`: só a turma, com o uso justo.
+    sem_isencao: bool,
+    /// `--admin-no-painel`: as rotas `/v1/admin/*`.
+    admin_no_painel: bool,
+    /// O subcomando de `convite` e `admin`.
+    sub: Option<String>,
+    /// `convite criar --usos`.
+    usos: Option<u32>,
+    /// `convite criar --nota`.
+    nota: Option<String>,
+    /// `convite cancelar --numero` e `revogar --beta --convite`.
+    numero: Option<i64>,
+    /// O teto de `beta-teto N`.
+    teto: Option<u32>,
 }
 
 /// O que fazer.
@@ -114,6 +145,9 @@ enum Comando {
     Revogar,
     Listar,
     ChavePublica,
+    Convite,
+    BetaTeto,
+    Admin,
 }
 
 enum Leitura {
@@ -160,6 +194,13 @@ fn ler_argumentos() -> Result<Leitura, String> {
         nome: None,
         codigo: None,
         beta: false,
+        sem_isencao: false,
+        admin_no_painel: false,
+        sub: None,
+        usos: None,
+        nota: None,
+        numero: None,
+        teto: None,
     };
     let mut argumentos = std::env::args().skip(1).peekable();
     let comando = match argumentos.peek().map(String::as_str) {
@@ -167,10 +208,24 @@ fn ler_argumentos() -> Result<Leitura, String> {
         Some("revogar") => Comando::Revogar,
         Some("listar") => Comando::Listar,
         Some("chave-publica") => Comando::ChavePublica,
+        Some("convite") => Comando::Convite,
+        Some("beta-teto") => Comando::BetaTeto,
+        Some("admin") => Comando::Admin,
         _ => Comando::Servir,
     };
     if comando != Comando::Servir {
         argumentos.next();
+    }
+    if matches!(comando, Comando::Convite | Comando::Admin) {
+        o.sub = argumentos.next_if(|a| !a.starts_with("--"));
+    }
+    if comando == Comando::BetaTeto {
+        if let Some(n) = argumentos.next_if(|a| !a.starts_with("--")) {
+            o.teto = Some(
+                n.parse()
+                    .map_err(|_| "beta-teto pede um número".to_owned())?,
+            );
+        }
     }
     while let Some(argumento) = argumentos.next() {
         let mut valor = |nome: &str| {
@@ -232,6 +287,23 @@ fn ler_argumentos() -> Result<Leitura, String> {
             "--nome" => o.nome = Some(valor("--nome")?),
             "--codigo" => o.codigo = Some(valor("--codigo")?),
             "--beta" => o.beta = true,
+            "--sem-isencao" => o.sem_isencao = true,
+            "--admin-no-painel" => o.admin_no_painel = true,
+            "--usos" => {
+                o.usos = Some(
+                    valor("--usos")?
+                        .parse()
+                        .map_err(|_| "--usos pede um número".to_owned())?,
+                );
+            }
+            "--nota" => o.nota = Some(valor("--nota")?),
+            "--numero" | "--convite" => {
+                o.numero = Some(
+                    valor("--numero")?
+                        .parse()
+                        .map_err(|_| "--numero e --convite pedem o nº do convite".to_owned())?,
+                );
+            }
             "--ajuda" | "-h" | "--help" => return Ok(Leitura::Ajuda),
             outro => return Err(format!("não conheço {outro}")),
         }
@@ -303,7 +375,12 @@ fn main() -> ExitCode {
     let (comando, opcoes) = opcoes;
     let resultado = match comando {
         Comando::Servir => rodar(&opcoes),
-        Comando::Conceder | Comando::Revogar | Comando::Listar => {
+        Comando::Conceder
+        | Comando::Revogar
+        | Comando::Listar
+        | Comando::Convite
+        | Comando::BetaTeto
+        | Comando::Admin => {
             administrar(comando, &opcoes).map(|texto| println!("{}", texto.trim_end()))
         }
         Comando::ChavePublica => chave_publica(&opcoes),
@@ -424,6 +501,7 @@ fn montar_plataforma(o: &Opcoes) -> Result<Plataforma, String> {
         planos,
         chave_do_servico,
         chave_da_frota: o.chave_da_frota,
+        admin_no_painel: o.admin_no_painel,
     })
 }
 
@@ -437,14 +515,35 @@ fn administrar(comando: Comando, o: &Opcoes) -> Result<String, String> {
             if o.plano.is_some() || o.nome.is_some() {
                 return Err("conceder --beta não vai junto com --plano nem --nome".to_owned());
             }
-            administracao::conceder_beta(&o.banco, email()?, agora)
+            administracao::conceder_beta_com(&o.banco, email()?, !o.sem_isencao, agora)
         }
         Comando::Revogar if o.beta => {
             if o.nome.is_some() {
                 return Err("revogar --beta não vai junto com --nome".to_owned());
             }
-            administracao::revogar_beta(&o.banco, email()?)
+            match o.numero {
+                Some(convite) => administracao::revogar_beta_do_convite(&o.banco, convite, agora),
+                None => administracao::revogar_beta(&o.banco, email()?),
+            }
         }
+        Comando::Convite => match o.sub.as_deref() {
+            Some("criar") => {
+                administracao::criar_convite(&o.banco, o.usos, o.dias, o.nota.as_deref(), agora)
+            }
+            Some("listar") => administracao::listar_convites(&o.banco, agora),
+            Some("cancelar") => {
+                let numero = o.numero.ok_or("convite cancelar pede --numero")?;
+                administracao::cancelar_convite(&o.banco, numero, agora)
+            }
+            _ => Err("convite pede criar, listar ou cancelar".to_owned()),
+        },
+        Comando::BetaTeto => administracao::teto_da_turma(&o.banco, o.teto, agora),
+        Comando::Admin => match o.sub.as_deref() {
+            Some("conceder") => administracao::conceder_admin(&o.banco, email()?, agora),
+            Some("revogar") => administracao::revogar_admin(&o.banco, email()?),
+            Some("listar") => administracao::listar_admins(&o.banco),
+            _ => Err("admin pede conceder, revogar ou listar".to_owned()),
+        },
         Comando::Conceder => match (&o.plano, &o.nome) {
             (Some(plano), None) => {
                 administracao::conceder_plano(&o.banco, &planos?, email()?, plano, o.dias, agora)
