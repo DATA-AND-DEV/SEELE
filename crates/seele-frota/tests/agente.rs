@@ -1,0 +1,258 @@
+//! O agente de ponta a ponta: o HTTPS mútuo de verdade em `127.0.0.1`, o
+//! registro com a ficha, as ordens e as recusas. O executor é o de mentira:
+//! nenhum `systemctl` roda aqui.
+#![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use seele_frota::agente::executor::{ExecutorDeMentira, IMPRESSAO_DE_MENTIRA};
+use seele_frota::agente::{Agente, ConfigDoAgente, Ficha};
+use seele_frota::cliente_do_agente::{ClienteDoAgente, ErroDoAgente};
+use seele_frota::ordens::{EstadoNoHost, IdDoServidor, Ordem, RespostaDoAgente};
+use seele_frota::tls::Identidade;
+
+const FICHA: [u8; 32] = [42; 32];
+
+struct Montagem {
+    endereco: SocketAddr,
+    controlador: Identidade,
+    executor: Arc<ExecutorDeMentira>,
+    agente: Arc<Agente<ExecutorDeMentira>>,
+    _pasta: tempfile::TempDir,
+}
+
+async fn montar(portas: std::ops::RangeInclusive<u16>) -> Montagem {
+    let pasta = tempfile::tempdir().unwrap();
+    let controlador = Identidade::gerar("controlador").unwrap();
+    let executor = Arc::new(ExecutorDeMentira::novo(pasta.path().join("servidores")));
+    let config = ConfigDoAgente {
+        escuta: "127.0.0.1:0".parse().unwrap(),
+        controlador: controlador.alfinete(),
+        ficha: Ficha(FICHA),
+        portas,
+        pasta: pasta.path().join("agente"),
+    };
+    let agente = Agente::novo(config, Arc::clone(&executor)).unwrap();
+    let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endereco = ouvinte.local_addr().unwrap();
+    tokio::spawn(Arc::clone(&agente).servir(ouvinte));
+    Montagem {
+        endereco,
+        controlador,
+        executor,
+        agente,
+        _pasta: pasta,
+    }
+}
+
+fn dono() -> String {
+    "ab".repeat(32)
+}
+
+#[tokio::test]
+async fn registra_cria_dorme_acorda_e_apaga() {
+    let m = montar(8400..=8999).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    assert_eq!(alfinete, m.agente.alfinete());
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+
+    let id = IdDoServidor::sortear().unwrap();
+    let resposta = cliente
+        .ordem(&Ordem::Criar {
+            id: id.clone(),
+            dono: dono(),
+            ip_publico: "203.0.113.7".parse().unwrap(),
+            rotulo: "Casa da Ana".into(),
+        })
+        .await
+        .unwrap();
+    let RespostaDoAgente::Criado {
+        porta,
+        convite_de_dono,
+        codigo,
+    } = resposta
+    else {
+        panic!("esperava Criado, veio {resposta:?}");
+    };
+    assert_eq!(porta, 8400);
+    assert!(convite_de_dono.starts_with("seele://203.0.113.7:8400/?fp="));
+    assert_eq!(
+        codigo,
+        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(IMPRESSAO_DE_MENTIRA)
+            .map(|c| c.to_string())
+    );
+    // O `--proprietario` é a impressão da chave de quem pediu.
+    let impressao = seele_proto::transport::key_fingerprint(&[0xab; 32]);
+    assert_eq!(
+        m.executor.chamadas(),
+        vec![format!("criar {id} 8400 {impressao}")]
+    );
+
+    // O segundo servidor pega a próxima porta; repetir o id é recusado.
+    let outro = IdDoServidor::sortear().unwrap();
+    let criar = |id: IdDoServidor| Ordem::Criar {
+        id,
+        dono: dono(),
+        ip_publico: "203.0.113.7".parse().unwrap(),
+        rotulo: "x".into(),
+    };
+    let RespostaDoAgente::Criado { porta, .. } =
+        cliente.ordem(&criar(outro.clone())).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(porta, 8401);
+    assert_eq!(
+        cliente.ordem(&criar(id.clone())).await.unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 409,
+            erro: "servidor_ja_existe".into()
+        }
+    );
+    assert_eq!(cliente.carga().await.unwrap().servidores, 2);
+
+    cliente
+        .ordem(&Ordem::Dormir { id: id.clone() })
+        .await
+        .unwrap();
+    assert_eq!(
+        cliente.carga().await.unwrap().servidores,
+        1,
+        "quem dorme não conta"
+    );
+    let lista = cliente.servidores().await.unwrap();
+    assert_eq!(
+        lista.iter().find(|s| s.id == id).unwrap().estado,
+        EstadoNoHost::Dormindo
+    );
+    cliente
+        .ordem(&Ordem::Acordar { id: id.clone() })
+        .await
+        .unwrap();
+    cliente
+        .ordem(&Ordem::AplicarAparencia {
+            id: id.clone(),
+            ordem_do_dono: "ordem-assinada-pelo-dono".into(),
+        })
+        .await
+        .unwrap();
+    cliente
+        .ordem(&Ordem::Apagar { id: id.clone() })
+        .await
+        .unwrap();
+    // Apagar de novo é o mesmo fim; ordem para quem não existe é 404.
+    cliente
+        .ordem(&Ordem::Apagar { id: id.clone() })
+        .await
+        .unwrap();
+    assert_eq!(
+        cliente
+            .ordem(&Ordem::Dormir { id: id.clone() })
+            .await
+            .unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 404,
+            erro: "servidor_nao_existe".into()
+        }
+    );
+    assert_eq!(cliente.servidores().await.unwrap().len(), 1);
+    let chamadas = m.executor.chamadas();
+    assert!(chamadas.contains(&format!("dormir {id}")));
+    assert!(chamadas.contains(&format!("acordar {id}")));
+    assert!(chamadas.contains(&format!("ordem-do-dono {id} aparencia")));
+    assert!(chamadas.contains(&format!("apagar {id}")));
+}
+
+#[tokio::test]
+async fn o_estado_sobrevive_ao_reinicio_do_agente() {
+    let m = montar(8400..=8999).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+    let id = IdDoServidor::sortear().unwrap();
+    cliente
+        .ordem(&Ordem::Criar {
+            id: id.clone(),
+            dono: dono(),
+            ip_publico: "203.0.113.7".parse().unwrap(),
+            rotulo: "x".into(),
+        })
+        .await
+        .unwrap();
+    // Outro agente na mesma pasta: mesma identidade, mesmos servidores.
+    let config = ConfigDoAgente {
+        escuta: "127.0.0.1:0".parse().unwrap(),
+        controlador: m.controlador.alfinete(),
+        ficha: Ficha(FICHA),
+        portas: 8400..=8999,
+        pasta: m._pasta.path().join("agente"),
+    };
+    let de_novo = Agente::novo(config, Arc::clone(&m.executor)).unwrap();
+    assert_eq!(de_novo.alfinete(), alfinete);
+    assert_eq!(de_novo.servidores().len(), 1);
+}
+
+#[tokio::test]
+async fn sem_porta_livre_e_dono_torto() {
+    let m = montar(8400..=8400).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+    let criar = |dono: String| Ordem::Criar {
+        id: IdDoServidor::sortear().unwrap(),
+        dono,
+        ip_publico: "203.0.113.7".parse().unwrap(),
+        rotulo: "x".into(),
+    };
+    assert_eq!(
+        cliente.ordem(&criar("xyz".into())).await.unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 400,
+            erro: "dono_invalido".into()
+        }
+    );
+    cliente.ordem(&criar(dono())).await.unwrap();
+    assert_eq!(
+        cliente.ordem(&criar(dono())).await.unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 507,
+            erro: "sem_porta_livre".into()
+        }
+    );
+    // O executor falhando: 500, e nada fica registrado.
+    m.executor
+        .falhar
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let antes = cliente.servidores().await.unwrap().len();
+    assert!(cliente.ordem(&criar(dono())).await.is_err());
+    assert_eq!(cliente.servidores().await.unwrap().len(), antes);
+}
+
+#[tokio::test]
+async fn so_o_controlador_entra_e_so_o_agente_responde() {
+    let m = montar(8400..=8999).await;
+    // Outro controlador (outro certificado): o aperto de mão não fecha.
+    let intruso = Identidade::gerar("intruso").unwrap();
+    assert_eq!(
+        ClienteDoAgente::registrar(&intruso, m.endereco, &FICHA)
+            .await
+            .unwrap_err(),
+        ErroDoAgente::SemConexao
+    );
+    // A ficha errada: a prova não bate.
+    assert_eq!(
+        ClienteDoAgente::registrar(&m.controlador, m.endereco, &[1; 32])
+            .await
+            .unwrap_err(),
+        ErroDoAgente::ProvaErrada
+    );
+    // Fixado num alfinete que não é o deste agente: não conecta.
+    let outro = Identidade::gerar("outro-agente").unwrap().alfinete();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, outro).unwrap();
+    assert_eq!(cliente.carga().await.unwrap_err(), ErroDoAgente::SemConexao);
+}

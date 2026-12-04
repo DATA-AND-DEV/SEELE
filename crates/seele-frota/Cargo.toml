@@ -52,6 +52,9 @@ de-mentira = []
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# As peças de mentira (`teste`, o executor de mentira) nos testes de
+# integração em `tests/`.
+seele-frota = { path = ".", features = ["de-mentira"] }
 
 [lints]
 workspace = true
