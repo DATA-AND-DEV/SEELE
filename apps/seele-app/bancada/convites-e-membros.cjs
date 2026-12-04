@@ -1,0 +1,318 @@
+// **Convites e membros** (pedidos do dono de 04/12, no teste da 2.0.2):
+// «não consigo pegar o link, só criar um convite», «o código do servidor não
+// aparece em lugar nenhum», «o painel do servidor cego está feio», «clicar no
+// ícone de alguém com a barra da direita encolhida deveria abrir o perfil» e
+// «a casinha tem de voltar à tela inicial».
+//
+// # O que esta bancada prende
+//
+// 1. **Servidor cego (a VPS do SEELE)**: o selo abre a seção CONVITES E
+//    SEGURANÇA das Configurações do servidor (e não um popover solto); o
+//    código do servidor aparece com COPIAR CÓDIGO; CRIAR LINK manda o pedido,
+//    e o link que volta (`ConviteCegoCriado`) aparece no campo LINK DE
+//    CONVITE e na lista dos criados agora, cada um com o seu COPIAR.
+// 2. **O aviso ao dono não abre a seção por cima da tela de entrada**: só
+//    com a sessão à vista.
+// 3. **Portaria (servidor no PC)**: o convite criado aparece logo abaixo do
+//    CRIAR CONVITE, com COPIAR, e cada convite que vale mostra o link.
+// 4. **Membros recolhidos**: cada quadrado é um botão que abre a ficha.
+// 5. **A casinha** volta à tela de boas-vindas sem encerrar a sessão.
+//
+// Rodar:  node apps/seele-app/bancada/convites-e-membros.cjs [pasta] [--antes]
+//
+// Com `--antes`, só tira as capturas (para rodar contra a árvore anterior).
+
+"use strict";
+
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { servir, respostas, retrato } = require("./telas.cjs");
+
+const argumentos = process.argv.slice(2);
+const so_capturas = argumentos.includes("--antes");
+const saida = argumentos.find((a) => !a.startsWith("--")) ?? fs.mkdtempSync(path.join(os.tmpdir(), "convites-e-membros-"));
+fs.mkdirSync(saida, { recursive: true });
+const sufixo = so_capturas ? "antes" : "depois";
+
+const CODIGO = "7QK2M-9XH4T-PB3NV-C8RJ5";
+
+function ponte({ fixas, retrato1, celular, codigo }) {
+  window.__retrato = retrato1;
+  window.chamadas = [];
+  window.ouvintes = [];
+  if (celular) {
+    new MutationObserver((_, o) => {
+      if (!document.documentElement) return;
+      document.documentElement.dataset.casca = "celular";
+      o.disconnect();
+    }).observe(document, { childList: true });
+  }
+  window.__TAURI__ = {
+    core: {
+      invoke: async (cmd, args) => {
+        window.chamadas.push({ cmd, args: args === undefined ? undefined : JSON.parse(JSON.stringify(args)) });
+        if (cmd === "snapshot") return window.__retrato;
+        if (cmd === "onde_estou") return "Outro";
+        if (cmd === "microfones" || cmd === "saidas") return [];
+        if (cmd === "codigo_do_servidor_da_sessao") return codigo;
+        if (cmd === "link_do_convite_cego") return `seele://203.0.113.10:9000?fp=4a1c…77d0&convite=${args.token}&cego=SEGREDO${args.token}`;
+        return Object.hasOwn(fixas, cmd) ? structuredClone(fixas[cmd]) : null;
+      },
+    },
+    event: {
+      listen: async (nome, ouvinte) => {
+        window.ouvintes.push({ nome, ouvinte });
+        return () => {};
+      },
+    },
+    window: { getCurrentWindow: () => ({ onCloseRequested: () => {}, isMaximized: async () => false }) },
+  };
+  window.emitir = (payload) => {
+    for (const { nome, ouvinte } of window.ouvintes) if (nome === "seele://event") ouvinte({ payload });
+  };
+}
+
+const agora = Math.floor(Date.now() / 1000);
+const estadoDaPorta = {
+  hospedando: true, aberto: false, tem_senha: false, aceita_convites: true, portaria_ligada: true,
+  pendentes: 0, alcance: "Internet", hospedagem: { servidor: "A", geracao: 3, nome: "Casa do Lago" },
+};
+const convites = [
+  {
+    token: "TURMA", link: "seele://198.51.100.7:8385?fp=c3d9…&convite=TURMA", observacao: "para a turma",
+    entra_direto: true, usos_gastos: 1, usos_maximos: 5, criado_em: agora - 60, expira_em: agora + 86400 * 6,
+    revogado_em: null, estado: "valendo", quem_entrou: [],
+  },
+  {
+    token: "VAZOU", link: "seele://198.51.100.7:8385?fp=c3d9…&convite=VAZOU", observacao: "vazou",
+    entra_direto: true, usos_gastos: 1, usos_maximos: 1, criado_em: agora - 999, expira_em: null,
+    revogado_em: agora - 10, estado: "revogado", quem_entrou: [],
+  },
+];
+
+async function abrirSessao(navegador, { viewport, celular, extra = {} }) {
+  const servidor = servir();
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  const aba = await navegador.newPage({ viewport, hasTouch: celular, isMobile: celular });
+  const erros = [];
+  aba.on("pageerror", (e) => erros.push(String(e.message).slice(0, 200)));
+  const R = retrato({ server: "Casa do Lago", ...extra });
+  await aba.addInitScript(ponte, {
+    fixas: respostas({
+      meu_servidor: { nome: "Casa do Lago", alvo: "127.0.0.1:8383" },
+      estado_da_porta: estadoDaPorta,
+      pedidos_da_portaria: [],
+      convites_do_server: convites,
+      criar_convite_do_server: "seele://198.51.100.7:8385?fp=c3d9…&convite=NOVO",
+    }),
+    retrato1: R,
+    celular,
+    codigo: CODIGO,
+  });
+  await aba.goto(`http://127.0.0.1:${servidor.address().port}/`);
+  await aba.waitForTimeout(700);
+  await aba.evaluate((r) => {
+    for (const secao of document.querySelectorAll("section.tela")) secao.hidden = true;
+    document.getElementById("tela-sessao").hidden = false;
+    if (typeof vistaDaJanela === "object") vistaDaJanela.sessao = 1;
+    desenhar(r);
+  }, R);
+  await aba.waitForTimeout(300);
+  return { aba, erros, servidor, R };
+}
+
+const CEGO = { tem_a_chave: true, epoca: 1, epocas: [1], esperando: false, aviso_ao_dono: false, recusa: null, marca_das_chaves: 1, lista: null };
+
+(async () => {
+  const chromium = require("./playwright.cjs").chromium();
+  const navegador = await chromium.launch({ headless: true });
+  const casos = {};
+  const confere = (nome, ok, dado) => {
+    casos[nome] = ok;
+    if (!ok && !so_capturas) console.error(`REPROVOU ${nome}: ${JSON.stringify(dado)}`);
+  };
+  const tentar = async (nome, fazer) => {
+    try {
+      await fazer();
+    } catch (falha) {
+      confere(nome, false, String(falha?.message ?? falha).slice(0, 300));
+    }
+  };
+
+  // ------------------------------------------------- 1 e 2: o servidor cego
+  for (const [largura, altura, celular] of [[1440, 900, false], [390, 844, true]]) {
+    const { aba, erros, servidor, R } = await abrirSessao(navegador, {
+      viewport: { width: largura, height: altura },
+      celular,
+      extra: { may_customise_server: true, cego: CEGO },
+    });
+    await tentar(`cego ${largura}`, async () => {
+      // O selo abre a seção das Configurações, e não um popover.
+      await aba.evaluate(() => abrirPainelCego(true));
+      await aba.waitForTimeout(500);
+      const aberto = await aba.evaluate(() => {
+        const painel = document.getElementById("cego-painel");
+        return {
+          naConfiguracao: Boolean(painel?.closest("#tela-server")),
+          telaServer: !document.getElementById("tela-server").hidden,
+          visivel: Boolean(painel && painel.checkVisibility()),
+          codigo: document.getElementById("cego-codigo")?.value ?? null,
+          codigoVisivel: Boolean(document.getElementById("cego-codigo-linha")?.checkVisibility()),
+        };
+      });
+      confere(`${largura}: o selo abre a seção CONVITES E SEGURANÇA nas Configurações`,
+        aberto.naConfiguracao && aberto.telaServer && aberto.visivel, aberto);
+      confere(`${largura}: o código do servidor aparece`, aberto.codigoVisivel && aberto.codigo === CODIGO, aberto);
+      await aba.screenshot({ path: path.join(saida, `cego-secao-${largura}-${sufixo}.png`) });
+
+      // CRIAR LINK duas vezes; o link que volta aparece e fica listado.
+      for (const [para, token] of [["Ana", "T1"], ["Bruno", "T2"]]) {
+        await aba.fill("#cego-convite-para-quem", para);
+        await aba.click("#cego-convite-criar");
+        await aba.waitForTimeout(100);
+        await aba.evaluate((token) => emitir({ ConviteCegoCriado: { token, segredo: `S${token}` } }), token);
+        await aba.waitForTimeout(250);
+      }
+      const criado = await aba.evaluate(() => ({
+        pedidos: chamadas.filter((c) => c.cmd === "criar_convite_cego").map((c) => c.args),
+        link: document.getElementById("cego-convite-link")?.value ?? null,
+        linkVisivel: Boolean(document.getElementById("cego-convite-link")?.checkVisibility()),
+        copiar: Boolean(document.getElementById("cego-convite-link-copiar")?.checkVisibility()),
+        lista: [...document.querySelectorAll("#cego-criados-lista .cego-criado")].map((li) => ({
+          rotulo: li.querySelector(".rotulo")?.textContent,
+          link: li.querySelector("input")?.value,
+          copiar: li.querySelector("button")?.textContent,
+        })),
+        situacao: document.getElementById("cego-convite-situacao")?.textContent ?? "",
+      }));
+      confere(`${largura}: CRIAR LINK pede o convite com a chave, com o «para quem»`,
+        criado.pedidos.length === 2 && criado.pedidos[0].observacao === "Ana" && criado.pedidos[0].entraDireto === true, criado.pedidos);
+      confere(`${largura}: o link criado aparece no campo, com COPIAR`,
+        criado.linkVisivel && criado.copiar && /convite=T2&cego=SEGREDOT2/.test(criado.link), criado);
+      confere(`${largura}: os links criados agora ficam listados, o mais novo primeiro, cada um com COPIAR`,
+        criado.lista.length === 2 && criado.lista[0].rotulo === "Bruno" && /convite=T2/.test(criado.lista[0].link) &&
+        criado.lista[1].rotulo === "Ana" && /convite=T1/.test(criado.lista[1].link) && criado.lista.every((i) => /Copiar/.test(i.copiar)), criado.lista);
+      await aba.evaluate(() => document.getElementById("cego-criados")?.scrollIntoView({ block: "center" }));
+      await aba.waitForTimeout(150);
+      await aba.screenshot({ path: path.join(saida, `cego-link-${largura}-${sufixo}.png`) });
+
+      // SAIBA MAIS aberto: o texto longo continua lá.
+      await aba.evaluate(() => {
+        const d = document.getElementById("cego-saiba-mais");
+        if (d) { d.open = true; d.scrollIntoView({ block: "center" }); }
+      });
+      await aba.waitForTimeout(150);
+      await aba.screenshot({ path: path.join(saida, `cego-saiba-mais-${largura}-${sufixo}.png`) });
+
+      // 2. O aviso ao dono, com a tela de entrada à vista: a seção não abre.
+      await aba.evaluate(() => abrirPainelCego(false));
+      await aba.waitForTimeout(200);
+      await aba.evaluate(([r, cego]) => {
+        document.getElementById("tela-sessao").hidden = true;
+        document.getElementById("tela-auth").hidden = false;
+        window.__retrato = { ...r, may_customise_server: true, cego: { ...cego, aviso_ao_dono: true } };
+        desenharServidorCego(window.__retrato);
+      }, [R, CEGO]);
+      await aba.waitForTimeout(300);
+      const porCima = await aba.evaluate(() => !document.getElementById("tela-server").hidden);
+      confere(`${largura}: o aviso ao dono não abre nada por cima da tela de entrada`, !porCima, porCima);
+      await aba.evaluate(() => {
+        document.getElementById("tela-auth").hidden = true;
+        document.getElementById("tela-sessao").hidden = false;
+        desenharServidorCego(window.__retrato);
+      });
+      await aba.waitForTimeout(500);
+      const depois = await aba.evaluate(() => ({
+        aberta: Boolean(document.getElementById("cego-painel")?.checkVisibility()),
+        aviso: Boolean(document.getElementById("cego-aviso-ao-dono")?.checkVisibility()),
+      }));
+      confere(`${largura}: com a sessão à vista, o aviso ao dono abre a seção, uma vez`, depois.aberta && depois.aviso, depois);
+      await aba.screenshot({ path: path.join(saida, `cego-aviso-${largura}-${sufixo}.png`) });
+    });
+    confere(`${largura}: nenhum erro na página (cego)`, erros.length === 0, erros);
+    await aba.close();
+    servidor.close();
+  }
+
+  // ------------------------------------------------------- 3: a portaria
+  for (const [largura, altura, celular] of [[1440, 900, false], [390, 844, true]]) {
+    const { aba, erros, servidor } = await abrirSessao(navegador, { viewport: { width: largura, height: altura }, celular });
+    await tentar(`portaria ${largura}`, async () => {
+      await aba.evaluate(() => abrirPortaria());
+      await aba.waitForFunction(() => document.querySelectorAll("#portaria-convites > li").length === 2, null, { timeout: 5000 });
+      await aba.fill("#portaria-observacao", "Iria");
+      await aba.click("#portaria-gerar");
+      await aba.waitForTimeout(400);
+      const lido = await aba.evaluate(() => ({
+        criado: document.getElementById("portaria-convite-criado-link")?.value ?? null,
+        criadoVisivel: Boolean(document.getElementById("portaria-convite-criado-link")?.checkVisibility()),
+        copiar: document.getElementById("portaria-convite-criado-copiar")?.textContent ?? null,
+        links: [...document.querySelectorAll("#portaria-convites > li")].map((li) => li.querySelector(".portaria-convite-link")?.value ?? null),
+      }));
+      confere(`${largura}: o convite criado na portaria aparece logo abaixo, com COPIAR`,
+        lido.criadoVisivel && /convite=NOVO/.test(lido.criado) && /Copiar/.test(lido.copiar), lido);
+      confere(`${largura}: cada convite que vale mostra o link; o desativado não`,
+        /convite=TURMA/.test(lido.links[0] ?? "") && lido.links[1] === null, lido.links);
+      await aba.screenshot({ path: path.join(saida, `portaria-${largura}-${sufixo}.png`) });
+      await aba.evaluate(() => document.getElementById("portaria-convites")?.scrollIntoView({ block: "start" }));
+      await aba.waitForTimeout(150);
+      await aba.screenshot({ path: path.join(saida, `portaria-lista-${largura}-${sufixo}.png`) });
+    });
+    confere(`${largura}: nenhum erro na página (portaria)`, erros.length === 0, erros);
+    await aba.close();
+    servidor.close();
+  }
+
+  // ------------------------------------- 4 e 5: membros recolhidos e a casinha
+  {
+    const { aba, erros, servidor } = await abrirSessao(navegador, { viewport: { width: 1440, height: 900 }, celular: false });
+    await tentar("membros", async () => {
+      await aba.click("#pessoas-recolher");
+      await aba.waitForTimeout(300);
+      await aba.screenshot({ path: path.join(saida, `membros-recolhidos-1440-${sufixo}.png`) });
+      const quadrados = await aba.evaluate(() => [...document.querySelectorAll(".pessoas-mini .pessoas-mini-item")]
+        .map((q) => ({ tag: q.tagName, alvo: q.dataset.fichaPessoa ?? null, nome: q.getAttribute("aria-label") })));
+      confere("os quadrados da faixa recolhida são botões com o alvo da ficha",
+        quadrados.length === 3 && quadrados.every((q) => q.tag === "BUTTON" && q.alvo), quadrados);
+      const lia = await aba.$(".pessoas-mini .pessoas-mini-item[aria-label^='Lia']");
+      if (lia) await lia.click();
+      await aba.waitForTimeout(300);
+      const ficha = await aba.evaluate(() => ({
+        aberta: !document.getElementById("ficha-pessoa")?.hidden,
+        titulo: document.getElementById("ficha-pessoa-titulo")?.textContent ?? "",
+      }));
+      confere("clicar no quadrado da Lia abre a ficha dela", ficha.aberta && /Lia/.test(ficha.titulo), ficha);
+      await aba.screenshot({ path: path.join(saida, `membros-ficha-1440-${sufixo}.png`) });
+      await aba.keyboard.press("Escape");
+      await aba.evaluate(() => fecharFichaDaPessoa?.());
+      await aba.waitForTimeout(150);
+
+      // A casinha: a entrada, sem `encerrar_sessao` nem `disconnect`.
+      await aba.evaluate(() => { chamadas.length = 0; });
+      await aba.click("#trilha-inicio");
+      await aba.waitForTimeout(400);
+      const inicio = await aba.evaluate(() => ({
+        boot: !document.getElementById("tela-boot").hidden,
+        sessao: !document.getElementById("tela-sessao").hidden,
+        servidores: Boolean(document.querySelector("#servidores:not([hidden]), .camada-servidores:not([hidden])")),
+        saiu: chamadas.filter((c) => /encerrar_sessao|disconnect|sair/.test(c.cmd)).map((c) => c.cmd),
+        rotulo: document.getElementById("trilha-inicio").getAttribute("aria-label"),
+      }));
+      confere("a casinha volta à tela de boas-vindas, sem sair da sessão",
+        inicio.boot && !inicio.sessao && inicio.saiu.length === 0 && inicio.rotulo === "Início", inicio);
+      await aba.screenshot({ path: path.join(saida, `casinha-1440-${sufixo}.png`) });
+    });
+    confere("nenhum erro na página (membros e casinha)", erros.length === 0, erros);
+    await aba.close();
+    servidor.close();
+  }
+
+  await navegador.close();
+  console.log(JSON.stringify(casos, null, 2));
+  console.log(`capturas em ${saida}`);
+  if (!so_capturas && Object.values(casos).some((ok) => !ok)) process.exit(1);
+})().catch((falha) => {
+  console.error(falha);
+  process.exit(1);
+});

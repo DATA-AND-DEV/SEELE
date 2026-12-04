@@ -316,26 +316,43 @@
         // mudança da lista (várias por segundo com alguém falando), e um
         // quadrado novo a cada vez pagaria a leitura da imagem inteira de novo
         // (ver `pintarOFundo`).
+        //
+        // **Cada quadrado é um botão que abre a ficha** (pedido do dono de
+        // 04/12): o mesmo `abrirFichaDaPessoa` da linha da lista aberta, pelo
+        // mesmo alvo (`data-ficha-pessoa`), com o selo e tudo o que a ficha
+        // mostra. Botão de verdade, e não `li` clicável: Tab e Enter chegam.
         const antigos = new Map([...mini.children].map((item) => [item.dataset.pessoaId, item]));
         mini.replaceChildren(...linhas.map((linha) => {
           const item = antigos.get(linha.dataset.pessoaId) ?? document.createElement("li");
           item.dataset.pessoaId = linha.dataset.pessoaId;
+          let botao = item.firstElementChild;
+          if (!botao || botao.tagName !== "BUTTON") {
+            botao = document.createElement("button");
+            botao.type = "button";
+            botao.className = "pessoas-mini-item";
+            item.replaceChildren(botao);
+          }
+          // A ficha é a da linha: o alvo do produto, e o `id` dela sem alvo.
+          botao.dataset.fichaPessoa = linha.querySelector("button[data-ficha-pessoa]")?.dataset.fichaPessoa ?? linha.dataset.pessoaId;
           const quadro = linha.querySelector("[data-pessoa-do-avatar]");
           const nome = (linha.querySelector(".pessoa-nome")?.textContent || "").trim();
           const falando = linha.classList.contains("falando");
-          item.className = "pessoas-mini-item";
-          item.dataset.fala = falando ? "sim" : "nao";
-          item.title = falando ? `${nome} · falando` : nome;
-          item.setAttribute("aria-label", item.title);
+          botao.dataset.fala = falando ? "sim" : "nao";
+          botao.title = falando ? `${nome} · falando` : nome;
+          botao.setAttribute("aria-label", botao.title);
           // A imagem vem da anotação, e não do estilo: ler o estilo de volta
           // devolveria o `data:` inteiro, por pessoa, a cada mudança.
           const imagem = quadro && typeof fundoDe === "function" ? fundoDe(quadro) : null;
           const iniciais = imagem ? "" : (quadro?.dataset.iniciaisDoAvatar || nome).slice(0, 1).toUpperCase();
-          if (typeof pintarOFundo === "function") pintarOFundo(item, imagem);
-          if (item.textContent !== iniciais) item.textContent = iniciais;
+          if (typeof pintarOFundo === "function") pintarOFundo(botao, imagem);
+          if (botao.textContent !== iniciais) botao.textContent = iniciais;
           return item;
         }));
       };
+      mini.addEventListener("click", (evento) => {
+        const alvo = evento.target.closest?.("button[data-ficha-pessoa]");
+        if (alvo && typeof abrirFichaDaPessoa === "function") abrirFichaDaPessoa(alvo.dataset.fichaPessoa);
+      });
       if (roster) new MutationObserver(redesenharMini).observe(roster, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "data-fundo-pendente"] });
       alternar.addEventListener("click", () => {
         if (!sessao) return;

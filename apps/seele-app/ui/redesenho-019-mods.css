@@ -593,7 +593,13 @@
     font-family: var(--seele-mono);
     font-weight: 700;
     font-size: 13px;
+    /* Um botão (abre a ficha da pessoa): sem a borda e o enchimento do navegador. */
+    border: 0;
+    padding: 0;
+    cursor: pointer;
   }
+  .pessoas-mini-item:hover { outline: 1px solid var(--seele-osso-apagado); outline-offset: 2px; }
+  .pessoas-mini-item:focus-visible { outline: 2px solid var(--seele-fosforo); outline-offset: 2px; }
   .pessoas-mini-item[data-fala="sim"] { box-shadow: 0 0 0 2px var(--seele-fosforo); }
 }
 

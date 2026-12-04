@@ -7300,8 +7300,17 @@ $("telemetria").addEventListener("keydown", (evento) => {
 $("pessoas-convidar").addEventListener("click", () => {
   ITENS_DO_MENU_DO_SERVIDOR.find((item) => item.id === "menu-servidor-convidar")?.fazer();
 });
-// Início, no alto da trilha: «Meus servidores» (o mesmo do menu do servidor).
-$("trilha-inicio").addEventListener("click", () => abrirServidores($("trilha-inicio")));
+// **Início, no alto da trilha: a tela de boas-vindas** (pedido do dono de
+// 04/12). Abria «Meus servidores», que o «+» e o menu do servidor já abrem.
+// Agora volta à entrada **sem sair de servidor nenhum** (`irParaAEntradaSemSair`,
+// em `camada-sessoes.js`): as sessões e a voz seguem abertas, e a trilha leva
+// de volta a cada uma.
+$("trilha-inicio").setAttribute("aria-label", FRASES_DAS_SESSOES.voltarAoInicio);
+$("trilha-inicio").title = FRASES_DAS_SESSOES.voltarAoInicio;
+$("trilha-inicio").addEventListener("click", () => {
+  if (typeof irParaAEntradaSemSair === "function") irParaAEntradaSemSair();
+  else abrirServidores($("trilha-inicio"));
+});
 $("lista-linhas").addEventListener("click", alternarCanal);
 
 /**

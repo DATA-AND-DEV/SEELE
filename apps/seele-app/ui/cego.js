@@ -1,15 +1,28 @@
-// **O servidor cego na tela** (ADR 0076): o selo no cabeçalho do servidor, o
-// painel do que ele vê e não vê, a mensagem trancada, o aviso ao dono na
-// primeira chave e o convite com a chave.
+// **O servidor cego na tela** (ADR 0076): o selo no cabeçalho do servidor, a
+// seção CONVITES E SEGURANÇA das Configurações do servidor (o que ele vê e não
+// vê, quem tem a chave, o código do servidor e o convite com a chave), a
+// mensagem trancada e o aviso ao dono na primeira chave.
 //
 // Quem tranca e abre é o Rust (o chaveiro no `Room`, o `seele-core` no fio):
 // aqui só se desenha o que o retrato diz (`snapshot.cego`, `mensagem.cego`).
 // A página usa este mesmo arquivo; a canalização dela é `cego-web.js`.
 //
-// **Quem tem a chave** também mora no painel: a lista que o servidor guarda e
-// o Rust confere (`cego.lista`, `seele_proto::quem_tem_a_chave`). Aqui só se
-// diz o que veio conferido; quando algo não confere, o selo fica vermelho e o
-// painel abre sozinho, uma vez por lista.
+// **Uma seção das Configurações, e não um painel solto** (pedido do dono de
+// 04/12). Até a 2.0.2 isto era um popover pendurado no `body`, que abria
+// sozinho no primeiro aviso ao dono — por cima da tela de entrada, que ainda
+// estava à vista. Agora o selo, o «Convidar pessoas» do menu e dos membros e
+// os dois avisos que abrem sozinhos levam à mesma seção, no grupo ESTE
+// SERVIDOR, montada aqui (como as da casca larga, `larga-casca.js`) para não
+// disputar o `index.html`. Os avisos só a abrem com a sessão à vista.
+//
+// **O link do convite com a chave aparece e fica** (o mesmo pedido): o segredo
+// do `cego=` nunca vai ao servidor nem ao disco, então o link só existe na
+// hora em que nasce. A seção o mostra com COPIAR LINK e guarda, na memória
+// desta janela e só desta sessão, os criados agora, cada um com o seu COPIAR.
+//
+// **Quem tem a chave** também mora aqui: a lista que o servidor guarda e o
+// Rust confere (`cego.lista`, `seele_proto::quem_tem_a_chave`). Quando algo
+// não confere, o selo fica vermelho e a seção abre sozinha, uma vez por lista.
 //
 // Os ganchos fora daqui são dois: `desenharCabecaDoServidor` chama
 // `desenharServidorCego`, e `itemDeMensagem` pergunta a `corpoDaMensagemCega`
@@ -17,16 +30,31 @@
 
 "use strict";
 
-/** O último retrato cego visto, para o painel redesenhar sem esperar outro. */
+/** O último retrato cego visto, para a seção redesenhar sem esperar outro. */
 let retratoCego = null;
-/** Se o aviso ao dono já abriu o painel sozinho (abre uma vez por aviso). */
+/** Se o aviso ao dono já abriu a seção sozinho (abre uma vez por aviso). */
 let avisoAoDonoMostrado = false;
 /** O convite cego pedido agora, esperando o `ConviteCegoCriado`. */
 let conviteCegoNoAr = false;
-/** O código da lista cujo alarme já abriu o painel (abre uma vez por lista). */
+/** O código da lista cujo alarme já abriu a seção (abre uma vez por lista). */
 let alarmeDaListaMostrado = null;
 /** O `snapshot` inteiro, para os nomes de quem não está na lista. */
 let retratoDoServidorCego = null;
+/**
+ * Os links criados nesta sessão, o mais novo primeiro: `{ sessao, itens }`,
+ * cada item `{ link, observacao }`. Só na memória: o link leva o segredo da
+ * chave, que não vai a disco nenhum. Outra sessão começa a lista do zero.
+ */
+let convitesCegosCriados = { sessao: null, itens: [] };
+/** A observação do convite no ar, para o item da lista quando ele voltar. */
+let observacaoDoConviteNoAr = "";
+/** O código do servidor desta sessão: `{ sessao, codigo }`, pedido uma vez. */
+let codigoDoServidorCego = { sessao: undefined, codigo: null };
+
+/** A sessão à vista nesta janela (`base.js`), ou `null` sem sessão. */
+function sessaoDaVistaCega() {
+  return typeof vistaDaJanela === "object" && vistaDaJanela ? (vistaDaJanela.sessao ?? null) : null;
+}
 
 /** O selo «SERVIDOR CEGO», criado ao lado do selo da conexão na primeira vez. */
 function seloDoServidorCego() {
@@ -38,25 +66,154 @@ function seloDoServidorCego() {
   selo.id = "cego-selo";
   selo.type = "button";
   selo.setAttribute("aria-label", FRASES_DO_CEGO.seloRotulo);
-  selo.setAttribute("aria-haspopup", "dialog");
   selo.setAttribute("aria-controls", "cego-painel");
-  selo.addEventListener("click", () => abrirPainelCego(!painelCegoAberto()));
+  selo.addEventListener("click", () => abrirPainelCego(true));
   linha.append(selo);
   return selo;
 }
 
-/** O painel, montado uma vez: o redesenho só troca textos e o escondido. */
+/** Um bloco das Configurações (`server-bloco`), com o nome em cima. */
+function blocoDasConfiguracoesCego(nome, ...filhos) {
+  const bloco = elemento("div", "server-bloco");
+  const topo = elemento("div", "server-bloco-topo");
+  topo.append(elemento("h3", "server-bloco-nome", nome));
+  const corpo = elemento("div", "server-bloco-corpo");
+  corpo.append(...filhos);
+  bloco.append(topo, corpo);
+  return bloco;
+}
+
+/** Uma linha rotulada de A PORTA: o rótulo, o campo só de leitura e o COPIAR. */
+function linhaDeCopiarCego({ rotulo, rotuloDoCampo, copiar, classeDoCampo = "" }) {
+  const linha = elemento("div", "porta-linha porta-linha-rotulada");
+  const campo = elemento("input", `convite-link ${classeDoCampo}`.trim());
+  campo.readOnly = true;
+  campo.spellcheck = false;
+  campo.setAttribute("aria-label", rotuloDoCampo);
+  const botao = elemento("button", "botao-fantasma", copiar);
+  botao.type = "button";
+  botao.addEventListener("click", () => copiarCampoCego(campo, botao, copiar));
+  linha.append(elemento("span", "rotulo", rotulo), campo, botao);
+  return { linha, campo, botao };
+}
+
+/**
+ * A seção, montada uma vez: o botão no grupo ESTE SERVIDOR, logo antes de
+ * ENTRADA, e o painel na coluna da direita. O redesenho só troca textos e o
+ * escondido. `null` numa casca sem as Configurações.
+ */
 function painelCego() {
   let painel = $("cego-painel");
   if (painel) return painel;
-  painel = elemento("section", "cego-painel");
+  const coluna = document.querySelector("#tela-server .server-painel");
+  const vizinho = $("secao-porta-item");
+  if (!coluna || !vizinho) return null;
+
+  const botao = elemento("button", "server-secao");
+  botao.id = "secao-cego";
+  botao.type = "button";
+  botao.dataset.painel = "cego-painel";
+  botao.dataset.titulo = FRASES_DO_CEGO.secaoTitulo;
+  botao.dataset.sub = FRASES_DO_CEGO.secaoSub;
+  botao.addEventListener("click", () => abrirSecao("secao-cego"));
+  const icone = elemento("span", "server-secao-icone");
+  icone.dataset.glifo = "chave";
+  if (typeof glifo === "function") icone.append(glifo("chave"));
+  const texto = elemento("span", "server-secao-texto");
+  texto.append(elemento("span", "server-secao-nome", FRASES_DO_CEGO.secaoNome));
+  botao.append(icone, texto);
+  const item = elemento("li");
+  item.id = "secao-cego-item";
+  item.hidden = true;
+  item.append(botao);
+  vizinho.before(item);
+
+  painel = elemento("section", "server-painel-secao cego-painel");
   painel.id = "cego-painel";
   painel.hidden = true;
-  painel.setAttribute("role", "dialog");
-  painel.setAttribute("aria-labelledby", "cego-painel-titulo");
+  painel.setAttribute("aria-labelledby", "secao-cego");
+  painel.append(blocoDoConviteCego(), blocoDaPrivacidadeCega());
+  coluna.append(painel);
+  return painel;
+}
 
-  const titulo = elemento("h2", "cego-titulo", FRASES_DO_CEGO.titulo);
-  titulo.id = "cego-painel-titulo";
+/**
+ * **Convidar pessoas**: o código do servidor, o «para quem», CRIAR LINK, o
+ * link que volta com COPIAR LINK e a lista dos criados agora.
+ */
+function blocoDoConviteCego() {
+  const doCodigo = linhaDeCopiarCego({
+    rotulo: FRASES_DO_CEGO.codigoDoServidor,
+    rotuloDoCampo: FRASES_DO_CEGO.codigoDoServidor,
+    copiar: FRASES_DO_CEGO.copiarCodigo,
+    classeDoCampo: "convite-codigo",
+  });
+  const codigo = doCodigo.linha;
+  codigo.id = "cego-codigo-linha";
+  doCodigo.campo.id = "cego-codigo";
+  codigo.hidden = true;
+
+  const convite = elemento("div", "cego-convite");
+  convite.id = "cego-convite";
+  convite.hidden = true;
+  const campo = elemento("input", "cego-campo");
+  campo.id = "cego-convite-para-quem";
+  campo.type = "text";
+  campo.autocomplete = "off";
+  campo.placeholder = FRASES_DO_CEGO.paraQuemExemplo;
+  const rotulo = elemento("label", "rotulo", FRASES_DO_CEGO.paraQuem);
+  rotulo.htmlFor = campo.id;
+  const criar = elemento("button", "botao", FRASES_DO_CEGO.criarLink);
+  criar.type = "button";
+  criar.id = "cego-convite-criar";
+  const linhaDoPedido = elemento("div", "porta-linha porta-linha-rotulada cego-convite-pedido");
+  linhaDoPedido.append(rotulo, campo, criar);
+  const situacao = elemento("p", "nota cego-convite-situacao");
+  situacao.id = "cego-convite-situacao";
+  situacao.setAttribute("aria-live", "polite");
+  const doLink = linhaDeCopiarCego({
+    rotulo: FRASES_DO_CEGO.linkRotulo,
+    rotuloDoCampo: FRASES_DO_CEGO.linkRotulo,
+    copiar: FRASES_DO_CEGO.copiarLink,
+  });
+  const link = doLink.linha;
+  link.id = "cego-convite-link-linha";
+  doLink.campo.id = "cego-convite-link";
+  doLink.botao.id = "cego-convite-link-copiar";
+  link.hidden = true;
+  const criados = elemento("div", "cego-criados");
+  criados.id = "cego-criados";
+  criados.hidden = true;
+  const listaDosCriados = elemento("ul", "cego-criados-lista");
+  listaDosCriados.id = "cego-criados-lista";
+  criados.append(elemento("p", "rotulo cego-criados-titulo", FRASES_DO_CEGO.criadosAgora), listaDosCriados,
+    elemento("p", "nota", FRASES_DO_CEGO.naoGuarda));
+
+  criar.addEventListener("click", () => {
+    if (conviteCegoNoAr) return;
+    conviteCegoNoAr = true;
+    observacaoDoConviteNoAr = campo.value.trim();
+    situacao.textContent = FRASES_DO_CEGO.criando;
+    link.hidden = true;
+    invoke("criar_convite_cego", { observacao: observacaoDoConviteNoAr, entraDireto: true }).catch((falha) => {
+      conviteCegoNoAr = false;
+      situacao.textContent = fraseDaFalhaCega(falha);
+    });
+  });
+
+  convite.append(elemento("p", "nota", FRASES_DO_CEGO.convidarExplicacao), linhaDoPedido, situacao, link, criados);
+  const semConvite = elemento("p", "nota cego-sem-convite");
+  semConvite.id = "cego-sem-convite";
+  semConvite.hidden = true;
+  return blocoDasConfiguracoesCego(FRASES_DO_CEGO.convidarTitulo, codigo, convite, semConvite);
+}
+
+/**
+ * **O servidor cego**: o estado da chave neste aparelho, o resumo curto do que
+ * o servidor vê e não vê, o aviso ao dono, a recusa, quem tem a chave e o
+ * resto em SAIBA MAIS.
+ */
+function blocoDaPrivacidadeCega() {
   const estado = elemento("p", "cego-estado");
   estado.id = "cego-estado";
   estado.setAttribute("aria-live", "polite");
@@ -65,7 +222,7 @@ function painelCego() {
   aviso.id = "cego-aviso-ao-dono";
   aviso.hidden = true;
   aviso.setAttribute("role", "alert");
-  const entendi = elemento("button", "cego-botao", FRASES_DO_CEGO.entendi);
+  const entendi = elemento("button", "botao-fantasma", FRASES_DO_CEGO.entendi);
   entendi.type = "button";
   entendi.addEventListener("click", () => {
     invoke("dispensar_aviso_cego").catch((falha) => console.warn("dispensar_aviso_cego:", falha));
@@ -81,80 +238,31 @@ function painelCego() {
   recusa.hidden = true;
   recusa.setAttribute("role", "status");
 
-  painel.append(
-    titulo,
-    elemento("p", "cego-texto", FRASES_DO_CEGO.explicacao),
-    elemento("p", "cego-texto cego-texto-ve", FRASES_DO_CEGO.oQueVe),
+  const quem = blocoDeQuemTemAChave();
+  const saibaMais = elemento("details", "porta-detalhes cego-saiba-mais");
+  saibaMais.id = "cego-saiba-mais";
+  saibaMais.append(
+    elemento("summary", "", FRASES_DO_CEGO.saibaMais),
+    elemento("p", "nota", FRASES_DO_CEGO.explicacao),
+    elemento("p", "nota", FRASES_DO_CEGO.oQueVe),
+  );
+  // A explicação da lista desce para SAIBA MAIS: o id continua o mesmo, e
+  // `desenharQuemTemAChave` a mostra e esconde onde ela estiver.
+  const explicacaoDaLista = quem.querySelector("#cego-quem-explicacao");
+  if (explicacaoDaLista) {
+    explicacaoDaLista.className = "nota";
+    saibaMais.append(explicacaoDaLista);
+  }
+
+  return blocoDasConfiguracoesCego(
+    FRASES_DO_CEGO.titulo,
     estado,
+    elemento("p", "nota cego-resumo", FRASES_DO_CEGO.resumo),
     aviso,
     recusa,
-    blocoDeQuemTemAChave(),
-    blocoDoConviteCego(),
+    quem,
+    saibaMais,
   );
-
-  const fechar = elemento("button", "cego-botao cego-fechar", FRASES_DO_CEGO.fechar);
-  fechar.type = "button";
-  fechar.addEventListener("click", () => abrirPainelCego(false));
-  painel.append(fechar);
-  painel.addEventListener("keydown", (evento) => {
-    if (evento.key === "Escape") abrirPainelCego(false);
-  });
-  document.body.append(painel);
-  return painel;
-}
-
-/** O convite com a chave: para quem, o botão, e o link que volta. */
-function blocoDoConviteCego() {
-  const bloco = elemento("div", "cego-convite");
-  bloco.id = "cego-convite";
-  bloco.hidden = true;
-  const campo = elemento("input", "cego-campo");
-  campo.id = "cego-convite-para-quem";
-  campo.type = "text";
-  campo.autocomplete = "off";
-  const rotulo = elemento("label", "cego-rotulo", FRASES_DO_CEGO.paraQuem);
-  rotulo.htmlFor = campo.id;
-  const criar = elemento("button", "cego-botao", FRASES_DO_CEGO.criarLink);
-  criar.type = "button";
-  criar.id = "cego-convite-criar";
-  const situacao = elemento("p", "cego-convite-situacao");
-  situacao.id = "cego-convite-situacao";
-  situacao.setAttribute("aria-live", "polite");
-  const link = elemento("input", "cego-campo cego-link");
-  link.id = "cego-convite-link";
-  link.type = "text";
-  link.readOnly = true;
-  link.hidden = true;
-  link.setAttribute("aria-label", FRASES_DO_CEGO.convidarTitulo);
-  const copiar = elemento("button", "cego-botao", FRASES_DO_CEGO.copiar);
-  copiar.type = "button";
-  copiar.id = "cego-convite-copiar";
-  copiar.hidden = true;
-  copiar.addEventListener("click", () => copiarLinkCego(link.value));
-
-  criar.addEventListener("click", () => {
-    if (conviteCegoNoAr) return;
-    conviteCegoNoAr = true;
-    situacao.textContent = FRASES_DO_CEGO.criando;
-    link.hidden = true;
-    copiar.hidden = true;
-    invoke("criar_convite_cego", { observacao: campo.value.trim(), entraDireto: true }).catch((falha) => {
-      conviteCegoNoAr = false;
-      situacao.textContent = fraseDaFalhaCega(falha);
-    });
-  });
-
-  bloco.append(
-    elemento("h3", "cego-subtitulo", FRASES_DO_CEGO.convidarTitulo),
-    elemento("p", "cego-texto", FRASES_DO_CEGO.convidarExplicacao),
-    rotulo,
-    campo,
-    criar,
-    situacao,
-    link,
-    copiar,
-  );
-  return bloco;
 }
 
 /** **Quem tem a chave**: o resumo, os avisos, as pessoas e os detalhes. */
@@ -340,55 +448,140 @@ function fraseDaFalhaCega(falha) {
   return FRASES_DO_CEGO.recusaDesconhecida;
 }
 
-/** Copia o link; sem a área de transferência, ele fica no campo para copiar à mão. */
-async function copiarLinkCego(link) {
-  const situacao = $("cego-convite-situacao");
-  try {
-    await navigator.clipboard.writeText(link);
-    if (situacao) situacao.textContent = FRASES_DO_CEGO.linkPronto;
-  } catch {
-    if (situacao) situacao.textContent = FRASES_DO_CEGO.linkSemCopia;
-    $("cego-convite-link")?.select();
+/**
+ * Copia um campo e diz no botão, por dois segundos, que copiou. Pelo
+ * `copiarLink` de A PORTA (`camada-portaria.js`) quando ele existe: no
+ * WKWebView do macOS a área de transferência é negada, e ele cai no comando
+ * antigo e, por fim, deixa o link selecionado com a tecla de copiar no botão.
+ */
+async function copiarCampoCego(campo, botao, rotulo) {
+  if (!campo.value) return;
+  if (typeof copiarLink === "function") {
+    await copiarLink(campo, botao);
+  } else {
+    campo.select();
+    try {
+      await navigator.clipboard.writeText(campo.value);
+      botao.textContent = FRASES_DO_CEGO.copiado;
+    } catch {
+      botao.textContent = rotulo;
+    }
   }
+  if (botao.textContent === "copiado") botao.textContent = FRASES_DO_CEGO.copiado;
+  clearTimeout(botao._voltaDoRotulo);
+  botao._voltaDoRotulo = setTimeout(() => {
+    botao.textContent = rotulo;
+  }, 2000);
 }
 
 function painelCegoAberto() {
   const painel = $("cego-painel");
-  return Boolean(painel && !painel.hidden);
+  return Boolean(painel && !painel.hidden && !$("tela-server").hidden);
 }
 
-/** Abre ou fecha o painel. Aberto, o foco vai ao título; fechado, volta ao selo. */
+/**
+ * Abre a seção nas Configurações do servidor, ou a fecha (fechando as
+ * Configurações, se é ela que está à vista). Devolve a abertura, para quem
+ * quer pôr o foco depois dela.
+ */
 function abrirPainelCego(abrir) {
   const painel = painelCego();
-  const selo = $("cego-selo");
-  painel.hidden = !abrir;
-  if (selo) selo.setAttribute("aria-expanded", String(abrir));
-  if (abrir) {
-    desenharPainelCego(retratoCego);
-    const titulo = $("cego-painel-titulo");
-    if (titulo) {
-      titulo.tabIndex = -1;
-      titulo.focus();
-    }
-  } else if (selo && painel.contains(document.activeElement)) {
-    selo.focus();
+  if (!painel) return Promise.resolve();
+  if (!abrir) {
+    if (painelCegoAberto() && typeof fecharServer === "function") fecharServer();
+    return Promise.resolve();
   }
+  desenharPainelCego(retratoCego);
+  const selo = $("cego-selo");
+  if (selo) selo.setAttribute("aria-expanded", "true");
+  // **No celular as Configurações são a aba AJUSTES** (`celular-ajustes.js`):
+  // entrar na aba abre a camada na lista das seções; depois dela, esta seção
+  // e a página dela, que é o que a pessoa pediu.
+  const abrirAba = globalThis.CELULAR?.ajudante?.("abrirAba") ?? null;
+  if (abrirAba) {
+    if ($("tela-server").hidden) abrirAba("ajustes");
+    return new Promise((pronto) => setTimeout(pronto, 0)).then(() => {
+      abrirSecao("secao-cego");
+      $("tela-server").setAttribute("data-cel-pagina", "secao");
+    });
+  }
+  if (!$("tela-server").hidden) {
+    abrirSecao("secao-cego");
+    return Promise.resolve();
+  }
+  // O padrão do menu do servidor: a camada na porta do servidor, e a seção
+  // logo depois (`abrirServer` reabre a que estiver marcada quando terminar).
+  const abrindo = abrirServer("tela-sessao", "servidor");
+  abrirSecao("secao-cego");
+  return Promise.resolve(abrindo).catch((falha) => console.warn("convites e segurança:", falha));
 }
 
 /**
  * **«Convidar pessoas» num servidor cego** (o item do menu do servidor e o
- * botão sob a lista de membros, `menu-servidor.js`): o painel do selo com o
- * convite com a chave, e o foco no «Para quem». Nunca o link de A PORTA, que
- * não leva a chave. Sem a chave neste aparelho, o painel diz por que ainda
- * não dá para convidar.
+ * botão sob a lista de membros, `menu-servidor.js`): a seção com o convite
+ * com a chave, e o foco no «Para quem». Nunca o link de A PORTA, que não leva
+ * a chave. Sem a chave neste aparelho, a seção diz por que ainda não dá.
  */
 function abrirConviteCego() {
-  abrirPainelCego(true);
-  const campo = $("cego-convite-para-quem");
-  if (campo && !$("cego-convite").hidden) campo.focus();
+  const focar = () => {
+    const campo = $("cego-convite-para-quem");
+    if (campo && !$("cego-convite").hidden) campo.focus();
+  };
+  focar();
+  return abrirPainelCego(true).then(focar);
 }
 
-/** O que muda no painel com o retrato. */
+/** Pede o código do servidor desta sessão, uma vez por sessão. */
+function pedirOCodigoDoServidorCego() {
+  const sessao = sessaoDaVistaCega();
+  if (codigoDoServidorCego.sessao === sessao) return;
+  codigoDoServidorCego = { sessao, codigo: null };
+  if (sessao === null) return;
+  invoke("codigo_do_servidor_da_sessao")
+    .then((codigo) => {
+      if (codigoDoServidorCego.sessao !== sessao) return;
+      codigoDoServidorCego.codigo = typeof codigo === "string" && codigo ? codigo : null;
+      desenharOCodigoDoServidorCego();
+    })
+    .catch((falha) => {
+      if (falha !== "NotConnected") console.warn("codigo_do_servidor_da_sessao:", falha);
+    });
+}
+
+function desenharOCodigoDoServidorCego() {
+  const linha = $("cego-codigo-linha");
+  if (!linha) return;
+  const codigo = codigoDoServidorCego.sessao === sessaoDaVistaCega() ? codigoDoServidorCego.codigo : null;
+  linha.hidden = !codigo;
+  if (codigo && $("cego-codigo").value !== codigo) $("cego-codigo").value = codigo;
+}
+
+/** A lista dos links criados nesta sessão, cada um com o seu COPIAR. */
+function desenharOsConvitesCriados() {
+  const caixa = $("cego-criados");
+  if (!caixa) return;
+  if (convitesCegosCriados.sessao !== sessaoDaVistaCega()) {
+    convitesCegosCriados = { sessao: sessaoDaVistaCega(), itens: [] };
+    const ultimo = $("cego-convite-link-linha");
+    if (ultimo) ultimo.hidden = true;
+  }
+  const itens = convitesCegosCriados.itens;
+  caixa.hidden = itens.length === 0;
+  const lista = $("cego-criados-lista");
+  lista.replaceChildren(...itens.map(({ link, observacao }) => {
+    const item = elemento("li", "cego-criado");
+    const daLinha = linhaDeCopiarCego({
+      rotulo: observacao || FRASES_DO_CEGO.semObservacao,
+      rotuloDoCampo: FRASES_DO_CEGO.linkDe(observacao),
+      copiar: FRASES_DO_CEGO.copiarLink,
+    });
+    daLinha.campo.value = link;
+    item.append(daLinha.linha);
+    return item;
+  }));
+}
+
+/** O que muda na seção com o retrato. */
 function desenharPainelCego(cego) {
   const painel = $("cego-painel");
   if (!painel || !cego) return;
@@ -405,8 +598,31 @@ function desenharPainelCego(cego) {
   const fraseDaRecusa = cego.recusa ? (FRASES_DO_CEGO.recusas[cego.recusa] ?? FRASES_DO_CEGO.recusaDesconhecida) : "";
   recusa.hidden = !fraseDaRecusa;
   if (recusa.textContent !== fraseDaRecusa) recusa.textContent = fraseDaRecusa;
-  $("cego-convite").hidden = !cego.tem_a_chave;
+  // Quem convida é quem tem a chave e administra o servidor (o servidor
+  // confere `AdministerServer`); quem hospeda também. Os outros leem o porquê.
+  const podeConvidar = retratoDoServidorCego?.may_customise_server === true
+    || (typeof hospedaEsteServidor === "function" && hospedaEsteServidor());
+  $("cego-convite").hidden = !(cego.tem_a_chave && podeConvidar);
+  const semConvite = $("cego-sem-convite");
+  const porque = !podeConvidar ? FRASES_DO_CEGO.semPermissaoParaConvidar : !cego.tem_a_chave ? FRASES_DO_CEGO.semAChaveParaConvidar : "";
+  semConvite.hidden = !porque;
+  if (semConvite.textContent !== porque) semConvite.textContent = porque;
+  // Uma recusa ao pedido de convite tira o «Criando o link…» do ar.
+  if (conviteCegoNoAr && cego.recusa) {
+    conviteCegoNoAr = false;
+    $("cego-convite-situacao").textContent = fraseDaRecusa;
+  }
+  pedirOCodigoDoServidorCego();
+  desenharOCodigoDoServidorCego();
+  desenharOsConvitesCriados();
   desenharQuemTemAChave(cego);
+}
+
+/** Abre a seção sozinho só com a sessão à vista: nunca por cima da entrada. */
+function abrirSozinhoComASessaoAVista() {
+  if ($("tela-sessao")?.hidden !== false) return false;
+  if (!painelCegoAberto()) abrirPainelCego(true);
+  return true;
 }
 
 /**
@@ -417,10 +633,15 @@ function desenharServidorCego(snapshot) {
   const cego = snapshot?.cego ?? null;
   retratoCego = cego;
   retratoDoServidorCego = snapshot ?? null;
+  const item = $("secao-cego-item");
   if (!cego) {
     const selo = $("cego-selo");
     if (selo) selo.hidden = true;
-    if (painelCegoAberto()) abrirPainelCego(false);
+    if (item) item.hidden = true;
+    // Sem servidor cego, a seção some; aberta, a camada volta à primeira.
+    if ($("secao-cego")?.getAttribute("aria-current") === "true" && $("cego-painel") && !$("cego-painel").hidden) {
+      abrirSecao("secao-audio");
+    }
     avisoAoDonoMostrado = false;
     return;
   }
@@ -435,21 +656,22 @@ function desenharServidorCego(snapshot) {
     selo.setAttribute("aria-label", alarme ? FRASES_DO_CEGO.seloRotuloComAlarme : FRASES_DO_CEGO.seloRotulo);
   }
   painelCego();
+  if ($("secao-cego-item")) $("secao-cego-item").hidden = false;
   desenharPainelCego(cego);
-  // **O aviso ao dono abre o painel sozinho, uma vez**: é a única hora em
-  // que dá para guardar a chave noutro aparelho antes de precisar dela.
+  // **O aviso ao dono abre a seção sozinho, uma vez**: é a única hora em que
+  // dá para guardar a chave noutro aparelho antes de precisar dela. Com a
+  // sessão à vista: o retrato chega antes de a tela de entrada sair, e o
+  // aviso espera o próximo.
   if (cego.aviso_ao_dono && !avisoAoDonoMostrado) {
-    avisoAoDonoMostrado = true;
-    abrirPainelCego(true);
+    avisoAoDonoMostrado = abrirSozinhoComASessaoAVista();
   }
   if (!cego.aviso_ao_dono) avisoAoDonoMostrado = false;
-  // **O alarme da lista também abre o painel sozinho**, uma vez por lista: é
+  // **O alarme da lista também abre a seção sozinho**, uma vez por lista: é
   // quando alguém estranho pode estar lendo, e o aviso não pode ficar
   // escondido atrás de um clique.
   if (listaComAlarme(cego.lista)) {
-    if (alarmeDaListaMostrado !== cego.lista.codigo) {
+    if (alarmeDaListaMostrado !== cego.lista.codigo && abrirSozinhoComASessaoAVista()) {
       alarmeDaListaMostrado = cego.lista.codigo;
-      if (!painelCegoAberto()) abrirPainelCego(true);
     }
   } else {
     alarmeDaListaMostrado = null;
@@ -469,24 +691,36 @@ function corpoDaMensagemCega(mensagem) {
 }
 
 // O convite que o servidor criou volta com o segredo (que ele nunca viu):
-// o link sai do Rust, com o endereço e a impressão desta sessão.
+// o link sai do Rust, com o endereço e a impressão desta sessão. Ele aparece
+// no campo LINK DE CONVITE, vai para a lista dos criados agora e é copiado.
 listen("seele://event", (evento) => {
   const criado = evento?.payload?.ConviteCegoCriado;
   if (!criado) return;
   conviteCegoNoAr = false;
+  const observacao = observacaoDoConviteNoAr;
+  observacaoDoConviteNoAr = "";
   invoke("link_do_convite_cego", { token: criado.token, segredo: criado.segredo ?? null })
     .then((link) => {
+      painelCego();
+      desenharOsConvitesCriados();
+      convitesCegosCriados.itens.unshift({ link, observacao });
+      desenharOsConvitesCriados();
       const campo = $("cego-convite-link");
-      const copiar = $("cego-convite-copiar");
-      if (campo) {
-        campo.value = link;
-        campo.hidden = false;
-      }
-      if (copiar) copiar.hidden = false;
-      return copiarLinkCego(link);
+      const linha = $("cego-convite-link-linha");
+      const situacao = $("cego-convite-situacao");
+      const para = $("cego-convite-para-quem");
+      if (para) para.value = "";
+      if (!campo || !linha) return null;
+      campo.value = link;
+      linha.hidden = false;
+      if (situacao) situacao.textContent = FRASES_DO_CEGO.linkPronto;
+      return copiarCampoCego(campo, $("cego-convite-link-copiar"), FRASES_DO_CEGO.copiarLink);
     })
     .catch((falha) => {
       const situacao = $("cego-convite-situacao");
       if (situacao) situacao.textContent = fraseDaFalhaCega(falha);
     });
 });
+
+// A seção existe desde o começo (escondida), para o selo e o menu a acharem.
+painelCego();

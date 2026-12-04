@@ -471,8 +471,48 @@ function cartaoDoConvite(convite, hospedagem) {
   texto.append(titulo, meta);
   const topo = elemento("div", "portaria-topo");
   topo.append(texto, acoes);
-  linha.append(topo, quem);
+  linha.append(topo);
+  // **O link à vista** (pedido do dono de 04/12, «não mostra os links»): o
+  // COPIAR sozinho não deixava ver o que ia ser mandado. Só no que vale: o
+  // link de um convite desativado, vencido ou esgotado não abre mais nada.
+  if (vale) linha.append(campoDoLinkDoConvite(convite.link, FRASES_DO_CONVITE.linkDe(observacao)));
+  linha.append(quem);
   return linha;
+}
+
+/** O link de um convite, num campo só de leitura que se seleciona inteiro ao clicar. */
+function campoDoLinkDoConvite(link, rotulo) {
+  const campo = elemento("input", "convite-link portaria-convite-link");
+  campo.readOnly = true;
+  campo.spellcheck = false;
+  campo.value = link;
+  campo.setAttribute("aria-label", rotulo);
+  campo.addEventListener("focus", () => campo.select());
+  return campo;
+}
+
+/**
+ * **O convite que acabou de nascer, logo abaixo do CRIAR CONVITE**, com o
+ * COPIAR. Antes o link ia só para o campo «Convite» de A PORTA, noutra tela,
+ * e a portaria dizia «o link no campo Convite agora leva este convite» sem
+ * mostrá-lo: o dono criava e não achava o link (04/12).
+ */
+function mostrarOConviteCriado(link, observacao) {
+  let bloco = $("portaria-convite-criado");
+  if (!bloco) {
+    bloco = elemento("div", "porta-linha porta-linha-rotulada portaria-convite-criado");
+    bloco.id = "portaria-convite-criado";
+    const campo = campoDoLinkDoConvite("", FRASES_DO_CONVITE.linkCriado);
+    campo.id = "portaria-convite-criado-link";
+    const copiar = botao(FRASES_DO_CONVITE.copiar, () => copiarOConvite(campo.value));
+    copiar.id = "portaria-convite-criado-copiar";
+    bloco.append(elemento("span", "rotulo", FRASES_DO_CONVITE.linkCriado), campo, copiar);
+    $("portaria-convite-nota").after(bloco);
+  }
+  const campo = $("portaria-convite-criado-link");
+  campo.value = link;
+  campo.setAttribute("aria-label", FRASES_DO_CONVITE.linkDe(observacao));
+  bloco.hidden = false;
 }
 
 /** Copia o link de um convite da lista, pelo mesmo caminho dos campos. */
@@ -1010,15 +1050,15 @@ $("portaria-gerar").addEventListener("click", () => {
     return;
   }
   fechando(async () => {
-    // O link inteiro cai no campo de convite que já existe, em vez de numa
-    // caixa nova: é de lá que quem hospeda já copia, e um segundo lugar para
-    // copiar um link é um lugar a mais para copiar o link errado. A lista de
-    // CONVITES também o tem, com o COPIAR de cada um.
+    // O link inteiro aparece logo abaixo do botão, com o COPIAR, e vai
+    // também para o campo «Convite» de A PORTA (o mesmo link nos dois, por
+    // `guardarOLinkDaPorta`). A lista de CONVITES o mostra com o COPIAR.
     const link = await invoke("criar_convite_do_server", {
       observacao: observacao.value.trim(),
       termos,
     });
     guardarOLinkDaPorta(link);
+    mostrarOConviteCriado(link, observacao.value.trim());
     observacao.value = "";
     anunciar(FRASES_DO_CONVITE.gerado(termos.entra_direto));
   });

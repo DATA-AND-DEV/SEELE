@@ -2303,8 +2303,11 @@ const FRASES_DO_CONVITE = Object.freeze({
     `Para tirar alguém, use a caixa de moderação.`,
   gerado: (direto) =>
     direto
-      ? "Convite criado: quem tiver o link entra direto. O link no campo «Convite» agora leva este convite."
-      : "Convite criado: quem tiver o link espera a sua aprovação. O link no campo «Convite» agora leva este convite.",
+      ? "Convite criado: quem tiver o link entra direto. O link está logo abaixo, para copiar."
+      : "Convite criado: quem tiver o link espera a sua aprovação. O link está logo abaixo, para copiar.",
+  // O campo do link, à vista no convite criado e em cada convite da lista.
+  linkCriado: "Link do convite",
+  linkDe: (observacao) => (observacao ? `Link do convite «${observacao}»` : "Link do convite"),
   usosInvalidos: "Digite quantas vezes o convite pode ser usado.\nUm número inteiro, de 1 para cima.",
   // O estado da camada COMO SE ENTRA, em palavras.
   camada: (valendo) =>
@@ -2826,6 +2829,9 @@ function fraseDaFalhaDaCamera(falha) {
  * desenho (as marcas VOZ, AQUI, o número) é a metade que se vê de relance.
  */
 const FRASES_DAS_SESSOES = Object.freeze({
+  // A casinha no alto da trilha (04/12): volta à tela de boas-vindas sem
+  // sair de servidor nenhum. «Meus servidores» é do menu do servidor e do «+».
+  voltarAoInicio: "Início",
   marcaVoz: "Voz",
   marcaAqui: "Neste servidor",
   /** A vista dedicada da ligação pessoal (0.17). */
@@ -5736,16 +5742,35 @@ const FRASES_DO_CEGO = Object.freeze({
   avisoAoDonoTitulo: "Você criou a chave deste servidor",
   avisoAoDono: "Se todos os aparelhos com a chave se perderem, o histórico não volta: o servidor não tem a chave.",
   entendi: "Entendi",
-  fechar: "Fechar",
-  convidarTitulo: "Convidar com a chave",
+  // **A seção CONVITES E SEGURANÇA** (Configurações do servidor, 04/12): o
+  // nome no índice, o título e o subtítulo que o cabeçalho da camada mostra.
+  secaoNome: "Convites e segurança",
+  secaoTitulo: "Convites e segurança",
+  secaoSub: "O código deste servidor, os links de convite e quem tem a chave",
+  // O que o servidor vê e não vê, curto; o resto (`explicacao`, `oQueVe`)
+  // fica em SAIBA MAIS.
+  resumo: "Mensagens, voz e tela ficam trancadas com a chave do grupo. O servidor vê quem está conectado, de onde e quando, mas não o conteúdo.",
+  saibaMais: "Saiba mais",
+  convidarTitulo: "Convidar pessoas",
+  codigoDoServidor: "Código do servidor",
+  copiarCodigo: "Copiar código",
+  copiarLink: "Copiar link",
+  copiado: "Copiado",
+  linkRotulo: "Link de convite",
+  linkDe: (observacao) => (observacao ? `Link de convite para ${observacao}` : "Link de convite"),
   convidarExplicacao:
-    "O link leva a chave junto. Mande só para quem vai entrar: quem tiver o link consegue ler a conversa.",
-  paraQuem: "Para quem (só você vê)",
+    "Cada link leva a chave do grupo e vale para uma pessoa entrar. Mande só para quem vai entrar.",
+  paraQuem: "Para quem",
+  paraQuemExemplo: "Ex.: Ana",
   criarLink: "Criar link",
   criando: "Criando o link…",
-  linkPronto: "Link pronto e copiado. Ele vale para uma pessoa entrar.",
-  linkSemCopia: "Link pronto. Copie e mande para quem vai entrar.",
-  copiar: "Copiar",
+  linkPronto: "Link criado. Copie e mande para quem vai entrar.",
+  criadosAgora: "Links criados agora",
+  semObservacao: "Sem nome",
+  // Por que a lista é só desta sessão: o segredo do `cego=` não vai a disco.
+  naoGuarda: "Por segurança, o SEELE não guarda estes links: eles somem quando você sair do servidor. Os já mandados continuam valendo.",
+  semAChaveParaConvidar: "Para criar um link de convite, este aparelho precisa da chave do grupo.",
+  semPermissaoParaConvidar: "Só quem administra o servidor cria links de convite.",
   // O que o servidor recusou (`RecusaCega`), dito no painel.
   recusas: Object.freeze({
     EpocaFora: "A chave do grupo acabou de trocar. Tente de novo.",

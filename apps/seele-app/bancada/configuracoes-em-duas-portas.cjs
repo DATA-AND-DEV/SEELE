@@ -311,7 +311,9 @@ function lerATela() {
       painel: visivel(document.getElementById("cego-painel")),
       convite: visivel(document.getElementById("cego-convite")),
       foco: document.activeElement?.id ?? null,
-      porta: visivel(document.getElementById("tela-server")),
+      // Desde 04/12 o convite com a chave é uma seção das Configurações
+      // (CONVITES E SEGURANÇA): o que não pode abrir é A PORTA.
+      porta: visivel(document.getElementById("painel-porta")),
     };
   });
   const fecharOPainelCego = () => aba.evaluate(() => abrirPainelCego(false));

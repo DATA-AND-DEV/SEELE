@@ -865,3 +865,22 @@
   /* O número já está na lista: o chip do estado sai da caixa (ele é `aria-hidden`). */
   .portaria-cabeca > .portaria-chip { display: none; }
 }
+
+/* **O link à vista** (04/12): o do convite que acabou de nascer, logo abaixo
+   do CRIAR CONVITE, e o de cada convite que vale, na lista. O campo é o
+   `.convite-link` de A PORTA; aqui só a largura e a margem. */
+.portaria-convite-criado {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.portaria-convite-criado[hidden] { display: none; }
+.portaria-convite-criado .convite-link { flex: 1 1 220px; min-width: 0; }
+.portaria-convite-link {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+}

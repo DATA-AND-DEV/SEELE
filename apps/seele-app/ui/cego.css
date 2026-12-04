@@ -37,28 +37,27 @@ div.canais-servidor:has(> #menu-servidor-abrir) .cego-selo {
 
 .cego-painel {
   /* Os nomes que as regras deste arquivo usam desde a 2.0.0, ligados aos
-     tokens do Frequência (`tokens.css`): sem isto o painel caía no `Canvas`
-     do navegador, branco sobre o grafite. */
+     tokens do Frequência (`tokens.css`). Desde 04/12 o painel é a seção
+     CONVITES E SEGURANÇA das Configurações do servidor (`cego.js`), e não um
+     popover: a caixa, a posição e a sombra são as da camada. */
   --borda: var(--seele-linha-forte);
   --fundo: var(--seele-negro-painel);
   --texto: var(--seele-osso);
   --alerta: var(--seele-vermelho-alerta);
   --foco: var(--seele-laranja-nerv);
   --mono: var(--seele-pilha-mono);
-  position: fixed;
-  top: 64px;
-  left: 72px;
-  z-index: 60;
-  width: min(420px, calc(100vw - 96px));
-  max-height: calc(100vh - 96px);
-  overflow: auto;
-  padding: 16px;
-  border: 1px solid var(--borda, currentColor);
-  border-radius: 8px;
-  background: var(--fundo, Canvas);
-  color: var(--texto, CanvasText);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
+
+/* A linha do «para quem»: o campo ocupa o que sobra, o CRIAR LINK ao lado. */
+.cego-convite-pedido .cego-campo { flex: 1 1 200px; width: auto; margin-bottom: 0; }
+.cego-convite-situacao:empty { display: none; }
+.cego-criados { margin-top: 12px; }
+.cego-criado { margin: 0; }
+.cego-sem-convite { margin: 8px 0 0; }
+.cego-criados-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cego-criados-titulo { margin: 0 0 6px; }
+.cego-saiba-mais { margin-top: 12px; }
+.cego-resumo { margin: 0 0 8px; }
 
 .cego-painel[hidden],
 .cego-painel [hidden] {
@@ -322,3 +321,17 @@ div.canais-servidor:has(> #menu-servidor-abrir) .cego-selo {
     max-height: calc(100vh - 72px);
   }
 }
+
+/* As linhas rotuladas da seção como as de ENTRADA (`#painel-porta`): o rótulo
+   em cima, o campo com a largura que sobra e o botão ao lado. Lado a lado, o
+   código do servidor saía cortado. */
+.cego-painel .porta-linha-rotulada { flex-wrap: wrap; row-gap: 6px; }
+.cego-painel .porta-linha-rotulada > .rotulo { flex: 1 0 100%; }
+.cego-painel .porta-linha-rotulada > input { flex: 1 1 0; min-width: 0; width: auto; }
+.cego-painel .convite-codigo { font-family: var(--mono, monospace); letter-spacing: 0.04em; }
+
+/* As linhas da grade com a altura do conteúdo: o bloco tem `overflow: hidden`
+   (o canto arredondado), e item assim pode encolher abaixo do conteúdo quando
+   a seção ganha altura fixa — no celular, com a lista dos links criados, o
+   segundo bloco subia por cima do primeiro. */
+#cego-painel.server-painel-secao { grid-auto-rows: max-content; align-content: start; }

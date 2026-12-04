@@ -301,7 +301,9 @@ async function abrirSessao(navegador, { viewport, celular }) {
   await cel.aba.waitForTimeout(250);
   lido = await cel.aba.evaluate(lerOPainel);
   confere("no celular, o mesmo painel na largura toda, sem rolar de lado",
-    lido.painel && lido.estado === "alarme" && lido.pessoas.length === 3 && !lido.rolaDeLado && lido.largura >= 360, lido);
+    lido.painel && lido.estado === "alarme" && lido.pessoas.length === 3 && !lido.rolaDeLado && lido.largura >= 340, lido);
+  // (Desde 04/12 o painel é uma seção das Configurações, com a margem da coluna
+  // delas: 358 px em 390, e não mais um popover de borda a borda.)
   await cel.aba.screenshot({ path: path.join(saida, "quem-tem-a-chave-celular.png") });
   await cel.desenharCom(LISTAS.confere);
   await cel.aba.evaluate(() => abrirPainelCego(true));
