@@ -251,10 +251,20 @@
   border-right: var(--seele-b) solid var(--seele-linha);
 }
 
+/* **O ✕ no canto** (a moldura da 2.0, e0d73552), como no cabeçalho do
+   diálogo: o título na coluna que sobra e o ✕ na ponta da primeira linha; a
+   origem, inteira, na linha de baixo. Numa fileira que quebra, o ✕ ficava
+   onde o título acabava: entre o título e a origem quando os três cabiam
+   numa linha, e no começo da segunda com um título longo (bancada
+   `camadas.cjs`). O título quebra entre palavras, e a palavra que cabe na
+   coluna não quebra no meio (`overflow-wrap` só para a que não cabe). */
 .painel-de-mod-cabecalho,
 .folha-de-mod-cabecalho {
-  display: flex;
-  flex-wrap: wrap; /* a linha, e não a palavra: ver o título */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "titulo sair"
+    "origem origem";
   align-items: center;
   column-gap: 8px;
   row-gap: 6px;
@@ -267,10 +277,12 @@
 .painel-de-mod-titulo,
 .folha-de-mod-titulo { font-size: var(--seele-t-secao); }
 
-/* A origem desce para a linha de baixo, inteira, quando o título e o ✕
-   ocupam a primeira: numa coluna de 300 px os três não cabem lado a lado. */
+.painel-de-mod-cabecalho > .superficie-de-mod-titulo,
+.folha-de-mod-cabecalho > .superficie-de-mod-titulo { grid-area: titulo; }
 .painel-de-mod-cabecalho > .superficie-de-mod-origem,
-.folha-de-mod-cabecalho > .superficie-de-mod-origem { order: 3; }
+.folha-de-mod-cabecalho > .superficie-de-mod-origem { grid-area: origem; justify-self: start; }
+.painel-de-mod-cabecalho > .superficie-de-mod-sair,
+.folha-de-mod-cabecalho > .superficie-de-mod-sair { grid-area: sair; align-self: start; }
 
 .painel-de-mod-corpo,
 .folha-de-mod-corpo {
