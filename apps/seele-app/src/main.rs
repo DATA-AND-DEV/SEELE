@@ -1709,8 +1709,8 @@ async fn connect<R: tauri::Runtime>(
     // quem hospeda decidiu pela opção «aceitar entradas por ponte de amigos»,
     // e a entrada declara a ponte no aperto de mão. Sem amigo lembrado como
     // ponte, nada muda.
-    // **O retransmissor do SEELE, entre a Cloudflare e a ponte** (Premium,
-    // desenho de 03/12/2026, pedaço D): só numa ligação pessoal para outra
+    // **O retransmissor do SEELE, antes da Cloudflare e da ponte** (Premium,
+    // desenho de 03/12/2026, pedaço D, com a correção do dono): só numa ligação pessoal para outra
     // pessoa, e só com o endereço configurado e uma conta aberta. A credencial
     // é perguntada quando o direto não abre; com a chave geral desligada ou
     // sem `chamadas_pela_vps`, o degrau não pede nada a ninguém.

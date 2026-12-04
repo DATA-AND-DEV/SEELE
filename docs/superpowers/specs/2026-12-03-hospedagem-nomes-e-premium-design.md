@@ -330,12 +330,19 @@ O `crates/seele-repasse` (TURN mínimo, ADR 0072) ganha um modo de **serviço**:
 No app, a escada das chamadas pessoais ganha um degrau, nesta ordem:
 
 1. direto;
-2. TURN Cloudflare da própria pessoa (se configurado);
-3. **retransmissor do SEELE (Premium)**;
+2. **retransmissor do SEELE (Premium)**;
+3. TURN Cloudflare da própria pessoa (se configurado);
 4. ponte de amigo.
 
+**Correção do dono (03/12):** «na chamada pessoal, o Cloudflare é disponível
+até para quem não é Premium. O que muda é que quando a pessoa é Premium vai ser
+usada a VPS do SEELE para facilitar a conexão, só nas chamadas pessoais». Por
+isso o retransmissor do SEELE vem **antes** da Cloudflare: quem paga tem a
+conexão garantida pela VPS do SEELE e não gasta a cota da própria Cloudflare.
+A Cloudflare continua para todo mundo, como degrau seguinte.
+
 O retransmissor do SEELE só entra se a pessoa tem a credencial e a chave geral
-está ligada. Desligado, o degrau não aparece.
+está ligada. Desligado, o degrau não aparece e a escada é a de antes.
 
 ### E. A área de gestão no site (`get.seele.sh/painel`, repositório SEELE-SITE)
 
