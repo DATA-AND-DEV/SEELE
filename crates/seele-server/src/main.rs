@@ -34,6 +34,7 @@ async fn main() -> Result<()> {
         match primeiro.as_str() {
             "convite" => return criar_convite(&argumentos),
             "senha" => return definir_senha(&argumentos),
+            "portaria" => return portaria(&argumentos),
             "anexos" => return teto_de_anexos(&argumentos),
             "tela-teto" => return teto_da_tela(&argumentos),
             "backup" => return guardar_copia(&argumentos),
@@ -382,6 +383,8 @@ fn uso() {
     println!("  seeled --anunciar              anuncia o servidor no ponto, para o código e o nome o acharem (ADR 0079)");
     println!("  seeled senha <senha>           exige esta senha para entrar");
     println!("  seeled senha --remover         volta a aceitar qualquer um");
+    println!("  seeled senha --phc-stdin       grava o hash Argon2id lido da entrada padrão");
+    println!("  seeled portaria [ligar|desligar] quem nunca entrou espera sua aprovação");
     println!("  seeled convite [para quem]     gera um convite de uso único");
     println!(
         "  seeled convite --dono [obs]    o convite do dono: quem o usar primeiro vira o dono"
@@ -543,6 +546,14 @@ fn definir_senha(argumentos: &[String]) -> anyhow::Result<()> {
             seele_server::admissao::definir_senha(&mut persistence, None)?;
             println!("senha removida. O servidor volta a aceitar qualquer um.");
         }
+        Some("--phc-stdin") => {
+            // O hash que o app calculou (a frota do SEELE o traz), pela
+            // entrada padrão: no argv ele apareceria no `ps` de qualquer um.
+            // Nunca é impresso, nem na recusa.
+            let phc = ler_a_entrada_padrao(1024)?;
+            seele_server::admissao::definir_senha_phc(&mut persistence, phc.trim())?;
+            println!("senha definida. Quem entrar precisa dela.");
+        }
         Some(senha) if !senha.is_empty() => {
             seele_server::admissao::definir_senha(&mut persistence, Some(senha))?;
             println!("senha definida. Quem entrar precisa dela.");
@@ -553,6 +564,53 @@ fn definir_senha(argumentos: &[String]) -> anyhow::Result<()> {
         _ => {
             uso();
             anyhow::bail!("`seeled senha` precisa da senha, ou de --remover");
+        }
+    }
+    Ok(())
+}
+
+/// Lê a entrada padrão até o fim, no máximo `teto` bytes, em UTF-8.
+fn ler_a_entrada_padrao(teto: u64) -> anyhow::Result<String> {
+    use std::io::Read as _;
+    let mut texto = String::new();
+    std::io::stdin()
+        .take(teto + 1)
+        .read_to_string(&mut texto)
+        .context("a entrada padrão não leu (UTF-8?)")?;
+    if texto.len() as u64 > teto {
+        anyhow::bail!("a entrada padrão passou de {teto} bytes");
+    }
+    Ok(texto)
+}
+
+/// `seeled portaria [ligar|desligar]`: mostra ou escolhe se quem nunca entrou
+/// espera a aprovação de quem hospeda (`seele_server::portaria`). É o
+/// «Com a sua aprovação» do HOSPEDAR; a frota do SEELE o grava antes da
+/// primeira subida. O dono não espera: o convite de dono entra direto.
+fn portaria(argumentos: &[String]) -> anyhow::Result<()> {
+    let mut persistence = abrir_banco()?;
+    match argumentos.get(1).map(String::as_str) {
+        None => {
+            let estado = if seele_server::portaria::ligada(&persistence)? {
+                "ligada: quem nunca entrou espera a sua aprovação"
+            } else if seele_server::portaria::decidida(&persistence)? {
+                "desligada: entra quem tem convite ou a senha"
+            } else {
+                "nunca decidida (desligada): entra quem tem convite ou a senha"
+            };
+            println!("portaria {estado}");
+        }
+        Some("ligar") => {
+            seele_server::portaria::ligar(&mut persistence, true)?;
+            println!("portaria ligada. Quem nunca entrou espera a sua aprovação.");
+        }
+        Some("desligar") => {
+            seele_server::portaria::ligar(&mut persistence, false)?;
+            println!("portaria desligada. Entra quem tem convite ou a senha.");
+        }
+        Some(outro) => {
+            uso();
+            anyhow::bail!("não entendi «{outro}»; tente seeled portaria ligar");
         }
     }
     Ok(())

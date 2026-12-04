@@ -421,6 +421,64 @@ pub fn definir_senha(persistence: &mut Persistence, senha: Option<&str>) -> Resu
     Ok(())
 }
 
+/// **O hash da senha do servidor**, na forma PHC: o mesmo Argon2id que
+/// [`definir_senha`] grava. Público para quem pede um servidor à frota do
+/// SEELE: o app calcula o hash e só ele vai ao pedido, e o servidor o grava
+/// com [`definir_senha_phc`]. A senha em texto claro não sai do app.
+///
+/// # Errors
+///
+/// O sal não saiu, ou o Argon2 recusou.
+pub fn hash_da_senha(senha: &str) -> Result<String> {
+    calcular_hash(senha)
+}
+
+/// Os tetos de custo de um PHC que [`definir_senha_phc`] aceita: a memória
+/// em KiB, as passagens e as faixas. O padrão do crate (19 MiB, 2, 1) cabe
+/// com folga; um hash de 4 GiB, que travaria a máquina a cada senha
+/// conferida, não. A frota confere os mesmos (`seele_frota::ordens`).
+pub const TETOS_DO_PHC: (u32, u32, u32) = (64 * 1024, 8, 4);
+
+/// Se `phc` é um hash que este servidor aceita gravar: Argon2id, versão 19,
+/// custo dentro de [`TETOS_DO_PHC`], com sal e hash.
+#[must_use]
+pub fn phc_que_serve(phc: &str) -> bool {
+    let Ok(analisado) = PasswordHash::new(phc) else {
+        return false;
+    };
+    let Ok(parametros) = argon2::Params::try_from(&analisado) else {
+        return false;
+    };
+    let (memoria, passagens, faixas) = TETOS_DO_PHC;
+    analisado.algorithm == argon2::Algorithm::Argon2id.ident()
+        && analisado.version == Some(0x13)
+        && analisado.salt.is_some()
+        && analisado.hash.is_some()
+        && parametros.m_cost() <= memoria
+        && parametros.t_cost() <= passagens
+        && parametros.p_cost() <= faixas
+}
+
+/// Grava a senha do servidor a partir do hash já calculado
+/// ([`hash_da_senha`], no app de quem pediu o servidor à frota). É o
+/// `seeled senha --phc-stdin`.
+///
+/// # Errors
+///
+/// O hash não serve ([`phc_que_serve`]; a frase não o repete), ou o banco não
+/// respondeu.
+pub fn definir_senha_phc(persistence: &mut Persistence, phc: &str) -> Result<()> {
+    if !phc_que_serve(phc) {
+        anyhow::bail!("o hash da senha não é um Argon2id que este servidor aceite");
+    }
+    persistence.connection().execute(
+        "INSERT INTO configuracao (chave, valor) VALUES ('senha_server', ?1)
+         ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+        params![phc],
+    )?;
+    Ok(())
+}
+
 /// Cria um convite como os de antes do ADR 0071 e devolve o token: um uso,
 /// sete dias, **passa pelo porteiro**.
 ///
