@@ -29,6 +29,9 @@
 pub mod agente;
 pub mod arquivo;
 pub mod cliente_do_agente;
+pub mod cloud_init;
+pub mod contas;
+pub mod controlador;
 pub mod http;
 pub mod ordens;
 pub mod segredo;

@@ -8,7 +8,7 @@
 //! o cloud-init escreve ([`ConfigDoAgente::do_ambiente`]).
 //!
 //! As portas dos servidores saem de uma faixa ([`ConfigDoAgente::portas`],
-//! padrão 8400–8999, a mesma que o cloud-init abre no firewall): a menor livre.
+//! padrão 9000–9499, a mesma que o cloud-init abre no firewall): a menor livre.
 
 pub mod carga;
 pub mod executor;
@@ -37,7 +37,7 @@ use executor::{Criacao, Executor};
 pub const PORTA_DO_AGENTE: u16 = 8443;
 
 /// A faixa padrão das portas dos servidores (UDP).
-pub const FAIXA_PADRAO: RangeInclusive<u16> = 8400..=8999;
+pub const FAIXA_PADRAO: RangeInclusive<u16> = 9000..=9499;
 
 /// O maior corpo que o agente lê (uma ordem do dono com imagem, e folga).
 const TETO_DO_CORPO: usize = TETO_DA_ORDEM_DO_DONO + 16 * 1024;
@@ -70,7 +70,7 @@ pub struct ConfigDoAgente {
 impl ConfigDoAgente {
     /// Lê das variáveis `SEELE_FROTA_*` (o arquivo de ambiente do cloud-init):
     /// `SEELE_FROTA_CONTROLADOR` (alfinete, hex) e `SEELE_FROTA_FICHA` (hex)
-    /// obrigatórias; `SEELE_FROTA_ESCUTA`, `SEELE_FROTA_PORTAS` (`8400-8999`)
+    /// obrigatórias; `SEELE_FROTA_ESCUTA`, `SEELE_FROTA_PORTAS` (`9000-9499`)
     /// e `SEELE_FROTA_PASTA` (`/var/lib/seele-frota/agente`) opcionais.
     ///
     /// # Errors
@@ -93,7 +93,7 @@ impl ConfigDoAgente {
             None => SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, PORTA_DO_AGENTE)),
         };
         let portas = match var("SEELE_FROTA_PORTAS") {
-            Some(v) => ler_faixa(&v).ok_or("SEELE_FROTA_PORTAS não é uma faixa como 8400-8999")?,
+            Some(v) => ler_faixa(&v).ok_or("SEELE_FROTA_PORTAS não é uma faixa como 9000-9499")?,
             None => FAIXA_PADRAO,
         };
         let pasta = var("SEELE_FROTA_PASTA").map_or_else(
@@ -110,7 +110,7 @@ impl ConfigDoAgente {
     }
 }
 
-/// `8400-8999`.
+/// `9000-9499`.
 #[must_use]
 pub fn ler_faixa(texto: &str) -> Option<RangeInclusive<u16>> {
     let (a, b) = texto.trim().split_once('-')?;

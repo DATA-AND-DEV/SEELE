@@ -277,3 +277,177 @@ where
     });
     format!("http://{endereco}")
 }
+
+/// Um servidor como as contas de mentira o guardam.
+#[derive(Debug, Clone)]
+pub struct NaContaDeMentira {
+    pub gravacao: Value,
+    pub bancado: bool,
+    pub sem_bancar_desde: Option<u64>,
+    pub aparencia_pendente: Option<Value>,
+}
+
+#[derive(Default)]
+struct EstadoDasContas {
+    servidores: std::collections::BTreeMap<String, NaContaDeMentira>,
+    gravacoes: u32,
+    recusadas: u32,
+    fora_do_ar: bool,
+}
+
+/// A rota interna das contas, de mentira: confere a assinatura da frota (a
+/// mesma conta da `contas::mensagem_assinada`, refeita aqui à mão) e guarda
+/// os servidores em memória.
+#[derive(Clone)]
+pub struct ContasDeMentira {
+    url: String,
+    estado: Arc<Mutex<EstadoDasContas>>,
+}
+
+fn confere(
+    chave: &ed25519_dalek::VerifyingKey,
+    metodo: &str,
+    caminho: &str,
+    cabecalhos: &HashMap<String, String>,
+    corpo: &[u8],
+) -> bool {
+    use sha2::Digest as _;
+    let (Some(carimbo), Some(assinatura)) = (
+        cabecalhos.get("seele-frota-carimbo"),
+        cabecalhos.get("seele-frota-assinatura"),
+    ) else {
+        return false;
+    };
+    let Ok(n) = carimbo.parse::<u64>() else {
+        return false;
+    };
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    if n.abs_diff(agora) > 300 {
+        return false;
+    }
+    let mut m = b"seele/frota/interno/v1\n".to_vec();
+    m.extend_from_slice(metodo.as_bytes());
+    m.push(b'\n');
+    m.extend_from_slice(caminho.as_bytes());
+    m.push(b'\n');
+    m.extend_from_slice(carimbo.as_bytes());
+    m.push(b'\n');
+    m.extend_from_slice(&sha2::Sha256::digest(corpo));
+    let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(assinatura) else {
+        return false;
+    };
+    let Ok(assinatura) = ed25519_dalek::Signature::from_slice(&bytes) else {
+        return false;
+    };
+    chave.verify_strict(&m, &assinatura).is_ok()
+}
+
+impl ContasDeMentira {
+    /// Sobe as contas, que só aceitam a frota desta chave pública.
+    pub async fn subir(chave_da_frota: [u8; 32]) -> Self {
+        let chave = ed25519_dalek::VerifyingKey::from_bytes(&chave_da_frota).unwrap();
+        let estado = Arc::new(Mutex::new(EstadoDasContas::default()));
+        let compartilhado = Arc::clone(&estado);
+        let url = servir_com_cabecalhos(move |metodo, caminho, cabecalhos, corpo| {
+            let mut e = compartilhado.lock().unwrap();
+            if e.fora_do_ar {
+                return (503, json!({"erro": "fora_do_ar"}));
+            }
+            if !confere(&chave, &metodo, &caminho, &cabecalhos, &corpo) {
+                e.recusadas += 1;
+                return (401, json!({"erro": "frota_nao_autorizada"}));
+            }
+            match (metodo.as_str(), caminho.as_str()) {
+                ("GET", "/interno/v1/servidores-na-vps") => {
+                    let lista: Vec<Value> = e
+                        .servidores
+                        .iter()
+                        .map(|(id, s)| {
+                            let mut v = json!({
+                                "id": id,
+                                "conta_titular": s.gravacao["conta_titular"],
+                                "estado": s.gravacao["estado"],
+                                "bancado": s.bancado,
+                                "sem_bancar_desde": s.sem_bancar_desde,
+                            });
+                            if let Some(a) = &s.aparencia_pendente {
+                                v["aparencia_pendente"] = a.clone();
+                            }
+                            v
+                        })
+                        .collect();
+                    (200, json!({"servidores": lista}))
+                }
+                ("PUT", c) if c.starts_with("/interno/v1/servidores-na-vps/") => {
+                    let id = c["/interno/v1/servidores-na-vps/".len()..].to_owned();
+                    let Ok(gravacao) = serde_json::from_slice::<Value>(&corpo) else {
+                        return (400, json!({"erro": "pedido_invalido"}));
+                    };
+                    e.gravacoes += 1;
+                    let entrada = e.servidores.entry(id).or_insert(NaContaDeMentira {
+                        gravacao: Value::Null,
+                        bancado: true,
+                        sem_bancar_desde: None,
+                        aparencia_pendente: None,
+                    });
+                    entrada.gravacao = gravacao;
+                    (204, Value::Null)
+                }
+                _ => (404, json!({"erro": "rota"})),
+            }
+        })
+        .await;
+        Self { url, estado }
+    }
+
+    /// A raiz.
+    pub fn url(&self) -> Url {
+        Url::parse(&self.url).unwrap()
+    }
+
+    /// O que as contas sabem de um servidor.
+    pub fn servidor(&self, id: &str) -> Option<NaContaDeMentira> {
+        self.estado.lock().unwrap().servidores.get(id).cloned()
+    }
+
+    /// Ninguém mais banca este servidor, desde `desde`.
+    pub fn deixar_de_bancar(&self, id: &str, desde: u64) {
+        let mut e = self.estado.lock().unwrap();
+        let s = e.servidores.get_mut(id).unwrap();
+        s.bancado = false;
+        s.sem_bancar_desde = Some(desde);
+    }
+
+    /// Volta a bancar.
+    pub fn voltar_a_bancar(&self, id: &str) {
+        let mut e = self.estado.lock().unwrap();
+        let s = e.servidores.get_mut(id).unwrap();
+        s.bancado = true;
+        s.sem_bancar_desde = None;
+    }
+
+    /// O dono assinou uma aparência no painel.
+    pub fn pendurar_aparencia(&self, id: &str, aparencia: Value) {
+        self.estado
+            .lock()
+            .unwrap()
+            .servidores
+            .get_mut(id)
+            .unwrap()
+            .aparencia_pendente = Some(aparencia);
+    }
+
+    /// As contas caem (503) ou voltam.
+    pub fn fora_do_ar(&self, fora: bool) {
+        self.estado.lock().unwrap().fora_do_ar = fora;
+    }
+
+    /// Quantas gravações aceitas, e quantos pedidos recusados pela assinatura.
+    pub fn contagem(&self) -> (u32, u32) {
+        let e = self.estado.lock().unwrap();
+        (e.gravacoes, e.recusadas)
+    }
+}
