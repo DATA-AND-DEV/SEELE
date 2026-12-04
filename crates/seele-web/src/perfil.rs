@@ -170,6 +170,74 @@ pub fn recortada(
     })
 }
 
+/// **O pedido de enviar o banner do servidor** (protocolo 18, SEELE 2.0.2),
+/// pelo mesmo fluxo e com a mesma conferência da capa. Quem pode é o servidor
+/// que diz (`AdministerServer`); a recusa volta como `SemPermissao`.
+///
+/// # Errors
+///
+/// Os de [`conferir_imagem`] e [`ErroDoPerfil::ServidorAntigo`] num servidor
+/// 17.
+pub fn pedido_de_enviar_o_banner(bytes: &[u8], negociado: u8) -> Result<Vec<u8>, ErroDoPerfil> {
+    conferir_imagem(bytes)?;
+    enquadrado(
+        &PedidoDeImagem::EnviarAoBanner {
+            bytes: bytes.len() as u64,
+        },
+        negociado,
+    )
+}
+
+/// **O pedido de ler o banner**, com o hash que o retrato traz.
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::ServidorAntigo`] num servidor 17.
+pub fn pedido_de_ler_o_banner(hash: [u8; 32], negociado: u8) -> Result<Vec<u8>, ErroDoPerfil> {
+    enquadrado(&PedidoDeImagem::LerDoBanner { hash }, negociado)
+}
+
+/// **O banner escolhido, recortado em 3:1 e reduzido** pelo primeiro degrau
+/// que cabe no teto da capa (`seele_sessao::reducao::banner_do_servidor_recortado`,
+/// o mesmo código do desktop).
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::Mudou`] para um recorte sem pixel nenhum dentro da imagem,
+/// [`ErroDoPerfil::ImagemGrandeDemais`] quando nem o menor degrau cabe, e
+/// [`ErroDoPerfil::TipoRecusado`] para o que não decodifica.
+pub fn banner_recortado(
+    bytes: &[u8],
+    recorte: seele_sessao::reducao::Recorte,
+) -> Result<Vec<u8>, ErroDoPerfil> {
+    use seele_sessao::reducao::{banner_do_servidor_recortado, GRANDE_DEMAIS, RECORTE_VAZIO};
+    banner_do_servidor_recortado(bytes, recorte).map_err(|motivo| {
+        if motivo == RECORTE_VAZIO {
+            ErroDoPerfil::Mudou
+        } else if motivo == GRANDE_DEMAIS {
+            ErroDoPerfil::ImagemGrandeDemais {
+                limite_bytes: seele_proto::perfil::TETO_DA_IMAGEM as u64,
+            }
+        } else {
+            ErroDoPerfil::TipoRecusado
+        }
+    })
+}
+
+/// **O banner como ele vai à página**: reduzido ao maior degrau
+/// (`seele_sessao::reducao::DEGRAUS_DO_BANNER`), como no desktop. Os bytes
+/// intactos quando já cabem.
+///
+/// # Errors
+///
+/// [`ErroDoPerfil::TipoRecusado`] para o que não decodifica.
+pub fn banner_para_a_janela(bytes: &[u8]) -> Result<Vec<u8>, ErroDoPerfil> {
+    use seele_sessao::reducao::{reduzir, DEGRAUS_DO_BANNER};
+    reduzir(bytes, &DEGRAUS_DO_BANNER[0])
+        .map(|reduzida| reduzida.bytes)
+        .map_err(|_| ErroDoPerfil::TipoRecusado)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -222,6 +290,71 @@ mod tests {
         assert_eq!(
             pedido_de_ler(4, LadoDoPerfil::Foto, [7; 32], 11),
             Err(antigo)
+        );
+    }
+
+    /// O banner (protocolo 18) sai pelo fluxo de imagem, conferido como a
+    /// capa, e **nenhum pedido dele sai para um servidor 17**.
+    #[test]
+    fn os_pedidos_do_banner_saem_no_18_e_nao_no_17() {
+        let enviar = pedido_de_enviar_o_banner(PNG, 18).unwrap();
+        assert!(
+            matches!(
+                pedido_lido(&enviar),
+                PedidoDeImagem::EnviarAoBanner { bytes } if bytes == PNG.len() as u64
+            ),
+            "{:?}",
+            pedido_lido(&enviar)
+        );
+        let ler = pedido_de_ler_o_banner([9; 32], 18).unwrap();
+        assert!(matches!(
+            pedido_lido(&ler),
+            PedidoDeImagem::LerDoBanner { hash } if hash == [9; 32]
+        ));
+        let antigo = ErroDoPerfil::ServidorAntigo {
+            negociado: 17,
+            exige: 18,
+        };
+        assert_eq!(pedido_de_enviar_o_banner(PNG, 17), Err(antigo.clone()));
+        assert_eq!(pedido_de_ler_o_banner([9; 32], 17), Err(antigo));
+        assert_eq!(
+            pedido_de_enviar_o_banner(b"%PDF-1.7 ....", 18),
+            Err(ErroDoPerfil::TipoRecusado)
+        );
+    }
+
+    /// O recorte do banner é o do desktop: 3:1 dentro do degrau, e o recorte
+    /// vazio é `Mudou`.
+    #[test]
+    fn o_banner_e_recortado_pelo_codigo_do_desktop() {
+        use seele_sessao::reducao::Recorte;
+        let pedaco = banner_recortado(
+            PNG_4X4,
+            Recorte {
+                x: 0,
+                y: 0,
+                largura: 3,
+                altura: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(pedaco[16..24], [0, 0, 0, 3, 0, 0, 0, 1]);
+        assert_eq!(
+            banner_recortado(
+                PNG_4X4,
+                Recorte {
+                    x: 9,
+                    y: 9,
+                    largura: 3,
+                    altura: 1
+                }
+            ),
+            Err(ErroDoPerfil::Mudou)
+        );
+        assert_eq!(banner_para_a_janela(PNG_4X4).unwrap(), PNG_4X4);
+        assert_eq!(
+            banner_para_a_janela(b"isto nao e imagem"),
+            Err(ErroDoPerfil::TipoRecusado)
         );
     }
 

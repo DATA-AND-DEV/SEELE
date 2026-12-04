@@ -107,6 +107,7 @@
      vencem por virem depois (o texto do sistema e o alto contraste). -->
 <link rel="stylesheet" href="navegacao-2.css">
 <link rel="stylesheet" href="fidelidade-2.css">
+<link rel="stylesheet" href="banner-do-servidor.css">
 <link rel="stylesheet" href="celular-texto.css">
 <link rel="stylesheet" href="celular-base.css">
 <link rel="stylesheet" href="celular-sessao.css">
@@ -1628,6 +1629,16 @@
           app sabe de quem hospeda. Sem endereço, a linha não aparece: nada é
           inventado para preencher (`desenharCabecaDoServidor`).
         -->
+        <!--
+          O banner do servidor (protocolo 18, SEELE 2.0.2): a faixa 3:1 atrás do
+          nome e da imagem, como no Discord. Sem banner, o cabeçalho é o de
+          sempre: a faixa fica escondida e nada muda de lugar
+          (`banner-do-servidor.js`). Desenho, e não conteúdo: o nome está ao
+          lado, e a faixa é `aria-hidden`.
+        -->
+        <span id="canais-servidor-banner" class="canais-servidor-banner" aria-hidden="true" hidden>
+          <img id="canais-servidor-banner-imagem" alt="">
+        </span>
         <div class="canais-servidor-linha">
           <span id="canais-servidor-marca" class="canais-servidor-marca" aria-hidden="true">
             <img id="canais-servidor-imagem" alt="" hidden>
@@ -5490,6 +5501,38 @@
 
             </div>
           </div>
+
+          <!--
+            O banner do servidor (protocolo 18, SEELE 2.0.2), ao lado da imagem.
+            Escondido até o Rust dizer que o servidor fala o 18
+            (`fala_o_banner`): num servidor 17 não há o que oferecer. Escolher
+            passa pela mesma camada de recorte do perfil, com a moldura 3:1, e
+            quem recorta é o Rust. Os textos vêm de `FRASES_DO_BANNER`
+            (`banner-do-servidor.js`).
+          -->
+          <div id="server-banner-bloco" class="server-bloco" hidden>
+            <div class="server-bloco-topo">
+              <h3 class="server-bloco-nome">Banner</h3>
+            </div>
+            <div class="server-bloco-corpo">
+              <div class="server-campo">
+                <h4 class="rotulo">Banner atual</h4>
+                <div class="server-banner-molde">
+                  <img id="server-banner-previa" class="server-banner-previa" alt="" hidden>
+                  <span id="server-banner-vazio" class="server-banner-vazio"></span>
+                </div>
+              </div>
+              <div class="server-campo">
+                <p id="server-banner-regra" class="server-frase"></p>
+                <div class="server-icone-botoes">
+                  <button id="server-banner-escolher" class="botao" type="button"></button>
+                  <button id="server-banner-tirar" class="botao-fantasma" type="button"></button>
+                </div>
+                <p id="server-banner-estado" class="server-frase" aria-live="polite" hidden></p>
+                <p id="server-banner-erro" class="erro" role="alert" hidden></p>
+              </div>
+            </div>
+          </div>
         </section>
 
       </div>
@@ -7039,6 +7082,7 @@
 <script src="palco-imagem.js"></script>
 <script src="camada-compartilhar.js"></script>
 <script src="tela-server.js"></script>
+<script src="banner-do-servidor.js"></script>
 <!-- O menu do nome do servidor: a porta das configurações do servidor (Interface 2.0). -->
 <script src="menu-servidor.js"></script>
 <!-- O painel da chamada acima do nome (Interface 2.0); depois de tela-chamada.js e camada-sessoes.js. -->

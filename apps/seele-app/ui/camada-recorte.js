@@ -48,6 +48,9 @@ const MOLDURAS_DO_RECORTE = Object.freeze({
   Foto: Object.freeze({ largura: 1, altura: 1, menor: 96 }),
   Capa: Object.freeze({ largura: 16, altura: 9, menor: 320 }),
   Servidor: Object.freeze({ largura: 1, altura: 1, menor: 96 }),
+  // O banner do servidor (protocolo 18): 3:1, guardado em até 1500 × 500
+  // (`reducao::DEGRAUS_DO_BANNER`).
+  Banner: Object.freeze({ largura: 3, altura: 1, menor: 480 }),
 });
 
 /** O lado da moldura que a camada desenha: o que não é capa nem servidor é a foto. */
@@ -255,6 +258,7 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
     if (r.zoomMaximo <= 1) notas.push(f.semZoom);
     if (animada) notas.push(r.lado === "Servidor" ? f.animadaNoServidor : f.animada);
     if (r.lado === "Capa") notas.push(f.capa);
+    if (r.lado === "Banner") notas.push(f.banner);
     const nota = $("recorte-nota");
     nota.textContent = notas.join(" ");
     nota.hidden = notas.length === 0;

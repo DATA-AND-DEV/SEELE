@@ -304,7 +304,12 @@ const SO_NA_CASCA_LARGA = new Map([
   ["renomear_voice_room", SO_NO_PC_MODERAR],
   ["saida_escolhida", SO_NO_PC_SAIDA],
   ["saidas", SO_NO_PC_SAIDA],
-  ["tirar_icone_do_server", SO_NO_PC_MODERAR]
+  ["tirar_icone_do_server", SO_NO_PC_MODERAR],
+  // O banner do servidor (protocolo 18, `banner-do-servidor.js`): trocar é
+  // administrar, como a imagem.
+  ["escolher_banner_para_recortar", SO_NO_PC_MODERAR],
+  ["enviar_banner_do_servidor", SO_NO_PC_MODERAR],
+  ["tirar_banner_do_servidor", SO_NO_PC_MODERAR]
 ]);
 
 /**
@@ -378,6 +383,9 @@ const COMANDOS_DA_PONTE = new Set([
   // nesta página, a prévia vai ao diálogo, e o pedaço volta ao comando que a
   // manda ou guarda. Cancelar a solta.
   "escolher_imagem_para_recortar", "esquecer_imagem_a_recortar",
+  // O banner do servidor (protocolo 18): se o servidor o fala, e os bytes dele
+  // pelo fluxo de imagem, como os do perfil.
+  "fala_o_banner", "banner_do_servidor",
   // O perfil padrão (0.19, `perfil-padrao.js`): guardado no IndexedDB desta
   // origem, e subido pela sessão da vista como no desktop.
   "perfil_padrao", "gravar_perfil_padrao", "guardar_imagem_do_perfil_padrao",
@@ -2959,6 +2967,53 @@ async function aplicarAImagemRecortadaDoServidor(alca, recorte) {
   return null;
 }
 
+// ------------------------------------------- o banner do servidor (18)
+//
+// **O banner viaja pelo caminho da capa** (protocolo 18, SEELE 2.0.2): a
+// escolha é a do recorte (`escolher_banner_para_recortar` é o mesmo seletor),
+// o pedaço 3:1 é recortado e reduzido pelo `.wasm` (`banner_recortar`, o
+// código do desktop), e os bytes sobem e descem pelo fluxo de imagem. O
+// retrato traz só a referência (`banner_do_servidor.hash`).
+
+/** Os banners já lidos, pelo hash: o mesmo cache das imagens de perfil. */
+async function lerOBannerDoServidor(hash) {
+  if (typeof hash !== "string") throw "Mudou";
+  const guardada = IMAGENS_DO_PERFIL_LIDAS.get(hash);
+  if (guardada) return guardada.url;
+  const sessao = sessaoDaPonte.atual;
+  if (!sessao) throw "NotConnected";
+  const montado = sessao.perfil.bannerLer(hash);
+  if (montado.falha) throw montado.falha;
+  const lidos = await transferirAImagemDoPerfil(sessao, montado.pedido, null, hash);
+  const reduzida = sessao.perfil.bannerParaAJanela(lidos);
+  if (reduzida.falha) throw reduzida.falha;
+  const bytes = reduzida.bytes;
+  const url = `data:${tipoDaImagemDoPerfil(bytes)};base64,${(await osModsDaPagina()).base64De(bytes)}`;
+  guardarAImagemDoPerfil(hash, url, bytes.length);
+  return url;
+}
+
+/** `enviar_banner_do_servidor`: a imagem que espera sob a `alca`, recortada em 3:1, e a subida. */
+async function enviarOBannerDoServidor(alca, recorte) {
+  // A sessão do pedido só vale na parte síncrona do atendimento.
+  const sessao = sessaoDaPonte.atual;
+  if (!sessao) throw "NotConnected";
+  const inteira = tirarAImagemARecortar(alca);
+  if (!inteira) throw "Mudou";
+  const pedaco = {
+    x: inteiroDoRecorte(recorte?.x),
+    y: inteiroDoRecorte(recorte?.y),
+    largura: inteiroDoRecorte(recorte?.largura),
+    altura: inteiroDoRecorte(recorte?.altura),
+  };
+  const recortado = (await regraDoPadrao()).recortarOBanner(pedaco, inteira);
+  if (recortado.falha) throw recortado.falha;
+  const montado = sessao.perfil.bannerEnviar(recortado.bytes);
+  if (montado.falha) throw montado.falha;
+  await transferirAImagemDoPerfil(sessao, montado.pedido, recortado.bytes, "");
+  return null;
+}
+
 // ------------------------------------------------------- o perfil padrão
 //
 // **O «Seu perfil» da tela inicial, guardado nesta origem** (0.19, «Padrão +
@@ -3066,6 +3121,14 @@ async function regraDoPadrao() {
         animada: cabeca.getUint8(8) !== 0,
         previa: tudo.subarray(9),
       };
+    },
+    /** O banner recortado em 3:1 e reduzido pelo degrau que cabe (a mesma conta do desktop), sem sessão. */
+    recortarOBanner(recorte, bytes) {
+      const codigo = com(bytes, (p, n) =>
+        w.banner_recortar(recorte.x, recorte.y, recorte.largura, recorte.altura, p, n));
+      return codigo === 0
+        ? { bytes: memoria().slice(w.saida_ptr(), w.saida_ptr() + w.saida_len()) }
+        : { falha: JSON.parse(saida()) };
     },
     /** A imagem recortada e dentro do teto do lado (a mesma conta do desktop), sem sessão. */
     recortar(capa, recorte, bytes) {
@@ -3923,6 +3986,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   escolher_imagem_do_server_para_recortar: () => escolherAImagemParaRecortar(),
   aplicar_imagem_recortada_do_server: ({ alca, recorte } = {}) => aplicarAImagemRecortadaDoServidor(alca, recorte),
   imagem_do_perfil: (args) => lerAImagemDoPerfil(args ?? {}),
+  // O banner do servidor (protocolo 18), como no desktop.
+  fala_o_banner: pelaSessao("fala_o_banner"),
+  banner_do_servidor: ({ hash } = {}) => lerOBannerDoServidor(hash),
   // **O perfil padrão** (0.19): os mesmos comandos, argumentos e respostas do
   // desktop (`perfil_padrao.rs`). A sessão é pega antes de qualquer espera:
   // a do pedido só vale na parte síncrona do atendimento.
@@ -4117,6 +4183,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   renomear_server: pelaSessao("renomear_server"),
   renomear_voice_room: pelaSessao("renomear_voice_room"),
   tirar_icone_do_server: pelaSessao("tirar_icone_do_server"),
+  escolher_banner_para_recortar: () => escolherAImagemParaRecortar(),
+  enviar_banner_do_servidor: ({ alca, recorte } = {}) => enviarOBannerDoServidor(alca, recorte),
+  tirar_banner_do_servidor: pelaSessao("tirar_banner_do_servidor"),
   // O único que espera o servidor: o `ChannelWeighed` de volta. Uma sessão que
   // acaba antes responde `NotConnected`, como o oneshot caído do desktop.
   peso_da_linha: (args = {}) =>

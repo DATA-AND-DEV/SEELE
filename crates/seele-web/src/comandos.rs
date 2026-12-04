@@ -163,6 +163,10 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "gravar_perfil",
     "explicar_permissoes",
     "expulsar_pessoa",
+    // O banner do servidor (protocolo 18): se o servidor fala o banner, e
+    // tirá-lo. Os bytes vão pelo fluxo de imagem (`banner_imagem_*`, na
+    // fronteira), como os do perfil.
+    "fala_o_banner",
     "icone_do_server",
     "imagem_da_pessoa",
     "leave_voice_room",
@@ -224,6 +228,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "set_muted",
     "set_total_isolation",
     "set_volume",
+    "tirar_banner_do_servidor",
     "tirar_icone_do_server",
     "tirar_imagem_do_perfil",
     "volumes_locais",
@@ -1078,6 +1083,22 @@ fn atender_na_sessao(
             saida
                 .mensagens
                 .push(ClientMessage::SetServerIcon { icon: None });
+            Ok(Value::Null)
+        }
+        // O banner do servidor (protocolo 18): num servidor 17 não há o que
+        // perguntar nem o que tirar, e a página ouve o `ServidorAntigo` do
+        // desktop em vez de um quadro que o servidor não entende.
+        "fala_o_banner" => Ok(json!(
+            seele_proto::vocabulario::desde_do_cliente(&ClientMessage::RemoveServerBanner)
+                <= carimbo
+        )),
+        "tirar_banner_do_servidor" => {
+            let tirar = ClientMessage::RemoveServerBanner;
+            let exige = seele_proto::vocabulario::desde_do_cliente(&tirar);
+            if exige > carimbo {
+                return Err(json!({ "ServidorAntigo": { "negociado": carimbo, "exige": exige } }));
+            }
+            saida.mensagens.push(tirar);
             Ok(Value::Null)
         }
         // O `set_person_icon` da FFI, que a ponte chama depois de encolher a
@@ -2390,6 +2411,42 @@ mod tests {
         );
         assert!(bom.nao_saiu.is_none());
         assert_eq!(escritos(&mut ligacao).len(), 1);
+    }
+
+    /// **O banner do servidor só existe num servidor 18**: lá, `fala_o_banner`
+    /// diz que sim e tirar escreve o `RemoveServerBanner`; num servidor 17,
+    /// `fala_o_banner` diz que não, e tirar volta o `ServidorAntigo` do
+    /// desktop sem escrever nada.
+    #[test]
+    fn o_banner_so_e_oferecido_e_tirado_num_servidor_18() {
+        let mut chaves = DaPagina::nova(SEMENTE);
+        let mut nova = dentro_em(18);
+        assert_eq!(
+            atender(&mut nova, &mut chaves, "fala_o_banner", json!({})).resposta,
+            json!(true)
+        );
+        let _ = atender(
+            &mut nova,
+            &mut chaves,
+            "tirar_banner_do_servidor",
+            json!({}),
+        );
+        assert_eq!(escritos(&mut nova), vec![ClientMessage::RemoveServerBanner]);
+
+        let mut antiga = dentro_em(17);
+        assert_eq!(
+            atender(&mut antiga, &mut chaves, "fala_o_banner", json!({})).resposta,
+            json!(false)
+        );
+        let recusa = antiga
+            .atender("tirar_banner_do_servidor", &json!({}), &mut chaves, 0)
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            recusa,
+            json!({ "ServidorAntigo": { "negociado": 17, "exige": 18 } })
+        );
+        assert!(escritos(&mut antiga).is_empty());
     }
 
     #[test]

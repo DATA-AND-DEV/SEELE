@@ -13416,7 +13416,10 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // Nenhuma credencial, sessão ou endereço do SFU.
     // 45 com o `cego` (ADR 0076): o retrato do servidor cego — se há a chave, a
     // época, a espera, o aviso ao dono, a recusa e um contador. Nenhum segredo.
-    const CAMPOS_DO_SNAPSHOT: usize = 45;
+    // 46 em 03/12/2026 (protocolo 18): `banner_do_servidor`, a referência do
+    // banner (o SHA-256 em hexadecimal, o tipo e o tamanho), que é aparência
+    // pública do servidor, como o ícone. Os bytes não vêm no retrato.
+    const CAMPOS_DO_SNAPSHOT: usize = 46;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

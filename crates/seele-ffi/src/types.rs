@@ -907,6 +907,12 @@ pub struct Snapshot {
     /// desenha o selo «Servidor cego» quando ele vem.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cego: Option<seele_core::sala_cega::RetratoCego>,
+    /// **O banner do servidor** (protocolo 18, SEELE 2.0.2): a referência (o
+    /// hash em hexadecimal, o tipo e o tamanho), ou `None` quando o servidor
+    /// não tem um ou fala só até o 17. A casca guarda o último hash que
+    /// desenhou e pede os bytes com [`crate::Connection::banner_do_servidor`]
+    /// quando ele muda.
+    pub banner_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.

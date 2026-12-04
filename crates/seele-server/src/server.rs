@@ -229,6 +229,13 @@ pub enum Event {
         /// The picture, or `None` when it was taken down.
         icon: Option<Vec<u8>>,
     },
+    /// O banner do servidor mudou, ou foi tirado (protocolo 18): só a
+    /// referência do arquivo em `perfis/`, como no anúncio. O portão do 18 é o
+    /// de sempre, na escrita (`entende_a_mensagem`).
+    ServerBannerChanged {
+        /// A imagem, ou `None` quando foi tirada.
+        banner: Option<seele_proto::perfil::ImagemDoPerfil>,
+    },
 
     /// O tema do servidor mudou: um MOD com a porta declarou outro, ou tirou o
     /// dele (rascunho da API 6, §9).

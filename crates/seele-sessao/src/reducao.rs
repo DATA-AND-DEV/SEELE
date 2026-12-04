@@ -171,6 +171,59 @@ pub fn imagem_do_perfil_recortada(
     recortar(bytes, &teto, recorte).map(|recortada| recortada.bytes)
 }
 
+/// **Os degraus do banner do servidor** (protocolo 18, SEELE 2.0.2), do maior
+/// ao menor, todos em 3:1. O banner aparece atrás do nome do servidor no alto
+/// da lista de canais (uns 240 a 300 px de largura) e na prévia do convite, e
+/// 1500 × 500 cobre isso em densidade tripla com folga: é o degrau de toda
+/// imagem parada. Os menores existem para a animação, que leva até 60
+/// quadros e 10 s (os da capa) e pode passar do teto de bytes no maior lado.
+pub const DEGRAUS_DO_BANNER: [Teto; 4] = [
+    Teto {
+        largura: 1500,
+        altura: 500,
+        quadros: 60,
+        milissegundos: 10_000,
+    },
+    Teto {
+        largura: 1200,
+        altura: 400,
+        quadros: 60,
+        milissegundos: 10_000,
+    },
+    Teto {
+        largura: 960,
+        altura: 320,
+        quadros: 60,
+        milissegundos: 10_000,
+    },
+    Teto {
+        largura: 720,
+        altura: 240,
+        quadros: 60,
+        milissegundos: 10_000,
+    },
+];
+
+/// **O banner do servidor recortado, como ele sobe**: o pedaço 3:1 que a
+/// pessoa escolheu na camada de recorte (a mesma do perfil), cortado da imagem
+/// inteira e reduzido pelo primeiro degrau de [`DEGRAUS_DO_BANNER`] que cabe no
+/// teto de bytes da capa (`perfil::TETO_DA_IMAGEM`). O formato é o do perfil:
+/// JPEG fica JPEG, o resto parado vira PNG, e a animação segue animada, em GIF.
+///
+/// # Errors
+///
+/// `formato-desconhecido`, [`GRANDE_DEMAIS`] (inclusive quando nem o último
+/// degrau coube no teto de bytes) e [`RECORTE_VAZIO`].
+pub fn banner_do_servidor_recortado(bytes: &[u8], recorte: Recorte) -> Result<Vec<u8>, String> {
+    for degrau in &DEGRAUS_DO_BANNER {
+        let pronto = recortar(bytes, degrau, recorte)?.bytes;
+        if pronto.len() <= seele_proto::perfil::TETO_DA_IMAGEM {
+            return Ok(pronto);
+        }
+    }
+    Err(GRANDE_DEMAIS.to_owned())
+}
+
 /// **Recorta `bytes` e os reduz ao teto**, numa passada só: decodificar duas
 /// vezes uma imagem em 8K, ou regravar um JPEG duas vezes, é pagar o dobro
 /// para perder qualidade.
@@ -1579,6 +1632,42 @@ mod testes {
             .expect("quadros");
         assert_eq!(quadros.len(), 3);
         assert_eq!(quadros[0].buffer().dimensions(), (512, 512));
+    }
+
+    /// **O banner do servidor** (protocolo 18): o pedaço 3:1 escolhido, em até
+    /// 1500 × 500, JPEG fica JPEG, e a animação segue animada.
+    #[test]
+    fn o_banner_sai_em_3_por_1_dentro_do_degrau_e_anima() {
+        let grande = png_de(&quadrantes(4000, 3000));
+        let saida = banner_do_servidor_recortado(&grande, pedaco(0, 0, 3000, 1000)).expect("corta");
+        assert_eq!(dimensoes(&saida), (1500, 500));
+        let imagem = image::load_from_memory(&saida).expect("abre").to_rgba8();
+        assert_eq!(imagem.get_pixel(4, 4).0, VERMELHO);
+        assert_eq!(imagem.get_pixel(1495, 4).0, VERDE);
+
+        let foto = jpeg_de(&quadrantes(2400, 1600));
+        let saida = banner_do_servidor_recortado(&foto, pedaco(0, 0, 2400, 800)).expect("corta");
+        assert_eq!(
+            image::guess_format(&saida).expect("é imagem"),
+            ImageFormat::Jpeg
+        );
+        assert_eq!(dimensoes(&saida), (1500, 500));
+        assert!(saida.len() <= seele_proto::perfil::TETO_DA_IMAGEM);
+
+        let animada = gif(1800, 1200, 3, 100);
+        let saida = banner_do_servidor_recortado(&animada, pedaco(0, 0, 1800, 600)).expect("corta");
+        let quadros = GifDecoder::new(Cursor::new(&saida))
+            .expect("continua um GIF")
+            .into_frames()
+            .collect_frames()
+            .expect("quadros");
+        assert_eq!(quadros.len(), 3);
+        assert_eq!(quadros[0].buffer().dimensions(), (1500, 500));
+
+        assert_eq!(
+            banner_do_servidor_recortado(&grande, pedaco(5000, 0, 300, 100)),
+            Err(RECORTE_VAZIO.to_owned())
+        );
     }
 
     /// **Quem confirma sem recortar uma imagem que já está na proporção não

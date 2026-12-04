@@ -156,6 +156,16 @@ fn mensagens() -> Vec<ServerMessage> {
             }),
             ..perfil_publico(EU.0, 2)
         }),
+        // O banner do servidor (protocolo 18): só a referência, que chega e
+        // sai. No fim, para não mexer nos passos que os testes abaixo contam.
+        ServerMessage::ServerBannerChanged {
+            banner: Some(ImagemDoPerfil {
+                hash: [0x5B; 32],
+                tipo: TipoDaImagem::Gif,
+                bytes: 480_000,
+            }),
+        },
+        ServerMessage::ServerBannerChanged { banner: None },
     ]
 }
 
@@ -203,8 +213,8 @@ fn os_dois_produtores_dao_o_mesmo_retrato_depois_de_cada_mensagem() {
         let campos = navegador.as_object().expect("um objeto");
         assert_eq!(
             campos.len(),
-            23,
-            "o retrato da sala tem {} campos, e a lista deste teste é de 23",
+            24,
+            "o retrato da sala tem {} campos, e a lista deste teste é de 24",
             campos.len()
         );
         for (campo, valor) in campos {
@@ -228,6 +238,18 @@ fn os_dois_produtores_dao_o_mesmo_retrato_depois_de_cada_mensagem() {
         "o TemaMudou não chegou ao retrato"
     );
     assert!(tema(10).is_null(), "o TemaMudou sem tema não tirou o tema");
+    // O banner chega aos dois produtores e sai deles.
+    let banner = |passo: usize| {
+        serde_json::to_value(&do_navegador[passo]).unwrap()["banner_do_servidor"].clone()
+    };
+    let ultimo = mensagens.len();
+    assert_eq!(
+        banner(ultimo - 1)["hash"],
+        "5b".repeat(32),
+        "o banner não chegou"
+    );
+    assert_eq!(banner(ultimo - 1)["tipo"], "Gif");
+    assert!(banner(ultimo).is_null(), "o banner tirado ficou no retrato");
     // **A queda recuperável não é fim, nos dois produtores** (lote P61, o
     // pedido da F4). O `FellBehind` é a despedida que o núcleo trata como
     // queda e reconecta pela bateria; o `Room` marcava fim para toda

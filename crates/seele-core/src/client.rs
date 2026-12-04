@@ -1658,6 +1658,18 @@ impl Client {
             .await
     }
 
+    /// Tira o banner do servidor (protocolo 18). Pôr é pelo fluxo de imagem
+    /// (`PedidoDeImagem::EnviarAoBanner`); o portão de versão segura o verbo
+    /// diante de um servidor 17.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::gravar_perfil`].
+    pub async fn tirar_banner_do_servidor(&mut self) -> Result<()> {
+        self.escrever_com_portao(&ClientMessage::RemoveServerBanner)
+            .await
+    }
+
     /// Escreve uma mensagem **depois de conferir o portão de versão**: a que o
     /// servidor negociado não conhece não sai.
     /// Escreve uma mensagem do servidor cego (ADR 0076): só as `Cego*` que o
@@ -4240,7 +4252,8 @@ impl Transfers {
         envio.set_priority(TRANSFER_PRIORITY)?;
         frame::write_em(&mut envio, self.carimbo, &pedido).await?;
         if let PedidoDeImagem::Enviar { bytes: total, .. }
-        | PedidoDeImagem::EnviarAoPerfil { bytes: total, .. } = &pedido
+        | PedidoDeImagem::EnviarAoPerfil { bytes: total, .. }
+        | PedidoDeImagem::EnviarAoBanner { bytes: total } = &pedido
         {
             anyhow::ensure!(*total == bytes.len() as u64, "tamanho de imagem mudou");
             for bloco in bytes.chunks(seele_proto::attachment::BLOCK_LEN) {

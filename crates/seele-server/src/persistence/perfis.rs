@@ -384,13 +384,18 @@ pub fn tirar_imagem(
 }
 
 /// Se algum perfil ainda aponta para `hash` (na foto ou na capa de qualquer
-/// pessoa). Quem apaga um arquivo depois de [`trocar_imagem`] pergunta isto
-/// antes.
+/// pessoa), ou o banner do servidor (protocolo 18). Quem apaga um arquivo
+/// depois de [`trocar_imagem`] pergunta isto antes.
 ///
 /// # Errors
 ///
 /// Falha se o banco não responder.
 pub fn hash_em_uso(persistence: &Persistence, hash: &[u8; 32]) -> Result<bool> {
+    // O banner do servidor (protocolo 18) mora na mesma pasta: um arquivo que
+    // ele aponta está em uso, mesmo que nenhum perfil o aponte.
+    if super::aparencia::banner(persistence)?.is_some_and(|banner| banner.hash == *hash) {
+        return Ok(true);
+    }
     Ok(persistence.connection().query_row(
         "SELECT EXISTS(SELECT 1 FROM perfis WHERE foto_hash = ?1 OR capa_hash = ?1)",
         [&hash[..]],
@@ -412,13 +417,19 @@ pub fn hashes_em_uso(persistence: &Persistence) -> Result<HashSet<[u8; 32]>> {
     let brutos = consulta
         .query_map([], |linha| linha.get::<_, Vec<u8>>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    brutos
+    let mut hashes = brutos
         .into_iter()
         .map(|bruto| {
             <[u8; 32]>::try_from(bruto)
                 .map_err(|_| anyhow!("hash de imagem de perfil com tamanho errado no banco"))
         })
-        .collect()
+        .collect::<Result<HashSet<_>>>()?;
+    // E o do banner do servidor (protocolo 18), que mora na mesma pasta: sem
+    // ele, a varredura da subida apagaria o banner.
+    if let Some(banner) = super::aparencia::banner(persistence)? {
+        hashes.insert(banner.hash);
+    }
+    Ok(hashes)
 }
 
 // ---------------------------------------------------------------------------

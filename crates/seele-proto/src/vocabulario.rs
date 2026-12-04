@@ -204,6 +204,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // Reservado ao importador (ADR 0077): não é mensagem, e nenhum par a
         // entende.
         ServerMessage::ReservadoAoImportador86 => NINGUEM,
+        // O banner do servidor (SEELE 2.0.2): o 18. Um par 17 (a 2.0.1) entra
+        // como antes e não o recebe.
+        ServerMessage::ServerBannerChanged { .. } => 18,
     }
 }
 
@@ -221,6 +224,8 @@ pub const fn desde_o_pedido_de_imagem(pedido: &PedidoDeImagem) -> u8 {
     match pedido {
         PedidoDeImagem::Enviar { .. } | PedidoDeImagem::Ler { .. } => PRIMEIRO_DA_LINHA_DOIS,
         PedidoDeImagem::EnviarAoPerfil { .. } | PedidoDeImagem::LerDoPerfil { .. } => 12,
+        // O banner do servidor (SEELE 2.0.2): o 18.
+        PedidoDeImagem::EnviarAoBanner { .. } | PedidoDeImagem::LerDoBanner { .. } => 18,
     }
 }
 
@@ -338,6 +343,8 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         | ClientMessage::ReservadoAoImportador75
         | ClientMessage::ReservadoAoImportador76
         | ClientMessage::ReservadoAoImportador77 => NINGUEM,
+        // O banner do servidor (SEELE 2.0.2): o 18.
+        ClientMessage::RemoveServerBanner => 18,
     }
 }
 

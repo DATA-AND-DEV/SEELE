@@ -606,6 +606,9 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
                 registros: vec![registro_cego()],
             },
         ),
+        // O 18: o banner do servidor (SEELE 2.0.2). Os bytes vão pelo fluxo
+        // de imagem (ver `fluxo:pedido-de-imagem:enviar-ao-banner`).
+        ("RemoveServerBanner", ClientMessage::RemoveServerBanner),
     ]
 }
 
@@ -1478,6 +1481,21 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 resposta: false,
             },
         ),
+        // O 18: o banner do servidor (SEELE 2.0.2).
+        (
+            "ServerBannerChanged",
+            ServerMessage::ServerBannerChanged {
+                banner: Some(ImagemDoPerfil {
+                    hash: [0x5B; 32],
+                    tipo: TipoDaImagem::Gif,
+                    bytes: 480_000,
+                }),
+            },
+        ),
+        (
+            "ServerBannerChanged.None",
+            ServerMessage::ServerBannerChanged { banner: None },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -1669,6 +1687,15 @@ fn cabecalhos() -> Vec<(String, Vec<u8>)> {
             hash: [0xab; 32],
         })
         .unwrap(),
+    ));
+    // O 18: o banner do servidor, pelo fluxo de imagem.
+    todos.push((
+        "fluxo:pedido-de-imagem:enviar-ao-banner".to_owned(),
+        encode(&PedidoDeImagem::EnviarAoBanner { bytes: 300_000 }).unwrap(),
+    ));
+    todos.push((
+        "fluxo:pedido-de-imagem:ler-do-banner".to_owned(),
+        encode(&PedidoDeImagem::LerDoBanner { hash: [0x5B; 32] }).unwrap(),
     ));
     todos.push((
         "fluxo:resposta-de-imagem".to_owned(),
@@ -2297,4 +2324,19 @@ fn as_reservas_nao_sao_mensagens() {
         .unwrap(),
         87
     );
+}
+
+/// **O banner do servidor entra no 18** (SEELE 2.0.2): o `RemoveServerBanner` no
+/// ordinal 79 do cliente e o `ServerBannerChanged` no 88 do servidor, logo
+/// depois dos do 17, e as reservas do importador continuam onde estavam.
+#[test]
+fn o_banner_entra_no_18_nos_proximos_ordinais() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_cliente, "RemoveServerBanner"), 79);
+    assert_eq!(posicao(do_servidor, "ServerBannerChanged"), 88);
+    assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
+    assert_eq!(ServerMessage::RESERVADAS, &[86]);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
 }
