@@ -187,8 +187,21 @@ fn pedir_com_origem(
     )
 }
 
+/// A origem da página do navegador, lida do `uri.rs` (a
+/// `seele_proto::uri::ORIGEM_DO_NAVEGADOR`) em vez de escrita aqui: o guarda
+/// `a_origem_do_web_app_e_escrita_num_lugar_so` recusa uma segunda cópia.
+fn origem_do_navegador() -> String {
+    let uri = include_str!("../../seele-proto/src/uri.rs");
+    let marca = "pub const ORIGEM_DO_NAVEGADOR: &str = \"";
+    let resto = &uri[uri.find(marca).expect("a ORIGEM_DO_NAVEGADOR no uri.rs") + marca.len()..];
+    format!(
+        "https://{}",
+        &resto[..resto.find('"').expect("o fim da constante")]
+    )
+}
+
 /// **As duas origens da implantação** (`docs/implantar-contas.md`): a página
-/// do navegador (`https://seele.sh`, que entra) e, desde 03/12/2026, a página
+/// do navegador (a `ORIGEM_DO_NAVEGADOR` do `uri.rs`, que entra) e, desde 03/12/2026, a página
 /// de criar conta do site (`https://get.seele.sh/conta/`, acréscimo à decisão
 /// F), cada uma com o seu `--origem`. A de criar chama `POST /v1/desafio`,
 /// `POST /v1/contas` e `POST /v1/confirmar` de outra origem: a prévia `OPTIONS`
@@ -202,7 +215,7 @@ fn as_duas_origens_da_implantacao_ganham_cors_para_criar_a_conta() {
         .arg(pasta.path().join("contas.db"))
         .args(["--escuta", "127.0.0.1:0"])
         .args(["--url-publica", "https://contas.exemplo"])
-        .args(["--origem", "https://seele.sh"])
+        .args(["--origem", &origem_do_navegador()])
         .args(["--origem", "https://get.seele.sh"])
         .args(["--correio", "registrar"])
         .arg("--registro")
@@ -225,7 +238,8 @@ fn as_duas_origens_da_implantacao_ganham_cors_para_criar_a_conta() {
 
     let previa =
         "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n";
-    for origem in ["https://get.seele.sh", "https://seele.sh"] {
+    for origem in ["https://get.seele.sh".to_owned(), origem_do_navegador()] {
+        let origem = origem.as_str();
         for caminho in [
             "/v1/desafio",
             "/v1/contas",

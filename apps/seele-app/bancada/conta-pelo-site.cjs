@@ -1,7 +1,7 @@
 // **Criar a conta na página do site** (get.seele.sh/conta/; desenho da conta,
 // decisão F com o acréscimo de 03/12/2026) num navegador de verdade, contra o
 // `seele-contas` de verdade subido aqui, e depois **entrar** nela pela página
-// do navegador (seele.sh) e pelo app.
+// do navegador e pelo app.
 //
 //     node apps/seele-app/bancada/conta-pelo-site.cjs <pasta do site> \
 //       target/wasm32-unknown-unknown/release/seele_web.wasm \
@@ -24,7 +24,7 @@
 //    a repetida tem de bater), as 24 palavras com «guardei», a conferência de
 //    três palavras (uma errada é recusada e nada vai ao serviço), o aviso de
 //    e-mail enviado; o link colado confirma e o fim diz para entrar no app ou
-//    em seele.sh, com os dois botões;
+//    na página do navegador, com os dois botões;
 // 2. **o site não guarda nada**: nem IndexedDB, nem `localStorage`, nem
 //    `sessionStorage`; e a senha nunca vai ao serviço;
 // 3. **entrar pela página do navegador**: a mesma pessoa, com a chave não
@@ -42,6 +42,13 @@ const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
+// A origem da página do navegador vem do produto (`seele_proto::uri::ORIGEM_DO_NAVEGADOR`),
+// lida do `uri.rs` como em `link-do-navegador.cjs`: escrita aqui, ela seria a segunda
+// cópia que o guarda `a_origem_do_web_app_e_escrita_num_lugar_so` recusa.
+const ORIGEM_DO_NAVEGADOR = /pub const ORIGEM_DO_NAVEGADOR: &str = "([^"]+)";/.exec(
+  fs.readFileSync(path.join(__dirname, "../../../crates/seele-proto/src/uri.rs"), "utf8"),
+)?.[1];
+assert.ok(ORIGEM_DO_NAVEGADOR, "a ORIGEM_DO_NAVEGADOR não foi achada no uri.rs: a leitura desta bancada quebrou");
 const { spawn, spawnSync } = require("node:child_process");
 const engines = require("./playwright.cjs");
 
@@ -236,7 +243,7 @@ async function criarNoSite(pagina, origemDoSite, servico, { prefixo, pedidosAoSe
 
   await pagina.waitForSelector('.criar-conta[data-passo="pronto"]');
   assert.match(await pagina.textContent(".criar-conta__fim"), /entre no app ou em seele\.sh com seu e-mail e senha/);
-  assert.equal(await pagina.getAttribute('.criar-conta__painel--fim a.pb-botao--principal', "href"), "https://seele.sh/");
+  assert.equal(await pagina.getAttribute('.criar-conta__painel--fim a.pb-botao--principal', "href"), `https://${ORIGEM_DO_NAVEGADOR}/`);
   assert.equal(await pagina.getAttribute('.criar-conta__painel--fim a:not(.pb-botao--principal)', "href"), "/downloads/");
   await capturar(pagina, `${prefixo}-5-pronto.png`);
   assert.deepEqual(await tudoQueAOrigemGuarda(pagina), [], "o site guardou algo na origem");
