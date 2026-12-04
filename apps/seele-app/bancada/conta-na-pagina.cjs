@@ -32,7 +32,10 @@
 //    código dela;
 // 6. **lembrar neste navegador**: recarregar volta à conta, e nada do que a
 //    origem guarda tem a senha ou os 32 bytes da identidade às claras;
-// 7. **sair** esquece a conta e a lembrança, e recarregar continua fora.
+// 7. **sair** esquece a conta e a lembrança, e recarregar continua fora;
+// 8. **o base64url da página com 2 MB**: a foto e a capa da conta (GIF) passam
+//    de ~120 KB, e o `String.fromCharCode(...bytes)` de antes estourava a
+//    pilha. Sai igual ao `Buffer` do node, e volta pelo `deBase64url`.
 //
 // Sai com 1 no primeiro caso que falhar, dizendo qual.
 
@@ -380,6 +383,26 @@ async function rodar(motor, tipo, contexto) {
     await pagina.reload();
     await pagina.waitForFunction(() => !document.getElementById("conta-web-fora").hidden);
     assert.equal(await pagina.evaluate(() => meuCodigoPessoalWeb()), antes.codigo, `${motor}: depois de sair, a conta voltou na recarga`);
+
+    // 8. O base64url com 2 MB, no motor de verdade (a pilha é a dele).
+    const DOIS_MB = 2 * 1024 * 1024;
+    const deDoisMb = await pagina.evaluate((n) => {
+      const bytes = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) bytes[i] = (i * 131 + (i >> 9)) & 0xff;
+      let texto;
+      try { texto = base64url(bytes); } catch (falha) { return { falha: String(falha) }; }
+      const volta = deBase64url(texto);
+      return { tamanho: texto.length, comeco: texto.slice(0, 64), fim: texto.slice(-64), voltou: volta.length === n && volta.every((b, i) => b === bytes[i]) };
+    }, DOIS_MB);
+    const esperados = Buffer.alloc(DOIS_MB);
+    for (let i = 0; i < DOIS_MB; i += 1) esperados[i] = (i * 131 + (i >> 9)) & 0xff;
+    const esperado = esperados.toString("base64url");
+    assert.equal(deDoisMb.falha, undefined, `${motor}: o base64url de 2 MB falhou: ${deDoisMb.falha}`);
+    assert.deepEqual(
+      { tamanho: deDoisMb.tamanho, comeco: deDoisMb.comeco, fim: deDoisMb.fim, voltou: deDoisMb.voltou },
+      { tamanho: esperado.length, comeco: esperado.slice(0, 64), fim: esperado.slice(-64), voltou: true },
+      `${motor}: o base64url de 2 MB não é o do node`,
+    );
 
     assert.deepEqual(erros, [], `${motor}: erros na página`);
     console.log(`conta-na-pagina (${motor}): ok`);

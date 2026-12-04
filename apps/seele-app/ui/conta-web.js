@@ -50,9 +50,13 @@
 //
 // # O serviço
 //
-// O endereço vem do `<meta name="seele-servico-de-contas">` do `index.html`,
-// que o deploy preenche; vazio, a aba diz que a conta ainda não está aqui. O
-// serviço só responde a esta origem se ela estiver no `--origem` dele (CORS).
+// O endereço vem do `<meta name="seele-servico-de-contas">` do `index.html`.
+// Na `ui/` ela é vazia (o app e as bancadas usam o mesmo arquivo); quem a
+// preenche é o `cargo xtask pacote-web`, na cópia que vai à origem, com o
+// `seele_core::conta::URL_PADRAO` (o serviço oficial; a variável
+// `SEELE_SERVICO_DE_CONTAS` passa à frente), e ele recusa o pacote que sai
+// sem ela. Vazia, a aba diz que a conta ainda não está aqui. O serviço só
+// responde a esta origem se ela estiver no `--origem` dele (CORS).
 
 /** O banco da conta nesta origem: a lembrança e o arquivo das chaves antigas. */
 const BANCO_DA_CONTA_WEB = Object.freeze({ nome: "seele-conta-web", versao: 1 });
@@ -106,7 +110,18 @@ function urlDoServicoDeContas() {
   return /^https?:\/\/[^/\s]+/.test(url) ? url : null;
 }
 
-const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/**
+ * Em pedaços, e não `String.fromCharCode(...bytes)`: espalhar uma imagem de
+ * ~120 KB como argumentos estoura a pilha («Maximum call stack size
+ * exceeded»), e a foto e a capa da conta (GIF) passam disso. O mesmo pedaço
+ * de 32 KB da `nuvem-web.js` e da `cego-web.js`.
+ */
+const PEDACO_DO_BASE64 = 0x8000;
+function base64url(bytes) {
+  let binario = "";
+  for (let i = 0; i < bytes.length; i += PEDACO_DO_BASE64) binario += String.fromCharCode(...bytes.subarray(i, i + PEDACO_DO_BASE64));
+  return btoa(binario).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 const deBase64url = (texto) => Uint8Array.from(atob(texto.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 /**
