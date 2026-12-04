@@ -1651,6 +1651,16 @@ async fn connect<R: tauri::Runtime>(
     let bilhete_texto = bilhete.as_ref().map(ToString::to_string);
 
     let home = config_dir(&app);
+    // **No servidor que esta janela hospeda, vale a chave dele**, e o pino do
+    // endereço passa a ser ela: um servidor novo na porta de um antigo não
+    // tranca o dono fora (relatado em 03/12/2026). Fora dele, nada muda. Ver
+    // `impressao_do_meu_servidor_em`.
+    let conferida = session
+        .hospedagens
+        .lock()
+        .ok()
+        .and_then(|hospedagens| impressao_do_meu_servidor_em(&hospedagens, &home, &server))
+        .or(conferida);
     // **Sem nome escolhido, um nome desta máquina** — e não uma constante que
     // todo mundo compartilha.
     //
@@ -2679,6 +2689,54 @@ fn porta_desta_maquina(endereco: &str) -> Option<u16> {
         _ => (endereco, PORTA_PADRAO),
     };
     matches!(maquina, "127.0.0.1" | "localhost" | "[::1]" | "::1").then_some(porta)
+}
+
+/// **A impressão que uma entrada no servidor guardado desta janela confere**, e
+/// o pino daquele endereço acertado para ela.
+///
+/// Relatado do uso real em 03/12/2026, no Windows do dono: ele hospedou um
+/// servidor em `127.0.0.1:8383`, depois hospedou outro (o «antedeguemon», com
+/// chave nova) na mesma porta, e o app passou a recusá-lo com «Este servidor
+/// não tem a mesma identificação de antes», enquanto o celular entrava. O
+/// pino é guardado pelo endereço, e `127.0.0.1:8383` era o mesmo endereço para
+/// os dois servidores. O conserto foi apagar a linha do pino à mão.
+///
+/// Quem hospeda não precisa de TOFU para saber a chave do próprio servidor: a
+/// hospedagem que está de pé nesta janela a serve. Quando o alvo é um endereço
+/// desta máquina ([`porta_desta_maquina`]) na porta do guardado, a impressão
+/// dele vira a esperada desta entrada, e o pino daquele endereço passa a ser
+/// ela (`seele_ffi::fixar_o_servidor_desta_maquina`). Se quem atende naquela
+/// porta for outro processo, com outra chave, o pino (agora o certo) não
+/// confere e a entrada é recusada como sempre.
+///
+/// `None` para todo o resto: um servidor de outra pessoa, ou um endereço desta
+/// máquina que não é o guardado desta janela (o HOSPEDAR COM ESTA da F6, um
+/// `seeled` à mão). Ali a troca de chave continua sendo o alarme do ADR 0003.
+///
+/// **Só o guardado.** A sala pessoal entra pelo código desta máquina
+/// ([`sala::codigo_se_for_a_sala`]), e a chave dela é a desta máquina, que não
+/// muda de um servidor para outro.
+fn impressao_do_meu_servidor_em(
+    hospedagens: &Hospedagens,
+    home: &str,
+    alvo: &str,
+) -> Option<String> {
+    let porta = porta_desta_maquina(alvo)?;
+    let guardado = hospedagens.guardado.as_ref()?;
+    if guardado.hospedagem.endereco().port() != porta {
+        return None;
+    }
+    let impressao = guardado.hospedagem.impressao_digital().to_owned();
+    if let Err(erro) = seele_ffi::fixar_o_servidor_desta_maquina(home, alvo, &impressao) {
+        // A esperada vai assim mesmo: sem o pino acertado, a entrada cai em
+        // «a chave mudou», como antes, e esta linha diz por quê.
+        tracing::warn!(
+            ?erro,
+            alvo,
+            "não acertei o pino do servidor que esta janela hospeda"
+        );
+    }
+    Some(impressao)
 }
 
 /// Este endereço é a própria máquina?
@@ -16350,6 +16408,10 @@ mod a_saida_despede_as_hospedagens;
 #[path = "testes/a_resposta_a_estou_no_meu_servidor.rs"]
 #[cfg(test)]
 mod a_resposta_a_estou_no_meu_servidor;
+
+#[path = "testes/o_dono_entra_no_proprio_servidor.rs"]
+#[cfg(test)]
+mod o_dono_entra_no_proprio_servidor;
 
 /// **A P7b: a API que o manifesto declara chega à coluna do banco** por quem a
 /// grava a partir da tela.

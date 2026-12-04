@@ -13357,16 +13357,19 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
         .map(str::trim)
         .filter(|linha| names(linha, "join_secret"))
         .collect();
-    // As duas últimas são de `testes/a_porta_de_um_servidor_novo.rs`: quem bate
+    // A terceira e a quarta são de `testes/a_porta_de_um_servidor_novo.rs`: quem bate
     // de outra máquina num servidor hospedado com senha, pela FFI, com a senha
     // ou sem ela, e quem hospeda, sem. Um teste, que confere no rastro
-    // capturado que a senha não foi a registro nenhum.
+    // capturado que a senha não foi a registro nenhum. A última é de
+    // `testes/o_dono_entra_no_proprio_servidor.rs`: o dono entrando no próprio
+    // servidor pela FFI, sem senha.
     assert_eq!(
         nomeiam,
         [
             "join_secret: Option<String>,",
             "join_secret: join_secret.filter(|s| !s.trim().is_empty()),",
             "join_secret: segredo.map(str::to_owned),",
+            "join_secret: None,",
             "join_secret: None,",
         ],
         "o `main.rs` passou a nomear o `join_secret` fora do parâmetro do `connect` \
