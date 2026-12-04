@@ -661,6 +661,12 @@ fn todo_crate_do_produto_pode_falar_no_log() {
         if nome == "seele_contas" {
             continue;
         }
+        // A frota do SEELE (controlador e agente dos hosts) roda nas VPS do
+        // SEELE, ao lado do serviço de contas (desenho de 03/12/2026, pedaço C):
+        // nunca entra no binário de desktop.
+        if nome == "seele_frota" {
+            continue;
+        }
         if !fonte.contains(&format!("{nome}=info")) {
             faltando.push(nome);
         }

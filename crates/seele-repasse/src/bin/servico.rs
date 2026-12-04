@@ -213,7 +213,7 @@ async fn main() {
         let mut c = Config::nova(escuta);
         c.ip_anunciado = anunciado;
         c.portas.clone_from(&portas);
-        c.realm = "seele.sh".into();
+        c.realm = seele_proto::uri::ORIGEM_DO_NAVEGADOR.into();
         c.teto_alocacoes = alocacoes;
         c.teto_banda = teto_banda.saturating_mul(1_000_000);
         c.teto_mes = teto_mes.saturating_mul(1_000_000_000);
