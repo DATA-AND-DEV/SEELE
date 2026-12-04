@@ -27,6 +27,7 @@
 )]
 
 pub mod agente;
+pub mod aparencia;
 pub mod arquivo;
 pub mod cliente_do_agente;
 pub mod cloud_init;

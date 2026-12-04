@@ -34,7 +34,8 @@
 //!   [`ConfigDoControlador::carencia_dias`], o servidor **dorme** (os dados
 //!   ficam, e o grupo pode levar a cópia cifrada para casa); depois de outra
 //!   carência dormindo, é **apagado**. Se alguém volta a bancar, ele acorda;
-//! - entrega ao agente a aparência que o dono assinou no painel;
+//! - entrega ao agente a aparência que o dono assinou no painel, depois de
+//!   conferir que a assinatura é do titular do servidor ([`crate::aparencia`]);
 //! - grava nas contas o que mudou e ainda não foi gravado.
 
 pub mod api;
@@ -794,6 +795,16 @@ impl Controlador {
                 let texto = aparencia.to_string();
                 let resumo = tls::hex(&Sha256::digest(texto.as_bytes()));
                 if s.aparencia_aplicada.as_deref() == Some(resumo.as_str()) {
+                    continue;
+                }
+                // A prova de dono: a chave da ordem é a do titular e a
+                // assinatura bate (`crate::aparencia`). Recusada, fica
+                // anotada para não ser tentada a cada passo.
+                let dono = tls::de_hex::<32>(&s.conta).unwrap_or_default();
+                if let Err(motivo) = crate::aparencia::conferir(aparencia, &s.id, &dono) {
+                    let _ = self.banco().aparencia_aplicada(&s.id, &resumo);
+                    r.acoes
+                        .push(format!("servidor {}: aparência recusada ({motivo})", s.id));
                     continue;
                 }
                 let Some(agente) = self.agente_do_servidor(&s) else {

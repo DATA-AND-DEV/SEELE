@@ -138,6 +138,26 @@ async fn mundo(ajustar: impl FnOnce(&mut ConfigDoControlador)) -> Mundo {
     }
 }
 
+/// A ordem de aparência como o painel a assina (ver `seele_frota::aparencia`).
+fn ordem_de_aparencia(chave: &SigningKey, id: &str, nome: &str) -> serde_json::Value {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+    use ed25519_dalek::Signer as _;
+    use sha2::{Digest as _, Sha256};
+    let resumo = |s: &str| tls::hex(&Sha256::digest(s.as_bytes()));
+    let corpo = format!("{id}\n{nome}\n\n\n\n");
+    let mensagem = format!(
+        "SEELE-CONTA-v1\naparencia-do-servidor\nd\n{}",
+        resumo(&corpo)
+    );
+    serde_json::json!({
+        "nome": nome, "descricao": "", "imagem": null, "banner": null,
+        "chave_publica": URL_SAFE_NO_PAD.encode(chave.verifying_key().as_bytes()),
+        "desafio": "d",
+        "assinatura": URL_SAFE_NO_PAD.encode(chave.sign(mensagem.as_bytes()).to_bytes()),
+    })
+}
+
 async fn ouvinte() -> tokio::net::TcpListener {
     tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap()
 }
@@ -443,24 +463,38 @@ async fn a_aparencia_pendente_vai_ao_host_uma_vez() {
     let o = ouvinte().await;
     m.controlador
         .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let dono = SigningKey::from_bytes(&[0x50; 32]);
     let pedido = m
         .controlador
-        .pedir(&m.credencial([6; 32], 1), "x")
+        .pedir(&m.credencial(dono.verifying_key().to_bytes(), 1), "x")
         .await
         .unwrap();
     let executor = m.subir_agente(0, o).await;
     m.controlador.passo().await;
     let id = pedido.id.como_texto();
+    let entregas = || {
+        executor
+            .chamadas()
+            .iter()
+            .filter(|c| c.starts_with("ordem-do-dono"))
+            .count()
+    };
+    // Assinada por quem não é o dono: não vai ao host.
+    let intruso = SigningKey::from_bytes(&[0x51; 32]);
     m.contas
-        .pendurar_aparencia(id, serde_json::json!({"ordem": "assinada-pelo-dono"}));
+        .pendurar_aparencia(id, ordem_de_aparencia(&intruso, id, "Tomado"));
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes.iter().any(|a| a.contains("aparência recusada")),
+        "{r:?}"
+    );
+    assert_eq!(entregas(), 0);
+    // Assinada pelo dono (a identidade que pediu o servidor): vai, uma vez.
+    m.contas
+        .pendurar_aparencia(id, ordem_de_aparencia(&dono, id, "Casa da Ana"));
     m.controlador.passo().await;
     m.controlador.passo().await;
-    let entregas = executor
-        .chamadas()
-        .iter()
-        .filter(|c| c.starts_with("ordem-do-dono"))
-        .count();
-    assert_eq!(entregas, 1);
+    assert_eq!(entregas(), 1);
 }
 
 #[tokio::test]
