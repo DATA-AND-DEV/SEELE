@@ -35,10 +35,39 @@
 //! | `conferir` | `{identidade, respostas}` (`[[posição, palavra], …]`) | `{confere}` |
 //! | `criar` | `{identidade, email, senha, desafio, acaso}` (16 do sal + 12 do nonce) | `{pedido, pkcs8, publica}` |
 //! | `ler_frase` | `{frase}` (o texto como a pessoa digitou ou colou) | `{identidade, publica}` |
-//! | `listas_juntar` | `{identidade, lista, resposta}` | `{lista, mudaram, ilegiveis, servidores, amigos}` |
-//! | `listas_mudar` | `{identidade, lista, conteudo, agora_ms, aparelho}` | `{lista, id, servidores, amigos}` |
+//! | `listas_juntar` | `{identidade, lista, resposta}` | `{lista, mudaram, ilegiveis, servidores, amigos, perfil}` |
+//! | `listas_mudar` | `{identidade, lista, conteudo, agora_ms, aparelho}` | `{lista, id, servidores, amigos, perfil}` |
 //! | `listas_enviar` | `{identidade, lista, acaso}` | `{pedido}`: o corpo de `POST /v1/listas` |
-//! | `listas_enviado` | `{identidade, lista, enviada, resposta}` | `{lista, servidores, amigos}` |
+//! | `listas_enviado` | `{identidade, lista, enviada, resposta}` | `{lista, servidores, amigos, perfil}` |
+//! | `imagem_selar` | `{identidade, bytes, tipo, acaso}` (12 bytes do nonce) | `{cifrado, sha256}`: o corpo de `PUT /v1/imagens/{id}` |
+//! | `imagem_abrir` | `{identidade, cifrado}` (a resposta de `GET /v1/imagens/{id}`) | `{bytes, tipo, sha256}` |
+//! | `perfil_validar` | `{perfil}` | `{perfil}` normalizado, ou `{erro: "perfil-invalido", campo, motivo}` |
+//!
+//! **O perfil inteiro** (desde a 2.0.2; `seele_conta::listas::PerfilCompleto`):
+//! `{revisao, nome_exibido, pronomes, status, bio, cor, efeito, foto, capa}`,
+//! cada imagem `{id, tipo, bytes, sha256}` ou `null`. O `perfil` das respostas
+//! das listas é o que a página mostra: o `perfil_completo` da lista ou, sem
+//! ele, um feito do nome do `perfil` antigo (revisão 0, sem imagens), ou
+//! `null`. O `listas_mudar` aceita o conteúdo `{tipo: "perfil_completo", …}`:
+//! ele passa pela mesma regra do `perfil_validar` e a revisão é contada aqui
+//! (a do perfil da lista mais um; o mesmo conteúdo não muda nada). A página
+//! grava também o `perfil` antigo só com o nome (`{tipo: "perfil", nome}`),
+//! para o app 2.0.1. Para trocar a foto: `imagem_selar`, um id de 32 bytes do
+//! `crypto.getRandomValues` em base64url, `PUT /v1/imagens/{id}`, o
+//! `listas_mudar` com o perfil apontando para ele, o envio, e só então o
+//! `DELETE` da imagem velha. Ao ler: `GET` de cada imagem cujo `sha256` a
+//! página ainda não tem, `imagem_abrir`, e o `sha256` aberto tem de ser o do
+//! perfil (senão, a imagem não é a dele e fica de fora).
+//!
+//! A regra do `perfil_validar` é a do servidor (`seele_proto::perfil::validar`):
+//! os textos medidos em code points e aparados, sem controles, a cor
+//! `#rrggbb` (devolvida em minúsculas), o efeito um de `Nenhum`, `Aurora`,
+//! `Brilho`, `Pulso`; cada imagem com um id do cofre, o tipo um de
+//! `image/png`, `image/jpeg`, `image/gif`, `image/webp`, de 1 byte a 10 MiB, e
+//! o `sha256` em 64 hexadecimais (devolvido em minúsculas). O `campo` do erro é
+//! o primeiro que não passou (`nome_exibido`, `pronomes`, `status`, `bio`,
+//! `cor`, `efeito`, `foto`, `capa`) e o `motivo` é `longo`, `controle` ou
+//! `formato`.
 //!
 //! Todo binário vai em base64url sem padding, como no contrato da API, menos
 //! a `publica` do `abrir` e do `criar`, que é a lista dos 32 bytes (`[n, …]`)
@@ -72,7 +101,8 @@ use seele_conta::api::{
 };
 use seele_conta::cofre::{self, ErroDoCofre};
 use seele_conta::frase::{self, ErroDaFrase, Frase};
-use seele_conta::listas::{ChaveDasListas, Conteudo, Lista};
+use seele_conta::imagens::{self, ChaveDasImagens, ErroDaImagem};
+use seele_conta::listas::{ChaveDasListas, Conteudo, Imagem, Lista, PerfilCompleto};
 use seele_conta::senha::{self, ChaveDoCofre, ErroDaSenha};
 use seele_conta::Aleatorio;
 use serde::de::DeserializeOwned;
@@ -129,6 +159,9 @@ pub fn operar(texto: &str) -> Value {
         Some("listas_mudar") => listas_mudar(&pedido),
         Some("listas_enviar") => listas_enviar(&pedido),
         Some("listas_enviado") => listas_enviado(&pedido),
+        Some("imagem_selar") => imagem_selar(&pedido),
+        Some("imagem_abrir") => imagem_abrir(&pedido),
+        Some("perfil_validar") => perfil_validar(&pedido),
         _ => Err(erro("acao-desconhecida")),
     };
     resposta.unwrap_or_else(|e| e)
@@ -352,13 +385,201 @@ fn com_a_vista(lista: &Lista, mut resposta: Value) -> Result<Value, Value> {
         }
         destino.push(item);
     }
+    let perfil = serde_json::to_value(perfil_da_lista(lista)).map_err(|_| erro("formato"))?;
     let lista = serde_json::to_value(lista).map_err(|_| erro("formato"))?;
     if let Some(objeto) = resposta.as_object_mut() {
         objeto.insert("lista".to_owned(), lista);
         objeto.insert("servidores".to_owned(), Value::Array(servidores));
         objeto.insert("amigos".to_owned(), Value::Array(amigos));
+        objeto.insert("perfil".to_owned(), perfil);
     }
     Ok(resposta)
+}
+
+/// O perfil que a página mostra: o inteiro, ou um feito do nome do antigo
+/// (o de quem só tem o app 2.0.1), ou nenhum.
+fn perfil_da_lista(lista: &Lista) -> Option<PerfilCompleto> {
+    let mut antigo = None;
+    for (_, conteudo) in lista.itens() {
+        match conteudo {
+            Conteudo::PerfilCompleto(perfil) => return Some(perfil.clone()),
+            Conteudo::Perfil(perfil) => antigo = perfil.nome.clone(),
+            _ => {}
+        }
+    }
+    antigo.map(|nome| PerfilCompleto {
+        revisao: 0,
+        nome_exibido: nome,
+        pronomes: String::new(),
+        status: String::new(),
+        bio: String::new(),
+        cor: seele_proto::perfil::cor_em_texto(seele_proto::perfil::COR_PADRAO),
+        efeito: "Nenhum".to_owned(),
+        foto: None,
+        capa: None,
+    })
+}
+
+/// Os efeitos que o servidor guarda (`seele_proto::perfil::Efeito`).
+const EFEITOS: [&str; 4] = ["Nenhum", "Aurora", "Brilho", "Pulso"];
+
+fn invalido(campo: &str, motivo: &str) -> Value {
+    json!({ "erro": "perfil-invalido", "campo": campo, "motivo": motivo })
+}
+
+/// Uma imagem do perfil com a forma certa, normalizada (o sha256 em
+/// minúsculas).
+fn imagem_valida(campo: &str, imagem: &Option<Imagem>) -> Result<Option<Imagem>, Value> {
+    let Some(imagem) = imagem else {
+        return Ok(None);
+    };
+    let sha256 = imagem.sha256.to_ascii_lowercase();
+    let tipo_aceito = seele_proto::imagem::ImageFormat::ALL
+        .iter()
+        .any(|formato| formato.media_type() == imagem.tipo);
+    let tamanho = usize::try_from(imagem.bytes).unwrap_or(usize::MAX);
+    if !imagens::id_valido(&imagem.id)
+        || !tipo_aceito
+        || !(1..=imagens::TETO_DA_IMAGEM).contains(&tamanho)
+        || sha256.len() != 64
+        || !sha256.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err(invalido(campo, "formato"));
+    }
+    Ok(Some(Imagem {
+        sha256,
+        ..imagem.clone()
+    }))
+}
+
+/// O perfil pela regra do servidor (o topo do módulo), normalizado.
+fn validar_perfil(perfil: &PerfilCompleto) -> Result<PerfilCompleto, Value> {
+    use seele_proto::perfil::{CampoDoPerfil, EntradaDePerfil, MotivoDoCampo};
+    let validado = seele_proto::perfil::validar(&EntradaDePerfil {
+        nome_exibido: &perfil.nome_exibido,
+        pronomes: &perfil.pronomes,
+        status: &perfil.status,
+        bio: &perfil.bio,
+        cor: &perfil.cor,
+    })
+    .map_err(|erros| {
+        let Some(primeiro) = erros.first() else {
+            return invalido("nome_exibido", "formato");
+        };
+        let campo = match primeiro.campo {
+            CampoDoPerfil::NomeExibido => "nome_exibido",
+            CampoDoPerfil::Pronomes => "pronomes",
+            CampoDoPerfil::Status => "status",
+            CampoDoPerfil::Bio => "bio",
+            CampoDoPerfil::Cor => "cor",
+        };
+        let motivo = match primeiro.motivo {
+            MotivoDoCampo::Longo => "longo",
+            MotivoDoCampo::Controle => "controle",
+            MotivoDoCampo::Formato => "formato",
+        };
+        invalido(campo, motivo)
+    })?;
+    if !EFEITOS.contains(&perfil.efeito.as_str()) {
+        return Err(invalido("efeito", "formato"));
+    }
+    Ok(PerfilCompleto {
+        revisao: perfil.revisao,
+        nome_exibido: validado.nome_exibido,
+        pronomes: validado.pronomes,
+        status: validado.status,
+        bio: validado.bio,
+        cor: seele_proto::perfil::cor_em_texto(validado.cor),
+        efeito: perfil.efeito.clone(),
+        foto: imagem_valida("foto", &perfil.foto)?,
+        capa: imagem_valida("capa", &perfil.capa)?,
+    })
+}
+
+fn perfil_validar(pedido: &Value) -> Result<Value, Value> {
+    let perfil: PerfilCompleto = campo(pedido, "perfil")?;
+    let validado = validar_perfil(&perfil)?;
+    Ok(json!({ "perfil": validado }))
+}
+
+/// O teto de uma imagem num pedido, em claro ou cifrada.
+type BinarioDaImagem = seele_conta::api::BinarioAte<{ imagens::TETO_DA_IMAGEM_CIFRADA }>;
+
+fn erro_da_imagem(e: ErroDaImagem) -> Value {
+    match e {
+        ErroDaImagem::Vazia => erro("imagem-vazia"),
+        ErroDaImagem::Grande { .. } => erro("imagem-grande"),
+        ErroDaImagem::Tipo => erro("imagem-tipo"),
+        ErroDaImagem::NaoAbre => erro("nao-abre"),
+        ErroDaImagem::Formato => erro("formato"),
+    }
+}
+
+/// Sela uma imagem do perfil para o cofre. O tipo tem de ser o dos bytes
+/// (`seele_proto::imagem::sniff`): a página não guarda na conta o que o
+/// servidor recusaria.
+fn imagem_selar(pedido: &Value) -> Result<Value, Value> {
+    let identidade: ChaveDeAuth = campo(pedido, "identidade")?;
+    let bytes: BinarioDaImagem = campo(pedido, "bytes")?;
+    let tipo: String = campo(pedido, "tipo")?;
+    let acaso: Binario = campo(pedido, "acaso")?;
+    let bytes = bytes.em_bytes();
+    if bytes.is_empty() {
+        return Err(erro("imagem-vazia"));
+    }
+    if bytes.len() > imagens::TETO_DA_IMAGEM {
+        return Err(erro("imagem-grande"));
+    }
+    let do_conteudo = seele_proto::imagem::sniff(&bytes).map(|f| f.media_type());
+    if do_conteudo != Some(tipo.as_str()) {
+        return Err(erro("imagem-tipo"));
+    }
+    let mut acaso = AcasoDado {
+        bytes: acaso.em_bytes(),
+        usado: 0,
+        faltou: 0,
+    };
+    let chave = ChaveDasImagens::da_identidade(identidade.bytes());
+    let selada = imagens::selar(&chave, &tipo, &bytes, &mut acaso).map_err(erro_da_imagem)?;
+    if acaso.faltou > 0 {
+        return Err(json!({ "erro": "acaso-curto", "precisa": BYTES_DO_NONCE }));
+    }
+    Ok(json!({ "cifrado": base64url_da_imagem(selada.cifrado), "sha256": selada.sha256 }))
+}
+
+/// Abre uma imagem do cofre.
+fn imagem_abrir(pedido: &Value) -> Result<Value, Value> {
+    let identidade: ChaveDeAuth = campo(pedido, "identidade")?;
+    let cifrado: BinarioDaImagem = campo(pedido, "cifrado")?;
+    let chave = ChaveDasImagens::da_identidade(identidade.bytes());
+    let aberta = imagens::abrir(&chave, cifrado.bytes()).map_err(erro_da_imagem)?;
+    Ok(json!({
+        "bytes": base64url_da_imagem(aberta.bytes),
+        "tipo": aberta.tipo,
+        "sha256": aberta.sha256,
+    }))
+}
+
+fn base64url_da_imagem(bytes: Vec<u8>) -> String {
+    BinarioDaImagem::try_from(bytes)
+        .map(|b| b.to_string())
+        .unwrap_or_default()
+}
+
+/// O perfil inteiro como vai para a lista: validado e com a revisão contada
+/// sobre a do perfil que a lista já tem. O mesmo conteúdo é o da lista, como
+/// está.
+fn perfil_para_a_lista(lista: &Lista, perfil: &PerfilCompleto) -> Result<PerfilCompleto, Value> {
+    let mut validado = validar_perfil(perfil)?;
+    let na_lista = lista.itens().find_map(|(_, conteudo)| match conteudo {
+        Conteudo::PerfilCompleto(p) => Some(p),
+        _ => None,
+    });
+    if let Some(na_lista) = na_lista.filter(|p| p.mesmo_conteudo(&validado)) {
+        return Ok(na_lista.clone());
+    }
+    validado.revisao = na_lista.map_or(1, |p| p.revisao.saturating_add(1));
+    Ok(validado)
 }
 
 fn listas_juntar(pedido: &Value) -> Result<Value, Value> {
@@ -376,9 +597,13 @@ fn listas_mudar(pedido: &Value) -> Result<Value, Value> {
     let chave = chave_das_listas(pedido)?;
     let mut lista = lista_de(pedido, "lista")?;
     let conteudo: Conteudo = campo(pedido, "conteudo")?;
-    if conteudo == Conteudo::Desconhecido {
-        return Err(erro("formato"));
-    }
+    let conteudo = match conteudo {
+        Conteudo::Desconhecido => return Err(erro("formato")),
+        Conteudo::PerfilCompleto(perfil) => {
+            Conteudo::PerfilCompleto(perfil_para_a_lista(&lista, &perfil)?)
+        }
+        outro => outro,
+    };
     let agora_ms: u64 = campo(pedido, "agora_ms")?;
     let aparelho: String = campo(pedido, "aparelho")?;
     let id = lista.mudar(&chave, conteudo, agora_ms, &aparelho);

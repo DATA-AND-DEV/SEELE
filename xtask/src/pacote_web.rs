@@ -697,7 +697,21 @@ pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_734_000;
 ///   autoriza o próximo crescimento sem nova medida. Na mesma rodada, a
 ///   página (`seele_web.wasm`) deu 2 727 510 (gzip -9 789 638), o mesmo de
 ///   antes, e o cego 522 115 (gzip -9 196 187).
-pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_137_000;
+/// - **04/12/2026 (2.0.2: o perfil inteiro na conta), medido antes de subir,
+///   no ramo `entrega/2.0.2`:** o item `perfil_completo` nas listas, a cifra
+///   das imagens do perfil (`seele_conta::imagens`, AES-256-GCM com uma
+///   subchave das listas) e as ações `imagem_selar`, `imagem_abrir` e
+///   `perfil_validar` (a regra do servidor, `seele_proto::perfil::validar`, e
+///   o `sniff` das imagens). Com só o item nas listas, o coordenador mediu
+///   3 139 185, já acima do teto de 3 137 000; com as ações, esta linha dá
+///   **3 162 496** (+23 311 sobre aquela medida, +39 999 e 1,28% sobre os
+///   3 122 497 da linha de cima; gzip -9 local, 966 540). Nenhum crate novo no
+///   grafo: o AES-GCM, o SHA-256 e o validador do perfil já estavam nele. O
+///   teto deixa a mesma folga relativa (0,46%), arredondada ao milhar para
+///   cima, e não autoriza o próximo crescimento sem nova medida. Na mesma
+///   rodada, a página (`seele_web.wasm`) deu 2 732 293 (gzip -9 790 450) e o
+///   cego 522 153 (gzip -9 196 194), sob os tetos deles.
+pub(crate) const TETO_DO_WASM_DA_CONTA: usize = 3_178_000;
 
 /// A exportação que só o `.wasm` da conta tem.
 const EXPORTACAO_DA_CONTA: &str = "conta_operar";

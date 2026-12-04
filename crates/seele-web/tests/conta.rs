@@ -745,3 +745,210 @@ fn ler_frase_conta_as_palavras_e_confere_a_checagem() {
     let sem_frase = chamar(json!({ "acao": "ler_frase" }));
     assert_eq!(sem_frase, json!({ "erro": "formato" }));
 }
+
+// ------------------------------------------------- o perfil inteiro (2.0.2)
+
+type Grande = seele_conta::api::BinarioAte<{ seele_conta::imagens::TETO_DA_IMAGEM_CIFRADA }>;
+
+fn b64_grande(bytes: &[u8]) -> String {
+    Grande::try_from(bytes.to_vec()).unwrap().to_string()
+}
+
+fn de_b64_grande(texto: &Value) -> Vec<u8> {
+    serde_json::from_value::<Grande>(texto.clone())
+        .unwrap()
+        .em_bytes()
+}
+
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+
+/// **A página e o app selam do mesmo jeito**: a imagem que a página sela, o
+/// app abre (pelo `seele-conta`), e a que o app sela, a página abre.
+#[test]
+fn a_imagem_selada_na_pagina_abre_no_app_e_a_do_app_abre_na_pagina() {
+    use seele_conta::imagens::{self, ChaveDasImagens};
+    let identidade = [7u8; 32];
+    let selou = chamar(json!({
+        "acao": "imagem_selar", "identidade": b64(&identidade),
+        "bytes": b64_grande(PNG), "tipo": "image/png", "acaso": acaso(12),
+    }));
+    assert!(selou.get("erro").is_none(), "{selou}");
+    assert_eq!(selou["sha256"], imagens::sha256_hex(PNG));
+    let chave = ChaveDasImagens::da_identidade(&identidade);
+    let no_app = imagens::abrir(&chave, &de_b64_grande(&selou["cifrado"])).unwrap();
+    assert_eq!(
+        (no_app.bytes.as_slice(), no_app.tipo.as_str()),
+        (PNG, "image/png")
+    );
+
+    let do_app = imagens::selar(&chave, "image/png", PNG, &mut Contador(3)).unwrap();
+    let abriu = chamar(json!({
+        "acao": "imagem_abrir", "identidade": b64(&identidade),
+        "cifrado": b64_grande(&do_app.cifrado),
+    }));
+    assert!(abriu.get("erro").is_none(), "{abriu}");
+    assert_eq!(de_b64_grande(&abriu["bytes"]), PNG);
+    assert_eq!(abriu["tipo"], "image/png");
+    assert_eq!(abriu["sha256"], do_app.sha256);
+
+    let outra = chamar(json!({
+        "acao": "imagem_abrir", "identidade": b64(&[8u8; 32]),
+        "cifrado": b64_grande(&do_app.cifrado),
+    }));
+    assert_eq!(outra["erro"], "nao-abre");
+}
+
+/// **A página não sela o que o servidor recusaria**: o tipo tem de ser o dos
+/// bytes, HEIC não, nada vazio, e o acaso do nonce tem de vir inteiro.
+#[test]
+fn imagem_selar_recusa_tipo_trocado_heic_vazia_e_acaso_curto() {
+    let selar = |bytes: &[u8], tipo: &str, n: usize| {
+        chamar(json!({
+            "acao": "imagem_selar", "identidade": b64(&[7u8; 32]),
+            "bytes": b64_grande(bytes), "tipo": tipo, "acaso": acaso(n),
+        }))
+    };
+    assert_eq!(selar(PNG, "image/jpeg", 12)["erro"], "imagem-tipo");
+    let heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic";
+    assert_eq!(selar(heic, "image/heic", 12)["erro"], "imagem-tipo");
+    assert_eq!(selar(&[], "image/png", 12)["erro"], "imagem-vazia");
+    let curto = selar(PNG, "image/png", 4);
+    assert_eq!(curto["erro"], "acaso-curto", "{curto}");
+    assert_eq!(curto["precisa"], 12);
+}
+
+fn foto(sha256: &str) -> Value {
+    json!({ "id": b64(&[1u8; 32]), "tipo": "image/png", "bytes": 12, "sha256": sha256 })
+}
+
+fn perfil_da_pagina(nome: &str) -> Value {
+    json!({
+        "revisao": 0, "nome_exibido": nome, "pronomes": "ela/dela", "status": "no ar",
+        "bio": "um\ndois", "cor": "#B48CFF", "efeito": "Brilho",
+        "foto": foto(&"AB".repeat(32)), "capa": null,
+    })
+}
+
+/// **`perfil_validar` é a regra do servidor**: apara, põe a cor e o sha256 em
+/// minúsculas, e o primeiro campo que não passa volta com o motivo.
+#[test]
+fn perfil_validar_normaliza_e_diz_o_campo_e_o_motivo() {
+    let ok = chamar(json!({ "acao": "perfil_validar", "perfil": perfil_da_pagina("  Ana  ") }));
+    assert!(ok.get("erro").is_none(), "{ok}");
+    assert_eq!(ok["perfil"]["nome_exibido"], "Ana");
+    assert_eq!(ok["perfil"]["cor"], "#b48cff");
+    assert_eq!(ok["perfil"]["foto"]["sha256"], "ab".repeat(32));
+
+    let casos = [
+        (
+            "nome_exibido",
+            json!("n".repeat(41)),
+            "nome_exibido",
+            "longo",
+        ),
+        ("bio", json!("um\u{202e}dois"), "bio", "controle"),
+        ("status", json!("a\nb"), "status", "controle"),
+        ("cor", json!("roxo"), "cor", "formato"),
+        ("efeito", json!("Fogo"), "efeito", "formato"),
+        ("foto", foto("curto"), "foto", "formato"),
+        (
+            "capa",
+            json!({ "id": "x", "tipo": "image/png", "bytes": 1, "sha256": "ab".repeat(32) }),
+            "capa",
+            "formato",
+        ),
+        (
+            "foto",
+            json!({ "id": b64(&[1u8; 32]), "tipo": "image/heic", "bytes": 1, "sha256": "ab".repeat(32) }),
+            "foto",
+            "formato",
+        ),
+    ];
+    for (chave, valor, campo, motivo) in casos {
+        let mut perfil = perfil_da_pagina("Ana");
+        perfil[chave] = valor;
+        let saida = chamar(json!({ "acao": "perfil_validar", "perfil": perfil }));
+        assert_eq!(
+            (
+                saida["erro"].as_str(),
+                saida["campo"].as_str(),
+                saida["motivo"].as_str()
+            ),
+            (Some("perfil-invalido"), Some(campo), Some(motivo)),
+            "{chave}: {saida}"
+        );
+    }
+}
+
+/// **O `listas_mudar` aceita o perfil inteiro**: validado, com a revisão
+/// contada sobre a da lista, e mostrado no `perfil` da resposta. O mesmo
+/// conteúdo não muda nada; o recusado não entra.
+#[test]
+fn listas_mudar_aceita_o_perfil_completo_e_conta_a_revisao() {
+    let identidade = b64(&[7u8; 32]);
+    let mudar = |lista: &Value, perfil: Value| {
+        let mut conteudo = perfil;
+        conteudo["tipo"] = json!("perfil_completo");
+        chamar(json!({
+            "acao": "listas_mudar", "identidade": identidade, "lista": lista,
+            "conteudo": conteudo, "agora_ms": 10, "aparelho": "navegador",
+        }))
+    };
+    let primeira = mudar(&Value::Null, perfil_da_pagina(" Ana "));
+    assert!(primeira.get("erro").is_none(), "{primeira}");
+    assert_eq!(primeira["perfil"]["revisao"], 1);
+    assert_eq!(primeira["perfil"]["nome_exibido"], "Ana");
+    let segunda = mudar(&primeira["lista"], perfil_da_pagina("Ana Maria"));
+    assert_eq!(segunda["perfil"]["revisao"], 2);
+    assert_eq!(segunda["id"], primeira["id"], "um item só por conta");
+    let igual = mudar(&segunda["lista"], perfil_da_pagina("Ana Maria"));
+    assert_eq!(
+        igual["perfil"]["revisao"], 2,
+        "o mesmo conteúdo mudou a revisão"
+    );
+    let mut ruim = perfil_da_pagina("Ana");
+    ruim["efeito"] = json!("Fogo");
+    assert_eq!(mudar(&segunda["lista"], ruim)["erro"], "perfil-invalido");
+
+    // Vai cifrado como o app o lê.
+    let envio = chamar(json!({
+        "acao": "listas_enviar", "identidade": identidade, "lista": segunda["lista"],
+        "acaso": acaso(12),
+    }));
+    let item = &envio["pedido"]["itens"][0];
+    let chave = ChaveDasListas::da_identidade(&[7u8; 32]);
+    let cifrado: seele_conta::api::Cifrado =
+        serde_json::from_value(item["cifrado"].clone()).unwrap();
+    let aberto = listas::decifrar(&chave, item["id"].as_str().unwrap(), cifrado.bytes()).unwrap();
+    let Some(Conteudo::PerfilCompleto(perfil)) = aberto.conteudo else {
+        panic!("não é o perfil inteiro: {aberto:?}");
+    };
+    assert_eq!(
+        (perfil.nome_exibido.as_str(), perfil.revisao),
+        ("Ana Maria", 2)
+    );
+}
+
+/// **Quem só tem o app 2.0.1 tem só o nome**: a página o mostra como perfil,
+/// sem imagens; e sem perfil nenhum, `null`.
+#[test]
+fn o_perfil_da_vista_cai_para_o_nome_do_antigo() {
+    let identidade = [7u8; 32];
+    let antigo = Conteudo::Perfil(seele_conta::listas::Perfil {
+        nome: Some("Ana".to_owned()),
+        avatar: None,
+        banner: None,
+    });
+    let saida = chamar(json!({
+        "acao": "listas_juntar", "identidade": b64(&identidade), "lista": null,
+        "resposta": RespostaListas { itens: vec![item_remoto(&identidade, antigo, 1)], versao: 1 },
+    }));
+    assert_eq!(saida["perfil"]["nome_exibido"], "Ana");
+    assert_eq!(saida["perfil"]["revisao"], 0);
+    assert_eq!(saida["perfil"]["foto"], Value::Null);
+    let vazia = chamar(json!({
+        "acao": "listas_juntar", "identidade": b64(&identidade), "lista": null,
+        "resposta": RespostaListas { itens: vec![], versao: 0 },
+    }));
+    assert_eq!(vazia["perfil"], Value::Null);
+}

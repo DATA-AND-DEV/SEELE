@@ -34,7 +34,11 @@
 //    maiúsculas e com quebras de linha, e dá a mesma identidade e a chave
 //    pública da conta (em base64url); o `criar` dessa identidade com a senha
 //    nova sela um cofre que a senha nova abre; e uma palavra errada ou que
-//    falta é recusada com o código que a página mostra.
+//    falta é recusada com o código que a página mostra;
+// 7. **o perfil inteiro** (2.0.2): a maior imagem (10 MiB) selada e aberta
+//    igual, com o sha256 do node; outra identidade não abre; um tipo que não
+//    é o dos bytes é recusado; o `perfil_validar` normaliza e diz o campo; e
+//    o `listas_mudar` aceita o `perfil_completo` com a revisão contada.
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 
@@ -197,8 +201,40 @@ confere("criar", criar.codigo === 0 && criar.saida.cofre, JSON.stringify(criar.s
   confere("frase", curta.saida.erro === "frase-quantidade" && curta.saida.achadas === 23, JSON.stringify(curta.saida));
 }
 
+// 6. O perfil inteiro (2.0.2): a imagem selada e aberta, a maior que cabe
+// (10 MiB, para a memória do .wasm crescer de verdade), a regra do perfil e o
+// item na lista.
+{
+  const { createHash } = await import("node:crypto");
+  const dono = b64(new Uint8Array(32).fill(0x24));
+  const png = new Uint8Array(10 * 1024 * 1024);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const selou = conta({ acao: "imagem_selar", identidade: dono, bytes: b64(png), tipo: "image/png", acaso: acaso(12) });
+  confere("imagem", selou.codigo === 0 && selou.saida.sha256 === createHash("sha256").update(png).digest("hex"), JSON.stringify(selou.saida).slice(0, 200));
+  const abriu = conta({ acao: "imagem_abrir", identidade: dono, cifrado: selou.saida.cifrado });
+  confere("imagem", abriu.codigo === 0 && abriu.saida.tipo === "image/png" && abriu.saida.bytes === b64(png), "a maior imagem não volta igual");
+  const outra = conta({ acao: "imagem_abrir", identidade: b64(new Uint8Array(32).fill(0x25)), cifrado: selou.saida.cifrado });
+  confere("imagem", outra.saida.erro === "nao-abre", JSON.stringify(outra.saida));
+  const trocado = conta({ acao: "imagem_selar", identidade: dono, bytes: b64(png.slice(0, 64)), tipo: "image/webp", acaso: acaso(12) });
+  confere("imagem", trocado.saida.erro === "imagem-tipo", JSON.stringify(trocado.saida));
+
+  const perfil = {
+    revisao: 0, nome_exibido: " Ana ", pronomes: "ela/dela", status: "", bio: "um\ndois", cor: "#B48CFF", efeito: "Brilho",
+    foto: { id: acaso(32), tipo: "image/png", bytes: png.length, sha256: selou.saida.sha256 }, capa: null,
+  };
+  const validou = conta({ acao: "perfil_validar", perfil });
+  confere("perfil", validou.codigo === 0 && validou.saida.perfil.nome_exibido === "Ana" && validou.saida.perfil.cor === "#b48cff", JSON.stringify(validou.saida));
+  const recusou = conta({ acao: "perfil_validar", perfil: { ...perfil, efeito: "Fogo" } });
+  confere("perfil", recusou.saida.erro === "perfil-invalido" && recusou.saida.campo === "efeito", JSON.stringify(recusou.saida));
+  const mudou = conta({
+    acao: "listas_mudar", identidade: dono, lista: null,
+    conteudo: { tipo: "perfil_completo", ...perfil }, agora_ms: Date.now(), aparelho: "navegador",
+  });
+  confere("perfil", mudou.codigo === 0 && mudou.saida.perfil?.revisao === 1 && mudou.saida.perfil?.foto?.sha256 === selou.saida.sha256, JSON.stringify(mudou.saida.perfil));
+}
+
 if (falhas.length) {
   console.error(`conta: ${falhas.length} falha(s)\n${falhas.join("\n")}`);
   process.exit(1);
 }
-console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto, as listas, criar pela página e a frase do «esqueci a senha», dentro do .wasm");
+console.log("conta: o vetor fixo, o cofre, a chave no WebCrypto, as listas, criar pela página, a frase do «esqueci a senha» e o perfil inteiro com as imagens, dentro do .wasm");
