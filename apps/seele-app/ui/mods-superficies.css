@@ -328,10 +328,12 @@
      `mods-superficies.js` escreve deixa a barra fora do véu — e a faixa de
      quem liga, em cima. Sem recorte, as três variáveis são zero. E o mesmo
      respiro do outro lado, para a caixa ficar no meio da janela mesmo com uma
-     coluna à esquerda (0.19.2). */
-  padding-top: calc(max(32px, env(safe-area-inset-top)) + var(--recorte-cima, 0px));
+     coluna à esquerda (0.19.2). Em cima e embaixo, o respiro de 24 do
+     pedido do dono na 0.19.4 («a altura da janela menos o respiro», o piso
+     do diálogo modal, abaixo); dos lados, os 32 da moldura da 2.0. */
+  padding-top: calc(max(24px, env(safe-area-inset-top)) + var(--recorte-cima, 0px));
   padding-right: calc(32px + var(--recorte-esquerda, 0px));
-  padding-bottom: calc(max(32px, env(safe-area-inset-bottom)) + var(--recorte-baixo, 0px));
+  padding-bottom: calc(max(24px, env(safe-area-inset-bottom)) + var(--recorte-baixo, 0px));
   padding-left: calc(32px + var(--recorte-esquerda, 0px));
   background: color-mix(in srgb, var(--seele-negro-absoluto) 62%, transparent);
   backdrop-filter: blur(6px);
@@ -374,14 +376,16 @@
   overflow: hidden;
 }
 
-/* **Cara de janela, e não de tira** (0.19.2 e 0.19.4, «o modal é muito
-   pequeno», «ficou muito curto verticalmente»): o seletor do Multiplayer, com
-   um cartão só, abria com a altura do conteúdo. O piso continua, mais baixo
-   que os 880 da 0.19 — com o rodapé e o corpo no lugar, a caixa não precisa
-   de meia tela vazia para parecer janela. Só no modal: o não modal é uma
+/* **Cara de janela, e não de tira** (pedidos do dono: 0.19.2, «o modal é
+   muito pequeno», e 0.19.4, «ficou muito curto verticalmente»): o seletor do
+   Multiplayer, com um cartão só, abria com a altura do conteúdo. A caixa tem
+   ao menos a altura da janela menos o respiro da camada, até 880 (bancada
+   `nucleo.cjs`). A moldura da 2.0 (e0d73552) muda o cabeçalho, o corpo e o
+   rodapé, e não este piso: ele é do dono, e nenhuma decisão dele o revogou
+   (o coordenador, 04/12, ao lançar a 2.0.3). Só no modal: o não modal é uma
    caixa no canto, da altura do que tem. */
 .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) {
-  min-height: min(560px, 100%);
+  min-height: min(880px, 100%);
 }
 
 /* O cabeçalho da caixa, como o de «Adicionar um servidor»: a origem em cima,
