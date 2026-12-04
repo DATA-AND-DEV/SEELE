@@ -973,39 +973,43 @@ def entrada_direta(pg: Page) -> list[str]:
     return falhas
 
 
-def entrada_com_aperto(pg: Page) -> list[str]:
-    """Um veredito diferente (o primeiro contato sem impressão conferida)
-    continua indo ao aperto, agora numa coluna: o botão com 44, nada passando
-    da tela, e o ENTRAR NO SERVIDOR entrando. Termina no aperto, para a foto."""
+def entrada_sem_conferir(pg: Page) -> list[str]:
+    """Um veredito sem a impressão conferida (o primeiro contato comum) também
+    vai direto à sessão: a tela «Entrar no servidor» saiu para todo mundo
+    (eae92aa4, teste do dono de 04/12; `entrarNaAutenticacao`, tela-auth.js).
+    Não há aperto, nem tela de entrada na frente; o registro fica com as frases
+    comuns («Entrando…»), e não com as da entrada direta do celular, que dizem
+    que a pessoa conferiu a impressão na «ENTRAR EM»."""
     falhas = []
     entrar_com_veredito(pg, '{ FirstContact: { fingerprint: "3cbc fb02 3cbc fb02" } }')
     e = pg.evaluate(ESTADO_DA_ENTRADA)
-    if e["sessao"] or not e["auth"] or e["modo"] != "aperto" or e["direta"] or not e["apertos"]:
-        falhas.append(f"um veredito diferente não foi ao aperto: {e}")
-    if e["botao"][0] != "Entrar" or e["botao"][1] or e["botao"][2] < 44:
-        falhas.append(f"o botão do aperto está {e['botao']}")
+    if not e["sessao"] or e["auth"] or e["apertos"]:
+        falhas.append(f"um veredito sem conferir não foi direto à sessão: {e}")
+    if pg.evaluate("FRASES_DO_CELULAR.entrada.entradaDireta.registro") in e["registro"] or "Entrando…" not in e["registro"]:
+        falhas.append(f"sem a impressão conferida, o registro não tem as frases comuns da entrada: {e['registro']}")
     if e["vaza"]:
-        falhas.append("o aperto rola de lado no celular")
+        falhas.append("a sessão rola de lado no celular")
     return falhas
 
 
 def entrada_direta_falha(pg: Page) -> list[str]:
-    """Na entrada direta, uma falha do `inserirPlug` tem tela e frase: o registro
-    aberto mostra a frase do erro, e ENTRAR NO SERVIDOR volta para tentar de
-    novo. O celular não fica parado sem dizer nada."""
+    """Na entrada direta, o canal que não abre não segura a sessão (desde que a
+    tela «Entrar no servidor» saiu, eae92aa4; `inserirPlug`, tela-auth.js): a
+    sessão abre, a tela de entrada não fica na frente, e a frase do erro fica
+    no registro que CONFIGURAÇÕES › ESTE SERVIDOR › CONEXÃO mostra. O celular
+    não fica parado na entrada sem dizer nada."""
     falhas = []
     entrar_com_veredito(pg, CONFERIDA, 'SEELE_RESPOSTAS.open_channel = { __recusa: "NotConnected" };')
     e = pg.evaluate(ESTADO_DA_ENTRADA)
-    if e["sessao"] or not e["auth"]:
-        falhas.append(f"com a entrada falhando, a tela não ficou na entrada: {e}")
-    # A última linha do registro é a frase do erro, a mesma que o desktop
-    # escreve, e ela está à vista: o veredito conferido também escreve no tom de
-    # atenção, então o que se confere é a frase, e não o tom.
+    if not e["sessao"] or e["auth"] or e["apertos"]:
+        falhas.append(f"com o canal falhando, a sessão não abriu (ou a entrada ficou na frente): {e}")
+    # A frase do erro é a mesma que o desktop escreve, e quem a lê é CONEXÃO,
+    # que copia o registro da entrada na hora de olhar.
     frase = pg.evaluate("fraseDeErro('NotConnected')")
-    if e["ultima"] != [frase, True]:
-        falhas.append(f"a falha da entrada não está à vista: a última linha é {e['ultima']}, e não «{frase}»")
-    if e["botao"][0] != "Entrar" or e["botao"][1]:
-        falhas.append(f"depois da falha, o botão está {e['botao']}")
+    conexao = pg.evaluate("""() => { desenharDetalhesDaConexao();
+        return [...document.querySelectorAll('#conexao-registro .registro-texto')].map((l) => l.textContent); }""")
+    if not conexao or conexao[-1] != frase:
+        falhas.append(f"a falha do canal não está no registro de CONEXÃO: {conexao}, e não termina em «{frase}»")
     return falhas
 
 
@@ -1097,18 +1101,23 @@ def persistencia_dita(pg: Page) -> list[str]:
     com o dispensar de 44. Dito na primeira entrada e quando a resposta muda;
     repetido só com o armazenamento da origem recusado, porque aí é verdade.
 
-    **Dita é dita de verdade**: só quando a frase apareceu inteira. Uma entrada
-    que para no aperto (a impressão sem conferir) e volta não viu a sessão, e a
-    próxima diz de novo; sem isso, o «negada», o único dos três em que a
-    pessoa pode perder a identidade sem saber, se perdia sem ter sido lido.
+    **Dita é dita de verdade**: só quando a frase apareceu inteira. Com a
+    sessão escondida (a espera; antes de 04/12, também o aperto, que saiu em
+    eae92aa4), nada se cruza, e a próxima entrada diz de novo; sem isso, o
+    «negada», o único dos três em que a pessoa pode perder a identidade sem
+    saber, se perdia sem ter sido lido. A sessão escondida é posta por uma
+    folha (`display: none`), porque toda entrada que dá certo agora vai direto
+    à sessão.
 
     Cada entrada é uma página nova (o recarregar), com o mesmo armazenamento
     da origem e o mesmo IndexedDB, como a próxima vez que a pessoa abre."""
     falhas = []
     f = pg.evaluate("FRASES_DO_CELULAR.entrada.persistencia")
 
-    def entrar_com(resposta: str, veredito: str = CONFERIDA, recusado: bool = False) -> dict:
+    def entrar_com(resposta: str, veredito: str = CONFERIDA, recusado: bool = False, escondida: bool = False) -> dict:
         pg.evaluate(IDENTIDADE_DO_CASO)
+        if escondida:
+            pg.add_style_tag(content="#tela-sessao { display: none !important; }")
         pg.evaluate(f"""() => {{
           const resposta = {json.dumps(resposta)};
           navigator.storage.persist = resposta === 'sem-suporte' ? undefined : async () => resposta === 'concedida';
@@ -1134,14 +1143,12 @@ def persistencia_dita(pg: Page) -> list[str]:
 
     pg.evaluate("localStorage.removeItem('seele.persistencia-dita')")
 
-    # Para no aperto, e volta: a sessão não apareceu, e nada foi dito.
-    r = entrar_com("negada", veredito='{ FirstContact: { fingerprint: "3cbc fb02 3cbc fb02" } }')
-    if r["sessao"] or not r["aperto"]:
-        falhas.append(f"a entrada com a impressão sem conferir não parou no aperto: a conferência abaixo não vale: {r}")
+    # A sessão entra, mas escondida: a frase não apareceu, e nada foi dito.
+    r = entrar_com("negada", escondida=True)
+    if not r["sessao"] or r["aperto"] or r["texto"] is not None:
+        falhas.append(f"com a sessão escondida, a entrada não está como a conferência abaixo pede: {r}")
     elif r["dita"] is not None:
-        falhas.append(f"a entrada parou no aperto, a sessão não apareceu, e a resposta já ficou dita: {r['dita']!r}")
-    tocar(pg, "#auth-voltar")
-    pg.wait_for_timeout(300)
+        falhas.append(f"a sessão estava escondida, a frase não apareceu, e a resposta já ficou dita: {r['dita']!r}")
 
     # A primeira sessão: o aviso, e só depois de visto, dito.
     de_novo()
@@ -1225,11 +1232,18 @@ def persistencia_dita(pg: Page) -> list[str]:
 
 
 def entrada_direta_na_larga(pg: Page) -> list[str]:
-    """A casca larga não muda (D-celular-3): com a mesma impressão conferida, o
-    aperto aparece como no desktop."""
+    """Na casca larga, como no desktop, a entrada também vai direto à sessão
+    (a tela «Entrar no servidor» saiu para todo mundo, eae92aa4), mas com as
+    frases comuns: as da entrada direta (D-celular-3) são só do celular, que
+    conferiu a impressão na «ENTRAR EM»."""
     entrar_com_veredito(pg, CONFERIDA)
     e = pg.evaluate(ESTADO_DA_ENTRADA)
-    return [] if (not e["sessao"] and e["auth"] and not e["direta"] and e["apertos"]) else [f"na larga, a impressão conferida pulou o aperto: {e}"]
+    falhas = []
+    if not e["sessao"] or e["auth"] or e["apertos"]:
+        falhas.append(f"na larga, a entrada não foi direto à sessão: {e}")
+    if "Entrando…" not in e["registro"]:
+        falhas.append(f"na larga, o registro não tem a frase comum da entrada: {e['registro']}")
+    return falhas
 
 
 # ------------------------------------------- as camadas sobre a sessão (Tarefa 11)
@@ -4330,10 +4344,11 @@ CASOS: dict[str, Caso] = {
     # A engrenagem do início depois de um `resize` (hotfix da 0.19.1).
     "engrenagem-do-inicio": Caso(levar=engrenagem_do_inicio, entrar=False, medir=False),
     "entrada-desfechos": Caso(levar=entrada_desfechos, entrar=False, medir=False, http=True),
-    # D-celular-3: a impressão conferida dispensa o aperto, só no celular.
+    # D-celular-3: a impressão conferida, com as frases da entrada direta, só no celular.
     "entrada-direta": Caso(levar=entrada_direta, entrar=False, medir=False),
-    "entrada-com-aperto": Caso(levar=entrada_com_aperto, entrar=False, raiz="#tela-auth"),
-    "entrada-direta-falha": Caso(levar=entrada_direta_falha, entrar=False, raiz="#tela-auth"),
+    # Desde eae92aa4 (04/12) toda entrada vai direto à sessão: o aperto saiu.
+    "entrada-sem-conferir": Caso(levar=entrada_sem_conferir, entrar=False, medir=False),
+    "entrada-direta-falha": Caso(levar=entrada_direta_falha, entrar=False, medir=False),
     "entrada-espera": Caso(levar=entrada_espera, entrar=False, raiz="#tela-auth"),
     "entrada-abre-a-sessao": Caso(levar=entrada_abre_a_sessao, entrar=False, medir=False),
     "persistencia": Caso(levar=persistencia_dita, entrar=False, medir=False, http=True),
