@@ -609,10 +609,21 @@ pub(crate) const PERFIL_DA_PAGINA: [&str; 4] = [
 ///   grafo. O teto deixa a mesma folga relativa (0,24%), por decisão do
 ///   coordenador, e não autoriza o próximo crescimento sem nova medida.
 ///   Brotli não medido, nem o download no aparelho.
+/// - **03/12/2026 (a 2.0.2: o banner do servidor no fio 18, o recorte da
+///   imagem do servidor e o convite por nome), medido antes de subir:** a base
+///   é a linha de cima, 2 714 627. Esta linha dá **2 727 510** (+12 883, 0,47%);
+///   gzip -9 local, 789 638. É o serde do `ServerBannerChanged`, do
+///   `RemoveServerBanner` e dos pedidos de imagem do banner, o recorte 3:1 do
+///   banner (`banner_recortar`, o código do desktop) e a conferência do nome
+///   assinado pelo serviço (`nome_conferir`). O recorte da imagem do servidor
+///   não somou exportação. Nenhum crate novo no grafo. O teto deixa a mesma
+///   folga relativa (0,24%), por decisão do coordenador, e não autoriza o
+///   próximo crescimento sem nova medida. Brotli não medido, nem o download
+///   no aparelho.
 ///
 /// Passar dele é a hora de medir de novo o que chega ao celular, e não de
 /// subir o número calado.
-pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_721_000;
+pub(crate) const TETO_DO_WASM_DA_PAGINA: usize = 2_734_000;
 
 /// **O teto do `.wasm` da conta** (`seele_web_conta.wasm`, a feature `conta`
 /// do `seele-web`; C4), em bytes, com o [`PERFIL_DA_PAGINA`].
