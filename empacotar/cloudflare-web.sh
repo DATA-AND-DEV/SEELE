@@ -47,4 +47,8 @@ cargo run --quiet --locked --package xtask -- pacote-web
 for arquivo in index.html seele_web.wasm seele_web_conta.wasm seele_motor_web.wasm _headers 404.html; do
   [ -s "target/pacote-web/$arquivo" ] || falhar "saída ausente: $arquivo"
 done
+# A conta da página (C4): o pacote-web preenche o serviço de contas na cópia, e
+# sem ele a aba CONTA da página publicada diz que a conta ainda não está aqui.
+grep -q '<meta name="seele-servico-de-contas" content="https://' target/pacote-web/index.html \
+  || falhar 'o index.html saiu sem o serviço de contas'
 echo 'cloudflare-web: pacote conferido em target/pacote-web (sem publicação)'

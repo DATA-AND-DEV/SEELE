@@ -36,6 +36,8 @@ case "$*" in
     for f in index.html seele_web.wasm seele_web_conta.wasm seele_motor_web.wasm _headers 404.html; do
       [ "${SEM_ARQUIVO:-}" = "$f" ] || echo teste > "target/pacote-web/$f"
     done
+    [ "${SEM_SERVICO:-0}" = 1 ] || [ "${SEM_ARQUIVO:-}" = index.html ] || \
+      echo '<meta name="seele-servico-de-contas" content="https://contas.exemplo">' > target/pacote-web/index.html
     [ "${MUDAR_LOCK:-0}" = 0 ] || echo alterado >> Cargo.lock
     ;;
 esac''')
@@ -70,6 +72,14 @@ esac''')
         r = self.run_build()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("saída ausente: 404.html", r.stderr)
+
+    def test_pacote_sem_servico_de_contas_recusa(self):
+        # Sem a meta preenchida, a aba CONTA da página diz que a conta ainda
+        # não está aqui (a página publicada até a 2.0.2).
+        self.env["SEM_SERVICO"] = "1"
+        r = self.run_build()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("sem o serviço de contas", r.stderr)
 
     def test_lockfile_alterado_recusa(self):
         self.env["MUDAR_LOCK"] = "1"

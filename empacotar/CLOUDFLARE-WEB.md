@@ -93,9 +93,15 @@ empacotador lê o motor no `target/` da raiz.
 ## Validação
 
 Sem compilar ou baixar: `sh -n empacotar/cloudflare-web.sh` e
-`python3 empacotar/test_cloudflare_web.py`. Os seis testes usam ferramentas falsas
-em diretórios temporários; cobrem ordem, locks, propagação de falha e recusa de
-instalador corrompido. Não substituem um build real.
+`python3 empacotar/test_cloudflare_web.py`. Os testes usam ferramentas falsas
+em diretórios temporários; cobrem ordem, locks, propagação de falha, recusa de
+instalador corrompido e o `index.html` sem o serviço de contas. Não substituem
+um build real.
+
+O serviço de contas da página (a aba CONTA) é preenchido pelo `pacote-web` na
+cópia, com `https://contas.seele.sh` e a chave oficial lidos do Rust; as
+variáveis `SEELE_SERVICO_DE_CONTAS` e `SEELE_CHAVE_DO_SERVICO` passam à frente
+(só `https://`). Ninguém precisa configurar nada no painel do Pages.
 
 Antes de ativar o domínio, conferir um build Git/preview no Linux/Pages: log do
 SDK conferido, Rust 1.97.1, pacote verde, saída e cabeçalhos publicados. Build,

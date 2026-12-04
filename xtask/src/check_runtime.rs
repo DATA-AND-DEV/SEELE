@@ -371,7 +371,16 @@ mod tests {
     ///   deste repositório tem prova no CI: as ações `gerar`, `conferir` e
     ///   `criar` no `crates/seele-web/tests/conta.rs`, e entrar pela página na
     ///   `conta-na-pagina.cjs`.
-    const SEM_LUGAR: [&str; 8] = [
+    /// - `conta-na-pagina-publicada.cjs` é o roteiro de ponta a ponta da
+    ///   **página publicada** entrando na conta (a pergunta do dono de
+    ///   04/12/2026): recebe o `target/pacote-web` inteiro, que o
+    ///   `cargo xtask pacote-web` monta com o motor do wasi-sdk e os quatro
+    ///   `.wasm` no perfil da página, coisa que nenhum job de bancada compila.
+    ///   Roda à mão antes de publicar a página. O que é deste repositório tem
+    ///   prova no CI: as metas preenchidas e a CSP no `pacote-web` (os testes
+    ///   `a_pagina_sai_com_o_servico_oficial` e `cada_regra_reprova_o_que_ela_guarda`),
+    ///   e entrar pela aba na `conta-na-pagina.cjs`.
+    const SEM_LUGAR: [&str; 9] = [
         "rtc-eco-rodadas.cjs",
         "rtc-rede-local.cjs",
         "previa-ui-v2.cjs",
@@ -380,6 +389,7 @@ mod tests {
         "prova-da-nuvem.cjs",
         "app-para-a-pagina-pela-nuvem.cjs",
         "conta-pelo-site.cjs",
+        "conta-na-pagina-publicada.cjs",
     ];
 
     /// Os jobs do `ci.yml` que rodam bancadas de navegador: o `bancadas`, de

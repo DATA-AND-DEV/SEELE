@@ -9,9 +9,13 @@
   (medido na F8; docs/evidencias/f8-tarefa-16/).
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- CONTA-WEB-INICIO — o serviço de contas da página (C4): o endereço é do
-     deploy do dono. Vazio, a aba CONTA do navegador diz que a conta ainda não
-     está aqui. A origem desta página tem de estar no `--origem` do serviço. -->
+<!-- CONTA-WEB-INICIO — o serviço de contas da página (C4). Vazias aqui de
+     propósito: o app e as bancadas usam este arquivo. O `cargo xtask
+     pacote-web` preenche as duas na cópia publicada, com as constantes
+     oficiais do Rust (`seele_core::conta::URL_PADRAO` e a chave do
+     `credencial_premium.rs`), e recusa o pacote sem elas.
+     Vazio, a aba CONTA do navegador diz que a conta ainda não está aqui. A
+     origem desta página tem de estar no `--origem` do serviço. -->
 <meta name="seele-servico-de-contas" content="">
 <!-- A chave pública do serviço de contas (base64url, como o `planos.toml` a
      publica), com que a página confere a assinatura de um nome

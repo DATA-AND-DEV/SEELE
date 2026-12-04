@@ -18,6 +18,7 @@
 //! - o `seele_motor_web.wasm`, com o wasi-sdk já conferido. Este passo **nunca
 //!   baixa** o SDK ([`crate::wasi_sdk::caminho_sem_baixar`]);
 //! - o `_headers` e o `404.html` de `apps/seele-app/web/` ([`DA_ORIGEM`]).
+//! - no `index.html` da cópia, o serviço de contas da página ([`META_DO_SERVICO`]).
 //!
 //! E confere ([`conferir`]) antes de dizer que ele sai:
 //! 1. **os tokens da cópia são os congelados** (`design/seele-tokens.css`). O
@@ -41,6 +42,10 @@
 //! 10. **o chaveiro cego só no `.wasm` dele**: nem o `seele_web.wasm` nem o
 //!     `seele_web_cifra.wasm` com a `cego_operar`, e o `seele_web_cego.wasm`
 //!     com ela, abaixo de [`TETO_DO_WASM_DO_CEGO`].
+//!
+//! 11. **o serviço de contas**: as metas do `index.html` que este passo
+//!     preenche ([`servico_da_pagina`], [`preencher_o_servico`]) cheias, e a
+//!     CSP do documento deixando a página falar com o serviço.
 //!
 //! 7. **o `404.html`**, sem script. Com ele o Pages responde 404 a um caminho
 //!    que não existe; sem ele, trata o pacote como SPA e responde 200 com o
@@ -238,6 +243,197 @@ fn politicas(cabecalhos: &str) -> Vec<String> {
                 .then(|| valor.trim().to_owned())
         })
         .collect()
+}
+
+/// **O serviço de contas da página** (C4, 2.0.2): o `index.html` da `ui/` traz
+/// as duas metas vazias, porque o app do computador e as bancadas usam o mesmo
+/// arquivo (o app tem a conta dele, e cada bancada põe o serviço local dela).
+/// Quem as preenche é este passo, na cópia: sem elas, a aba CONTA da página
+/// publicada dizia que a conta ainda não estava aqui (a origem, na 2.0.0 e
+/// 2.0.1), e os nomes (`seele://serginho`) não abriam.
+///
+/// Os valores são as constantes oficiais do Rust, lidas do texto como as
+/// exportações da `prova`, e não copiadas para cá: o endereço é o
+/// `seele_core::conta::URL_PADRAO` e a chave a
+/// `seele_proto::credencial_premium::CHAVE_DO_SERVICO_OFICIAL`. Uma variável
+/// passa à frente de cada um, como no app (a de [`VARIAVEL_DA_CHAVE`] é a
+/// mesma dele).
+const META_DO_SERVICO: &str = "seele-servico-de-contas";
+/// A meta da chave pública do serviço (base64url), com que a página confere
+/// um nome assinado.
+const META_DA_CHAVE: &str = "seele-chave-do-servico";
+/// A variável que passa à frente do endereço do serviço de contas da página.
+const VARIAVEL_DO_SERVICO: &str = "SEELE_SERVICO_DE_CONTAS";
+/// A que passa à frente da chave: a `seele_core::conta::premium::VARIAVEL_DA_CHAVE`.
+const VARIAVEL_DA_CHAVE: &str = "SEELE_CHAVE_DO_SERVICO";
+/// Onde mora o endereço oficial, e a linha que o declara.
+const LUGAR_DO_SERVICO: (&str, &str) = (
+    "crates/seele-core/src/conta/mod.rs",
+    "pub const URL_PADRAO: &str =",
+);
+/// Onde mora a chave oficial, e a linha que a declara.
+const LUGAR_DA_CHAVE: (&str, &str) = (
+    "crates/seele-proto/src/credencial_premium.rs",
+    "pub const CHAVE_DO_SERVICO_OFICIAL: Option<&str> =",
+);
+
+/// O primeiro texto entre aspas depois de `declaracao` em `fonte`, se a
+/// declaração aparece uma vez só. Para `Option<&str>`, só o de um `Some(…)`.
+fn texto_da_constante(fonte: &str, declaracao: &str) -> Option<String> {
+    let mut achados = fonte.match_indices(declaracao);
+    let (em, _) = achados.next()?;
+    if achados.next().is_some() {
+        return None;
+    }
+    let depois = fonte.get(em + declaracao.len()..)?;
+    let valor = depois.split(';').next()?.trim();
+    let valor = if declaracao.contains("Option<") {
+        valor.strip_prefix("Some(")?.strip_suffix(')')?.trim()
+    } else {
+        valor
+    };
+    let valor = valor.strip_prefix('"')?.strip_suffix('"')?;
+    (!valor.contains(['"', '\\'])).then(|| valor.to_owned())
+}
+
+/// O endereço que vai na meta: `https://` e o nome do servidor, sem caminho,
+/// sem credencial, sem a barra do fim e sem nada que saia do atributo. É a
+/// régua do `url_valida` do núcleo, menos o `http://` deste aparelho: a
+/// página publicada fala só com um serviço de verdade.
+fn servico_que_serve(url: &str) -> bool {
+    let Some(nome) = url.strip_prefix("https://") else {
+        return false;
+    };
+    !nome.is_empty()
+        && nome
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+}
+
+/// A chave que vai na meta: os 43 caracteres de base64url sem `=` que a
+/// página aceita (`chaveDoServicoDaPagina`, na `ponte-web.js`).
+fn chave_que_serve(chave: &str) -> bool {
+    chave.len() == 43
+        && chave
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// O serviço de contas que a página publicada usa: o endereço e a chave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ServicoDaPagina {
+    pub(crate) url: String,
+    pub(crate) chave: String,
+}
+
+/// O serviço da página: a variável, se dada e não vazia, senão a constante
+/// oficial lida do Rust em `raiz`. Recusa o que a página não aceitaria.
+pub(crate) fn servico_da_pagina(
+    raiz: &Path,
+    variavel: impl Fn(&str) -> Option<String>,
+) -> Result<ServicoDaPagina, String> {
+    let ler = |(lugar, declaracao): (&str, &str), nome: &str| -> Result<String, String> {
+        if let Some(valor) = variavel(nome).map(|v| v.trim().to_owned()) {
+            if !valor.is_empty() {
+                return Ok(valor);
+            }
+        }
+        let fonte =
+            std::fs::read_to_string(raiz.join(lugar)).map_err(|e| format!("{lugar}: {e}"))?;
+        texto_da_constante(&fonte, declaracao).ok_or_else(|| {
+            format!(
+                "não achei `{declaracao}` com um texto, uma vez só, em `{lugar}`: sem ele a \
+                 página sai sem o serviço de contas (dê a variável `{nome}`, ou conserte a leitura)"
+            )
+        })
+    };
+    let url = ler(LUGAR_DO_SERVICO, VARIAVEL_DO_SERVICO)?
+        .trim_end_matches('/')
+        .to_owned();
+    let chave = ler(LUGAR_DA_CHAVE, VARIAVEL_DA_CHAVE)?;
+    if !servico_que_serve(&url) {
+        return Err(format!(
+            "o serviço de contas da página tem de ser `https://` e um nome, sem caminho: `{url}`"
+        ));
+    }
+    if !chave_que_serve(&chave) {
+        return Err(format!(
+            "a chave do serviço da página tem de ser base64url de 43 caracteres: `{chave}`"
+        ));
+    }
+    Ok(ServicoDaPagina { url, chave })
+}
+
+/// O `content` da `<meta name="{nome}">` de `html`, se ela aparece uma vez.
+fn conteudo_da_meta(html: &str, nome: &str) -> Option<String> {
+    let abertura = format!("<meta name=\"{nome}\" content=\"");
+    let mut achados = html.match_indices(&abertura);
+    let (em, _) = achados.next()?;
+    if achados.next().is_some() {
+        return None;
+    }
+    let resto = html.get(em + abertura.len()..)?;
+    resto.split('"').next().map(str::to_owned)
+}
+
+/// Preenche as duas metas vazias do `index.html` com o serviço. Cada uma tem
+/// de estar lá uma vez só, e vazia: senão o `index.html` mudou e este passo
+/// não sabe mais o que escreve.
+pub(crate) fn preencher_o_servico(html: &str, servico: &ServicoDaPagina) -> Result<String, String> {
+    let mut saida = html.to_owned();
+    for (nome, valor) in [
+        (META_DO_SERVICO, &servico.url),
+        (META_DA_CHAVE, &servico.chave),
+    ] {
+        let vazia = format!("<meta name=\"{nome}\" content=\"\">");
+        if saida.matches(&vazia).count() != 1 {
+            return Err(format!(
+                "o `index.html` não traz, uma vez só, a `{vazia}` que este passo preenche"
+            ));
+        }
+        saida = saida.replace(
+            &vazia,
+            &format!("<meta name=\"{nome}\" content=\"{valor}\">"),
+        );
+    }
+    Ok(saida)
+}
+
+/// As CSP do documento (as regras `/` e `/index.html` do `_headers`).
+fn politicas_do_documento(cabecalhos: &str) -> Vec<String> {
+    let mut caminho = "";
+    let mut achadas = Vec::new();
+    for linha in cabecalhos.lines() {
+        if linha.trim().is_empty() || linha.trim_start().starts_with('#') {
+            continue;
+        }
+        if !linha.starts_with([' ', '\t']) {
+            caminho = linha.trim();
+            continue;
+        }
+        if matches!(caminho, "/" | "/index.html") {
+            achadas.extend(politicas(linha));
+        }
+    }
+    achadas
+}
+
+/// Se a CSP deixa a página falar com `origem`: a `connect-src` dela, ou a
+/// `default-src` sem ela, com `https:`, `*` ou a origem.
+fn csp_deixa_falar_com(csp: &str, origem: &str) -> bool {
+    let diretiva = |nome: &str| {
+        csp.split(';').map(str::trim).find_map(|d| {
+            let mut partes = d.split_whitespace();
+            (partes.next() == Some(nome)).then(|| partes.map(str::to_owned).collect::<Vec<_>>())
+        })
+    };
+    diretiva("connect-src")
+        .or_else(|| diretiva("default-src"))
+        .is_some_and(|fontes| {
+            fontes
+                .iter()
+                .any(|f| f == "https:" || f == "*" || f.trim_end_matches('/') == origem)
+        })
 }
 
 /// Os HTML do pacote que carregam script de outra origem.
@@ -464,6 +660,49 @@ pub(crate) fn conferir(pasta: &Path, congelados: &str, da_prova: &[String]) -> V
                 .to_owned(),
         ),
         Ok(_) => {}
+    }
+    // 11.
+    motivos.extend(conferir_o_servico(
+        &pasta.join("index.html"),
+        &ler("_headers").unwrap_or_default(),
+    ));
+    motivos
+}
+
+/// A regra 11: **a página sai com o serviço de contas**, com as duas metas
+/// do `index.html` preenchidas ([`preencher_o_servico`]) e a CSP do documento
+/// deixando a página falar com o serviço.
+fn conferir_o_servico(index: &Path, cabecalhos: &str) -> Vec<String> {
+    let mut motivos = Vec::new();
+    let html = std::fs::read_to_string(index).unwrap_or_default();
+    match conteudo_da_meta(&html, META_DO_SERVICO) {
+        Some(url) if servico_que_serve(&url) => {
+            let documento = politicas_do_documento(cabecalhos);
+            if !documento.is_empty() && !documento.iter().all(|csp| csp_deixa_falar_com(csp, &url))
+            {
+                motivos.push(format!(
+                    "a CSP do documento não deixa a página falar com o serviço de contas \
+                     (`{url}`): a aba CONTA não entraria"
+                ));
+            }
+        }
+        Some(url) if url.is_empty() => motivos.push(format!(
+            "a página sai sem o serviço de contas: a `<meta name=\"{META_DO_SERVICO}\">` está \
+             vazia, e a aba CONTA diria que a conta ainda não está aqui"
+        )),
+        Some(url) => motivos.push(format!(
+            "o serviço de contas da página não é `https://` e um nome: `{url}`"
+        )),
+        None => motivos.push(format!(
+            "o `index.html` não traz, uma vez só, a `<meta name=\"{META_DO_SERVICO}\">`"
+        )),
+    }
+    match conteudo_da_meta(&html, META_DA_CHAVE) {
+        Some(chave) if chave_que_serve(&chave) => {}
+        _ => motivos.push(format!(
+            "a página sai sem a chave do serviço de contas (a `<meta name=\"{META_DA_CHAVE}\">`): \
+             os nomes não abririam"
+        )),
     }
     motivos
 }
@@ -937,6 +1176,16 @@ fn montar_e_conferir() -> Result<(PathBuf, Vec<String>), String> {
         let de = raiz.join("apps/seele-app/web").join(nome);
         std::fs::copy(&de, pasta.join(nome)).map_err(|e| format!("{}: {e}", de.display()))?;
     }
+    // 11. O serviço de contas, só na cópia: a `ui/` segue com as metas vazias.
+    let servico = servico_da_pagina(&raiz, |nome| std::env::var(nome).ok())?;
+    let index = pasta.join("index.html");
+    let html = std::fs::read_to_string(&index).map_err(|e| format!("index.html: {e}"))?;
+    std::fs::write(&index, preencher_o_servico(&html, &servico)?)
+        .map_err(|e| format!("index.html: {e}"))?;
+    eprintln!(
+        "pacote-web: o serviço de contas da página é {}",
+        servico.url
+    );
 
     let congelados = std::fs::read_to_string(raiz.join("design/seele-tokens.css"))
         .map_err(|e| format!("design/seele-tokens.css: {e}"))?;
@@ -1065,18 +1314,20 @@ mod tests {
         DA_PROVA.iter().map(|&n| n.to_owned()).collect()
     }
 
+    /// O `index.html` de um pacote que sai: com o serviço de contas.
+    const INDEX_BOM: &str = "<!doctype html>\
+        <meta name=\"seele-servico-de-contas\" content=\"https://contas.exemplo\">\
+        <meta name=\"seele-chave-do-servico\" content=\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\">\
+        <script src=\"base.js\"></script>";
+
     /// Um pacote que sai: cada teste estraga uma coisa só.
     fn pacote_bom(nome: &str) -> PathBuf {
         let pasta = pasta_nova(nome);
-        std::fs::write(
-            pasta.join("index.html"),
-            "<!doctype html><script src=\"base.js\"></script>",
-        )
-        .unwrap();
+        std::fs::write(pasta.join("index.html"), INDEX_BOM).unwrap();
         std::fs::write(pasta.join("tokens.css"), CONGELADOS).unwrap();
         std::fs::write(
             pasta.join("_headers"),
-            "/\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'\n",
+            "/\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https:\n",
         )
         .unwrap();
         std::fs::write(
@@ -1125,7 +1376,7 @@ mod tests {
     /// Cada regra, estragada sozinha, reprova com a frase dela.
     #[test]
     fn cada_regra_reprova_o_que_ela_guarda() {
-        let casos: [Estrago<'_>; 22] = [
+        let casos: [Estrago<'_>; 28] = [
             (
                 "tokens",
                 &|p| std::fs::write(p.join("tokens.css"), ":root { --cor: #fff; }\n").unwrap(),
@@ -1134,18 +1385,15 @@ mod tests {
             (
                 "inline",
                 &|p| {
-                    std::fs::write(p.join("_headers"), "/\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'\n").unwrap()
+                    std::fs::write(p.join("_headers"), "/\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src https:\n").unwrap()
                 },
                 "'unsafe-inline'",
             ),
             (
                 "de-fora",
                 &|p| {
-                    std::fs::write(
-                        p.join("index.html"),
-                        "<script src=\"https://cdn.exemplo/x.js\"></script>",
-                    )
-                    .unwrap()
+                    let html = INDEX_BOM.replace("base.js", "https://cdn.exemplo/x.js");
+                    std::fs::write(p.join("index.html"), html).unwrap()
                 },
                 "script de fora",
             ),
@@ -1301,6 +1549,54 @@ mod tests {
                 },
                 "o `404.html` leva script",
             ),
+            // 11. O serviço de contas (C4): a aba CONTA publicada dizia que
+            // a conta não estava aqui porque ninguém preenchia a meta.
+            (
+                "servico-vazio",
+                &|p| {
+                    let html = INDEX_BOM.replace("https://contas.exemplo", "");
+                    std::fs::write(p.join("index.html"), html).unwrap()
+                },
+                "sai sem o serviço de contas",
+            ),
+            (
+                "servico-http",
+                &|p| {
+                    let html = INDEX_BOM.replace("https://contas.exemplo", "http://contas.exemplo");
+                    std::fs::write(p.join("index.html"), html).unwrap()
+                },
+                "não é `https://` e um nome",
+            ),
+            (
+                "sem-meta-do-servico",
+                &|p| {
+                    let html = INDEX_BOM.replace("seele-servico-de-contas", "outra-coisa");
+                    std::fs::write(p.join("index.html"), html).unwrap()
+                },
+                "uma vez só, a `<meta name=\"seele-servico-de-contas\">`",
+            ),
+            (
+                "chave-vazia",
+                &|p| {
+                    let html = INDEX_BOM.replace("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "");
+                    std::fs::write(p.join("index.html"), html).unwrap()
+                },
+                "sem a chave do serviço de contas",
+            ),
+            (
+                "csp-sem-servico",
+                &|p| {
+                    std::fs::write(p.join("_headers"), "/\n  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self'\n").unwrap()
+                },
+                "não deixa a página falar com o serviço de contas",
+            ),
+            (
+                "csp-do-index-sem-servico",
+                &|p| {
+                    std::fs::write(p.join("_headers"), "/\n  Content-Security-Policy: default-src 'self'; connect-src 'self' https:\n\n/index.html\n  Content-Security-Policy: default-src 'self'\n").unwrap()
+                },
+                "não deixa a página falar com o serviço de contas",
+            ),
         ];
         for (nome, estragar, frase) in casos {
             let pasta = pacote_bom(nome);
@@ -1348,6 +1644,10 @@ mod tests {
         for nome in DA_ORIGEM {
             std::fs::copy(raiz.join("apps/seele-app/web").join(nome), pasta.join(nome)).unwrap();
         }
+        let index = pasta.join("index.html");
+        let servico = servico_da_pagina(&raiz, |_| None).unwrap();
+        let html = std::fs::read_to_string(&index).unwrap();
+        std::fs::write(&index, preencher_o_servico(&html, &servico).unwrap()).unwrap();
         std::fs::write(pasta.join("seele_web.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(
             pasta.join("seele_web_conta.wasm"),
@@ -1396,5 +1696,139 @@ mod tests {
                 "faltou versionar {arquivo}: {recurso}"
             );
         }
+    }
+
+    /// **A página publicada sai com o serviço oficial** (a pergunta do dono
+    /// em 04/12/2026: «por que a conta não está disponível pra versão web?»).
+    /// As metas da `ui/` seguem vazias (o app e as bancadas usam o mesmo
+    /// arquivo), a cópia sai com `https://contas.seele.sh` e a chave de
+    /// `ffea143d`, lidas do Rust, e a CSP do `_headers` de verdade deixa a
+    /// página falar com o serviço.
+    #[test]
+    fn a_pagina_sai_com_o_servico_oficial() {
+        let raiz = raiz();
+        let servico = servico_da_pagina(&raiz, |_| None).unwrap();
+        assert_eq!(
+            servico,
+            ServicoDaPagina {
+                url: "https://contas.seele.sh".to_owned(),
+                chave: "9HFhHCyXaS5h-siKS-QJtd4Sxlh9m9Rmwr7GWHfhcb8".to_owned(),
+            }
+        );
+        let html = std::fs::read_to_string(raiz.join("apps/seele-app/ui/index.html")).unwrap();
+        assert_eq!(
+            conteudo_da_meta(&html, META_DO_SERVICO).as_deref(),
+            Some("")
+        );
+        assert_eq!(conteudo_da_meta(&html, META_DA_CHAVE).as_deref(), Some(""));
+        let cheio = preencher_o_servico(&html, &servico).unwrap();
+        assert_eq!(
+            conteudo_da_meta(&cheio, META_DO_SERVICO).as_deref(),
+            Some("https://contas.seele.sh")
+        );
+        assert_eq!(
+            conteudo_da_meta(&cheio, META_DA_CHAVE).as_deref(),
+            Some("9HFhHCyXaS5h-siKS-QJtd4Sxlh9m9Rmwr7GWHfhcb8")
+        );
+        let cabecalhos = std::fs::read_to_string(raiz.join("apps/seele-app/web/_headers")).unwrap();
+        let documento = politicas_do_documento(&cabecalhos);
+        assert_eq!(
+            documento.len(),
+            2,
+            "as regras `/` e `/index.html`: {documento:?}"
+        );
+        assert!(documento
+            .iter()
+            .all(|csp| csp_deixa_falar_com(csp, "https://contas.seele.sh")));
+        // O `diagnostico-rede` tem a CSP dele, que não é a do documento.
+        assert!(!csp_deixa_falar_com(
+            "default-src 'self'; connect-src 'self' https://rendzvous.seele.sh",
+            "https://contas.seele.sh"
+        ));
+        let pasta = pasta_nova("servico-oficial");
+        std::fs::write(pasta.join("index.html"), &cheio).unwrap();
+        assert_eq!(
+            conferir_o_servico(&pasta.join("index.html"), &cabecalhos),
+            Vec::<String>::new()
+        );
+        std::fs::write(pasta.join("index.html"), &html).unwrap();
+        assert_eq!(
+            conferir_o_servico(&pasta.join("index.html"), &cabecalhos).len(),
+            2
+        );
+    }
+
+    /// A variável passa à frente da constante, como no app; vazia, não.
+    #[test]
+    fn a_variavel_passa_a_frente_do_servico_oficial() {
+        let raiz = raiz();
+        let dada = |nome: &str| match nome {
+            VARIAVEL_DO_SERVICO => Some("https://contas.outro.exemplo/".to_owned()),
+            VARIAVEL_DA_CHAVE => Some("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".to_owned()),
+            _ => None,
+        };
+        let servico = servico_da_pagina(&raiz, dada).unwrap();
+        assert_eq!(servico.url, "https://contas.outro.exemplo");
+        assert_eq!(servico.chave, "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB");
+        let vazia = servico_da_pagina(&raiz, |_| Some("  ".to_owned())).unwrap();
+        assert_eq!(vazia.url, "https://contas.seele.sh");
+        for (nome, valor, frase) in [
+            (
+                VARIAVEL_DO_SERVICO,
+                "http://127.0.0.1:8080",
+                "tem de ser `https://`",
+            ),
+            (
+                VARIAVEL_DO_SERVICO,
+                "https://contas.exemplo/v1",
+                "tem de ser `https://`",
+            ),
+            (
+                VARIAVEL_DO_SERVICO,
+                "https://a\"><script>",
+                "tem de ser `https://`",
+            ),
+            (VARIAVEL_DA_CHAVE, "curta", "43 caracteres"),
+        ] {
+            let erro =
+                servico_da_pagina(&raiz, |n| (n == nome).then(|| valor.to_owned())).unwrap_err();
+            assert!(erro.contains(frase), "{valor}: {erro}");
+        }
+    }
+
+    /// A leitura das constantes: um `Some` lido, um `None` e uma declaração
+    /// repetida não dão texto; e a meta que não está lá (ou já cheia) recusa.
+    #[test]
+    fn a_leitura_do_servico_nao_fica_cega() {
+        let declaracao = LUGAR_DA_CHAVE.1;
+        assert_eq!(
+            texto_da_constante(&format!("{declaracao}\n    Some(\"abc\");"), declaracao).as_deref(),
+            Some("abc")
+        );
+        assert_eq!(
+            texto_da_constante(&format!("{declaracao} None;"), declaracao),
+            None
+        );
+        assert_eq!(
+            texto_da_constante(
+                &format!("{declaracao} Some(\"a\");\n{declaracao} Some(\"b\");"),
+                declaracao
+            ),
+            None
+        );
+        let servico = ServicoDaPagina {
+            url: "https://contas.exemplo".to_owned(),
+            chave: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned(),
+        };
+        assert!(preencher_o_servico("<!doctype html>", &servico).is_err());
+        assert!(preencher_o_servico(INDEX_BOM, &servico).is_err());
+        assert_eq!(
+            preencher_o_servico(
+                "<meta name=\"seele-servico-de-contas\" content=\"\"><meta name=\"seele-chave-do-servico\" content=\"\">",
+                &servico
+            )
+            .unwrap(),
+            INDEX_BOM.replace("<!doctype html>", "").replace("<script src=\"base.js\"></script>", "")
+        );
     }
 }
