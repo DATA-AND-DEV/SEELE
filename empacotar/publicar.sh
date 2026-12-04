@@ -1466,6 +1466,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/convites-e-membros.cjs
     uma_bancada node apps/seele-app/bancada/alto-da-conversa.cjs
     uma_bancada node apps/seele-app/bancada/selo-do-perfil.cjs
+    uma_bancada node apps/seele-app/bancada/turma-beta.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-layout-0181.cjs
     uma_bancada node apps/seele-app/bancada/pessoal-web-entrada.cjs

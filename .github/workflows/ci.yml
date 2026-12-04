@@ -1158,6 +1158,11 @@ jobs:
       - run: node apps/seele-app/bancada/selo-do-perfil.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      # A turma beta (2.0.3): a moldura Prisma, a pílula, o Programa beta da
+      # CONTA e o carimbo da bancada no cartão, a 1440 e a 390.
+      - run: node apps/seele-app/bancada/turma-beta.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/pessoal-web.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
