@@ -15,14 +15,14 @@
 //! vale_ate}`. O par da ligação é (o IP de quem fez o `POST`, qualquer porta)
 //! e (o destino, qualquer porta): **o pedido sai pela mesma família (IPv4 ou
 //! IPv6) do destino**, e o `endereco` volta nela. O par usuário e senha é
-//! de um TURN comum, e o realm (`seele.sh`) vem no desafio do próprio TURN
+//! de um TURN comum, e o realm (o domínio do produto) vem no desafio do próprio TURN
 //! (`seele_enlace::relay::cliente`), sem nada a configurar aqui. As recusas
 //! são `{erro}`: `401 credencial_invalida`, `403 sem_direito | cota_de_banda`,
 //! `400 destino_invalido`, `429 devagar` ([`Recusa`], cada uma com a sua
 //! frase no registro); qualquer uma é «nenhum relay agora», e a escada segue
 //! para a ponte de um amigo.
 //!
-//! A produção será `https://turn.seele.sh`, que entra em
+//! A produção será o `turn.` do domínio do produto, que entra em
 //! [`URL_DO_RETRANSMISSOR_PADRAO`] quando estiver no ar.
 //!
 //! **Só entra com a credencial e a chave geral ligada**: quem monta a escada
