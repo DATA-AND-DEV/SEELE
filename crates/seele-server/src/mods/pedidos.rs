@@ -814,6 +814,7 @@ mod tests {
             anexos: None,
             perfis: None,
             caminho_bps: None,
+            teto_da_tela: Arc::new(std::sync::Mutex::new(None)),
             mods_dir,
         })
     }

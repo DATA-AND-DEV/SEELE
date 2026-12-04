@@ -169,6 +169,25 @@ pub fn caminho_no_fio(declarado: Option<u32>, medido: Option<u32>) -> u32 {
         .unwrap_or(0)
 }
 
+/// De quanto em quanto tempo o servidor relê o teto da tela do uso justo
+/// (`persistence::tela_teto`), que a frota grava com o servidor no ar.
+///
+/// Trinta segundos: a franquia é de um mês, e o teto entrar meio minuto depois
+/// não muda a conta de ninguém; uma leitura de uma linha a cada meio minuto
+/// não custa nada.
+pub const RELEITURA_DO_TETO: Duration = Duration::from_secs(30);
+
+/// Se uma abertura de tela desta `altura` passa do teto do uso justo.
+///
+/// Só a altura: é o que o cabeçalho da abertura diz
+/// (`seele_proto::screen::ScreenHeader`), e a cadência o servidor não vê — o
+/// quadro é cego. Uma janela de 1280×720 cabe num teto de 720; uma tela de
+/// 1920×1080, não.
+#[must_use]
+pub fn passa_do_teto(altura: u16, teto: Option<crate::persistence::tela_teto::TetoDaTela>) -> bool {
+    teto.is_some_and(|teto| altura > teto.altura)
+}
+
 /// Quantas aberturas de transmissão esperam por espectador.
 ///
 /// Abrir é raro — uma por transmissão —, então isto é folga e não medida. O

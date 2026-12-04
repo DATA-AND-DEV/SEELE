@@ -283,6 +283,10 @@ pub struct ServerConfig {
     /// produto é guardar. Ligá-la é uma escolha com consequência, e a
     /// consequência é irreversível.
     pub retencao_em_dias: Option<u32>,
+    /// De quanto em quanto tempo o teto da tela do uso justo é relido
+    /// ([`persistence::tela_teto`]). O padrão é [`tela::RELEITURA_DO_TETO`];
+    /// os testes encurtam, para não esperar meio minuto.
+    pub releitura_do_teto: std::time::Duration,
     /// A identidade TLS, quando quem sobe o servidor já tem uma.
     ///
     /// `None` é o caso de sempre: lida do banco, ou gerada e guardada nele
@@ -379,6 +383,7 @@ impl Default for ServerConfig {
             durabilidade: crate::persistence::Durabilidade::default(),
             // Ilimitado, que é o padrão da spec. Ver o campo.
             retencao_em_dias: None,
+            releitura_do_teto: tela::RELEITURA_DO_TETO,
             // A de sempre: a do banco.
             identidade: None,
             // Um servidor de sempre, e não uma sala pessoal.
@@ -397,6 +402,68 @@ impl Default for ServerConfig {
             cego: false,
         }
     }
+}
+
+/// Os segundos UNIX de agora.
+fn agora_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// Relê o teto da tela do uso justo a cada `intervalo`
+/// ([`tela::RELEITURA_DO_TETO`] por padrão) e avisa as sessões quando ele
+/// muda.
+///
+/// A frota grava a chave por outro processo (`seeled tela-teto`), com este
+/// servidor no ar; e o teto vence sozinho na virada do mês, sem ninguém
+/// gravar nada. As duas mudanças só se veem relendo, e reler uma linha a cada
+/// meio minuto é mais simples e mais robusto que um aviso entre processos.
+/// Ver [`persistence::tela_teto`].
+fn spawn_teto_da_tela(
+    persistence: Arc<tokio::sync::Mutex<persistence::Persistence>>,
+    atual: Arc<std::sync::Mutex<Option<persistence::tela_teto::TetoDaTela>>>,
+    events: tokio::sync::broadcast::Sender<server::Event>,
+    intervalo: std::time::Duration,
+) {
+    tokio::spawn(async move {
+        let mut relogio =
+            tokio::time::interval(intervalo.max(std::time::Duration::from_millis(10)));
+        relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            relogio.tick().await;
+            let lido = {
+                let banco = persistence.lock().await;
+                persistence::tela_teto::vigente(&banco, agora_unix())
+            };
+            let teto = match lido {
+                Ok(teto) => teto,
+                Err(erro) => {
+                    tracing::warn!(%erro, "o teto da tela não se releu; fica o de antes");
+                    continue;
+                }
+            };
+            let mudou = {
+                let mut guarda = atual.lock().unwrap_or_else(|e| e.into_inner());
+                let mudou = *guarda != teto;
+                *guarda = teto;
+                mudou
+            };
+            if mudou {
+                match teto {
+                    Some(t) => tracing::info!(
+                        altura = t.altura,
+                        quadros = t.quadros,
+                        ate = t.ate,
+                        "uso justo: a tela deste servidor tem teto"
+                    ),
+                    None => tracing::info!("uso justo: a tela deste servidor está livre"),
+                }
+                let _ = events.send(server::Event::TetoDaTela { teto });
+            }
+        }
+    });
 }
 
 /// Quantas horas entre duas limpezas de retenção.
@@ -837,6 +904,14 @@ impl Daemon {
             );
         }
 
+        // O teto da tela do uso justo, como está agora: a primeira sessão já
+        // o recebe, sem esperar a primeira releitura.
+        let teto_da_tela = Arc::new(std::sync::Mutex::new(
+            persistence::tela_teto::vigente(&persistence, agora_unix()).unwrap_or_else(|erro| {
+                tracing::warn!(%erro, "o teto da tela não se leu; a tela sobe livre");
+                None
+            }),
+        ));
         let persistence = Arc::new(tokio::sync::Mutex::new(persistence));
 
         let (events, _) = tokio::sync::broadcast::channel(server::ANEL_DO_BARRAMENTO);
@@ -885,6 +960,7 @@ impl Daemon {
             anexos,
             perfis: diretorio_de_perfis(&config),
             caminho_bps: config.caminho_bps,
+            teto_da_tela: Arc::clone(&teto_da_tela),
             versao_do_anuncio: config.versao_do_anuncio,
             esperas: Arc::new(std::sync::Mutex::new(mods::volume::Esperas::default())),
             mods_em_curso: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
@@ -981,6 +1057,13 @@ impl Daemon {
         // conjunto confere de novo quem está dentro. Com `Weak`: a tarefa não
         // segura o servidor de pé.
         tokio::spawn(tuneis::acompanhar_os_mods(Arc::downgrade(&server)));
+
+        spawn_teto_da_tela(
+            Arc::clone(&server.persistence),
+            teto_da_tela,
+            server.events.clone(),
+            config.releitura_do_teto,
+        );
 
         // Held seats have to be released even if nobody reconnects, or a server
         // slowly fills with places kept for people who left for good.

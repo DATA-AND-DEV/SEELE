@@ -3236,6 +3236,23 @@ async fn run_session(
     },)
     .await?;
 
+    // E o teto da tela do uso justo, quando há um (protocolo 18), pela razão
+    // do `HostUplink` logo acima: quem aperta o botão precisa saber até onde a
+    // tela vai **antes** de escolher. Sem teto não há quadro (livre é o que o
+    // app supõe), e um par 17 não o recebe: a abertura dele acima do teto é
+    // cortada com `ScreenShareOverHostUplink` (em `encaminhar_tela`). O valor
+    // é copiado antes da escrita, para a trava não atravessar o `.await`.
+    let teto_da_tela = *server
+        .teto_da_tela
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if teto_da_tela.is_some() {
+        let quadro = crate::persistence::tela_teto::mensagem(teto_da_tela);
+        if entende_a_mensagem(&quadro, session.protocol_version) {
+            escrever!(&quadro).await?;
+        }
+    }
+
     loop {
         tokio::select! {
             // `recv` num canal é cancel-safe: nada é consumido pelo ramo que
@@ -7001,6 +7018,35 @@ async fn encaminhar_tela(
             cabecalho.screen
         );
     }
+    // **O uso justo de tráfego** (`persistence::tela_teto`): com teto, uma
+    // abertura mais alta que ele não abre. Um app 18 já escolheu dentro do
+    // teto (ele recebeu o `TetoDaTela`); quem chega aqui é um app 17, que não
+    // conhece o teto, ou um que o ignorou. A frase é a do
+    // `ScreenShareOverHostUplink`, que um app 17 entende: «a sala passou do
+    // que este servidor carrega», que é o caso — o que acabou foi a franquia
+    // de banda dele. A cadência não se confere: o quadro é cego.
+    let teto_da_tela = *server
+        .teto_da_tela
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if crate::tela::passa_do_teto(cabecalho.height, teto_da_tela) {
+        fonte.cortar();
+        tracing::info!(
+            %person,
+            %screen,
+            altura = cabecalho.height,
+            "uso justo: uma abertura de tela acima do teto foi cortada"
+        );
+        encerrar_telas_desta_conexao(server, voice_rooms, person, sessao).await;
+        let _ = avisos
+            .send(ServerMessage::Alert {
+                severity: AlertSeverity::Warning,
+                reason: AlertReason::ScreenShareOverHostUplink,
+                operator_text: None,
+            })
+            .await;
+        return Ok(());
+    }
 
     let sala = voice_rooms.of(voice_room).await;
     // Uma vaga só: o servidor encerra uma transmissão uma vez, e a segunda razão
@@ -7804,6 +7850,10 @@ fn translate(
         Event::ServerBannerChanged { banner } => {
             Some(ServerMessage::ServerBannerChanged { banner: *banner })
         }
+        // A todos, como o banner: o teto é do servidor, e quem pode transmitir
+        // é quase todo mundo. Quem negociou menos que 18 fica de fora no
+        // portão da escrita.
+        Event::TetoDaTela { teto } => Some(crate::persistence::tela_teto::mensagem(*teto)),
         // A todos, inclusive à janela de quem pediu a troca: ela também desenha
         // a sessão, e é por este quadro que a casca sabe que o tema publicado é
         // outro (rascunho da API 6, §9).
@@ -8849,6 +8899,7 @@ mod fim_de_tela_por_sessao {
             anexos: None,
             perfis: None,
             caminho_bps: None,
+            teto_da_tela: Arc::new(std::sync::Mutex::new(None)),
             // Nenhum destes testes executa MOD: eles medem o fim de tela. Sem
             // pasta, um pedido de MOD é recusado antes de chegar ao runtime, que
             // é a resposta certa para um servidor que não hospeda nenhum.

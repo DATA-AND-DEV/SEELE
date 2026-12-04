@@ -37,6 +37,7 @@ pub mod mods;
 pub mod perfis;
 pub mod schema;
 pub mod subida;
+pub mod tela_teto;
 pub mod tema;
 
 /// O banco de um cliente que hospeda, na pasta dele, com o nome de hoje.

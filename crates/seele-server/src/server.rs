@@ -236,6 +236,14 @@ pub enum Event {
         /// A imagem, ou `None` quando foi tirada.
         banner: Option<seele_proto::perfil::ImagemDoPerfil>,
     },
+    /// O teto da tela deste servidor mudou (o uso justo de tráfego,
+    /// protocolo 18): a frota gravou outro, tirou o dele, ou ele venceu. Ver
+    /// [`crate::persistence::tela_teto`]. O portão do 18 é o de sempre, na
+    /// escrita (`entende_a_mensagem`).
+    TetoDaTela {
+        /// O teto, ou `None` quando a tela ficou livre.
+        teto: Option<crate::persistence::tela_teto::TetoDaTela>,
+    },
 
     /// O tema do servidor mudou: um MOD com a porta declarou outro, ou tirou o
     /// dele (rascunho da API 6, §9).
@@ -1762,6 +1770,11 @@ pub struct Server {
     /// `HostUplink` que a sessão escreve manda **zero**, que pelo protocolo é
     /// «não medi». Ver `crate::tela::caminho_no_fio`.
     pub caminho_bps: Option<u32>,
+    /// **O teto da tela que vale agora** (o uso justo de tráfego), como a
+    /// última releitura da chave `tela_teto` o deixou
+    /// ([`crate::persistence::tela_teto`]); `None` é livre. A sessão o manda
+    /// na entrada e corta uma abertura de tela mais alta que ele.
+    pub teto_da_tela: Arc<std::sync::Mutex<Option<crate::persistence::tela_teto::TetoDaTela>>>,
     /// A partir de que versão do protocolo o anúncio de MODs sai.
     ///
     /// A cópia de [`crate::ServerConfig::versao_do_anuncio`] que o aperto de

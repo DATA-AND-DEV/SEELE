@@ -35,6 +35,7 @@ async fn main() -> Result<()> {
             "convite" => return criar_convite(&argumentos),
             "senha" => return definir_senha(&argumentos),
             "anexos" => return teto_de_anexos(&argumentos),
+            "tela-teto" => return teto_da_tela(&argumentos),
             "backup" => return guardar_copia(&argumentos),
             "restore" => return restaurar_copia(&argumentos),
             "--ajuda" | "--help" | "-h" => {
@@ -335,6 +336,7 @@ fn uso() {
     println!("  seeled convite ... --endereco <host[:porta]>  o endereço que vai no link");
     println!("  seeled anexos                  mostra o teto de disco dos anexos");
     println!("  seeled anexos <tamanho>        escolhe o teto (ex.: 2G, 500M)");
+    println!("  seeled tela-teto [720p30|livre] o teto da tela do uso justo (a frota grava)");
     println!("  seeled backup <pasta>          guarda banco, anexos e perfis numa pasta nova");
     println!("  seeled restore <pasta>         traz uma cópia de volta (com o seeled parado)");
     println!("  seeled --versao                diz qual build é este");
@@ -616,6 +618,75 @@ fn teto_de_anexos(argumentos: &[String]) -> anyhow::Result<()> {
         println!("  couberem serão descartados na próxima vez que o servidor subir,");
         println!("  e as mensagens deles passarão a dizer que o arquivo expirou.");
     }
+    Ok(())
+}
+
+/// `seeled tela-teto [720p30|livre] [--ate <segundos UNIX>]`: o teto da tela
+/// do uso justo de tráfego (`persistence::tela_teto`).
+///
+/// Quem o grava é o agente da frota do SEELE, com o servidor **no ar**: a
+/// sessão relê a chave a cada 30 s e avisa quem está dentro. Sem `--ate`, o
+/// teto vai até o começo do mês seguinte (UTC), quando a franquia vira; passado
+/// o fim, o servidor volta ao livre sozinho.
+fn teto_da_tela(argumentos: &[String]) -> anyhow::Result<()> {
+    use seele_server::persistence::tela_teto::{self, TetoDaTela};
+
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let persistence = abrir_banco()?;
+    let mut pedido = None;
+    let mut ate = None;
+    let mut resto = argumentos.iter().skip(1);
+    while let Some(argumento) = resto.next() {
+        if argumento == "--ate" {
+            let valor = resto.next().context("`--ate` precisa dos segundos UNIX")?;
+            ate = Some(
+                valor
+                    .parse::<u64>()
+                    .with_context(|| format!("`--ate` não entendeu «{valor}»"))?,
+            );
+        } else if pedido.is_none() {
+            pedido = Some(argumento.clone());
+        } else {
+            anyhow::bail!("não entendi «{argumento}»; tente seeled tela-teto 720p30");
+        }
+    }
+    let Some(pedido) = pedido else {
+        match tela_teto::ler(&persistence)? {
+            Some(teto) if teto.vale(agora) => println!(
+                "teto da tela: {}p {} quadros, até {} (segundos UNIX)",
+                teto.altura, teto.quadros, teto.ate
+            ),
+            Some(_) => println!("teto da tela: livre (o teto gravado já venceu)"),
+            None => println!("teto da tela: livre"),
+        }
+        println!();
+        println!("  É o uso justo de tráfego dos servidores na VPS do SEELE: passada a");
+        println!("  franquia do mês, a tela vai em 720p a 30 até o mês virar. Voz e texto");
+        println!("  seguem iguais. Quem grava é a frota; quem hospeda em casa não tem teto.");
+        return Ok(());
+    };
+    if pedido == "livre" {
+        anyhow::ensure!(ate.is_none(), "`livre` não leva `--ate`");
+        tela_teto::gravar(&persistence, None)?;
+        println!("teto da tela: livre");
+        return Ok(());
+    }
+    let (altura, quadros) = tela_teto::ler_degrau(&pedido)
+        .with_context(|| format!("não entendi «{pedido}»; tente 720p30 ou livre"))?;
+    let ate = ate.unwrap_or_else(|| tela_teto::inicio_do_mes_seguinte(agora));
+    anyhow::ensure!(ate > agora, "`--ate` já passou");
+    tela_teto::gravar(
+        &persistence,
+        Some(TetoDaTela {
+            altura,
+            quadros,
+            ate,
+        }),
+    )?;
+    println!("teto da tela: {altura}p {quadros} quadros, até {ate} (segundos UNIX)");
     Ok(())
 }
 
