@@ -5,6 +5,9 @@ dados. Com o servidor SEELE nela, o seu grupo tem um lugar sempre no ar: não
 depende de o computador de ninguém estar ligado.
 
 Este guia instala o servidor **cego**, que é o jeito recomendado para uma VPS.
+Ele é a versão técnica do passo a passo em
+[get.seele.sh/servidor-na-vps](https://get.seele.sh/servidor-na-vps/), que
+mostra também como alugar a máquina e entrar nela por SSH.
 
 ## O que é um servidor cego
 
@@ -86,15 +89,27 @@ Entre na VPS pelo terminal (o provedor explica como; normalmente é
 `ssh root@ENDERECO-DA-VPS`) e rode:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
+curl -fsSL https://get.seele.sh/vps | sudo sh
 ```
+
+O endereço `get.seele.sh/vps` serve o `install.sh` deste repositório com o
+servidor cego já escolhido: é o mesmo que rodar
+`sh install.sh --servidor --cego`. Opções a mais vão depois de `sh -s --`,
+como em `curl -fsSL https://get.seele.sh/vps | sudo sh -s -- --porta 8384`
+(veja [Opções](#opcoes)).
 
 Prefere ler o script antes de rodar? Melhor ainda:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh
-less install.sh
-sudo sh install.sh --servidor --cego
+curl -fsSL -o vps https://get.seele.sh/vps
+less vps
+sudo sh vps
+```
+
+O mesmo arquivo, direto do GitHub, sem passar pelo site:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
 ```
 
 O que ele faz, em ordem:
@@ -130,7 +145,7 @@ servidor, e em **Convidar com a chave**) ou pelo terminal (veja
 > dizer o endereço público já na instalação (o painel do provedor mostra):
 >
 > ```sh
-> sudo sh install.sh --servidor --cego --endereco 203.0.113.7
+> curl -fsSL https://get.seele.sh/vps | sudo sh -s -- --endereco 203.0.113.7
 > ```
 >
 > Se o convite já saiu, troque no link esse número pelo endereço público,
@@ -141,8 +156,27 @@ servidor, e em **Convidar com a chave**) ou pelo terminal (veja
 
 Muitos provedores têm um firewall próprio, fora da máquina, no painel do site
 (às vezes chamado de "grupo de segurança" ou "regras de entrada"). Se o seu
-tiver, libere ali a **porta 8383, tipo UDP**, para entrada. Sem isso ninguém
-alcança o servidor, mesmo com ele no ar.
+tiver, libere ali a **porta 8383, tipo UDP**, para entrada, de qualquer origem
+(`0.0.0.0/0` e `::/0`). Sem isso ninguém alcança o servidor, mesmo com ele no
+ar. Na Vultr e na Hetzner esse firewall vem desligado; na AWS, na Oracle Cloud
+e no Google Cloud ele vem ligado.
+
+### Opções
+
+As opções vão depois de `sh -s --` (ou direto, com o arquivo baixado:
+`sudo sh vps --porta 8384`):
+
+| Opção | O que faz |
+|---|---|
+| `--endereco 203.0.113.7` | o endereço público que vai no convite do dono (IP ou nome, com `:porta` se quiser) |
+| `--porta 8384` | outra porta UDP no lugar da 8383, de 1024 a 65535 |
+| `--desinstalar` | para e tira o serviço; os dados ficam |
+| `--ajuda` | mostra as opções |
+
+Com `--porta`, a porta vai à unidade do systemd, ao `ufw` e ao convite do
+dono. Rodar de novo sem `--porta` mantém a que está instalada; rodar com outra
+troca a porta e fecha a antiga no `ufw`. Libere a porta nova no painel do
+provedor também.
 
 ## Ver se está no ar
 
@@ -158,7 +192,8 @@ journalctl -u seeled -n 50        # as últimas 50 linhas
 journalctl -u seeled -f           # acompanhando ao vivo (Ctrl+C para sair)
 ```
 
-Logo depois de ligar, ele escreve `seeled listening on [::]:8383`. Se em vez
+Logo depois de ligar, ele escreve `seeled listening on [::]:8383` (ou a porta
+que você escolheu). Se em vez
 disso aparecer um erro, o motivo está nessas linhas.
 
 Para desligar, ligar ou reiniciar à mão:
@@ -214,23 +249,24 @@ O que estava no lugar não é apagado: o programa diz para onde foi.
 Rode de novo o mesmo comando da instalação:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
+curl -fsSL https://get.seele.sh/vps | sudo sh
 ```
 
 Ele troca o programa pela versão nova e reinicia o servidor. Não mexe nos
-dados, não cria outro dono e não muda o convite de ninguém. Quem estiver
-conectado é desconectado por alguns segundos, durante a troca.
+dados, não cria outro dono, não muda a porta e não muda o convite de ninguém.
+Quem estiver conectado é desconectado por alguns segundos, durante a troca. No
+fim ele diz `Este servidor já tem dono` e a data em que o convite do dono saiu.
 
 Para instalar uma versão específica:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo env SEELE_VERSION=v2.0.0 sh -s -- --servidor --cego
+curl -fsSL https://get.seele.sh/vps | sudo env SEELE_VERSION=v2.0.0 sh
 ```
 
 ## Desinstalar
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --desinstalar
+curl -fsSL https://get.seele.sh/vps | sudo sh -s -- --desinstalar
 ```
 
 Isso desliga o servidor e tira o serviço da máquina. **Os dados não são
@@ -280,7 +316,8 @@ painel do provedor.
 Sem o `--cego`, o servidor guarda as mensagens e os arquivos sem trancar, e
 quem tem acesso à VPS consegue lê-los. Serve para quem hospeda o próprio grupo
 numa máquina de confiança e quer, por exemplo, mods que leem mensagens no
-servidor:
+servidor. O endereço curto `get.seele.sh/vps` instala sempre o cego; o comum
+sai do arquivo do GitHub:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor
@@ -293,11 +330,12 @@ recusa, e explica como começar um cego do zero.
 
 Para quem administra a máquina.
 
-- **Rede.** O servidor atende só em **8383/UDP**, em IPv4 e IPv6 (`[::]:8383`).
-  Desde a 0.17 ele fala WebRTC num socket UDP só, o mesmo para o aplicativo e
-  para a página no navegador, e não abre nenhuma porta TCP. O script roda
-  `ufw allow 8383/udp` quando o `ufw` está ativo; com `nftables` ou `iptables`
-  à mão, libere essa porta você mesmo.
+- **Rede.** O servidor atende só em **8383/UDP**, em IPv4 e IPv6 (`[::]:8383`),
+  ou na porta de `--porta`. Desde a 0.17 ele fala WebRTC num socket UDP só, o
+  mesmo para o aplicativo e para a página no navegador, e não abre nenhuma
+  porta TCP. O script roda `ufw allow 8383/udp` quando o `ufw` está ativo (e
+  `ufw delete allow` da porta antiga, se ela mudou); com `nftables` ou
+  `iptables` à mão, libere essa porta você mesmo.
 - **Arquivos.** O programa fica em `/usr/local/bin/seeled`. Os dados ficam em
   `/var/lib/seele` (dono `seele`, permissão `0700`): o banco `seele.db` (SQLite,
   com os `-wal` e `-shm` ao lado) e as pastas `anexos/` e `perfis/`. O arquivo
@@ -305,7 +343,9 @@ Para quem administra a máquina.
   impede um segundo convite de dono quando o script roda de novo.
 - **Serviço.** `/etc/systemd/system/seeled.service`, com `User=seele`,
   `Environment=SEELE_DB=/var/lib/seele/seele.db`, `Restart=on-failure` e
-  `ExecStart=/usr/local/bin/seeled --cego`. O endurecimento:
+  `ExecStart=/usr/local/bin/seeled --cego`; com `--porta 8384`, o fim do
+  `ExecStart` ganha o endereço de escuta, `[::]:8384`, e é dele que o script
+  relê a porta ao rodar de novo e ao desinstalar. O endurecimento:
   `NoNewPrivileges`, `ProtectSystem=strict` com `ReadWritePaths=/var/lib/seele`,
   `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernel*`,
   `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc`,
@@ -336,5 +376,20 @@ Para quem administra a máquina.
   `empacotar/docker/compose.yaml`. O compose usa `network_mode: host` porque o
   servidor anuncia os endereços que ele mesmo enxerga, e atrás da rede interna
   do Docker eles seriam os do contêiner.
+- **O endereço curto.** `https://get.seele.sh/vps` serve, como `text/plain`,
+  o `install.sh` deste repositório com uma linha só trocada:
+  `ENDERECO_CURTO=""` recebe o próprio endereço, o que põe
+  `--servidor --cego` antes das opções de quem roda e faz as mensagens citarem
+  o comando curto. A cópia é feita no repositório do site
+  (`npm run vps:sincronizar -- --tag vX.Y.Z`), que registra o SHA-256 do
+  original e recusa na build uma cópia que não seja esse original com essa
+  troca. Para comparar você mesmo:
+  `diff <(curl -fsSL https://get.seele.sh/vps) install.sh` mostra só essa linha.
+- **Testado onde.** O caminho inteiro (o `curl | sudo sh` do endereço curto,
+  o download conferido, o usuário, a unidade, o `systemd` subindo o serviço em
+  `8383/udp`, rodar de novo, `--porta` e `--desinstalar`) foi rodado num
+  Debian 12 x86_64 com `systemd` de verdade, num contêiner. Os testes do
+  `xtask` (`xtask/tests/instalador_servidor.rs`) cobrem o resto sem root e
+  sem rede.
 - **O desenho do servidor cego** está no
   [ADR 0076](adr/0076-o-servidor-cego.md).

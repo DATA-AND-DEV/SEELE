@@ -39,6 +39,16 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
 #
+# **O endereço curto.** O get.seele.sh serve este mesmo arquivo em
+# https://get.seele.sh/vps, com uma linha só trocada (`ENDERECO_CURTO`, logo
+# abaixo), e por ela o modo servidor cego já vem posto:
+#
+#   curl -fsSL https://get.seele.sh/vps | sudo sh
+#   curl -fsSL https://get.seele.sh/vps | sudo sh -s -- --porta 8384
+#
+# O passo a passo para quem nunca alugou uma VPS está em
+# https://get.seele.sh/servidor-na-vps/.
+#
 # Rodar de novo atualiza o programa e não mexe nos dados. `--desinstalar` para
 # e tira o serviço, e não apaga `/var/lib/seele`.
 #
@@ -60,6 +70,21 @@ set -eu
 # exige que esta casa esteja entre as do `publicar.sh`.
 REPO_DAS_VERSOES="DATA-AND-DEV/SEELE-RELEASES"
 REPO_DO_CODIGO="DATA-AND-DEV/SEELE"
+
+# **De onde este arquivo foi servido, quando não foi do GitHub.** Vazio aqui.
+# O `scripts/sincronizar-instalador-vps.mjs` do SEELE-SITE troca esta linha, e
+# só ela, pelo endereço curto ao copiar o arquivo para https://get.seele.sh/vps,
+# e a build do site confere que a cópia é este arquivo com essa troca e nada
+# mais. Preenchida, ela põe `--servidor --cego` antes das opções de quem roda,
+# e as frases passam a citar o comando curto.
+ENDERECO_CURTO=""
+if [ -n "$ENDERECO_CURTO" ]; then
+    PREDEFINIDO="--servidor --cego"
+    PELA_REDE="curl -fsSL $ENDERECO_CURTO | sudo sh"
+else
+    PREDEFINIDO=""
+    PELA_REDE="curl -fsSL https://raw.githubusercontent.com/$REPO_DO_CODIGO/main/install.sh | sudo sh"
+fi
 BIN="${SEELE_BIN:-$HOME/.local/bin}"
 
 erro() {
@@ -87,11 +112,22 @@ uso:
   sh install.sh --servidor --cego --endereco 203.0.113.7
                                         o endereço público da VPS, que vai no
                                         convite do dono (sem ele, o desta máquina)
+  sh install.sh --servidor --cego --porta 8384
+                                        outra porta UDP no lugar da 8383
   sh install.sh --desinstalar           para e tira o serviço (os dados ficam)
 
 Pela rede, os argumentos vão depois de "sh -s --":
   curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
 AJUDA
+    if [ -n "$ENDERECO_CURTO" ]; then
+        cat <<AJUDA
+
+Esta cópia veio de $ENDERECO_CURTO e já traz --servidor --cego:
+  curl -fsSL $ENDERECO_CURTO | sudo sh
+  curl -fsSL $ENDERECO_CURTO | sudo sh -s -- --porta 8384
+  curl -fsSL $ENDERECO_CURTO | sudo sh -s -- --desinstalar
+AJUDA
+    fi
 }
 
 # ----------------------------------------------------------------- opções
@@ -103,27 +139,53 @@ DESINSTALAR=nao
 # Numa VPS que recebe o IP público por fora da máquina, o `seeled` só conhece o
 # interno; quem sabe o público é o painel do provedor.
 ENDERECO="${SEELE_ENDERECO:-}"
-# Sem `shift`: o "$@" inteiro ainda serve ao `sudo` lá embaixo.
-espera_endereco=nao
-for argumento in "$@"; do
-    if [ "$espera_endereco" = sim ]; then
-        ENDERECO=$argumento
-        espera_endereco=nao
-        continue
-    fi
+# A porta UDP do servidor. Vazia quer dizer «a que já está na unidade, ou a
+# 8383»: quem atualiza rodando o mesmo comando curto não precisa lembrar dela.
+PORTA_PEDIDA=""
+# Sem `shift`: o "$@" inteiro ainda serve ao `sudo` lá embaixo. O
+# `$PREDEFINIDO` vai sem aspas de propósito: são duas opções, e o `sudo` não
+# precisa delas, porque roda de novo este mesmo arquivo, que as põe de novo.
+espera=""
+# shellcheck disable=SC2086
+for argumento in $PREDEFINIDO "$@"; do
+    case "$espera" in
+        endereco) ENDERECO=$argumento; espera=""; continue ;;
+        porta)    PORTA_PEDIDA=$argumento; espera=""; continue ;;
+    esac
     case "$argumento" in
         --servidor)    MODO=servidor ;;
         --cego)        CEGO=sim ;;
         --desinstalar) DESINSTALAR=sim ;;
-        --endereco)    espera_endereco=sim ;;
+        --endereco)    espera=endereco ;;
         --endereco=*)  ENDERECO=${argumento#--endereco=} ;;
+        --porta)       espera=porta ;;
+        --porta=*)     PORTA_PEDIDA=${argumento#--porta=} ;;
         --ajuda|-h)    ajuda; exit 0 ;;
         *) erro "não conheço a opção «${argumento}». Veja as que existem com: sh install.sh --ajuda" ;;
     esac
 done
-if [ "$espera_endereco" = sim ]; then
+if [ "$espera" = endereco ]; then
     erro "--endereco precisa do endereço público da VPS, por exemplo:
        sh install.sh --servidor --cego --endereco 203.0.113.7"
+fi
+if [ "$espera" = porta ]; then
+    erro "--porta precisa do número da porta, por exemplo:
+       sh install.sh --servidor --cego --porta 8384"
+fi
+# Acima de 1023: a unidade tira do seeled toda capacidade de root, e sem ela o
+# Linux não deixa ninguém atender numa porta baixa.
+if [ -n "$PORTA_PEDIDA" ]; then
+    case "$PORTA_PEDIDA" in
+        ''|*[!0-9]*|0*) erro "a porta «${PORTA_PEDIDA}» não é um número de porta. Use um número de 1024 a 65535, como 8384." ;;
+    esac
+    if [ "${#PORTA_PEDIDA}" -gt 5 ] || [ "$PORTA_PEDIDA" -lt 1024 ] || [ "$PORTA_PEDIDA" -gt 65535 ]; then
+        erro "a porta ${PORTA_PEDIDA} está fora do intervalo. Use um número de 1024 a 65535, como 8384:
+       o servidor roda sem nenhum poder de root, e as portas abaixo de 1024 pedem esse poder."
+    fi
+    if [ "$MODO" != servidor ]; then
+        erro "--porta vale só junto com --servidor:
+       sh install.sh --servidor --cego --porta $PORTA_PEDIDA"
+    fi
 fi
 case "$ENDERECO" in
     *[!A-Za-z0-9.:\[\]-]*)
@@ -151,10 +213,11 @@ RAIZ="${SEELE_RAIZ:-}"
 BIN_DO_SERVIDOR=/usr/local/bin
 DADOS=/var/lib/seele
 UNIDADE=/etc/systemd/system/seeled.service
-# A porta é a `DEFAULT_PORT` de `crates/seele-proto/src/transport.rs`, e só
-# UDP: desde a 0.17 o `seeled` fala WebRTC num socket UDP só, o mesmo para o
-# app e para a página, e não abre porta TCP nenhuma.
-PORTA=8383
+# A porta padrão é a `DEFAULT_PORT` de `crates/seele-proto/src/transport.rs`,
+# e só UDP: desde a 0.17 o `seeled` fala WebRTC num socket UDP só, o mesmo
+# para o app e para a página, e não abre porta TCP nenhuma.
+PORTA_PADRAO=8383
+PORTA=$PORTA_PADRAO
 # A marca de que o convite do dono já saiu. O banco é do `seeled`, e este
 # script não o lê: é a marca que impede um segundo convite de dono a cada vez
 # que alguém reexecuta para atualizar.
@@ -199,11 +262,36 @@ liberar_a_porta() {
     fi
 }
 
-fechar_a_porta() {
+fechar_a_porta() { # [porta]
     if ufw_ligado; then
-        ufw delete allow "$PORTA/udp" >/dev/null 2>&1 || true
-        printf 'porta %s (UDP) fechada no firewall (ufw)\n' "$PORTA"
+        ufw delete allow "${1:-$PORTA}/udp" >/dev/null 2>&1 || true
+        printf 'porta %s (UDP) fechada no firewall (ufw)\n' "${1:-$PORTA}"
     fi
+}
+
+# A porta que a unidade instalada usa: a do endereço no fim do `ExecStart`, ou
+# a padrão, que a unidade não escreve. Vazio se não há unidade.
+porta_da_unidade() {
+    [ -f "${RAIZ}${UNIDADE}" ] || return 0
+    porta_escrita=$(sed -n 's/^ExecStart=.*[ ]\[::\]:\([0-9][0-9]*\)$/\1/p' "${RAIZ}${UNIDADE}" | head -n1)
+    printf '%s\n' "${porta_escrita:-$PORTA_PADRAO}"
+}
+
+# O endereço que vai no `seeled convite --endereco`, com a porta deste servidor
+# quando ela não é a padrão e quem passou o endereço não disse outra. O
+# `seeled` completa com a padrão o que vier sem porta.
+endereco_com_a_porta() {
+    if [ "$PORTA" = "$PORTA_PADRAO" ]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    case "$1" in
+        \[*\]:*) printf '%s\n' "$1" ;;                 # [IPv6]:porta
+        \[*\])   printf '%s:%s\n' "$1" "$PORTA" ;;      # [IPv6]
+        *:*:*)   printf '[%s]:%s\n' "$1" "$PORTA" ;;    # IPv6 sem colchetes
+        *:*)     printf '%s\n' "$1" ;;                 # host:porta
+        *)       printf '%s:%s\n' "$1" "$PORTA" ;;      # host
+    esac
 }
 
 # Roda um comando como o usuário `seele`, na pasta dos dados e com o banco
@@ -232,6 +320,11 @@ escrever_a_unidade() {
     else
         execucao="$BIN_DO_SERVIDOR/seeled"
         descricao="SEELE, o servidor"
+    fi
+    # Na porta padrão a unidade fica como sempre foi; noutra, o endereço de
+    # escuta vai no fim, em IPv4 e IPv6, como o padrão do `seeled`.
+    if [ "$PORTA" != "$PORTA_PADRAO" ]; then
+        execucao="$execucao [::]:$PORTA"
     fi
     cat <<UNIDADE
 # Escrito pelo install.sh do SEELE (--servidor). Reexecutar o install.sh
@@ -287,6 +380,8 @@ UNIDADE
 }
 
 desinstalar_o_servidor() {
+    PORTA=$(porta_da_unidade)
+    PORTA=${PORTA:-$PORTA_PADRAO}
     printf 'parando o serviço seeled... '
     systemctl disable --now seeled.service >/dev/null 2>&1 || true
     rm -f "${RAIZ}${UNIDADE}"
@@ -336,12 +431,17 @@ instalar_o_servidor() {
     chown -R seele:seele "${RAIZ}${DADOS}"
     chmod 0700 "${RAIZ}${DADOS}"
 
+    porta_antiga=$(porta_da_unidade)
     mkdir -p "$(dirname "${RAIZ}${UNIDADE}")"
     escrever_a_unidade > "${RAIZ}${UNIDADE}.novo"
     mv -f "${RAIZ}${UNIDADE}.novo" "${RAIZ}${UNIDADE}"
     systemctl daemon-reload
     printf 'serviço seeled.service escrito em %s\n' "$UNIDADE"
 
+    # Mudou de porta: a antiga não serve mais a ninguém.
+    if [ -n "$porta_antiga" ] && [ "$porta_antiga" != "$PORTA" ]; then
+        fechar_a_porta "$porta_antiga"
+    fi
     liberar_a_porta
 
     # **O convite do dono sai antes de o serviço ligar pela primeira vez.** Um
@@ -357,7 +457,7 @@ instalar_o_servidor() {
         systemctl stop seeled.service >/dev/null 2>&1 || true
         printf 'criando o convite do dono... '
         if [ -n "$ENDERECO" ]; then
-            saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono --endereco "$ENDERECO" "dono" 2>&1) \
+            saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono --endereco "$(endereco_com_a_porta "$ENDERECO")" "dono" 2>&1) \
                 && convite_ok=sim || convite_ok=nao
         else
             saida_do_convite=$(como_seele "${RAIZ}${BIN_DO_SERVIDOR}/seeled" convite --dono "dono" 2>&1) \
@@ -365,6 +465,14 @@ instalar_o_servidor() {
         fi
         CONVITE_DO_DONO=$(printf '%s\n' "$saida_do_convite" \
             | sed -n 's/^  \(seele:\/\/[^ ]*\).*$/\1/p' | head -n1)
+        # Sem endereço dito, o `seeled convite` escreve o desta máquina com a
+        # porta padrão, que não é a deste servidor: troca-se só a porta, no
+        # fim da autoridade do link (o IPv6 vem entre colchetes, e o `:` que
+        # conta é o último antes da barra).
+        if [ -z "$ENDERECO" ] && [ "$PORTA" != "$PORTA_PADRAO" ]; then
+            CONVITE_DO_DONO=$(printf '%s\n' "$CONVITE_DO_DONO" \
+                | sed "s#^\(seele://[^/?]*\):$PORTA_PADRAO\([/?]\)#\1:$PORTA\2#")
+        fi
         # Um `seeled` de antes da 2.0 não conhece o `--dono` e o lê como o
         # nome de um convite comum: o link sairia, e não faria ninguém dono.
         if printf '%s\n' "$saida_do_convite" | grep -q 'para --dono'; then
@@ -405,6 +513,7 @@ $saida_do_convite
     else
         printf '\nservidor no ar.\n'
     fi
+    printf '  porta:               %s, tipo UDP; se o painel do provedor tiver firewall, libere-a lá\n' "$PORTA"
     printf '  ver se está de pé:   systemctl status seeled\n'
     printf '  ver o registro:      journalctl -u seeled -f\n'
     printf '  atualizar:           rode este mesmo comando de novo\n'
@@ -426,7 +535,11 @@ $saida_do_convite
         fi
         printf '.\nPara chamar mais alguém, crie um convite comum pelo app (Configurações,\n'
         printf 'Entrada, Criar convite), ou aqui:\n'
-        printf '  sudo -u seele env SEELE_DB=%s/seele.db %s/seeled convite "nome da pessoa"\n' "$DADOS" "$BIN_DO_SERVIDOR"
+        if [ "$PORTA" = "$PORTA_PADRAO" ]; then
+            printf '  sudo -u seele env SEELE_DB=%s/seele.db %s/seeled convite "nome da pessoa"\n' "$DADOS" "$BIN_DO_SERVIDOR"
+        else
+            printf '  sudo -u seele env SEELE_DB=%s/seele.db %s/seeled convite --endereco <IP público>:%s "nome da pessoa"\n' "$DADOS" "$BIN_DO_SERVIDOR" "$PORTA"
+        fi
     fi
 }
 
@@ -442,8 +555,12 @@ if [ "$MODO" = servidor ]; then
             printf 'vou rodar de novo com sudo; ele pode pedir a sua senha.\n'
             exec sudo env SEELE_VERSION="${SEELE_VERSION:-}" SEELE_BASE="${SEELE_BASE:-}" sh "$0" "$@"
         fi
+        if [ "$#" -gt 0 ]; then
+            erro "o modo servidor mexe no sistema e precisa de root. Rode com sudo:
+       $PELA_REDE -s -- $*"
+        fi
         erro "o modo servidor mexe no sistema e precisa de root. Rode com sudo:
-       curl -fsSL https://raw.githubusercontent.com/$REPO_DO_CODIGO/main/install.sh | sudo sh -s -- $*"
+       $PELA_REDE"
     fi
 
     if [ "$DESINSTALAR" = sim ]; then
@@ -454,6 +571,14 @@ if [ "$MODO" = servidor ]; then
     # **Um servidor só é cego se nascer cego** (ADR 0076), e não volta. Este
     # script sabe o que instalou pela unidade: cega uma vez, cega sempre; comum
     # e com dados, não vira cega por uma opção a mais.
+    # **A porta:** a pedida, ou a que já está na unidade, ou a padrão.
+    if [ -n "$PORTA_PEDIDA" ]; then
+        PORTA=$PORTA_PEDIDA
+    else
+        PORTA=$(porta_da_unidade)
+        PORTA=${PORTA:-$PORTA_PADRAO}
+    fi
+
     if [ -f "${RAIZ}${UNIDADE}" ]; then
         if grep -q -- '--cego' "${RAIZ}${UNIDADE}"; then
             if [ "$CEGO" != sim ]; then

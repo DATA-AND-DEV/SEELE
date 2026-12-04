@@ -85,6 +85,38 @@ struct Bancada {
     base: PathBuf,
 }
 
+/// Como o script chega ao `sh`.
+#[derive(Clone, Copy)]
+enum Entrada {
+    Arquivo,
+    Padrao,
+}
+
+/// O endereço curto que o get.seele.sh serve.
+const ENDERECO_CURTO: &str = "https://get.seele.sh/vps";
+
+/// A cópia que o `scripts/sincronizar-instalador-vps.mjs` do SEELE-SITE
+/// publica em `ENDERECO_CURTO`: este `install.sh` com a linha
+/// `ENDERECO_CURTO=""`, e só ela, preenchida.
+fn copia_do_endereco_curto(pasta: &Path) -> PathBuf {
+    let original = std::fs::read_to_string(raiz_do_repositorio().join("install.sh"))
+        .expect("o install.sh tem que ser legível");
+    let linha = "\nENDERECO_CURTO=\"\"\n";
+    assert_eq!(
+        original.matches(linha).count(),
+        1,
+        "o install.sh tem que ter a linha ENDERECO_CURTO=\"\" uma vez só: é ela que o \
+         site troca ao copiar o arquivo para {ENDERECO_CURTO}"
+    );
+    let copia = pasta.join("vps");
+    escrever(
+        &copia,
+        &original.replace(linha, &format!("\nENDERECO_CURTO=\"{ENDERECO_CURTO}\"\n")),
+        false,
+    );
+    copia
+}
+
 impl Bancada {
     fn nova(os_release: &str) -> Bancada {
         let base = std::env::temp_dir().join(format!(
@@ -212,6 +244,37 @@ impl Bancada {
         arquitetura: &str,
         ambiente: &[(&str, &str)],
     ) -> (i32, String) {
+        self.rodar_script_em(
+            &raiz_do_repositorio().join("install.sh"),
+            Entrada::Arquivo,
+            argumentos,
+            sistema,
+            arquitetura,
+            ambiente,
+        )
+    }
+
+    /// Roda `script` como arquivo (`sh script …`) ou pela entrada padrão, como
+    /// no `curl … | sh -s -- …`, em que o `$0` é o próprio `sh`.
+    fn rodar_script(
+        &self,
+        script: &Path,
+        entrada: Entrada,
+        argumentos: &[&str],
+        ambiente: &[(&str, &str)],
+    ) -> (i32, String) {
+        self.rodar_script_em(script, entrada, argumentos, "Linux", "x86_64", ambiente)
+    }
+
+    fn rodar_script_em(
+        &self,
+        script: &Path,
+        entrada: Entrada,
+        argumentos: &[&str],
+        sistema: &str,
+        arquitetura: &str,
+        ambiente: &[(&str, &str)],
+    ) -> (i32, String) {
         escrever(
             &self.ferramentas().join("uname"),
             &format!(
@@ -221,8 +284,18 @@ impl Bancada {
         );
         let caminho = std::env::var("PATH").unwrap_or_default();
         let mut comando = Command::new("sh");
+        match entrada {
+            Entrada::Arquivo => {
+                comando.arg(script);
+            }
+            Entrada::Padrao => {
+                comando
+                    .arg("-s")
+                    .arg("--")
+                    .stdin(std::fs::File::open(script).expect("o script tem que ser legível"));
+            }
+        }
         comando
-            .arg(raiz_do_repositorio().join("install.sh"))
             .args(argumentos)
             .env("SEELE_VERSION", "v9.9.9")
             .env(
@@ -761,4 +834,224 @@ fn desinstalar_para_o_servico_e_guarda_os_dados() {
         texto.contains("Nada dos dados foi apagado") && texto.contains("/var/lib/seele"),
         "não disse onde os dados ficaram:\n{texto}"
     );
+}
+
+/// `curl -fsSL https://get.seele.sh/vps | sudo sh`: a cópia do endereço curto
+/// instala o servidor cego sem opção nenhuma, aceita as de quem roda, e as
+/// frases citam o comando curto.
+#[test]
+fn a_copia_do_endereco_curto_ja_vem_no_modo_servidor_cego() {
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
+    let copia = copia_do_endereco_curto(&bancada.base);
+
+    let (estado, texto) = bancada.rodar_script(&copia, Entrada::Padrao, &[], &[]);
+    let registro = bancada.registro();
+    assert_eq!(
+        estado, 0,
+        "a cópia curta não instalou:\n{texto}\n{registro}"
+    );
+    assert!(
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego"),
+        "a cópia curta não instalou o servidor cego:\n{}",
+        bancada.unidade()
+    );
+    assert!(
+        texto.contains("  seele://203.0.113.7:8383/?convite=tok123&fp=abcdef"),
+        "a cópia curta não imprimiu o convite do dono:\n{texto}"
+    );
+
+    // As opções continuam passáveis, depois do `sh -s --`.
+    let (estado, texto) = bancada.rodar_script(&copia, Entrada::Padrao, &["--ajuda"], &[]);
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        texto.contains(&format!(
+            "curl -fsSL {ENDERECO_CURTO} | sudo sh -s -- --porta 8384"
+        )),
+        "a ajuda da cópia curta não mostra o comando curto:\n{texto}"
+    );
+
+    // Sem root, pelo `curl | sh`: diz o comando curto com o sudo, com e sem
+    // as opções de quem rodou, e não instala nada.
+    let sem_root = Bancada::nova(DEBIAN);
+    let copia = copia_do_endereco_curto(&sem_root.base);
+    let (estado, texto) = sem_root.rodar_script(&copia, Entrada::Padrao, &[], &[("ID_U", "1000")]);
+    assert_ne!(estado, 0, "{texto}");
+    assert!(
+        texto.contains(&format!("curl -fsSL {ENDERECO_CURTO} | sudo sh"))
+            && !texto.contains("raw.githubusercontent.com"),
+        "sem root, a cópia curta não disse o comando curto com sudo:\n{texto}"
+    );
+    let (_, texto) = sem_root.rodar_script(
+        &copia,
+        Entrada::Padrao,
+        &["--porta", "8384"],
+        &[("ID_U", "1000")],
+    );
+    assert!(
+        texto.contains(&format!(
+            "curl -fsSL {ENDERECO_CURTO} | sudo sh -s -- --porta 8384"
+        )),
+        "sem root, a cópia curta perdeu as opções de quem rodou:\n{texto}"
+    );
+    assert_eq!(sem_root.instalado(), None, "sem root, instalou mesmo assim");
+
+    // Baixada num arquivo e rodada sem root: roda de novo com sudo, com as
+    // opções de quem rodou, sem repetir as que o arquivo já põe.
+    let (_, _) = sem_root.rodar_script(&copia, Entrada::Arquivo, &[], &[("ID_U", "1000")]);
+    assert!(
+        sem_root
+            .registro()
+            .lines()
+            .any(|l| l.starts_with("sudo env ") && l.ends_with(&format!("sh {}", copia.display()))),
+        "a cópia curta baixada não rodou de novo com sudo:\n{}",
+        sem_root.registro()
+    );
+
+    // O install.sh do repositório continua pedindo --servidor.
+    let (_, texto) = Bancada::nova(DEBIAN).rodar(&["--ajuda"], "x86_64");
+    assert!(
+        !texto.contains(ENDERECO_CURTO),
+        "o install.sh do repositório se diz a cópia curta:\n{texto}"
+    );
+}
+
+/// `--porta` vai à unidade, ao ufw e ao convite do dono; reexecutar sem ela
+/// mantém a da unidade, e desinstalar fecha a certa.
+#[test]
+fn a_porta_pedida_vai_a_unidade_ao_firewall_e_ao_convite() {
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
+    let (estado, texto) = bancada.rodar(&["--servidor", "--cego", "--porta", "8384"], "x86_64");
+    let registro = bancada.registro();
+    assert_eq!(estado, 0, "{texto}\n{registro}");
+    assert!(
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384"),
+        "a porta não foi à unidade:\n{}",
+        bancada.unidade()
+    );
+    assert!(
+        registro.contains("ufw allow 8384/udp") && !registro.contains("ufw allow 8383/udp"),
+        "o ufw não liberou a porta pedida:\n{registro}"
+    );
+    assert!(
+        texto.contains("  seele://203.0.113.7:8384/?convite=tok123&fp=abcdef"),
+        "o convite do dono não leva a porta pedida:\n{texto}"
+    );
+    assert!(
+        texto.contains("porta:               8384, tipo UDP"),
+        "{texto}"
+    );
+
+    // Reexecutar sem --porta: a da unidade continua.
+    escrever(
+        &bancada.raiz().join("var/lib/seele/seele.db"),
+        "banco",
+        false,
+    );
+    escrever(&bancada.base.join("registro"), "", false);
+    let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384"),
+        "reexecutar sem --porta voltou à padrão:\n{}",
+        bancada.unidade()
+    );
+    assert!(
+        texto.contains("convite --endereco <IP público>:8384"),
+        "a dica do convite comum não leva a porta:\n{texto}"
+    );
+
+    // Mudar de porta fecha a antiga.
+    escrever(&bancada.base.join("registro"), "", false);
+    let (estado, texto) = bancada.rodar(&["--servidor", "--porta=8390"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    let registro = bancada.registro();
+    assert!(
+        registro.contains("ufw delete allow 8384/udp") && registro.contains("ufw allow 8390/udp"),
+        "mudar de porta não trocou a regra do ufw:\n{registro}"
+    );
+
+    // Desinstalar fecha a porta que a unidade usava.
+    escrever(&bancada.base.join("registro"), "", false);
+    let (estado, texto) = bancada.rodar(&["--desinstalar"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert!(
+        bancada.registro().contains("ufw delete allow 8390/udp"),
+        "desinstalar não fechou a porta da unidade:\n{}",
+        bancada.registro()
+    );
+
+    // Com --endereco, a porta vai junto ao seeled, também em IPv6.
+    for (endereco, esperado) in [
+        ("203.0.113.9", "--endereco 203.0.113.9:8384 dono"),
+        (
+            "vps.exemplo.org:9000",
+            "--endereco vps.exemplo.org:9000 dono",
+        ),
+        ("2001:db8::1", "--endereco [2001:db8::1]:8384 dono"),
+        ("[2001:db8::1]", "--endereco [2001:db8::1]:8384 dono"),
+    ] {
+        let outra = Bancada::nova(DEBIAN);
+        outra.publicar(
+            "seele-cli-9.9.9-linux.tar.gz",
+            &seeled_de_mentira("um", "10.0.0.5"),
+        );
+        let (estado, texto) = outra.rodar(
+            &[
+                "--servidor",
+                "--cego",
+                "--porta",
+                "8384",
+                "--endereco",
+                endereco,
+            ],
+            "x86_64",
+        );
+        assert_eq!(estado, 0, "{endereco}: {texto}");
+        assert!(
+            outra.registro().contains(esperado),
+            "{endereco}: o endereço com a porta não foi ao seeled:\n{}",
+            outra.registro()
+        );
+    }
+
+    // O que não é porta é recusado antes de mexer no sistema.
+    for (argumentos, frase) in [
+        (&["--servidor", "--porta", "80"][..], "fora do intervalo"),
+        (&["--servidor", "--porta", "70000"][..], "fora do intervalo"),
+        (
+            &["--servidor", "--porta", "oito"][..],
+            "não é um número de porta",
+        ),
+        (&["--servidor", "--porta"][..], "--porta precisa do número"),
+        (
+            &["--porta", "8384"][..],
+            "--porta vale só junto com --servidor",
+        ),
+    ] {
+        let recusa = Bancada::nova(DEBIAN);
+        let (estado, texto) = recusa.rodar(argumentos, "x86_64");
+        assert_ne!(estado, 0, "{argumentos:?}: aceitou:\n{texto}");
+        assert!(texto.contains(frase), "{argumentos:?}: {texto}");
+        assert!(
+            recusa.registro().is_empty(),
+            "{argumentos:?}: mexeu no sistema"
+        );
+    }
 }
