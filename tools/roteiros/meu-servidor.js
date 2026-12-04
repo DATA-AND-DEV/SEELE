@@ -13,9 +13,14 @@
 // 5. **PARAR DE HOSPEDAR pergunta antes**, e só no sim chama o
 //    `parar_de_hospedar`; depois o bloco some.
 // 6. **A dispensa de conferir a chave é da chave, e não do endereço** (tarefa
-//    18 da F7). Entrar no próprio servidor passa direto porque o `onde_estou`
-//    reconhece a chave dele; o mesmo endereço com outra chave — outra máquina
-//    na mesma rede, no dia seguinte — pede a conferência.
+//    18 da F7). Entrar no próprio servidor é «o seu servidor» porque o
+//    `onde_estou` reconhece a chave dele; o mesmo endereço com outra chave —
+//    outra máquina na mesma rede, no dia seguinte — não é. A tela de conferir
+//    («Entrar no servidor») saiu para todo mundo no teste do dono de
+//    04/12/2026: toda entrada vai direto à sessão, e a bandeira escolhe só a
+//    frase do registro da entrada (`entrarNaAutenticacao`). É essa frase que
+//    este passo confere; a chave trocada de um servidor que esta janela não
+//    hospeda continua recusada pelo pino, no Rust (ADR 0003).
 // 7. **HOSPEDAR AQUI, com o servidor daqui no ar, volta a ele** (tarefa 18):
 //    não hospeda de novo — o Rust responderia «JÁ ESTOU HOSPEDANDO» — nem abre
 //    a tela de preparar.
@@ -56,19 +61,23 @@ const aviso = document.getElementById("boot-meu-servidor-frase").textContent;
 relatar("a entrada: " + aviso);
 exigir(aviso.includes("Você continua hospedando") && aviso.includes("Casa"), "o aviso não diz o que continua: «" + aviso + "»");
 
-// 6. O mesmo endereço, com outra chave: a conferência aparece.
+// 6. O mesmo endereço, com outra chave: entra, mas não como o seu servidor.
+const registroDaEntrada = () => document.getElementById("auth-registro")?.textContent ?? "";
 SEELE_RESPOSTAS.onde_estou = "Outro";
 document.getElementById("boot-voltar-ao-meu-servidor").click();
 await ate(() => visivel("tela-auth") === "VISIVEL" || visivel("tela-sessao") === "VISIVEL", 2000);
+exigir(visivel("tela-auth") !== "VISIVEL", "a entrada parou numa tela de conferir, que saiu em 04/12/2026");
+exigir(visivel("tela-sessao") === "VISIVEL", "o endereço do servidor daqui, com a chave de outro, não levou à sessão");
+relatar("a entrada com a chave de outro: " + registroDaEntrada().replace(/\s+/g, " "));
 exigir(
-  visivel("tela-auth") === "VISIVEL",
-  "o endereço do servidor daqui, com a chave de outro, entrou sem conferir: a dispensa ficou no endereço",
+  !registroDaEntrada().includes("seu servidor"),
+  "o endereço do servidor daqui, com a chave de outro, entrou como o seu servidor: a dispensa ficou no endereço",
 );
-document.getElementById("auth-voltar").click();
+await sairDoServidorParaAEntrada();
 await ate(() => visivel("tela-boot") === "VISIVEL", 2000);
-exigir(visivel("tela-boot") === "VISIVEL", "voltar da conferência não levou à entrada");
+exigir(visivel("tela-boot") === "VISIVEL", "sair da sessão de chave trocada não levou à entrada");
 
-// 3, com a chave do servidor daqui: entra direto.
+// 3, com a chave do servidor daqui: entra direto, como o seu servidor.
 delete SEELE_RESPOSTAS.onde_estou;
 await ate(() => visivel("boot-meu-servidor") === "VISIVEL", 1500);
 const antesDeVoltar = window.__SEELE_HISTORICO.length;
@@ -80,6 +89,10 @@ exigir(
 );
 await ate(() => visivel("tela-sessao") === "VISIVEL", 2000);
 exigir(visivel("tela-sessao") === "VISIVEL", "VOLTAR AO MEU SERVIDOR não levou à sessão");
+exigir(
+  registroDaEntrada().includes("Entrando no seu servidor"),
+  "com a chave do servidor daqui, a entrada não disse que é o seu servidor: «" + registroDaEntrada() + "»",
+);
 
 // 4. Na sessão de **outro** servidor, a trilha oferece o VOLTAR.
 SEELE_RESPOSTAS.onde_estou = "Outro";
