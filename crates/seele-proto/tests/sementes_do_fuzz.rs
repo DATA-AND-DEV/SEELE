@@ -463,6 +463,25 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
         "convite_curto_misturado".to_owned(),
         format!("seele://{do_servidor}?fp={IMPRESSAO}").into_bytes(),
     );
+    // O convite por nome (emenda de 03/12/2026 ao ADR 0069), e o nome com
+    // porta, que continua sendo o convite de sempre.
+    convites.insert(
+        "convite_por_nome".to_owned(),
+        uri::LinkPorNome {
+            nome: seele_proto::nome_do_servidor::NomeDoServidor::ler("clube-do-vale")
+                .expect("é um nome"),
+            token: Some("7K4MNPQRSTVWXYZ23456".to_owned()),
+            voice_room: Some(2),
+            versao: Some("2.0".to_owned()),
+        }
+        .link_do_app()
+        .expect("o token é do alfabeto")
+        .into_bytes(),
+    );
+    convites.insert(
+        "convite_por_nome_com_porta".to_owned(),
+        b"seele://clube-do-vale:8383".to_vec(),
+    );
     todas.insert("uri", convites);
 
     let marcas = Marcas::do_servidor(IMPRESSAO).expect("a impressão forma marcas");
