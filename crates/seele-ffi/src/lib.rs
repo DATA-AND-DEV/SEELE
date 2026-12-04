@@ -6216,6 +6216,84 @@ pub fn chave_do_servidor(alvo: &str) -> Option<String> {
     }
 }
 
+/// Por que o pino do servidor desta máquina não foi acertado
+/// ([`fixar_o_servidor_desta_maquina`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinoDestaMaquinaRecusado {
+    /// O alvo não é um endereço desta máquina (`127.0.0.0/8`, `::1` ou
+    /// `localhost`). Fora daqui a chave trocada continua sendo o alarme do
+    /// ADR 0003, e nada acerta o pino por cima dela.
+    NaoEDestaMaquina,
+    /// A loja de pinos não abriu, ou não gravou a impressão nova.
+    LojaIndisponivel(String),
+}
+
+/// **Acerta o pino de um alvo desta máquina para a impressão do servidor que
+/// esta própria máquina hospeda.**
+///
+/// Relatado do uso real em 03/12/2026: o dono hospedou um servidor em
+/// `127.0.0.1:8383`, depois hospedou outro, com outra chave, na mesma porta, e
+/// passou a ser recusado com «a chave deste servidor mudou» no próprio
+/// servidor, enquanto o celular entrava. O pino é guardado pelo endereço
+/// ([`chave_do_servidor`]), e o endereço era o mesmo para os dois.
+///
+/// Quem hospeda não precisa de TOFU para saber a chave do próprio servidor: ele
+/// a tem, porque é ele quem a serve. A casca chama esta função com essa
+/// impressão antes de entrar, e passa a mesma impressão como a esperada
+/// ([`ConnectConfig::expected_fingerprint`]). O verificador então vê o pino
+/// conferir com quem atende; se outro processo estiver naquela porta com outra
+/// chave, ele vê o pino (que é o do servidor certo) não conferir, e recusa
+/// como sempre. O pino não é afrouxado: ele passa a dizer a verdade.
+///
+/// **Só para alvos desta máquina**, e a recusa é desta função, e não só de
+/// quem a chama: um servidor de outra pessoa que troca de chave continua
+/// recusado, e não há caminho por aqui para acertar o pino dele.
+///
+/// A chave é [`chave_do_servidor`], a mesma que a conexão usa: duas regras
+/// para a mesma chave seriam um pino acertado onde ninguém lê.
+///
+/// # Errors
+///
+/// [`PinoDestaMaquinaRecusado::NaoEDestaMaquina`] para um alvo que não é desta
+/// máquina, e [`PinoDestaMaquinaRecusado::LojaIndisponivel`] quando o arquivo
+/// `pins` não abre ou não grava.
+pub fn fixar_o_servidor_desta_maquina(
+    home: &str,
+    alvo: &str,
+    impressao: &str,
+) -> Result<(), PinoDestaMaquinaRecusado> {
+    use seele_core::tofu::PinStore as _;
+
+    let desta_maquina = seele_core::uri::separar(alvo).is_ok_and(|alvo| {
+        alvo.maquina.eq_ignore_ascii_case("localhost")
+            || alvo
+                .maquina
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    let chave = chave_do_servidor(alvo)
+        .filter(|_| desta_maquina)
+        .ok_or(PinoDestaMaquinaRecusado::NaoEDestaMaquina)?;
+    let pins = FilePinStore::open(PathBuf::from(home).join("pins"))
+        .map_err(|erro| PinoDestaMaquinaRecusado::LojaIndisponivel(erro.to_string()))?;
+    let impressao = impressao.to_ascii_lowercase();
+    let antes = pins.pinned(&chave);
+    if antes.as_deref() == Some(impressao.as_str()) {
+        return Ok(());
+    }
+    pins.pin(&chave, impressao.clone());
+    if let Some(falha) = pins.falha_de_gravacao() {
+        return Err(PinoDestaMaquinaRecusado::LojaIndisponivel(falha));
+    }
+    tracing::info!(
+        chave = %chave,
+        fixada = antes.as_deref().unwrap_or("nenhuma"),
+        nova = %impressao,
+        "o pino deste endereço desta máquina passou a ser o do servidor que ela hospeda"
+    );
+    Ok(())
+}
+
 /// Turns a [`ConnectConfig`] and what [`resolve`] made of it into a
 /// [`seele_core::enlace::Destino`].
 ///
@@ -10077,6 +10155,15 @@ mod a_volta_recusada_diz_o_motivo;
     reason = "num teste, o pânico é o relatório"
 )]
 mod a_identidade_e_uma_por_maquina;
+
+#[path = "testes/o_pino_do_servidor_desta_maquina.rs"]
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "num teste, o pânico é o relatório"
+)]
+mod o_pino_do_servidor_desta_maquina;
 
 #[path = "testes/tests.rs"]
 #[cfg(test)]
