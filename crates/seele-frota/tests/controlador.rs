@@ -644,3 +644,86 @@ async fn o_host_que_nao_registra_volta_e_um_intruso_nao_registra() {
     assert_eq!(agora.len(), 1, "{r:?}");
     let _ = &m.identidade_do_controlador;
 }
+
+#[tokio::test]
+async fn o_host_adotado_registra_sem_a_vultr_recebe_servidor_e_nunca_volta() {
+    use seele_frota::controlador::adocao::Adocao;
+    let m = mundo(|c| {
+        c.carencia_dias = 7;
+        c.dias_para_devolver = 3;
+    })
+    .await;
+    let o = ouvinte().await;
+    let endereco = o.local_addr().unwrap();
+    let adotado = m
+        .controlador
+        .adotar(&Adocao {
+            ip: endereco.ip(),
+            porta_do_agente: endereco.port(),
+            portas: 8400..=8999,
+            ip_do_controlador: None,
+            pacote: "/root/seele-frota-linux-x86_64.tar.gz".into(),
+            sha256_do_pacote: "00".repeat(32),
+        })
+        .unwrap();
+    assert_eq!(m.controlador.estado().unwrap()["hosts_pedidos"], 1);
+
+    // Antes de o dono rodar o script, e muito depois do prazo de registro de
+    // um host da Vultr: o adotado espera, e ninguém pergunta à Vultr.
+    m.andar(2 * 60 * 60);
+    m.controlador.passo().await;
+    assert_eq!(m.controlador.estado().unwrap()["hosts_pedidos"], 1);
+    assert_eq!(m.vultr.pedidos(), 0);
+
+    // O agente sobe com a ficha do script, como o provisionamento faria.
+    let ficha = linha(&adotado.script, "SEELE_FROTA_FICHA=");
+    assert_eq!(
+        Alfinete::do_hex(&linha(&adotado.script, "SEELE_FROTA_CONTROLADOR=")),
+        Some(m.alfinete_do_controlador)
+    );
+    let pasta = m.pasta.path().join("host-do-dono");
+    let executor = Arc::new(ExecutorDeMentira::novo(pasta.join("servidores")));
+    let agente = Agente::novo(
+        ConfigDoAgente {
+            escuta: endereco,
+            controlador: m.alfinete_do_controlador,
+            ficha: Ficha(tls::de_hex::<32>(&ficha).unwrap()),
+            portas: 8400..=8999,
+            pasta: pasta.join("agente"),
+        },
+        Arc::clone(&executor),
+    )
+    .unwrap();
+    tokio::spawn(agente.servir(o));
+    let r = m.controlador.passo().await;
+    assert!(r.acoes.iter().any(|a| a.contains("registrado")), "{r:?}");
+    assert_eq!(m.controlador.estado().unwrap()["hosts"], 1);
+
+    // Um servidor nasce nele, sem host novo pedido.
+    let conta = [6; 32];
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial(conta, 1), "Casa do dono")
+        .await
+        .unwrap();
+    assert_eq!(pedido.estado, EstadoNaConta::NoAr);
+    assert!(pedido.convite_de_dono.is_some());
+    assert_eq!(
+        m.contas.servidor(pedido.id.como_texto()).unwrap().gravacao["host_da_frota"],
+        adotado.id
+    );
+
+    // A carência apaga o servidor, o host fica vazio... e não volta.
+    let id = pedido.id.como_texto().to_owned();
+    m.contas.deixar_de_bancar(&id, m.agora());
+    m.andar(7 * DIA);
+    m.controlador.passo().await;
+    m.andar(7 * DIA);
+    m.controlador.passo().await;
+    assert!(executor.chamadas().contains(&format!("apagar {id}")));
+    m.andar(30 * DIA);
+    let r = m.controlador.passo().await;
+    assert_eq!(m.controlador.estado().unwrap()["hosts"], 1, "{r:?}");
+    assert!(!r.acoes.iter().any(|a| a.contains("devolvido")), "{r:?}");
+    assert_eq!(m.vultr.pedidos(), 0, "nenhuma conversa com a Vultr");
+}

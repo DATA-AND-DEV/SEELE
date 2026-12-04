@@ -43,6 +43,7 @@
 //!   conferir que a assinatura é do titular do servidor ([`crate::aparencia`]);
 //! - grava nas contas o que mudou e ainda não foi gravado.
 
+pub mod adocao;
 pub mod api;
 pub mod banco;
 pub mod escolha;
@@ -279,6 +280,15 @@ impl Controlador {
     /// A porta do agente que vai no cloud-init dos próximos hosts.
     pub fn usar_porta_do_agente(&self, porta: u16) {
         self.porta_do_agente.store(porta, Ordering::Relaxed);
+    }
+
+    /// Adota um host que já existe ([`adocao`]), no banco deste controlador.
+    ///
+    /// # Errors
+    ///
+    /// A frase da [`adocao::adotar`].
+    pub fn adotar(&self, a: &adocao::Adocao) -> Result<adocao::Adotado, String> {
+        adocao::adotar(&self.banco(), self.alfinete(), a, self.agora())
     }
 
     /// O alfinete do certificado do controlador.
@@ -732,6 +742,11 @@ impl Controlador {
                                 .push(format!("host {}: carga não veio ({erro})", host.id)),
                         }
                     }
+                    if host.do_dono {
+                        // O host do dono não volta para a Vultr: o vazio
+                        // dele não conta.
+                        continue;
+                    }
                     let ocupacao = self.banco().ocupacao(&host.id).unwrap_or(u32::MAX);
                     if ocupacao > 0 {
                         if host.vazio_desde.is_some() {
@@ -752,28 +767,38 @@ impl Controlador {
     }
 
     async fn registrar(&self, host: &banco::Host, agora: u64, r: &mut Relatorio) {
-        if agora >= host.criado_em.saturating_add(self.config.prazo_do_registro) {
-            self.devolver(&host.id, "não registrou a tempo", r).await;
-            return;
-        }
-        let (Some(vultr), Some(ficha)) = (
-            &self.vultr,
-            host.ficha.as_deref().and_then(tls::de_hex::<32>),
-        ) else {
+        let Some(ficha) = host.ficha.as_deref().and_then(tls::de_hex::<32>) else {
             return;
         };
-        let instancia = match vultr.instancia(&host.id).await {
-            Ok(i) => i,
-            Err(erro) => {
-                r.acoes.push(format!(
-                    "host {}: a Vultr não disse como ele está ({erro})",
-                    host.id
-                ));
+        let ip = if host.do_dono {
+            // Adotado: o IP é o anotado, e não há prazo (o dono roda o
+            // script quando puder; até lá, o agente não responde).
+            let Some(ip) = host.ip.as_deref().and_then(|i| i.parse::<IpAddr>().ok()) else {
+                return;
+            };
+            ip
+        } else {
+            if agora >= host.criado_em.saturating_add(self.config.prazo_do_registro) {
+                self.devolver(&host.id, "não registrou a tempo", r).await;
                 return;
             }
-        };
-        let (Some(ip), true) = (instancia.ip(), instancia.no_ar()) else {
-            return;
+            let Some(vultr) = &self.vultr else {
+                return;
+            };
+            let instancia = match vultr.instancia(&host.id).await {
+                Ok(i) => i,
+                Err(erro) => {
+                    r.acoes.push(format!(
+                        "host {}: a Vultr não disse como ele está ({erro})",
+                        host.id
+                    ));
+                    return;
+                }
+            };
+            let (Some(ip), true) = (instancia.ip(), instancia.no_ar()) else {
+                return;
+            };
+            ip
         };
         let endereco = SocketAddr::new(ip, host.porta_do_agente);
         match ClienteDoAgente::registrar(&self.identidade, endereco, &ficha).await {
@@ -793,8 +818,13 @@ impl Controlador {
             }
             Err(ErroDoAgente::ProvaErrada) => {
                 r.acoes.push(format!(
-                    "host {}: a prova de registro não bateu; alguém no meio? Ele será devolvido no prazo",
-                    host.id
+                    "host {}: a prova de registro não bateu; alguém no meio? {}",
+                    host.id,
+                    if host.do_dono {
+                        "Adote de novo e rode o script novo"
+                    } else {
+                        "Ele será devolvido no prazo"
+                    }
                 ));
             }
             // O agente ainda está subindo: tenta no próximo passo.
@@ -806,6 +836,17 @@ impl Controlador {
         let Some(vultr) = &self.vultr else {
             return;
         };
+        // A trava: um host do dono nunca é apagado na Vultr pelo controlador,
+        // por caminho nenhum.
+        if self
+            .banco()
+            .host(host)
+            .ok()
+            .flatten()
+            .is_none_or(|h| h.do_dono)
+        {
+            return;
+        }
         match vultr.apagar_instancia(host).await {
             Ok(()) => {
                 let _ = self.banco().esquecer_host(host);

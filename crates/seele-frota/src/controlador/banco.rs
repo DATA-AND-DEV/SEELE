@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS hosts (
     carga_em INTEGER,
     disco_total INTEGER NOT NULL DEFAULT 0,
     disco_livre INTEGER NOT NULL DEFAULT 0,
-    disco_dos_servidores INTEGER NOT NULL DEFAULT 0
+    disco_dos_servidores INTEGER NOT NULL DEFAULT 0,
+    do_dono INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS servidores (
     id TEXT PRIMARY KEY,
@@ -48,7 +49,8 @@ CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
 ";
 
-/// As colunas que chegaram depois do esquema primeiro (o disco, na 2.0.2):
+/// As colunas que chegaram depois do esquema primeiro (o disco e o host do
+/// dono, na 2.0.2):
 /// um banco de antes ganha cada uma na abertura.
 const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ("hosts", "disco_total", "INTEGER NOT NULL DEFAULT 0"),
@@ -59,6 +61,7 @@ const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
         "INTEGER NOT NULL DEFAULT 0",
     ),
     ("servidores", "anexos_teto", "INTEGER NOT NULL DEFAULT 0"),
+    ("hosts", "do_dono", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
@@ -128,6 +131,10 @@ pub struct Host {
     pub cpu_por_mil: u32,
     /// A última carga lida: o disco.
     pub disco: crate::ordens::Disco,
+    /// **Do dono**: um host adotado (`seele-frota adotar-host`), que a frota
+    /// não pediu à Vultr. O controlador registra pelo IP anotado, sem
+    /// perguntar à Vultr, e **nunca** o devolve: nem vazio, nem sem registrar.
+    pub do_dono: bool,
 }
 
 /// Um servidor.
@@ -183,12 +190,13 @@ fn host_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
             livre: l.get(12)?,
             dos_servidores: l.get(13)?,
         },
+        do_dono: l.get::<_, i64>(14)? != 0,
     })
 }
 
 const COLUNAS_DO_HOST: &str = "id, ip, porta_do_agente, estado, ficha, alfinete, criado_em, \
      vazio_desde, servidores, banda_do_mes, cpu_por_mil, disco_total, disco_livre, \
-     disco_dos_servidores";
+     disco_dos_servidores, do_dono";
 
 fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
     let id: String = l.get(0)?;
@@ -262,6 +270,43 @@ impl Banco {
             params![id, porta, ficha_hex, agora],
         )?;
         Ok(())
+    }
+
+    /// Anota um host **adotado**: um que já existe, com o IP sabido e a ficha
+    /// que o script de provisionamento leva (`do_dono`). Ele fica `pedido`
+    /// até o registro, como o da Vultr.
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou: o id já existe.
+    pub fn adotar_host(
+        &self,
+        id: &str,
+        ip: &str,
+        porta: u16,
+        ficha_hex: &str,
+        agora: u64,
+    ) -> rusqlite::Result<()> {
+        self.0.execute(
+            "INSERT INTO hosts (id, ip, porta_do_agente, estado, ficha, criado_em, vazio_desde, do_dono)
+             VALUES (?1, ?2, ?3, 'pedido', ?4, ?5, ?5, 1)",
+            params![id, ip, porta, ficha_hex, agora],
+        )?;
+        Ok(())
+    }
+
+    /// Troca a ficha de um host adotado que ainda não registrou (adotar de
+    /// novo, com um script novo). Devolve se havia um host assim.
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou.
+    pub fn nova_ficha_do_adotado(&self, id: &str, ficha_hex: &str) -> rusqlite::Result<bool> {
+        let mudou = self.0.execute(
+            "UPDATE hosts SET ficha = ?2 WHERE id = ?1 AND do_dono = 1 AND estado = 'pedido'",
+            params![id, ficha_hex],
+        )?;
+        Ok(mudou > 0)
     }
 
     /// Todos os hosts.

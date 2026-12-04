@@ -250,6 +250,46 @@ O controlador pede **um host de cada vez**: enquanto um host pedido não
 registra, nenhum outro é pedido. Um host que não registra em 30 minutos volta
 para a Vultr.
 
+## Adotar um host que já existe
+
+Um host que a frota não pediu (a VPS do dono, por exemplo) entra pelo
+`adotar-host`, sem a Vultr. Ele faz as duas coisas que o pedido à Vultr faz:
+anota o host no banco com uma ficha sorteada, agora com o IP já sabido e a
+marca **do dono**, e escreve o mesmo provisionamento do cloud-init como um
+script de shell (`crates/seele-frota/src/cloud_init.rs`, `gerar_script`):
+o usuário `seele`, o `agente.env`, as unidades, o pacote conferido pelo
+SHA-256, o `ufw` e o teto do journald.
+
+```sh
+seele-frota adotar-host --ip <IPv4 público do host> \
+    --ip-do-controlador <o IPv4 público desta VPS> \
+    --pacote /root/seele-frota-linux-x86_64.tar.gz \
+    --pacote-sha256 <o sha256 do pacote> \
+    --saida /root/provisionar-<host>.sh
+```
+
+- `--pacote` aceita uma URL HTTPS ou, só aqui, o caminho no host do `.tar.gz`
+  copiado antes (o script copia e confere o SHA-256 do mesmo jeito).
+- **O script tem a ficha de registro.** Ele nasce `0600` e o comando não a
+  mostra. Leve-o ao host sem abrir, rode como root (`sh <arquivo>`) e apague as
+  duas cópias. Diferente do `user_data`, ele não fica guardado em lugar
+  nenhum.
+- O controlador registra o host no primeiro passo em que o agente responder,
+  pelo IP anotado, sem perguntar à Vultr, e daí em diante o trata como
+  qualquer outro (a carga, o disco, a admissão pelo pior caso).
+- **Um host do dono nunca é devolvido**: nem vazio, nem sem registrar. A
+  trava está no próprio `devolver`.
+- Adotar de novo um host que ainda não registrou sorteia outra ficha e escreve
+  outro script (o de antes deixa de valer). Um host já registrado não se
+  adota de novo.
+- O host adotado conta no `--hosts-no-maximo`.
+
+Para a frota trabalhar **só** com hosts adotados, sem token da Vultr nenhum,
+suba o controlador com `--frota-ligada --sem-vultr`: ele nunca fala com a
+Vultr (nem se houver token no ambiente), e não exige `--pacote-url` nem
+`--pacote-sha256`. Sem folga nos hosts adotados, o servidor espera na fila
+(`criando`) e o registro diz «sem folga e sem a Vultr configurada».
+
 ## O disco
 
 Cada servidor nasce com o **teto de anexos do plano** (Premium 5 GiB, Família
@@ -417,7 +457,8 @@ ordem ao agente, que a deixa em
 - **O app**: a opção «Na VPS do SEELE» (frente F) e o degrau 3 da escada das
   chamadas (acima).
 - **Provar o cloud-init num host de verdade**, com o dono, antes de ligar:
-  nada aqui rodou contra a Vultr. Em especial, conferir que o endurecimento da
+  nada aqui rodou contra a Vultr. O script do host adotado (acima) é o mesmo
+  provisionamento e é o primeiro a rodar num host de verdade. Em especial, conferir que o endurecimento da
   unidade do agente (`NoNewPrivileges`, `ProtectHome`, `PrivateTmp`) não
   atrapalha o `runuser` e o `systemctl`.
 - **Teto de disco para os mods.** O ADR 0048 decidiu que não há; numa frota

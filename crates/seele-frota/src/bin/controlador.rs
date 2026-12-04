@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use seele_frota::contas::{ChaveDaFrota, ClienteDasContas};
+use seele_frota::controlador::adocao::{self, Adocao};
 use seele_frota::controlador::banco::Banco;
 use seele_frota::controlador::planos::PlanosDaFrota;
 use seele_frota::controlador::{api, ConfigDoControlador, Controlador, INTERVALO_DO_PASSO};
@@ -23,8 +24,16 @@ fn uso() {
     println!("  seele-frota chave-publica [--pasta P]");
     println!("                                  mostra a chave pública da frota (para o");
     println!("                                  --chave-da-frota das contas) e o alfinete");
+    println!("  seele-frota adotar-host --ip <ip> --pacote <caminho no host | https://…>");
+    println!("              --pacote-sha256 <hex> --saida <arquivo> [--pasta P]");
+    println!("              [--ip-do-controlador <ip>] [--porta-do-agente <n>]");
+    println!("                                  anota um host que já existe (do dono: nunca");
+    println!("                                  devolvido à Vultr) e grava em --saida, 0600, o");
+    println!("                                  script que o provisiona (tem a ficha de registro)");
     println!();
     println!("  --frota-ligada                  liga a chave geral: cria servidores e pede hosts");
+    println!("  --sem-vultr                     nunca fala com a Vultr (nem com o token dado):");
+    println!("                                  ligada, a frota só usa os hosts adotados");
     println!("  --escuta <ip:porta>             padrão 127.0.0.1:8396 (atrás do proxy TLS)");
     println!("  --pasta <pasta>                 padrão /var/lib/seele-frota/controlador");
     println!("  --chave-do-servico <base64url>  a chave pública das contas (planos.toml)");
@@ -60,6 +69,7 @@ struct Opcoes {
     contas: Option<Url>,
     vultr: Url,
     token_arquivo: Option<PathBuf>,
+    sem_vultr: bool,
 }
 
 fn ler_opcoes(argumentos: &[String]) -> Opcoes {
@@ -70,10 +80,15 @@ fn ler_opcoes(argumentos: &[String]) -> Opcoes {
     let mut contas = None;
     let mut vultr = Url::parse(API_DA_VULTR).unwrap_or_else(|_| sair("a URL da Vultr"));
     let mut token_arquivo = None;
+    let mut sem_vultr = false;
     let mut resto = argumentos.iter();
     while let Some(opcao) = resto.next() {
         if opcao == "--frota-ligada" {
             config.frota_ligada = true;
+            continue;
+        }
+        if opcao == "--sem-vultr" {
+            sem_vultr = true;
             continue;
         }
         let valor = resto
@@ -154,6 +169,7 @@ fn ler_opcoes(argumentos: &[String]) -> Opcoes {
         contas,
         vultr,
         token_arquivo,
+        sem_vultr,
     }
 }
 
@@ -178,6 +194,91 @@ fn chave_publica(argumentos: &[String]) {
     );
 }
 
+fn adotar_host(argumentos: &[String]) {
+    let mut pasta = PathBuf::from("/var/lib/seele-frota/controlador");
+    let (mut ip, mut pacote, mut sha, mut saida) = (None, None, None, None);
+    let mut ip_do_controlador = None;
+    let mut porta_do_agente = seele_frota::agente::PORTA_DO_AGENTE;
+    let mut resto = argumentos.iter();
+    while let Some(opcao) = resto.next() {
+        let valor = resto
+            .next()
+            .unwrap_or_else(|| sair(&format!("{opcao} precisa de um valor")));
+        match opcao.as_str() {
+            "--pasta" => pasta = PathBuf::from(valor),
+            "--ip" => {
+                ip = Some(valor.parse().unwrap_or_else(|_| sair("--ip não é um IP")));
+            }
+            "--ip-do-controlador" => {
+                ip_do_controlador = Some(
+                    valor
+                        .parse()
+                        .unwrap_or_else(|_| sair("--ip-do-controlador não é um IP")),
+                );
+            }
+            "--porta-do-agente" => {
+                porta_do_agente = valor
+                    .parse()
+                    .unwrap_or_else(|_| sair("--porta-do-agente não é uma porta"));
+            }
+            "--pacote" => pacote = Some(valor.clone()),
+            "--pacote-sha256" => sha = Some(valor.clone()),
+            "--saida" => saida = Some(PathBuf::from(valor)),
+            _ => sair(&format!("adotar-host: não conheço a opção {opcao}")),
+        }
+    }
+    let ip = ip.unwrap_or_else(|| sair("adotar-host: falta --ip"));
+    let saida = saida.unwrap_or_else(|| sair("adotar-host: falta --saida"));
+    if ip_do_controlador.is_none() {
+        eprintln!(
+            "seele-frota: sem --ip-do-controlador, a porta {porta_do_agente} do host abre para \
+             todos (o TLS mútuo ainda recusa quem não é o controlador)"
+        );
+    }
+    std::fs::create_dir_all(&pasta)
+        .unwrap_or_else(|e| sair(&format!("a pasta {}: {e}", pasta.display())));
+    let identidade =
+        Identidade::carregar_ou_criar(&pasta.join("identidade"), "seele-frota-controlador")
+            .unwrap_or_else(|e| sair(&format!("a identidade: {e}")));
+    let banco = Banco::abrir(&pasta.join("controlador.db"))
+        .unwrap_or_else(|e| sair(&format!("o banco: {e}")));
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let adotado = adocao::adotar(
+        &banco,
+        identidade.alfinete(),
+        &Adocao {
+            ip,
+            porta_do_agente,
+            portas: seele_frota::agente::FAIXA_PADRAO,
+            ip_do_controlador,
+            pacote: pacote.unwrap_or_else(|| sair("adotar-host: falta --pacote")),
+            sha256_do_pacote: sha.unwrap_or_else(|| sair("adotar-host: falta --pacote-sha256")),
+        },
+        agora,
+    )
+    .unwrap_or_else(|e| sair(&e));
+    seele_frota::arquivo::gravar_privado(&saida, adotado.script.as_bytes())
+        .unwrap_or_else(|e| sair(&format!("o script em {}: {e}", saida.display())));
+    println!(
+        "host {} {} (do dono: o controlador nunca o devolve à Vultr)",
+        adotado.id,
+        if adotado.de_novo {
+            "adotado de novo, com ficha nova: o script de antes não vale mais"
+        } else {
+            "adotado"
+        }
+    );
+    println!(
+        "o script de provisionamento está em {} (0600, tem a ficha de registro).",
+        saida.display()
+    );
+    println!("leve-o ao host sem mostrar o conteúdo, rode como root (sh <arquivo>) e apague-o.");
+    println!("o controlador registra o host no passo seguinte em que o agente responder.");
+}
+
 #[tokio::main]
 async fn main() {
     let argumentos: Vec<String> = std::env::args().skip(1).collect();
@@ -188,6 +289,10 @@ async fn main() {
         }
         Some("chave-publica") => {
             chave_publica(argumentos.get(1..).unwrap_or_default());
+            return;
+        }
+        Some("adotar-host") => {
+            adotar_host(argumentos.get(1..).unwrap_or_default());
             return;
         }
         _ => {}
@@ -206,13 +311,16 @@ async fn main() {
         None => Segredo::da_variavel(VARIAVEL_DO_TOKEN),
     };
     let vultr = match token {
+        _ if o.sem_vultr => None,
         Ok(token) => Some(ClienteDaVultr::novo(o.vultr.clone(), token)),
-        Err(erro) if o.config.frota_ligada => {
-            sair(&format!("a frota ligada precisa do token da Vultr: {erro}"))
-        }
+        Err(erro) if o.config.frota_ligada => sair(&format!(
+            "a frota ligada precisa do token da Vultr (ou de --sem-vultr, só com hosts \
+             adotados): {erro}"
+        )),
         Err(_) => None,
     };
     if o.config.frota_ligada
+        && !o.sem_vultr
         && (o.config.url_do_pacote.is_empty() || o.config.sha256_do_pacote.is_empty())
     {
         sair("a frota ligada precisa de --pacote-url e --pacote-sha256 (o cloud-init dos hosts novos)");
@@ -229,6 +337,7 @@ async fn main() {
         None => None,
     };
     let ligada = o.config.frota_ligada;
+    let sem_vultr = o.sem_vultr;
     let controlador = Arc::new(Controlador::novo(
         o.config, banco, identidade, vultr, contas,
     ));
@@ -238,7 +347,9 @@ async fn main() {
     println!(
         "seele-frota no ar em {} — frota {} (alfinete {})",
         o.escuta,
-        if ligada {
+        if ligada && sem_vultr {
+            "LIGADA, sem a Vultr: só os hosts adotados"
+        } else if ligada {
             "LIGADA"
         } else {
             "desligada: responde ao estado e recusa criar"
