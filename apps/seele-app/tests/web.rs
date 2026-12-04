@@ -1216,11 +1216,6 @@ const ENDERECOS_DA_PAGINA: &[(&str, &str, &str)] = &[
         "http://www.w3.org",
         "o namespace do SVG (as folhas do celular)",
     ),
-    (
-        "ui/mods-superficies.js",
-        "http://www.w3.org",
-        "o namespace do SVG (as superfícies de MOD)",
-    ),
 ];
 
 /// **A página não escreve outra origem** (D-web-2): o código que o navegador
