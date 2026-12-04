@@ -87,6 +87,9 @@ pub enum ErroDoPerfil {
     Incompleto,
     /// Ninguém respondeu no prazo, ou a sessão acabou no meio.
     SemResposta,
+    /// **Quem pediu não pode** (o banner do servidor, protocolo 18, pede
+    /// `AdministerServer`): o servidor recusou antes de qualquer byte.
+    SemPermissao,
 }
 
 /// Os campos do perfil como a casca os manda (o JSON do `invoke`).
@@ -380,6 +383,7 @@ pub fn erro_do_servidor(nome: &str) -> ErroDoPerfil {
             limite_bytes: TETO_DA_IMAGEM as u64,
         },
         "incompleto" => ErroDoPerfil::Incompleto,
+        "sem-permissao" => ErroDoPerfil::SemPermissao,
         "sessao-encerrada" | "prazo-esgotado" => ErroDoPerfil::SemResposta,
         "servidor-antigo" => ErroDoPerfil::ServidorAntigo {
             negociado: 0,

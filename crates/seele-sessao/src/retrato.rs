@@ -959,6 +959,33 @@ pub struct FotoDaSala {
     pub pendencia_do_perfil: Vec<seele_proto::perfil::LadoDoPerfil>,
     /// O servidor cego (ADR 0076), `None` num servidor comum.
     pub cego: Option<crate::sala_cega::RetratoCego>,
+    /// O banner do servidor (protocolo 18), `None` sem banner.
+    pub banner_do_servidor: Option<BannerDoServidor>,
+}
+
+/// **O banner do servidor como a casca o vê** (protocolo 18, SEELE 2.0.2): a
+/// referência, com o hash em hexadecimal. A casca guarda o último hash que
+/// desenhou e pede os bytes pelo hash (`banner_do_servidor` da conexão) quando
+/// ele muda; o servidor guarda o arquivo pelo mesmo hash, para sempre.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BannerDoServidor {
+    /// O SHA-256 dos bytes, em hexadecimal minúsculo.
+    pub hash: String,
+    /// O tipo, conferido pelo servidor nos bytes: `Png`, `Jpeg`, `Gif` ou
+    /// `Webp`.
+    pub tipo: seele_proto::perfil::TipoDaImagem,
+    /// O tamanho em bytes.
+    pub bytes: u32,
+}
+
+impl From<seele_proto::perfil::ImagemDoPerfil> for BannerDoServidor {
+    fn from(imagem: seele_proto::perfil::ImagemDoPerfil) -> Self {
+        Self {
+            hash: seele_proto::attachment::hex(&imagem.hash),
+            tipo: imagem.tipo,
+            bytes: imagem.bytes,
+        }
+    }
 }
 
 /// A parte do `Snapshot` que sai do `Room`, **com os nomes de campo dele**.
@@ -1035,6 +1062,10 @@ pub struct RetratoDaSala {
     /// o retrato de sempre continuar byte a byte o mesmo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cego: Option<crate::sala_cega::RetratoCego>,
+    /// **O banner do servidor** (protocolo 18, SEELE 2.0.2): a referência, ou
+    /// `None` quando o servidor não tem um (ou fala só até o 17). A casca pede
+    /// os bytes pelo hash quando ele muda.
+    pub banner_do_servidor: Option<BannerDoServidor>,
 }
 
 impl FotoDaSala {
@@ -1078,6 +1109,7 @@ impl FotoDaSala {
             perfis_revision: self.perfis_revision,
             pendencia_do_perfil: self.pendencia_do_perfil,
             cego: self.cego,
+            banner_do_servidor: self.banner_do_servidor,
         }
     }
 }
@@ -1135,6 +1167,7 @@ pub fn foto_da_sala(
         perfis_revision: room.perfis_marca,
         pendencia_do_perfil: room.pendencia_do_perfil.clone(),
         cego: crate::sala_cega::retrato_cego(room),
+        banner_do_servidor: room.banner.map(BannerDoServidor::from),
     }
 }
 

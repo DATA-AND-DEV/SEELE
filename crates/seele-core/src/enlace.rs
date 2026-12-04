@@ -785,6 +785,8 @@ enum Comando {
     IconeDoServer {
         icone: Option<Vec<u8>>,
     },
+    /// Tira o banner do servidor (protocolo 18).
+    TirarBannerDoServidor,
     Expulsar {
         pessoa: PersonId,
     },
@@ -985,6 +987,7 @@ impl Comando {
             Self::GravarPerfil(..) => "GravarPerfil",
             Self::TirarImagemDoPerfil { .. } => "TirarImagemDoPerfil",
             Self::IconeDoServer { .. } => "IconeDoServer",
+            Self::TirarBannerDoServidor => "TirarBannerDoServidor",
             Self::Expulsar { .. } => "Expulsar",
             Self::Cargo(_) => "Cargo",
             Self::Banir { .. } => "Banir",
@@ -3406,6 +3409,15 @@ impl Enlace {
     /// Falha se a sessão já tiver acabado.
     pub async fn definir_icone(&self, icone: Option<Vec<u8>>) -> Result<(), Fechado> {
         self.mandar(Comando::IconeDoServer { icone }).await
+    }
+
+    /// Tira o banner do servidor (protocolo 18).
+    ///
+    /// # Errors
+    ///
+    /// Falha se a sessão já tiver acabado.
+    pub async fn tirar_banner_do_servidor(&self) -> Result<(), Fechado> {
+        self.mandar(Comando::TirarBannerDoServidor).await
     }
 
     /// Põe ou tira **a sua** imagem de perfil.
@@ -5839,6 +5851,7 @@ impl Motor {
             Comando::RenomearLinha { linha, nome } => cliente.rename_channel(linha, &nome).await,
             Comando::RenomearServer { nome } => cliente.rename_server(&nome).await,
             Comando::IconeDoServer { icone } => cliente.set_server_icon(icone).await,
+            Comando::TirarBannerDoServidor => cliente.tirar_banner_do_servidor().await,
             Comando::MinhaImagem { icone } => cliente.set_person_icon(icone).await,
             Comando::MeuApelido { nome } => cliente.set_nickname(nome).await,
             Comando::GravarPerfil(mensagem) => cliente.gravar_perfil(mensagem).await,

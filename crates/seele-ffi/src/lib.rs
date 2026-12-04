@@ -1437,6 +1437,8 @@ enum Command {
         /// Qual das duas.
         lado: perfis::LadoDoPerfil,
     },
+    /// Tira o banner do servidor (protocolo 18).
+    TirarBannerDoServidor,
     SetServerIcon {
         icon: Option<Vec<u8>>,
     },
@@ -5285,6 +5287,7 @@ impl Connection {
             perfis_revision: sala.perfis_revision,
             pendencia_do_perfil: sala.pendencia_do_perfil,
             cego: sala.cego,
+            banner_do_servidor: sala.banner_do_servidor,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido
@@ -9472,6 +9475,11 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         }
         Command::TirarImagemDoPerfil { lado } => {
             if client.tirar_imagem_do_perfil(lado).await.is_err() {
+                return false;
+            }
+        }
+        Command::TirarBannerDoServidor => {
+            if client.tirar_banner_do_servidor().await.is_err() {
                 return false;
             }
         }

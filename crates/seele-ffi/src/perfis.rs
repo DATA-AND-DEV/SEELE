@@ -331,6 +331,100 @@ impl Connection {
     }
 }
 
+// ---------------------------------------------------------------------------
+// O banner do servidor (protocolo 18, SEELE 2.0.2)
+// ---------------------------------------------------------------------------
+//
+// Pelo caminho da capa: a mesma conferência antes de subir, a mesma ponte de
+// mídia, o mesmo cache pelo hash. O que muda é o pedido (`EnviarAoBanner`,
+// `LerDoBanner`), a permissão (`AdministerServer`, que o servidor confere
+// antes de qualquer byte) e o verbo de tirar (`RemoveServerBanner`).
+
+impl Connection {
+    /// Se o servidor de agora fala o banner (negociou o 18 ou acima). A casca
+    /// esconde «Banner do servidor» quando não.
+    #[must_use]
+    pub fn fala_o_banner(&self) -> bool {
+        portao_do_cliente(
+            &seele_core::ClientMessage::RemoveServerBanner,
+            self.shared.perfis.protocolo(),
+        )
+        .is_ok()
+    }
+
+    /// **Põe o banner do servidor**: `bytes` já recortados e reduzidos pela
+    /// casca (`reducao::banner_do_servidor_recortado`). Aguarda a gravação; o
+    /// anúncio (`ServerBannerChanged`) chega pelo retrato.
+    ///
+    /// # Errors
+    ///
+    /// Os de [`Self::enviar_imagem_do_perfil`], e [`ErroDoPerfil::SemPermissao`]
+    /// para quem não administra o servidor.
+    pub async fn enviar_banner_do_servidor(&self, bytes: Vec<u8>) -> Result<(), ErroDoPerfil> {
+        conferir_imagem(&bytes)?;
+        let pedido = seele_core::PedidoDeImagem::EnviarAoBanner {
+            bytes: bytes.len() as u64,
+        };
+        portao_do_pedido_de_imagem(&pedido, self.shared.perfis.protocolo())?;
+        self.imagem_de_mod(pedido, bytes)
+            .await
+            .map(|_| ())
+            .map_err(|nome| erro_do_nome(&nome))
+    }
+
+    /// **Tira o banner do servidor.** A recusa de quem não administra chega
+    /// como a de todo verbo (`Alert` de permissão).
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::ServidorAntigo`] num servidor 17, ou
+    /// [`ErroDoPerfil::NotConnected`].
+    pub fn tirar_banner_do_servidor(&self) -> Result<(), ErroDoPerfil> {
+        portao_do_cliente(
+            &seele_core::ClientMessage::RemoveServerBanner,
+            self.shared.perfis.protocolo(),
+        )?;
+        self.comando_de_perfil(Command::TirarBannerDoServidor)
+    }
+
+    /// **Os bytes do banner** de hash `hash` (o `banner_do_servidor.hash` do
+    /// retrato, em hexadecimal), pelo fluxo de imagem e pelo mesmo cache
+    /// permanente das imagens de perfil.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::Mudou`] quando o hash já não é o atual (a casca relê o
+    /// retrato), [`ErroDoPerfil::Incompleto`] quando os bytes não são os do
+    /// hash, e os de transporte.
+    pub async fn banner_do_servidor(&self, hash: [u8; 32]) -> Result<Arc<Vec<u8>>, ErroDoPerfil> {
+        if let Some(guardada) = self
+            .shared
+            .perfis
+            .imagens
+            .lock()
+            .ok()
+            .and_then(|cache| cache.ler(&hash))
+        {
+            return Ok(guardada);
+        }
+        let pedido = seele_core::PedidoDeImagem::LerDoBanner { hash };
+        portao_do_pedido_de_imagem(&pedido, self.shared.perfis.protocolo())?;
+        let bytes = self
+            .imagem_de_mod(pedido, Vec::new())
+            .await
+            .map_err(|nome| erro_do_nome(&nome))?;
+        if hash_da_imagem(&bytes) != hash {
+            tracing::warn!("o banner que chegou não tem o hash pedido");
+            return Err(ErroDoPerfil::Incompleto);
+        }
+        let bytes = Arc::new(bytes);
+        if let Ok(mut cache) = self.shared.perfis.imagens.lock() {
+            cache.guardar(hash, Arc::clone(&bytes), TETO_DO_CACHE);
+        }
+        Ok(bytes)
+    }
+}
+
 /// O erro tipado que um nome da camada de transporte quer dizer.
 fn erro_do_nome(nome: &str) -> ErroDoPerfil {
     match nome {

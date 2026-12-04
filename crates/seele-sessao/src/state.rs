@@ -341,6 +341,12 @@ pub struct Room {
     /// is in. It is also what a handshake resets this to — see
     /// [`Room::adopt`].
     pub icon: Option<Vec<u8>>,
+    /// **O banner do servidor** (protocolo 18, SEELE 2.0.2): a referência da
+    /// imagem em `perfis/` do servidor (hash, tipo, tamanho), nunca os bytes.
+    /// A casca pede os bytes pelo hash, pelo fluxo de imagem, e os guarda.
+    /// `None` num servidor sem banner e em todo servidor que fala só até o 17;
+    /// zerado a cada aperto de mão, como o ícone.
+    pub banner: Option<seele_proto::perfil::ImagemDoPerfil>,
 
     /// A imagem de perfil de cada pessoa que tem uma.
     ///
@@ -791,6 +797,9 @@ impl Room {
         // here would leave a client that was away while the icon was taken down
         // drawing it for the rest of the session.
         self.icon = None;
+        // O banner, pela mesma razão: o servidor o reapresenta logo depois do
+        // aperto de mão a quem negociou o 18.
+        self.banner = None;
         // As imagens de perfil, pela mesma razão que o ícone do servidor logo
         // acima: quem estava fora enquanto alguém tirou a sua continuaria
         // desenhando a antiga, e o servidor reapresenta as que existem logo
@@ -1811,6 +1820,12 @@ impl Room {
 
             ServerMessage::ServerIconChanged { icon } => {
                 self.icon.clone_from(icon);
+                changed.server = true;
+            }
+
+            // O banner (protocolo 18): só a referência.
+            ServerMessage::ServerBannerChanged { banner } => {
+                self.banner = *banner;
                 changed.server = true;
             }
 
@@ -3561,6 +3576,43 @@ mod tests {
         room.apply(&session());
 
         assert_eq!(room.icon, None, "the old picture survived the handshake");
+    }
+
+    #[test]
+    fn o_banner_chega_sai_e_o_aperto_de_mao_o_esquece() {
+        // Protocolo 18: só a referência; as duas metades, como no ícone, e o
+        // aperto de mão que zera.
+        let imagem = seele_proto::perfil::ImagemDoPerfil {
+            hash: [7; 32],
+            tipo: seele_proto::perfil::TipoDaImagem::Jpeg,
+            bytes: 90_000,
+        };
+        let mut room = Room::new();
+        room.apply(&session());
+        assert_eq!(room.banner, None);
+        let changed = room.apply(&ServerMessage::ServerBannerChanged {
+            banner: Some(imagem),
+        });
+        assert_eq!(room.banner, Some(imagem));
+        assert!(changed.server);
+        let retrato = crate::retrato::foto_da_sala(&room, None, None).retrato(String::new);
+        assert_eq!(
+            retrato.banner_do_servidor.map(|b| b.hash),
+            Some("07".repeat(32))
+        );
+
+        let changed = room.apply(&ServerMessage::ServerBannerChanged { banner: None });
+        assert_eq!(room.banner, None);
+        assert!(changed.server);
+
+        room.apply(&ServerMessage::ServerBannerChanged {
+            banner: Some(imagem),
+        });
+        room.apply(&session());
+        assert_eq!(
+            room.banner, None,
+            "o banner antigo sobreviveu ao aperto de mão"
+        );
     }
 
     #[test]
