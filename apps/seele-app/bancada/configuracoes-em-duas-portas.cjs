@@ -31,9 +31,12 @@
 // 9. **os ícones do protótipo** (`Icon.tsx`): cada item do menu com o dele, em
 //    SVG de traço, e o botão de ajustes pessoais com o `sliders`;
 // 10. **o cabeçalho da coluna**: a sigla (ou a imagem) à esquerda do nome, e a
-//    linha de apoio só com o que o app sabe — «Seu servidor» quando
-//    `onde_estou` diz `Guardado`, o endereço curto noutro, e nada quando o que
-//    se discou não é um endereço (um convite pode levar token);
+//    linha de apoio sem IP à vista (pedido do dono de 04/12, a80045d3; a regra
+//    está em `apoioDoServidor`, camada-servidores.js) — «Seu servidor» quando
+//    `onde_estou` diz `Guardado`; noutro, o `seele://nome` conferido
+//    (`nomes_dos_servidores`), senão o código do servidor
+//    (`codigo_do_servidor_da_sessao`), e nunca o endereço discado; sem código,
+//    nada (nem o endereço, nem o convite, que pode levar token);
 // 11. **o estado sob o nome**: «Disponível» fora de sala; «Na chamada»,
 //    «Falando», «Microfone desligado» e «Som desligado» dentro.
 //
@@ -60,6 +63,11 @@ function ponte({ fixas, retrato1 }) {
         window.__chamadas.push({ cmd, args: JSON.parse(JSON.stringify(args ?? null)) });
         if (cmd === "snapshot") return window.__retrato;
         if (cmd === "onde_estou") return window.__onde ?? "Outro";
+        if (cmd === "codigo_do_servidor_da_sessao") return window.__codigo ?? null;
+        if (cmd === "nomes_dos_servidores") {
+          const nomes = window.__nomes ?? {};
+          return Object.fromEntries((args?.codigos ?? []).filter((c) => nomes[c]).map((c) => [c, nomes[c]]));
+        }
         if (cmd === "microfones" || cmd === "saidas") return [];
         return Object.hasOwn(fixas, cmd) ? fixas[cmd] : null;
       },
@@ -372,8 +380,10 @@ function lerATela() {
   await aba.waitForTimeout(200);
 
   // 10. o cabeçalho da coluna
-  const cabeca = (onde, alvo) => aba.evaluate(async ([onde, alvo]) => {
+  const cabeca = (onde, alvo, codigo = null, nomes = {}) => aba.evaluate(async ([onde, alvo, codigo, nomes]) => {
     window.__onde = onde;
+    window.__codigo = codigo;
+    window.__nomes = nomes;
     guardarAlvoDoServer(alvo);
     desenhar(window.__retrato);
     await new Promise((pronto) => setTimeout(pronto, 60));
@@ -388,13 +398,21 @@ function lerATela() {
       marcaAEsquerda: marca.width > 0 && marca.right <= nome.left,
       apoioEmbaixo: !apoio.checkVisibility() || linha.top >= nome.bottom - 1,
     };
-  }, [onde, alvo]);
+  }, [onde, alvo, codigo, nomes]);
   let c = await cabeca("Guardado", "127.0.0.1:7777");
   confere("o servidor desta máquina diz «Seu servidor», com a sigla à esquerda do nome",
     c.apoio === "Seu servidor" && c.sigla === "CDL" && c.marcaAEsquerda && c.apoioEmbaixo, c);
   await aba.screenshot({ path: path.join(saida, "configuracoes-cabeca.png"), clip: { x: 0, y: 0, width: 400, height: 120 } });
-  c = await cabeca("Outro", "casa.exemplo.net:7777");
-  confere("o de outra máquina diz o endereço curto, sem a porta", c.apoio === "casa.exemplo.net", c);
+  // Sem IP à vista: o endereço discado nunca aparece, nem inteiro nem curto.
+  const semEndereco = (apoio) => apoio === null || !/casa\.exemplo\.net|7777|203\.0\.113\.9/.test(apoio);
+  c = await cabeca("Outro", "casa.exemplo.net:7777", "7JYFP-0GJV9-SRZ2E-1AVFY");
+  confere("o de outra máquina, sem nome conferido, diz o código do servidor, e não o endereço",
+    c.apoio === "7JYFP-0GJV9-SRZ2E-1AVFY" && semEndereco(c.apoio), c);
+  c = await cabeca("Outro", "203.0.113.9:7777", "K3QZM-1WXR8-PL0DA-9TNEH", { "K3QZM-1WXR8-PL0DA-9TNEH": "casadolago" });
+  confere("com o nome conferido, diz o seele://nome, e não o código nem o endereço",
+    c.apoio === "seele://casadolago" && semEndereco(c.apoio), c);
+  c = await cabeca("Outro", "casa.exemplo.net:7778");
+  confere("sem o código do servidor, nada embaixo do nome (nunca o endereço)", c.apoio === null, c);
   c = await cabeca("Outro", "seele://entrar?convite=AB12#token-de-uso-unico");
   confere("um convite não vira linha de apoio (pode levar token)", c.apoio === null, c);
 
