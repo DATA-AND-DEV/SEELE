@@ -314,6 +314,36 @@ mod guardas {
         windows,
         ignore = "o binário de teste não carrega no Windows; ver a nota no topo"
     )]
+    fn o_duplo_clique_na_barra_nao_e_recusado() {
+        // **O registro do dono** (04/12): «Command
+        // plugin:window|internal_toggle_maximize not allowed by ACL», três vezes.
+        // Quem chama não é o nosso botão de maximizar (`toggle_maximize`, outro
+        // comando, outra permissão): é o script que o Tauri injeta para o
+        // `data-tauri-drag-region`, no duplo clique da barra. Sem a permissão, o
+        // duplo clique não maximizava e cada um deixava uma recusa no registro.
+        //
+        // O guarda lê a frase da ACL, e não só o `Ok`: o runtime de teste pode
+        // não saber maximizar janela nenhuma, e isso não é o que se pergunta aqui.
+        let app = app();
+        let webview = main_webview(&app);
+        let resposta = call(
+            &webview,
+            "plugin:window|internal_toggle_maximize",
+            serde_json::json!({ "label": "main" }),
+        );
+        if let Err(erro) = &resposta {
+            assert!(
+                !erro.contains("not allowed"),
+                "o duplo clique na barra é recusado pela ACL: {erro}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        windows,
+        ignore = "o binário de teste não carrega no Windows; ver a nota no topo"
+    )]
     fn the_page_may_stop_listening() {
         // The other half of the pair. `listen()` resolves to an unlisten function,
         // and a screen that can subscribe but not unsubscribe leaks a handler per
