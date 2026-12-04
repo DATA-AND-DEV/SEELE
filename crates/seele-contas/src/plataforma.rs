@@ -23,6 +23,7 @@ use seele_proto::codigo_do_servidor::CodigoDoServidor;
 use seele_proto::credencial_premium::{CredencialPremium, Direitos};
 use seele_proto::nome_do_servidor::{self, NomeDoServidor, NomeInvalido};
 use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
+use seele_proto::selo_do_servidor::SeloDoServidor;
 
 use crate::cobranca::{AvisoDeCobranca, ChaveDaConta, ErroDeCobranca, IdDaAssinatura};
 use crate::cripto;
@@ -66,6 +67,11 @@ pub(crate) fn atender(servico: &Servico, pedido: &Pedido) -> Option<Saida> {
             servico,
             pedido,
             caminho.trim_start_matches("/v1/nome-do-codigo/"),
+        ),
+        ("GET", _) if caminho.starts_with("/v1/selo-do-servidor/") => selo_do_servidor(
+            servico,
+            pedido,
+            caminho.trim_start_matches("/v1/selo-do-servidor/"),
         ),
         ("POST", "/v1/credencial") => credencial(servico, pedido),
         ("POST", "/v1/selo") => selo(servico, pedido),
@@ -947,9 +953,103 @@ fn nome_do_codigo(servico: &Servico, pedido: &Pedido, texto: &str) -> Saida {
         .and_then(|texto| NomeDoServidor::ler(&texto).ok())
         .ok_or_else(nao)?;
     let assinatura = nome_do_servidor::assinar_apontamento(chave.assinante(), &nome, &codigo);
+    let mut corpo =
+        json!({ "nome": nome.as_str(), "codigo": codigo.to_string(), "assinatura": assinatura });
+    // O selo do servidor vai junto, quando há: o app que já lê esta rota
+    // ignora o campo (a leitura dele não recusa campo a mais).
+    if let Some(selo) = selo_do_codigo(servico, &codigo)? {
+        if let Some(campos) = corpo.as_object_mut() {
+            campos.insert("selo".to_owned(), json!(selo.emitir(chave.assinante())));
+        }
+    }
+    Ok(Resposta::json(200, &corpo).com_cache(CACHE_CURTO))
+}
+
+// ---------------------------------------------------------------- selo do servidor
+
+/// O selo de um servidor, se ele tem direito a um agora
+/// (`seele_proto::selo_do_servidor`, escolha do dono de 04/12): o brilho no
+/// cartão dele na tela inicial do app.
+///
+/// **Quem ganha:** o servidor cujo código está ligado a uma conta com selo
+/// ([`tipo_do_selo_da_conta`]), por um dos dois laços que o banco já guarda:
+///
+/// - um **nome `seele://` ativo** da conta apontando para o código (`nomes`);
+/// - um **servidor da frota** de que a conta é titular, fora os apagados
+///   (`servidores_na_vps`, o código que a frota informou).
+///
+/// O nome pode apontar para qualquer código (o código é público, ADR 0069):
+/// um titular Premium que aponta o nome dele para um servidor alheio dá a
+/// esse servidor o brilho. É a mesma confiança do próprio nome — o serviço
+/// já publica «seele://nome é este servidor» —, e o efeito é só desenho. Com
+/// mais de uma conta ligada, vale o primeiro selo na ordem de [`melhor_selo`].
+fn selo_do_codigo(
+    servico: &Servico,
+    codigo: &CodigoDoServidor,
+) -> Result<Option<SeloDoServidor>, Resposta> {
+    let agora = servico.relogio.agora();
+    let banco = servico.banco();
+    let mut consulta = banco
+        .prepare(
+            "SELECT conta FROM nomes WHERE codigo_do_servidor = ?1 AND estado = 'ativo'
+             UNION
+             SELECT conta_titular FROM servidores_na_vps
+             WHERE codigo_do_servidor = ?1 AND estado != 'apagado'",
+        )
+        .map_err(interno)?;
+    let contas: Vec<String> = consulta
+        .query_map(params![codigo.to_string()], |linha| linha.get(0))
+        .and_then(Iterator::collect)
+        .map_err(interno)?;
+    drop(consulta);
+    let mut tipos = Vec::new();
+    for conta in contas {
+        if let Some(tipo) =
+            tipo_do_selo_da_conta(&banco, planos(servico), &conta, agora).map_err(interno)?
+        {
+            tipos.push(tipo);
+        }
+    }
+    Ok(melhor_selo(&tipos).map(|tipo| SeloDoServidor::novo(codigo, tipo, agora)))
+}
+
+/// Entre os selos das contas ligadas a um servidor, o que ele leva: o de
+/// maior valor, na ordem «Premium · Beta tester», «Premium», e depois
+/// qualquer outro. Uma função à parte para quem acrescentar um tipo ter um
+/// lugar só para dizer onde ele entra.
+fn melhor_selo(tipos: &[TipoDoSelo]) -> Option<TipoDoSelo> {
+    const ORDEM: [TipoDoSelo; 2] = [TipoDoSelo::PremiumBeta, TipoDoSelo::Premium];
+    ORDEM
+        .into_iter()
+        .find(|tipo| tipos.contains(tipo))
+        .or_else(|| tipos.first().copied())
+}
+
+/// `GET /v1/selo-do-servidor/{codigo}`, **público** → `{selo, codigo,
+/// valido_ate}`; 404 `sem_selo`. O selo de um servidor sem nome `seele://`
+/// (o `nome-do-codigo` já o leva quando há nome). O código é identidade
+/// pública, e o selo só diz o que o brilho já mostra a quem vê o cartão.
+/// Limite por IP próprio, do tamanho do do `resolver`.
+fn selo_do_servidor(servico: &Servico, pedido: &Pedido, texto: &str) -> Saida {
+    limitar_ip(
+        servico,
+        pedido,
+        "selo-do-servidor",
+        servico.config.limites.resolver_por_ip,
+    )?;
+    let Some(chave) = &servico.config.plataforma.chave_do_servico else {
+        return Err(Resposta::erro(503, "sem_chave_do_servico"));
+    };
+    let nao = || Resposta::erro(404, "sem_selo").com_cache(CACHE_CURTO);
+    let codigo = CodigoDoServidor::ler(texto).map_err(|_| nao())?;
+    let selo = selo_do_codigo(servico, &codigo)?.ok_or_else(nao)?;
     Ok(Resposta::json(
         200,
-        &json!({ "nome": nome.as_str(), "codigo": codigo.to_string(), "assinatura": assinatura }),
+        &json!({
+            "selo": selo.emitir(chave.assinante()),
+            "codigo": codigo.to_string(),
+            "valido_ate": selo.valido_ate,
+        }),
     )
     .com_cache(CACHE_CURTO))
 }
@@ -979,6 +1079,30 @@ fn credencial(servico: &Servico, pedido: &Pedido) -> Saida {
 
 // ---------------------------------------------------------------- selo do perfil
 
+/// **Qual selo uma conta tem agora**, ou `None`: a regra única do selo do
+/// perfil (`POST /v1/selo`) e do selo dos servidores ligados à conta
+/// ([`selo_do_codigo`]). Só o titular de uma assinatura que vale e dá algum
+/// direito; com a marca de beta tester, «Premium · Beta tester».
+pub(crate) fn tipo_do_selo_da_conta(
+    banco: &Connection,
+    planos: &Planos,
+    conta: &str,
+    agora: u64,
+) -> rusqlite::Result<Option<TipoDoSelo>> {
+    let situacao = situacao(banco, planos, conta, agora)?;
+    let titular = situacao.da_familia.is_none()
+        && situacao.propria.as_ref().is_some_and(|a| a.vale(agora))
+        && situacao.direitos.algum();
+    if !titular {
+        return Ok(None);
+    }
+    Ok(Some(if e_beta_tester(banco, conta)? {
+        TipoDoSelo::PremiumBeta
+    } else {
+        TipoDoSelo::Premium
+    }))
+}
+
 /// `POST /v1/selo` → `{selo, tipo, valido_ate}`; 403 `sem_selo`.
 ///
 /// O selo «Premium» (ou «Premium · Beta tester», com a marca de
@@ -995,18 +1119,9 @@ fn selo(servico: &Servico, pedido: &Pedido) -> Saida {
     };
     let agora = servico.relogio.agora();
     let banco = servico.banco();
-    let situacao = situacao(&banco, planos(servico), &s.chave_publica, agora).map_err(interno)?;
-    let titular = situacao.da_familia.is_none()
-        && situacao.propria.as_ref().is_some_and(|a| a.vale(agora))
-        && situacao.direitos.algum();
-    if !titular {
-        return Err(Resposta::erro(403, "sem_selo"));
-    }
-    let tipo = if e_beta_tester(&banco, &s.chave_publica).map_err(interno)? {
-        TipoDoSelo::PremiumBeta
-    } else {
-        TipoDoSelo::Premium
-    };
+    let tipo = tipo_do_selo_da_conta(&banco, planos(servico), &s.chave_publica, agora)
+        .map_err(interno)?
+        .ok_or_else(|| Resposta::erro(403, "sem_selo"))?;
     drop(banco);
     let conta = chave_da_conta(&s.chave_publica).ok_or_else(invalido)?;
     let selo = SeloDoPerfil::novo(&conta.0, tipo, agora);

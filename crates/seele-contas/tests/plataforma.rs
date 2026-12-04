@@ -773,3 +773,125 @@ async fn na_carencia_nao_ha_selo() {
     assert_eq!(r.status, 403, "{r:?}");
     assert_eq!(r.erro(), "sem_selo");
 }
+
+/// **O selo do servidor** (escolha do dono de 04/12): o servidor ligado a
+/// uma conta com selo — por um nome `seele://` ativo dela, ou por ser da
+/// frota dela — leva um selo assinado sobre o **código**, no `nome-do-codigo`
+/// (campo novo e opcional) e na rota própria, para servidores sem nome.
+#[tokio::test]
+async fn o_servidor_de_um_titular_premium_leva_o_selo_do_servidor() {
+    use seele_proto::selo_do_servidor::{SeloDoServidor, SeloInvalido, VALIDADE};
+
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    let codigo_a = CodigoDoServidor::ler(CODIGO_A).unwrap();
+    let codigo_b = CodigoDoServidor::ler(CODIGO_B).unwrap();
+    let selo_de = |corpo: &serde_json::Value, codigo: &CodigoDoServidor| {
+        SeloDoServidor::conferir_de(
+            corpo["selo"].as_str().unwrap(),
+            &publica_do_servico(),
+            codigo,
+            AGORA + 60,
+        )
+    };
+
+    // Um nome de quem não é Premium: o nome vem, o selo não.
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let sem_plano = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_A}"), None).await;
+    assert_eq!(sem_plano.status, 200, "{sem_plano:?}");
+    assert!(sem_plano.corpo.get("selo").is_none(), "{sem_plano:?}");
+    let sem = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+    assert_eq!(sem.status, 404, "{sem:?}");
+    assert_eq!(sem.erro(), "sem_selo");
+    let torto = get(&ambiente, "/v1/selo-do-servidor/nao-e-codigo", None).await;
+    assert_eq!(torto.status, 404);
+    assert_eq!(torto.erro(), "sem_selo");
+
+    // Premium: o mesmo nome passa a levar o selo, conferido pelo código.
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(30));
+    let com = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_A}"), None).await;
+    assert_eq!(com.status, 200, "{com:?}");
+    assert_eq!(com.corpo["nome"], json!("serginho"));
+    let selo = selo_de(&com.corpo, &codigo_a).unwrap();
+    assert_eq!(selo.tipo, TipoDoSelo::Premium);
+    assert_eq!(selo.valido_ate, AGORA + VALIDADE);
+    // O selo de um servidor não serve para outro.
+    assert_eq!(
+        selo_de(&com.corpo, &codigo_b),
+        Err(SeloInvalido::OutraIdentidade)
+    );
+    // A rota própria dá o mesmo, com o código em qualquer escrita.
+    let proprio = get(
+        &ambiente,
+        &format!(
+            "/v1/selo-do-servidor/{}",
+            CODIGO_A.replace('-', "").to_lowercase()
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(proprio.status, 200, "{proprio:?}");
+    assert!(proprio
+        .cabecalhos
+        .contains("cache-control: public, max-age=60"));
+    assert_eq!(proprio.corpo["codigo"], json!(CODIGO_A));
+    assert_eq!(proprio.corpo["valido_ate"], json!(AGORA + VALIDADE));
+    assert_eq!(
+        selo_de(&proprio.corpo, &codigo_a).unwrap().tipo,
+        TipoDoSelo::Premium
+    );
+
+    // A marca beta troca o tipo.
+    administracao::conceder_beta(&banco(&ambiente), "ana@exemplo.com", AGORA).unwrap();
+    let beta = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+    assert_eq!(
+        selo_de(&beta.corpo, &codigo_a).unwrap().tipo,
+        TipoDoSelo::PremiumBeta
+    );
+
+    // Sem nome, pela frota: o servidor B é da Ana na VPS do SEELE.
+    let conexao = rusqlite::Connection::open(banco(&ambiente)).unwrap();
+    let ana: String = conexao
+        .query_row(
+            "SELECT chave_publica FROM contas WHERE email_norm = 'ana@exemplo.com'",
+            [],
+            |linha| linha.get(0),
+        )
+        .unwrap();
+    conexao
+        .execute(
+            "INSERT INTO servidores_na_vps (id, conta_titular, codigo_do_servidor,
+                 host_da_frota, estado, bancado_por, criado_em, atualizado_em)
+             VALUES ('B', ?1, ?2, 'frota-1', 'no_ar', 'contribuicoes', ?3, ?3)",
+            rusqlite::params![ana, CODIGO_B, AGORA],
+        )
+        .unwrap();
+    let sem_nome = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_B}"), None).await;
+    assert_eq!(sem_nome.status, 404);
+    let da_frota = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_B}"), None).await;
+    assert_eq!(da_frota.status, 200, "{da_frota:?}");
+    assert!(selo_de(&da_frota.corpo, &codigo_b).is_ok());
+    // Apagado na frota, sem selo.
+    conexao
+        .execute(
+            "UPDATE servidores_na_vps SET estado = 'apagado' WHERE id = 'B'",
+            [],
+        )
+        .unwrap();
+    let apagado = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_B}"), None).await;
+    assert_eq!(apagado.status, 404, "{apagado:?}");
+
+    // Venceu a assinatura (carência): nenhum servidor dela leva selo.
+    ambiente.relogio.avancar(31 * DIA);
+    ambiente.servico.limpar();
+    let vencido = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+    assert_eq!(vencido.status, 404, "{vencido:?}");
+    let _ = sessao;
+}

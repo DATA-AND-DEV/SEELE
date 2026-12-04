@@ -50,6 +50,7 @@ pub mod quem_tem_a_chave;
 pub mod repasse_de_amigo;
 pub mod screen;
 pub mod selo_do_perfil;
+pub mod selo_do_servidor;
 pub mod signal;
 pub mod stream;
 pub mod transport;
