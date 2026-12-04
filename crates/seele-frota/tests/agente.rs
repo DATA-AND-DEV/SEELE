@@ -65,6 +65,7 @@ async fn registra_cria_dorme_acorda_e_apaga() {
             id: id.clone(),
             dono: dono(),
             ip_publico: "203.0.113.7".parse().unwrap(),
+            anexos_teto: 5 << 30,
             rotulo: "Casa da Ana".into(),
         })
         .await
@@ -88,7 +89,10 @@ async fn registra_cria_dorme_acorda_e_apaga() {
     let impressao = seele_proto::transport::key_fingerprint(&[0xab; 32]);
     assert_eq!(
         m.executor.chamadas(),
-        vec![format!("criar {id} 8400 {impressao}")]
+        vec![format!(
+            "criar {id} 8400 {impressao} anexos={}",
+            5_u64 << 30
+        )]
     );
 
     // O segundo servidor pega a próxima porta; repetir o id é recusado.
@@ -97,6 +101,7 @@ async fn registra_cria_dorme_acorda_e_apaga() {
         id,
         dono: dono(),
         ip_publico: "203.0.113.7".parse().unwrap(),
+        anexos_teto: 5 << 30,
         rotulo: "x".into(),
     };
     let RespostaDoAgente::Criado { porta, .. } =
@@ -112,7 +117,10 @@ async fn registra_cria_dorme_acorda_e_apaga() {
             erro: "servidor_ja_existe".into()
         }
     );
-    assert_eq!(cliente.carga().await.unwrap().servidores, 2);
+    let carga = cliente.carga().await.unwrap();
+    assert_eq!(carga.servidores, 2);
+    // O disco vem na carga, como o executor mediu.
+    assert_eq!(carga.disco, seele_frota::agente::executor::DISCO_FOLGADO);
 
     cliente
         .ordem(&Ordem::Dormir { id: id.clone() })
@@ -179,6 +187,7 @@ async fn o_estado_sobrevive_ao_reinicio_do_agente() {
             id: id.clone(),
             dono: dono(),
             ip_publico: "203.0.113.7".parse().unwrap(),
+            anexos_teto: 5 << 30,
             rotulo: "x".into(),
         })
         .await
@@ -207,6 +216,7 @@ async fn sem_porta_livre_e_dono_torto() {
         id: IdDoServidor::sortear().unwrap(),
         dono,
         ip_publico: "203.0.113.7".parse().unwrap(),
+        anexos_teto: 5 << 30,
         rotulo: "x".into(),
     };
     assert_eq!(
@@ -214,6 +224,19 @@ async fn sem_porta_livre_e_dono_torto() {
         ErroDoAgente::Recusou {
             status: 400,
             erro: "dono_invalido".into()
+        }
+    );
+    // Sem teto de anexos não se cria: o servidor ficaria no padrão de 1 GiB
+    // sem ninguém saber.
+    let mut sem_teto = criar(dono());
+    if let Ordem::Criar { anexos_teto, .. } = &mut sem_teto {
+        *anexos_teto = 0;
+    }
+    assert_eq!(
+        cliente.ordem(&sem_teto).await.unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 400,
+            erro: "anexos_teto_invalido".into()
         }
     );
     cliente.ordem(&criar(dono())).await.unwrap();

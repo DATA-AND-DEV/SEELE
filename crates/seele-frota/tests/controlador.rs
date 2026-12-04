@@ -16,6 +16,7 @@ use seele_frota::agente::executor::ExecutorDeMentira;
 use seele_frota::agente::{Agente, ConfigDoAgente, Ficha};
 use seele_frota::contas::{ChaveDaFrota, ClienteDasContas, EstadoNaConta};
 use seele_frota::controlador::banco::Banco;
+use seele_frota::controlador::planos::PlanosDaFrota;
 use seele_frota::controlador::{api, ConfigDoControlador, Controlador, Recusa};
 use seele_frota::segredo::Segredo;
 use seele_frota::teste::{ContasDeMentira, VultrDeMentira};
@@ -221,6 +222,7 @@ async fn sem_host_pede_um_registra_coloca_e_entrega_o_convite_uma_vez() {
     let instancias = m.vultr.instancias();
     assert_eq!(instancias.len(), 1);
     assert_eq!(instancias[0].regiao, "sao");
+    assert_eq!(instancias[0].plano, "vhp-1c-2gb");
     assert_eq!(instancias[0].etiquetas, vec!["seele-frota".to_owned()]);
     assert!(!instancias[0].cloud_init.contains(TOKEN));
     // As contas já sabem que ele está sendo criado.
@@ -243,7 +245,12 @@ async fn sem_host_pede_um_registra_coloca_e_entrega_o_convite_uma_vez() {
         "{relatorio:?}"
     );
     let impressao = seele_proto::transport::key_fingerprint(&conta);
-    assert!(executor.chamadas()[0].ends_with(&impressao));
+    // Sem `--planos`, o teto padrão do Premium: 5 GiB.
+    assert!(
+        executor.chamadas()[0].ends_with(&format!("{impressao} anexos={}", 5_u64 << 30)),
+        "{:?}",
+        executor.chamadas()
+    );
 
     // O convite vem uma vez.
     let vista = m
@@ -388,6 +395,109 @@ async fn com_folga_o_convite_vem_na_hora_e_sem_folga_pede_outro_host() {
         "devagar"
     );
     let _ = primeiro;
+}
+
+#[tokio::test]
+async fn o_teto_vem_do_plano_e_o_disco_decide_o_host() {
+    const GIB: u64 = 1 << 30;
+    let m = mundo(|c| {
+        c.planos = PlanosDaFrota::do_texto(include_str!("../../seele-contas/planos.exemplo.toml"))
+            .unwrap();
+    })
+    .await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let familia = |conta: [u8; 32]| {
+        CredencialPremium::nova(
+            conta,
+            Direitos {
+                servidores_na_vps: 2,
+                chamadas_pela_vps: true,
+                nomes: 3,
+            },
+            m.agora(),
+        )
+        .emitir(&m.servico)
+    };
+
+    // A Família: 10 GiB de anexos, gravados pelo agente antes da subida.
+    let primeiro = m.controlador.pedir(&familia([1; 32]), "a").await.unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    assert!(
+        executor.chamadas()[0].ends_with(&format!("anexos={}", 10 * GIB)),
+        "{:?}",
+        executor.chamadas()
+    );
+    assert_eq!(
+        m.controlador
+            .consultar(&familia([1; 32]), primeiro.id.como_texto())
+            .unwrap()
+            .estado,
+        EstadoNaConta::NoAr
+    );
+
+    // O host encolhe: 20 GiB livres para o `seele`. O comprometido é
+    // 10 + 1,5 = 11,5 GiB e nada foi ocupado ainda; um Premium (6,5) mais a
+    // folga (8) não cabem (11,5 + 6,5 + 8 = 26 > 20). Pede host novo, mesmo
+    // com o teto de 20 servidores longe.
+    executor.definir_disco(seele_frota::ordens::Disco {
+        total: 22 * GIB,
+        livre: 20 * GIB,
+        dos_servidores: 0,
+    });
+    m.controlador.passo().await;
+    let o2 = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o2.local_addr().unwrap().port());
+    let premium = m.credencial([2; 32], 2);
+    let segundo = m.controlador.pedir(&premium, "b").await.unwrap();
+    assert_eq!(segundo.estado, EstadoNaConta::Criando);
+    assert_eq!(m.vultr.instancias().len(), 2, "o disco pediu outro host");
+    let executor2 = m.subir_agente(1, o2).await;
+    m.controlador.passo().await;
+    assert!(executor2.chamadas()[0].ends_with(&format!("anexos={}", 5 * GIB)));
+    assert_eq!(executor.chamadas().len(), 1, "nada novo no host cheio");
+
+    // Um servidor que não cabe nem num host vazio não pede host: o segundo
+    // host encolhe a 10 GiB, o primeiro continua cheio, e um terceiro host do
+    // mesmo plano seria igual ao vazio que já não serviu.
+    m.controlador
+        .consultar(&premium, segundo.id.como_texto())
+        .unwrap();
+    let id = segundo.id.como_texto().to_owned();
+    m.contas.deixar_de_bancar(&id, m.agora());
+    m.andar(15 * DIA);
+    m.controlador.passo().await;
+    m.andar(15 * DIA);
+    m.controlador.passo().await;
+    assert_eq!(
+        m.contas.servidor(&id).unwrap().gravacao["estado"],
+        "apagado"
+    );
+    executor2.definir_disco(seele_frota::ordens::Disco {
+        total: 12 * GIB,
+        livre: 10 * GIB,
+        dos_servidores: 0,
+    });
+    m.controlador.passo().await;
+    let antes = m.vultr.instancias().len();
+    m.andar(60);
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial([3; 32], 1), "c")
+        .await
+        .unwrap();
+    assert_eq!(pedido.estado, EstadoNaConta::Criando, "espera na fila");
+    let r = m.controlador.passo().await;
+    assert!(
+        r.acoes
+            .iter()
+            .any(|a| a.contains("não cabe nem no host vazio")),
+        "{r:?}"
+    );
+    assert_eq!(m.vultr.instancias().len(), antes, "nenhum host novo");
 }
 
 #[tokio::test]

@@ -125,7 +125,11 @@ confere a prova `HMAC-SHA256(ficha, "seele/frota/registro/v1" || alfinete)`.
 Quem estivesse no meio não teria como provar o próprio alfinete.
 
 As ordens (`POST /v1/ordem`): criar, parar, dormir, acordar, apagar, aplicar
-aparência e instalar mod. `GET /v1/carga`: servidores, banda do mês, CPU.
+aparência e instalar mod. Criar leva o teto de anexos do plano
+(`anexos_teto`, em bytes; obrigatório, e zero é `400 anexos_teto_invalido`).
+`GET /v1/carga`: servidores, banda do mês, CPU e **disco** (`disco: {total,
+livre, dos_servidores}`, em bytes: o `df -Pk` da pasta dos servidores, sem os
+blocos do root, e o `du -sk` dela).
 
 ## Compilar
 
@@ -187,6 +191,7 @@ ExecStart=/usr/local/bin/seele-frota \
     --pasta /var/lib/seele-frota/controlador \
     --chave-do-servico <a chave pública das contas, base64url, a do planos.toml> \
     --contas http://127.0.0.1:8390 \
+    --planos /etc/seele-contas/planos.toml \
     --ip-do-controlador <o IPv4 público desta VPS>
 Restart=on-failure
 RestartSec=5
@@ -231,8 +236,11 @@ eles. Os números (padrões entre parênteses, **provisórios**):
 
 | Opção | O quê |
 |---|---|
-| `--regiao` (`sao`), `--plano` (`vc2-1c-2gb`), `--os` (`2136`, Debian 12 x64; confira em `GET /v2/os`) | o host novo |
-| `--servidores-por-host` (20) | teto de servidores num host, contando os que dormem |
+| `--regiao` (`sao`), `--plano` (`vhp-1c-2gb`: High Performance, 1 vCPU, 2 GB, 50 GB NVMe), `--os` (`2136`, Debian 12 x64; confira em `GET /v2/os`) | o host novo |
+| `--planos` (nenhum: 5 GiB para todos) | o `planos.toml` das contas, de onde sai o teto de anexos de cada servidor (`anexos_por_servidor_bytes`). Ver «O disco» abaixo |
+| `--reserva-por-servidor` (1536 MiB) | o que se conta por servidor além dos anexos, no pior caso: banco, perfis e mods |
+| `--folga-do-disco` (8 GiB) | o que fica livre em cada host mesmo com todos os servidores no pior caso |
+| `--servidores-por-host` (20) | teto de servidores num host, contando os que dormem. Num host de 50 GB o disco limita antes (cerca de 5) |
 | `--banda-por-host` (1500 GB) | teto de banda do mês num host (entrada e saída); fique abaixo da franquia do plano |
 | `--hosts-no-maximo` (5) | **a trava de custo**: nunca mais hosts que isto |
 | `--dias-para-devolver` (3) | um host vazio por mais que isto volta para a Vultr |
@@ -242,13 +250,55 @@ O controlador pede **um host de cada vez**: enquanto um host pedido não
 registra, nenhum outro é pedido. Um host que não registra em 30 minutos volta
 para a Vultr.
 
+## O disco
+
+Cada servidor nasce com o **teto de anexos do plano** (Premium 5 GiB, Família
+10 GiB no `planos.exemplo.toml`). O agente o grava antes da primeira subida
+com o mesmo subcomando de quem hospeda numa VPS própria:
+
+```sh
+runuser -u seele -- env SEELE_DB=/var/lib/seele-frota/servidores/<id>/seele.db \
+    seeled anexos <bytes>
+```
+
+O `seeled` nunca guarda mais que isso: ao encher, o anexo mais velho sai
+(ADR 0027), e um arquivo sozinho não passa de 1/16 do teto.
+
+**Como o plano é achado.** A credencial não diz o plano, diz os direitos; o
+controlador lê o mesmo `planos.toml` das contas e acha o plano com os mesmos
+`servidores_na_vps`, `chamadas_pela_vps` e `nomes_incluidos` (as contas montam
+a credencial exatamente com esses números). Dois planos com servidor, os mesmos
+direitos e tetos diferentes: o controlador não sobe e diz por quê. Uma
+credencial que não casa com plano nenhum fica com 5 GiB, e o registro avisa.
+**Mantenha o `--planos` da frota apontando para o mesmo arquivo das contas.**
+
+**A admissão, pelo pior caso.** O pior caso de um servidor é o teto de anexos
+mais a `--reserva-por-servidor`. Um servidor só entra num host se, depois de
+pôr de lado o que os servidores de lá ainda podem crescer até o pior caso
+deles, sobram o pior caso dele e a `--folga-do-disco`
+(`crates/seele-frota/src/controlador/escolha.rs`). O sistema do host entra
+medido pelo `df`, e não estimado. Um host sem disco medido não recebe ninguém;
+sem lugar, o controlador pede host novo, até o `--hosts-no-maximo`, e depois o
+servidor espera na fila (`criando`). Um servidor que não cabe nem num host
+**vazio** não faz pedir host: o registro diz «não cabe nem no host vazio».
+
+**Os mods não têm teto total** (ADR 0048): a reserva é uma estimativa. Se um
+servidor passa dela, o que passou sai do livre medido e o host para de receber
+servidores mais cedo, mas nada impede esse servidor de crescer. Acompanhe o
+`disco_livre` dos hosts no banco do controlador.
+
+A conta de quantos servidores cabem num host de 50 GB está no desenho
+(`docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+«A conta do disco»).
+
 ## Os hosts
 
 O cloud-init (`crates/seele-frota/src/cloud_init.rs`) faz tudo no primeiro
 boot: cria o usuário `seele`, escreve `/etc/seele-frota/agente.env`, a
 unidade-modelo `seele-cego@.service` e a do agente, baixa e confere o pacote,
 liga o `ufw` (SSH, a porta 8443/TCP **só para o IP do controlador**, e a faixa
-9000–9499/UDP dos servidores) e liga o agente. Sem `--ip-do-controlador`, a
+9000–9499/UDP dos servidores), limita o registro do systemd a 500 MiB (o
+padrão tomaria até 4 GiB do disco dos servidores) e liga o agente. Sem `--ip-do-controlador`, a
 8443 fica aberta para todos: o TLS mútuo ainda recusa quem não é o
 controlador, mas passe a opção.
 
@@ -370,6 +420,8 @@ ordem ao agente, que a deixa em
   nada aqui rodou contra a Vultr. Em especial, conferir que o endurecimento da
   unidade do agente (`NoNewPrivileges`, `ProtectHome`, `PrivateTmp`) não
   atrapalha o `runuser` e o `systemctl`.
+- **Teto de disco para os mods.** O ADR 0048 decidiu que não há; numa frota
+  paga, um mod sem teto pode encher um host. Decisão do dono, se quiser rever.
 - **Um controlador só.** Se ele cair, os servidores continuam no ar (o agente e
   o systemd não dependem dele), mas ninguém novo entra e a carência para. O
   banco é um SQLite em `/var/lib/seele-frota/controlador/controlador.db`: entra

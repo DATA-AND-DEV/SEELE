@@ -24,7 +24,10 @@ CREATE TABLE IF NOT EXISTS hosts (
     servidores INTEGER NOT NULL DEFAULT 0,
     banda_do_mes INTEGER NOT NULL DEFAULT 0,
     cpu_por_mil INTEGER NOT NULL DEFAULT 0,
-    carga_em INTEGER
+    carga_em INTEGER,
+    disco_total INTEGER NOT NULL DEFAULT 0,
+    disco_livre INTEGER NOT NULL DEFAULT 0,
+    disco_dos_servidores INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS servidores (
     id TEXT PRIMARY KEY,
@@ -38,11 +41,39 @@ CREATE TABLE IF NOT EXISTS servidores (
     convite TEXT,
     convite_ate INTEGER,
     contas_em_dia INTEGER NOT NULL DEFAULT 0,
-    aparencia_aplicada TEXT
+    aparencia_aplicada TEXT,
+    anexos_teto INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
 ";
+
+/// As colunas que chegaram depois do esquema primeiro (o disco, na 2.0.2):
+/// um banco de antes ganha cada uma na abertura.
+const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
+    ("hosts", "disco_total", "INTEGER NOT NULL DEFAULT 0"),
+    ("hosts", "disco_livre", "INTEGER NOT NULL DEFAULT 0"),
+    (
+        "hosts",
+        "disco_dos_servidores",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
+    ("servidores", "anexos_teto", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
+    for (tabela, coluna, tipo) in COLUNAS_NOVAS {
+        let tem: bool = c.query_row(
+            &format!("SELECT COUNT(*) FROM pragma_table_info('{tabela}') WHERE name = ?1"),
+            [coluna],
+            |l| l.get::<_, i64>(0).map(|n| n > 0),
+        )?;
+        if !tem {
+            c.execute_batch(&format!("ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}"))?;
+        }
+    }
+    Ok(())
+}
 
 /// Em que pé um host está.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +126,8 @@ pub struct Host {
     pub banda_do_mes: u64,
     /// A última carga lida: CPU.
     pub cpu_por_mil: u32,
+    /// A última carga lida: o disco.
+    pub disco: crate::ordens::Disco,
 }
 
 /// Um servidor.
@@ -124,6 +157,8 @@ pub struct Servidor {
     pub contas_em_dia: bool,
     /// O resumo da última aparência entregue ao agente.
     pub aparencia_aplicada: Option<String>,
+    /// O teto de anexos, em bytes, com que o servidor nasce (vem do plano).
+    pub anexos_teto: u64,
 }
 
 /// O banco.
@@ -143,11 +178,17 @@ fn host_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Host> {
         servidores_no_agente: l.get(8)?,
         banda_do_mes: l.get(9)?,
         cpu_por_mil: l.get(10)?,
+        disco: crate::ordens::Disco {
+            total: l.get(11)?,
+            livre: l.get(12)?,
+            dos_servidores: l.get(13)?,
+        },
     })
 }
 
 const COLUNAS_DO_HOST: &str = "id, ip, porta_do_agente, estado, ficha, alfinete, criado_em, \
-     vazio_desde, servidores, banda_do_mes, cpu_por_mil";
+     vazio_desde, servidores, banda_do_mes, cpu_por_mil, disco_total, disco_livre, \
+     disco_dos_servidores";
 
 fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
     let id: String = l.get(0)?;
@@ -171,11 +212,12 @@ fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
         convite_ate: l.get(9)?,
         contas_em_dia: l.get::<_, i64>(10)? != 0,
         aparencia_aplicada: l.get(11)?,
+        anexos_teto: l.get(12)?,
     })
 }
 
 const COLUNAS_DO_SERVIDOR: &str = "id, conta, nome, host, porta, codigo, estado, criado_em, \
-     convite, convite_ate, contas_em_dia, aparencia_aplicada";
+     convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto";
 
 impl Banco {
     /// Abre (ou cria) o banco em `caminho`.
@@ -187,6 +229,7 @@ impl Banco {
         let c = Connection::open(caminho)?;
         c.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")?;
         c.execute_batch(ESQUEMA)?;
+        acrescentar_colunas(&c)?;
         Ok(Self(c))
     }
 
@@ -274,14 +317,18 @@ impl Banco {
         agora: u64,
     ) -> rusqlite::Result<()> {
         self.0.execute(
-            "UPDATE hosts SET servidores = ?2, banda_do_mes = ?3, cpu_por_mil = ?4, carga_em = ?5
+            "UPDATE hosts SET servidores = ?2, banda_do_mes = ?3, cpu_por_mil = ?4, carga_em = ?5,
+             disco_total = ?6, disco_livre = ?7, disco_dos_servidores = ?8
              WHERE id = ?1",
             params![
                 id,
                 carga.servidores,
                 carga.banda_do_mes,
                 carga.cpu_por_mil,
-                agora
+                agora,
+                carga.disco.total,
+                carga.disco.livre,
+                carga.disco.dos_servidores,
             ],
         )?;
         Ok(())
@@ -323,7 +370,25 @@ impl Banco {
         )
     }
 
-    /// Anota um servidor pedido.
+    /// A soma do pior caso de disco dos servidores do host que não estão
+    /// apagados (os que dormem guardam os dados): o teto de anexos de cada um
+    /// (`padrao` para um servidor anotado sem teto) mais `reserva`.
+    ///
+    /// # Errors
+    ///
+    /// O SQLite recusou.
+    pub fn comprometido(&self, host: &str, padrao: u64, reserva: u64) -> rusqlite::Result<u64> {
+        let (anexos, quantos): (u64, u64) = self.0.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN anexos_teto > 0 THEN anexos_teto ELSE ?2 END), 0),
+                    COUNT(*)
+             FROM servidores WHERE host = ?1 AND estado != 'apagado'",
+            params![host, padrao],
+            |l| Ok((l.get(0)?, l.get(1)?)),
+        )?;
+        Ok(anexos.saturating_add(quantos.saturating_mul(reserva)))
+    }
+
+    /// Anota um servidor pedido, com o teto de anexos do plano.
     ///
     /// # Errors
     ///
@@ -333,11 +398,13 @@ impl Banco {
         id: &IdDoServidor,
         conta: &str,
         nome: &str,
+        anexos_teto: u64,
         agora: u64,
     ) -> rusqlite::Result<()> {
         self.0.execute(
-            "INSERT INTO servidores (id, conta, nome, estado, criado_em) VALUES (?1, ?2, ?3, 'criando', ?4)",
-            params![id.como_texto(), conta, nome, agora],
+            "INSERT INTO servidores (id, conta, nome, estado, criado_em, anexos_teto)
+             VALUES (?1, ?2, ?3, 'criando', ?4, ?5)",
+            params![id.como_texto(), conta, nome, agora, anexos_teto],
         )?;
         Ok(())
     }
@@ -470,5 +537,59 @@ impl Banco {
             params![id.como_texto(), resumo],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn um_banco_de_antes_do_disco_ganha_as_colunas() {
+        let pasta = tempfile::tempdir().unwrap();
+        let caminho = pasta.path().join("controlador.db");
+        {
+            let c = Connection::open(&caminho).unwrap();
+            c.execute_batch(
+                "CREATE TABLE hosts (id TEXT PRIMARY KEY, ip TEXT, porta_do_agente INTEGER NOT NULL,
+                 estado TEXT NOT NULL, ficha TEXT, alfinete TEXT, criado_em INTEGER NOT NULL,
+                 vazio_desde INTEGER, servidores INTEGER NOT NULL DEFAULT 0,
+                 banda_do_mes INTEGER NOT NULL DEFAULT 0, cpu_por_mil INTEGER NOT NULL DEFAULT 0,
+                 carga_em INTEGER);
+                 CREATE TABLE servidores (id TEXT PRIMARY KEY, conta TEXT NOT NULL,
+                 nome TEXT NOT NULL, host TEXT, porta INTEGER, codigo TEXT, estado TEXT NOT NULL,
+                 criado_em INTEGER NOT NULL, convite TEXT, convite_ate INTEGER,
+                 contas_em_dia INTEGER NOT NULL DEFAULT 0, aparencia_aplicada TEXT);
+                 INSERT INTO hosts (id, porta_do_agente, estado, criado_em) VALUES ('h', 1, 'no_ar', 0);
+                 INSERT INTO servidores (id, conta, nome, host, estado, criado_em)
+                 VALUES ('00000000000000000000000000000000', 'c', 'n', 'h', 'no_ar', 0);",
+            )
+            .unwrap();
+        }
+        let b = Banco::abrir(&caminho).unwrap();
+        assert_eq!(b.hosts().unwrap()[0].disco, crate::ordens::Disco::default());
+        // O servidor de antes, sem teto anotado, conta com o padrão.
+        assert_eq!(b.comprometido("h", 5, 1).unwrap(), 6);
+        // Abrir de novo não tenta acrescentar outra vez.
+        drop(b);
+        Banco::abrir(&caminho).unwrap();
+    }
+
+    #[test]
+    fn o_comprometido_soma_o_pior_caso_menos_os_apagados() {
+        let b = Banco::em_memoria().unwrap();
+        let id = |c: char| IdDoServidor::novo(&c.to_string().repeat(32)).unwrap();
+        b.novo_servidor(&id('1'), "c", "a", 10, 0).unwrap();
+        b.novo_servidor(&id('2'), "c", "b", 20, 0).unwrap();
+        b.novo_servidor(&id('3'), "c", "c", 40, 0).unwrap();
+        assert_eq!(b.comprometido("h", 5, 1).unwrap(), 0, "ainda sem host");
+        for (i, c) in ['1', '2', '3'].into_iter().enumerate() {
+            b.servidor_no_ar(&id(c), "h", 9000 + i as u16, None, "x", 1)
+                .unwrap();
+        }
+        b.mudar_estado(&id('2'), EstadoNaConta::Dormindo).unwrap();
+        b.mudar_estado(&id('3'), EstadoNaConta::Apagado).unwrap();
+        assert_eq!(b.comprometido("h", 5, 1).unwrap(), 10 + 20 + 2);
+        assert_eq!(b.servidor(&id('1')).unwrap().unwrap().anexos_teto, 10);
     }
 }

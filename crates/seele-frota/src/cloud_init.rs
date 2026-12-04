@@ -12,7 +12,10 @@
 //!    SHA-256** e instala os dois em `/usr/local/bin`;
 //! 4. liga o `ufw`: SSH, a porta do agente (só do IP do controlador, quando
 //!    ele é dado) e a faixa UDP dos servidores;
-//! 5. liga o agente.
+//! 5. põe teto no registro do systemd ([`JOURNALD`]): sem ele, o journald
+//!    toma até 10% do disco (4 GiB), e a conta do disco por servidor
+//!    (`controlador::escolha`) perderia esse tanto sem ninguém ver;
+//! 6. liga o agente.
 //!
 //! # O que vai aqui, e o que não vai
 //!
@@ -54,6 +57,14 @@ PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target
+";
+
+/// O teto do registro do systemd no host: 500 MiB, o bastante para semanas de
+/// registro de vários servidores cegos (eles quase não escrevem), em vez dos
+/// 10% do disco do padrão.
+pub const JOURNALD: &str = "# Escrito pelo cloud-init da frota do SEELE: o disco é dos servidores.
+[Journal]
+SystemMaxUse=500M
 ";
 
 /// O que o cloud-init de um host precisa saber.
@@ -163,6 +174,7 @@ pub fn gerar(p: &ParaOCloudInit) -> Result<String, ErroDoCloudInit> {
          {regra_do_agente}\n\
          ufw allow {primeira}:{ultima}/udp\n\
          ufw --force enable\n\
+         systemctl restart systemd-journald\n\
          systemctl daemon-reload\n\
          systemctl enable --now seele-frota-agente.service\n",
         url = p.url_do_pacote,
@@ -187,6 +199,9 @@ pub fn gerar(p: &ParaOCloudInit) -> Result<String, ErroDoCloudInit> {
          \x20 - path: /etc/systemd/system/seele-cego@.service\n\
          \x20   permissions: '0644'\n\
          \x20   content: |\n{modelo}\n\
+         \x20 - path: /etc/systemd/journald.conf.d/seele-frota.conf\n\
+         \x20   permissions: '0644'\n\
+         \x20   content: |\n{journald}\n\
          \x20 - path: /etc/systemd/system/seele-frota-agente.service\n\
          \x20   permissions: '0644'\n\
          \x20   content: |\n{agente}\n\
@@ -200,6 +215,7 @@ pub fn gerar(p: &ParaOCloudInit) -> Result<String, ErroDoCloudInit> {
         porta = p.porta_do_agente,
         modelo = indentar(UNIDADE_MODELO, 6),
         agente = indentar(UNIDADE_DO_AGENTE, 6),
+        journald = indentar(JOURNALD, 6),
         instalar = indentar(&instalar, 6),
     ))
 }
@@ -235,6 +251,8 @@ mod testes {
             "      ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA}"
         ));
         assert!(texto.contains("systemctl enable --now seele-frota-agente.service"));
+        assert!(texto.contains("/etc/systemd/journald.conf.d/seele-frota.conf"));
+        assert!(texto.contains("      SystemMaxUse=500M"));
         // Sem linha com tabulação, e cada bloco de conteúdo indentado.
         assert!(!texto.contains('\t'));
         for linha in texto

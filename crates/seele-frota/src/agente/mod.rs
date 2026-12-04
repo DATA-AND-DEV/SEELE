@@ -216,6 +216,11 @@ impl<E: Executor> Agente<E> {
 
     /// A carga agora.
     pub fn carga(&self) -> Carga {
+        // O disco antes de pegar o estado: o `du` não segura as ordens.
+        let disco = self.executor.disco().unwrap_or_else(|erro| {
+            eprintln!("seele-frota-agente: o disco não foi medido: {erro}");
+            crate::ordens::Disco::default()
+        });
         let mut e = self.estado();
         let servidores = e
             .servidores
@@ -234,6 +239,7 @@ impl<E: Executor> Agente<E> {
             servidores: u32::try_from(servidores).unwrap_or(u32::MAX),
             banda_do_mes,
             cpu_por_mil: carga::ler_cpu().unwrap_or(0),
+            disco,
         }
     }
 
@@ -266,10 +272,14 @@ impl<E: Executor> Agente<E> {
                 dono,
                 ip_publico,
                 rotulo,
+                anexos_teto,
                 ..
             } => {
                 if existe {
                     return Err(Resposta::erro(409, "servidor_ja_existe"));
+                }
+                if anexos_teto == 0 {
+                    return Err(Resposta::erro(400, "anexos_teto_invalido"));
                 }
                 let chave =
                     tls::de_hex::<32>(&dono).ok_or_else(|| Resposta::erro(400, "dono_invalido"))?;
@@ -286,6 +296,7 @@ impl<E: Executor> Agente<E> {
                     proprietario: seele_proto::transport::key_fingerprint(&chave),
                     ip_publico,
                     rotulo: rotulo_limpo(&rotulo),
+                    anexos_teto,
                 };
                 let saida = self.executor.criar(&criacao).map_err(falhou)?;
                 let Some(convite) = executor::convite_da_saida(&saida) else {

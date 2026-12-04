@@ -26,11 +26,17 @@
 //! --now`; «apagar» é `disable --now` e remover a pasta e o arquivo de
 //! ambiente.
 //!
-//! # O convite de dono
+//! # O teto de anexos e o convite de dono
 //!
-//! Sai do `seeled convite --dono --endereco <ip>:<porta>` rodado **antes** da
-//! primeira subida, como no `install.sh`: um `seeled` sem convite nenhum no
-//! banco aceitaria qualquer um que chegasse primeiro. A subida é com
+//! Antes da primeira subida, o executor roda `seeled anexos <bytes>` no banco
+//! do servidor, com o usuário `seele`: o mesmo subcomando de quem hospeda
+//! numa VPS própria (ADR 0027), sem mexer no banco à mão. O número vem do
+//! plano ([`Criacao::anexos_teto`]); o servidor nasce já com ele, e o
+//! `seeled` nunca guarda mais que isso (o mais velho sai).
+//!
+//! O convite sai do `seeled convite --dono --endereco <ip>:<porta>`, também
+//! rodado **antes** da primeira subida, como no `install.sh`: um `seeled` sem
+//! convite nenhum no banco aceitaria qualquer um que chegasse primeiro. A subida é com
 //! `--cego` (o banco nasce cego) e `--proprietario <impressão da chave de
 //! quem pediu>` (ADR 0064).
 //!
@@ -41,14 +47,20 @@
 //! 2.0.2 ainda não lê essa pasta**: consumir a ordem (conferir a assinatura do
 //! dono e aplicar como se o dono tivesse mandado pelo app) é trabalho do
 //! servidor, fora desta frente. Ver `docs/implantar-frota.md`.
+//!
+//! # O disco
+//!
+//! [`Executor::disco`] mede o disco das pastas dos servidores com `df -Pk`
+//! (o livre e o total do ponto de vista de quem não é root) e `du -sk` (o que
+//! as pastas ocupam), os dois do coreutils, sem crate nova. O controlador usa
+//! a medida para a admissão por disco (`controlador::escolha`).
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 
-use crate::ordens::IdDoServidor;
+use crate::ordens::{Disco, IdDoServidor};
 
 /// A unidade-modelo do systemd, uma instância por servidor. O
 /// [`crate::cloud_init`] a escreve em `/etc/systemd/system/seele-cego@.service`.
@@ -113,6 +125,9 @@ pub struct Criacao {
     pub ip_publico: IpAddr,
     /// A observação do convite.
     pub rotulo: String,
+    /// O teto de anexos, em bytes, gravado com `seeled anexos` antes da
+    /// primeira subida.
+    pub anexos_teto: u64,
 }
 
 /// Quem roda os servidores. Chamado fora do executor assíncrono (bloqueia).
@@ -154,6 +169,12 @@ pub trait Executor: Send + Sync + 'static {
     ///
     /// A pasta não aceita escrita.
     fn entregar_ordem_do_dono(&self, id: &IdDoServidor, tipo: &str, ordem: &str) -> io::Result<()>;
+    /// O disco das pastas dos servidores.
+    ///
+    /// # Errors
+    ///
+    /// O `df` ou o `du` falharam, ou a saída não leu.
+    fn disco(&self) -> io::Result<Disco>;
 }
 
 /// O executor de produção. Ver o módulo.
@@ -199,6 +220,59 @@ fn rodar(programa: &str, argumentos: &[&str], pasta: Option<&Path>) -> io::Resul
     }
 }
 
+/// O disco de uma linha de dados do `df -Pk` (`sistema blocos usados livres
+/// uso% ponto`), em bytes. O total é usados + livres: o que quem não é root
+/// pode ter, sem os blocos guardados para o root.
+#[must_use]
+pub fn disco_do_df(saida: &str) -> Option<(u64, u64)> {
+    let linha = saida.lines().nth(1)?;
+    let campos: Vec<&str> = linha.split_whitespace().collect();
+    // O nome do sistema de arquivos pode ter espaço: conta-se do fim.
+    let n = campos.len();
+    if n < 6 {
+        return None;
+    }
+    let usados: u64 = campos.get(n - 4)?.parse().ok()?;
+    let livres: u64 = campos.get(n - 3)?.parse().ok()?;
+    Some((
+        usados.saturating_add(livres).saturating_mul(1024),
+        livres.saturating_mul(1024),
+    ))
+}
+
+/// Os bytes da primeira coluna do `du -sk`.
+#[must_use]
+pub fn bytes_do_du(saida: &str) -> Option<u64> {
+    saida
+        .split_whitespace()
+        .next()?
+        .parse::<u64>()
+        .ok()
+        .map(|k| k.saturating_mul(1024))
+}
+
+/// Mede o disco de `pasta` (ou da primeira pasta acima dela que existe, para
+/// o `df`) com `df -Pk` e `du -sk`.
+fn medir_disco(pasta: &Path) -> io::Result<Disco> {
+    let torta = || io::Error::other("a saída do df ou do du não leu");
+    let existente = pasta
+        .ancestors()
+        .find(|p| p.exists())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "nenhuma pasta para medir"))?;
+    let (total, livre) = disco_do_df(&rodar("df", &["-Pk", &existente.to_string_lossy()], None)?)
+        .ok_or_else(torta)?;
+    let dos_servidores = if pasta.exists() {
+        bytes_do_du(&rodar("du", &["-sk", &pasta.to_string_lossy()], None)?).ok_or_else(torta)?
+    } else {
+        0
+    };
+    Ok(Disco {
+        total,
+        livre,
+        dos_servidores,
+    })
+}
+
 fn unidade(id: &IdDoServidor) -> String {
     format!("seele-cego@{id}.service")
 }
@@ -226,6 +300,21 @@ impl Systemd {
         let banco = format!("SEELE_DB={}", pasta.join("seele.db").to_string_lossy());
         let endereco = SocketAddr::new(c.ip_publico, c.porta).to_string();
         let seeled = self.seeled.to_string_lossy().into_owned();
+        // O teto de anexos primeiro: o banco nasce aqui, já com ele.
+        rodar(
+            "runuser",
+            &[
+                "-u",
+                "seele",
+                "--",
+                "env",
+                &banco,
+                &seeled,
+                "anexos",
+                &c.anexos_teto.to_string(),
+            ],
+            Some(&pasta),
+        )?;
         let saida = rodar(
             "runuser",
             &[
@@ -294,6 +383,10 @@ impl Executor for Systemd {
         )
         .map(drop)
     }
+
+    fn disco(&self) -> io::Result<Disco> {
+        medir_disco(&self.dados)
+    }
 }
 
 /// Deixa a ordem em `<pasta>/ordens-do-dono/<carimbo>-<tipo>.ordem`.
@@ -336,11 +429,12 @@ pub fn codigo_do_convite(convite: &str) -> Option<String> {
 }
 
 #[cfg(any(test, feature = "de-mentira"))]
-pub use mentira::{ExecutorDeMentira, IMPRESSAO_DE_MENTIRA};
+pub use mentira::{ExecutorDeMentira, DISCO_FOLGADO, IMPRESSAO_DE_MENTIRA};
 
 #[cfg(any(test, feature = "de-mentira"))]
 mod mentira {
     use super::*;
+    use std::sync::Mutex;
 
     /// Um executor de mentira, para os testes: anota as chamadas, cria a pasta de
     /// verdade (para as ordens do dono) e devolve um convite com uma impressão
@@ -353,7 +447,16 @@ mod mentira {
         pub chamadas: Mutex<Vec<String>>,
         /// Se `true`, criar falha.
         pub falhar: std::sync::atomic::AtomicBool,
+        /// O disco que [`Executor::disco`] responde.
+        pub disco: Mutex<Disco>,
     }
+
+    /// O disco de mentira de um host novo: 1 TiB, todo livre.
+    pub const DISCO_FOLGADO: Disco = Disco {
+        total: 1 << 40,
+        livre: 1 << 40,
+        dos_servidores: 0,
+    };
 
     /// A impressão do convite de mentira.
     pub const IMPRESSAO_DE_MENTIRA: &str =
@@ -365,8 +468,14 @@ mod mentira {
         pub fn novo(dados: PathBuf) -> Self {
             Self {
                 dados,
+                disco: Mutex::new(DISCO_FOLGADO),
                 ..Self::default()
             }
+        }
+
+        /// Troca o disco que o executor responde.
+        pub fn definir_disco(&self, disco: Disco) {
+            *self.disco.lock().unwrap_or_else(|e| e.into_inner()) = disco;
         }
 
         fn anotar(&self, linha: String) {
@@ -392,7 +501,10 @@ mod mentira {
                 return Err(io::Error::other("falha de mentira"));
             }
             std::fs::create_dir_all(self.dados.join(c.id.como_texto()))?;
-            self.anotar(format!("criar {} {} {}", c.id, c.porta, c.proprietario));
+            self.anotar(format!(
+                "criar {} {} {} anexos={}",
+                c.id, c.porta, c.proprietario, c.anexos_teto
+            ));
             let endereco = SocketAddr::new(c.ip_publico, c.porta);
             Ok(format!(
             "convite do dono criado ({})\n\n  seele://{endereco}/?fp={IMPRESSAO_DE_MENTIRA}&convite=TOKENDEMENTIRA\n\n",
@@ -434,6 +546,10 @@ mod mentira {
             self.anotar(format!("ordem-do-dono {id} {tipo}"));
             Ok(())
         }
+
+        fn disco(&self) -> io::Result<Disco> {
+            Ok(*self.disco.lock().unwrap_or_else(|e| e.into_inner()))
+        }
     }
 }
 
@@ -458,6 +574,44 @@ mod testes {
         );
         assert_eq!(convite_da_saida("nada aqui"), None);
         assert_eq!(codigo_do_convite("seele://x:1/?convite=A"), None);
+    }
+
+    #[test]
+    fn le_o_df_e_o_du() {
+        // `df -Pk` de um Debian 12 numa VPS de 50 GB.
+        let df = "Filesystem     1024-blocks     Used Available Capacity Mounted on\n\
+                  /dev/vda1         48254668  2104320  43666020       5% /\n";
+        let (total, livre) = disco_do_df(df).unwrap();
+        assert_eq!(livre, 43_666_020 * 1024);
+        assert_eq!(
+            total,
+            (2_104_320 + 43_666_020) * 1024,
+            "sem os blocos do root"
+        );
+        // O nome com espaço (um volume no macOS) conta do fim.
+        let df = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                  map auto_home 0 0 0 100% /System/Volumes/Data/home\n";
+        assert_eq!(disco_do_df(df), Some((0, 0)));
+        assert_eq!(disco_do_df("Filesystem\n"), None);
+        assert_eq!(disco_do_df(""), None);
+        assert_eq!(
+            bytes_do_du("5120\t/var/lib/seele-frota/servidores\n"),
+            Some(5 << 20)
+        );
+        assert_eq!(bytes_do_du("du: não deu"), None);
+    }
+
+    #[test]
+    fn mede_o_disco_de_uma_pasta_de_verdade() {
+        let pasta = tempfile::tempdir().unwrap();
+        std::fs::write(pasta.path().join("anexo"), vec![7u8; 64 * 1024]).unwrap();
+        let d = medir_disco(pasta.path()).unwrap();
+        assert!(d.total >= d.livre && d.total > 0, "{d:?}");
+        assert!(d.dos_servidores >= 64 * 1024, "{d:?}");
+        // Pasta que ainda não existe: o df da de cima, e nada ocupado.
+        let d = medir_disco(&pasta.path().join("ainda/nao")).unwrap();
+        assert_eq!(d.dos_servidores, 0);
+        assert!(d.total > 0);
     }
 
     #[test]

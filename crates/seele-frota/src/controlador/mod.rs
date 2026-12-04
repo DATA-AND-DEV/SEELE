@@ -9,13 +9,18 @@
 //!
 //! 1. a credencial tem de valer e ter `servidores_na_vps > 0`, e a conta tem de
 //!    estar abaixo da cota (os servidores dela que não estão apagados);
-//! 2. o servidor nasce no host de menor carga com folga ([`escolha`]); o
-//!    agente cria, e o convite de dono volta **só** na resposta a quem pediu;
+//! 2. o servidor nasce no host de menor carga com folga ([`escolha`]: tráfego,
+//!    servidores e **disco pelo pior caso**), com o teto de anexos do plano
+//!    ([`planos`]), que o agente grava com `seeled anexos` antes da primeira
+//!    subida; o convite de dono volta **só** na resposta a quem pediu;
 //! 3. sem folga, o controlador pede um host novo à Vultr (um de cada vez, e
 //!    nunca além de [`ConfigDoControlador::hosts_no_maximo`]) e responde
 //!    `criando`; o [`Controlador::passo`] coloca o servidor quando o host
 //!    registrar, e quem pediu busca o convite em
-//!    [`Controlador::consultar`].
+//!    [`Controlador::consultar`]. No máximo de hosts, o servidor espera na
+//!    fila (`criando`) até abrir lugar. E se ele não coube nem num host
+//!    **vazio**, um host novo do mesmo plano também não caberia: o
+//!    controlador diz isso no registro e não pede host.
 //!
 //! O convite fica no banco do controlador só até ser entregue, ou por 24 h,
 //! o que vier antes. O SEELE não guarda a chave do grupo: o servidor é cego.
@@ -41,6 +46,7 @@
 pub mod api;
 pub mod banco;
 pub mod escolha;
+pub mod planos;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -61,6 +67,7 @@ use crate::tls::{self, Alfinete, Identidade};
 use crate::vultr::{ClienteDaVultr, PedidoDeInstancia, ETIQUETA_DA_FROTA};
 use banco::{Banco, EstadoDoHost, Servidor};
 use escolha::{Candidato, Tetos};
+use planos::PlanosDaFrota;
 
 /// De quanto em quanto tempo o [`Controlador::passo`] roda.
 pub const INTERVALO_DO_PASSO: Duration = Duration::from_secs(30);
@@ -83,6 +90,11 @@ pub struct ConfigDoControlador {
     pub chave_do_servico: [u8; 32],
     /// Os tetos por host.
     pub tetos: Tetos,
+    /// O teto de anexos de cada servidor, pelo plano (`--planos`).
+    pub planos: PlanosDaFrota,
+    /// O que se reserva por servidor além dos anexos, no pior caso: o banco,
+    /// os perfis e os mods (que não têm teto total, ADR 0048).
+    pub reserva_por_servidor: u64,
     /// Depois de quantos dias vazio um host é devolvido.
     pub dias_para_devolver: u64,
     /// A carência, em dias: sem ninguém bancando, dorme depois disso; e é
@@ -111,9 +123,13 @@ pub struct ConfigDoControlador {
 }
 
 impl ConfigDoControlador {
-    /// Os padrões, desligada: São Paulo, `vc2-1c-2gb`, Debian 12, 20
-    /// servidores e 1,5 TB por host, devolver depois de 3 dias vazio,
-    /// carência de 7 dias, no máximo 5 hosts.
+    /// Os padrões, desligada: São Paulo, `vhp-1c-2gb` (High Performance,
+    /// 1 vCPU, 2 GB, 50 GB NVMe), Debian 12, 20 servidores e 1,5 TB por host,
+    /// 8 GiB de folga no disco, 1,5 GiB de reserva por servidor além dos
+    /// anexos (o teto de anexos sem `--planos` é o do Premium, 5 GiB),
+    /// devolver depois de 3 dias vazio, carência de 7 dias, no máximo 5
+    /// hosts. Num host de 50 GB o disco limita antes dos 20 servidores: ver
+    /// a conta no desenho.
     #[must_use]
     pub fn nova(chave_do_servico: [u8; 32]) -> Self {
         Self {
@@ -122,13 +138,16 @@ impl ConfigDoControlador {
             tetos: Tetos {
                 servidores_por_host: 20,
                 banda_do_mes_por_host: 1_500_000_000_000,
+                folga_do_disco: 8 << 30,
             },
+            planos: PlanosDaFrota::default(),
+            reserva_por_servidor: 3 << 29,
             dias_para_devolver: 3,
             carencia_dias: 7,
             hosts_no_maximo: 5,
             prazo_do_registro: 30 * 60,
             regiao: "sao".into(),
-            plano: "vc2-1c-2gb".into(),
+            plano: "vhp-1c-2gb".into(),
             os_id: 2136,
             porta_do_agente: crate::agente::PORTA_DO_AGENTE,
             portas: crate::agente::FAIXA_PADRAO,
@@ -331,6 +350,13 @@ impl Controlador {
             ultimos.insert(conta.clone(), agora);
         }
         let nome = nome_limpo(nome);
+        let (anexos, do_plano) = self.config.planos.anexos_de(&c.direitos);
+        if !do_plano {
+            eprintln!(
+                "seele-frota: os direitos da credencial não casam com plano nenhum do --planos; \
+                 o servidor nasce com o teto de anexos padrão"
+            );
+        }
         let id = IdDoServidor::sortear().map_err(falhou("sortear o id"))?;
         {
             // A cota e a anotação de uma vez só, com o banco na mão: dois
@@ -340,7 +366,7 @@ impl Controlador {
             {
                 return Err(SEM_COTA);
             }
-            b.novo_servidor(&id, &conta, &nome, agora)
+            b.novo_servidor(&id, &conta, &nome, anexos, agora)
                 .map_err(falhou("anotar o servidor"))?;
         }
         self.gravar_nas_contas(&id).await;
@@ -430,6 +456,21 @@ impl Controlador {
         self.agente(&host)
     }
 
+    /// O teto de anexos de um servidor (o padrão, para um anotado sem teto).
+    fn anexos_de(&self, s: &Servidor) -> u64 {
+        if s.anexos_teto > 0 {
+            s.anexos_teto
+        } else {
+            planos::ANEXOS_PADRAO
+        }
+    }
+
+    /// O pior caso de disco de um servidor: o teto de anexos mais a reserva.
+    fn pior_caso(&self, s: &Servidor) -> u64 {
+        self.anexos_de(s)
+            .saturating_add(self.config.reserva_por_servidor)
+    }
+
     /// Põe o servidor num host, se algum tem folga; senão, pede um host novo.
     async fn colocar(&self, id: &IdDoServidor, relatorio: &mut Relatorio) {
         let _vez = self.colocacao.lock().await;
@@ -453,10 +494,38 @@ impl Controlador {
                         .max(h.servidores_no_agente),
                     banda_do_mes: h.banda_do_mes,
                     cpu_por_mil: h.cpu_por_mil,
+                    disco: h.disco,
+                    comprometido: b
+                        .comprometido(
+                            &h.id,
+                            planos::ANEXOS_PADRAO,
+                            self.config.reserva_por_servidor,
+                        )
+                        .unwrap_or(u64::MAX),
                 })
                 .collect();
-            let escolhido = escolha::escolher(&candidatos, &self.config.tetos)
+            let pior_caso = self.pior_caso(&servidor);
+            let escolhido = escolha::escolher(&candidatos, &self.config.tetos, pior_caso)
                 .and_then(|c| hosts.iter().find(|h| h.id == c.id).cloned());
+            if escolhido.is_none() {
+                // Um host vazio, medido, onde ele não coube: um host novo do
+                // mesmo plano seria igual. Pedir só gastaria dinheiro (e o
+                // vazio volta para a Vultr em `dias_para_devolver`).
+                if let Some(vazio) = candidatos
+                    .iter()
+                    .find(|c| c.comprometido == 0 && c.disco.total > 0)
+                {
+                    relatorio.acoes.push(format!(
+                        "servidor {id}: o pior caso ({} MiB) não cabe nem no host vazio {} \
+                         ({} MiB livres, {} MiB de folga); nenhum host novo do mesmo plano",
+                        pior_caso >> 20,
+                        vazio.id,
+                        vazio.disco.livre >> 20,
+                        self.config.tetos.folga_do_disco >> 20,
+                    ));
+                    return;
+                }
+            }
             (servidor, escolhido)
         };
         let Some(host) = escolhido else {
@@ -474,6 +543,7 @@ impl Controlador {
             dono: servidor.conta.clone(),
             ip_publico: ip,
             rotulo: servidor.nome.clone(),
+            anexos_teto: self.anexos_de(&servidor),
         };
         match agente.ordem(&ordem).await {
             Ok(RespostaDoAgente::Criado {
@@ -712,6 +782,14 @@ impl Controlador {
                     .banco()
                     .host_registrado(&host.id, &ip.to_string(), &alfinete.em_hex());
                 r.acoes.push(format!("host {} registrado ({ip})", host.id));
+                // A primeira carga já: sem o disco medido, o host não recebe
+                // servidor, e o mesmo passo pediria outro host à toa.
+                let registrado = self.banco().host(&host.id).ok().flatten();
+                if let Some(agente) = registrado.as_ref().and_then(|h| self.agente(h)) {
+                    if let Ok(carga) = agente.carga().await {
+                        let _ = self.banco().carga(&host.id, &carga, agora);
+                    }
+                }
             }
             Err(ErroDoAgente::ProvaErrada) => {
                 r.acoes.push(format!(

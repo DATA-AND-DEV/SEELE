@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use seele_frota::contas::{ChaveDaFrota, ClienteDasContas};
 use seele_frota::controlador::banco::Banco;
+use seele_frota::controlador::planos::PlanosDaFrota;
 use seele_frota::controlador::{api, ConfigDoControlador, Controlador, INTERVALO_DO_PASSO};
 use seele_frota::segredo::Segredo;
 use seele_frota::tls::Identidade;
@@ -30,7 +31,13 @@ fn uso() {
     println!("  --contas <url>                  a raiz do serviço de contas (rota /interno)");
     println!("  --vultr <url>                   padrão {API_DA_VULTR}");
     println!("  --token-arquivo <arquivo>       o token da Vultr; sem isto, ${VARIAVEL_DO_TOKEN}");
-    println!("  --regiao <id> --plano <id> --os <id>   padrão sao, vc2-1c-2gb, 2136 (Debian 12)");
+    println!("  --regiao <id> --plano <id> --os <id>   padrão sao, vhp-1c-2gb, 2136 (Debian 12)");
+    println!("  --planos <arquivo>              o planos.toml das contas: o teto de anexos de");
+    println!("                                  cada servidor (sem isto, 5 GiB para todos)");
+    println!(
+        "  --reserva-por-servidor <MiB>    padrão 1536 (banco, perfis e mods, além dos anexos)"
+    );
+    println!("  --folga-do-disco <GiB>          padrão 8 (livre em cada host no pior caso)");
     println!("  --servidores-por-host <n>       padrão 20");
     println!("  --banda-por-host <GB>           padrão 1500 (por mês, entrada e saída)");
     println!("  --dias-para-devolver <n>        padrão 3");
@@ -98,6 +105,16 @@ fn ler_opcoes(argumentos: &[String]) -> Opcoes {
             }
             "--token-arquivo" => token_arquivo = Some(PathBuf::from(valor)),
             "--regiao" => config.regiao = valor.clone(),
+            "--planos" => {
+                config.planos = PlanosDaFrota::do_arquivo(std::path::Path::new(valor))
+                    .unwrap_or_else(|e| sair(&e));
+            }
+            "--reserva-por-servidor" => {
+                config.reserva_por_servidor = numero(valor).saturating_mul(1 << 20);
+            }
+            "--folga-do-disco" => {
+                config.tetos.folga_do_disco = numero(valor).saturating_mul(1 << 30);
+            }
             "--plano" => config.plano = valor.clone(),
             "--os" => {
                 config.os_id =

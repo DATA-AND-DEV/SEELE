@@ -90,6 +90,24 @@ pub struct Carga {
     /// A carga média do último minuto por núcleo, em milésimos (1000 = um
     /// núcleo inteiro ocupado em média).
     pub cpu_por_mil: u32,
+    /// O disco do host. Um agente que não mediu manda zeros (ou nada, se é
+    /// de antes deste campo), e o controlador não põe servidor nenhum num
+    /// host sem disco medido.
+    #[serde(default)]
+    pub disco: Disco,
+}
+
+/// O disco onde moram as pastas dos servidores, em bytes, do ponto de vista
+/// do usuário `seele` (sem os blocos que o ext4 guarda para o root).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Disco {
+    /// O que o usuário `seele` pode usar ao todo: ocupado + livre.
+    pub total: u64,
+    /// O que ainda está livre para ele.
+    pub livre: u64,
+    /// O que as pastas dos servidores ocupam hoje (banco, anexos, mods,
+    /// perfis), somadas.
+    pub dos_servidores: u64,
 }
 
 /// Em que pé um servidor está no host.
@@ -130,6 +148,11 @@ pub enum Ordem {
         ip_publico: IpAddr,
         /// A observação do convite (o nome que a pessoa deu), curta.
         rotulo: String,
+        /// O teto de anexos do servidor, em bytes (ADR 0027), que vem do
+        /// plano. O agente o grava com `seeled anexos` antes da primeira
+        /// subida. Obrigatório: um agente que não o lesse deixaria o servidor
+        /// no padrão de 1 GiB sem ninguém saber.
+        anexos_teto: u64,
     },
     /// Para (volta quando o host reiniciar).
     Parar {
