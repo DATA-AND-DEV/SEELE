@@ -259,6 +259,12 @@
   width: 100%;
   max-width: none;
   min-height: 0;
+  /* A largura pedida vem em linha (`flex: 0 0 300px`, `mods-superficies.js`):
+     no palco do celular, que é uma coluna, ela vira a altura. Em pé cabe; com
+     o celular deitado o painel tem uns 216 px, e a folha passava por cima do
+     topo (52 px fora da tela, com o título e o ✕). Aqui ela encolhe até o
+     alto do painel, e o corpo rola por dentro. */
+  flex-shrink: 1 !important;
   border-top: 2px solid var(--seele-laranja-nerv);
 }
 

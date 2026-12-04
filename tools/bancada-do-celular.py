@@ -3684,7 +3684,8 @@ def superficies_deitado(pg: Page) -> list[str]:
     """As áreas seguras **laterais** (`superficies.garantias-do-produto[6]`; a
     auditoria do v6, tabela 7): deitado, a ilha do iPhone vai para um lado, e
     o aparelho declara 47 px de cada lado. Nenhum texto nem controle de uma
-    superfície de MOD fica dentro deles."""
+    superfície de MOD fica dentro deles. E nenhuma passa do topo da tela: o
+    título e o ✕ ficam à vista."""
     falhas = []
     pg.evaluate("""() => { document.documentElement.style.setProperty('--cel-seguro-esq', '47px');
                            document.documentElement.style.setProperty('--cel-seguro-dir', '47px'); }""")
@@ -3706,6 +3707,17 @@ def superficies_deitado(pg: Page) -> list[str]:
         }""", seletor)
         if fora:
             falhas.append(f"deitado, {nome} desenha na área segura lateral: {fora}")
+        # E em cima: a folha subia do pé com a altura de 300 px que a largura
+        # pedida dava (`flex: 0 0 300px`, em linha), num painel de 216, e o
+        # título e o ✕ ficavam acima da tela.
+        cima = pg.evaluate("""(seletor) => {
+            const r = [...document.querySelectorAll(seletor)].filter((e) => e.checkVisibility()).at(-1);
+            if (!r) return null;
+            const topo = (e) => e ? Math.round(e.getBoundingClientRect().top) : null;
+            return { superficie: topo(r), titulo: topo(r.querySelector('.superficie-de-mod-titulo')), sair: topo(r.querySelector('.superficie-de-mod-sair')) };
+        }""", seletor)
+        if cima and any(v is not None and v < 0 for v in cima.values()):
+            falhas.append(f"deitado, {nome} passa do topo da tela (o título ou o ✕ fora de vista): {cima}")
         pg.evaluate("() => superficiesDoMod({ id: 'teste/bancada' }, modsCarregados.get('teste/bancada')).soltarTudo()")
         esperar_quadro(pg)
     return falhas
