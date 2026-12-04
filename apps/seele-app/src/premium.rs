@@ -18,7 +18,14 @@
 //!   credencial é perguntada na hora em que o direto não abriu, e sem ela (ou
 //!   com a chave desligada) o degrau não pede nada a ninguém.
 //!
-//! **A credencial nunca atravessa a webview**: a tela só vê o resumo.
+//! - **O selo do perfil** («Premium», «Premium · Beta tester»): [`meu_selo`]
+//!   diz à tela o selo desta conta e se ele vai aos servidores (a escolha
+//!   «Mostrar o selo no perfil», nas preferências deste aparelho);
+//!   [`selo_a_publicar`] dá o transporte que a sessão publica. O núcleo pede,
+//!   confere e renova o selo (`seele_ffi::conta::premium`).
+//!
+//! **A credencial nunca atravessa a webview**: a tela só vê o resumo. O
+//! transporte do selo atravessa só de volta ao núcleo, nunca à tela.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,6 +75,59 @@ fn tela_de(
         frota_configurada,
         pode_hospedar_na_vps: premium.pode_hospedar_na_vps() && frota_configurada,
     }
+}
+
+/// O selo desta conta, para CONFIGURAÇÕES › CONTA e o «Seu perfil».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct TelaDoSelo {
+    /// `premium`, `premium_beta`, ou `None` sem selo.
+    pub tipo: Option<&'static str>,
+    /// «Premium» ou «Premium · Beta tester»; vazio sem selo.
+    pub nome: &'static str,
+    /// Se o selo vai ao perfil nos servidores (a escolha da pessoa).
+    pub mostrar: bool,
+}
+
+/// O nome de um tipo de selo para a tela, o mesmo de
+/// `seele_core::perfil::SeloNaTela`.
+fn tipo_na_tela(tipo: seele_ffi::selo_do_perfil::TipoDoSelo) -> &'static str {
+    match tipo {
+        seele_ffi::selo_do_perfil::TipoDoSelo::Premium => "premium",
+        seele_ffi::selo_do_perfil::TipoDoSelo::PremiumBeta => "premium_beta",
+    }
+}
+
+/// **O selo desta conta, agora.** Nunca falha: sem conta, sem assinatura
+/// própria ou sem rede, sem selo.
+pub(crate) async fn meu_selo(conta: &ContaDoApp, config: &str, mostrar: bool) -> TelaDoSelo {
+    let selo = match conta.conta(config) {
+        Ok(conta) => conta.selo_do_perfil().await,
+        Err(_) => None,
+    };
+    TelaDoSelo {
+        tipo: selo.as_ref().map(|s| tipo_na_tela(s.tipo)),
+        nome: selo.as_ref().map_or("", |s| s.tipo.nome_acessivel()),
+        mostrar,
+    }
+}
+
+/// **O transporte que a sessão publica**: o selo desta conta, se a pessoa
+/// quer mostrá-lo; `None` (que tira o selo do servidor) se não quer, se não há
+/// conta ou se não há selo.
+pub(crate) async fn selo_a_publicar(
+    conta: &ContaDoApp,
+    config: &str,
+    mostrar: bool,
+) -> Option<String> {
+    if !mostrar {
+        return None;
+    }
+    conta
+        .conta(config)
+        .ok()?
+        .selo_do_perfil()
+        .await
+        .map(|selo| selo.transporte)
 }
 
 /// Quanto se espera a frota criar um host novo.

@@ -12648,6 +12648,76 @@ async fn estado_do_premium(
     Ok(premium::estado(&conta, &config_dir(&app)).await)
 }
 
+/// **Os selos do perfil que valem agora** nesta sessão (protocolo 18): os que
+/// o servidor devolveu, conferidos no núcleo contra a chave do serviço oficial
+/// e o relógio (`Connection::selos`). A tela os relê com os perfis, quando o
+/// `perfis_revision` anda. Vazio num servidor 17.
+#[tauri::command]
+fn selos(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<sessoes::NaSessao<Vec<seele_ffi::perfis::SeloNaTela>>, ConnectionError> {
+    let conexao = session.conexao(carimbo)?;
+    Ok(sessoes::NaSessao::de(
+        &conexao,
+        session.geracao(),
+        conexao.selos(),
+    ))
+}
+
+/// **Publica o selo desta conta** no servidor desta janela, ou o tira quando
+/// a pessoa escolheu não mostrá-lo, quando não há conta ou quando a conta não
+/// tem selo (`premium::selo_a_publicar`). Nada sai quando o servidor já guarda
+/// o mesmo, então a tela chama isto a cada releitura dos perfis.
+///
+/// # Errors
+///
+/// `ServidorAntigo` num servidor 17 (a tela cala), `NotConnected`.
+#[tauri::command]
+async fn publicar_selo(
+    app: AppHandle,
+    session: State<'_, Session>,
+    conta: State<'_, conta::ContaDoApp>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    let selo = premium::selo_a_publicar(&conta, &config_dir(&app), mostrar).await;
+    session
+        .conexao(carimbo)?
+        .publicar_selo(selo)
+        .map_err(Into::into)
+}
+
+/// **O selo desta conta**, para CONFIGURAÇÕES › CONTA e o «Seu perfil»: qual
+/// é, e se ele vai aos servidores. Nunca falha: sem conta ou sem selo, `tipo`
+/// vem `null`.
+#[tauri::command]
+async fn meu_selo(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+) -> Result<premium::TelaDoSelo, String> {
+    let mostrar = preferencias(&app).is_none_or(|p| p.mostrar_selo());
+    Ok(premium::meu_selo(&conta, &config_dir(&app), mostrar).await)
+}
+
+/// **«Mostrar o selo no perfil»** (CONFIGURAÇÕES › CONTA): guarda a escolha
+/// neste aparelho. O serviço não sabe dela; quem a cumpre é
+/// [`publicar_selo`], na próxima releitura dos perfis de cada servidor.
+///
+/// # Errors
+///
+/// `"disco"` quando a escolha não foi guardada.
+#[tauri::command]
+fn escolher_mostrar_selo(app: AppHandle, mostrar: bool) -> Result<(), String> {
+    preferencias(&app)
+        .ok_or_else(|| "disco".to_owned())?
+        .set_mostrar_selo(mostrar)
+        .map_err(|erro| {
+            tracing::warn!(erro = %format!("{erro:#}"), "a escolha do selo não foi guardada");
+            "disco".to_owned()
+        })
+}
+
 /// **«Na VPS do SEELE»**: pede o servidor à frota e devolve o convite de
 /// dono, por onde a tela entra como dono. Só com a chave geral ligada, cota e
 /// frota; sem isso, `"premium_em_breve"` e nada vai à rede.
@@ -15503,6 +15573,10 @@ fn main() {
             testar_nuvem_cloudflare,
             conta_estado,
             estado_do_premium,
+            selos,
+            publicar_selo,
+            meu_selo,
+            escolher_mostrar_selo,
             hospedar_na_vps_do_seele,
             resolver_nome,
             conta_definir_url,

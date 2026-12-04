@@ -5080,6 +5080,18 @@
           <button id="conta-sair" class="botao-fantasma" type="button">Sair da conta</button>
         </div>
         <p id="conta-sair-nota" class="nota"></p>
+        <!-- **O selo do perfil** (2.0.2): só com um selo, que é só de quem
+             assina o Premium. A escolha vale neste aparelho e é cumprida pelo
+             `publicar_selo` de cada servidor aberto (`perfis.js`). -->
+        <div id="conta-selo" class="conta-selo" hidden>
+          <h4 class="rotulo">Selo do perfil</h4>
+          <p id="conta-selo-qual" class="conta-selo-qual"></p>
+          <label class="server-marcar" for="conta-selo-mostrar">
+            <input id="conta-selo-mostrar" type="checkbox" role="switch" checked>
+            <span>Mostrar o selo no perfil</span>
+          </label>
+          <p id="conta-selo-nota" class="nota"></p>
+        </div>
       </div>
     </div>
   </div>

@@ -5326,6 +5326,11 @@ const FRASES_DA_CONTA = Object.freeze({
   criarNota: "Criar a conta usa a identidade deste computador: o seu código continua o mesmo.",
   // Decisão H.
   sairNota: "Sair da conta para a sincronização. A sua identidade e o seu código continuam neste computador.",
+  // O selo do perfil (2.0.2), com o nome que o núcleo dá («Premium» ou
+  // «Premium · Beta tester»).
+  seloNota: "Quem estiver nos seus servidores vê o selo ao lado do seu nome. Vale neste aparelho.",
+  seloEscondido: "O selo não aparece para ninguém. Ele continua seu.",
+  seloNaoGuardado: "Não deu para guardar a escolha neste aparelho.",
   saiu: "Você saiu da conta. Este computador continua sendo você.",
   criada: "Conta criada. Mandamos um e-mail de confirmação.",
   confirmado: "E-mail confirmado. Agora é só entrar.",

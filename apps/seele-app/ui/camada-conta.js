@@ -190,8 +190,46 @@ async function desenharConta() {
     statusDaConta(fraseDaContaRecusada(falha), "erro");
     return;
   }
-  if (contaEmMaos?.estado.entrou) desenharAparelhos().catch((falha) => console.warn("conta:", falha));
+  if (contaEmMaos?.estado.entrou) {
+    desenharAparelhos().catch((falha) => console.warn("conta:", falha));
+    desenharSeloDaConta().catch((falha) => console.warn("selo:", falha));
+  } else {
+    $("conta-selo").hidden = true;
+  }
 }
+
+/**
+ * **O selo do perfil** (2.0.2): qual é, e a escolha «Mostrar o selo no
+ * perfil». Sem selo (sem Premium, ou o serviço sem resposta e nenhum guardado)
+ * o bloco não aparece: não há o que esconder.
+ */
+async function desenharSeloDaConta() {
+  const selo = typeof lerMeuSelo === "function" ? await lerMeuSelo() : await invoke("meu_selo");
+  const bloco = $("conta-selo");
+  bloco.hidden = !selo?.tipo;
+  if (!selo?.tipo) return;
+  const marca = marcaDoSelo(selo);
+  $("conta-selo-qual").replaceChildren(...(marca ? [marca] : []));
+  $("conta-selo-mostrar").checked = Boolean(selo.mostrar);
+  $("conta-selo-nota").textContent = selo.mostrar ? FRASES_DA_CONTA.seloNota : FRASES_DA_CONTA.seloEscondido;
+}
+
+$("conta-selo-mostrar").addEventListener("change", async (evento) => {
+  const mostrar = evento.target.checked;
+  try {
+    await invoke("escolher_mostrar_selo", { mostrar });
+  } catch (falha) {
+    console.warn("escolher_mostrar_selo:", falha);
+    evento.target.checked = !mostrar;
+    $("conta-selo-nota").textContent = FRASES_DA_CONTA.seloNaoGuardado;
+    return;
+  }
+  $("conta-selo-nota").textContent = mostrar ? FRASES_DA_CONTA.seloNota : FRASES_DA_CONTA.seloEscondido;
+  // O servidor da vista recebe a escolha agora; os outros, na próxima leitura
+  // dos perfis de cada um (ou na publicação de hora em hora).
+  if (typeof lerMeuSelo === "function") lerMeuSelo();
+  if (typeof publicarOSelo === "function") publicarOSelo();
+});
 
 /** A lista de aparelhos conectados. */
 async function desenharAparelhos(lista) {

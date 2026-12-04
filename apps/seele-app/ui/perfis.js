@@ -17,6 +17,12 @@
 //   campos do perfil: a abertura, a saída única e o SALVAR moram lá; o que é do
 //   perfil — os campos, a prévia, as imagens, as recusas por campo — mora aqui.
 //
+// E **o selo do perfil** (2.0.2): «Premium» ou «Premium · Beta tester», ao
+// lado do nome no cartão, na lista de pessoas e no «Seu perfil». O núcleo já
+// conferiu cada selo contra a chave do serviço de contas e o relógio (o
+// `selos` só devolve os que valem); aqui ele só é desenhado, e o próprio é
+// publicado a cada leitura (`publicar_selo`, que não envia nada repetido).
+//
 // **Num servidor 0.18 nada disto aparece.** O `perfis_revision` fica em zero
 // (o servidor 11 não manda `Perfis`), o armazém fica vazio, e o MOD PERFIS,
 // que ali ainda roda, segue desenhando pelas contribuições como sempre.
@@ -49,7 +55,22 @@ const perfisOficiais = {
   pendencia: [],
   /** Quem usa esta janela, no servidor da vista. */
   me: null,
+  /** `String(pessoa)` → `{ tipo, nome }`, os selos que valem (`selos`, 2.0.2). */
+  selos: new Map(),
 };
+
+/**
+ * **O selo desta conta**, como o `meu_selo` o deu: `{ tipo, nome, mostrar }`,
+ * ou `null` antes da primeira leitura. É o que o «Seu perfil» mostra fora de
+ * um servidor (o perfil padrão) e o que CONFIGURAÇÕES › CONTA oferece esconder.
+ */
+let meuSeloDaConta = null;
+
+/** De quanto em quanto tempo o próprio selo é publicado de novo, mesmo parado. */
+const RENOVAR_O_SELO_MS = 60 * 60 * 1000;
+
+/** O relógio da publicação de hora em hora (`publicarOSelo`), ou `null`. */
+let renovacaoDoSelo = null;
 
 /**
  * **As imagens, pelo hash** — o endereço delas, que não muda: a mesma imagem
@@ -219,6 +240,7 @@ async function lerOsPerfis() {
   const novo = new Map();
   for (const perfil of Array.isArray(lista) ? lista : []) novo.set(String(perfil.pessoa), perfil);
   perfisOficiais.porPessoa = novo;
+  await lerOsSelos();
   agendarRedesenhoDosPerfis();
   avisarQuemEsperaOPerfil();
   // **O perfil padrão** (`perfil-padrao.js`): com a lista nova, a conferência
@@ -230,9 +252,108 @@ async function lerOsPerfis() {
   }
 }
 
+// ------------------------------------------------------------ o selo do perfil
+
+/**
+ * **Os selos da sessão**, relidos com os perfis (um `SeloDoMembro` sobe o
+ * mesmo `perfis_revision`), e o próprio publicado em seguida. Um servidor 17
+ * devolve a lista vazia e recusa a publicação com `ServidorAntigo`: os dois
+ * calam. Nunca falha: um selo que não veio é um nome sem selo.
+ */
+async function lerOsSelos() {
+  let lista = [];
+  try {
+    lista = await invoke("selos");
+  } catch (falha) {
+    console.warn("selos:", falha);
+  }
+  const novo = new Map();
+  for (const selo of Array.isArray(lista) ? lista : []) novo.set(String(selo.pessoa), { tipo: selo.tipo, nome: selo.nome });
+  perfisOficiais.selos = novo;
+  publicarOSelo();
+}
+
+/**
+ * **Publica o próprio selo** no servidor da vista, ou o tira (a escolha
+ * «Mostrar o selo no perfil», ou sem selo). O Rust confere o que o servidor já
+ * guarda e não envia o mesmo de novo, então chamar a cada leitura é barato.
+ */
+async function publicarOSelo() {
+  if (!perfisOficiais.disponivel) return;
+  // O selo vence em sete dias e o núcleo o renova um dia antes: a publicação
+  // de hora em hora leva o renovado aos servidores abertos mesmo sem ninguém
+  // mexer nos perfis. Armada na primeira publicação, e não ao carregar.
+  if (renovacaoDoSelo === null && typeof setInterval === "function") {
+    renovacaoDoSelo = setInterval(() => publicarOSelo(), RENOVAR_O_SELO_MS);
+  }
+  try {
+    await invoke("publicar_selo");
+  } catch (falha) {
+    if (falha === "ServidorAntigo" || falha?.ServidorAntigo !== undefined) return;
+    console.warn("publicar_selo:", falha);
+  }
+}
+
+/** O selo que vale para `id` nesta sessão, `{ tipo, nome }`, ou `null`. */
+function seloDe(id) {
+  if (id === null || id === undefined || id === "") return null;
+  return perfisOficiais.selos.get(String(id)) ?? null;
+}
+
+/** Relê o selo desta conta (`meu_selo`) e redesenha quem o mostra. */
+async function lerMeuSelo() {
+  try {
+    meuSeloDaConta = await invoke("meu_selo");
+  } catch (falha) {
+    console.warn("meu_selo:", falha);
+    return meuSeloDaConta;
+  }
+  agendarRedesenhoDosPerfis();
+  return meuSeloDaConta;
+}
+
+/**
+ * **O selo, desenhado.** `selo` é `{ tipo, nome }`. Na forma `"icone"` (a
+ * lista de pessoas), só o glifo, com o nome no `aria-label` do desenho e no
+ * `title` da caixa — sem texto dentro, para a busca da lista, que lê o
+ * `textContent` do nome, não achar «Premium» em quem tem o selo; na
+ * forma `"pastilha"` (o cartão, o «Seu perfil», a conta), o glifo e o nome
+ * escrito, e o glifo calado. Um tipo desconhecido não desenha nada.
+ */
+function marcaDoSelo(selo, forma = "pastilha") {
+  if (!selo || (selo.tipo !== "premium" && selo.tipo !== "premium_beta") || !selo.nome) return null;
+  const beta = selo.tipo === "premium_beta";
+  const nomeDoGlifo = beta ? "selo-beta" : "selo";
+  if (forma === "icone") {
+    const caixa = elemento("span", "selo-icone");
+    caixa.dataset.selo = selo.tipo;
+    caixa.title = selo.nome;
+    caixa.append(glifo(nomeDoGlifo, selo.nome));
+    return caixa;
+  }
+  const pastilha = elemento("span", "selo-pastilha");
+  pastilha.dataset.selo = selo.tipo;
+  pastilha.append(glifo(nomeDoGlifo), elemento("span", "selo-pastilha-nome", selo.nome));
+  return pastilha;
+}
+
+/**
+ * O selo que o «Seu perfil» mostra na prévia: o que esta sessão tem para mim
+ * (o que os outros veem); fora de um servidor, o da conta, se a pessoa quer
+ * mostrá-lo.
+ */
+function seloDoEditor(modo) {
+  if (modo !== "padrao") {
+    const daSessao = seloDe(perfisOficiais.me);
+    if (daSessao) return daSessao;
+  }
+  return meuSeloDaConta?.mostrar && meuSeloDaConta.tipo ? meuSeloDaConta : null;
+}
+
 /** A sessão acabou: o armazém da próxima começa vazio. As imagens ficam (o hash é o endereço). */
 function esquecerOsPerfis() {
   perfisOficiais.porPessoa = new Map();
+  perfisOficiais.selos = new Map();
   perfisOficiais.marca = null;
   perfisOficiais.relerDepois = false;
   perfisOficiais.disponivel = false;
@@ -322,7 +443,7 @@ function linhaDoPerfil(perfil) {
  *
  * `perfil` é o do armazém, ou o rascunho do editor (a prévia viva).
  */
-function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = false, comBio = true, apelido: apelidoDado = null, tag: tagDada = null, imagens = null } = {}) {
+function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = false, comBio = true, apelido: apelidoDado = null, tag: tagDada = null, imagens = null, selo = seloDe(id) } = {}) {
   // `apelido` e `imagens` são do **perfil padrão** (`perfil-padrao.js`), que
   // não é de pessoa nenhuma de servidor nenhum: o apelido vem do campo, e a
   // foto e a capa, dos `data:` que esta máquina guarda. Na prévia do editor
@@ -361,6 +482,10 @@ function montarCartaoDoPerfil(id, { perfil = perfilOficial(id), comoBotao = fals
     elemento("span", "perfil-cartao-apelido", tag ? `${apelido}#${tag}` : apelido),
   );
   if (String(id) === String(perfisOficiais.me)) nomes.append(elemento("span", "perfil-cartao-voce", FRASES_DOS_PERFIS.voce));
+  // O selo (2.0.2) embaixo do apelido, com o nome escrito: no cartão há lugar
+  // para a palavra, e ela diz o que a forma só sugere.
+  const marca = marcaDoSelo(selo);
+  if (marca) nomes.append(marca);
   const corpo = elemento("span", "perfil-cartao-corpo");
   corpo.append(foto, nomes);
   const linha = linhaDoPerfil(perfil);
@@ -689,6 +814,8 @@ function prepararOEditorDoPerfil(snapshot, apelido, padrao = null) {
   editorDoPerfil.apelido = apelido ?? "";
   editorDoPerfil.nomeNoCampo = editorDoPerfil.apelido;
   editorDoPerfil.estadoDaImagem = { Foto: "", Capa: "" };
+  // O selo da conta para a prévia (2.0.2): chega depois, e redesenha.
+  if (oficial) lerMeuSelo();
   const raiz = $("perfil");
   raiz.dataset.oficial = oficial ? "sim" : "nao";
   raiz.dataset.modo = modo;
@@ -781,11 +908,13 @@ function atualizarEditorDoPerfil() {
       perfil: rascunho,
       apelido: $("perfil-apelido").value.trim() || editorDoPerfil.apelido || "?",
       imagens: { foto: imagens.foto?.url || null, capa: imagens.capa?.url || null },
+      selo: seloDoEditor("padrao"),
     })
     : montarCartaoDoPerfil(me, {
       perfil: rascunho,
       apelido: $("perfil-apelido").value.trim() || editorDoPerfil.apelido || "?",
       tag: apelidoETagDe(me).tag,
+      selo: seloDoEditor("servidor"),
     });
   previa.replaceChildren(cartao);
   for (const lado of ["Foto", "Capa"]) desenharBlocoDaImagem(lado, imagens);

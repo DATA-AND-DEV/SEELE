@@ -4369,7 +4369,15 @@ function linhaNativaDoRoster(pessoa, temAudio, comoDetalhe = false) {
   // apelido com a tag — fica a um toque, no título da ficha da pessoa.
   // A linha que um MOD apresenta é outra regra, e continua: lá o apelido
   // verificável fica fora do cartão (`linhaSubstituida`).
-  identidade.append(nomeDaPessoa(pessoa, nomeNaLinha(pessoa, oficial)));
+  const nomeDaLinha = nomeDaPessoa(pessoa, nomeNaLinha(pessoa, oficial));
+  // O selo do perfil (2.0.2), dentro do nome e logo depois dele: só o glifo,
+  // com o nome («Premium», «Premium · Beta tester») no `aria-label` e no
+  // `title`. Dentro, e não ao lado: as grades da linha (`fidelidade-2.css`,
+  // `celular-sessao.css`) dão lugar a cada filho da identidade, e um filho a
+  // mais cairia na coluna do glifo da tela. A palavra inteira fica no cartão.
+  const selo = typeof seloDe === "function" ? marcaDoSelo(seloDe(pessoa.id), "icone") : null;
+  if (selo) nomeDaLinha.append(selo);
+  identidade.append(nomeDaLinha);
   // A situação embaixo do nome, como no protótipo aprovado da 2.0: na chamada,
   // compartilhando a tela, disponível (à vista só no computador,
   // `fidelidade-2.css`). Nunca «falando»: quem fala ganha o contorno da linha,

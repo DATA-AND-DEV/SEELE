@@ -146,6 +146,45 @@ button.perfil-cartao:focus-visible { outline: 3px solid var(--seele-laranja-hove
   overflow-wrap: anywhere;
 }
 .perfil-cartao-voce { color: var(--seele-laranja-nerv); }
+
+/* **O selo do perfil** (2.0.2). O «Premium» na cor da marca, cheio; o
+   «Premium · Beta tester» no osso, só com o contorno: a mesma família, mais
+   quieta, e diferente pela forma (o glifo) e não só pela cor. Sem azul: o
+   azul é o da identidade verificada, e um selo pago não é isso. */
+.selo-pastilha {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px 1px 5px;
+  border: var(--seele-b) solid var(--seele-laranja-nerv);
+  border-radius: 999px;
+  background: var(--seele-laranja-fraco);
+  color: var(--seele-laranja-nerv);
+  font-family: var(--seele-mono);
+  font-size: var(--seele-t-micro);
+  line-height: 16px;
+  white-space: nowrap;
+}
+.selo-pastilha > .glifo { width: 13px; height: 13px; vertical-align: 0; }
+.selo-pastilha-nome { overflow: hidden; text-overflow: ellipsis; }
+.selo-pastilha[data-selo="premium_beta"] {
+  border-color: var(--seele-linha-forte);
+  background: transparent;
+  color: var(--seele-osso-apagado);
+}
+.selo-pastilha[data-selo="premium_beta"] > .glifo { color: var(--seele-osso); }
+/* Na linha da lista de pessoas: só o glifo, dentro do nome, logo depois dele. */
+.selo-icone {
+  display: inline-flex;
+  margin-left: 5px;
+  vertical-align: -0.15em;
+  color: var(--seele-laranja-nerv);
+}
+.selo-icone > .glifo { width: 13px; height: 13px; vertical-align: 0; }
+.selo-icone[data-selo="premium_beta"] { color: var(--seele-osso-apagado); }
+/* CONFIGURAÇÕES › CONTA: o selo que a conta tem, antes da escolha. */
+.conta-selo { margin-top: 16px; }
+.conta-selo-qual { margin: 6px 0 8px; }
 .perfil-cartao-linha {
   grid-column: 1 / -1;
   font-size: 13px;

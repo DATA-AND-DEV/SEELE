@@ -436,6 +436,32 @@ const GLIFOS = {
       },
     ],
   ],
+
+  // **Os selos do perfil** (2.0.2): a roseta de doze pontas do lacre, a forma
+  // que todo mundo lê como «selo» sem precisar de palavra. Os dois diferem
+  // pela **forma**, e não só pela cor (`06-clientes-gui.md`): o «Premium» é a
+  // roseta cheia com o visto vazado; o «Premium · Beta tester», a roseta só no
+  // contorno com um ponto no meio, mais quieta. O nome vem sempre junto, no
+  // `aria-label` ou no texto ao lado.
+  //
+  // O visto do cheio é recortado pela regra par-ímpar, e não pintado por
+  // cima: assim ele é o fundo, qualquer que seja o fundo.
+  selo: [
+    [
+      "path",
+      {
+        d: "M8 1L9.48 2.49L11.5 1.94L12.03 3.97L14.06 4.5L13.51 6.52L15 8L13.51 9.48L14.06 11.5L12.03 12.03L11.5 14.06L9.48 13.51L8 15L6.52 13.51L4.5 14.06L3.97 12.03L1.94 11.5L2.49 9.48L1 8L2.49 6.52L1.94 4.5L3.97 3.97L4.5 1.94L6.52 2.49ZM5.1 8.3l1.9 1.9 3.9-4.1l0.9 0.9-4.8 5-2.8-2.8Z",
+        "fill-rule": "evenodd",
+      },
+    ],
+  ],
+  "selo-beta": [
+    [
+      "path",
+      { d: "M8 1.6L9.35 2.98L11.2 2.46L11.68 4.32L13.54 4.8L13.02 6.65L14.4 8L13.02 9.35L13.54 11.2L11.68 11.68L11.2 13.54L9.35 13.02L8 14.4L6.65 13.02L4.8 13.54L4.32 11.68L2.46 11.2L2.98 9.35L1.6 8L2.98 6.65L2.46 4.8L4.32 4.32L4.8 2.46L6.65 2.98Z", fill: "none", stroke: "currentColor", "stroke-width": "1.2", "stroke-linejoin": "round" },
+    ],
+    ["circle", { cx: "8", cy: "8", r: "1.9" }],
+  ],
 };
 
 /**

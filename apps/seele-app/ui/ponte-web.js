@@ -254,6 +254,7 @@ const RECUSAS_NOMEADAS = new Map([
   ["conta_sincronizar", RECUSA_CONTA_DO_APP],
   ["conta_sugerir_palavra", RECUSA_CONTA_DO_APP],
   ["conta_trocar_senha", RECUSA_CONTA_DO_APP],
+  ["escolher_mostrar_selo", RECUSA_CONTA_DO_APP],
   // CONTA-APP-FIM
 ]);
 
@@ -386,6 +387,12 @@ const COMANDOS_DA_PONTE = new Set([
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
   "imagem_do_perfil",
+  // O selo do perfil (2.0.2): os selos que valem, pelo `.wasm` da sessão, que
+  // os confere como o desktop. Publicar e o próprio selo são da conta do app,
+  // que a página não tem: `publicar_selo` não manda nada (como o desktop sem
+  // conta, que só tiraria um selo que a página nunca pôs) e `meu_selo` diz
+  // «sem selo», que é a resposta do desktop sem conta.
+  "selos", "publicar_selo", "meu_selo",
   // O passo de recorte (1.0.1, `camada-recorte.js`): a imagem escolhida fica
   // nesta página, a prévia vai ao diálogo, e o pedaço volta ao comando que a
   // manda ou guarda. Cancelar a solta.
@@ -4055,6 +4062,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
   // **O perfil público** (0.19): os mesmos comandos, nomes, argumentos e
   // respostas do desktop (`main.rs`), e os mesmos erros (`ErroDoPerfil`).
   perfis: pelaSessao("perfis"),
+  selos: pelaSessao("selos"),
+  publicar_selo: () => null,
+  meu_selo: () => ({ tipo: null, nome: "", mostrar: true }),
   gravar_perfil: pelaSessao("gravar_perfil"),
   tirar_imagem_do_perfil: pelaSessao("tirar_imagem_do_perfil"),
   escolher_imagem_para_recortar: () => escolherAImagemParaRecortar(),
