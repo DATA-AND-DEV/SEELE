@@ -170,6 +170,8 @@ As opções vão depois de `sh -s --` (ou direto, com o arquivo baixado:
 |---|---|
 | `--endereco 203.0.113.7` | o endereço público que vai no convite do dono (IP ou nome, com `:porta` se quiser) |
 | `--porta 8384` | outra porta UDP no lugar da 8383, de 1024 a 65535 |
+| `--sem-anunciar` | não anuncia o servidor no ponto de encontro: o código e o nome não o acham, só o convite completo (ver [O código e o nome](#o-código-e-o-nome)) |
+| `--anunciar` | volta a anunciar, depois de um `--sem-anunciar` |
 | `--desinstalar` | para e tira o serviço; os dados ficam |
 | `--ajuda` | mostra as opções |
 
@@ -193,7 +195,8 @@ journalctl -u seeled -f           # acompanhando ao vivo (Ctrl+C para sair)
 ```
 
 Logo depois de ligar, ele escreve `seeled listening on [::]:8383` (ou a porta
-que você escolheu). Se em vez
+que você escolheu) e, logo abaixo, `anunciando no ponto rendzvous.seele.sh`
+com o **código do servidor** (`XXXXX-XXXXX-XXXXX-XXXXX`). Se em vez
 disso aparecer um erro, o motivo está nessas linhas.
 
 Para desligar, ligar ou reiniciar à mão:
@@ -217,6 +220,28 @@ sudo -u seele env SEELE_DB=/var/lib/seele/seele.db seeled convite "nome da pesso
 ```
 
 Cada convite vale uma vez só, por sete dias.
+
+### O código e o nome
+
+Todo servidor tem um **código**, como `HGGAN-47VNY-SBMNK-9T2NK`, que sai da
+identificação dele: o convite curto `seele://HGGAN-47VNY-SBMNK-9T2NK` cabe
+numa mensagem e dá para ditar. E um servidor pode ganhar um **nome**
+(`seele://meugrupo`), que aponta para o código. Nos dois casos, quem entra não
+tem o endereço da VPS: o app pergunta ao **ponto de encontro** do SEELE quem
+mora naquele código, e confere, na hora de conectar, que o servidor que
+respondeu é mesmo o daquele código.
+
+Para isso o servidor se **anuncia** no ponto de encontro: o instalador o liga
+com `--anunciar`, e o servidor avisa o ponto de 15 em 15 segundos. Se o ponto
+estiver fora do ar quando o servidor ligar, ele tenta de novo sozinho. O que o
+ponto fica sabendo: o endereço da VPS e a identificação do servidor (a mesma
+que vai no convite completo) e, de quem entra pelo código ou pelo nome, o
+endereço de quem chamou e quando. Nada do que é dito passa por ele.
+
+Se você prefere que nenhum terceiro saiba do seu servidor, instale com
+`--sem-anunciar`: o código e o nome deixam de achá-lo, e só o convite completo
+(o que leva o endereço) entra. A escolha fica guardada; rodar o comando de novo
+não a desfaz, e `--anunciar` a desfaz.
 
 ## Espaço dos anexos
 
@@ -366,9 +391,14 @@ Para quem administra a máquina.
   impede um segundo convite de dono quando o script roda de novo.
 - **Serviço.** `/etc/systemd/system/seeled.service`, com `User=seele`,
   `Environment=SEELE_DB=/var/lib/seele/seele.db`, `Restart=on-failure` e
-  `ExecStart=/usr/local/bin/seeled --cego`; com `--porta 8384`, o fim do
-  `ExecStart` ganha o endereço de escuta, `[::]:8384`, e é dele que o script
-  relê a porta ao rodar de novo e ao desinstalar. O endurecimento:
+  `ExecStart=/usr/local/bin/seeled --cego [::]:8383 --anunciar`. O endereço
+  de escuta vai sempre com o anúncio, e o `--anunciar` depois dele: um
+  `seeled` de antes do anúncio (ADR 0079) lê a opção como um segundo endereço
+  e a ignora, em vez de não subir. É do endereço que o script relê a porta ao
+  rodar de novo e ao desinstalar. Com `--sem-anunciar`, a unidade ganha a
+  linha `# Sem anúncio no ponto de encontro (--sem-anunciar).`, que guarda a
+  escolha, e o `ExecStart` volta a ser `seeled --cego`, com `[::]:8384` no fim
+  só fora da porta padrão. O endurecimento:
   `NoNewPrivileges`, `ProtectSystem=strict` com `ReadWritePaths=/var/lib/seele`,
   `ProtectHome`, `PrivateTmp`, `PrivateDevices`, `ProtectKernel*`,
   `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc`,
@@ -395,7 +425,8 @@ Para quem administra a máquina.
   serviço fica desligado.
 - **Docker.** `empacotar/docker/Dockerfile` (dois estágios: `rust:1-bookworm`
   compila, `debian:bookworm-slim` roda, usuário `seele`, volume
-  `/var/lib/seele`, `EXPOSE 8383/udp`, `ENTRYPOINT seeled` e `CMD --cego`) e
+  `/var/lib/seele`, `EXPOSE 8383/udp`, `ENTRYPOINT seeled` e
+  `CMD --cego [::]:8383 --anunciar`) e
   `empacotar/docker/compose.yaml`. O compose usa `network_mode: host` porque o
   servidor anuncia os endereços que ele mesmo enxerga, e atrás da rede interna
   do Docker eles seriam os do contêiner.
@@ -415,4 +446,5 @@ Para quem administra a máquina.
   `xtask` (`xtask/tests/instalador_servidor.rs`) cobrem o resto sem root e
   sem rede.
 - **O desenho do servidor cego** está no
-  [ADR 0076](adr/0076-o-servidor-cego.md).
+  [ADR 0076](adr/0076-o-servidor-cego.md), e o do anúncio no ponto de
+  encontro, no [ADR 0079](adr/0079-o-servidor-de-vps-se-anuncia-no-ponto.md).

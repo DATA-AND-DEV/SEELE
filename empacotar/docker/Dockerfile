@@ -82,9 +82,10 @@ EXPOSE 8383/udp
 # fechar (`sinal_de_encerrar`, 3 s, abaixo dos 10 s do Docker).
 STOPSIGNAL SIGTERM
 
-# O programa é o ponto de entrada, e o servidor cego, o comando padrão. Assim
-# os subcomandos rodam pela mesma imagem:
+# O programa é o ponto de entrada, e o servidor cego anunciado no ponto de
+# encontro (ADR 0079: o código e o nome o acham), o comando padrão. Assim os
+# subcomandos rodam pela mesma imagem:
 #   docker compose run --rm seele convite --dono dono
 #   docker compose run --rm seele backup /var/lib/seele/copia
 ENTRYPOINT ["/usr/local/bin/seeled"]
-CMD ["--cego"]
+CMD ["--cego", "[::]:8383", "--anunciar"]

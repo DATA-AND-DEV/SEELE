@@ -53,7 +53,7 @@ o ganho é de estética.
 | [0019](0019-frontend-sem-framework-e-sem-npm.md) | Frontend do desktop sem framework e sem npm | aceito · emendado no navegador pelo `0057` | `05` — frontend desktop |
 | [0020](0020-o-que-o-tauri-traz-junto.md) | O que o Tauri traz junto, e por que aceitamos | aceito | `01` — dependências do app |
 | [0021](0021-admissao-em-um-dogma.md) | Quem entra num servidor: convite de uso único, senha como alternativa | aceito · o convite de vários usos, por pessoa, emendado pelo `0071` | `08` — admissão |
-| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026), e pelo `0074` (o relay de quem usa e a ponte de um amigo, ainda em decisão) | `01` — alcance fora da rede local |
+| [0022](0022-alcancar-um-dogma-pela-internet.md) | Alcançar um servidor pela internet | **aceito** · degrau 5 emendado pelo `0045` e pelo `0063` (sem TURN na linha 2, desde 26/10/2026), pelo `0074` (o relay de quem usa e a ponte de um amigo, ainda em decisão), e pelo `0079` (o `seeled --anunciar` se registra no ponto) | `01` — alcance fora da rede local |
 | [0023](0023-idioma-dentro-do-seele-core.md) | Idioma dentro do `seele-core` | aceito | `10` — idioma |
 | [0024](0024-faixas-de-sincronia-em-tres-e-a-media-no-core.md) | Faixas do sinal em três, e a média da sala no core | aceito | `03` — sincronia |
 | [0025](0025-limitacao-de-taxa-em-dois-baldes.md) | Limitação de taxa: dois baldes, e um aviso antes da porta | aceito | `08` — limitação de taxa |
@@ -108,6 +108,7 @@ o ganho é de estética.
 | [0076](0076-o-servidor-cego.md) | O servidor cego | proposto · 03/12/2026 | o `seeled --cego` guarda texto, anexos e as chaves do grupo sem poder abrir nada: a chave nasce no app do dono e chega a cada membro selada para a chave dele (X25519 da Ed25519); tirar alguém gira a época, e o expulso fica fora das chaves novas até voltar por convite; voz e tela com a cifra de grupo do 0075; o servidor não modera conteúdo nem roda MODs que leem mensagens; o instalador da VPS (frente C do plano da 2.0) |
 | [0077](0077-importar-de-outro-lugar.md) | Importar de outro lugar: o poder `importar` e o histórico que não é notícia | adiado · 03/12/2026 (decisão do dono: fora da 2.0; o código está no ramo `feat/importar-do-discord`) | o MOD importador do Discord roda no app do dono; a rede ao Discord é do produto, presa às `origens`, e o token não sai da máquina; quatro verbos do fio 16 só do proprietário, idempotentes pela origem; o histórico importado não notifica nem chega a MODs; a pessoa importada não tem chave; no servidor cego, o app cifra cada corpo |
 | [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
+| [0079](0079-o-servidor-de-vps-se-anuncia-no-ponto.md) | O servidor de VPS se anuncia no ponto, para o código e o nome o acharem | aceito · 04/12/2026 | `seeled --anunciar`: só o degrau 4, sem escada, com nova tentativa; ligado na frota, no `install.sh` e no Docker; emenda o `0022` e o limite do `0069` |
 
 ## O que ainda não tem ADR
 

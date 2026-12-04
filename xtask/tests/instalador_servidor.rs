@@ -372,7 +372,7 @@ fn o_modo_servidor_cego_instala_o_servico_e_imprime_o_convite_do_dono() {
         "Group=seele",
         "WorkingDirectory=/var/lib/seele",
         "Environment=SEELE_DB=/var/lib/seele/seele.db",
-        "ExecStart=/usr/local/bin/seeled --cego",
+        "ExecStart=/usr/local/bin/seeled --cego [::]:8383 --anunciar",
         "Restart=on-failure",
         "NoNewPrivileges=yes",
         "ProtectSystem=strict",
@@ -523,7 +523,7 @@ fn um_servidor_comum_sobe_sem_cego_e_um_cego_nao_volta_atras() {
         bancada
             .unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled [::]:8383 --anunciar"),
         "o servidor comum não ficou comum:\n{}",
         bancada.unidade()
     );
@@ -552,7 +552,7 @@ fn um_servidor_comum_sobe_sem_cego_e_um_cego_nao_volta_atras() {
         bancada
             .unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled [::]:8383 --anunciar"),
         "a recusa mexeu na unidade"
     );
 
@@ -568,7 +568,7 @@ fn um_servidor_comum_sobe_sem_cego_e_um_cego_nao_volta_atras() {
     assert!(
         cega.unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8383 --anunciar"),
         "um servidor cego deixou de ser cego:\n{}",
         cega.unidade()
     );
@@ -858,7 +858,7 @@ fn a_copia_do_endereco_curto_ja_vem_no_modo_servidor_cego() {
         bancada
             .unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8383 --anunciar"),
         "a cópia curta não instalou o servidor cego:\n{}",
         bancada.unidade()
     );
@@ -938,7 +938,7 @@ fn a_porta_pedida_vai_a_unidade_ao_firewall_e_ao_convite() {
         bancada
             .unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384 --anunciar"),
         "a porta não foi à unidade:\n{}",
         bancada.unidade()
     );
@@ -968,7 +968,7 @@ fn a_porta_pedida_vai_a_unidade_ao_firewall_e_ao_convite() {
         bancada
             .unidade()
             .lines()
-            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384"),
+            .any(|l| l == "ExecStart=/usr/local/bin/seeled --cego [::]:8384 --anunciar"),
         "reexecutar sem --porta voltou à padrão:\n{}",
         bancada.unidade()
     );
@@ -1054,4 +1054,88 @@ fn a_porta_pedida_vai_a_unidade_ao_firewall_e_ao_convite() {
             "{argumentos:?}: mexeu no sistema"
         );
     }
+}
+
+/// **O anúncio no ponto** (ADR 0079): ligado por padrão, com o endereço
+/// escrito e o `--anunciar` depois dele; o `--sem-anunciar` fica guardado na
+/// unidade e sobrevive ao comando curto; e uma unidade de antes do anúncio
+/// passa a anunciar ao atualizar, na porta que já tinha.
+#[test]
+fn o_anuncio_no_ponto_e_padrao_e_a_escolha_de_desligar_fica() {
+    let bancada = Bancada::nova(DEBIAN);
+    bancada.publicar(
+        "seele-cli-9.9.9-linux.tar.gz",
+        &seeled_de_mentira("um", "203.0.113.7"),
+    );
+    let linha = |b: &Bancada| {
+        b.unidade()
+            .lines()
+            .find(|l| l.starts_with("ExecStart="))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (estado, texto) = bancada.rodar(&["--servidor", "--cego", "--sem-anunciar"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert_eq!(linha(&bancada), "ExecStart=/usr/local/bin/seeled --cego");
+    assert!(
+        bancada
+            .unidade()
+            .lines()
+            .any(|l| l == "# Sem anúncio no ponto de encontro (--sem-anunciar)."),
+        "a escolha de não anunciar não ficou na unidade:\n{}",
+        bancada.unidade()
+    );
+    assert!(texto.contains("sem anúncio (--sem-anunciar)"), "{texto}");
+    escrever(
+        &bancada.raiz().join("var/lib/seele/seele.db"),
+        "banco",
+        false,
+    );
+
+    // O comando curto de novo, sem opção: continua sem anúncio.
+    let (estado, texto) = bancada.rodar(&["--servidor", "--cego"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert_eq!(linha(&bancada), "ExecStart=/usr/local/bin/seeled --cego");
+
+    // --anunciar volta, e a marca sai.
+    let (estado, texto) = bancada.rodar(&["--servidor", "--anunciar"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert_eq!(
+        linha(&bancada),
+        "ExecStart=/usr/local/bin/seeled --cego [::]:8383 --anunciar"
+    );
+    assert!(!bancada.unidade().contains("--sem-anunciar"));
+    assert!(
+        texto.contains("seele://CÓDIGO e seele://nome acham"),
+        "{texto}"
+    );
+
+    // Uma unidade de antes do anúncio, noutra porta: passa a anunciar, e a
+    // porta continua.
+    let antiga = bancada.raiz().join("etc/systemd/system/seeled.service");
+    let texto_antigo = bancada
+        .unidade()
+        .replace("[::]:8383 --anunciar", "[::]:8384");
+    escrever(&antiga, &texto_antigo, false);
+    let (estado, texto) = bancada.rodar(&["--servidor"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert_eq!(
+        linha(&bancada),
+        "ExecStart=/usr/local/bin/seeled --cego [::]:8384 --anunciar"
+    );
+
+    // E a porta lida de uma unidade com anúncio, sem --porta.
+    let (estado, texto) = bancada.rodar(&["--servidor"], "x86_64");
+    assert_eq!(estado, 0, "{texto}");
+    assert_eq!(
+        linha(&bancada),
+        "ExecStart=/usr/local/bin/seeled --cego [::]:8384 --anunciar"
+    );
+
+    // Fora do modo servidor, a opção é recusada antes de mexer no sistema.
+    let recusa = Bancada::nova(DEBIAN);
+    let (estado, texto) = recusa.rodar(&["--sem-anunciar"], "x86_64");
+    assert_ne!(estado, 0, "{texto}");
+    assert!(texto.contains("valem só junto com --servidor"), "{texto}");
+    assert!(recusa.registro().is_empty());
 }

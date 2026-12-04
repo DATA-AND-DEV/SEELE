@@ -18,8 +18,10 @@ services:
       dockerfile: empacotar/docker/Dockerfile
       args:
         SEELE_VERSAO: ${SEELE_VERSAO:-}
-    # Servidor cego (ADR 0076). Para um servidor comum: command: []
-    command: ["--cego"]
+    # Servidor cego (ADR 0076), anunciado no ponto de encontro para o código e
+    # o nome o acharem (ADR 0079). Sem o anúncio, tire o "--anunciar"; para um
+    # servidor comum, tire o "--cego".
+    command: ["--cego", "[::]:8383", "--anunciar"]
 
     # **A rede da máquina, e não a do Docker.** O SEELE fala WebRTC, e o
     # servidor anuncia os endereços que ele mesmo enxerga: atrás da rede

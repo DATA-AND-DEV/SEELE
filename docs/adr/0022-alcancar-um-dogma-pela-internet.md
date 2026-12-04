@@ -572,3 +572,11 @@ a comparação é por IP e não pelo socket, porque a porta é justamente o que 
 | o quarto tem teto, e encher não expulsa quem está dentro | `seele-encontro`, `o_quarto_tem_teto_porque_escrever_nele_e_de_graca` |
 | a impressão sobrevive a uma visita que não a traz | `seele-core`, `a_impressao_sobrevive_a_uma_visita_que_nao_a_traz` |
 | uma lista escrita antes desta coluna continua sendo lida | `uma_linha_de_sete_campos_continua_sendo_lida` |
+
+## Emenda de 04/12/2026: o `seeled --anunciar`
+
+O `seeled` continua sem subir a escada: é o degrau 1. Mas, com `--anunciar`,
+ele faz só o degrau 4 — registra as marcas do código no ponto padrão, pelo
+`MORA3`, mesmo com IPv4 global —, para quem tem só o código ou um nome o
+achar. A frota, o `install.sh` e o Docker o ligam. Ver o
+[0079](0079-o-servidor-de-vps-se-anuncia-no-ponto.md).

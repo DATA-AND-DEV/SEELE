@@ -172,7 +172,10 @@ e escreve a impressão inteira como a do DTLS, que recusa outro certificado.
   guardado com IPv4 global não paga o ponto»), e esta decisão não muda isso:
   não se dá um terceiro a quem não precisa. Para ele o link completo continua
   valendo. O mesmo vale para quem desligou o degrau 4, e para o ponto que
-  recusou ou não respondeu.
+  recusou ou não respondeu. **Emendado em 04/12/2026 pelo
+  [0079](0079-o-servidor-de-vps-se-anuncia-no-ponto.md)**: o `seeled` com
+  `--anunciar` (a frota, o `install.sh` e o Docker) se registra no ponto
+  mesmo com IPv4 global, e o código e o nome o acham.
 - **A página depende de um ponto já atualizado.** Diante de um ponto de antes
   desta decisão, o `AQUI` do sinal de um servidor guardado vem sem a
   impressão, e quem só tem o código não tem contra o que fechar o DTLS: não

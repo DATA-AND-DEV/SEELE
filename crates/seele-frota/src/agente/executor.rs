@@ -37,8 +37,12 @@
 //! O convite sai do `seeled convite --dono --endereco <ip>:<porta>`, também
 //! rodado **antes** da primeira subida, como no `install.sh`: um `seeled` sem
 //! convite nenhum no banco aceitaria qualquer um que chegasse primeiro. A subida é com
-//! `--cego` (o banco nasce cego) e `--proprietario <impressão da chave de
-//! quem pediu>` (ADR 0064).
+//! `--cego` (o banco nasce cego), `--proprietario <impressão da chave de
+//! quem pediu>` (ADR 0064) e `--anunciar` (ADR 0079): o servidor se registra
+//! no ponto de encontro padrão, e quem tem só o código (`seele://CÓDIGO`) ou
+//! um nome (`seele://nome`) o acha. O `--anunciar` vai **depois** do
+//! endereço: um `seeled` de antes dele o lê como um segundo posicional e o
+//! ignora, em vez de não subir.
 //!
 //! # As ordens do dono
 //!
@@ -91,7 +95,7 @@ Group=seele
 EnvironmentFile=/etc/seele-frota/servidores/%i.env
 WorkingDirectory=/var/lib/seele-frota/servidores/%i
 Environment=SEELE_DB=/var/lib/seele-frota/servidores/%i/seele.db
-ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA}
+ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar
 # O uso justo de tráfego: o kernel conta os bytes desta instância, e o agente
 # os lê com `systemctl show -p IPIngressBytes -p IPEgressBytes`.
 IPAccounting=yes
@@ -726,7 +730,8 @@ mod testes {
 
     #[test]
     fn a_unidade_modelo_e_cega_e_tem_o_dono() {
-        assert!(UNIDADE_MODELO.contains("seeled --cego --proprietario ${DONO} [::]:${PORTA}"));
+        assert!(UNIDADE_MODELO
+            .contains("seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar\n"));
         assert!(UNIDADE_MODELO.contains("ReadWritePaths=/var/lib/seele-frota/servidores/%i"));
         assert!(UNIDADE_MODELO.contains("User=seele"));
         // O uso justo: o kernel conta os bytes da instância.

@@ -34,8 +34,11 @@
 # pasta `/var/lib/seele` e o serviço `seeled.service` do systemd, libera a
 # porta do SEELE no `ufw` (se ele estiver ligado), liga o serviço e imprime o
 # convite do dono. Com `--cego`, o servidor nasce cego (ADR 0076): guarda tudo
-# trancado, e só quem está no grupo tem a chave. O passo a passo, em linguagem
-# simples, está em `docs/servidor-na-vps.md`.
+# trancado, e só quem está no grupo tem a chave. O servidor sobe com
+# `--anunciar` (ADR 0079): ele se registra no ponto de encontro do SEELE, e
+# quem tem só o código dele (`seele://CÓDIGO`) ou um nome (`seele://nome`) o
+# acha. `--sem-anunciar` o deixa calado, e só o convite completo entra. O
+# passo a passo, em linguagem simples, está em `docs/servidor-na-vps.md`.
 #
 #   curl -fsSL https://raw.githubusercontent.com/DATA-AND-DEV/SEELE/main/install.sh | sudo sh -s -- --servidor --cego
 #
@@ -114,6 +117,10 @@ uso:
                                         convite do dono (sem ele, o desta máquina)
   sh install.sh --servidor --cego --porta 8384
                                         outra porta UDP no lugar da 8383
+  sh install.sh --servidor --cego --sem-anunciar
+                                        não anuncia o servidor no ponto de
+                                        encontro: o código e o nome não o acham,
+                                        só o convite completo (--anunciar volta)
   sh install.sh --desinstalar           para e tira o serviço (os dados ficam)
 
 Pela rede, os argumentos vão depois de "sh -s --":
@@ -135,6 +142,9 @@ AJUDA
 MODO=pessoal
 CEGO=nao
 DESINSTALAR=nao
+# O anúncio no ponto (ADR 0079). Vazio quer dizer «o que a unidade já diz, ou
+# sim»: quem atualiza pelo comando curto não perde a escolha de antes.
+ANUNCIAR_PEDIDO=""
 # O endereço público que vai no convite do dono (`seeled convite --endereco`).
 # Numa VPS que recebe o IP público por fora da máquina, o `seeled` só conhece o
 # interno; quem sabe o público é o painel do provedor.
@@ -155,6 +165,8 @@ for argumento in $PREDEFINIDO "$@"; do
     case "$argumento" in
         --servidor)    MODO=servidor ;;
         --cego)        CEGO=sim ;;
+        --anunciar)    ANUNCIAR_PEDIDO=sim ;;
+        --sem-anunciar) ANUNCIAR_PEDIDO=nao ;;
         --desinstalar) DESINSTALAR=sim ;;
         --endereco)    espera=endereco ;;
         --endereco=*)  ENDERECO=${argumento#--endereco=} ;;
@@ -203,6 +215,10 @@ if [ "$CEGO" = sim ] && [ "$MODO" != servidor ]; then
     erro "--cego vale só junto com --servidor:
        sh install.sh --servidor --cego"
 fi
+if [ -n "$ANUNCIAR_PEDIDO" ] && [ "$MODO" != servidor ]; then
+    erro "--anunciar e --sem-anunciar valem só junto com --servidor:
+       sh install.sh --servidor --cego --sem-anunciar"
+fi
 
 # ------------------------------------------------------------ modo servidor
 #
@@ -213,6 +229,9 @@ RAIZ="${SEELE_RAIZ:-}"
 BIN_DO_SERVIDOR=/usr/local/bin
 DADOS=/var/lib/seele
 UNIDADE=/etc/systemd/system/seeled.service
+# A linha que a unidade leva quando quem instalou pediu `--sem-anunciar`: é por
+# ela que a próxima execução lembra da escolha.
+MARCA_SEM_ANUNCIO="# Sem anúncio no ponto de encontro (--sem-anunciar)."
 # A porta padrão é a `DEFAULT_PORT` de `crates/seele-proto/src/transport.rs`,
 # e só UDP: desde a 0.17 o `seeled` fala WebRTC num socket UDP só, o mesmo
 # para o app e para a página, e não abre porta TCP nenhuma.
@@ -269,11 +288,12 @@ fechar_a_porta() { # [porta]
     fi
 }
 
-# A porta que a unidade instalada usa: a do endereço no fim do `ExecStart`, ou
-# a padrão, que a unidade não escreve. Vazio se não há unidade.
+# A porta que a unidade instalada usa: a do endereço no fim do `ExecStart`
+# (antes do `--anunciar`, se houver), ou a padrão, que a unidade sem anúncio
+# não escreve. Vazio se não há unidade.
 porta_da_unidade() {
     [ -f "${RAIZ}${UNIDADE}" ] || return 0
-    porta_escrita=$(sed -n 's/^ExecStart=.*[ ]\[::\]:\([0-9][0-9]*\)$/\1/p' "${RAIZ}${UNIDADE}" | head -n1)
+    porta_escrita=$(sed -n 's/^ExecStart=.*[ ]\[::\]:\([0-9][0-9]*\)\( --anunciar\)\{0,1\}$/\1/p' "${RAIZ}${UNIDADE}" | head -n1)
     printf '%s\n' "${porta_escrita:-$PORTA_PADRAO}"
 }
 
@@ -321,16 +341,27 @@ escrever_a_unidade() {
         execucao="$BIN_DO_SERVIDOR/seeled"
         descricao="SEELE, o servidor"
     fi
-    # Na porta padrão a unidade fica como sempre foi; noutra, o endereço de
-    # escuta vai no fim, em IPv4 e IPv6, como o padrão do `seeled`.
-    if [ "$PORTA" != "$PORTA_PADRAO" ]; then
-        execucao="$execucao [::]:$PORTA"
+    # Sem anúncio e na porta padrão, a unidade fica como sempre foi; noutra
+    # porta, o endereço de escuta vai no fim, em IPv4 e IPv6, como o padrão do
+    # `seeled`. **Com anúncio, o endereço vai sempre, e o `--anunciar` depois
+    # dele** (ADR 0079): um `seeled` de antes do anúncio lê a opção como um
+    # segundo endereço e a ignora, em vez de não subir por não entender o
+    # primeiro.
+    if [ "$ANUNCIAR" = sim ]; then
+        execucao="$execucao [::]:$PORTA --anunciar"
+        sem_anuncio=""
+    else
+        if [ "$PORTA" != "$PORTA_PADRAO" ]; then
+            execucao="$execucao [::]:$PORTA"
+        fi
+        sem_anuncio="$MARCA_SEM_ANUNCIO
+"
     fi
     cat <<UNIDADE
 # Escrito pelo install.sh do SEELE (--servidor). Reexecutar o install.sh
 # reescreve este arquivo; ajustes seus vão num override:
 #   systemctl edit seeled
-[Unit]
+${sem_anuncio}[Unit]
 Description=$descricao
 Documentation=https://github.com/$REPO_DO_CODIGO/blob/main/docs/servidor-na-vps.md
 After=network-online.target
@@ -514,6 +545,11 @@ $saida_do_convite
         printf '\nservidor no ar.\n'
     fi
     printf '  porta:               %s, tipo UDP; se o painel do provedor tiver firewall, libere-a lá\n' "$PORTA"
+    if [ "$ANUNCIAR" = sim ]; then
+        printf '  código e nome:       anunciado no ponto de encontro; seele://CÓDIGO e seele://nome acham este servidor\n'
+    else
+        printf '  código e nome:       sem anúncio (--sem-anunciar); só o convite completo entra\n'
+    fi
     printf '  ver se está de pé:   systemctl status seeled\n'
     printf '  ver o registro:      journalctl -u seeled -f\n'
     printf '  atualizar:           rode este mesmo comando de novo\n'
@@ -577,6 +613,16 @@ if [ "$MODO" = servidor ]; then
     else
         PORTA=$(porta_da_unidade)
         PORTA=${PORTA:-$PORTA_PADRAO}
+    fi
+    # **O anúncio:** o pedido, ou o «sem» que a unidade guardou, ou sim. Uma
+    # unidade de antes do anúncio não tem a marca, e passa a anunciar: é o
+    # conserto do código e do nome que não achavam o servidor de VPS.
+    if [ -n "$ANUNCIAR_PEDIDO" ]; then
+        ANUNCIAR=$ANUNCIAR_PEDIDO
+    elif [ -f "${RAIZ}${UNIDADE}" ] && grep -qxF "$MARCA_SEM_ANUNCIO" "${RAIZ}${UNIDADE}"; then
+        ANUNCIAR=nao
+    else
+        ANUNCIAR=sim
     fi
 
     if [ -f "${RAIZ}${UNIDADE}" ]; then
