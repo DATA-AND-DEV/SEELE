@@ -3153,6 +3153,13 @@
  * (`celular-servidor.js`), e a página ocupa a aba inteira até o VOLTAR dela, ou
  * até se escolher um canal. */
 :root[data-casca="celular"] #cabeca-mods-navegacao:not([hidden]) { display: flex; }
+/* **O título junto da lista dele** (2.0.2): o `order: 3` dos títulos de grupo
+   (acima, «Salas de voz») pegava também o dos MODs, que é um `.canais-cabeca`,
+   e «Recursos dos mods» subia para cima da SALA 1, enquanto as entradas
+   ficavam lá embaixo, depois do aviso de salas e canais. Os dois vão juntos,
+   no fim da coluna, com o respiro de grupo. */
+:root[data-casca="celular"] .painel-canais .canais-rolagem > #cabeca-mods-navegacao { order: 6; margin-top: 24px; }
+:root[data-casca="celular"] .painel-canais .canais-rolagem > #lista-mods-navegacao { order: 6; }
 :root[data-casca="celular"] #lista-mods-navegacao .entrada-de-mod {
   flex-direction: row;
   align-items: center;
@@ -3160,7 +3167,12 @@
   min-height: 48px;
 }
 :root[data-casca="celular"] #lista-mods-navegacao .linha-rotulo { flex: 1 1 auto; min-width: 0; }
-:root[data-casca="celular"] #lista-mods-navegacao .entrada-de-mod-origem { flex: 0 1 auto; max-width: 40%; color: var(--seele-rotulo-painel); }
+:root[data-casca="celular"] #lista-mods-navegacao .entrada-de-mod-origem {
+  flex: 0 1 auto;
+  max-width: 40%;
+  font-family: var(--seele-codigo);
+  color: var(--seele-rotulo-painel);
+}
 :root[data-casca="celular"] #tela-sessao .paineis > .palco-de-paginas:not([hidden]) {
   position: absolute;
   inset: 0;

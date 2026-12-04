@@ -640,9 +640,9 @@
 :where(:root[data-casca="celular"]) .mods-corpo-geral > .nota { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-acoes > button { font-size: calc(14px * var(--cel-escala)); }
 @media (max-width: 700px) {
-  :where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(30px * var(--cel-escala)); }
+  :where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(26px * var(--cel-escala)); }
 }
-:where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(44px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(32px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-eyebrow { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-contagem { font-size: calc(10px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-prosa { font-size: calc(18px * var(--cel-escala)); }
@@ -656,7 +656,7 @@
 :where(:root[data-casca="celular"]) .mods-servidor { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .mods-mudou { font-size: calc(14px * var(--cel-escala)); }
 @media (max-width: 700px) {
-  :where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(30px * var(--cel-escala)); }
+  :where(:root[data-casca="celular"]) .mods-titulo { font-size: calc(26px * var(--cel-escala)); }
 }
 @media (max-width: 700px) {
   :where(:root[data-casca="celular"]) .mods-prosa { font-size: calc(16px * var(--cel-escala)); }
@@ -667,43 +667,41 @@
 :where(:root[data-casca="celular"]) .mods-chamada-texto { font-size: calc(13px * var(--cel-escala)); }
 
 /* mods-superficies.css */
-:where(:root[data-casca="celular"]) .superficie-de-mod { font-size: calc(var(--seele-t-corpo, 13px) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .superficie-de-mod-origem { font-size: calc(11px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .pagina-de-mod-titulo { font-size: calc(22px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .superficie-de-mod { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .superficie-de-mod-origem { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .pagina-de-mod-titulo { font-size: calc(18px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .painel-de-mod-titulo,
-:where(:root[data-casca="celular"]) .folha-de-mod-titulo { font-size: calc(15px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .dialogo-de-mod-titulo { font-size: calc(26px * var(--cel-escala)); }
-@media (min-width: 700px) {
-  :where(:root[data-casca="celular"]) .dialogo-de-mod-titulo { font-size: calc(30px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .folha-de-mod-titulo { font-size: calc(var(--seele-t-secao) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .dialogo-de-mod-titulo { font-size: calc(var(--seele-t-titulo) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo { font-size: calc(24px * var(--cel-escala)); }
+@media (max-width: 860px) {
+  :where(:root[data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo { font-size: calc(var(--seele-t-titulo) * var(--cel-escala)); }
 }
-@media (min-width: 700px) {
-  :where(:root[data-casca="celular"]) .dialogo-de-mod .superficie-de-mod-sair { font-size: calc(13px * var(--cel-escala)); }
-}
-:where(:root[data-casca="celular"]) .superficie-de-mod-sair { font-size: calc(var(--seele-t-dado, 11px) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .aviso-de-mod { font-size: calc(var(--seele-t-dado, 11px) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .superficie-de-mod-sair { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) :is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair { font-size: 0; }
+:where(:root[data-casca="celular"]) .aviso-de-mod { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 
 /* mods-controles.css */
-:where(:root[data-casca="celular"]) .regiao-de-mod-rotulo { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .regiao-de-mod-rotulo { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .regiao-de-mod-caixa,
-:where(:root[data-casca="celular"]) .regiao-de-mod-escolha { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) button.regiao-de-mod-parte { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) figure.regiao-de-mod-parte::before { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .regiao-de-mod-area { font-size: inherit; }
-:where(:root[data-casca="celular"]) label.regiao-de-mod-parte[data-mensagem-de-erro]::after { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .regiao-de-mod-contador { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .regiao-de-mod-escolha,
+:where(:root[data-casca="celular"]) .regiao-de-mod-area { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) button.regiao-de-mod-parte { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) figure.regiao-de-mod-parte::before { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) label.regiao-de-mod-parte[data-mensagem-de-erro]::after { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .regiao-de-mod-contador { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) form.regiao-de-mod-parte[data-erro]::before { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .regiao-de-mod-tira { font-size: calc(13px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) span.regiao-de-mod-parte[data-forma="retrato"] { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) span.regiao-de-mod-parte[data-forma="distintivo"] { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .entrada-de-mod-origem { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .regiao-de-mod-tira { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) span.regiao-de-mod-parte[data-forma="retrato"] { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) span.regiao-de-mod-parte[data-forma="distintivo"] { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .entrada-de-mod-origem { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .pessoa-apresentada-porta { font-size: inherit; }
 :where(:root[data-casca="celular"]) .contribuicao-de-mod-origem { font-size: calc(var(--seele-t-micro, 10px) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .pessoa-nativo-resumo { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .pessoa-apresentada-porta-rotulo { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .contribuicao-de-mod > .regiao-de-mod-parte { font-size: calc(var(--seele-t-dado) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .acao-de-mod { font-size: calc(var(--seele-t-micro) * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) button.regiao-de-mod-parte { font-size: calc(14px * var(--cel-escala)); }
 
 /* camada-servidores.css */
 :where(:root[data-casca="celular"]) .servidor-linha { font-size: inherit; }
@@ -1047,10 +1045,10 @@
 }
 
 /* redesenho-019-mods.css */
-:where(:root[data-casca="celular"]) .mods-seletor { font-size: calc(13px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .mods-seletor { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #lista-apresentacoes .mods-id { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) #lista-apresentacoes .mods-versao { font-size: calc(12px * var(--cel-escala)); }
-:where(:root[data-casca="celular"]) .mods-radio .mods-estado { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .mods-radio .mods-estado { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .chamada-camera-estado { font-size: calc(12px * var(--cel-escala)); }
 @media (min-width: 1241px) {
   :where(:root[data-casca="celular"]) .pessoas-mini-item { font-size: calc(13px * var(--cel-escala)); }

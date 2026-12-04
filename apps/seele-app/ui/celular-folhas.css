@@ -310,7 +310,54 @@
   right: calc(8px + var(--cel-seguro-dir));
   bottom: calc(var(--cel-pe, 0px) + 8px);
   max-width: none;
+  align-items: stretch;
 }
+
+/* **A moldura da 2.0 na tela cheia** (2.0.2). A caixa do desktop
+   (`mods-superficies.css`: borda forte, canto de 14px, sombra) aqui ocupa a
+   tela inteira acima do pé, e canto e sombra num retângulo que encosta nas
+   bordas são só um friso torto. O véu desfocado também sai: não há nada
+   atrás para desfocar. */
+:root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] {
+  backdrop-filter: none;
+}
+:root[data-casca="celular"] #tela-sessao .camada-de-mod[data-modal="sim"] > .dialogo-de-mod {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* O cabeçalho do diálogo: a origem e as saídas na linha de cima — o VER NA
+   SESSÃO da prévia do tema (D-estilo-1) antes do ✕ —, e o título inteiro na
+   de baixo, com a largura da tela. */
+:root[data-casca="celular"] .dialogo-de-mod-cabecalho {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "origem ver sair"
+    "titulo titulo titulo";
+  row-gap: 8px;
+  padding: 12px 8px 16px var(--mod-margem);
+}
+:root[data-casca="celular"] .dialogo-de-mod-cabecalho > .superficie-de-mod-sair { align-self: center; }
+
+/* O ✕ do celular tem o alvo de toque da casca, como o da gaveta de canais. */
+:root[data-casca="celular"] :is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair {
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+}
+
+/* O rodapé do diálogo: as ações preenchem a linha, e a que sobra numa linha
+   nova fica da largura da tela — um botão solto à direita, longe do polegar,
+   parecia esquecido ali. */
+:root[data-casca="celular"] .dialogo-de-mod-rodape > .regiao-de-mod-parte[data-forma="acoes"] { width: 100%; }
+:root[data-casca="celular"] .dialogo-de-mod-rodape :is(.regiao-de-mod-parte[data-forma="acoes"], .regiao-de-mod-acoes-do-formulario) > :is(button, .botao, .botao-fantasma) {
+  flex: 1 1 auto;
+}
+
+/* A página: o mesmo alto de 72px da conversa no celular, com a margem dela. */
+:root[data-casca="celular"] #tela-sessao .pagina-de-mod-cabecalho { padding: 12px 0; }
+:root[data-casca="celular"] #tela-sessao .pagina-de-mod-corpo { padding: var(--mod-margem) 0 32px; }
 
 /* ------------------------------------------- as camadas sobre a sessão
  *
@@ -527,16 +574,20 @@
 }
 
 :root[data-casca="celular"] .dialogo-de-mod-cabecalho > .cel-ver-na-sessao {
+  grid-area: ver;
   flex: 0 0 auto;
   margin-left: auto;
-  min-height: 44px;
-  padding: 2px 12px;
-  border: 1px solid var(--seele-laranja-nerv);
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 55%, transparent);
+  border-radius: var(--seele-raio);
   background: transparent;
   color: var(--seele-osso);
   font: inherit;
+  font-family: var(--seele-ui);
   font-size: calc(var(--seele-t-dado) * var(--cel-escala));
-  letter-spacing: 0.01em;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 /* Os dois à direita, juntos: as duas margens automáticas dividiriam o vão. */
