@@ -40,8 +40,10 @@ use crate::enlace::{DestinoDoRelay, FonteDeRelays};
 /// A variável com o endereço do retransmissor do SEELE.
 pub const VARIAVEL_DO_RETRANSMISSOR: &str = "SEELE_REPASSE_PREMIUM";
 
-/// O endereço do retransmissor oficial. Vazio até ele existir.
-pub const URL_DO_RETRANSMISSOR_PADRAO: Option<&str> = None;
+/// O endereço do retransmissor oficial: o `seele-repasse-servico` atrás do
+/// Caddy de `turn.seele.sh` (no ar desde 04/12/2026, no primeiro host da
+/// frota). A [`VARIAVEL_DO_RETRANSMISSOR`] passa à frente dele.
+pub const URL_DO_RETRANSMISSOR_PADRAO: Option<&str> = Some("https://turn.seele.sh");
 
 /// O prazo do pedido da credencial: a ligação já esperou o direto não abrir.
 const PRAZO_DO_PEDIDO: Duration = Duration::from_secs(4);
