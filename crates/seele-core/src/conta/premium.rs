@@ -4,7 +4,13 @@
 //!
 //! - **A chave geral** é o `premium_ligado` do `GET /v1/plano`. Desligada, nada
 //!   que é Premium aparece como disponível: a VPS do SEELE fica «em breve» e o
-//!   degrau do retransmissor do SEELE nem existe.
+//!   degrau do retransmissor do SEELE nem existe. **A exceção é a concessão
+//!   do administrador** (`atual.origem: "concessao"`, o `seele-contas
+//!   conceder`): ela vale como a chave ligada **para aquela conta**, porque é
+//!   assim que o dono testa o Premium de verdade com ele fechado ao público
+//!   (`docs/implantar-contas.md`, «A concessão manual»). O serviço já emite a
+//!   credencial a quem tem direito com a chave desligada; quem confere os
+//!   direitos continua sendo a assinatura dela.
 //! - **A credencial** (`seele_proto::credencial_premium`) é pedida com a
 //!   sessão da conta (`POST /v1/credencial`), conferida contra a chave pública
 //!   do serviço ([`chave_do_servico`]) e **guardada só na memória**, nunca no
@@ -48,6 +54,30 @@ pub(crate) struct RespostaDoPlano {
     /// A chave geral. Ausente vale desligada.
     #[serde(default)]
     pub premium_ligado: bool,
+    /// O plano atual da conta; só a origem interessa aqui.
+    #[serde(default)]
+    pub atual: Option<PlanoAtual>,
+}
+
+/// O `atual` do `GET /v1/plano`.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct PlanoAtual {
+    /// `"cobranca"`, `"concessao"` ou nada (grátis).
+    #[serde(default)]
+    pub origem: Option<String>,
+}
+
+impl RespostaDoPlano {
+    /// Se o Premium vale para esta conta: a chave geral ligada, ou a
+    /// concessão do administrador (ver o módulo).
+    pub(crate) fn vale_para_a_conta(&self) -> bool {
+        self.premium_ligado
+            || self
+                .atual
+                .as_ref()
+                .and_then(|a| a.origem.as_deref())
+                .is_some_and(|origem| origem == "concessao")
+    }
 }
 
 /// A chave pública do serviço que este aparelho conhece: a da variável, se
@@ -242,7 +272,7 @@ impl Conta {
             return desligado;
         };
         let premium_ligado = match cliente.plano(sessao).await {
-            Ok(plano) => plano.premium_ligado,
+            Ok(plano) => plano.vale_para_a_conta(),
             Err(erro) => {
                 tracing::info!(%erro, "o plano da conta não veio");
                 return desligado;
@@ -443,6 +473,46 @@ mod testes {
             );
             assert_eq!(quantos(&servico, "/v1/credencial"), 0);
             assert!(servico.pedidos().iter().all(|p| p.com_sessao));
+        }
+
+        #[tokio::test]
+        async fn com_a_chave_desligada_a_concessao_vale_como_ligada_para_a_conta() {
+            let servico = ServidorFalso::subir().await;
+            servico.responder(
+                "/v1/plano",
+                200,
+                r#"{"premium_ligado":false,"atual":{"plano":"premium","estado":"ativa","origem":"concessao","pela_familia":false}}"#,
+            );
+            let (conta, _pasta) = conta(&servico.url, Some("s1"));
+            servico.responder(
+                "/v1/credencial",
+                200,
+                &credencial(minha_chave(&conta), AGORA),
+            );
+            let chave = Some(do_servico().verifying_key().to_bytes());
+            let estado = conta.premium_com(chave, AGORA).await;
+            assert!(estado.premium_ligado);
+            assert_eq!(estado.direitos, direitos());
+            assert!(estado.pode_hospedar_na_vps() && estado.pode_chamar_pela_vps());
+            assert_eq!(quantos(&servico, "/v1/credencial"), 1);
+            assert!(conta.credencial_premium().await.is_some());
+
+            // A assinatura paga com a chave desligada (não deveria existir)
+            // e o grátis não valem: só a concessão.
+            for atual in [
+                r#"{"plano":"premium","estado":"ativa","origem":"cobranca"}"#,
+                r#"{"plano":"gratis","estado":null,"origem":null}"#,
+            ] {
+                conta.esquecer_premium();
+                servico.responder(
+                    "/v1/plano",
+                    200,
+                    &format!(r#"{{"premium_ligado":false,"atual":{atual}}}"#),
+                );
+                let estado = conta.premium_com(chave, AGORA).await;
+                assert!(!estado.premium_ligado, "{atual}");
+                assert_eq!(quantos(&servico, "/v1/credencial"), 1, "{atual}");
+            }
         }
 
         #[tokio::test]
