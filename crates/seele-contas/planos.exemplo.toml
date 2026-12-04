@@ -2,9 +2,9 @@
 # e pelo `seele-frota --planos <arquivo>` (o teto de anexos de cada servidor).
 #
 # Os preços e as cotas abaixo são os do dono (03/12/2026): Premium R$ 30 por
-# mês, Família R$ 50 por mês. Os servidores da Família (2, e não 4) são
-# proposta do coordenador para fechar a conta do disco; o dono confirma. O que
-# ainda é provisório está marcado.
+# mês, Família R$ 50 por mês, com 1 servidor (decisão de 04/12). O uso justo
+# de tráfego (300 GB por servidor por mês, 04/12) também é dele. O que ainda é
+# provisório está marcado.
 #
 # Ter preço aqui NÃO cobra nada: sem `--premium-ligado` o Premium continua
 # desligado (contratar responde `403 premium_em_breve`), e sem um provedor de
@@ -38,15 +38,23 @@ chamadas_pela_vps = true
 # `seeled anexos` (ADR 0027 conta em binário). A frota o grava no servidor
 # antes da primeira subida.
 anexos_por_servidor_bytes = 5368709120
+# O uso justo de tráfego de cada servidor na VPS do SEELE, em bytes por mês
+# (UTC), entrada e saída somadas: 300 GB (decimal, como a banda se conta).
+# Passou disso, a transmissão de tela daquele servidor desce para 720p a 30
+# até o mês virar; voz e texto seguem iguais, e nada é cortado. A conta beta
+# tester (`seele-contas conceder --beta`) não tem esse limite. Ausente, sem
+# franquia. Quem lê para valer é a frota (`seele-frota --planos`).
+trafego_por_servidor_bytes = 300000000000
 
 [[plano]]
 id = "familia"
 nome = "Família"
 preco_centavos = 5000   # R$ 50 por mês
 moeda = "BRL"
-servidores_na_vps = 2   # proposta do coordenador (era 4); o dono confirma
+servidores_na_vps = 1
 nomes_incluidos = 3     # um a mais que o Premium
 pessoas_na_familia = 6  # conta quem assina
 chamadas_pela_vps = true
 # 10 GiB por servidor, o «10G» do `seeled anexos`.
 anexos_por_servidor_bytes = 10737418240
+trafego_por_servidor_bytes = 300000000000

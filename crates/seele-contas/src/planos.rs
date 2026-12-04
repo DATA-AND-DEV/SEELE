@@ -51,6 +51,13 @@ pub struct Plano {
     /// conta na admissão por disco; aqui ele só é conferido e mostrado.
     #[serde(default)]
     pub anexos_por_servidor_bytes: Option<u64>,
+    /// O uso justo de tráfego de cada servidor na VPS do SEELE, em bytes por
+    /// mês (UTC), entrada e saída somadas. Passou disso, a tela daquele
+    /// servidor desce para 720p a 30 até o mês virar (a não ser que o titular
+    /// seja beta tester). Ausente, sem franquia. Como o teto de anexos, quem
+    /// lê para valer é a frota; aqui ele só é conferido e mostrado.
+    #[serde(default)]
+    pub trafego_por_servidor_bytes: Option<u64>,
 }
 
 /// O arquivo inteiro.
@@ -132,6 +139,13 @@ impl Planos {
                     plano.id
                 ));
             }
+            if plano.trafego_por_servidor_bytes == Some(0) {
+                return Err(format!(
+                    "planos.toml: trafego_por_servidor_bytes do plano {:?} não pode ser 0 \
+                     (sem franquia, tire a linha)",
+                    plano.id
+                ));
+            }
             if plano.pessoas_na_familia == Some(0) || plano.pessoas_na_familia == Some(1) {
                 return Err(format!(
                     "planos.toml: pessoas_na_familia do plano {:?} conta quem assina: pelo menos 2",
@@ -186,12 +200,15 @@ mod testes {
         assert_eq!(premium.preco_centavos, Some(3000));
         assert_eq!(premium.moeda.as_deref(), Some("BRL"));
         assert_eq!(premium.anexos_por_servidor_bytes, Some(5 << 30));
+        assert_eq!(premium.trafego_por_servidor_bytes, Some(300_000_000_000));
         let familia = planos.plano("familia").unwrap();
         assert_eq!(familia.pessoas_na_familia, Some(6));
-        assert_eq!(familia.servidores_na_vps, 2);
+        // A Família com 1 servidor (decisão do dono, 04/12).
+        assert_eq!(familia.servidores_na_vps, 1);
         assert_eq!(familia.nomes_incluidos, 3);
         assert_eq!(familia.preco_centavos, Some(5000));
         assert_eq!(familia.anexos_por_servidor_bytes, Some(10 << 30));
+        assert_eq!(familia.trafego_por_servidor_bytes, Some(300_000_000_000));
         assert_eq!(planos.nome_avulso_preco_centavos, None);
     }
 
@@ -211,6 +228,7 @@ mod testes {
             "[[plano]]\nid = \"a\"\nnome = \"x\"\npreco_centavos = 100",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\npessoas_na_familia = 1",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\nanexos_por_servidor_bytes = 0",
+            "[[plano]]\nid = \"a\"\nnome = \"x\"\ntrafego_por_servidor_bytes = 0",
             "[[plano]]\nid = \"a\"\nnome = \"x\"\ncampo_que_nao_existe = 1",
             "chave_publica_do_servico = \"curta\"",
         ] {

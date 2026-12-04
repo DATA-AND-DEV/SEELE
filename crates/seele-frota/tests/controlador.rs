@@ -412,7 +412,7 @@ async fn o_teto_vem_do_plano_e_o_disco_decide_o_host() {
         CredencialPremium::nova(
             conta,
             Direitos {
-                servidores_na_vps: 2,
+                servidores_na_vps: 1,
                 chamadas_pela_vps: true,
                 nomes: 3,
             },

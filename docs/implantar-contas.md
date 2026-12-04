@@ -161,7 +161,9 @@ não cobra nada com a chave geral desligada),
 família, contando quem assina), `chamadas_pela_vps` e
 `anexos_por_servidor_bytes` (o teto de anexos de cada servidor na VPS do
 SEELE; quem o aplica é a frota, `seele-frota --planos`, ver
-`docs/implantar-frota.md`); e, fora dos planos,
+`docs/implantar-frota.md`) e `trafego_por_servidor_bytes` (o uso justo de
+tráfego de cada servidor por mês, 300 GB no exemplo; também aplicado pela
+frota); e, fora dos planos,
 `nome_avulso_preco_centavos`, `carencia_dias` (padrão 30) e
 `chave_publica_do_servico`. Campo desconhecido é erro na subida. Sem
 `--planos`, nenhum plano: o painel mostra «Grátis» e nada para contratar.
@@ -204,6 +206,8 @@ $C conceder $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com --
 $C conceder $B --email ana@exemplo.com --nome serginho --codigo XXXXX-XXXXX-XXXXX-XXXXX   # [--dias N]
 $C revogar  $B --planos /etc/seele-contas/planos.toml --email ana@exemplo.com   # a assinatura
 $C revogar  $B --nome serginho                                                  # libera o nome
+$C conceder $B --email dono@exemplo.com --beta     # beta tester: sem o uso justo de tráfego
+$C revogar  $B --email dono@exemplo.com --beta
 $C listar   $B [--email ana@exemplo.com]
 $C chave-publica --chave-do-servico /var/lib/seele-contas/servico.chave        # só a pública
 ```
@@ -212,6 +216,11 @@ $C chave-publica --chave-do-servico /var/lib/seele-contas/servico.chave        #
   arquivo faltasse, criaria um do root: deixe a primeira subida criá-lo).
 - Sem `--dias`, sem prazo. Conceder um plano encerra a assinatura que houver e
   põe a nova; conceder um nome que é de outra conta é recusado (revogue antes).
+- `--beta` dá ou tira a marca «beta tester» (tabela `beta_testers`, lida por
+  `administracao::e_beta_tester`): os servidores do titular na VPS do SEELE
+  ficam sem o uso justo de tráfego, e o perfil ganha o selo «Premium · Beta
+  tester». Não é plano e não dá direito sozinha. `listar` mostra os beta
+  testers.
 - Rodado como root, um arquivo novo do SQLite (o `-wal`, se o serviço estiver
   parado) nasce do root; o `systemctl restart seele-contas` devolve o dono
   (o systemd ajusta a pasta de estado de um `DynamicUser`).
@@ -227,8 +236,10 @@ Todas com a sessão de sempre (`Authorization: Bearer`), salvo onde se diz
   "concessao", pela_familia}, direitos:{servidores_na_vps, nomes,
   chamadas_pela_vps}, planos:[{id, nome, preco_centavos|null, moeda|null,
   servidores_na_vps, nomes_incluidos, pessoas_na_familia|null,
-  chamadas_pela_vps, anexos_por_servidor_bytes|null}],
-  nome_avulso_preco_centavos|null, carencia_dias}`.
+  chamadas_pela_vps, anexos_por_servidor_bytes|null,
+  trafego_por_servidor_bytes|null}], nome_avulso_preco_centavos|null,
+  carencia_dias, beta_tester}`. `beta_tester`: a conta tem a marca do
+  administrador.
 - **`POST /v1/assinatura {plano}`** → `200 {url_de_pagamento}`; `400
   plano_desconhecido`; `403 premium_em_breve`; `503 cobranca_indisponivel`
   (sem meio de pagamento, hoje sempre).
@@ -291,7 +302,9 @@ fora dos reservados (`seele`, `admin`, `suporte`, `localhost`, `www`, `api`,
   «Seu servidor no SEELE está dormindo», com a data em que ele vira apagado
   (agora + `carencia_dias`); um PUT repetido não manda outro.
 - **`GET /interno/v1/servidores-na-vps`** → `{servidores:[{id, conta_titular
-  (hex64), estado, bancado, sem_bancar_desde|null, aparencia_pendente?}]}`.
+  (hex64), estado, bancado, titular_beta, sem_bancar_desde|null,
+  aparencia_pendente?}]}`. `titular_beta`: o titular é beta tester, e o
+  servidor não tem o uso justo de tráfego.
   `bancado`: o titular (ou quem `bancado_por` diz) tem assinatura que vale, ou
   há contribuição ativa. `sem_bancar_desde`: o fim do último direito que o
   bancava, ou a criação do servidor se nunca houve.

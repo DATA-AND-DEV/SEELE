@@ -59,6 +59,20 @@ opcional e não aparece no Premium.
    pelo app. O instalador sai de um endereço curto, sem a pessoa precisar ir
    ao GitHub.
 
+## Decisões do dono (04/12)
+
+1. **A Família tem 1 servidor só** na VPS do SEELE (10 GiB de anexos), por
+   R$ 50, com 6 pessoas e 3 nomes.
+2. **Uso justo de tráfego** para os servidores na VPS do SEELE: 300 GB por
+   mês por servidor em qualidade máxima. Passou disso, a transmissão de tela
+   daquele servidor desce para 720p a 30 até virar o mês. Nada é cortado; voz
+   e texto seguem normais. O número vem do `planos.toml`, por plano
+   (`trafego_por_servidor_bytes`). Ver «O uso justo de tráfego», no pedaço C.
+3. **«Beta tester»:** uma conta Premium **sem** esse limite de tráfego. É uma
+   marca dada pelo administrador (`seele-contas conceder --email … --beta`,
+   `revogar --beta`; `listar` mostra), sem rota pública. A conta do dono é
+   beta tester.
+
 ## Os pedaços e os contratos
 
 ### A. VPS própria: instalador curto e passo a passo
@@ -119,7 +133,7 @@ O repositório traz um `planos.exemplo.toml` com **os números do dono (03/12)**
 | Plano | Preço | Servidores na VPS | Nomes | Pessoas | Anexos por servidor |
 |---|---|---|---|---|---|
 | Premium | R$ 30/mês (`preco_centavos = 3000`, `BRL`) | 2 | 2 | 1 | 5 GiB |
-| Família | R$ 50/mês (`preco_centavos = 5000`, `BRL`) | 2 **(proposta do coordenador, era 4; o dono confirma)** | 3 | 6 | 10 GiB |
+| Família | R$ 50/mês (`preco_centavos = 5000`, `BRL`) | 1 (dono, 04/12) | 3 | 6 | 10 GiB |
 
 - **5 GiB, e não 5 × 10⁹ bytes** (escolha da frente da frota): o dono disse
   «5 GB», e o `seeled anexos 5G` do ADR 0027 conta em binário. O número no
@@ -128,9 +142,12 @@ O repositório traz um `planos.exemplo.toml` com **os números do dono (03/12)**
 - Ter preço no arquivo **não cobra nada**: sem `--premium-ligado`, contratar
   responde `403 premium_em_breve`; ligado sem provedor, `503
   cobranca_indisponivel`. Os preços só aparecem no painel.
-- Os 2 servidores da Família fecham a conta do disco (ver «A conta do disco»,
-  no pedaço C): com 4 servidores de 10 GiB, uma assinatura sozinha passaria
-  de um host de 50 GB inteiro.
+- O servidor único da Família (decisão do dono, 04/12; a proposta de 03/12
+  era 2, e antes 4) fecha a conta do disco com folga (ver «A conta do disco»,
+  no pedaço C): uma assinatura reserva 11,5 GiB, metade dos 23 dos 2
+  servidores.
+- Os dois planos têm `trafego_por_servidor_bytes = 300000000000` (300 GB,
+  decimal, como a banda se conta): o uso justo de tráfego (pedaço C).
 
 **A tomada do pagamento.** Trait `Cobranca` em `seele-contas`:
 
@@ -346,10 +363,10 @@ Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.
 **O pior caso de um servidor** é o teto de anexos do plano mais uma reserva de
 **1,5 GiB** para o banco, os perfis e os mods (`--reserva-por-servidor`):
 
-| | Anexos | Reserva | Pior caso por servidor | Por assinatura (2 servidores) |
+| | Anexos | Reserva | Pior caso por servidor | Por assinatura |
 |---|---|---|---|---|
-| Premium | 5 GiB | 1,5 GiB | 6,5 GiB | 13 GiB |
-| Família | 10 GiB | 1,5 GiB | 11,5 GiB | 23 GiB |
+| Premium (2 servidores) | 5 GiB | 1,5 GiB | 6,5 GiB | 13 GiB |
+| Família (1 servidor, 04/12) | 10 GiB | 1,5 GiB | 11,5 GiB | 11,5 GiB |
 
 - **Os anexos não passam do teto, por construção.** O servidor cego usa o
   mesmo caminho do ADR 0027 (`Store::reserve` em
@@ -376,8 +393,9 @@ Um processo controlador, que roda na VPS do SEELE ao lado do serviço de contas.
 
 - **Só Premium:** 5 servidores (5 × 6,5 = 32,5 GiB), ou seja, 2 assinaturas
   inteiras e um servidor de uma terceira (2,5 assinaturas por host).
-- **Só Família:** 2 servidores (23 GiB): 1 assinatura, e sobram 10 GiB, onde
-  cabe 1 servidor Premium.
+- **Só Família:** 2 servidores (23 GiB): 2 assinaturas, e sobram 10 GiB,
+  onde cabe 1 servidor Premium. (Com 2 servidores por Família, como se
+  propôs em 03/12, era 1 assinatura por host.)
 - **O número provisório de 20 servidores por host não fica de pé:** 20 ×
   6,5 = 130 GiB, quatro vezes o disco. O teto de 20 continua no código como
   teto de portas e CPU, mas num host de 50 GB o disco limita antes, em cerca
@@ -392,9 +410,10 @@ câmbio do dia):
 | | Pelo disco que usa (host bem dividido) | Host sem misturar planos | Receita | Sobra no pior caso, antes de taxa de pagamento e imposto |
 |---|---|---|---|---|
 | Premium | 13/33 × US$ 12 = **US$ 4,73** (≈ R$ 26) | US$ 12 ÷ 2 = US$ 6,00 (≈ R$ 33) | R$ 30 (≈ US$ 5,45) | ≈ R$ 4 bem dividido; **negativa** sem misturar |
-| Família | 23/33 × US$ 12 = **US$ 8,36** (≈ R$ 46) | US$ 12 ÷ 1 = US$ 12,00 (≈ R$ 66) | R$ 50 (≈ US$ 9,09) | ≈ R$ 4 bem dividido; **negativa** sem misturar |
+| Família (1 servidor, 04/12) | 11,5/33 × US$ 12 = **US$ 4,18** (≈ R$ 23) | US$ 12 ÷ 2 = US$ 6,00 (≈ R$ 33) | R$ 50 (≈ US$ 9,09) | ≈ R$ 27 bem dividido; ≈ R$ 17 sem misturar |
 
-**No pior caso, a conta fecha por pouco, e só com os hosts bem divididos.**
+**No pior caso, a conta do Premium fecha por pouco, e só com os hosts bem
+divididos; a da Família, com 1 servidor (04/12), fecha com folga.**
 Fica fora dela o controlador, a banda além da franquia, o retransmissor das
 chamadas e a taxa do meio de pagamento, que sozinha pode comer o que sobra. O
 pior caso é raro (um grupo precisa encher 5 ou 10 GiB de anexos), mas a
@@ -422,6 +441,51 @@ com custo, para o dono decidir** (nenhuma foi feita):
    barato e o mais arriscado: um mês em que vários grupos enchem os anexos
    enche o host. Não recomendado, e contra o pedido de admitir pelo pior
    caso.
+
+#### O uso justo de tráfego (04/12, decisão do dono)
+
+**A regra.** Cada servidor na VPS do SEELE tem uma franquia de tráfego por mês
+(UTC), por plano (`trafego_por_servidor_bytes`, 300 GB nos dois), entrada e
+saída somadas, como a banda do host. Passou dela, a **transmissão de tela**
+daquele servidor desce para **720p a 30** (`degraus::TETO_DO_USO_JUSTO`) até o
+mês virar. Nada é cortado: voz, texto, anexos e câmera seguem iguais. O
+titular **beta tester** (marca do administrador, no serviço de contas) nunca
+tem o teto.
+
+**Quem mede.** O agente do host, por servidor, pela contabilidade de IP do
+systemd: a unidade-modelo `seele-cego@.service` tem `IPAccounting=yes`, e o
+agente lê `IPIngressBytes` e `IPEgressBytes` de cada unidade
+(`systemctl show`). É o kernel contando (BPF no cgroup da unidade), sem regra
+de firewall por porta e sem confiar no próprio `seeled`. O contador volta a
+zero quando a unidade reinicia; o agente guarda o acumulado do mês por
+servidor (o mesmo `ContadorDoMes` da banda do host) e o informa em
+`GET /v1/servidores` (`trafego_do_mes`).
+
+**Quem decide.** O controlador, a cada passo: para cada servidor no ar, a
+franquia do plano do titular (achado pelos direitos, como o teto de anexos),
+o tráfego do mês que o agente informou e a marca beta do titular, que a rota
+interna das contas devolve (`titular_beta` em
+`GET /interno/v1/servidores-na-vps`). Passou da franquia e o titular não é
+beta: ordem `TetoDaTela` com 720p30. Senão, e o servidor estava com teto
+(virou o mês, o titular virou beta, a franquia subiu): ordem `TetoDaTela`
+livre. Sem resposta das contas, o controlador não mexe em nada naquele passo.
+**A credencial v1 não muda**: a marca beta não vai nela (apps publicados a
+conferem), e a frota não precisa dela para isso.
+
+**Quem aplica.** O agente roda `seeled tela-teto 720p30` (ou `livre`) no banco
+do servidor, com o servidor no ar: o mesmo caminho do `seeled anexos`, numa
+chave nova da `configuracao` (`tela_teto`, com o fim do teto: o 1º dia do mês
+seguinte, 00:00 UTC). O servidor relê a chave a cada 30 s e, passado o fim,
+trata o teto como livre sozinho, sem esperar a frota.
+
+**Como o app fica sabendo** (protocolo 18, de carona no número ainda não
+publicado): `ServerMessage::TetoDaTela { altura, quadros, ate }` (ordinal 89),
+na entrada da sessão quando há teto e a todos quando ele muda; altura 0 é
+livre. Quem transmite limita a escolha a 720p e 30 quadros e lê «Este servidor
+usou a franquia de tela do mês: a transmissão vai em 720p 30 até dia 1». O
+servidor cego vê a altura no cabeçalho da abertura e corta a que passa do teto
+com `AlertReason::ScreenShareOverHostUplink`, que um app 17 também entende. A
+cadência ele não vê: o quadro é cego, e quem a respeita é o app.
 
 - **A carência:**
   - sem pagamento, `dormindo` depois de `carencia_dias`;

@@ -1,8 +1,9 @@
-//! **O teto de anexos de cada servidor, pelo plano** (`--planos`).
+//! **O teto de anexos e a franquia de tráfego de cada servidor, pelo plano**
+//! (`--planos`).
 //!
-//! O número mora no `planos.toml` do serviço de contas
-//! (`anexos_por_servidor_bytes`, um por plano), e o controlador lê o mesmo
-//! arquivo. Ele não confia em mais nada do arquivo: a cota de servidores vem da
+//! Os números moram no `planos.toml` do serviço de contas
+//! (`anexos_por_servidor_bytes` e `trafego_por_servidor_bytes`, um de cada
+//! por plano), e o controlador lê o mesmo arquivo. Ele não confia em mais nada do arquivo: a cota de servidores vem da
 //! credencial, assinada pelo serviço.
 //!
 //! # Como o plano é achado
@@ -12,12 +13,13 @@
 //! números do plano (`direitos_do_plano` em `seele-contas`), então o plano é o
 //! que tem os mesmos `servidores_na_vps`, `chamadas_pela_vps` e
 //! `nomes_incluidos`. Para isso nunca errar em silêncio, a leitura recusa um
-//! arquivo em que dois planos com servidor têm os mesmos direitos e tetos
-//! diferentes: o controlador não sobe, e a frase diz por quê.
+//! arquivo em que dois planos com servidor têm os mesmos direitos e tetos (ou
+//! franquias) diferentes: o controlador não sobe, e a frase diz por quê.
 //!
 //! Uma credencial que não casa com plano nenhum (o arquivo da frota e o das
 //! contas divergiram, ou não há `--planos`) fica com [`ANEXOS_PADRAO`], o
-//! número do Premium.
+//! número do Premium, e sem franquia de tráfego (o uso justo não se aplica a
+//! quem a frota não sabe o plano: errar para o lado de não baixar a tela).
 
 use seele_proto::credencial_premium::Direitos;
 use serde::Deserialize;
@@ -34,6 +36,9 @@ pub struct PlanoDaFrota {
     pub direitos: Direitos,
     /// O teto de anexos de cada servidor.
     pub anexos: u64,
+    /// A franquia de tráfego de cada servidor, em bytes por mês (UTC), ou
+    /// `None` sem franquia. Ver `controlador::uso_justo`.
+    pub trafego: Option<u64>,
 }
 
 /// Os planos com servidor na VPS do SEELE.
@@ -47,7 +52,7 @@ struct Arquivo {
 }
 
 // Sem `deny_unknown_fields`: quem confere o arquivo inteiro é o serviço de
-// contas. Aqui só se leem os quatro campos.
+// contas. Aqui só se leem os campos que a frota usa.
 #[derive(Deserialize)]
 struct PlanoNoArquivo {
     id: String,
@@ -59,6 +64,8 @@ struct PlanoNoArquivo {
     chamadas_pela_vps: bool,
     #[serde(default)]
     anexos_por_servidor_bytes: Option<u64>,
+    #[serde(default)]
+    trafego_por_servidor_bytes: Option<u64>,
 }
 
 impl PlanosDaFrota {
@@ -82,6 +89,12 @@ impl PlanosDaFrota {
                     p.id
                 ));
             }
+            if p.trafego_por_servidor_bytes == Some(0) {
+                return Err(format!(
+                    "planos.toml: trafego_por_servidor_bytes do plano {:?} não pode ser 0",
+                    p.id
+                ));
+            }
             let plano = PlanoDaFrota {
                 direitos: Direitos {
                     servidores_na_vps: p.servidores_na_vps,
@@ -89,15 +102,17 @@ impl PlanosDaFrota {
                     nomes: p.nomes_incluidos,
                 },
                 anexos,
+                trafego: p.trafego_por_servidor_bytes,
             };
-            if let Some((outro, _)) = planos
-                .iter()
-                .find(|(_, q)| q.direitos == plano.direitos && q.anexos != plano.anexos)
-            {
+            if let Some((outro, _)) = planos.iter().find(|(_, q)| {
+                q.direitos == plano.direitos
+                    && (q.anexos != plano.anexos || q.trafego != plano.trafego)
+            }) {
                 return Err(format!(
                     "planos.toml: os planos {outro:?} e {:?} dão os mesmos direitos e tetos de \
-                     anexos diferentes; a credencial não diz o plano, e a frota não saberia qual \
-                     teto usar. Mude um número (nomes, servidores) ou iguale os tetos",
+                     anexos (ou franquias de tráfego) diferentes; a credencial não diz o plano, e \
+                     a frota não saberia qual usar. Mude um número (nomes, servidores) ou iguale \
+                     os tetos",
                     p.id
                 ));
             }
@@ -126,6 +141,16 @@ impl PlanosDaFrota {
             .find(|p| p.direitos == *direitos)
             .map_or((ANEXOS_PADRAO, false), |p| (p.anexos, true))
     }
+
+    /// A franquia de tráfego por mês de um servidor de quem tem estes
+    /// direitos; `None` sem franquia (ou sem plano que case).
+    #[must_use]
+    pub fn trafego_de(&self, direitos: &Direitos) -> Option<u64> {
+        self.0
+            .iter()
+            .find(|p| p.direitos == *direitos)
+            .and_then(|p| p.trafego)
+    }
 }
 
 #[cfg(test)]
@@ -146,12 +171,17 @@ mod testes {
             PlanosDaFrota::do_texto(include_str!("../../../seele-contas/planos.exemplo.toml"))
                 .unwrap();
         assert_eq!(planos.anexos_de(&d(2, true, 2)), (5 << 30, true), "Premium");
+        // A Família com 1 servidor (decisão do dono, 04/12).
         assert_eq!(
-            planos.anexos_de(&d(2, true, 3)),
+            planos.anexos_de(&d(1, true, 3)),
             (10 << 30, true),
             "Família"
         );
         assert_eq!(planos.anexos_de(&d(9, true, 9)), (ANEXOS_PADRAO, false));
+        // O uso justo: 300 GB por servidor nos dois; sem plano, sem franquia.
+        assert_eq!(planos.trafego_de(&d(2, true, 2)), Some(300_000_000_000));
+        assert_eq!(planos.trafego_de(&d(1, true, 3)), Some(300_000_000_000));
+        assert_eq!(planos.trafego_de(&d(9, true, 9)), None);
     }
 
     #[test]
@@ -185,6 +215,15 @@ mod testes {
         .is_ok());
         assert!(PlanosDaFrota::do_texto(
             "[[plano]]\nid = \"a\"\nservidores_na_vps = 2\nanexos_por_servidor_bytes = 0\n"
+        )
+        .is_err());
+        assert!(PlanosDaFrota::do_texto(
+            "[[plano]]\nid = \"a\"\nservidores_na_vps = 2\ntrafego_por_servidor_bytes = 1\n\
+             [[plano]]\nid = \"b\"\nservidores_na_vps = 2\n",
+        )
+        .is_err());
+        assert!(PlanosDaFrota::do_texto(
+            "[[plano]]\nid = \"a\"\nservidores_na_vps = 2\ntrafego_por_servidor_bytes = 0\n"
         )
         .is_err());
         assert!(PlanosDaFrota::do_texto("[[plano]\n").is_err());
