@@ -10679,6 +10679,7 @@ fn gravar_perfil_padrao(
 ) -> Result<perfil_padrao::PerfilPadraoNaTela, perfil_padrao::FalhaNoPadrao> {
     let armazem = armazem_do_padrao(&app);
     armazem.gravar_textos(&entrada)?;
+    conta::sincronizar_depois_de_salvar(&app);
     Ok(armazem.na_tela())
 }
 
@@ -10727,6 +10728,7 @@ async fn guardar_imagem_do_perfil_padrao(
             ),
         }
     }
+    conta::sincronizar_depois_de_salvar(&app);
     Ok(())
 }
 
@@ -10747,7 +10749,39 @@ fn tirar_imagem_do_perfil_padrao(
     if lado == seele_ffi::perfis::LadoDoPerfil::Foto && tinha {
         gravar_retrato(&app, None)?;
     }
+    conta::sincronizar_depois_de_salvar(&app);
     Ok(())
+}
+
+/// **O retrato desta máquina refeito da foto do perfil padrão**, quando o
+/// perfil chegou da conta (`conta::sincronizar_e_avisar`): o mesmo que
+/// `guardar_imagem_do_perfil_padrao` faz quando a pessoa escolhe a foto aqui.
+/// Sem foto, sem retrato. Uma foto que não vira retrato deixa o de antes, e o
+/// registro diz.
+async fn retrato_do_perfil_padrao(app: &AppHandle) {
+    use seele_ffi::perfis::LadoDoPerfil;
+    let armazem = armazem_do_padrao(app);
+    let Some(foto) = armazem.ler().foto else {
+        if gravar_retrato(app, None).is_err() {
+            tracing::warn!("o perfil da conta não tem foto, mas o retrato desta máquina ficou");
+        }
+        return;
+    };
+    let Ok(bytes) = armazem.bytes_da_imagem(LadoDoPerfil::Foto, &foto.hash) else {
+        return;
+    };
+    let pronto = tauri::async_runtime::spawn_blocking(move || icone::encolher(&bytes))
+        .await
+        .ok()
+        .flatten();
+    match pronto {
+        Some(png) => {
+            if gravar_retrato(app, Some(&png)).is_err() {
+                tracing::warn!("a foto do perfil da conta chegou, mas o retrato desta máquina não");
+            }
+        }
+        None => tracing::warn!("a foto do perfil da conta não virou um retrato"),
+    }
 }
 
 /// O que esta máquina sabe do servidor da sessão e do padrão.
@@ -12733,7 +12767,7 @@ async fn conta_entrar(
         .map_err(|e| conta::codigo(&e))?;
     let outros_aparelhos = match entrou {
         seele_ffi::conta::Entrou::MesmaPessoa { outros_aparelhos } => {
-            if let Err(falha) = conta.sincronizar(&config).await {
+            if let Err(falha) = conta::sincronizar_e_avisar(&app, &conta).await {
                 tracing::info!(falha, "a primeira sincronização da conta não deu");
             }
             outros_aparelhos
@@ -12768,7 +12802,7 @@ async fn conta_confirmar_troca(
         .map_err(|e| conta::codigo(&e))?;
     conta::religar_a_sala(&app).await;
     if estado.entrou {
-        if let Err(falha) = conta.sincronizar(&config).await {
+        if let Err(falha) = conta::sincronizar_e_avisar(&app, &conta).await {
             tracing::info!(falha, "a sincronização depois da troca não deu");
         }
     }
@@ -13004,7 +13038,7 @@ async fn conta_sincronizar(
     conta: State<'_, conta::ContaDoApp>,
 ) -> Result<conta::TelaDaConta, String> {
     let config = config_dir(&app);
-    conta.sincronizar(&config).await?;
+    conta::sincronizar_e_avisar(&app, &conta).await?;
     conta::tela(&conta, &config)
 }
 

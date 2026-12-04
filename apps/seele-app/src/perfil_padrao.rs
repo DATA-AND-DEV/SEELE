@@ -213,8 +213,21 @@ impl Armazem {
         self.pasta.join("servidores.json")
     }
 
-    fn pasta_das_imagens(&self) -> PathBuf {
+    /// A pasta das imagens, cada uma pelo sha256: é também onde a conta
+    /// grava as que baixa do cofre (`conta.rs`).
+    pub(crate) fn pasta_das_imagens(&self) -> PathBuf {
         self.pasta.join("imagens")
+    }
+
+    /// Os bytes que a conta baixou para `hash`, conferidos contra ele.
+    pub(crate) fn bytes_baixados(&self, hash: &str) -> Option<Vec<u8>> {
+        let bytes = std::fs::read(self.arquivo_da_imagem(hash)?).ok()?;
+        (hex(&hash_da_imagem(&bytes)).eq_ignore_ascii_case(hash)).then_some(bytes)
+    }
+
+    /// Apaga uma imagem baixada que a regra recusou, se o padrão não a usa.
+    pub(crate) fn soltar_baixada(&self, hash: &str) {
+        self.soltar_se_orfa(&self.ler(), hash);
     }
 
     /// Onde mora a imagem de um hash. Só hashes de 64 hexadecimais viram

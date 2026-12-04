@@ -27,6 +27,12 @@
 // 6. **A falha de aplicar é dita** — no editor daquele servidor, no aviso da
 //    coluna e no registro (`registrarNoAnfitriao`) —, e tentada de novo na
 //    próxima conexão, nunca em laço na mesma.
+// 7. **Com a conta aberta, o padrão viaja entre os aparelhos** (desde a
+//    2.0.2): salvar aqui sobe o perfil inteiro, foto e capa incluídas
+//    (`conta.rs`, em segundo plano), e o que outro aparelho salvou chega pela
+//    sincronização e vira o padrão desta máquina. O desktop avisa pelo evento
+//    `seele://perfil-padrao-da-conta`: o padrão é relido e segue o caminho de
+//    sempre, como se tivesse sido salvo aqui. Sem conta, nada muda.
 //
 // Por que aqui, e não na sessão do Rust: o navegador tem de fazer o mesmo, e a
 // lista `Perfis` que distingue «sem perfil» de «perfil vazio» é a que esta
@@ -515,5 +521,19 @@ function desenharFaixaDoPadrao() {
   lerOPerfilPadrao();
   $("perfil-padrao-usar")?.addEventListener("click", () => {
     conferirOPadrao({ forcar: true }).catch((falha) => console.warn("perfil padrão:", falha));
+  });
+  // **O perfil chegou da conta** (outro aparelho o salvou): relido, levado aos
+  // servidores que seguem o padrão, e o «Seu perfil» aberto mostra o novo.
+  listen("seele://perfil-padrao-da-conta", async () => {
+    const salvo = await lerOPerfilPadrao();
+    if (!salvo) return;
+    padraoMudou(salvo);
+    if (typeof editorDoPerfil === "object" && editorDoPerfil.aberto && editorDoPerfil.modo === "padrao") {
+      try {
+        if (typeof recarregarOEditorDoPerfil === "function") recarregarOEditorDoPerfil();
+      } catch (falha) {
+        console.warn("perfil padrão: o editor não foi redesenhado com o perfil da conta:", falha);
+      }
+    }
   });
 })();

@@ -34376,3 +34376,46 @@ fn a_nuvem_guarda_o_segredo_sem_mostra_lo_e_o_aceite_diz_o_que_a_cloudflare_ve()
         "`RECUSAS_DA_NUVEM_NA_REDE` e os códigos do Rust não batem"
     );
 }
+
+/// **O perfil padrão que chega da conta chega à tela** (desde a 2.0.2): o
+/// desktop avisa por `EVENTO_DO_PERFIL_DA_CONTA` (`src/conta.rs`) depois de
+/// aplicar o perfil inteiro ao padrão, e `ui/perfil-padrao.js` ouve o mesmo
+/// nome, relê o padrão e o leva aos servidores que o seguem (`padraoMudou`).
+/// Um nome trocado de um lado só é um perfil que chega ao disco e nunca à
+/// tela. E salvar o padrão leva a conta junto, nos três comandos.
+#[test]
+fn o_perfil_que_chega_da_conta_chega_a_tela_e_salvar_leva_a_conta() {
+    let rust = without_comments(&read("src/conta.rs"));
+    let Some(evento) = rust
+        .split("const EVENTO_DO_PERFIL_DA_CONTA: &str = \"")
+        .nth(1)
+        .and_then(|depois| depois.split('"').next())
+    else {
+        panic!("`src/conta.rs` não tem mais o `EVENTO_DO_PERFIL_DA_CONTA`");
+    };
+    let tela = without_comments(&read("ui/perfil-padrao.js"));
+    let Some(ouvinte) = tela.split(&format!("listen(\"{evento}\",")).nth(1) else {
+        panic!("`ui/perfil-padrao.js` não ouve `{evento}`: o perfil da conta não chega à tela");
+    };
+    let ouvinte = ouvinte.split("});").next().unwrap_or_default();
+    assert!(
+        ouvinte.contains("lerOPerfilPadrao()") && ouvinte.contains("padraoMudou("),
+        "ao ouvir o perfil da conta, a tela tem de reler o padrão e levá-lo aos servidores"
+    );
+    let main = without_comments(&read("src/main.rs"));
+    for comando in [
+        "fn gravar_perfil_padrao(",
+        "async fn guardar_imagem_do_perfil_padrao(",
+        "fn tirar_imagem_do_perfil_padrao(",
+    ] {
+        let corpo = main
+            .split(comando)
+            .nth(1)
+            .and_then(|depois| depois.split("\n}\n").next())
+            .unwrap_or_else(|| panic!("`{comando}` sumiu de `src/main.rs`"));
+        assert!(
+            corpo.contains("conta::sincronizar_depois_de_salvar(&app)"),
+            "`{comando}` salva o padrão e não leva o perfil para a conta"
+        );
+    }
+}

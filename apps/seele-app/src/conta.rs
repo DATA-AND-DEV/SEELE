@@ -14,7 +14,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use seele_ffi::conta::identidades::{IdentidadeArquivada, PastaDaIdentidade};
-use seele_ffi::conta::listas::{Perfil, Servidor as ServidorDaLista};
+use seele_ffi::conta::listas::{
+    Imagem as ImagemDaConta, Perfil, PerfilCompleto, Servidor as ServidorDaLista,
+};
 use seele_ffi::conta::sincronia::{FontesDaLinha, Sincronizou};
 use seele_ffi::conta::{Conta, EstadoDaConta, ResumoDaTroca, TrocaPendente};
 
@@ -90,16 +92,75 @@ impl ContaDoApp {
         let aparelho = nome_do_aparelho();
         let mut fontes = FontesDaLinha::nova(Path::new(config), &aparelho)
             .com_hospedados(hospedados(config))
-            .com_perfil(Some(perfil_daqui(config)));
+            .com_perfil(Some(perfil_daqui(config)))
+            .com_perfil_completo(
+                perfil_completo_daqui(config),
+                armazem(config).pasta_das_imagens(),
+            );
         let feito = conta
             .sincronizar(&mut fontes)
             .await
             .map_err(|e| codigo(&e))?;
+        // O perfil inteiro primeiro; o nome do antigo só chega quando é mais
+        // novo que ele (um app 2.0.1 o trocou), e vale por cima.
+        if let Some(perfil) = &feito.perfil_completo {
+            aplicar_perfil_completo(config, perfil);
+        }
         if let Some(perfil) = &feito.perfil {
             aplicar_perfil(config, perfil);
         }
+        if let Some(falha) = &feito.perfil_falhou {
+            tracing::info!(falha, "o perfil padrão não subiu para a conta nesta rodada");
+        }
         Ok(feito)
     }
+}
+
+/// O evento que diz à tela que o perfil padrão mudou pela conta: ela o relê e
+/// o leva aos servidores que o seguem (`ui/perfil-padrao.js`).
+pub(crate) const EVENTO_DO_PERFIL_DA_CONTA: &str = "seele://perfil-padrao-da-conta";
+
+/// Uma rodada de sincronização, e o que a casca faz quando o perfil chegou da
+/// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo.
+///
+/// # Errors
+///
+/// O código da falha.
+pub(crate) async fn sincronizar_e_avisar(
+    app: &tauri::AppHandle,
+    estado: &ContaDoApp,
+) -> Result<Sincronizou, String> {
+    use tauri::Emitter as _;
+    let config = crate::config_dir(app);
+    let feito = estado.sincronizar(&config).await?;
+    if feito.perfil_completo.is_some() || feito.perfil.is_some() {
+        crate::retrato_do_perfil_padrao(app).await;
+        if let Err(erro) = app.emit(EVENTO_DO_PERFIL_DA_CONTA, ()) {
+            tracing::warn!(%erro, "a tela não soube do perfil que chegou da conta");
+        }
+    }
+    Ok(feito)
+}
+
+/// **Salvou o perfil padrão**: com a conta aberta, uma rodada em segundo
+/// plano leva o perfil inteiro (e as imagens novas) para a conta. Sem conta,
+/// nada (nem um pedido à rede).
+pub(crate) fn sincronizar_depois_de_salvar(app: &tauri::AppHandle) {
+    use tauri::Manager as _;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let config = crate::config_dir(&app);
+        let estado = app.state::<ContaDoApp>();
+        let entrou = estado
+            .conta(&config)
+            .is_ok_and(|conta| conta.estado().entrou);
+        if !entrou {
+            return;
+        }
+        if let Err(falha) = sincronizar_e_avisar(&app, &estado).await {
+            tracing::info!(falha, "o perfil padrão salvo não foi para a conta agora");
+        }
+    });
 }
 
 /// O nome deste aparelho na lista de aparelhos da conta e em «hospedado no PC
@@ -186,6 +247,98 @@ fn perfil_do_padrao(padrao: &crate::perfil_padrao::PerfilPadrao) -> Perfil {
         nome: Some(padrao.nome_exibido.clone()).filter(|n| !n.trim().is_empty()),
         avatar: None,
         banner: None,
+    }
+}
+
+/// O perfil inteiro deste aparelho, para a conta: o perfil padrão, com as
+/// imagens pelo sha256 (o id no cofre é da rodada, `seele_core`). `None`
+/// quando o padrão nunca foi salvo: nada sobe, e o da conta chega.
+fn perfil_completo_daqui(config: &str) -> Option<PerfilCompleto> {
+    perfil_completo_do_padrao(&armazem(config).ler())
+}
+
+fn perfil_completo_do_padrao(
+    padrao: &crate::perfil_padrao::PerfilPadrao,
+) -> Option<PerfilCompleto> {
+    if padrao.revisao == 0 {
+        return None;
+    }
+    let imagem = |i: &crate::perfil_padrao::ImagemDoPadrao| ImagemDaConta {
+        id: String::new(),
+        tipo: i.tipo.clone(),
+        bytes: i.bytes,
+        sha256: i.hash.to_ascii_lowercase(),
+    };
+    Some(PerfilCompleto {
+        revisao: padrao.revisao,
+        nome_exibido: padrao.nome_exibido.clone(),
+        pronomes: padrao.pronomes.clone(),
+        status: padrao.status.clone(),
+        bio: padrao.bio.clone(),
+        cor: padrao.cor.clone(),
+        efeito: serde_json::to_value(padrao.efeito)
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_default(),
+        foto: padrao.foto.as_ref().map(imagem),
+        capa: padrao.capa.as_ref().map(imagem),
+    })
+}
+
+/// **Aplica o perfil inteiro que chegou da conta** ao perfil padrão, que segue
+/// o caminho de sempre para os servidores que o seguem. Os textos passam pela
+/// regra do servidor (`gravar_textos`); cada imagem, já na pasta pelo sha256
+/// (o núcleo a baixou e conferiu), passa por `conferir_imagem`
+/// (`guardar_imagem`). O que a regra recusa fica como estava, dito no
+/// registro; uma imagem que não chegou também.
+fn aplicar_perfil_completo(config: &str, perfil: &PerfilCompleto) {
+    use seele_ffi::perfis::LadoDoPerfil;
+    let armazem = armazem(config);
+    let padrao = armazem.ler();
+    let efeito = serde_json::from_value(serde_json::Value::String(perfil.efeito.clone()))
+        .unwrap_or(padrao.efeito);
+    let entrada = seele_ffi::perfis::EntradaDoPerfil {
+        nome_exibido: perfil.nome_exibido.clone(),
+        pronomes: perfil.pronomes.clone(),
+        status: perfil.status.clone(),
+        bio: perfil.bio.clone(),
+        cor: perfil.cor.clone(),
+        efeito,
+    };
+    if let Err(erro) = armazem.gravar_textos(&entrada) {
+        tracing::info!(
+            ?erro,
+            "os textos do perfil da conta não couberam no perfil padrão"
+        );
+    }
+    for (lado, imagem) in [
+        (LadoDoPerfil::Foto, &perfil.foto),
+        (LadoDoPerfil::Capa, &perfil.capa),
+    ] {
+        let agora = armazem.ler();
+        let atual = match lado {
+            LadoDoPerfil::Foto => agora.foto.as_ref(),
+            LadoDoPerfil::Capa => agora.capa.as_ref(),
+        };
+        match imagem {
+            None => {
+                if atual.is_some() {
+                    if let Err(erro) = armazem.tirar_imagem(lado) {
+                        tracing::warn!(?erro, "não tirei a imagem do perfil padrão");
+                    }
+                }
+            }
+            Some(imagem) if atual.is_some_and(|a| a.hash.eq_ignore_ascii_case(&imagem.sha256)) => {}
+            Some(imagem) => match armazem.bytes_baixados(&imagem.sha256) {
+                Some(bytes) => {
+                    if let Err(erro) = armazem.guardar_imagem(lado, &bytes) {
+                        tracing::info!(?erro, "uma imagem do perfil da conta foi recusada");
+                        armazem.soltar_baixada(&imagem.sha256);
+                    }
+                }
+                None => tracing::info!("uma imagem do perfil da conta não chegou a este aparelho"),
+            },
+        }
     }
 }
 
@@ -289,7 +442,7 @@ pub(crate) fn frase_em_blocos(frase: &seele_ffi::conta::Frase) -> FraseNaTela {
 
 /// Ao abrir o app: com sessão aberta, uma rodada de sincronização. Sem conta,
 /// nada (nem um pedido à rede). Uma falha fica no log: a tela tem o botão.
-pub(crate) async fn sincronizar_ao_abrir<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+pub(crate) async fn sincronizar_ao_abrir(app: tauri::AppHandle) {
     use tauri::Manager as _;
     let config = crate::config_dir(&app);
     let estado = app.state::<ContaDoApp>();
@@ -299,7 +452,7 @@ pub(crate) async fn sincronizar_ao_abrir<R: tauri::Runtime>(app: tauri::AppHandl
     if !entrou {
         return;
     }
-    if let Err(falha) = estado.sincronizar(&config).await {
+    if let Err(falha) = sincronizar_e_avisar(&app, &estado).await {
         tracing::info!(falha, "a sincronização da conta ao abrir não deu");
     }
 }
@@ -381,5 +534,118 @@ mod testes {
             },
         );
         assert_eq!(perfil_daqui(config).nome.as_deref(), Some("Ana"));
+    }
+
+    fn pasta_de_config(nome: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "seele-conta-{nome}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+
+    /// **Um padrão nunca salvo não sobe**: num aparelho novo, o perfil da
+    /// conta chega e não é coberto por um vazio.
+    #[test]
+    fn o_padrao_nunca_salvo_nao_vai_para_a_conta() {
+        let dir = pasta_de_config("nunca-salvo");
+        assert_eq!(perfil_completo_daqui(dir.to_str().unwrap()), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **O perfil inteiro da conta vira o padrão desta máquina**: os textos pela
+    /// regra do servidor, a foto que o núcleo baixou para a pasta (pelo sha256)
+    /// e a capa que não existe mais, tirada. Depois, o perfil daqui é o mesmo
+    /// que chegou: a próxima rodada não leva nada de volta.
+    #[test]
+    fn o_perfil_inteiro_da_conta_vira_o_padrao_e_volta_igual() {
+        use seele_ffi::perfis::LadoDoPerfil;
+        let dir = pasta_de_config("perfil-inteiro");
+        let config = dir.to_str().unwrap();
+        let gif: &[u8] = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;";
+        armazem(config)
+            .guardar_imagem(LadoDoPerfil::Capa, gif)
+            .unwrap();
+        let sha = seele_ffi::conta::listas::Imagem {
+            id: "x".repeat(43),
+            tipo: "image/png".to_owned(),
+            bytes: PNG.len() as u32,
+            sha256: {
+                use std::fmt::Write as _;
+                seele_ffi::perfis::hash_da_imagem(PNG)
+                    .iter()
+                    .fold(String::new(), |mut t, b| {
+                        let _ = write!(t, "{b:02x}");
+                        t
+                    })
+            },
+        };
+        // O núcleo baixou a foto para a pasta das imagens.
+        let pasta = armazem(config).pasta_das_imagens();
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join(&sha.sha256), PNG).unwrap();
+        let da_conta = PerfilCompleto {
+            revisao: 4,
+            nome_exibido: "Ana".to_owned(),
+            pronomes: "ela/dela".to_owned(),
+            status: "no ar".to_owned(),
+            bio: "um\ndois".to_owned(),
+            cor: "#b48cff".to_owned(),
+            efeito: "Brilho".to_owned(),
+            foto: Some(sha),
+            capa: None,
+        };
+        aplicar_perfil_completo(config, &da_conta);
+        let padrao = armazem(config).ler();
+        assert_eq!(padrao.nome_exibido, "Ana");
+        assert_eq!(padrao.efeito, seele_ffi::perfis::Efeito::Brilho);
+        assert_eq!(
+            padrao.foto.as_ref().map(|f| f.tipo.as_str()),
+            Some("image/png")
+        );
+        assert_eq!(padrao.capa, None, "a capa que a conta tirou ficou");
+        let daqui = perfil_completo_daqui(config).unwrap();
+        assert!(daqui.mesmo_conteudo(&da_conta), "{daqui:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **Uma imagem que a regra recusa não entra**, e o arquivo baixado sai.
+    #[test]
+    fn uma_imagem_da_conta_que_a_regra_recusa_nao_entra() {
+        let dir = pasta_de_config("recusada");
+        let config = dir.to_str().unwrap();
+        let bytes = b"nao sou imagem".to_vec();
+        let sha256: String = seele_ffi::perfis::hash_da_imagem(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let pasta = armazem(config).pasta_das_imagens();
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(pasta.join(&sha256), &bytes).unwrap();
+        let mut da_conta = perfil_completo_do_padrao(&crate::perfil_padrao::PerfilPadrao {
+            revisao: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        da_conta.foto = Some(seele_ffi::conta::listas::Imagem {
+            id: String::new(),
+            tipo: "image/png".to_owned(),
+            bytes: bytes.len() as u32,
+            sha256: sha256.clone(),
+        });
+        aplicar_perfil_completo(config, &da_conta);
+        assert_eq!(armazem(config).ler().foto, None);
+        assert!(
+            !pasta.join(&sha256).exists(),
+            "a imagem recusada ficou no disco"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
