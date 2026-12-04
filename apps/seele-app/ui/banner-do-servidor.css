@@ -1,0 +1,116 @@
+/* SEELE — o banner do servidor (protocolo 18, SEELE 2.0.2).
+
+   A faixa 3:1 no alto da lista de canais, atrás do nome e da imagem do
+   servidor, como no Discord; e a moldura dela nas Configurações do servidor.
+   **Sem banner, nada daqui vale**: todas as regras do cabeçalho pedem
+   `[data-banner]`, que só `banner-do-servidor.js` põe, e o cabeçalho fica o de
+   sempre. Carregado depois de `navegacao-2.css` e de `tela-sessao.css` (e
+   antes do CSS do celular), cujas regras do cabeçalho estas complementam sem
+   reescrever. O celular tem as dele no fim de
+   `celular-sessao.css`, que vencem estas pela marca da casca. */
+
+/* --------------------------------------------- o cabeçalho, no computador */
+
+/* **Como no Discord**: o nome e a imagem continuam na faixa de cima, na mesma
+   altura do cabeçalho da conversa e do de membros (as três linhas de baixo
+   alinhadas, `--freq-cabeca-altura`), e o banner é o fundo do cabeçalho, que
+   cresce até a proporção do arquivo, 3:1. A lista de canais começa embaixo
+   dele. O `padding-bottom` em porcentagem é da largura da coluna: a altura
+   total fica a largura sobre três. */
+.canais-servidor-banner[hidden] { display: none; }
+
+#tela-sessao .painel-canais > div.canais-servidor[data-banner] {
+  align-items: flex-start;
+  padding-bottom: max(0px, calc(100% / 3 - var(--freq-cabeca-altura, 72px)));
+  border-bottom-color: transparent;
+}
+/* A linha do nome fica centrada na faixa de cima, como sem banner. */
+#tela-sessao .painel-canais > div.canais-servidor[data-banner] > .canais-servidor-linha {
+  min-height: var(--freq-cabeca-altura, 72px);
+}
+
+div.canais-servidor[data-banner] > .canais-servidor-banner {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.canais-servidor-banner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Dois degradês: escuro atrás do nome, em cima, e o painel embaixo, onde a
+   faixa se funde à lista. O meio fica limpo, que é onde a imagem aparece. */
+.canais-servidor-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--seele-negro-absoluto) 55%, transparent) 0%,
+    color-mix(in srgb, var(--seele-negro-absoluto) 18%, transparent) 42%,
+    transparent 60%,
+    color-mix(in srgb, var(--seele-negro-painel) 60%, transparent) 86%,
+    var(--seele-negro-painel) 100%
+  );
+}
+
+/* O nome e a linha de apoio ganham uma sombra curta: legíveis mesmo quando o
+   degradê cai sobre um pedaço claro da imagem. */
+div.canais-servidor[data-banner] .canais-servidor-nome,
+div.canais-servidor[data-banner] .canais-servidor-apoio {
+  text-shadow: 0 1px 3px color-mix(in srgb, var(--seele-negro-absoluto) 85%, transparent);
+}
+
+/* A imagem do servidor ganha um aro do painel, para se destacar da faixa. */
+div.canais-servidor[data-banner] .canais-servidor-marca {
+  box-shadow: 0 0 0 2px var(--seele-negro-painel);
+}
+
+/* O botão do menu cobre o cabeçalho inteiro, faixa incluída, e o realce do
+   passar do mouse não pinta a faixa de cinza: escurece de leve. */
+/* A seta do menu fica na faixa de cima, ao lado do nome, e não no meio do
+   cabeçalho que cresceu (o botão cobre de 6 px acima até o fim da faixa). */
+#tela-sessao .painel-canais > div.canais-servidor[data-banner] > #menu-servidor-abrir {
+  align-items: flex-start;
+  padding-top: calc(var(--freq-cabeca-altura, 72px) / 2 + 6px - 8px);
+}
+#tela-sessao div.canais-servidor[data-banner] > #menu-servidor-abrir:hover {
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 18%, transparent);
+}
+
+/* ------------------------------------- as Configurações do servidor */
+
+/* A moldura do que está valendo, como a da imagem: de pé com banner ou sem. */
+.server-banner-molde {
+  position: relative;
+  width: min(100%, 420px);
+  aspect-ratio: 3 / 1;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--seele-negro-absoluto);
+  border: 1px solid var(--seele-linha-forte);
+}
+
+/* `cover` aqui, ao contrário da imagem: o banner já sai em 3:1 do recorte, e a
+   moldura tem a mesma proporção. */
+.server-banner-previa {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.server-banner-previa[hidden] { display: none; }
+
+.server-banner-vazio {
+  font-size: var(--seele-t-rotulo);
+  letter-spacing: var(--seele-tracking-rotulo);
+  color: var(--seele-osso-apagado);
+  text-align: center;
+}
+.server-banner-vazio[hidden] { display: none; }

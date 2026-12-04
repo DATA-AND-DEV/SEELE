@@ -488,6 +488,32 @@ async function comOConviteDoVale(aba) {
   await espera(aba, 500);
 }
 
+// ------------------------------------------- o banner do servidor (18)
+
+/**
+ * **Um banner de verdade para a captura**: o vale ao pôr do sol, em 1500 × 500
+ * (o maior degrau, `reducao::DEGRAUS_DO_BANNER`), desenhado em SVG para não
+ * precisar de arquivo. Entra pela resposta de `banner_do_servidor`, que no
+ * produto é o `data:` que o Rust devolve.
+ */
+const BANNER_DO_VALE = `data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="500" viewBox="0 0 1500 500">
+<defs>
+<linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b1d4a"/><stop offset=".45" stop-color="#c2477a"/><stop offset=".8" stop-color="#f59e5b"/><stop offset="1" stop-color="#ffd59a"/></linearGradient>
+<radialGradient id="sol" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff4d6"/><stop offset=".6" stop-color="#ffd08a"/><stop offset="1" stop-color="#ffd08a" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1500" height="500" fill="url(#ceu)"/>
+<circle cx="1040" cy="300" r="150" fill="url(#sol)"/>
+<path d="M0 330 L180 230 L320 300 L470 190 L640 290 L800 210 L980 300 L1150 220 L1320 290 L1500 240 L1500 500 L0 500Z" fill="#5b2f5e"/>
+<path d="M0 390 L140 330 L300 380 L480 310 L650 370 L820 320 L1000 380 L1180 330 L1350 370 L1500 340 L1500 500 L0 500Z" fill="#3a2147"/>
+<path d="M0 440 Q375 400 750 440 T1500 430 L1500 500 L0 500Z" fill="#1f1530"/>
+<g fill="#160f24"><path d="M90 470 l30 -90 l30 90z"/><path d="M150 470 l22 -70 l22 70z"/><path d="M1290 470 l28 -84 l28 84z"/><path d="M1350 470 l20 -62 l20 62z"/></g>
+</svg>`).toString("base64")}`;
+
+/** O retrato do Clube do Vale com o banner (só a referência, como o Rust a dá). */
+function comBanner(retrato) {
+  return { ...retrato, banner_do_servidor: { hash: "5b".repeat(32), tipo: "Png", bytes: 412_000 } };
+}
+
 // --------------------------------------------------------------------- as cenas
 
 const DESKTOP = { largura: 1440, altura: 900, escala: 2 };
@@ -589,6 +615,36 @@ const CENAS = {
       await aba.fill("#campo-mensagem", "Vou mandar um convite");
       await aba.click("#menu-servidor-abrir");
       await espera(aba);
+    },
+  },
+
+  // O banner do servidor (protocolo 18, SEELE 2.0.2): a faixa 3:1 atrás do
+  // nome e da imagem, no alto da lista de canais.
+  "desktop-banner": {
+    ...DESKTOP,
+    tabela: respostasBase({ banner_do_servidor: BANNER_DO_VALE, fala_o_banner: true }),
+    retratos: { 1: comBanner(clubeDoVale()) },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await comoDonoDoServidor(aba);
+      await espera(aba, 300);
+    },
+  },
+
+  // O bloco «Banner» nas Configurações do servidor, ao lado da imagem.
+  "desktop-banner-configuracoes": {
+    ...DESKTOP,
+    tabela: respostasBase({ banner_do_servidor: BANNER_DO_VALE, fala_o_banner: true }),
+    retratos: { 1: comBanner(clubeDoVale()) },
+    levar: async (aba) => {
+      await naSessao(aba);
+      await comoQuemHospeda(aba);
+      await aba.click("#botao-server-sessao");
+      await espera(aba, 500);
+      await aba.evaluate(() => abrirSecao("secao-servidor"));
+      await espera(aba, 500);
+      await aba.evaluate(() => document.getElementById("server-banner-bloco").scrollIntoView({ block: "center" }));
+      await espera(aba, 200);
     },
   },
 
@@ -767,6 +823,19 @@ const CENAS = {
     levar: async (aba) => {
       await pelaPagina(aba);
       await tocar(aba, "#cel-aba-servidor");
+    },
+  },
+
+  // O banner no cabeçalho da lista, no celular: o fundo da faixa de 72 px.
+  "celular-banner": {
+    ...CELULAR,
+    tabela: respostasDaPagina(comBanner(clubeDoVale({ eu: "Lia" }))),
+    retratos: { 1: comBanner(clubeDoVale({ eu: "Lia" })) },
+    levar: async (aba) => {
+      await aba.evaluate((uri) => { window.__cap.tabela.banner_do_servidor = uri; }, BANNER_DO_VALE);
+      await pelaPagina(aba);
+      await tocar(aba, "#cel-aba-servidor");
+      await espera(aba, 300);
     },
   },
 

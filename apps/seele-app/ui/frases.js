@@ -305,6 +305,7 @@ const PEDIDOS_RECUSADOS = {
   SetNickname: "trocar o seu apelido",
   SetPersonIcon: "trocar a sua imagem",
   SetServerIcon: "trocar a imagem do servidor",
+  RemoveServerBanner: "tirar o banner do servidor",
   // «Essa»: o fio leva só o ordinal do pedido, e não quem; aponta para quem
   // a pessoa acabou de tentar banir.
   BanPerson: "banir essa pessoa",
@@ -4710,6 +4711,7 @@ const FRASES_DOS_PERFIS = Object.freeze({
     RecusaDesconhecida: "O servidor recusou a imagem.",
     NaoGravei: "Não deu para guardar neste aparelho.",
     Mudou: "A imagem mudou no meio. Tente de novo.",
+    SemPermissao: "Só quem administra o servidor pode trocar isto.",
   }),
   // As recusas de campo, ao lado de cada campo.
   campo: Object.freeze({
@@ -4743,14 +4745,19 @@ const FRASES_DOS_PERFIS = Object.freeze({
   // foto ou a capa, a pessoa põe na moldura o pedaço que quer e confirma.
   abrindo: "Abrindo a imagem…",
   recorte: Object.freeze({
-    titulo: (lado) => (lado === "Capa" ? "Recortar a capa" : "Recortar a foto"),
+    titulo: (lado) =>
+      lado === "Banner" ? "Recortar o banner" : lado === "Capa" ? "Recortar a capa" : "Recortar a foto",
     ajuda: "Arraste para posicionar e use o zoom para aproximar. O que fica dentro da moldura é o que aparece.",
     palco: (lado) =>
-      lado === "Capa"
+      lado === "Banner"
+        ? "Área de recorte do banner. As setas movem a moldura; mais e menos mudam o zoom."
+        : lado === "Capa"
         ? "Área de recorte da capa. As setas movem a moldura; mais e menos mudam o zoom."
         : "Área de recorte da foto. As setas movem a moldura; mais e menos mudam o zoom.",
     aberto: (lado) =>
-      lado === "Capa"
+      lado === "Banner"
+        ? "Recortar o banner. As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela."
+        : lado === "Capa"
         ? "Recortar a capa. As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela."
         : "Recortar a foto. As setas movem a moldura, mais e menos mudam o zoom, Enter confirma e Esc cancela.",
     zoom: "Zoom",
@@ -4762,6 +4769,7 @@ const FRASES_DOS_PERFIS = Object.freeze({
     semZoom: "Esta imagem é pequena: não há o que aproximar.",
     animada: "A imagem é animada: o recorte vale para todos os quadros, e ela continua animada.",
     capa: "Os dois traços marcam a faixa do meio, que é a que o cartão do perfil mostra.",
+    banner: "O banner é largo (3 por 1) e aparece no alto da lista de canais, atrás do nome do servidor.",
     cancelar: "Cancelar",
     confirmar: "Confirmar",
     cancelado: "Recorte cancelado. Nada mudou.",
@@ -4970,6 +4978,24 @@ const FRASES_DO_DIAGNOSTICO = Object.freeze({
 });
 
 /** A frase de um `ErroDoPerfil` (ou de um `PerfilRecusado`) para uma imagem. */
+/**
+ * **O banner do servidor** (protocolo 18, SEELE 2.0.2), no bloco «Banner» das
+ * Configurações do servidor (`banner-do-servidor.js`). As recusas da imagem
+ * são as do perfil (`fraseDaImagemDoPerfil`): o banner viaja pelo mesmo
+ * caminho da capa, com o mesmo teto.
+ */
+const FRASES_DO_BANNER = Object.freeze({
+  vazio: "Sem banner",
+  regra: "Uma faixa larga, 3 por 1, no alto da lista de canais, atrás do nome e da imagem. Até 10 MB; GIF animado continua animado.",
+  escolher: "Escolher banner",
+  remover: "Remover banner",
+  abrindo: "Abrindo a imagem…",
+  enviando: "Enviando o banner…",
+  enviado: "Banner trocado.",
+  removido: "Banner removido.",
+  servidorAntigo: "Este servidor ainda não tem banner: ele precisa ser atualizado para a 2.0.2.",
+});
+
 function fraseDaImagemDoPerfil(erro) {
   const f = FRASES_DOS_PERFIS.imagem;
   if (typeof erro === "string") return f[erro] ?? fraseDeErro(erro);

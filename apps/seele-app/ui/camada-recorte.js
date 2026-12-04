@@ -44,6 +44,9 @@
 const MOLDURAS_DO_RECORTE = Object.freeze({
   Foto: Object.freeze({ largura: 1, altura: 1, menor: 96 }),
   Capa: Object.freeze({ largura: 16, altura: 9, menor: 320 }),
+  // O banner do servidor (protocolo 18): 3:1, guardado em até 1500 × 500
+  // (`reducao::DEGRAUS_DO_BANNER`).
+  Banner: Object.freeze({ largura: 3, altura: 1, menor: 480 }),
 });
 
 /** Até onde o zoom vai, quando a imagem tem pixels para isso. */
@@ -207,7 +210,7 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
   // Um recorte por vez: abrir outro cancela o que estava aberto.
   if (recorteAberto) fecharORecorte(null);
   const f = FRASES_DOS_PERFIS.recorte;
-  const ladoDaMoldura = lado === "Capa" ? "Capa" : "Foto";
+  const ladoDaMoldura = Object.hasOwn(MOLDURAS_DO_RECORTE, lado) ? lado : "Foto";
   return new Promise((responder) => {
     recorteAberto = {
       lado: ladoDaMoldura,
@@ -246,6 +249,7 @@ function recortarAImagem({ lado, previa, largura, altura, animada }) {
     if (r.zoomMaximo <= 1) notas.push(f.semZoom);
     if (animada) notas.push(f.animada);
     if (r.lado === "Capa") notas.push(f.capa);
+    if (r.lado === "Banner") notas.push(f.banner);
     const nota = $("recorte-nota");
     nota.textContent = notas.join(" ");
     nota.hidden = notas.length === 0;

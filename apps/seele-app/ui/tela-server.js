@@ -1349,6 +1349,11 @@ function desenharServidor(snapshot) {
   if (!pode && $("secao-servidor").getAttribute("aria-current") === "true") {
     abrirSecao("secao-audio");
   }
+  // O bloco «Banner» (protocolo 18), em `banner-do-servidor.js`: ele mesmo se
+  // esconde sem a permissão ou num servidor 17.
+  if (typeof desenharBannerNasConfiguracoes === "function") {
+    desenharBannerNasConfiguracoes(snapshot).catch((falha) => console.warn("banner do servidor:", falha));
+  }
   if (!pode) return;
 
   const campo = $("server-nome-valor");

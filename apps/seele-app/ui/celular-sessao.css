@@ -3217,3 +3217,33 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* ---- o banner do servidor (protocolo 18; `banner-do-servidor.css`) */
+
+/* No celular o cabeçalho é uma faixa de 72 px com o X da gaveta: o banner
+   vira o fundo dela, escurecido para o nome continuar legível. */
+:root[data-casca="celular"] #tela-sessao .painel-canais > div.canais-servidor[data-banner] {
+  align-items: center;
+  padding-bottom: 0;
+  border-bottom-color: var(--seele-vidro-borda);
+  overflow: hidden;
+}
+:root[data-casca="celular"] #tela-sessao .painel-canais > div.canais-servidor[data-banner] > .canais-servidor-linha {
+  min-height: 0;
+}
+:root[data-casca="celular"] #tela-sessao .painel-canais > div.canais-servidor[data-banner] > #menu-servidor-abrir {
+  align-items: center;
+  padding-top: 0;
+}
+:root[data-casca="celular"] .painel-canais div.canais-servidor[data-banner] > .canais-servidor-banner::after {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--seele-negro-painel) 78%, transparent),
+    color-mix(in srgb, var(--seele-negro-painel) 40%, transparent)
+  );
+}
+/* O nome já fica acima (`navegacao-2.css`); o X da gaveta, também. */
+:root[data-casca="celular"] .painel-canais div.canais-servidor[data-banner] > .cel-gaveta-fechar {
+  position: relative;
+  z-index: 3;
+}

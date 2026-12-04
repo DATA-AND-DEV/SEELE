@@ -6585,6 +6585,149 @@ fn tirar_icone_do_server(
     session.conexao(carimbo)?.set_server_icon(None)
 }
 
+// ------------------------------------------------- o banner do servidor (18)
+//
+// A faixa larga atrás do nome e da imagem do servidor, no alto da lista de
+// canais (protocolo 18, SEELE 2.0.2). Segue o caminho da capa do perfil: a
+// escolha passa pela mesma camada de recorte (`ui/camada-recorte.js`, moldura
+// 3:1), **quem recorta é o Rust** (`reducao::banner_do_servidor_recortado`),
+// os bytes sobem e descem pelo fluxo de imagem, e o retrato só leva a
+// referência (`Snapshot::banner_do_servidor`). A permissão é conferida pelo
+// servidor (`AdministerServer`), como a do ícone.
+
+/// Se o servidor desta janela fala o banner (negociou o 18). Num servidor 17
+/// a tela não oferece trocar o banner.
+#[tauri::command]
+fn fala_o_banner(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<bool, ConnectionError> {
+    Ok(session.conexao(carimbo)?.fala_o_banner())
+}
+
+/// **Abre o seletor para o banner** e prepara a prévia do recorte, como
+/// `escolher_imagem_para_recortar` faz para a capa: a mesma conferência (até
+/// 10 MiB, o tipo pelos bytes, o HEIC nomeado) e a mesma alça. O diálogo de
+/// recorte é o mesmo, com a moldura 3:1.
+///
+/// # Errors
+///
+/// Os de `escolher_imagem_para_recortar`.
+#[tauri::command]
+async fn escolher_banner_para_recortar(
+    app: AppHandle,
+) -> Result<recorte::ParaRecortar, seele_ffi::perfis::ErroDoPerfil> {
+    use seele_ffi::perfis::ErroDoPerfil;
+    use tauri_plugin_dialog::DialogExt as _;
+
+    let (envia, mut recebe) = tauri::async_runtime::channel(1);
+    app.dialog()
+        .file()
+        .set_title("Escolha o banner deste servidor")
+        .pick_file(move |escolha| {
+            let _ = envia.try_send(escolha);
+        });
+    let Some(Some(escolha)) = recebe.recv().await else {
+        return Ok(recorte::ParaRecortar::nada());
+    };
+    let Ok(caminho) = escolha.into_path() else {
+        return Err(ErroDoPerfil::ArquivoIlegivel);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = seele_ffi::perfis::ler_o_arquivo_da_imagem(&caminho)?;
+        recorte::preparar(&app.state::<recorte::ImagensARecortar>(), bytes)
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::ArquivoIlegivel)?
+}
+
+/// **Sobe o banner**: a imagem da `alca`, recortada no `recorte` (3:1) e
+/// reduzida pelo Rust, pelo fluxo de imagem. Aguarda a gravação; o anúncio
+/// chega pelo retrato.
+///
+/// # Errors
+///
+/// `Mudou` (a alça não é a da imagem que espera, ou o recorte ficou vazio),
+/// `TipoRecusado`, `ImagemGrandeDemais`, `SemPermissao`, `ServidorAntigo`,
+/// `NotConnected`.
+#[tauri::command]
+async fn enviar_banner_do_servidor(
+    session: State<'_, Session>,
+    a_recortar: State<'_, recorte::ImagensARecortar>,
+    carimbo: sessoes::CarimboDaJanela,
+    alca: u64,
+    recorte: reducao::Recorte,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    use seele_ffi::perfis::ErroDoPerfil;
+
+    let conexao = session.conexao(carimbo)?;
+    let bytes = a_recortar.tirar(alca).ok_or(ErroDoPerfil::Mudou)?;
+    let pronto = tauri::async_runtime::spawn_blocking(move || {
+        reducao::banner_do_servidor_recortado(&bytes, recorte).map_err(|motivo| {
+            if motivo == reducao::RECORTE_VAZIO {
+                ErroDoPerfil::Mudou
+            } else if motivo == reducao::GRANDE_DEMAIS {
+                ErroDoPerfil::ImagemGrandeDemais {
+                    limite_bytes: seele_ffi::perfis::TETO_DA_IMAGEM as u64,
+                }
+            } else {
+                ErroDoPerfil::TipoRecusado
+            }
+        })
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::ArquivoIlegivel)??;
+    conexao.enviar_banner_do_servidor(pronto).await?;
+    Ok(())
+}
+
+/// Tira o banner do servidor.
+///
+/// # Errors
+///
+/// `ServidorAntigo` num servidor 17, `NotConnected`.
+#[tauri::command]
+fn tirar_banner_do_servidor(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> Result<(), seele_ffi::perfis::FalhaNoPerfil> {
+    Ok(session.conexao(carimbo)?.tirar_banner_do_servidor()?)
+}
+
+/// **O banner em `data:`** para a janela desenhar. `hash` é o
+/// `banner_do_servidor.hash` do retrato; os bytes vêm do cache pelo hash, ou
+/// do fluxo de imagem. Reduzidos ao maior degrau do banner antes de atravessar
+/// a ponte: quem subiu pode ter sido outro app, com outra imagem.
+///
+/// # Errors
+///
+/// `Mudou` (a tela relê o retrato), `Incompleto`, `ServidorAntigo`,
+/// `NotConnected`.
+#[tauri::command]
+async fn banner_do_servidor(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    hash: String,
+) -> Result<String, seele_ffi::perfis::FalhaNoPerfil> {
+    use seele_ffi::perfis::{conferir_imagem, hash_de_hex, tipo_de_midia, ErroDoPerfil};
+
+    let conexao = session.conexao(carimbo)?;
+    let hash = hash_de_hex(&hash).ok_or(ErroDoPerfil::Mudou)?;
+    let bytes = conexao.banner_do_servidor(hash).await?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        reducao::reduzir(&bytes, &reducao::DEGRAUS_DO_BANNER[0]).map(|r| r.bytes)
+    })
+    .await
+    .map_err(|_| ErroDoPerfil::TipoRecusado)?
+    .map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    let tipo = conferir_imagem(&bytes).map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    Ok(format!(
+        "data:{};base64,{}",
+        tipo_de_midia(tipo),
+        seele_ffi::base64_de(&bytes)
+    ))
+}
+
 // ------------------------------------------------------------------------ MODs
 //
 // ADR 0045. Um MOD é código de terceiro, e as regras do produto base não o
@@ -15286,6 +15429,11 @@ fn main() {
             imagem_da_pessoa,
             meu_retrato,
             tirar_icone_do_server,
+            fala_o_banner,
+            escolher_banner_para_recortar,
+            enviar_banner_do_servidor,
+            tirar_banner_do_servidor,
+            banner_do_servidor,
             mods_instalados,
             mod_request,
             tunel_entrar,

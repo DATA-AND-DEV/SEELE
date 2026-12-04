@@ -1133,6 +1133,9 @@ jobs:
       - run: node apps/seele-app/bancada/icone-das-sessoes.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5
+      - run: node apps/seele-app/bancada/banner-do-servidor.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: node apps/seele-app/bancada/pessoal-web.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

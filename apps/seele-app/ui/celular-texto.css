@@ -1128,3 +1128,6 @@
 :where(:root[data-casca="celular"]) .canais-servidor-marca { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .canais-servidor-apoio { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .operador-estado { font-size: calc(12px * var(--cel-escala)); }
+
+/* banner-do-servidor.css */
+:where(:root[data-casca="celular"]) .server-banner-vazio { font-size: calc(var(--seele-t-rotulo) * var(--cel-escala)); }

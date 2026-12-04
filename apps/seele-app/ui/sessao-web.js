@@ -154,6 +154,22 @@ function fronteiraDaLigacao(w) {
       return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
     },
     perfilPrazo: () => (w.volume_prazo(), saidaEmJson()),
+    // **O banner do servidor** (protocolo 18, `seele_web::perfil`): os pedidos
+    // pelo mesmo fluxo e o mesmo leitor da capa, no número desta ligação; a
+    // resposta acaba em `perfilAcabou`.
+    bannerEnviar(bytes) {
+      const codigo = comBytes(bytes, (p, n) => w.banner_imagem_enviar(p, n));
+      return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
+    },
+    bannerLer(hash) {
+      const codigo = comBytes(codificador.encode(hash ?? ""), (p, n) => w.banner_imagem_ler(p, n));
+      return codigo === 0 ? { pedido: saida() } : { falha: saidaEmJson() };
+    },
+    /** O banner reduzido ao maior degrau (a mesma conta do desktop). */
+    bannerParaAJanela(bytes) {
+      const codigo = comBytes(bytes, (p, n) => w.banner_para_a_janela(p, n));
+      return codigo === 0 ? { bytes: saida() } : { falha: saidaEmJson() };
+    },
     // **O pedido de imagem de um MOD** (`seele_web::volume`) também mora aqui,
     // e não na instância dos MODs: ele sai carimbado com o número que ESTA
     // ligação negociou (um servidor 1.2 negocia o 13 e recusa um pedido 16).
@@ -1220,6 +1236,9 @@ function criarASessaoAberta({ ligacao, wt: primeiro, alvo, pedido, reabrir, emit
       acabou: (alca, viva, hash) => ligacao.perfilAcabou(alca, viva, hash),
       icone: (bytes) => ligacao.perfilIcone(bytes),
       paraAJanela: (capa, bytes) => ligacao.perfilParaAJanela(capa, bytes),
+      bannerEnviar: (bytes) => ligacao.bannerEnviar(bytes),
+      bannerLer: (hash) => ligacao.bannerLer(hash),
+      bannerParaAJanela: (bytes) => ligacao.bannerParaAJanela(bytes),
     }),
     /**
      * Fecha a sessão, sem `Ended`: quem fecha é esta ponta (o `disconnect`, a

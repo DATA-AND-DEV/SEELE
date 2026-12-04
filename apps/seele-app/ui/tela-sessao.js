@@ -617,6 +617,10 @@ function apelidoApresentado(id, legado, mapa = identidadesApresentadas) {
 function desenhar(snapshot) {
   if (!snapshot) return;
   sincronizarIcone(snapshot).catch((falha) => console.warn("ícone do servidor:", falha));
+  // O banner do servidor (protocolo 18), em `banner-do-servidor.js`.
+  if (typeof sincronizarBanner === "function") {
+    sincronizarBanner(snapshot).catch((falha) => console.warn("banner do servidor:", falha));
+  }
   const novasIdentidades = snapshot.identidades_apresentadas ?? Object.create(null);
   if (JSON.stringify(novasIdentidades) !== JSON.stringify(identidadesApresentadas)) mensagensPorDesenhar = true;
   identidadesApresentadas = novasIdentidades;
