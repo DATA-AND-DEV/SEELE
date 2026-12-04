@@ -257,7 +257,9 @@ impl FontesLocais for FontesDaLinha {
                 Some(onde) => *onde == self.aparelho,
             },
             Conteudo::Perfil(_) => self.perfil.is_some(),
-            Conteudo::Preferencia(_) | Conteudo::Desconhecido => false,
+            Conteudo::PerfilCompleto(_) | Conteudo::Preferencia(_) | Conteudo::Desconhecido => {
+                false
+            }
         }
     }
 
