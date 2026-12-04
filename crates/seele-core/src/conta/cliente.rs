@@ -283,6 +283,15 @@ impl Cliente {
             .await
     }
 
+    /// `POST /v1/selo`: o selo do perfil, para o titular Premium.
+    pub(crate) async fn selo(
+        &self,
+        sessao: &str,
+    ) -> Result<super::premium::RespostaDoSelo, ErroDaConta> {
+        self.post("/v1/selo", &serde_json::json!({}), Some(sessao))
+            .await
+    }
+
     /// `GET /v1/plano` (desenho de 03/12, pedaço B), só o que o app lê dele:
     /// a chave geral do Premium.
     pub(crate) async fn plano(

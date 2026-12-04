@@ -17,6 +17,12 @@
 //!   disco. Ela vale uma hora; é pedida de novo quando falta menos de
 //!   [`RENOVAR_ANTES`] para vencer, e esquecida quando a sessão muda (sair,
 //!   trocar de pessoa, outro aparelho).
+//! - **O selo do perfil** (`seele_proto::selo_do_perfil`) é pedido do mesmo
+//!   jeito (`POST /v1/selo`), conferido contra a mesma chave e contra a
+//!   identidade deste aparelho, e guardado só na memória. Ele vale sete dias;
+//!   é pedido de novo quando falta menos de [`RENOVAR_O_SELO_ANTES`], e quem
+//!   não tem direito a ele (`403 sem_selo`) só é perguntado de novo depois de
+//!   [`PERGUNTAR_DE_NOVO_SEM_SELO`]. Quem o publica nos servidores é a casca.
 //! - **Sem conta, sem serviço ou sem chave do serviço**, o Premium é dito
 //!   desligado, e nada mais muda: ligar, hospedar e entrar seguem como sempre.
 
@@ -25,6 +31,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use seele_proto::credencial_premium::{self, CredencialPremium, Direitos};
+use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
 
 use super::{Conta, ErroDaConta};
 
@@ -40,6 +47,33 @@ pub const VARIAVEL_DA_CHAVE: &str = "SEELE_CHAVE_DO_SERVICO";
 
 /// Quanto antes de vencer a credencial é pedida de novo.
 pub const RENOVAR_ANTES: u64 = 10 * 60;
+
+/// Quanto antes de vencer o selo do perfil é pedido de novo: um dia, para um
+/// aparelho que fica fechado umas horas não chegar com o selo vencido.
+pub const RENOVAR_O_SELO_ANTES: u64 = 24 * 60 * 60;
+
+/// Quanto esperar para perguntar de novo pelo selo quando o serviço disse que
+/// não há (sem assinatura própria) ou não respondeu.
+pub const PERGUNTAR_DE_NOVO_SEM_SELO: u64 = 30 * 60;
+
+/// A resposta do `POST /v1/selo`.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct RespostaDoSelo {
+    /// O transporte `base64url(bytes).base64url(assinatura)`.
+    pub selo: String,
+}
+
+/// O selo do perfil em vigor: o transporte que vai ao servidor e o que ele
+/// diz, já conferido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeloEmVigor {
+    /// O transporte, como o serviço o emitiu: é o que se publica.
+    pub transporte: String,
+    /// Qual selo.
+    pub tipo: TipoDoSelo,
+    /// Até quando vale, em segundos Unix.
+    pub valido_ate: u64,
+}
 
 /// A resposta do `POST /v1/credencial`.
 #[derive(Debug, Clone, Deserialize)]
@@ -173,6 +207,19 @@ pub(crate) struct NaMemoria {
     /// Um pedido de cada vez: duas telas que perguntam juntas não pedem duas
     /// credenciais.
     vez: tokio::sync::Mutex<()>,
+    /// O selo do perfil, com a mesma regra da credencial.
+    selo: Mutex<Option<SeloGuardado>>,
+    /// Um pedido de selo de cada vez.
+    vez_do_selo: tokio::sync::Mutex<()>,
+}
+
+/// O selo que fica na memória entre um pedido e outro.
+struct SeloGuardado {
+    /// A sessão com que foi pedido.
+    sessao: String,
+    selo: Option<SeloEmVigor>,
+    /// Quando perguntar de novo ao serviço (segundos Unix).
+    perguntar_em: u64,
 }
 
 /// Quanto esperar para perguntar de novo quando não há credencial (sem
@@ -336,11 +383,109 @@ impl Conta {
         })
     }
 
-    /// Esquece o Premium da memória.
+    /// Esquece o Premium da memória, o selo junto.
     pub fn esquecer_premium(&self) {
         if let Ok(mut memoria) = self.premium.guardado.lock() {
             *memoria = None;
         }
+        if let Ok(mut selo) = self.premium.selo.lock() {
+            *selo = None;
+        }
+    }
+
+    /// **O selo do perfil desta conta, agora**: da memória, ou pedido ao
+    /// serviço quando a memória é de outra sessão, quando o selo está para
+    /// vencer, ou quando já passou a hora de perguntar de novo.
+    ///
+    /// Nunca falha: sem conta, sem assinatura própria, sem rede ou sem chave
+    /// do serviço, não há selo. Quem decide se ele vai ao perfil (a escolha
+    /// «Mostrar o selo no perfil») é a casca.
+    pub async fn selo_do_perfil(&self) -> Option<SeloEmVigor> {
+        self.selo_do_perfil_com(chave_do_servico(), agora()).await
+    }
+
+    /// [`Self::selo_do_perfil`] com a chave e o relógio dados (os testes).
+    pub(crate) async fn selo_do_perfil_com(
+        &self,
+        chave: Option<[u8; 32]>,
+        agora: u64,
+    ) -> Option<SeloEmVigor> {
+        let Ok(sessao) = self.sessao() else {
+            self.esquecer_premium();
+            return None;
+        };
+        let _vez = self.premium.vez_do_selo.lock().await;
+        let anterior = {
+            let memoria = self.premium.selo.lock().ok()?;
+            match memoria.as_ref() {
+                Some(guardado) if guardado.sessao == sessao => {
+                    if agora < guardado.perguntar_em {
+                        return guardado.selo.clone().filter(|s| agora < s.valido_ate);
+                    }
+                    guardado.selo.clone()
+                }
+                _ => None,
+            }
+        };
+        let guardado = match self.pedir_o_selo(&sessao, chave, agora).await {
+            Ok(selo) => SeloGuardado {
+                perguntar_em: selo
+                    .valido_ate
+                    .saturating_sub(RENOVAR_O_SELO_ANTES)
+                    .max(agora.saturating_add(60)),
+                selo: Some(selo),
+                sessao,
+            },
+            Err(erro) => {
+                // «Não há selo» é resposta e apaga o que havia; uma queda do
+                // serviço não: o selo que ainda vale continua até vencer.
+                let nao_ha = matches!(&erro, ErroDaConta::Servico(codigo) if codigo == "sem_selo");
+                tracing::info!(%erro, "o selo do perfil não veio");
+                SeloGuardado {
+                    selo: if nao_ha {
+                        None
+                    } else {
+                        anterior.filter(|s| agora < s.valido_ate)
+                    },
+                    perguntar_em: agora.saturating_add(PERGUNTAR_DE_NOVO_SEM_SELO),
+                    sessao,
+                }
+            }
+        };
+        let selo = guardado.selo.clone();
+        if let Ok(mut memoria) = self.premium.selo.lock() {
+            *memoria = Some(guardado);
+        }
+        selo
+    }
+
+    /// `POST /v1/selo`, conferido: a assinatura do serviço, o relógio e que
+    /// ele é **desta** identidade.
+    async fn pedir_o_selo(
+        &self,
+        sessao: &str,
+        chave: Option<[u8; 32]>,
+        agora: u64,
+    ) -> Result<SeloEmVigor, ErroDaConta> {
+        let chave = chave.ok_or_else(|| ErroDaConta::Servico("sem_chave_do_servico".to_owned()))?;
+        let resposta = self.cliente()?.selo(sessao).await?;
+        let minha = ed25519_dalek::SigningKey::from_bytes(&self.identidade()?)
+            .verifying_key()
+            .to_bytes();
+        let selo =
+            SeloDoPerfil::conferir_de(&resposta.selo, &chave, &minha, agora).map_err(|erro| {
+                match erro {
+                    seele_proto::selo_do_perfil::SeloInvalido::OutraIdentidade => {
+                        ErroDaConta::OutraConta
+                    }
+                    _ => ErroDaConta::Servico("selo_invalido".to_owned()),
+                }
+            })?;
+        Ok(SeloEmVigor {
+            transporte: resposta.selo,
+            tipo: selo.tipo,
+            valido_ate: selo.valido_ate,
+        })
     }
 }
 
@@ -652,6 +797,123 @@ mod testes {
                 EstadoDoPremium::default()
             );
             assert!(conta.premium.guardado.lock().unwrap().is_none());
+        }
+
+        fn selo(de: &[u8; 32], tipo: TipoDoSelo, emitido: u64) -> String {
+            let corpo = SeloDoPerfil::novo(de, tipo, emitido).emitir(&do_servico());
+            serde_json::json!({ "selo": corpo }).to_string()
+        }
+
+        #[tokio::test]
+        async fn o_selo_e_pedido_conferido_guardado_e_renovado_antes_de_vencer() {
+            let servico = ServidorFalso::subir().await;
+            let (conta, _pasta) = conta(&servico.url, Some("s1"));
+            let minha = minha_chave(&conta);
+            servico.responder("/v1/selo", 200, &selo(&minha, TipoDoSelo::Premium, AGORA));
+            let chave = Some(do_servico().verifying_key().to_bytes());
+
+            let em_vigor = conta.selo_do_perfil_com(chave, AGORA).await.unwrap();
+            assert_eq!(em_vigor.tipo, TipoDoSelo::Premium);
+            assert_eq!(
+                em_vigor.valido_ate,
+                AGORA + seele_proto::selo_do_perfil::VALIDADE
+            );
+            // Da memória: nada vai à rede.
+            let depois = AGORA + 3600;
+            assert_eq!(
+                conta.selo_do_perfil_com(chave, depois).await,
+                Some(em_vigor.clone())
+            );
+            assert_eq!(quantos(&servico, "/v1/selo"), 1);
+            assert!(servico.pedidos().iter().all(|p| p.com_sessao));
+
+            // Faltando menos de um dia: pede de novo, e a marca beta chegou.
+            let perto = em_vigor.valido_ate - RENOVAR_O_SELO_ANTES + 1;
+            servico.responder(
+                "/v1/selo",
+                200,
+                &selo(&minha, TipoDoSelo::PremiumBeta, perto),
+            );
+            let novo = conta.selo_do_perfil_com(chave, perto).await.unwrap();
+            assert_eq!(novo.tipo, TipoDoSelo::PremiumBeta);
+            assert_ne!(novo.transporte, em_vigor.transporte);
+            assert_eq!(quantos(&servico, "/v1/selo"), 2);
+        }
+
+        #[tokio::test]
+        async fn sem_assinatura_nao_ha_selo_e_so_se_pergunta_de_novo_depois() {
+            let servico = ServidorFalso::subir().await;
+            servico.responder("/v1/selo", 403, r#"{"erro":"sem_selo"}"#);
+            let (conta, _pasta) = conta(&servico.url, Some("s1"));
+            let chave = Some(do_servico().verifying_key().to_bytes());
+            assert_eq!(conta.selo_do_perfil_com(chave, AGORA).await, None);
+            assert_eq!(conta.selo_do_perfil_com(chave, AGORA + 60).await, None);
+            assert_eq!(quantos(&servico, "/v1/selo"), 1);
+
+            // Assinou: na próxima pergunta, o selo vem.
+            let minha = minha_chave(&conta);
+            let mais_tarde = AGORA + PERGUNTAR_DE_NOVO_SEM_SELO;
+            servico.responder(
+                "/v1/selo",
+                200,
+                &selo(&minha, TipoDoSelo::Premium, mais_tarde),
+            );
+            assert!(conta.selo_do_perfil_com(chave, mais_tarde).await.is_some());
+
+            // Cancelou: o «não há» apaga o selo que havia.
+            let renovar = mais_tarde + seele_proto::selo_do_perfil::VALIDADE - RENOVAR_O_SELO_ANTES;
+            servico.responder("/v1/selo", 403, r#"{"erro":"sem_selo"}"#);
+            assert_eq!(conta.selo_do_perfil_com(chave, renovar).await, None);
+        }
+
+        #[tokio::test]
+        async fn um_selo_de_outra_identidade_ou_de_outra_chave_e_recusado() {
+            let servico = ServidorFalso::subir().await;
+            let (conta, _pasta) = conta(&servico.url, Some("s1"));
+            let chave = Some(do_servico().verifying_key().to_bytes());
+            let outra = SigningKey::from_bytes(&[42; 32]).verifying_key().to_bytes();
+            servico.responder("/v1/selo", 200, &selo(&outra, TipoDoSelo::Premium, AGORA));
+            assert_eq!(conta.selo_do_perfil_com(chave, AGORA).await, None);
+
+            conta.esquecer_premium();
+            let falso = SeloDoPerfil::novo(&minha_chave(&conta), TipoDoSelo::Premium, AGORA)
+                .emitir(&SigningKey::from_bytes(&[43; 32]));
+            servico.responder(
+                "/v1/selo",
+                200,
+                &serde_json::json!({ "selo": falso }).to_string(),
+            );
+            assert_eq!(conta.selo_do_perfil_com(chave, AGORA).await, None);
+
+            // Sem a chave do serviço, nem se pergunta.
+            conta.esquecer_premium();
+            assert_eq!(conta.selo_do_perfil_com(None, AGORA).await, None);
+            assert_eq!(quantos(&servico, "/v1/selo"), 2);
+        }
+
+        #[tokio::test]
+        async fn uma_queda_do_servico_mantem_o_selo_que_ainda_vale_e_sem_sessao_nao_ha() {
+            let servico = ServidorFalso::subir().await;
+            let (sem_sessao, _outra) = conta(&servico.url, None);
+            let (conta, _pasta) = conta(&servico.url, Some("s1"));
+            let minha = minha_chave(&conta);
+            servico.responder("/v1/selo", 200, &selo(&minha, TipoDoSelo::Premium, AGORA));
+            let chave = Some(do_servico().verifying_key().to_bytes());
+            let em_vigor = conta.selo_do_perfil_com(chave, AGORA).await.unwrap();
+
+            let perto = em_vigor.valido_ate - RENOVAR_O_SELO_ANTES;
+            servico.responder("/v1/selo", 500, r#"{"erro":"interno"}"#);
+            assert_eq!(
+                conta.selo_do_perfil_com(chave, perto).await,
+                Some(em_vigor.clone())
+            );
+            // Vencido, some.
+            assert_eq!(
+                conta.selo_do_perfil_com(chave, em_vigor.valido_ate).await,
+                None
+            );
+
+            assert_eq!(sem_sessao.selo_do_perfil_com(chave, AGORA).await, None);
         }
     }
 }
