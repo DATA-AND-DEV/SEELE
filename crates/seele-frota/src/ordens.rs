@@ -142,6 +142,143 @@ pub struct ServidorNoHost {
     pub teto_da_tela: bool,
 }
 
+/// Os tetos dos parâmetros de um PHC Argon2id aceito: a memória em KiB, as
+/// passagens e as faixas. Os do `seeled` (`admissao::phc_que_serve`), repetidos
+/// aqui porque a frota não depende do servidor. O padrão do crate `argon2`
+/// (19 MiB, 2 passagens, 1 faixa) cabe com folga; um PHC de 4 GiB, que
+/// derrubaria o host inteiro a cada senha conferida, não.
+pub const TETO_DA_MEMORIA_DO_PHC: u32 = 64 * 1024;
+/// Ver [`TETO_DA_MEMORIA_DO_PHC`].
+pub const TETO_DAS_PASSAGENS_DO_PHC: u32 = 8;
+/// Ver [`TETO_DA_MEMORIA_DO_PHC`].
+pub const TETO_DAS_FAIXAS_DO_PHC: u32 = 4;
+/// O maior PHC aceito, em bytes.
+pub const TETO_DO_PHC: usize = 256;
+
+/// **O hash Argon2id da senha de um servidor novo**, na forma PHC
+/// (`$argon2id$v=19$m=…,t=…,p=…$sal$hash`), calculado no app de quem pediu:
+/// a senha em texto claro nunca sai de lá.
+///
+/// A frota não o abre nem o confere contra senha nenhuma: só confere a forma
+/// (e os tetos de custo) e o leva ao `seeled senha --phc-stdin` pela entrada
+/// padrão, nunca por argumento. O `Debug` não o mostra.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PhcDaSenha(String);
+
+/// Um pedaço `$…` em base64 sem preenchimento, entre `minimo` e `maximo`.
+fn b64_que_serve(texto: &str, minimo: usize, maximo: usize) -> bool {
+    (minimo..=maximo).contains(&texto.len())
+        && texto
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+}
+
+impl PhcDaSenha {
+    /// Confere a forma: Argon2id, versão 19, `m`, `t` e `p` nos tetos, sal e
+    /// hash em base64. `None` para o resto.
+    #[must_use]
+    pub fn novo(texto: &str) -> Option<Self> {
+        if texto.len() > TETO_DO_PHC {
+            return None;
+        }
+        let partes: Vec<&str> = texto.split('$').collect();
+        let ["", "argon2id", "v=19", parametros, sal, hash] = partes.as_slice() else {
+            return None;
+        };
+        let mut lidos = [None::<u32>; 3];
+        for (i, (nome, valor)) in parametros
+            .split(',')
+            .map(|p| p.split_once('=').unwrap_or((p, "")))
+            .enumerate()
+        {
+            let esperado = ["m", "t", "p"].get(i)?;
+            if nome != *esperado || valor.is_empty() || !valor.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            *lidos.get_mut(i)? = Some(valor.parse().ok()?);
+        }
+        let [Some(m), Some(t), Some(p)] = lidos else {
+            return None;
+        };
+        let custo_que_serve = (1..=TETO_DAS_FAIXAS_DO_PHC).contains(&p)
+            && (1..=TETO_DAS_PASSAGENS_DO_PHC).contains(&t)
+            && m >= 8 * p
+            && m <= TETO_DA_MEMORIA_DO_PHC;
+        (custo_que_serve && b64_que_serve(sal, 11, 64) && b64_que_serve(hash, 16, 86))
+            .then(|| Self(texto.to_owned()))
+    }
+
+    /// O texto, para a entrada padrão do `seeled` e para o banco do
+    /// controlador. Nunca para registro.
+    #[must_use]
+    pub fn como_texto(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for PhcDaSenha {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PhcDaSenha(…)")
+    }
+}
+
+impl TryFrom<String> for PhcDaSenha {
+    type Error = &'static str;
+    fn try_from(texto: String) -> Result<Self, Self::Error> {
+        Self::novo(&texto).ok_or("o hash da senha não é um Argon2id que sirva")
+    }
+}
+
+impl From<PhcDaSenha> for String {
+    fn from(phc: PhcDaSenha) -> String {
+        phc.0
+    }
+}
+
+/// **Quem pode entrar** num servidor novo: os dois modos do HOSPEDAR do PC.
+/// Nos dois, o dono entra pelo convite de dono (que entra direto e dispensa
+/// a senha) e é declarado pelo `--proprietario`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "modo", rename_all = "snake_case")]
+pub enum PortaDoServidor {
+    /// «Com a sua aprovação»: a portaria ligada (`seeled portaria ligar`).
+    /// O padrão, como no PC, e o de um pedido sem o campo (app antigo).
+    #[default]
+    Portao,
+    /// «Com senha»: a senha gravada (`seeled senha --phc-stdin`) e a portaria
+    /// desligada (`seeled portaria desligar`).
+    Senha {
+        /// O hash, calculado no app.
+        senha_phc: PhcDaSenha,
+    },
+}
+
+impl PortaDoServidor {
+    /// O nome do modo, para o banco e para os registros (sem o hash).
+    #[must_use]
+    pub fn modo(&self) -> &'static str {
+        match self {
+            Self::Portao => "portao",
+            Self::Senha { .. } => "senha",
+        }
+    }
+}
+
+/// Uma linha de servidor (como `LinhaParaHospedar.linha` do app): `M` (M ≥ 1)
+/// ou `0.N` (N ≥ 1), no máximo 16 bytes. Confere só a forma.
+#[must_use]
+pub fn linha_que_serve(texto: &str) -> bool {
+    let numero =
+        |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0');
+    texto.len() <= 16
+        && match texto.split_once('.') {
+            Some(("0", menor)) => numero(menor),
+            Some(_) => false,
+            None => numero(texto),
+        }
+}
+
 /// Uma ordem do controlador.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ordem", rename_all = "snake_case")]
@@ -162,6 +299,14 @@ pub enum Ordem {
         /// subida. Obrigatório: um agente que não o lesse deixaria o servidor
         /// no padrão de 1 GiB sem ninguém saber.
         anexos_teto: u64,
+        /// A linha de servidor pedida; `None` (controlador antigo) é a do
+        /// `seeled` do host. Hoje um host roda um `seeled` só, e quem confere
+        /// a linha é o controlador.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linha: Option<String>,
+        /// Quem pode entrar. Ausente (controlador antigo): o portão.
+        #[serde(default)]
+        porta: PortaDoServidor,
     },
     /// Para (volta quando o host reiniciar).
     Parar {
@@ -239,6 +384,11 @@ pub enum RespostaDoAgente {
         /// O código do servidor (ADR 0069), quando a impressão veio no
         /// convite.
         codigo: Option<String>,
+        /// O modo de entrar que o agente aplicou (`portao`, `senha`).
+        /// `None` de um agente de antes dele, que cria o servidor sem senha e
+        /// com a portaria nunca decidida: o controlador avisa no registro.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        porta_aplicada: Option<String>,
     },
     /// Feito.
     Feito,
@@ -251,7 +401,7 @@ pub const TETO_DO_ROTULO: usize = 64;
 pub const TETO_DA_ORDEM_DO_DONO: usize = 256 * 1024;
 
 #[cfg(test)]
-mod testes {
+pub(crate) mod testes {
     use super::*;
 
     #[test]
@@ -282,6 +432,89 @@ mod testes {
             format!("{{\"ordem\":\"teto_da_tela\",\"id\":\"{id}\",\"teto\":true}}")
         );
         assert_eq!(serde_json::from_str::<Ordem>(&texto).unwrap(), teto);
+    }
+
+    /// Um PHC do Argon2id padrão do crate (o que o app calcula).
+    pub(crate) const PHC: &str = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$\
+        QkFTRTY0REVNRU5USVJBUVVFVEVNMzJCWVRFU0FRVUlPSw";
+
+    #[test]
+    fn o_phc_so_passa_argon2id_com_custo_que_o_host_aguenta() {
+        let phc = PhcDaSenha::novo(PHC).unwrap();
+        assert_eq!(phc.como_texto(), PHC);
+        // O `Debug` não o mostra (o `Criacao` e a `Ordem` são `Debug`).
+        assert_eq!(format!("{phc:?}"), "PhcDaSenha(…)");
+        let porta = PortaDoServidor::Senha {
+            senha_phc: phc.clone(),
+        };
+        assert!(!format!("{porta:?}").contains("argon2"));
+        for torto in [
+            "",
+            "senha em claro",
+            "$argon2i$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB",
+            "$argon2id$v=16$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB",
+            // 4 GiB de memória: derrubaria o host a cada senha conferida.
+            "$argon2id$v=19$m=4194304,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB",
+            "$argon2id$v=19$m=19456,t=99,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB",
+            "$argon2id$v=19$t=2,m=19456,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB",
+            "$argon2id$v=19$m=19456,t=2,p=1$curto$QkFTRTY0REVNRU5USVJB",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFT RTY0REVNRU5USVJB",
+            "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJB$x",
+        ] {
+            assert!(PhcDaSenha::novo(torto).is_none(), "{torto}");
+        }
+        assert!(PhcDaSenha::novo(&format!("{PHC}{}", "A".repeat(300))).is_none());
+    }
+
+    #[test]
+    fn a_ordem_de_criar_leva_a_linha_e_a_porta_e_le_a_de_antes() {
+        let id = IdDoServidor::novo(&"0".repeat(32)).unwrap();
+        let o = Ordem::Criar {
+            id: id.clone(),
+            dono: "ab".repeat(32),
+            ip_publico: "203.0.113.7".parse().unwrap(),
+            rotulo: "Clube".into(),
+            anexos_teto: 1 << 30,
+            linha: Some("2".into()),
+            porta: PortaDoServidor::Senha {
+                senha_phc: PhcDaSenha::novo(PHC).unwrap(),
+            },
+        };
+        let texto = serde_json::to_string(&o).unwrap();
+        assert!(texto.contains("\"linha\":\"2\""), "{texto}");
+        assert!(
+            texto.contains(&format!(
+                "\"porta\":{{\"modo\":\"senha\",\"senha_phc\":\"{PHC}\"}}"
+            )),
+            "{texto}"
+        );
+        assert_eq!(serde_json::from_str::<Ordem>(&texto).unwrap(), o);
+        // A ordem de um controlador de antes: sem linha, e o portão.
+        let antiga = format!(
+            "{{\"ordem\":\"criar\",\"id\":\"{id}\",\"dono\":\"{}\",\"ip_publico\":\"203.0.113.7\",\
+             \"rotulo\":\"x\",\"anexos_teto\":1}}",
+            "ab".repeat(32)
+        );
+        let Ordem::Criar { linha, porta, .. } = serde_json::from_str(&antiga).unwrap() else {
+            panic!("não leu a ordem de antes");
+        };
+        assert_eq!((linha, porta), (None, PortaDoServidor::Portao));
+        // Um PHC torto no fio não vira ordem.
+        let torta = antiga.replace(
+            "\"anexos_teto\":1",
+            "\"anexos_teto\":1,\"porta\":{\"modo\":\"senha\",\"senha_phc\":\"claro\"}",
+        );
+        assert!(serde_json::from_str::<Ordem>(&torta).is_err());
+    }
+
+    #[test]
+    fn a_forma_da_linha() {
+        for boa in ["1", "2", "12", "0.15", "0.1"] {
+            assert!(linha_que_serve(boa), "{boa}");
+        }
+        for torta in ["", "0", "02", "2.0", "0.0", "0.", "x", "1.2.3", "../2"] {
+            assert!(!linha_que_serve(torta), "{torta}");
+        }
     }
 
     #[test]

@@ -22,6 +22,13 @@
 //!    **vazio**, um host novo do mesmo plano também não caberia: o
 //!    controlador diz isso no registro e não pede host.
 //!
+//! O pedido leva também a **linha** de servidor (só a do pacote,
+//! [`ConfigDoControlador::linha_do_pacote`], é aceita: um host roda um
+//! `seeled` só) e **quem pode entrar** ([`PortaDoServidor`]: o portão, o
+//! padrão, ou a senha, que chega já como hash Argon2id calculado no app). O
+//! agente aplica o modo no banco do servidor antes da primeira subida; o hash
+//! fica no banco do controlador só até o servidor nascer.
+//!
 //! O convite fica no banco do controlador só até ser entregue, ou por 24 h,
 //! o que vier antes. O SEELE não guarda a chave do grupo: o servidor é cego.
 //!
@@ -70,7 +77,7 @@ use sha2::{Digest as _, Sha256};
 use crate::cliente_do_agente::{ClienteDoAgente, ErroDoAgente};
 use crate::cloud_init::{self, ParaOCloudInit};
 use crate::contas::{BancadoPor, ClienteDasContas, EstadoNaConta, Gravacao};
-use crate::ordens::{IdDoServidor, Ordem, RespostaDoAgente};
+use crate::ordens::{IdDoServidor, Ordem, PortaDoServidor, RespostaDoAgente};
 use crate::tls::{self, Alfinete, Identidade};
 use crate::vultr::{ClienteDaVultr, PedidoDeInstancia, ETIQUETA_DA_FROTA};
 use banco::{Banco, EstadoDoHost, Servidor};
@@ -128,6 +135,22 @@ pub struct ConfigDoControlador {
     pub url_do_pacote: String,
     /// O SHA-256 do pacote.
     pub sha256_do_pacote: String,
+    /// A linha de servidor do `seeled` do pacote (`--pacote-linha`), a única
+    /// que a frota hospeda hoje: um host roda um `seeled` só. O padrão é a
+    /// linha do servidor com que este controlador foi compilado.
+    pub linha_do_pacote: String,
+}
+
+/// A linha de servidor desta compilação (`2.0` → `2`, `0.15` → `0.15`), o
+/// padrão de [`ConfigDoControlador::linha_do_pacote`].
+#[must_use]
+pub fn linha_desta_compilacao() -> String {
+    let versao = seele_proto::version::VERSAO_DO_SERVIDOR;
+    match versao.split_once('.') {
+        Some(("0", menor)) => format!("0.{}", menor.split('.').next().unwrap_or(menor)),
+        Some((maior, _)) => maior.to_owned(),
+        None => versao.to_owned(),
+    }
 }
 
 impl ConfigDoControlador {
@@ -162,6 +185,7 @@ impl ConfigDoControlador {
             ip_do_controlador: None,
             url_do_pacote: String::new(),
             sha256_do_pacote: String::new(),
+            linha_do_pacote: linha_desta_compilacao(),
         }
     }
 }
@@ -188,6 +212,10 @@ const SEM_COTA: Recusa = Recusa::nova(403, "sem_cota");
 const DEVAGAR: Recusa = Recusa::nova(429, "devagar");
 const NAO_EXISTE: Recusa = Recusa::nova(404, "servidor_nao_existe");
 const INTERNO: Recusa = Recusa::nova(500, "interno");
+/// A linha pedida não é a que a frota hospeda (nem forma de linha).
+const LINHA_INDISPONIVEL: Recusa = Recusa::nova(422, "linha_indisponivel");
+/// O modo de entrar pedido não existe, ou o hash da senha não serve.
+const PORTA_INVALIDA: Recusa = Recusa::nova(422, "porta_invalida");
 
 /// Um servidor, como quem pediu o vê.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -312,6 +340,14 @@ impl Controlador {
         self.banco.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// O servidor como está no banco do controlador, para os testes de
+    /// ponta a ponta conferirem o que ficou guardado (o hash da senha).
+    #[cfg(any(test, feature = "de-mentira"))]
+    #[must_use]
+    pub fn servidor_no_banco(&self, id: &IdDoServidor) -> Option<Servidor> {
+        self.banco().servidor(id).ok().flatten()
+    }
+
     fn conferir(&self, credencial: &str) -> Result<CredencialPremium, Recusa> {
         CredencialPremium::conferir(
             credencial.trim(),
@@ -339,19 +375,52 @@ impl Controlador {
         }))
     }
 
+    /// As linhas de servidor que a frota hospeda agora (`GET /v1/linhas`):
+    /// hoje, só a do pacote.
+    #[must_use]
+    pub fn linhas(&self) -> Vec<String> {
+        vec![self.config.linha_do_pacote.clone()]
+    }
+
+    /// Pede um servidor na linha do pacote, no portão: [`Self::pedir_com`]
+    /// sem os campos novos, como pede um app de antes deles.
+    ///
+    /// # Errors
+    ///
+    /// As de [`Self::pedir_com`].
+    pub async fn pedir(&self, credencial: &str, nome: &str) -> Result<VistaDoServidor, Recusa> {
+        self.pedir_com(credencial, nome, None, &PortaDoServidor::Portao)
+            .await
+    }
+
     /// Pede um servidor. Ver o módulo.
+    ///
+    /// `linha` `None` é a do pacote; `porta` é quem pode entrar (o hash da
+    /// senha, já conferido na forma, fica no banco só até ele nascer).
     ///
     /// # Errors
     ///
     /// A [`Recusa`]: `frota_desligada`, `credencial_invalida`, `sem_direito`,
-    /// `sem_cota`, `devagar`.
-    pub async fn pedir(&self, credencial: &str, nome: &str) -> Result<VistaDoServidor, Recusa> {
+    /// `linha_indisponivel`, `sem_cota`, `devagar`.
+    pub async fn pedir_com(
+        &self,
+        credencial: &str,
+        nome: &str,
+        linha: Option<&str>,
+        porta: &PortaDoServidor,
+    ) -> Result<VistaDoServidor, Recusa> {
         if !self.config.frota_ligada {
             return Err(DESLIGADA);
         }
         let c = self.conferir(credencial)?;
         if c.direitos.servidores_na_vps == 0 {
             return Err(SEM_DIREITO);
+        }
+        // Antes do «devagar»: um pedido que não pode ser atendido não gasta a
+        // vez de quem pediu.
+        let linha = linha.unwrap_or(&self.config.linha_do_pacote);
+        if linha != self.config.linha_do_pacote {
+            return Err(LINHA_INDISPONIVEL);
         }
         let conta = tls::hex(&c.conta);
         let agora = self.agora();
@@ -384,8 +453,17 @@ impl Controlador {
             {
                 return Err(SEM_COTA);
             }
-            b.novo_servidor(&id, &conta, &nome, anexos, trafego, agora)
-                .map_err(falhou("anotar o servidor"))?;
+            b.novo_servidor(
+                &id,
+                &conta,
+                &nome,
+                anexos,
+                trafego,
+                agora,
+                Some(linha),
+                porta,
+            )
+            .map_err(falhou("anotar o servidor"))?;
         }
         self.gravar_nas_contas(&id).await;
         let mut relatorio = Relatorio::default();
@@ -556,19 +634,39 @@ impl Controlador {
         ) else {
             return;
         };
+        let porta = servidor.porta_de_entrar().unwrap_or_else(|| {
+            relatorio.acoes.push(format!(
+                "servidor {id}: pedido com senha, mas o hash não está no banco; nasce no portão"
+            ));
+            PortaDoServidor::Portao
+        });
+        let pedida = porta.modo();
         let ordem = Ordem::Criar {
             id: id.clone(),
             dono: servidor.conta.clone(),
             ip_publico: ip,
             rotulo: servidor.nome.clone(),
             anexos_teto: self.anexos_de(&servidor),
+            linha: servidor.linha.clone(),
+            porta,
         };
         match agente.ordem(&ordem).await {
             Ok(RespostaDoAgente::Criado {
                 porta,
                 convite_de_dono,
                 codigo,
+                porta_aplicada,
             }) => {
+                if porta_aplicada.as_deref() != Some(pedida) {
+                    // Um agente de antes dos campos novos: o servidor nasceu
+                    // sem senha e com a portaria nunca decidida (só entra
+                    // quem tem convite). Fechado, mas não o que se pediu.
+                    relatorio.acoes.push(format!(
+                        "servidor {id}: o agente do host {} não aplicou o modo «{pedida}» \
+                         (aplicou {:?}); atualize o pacote do host",
+                        host.id, porta_aplicada
+                    ));
+                }
                 let agora = self.agora();
                 let b = self.banco();
                 let _ = b.servidor_no_ar(

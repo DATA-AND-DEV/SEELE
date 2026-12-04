@@ -250,7 +250,10 @@ async fn sem_host_pede_um_registra_coloca_e_entrega_o_convite_uma_vez() {
     let impressao = seele_proto::transport::key_fingerprint(&conta);
     // Sem `--planos`, o teto padrão do Premium: 5 GiB.
     assert!(
-        executor.chamadas()[0].ends_with(&format!("{impressao} anexos={}", 5_u64 << 30)),
+        executor.chamadas()[0].ends_with(&format!(
+            "{impressao} anexos={} linha=2 porta=portao",
+            5_u64 << 30
+        )),
         "{:?}",
         executor.chamadas()
     );
@@ -305,6 +308,127 @@ async fn sem_host_pede_um_registra_coloca_e_entrega_o_convite_uma_vez() {
         "sem_cota"
     );
     assert_eq!(m.controlador.listar(&credencial).unwrap().len(), 1);
+}
+
+/// Um PHC do Argon2id padrão (o que o app calcula com o hash do `seeled`).
+const PHC: &str = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$\
+    QkFTRTY0REVNRU5USVJBUVVFVEVNMzJCWVRFU0FRVUlPSw";
+
+/// O pedido do app novo pelo HTTP: as linhas que a frota hospeda, as recusas
+/// de linha e de porta, e a senha (como hash) que chega ao host e some do
+/// banco do controlador quando o servidor nasce.
+#[tokio::test]
+async fn a_linha_e_a_senha_vao_do_pedido_ao_host_e_o_hash_some() {
+    let m = mundo(|c| c.linha_do_pacote = "2".into()).await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    let api_o = ouvinte().await;
+    let url = format!("http://{}", api_o.local_addr().unwrap());
+    tokio::spawn(api::servir(Arc::clone(&m.controlador), api_o));
+    let http = reqwest::Client::new();
+
+    // As linhas, sem credencial.
+    let r = http.get(format!("{url}/v1/linhas")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "linhas": ["2"] })
+    );
+
+    let conta = [5; 32];
+    let credencial = m.credencial(conta, 1);
+    let pedir = |corpo: serde_json::Value| {
+        http.post(format!("{url}/v1/servidores"))
+            .header("Authorization", format!("SEELE-Premium {credencial}"))
+            .json(&corpo)
+            .send()
+    };
+    for (corpo, codigo) in [
+        (
+            serde_json::json!({"nome": "Casa", "linha": "3"}),
+            "linha_indisponivel",
+        ),
+        (
+            serde_json::json!({"nome": "Casa", "linha": "../2"}),
+            "linha_indisponivel",
+        ),
+        (
+            serde_json::json!({"nome": "Casa", "porta": {"modo": "convite"}}),
+            "porta_invalida",
+        ),
+        (
+            serde_json::json!({"nome": "Casa", "porta": {"modo": "senha", "senha_phc": "a senha"}}),
+            "porta_invalida",
+        ),
+        (
+            serde_json::json!({"nome": "Casa", "porta": {"modo": "senha"}}),
+            "porta_invalida",
+        ),
+    ] {
+        let r = pedir(corpo.clone()).await.unwrap();
+        assert_eq!(r.status(), 422, "{corpo}");
+        assert_eq!(
+            r.json::<serde_json::Value>().await.unwrap()["erro"],
+            codigo,
+            "{corpo}"
+        );
+    }
+    // Nenhuma recusa gastou a vez nem anotou servidor.
+    assert!(m.controlador.listar(&credencial).unwrap().is_empty());
+
+    let r = pedir(serde_json::json!({
+        "nome": "Casa da Bia",
+        "linha": "2",
+        "porta": {"modo": "senha", "senha_phc": PHC},
+    }))
+    .await
+    .unwrap();
+    assert_eq!(r.status(), 202, "sem host ainda: criando");
+    let id = seele_frota::ordens::IdDoServidor::novo(
+        r.json::<serde_json::Value>().await.unwrap()["id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let guardado = m.controlador.servidor_no_banco(&id).unwrap();
+    assert_eq!(guardado.linha.as_deref(), Some("2"));
+    assert_eq!(guardado.porta_modo, "senha");
+    assert_eq!(
+        guardado.senha_phc.as_ref().map(|p| p.como_texto()),
+        Some(PHC),
+        "o hash espera o servidor nascer"
+    );
+
+    let executor = m.subir_agente(0, o).await;
+    let relatorio = m.controlador.passo().await;
+    let impressao = seele_proto::transport::key_fingerprint(&conta);
+    assert_eq!(
+        executor.chamadas()[0],
+        format!(
+            "criar {id} 8400 {impressao} anexos={} linha=2 porta=senha",
+            5_u64 << 30
+        )
+    );
+    // Um agente novo aplicou o modo: nada de aviso de agente antigo.
+    assert!(
+        !relatorio.acoes.iter().any(|a| a.contains("não aplicou")),
+        "{relatorio:?}"
+    );
+    // Nasceu: o hash saiu do banco do controlador, e o modo fica anotado.
+    let guardado = m.controlador.servidor_no_banco(&id).unwrap();
+    assert_eq!(guardado.estado, EstadoNaConta::NoAr);
+    assert_eq!(guardado.porta_modo, "senha");
+    assert_eq!(guardado.senha_phc, None);
+    // E não foi às contas nem a registro nenhum do passo.
+    assert!(!format!("{relatorio:?}").contains("argon2"));
+    let na_conta = m.contas.servidor(id.como_texto()).unwrap();
+    assert!(!na_conta.gravacao.to_string().contains("argon2"));
+    let vista = m
+        .controlador
+        .consultar(&credencial, id.como_texto())
+        .unwrap();
+    assert!(vista.convite_de_dono.unwrap().starts_with("seele://"));
 }
 
 #[tokio::test]
@@ -429,7 +553,7 @@ async fn o_teto_vem_do_plano_e_o_disco_decide_o_host() {
     let executor = m.subir_agente(0, o).await;
     m.controlador.passo().await;
     assert!(
-        executor.chamadas()[0].ends_with(&format!("anexos={}", 10 * GIB)),
+        executor.chamadas()[0].ends_with(&format!("anexos={} linha=2 porta=portao", 10 * GIB)),
         "{:?}",
         executor.chamadas()
     );
@@ -460,7 +584,7 @@ async fn o_teto_vem_do_plano_e_o_disco_decide_o_host() {
     assert_eq!(m.vultr.instancias().len(), 2, "o disco pediu outro host");
     let executor2 = m.subir_agente(1, o2).await;
     m.controlador.passo().await;
-    assert!(executor2.chamadas()[0].ends_with(&format!("anexos={}", 5 * GIB)));
+    assert!(executor2.chamadas()[0].ends_with(&format!("anexos={} linha=2 porta=portao", 5 * GIB)));
     assert_eq!(executor.chamadas().len(), 1, "nada novo no host cheio");
 
     // Um servidor que não cabe nem num host vazio não pede host: o segundo

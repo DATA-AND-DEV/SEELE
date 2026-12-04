@@ -333,6 +333,8 @@ impl<E: Executor> Agente<E> {
                 ip_publico,
                 rotulo,
                 anexos_teto,
+                linha,
+                porta: porta_de_entrar,
                 ..
             } => {
                 if existe {
@@ -340,6 +342,12 @@ impl<E: Executor> Agente<E> {
                 }
                 if anexos_teto == 0 {
                     return Err(Resposta::erro(400, "anexos_teto_invalido"));
+                }
+                if linha
+                    .as_deref()
+                    .is_some_and(|l| !crate::ordens::linha_que_serve(l))
+                {
+                    return Err(Resposta::erro(400, "linha_invalida"));
                 }
                 let chave =
                     tls::de_hex::<32>(&dono).ok_or_else(|| Resposta::erro(400, "dono_invalido"))?;
@@ -357,6 +365,8 @@ impl<E: Executor> Agente<E> {
                     ip_publico,
                     rotulo: rotulo_limpo(&rotulo),
                     anexos_teto,
+                    linha,
+                    porta_de_entrar,
                 };
                 let saida = self.executor.criar(&criacao).map_err(falhou)?;
                 let Some(convite) = executor::convite_da_saida(&saida) else {
@@ -378,6 +388,7 @@ impl<E: Executor> Agente<E> {
                     porta,
                     convite_de_dono: convite,
                     codigo,
+                    porta_aplicada: Some(criacao.porta_de_entrar.modo().to_owned()),
                 }
             }
             Ordem::Parar { .. } => {

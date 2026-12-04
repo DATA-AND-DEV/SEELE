@@ -55,6 +55,10 @@ fn uso() {
     println!("  --ip-do-controlador <ip>        o firewall dos hosts só abre o agente para ele");
     println!("  --pacote-url <https://…>        o .tar.gz com seeled e seele-frota-agente");
     println!("  --pacote-sha256 <hex>           o SHA-256 dele");
+    println!(
+        "  --pacote-linha <linha>          a linha de servidor do seeled do pacote (padrão: a"
+    );
+    println!("                                  desta compilação); a única que a frota aceita");
 }
 
 fn sair(frase: &str) -> ! {
@@ -157,6 +161,12 @@ fn ler_opcoes(argumentos: &[String]) -> Opcoes {
             }
             "--pacote-url" => config.url_do_pacote = valor.clone(),
             "--pacote-sha256" => config.sha256_do_pacote = valor.clone(),
+            "--pacote-linha" => {
+                if !seele_frota::ordens::linha_que_serve(valor) {
+                    sair("--pacote-linha não é uma linha (2, 3… ou 0.15)");
+                }
+                config.linha_do_pacote = valor.clone();
+            }
             _ => sair(&format!("não conheço a opção {opcao} (veja --ajuda)")),
         }
     }

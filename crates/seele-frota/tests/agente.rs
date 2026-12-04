@@ -9,7 +9,9 @@ use std::sync::Arc;
 use seele_frota::agente::executor::{ExecutorDeMentira, IMPRESSAO_DE_MENTIRA};
 use seele_frota::agente::{Agente, ConfigDoAgente, Ficha};
 use seele_frota::cliente_do_agente::{ClienteDoAgente, ErroDoAgente};
-use seele_frota::ordens::{EstadoNoHost, IdDoServidor, Ordem, RespostaDoAgente};
+use seele_frota::ordens::{
+    EstadoNoHost, IdDoServidor, Ordem, PhcDaSenha, PortaDoServidor, RespostaDoAgente,
+};
 use seele_frota::tls::Identidade;
 
 const FICHA: [u8; 32] = [42; 32];
@@ -67,6 +69,8 @@ async fn registra_cria_dorme_acorda_e_apaga() {
             ip_publico: "203.0.113.7".parse().unwrap(),
             anexos_teto: 5 << 30,
             rotulo: "Casa da Ana".into(),
+            linha: None,
+            porta: PortaDoServidor::Portao,
         })
         .await
         .unwrap();
@@ -74,11 +78,13 @@ async fn registra_cria_dorme_acorda_e_apaga() {
         porta,
         convite_de_dono,
         codigo,
+        porta_aplicada,
     } = resposta
     else {
         panic!("esperava Criado, veio {resposta:?}");
     };
     assert_eq!(porta, 8400);
+    assert_eq!(porta_aplicada.as_deref(), Some("portao"));
     assert!(convite_de_dono.starts_with("seele://203.0.113.7:8400/?fp="));
     assert_eq!(
         codigo,
@@ -90,7 +96,7 @@ async fn registra_cria_dorme_acorda_e_apaga() {
     assert_eq!(
         m.executor.chamadas(),
         vec![format!(
-            "criar {id} 8400 {impressao} anexos={}",
+            "criar {id} 8400 {impressao} anexos={} linha=- porta=portao",
             5_u64 << 30
         )]
     );
@@ -103,6 +109,8 @@ async fn registra_cria_dorme_acorda_e_apaga() {
         ip_publico: "203.0.113.7".parse().unwrap(),
         anexos_teto: 5 << 30,
         rotulo: "x".into(),
+        linha: None,
+        porta: PortaDoServidor::Portao,
     };
     let RespostaDoAgente::Criado { porta, .. } =
         cliente.ordem(&criar(outro.clone())).await.unwrap()
@@ -174,6 +182,54 @@ async fn registra_cria_dorme_acorda_e_apaga() {
     assert!(chamadas.contains(&format!("apagar {id}")));
 }
 
+/// Um PHC do Argon2id padrão (o que o app calcula com o hash do `seeled`).
+const PHC: &str = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$\
+    QkFTRTY0REVNRU5USVJBUVVFVEVNMzJCWVRFU0FRVUlPSw";
+
+#[tokio::test]
+async fn a_linha_e_a_senha_chegam_ao_executor() {
+    let m = montar(8400..=8999).await;
+    let alfinete = ClienteDoAgente::registrar(&m.controlador, m.endereco, &FICHA)
+        .await
+        .unwrap();
+    let cliente = ClienteDoAgente::fixado(&m.controlador, m.endereco, alfinete).unwrap();
+    let criar = |linha: Option<&str>| Ordem::Criar {
+        id: IdDoServidor::sortear().unwrap(),
+        dono: dono(),
+        ip_publico: "203.0.113.7".parse().unwrap(),
+        anexos_teto: 5 << 30,
+        rotulo: "x".into(),
+        linha: linha.map(str::to_owned),
+        porta: PortaDoServidor::Senha {
+            senha_phc: PhcDaSenha::novo(PHC).unwrap(),
+        },
+    };
+    let ordem = criar(Some("2"));
+    let RespostaDoAgente::Criado { porta_aplicada, .. } = cliente.ordem(&ordem).await.unwrap()
+    else {
+        panic!("esperava Criado");
+    };
+    assert_eq!(porta_aplicada.as_deref(), Some("senha"));
+    let impressao = seele_proto::transport::key_fingerprint(&[0xab; 32]);
+    assert_eq!(
+        m.executor.chamadas(),
+        vec![format!(
+            "criar {} 8400 {impressao} anexos={} linha=2 porta=senha",
+            ordem.id(),
+            5_u64 << 30
+        )]
+    );
+    // Uma linha que não é linha não chega ao executor.
+    assert_eq!(
+        cliente.ordem(&criar(Some("../2"))).await.unwrap_err(),
+        ErroDoAgente::Recusou {
+            status: 400,
+            erro: "linha_invalida".into()
+        }
+    );
+    assert_eq!(m.executor.chamadas().len(), 1);
+}
+
 #[tokio::test]
 async fn o_estado_sobrevive_ao_reinicio_do_agente() {
     let m = montar(8400..=8999).await;
@@ -189,6 +245,8 @@ async fn o_estado_sobrevive_ao_reinicio_do_agente() {
             ip_publico: "203.0.113.7".parse().unwrap(),
             anexos_teto: 5 << 30,
             rotulo: "x".into(),
+            linha: None,
+            porta: PortaDoServidor::Portao,
         })
         .await
         .unwrap();
@@ -218,6 +276,8 @@ async fn sem_porta_livre_e_dono_torto() {
         ip_publico: "203.0.113.7".parse().unwrap(),
         anexos_teto: 5 << 30,
         rotulo: "x".into(),
+        linha: None,
+        porta: PortaDoServidor::Portao,
     };
     assert_eq!(
         cliente.ordem(&criar("xyz".into())).await.unwrap_err(),

@@ -9,7 +9,7 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension as _};
 
 use crate::contas::EstadoNaConta;
-use crate::ordens::IdDoServidor;
+use crate::ordens::{IdDoServidor, PhcDaSenha, PortaDoServidor};
 
 const ESQUEMA: &str = "
 CREATE TABLE IF NOT EXISTS hosts (
@@ -44,15 +44,23 @@ CREATE TABLE IF NOT EXISTS servidores (
     contas_em_dia INTEGER NOT NULL DEFAULT 0,
     aparencia_aplicada TEXT,
     anexos_teto INTEGER NOT NULL DEFAULT 0,
-    trafego_franquia INTEGER
+    trafego_franquia INTEGER,
+    linha TEXT,
+    porta_modo TEXT NOT NULL DEFAULT 'portao',
+    senha_phc TEXT
 );
 CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
 ";
 
 /// As colunas que chegaram depois do esquema primeiro (o disco e o host do
-/// dono, na 2.0.2):
+/// dono, na 2.0.2; a linha e o modo de entrar do servidor pedido, depois do
+/// teste do dono de 04/12):
 /// um banco de antes ganha cada uma na abertura.
+///
+/// O `senha_phc` é o hash da senha que o app calculou: fica só enquanto o
+/// servidor nasce, e [`Banco::servidor_no_ar`] e [`Banco::mudar_estado`] o
+/// apagam.
 const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ("hosts", "disco_total", "INTEGER NOT NULL DEFAULT 0"),
     ("hosts", "disco_livre", "INTEGER NOT NULL DEFAULT 0"),
@@ -64,6 +72,9 @@ const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ("servidores", "anexos_teto", "INTEGER NOT NULL DEFAULT 0"),
     ("hosts", "do_dono", "INTEGER NOT NULL DEFAULT 0"),
     ("servidores", "trafego_franquia", "INTEGER"),
+    ("servidores", "linha", "TEXT"),
+    ("servidores", "porta_modo", "TEXT NOT NULL DEFAULT 'portao'"),
+    ("servidores", "senha_phc", "TEXT"),
 ];
 
 fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
@@ -171,6 +182,29 @@ pub struct Servidor {
     /// A franquia de tráfego por mês do uso justo, em bytes (vem do plano);
     /// `None` sem franquia (ou um servidor de antes dela).
     pub trafego_franquia: Option<u64>,
+    /// A linha de servidor com que nasceu; `None` num servidor de antes dela.
+    pub linha: Option<String>,
+    /// Quem pode entrar: `portao` ou `senha` (o padrão de um de antes é
+    /// `portao`, embora ele tenha nascido sem modo decidido).
+    pub porta_modo: String,
+    /// O hash da senha, só enquanto o servidor nasce.
+    pub senha_phc: Option<PhcDaSenha>,
+}
+
+impl Servidor {
+    /// O modo de entrar a mandar ao agente. Um servidor `senha` sem o hash
+    /// (não acontece pelo controlador: o hash só sai quando ele nasce) cai no
+    /// portão, o mais fechado dos dois, e o controlador avisa.
+    #[must_use]
+    pub fn porta_de_entrar(&self) -> Option<PortaDoServidor> {
+        match (self.porta_modo.as_str(), &self.senha_phc) {
+            ("senha", Some(phc)) => Some(PortaDoServidor::Senha {
+                senha_phc: phc.clone(),
+            }),
+            ("senha", None) => None,
+            _ => Some(PortaDoServidor::Portao),
+        }
+    }
 }
 
 /// O banco.
@@ -227,11 +261,18 @@ fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
         aparencia_aplicada: l.get(11)?,
         anexos_teto: l.get(12)?,
         trafego_franquia: l.get(13)?,
+        linha: l.get(14)?,
+        porta_modo: l.get(15)?,
+        // Um hash torto no banco (só à mão) não vira senha: some.
+        senha_phc: l
+            .get::<_, Option<String>>(16)?
+            .and_then(|t| PhcDaSenha::novo(&t)),
     })
 }
 
 const COLUNAS_DO_SERVIDOR: &str = "id, conta, nome, host, porta, codigo, estado, criado_em, \
-     convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto, trafego_franquia";
+     convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto, trafego_franquia, \
+     linha, porta_modo, senha_phc";
 
 impl Banco {
     /// Abre (ou cria) o banco em `caminho`.
@@ -444,6 +485,7 @@ impl Banco {
     /// # Errors
     ///
     /// O SQLite recusou.
+    #[allow(clippy::too_many_arguments)]
     pub fn novo_servidor(
         &self,
         id: &IdDoServidor,
@@ -452,18 +494,27 @@ impl Banco {
         anexos_teto: u64,
         trafego_franquia: Option<u64>,
         agora: u64,
+        linha: Option<&str>,
+        porta: &PortaDoServidor,
     ) -> rusqlite::Result<()> {
+        let senha_phc = match porta {
+            PortaDoServidor::Portao => None,
+            PortaDoServidor::Senha { senha_phc } => Some(senha_phc.como_texto()),
+        };
         self.0.execute(
             "INSERT INTO servidores (id, conta, nome, estado, criado_em, anexos_teto,
-                                     trafego_franquia)
-             VALUES (?1, ?2, ?3, 'criando', ?4, ?5, ?6)",
+                                     trafego_franquia, linha, porta_modo, senha_phc)
+             VALUES (?1, ?2, ?3, 'criando', ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 id.como_texto(),
                 conta,
                 nome,
                 agora,
                 anexos_teto,
-                trafego_franquia
+                trafego_franquia,
+                linha,
+                porta.modo(),
+                senha_phc
             ],
         )?;
         Ok(())
@@ -528,7 +579,7 @@ impl Banco {
     ) -> rusqlite::Result<()> {
         self.0.execute(
             "UPDATE servidores SET host = ?2, porta = ?3, codigo = ?4, convite = ?5, convite_ate = ?6,
-             estado = 'no_ar', contas_em_dia = 0 WHERE id = ?1",
+             estado = 'no_ar', contas_em_dia = 0, senha_phc = NULL WHERE id = ?1",
             params![id.como_texto(), host, porta, codigo, convite, convite_ate],
         )?;
         Ok(())
@@ -541,7 +592,7 @@ impl Banco {
     /// O SQLite recusou.
     pub fn mudar_estado(&self, id: &IdDoServidor, estado: EstadoNaConta) -> rusqlite::Result<()> {
         self.0.execute(
-            "UPDATE servidores SET estado = ?2, contas_em_dia = 0 WHERE id = ?1",
+            "UPDATE servidores SET estado = ?2, contas_em_dia = 0, senha_phc = NULL WHERE id = ?1",
             params![id.como_texto(), estado.como_texto()],
         )?;
         Ok(())
@@ -628,6 +679,15 @@ mod testes {
         }
         let b = Banco::abrir(&caminho).unwrap();
         assert_eq!(b.hosts().unwrap()[0].disco, crate::ordens::Disco::default());
+        // O servidor de antes da linha e do modo: sem linha, portão, sem hash.
+        let antigo = b
+            .servidor(&IdDoServidor::novo(&"0".repeat(32)).unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (antigo.linha, antigo.porta_modo.as_str(), antigo.senha_phc),
+            (None, "portao", None)
+        );
         // O servidor de antes, sem teto anotado, conta com o padrão.
         assert_eq!(b.comprometido("h", 5, 1).unwrap(), 6);
         // Abrir de novo não tenta acrescentar outra vez.
@@ -636,13 +696,51 @@ mod testes {
     }
 
     #[test]
+    fn o_hash_da_senha_so_fica_ate_o_servidor_nascer() {
+        let b = Banco::em_memoria().unwrap();
+        let id = |c: char| IdDoServidor::novo(&c.to_string().repeat(32)).unwrap();
+        let phc = PhcDaSenha::novo(crate::ordens::testes::PHC).unwrap();
+        let senha = PortaDoServidor::Senha {
+            senha_phc: phc.clone(),
+        };
+        b.novo_servidor(&id('1'), "c", "a", 10, None, 0, Some("2"), &senha)
+            .unwrap();
+        let s = b.servidor(&id('1')).unwrap().unwrap();
+        assert_eq!(s.linha.as_deref(), Some("2"));
+        assert_eq!(s.porta_modo, "senha");
+        assert_eq!(s.porta_de_entrar(), Some(senha.clone()));
+        // O `Debug` do servidor não leva o hash.
+        assert!(!format!("{s:?}").contains("argon2"), "{s:?}");
+        b.servidor_no_ar(&id('1'), "h", 9000, None, "seele://x", 1)
+            .unwrap();
+        let s = b.servidor(&id('1')).unwrap().unwrap();
+        assert_eq!(
+            (s.porta_modo.as_str(), s.senha_phc.as_ref()),
+            ("senha", None)
+        );
+        let guardado: Option<String> =
+            b.0.query_row("SELECT senha_phc FROM servidores", [], |l| l.get(0))
+                .unwrap();
+        assert_eq!(guardado, None, "o hash ficou no banco do controlador");
+        // Um `senha` sem hash (só à mão) não vira servidor aberto.
+        assert_eq!(s.porta_de_entrar(), None);
+        b.novo_servidor(&id('2'), "c", "b", 10, None, 0, None, &senha)
+            .unwrap();
+        b.mudar_estado(&id('2'), EstadoNaConta::Apagado).unwrap();
+        assert_eq!(b.servidor(&id('2')).unwrap().unwrap().senha_phc, None);
+    }
+
+    #[test]
     fn o_comprometido_soma_o_pior_caso_menos_os_apagados() {
         let b = Banco::em_memoria().unwrap();
         let id = |c: char| IdDoServidor::novo(&c.to_string().repeat(32)).unwrap();
-        b.novo_servidor(&id('1'), "c", "a", 10, Some(300), 0)
+        let portao = PortaDoServidor::Portao;
+        b.novo_servidor(&id('1'), "c", "a", 10, Some(300), 0, None, &portao)
             .unwrap();
-        b.novo_servidor(&id('2'), "c", "b", 20, None, 0).unwrap();
-        b.novo_servidor(&id('3'), "c", "c", 40, None, 0).unwrap();
+        b.novo_servidor(&id('2'), "c", "b", 20, None, 0, None, &portao)
+            .unwrap();
+        b.novo_servidor(&id('3'), "c", "c", 40, None, 0, None, &portao)
+            .unwrap();
         assert_eq!(b.comprometido("h", 5, 1).unwrap(), 0, "ainda sem host");
         for (i, c) in ['1', '2', '3'].into_iter().enumerate() {
             b.servidor_no_ar(&id(c), "h", 9000 + i as u16, None, "x", 1)

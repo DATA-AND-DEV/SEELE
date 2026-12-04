@@ -44,6 +44,16 @@
 //! endereço: um `seeled` de antes dele o lê como um segundo posicional e o
 //! ignora, em vez de não subir.
 //!
+//! # Quem pode entrar
+//!
+//! Entre o teto de anexos e o convite, o executor aplica o modo de entrar
+//! pedido ([`Criacao::porta_de_entrar`], [`passos_da_porta`]), com os mesmos
+//! subcomandos que quem hospeda numa VPS própria tem: `seeled portaria ligar`
+//! («Com a sua aprovação», o padrão) ou `seeled senha --phc-stdin` e `seeled
+//! portaria desligar` («Com senha»). **O hash da senha vai pela entrada
+//! padrão**, nunca no argv (que qualquer usuário do host lê no `ps`), e a
+//! senha em texto claro nunca chega aqui: o app a transforma em PHC.
+//!
 //! # As ordens do dono
 //!
 //! Aparência e mods chegam assinados pelo navegador do dono e são deixados na
@@ -77,7 +87,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::ordens::{Disco, IdDoServidor};
+use crate::ordens::{Disco, IdDoServidor, PortaDoServidor};
 
 /// A unidade-modelo do systemd, uma instância por servidor. O
 /// [`crate::cloud_init`] a escreve em `/etc/systemd/system/seele-cego@.service`.
@@ -148,6 +158,12 @@ pub struct Criacao {
     /// O teto de anexos, em bytes, gravado com `seeled anexos` antes da
     /// primeira subida.
     pub anexos_teto: u64,
+    /// A linha pedida, quando veio. O [`Systemd`] roda o `seeled` único do
+    /// host (quem confere a linha é o controlador); vai aqui para o executor
+    /// de um host com mais de uma linha, quando houver.
+    pub linha: Option<String>,
+    /// Quem pode entrar, aplicado no banco antes da primeira subida.
+    pub porta_de_entrar: PortaDoServidor,
 }
 
 /// Quem roda os servidores. Chamado fora do executor assíncrono (bloqueia).
@@ -246,12 +262,44 @@ impl Default for Systemd {
 }
 
 fn rodar(programa: &str, argumentos: &[&str], pasta: Option<&Path>) -> io::Result<String> {
+    rodar_com_entrada(programa, argumentos, pasta, None)
+}
+
+/// [`rodar`], com `entrada` na entrada padrão do programa: o caminho do que
+/// não pode ir a argumento (o hash da senha, que no argv apareceria no `ps`
+/// de qualquer usuário do host).
+fn rodar_com_entrada(
+    programa: &str,
+    argumentos: &[&str],
+    pasta: Option<&Path>,
+    entrada: Option<&[u8]>,
+) -> io::Result<String> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+
     let mut comando = Command::new(programa);
     comando.args(argumentos);
     if let Some(pasta) = pasta {
         comando.current_dir(pasta);
     }
-    let saida = comando.output()?;
+    comando
+        .stdin(if entrada.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut filho = comando.spawn()?;
+    if let Some(entrada) = entrada {
+        // Escreve e fecha: o `seeled` lê até o fim da entrada.
+        let mut tubo = filho
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("sem a entrada padrão do filho"))?;
+        tubo.write_all(entrada)?;
+    }
+    let saida = filho.wait_with_output()?;
     let texto = String::from_utf8_lossy(&saida.stdout).into_owned();
     if saida.status.success() {
         Ok(texto)
@@ -362,6 +410,13 @@ impl Systemd {
             ],
             Some(&pasta),
         )?;
+        // Quem pode entrar, antes da primeira subida e do convite: o servidor
+        // nunca fica no ar sem o modo pedido. Ver [`passos_da_porta`].
+        for (argumentos, entrada) in passos_da_porta(&c.porta_de_entrar) {
+            let mut todos = vec!["-u", "seele", "--", "env", &banco, &seeled];
+            todos.extend_from_slice(&argumentos);
+            rodar_com_entrada("runuser", &todos, Some(&pasta), entrada)?;
+        }
         let saida = rodar(
             "runuser",
             &[
@@ -471,6 +526,31 @@ impl Executor for Systemd {
             Some(&pasta),
         )
         .map(drop)
+    }
+}
+
+/// **Os subcomandos do `seeled` que aplicam o modo de entrar**, na ordem, cada
+/// um com o que vai na entrada padrão:
+///
+/// - portão («Com a sua aprovação»): `seeled portaria ligar`;
+/// - senha: `seeled senha --phc-stdin` com o PHC na entrada padrão (nunca no
+///   argv), e `seeled portaria desligar`.
+///
+/// Os mesmos passos do PC (`preparar_a_casa_de_quem_hospeda`): lá a semente
+/// da portaria ou a senha com ela desligada. O dono não depende de nenhum dos
+/// dois: o convite de dono entra direto (ADR 0071) e o `--proprietario` o
+/// dispensa da senha nas voltas.
+#[must_use]
+pub fn passos_da_porta(porta: &PortaDoServidor) -> Vec<(Vec<&'static str>, Option<&[u8]>)> {
+    match porta {
+        PortaDoServidor::Portao => vec![(vec!["portaria", "ligar"], None)],
+        PortaDoServidor::Senha { senha_phc } => vec![
+            (
+                vec!["senha", "--phc-stdin"],
+                Some(senha_phc.como_texto().as_bytes()),
+            ),
+            (vec!["portaria", "desligar"], None),
+        ],
     }
 }
 
@@ -599,8 +679,13 @@ mod mentira {
             }
             std::fs::create_dir_all(self.dados.join(c.id.como_texto()))?;
             self.anotar(format!(
-                "criar {} {} {} anexos={}",
-                c.id, c.porta, c.proprietario, c.anexos_teto
+                "criar {} {} {} anexos={} linha={} porta={}",
+                c.id,
+                c.porta,
+                c.proprietario,
+                c.anexos_teto,
+                c.linha.as_deref().unwrap_or("-"),
+                c.porta_de_entrar.modo()
             ));
             let endereco = SocketAddr::new(c.ip_publico, c.porta);
             Ok(format!(
@@ -746,6 +831,44 @@ mod testes {
         assert_eq!(bytes_do_show("[not set]\n[not set]\n"), None);
         assert_eq!(bytes_do_show("12\n"), None);
         assert_eq!(bytes_do_show(""), None);
+    }
+
+    #[test]
+    fn os_passos_da_porta_nunca_poem_o_hash_no_argv() {
+        let portao = passos_da_porta(&PortaDoServidor::Portao);
+        assert_eq!(portao, vec![(vec!["portaria", "ligar"], None)]);
+        let phc = crate::ordens::PhcDaSenha::novo(
+            "$argon2id$v=19$m=19456,t=2,p=1$c2FsdGRlbWVudGlyYTEy$QkFTRTY0REVNRU5USVJBUVVFVEVN",
+        )
+        .unwrap();
+        let porta = PortaDoServidor::Senha {
+            senha_phc: phc.clone(),
+        };
+        let senha = passos_da_porta(&porta);
+        assert_eq!(
+            senha,
+            vec![
+                (
+                    vec!["senha", "--phc-stdin"],
+                    Some(phc.como_texto().as_bytes())
+                ),
+                (vec!["portaria", "desligar"], None),
+            ]
+        );
+        for (argumentos, _) in &senha {
+            assert!(argumentos.iter().all(|a| !a.contains("argon2")));
+        }
+    }
+
+    #[test]
+    fn a_entrada_padrao_chega_ao_programa() {
+        let saida = rodar_com_entrada("cat", &[], None, Some(b"pela entrada")).unwrap();
+        assert_eq!(saida, "pela entrada");
+        // Sem entrada, o filho lê o fim na hora (não herda a do agente).
+        assert_eq!(rodar("cat", &[], None).unwrap(), "");
+        let erro = rodar_com_entrada("sh", &["-c", "cat >/dev/null; exit 3"], None, Some(b"x"))
+            .unwrap_err();
+        assert!(erro.to_string().contains("sh saiu com"), "{erro}");
     }
 
     #[test]
