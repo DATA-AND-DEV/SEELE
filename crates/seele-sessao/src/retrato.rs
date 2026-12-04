@@ -961,6 +961,8 @@ pub struct FotoDaSala {
     pub cego: Option<crate::sala_cega::RetratoCego>,
     /// O banner do servidor (protocolo 18), `None` sem banner.
     pub banner_do_servidor: Option<BannerDoServidor>,
+    /// O teto da tela do uso justo (protocolo 18), `None` livre.
+    pub teto_da_tela: Option<crate::state::TetoDaTela>,
 }
 
 /// **O banner do servidor como a casca o vê** (protocolo 18, SEELE 2.0.2): a
@@ -1066,6 +1068,12 @@ pub struct RetratoDaSala {
     /// `None` quando o servidor não tem um (ou fala só até o 17). A casca pede
     /// os bytes pelo hash quando ele muda.
     pub banner_do_servidor: Option<BannerDoServidor>,
+    /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): o servidor
+    /// na VPS do SEELE passou da franquia de tráfego do mês, e a transmissão
+    /// vai em no máximo esta altura e estes quadros até `ate`. Fora do JSON
+    /// quando livre, para o retrato de sempre continuar byte a byte o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teto_da_tela: Option<crate::state::TetoDaTela>,
 }
 
 impl FotoDaSala {
@@ -1110,6 +1118,7 @@ impl FotoDaSala {
             pendencia_do_perfil: self.pendencia_do_perfil,
             cego: self.cego,
             banner_do_servidor: self.banner_do_servidor,
+            teto_da_tela: self.teto_da_tela,
         }
     }
 }
@@ -1168,6 +1177,7 @@ pub fn foto_da_sala(
         pendencia_do_perfil: room.pendencia_do_perfil.clone(),
         cego: crate::sala_cega::retrato_cego(room),
         banner_do_servidor: room.banner.map(BannerDoServidor::from),
+        teto_da_tela: room.teto_da_tela,
     }
 }
 

@@ -360,6 +360,20 @@
 .compartilhar-som-aviso[data-exclusao="nao"] { color: var(--seele-laranja-nerv); }
 .compartilhar-som-aviso[data-exclusao="nao-se-sabe"] { display: none; }
 
+/* O uso justo de tráfego da VPS do SEELE: o servidor passou da franquia do
+   mês e a tela vai em 720p 30 até o dia 1. Laranja como o aviso do som que não
+   se exclui: nada está errado, mas é para ler antes do aperto. */
+.compartilhar-uso-justo {
+  margin: -8px 0 0;
+  font-family: var(--seele-ui);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 60ch;
+  color: var(--seele-laranja-nerv);
+}
+.compartilhar-uso-justo[hidden] { display: none; }
+.compartilhar-pilula:has(input:disabled) { opacity: 0.4; cursor: not-allowed; }
+
 .compartilhar-vazio {
   margin: 0;
   font-family: var(--seele-ui);

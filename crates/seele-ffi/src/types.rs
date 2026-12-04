@@ -913,6 +913,13 @@ pub struct Snapshot {
     /// desenhou e pede os bytes com [`crate::Connection::banner_do_servidor`]
     /// quando ele muda.
     pub banner_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
+    /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): a altura,
+    /// os quadros e o fim (segundos UNIX). O servidor na VPS do SEELE passou
+    /// da franquia de tráfego do mês; a casca diz «Este servidor usou a
+    /// franquia de tela do mês…» e não oferece mais que isso. Fora do JSON
+    /// quando livre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub teto_da_tela: Option<seele_core::state::TetoDaTela>,
     /// Measurements.
     pub telemetry: Telemetry,
     /// The last thing worth surfacing.

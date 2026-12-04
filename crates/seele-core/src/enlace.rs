@@ -2926,6 +2926,7 @@ impl Enlace {
             tela_viva: None,
             faixa: FAIXA_INICIAL,
             caminho_de_quem_hospeda_bps: None,
+            teto_da_tela: None,
             espectadores: 0,
             caminho: crate::caminho::Sonda::nova(),
             estimativa_da_midia: None,
@@ -4591,6 +4592,11 @@ struct Motor {
     /// `None` é «não medido», e é assim que o zero do protocolo chega aqui: a
     /// perna fica no cano das provas em vez de zerar o teto.
     caminho_de_quem_hospeda_bps: Option<u32>,
+    /// O teto da tela do uso justo, como o servidor o mandou
+    /// (`ServerMessage::TetoDaTela`, protocolo 18): a altura e os quadros no
+    /// máximo, por cima da escolha da pessoa. `None` é livre, e é o de sempre
+    /// fora da VPS do SEELE. Ver [`Motor::limitar_pelo_servidor`].
+    teto_da_tela: Option<(u16, u8)>,
     /// Quantos estão assistindo, como o `ScreenViewers` contou. O N do §5.1.
     espectadores: u32,
     /// A subida **desta** máquina, medida enquanto a tela enche.
@@ -5647,6 +5653,9 @@ impl Motor {
                     std::sync::atomic::Ordering::Relaxed,
                 );
                 self.cliente = Some(cliente);
+                // O teto do uso justo é da conexão: o servidor o manda de novo
+                // na entrada, se ainda houver, e pode ter saído na queda.
+                self.teto_da_tela = None;
                 // A conexão nova abre uma nuvem nova (sessão nova no SFU; a
                 // velha caiu com a conexão): até ela ligar, a voz sai por quem
                 // hospeda.
@@ -6119,6 +6128,7 @@ impl Motor {
                     return;
                 };
                 viva.limites = limites;
+                let limites = Self::limitar(self.teto_da_tela, limites);
                 let (resolucao, cadencia) = (limites.resolucao, limites.cadencia);
                 viva.produtor.escolha(resolucao, cadencia);
                 // E o teto de novo, porque a banda escolhida é uma das pernas
@@ -6642,6 +6652,19 @@ impl Motor {
             ServerMessage::HostUplink { bps } => {
                 self.caminho_de_quem_hospeda_bps = (bps > 0).then_some(bps);
                 self.reconferir_o_teto();
+            }
+            // O uso justo de tráfego da VPS do SEELE: tudo zero é livre. A
+            // transmissão que está no ar desce (ou volta) já, pela mesma
+            // ordem de quando a pessoa mexe nos próprios tetos; o servidor
+            // corta uma abertura acima da altura, e é melhor que ela nem saia.
+            ServerMessage::TetoDaTela {
+                altura, quadros, ..
+            } => {
+                self.teto_da_tela = (altura > 0 && quadros > 0).then_some((altura, quadros));
+                if let Some(viva) = self.tela_viva.as_ref() {
+                    let limites = self.limitar_pelo_servidor(viva.limites);
+                    viva.produtor.escolha(limites.resolucao, limites.cadencia);
+                }
             }
             // O caminho entre pares: vá buscar esta tela naquele par, e caia
             // para o servidor sem drama se ele não vier. Ver
@@ -8032,6 +8055,9 @@ impl Motor {
             return;
         };
         self.semear_a_midia(&limites);
+        // O que a pessoa escolheu fica guardado em [`TelaViva::limites`]; o
+        // que sai é isso por baixo do teto do servidor, se houver um.
+        let no_ar = self.limitar_pelo_servidor(limites);
         // Uma leitura por transmissão própria, como a das alheias: é o número
         // que o espelho carrega no `TelaAbriu`, e é a identidade pela qual um
         // fim com erro é casado com a transmissão que está no ar
@@ -8053,8 +8079,8 @@ impl Motor {
         let arranjo = crate::bomba::Arranjo {
             teto: self.teto_de_video(Some(&limites)),
             faixa: self.faixa_do_teto(),
-            escolha_de_resolucao: limites.resolucao,
-            cadencia: limites.cadencia,
+            escolha_de_resolucao: no_ar.resolucao,
+            cadencia: no_ar.cadencia,
             prioridade: limites.prioridade,
             com_som: limites.com_som,
         };
@@ -8119,7 +8145,7 @@ impl Motor {
         let (alca, eventos, pedido_de_chave) = crate::de_fora::ligar_de_fora(
             quadros,
             teto,
-            crate::tela::intervalo_de_quadro(limites.cadencia.hz()),
+            crate::tela::intervalo_de_quadro(self.limitar_pelo_servidor(limites).cadencia.hz()),
             move |sinal| {
                 let _ = avisos.send(Aviso::Camera { tela, sinal });
             },
@@ -8391,6 +8417,26 @@ impl Motor {
         };
         let teto = self.teto_de_video(Some(&viva.limites));
         viva.produtor.teto(teto, self.faixa_do_teto());
+    }
+
+    /// Os limites da pessoa por baixo do teto da tela do servidor (o uso
+    /// justo): a resolução e a cadência descem até caber, e nunca sobem. Sem
+    /// teto, são os mesmos.
+    fn limitar_pelo_servidor(&self, limites: LimitesDeTela) -> LimitesDeTela {
+        Self::limitar(self.teto_da_tela, limites)
+    }
+
+    fn limitar(teto: Option<(u16, u8)>, mut limites: LimitesDeTela) -> LimitesDeTela {
+        if let Some((altura, quadros)) = teto {
+            limites.resolucao = crate::tela::menor_resolucao(
+                limites.resolucao,
+                crate::Resolucao::ate(u32::from(altura)),
+            );
+            if limites.cadencia.hz() > u32::from(quadros) {
+                limites.cadencia = crate::Cadencia::ate(u32::from(quadros));
+            }
+        }
+        limites
     }
 
     /// Mata a bomba, se houver uma.

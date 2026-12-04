@@ -874,6 +874,7 @@
 :where(:root[data-casca="celular"]) .compartilhar-modulo-onde { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-som-rotulo .rotulo { font-size: calc(14px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-som-aviso { font-size: calc(12px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .compartilhar-uso-justo { font-size: calc(12px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-vazio { font-size: calc(var(--seele-t-corpo) * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-fonte-nome { font-size: calc(13px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .compartilhar-fonte-diz { font-size: calc(11px * var(--cel-escala)); }

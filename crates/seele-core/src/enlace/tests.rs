@@ -2988,6 +2988,52 @@ fn sem_tela_no_ar_a_sonda_nao_e_alimentada() {
     );
 }
 
+/// **O teto do uso justo desce a escolha, e nunca a sobe.** O servidor na VPS
+/// do SEELE que passou da franquia do mês manda `TetoDaTela { 720, 30 }`: quem
+/// escolheu 1080p60 sai em 720p30, quem escolheu 540p15 continua em 540p15, e
+/// o livre (tudo zero) devolve a escolha inteira.
+#[test]
+fn o_teto_da_tela_do_servidor_desce_a_escolha_e_nunca_a_sobe() {
+    use crate::video::LimitesDeTela;
+    use seele_video::codec::{Cadencia, Resolucao};
+
+    let mut motor = motor_de_teste();
+    let alta = LimitesDeTela {
+        resolucao: Resolucao::P1080,
+        cadencia: Cadencia::Q60,
+        ..LimitesDeTela::default()
+    };
+    let baixa = LimitesDeTela {
+        resolucao: Resolucao::P540,
+        cadencia: Cadencia::Q15,
+        ..LimitesDeTela::default()
+    };
+    assert_eq!(motor.limitar_pelo_servidor(alta), alta, "sem teto, livre");
+
+    motor.a_tela_ouviu(&ServerMessage::TetoDaTela {
+        altura: 720,
+        quadros: 30,
+        ate: 1_798_761_600,
+    });
+    let no_ar = motor.limitar_pelo_servidor(alta);
+    assert_eq!(
+        (no_ar.resolucao, no_ar.cadencia),
+        (Resolucao::P720, Cadencia::Q30)
+    );
+    assert_eq!(motor.limitar_pelo_servidor(baixa), baixa);
+
+    motor.a_tela_ouviu(&ServerMessage::TetoDaTela {
+        altura: 0,
+        quadros: 0,
+        ate: 0,
+    });
+    assert_eq!(
+        motor.limitar_pelo_servidor(alta),
+        alta,
+        "o livre devolve tudo"
+    );
+}
+
 /// **Sem `HostUplink`, a perna do hospedeiro sai da escolha.**
 ///
 /// É o pedido inteiro: escolher 1080p e não esperar a escada subir de
@@ -3176,6 +3222,7 @@ fn motor_de_teste() -> Motor {
         tela_viva: None,
         faixa: FAIXA_INICIAL,
         caminho_de_quem_hospeda_bps: None,
+        teto_da_tela: None,
         espectadores: 0,
         caminho: crate::caminho::Sonda::nova(),
         estimativa_da_midia: None,

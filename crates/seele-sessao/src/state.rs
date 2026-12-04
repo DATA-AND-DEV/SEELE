@@ -302,8 +302,9 @@ pub struct RecusaDoPerfil {
 }
 
 /// O teto que o servidor pôs na tela (`ServerMessage::TetoDaTela`): até que
-/// altura e quantos quadros, e até quando.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// altura e quantos quadros, e até quando. Vai à casca no retrato
+/// (`teto_da_tela`), que diz a frase do uso justo e limita a escolha.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct TetoDaTela {
     /// A altura máxima, em pixels (720 no uso justo).
     pub altura: u16,

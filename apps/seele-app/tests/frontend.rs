@@ -13439,7 +13439,11 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // 46 em 03/12/2026 (protocolo 18): `banner_do_servidor`, a referência do
     // banner (o SHA-256 em hexadecimal, o tipo e o tamanho), que é aparência
     // pública do servidor, como o ícone. Os bytes não vêm no retrato.
-    const CAMPOS_DO_SNAPSHOT: usize = 46;
+    // 47 em 04/12/2026 (protocolo 18, uso justo de tráfego): `teto_da_tela`, a
+    // altura, os quadros e o fim (segundos UNIX) do teto que o servidor na VPS
+    // do SEELE pôs na tela depois da franquia do mês. Três números públicos:
+    // nenhuma conta, nenhum tráfego medido, nenhuma credencial.
+    const CAMPOS_DO_SNAPSHOT: usize = 47;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

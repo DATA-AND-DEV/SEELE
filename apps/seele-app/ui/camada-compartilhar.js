@@ -349,6 +349,7 @@ async function desenharCompartilhar({ relistar = false } = {}) {
     if (falha !== "NotConnected") console.warn("snapshot:", falha);
   }
   desenharBotoesDeTela(snapshot);
+  desenharUsoJusto(snapshot);
 }
 
 /**
@@ -809,6 +810,51 @@ function ligarPilulas(idSelect) {
 }
 ligarPilulas("compartilhar-resolucao");
 ligarPilulas("compartilhar-quadros");
+
+// ---------------------------------------------------------------- uso justo
+// O servidor na VPS do SEELE que passou da franquia de tráfego do mês manda o
+// teto da tela (`snapshot.teto_da_tela`, protocolo 18: altura, quadros e até
+// quando). O núcleo já desce a transmissão até ele (`Motor::limitar_pelo_servidor`
+// no `seele-core`), e o servidor corta uma abertura acima da altura; a caixa diz
+// por quê e não oferece o que não vai sair. A escolha da pessoa fica guardada:
+// quando o mês vira, o teto sai e ela volta a valer sem ninguém mexer.
+//
+// O parágrafo nasce aqui, e não no `index.html`, ao lado do aviso do som.
+
+/** A frase do uso justo, com os números que o servidor mandou. */
+function fraseDoUsoJusto(teto) {
+  return `Este servidor usou a franquia de tela do mês: a transmissão vai em ${teto.altura}p ${teto.quadros} até dia 1.`;
+}
+
+/** Diz o teto do servidor, se houver, e desabilita as pílulas acima dele. */
+function desenharUsoJusto(snapshot) {
+  const teto = snapshot?.teto_da_tela ?? null;
+  let aviso = $("compartilhar-uso-justo");
+  if (!aviso && teto) {
+    const som = $("compartilhar-som-aviso");
+    if (!som || typeof som.before !== "function") return;
+    aviso = document.createElement("p");
+    aviso.id = "compartilhar-uso-justo";
+    aviso.className = "compartilhar-uso-justo";
+    som.before(aviso);
+  }
+  if (aviso) {
+    aviso.hidden = !teto;
+    aviso.textContent = teto ? fraseDoUsoJusto(teto) : "";
+  }
+  const maximos = [
+    ["compartilhar-resolucao", teto ? teto.altura : Infinity],
+    ["compartilhar-quadros", teto ? teto.quadros : Infinity],
+  ];
+  // Uma página sem pílulas (o sandbox dos testes, que não tem `querySelectorAll`)
+  // fica só com a frase.
+  if (typeof document.querySelectorAll !== "function") return;
+  for (const [nome, maximo] of maximos) {
+    for (const radio of document.querySelectorAll(`input[name="${nome}-pilula"]`)) {
+      radio.disabled = Number(radio.value) > maximo;
+    }
+  }
+}
 
 // ---------------------------------------------------------------- navegação
 
