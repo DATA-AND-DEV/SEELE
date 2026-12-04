@@ -33,6 +33,7 @@ Por conta, num SQLite:
 | o cofre | a chave da identidade cifrada no aparelho | **não**: a chave do cofre nunca sai do aparelho |
 | as listas (servidores, amigos, perfil, preferências) | sincronizar | **não**: cifradas por item com a chave das listas |
 | os aparelhos conectados | listar e encerrar | o nome que a pessoa deu, criado e visto por último |
+| as imagens do perfil (foto e capa, desde a 2.0.2) | o perfil inteiro em todos os aparelhos | **não**: cifradas com uma subchave das listas; o serviço vê só o id e o tamanho |
 
 A senha nunca chega aqui. O e-mail é só o jeito de entrar e de ser avisado: um
 link por e-mail sozinho **não** troca a senha (decisão B do desenho).
@@ -118,6 +119,49 @@ que o plano deixava em aberto, fechado com o coordenador para o C2 tipar igual:
   `assinatura_invalida` (403), `email_nao_confirmado` (403), `nao_encontrado`
   (404), `conta_existe` (409), `grande_demais` (413), `cota` (413), `limite`
   (429), `interno` (500).
+
+### O cofre de imagens do perfil (desde a 2.0.2)
+
+O perfil inteiro (nome, pronomes, status, bio, cor, efeito, foto e capa)
+viaja entre os aparelhos como um item das listas, o `perfil_completo`, cifrado
+como os outros. O item leva só a referência de cada imagem
+(`{id, tipo, bytes, sha256}`); os bytes ficam num cofre à parte, porque uma
+foto não cabe nos 64 KiB de um `cifrado`. O item `perfil` antigo continua, só
+com o nome, para o app 2.0.1.
+
+- **`PUT /v1/imagens/{id}`**, com sessão, o corpo **cru**
+  (`application/octet-stream`, não JSON): a imagem selada no aparelho
+  (`seele_conta::imagens`, AES-256-GCM com a subchave
+  `HKDF(raiz, "seele-listas-v1/imagens")`; dentro, o tipo e os bytes). → `{id,
+  bytes, usados, cota}`. O mesmo `id` de novo substitui a imagem, e o tamanho
+  de antes sai da conta. Corpo vazio: 400.
+- **`GET /v1/imagens/{id}`** → os bytes como vieram (`application/octet-stream`,
+  `cache-control: no-store`), ou 404. **`DELETE /v1/imagens/{id}`** → `{}`, ou
+  404.
+- **O `id`** são 32 bytes aleatórios do aparelho em base64url (43
+  caracteres); qualquer outra forma é 400. Cada conta tem o seu cofre: o mesmo
+  id em outra conta é outra imagem, e uma conta não lê nem apaga a da outra
+  (404).
+- **Teto do corpo:** 10 MiB + 94 bytes (a maior imagem, 10 MiB em claro, e o
+  envelope da cifra), só nos caminhos `/v1/imagens/`; um byte a mais é 413
+  `grande_demais` antes da rota. As outras rotas seguem com os tetos delas.
+- **Cota:** 25 MiB de imagens cifradas por conta
+  (`Limites.bytes_de_imagens_por_conta`), à parte dos 16 MiB das listas.
+  Passar dela é 413 `cota`, e nada fica. Quem troca a foto grava a nova, grava
+  o item que aponta para ela e só então apaga a antiga; o app, ao bater na
+  cota, apaga as imagens que nenhum perfil aponta (pelo exportar) e tenta de
+  novo. Cada pedido ao cofre conta no limite de pedidos com sessão por IP, e
+  o CORS é o das outras rotas com sessão.
+- **Quem confere o que chegou é o aparelho:** a imagem aberta tem de ter o
+  `sha256` que o item do perfil diz, senão fica de fora. O serviço não sabe
+  qual imagem é de qual perfil.
+- **Exportar e apagar:** o `GET /v1/exportar` ganha `imagens:[{id, bytes,
+  criada_em}]` (sem os bytes cifrados, que a pessoa baixa um a um pelo `GET`);
+  o `DELETE /v1/conta` apaga as imagens junto com a conta (a tabela `imagens`
+  cai em cascata com a linha da conta).
+- **O banco:** a tabela nova `imagens` é criada na abertura (`CREATE TABLE IF
+  NOT EXISTS`), sem passo de migração à mão. Ela mora no mesmo SQLite, então o
+  backup de baixo a leva junto; conte até 25 MiB por conta no tamanho dele.
 
 ### A plataforma: Premium, família, nomes (desde a 2.0.2, desligada)
 
