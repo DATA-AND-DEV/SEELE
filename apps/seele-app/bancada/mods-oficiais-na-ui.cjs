@@ -1,23 +1,35 @@
-// **Os MODs oficiais 4.0.0 (API 6) na UI da 0.17, com o DOM de verdade** (MESA,
-// PERFIS e ESTILO), contra um servidor REAL que exige o MOD.
+// **Os MODs oficiais 5.x na UI da 2.0, com o DOM de verdade** (ESTILO 5.x e
+// MESA 5.x na API 7, MULTIPLAYER 1.x na API 8), contra um servidor REAL que
+// exige o MOD.
 //
-//   node apps/seele-app/bancada/mods-oficiais-na-ui.cjs <seele_web.wasm> <servidor_da_bancada> <seele_motor_web.wasm> <pasta-do-mod> [--webkit] [--capturas pasta]
+//   node apps/seele-app/bancada/mods-oficiais-na-ui.cjs <seele_web.wasm> <servidor_da_bancada> <seele_motor_web.wasm> <pasta-do-mod> [--webkit] [--capturas pasta] [--estrito]
 //
 // A página é a `ui/` de produto com a ponte web, o `.wasm` da sessão e o motor
 // dos MODs (o QuickJS num `iframe` opaco). Entra pelo COLAR UM LINK, aceita os
-// MODs e o pacote vem do catálogo (servido pela bancada, assinado com a chave
-// dela) — o mesmo caminho do caso 14 da `sessao-no-navegador.cjs`. O pacote é
-// uma CÓPIA descartável (só `mod.json`, `cliente/`, `servidor/` e os `arquivos`
-// declarados), e o perfil do navegador é um contexto novo: nada do usuário.
+// MODs e o pacote vem do armazém da página. O pacote é uma CÓPIA descartável
+// (só `mod.json`, `cliente/`, `servidor/` e os `arquivos` declarados), e o
+// perfil do navegador é um contexto novo: nada do usuário.
+//
+// Os roteiros (`mods-oficiais-na-ui/<mod>.cjs`) acham os controles pela chave
+// do nó (`data-chave-do-mod`), pela aba (`data-aba`) e pelo papel (`role`), e
+// a moldura pelas classes do produto; nunca pelo texto, que é do MOD e muda de
+// versão para versão (a bancada da 0.17 procurava «FECHAR» e «VOLTAR» em caixa
+// alta, e morria na primeira tela da 2.0).
 //
 // Por MOD, o que se confere (visibilidade computada, caixa > 0, dentro da janela):
 //  - a superfície monta no DOM (a entrada da navegação, o que a entrada abre);
 //  - um gesto real da UI chega ao MOD e a resposta volta à tela;
+//  - o desenho que a casca deve a ele (as abas na coluna do diálogo largo, o
+//    respiro das abas, a consulta de largura, o palco da chamada, o tipo do
+//    `arquivo`);
 //  - ESTILO: o `tema` aplica na janela;
 //  - nenhum erro no console nem `pageerror`.
 //
-// SIMULADO: nada na ponte (é a ponte web real). O catálogo é da bancada. REAL: a
-// `ui/`, o motor, o servidor e o pacote.
+// SIMULADO: nada na ponte (é a ponte web real). Um MOD que declara
+// `plataformas` sem o navegador (o MULTIPLAYER, `["app"]`, com metade de
+// máquina) sobe numa cópia sem `plataformas`, `maquina` e `poderes`: o que se
+// prova é a metade de janela e a de servidor, não a máquina. REAL: a `ui/`, o
+// motor, o servidor e o pacote.
 
 "use strict";
 
@@ -70,6 +82,14 @@ function copiarOPacote() {
   const manifesto = JSON.parse(fs.readFileSync(path.join(pastaDoMod, "mod.json"), "utf8"));
   const copia = fs.mkdtempSync(path.join(os.tmpdir(), "mod-oficial-"));
   fs.copyFileSync(path.join(pastaDoMod, "mod.json"), path.join(copia, "mod.json"));
+  // Só app (o MULTIPLAYER): o navegador recusa o pacote inteiro. A cópia sobe
+  // sem a metade de máquina, para a de janela e a de servidor rodarem aqui.
+  if (Array.isArray(manifesto.plataformas) && !manifesto.plataformas.includes("navegador")) {
+    const soJanela = { ...manifesto };
+    delete soJanela.plataformas; delete soJanela.maquina; delete soJanela.poderes;
+    fs.writeFileSync(path.join(copia, "mod.json"), JSON.stringify(soJanela, null, 2));
+    console.log(`SIMULADO: ${manifesto.id} declara plataformas ${JSON.stringify(manifesto.plataformas)}; a cópia sobe sem a metade de máquina`);
+  }
   for (const dir of ["cliente", "servidor"]) fs.cpSync(path.join(pastaDoMod, dir), path.join(copia, dir), { recursive: true });
   // `--diagnostico-reach-curto`: o `servidor_da_bancada` e o `seele_web.wasm` COMPILADOS ANTES de o
   // teto do `reach` subir de 32 para 48 bytes recusam itens maiores (`ModsIndisponiveis`); com este
@@ -111,6 +131,13 @@ function servirAPagina() {
   fs.cpSync(path.join(raiz, "ui"), pasta, { recursive: true });
   fs.copyFileSync(caminhoDoWasm, path.join(pasta, "seele_web.wasm"));
   fs.copyFileSync(caminhoDoMotor, path.join(pasta, "seele_motor_web.wasm"));
+  // Os `.wasm` irmãos que a página da 2.0 também pede (a chave de envelope da
+  // identidade, a cifra, a conta), da mesma pasta do `seele_web.wasm`: sem
+  // eles a entrada avisa «a chave de envelope não nasceu».
+  for (const irmao of ["seele_web_cego.wasm", "seele_web_cifra.wasm", "seele_web_conta.wasm"]) {
+    const origem = path.join(path.dirname(caminhoDoWasm), irmao);
+    if (fs.existsSync(origem)) fs.copyFileSync(origem, path.join(pasta, irmao));
+  }
   const indice = path.join(pasta, "index.html");
   const html = fs.readFileSync(indice, "utf8");
   if (!html.includes('src="rtc-web.js"')) {
@@ -282,7 +309,9 @@ if (require.main === module) {
       // subindo): `modsQueOuvemATela` (ui/base.js) lê `instancia.api` de uma entrada nula.
       const dasInstancias = doConsole.filter((l) => /reading 'api'|evaluating 'instancia\.api'/.test(l));
       defeito(curto, dasInstancias.length === 0, `o desenho do retrato estoura em \`modsQueOuvemATela\` com um MOD ainda subindo (\`instancia.api\` de uma entrada nula em modsCarregados, ui/base.js:3677; ${dasInstancias.length}x): ${dasInstancias[0]?.slice(0, 120)}`);
-      const ruins = doConsole.filter((l) => !dasInstancias.includes(l)).filter((l) => !/Failed to load resource|favicon|net::ERR|permissions policy|sem janela do Tauri|RecusaDaPonte/i.test(l) &&
+      // O ponto de encontro de verdade (`rendzvous.seele.sh`) não responde à origem
+      // `localhost` da bancada: entrar na sala de voz o chama, e o CORS recusa.
+      const ruins = doConsole.filter((l) => !dasInstancias.includes(l)).filter((l) => !/Failed to load resource|favicon|net::ERR|permissions policy|sem janela do Tauri|RecusaDaPonte|rendzvous\.seele\.sh\/.*CORS policy/i.test(l) &&
         // O `screenshot` do Playwright no WebKit injeta uma folha que a CSP da origem recusa: linha 0 do documento, e sem `--capturas` ela não aparece: não é do produto.
         !/Refused to apply a stylesheet.* @ \S*(index|executor-de-mod)\.html:0$/.test(l));
       confere(curto, ruins.length === 0, `erros no console: ${JSON.stringify(ruins.slice(0, 6))}`);
