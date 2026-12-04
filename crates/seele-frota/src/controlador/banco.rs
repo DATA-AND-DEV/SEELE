@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS servidores (
     convite_ate INTEGER,
     contas_em_dia INTEGER NOT NULL DEFAULT 0,
     aparencia_aplicada TEXT,
-    anexos_teto INTEGER NOT NULL DEFAULT 0
+    anexos_teto INTEGER NOT NULL DEFAULT 0,
+    trafego_franquia INTEGER
 );
 CREATE INDEX IF NOT EXISTS servidores_por_conta ON servidores (conta);
 CREATE INDEX IF NOT EXISTS servidores_por_host ON servidores (host);
@@ -62,6 +63,7 @@ const COLUNAS_NOVAS: &[(&str, &str, &str)] = &[
     ),
     ("servidores", "anexos_teto", "INTEGER NOT NULL DEFAULT 0"),
     ("hosts", "do_dono", "INTEGER NOT NULL DEFAULT 0"),
+    ("servidores", "trafego_franquia", "INTEGER"),
 ];
 
 fn acrescentar_colunas(c: &Connection) -> rusqlite::Result<()> {
@@ -166,6 +168,9 @@ pub struct Servidor {
     pub aparencia_aplicada: Option<String>,
     /// O teto de anexos, em bytes, com que o servidor nasce (vem do plano).
     pub anexos_teto: u64,
+    /// A franquia de tráfego por mês do uso justo, em bytes (vem do plano);
+    /// `None` sem franquia (ou um servidor de antes dela).
+    pub trafego_franquia: Option<u64>,
 }
 
 /// O banco.
@@ -221,11 +226,12 @@ fn servidor_da_linha(l: &rusqlite::Row<'_>) -> rusqlite::Result<Servidor> {
         contas_em_dia: l.get::<_, i64>(10)? != 0,
         aparencia_aplicada: l.get(11)?,
         anexos_teto: l.get(12)?,
+        trafego_franquia: l.get(13)?,
     })
 }
 
 const COLUNAS_DO_SERVIDOR: &str = "id, conta, nome, host, porta, codigo, estado, criado_em, \
-     convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto";
+     convite, convite_ate, contas_em_dia, aparencia_aplicada, anexos_teto, trafego_franquia";
 
 impl Banco {
     /// Abre (ou cria) o banco em `caminho`.
@@ -444,12 +450,21 @@ impl Banco {
         conta: &str,
         nome: &str,
         anexos_teto: u64,
+        trafego_franquia: Option<u64>,
         agora: u64,
     ) -> rusqlite::Result<()> {
         self.0.execute(
-            "INSERT INTO servidores (id, conta, nome, estado, criado_em, anexos_teto)
-             VALUES (?1, ?2, ?3, 'criando', ?4, ?5)",
-            params![id.como_texto(), conta, nome, agora, anexos_teto],
+            "INSERT INTO servidores (id, conta, nome, estado, criado_em, anexos_teto,
+                                     trafego_franquia)
+             VALUES (?1, ?2, ?3, 'criando', ?4, ?5, ?6)",
+            params![
+                id.como_texto(),
+                conta,
+                nome,
+                agora,
+                anexos_teto,
+                trafego_franquia
+            ],
         )?;
         Ok(())
     }
@@ -624,9 +639,10 @@ mod testes {
     fn o_comprometido_soma_o_pior_caso_menos_os_apagados() {
         let b = Banco::em_memoria().unwrap();
         let id = |c: char| IdDoServidor::novo(&c.to_string().repeat(32)).unwrap();
-        b.novo_servidor(&id('1'), "c", "a", 10, 0).unwrap();
-        b.novo_servidor(&id('2'), "c", "b", 20, 0).unwrap();
-        b.novo_servidor(&id('3'), "c", "c", 40, 0).unwrap();
+        b.novo_servidor(&id('1'), "c", "a", 10, Some(300), 0)
+            .unwrap();
+        b.novo_servidor(&id('2'), "c", "b", 20, None, 0).unwrap();
+        b.novo_servidor(&id('3'), "c", "c", 40, None, 0).unwrap();
         assert_eq!(b.comprometido("h", 5, 1).unwrap(), 0, "ainda sem host");
         for (i, c) in ['1', '2', '3'].into_iter().enumerate() {
             b.servidor_no_ar(&id(c), "h", 9000 + i as u16, None, "x", 1)
@@ -636,5 +652,13 @@ mod testes {
         b.mudar_estado(&id('3'), EstadoNaConta::Apagado).unwrap();
         assert_eq!(b.comprometido("h", 5, 1).unwrap(), 10 + 20 + 2);
         assert_eq!(b.servidor(&id('1')).unwrap().unwrap().anexos_teto, 10);
+        assert_eq!(
+            b.servidor(&id('1')).unwrap().unwrap().trafego_franquia,
+            Some(300)
+        );
+        assert_eq!(
+            b.servidor(&id('2')).unwrap().unwrap().trafego_franquia,
+            None
+        );
     }
 }

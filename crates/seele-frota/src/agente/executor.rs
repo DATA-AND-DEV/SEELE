@@ -48,6 +48,19 @@
 //! dono e aplicar como se o dono tivesse mandado pelo app) é trabalho do
 //! servidor, fora desta frente. Ver `docs/implantar-frota.md`.
 //!
+//! # O tráfego de cada servidor e o teto da tela
+//!
+//! O uso justo de tráfego (desenho de hospedagem, nomes e Premium, «O uso
+//! justo de tráfego») mede cada servidor pela **contabilidade de IP do
+//! systemd**: a unidade-modelo tem `IPAccounting=yes`, e
+//! [`Executor::trafego`] lê `IPIngressBytes` e `IPEgressBytes` da instância
+//! (`systemctl show`). Quem conta é o kernel (BPF no cgroup da unidade), sem
+//! regra de firewall por porta e sem confiar no `seeled`. O contador volta a
+//! zero quando a unidade reinicia; o agente guarda o acumulado do mês.
+//!
+//! O teto da tela vai com `seeled tela-teto 720p30` (ou `livre`) no banco do
+//! servidor, com ele no ar: o `seeled` relê a chave sozinho.
+//!
 //! # O disco
 //!
 //! [`Executor::disco`] mede o disco das pastas dos servidores com `df -Pk`
@@ -79,6 +92,9 @@ EnvironmentFile=/etc/seele-frota/servidores/%i.env
 WorkingDirectory=/var/lib/seele-frota/servidores/%i
 Environment=SEELE_DB=/var/lib/seele-frota/servidores/%i/seele.db
 ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA}
+# O uso justo de tráfego: o kernel conta os bytes desta instância, e o agente
+# os lê com `systemctl show -p IPIngressBytes -p IPEgressBytes`.
+IPAccounting=yes
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -175,6 +191,33 @@ pub trait Executor: Send + Sync + 'static {
     ///
     /// O `df` ou o `du` falharam, ou a saída não leu.
     fn disco(&self) -> io::Result<Disco>;
+    /// Os bytes que entraram e saíram pela unidade do servidor desde que ela
+    /// subiu pela última vez (a contabilidade de IP do systemd); `None` se a
+    /// unidade não está rodando ou não conta.
+    ///
+    /// # Errors
+    ///
+    /// O `systemctl` falhou.
+    fn trafego(&self, id: &IdDoServidor) -> io::Result<Option<u64>>;
+    /// Põe (`true`) ou tira o teto da tela do uso justo:
+    /// `seeled tela-teto 720p30` ou `livre`, com o servidor no ar.
+    ///
+    /// # Errors
+    ///
+    /// O `seeled` recusou.
+    fn teto_da_tela(&self, id: &IdDoServidor, teto: bool) -> io::Result<()>;
+}
+
+/// Os bytes de uma saída de `systemctl show -p IPIngressBytes -p
+/// IPEgressBytes --value` (uma linha por propriedade), somados; `None` se
+/// alguma não é número (`[not set]`: a unidade não está rodando, ou a
+/// contabilidade está desligada).
+#[must_use]
+pub fn bytes_do_show(saida: &str) -> Option<u64> {
+    let mut linhas = saida.lines().filter(|l| !l.trim().is_empty());
+    let entrada: u64 = linhas.next()?.trim().parse().ok()?;
+    let saida: u64 = linhas.next()?.trim().parse().ok()?;
+    Some(entrada.saturating_add(saida))
 }
 
 /// O executor de produção. Ver o módulo.
@@ -387,6 +430,44 @@ impl Executor for Systemd {
     fn disco(&self) -> io::Result<Disco> {
         medir_disco(&self.dados)
     }
+
+    fn trafego(&self, id: &IdDoServidor) -> io::Result<Option<u64>> {
+        let saida = rodar(
+            "systemctl",
+            &[
+                "show",
+                "-p",
+                "IPIngressBytes",
+                "-p",
+                "IPEgressBytes",
+                "--value",
+                &unidade(id),
+            ],
+            None,
+        )?;
+        Ok(bytes_do_show(&saida))
+    }
+
+    fn teto_da_tela(&self, id: &IdDoServidor, teto: bool) -> io::Result<()> {
+        let pasta = self.pasta(id);
+        let banco = format!("SEELE_DB={}", pasta.join("seele.db").to_string_lossy());
+        let seeled = self.seeled.to_string_lossy().into_owned();
+        rodar(
+            "runuser",
+            &[
+                "-u",
+                "seele",
+                "--",
+                "env",
+                &banco,
+                &seeled,
+                "tela-teto",
+                if teto { "720p30" } else { "livre" },
+            ],
+            Some(&pasta),
+        )
+        .map(drop)
+    }
 }
 
 /// Deixa a ordem em `<pasta>/ordens-do-dono/<carimbo>-<tipo>.ordem`.
@@ -449,6 +530,10 @@ mod mentira {
         pub falhar: std::sync::atomic::AtomicBool,
         /// O disco que [`Executor::disco`] responde.
         pub disco: Mutex<Disco>,
+        /// O contador de tráfego de cada servidor que [`Executor::trafego`]
+        /// responde (o do systemd, que volta a zero quando a unidade
+        /// reinicia).
+        pub trafego: Mutex<std::collections::BTreeMap<IdDoServidor, u64>>,
     }
 
     /// O disco de mentira de um host novo: 1 TiB, todo livre.
@@ -476,6 +561,14 @@ mod mentira {
         /// Troca o disco que o executor responde.
         pub fn definir_disco(&self, disco: Disco) {
             *self.disco.lock().unwrap_or_else(|e| e.into_inner()) = disco;
+        }
+
+        /// Troca o contador de tráfego que o executor responde para `id`.
+        pub fn definir_trafego(&self, id: &IdDoServidor, bytes: u64) {
+            self.trafego
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone(), bytes);
         }
 
         fn anotar(&self, linha: String) {
@@ -550,6 +643,23 @@ mod mentira {
         fn disco(&self) -> io::Result<Disco> {
             Ok(*self.disco.lock().unwrap_or_else(|e| e.into_inner()))
         }
+
+        fn trafego(&self, id: &IdDoServidor) -> io::Result<Option<u64>> {
+            Ok(self
+                .trafego
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(id)
+                .copied())
+        }
+
+        fn teto_da_tela(&self, id: &IdDoServidor, teto: bool) -> io::Result<()> {
+            self.anotar(format!(
+                "tela-teto {id} {}",
+                if teto { "720p30" } else { "livre" }
+            ));
+            Ok(())
+        }
     }
 }
 
@@ -619,6 +729,18 @@ mod testes {
         assert!(UNIDADE_MODELO.contains("seeled --cego --proprietario ${DONO} [::]:${PORTA}"));
         assert!(UNIDADE_MODELO.contains("ReadWritePaths=/var/lib/seele-frota/servidores/%i"));
         assert!(UNIDADE_MODELO.contains("User=seele"));
+        // O uso justo: o kernel conta os bytes da instância.
+        assert!(UNIDADE_MODELO.contains("\nIPAccounting=yes\n"));
+    }
+
+    #[test]
+    fn le_o_trafego_do_systemctl_show() {
+        assert_eq!(bytes_do_show("1200\n3400\n"), Some(4600));
+        assert_eq!(bytes_do_show("  7 \n\n 8\n"), Some(15));
+        // A unidade parada, ou sem a contabilidade.
+        assert_eq!(bytes_do_show("[not set]\n[not set]\n"), None);
+        assert_eq!(bytes_do_show("12\n"), None);
+        assert_eq!(bytes_do_show(""), None);
     }
 
     #[test]

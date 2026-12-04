@@ -88,6 +88,9 @@ impl Mundo {
             Arc::clone(&executor),
         )
         .unwrap();
+        // O relógio do mundo também no agente: o mês do tráfego anda com ele.
+        let r = Arc::clone(&self.relogio);
+        agente.usar_relogio(Arc::new(move || r.load(Ordering::Relaxed)));
         tokio::spawn(agente.servir(ouvinte));
         self.vultr.nascer(&instancia.id);
         executor
@@ -726,4 +729,82 @@ async fn o_host_adotado_registra_sem_a_vultr_recebe_servidor_e_nunca_volta() {
     assert_eq!(m.controlador.estado().unwrap()["hosts"], 1, "{r:?}");
     assert!(!r.acoes.iter().any(|a| a.contains("devolvido")), "{r:?}");
     assert_eq!(m.vultr.pedidos(), 0, "nenhuma conversa com a Vultr");
+}
+
+#[tokio::test]
+async fn o_uso_justo_poe_o_teto_tira_para_o_beta_e_solta_na_virada_do_mes() {
+    const FRANQUIA: u64 = 300_000_000_000;
+    /// 2027-01-01 00:00 UTC.
+    const JANEIRO: u64 = 1_798_761_600;
+    let m = mundo(|c| {
+        c.planos = PlanosDaFrota::do_texto(include_str!("../../seele-contas/planos.exemplo.toml"))
+            .unwrap();
+    })
+    .await;
+    let o = ouvinte().await;
+    m.controlador
+        .usar_porta_do_agente(o.local_addr().unwrap().port());
+    // O Premium do exemplo: 300 GB por servidor por mês.
+    let pedido = m
+        .controlador
+        .pedir(&m.credencial([7; 32], 2), "jogos")
+        .await
+        .unwrap();
+    let executor = m.subir_agente(0, o).await;
+    m.controlador.passo().await;
+    let id = pedido.id.clone();
+    let tetos = |e: &ExecutorDeMentira| {
+        e.chamadas()
+            .into_iter()
+            .filter(|c| c.starts_with("tela-teto"))
+            .collect::<Vec<_>>()
+    };
+
+    // Abaixo da franquia: nada.
+    executor.definir_trafego(&id, FRANQUIA - 1);
+    m.controlador.passo().await;
+    assert!(tetos(&executor).is_empty());
+
+    // Passou: o teto vai uma vez, e não a cada passo.
+    executor.definir_trafego(&id, FRANQUIA + 1);
+    let r = m.controlador.passo().await;
+    assert_eq!(
+        tetos(&executor),
+        [format!("tela-teto {id} 720p30")],
+        "{r:?}"
+    );
+    m.controlador.passo().await;
+    assert_eq!(tetos(&executor).len(), 1);
+
+    // O titular virou beta tester: o teto sai, e não volta enquanto ele for.
+    m.contas.marcar_beta(id.como_texto(), true);
+    m.controlador.passo().await;
+    m.controlador.passo().await;
+    assert_eq!(
+        tetos(&executor),
+        [
+            format!("tela-teto {id} 720p30"),
+            format!("tela-teto {id} livre")
+        ]
+    );
+    m.contas.marcar_beta(id.como_texto(), false);
+    m.controlador.passo().await;
+    assert_eq!(tetos(&executor).len(), 3);
+
+    // Contas fora do ar: ninguém sabe quem é beta, e nada muda.
+    m.contas.fora_do_ar(true);
+    executor.definir_trafego(&id, FRANQUIA + 2);
+    m.controlador.passo().await;
+    assert_eq!(tetos(&executor).len(), 3);
+    m.contas.fora_do_ar(false);
+
+    // O mês virou: o tráfego zera no agente e a tela volta ao livre.
+    m.andar(JANEIRO - m.agora());
+    let r = m.controlador.passo().await;
+    assert_eq!(
+        tetos(&executor).last().unwrap(),
+        &format!("tela-teto {id} livre"),
+        "{r:?}"
+    );
+    assert_eq!(tetos(&executor).len(), 4);
 }

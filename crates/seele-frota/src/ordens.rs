@@ -131,6 +131,15 @@ pub struct ServidorNoHost {
     pub porta: u16,
     /// O estado.
     pub estado: EstadoNoHost,
+    /// Os bytes que entraram e saíram por este servidor neste mês (UTC),
+    /// medidos pelo agente (a contabilidade de IP do systemd). Zero de um
+    /// agente de antes deste campo, ou que não mediu.
+    #[serde(default)]
+    pub trafego_do_mes: u64,
+    /// Se o servidor está com o teto da tela do uso justo
+    /// ([`Ordem::TetoDaTela`]).
+    #[serde(default)]
+    pub teto_da_tela: bool,
 }
 
 /// Uma ordem do controlador.
@@ -188,6 +197,15 @@ pub enum Ordem {
         /// A ordem, como o navegador do dono a assinou. A frota não a abre.
         ordem_do_dono: String,
     },
+    /// Põe ou tira o teto da tela do uso justo de tráfego
+    /// (`seeled tela-teto 720p30` ou `livre`), com o servidor no ar.
+    TetoDaTela {
+        /// O servidor.
+        id: IdDoServidor,
+        /// `true` põe o teto (720p a 30, até o começo do mês seguinte);
+        /// `false` tira.
+        teto: bool,
+    },
 }
 
 impl Ordem {
@@ -201,7 +219,8 @@ impl Ordem {
             | Self::Acordar { id }
             | Self::Apagar { id }
             | Self::AplicarAparencia { id, .. }
-            | Self::InstalarMod { id, .. } => id,
+            | Self::InstalarMod { id, .. }
+            | Self::TetoDaTela { id, .. } => id,
         }
     }
 }
@@ -253,5 +272,25 @@ mod testes {
         assert_eq!(texto, format!("{{\"ordem\":\"dormir\",\"id\":\"{id}\"}}"));
         assert_eq!(serde_json::from_str::<Ordem>(&texto).unwrap(), o);
         assert_eq!(o.id(), &id);
+        let teto = Ordem::TetoDaTela {
+            id: id.clone(),
+            teto: true,
+        };
+        let texto = serde_json::to_string(&teto).unwrap();
+        assert_eq!(
+            texto,
+            format!("{{\"ordem\":\"teto_da_tela\",\"id\":\"{id}\",\"teto\":true}}")
+        );
+        assert_eq!(serde_json::from_str::<Ordem>(&texto).unwrap(), teto);
+    }
+
+    #[test]
+    fn o_servidor_de_um_agente_de_antes_le_sem_trafego_e_sem_teto() {
+        let id = "0".repeat(32);
+        let lido: ServidorNoHost = serde_json::from_str(&format!(
+            "{{\"id\":\"{id}\",\"porta\":9000,\"estado\":\"no_ar\"}}"
+        ))
+        .unwrap();
+        assert_eq!((lido.trafego_do_mes, lido.teto_da_tela), (0, false));
     }
 }

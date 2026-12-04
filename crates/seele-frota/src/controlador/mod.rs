@@ -41,6 +41,13 @@
 //!   carência dormindo, é **apagado**. Se alguém volta a bancar, ele acorda;
 //! - entrega ao agente a aparência que o dono assinou no painel, depois de
 //!   conferir que a assinatura é do titular do servidor ([`crate::aparencia`]);
+//! - aplica o **uso justo de tráfego**: o servidor que passou da franquia do
+//!   mês do plano dele (`trafego_por_servidor_bytes`, gravada no pedido)
+//!   ganha o teto da tela, 720p a 30 ([`crate::ordens::Ordem::TetoDaTela`]),
+//!   a não ser que o titular seja beta tester (`titular_beta`, das contas); e
+//!   o perde quando o mês vira (o agente zera o tráfego), quando o titular
+//!   vira beta ou quando a franquia deixa de ser passada. Sem resposta das
+//!   contas, nada muda naquele passo;
 //! - grava nas contas o que mudou e ainda não foi gravado.
 
 pub mod adocao;
@@ -361,6 +368,7 @@ impl Controlador {
         }
         let nome = nome_limpo(nome);
         let (anexos, do_plano) = self.config.planos.anexos_de(&c.direitos);
+        let trafego = self.config.planos.trafego_de(&c.direitos);
         if !do_plano {
             eprintln!(
                 "seele-frota: os direitos da credencial não casam com plano nenhum do --planos; \
@@ -376,7 +384,7 @@ impl Controlador {
             {
                 return Err(SEM_COTA);
             }
-            b.novo_servidor(&id, &conta, &nome, anexos, agora)
+            b.novo_servidor(&id, &conta, &nome, anexos, trafego, agora)
                 .map_err(falhou("anotar o servidor"))?;
         }
         self.gravar_nas_contas(&id).await;
@@ -711,7 +719,9 @@ impl Controlador {
                 self.colocar(&id, &mut r).await;
             }
         }
-        self.aplicar_o_que_as_contas_dizem(agora, &mut r).await;
+        if let Some(lista) = self.aplicar_o_que_as_contas_dizem(agora, &mut r).await {
+            self.aplicar_o_uso_justo(&lista, &mut r).await;
+        }
         let atrasados: Vec<IdDoServidor> = self
             .banco()
             .servidores(None)
@@ -859,21 +869,26 @@ impl Controlador {
         }
     }
 
-    async fn aplicar_o_que_as_contas_dizem(&self, agora: u64, r: &mut Relatorio) {
-        let Some(contas) = &self.contas else {
-            return;
-        };
+    /// A carência e a aparência pelo que as contas dizem. Devolve a lista das
+    /// contas, para o uso justo do mesmo passo; `None` sem contas, ou se elas
+    /// não responderam.
+    async fn aplicar_o_que_as_contas_dizem(
+        &self,
+        agora: u64,
+        r: &mut Relatorio,
+    ) -> Option<Vec<crate::contas::NaConta>> {
+        let contas = self.contas.as_ref()?;
         let lista = match contas.listar().await {
             Ok(l) => l,
             Err(erro) => {
                 r.acoes.push(format!(
                     "as contas não listaram ({erro}); a carência fica para o próximo passo"
                 ));
-                return;
+                return None;
             }
         };
         let carencia = self.config.carencia_dias * DIA;
-        for na_conta in lista {
+        for na_conta in lista.iter().cloned() {
             let Ok(Some(s)) = self.banco().servidor(&na_conta.id) else {
                 continue;
             };
@@ -940,7 +955,74 @@ impl Controlador {
                 }
             }
         }
+        Some(lista)
     }
+
+    /// **O uso justo de tráfego** (ver o módulo): para cada servidor no ar
+    /// dos hosts no ar, o tráfego do mês que o agente mediu contra a franquia
+    /// do plano, e a marca beta do titular pela `lista` das contas. Manda
+    /// [`Ordem::TetoDaTela`] só quando o que deve ser difere do que o agente
+    /// diz que é: a ordem é idempotente, mas não precisa ir a cada passo.
+    async fn aplicar_o_uso_justo(&self, lista: &[crate::contas::NaConta], r: &mut Relatorio) {
+        let hosts = self.banco().hosts().unwrap_or_default();
+        for host in hosts.iter().filter(|h| h.estado == EstadoDoHost::NoAr) {
+            let Some(agente) = self.agente(host) else {
+                continue;
+            };
+            let no_host = match agente.servidores().await {
+                Ok(s) => s,
+                Err(erro) => {
+                    r.acoes.push(format!(
+                        "host {}: os servidores não vieram ({erro}); o uso justo fica para o \
+                         próximo passo",
+                        host.id
+                    ));
+                    continue;
+                }
+            };
+            for sn in no_host
+                .iter()
+                .filter(|s| s.estado == crate::ordens::EstadoNoHost::NoAr)
+            {
+                let Ok(Some(s)) = self.banco().servidor(&sn.id) else {
+                    continue;
+                };
+                let beta = lista.iter().any(|n| n.id == sn.id && n.titular_beta);
+                let quer = deve_ter_teto(sn.trafego_do_mes, s.trafego_franquia, beta);
+                if quer == sn.teto_da_tela {
+                    continue;
+                }
+                let ordem = Ordem::TetoDaTela {
+                    id: sn.id.clone(),
+                    teto: quer,
+                };
+                match agente.ordem(&ordem).await {
+                    Ok(_) => r.acoes.push(if quer {
+                        format!(
+                            "servidor {}: uso justo, a tela vai em 720p30 até o mês virar \
+                             ({} de {} bytes no mês)",
+                            sn.id,
+                            sn.trafego_do_mes,
+                            s.trafego_franquia.unwrap_or_default()
+                        )
+                    } else {
+                        format!("servidor {}: a tela voltou ao livre", sn.id)
+                    }),
+                    Err(erro) => r.acoes.push(format!(
+                        "servidor {}: o teto da tela não foi ({erro})",
+                        sn.id
+                    )),
+                }
+            }
+        }
+    }
+}
+
+/// Se um servidor deve ter o teto da tela do uso justo: passou da franquia do
+/// mês (quando há franquia) e o titular não é beta tester.
+#[must_use]
+pub fn deve_ter_teto(trafego_do_mes: u64, franquia: Option<u64>, titular_beta: bool) -> bool {
+    !titular_beta && franquia.is_some_and(|f| trafego_do_mes >= f)
 }
 
 /// O nome que a pessoa deu, sem controle, até 64 caracteres; vazio vira
@@ -962,6 +1044,17 @@ fn nome_limpo(nome: &str) -> String {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn o_teto_so_para_quem_passou_da_franquia_e_nao_e_beta() {
+        assert!(!deve_ter_teto(299, Some(300), false));
+        assert!(deve_ter_teto(300, Some(300), false));
+        assert!(deve_ter_teto(301, Some(300), false));
+        // O beta tester nunca.
+        assert!(!deve_ter_teto(u64::MAX, Some(300), true));
+        // Sem franquia (plano sem o campo, ou servidor de antes dela), nunca.
+        assert!(!deve_ter_teto(u64::MAX, None, false));
+    }
 
     #[test]
     fn o_nome() {

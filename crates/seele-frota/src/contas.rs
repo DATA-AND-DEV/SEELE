@@ -205,6 +205,11 @@ pub struct NaConta {
     /// A ordem de aparência que o dono assinou no painel, se há uma.
     #[serde(default)]
     pub aparencia_pendente: Option<serde_json::Value>,
+    /// O titular é beta tester (a marca do administrador nas contas): o
+    /// servidor não tem o uso justo de tráfego. Falso de umas contas de antes
+    /// do campo.
+    #[serde(default)]
+    pub titular_beta: bool,
 }
 
 #[derive(Deserialize)]

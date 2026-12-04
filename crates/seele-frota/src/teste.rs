@@ -285,6 +285,7 @@ pub struct NaContaDeMentira {
     pub bancado: bool,
     pub sem_bancar_desde: Option<u64>,
     pub aparencia_pendente: Option<Value>,
+    pub titular_beta: bool,
 }
 
 #[derive(Default)]
@@ -372,6 +373,7 @@ impl ContasDeMentira {
                                 "estado": s.gravacao["estado"],
                                 "bancado": s.bancado,
                                 "sem_bancar_desde": s.sem_bancar_desde,
+                                "titular_beta": s.titular_beta,
                             });
                             if let Some(a) = &s.aparencia_pendente {
                                 v["aparencia_pendente"] = a.clone();
@@ -392,6 +394,7 @@ impl ContasDeMentira {
                         bancado: true,
                         sem_bancar_desde: None,
                         aparencia_pendente: None,
+                        titular_beta: false,
                     });
                     entrada.gravacao = gravacao;
                     (204, Value::Null)
@@ -438,6 +441,17 @@ impl ContasDeMentira {
             .get_mut(id)
             .unwrap()
             .aparencia_pendente = Some(aparencia);
+    }
+
+    /// O titular do servidor passa a ser (ou deixa de ser) beta tester.
+    pub fn marcar_beta(&self, id: &str, beta: bool) {
+        self.estado
+            .lock()
+            .unwrap()
+            .servidores
+            .get_mut(id)
+            .unwrap()
+            .titular_beta = beta;
     }
 
     /// As contas caem (503) ou voltam.

@@ -125,11 +125,14 @@ confere a prova `HMAC-SHA256(ficha, "seele/frota/registro/v1" || alfinete)`.
 Quem estivesse no meio não teria como provar o próprio alfinete.
 
 As ordens (`POST /v1/ordem`): criar, parar, dormir, acordar, apagar, aplicar
-aparência e instalar mod. Criar leva o teto de anexos do plano
-(`anexos_teto`, em bytes; obrigatório, e zero é `400 anexos_teto_invalido`).
-`GET /v1/carga`: servidores, banda do mês, CPU e **disco** (`disco: {total,
-livre, dos_servidores}`, em bytes: o `df -Pk` da pasta dos servidores, sem os
-blocos do root, e o `du -sk` dela).
+aparência, instalar mod e o teto da tela do uso justo (`teto_da_tela`, com
+`teto: true|false`; ver «O uso justo de tráfego»). Criar leva o teto de anexos
+do plano (`anexos_teto`, em bytes; obrigatório, e zero é
+`400 anexos_teto_invalido`). `GET /v1/carga`: servidores, banda do mês, CPU e
+**disco** (`disco: {total, livre, dos_servidores}`, em bytes: o `df -Pk` da
+pasta dos servidores, sem os blocos do root, e o `du -sk` dela).
+`GET /v1/servidores`: cada servidor com o tráfego do mês (`trafego_do_mes`,
+em bytes) e se está com o teto da tela (`teto_da_tela`).
 
 ## Compilar
 
@@ -330,6 +333,49 @@ servidores mais cedo, mas nada impede esse servidor de crescer. Acompanhe o
 A conta de quantos servidores cabem num host de 50 GB está no desenho
 (`docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
 «A conta do disco»).
+
+## O uso justo de tráfego
+
+Cada servidor na VPS do SEELE tem uma franquia de tráfego por mês (UTC),
+entrada e saída somadas: `trafego_por_servidor_bytes` do plano no
+`planos.toml` (300 GB no exemplo, nos dois planos). O controlador a grava no
+servidor quando ele é pedido, como o teto de anexos; um plano sem o campo, ou
+um servidor de antes dele, fica sem franquia.
+
+**Quem mede: o agente**, pela contabilidade de IP do systemd. A unidade-modelo
+`seele-cego@.service` tem `IPAccounting=yes`, e o agente lê
+
+```sh
+systemctl show -p IPIngressBytes -p IPEgressBytes --value seele-cego@<id>
+```
+
+a cada `GET /v1/servidores`, e guarda o acumulado do mês de cada servidor no
+`estado.json` (o contador do kernel volta a zero quando a unidade reinicia; o
+acumulado não). Num host instalado antes da 2.0.2, a unidade-modelo nova só
+vale depois de `systemctl daemon-reload` e de cada instância reiniciar: até
+lá, o tráfego daquele servidor fica em zero e ele não ganha teto.
+
+**Quem decide: o controlador**, a cada passo: tráfego do mês ≥ franquia, e o
+titular não é beta tester (`titular_beta` na rota interna das contas; a marca é
+do administrador, `seele-contas conceder <e-mail> --beta`), e o servidor ganha
+o teto. O titular virou beta, ou o mês virou (o agente zera o acumulado), e o
+teto sai. A ordem só vai quando o que deve ser difere do que o agente diz que
+é. Sem resposta das contas, nada muda naquele passo.
+
+**Quem aplica: o `seeled`**, com o servidor no ar:
+
+```sh
+runuser -u seele -- env SEELE_DB=/var/lib/seele-frota/servidores/<id>/seele.db \
+    seeled tela-teto 720p30     # ou: seeled tela-teto livre
+```
+
+O teto vale até o começo do mês seguinte (00:00 UTC do dia 1) e vence sozinho,
+mesmo com o controlador fora do ar. O servidor relê a chave a cada 30 s, avisa
+quem está dentro (`ServerMessage::TetoDaTela`, protocolo 18) e corta uma
+transmissão de tela acima de 720p (o app 17 recebe
+`ScreenShareOverHostUplink`). Voz, texto e anexos seguem iguais. Para tirar o
+teto à mão, `seeled tela-teto livre`; o controlador o põe de novo no próximo
+passo se o servidor ainda passa da franquia e o titular não é beta.
 
 ## Os hosts
 

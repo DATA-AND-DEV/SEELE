@@ -2,8 +2,9 @@
 //! controlador por HTTPS com TLS mútuo Ed25519 ([`crate::tls`]), roda os
 //! servidores cegos ([`executor`]) e informa a carga ([`carga`]).
 //!
-//! O fio é o de [`crate::ordens`]. O estado (os servidores deste host e o
-//! contador da banda do mês) mora em `<pasta>/estado.json`; a identidade TLS,
+//! O fio é o de [`crate::ordens`]. O estado (os servidores deste host, o
+//! contador da banda do mês e o do tráfego de cada servidor, para o uso justo)
+//! mora em `<pasta>/estado.json`; a identidade TLS,
 //! em `<pasta>/identidade/`. A configuração chega pelo arquivo de ambiente que
 //! o cloud-init escreve ([`ConfigDoAgente::do_ambiente`]).
 //!
@@ -123,6 +124,11 @@ struct Estado {
     servidores: BTreeMap<IdDoServidor, ServidorNoHost>,
     #[serde(default)]
     banda: carga::ContadorDoMes,
+    /// O tráfego do mês de cada servidor (o uso justo), sobre o contador da
+    /// contabilidade de IP do systemd, que volta a zero quando a unidade
+    /// reinicia.
+    #[serde(default)]
+    trafego: BTreeMap<IdDoServidor, carga::ContadorDoMes>,
 }
 
 /// O agente.
@@ -131,6 +137,9 @@ pub struct Agente<E: Executor> {
     identidade: Identidade,
     executor: Arc<E>,
     estado: Mutex<Estado>,
+    /// O relógio da banda e do tráfego do mês: o do sistema, ou um de teste
+    /// ([`Agente::usar_relogio`]).
+    relogio: Mutex<Option<crate::controlador::Relogio>>,
 }
 
 impl<E: Executor> std::fmt::Debug for Agente<E> {
@@ -186,7 +195,21 @@ impl<E: Executor> Agente<E> {
             identidade,
             executor,
             estado: Mutex::new(estado),
+            relogio: Mutex::new(None),
         }))
+    }
+
+    /// Troca o relógio do mês (os testes andam até a virada sem esperar).
+    pub fn usar_relogio(&self, relogio: crate::controlador::Relogio) {
+        *self.relogio.lock().unwrap_or_else(|e| e.into_inner()) = Some(relogio);
+    }
+
+    fn agora(&self) -> u64 {
+        self.relogio
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map_or_else(agora, |r| r())
     }
 
     /// O alfinete do certificado deste agente.
@@ -229,7 +252,7 @@ impl<E: Executor> Agente<E> {
             .count();
         let banda_do_mes = match carga::ler_rede() {
             Some(lido) => {
-                let total = e.banda.somar(lido, agora());
+                let total = e.banda.somar(lido, self.agora());
                 let _ = self.gravar(&e);
                 total
             }
@@ -243,10 +266,47 @@ impl<E: Executor> Agente<E> {
         }
     }
 
-    /// Os servidores deste host.
-    #[must_use]
+    /// Os servidores deste host, com o tráfego do mês de cada um (o uso
+    /// justo). Bloqueia (o executor roda o `systemctl show`): chame fora do
+    /// executor assíncrono.
     pub fn servidores(&self) -> Vec<ServidorNoHost> {
-        self.estado().servidores.values().cloned().collect()
+        let ids: Vec<IdDoServidor> = self.estado().servidores.keys().cloned().collect();
+        // A medida antes de pegar o estado: o `systemctl` não segura as
+        // ordens.
+        let lidos: Vec<(IdDoServidor, Option<u64>)> = ids
+            .into_iter()
+            .map(|id| {
+                let lido = self.executor.trafego(&id).unwrap_or_else(|erro| {
+                    eprintln!("seele-frota-agente: o tráfego de {id} não foi medido: {erro}");
+                    None
+                });
+                (id, lido)
+            })
+            .collect();
+        let agora = self.agora();
+        let mes = carga::mes_de(agora);
+        let mut e = self.estado();
+        for (id, lido) in lidos {
+            if !e.servidores.contains_key(&id) {
+                continue;
+            }
+            let contador = e.trafego.entry(id.clone()).or_default();
+            let do_mes = match lido {
+                Some(lido) => contador.somar(lido, agora),
+                // Sem leitura (a unidade parada): o acumulado, e zero se ele
+                // é de outro mês.
+                None if contador.mes == mes => contador.acumulado,
+                None => 0,
+            };
+            if let Some(s) = e.servidores.get_mut(&id) {
+                s.trafego_do_mes = do_mes;
+            }
+        }
+        let lista = e.servidores.values().cloned().collect();
+        if let Err(erro) = self.gravar(&e) {
+            eprintln!("seele-frota-agente: o estado não foi gravado: {erro}");
+        }
+        lista
     }
 
     /// Cumpre uma ordem. Bloqueia (o executor roda programas): chame fora do
@@ -310,6 +370,8 @@ impl<E: Executor> Agente<E> {
                         id: id.clone(),
                         porta,
                         estado: EstadoNoHost::NoAr,
+                        trafego_do_mes: 0,
+                        teto_da_tela: false,
                     },
                 );
                 RespostaDoAgente::Criado {
@@ -338,6 +400,7 @@ impl<E: Executor> Agente<E> {
                 // sem medo depois de uma queda no meio.
                 self.executor.apagar(&id).map_err(falhou)?;
                 e.servidores.remove(&id);
+                e.trafego.remove(&id);
                 RespostaDoAgente::Feito
             }
             Ordem::AplicarAparencia { ordem_do_dono, .. }
@@ -356,6 +419,13 @@ impl<E: Executor> Agente<E> {
                 self.executor
                     .entregar_ordem_do_dono(&id, "mod", &ordem_do_dono)
                     .map_err(falhou)?;
+                RespostaDoAgente::Feito
+            }
+            Ordem::TetoDaTela { teto, .. } => {
+                self.executor.teto_da_tela(&id, teto).map_err(falhou)?;
+                if let Some(s) = e.servidores.get_mut(&id) {
+                    s.teto_da_tela = teto;
+                }
                 RespostaDoAgente::Feito
             }
         };
@@ -381,7 +451,13 @@ impl<E: Executor> Agente<E> {
                     Err(_) => Resposta::erro(500, "interno"),
                 }
             }
-            ("GET", "/v1/servidores") => Resposta::json(200, json!(self.servidores())),
+            ("GET", "/v1/servidores") => {
+                let agente = Arc::clone(&self);
+                match tokio::task::spawn_blocking(move || agente.servidores()).await {
+                    Ok(s) => Resposta::json(200, json!(s)),
+                    Err(_) => Resposta::erro(500, "interno"),
+                }
+            }
             ("POST", "/v1/ordem") => {
                 let ordem: Ordem = match corpo_json(&pedido) {
                     Ok(o) => o,
