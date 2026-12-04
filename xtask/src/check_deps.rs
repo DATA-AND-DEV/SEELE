@@ -91,8 +91,18 @@ const RULES: &[(&str, &[&str])] = &[
     // O repasse (ADR 0072): o servidor TURN que o app de um amigo embute para
     // servir de ponte. Folha, sem crate nenhum da casa: fala o TURN do RFC
     // 8656, que é público, e não o fio do SEELE. Quem o embute é que sabe de
-    // amigos, de ligação e de teto escolhido.
-    ("seele-repasse", &[]),
+    // amigos, de ligação e de teto escolhido. **Uma aresta só, e só com a
+    // feature `servico`** (desenho de 03/12/2026, pedaço D): o binário
+    // `seele-repasse-servico`, o retransmissor Premium que roda na frota do
+    // SEELE, confere a `CredencialPremium` do `seele-proto`. O repasse que a
+    // ponte embute (sem a feature) continua sem crate nenhum da casa.
+    ("seele-repasse", &["seele-proto"]),
+    // A frota do SEELE (desenho de 03/12/2026, pedaço C): o controlador e o
+    // agente dos hosts, que rodam nas VPS do SEELE ao lado do serviço de
+    // contas. Conferem a `CredencialPremium` e o nome do `seele-proto`, e mais
+    // nada da casa: falam com o serviço de contas e com o `seeled` por HTTP e
+    // systemd, nunca por crate.
+    ("seele-frota", &["seele-proto"]),
     // A nuvem de voz e tela de quem hospeda (desenho «a voz e a tela pela
     // nuvem»): o cliente da API do SFU da Cloudflare, a credencial e a regra
     // pura do uso. Folha, como o `seele-repasse`: fala a API pública da
@@ -285,6 +295,11 @@ const DEV_EXCEPTIONS: &[(&str, &[&str])] = &[
     // servidor TURN e o NAT de mentira), que um `compile_error!` mantém fora de
     // um build otimizado.
     ("seele-enlace", &["seele-repasse", "seele-enlace"]),
+    // Os testes do retransmissor Premium e da frota dependem deles mesmos com
+    // as features de teste (`servico`, `de-mentira`: a Vultr e as contas de
+    // mentira), que o produto não liga.
+    ("seele-repasse", &["seele-repasse"]),
+    ("seele-frota", &["seele-frota"]),
 ];
 
 const DEV_KIND: &str = "dev-dependency";
