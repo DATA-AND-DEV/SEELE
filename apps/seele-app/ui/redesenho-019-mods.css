@@ -12,12 +12,25 @@
 
    Fora do celular, que tem as folhas dele (`celular-*.css`). Cores: só
    tokens, `rgba` e `color-mix`.
+
+   **Na 2.0.2 os MODs deixaram esta folha quase inteira** (pedido do dono:
+   «deixar tudo bonitinho para a nova interface»). A tela, o modal, a página
+   e os formulários de um MOD moram em `mods-superficies.css` e em
+   `mods-controles.css`, nas duas cascas, com a moldura da interface nova; o
+   que ficou aqui é o encaixe dos MODs na sessão do computador — as entradas
+   na coluna de canais, o selo no alto do canal, o compositor, a barra de
+   baixo — já nas medidas da 2.0, e o resto da passada da 0.19 (a trilha, a
+   capa, a chamada), que não é dos MODs. O nome ficou: é o que
+   `tests/celular.rs` e o `index.html` citam.
    ====================================================================== */
 
-/* ---------------------------------------------------------------- DOS MODS
-   As páginas que um MOD registra moram na coluna de canais, sob o rótulo
-   «DOS MODS», como os canais: a mesma linha, a peça no lugar do `#`, e a
-   origem (do produto) à direita, onde a sala diz «ninguém aqui». */
+/* ------------------------------------------------------- RECURSOS DOS MODS
+   As páginas que um MOD registra moram na coluna de canais, sob o título
+   «Recursos dos mods», como os canais: a mesma linha (14px, canto de 8px), a
+   peça no lugar do `#`, e a origem — o id do MOD, que é do produto e não
+   sai — na segunda linha, menor. Aberta, a entrada acende como o canal
+   aberto da 2.0: o laranja fraco e a palavra no laranja claro, porque
+   seleção é um dos três usos do acento. */
 :root:not([data-casca="celular"]) #cabeca-mods-navegacao:not([hidden]) { display: flex; }
 :root:not([data-casca="celular"]) #lista-mods-navegacao {
   display: flex;
@@ -28,10 +41,8 @@
   list-style: none;
 }
 :root:not([data-casca="celular"]) #lista-mods-navegacao[hidden] { display: none; }
-/* **O nome do MOD inteiro, e a origem embaixo, menor** (0.19, «Aparência do
-   servi…  seele/esti…»): as duas na mesma fileira cortavam as duas. A peça à
-   esquerda, o rótulo na primeira linha e o id do MOD — a origem, que é do
-   produto e não sai — na segunda. */
+/* **O nome do MOD inteiro, e a origem embaixo** (0.19, «Aparência do
+   servi…  seele/esti…»): as duas na mesma fileira cortavam as duas. */
 :root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -39,13 +50,31 @@
   align-items: center;
   column-gap: 10px;
   row-gap: 0;
-  padding: 5px 10px;
   min-height: 44px;
+  padding: 6px 10px;
+  border-radius: var(--seele-raio);
   text-align: left;
 }
 :root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod > .entrada-de-mod-icone { grid-column: 1; grid-row: 1 / span 2; }
-:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod > .linha-rotulo { grid-column: 2; grid-row: 1; white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
-:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod > .entrada-de-mod-origem { grid-column: 2; grid-row: 2; line-height: 1.3; }
+:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod > .linha-rotulo {
+  grid-column: 2;
+  grid-row: 1;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  font-family: var(--seele-ui);
+  font-size: 14px;
+  line-height: 1.35;
+}
+:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod > .entrada-de-mod-origem {
+  grid-column: 2;
+  grid-row: 2;
+  max-width: 100%;
+  font-family: var(--seele-codigo);
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--seele-rotulo-painel);
+}
 .entrada-de-mod-icone {
   flex: 0 0 auto;
   display: inline-flex;
@@ -54,34 +83,29 @@
   color: var(--seele-rotulo-painel);
 }
 .entrada-de-mod-icone .glifo { width: 16px; height: 16px; }
-:root:not([data-casca="celular"]) #lista-mods-navegacao .linha-rotulo { flex: 1 1 auto; min-width: 0; font-family: var(--seele-mono); }
-:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod-origem {
-  flex: 0 1 auto;
-  max-width: 100%;
-  font-family: var(--seele-mono);
-  font-size: 10px;
-  color: var(--seele-rotulo-painel);
-}
 /* A página aberta acende como o canal aberto; o canal, enquanto a página o
    cobre, deixa de ser «onde se está». */
 :root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod[aria-current="page"] {
-  background: var(--seele-controle-hover);
-  border-color: var(--seele-controle-borda);
-  color: var(--seele-osso);
+  background: var(--seele-laranja-fraco);
+  border-color: transparent;
+  color: var(--seele-laranja-claro);
 }
+:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod[aria-current="page"] > .linha-rotulo { font-weight: 600; }
 :root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod[aria-current="page"] .entrada-de-mod-icone { color: var(--seele-laranja-nerv); }
+:root:not([data-casca="celular"]) #lista-mods-navegacao .entrada-de-mod[aria-current="page"] > .entrada-de-mod-origem { color: color-mix(in srgb, var(--seele-laranja-claro) 70%, var(--seele-rotulo-painel)); }
 :root:not([data-casca="celular"]) #tela-sessao.com-pagina-de-mod #lista-linhas .linha.aberto {
   background: none;
   border-color: transparent;
   color: var(--seele-osso-apagado);
+  font-weight: 400;
 }
 :root:not([data-casca="celular"]) #tela-sessao.com-pagina-de-mod #lista-linhas .linha.aberto .linha-cerquilha { color: var(--seele-rotulo-painel); }
 :root:not([data-casca="celular"]) :is(#lista-mods-navegacao .entrada-de-mod, #lista-linhas .linha):focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;
 }
-/* A coluna inteira rola acima do cartão do operador: com várias entradas, o
-   «DOS MODS» não empurra o operador para fora da coluna. */
+/* A coluna inteira rola acima do cartão do operador: com várias entradas, os
+   recursos dos MODs não empurram o operador para fora da coluna. */
 :root:not([data-casca="celular"]) #tela-sessao .painel-canais > .canais-rolagem,
 :root:not([data-casca="celular"]) #tela-sessao .painel-canais { min-height: 0; }
 
@@ -185,22 +209,23 @@
 }
 
 /* ------------------------------------- o cabeçalho, o compositor e o rodapé
-   O que um MOD acrescenta ao cabeçalho do canal é um chip («MOD · 2
-   fixadas»): uma pílula, com o prefixo MOD do produto, e nunca mais larga
-   que um terço da barra. */
+   O que um MOD acrescenta ao alto do canal é um selo («Mod · Mesa · Mesa de
+   Teste») ao lado do nome, com as ações dele: 32px, o canto de 8px e a letra
+   de 13px das ações do alto da conversa, nunca mais largo que um terço da
+   barra. O prefixo «Mod ·» é do produto. */
 :root:not([data-casca="celular"]) .canal-cabecalho-mods > .contribuicao-de-mod {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   max-width: min(360px, 34vw);
-  min-height: 36px;
-  padding: 2px 4px 2px 12px;
-  border: 1px solid var(--seele-controle-borda);
+  min-height: 32px;
+  padding: 0 10px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
   border-radius: var(--seele-raio);
   background: var(--seele-controle);
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: 0.01em;
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  letter-spacing: 0;
   color: var(--seele-osso-apagado);
   overflow: hidden;
   white-space: nowrap;
@@ -208,27 +233,41 @@
 :root:not([data-casca="celular"]) .canal-cabecalho-mods > .contribuicao-de-mod::before {
   content: "Mod ·";
   flex: 0 0 auto;
+  font-weight: 600;
   color: var(--seele-rotulo-painel);
 }
 :root:not([data-casca="celular"]) .canal-cabecalho-mods > .contribuicao-de-mod > * { min-width: 0; }
+/* A ação que o MOD oferece ali (`acao-de-mod`, botão do produto) e a que ele
+   declara dentro do selo: o secundário do alto da conversa, da altura do selo,
+   para os dois lerem como um par. */
 :root:not([data-casca="celular"]) .canal-cabecalho-mods :is(button, a) {
   min-height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   border-radius: var(--seele-raio);
-  font-size: 11px;
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--seele-osso);
+}
+:root:not([data-casca="celular"]) .canal-cabecalho-mods > .contribuicao-de-mod :is(button, a) {
+  min-height: 24px;
+  margin-right: -6px;
+  padding: 0 8px;
+  border-radius: var(--seele-raio-miudo);
 }
 
-/* As ferramentas de um MOD no compositor: pílulas ao lado do anexo. */
+/* As ferramentas de um MOD no compositor: secundários de 44px ao lado do
+   anexo, como o ENVIAR. */
 :root:not([data-casca="celular"]) .compositor-ferramentas :is(button, .acao-de-mod) {
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--seele-controle-borda);
+  border: var(--seele-b) solid var(--seele-controle-borda);
   border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
   font-family: var(--seele-ui);
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 500;
+  font-size: 14px;
   letter-spacing: 0;
 }
 
@@ -237,122 +276,14 @@
 :root:not([data-casca="celular"]) .telemetria-mods:not([hidden]) {
   border-radius: var(--seele-raio-pilula);
   background: var(--seele-controle);
-  font-family: var(--seele-mono);
+  font-family: var(--seele-ui);
   font-size: 12px;
 }
 
-/* ------------------------------------- a tela de um MOD (diálogo amplo)
-   Um diálogo modal de 800 px ou mais abre na casca da Configuração: a coluna
-   com o nome, a origem e o VOLTAR no pé, e o conteúdo num painel de vidro ao
-   lado. O véu, o furo do véu (o operador, a porta e quem liga ficam de fora)
-   e o foco preso são os de todo modal: `mods-superficies.js`. */
-:root:not([data-casca="celular"]) .camada-de-mod[data-apresentacao="tela"] {
-  align-items: stretch;
-  justify-content: stretch;
-  padding-top: calc(16px + var(--seele-barra-janela, 0px) + var(--recorte-cima, 0px));
-  padding-right: 16px;
-  padding-bottom: calc(16px + var(--recorte-baixo, 0px));
-  padding-left: calc(16px + var(--recorte-esquerda, 0px));
-  background-color: color-mix(in srgb, var(--seele-negro-absoluto) 94%, transparent);
-  background-image: none;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] {
-  max-width: none;
-  max-height: none;
-  width: 100%;
-  height: 100%;
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 12px;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"]:has(> .dialogo-de-mod-rodape[hidden]) {
-  grid-template-rows: minmax(0, 1fr) 0;
-  row-gap: 0;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho {
-  grid-column: 1;
-  grid-row: 1 / 3;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 8px;
-  min-height: 0;
-  padding: 22px 14px 14px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
-  overflow: hidden;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem {
-  order: -1;
-  padding: 0 12px;
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: var(--seele-tracking-rotulo);
-  color: var(--seele-rotulo-painel);
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem::before { content: "Mod · "; }
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo {
-  padding: 0 12px;
-  font-family: var(--seele-display);
-  font-weight: 700;
-  font-size: 26px;
-  line-height: 1.1;
-  letter-spacing: var(--seele-tracking-cartela);
-  text-transform: none;
-  overflow-wrap: anywhere;
-}
-/* O VOLTAR no pé da coluna, sempre à vista: a coluna não rola. */
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .superficie-de-mod-sair {
-  margin: auto 0 0;
-  min-height: 44px;
-  width: 100%;
-  justify-content: center;
-  border-radius: var(--seele-raio);
-  font-family: var(--seele-ui);
-  font-weight: 500;
-  font-size: 14px;
-  letter-spacing: 0;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-corpo {
-  grid-column: 2;
-  grid-row: 1;
-  padding: 28px;
-  background: var(--seele-vidro);
-  border: 1px solid var(--seele-vidro-borda);
-  border-radius: var(--seele-raio-painel);
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-rodape {
-  grid-column: 2;
-  grid-row: 2;
-  padding: 12px 16px;
-  align-items: center;
-  background: color-mix(in srgb, var(--seele-laranja-carga) 60%, transparent);
-  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 30%, transparent);
-  border-radius: var(--seele-raio-painel);
-}
-/* Janela estreita: a coluna vira a faixa de cima, com o VOLTAR à direita. */
-@media (max-width: 860px) {
-  :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-  }
-  :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho {
-    grid-row: 1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    padding: 12px 14px;
-  }
-  :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] .superficie-de-mod-sair { margin: 0 0 0 auto; width: auto; padding: 0 18px; }
-  :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-corpo { grid-column: 1; grid-row: 2; padding: 16px; }
-  :root:not([data-casca="celular"]) .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-rodape { grid-column: 1; grid-row: 3; }
-}
+/* As superfícies (a tela, o modal, a página, a folha) e os controles que um
+   MOD declara saíram daqui na 2.0.2: moram em `mods-superficies.css` e em
+   `mods-controles.css`, nas duas cascas, com a moldura da interface nova. O
+   que ficou abaixo é o encaixe na sessão do computador. */
 
 /* A página de um MOD ocupa a célula inteira da conversa, como a conversa. */
 :root:not([data-casca="celular"]) .palco-de-paginas > .pagina-de-mod:not([hidden]) { flex: 1 1 auto; }
@@ -362,190 +293,6 @@
 @media (min-width: 701px) {
   #painel-mods #lista-mods .mods-linha-gestao:has(> .mods-exigido) > .botao-fantasma { grid-column: 4; }
 }
-
-/* A página de um MOD: o cabeçalho com o VOLTAR em pílula, como o da tela. */
-:root:not([data-casca="celular"]) .pagina-de-mod-cabecalho .superficie-de-mod-sair,
-:root:not([data-casca="celular"]) :is(.folha-de-mod, .painel-de-mod, .dialogo-de-mod) .superficie-de-mod-sair {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--seele-raio);
-  font-family: var(--seele-ui);
-  font-weight: 500;
-  font-size: 14px;
-  letter-spacing: 0;
-}
-:root:not([data-casca="celular"]) .pagina-de-mod-origem,
-:root:not([data-casca="celular"]) .folha-de-mod-origem,
-:root:not([data-casca="celular"]) .dialogo-de-mod:not([data-apresentacao="tela"]) .dialogo-de-mod-origem {
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: var(--seele-tracking-rotulo);
-  color: var(--seele-rotulo-painel);
-}
-
-/* ----------------------------- o modal de um MOD, como os modais do app
-   O diálogo modal comum (não a tela, não o celular) tem a gramática dos modais
-   do próprio produto (o aceite dos MODs e o da máquina, `camada-maquina.css`):
-   uma superfície só, opaca, 32px de raio e 36/44 de respiro, sem faixa de
-   cabeçalho nem de rodapé; em cima, a linha miúda (a marca, a origem e o
-   FECHAR à direita, onde o produto põe o chip), e o título em Inter Tight
-   abaixo dela; as ações à direita, no pé. O que muda do produto para o MOD é
-   o furo do véu (o operador fica de fora), e não a caixa. */
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) {
-  /* **Cara de janela, e não de tira** (0.19.2, «o modal é muito pequeno»): o
-     seletor do Multiplayer, com um cartão só, abria com a altura do conteúdo.
-     **E alto** (0.19.4, «ficou muito curto verticalmente»): a caixa ocupa a
-     altura da janela menos o respiro da camada, até 880 — ela cobre a barra
-     do operador (`foraDoModal`), e não acaba mais acima dela. */
-  min-height: min(880px, 100%);
-  gap: 18px;
-  padding: 36px 44px 32px;
-  border: var(--seele-b) solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio-painel);
-  background: var(--seele-negro-painel);
-  box-sizing: border-box;
-}
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) > .dialogo-de-mod-cabecalho {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas: "marca origem sair" "titulo titulo titulo";
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 14px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-:root:not([data-casca="celular"]) .dialogo-de-mod .superficie-de-mod-marca { grid-area: marca; width: 24px; height: 24px; }
-.superficie-de-mod-marca-cheio { fill: var(--seele-laranja-nerv); }
-.superficie-de-mod-marca-vazio { fill: none; stroke: var(--seele-laranja-nerv); stroke-width: 6; }
-.superficie-de-mod-marca-traco { fill: none; stroke: var(--seele-osso); stroke-width: 6; }
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) .dialogo-de-mod-origem {
-  grid-area: origem;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) .dialogo-de-mod-titulo {
-  grid-area: titulo;
-  margin: 0;
-  font-family: var(--seele-display);
-  font-weight: var(--seele-cartela);
-  font-size: 32px;
-  line-height: 1.12;
-  letter-spacing: var(--seele-tracking-cartela);
-  text-transform: none;
-  color: var(--seele-osso);
-  overflow-wrap: anywhere;
-}
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) .superficie-de-mod-sair {
-  grid-area: sair;
-  min-height: 36px;
-}
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) > .dialogo-de-mod-corpo {
-  margin: 0 -8px;
-  padding: 0 8px;
-  background: none;
-}
-:root:not([data-casca="celular"]) .camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) > .dialogo-de-mod-rodape {
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 4px 0 0;
-  border: 0;
-  background: none;
-}
-
-/* -------------------------- os formulários que um MOD declara, em 0.19
-   Os controles são do produto; o MOD só os nomeia. Por isso a gramática é a
-   do produto inteiro: rótulo em Inter e caixa de frase, campo de 48px com
-   canto de 16px em Inter, botões em pílula (um laranja, o resto de vidro), o
-   seletor de arquivo uma pílula com o tipo dito ao lado. O que o MOD estiliza
-   pela `estilo` dele continua ganhando (é estilo em linha). */
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo {
-  display: block;
-  font-family: var(--seele-ui);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--seele-osso);
-}
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-rotulo::first-letter { }
-:root:not([data-casca="celular"]) .superficie-de-mod label.regiao-de-mod-parte:not([data-forma="interruptor"]) { gap: 8px; }
-:root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, .regiao-de-mod-area, select.regiao-de-mod-escolha) {
-  font-family: var(--seele-ui);
-  font-size: 14px;
-  letter-spacing: 0;
-  border-radius: var(--seele-raio);
-  border: 1px solid var(--seele-campo-borda);
-  background-color: var(--seele-campo);
-  color: var(--seele-osso);
-}
-:root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, select.regiao-de-mod-escolha) { min-height: 48px; padding-left: 16px; }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-area { padding: 12px 16px; line-height: 1.5; }
-:root:not([data-casca="celular"]) .superficie-de-mod :is(.regiao-de-mod-caixa, .regiao-de-mod-area, select.regiao-de-mod-escolha):focus-visible {
-  outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: 1px;
-  border-color: transparent;
-}
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-opcao { font-family: var(--seele-ui); }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-contador { font-family: var(--seele-mono); font-size: 11px; color: var(--seele-rotulo-painel); }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-cor { width: 48px; height: 48px; border-radius: var(--seele-raio); }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte,
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > :is(.botao, .botao-fantasma) {
-  min-height: 44px;
-  padding: 0 20px;
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
-  background: var(--seele-controle);
-  color: var(--seele-osso);
-  font-family: var(--seele-ui);
-  font-weight: 600;
-  font-size: 14px;
-  letter-spacing: 0;
-}
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte:not(:disabled):hover,
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > .botao-fantasma:hover { background: var(--seele-controle-hover); }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-variante="primaria"],
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > .botao {
-  background: var(--seele-laranja-nerv);
-  border-color: var(--seele-laranja-nerv);
-  color: var(--seele-tinta-no-acento);
-}
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > .botao:not(:disabled):hover { background: var(--seele-laranja-hover); }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-variante="discreta"] { background: transparent; }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-variante="perigo"] {
-  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 55%, transparent);
-  color: var(--seele-vermelho-claro);
-}
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte:focus-visible,
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario > :focus-visible {
-  outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: 2px;
-}
-/* O seletor de arquivo: uma pílula com o clipe, o nome em caixa de frase e o
-   que ele aceita depois, apagado. */
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  width: fit-content;
-  max-width: 100%;
-  text-transform: none;
-}
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"]::first-letter { }
-:root:not([data-casca="celular"]) .superficie-de-mod button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
-  font-family: var(--seele-mono);
-  font-weight: 400;
-  font-size: 11px;
-  text-transform: none;
-  color: var(--seele-osso-apagado);
-}
-:root:not([data-casca="celular"]) .superficie-de-mod form.regiao-de-mod-parte { gap: 20px; }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-acoes-do-formulario { gap: 10px; padding-top: 4px; }
-:root:not([data-casca="celular"]) .superficie-de-mod .regiao-de-mod-parte[data-forma="separador"] { border-color: var(--seele-vidro-borda); }
 
 /* ------------------------------------------------ a Configuração: VOLTAR
    **No cabeçalho, ao lado do título, no fluxo** (0.19, depois do teste do
@@ -585,13 +332,13 @@
   max-width: 100%;
   padding: 0 36px 0 14px;
   border: 1px solid var(--seele-campo-borda);
-  border-radius: var(--seele-raio-icone);
+  border-radius: var(--seele-raio);
   background-color: var(--seele-campo);
   color: var(--seele-osso);
-  font-family: var(--seele-mono);
-  font-size: 13px;
+  font-family: var(--seele-ui);
+  font-size: 14px;
 }
-.mods-seletor:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 1px; }
+.mods-seletor:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 .mods-seletor:disabled { opacity: 0.6; }
 #lista-apresentacoes > .mods-linha-gestao {
   display: grid;
@@ -610,7 +357,7 @@
   width: 100%;
   min-height: 44px;
   padding: 4px 8px;
-  border-radius: var(--seele-raio-icone);
+  border-radius: var(--seele-raio);
   cursor: pointer;
 }
 .mods-radio:hover { background: var(--seele-controle); }
@@ -623,7 +370,7 @@
   accent-color: var(--seele-laranja-nerv);
 }
 .mods-radio .mods-linha-texto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.mods-radio .mods-estado { font-family: var(--seele-mono); font-size: 11px; color: var(--seele-fosforo); }
+.mods-radio .mods-estado { font-family: var(--seele-ui); font-size: 12px; font-weight: 500; color: var(--seele-fosforo); }
 
 /* ======================================================= a chamada (0.19)
    `Chamada`: a trilha, o painel da chamada e o de pessoas. A coluna de canais

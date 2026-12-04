@@ -1,15 +1,31 @@
-/* As superfícies de um MOD: página, painel, diálogo, popover e notificação.
+/* As superfícies de um MOD: página, painel, folha, diálogo e aviso.
    ADR 0052.
 
    O que este arquivo faz é **dar o palco**: onde a superfície mora, como ela
    se comporta no espaço que resta, e o que o produto garante lá dentro (foco,
    saída, rolagem, tamanho mínimo). O que o MOD desenha dentro dela sai de
-   `mods-estilos.js`, e nenhuma regra daqui tenta descrevê-lo.
+   `mods-estilos.js` e dos controles de `mods-controles.css`, e nenhuma regra
+   daqui tenta descrevê-lo.
 
-   A razão de separar é a que a auditoria de 20/09/2026 encontrou: a faixa de
-   240 px era o palco **e** a moldura, e por isso «editar perfil, escolher tema
-   e jogar» eram a mesma caixa estreita. Palco e conteúdo separados é o que
-   permite a mesma API servir a um diálogo de 400 px e a uma mesa de jogo. */
+   **Na 2.0.2 a moldura é a da interface nova** (Frequência, `tokens.css`): o
+   que a 0.19 desenhava aqui e em `redesenho-019-mods.css` — dois vidros
+   translúcidos para a tela, a marca de traços no modal, o rodapé tingido de
+   laranja, a borda grossa à esquerda do aviso — saiu, e cada superfície
+   ganhou a forma da tela do produto que ela imita:
+
+   - a **página** é a conversa: o alto de 72px das três colunas
+     (`--freq-cabeca-altura`), o título de 18px e as ações de 36px;
+   - o **diálogo** é a caixa do produto («Adicionar um servidor»): grafite de
+     cima, borda forte, canto de 14px, o ✕ no alto à direita;
+   - a **tela** (diálogo de 800px ou mais) é a caixa das Configurações: uma
+     caixa só, a coluna de 220px à esquerda com o título, o ✕ no canto;
+   - a **folha** é a coluna de pessoas: a mesma linha de 1px, o mesmo alto;
+   - o **aviso** é um cartão flutuante, com a sombra de quem flutua.
+
+   Cores só por token e `color-mix`: um tema de MOD que reescreve fundo,
+   painel e borda repinta a moldura junto. Este arquivo vale nas duas cascas;
+   o celular redesenha a geometria em `celular-folhas.css` e a letra em
+   `celular-texto.css`, que carregam depois. */
 
 /* ------------------------------------------------------------ o palco geral */
 
@@ -25,125 +41,117 @@
   --seele-rotulo-painel: var(--seele-rotulo-claro);
   container: superficie-de-mod / inline-size;
   color: var(--seele-osso);
-  font-family: var(--seele-mono);
-  font-size: var(--seele-t-corpo, 13px);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
+  line-height: 1.5;
   min-width: 0;
   min-height: 0;
 
-  /* **A margem interna de uma superfície, num lugar só.**
-   *
-   * Ela era `var(--seele-celula-y) var(--seele-celula-x)` — 16px em cima e
-   * **8px dos lados**. Oito pixels é a régua de um espaço entre controles, e
-   * não a de uma margem de janela: o conteúdo encostava na borda, e o reteste
-   * de `c4fe3ea` leu isso como «compartilhar cores do SEELE sem reproduzir sua
-   * tipografia, hierarquia, espaçamento e composição não produz integração
-   * visual».
-   *
-   * Vinte é o que `camada-moderar.css` usa no corpo dela, e é a régua desta
-   * casa para o interior de uma camada. Dezesseis quando a superfície aperta —
-   * consulta **do contêiner**, porque um painel de 300 px numa janela de 1400
-   * precisa da primeira resposta. */
-  /* **Três medidas, e elas não são a mesma.** A versão anterior tinha duas, e
-   * a segunda servia ao mesmo tempo para «entre dois campos» e «entre duas
-   * seções da tela» — com o mesmo valor, nada separava um grupo do seguinte, e
-   * a tela lia apertada mesmo com cada peça no lugar.
-   *
-   * A régua é de quatro em quatro, como a do produto:
+  /* **Três medidas, e elas não são a mesma** (a régua de quatro em quatro do
+   * produto):
    *
    *   8  entre um rótulo e o campo dele  (o par é um só objeto)
    *  16  entre dois campos de um grupo   (`--mod-respiro`)
-   *  28  entre duas seções da superfície (`--mod-secao`)
-   *  24  da borda da janela ao conteúdo  (`--mod-margem`)
+   *  24  entre duas seções da superfície (`--mod-secao`)
+   *  24  da borda da superfície ao conteúdo (`--mod-margem`)
    *
-   * O salto de 16 para 28 é o que faz um grupo **ser** um grupo: enquanto a
-   * distância entre grupos era a mesma que entre campos, agrupar não produzia
-   * nenhuma leitura. */
+   * Vinte e quatro de margem é a do corpo das Configurações e da caixa
+   * «Adicionar um servidor»; o salto de 16 para 24 entre grupos é o que faz um
+   * grupo **ser** um grupo. Dezesseis quando a superfície aperta — consulta
+   * do contêiner, porque um painel de 300 px numa janela de 1400 precisa da
+   * primeira resposta. */
   --mod-margem: 24px;
   --mod-respiro: 16px;
-  --mod-secao: 28px;
+  --mod-secao: 24px;
 }
 
 @container superficie-de-mod (max-width: 520px) {
-  .superficie-de-mod { --mod-margem: 18px; --mod-respiro: 14px; --mod-secao: 22px; }
+  .superficie-de-mod { --mod-margem: 16px; --mod-respiro: 12px; --mod-secao: 20px; }
 }
 
-/* O cabeçalho de qualquer superfície: a mesma tipografia de cartela que a
-   moderação e a configuração usam. O título de uma janela deste produto é
-   Saira Condensed em caixa alta, e não o mono do corpo — era a diferença mais
-   visível entre a casca antiga dos MODs e a casca do SEELE. */
+/* O título de qualquer superfície: Inter Tight, a face dos títulos da 2.0, no
+   peso dos títulos de coluna. O que muda entre página, folha e diálogo é só o
+   corpo. */
 .superficie-de-mod-titulo {
   margin: 0;
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--seele-display);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  font-weight: var(--seele-peso-titulo);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
   text-transform: none;
   color: var(--seele-osso);
   overflow-wrap: anywhere;
 }
 
 /* **O cabeçalho quebra a linha, e não a palavra** (achado da tarefa 7 da F3,
-   medido em `bancada/camadas.cjs`). Numa coluna de 300 px — a folha, o painel,
-   um diálogo estreito —, o título dividia a linha com a origem e a saída, que
-   não encolhem, e o `min-width: 0` o deixava ficar mais estreito que uma
-   palavra: «EDITA / R / PERFIL». Trocar o `anywhere` por `break-word` não
-   mudava nada (medido: as onze quebras continuavam), e dar ao título a largura
-   da maior palavra empurrava o FECHAR para fora da coluna. Quebrando a linha,
-   a origem e a saída descem quando não cabem, e o título fica com a coluna
-   inteira; o `anywhere` continua para a palavra maior que ela. O
+   medido em `bancada/camadas.cjs`): numa coluna de 300 px a origem e a saída
+   descem quando não cabem, e o título fica com a coluna inteira. O
    `flex-wrap: wrap` está no cabeçalho de cada superfície. */
 
-/* De quem é a janela. Discreto, e sempre presente: uma tela de MOD
+/* **De quem é a janela.** Discreto, e sempre presente: uma tela de MOD
    indistinguível das do SEELE é o que tornaria uma tela de confiança
-   falsificável. */
+   falsificável. Na 2.0 é um selo do produto — o «Mod ·» e o id, numa pílula
+   de contorno como a do «Premium · em breve» —, e não mais uma linha solta
+   em mono. O id é identificador e por isso lê `--seele-codigo`. */
 .superficie-de-mod-origem {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   align-self: center;
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: var(--seele-tracking-rotulo);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 0 8px;
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-miudo);
+  font-family: var(--seele-codigo);
+  font-size: var(--seele-t-micro);
+  line-height: 1;
+  letter-spacing: 0;
   color: var(--seele-rotulo-painel);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.superficie-de-mod-origem::before {
+  content: "Mod ·";
+  flex: 0 0 auto;
+  font-family: var(--seele-ui);
+  font-weight: 600;
+}
+
+/* A marca de traços da 0.19 no alto do modal (`marcaDoSeele`, em
+   `mods-superficies.js`) saiu do desenho: o selo de origem diz de quem é a
+   janela, e a moldura é a do produto. */
+.superficie-de-mod-marca { display: none; }
 
 /* Tudo o que o renderer monta dentro de uma superfície passa por esta classe.
    Ela é a régua de espaçamento padrão — e só a padrão: um nó com `estilo`
    próprio a sobrescreve, que é o ponto inteiro da API nova. */
 .superficie-de-mod .regiao-de-mod-parte { margin: 0; }
 
-/* **O corpo respira sozinho.**
- *
- * A margem de cada parte é zerada acima — ela é da faixa, não de uma janela —,
- * e o que sobrava era zero espaço entre o que o MOD declara no primeiro nível.
- * Um editor com título, formulário e ações saía com as três coisas coladas,
- * e a saída era o autor pôr `intervalo` em tudo.
- *
- * «A biblioteca padrão deve produzir uma interface coerente e bem acabada sem
- * exigir que cada autor reconstrua tudo»: o corpo é uma coluna com a régua da
- * superfície, e quem quiser outra coisa declara `pilha` ou `grade` com o
- * `intervalo` dele. */
+/* **O corpo respira sozinho**: é uma coluna com a régua da superfície, e quem
+   quiser outra coisa declara `pilha` ou `grade` com o `intervalo` dele. */
 
 /* ------------------------------------------------------------- os palcos */
 
 /* **Na mesma célula da conversa, e não numa coluna nova.** Uma página de MOD
    substitui a conversa enquanto está aberta; a coluna de salas, a faixa de
-   pessoas, a voz e a saída continuam de pé.
-
-   `grid-area` e não uma quinta coluna: a grade de `.paineis` é declarada uma a
-   uma, e um quinto filho cairia numa segunda linha — que é a mesma armadilha
-   que fez a faixa dos MODs nascer fora de `<main>`. */
+   pessoas, a voz e a saída continuam de pé. `grid-area` e não uma quinta
+   coluna: a grade de `.paineis` é declarada uma a uma. */
 .palco-de-paginas {
   grid-area: linha;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* Por cima da conversa e não ao lado dela: as duas ocupam a mesma célula, e
-     a que está aberta é a que se vê. */
   z-index: 1;
-  background: var(--seele-negro-absoluto);
+  /* O fundo da conversa, que é quem ela cobre: na 2.0 a conversa é o grafite
+     de cima, e a página no de baixo parecia um buraco na coluna. */
+  background: var(--seele-negro-painel);
 }
 
 .palco-de-paginas[hidden] { display: none; }
@@ -173,23 +181,30 @@
 /* ---------------------------------------------------------------- a página */
 
 /* Ocupa a área principal da sessão, no lugar da conversa — e **não** no lugar
-   da voz, da lista de pessoas ou da saída. A auditoria foi explícita: «A página
-   de um MOD não deve obrigar a desconectar a voz.» */
+   da voz, da lista de pessoas ou da saída: «A página de um MOD não deve
+   obrigar a desconectar a voz.» */
 .pagina-de-mod {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--seele-negro-absoluto);
+  background: var(--seele-negro-painel);
 }
 
+/* O alto da conversa, inteiro: a mesma altura dos topos da coluna de canais e
+   da de pessoas (as três linhas de baixo alinhadas, `alto-da-conversa.cjs`),
+   o título de 18px do nome do canal, e as ações de 36px à direita. */
 .pagina-de-mod-cabecalho {
   display: flex;
   flex-wrap: wrap; /* a linha, e não a palavra: ver o título */
   align-items: center;
-  gap: var(--mod-respiro);
-  padding: 16px var(--mod-margem);
-  border-bottom: 1px solid var(--seele-linha-forte);
+  column-gap: 12px;
+  row-gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--freq-cabeca-altura, 72px);
+  padding: 12px 32px;
+  border-bottom: var(--seele-b) solid var(--seele-linha);
+  background: var(--seele-negro-painel);
   /* Persistente: a auditoria (U33) mediu que «voltar» ficava no fim de uma
      coluna que também rola, e competia com a navegação longa. */
   position: sticky;
@@ -197,7 +212,11 @@
   z-index: 2;
 }
 
-.pagina-de-mod-titulo { font-size: 22px; }
+.pagina-de-mod-titulo { flex: 0 1 auto; font-size: 18px; }
+
+/* O selo de origem logo depois do nome, como a descrição depois do canal; a
+   saída na ponta. */
+.pagina-de-mod-cabecalho > .superficie-de-mod-sair { margin-left: auto; }
 
 .pagina-de-mod-corpo {
   flex: 1 1 auto;
@@ -206,31 +225,35 @@
   flex-direction: column;
   gap: var(--mod-secao);
   /* **A rolagem é da superfície.** U02: a rolagem pertencia ao contêiner dos
-     três MODs, e rolar o PERFIS deslocava o ESTILO e sumia com a MESA. */
+     três MODs, e rolar um deslocava os outros. */
   overflow: auto;
-  padding: var(--mod-secao) var(--mod-margem);
+  padding: var(--mod-margem) 32px 32px;
+}
+
+@container superficie-de-mod (max-width: 520px) {
+  .pagina-de-mod-cabecalho { padding: 12px var(--mod-margem); }
+  .pagina-de-mod-corpo { padding: var(--mod-margem); }
 }
 
 /* ------------------------------------------------------ o painel e a folha */
 
 /* A folha é parente do painel (rascunho da API 6, §5): a mesma coluna, e ela
-   empilha. Quando o painel sair, no corte da API 6 (tarefa 13), sai o seletor
-   dele de cada regra. */
+   empilha. É a coluna de pessoas da sessão: o mesmo grafite, a mesma linha de
+   1px, o mesmo alto de 72px com o título de coluna. */
 .painel-de-mod,
 .folha-de-mod {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-left: 1px solid var(--seele-linha-forte);
+  border-left: var(--seele-b) solid var(--seele-linha);
   background: var(--seele-negro-painel);
-  border-left-color: var(--seele-vidro-borda);
 }
 
 .painel-de-mod[data-lado="esquerda"],
 .folha-de-mod[data-lado="esquerda"] {
   border-left: none;
-  border-right: 1px solid var(--seele-linha-forte);
+  border-right: var(--seele-b) solid var(--seele-linha);
 }
 
 .painel-de-mod-cabecalho,
@@ -238,14 +261,21 @@
   display: flex;
   flex-wrap: wrap; /* a linha, e não a palavra: ver o título */
   align-items: center;
-  gap: var(--mod-respiro);
-  padding: 14px var(--mod-margem);
-  border-bottom: 1px solid var(--seele-linha);
-  border-bottom-color: var(--seele-vidro-borda);
+  column-gap: 8px;
+  row-gap: 6px;
+  box-sizing: border-box;
+  min-height: var(--freq-cabeca-altura, 72px);
+  padding: 12px 12px 12px var(--mod-margem);
+  border-bottom: var(--seele-b) solid var(--seele-linha);
 }
 
 .painel-de-mod-titulo,
-.folha-de-mod-titulo { font-size: 15px; }
+.folha-de-mod-titulo { font-size: var(--seele-t-secao); }
+
+/* A origem desce para a linha de baixo, inteira, quando o título e o ✕
+   ocupam a primeira: numa coluna de 300 px os três não cabem lado a lado. */
+.painel-de-mod-cabecalho > .superficie-de-mod-origem,
+.folha-de-mod-cabecalho > .superficie-de-mod-origem { order: 3; }
 
 .painel-de-mod-corpo,
 .folha-de-mod-corpo {
@@ -255,7 +285,7 @@
   flex-direction: column;
   gap: var(--mod-secao);
   overflow: auto;
-  padding: var(--mod-secao) var(--mod-margem);
+  padding: var(--mod-margem);
 }
 
 .painel-de-mod[hidden],
@@ -269,23 +299,16 @@
 
 /* A camada que escurece o que está atrás. Ela **não** é o fundo inerte: o que
    torna o fundo inerte é `inert` no elemento, posto por `mods-superficies.js`.
-   Escurecer sem tornar inerte é a armadilha clássica — parece modal e responde
-   a Tab. */
-/* **Abaixo das camadas de confiança do produto, e acima do resto.**
- *
- * Sessenta põe uma superfície de MOD acima de tudo o que a sessão desenha — a
- * ajuda (40), o compartilhamento (30), a configuração (24) — e a revisão de
- * 20/09/2026 mostrou o que faltava do outro lado: «A confirmação nativa também
- * precisa ficar interativa e acima da camada do MOD.»
- *
- * A moderação é onde mora a confirmação de descarte que o produto faz quando
- * um MOD tenta fechar com alterações pendentes, e ela estava em 30 — **atrás**
- * disto. A pessoa via a pergunta do produto por baixo do diálogo que a
- * originou.
- *
- * `camada-moderar.css` subiu para 80, acima também da fila de avisos (70). A
- * regra é a que o §6 do plano escreve: personalização estética não pode
- * «encobrir uma confirmação de confiança do produto». */
+
+   **Abaixo das camadas de confiança do produto, e acima do resto**: sessenta
+   põe uma superfície de MOD acima da ajuda (40), do compartilhamento (30) e da
+   configuração (24), e abaixo da moderação (80), onde mora a confirmação de
+   descarte que o produto faz quando um MOD tenta fechar com alterações
+   pendentes — personalização estética não pode «encobrir uma confirmação de
+   confiança do produto» (§6 do plano).
+
+   O véu é o das Configurações da 2.0: a sessão escurecida e desfocada atrás,
+   e não um negro quase opaco. */
 .camada-de-mod {
   position: fixed;
   inset: 0;
@@ -293,19 +316,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(24px, env(safe-area-inset-top)) 16px;
   /* **O furo do véu** (rascunho da API 6, §10; tarefa 9): a área do diálogo
      começa depois da barra do operador, e o `clip-path` que
      `mods-superficies.js` escreve deixa a barra fora do véu — e a faixa de
-     quem liga, em cima (tarefa 9, Step 5). Sem recorte, as três variáveis são
-     zero. */
-  padding-left: calc(16px + var(--recorte-esquerda, 0px));
-  /* E o mesmo do outro lado, para a caixa ficar no meio da janela mesmo com
-     uma coluna à esquerda (0.19.2). */
-  padding-right: calc(16px + var(--recorte-esquerda, 0px));
-  padding-top: calc(max(24px, env(safe-area-inset-top)) + var(--recorte-cima, 0px));
-  padding-bottom: calc(max(24px, env(safe-area-inset-top)) + var(--recorte-baixo, 0px));
-  background: color-mix(in srgb, var(--seele-negro-absoluto) 78%, transparent);
+     quem liga, em cima. Sem recorte, as três variáveis são zero. E o mesmo
+     respiro do outro lado, para a caixa ficar no meio da janela mesmo com uma
+     coluna à esquerda (0.19.2). */
+  padding-top: calc(max(32px, env(safe-area-inset-top)) + var(--recorte-cima, 0px));
+  padding-right: calc(32px + var(--recorte-esquerda, 0px));
+  padding-bottom: calc(max(32px, env(safe-area-inset-bottom)) + var(--recorte-baixo, 0px));
+  padding-left: calc(32px + var(--recorte-esquerda, 0px));
+  background: color-mix(in srgb, var(--seele-negro-absoluto) 62%, transparent);
+  backdrop-filter: blur(6px);
 }
 
 .camada-de-mod[data-modal="nao"] {
@@ -314,59 +336,70 @@
      modal: a portaria acende embaixo, onde ele mora. */
   pointer-events: none;
   background: none;
+  backdrop-filter: none;
   align-items: flex-end;
   justify-content: flex-end;
   padding: calc(24px + var(--recorte-cima, 0px)) 24px calc(24px + var(--recorte-baixo, 0px))
     calc(24px + var(--recorte-esquerda, 0px));
 }
 
+/* A caixa do produto: uma superfície só, opaca, no grafite de cima, com a
+   borda forte e o canto de diálogo. Cabeçalho, corpo e rodapé são a mesma
+   superfície, separados por linhas de 1px — sem faixa de outra cor. */
 .dialogo-de-mod {
   pointer-events: auto;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  box-sizing: border-box;
   /* **O host mantém as dimensões dentro da área útil.** §3 do plano: «um valor
      grande não torna o fechamento inalcançável». Um MOD pode pedir 2000 px de
-     largura; ele recebe o que couber. */
-  /* A área útil é a da camada, sem o recorte (`100%` da caixa de conteúdo
-     dela), e não a janela inteira. */
+     largura; ele recebe o que couber. A área útil é a da camada, sem o
+     recorte (`100%` da caixa de conteúdo dela). */
   max-width: min(var(--largura-pedida, 640px), 100%);
   max-height: 100%;
   width: 100%;
   background: var(--seele-negro-painel);
-  border: 1px solid var(--seele-linha-forte);
-  box-shadow: none;
-  overflow: hidden;
-  border-color: var(--seele-controle-borda);
+  border: var(--seele-b) solid var(--seele-linha-forte);
   border-radius: var(--seele-raio-painel);
+  box-shadow: var(--seele-sombra-menu);
+  overflow: hidden;
 }
 
-/* O cabeçalho fica **grudado no topo** da rolagem do corpo, como o da casca
-   antiga fazia: numa janela de perfil com prévia longa, o nome da janela e a
-   saída não podem sair de vista. */
+/* **Cara de janela, e não de tira** (0.19.2 e 0.19.4, «o modal é muito
+   pequeno», «ficou muito curto verticalmente»): o seletor do Multiplayer, com
+   um cartão só, abria com a altura do conteúdo. O piso continua, mais baixo
+   que os 880 da 0.19 — com o rodapé e o corpo no lugar, a caixa não precisa
+   de meia tela vazia para parecer janela. Só no modal: o não modal é uma
+   caixa no canto, da altura do que tem. */
+.camada-de-mod[data-modal="sim"] > .dialogo-de-mod:not([data-apresentacao="tela"]) {
+  min-height: min(560px, 100%);
+}
+
+/* O cabeçalho da caixa, como o de «Adicionar um servidor»: a origem em cima,
+   o título embaixo dela, o ✕ no canto, e a linha de 1px fechando. Ele não
+   rola com o corpo: o nome da janela e a saída não saem de vista. */
 .dialogo-de-mod-cabecalho {
-  display: flex;
-  flex-wrap: wrap; /* a linha, e não a palavra: ver o título */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "origem sair"
+    "titulo sair";
   align-items: center;
-  gap: var(--mod-respiro);
-  padding: 16px var(--mod-margem);
-  border-bottom: 1px solid var(--seele-linha-forte);
-  background: var(--seele-negro-painel);
+  column-gap: 12px;
+  row-gap: 6px;
   flex: 0 0 auto;
+  padding: 20px 16px 16px var(--mod-margem);
+  border-bottom: var(--seele-b) solid var(--seele-linha);
+  background: var(--seele-negro-painel);
 }
 
-.dialogo-de-mod-titulo { font-size: 26px; }
+.dialogo-de-mod-cabecalho > .superficie-de-mod-origem { grid-area: origem; justify-self: start; }
+.dialogo-de-mod-cabecalho > .dialogo-de-mod-titulo { grid-area: titulo; }
+.dialogo-de-mod-cabecalho > .superficie-de-mod-sair { grid-area: sair; align-self: start; }
 
-/* **A gramática dos diálogos do canvas 0.19** («os modais estão muito
-   pequenos»): 32px da borda ao conteúdo, título de 30px e o FECHAR com o alvo
-   de 44px. Só onde há janela para isso; no celular ficam as medidas de cima. */
-@media (min-width: 700px) {
-  .dialogo-de-mod { --mod-margem: 32px; }
-  .dialogo-de-mod-cabecalho { padding: 24px var(--mod-margem) 20px; }
-  .dialogo-de-mod-titulo { font-size: 30px; }
-  .dialogo-de-mod-rodape { padding: 20px var(--mod-margem); }
-  .dialogo-de-mod .superficie-de-mod-sair { min-height: 44px; padding: 0 18px; font-size: 13px; }
-}
+.dialogo-de-mod-titulo { font-size: var(--seele-t-titulo); }
 
 .dialogo-de-mod-corpo {
   flex: 1 1 auto;
@@ -375,22 +408,113 @@
   flex-direction: column;
   gap: var(--mod-secao);
   overflow: auto;
-  padding: var(--mod-secao) var(--mod-margem);
-  background: var(--seele-negro-absoluto);
+  padding: var(--mod-margem);
+  background: transparent;
 }
 
 /* O rodapé é fixo por contrato: §3 do plano pede «rodapé fixo» para modais,
    e a razão é que salvar/cancelar não podem sumir no fim de uma rolagem
-   longa — que foi o que a auditoria descreveu em U33 sobre as configurações. */
+   longa — que foi o que a auditoria descreveu em U33 sobre as configurações.
+   A ordem é a das confirmações do produto: à direita, a principal na ponta. */
 .dialogo-de-mod-rodape {
   flex: 0 0 auto;
   display: flex;
-  gap: var(--mod-respiro);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   justify-content: flex-end;
   padding: 16px var(--mod-margem);
-  border-top: 1px solid var(--seele-linha-forte);
+  border-top: var(--seele-b) solid var(--seele-linha);
   background: var(--seele-negro-painel);
-  border-color: var(--seele-vidro-borda);
+}
+
+.dialogo-de-mod-rodape[hidden] { display: none; }
+
+/* ------------------------------------------------- a tela (diálogo amplo)
+
+   Um diálogo modal de 800 px ou mais (`LARGURA_DE_TELA`, só fora do celular)
+   abre na caixa das Configurações da 2.0 (`tela-server.css`, «a configuração
+   é uma CAIXA sobre a sessão»): uma caixa só, até 1260 × 820, a coluna de
+   220 px à esquerda com a origem e o título, a linha de 1px entre as duas, o
+   conteúdo à direita e o ✕ no canto. O rodapé, quando há, fecha a coluna do
+   conteúdo. O véu, o furo do véu e o foco preso são os de todo modal. */
+.camada-de-mod[data-apresentacao="tela"] {
+  padding-top: calc(32px + var(--seele-barra-janela, 0px) + var(--recorte-cima, 0px));
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] {
+  max-width: none;
+  width: min(1260px, 100%);
+  height: min(820px, 100%);
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  border-radius: 12px;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 0;
+  padding: 24px 20px;
+  border-bottom: 0;
+  border-right: var(--seele-b) solid var(--seele-linha);
+  background: transparent;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-origem { align-self: flex-start; }
+
+.dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo {
+  flex: 0 0 auto;
+  font-size: 24px;
+  font-weight: var(--seele-cartela);
+  line-height: 1.15;
+  letter-spacing: var(--seele-tracking-cartela);
+}
+
+/* O ✕ no canto da caixa, como o das Configurações (`#server-fechar`): ele
+   mora no cabeçalho, na coluna, e se posiciona pela caixa inteira. */
+.dialogo-de-mod[data-apresentacao="tela"] .superficie-de-mod-sair {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-corpo {
+  grid-column: 2;
+  grid-row: 1;
+  /* À direita, o lugar do ✕ (como o `padding-right: 64px` da faixa das
+     Configurações). */
+  padding: 28px 64px 28px 32px;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-rodape {
+  grid-column: 2;
+  grid-row: 2;
+  padding: 16px 32px;
+}
+
+/* Janela estreita: a coluna vira a faixa de cima, com o ✕ à direita. */
+@media (max-width: 860px) {
+  .dialogo-de-mod[data-apresentacao="tela"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho {
+    grid-row: 1;
+    gap: 6px;
+    padding: 16px 64px 16px 24px;
+    border-right: 0;
+    border-bottom: var(--seele-b) solid var(--seele-linha);
+  }
+  .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo { font-size: var(--seele-t-titulo); }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-corpo { grid-column: 1; grid-row: 2; padding: 24px; }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-rodape { grid-column: 1; grid-row: 3; padding: 16px 24px; }
 }
 
 /* ------------------------------------------------------- a saída, sempre */
@@ -398,53 +522,99 @@
 /* Um botão do produto, e não do MOD: é o que garante que fechar continue
    alcançável mesmo quando a superfície do MOD está em erro, vazia ou saturada.
    §6: «O host sempre pode fechar superfícies, restaurar a navegação, mostrar
-   permissões reais e sair do servidor.» */
+   permissões reais e sair do servidor.»
+
+   Na página ele é o VOLTAR do produto, um secundário de 36px como as ações
+   do alto da conversa. */
 .superficie-de-mod-sair {
   flex: 0 0 auto;
-  /* Na borda direita, também quando desce para a linha de baixo. */
-  margin-left: auto;
-  min-height: 32px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--seele-linha-forte);
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso);
-  font: inherit;
-  font-size: var(--seele-t-dado, 11px);
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  border-color: var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
   font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
   font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.superficie-de-mod-sair:hover { border-color: var(--seele-laranja-nerv); }
+.superficie-de-mod-sair:hover { background: var(--seele-controle-hover); }
 .superficie-de-mod-sair:focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
   outline-offset: 2px;
 }
 
+/* **No diálogo e na folha, o FECHAR vira o ✕ do canto** — o mesmo botão, o
+   mesmo caminho (`pedirFechamento`), e o nome dele continua no `aria-label`
+   («Fechar …», «Voltar e fechar …»), que é o que o leitor de tela anuncia. A
+   palavra sai da vista como a do ✕ das Configurações (`#server-voltar-texto`):
+   o texto do botão fica no documento, com corpo zero, e o ✕ é desenhado. */
+:is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--seele-osso-apagado);
+  font-size: 0;
+}
+:is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair:hover {
+  background: var(--seele-selected);
+  color: var(--seele-osso);
+}
+:is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair::before,
+:is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 1.65px;
+  margin: -0.825px 0 0 -8px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+:is(.dialogo-de-mod, .folha-de-mod, .painel-de-mod) .superficie-de-mod-sair::after { transform: rotate(-45deg); }
+
 /* --------------------------------------------------------- a notificação */
 
 .avisos-de-mod {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 24px;
+  bottom: 24px;
   z-index: 70;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
   max-width: min(420px, calc(100vw - 32px));
   pointer-events: none;
 }
 
 /* **Acima da faixa de quem bate à porta**, enquanto ela está acesa: a faixa é
-   do núcleo e mora embaixo, ao centro, e na pele da 0.19 ela entra na coluna
-   dos avisos. A altura vem de `camada-portaria.js` (`--portaria-altura`). */
+   do núcleo e mora embaixo, ao centro. A altura vem de `camada-portaria.js`
+   (`--portaria-altura`). */
 :root:has(#portaria-batendo:not([hidden])) .avisos-de-mod {
   bottom: calc(var(--seele-e6) + var(--portaria-altura, 0px) + 8px);
 }
 
+/* Um cartão que flutua: o grafite de cima, a borda forte, o canto de cartão
+   e a sombra de quem flutua (a única do produto, `--seele-sombra-menu`). O
+   tom é dito pelo ponto à esquerda **e** pela borda — nunca só pela cor de
+   uma faixa —, e o erro leva o vermelho do produto. */
 .aviso-de-mod {
   /* **Sem contêiner.** O aviso é também uma `.superficie-de-mod`, que declara
      `container: … / inline-size`; a contenção de largura zera o tamanho de
@@ -453,17 +623,37 @@
      consulta o contêiner. */
   container: none;
   pointer-events: auto;
-  padding: var(--seele-celula-y) var(--seele-celula-x);
-  border: 1px solid color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
-  border-left: 3px solid var(--seele-laranja-nerv);
-  background: var(--seele-negro-painel);
-  color: var(--seele-osso);
-  font-size: var(--seele-t-dado, 11px);
-  overflow-wrap: anywhere;
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 12px 16px 12px 34px;
+  border: var(--seele-b) solid var(--seele-linha-forte);
   border-radius: var(--seele-raio-cartao);
+  background: var(--seele-negro-painel);
+  box-shadow: var(--seele-sombra-menu);
+  color: var(--seele-osso);
+  font-size: var(--seele-t-dado);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
-.aviso-de-mod[data-tom="erro"] { border-left-color: var(--seele-vermelho-alerta); }
+.aviso-de-mod::before {
+  content: "";
+  position: absolute;
+  top: calc(12px + 0.725em - 4px);
+  left: 16px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--seele-raio-pilula);
+  background: var(--seele-fosforo);
+}
+
+.aviso-de-mod[data-tom="erro"] {
+  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, transparent);
+  background: color-mix(in srgb, var(--seele-vermelho-fraco) 60%, var(--seele-negro-painel));
+}
+
+.aviso-de-mod[data-tom="erro"]::before { background: var(--seele-vermelho-alerta); }
 
 /* ----------------------------------------------------- as animações do MOD */
 
@@ -503,6 +693,7 @@
     animation: none !important;
     transition: none !important;
   }
+  .superficie-de-mod-sair { transition: none; }
 }
 
 /* E quando a superfície não está visível, o desenho dela para. Um painel
@@ -511,23 +702,3 @@
 [data-suspensa="sim"] * {
   animation-play-state: paused !important;
 }
-
-/* ======================================================================
-   Redesign 0.19 — as superfícies de um MOD
-   Página, folha e painel ficam coladas na borda e só trocam a linha pela de
-   vidro; o diálogo e o aviso são cartões arredondados, sem sombra. O que o
-   `container: none` do aviso protege (ver o guarda) não mudou.
-   ====================================================================== */
-
-.pagina-de-mod-cabecalho,
-.dialogo-de-mod-cabecalho,
-
-.painel-de-mod,
-
-.painel-de-mod[data-lado="esquerda"],
-.folha-de-mod[data-lado="esquerda"] { border-right-color: var(--seele-vidro-borda); }
-.painel-de-mod-cabecalho,
-
-.superficie-de-mod-sair:hover { border-color: var(--seele-controle-borda); background: var(--seele-controle-hover); }
-
-.aviso-de-mod[data-tom="erro"] { border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, transparent); }

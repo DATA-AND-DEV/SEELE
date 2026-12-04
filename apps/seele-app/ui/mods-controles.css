@@ -1,26 +1,31 @@
-/* Os controles que a API 4 acrescentou, e a aparência padrão deles.
+/* Os controles que um MOD declara, e a aparência padrão deles.
    ADR 0052.
 
    **Padrão, e não moldura.** Tudo aqui é sobrescrevível por `estilo` e por
    classe do MOD — é o ponto inteiro do §4 do plano: «A biblioteca padrão
    acelera projetos simples, mas não é um catálogo fechado de aparências.»
 
+   **Os primitivos do produto, com os números do produto** (2.0.2). O controle
+   de um MOD é do SEELE — o MOD só o nomeia —, e por isso ele tem a medida dos
+   de `base.css`: campo de 44px no `--seele-campo`, botão de 44px com canto de
+   8px (o principal cheio de laranja, o secundário de vidro, o de perigo no
+   vermelho fraco), o anel de foco único de 3px, abas como as do alto do
+   celular (sublinhado laranja na atual), o interruptor das Configurações.
+   Até a 2.0.1 este arquivo tinha três camadas — a base da API 4, a «Redesign
+   0.19» por cima e as regras de `redesenho-019-mods.css` por cima das duas —,
+   e cada uma desfazia uma parte da outra (a 0.19 chegava a tirar o anel de
+   foco do campo). Ficou uma.
+
    O que este arquivo garante e um MOD não desfaz está noutro lugar: alvo de
    toque, foco visível e redução de movimento moram em `acessibilidade.css` e
-   em `mods-superficies.css`, que carregam depois. */
+   em `mods-superficies.css`. A letra do celular é de `celular-texto.css`. */
 
-/* ------------------------------------- o que a API 3 já desenhava
+/* ------------------------------------- a régua de toda parte
 
-   Vindo de `tela-sessao.css` inteiro, e não copiado: a mesma gramática é
-   montada numa contribuição e numa superfície, e duas folhas descrevendo a
-   mesma classe é a régua que discorda no dia em que só uma muda. O guarda de
-   classes duplicadas de `tests/frontend.rs` pegou exatamente isso.
-
-   (Os seletores presos à faixa da API 3, `.regiao-de-mod `, saíram com ela.) */
-
-/* Tudo o que um MOD declara sai por esta classe, e por isso ela é a única
+   Tudo o que um MOD declara sai por esta classe, e por isso ela é a única
    régua de espaçamento lá dentro: a gramática de `montarODeclarado` não tem
-   como pedir margem, e não ter como é o ponto. */
+   como pedir margem, e não ter como é o ponto. (Numa superfície a margem é
+   zerada: quem dá o espaço é o corpo e a composição, `mods-superficies.css`.) */
 .regiao-de-mod-parte {
   margin: 0 0 var(--seele-celula-x);
   overflow-wrap: anywhere;
@@ -32,24 +37,19 @@
    também as que a régua precisa alcançar: uma caixa sem altura mínima é uma
    caixa em que não se acerta o toque, e um MOD não tem como pedir uma. */
 
-/* Um campo é rótulo em cima, controle embaixo — a mesma forma de
-   `.server-campo`, e com a mesma folga. Dois pixels entre o rótulo e a caixa
-   os colava num bloco só; oito é o que a configuração usa e o que a casca
-   antiga dos MODs usava (`label{display:grid;gap:8px}`). */
-/* **Uma marca é uma linha, e não uma coluna.**
- *
- * Um campo empilha rótulo e controle; uma caixa de seleção não: o quadrado e o
- * que ele diz são a mesma linha, sempre foram, e empilhá-los punha o nome da
- * opção **embaixo** do quadradinho — que foi o que a prévia do ESTILO virou.
- * A casca antiga escrevia `.sm-check{display:flex;align-items:center;gap:8px}`
- * pela mesma razão. */
+/* **Uma marca é uma linha, e não uma coluna**: o quadrado e o que ele diz são
+   a mesma linha, sempre foram, e empilhá-los punha o nome da opção embaixo do
+   quadradinho. */
 label.regiao-de-mod-parte[data-forma="marca"],
 label.regiao-de-mod-parte[data-forma="interruptor"] {
   flex-direction: row;
   align-items: center;
-  gap: var(--seele-celula-x);
+  gap: 12px;
+  min-height: 44px;
 }
 
+/* Um campo é rótulo em cima, controle embaixo — a mesma forma de
+   `.server-campo`, com oito pixels entre os dois. */
 .regiao-de-mod-campo,
 label.regiao-de-mod-parte {
   display: flex;
@@ -58,80 +58,202 @@ label.regiao-de-mod-parte {
   min-width: 0;
 }
 
-/* Dez pixels, como `.rotulo` do produto. Doze fazia o rótulo competir com o
-   valor que ele nomeia. */
+/* O rótulo de campo da 2.0 («Nome deste servidor»): 13px em Inter 600, sem
+   caixa alta nem tracking — se o MOD escreve em maiúsculas, é a palavra dele.
+   Numa superfície `--seele-osso-apagado` é o rótulo da condição limpa
+   (`--seele-rotulo-claro`, 8,2:1 sobre o painel). */
 .regiao-de-mod-rotulo {
-  font-family: var(--seele-mono);
-  font-size: 11px;
-  letter-spacing: var(--seele-tracking-rotulo);
-  color: var(--seele-rotulo-painel);
+  font-family: var(--seele-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--seele-osso-apagado);
 }
 
-/* 36px é a altura dos controles desta casa. `width: 100%` porque um campo
-   dentro de um formulário preenche a coluna dele — é o que `base.css` faz com
-   `input[type="text"]`, e o que a casca antiga fazia com
-   `input:not([type=checkbox]){width:100%}`. Sem isso, um campo de nome numa
-   janela de 900 px ficava com a largura padrão do navegador e a linha inteira
-   parecia mal dividida. */
-.regiao-de-mod-caixa,
-.regiao-de-mod-escolha {
+/* O campo do produto: 44px, o canto de 8px, o preenchimento escuro do
+   `--seele-campo`. `width: 100%` porque um campo dentro de um formulário
+   preenche a coluna dele — é o que `base.css` faz com `input`. */
+.regiao-de-mod-caixa, .regiao-de-mod-escolha, .regiao-de-mod-area {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 48px;
-  padding: 0 16px;
-  border: 1px solid var(--seele-campo-borda);
-  background: var(--seele-negro-absoluto);
-  color: var(--seele-osso);
-  font-family: var(--seele-mono);
-  font-size: var(--seele-t-dado);
+  min-height: 44px;
+  padding: 0 14px;
+  border: var(--seele-b) solid var(--seele-campo-borda);
   border-radius: var(--seele-raio);
   background-color: var(--seele-campo);
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
+  letter-spacing: 0;
 }
 
-/* O menu continua nativo ao abrir; o campo fechado segue a régua do app.
-   WebKit ignora parte da geometria enquanto desenha o menu com aparência automática. */
+.regiao-de-mod-area {
+  min-height: 96px;
+  padding: 10px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* O menu continua nativo ao abrir; o campo fechado segue a régua do app, com
+   a divisa desenhada (WebKit ignora parte da geometria enquanto desenha o
+   menu com aparência automática). */
 select.regiao-de-mod-escolha {
   appearance: none;
   -webkit-appearance: none;
-  border-radius: 0;
-  height: 36px;
-  padding-right: 32px;
+  height: 44px;
+  padding-right: 36px;
   background-image:
     linear-gradient(45deg, transparent 50%, var(--seele-rotulo-claro) 50%),
     linear-gradient(135deg, var(--seele-rotulo-claro) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
 }
 
-.regiao-de-mod-opcao { font-family: var(--seele-mono); }
+.regiao-de-mod-opcao { font-family: var(--seele-ui); }
 
-.regiao-de-mod-escolha:focus-visible,
-.regiao-de-mod-caixa:focus-visible {
+/* Os estados do campo do produto: a borda mais clara sob o ponteiro, a borda
+   laranja no foco, e o anel de 3px do teclado por cima — o foco nunca é só a
+   borda (a camada da 0.19 tirava o anel, e o campo ficava sem foco visível
+   para quem anda por Tab). */
+:is(.regiao-de-mod-caixa, .regiao-de-mod-escolha, .regiao-de-mod-area):hover:not(:focus):not(:disabled) {
+  border-color: var(--seele-controle-borda);
+}
+:is(.regiao-de-mod-caixa, .regiao-de-mod-escolha, .regiao-de-mod-area):focus {
+  border-color: var(--seele-laranja-nerv);
+}
+:is(.regiao-de-mod-caixa, .regiao-de-mod-escolha, .regiao-de-mod-area):focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
+:is(.regiao-de-mod-caixa, .regiao-de-mod-escolha, .regiao-de-mod-area):disabled { opacity: 0.5; cursor: default; }
+:is(.regiao-de-mod-caixa, .regiao-de-mod-area)::placeholder { color: var(--seele-rotulo-painel); }
 
-/* 36px, e não 34: `.botao` do produto tem 40 e a WCAG 2.2 pede 24 em AA. A
-   diferença que se via era outra — o botão de um MOD ao lado de um botão do
-   SEELE, dois pixels mais baixo e com outro respiro lateral. */
+/* O botão do produto (`.botao-secundario`, em `base.css`): 44px, o canto de
+   8px, o vidro com borda, a letra de 14px em Inter. `text-transform` fica de
+   fora: a palavra é do MOD. */
 button.regiao-de-mod-parte {
-  min-height: 36px;
-  padding: 0 var(--seele-celula-y);
-  border: 1px solid var(--seele-linha-forte);
-  background: var(--seele-negro-painel);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 18px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-controle);
   color: var(--seele-osso);
-  font-family: var(--seele-display);
-  font-size: var(--seele-t-rotulo);
-  letter-spacing: var(--seele-tracking-rotulo);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
+button.regiao-de-mod-parte:not(:disabled):hover { background: var(--seele-controle-hover); }
+button.regiao-de-mod-parte:not(:disabled):active { background: var(--seele-selected); }
 button.regiao-de-mod-parte:disabled { opacity: 0.5; cursor: default; }
+button.regiao-de-mod-parte:focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
+}
 
+/* As variantes que U04 pediu («as ações principais parecem controles
+   auxiliares»): a diferença é preenchimento e borda, e não só cor. */
+
+/* O principal: laranja cheio, tinta escura — o único botão cheio de cor. */
+button.regiao-de-mod-parte[data-variante="primaria"] {
+  border-color: var(--seele-laranja-nerv);
+  background: var(--seele-laranja-nerv);
+  color: var(--seele-tinta-no-acento);
+  font-weight: 650;
+}
+button.regiao-de-mod-parte[data-variante="primaria"]:not(:disabled):hover {
+  border-color: var(--seele-laranja-hover);
+  background: var(--seele-laranja-hover);
+}
+button.regiao-de-mod-parte[data-variante="primaria"]:not(:disabled):active {
+  background: var(--seele-laranja-nerv);
+  filter: brightness(0.92);
+}
+/* Desligado, o principal deixa de ser cheio: um laranja apagado ainda diria
+   «isto é a ação» a quem não pode apertá-lo. */
+button.regiao-de-mod-parte[data-variante="primaria"]:disabled {
+  border-color: var(--seele-controle-borda);
+  background: var(--seele-controle);
+  color: var(--seele-osso-apagado);
+}
+
+/* O de perigo: a mesma forma, no vermelho fraco, com a palavra clara. */
+button.regiao-de-mod-parte[data-variante="perigo"] {
+  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent);
+  background: var(--seele-vermelho-fraco);
+  color: var(--seele-vermelho-claro);
+}
+button.regiao-de-mod-parte[data-variante="perigo"]:not(:disabled):hover {
+  background: color-mix(in srgb, var(--seele-vermelho-alerta) 22%, var(--seele-vermelho-fraco));
+}
+
+/* O discreto: sem moldura até o ponteiro chegar. */
+button.regiao-de-mod-parte[data-variante="discreta"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--seele-osso-apagado);
+}
+button.regiao-de-mod-parte[data-variante="discreta"]:not(:disabled):hover {
+  background: var(--seele-controle);
+  color: var(--seele-osso);
+}
+
+/* Em progresso é um estado, e ele é dito de duas maneiras: a opacidade e as
+   reticências. Só a opacidade seria informação que só a cor carrega. */
+button.regiao-de-mod-parte[data-progresso="sim"] { opacity: 0.7; cursor: progress; }
+button.regiao-de-mod-parte[data-progresso="sim"]::after { content: "…"; }
+
+/* O seletor de arquivo: o botão do produto da largura do que diz, e o que ele
+   aceita ao lado, apagado — legível antes de o seletor do sistema abrir. */
+button.regiao-de-mod-parte[data-forma="arquivo"] {
+  justify-content: flex-start;
+  width: fit-content;
+  max-width: 100%;
+}
+button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
+  content: " (" attr(data-exigencia) ")";
+  font-weight: 400;
+  font-size: var(--seele-t-micro);
+  color: var(--seele-osso-apagado);
+}
+button.regiao-de-mod-parte[data-forma="arquivo"][data-escolhendo="sim"] { cursor: progress; }
+
+/* O link: a palavra no laranja, sublinhada, sem caixa. */
+button.regiao-de-mod-parte[data-forma="link"] {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--seele-laranja-nerv);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.regiao-de-mod-parte[data-forma="link"]:not(:disabled):hover { background: none; color: var(--seele-laranja-hover); }
+
+/* A tela de desenho: o canto de cartão e o fundo de baixo, que separa o
+   tabuleiro do painel em volta. */
 canvas.regiao-de-mod-parte {
   max-width: 100%;
-  border: 1px solid var(--seele-linha);
+  border: var(--seele-b) solid var(--seele-linha);
+  border-radius: var(--seele-raio-cartao);
   background: var(--seele-negro-absoluto);
   /* A página rola no toque: o dedo no vazio de um tabuleiro é a pessoa
      descendo a tela. O dedo sobre uma figura com chave é do desenho, e o
@@ -146,9 +268,8 @@ figure.regiao-de-mod-parte { margin: 0 0 var(--seele-celula-x); }
 figure.regiao-de-mod-parte::before {
   content: attr(data-estado);
   display: block;
-  font-family: var(--seele-display);
-  font-size: var(--seele-t-rotulo);
-  letter-spacing: var(--seele-tracking-rotulo);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-micro);
   color: var(--seele-rotulo-painel);
 }
 
@@ -158,6 +279,7 @@ figure.regiao-de-mod-parte[data-estado="pronta"]::before { content: none; }
   display: block;
   max-width: 100%;
   height: auto;
+  border-radius: var(--seele-raio-cartao);
 }
 
 /* O botão que toca o som de um MOD. É do produto, como o `<audio controls>`
@@ -170,16 +292,9 @@ figure.regiao-de-mod-parte[data-estado="pronta"]::before { content: none; }
 
 /* --------------------------------------------------- composição */
 
-/* **A régua é a da superfície, e não uma régua dos MODs.**
- *
- * `--mod-respiro` vem de `.superficie-de-mod` — 16px, 12px quando a superfície
- * aperta. Antes era `--seele-celula-x`, 8px fixo: o mesmo espaço entre um
- * rótulo e o campo dele e entre duas seções de um editor. O reteste de
- * `c4fe3ea` chamou isso pelo nome — «espaçamento e composição» — e é o que
- * separa uma tela desenhada de uma lista de controles.
- *
- * O `16px` de reserva é para a região da faixa, que não tem superfície em
- * volta e onde `--mod-respiro` não está definido. */
+/* **A régua é a da superfície, e não uma régua dos MODs.** `--mod-respiro`
+   vem de `.superficie-de-mod` — 16px, 12px quando a superfície aperta. O
+   `16px` de reserva é para a contribuição, que não tem superfície em volta. */
 .regiao-de-mod-parte[data-forma="pilha"] {
   display: flex;
   flex-direction: column;
@@ -187,8 +302,7 @@ figure.regiao-de-mod-parte[data-estado="pronta"]::before { content: none; }
   min-width: 0;
 }
 
-/* Um formulário empilha campos com a mesma folga de uma pilha: era a soma de
-   `margin-bottom` de cada parte, que numa superfície é zero. */
+/* Um formulário empilha campos com a mesma folga de uma pilha. */
 .regiao-de-mod-parte[data-forma="formulario"] {
   display: flex;
   flex-direction: column;
@@ -211,37 +325,28 @@ figure.regiao-de-mod-parte[data-estado="pronta"]::before { content: none; }
   min-width: 0;
 }
 
-/* Um separador separa **seções**, e por isso a folga dele é a de seção. Com
-   8px de cada lado ele encostava nas duas coisas que estava separando, e um
-   fio a oito pixels de distância separa menos que o espaço sozinho. */
+/* Um separador separa **seções**: a linha de 1px do produto. */
 .regiao-de-mod-parte[data-forma="separador"] {
   border: none;
-  border-top: 1px solid var(--seele-linha);
+  border-top: var(--seele-b) solid var(--seele-linha);
   margin: 4px 0;
 }
 
 .regiao-de-mod-parte[data-forma="espaco"] { flex: 1 1 auto; min-height: 4px; }
 
-/* `linha` recebeu layout de verdade: a auditoria notou que ela virava `div`
-   sem contrato («`linha` deve de fato ter layout horizontal configurável;
-   converter tudo em `div` sem contrato de layout não basta»). */
+/* `linha` tem layout de verdade: a auditoria notou que ela virava `div` sem
+   contrato. Doze entre dois objetos vizinhos; oito é de dentro de um objeto. */
 .regiao-de-mod-parte[data-forma="linha"] {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  /* Doze, e não oito: oito é a distância de um rótulo para o campo dele — de
-     dentro de um objeto — e usá-la também entre dois objetos vizinhos fazia
-     tudo parecer uma coisa só. */
   gap: 12px;
   min-width: 0;
 }
 
-/* **Um campo numa linha ocupa o que sobra.**
- *
- * Desde que os controles passaram a ter `width: 100%`, um campo ao lado de um
- * botão — «1d20» e «ROLAR» no tabuleiro da MESA — media o próprio conteúdo e
- * o `<input>` transbordava por cima do vizinho. Crescendo, o campo fica com o
- * espaço que o botão não usa, e os dois encostam pelo `gap`. */
+/* **Um campo numa linha ocupa o que sobra** («1d20» e «ROLAR» no tabuleiro
+   da MESA): crescendo, o campo fica com o espaço que o botão não usa, e os
+   dois encostam pelo `gap`. */
 .regiao-de-mod-parte[data-forma="linha"] > label.regiao-de-mod-parte,
 .regiao-de-mod-parte[data-forma="linha"] > .regiao-de-mod-campo,
 .regiao-de-mod-parte[data-forma="acoes"] > label.regiao-de-mod-parte {
@@ -249,99 +354,22 @@ figure.regiao-de-mod-parte[data-estado="pronta"]::before { content: none; }
   min-width: 0;
 }
 
-/* --------------------------------------------------- ações e botões */
+/* --------------------------------------------------- ações */
 
+/* Juntas, oito entre uma e outra, como as ações de um bloco das
+   Configurações (`.conta-acoes`). */
 .regiao-de-mod-parte[data-forma="acoes"] {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
 }
 
 .regiao-de-mod-parte[data-forma="acoes"][data-fixas="sim"] { width: 100%; justify-content: flex-end; }
 
-/* As variantes que U04 pediu: «botões visualmente pouco diferenciados […] As
-   ações principais parecem controles auxiliares.» A diferença é peso e borda,
-   e não só cor — informação que só a cor carrega é o que
-   `specs/06-clientes-gui.md` recusa. */
-/* Sólida, como `.botao` do produto: a regra de inversão do v2 é que cartela é
-   bloco sólido com texto no negro absoluto, e a ação principal de um MOD é
-   cartela. Contorno laranja é o que `.botao-secundario` faz, e usá-lo aqui
-   apagava a diferença entre «publicar» e «descartar». */
-button.regiao-de-mod-parte[data-variante="primaria"] {
-  border-color: var(--seele-laranja-nerv);
-  background: var(--seele-laranja-nerv);
-  color: var(--seele-negro-absoluto);
-  font-weight: 700;
-}
+/* --------------------------------------------------- campos especiais */
 
-button.regiao-de-mod-parte[data-variante="primaria"]:disabled {
-  background: none;
-  color: var(--seele-osso-apagado);
-  border-color: var(--seele-linha);
-}
-
-button.regiao-de-mod-parte[data-variante="perigo"] {
-  border-color: var(--seele-vermelho-alerta);
-  color: var(--seele-vermelho-alerta);
-}
-
-button.regiao-de-mod-parte[data-variante="discreta"] {
-  border-color: transparent;
-  color: var(--seele-osso-apagado);
-}
-
-button.regiao-de-mod-parte[data-variante="discreta"]:hover {
-  border-color: var(--seele-linha);
-  color: var(--seele-osso);
-}
-
-/* Em progresso é um estado, e ele é dito de duas maneiras: a opacidade e as
-   reticências. Só a opacidade seria informação que só a cor carrega. */
-button.regiao-de-mod-parte[data-progresso="sim"] { opacity: 0.7; cursor: progress; }
-button.regiao-de-mod-parte[data-progresso="sim"]::after { content: "…"; }
-
-/* O que um `arquivo` exige, legível antes de o seletor do sistema abrir. */
-button.regiao-de-mod-parte[data-forma="arquivo"][data-exigencia]::after {
-  content: " (" attr(data-exigencia) ")";
-  color: var(--seele-osso-apagado);
-  font-size: var(--seele-t-dado);
-}
-
-button.regiao-de-mod-parte[data-forma="arquivo"][data-escolhendo="sim"] { cursor: progress; }
-
-button.regiao-de-mod-parte[data-forma="link"] {
-  border: none;
-  padding: 0;
-  color: var(--seele-laranja-nerv);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  min-height: 0;
-}
-
-/* --------------------------------------------------- campos */
-
-.regiao-de-mod-area {
-  width: 100%;
-  min-height: 96px;
-  padding: 12px 16px;
-  border: 1px solid var(--seele-campo-borda);
-  background: var(--seele-campo);
-  color: var(--seele-osso);
-  font: inherit;
-  resize: vertical;
-  border-radius: var(--seele-raio);
-}
-
-.regiao-de-mod-area:focus-visible,
-.regiao-de-mod-deslizante:focus-visible,
-.regiao-de-mod-marca:focus-visible,
-.regiao-de-mod-cor:focus-visible {
-  outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: 2px;
-}
-
-.regiao-de-mod-deslizante { flex: 1 1 auto; min-width: 80px; accent-color: var(--seele-laranja-nerv); }
+.regiao-de-mod-deslizante { flex: 1 1 auto; min-width: 80px; min-height: 24px; accent-color: var(--seele-laranja-nerv); }
 
 .regiao-de-mod-valor {
   min-width: 3ch;
@@ -352,71 +380,95 @@ button.regiao-de-mod-parte[data-forma="link"] {
 
 .regiao-de-mod-marca {
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
   accent-color: var(--seele-laranja-nerv);
-}
-
-/* Um interruptor é a mesma caixa com outra leitura, e o desenho acompanha:
-   `role="switch"` é o que o leitor de tela anuncia, e a pista é a cor de
-   fundo mais a posição — nunca só a cor. */
-.regiao-de-mod-marca[role="switch"] {
-  appearance: none;
-  width: 32px;
-  height: 18px;
-  border: 1px solid var(--seele-linha-forte);
-  border-radius: 0;
-  background: linear-gradient(var(--seele-osso-apagado), var(--seele-osso-apagado))
-    left 3px center / 10px 10px no-repeat var(--seele-negro-painel);
   cursor: pointer;
 }
 
+/* O interruptor das Configurações (`#painel-audio .alertas-chave`): pílula de
+   46 × 26, o botão redondo que corre, e o laranja translúcido quando ligado.
+   `role="switch"` é o que o leitor de tela anuncia, e a pista é a posição mais
+   a cor — nunca só a cor. */
+.regiao-de-mod-marca[role="switch"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 46px;
+  height: 26px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio-pilula);
+  background: var(--seele-controle-hover);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.regiao-de-mod-marca[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--seele-raio-pilula);
+  background: var(--seele-osso-apagado);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
 .regiao-de-mod-marca[role="switch"]:checked {
-  border-color: var(--seele-laranja-nerv);
-  background: linear-gradient(var(--seele-laranja-nerv), var(--seele-laranja-nerv))
-    right 3px center / 10px 10px no-repeat var(--seele-negro-painel);
+  border-color: color-mix(in srgb, var(--seele-laranja-nerv) 60%, transparent);
+  background: color-mix(in srgb, var(--seele-laranja-nerv) 35%, transparent);
+}
+.regiao-de-mod-marca[role="switch"]:checked::after {
+  transform: translateX(20px);
+  background: var(--seele-osso);
 }
 
-.regiao-de-mod-marca[role="switch"]:disabled {
-  opacity: 0.5;
-  cursor: default;
+.regiao-de-mod-marca:disabled { opacity: 0.5; cursor: default; }
+
+:is(.regiao-de-mod-deslizante, .regiao-de-mod-marca, .regiao-de-mod-cor):focus-visible {
+  outline: 3px solid var(--seele-laranja-hover);
+  outline-offset: 2px;
 }
 
-/* A amostra e o hexadecimal são um controle só, lado a lado. */
+@media (prefers-reduced-motion: reduce) {
+  .regiao-de-mod-marca[role="switch"],
+  .regiao-de-mod-marca[role="switch"]::after,
+  button.regiao-de-mod-parte { transition: none; }
+}
+
+/* A amostra e o hexadecimal são um controle só, lado a lado: a amostra da
+   altura do campo (44), para ser **amostra** e não um detalhe. */
 .regiao-de-mod-cor-linha {
   display: flex;
   align-items: stretch;
-  gap: var(--seele-celula-x);
+  gap: 8px;
   min-width: 0;
 }
 
-/* Quarenta e oito por trinta e seis: a amostra precisa ser **amostra**, e um
-   quadrado de 32×24 ao lado de uma caixa de 36 de altura era um detalhe, não
-   uma cor. A casca antiga usava `input[type=color]{height:40px}` pela mesma
-   razão. */
 .regiao-de-mod-cor {
   flex: 0 0 auto;
-  width: 48px;
-  height: auto;
-  min-height: 36px;
-  padding: 2px;
-  border: 1px solid var(--seele-linha-forte);
-  background: var(--seele-negro-absoluto);
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border: var(--seele-b) solid var(--seele-campo-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-campo);
   cursor: pointer;
-  border-radius: var(--seele-raio-icone);
 }
+.regiao-de-mod-cor::-webkit-color-swatch-wrapper { padding: 0; }
+.regiao-de-mod-cor::-webkit-color-swatch { border: none; border-radius: var(--seele-raio-miudo); }
 
 .regiao-de-mod-hexa {
   flex: 0 1 auto;
   width: auto;
   max-width: 12ch;
+  font-family: var(--seele-codigo);
   font-variant-numeric: tabular-nums;
   text-transform: none;
 }
 
 /* Um controle inválido é dito por borda **e** por texto: a mensagem sai de
-   `data-mensagem-de-erro`, escrita pelo renderer a partir do que o MOD mandou.
-   U04 pede medir contraste e alvo; a mensagem existe para quem não vê a cor. */
+   `data-mensagem-de-erro`, escrita pelo renderer a partir do que o MOD mandou. */
 label.regiao-de-mod-parte[data-invalido="sim"] .regiao-de-mod-caixa,
 label.regiao-de-mod-parte[data-invalido="sim"] .regiao-de-mod-area,
 label.regiao-de-mod-parte[data-invalido="sim"] .regiao-de-mod-escolha {
@@ -426,99 +478,118 @@ label.regiao-de-mod-parte[data-invalido="sim"] .regiao-de-mod-escolha {
 label.regiao-de-mod-parte[data-mensagem-de-erro]::after {
   content: attr(data-mensagem-de-erro);
   display: block;
-  margin-top: 2px;
-  color: var(--seele-vermelho-alerta);
-  font-size: var(--seele-t-dado);
+  color: var(--seele-vermelho-claro);
+  font-size: var(--seele-t-micro);
 }
 
 /* O contador do `tamanhoMaximo` (rascunho da API 6, §5): do produto, ao pé do
    campo, e vermelho quando passa — a frase do envio diz o resto. */
 .regiao-de-mod-contador {
   display: block;
-  margin-top: 2px;
-  font-size: var(--seele-t-dado);
+  margin-top: -2px;
+  font-size: var(--seele-t-micro);
   font-variant-numeric: tabular-nums;
   color: var(--seele-rotulo-painel);
   text-align: right;
 }
 
-.regiao-de-mod-contador[data-passou="sim"] { color: var(--seele-vermelho-alerta); }
+.regiao-de-mod-contador[data-passou="sim"] { color: var(--seele-vermelho-claro); }
 
 /* --------------------------------------------------- formulário */
 
 form.regiao-de-mod-parte {
   display: flex;
   flex-direction: column;
-  gap: var(--seele-celula-x);
+  gap: var(--mod-respiro, 16px);
   min-width: 0;
 }
 
 /* Os botões primário e secundário do formulário são do produto (rascunho da
    API 6, §5): na ponta de baixo, à direita, na ordem da confirmação do
-   produto — o secundário antes, o primário na ponta. */
+   produto — o secundário antes, o primário na ponta. Têm as classes do
+   produto (`.botao`, `.botao-fantasma`), e por isso o desenho de `base.css`;
+   aqui só o lugar. */
 .regiao-de-mod-acoes-do-formulario {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--seele-celula-x);
+  gap: 8px;
+  padding-top: 4px;
 }
+.regiao-de-mod-acoes-do-formulario > :is(.botao, .botao-fantasma) { margin-left: 0; }
 
+/* O erro do envio: o cartão de alerta do produto, no vermelho fraco, com a
+   borda dizendo junto com a cor. */
 form.regiao-de-mod-parte[data-erro]::before {
   content: attr(data-erro);
   display: block;
-  padding: var(--seele-celula-y) var(--seele-celula-x);
-  border-left: 3px solid var(--seele-vermelho-alerta);
-  background: color-mix(in srgb, var(--seele-vermelho-alerta) 12%, transparent);
-  color: var(--seele-osso);
+  padding: 12px 16px;
+  border: var(--seele-b) solid color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent);
+  border-radius: var(--seele-raio-cartao);
+  background: var(--seele-vermelho-fraco);
+  color: var(--seele-vermelho-claro);
   font-size: var(--seele-t-dado);
 }
 
-/* --------------------------------------------------- abas */
+/* --------------------------------------------------- abas
 
+   As abas do produto (as do alto do celular, `.abas-superiores`): uma fileira
+   com a linha de 1px embaixo, a palavra apagada, e a atual no claro com o
+   sublinhado laranja de 2px — seleção é um dos três usos do acento, e a
+   atual é dita por três coisas ao mesmo tempo (cor, sublinhado e peso),
+   porque `aria-selected` não é visível e cor sozinha não basta.
+
+   **Uma fileira, e não três** (a página da MESA no celular quebrava as cinco
+   abas em três linhas de pílula): sem quebra, ela rola de lado quando não
+   cabe. */
 .regiao-de-mod-tiras {
-  margin-bottom: 4px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
-  border-bottom: 0;
-  margin-bottom: var(--seele-celula-x);
+  min-width: 0;
+  margin-bottom: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: var(--seele-b) solid var(--seele-linha);
 }
+.regiao-de-mod-tiras::-webkit-scrollbar { display: none; }
 
 .regiao-de-mod-tira {
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-bottom: none;
+  flex: 0 0 auto;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: none;
   color: var(--seele-osso-apagado);
-  font: inherit;
-  font-size: 13px;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  border-radius: var(--seele-raio-pilula);
   font-family: var(--seele-ui);
+  font-size: var(--seele-t-dado);
   font-weight: 500;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
 }
 
-/* Selecionada por três coisas ao mesmo tempo — cor, borda e peso —, porque
-   `aria-selected` não é visível e cor sozinha não basta. */
+.regiao-de-mod-tira:not(:disabled):hover { color: var(--seele-osso); }
+
 .regiao-de-mod-tira[aria-selected="true"] {
-  border-color: var(--seele-linha-forte);
+  border-bottom-color: var(--seele-laranja-nerv);
   color: var(--seele-osso);
-  font-weight: 700;
-  background: var(--seele-negro-painel);
+  font-weight: 600;
 }
 
 .regiao-de-mod-tira:focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
-  outline-offset: -2px;
+  outline-offset: -3px;
+  border-radius: var(--seele-raio);
 }
 
 .regiao-de-mod-tira:disabled { opacity: 0.4; cursor: default; }
 
-/* O palco das abas e o painel de cada uma empilham com a régua de campo. Sem
-   isto o conteúdo de uma aba saía colado — a margem de cada parte é zerada
-   dentro de uma superfície, e aqui não havia nada no lugar dela. */
+/* O palco das abas e o painel de cada uma empilham com a régua de campo. */
 .regiao-de-mod-palco {
   min-width: 0;
   min-height: 0;
@@ -533,9 +604,9 @@ section.regiao-de-mod-parte[data-forma="aba"] {
   flex-direction: column;
   gap: var(--mod-respiro, 16px);
 }
-section.regiao-de-mod-parte:focus-visible { outline: 3px solid var(--seele-laranja-hover); }
+section.regiao-de-mod-parte:focus-visible { outline: 3px solid var(--seele-laranja-hover); outline-offset: 2px; }
 
-/* --------------------------------------------------- retrato */
+/* --------------------------------------------------- retrato e distintivo */
 
 span.regiao-de-mod-parte[data-forma="retrato"] {
   position: relative;
@@ -546,14 +617,16 @@ span.regiao-de-mod-parte[data-forma="retrato"] {
   width: 32px;
   height: 32px;
   overflow: hidden;
-  background: var(--seele-negro-painel);
-  border: 1px solid var(--seele-linha-forte);
-  color: var(--seele-osso-apagado);
-  font-size: var(--seele-t-dado);
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  background: var(--seele-controle-hover);
+  color: var(--seele-osso);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-micro);
+  font-weight: 700;
 }
 
-span.regiao-de-mod-parte[data-formato="circulo"] { border-radius: 999px; }
-span.regiao-de-mod-parte[data-formato="arredondado"] { border-radius: 6px; }
+span.regiao-de-mod-parte[data-formato="circulo"] { border-radius: var(--seele-raio-pilula); }
+span.regiao-de-mod-parte[data-formato="arredondado"] { border-radius: var(--seele-raio-miudo); }
 span.regiao-de-mod-parte[data-formato="quadrado"] { border-radius: 0; }
 
 .regiao-de-mod-retrato-inicial { pointer-events: none; }
@@ -568,14 +641,20 @@ span.regiao-de-mod-parte[data-formato="quadrado"] { border-radius: 0; }
   object-fit: cover;
 }
 
+/* O distintivo: o selo do produto («Premium · em breve»), um contorno de
+   canto miúdo com a palavra em 12px. */
 span.regiao-de-mod-parte[data-forma="distintivo"] {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--seele-linha-forte);
-  border-radius: 0;
-  font-size: var(--seele-t-dado);
+  min-height: 22px;
+  padding: 0 8px;
+  border: var(--seele-b) solid var(--seele-linha-forte);
+  border-radius: var(--seele-raio-miudo);
+  font-family: var(--seele-ui);
+  font-size: var(--seele-t-micro);
+  font-weight: 500;
+  line-height: 1;
   color: var(--seele-osso-apagado);
   white-space: nowrap;
 }
@@ -594,7 +673,7 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
 
 .entrada-de-mod-origem {
   margin-left: 0;
-  font-size: var(--seele-t-dado);
+  font-size: var(--seele-t-micro);
   color: var(--seele-osso-apagado);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -710,26 +789,28 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
    caminho — é um retângulo. */
 .pessoa-apresentada-porta-vazia {
   align-self: flex-start;
-  min-height: 24px;
-  padding: 1px 8px;
-  border: 1px solid var(--seele-linha-forte);
-  background: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
+  background: var(--seele-controle);
   cursor: pointer;
 }
 
 .pessoa-apresentada-porta-vazia:hover {
-  border-color: var(--seele-laranja-nerv);
+  background: var(--seele-controle-hover);
 }
 
 .pessoa-apresentada-porta-rotulo {
-  font-family: var(--seele-display);
+  font-family: var(--seele-ui);
   font-size: var(--seele-t-micro);
-  letter-spacing: var(--seele-tracking-rotulo);
+  font-weight: 500;
+  letter-spacing: 0;
   color: var(--seele-osso-apagado);
 }
 
 .pessoa-apresentada-porta-vazia:hover .pessoa-apresentada-porta-rotulo {
-  color: var(--seele-laranja-nerv);
+  color: var(--seele-osso);
 }
 
 /* ------------------------------------- os pontos de contribuição
@@ -762,23 +843,26 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
    que abre a moderação, a lupa da busca, o ENVIAR —, e um contribuinte com o
    peso de uma ação primária competiria com o que a tela existe para fazer. */
 .acao-de-mod {
-  min-height: 24px;
-  padding: 1px 10px;
-  border: 1px solid var(--seele-linha-forte);
+  min-height: 28px;
+  padding: 0 10px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio);
   background: var(--seele-controle);
   color: var(--seele-osso-apagado);
   font: inherit;
+  font-family: var(--seele-ui);
   font-size: var(--seele-t-micro);
-  letter-spacing: 0.01em;
+  font-weight: 500;
+  letter-spacing: 0;
   cursor: pointer;
   white-space: nowrap;
-  border-color: var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
 }
 
+/* O secundário do produto sob o ponteiro: o vidro mais claro e a palavra
+   clara. O laranja fica para a ação principal, o foco e a seleção. */
 .acao-de-mod:hover {
-  border-color: var(--seele-laranja-nerv);
-  color: var(--seele-laranja-nerv);
+  background: var(--seele-controle-hover);
+  color: var(--seele-osso);
 }
 
 .acao-de-mod:focus-visible {
@@ -807,109 +891,3 @@ span.regiao-de-mod-parte[data-forma="distintivo"] {
   gap: 6px;
   min-width: 0;
 }
-
-/* ======================================================================
-   Redesign 0.19 — os controles que um MOD declara
-   Mesma gramática do produto: campo de 48px com canto de 16px, botão em
-   pílula de 44px (o primário cheio de laranja), chave redonda, abas em
-   pílula. Vem depois das regras acima e ganha delas pela ordem; o que um MOD
-   sobrescreve por `estilo` continua ganhando, como antes.
-   ====================================================================== */
-
-.regiao-de-mod-caixa,
-
-select.regiao-de-mod-escolha {
-  height: 48px;
-  border-radius: var(--seele-raio);
-  padding-right: 36px;
-  background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%;
-}
-.regiao-de-mod-caixa:focus-visible,
-.regiao-de-mod-escolha:focus-visible { outline: none; border-color: var(--seele-laranja-nerv); }
-
-button.regiao-de-mod-parte {
-  min-height: 44px;
-  padding: 0 18px;
-  border: 1px solid var(--seele-controle-borda);
-  border-radius: var(--seele-raio);
-  background: var(--seele-controle);
-  font-family: var(--seele-ui);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-}
-button.regiao-de-mod-parte:not(:disabled):hover { background: var(--seele-controle-hover); }
-button.regiao-de-mod-parte[data-variante="primaria"] {
-  border-color: var(--seele-laranja-nerv);
-  background: var(--seele-laranja-nerv);
-  color: var(--seele-tinta-no-acento);
-  font-weight: 600;
-}
-button.regiao-de-mod-parte[data-variante="primaria"]:not(:disabled):hover {
-  border-color: var(--seele-laranja-hover);
-  background: var(--seele-laranja-hover);
-}
-button.regiao-de-mod-parte[data-variante="primaria"]:disabled {
-  border-color: var(--seele-controle-borda);
-  background: var(--seele-controle);
-}
-button.regiao-de-mod-parte[data-variante="perigo"] {
-  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 50%, transparent);
-  background: var(--seele-vermelho-fraco);
-  color: var(--seele-vermelho-claro);
-}
-button.regiao-de-mod-parte[data-variante="discreta"] { background: transparent; }
-button.regiao-de-mod-parte[data-variante="discreta"]:hover { border-color: var(--seele-controle-borda); }
-button.regiao-de-mod-parte[data-forma="link"] {
-  min-height: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  font-weight: 400;
-}
-
-canvas.regiao-de-mod-parte { border-radius: var(--seele-raio-icone); }
-
-/* A chave: pílula de 40×22 com o botão redondo. */
-.regiao-de-mod-marca[role="switch"] {
-  width: 40px;
-  height: 22px;
-  border-radius: var(--seele-raio-pilula);
-  background:
-    radial-gradient(circle, var(--seele-osso-apagado) 0 5px, transparent 5.5px)
-    left 3px center / 14px 14px no-repeat var(--seele-campo);
-}
-.regiao-de-mod-marca[role="switch"]:checked {
-  background:
-    radial-gradient(circle, var(--seele-laranja-nerv) 0 5px, transparent 5.5px)
-    right 3px center / 14px 14px no-repeat var(--seele-laranja-fraco);
-}
-
-form.regiao-de-mod-parte[data-erro]::before {
-  border: 1px solid color-mix(in srgb, var(--seele-vermelho-alerta) 45%, transparent);
-  border-radius: var(--seele-raio-cartao);
-}
-
-/* As abas de um MOD: pílulas, e a atual em vidro. */
-
-.regiao-de-mod-tira[aria-selected="true"] {
-  border-color: var(--seele-controle-borda);
-  background: var(--seele-controle-hover);
-  font-weight: 500;
-}
-
-/* Retrato e distintivo. */
-span.regiao-de-mod-parte[data-forma="retrato"] { border-color: var(--seele-controle-borda); }
-span.regiao-de-mod-parte[data-formato="arredondado"] { border-radius: var(--seele-raio-miudo); }
-span.regiao-de-mod-parte[data-forma="distintivo"] {
-  padding: 0 10px;
-  border-color: var(--seele-controle-borda);
-  border-radius: var(--seele-raio-pilula);
-}
-
-/* As portas pequenas que o produto oferece dentro do cartão de pessoa. */
-
-.pessoa-apresentada-porta-vazia,
-
