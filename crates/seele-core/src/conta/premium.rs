@@ -35,10 +35,10 @@ use seele_proto::selo_do_perfil::{SeloDoPerfil, TipoDoSelo};
 
 use super::{Conta, ErroDaConta};
 
-/// **A chave pública do serviço de contas oficial**, em base64url sem `=`
-/// (como o `planos.toml` a publica). Vazia até o serviço ter a dele: sem ela,
-/// e sem [`VARIAVEL_DA_CHAVE`], nenhuma credencial e nenhum nome é aceito.
-pub const CHAVE_DO_SERVICO_OFICIAL: Option<&str> = None;
+/// **A chave pública do serviço de contas oficial**: a do `seele-proto`, que a
+/// página do navegador também lê. Sem ela, e sem [`VARIAVEL_DA_CHAVE`],
+/// nenhuma credencial, nenhum nome e nenhum selo é aceito.
+pub use seele_proto::credencial_premium::CHAVE_DO_SERVICO_OFICIAL;
 
 /// A variável que dá a chave pública do serviço, para quem sobe o próprio
 /// serviço de contas (ou testa contra um local): base64url sem `=`, ou os 64

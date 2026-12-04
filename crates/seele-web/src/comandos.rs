@@ -186,6 +186,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "pedir_cargos",
     "pedir_quadro_chave",
     "perfis",
+    "selos",
     // A voz e a tela pela nuvem (protocolo 15; `nuvem-web.js`): a página diz
     // que pode, leva as descrições de sessão da segunda conexão a quem
     // hospeda, e relata o que recebeu. `nuvem_possivel` e `nuvem_recebido` não
@@ -714,6 +715,17 @@ fn atender_na_sessao(
             .values()
             .map(seele_sessao::perfil::perfil_na_tela)
             .collect::<Vec<_>>())),
+        // **Os selos do perfil** (2.0.2): os que valem, conferidos aqui como no
+        // desktop, contra a chave oficial do serviço e o relógio da página.
+        // A página não tem conta do app, então nem o próprio selo é publicado
+        // daqui, e todos são conferidos como os de outra pessoa.
+        "selos" => Ok(json!(seele_sessao::perfil::selos_na_tela(
+            &sessao.room.selos,
+            seele_proto::credencial_premium::chave_oficial().as_ref(),
+            None,
+            None,
+            u64::try_from(agora_s).unwrap_or(0),
+        ))),
         "gravar_perfil" => {
             let revisao = a.u32("revisao")?;
             let entrada: seele_sessao::perfil::EntradaDoPerfil = a
@@ -4055,6 +4067,34 @@ mod tests {
         // O que já existia segue saindo no 11.
         let _ = atender(&mut ligacao, &mut chaves, "pedir_cargos", json!({}));
         assert_eq!(escritos(&mut ligacao), vec![ClientMessage::PedirCargos]);
+    }
+
+    /// `selos` (2.0.2) devolve só os selos que valem: o `SeloDoMembro` chega
+    /// ao `Room` e avisa a casca para reler, mas só o que a página confere é
+    /// desenhado: ela não confia no que o servidor repassa.
+    #[test]
+    fn os_selos_da_pagina_sao_conferidos_e_sem_chave_nenhum_vale() {
+        let mut ligacao = dentro();
+        let mut chaves = DaPagina::nova(SEMENTE);
+        assert_eq!(
+            atender(&mut ligacao, &mut chaves, "selos", json!({})).resposta,
+            json!([])
+        );
+        let sessao = ligacao.sessao_mut().unwrap();
+        let eventos = sessao.dobrar_com_eventos(&ServerMessage::SeloDoMembro {
+            pessoa: PersonId(3),
+            selo: Some("um.selo".into()),
+        });
+        assert!(
+            eventos.iter().any(|e| e.get("PerfisChanged").is_some()),
+            "{eventos:?}"
+        );
+        assert_eq!(sessao.room.selos.len(), 1);
+        // Um transporte que não é selo assinado não vale, com chave ou sem.
+        assert_eq!(
+            atender(&mut ligacao, &mut chaves, "selos", json!({})).resposta,
+            json!([])
+        );
     }
 
     /// `perfis` lê o `Room`, na forma que o desktop devolve; e o fold do

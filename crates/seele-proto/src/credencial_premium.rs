@@ -268,6 +268,22 @@ pub fn chave_publica_do_texto(texto: &str) -> Result<[u8; 32], ChavePublicaInval
     Ok(bytes)
 }
 
+/// **A chave pública do serviço de contas oficial**, em base64url sem `=`
+/// (como o `planos.toml` a publica). Vazia até o serviço ter a dele: sem ela,
+/// e sem a variável de `seele_core::conta::premium::VARIAVEL_DA_CHAVE`,
+/// nenhuma credencial, nenhum nome e nenhum selo do perfil é aceito.
+///
+/// Mora aqui, e não no núcleo, porque a página do navegador (`seele-web`)
+/// também confere os selos do perfil, e ela não lê variável de ambiente.
+pub const CHAVE_DO_SERVICO_OFICIAL: Option<&str> = None;
+
+/// A [`CHAVE_DO_SERVICO_OFICIAL`] lida, ou `None` sem ela (ou com um texto
+/// que não é chave).
+#[must_use]
+pub fn chave_oficial() -> Option<[u8; 32]> {
+    CHAVE_DO_SERVICO_OFICIAL.and_then(|texto| chave_publica_do_texto(texto).ok())
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
