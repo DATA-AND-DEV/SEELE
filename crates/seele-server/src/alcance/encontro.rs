@@ -1062,6 +1062,144 @@ pub async fn abrir(convocacao: &Convocacao) -> Result<Encontro, FalhaNoEncontro>
     })
 }
 
+/// **O anúncio de um `seeled` no ponto** (ADR 0079): o degrau 4 sozinho, sem
+/// escada, para quem já é o degrau 1 e quer ser achado pelo código.
+///
+/// Um servidor numa VPS tem IPv4 global e não precisa de apresentação para
+/// ser alcançado; quem chega com o **link completo** chega direto. Mas quem
+/// chega só com o código (`seele://CÓDIGO`) ou com um nome (`seele://nome`,
+/// que o serviço de contas resolve num código) não tem endereço nenhum: acha o
+/// servidor pelas marcas do código no ponto, e o ponto só conhece quem se
+/// registrou. Por isso o `seeled --anunciar` registra as marcas do servidor
+/// pelo `MORA3`, pelo próprio socket, com a impressão do certificado longo no
+/// `ATENDE` — a mesma [`Convocacao::para_servidor`] e o mesmo [`abrir`] do
+/// HOSPEDAR do app —, e **não** pede nada a roteador nenhum (UPnP, PCP): numa
+/// VPS não há roteador a pedir.
+///
+/// **Insiste.** O [`abrir`] desiste em [`PRAZO`], que é o certo para quem
+/// apertou HOSPEDAR e espera a sala abrir; um daemon que sobe com o ponto fora
+/// do ar ficaria sem código até reiniciar. Aqui a tentativa se repete, com a
+/// espera de [`espera_do_anuncio`], até o ponto responder. Depois, o encontro
+/// de pé reaviva o registro a cada 15 s, como sempre, e um ponto que reinicia
+/// volta a conhecer o servidor no próximo reavivar.
+///
+/// Só desiste do que não melhora esperando: o ponto aposentado e a caixa do
+/// ENC/3 já tomada (que é defeito de quem chamou).
+pub struct Anuncio {
+    tarefa: tokio::task::JoinHandle<()>,
+    estado: tokio::sync::watch::Receiver<EstadoDoAnuncio>,
+}
+
+/// Como está o [`Anuncio`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EstadoDoAnuncio {
+    /// Ainda não houve `MOROU`: a próxima tentativa sai na espera dita.
+    Tentando {
+        /// Quantas tentativas já falharam.
+        falhas: u32,
+        /// Por que a última não deu, na frase de [`FalhaNoEncontro`].
+        ultima: Option<String>,
+    },
+    /// O ponto viu o servidor neste endereço público, e o registro está de pé.
+    Anunciado {
+        /// O endereço público que o ponto viu (o do `MOROU`).
+        publico: SocketAddr,
+    },
+    /// Não há o que tentar de novo; o motivo, na frase de [`FalhaNoEncontro`].
+    Desistiu(String),
+}
+
+impl std::fmt::Debug for Anuncio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Anuncio")
+            .field("estado", &*self.estado.borrow())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Anuncio {
+    /// O estado, que muda a cada tentativa.
+    #[must_use]
+    pub fn estado(&self) -> tokio::sync::watch::Receiver<EstadoDoAnuncio> {
+        self.estado.clone()
+    }
+
+    /// Para de anunciar: o registro deixa de ser reavivado e some do ponto
+    /// quando o prazo dele vence.
+    pub fn parar(self) {
+        self.tarefa.abort();
+    }
+}
+
+impl Drop for Anuncio {
+    /// O encontro mora na tarefa; largar o anúncio a para, pelo motivo de
+    /// `Drop for Encontro`.
+    fn drop(&mut self) {
+        self.tarefa.abort();
+    }
+}
+
+/// A primeira espera entre duas tentativas do [`Anuncio`].
+pub const PRIMEIRA_ESPERA_DO_ANUNCIO: Duration = Duration::from_secs(5);
+
+/// A maior espera entre duas tentativas do [`Anuncio`]: cinco minutos, para um
+/// ponto que volta não esperar mais que isso por quem está na fila.
+pub const MAIOR_ESPERA_DO_ANUNCIO: Duration = Duration::from_secs(300);
+
+/// Quanto o [`Anuncio`] espera depois de `falhas` tentativas sem resposta:
+/// [`PRIMEIRA_ESPERA_DO_ANUNCIO`], dobrando, até [`MAIOR_ESPERA_DO_ANUNCIO`].
+#[must_use]
+pub fn espera_do_anuncio(falhas: u32) -> Duration {
+    let dobras = falhas.saturating_sub(1).min(16);
+    PRIMEIRA_ESPERA_DO_ANUNCIO
+        .saturating_mul(1 << dobras)
+        .min(MAIOR_ESPERA_DO_ANUNCIO)
+}
+
+/// Começa o [`Anuncio`] desta convocação, numa tarefa própria. Volta na hora.
+#[must_use]
+pub fn anunciar(convocacao: Convocacao) -> Anuncio {
+    let (escrita, estado) = tokio::sync::watch::channel(EstadoDoAnuncio::Tentando {
+        falhas: 0,
+        ultima: None,
+    });
+    let tarefa = tokio::spawn(async move {
+        let mut falhas = 0_u32;
+        let encontro = loop {
+            match abrir(&convocacao).await {
+                Ok(encontro) => break encontro,
+                Err(
+                    falha @ (FalhaNoEncontro::SemCaixa | FalhaNoEncontro::DominioDescontinuado),
+                ) => {
+                    tracing::warn!(%falha, "o anúncio no ponto desistiu");
+                    let _ = escrita.send(EstadoDoAnuncio::Desistiu(falha.to_string()));
+                    return;
+                }
+                Err(falha) => {
+                    falhas = falhas.saturating_add(1);
+                    let espera = espera_do_anuncio(falhas);
+                    tracing::info!(%falha, ?espera, "o ponto não viu este servidor; tento de novo");
+                    let _ = escrita.send(EstadoDoAnuncio::Tentando {
+                        falhas,
+                        ultima: Some(falha.to_string()),
+                    });
+                    tokio::time::sleep(espera).await;
+                }
+            }
+        };
+        tracing::info!(publico = %encontro.publico(), ponto = %convocacao.ponto, "anunciado no ponto");
+        let _ = escrita.send(EstadoDoAnuncio::Anunciado {
+            publico: encontro.publico(),
+        });
+        // O encontro vive enquanto esta tarefa vive: é ele que reaviva o
+        // registro e atende os `CHAMADO`s. Parar o anúncio aborta a tarefa e
+        // larga o encontro, que para a dele.
+        let _encontro = encontro;
+        std::future::pending::<()>().await;
+    });
+    Anuncio { tarefa, estado }
+}
+
 /// Registra as duas marcas em `alvo` até o `MOROU` da marca do servidor, ou
 /// até o ponto recusar. Repete a cada [`REPETICAO`] (um datagrama perdido não
 /// custa o degrau), e na hora com o cookie de um `DESAFIO`.
@@ -1578,9 +1716,19 @@ pub(crate) mod testes {
     async fn ponto_de_teste_com_resto(
         recusar: Option<encontro::Motivo>,
     ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno, Resto) {
+        let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        servir_o_ponto_de_teste(socket, recusar)
+    }
+
+    /// O corpo do [`ponto_de_teste`], num socket já ligado: o teste do
+    /// anúncio sobe o ponto numa porta que antes ficou calada.
+    fn servir_o_ponto_de_teste(
+        socket: tokio::net::UdpSocket,
+        recusar: Option<encontro::Motivo>,
+    ) -> (Arc<tokio::net::UdpSocket>, SocketAddr, Caderno, Resto) {
         let resto: Resto = Arc::default();
         let sobra = Arc::clone(&resto);
-        let socket = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let socket = Arc::new(socket);
         let onde = socket.local_addr().unwrap();
         let caderno: Caderno = Arc::new(std::sync::Mutex::new(Vec::new()));
         let anotador = Arc::clone(&caderno);
@@ -1623,6 +1771,119 @@ pub(crate) mod testes {
     /// O endereço como o socket do ponto o vê, em forma canônica.
     fn canonico(endereco: SocketAddr) -> SocketAddr {
         SocketAddr::new(endereco.ip().to_canonical(), endereco.port())
+    }
+
+    #[test]
+    fn a_espera_do_anuncio_dobra_ate_cinco_minutos() {
+        let esperas: Vec<u64> = (1..=9).map(|f| espera_do_anuncio(f).as_secs()).collect();
+        assert_eq!(esperas, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
+        assert_eq!(espera_do_anuncio(0), PRIMEIRA_ESPERA_DO_ANUNCIO);
+        assert_eq!(espera_do_anuncio(u32::MAX), MAIOR_ESPERA_DO_ANUNCIO);
+    }
+
+    /// **O anúncio insiste** (ADR 0079): um `seeled` que sobe com o ponto
+    /// calado não fica sem código até reiniciar. A primeira tentativa esgota o
+    /// prazo, a segunda acha o ponto que subiu na mesma porta, e o registro
+    /// fica de pé, com as duas marcas pelo `MORA3` e a impressão no `ATENDE`.
+    #[tokio::test]
+    async fn o_anuncio_insiste_ate_o_ponto_responder() {
+        let pelo = pelo().await;
+        let local = pelo.ponta.local_addr().port();
+        // A porta do ponto, calada: ninguém lê o que chega.
+        let calado = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let onde = calado.local_addr().unwrap();
+        let convocacao =
+            Convocacao::para_servidor(pelo.clone(), IMPRESSAO, escuta(&pelo), onde.to_string())
+                .unwrap();
+        let anuncio = anunciar(convocacao);
+        let mut estado = anuncio.estado();
+
+        let falhou = tokio::time::timeout(
+            PRAZO * 3,
+            estado.wait_for(|e| matches!(e, EstadoDoAnuncio::Tentando { falhas: 1, .. })),
+        )
+        .await
+        .expect("a primeira tentativa não terminou no prazo")
+        .unwrap()
+        .clone();
+        assert_eq!(
+            falhou,
+            EstadoDoAnuncio::Tentando {
+                falhas: 1,
+                ultima: Some(FalhaNoEncontro::SemResposta.to_string())
+            }
+        );
+
+        // O ponto sobe na mesma porta durante a espera.
+        drop(calado);
+        let socket = tokio::net::UdpSocket::bind(onde).await.unwrap();
+        let (ponto, _, caderno, _) = servir_o_ponto_de_teste(socket, None);
+
+        let anunciado = tokio::time::timeout(
+            PRIMEIRA_ESPERA_DO_ANUNCIO + PRAZO * 3,
+            estado.wait_for(|e| matches!(e, EstadoDoAnuncio::Anunciado { .. })),
+        )
+        .await
+        .expect("o anúncio não insistiu")
+        .unwrap()
+        .clone();
+        let EstadoDoAnuncio::Anunciado { publico } = anunciado else {
+            unreachable!()
+        };
+        assert_eq!(
+            publico.port(),
+            local,
+            "o público não é o do socket do servidor"
+        );
+
+        // De pé: um CHAMADO é atendido com a impressão do certificado longo.
+        let marcas = Marcas::do_servidor(IMPRESSAO).unwrap();
+        chamar(&ponto, publico, &chamado(marcas.escuta(), 7, Vec::new())).await;
+        let ate = tokio::time::Instant::now() + Duration::from_secs(2);
+        while atendes(&caderno).is_empty() && tokio::time::Instant::now() < ate {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let atende = atendes(&caderno)
+            .pop()
+            .expect("o anunciado não atendeu o CHAMADO");
+        assert_eq!(
+            atende.impressao,
+            seele_proto::codigo_do_servidor::impressao_de_hex(IMPRESSAO),
+            "o ATENDE do anunciado não disse a impressão do certificado longo"
+        );
+
+        // Parar larga o encontro e devolve a caixa do ENC/3.
+        anuncio.parar();
+        let ate = tokio::time::Instant::now() + Duration::from_secs(1);
+        while pelo.enc.try_lock().is_err() && tokio::time::Instant::now() < ate {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            pelo.enc.try_lock().is_ok(),
+            "parar o anúncio não largou a caixa do ENC/3"
+        );
+    }
+
+    #[tokio::test]
+    async fn o_anuncio_desiste_do_ponto_aposentado() {
+        let pelo = pelo().await;
+        let aposentado = format!("{}:8384", seele_proto::encontro::PONTOS_LEGADOS[0]);
+        let convocacao =
+            Convocacao::para_servidor(pelo.clone(), IMPRESSAO, escuta(&pelo), aposentado).unwrap();
+        let anuncio = anunciar(convocacao);
+        let mut estado = anuncio.estado();
+        let fim = tokio::time::timeout(
+            Duration::from_secs(2),
+            estado.wait_for(|e| matches!(e, EstadoDoAnuncio::Desistiu(_))),
+        )
+        .await
+        .expect("o anúncio não desistiu do ponto aposentado")
+        .unwrap()
+        .clone();
+        assert_eq!(
+            fim,
+            EstadoDoAnuncio::Desistiu(FalhaNoEncontro::DominioDescontinuado.to_string())
+        );
     }
 
     #[tokio::test]

@@ -55,6 +55,7 @@ async fn main() -> Result<()> {
     let mut proprietario = None;
     let mut nuvem = None;
     let mut cego = false;
+    let mut anunciar = false;
     let mut posicionais = Vec::new();
     let mut resto = argumentos.iter();
     while let Some(argumento) = resto.next() {
@@ -64,6 +65,11 @@ async fn main() -> Result<()> {
                     .next()
                     .context("`--nuvem` precisa do arquivo da nuvem")?,
             ));
+        } else if argumento == "--anunciar" {
+            // O anúncio no ponto (ADR 0079): só o degrau 4, para ser achado
+            // pelo código e pelo nome. Sem a flag, nenhum pacote sai daqui
+            // para ponto de encontro nenhum.
+            anunciar = true;
         } else if argumento == "--cego" {
             // O servidor cego (ADR 0076): nasce cego, gravado no banco.
             cego = true;
@@ -140,6 +146,16 @@ async fn main() -> Result<()> {
         }
     }
     println!("certificate fingerprint: {}", server.fingerprint());
+
+    // **O anúncio no ponto** (ADR 0079), só com `--anunciar`: as marcas do
+    // código pelo `MORA3`, pelo socket do servidor, no ponto padrão ou no do
+    // `$SEELE_ENCONTRO`. O `seeled` continua sem subir a escada: nada de UPnP
+    // nem PCP. O anúncio vive até o fim do `main`.
+    let _anuncio = if anunciar {
+        anunciar_no_ponto(&server, bound)
+    } else {
+        None
+    };
     println!();
     println!("TOFU (ADR 0003): a client pins this on first contact and refuses");
     println!("to connect silently if it ever changes. Read it out over another");
@@ -174,6 +190,42 @@ async fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Começa o anúncio no ponto (ADR 0079) e diz o código a quem lê o terminal.
+///
+/// `None` quando não há o que anunciar: `$SEELE_ENCONTRO=nao`, ou uma
+/// impressão que não forma marca (só nos testes).
+fn anunciar_no_ponto(
+    server: &seele_server::Daemon,
+    bound: SocketAddr,
+) -> Option<seele_server::alcance::encontro::Anuncio> {
+    use seele_server::alcance::encontro;
+    let enc = server.mensagens_enc()?;
+    let pelo = encontro::PeloServidor {
+        ponta: server.ponta(),
+        enc,
+    };
+    let escuta = seele_server::alcance::Escuta::nova(bound.port(), server.pilha());
+    let Some(convocacao) =
+        encontro::Convocacao::com_o_ponto_padrao(pelo, server.fingerprint(), escuta)
+    else {
+        println!();
+        println!(
+            "  --anunciar: sem ponto de encontro (${}), nada anunciado.",
+            encontro::VARIAVEL
+        );
+        return None;
+    };
+    println!();
+    println!("anunciando no ponto {}", convocacao.ponto);
+    if let Some(codigo) =
+        seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(server.fingerprint())
+    {
+        println!("  código do servidor: {codigo}");
+        println!("  convite curto:      seele://{codigo}");
+    }
+    Some(encontro::anunciar(convocacao))
 }
 
 /// Quanto o `seeled` espera as sessões se despedirem antes de fechar a porta.
@@ -327,6 +379,7 @@ fn uso() {
     println!("  seeled --proprietario <impressão>  declara o dono (a impressão da chave dele)");
     println!("  seeled --nuvem <arquivo>       a voz e a tela pela nuvem (o arquivo da Cloudflare do app)");
     println!("  seeled --cego                  nasce cego: o conteúdo chega cifrado e a máquina não lê (ADR 0076)");
+    println!("  seeled --anunciar              anuncia o servidor no ponto, para o código e o nome o acharem (ADR 0079)");
     println!("  seeled senha <senha>           exige esta senha para entrar");
     println!("  seeled senha --remover         volta a aceitar qualquer um");
     println!("  seeled convite [para quem]     gera um convite de uso único");
@@ -769,6 +822,37 @@ mod testes {
                  `Hospedagem::iniciar_com_o_ponto_padrao` ou `Convocacao::com_o_ponto_padrao`"
             );
         }
+    }
+
+    #[test]
+    fn o_anuncio_no_ponto_so_sai_com_a_flag() {
+        // ADR 0079: o `seeled` anuncia no ponto só com `--anunciar`, e pelo
+        // ponto padrão (ou o do ambiente), nunca pela escada. As agulhas vêm
+        // partidas para não casarem com este texto.
+        let fonte: String = include_str!("main.rs")
+            .lines()
+            .filter(|linha| !linha.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let corpo = fonte
+            .split_once("async fn main(")
+            .and_then(|(_, depois)| depois.split_once("\n}\n"))
+            .map(|(corpo, _)| corpo)
+            .expect("o `main` do `seeled` está neste arquivo");
+        let chamada = concat!("anunciar_no_", "ponto(");
+        assert_eq!(corpo.matches(chamada).count(), 1);
+        let antes = corpo.split_once(chamada).map(|(antes, _)| antes).unwrap();
+        assert!(
+            antes.trim_end().ends_with(concat!("if anun", "ciar {")),
+            "o anúncio no ponto saiu do `if anunciar`: um `seeled` sem a flag falaria com o ponto"
+        );
+        assert!(!corpo.contains(concat!("Escada::", "subir(")));
+        let funcao = fonte
+            .split_once(concat!("fn anunciar_no_", "ponto("))
+            .and_then(|(_, depois)| depois.split_once("\n}\n"))
+            .map(|(corpo, _)| corpo)
+            .unwrap();
+        assert!(funcao.contains(concat!("Convocacao::com_o_", "ponto_padrao(")));
     }
 
     #[test]
