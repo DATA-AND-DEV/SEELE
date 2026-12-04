@@ -218,6 +218,29 @@ sudo -u seele env SEELE_DB=/var/lib/seele/seele.db seeled convite "nome da pesso
 
 Cada convite vale uma vez só, por sete dias.
 
+## Espaço dos anexos
+
+Os arquivos que as pessoas mandam ficam guardados na VPS, mas com teto: **1 GB
+por padrão** (1 GiB). Ao encher, o anexo mais antigo sai para o novo entrar, e
+a mensagem dele continua lá, dizendo que o arquivo expirou. O servidor nunca
+passa do teto. Um arquivo sozinho pode ter até 1/16 do teto (64 MB com o
+padrão), para que um envio grande não apague o histórico de todo mundo de uma
+vez.
+
+Para ver o teto, ou mudar (por exemplo para 5 GB), rode com o usuário do
+serviço e reinicie para valer:
+
+```sh
+sudo -u seele env SEELE_DB=/var/lib/seele/seele.db seeled anexos      # mostra
+sudo -u seele env SEELE_DB=/var/lib/seele/seele.db seeled anexos 5G   # muda
+sudo systemctl restart seeled
+```
+
+Aceita `G`, `M` ou um número de bytes; `5G` são 5 GiB, com 320 MB por arquivo.
+Escolha um número que caiba no disco com folga: uma VPS de 25 GB aguenta 5G sem
+aperto. Se baixar o teto abaixo do que já está guardado, os anexos mais antigos
+que não couberem saem quando o servidor subir de novo, e o comando avisa antes.
+
 ## Cópia de segurança
 
 O servidor faz a cópia sem precisar ser desligado:
