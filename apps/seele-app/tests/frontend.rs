@@ -34423,3 +34423,110 @@ fn o_perfil_que_chega_da_conta_chega_a_tela_e_salvar_leva_a_conta() {
         );
     }
 }
+
+/// **Os pedidos dos três MODs oficiais à casca, na 2.0.2** (ESTILO 5.0.1, MESA
+/// 5.1.0 e MULTIPLAYER 1.1.0). A prova de comportamento é a bancada
+/// `bancada/mods-oficiais-na-ui.cjs`, no navegador, com os três; aqui fica o
+/// guarda de cada conserto no texto, e a folha das consultas rodada no `node`.
+#[test]
+fn os_pedidos_dos_mods_oficiais_a_casca_da_2_0_2_tem_guarda() {
+    let regiao = without_comments(&read("ui/mods-regiao.js"));
+
+    // 1. O `arquivo` diz o tipo de verdade: o `.mrpack` não sai «(imagem)».
+    let arquivo = body_of(&regiao, "  atualizarArquivo(elem, plano) {");
+    assert!(
+        arquivo.contains("NOMES_DOS_PAPEIS[p]")
+            && !arquivo.contains("p === \"som\" ? \"som\" : \"imagem\""),
+        "`atualizarArquivo` voltou a chamar de «imagem» todo papel que não é som:\n{arquivo}"
+    );
+    assert!(
+        regiao.contains("pack: \"modpack\""),
+        "o papel `pack` perdeu o nome na tela (`NOMES_DOS_PAPEIS`)"
+    );
+
+    // 2. Vinte e quatro entre a fileira de abas e o painel, como as Configurações.
+    let controles = without_comments(&read("ui/mods-controles.css"));
+    let tiras = controles
+        .split("\n.regiao-de-mod-tiras {")
+        .nth(1)
+        .and_then(|resto| resto.split('}').next())
+        .expect("a regra `.regiao-de-mod-tiras`");
+    assert!(
+        tiras.contains("margin-bottom: 24px"),
+        "as abas voltaram a encostar no conteúdo:\n{tiras}"
+    );
+
+    // 4. A coluna do diálogo largo: as abas do primeiro nível sobem para ela, e
+    //    sem navegação a coluna não é reservada.
+    let superficies = without_comments(&read("ui/mods-superficies.js"));
+    let montar = body_of(&superficies, "  montar(conteudo) {");
+    assert!(
+        montar.contains("this.arrumarANavegacao();"),
+        "a superfície não arruma a navegação depois de desenhar:\n{montar}"
+    );
+    let abas = body_of(&regiao, "  atualizarAbas(elem, plano) {");
+    assert!(
+        abas.contains("TIRAS_DAS_ABAS.get(elem)"),
+        "`atualizarAbas` procura as tiras só dentro do nó, e as que subiram para a coluna param de responder:\n{abas}"
+    );
+    let css = without_comments(&read("ui/mods-superficies.css"));
+    assert!(
+        css.contains(".dialogo-de-mod[data-apresentacao=\"tela\"][data-navegacao=\"nenhuma\"] {")
+            && css.contains("> .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras {"),
+        "o diálogo largo perdeu a navegação na coluna ou a faixa sem coluna"
+    );
+
+    // 5. O palco da chamada tem o recuo da grade e a folga antes da barra.
+    let chamada = without_comments(&read("ui/tela-chamada.css"));
+    let miolo = chamada
+        .split("\n.palco-de-mods-miolo {")
+        .nth(1)
+        .and_then(|resto| resto.split('}').next())
+        .expect("a regra `.palco-de-mods-miolo`");
+    assert!(
+        miolo.contains("padding: 16px 24px") && miolo.contains("overflow: auto"),
+        "o palco dos MODs voltou a colar na borda ou a não rolar por dentro:\n{miolo}"
+    );
+
+    // 6. A marca de traços da 0.19 saiu do diálogo, do JS e do CSS.
+    assert!(
+        !superficies.contains("marcaDoSeele") && !css.contains("superficie-de-mod-marca"),
+        "a marca de traços da 0.19 voltou ao diálogo dos MODs"
+    );
+
+    // 3. A consulta vence o estilo do nó (em linha), menos na letra.
+    let dir = app_dir().join("ui");
+    let script = r#"
+const vm = require("node:vm");
+const fs = require("node:fs");
+const path = require("node:path");
+const ctx = vm.createContext({ console });
+vm.runInContext(fs.readFileSync(path.join(process.env.SEELE_UI_DIR, "mods-estilos.js"), "utf8"), ctx, { filename: "mods-estilos.js" });
+const folha = vm.runInContext(`folhaDeClassesDeMod("s1", { fichas: { base: { direcao: "linha" }, consultas: [{ ateLargura: 560, estilo: { direcao: "coluna", corpo: 14 } }] } })`, ctx);
+const consulta = folha.split("\n").find((l) => l.startsWith("@container"));
+const base = folha.split("\n").find((l) => !l.startsWith("@container"));
+const falhas = [];
+if (!consulta || !/flex-direction:column !important/.test(consulta)) falhas.push("a consulta não vence o estilo em linha: " + consulta);
+if (!consulta || /font-size:[^;}]*!important/.test(consulta)) falhas.push("a letra da consulta fura o piso de campo do celular: " + consulta);
+if (!base || /!important/.test(base)) falhas.push("a base da classe ganhou !important: " + base);
+if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
+"#;
+    let saida = match std::process::Command::new("node")
+        .args(["-e", script])
+        .env("SEELE_UI_DIR", &dir)
+        .output()
+    {
+        Ok(saida) => saida,
+        Err(erro) if std::env::var_os("CI").is_none() => {
+            eprintln!("sem `node` ({erro}): o guarda das consultas não rodou");
+            return;
+        }
+        Err(erro) => panic!("o CI tem `node`, e ele não subiu: {erro}"),
+    };
+    assert!(
+        saida.status.success(),
+        "as consultas das classes:\n{}{}",
+        String::from_utf8_lossy(&saida.stdout),
+        String::from_utf8_lossy(&saida.stderr)
+    );
+}
