@@ -574,6 +574,17 @@ const PAPEIS_DE_ARQUIVO = Object.freeze({
   pack: Object.freeze(["mrpack"]),
 });
 
+/**
+ * As tiras (`role=tablist`) de cada `abas`, e a volta. Quase sempre elas são o
+ * primeiro filho do nó; no diálogo largo, as do primeiro nível moram na coluna
+ * da esquerda, como a navegação das Configurações (`mods-superficies.js`).
+ */
+const TIRAS_DAS_ABAS = new WeakMap();
+const ABAS_DAS_TIRAS = new WeakMap();
+
+/** Como cada papel se diz na tela, ao lado do botão: «(som · até 8 MB)». */
+const NOMES_DOS_PAPEIS = Object.freeze({ imagem: "imagem", som: "som", pack: "modpack" });
+
 /** O teto do pack (`seele_proto::pack::TETO_DO_PACK`). */
 const TETO_DO_PACK = 64 * 1024 * 1024;
 
@@ -1698,10 +1709,15 @@ class RegiaoDeMod {
     }
     // Os tipos e o teto ficam legíveis na própria tela, e não só no diálogo do
     // sistema: quem decide se tem o arquivo decide **antes** de abrir o seletor.
+    // **Cada papel com o nome dele** (2.0.2): o `p === "som" ? "som" : "imagem"`
+    // de antes chamava de «imagem» tudo o que não era som, e o `.mrpack` do
+    // MULTIPLAYER saía «(imagem)». O pack sozinho diz também o teto do produto
+    // (64 MiB), que vale mesmo sem `limiteDeBytes`: é o que o Rust recusa.
     const papeis = papeisDeArquivo(plano.no);
-    const teto = tetoDeArquivo(plano.no);
+    const soPack = papeis.length > 0 && papeis.every((p) => p === "pack");
+    const teto = tetoDeArquivo(plano.no) || (soPack ? TETO_DO_PACK : 0);
     const exigencia = [
-      papeis.length ? papeis.map((p) => (p === "som" ? "som" : "imagem")).join(" ou ") : "",
+      papeis.length ? papeis.map((p) => NOMES_DOS_PAPEIS[p] ?? "arquivo").join(" ou ") : "",
       teto ? (teto >= 1024 * 1024 ? `até ${Math.round(teto / 1024 / 1024)} MB` : `até ${Math.round(teto / 1024)} KB`) : "",
     ].filter(Boolean).join(" · ");
     if (exigencia) elem.dataset.exigencia = exigencia;
@@ -2667,12 +2683,20 @@ class RegiaoDeMod {
     tiras.setAttribute("role", "tablist");
     const palco = elemento("div", "regiao-de-mod-palco");
     elem.append(tiras, palco);
+    // As tiras podem sair de dentro de `elem`: o diálogo largo as leva para a
+    // coluna da esquerda (`arrumarANavegacao`, em `mods-superficies.js`). Os
+    // dois mapas são o caminho de ida e de volta que não depende de onde elas
+    // estão na árvore.
+    TIRAS_DAS_ABAS.set(elem, tiras);
+    ABAS_DAS_TIRAS.set(tiras, elem);
     const aoTeclar = (evento) => {
       const botoes = Array.from(tiras.querySelectorAll("[role=\"tab\"]"));
       const atual = botoes.indexOf(document.activeElement);
       if (atual < 0) return;
-      const passo = evento.key === "ArrowRight" ? 1
-        : evento.key === "ArrowLeft" ? -1
+      // As setas de baixo e de cima valem também: na coluna do diálogo largo
+      // as abas ficam uma embaixo da outra (`aria-orientation`).
+      const passo = evento.key === "ArrowRight" || evento.key === "ArrowDown" ? 1
+        : evento.key === "ArrowLeft" || evento.key === "ArrowUp" ? -1
           : evento.key === "Home" ? -atual
             : evento.key === "End" ? botoes.length - 1 - atual
               : 0;
@@ -2688,7 +2712,7 @@ class RegiaoDeMod {
   }
 
   atualizarAbas(elem, plano) {
-    const tiras = elem.querySelector(".regiao-de-mod-tiras");
+    const tiras = TIRAS_DAS_ABAS.get(elem) ?? elem.querySelector(".regiao-de-mod-tiras");
     const palco = elem.querySelector(".regiao-de-mod-palco");
     if (!tiras || !palco) return;
     const abas = plano.dentro.filter((p) => p.forma === "aba");

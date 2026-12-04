@@ -123,11 +123,6 @@
   font-weight: 600;
 }
 
-/* A marca de traços da 0.19 no alto do modal (`marcaDoSeele`, em
-   `mods-superficies.js`) saiu do desenho: o selo de origem diz de quem é a
-   janela, e a moldura é a do produto. */
-.superficie-de-mod-marca { display: none; }
-
 /* Tudo o que o renderer monta dentro de uma superfície passa por esta classe.
    Ela é a régua de espaçamento padrão — e só a padrão: um nó com `estilo`
    próprio a sobrescreve, que é o ponto inteiro da API nova. */
@@ -499,7 +494,67 @@
   padding: 16px 32px;
 }
 
-/* Janela estreita: a coluna vira a faixa de cima, com o ✕ à direita. */
+/* **A coluna é a navegação** (2.0.2): as abas do primeiro nível do MOD sobem
+   para ela (`arrumarANavegacao`, em `mods-superficies.js`) e se desenham como
+   as seções das Configurações (`.server-secao`): uma embaixo da outra, 44 px
+   de alvo, 12 px de canto, a atual no vidro com a borda do controle. O
+   sublinhado laranja é o da fileira; na coluna a atual é dita pelo fundo,
+   pela borda, pela cor e pelo peso. */
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras {
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 12px -12px 0;
+  overflow: hidden auto;
+  border-bottom: 0;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira {
+  justify-content: flex-start;
+  margin: 0;
+  padding: 8px 12px;
+  border: var(--seele-b) solid transparent;
+  border-radius: 12px;
+  color: color-mix(in srgb, var(--seele-osso) 85%, var(--seele-negro-painel));
+  text-align: left;
+  white-space: normal;
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira:not(:disabled):hover {
+  background: var(--seele-controle);
+  color: var(--seele-osso);
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira[aria-selected="true"] {
+  border-color: var(--seele-controle-borda);
+  background: var(--seele-controle-hover);
+  color: var(--seele-osso);
+}
+
+.dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira:focus-visible {
+  border-radius: 12px;
+}
+
+/* **Sem navegação, sem coluna** (2.0.2, pedido do ESTILO): um diálogo largo de
+   uma seção só deixava 220 px vazios abaixo do título. Aí, como na janela
+   estreita, o título e a origem são a faixa de cima, com o ✕ à direita. */
+.dialogo-de-mod[data-apresentacao="tela"][data-navegacao="nenhuma"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.dialogo-de-mod[data-apresentacao="tela"][data-navegacao="nenhuma"] > .dialogo-de-mod-cabecalho {
+  grid-row: 1;
+  gap: 6px;
+  padding: 24px 64px 20px 32px;
+  border-right: 0;
+  border-bottom: var(--seele-b) solid var(--seele-linha);
+}
+.dialogo-de-mod[data-apresentacao="tela"][data-navegacao="nenhuma"] > .dialogo-de-mod-corpo { grid-column: 1; grid-row: 2; }
+.dialogo-de-mod[data-apresentacao="tela"][data-navegacao="nenhuma"] > .dialogo-de-mod-rodape { grid-column: 1; grid-row: 3; }
+
+/* Janela estreita: a coluna vira a faixa de cima, com o ✕ à direita; as abas
+   que subiram para ela voltam a ser a fileira sublinhada, no pé da faixa. */
 @media (max-width: 860px) {
   .dialogo-de-mod[data-apresentacao="tela"] {
     grid-template-columns: minmax(0, 1fr);
@@ -511,6 +566,30 @@
     padding: 16px 64px 16px 24px;
     border-right: 0;
     border-bottom: var(--seele-b) solid var(--seele-linha);
+  }
+  .dialogo-de-mod[data-apresentacao="tela"]:has(> .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras) > .dialogo-de-mod-cabecalho {
+    padding-bottom: 0;
+  }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras {
+    flex-direction: row;
+    gap: 4px;
+    margin: 6px 0 0;
+    overflow: auto hidden;
+    border-bottom: 0;
+  }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira,
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira:not(:disabled):hover,
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira[aria-selected="true"] {
+    margin-bottom: -1px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    white-space: nowrap;
+  }
+  .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-cabecalho > .regiao-de-mod-tiras > .regiao-de-mod-tira[aria-selected="true"] {
+    border-bottom-color: var(--seele-laranja-nerv);
   }
   .dialogo-de-mod[data-apresentacao="tela"] .dialogo-de-mod-titulo { font-size: var(--seele-t-titulo); }
   .dialogo-de-mod[data-apresentacao="tela"] > .dialogo-de-mod-corpo { grid-column: 1; grid-row: 2; padding: 24px; }

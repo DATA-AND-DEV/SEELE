@@ -349,30 +349,10 @@ function devolverSuperficie(raiz) {
 const LARGURA_DE_TELA = 800;
 
 /**
- * A marca do SEELE (o quadrado cheio, o vazado e o traço), a mesma dos
- * modais do produto (`maquina-logo` em `index.html`). Só desenho: escondida
- * do leitor de tela, que já ouve a origem ao lado.
+ * As formas que só arrumam os filhos, e que as abas do primeiro nível podem
+ * atravessar até a coluna do diálogo largo (`arrumarANavegacao`).
  */
-function marcaDoSeele() {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("class", "superficie-de-mod-marca");
-  svg.setAttribute("viewBox", "0 0 96 96");
-  svg.setAttribute("width", "24");
-  svg.setAttribute("height", "24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("focusable", "false");
-  const parte = (tipo, classe, atributos) => {
-    const no = document.createElementNS(ns, tipo);
-    no.setAttribute("class", classe);
-    for (const [nome, valor] of Object.entries(atributos)) no.setAttribute(nome, valor);
-    svg.append(no);
-  };
-  parte("rect", "superficie-de-mod-marca-cheio", { x: "12", y: "12", width: "24", height: "24" });
-  parte("rect", "superficie-de-mod-marca-vazio", { x: "62", y: "62", width: "20", height: "20" });
-  parte("path", "superficie-de-mod-marca-traco", { d: "M34 34L62 62" });
-  return svg;
-}
+const FORMAS_QUE_SO_EMPILHAM = new Set(["pilha", "caixa", "linha", "grade", "formulario"]);
 
 /** Os tipos de superfície, e o que cada um exige do host. */
 const TIPOS_DE_SUPERFICIE = Object.freeze({
@@ -634,10 +614,7 @@ class SuperficieDeMod {
     const prefixo = this.tipo === "pagina" ? "pagina-de-mod"
       : this.tipo === "painel" || this.tipo === "folha" ? `${this.tipo}-de-mod` : "dialogo-de-mod";
     const cabeca = elemento("header", `${prefixo}-cabecalho`);
-    // **A marca do produto na linha de cima do modal** (0.19), como nos
-    // modais do próprio app (o aceite dos MODs, o da máquina): a moldura é do
-    // SEELE, e a marca diz isso antes da origem. Desenhada aqui, e não pelo MOD.
-    if (eDialogo) cabeca.append(marcaDoSeele());
+    this.cabeca = cabeca;
     // **Duas classes, e a primeira é a que dá a tipografia.** O título de uma
     // superfície é cartela — Saira Condensed em caixa alta, como o da
     // moderação e o da configuração —, e o que muda entre página, painel e
@@ -879,11 +856,54 @@ class SuperficieDeMod {
     this.declaracao = conteudo;
     const tinhaFoco = this.raiz.contains?.(document.activeElement);
     const recusados = this.renderer.aplicar(conteudo);
+    this.arrumarANavegacao();
     // Salvar pode desabilitar o botão focado. O navegador então deixa o foco
     // no documento; devolver à superfície mantém Tab e Escape operantes.
     if (tinhaFoco && (!this.raiz.contains(document.activeElement)
       || document.activeElement?.disabled)) this.focarPrimeiro();
     return recusados;
+  }
+
+  /**
+   * **A coluna do diálogo largo é a navegação dele** (2.0.2, pedido do
+   * ESTILO): a tela tem a coluna de 220 px das Configurações, e com só o
+   * título e a origem ela ficava vazia do meio para baixo.
+   *
+   * As abas do primeiro nível do MOD — as que não moram dentro de uma lista,
+   * de um cartão ou de outra aba — sobem para a coluna, como as seções das
+   * Configurações, uma embaixo da outra. Elas continuam as mesmas tiras, com
+   * os mesmos ouvintes e o mesmo `falar`: o renderer as acha pelo mapa
+   * (`TIRAS_DAS_ABAS`), e não por onde elas estão. Sem abas assim, a coluna
+   * não é reservada: o título e a origem viram a faixa de cima, como na
+   * janela estreita (`data-navegacao`, em `mods-superficies.css`).
+   *
+   * Roda depois de cada desenho: as abas que saíram do corpo (o nó dono foi
+   * desmontado) saem da coluna junto, e as novas sobem.
+   */
+  arrumarANavegacao() {
+    if (!this.emTela || !this.cabeca) return;
+    const atual = this.navegacaoNaColuna;
+    if (atual && !this.corpo.contains(ABAS_DAS_TIRAS.get(atual) ?? null)) {
+      atual.remove();
+      this.navegacaoNaColuna = null;
+    }
+    if (!this.navegacaoNaColuna) {
+      const tiras = [...this.corpo.querySelectorAll(".regiao-de-mod-tiras")].find((t) => {
+        for (let no = ABAS_DAS_TIRAS.get(t)?.parentElement; no && no !== this.corpo; no = no.parentElement) {
+          const forma = no.dataset?.forma;
+          if (forma && !FORMAS_QUE_SO_EMPILHAM.has(forma)) return false;
+        }
+        return ABAS_DAS_TIRAS.has(t);
+      });
+      if (tiras) {
+        this.cabeca.insertBefore(tiras, this.botaoDeSaida ?? null);
+        this.navegacaoNaColuna = tiras;
+      }
+    }
+    const tiras = this.navegacaoNaColuna;
+    if (tiras) tiras.setAttribute("aria-orientation", "vertical");
+    const navegacao = tiras ? "abas" : "nenhuma";
+    if (this.raiz.dataset.navegacao !== navegacao) this.raiz.dataset.navegacao = navegacao;
   }
 
   /**
