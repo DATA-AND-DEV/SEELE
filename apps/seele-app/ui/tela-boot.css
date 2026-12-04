@@ -1359,6 +1359,50 @@
   color: var(--seele-osso-apagado);
 }
 
+/* ---------- onde o servidor roda (preparar) ----------
+   O mesmo desenho de QUEM PODE ENTRAR, com as duas opções lado a lado quando cabem. A VPS do SEELE desabilitada fica à vista, apagada, com
+   o selo; o cursor diz que ela não se escolhe, e a linha de baixo diz por quê. Com a VPS escolhida, a versão e a porta deste computador saem
+   de cena (`data-onde="vps"` na tela): quem hospeda é a frota. */
+.preparar-onde-opcoes { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+.preparar-onde-vps .preparar-porta-nome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.preparar-onde-selo {
+  font-family: var(--seele-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border: 1px solid var(--seele-laranja-nerv);
+  border-radius: var(--seele-raio-miudo);
+  color: var(--seele-laranja-claro);
+  white-space: nowrap;
+}
+
+.preparar-onde-vps:has(input:disabled) {
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.preparar-onde-vps:has(input:disabled) input { cursor: not-allowed; }
+
+.preparar-onde-vps:has(input:disabled) .preparar-porta-nome { color: var(--seele-osso-apagado); }
+
+.preparar-onde-vps:has(input:disabled) .preparar-onde-selo {
+  border-style: dashed;
+  border-color: var(--seele-linha-forte);
+  color: var(--seele-osso-apagado);
+}
+
+#tela-preparar[data-onde="vps"] .preparar-porta,
+#tela-preparar[data-onde="vps"] #preparar-versoes { display: none; }
+
 /* Os dois campos lado a lado quando cabem, o MOSTRAR ao lado deles, e a regra e a recusa na linha inteira, abaixo. Estreito, empilham. */
 .preparar-senha-campos {
   display: flex;
@@ -1388,11 +1432,13 @@
   margin: 0;
 }
 
-/* Largo: a identidade e quem pode entrar empilham na coluna da esquerda, e a versão ocupa a da direita, de cima a baixo. */
+/* Largo: onde o servidor roda ocupa a linha de cima inteira; a identidade e quem pode entrar empilham na coluna da esquerda, e a versão
+   ocupa a da direita, de cima a baixo. */
 @media (min-width: 901px) {
-  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) .preparar-identidade { grid-column: 1; grid-row: 1; }
-  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) .preparar-porta { grid-column: 1; grid-row: 2; }
-  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) #preparar-versoes { grid-column: 2; grid-row: 1 / span 2; }
+  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) .preparar-onde { grid-column: 1 / -1; grid-row: 1; }
+  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) .preparar-identidade { grid-column: 1; grid-row: 2; }
+  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) .preparar-porta { grid-column: 1; grid-row: 3; }
+  #tela-preparar .area-grade:not(:has(#preparar-do-novo[hidden])) #preparar-versoes { grid-column: 2; grid-row: 2 / span 2; }
 }
 
 #tela-preparar #preparar-lista-versoes .server-dispositivo {

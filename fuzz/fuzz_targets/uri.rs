@@ -15,8 +15,8 @@
 
 use libfuzzer_sys::fuzz_target;
 use seele_proto::uri::{
-    analisar, analisar_no_navegador, codigo_do_link, link_curto_do_texto, ErroDoLinkCurto,
-    LIMITE_DE_ALVOS,
+    analisar, analisar_no_navegador, codigo_do_link, convite_por_nome_do_texto,
+    link_curto_do_texto, ErroDoLinkCurto, LIMITE_DE_ALVOS,
 };
 
 /// A origem dos testes, de mentira, e não a do produto
@@ -71,6 +71,40 @@ fuzz_target!(|dados: &[u8]| {
                         None | Some(Err(ErroDoLinkCurto::MisturaComEndereco))
                     ),
                     "um convite com endereço virou código: {texto}"
+                );
+            }
+        }
+    }
+
+    // **O convite por nome** (emenda de 03/12/2026): o que o SEELE escreve
+    // dele volta igual, e um texto nunca é nome e código ao mesmo tempo.
+    if let Some(Ok(lido)) = convite_por_nome_do_texto(texto) {
+        assert!(
+            link_curto_do_texto(texto, ORIGEM).is_none(),
+            "um texto virou nome e código: {texto}"
+        );
+        let escrito = lido
+            .link_do_app()
+            .expect("o nome aceito tem um token que a leitura aceita");
+        let relido = convite_por_nome_do_texto(&escrito)
+            .expect("o convite por nome que o SEELE escreve é um nome")
+            .expect("e ele se abre");
+        assert_eq!(relido, lido);
+    }
+
+    // **Nenhum convite com endereço vira nome**: com impressão, outros
+    // endereços, bilhete ou porta, o `seele://` nunca é lido como nome.
+    if texto.trim().starts_with("seele://") {
+        if let Ok(convite) = analisar(texto) {
+            let com_endereco = convite.impressao_digital.is_some()
+                || !convite.alternativos.is_empty()
+                || convite.bilhete.is_some()
+                || convite.alvo.contains(':')
+                || convite.alvo.contains('.');
+            if com_endereco {
+                assert!(
+                    convite_por_nome_do_texto(texto).is_none(),
+                    "um convite com endereço virou nome: {texto}"
                 );
             }
         }

@@ -388,6 +388,21 @@ pub unsafe extern "C" fn entrada_ler(ptr: *const u8, len: usize) -> u32 {
     dizer(lida.to_string().into_bytes(), 0)
 }
 
+/// **A conferência de um nome resolvido** ([`crate::nome_conferido`]): 0 com
+/// `{"nome", "codigo", "convite_curto"}`, ou 1 com `{"erro"}`.
+///
+/// # Safety
+///
+/// `ptr` e `len` como em [`entrada`].
+#[no_mangle]
+pub unsafe extern "C" fn nome_conferir(ptr: *const u8, len: usize) -> u32 {
+    // SAFETY: repassa o contrato desta função ao de `entrada`.
+    let bytes = unsafe { entrada(ptr, len) };
+    let lido = crate::nome_conferido(std::str::from_utf8(bytes).unwrap_or(""));
+    let codigo = u32::from(lido.get("erro").is_some());
+    dizer(lido.to_string().into_bytes(), codigo)
+}
+
 /// **O link curto do endereço da página** (ADR 0069, [`crate::link_curto`]),
 /// lido contra a origem do produto, como o [`analisar_link`]: o fragmento
 /// `#XXXXX-XXXXX-XXXXX-XXXXX?convite=…&room=…&v=…`. Devolve 0 com

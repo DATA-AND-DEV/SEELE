@@ -23,6 +23,10 @@
 
 mod cliente;
 pub mod identidades;
+pub mod nomes;
+pub mod premium;
+#[cfg(test)]
+pub(crate) mod servidor_falso;
 pub mod sincronia;
 
 use std::path::{Path, PathBuf};
@@ -44,6 +48,14 @@ pub use seele_conta::senha::PARAMETROS;
 pub use seele_conta::{listas, Aleatorio as FonteDeAcaso};
 
 use cliente::Cliente;
+
+/// Um endereço de serviço que serve (`https://`, ou `http://` só neste
+/// aparelho), sem a barra do fim: a régua do serviço de contas, usada também
+/// pelos clientes da frota e do retransmissor do SEELE.
+#[must_use]
+pub(crate) fn url_que_serve(url: &str) -> Option<String> {
+    cliente::url_valida(url)
+}
 
 /// O endereço do serviço de contas do projeto (`docs/implantar-contas.md`).
 /// Quem sobe o próprio troca em CONFIGURAÇÕES › CONTA.
@@ -289,6 +301,8 @@ pub struct Conta {
     config: ConfigDaConta,
     caminho: PathBuf,
     disco: Mutex<EmDisco>,
+    /// O Premium desta conta, **só na memória** ([`premium`]).
+    premium: premium::NaMemoria,
 }
 
 impl std::fmt::Debug for Conta {
@@ -318,6 +332,7 @@ impl Conta {
             config,
             caminho,
             disco: Mutex::new(disco),
+            premium: premium::NaMemoria::default(),
         })
     }
 

@@ -2083,6 +2083,30 @@ const FRASES = {
     TravessiaNaoConfirmada:
       "A atualização não foi feita porque muda a versão do servidor e o aviso não foi confirmado.\n" +
       "Nada foi baixado. Aperte «Instalar» de novo e leia o aviso antes de prosseguir.",
+    // **O nome de um servidor** (`seele://serginho`, emenda de 03/12/2026 ao
+    // ADR 0069), pelo `resolver_nome`: cada motivo diz o que fazer, e todos
+    // lembram que o convite com o código continua abrindo.
+    NomeNaoAchado:
+      "Não encontramos esse nome.\n" +
+      "Confira com quem te mandou, ou peça o convite com o código do servidor.",
+    NomeSemServico:
+      "Não deu para achar o nome agora.\n" +
+      "O serviço de nomes do SEELE não respondeu. Tente de novo daqui a pouco, ou peça o convite com o código do servidor.",
+    NomeLimite:
+      "Muitas buscas de nome em pouco tempo.\n" +
+      "Espere um minuto e tente de novo.",
+    NomeNaoConfere:
+      "Não foi possível confirmar esse nome.\n" +
+      "A resposta não veio do serviço do SEELE, e o SEELE não a usou. Peça o convite com o código a quem te mandou.",
+    NomeSemChave:
+      "Esta versão do SEELE ainda não abre nomes.\n" +
+      "Peça o convite com o código do servidor a quem te mandou.",
+    NomeInvalido:
+      "Esse nome não abre.\n" +
+      "Peça o convite com o código do servidor a quem te mandou.",
+    NomeSemResolver:
+      "Esse nome não abre.\n" +
+      "Peça o convite com o código do servidor a quem te mandou.",
 };
 
 // As frases da 0.17 do ui-ux moram DEPOIS de `const FRASES`: o guarda
@@ -2170,6 +2194,38 @@ const FRASES_DA_HOSPEDAGEM = Object.freeze({
  * campos não chegam ao Rust. O mínimo vem da regra que o Rust manda
  * (`regras_da_senha_do_server`), e nenhum número é escrito à mão.
  */
+/**
+ * **ONDE O SERVIDOR RODA**, na tela de preparar (desenho de hospedagem, nomes
+ * e Premium, 03/12/2026, pedaço F). A VPS do SEELE fica à vista mesmo sem o
+ * Premium, desabilitada, com o selo e uma linha que diz por quê.
+ */
+const FRASES_DE_ONDE_O_SERVIDOR_RODA = Object.freeze({
+  notaDaqui: "O servidor fica no ar enquanto este computador estiver ligado e com o SEELE aberto.",
+  seloEmBreve: "Premium · em breve",
+  seloPremium: "Premium",
+  notaEmBreve: "Um servidor sempre ligado, numa máquina do SEELE. Chega com o Premium.",
+  notaSemConta: "Um servidor sempre ligado, numa máquina do SEELE. Entre na sua conta para usar o Premium.",
+  notaSemCota: "Um servidor sempre ligado, numa máquina do SEELE. O seu plano não inclui servidores na VPS.",
+  notaPode: (n) =>
+    `Sempre ligado, numa máquina do SEELE, e você entra como dono. O seu plano inclui ${n === 1 ? "1 servidor" : `${n} servidores`}.`,
+  /** Com a VPS escolhida, no lugar da versão e da porta deste computador. */
+  etapa: "Pedindo o servidor ao SEELE…",
+  esperando: "O SEELE está ligando uma máquina para o seu servidor. Isso leva alguns minutos.",
+  entrando: "O servidor está no ar. Entrando como dono…",
+  recusas: Object.freeze({
+    premium_em_breve: "A VPS do SEELE ainda não está disponível para a sua conta.",
+    frota_desligada: "A VPS do SEELE ainda não abriu: Premium · em breve.\nHospede neste computador por enquanto.",
+    sem_cota: "O seu plano já está com todos os servidores na VPS em uso.",
+    sem_direito: "O seu plano não inclui servidores na VPS do SEELE.",
+    credencial_invalida: "Não deu para confirmar o seu Premium.\nSaia e entre de novo na sua conta, e tente outra vez.",
+    devagar: "Muitos pedidos em pouco tempo.\nEspere um minuto e tente de novo.",
+    frota_sem_rede: "O SEELE não respondeu.\nConfira a sua internet e tente de novo.",
+    frota_sem_endereco: "Esta versão do SEELE ainda não sabe onde pedir o servidor.",
+    frota_demorou: "A máquina demorou demais para ficar pronta.\nTente de novo daqui a pouco.",
+    frota_resposta: "A resposta do SEELE veio estranha, e nada foi usado.\nTente de novo daqui a pouco.",
+  }),
+});
+
 const FRASES_DA_PORTA_AO_HOSPEDAR = Object.freeze({
   notaDoPortao:
     "Quem chega pelo link pede para entrar e espera. Você aprova cada pessoa uma vez, e depois ela entra sozinha.",
@@ -5429,6 +5485,7 @@ const FRASES_DO_RELAY_DO_CAMINHO = {
   SeuRelay: "Pelo seu retransmissor",
   DeQuemHospeda: "Pelo retransmissor de {quem}",
   Ponte: "Pelo computador de {quem}",
+  DoSeele: "Pelo retransmissor do SEELE",
 };
 
 /** Os mesmos, quando o retrato não traz o nome. */
@@ -5551,7 +5608,14 @@ const FRASES_DE_ADICIONAR = Object.freeze({
     codigo: "Código do servidor",
     endereco: "Endereço do servidor",
     pessoa: "Código de uma pessoa",
+    nome: "Nome do servidor",
   }),
+  /**
+   * **O nome e o código a que ele leva** (emenda de 03/12/2026 ao ADR 0069),
+   * para quem quiser conferir com quem mandou: «serginho → XXXXX-…».
+   */
+  nomeLevaAo: (nome, codigo) => `${nome} → ${codigo}`,
+  nomeConferido: "O serviço do SEELE assinou este nome. Ao entrar, o SEELE confere o servidor pelo código.",
   jaEsteve: (quando) => (quando ? `Você já entrou neste servidor (${quando}).` : "Você já entrou neste servidor."),
   primeiraVez: "Você ainda não entrou neste servidor.",
   usoUnico: "O link traz um convite de uso único: ele vale para uma entrada.",

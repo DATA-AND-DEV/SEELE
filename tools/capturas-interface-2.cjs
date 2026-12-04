@@ -316,7 +316,10 @@ function ponte({ tabela, retratos, sessoes }) {
           case "messages": return cap.vista() === 1 ? cap.tabela.messages : [];
           case "imagem_da_pessoa": return cap.tabela.imagens?.[args?.person] ?? null;
           // Um `seele://` é convite, o resto é endereço, como o duble da carga.
+          // A cena que precisa de outra leitura (o convite por nome) a põe na
+          // tabela, e ela vale.
           case "ler_entrada": {
+            if (Object.hasOwn(cap.tabela, "ler_entrada")) return structuredClone(cap.tabela.ler_entrada);
             const texto = String(args?.texto ?? "").trim();
             return texto.startsWith("seele://") ? { Convite: texto } : { Endereco: texto };
           }
@@ -601,6 +604,54 @@ const CENAS = {
       await aba.click("#adicionar-convite");
       await aba.fill("#entrar-mais-campo", "seele://noite.exemplo.br:8383?convite=NJ7K");
       await aba.click("#entrar-mais-entrar");
+      await espera(aba, 500);
+    },
+  },
+
+  // **O convite por nome** (emenda de 03/12/2026 ao ADR 0069): a prévia diz
+  // «nome → código», com a assinatura do serviço conferida pelo Rust.
+  "desktop-previa-por-nome": {
+    ...DESKTOP,
+    tabela: respostasBase({
+      ler_entrada: { NomeDoServidor: { nome: "serginho", token: "NJ7K", sala: null, versao: null } },
+      resolver_nome: {
+        nome: "serginho",
+        codigo: "7JYFP-0GJV9-SRZ2E-1AVFY",
+        convite_curto: "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=NJ7K",
+      },
+      analisar_convite: { alvo: "#7JYFP-0GJV9-SRZ2E-1AVFY", token: "NJ7K", para_entrar: null },
+      conhecidos: [],
+    }),
+    retratos: { 1: clubeDoVale() },
+    sessoes: [sessao(1, "Clube do Vale", "192.168.0.12:8383", { naVista: true })],
+    levar: async (aba) => {
+      await naSessao(aba);
+      await aba.click("#trilha-adicionar");
+      await aba.click("#adicionar-convite");
+      await aba.fill("#entrar-mais-campo", "seele://serginho?convite=NJ7K");
+      await aba.click("#entrar-mais-entrar");
+      await espera(aba, 500);
+    },
+  },
+
+  // **«Na VPS do SEELE»** na tela de preparar (desenho de 03/12/2026, pedaço
+  // F): desabilitada, com «Premium · em breve», enquanto o Premium não vale.
+  "desktop-hospedar-vps-em-breve": {
+    ...DESKTOP,
+    tabela: respostasBase({
+      linhas_para_hospedar: [
+        { linha: "2", servidor: "2.0", apis: [7, 6], app: null, esta: true, instalada: true, tem_pacote: true, perde_conversas: false },
+      ],
+      regras_do_icone_do_server: { limite_bytes: 262144, lado: 512 },
+      regras_da_senha_do_server: { minimo: 8, maximo_em_bytes: 128 },
+      estado_do_premium: {
+        premium_ligado: false, com_conta: true, servidores_na_vps: 0, chamadas_pela_vps: false,
+        frota_configurada: false, pode_hospedar_na_vps: false,
+      },
+    }),
+    levar: async (aba) => {
+      await espera(aba, 600);
+      await aba.evaluate(() => abrirPreparar());
       await espera(aba, 500);
     },
   },

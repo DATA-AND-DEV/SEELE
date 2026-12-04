@@ -1725,6 +1725,12 @@ async function abrirPreparar(existente = null) {
   $("preparar-porta-portao").checked = true;
   esquecerASenhaPreparada();
   desenharAPortaPreparada();
+  // Onde roda volta a este computador, e a VPS do SEELE nasce apagada até o
+  // Rust dizer que pode (logo abaixo, sem segurar a tela).
+  premiumDoPreparar = null;
+  $("preparar-onde-aqui").checked = true;
+  desenharOndeORoda();
+  if (existente === null) perguntarOPremium();
 
   guardarFoco("tela-boot");
   $("tela-boot").hidden = true;
@@ -1859,6 +1865,94 @@ function recusarASenhaPreparada(recusa, campo) {
 
 for (const opcao of ["preparar-porta-portao", "preparar-porta-senha"]) {
   $(opcao).addEventListener("change", desenharAPortaPreparada);
+}
+
+// ------------------------------------------- onde o servidor novo roda
+//
+// NESTE COMPUTADOR, o de sempre, ou NA VPS DO SEELE (desenho de hospedagem,
+// nomes e Premium, 03/12/2026, pedaço F). Quem diz se a VPS se acende é o
+// Rust (`estado_do_premium`): a chave geral do serviço, a credencial da conta
+// e uma frota a quem pedir. A credencial nunca chega aqui; a tela só vê o
+// resumo.
+
+/**
+ * O resumo do Premium (`TelaDoPremium`, de `premium.rs`), ou `null` antes da
+ * resposta e quando ela não vem: aí a VPS fica apagada, com o selo.
+ */
+let premiumDoPreparar = null;
+
+/** Pergunta o Premium ao Rust e redesenha. Nunca segura a tela. */
+async function perguntarOPremium() {
+  try {
+    premiumDoPreparar = await invoke("estado_do_premium");
+  } catch (falha) {
+    console.warn("estado_do_premium:", falha);
+    premiumDoPreparar = null;
+  }
+  desenharOndeORoda();
+}
+
+/** Escreve as duas linhas e o selo, e acende a VPS só com o direito. */
+function desenharOndeORoda() {
+  const f = FRASES_DE_ONDE_O_SERVIDOR_RODA;
+  const p = premiumDoPreparar;
+  const pode = p?.pode_hospedar_na_vps === true;
+  const vps = $("preparar-onde-vps");
+  vps.disabled = !pode;
+  if (!pode && vps.checked) $("preparar-onde-aqui").checked = true;
+  $("preparar-onde-aqui-nota").textContent = f.notaDaqui;
+  $("preparar-onde-vps-selo").textContent = pode ? f.seloPremium : f.seloEmBreve;
+  $("preparar-onde-vps-nota").textContent = pode
+    ? f.notaPode(Number(p.servidores_na_vps))
+    : !p?.premium_ligado
+      ? f.notaEmBreve
+      : !p.com_conta
+        ? f.notaSemConta
+        : f.notaSemCota;
+  const naVps = pode && vps.checked;
+  $("tela-preparar").dataset.onde = naVps ? "vps" : "aqui";
+}
+
+for (const opcao of ["preparar-onde-aqui", "preparar-onde-vps"]) {
+  $(opcao).addEventListener("change", desenharOndeORoda);
+}
+
+/**
+ * **HOSPEDAR na VPS do SEELE**: pede o servidor à frota (`hospedar_na_vps_do_seele`,
+ * que espera a máquina ficar pronta) e entra como dono pelo convite que ela
+ * devolve, pelo caminho de qualquer link colado (`lerOQueFoiColado` e
+ * `irParaOServidor`), que confere o servidor. O convite de dono vale uma vez e
+ * não é guardado aqui.
+ */
+async function hospedarNaVpsDoSeele(nome) {
+  const f = FRASES_DE_ONDE_O_SERVIDOR_RODA;
+  const etapa = $("preparar-etapa");
+  etapa.hidden = false;
+  etapa.textContent = f.etapa;
+  const avisoDeEspera = setTimeout(() => { etapa.textContent = f.esperando; }, 4_000);
+  let convite;
+  try {
+    convite = await invoke("hospedar_na_vps_do_seele", { nome });
+  } catch (falha) {
+    etapa.hidden = true;
+    // **A frota desligada é o «em breve»**: a opção volta a se apagar, com o
+    // selo, como se o Rust tivesse dito isso ao abrir a tela.
+    if (falha === "frota_desligada" || falha === "premium_em_breve") {
+      premiumDoPreparar = { ...(premiumDoPreparar ?? {}), premium_ligado: false, pode_hospedar_na_vps: false };
+      desenharOndeORoda();
+    }
+    throw { fraseDaVps: f.recusas[falha] ?? fraseDeErro(falha) };
+  } finally {
+    clearTimeout(avisoDeEspera);
+  }
+  etapa.textContent = f.entrando;
+  const lido = await lerOQueFoiColado(convite);
+  if (!lido?.entrar) throw { fraseDaVps: lido?.recusa ?? f.recusas.frota_resposta };
+  const { alvo, token, linkColado } = lido.entrar;
+  $("tela-preparar").hidden = true;
+  $("tela-boot").hidden = false;
+  voltarParaTela("tela-boot");
+  await irParaOServidor(alvo, null, token, nome || undefined, linkColado);
 }
 
 // A recusa some quando a pessoa volta a digitar: ela é sobre o que estava no
@@ -2045,6 +2139,13 @@ async function confirmarPreparar() {
   const nomePublico = (nomePublicoDoPedido ?? "").trim() || null;
 
   try {
+    // **Na VPS do SEELE**: a frota hospeda, e esta janela só entra como dono.
+    // A versão e a porta deste computador não valem para lá (a tela as tirou),
+    // e por isso esta pergunta vem antes da versão escolhida.
+    if (prepararExistente === null && $("tela-preparar").dataset.onde === "vps") {
+      await hospedarNaVpsDoSeele($("preparar-nome").value.trim());
+      return;
+    }
     if (linhaEscolhida !== null) {
       const etapa = $("preparar-etapa");
       etapa.hidden = false;
@@ -2119,7 +2220,7 @@ async function confirmarPreparar() {
       erro.hidden = false;
       // As recusas do launcher têm frases próprias em `camada-versoes.js`; o
       // resto cai na `fraseDeErro` de sempre, que é para onde ela devolve.
-      erro.textContent = fraseDaVersao(falha);
+      erro.textContent = falha?.fraseDaVps ?? fraseDaVersao(falha);
     }
   } finally {
     confirmar.disabled = false;

@@ -199,12 +199,16 @@ reserva de todo caso dos limites acima.
 
 ## Não decidido
 
-**O nome personalizado pago** — um apelido que aponte para um código. Pediria
+~~**O nome personalizado pago** — um apelido que aponte para um código. Pediria
 um registro persistente de `apelido → código`, que hoje não existe: o SEELE não
 tem conta, nem pagamento, nem armazenamento de nada além do quarto em memória.
 E mudaria a natureza da conferência: na primeira visita, quem abre um apelido
 confiaria no registro, e não num código que ele próprio confere. Fica para uma
-decisão própria.
+decisão própria.~~ **Decidido em 03/12/2026**: o convite por nome
+`seele://nome` (ver «Emenda de 03/12/2026: o convite por nome», abaixo). O
+registro passou a existir no serviço de contas, e a conferência muda como esta
+página previa: na primeira visita, quem abre um nome confia na assinatura do
+serviço sobre `nome → código`, e daí em diante no código, como sempre.
 
 ## Alternativas
 
@@ -294,6 +298,80 @@ sistema: nem `CFBundleURLTypes` no macOS, nem o plugin de deep link do Tauri,
 nem os `deep_link_protocols` do instalador do Windows. O link chega colado em
 CONECTAR (`ler_entrada`, `analisar_convite`) ou pelo `--entrar` que o
 launcher passa a outra versão (ADR 0046), e os dois leem o convite curto.
+
+## Emenda de 03/12/2026: o convite por nome `seele://nome`
+
+Decidida por quem responde pelo projeto no desenho de hospedagem, nomes e
+Premium (`docs/superpowers/specs/2026-12-03-hospedagem-nomes-e-premium-design.md`,
+pedaços B e F): o **nome personalizado** é opcional, incluído no Premium e
+pago à parte por quem não é Premium, e aponta para o código de um servidor.
+
+```text
+seele://serginho?convite=<token>&room=<n>&v=<versão>
+```
+
+**Onde mora.** A forma do nome (3 a 32 caracteres `[a-z0-9-]`, sem hífen nas
+pontas, fora da lista de reservados, e nada que o convite curto leia como
+código) é `NomeDoServidor::ler`, em
+`crates/seele-proto/src/nome_do_servidor.rs`, a mesma função que o serviço de
+contas usa para reservar. A leitura do link é
+`uri::convite_por_nome_do_texto`, ao lado do convite curto, e escreve com
+`LinkPorNome::link_do_app`. A consulta é a do link curto, lida e escrita pelo
+mesmo código (o `convite=`, o `room=` e o `v=`; parâmetro desconhecido é
+ignorado; a senha nunca vem, pelo 0006).
+
+**A regra que separa o nome de um convite comum**, lida **depois** da do
+convite curto, e estreita de propósito:
+
+- `seele://@…` continua sendo a sala pessoal (0060);
+- o que `convite_curto_do_texto` reconhece — o código, o código com erro, a
+  mistura de código e endereço — **nunca** é nome;
+- com `fp=`, `alt=` ou `enc=` na consulta, é sempre o convite de sempre;
+- com `.`, `:` (a porta), `[`, `]`, `%`, `@`, `/` ou qualquer caractere que não
+  seja letra, número ou hífen na autoridade, é sempre o convite de sempre:
+  `seele://casa.exemplo`, `seele://192.168.0.7`, `seele://[::1]:8383` e
+  `seele://meupc:8383` não mudam;
+- `localhost` não é nome (é reservado), nem os outros reservados;
+- maiúsculas valem e viram minúsculas, como no DNS; a pontuação que um chat
+  cola no fim sai antes da leitura, como no convite curto.
+
+**O que muda de leitura**: um `seele://<rótulo>` sem ponto, sem porta e sem
+`fp=`, `alt=` nem `enc=`, de 3 a 32 letras, números e hífens, que antes era um
+convite sem impressão para a máquina `<rótulo>` da rede local. Quem quer a
+máquina escreve a porta (`seele://meupc:8383`). `analisar` não muda: para ele,
+`seele://serginho` continua sendo esse convite, e quem quer o nome pergunta
+antes, como pelo convite curto. O alvo de fuzz `uri` garante que nenhum
+convite com endereço vira nome, que nenhum texto é nome e código ao mesmo
+tempo, e que o escrito volta igual; as sementes são `convite_por_nome` e
+`convite_por_nome_com_porta`.
+
+**Como o nome abre.** Quem abre:
+
+1. pergunta ao serviço de contas `GET /v1/resolver/{nome}` (público, sem
+   sessão), que responde `{nome, codigo, assinatura}`;
+2. confere a assinatura Ed25519 do serviço sobre
+   `b"seele/nome/v1" ‖ nome ‖ código em 20 símbolos maiúsculos sem hífen`
+   (`nome_do_servidor::conferir_apontamento`), contra a chave pública do
+   serviço que ele conhece por configuração, e que o nome da resposta é o
+   pedido;
+3. segue com `LinkPorNome::com_codigo` **pelo caminho do convite curto**, que
+   confere a impressão do servidor contra o código (95 bits na primeira
+   entrada, a impressão inteira daí em diante, como acima);
+4. e a tela de entrada mostra `nome → XXXXX-XXXXX-XXXXX-XXXXX`, para quem
+   quiser conferir o código com quem mandou o nome.
+
+**Força.** O nome acrescenta um terceiro em quem se confia **só na primeira
+visita**: o serviço de contas, pela assinatura dele. Quem ocupa a rede entre a
+pessoa e o serviço não forja a resposta (ela é assinada); quem tem a chave do
+serviço aponta o nome para outro código, e o código, para outro servidor. Daí
+em diante, o pino é da impressão, e trocar o apontamento do nome não troca o
+servidor de quem já entrou. A assinatura não tem validade: um apontamento
+antigo, repetido por quem o guardou, leva ao servidor de antes, que tem de
+estar no ar com a impressão daquele código.
+
+**Sem o serviço à mão**, sem a chave do serviço configurada, ou com a
+assinatura que não confere, o nome não abre, e a frase diz que não deu para
+achar o nome agora; o código e o link completo continuam abrindo.
 
 ## Consequências
 

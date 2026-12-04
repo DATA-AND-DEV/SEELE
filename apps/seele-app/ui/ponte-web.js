@@ -140,6 +140,11 @@ const RECUSAS_NOMEADAS = new Map([
   ["antes_de_hospedar", RECUSA_HOSPEDAR],
   ["apagar_pacote_do_cache", RECUSA_MODS],
   ["apagar_servidor", RECUSA_HOSPEDAR],
+  // «Na VPS do SEELE» (desenho de 03/12/2026, pedaço F) mora na tela de
+  // preparar, que é de quem hospeda pelo app: o navegador não cria servidor,
+  // nem na frota.
+  ["estado_do_premium", RECUSA_HOSPEDAR],
+  ["hospedar_na_vps_do_seele", RECUSA_HOSPEDAR],
   // O relatório da migração dos perfis é do banco de quem hospeda (0.19): a
   // casca só o dispensa depois de mostrá-lo, e no navegador ele nunca aparece.
   ["dispensar_relatorio", RECUSA_HOSPEDAR],
@@ -324,6 +329,8 @@ const COMANDOS_DA_PAGINA = new Set(["focar_voz"]);
 
 /** Atendidos nas duas cascas. */
 const COMANDOS_DA_PONTE = new Set([
+  // O convite por nome (emenda de 03/12/2026 ao ADR 0069): `resolverONomeNaPagina`.
+  "resolver_nome",
   "avisos_dos_dados_locais",
   "meu_codigo", "amigos", "contatos_da_agenda", "adicionar_amigo", "tirar_dos_amigos",
   "dar_nome_na_agenda", "bloquear", "estado_da_sala", "receber_ligacoes", "atender", "recusar", "encerrar_a_ligacao",
@@ -858,6 +865,71 @@ async function analisarOCodigoDoServidor(texto) {
   const { alvo, token, versao } = entradaDoCodigoDoServidor(lida.CodigoDoServidor).CodigoDoServidor;
   linkColadoDaPonte = { texto, alvo, impressao: null };
   return { alvo, token, versao, para_entrar: "Aqui" };
+}
+
+/** Quanto se espera o serviço de nomes responder. */
+const PRAZO_DO_SERVICO_DE_NOMES_MS = 8_000;
+
+/** A chave pública do serviço de contas desta página (base64url), ou `null`. */
+function chaveDoServicoDaPagina() {
+  const meta = typeof document === "object" ? document.querySelector('meta[name="seele-chave-do-servico"]') : null;
+  const chave = String(meta?.content ?? "").trim();
+  return /^[A-Za-z0-9_-]{43}$/.test(chave) ? chave : null;
+}
+
+/**
+ * **O `resolver_nome` da página** (emenda de 03/12/2026 ao ADR 0069): o mesmo
+ * contrato do desktop. Busca `GET /v1/resolver/{nome}` no serviço de contas
+ * desta página (o `<meta name="seele-servico-de-contas">`, sem credencial e
+ * sem seguir redirecionamento), confere a resposta pelo `.wasm`
+ * (`nome_conferir`, a função do app) contra a chave do serviço, e devolve
+ * `{nome, codigo, convite_curto}`. A recusa é o nome do motivo, como no
+ * desktop (`NomeNaoAchado`, `NomeSemServico`, `NomeLimite`,
+ * `NomeNaoConfere`, `NomeSemChave`, `NomeInvalido`), e a frase é da tela.
+ */
+async function resolverONomeNaPagina(link) {
+  const lida = await lerAEntrada(link);
+  if (lida?.NomeDoServidor === undefined) throw "NomeInvalido";
+  const chave = chaveDoServicoDaPagina();
+  if (!chave) throw "NomeSemChave";
+  const servico = typeof urlDoServicoDeContas === "function" ? urlDoServicoDeContas() : null;
+  if (!servico) throw "NomeSemServico";
+  const w = (await carregarOWasmDaPagina()).instancia.exports;
+  // Um `.wasm` de antes (em cache) não confere nomes: não se abre o que não
+  // se confere.
+  if (typeof w.nome_conferir !== "function") throw "NomeSemChave";
+  let resposta;
+  try {
+    resposta = await fetch(`${servico}/v1/resolver/${encodeURIComponent(lida.NomeDoServidor.nome)}`, {
+      headers: { accept: "application/json" },
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(PRAZO_DO_SERVICO_DE_NOMES_MS),
+    });
+  } catch {
+    throw "NomeSemServico";
+  }
+  if (resposta.status === 404) throw "NomeNaoAchado";
+  if (resposta.status === 429) throw "NomeLimite";
+  if (!resposta.ok) throw "NomeSemServico";
+  let corpo;
+  try {
+    corpo = await resposta.json();
+  } catch {
+    throw "NomeSemServico";
+  }
+  const pedido = JSON.stringify({ link, chave, resposta: corpo });
+  const bytes = new TextEncoder().encode(pedido);
+  const p = w.alocar(bytes.length);
+  new Uint8Array(w.memory.buffer).set(bytes, p);
+  try {
+    w.nome_conferir(p, bytes.length);
+  } finally {
+    w.liberar(p, bytes.length);
+  }
+  const conferido = JSON.parse(new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.saida_ptr(), w.saida_len()).slice()));
+  if (conferido.erro) throw conferido.erro;
+  return { nome: conferido.nome, codigo: conferido.codigo, convite_curto: conferido.convite_curto };
 }
 
 /**
@@ -3698,6 +3770,13 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     // `#CÓDIGO` do desktop (`seele_ffi::alvo_do_codigo_do_servidor`).
     if (lida.CodigoDoServidor !== undefined) return entradaDoCodigoDoServidor(lida.CodigoDoServidor);
     if (lida.CodigoDoServidorComErro !== undefined) return { CodigoDoServidorComErro: lida.CodigoDoServidorComErro };
+    // **O nome de um servidor** (`seele://serginho`, emenda de 03/12/2026 ao
+    // ADR 0069), no formato do desktop: a tela pede o `resolver_nome`, logo
+    // abaixo, antes de seguir como num código.
+    if (lida.NomeDoServidor !== undefined) {
+      const { nome, convite, sala, versao } = lida.NomeDoServidor;
+      return { NomeDoServidor: { nome, token: convite ?? null, sala: sala ?? null, versao: versao ?? null } };
+    }
     if (lida.Codigo !== undefined) {
       const codigo = lida.Codigo;
       if (codigo === await meuCodigoPessoalWeb()) return "SeuCodigo";
@@ -3712,6 +3791,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     // ele caía na frase de quem digitou só o endereço.
     return lido.erro === "OutraOrigem" && !escrito.includes("://") ? { Endereco: escrito } : { Convite: escrito };
   },
+  // **Abre `seele://nome`** como o desktop (`resolver_nome`): a busca no
+  // serviço de contas desta página e a conferência da assinatura pelo `.wasm`.
+  resolver_nome: ({ link } = {}) => resolverONomeNaPagina(String(link ?? "").trim()),
   analisar_convite: async ({ link } = {}) => {
     const texto = String(link ?? "").trim();
     const lido = await lerOLink(texto);

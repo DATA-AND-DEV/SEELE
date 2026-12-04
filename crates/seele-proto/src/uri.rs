@@ -917,21 +917,12 @@ impl LinkCurto {
     /// A consulta das duas formas: o token, a sala e a versão, nesta ordem.
     /// Uma versão que a leitura ignoraria não é escrita.
     fn escrever_a_consulta(&self, link: &mut String) -> Result<(), ErroDoLinkCurto> {
-        use fmt::Write as _;
-        let mut separador = '?';
-        if let Some(token) = &self.token {
-            validar_token(token).map_err(ErroDoLinkCurto::Convite)?;
-            let _ = write!(link, "{separador}convite={token}");
-            separador = '&';
-        }
-        if let Some(voice_room) = self.voice_room {
-            let _ = write!(link, "{separador}room={voice_room}");
-            separador = '&';
-        }
-        if let Some(versao) = self.versao.as_deref().filter(|v| versao_serve(v)) {
-            let _ = write!(link, "{separador}v={versao}");
-        }
-        Ok(())
+        escrever_os_campos(
+            link,
+            self.token.as_deref(),
+            self.voice_room,
+            self.versao.as_deref(),
+        )
     }
 
     /// **O link curto que o produto escreve**: na origem do produto
@@ -1138,6 +1129,125 @@ pub fn convite_curto_do_texto(texto: &str) -> Option<Result<LinkCurto, ErroDoLin
     )
 }
 
+/// **O convite por nome** `seele://serginho[?convite=…&room=…&v=…]` (desenho
+/// de 03/12/2026, pedaço F; emenda de 03/12/2026 ao ADR 0069): o nome
+/// personalizado de um servidor e o que viaja na consulta.
+///
+/// O nome não acha servidor nenhum sozinho: quem abre pergunta ao serviço de
+/// contas (`GET /v1/resolver/{nome}`), confere a assinatura do serviço sobre
+/// o nome e o código, e segue com [`LinkPorNome::com_codigo`] pelo caminho do
+/// convite curto, que confere a impressão do servidor contra o código. Sem
+/// endereço, sem `fp=`, `alt=` nem `enc=`, e sem a senha (ADR 0006).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkPorNome {
+    /// O nome, já lido pela regra dos nomes
+    /// ([`crate::nome_do_servidor::NomeDoServidor::ler`]), em minúsculas.
+    pub nome: crate::nome_do_servidor::NomeDoServidor,
+    /// O token de uso único (`convite=`), em maiúsculas, como no link curto.
+    pub token: Option<String>,
+    /// A sala de voz a entrar assim que conectar (`room=`).
+    pub voice_room: Option<u32>,
+    /// A versão do servidor (`v=`), com a regra do link curto.
+    pub versao: Option<String>,
+}
+
+impl LinkPorNome {
+    /// O link curto do código que o nome resolveu, com a consulta deste link:
+    /// daqui em diante, é o caminho do convite curto.
+    #[must_use]
+    pub fn com_codigo(&self, codigo: crate::codigo_do_servidor::CodigoDoServidor) -> LinkCurto {
+        LinkCurto {
+            codigo,
+            token: self.token.clone(),
+            voice_room: self.voice_room,
+            versao: self.versao.clone(),
+        }
+    }
+
+    /// Este convite, no esquema do app: `seele://<nome>?convite=…&room=…&v=…`.
+    /// Ler de volta dá o mesmo `LinkPorNome`.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoLinkCurto::Convite`] com [`ErroDeUri::TokenInvalido`] para um
+    /// token que a leitura recusaria.
+    pub fn link_do_app(&self) -> Result<String, ErroDoLinkCurto> {
+        let mut link = format!("{ESQUEMA}{}", self.nome);
+        escrever_os_campos(
+            &mut link,
+            self.token.as_deref(),
+            self.voice_room,
+            self.versao.as_deref(),
+        )?;
+        Ok(link)
+    }
+}
+
+/// **O convite por nome** que `texto` é, se ele é um (emenda de 03/12/2026 ao
+/// ADR 0069). A regra, estreita de propósito, e lida **depois** da do convite
+/// curto:
+///
+/// - `seele://@…` é a sala pessoal: `None`;
+/// - o que [`convite_curto_do_texto`] reconhece (um código, um código com
+///   erro, a mistura de código e endereço) não é nome: `None`;
+/// - com `fp=`, `alt=` ou `enc=` na consulta, é o convite de sempre: `None`;
+/// - a autoridade (sem a barra final e, sem consulta, sem a pontuação que um
+///   chat cola no fim) com `.`, `:` (a porta), `[`, `]`, `%`, `@`, `/` ou outro
+///   caractere que não é letra, número ou hífen é endereço: `None`;
+/// - e ela tem de ser um nome pela regra dos nomes
+///   ([`crate::nome_do_servidor::NomeDoServidor::ler`]: 3 a 32 caracteres
+///   `[a-z0-9-]`, sem hífen nas pontas, não `localhost`); maiúsculas valem e
+///   viram minúsculas. O que não é nome continua sendo o convite de sempre
+///   (`seele://ab`, `seele://localhost`): `None`.
+///
+/// `Some(Err(…))` só para um nome com a consulta torta (o `convite=` ou o
+/// `room=`), com o erro do link curto. Parâmetro desconhecido é ignorado.
+///
+/// **O que muda de leitura**: um `seele://<nome>` sem ponto, sem porta e sem
+/// `fp=`, `alt=` nem `enc=`, que antes era um convite sem impressão para a
+/// máquina `<nome>` da rede local, passa a ser um nome. Quem quer a máquina
+/// escreve a porta (`seele://meupc:8383`). [`analisar`] não muda: quem quer o
+/// nome pergunta antes, como pelo convite curto.
+#[must_use]
+pub fn convite_por_nome_do_texto(texto: &str) -> Option<Result<LinkPorNome, ErroDoLinkCurto>> {
+    let texto = texto.trim();
+    if texto.starts_with(ESQUEMA_DA_SALA) {
+        return None;
+    }
+    let resto = texto.strip_prefix(ESQUEMA)?;
+    if convite_curto_do_texto(texto).is_some() {
+        return None;
+    }
+    let (antes, consulta) = resto.split_once('?').unwrap_or((resto, ""));
+    let com_endereco = consulta.split('&').any(|parte| {
+        let chave = parte.split_once('=').map_or(parte, |(chave, _)| chave);
+        matches!(chave, "fp" | "alt" | "enc")
+    });
+    if com_endereco {
+        return None;
+    }
+    let autoridade = if consulta.is_empty() {
+        antes.trim_end_matches(|c: char| c == '/' || PONTUACAO_DE_CHAT.contains(&c))
+    } else {
+        antes.trim_end_matches('/')
+    };
+    if !autoridade
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return None;
+    }
+    let nome = crate::nome_do_servidor::NomeDoServidor::ler(autoridade).ok()?;
+    Some(
+        ler_os_campos(consulta).map(|(token, voice_room, versao)| LinkPorNome {
+            nome,
+            token,
+            voice_room,
+            versao,
+        }),
+    )
+}
+
 /// O resto de [`link_curto_do_texto`], para um texto que já é link curto.
 fn ler_link_curto(
     texto: &str,
@@ -1158,26 +1268,65 @@ fn ler_link_curto(
 /// A consulta das duas formas do link curto: `convite=`, `room=` e `v=`, com as
 /// regras do convite; parâmetro desconhecido é ignorado.
 fn ler_a_consulta(mut link: LinkCurto, consulta: &str) -> Result<LinkCurto, ErroDoLinkCurto> {
+    let (token, voice_room, versao) = ler_os_campos(consulta)?;
+    link.token = token;
+    link.voice_room = voice_room;
+    link.versao = versao;
+    Ok(link)
+}
+
+/// A consulta do link curto e do convite por nome: o token, a sala e a
+/// versão, nesta ordem. Uma versão que a leitura ignoraria não é escrita.
+fn escrever_os_campos(
+    link: &mut String,
+    token: Option<&str>,
+    voice_room: Option<u32>,
+    versao: Option<&str>,
+) -> Result<(), ErroDoLinkCurto> {
+    use fmt::Write as _;
+    let mut separador = '?';
+    if let Some(token) = token {
+        validar_token(token).map_err(ErroDoLinkCurto::Convite)?;
+        let _ = write!(link, "{separador}convite={token}");
+        separador = '&';
+    }
+    if let Some(voice_room) = voice_room {
+        let _ = write!(link, "{separador}room={voice_room}");
+        separador = '&';
+    }
+    if let Some(versao) = versao.filter(|v| versao_serve(v)) {
+        let _ = write!(link, "{separador}v={versao}");
+    }
+    Ok(())
+}
+
+/// O token, a sala e a versão de uma consulta do link curto ou do convite por
+/// nome, com as regras do convite.
+type CamposDaConsulta = (Option<String>, Option<u32>, Option<String>);
+
+/// Lê os [`CamposDaConsulta`]; parâmetro desconhecido é ignorado.
+fn ler_os_campos(consulta: &str) -> Result<CamposDaConsulta, ErroDoLinkCurto> {
+    let (mut token, mut voice_room, mut versao) = (None, None, None);
     for parte in consulta.split('&').filter(|parte| !parte.is_empty()) {
         let (chave, valor) = parte.split_once('=').unwrap_or((parte, ""));
         match chave {
             "convite" => {
                 validar_token(valor).map_err(ErroDoLinkCurto::Convite)?;
-                link.token = Some(valor.to_ascii_uppercase());
+                token = Some(valor.to_ascii_uppercase());
             }
             "room" => {
-                link.voice_room = Some(
+                voice_room = Some(
                     valor
                         .parse()
                         .map_err(|_| ErroDoLinkCurto::Convite(ErroDeUri::VoiceRoomInvalido))?,
                 );
             }
-            "v" if versao_serve(valor) => link.versao = Some(valor.to_owned()),
+            "v" if versao_serve(valor) => versao = Some(valor.to_owned()),
             // Parâmetro desconhecido é ignorado, como no convite.
             _ => {}
         }
     }
-    Ok(link)
+    Ok((token, voice_room, versao))
 }
 
 /// Um convite lido da forma do navegador.
@@ -3379,5 +3528,184 @@ mod o_link_curto {
         assert_eq!(lido.token.as_deref(), Some(TOKEN));
         let comum = analisar(&format!("seele://{CODIGO}?fp={FP}")).unwrap();
         assert_eq!(comum.impressao_digital.as_deref(), Some(FP));
+    }
+}
+
+/// **O convite por nome** `seele://serginho` (emenda de 03/12/2026 ao ADR
+/// 0069): o que vira nome, e sobretudo tudo o que **não pode** virar nome.
+#[cfg(test)]
+mod o_convite_por_nome {
+    use super::*;
+    use crate::nome_do_servidor::NomeDoServidor;
+
+    const FP: &str = "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9";
+    /// O código da impressão acima, na forma de exibição.
+    const CODIGO: &str = "7JYFP-0GJV9-SRZ2E-1AVFY";
+    const TOKEN: &str = "7K4MNPQRSTVWXYZ23456";
+
+    fn nome(texto: &str) -> NomeDoServidor {
+        NomeDoServidor::ler(texto).unwrap()
+    }
+
+    fn so_o_nome(texto: &str) -> LinkPorNome {
+        LinkPorNome {
+            nome: nome(texto),
+            token: None,
+            voice_room: None,
+            versao: None,
+        }
+    }
+
+    #[test]
+    fn um_nome_e_lido_de_qualquer_jeito_que_uma_pessoa_o_cola() {
+        for texto in [
+            "seele://serginho",
+            "seele://serginho/",
+            "  seele://serginho\n",
+            "seele://SERGINHO",
+            "seele://Serginho.",
+            "seele://serginho!",
+            "seele://serginho)",
+            "seele://serginho»",
+        ] {
+            assert_eq!(
+                convite_por_nome_do_texto(texto),
+                Some(Ok(so_o_nome("serginho"))),
+                "{texto:?}"
+            );
+        }
+        for valido in ["abc", "clube-do-vale", "a1-b2", "2026", &"x".repeat(32)] {
+            assert_eq!(
+                convite_por_nome_do_texto(&format!("seele://{valido}")),
+                Some(Ok(so_o_nome(valido))),
+                "{valido:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn o_nome_vai_e_volta_com_token_sala_e_versao() {
+        let link = LinkPorNome {
+            token: Some(TOKEN.to_owned()),
+            voice_room: Some(3),
+            versao: Some("2.0.2".to_owned()),
+            ..so_o_nome("serginho")
+        };
+        let escrito = link.link_do_app().unwrap();
+        assert_eq!(
+            escrito,
+            format!("seele://serginho?convite={TOKEN}&room=3&v=2.0.2")
+        );
+        assert_eq!(convite_por_nome_do_texto(&escrito), Some(Ok(link.clone())));
+        // O token em minúsculas volta em maiúsculas, e o parâmetro desconhecido
+        // é ignorado, como no link curto.
+        let lido = convite_por_nome_do_texto(&format!(
+            "seele://serginho?convite={}&room=3&v=2.0.2&novo=1",
+            TOKEN.to_lowercase()
+        ));
+        assert_eq!(lido, Some(Ok(link.clone())));
+        // E segue pelo caminho do convite curto, com a mesma consulta.
+        let codigo = crate::codigo_do_servidor::CodigoDoServidor::ler(CODIGO).unwrap();
+        let curto = link.com_codigo(codigo);
+        assert_eq!(
+            curto,
+            LinkCurto::novo(codigo)
+                .com_token(TOKEN)
+                .com_voice_room(3)
+                .com_versao("2.0.2")
+        );
+    }
+
+    #[test]
+    fn um_nome_com_a_consulta_torta_diz_o_motivo() {
+        assert_eq!(
+            convite_por_nome_do_texto("seele://serginho?convite=ç"),
+            Some(Err(ErroDoLinkCurto::Convite(ErroDeUri::TokenInvalido)))
+        );
+        assert_eq!(
+            convite_por_nome_do_texto("seele://serginho?room=sala"),
+            Some(Err(ErroDoLinkCurto::Convite(ErroDeUri::VoiceRoomInvalido)))
+        );
+    }
+
+    /// **O que não pode virar nome**, e continua sendo o que era: o endereço
+    /// (com ponto, com porta, IPv6, `localhost`), o código do servidor (válido,
+    /// com erro, misturado com endereço), a sala pessoal (`@código`) e todo
+    /// convite com `fp=`, `alt=` ou `enc=`.
+    #[test]
+    fn o_que_nao_pode_virar_nome() {
+        for texto in [
+            // Endereços.
+            "seele://localhost".to_owned(),
+            "seele://LOCALHOST".to_owned(),
+            "seele://localhost:8383".to_owned(),
+            "seele://casa.exemplo".to_owned(),
+            "seele://serginho.local".to_owned(),
+            "seele://192.168.0.7".to_owned(),
+            "seele://192.168.0.7:8383".to_owned(),
+            "seele://serginho:8383".to_owned(),
+            "seele://serginho:8383/".to_owned(),
+            "seele://[::1]".to_owned(),
+            "seele://[::1]:8383".to_owned(),
+            "seele://serg%69nho".to_owned(),
+            "seele://ser_ginho".to_owned(),
+            "seele://usuario@serginho".to_owned(),
+            "seele://serginho/sala".to_owned(),
+            "seele://sérginho".to_owned(),
+            // Fora da regra dos nomes: reservado, tamanho, hífen nas pontas.
+            "seele://admin".to_owned(),
+            "seele://ab".to_owned(),
+            format!("seele://{}", "x".repeat(33)),
+            "seele://-serginho".to_owned(),
+            "seele://serginho-".to_owned(),
+            "seele://".to_owned(),
+            // O código do servidor: válido, seguido ou na forma de exibição.
+            format!("seele://{CODIGO}"),
+            format!("seele://{}", CODIGO.replace('-', "")),
+            format!("seele://{}", CODIGO.to_lowercase()),
+            format!("seele://{CODIGO}?convite={TOKEN}"),
+            // O código com erro: o verificador, o tamanho na forma de exibição.
+            "seele://7JYFP0GJV9SRZ2E1AVFZ".to_owned(),
+            "seele://7JYFP-0GJV9-SRZ2E-1AVF".to_owned(),
+            "seele://7JYFP-0GJV9-SRZ2E-1AVFY-X".to_owned(),
+            // O código misturado com endereço.
+            format!("seele://{CODIGO}:8383"),
+            format!("seele://{CODIGO}?fp={FP}"),
+            // A sala pessoal.
+            "seele://@CSM7-NBFR-CAYQ-EV4Y".to_owned(),
+            "seele://@serginho".to_owned(),
+            // Convites com endereço: `fp=`, `alt=`, `enc=`, em qualquer posição.
+            format!("seele://serginho?fp={FP}"),
+            "seele://serginho?fp".to_owned(),
+            format!("seele://serginho?convite={TOKEN}&fp={FP}"),
+            "seele://serginho?alt=10.0.0.2:8383".to_owned(),
+            "seele://serginho?enc=encontro.exemplo:8384/203.0.113.7:8383".to_owned(),
+            // Outros esquemas.
+            "https://seele.sh/#serginho".to_owned(),
+            "serginho".to_owned(),
+        ] {
+            assert_eq!(
+                convite_por_nome_do_texto(&texto),
+                None,
+                "{texto:?} virou nome"
+            );
+        }
+    }
+
+    /// O nome é lido **depois** do convite curto: nada que o convite curto
+    /// reconhece chega a ser nome, e o `analisar` não muda.
+    #[test]
+    fn o_convite_curto_vem_antes_e_o_analisar_nao_muda() {
+        for texto in [
+            format!("seele://{CODIGO}"),
+            "seele://7JYFP0GJV9SRZ2E1AVFZ".to_owned(),
+            format!("seele://{CODIGO}:8383"),
+        ] {
+            assert!(convite_curto_do_texto(&texto).is_some(), "{texto:?}");
+            assert_eq!(convite_por_nome_do_texto(&texto), None, "{texto:?}");
+        }
+        let lido = analisar("seele://serginho").unwrap();
+        assert_eq!(lido.alvo, "serginho");
+        assert_eq!(lido.impressao_digital, None);
     }
 }
