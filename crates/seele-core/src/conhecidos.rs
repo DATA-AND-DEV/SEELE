@@ -121,6 +121,38 @@ pub struct Conhecido {
     /// A medida como está no disco, com a data e a rede em que foi tirada.
     #[serde(skip)]
     pub caminho_lembrado: Option<crate::caminho::CaminhoLembrado>,
+    /// **O código do servidor** (ADR 0069), `XXXXX-XXXXX-XXXXX-XXXXX`, da
+    /// [`Self::impressao`]: é o que a tela mostra embaixo do nome no lugar do
+    /// IP:porta (pedido do dono de 04/12, «nada de IP à vista»). Calculado ao
+    /// ler, nunca gravado: a impressão já está na linha. `None` sem impressão.
+    pub codigo: Option<String>,
+    /// Se há um **banner** guardado deste servidor (protocolo 18). Os bytes
+    /// não vêm na lista — podem ter centenas de KiB, e a lista é lida mais de
+    /// uma vez por desenho —: quem os quer pede [`Conhecidos::banner`].
+    pub tem_banner: bool,
+    /// Se há um **ícone animado** guardado deste servidor (protocolo 18), pelo
+    /// mesmo acordo do banner: [`Conhecidos::icone_animado`].
+    pub tem_icone_animado: bool,
+}
+
+/// As imagens grandes de um servidor guardado, cada uma num arquivo por
+/// servidor ao lado da lista, como o ícone, e lidas só quando alguém pede.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImagemGrande {
+    /// O banner 3:1 (protocolo 18).
+    Banner,
+    /// A versão animada do ícone (protocolo 18).
+    IconeAnimado,
+}
+
+impl ImagemGrande {
+    /// O sufixo da pasta: `conhecidos-banners`, `conhecidos-icones-animados`.
+    const fn pasta(self) -> &'static str {
+        match self {
+            Self::Banner => "banners",
+            Self::IconeAnimado => "icones-animados",
+        }
+    }
 }
 
 impl Conhecido {
@@ -257,6 +289,10 @@ impl Conhecidos {
                 impressao,
                 caminho_bps,
                 caminho_lembrado,
+                // Calculados em `ler`, a cada abertura.
+                codigo: None,
+                tem_banner: false,
+                tem_icone_animado: false,
             });
             true
         })
@@ -383,7 +419,68 @@ impl Conhecidos {
         self.mudar(|entradas| {
             entradas.retain(|e| e.alvo != alvo);
             true
-        })
+        })?;
+        // As imagens grandes vão junto: ninguém mais as pede.
+        for qual in [ImagemGrande::Banner, ImagemGrande::IconeAnimado] {
+            let _ = std::fs::remove_file(caminho_da_imagem(&self.caminho, alvo, qual));
+        }
+        Ok(())
+    }
+
+    /// **O banner guardado** de um servidor (protocolo 18), se há um.
+    #[must_use]
+    pub fn banner(&self, alvo: &str) -> Option<Vec<u8>> {
+        self.imagem(alvo, ImagemGrande::Banner)
+    }
+
+    /// **O ícone animado guardado** de um servidor (protocolo 18), se há um.
+    #[must_use]
+    pub fn icone_animado(&self, alvo: &str) -> Option<Vec<u8>> {
+        self.imagem(alvo, ImagemGrande::IconeAnimado)
+    }
+
+    /// Uma imagem grande guardada, lida agora do disco.
+    #[must_use]
+    pub fn imagem(&self, alvo: &str, qual: ImagemGrande) -> Option<Vec<u8>> {
+        std::fs::read(caminho_da_imagem(&self.caminho, &higienizar(alvo), qual)).ok()
+    }
+
+    /// **Anota uma imagem grande** de um servidor que já está na lista (o
+    /// banner ou o ícone animado, protocolo 18), ou a tira (`None`). Como
+    /// [`Self::anotar_aparencia`], não cria entrada. Sob a trava da lista: uma
+    /// gravação da lista no meio não vê meia imagem, e um `esquecer` ao mesmo
+    /// tempo não deixa uma imagem órfã.
+    ///
+    /// # Errors
+    ///
+    /// Falha se a trava não abrir, ou se a imagem não puder ser escrita.
+    pub fn anotar_imagem(
+        &mut self,
+        alvo: &str,
+        qual: ImagemGrande,
+        bytes: Option<&[u8]>,
+    ) -> Result<()> {
+        let alvo = higienizar(alvo);
+        let _trava = travar(&self.caminho)?;
+        let entradas = ler(&self.caminho, &self.ambiente)
+            .with_context(|| format!("não consegui ler {}", self.caminho.display()))?;
+        let destino = caminho_da_imagem(&self.caminho, &alvo, qual);
+        match bytes {
+            Some(bytes) if entradas.iter().any(|e| e.alvo == alvo) => {
+                if let Some(pasta) = destino.parent() {
+                    std::fs::create_dir_all(pasta)?;
+                }
+                escrever_privado(&destino, bytes)
+                    .with_context(|| format!("não gravei {}", destino.display()))?;
+            }
+            Some(_) => {}
+            None => {
+                let _ = std::fs::remove_file(&destino);
+            }
+        }
+        self.entradas = ler(&self.caminho, &self.ambiente)
+            .with_context(|| format!("não consegui ler {}", self.caminho.display()))?;
+        Ok(())
     }
 
     /// Muda a lista e grava, quando `mudanca` diz que houve o que gravar.
@@ -402,6 +499,9 @@ impl Conhecidos {
             .with_context(|| format!("não consegui ler {}", self.caminho.display()))?;
         if mudanca(&mut entradas) {
             gravar(&self.caminho, &entradas)?;
+            for entrada in &mut entradas {
+                completar(&self.caminho, entrada);
+            }
         }
         self.entradas = entradas;
         Ok(())
@@ -437,6 +537,7 @@ fn ler(caminho: &Path, ambiente: &str) -> std::io::Result<Vec<Conhecido>> {
     // para-onde-voltar não pode deixar de abrir por causa de um enfeite.
     for entrada in &mut entradas {
         entrada.icone = std::fs::read(caminho_do_icone(caminho, &entrada.alvo)).ok();
+        completar(caminho, entrada);
         // A medida só vira semente se é desta rede e desta semana. A lembrança
         // fica guardada mesmo quando não vale agora: quem volta para casa
         // depois de uma tarde no trabalho reencontra a medida de casa.
@@ -462,6 +563,32 @@ fn caminho_do_icone(lista: &Path, alvo: &str) -> PathBuf {
     );
     pasta.set_file_name(format!("{nome}-icones"));
     pasta.join(format!("{}.png", digerir(alvo)))
+}
+
+/// O que se calcula de uma entrada, e não se grava: o código sai da
+/// impressão; as imagens grandes, só se existem (um `stat`, e não a leitura
+/// de centenas de KiB).
+fn completar(lista: &Path, entrada: &mut Conhecido) {
+    entrada.codigo = entrada
+        .impressao
+        .as_deref()
+        .and_then(seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex)
+        .map(|codigo| codigo.to_string());
+    entrada.tem_banner = caminho_da_imagem(lista, &entrada.alvo, ImagemGrande::Banner).is_file();
+    entrada.tem_icone_animado =
+        caminho_da_imagem(lista, &entrada.alvo, ImagemGrande::IconeAnimado).is_file();
+}
+
+/// Onde uma imagem grande de um servidor é guardada: como o ícone, um arquivo
+/// por servidor, com o nome digerido do endereço, numa pasta ao lado da lista.
+fn caminho_da_imagem(lista: &Path, alvo: &str, qual: ImagemGrande) -> PathBuf {
+    let mut pasta = lista.to_path_buf();
+    let nome = pasta.file_name().map_or_else(
+        || "conhecidos".to_owned(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    pasta.set_file_name(format!("{nome}-{}", qual.pasta()));
+    pasta.join(digerir(alvo))
 }
 
 /// Grava a lista **inteira de uma vez** ([`trocar_privado`]): quem lê no meio
@@ -608,6 +735,10 @@ fn analisar_linha(linha: &str) -> Option<Conhecido> {
         caminho_lembrado,
         // Carregada em `abrir`, que é quem conhece o caminho.
         icone: None,
+        // Calculados em `ler`.
+        codigo: None,
+        tem_banner: false,
+        tem_icone_animado: false,
     })
 }
 
@@ -1372,6 +1503,75 @@ mod a_escada_do_convite {
             "a segunda visita apagou a impressão digital, e com ela o único jeito \
              de achar este servidor depois que a porta dele mudar"
         );
+    }
+
+    #[test]
+    fn o_codigo_o_banner_e_o_icone_animado_moram_ao_lado_e_saem_com_o_servidor() {
+        // **Nada de IP à vista** (pedido do dono de 04/12): a lista dá o código
+        // do servidor, tirado da impressão, para a tela escrever no lugar do
+        // endereço; e o banner e o ícone animado, guardados de uma visita,
+        // desenham o cartão da inicial sem sessão aberta.
+        let pasta = pasta_de("imagens-grandes");
+        let mut lista = lista(&pasta);
+        lista
+            .registrar("casa:8383", "aleta", None)
+            .expect("registrar");
+        let impressao = "ab".repeat(32);
+        lista
+            .anotar_caminhos("casa:8383", &[], None, Some(&impressao))
+            .expect("anotar a impressão");
+        let esperado =
+            seele_proto::codigo_do_servidor::CodigoDoServidor::da_impressao_hex(&impressao)
+                .expect("impressão boa")
+                .to_string();
+        let entrada = lista.buscar("casa:8383").expect("está lá").clone();
+        assert_eq!(entrada.codigo.as_deref(), Some(esperado.as_str()));
+        assert!(!entrada.tem_banner && !entrada.tem_icone_animado);
+
+        lista
+            .anotar_imagem("casa:8383", ImagemGrande::Banner, Some(b"GIF89a-banner"))
+            .expect("anotar o banner");
+        lista
+            .anotar_imagem(
+                "casa:8383",
+                ImagemGrande::IconeAnimado,
+                Some(b"GIF89a-icone"),
+            )
+            .expect("anotar o ícone");
+        // Quem não está na lista não ganha imagem: a lista não cria entrada.
+        lista
+            .anotar_imagem("outro:1", ImagemGrande::Banner, Some(b"x"))
+            .expect("sem entrada, nada");
+        assert!(lista.banner("outro:1").is_none());
+
+        let reaberta = Conhecidos::abrir(pasta.join("conhecidos")).expect("reabrir");
+        let entrada = reaberta.buscar("casa:8383").expect("está lá");
+        assert!(entrada.tem_banner && entrada.tem_icone_animado);
+        assert_eq!(
+            reaberta.banner("casa:8383").as_deref(),
+            Some(&b"GIF89a-banner"[..])
+        );
+        assert_eq!(
+            reaberta.icone_animado("casa:8383").as_deref(),
+            Some(&b"GIF89a-icone"[..])
+        );
+
+        // Tirar o ícone animado (o servidor o calou) apaga o arquivo.
+        lista
+            .anotar_imagem("casa:8383", ImagemGrande::IconeAnimado, None)
+            .expect("tirar");
+        assert!(
+            !lista
+                .buscar("casa:8383")
+                .expect("está lá")
+                .tem_icone_animado
+        );
+
+        // Esquecer o servidor leva o banner junto.
+        lista.esquecer("casa:8383").expect("esquecer");
+        assert!(lista.banner("casa:8383").is_none());
+        let reaberta = Conhecidos::abrir(pasta.join("conhecidos")).expect("reabrir");
+        assert!(reaberta.banner("casa:8383").is_none());
     }
 
     #[test]

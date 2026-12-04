@@ -55,6 +55,7 @@ mod icone;
 mod ligar;
 mod maquina;
 mod mods;
+mod nomes_dos_servidores;
 mod notificacao;
 mod perfil_padrao;
 mod premium;
@@ -6850,6 +6851,7 @@ fn tirar_banner_do_servidor(
 /// `NotConnected`.
 #[tauri::command]
 async fn banner_do_servidor(
+    app: AppHandle,
     session: State<'_, Session>,
     carimbo: sessoes::CarimboDaJanela,
     hash: String,
@@ -6866,6 +6868,15 @@ async fn banner_do_servidor(
     .map_err(|_| ErroDoPerfil::TipoRecusado)?
     .map_err(|_| ErroDoPerfil::TipoRecusado)?;
     let tipo = conferir_imagem(&bytes).map_err(|_| ErroDoPerfil::TipoRecusado)?;
+    // O banner fica guardado na lista de servidores, para o cartão da inicial
+    // (pedido do dono de 04/12) o desenhar sem sessão aberta.
+    guardar_imagem_do_conhecido(
+        &app,
+        &session,
+        carimbo,
+        seele_ffi::conhecidos::ImagemGrande::Banner,
+        Some(&bytes),
+    );
     Ok(format!(
         "data:{};base64,{}",
         tipo_de_midia(tipo),
@@ -12296,7 +12307,8 @@ fn lembrar_aparencia_do_servidor(
     else {
         return;
     };
-    let nome = connection.snapshot().server;
+    let retrato = connection.snapshot();
+    let nome = retrato.server;
     let icone = connection.server_icon();
 
     let Ok(mut lista) = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(&app))
@@ -12308,6 +12320,121 @@ fn lembrar_aparencia_do_servidor(
         // que valha interromper quem está entrando numa conversa.
         tracing::debug!(%erro, "não anotei a aparência deste servidor");
     }
+    // Um servidor que tirou o banner ou o ícone animado não continua com eles
+    // no cartão da inicial. Quem os **guarda** é o comando que os lê
+    // (`banner_do_servidor`, `icone_animado_do_servidor`): aqui só se apaga.
+    for (tem, qual) in [
+        (
+            retrato.banner_do_servidor.is_some(),
+            seele_ffi::conhecidos::ImagemGrande::Banner,
+        ),
+        (
+            retrato.icone_animado_do_servidor.is_some(),
+            seele_ffi::conhecidos::ImagemGrande::IconeAnimado,
+        ),
+    ] {
+        if !tem {
+            if let Err(erro) = lista.anotar_imagem(&alvo, qual, None) {
+                tracing::debug!(%erro, "não tirei uma imagem guardada deste servidor");
+            }
+        }
+    }
+}
+
+/// **Guarda uma imagem grande do servidor da sessão** (o banner, ou o ícone
+/// animado) na lista de servidores, para o cartão de «Onde você está» a
+/// desenhar sem sessão aberta. Quem chama é o comando que acabou de ler os
+/// bytes pelo hash do retrato: são os do servidor desta sessão, e o endereço
+/// vem da sessão do carimbo, e não da tela. Uma falha aqui é um cartão sem
+/// enfeite, e não um erro para quem está na conversa.
+pub(crate) fn guardar_imagem_do_conhecido<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    session: &Session,
+    carimbo: sessoes::CarimboDaJanela,
+    qual: seele_ffi::conhecidos::ImagemGrande,
+    bytes: Option<&[u8]>,
+) {
+    let Some(alvo) = session
+        .sessoes
+        .buscar(carimbo.sessao)
+        .and_then(|sessao| sessao.alvo())
+    else {
+        return;
+    };
+    let gravado = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(app)).and_then(
+        |mut lista| {
+            // A mesma imagem não é regravada a cada desenho.
+            if bytes.is_some() && lista.imagem(&alvo, qual).as_deref() == bytes {
+                return Ok(());
+            }
+            lista.anotar_imagem(&alvo, qual, bytes)
+        },
+    );
+    if let Err(erro) = gravado {
+        tracing::debug!(%erro, ?qual, "não guardei uma imagem deste servidor");
+    }
+}
+
+/// **Uma imagem grande guardada de um servidor da lista**, em `data:`, para o
+/// cartão da inicial: `None` sem imagem guardada, ou com uma que não confere
+/// como imagem.
+fn imagem_do_conhecido_em_data(
+    app: &AppHandle,
+    alvo: &str,
+    qual: seele_ffi::conhecidos::ImagemGrande,
+) -> Option<String> {
+    let lista = seele_ffi::conhecidos::Conhecidos::abrir(caminho_dos_conhecidos(app)).ok()?;
+    let bytes = lista.imagem(alvo, qual)?;
+    let tipo = seele_ffi::perfis::conferir_imagem(&bytes).ok()?;
+    Some(format!(
+        "data:{};base64,{}",
+        seele_ffi::perfis::tipo_de_midia(tipo),
+        seele_ffi::base64_de(&bytes)
+    ))
+}
+
+/// **O banner guardado** de um servidor da lista (cartão da inicial).
+#[tauri::command]
+async fn banner_do_conhecido(app: AppHandle, alvo: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        imagem_do_conhecido_em_data(&app, &alvo, seele_ffi::conhecidos::ImagemGrande::Banner)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// **O ícone animado guardado** de um servidor da lista (cartão da inicial e
+/// trilha).
+#[tauri::command]
+async fn icone_animado_do_conhecido(app: AppHandle, alvo: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        imagem_do_conhecido_em_data(
+            &app,
+            &alvo,
+            seele_ffi::conhecidos::ImagemGrande::IconeAnimado,
+        )
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// **Os nomes `seele://` dos códigos pedidos**, conferidos pelo serviço de
+/// contas e guardados neste aparelho (`nomes_dos_servidores.rs`): é o que a
+/// tela escreve embaixo do nome do servidor no lugar do IP:porta (pedido do
+/// dono de 04/12). Código sem nome não aparece na resposta; sem serviço, a
+/// resposta é o que já estava guardado.
+#[tauri::command]
+async fn nomes_dos_servidores(
+    app: AppHandle,
+    conta: State<'_, conta::ContaDoApp>,
+    codigos: Vec<String>,
+) -> Result<std::collections::HashMap<String, String>, ()> {
+    let config = config_dir(&app);
+    Ok(nomes_dos_servidores::NomesDosServidores::em(&config)
+        .nomes(&conta, &config, &codigos)
+        .await)
 }
 
 /// O que o sistema deixa este app fazer com o microfone.
@@ -12804,7 +12931,13 @@ async fn resolver_nome(
     conta: State<'_, conta::ContaDoApp>,
     link: String,
 ) -> Result<premium::NomeResolvido, String> {
-    premium::resolver_nome(&conta, &config_dir(&app), &link).await
+    let config = config_dir(&app);
+    let resolvido = premium::resolver_nome(&conta, &config, &link).await?;
+    // O par nome–código acabou de ser conferido: a tela o escreve embaixo do
+    // nome do servidor sem perguntar de novo (`nomes_dos_servidores`).
+    nomes_dos_servidores::NomesDosServidores::em(&config)
+        .lembrar(&resolvido.codigo, &resolvido.nome);
+    Ok(resolvido)
 }
 
 /// Troca o endereço do serviço de contas (vazio volta ao do projeto).
@@ -15784,6 +15917,9 @@ fn main() {
             esquecer_banner_do_novo,
             enviar_banner_do_novo,
             banner_do_servidor,
+            banner_do_conhecido,
+            icone_animado_do_conhecido,
+            nomes_dos_servidores,
             mods_instalados,
             mod_request,
             tunel_entrar,
