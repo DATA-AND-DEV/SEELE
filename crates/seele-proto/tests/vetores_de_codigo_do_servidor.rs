@@ -157,8 +157,65 @@ fn montar_json() -> String {
             "    {{ \"nome\": {nome:?}, \"link\": {link:?} }}{virgula}"
         );
     }
+    // **O convite curto com a chave** (`cego=`, ADR 0076, lido desde a
+    // 2.0.3): outra lista, acrescentada depois das congeladas.
+    texto.push_str("  ],\n  \"convites_curtos_cegos\": [\n");
+    let cegos = convites_curtos_cegos();
+    for (indice, (nome, link)) in cegos.iter().enumerate() {
+        let virgula = if indice + 1 == cegos.len() { "" } else { "," };
+        let _ = writeln!(
+            texto,
+            "    {{ \"nome\": {nome:?}, \"link\": {link:?} }}{virgula}"
+        );
+    }
     texto.push_str("  ]\n}\n");
     texto
+}
+
+/// Os convites curtos com o segredo do convite com a chave (`cego=`).
+fn convites_curtos_cegos() -> Vec<(String, String)> {
+    use seele_proto::uri::LinkCurto;
+    casos()
+        .into_iter()
+        .map(|(nome, impressao)| {
+            let link = LinkCurto::novo(CodigoDoServidor::da_impressao(&impressao))
+                .com_token("7K4MNPQRSTVWXYZ23456")
+                .com_segredo_cego([7; 32])
+                .com_voice_room(2)
+                .com_versao("2.0")
+                .link_do_app()
+                .expect("o token é do alfabeto");
+            (format!("{nome}-cego"), link)
+        })
+        .collect()
+}
+
+/// **O convite curto cego se lê de volta** com o segredo, e a forma dele é
+/// congelada em literal, como a dos outros.
+#[test]
+fn o_convite_curto_cego_se_le_de_volta_e_nao_muda() {
+    for (nome, link) in convites_curtos_cegos() {
+        let lido = seele_proto::uri::convite_curto_do_texto(&link)
+            .unwrap_or_else(|| panic!("{nome}: {link} não é convite curto"))
+            .unwrap_or_else(|erro| panic!("{nome}: {link} não abre: {erro:?}"));
+        assert_eq!(
+            lido.segredo_cego,
+            Some(seele_proto::uri::SegredoCego([7; 32])),
+            "{nome}"
+        );
+    }
+    let calculado = CodigoDoServidor::ler("7JYFP-0GJV9-SRZ2E-1AVFY").expect("código");
+    assert_eq!(
+        seele_proto::uri::LinkCurto::novo(calculado)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_segredo_cego([7; 32])
+            .com_voice_room(2)
+            .com_versao("2.0")
+            .link_do_app()
+            .expect("o token é do alfabeto"),
+        "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0",
+        "a forma congelada do convite curto cego mudou"
+    );
 }
 
 /// Os convites curtos dos vetores: o código sozinho e com o convite, a sala e a

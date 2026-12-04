@@ -690,6 +690,14 @@ function corpoDaMensagemCega(mensagem) {
   return corpo;
 }
 
+/**
+ * **O link curto no convite cego** (`seele://CÓDIGO?convite=…&cego=…`, sem o
+ * IP), **desligado**: a 2.0.3 já o lê (o `cego=` do link curto), mas um app
+ * de antes ignora o `cego=` e entraria no servidor cego sem a chave. Ligar
+ * numa versão depois que a 2.0.3 estiver com todos (decisão do t6f, 04/12).
+ */
+const LINK_CURTO_NO_CONVITE_CEGO = false;
+
 // O convite que o servidor criou volta com o segredo (que ele nunca viu):
 // o link sai do Rust, com o endereço e a impressão desta sessão. Ele aparece
 // no campo LINK DE CONVITE, vai para a lista dos criados agora e é copiado.
@@ -699,7 +707,7 @@ listen("seele://event", (evento) => {
   conviteCegoNoAr = false;
   const observacao = observacaoDoConviteNoAr;
   observacaoDoConviteNoAr = "";
-  invoke("link_do_convite_cego", { token: criado.token, segredo: criado.segredo ?? null })
+  invoke("link_do_convite_cego", { token: criado.token, segredo: criado.segredo ?? null, curto: LINK_CURTO_NO_CONVITE_CEGO })
     .then((link) => {
       painelCego();
       desenharOsConvitesCriados();

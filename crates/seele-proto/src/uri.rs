@@ -794,6 +794,13 @@ pub struct LinkCurto {
     /// a versão ao launcher (ADR 0046), e a página confere
     /// [`versao_e_desta_linha`] antes de discar.
     pub versao: Option<String>,
+    /// **O segredo do convite com a chave** (`cego=`, ADR 0076), como no
+    /// [`Convite::segredo_cego`]: é do `convite=`, e vai ao lado dele. Lido
+    /// desde a 2.0.3; um valor torto é ignorado, como no convite. Um cliente
+    /// de antes ignora o parâmetro e entra **sem a chave**, e por isso o app só
+    /// escreve o link curto de um servidor cego quando todos o leem
+    /// (`cego.js`, `LINK_CURTO_NO_CONVITE_CEGO`).
+    pub segredo_cego: Option<SegredoCego>,
 }
 
 /// Por que um texto que tem a forma de um link curto não é um que se abra.
@@ -843,7 +850,15 @@ impl LinkCurto {
             token: None,
             voice_room: None,
             versao: None,
+            segredo_cego: None,
         }
+    }
+
+    /// Acrescenta o segredo do convite com a chave (`cego=`, ADR 0076).
+    #[must_use]
+    pub const fn com_segredo_cego(mut self, segredo: [u8; 32]) -> Self {
+        self.segredo_cego = Some(SegredoCego(segredo));
+        self
     }
 
     /// Acrescenta um token de convite, **em maiúsculas**, como a leitura o
@@ -920,6 +935,7 @@ impl LinkCurto {
         escrever_os_campos(
             link,
             self.token.as_deref(),
+            self.segredo_cego.as_ref(),
             self.voice_room,
             self.versao.as_deref(),
         )
@@ -1161,6 +1177,7 @@ impl LinkPorNome {
             token: self.token.clone(),
             voice_room: self.voice_room,
             versao: self.versao.clone(),
+            segredo_cego: None,
         }
     }
 
@@ -1176,6 +1193,7 @@ impl LinkPorNome {
         escrever_os_campos(
             &mut link,
             self.token.as_deref(),
+            None,
             self.voice_room,
             self.versao.as_deref(),
         )?;
@@ -1272,14 +1290,29 @@ fn ler_a_consulta(mut link: LinkCurto, consulta: &str) -> Result<LinkCurto, Erro
     link.token = token;
     link.voice_room = voice_room;
     link.versao = versao;
+    link.segredo_cego = ler_o_segredo_cego(consulta);
     Ok(link)
 }
 
-/// A consulta do link curto e do convite por nome: o token, a sala e a
-/// versão, nesta ordem. Uma versão que a leitura ignoraria não é escrita.
+/// O `cego=` de uma consulta do link curto (ADR 0076), com a regra do
+/// convite: um valor torto é ignorado, e não recusado. Sem ele a pessoa entra
+/// do mesmo jeito e lê quando alguém do grupo estiver conectado.
+fn ler_o_segredo_cego(consulta: &str) -> Option<SegredoCego> {
+    consulta
+        .split('&')
+        .filter_map(|parte| parte.split_once('='))
+        .filter(|(chave, _)| *chave == "cego")
+        .find_map(|(_, valor)| crate::cego::segredo_do_link(valor).ok())
+        .map(SegredoCego)
+}
+
+/// A consulta do link curto e do convite por nome: o token, o segredo do
+/// convite com a chave (só o link curto), a sala e a versão, nesta ordem — a
+/// do convite. Uma versão que a leitura ignoraria não é escrita.
 fn escrever_os_campos(
     link: &mut String,
     token: Option<&str>,
+    segredo_cego: Option<&SegredoCego>,
     voice_room: Option<u32>,
     versao: Option<&str>,
 ) -> Result<(), ErroDoLinkCurto> {
@@ -1288,6 +1321,11 @@ fn escrever_os_campos(
     if let Some(token) = token {
         validar_token(token).map_err(ErroDoLinkCurto::Convite)?;
         let _ = write!(link, "{separador}convite={token}");
+        separador = '&';
+    }
+    if let Some(segredo) = segredo_cego {
+        let segredo = crate::cego::segredo_para_o_link(&segredo.0);
+        let _ = write!(link, "{separador}cego={segredo}");
         separador = '&';
     }
     if let Some(voice_room) = voice_room {
@@ -1680,6 +1718,41 @@ mod tests {
         let lido = analisar(&texto).expect("analisar");
         assert_eq!(lido, original);
         assert_eq!(lido.segredo_cego, Some(SegredoCego([7; 32])));
+    }
+
+    #[test]
+    fn o_segredo_cego_do_link_curto_vai_ao_lado_do_convite_e_volta() {
+        let codigo = crate::codigo_do_servidor::CodigoDoServidor::da_impressao(&[3; 32]);
+        let link = LinkCurto::novo(codigo)
+            .com_token("7K4MNPQRSTVWXYZ23456")
+            .com_segredo_cego([7; 32])
+            .com_voice_room(2);
+        let escrito = link.link_do_app().expect("escreve");
+        assert!(
+            escrito.ends_with("?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2"),
+            "{escrito}"
+        );
+        let lido = convite_curto_do_texto(&escrito)
+            .expect("é curto")
+            .expect("abre");
+        assert_eq!(lido, link);
+        assert_eq!(
+            format!("{lido:?}").matches("Bwc").count(),
+            0,
+            "o segredo não vai ao Debug"
+        );
+        // Torto: ignorado, como no convite, e o resto do link continua valendo.
+        let torto = format!("seele://{codigo}?convite=7K4MNPQRSTVWXYZ23456&cego=curto");
+        let lido = convite_curto_do_texto(&torto)
+            .expect("é curto")
+            .expect("abre");
+        assert_eq!(lido.segredo_cego, None);
+        assert_eq!(lido.token.as_deref(), Some("7K4MNPQRSTVWXYZ23456"));
+        // E o convite por nome não leva segredo ao link curto do código.
+        let nome = convite_por_nome_do_texto("seele://os-amigos?convite=7K4MNPQRSTVWXYZ23456")
+            .expect("nome")
+            .expect("abre");
+        assert_eq!(nome.com_codigo(codigo).segredo_cego, None);
     }
 
     #[test]

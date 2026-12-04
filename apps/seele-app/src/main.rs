@@ -13833,11 +13833,24 @@ fn ler_o_link_curto(
             .map(|atualizador| &atualizador.chave),
         curto.versao.as_deref(),
     );
+    let alvo = seele_ffi::alvo_do_codigo_do_servidor(&curto.codigo);
+    // **O `cego=` do link curto** (ADR 0076, lido desde a 2.0.3): o convite
+    // guardado passa a ser um `#CÓDIGO` só com o token e o segredo, que o
+    // `connect` entrega ao chaveiro depois de entrar, como o do link completo.
+    // Sem `alt=`, sem bilhete e sem impressão, a escada e a impressão continuam
+    // vindo da lista de conhecidos (`veio_de_link` fica falso). Sem segredo, o
+    // convite de outro servidor é largado, como sempre.
+    let guardado = curto.segredo_cego.map(|segredo| {
+        let mut convite = seele_ffi::uri::Convite::novo(alvo.clone());
+        convite.token.clone_from(&curto.token);
+        convite.segredo_cego = Some(segredo);
+        convite
+    });
     if let Ok(mut slot) = session.convite.lock() {
-        *slot = None;
+        *slot = guardado;
     }
     ConviteLido {
-        alvo: seele_ffi::alvo_do_codigo_do_servidor(&curto.codigo),
+        alvo,
         token: curto.token,
         versao: curto.versao,
         para_entrar,
@@ -14291,12 +14304,19 @@ fn criar_convite_cego(
 
 /// O link de um convite cego: por onde esta sessão entrou, a impressão, o
 /// token e o `cego=`. O segredo só existe neste link.
+///
+/// Com `curto`, o **link curto** `seele://CÓDIGO?convite=…&cego=…` no lugar
+/// do endereço (ADR 0069 e 0076). A tela só o pede quando
+/// `LINK_CURTO_NO_CONVITE_CEGO` (`cego.js`) estiver ligada: um app de antes da
+/// 2.0.3 ignora o `cego=` do link curto e entraria sem a chave. Sem código
+/// conhecido, o link de sempre.
 #[tauri::command]
 fn link_do_convite_cego(
     session: State<'_, Session>,
     carimbo: sessoes::CarimboDaJanela,
     token: String,
     segredo: Option<String>,
+    curto: Option<bool>,
 ) -> Result<String, ConnectionError> {
     let connection = session.conexao(carimbo)?;
     let endereco = session
@@ -14304,7 +14324,48 @@ fn link_do_convite_cego(
         .buscar(carimbo.sessao)
         .map(|sessao| sessao.endereco.clone())
         .ok_or(ConnectionError::NotConnected)?;
-    Ok(connection.link_do_convite_cego(&endereco, &token, segredo.as_deref()))
+    let completo = connection.link_do_convite_cego(&endereco, &token, segredo.as_deref());
+    if curto != Some(true) {
+        return Ok(completo);
+    }
+    Ok(
+        link_curto_do_convite_cego(&completo, connection.codigo_do_servidor().as_deref())
+            .unwrap_or(completo),
+    )
+}
+
+/// O link curto de um convite cego completo: o código, o token e o segredo
+/// dele. `None` sem código ou com um convite que não se lê.
+fn link_curto_do_convite_cego(completo: &str, codigo: Option<&str>) -> Option<String> {
+    let codigo = seele_ffi::CodigoDoServidor::ler(codigo?).ok()?;
+    let convite = seele_ffi::uri::analisar(completo).ok()?;
+    let mut curto = seele_ffi::uri::LinkCurto::novo(codigo);
+    curto.token = convite.token;
+    curto.segredo_cego = convite.segredo_cego;
+    curto.link_do_app().ok()
+}
+
+#[cfg(test)]
+mod o_link_curto_do_convite_cego {
+    #[test]
+    fn leva_o_codigo_o_token_e_o_segredo_e_sem_codigo_nada() {
+        let codigo = "7JYFP-0GJV9-SRZ2E-1AVFY";
+        let completo = "seele://216.238.100.11:9000?fp=3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9&convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc";
+        let curto = super::link_curto_do_convite_cego(completo, Some(codigo)).expect("curto");
+        assert_eq!(
+            curto,
+            "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+        );
+        assert!(!curto.contains("216.238"), "o IP não vai no link curto");
+        let lido = seele_ffi::uri::convite_curto_do_texto(&curto)
+            .expect("curto")
+            .expect("abre");
+        assert_eq!(
+            lido.segredo_cego,
+            Some(seele_ffi::uri::SegredoCego([7; 32]))
+        );
+        assert_eq!(super::link_curto_do_convite_cego(completo, None), None);
+    }
 }
 
 /// **O código do servidor desta sessão** (ADR 0069), `XXXXX-XXXXX-XXXXX-XXXXX`,

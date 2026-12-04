@@ -18,5 +18,12 @@
     { "nome": "contagem-com-convite", "link": "seele://000G4-0R40M-30E20-9185Y?convite=7K4MNPQRSTVWXYZ23456&room=2&v=2.0" },
     { "nome": "exemplo", "link": "seele://7JYFP-0GJV9-SRZ2E-1AVFY" },
     { "nome": "exemplo-com-convite", "link": "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4MNPQRSTVWXYZ23456&room=2&v=2.0" }
+  ],
+  "convites_curtos_cegos": [
+    { "nome": "zeros-cego", "link": "seele://00000-00000-00000-00000?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0" },
+    { "nome": "ff-cego", "link": "seele://ZZZZZ-ZZZZZ-ZZZZZ-ZZZZK?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0" },
+    { "nome": "uns-cego", "link": "seele://040G2-08104-0G208-1040A?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0" },
+    { "nome": "contagem-cego", "link": "seele://000G4-0R40M-30E20-9185Y?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0" },
+    { "nome": "exemplo-cego", "link": "seele://7JYFP-0GJV9-SRZ2E-1AVFY?convite=7K4MNPQRSTVWXYZ23456&cego=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc&room=2&v=2.0" }
   ]
 }
