@@ -5836,15 +5836,30 @@ const FRASES_DO_CEGO = Object.freeze({
   copiarCodigo: "Copiar código",
   copiarLink: "Copiar link",
   copiado: "Copiado",
-  linkRotulo: "Link de convite",
+  linkRotulo: "Link para o app",
   linkDe: (observacao) => (observacao ? `Link de convite para ${observacao}` : "Link de convite"),
+  // **Os links prontos** do convite com a chave (relato do dono, 05/12: «não
+  // consigo pegar o link rápido nem o link de navegador»): o do app e o do
+  // navegador, para quem não tem o app, os dois do mesmo convite.
+  linkDoNavegador: "Link para o navegador",
+  linkDoNavegadorDe: (observacao) =>
+    (observacao ? `Link para o navegador, convite para ${observacao}` : "Link para o navegador"),
+  copiarLinkDoNavegador: "Copiar link",
+  linkDoNavegadorNota: "Quem não tem o app entra por este, no navegador, com a mesma chave.",
+  // O endereço do servidor (`seele://nome`, ou o código): é por onde quem já
+  // é membro volta. Quem ainda não entrou precisa de um convite.
+  linkDoServidor: "Link do servidor",
+  copiarLinkDoServidor: "Copiar link",
+  linkDoServidorNota: "Por ele volta quem já é membro. Quem nunca entrou precisa de um link de convite, abaixo.",
+  // Quem é o dono (o `proprietario` que o servidor diz a esta pessoa).
+  voceEDono: "Você é o dono deste servidor.",
   convidarExplicacao:
     "Cada link leva a chave do grupo e vale para uma pessoa entrar. Mande só para quem vai entrar.",
   paraQuem: "Para quem",
   paraQuemExemplo: "Ex.: Ana",
   criarLink: "Criar link",
   criando: "Criando o link…",
-  linkPronto: "Link criado. Copie e mande para quem vai entrar.",
+  linkPronto: "Link criado e copiado. Mande para quem vai entrar: o do app, ou o do navegador para quem não tem o app.",
   criadosAgora: "Links criados agora",
   semObservacao: "Sem nome",
   // Por que a lista é só desta sessão: o segredo do `cego=` não vai a disco.

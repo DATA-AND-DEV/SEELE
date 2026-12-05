@@ -52,7 +52,12 @@ div.canais-servidor:has(> #menu-servidor-abrir) .cego-selo {
 .cego-convite-pedido .cego-campo { flex: 1 1 200px; width: auto; margin-bottom: 0; }
 .cego-convite-situacao:empty { display: none; }
 .cego-criados { margin-top: 12px; }
-.cego-criado { margin: 0; }
+.cego-criado { margin: 0; display: grid; gap: 6px; }
+/* O link do navegador do mesmo convite, e o link do servidor: o rótulo não
+   encosta no campo de cima. */
+.cego-convite-navegador, .cego-servidor { margin-top: 10px; }
+.cego-convite-navegador .nota, .cego-servidor .nota { margin: 6px 0 0; }
+.cego-dono { margin: 0 0 12px; }
 .cego-sem-convite { margin: 8px 0 0; }
 .cego-criados-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cego-criados-titulo { margin: 0 0 6px; }
