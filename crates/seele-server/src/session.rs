@@ -330,6 +330,10 @@ pub struct Session {
     /// um: num servidor cego, é por ele que o envelope do convite com a chave
     /// chega (`CegoEnvelopeDoConvite`, ADR 0076).
     pub convite: Option<String>,
+    /// **Como chamar o aparelho desta conexão** («app no Mac», «navegador»),
+    /// pelo `client` do `Hello` ([`crate::server::nome_do_aparelho`]). Vai
+    /// para o outro aparelho da mesma conta quando um deles está na chamada.
+    pub aparelho: String,
 }
 
 /// Runs the handshake, then the session, then cleans up.
@@ -770,7 +774,7 @@ async fn reservar_ao_sair(server: &Server, session: &Session) {
     };
     let presentes = server.presentes.lock().await;
     let mut slots = server.slots.lock().await;
-    if !crate::server::reservar_o_assento_da_carencia(
+    if crate::server::reservar_o_assento_da_carencia(
         &presentes,
         &mut slots,
         session.person,
@@ -779,6 +783,9 @@ async fn reservar_ao_sair(server: &Server, session: &Session) {
         session.ssrc,
         Instant::now(),
     ) {
+        // O assento volta para este aparelho, e não para outro da mesma conta.
+        slots.lembrar_o_aparelho(session.person, session.aparelho.clone());
+    } else {
         // Contado, e não só dito: o guarda acerta **não** escrevendo, e um
         // teste de ponta a ponta não tem como distinguir «a reserva foi
         // recusada» de «esta conexão nunca chegou ao fim» olhando só para o
@@ -1818,7 +1825,11 @@ async fn admitir(
     // outage looks like an outage rather than a departure and an arrival.
     let reclaimed = {
         let mut slots = server.slots.lock().await;
-        slots.reclaim(account.id, Instant::now())
+        slots.reclaim_do_aparelho(
+            account.id,
+            &crate::server::nome_do_aparelho(&client),
+            Instant::now(),
+        )
     };
     let (ssrc, reclaimed_voice_room) = match reclaimed {
         Some((voice_room, ssrc)) => (ssrc, Some(voice_room)),
@@ -2072,6 +2083,7 @@ async fn admitir(
                 .as_ref()
                 .and_then(|passe| passe.token().map(str::to_owned))
         },
+        aparelho: crate::server::nome_do_aparelho(&client),
     })
 }
 
@@ -3052,6 +3064,7 @@ async fn run_session(
             nickname: session.nickname.clone(),
             ssrc: session.ssrc,
             sessao: session.id,
+            aparelho: session.aparelho.clone(),
         });
         // A marca da ponte é da conexão que acabou de chegar, a vigente.
         let marca_mudou = presentes.marcar_a_ponte(session.person, session.pela_ponte.clone());
@@ -3062,6 +3075,7 @@ async fn run_session(
                     nickname: session.nickname.clone(),
                     ssrc: session.ssrc,
                     sessao: session.id,
+                    aparelho: session.aparelho.clone(),
                 },
             });
         }
@@ -3098,6 +3112,28 @@ async fn run_session(
                 "uma conexão anterior guardou assento depois de esta já ter voltado; \
                  a reserva obsoleta foi descartada"
             );
+        }
+    }
+
+    // **A chamada desta conta, se já está noutro aparelho** (protocolo 20):
+    // a conexão que acaba de chegar fica sabendo antes de qualquer clique, e
+    // entrar por ela pergunta antes de tirar o outro. Depois do `subscribe`,
+    // como o resto da fotografia: uma troca entre esta leitura e o primeiro
+    // evento chega pelo barramento.
+    let noutro = server
+        .occupancy
+        .lock()
+        .await
+        .assento_de(session.person)
+        .filter(|(_, quem)| quem.sessao != session.id);
+    if let Some((voice_room, quem)) = noutro {
+        let aviso = ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(voice_room),
+            aparelho: quem.aparelho,
+            tirou_esta: false,
+        };
+        if entende_a_mensagem(&aviso, session.protocol_version) {
+            escrever!(&aviso).await?;
         }
     }
 
@@ -4028,7 +4064,7 @@ async fn run_session(
                             speaking: midia.falando(inicio),
                             presence,
                             signal: last_ratio,
-                        });
+                        }).await;
                     }
                     ClientMessage::SetTotalIsolation(on) => {
                         total_isolation = on;
@@ -4038,7 +4074,7 @@ async fn run_session(
                             speaking: midia.falando(inicio),
                             presence,
                             signal: last_ratio,
-                        });
+                        }).await;
                     }
                     ClientMessage::SetPresence(
                         announced @ (Presence::Available | Presence::Away
@@ -4051,7 +4087,7 @@ async fn run_session(
                             speaking: midia.falando(inicio),
                             presence,
                             signal: last_ratio,
-                        });
+                        }).await;
                     }
                     // ---- rooms, made by whoever hosts ----
                     //
@@ -4961,9 +4997,15 @@ async fn run_session(
                         // vaga da nova e anunciaria o fim da tela que a nova
                         // acabou de abrir. Ver
                         // `crate::server::comecar_a_tela_da_conexao_vigente`.
+                        // A conexão da chamada, lida antes e solta: com a
+                        // mesma conta em dois aparelhos, quem abre a tela é o
+                        // da chamada, e não o que conectou por último.
+                        let da_chamada =
+                            server.occupancy.lock().await.sessao_da_chamada(session.person);
                         let presentes = server.presentes.lock().await;
                         let abertura = crate::server::comecar_a_tela_da_conexao_vigente(
                             &presentes,
+                            da_chamada,
                             &mut *server.telas.lock().await,
                             voice_room,
                             session.person,
@@ -5870,6 +5912,46 @@ async fn run_session(
                         despedir(&connection, &mut send, motivo).await;
                         break;
                     }
+                    // **Um lugar na chamada**: onde está a chamada desta conta,
+                    // dito a cada conexão dela no que lhe cabe.
+                    Event::ChamadaDaConta { person, sessao, voice_room, aparelho, tirada }
+                        if *person == session.person =>
+                    {
+                        let foi_tirada = *tirada == Some(session.id);
+                        if foi_tirada {
+                            // O servidor já a tirou da sala, da mídia e da tela
+                            // (`assentar` da outra conexão); o que falta é o
+                            // que só esta tarefa guarda: a sala que ela
+                            // lembra e a conta da subida.
+                            current_voice_room = None;
+                            midia.entrou(current_voice_room);
+                        }
+                        // Para a conexão que está na chamada, a resposta é
+                        // «em nenhum outro aparelho»: é o que apaga uma
+                        // pergunta que ela tenha recebido no começo da
+                        // sessão, antes de a sala que a reconexão refaz voltar
+                        // a ser dela.
+                        let noutro = if *sessao == Some(session.id) { None } else { *voice_room };
+                        let aviso = ServerMessage::ChamadaNoutroAparelho {
+                            voice_room: noutro,
+                            aparelho: if noutro.is_some() { aparelho.clone() } else { String::new() },
+                            tirou_esta: foi_tirada,
+                        };
+                        if entende_a_mensagem(&aviso, session.protocol_version) {
+                            escrever!(&aviso).await?;
+                        } else if foi_tirada {
+                            // **O app de antes do 20** não conhece o aviso e
+                            // continua se achando na sala (sem ouvir nem ser
+                            // ouvido). O que ele sabe mostrar é um aviso com
+                            // texto, e a frase diz o que fazer.
+                            escrever!(&ServerMessage::Alert {
+                                severity: AlertSeverity::Info,
+                                reason: AlertReason::OperatorNotice,
+                                operator_text: Some(frase_da_chamada_tirada(aparelho)),
+                            }).await?;
+                        }
+                        continue;
+                    }
                     Event::PersonMoved { person, voice_room: destino } if *person == session.person => {
                         // A sétima porta, e a única em que o guarda não está no
                         // desmonte: este anúncio chega a **todas** as conexões
@@ -5891,9 +5973,12 @@ async fn run_session(
                         // revisão independente apontou que ela reprovaria também
                         // numa reescrita equivalente e correta, e ela saiu.
                         let e_minha = {
+                            let da_chamada =
+                                server.occupancy.lock().await.sessao_da_chamada(session.person);
                             let presentes = server.presentes.lock().await;
                             crate::server::a_mudanca_de_sala_e_desta_conexao(
                                 &presentes,
+                                da_chamada,
                                 session.person,
                                 session.id,
                             )
@@ -6172,14 +6257,13 @@ async fn run_session(
                     ],
                 })).await?;
 
-                let _ = server.events.send(Event::PersonState(PersonState {
-                    person: session.person,
+                announce(server, session, &AnnouncedState {
                     muted,
                     total_isolation,
                     speaking: midia.falando(inicio),
                     presence,
                     signal: ratio,
-                }));
+                }).await;
             }
         }
     }
@@ -6385,6 +6469,7 @@ async fn desassentar(
                     voice_room: id,
                     person: session.person,
                 });
+                a_conta_saiu_da_chamada(server, session);
             }
         }
         // Sem sala lembrada, varre-se a lotação **por sessão**, como a saída de
@@ -6398,32 +6483,38 @@ async fn desassentar(
         // fechar: uma conexão que perdeu a conta de onde estava é a que mais
         // provavelmente deixou assento para trás.
         Saida::Sala(None) => {
-            for sala in server
+            let salas = server
                 .occupancy
                 .lock()
                 .await
-                .vacate_everywhere_da_sessao(session.person, session.id)
-            {
+                .vacate_everywhere_da_sessao(session.person, session.id);
+            for sala in &salas {
                 let _ = server.events.send(Event::PersonLeft {
-                    voice_room: sala,
+                    voice_room: *sala,
                     person: session.person,
                 });
+            }
+            if !salas.is_empty() {
+                a_conta_saiu_da_chamada(server, session);
             }
         }
         Saida::Conexao => {
             // De toda sala, e não daquela de que esta conexão se lembra: o laço
             // acima pode acabar em qualquer `?`, e um caminho que volta cedo não
             // sabe onde a pessoa estava sentada.
-            for sala in server
+            let salas = server
                 .occupancy
                 .lock()
                 .await
-                .vacate_everywhere_da_sessao(session.person, session.id)
-            {
+                .vacate_everywhere_da_sessao(session.person, session.id);
+            for sala in &salas {
                 let _ = server.events.send(Event::PersonLeft {
-                    voice_room: sala,
+                    voice_room: *sala,
                     person: session.person,
                 });
+            }
+            if !salas.is_empty() {
+                a_conta_saiu_da_chamada(server, session);
             }
 
             // E sai da lista de presentes, que é o que cobre quem conectou e
@@ -6467,6 +6558,36 @@ async fn desassentar(
             }
         }
     }
+}
+
+/// A frase do aviso para um app de antes do protocolo 20 que acabou de ser
+/// tirado da chamada porque a mesma conta entrou nela por outro aparelho.
+fn frase_da_chamada_tirada(aparelho: &str) -> String {
+    let onde = if aparelho.is_empty() {
+        String::new()
+    } else {
+        format!(" ({aparelho})")
+    };
+    format!(
+        "Você entrou na chamada em outro aparelho{onde}. Este aparelho saiu da chamada; \
+         para voltar para cá, saia da sala e entre de novo."
+    )
+}
+
+/// **A chamada desta conta acabou**: a conexão que estava nela saiu da sala
+/// (pediu, caiu, foi expulsa, a sala foi apagada). Só chamada por quem de
+/// fato desocupou um assento **seu** — a conexão tirada por outro aparelho
+/// não tem mais assento, e não chega aqui —, e é o que faz os outros
+/// aparelhos da mesma conta pararem de perguntar «Você está na chamada em
+/// outro aparelho» antes de entrar.
+fn a_conta_saiu_da_chamada(server: &Server, session: &Session) {
+    let _ = server.events.send(Event::ChamadaDaConta {
+        person: session.person,
+        sessao: None,
+        voice_room: None,
+        aparelho: String::new(),
+        tirada: None,
+    });
 }
 
 /// Puts this connection's connection into a voice room, and tells the server.
@@ -6523,8 +6644,16 @@ async fn assentar(
     // voice room's occupants when it started, and has been told about every arrival
     // and departure since, wherever it happened. Repeating the room it is
     // walking into would be telling it something it already knows.
-    let saiu_de = {
+    let (saiu_de, tirada) = {
         let mut occupancy = server.occupancy.lock().await;
+        // **Um lugar na chamada**: se a mesma conta está sentada por **outra**
+        // conexão (outro aparelho), esta entrada a tira de lá — a voz, a
+        // câmera e a tela ficam num aparelho só, como no Discord. Lido aqui,
+        // na mesma trava do assento, para que a conexão tirada seja
+        // exatamente a que o `seat` abaixo derruba.
+        let tirada = occupancy
+            .sessao_da_chamada(session.person)
+            .filter(|anterior| *anterior != session.id);
         // O assento anterior cai dentro do próprio `seat`, que é quem sabe que
         // sentar substitui — e devolve as salas que esvaziaram, que é o que o
         // aviso de saída à sala de onde a pessoa veio precisa. Pedir a remoção
@@ -6535,6 +6664,7 @@ async fn assentar(
             nickname: nickname.clone(),
             ssrc: session.ssrc,
             sessao: session.id,
+            aparelho: session.aparelho.clone(),
         };
         let mut saiu_de = match teto {
             Some(teto) => match occupancy.sentar_se_couber(destino, quem, teto) {
@@ -6555,7 +6685,7 @@ async fn assentar(
             None => occupancy.seat(destino, quem),
         };
         saiu_de.retain(|anterior| *anterior != destino);
-        saiu_de
+        (saiu_de, tirada)
     };
 
     // Out of the old room before into the new one. Without this a person who
@@ -6654,6 +6784,28 @@ async fn assentar(
             material_e2ee: None,
         },
         ssrc: session.ssrc,
+    });
+
+    // E onde está a chamada da conta, para cada conexão dela: a tirada deixa a
+    // sala sem ter pedido (e diz «Você entrou na chamada em outro aparelho.»),
+    // e as outras passam a perguntar antes de entrar. Para quem está fora da
+    // conta, nada muda além do `PersonJoined` acima: a pessoa troca de
+    // `ssrc` no mesmo lugar, sem sair nem aparecer duas vezes.
+    if let Some(tirada) = tirada {
+        tracing::info!(
+            person = %session.person,
+            sessao = %session.id,
+            tirada = %tirada,
+            aparelho = %session.aparelho,
+            "a chamada desta conta passou para esta conexão; a outra saiu da voz"
+        );
+    }
+    let _ = server.events.send(Event::ChamadaDaConta {
+        person: session.person,
+        sessao: Some(session.id),
+        voice_room: Some(destino),
+        aparelho: session.aparelho.clone(),
+        tirada,
     });
 
     // **Nada de tela é reenviado aqui**, e o §3.6 pede que seja — «também
@@ -7430,8 +7582,14 @@ async fn encerrar_telas(
     let pela_pessoa_inteira = match sessao {
         None => true,
         Some(sessao) => {
+            // Quem fala pela pessoa, e não só a vigente: com a mesma conta em
+            // dois aparelhos, o da chamada sai levando o que é da pessoa (o
+            // que ela assiste por um par), mesmo que outro aparelho tenha
+            // conectado depois dele.
+            let da_chamada = server.occupancy.lock().await.sessao_da_chamada(person);
             let presentes = server.presentes.lock().await;
-            !presentes.esta_presente(person) || presentes.e_a_vigente(person, sessao)
+            !presentes.esta_presente(person)
+                || crate::server::fala_pela_pessoa(&presentes, da_chamada, person, sessao)
         }
     };
     let encerradas = server.telas.lock().await.encerrar_de(person, sessao);
@@ -7562,7 +7720,10 @@ struct AnnouncedState {
 }
 
 /// Tells everybody what this person just announced about themselves.
-fn announce(server: &Server, session: &Session, state: &AnnouncedState) {
+async fn announce(server: &Server, session: &Session, state: &AnnouncedState) {
+    if !fala_pela_pessoa(server, session).await {
+        return;
+    }
     let _ = server.events.send(Event::PersonState(PersonState {
         person: session.person,
         muted: state.muted,
@@ -7571,6 +7732,24 @@ fn announce(server: &Server, session: &Session, state: &AnnouncedState) {
         presence: state.presence,
         signal: state.signal,
     }));
+}
+
+/// Se esta conexão é a que **fala pela pessoa** agora
+/// ([`crate::server::fala_pela_pessoa`]): a da chamada, ou, fora dela, a mais
+/// nova.
+///
+/// É o que deixa o `PersonState` sair de um aparelho só. Com a mesma conta em
+/// dois aparelhos, cada conexão publicava o seu a cada tique — um falando, o
+/// outro calado — e quem estava na sala via a fala da pessoa piscar (medido
+/// em `medida_da_mesma_conta`, na 2.0.5).
+async fn fala_pela_pessoa(server: &Server, session: &Session) -> bool {
+    let da_chamada = server
+        .occupancy
+        .lock()
+        .await
+        .sessao_da_chamada(session.person);
+    let presentes = server.presentes.lock().await;
+    crate::server::fala_pela_pessoa(&presentes, da_chamada, session.person, session.id)
 }
 
 /// Se este servidor manda a lista de membros (o FORA DO AR, D-fio-4).
@@ -8019,6 +8198,10 @@ fn translate(
         // da expulsão, e o que o cliente lê é o `Disconnecting` que de lá sai.
         Event::SessionEnded { .. }
         | Event::PersonMoved { .. }
+        // A chamada da conta noutro aparelho: cada conexão da pessoa a
+        // atende no laço, que sabe qual conexão ela é (`translate` só sabe a
+        // pessoa) e tem o assento local a desfazer quando foi tirada.
+        | Event::ChamadaDaConta { .. }
         | Event::ServidorEncerrando { .. } => None,
 
         // Unfiltered, like the four announcements above and for the same
