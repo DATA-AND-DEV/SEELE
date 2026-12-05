@@ -2402,6 +2402,30 @@ pub enum ClientMessage {
         /// O transporte do selo, ou `None` para tirar.
         selo: Option<String>,
     },
+
+    // ---- o dono muda os MODs à distância (protocolo 19, SEELE 2.0.5) ----
+    /// **Define o conjunto de MODs deste servidor** (ordinal 81): exatamente
+    /// estes ligados, e todo o resto desligado, num ato, como o SALVAR da tela
+    /// de quem hospeda. Ver [`crate::conjunto_de_mods`].
+    ///
+    /// Só do **dono declarado** do servidor; de qualquer outro, a recusa
+    /// [`crate::conjunto_de_mods::RecusaDoConjunto::NaoEODono`]. O servidor
+    /// busca no catálogo assinado o que ainda não tem, confere, e só então
+    /// grava. A resposta é [`ServerMessage::ConjuntoDeModsDefinido`] ou
+    /// [`ServerMessage::ConjuntoDeModsRecusado`], só a quem pediu.
+    ///
+    /// `base` é a identidade do conjunto que a tela leu (vazia dispensa a
+    /// conferência): se o servidor já estiver em outro, a recusa
+    /// `ConjuntoMudou` devolve o de agora, e nada é gravado por cima da
+    /// decisão de outra pessoa.
+    ///
+    /// Só a um servidor que negociou 19 ou acima.
+    DefinirConjuntoDeMods {
+        /// Os MODs que passam a ser exigidos.
+        ligados: Vec<crate::conjunto_de_mods::ModDoConjunto>,
+        /// A identidade do conjunto que a tela leu, ou vazia.
+        base: String,
+    },
 }
 
 /// Server to client.
@@ -3673,6 +3697,32 @@ pub enum ServerMessage {
         /// A imagem, ou `None` quando o ícone não tem versão animada.
         icone: Option<crate::perfil::ImagemDoPerfil>,
     },
+
+    // ---- o dono muda os MODs à distância (protocolo 19, SEELE 2.0.5) ----
+    /// **O conjunto pedido pelo dono passou a valer** (ordinal 92), só a quem
+    /// pediu, com a identidade dele. Logo depois a sessão cai com
+    /// [`DisconnectReason::ModsMudaram`], como a de todo mundo, e o app do dono
+    /// volta sozinho com o sim gravado para esta identidade.
+    ///
+    /// Só a quem negociou 19 ou acima.
+    ConjuntoDeModsDefinido {
+        /// A identidade do conjunto que vale agora.
+        identidade: String,
+    },
+    /// **O conjunto pedido não mudou nada** (ordinal 93), só a quem pediu, e
+    /// por quê. `mod_id` diz qual MOD, quando a recusa é de um; `atual` é a
+    /// identidade do conjunto de agora, na recusa
+    /// [`crate::conjunto_de_mods::RecusaDoConjunto::ConjuntoMudou`].
+    ///
+    /// Só a quem negociou 19 ou acima.
+    ConjuntoDeModsRecusado {
+        /// Por quê.
+        motivo: crate::conjunto_de_mods::RecusaDoConjunto,
+        /// O MOD da recusa, ou vazio.
+        mod_id: String,
+        /// A identidade de agora, ou vazia.
+        atual: String,
+    },
 }
 
 /// Serialises a message into a frame, version byte first.
@@ -3812,8 +3862,8 @@ pub trait ListaDeCima: for<'de> Deserialize<'de> + Validate {
 impl ListaDeCima for ClientMessage {
     // 74–77: reservado: importador do Discord, adiado — ADR 0077. 78: o
     // `CegoRegistrar` (17). 79: o `RemoveServerBanner` (18). 80: o
-    // `PublicarSelo` (18).
-    const CONHECIDAS: u32 = 81;
+    // `PublicarSelo` (18). 81: o `DefinirConjuntoDeMods` (19).
+    const CONHECIDAS: u32 = 82;
     const RESERVADAS: &'static [u32] = &[74, 75, 76, 77];
 }
 
@@ -3821,8 +3871,9 @@ impl ListaDeCima for ServerMessage {
     // 86: reservado: importador do Discord, adiado — ADR 0077. 87: a
     // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
     // `TetoDaTela` (18). 90: o `SeloDoMembro` (18). 91: o
-    // `ServerIconImageChanged` (18).
-    const CONHECIDAS: u32 = 92;
+    // `ServerIconImageChanged` (18). 92 e 93: o `ConjuntoDeModsDefinido` e o
+    // `ConjuntoDeModsRecusado` (19).
+    const CONHECIDAS: u32 = 94;
     const RESERVADAS: &'static [u32] = &[86];
 }
 
@@ -4513,6 +4564,9 @@ impl Validate for ClientMessage {
             | Self::ReservadoAoImportador77 => Err(ControlError::Reservado),
             Self::RemoveServerBanner => Ok(()),
             Self::PublicarSelo { selo } => check_selo(selo.as_deref()),
+            Self::DefinirConjuntoDeMods { ligados, base } => {
+                crate::conjunto_de_mods::conferir_pedido(ligados, base)
+            }
             Self::NuvemPublicar { oferta, faixas } => {
                 crate::nuvem::check_sdp(oferta)?;
                 crate::nuvem::check_faixas(faixas.iter().map(|f| f.mid.as_str()), faixas.len())
@@ -4932,6 +4986,12 @@ impl Validate for ServerMessage {
                 .map_err(|_| ControlError::FieldOutOfRange {
                     field: "icone_animado",
                 }),
+            Self::ConjuntoDeModsDefinido { identidade } => {
+                crate::conjunto_de_mods::conferir_identidade(identidade)
+            }
+            Self::ConjuntoDeModsRecusado { mod_id, atual, .. } => {
+                crate::conjunto_de_mods::conferir_recusa(mod_id, atual)
+            }
         }
     }
 }
@@ -7004,9 +7064,10 @@ mod o_vocabulario_e_a_versao {
             // no 16 (a 2.0, ADR 0076). 74–77: reservado: importador do
             // Discord, adiado — ADR 0077. 78: o `CegoRegistrar`, no 17 (a lista
             // de quem tem a chave). 79: o `SetServerBanner`, no 18. 80: o
-            // `PublicarSelo`, também no 18 (o selo do perfil).
+            // `PublicarSelo`, também no 18 (o selo do perfil). 81: o
+            // `DefinirConjuntoDeMods`, no 19 (o dono muda os MODs à distância).
             ultima_variante::<ClientMessage>(),
-            80,
+            81,
             "a lista do cliente mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número: a pergunta é sobre `PROTOCOL_VERSION`, e não \
              sobre esta linha"
@@ -7018,9 +7079,10 @@ mod o_vocabulario_e_a_versao {
             // 17 (a lista de quem tem a chave). 88: o `ServerBannerChanged`,
             // no 18. 89: o `TetoDaTela`, também no 18 (o uso justo). 90: o
             // `SeloDoMembro`, também no 18 (o selo do perfil). 91: o
-            // `ServerIconImageChanged`, também no 18 (o ícone animado).
+            // `ServerIconImageChanged`, também no 18 (o ícone animado). 92 e
+            // 93: o `ConjuntoDeModsDefinido` e o `ConjuntoDeModsRecusado`, no 19.
             ultima_variante::<ServerMessage>(),
-            91,
+            93,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
              de mexer no número"
         );
@@ -7185,9 +7247,14 @@ mod o_vocabulario_e_a_versao {
         // `SeloDoMembro` (90), e o ícone animado do servidor:
         // `ServerIconImageChanged` (91), com os bytes pelo fluxo de imagem
         // (`EnviarAoIcone`, `LerDoIcone`).
+        //
+        // **19 em 04/12/2026: o dono muda os MODs à distância** (o 18 está
+        // publicado, v2.0.3 e v2.0.4): o `DefinirConjuntoDeMods` (81) e as
+        // duas respostas, `ConjuntoDeModsDefinido` (92) e
+        // `ConjuntoDeModsRecusado` (93).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
-            18,
+            19,
             "a versão do protocolo mudou; confira se os ordinais acima, a faixa \
              de `version::FAIXA` e `mods::VERSAO_DO_ANUNCIO` continuam contando \
              a mesma história"
@@ -7847,7 +7914,9 @@ mod mesa_de_texto {
                     // O 18: o banner do servidor.
                     "RemoveServerBanner",
                     // O 18: o selo do perfil.
-                    "PublicarSelo"
+                    "PublicarSelo",
+                    // O 19: o dono muda os MODs à distância.
+                    "DefinirConjuntoDeMods"
                 ][..]
             )
         );
@@ -7888,7 +7957,10 @@ mod mesa_de_texto {
                     // O 18: o selo do perfil.
                     "SeloDoMembro",
                     // O 18: o ícone animado do servidor.
-                    "ServerIconImageChanged"
+                    "ServerIconImageChanged",
+                    // O 19: o dono muda os MODs à distância.
+                    "ConjuntoDeModsDefinido",
+                    "ConjuntoDeModsRecusado"
                 ][..]
             )
         );
@@ -8988,8 +9060,9 @@ mod a_nuvem {
     #[test]
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
         // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076), e a
-        // lista de quem tem a chave, o 17, e o banner do servidor, o 18.
-        assert_eq!(PROTOCOL_VERSION, 18);
+        // lista de quem tem a chave, o 17, o banner do servidor, o 18, e o
+        // dono mudando os MODs à distância, o 19.
+        assert_eq!(PROTOCOL_VERSION, 19);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");
         }

@@ -217,6 +217,10 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // O ícone animado do servidor (SEELE 2.0.2), de carona no mesmo 18.
         // Um par 17 vê o ícone PNG, como sempre.
         ServerMessage::ServerIconImageChanged { .. } => 18,
+        // O dono muda os MODs à distância (SEELE 2.0.5): o 19. As duas
+        // respostas só vão a quem pediu, e um par 18 nem tem como pedir.
+        ServerMessage::ConjuntoDeModsDefinido { .. }
+        | ServerMessage::ConjuntoDeModsRecusado { .. } => 19,
     }
 }
 
@@ -360,6 +364,10 @@ pub const fn desde_do_cliente(mensagem: &ClientMessage) -> u8 {
         // O selo do perfil (SEELE 2.0.2): o 18. Um app novo diante de um
         // servidor 17 não publica selo.
         ClientMessage::PublicarSelo { .. } => 18,
+        // O dono muda os MODs à distância (SEELE 2.0.5): o 19. Um app novo
+        // diante de um servidor 18 não manda, e a tela diz que o servidor
+        // precisa ser atualizado.
+        ClientMessage::DefinirConjuntoDeMods { .. } => 19,
     }
 }
 

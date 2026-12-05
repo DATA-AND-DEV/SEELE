@@ -391,6 +391,32 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             }),
         }),
     );
+    // O 19: o dono muda os MODs à distância (SEELE 2.0.5).
+    controle.insert(
+        "cliente-definir-conjunto-de-mods".to_owned(),
+        quadro(&ClientMessage::DefinirConjuntoDeMods {
+            ligados: vec![seele_proto::conjunto_de_mods::ModDoConjunto {
+                id: "seele/estilo".into(),
+                versao: "5.0.1".into(),
+                hash: "79".repeat(32),
+            }],
+            base: "ab".repeat(32),
+        }),
+    );
+    controle.insert(
+        "servidor-conjunto-de-mods-definido".to_owned(),
+        quadro(&ServerMessage::ConjuntoDeModsDefinido {
+            identidade: "cd".repeat(32),
+        }),
+    );
+    controle.insert(
+        "servidor-conjunto-de-mods-recusado".to_owned(),
+        quadro(&ServerMessage::ConjuntoDeModsRecusado {
+            motivo: seele_proto::conjunto_de_mods::RecusaDoConjunto::ConjuntoMudou,
+            mod_id: String::new(),
+            atual: "cd".repeat(32),
+        }),
+    );
     controle.insert(NOME_DO_RELATO_COM_NAN.to_owned(), relato_com_nan());
     todas.insert("control_frame", controle);
 

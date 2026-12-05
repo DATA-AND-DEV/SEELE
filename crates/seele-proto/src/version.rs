@@ -281,7 +281,18 @@ use thiserror::Error;
 /// (`ServerMessage::ServerIconImageChanged`, 91; no fluxo de imagem,
 /// `PedidoDeImagem::EnviarAoIcone` e `LerDoIcone`): um par 17 continua com o
 /// ícone PNG de sempre.
-pub const PROTOCOL_VERSION: u8 = 18;
+///
+/// **19 desde 04/12/2026: o dono muda os MODs à distância** (SEELE 2.0.5,
+/// frente «mods na frota»). O 18 está publicado (v2.0.3 e v2.0.4), então nada
+/// pôde pegar carona nele. Entram `ClientMessage::DefinirConjuntoDeMods`
+/// (ordinal 81) e, só a quem pediu, `ServerMessage::ConjuntoDeModsDefinido`
+/// (92) e `ConjuntoDeModsRecusado` (93); a forma e a regra em
+/// [`crate::conjunto_de_mods`]. **Um par 18 continua entrando** num servidor
+/// 19 e não vê nada disto ([`crate::vocabulario::desde`]); um app 19 diante
+/// de um servidor 18 negocia o 18, não manda o pedido
+/// ([`crate::vocabulario::desde_do_cliente`]) e diz ao dono que o servidor
+/// precisa ser atualizado.
+pub const PROTOCOL_VERSION: u8 = 19;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o
 /// único número dela: a linha 1 não recebe versão nova (ADR 0063).
@@ -578,7 +589,7 @@ mod tests {
     /// `assert!` abaixo.
     #[test]
     fn a_linha_dois_fala_dez_e_onze_e_a_0_16_fica_de_fora() {
-        assert_eq!(PROTOCOL_VERSION, 18);
+        assert_eq!(PROTOCOL_VERSION, 19);
         assert_eq!(VERSAO_MINIMA, 10);
         assert!(
             confere_o_carimbo(8).is_err(),
@@ -730,7 +741,7 @@ mod tests {
     /// anúncio de MODs —, e de que o anúncio continua alcançado pela global.
     #[test]
     fn a_api_de_pedidos_preserva_o_limiar_do_anuncio_original() {
-        assert_eq!(PROTOCOL_VERSION, 18);
+        assert_eq!(PROTOCOL_VERSION, 19);
         assert_eq!(
             crate::mods::VERSAO_DO_ANUNCIO,
             5,

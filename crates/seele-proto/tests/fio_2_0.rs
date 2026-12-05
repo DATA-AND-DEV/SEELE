@@ -46,6 +46,7 @@ use seele_proto::cargos::{
     RecusaDeAcaoDeMod, RecusaDeCargo, SuasPermissoes,
 };
 use seele_proto::cifra_de_midia::BytesDaChave;
+use seele_proto::conjunto_de_mods::{ModDoConjunto, RecusaDoConjunto};
 use seele_proto::control::{
     encode_em, recusa_por_versao, AlertReason, AlertSeverity, AttachmentInfo, AttachmentRefusal,
     AttachmentState, Banido, CausaDaRecusa, ChannelInfo, ClientMessage, ConsentimentoDePar,
@@ -633,6 +634,32 @@ fn clientes() -> Vec<(&'static str, ClientMessage)> {
                 bio: "oi\ntchau".into(),
                 cor: [0xf2, 0x52, 0x1f],
                 efeito: Efeito::Prisma,
+            },
+        ),
+        // O 19: o dono muda os MODs à distância (SEELE 2.0.5).
+        (
+            "DefinirConjuntoDeMods",
+            ClientMessage::DefinirConjuntoDeMods {
+                ligados: vec![
+                    ModDoConjunto {
+                        id: "seele/estilo".into(),
+                        versao: "5.0.1".into(),
+                        hash: "79".repeat(32),
+                    },
+                    ModDoConjunto {
+                        id: "seele/multiplayer".into(),
+                        versao: String::new(),
+                        hash: "21".repeat(32),
+                    },
+                ],
+                base: "ab".repeat(32),
+            },
+        ),
+        (
+            "DefinirConjuntoDeMods.Vazio",
+            ClientMessage::DefinirConjuntoDeMods {
+                ligados: vec![],
+                base: String::new(),
             },
         ),
     ]
@@ -1590,6 +1617,29 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
             "ServerIconImageChanged.None",
             ServerMessage::ServerIconImageChanged { icone: None },
         ),
+        // O 19: o dono muda os MODs à distância (SEELE 2.0.5).
+        (
+            "ConjuntoDeModsDefinido",
+            ServerMessage::ConjuntoDeModsDefinido {
+                identidade: "cd".repeat(32),
+            },
+        ),
+        (
+            "ConjuntoDeModsRecusado.ConjuntoMudou",
+            ServerMessage::ConjuntoDeModsRecusado {
+                motivo: RecusaDoConjunto::ConjuntoMudou,
+                mod_id: String::new(),
+                atual: "cd".repeat(32),
+            },
+        ),
+        (
+            "ConjuntoDeModsRecusado.CatalogoForaDoAr",
+            ServerMessage::ConjuntoDeModsRecusado {
+                motivo: RecusaDoConjunto::CatalogoForaDoAr,
+                mod_id: "seele/multiplayer".into(),
+                atual: String::new(),
+            },
+        ),
         (
             "MessageRejected.ServidorCego",
             ServerMessage::MessageRejected {
@@ -2468,7 +2518,7 @@ fn o_banner_entra_no_18_nos_proximos_ordinais() {
     assert_eq!(posicao(do_servidor, "ServerBannerChanged"), 88);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
     assert_eq!(ServerMessage::RESERVADAS, &[86]);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
 }
 
 /// **O teto da tela do uso justo entra no 18** (SEELE 2.0.2), de carona no
@@ -2481,7 +2531,7 @@ fn o_teto_da_tela_entra_no_18_depois_do_banner() {
     let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
     assert_eq!(posicao(do_servidor, "TetoDaTela"), 89);
     assert_eq!(posicao(do_cliente, "RemoveServerBanner"), 79);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
 }
 
 /// **O selo do perfil entra no 18** (SEELE 2.0.2), também de carona no número
@@ -2495,8 +2545,8 @@ fn o_selo_do_perfil_entra_no_18_no_fim_das_listas() {
     let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
     assert_eq!(posicao(do_cliente, "PublicarSelo"), 80);
     assert_eq!(posicao(do_servidor, "SeloDoMembro"), 90);
-    assert_eq!(do_cliente.len(), 81);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+    assert!(do_cliente.len() >= 81);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
 }
 
 /// **O ícone animado do servidor entra no 18** (SEELE 2.0.2), de carona no
@@ -2509,7 +2559,55 @@ fn o_icone_animado_entra_no_18_no_fim_da_lista_do_servidor() {
     let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
     let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
     assert_eq!(posicao(do_servidor, "ServerIconImageChanged"), 91);
-    assert_eq!(do_servidor.len(), 92);
-    assert_eq!(do_cliente.len(), 81);
-    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 18);
+    assert!(do_servidor.len() >= 92);
+    assert!(do_cliente.len() >= 81);
+    const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
+}
+
+/// **O dono muda os MODs à distância no 19** (SEELE 2.0.5): o
+/// `DefinirConjuntoDeMods` no ordinal 81 do cliente e as duas respostas no 92 e
+/// 93 do servidor, logo depois das do 18. O 18 já foi publicado (2.0.3 e
+/// 2.0.4), e por isso nada disto pegou carona nele.
+#[test]
+fn o_conjunto_a_distancia_entra_no_19_no_fim_das_listas() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_cliente, "DefinirConjuntoDeMods"), 81);
+    assert_eq!(posicao(do_servidor, "ConjuntoDeModsDefinido"), 92);
+    assert_eq!(posicao(do_servidor, "ConjuntoDeModsRecusado"), 93);
+    assert_eq!(do_cliente.len(), 82);
+    assert_eq!(do_servidor.len(), 94);
+    assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
+    assert_eq!(ServerMessage::RESERVADAS, &[86]);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 19);
+}
+
+/// **Os dois sentidos com o 18**: um servidor 19 não manda as respostas a um
+/// par 18, e um app 19 não manda o pedido a um servidor 18. Um quadro do 19
+/// carimbado com 19 é recusado por quem só fala até o 18 (o carimbo vem
+/// antes do corpo), e o portão de versão é o que evita mandá-lo.
+#[test]
+fn o_18_nunca_ve_o_conjunto_a_distancia() {
+    use seele_proto::vocabulario::{desde, desde_do_cliente};
+    let pedido = ClientMessage::DefinirConjuntoDeMods {
+        ligados: vec![],
+        base: String::new(),
+    };
+    assert_eq!(desde_do_cliente(&pedido), 19);
+    for resposta in [
+        ServerMessage::ConjuntoDeModsDefinido {
+            identidade: "cd".repeat(32),
+        },
+        ServerMessage::ConjuntoDeModsRecusado {
+            motivo: RecusaDoConjunto::NaoEODono,
+            mod_id: String::new(),
+            atual: String::new(),
+        },
+    ] {
+        assert_eq!(desde(&resposta), 19, "{resposta:?}");
+        // O carimbo de quem fala até o 19 vai no primeiro byte.
+        let quadro = encode_em(19, &resposta).unwrap();
+        assert_eq!(quadro[0], 19);
+    }
 }

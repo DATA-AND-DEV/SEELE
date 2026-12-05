@@ -30,6 +30,7 @@ pub mod chamada;
 pub mod cifra_de_midia;
 pub mod codigo;
 pub mod codigo_do_servidor;
+pub mod conjunto_de_mods;
 pub mod control;
 pub mod credencial_premium;
 pub mod degraus;
