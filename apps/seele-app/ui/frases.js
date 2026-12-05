@@ -1117,6 +1117,7 @@ function fraseDeErro(erro, apelido, deOnde) {
   // frase da página, que não acusa ninguém. Ver o ramo de objeto, abaixo.
   if (erro === "ConexaoSeguraNaoVerificada") return FRASES_DO_TRANSPORTE.falha.ImpressaoDiferente;
   if (erro === "SemResposta") {
+    if (typeof CELULAR === "object" && CELULAR !== null) return FRASES_DO_CELULAR.semResposta;
     const ambiente = ambienteDasInstrucoes();
     const orientacao = {
       web: "Confira o link e as permissões de rede deste navegador; o dono do servidor confere se ele está ligado.",
@@ -4017,6 +4018,20 @@ const SERVIDOR_ANTIGO = Object.freeze({
 });
 
 const FRASES_DO_CELULAR = Object.freeze({
+  // **O que o celular diz quando não alcança o servidor** (sessao-android, 3).
+  // A frase do desktop nomeia as duas máquinas que podem calar o caminho (a
+  // permissão de rede local, a porta no roteador), e é certa para quem
+  // hospeda; no celular quem lê quase sempre é quem foi convidado, e não tem
+  // roteador nem porta a conferir. O diagnóstico continua a um toque, no
+  // TESTAR A CONEXÃO logo abaixo, que leva o caminho inteiro ao dono.
+  semResposta: "O servidor não respondeu.\nEle pode estar desligado agora. Tente de novo daqui a pouco; se continuar, avise o dono do servidor.",
+  // **Os dados deste aparelho** (`avisos_dos_dados_locais`): a frase para
+  // gente, e o caminho do arquivo só em «Detalhes técnicos», fechado.
+  dadosLocais: Object.freeze({
+    recuperados: "Alguns dados deste aparelho estavam incompletos e foram refeitos pela cópia de segurança. Nada se perdeu.",
+    preservados: "Alguns dados deste aparelho não abriram. Eles foram guardados como estavam: não desinstale o app antes de recuperá-los.",
+    detalhes: "Detalhes técnicos",
+  }),
   // A tela do fim, no celular (design-celular, D8).
   fim: Object.freeze({ voltarAoInicio: "Voltar ao início", entrarDeNovo: "Entrar de novo" }),
   // O microfone de quem joga no celular (design-celular, jornada 3;

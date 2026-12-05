@@ -787,6 +787,65 @@ def engrenagem_do_inicio(pg: Page) -> list[str]:
     return falhas
 
 
+def inicio_sem_texto_tecnico(pg: Page) -> list[str]:
+    """**A tela inicial fala com quem usa** (sessao-android, 3): o servidor que
+    não respondeu é dito em palavras de todo dia, logo abaixo do campo onde se
+    colou o convite, e o aviso dos dados deste aparelho não mostra caminho de
+    arquivo, que fica em «Detalhes técnicos», fechado.
+
+    Era o que as capturas do app de Android mostravam: «Recuperei os dados
+    locais de /data/data/…/identity.key pela cópia de recuperação.» no meio do
+    início, e «O servidor não respondeu. Confira o link e as permissões de
+    rede; o dono do servidor confere se ele está ligado e se a porta dele está
+    liberada no roteador.» em vermelho no pé da tela, depois do código e dos
+    amigos, longe do campo do convite."""
+    falhas = []
+    tecnico = re.compile(r"roteador|porta|permiss|firewall|/data/|identity\.key|\.recuperacao", re.I)
+    # O aviso dos dados locais, com a frase do núcleo (que leva o caminho).
+    pg.evaluate("""async () => {
+        SEELE_RESPOSTAS.avisos_dos_dados_locais = [
+            "Recuperei os dados locais de /data/data/tech.datadev.seele/files/seele/identity.key pela cópia de recuperação."];
+        if (typeof mostrarAvisosDosDadosLocais === "function") {
+            mostrarAvisosDosDadosLocais(document.getElementById("boot-dados-locais"), SEELE_RESPOSTAS.avisos_dos_dados_locais);
+        } else {
+            const p = document.getElementById("boot-dados-locais");
+            p.textContent = SEELE_RESPOSTAS.avisos_dos_dados_locais.join(" "); p.hidden = false;
+        }
+    }""")
+    aviso = pg.evaluate("""() => {
+        const a = document.getElementById("boot-dados-locais");
+        const detalhes = a.querySelector("details");
+        return { visivel: a.checkVisibility(), texto: a.innerText, fechado: !!detalhes && !detalhes.open,
+                 tecnicoGuardado: !!detalhes && detalhes.textContent.includes("identity.key") };
+    }""")
+    if not aviso["visivel"] or tecnico.search(aviso["texto"]):
+        falhas.append(f"o aviso dos dados locais mostra texto técnico à vista: {aviso['texto']!r}")
+    if not aviso["fechado"] or not aviso["tecnicoGuardado"]:
+        falhas.append(f"o caminho do arquivo não está em «Detalhes técnicos», fechado: {aviso}")
+    # O servidor que não respondeu, pelo campo do convite.
+    pg.evaluate("""() => { SEELE_RESPOSTAS.connect = { __recusa: "SemResposta" }; }""")
+    campo = "#tela-boot .inicio-conectar input"
+    pg.fill(campo, "10.0.2.2:7801")
+    if not exigir_toque(pg, "#botao-conectar", falhas):
+        return falhas
+    pg.wait_for_timeout(1500)
+    erro = pg.evaluate("""() => {
+        const e = document.getElementById("boot-erro");
+        const c = document.querySelector("#tela-boot .inicio-conectar input").getBoundingClientRect();
+        const r = e.getBoundingClientRect();
+        return { visivel: e.checkVisibility(), texto: e.innerText, distancia: Math.round(r.top - c.bottom),
+                 noConectar: !!e.closest(".inicio-conectar") };
+    }""")
+    if not erro["visivel"]:
+        falhas.append(f"a recusa «SemResposta» não apareceu na tela inicial: {erro}")
+        return falhas
+    if tecnico.search(erro["texto"]) or "não respondeu" not in erro["texto"]:
+        falhas.append(f"o servidor que não respondeu é dito em texto técnico: {erro['texto']!r}")
+    if not erro["noConectar"] or not 0 <= erro["distancia"] <= 160:
+        falhas.append(f"o erro da entrada não fica logo abaixo do campo do convite (a {erro['distancia']} px dele): {erro}")
+    return falhas
+
+
 def conhecidos_de_verdade(pg: Page, f: dict) -> list[str]:
     """SERVIDORES DESTE APARELHO pela identidade da F4: uma entrada que dá
     certo guarda o servidor; o nome chega pelo `lembrarONome` (no produto, o
@@ -4409,6 +4468,7 @@ CASOS: dict[str, Caso] = {
     # A engrenagem do início depois de um `resize` (hotfix da 0.19.1).
     "engrenagem-do-inicio": Caso(levar=engrenagem_do_inicio, entrar=False, medir=False),
     "teclado-do-nativo": Caso(levar=teclado_do_nativo, medir=False, http=True),
+    "inicio-sem-texto-tecnico": Caso(levar=inicio_sem_texto_tecnico, entrar=False, medir=False, http=True),
     "entrada-desfechos": Caso(levar=entrada_desfechos, entrar=False, medir=False, http=True),
     # D-celular-3: a impressão conferida, com as frases da entrada direta, só no celular.
     "entrada-direta": Caso(levar=entrada_direta, entrar=False, medir=False),

@@ -905,3 +905,19 @@
   padding-top: calc(8px + var(--cel-seguro-topo));
   padding-bottom: calc(8px + var(--cel-seguro-pe));
 }
+
+/* O desfecho de uma entrada (a linha vermelha, o TESTAR A CONEXÃO, a senha do
+   servidor) logo abaixo de onde se tentou: o campo do CONECTAR ou a lista de
+   servidores (`composicao-0174.js`). */
+:root[data-casca="celular"] #tela-boot .inicio-desfecho {
+  display: grid;
+  gap: 8px;
+}
+
+:root[data-casca="celular"] #tela-boot .inicio-desfecho:has(> :not([hidden])) {
+  margin-top: 12px;
+}
+
+:root[data-casca="celular"] #tela-boot .inicio-desfecho > #boot-erro {
+  margin: 0;
+}
