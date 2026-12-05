@@ -330,7 +330,10 @@ function marcaDosEfeitosChegou(marca) {
  * **O relógio de reserva** (provisório, escolha do coordenador): enquanto a
  * espera longa da conta não traz `seele://efeitos-premium`, a marca pública é
  * perguntada a cada minuto, só com a janela à vista e cartões na tela. Um
- * pedido pequeno, sem cache, sem sessão.
+ * pedido pequeno, sem cache, sem sessão. Desde a junção com o tempo real
+ * (2.0.7), a primeira resposta da espera já avisa (`alinhou`), e o relógio
+ * para ali: ele fica só para quem não tem conta aberta ou fala com um serviço
+ * sem a espera.
  */
 const RELOGIO_DA_MARCA_MS = 60_000;
 let relogioDaMarca = null;
@@ -355,6 +358,12 @@ listen("seele://efeitos-premium", (mensagem) => {
   clearInterval(relogioDaMarca);
   relogioDaMarca = null;
   const marca = Number(mensagem?.payload?.marca);
+  // A primeira resposta da espera só alinha: guarda a marca, e renova só se
+  // o relógio já tinha visto outra.
+  if (mensagem?.payload?.alinhou === true) {
+    marcaDosEfeitosChegou(marca);
+    return;
+  }
   if (Number.isFinite(marca) && marca === marcaDosEfeitosVista) return;
   marcaDosEfeitosVista = Number.isFinite(marca) ? marca : marcaDosEfeitosVista;
   renovarOsSelos();

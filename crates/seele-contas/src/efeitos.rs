@@ -120,10 +120,6 @@ pub(crate) fn marca_atual(banco: &Connection) -> rusqlite::Result<i64> {
 /// O resumo dos efeitos da conta, para a marca da conta da espera longa (o
 /// `marca_da_conta` do tempo real o junta ao dele): muda quando a escolha
 /// muda.
-#[allow(
-    dead_code,
-    reason = "o tempo real (t196) chama depois da junção dos ramos"
-)]
 pub(crate) fn resumo_da_conta(banco: &Connection, conta: &str) -> rusqlite::Result<String> {
     let (e, escolheu) = da_conta(banco, conta)?;
     Ok(format!(
@@ -200,8 +196,10 @@ fn escolher(servico: &Servico, pedido: &Pedido) -> Saida {
     let marca = marca_atual(&transacao).map_err(interno)?;
     transacao.commit().map_err(interno)?;
     drop(banco);
-    // ENCAIXE t196 (tempo real): `servico.sinos.tocar_todos();` acorda na hora
-    // as esperas longas, que leem a marca. Sem ele, elas a veem em até 25 s.
+    // A marca global andou: as esperas longas (`GET /v1/eventos`) acordam na
+    // hora e leem a marca nova — as dos outros (o selo dos cartões) e as
+    // deste dono (a marca da conta, com o resumo daqui). Depois do commit.
+    servico.sinos.tocar_todos();
     ok(em_json(novo, true, marca))
 }
 

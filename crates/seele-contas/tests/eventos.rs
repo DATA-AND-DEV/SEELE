@@ -353,3 +353,73 @@ async fn as_marcas_da_conta_e_dos_efeitos_andam() {
     assert_eq!(com_efeitos["efeitos"], 3, "{com_efeitos}");
     assert_eq!(com_efeitos["conta"], com_beta["conta"]);
 }
+
+/// **O brilho opcional ao vivo** (junção 2.0.7 do brilho com o tempo real):
+/// um dono muda os efeitos e quem espera noutra conta acorda na hora com a
+/// marca global nova (o selo dos cartões), e o próprio dono, noutro aparelho,
+/// com a marca da conta nova (as chaves de CONFIGURAÇÕES › CONTA).
+#[tokio::test]
+async fn o_put_dos_efeitos_acorda_todo_mundo_na_hora() {
+    let (ambiente, dono, sessao_do_dono) = com_conta().await;
+    let outro_aparelho = entrar(&ambiente, &dono, "notebook").await;
+    let quem_ve = Pessoa::nova(8, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &quem_ve).await;
+    let sessao_de_quem_ve = entrar(&ambiente, &quem_ve, "PC da Bia").await;
+    let marcas = |sessao: String| {
+        let ambiente = &ambiente;
+        async move {
+            ambiente
+                .com_sessao("GET", "/v1/eventos", None, &sessao)
+                .await
+                .corpo
+        }
+    };
+    let da_bia = marcas(sessao_de_quem_ve.clone()).await;
+    let do_notebook = marcas(outro_aparelho.clone()).await;
+    let esperar = |sessao: String, agora: Value| {
+        let ambiente = &ambiente;
+        async move {
+            let inicio = Instant::now();
+            let r = ambiente
+                .com_sessao("GET", &caminho(&agora), None, &sessao)
+                .await;
+            (r, inicio.elapsed())
+        }
+    };
+    let mudar = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let r = ambiente
+            .com_sessao(
+                "PUT",
+                "/v1/efeitos",
+                Some(json!({ "brilho": false })),
+                &sessao_do_dono,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{r:?}");
+    };
+    let ((bia, levou_bia), (notebook, levou_notebook), ()) = tokio::join!(
+        esperar(sessao_de_quem_ve.clone(), da_bia.clone()),
+        esperar(outro_aparelho.clone(), do_notebook.clone()),
+        mudar
+    );
+    for (quem, r, levou) in [
+        ("quem vê", &bia, levou_bia),
+        ("o outro aparelho do dono", &notebook, levou_notebook),
+    ] {
+        assert_eq!(r.status, 200, "{quem}: {r:?}");
+        assert!(
+            levou >= Duration::from_millis(450) && levou < Duration::from_secs(3),
+            "{quem} esperou e acordou com o PUT, e não no fim da espera: {levou:?}"
+        );
+        assert_eq!(r.corpo["efeitos"], 1, "{quem}: {}", r.corpo);
+    }
+    assert_eq!(
+        bia.corpo["conta"], da_bia["conta"],
+        "a conta da Bia não mudou"
+    );
+    assert_ne!(
+        notebook.corpo["conta"], do_notebook["conta"],
+        "a escolha do dono anda a marca da conta dele"
+    );
+}

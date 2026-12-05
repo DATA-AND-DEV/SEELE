@@ -176,8 +176,12 @@ pub(crate) async fn vigiar(app: tauri::AppHandle) {
                         tracing::warn!(%erro, "a tela não soube que a conta mudou");
                     }
                 }
-                if let (false, true, Some(agora)) = (primeira, andou.efeitos, tem.as_ref()) {
-                    let carga = serde_json::json!({ "marca": agora.efeitos });
+                // Os efeitos: a marca que andou, ou, na primeira resposta, a
+                // marca de agora com `alinhou` — a tela troca o relógio de
+                // reserva (60 s) pela espera e só renova se o relógio tinha
+                // visto outra.
+                if let (Some(agora), true) = (tem.as_ref(), primeira || andou.efeitos) {
+                    let carga = serde_json::json!({ "marca": agora.efeitos, "alinhou": primeira });
                     if let Err(erro) = app.emit(EVENTO_DOS_EFEITOS, carga) {
                         tracing::warn!(%erro, "a tela não soube dos efeitos novos");
                     }

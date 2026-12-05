@@ -94,8 +94,7 @@ impl Sinos {
     /// Uma marca global andou (`marca_dos_efeitos`): acorda todo mundo que
     /// espera. Cada um relê as marcas da sua conta; as mudanças globais são
     /// raras (um dono troca os efeitos).
-    // Quem chama é o `PUT /v1/efeitos` (brilho opcional, outro ramo).
-    #[allow(dead_code)]
+    /// Quem chama é o `PUT /v1/efeitos`, depois do commit.
     pub(crate) fn tocar_todos(&self) {
         let mapa = self
             .mapa
@@ -227,7 +226,9 @@ fn marca_da_aparencia(banco: &Connection, chave_publica: &str) -> Result<String,
 }
 
 /// A marca **da conta**: o que não é das listas nem dos servidores e muda o
-/// que o app desenha — o plano (o selo Premium) e a marca beta. Uma rota que
+/// que o app desenha — o plano (o selo Premium), a marca beta e os efeitos que
+/// o dono escolheu mostrar (`efeitos::resumo_da_conta`: os aparelhos dele
+/// relêem as chaves de CONFIGURAÇÕES › CONTA). Uma rota que
 /// grava outra configuração da conta que o app deva ver na hora acrescenta a
 /// consulta dela aqui e toca o sino ([`Sinos::tocar`]) depois do commit.
 fn marca_da_conta(banco: &Connection, chave_publica: &str) -> Result<String, Resposta> {
@@ -242,7 +243,20 @@ fn marca_da_conta(banco: &Connection, chave_publica: &str) -> Result<String, Res
         "SELECT desde FROM beta_testers WHERE conta = ?1",
         chave_publica,
     )?;
-    Ok(format!("{}{}", &plano[..16], &beta[..16]))
+    let efeitos = crate::efeitos::resumo_da_conta(banco, chave_publica).map_err(interno)?;
+    // Os 32 caracteres de sempre, agora de um resumo das três partes (o app
+    // só compara).
+    let mut tudo = Sha256::new();
+    for parte in [plano.as_str(), beta.as_str(), efeitos.as_str()] {
+        tudo.update((parte.len() as u64).to_be_bytes());
+        tudo.update(parte.as_bytes());
+    }
+    Ok(tudo
+        .finalize()
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// As marcas de agora. Uma conta que sumiu (apagada enquanto esperava) é 401.

@@ -57,6 +57,9 @@ const MUTANTES = {
   'sem-ouvir-a-marca': ['camada-servidores.js',
     'listen("seele://efeitos-premium", (mensagem) => {',
     'listen("seele://efeitos-premium-nao", (mensagem) => {'],
+  'alinhou-nao-para-o-relogio': ['camada-servidores.js',
+    '  if (mensagem?.payload?.alinhou === true) {\n    marcaDosEfeitosChegou(marca);\n    return;\n  }',
+    '  if (mensagem?.payload?.alinhou === true && false) {\n    marcaDosEfeitosChegou(marca);\n    return;\n  }'],
   'relogio-nao-renova': ['camada-servidores.js',
     'if (antes !== null && antes !== marca) renovarOsSelos();',
     'if (antes !== null && antes !== marca) void 0;'],
@@ -377,6 +380,28 @@ async function rodar(motor, browser, porta) {
     await page.clock.runFor(61_000);
     await page.clock.runFor(500);
     assert.equal((await doCartao(page, CODIGO_MEU)).brilho, 0, `${motor}: a marca andou e o relógio não releu os selos`);
+    assert.deepEqual(erros, []);
+    await contexto.close();
+  }
+  // ---- 4c. A espera longa alinhou (junção 2.0.7 com o tempo real): a
+  //     primeira resposta do vigia (`alinhou`) para o relógio de reserva na
+  //     hora, sem reler os selos; depois, só o aviso de verdade os relê.
+  {
+    const { page, erros, contexto } = await abrir(browser, porta, { relogio: true });
+    await page.clock.runFor(1500);
+    await page.evaluate(() => __emitir('seele://efeitos-premium', { marca: 0, alinhou: true }));
+    await page.clock.runFor(500);
+    const perguntas = (await pedidos(page, 'marca_dos_efeitos')).length;
+    const esquecidos = (await pedidos(page, 'esquecer_selos_dos_servidores')).length;
+    assert.equal(esquecidos, 0, `${motor}: o alinhar releu os selos`);
+    await page.evaluate(() => { mundo.dono.brilho = false; mundo.marca = 3; });
+    await page.clock.runFor(130_000);
+    assert.equal((await pedidos(page, 'marca_dos_efeitos')).length, perguntas, `${motor}: o relógio de reserva seguiu perguntando a marca depois de a espera alinhar`);
+    assert.equal((await doCartao(page, CODIGO_MEU)).brilho, 1, `${motor}: sem aviso, nada muda`);
+    await page.evaluate(() => __emitir('seele://efeitos-premium', { marca: 3, alinhou: false }));
+    await page.clock.runFor(500);
+    await page.waitForFunction((c) => !document.querySelector(`.servidor-linha[data-codigo="${c}"] .servidor-brilho`), CODIGO_MEU, { timeout: 3000 });
+    console.log(`${motor}: a espera alinhou e o relógio de reserva parou (${perguntas} pergunta(s) antes)`);
     assert.deepEqual(erros, []);
     await contexto.close();
   }
