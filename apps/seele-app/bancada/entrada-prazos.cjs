@@ -176,7 +176,7 @@ const {origemDoProduto} = require('./origem-do-produto.cjs');
         [...document.querySelectorAll('.cel-entrada-pe button')].find(b => b.textContent === 'Entrar').click();
         await esperar(250);
         const texto = document.querySelector('.cel-entrada').textContent;
-        confere(texto.includes(etapa === 'preparacao' ? 'A entrada demorou demais' : 'O navegador não salvou a sua identidade'), `${etapa}: tela não explicou motivo local`);
+        confere(texto.includes(etapa === 'preparacao' ? 'A entrada demorou demais' : 'O navegador não salvou o seu perfil'), `${etapa}: tela não explicou motivo local`);
         confere(!document.querySelector('.cel-entrada-conectando'), `${etapa}: animação continuou`);
         confere([...document.querySelectorAll('.cel-entrada-pe button')].some(b => b.textContent === 'Entrar' && !b.disabled), `${etapa}: retry sumiu`);
         confere(soltas === (etapa === 'armazenamento' ? 1 : 0), `${etapa}: recurso não fechou`);
