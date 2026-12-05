@@ -26,6 +26,13 @@
 # do Android, a parada pela notificação e pelo botão, e as fotos), sem as
 # fases da voz e o controle.
 #
+# `PROVA_GPU=host` sobe o emulador com a placa de vídeo do Mac, e não com o
+# SwiftShader. **As fotos da tela valem só com ela**: o SwiftShader rasteriza a
+# página do WebView em ladrilhos e, numa tela comprida, repete a primeira
+# fileira deles mais abaixo (a «cópia fantasma do topo» da sessão, que não está
+# no DOM nem no compositor; sessao-android, 05/12). A voz e o controle não
+# dependem disso, e o padrão continua o SwiftShader, que roda sem placa.
+#
 # Escreve em <pasta>/prova.jsonl (o celular) e <pasta>/sonda.jsonl (a sonda).
 set -eu
 
@@ -70,7 +77,7 @@ ffmpeg -loglevel error -y -f lavfi -i "color=c=0x3050a0:s=320x240:r=15" \
 # --- o emulador (sem janela) e o app
 if ! adb get-state >/dev/null 2>&1; then
   emulator -avd "$AVD" -no-window -no-snapshot -no-boot-anim -grpc 8554 \
-    -gpu swiftshader_indirect >"$PASTA/emulador.log" 2>&1 &
+    -gpu "${PROVA_GPU:-swiftshader_indirect}" >"$PASTA/emulador.log" 2>&1 &
   adb wait-for-device
   until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
 fi
