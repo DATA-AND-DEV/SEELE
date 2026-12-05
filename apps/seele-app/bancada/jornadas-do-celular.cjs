@@ -23,7 +23,10 @@
 // resposta, pela rota do Playwright: nenhum arquivo muda) e a bancada tem de
 // reprovar. `--mutantes` roda todos, um processo cada, e reprova se algum
 // passar. O axe-core não é dependência do repositório: o caminho do
-// `axe.min.js` vem de `AXE_CORE` (ou `--axe=`), como o do Playwright.
+// `axe.min.js` vem de `AXE_CORE` (ou `--axe=`), ou, como o do Playwright
+// (`playwright.cjs`), da resolução normal do Node a partir deste arquivo —
+// o `npm install --no-save axe-core@4.14.1` do CI e da bateria do
+// `publicar.sh`.
 "use strict";
 
 const fs = require("node:fs");
@@ -36,7 +39,13 @@ const arg = (n) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.le
 const saida = process.argv[2] && !process.argv[2].startsWith("--") ? path.resolve(process.argv[2]) : null;
 const so = arg("so")?.split(",");
 const motores = arg("motor") ? [arg("motor")] : ["chromium", "webkit"];
-const caminhoDoAxe = arg("axe") || process.env.AXE_CORE;
+const caminhoDoAxe = arg("axe") || process.env.AXE_CORE || (() => {
+  try {
+    return require.resolve("axe-core/axe.min.js");
+  } catch {
+    return null;
+  }
+})();
 
 const MEDIDAS = [
   { nome: "360x800", w: 360, h: 800 },
@@ -369,6 +378,7 @@ async function axeNa(aba, fonteDoAxe) {
 async function rodar() {
   if (!caminhoDoAxe || !fs.existsSync(caminhoDoAxe)) {
     console.error("uso: AXE_CORE=<caminho do axe.min.js> PLAYWRIGHT=<playwright> node jornadas-do-celular.cjs [saida] [--so=] [--motor=] [--medida=] [--mutante=] [--mutantes]");
+    console.error("sem o AXE_CORE: «npm install --no-save axe-core@4.14.1» na raiz do repositório (a versão do ci.yml)");
     process.exit(2);
   }
   const fonteDoAxe = fs.readFileSync(caminhoDoAxe, "utf8");

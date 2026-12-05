@@ -1350,7 +1350,7 @@ prazo_dos_roteiros() {
 bancadas_de_navegador() {
     etapa_da_bateria --prazo prazo_das_bancadas \
         "uma bancada de navegador reprovou, ou falta nesta máquina o Playwright, o Chromium, o WebKit ou o Pillow." \
-        "Leia o fim da saída: ele diz quais reprovaram. Sem o Playwright de Node: «npm install --no-save playwright@1.62.1 && npx playwright install chromium webkit» (a versão do ci.yml), ou PLAYWRIGHT=<pasta do pacote>. Para a do celular: «python3 -m pip install playwright pillow && python3 -m playwright install chromium webkit»." \
+        "Leia o fim da saída: ele diz quais reprovaram. Sem o Playwright de Node: «npm install --no-save playwright@1.62.1 && npx playwright install chromium webkit» (a versão do ci.yml), ou PLAYWRIGHT=<pasta do pacote>. As jornadas do celular pedem também o axe-core: «npm install --no-save axe-core@4.14.1», ou AXE_CORE=<caminho do axe.min.js>. Para a do celular: «python3 -m pip install playwright pillow && python3 -m playwright install chromium webkit»." \
         todas_as_bancadas_de_navegador
 }
 
@@ -1565,6 +1565,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/visual-0174.cjs target/visual-0174-extras --extras
     uma_bancada node apps/seele-app/bancada/hospedagem-config-0174.cjs target/hospedagem-config-0174
     uma_bancada node apps/seele-app/bancada/area-util.cjs target/area-util --webkit
+    uma_bancada node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
     uma_bancada node apps/seele-app/bancada/cargos-pela-tela.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada
     uma_bancada node apps/seele-app/bancada/cargos-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium playwright
     uma_bancada node apps/seele-app/bancada/ficou-para-tras-no-navegador.cjs target/wasm32-unknown-unknown/release/seele_web.wasm target/debug/examples/servidor_da_bancada chromium playwright

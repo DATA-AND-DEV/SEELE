@@ -910,6 +910,24 @@ jobs:
           name: area-util
           path: target/area-util
           retention-days: 7
+      # As jornadas do celular (design-celular, 2.0.7): 33 cenas das oito
+      # jornadas em cinco medidas de celular e na paisagem, nos dois motores,
+      # cada tela com a promessa da jornada, o axe-core (WCAG 2.2 A/AA), o
+      # glossário, o alvo de 44 px e a letra de 12 px. O axe-core não é
+      # dependência do repositório: entra como o Playwright, sem manifesto e
+      # com a versão fixa, e a bancada o acha pelo `node_modules`. ~10 min no
+      # Mac (05/12); o prazo é três vezes isso. As capturas sobem como artefato.
+      - run: npm install --no-save axe-core@4.14.1
+        if: ${{ !cancelled() }}
+      - run: node apps/seele-app/bancada/jornadas-do-celular.cjs target/jornadas-do-celular
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: jornadas-do-celular
+          path: target/jornadas-do-celular
+          retention-days: 7
 
   # As bancadas de MOD que não precisam de navegador: rodam no `node` puro, com
   # o código de verdade num contexto de VM e o resto de mentira, e guardam as
