@@ -849,6 +849,172 @@ pub fn varrer_orfaos(pasta: Option<&Path>, persistence: &Persistence) -> Result<
 }
 
 // ---------------------------------------------------------------------------
+// A aparência que o dono manda pelo painel (2.0.5, `crate::frota`)
+// ---------------------------------------------------------------------------
+//
+// O mesmo fim do banner e do ícone animado que chegam pelo fluxo, por outra
+// porta: a ordem do painel, que o dono assinou e a frota deixou na caixa
+// `ordens-do-dono/`. Os bytes já vêm reduzidos pela escada do app
+// (`frota::preparar`); aqui só se publica em `perfis/`, troca a referência
+// no banco **e difunde**, como o envio pelo app faz: quem está conectado vê na
+// hora. Não há pessoa (quem confere é a assinatura do dono, em `frota`), então
+// não há balde de bytes nem fila por pessoa.
+
+/// Publica `bytes` em `perfis/<sha256>`, com a guarda da pasta já tomada por
+/// quem chama: o tipo pelos bytes (um dos quatro), o teto de sempre, e o
+/// `rename` do arquivo de obras para o endereço do conteúdo.
+fn publicar_bytes(estado: &EstadoDaPasta, pasta: &Path, bytes: &[u8]) -> Result<ImagemDoPerfil> {
+    use std::io::Write as _;
+    anyhow::ensure!(
+        !bytes.is_empty() && bytes.len() <= TETO_DA_IMAGEM,
+        "a imagem passa do teto ou está vazia"
+    );
+    let tipo = tipo_dos_bytes(bytes.get(..SNIFF_LEN.min(bytes.len())).unwrap_or(bytes))
+        .map_err(|recusa| anyhow!("a imagem não é de um tipo aceito ({recusa:?})"))?;
+    let hash: [u8; 32] = {
+        use sha2::{Digest as _, Sha256};
+        Sha256::digest(bytes).into()
+    };
+    let destino = caminho_do_arquivo(pasta, &hash);
+    if !std::fs::metadata(&destino).is_ok_and(|m| m.len() == bytes.len() as u64) {
+        std::fs::create_dir_all(pasta)?;
+        let numero = estado.obras.fetch_add(1, Ordering::Relaxed);
+        let obras = Obras(pasta.join(format!("{PREFIXO_DE_OBRAS}frota-{numero}")));
+        let mut arquivo = std::fs::File::create(&obras.0)?;
+        arquivo.write_all(bytes)?;
+        arquivo.sync_all()?;
+        std::fs::rename(&obras.0, &destino)?;
+    }
+    Ok(ImagemDoPerfil {
+        hash,
+        tipo,
+        bytes: u32::try_from(bytes.len()).context("imagem grande demais")?,
+    })
+}
+
+/// **Põe o banner que veio do painel**: publica, troca a referência e difunde
+/// `ServerBannerChanged`, como [`enviar_banner`]. O mesmo banner de antes não
+/// difunde nada.
+///
+/// # Errors
+///
+/// Sem pasta de perfis, imagem fora do teto ou de outro tipo, disco ou banco.
+pub async fn banner_do_painel(server: &Server, bytes: &[u8]) -> Result<()> {
+    let pasta = server
+        .perfis
+        .clone()
+        .ok_or_else(|| anyhow!("este servidor não tem pasta de perfis"))?;
+    let estado = estado_de(&pasta);
+    let guarda = estado.guarda.lock().await;
+    let imagem = publicar_bytes(&estado, &pasta, bytes)?;
+    let anterior = {
+        let db = server.persistence.lock().await;
+        crate::persistence::aparencia::definir_banner(&db, Some(&imagem))
+    };
+    match anterior {
+        Ok(anterior) => {
+            if anterior != Some(imagem.hash) {
+                apagar_se_solto(server, &pasta, anterior).await;
+            }
+            drop(guarda);
+            if anterior != Some(imagem.hash) {
+                let _ = server.events.send(Event::ServerBannerChanged {
+                    banner: Some(imagem),
+                });
+            }
+            tracing::info!(
+                bytes = imagem.bytes,
+                "the server changed its banner (owner's panel)"
+            );
+            Ok(())
+        }
+        Err(erro) => {
+            apagar_se_solto(server, &pasta, Some(imagem.hash)).await;
+            Err(erro)
+        }
+    }
+}
+
+/// **Põe o ícone que veio do painel**: o PNG (o `SetServerIcon` de sempre,
+/// já no formato do quadro de controle) e, quando a imagem anima, a versão
+/// animada que o acompanha. Difunde `ServerIconChanged` e, se o ícone animado
+/// que vale mudou, `ServerIconImageChanged`, como o `SetServerIcon` e o
+/// [`enviar_icone_animado`] do app. Sem versão animada, a de antes sai (com o
+/// arquivo): o ícone novo é parado.
+///
+/// # Errors
+///
+/// O PNG não é um ícone que o protocolo aceite, a animação não publica, ou o
+/// banco não responde.
+pub async fn icone_do_painel(server: &Server, png: Vec<u8>, animado: Option<&[u8]>) -> Result<()> {
+    seele_proto::control::check_server_icon(Some(&png))
+        .map_err(|erro| anyhow!("o ícone não é um PNG que o protocolo aceite: {erro}"))?;
+    let pasta = server.perfis.clone();
+    let estado = pasta.as_deref().map(estado_de);
+    let guarda = match &estado {
+        Some(estado) => Some(estado.guarda.lock().await),
+        None => None,
+    };
+    let novo = match (animado, &estado, &pasta) {
+        (Some(bytes), Some(estado), Some(pasta)) => {
+            Some(crate::persistence::aparencia::IconeAnimado {
+                imagem: publicar_bytes(estado, pasta, bytes)?,
+                png: crate::persistence::aparencia::hash_do_png(&png),
+            })
+        }
+        (Some(_), _, _) => {
+            tracing::warn!(
+                "o ícone animado do painel ficou de fora: este servidor não tem pasta de perfis"
+            );
+            None
+        }
+        (None, _, _) => None,
+    };
+    let troca = {
+        let db = server.persistence.lock().await;
+        (|| {
+            let antes = crate::persistence::aparencia::icone_animado(&db)?;
+            let png_antes = crate::persistence::aparencia::icone(&db)?;
+            crate::persistence::aparencia::definir_icone(&db, Some(&png))?;
+            let anterior =
+                crate::persistence::aparencia::definir_icone_animado(&db, novo.as_ref())?;
+            let depois = crate::persistence::aparencia::icone_animado(&db)?;
+            Ok::<_, anyhow::Error>((antes, png_antes, anterior, depois))
+        })()
+    };
+    let (antes, png_antes, anterior, depois) = match troca {
+        Ok(troca) => troca,
+        Err(erro) => {
+            if let (Some(pasta), Some(novo)) = (&pasta, &novo) {
+                apagar_se_solto(server, pasta, Some(novo.imagem.hash)).await;
+            }
+            return Err(erro);
+        }
+    };
+    if let Some(pasta) = &pasta {
+        if anterior.is_some() && anterior != novo.map(|n| n.imagem.hash) {
+            apagar_se_solto(server, pasta, anterior).await;
+        }
+    }
+    drop(guarda);
+    if png_antes.as_deref() != Some(png.as_slice()) {
+        tracing::info!(
+            bytes = png.len(),
+            "the server changed its icon (owner's panel)"
+        );
+        let _ = server
+            .events
+            .send(Event::ServerIconChanged { icon: Some(png) });
+    }
+    if antes != depois {
+        let _ = server
+            .events
+            .send(Event::ServerIconImageChanged { icone: depois });
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // O despacho do fluxo de imagem (chamado por `mods::volume::atender_imagem`)
 // ---------------------------------------------------------------------------
 

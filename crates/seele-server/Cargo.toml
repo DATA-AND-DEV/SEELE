@@ -80,6 +80,9 @@ seele-proto = { path = "../seele-proto" }
 # o `color_quant` e o `png` já estão no `Cargo.lock`, nas mesmas versões, pelo
 # `seele-web` e pelo `seele-core`; o `seele-sessao` só depende do `seele-proto`.
 seele-sessao = { path = "../seele-sessao", features = ["reducao"] }
+# As data URLs da ordem do painel e a chave e a assinatura em base64url
+# (`frota`). **0 crates novas**: a mesma versão que o `seele-proto` já usa.
+base64 = "0.22"
 # A nuvem de quem hospeda (ADR 0075): o cliente da API do SFU da Cloudflare, a
 # credencial e a regra do uso. Folha, já permitida no `check-deps`; **0 crates
 # novas** (tudo dela já vem pelo `reqwest`, `rustls` e `tokio` daqui).
@@ -158,6 +161,10 @@ recusar-encontro-de-producao = []
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# As imagens dos testes da aparência pelo painel (`tests/aparencia_pelo_painel.rs`):
+# um GIF animado e um PNG de verdade. **0 crates novas**: a mesma versão e as
+# mesmas features que o `seele-sessao` traz para o binário.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "color_quant"] }
 # O servidor TURN de teste do `seele-enlace` (`teste::turn`), para provar o
 # relay de quem hospeda de ponta a ponta (`alcance/encontro/relay_de_quem_hospeda.rs`).
 # Só em teste: a feature nunca chega ao produto.

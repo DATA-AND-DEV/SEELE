@@ -39,6 +39,7 @@ pub mod cego;
 pub mod copia;
 pub mod entradas_pela_ponte;
 pub mod frame;
+pub mod frota;
 pub mod hospedagem;
 pub mod maquinas;
 pub mod midia;
@@ -1075,6 +1076,17 @@ impl Daemon {
             server.events.clone(),
             config.releitura_do_teto,
         );
+
+        // A aparência que o dono manda pelo painel (2.0.5): só na frota, onde
+        // o banco mora em `<id>/seele.db` e o dono está declarado. Ver
+        // `frota`.
+        if let (persistence::Location::File(banco), Some(dono)) =
+            (&config.database, &config.proprietario)
+        {
+            if let Some((caixa, id)) = frota::caixa_do_banco(banco) {
+                frota::vigiar_a_caixa(Arc::downgrade(&server), caixa, id, dono.clone());
+            }
+        }
 
         // Held seats have to be released even if nobody reconnects, or a server
         // slowly fills with places kept for people who left for good.

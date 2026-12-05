@@ -37,6 +37,7 @@ async fn main() -> Result<()> {
             "portaria" => return portaria(&argumentos),
             "anexos" => return teto_de_anexos(&argumentos),
             "tela-teto" => return teto_da_tela(&argumentos),
+            "aparencia" => return aparencia_para_a_frota(&argumentos),
             "backup" => return guardar_copia(&argumentos),
             "restore" => return restaurar_copia(&argumentos),
             "--ajuda" | "--help" | "-h" => {
@@ -406,6 +407,10 @@ fn uso() {
     println!("  seeled anexos                  mostra o teto de disco dos anexos");
     println!("  seeled anexos <tamanho>        escolhe o teto (ex.: 2G, 500M)");
     println!("  seeled tela-teto [720p30|livre] o teto da tela do uso justo (a frota grava)");
+    println!(
+        "  seeled aparencia [--json]      o nome e os hashes do ícone e do banner (a frota lê)"
+    );
+    println!("  seeled aparencia --imagem <sha256>  os bytes de uma delas, em JSON com base64");
     println!("  seeled backup <pasta>          guarda banco, anexos e perfis numa pasta nova");
     println!("  seeled restore <pasta>         traz uma cópia de volta (com o seeled parado)");
     println!("  seeled --versao                diz qual build é este");
@@ -822,6 +827,39 @@ fn teto_da_tela(argumentos: &[String]) -> anyhow::Result<()> {
         }),
     )?;
     println!("teto da tela: {altura}p {quadros} quadros, até {ate} (segundos UNIX)");
+    Ok(())
+}
+
+/// `seeled aparencia [--json]` e `seeled aparencia --imagem <sha256>`: o que
+/// o agente da frota lê, com o servidor no ar, para o painel mostrar
+/// (`seele_server::frota`). Só leitura.
+fn aparencia_para_a_frota(argumentos: &[String]) -> anyhow::Result<()> {
+    use seele_server::frota;
+    let persistence = abrir_banco()?;
+    match argumentos.get(1).map(String::as_str) {
+        None | Some("--json") => {
+            println!("{}", frota::resumo_em_json(&persistence, "Casa")?);
+        }
+        Some("--imagem") => {
+            let pedido = argumentos
+                .get(2)
+                .context("`--imagem` precisa do SHA-256 da imagem")?;
+            let seele_server::persistence::Location::File(caminho) = banco() else {
+                anyhow::bail!("o banco não está em arquivo");
+            };
+            let perfis = caminho
+                .parent()
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .join(seele_server::persistence::perfis::PASTA_DAS_IMAGENS);
+            match frota::imagem_em_json(&persistence, &perfis, pedido)? {
+                Some(imagem) => println!("{imagem}"),
+                None => {
+                    anyhow::bail!("{pedido} não é o ícone, o ícone animado nem o banner atuais")
+                }
+            }
+        }
+        Some(outro) => anyhow::bail!("não entendi «{outro}»; tente seeled aparencia --json"),
+    }
     Ok(())
 }
 
