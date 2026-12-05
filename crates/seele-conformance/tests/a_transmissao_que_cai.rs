@@ -245,6 +245,23 @@ async fn a_transmissao_cai(pedido: PedidoDeTela, limites: LimitesDeTela) -> Resu
         assiste.enter_voice_room(VoiceRoomId(1), None),
     )
     .await?;
+    // **Quem assiste já está sentado antes do pedido.** O `enter_voice_room`
+    // só escreve; a sessão dele no servidor assina o barramento e depois
+    // varre as telas que já estão no ar (de propósito: um anúncio repetido é
+    // melhor que um perdido). Um pedido que caia entre as duas linhas chega à
+    // sala duas vezes, pelo barramento e pela varredura, e o teste leria
+    // «começou, começou, acabou» (ciclo f7d3fa39 da bateria da 2.0.7). Quem
+    // transmite ver a entrada quer dizer que a sessão de quem assiste já está
+    // no laço de comandos, depois da varredura.
+    let quem_assiste = assiste.session().person;
+    assert!(
+        ouvido
+            .ate(&mut transmite, |o| {
+                o.sala.roster(VoiceRoomId(1)).any(|p| p.id == quem_assiste)
+            })
+            .await,
+        "quem transmite não viu quem assiste entrar na sala"
+    );
 
     let (pessoa, sessao) = (transmite.sessao().person, transmite.sessao().id);
     com_prazo(
