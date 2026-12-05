@@ -7697,7 +7697,8 @@ fn a_lista_de_banidos_e_de_quem_pode_banir_e_nunca_fica_muda() {
     let css_do_celular = without_comments(&read("ui/celular-sessao.css"));
     assert!(
         css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos:not([hidden]) {")
-            && !css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
+            && !css_do_celular
+                .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
         "a porta dos banidos não aparece no celular para quem pode banir, ou aparece sem o retrato"
     );
 

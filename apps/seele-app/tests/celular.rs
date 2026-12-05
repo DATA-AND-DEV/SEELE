@@ -659,7 +659,10 @@ fn texto_do_celular() -> String {
                 // Com o piso de 12 px (design-celular, D29): abaixo disso o texto
                 // de uso corrente não se lê de relance no celular. A escala 1
                 // continua igual ao desktop em tudo que já tinha 12 ou mais.
-                (escalados, format!("max(12px, calc({valor} * var(--cel-escala)))")),
+                (
+                    escalados,
+                    format!("max(12px, calc({valor} * var(--cel-escala)))"),
+                ),
                 (iguais, valor.clone()),
             ] {
                 if !gemeos.is_empty() {
