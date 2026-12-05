@@ -1180,6 +1180,11 @@ pub enum Event {
         /// Um erro por campo quando o motivo é `Campos`; vazio nos outros.
         campos: Vec<crate::perfis::ErroDeCampo>,
     },
+    /// **O desfecho do pedido de conjunto de MODs** (protocolo 19), só a quem
+    /// pediu: `Definido` com a identidade que passou a valer, ou `Recusado`
+    /// com o motivo. Chega **antes** da queda `ModsMudaram` que segue um
+    /// sucesso, e é por ele que a casca grava o sim do dono antes de voltar.
+    ConjuntoDeMods(seele_core::state::DesfechoDoConjunto),
     /// A lista de banidos desta sessão mudou: chegou inteira (a resposta de
     /// `Connection::list_bans` ou de `Connection::unban_person`), ou alguém
     /// saiu dela porque voltou a ser membro. A casca relê
@@ -2331,6 +2336,7 @@ impl From<seele_core::dobra::Evento> for Event {
             Evento::CargosChanged { marca } => Self::CargosChanged { marca },
             Evento::PerfisChanged { marca } => Self::PerfisChanged { marca },
             Evento::PerfilRecusado { motivo, campos } => Self::PerfilRecusado { motivo, campos },
+            Evento::ConjuntoDeMods(desfecho) => Self::ConjuntoDeMods(desfecho),
             Evento::BanidosChanged => Self::BanidosChanged,
             Evento::TelemetryChanged => Self::TelemetryChanged,
             Evento::NoticeRaised { notice } => Self::NoticeRaised { notice },

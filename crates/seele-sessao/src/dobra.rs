@@ -91,6 +91,8 @@ pub enum Evento {
         /// Um erro por campo quando o motivo é `Campos`; vazio nos outros.
         campos: Vec<ErroDeCampo>,
     },
+    /// O desfecho de um pedido de conjunto de MODs (protocolo 19).
+    ConjuntoDeMods(crate::state::DesfechoDoConjunto),
     /// A lista de banidos mudou (protocolo 13).
     BanidosChanged,
     /// Medidas novas.
@@ -255,6 +257,11 @@ pub fn dobrar(room: &mut Room, mensagem: &ServerMessage) -> Vec<Efeito> {
                 motivo: recusa.motivo,
                 campos: recusa.campos,
             }));
+        }
+    }
+    if mudou.conjunto_de_mods {
+        for desfecho in std::mem::take(&mut room.desfechos_do_conjunto) {
+            efeitos.push(Efeito::Evento(Evento::ConjuntoDeMods(desfecho)));
         }
     }
     if mudou.banidos {
@@ -706,6 +713,57 @@ mod tests {
             })]
         );
         assert!(room.recusas_de_perfil.is_empty());
+    }
+
+    /// **O desfecho do conjunto à distância vem antes da queda** (protocolo
+    /// 19): o servidor responde ao dono e logo derruba a sessão com
+    /// `ModsMudaram`. Os dois saem como eventos, nessa ordem, e a fila fica
+    /// vazia: é a ordem que deixa a casca gravar o sim antes de voltar.
+    #[test]
+    fn o_desfecho_do_conjunto_sai_antes_da_queda_e_esvazia_a_fila() {
+        use crate::state::DesfechoDoConjunto;
+        use seele_proto::conjunto_de_mods::RecusaDoConjunto;
+        let mut room = sala();
+        let identidade = "cd".repeat(32);
+        let mut efeitos = dobrar(
+            &mut room,
+            &ServerMessage::ConjuntoDeModsDefinido {
+                identidade: identidade.clone(),
+            },
+        );
+        efeitos.extend(dobrar(
+            &mut room,
+            &ServerMessage::Disconnecting {
+                reason: DisconnectReason::ModsMudaram,
+            },
+        ));
+        assert_eq!(
+            efeitos.first(),
+            Some(&E(Evento::ConjuntoDeMods(DesfechoDoConjunto::Definido {
+                identidade
+            })))
+        );
+        assert!(matches!(efeitos.last(), Some(E(Evento::Ended { .. }))));
+        assert!(room.desfechos_do_conjunto.is_empty());
+
+        let mut room = sala();
+        let efeitos = dobrar(
+            &mut room,
+            &ServerMessage::ConjuntoDeModsRecusado {
+                motivo: RecusaDoConjunto::CatalogoForaDoAr,
+                mod_id: "seele/multiplayer".into(),
+                atual: String::new(),
+            },
+        );
+        assert_eq!(
+            efeitos,
+            vec![E(Evento::ConjuntoDeMods(DesfechoDoConjunto::Recusado {
+                motivo: RecusaDoConjunto::CatalogoForaDoAr,
+                mod_id: "seele/multiplayer".into(),
+                atual: String::new(),
+            }))]
+        );
+        assert!(room.desfechos_do_conjunto.is_empty());
     }
 
     #[test]

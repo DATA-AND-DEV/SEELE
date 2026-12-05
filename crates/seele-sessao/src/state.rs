@@ -301,6 +301,28 @@ pub struct RecusaDoPerfil {
     pub campos: Vec<seele_proto::perfil::ErroDeCampo>,
 }
 
+/// **O desfecho de um pedido de conjunto de MODs** (protocolo 19): o que o
+/// servidor respondeu ao `DefinirConjuntoDeMods` do dono. Vai à casca como
+/// evento, na ordem em que chegou, **antes** da queda `ModsMudaram` que segue
+/// um sucesso: é por ele que o app grava o sim do dono antes de voltar.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub enum DesfechoDoConjunto {
+    /// O conjunto passou a valer, com esta identidade.
+    Definido {
+        /// A identidade do conjunto de agora.
+        identidade: String,
+    },
+    /// Nada mudou, e por quê.
+    Recusado {
+        /// O motivo.
+        motivo: seele_proto::conjunto_de_mods::RecusaDoConjunto,
+        /// O MOD da recusa, ou vazio.
+        mod_id: String,
+        /// A identidade de agora (na recusa `ConjuntoMudou`), ou vazia.
+        atual: String,
+    },
+}
+
 /// O teto que o servidor pôs na tela (`ServerMessage::TetoDaTela`): até que
 /// altura e quantos quadros, e até quando. Vai à casca no retrato
 /// (`teto_da_tela`), que diz a frase do uso justo e limita a escolha.
@@ -584,6 +606,9 @@ pub struct Room {
     /// da mais antiga à mais nova. Uma fila e não um campo, pelo motivo de
     /// [`Self::transfers`]: duas recusas no ar não se apagam.
     pub recusas_de_perfil: Vec<RecusaDoPerfil>,
+    /// Os desfechos de pedido de conjunto de MODs (protocolo 19) que a casca
+    /// ainda não ouviu, do mais antigo ao mais novo.
+    pub desfechos_do_conjunto: Vec<DesfechoDoConjunto>,
     /// **O servidor cego** (ADR 0076): se ele é cego, o espelho do chaveiro e,
     /// com a feature `cego`, o próprio chaveiro. Ver [`crate::sala_cega`].
     pub cego: crate::sala_cega::SalaCega,
@@ -682,6 +707,9 @@ pub struct Changed {
     /// Chegou uma `PerfilRecusado`; a recusa espera em
     /// [`Room::recusas_de_perfil`].
     pub recusa_de_perfil: bool,
+    /// Chegou um desfecho de pedido de conjunto de MODs (protocolo 19); ele
+    /// espera em [`Room::desfechos_do_conjunto`].
+    pub conjunto_de_mods: bool,
     /// A lista de banidos chegou inteira ([`Room::banidos`], protocolo 13), ou
     /// alguém saiu dela porque voltou a ser membro.
     pub banidos: bool,
@@ -704,6 +732,7 @@ impl Changed {
             || self.cargos
             || self.perfis
             || self.recusa_de_perfil
+            || self.conjunto_de_mods
             || self.banidos
             || self.ended
     }
@@ -854,6 +883,7 @@ impl Room {
         self.selos.clear();
         self.pendencia_do_perfil.clear();
         self.recusas_de_perfil.clear();
+        self.desfechos_do_conjunto.clear();
         // A lista de banidos é de uma conexão: a seguinte pede de novo. E uma
         // cerca de histórico da conexão que caiu não volta mais.
         self.banidos.clear();
@@ -2259,6 +2289,28 @@ impl Room {
                     campos: campos.clone(),
                 });
                 changed.recusa_de_perfil = true;
+            }
+            // O dono muda os MODs à distância (protocolo 19): o desfecho espera
+            // na fila até a casca ouvi-lo.
+            ServerMessage::ConjuntoDeModsDefinido { identidade } => {
+                self.desfechos_do_conjunto
+                    .push(DesfechoDoConjunto::Definido {
+                        identidade: identidade.clone(),
+                    });
+                changed.conjunto_de_mods = true;
+            }
+            ServerMessage::ConjuntoDeModsRecusado {
+                motivo,
+                mod_id,
+                atual,
+            } => {
+                self.desfechos_do_conjunto
+                    .push(DesfechoDoConjunto::Recusado {
+                        motivo: *motivo,
+                        mod_id: mod_id.clone(),
+                        atual: atual.clone(),
+                    });
+                changed.conjunto_de_mods = true;
             }
             ServerMessage::PendenciaDoPerfil { faltou } => {
                 self.pendencia_do_perfil.clone_from(faltou);
