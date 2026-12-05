@@ -1962,6 +1962,21 @@ button.linha-nome:hover { text-decoration: underline; }
 .membro-fora-do-ar-abrir:hover {
   background: color-mix(in srgb, var(--seele-osso) 4%, transparent);
 }
+/* **A foto ao lado do nome** (2.0.5): o mesmo quadrado das linhas de quem
+   está aqui, no mesmo prumo, apagado junto com a linha (a `opacity` dela). O
+   nome se corta com «…» em vez de empurrar a foto. */
+.membro-fora-do-ar-abrir:has(> .membro-fora-do-ar-avatar) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.membro-fora-do-ar-nome {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:not([data-casca="celular"]) #tela-sessao #lista-roster .membro-fora-do-ar-abrir { padding: 6px 8px; }
 .membro-fora-do-ar-abrir:focus-visible {
   outline: 3px solid var(--seele-laranja-hover);
   outline-offset: -2px;

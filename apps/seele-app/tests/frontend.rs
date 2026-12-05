@@ -10234,7 +10234,9 @@ fn the_reason_a_picture_was_not_drawn_is_written_where_it_can_be_seen() {
     // above still feeds.
     let ver = js_function(&read("ui/tela-sessao.js"), "async function verPrevia(");
     assert!(
-        ver.contains("replaceWith(") || ver.contains("append(") || ver.contains("desenharMensagens()"),
+        ver.contains("replaceWith(")
+            || ver.contains("append(")
+            || ver.contains("desenharMensagens()"),
         "the drawing is never put into the page: {ver}"
     );
     let bloco = js_function(&read("ui/tela-sessao.js"), "function blocoDeAnexo(");
@@ -23527,15 +23529,40 @@ fn o_fora_do_ar_mostra_so_o_nome_e_nunca_um_horario() {
         1,
         "a linha do FORA DO AR tem mais de um controle: ela abre a ficha, e só isso:\n{linha}"
     );
+    // **A foto e o nome exibido** (2.0.5, pedido do dono: «os perfis das
+    // pessoas devem ser possíveis de ver quando estão offline: os ícones
+    // delas, porque só aparece o nome»). O id escolhe também o quadrado da
+    // foto — `vestirAvatar`, a mesma precedência das linhas de quem está aqui,
+    // decoração para o leitor de tela — e o nome exibido do perfil
+    // (`nomeNaLinha`). Os dois, uma vez cada; nada de horário, estado ou MOD.
+    const A_FOTO: &str = "vestirAvatar(avatar, membro.id)";
+    const O_NOME_EXIBIDO: &str = "nomeNaLinha({ id: membro.id,";
+    assert_eq!(
+        linha.matches(A_FOTO).count(),
+        1,
+        "a linha do FORA DO AR não veste a foto do membro uma vez:\n{linha}"
+    );
+    assert_eq!(
+        linha.matches(O_NOME_EXIBIDO).count(),
+        1,
+        "a linha do FORA DO AR não lê o nome exibido uma vez:\n{linha}"
+    );
+    assert!(
+        linha.contains("avatar.setAttribute(\"aria-hidden\", \"true\")"),
+        "a foto da linha do FORA DO AR é lida pelo leitor de tela, que ouviria as iniciais antes do nome:\n{linha}"
+    );
     let sem_usos_internos = linha
         .replace("`membro:${membro.id}`", "")
         .replace("apelidoApresentado(membro.id, membro.nickname)", "")
-        .replace(ABRIR_A_FICHA, "");
+        .replace(ABRIR_A_FICHA, "")
+        .replace(A_FOTO, "")
+        .replace(O_NOME_EXIBIDO, "");
     assert!(
         !sem_usos_internos.contains("membro.id"),
         "o id só pode escolher a apresentação, a chave da linha e a ficha que ela abre, nunca o \
          texto:\n{linha}"
     );
+    let linha = linha.replace("\"pessoa-avatar membro-fora-do-ar-avatar\"", "");
     for proibido in [
         "Date",
         "at_seconds",

@@ -341,3 +341,84 @@ async fn trezentos_membros_vao_em_duas_partes() -> Result<()> {
     daemon.shutdown();
     Ok(())
 }
+
+/// Um PNG que passa na conferência do ícone: assinatura, `IHDR` e o lado.
+fn png(lado: u32, marca: u8) -> Vec<u8> {
+    let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    bytes.extend_from_slice(&13_u32.to_be_bytes());
+    bytes.extend_from_slice(b"IHDR");
+    bytes.extend_from_slice(&lado.to_be_bytes());
+    bytes.extend_from_slice(&lado.to_be_bytes());
+    bytes.extend(std::iter::repeat_n(marca, 64));
+    bytes
+}
+
+/// **A imagem de quem está FORA DO AR chega a quem entra** (2.0.5, relato do
+/// dono: «os perfis das pessoas devem ser possíveis de ver quando estão
+/// offline: os ícones delas, porque só aparece o nome»).
+///
+/// A investigação perguntou onde a foto de quem saiu se perde. Não é aqui: a
+/// pessoa põe a imagem, sai, e quem entra depois recebe o `PersonIconChanged`
+/// dela no aperto de mão, junto com ela na lista de membros — o servidor guarda
+/// a imagem na linha da conta, e não na sessão. Este teste prende isso, para a
+/// causa (a tela, que só pedia a imagem de quem estava conectado) não voltar a
+/// ser procurada no lugar errado.
+#[tokio::test(flavor = "multi_thread")]
+async fn quem_entra_recebe_a_imagem_de_quem_esta_fora_do_ar() -> Result<()> {
+    let (endereco, _daemon) = servidor().await?;
+
+    // A maria entra, põe a imagem, confirma que o servidor a anunciou, e sai.
+    let mut maria = entrar(endereco, 41).await?;
+    let quem_e_maria = maria.person;
+    let imagem = png(64, 0x5A);
+    frame::write(
+        &mut maria.envio,
+        &ClientMessage::SetPersonIcon {
+            icon: Some(imagem.clone()),
+        },
+    )
+    .await?;
+    let anunciada = esperar(&mut maria, |m| match m {
+        ServerMessage::PersonIconChanged { person, icon } if person == quem_e_maria => icon,
+        _ => None,
+    })
+    .await;
+    assert_eq!(
+        anunciada.as_ref(),
+        Some(&imagem),
+        "o servidor não aceitou a imagem"
+    );
+    drop(maria);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Quem entra depois: a maria é membro FORA DO AR, e a imagem dela chega.
+    let mut gru = entrar(endereco, 42).await?;
+    let mut membro = false;
+    let mut recebida = None;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !(membro && recebida.is_some()) {
+            match frame::read::<ServerMessage>(&mut gru.recebe).await {
+                Ok(ServerMessage::Membros { membros, .. }) => {
+                    membro |= membros.iter().any(|m| m.id == quem_e_maria);
+                }
+                Ok(ServerMessage::PersonIconChanged { person, icon }) if person == quem_e_maria => {
+                    recebida = icon;
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    })
+    .await
+    .ok();
+    assert!(
+        membro,
+        "a maria não veio na lista de membros de quem entrou"
+    );
+    assert_eq!(
+        recebida.as_ref(),
+        Some(&imagem),
+        "quem entrou não recebeu a imagem de quem está fora do ar"
+    );
+    Ok(())
+}

@@ -3759,12 +3759,26 @@ function pintarVolumesDoRoster() {
  */
 function grupoForaDoAr(membros) {
   const linhas = membros.map((membro) => {
-    const nome = String(apelidoApresentado(membro.id, membro.nickname) ?? "");
+    // O nome exibido do perfil, quando há um, como a linha de quem está aqui
+    // (`nomeNaLinha`); sem perfil, o apelido de membro.
+    const nome = nomeNaLinha({ id: membro.id, nome: String(apelidoApresentado(membro.id, membro.nickname) ?? "") });
     const li = elemento("li", "membro-fora-do-ar");
     // O apelido é o texto do botão, e o nome acessível o repete («Abrir a
     // ficha de …»): quem ouve a tela sabe de quem é a ficha e o que o Enter faz.
     const abrir = botaoDaFicha({ id: membro.id, nome }, nome);
     abrir.classList.add("membro-fora-do-ar-abrir");
+    // **A foto de quem está fora** (2.0.5, relato do dono: «os perfis das
+    // pessoas devem ser possíveis de ver quando estão offline: os ícones delas,
+    // porque só aparece o nome»). O servidor manda a imagem e o perfil de todo
+    // membro no aperto de mão, e o core os guarda; era esta linha que só
+    // desenhava o nome. O mesmo quadrado das linhas de quem está aqui, pela
+    // mesma precedência (`vestirAvatar`), e decoração para o leitor de tela: o
+    // nome está ao lado. A imagem nativa é pedida por
+    // `idsQueTambemQueremRetrato`.
+    const avatar = elemento("span", "pessoa-avatar membro-fora-do-ar-avatar", iniciaisDoApelido(nome));
+    avatar.setAttribute("aria-hidden", "true");
+    vestirAvatar(avatar, membro.id);
+    abrir.replaceChildren(avatar, elemento("span", "membro-fora-do-ar-nome", nome));
     li.append(abrir);
     chaveNaLista.set(li, `membro:${membro.id}`);
     return li;
@@ -7883,6 +7897,29 @@ function esquecerRetratos() {
 }
 
 /**
+ * **Quem também aparece na tela sem estar conectado** (2.0.5): os membros FORA
+ * DO AR, quem escreveu as mensagens do canal aberto e quem tem perfil neste
+ * servidor (o diretório «Perfis»). Antes só quem estava numa sala ou presente
+ * tinha a imagem pedida, e todo o resto ficava nas iniciais — a foto de quem
+ * saiu «se perdia» aqui, e não no servidor nem no core, que guardam a de todo
+ * membro (`quem_entra_recebe_a_imagem_de_quem_esta_fora_do_ar`, em
+ * `seele-server/tests/fora_do_ar.rs`).
+ *
+ * Os ids no formato do retrato (número): o mapa `retratos` é lido pelos dois.
+ */
+function idsQueTambemQueremRetrato() {
+  const ids = new Set();
+  const numero = (id) => {
+    const n = Number(id);
+    if (Number.isFinite(n) && id !== null && id !== "") ids.add(n);
+  };
+  for (const membro of foraDoAr) numero(membro.id);
+  for (const mensagem of mensagens) numero(mensagem.author);
+  if (typeof perfisOficiais !== "undefined") for (const id of perfisOficiais.porPessoa.keys()) numero(id);
+  return ids;
+}
+
+/**
  * Põe em dia os retratos de quem está na tela, e diz se algum mudou.
  *
  * Busca só quem ainda não foi buscado — e, quando a revisão anda, busca todo
@@ -7901,6 +7938,7 @@ async function sincronizarRetratos(snapshot) {
     for (const pessoa of sala.people ?? []) querem.add(pessoa.id);
   }
   for (const pessoa of snapshot.presentes ?? []) querem.add(pessoa.id);
+  for (const id of idsQueTambemQueremRetrato()) querem.add(id);
 
   const faltando = [...querem].filter((id) => !retratos.has(id));
   if (faltando.length === 0) return false;
