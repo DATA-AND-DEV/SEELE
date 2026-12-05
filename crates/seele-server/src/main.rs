@@ -38,6 +38,7 @@ async fn main() -> Result<()> {
             "anexos" => return teto_de_anexos(&argumentos),
             "tela-teto" => return teto_da_tela(&argumentos),
             "aparencia" => return aparencia_para_a_frota(&argumentos),
+            "mods" => return mods_para_a_frota(&argumentos),
             "backup" => return guardar_copia(&argumentos),
             "restore" => return restaurar_copia(&argumentos),
             "--ajuda" | "--help" | "-h" => {
@@ -411,6 +412,9 @@ fn uso() {
         "  seeled aparencia [--json]      o nome e os hashes do ícone e do banner (a frota lê)"
     );
     println!("  seeled aparencia --imagem <sha256>  os bytes de uma delas, em JSON com base64");
+    println!(
+        "  seeled mods [--json]           os MODs ligados e a última ordem do painel (a frota lê)"
+    );
     println!("  seeled backup <pasta>          guarda banco, anexos e perfis numa pasta nova");
     println!("  seeled restore <pasta>         traz uma cópia de volta (com o seeled parado)");
     println!("  seeled --versao                diz qual build é este");
@@ -861,6 +865,23 @@ fn aparencia_para_a_frota(argumentos: &[String]) -> anyhow::Result<()> {
         Some(outro) => anyhow::bail!("não entendi «{outro}»; tente seeled aparencia --json"),
     }
     Ok(())
+}
+
+/// `seeled mods [--json]`: o conjunto de MODs ligado e a última ordem de MODs
+/// do painel, o que o agente da frota lê para o painel mostrar
+/// (`seele_server::frota::mods`). Só leitura.
+fn mods_para_a_frota(argumentos: &[String]) -> anyhow::Result<()> {
+    match argumentos.get(1).map(String::as_str) {
+        None | Some("--json") => {
+            let persistence = abrir_banco()?;
+            println!(
+                "{}",
+                seele_server::frota::mods::resumo_em_json(&persistence)?
+            );
+            Ok(())
+        }
+        Some(outro) => anyhow::bail!("não entendi «{outro}»; tente seeled mods --json"),
+    }
 }
 
 /// Lê `2G`, `500M`, `1024K` ou um número de bytes.

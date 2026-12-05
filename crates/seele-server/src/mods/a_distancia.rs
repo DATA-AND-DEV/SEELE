@@ -426,20 +426,37 @@ pub async fn atender(
     base: String,
     para_quem_pediu: tokio::sync::mpsc::Sender<ServerMessage>,
 ) {
-    let resposta = definir(&server, ligados, base, &para_quem_pediu).await;
+    let resposta = definir(&server, ligados, base, Some(&para_quem_pediu)).await;
     if let Err(recusa) = resposta {
         let _ = para_quem_pediu.send(recusa.quadro()).await;
     }
 }
 
-/// O caminho inteiro: a trava, a preparação fora do executor, e o banco.
-/// No sucesso, a resposta já foi posta na fila (sob o cadeado do banco).
-async fn definir(
-    server: &Arc<crate::server::Server>,
+/// **O mesmo caminho, sem sessão**: a ordem de MODs que o dono assinou no
+/// painel e a frota deixou na caixa `ordens-do-dono/` (SEELE 2.0.6,
+/// [`crate::frota::mods`]). Quem chama já conferiu a assinatura contra o
+/// `--proprietario`. Devolve a identidade do conjunto que passou a valer.
+///
+/// # Errors
+///
+/// A [`Recusa`]; nada mudou.
+pub async fn definir_pelo_painel(
+    server: &crate::server::Server,
     ligados: Vec<ModDoConjunto>,
     base: String,
-    para_quem_pediu: &tokio::sync::mpsc::Sender<ServerMessage>,
-) -> Result<(), Recusa> {
+) -> Result<String, Recusa> {
+    definir(server, ligados, base, None).await
+}
+
+/// O caminho inteiro: a trava, a preparação fora do executor, e o banco.
+/// No sucesso, a resposta já foi posta na fila de quem pediu pelo fio (sob o
+/// cadeado do banco), e a identidade nova volta.
+async fn definir(
+    server: &crate::server::Server,
+    ligados: Vec<ModDoConjunto>,
+    base: String,
+    para_quem_pediu: Option<&tokio::sync::mpsc::Sender<ServerMessage>>,
+) -> Result<String, Recusa> {
     let Some(raizes) = server.mods_dir.clone() else {
         return Err(Recusa::de(RecusaDoConjunto::SemMods, ""));
     };
@@ -482,7 +499,12 @@ async fn definir(
     // antes da despedida.
     // `try_send`, e não `send`: com a fila cheia, esperar aqui segurando o
     // banco travaria a sessão que precisa do banco para esvaziá-la.
-    let quadro = ServerMessage::ConjuntoDeModsDefinido { identidade };
+    let Some(para_quem_pediu) = para_quem_pediu else {
+        return Ok(identidade);
+    };
+    let quadro = ServerMessage::ConjuntoDeModsDefinido {
+        identidade: identidade.clone(),
+    };
     let sobrou = match para_quem_pediu.try_send(quadro) {
         Ok(()) => None,
         Err(tokio::sync::mpsc::error::TrySendError::Full(quadro)) => Some(quadro),
@@ -492,7 +514,7 @@ async fn definir(
     if let Some(quadro) = sobrou {
         let _ = para_quem_pediu.send(quadro).await;
     }
-    Ok(())
+    Ok(identidade)
 }
 
 async fn conferir_a_base(server: &crate::server::Server, base: &str) -> Result<(), Recusa> {
