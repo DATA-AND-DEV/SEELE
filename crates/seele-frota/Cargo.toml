@@ -58,6 +58,11 @@ tempfile = "3.27.0"
 # As peças de mentira (`teste`, o executor de mentira) nos testes de
 # integração em `tests/`.
 seele-frota = { path = ".", features = ["de-mentira"] }
+# As imagens de verdade da prova de ponta a ponta da aparência
+# (`tests/aparencia_ponta_a_ponta.rs`): o ícone PNG e o banner GIF animado que
+# o `seeled` reduz. **0 crates novas**: a mesma versão e as mesmas features do
+# `seele-server` (dev) e do `seele-sessao`.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "color_quant"] }
 
 [lints]
 workspace = true
