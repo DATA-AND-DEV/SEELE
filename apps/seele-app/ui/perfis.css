@@ -850,7 +850,6 @@ section:has(> #perfil-folha:not([hidden])) > :not(#perfil-folha) { display: none
 }
 .ficha-volume .volume { flex: 1 1 auto; min-width: 0; min-height: 44px; margin: 0; opacity: 1; accent-color: var(--seele-laranja-nerv); }
 .ficha-volume-rotulo { flex: 0 0 auto; }
-.ficha-moderar-fora { margin: 0; }
 .ficha-volume-valor { flex: 0 0 5ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--seele-osso); }
 .ficha-acoes-de-mod { display: flex; flex-wrap: wrap; gap: 8px; }
 .ficha-moderar, .ficha-corpo .perfis-editar-o-seu { align-self: flex-start; min-height: 44px; }

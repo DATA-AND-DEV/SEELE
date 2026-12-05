@@ -331,6 +331,10 @@ async function aceitarOsMods() {
     botao.disabled = false;
     botao.dataset.daPasta = obtido === "fora-do-catalogo" ? "sim" : "";
     botao.textContent = obtido === "fora-do-catalogo" ? "Instalar de uma pasta" : "Tentar de novo";
+    // No celular não há pasta (o nativo responde «nada escolhido» e o
+    // navegador não instala dela): fora do catálogo, o botão sai e a frase
+    // diz o caminho (design-celular, 05/12).
+    botao.hidden = !!globalThis.CELULAR && obtido === "fora-do-catalogo";
     return;
   }
 
@@ -460,7 +464,9 @@ async function obterOConjunto(mods) {
       if (falha?.NaoEstaNoCatalogo) {
         dizer(
           `${m.id} ${m.version} não está no catálogo. ` +
-            "Peça a pasta do mod ao dono do servidor e use «Instalar de uma pasta», ou não entre. " +
+            (globalThis.CELULAR
+              ? "O celular só instala mods do catálogo: peça ao dono do servidor para publicá-lo, ou entre pelo computador. "
+              : "Peça a pasta do mod ao dono do servidor e use «Instalar de uma pasta», ou não entre. ") +
             `(Código da versão que o servidor pede: ${String(m.hash ?? "").slice(0, 8)}.)`,
         );
         return "fora-do-catalogo";

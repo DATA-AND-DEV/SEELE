@@ -380,13 +380,13 @@
   flex: 0 0 auto;
   font-family: var(--seele-ui);
   font-weight: 400;
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   color: var(--seele-rotulo-painel);
 }
 
 :root[data-casca="celular"] :is(.voz-sala-quem, .voz-sala-recolher) {
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   /* O apagado do tema, e não o segundo apagado (`--seele-osso-apagado`, 3:1
      pelo contrato): é texto que se lê, e sob o claro o segundo saía a 2,72:1
      sobre a faixa (bancada do celular). */
@@ -446,16 +446,18 @@
   border-radius: 15px;
 }
 
-/* Os três controles do núcleo: quadrados de 44, canto 12, só o ícone (a
-   palavra fica para o leitor de tela). Nenhuma linha deste bloco lê um
-   `--seele-*` (G6). */
+/* Os três controles do núcleo: o ícone em cima e a palavra embaixo, 58 de
+   largura por 52 (design-celular, D11), canto 12. Nenhuma linha deste bloco lê
+   um `--seele-*` (G6). */
 :root[data-casca="celular"] .voz-nucleo {
   position: relative;
   display: grid;
   place-items: center;
-  width: calc(44px * min(var(--cel-escala), 1.4));
-  height: calc(44px * min(var(--cel-escala), 1.4));
-  padding: 0;
+  align-content: center;
+  gap: 2px;
+  min-width: calc(58px * min(var(--cel-escala), 1.4));
+  min-height: calc(52px * min(var(--cel-escala), 1.4));
+  padding: 4px 6px;
   font: inherit;
   font-family: var(--nucleo-pilha);
   color: var(--nucleo-texto);
@@ -473,6 +475,28 @@
   height: calc(20px * min(var(--cel-escala), 1.4));
 }
 
+/* A palavra de cada controle, à vista: 12 px, uma linha. */
+:root[data-casca="celular"] .voz-nucleo > .voz-palavra {
+  font-size: calc(12px * min(var(--cel-escala), 1.4));
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* MUDO no vermelho do perigo, escrito: o estado mais importante de quem joga
+   (você fala e ninguém ouve) não fica só na cor do acento. */
+:root[data-casca="celular"] #voz-mudo[aria-pressed="true"]:not([data-modo]) {
+  color: var(--nucleo-perigo);
+  background: var(--nucleo-perigo-fundo);
+  border-color: var(--nucleo-perigo);
+}
+
+/* Sendo ouvido: o microfone no fósforo, a cor de quem fala na lista. */
+:root[data-casca="celular"] #voz-mudo[data-falando] {
+  color: var(--nucleo-fala);
+  border-color: var(--nucleo-fala);
+}
+
 /* Ligado (MUDO, SURDO, no ar): o ícone cortado, no acento. */
 :root[data-casca="celular"] .voz-nucleo[aria-pressed="true"] {
   color: var(--nucleo-acento);
@@ -482,6 +506,12 @@
 
 /* SAIR em vermelho escuro, como no protótipo, e por último: é o único que
    desfaz alguma coisa. */
+/* A TELA nasce escondida (só o app nativo que pode a mostra): o `display`
+   acima não pode passar por cima do `hidden`. */
+:root[data-casca="celular"] .voz-nucleo[hidden] {
+  display: none;
+}
+
 :root[data-casca="celular"] #voz-sair {
   order: 3;
   color: var(--nucleo-perigo);
@@ -495,6 +525,11 @@
 }
 
 :root[data-casca="celular"] #voz-surdo {
+  order: 2;
+}
+
+/* A TELA, quando aparece, entre o SOM e o SAIR. */
+:root[data-casca="celular"] #voz-tela {
   order: 2;
 }
 
@@ -532,7 +567,7 @@
   gap: 4px 8px;
   margin: 0;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   color: var(--seele-rotulo-painel);
   /* Quebra, e não corta: o estado da conexão mora nesta linha, e com o texto
@@ -574,8 +609,8 @@
   gap: 6px;
   padding: 2px 8px 2px 7px;
   font-family: var(--nucleo-pilha);
-  font-size: calc(11px * var(--cel-escala));
-  font-weight: 560;
+  font-size: calc(13px * var(--cel-escala));
+  font-weight: 600;
   letter-spacing: 0;
   color: var(--nucleo-seguro);
   background: var(--nucleo-fundo);
@@ -797,7 +832,7 @@
 
 :root[data-casca="celular"] .painel-canais .canais-servidor-apoio {
   margin-top: 2px;
-  font-size: calc(11.5px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
 }
 
 :root[data-casca="celular"] .cel-gaveta-fechar {
@@ -814,10 +849,66 @@
   cursor: pointer;
 }
 
-/* A gestão de salas e canais é pelo SEELE no computador; o que fica é a frase
-   dita uma vez, embaixo dos canais. A ajuda mora em AJUSTES. */
-:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha, #ajuda-abrir, .voice_room-apagar, .linha-controles) {
+/* A ajuda mora em AJUSTES. **Criar, renomear e apagar salas e canais existem
+   no celular** (design-celular, 05/12: a única coisa que o celular não faz é
+   hospedar): o `+` de cada grupo e os controles de cada fileira aparecem para
+   quem pode, com 44 de alvo. Quem decide se há o que oferecer é o
+   `tela-sessao.js` (`may_manage_voice_rooms`). */
+:root[data-casca="celular"] .painel-canais #ajuda-abrir {
   display: none;
+}
+
+:root[data-casca="celular"] .painel-canais .canais-cabeca {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha) {
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  margin: 0 -9px 0 0;
+  opacity: 1;
+  font-size: calc(20px * var(--cel-escala));
+  color: var(--seele-osso-apagado);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
+}
+
+:root[data-casca="celular"] .painel-canais :is(#nova-voice_room, #nova-linha)[hidden] {
+  display: none;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha-fileira {
+  display: flex;
+  align-items: center;
+}
+
+:root[data-casca="celular"] #lista-linhas .linha-fileira > .linha {
+  flex: 1;
+  min-width: 0;
+}
+
+:root[data-casca="celular"] .painel-canais .linha-controles {
+  display: flex;
+  flex-direction: row;
+  flex: none;
+}
+
+:root[data-casca="celular"] .painel-canais :is(.linha-controles > button, .voice_room-apagar, .voice_room-renomear) {
+  display: grid;
+  place-items: center;
+  width: var(--cel-alvo);
+  height: var(--cel-alvo);
+  min-width: var(--cel-alvo);
+  opacity: 1;
+  color: var(--seele-rotulo-painel);
+  background: none;
+  border: 0;
+  border-radius: var(--seele-raio-miudo);
 }
 
 /* ---- a lista: «Canais de texto» primeiro, e depois «Salas de voz», como no
@@ -953,7 +1044,7 @@
   border-radius: 5px;
   background: var(--seele-controle);
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   font-weight: 620;
   color: var(--seele-osso);
 }
@@ -967,7 +1058,7 @@
   display: inline-flex;
   align-items: center;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   font-weight: 560;
   letter-spacing: 0;
   padding: 1px 6px;
@@ -1054,7 +1145,7 @@
   overflow: hidden;
   /* A palavra transparente cresce com o texto do sistema, como todo texto
      (bancada do celular, `texto-maior`); a caixa das barrinhas a corta. */
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   line-height: 12px;
   white-space: nowrap;
   color: transparent;
@@ -1074,25 +1165,24 @@
   color: var(--seele-rotulo-painel);
 }
 
-/* O ENTRAR cobre a linha da sala, sem a palavra à vista (o nome dele é o do
-   desktop, «Entrar na sala», e é o que o leitor de tela diz). */
+/* **ENTRAR NA CHAMADA escrito** (design-celular, D10): uma fileira no pé da
+   sala, o botão laranja e o MUDO com a palavra. O ENTRAR do desktop continua
+   cobrindo a linha do nome, transparente: o toque na linha também entra. */
 :root[data-casca="celular"] .cel-sala-entrar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--cel-alvo);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 6px 10px 10px;
 }
 
 :root[data-casca="celular"] #lista-voice_rooms .cel-sala-entrar .voice_room-entrar {
   position: absolute;
-  inset: 0 48px 0 0;
+  inset: 0 0 auto 0;
   width: auto;
-  min-height: var(--cel-alvo);
+  height: var(--cel-alvo);
   margin: 0;
   padding: 0;
   overflow: hidden;
-  /* O nome fica no botão, transparente, e cresce com o texto do sistema. */
   font-size: calc(14px * var(--cel-escala));
   white-space: nowrap;
   color: transparent;
@@ -1105,24 +1195,37 @@
   background: color-mix(in srgb, var(--seele-osso) 6%, transparent);
 }
 
+:root[data-casca="celular"] .cel-entrar-chamada {
+  position: relative;
+  z-index: 1;
+  min-height: 48px;
+  margin: 0;
+  font-size: calc(15px * var(--cel-escala));
+}
+
 :root[data-casca="celular"] .cel-entrar-mudo {
-  position: absolute;
-  top: 0;
-  right: 0;
+  position: relative;
+  z-index: 1;
   display: grid;
   place-items: center;
-  width: var(--cel-alvo);
-  height: var(--cel-alvo);
-  padding: 0;
-  color: var(--seele-rotulo-painel);
-  background: none;
-  border: 0;
-  border-radius: 8px;
+  align-content: center;
+  gap: 2px;
+  min-width: 56px;
+  min-height: 48px;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--seele-osso-apagado);
 }
 
 :root[data-casca="celular"] .cel-entrar-mudo .cel-icone {
   width: 18px;
   height: 18px;
+}
+
+:root[data-casca="celular"] .cel-entrar-mudo-palavra {
+  font-size: calc(12px * var(--cel-escala));
+  font-weight: 600;
+  line-height: 1.1;
 }
 
 /* O que o celular não faz, dito onde o controle estaria: uma nota pequena,
@@ -1394,9 +1497,12 @@
   min-width: var(--cel-alvo);
 }
 
-/* A porta dos banidos não aparece: moderar é pelo SEELE no computador. */
-:root[data-casca="celular"] .roster-banidos {
-  display: none;
+/* A porta dos banidos, para quem modera: um alvo inteiro no pé da lista. */
+:root[data-casca="celular"] .roster-banidos:not([hidden]) {
+  display: flex;
+  align-items: center;
+  min-height: var(--cel-alvo);
+  width: 100%;
 }
 
 /* O autor no osso e a hora no rótulo do painel: o apagado do desktop é, pelo
@@ -1658,7 +1764,7 @@
   min-height: 0;
   padding: 1px 8px;
   font-family: var(--seele-mono);
-  font-size: calc(10px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
 }
 
 :root[data-casca="celular"] #lista-roster .roster-pessoas {
@@ -1790,7 +1896,7 @@
   min-height: 0;
   padding: 0;
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
   background: none;
   border: 0;
@@ -1812,7 +1918,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--seele-mono);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   color: var(--seele-rotulo-claro);
 }
 
@@ -1997,7 +2103,7 @@
   overflow-wrap: anywhere;
   padding: 0;
   font-family: var(--seele-ui);
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0;
   line-height: 1.25;
   color: var(--seele-rotulo-painel);
@@ -3098,7 +3204,7 @@
 :root[data-casca="celular"] .cel-sessao-na-vista {
   display: block;
   margin-top: 4px;
-  font-size: calc(11px * var(--cel-escala));
+  font-size: calc(12px * var(--cel-escala));
   letter-spacing: 0.01em;
   color: var(--seele-osso);
 }
@@ -3274,4 +3380,201 @@
 :root[data-casca="celular"] .painel-canais div.canais-servidor[data-banner] > .cel-gaveta-fechar {
   position: relative;
   z-index: 3;
+}
+
+/* **Instalar MOD de uma pasta não existe no celular** (design-celular, 05/12):
+   o nativo não escolhe pasta e o navegador não instala dela. O dono à
+   distância liga e desliga pelo catálogo assinado, na mesma seção. */
+:root[data-casca="celular"] #mods-instalar {
+  display: none;
+}
+
+/* **O fim sem o endereço técnico** (design-celular, D8): a etiqueta de cima
+   diz o endereço e a duração; no celular o título e o motivo bastam. */
+:root[data-casca="celular"] #tela-fim #fim-etiqueta {
+  display: none;
+}
+
+/* A Chama no lugar dos dois quadrados do desktop (t6f: pareciam imagem
+   quebrada); `celular-casca.js` a põe. */
+:root[data-casca="celular"] #tela-fim .fim-simbolo {
+  display: none;
+}
+
+:root[data-casca="celular"] #tela-fim .cel-fim-simbolo {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+}
+
+/* O título do fim no tamanho de um título de tela do celular, e não de cartaz
+   (design-celular, D8): 32, e o motivo logo abaixo, à vista sem rolar. */
+:root[data-casca="celular"] #tela-fim .fim-titulo {
+  font-size: calc(32px * var(--cel-escala));
+  line-height: 1.15;
+}
+
+/* **ENTRAR na conta, no alto do início** (design-celular, D1): ao lado da
+   engrenagem, com a palavra, no laranja do acento. */
+:root[data-casca="celular"] #tela-boot .cel-entrar-conta {
+  min-height: var(--cel-alvo);
+  padding: 0 16px;
+  font-weight: 650;
+  color: var(--seele-laranja-claro);
+  border-color: color-mix(in srgb, var(--seele-laranja-nerv) 45%, transparent);
+  white-space: nowrap;
+}
+
+/* ---- o microfone cortado pelo celular (`celular-microfone.js`, D7)
+   Vermelha e fixa logo acima da faixa de voz, até o microfone voltar: quem
+   está jogando olha de relance e entende que não está sendo ouvido. */
+:root[data-casca="celular"] #tela-sessao > .cel-mic-cortado {
+  order: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: var(--cel-alvo);
+  padding: 8px calc(16px + var(--cel-seguro-dir)) 8px calc(16px + var(--cel-seguro-esq));
+  color: var(--seele-vermelho-claro);
+  background: var(--seele-vermelho-fraco);
+  border-top: 1px solid color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
+}
+
+:root[data-casca="celular"] #tela-sessao > .cel-mic-cortado[hidden] {
+  display: none;
+}
+
+:root[data-casca="celular"] .cel-mic-cortado > .cel-icone {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--seele-vermelho-alerta);
+}
+
+:root[data-casca="celular"] .cel-mic-cortado-textos {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: calc(13px * var(--cel-escala));
+  line-height: 1.35;
+}
+
+:root[data-casca="celular"] .cel-mic-cortado-textos > strong {
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 650;
+}
+
+/* ---- o aviso que passa: uma linha logo abaixo do topo, que some sozinha
+   (no pé ela cobria o campo de escrever). Não pega toque: nunca cobre o que
+   se aperta embaixo dela. */
+:root[data-casca="celular"] .cel-aviso-passa {
+  position: fixed;
+  left: 50%;
+  top: var(--cel-aviso-topo, calc(var(--cel-seguro-topo) + var(--cel-topo) + 8px));
+  z-index: 40;
+  max-width: min(92vw, 420px);
+  margin: 0;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  font-size: calc(14px * var(--cel-escala));
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--seele-osso);
+  background: color-mix(in srgb, var(--seele-osso) 10%, var(--seele-negro-painel));
+  border: 1px solid var(--seele-vidro-borda);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+
+:root[data-casca="celular"] .cel-aviso-passa[hidden] {
+  display: none;
+}
+
+/* A linha de contexto dos ajustes («Na sala … · o microfone …») repete, no
+   celular, a faixa de voz que fica sempre à vista embaixo (design-celular,
+   D15): sai. */
+:root[data-casca="celular"] #tela-server #server-contexto {
+  display: none;
+}
+
+/* Numa seção dos ajustes dentro do servidor, o «‹ Ajustes» e o nome da seção
+   já dizem onde se está: o título grande «Ajustes» do topo sai, e a seção não
+   fica com dois títulos (design-celular, revisão). */
+:root[data-casca="celular"]:has(#tela-server[data-cel-pagina="secao"]:not([hidden])) #tela-sessao[data-aba="ajustes"] .cel-topo-titulo {
+  display: none;
+}
+
+/* ---- Áudio no celular (design-celular, D17 e D28)
+   Com um microfone só, «Padrão do sistema · Microfone interno» e «Microfone
+   interno» eram o mesmo aparelho duas vezes e não havia o que escolher: a
+   lista só aparece quando há mais de um (um fone com microfone, por exemplo).
+   O aviso do campo, quando houver, continua. */
+:root[data-casca="celular"] #tela-server .server-campo:has(> #lista-microfones):not(:has(#lista-microfones > li:nth-child(3))) > :is(h4.rotulo, #lista-microfones) {
+  display: none;
+}
+
+/* Sem a lista e sem aviso, o campo inteiro sai: ficava o vão dele entre
+   «Microfone» e «Volume do microfone» (revisão das capturas). */
+:root[data-casca="celular"] #tela-server .server-campo:has(> #lista-microfones):not(:has(#lista-microfones > li:nth-child(3))):not(:has(> #server-erro:not([hidden]))) {
+  display: none;
+}
+
+/* A caixa de marcar: a linha inteira é o alvo (o rótulo é dela), com 44 de
+   altura, e a caixa em 24 (era 18). */
+:root[data-casca="celular"] #tela-server .server-marcar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--cel-alvo);
+}
+
+:root[data-casca="celular"] #tela-server .server-marcar > input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+/* ---- o piso de 12 px (design-celular, D29)
+   Abaixo disso o texto de uso corrente não se lê de relance no celular: a
+   conta da sala («2/8»), o servidor embaixo dela, «você está aqui», as
+   pastilhas de estado («Ouvindo») e os rótulos dos blocos. As iniciais dos
+   avatares ficam como estão: são desenho (`aria-hidden`). O id na frente
+   vence as regras geradas de `celular-texto.css`, que trazem um. */
+:root[data-casca="celular"] :is(#tela-boot, #tela-sessao, #tela-server) :is(.voz-sala-conta, .voz-qualidade, .roster-sala-aqui, .pastilha, .rotulo) {
+  font-size: calc(12px * var(--cel-escala));
+}
+
+/* As caixas de marcar da conta (a da página e a do app) em 24, numa linha de
+   44 (design-celular, D28: a de «Lembrar neste navegador» tinha 13). */
+:root[data-casca="celular"] #tela-server :is(#painel-conta-web, #painel-conta) input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
+:root[data-casca="celular"] #tela-server :is(#painel-conta-web, #painel-conta) label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--cel-alvo);
+}
+
+/* ---- o que só a página tem (design-celular; o combinado com o nativo-
+   celular, t19c): no app nativo (`data-nativo`, posto pela ponte dele) não
+   há o que instalar na tela inicial nem versão de página para trocar. */
+:root[data-casca="celular"][data-nativo] #tela-server li:has(> :is(#cel-secao-instalar, #cel-secao-casca)) {
+  display: none;
+}
+
+/* Na queda, a faixa do alto já diz o que houve (design-celular, D12): a
+   conversa continua legível enquanto reconecta (o desktop a apaga a 55 %, e o
+   texto mais claro descia do contraste mínimo). O campo de escrever segue
+   apagado: ele não envia até voltar. */
+:root[data-casca="celular"] .na-bateria .paineis {
+  opacity: 1;
 }

@@ -62,9 +62,10 @@
   // ------------------------------------------------------- a faixa de voz
 
   // **A barra compacta do protótipo** (`Call.tsx`, `CallPanel` com `mobile`):
-  // a seta, o nome da sala em cima e, embaixo, o servidor e a qualidade da
-  // conexão; os controles são quadrados de 44 só com o ícone, e a palavra de
-  // cada um fica para o leitor de tela (`cel-so-leitor`).
+  // a seta, o nome da sala em cima e, embaixo, o servidor (a qualidade só
+  // quando está ruim). **Os controles têm palavra à vista** (design-celular,
+  // D11): MICROFONE, SOM e SAIR, nessa ordem, o ícone em cima e a palavra
+  // embaixo; quem joga olha de relance e não decifra ícone.
   const nome = h("span", { class: "voz-sala-nome" });
   const conta = h("span", { class: "voz-sala-conta" });
   const quem = h("span", { class: "voz-sala-quem" });
@@ -74,16 +75,20 @@
   const dentroDaSala = h("span", { class: "voz-sala-cabeca" }, nome, conta);
   const recolher = h("span", { class: "voz-sala-recolher", hidden: true }, PALAVRAS.recolher);
   const seta = CELULAR.icone("voltar", { classe: "cel-icone voz-sala-seta" });
-  const soLeitor = (texto) => h("span", { class: "cel-so-leitor" }, texto);
+  const soLeitor = (texto) => h("span", { class: "voz-palavra" }, texto);
   // **A chamada noutro servidor** (Interface 2.0): com a voz numa sala de outra
   // sessão, a faixa continua à vista e diz a sala e o servidor. O toque e o
   // SAIR apertam os do painel da chamada do desktop (`painel-chamada.js`), que
   // levam até lá (troca a vista e abre a chamada) e saem da sala de lá pelo
   // carimbo dela; o MUDO e o SOM são da máquina inteira. `null` fora disso.
   let chamadaLa = null;
+  // O nome do botão é o que se lê nele (a sala, quantos, o servidor: WCAG
+  // 2.5.3), e o que o toque faz vai na descrição.
+  const dica = h("span", { id: "voz-sala-dica", hidden: true });
   const sala = h("button", {
     class: "voz-sala",
     type: "button",
+    "aria-describedby": "voz-sala-dica",
     onclick: () => {
       if (chamadaLa) {
         doDesktop("painel-chamada-sala").click();
@@ -96,7 +101,7 @@
       abrirAba("conversa");
       abrirChamada();
     },
-  }, seta, h("span", { class: "voz-sala-textos" }, dentroDaSala, quem, recolher));
+  }, seta, h("span", { class: "voz-sala-textos" }, dentroDaSala, quem, recolher), dica);
 
   const sair = h("button", {
     id: "voz-sair",
@@ -130,8 +135,22 @@
     },
   });
 
+  // **Mostrar a tela** (design-celular, regra do dono; o combinado com o
+  // nativo-celular, t19c): só no app nativo que diz que pode
+  // (`CELULAR_NATIVO.podeMostrarTela`, falso até a captura do Android estar
+  // provada; sempre falso no iPhone e no navegador). Aperta o botão de verdade
+  // do desktop (`operador-vista`), e o pedido do sistema aparece depois.
+  const tela = h("button", {
+    id: "voz-tela",
+    class: "voz-nucleo",
+    type: "button",
+    hidden: true,
+    "aria-label": PALAVRAS.mostrarTela,
+    onclick: () => doDesktop("operador-vista").click(),
+  }, CELULAR.icone("tela"), soLeitor(PALAVRAS.tela));
+
   const faixa = h("section", { id: "voz", class: "voz-celular", hidden: true },
-    sala, h("div", { class: "voz-controles" }, sair, surdo, mudo));
+    sala, h("div", { class: "voz-controles" }, mudo, surdo, tela, sair));
 
   sessao.append(faixa, abas);
   abrirAba("conversa");
@@ -190,14 +209,34 @@
     if (modoSegurar) {
       mudo.dataset.modo = "segurar";
       mudo.setAttribute("aria-pressed", String(segurando));
-      mudo.setAttribute("aria-label", PALAVRAS.segurarParaFalar);
+      mudo.setAttribute("aria-label", segurando ? PALAVRAS.falandoSolte : PALAVRAS.segurarParaFalar);
       mudo.replaceChildren(CELULAR.icone("microfone", { cortado: !segurando }), soLeitor(segurando ? PALAVRAS.noAr : PALAVRAS.segure));
     } else {
       delete mudo.dataset.modo;
       mudo.setAttribute("aria-pressed", String(mutado));
       mudo.setAttribute("aria-label", mutado ? PALAVRAS.micFechado : PALAVRAS.micAberto);
-      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudo : PALAVRAS.mic));
+      mudo.replaceChildren(CELULAR.icone("microfone", { cortado: mutado }), soLeitor(mutado ? PALAVRAS.mudoCurto : PALAVRAS.mic));
     }
+  }
+
+  // **No app nativo o microfone abre «ao falar»** (design-celular; t19c, no
+  // emulador): o celular não tem tecla, e segurar um botão enquanto se joga
+  // não dá. Uma vez por aparelho: se o retrato chega na tecla e ninguém
+  // escolheu aqui, troca pela voz pelo mesmo caminho dos Ajustes
+  // (`escolherModo`, de `tela-server.js`) e avisa onde mudar. Depois disso,
+  // o que a pessoa escolher em Ajustes vale, tecla inclusive. Na web do
+  // celular o padrão da página já é a voz (`modoDeVozGuardado`).
+  const VOZ_ASSENTADA = "seele.celular.voz-assentada";
+  function assentarAVozNoNativo(modo) {
+    if (!document.documentElement.hasAttribute("data-nativo") || !modo) return;
+    try {
+      if (localStorage.getItem(VOZ_ASSENTADA)) return;
+      localStorage.setItem(VOZ_ASSENTADA, "1");
+    } catch {
+      return;
+    }
+    if (modo !== "PushToTalk" || typeof escolherModo !== "function") return;
+    escolherModo("VoiceActivated").then(() => CELULAR.ajudante("avisar")?.(PALAVRAS.vozAoFalar));
   }
 
   // Um controle só troca de glifo e de palavra quando o estado dele muda: o
@@ -223,10 +262,13 @@
 
   CASCA.depoisDeDesenhar.push((snapshot) => {
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
+    // A TELA só onde o app pode e o desktop oferece (o botão dele à mostra).
+    porOEscondido(tela, !(globalThis.CELULAR_NATIVO?.podeMostrarTela === true && aqui && !doDesktop("operador-vista").hidden));
     // Fora de sala, com o enlace caído ou fora do PushToTalk, ninguém segura.
     // O `link` é o `LinkState` de `seele-ffi`: "Online", ou a bateria interna
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
     const segurarAgora = snapshot.voice_mode === "PushToTalk";
+    assentarAVozNoNativo(snapshot.voice_mode);
     if (!aqui || snapshot.link !== "Online" || !segurarAgora) soltar();
     chamadaLa = aqui || typeof chamadaEmOutraSessao !== "function" ? null : chamadaEmOutraSessao();
     // Com a chamada noutro servidor o MUDO alterna, e não segura: o dedo
@@ -266,15 +308,21 @@
       // A qualidade é a do painel da chamada do desktop (`painel-chamada.js`,
       // `origemDaChamada`), com as palavras dele: o aviso de qualidade do
       // quadro a faz instável.
+      // A boa não é dita (design-celular): o ponto verde basta, e o nome do
+      // servidor cabe inteiro. A instável é o aviso, e vem escrita.
       const qualidade = snapshot.qualidade?.aviso ? "instavel" : "boa";
       const servidor = snapshot.server || "";
       porAQuem(`q:${servidor}:${qualidade}`,
-        servidor ? `${servidor} · ` : "",
-        h("span", { class: "voz-qualidade", dataset: { qualidade } }, FRASES_DO_PAINEL_DA_CHAMADA.qualidade[qualidade]));
+        h("span", { class: "voz-qualidade", dataset: { qualidade } },
+          qualidade === "boa" ? servidor : PALAVRAS.conexaoFraca(servidor)));
     }
 
     mutado = !!snapshot.muted;
     desenharMudo();
+    // Você sendo ouvido: o microfone verde (o fósforo de quem fala), o que o
+    // Discord não mostra no próprio botão.
+    const euFalo = !mutado && aqui.people.some((p) => (p.is_self || p.id === snapshot.me) && p.speaking);
+    if (mudo.hasAttribute("data-falando") !== euFalo) mudo.toggleAttribute("data-falando", euFalo);
     desenharControle(surdo, !!snapshot.total_isolation, "fone", [PALAVRAS.som, PALAVRAS.surdo],
       [PALAVRAS.somLigado, PALAVRAS.somDesligado]);
   });
@@ -307,7 +355,7 @@
     if (sessao.hasAttribute("data-chamada") !== aberta) sessao.toggleAttribute("data-chamada", aberta);
     porOEscondido(quem, aberta);
     porOEscondido(recolher, !aberta);
-    porOAtributo(sala, "aria-label", chamadaLa
+    porOTexto(dica, chamadaLa
       ? PALAVRAS.abrirChamadaEm(chamadaLa.na_sala_de_voz, nomeDaSessao(chamadaLa))
       : aberta ? PALAVRAS.recolherChamada : PALAVRAS.abrirChamada(nomeDaSala));
   }

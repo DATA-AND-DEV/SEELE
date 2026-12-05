@@ -1237,7 +1237,9 @@ function vestirItemDaTrilha(botao, abreviacao, nomeInteiro, uri) {
   } else {
     botao.textContent = abreviacao;
   }
-  botao.setAttribute("aria-label", nomeInteiro);
+  // Com a sigla à vista, o nome lido a inclui (WCAG 2.5.3: o nome contém o
+  // que se vê); com a imagem, o nome basta.
+  botao.setAttribute("aria-label", uri || !abreviacao || abreviacao === nomeInteiro ? nomeInteiro : `${nomeInteiro}, ${abreviacao}`);
   botao.title = nomeInteiro;
 }
 
@@ -4297,19 +4299,15 @@ function fichaDaPessoa(id) {
     }
   }
 
-  // MODERAR, com a permissão (`quemPodeSerModerado`). No celular, a moderação
-  // é pelo SEELE no computador, e a ficha diz isso em vez do botão.
+  // MODERAR, com a permissão (`quemPodeSerModerado`), nas duas cascas: o
+  // celular modera como o computador (design-celular, 05/12).
   if (pessoa.moderar) {
-    if (globalThis.CELULAR) {
-      nos.push(elemento("p", "nota ficha-moderar-fora", FRASES_DA_FICHA.moderarFora));
-    } else {
-      const moderar = elemento("button", "botao-fantasma ficha-moderar", FRASES_DA_FICHA.moderar);
-      moderar.type = "button";
-      moderar.dataset.moderarPessoa = pessoa.moderar;
-      moderar.setAttribute("aria-label", FRASES_DA_FICHA.moderarDe(String(pessoa.nome ?? "")));
-      moderar.title = `expulsar, banir ou mover ${pessoa.nome}`;
-      nos.push(moderar);
-    }
+    const moderar = elemento("button", "botao-fantasma ficha-moderar", FRASES_DA_FICHA.moderar);
+    moderar.type = "button";
+    moderar.dataset.moderarPessoa = pessoa.moderar;
+    moderar.setAttribute("aria-label", FRASES_DA_FICHA.moderarDe(String(pessoa.nome ?? "")));
+    moderar.title = `expulsar, banir ou mover ${pessoa.nome}`;
+    nos.push(moderar);
   }
   return { pessoa, nos };
 }

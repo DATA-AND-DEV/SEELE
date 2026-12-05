@@ -215,4 +215,52 @@
     };
   }
   CELULAR.registrar("empilhar", empilhar);
+
+  // ------------------------------------------ o anel de foco é do teclado
+  //
+  // Uma tela que abre põe o foco num botão (o desktop faz isso para quem usa
+  // teclado), e sem tecla nenhuma apertada o navegador acende o anel: no
+  // celular ele parecia uma seleção («?» e «Áudio» nasciam laranja; design-
+  // celular, D22). A marca diz como a pessoa está usando: tocar apaga o anel,
+  // e as teclas de andar (Tab, setas, Enter, espaço, Esc) o devolvem — quem
+  // liga um teclado ao celular continua vendo onde está.
+  document.documentElement.dataset.celEntrada = "toque";
+  const TECLAS_DE_ANDAR = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape", "Home", "End"]);
+  addEventListener("keydown", (evento) => {
+    if (TECLAS_DE_ANDAR.has(evento.key) && document.documentElement.dataset.celEntrada !== "teclado") document.documentElement.dataset.celEntrada = "teclado";
+  }, true);
+  addEventListener("pointerdown", (evento) => {
+    if (evento.pointerType !== "mouse" && document.documentElement.dataset.celEntrada !== "toque") document.documentElement.dataset.celEntrada = "toque";
+  }, true);
+})();
+
+// **O que rola alcança o teclado** (WCAG 2.1.1; axe `scrollable-region-focusable`):
+// a conversa e o painel dos Ajustes rolam e podem não ter nada focável dentro
+// (mensagens só de texto, a seção do perfil). Com `tabindex` e nome, o teclado
+// externo e o leitor de tela entram e rolam; no toque o anel não acende
+// (`data-cel-entrada`, acima).
+(() => {
+  if (document.documentElement.dataset.casca !== "celular") return;
+  const abas = FRASES_DO_CELULAR.voz.abas;
+  for (const [no, nome] of [
+    [document.getElementById("lista-mensagens"), abas.conversa],
+    [document.querySelector("#tela-server .server-painel"), abas.ajustes],
+  ]) {
+    if (!no) continue;
+    no.tabIndex = 0;
+    if (no.tagName === "DIV") no.setAttribute("role", "region");
+    no.setAttribute("aria-label", nome);
+  }
+
+  // **O fim com a marca** (t6f): os dois quadrados do «sem ligação» do desktop
+  // pareciam imagem quebrada no celular. A Chama parada, a mesma da tela de
+  // entrar, no lugar deles; desenho, sem nome para o leitor de tela.
+  const simboloDoFim = document.querySelector("#tela-fim .fim-simbolo");
+  if (simboloDoFim) {
+    const chama = document.createElement("img");
+    chama.className = "cel-fim-simbolo";
+    chama.src = "marca-simbolo.svg";
+    chama.alt = "";
+    simboloDoFim.before(chama);
+  }
 })();

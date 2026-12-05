@@ -7692,10 +7692,14 @@ fn a_lista_de_banidos_e_de_quem_pode_banir_e_nunca_fica_muda() {
         tag_with_id(&read("ui/index.html"), "abrir-banidos").contains(" hidden"),
         "a porta dos banidos nasce à vista, antes de o retrato dizer quem pode banir"
     );
+    // O celular modera como o computador (design-celular, 05/12): a porta
+    // aparece lá também, e só quando o retrato a revela (`[hidden]` vence).
+    let css_do_celular = without_comments(&read("ui/celular-sessao.css"));
     assert!(
-        without_comments(&read("ui/celular-sessao.css"))
-            .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
-        "a porta dos banidos aparece no celular, onde moderar é pelo computador"
+        css_do_celular.contains(":root[data-casca=\"celular\"] .roster-banidos:not([hidden]) {")
+            && !css_do_celular
+                .contains(":root[data-casca=\"celular\"] .roster-banidos {\n  display: none;"),
+        "a porta dos banidos não aparece no celular para quem pode banir, ou aparece sem o retrato"
     );
 
     let abrir = body_of(&script, "async function abrirBanidos()");
@@ -26644,7 +26648,8 @@ const identidadeFalsa = { ler: () => lido, abrir: async () => lido, entrar: asyn
 await entrada.usar(identidadeFalsa, { conhecidos: async () => [], entrarNoConhecido: null });
 await tick();
 const tela = boot.children[0], corpo = tela.children[1], pe = tela.children[2];
-const entrar = () => pe.children.find((b) => b && b.onclick && b.texto() === "Entrar");
+// Na espera, o ENTRAR vira ENTRAR AGORA (design-celular, t6f: o formulário sai e o botão bate de novo com o mesmo nome).
+const entrar = () => pe.children.find((b) => b && b.onclick && (b.texto() === "Entrar" || b.texto() === "Entrar agora"));
 confere("a entrada não mostra o ENTRAR antes de tocar", Boolean(entrar()));
 
 await entrar().onclick({});
@@ -26652,7 +26657,7 @@ await tick(); await tick();
 confere("a espera da portaria caiu em «RECUSOU A ENTRADA»: " + corpo.texto().slice(0, 120), !/recusou a entrada/.test(corpo.texto()));
 // Desde 31/10 (decisão do dono), o título da espera diz que só falta a aprovação.
 confere("a espera não diz que só espera a aprovação do dono do servidor: " + corpo.texto().slice(0, 160), /Esperando a aprovação do dono do servidor/.test(corpo.texto()));
-confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /«Entrar» de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
+confere("a espera não diz que ENTRAR de novo entra: " + corpo.texto().slice(0, 240), /«Entrar agora»: você entra sem pedir de novo/.test(corpo.texto()) && /convite não foi gasto/.test(corpo.texto()));
 confere("a espera tirou o ENTRAR", Boolean(entrar()));
 
 desfecho = { erro: "admissao-recusada" };

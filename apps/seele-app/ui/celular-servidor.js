@@ -39,7 +39,7 @@
 
   function desenharTopo() {
     // Depois de cada quadro, e quase sempre com o mesmo a dizer: só o que mudou.
-    porOTexto(selo, subDoDesktop.dataset.frase ?? subDoDesktop.textContent);
+    porOTexto(selo, PALAVRAS.selo(nomeDoDesktop.textContent.trim(), subDoDesktop.dataset.padrao));
     porODado(selo, "padrao", subDoDesktop.dataset.padrao ?? "");
     // O título é da aba, e só AJUSTES tem um aqui: CONVERSA e PESSOAS trazem
     // o cabeçalho do desktop, e a gaveta dos CANAIS diz o servidor no alto
@@ -157,9 +157,10 @@
    * pela primeira classe, e é isso que mantém os nós.
    */
   function adaptarSala(item, sala) {
-    // Renomear é pelo SEELE no computador: o nome é só texto.
+    // O nome da sala renomeia para quem pode, como no computador
+    // (design-celular, 05/12); para os outros, é só texto.
     const nome = item.querySelector("button.voice_room-nome");
-    if (nome) nome.replaceWith(h("span", { class: "voice_room-nome", text: nome.textContent }));
+    if (nome && desenhado?.may_manage_voice_rooms !== true) nome.replaceWith(h("span", { class: "voice_room-nome", text: nome.textContent }));
 
     const cabeca = item.querySelector(".canal-cabeca");
     // O alto-falante do protótipo antes do nome, e a ocupação num selinho.
@@ -190,9 +191,11 @@
       cabeca.append(marca("cel-marca-cheia", PALAVRAS.lotada));
     }
 
-    // ENTRAR MUDO ao lado do ENTRAR: fora de sala não há faixa de voz, e o
-    // áudio só abre ao entrar (D-52). Sem ele, quem quer chegar calado entra
-    // com o microfone aberto e corre para o MUDO.
+    // **ENTRAR NA CHAMADA escrito**, e o MUDO ao lado dele com a palavra
+    // (design-celular, D10): o toque na linha continua entrando, mas ninguém
+    // adivinhava isso. O MUDO: fora de sala não há faixa de voz, e o áudio só
+    // abre ao entrar (D-52); sem ele, quem quer chegar calado entra com o
+    // microfone aberto e corre para o MUDO.
     const entrar = item.querySelector("button[data-voice_room]");
     if (!sala.occupied_by_us && entrar) {
       const fileira = h("div", { class: "cel-sala-entrar" });
@@ -202,20 +205,22 @@
       // de agora, a reconciliação atualiza.
       const id = sala.id;
       fileira.append(entrar, h("button", {
+        class: "botao cel-entrar-chamada",
+        type: "button",
+        "aria-label": PALAVRAS.entrarNaChamadaDe(sala.name),
+        onclick: () => doDesktop("lista-voice_rooms").querySelector(`button[data-voice_room="${id}"]`)?.click(),
+      }, PALAVRAS.entrarNaChamada), h("button", {
         class: "botao-fantasma cel-entrar-mudo",
         type: "button",
         "aria-label": PALAVRAS.entrarMudo(sala.name),
         onclick: () => entrarMudo(id),
-      }, CELULAR.icone("microfone", { cortado: true })));
+      }, CELULAR.icone("microfone", { cortado: true }), h("span", { class: "cel-entrar-mudo-palavra" }, PALAVRAS.mudo)));
     }
   }
 
-  // ------------------------------------------- o que fica no computador
+  // ------------------------------------------------- os canais de texto
 
   const listaDeCanais = doDesktop("lista-linhas");
-  const foraSalas = h("p", { class: "cel-fora", hidden: true },
-    h("span", { class: "rotulo", text: PALAVRAS.salasECanais }), PALAVRAS.foraSalas);
-  listaDeCanais.after(foraSalas);
 
   // Escolher um canal é pedir para lê-lo: a conversa dele está na outra aba.
   listaDeCanais.addEventListener("click", (evento) => {
@@ -237,7 +242,6 @@
       quandoMudo();
       quandoMudo = null;
     }
-    foraSalas.hidden = snapshot.may_manage_voice_rooms !== true;
     desenharGaveta();
   });
 
@@ -245,4 +249,13 @@
   // desktop continua no desktop.
   const tituloDosCanais = sessao.querySelector(".canais-cabeca-linhas .painel-titulo > span");
   if (tituloDosCanais) tituloDosCanais.textContent = PALAVRAS.canaisDeTexto;
+
+  // O seu cartão no pé dos canais: o nome lido é o que se vê nele (o seu nome e
+  // o estado: WCAG 2.5.3), e o que o toque faz vai na descrição.
+  const seuCartao = document.getElementById("operador-quem");
+  if (seuCartao) {
+    seuCartao.removeAttribute("aria-label");
+    seuCartao.append(h("span", { id: "cel-operador-dica", hidden: true }, PALAVRAS.personalizarPerfil));
+    seuCartao.setAttribute("aria-describedby", "cel-operador-dica");
+  }
 })();
