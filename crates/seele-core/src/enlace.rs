@@ -7945,7 +7945,8 @@ impl Motor {
         let escoar = move |origem: seele_proto::screen::ScreenSource,
                            mut eventos: mpsc::Receiver<crate::EventoDaBomba>,
                            pedido_de_chave: crate::bomba::PedidoDeChave,
-                           leitura: u64| {
+                           leitura: u64,
+                           de_fora: bool| {
             // Numa tarefa própria pelo mesmo motivo de `Comando::Anexar`:
             // escoar dura o que a transmissão durar, e fazê-lo dentro do laço
             // pararia quem lê a conexão e atende comandos até a pessoa parar de
@@ -7962,7 +7963,13 @@ impl Motor {
                 // os quadros seria mandá-la decodificar o que ela mesma acabou
                 // de codificar. A abertura vai, porque é ela que diz à janela
                 // que o fluxo existe e que os quadros já têm para onde ir.
+                // A tela do celular também vem de fora, e pelo mesmo motivo
+                // não volta: a janela que a recebesse estaria desenhando, na
+                // tela capturada, a própria captura.
                 let espelho = |visto: crate::bomba::EspelhoDaTela<'_>| {
+                    if de_fora && matches!(visto, crate::bomba::EspelhoDaTela::Quadro { .. }) {
+                        return;
+                    }
                     if let Some(aviso) = aviso_do_espelho(visto, tela, origem, leitura) {
                         let _ = avisos.send(aviso);
                     }
@@ -8072,6 +8079,7 @@ impl Motor {
             mpsc::Receiver<crate::EventoDaBomba>,
             crate::bomba::PedidoDeChave,
             u64,
+            bool,
         ),
     ) {
         if self.tela_viva.is_some() {
@@ -8123,7 +8131,7 @@ impl Motor {
             }
         };
 
-        escoar(origem, eventos, bomba.pedido_de_chave(), leitura);
+        escoar(origem, eventos, bomba.pedido_de_chave(), leitura, false);
         self.tela_viva = Some(TelaViva {
             tela,
             leitura,
@@ -8133,8 +8141,9 @@ impl Motor {
         });
     }
 
-    /// A câmera pedida vira transmissão: o fluxo abre com o teto de agora, e
-    /// os quadros que a janela empurrar passam a ir a quem escoa.
+    /// A câmera pedida (ou a tela do celular, que chega pelo mesmo caminho)
+    /// vira transmissão: o fluxo abre com o teto de agora, e os quadros que a
+    /// casca empurrar passam a ir a quem escoa.
     ///
     /// **O portão de versão, pela segunda vez.** Quem pede a câmera já foi
     /// conferido antes de o `StartScreenShare` sair (`Comando::CompartilharTela`),
@@ -8153,10 +8162,14 @@ impl Motor {
             mpsc::Receiver<crate::EventoDaBomba>,
             crate::bomba::PedidoDeChave,
             u64,
+            bool,
         ),
     ) {
+        let origem = quadros.origem();
         let negociado = self.protocolo.load(std::sync::atomic::Ordering::Relaxed);
-        if negociado < seele_proto::screen::PROTOCOLO_DA_CAMERA {
+        if origem == seele_proto::screen::ScreenSource::Camera
+            && negociado < seele_proto::screen::PROTOCOLO_DA_CAMERA
+        {
             tracing::warn!(
                 negociado,
                 exige = seele_proto::screen::PROTOCOLO_DA_CAMERA,
@@ -8172,20 +8185,16 @@ impl Motor {
             quadros,
             teto,
             crate::tela::intervalo_de_quadro(self.limitar_pelo_servidor(limites).cadencia.hz()),
+            limites.com_som,
             move |sinal| {
                 let _ = avisos.send(Aviso::Camera { tela, sinal });
             },
         );
-        escoar(
-            seele_proto::screen::ScreenSource::Camera,
-            eventos,
-            pedido_de_chave,
-            leitura,
-        );
+        escoar(origem, eventos, pedido_de_chave, leitura, true);
         self.tela_viva = Some(TelaViva {
             tela,
             leitura,
-            origem: seele_proto::screen::ScreenSource::Camera,
+            origem,
             produtor: Produtor::DeFora(alca),
             limites,
         });

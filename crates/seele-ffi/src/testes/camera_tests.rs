@@ -133,3 +133,37 @@ fn os_pedidos_da_camera_e_o_tipo_da_tela_atravessam_pelo_nome() {
         serde_json::json!({ "CameraQueueFull": { "dropped": 3 } })
     );
 }
+
+/// **A tela do celular segue os limites de tela**, e não o teto de 720p da
+/// câmera; em pé, a régua é a do lado menor, e as medidas passam no fio.
+#[test]
+fn a_tela_de_fora_segue_os_limites_de_tela_e_passa_no_fio() {
+    let deitada = codificacao_da_tela_de_fora(2400, 1080, pedidos(1080, 60));
+    // O lado maior para em 1920, o teto do fio, na proporção da tela.
+    assert_eq!((deitada.largura, deitada.altura), (1920, 864));
+    let em_pe = codificacao_da_tela_de_fora(1080, 2400, pedidos(720, 30));
+    assert_eq!(em_pe.quadros, 30);
+    assert!(
+        medidas_de_fora(
+            em_pe.largura,
+            em_pe.altura,
+            seele_core::ScreenSource::Monitor
+        )
+        .is_ok(),
+        "{em_pe:?}"
+    );
+    assert!(limites_da_tela_de_fora(pedidos(720, 30)).com_som);
+}
+
+/// **O som da tela vira mono a 48 kHz**: a média dos canais, e a troca de
+/// taxa quando o aparelho não entrega 48 kHz.
+#[test]
+fn o_som_da_tela_vira_mono_a_48k() {
+    assert_eq!(
+        mono_a_48k(&[0.2, 0.4, -1.0, 1.0], 48_000, 2),
+        vec![0.3, 0.0]
+    );
+    assert_eq!(mono_a_48k(&[0.5; 441], 44_100, 1).len(), 480);
+    assert!(mono_a_48k(&[0.5; 10], 0, 2).is_empty());
+    assert!(mono_a_48k(&[0.5; 10], 48_000, 0).is_empty());
+}
