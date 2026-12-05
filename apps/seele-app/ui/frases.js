@@ -4062,8 +4062,13 @@ const FRASES_DO_CELULAR = Object.freeze({
     sair: "Sair",
     // Mostrar a tela, só no app nativo que pode (design-celular; t19c): o
     // pedido do sistema vem depois do toque, e o rótulo diz para quem vai.
+    // No ar, o mesmo botão para (botao-tela-android); enquanto o aviso do
+    // Android está aberto, ele espera a resposta da pessoa.
     tela: "Tela",
     mostrarTela: "Mostrar a sua tela para a sala",
+    pararTelaCurto: "Parar",
+    pararTela: "Parar de mostrar a sua tela",
+    telaEsperando: "Esperando você responder ao aviso do celular",
     salaDeVoz: (nome) => `Sala de voz ${nome}`,
     // A chamada noutro servidor (Interface 2.0): a faixa diz onde, e o toque
     // leva até lá.
@@ -4167,9 +4172,11 @@ const FRASES_DO_CELULAR = Object.freeze({
     nomeLivre: "Seu perfil fica neste aparelho e é o mesmo em todos os servidores. O nome que aparece pode mudar de um servidor para outro.",
     perfilAquiNota: "Seu perfil fica guardado neste aparelho. Se ele se perder, o SEELE cria outro, e cada servidor vai precisar liberar seus acessos de novo.",
     // **O que o celular não faz** (design-celular, 05/12, regra do dono): só
-    // hospedar. Mostrar a tela depende do aparelho: o Android nativo mostra
-    // quando a ponte diz `podeMostrarTela`; o iPhone ainda não; o navegador do
-    // celular não deixa. Moderar, salas, canais, cargos e MODs são do celular.
+    // hospedar. Mostrar a tela depende do aparelho: o app de Android mostra
+    // (a ponte diz `podeMostrarTela`, botao-tela-android), e aí a linha some;
+    // no app do iPhone ainda não (a captura de outros apps é da conta paga da
+    // Apple); o navegador do celular não deixa. Moderar, salas, canais,
+    // cargos e MODs são do celular.
     foraDoCelular: "O que o celular não faz",
     foraDoCelularSub: "Criar um servidor seu",
     baixar: "Baixar o SEELE para computador",
@@ -4178,8 +4185,8 @@ const FRASES_DO_CELULAR = Object.freeze({
         hospedar: ["Criar um servidor seu", "O servidor funciona num computador, que fica ligado enquanto as pessoas usam. Entrar, conversar, falar, moderar e cuidar das salas e dos canais dá pelo celular.", true],
       })],
       ...(podeMostrarTela ? [] : [["Neste celular", Object.freeze({
-        tela: ["Mostrar a sua tela", plataforma
-          ? "Neste celular, mostrar a tela chega numa próxima versão. A tela dos outros você vê normalmente."
+        tela: ["Mostrar a sua tela", plataforma === "ios"
+          ? "No iPhone, o SEELE ainda não mostra a sua tela. A tela dos outros você vê normalmente."
           : "O navegador do celular não deixa mostrar a tela. A tela dos outros você vê normalmente."],
       })]]),
     ]),

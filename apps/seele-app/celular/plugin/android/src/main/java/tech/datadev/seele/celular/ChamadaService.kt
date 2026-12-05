@@ -23,7 +23,10 @@
 // - a tela, quando a pessoa a compartilha (`TELA_LIGAR`): desde o Android 14 o
 //   MediaProjection só nasce dentro de um serviço em primeiro plano do tipo
 //   `mediaProjection`, pedido **depois** do consentimento. O mesmo serviço sobe
-//   de novo com o tipo a mais, e a mesma notificação fica.
+//   de novo com o tipo a mais, e a mesma notificação fica, agora dizendo
+//   «Mostrando a sua tela» e com o botão «Parar a tela» (`TELA_PARAR`,
+//   botao-tela-android), que para a captura e avisa o Rust, que para a
+//   transmissão: o mesmo caminho de quando o sistema tira a captura.
 
 package tech.datadev.seele.celular
 
@@ -61,6 +64,8 @@ class ChamadaService : Service() {
         const val MUDO_EXTRA = "mudo"
         const val TELA_LIGAR = "tech.datadev.seele.chamada.TELA_LIGAR"
         const val TELA_DESLIGAR = "tech.datadev.seele.chamada.TELA_DESLIGAR"
+        /** O botão «Parar a tela» da notificação: a pessoa, e não o Rust, para. */
+        const val TELA_PARAR = "tech.datadev.seele.chamada.TELA_PARAR"
         const val CODIGO = "codigo"
         const val DADOS = "dados"
         const val LARGURA = "largura"
@@ -86,6 +91,10 @@ class ChamadaService : Service() {
     private var wifi: WifiManager.WifiLock? = null
     private var ultimaNotificacao: Notification? = null
     private var comTela = false
+    /** O que a notificação diz agora: ela é refeita quando a tela liga e desliga. */
+    private var titulo = "Na chamada"
+    private var texto = ""
+    private var mudo = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,6 +116,7 @@ class ChamadaService : Service() {
             DESLIGAR -> desligar()
             TELA_LIGAR -> ligarATela(intent)
             TELA_DESLIGAR -> desligarATela()
+            TELA_PARAR -> pararATelaPelaNotificacao()
             // Recriado pelo sistema sem pedido (não deveria, com START_NOT_STICKY):
             // sem a chamada do Rust por trás, não há o que segurar.
             else -> desligar()
@@ -145,6 +155,9 @@ class ChamadaService : Service() {
     // ---------------------------------------------------------------- a notificação
 
     private fun mostrar(titulo: String, texto: String, mudo: Boolean) {
+        this.titulo = titulo
+        this.texto = texto
+        this.mudo = mudo
         val gerente = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             // Importância baixa: fica na gaveta e na barra, sem som e sem
@@ -162,10 +175,13 @@ class ChamadaService : Service() {
             PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
 
-        val notificacao = NotificationCompat.Builder(this, CANAL)
+        // Com a tela no ar, a notificação diz isso antes do servidor, e ganha o
+        // botão de parar: quem está no jogo para por aqui, sem voltar ao app.
+        val textoAgora = if (comTela) listOf("Mostrando a sua tela", texto).filter { it.isNotEmpty() }.joinToString(" · ") else texto
+        val construtor = NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_seele_chamada)
             .setContentTitle(titulo)
-            .setContentText(texto)
+            .setContentText(textoAgora)
             .setOngoing(true)
             .setSilent(true)
             .setShowWhen(true)
@@ -177,7 +193,8 @@ class ChamadaService : Service() {
             .setContentIntent(aoTocar)
             .addAction(0, if (mudo) "Ligar microfone" else "Desligar microfone", acao(MUDO, 1))
             .addAction(0, "Sair da chamada", acao(SAIR, 2))
-            .build()
+        if (comTela) construtor.addAction(0, "Parar a tela", acao(TELA_PARAR, 3))
+        val notificacao = construtor.build()
 
         ultimaNotificacao = notificacao
         iniciarEmPrimeiroPlano(notificacao)
@@ -227,7 +244,8 @@ class ChamadaService : Service() {
         }
         comTela = true
         try {
-            iniciarEmPrimeiroPlano(notificacao)
+            // A notificação refeita já sobe com o tipo `mediaProjection`.
+            mostrar(titulo, texto, mudo)
             val gerente = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val projecao = gerente.getMediaProjection(intent.getIntExtra(CODIGO, 0), dados)
                 ?: throw IllegalStateException("o consentimento não valeu")
@@ -241,7 +259,7 @@ class ChamadaService : Service() {
         } catch (erro: Exception) {
             Log.e(ETIQUETA, "a tela não ligou", erro)
             comTela = false
-            iniciarEmPrimeiroPlano(notificacao)
+            mostrar(titulo, texto, mudo)
             NativoDaTela.parou("falhou")
         }
     }
@@ -250,8 +268,19 @@ class ChamadaService : Service() {
         TelaDoCelular.atual?.desligar()
         if (comTela) {
             comTela = false
-            if (ligado) ultimaNotificacao?.let { iniciarEmPrimeiroPlano(it) }
+            if (ligado) mostrar(titulo, texto, mudo)
         }
+    }
+
+    /**
+     * «Parar a tela», na notificação: a captura para aqui, e o Rust fica
+     * sabendo pelo mesmo `parou` de quando o sistema a tira (a transmissão
+     * para, e a interface volta ao estado de antes pelo retrato).
+     */
+    private fun pararATelaPelaNotificacao() {
+        val tinha = comTela || TelaDoCelular.atual != null
+        desligarATela()
+        if (tinha) NativoDaTela.parou("notificacao")
     }
 
     // ------------------------------------------------- o que segura a chamada viva

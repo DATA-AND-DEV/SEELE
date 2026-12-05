@@ -102,6 +102,60 @@ function naFilaDeTela(tarefa) {
   return feita;
 }
 
+/**
+ * **A tela do app de Android** (botao-tela-android, sobre a ponte do t19c).
+ *
+ * No celular não há lista de telas nem caixa de escolha: o Android mostra o
+ * aviso dele («Começar a transmitir?»), e a pessoa escolhe lá. Por isso o
+ * COMPARTILHAR (`operador-vista`), quando a ponte nativa diz que pode, chama
+ * esta função no lugar do `abrirCompartilhar`. O PARAR é o de sempre
+ * (`parar_de_compartilhar`): a captura do Android para junto.
+ *
+ * Os limites são os da prova do t19c: 720p de teto, 30 quadros, nitidez e o
+ * som dos outros apps (o do jogo; a voz da chamada o Android nunca entrega).
+ */
+const LIMITES_DA_TELA_DO_CELULAR = Object.freeze({
+  banda_bps: null,
+  altura_maxima: 720,
+  quadros_maximos: 30,
+  prioridade: "nitidez",
+  com_som: true,
+});
+
+/** Se esta janela é o app de Android que mostra a tela pelo aviso do sistema. */
+function telaPeloCelular() {
+  return globalThis.CELULAR_NATIVO?.podeMostrarTela === true;
+}
+
+/**
+ * Se o aviso do Android está aberto, esperando a pessoa. Um segundo toque
+ * nesse meio tempo não abre outro: o botão diz que espera (`data-pedindo`).
+ */
+let telaDoCelularPedida = false;
+
+/**
+ * Pede a tela ao Android e espera a resposta da pessoa.
+ *
+ * Responde `true` (a tela está no ar), `false` (a pessoa recusou no aviso, ou
+ * já havia um pedido aberto: não é erro e ninguém diz nada) ou rejeita com o
+ * `ConnectionError` de sempre, que quem chamou transforma em frase.
+ */
+async function mostrarATelaDoCelular() {
+  if (telaDoCelularPedida) return false;
+  telaDoCelularPedida = true;
+  const botao = document.getElementById("operador-vista");
+  botao?.setAttribute("data-pedindo", "sim");
+  try {
+    const noAr = await naFilaDeTela(() => CELULAR_NATIVO.mostrarTela(LIMITES_DA_TELA_DO_CELULAR));
+    // Recomeçou: a queda de antes já disse o que tinha a dizer.
+    if (noAr === true) esquecerAQuedaDaTela();
+    return noAr === true;
+  } finally {
+    telaDoCelularPedida = false;
+    botao?.removeAttribute("data-pedindo");
+  }
+}
+
 /** O que a caixa diz quando uma relista desarmou a escolha de alguém. */
 const ESCOLHA_DESARMADA =
   "A lista de telas mudou. Escolha de novo.";
@@ -199,6 +253,9 @@ function telaPeloNavegador() {
  * que diz o mesmo. `null` enquanto há controle, ou enquanto não se perguntou.
  */
 function porQueNaoHaTela() {
+  // No app de Android a tela vem do aviso do sistema (`mostrarATelaDoCelular`),
+  // e não da lista de telas que o `permissao_de_tela` do computador responde.
+  if (telaPeloCelular()) return null;
   if (permissaoDeTela !== "NaoSeSabe") return null;
   return telaPeloNavegador() ? FRASES_DA_TELA_NO_NAVEGADOR.palco
     : "Não dá para compartilhar a tela neste computador.";

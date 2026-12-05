@@ -1503,3 +1503,320 @@ fn responder_e_editar_moram_na_folha_da_mensagem_e_apertam_o_botao_do_desktop() 
         "o cancelar da faixa não tem o tamanho de um alvo de dedo no celular"
     );
 }
+
+// ------------------------------------------------- a TELA do app de Android
+//
+// botao-tela-android: o botão TELA do celular aperta o COMPARTILHAR do desktop
+// (`operador-vista`), e lá, no app de Android, o toque vai ao aviso do sistema
+// pela ponte nativa (`CELULAR_NATIVO.mostrarTela`), e não à caixa de escolher
+// telas do computador. Os guardas rodam o código de verdade no `node`, como
+// os do `frontend.rs`: sem a ligação, ou com a frase errada para o aparelho,
+// eles reprovam.
+
+/// Roda `script` no `node` com `fonte` na entrada. Sem `node` fora do CI, o
+/// guarda avisa e não roda (o mesmo acordo dos guardas do `frontend.rs`).
+fn rodar_no_node(nome: &str, script: &str, fonte: &str) {
+    use std::io::Write;
+    let mut filho = match std::process::Command::new("node")
+        .args(["-e", script])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(filho) => filho,
+        Err(erro) if std::env::var_os("CI").is_none() => {
+            eprintln!("sem `node` ({erro}): o guarda «{nome}» não rodou");
+            return;
+        }
+        Err(erro) => panic!("o CI tem `node`, e ele não subiu: {erro}"),
+    };
+    filho
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(fonte.as_bytes())
+        .expect("a fonte ao node");
+    let saida = filho.wait_with_output().expect("node");
+    assert!(
+        saida.status.success(),
+        "{nome}:\n{}{}",
+        String::from_utf8_lossy(&saida.stdout),
+        String::from_utf8_lossy(&saida.stderr)
+    );
+}
+
+/// O trecho de `fonte` que começa em `inicio` e vai até o primeiro `fim`
+/// depois dele (o `fim` incluído).
+fn trecho(arquivo: &str, fonte: &str, inicio: &str, fim: &str) -> String {
+    let (_, resto) = fonte
+        .split_once(inicio)
+        .unwrap_or_else(|| panic!("{arquivo} não tem mais `{inicio}`"));
+    let (corpo, _) = resto
+        .split_once(fim)
+        .unwrap_or_else(|| panic!("{arquivo}: `{inicio}` sem o fim `{fim:?}`"));
+    format!("{inicio}{corpo}{fim}")
+}
+
+#[test]
+fn no_app_de_android_o_compartilhar_pede_a_tela_ao_aviso_do_sistema() {
+    let compartilhar = ler("camada-compartilhar.js");
+    let chamada = ler("tela-chamada.js");
+    let fonte = [
+        trecho(
+            "camada-compartilhar.js",
+            &compartilhar,
+            "let filaDeTela = Promise.resolve();",
+            "\n}\n",
+        ),
+        trecho(
+            "camada-compartilhar.js",
+            &compartilhar,
+            "const LIMITES_DA_TELA_DO_CELULAR = ",
+            "\n}\n\n/** O que a caixa diz",
+        )
+        .replace("\n\n/** O que a caixa diz", "\n"),
+        trecho(
+            "camada-compartilhar.js",
+            &compartilhar,
+            "function porQueNaoHaTela() {",
+            "\n}\n",
+        ),
+        trecho(
+            "tela-chamada.js",
+            &chamada,
+            "$(\"operador-vista\").addEventListener(\"click\", async () => {",
+            "\n});\n",
+        ),
+    ]
+    .join("\n");
+    let script = r#"
+const fs = require("fs"), vm = require("vm");
+const fonte = fs.readFileSync(0, "utf8");
+const falhas = [];
+const tique = () => new Promise((r) => setImmediate(r));
+function montar(pode, resposta) {
+  const reg = { pedidos: [], invokes: [], abriu: 0, atualizou: 0, ditas: [], pedindoDurante: null };
+  const botao = {
+    dataset: { modo: "compartilhar" }, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
+    hasAttribute(k) { return k in this.attrs; },
+    addEventListener(tipo, fn) { if (tipo === "click") this.clicar = fn; },
+  };
+  const ctx = vm.createContext({
+    console, setImmediate,
+    $: (id) => (id === "operador-vista" ? botao : null),
+    document: { getElementById: (id) => (id === "operador-vista" ? botao : null) },
+    CELULAR_NATIVO: pode === undefined ? undefined : {
+      podeMostrarTela: pode,
+      mostrarTela: (limites) => {
+        reg.pedidos.push(limites);
+        reg.pedindoDurante = botao.attrs["data-pedindo"] ?? null;
+        return typeof resposta === "function" ? resposta() : resposta;
+      },
+    },
+    invoke: async (cmd) => { reg.invokes.push(cmd); },
+    abrirCompartilhar: async () => { reg.abriu++; },
+    atualizarChamada: async () => { reg.atualizou++; },
+    CASCA: { dizerFalhaDaTela: (frase) => reg.ditas.push(frase) },
+    fraseDeErro: (falha) => "frase:" + falha,
+    anunciar: (frase) => reg.ditas.push("anunciado:" + frase),
+    esquecerAQuedaDaTela: () => {},
+    permissaoDeTela: "NaoSeSabe",
+    telaPeloNavegador: () => false,
+  });
+  vm.runInContext(fonte, ctx);
+  if (typeof botao.clicar !== "function") throw new Error("o COMPARTILHAR não registrou o clique");
+  return { reg, botao, ctx };
+}
+(async () => {
+  // (a) Aceita no aviso: a tela vai à sala pelos limites do celular, sem caixa.
+  {
+    const { reg, botao } = montar(true, Promise.resolve(true));
+    await botao.clicar(); await tique();
+    const l = reg.pedidos[0];
+    if (reg.pedidos.length !== 1) falhas.push("(a) o toque não pediu a tela ao Android: " + JSON.stringify(reg));
+    else if (l.com_som !== true || l.altura_maxima !== 720 || l.quadros_maximos !== 30 || l.banda_bps !== null)
+      falhas.push("(a) os limites da tela do celular mudaram: " + JSON.stringify(l));
+    if (reg.abriu !== 0) falhas.push("(a) abriu a caixa de escolher telas do computador no celular");
+    if (reg.pedindoDurante !== "sim") falhas.push("(a) o botão não disse que espera o aviso do Android");
+    if ("data-pedindo" in botao.attrs) falhas.push("(a) o botão ficou esperando depois da resposta");
+    if (reg.atualizou !== 1) falhas.push("(a) a chamada não se redesenhou depois da resposta");
+    if (reg.ditas.length) falhas.push("(a) disse alguma coisa num caso que deu certo: " + reg.ditas);
+  }
+  // (b) Recusa no aviso: volta ao estado de antes, calado.
+  {
+    const { reg, botao } = montar(true, Promise.resolve(false));
+    await botao.clicar(); await tique();
+    if (reg.pedidos.length !== 1) falhas.push("(b) o toque não pediu a tela ao Android");
+    if (reg.ditas.length) falhas.push("(b) a recusa da pessoa virou frase de erro: " + reg.ditas);
+    if (reg.invokes.length || reg.abriu) falhas.push("(b) a recusa fez mais que voltar: " + JSON.stringify(reg));
+    if ("data-pedindo" in botao.attrs) falhas.push("(b) o botão ficou esperando depois da recusa");
+  }
+  // (c) Falha de verdade: a frase do erro chega à casca.
+  {
+    const { reg, botao } = montar(true, () => Promise.reject("ScreenShareUnavailable"));
+    await botao.clicar(); await tique();
+    if (reg.ditas.join() !== "frase:ScreenShareUnavailable")
+      falhas.push("(c) a falha não foi dita pela casca: " + JSON.stringify(reg.ditas));
+    if ("data-pedindo" in botao.attrs) falhas.push("(c) o botão ficou esperando depois da falha");
+  }
+  // (d) No ar: o mesmo botão para, pelo caminho de sempre.
+  {
+    const { reg, botao } = montar(true, Promise.resolve(true));
+    botao.dataset.modo = "parar";
+    await botao.clicar(); await tique();
+    if (reg.invokes.join() !== "parar_de_compartilhar" || reg.pedidos.length)
+      falhas.push("(d) no ar, o toque não parou a tela: " + JSON.stringify(reg));
+  }
+  // (e) Dois toques com o aviso aberto: um pedido só.
+  {
+    let soltar;
+    const { reg, botao } = montar(true, () => new Promise((r) => { soltar = r; }));
+    const um = botao.clicar(), dois = botao.clicar();
+    await tique();
+    soltar(true);
+    await Promise.all([um, dois]); await tique();
+    if (reg.pedidos.length !== 1) falhas.push("(e) o segundo toque abriu outro aviso: " + reg.pedidos.length);
+  }
+  // (f) Sem a ponte que pode (computador, navegador, iPhone): a caixa de sempre.
+  for (const pode of [undefined, false]) {
+    const { reg, botao, ctx } = montar(pode, Promise.resolve(true));
+    await botao.clicar(); await tique();
+    if (reg.abriu !== 1 || reg.pedidos.length) falhas.push(`(f ${pode}) sem a ponte, não abriu a caixa de sempre`);
+    if (!ctx.porQueNaoHaTela()) falhas.push(`(f ${pode}) sem a ponte, a falta de captura não é dita`);
+  }
+  // (g) No app de Android o COMPARTILHAR não fica apagado pela lista do computador.
+  {
+    const { ctx } = montar(true, Promise.resolve(true));
+    if (ctx.porQueNaoHaTela() !== null) falhas.push("(g) no Android o botão sai marcado indisponível: " + ctx.porQueNaoHaTela());
+  }
+  if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
+})().catch((e) => { console.log(e.stack || e); process.exit(1); });
+"#;
+    let contexto = "const FRASES_DA_TELA_NO_NAVEGADOR = { palco: \"sem tela\" };\n";
+    rodar_no_node(
+        "o COMPARTILHAR do app de Android não pede a tela ao aviso do sistema como devia",
+        script,
+        &format!("{contexto}{fonte}"),
+    );
+}
+
+#[test]
+fn a_tela_do_celular_segue_o_compartilhar_e_para_pela_notificacao() {
+    // O botão TELA do celular aperta o COMPARTILHAR e mostra o estado dele.
+    let voz = sem_comentarios_js(&ler("celular-voz.js"));
+    let botao = trecho(
+        "celular-voz.js",
+        &voz,
+        "const tela = h(\"button\", {",
+        "\n  }, ",
+    );
+    assert!(
+        botao.contains("doDesktop(\"operador-vista\").click();"),
+        "a TELA do celular não aperta o COMPARTILHAR do desktop:\n{botao}"
+    );
+    let desenho = trecho(
+        "celular-voz.js",
+        &voz,
+        "function desenharTela() {",
+        "\n  }\n",
+    );
+    for lido in [
+        "vista.hasAttribute(\"data-pedindo\")",
+        "vista.dataset.modo === \"parar\"",
+        "PALAVRAS.pararTela",
+        "PALAVRAS.telaEsperando",
+        "tela.setAttribute(\"aria-pressed\", String(estado === \"no-ar\"));",
+    ] {
+        assert!(
+            desenho.contains(lido),
+            "a TELA do celular não desenha `{lido}`:\n{desenho}"
+        );
+    }
+    assert!(
+        voz.contains("attributeFilter: [\"data-pedindo\", \"data-modo\"]"),
+        "a TELA não acompanha o aviso do Android abrindo e fechando"
+    );
+    assert!(
+        voz.contains("CASCA.dizerFalhaDaTela = (frase) =>"),
+        "a falha ao pedir a tela não passa no aviso do celular"
+    );
+    // A ponte diz que pode só no Android.
+    let ponte = ler("ponte-celular.js");
+    assert!(
+        ponte.contains("podeMostrarTela: plataforma === \"android\","),
+        "a ponte do celular não diz `podeMostrarTela` só no Android"
+    );
+    // O «Parar a tela» da notificação para a captura e avisa o Rust.
+    let servico =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+            "celular/plugin/android/src/main/java/tech/datadev/seele/celular/ChamadaService.kt",
+        ))
+        .expect("ChamadaService.kt");
+    assert!(
+        servico.contains(
+            "if (comTela) construtor.addAction(0, \"Parar a tela\", acao(TELA_PARAR, 3))"
+        ),
+        "a notificação não oferece «Parar a tela» com a tela no ar"
+    );
+    assert!(
+        servico.contains("TELA_PARAR -> pararATelaPelaNotificacao()")
+            && servico.contains("if (tinha) NativoDaTela.parou(\"notificacao\")"),
+        "o «Parar a tela» da notificação não para a transmissão pelo Rust"
+    );
+}
+
+#[test]
+fn o_que_o_celular_nao_faz_diz_a_tela_certa_para_cada_aparelho() {
+    let frases = ler("frases.js");
+    let grupos = trecho(
+        "frases.js",
+        &frases,
+        "gruposFora: (plataforma, podeMostrarTela) => Object.freeze([",
+        "\n    ]),\n",
+    );
+    let fonte = format!(
+        "const {}",
+        grupos
+            .replacen("gruposFora: ", "gruposFora = ", 1)
+            .trim_end()
+            .trim_end_matches(',')
+    );
+    let script = r#"
+const fs = require("fs"), vm = require("vm");
+const ctx = vm.createContext({});
+vm.runInContext(fs.readFileSync(0, "utf8") + "\n;globalThis.grupos = gruposFora;", ctx);
+const falhas = [];
+const tela = (plataforma, pode) => ctx.grupos(plataforma, pode)
+  .flatMap(([, itens]) => Object.values(itens))
+  .find(([nome]) => /tela/i.test(nome));
+const hospedar = (plataforma, pode) => ctx.grupos(plataforma, pode)
+  .flatMap(([, itens]) => Object.values(itens))
+  .some(([nome]) => nome === "Criar um servidor seu");
+// O app de Android mostra a tela: ela não está entre o que o celular não faz.
+if (tela("android", true)) falhas.push("no app de Android a tela aparece como o que o celular não faz: " + tela("android", true));
+// O iPhone ainda não: a frase diz iPhone, e não promete versão.
+const ios = tela("ios", false);
+if (!ios || !/iPhone/.test(ios[1]) || /próxima versão/.test(ios[1]))
+  falhas.push("no app do iPhone a frase da tela não diz o iPhone: " + JSON.stringify(ios));
+// O navegador do celular não deixa.
+const web = tela(undefined, false);
+if (!web || !/navegador do celular/.test(web[1]))
+  falhas.push("no navegador do celular a frase da tela não diz o navegador: " + JSON.stringify(web));
+for (const [p, pode] of [["android", true], ["ios", false], [undefined, false]])
+  if (!hospedar(p, pode)) falhas.push(`hospedar sumiu do que o celular não faz (${p})`);
+if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
+"#;
+    rodar_no_node(
+        "«O que o celular não faz» não diz a tela certa para cada aparelho",
+        script,
+        &fonte,
+    );
+    let ajustes = ler("celular-ajustes.js");
+    assert!(
+        ajustes.contains("PALAVRAS.gruposFora(document.documentElement.dataset.nativo, globalThis.CELULAR_NATIVO?.podeMostrarTela === true)"),
+        "os Ajustes do celular não dizem aos grupos o aparelho e se a ponte mostra a tela"
+    );
+}

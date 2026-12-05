@@ -1592,6 +1592,15 @@ function desenharORodapeDoOperador(voice_room, transmissao = null) {
 // (`desenharORodapeDoOperador`) chega à barra com o `aria-disabled` e o `title`.
 $("operador-vista").addEventListener("click", async () => {
   if ($("operador-vista").dataset.modo !== "parar") {
+    // **No app de Android, o aviso do sistema no lugar da caixa**
+    // (botao-tela-android): recusar no aviso volta ao estado de antes, calado;
+    // só uma falha de verdade é dita, e pela casca (`CASCA.dizerFalhaDaTela`).
+    if (telaPeloCelular()) {
+      try { await mostrarATelaDoCelular(); }
+      catch (falha) { CASCA.dizerFalhaDaTela(fraseDeErro(falha)); }
+      await atualizarChamada();
+      return;
+    }
     abrirCompartilhar().catch((falha) => console.warn("compartilhar:", falha));
     return;
   }

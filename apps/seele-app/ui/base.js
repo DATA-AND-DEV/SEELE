@@ -661,6 +661,11 @@ async function passaDoTeto(campo, texto) {
 //     cada quadro trocaria os nós. Uma chamada só. No computador (e na página
 //     no computador) é `vestirASalaComoItem`, em `tela-sessao.js`: a sala vira
 //     o item de lista do protótipo da 2.0.
+//   - `dizerFalhaDaTela`: a frase de uma falha ao pedir a tela ao app de
+//     Android (`mostrarATelaDoCelular`, no COMPARTILHAR). Lá não há caixa de
+//     compartilhar para escrevê-la: o padrão a anuncia ao leitor de tela, e o
+//     celular a mostra também no aviso que passa. A recusa da pessoa no aviso
+//     do sistema não é falha e não chega aqui;
 //   - `esperaNoAparelho`: a sala de espera da portaria volta pela lista do
 //     aparelho (as cascas do navegador, onde o endereço sozinho não abre
 //     conexão), e não pelo link ou endereço neste computador. Só muda a frase
@@ -681,6 +686,7 @@ const CASCA = Object.seal({
   entradaDireta: (_veredito, _deOnde) => null,
   oferecerLinkDoNavegador: null,
   vestirASala: (item, sala) => vestirASalaComoItem(item, sala),
+  dizerFalhaDaTela: (frase) => anunciar(frase),
   esperaNoAparelho: false,
 });
 

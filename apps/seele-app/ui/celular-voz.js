@@ -137,17 +137,51 @@
 
   // **Mostrar a tela** (design-celular, regra do dono; o combinado com o
   // nativo-celular, t19c): só no app nativo que diz que pode
-  // (`CELULAR_NATIVO.podeMostrarTela`, falso até a captura do Android estar
-  // provada; sempre falso no iPhone e no navegador). Aperta o botão de verdade
-  // do desktop (`operador-vista`), e o pedido do sistema aparece depois.
+  // (`CELULAR_NATIVO.podeMostrarTela`: verdadeiro no Android, falso no iPhone
+  // e no navegador). Aperta o botão de verdade do desktop (`operador-vista`):
+  // lá, no app de Android, o toque abre o aviso do sistema
+  // (`mostrarATelaDoCelular`, botao-tela-android) e, no ar, o mesmo toque
+  // para. Quem para pela notificação ou pelo sistema volta pelo retrato.
   const tela = h("button", {
     id: "voz-tela",
     class: "voz-nucleo",
     type: "button",
     hidden: true,
     "aria-label": PALAVRAS.mostrarTela,
-    onclick: () => doDesktop("operador-vista").click(),
+    onclick: () => {
+      if (tela.getAttribute("aria-busy") === "true") return;
+      doDesktop("operador-vista").click();
+      desenharTela();
+    },
   }, CELULAR.icone("tela"), soLeitor(PALAVRAS.tela));
+
+  // A TELA diz o que o COMPARTILHAR do desktop diz: no ar (`data-modo`
+  // «parar»), esperando o aviso do Android (`data-pedindo`), ou pronta. Só
+  // redesenha quando o estado muda, como os outros controles.
+  let telaDesenhada = null;
+  function desenharTela() {
+    const vista = doDesktop("operador-vista");
+    const estado = vista.hasAttribute("data-pedindo") ? "pedindo"
+      : vista.dataset.modo === "parar" ? "no-ar" : "pronta";
+    if (estado === telaDesenhada) return;
+    telaDesenhada = estado;
+    tela.setAttribute("aria-pressed", String(estado === "no-ar"));
+    tela.setAttribute("aria-busy", String(estado === "pedindo"));
+    tela.setAttribute("aria-label", estado === "no-ar" ? PALAVRAS.pararTela
+      : estado === "pedindo" ? PALAVRAS.telaEsperando : PALAVRAS.mostrarTela);
+    tela.replaceChildren(CELULAR.icone("tela"), soLeitor(estado === "no-ar" ? PALAVRAS.pararTelaCurto : PALAVRAS.tela));
+  }
+  // O aviso do Android abre e fecha entre um retrato e outro: o botão do
+  // desktop ganha e perde o `data-pedindo`, e a TELA acompanha na hora.
+  new MutationObserver(desenharTela).observe(doDesktop("operador-vista"),
+    { attributes: true, attributeFilter: ["data-pedindo", "data-modo"] });
+  // Uma falha ao pedir a tela (não a recusa, que é calada) passa no aviso do
+  // celular, que já é `role="status"`: o leitor de tela a lê dali.
+  CASCA.dizerFalhaDaTela = (frase) => {
+    const avisar = CELULAR.ajudante("avisar");
+    if (avisar) avisar(frase);
+    else anunciar(frase);
+  };
 
   const faixa = h("section", { id: "voz", class: "voz-celular", hidden: true },
     sala, h("div", { class: "voz-controles" }, mudo, surdo, tela, sair));
@@ -264,6 +298,7 @@
     const aqui = (snapshot.voice_rooms ?? []).find((s) => s.occupied_by_us);
     // A TELA só onde o app pode e o desktop oferece (o botão dele à mostra).
     porOEscondido(tela, !(globalThis.CELULAR_NATIVO?.podeMostrarTela === true && aqui && !doDesktop("operador-vista").hidden));
+    desenharTela();
     // Fora de sala, com o enlace caído ou fora do PushToTalk, ninguém segura.
     // O `link` é o `LinkState` de `seele-ffi`: "Online", ou a bateria interna
     // (`{ InternalBattery: {…} }`) quando cai — como a CHAMADA do desktop lê.
