@@ -105,6 +105,11 @@ pub struct Chaveiro {
     segredo_do_convite: Option<[u8; 32]>,
     lista: Lista,
     quem_sela: Option<QuemSela>,
+    /// Este chaveiro criou a época 1 (respondeu ao `CegoGire` dela): a
+    /// conferência da lista sabe que a origem é ele.
+    criei_a_primeira: bool,
+    /// A chave da época 1 deste chaveiro veio do envelope do convite.
+    primeira_do_convite: bool,
 }
 
 impl core::fmt::Debug for Chaveiro {
@@ -133,6 +138,8 @@ impl Chaveiro {
             segredo_do_convite: None,
             lista: Lista::default(),
             quem_sela: None,
+            criei_a_primeira: false,
+            primeira_do_convite: false,
         }
     }
 
@@ -189,6 +196,8 @@ impl Chaveiro {
                 eu: identidade.as_deref().map(|id| (self.eu, id)),
                 meus_envelopes: &self.lista.meus_resumos,
                 minhas_entregas: &self.lista.respondidas,
+                criei_a_primeira: self.criei_a_primeira,
+                primeira_do_convite: self.primeira_do_convite,
             },
             &entradas,
         ))
@@ -366,6 +375,7 @@ impl Chaveiro {
             }
             ServerMessage::CegoGire { epoca, membros } => {
                 if let Some(nova) = self.gire(*epoca, membros, acaso) {
+                    self.criei_a_primeira |= *epoca == 1;
                     recebido.por_assinar = self.assinar_o_que_sai(&nova, membros);
                     recebido.enviar.push(nova);
                 }
@@ -380,13 +390,17 @@ impl Chaveiro {
                 recebido.enviar.extend(enviar);
             }
             ServerMessage::CegoEnvelopeDoConvite { envelope } => {
+                // **Sela para si e não se registra** (2.0.6). Até aqui, quem
+                // abria o convite assinava um auto-registro: numa época 1
+                // (todo servidor novo da VPS) ele era uma segunda «origem», e
+                // a lista acendia o alarme para todos, ela inclusive (relato
+                // do dono, 05/12). Sem registro, a linha dela pede só que se
+                // confira, em qualquer app que leia a lista, a 2.0.4 também:
+                // é o que o ADR 0076 promete a quem entra pelo convite. O
+                // servidor não exige registro, e quem selou o convite (o dono)
+                // não estava ligado para registrar.
                 let (novas, enviar) = self.abrir_o_convite(envelope, acaso);
                 recebido.chaves_novas = novas;
-                for mensagem in &enviar {
-                    recebido
-                        .por_assinar
-                        .extend(self.assinar_o_que_sai(mensagem, &[]));
-                }
                 recebido.enviar.extend(enviar);
             }
             ServerMessage::CegoLista {
@@ -575,6 +589,7 @@ impl Chaveiro {
                     selado: selado.to_vec(),
                 });
             }
+            self.primeira_do_convite |= chave.epoca == 1;
             self.epoca_atual = self.epoca_atual.max(chave.epoca);
             self.chaves.insert(chave.epoca, chave);
         }
@@ -699,6 +714,7 @@ mod testes {
 
     use super::*;
     use seele_proto::cego::{material, o_que_se_assina};
+    use seele_proto::quem_tem_a_chave::Situacao;
 
     /// Um acaso de teste: sempre muda, nunca repete.
     fn acaso() -> impl FnMut(&mut [u8]) {
@@ -1178,6 +1194,124 @@ mod testes {
             maria_na_lista.nome_de_quem_adicionou.as_deref(),
             Some("Dono")
         );
+    }
+
+    /// **O servidor novo da VPS** (relato do dono, 05/12): o dono cria a
+    /// época 1 sozinho, cria o convite com a chave e sai; Maria abre o
+    /// convite. Devolve o dono, Maria, as linhas que o servidor guardaria e
+    /// os envelopes que Maria selou para si.
+    fn a_vps_com_a_convidada(
+        acaso: &mut dyn FnMut(&mut [u8]),
+    ) -> (
+        Chaveiro,
+        Chaveiro,
+        Vec<EntradaDaLista>,
+        Vec<EnvelopeDaChave>,
+        Recebido,
+    ) {
+        let mut dono = DONO.chaveiro_que_registra();
+        dono.receber(&lista_vazia(), acaso);
+        let r = dono.receber(
+            &ServerMessage::CegoGire {
+                epoca: 1,
+                membros: vec![DONO.membro()],
+            },
+            acaso,
+        );
+        let [ClientMessage::CegoNovaEpoca { envelopes, .. }] = &r.enviar[..] else {
+            panic!("{r:?}");
+        };
+        let do_dono = envelopes.clone();
+        let registrar = DONO.assinar(&mut dono, r.por_assinar);
+        dono.receber(&chaves_para(&do_dono, DONO.id), acaso);
+        let (segredo, pedido) = dono.convite("Maria".into(), true, acaso).unwrap();
+        let ClientMessage::CegoCriarConvite { envelope, .. } = pedido else {
+            panic!()
+        };
+        let mut maria = MARIA
+            .chaveiro_que_registra()
+            .com_segredo_do_convite(segredo);
+        maria.receber(&lista_vazia(), acaso);
+        let r = maria.receber(&ServerMessage::CegoEnvelopeDoConvite { envelope }, acaso);
+        let [ClientMessage::CegoEntregar { envelopes }] = &r.enviar[..] else {
+            panic!("{r:?}");
+        };
+        let da_maria = envelopes.clone();
+        let entradas = linhas(&do_dono, &registrar)
+            .into_iter()
+            .chain(linhas(&da_maria, &[]))
+            .collect();
+        (dono, maria, entradas, da_maria, r)
+    }
+
+    fn com_a_lista(chaveiro: &mut Chaveiro, entradas: &[EntradaDaLista]) -> ListaConferida {
+        chaveiro.receber(
+            &ServerMessage::CegoLista {
+                entradas: entradas.to_vec(),
+                de_novo: true,
+                resposta: false,
+            },
+            &mut acaso(),
+        );
+        chaveiro.lista_conferida().unwrap()
+    }
+
+    #[test]
+    fn quem_abre_o_convite_sela_para_si_sem_se_registrar_e_ninguem_ve_alarme() {
+        let mut acaso = acaso();
+        let (mut dono, mut maria, entradas, _, r) = a_vps_com_a_convidada(&mut acaso);
+        assert!(maria.tem_a_chave());
+        assert!(
+            r.por_assinar.is_empty(),
+            "quem abre o convite não assina auto-registro: {:?}",
+            r.por_assinar.len()
+        );
+        assert!(!r
+            .enviar
+            .iter()
+            .any(|m| matches!(m, ClientMessage::CegoRegistrar { .. })));
+        // O dono, Maria e um terceiro que não sabe de nada (como a 2.0.4).
+        let mut terceiro = DONO.chaveiro_que_registra();
+        for (quem, chaveiro) in [
+            ("dono", &mut dono),
+            ("maria", &mut maria),
+            ("terceiro", &mut terceiro),
+        ] {
+            let lista = com_a_lista(chaveiro, &entradas);
+            assert!(!lista.duas_origens, "{quem}: {lista:#?}");
+            assert_eq!(lista.alarmes, 0, "{quem}");
+            let dela = lista.pessoas.iter().find(|p| p.pessoa == MARIA.id).unwrap();
+            assert_eq!(dela.situacao, Situacao::SemRegistro, "{quem}");
+            assert!(!dela.criou_a_chave, "{quem}");
+        }
+    }
+
+    #[test]
+    fn o_auto_registro_antigo_da_convidada_nao_acende_para_quem_sabe_e_acende_para_quem_nao_sabe() {
+        let mut acaso = acaso();
+        let (mut dono, mut maria, mut entradas, da_maria, _) = a_vps_com_a_convidada(&mut acaso);
+        // Como a 2.0.4 fazia: Maria assina o auto-registro do que selou.
+        let entregar = ClientMessage::CegoEntregar {
+            envelopes: da_maria.clone(),
+        };
+        let por_assinar = maria.assinar_o_que_sai(&entregar, &[]);
+        assert_eq!(por_assinar.len(), 1);
+        let registrar = MARIA.assinar(&mut maria, por_assinar);
+        entradas.retain(|e| e.para != MARIA.id);
+        entradas.extend(linhas(&da_maria, &registrar));
+        assert!(dono.criei_a_primeira && maria.primeira_do_convite);
+        for (quem, chaveiro) in [("dono", &mut dono), ("maria", &mut maria)] {
+            let lista = com_a_lista(chaveiro, &entradas);
+            assert!(!lista.duas_origens, "{quem}: {lista:#?}");
+            let do_dono = lista.pessoas.iter().find(|p| p.pessoa == DONO.id).unwrap();
+            assert!(
+                do_dono.criou_a_chave && do_dono.situacao == Situacao::Conferida,
+                "{quem}: {lista:#?}"
+            );
+        }
+        // Um terceiro (ou quem voltou numa sessão nova) não sabe: duas origens.
+        let mut terceiro = DONO.chaveiro_que_registra();
+        assert!(com_a_lista(&mut terceiro, &entradas).duas_origens);
     }
 
     #[test]

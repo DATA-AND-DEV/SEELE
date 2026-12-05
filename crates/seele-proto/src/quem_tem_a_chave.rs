@@ -370,6 +370,16 @@ pub struct Contexto<'a> {
     /// As entregas que este app registrou e que o servidor já respondeu:
     /// (época, para, resumo).
     pub minhas_entregas: &'a [(u32, PersonId, [u8; BYTES_DO_RESUMO])],
+    /// **Este app criou a primeira época** (respondeu ao `CegoGire` da época
+    /// 1): o auto-registro dele na época 1 é a origem, e o de outra pessoa na
+    /// época 1 é de quem entrou por um convite com a chave (ela sela para si
+    /// e se registra, e quem selou o convite não estava ligado), que pede
+    /// conferência e não é uma segunda origem. Ver [`conferir_lista`].
+    pub criei_a_primeira: bool,
+    /// **A chave da época 1 deste app veio do envelope de um convite**: o
+    /// auto-registro dele na época 1 (de um app que ainda se registrava ao
+    /// abrir o convite) não é origem.
+    pub primeira_do_convite: bool,
 }
 
 /// A impressão curta de uma identidade: os 8 primeiros bytes do SHA-256, em
@@ -493,11 +503,31 @@ pub fn conferir_lista(contexto: &Contexto<'_>, entradas: &[EntradaDaLista]) -> L
         .filter(|(chave, _)| situacoes.get(chave) == Some(&Situacao::SemOrigem))
         .filter_map(|(&(epoca, para), entrada)| entrada.registro.as_ref().map(|r| (epoca, para, r)))
         .collect();
-    let origens: Vec<&(u32, PersonId, &RegistroDaChave)> = validos
+    // **As origens**: os auto-registros da época 1 («criei a chave»). Quem
+    // entra por um convite com a chave numa época 1 também sela para si
+    // (relato do dono, 05/12: todo servidor novo da VPS está na época 1), e
+    // até a 2.0.6 se registrava assim: duas origens, e o alarme acendia na
+    // cara de quem acabou de entrar. Este app sabe duas coisas de si (o
+    // [`Contexto`]): se criou a época 1, os outros auto-registros dela são
+    // de convidados; se a época 1 dele veio do convite, o auto-registro dele
+    // não é origem. **Quem não sabe nada disso** (um terceiro membro) segue
+    // vendo duas origens: o servidor não consegue fazer um convidado passar
+    // por quem criou a chave, nem o contrário, para ninguém além de quem sabe.
+    let e_eu = |para: PersonId, identidade: &[u8]| {
+        contexto
+            .eu
+            .is_some_and(|(eu, minha)| eu == para && minha == identidade)
+    };
+    let origens: Vec<(u32, PersonId, Vec<u8>)> = validos
         .iter()
         .filter(|(epoca, para, r)| {
             *epoca == 1 && r.por == *para && r.identidade_por == r.identidade_para
         })
+        .filter(|(_, para, r)| {
+            let minha = e_eu(*para, &r.identidade_para);
+            !(minha && contexto.primeira_do_convite) && (minha || !contexto.criei_a_primeira)
+        })
+        .map(|(epoca, para, r)| (*epoca, *para, r.identidade_para.clone()))
         .collect();
     let duas_origens = origens.len() > 1;
     // Quem tem a chave de cada época, pela cadeia: (época, pessoa, identidade).
@@ -512,10 +542,7 @@ pub fn conferir_lista(contexto: &Contexto<'_>, entradas: &[EntradaDaLista]) -> L
             }
             let por = (registro.por, registro.identidade_por.clone());
             let fui_eu = minha.as_ref() == Some(&por);
-            let e_a_origem = !duas_origens
-                && epoca == 1
-                && registro.por == para
-                && registro.identidade_por == registro.identidade_para;
+            let e_a_origem = !duas_origens && origens.contains(&chave);
             let selou_quem_tinha = if registro.por == para {
                 // Quem girou: tinha a época anterior.
                 epoca > 1 && na_cadeia.contains(&(epoca - 1, por.0, por.1.clone()))
@@ -577,7 +604,9 @@ pub fn conferir_lista(contexto: &Contexto<'_>, entradas: &[EntradaDaLista]) -> L
                 .collect();
             let primeira = minhas.first().and_then(|(_, e)| e.registro.as_ref());
             let criou_a_chave = minhas.first().is_some_and(|(epoca, e)| {
-                *epoca == 1 && e.registro.as_ref().is_some_and(|r| r.por == pessoa)
+                e.registro
+                    .as_ref()
+                    .is_some_and(|r| origens.contains(&(*epoca, pessoa, r.identidade_para.clone())))
             });
             let adicionada_por = primeira.map(|r| r.por).filter(|por| *por != pessoa);
             PessoaNaLista {
@@ -692,6 +721,8 @@ mod testes {
             eu: Some((eu.id, id)),
             meus_envelopes: envelopes,
             minhas_entregas: entregas,
+            criei_a_primeira: false,
+            primeira_do_convite: false,
         }
     }
 
@@ -860,6 +891,144 @@ mod testes {
                 para: caio.id
             }]
         );
+    }
+
+    /// O servidor novo da VPS (época 1): Ana criou a chave e saiu; Bia entrou
+    /// pelo convite com a chave e, como os apps até a 2.0.6, se registrou a
+    /// si mesma (relato do dono, 05/12).
+    fn convidada_que_se_registrou() -> (Gente, Gente, Vec<EntradaDaLista>) {
+        let (ana, bia, _) = tres();
+        let entradas = vec![ana.sela(&ana, 1, b"a1"), bia.sela(&bia, 1, b"b1")];
+        (ana, bia, entradas)
+    }
+
+    #[test]
+    fn quem_criou_ve_a_convidada_para_conferir_e_nao_duas_origens() {
+        let (ana, bia, entradas) = convidada_que_se_registrou();
+        let id = ana.identidade();
+        let vazio = BTreeMap::new();
+        let mut ctx = contexto(&ana, &id, &vazio, &[]);
+        ctx.criei_a_primeira = true;
+        let lista = conferir_lista(&ctx, &entradas);
+        assert!(!lista.duas_origens, "{lista:#?}");
+        assert_eq!(lista.alarmes, 0);
+        assert_eq!(situacao(&lista, &ana), Situacao::Conferida);
+        assert!(situacao(&lista, &bia).confira(), "{lista:#?}");
+        let na_lista = |g: &Gente| {
+            lista
+                .pessoas
+                .iter()
+                .find(|p| p.pessoa == g.id)
+                .unwrap()
+                .criou_a_chave
+        };
+        assert!(na_lista(&ana) && !na_lista(&bia));
+    }
+
+    #[test]
+    fn a_convidada_ve_quem_criou_e_nao_se_ve_origem() {
+        let (ana, bia, entradas) = convidada_que_se_registrou();
+        let id = bia.identidade();
+        let vazio = BTreeMap::new();
+        let mut ctx = contexto(&bia, &id, &vazio, &[]);
+        ctx.primeira_do_convite = true;
+        let lista = conferir_lista(&ctx, &entradas);
+        assert!(!lista.duas_origens, "{lista:#?}");
+        assert_eq!(lista.alarmes, 0);
+        assert_eq!(situacao(&lista, &ana), Situacao::Conferida);
+        let ana_na_lista = lista.pessoas.iter().find(|p| p.pessoa == ana.id).unwrap();
+        let bia_na_lista = lista.pessoas.iter().find(|p| p.pessoa == bia.id).unwrap();
+        assert!(ana_na_lista.criou_a_chave && !bia_na_lista.criou_a_chave);
+    }
+
+    #[test]
+    fn quem_nao_sabe_de_nada_ainda_ve_duas_origens_no_registro_antigo() {
+        // Um terceiro membro não sabe quem criou: o auto-registro antigo da
+        // convidada segue sendo uma segunda origem para ele (a 2.0.4 também).
+        let (ana, bia, mut entradas) = convidada_que_se_registrou();
+        let caio = Gente::nova(3, 3, "Caio");
+        entradas.push(ana.sela(&caio, 1, b"c1"));
+        let id = caio.identidade();
+        let vazio = BTreeMap::new();
+        let lista = conferir_lista(&contexto(&caio, &id, &vazio, &[]), &entradas);
+        assert!(lista.duas_origens);
+        assert!(situacao(&lista, &ana).confira() && situacao(&lista, &bia).confira());
+    }
+
+    #[test]
+    fn a_convidada_nova_sem_registro_nao_acende_nada_nem_para_quem_le_como_a_204() {
+        // Da 2.0.6 em diante, quem abre o convite sela para si sem se
+        // registrar: a linha dela chega sem registro. Sem nenhum sinal (o que
+        // a 2.0.4 sabe), a lista confere a origem e só pede conferência dela.
+        let (ana, bia, _) = tres();
+        let caio = Gente::nova(3, 3, "Caio");
+        let entradas = vec![
+            ana.sela(&ana, 1, b"a1"),
+            EntradaDaLista {
+                epoca: 1,
+                para: bia.id,
+                registro: None,
+            },
+            ana.sela(&caio, 1, b"c1"),
+        ];
+        for (quem, id) in [
+            (&ana, ana.identidade()),
+            (&caio, caio.identidade()),
+            (&bia, bia.identidade()),
+        ] {
+            let vazio = BTreeMap::new();
+            let lista = conferir_lista(&contexto(quem, &id, &vazio, &[]), &entradas);
+            assert!(!lista.duas_origens, "{}: {lista:#?}", quem.nome);
+            assert_eq!(lista.alarmes, 0, "{}", quem.nome);
+            assert_eq!(situacao(&lista, &ana), Situacao::Conferida, "{}", quem.nome);
+            assert_eq!(
+                situacao(&lista, &bia),
+                Situacao::SemRegistro,
+                "{}",
+                quem.nome
+            );
+        }
+    }
+
+    #[test]
+    fn duas_origens_de_verdade_seguem_acendendo_mesmo_para_a_convidada() {
+        // Bia entrou pelo convite; Ana e uma intrusa se dizem origem. O sinal
+        // de Bia tira só o auto-registro **dela**: as outras duas seguem
+        // sendo duas origens.
+        let (ana, bia, _) = tres();
+        let intrusa = Gente::nova(9, 9, "Ana ");
+        let entradas = vec![
+            ana.sela(&ana, 1, b"a1"),
+            intrusa.sela(&intrusa, 1, b"x1"),
+            bia.sela(&bia, 1, b"b1"),
+        ];
+        let id = bia.identidade();
+        let vazio = BTreeMap::new();
+        let mut ctx = contexto(&bia, &id, &vazio, &[]);
+        ctx.primeira_do_convite = true;
+        let lista = conferir_lista(&ctx, &entradas);
+        assert!(lista.duas_origens, "{lista:#?}");
+        assert!(situacao(&lista, &ana).confira() && situacao(&lista, &intrusa).confira());
+    }
+
+    #[test]
+    fn quem_criou_nao_tira_a_propria_origem_e_quem_entrou_pelo_convite_nao_e_criador() {
+        // O sinal de quem criou não vale para o auto-registro de outra pessoa
+        // se ele mesmo não se registrou: sem a origem dele na lista, os
+        // auto-registros dos outros não viram origem, e não há alarme falso
+        // nem cadeia inventada.
+        let (ana, bia, _) = tres();
+        let entradas = vec![bia.sela(&bia, 1, b"b1")];
+        let id = ana.identidade();
+        let vazio = BTreeMap::new();
+        let mut ctx = contexto(&ana, &id, &vazio, &[]);
+        ctx.criei_a_primeira = true;
+        let lista = conferir_lista(&ctx, &entradas);
+        assert!(!lista.duas_origens);
+        assert!(situacao(&lista, &bia).confira(), "{lista:#?}");
+        // E a mesma lista, para quem não sabe de nada: Bia é a única origem.
+        let lista = conferir_lista(&contexto(&ana, &id, &vazio, &[]), &entradas);
+        assert_eq!(situacao(&lista, &bia), Situacao::Conferida);
     }
 
     #[test]

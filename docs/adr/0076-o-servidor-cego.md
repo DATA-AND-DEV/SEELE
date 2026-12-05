@@ -453,9 +453,22 @@ mudado no banco não confere na página que volta.
   aconteceu para ninguém ver).
 - **A entrega sumida é por sessão.** O app lembra as entregas confirmadas
   enquanto está ligado; reiniciado, só as da sessão nova contam.
-- **Quem entrou pelo convite com a chave** se registra a si mesmo e aparece
-  como «Confira» (sem origem): quem selou o convite não estava ligado para
-  registrar. O convite em si é do dono, e o aviso pede só que se confira.
+- **Quem entrou pelo convite com a chave** sela a chave para si **sem se
+  registrar** (2.0.6) e aparece como «Confira» (sem registro): quem selou o
+  convite não estava ligado para registrar. O convite em si é do dono, e o
+  aviso pede só que se confira. Até a 2.0.5 o app se registrava a si mesmo,
+  e numa época 1 (todo servidor novo da VPS, em que o dono criou a chave e
+  saiu) esse auto-registro era uma **segunda raiz**: a lista acendia «duas
+  pessoas aparecem como quem criou a chave» para todos, a convidada inclusive
+  (relato do dono, 05/12). Desde a 2.0.6, além de não escrever o registro, a
+  conferência sabe duas coisas **desta sessão**: que este app criou a época 1
+  (e então a origem é ele, e um auto-registro de outra pessoa na época 1 não
+  é raiz) e que a chave da época 1 dele veio do convite (e então o
+  auto-registro dele mesmo não é raiz). Duas raízes de outras pessoas seguem
+  acendendo o alarme. O que fica: um auto-registro antigo (de quem entrou por
+  um app até a 2.0.5) ainda acende o alarme para um terceiro membro, para
+  quem volta numa sessão nova e para os apps até a 2.0.5; uma convidada
+  nova, sem registro, não acende nada para ninguém, a 2.0.4 inclusive.
 - **Entregas de apps 2.0.0** aparecem como «Confira» até a pessoa receber de
   novo a chave de um app 17 (num giro).
 - **Sem fixar a raiz** (TOFU): um servidor que mostre a um membro novo uma
