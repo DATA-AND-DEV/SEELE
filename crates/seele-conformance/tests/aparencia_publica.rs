@@ -9,7 +9,10 @@
 //! - o dono que **esconde** a aparência não mostra nada;
 //! - quem atende com **outro certificado** não recebe pedido nenhum;
 //! - um `seeled` **2.0.5** de verdade (`SEELE_SEELED_ANTIGO`, ignorado por
-//!   padrão) diz que não conhece o pedido, e a lista não muda.
+//!   padrão) diz que não conhece o pedido, e a lista não muda;
+//! - o produtor da bancada `aparencia-publica.cjs` (`bancada_aparencia_publica`,
+//!   ignorado por padrão) grava a lista de quem nunca entrou em três servidores
+//!   antes e depois da sondagem, para a tela inicial de verdade desenhar.
 
 #![allow(
     clippy::expect_used,
@@ -47,8 +50,18 @@ fn subir_o_ponto() -> SocketAddr {
 
 /// Um `seeled` de verdade com banco e perfis numa pasta, cego ou não.
 async fn subir(pasta: &std::path::Path, cego: bool, listen: SocketAddr) -> Arc<Daemon> {
+    subir_com_nome(pasta, "esquiz0boys", cego, listen).await
+}
+
+/// O mesmo, com o nome da configuração dito por quem chama.
+async fn subir_com_nome(
+    pasta: &std::path::Path,
+    nome: &str,
+    cego: bool,
+    listen: SocketAddr,
+) -> Arc<Daemon> {
     let config = ServerConfig {
-        name: "esquiz0boys".into(),
+        name: nome.into(),
         listen,
         database: Location::File(pasta.join("seele.db")),
         cego,
@@ -385,4 +398,139 @@ async fn um_servidor_antigo_diz_que_nao_conhece_e_nada_muda() {
     assert!(mudaram.unwrap().is_empty());
     // E não pergunta de novo tão cedo.
     assert!(!agenda.na_vez(&endereco.to_string(), Instant::now()));
+}
+
+/// **O produtor da bancada `apps/seele-app/bancada/aparencia-publica.cjs`.**
+///
+/// Sobe o ponto e três `seeled` de verdade, com as imagens que a bancada
+/// escreveu em `SEELE_BANCADA_SAIDA` (GIFs animados de verdade e PNGs):
+///
+/// - `esquiz0boys`, na VPS do dono, onde a namorada é **membro sem ser a
+///   titular**: anunciado no ponto, e o endereço guardado não responde (o de
+///   uma VPS atrás do que for), então a sondagem vai pelo `CHAMA`;
+/// - `Casa do Alex`, **de casa**, pelo endereço guardado;
+/// - `Cofre`, **cego** na VPS, de quem só tem o código.
+///
+/// Grava a lista (o que o comando `conhecidos` devolve) e as imagens guardadas
+/// em três fases: `antes` (nunca entrou: o defeito), `depois` (uma rodada de
+/// `trazer_aparencias_publicas`) e `trocado` (o dono da casa trocou o banner;
+/// a rodada seguinte o traz). E confere, de passagem, que o dono que esconde
+/// não muda a lista.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "produtor da bancada: SEELE_BANCADA_SAIDA=<pasta com as imagens>"]
+async fn bancada_aparencia_publica() {
+    let _vaga = vaga::minha();
+    let saida = std::path::PathBuf::from(
+        std::env::var("SEELE_BANCADA_SAIDA").expect("SEELE_BANCADA_SAIDA"),
+    );
+    let ler = |nome: &str| std::fs::read(saida.join(nome)).expect(nome);
+    let ponto = subir_o_ponto();
+    let todos = SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0));
+
+    let pasta_vps = tempfile::tempdir().unwrap();
+    let vps = subir_com_nome(pasta_vps.path(), "esquiz0boys", false, todos).await;
+    let _encontro_vps = anunciar(&vps, ponto, vps.fingerprint()).await;
+    let pasta_casa = tempfile::tempdir().unwrap();
+    let casa = subir_com_nome(pasta_casa.path(), "Casa do Alex", false, LOCAL).await;
+    let pasta_cego = tempfile::tempdir().unwrap();
+    let cego = subir_com_nome(pasta_cego.path(), "Cofre", true, todos).await;
+    let _encontro_cego = anunciar(&cego, ponto, cego.fingerprint()).await;
+
+    for (daemon, n) in [(&vps, 1), (&casa, 2), (&cego, 3)] {
+        let server = daemon.server();
+        seele_server::perfis::imagens::icone_do_painel(
+            server,
+            ler(&format!("icone-{n}.png")),
+            Some(&ler(&format!("animado-{n}.gif"))),
+        )
+        .await
+        .expect("o ícone do painel");
+        seele_server::perfis::imagens::banner_do_painel(server, &ler(&format!("banner-{n}.gif")))
+            .await
+            .expect("o banner do painel");
+    }
+
+    // A lista da namorada: os três, sem nome nem imagem, como um convite ou
+    // um código deixam. O endereço da VPS não atende (porta de descarte);
+    // o da casa, sim; o do cego é só o código.
+    let alvo_vps = "127.0.0.1:9".to_owned();
+    let alvo_casa =
+        SocketAddr::from(([127, 0, 0, 1], casa.local_addr().unwrap().port())).to_string();
+    let alvo_cego = "127.0.0.1:7".to_owned();
+    let pasta_nb = tempfile::tempdir().unwrap();
+    let caminho = pasta_nb.path().join("conhecidos");
+    {
+        let mut lista = Conhecidos::abrir(caminho.clone()).unwrap();
+        for (alvo, daemon) in [(&alvo_vps, &vps), (&alvo_casa, &casa), (&alvo_cego, &cego)] {
+            lista.registrar(alvo, "Bia", None).unwrap();
+            lista
+                .anotar_caminhos(alvo, &[], None, Some(daemon.fingerprint()))
+                .unwrap();
+        }
+    }
+    let alvos = [alvo_vps.clone(), alvo_casa.clone(), alvo_cego.clone()];
+    let fase = |nome: &str, mudaram: Vec<String>| {
+        let lista = Conhecidos::abrir(caminho.clone()).unwrap();
+        let mut imagens = serde_json::Map::new();
+        for (i, alvo) in alvos.iter().enumerate() {
+            let mut deste = serde_json::Map::new();
+            for (qual, bytes) in [
+                ("banner", lista.banner(alvo)),
+                ("animado", lista.icone_animado(alvo)),
+            ] {
+                if let Some(bytes) = bytes {
+                    let arquivo = format!("{nome}-{i}-{qual}.gif");
+                    std::fs::write(saida.join(&arquivo), bytes).unwrap();
+                    deste.insert(qual.into(), arquivo.into());
+                }
+            }
+            imagens.insert(alvo.clone(), deste.into());
+        }
+        serde_json::json!({
+            "mudaram": mudaram,
+            "conhecidos": lista.listar(),
+            "imagens": imagens,
+        })
+    };
+
+    let antes = fase("antes", Vec::new());
+    let ponto_texto = ponto.to_string();
+    let mudaram = trazer_aparencias_publicas(&caminho, Some(&ponto_texto), &Agenda::default())
+        .await
+        .unwrap();
+    let mut esperados = alvos.to_vec();
+    esperados.sort();
+    let mut vieram = mudaram.clone();
+    vieram.sort();
+    assert_eq!(vieram, esperados, "os três cartões deviam mudar");
+    let depois = fase("depois", mudaram);
+
+    // O dono do cego esconde: a lista fica como estava (nada some do cartão).
+    seele_server::persistence::aparencia::definir_aparencia_publica(
+        &*cego.server().persistence.lock().await,
+        false,
+    )
+    .unwrap();
+    // O dono da casa troca o banner pelo painel.
+    seele_server::perfis::imagens::banner_do_painel(casa.server(), &ler("banner-4.gif"))
+        .await
+        .unwrap();
+    let mudaram = trazer_aparencias_publicas(&caminho, Some(&ponto_texto), &Agenda::default())
+        .await
+        .unwrap();
+    assert_eq!(mudaram, vec![alvo_casa.clone()], "só a casa mudou");
+    let trocado = fase("trocado", mudaram);
+
+    std::fs::write(
+        saida.join("fases.json"),
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "alvos": { "vps": alvo_vps, "casa": alvo_casa, "cego": alvo_cego },
+            "antes": antes, "depois": depois, "trocado": trocado,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for daemon in [vps, casa, cego] {
+        daemon.shutdown();
+    }
 }
