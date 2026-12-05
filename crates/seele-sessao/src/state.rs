@@ -336,6 +336,19 @@ pub struct TetoDaTela {
     pub ate: u64,
 }
 
+/// **A chamada desta conta está noutro aparelho** (protocolo 20, um lugar na
+/// chamada): em que sala, e como o servidor chama aquele aparelho. Vai à
+/// casca no retrato (`chamada_noutro_aparelho`), que pergunta antes de entrar
+/// por este: «Você está na chamada em outro aparelho (app no Mac). Entrar
+/// aqui tira o outro da chamada.»
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ChamadaNoutroAparelho {
+    /// A sala em que a conta está pelo outro aparelho.
+    pub voice_room: VoiceRoomId,
+    /// «app no Mac», «navegador»… Vazio quando o servidor não sabe.
+    pub aparelho: String,
+}
+
 /// Everything this client knows about the server it is attached to.
 #[derive(Debug, Default, Clone)]
 pub struct Room {
@@ -558,6 +571,17 @@ pub struct Room {
     /// protocolo 18): o uso justo de tráfego de um servidor na VPS do SEELE.
     /// `None` é livre, e é o que um servidor 17 nunca muda.
     pub teto_da_tela: Option<TetoDaTela>,
+    /// **A chamada desta conta, quando está noutro aparelho** (protocolo 20):
+    /// a mesma chave conectada por outro aparelho e sentada numa sala. `None`
+    /// quando ela não está em chamada nenhuma, quando a chamada é por este
+    /// aparelho, ou diante de um servidor 19, que não conta.
+    pub chamada_noutro_aparelho: Option<ChamadaNoutroAparelho>,
+    /// **Este aparelho foi tirado da chamada** porque a mesma conta entrou
+    /// nela por outro (protocolo 20): a sala de onde ele saiu, para a casca
+    /// dizer «Você entrou na chamada em outro aparelho.» com «Voltar para
+    /// cá». Sai quando este aparelho entra numa sala, quando a casca dispensa
+    /// o aviso ([`Self::dispensar_a_chamada_tirada`]) e na reconexão.
+    pub chamada_tirada: Option<VoiceRoomId>,
     /// O último pedido de quadro-chave recebido, para quem está compartilhando.
     ///
     /// Uma vaga só, e não uma fila: §3.3 conta o que um quadro-chave custa —
@@ -914,6 +938,11 @@ impl Room {
         // O teto da tela é do servidor desta conexão; um servidor novo diz o
         // dele (ou nada, e aí é livre).
         self.teto_da_tela = None;
+        // A chamada noutro aparelho também: o servidor a repete logo depois do
+        // aperto de mão, se ainda for verdade, e o aviso de quem foi tirado
+        // é da conexão que acabou.
+        self.chamada_noutro_aparelho = None;
+        self.chamada_tirada = None;
         // E pelo mesmo motivo outra vez: a perda de subida é o que **este**
         // enlace estava perdendo, e o enlace acabou. Herdá-la faria a interface
         // acusar a rede nova pelo que a velha fez, e — pior — o servidor novo
@@ -947,6 +976,12 @@ impl Room {
     /// de antes dele, e o `Pong` do `Ping` que segue o pedido o confirma. Ver
     /// [`crate::assento`].
     pub fn enter_voice_room(&mut self, voice_room: VoiceRoomId) {
+        // Entrar por este aparelho **toma** a chamada da conta (o servidor tira
+        // o outro): a pergunta já foi feita, e o aviso de ter sido tirado
+        // deixa de valer. A chamada do outro aparelho fica até o servidor
+        // dizer que acabou: uma entrada recusada (a senha errada, a sala
+        // cheia) não a tira de lá, e o próximo ENTRAR pergunta de novo.
+        self.chamada_tirada = None;
         let antes = self.current_voice_room;
         self.entradas
             .pedir(&mut self.current_voice_room, voice_room);
@@ -997,6 +1032,13 @@ impl Room {
         let antes = self.current_voice_room;
         self.entradas.sair(&mut self.current_voice_room);
         self.reassentar_me(antes);
+    }
+
+    /// Esquece o aviso «Você entrou na chamada em outro aparelho.», porque a
+    /// pessoa o fechou sem voltar. Devolve `true` quando havia o que
+    /// dispensar.
+    pub fn dispensar_a_chamada_tirada(&mut self) -> bool {
+        self.chamada_tirada.take().is_some()
     }
 
     /// Esquece o aviso que está na tela, porque alguém o leu e o fechou.
@@ -1992,6 +2034,26 @@ impl Room {
                 changed.roster = true;
             }
 
+            // **Um lugar na chamada** (protocolo 20). O assento, quando este
+            // aparelho foi tirado, já saiu pela porta de `crate::assento` no
+            // começo de `apply` — e é por lá que o motor do enlace também
+            // esquece a sala, para não a refazer numa reconexão e tomar a
+            // chamada de volta sem ninguém pedir.
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room,
+                aparelho,
+                tirou_esta,
+            } => {
+                self.chamada_noutro_aparelho = voice_room.map(|voice_room| ChamadaNoutroAparelho {
+                    voice_room,
+                    aparelho: aparelho.clone(),
+                });
+                if *tirou_esta {
+                    self.chamada_tirada = *voice_room;
+                }
+                changed.roster = true;
+            }
+
             // A room somebody destroyed. Dropped rather than marked, because
             // there is nothing left for a mark to be about: the confirmation in
             // front of the verb promised destruction, and a client that kept
@@ -2401,7 +2463,7 @@ impl Room {
             }
             // As reservas do importador (ADR 0077) nunca chegam: o `decode`
             // as recusa.
-            ServerMessage::ReservadoAoImportador86 | ServerMessage::ReservadoAoUmLugar94 => {}
+            ServerMessage::ReservadoAoImportador86 => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —
@@ -2493,6 +2555,68 @@ mod tests {
             roles: Vec::new(),
             permissions: Vec::new(),
         }
+    }
+
+    /// **Um lugar na chamada** (protocolo 20): o `Room` guarda a chamada da
+    /// conta noutro aparelho para a casca perguntar, e a sala de onde este foi
+    /// tirado para ela dizer «Voltar para cá».
+    #[test]
+    fn a_chamada_noutro_aparelho_chega_ao_retrato_e_sai_quando_acaba() {
+        let mut room = Room::new();
+        room.apply(&session());
+        let informada = ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(VOICE_ROOM),
+            aparelho: "app no Mac".into(),
+            tirou_esta: false,
+        };
+        assert!(room.apply(&informada).roster);
+        assert_eq!(
+            room.chamada_noutro_aparelho,
+            Some(ChamadaNoutroAparelho {
+                voice_room: VOICE_ROOM,
+                aparelho: "app no Mac".into()
+            })
+        );
+        assert_eq!(room.chamada_tirada, None);
+        // Pedir a entrada não apaga a do outro: o servidor ainda pode recusar.
+        room.enter_voice_room(VOICE_ROOM);
+        assert!(room.chamada_noutro_aparelho.is_some());
+        // O servidor diz que a conta não está mais noutro aparelho.
+        room.apply(&ServerMessage::ChamadaNoutroAparelho {
+            voice_room: None,
+            aparelho: String::new(),
+            tirou_esta: false,
+        });
+        assert_eq!(room.chamada_noutro_aparelho, None);
+    }
+
+    #[test]
+    fn tirado_da_chamada_o_room_sai_da_sala_e_lembra_de_onde() {
+        let mut room = Room::new();
+        room.apply(&session());
+        room.enter_voice_room(VOICE_ROOM);
+        room.apply(&ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(VOICE_ROOM),
+            aparelho: "navegador".into(),
+            tirou_esta: true,
+        });
+        assert_eq!(
+            room.current_voice_room, None,
+            "o aparelho tirado ficou na sala"
+        );
+        assert_eq!(room.chamada_tirada, Some(VOICE_ROOM));
+        assert!(room.dispensar_a_chamada_tirada());
+        assert_eq!(room.chamada_tirada, None);
+        assert!(!room.dispensar_a_chamada_tirada());
+        // «Voltar para cá» entra de novo, e o aviso some.
+        room.apply(&ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(VOICE_ROOM),
+            aparelho: "navegador".into(),
+            tirou_esta: true,
+        });
+        room.enter_voice_room(VOICE_ROOM);
+        assert_eq!(room.chamada_tirada, None);
+        assert_eq!(room.current_voice_room, Some(VOICE_ROOM));
     }
 
     fn joined(id: u64, nickname: &str) -> ServerMessage {

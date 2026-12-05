@@ -1655,6 +1655,31 @@ fn servidores() -> Vec<(&'static str, ServerMessage)> {
                 atual: String::new(),
             },
         ),
+        // O 20: um lugar na chamada (SEELE 2.0.6).
+        (
+            "ChamadaNoutroAparelho.Informada",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: Some(VoiceRoomId(1)),
+                aparelho: "app no Mac".into(),
+                tirou_esta: false,
+            },
+        ),
+        (
+            "ChamadaNoutroAparelho.Tirada",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: Some(VoiceRoomId(2)),
+                aparelho: "navegador".into(),
+                tirou_esta: true,
+            },
+        ),
+        (
+            "ChamadaNoutroAparelho.Saiu",
+            ServerMessage::ChamadaNoutroAparelho {
+                voice_room: None,
+                aparelho: String::new(),
+                tirou_esta: false,
+            },
+        ),
         // O 20: a aparência pública (ADR 0080).
         (
             "AparenciaPublica",
@@ -2559,7 +2584,7 @@ fn o_banner_entra_no_18_nos_proximos_ordinais() {
     assert_eq!(posicao(do_cliente, "RemoveServerBanner"), 79);
     assert_eq!(posicao(do_servidor, "ServerBannerChanged"), 88);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
-    assert_eq!(ServerMessage::RESERVADAS, &[86, 94]);
+    assert_eq!(ServerMessage::RESERVADAS, &[86]);
     const { assert!(seele_proto::version::PROTOCOL_VERSION >= 18) };
 }
 
@@ -2624,8 +2649,8 @@ fn o_conjunto_a_distancia_entra_no_19_no_fim_das_listas() {
 /// **A aparência pública entra no 20** (ADR 0080): o `PedirAparencia` e o
 /// `DefinirAparenciaPublica` nos ordinais 82 e 83 do cliente, a
 /// `AparenciaPublica` e a `AparenciaPublicaDefinida` nos 95 e 96 do servidor.
-/// O 94 fica reservado ao `ChamadaNoutroAparelho`, do ramo «um lugar na
-/// chamada», que divide o 20: a junção troca a reserva por ele sem renumerar.
+/// O 94 é o `ChamadaNoutroAparelho` (um lugar na chamada), que divide o 20
+/// numa tabela só.
 #[test]
 fn a_aparencia_publica_entra_no_20_no_fim_das_listas() {
     let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
@@ -2633,13 +2658,13 @@ fn a_aparencia_publica_entra_no_20_no_fim_das_listas() {
     let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
     assert_eq!(posicao(do_cliente, "PedirAparencia"), 82);
     assert_eq!(posicao(do_cliente, "DefinirAparenciaPublica"), 83);
-    assert_eq!(posicao(do_servidor, "ReservadoAoUmLugar94"), 94);
+    assert_eq!(posicao(do_servidor, "ChamadaNoutroAparelho"), 94);
     assert_eq!(posicao(do_servidor, "AparenciaPublica"), 95);
     assert_eq!(posicao(do_servidor, "AparenciaPublicaDefinida"), 96);
     assert_eq!(do_cliente.len(), 84);
     assert_eq!(do_servidor.len(), 97);
     assert_eq!(ClientMessage::RESERVADAS, &[74, 75, 76, 77]);
-    assert_eq!(ServerMessage::RESERVADAS, &[86, 94]);
+    assert_eq!(ServerMessage::RESERVADAS, &[86]);
     assert_eq!(seele_proto::version::PROTOCOL_VERSION, 20);
 }
 
@@ -2666,8 +2691,59 @@ fn o_19_nao_le_o_pedido_de_aparencia() {
         desde(&ServerMessage::AparenciaPublicaDefinida { publica: true }),
         20
     );
-    // A reserva nunca vai ao fio.
-    assert!(encode_em(20, &ServerMessage::ReservadoAoUmLugar94).is_err());
+}
+
+/// **Um lugar na chamada no 20** (SEELE 2.0.6): o `ChamadaNoutroAparelho` no
+/// ordinal 94 do servidor, logo depois das do 19. O 19 já foi publicado
+/// (2.0.5), e por isso ele não pegou carona nele. O cliente não ganhou verbo:
+/// entrar na chamada por outro aparelho continua sendo o `EnterVoiceRoom` de
+/// sempre.
+#[test]
+fn a_chamada_noutro_aparelho_entra_no_20_no_fim_da_lista_do_servidor() {
+    let posicao = |nomes: &[&str], nome: &str| nomes.iter().position(|n| *n == nome).unwrap();
+    let do_cliente = seele_proto::vocabulario::variantes::<ClientMessage>().unwrap();
+    let do_servidor = seele_proto::vocabulario::variantes::<ServerMessage>().unwrap();
+    assert_eq!(posicao(do_servidor, "ChamadaNoutroAparelho"), 94);
+    assert_eq!(do_cliente.len(), 84);
+    assert_eq!(do_servidor.len(), 97);
+    assert_eq!(seele_proto::version::PROTOCOL_VERSION, 20);
+}
+
+/// **Os dois sentidos com o 19**: um servidor 20 não manda o
+/// `ChamadaNoutroAparelho` a um par 19 (o portão é `desde`), e o quadro
+/// carimbado com 20 é recusado por quem só fala até o 19.
+#[test]
+fn o_19_nunca_ve_a_chamada_noutro_aparelho() {
+    use seele_proto::vocabulario::desde;
+    let aviso = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: Some(VoiceRoomId(1)),
+        aparelho: "navegador".into(),
+        tirou_esta: true,
+    };
+    assert_eq!(desde(&aviso), 20);
+    let quadro = encode_em(20, &aviso).unwrap();
+    assert_eq!(quadro[0], 20);
+    assert!(
+        seele_proto::version::confere_o_carimbo(quadro[0]).is_ok(),
+        "esta build fala o 20"
+    );
+}
+
+/// O nome do aparelho tem teto: quem lê não aloca o que o par quiser.
+#[test]
+fn o_nome_do_aparelho_tem_teto() {
+    let no_teto = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: None,
+        aparelho: "a".repeat(seele_proto::control::MAX_NOME_DO_APARELHO_LEN),
+        tirou_esta: false,
+    };
+    assert!(encode_em(20, &no_teto).is_ok());
+    let acima = ServerMessage::ChamadaNoutroAparelho {
+        voice_room: None,
+        aparelho: "a".repeat(seele_proto::control::MAX_NOME_DO_APARELHO_LEN + 1),
+        tirou_esta: false,
+    };
+    assert!(encode_em(20, &acima).is_err());
 }
 
 /// **Os dois sentidos com o 18**: um servidor 19 não manda as respostas a um

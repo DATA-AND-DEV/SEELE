@@ -13492,7 +13492,12 @@ fn a_credencial_da_tentativa_so_vai_ao_connect_e_morre_com_a_pergunta() {
     // 49 em 05/12/2026 (protocolo 20, ADR 0080): `aparencia_publica`, um
     // booleano que só quem administra recebe (se o servidor mostra o nome e
     // as imagens a quem ainda não entrou). Nenhum segredo.
-    const CAMPOS_DO_SNAPSHOT: usize = 49;
+    // 51 em 05/12/2026 (protocolo 20, um lugar na chamada):
+    // `chamada_noutro_aparelho`, a sala e o nome do tipo de aparelho («app no
+    // Mac», «navegador») em que a mesma conta está na chamada, e
+    // `chamada_tirada`, a sala de onde este aparelho foi tirado. Nenhuma
+    // chave, endereço ou identificador do outro aparelho.
+    const CAMPOS_DO_SNAPSHOT: usize = 51;
     let fora_da_leitura: Vec<&str> = retrato
         .lines()
         .map(str::trim)

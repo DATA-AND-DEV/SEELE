@@ -293,16 +293,27 @@ use thiserror::Error;
 /// ([`crate::vocabulario::desde_do_cliente`]) e diz ao dono que o servidor
 /// precisa ser atualizado.
 ///
-/// **20 desde 05/12/2026: a aparência pública** (ADR 0080). O 19 está
-/// publicado (v2.0.5 e v2.0.6). Entram `ClientMessage::PedirAparencia`
-/// (ordinal 82, a conversa de antes da sessão, no lugar do `Hello`) e a
-/// resposta `ServerMessage::AparenciaPublica` (95), e a escolha do dono:
-/// `ClientMessage::DefinirAparenciaPublica` (83) e
-/// `ServerMessage::AparenciaPublicaDefinida` (96). O 94 fica reservado ao
-/// `ChamadaNoutroAparelho`, do ramo «um lugar na chamada», que divide o 20.
-/// **Um par 19 continua entrando** e não vê nada disto; um servidor 19 recusa
-/// o pedido de aparência com `ProtocolViolation`, e o app novo o trata como
-/// servidor antigo.
+/// **20 desde 05/12/2026: a aparência pública e um lugar na chamada** (SEELE
+/// 2.0.7; o 19 está publicado, v2.0.5 e v2.0.6). Aditivo, dividido entre duas
+/// frentes numa tabela só:
+///
+/// - **a aparência pública** (ADR 0080): `ClientMessage::PedirAparencia`
+///   (ordinal 82, a conversa de antes da sessão, no lugar do `Hello`) e a
+///   resposta `ServerMessage::AparenciaPublica` (95), e a escolha do dono:
+///   `ClientMessage::DefinirAparenciaPublica` (83) e
+///   `ServerMessage::AparenciaPublicaDefinida` (96). Um servidor 19 recusa o
+///   pedido de aparência com `ProtocolViolation`, e o app novo o trata como
+///   servidor antigo;
+/// - **um lugar na chamada**: a mesma conta continua entrando no servidor por
+///   vários aparelhos, mas a chamada fica num só, como no Discord; entra
+///   `ServerMessage::ChamadaNoutroAparelho` (94), só às outras conexões da
+///   mesma chave, para que entrar por um aparelho pergunte antes de tirar o
+///   outro. Um par 19 tirado da chamada lê a frase num `Alert`
+///   `OperatorNotice`; um app 20 diante de um servidor 19 entra como antes,
+///   sem a pergunta.
+///
+/// **Um par 19 continua entrando** e não vê nada disto
+/// ([`crate::vocabulario::desde`]).
 pub const PROTOCOL_VERSION: u8 = 20;
 
 /// O primeiro número da linha 1. **Congelado** (ADR 0058), e desde a linha 2 o

@@ -83,6 +83,7 @@
 <link rel="stylesheet" href="camada-hospedagem.css">
 <link rel="stylesheet" href="camada-hospedando.css">
 <link rel="stylesheet" href="camada-sair-da-espera.css">
+<link rel="stylesheet" href="camada-outro-aparelho.css">
 <link rel="stylesheet" href="camada-moderar.css">
 <!-- cargos (cargos-ui) -->
 <link rel="stylesheet" href="cargos.css">
@@ -1427,6 +1428,22 @@
   -->
   <div id="aviso-audio" class="veredito" role="status" hidden>
     <span id="aviso-audio-texto" class="veredito-texto"></span>
+  </div>
+
+  <!--
+    **Um lugar na chamada** (protocolo 20; `camada-outro-aparelho.js`). A mesma
+    conta entrou na chamada por outro aparelho, e o servidor tirou este dela:
+    a conta continua no servidor por aqui, com a conversa, e a voz foi para o
+    outro. VOLTAR PARA CÁ entra de novo na sala por este aparelho (e tira o
+    outro), sem perguntar outra vez: a frase já disse onde a chamada está.
+
+    Do retrato a cada quadro (`chamada_tirada`), como a do áudio: entrar em
+    qualquer sala a apaga, e DISPENSAR só a esconde até a próxima vez.
+  -->
+  <div id="aviso-outro-aparelho" class="veredito" role="status" hidden>
+    <span id="aviso-outro-aparelho-texto" class="veredito-texto"></span>
+    <button id="aviso-outro-aparelho-voltar" class="botao-fantasma" type="button"></button>
+    <button id="aviso-outro-aparelho-fechar" class="botao-fantasma" type="button"></button>
   </div>
 
   <!--
@@ -6841,6 +6858,26 @@
   </div>
 </div>
 
+<!--
+  **Um lugar na chamada** (protocolo 20; `camada-outro-aparelho.js`). Entrar
+  numa sala por este aparelho com a mesma conta na chamada noutro: a caixa diz
+  onde ela está e que entrar aqui tira o outro. O foco nasce no CANCELAR; Esc e
+  apertar fora também cancelam. ENTRAR AQUI manda o pedido de sempre, e o
+  servidor tira o outro aparelho da chamada.
+-->
+<div id="outro-aparelho" class="camada-outro-aparelho" role="alertdialog" aria-modal="true"
+     aria-labelledby="outro-aparelho-titulo" aria-describedby="outro-aparelho-explicacao" hidden>
+  <div class="outro-aparelho-caixa">
+    <span id="outro-aparelho-rotulo" class="outro-aparelho-rotulo"></span>
+    <h2 id="outro-aparelho-titulo" class="outro-aparelho-titulo"></h2>
+    <p id="outro-aparelho-explicacao" class="outro-aparelho-explicacao"></p>
+    <div class="outro-aparelho-acoes">
+      <button id="outro-aparelho-cancelar" type="button" class="botao botao-secundario"></button>
+      <button id="outro-aparelho-entrar" type="button" class="botao"></button>
+    </div>
+  </div>
+</div>
+
 <!-- Confirmações também são abertas nas configurações, sem sessão visível.
      A camada é global para não herdar hidden da conversa. -->
 <div id="moderar" class="camada-moderar" role="dialog" aria-modal="true"
@@ -7257,6 +7294,7 @@
 <script src="camada-hospedagem.js"></script>
 <script src="camada-hospedando.js"></script>
 <script src="camada-sair-da-espera.js"></script>
+<script src="camada-outro-aparelho.js"></script>
 <script src="camada-ajuda.js"></script>
 <script src="camada-nomear.js"></script>
 <script src="camada-mods.js"></script>

@@ -174,6 +174,20 @@ impl EntradasPendentes {
                 *assento = Some(*voice_room);
                 mudou
             }
+            // **Tirado da chamada por outro aparelho da mesma conta**
+            // (protocolo 20): o servidor já tirou esta conexão da sala, como
+            // um operador que move, e nenhum pedido no ar vale mais. Sem isto
+            // a casca seguiria desenhando a pessoa na sala, com o microfone
+            // aberto para ninguém, e o motor do enlace refaria a sala na
+            // próxima reconexão — tomando a chamada do outro aparelho de volta.
+            ServerMessage::ChamadaNoutroAparelho {
+                tirou_esta: true, ..
+            } => {
+                self.superar();
+                let mudou = assento.is_some();
+                *assento = None;
+                mudou
+            }
             ServerMessage::VoiceRoomDeleted { voice_room } => {
                 // Um pedido no ar que partia da sala apagada já não tem para
                 // onde voltar. Se o servidor apagou a sala antes de ler o
@@ -465,6 +479,39 @@ mod testes {
         let a = entradas.pedir(&mut assento, A);
         entradas.ouvir(&mut assento, &pong_do_pedido(a));
         (entradas, assento)
+    }
+
+    /// **Tirado da chamada por outro aparelho da mesma conta** (protocolo
+    /// 20): o assento cai, e é esta mesma porta que o motor do enlace usa
+    /// para saber que sala refazer na reconexão. Sem isto, uma queda de rede
+    /// no aparelho tirado o poria de volta na sala e tiraria o outro.
+    #[test]
+    fn tirado_da_chamada_por_outro_aparelho_sai_da_sala_e_nao_a_refaz() {
+        let tirada = ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(A),
+            aparelho: "navegador".into(),
+            tirou_esta: true,
+        };
+        let (mut entradas, mut assento) = em_a();
+        assert!(entradas.ouvir(&mut assento, &tirada));
+        assert_eq!(assento, None, "o aparelho tirado continua sentado na sala");
+        // E o aviso só informativo (outro aparelho, sem tirar este) não mexe
+        // em nada.
+        let (mut entradas, mut assento) = em_a();
+        let informada = ServerMessage::ChamadaNoutroAparelho {
+            voice_room: Some(B),
+            aparelho: "app no Mac".into(),
+            tirou_esta: false,
+        };
+        assert!(!entradas.ouvir(&mut assento, &informada));
+        assert_eq!(assento, Some(A));
+        // Um pedido no ar quando chega a retirada também não vale mais: a
+        // recusa atrasada dele não devolve a pessoa a sala nenhuma.
+        let (mut entradas, mut assento) = em_a();
+        entradas.pedir(&mut assento, B);
+        entradas.ouvir(&mut assento, &tirada);
+        entradas.ouvir(&mut assento, &recusa(AlertReason::VoiceRoomEntryRefused));
+        assert_eq!(assento, None);
     }
 
     /// **Desfazer pelo número desfaz a entrada que nunca saiu, e não a mais

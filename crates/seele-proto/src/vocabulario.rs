@@ -221,8 +221,9 @@ pub const fn desde(mensagem: &ServerMessage) -> u8 {
         // respostas só vão a quem pediu, e um par 18 nem tem como pedir.
         ServerMessage::ConjuntoDeModsDefinido { .. }
         | ServerMessage::ConjuntoDeModsRecusado { .. } => 19,
-        // Reservado ao «um lugar na chamada» (protocolo 20, outro ramo).
-        ServerMessage::ReservadoAoUmLugar94 => NINGUEM,
+        // Um lugar na chamada (protocolo 20): um par 19 tirado da chamada lê a
+        // frase num `Alert`, e o informado não recebe nada.
+        ServerMessage::ChamadaNoutroAparelho { .. } => 20,
         // A aparência pública (ADR 0080): o 20. A resposta ao pedido sai antes
         // de qualquer sessão, a quem a pediu; a escolha do dono, só a quem
         // administra e negociou o 20.

@@ -3752,14 +3752,40 @@ pub enum ServerMessage {
         atual: String,
     },
 
-    // ---- 94: reservado: «um lugar na chamada» (protocolo 20) ----
-    //
-    // O `ChamadaNoutroAparelho` mora no ramo `feat/um-lugar-na-chamada`, que
-    // também é do 20. Esta variante guarda o ordinal dele para a junção trocar
-    // uma pela outra sem renumerar nada, e não é mensagem válida.
-    /// Reservado ao `ChamadaNoutroAparelho` (ordinal 94). Nunca vai ao fio.
-    #[doc(hidden)]
-    ReservadoAoUmLugar94,
+    // ---- um lugar na chamada (protocolo 20, SEELE 2.0.6) ----
+    /// **A chamada desta conta está noutro aparelho** (ordinal 94), só às
+    /// conexões da mesma chave que **não** estão nela.
+    ///
+    /// A conta pode estar no servidor por vários aparelhos ao mesmo tempo, e
+    /// para os outros ela é uma pessoa só; na voz, na câmera e na tela ela
+    /// está num aparelho só, como no Discord. Este quadro diz a cada um dos
+    /// outros onde a chamada da conta está agora, para que entrar por ele
+    /// pergunte antes («Entrar aqui tira o outro da chamada.»):
+    ///
+    /// - no começo da sessão, quando a conta já está numa sala por outra
+    ///   conexão;
+    /// - quando a chamada muda de aparelho ou de sala;
+    /// - com `voice_room: None` quando a conta saiu da chamada de vez.
+    ///
+    /// `tirou_esta` é `true` só para a conexão que estava na chamada e acabou
+    /// de ser tirada dela porque a mesma conta entrou por outro aparelho: o
+    /// servidor já a tirou da sala (ela continua no servidor), e o cliente
+    /// deixa a sala sem refazê-la numa reconexão e diz «Você entrou na
+    /// chamada em outro aparelho.».
+    ///
+    /// Só a quem negociou 20 ou acima. Um par 19 tirado da chamada recebe um
+    /// `Alert` `OperatorNotice` com a frase, e nada quando é só informado.
+    ChamadaNoutroAparelho {
+        /// A sala em que a conta está pela outra conexão, ou `None` se ela já
+        /// não está em sala nenhuma.
+        voice_room: Option<VoiceRoomId>,
+        /// Como chamar o outro aparelho («app no Mac», «navegador»), como o
+        /// servidor o deduz do que ele disse no `Hello`. Vazio quando não se
+        /// sabe. Até [`MAX_NOME_DO_APARELHO_LEN`] bytes.
+        aparelho: String,
+        /// Esta conexão estava na chamada e foi tirada dela agora.
+        tirou_esta: bool,
+    },
 
     // ---- a aparência pública (protocolo 20, ADR 0080) ----
     /// **A aparência pública do servidor** (ordinal 95), resposta ao
@@ -3778,6 +3804,9 @@ pub enum ServerMessage {
         publica: bool,
     },
 }
+
+/// O teto do nome do aparelho em [`ServerMessage::ChamadaNoutroAparelho`].
+pub const MAX_NOME_DO_APARELHO_LEN: usize = 64;
 
 /// Serialises a message into a frame, version byte first.
 ///
@@ -3927,11 +3956,11 @@ impl ListaDeCima for ServerMessage {
     // `CegoLista` (17). 88: o `ServerBannerChanged` (18). 89: o
     // `TetoDaTela` (18). 90: o `SeloDoMembro` (18). 91: o
     // `ServerIconImageChanged` (18). 92 e 93: o `ConjuntoDeModsDefinido` e o
-    // `ConjuntoDeModsRecusado` (19). 94: reservado ao `ChamadaNoutroAparelho`
-    // (20, ramo «um lugar na chamada»). 95 e 96: a `AparenciaPublica` e a
+    // `ConjuntoDeModsRecusado` (19). 94: o `ChamadaNoutroAparelho` (20, um
+    // lugar na chamada). 95 e 96: a `AparenciaPublica` e a
     // `AparenciaPublicaDefinida` (20, ADR 0080).
     const CONHECIDAS: u32 = 97;
-    const RESERVADAS: &'static [u32] = &[86, 94];
+    const RESERVADAS: &'static [u32] = &[86];
 }
 
 /// O que um quadro da lista de cima trouxe.
@@ -5044,9 +5073,7 @@ impl Validate for ServerMessage {
             Self::CegoLista { entradas, .. } => {
                 crate::quem_tem_a_chave::conferir_entradas(entradas)
             }
-            Self::ReservadoAoImportador86 | Self::ReservadoAoUmLugar94 => {
-                Err(ControlError::Reservado)
-            }
+            Self::ReservadoAoImportador86 => Err(ControlError::Reservado),
             Self::AparenciaPublica { aparencia } => aparencia
                 .as_ref()
                 .map_or(Ok(()), crate::aparencia_publica::conferir),
@@ -5067,6 +5094,9 @@ impl Validate for ServerMessage {
             }
             Self::ConjuntoDeModsRecusado { mod_id, atual, .. } => {
                 crate::conjunto_de_mods::conferir_recusa(mod_id, atual)
+            }
+            Self::ChamadaNoutroAparelho { aparelho, .. } => {
+                check("aparelho", aparelho.len(), MAX_NOME_DO_APARELHO_LEN)
             }
         }
     }
@@ -7159,9 +7189,9 @@ mod o_vocabulario_e_a_versao {
             // `SeloDoMembro`, também no 18 (o selo do perfil). 91: o
             // `ServerIconImageChanged`, também no 18 (o ícone animado). 92 e
             // 93: o `ConjuntoDeModsDefinido` e o `ConjuntoDeModsRecusado`, no 19.
-            // 94: reservado ao `ChamadaNoutroAparelho` (20, «um lugar na
-            // chamada»). 95 e 96: a `AparenciaPublica` e a
-            // `AparenciaPublicaDefinida`, no 20 (ADR 0080).
+            // 94: o `ChamadaNoutroAparelho`, no 20 (um lugar na chamada). 95
+            // e 96: a `AparenciaPublica` e a `AparenciaPublicaDefinida`, no 20
+            // (ADR 0080).
             ultima_variante::<ServerMessage>(),
             96,
             "a lista do servidor mudou de tamanho. Leia o doc deste teste antes \
@@ -7334,11 +7364,11 @@ mod o_vocabulario_e_a_versao {
         // duas respostas, `ConjuntoDeModsDefinido` (92) e
         // `ConjuntoDeModsRecusado` (93).
         //
-        // **20 em 05/12/2026: a aparência pública** (ADR 0080; o 19 está
-        // publicado, v2.0.5 e v2.0.6): o `PedirAparencia` (82) e o
-        // `DefinirAparenciaPublica` (83), a `AparenciaPublica` (95) e a
-        // `AparenciaPublicaDefinida` (96); o 94 fica reservado ao
-        // `ChamadaNoutroAparelho`, do outro ramo do 20.
+        // **20 em 05/12/2026: a aparência pública e um lugar na chamada** (o
+        // 19 está publicado, v2.0.5 e v2.0.6): o `PedirAparencia` (82) e o
+        // `DefinirAparenciaPublica` (83); o `ChamadaNoutroAparelho` (94), só
+        // às outras conexões da mesma chave; a `AparenciaPublica` (95) e a
+        // `AparenciaPublicaDefinida` (96).
         assert_eq!(
             crate::version::PROTOCOL_VERSION,
             20,
@@ -8051,9 +8081,8 @@ mod mesa_de_texto {
                     // O 19: o dono muda os MODs à distância.
                     "ConjuntoDeModsDefinido",
                     "ConjuntoDeModsRecusado",
-                    // 94: reservado ao «um lugar na chamada» (o 20).
-                    "ReservadoAoUmLugar94",
-                    // O 20: a aparência pública (ADR 0080).
+                    // O 20: um lugar na chamada e a aparência pública (ADR 0080).
+                    "ChamadaNoutroAparelho",
                     "AparenciaPublica",
                     "AparenciaPublicaDefinida"
                 ][..]
@@ -9156,7 +9185,8 @@ mod a_nuvem {
     fn todas_sao_do_15_e_o_15_e_o_desta_build() {
         // O 15 nunca saiu: a 2.0 fala o 16, que o contém (ADR 0076), e a
         // lista de quem tem a chave, o 17, o banner do servidor, o 18, e o
-        // dono mudando os MODs à distância, o 19, e a aparência pública, o 20.
+        // dono mudando os MODs à distância, o 19, e a aparência pública e um
+        // lugar na chamada, o 20.
         assert_eq!(PROTOCOL_VERSION, 20);
         for m in do_cliente() {
             assert_eq!(desde_do_cliente(&m), 15, "{m:?}");

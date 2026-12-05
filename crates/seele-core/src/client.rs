@@ -4007,10 +4007,30 @@ mod quem_atendeu_e_conferido_antes_do_hello {
 /// desenvolvimento se anunciando como `0.10.5` é pior que um que se anuncia
 /// como local, porque o primeiro mente para quem está lendo o registro de um
 /// servidor tentando descobrir quem está com qual build.
+///
+/// **E o sistema, entre parênteses** (2.0.6, um lugar na chamada): `2.0.6
+/// (macOS)`. É por ele que o servidor chama este aparelho de «app no Mac»
+/// quando a mesma conta, noutro aparelho, vai entrar na chamada
+/// (`seele_server::server::nome_do_aparelho`). O número continua primeiro, e
+/// um servidor anterior só o escreve no registro.
 fn quem_sou_eu() -> &'static str {
-    match option_env!("SEELE_VERSAO") {
-        Some(versao) => versao,
-        None => "connection/local",
+    static APRESENTACAO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    APRESENTACAO.get_or_init(|| {
+        let versao = option_env!("SEELE_VERSAO").unwrap_or("connection/local");
+        format!("{versao} ({})", sistema_deste_build())
+    })
+}
+
+/// O sistema para o qual este build foi compilado, como a pessoa o chama.
+const fn sistema_deste_build() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macOS"
+    } else if cfg!(target_os = "windows") {
+        "Windows"
+    } else if cfg!(target_os = "linux") {
+        "Linux"
+    } else {
+        "outro"
     }
 }
 
@@ -4034,8 +4054,17 @@ mod como_este_build_se_apresenta {
         // Com a variável posta pelo empacotamento, sai o número — e aí este
         // teste não roda, porque quem empacota não roda testes.
         if option_env!("SEELE_VERSAO").is_none() {
-            assert_eq!(super::quem_sou_eu(), "connection/local");
+            assert!(super::quem_sou_eu().starts_with("connection/local ("));
         }
+    }
+
+    #[test]
+    fn a_apresentacao_diz_o_sistema_para_o_servidor_nomear_o_aparelho() {
+        let apresentacao = super::quem_sou_eu();
+        assert!(
+            apresentacao.ends_with(&format!("({})", super::sistema_deste_build())),
+            "{apresentacao}"
+        );
     }
 }
 

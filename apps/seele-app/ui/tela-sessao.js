@@ -703,6 +703,9 @@ function desenhar(snapshot) {
   desenharAvisoDeFone(snapshot);
   desenharAvisoDoMicrofonePorVoz(snapshot);
   desenharAberturaDoAudio(snapshot);
+  // Um lugar na chamada (protocolo 20): este aparelho foi tirado da chamada
+  // porque a mesma conta entrou por outro (`camada-outro-aparelho.js`).
+  if (typeof desenharChamadaTirada === "function") desenharChamadaTirada(snapshot);
   // O palco dos MODs sobre a chamada, também com a chamada escondida: sair da
   // sala o desmonta, e é este desenho que vê a sala mudar (`tela-chamada.js`).
   if (typeof desenharOPalcoDosMods === "function") desenharOPalcoDosMods(snapshot);
@@ -6194,6 +6197,16 @@ async function alternarCanal(evento) {
             return;
           }
         }
+        // **Um lugar na chamada** (protocolo 20, como o Discord): com a mesma
+        // conta na chamada noutro aparelho, entrar aqui o tira dela, e a
+        // pessoa decide antes (`camada-outro-aparelho.js`). O servidor faz a
+        // troca; cancelar deixa tudo onde estava.
+        if (
+          typeof perguntarAntesDeTomarAChamada === "function" &&
+          !(await perguntarAntesDeTomarAChamada(desenhado, voice_room))
+        ) {
+          return;
+        }
         const senha = pedeSenha ? await CASCA.pedirSenhaDaSala(destino?.name ?? "") : null;
         if (pedeSenha && senha === null) return;
         // A senha errada e a falta de permissão só o servidor daqui diz, e
@@ -6802,6 +6815,8 @@ async function ejetar() {
   $("aviso-audio").hidden = true;
   // E a do microfone por voz, pela mesma razão: ela é da sala em que se estava.
   $("aviso-microfone").hidden = true;
+  // E a da chamada tirada por outro aparelho, com a pergunta, se aberta.
+  if (typeof esquecerAChamadaTirada === "function") esquecerAChamadaTirada();
   document.body.classList.remove("na-bateria");
   // A gaveta pela mesma razão que a moderação: aberta, ela voltaria por cima
   // da próxima sessão com a lista de salas da anterior ainda desenhada.

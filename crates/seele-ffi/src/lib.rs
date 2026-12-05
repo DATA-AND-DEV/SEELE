@@ -5421,6 +5421,8 @@ impl Connection {
             icone_animado_do_servidor: sala.icone_animado_do_servidor,
             aparencia_publica: sala.aparencia_publica,
             teto_da_tela: sala.teto_da_tela,
+            chamada_noutro_aparelho: sala.chamada_noutro_aparelho,
+            chamada_tirada: sala.chamada_tirada,
             telemetry: Telemetry {
                 rtt_ms,
                 // O jitter que a pessoa quer saber é o de chegada, medido

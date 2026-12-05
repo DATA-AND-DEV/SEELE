@@ -374,6 +374,24 @@ pub enum Event {
         /// Which of the enumerated reasons to send them.
         reason: seele_proto::control::DisconnectReason,
     },
+    /// **A chamada desta conta mudou de aparelho, de sala, ou acabou** (um
+    /// lugar na chamada). Endereçado à pessoa e entregue a todos, como o
+    /// [`Self::SessionEnded`]; cada conexão da pessoa o atende no laço da
+    /// sessão, porque só ela sabe se é a conexão da chamada, a que acabou de
+    /// ser tirada dela, ou outra.
+    ChamadaDaConta {
+        /// De quem.
+        person: PersonId,
+        /// A conexão que está na chamada agora, ou `None` se a conta saiu da
+        /// chamada de vez.
+        sessao: Option<SessionId>,
+        /// A sala em que ela está, ou `None`.
+        voice_room: Option<VoiceRoomId>,
+        /// O nome do aparelho da conexão da chamada (vazio sem chamada).
+        aparelho: String,
+        /// A conexão que estava na chamada e foi tirada dela por esta entrada.
+        tirada: Option<SessionId>,
+    },
     /// An operator moved a person into a voice room.
     PersonMoved {
         /// Who.
@@ -930,6 +948,13 @@ struct ReservedSlot {
 #[derive(Debug, Default)]
 pub struct Slots {
     reserved: HashMap<PersonId, ReservedSlot>,
+    /// **De que aparelho é cada assento guardado** (um lugar na chamada): o
+    /// nome que [`nome_do_aparelho`] deu à conexão que caiu. O assento volta
+    /// para o mesmo aparelho, e não para outro da mesma conta: sem isto,
+    /// abrir o servidor no celular nos cinco minutos seguintes a fechar o app
+    /// no computador entrava na chamada sozinho. Sem nome guardado, vale como
+    /// antes.
+    aparelhos: HashMap<PersonId, String>,
 }
 
 impl Slots {
@@ -942,6 +967,7 @@ impl Slots {
         ssrc: Ssrc,
         now: Instant,
     ) {
+        self.aparelhos.remove(&person);
         self.reserved.insert(
             person,
             ReservedSlot {
@@ -965,6 +991,36 @@ impl Slots {
         }
         self.reserved.remove(&person);
         Some((slot.voice_room, slot.ssrc))
+    }
+
+    /// Diz de que aparelho é o assento guardado agora para esta pessoa. Ver
+    /// [`Self::reclaim_do_aparelho`].
+    pub fn lembrar_o_aparelho(&mut self, person: PersonId, aparelho: String) {
+        if self.reserved.contains_key(&person) {
+            self.aparelhos.insert(person, aparelho);
+        }
+    }
+
+    /// [`Self::reclaim`], **só para o mesmo aparelho** que guardou o assento.
+    ///
+    /// Outro aparelho da mesma conta não o resgata, e o assento continua
+    /// guardado para quem caiu: entrar na chamada por ele é decisão da
+    /// pessoa, que aperta ENTRAR e vê a pergunta de sempre.
+    pub fn reclaim_do_aparelho(
+        &mut self,
+        person: PersonId,
+        aparelho: &str,
+        now: Instant,
+    ) -> Option<(VoiceRoomId, Ssrc)> {
+        if self
+            .aparelhos
+            .get(&person)
+            .is_some_and(|guardado| guardado != aparelho)
+        {
+            return None;
+        }
+        self.aparelhos.remove(&person);
+        self.reclaim(person, now)
     }
 
     /// Joga fora o assento guardado para esta pessoa **por outra conexão**, e diz
@@ -1013,6 +1069,64 @@ pub struct Occupant {
     /// 15 s: o desmonte era chaveado por pessoa e nunca perguntava se aquela
     /// pessoa ainda era dele. Ver `desassentar` em `crate::session`.
     pub sessao: SessionId,
+    /// **Como chamar o aparelho desta conexão** («app no Mac», «navegador»),
+    /// deduzido do `client` do `Hello` por [`nome_do_aparelho`].
+    ///
+    /// É o que o outro aparelho da mesma conta mostra antes de tirar este da
+    /// chamada: «Você está na chamada em outro aparelho (app no Mac).». Vazio
+    /// quando não se sabe.
+    pub aparelho: String,
+}
+
+/// **Como chamar um aparelho**, pelo que o cliente disse de si no `Hello`.
+///
+/// O app diz a versão e, desde a 2.0.6, o sistema entre parênteses
+/// (`seele_core::client::quem_sou_eu`); o navegador diz `navegador/<versão>`.
+/// Um app anterior diz só a versão, e vira «app». Nada aqui é segredo nem
+/// prova nada: é um rótulo para a pessoa reconhecer o próprio aparelho.
+#[must_use]
+pub fn nome_do_aparelho(client: &str) -> String {
+    let minusculo = client.to_lowercase();
+    let nome = if minusculo.starts_with("navegador") {
+        "navegador"
+    } else if minusculo.contains("windows") {
+        "app no Windows"
+    } else if minusculo.contains("macos") {
+        "app no Mac"
+    } else if minusculo.contains("linux") {
+        "app no Linux"
+    } else {
+        "app"
+    };
+    nome.to_owned()
+}
+
+/// **Quem fala pela pessoa** neste servidor, entre as conexões dela.
+///
+/// A mesma conta pode estar aqui por vários aparelhos ao mesmo tempo, e para
+/// os outros ela é uma pessoa só. Na voz, na câmera e na tela ela está num
+/// aparelho só (como no Discord), e é **esse** que responde por ela: o que
+/// está sentado numa sala (`sessao_da_chamada`, lida da [`Occupancy`]). Fora
+/// de qualquer sala, responde a conexão mais nova, a vigente de
+/// [`Presentes`] — que era a regra inteira antes de haver dois aparelhos.
+///
+/// Uma regra só para as perguntas que dependiam de «qual conexão»: o estado
+/// publicado (`PersonState`: falando, mudo, sinal), a mudança de sala feita
+/// por um operador, a abertura de uma tela e o desmonte do que é da pessoa
+/// inteira. Antes, todas perguntavam só pela vigente, e o aparelho que estava
+/// na chamada perdia a autoridade no instante em que a mesma conta abria o
+/// servidor em outro aparelho só para ler o texto.
+#[must_use]
+pub fn fala_pela_pessoa(
+    presentes: &Presentes,
+    sessao_da_chamada: Option<SessionId>,
+    person: PersonId,
+    sessao: SessionId,
+) -> bool {
+    match sessao_da_chamada {
+        Some(da_chamada) => da_chamada == sessao,
+        None => presentes.e_a_vigente(person, sessao),
+    }
 }
 
 /// Quem está conectado neste servidor agora, sentado numa sala ou não.
@@ -1031,6 +1145,22 @@ pub struct Occupant {
 #[derive(Debug, Default)]
 pub struct Presentes {
     por_person: HashMap<PersonId, Occupant>,
+    /// **As outras conexões vivas de quem está presente**: a mesma conta em
+    /// outros aparelhos, da mais velha para a mais nova. Quem fica em
+    /// `por_person` é a mais nova (a vigente); quando ela sai, a mais nova
+    /// destas toma o lugar, e a pessoa só sai dos presentes — e o
+    /// `PersonGone` só é difundido — quando a última conexão dela acaba.
+    ///
+    /// Também guarda, por alguns segundos, a conexão velha de uma queda
+    /// silenciosa (viva para o servidor até o `IDLE_TIMEOUT`): ela não
+    /// escreve nada aqui, e sai quando o desmonte dela chega.
+    outras: HashMap<PersonId, Vec<Occupant>>,
+    /// **A última conexão desta pessoa a chegar**, que a promoção de
+    /// [`Presentes::saiu`] não muda. É a pergunta da reserva de assento
+    /// ([`reservar_o_assento_da_carencia`]): uma conexão velha promovida a
+    /// vigente porque a nova saiu pode ser a de uma queda silenciosa, morta
+    /// para a pessoa e viva para o servidor, e não pode gravar reserva.
+    ultima_chegada: HashMap<PersonId, SessionId>,
     /// **Por qual ponte cada presente entrou** (protocolo 14, ADR 0074): o
     /// nome do amigo, de quem a conexão vigente declarou. Sai junto com a
     /// pessoa ([`Presentes::saiu`]).
@@ -1068,7 +1198,29 @@ impl Presentes {
     /// sem isso os guardas continuariam passando enquanto apontam para a
     /// conexão errada.
     pub fn chegou(&mut self, quem: Occupant) -> bool {
-        self.por_person.insert(quem.person, quem).is_none()
+        let person = quem.person;
+        let sessao = quem.sessao;
+        self.ultima_chegada.insert(person, sessao);
+        match self.por_person.insert(person, quem) {
+            None => true,
+            Some(anterior) => {
+                // A conexão anterior **continua viva** — outro aparelho da
+                // mesma conta, ou a velha de uma queda silenciosa que ainda
+                // não foi desmontada. Guardada para que, se a nova sair
+                // primeiro, a pessoa continue presente por ela.
+                if anterior.sessao != sessao {
+                    self.outras.entry(person).or_default().push(anterior);
+                }
+                false
+            }
+        }
+    }
+
+    /// Quantas conexões vivas esta pessoa tem aqui agora.
+    #[must_use]
+    pub fn conexoes(&self, person: PersonId) -> usize {
+        usize::from(self.por_person.contains_key(&person))
+            + self.outras.get(&person).map_or(0, Vec::len)
     }
 
     /// Tira alguém, e diz se havia o que tirar — **se a sessão for a dele**.
@@ -1096,14 +1248,41 @@ impl Presentes {
     /// conferência de `ssrc` em vez de conviver com ela, porque [`SessionId`] é o
     /// identificador que todo o desmonte já carrega — inclusive onde não há
     /// `ssrc` à mão, como nas telas e nas reservas de assento.
+    ///
+    /// # E com a mesma conta em outro aparelho
+    ///
+    /// Sair a vigente não tira a pessoa quando ela tem outra conexão viva
+    /// (outro aparelho): a mais nova das outras passa a ser a vigente, e a
+    /// resposta é `false` — ninguém recebe `PersonGone` de alguém que continua
+    /// aqui. Sair uma das outras só a apaga da lista. Antes disto a pessoa
+    /// sumia da lista de todo mundo ao fechar o app num aparelho, com o outro
+    /// ainda conectado (medido em `medida_da_mesma_conta`, na 2.0.5).
     pub fn saiu(&mut self, person: PersonId, sessao: SessionId) -> bool {
         match self.por_person.get(&person) {
             Some(quem) if quem.sessao == sessao => {
-                self.por_person.remove(&person);
-                self.pontes.remove(&person);
-                true
+                let seguinte = self.outras.get_mut(&person).and_then(Vec::pop);
+                if self.outras.get(&person).is_some_and(Vec::is_empty) {
+                    self.outras.remove(&person);
+                }
+                if let Some(seguinte) = seguinte {
+                    self.por_person.insert(person, seguinte);
+                    false
+                } else {
+                    self.por_person.remove(&person);
+                    self.pontes.remove(&person);
+                    self.ultima_chegada.remove(&person);
+                    true
+                }
             }
-            _ => false,
+            _ => {
+                if let Some(outras) = self.outras.get_mut(&person) {
+                    outras.retain(|outra| outra.sessao != sessao);
+                    if outras.is_empty() {
+                        self.outras.remove(&person);
+                    }
+                }
+                false
+            }
         }
     }
 
@@ -1152,6 +1331,19 @@ impl Presentes {
             .is_some_and(|quem| quem.sessao == sessao)
     }
 
+    /// Se esta sessão é a **última conexão desta pessoa a chegar**, viva.
+    ///
+    /// Igual a [`Self::e_a_vigente`] enquanto ninguém sai. Difere depois que a
+    /// mais nova sai e uma mais velha é promovida: a promovida passa a ser a
+    /// vigente (responde pela pessoa), mas não a última a chegar — e é só a
+    /// última a chegar que reserva assento ao cair. A promovida pode ser a
+    /// conexão de uma queda silenciosa, e a reserva dela re-sentaria quem
+    /// saiu da sala de propósito pela conexão nova.
+    #[must_use]
+    pub fn e_a_ultima_chegada(&self, person: PersonId, sessao: SessionId) -> bool {
+        self.ultima_chegada.get(&person) == Some(&sessao) && self.e_a_vigente(person, sessao)
+    }
+
     /// Se esta pessoa tem **alguma** conexão viva, seja ela qual for.
     ///
     /// Diferente de [`Presentes::e_a_vigente`], que pergunta por uma sessão
@@ -1190,7 +1382,7 @@ pub fn reservar_o_assento_da_carencia(
     ssrc: Ssrc,
     now: Instant,
 ) -> bool {
-    if !presentes.e_a_vigente(person, sessao) {
+    if !presentes.e_a_ultima_chegada(person, sessao) {
         return false;
     }
     slots.reserve(person, sessao, voice_room, ssrc, now);
@@ -1271,15 +1463,20 @@ pub enum AberturaDeTela {
 /// mesma razão de [`reservar_o_assento_da_carencia`]: um guarda dentro de uma
 /// função que só roda com servidor, QUIC e relógio de verdade é um guarda que
 /// nenhum teste alcança.
+///
+/// **Com a mesma conta em dois aparelhos**, quem abre a tela é o aparelho que
+/// está na chamada ([`fala_pela_pessoa`]), mesmo que outro aparelho tenha
+/// conectado depois dele: `sessao_da_chamada` é a da [`Occupancy`].
 pub fn comecar_a_tela_da_conexao_vigente(
     presentes: &Presentes,
+    sessao_da_chamada: Option<SessionId>,
     telas: &mut Telas,
     voice_room: VoiceRoomId,
     person: PersonId,
     sessao: SessionId,
     screen: ScreenId,
 ) -> AberturaDeTela {
-    if !presentes.e_a_vigente(person, sessao) {
+    if !fala_pela_pessoa(presentes, sessao_da_chamada, person, sessao) {
         return AberturaDeTela::DeConexaoVelha;
     }
     AberturaDeTela::Aberta {
@@ -1304,13 +1501,17 @@ pub fn comecar_a_tela_da_conexao_vigente(
 /// «não é a vigente» para a única conexão que existe. A pergunta é desta porta —
 /// a do anúncio que chega de fora —, e é só aqui que há duas conexões possíveis
 /// para a mesma pessoa.
+///
+/// Com a mesma conta em dois aparelhos, quem é movido é o aparelho que está na
+/// chamada ([`fala_pela_pessoa`]); fora de sala, o mais novo.
 #[must_use]
 pub fn a_mudanca_de_sala_e_desta_conexao(
     presentes: &Presentes,
+    sessao_da_chamada: Option<SessionId>,
     person: PersonId,
     sessao: SessionId,
 ) -> bool {
-    presentes.e_a_vigente(person, sessao)
+    fala_pela_pessoa(presentes, sessao_da_chamada, person, sessao)
 }
 
 /// Who is in which voice room at this moment.
@@ -1526,10 +1727,28 @@ impl Occupancy {
     /// trocam de sala sem redeclarar nada.
     #[must_use]
     pub fn onde_esta(&self, person: PersonId) -> Option<VoiceRoomId> {
-        self.by_voice_room
-            .iter()
-            .find(|(_, seated)| seated.iter().any(|occupant| occupant.person == person))
-            .map(|(voice_room, _)| *voice_room)
+        self.assento_de(person).map(|(voice_room, _)| voice_room)
+    }
+
+    /// Onde esta pessoa está sentada e **por qual conexão**, se está.
+    #[must_use]
+    pub fn assento_de(&self, person: PersonId) -> Option<(VoiceRoomId, Occupant)> {
+        self.by_voice_room.iter().find_map(|(voice_room, seated)| {
+            seated
+                .iter()
+                .find(|occupant| occupant.person == person)
+                .map(|occupant| (*voice_room, occupant.clone()))
+        })
+    }
+
+    /// Qual conexão desta pessoa está na chamada, se alguma.
+    ///
+    /// A ocupação já guarda a sessão de cada assento, e uma pessoa se senta
+    /// num lugar só ([`Self::seat`] derruba o anterior): é daqui que sai a
+    /// resposta de [`fala_pela_pessoa`], sem uma tabela a mais.
+    #[must_use]
+    pub fn sessao_da_chamada(&self, person: PersonId) -> Option<SessionId> {
+        self.assento_de(person).map(|(_, occupant)| occupant.sessao)
     }
 
     /// Everybody seated anywhere, with the voice room they are seated in.
@@ -2236,6 +2455,7 @@ mod tests {
             nickname: nickname.to_owned(),
             ssrc: Ssrc(u32::try_from(person * 10).expect("ssrc")),
             sessao,
+            aparelho: String::new(),
         }
     }
 
@@ -2407,7 +2627,11 @@ mod tests {
         let mut presentes = Presentes::default();
         assert!(presentes.chegou(sentado(1, "marcela", SessionId(7))));
         assert!(!presentes.chegou(sentado(1, "marcela", SessionId(8))));
-        assert!(presentes.saiu(PersonId(1), SessionId(8)));
+        // A 7 ainda conta como viva para o servidor (pode ser outro aparelho
+        // da mesma conta), então a pessoa continua presente e a 7 é promovida
+        // a vigente. Isso não pode bastar para ela reservar assento.
+        assert!(!presentes.saiu(PersonId(1), SessionId(8)));
+        assert!(presentes.e_a_vigente(PersonId(1), SessionId(7)));
 
         let mut slots = Slots::default();
         assert!(
@@ -2536,6 +2760,168 @@ mod tests {
     }
 
     #[test]
+    fn a_mesma_conta_em_dois_aparelhos_continua_presente_ate_o_ultimo_sair() {
+        // Um lugar na chamada: a mesma chave em dois aparelhos é uma pessoa só
+        // para os outros, e fechar um deles não a tira da lista. Na 2.0.5 o
+        // `saiu` da conexão mais nova tirava a pessoa e o `PersonGone` a
+        // apagava da lista de todo mundo com o outro aparelho ainda conectado.
+        let mut presentes = Presentes::default();
+        assert!(presentes.chegou(sentado(1, "marcela", SessionId(7))));
+        assert!(
+            !presentes.chegou(sentado(1, "marcela", SessionId(8))),
+            "o segundo aparelho foi anunciado como chegada nova: a lista de \
+             todo mundo ganharia a mesma pessoa duas vezes"
+        );
+        assert_eq!(presentes.conexoes(PersonId(1)), 2);
+        assert_eq!(
+            presentes.todos().len(),
+            1,
+            "a mesma pessoa duas vezes na lista"
+        );
+
+        assert!(
+            !presentes.saiu(PersonId(1), SessionId(8)),
+            "fechar o aparelho mais novo tirou a pessoa, e o outro continua conectado"
+        );
+        assert!(presentes.esta_presente(PersonId(1)));
+        assert!(presentes.e_a_vigente(PersonId(1), SessionId(7)));
+        assert_eq!(presentes.conexoes(PersonId(1)), 1);
+        assert!(
+            presentes.saiu(PersonId(1), SessionId(7)),
+            "o último aparelho saiu e a pessoa ficou na lista"
+        );
+        assert!(!presentes.esta_presente(PersonId(1)));
+
+        // E na outra ordem: o mais velho sai primeiro, e nada muda para ninguém.
+        assert!(presentes.chegou(sentado(1, "marcela", SessionId(9))));
+        assert!(!presentes.chegou(sentado(1, "marcela", SessionId(10))));
+        assert!(!presentes.saiu(PersonId(1), SessionId(9)));
+        assert!(presentes.e_a_vigente(PersonId(1), SessionId(10)));
+        assert_eq!(presentes.conexoes(PersonId(1)), 1);
+        assert!(presentes.saiu(PersonId(1), SessionId(10)));
+    }
+
+    #[test]
+    fn quem_fala_pela_pessoa_e_o_aparelho_da_chamada() {
+        // A chamada está no aparelho mais velho (7); o mais novo (8) abriu o
+        // servidor só para ler. Quem publica o estado, abre a tela e é movido
+        // é o 7, e não a vigente.
+        let mut presentes = Presentes::default();
+        assert!(presentes.chegou(sentado(1, "marcela", SessionId(7))));
+        assert!(!presentes.chegou(sentado(1, "marcela", SessionId(8))));
+        assert!(fala_pela_pessoa(
+            &presentes,
+            Some(SessionId(7)),
+            PersonId(1),
+            SessionId(7)
+        ));
+        assert!(!fala_pela_pessoa(
+            &presentes,
+            Some(SessionId(7)),
+            PersonId(1),
+            SessionId(8)
+        ));
+        // Fora de sala, a vigente, como antes.
+        assert!(fala_pela_pessoa(
+            &presentes,
+            None,
+            PersonId(1),
+            SessionId(8)
+        ));
+        assert!(!fala_pela_pessoa(
+            &presentes,
+            None,
+            PersonId(1),
+            SessionId(7)
+        ));
+
+        let mut telas = Telas::default();
+        assert_eq!(
+            comecar_a_tela_da_conexao_vigente(
+                &presentes,
+                Some(SessionId(7)),
+                &mut telas,
+                VoiceRoomId(1),
+                PersonId(1),
+                SessionId(7),
+                ScreenId(2),
+            ),
+            AberturaDeTela::Aberta { substituida: None },
+            "o aparelho que está na chamada não pôde abrir a tela porque outro \
+             aparelho da mesma conta conectou depois dele"
+        );
+        assert_eq!(
+            comecar_a_tela_da_conexao_vigente(
+                &presentes,
+                Some(SessionId(7)),
+                &mut telas,
+                VoiceRoomId(1),
+                PersonId(1),
+                SessionId(8),
+                ScreenId(3),
+            ),
+            AberturaDeTela::DeConexaoVelha,
+            "o aparelho fora da chamada tomou a tela do que está nela"
+        );
+    }
+
+    #[test]
+    fn o_occupancy_diz_qual_conexao_esta_na_chamada() {
+        let mut occupancy = Occupancy::default();
+        assert_eq!(occupancy.sessao_da_chamada(PersonId(1)), None);
+        occupancy.seat(VoiceRoomId(2), sentado(1, "marcela", SessionId(7)));
+        assert_eq!(occupancy.sessao_da_chamada(PersonId(1)), Some(SessionId(7)));
+        // O outro aparelho entra: o assento muda de conexão, e de sala junto.
+        let saiu_de = occupancy.seat(VoiceRoomId(3), sentado(1, "marcela", SessionId(8)));
+        assert_eq!(saiu_de, vec![VoiceRoomId(2)]);
+        assert_eq!(occupancy.sessao_da_chamada(PersonId(1)), Some(SessionId(8)));
+        assert_eq!(occupancy.onde_esta(PersonId(1)), Some(VoiceRoomId(3)));
+        assert_eq!(
+            occupancy.quantos(VoiceRoomId(3)),
+            1,
+            "a conta sentada duas vezes"
+        );
+    }
+
+    #[test]
+    fn o_assento_guardado_volta_para_o_mesmo_aparelho_e_nao_para_outro() {
+        let agora = Instant::now();
+        let mut slots = Slots::default();
+        slots.reserve(PersonId(1), SessionId(7), VoiceRoomId(3), Ssrc(70), agora);
+        slots.lembrar_o_aparelho(PersonId(1), "app no Mac".into());
+        assert_eq!(
+            slots.reclaim_do_aparelho(PersonId(1), "navegador", agora),
+            None,
+            "abrir o servidor no navegador entrou sozinho na chamada que o app deixou"
+        );
+        assert_eq!(
+            slots.held(),
+            1,
+            "o outro aparelho gastou o assento de quem caiu"
+        );
+        assert_eq!(
+            slots.reclaim_do_aparelho(PersonId(1), "app no Mac", agora),
+            Some((VoiceRoomId(3), Ssrc(70)))
+        );
+        // Sem nome guardado, como antes: qualquer conexão da pessoa resgata.
+        slots.reserve(PersonId(2), SessionId(8), VoiceRoomId(3), Ssrc(80), agora);
+        assert_eq!(
+            slots.reclaim_do_aparelho(PersonId(2), "navegador", agora),
+            Some((VoiceRoomId(3), Ssrc(80)))
+        );
+    }
+
+    #[test]
+    fn o_nome_do_aparelho_sai_do_que_o_cliente_disse() {
+        assert_eq!(nome_do_aparelho("navegador/2.0.6"), "navegador");
+        assert_eq!(nome_do_aparelho("2.0.6 (macOS)"), "app no Mac");
+        assert_eq!(nome_do_aparelho("2.0.6 (Windows)"), "app no Windows");
+        assert_eq!(nome_do_aparelho("2.0.6 (Linux)"), "app no Linux");
+        assert_eq!(nome_do_aparelho("2.0.5"), "app");
+        assert_eq!(nome_do_aparelho(""), "app");
+    }
+
+    #[test]
     fn a_mudanca_de_sala_anunciada_nao_e_respondida_pela_conexao_velha() {
         // `Event::PersonMoved` chega a **todas** as conexões da pessoa movida, e
         // a resposta a ele — `session::assentar` — tira a pessoa de toda sala
@@ -2548,7 +2934,7 @@ mod tests {
         assert!(!presentes.chegou(sentado(10, "marcela", SessionId(8))));
 
         assert!(
-            !a_mudanca_de_sala_e_desta_conexao(&presentes, PersonId(10), SessionId(7)),
+            !a_mudanca_de_sala_e_desta_conexao(&presentes, None, PersonId(10), SessionId(7)),
             "a conexão velha respondeu à mudança de sala e vai desmontar a sala \
              da conexão nova para sentar com o canal dela, que já morreu"
         );
@@ -2557,6 +2943,7 @@ mod tests {
         // alguém por moderação.
         assert!(a_mudanca_de_sala_e_desta_conexao(
             &presentes,
+            None,
             PersonId(10),
             SessionId(8)
         ));
@@ -2578,6 +2965,7 @@ mod tests {
         assert_eq!(
             comecar_a_tela_da_conexao_vigente(
                 &presentes,
+                None,
                 &mut telas,
                 VoiceRoomId(1),
                 PersonId(10),
@@ -2590,6 +2978,7 @@ mod tests {
         assert_eq!(
             comecar_a_tela_da_conexao_vigente(
                 &presentes,
+                None,
                 &mut telas,
                 VoiceRoomId(1),
                 PersonId(10),
@@ -2614,6 +3003,7 @@ mod tests {
         assert_eq!(
             comecar_a_tela_da_conexao_vigente(
                 &presentes,
+                None,
                 &mut telas,
                 VoiceRoomId(1),
                 PersonId(10),

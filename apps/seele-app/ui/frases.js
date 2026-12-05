@@ -6039,3 +6039,33 @@ const FRASES_DO_CEGO = Object.freeze({
     IdentidadeTrocada: "A mesma pessoa aparece com identidades diferentes.",
   }),
 });
+
+/**
+ * **Um lugar na chamada** (`camada-outro-aparelho.js`; protocolo 20). A mesma
+ * conta entra no servidor por vários aparelhos ao mesmo tempo, como no
+ * Discord, e na chamada fica em um só. Pedido do dono: entrar por este
+ * aparelho com a conta na chamada noutro pergunta antes («avisa que o outro
+ * vai ser desconectado da chamada»), e o aparelho tirado diz que foi tirado,
+ * com o caminho de volta.
+ *
+ * `aparelho` é o nome que o servidor deu ao outro («app no Mac»,
+ * «navegador»); sem nome, a frase fica sem os parênteses.
+ */
+const FRASES_DO_OUTRO_APARELHO = Object.freeze({
+  rotulo: "Chamada",
+  titulo: (aparelho) =>
+    aparelho ? `Você está na chamada em outro aparelho (${aparelho}).` : "Você está na chamada em outro aparelho.",
+  explicacao: "Entrar aqui tira o outro da chamada.",
+  entrarAqui: "Entrar aqui",
+  cancelar: "Cancelar",
+  // A faixa do aparelho que foi tirado.
+  tirada: "Você entrou na chamada em outro aparelho.",
+  voltarParaCa: "Voltar para cá",
+  dispensar: "dispensar",
+  // A entrada sozinha da ligação não tira a conta de outro aparelho: quem
+  // decide é a pessoa, pelo ENTRAR NA SALA (que pergunta).
+  entradaSozinha: (aparelho) =>
+    aparelho
+      ? `Você já está nesta chamada em outro aparelho (${aparelho}). Toque em «Entrar na sala» para trazê-la para cá.`
+      : "Você já está nesta chamada em outro aparelho. Toque em «Entrar na sala» para trazê-la para cá.",
+});
