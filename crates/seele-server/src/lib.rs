@@ -174,6 +174,11 @@ pub struct ServerConfig {
     /// ouviu falar de MOD não deve ganhar uma thread de interpretador por
     /// existir. ADR 0045.
     pub mods_dir: Option<RaizesDosMods>,
+    /// De onde o dono, à distância, faz este servidor buscar os MODs
+    /// (protocolo 19): o catálogo do SEELE com a chave embutida, e outro só
+    /// nos testes. Sem flag no `seeled`, de propósito. Ver
+    /// [`mods::a_distancia::FonteDoCatalogo`].
+    pub catalogo_de_mods: mods::a_distancia::FonteDoCatalogo,
     /// What this server is called.
     pub name: String,
     /// Where to listen. UDP; QUIC needs no second port.
@@ -377,6 +382,7 @@ impl Default for ServerConfig {
             // Sem MODs por padrão: uma thread de interpretador é caro demais
             // para um servidor que nunca ouviu falar deles. ADR 0045.
             mods_dir: None,
+            catalogo_de_mods: mods::a_distancia::FonteDoCatalogo::default(),
             anexos: None,
             perfis: None,
             caminho_bps: None,
@@ -938,6 +944,9 @@ impl Daemon {
             .map(|nuvem| crate::nuvem::Nuvem::iniciar(nuvem, events.subscribe()));
         let server = Arc::new(server::Server {
             mods_dir: config.mods_dir.clone(),
+            conjunto_a_distancia: mods::a_distancia::ConjuntoADistancia::com_a_fonte(
+                config.catalogo_de_mods.clone(),
+            ),
             persistence,
             events,
             writes,

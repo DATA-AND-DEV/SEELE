@@ -57,6 +57,7 @@ async fn main() -> Result<()> {
     let mut nuvem = None;
     let mut cego = false;
     let mut anunciar = false;
+    let mut mods = None;
     let mut posicionais = Vec::new();
     let mut resto = argumentos.iter();
     while let Some(argumento) = resto.next() {
@@ -71,6 +72,16 @@ async fn main() -> Result<()> {
             // pelo código e pelo nome. Sem a flag, nenhum pacote sai daqui
             // para ponto de encontro nenhum.
             anunciar = true;
+        } else if argumento == "--mods" {
+            // Os MODs deste servidor (ADR 0045), na pasta dada: os pacotes em
+            // `<pasta>/mod-packages/<hash>` e os dados de cada MOD em
+            // `<pasta>/mod-data/<id>`, o arranjo da pasta do app. Sem a flag,
+            // MODs desligados, como sempre: o `seeled` de quem não a usa não
+            // ganha thread de interpretador nem caminho de instalação. Com ela,
+            // o dono liga e desliga MODs do app, à distância (protocolo 19).
+            mods = Some(std::path::PathBuf::from(
+                resto.next().context("`--mods` precisa da pasta dos MODs")?,
+            ));
         } else if argumento == "--cego" {
             // O servidor cego (ADR 0076): nasce cego, gravado no banco.
             cego = true;
@@ -108,6 +119,7 @@ async fn main() -> Result<()> {
         proprietario,
         nuvem: nuvem.map(conferir_a_nuvem).transpose()?,
         cego,
+        mods_dir: mods.map(|pasta| pasta_dos_mods(&pasta)).transpose()?,
         ..seele_server::ServerConfig::default()
     };
 
@@ -381,6 +393,7 @@ fn uso() {
     println!("  seeled --nuvem <arquivo>       a voz e a tela pela nuvem (o arquivo da Cloudflare do app)");
     println!("  seeled --cego                  nasce cego: o conteúdo chega cifrado e a máquina não lê (ADR 0076)");
     println!("  seeled --anunciar              anuncia o servidor no ponto, para o código e o nome o acharem (ADR 0079)");
+    println!("  seeled --mods <pasta>          liga os MODs, guardados nesta pasta; o dono os muda pelo app");
     println!("  seeled senha <senha>           exige esta senha para entrar");
     println!("  seeled senha --remover         volta a aceitar qualquer um");
     println!("  seeled senha --phc-stdin       grava o hash Argon2id lido da entrada padrão");
@@ -404,6 +417,17 @@ fn uso() {
 
 /// Onde o servidor guarda tudo.
 ///
+/// As raízes dos MODs da pasta de `--mods`, criada se faltar: o arranjo da
+/// pasta do app (`instalar::raizes_de_um_mundo`). Uma pasta que não abre é dita
+/// na subida, e não no primeiro MOD que o dono tentar ligar.
+fn pasta_dos_mods(pasta: &std::path::Path) -> Result<seele_server::RaizesDosMods> {
+    let raizes = seele_server::mods::instalar::raizes_de_um_mundo(pasta);
+    std::fs::create_dir_all(raizes.pacotes.join("mod-packages"))
+        .and_then(|()| std::fs::create_dir_all(&raizes.dados))
+        .with_context(|| format!("não consegui preparar a pasta dos MODs {}", pasta.display()))?;
+    Ok(raizes)
+}
+
 /// `$SEELE_DB`, ou `seele.db` na pasta de onde o `seeled` foi executado.
 fn banco() -> seele_server::persistence::Location {
     let caminho = std::env::var("SEELE_DB").unwrap_or_else(|_| "seele.db".to_owned());

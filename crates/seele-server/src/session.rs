@@ -4321,14 +4321,36 @@ async fn run_session(
                             "um DefinirConjuntoDeMods de um par que não negociou o 19: ignorado"
                         );
                     }
-                    // Provisório, até o caminho do catálogo chegar: este
-                    // servidor ainda não muda o conjunto à distância.
-                    ClientMessage::DefinirConjuntoDeMods { .. } => {
-                        escrever!(&ServerMessage::ConjuntoDeModsRecusado {
-                            motivo: seele_proto::conjunto_de_mods::RecusaDoConjunto::SemMods,
-                            mod_id: String::new(),
-                            atual: String::new(),
-                        }).await?;
+                    ClientMessage::DefinirConjuntoDeMods { ligados, base } => {
+                        // **Só o dono declarado** (`--proprietario`, ADR 0064),
+                        // pela impressão provada no aperto de mão: a regra que
+                        // deixa o dono entrar sem o segredo. Um cargo com
+                        // «gerenciar mods» não basta: mudar o conjunto derruba
+                        // todo mundo e decide o que roda nesta máquina.
+                        let dono = {
+                            let guard = server.persistence.lock().await;
+                            crate::cargos::efetivas(&guard, session.person)
+                                .is_ok_and(|efetivas| efetivas.proprietario)
+                        };
+                        if !dono {
+                            tracing::warn!(person = %session.person, "um DefinirConjuntoDeMods de quem não é o dono: recusado");
+                            escrever!(&ServerMessage::ConjuntoDeModsRecusado {
+                                motivo: seele_proto::conjunto_de_mods::RecusaDoConjunto::NaoEODono,
+                                mod_id: String::new(),
+                                atual: String::new(),
+                            }).await?;
+                            continue;
+                        }
+                        // Numa tarefa própria: a busca no catálogo pode levar
+                        // segundos, e este laço não para por ela. A resposta
+                        // volta pela fila de avisos, que só este laço escreve.
+                        tracing::info!(by = %session.person, mods = ligados.len(), "o dono pediu outro conjunto de MODs");
+                        tokio::spawn(crate::mods::a_distancia::atender(
+                            Arc::clone(server),
+                            ligados,
+                            base,
+                            avisos_tx.clone(),
+                        ));
                     }
                     // **O selo do perfil** (protocolo 18). Sem campo de pessoa:
                     // o selo é o de quem está na sessão, como o perfil. O
@@ -5576,6 +5598,18 @@ async fn run_session(
                         // não um motivo.
                         DisconnectReason::Incompatible
                     };
+                    // **A resposta ao dono antes da despedida** (protocolo 19):
+                    // quem mudou o conjunto à distância cai também, e a
+                    // resposta já está na fila (`mods::a_distancia` a põe ali
+                    // com o banco travado, antes de esta leitura acima o
+                    // conseguir). Escrita aqui, ela chega antes da queda, e o
+                    // app grava o sim antes de voltar. Só o que já estava na
+                    // fila; sem esperar por nada.
+                    while let Ok(aviso) = avisos_rx.try_recv() {
+                        if escrever!(&aviso).await.is_err() {
+                            break;
+                        }
+                    }
                     let _ = frame::write_em(
                         &mut send,
                         session.protocol_version,
@@ -9007,6 +9041,7 @@ mod fim_de_tela_por_sessao {
             // pasta, um pedido de MOD é recusado antes de chegar ao runtime, que
             // é a resposta certa para um servidor que não hospeda nenhum.
             mods_dir: None,
+            conjunto_a_distancia: crate::mods::a_distancia::ConjuntoADistancia::default(),
         }
     }
 

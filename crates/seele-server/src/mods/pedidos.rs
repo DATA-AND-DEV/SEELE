@@ -817,6 +817,7 @@ mod tests {
             teto_da_tela: Arc::new(std::sync::Mutex::new(None)),
             selos: Arc::default(),
             mods_dir,
+            conjunto_a_distancia: crate::mods::a_distancia::ConjuntoADistancia::default(),
         })
     }
 

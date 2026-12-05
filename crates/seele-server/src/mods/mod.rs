@@ -27,6 +27,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod a_distancia;
 pub mod anuncio;
 pub mod arquivos;
 pub mod aviso;

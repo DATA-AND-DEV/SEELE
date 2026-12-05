@@ -1709,6 +1709,10 @@ pub struct WriteRequest {
 pub struct Server {
     /// Directory containing enabled MOD packages.
     pub mods_dir: Option<crate::RaizesDosMods>,
+    /// O conjunto de MODs que o dono define à distância (protocolo 19): de
+    /// onde buscar os pacotes e a trava de um pedido por vez. Ver
+    /// [`crate::mods::a_distancia`].
+    pub conjunto_a_distancia: crate::mods::a_distancia::ConjuntoADistancia,
     /// Persistent state. One connection, one mutex — SQLite has one writer.
     pub persistence: Arc<Mutex<Persistence>>,
     /// The event bus.
