@@ -416,7 +416,22 @@ pub async fn serve(
     )
     .await
     {
-        Ok(Ok(provado)) => provado,
+        Ok(Ok(Primeiro::Entrar(provado))) => *provado,
+        // **Só a aparência pública** (ADR 0080): responde, atende os fluxos de
+        // imagem que ela citou, e fecha. Nenhuma sessão, pessoa ou assento.
+        Ok(Ok(Primeiro::Aparencia { versao, ja_tem })) => {
+            let atendido = crate::aparencia_publica::atender(
+                &server,
+                &connection,
+                &mut send,
+                &config.name,
+                versao,
+                &ja_tem,
+            )
+            .await;
+            despedir(&connection, &mut send, b"aparencia").await;
+            return atendido;
+        }
         Ok(Err(failure)) => {
             return recusar_o_aperto(
                 &connection,
@@ -905,13 +920,21 @@ struct Provado {
     material_e2ee: Option<Vec<u8>>,
 }
 
+/// O que o primeiro quadro pediu: entrar, ou só a aparência pública.
+enum Primeiro {
+    /// Um `Hello`, com a chave provada.
+    Entrar(Box<Provado>),
+    /// Um `PedirAparencia` (ADR 0080), no número negociado com a faixa dele.
+    Aparencia { versao: u8, ja_tem: Vec<[u8; 32]> },
+}
+
 async fn handshake(
     send: &mut crate::transporte::Envio,
     recv: &mut crate::transporte::Recebe,
     server: &Server,
     impressao_dtls_do_cliente: &[u8; 32],
     carimbo: &mut u8,
-) -> std::result::Result<Provado, Refusal> {
+) -> std::result::Result<Primeiro, Refusal> {
     // O primeiro quadro, **bruto**: o carimbo é conferido antes do `decode`.
     //
     // O `decode` recusaria um número fora da faixa sem dizer qual veio, e a
@@ -945,6 +968,29 @@ async fn handshake(
             reason: DisconnectReason::ProtocolViolation,
             detail: format!("could not read Hello: {error}"),
         })?;
+
+    // **A aparência pública, no lugar do `Hello`** (ADR 0080): quem só quer
+    // desenhar o cartão não entra. Antes do porteiro, da senha e da prova:
+    // não há o que conferir de quem não vai entrar, e nada aqui é segredo.
+    // Uma sala pessoal não responde: a aparência de uma pessoa é o perfil
+    // dela, e a recusa é a de um servidor que não conhece o pedido.
+    if let ClientMessage::PedirAparencia { faixa, ja_tem } = &hello {
+        if server.recepcao.is_some() {
+            return Err(Refusal {
+                reason: DisconnectReason::ProtocolViolation,
+                detail: "a sala pessoal não tem aparência pública".into(),
+            });
+        }
+        let versao = seele_proto::version::negociar(*faixa).map_err(|_| Refusal {
+            reason: DisconnectReason::Incompatible,
+            detail: format!("client speaks protocol {}..={}", faixa.minima, faixa.maxima),
+        })?;
+        *carimbo = versao;
+        return Ok(Primeiro::Aparencia {
+            versao,
+            ja_tem: ja_tem.clone(),
+        });
+    }
 
     // O assento do E2EE: só um servidor cego o guarda (ADR 0076); o em claro
     // continua sem guardar nem repassar (adendo de 08/10/2026, §10).
@@ -1203,7 +1249,7 @@ async fn handshake(
         }
     }
 
-    Ok(Provado {
+    Ok(Primeiro::Entrar(Box::new(Provado {
         version,
         client,
         nickname,
@@ -1214,7 +1260,7 @@ async fn handshake(
         chegada,
         pela_ponte,
         material_e2ee,
-    })
+    })))
 }
 
 /// Se esta chave **já é membro** do servidor, antes de entrar agora: admitida
@@ -1999,6 +2045,30 @@ async fn admitir(
                     })?,
                 Err(erro) => {
                     tracing::warn!(%erro, "o ícone animado guardado não passa; seguindo sem ele");
+                }
+            }
+        }
+    }
+
+    // **A escolha do dono sobre a aparência pública** (protocolo 20, ADR
+    // 0080), logo depois das imagens: só a quem administra e negociou o 20,
+    // para a tela de quem pode trocá-la mostrar o estado de agora. Um banco
+    // que não responde deixa a tela sem a escolha, e não quem entra de fora.
+    {
+        let escolha = {
+            let guard = server.persistence.lock().await;
+            let administra = Permissions::new(&guard)
+                .may(account.id, Permission::AdministerServer)
+                .unwrap_or(false);
+            administra
+                .then(|| crate::persistence::aparencia::aparencia_publica(&guard).ok())
+                .flatten()
+        };
+        if let Some(publica) = escolha {
+            let mensagem = ServerMessage::AparenciaPublicaDefinida { publica };
+            if entende_a_mensagem(&mensagem, version) {
+                if let Err(error) = frame::write_em(send, version, &mensagem).await {
+                    tracing::warn!(%error, "não deu para mandar a escolha da aparência pública");
                 }
             }
         }
@@ -4309,6 +4379,35 @@ async fn run_session(
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
                     }
+                    // **O dono mostra ou esconde a aparência pública**
+                    // (protocolo 20, ADR 0080). Um par que negociou menos não
+                    // conhece o verbo; se mandar assim mesmo, é ignorado.
+                    m @ ClientMessage::DefinirAparenciaPublica { .. }
+                        if session.protocol_version < seele_proto::vocabulario::desde_do_cliente(&m) =>
+                    {
+                        tracing::warn!(
+                            person = %session.person,
+                            versao = session.protocol_version,
+                            "um DefinirAparenciaPublica de um par que não negociou o 20: ignorado"
+                        );
+                    }
+                    ClientMessage::DefinirAparenciaPublica { publica } => {
+                        if !pode(server, session.person, Permission::AdministerServer).await {
+                            recusar(&mut send, session.protocol_version, session.person, "DefinirAparenciaPublica").await?;
+                            continue;
+                        }
+                        let gravado = {
+                            let guard = server.persistence.lock().await;
+                            crate::persistence::aparencia::definir_aparencia_publica(&guard, publica)
+                        };
+                        match gravado {
+                            Ok(()) => {
+                                tracing::info!(by = %session.person, publica, "a aparência pública do servidor mudou");
+                                let _ = server.events.send(Event::AparenciaPublicaDefinida { publica });
+                            }
+                            Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
+                        }
+                    }
                     // **O dono muda os MODs à distância** (protocolo 19). Um par
                     // que negociou menos não conhece o verbo; se mandar assim
                     // mesmo, é ignorado e dito no log.
@@ -5528,7 +5627,11 @@ async fn run_session(
                     // A declaração da ponte também é do aperto de mão: dizer
                     // depois que se entrou por outro caminho não muda a
                     // entrada que já aconteceu.
-                    | ClientMessage::EntroPelaPonte { .. } => break,
+                    | ClientMessage::EntroPelaPonte { .. }
+                    // O pedido de aparência é o primeiro quadro de uma conversa
+                    // que não entra (ADR 0080): dentro da sessão, é o par que
+                    // não sabe em que conversa está.
+                    | ClientMessage::PedirAparencia { .. } => break,
                 }
             }
 
@@ -5803,6 +5906,18 @@ async fn run_session(
                                 },
                             )
                             .await?;
+                        }
+                        continue;
+                    }
+                    // A escolha do dono sobre a aparência pública (ADR 0080):
+                    // só a quem administra e negociou o 20, pela razão do
+                    // aviso de cima (perguntar a permissão é ao banco).
+                    Event::AparenciaPublicaDefinida { publica } => {
+                        let mensagem = ServerMessage::AparenciaPublicaDefinida { publica: *publica };
+                        if entende_a_mensagem(&mensagem, session.protocol_version)
+                            && pode(server, session.person, Permission::AdministerServer).await
+                        {
+                            escrever!(&mensagem).await?;
                         }
                         continue;
                     }
@@ -7763,6 +7878,8 @@ fn translate(
         Event::VoiceRoomOverHostUplink { .. } => None,
         // Atendido no laço (`crate::cego::e_para`), que pergunta ao banco.
         Event::Cego(_) => None,
+        // Atendido no laço também: só a quem administra (ADR 0080).
+        Event::AparenciaPublicaDefinida { .. } => None,
         // A imagem de alguém, para todo mundo. Sem filtro de canal nem de
         // sala: o roster é do servidor inteiro, e uma pessoa aparece em
         // qualquer lista onde tenha estado — a imagem tem de chegar junto.

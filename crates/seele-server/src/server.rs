@@ -684,6 +684,15 @@ pub enum Event {
     /// Um aviso cego, com o destino dito nele (`crate::cego::Destino`): a
     /// sessão de cada conexão decide se é dela.
     Cego(Arc<crate::cego::Aviso>),
+
+    // ---- a aparência pública (protocolo 20, ADR 0080) ----
+    /// O dono mostrou ou escondeu a aparência pública. Entregue **só a quem
+    /// tem `AdministerServer`** e negociou o 20; o filtro mora no laço da
+    /// sessão, como o de `VoiceRoomOverHostUplink`.
+    AparenciaPublicaDefinida {
+        /// A escolha que vale agora.
+        publica: bool,
+    },
 }
 
 /// Quem está compartilhando tela em cada sala de voz.
