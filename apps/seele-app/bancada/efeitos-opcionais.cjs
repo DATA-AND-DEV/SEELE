@@ -179,9 +179,20 @@ function ponte(t) {
   };
 }
 
-async function abrir(browser, porta, { largura = 1440, reduzido = false, relogio = false } = {}) {
-  const contexto = await browser.newContext({ viewport: { width: largura, height: largura < 600 ? 844 : 900 }, reducedMotion: reduzido ? 'reduce' : 'no-preference' });
+async function abrir(browser, porta, { largura = 1440, reduzido = false, relogio = false, celular = false } = {}) {
+  const contexto = await browser.newContext({ viewport: { width: largura, height: largura < 600 ? 844 : 900 }, reducedMotion: reduzido ? 'reduce' : 'no-preference', hasTouch: celular });
   const page = await contexto.newPage();
+  // A casca do celular no app: o <html data-casca> que o casco escreve antes
+  // dos scripts (como na jornadas-do-celular).
+  if (celular) {
+    await page.addInitScript(() => {
+      new MutationObserver((_, o) => {
+        if (!document.documentElement) return;
+        document.documentElement.dataset.casca = 'celular';
+        o.disconnect();
+      }).observe(document, { childList: true });
+    });
+  }
   const erros = [];
   page.on('pageerror', (e) => erros.push(e.message));
   if (MUTANTE) {
@@ -472,6 +483,55 @@ async function rodar(motor, browser, porta) {
     assert.ok(depois.every((p) => p.animacao === 'none'), `${motor}: a moldura continua animando: ${JSON.stringify(depois)}`);
     assert.ok(depois.every((p) => p.efeito), `${motor}: o anel parado sumiu`);
     await capturar(page, 'perfis-sem-selo-e-moldura-parada', motor);
+    assert.deepEqual(erros, []);
+    await contexto.close();
+  }
+
+  // ---- 8. No celular, a 390×844 (junção 2.0.7 com a design-celular, pedido
+  // do coordenador): AJUSTES › Aparência mostra os interruptores dos efeitos
+  // especiais dos outros, à vista e com alvo de toque, depois dos dois cartões
+  // que o celular renomeia («Cores do SEELE» e o contraste), e desligar um
+  // deles chega à escolha e ao cartão da inicial.
+  {
+    const { page, erros, contexto } = await abrir(browser, porta, { largura: 390, celular: true });
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.casca), 'celular', `${motor}: a casca não é a do celular`);
+    await page.click('#botao-server');
+    await page.waitForTimeout(200);
+    await page.click('#secao-aparencia');
+    await page.waitForSelector('#painel-aparencia:not([hidden])');
+    const visto = await page.evaluate(() => {
+      const painel = document.getElementById('painel-aparencia');
+      const cartoes = [...painel.querySelectorAll('.aparencia-cartao')];
+      const bloco = document.getElementById('efeitos-dos-outros');
+      const chaves = [...bloco.querySelectorAll('input[type="checkbox"]')].map((c) => {
+        const rotulo = document.querySelector(`label[for="${c.id}"]`) ?? c.closest('label');
+        const caixa = (rotulo ?? c).getBoundingClientRect();
+        return { id: c.id, ligado: c.checked, alvo: Math.round(caixa.height), largo: caixa.right <= innerWidth + 0.5 };
+      });
+      return {
+        primeiro: cartoes[0]?.querySelector('.aparencia-nome')?.textContent ?? null,
+        depoisDosCartoes: cartoes.every((c) => c.compareDocumentPosition(bloco) & Node.DOCUMENT_POSITION_FOLLOWING),
+        blocoNaoRenomeado: !bloco.matches('.aparencia-cartao'),
+        aVista: bloco.checkVisibility(),
+        chaves,
+      };
+    });
+    assert.equal(visto.primeiro, 'Cores do SEELE', `${motor} celular: o primeiro cartão da Aparência: ${JSON.stringify(visto)}`);
+    assert.ok(visto.depoisDosCartoes && visto.blocoNaoRenomeado, `${motor} celular: os efeitos não vêm depois dos cartões renomeados: ${JSON.stringify(visto)}`);
+    assert.ok(visto.aVista, `${motor} celular: o bloco dos efeitos não está à vista na Aparência`);
+    for (const nome of ['brilho', 'carimbo', 'moldura', 'selo', 'banner']) {
+      const chave = visto.chaves.find((c) => c.id === `efeito-dos-outros-${nome}`);
+      assert.ok(chave?.ligado, `${motor} celular: a chave ${nome} não está ligada: ${JSON.stringify(visto.chaves)}`);
+      assert.ok(chave.alvo >= 44 && chave.largo, `${motor} celular: a chave ${nome} não tem alvo de toque de 44 px dentro da tela: ${JSON.stringify(chave)}`);
+    }
+    await page.locator('#efeitos-dos-outros').scrollIntoViewIfNeeded();
+    const arquivo = path.join(PASTA, `celular-aparencia-efeitos-390-${motor}.png`);
+    await page.screenshot({ path: arquivo });
+    console.log(`captura: ${arquivo}`);
+    await trocar(page, 'efeito-dos-outros-brilho');
+    assert.deepEqual((await pedidos(page, 'escolher_efeitos_dos_outros')).at(-1), { brilho: false, carimbo: null, moldura: null, selo: null, banner: null }, `${motor} celular: desligar o brilho não chegou à escolha`);
+    assert.equal((await doCartao(page, CODIGO_MEU)).brilho, 0, `${motor} celular: quem vê desligou o brilho e a faixa ficou na inicial`);
+    console.log(`${motor} 8. celular 390: os efeitos dos outros em Aparência, depois de «${visto.primeiro}», com ${visto.chaves.length} chaves de toque`);
     assert.deepEqual(erros, []);
     await contexto.close();
   }
