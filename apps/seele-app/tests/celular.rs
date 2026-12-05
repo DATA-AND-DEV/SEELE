@@ -1820,3 +1820,149 @@ if (falhas.length) { console.log(falhas.join("\n")); process.exit(1); }
         "os Ajustes do celular não dizem aos grupos o aparelho e se a ponte mostra a tela"
     );
 }
+
+/// As telas fora do servidor, no app nativo: o casco desenha de ponta a ponta,
+/// e a barra do sistema (relógio, bateria) e a barra de gestos ficam por cima
+/// da página. A tela inicial desenhava o logo, o «?», o «Entrar» e a engrenagem
+/// debaixo do relógio (`release-abriu.png`, 2.0.7), e as telas de hospedar o
+/// título no alto e o «Voltar» na barra de gestos. As de dentro do servidor, a
+/// portaria, o convite, a espera, o fim e as folhas já leem `--cel-seguro-*`.
+///
+/// Cada uma destas tem, **só no app nativo** (`[data-nativo]`), uma regra fora
+/// de `@media` que reserva o topo (`--cel-seguro-topo`) e o pé
+/// (`--cel-seguro-pe`). No navegador do celular nada muda: lá a página vive
+/// abaixo da barra do navegador, e o `env(safe-area-inset-*)` segue como era.
+/// A tela inicial rola inteira, e por isso a faixa do topo é `sticky`: o que
+/// rola passa por baixo dela, e não por baixo do relógio.
+#[test]
+fn as_telas_fora_do_servidor_respeitam_as_margens_do_sistema_no_app_nativo() {
+    const NATIVO: &str = ":root[data-casca=\"celular\"][data-nativo]";
+    const TELAS: &[&str] = &[
+        "#tela-boot",
+        "#tela-servidores",
+        "#tela-preparar",
+        "#tela-antes-de-hospedar",
+    ];
+    let regras: Vec<(String, String)> = da_casca("celular-", ".css")
+        .into_iter()
+        .flat_map(|(_, css)| blocos_com_contexto(&css))
+        .filter(|(contexto, _)| contexto.is_empty())
+        .flat_map(|(_, bloco)| {
+            seletores(&bloco.preludio)
+                .into_iter()
+                .map(|s| {
+                    (
+                        s.split_whitespace().collect::<Vec<_>>().join(" "),
+                        bloco.corpo.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut falhas = Vec::new();
+    for tela in TELAS {
+        // A regra é da tela mesma, ou do pseudo-elemento dela, ou de um filho
+        // direto: o que encosta na borda da tela.
+        let dela: Vec<&(String, String)> = regras
+            .iter()
+            .filter(|(seletor, _)| {
+                seletor
+                    .strip_prefix(NATIVO)
+                    .and_then(|resto| resto.trim_start().strip_prefix(tela))
+                    .is_some_and(|resto| resto.is_empty() || resto.starts_with([':', ' ', '>']))
+            })
+            .collect();
+        for margem in ["--cel-seguro-topo", "--cel-seguro-pe"] {
+            if !dela.iter().any(|(_, corpo)| corpo.contains(margem)) {
+                falhas.push(format!(
+                    "{tela}: nenhuma regra de {NATIVO} reserva {margem} (as dela: {:?})",
+                    dela.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>()
+                ));
+            }
+        }
+    }
+    let faixa = regras.iter().find(|(seletor, corpo)| {
+        seletor.starts_with(NATIVO)
+            && seletor.contains("#tela-boot")
+            && corpo.contains("--cel-seguro-topo")
+            && corpo.contains("sticky")
+    });
+    if faixa.is_none() {
+        falhas.push(
+            "#tela-boot rola inteira, e a faixa do topo não fica parada (`sticky`): o que rola \
+             passaria por baixo do relógio"
+                .to_owned(),
+        );
+    }
+    // As camadas de tela cheia (`fixed`, filhas do `<body>`): a caixa delas se
+    // centra ou se estica na janela, e só fica entre as barras se a camada as
+    // tirar do lugar dela. A borda transparente faz isso para todas de uma vez.
+    const CAMADAS: &[&str] = &[
+        "portaria",
+        "porta",
+        "servidores",
+        "entrar-mais",
+        "recorte",
+        "perfil",
+        "ficha-pessoa",
+        "nomear",
+        "ajuda",
+        "compartilhar",
+        "mods-aceite",
+        "travessia",
+        "refazer-tela",
+        "maquina-aceite",
+        "hospedando",
+        "sair-da-espera",
+        "outro-aparelho",
+        "moderar",
+        "cargos",
+    ];
+    let pagina = ler("index.html");
+    let declara = |corpo: &str, propriedade: &str, margem: &str| {
+        corpo.split(';').any(|d| {
+            d.split_once(':')
+                .is_some_and(|(nome, valor)| nome.trim() == propriedade && valor.contains(margem))
+        })
+    };
+    for camada in CAMADAS {
+        assert!(
+            pagina.contains(&format!("id=\"{camada}\"")),
+            "a camada #{camada} sumiu da página: tire-a da lista"
+        );
+        let seletor = format!("{NATIVO} #{camada}");
+        let corpos: Vec<&str> = regras
+            .iter()
+            .filter(|(s, _)| *s == seletor)
+            .map(|(_, c)| c.as_str())
+            .collect();
+        for (propriedade, margem) in [
+            ("border-top", "--cel-seguro-topo"),
+            ("border-bottom", "--cel-seguro-pe"),
+        ] {
+            if !corpos.iter().any(|c| declara(c, propriedade, margem)) {
+                falhas.push(format!(
+                    "#{camada}: a caixa se centra na janela inteira, e nenhuma regra de \
+                     {NATIVO} tira {margem} dela ({propriedade})"
+                ));
+            }
+        }
+    }
+    // As folhas de baixo: a mais alta para abaixo da barra do sistema.
+    for (folha, propriedade) in [(".cel-folha", "max-height"), (".cel-folha-alta", "top")] {
+        let seletor = format!("{NATIVO} {folha}");
+        if !regras
+            .iter()
+            .any(|(s, c)| *s == seletor && declara(c, propriedade, "--cel-seguro-topo"))
+        {
+            falhas.push(format!(
+                "{folha}: o {propriedade} dela não desconta a barra do sistema no app nativo"
+            ));
+        }
+    }
+    assert!(
+        falhas.is_empty(),
+        "no app nativo, estas telas desenham debaixo da barra do sistema:\n{}",
+        falhas.join("\n")
+    );
+}
