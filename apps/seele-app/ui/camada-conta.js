@@ -102,8 +102,14 @@ function desenharFraseEmBlocos(alvo, blocos) {
 /** Desenha a seção a partir da tela do Rust. */
 function pintarConta(tela) {
   if (!tela) return;
+  const antes = contaEmMaos?.estado;
   contaEmMaos = tela;
   const { estado } = tela;
+  // Entrou, trocou de pessoa, saiu ou sincronizou: a tela inicial, que está
+  // atrás destas CONFIGURAÇÕES, relê os servidores (`camada-servidores.js`).
+  if (antes?.entrou !== estado.entrou || antes?.codigo !== estado.codigo || antes?.sincronizado_em !== estado.sincronizado_em) {
+    document.dispatchEvent(new Event("seele:servidores-da-conta"));
+  }
   const entrou = Boolean(estado.entrou);
   const faltaConfirmar = !entrou && Boolean(estado.email);
 

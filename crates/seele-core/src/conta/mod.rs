@@ -29,6 +29,7 @@ pub mod premium;
 #[cfg(test)]
 pub(crate) mod servidor_falso;
 pub mod sincronia;
+pub mod vps;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

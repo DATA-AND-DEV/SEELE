@@ -120,8 +120,18 @@ impl ContaDoApp {
 /// o leva aos servidores que o seguem (`ui/perfil-padrao.js`).
 pub(crate) const EVENTO_DO_PERFIL_DA_CONTA: &str = "seele://perfil-padrao-da-conta";
 
+/// O evento que diz à tela que uma rodada da conta terminou: os servidores que
+/// chegaram já estão nos conhecidos, e a tela inicial relê a lista (e os da
+/// VPS) por `ui/camada-servidores.js`. Sem ele, entrar na conta pelas
+/// CONFIGURAÇÕES (um diálogo sobre a tela inicial) gravava os servidores no
+/// disco e a lista à vista só os mostrava ao reabrir o app (relato do dono de
+/// 05/12, no Windows).
+pub(crate) const EVENTO_DOS_SERVIDORES_DA_CONTA: &str = "seele://servidores-da-conta";
+
 /// Uma rodada de sincronização, e o que a casca faz quando o perfil chegou da
-/// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo.
+/// conta: o retrato desta máquina sai da foto nova, e a tela fica sabendo. A
+/// tela inicial fica sabendo sempre ([`EVENTO_DOS_SERVIDORES_DA_CONTA`]): a
+/// rodada pode ter trazido servidores.
 ///
 /// # Errors
 ///
@@ -138,6 +148,9 @@ pub(crate) async fn sincronizar_e_avisar(
         if let Err(erro) = app.emit(EVENTO_DO_PERFIL_DA_CONTA, ()) {
             tracing::warn!(%erro, "a tela não soube do perfil que chegou da conta");
         }
+    }
+    if let Err(erro) = app.emit(EVENTO_DOS_SERVIDORES_DA_CONTA, ()) {
+        tracing::warn!(%erro, "a tela não soube dos servidores que chegaram da conta");
     }
     Ok(feito)
 }
@@ -305,11 +318,12 @@ fn aplicar_perfil_completo(config: &str, perfil: &PerfilCompleto) {
         cor: perfil.cor.clone(),
         efeito,
     };
-    if let Err(erro) = armazem.gravar_textos(&entrada) {
-        tracing::info!(
+    match armazem.gravar_textos(&entrada) {
+        Ok(gravado) => levar_o_nome_ao_apelido(config, &gravado.nome_exibido),
+        Err(erro) => tracing::info!(
             ?erro,
             "os textos do perfil da conta não couberam no perfil padrão"
-        );
+        ),
     }
     for (lado, imagem) in [
         (LadoDoPerfil::Foto, &perfil.foto),
@@ -358,11 +372,32 @@ fn aplicar_perfil(config: &str, perfil: &Perfil) {
         cor: padrao.cor,
         efeito: padrao.efeito,
     };
-    if let Err(erro) = armazem.gravar_textos(&entrada) {
-        tracing::info!(
+    match armazem.gravar_textos(&entrada) {
+        Ok(gravado) => levar_o_nome_ao_apelido(config, &gravado.nome_exibido),
+        Err(erro) => tracing::info!(
             ?erro,
             "o nome do perfil da conta não coube no perfil padrão"
-        );
+        ),
+    }
+}
+
+/// **Logou, traz o nome** (pedido do dono de 05/12): o «Seu perfil» da tela
+/// inicial escreve o apelido desta máquina (`apelido_local`), e não o nome do
+/// perfil padrão. O nome que chegou da conta vira também o apelido; um nome em
+/// branco não apaga o de antes.
+fn levar_o_nome_ao_apelido(config: &str, nome: &str) {
+    let nome = nome.trim();
+    if nome.is_empty() {
+        return;
+    }
+    match seele_ffi::preferences::Preferences::open(Path::new(config).join("preferences")) {
+        Ok(mut ajustes) if ajustes.nickname() != Some(nome) => {
+            if let Err(erro) = ajustes.set_nickname(Some(nome)) {
+                tracing::warn!(%erro, "o nome da conta não virou o apelido desta máquina");
+            }
+        }
+        Ok(_) => {}
+        Err(erro) => tracing::warn!(%erro, "as preferências não abriram para o nome da conta"),
     }
 }
 
@@ -605,6 +640,12 @@ mod testes {
         aplicar_perfil_completo(config, &da_conta);
         let padrao = armazem(config).ler();
         assert_eq!(padrao.nome_exibido, "Ana");
+        let ajustes = seele_ffi::preferences::Preferences::open(dir.join("preferences")).unwrap();
+        assert_eq!(
+            ajustes.nickname(),
+            Some("Ana"),
+            "o nome da conta não chegou ao «Seu perfil» da tela inicial"
+        );
         assert_eq!(padrao.efeito, seele_ffi::perfis::Efeito::Brilho);
         assert_eq!(
             padrao.foto.as_ref().map(|f| f.tipo.as_str()),

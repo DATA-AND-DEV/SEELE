@@ -343,6 +343,97 @@ function conhecidoDaSessao(s) {
   };
 }
 
+// ---------------------------------------------- os servidores da conta e da VPS
+//
+// **Entrar na conta traz os servidores para cá** (relato do dono de 05/12:
+// «entrei na minha máquina Windows, coloquei minha conta, e ele não puxou os
+// servidores para a lista de servidores da tela inicial»). A rodada da conta
+// grava os servidores que chegaram nos conhecidos, e o Rust avisa
+// (`seele://servidores-da-conta`, `conta::sincronizar_e_avisar`); a CONTA
+// avisa também quando a pessoa entra, troca ou sai (`seele:servidores-da-conta`,
+// `camada-conta.js`). Antes, a lista só era relida quando a `#tela-boot`
+// trocava de `hidden`, e as CONFIGURAÇÕES são um diálogo sobre ela: os
+// servidores estavam no disco e só apareciam ao reabrir o app.
+//
+// **Os da VPS do titular** vêm do serviço de contas
+// (`servidores_na_vps_da_conta`): um servidor que a frota criou e em que este
+// aparelho nunca entrou também é da pessoa. Ganha cartão o que ainda não está
+// entre os conhecidos (pelo código), entra por `#CÓDIGO` (ADR 0069) e não tem
+// «Remover»: não está na lista deste aparelho, e apagá-lo é no painel.
+
+/** Os servidores da VPS da conta, da última leitura que deu certo. */
+let servidoresDaVps = [];
+/** A leitura da VPS em curso: a de antes não pinta por cima da nova. */
+let vezDosDaVps = 0;
+
+/** O código na forma de comparar: sem espaço, em maiúsculas. */
+function codigoComparavel(codigo) {
+  return typeof codigo === "string" ? codigo.trim().toUpperCase() : "";
+}
+
+/**
+ * Os conhecidos e, depois deles, os da VPS que faltam, como cartões. Um da VPS
+ * que já está entre os conhecidos (o mesmo código, ou o alvo `#CÓDIGO`) não
+ * repete.
+ */
+function juntarOsDaVps(conhecidos, daVps) {
+  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const vistos = new Set();
+  for (const c of lista) {
+    if (c.codigo) vistos.add(codigoComparavel(c.codigo));
+    if (typeof c.alvo === "string" && c.alvo.startsWith("#")) vistos.add(codigoComparavel(c.alvo.slice(1)));
+  }
+  const novos = [];
+  for (const s of Array.isArray(daVps) ? daVps : []) {
+    const codigo = codigoComparavel(s?.codigo);
+    if (!codigo || vistos.has(codigo)) continue;
+    vistos.add(codigo);
+    novos.push({
+      alvo: `#${s.codigo.trim()}`,
+      apelido: "",
+      voice_room: null,
+      nome: (s.nome ?? "").trim() || "Servidor na VPS",
+      codigo: s.codigo.trim(),
+      visto_em: null,
+      caminhos: [],
+      daVps: true,
+    });
+  }
+  return [...lista, ...novos];
+}
+
+/**
+ * Pergunta à conta os servidores da VPS e, se mudaram, redesenha. Sem conta o
+ * Rust devolve a lista vazia sem ir à rede; sem rede, ficam os da última vez
+ * (os cartões não somem por uma queda); com a sessão vencida, nenhum.
+ */
+async function atualizarOsDaVps() {
+  const minha = ++vezDosDaVps;
+  let lidos;
+  try {
+    lidos = await invoke("servidores_na_vps_da_conta");
+  } catch (falha) {
+    if (falha !== "sessao_vencida") return;
+    lidos = [];
+  }
+  if (minha !== vezDosDaVps) return;
+  const novos = Array.isArray(lidos) ? lidos : [];
+  if (JSON.stringify(novos) === JSON.stringify(servidoresDaVps)) return;
+  servidoresDaVps = novos;
+  if (conhecidosDaEntrada !== undefined) desenharServidoresNaEntrada(conhecidosDaEntrada);
+  if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
+}
+
+/** A conta mudou: a lista à vista é relida, e os da VPS perguntados de novo. */
+function relerOsServidoresDaConta() {
+  if (!$("tela-boot").hidden) {
+    lerOsServidoresDaEntrada().catch((falha) => console.warn("servidores da conta:", falha));
+  } else {
+    atualizarOsDaVps().catch((falha) => console.warn("servidores da VPS:", falha));
+  }
+  if (!$("servidores").hidden) desenharServidores().catch((falha) => console.warn("servidores:", falha));
+}
+
 /** Uma linha de servidor conhecido: a que entra, e o esquecer ao lado. */
 function linhaDoServidor(conhecido, aberta = null) {
   const item = elemento("li");
@@ -354,6 +445,10 @@ function linhaDoServidor(conhecido, aberta = null) {
   if (conhecido.nome) botao.dataset.nome = conhecido.nome;
   // Conectado: o clique volta à sessão aberta, e não disca.
   if (aberta) botao.dataset.sessao = String(aberta.carimbo.sessao);
+  // Da VPS ou da conta, e não deste aparelho: no navegador, entra pela porta
+  // da aba CONTA (`abrirOServidorDaConta`), e não pela chave guardada.
+  if (conhecido.daVps) botao.dataset.daVps = "";
+  if (conhecido.chaveDaConta) botao.dataset.chaveDaConta = conhecido.chaveDaConta;
 
   const nome = conhecido.nome || conhecido.alvo;
   // **O ladrilho traz a imagem do servidor quando há uma.**
@@ -440,8 +535,9 @@ function linhaDoServidor(conhecido, aberta = null) {
   vestirOSelo(botao);
   item.append(botao);
 
-  // O cartão de uma sessão que não está na lista não tem o que esquecer.
-  if (conhecido.daSessao) return item;
+  // O cartão de uma sessão que não está na lista não tem o que esquecer, nem
+  // o de um servidor da VPS ou da conta que este aparelho ainda não conhece.
+  if (conhecido.daSessao || conhecido.daVps || conhecido.daConta) return item;
 
   // O esquecer, **fora** do botão que entra: um `<button>` dentro de outro
   // não é marcação válida, e o alvo de cada gesto tem de ser só o seu.
@@ -458,7 +554,7 @@ function linhaDoServidor(conhecido, aberta = null) {
 async function desenharServidores() {
   let conhecidos = [];
   try {
-    conhecidos = await invoke("conhecidos");
+    conhecidos = juntarOsDaVps(await invoke("conhecidos"), servidoresDaVps);
   } catch (falha) {
     console.warn("conhecidos:", falha);
     $("servidores-vazio").textContent = "Não deu para ler a lista de servidores. Nenhum arquivo foi apagado.";
@@ -503,7 +599,7 @@ function desenharServidoresNaEntrada(conhecidos) {
   const bloco = $("boot-servidores");
   const abertas = sessoesAbertas();
   assinaturaDasSessoesNosCartoes = assinaturaDasSessoes(abertas);
-  const lista = Array.isArray(conhecidos) ? conhecidos : [];
+  const lista = juntarOsDaVps(conhecidos, servidoresDaVps);
   const cartoes = lista.map((c) => linhaDoServidor(c, sessaoDoConhecido(c, abertas)));
   // As sessões que nenhum cartão casou ganham o seu, menos a do servidor
   // desta máquina (o «Você continua hospedando» já leva a ela).
@@ -551,6 +647,7 @@ async function lerOsServidoresDaEntrada() {
   }
   desenharServidoresNaEntrada(conhecidos);
   await avisarDadosLocais();
+  await atualizarOsDaVps();
 }
 
 async function avisarDadosLocais() {
@@ -650,6 +747,16 @@ async function cliqueNaListaDeServidores(evento, doDialogo) {
     verSessao(Number(linha.dataset.sessao)).catch((falha) => console.warn("ver sessão:", falha));
     return;
   }
+  // No navegador, um servidor da conta ou da VPS que esta página ainda não
+  // conhece não tem chave guardada: entra pelo link, como na aba CONTA.
+  if (PONTE_NO_LUGAR_DO_TAURI && linha.dataset.chaveDaConta && typeof abrirOServidorDaContaPelaChave === "function") {
+    abrirOServidorDaContaPelaChave(linha.dataset.chaveDaConta);
+    return;
+  }
+  if (PONTE_NO_LUGAR_DO_TAURI && "daVps" in linha.dataset && typeof abrirOServidorDaConta === "function") {
+    abrirOServidorDaConta(linha.dataset.alvo);
+    return;
+  }
   irParaOServidor(linha.dataset.alvo, linha.dataset.apelido, null, linha.dataset.nome);
 }
 
@@ -660,6 +767,10 @@ new MutationObserver(() => {
   if (!$("tela-boot").hidden) lerOsServidoresDaEntrada();
 }).observe($("tela-boot"), { attributes: true, attributeFilter: ["hidden"] });
 lerOsServidoresDaEntrada();
+listen("seele://servidores-da-conta", relerOsServidoresDaConta);
+document.addEventListener("seele:servidores-da-conta", relerOsServidoresDaConta);
+// A conta da página (`conta-web.js`) entrou, sincronizou ou saiu.
+document.addEventListener("seele:conta-web", relerOsServidoresDaConta);
 
 /**
  * **O que um texto colado pede**, para o campo deste diálogo e para o do `+`

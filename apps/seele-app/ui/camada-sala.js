@@ -322,6 +322,16 @@ new MutationObserver(() => {
   if (!$("tela-boot").hidden) desenharAmigos().catch((falha) => console.warn("amigos:", falha));
 }).observe($("tela-boot"), { attributes: true, attributeFilter: ["hidden"] });
 desenharAmigos().catch((falha) => console.warn("amigos:", falha));
+// **Logou, traz os amigos** (pedido do dono de 05/12): a rodada da conta põe na
+// agenda os amigos dos outros aparelhos, e a tela inicial está atrás das
+// CONFIGURAÇÕES (ou a conta é a da página): sem isto, eles só apareciam quando
+// a `#tela-boot` trocava de `hidden`. No app, o aviso do Rust ao fim de cada
+// rodada (`conta::EVENTO_DOS_SERVIDORES_DA_CONTA`) e o da CONTA; na página, o
+// da conta dela.
+const desenharOsAmigosDaConta = () => desenharAmigos().catch((falha) => console.warn("amigos:", falha));
+listen("seele://servidores-da-conta", desenharOsAmigosDaConta);
+document.addEventListener("seele:servidores-da-conta", desenharOsAmigosDaConta);
+document.addEventListener("seele:conta-web", desenharOsAmigosDaConta);
 
 /** O bloco da sala no PERFIL, quando o PERFIL abre. */
 async function desenharSalaNoPerfil() {
