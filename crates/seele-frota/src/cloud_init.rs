@@ -404,7 +404,7 @@ mod testes {
         assert!(texto.contains("ufw allow from 198.51.100.4 to any port 8443 proto tcp"));
         assert!(texto.contains("ufw allow 9000:9499/udp"));
         assert!(texto.contains(
-            "      ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar\n"
+            "      ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar --mods /var/lib/seele-frota/servidores/%i\n"
         ));
         assert!(texto.contains("systemctl enable --now seele-frota-agente.service"));
         assert!(texto.contains("/etc/systemd/journald.conf.d/seele-frota.conf"));
@@ -446,7 +446,7 @@ mod testes {
             script.contains("cat > /etc/systemd/system/seele-cego@.service <<'SEELE_FROTA_FIM'")
         );
         assert!(script.contains(
-            "\nExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar\n"
+            "\nExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar --mods /var/lib/seele-frota/servidores/%i\n"
         ));
         assert!(script.contains("\nExecStart=/usr/local/bin/seele-frota-agente\n"));
         assert!(script.contains("\nSystemMaxUse=500M\nSEELE_FROTA_FIM\n"));

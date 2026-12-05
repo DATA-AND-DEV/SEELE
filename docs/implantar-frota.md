@@ -488,6 +488,33 @@ assinatura bate (`crates/seele-frota/src/aparencia.rs`), e só então manda a
 ordem ao agente, que a deixa em
 `/var/lib/seele-frota/servidores/<id>/ordens-do-dono/`.
 
+**Os mods** (2.0.5) não passam pelo painel: o dono os liga e desliga pelo app,
+conectado ao servidor, como num servidor próprio (protocolo 19,
+`DefinirConjuntoDeMods`; `crates/seele-server/src/mods/a_distancia.rs`). A
+unidade sobe o `seeled` com `--mods /var/lib/seele-frota/servidores/%i`: os
+pacotes ficam em `mod-packages/<hash>` e os dados de cada mod em
+`mod-data/<id>`, na pasta da instância (que entra no `ReadWritePaths` e na
+conta da `--reserva-por-servidor`). O `seeled` só aceita o pedido do
+proprietário declarado e busca o pacote em `https://mods.seele.sh`, com o
+catálogo e as revogações conferidos pela chave minisign embutida no binário
+(a mesma do app) e o hash do pacote conferido antes de ligar. Essa é a única
+saída de rede nova da instância: a unidade não tem `IPAddressDeny` e permite
+`AF_INET`/`AF_INET6`, então a saída HTTPS já passa. Catálogo fora do ar é uma
+recusa clara ao dono e nada muda; tirar mods não depende do catálogo. Num
+servidor cego, um mod que lê mensagens é recusado. O jogo de um mod de
+multiplayer continua rodando no computador de quem aceita: a VPS só repassa.
+
+Para levar a unidade nova a um host que já existe (o cloud-init só a escreve
+num host novo): instale o `seeled` 2.0.5 em `/usr/local/bin/seeled` (guarde o
+anterior em `.bak`), troque `/etc/systemd/system/seele-cego@.service` pela
+`UNIDADE_MODELO` (`crates/seele-frota/src/agente/executor.rs`; guarde a
+anterior em `.bak`), `systemctl daemon-reload` e reinicie as instâncias
+(`systemctl restart 'seele-cego@*'`). A ordem importa pouco: um `seeled`
+anterior à 2.0.5 ignora o `--mods` (vem depois do endereço), e o 2.0.5 sem a
+flag sobe com os mods desligados, como antes. Para voltar: os dois `.bak` no
+lugar, `daemon-reload` e reinício; as pastas `mod-packages/` e `mod-data/`
+podem ficar.
+
 ## O que falta (os próximos passos)
 
 - **O `seeled` ler `ordens-do-dono/`.** A caixa existe e a ordem chega
@@ -495,8 +522,8 @@ ordem ao agente, que a deixa em
   conferir de novo a assinatura contra o proprietário declarado, aplicar como
   se o dono tivesse mandado pelo app (nome, imagem, banner, descrição),
   guardar a última aplicada para recusar uma mais velha (o desafio não é
-  conferido por ninguém no caminho) e apagar o arquivo. O mesmo para «instalar
-  mod», cuja ordem o painel ainda não assina.
+  conferido por ninguém no caminho) e apagar o arquivo. Os mods não precisam
+  dela: o dono os muda pelo app (acima).
 - **Baixar a cópia cifrada na carência.** O desenho quer que o grupo possa
   levar o servidor dormindo para casa. Falta a ordem «exportar» no agente
   (`seeled backup` com a unidade parada, num `.tar` cifrado como já está) e uma

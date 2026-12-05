@@ -105,7 +105,11 @@ Group=seele
 EnvironmentFile=/etc/seele-frota/servidores/%i.env
 WorkingDirectory=/var/lib/seele-frota/servidores/%i
 Environment=SEELE_DB=/var/lib/seele-frota/servidores/%i/seele.db
-ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar
+# Os MODs do servidor (2.0.5), na pasta dele: o dono os liga e desliga pelo
+# app, e o `seeled` os busca no catálogo assinado (https://mods.seele.sh, a
+# única saída de rede que ele faz por isso). Depois do endereço: um `seeled`
+# anterior à 2.0.5 lê os dois como posicionais a mais e os ignora.
+ExecStart=/usr/local/bin/seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar --mods /var/lib/seele-frota/servidores/%i
 # O uso justo de tráfego: o kernel conta os bytes desta instância, e o agente
 # os lê com `systemctl show -p IPIngressBytes -p IPEgressBytes`.
 IPAccounting=yes
@@ -816,7 +820,12 @@ mod testes {
     #[test]
     fn a_unidade_modelo_e_cega_e_tem_o_dono() {
         assert!(UNIDADE_MODELO
-            .contains("seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar\n"));
+            .contains("seeled --cego --proprietario ${DONO} [::]:${PORTA} --anunciar --mods "));
+        // Os MODs na pasta da instância, que a unidade deixa escrever; e a
+        // saída para o catálogo não é barrada (sem IPAddressDeny, com AF_INET).
+        assert!(UNIDADE_MODELO.contains("--mods /var/lib/seele-frota/servidores/%i\n"));
+        assert!(!UNIDADE_MODELO.contains("IPAddressDeny"));
+        assert!(UNIDADE_MODELO.contains("RestrictAddressFamilies=AF_INET AF_INET6"));
         assert!(UNIDADE_MODELO.contains("ReadWritePaths=/var/lib/seele-frota/servidores/%i"));
         assert!(UNIDADE_MODELO.contains("User=seele"));
         // O uso justo: o kernel conta os bytes da instância.
