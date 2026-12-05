@@ -227,6 +227,16 @@ CREATE TABLE IF NOT EXISTS ajustes (
     chave TEXT PRIMARY KEY,
     valor INTEGER NOT NULL
 );
+-- Os efeitos Premium que o dono mostra (`efeitos.rs`, desde a 2.0.6): o selo
+-- no perfil, o brilho e o carimbo nos servidores dele. Sem linha, tudo
+-- ligado. A volta é `DROP TABLE efeitos_da_conta` (o binário de antes não a lê).
+CREATE TABLE IF NOT EXISTS efeitos_da_conta (
+    conta TEXT PRIMARY KEY REFERENCES contas(chave_publica) ON DELETE CASCADE,
+    selo INTEGER NOT NULL DEFAULT 1,
+    brilho INTEGER NOT NULL DEFAULT 1,
+    carimbo INTEGER NOT NULL DEFAULT 1,
+    mudado_em INTEGER NOT NULL
+);
 ";
 
 /// Abre (ou cria) o banco, com WAL e as chaves estrangeiras ligadas.

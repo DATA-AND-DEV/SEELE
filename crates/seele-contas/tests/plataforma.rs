@@ -984,3 +984,202 @@ async fn desligado_a_concessao_reserva_os_nomes_do_plano_e_so_eles() {
     let lista = get(&ambiente, "/v1/nomes", Some(&sessao)).await;
     assert_eq!(lista.corpo["nomes"].as_array().unwrap().len(), 2);
 }
+
+/// **Os efeitos que o dono mostra** (2.0.6, pedido do dono de 05/12): tudo
+/// ligado por padrão; desligar o brilho ou o carimbo rebaixa o selo do
+/// servidor que os outros recebem, sem os dois não há selo, e o selo do
+/// perfil não muda (quem o esconde é o app da pessoa). Cada `PUT` anda a
+/// marca global, que a rota pública dá sem cache.
+#[tokio::test]
+async fn os_efeitos_do_dono_rebaixam_o_selo_do_servidor_e_andam_a_marca() {
+    use seele_proto::selo_do_servidor::SeloDoServidor;
+
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    let codigo_a = CodigoDoServidor::ler(CODIGO_A).unwrap();
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(30));
+    administracao::conceder_beta(&banco(&ambiente), "ana@exemplo.com", AGORA).unwrap();
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let tipo_do_servidor = || async {
+        let r = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+        let pelo_nome = get(&ambiente, &format!("/v1/nome-do-codigo/{CODIGO_A}"), None).await;
+        assert_eq!(pelo_nome.status, 200, "{pelo_nome:?}");
+        if r.status == 404 {
+            assert_eq!(r.erro(), "sem_selo");
+            assert!(pelo_nome.corpo.get("selo").is_none(), "{pelo_nome:?}");
+            return None;
+        }
+        assert_eq!(r.status, 200, "{r:?}");
+        let selo = SeloDoServidor::conferir_de(
+            r.corpo["selo"].as_str().unwrap(),
+            &publica_do_servico(),
+            &codigo_a,
+            AGORA + 60,
+        )
+        .unwrap();
+        let pelo_nome = SeloDoServidor::conferir_de(
+            pelo_nome.corpo["selo"].as_str().unwrap(),
+            &publica_do_servico(),
+            &codigo_a,
+            AGORA + 60,
+        )
+        .unwrap();
+        assert_eq!(pelo_nome.tipo, selo.tipo);
+        Some(selo.tipo)
+    };
+    let escolher = |corpo: serde_json::Value| {
+        let ambiente = &ambiente;
+        let sessao = sessao.clone();
+        async move {
+            ambiente
+                .com_sessao("PUT", "/v1/efeitos", Some(corpo), &sessao)
+                .await
+        }
+    };
+
+    // O padrão: tudo ligado, nunca escolhido, marca zero.
+    let lido = get(&ambiente, "/v1/efeitos", Some(&sessao)).await;
+    assert_eq!(lido.status, 200, "{lido:?}");
+    assert_eq!(
+        lido.corpo,
+        json!({ "selo": true, "brilho": true, "carimbo": true, "escolhido": false, "marca": 0 })
+    );
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::PremiumBeta));
+    let publica = get(&ambiente, "/v1/efeitos/marca", None).await;
+    assert_eq!(publica.corpo, json!({ "marca": 0 }));
+    assert!(
+        publica.cabecalhos.contains("cache-control: no-store"),
+        "{publica:?}"
+    );
+
+    // Sem o brilho: fica o carimbo (o selo «Beta tester»).
+    let r = escolher(json!({ "brilho": false })).await;
+    assert_eq!(r.status, 200, "{r:?}");
+    assert_eq!(
+        r.corpo,
+        json!({ "selo": true, "brilho": false, "carimbo": true, "escolhido": true, "marca": 1 })
+    );
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Beta));
+    // Sem os dois: nenhum selo, nem pelo nome.
+    escolher(json!({ "carimbo": false })).await;
+    assert_eq!(tipo_do_servidor().await, None);
+    // Só o brilho de volta: «Premium», sem o carimbo.
+    escolher(json!({ "brilho": true })).await;
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Premium));
+    // Esconder o selo do perfil não mexe no servidor nem no POST /v1/selo.
+    let r = escolher(json!({ "selo": false })).await;
+    assert_eq!(r.corpo["marca"], json!(4));
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Premium));
+    let perfil = ambiente
+        .com_sessao("POST", "/v1/selo", Some(json!({})), &sessao)
+        .await;
+    assert_eq!(perfil.status, 200, "{perfil:?}");
+    assert_eq!(perfil.corpo["tipo"], json!("premium_beta"));
+    let lido = get(&ambiente, "/v1/efeitos", Some(&sessao)).await;
+    assert_eq!(
+        lido.corpo,
+        json!({ "selo": false, "brilho": true, "carimbo": false, "escolhido": true, "marca": 4 })
+    );
+    assert_eq!(
+        get(&ambiente, "/v1/efeitos/marca", None).await.corpo,
+        json!({ "marca": 4 })
+    );
+    let exportado = get(&ambiente, "/v1/exportar", Some(&sessao)).await;
+    assert_eq!(
+        exportado.corpo["plataforma"]["efeitos"],
+        json!({ "selo": false, "brilho": true, "carimbo": false, "escolhido": true })
+    );
+
+    // Os pedidos tortos não mudam nada.
+    for torto in [
+        json!({}),
+        json!({ "brilho": "nao" }),
+        json!({ "brilho": false, "outro": 1 }),
+    ] {
+        let r = escolher(torto.clone()).await;
+        assert_eq!(
+            (r.status, r.erro()),
+            (400, "pedido_invalido"),
+            "{torto}: {r:?}"
+        );
+    }
+    let sem_sessao = ambiente
+        .pedir(Pedido {
+            metodo: "PUT",
+            caminho: "/v1/efeitos",
+            corpo: Some(json!({ "brilho": false })),
+            sessao: None,
+            ip: "198.51.100.1",
+        })
+        .await;
+    assert_eq!(sem_sessao.status, 401, "{sem_sessao:?}");
+    assert_eq!(get(&ambiente, "/v1/efeitos", None).await.status, 401);
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Premium));
+    assert_eq!(
+        get(&ambiente, "/v1/efeitos/marca", None).await.corpo,
+        json!({ "marca": 4 })
+    );
+
+    // Um PUT só com um efeito não mexe nos outros.
+    let r = escolher(json!({ "carimbo": true })).await;
+    assert_eq!(
+        r.corpo,
+        json!({ "selo": false, "brilho": true, "carimbo": true, "escolhido": true, "marca": 5 })
+    );
+    let r = escolher(json!({ "selo": true, "brilho": false })).await;
+    assert_eq!(
+        r.corpo,
+        json!({ "selo": true, "brilho": false, "carimbo": true, "escolhido": true, "marca": 6 })
+    );
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Beta));
+}
+
+/// **Com duas contas ligadas ao mesmo servidor**, a escolha de uma não apaga o
+/// selo que a outra dá: vale o melhor dos selos já rebaixados.
+#[tokio::test]
+async fn a_escolha_de_um_dono_nao_apaga_o_selo_que_outro_da() {
+    let (ambiente, _ana, sessao) = com_ana(true).await;
+    let bia = Pessoa::nova(8, "bia@exemplo.com");
+    conta_confirmada(&ambiente, &bia).await;
+    conceder_plano(&ambiente, "ana@exemplo.com", "premium", Some(30));
+    conceder_plano(&ambiente, "bia@exemplo.com", "premium", Some(30));
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "ana@exemplo.com",
+        "serginho",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    administracao::conceder_nome(
+        &banco(&ambiente),
+        "bia@exemplo.com",
+        "dabia",
+        CODIGO_A,
+        None,
+        AGORA,
+    )
+    .unwrap();
+    let r = ambiente
+        .com_sessao(
+            "PUT",
+            "/v1/efeitos",
+            Some(json!({ "brilho": false })),
+            &sessao,
+        )
+        .await;
+    assert_eq!(r.status, 200, "{r:?}");
+    let ainda = get(&ambiente, &format!("/v1/selo-do-servidor/{CODIGO_A}"), None).await;
+    assert_eq!(
+        ainda.status, 200,
+        "a Bia continua dando o brilho: {ainda:?}"
+    );
+}
