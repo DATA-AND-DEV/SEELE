@@ -247,6 +247,39 @@ const dito = (v) => JSON.stringify(v);
         console.log(`${motor} 4. ficha de quem está fora: foto, banner e recado`);
         await page.keyboard.press("Escape");
 
+        // ---- 6. quem está «Disponível» não leva selo de microfone (2.0.7,
+        // visto na captura desta frente): a Lia, conectada e fora das salas,
+        // com o mudo ligado no aparelho dela; o Alex, mudo dentro da chamada.
+        // Só o da chamada diz «Microfone desligado», e a ficha da Lia diz
+        // «Disponível».
+        await page.evaluate(() => {
+          const r = window.testTable.snapshot;
+          const alex = { ...r.presentes[0], muted: true };
+          const lia = { ...alex, id: 8, nickname: "lia", is_self: false, muted: true, total_isolation: true };
+          r.muted = true;
+          r.voice_rooms = [{ ...r.voice_rooms[0], people: [alex] }];
+          r.presentes = [alex, lia];
+        });
+        await redesenhar(3);
+        const selos = await page.evaluate(() => {
+          const linha = (id) => document.querySelector(`#lista-roster button[data-ficha-pessoa="${id}"]`)?.closest("li");
+          const pastilhas = (li) => [...(li?.querySelectorAll(".pessoa-estados .pastilha") ?? [])].map((p) => p.textContent);
+          return {
+            lia: { achou: Boolean(linha(8)), grupo: linha(8)?.closest("li.roster-grupo")?.querySelector(".roster-sala-nome")?.textContent ?? null, pastilhas: pastilhas(linha(8)) },
+            alex: { achou: Boolean(linha(1)), pastilhas: pastilhas(linha(1)) },
+          };
+        });
+        assert.ok(selos.lia.achou && selos.alex.achou, `${motor}: as linhas da Lia e do Alex não apareceram: ${dito(selos)}`);
+        assert.deepEqual(selos.lia.pastilhas, [], `${motor}: quem está Disponível ganhou selo de microfone ou de som: ${dito(selos)}`);
+        assert.ok(selos.alex.pastilhas.includes("Microfone desligado"), `${motor}: o mudo de quem está na chamada sumiu: ${dito(selos)}`);
+        await page.locator('#lista-roster button[data-ficha-pessoa="8"]').click();
+        await redesenhar(2);
+        const fichaDaLia = await page.evaluate(() => [...document.querySelectorAll("#ficha-pessoa-corpo .ficha-estados .pastilha")].map((p) => p.textContent));
+        assert.deepEqual(fichaDaLia, ["Disponível"], `${motor}: a ficha de quem está Disponível: ${dito(fichaDaLia)}`);
+        await page.keyboard.press("Escape");
+        if (process.env.SEELE_PREVIEW_DIR) await page.screenshot({ path: path.join(process.env.SEELE_PREVIEW_DIR, `perfis-fora-${motor}-disponivel.png`) });
+        console.log(`${motor} 6. Disponível sem selo de microfone; o mudo na chamada fica: ${dito(selos)}`);
+
         assert.deepEqual(erros, [], `${motor}: a página lançou: ${erros.join(" | ")}`);
         await page.close();
       } finally {

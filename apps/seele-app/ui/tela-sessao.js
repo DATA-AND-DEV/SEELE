@@ -4169,6 +4169,20 @@ function estadosDaPessoa(pessoa, classe = "pessoa-estados", tag = "span") {
     estados.append(pastilha);
     return estados;
   }
+  // **Fora da chamada, nada de microfone nem de som** (2.0.7, captura do
+  // dono): no grupo «Disponíveis» a linha já diz «Disponível», e o selo
+  // laranja «Microfone desligado» ao lado dizia de uma chamada em que a
+  // pessoa não está. Na ficha, a palavra do lugar, para ela não ficar sem
+  // estado. `emSala` só falta onde a linha não sabe (a apresentada por um
+  // MOD de antes), e lá fica o de sempre.
+  if (pessoa.emSala === false) {
+    if (classe === "ficha-estados") {
+      const pastilha = elemento("span", "pastilha", FRASES_DO_ESTADO_DA_PESSOA.disponivel);
+      pastilha.dataset.estado = "disponivel";
+      estados.append(pastilha);
+    }
+    return estados;
+  }
   // **Capturar não é transmitir** — U15: `speaking` dentro de uma sala é voz
   // indo para quem está lá; fora de sala, só o microfone aberto.
   const estado = pessoa.atField
