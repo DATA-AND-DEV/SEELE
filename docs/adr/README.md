@@ -109,6 +109,7 @@ o ganho é de estética.
 | [0077](0077-importar-de-outro-lugar.md) | Importar de outro lugar: o poder `importar` e o histórico que não é notícia | adiado · 03/12/2026 (decisão do dono: fora da 2.0; o código está no ramo `feat/importar-do-discord`) | o MOD importador do Discord roda no app do dono; a rede ao Discord é do produto, presa às `origens`, e o token não sai da máquina; quatro verbos do fio 16 só do proprietário, idempotentes pela origem; o histórico importado não notifica nem chega a MODs; a pessoa importada não tem chave; no servidor cego, o app cifra cada corpo |
 | [0078](0078-a-chama-e-a-marca.md) | A Chama é a marca, e o ícone, em todo lugar | aceito · 03/12/2026 | `07` — a marca na imagem; substitui o símbolo de dois nós do `0034` e o mascote da 1.2 (pedido 7 do pacote da 2.0) |
 | [0079](0079-o-servidor-de-vps-se-anuncia-no-ponto.md) | O servidor de VPS se anuncia no ponto, para o código e o nome o acharem | aceito · 04/12/2026 | `seeled --anunciar`: só o degrau 4, sem escada, com nova tentativa; ligado na frota, no `install.sh` e no Docker; emenda o `0022` e o limite do `0069` |
+| [0080](0080-a-aparencia-publica-de-um-servidor.md) | A aparência pública de um servidor, pedida a ele antes de entrar | aceito por default · 05/12/2026 | `PedirAparencia` antes do `Hello` (82/95), o dono esconde com `DefinirAparenciaPublica` (83/96, protocolo 20); cache por hash; emenda o `0076` no que é público |
 
 ## O que ainda não tem ADR
 

@@ -388,6 +388,11 @@ pub struct Room {
     /// pelo hash, como os do banner. `None` sem versão animada e em todo
     /// servidor 17; zerado a cada aperto de mão, como o ícone.
     pub icone_animado: Option<seele_proto::perfil::ImagemDoPerfil>,
+    /// **Se a aparência deste servidor é pública** (protocolo 20, ADR 0080):
+    /// se ele mostra o nome e as imagens a quem ainda não entrou. Só quem
+    /// administra recebe; `None` para os outros, e em todo servidor 19 ou
+    /// anterior. Zerado a cada aperto de mão, como o banner.
+    pub aparencia_publica: Option<bool>,
 
     /// A imagem de perfil de cada pessoa que tem uma.
     ///
@@ -861,6 +866,7 @@ impl Room {
         // aperto de mão a quem negociou o 18.
         self.banner = None;
         self.icone_animado = None;
+        self.aparencia_publica = None;
         // As imagens de perfil, pela mesma razão que o ícone do servidor logo
         // acima: quem estava fora enquanto alguém tirou a sua continuaria
         // desenhando a antiga, e o servidor reapresenta as que existem logo
@@ -1905,6 +1911,15 @@ impl Room {
                 changed.server = true;
             }
 
+            // A escolha do dono sobre a aparência pública (protocolo 20).
+            ServerMessage::AparenciaPublicaDefinida { publica } => {
+                self.aparencia_publica = Some(*publica);
+                changed.server = true;
+            }
+            // A resposta ao pedido de aparência é da conversa de antes da
+            // sessão (ADR 0080): uma sessão nunca a recebe.
+            ServerMessage::AparenciaPublica { .. } => {}
+
             // A imagem de alguém.
             //
             // Guardada num mapa por pessoa, e **não num campo de `Person`**,
@@ -2386,7 +2401,7 @@ impl Room {
             }
             // As reservas do importador (ADR 0077) nunca chegam: o `decode`
             // as recusa.
-            ServerMessage::ReservadoAoImportador86 => {}
+            ServerMessage::ReservadoAoImportador86 | ServerMessage::ReservadoAoUmLugar94 => {}
 
             // O anúncio de MODs não chega aqui, e é por construção: ele
             // acontece **dentro do aperto de mão**, antes de existir sessão —

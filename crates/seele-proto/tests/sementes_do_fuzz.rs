@@ -391,6 +391,36 @@ fn sementes() -> BTreeMap<&'static str, DoAlvo> {
             }),
         }),
     );
+    // O 20: a aparência pública (ADR 0080): o pedido de antes da sessão e a
+    // resposta, com o ícone sem bytes e o banner por referência.
+    controle.insert(
+        "cliente-pedir-aparencia".to_owned(),
+        quadro(&ClientMessage::PedirAparencia {
+            faixa: seele_proto::version::Faixa {
+                minima: 10,
+                maxima: 20,
+            },
+            ja_tem: vec![[0x2A; 32]],
+        }),
+    );
+    controle.insert(
+        "servidor-aparencia-publica".to_owned(),
+        quadro(&ServerMessage::AparenciaPublica {
+            aparencia: Some(seele_proto::aparencia_publica::AparenciaPublica {
+                nome: "casa".into(),
+                icone: Some(seele_proto::aparencia_publica::IconePublico {
+                    hash: [0x2A; 32],
+                    png: None,
+                }),
+                icone_animado: None,
+                banner: Some(seele_proto::perfil::ImagemDoPerfil {
+                    hash: [0x2B; 32],
+                    tipo: seele_proto::perfil::TipoDaImagem::Gif,
+                    bytes: 300_000,
+                }),
+            }),
+        }),
+    );
     // O 19: o dono muda os MODs à distância (SEELE 2.0.5).
     controle.insert(
         "cliente-definir-conjunto-de-mods".to_owned(),
