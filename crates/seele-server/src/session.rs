@@ -4309,6 +4309,27 @@ async fn run_session(
                             Err(erro) => nao_deu(&mut send, session.protocol_version, pedido, &erro).await?,
                         }
                     }
+                    // **O dono muda os MODs à distância** (protocolo 19). Um par
+                    // que negociou menos não conhece o verbo; se mandar assim
+                    // mesmo, é ignorado e dito no log.
+                    m @ ClientMessage::DefinirConjuntoDeMods { .. }
+                        if session.protocol_version < seele_proto::vocabulario::desde_do_cliente(&m) =>
+                    {
+                        tracing::warn!(
+                            person = %session.person,
+                            versao = session.protocol_version,
+                            "um DefinirConjuntoDeMods de um par que não negociou o 19: ignorado"
+                        );
+                    }
+                    // Provisório, até o caminho do catálogo chegar: este
+                    // servidor ainda não muda o conjunto à distância.
+                    ClientMessage::DefinirConjuntoDeMods { .. } => {
+                        escrever!(&ServerMessage::ConjuntoDeModsRecusado {
+                            motivo: seele_proto::conjunto_de_mods::RecusaDoConjunto::SemMods,
+                            mod_id: String::new(),
+                            atual: String::new(),
+                        }).await?;
+                    }
                     // **O selo do perfil** (protocolo 18). Sem campo de pessoa:
                     // o selo é o de quem está na sessão, como o perfil. O
                     // servidor não confere a assinatura (quem vê confere); ele
