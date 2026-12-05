@@ -424,6 +424,7 @@ async function osNeutros() {
     },
     estou_hospedando: false,
     conjunto_exigido_agora: "",
+    gestao_dos_mods: "fora",
     estado_do_servidor: { hospedando: false, mensagens_desconhecidas: 0, sessoes_com_desconhecidas: 0 },
     toques_agora: [],
     // As tarefas 19 e 20 da F7: o navegador não hospeda.

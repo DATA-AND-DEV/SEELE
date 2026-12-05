@@ -1231,6 +1231,21 @@ impl<R: tauri::Runtime> EventListener for Bridge<R> {
         // tela de fim aparecer, e revogar primeiro o descartaria na linha de
         // cima — a sessão acabaria sem ninguém ficar sabendo.
         let acabou = matches!(event, Event::Ended { .. });
+        // **O sim do dono que mudou os MODs à distância** (protocolo 19),
+        // gravado antes de o evento sair: o servidor manda o `Definido` e, logo
+        // depois, derruba todo mundo com `ModsMudaram`. Com o sim já no disco,
+        // a volta da tela de fim (`voltarSozinhoSeOConjuntoEMeu`) passa direto,
+        // como a de quem hospeda (ver `aplicar_conjunto_de_mods`). Só a esta
+        // sessão, pelo endereço por onde ela entrou.
+        if let Event::ConjuntoDeMods(seele_ffi::DesfechoDoConjunto::Definido { identidade }) =
+            &event
+        {
+            if let Err(motivo) =
+                seele_ffi::mods::aceitar(&config_dir(&self.app), &self.alvo, identidade)
+            {
+                tracing::warn!(%motivo, "o sim do conjunto definido à distância não foi gravado");
+            }
+        }
         // O fim fica anotado antes de sair: quem relê a trilha logo depois do
         // evento já a encontra encerrada.
         if let Event::Ended { reason } = &event {
@@ -7120,6 +7135,12 @@ enum FalhaNoMod {
         /// e o rascunho ser refeito sobre ele.
         atual: String,
     },
+    /// **O dono, à distância, sem sessão na vista** (protocolo 19): não há a
+    /// quem mandar o pedido.
+    NaoConectado,
+    /// **O servidor é anterior à 2.0.5** (negociou menos que o 19) e não muda
+    /// os MODs à distância: quem cuida dele precisa atualizar o `seeled`.
+    ServidorPrecisaAtualizar,
 }
 
 /// Um MOD como a janela o desenha.
@@ -8996,6 +9017,8 @@ fn motivo_de(falha: &FalhaNoMod) -> &str {
         FalhaNoMod::BancoNaoRespondeu => "banco-nao-respondeu",
         FalhaNoMod::ConjuntoMudou { .. } => "conjunto-mudou",
         FalhaNoMod::ModIncorporado { .. } => "mod-incorporado",
+        FalhaNoMod::NaoConectado => "nao-conectado",
+        FalhaNoMod::ServidorPrecisaAtualizar => "servidor-precisa-atualizar",
     }
 }
 
@@ -10046,6 +10069,119 @@ async fn aplicar_conjunto_de_mods(
     };
     Ok(identidade)
 }
+
+/// **Como a tela de MODs pode mexer no conjunto** (2.0.5).
+///
+/// Quem hospeda grava no banco daqui ([`aplicar_conjunto_de_mods`]). O dono de
+/// um servidor remoto — a VPS do SEELE, um `seeled` em outro lugar — pede pelo
+/// fio ([`definir_mods_do_servidor`], protocolo 19), e o servidor confere que
+/// é o dono. Quem não é dono continua sem poder, como sempre; e o dono num
+/// servidor anterior à 2.0.5 lê que o servidor precisa atualizar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum GestaoDosMods {
+    /// Esta janela hospeda: o SALVAR grava aqui.
+    Hospedando,
+    /// O dono, num servidor remoto que fala o 19: o SALVAR pede pelo fio.
+    Remoto,
+    /// O dono, num servidor remoto que ainda não fala o 19.
+    ServidorPrecisaAtualizar,
+    /// Numa sessão em que não é o dono (ou antes de o servidor dizer).
+    SoODono,
+    /// Sem hospedar e sem sessão na vista.
+    Fora,
+}
+
+/// A decisão de [`gestao_dos_mods`], sem o Tauri: `sessao` é `(sou o dono,
+/// o servidor fala o 19)` da sessão da vista, quando há uma.
+fn gestao_de(hospedando: bool, sessao: Option<(bool, bool)>) -> GestaoDosMods {
+    match (hospedando, sessao) {
+        (true, _) => GestaoDosMods::Hospedando,
+        (false, None) => GestaoDosMods::Fora,
+        (false, Some((false, _))) => GestaoDosMods::SoODono,
+        (false, Some((true, false))) => GestaoDosMods::ServidorPrecisaAtualizar,
+        (false, Some((true, true))) => GestaoDosMods::Remoto,
+    }
+}
+
+/// Ver [`GestaoDosMods`]. O «sou o dono» é o `SuasPermissoes` que o servidor
+/// manda na entrada (ADR 0064): a tela esconde e explica, e quem confere de
+/// novo, no pedido, é o servidor.
+#[tauri::command]
+fn gestao_dos_mods(
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+) -> GestaoDosMods {
+    let hospedando = session
+        .hospedagens
+        .lock()
+        .is_ok_and(|hospedagens| hospedagens.do_guardado().is_some());
+    let sessao = session.conexao(carimbo).ok().map(|conexao| {
+        let dono = conexao
+            .cargos_na_tela()
+            .suas
+            .is_some_and(|suas| suas.proprietario);
+        (dono, conexao.servidor_muda_mods_a_distancia())
+    });
+    gestao_de(hospedando, sessao)
+}
+
+/// O pedido do fio para o conjunto escolhido: a versão de cada pacote sai do
+/// que está nesta máquina (o servidor a procura no catálogo); um pacote que
+/// não está aqui vai sem versão, que quer dizer «o servidor já tem estes
+/// bytes» (o que ele exigia e o dono não baixou).
+fn pedido_remoto(config: &str, ligados: &[ModEscolhido]) -> Vec<seele_ffi::ModDoConjunto> {
+    ligados
+        .iter()
+        .map(|escolhido| seele_ffi::ModDoConjunto {
+            id: escolhido.id.clone(),
+            versao: seele_ffi::mods::ler_por_hash(config, &escolhido.hash)
+                .ok()
+                .filter(|instalado| instalado.id == escolhido.id)
+                .map(|instalado| instalado.version)
+                .unwrap_or_default(),
+            hash: escolhido.hash.clone(),
+        })
+        .collect()
+}
+
+/// **O SALVAR do dono num servidor remoto** (protocolo 19): manda o conjunto
+/// inteiro, com a base que a tela leu, pela sessão da vista.
+///
+/// Só pede: o servidor confere que é o dono, busca no catálogo assinado e
+/// responde pelo evento `ConjuntoDeMods` (o sim do aceite é gravado pela ponte
+/// antes de o evento chegar à janela; ver `Bridge`). Se deu certo, todo mundo
+/// cai com `ModsMudaram` logo depois, e a tela de fim volta sozinha.
+///
+/// # Errors
+///
+/// [`FalhaNoMod::ModIncorporado`] antes de mandar; [`FalhaNoMod::NaoConectado`]
+/// sem sessão; [`FalhaNoMod::ServidorPrecisaAtualizar`] num servidor que não
+/// fala o 19, e nada foi mandado.
+#[tauri::command]
+fn definir_mods_do_servidor(
+    app: AppHandle,
+    session: State<'_, Session>,
+    carimbo: sessoes::CarimboDaJanela,
+    ligados: Vec<ModEscolhido>,
+    base: String,
+) -> Result<(), FalhaNoMod> {
+    conferir_incorporados(&ligados)?;
+    let conexao = session
+        .conexao(carimbo)
+        .map_err(|_| FalhaNoMod::NaoConectado)?;
+    match conexao.definir_conjunto_de_mods(pedido_remoto(&config_dir(&app), &ligados), base) {
+        Ok(()) => Ok(()),
+        Err(ConnectionError::ServidorAntigo { .. }) => Err(FalhaNoMod::ServidorPrecisaAtualizar),
+        Err(_) => Err(FalhaNoMod::NaoConectado),
+    }
+}
+
+/// **O dono, à distância** (2.0.5): as quatro respostas de [`gestao_de`] e o
+/// pedido montado do disco ([`pedido_remoto`]).
+#[path = "testes/gestao_dos_mods_a_distancia.rs"]
+#[cfg(test)]
+mod gestao_dos_mods_a_distancia;
 
 /// **A escolha de quem administra** (rascunho da API 6, §9; D-api-5; tarefa
 /// 17f.0 da F3): qual MOD pinta o servidor desta janela.
@@ -16110,6 +16246,8 @@ fn main() {
             dominios_de_gif,
             apis_de_mod_aceitas,
             aplicar_conjunto_de_mods,
+            gestao_dos_mods,
+            definir_mods_do_servidor,
             escolher_o_tema_do_servidor,
             codigo_do_mod,
             midia_do_mod,

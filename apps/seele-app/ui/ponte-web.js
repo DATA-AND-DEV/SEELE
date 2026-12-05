@@ -165,6 +165,10 @@ const RECUSAS_NOMEADAS = new Map([
   // casca só o dispensa depois de mostrá-lo, e no navegador ele nunca aparece.
   ["dispensar_relatorio", RECUSA_HOSPEDAR],
   ["aplicar_conjunto_de_mods", RECUSA_MODS],
+  // O SALVAR do dono num servidor remoto (2.0.5) manda o conjunto com a versão
+  // de cada pacote desta máquina: o navegador não guarda pacotes nem instala do
+  // catálogo, e a gestão dele responde `fora` (abaixo).
+  ["definir_mods_do_servidor", RECUSA_MODS],
   ["baixar_modulo_de_video", RECUSA_MODULO],
   ["baixar_versao", RECUSA_VERSOES],
   ["caminho_entre_pares", RECUSA_REDE],
@@ -466,6 +470,10 @@ const NEUTROS_DE_QUEM_NAO_HOSPEDA = new Map([
   [
     "conjunto_exigido_agora",
     { resposta: "", motivo: "o desktop responde assim a quem não hospeda (main.rs)" },
+  ],
+  [
+    "gestao_dos_mods",
+    { resposta: "fora", motivo: "a gestão de mods pergunta a cada desenho; o navegador não muda o conjunto, nem à distância (main.rs, GestaoDosMods)" },
   ],
   [
     "estado_do_servidor",

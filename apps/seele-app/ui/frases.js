@@ -4738,6 +4738,42 @@ const FRASES_DOS_CARGOS = Object.freeze({
  * migração para quem hospeda. Na gramática da 0.19: inicial maiúscula nos
  * rótulos, caixa alta só nos botões em pílula.
  */
+/**
+ * **O dono muda os MODs de um servidor remoto** (2.0.5, protocolo 19): as
+ * recusas do servidor (`RecusaDoConjunto`, do `seele-proto`), uma por nome, e
+ * o que a tela diz enquanto espera. O `{mod}` é o MOD de que a recusa fala.
+ */
+const FRASES_DO_CONJUNTO_A_DISTANCIA = Object.freeze({
+  recusas: Object.freeze({
+    NaoEODono: "Só o dono do servidor pode alterar os mods.",
+    SemMods: "Este servidor está com os mods desligados. Quem cuida dele precisa ligá-los (--mods).",
+    EmAndamento: "O servidor ainda está aplicando outra mudança. Espere um pouco e salve de novo.",
+    ConjuntoMudou: "O servidor mudou enquanto você editava. Nada foi salvo. Confira a lista e salve de novo.",
+    CatalogoForaDoAr: "O catálogo de mods não respondeu ao servidor. Nada foi mudado. Tente de novo mais tarde.",
+    CatalogoRecusado: "O servidor não confiou no catálogo de mods (a assinatura não conferiu). Nada foi mudado.",
+    NaoEstaNoCatalogo: "{mod} não está no catálogo nesta versão. Nada foi mudado.",
+    Revogada: "{mod} foi retirado do catálogo por segurança. Nada foi mudado.",
+    ConteudoDivergente: "O que o servidor baixou de {mod} não é o que o catálogo publicou. Nada foi mudado.",
+    NaoServe: "{mod} não funciona neste servidor. Nada foi mudado.",
+    NaoRodaNesteServidor: "{mod} lê as mensagens, e este servidor é cego: não roda aqui. Nada foi mudado.",
+    NaoInstalou: "O servidor não conseguiu guardar {mod}. Nada foi mudado.",
+    BancoNaoRespondeu: "O servidor não conseguiu gravar a lista. Nada foi mudado.",
+  }),
+  outra: "O servidor recusou a lista. Nada foi mudado.",
+  esperando: "O servidor está buscando os mods no catálogo…",
+  semResposta: "O servidor não respondeu a tempo. Confira a lista quando reconectar.",
+  precisaAtualizar:
+    "Este servidor é anterior ao SEELE 2.0.5 e não muda os mods à distância. Quem cuida dele precisa atualizar.",
+  naoConectado: "Sem conexão com o servidor. Entre de novo e salve.",
+  confirmacao: "O servidor vai buscar os mods novos no catálogo do SEELE.",
+});
+
+/** A frase de um `ConjuntoDeModsRecusado` (`{ motivo, mod_id, atual }`). */
+function fraseDaRecusaDoConjunto(recusa) {
+  const molde = FRASES_DO_CONJUNTO_A_DISTANCIA.recusas[recusa?.motivo] ?? FRASES_DO_CONJUNTO_A_DISTANCIA.outra;
+  return molde.replace("{mod}", recusa?.mod_id || "Um dos mods");
+}
+
 const FRASES_DOS_PERFIS = Object.freeze({
   rotulos: Object.freeze({
     foto: "Foto",

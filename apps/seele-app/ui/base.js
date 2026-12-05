@@ -109,6 +109,9 @@ const COMANDOS_DA_SESSAO = new Set([
   // A mesa de texto da 1.0: a edição, e a lista de banidos com o desbanir. A
   // resposta que chega depois da troca de vista é de outro servidor.
   "editar_mensagem", "desbanir_pessoa", "listar_banidos", "banidos",
+  // Os MODs do servidor remoto pelo dono (2.0.5, protocolo 19): a gestão e o
+  // SALVAR são da sessão da vista.
+  "gestao_dos_mods", "definir_mods_do_servidor",
   // A câmera (1.0): o pedido é da sessão em que foi feito; uma resposta que
   // chega depois da troca de vista é de outro servidor.
   "compartilhar_camera", "codificacao_da_camera",
@@ -4898,6 +4901,14 @@ const estadoDosMods = new Map();
 const modsExigidos = new Map();
 
 /**
+ * A identidade do conjunto que o servidor desta sessão anunciou por último
+ * (`catalogo.conjunto`), junto de `modsExigidos`. É a base do SALVAR do dono
+ * num servidor remoto (protocolo 19, `camada-mods.js`): quem hospeda lê a do
+ * banco daqui (`conjunto_exigido_agora`).
+ */
+let identidadeDoConjuntoExigido = "";
+
+/**
  * A identidade do conjunto que esta janela já tentou completar.
  *
  * **Uma tentativa por conjunto, e não uma por tique.** `carregarMods` roda a
@@ -5088,6 +5099,7 @@ async function carregarMods() {
     // o servidor já soltou.
     modsExigidos.clear();
     for (const m of catalogo.mods) modsExigidos.set(m.id, m.hash);
+    identidadeDoConjuntoExigido = String(catalogo.conjunto ?? "");
 
     const ausentes = daqui.filter(active => !instalados.some(m => m.id === active.id && m.hash === active.hash));
     for (const m of ausentes) {
@@ -5129,6 +5141,7 @@ async function carregarMods() {
     // gestão dizer «exigido por este servidor» depois de sair dele.
     if (modsExigidos.size > 0) {
       modsExigidos.clear();
+      identidadeDoConjuntoExigido = "";
       globalThis.dispatchEvent(new CustomEvent("seele-mods-estado"));
     }
     if (!mensagem.includes("NotConnected") && mensagem !== ultimoErroDeMods) {
@@ -5240,6 +5253,7 @@ function encerrarOAmbienteDosMods(motivo = "sessao") {
   // deixaria a gestão dizendo «exigido por este servidor» por até quatro
   // segundos depois de a sessão ter terminado.
   modsExigidos.clear();
+  identidadeDoConjuntoExigido = "";
   // Entrar de novo é uma decisão nova, e é o gesto que pede «tente outra vez»:
   // uma busca que falhou não fica falhada para sempre.
   conjuntoJaBuscado = "";

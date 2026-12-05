@@ -698,6 +698,8 @@ $("mods-aceite").addEventListener("keydown", (evento) => {
 // a linha diz por quê, antes de alguém tentar.
 
 function linhaDeModInstalado(mod, hospedando) {
+  // `hospedando` aqui é «esta tela pode mexer no conjunto»: quem hospeda, ou
+  // o dono de um servidor remoto (2.0.5; ver `gestaoDosMods`).
   const linha = elemento("li");
   const caixa = elemento("div", "server-dispositivo mods-linha-gestao");
 
@@ -849,7 +851,7 @@ function linhaDeModInstalado(mod, hospedando) {
   botao.disabled = !hospedando;
   // O que está pendente é dito na própria linha, e não só no rodapé: quem rola
   // uma lista longa não vê o rodapé enquanto decide.
-  if (hospedando && ligadoNoRascunho !== mod.enabled) {
+  if (hospedando && ligadoNoRascunho !== conjuntoNoServidor.has(chaveDoPacote(mod))) {
     botao.classList.add("mods-pendente");
     texto.append(
       elemento(
@@ -1869,6 +1871,45 @@ let baseDoConjunto = "";
 let salvando = false;
 
 /**
+ * **Como esta tela pode mexer no conjunto** (2.0.5): `hospedando` (grava no
+ * banco daqui), `remoto` (o dono pede ao servidor pelo fio, protocolo 19),
+ * `servidor-precisa-atualizar` (o dono num servidor anterior ao 19),
+ * `so-o-dono` ou `fora`. A resposta de `gestao_dos_mods`; quem confere de
+ * novo, no pedido, é o servidor.
+ */
+let gestaoDosMods = "fora";
+
+/** Quem espera o desfecho do SALVAR remoto (o evento `ConjuntoDeMods`). */
+let esperandoOConjunto = null;
+
+/**
+ * O desfecho do pedido do dono, pela sessão da vista: o `Definido` (o sim já
+ * foi gravado pela ponte; a queda com `ModsMudaram` vem logo depois e a tela
+ * de fim volta sozinha) ou o `Recusado`, com o motivo.
+ */
+function modsAoEventoDoConjunto(mensagem) {
+  const evento = mensagem?.payload?.evento ?? mensagem?.payload;
+  const desfecho = evento?.ConjuntoDeMods;
+  if (!desfecho || !esperandoOConjunto) return;
+  esperandoOConjunto(desfecho);
+}
+Promise.resolve(listen("seele://event", modsAoEventoDoConjunto))
+  .catch((falha) => console.warn("mods: ouvir o desfecho do conjunto", falha));
+
+/** Espera o desfecho do SALVAR remoto, ou o prazo (o servidor pode baixar). */
+function esperarODesfechoDoConjunto(prazoMs = 120_000) {
+  return new Promise((resolver) => {
+    const prazo = setTimeout(() => acabar({ semResposta: true }), prazoMs);
+    function acabar(valor) {
+      clearTimeout(prazo);
+      esperandoOConjunto = null;
+      resolver(valor);
+    }
+    esperandoOConjunto = (desfecho) => acabar(desfecho);
+  });
+}
+
+/**
  * Os pacotes com a porta do tema, pela chave: o SALVAR lê do rascunho quantos
  * vão estar ligados, e avisa quando a escolha vai ser pedida.
  */
@@ -1962,6 +2003,7 @@ async function salvarAlteracoes() {
       ? `${deTema.join(" e ")} podem mudar a aparência, mas só um pode valer. ` +
         "Depois de salvar, escolha em «Mods que mudam a aparência»."
       : "",
+    gestaoDosMods === "remoto" ? FRASES_DO_CONJUNTO_A_DISTANCIA.confirmacao : "",
     "Quem estiver no servidor vai ser desconectado e vai precisar aceitar a nova lista " +
       "no próprio aparelho, uma vez só, e não uma por mod.",
     "Ao salvar, você já autoriza esta lista e não vai ser perguntado de novo.",
@@ -1983,6 +2025,10 @@ async function salvarAlteracoes() {
           const partes = chave.split("\u0000");
           return { id: partes[0], hash: partes[1] };
         });
+        if (gestaoDosMods === "remoto") {
+          await salvarNoServidorRemoto(escolhidos);
+          return;
+        }
         await invoke("aplicar_conjunto_de_mods", {
           ligados: escolhidos,
           base: baseDoConjunto,
@@ -2009,6 +2055,51 @@ async function salvarAlteracoes() {
       await desenharMods();
     },
   );
+}
+
+/**
+ * **O SALVAR do dono num servidor remoto** (2.0.5, protocolo 19): pede pelo
+ * fio e espera o desfecho. O sucesso não precisa de frase: o servidor derruba
+ * todo mundo com `ModsMudaram` logo depois, e a tela de fim volta sozinha
+ * (o sim já está gravado). A recusa diz por quê, e nada mudou.
+ */
+async function salvarNoServidorRemoto(escolhidos) {
+  const erro = $("mods-gestao-erro");
+  const desfecho = esperarODesfechoDoConjunto();
+  try {
+    await invoke("definir_mods_do_servidor", { ligados: escolhidos, base: baseDoConjunto });
+  } catch (falha) {
+    esperandoOConjunto?.({ falhou: falha });
+    await desfecho;
+    erro.hidden = false;
+    erro.textContent = falha === "ServidorPrecisaAtualizar"
+      ? FRASES_DO_CONJUNTO_A_DISTANCIA.precisaAtualizar
+      : falha === "NaoConectado"
+        ? FRASES_DO_CONJUNTO_A_DISTANCIA.naoConectado
+        : falha?.ModIncorporado
+          ? FRASES_DOS_PERFIS.incorporado
+          : fraseDeErro(falha);
+    salvando = false;
+    await desenharMods();
+    return;
+  }
+  erro.hidden = false;
+  erro.textContent = FRASES_DO_CONJUNTO_A_DISTANCIA.esperando;
+  const resposta = await desfecho;
+  salvando = false;
+  if (resposta?.Definido) {
+    erro.hidden = true;
+  } else if (resposta?.Recusado) {
+    erro.hidden = false;
+    erro.textContent = fraseDaRecusaDoConjunto(resposta.Recusado);
+    if (resposta.Recusado.motivo === "ConjuntoMudou" && resposta.Recusado.atual) {
+      baseDoConjunto = resposta.Recusado.atual;
+    }
+  } else {
+    erro.hidden = false;
+    erro.textContent = FRASES_DO_CONJUNTO_A_DISTANCIA.semResposta;
+  }
+  await desenharMods();
 }
 
 /**
@@ -2186,7 +2277,24 @@ async function desenharMods() {
   } catch {
     hospedando = false;
   }
-  $("mods-sem-hospedar").hidden = hospedando;
+  // **O dono de um servidor remoto também mexe** (2.0.5, protocolo 19): sem
+  // hospedar, a pergunta é à sessão da vista. Quem não é dono continua lendo
+  // «Só o dono…»; o dono num servidor antigo lê que ele precisa atualizar.
+  gestaoDosMods = "hospedando";
+  if (!hospedando) {
+    try {
+      gestaoDosMods = String((await invoke("gestao_dos_mods")) ?? "fora");
+    } catch {
+      gestaoDosMods = "fora";
+    }
+  }
+  const remoto = gestaoDosMods === "remoto";
+  const semPoder = $("mods-sem-hospedar");
+  semPoder.dataset.frase ??= semPoder.textContent;
+  semPoder.textContent = gestaoDosMods === "servidor-precisa-atualizar"
+    ? FRASES_DO_CONJUNTO_A_DISTANCIA.precisaAtualizar
+    : semPoder.dataset.frase;
+  semPoder.hidden = hospedando || remoto;
 
   // **De qual servidor esta tela fala.**
   //
@@ -2216,6 +2324,9 @@ async function desenharMods() {
       ? `Estas escolhas valem para: ${nome}`
       : "Estas escolhas valem para o seu servidor neste computador";
     alvo.hidden = false;
+  } else if (remoto) {
+    alvo.textContent = "Estas escolhas valem para o servidor em que você está";
+    alvo.hidden = false;
   } else {
     alvo.hidden = true;
   }
@@ -2228,13 +2339,17 @@ async function desenharMods() {
   // há rascunho, quem avisa é a conferência de conflito do SALVAR, que diz o
   // que houve em vez de escolher sozinha qual das duas decisões vale.
   const tinhaPendencia = haRascunhoPorSalvar();
-  conjuntoNoServidor = new Set(instalados.filter((m) => m.enabled).map(chaveDoPacote));
+  // O dono remoto lê o conjunto do anúncio do servidor (`modsExigidos`), e não
+  // do banco daqui, que não é o dele.
+  conjuntoNoServidor = remoto
+    ? new Set([...modsExigidos].map(([id, hash]) => chaveDoPacote({ id, hash })))
+    : new Set(instalados.filter((m) => m.enabled).map(chaveDoPacote));
   pacotesComAPortaDoTema = new Set(instalados.filter((m) => m.tema).map(chaveDoPacote));
   if (!tinhaPendencia) {
     rascunho.clear();
     for (const id of conjuntoNoServidor) rascunho.add(id);
     try {
-      baseDoConjunto = await invoke("conjunto_exigido_agora");
+      baseDoConjunto = remoto ? identidadeDoConjuntoExigido : await invoke("conjunto_exigido_agora");
     } catch (falha) {
       console.warn("conjunto exigido:", falha);
       baseDoConjunto = "";
@@ -2253,7 +2368,7 @@ async function desenharMods() {
     .map(([id, hash]) => linhaDeModQueFalta(id, hash));
 
   const lista = $("lista-mods");
-  const revisoes = linhasDasRevisoes(instalados, hospedando);
+  const revisoes = linhasDasRevisoes(instalados, hospedando || remoto);
   if (faltando.length === 0 && revisoes.length === 0) {
     // Com pacotes no cache que não são opção (versões que este SEELE não roda,
     // o PERFIS), a lista sai vazia — e diz onde está o resto.
@@ -2273,7 +2388,8 @@ async function desenharMods() {
     ]);
   }
 
-  desenharRascunho(hospedando);
+  desenharRascunho(hospedando || remoto);
+  // Quem pinta é escolhido no banco de quem hospeda: à distância, ainda não.
   desenharAEscolhaDoTema(instalados, hospedando);
   desenharApresentacoes();
   desenharQuemPinta();
