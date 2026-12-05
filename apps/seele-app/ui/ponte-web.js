@@ -140,6 +140,9 @@ const RECUSAS_NOMEADAS = new Map([
   ["selos_dos_servidores", RECUSA_NATIVO],
   ["banner_do_conhecido", RECUSA_NATIVO],
   ["icone_animado_do_conhecido", RECUSA_NATIVO],
+  // A aparência real dos servidores da VPS vai para a lista do app de PC
+  // (o conserto «banner antes»); a página não guarda imagens de servidores.
+  ["trazer_aparencias_da_vps", RECUSA_NATIVO],
   ["abrir_a_porta_no_firewall", RECUSA_REDE],
   ["abrir_ajustes_da_gravacao_de_tela", RECUSA_GRAVACAO_DE_TELA],
   ["abrir_ajustes_de_acessibilidade", RECUSA_SISTEMA],

@@ -272,8 +272,17 @@ const PEDIDOS_DE_IMAGEM_DO_CONHECIDO = Object.freeze({
   icone_animado_do_conhecido: (alvo) => invoke("icone_animado_do_conhecido", { alvo }),
 });
 
+/**
+ * **A versão das imagens de cada endereço**, que entra na chave do cache
+ * acima: anda quando a aparência real de um servidor da VPS trocou o banner
+ * ou o ícone animado guardados (`trazerAsAparenciasDaVps`) sem que ninguém
+ * entrasse nele — aí o `visto_em` não anda, e o cache daria a imagem velha.
+ */
+const VERSAO_DAS_IMAGENS = new Map();
+
 function imagemDoConhecido(comando, conhecido) {
-  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}`;
+  const versao = VERSAO_DAS_IMAGENS.get(conhecido.alvo) ?? 0;
+  const chave = `${comando}|${conhecido.alvo}|${conhecido.visto_em ?? 0}|${versao}`;
   let pedido = IMAGENS_DOS_CONHECIDOS.get(chave);
   if (!pedido) {
     pedido = Promise.resolve()
@@ -550,7 +559,64 @@ async function lerOsServidoresDaEntrada() {
     }
   }
   desenharServidoresNaEntrada(conhecidos);
+  void trazerAsAparenciasDaVps();
   await avisarDadosLocais();
+}
+
+/**
+ * **O banner antes da primeira entrada** (relato do dono de 05/12, app 2.0.4:
+ * «Ele não puxa o banner. Tem que entrar a primeira vez para ele puxar»).
+ *
+ * O cartão desenha o que a lista guarda, e o banner e o ícone animado só eram
+ * guardados por uma sessão aberta. Para os servidores da VPS de que a conta é
+ * titular, o serviço de contas tem a aparência real (a mesma do painel), e o
+ * Rust a grava na lista (`trazer_aparencias_da_vps`), baixando só a imagem
+ * cujo hash mudou. O desenho de antes, do disco, fica na tela enquanto isso
+ * (nada pisca); os cartões se redesenham só quando algum mudou.
+ *
+ * Uma vez a cada `INTERVALO_DAS_APARENCIAS_DA_VPS`, no máximo: a entrada é
+ * relida a cada volta à tela inicial, e a troca pelo painel não tem pressa
+ * de segundos. Sem conta, sem servidor na VPS ou sem rede, nada muda. O
+ * navegador não guarda imagens de servidores (`ponte-web.js`).
+ */
+const INTERVALO_DAS_APARENCIAS_DA_VPS = 60_000;
+let aparenciasDaVpsEm = -Infinity;
+let aparenciasDaVpsEmVoo = null;
+
+function trazerAsAparenciasDaVps({ agora = false } = {}) {
+  if (PONTE_NO_LUGAR_DO_TAURI) return Promise.resolve();
+  if (aparenciasDaVpsEmVoo) return aparenciasDaVpsEmVoo;
+  // `agora`: quem sabe que a aparência mudou (um aviso do serviço) pula o
+  // intervalo.
+  if (!agora && Date.now() - aparenciasDaVpsEm < INTERVALO_DAS_APARENCIAS_DA_VPS) return Promise.resolve();
+  aparenciasDaVpsEm = Date.now();
+  aparenciasDaVpsEmVoo = (async () => {
+    let mudaram = [];
+    try {
+      mudaram = (await invoke("trazer_aparencias_da_vps")) ?? [];
+    } catch (falha) {
+      console.debug("trazer_aparencias_da_vps:", falha);
+      return;
+    }
+    if (!Array.isArray(mudaram) || mudaram.length === 0) return;
+    for (const alvo of mudaram) VERSAO_DAS_IMAGENS.set(alvo, (VERSAO_DAS_IMAGENS.get(alvo) ?? 0) + 1);
+    if (!$("tela-boot").hidden) await lerOsServidoresDaEntrada();
+    if (!$("servidores").hidden) await desenharServidores();
+  })().finally(() => {
+    aparenciasDaVpsEmVoo = null;
+  });
+  return aparenciasDaVpsEmVoo;
+}
+
+// **Ao fim de cada rodada da conta** (`seele://servidores-da-conta`, que a
+// sincronia emite; a espera longa do serviço roda uma rodada quando a
+// aparência de um servidor da conta na VPS anda): a aparência real vem na
+// hora, sem esperar o intervalo. Numa versão que não emite o evento, nada
+// acontece aqui, e o intervalo continua valendo.
+if (!PONTE_NO_LUGAR_DO_TAURI) {
+  listen("seele://servidores-da-conta", () => {
+    void trazerAsAparenciasDaVps({ agora: true });
+  });
 }
 
 async function avisarDadosLocais() {
