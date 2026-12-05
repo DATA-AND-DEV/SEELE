@@ -1542,6 +1542,7 @@ todas_as_bancadas_de_navegador() {
     uma_bancada node apps/seele-app/bancada/instalavel.cjs
     uma_bancada node apps/seele-app/bancada/conversa-longa.cjs
     uma_bancada node apps/seele-app/bancada/ficha-de-quem-esta-fora.cjs
+    uma_bancada node apps/seele-app/bancada/palco-em-destaque.cjs
     uma_bancada node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
     uma_bancada node apps/seele-app/bancada/visualizador-de-imagens.cjs
     uma_bancada node apps/seele-app/bancada/perfis-de-quem-esta-fora.cjs

@@ -811,6 +811,12 @@ jobs:
         timeout-minutes: 5
       # O cartão do anexo com a prévia aberta (1.0.1): o nome do arquivo numa
       # linha, o SALVAR na fileira dele, e a figura embaixo, na largura do cartão.
+      # O palco em destaque da chamada (2.0.7): vídeo H.264 de verdade pelo
+      # VideoEncoder, a grade com 1, 2, 4 e 9 pessoas, a tela cheia no modo app
+      # e no navegador, e os defeitos da captura do dono. Chromium e WebKit.
+      - run: node apps/seele-app/bancada/palco-em-destaque.cjs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
       - run: node apps/seele-app/bancada/anexo-com-previa-aberta.cjs
         if: ${{ !cancelled() }}
         timeout-minutes: 5

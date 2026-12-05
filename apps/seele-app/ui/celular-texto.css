@@ -479,6 +479,15 @@
   :where(:root[data-casca="celular"]) .sair-espera-titulo { font-size: calc(24px * var(--cel-escala)); }
 }
 
+/* camada-outro-aparelho.css */
+:where(:root[data-casca="celular"]) .outro-aparelho-rotulo { font-size: calc(11px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .outro-aparelho-titulo { font-size: calc(26px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .outro-aparelho-explicacao { font-size: calc(15px * var(--cel-escala)); }
+:where(:root[data-casca="celular"]) .outro-aparelho-acoes > button { font-size: calc(15px * var(--cel-escala)); }
+@media (max-width: 700px) {
+  :where(:root[data-casca="celular"]) .outro-aparelho-titulo { font-size: calc(22px * var(--cel-escala)); }
+}
+
 /* camada-moderar.css */
 :where(:root[data-casca="celular"]) .moderar-eyebrow { font-size: calc(11px * var(--cel-escala)); }
 :where(:root[data-casca="celular"]) .moderar-kanji { font-size: calc(32px * var(--cel-escala)); }
