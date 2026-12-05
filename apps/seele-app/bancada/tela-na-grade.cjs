@@ -84,6 +84,9 @@ async function abrir(navegador, servidor, { casca = null, n, telas, celular = fa
       // A abertura do fluxo, como o Rust a mandaria: o tipo e a imagem.
       telaEmCurso = 5;
       tiposDasTransmissoes.set(5, 'monitor');
+      // A tela que começa entra no palco sozinha (05/12/2026), e isso é medido
+      // em `palco-em-destaque.cjs`; aqui se mede a grade, com ela já vista.
+      telasQueJaEntraramNoPalco.add(5);
       const c = $('palco-imagem');
       c.hidden = false; c.width = 1280; c.height = 720;
       c.getContext('2d').fillRect(0, 0, 1280, 720);
@@ -197,7 +200,7 @@ async function duasTelas(navegador, servidor, celular) {
   const outras = await pagina.evaluate(() => [...document.querySelectorAll('#chamada-grade > .chamada-quadro-outra')]
     .map((q) => ({ tela: q.dataset.tela, rotulo: q.querySelector('.chamada-quadro-rotulo').textContent, acao: q.querySelector('.chamada-quadro-acao').textContent })));
   assert.deepEqual(outras, [{ tela: '6', rotulo: 'Lia · Ao vivo', acao: 'Ver tela' }], `a segunda tela não virou um quadro: ${JSON.stringify(outras)}`);
-  const ordem = await pagina.evaluate(() => [...$('chamada-grade').children].slice(0, 3).map((q) => q.id || q.className));
+  const ordem = await pagina.evaluate(() => [...$('chamada-grade').children].filter((q) => !q.hidden).slice(0, 3).map((q) => q.id || q.className));
   assert.deepEqual(ordem.slice(0, 2), ['palco-quadro', 'chamada-quadro-tela chamada-quadro-outra'], `as telas não vêm antes das pessoas: ${ordem}`);
   const a = await caixa(pagina, '#palco-quadro');
   const b = await caixa(pagina, '.chamada-quadro-outra');

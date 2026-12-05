@@ -1,0 +1,496 @@
+// **O palco da chamada** (pedido do dono em 05/12/2026, app 2.0.4 no Mac, no
+// servidor cego Saguadins da VPS: «Ele cria um card para o que está
+// acontecendo, mas eu não consigo pôr em tela cheia, como no Discord, que eu
+// clico e ele fica em evidência»), e os três defeitos da mesma captura.
+//
+// A UI é a real (`ui/` como está, com a CSP do produto) e o VÍDEO É DE VERDADE:
+//
+//   - a tela de outra pessoa é um canvas animado, codificado em H.264 (Annex-B)
+//     por um `VideoEncoder` da própria página e entregue como o núcleo entrega
+//     (`ScreenOpened` e um `ScreenFrame` por quadro, em base64): quem desenha é
+//     o `VideoDecoder` real do `palco-imagem.js`;
+//   - a própria câmera é a câmera falsa do Chromium
+//     (`--use-fake-device-for-media-stream`); no WebKit, que não a oferece sem
+//     pergunta, uma `captureStream` de um canvas animado.
+//
+// A ponte é um dublê do aplicativo (`invoke` anota e responde; `tela_cheia`,
+// na variante «navegador», chama a Fullscreen API como a `ponte-web.js`).
+//
+// # O que ela prende
+//
+//  1. **A grade usa o espaço**: com 1, 2, 4 e 9 pessoas (e com a própria câmera
+//     e uma tela no ar), todos os quadros têm o mesmo tamanho, em 16:9, dentro
+//     da grade, centrados, e ocupam boa parte dela — e não um canto.
+//  2. **Defeito (a)**: com a própria câmera ligada, nenhum «Ninguém está
+//     compartilhando a tela» aparece, e a câmera é um quadro «Sua câmera».
+//  3. **Defeito (b)**: o cartão de quem ligou a câmera diz «câmera ligada» (e
+//     não «compartilhando a tela»), com o COMPARTILHAR TELA apagado — coerente.
+//  4. **Defeito (c)**: quem chega com a base do nome vazia (o `#TAG` sozinho,
+//     como o servidor mandava) aparece como «Pessoa sem nome» no cartão, na
+//     frase de quem fala e no aviso de internet instável; nenhum buraco.
+//  5. **O palco**: a tela de alguém entra no palco sozinha quando começa (uma
+//     vez); «Ver todos na sala» desfaz e ela não volta sozinha; clicar na
+//     própria câmera a põe no palco; clicar num quadro da faixa troca; o
+//     Escape volta à grade sem fechar a chamada; clicar na câmera de outra
+//     pessoa troca a imagem (larga uma, assiste a outra) e a põe no palco.
+//  6. **A tela cheia**: o TELA CHEIA do quadro em destaque e o duplo clique
+//     abrem a imagem na janela inteira (no app, `tela_cheia` pede a janela em
+//     tela cheia; no navegador, a Fullscreen API de verdade), e o Escape sai.
+//     Vale para a tela de outra pessoa e para a própria câmera.
+//
+// Em Chromium (o navegador e o WebView2 do Windows) e em WebKit (o WKWebView do
+// macOS). Com `SEELE_PREVIEW_DIR`, grava as capturas em 1440 e 1024.
+//
+//   PLAYWRIGHT=<playwright> node apps/seele-app/bancada/palco-em-destaque.cjs
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { servir, respostas, retrato } = require("./telas.cjs");
+const { chromium, webkit } = require("./playwright.cjs");
+
+const CAPTURAS = process.env.SEELE_PREVIEW_DIR || null;
+if (CAPTURAS) fs.mkdirSync(CAPTURAS, { recursive: true });
+
+const NOMES = ["Cria de GRU", "Bia", "Ravi", "Teo", "Lia", "Nina", "Caio", "Duda", "Gabi"];
+const pessoa = (id, nickname, extra = {}) => ({
+  id, nickname, speaking: false, muted: false, total_isolation: false,
+  signal: 92, sync_band: "Nominal", is_self: false, ...extra,
+});
+
+/**
+ * O retrato de uma sala com `n` pessoas (a primeira é quem olha). `camera`: a
+ * própria câmera no ar (tela 7). `tela`: Bia compartilha a tela (5), assistida.
+ * `cameraDeOutro`: Ravi com a câmera ligada (6), não assistida. `semNome`: Bia
+ * chega com a base vazia e o alias `#K3ZQ`, falando e com a internet instável
+ * (a captura do dono).
+ */
+function cena({ n, camera = false, tela = false, cameraDeOutro = false, semNome = false }) {
+  const people = NOMES.slice(0, n).map((nome, i) => pessoa(i + 1, nome, { is_self: i === 0 }));
+  const identidades = {};
+  if (semNome && n >= 2) {
+    people[1] = { ...people[1], nickname: "#K3ZQ", speaking: true };
+    people[0] = { ...people[0], speaking: true };
+    identidades["2"] = ["", "K3ZQ"];
+  }
+  const transmissoes = [];
+  if (camera) transmissoes.push({ tela: 7, de: 1, e_minha: true, espectadores: n - 1, parada: null, assistida: false });
+  if (tela) transmissoes.push({ tela: 5, de: 2, e_minha: false, espectadores: n - 1, parada: null, assistida: true });
+  if (cameraDeOutro) transmissoes.push({ tela: 6, de: 3, e_minha: false, espectadores: 0, parada: null, assistida: false });
+  return retrato({
+    voice_rooms: [{ id: 1, name: "SALA 1", limit: 12, password_required: false, occupied_by_us: true, channel: 1, people, sync: null }],
+    presentes: people,
+    identidades_apresentadas: identidades,
+    tela: tela ? { tela: 5, de: 2, e_minha: false, espectadores: n - 1, parada: null, pedido: null } : null,
+    minha_transmissao: camera ? { tela: 7, de: 1, espectadores: n - 1, parada: null, pedido: null } : null,
+    transmissoes,
+    qualidade: semNome
+      ? { aviso: { lado: "DeAlguem", pessoa: 2 }, pessoas: [{ id: 2, faixa: "Degraded", instavel: true }] }
+      : null,
+  });
+}
+
+async function abrir(navegador, servidor, motor, opcoes, { largura = 1440, altura = 900, navegadorDeVerdade = false } = {}) {
+  const contexto = await navegador.newContext({ viewport: { width: largura, height: altura } });
+  const pagina = await contexto.newPage();
+  const erros = [];
+  pagina.on("pageerror", (e) => erros.push(e.message));
+  if (process.argv.includes("--depurar")) pagina.on("console", (m) => console.log(`[${motor}] ${m.type()}: ${m.text()}`));
+  const r = cena(opcoes);
+  await pagina.addInitScript(({ tabela, navegadorDeVerdade }) => {
+    window.testTable = tabela;
+    window.chamadas = [];
+    window.ouvintes = [];
+    window.__TAURI__ = {
+      core: {
+        invoke: async (cmd, args) => {
+          chamadas.push([cmd, args ?? null]);
+          if (cmd === "pedir_quadro_chave") window.pedirChave?.();
+          // No navegador, a ponte pede a tela cheia à Fullscreen API
+          // (`ponte-web.js`, `tela_cheia`); no app, o Rust põe a janela.
+          if (cmd === "tela_cheia" && navegadorDeVerdade) return trocarTelaCheiaDoNavegador(args.ligada);
+          if (cmd === "snapshot") return testTable.snapshot;
+          return testTable[cmd] ?? null;
+        },
+      },
+      event: { listen: async (nome, fn) => { if (nome === "seele://event") ouvintes.push(fn); return () => {}; } },
+      window: { getCurrentWindow: () => ({ onCloseRequested() {}, isMaximized: async () => false }) },
+    };
+    // O evento como o núcleo o solta (sem o envelope carimbado: o `listen` do
+    // `base.js` entrega a carga crua direto).
+    window.emitir = (evento) => { for (const fn of ouvintes) fn({ event: "seele://event", id: 0, payload: evento }); };
+  }, { tabela: respostas({ snapshot: r, microfones: [], saidas: [], pacotes_no_cache: [], aceites_de_mods: [] }), navegadorDeVerdade });
+  await pagina.goto(`http://127.0.0.1:${servidor.address().port}`);
+  await pagina.waitForTimeout(300);
+  await pagina.evaluate(async ({ r, opcoes, motor }) => {
+    for (const s of document.querySelectorAll("section.tela")) s.hidden = true;
+    $("tela-boot").hidden = true;
+    $("tela-sessao").hidden = false;
+    desenhar(r);
+    await abrirChamada();
+
+    // Um canvas que se mexe: barras, um relógio e o nome, para a imagem ser
+    // inconfundível nas capturas.
+    window.desenhoVivo = (largura, altura, rotulo, cor) => {
+      const c = document.createElement("canvas");
+      c.width = largura; c.height = altura;
+      const g = c.getContext("2d");
+      let vez = 0;
+      const pintar = () => {
+        vez += 1;
+        g.fillStyle = "#101418"; g.fillRect(0, 0, largura, altura);
+        for (let i = 0; i < 8; i += 1) {
+          g.fillStyle = `hsl(${(i * 45 + vez * 3) % 360} 70% 50%)`;
+          g.fillRect((i * largura) / 8, altura * 0.62, largura / 8 - 6, altura * 0.3);
+        }
+        g.fillStyle = cor; g.font = `bold ${Math.round(altura / 9)}px sans-serif`;
+        g.fillText(rotulo, largura * 0.06, altura * 0.3);
+        g.fillStyle = "#fff"; g.font = `${Math.round(altura / 14)}px monospace`;
+        g.fillText(`quadro ${vez}`, largura * 0.06, altura * 0.48);
+        g.beginPath(); g.arc(largura * 0.8, altura * 0.3, altura * 0.15, 0, (vez % 60) / 60 * Math.PI * 2); g.lineTo(largura * 0.8, altura * 0.3);
+        g.fill();
+      };
+      pintar();
+      setInterval(pintar, 66);
+      return c;
+    };
+
+    if (opcoes.camera) {
+      // A própria câmera: a falsa do Chromium; no WebKit, um canvas vivo.
+      let midia;
+      try {
+        if (motor !== "chromium") throw new Error("sem câmera falsa");
+        midia = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+      } catch {
+        midia = desenhoVivo(1280, 720, "CÂMERA DE TESTE", "#ffb070").captureStream(15);
+      }
+      cameraDaJanela.midia = midia;
+      cameraDaJanela.tela = 7;
+      cameraDaJanela.estado = "no-ar";
+      cameraDaJanela.frase = FRASES_DA_CAMERA.noAr;
+      tiposDasTransmissoes.set(7, "camera");
+      desenharACamera();
+    }
+
+    // Uma transmissão alheia, codificada aqui e entregue como o núcleo entrega.
+    window.transmitir = (tela, source, rotulo) => {
+      const fonte = desenhoVivo(1280, 720, rotulo, "#8fd3ff");
+      let quadros = 0;
+      let chave = true;
+      window.pedirChave = () => { chave = true; };
+      const codificador = new VideoEncoder({
+        output: (pedaco) => {
+          const bytes = new Uint8Array(pedaco.byteLength);
+          pedaco.copyTo(bytes);
+          let texto = "";
+          for (let i = 0; i < bytes.length; i += 1) texto += String.fromCharCode(bytes[i]);
+          emitir({ ScreenFrame: { screen: tela, key: pedaco.type === "key", data: btoa(texto) } });
+        },
+        error: (falha) => console.error("codificador da bancada:", falha),
+      });
+      codificador.configure({ codec: "avc1.42001f", width: 1280, height: 720, bitrate: 1_500_000, framerate: 15, avc: { format: "annexb" } });
+      emitir({ ScreenOpened: { screen: tela, width: 1280, height: 720, source } });
+      window.codificando = setInterval(() => {
+        if (codificador.encodeQueueSize > 4) return;
+        const quadro = new VideoFrame(fonte, { timestamp: quadros * 66_666 });
+        codificador.encode(quadro, { keyFrame: chave || quadros % 45 === 0 });
+        chave = false;
+        quadro.close();
+        quadros += 1;
+      }, 66);
+    };
+    if (opcoes.tela) transmitir(5, "monitor", "TELA DA BIA");
+    await atualizarChamada();
+  }, { r, opcoes, motor });
+  if (opcoes.tela) {
+    // A imagem decodificada de verdade chegou ao canvas do palco.
+    await pagina.waitForFunction(() => {
+      const c = $("palco-imagem");
+      if (!c || c.width !== 1280) return false;
+      const g = c.getContext("2d");
+      const [r, gg, b] = g.getImageData(640, 600, 1, 1).data;
+      return r + gg + b > 60;
+    }, null, { timeout: 15000 });
+  }
+  if (opcoes.camera) await pagina.waitForFunction(() => $("camera-previa").videoWidth > 0, null, { timeout: 10000 });
+  await pagina.waitForTimeout(250);
+  return { pagina, contexto, erros };
+}
+
+const caixa = (pagina, seletor) => pagina.locator(seletor).first().evaluate((no) => {
+  const b = no.getBoundingClientRect();
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+});
+
+const quadrosVisiveis = (pagina) => pagina.evaluate(() => [...$("chamada-grade").children]
+  .filter((no) => no.checkVisibility())
+  .map((no) => {
+    const b = no.getBoundingClientRect();
+    return { id: no.id || no.className, x: b.x, y: b.y, w: b.width, h: b.height };
+  }));
+
+async function capturar(pagina, nome) {
+  if (!CAPTURAS) return;
+  await pagina.screenshot({ path: path.join(CAPTURAS, `${nome}.png`) });
+}
+
+// ------------------------------------------------------------------ 1
+async function aGradeUsaOEspaco(navegador, servidor, motor) {
+  for (const largura of [1440, 1024]) {
+    for (const n of [1, 2, 4, 9]) {
+      const opcoes = { n, camera: n >= 2, tela: false };
+      const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, opcoes, { largura, altura: largura === 1440 ? 900 : 720 });
+      const grade = await caixa(pagina, "#chamada-grade");
+      const rolagem = await pagina.evaluate(() => $("chamada-grade").scrollHeight);
+      const quadros = await quadrosVisiveis(pagina);
+      const arranjo = await pagina.evaluate(() => $("chamada-grade").dataset.arranjo ?? null);
+      assert.equal(arranjo, "grade", `${motor} ${largura} ${n}p: a grade não está no arranjo calculado`);
+      const esperados = n + (opcoes.camera ? 1 : 0);
+      assert.equal(quadros.length, esperados, `${motor} ${largura} ${n}p: ${quadros.length} quadros, esperava ${esperados}`);
+      const [a] = quadros;
+      let area = 0;
+      for (const q of quadros) {
+        assert.ok(Math.abs(q.w - a.w) <= 1 && Math.abs(q.h - a.h) <= 1, `${motor} ${largura} ${n}p: quadros de tamanhos diferentes: ${JSON.stringify(quadros)}`);
+        assert.ok(Math.abs(q.w / q.h - 16 / 9) < 0.03, `${motor} ${largura} ${n}p: quadro fora de 16:9: ${JSON.stringify(q)}`);
+        assert.ok(q.x >= grade.x - 1 && q.x + q.w <= grade.x + grade.w + 1, `${motor} ${largura} ${n}p: quadro fora da grade na largura`);
+        // Numa janela baixa a grade rola: o quadro fica dentro do que a rolagem alcança.
+        assert.ok(q.y >= grade.y - 1 && q.y + q.h <= grade.y + Math.max(grade.h, rolagem) + 1, `${motor} ${largura} ${n}p: quadro fora do alcance da grade: ${JSON.stringify({ q, grade, rolagem })}`);
+        area += q.w * q.h;
+      }
+      const ocupacao = Math.min(1, area / (grade.w * grade.h));
+      // Um quadro 16:9 numa área mais alta que larga não enche tudo; o que se
+      // prende é «não um canto»: pelo menos 40 % da grade.
+      assert.ok(ocupacao > 0.4, `${motor} ${largura} ${n}p: os quadros ocupam só ${(ocupacao * 100).toFixed(0)}% da grade`);
+      // Centrados: a sobra da esquerda e a da direita quase iguais.
+      const esquerda = Math.min(...quadros.map((q) => q.x)) - grade.x;
+      const direita = grade.x + grade.w - Math.max(...quadros.map((q) => q.x + q.w));
+      assert.ok(Math.abs(esquerda - direita) <= 30, `${motor} ${largura} ${n}p: a grade não está centrada (${esquerda} × ${direita})`);
+      await capturar(pagina, `grade-${n}p-${largura}-${motor}`);
+      assert.deepEqual(erros, []);
+      await contexto.close();
+    }
+  }
+}
+
+// ------------------------------------------------------------------ 2, 3, 4
+async function osDefeitosDaCaptura(navegador, servidor, motor) {
+  for (const largura of [1440, 1024]) {
+    const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 2, camera: true, semNome: true }, { largura, altura: largura === 1440 ? 900 : 720 });
+    const visto = await pagina.evaluate(() => {
+      const visivel = (no) => Boolean(no) && no.checkVisibility();
+      const textoVisivel = [...$("vista-chamada").querySelectorAll("*")]
+        .filter((no) => visivel(no) && [...no.childNodes].some((f) => f.nodeType === 3 && f.textContent.trim()))
+        .map((no) => no.textContent.trim());
+      const cartoes = [...document.querySelectorAll("#chamada-grade > .chamada-cartao")].map((c) => ({
+        nome: c.querySelector(".chamada-cartao-nome").textContent,
+        estado: c.querySelector(".chamada-cartao-estado").textContent,
+        avatar: c.querySelector(".chamada-avatar").textContent,
+      }));
+      return {
+        textoVisivel,
+        palcoVisivel: visivel($("palco")),
+        quadroDaCamera: visivel($("quadro-minha-camera")),
+        rotuloDaCamera: $("quadro-minha-camera-quem").textContent,
+        cartoes,
+        situacao: $("chamada-situacao").textContent,
+        aviso: $("chamada-aviso").textContent,
+        compartilhar: $("operador-vista").dataset.modo,
+        lista: document.body.innerText,
+      };
+    });
+    // (a)
+    assert.equal(visto.textoVisivel.some((t) => /Ninguém está compartilhando/.test(t)), false,
+      `${motor} ${largura} (a): «Ninguém está compartilhando a tela» à vista: ${visto.textoVisivel.join(" | ")}`);
+    assert.equal(visto.palcoVisivel, false, `${motor} (a): o palco vazio apareceu com só a própria câmera no ar`);
+    assert.equal(visto.quadroDaCamera, true, `${motor} (a): a própria câmera não tem o quadro dela`);
+    assert.equal(visto.rotuloDaCamera, "Sua câmera");
+    // (b)
+    assert.equal(visto.cartoes[0].estado, "câmera ligada", `${motor} (b): o cartão do dono diz «${visto.cartoes[0].estado}»`);
+    assert.equal(visto.compartilhar, "compartilhar", `${motor} (b): o COMPARTILHAR TELA mudou de estado pela câmera`);
+    // (c)
+    assert.equal(visto.cartoes[1].nome, "Pessoa sem nome", `${motor} (c): o cartão sem nome: «${visto.cartoes[1].nome}»`);
+    assert.equal(visto.cartoes[1].avatar, "?", `${motor} (c): o avatar de quem não tem nome: «${visto.cartoes[1].avatar}»`);
+    assert.equal(visto.situacao, "2 na chamada · Cria de GRU e Pessoa sem nome estão falando", `${motor} (c): ${visto.situacao}`);
+    assert.equal(visto.aviso, "A internet de Pessoa sem nome está instável. A voz pode picar.", `${motor} (c): ${visto.aviso}`);
+    for (const buraco of [/ de {2}/, / e {2}/, / de está/, / e estão/]) {
+      assert.equal(buraco.test(visto.lista), false, `${motor} (c): uma frase com buraco na tela (${buraco})`);
+    }
+    await capturar(pagina, `defeitos-consertados-${largura}-${motor}`);
+    assert.deepEqual(erros, []);
+    await contexto.close();
+  }
+}
+
+// ------------------------------------------------------------------ 5
+async function oPalco(navegador, servidor, motor) {
+  for (const largura of [1440, 1024]) {
+    const altura = largura === 1440 ? 900 : 720;
+    const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 4, camera: true, tela: true, cameraDeOutro: true }, { largura, altura });
+    const estado = () => pagina.evaluate(() => ({
+      foco: $("chamada-grade").dataset.foco ?? null,
+      arranjo: $("chamada-grade").dataset.arranjo ?? null,
+      destacado: [...$("chamada-grade").children].filter((no) => no.dataset.destacado === "sim").map((no) => no.id),
+      botao: $("palco-foco").textContent.trim(),
+      chamadaAberta: !$("vista-chamada").hidden,
+    }));
+
+    // Espera o destaque chegar (o clique simples espera o tempo de um duplo
+    // clique antes de agir; numa máquina carregada, 400 ms fixos não bastam).
+    const esperarFoco = (foco) => pagina.waitForFunction((f) => ($("chamada-grade").dataset.foco ?? null) === f, foco, { timeout: 5000 }).catch(() => {});
+
+    // A tela de Bia entrou no palco sozinha.
+    let e = await estado();
+    assert.deepEqual([e.foco, e.arranjo, e.destacado, e.botao], ["tela", "palco", ["palco-quadro"], "Ver todos na sala"],
+      `${motor} ${largura}: a tela que começou não entrou no palco: ${JSON.stringify(e)}`);
+    const grade = await caixa(pagina, "#chamada-grade");
+    const palco = await caixa(pagina, "#palco-quadro");
+    const naFaixa = await caixa(pagina, "#chamada-grade > .chamada-cartao");
+    assert.ok(palco.w > grade.w * 0.6 && palco.h > grade.h * 0.85, `${motor} ${largura}: o palco não ocupa a chamada: ${JSON.stringify({ palco, grade })}`);
+    assert.ok(naFaixa.x >= palco.x + palco.w - 1 && naFaixa.w < palco.w / 3, `${motor} ${largura}: os outros não foram para a faixa: ${JSON.stringify({ palco, naFaixa })}`);
+    assert.ok(Math.abs(naFaixa.w / naFaixa.h - 16 / 9) < 0.05, `${motor} ${largura}: o quadro da faixa esticou: ${JSON.stringify(naFaixa)}`);
+    await capturar(pagina, `palco-tela-entrou-sozinha-${largura}-${motor}`);
+
+    // «Ver todos na sala» desfaz, e ela não volta sozinha a cada redesenho.
+    await pagina.locator("#palco-foco").click();
+    await pagina.evaluate(async () => { for (let i = 0; i < 4; i += 1) await atualizarChamada(); });
+    await pagina.waitForTimeout(300);
+    e = await estado();
+    assert.deepEqual([e.foco, e.arranjo], [null, "grade"], `${motor} ${largura}: «Ver todos na sala» não desfez, ou a tela voltou sozinha`);
+    await capturar(pagina, `palco-desfeito-grade-${largura}-${motor}`);
+
+    // Clicar na própria câmera a põe no palco.
+    await pagina.locator("#camera-previa").click();
+    await esperarFoco("camera");
+    e = await estado();
+    assert.deepEqual([e.foco, e.destacado], ["camera", ["quadro-minha-camera"]], `${motor} ${largura}: o clique na câmera não a destacou`);
+    const camera = await caixa(pagina, "#quadro-minha-camera");
+    assert.ok(camera.w > grade.w * 0.6, `${motor} ${largura}: a câmera em destaque não cresceu: ${JSON.stringify(camera)}`);
+    await capturar(pagina, `palco-camera-${largura}-${motor}`);
+
+    // Clicar na tela de Bia, na faixa, troca o que está no palco.
+    await pagina.locator("#palco-imagem").click();
+    await esperarFoco("tela");
+    e = await estado();
+    assert.deepEqual([e.foco, e.destacado], ["tela", ["palco-quadro"]], `${motor} ${largura}: clicar na faixa não trocou: ${JSON.stringify(e)}`);
+
+    // Escape volta à grade, e a chamada continua aberta.
+    await pagina.keyboard.press("Escape");
+    e = await estado();
+    assert.deepEqual([e.foco, e.arranjo, e.chamadaAberta], [null, "grade", true], `${motor} ${largura}: o Escape não voltou à grade, ou fechou a chamada`);
+
+    // A câmera de Ravi (não assistida): clicar troca a imagem e a põe no palco.
+    await pagina.evaluate(() => { chamadas.length = 0; });
+    await pagina.locator(".chamada-quadro-outra-ver").click();
+    await pagina.waitForFunction(() => chamadas.filter(([cmd]) => cmd === "assistir").length >= 2, null, { timeout: 5000 }).catch(() => {});
+    const pedidos = await pagina.evaluate(() => chamadas.filter(([cmd]) => cmd === "assistir").map(([, a]) => a));
+    assert.deepEqual(pedidos, [{ tela: 5, quero: false }, { tela: 6, quero: true }], `${motor} ${largura}: a troca: ${JSON.stringify(pedidos)}`);
+    // O núcleo abre a câmera de Ravi; a imagem chega de verdade, e ela está no palco.
+    await pagina.evaluate(async () => {
+      clearInterval(codificando);
+      testTable.snapshot = {
+        ...testTable.snapshot,
+        tela: { tela: 6, de: 3, e_minha: false, espectadores: 1, parada: null, pedido: null },
+        transmissoes: testTable.snapshot.transmissoes.map((t) => ({ ...t, assistida: t.tela === 6 })),
+      };
+      transmitir(6, "camera", "CÂMERA DO RAVI");
+      await atualizarChamada();
+    });
+    await pagina.waitForFunction(() => $("palco-imagem").width === 1280 && telaEmCurso === 6, null, { timeout: 15000 });
+    await pagina.waitForTimeout(500);
+    e = await estado();
+    assert.deepEqual([e.foco, e.destacado, e.botao], ["tela", ["palco-quadro"], "Ver todos na sala"], `${motor} ${largura}: a câmera de Ravi não ficou no palco: ${JSON.stringify(e)}`);
+    assert.equal(await pagina.evaluate(() => $("palco-quem").textContent), "Câmera de Ravi");
+    // O rótulo não fica embaixo das pílulas da cabeça (em 1024 ficava).
+    const cobertos = await pagina.evaluate(() => {
+      const r = $("palco-quem").getBoundingClientRect();
+      return [...document.querySelectorAll("#palco .chamada-palco-cabeca > *")].filter((no) => no.checkVisibility()).filter((no) => {
+        const b = no.getBoundingClientRect();
+        return b.width > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+      }).map((no) => no.id || no.className);
+    });
+    assert.deepEqual(cobertos, [], `${motor} ${largura}: o rótulo do palco fica embaixo de ${cobertos}`);
+    await capturar(pagina, `palco-camera-de-outro-${largura}-${motor}`);
+    assert.deepEqual(erros, []);
+    await contexto.close();
+  }
+}
+
+// ------------------------------------------------------------------ 6
+async function aTelaCheia(navegador, servidor, motor, navegadorDeVerdade) {
+  const onde = navegadorDeVerdade ? "navegador" : "app";
+  const { pagina, contexto, erros } = await abrir(navegador, servidor, motor, { n: 4, camera: true, tela: true }, { largura: 1440, altura: 900, navegadorDeVerdade });
+  const vista = pagina.viewportSize();
+  const cobre = async (id) => {
+    const b = await caixa(pagina, `#${id}`);
+    return b.x <= 0 && b.y <= 0 && b.w >= vista.width - 1 && b.h >= vista.height - 1;
+  };
+  const fora = async () => {
+    await pagina.keyboard.press("Escape");
+    await pagina.waitForFunction(() => !document.body.dataset.cinema && !document.fullscreenElement && !document.webkitFullscreenElement, null, { timeout: 5000 });
+  };
+
+  // O TELA CHEIA do quadro em destaque (a tela de Bia entrou no palco sozinha).
+  assert.equal(await pagina.evaluate(() => $("chamada-grade").dataset.foco), "tela");
+  await pagina.locator("#palco-cheia").click();
+  await pagina.waitForFunction(() => document.body.dataset.cinema === "sim");
+  await pagina.waitForTimeout(400);
+  assert.ok(await cobre("palco-imagem"), `${motor} ${onde}: a tela de Bia não cobriu a janela`);
+  const pedidos = await pagina.evaluate(() => chamadas.filter(([c]) => c === "tela_cheia").map(([, a]) => a.ligada));
+  assert.deepEqual(pedidos, [true], `${motor} ${onde}: a janela não foi pedida em tela cheia`);
+  if (navegadorDeVerdade) {
+    const real = await pagina.evaluate(() => Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+    assert.equal(real, true, `${motor}: a Fullscreen API não entrou`);
+  }
+  await capturar(pagina, `tela-cheia-da-tela-${onde}-${motor}`);
+  await fora();
+  assert.equal(await pagina.evaluate(() => !$("vista-chamada").hidden), true, `${motor} ${onde}: sair da tela cheia fechou a chamada`);
+
+  // O duplo clique na própria câmera.
+  await pagina.locator("#camera-previa").dblclick();
+  await pagina.waitForFunction(() => document.body.dataset.cinema === "sim");
+  await pagina.waitForTimeout(400);
+  assert.ok(await cobre("camera-previa"), `${motor} ${onde}: a própria câmera não cobriu a janela`);
+  assert.equal(await pagina.evaluate(() => $("palco-imagem").checkVisibility()), false, `${motor} ${onde}: a tela de Bia ficou por cima da câmera em tela cheia`);
+  await capturar(pagina, `tela-cheia-da-camera-${onde}-${motor}`);
+  await fora();
+  // O duplo clique não deixou um destaque trocado por baixo.
+  assert.equal(await pagina.evaluate(() => $("chamada-grade").dataset.foco), "tela", `${motor} ${onde}: o duplo clique trocou o destaque por baixo`);
+  assert.deepEqual(erros, []);
+  await contexto.close();
+}
+
+module.exports = { abrir, cena };
+
+if (require.main === module) (async () => {
+  const servidor = servir();
+  await new Promise((ok) => servidor.listen(0, "127.0.0.1", ok));
+  const motores = [
+    ["chromium", () => chromium().launch({ headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] })],
+    ["webkit", () => webkit().launch({ headless: true })],
+  ];
+  const so = process.argv.find((a) => a.startsWith("--so="))?.slice(5);
+  try {
+    for (const [motor, lancar] of motores.filter(([m]) => !so || m === so)) {
+      const navegador = await lancar();
+      try {
+        await aGradeUsaOEspaco(navegador, servidor, motor);
+        console.log(`  ✓ ${motor}: a grade usa o espaço (1, 2, 4 e 9 pessoas; 1440 e 1024)`);
+        await osDefeitosDaCaptura(navegador, servidor, motor);
+        console.log(`  ✓ ${motor}: os defeitos (a), (b) e (c) da captura`);
+        await oPalco(navegador, servidor, motor);
+        console.log(`  ✓ ${motor}: o palco (entra sozinha, desfaz, câmera, troca, Esc, câmera de outro)`);
+        await aTelaCheia(navegador, servidor, motor, false);
+        await aTelaCheia(navegador, servidor, motor, true);
+        console.log(`  ✓ ${motor}: a tela cheia (app e navegador; tela e câmera; Esc)`);
+      } finally {
+        await navegador.close();
+      }
+    }
+    console.log("palco-da-chamada: ok");
+  } finally {
+    servidor.close();
+  }
+})().catch((falha) => {
+  console.error(falha);
+  process.exit(1);
+});
