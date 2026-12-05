@@ -172,9 +172,15 @@ const RULES: &[(&str, &[&str])] = &[
     // E a nuvem de quem hospeda (`seele-nuvem`, folha): o servidor fala com a
     // API do SFU da Cloudflare em nome dos membros, com a credencial lida de
     // arquivo. É a API pública da Cloudflare, não o cliente do SEELE.
+    //
+    // E o `seele-sessao`, só pela redução de imagem (`reducao`): a aparência
+    // que o dono manda pelo painel à caixa `ordens-do-dono/` da frota vira
+    // ícone, ícone animado e banner pela mesma escada do app (2.0.5). O
+    // `seele-sessao` depende só do `seele-proto`, então o servidor continua
+    // sem ver o cliente (`seele-core`) nem a mídia.
     (
         "seele-server",
-        &["seele-proto", "seele-enlace", "seele-nuvem"],
+        &["seele-proto", "seele-enlace", "seele-nuvem", "seele-sessao"],
     ),
     // Shells translate events into pixels and input into commands. Nothing more.
     //
@@ -515,6 +521,10 @@ mod tests {
         // Contrato da 0.17, D1: o transporte é um só, e os dois lados o veem.
         assert!(evaluate("seele-server", &[edge("seele-enlace")]).is_empty());
         assert!(evaluate("seele-core", &[edge("seele-enlace")]).is_empty());
+        // A redução de imagem do app (2.0.5, a aparência pelo painel): o
+        // servidor vê o `seele-sessao`, e o `seele-sessao` não vê o servidor.
+        assert!(evaluate("seele-server", &[edge("seele-sessao")]).is_empty());
+        assert_eq!(evaluate("seele-sessao", &[edge("seele-server")]).len(), 1);
         assert!(evaluate("seele-enlace", &[edge("seele-proto")]).is_empty());
         // E ele não vê sessão nem servidor: é folha acima do protocolo.
         assert_eq!(evaluate("seele-enlace", &[edge("seele-core")]).len(), 1);

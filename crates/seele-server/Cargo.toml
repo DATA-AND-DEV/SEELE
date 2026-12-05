@@ -73,6 +73,13 @@ reqwest = { version = "0.13", default-features = false, features = [
     "rustls-no-provider",
 ] }
 seele-proto = { path = "../seele-proto" }
+# A aparência que o dono manda pelo painel (`frota`, a caixa `ordens-do-dono/`
+# da frota do SEELE): o ícone PNG de 8 KiB, o ícone animado e o banner saem
+# **da mesma redução do app** (`seele_sessao::reducao`, a do desktop e a do
+# navegador), e não de uma segunda escada aqui. **0 crates novas**: o `image`,
+# o `color_quant` e o `png` já estão no `Cargo.lock`, nas mesmas versões, pelo
+# `seele-web` e pelo `seele-core`; o `seele-sessao` só depende do `seele-proto`.
+seele-sessao = { path = "../seele-sessao", features = ["reducao"] }
 # A nuvem de quem hospeda (ADR 0075): o cliente da API do SFU da Cloudflare, a
 # credencial e a regra do uso. Folha, já permitida no `check-deps`; **0 crates
 # novas** (tudo dela já vem pelo `reqwest`, `rustls` e `tokio` daqui).

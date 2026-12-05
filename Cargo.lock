@@ -5986,6 +5986,7 @@ dependencies = [
  "seele-enlace",
  "seele-nuvem",
  "seele-proto",
+ "seele-sessao",
  "serde",
  "serde_json",
  "sha2 0.11.0",
