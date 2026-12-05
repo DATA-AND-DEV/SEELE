@@ -1689,6 +1689,18 @@ impl Client {
             .await
     }
 
+    /// **Mostra ou esconde a aparência pública do servidor** (protocolo 20,
+    /// ADR 0080), de quem administra. O portão de versão segura o verbo
+    /// diante de um servidor 19.
+    ///
+    /// # Errors
+    ///
+    /// O portão (servidor antigo) ou a escrita que falhou.
+    pub async fn definir_aparencia_publica(&mut self, publica: bool) -> Result<()> {
+        self.escrever_com_portao(&ClientMessage::DefinirAparenciaPublica { publica })
+            .await
+    }
+
     /// Publica (ou, com `None`, tira) **o seu** selo do perfil (protocolo 18):
     /// o transporte como o serviço de contas o emitiu
     /// (`conta::premium::SeloEmVigor`). O portão de versão segura o verbo

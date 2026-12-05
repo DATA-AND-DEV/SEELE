@@ -963,6 +963,9 @@ pub struct FotoDaSala {
     pub banner_do_servidor: Option<BannerDoServidor>,
     /// O ícone animado do servidor (protocolo 18), `None` sem ele.
     pub icone_animado_do_servidor: Option<BannerDoServidor>,
+    /// Se a aparência do servidor é pública (protocolo 20), só a quem
+    /// administra.
+    pub aparencia_publica: Option<bool>,
     /// O teto da tela do uso justo (protocolo 18), `None` livre.
     pub teto_da_tela: Option<crate::state::TetoDaTela>,
 }
@@ -1077,6 +1080,12 @@ pub struct RetratoDaSala {
     /// retrato de sempre continuar o mesmo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icone_animado_do_servidor: Option<BannerDoServidor>,
+    /// **Se a aparência deste servidor é pública** (protocolo 20, ADR 0080):
+    /// se ele mostra o nome e as imagens a quem ainda não entrou. Só quem
+    /// administra a recebe, e a casca desenha a escolha só então. Fora do
+    /// JSON quando `None`, para o retrato de sempre continuar o mesmo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aparencia_publica: Option<bool>,
     /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): o servidor
     /// na VPS do SEELE passou da franquia de tráfego do mês, e a transmissão
     /// vai em no máximo esta altura e estes quadros até `ate`. Fora do JSON
@@ -1128,6 +1137,7 @@ impl FotoDaSala {
             cego: self.cego,
             banner_do_servidor: self.banner_do_servidor,
             icone_animado_do_servidor: self.icone_animado_do_servidor,
+            aparencia_publica: self.aparencia_publica,
             teto_da_tela: self.teto_da_tela,
         }
     }
@@ -1188,6 +1198,7 @@ pub fn foto_da_sala(
         cego: crate::sala_cega::retrato_cego(room),
         banner_do_servidor: room.banner.map(BannerDoServidor::from),
         icone_animado_do_servidor: room.icone_animado.map(BannerDoServidor::from),
+        aparencia_publica: room.aparencia_publica,
         teto_da_tela: room.teto_da_tela,
     }
 }

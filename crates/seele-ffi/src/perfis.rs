@@ -387,6 +387,23 @@ impl Connection {
         self.comando_de_perfil(Command::TirarBannerDoServidor)
     }
 
+    /// **Mostra ou esconde a aparência pública do servidor** (protocolo 20,
+    /// ADR 0080): o nome, o ícone e o banner que o servidor mostra a quem
+    /// ainda não entrou. A escolha volta no retrato (`aparencia_publica`); a
+    /// recusa de quem não administra chega como a de todo verbo.
+    ///
+    /// # Errors
+    ///
+    /// [`ErroDoPerfil::ServidorAntigo`] num servidor 19, ou
+    /// [`ErroDoPerfil::NotConnected`].
+    pub fn definir_aparencia_publica(&self, publica: bool) -> Result<(), ErroDoPerfil> {
+        portao_do_cliente(
+            &seele_core::ClientMessage::DefinirAparenciaPublica { publica },
+            self.shared.perfis.protocolo(),
+        )?;
+        self.comando_de_perfil(Command::DefinirAparenciaPublica(publica))
+    }
+
     /// **Os selos do perfil que valem agora** (protocolo 18), em ordem de
     /// pessoa: os transportes que o servidor devolveu, conferidos contra a
     /// chave do serviço oficial

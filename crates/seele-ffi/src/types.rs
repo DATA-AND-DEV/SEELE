@@ -920,6 +920,12 @@ pub struct Snapshot {
     /// sem ela, desenha o ícone PNG de sempre. Fora do JSON quando `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icone_animado_do_servidor: Option<seele_core::retrato::BannerDoServidor>,
+    /// **Se a aparência deste servidor é pública** (protocolo 20, ADR 0080):
+    /// só a quem administra; a casca desenha a escolha só então, e a troca com
+    /// [`crate::Connection::definir_aparencia_publica`]. Fora do JSON quando
+    /// `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aparencia_publica: Option<bool>,
     /// **O teto da tela do uso justo** (protocolo 18, SEELE 2.0.2): a altura,
     /// os quadros e o fim (segundos UNIX). O servidor na VPS do SEELE passou
     /// da franquia de tráfego do mês; a casca diz «Este servidor usou a

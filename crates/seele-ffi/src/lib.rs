@@ -584,6 +584,31 @@ fn ponto_do_codigo_do_servidor(home: &str) -> Option<String> {
     )
 }
 
+/// A agenda e a sondagem da aparência pública (ADR 0080), para a casca.
+pub use seele_core::aparencia_publica;
+
+/// **A aparência pública dos servidores da lista em `conhecidos`** (ADR
+/// 0080), com o ponto de quem liga pelo código desta casa: grava nos
+/// conhecidos o que mudou e devolve os endereços cujo cartão mudou. Ver
+/// [`seele_core::aparencia_publica::trazer_aparencias_publicas`].
+///
+/// # Errors
+///
+/// O disco que recusou ler ou gravar a lista, em texto.
+pub async fn trazer_aparencias_publicas(
+    home: &str,
+    conhecidos: &std::path::Path,
+    agenda: &aparencia_publica::Agenda,
+) -> Result<Vec<String>, String> {
+    aparencia_publica::trazer_aparencias_publicas(
+        conhecidos,
+        ponto_do_codigo_do_servidor(home).as_deref(),
+        agenda,
+    )
+    .await
+    .map_err(|erro| format!("{erro:#}"))
+}
+
 /// O mesmo, com o valor de `SEELE_IDENTIDADE` dito por quem chama.
 fn codigo_com(home: &str, variavel: Option<&str>) -> Result<Codigo, ConnectionError> {
     let chave = chave_com(home, variavel)?;
@@ -1450,6 +1475,8 @@ enum Command {
     },
     /// Tira o banner do servidor (protocolo 18).
     TirarBannerDoServidor,
+    /// Mostra ou esconde a aparência pública do servidor (protocolo 20).
+    DefinirAparenciaPublica(bool),
     /// Publica (ou tira) o selo do perfil de quem usa esta conexão
     /// (protocolo 18).
     PublicarSelo(Option<String>),
@@ -5352,6 +5379,7 @@ impl Connection {
             cego: sala.cego,
             banner_do_servidor: sala.banner_do_servidor,
             icone_animado_do_servidor: sala.icone_animado_do_servidor,
+            aparencia_publica: sala.aparencia_publica,
             teto_da_tela: sala.teto_da_tela,
             telemetry: Telemetry {
                 rtt_ms,
@@ -9635,6 +9663,12 @@ async fn run_command(client: &Enlace, shared: &Arc<Shared>, command: Command) ->
         }
         Command::TirarBannerDoServidor => {
             if client.tirar_banner_do_servidor().await.is_err() {
+                return false;
+            }
+        }
+        // A escolha volta pelo `AparenciaPublicaDefinida` do servidor.
+        Command::DefinirAparenciaPublica(publica) => {
+            if client.definir_aparencia_publica(publica).await.is_err() {
                 return false;
             }
         }
