@@ -23,6 +23,9 @@ const PRAZO_DE_CONEXAO: Duration = Duration::from_secs(8);
 /// O prazo de um pedido inteiro. Generoso: o serviço roda o Argon2id dele ao
 /// entrar.
 const PRAZO_DO_PEDIDO: Duration = Duration::from_secs(30);
+/// O prazo da espera longa (`GET /v1/eventos`): os 25 s do serviço, e folga
+/// para a rede.
+const PRAZO_DA_ESPERA: Duration = Duration::from_secs(40);
 /// O teto do que se lê de uma resposta: a maior é a das listas (até 500 itens
 /// de 64 KiB cifrados num pedido, e a leitura devolve a conta inteira).
 const TETO_DA_RESPOSTA: usize = 64 * 1024 * 1024;
@@ -160,6 +163,39 @@ impl Cliente {
         let corpo = serde_json::to_vec(corpo).map_err(|_| ErroDaConta::Disco)?;
         self.pedir(reqwest::Method::POST, caminho, Some(corpo), sessao)
             .await
+    }
+
+    /// `GET /v1/eventos`: a espera longa. Sem marcas, responde na hora com as
+    /// de agora; com elas, quando alguma anda ou depois de 25 s.
+    pub(crate) async fn eventos(
+        &self,
+        sessao: &str,
+        tem: Option<&api::MarcasDaConta>,
+    ) -> Result<api::MarcasDaConta, ErroDaConta> {
+        let caminho = tem.map_or_else(
+            || api::rotas::EVENTOS.to_owned(),
+            api::MarcasDaConta::caminho,
+        );
+        let (nome, valor) = api::cabecalho_da_sessao(sessao);
+        let resposta = self
+            .http
+            .get(format!("{}{caminho}", self.base))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(nome, valor)
+            .timeout(PRAZO_DA_ESPERA)
+            .send()
+            .await
+            .map_err(|_| ErroDaConta::SemRede)?;
+        let status = resposta.status();
+        let bytes = resposta.bytes().await.map_err(|_| ErroDaConta::SemRede)?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes)
+                .map_err(|_| ErroDaConta::Servico("formato".to_owned()));
+        }
+        let codigo = serde_json::from_slice::<ErroDaApi>(&bytes)
+            .map(|erro| erro.erro)
+            .unwrap_or_else(|_| format!("http_{}", status.as_u16()));
+        Err(ErroDaConta::do_servico(status.as_u16(), &codigo, true))
     }
 
     /// `POST /v1/desafio`.

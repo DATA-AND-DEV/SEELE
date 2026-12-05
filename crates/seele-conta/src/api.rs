@@ -512,6 +512,37 @@ pub struct RespostaListas {
     pub versao: u64,
 }
 
+/// `GET /v1/eventos` (sessão, desde a 2.0.7) → isto: as marcas da conta
+/// agora. A espera longa responde quando alguma difere da que o aparelho
+/// mandou, ou depois de 25 s com as mesmas (`docs/implantar-contas.md`, «A
+/// espera longa da conta»).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MarcasDaConta {
+    /// A versão das listas (a do [`RespostaListas::versao`]).
+    pub listas: u64,
+    /// O resumo dos servidores da conta na VPS (lista, estado, código e
+    /// aparência real), em hex.
+    pub aparencia: String,
+    /// O resumo do plano e da marca beta, em hex.
+    pub conta: String,
+    /// A marca global dos efeitos Premium dos donos.
+    pub efeitos: u64,
+}
+
+impl MarcasDaConta {
+    /// O caminho da espera a partir destas marcas.
+    pub fn caminho(&self) -> String {
+        format!(
+            "{}?listas={}&aparencia={}&conta={}&efeitos={}",
+            rotas::EVENTOS,
+            self.listas,
+            self.aparencia,
+            self.conta,
+            self.efeitos
+        )
+    }
+}
+
 /// Um item enviado em `POST /v1/listas` (a versão quem dá é o serviço).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemParaGravar {
@@ -595,6 +626,8 @@ pub mod rotas {
     pub const SENHA: &str = "/v1/senha";
     /// `GET` e `POST` (sessão): as listas.
     pub const LISTAS: &str = "/v1/listas";
+    /// `GET` (sessão): a espera longa da conta ([`super::MarcasDaConta`]).
+    pub const EVENTOS: &str = "/v1/eventos";
     /// `GET` (sessão): exporta os dados da conta.
     pub const EXPORTAR: &str = "/v1/exportar";
     /// `DELETE`: apaga a conta.

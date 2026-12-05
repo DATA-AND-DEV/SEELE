@@ -510,6 +510,69 @@ mod listas {
         assert_eq!((feito.trouxe, feito.levou), (0, 0), "{feito:?}");
     }
 
+    /// **Tempo real** (2.0.7): o notebook espera a conta (`GET /v1/eventos`);
+    /// o PC salva o perfil e sincroniza; o notebook acorda em menos de 3 s,
+    /// sincroniza e recebe o perfil novo — sem F5 e sem sair.
+    #[tokio::test]
+    async fn a_espera_longa_acorda_o_outro_aparelho_quando_o_perfil_muda() {
+        use std::time::{Duration, Instant};
+        let servidor = Servidor::subir().await;
+        let pc = Casa::com_identidade(7);
+        let conta_pc = conta_criada(&servidor, &pc).await;
+        conta_pc.entrar(EMAIL, SENHA).await.unwrap();
+        let nb = Casa::com_identidade(7);
+        let conta_nb = nb.conta(&servidor, "notebook");
+        conta_nb.entrar(EMAIL, SENHA).await.unwrap();
+
+        let antes = conta_nb.esperar_mudanca(None).await.unwrap();
+        let espera = async {
+            let inicio = Instant::now();
+            let marcas = conta_nb.esperar_mudanca(Some(&antes)).await.unwrap();
+            (marcas, inicio)
+        };
+        let salvou = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let mut no_pc = fontes(&pc, "PC da sala", Vec::new()).com_perfil(Some(Perfil {
+                nome: Some("Ana de chapéu".to_owned()),
+                avatar: None,
+                banner: None,
+            }));
+            let gravou = Instant::now();
+            conta_pc.sincronizar(&mut no_pc).await.unwrap();
+            gravou
+        };
+        let ((marcas, inicio), gravou) = tokio::join!(espera, salvou);
+        let acordou = inicio.elapsed();
+        assert!(marcas.listas > antes.listas, "{marcas:?} {antes:?}");
+        assert_eq!(marcas.aparencia, antes.aparencia);
+        assert!(acordou < Duration::from_secs(3), "{acordou:?}");
+        assert!(gravou.elapsed() < Duration::from_secs(3));
+
+        let mut no_nb = fontes(&nb, "notebook", Vec::new()).com_perfil(Some(Perfil {
+            nome: None,
+            avatar: None,
+            banner: None,
+        }));
+        let feito = conta_nb.sincronizar(&mut no_nb).await.unwrap();
+        assert_eq!(
+            feito.perfil.and_then(|p| p.nome).as_deref(),
+            Some("Ana de chapéu")
+        );
+    }
+
+    /// Fora da conta, a espera nem pede à rede; e a sessão vencida é
+    /// esquecida, como nas outras rotas.
+    #[tokio::test]
+    async fn a_espera_longa_sem_sessao_diz_nao_entrou() {
+        let servidor = Servidor::subir().await;
+        let casa = Casa::com_identidade(7);
+        let conta = casa.conta(&servidor, "PC");
+        assert_eq!(
+            conta.esperar_mudanca(None).await.unwrap_err(),
+            ErroDaConta::NaoEntrou
+        );
+    }
+
     #[tokio::test]
     async fn sem_conta_sincronizar_diz_nao_entrou_e_nao_toca_em_nada() {
         let servidor = Servidor::subir().await;
