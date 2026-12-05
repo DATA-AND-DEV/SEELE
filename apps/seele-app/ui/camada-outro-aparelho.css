@@ -1,0 +1,103 @@
+/* SEELE — um lugar na chamada (`#outro-aparelho`, protocolo 20;
+   `camada-outro-aparelho.js`).
+
+   A caixa da sala de espera (`camada-sair-da-espera.css`), menor: o rótulo
+   miúdo, o título em Inter Tight, uma frase, e as ações à direita, com a
+   primária laranja. Laranja e não vermelho: tirar o outro aparelho da chamada
+   é o que a pessoa quer, e não falha nem queda.
+
+   Oitenta e oito, como a da espera: acima de toda camada de MOD (60 e 70) e
+   abaixo do aceite da máquina (90). As duas nunca abrem juntas: uma é antes de
+   entrar no servidor, a outra é de quem já está nele.
+
+   Toda classe começa por `outro-aparelho-` ou `camada-outro-aparelho`.
+   Nenhuma cor literal: só tokens. */
+
+.camada-outro-aparelho {
+  position: fixed;
+  inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.camada-outro-aparelho[hidden] { display: none; }
+
+.camada-outro-aparelho::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--seele-negro-absoluto);
+  opacity: 0.85;
+}
+
+.outro-aparelho-caixa {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 520px;
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 32px 40px 28px;
+  border: var(--seele-b) solid var(--seele-controle-borda);
+  border-radius: var(--seele-raio-painel);
+  background: var(--seele-negro-painel);
+  font-family: var(--seele-ui);
+}
+
+.outro-aparelho-rotulo {
+  font-family: var(--seele-mono);
+  font-size: 11px;
+  letter-spacing: var(--seele-tracking-rotulo);
+  text-transform: uppercase;
+  color: var(--seele-rotulo-painel);
+}
+
+.outro-aparelho-titulo {
+  margin: 0;
+  font-family: var(--seele-display);
+  font-weight: var(--seele-cartela);
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: var(--seele-tracking-cartela);
+  color: var(--seele-osso);
+  overflow-wrap: anywhere;
+}
+
+.outro-aparelho-explicacao {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--seele-osso-apagado);
+}
+
+.outro-aparelho-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.outro-aparelho-acoes > button {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+
+/* A faixa do aparelho tirado: o VOLTAR PARA CÁ ao lado da frase, em peso de
+   ação (é o caminho de volta), e o DISPENSAR fantasma de sempre. */
+#aviso-outro-aparelho-voltar {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .camada-outro-aparelho { padding: 12px; align-items: flex-end; }
+  .outro-aparelho-caixa { padding: 24px 20px 20px; gap: 14px; max-height: calc(100dvh - 24px); }
+  .outro-aparelho-titulo { font-size: 22px; }
+  .outro-aparelho-acoes { flex-direction: column-reverse; }
+}

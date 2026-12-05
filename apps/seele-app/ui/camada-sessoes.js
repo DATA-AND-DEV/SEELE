@@ -309,12 +309,23 @@ async function desenharForaDaSala() {
   }
 }
 
-/** Entra na sala da ligação (a sala tem uma só); a falha SOBE, e quem chama a mostra. */
+/**
+ * Entra na sala da ligação (a sala tem uma só); a falha SOBE, e quem chama a
+ * mostra. Devolve `false` quando a pessoa desistiu na pergunta da chamada
+ * noutro aparelho (protocolo 20, `camada-outro-aparelho.js`).
+ */
 async function entrarNaSalaDaLigacao() {
   const quadro = await invoke("snapshot");
   const sala = quadro?.voice_rooms?.[0];
   if (!sala) throw "SemSalaDaLigacao";
+  if (
+    typeof perguntarAntesDeTomarAChamada === "function" &&
+    !(await perguntarAntesDeTomarAChamada(quadro, sala.id))
+  ) {
+    return false;
+  }
   await invoke("enter_voice_room", { voiceRoom: sala.id, senha: null });
+  return true;
 }
 
 // ------------------------------------------- a ligação entra direto na chamada
@@ -470,6 +481,7 @@ function fraseDaEntradaSozinha(falha) {
   if (falha?.semAudio === "microfone") return frases.semMicrofone;
   if (falha?.semAudio) return frases.semSom;
   if (falha?.outraSala !== undefined) return frases.outraSala(falha.outraSala);
+  if (falha?.noutroAparelho !== undefined) return FRASES_DO_OUTRO_APARELHO.entradaSozinha(falha.noutroAparelho);
   if (falha?.outraVista) return frases.outraVista;
   if (falha?.prazo === "conferindo") return frases.prazoDoMicrofone;
   if (falha?.prazo) return frases.prazo;
@@ -525,6 +537,10 @@ async function entrarSozinhoNaSala(abertura) {
     const outra = await outraSalaDeVoz(pedido.sessao);
     if (desistiu) return;
     if (outra) throw { outraSala: outra.nome };
+    // **Nem da chamada noutro aparelho da mesma conta** (protocolo 20): entrar
+    // aqui a tiraria de lá sem perguntar. O ENTRAR NA SALA pergunta.
+    const noutro = quadro?.chamada_noutro_aparelho ?? null;
+    if (noutro) throw { noutroAparelho: noutro.aparelho ?? "" };
     if (!naVistaAinda()) throw { outraVista: true };
     etapa = "entrando";
     // Sem espera nenhuma entre a conferência acima e o carimbo deste comando.
@@ -589,7 +605,8 @@ $("ligacao-entrar").addEventListener("click", async () => {
   entradaSozinha = null;
   // A grade abre SÓ se a entrada deu certo; a falha aparece aqui, com a frase.
   try {
-    await entrarNaSalaDaLigacao();
+    // Desistir na pergunta da chamada noutro aparelho fica no painel, sem erro.
+    if ((await entrarNaSalaDaLigacao()) === false) return;
   } catch (falha) {
     erro.textContent = fraseDaFalhaDaSala(falha);
     erro.hidden = false;
