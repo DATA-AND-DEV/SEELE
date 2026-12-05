@@ -2316,7 +2316,12 @@
             ponte — mandá-la ao núcleo para trazê-la de volta seria decodificar o
             que esta janela acabou de codificar. Sem som: a câmera não leva som.
           -->
-          <li id="quadro-minha-camera" class="chamada-quadro-tela chamada-quadro-camera" hidden>
+          <!--
+            Um `div`, e não um `li`: no computador ele mora dentro do cartão de
+            quem usa (a câmera é o vídeo do cartão, um cartão por pessoa); solto
+            na grade (o celular), `cameraSolta` lhe dá o papel de item.
+          -->
+          <div id="quadro-minha-camera" class="chamada-quadro-tela chamada-quadro-camera" role="listitem" hidden>
             <video id="camera-previa" class="chamada-palco-imagem chamada-palco-previa" muted playsinline hidden
                    aria-label="A sua câmera, como ela sai daqui"></video>
             <span id="quadro-minha-camera-quem" class="chamada-quadro-rotulo">Sua câmera</span>
@@ -2324,7 +2329,7 @@
               <button id="quadro-minha-camera-foco" class="chamada-palco-foco" type="button" aria-pressed="false">Destacar</button>
               <button id="quadro-minha-camera-cheia" class="chamada-palco-cheia" type="button">Tela cheia</button>
             </div>
-          </li>
+          </div>
         </ol>
 
         <!--

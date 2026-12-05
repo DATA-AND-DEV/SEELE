@@ -84,7 +84,11 @@
   align-self: start;
   position: sticky;
   top: 0;
-  width: 100%;
+  /* A proporção do vídeo, centrada no espaço (`arrumarAGrade`): sem moldura
+     sobrando dentro do quadro. */
+  justify-self: center;
+  margin-top: var(--margem-do-palco, 0);
+  width: var(--largura-do-palco, 100%);
   max-width: none;
   height: var(--altura-do-palco, 60vh);
   max-height: none;
@@ -104,7 +108,18 @@
   aspect-ratio: auto;
   cursor: pointer;
 }
-/* Na faixa o cartão de uma pessoa é pequeno: o retrato e o nome, sem o estado. */
+/* Na faixa o cartão de uma pessoa é pequeno: o retrato e o nome, sem o estado.
+   O nome numa linha, inteiro, e com reticências só quando não cabe mesmo. */
+:root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-cartao-nome {
+  display: block;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  line-height: 18px;
+  -webkit-line-clamp: none;
+}
 :root:not([data-casca="celular"]) #tela-sessao:not([data-vista="ligacao"]) #vista-chamada:not([data-palco-de-mods]) #chamada-grade#chamada-grade[data-arranjo^="palco"] > .chamada-cartao .chamada-avatar {
   width: 40px;
   height: 40px;
@@ -228,4 +243,103 @@ body[data-cinema="sim"][data-cinema-alvo="camera-previa"] #camera-previa {
 }
 @container quadro-do-palco (max-width: 560px) {
   #palco .chamada-palco-volume { display: none !important; }
+}
+
+/* ------------------------------------------- o cartão com a câmera */
+/* **Um cartão por pessoa** (como no Discord): a própria câmera é o vídeo do
+   cartão de quem usa (`desenharCartoes` põe `#quadro-minha-camera` dentro dele
+   e marca `data-video`). O vídeo enche o cartão; o nome fica numa pílula
+   embaixo à esquerda, e continua sendo o botão que abre o perfil; o retrato
+   sai, e o estado («câmera ligada») também, porque o vídeo já o diz. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] { position: relative; overflow: hidden; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: none;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera-quem { display: none; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-cartao-abrir {
+  position: static;
+  z-index: auto;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] :is(.chamada-avatar, .chamada-cartao-estado) { display: none !important; }
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-avatar-caixa {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 8px;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video] .chamada-barras { z-index: 2; }
+:root:not([data-casca="celular"]) #chamada-grade#chamada-grade .chamada-cartao[data-video] .chamada-cartao-nome {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  bottom: 8px;
+  display: block;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--seele-ui);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: left;
+  color: var(--nucleo-texto);
+  background: var(--nucleo-painel);
+  border: 1px solid var(--nucleo-borda);
+  border-radius: 999px;
+  -webkit-line-clamp: none;
+}
+/* Os botões da câmera no alto à direita: embaixo mora o nome. */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao #quadro-minha-camera .chamada-quadro-camera-cabeca {
+  top: 8px;
+  right: 8px;
+  bottom: auto;
+}
+/* Quem fala: o anel por cima do vídeo (a borda do cartão fica embaixo dele). */
+:root:not([data-casca="celular"]) #chamada-grade .chamada-cartao[data-video][data-fala="sim"],
+:root:not([data-casca="celular"]) #palco-quadro[data-fala="sim"] {
+  outline: 2px solid color-mix(in srgb, var(--seele-fosforo) 75%, transparent);
+  outline-offset: -2px;
+}
+
+/* ------------------------------- os botões só com o ponteiro ou o foco */
+/* «Destacar», «Tela cheia», o som e PARAR DE ASSISTIR por cima do vídeo só
+   aparecem com o ponteiro em cima ou o foco dentro do quadro (pedido do
+   coordenador em 05/12/2026). O rótulo de quem é fica. Sem ponteiro (toque),
+   ficam à vista: não há como passar o mouse. */
+@media (hover: hover) {
+  :root:not([data-casca="celular"]) #palco-quadro #palco[data-transmitindo="sim"] :is(.chamada-palco-cabeca, .chamada-palco-controles),
+  :root:not([data-casca="celular"]) #quadro-minha-camera .chamada-quadro-camera-cabeca {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  :root:not([data-casca="celular"]) #palco-quadro:is(:hover, :focus-within) #palco[data-transmitindo="sim"] :is(.chamada-palco-cabeca, .chamada-palco-controles),
+  :root:not([data-casca="celular"]) :is(#quadro-minha-camera, .chamada-cartao[data-video]):is(:hover, :focus-within) .chamada-quadro-camera-cabeca {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-casca="celular"]) :is(#palco-quadro .chamada-palco-cabeca, #palco-quadro .chamada-palco-controles, #quadro-minha-camera .chamada-quadro-camera-cabeca) { transition: none; }
+}
+
+/* Na tela inteira, o caminho até a imagem (`marcarCaminhoDoCinema`) não guarda
+   nada do palco: nem a largura da proporção, nem a margem que o centra, nem a
+   contenção do quadro — um contêiner prende o `position: fixed` da imagem
+   dentro dele, e a tela cheia abriria do tamanho do quadro. */
+body[data-cinema="sim"] #chamada-grade [data-no-cinema="sim"] {
+  width: 100% !important;
+  max-width: none !important;
+  container-type: normal !important;
+  transform: none !important;
+  filter: none !important;
+  contain: none !important;
 }

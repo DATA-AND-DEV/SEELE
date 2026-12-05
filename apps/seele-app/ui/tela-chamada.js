@@ -342,6 +342,7 @@ function desenharPalco(snapshot, voice_room) {
     // si mesmo pelo servidor, e a câmera tem o quadro dela.
     palco.hidden = !(snapshot && Array.isArray(snapshot.transmissoes) &&
       snapshot.transmissoes.some((transmissao) => !transmissao.e_minha));
+    if ("fala" in $("palco-quadro").dataset) delete $("palco-quadro").dataset.fala;
     desenharOQuadroDaTela(palco);
     $("palco-parada").hidden = true;
     $("palco-controles").hidden = true;
@@ -373,9 +374,17 @@ function desenharPalco(snapshot, voice_room) {
   // a tela agora é um quadro da grade, ao lado do cartão da própria Bia, e o
   // rótulo diz de quem ela é. Antes de a abertura declarar o tipo, «Bia · Ao
   // vivo» — ele não afirma tela nem câmera (`palavrasDaTransmissao`).
+  // **A câmera de alguém no palco é o cartão dela** (um cartão por pessoa):
+  // o rótulo é o nome, e o anel de quem fala vem junto (`desenharCartoes`
+  // esconde o cartão da grade enquanto isso).
+  const rosto = !tela.e_minha && palavras.tipo === "camera" && dono && !naCascaDoCelular();
   $("palco-quem").textContent = tela.e_minha
     ? palavras.sua
+    : rosto ? apelidoApresentado(dono.id, dono.nickname)
     : palavras.deQuem(dono ? apelidoApresentado(dono.id, dono.nickname) : "alguém desta sala");
+  const quadroDoPalco = $("palco-quadro");
+  if (rosto) porODado(quadroDoPalco, "fala", dono.speaking ? "sim" : "nao");
+  else if ("fala" in quadroDoPalco.dataset) delete quadroDoPalco.dataset.fala;
 
   // Só a contagem, e ela é a do **servidor**: `ScreenViewers` conta assinaturas
   // de verdade. A resolução saiu daqui junto com as três caixas de métrica — ela
@@ -497,16 +506,18 @@ function aplicarFocoDaTela() {
   const foco = destaque === "palco" ? "tela" : destaque;
   if (foco) porODado(grade, "foco", foco);
   else if ("foco" in grade.dataset) delete grade.dataset.foco;
-  for (const [qual, no] of [["palco", $("palco-quadro")], ["camera", camera]]) {
-    if (!no) continue;
-    if (destaque === qual) porODado(no, "destacado", "sim");
+  // O destacado da câmera é o cartão que a leva (ou o quadro dela, solto).
+  const daCamera = camera ? camera.closest(".chamada-cartao") ?? camera : null;
+  const alvo = destaque === "palco" ? $("palco-quadro") : destaque === "camera" ? daCamera : null;
+  for (const no of grade.children) {
+    if (no === alvo) porODado(no, "destacado", "sim");
     else if ("destacado" in no.dataset) delete no.dataset.destacado;
   }
   const F = FRASES_DA_TELA_NA_GRADE;
   if (botao) {
-    const daCamera = palco.dataset.tipo === "camera";
+    const ehCamera = palco.dataset.tipo === "camera";
     porOEscondido(botao, !comImagem);
-    porOTexto(botao, focoNaTela ? F.verTodos : daCamera ? F.verCamera : F.ver);
+    porOTexto(botao, focoNaTela ? F.verTodos : ehCamera ? F.verCamera : F.ver);
     porOTitulo(botao, focoNaTela ? F.dicaDeVerTodos : F.dicaDeVer);
     porOAtributo(botao, "aria-pressed", focoNaTela ? "true" : "false");
   }
@@ -572,11 +583,26 @@ function arrumarAGrade() {
   if (destacado) {
     const naFileira = quadros.length - 1;
     porODado(grade, "arranjo", naFileira > 0 ? "palco" : "palco-sozinho");
-    const larguraDaFileira = Math.round(Math.min(Math.max(largura * 0.2, 140), 260));
+    // Larga o bastante para «Cria de GRU (você)» caber inteiro num cartão
+    // da faixa (o nome só corta, com reticências, quando não cabe mesmo).
+    const larguraDaFileira = Math.round(Math.min(Math.max(largura * 0.22, 180), 280));
     por("--largura-da-fileira", `${larguraDaFileira}px`);
     por("--altura-na-fileira", `${Math.round(larguraDaFileira / PROPORCAO_DO_QUADRO)}px`);
     por("--na-fileira", String(Math.max(1, naFileira)));
-    por("--altura-do-palco", `${Math.floor(altura)}px`);
+    // **O palco toma a proporção do vídeo** (pedido do coordenador em
+    // 05/12/2026: nada de faixas vazias em cima e embaixo): o maior retângulo
+    // com a proporção dele que cabe ao lado da faixa, centrado no espaço.
+    const proporcao = proporcaoDoDestacado(destacado);
+    const livre = naFileira > 0 ? largura - larguraDaFileira - vaoColuna : largura;
+    let larguraDoPalco = livre;
+    let alturaDoPalco = larguraDoPalco / proporcao;
+    if (alturaDoPalco > altura) {
+      alturaDoPalco = altura;
+      larguraDoPalco = alturaDoPalco * proporcao;
+    }
+    por("--largura-do-palco", `${Math.floor(larguraDoPalco)}px`);
+    por("--altura-do-palco", `${Math.floor(alturaDoPalco)}px`);
+    por("--margem-do-palco", `${Math.max(0, Math.floor((altura - alturaDoPalco) / 2))}px`);
     return;
   }
 
@@ -605,11 +631,27 @@ function arrumarAGrade() {
   else if ("transborda" in grade.dataset) delete grade.dataset.transborda;
 }
 
+/**
+ * A proporção do que está no palco: a do quadro decodificado (o canvas tem o
+ * tamanho do vídeo, `palco-imagem.js`) ou a da própria câmera; 16:9 enquanto
+ * o primeiro quadro não chega.
+ */
+function proporcaoDoDestacado(destacado) {
+  const imagem = destacado.id === "palco-quadro" ? $("palco-imagem") : destacado.querySelector("#camera-previa");
+  const largura = imagem ? imagem.videoWidth ?? imagem.width : 0;
+  const altura = imagem ? imagem.videoHeight ?? imagem.height : 0;
+  return largura > 0 && altura > 0 ? largura / altura : PROPORCAO_DO_QUADRO;
+}
+
 // A coluna do meio muda de tamanho com a janela, com o painel de pessoas e com
 // a bandeja de baixo: a grade se refaz com ela. Mudar as variáveis não muda o
 // tamanho da própria grade (quem o decide é a coluna), e o observador não volta.
 if (typeof ResizeObserver === "function" && $("chamada-grade")) {
   new ResizeObserver(() => arrumarAGrade()).observe($("chamada-grade"));
+}
+// E a câmera que muda de tamanho (gira, troca de aparelho) muda o palco.
+for (const evento of ["loadedmetadata", "resize"]) {
+  $("camera-previa")?.addEventListener(evento, () => arrumarAGrade());
 }
 
 /** Os quadros das outras telas, por número da transmissão: repintados, e não refeitos. */
@@ -668,10 +710,31 @@ function quadrosDasTelas(snapshot, voice_room) {
   for (const chave of [...quadrosDasOutrasTelas.keys()]) {
     if (!vistos.has(chave)) quadrosDasOutrasTelas.delete(chave);
   }
-  // A própria câmera é um quadro dela, logo depois do palco
-  // (`#quadro-minha-camera`; `desenharAPreviaDaCamera`, em `camera.js`).
-  const camera = $("quadro-minha-camera");
-  return [palco, camera, ...outras].filter(Boolean);
+  // A própria câmera não é uma tela: ela é o vídeo do cartão de quem a ligou
+  // (`desenharCartoes`).
+  return [palco, ...outras].filter(Boolean);
+}
+
+/**
+ * **A própria câmera fora de um cartão**: um quadro dela, logo depois do palco.
+ * É o caso da casca do celular (lá a câmera continua sendo um quadro próprio) e
+ * o de quando ainda não há cartão de quem usa. O quadro nunca sai do documento:
+ * `camera.js` e `palco-imagem.js` o acham pelo id.
+ */
+function cameraSolta(camera) {
+  if (!camera) return [];
+  porOAtributo(camera, "role", "listitem");
+  return [camera];
+}
+
+/**
+ * Quem tem a câmera no palco agora (o id), quando é a câmera de outra pessoa:
+ * o palco é o cartão dela enquanto isso, e o cartão da grade sai de cena.
+ */
+function rostoNoPalco(snapshot) {
+  const tela = snapshot?.tela;
+  if (!tela || tela.e_minha || naCascaDoCelular()) return null;
+  return tipoDaTransmissao(tela.tela) === "camera" ? tela.de : null;
 }
 
 /**
@@ -914,6 +977,7 @@ function desenharCartoes(snapshot, voice_room) {
   const grade = $("chamada-grade");
   // As telas vêm primeiro, como no protótipo: o palco e as outras da sala.
   const telas = quadrosDasTelas(snapshot, voice_room);
+  const camera = $("quadro-minha-camera");
 
   if (!voice_room || voice_room.people.length === 0) {
     const frase = !snapshot
@@ -923,7 +987,7 @@ function desenharCartoes(snapshot, voice_room) {
         : "Você não está em nenhuma sala";
     let vazio = [...grade.children].find((no) => no.classList.contains("chamada-vazio"));
     if (!vazio || vazio.textContent !== frase) vazio = elemento("li", "chamada-vazio", frase);
-    repovoar(grade, [...telas, vazio]);
+    repovoar(grade, [...telas, ...cameraSolta(camera), vazio]);
     return;
   }
 
@@ -942,13 +1006,35 @@ function desenharCartoes(snapshot, voice_room) {
     (Array.isArray(snapshot?.transmissoes) ? snapshot.transmissoes : [])
       .map((t) => [String(t.de), (t.e_minha && ehAMinhaCamera(t.tela)) ? "camera" : tipoDaTransmissao(t.tela) ?? "ao-vivo"]),
   );
+  const rosto = rostoNoPalco(snapshot);
+  const celular = naCascaDoCelular();
+  let meu = null;
   const cartoes = voice_room.people.map((pessoa) => {
     const cartao = existentes.get(pessoa.nickname) ?? cartaoDoPersono(pessoa);
     pintarCartao(cartao, pessoa, barras.get(pessoa.id) ?? null, transmitindo.get(String(pessoa.id)) ?? null);
+    // A câmera de outra pessoa no palco: o palco é o cartão dela.
+    porOEscondido(cartao, rosto !== null && pessoa.id === rosto);
+    if (pessoa.is_self && !celular) meu = cartao;
     return cartao;
   });
 
-  repovoar(grade, [...telas, ...cartoes]);
+  // **Um cartão por pessoa** (como no Discord; pedido do coordenador em
+  // 05/12/2026: «você aparece duas vezes»): a própria câmera é o vídeo do
+  // cartão de quem usa, e não um quadro ao lado dele. A tela compartilhada é
+  // que é um quadro a mais.
+  let soltas = [];
+  if (camera && meu) {
+    if (camera.parentElement !== meu) meu.prepend(camera);
+    if (camera.hasAttribute("role")) camera.removeAttribute("role");
+  } else {
+    soltas = cameraSolta(camera);
+  }
+  for (const cartao of cartoes) {
+    if (cartao === meu && camera && !camera.hidden) porODado(cartao, "video", "camera");
+    else if ("video" in cartao.dataset) delete cartao.dataset.video;
+  }
+
+  repovoar(grade, [...telas.slice(0, 1), ...soltas, ...telas.slice(1), ...cartoes]);
   // Quantos quadros vão para a faixa quando a tela é ampliada: a grade do foco
   // tem uma linha por quadro da faixa e a última com o resto da altura, que é
   // onde a tela se estica (`tela-chamada.css`).

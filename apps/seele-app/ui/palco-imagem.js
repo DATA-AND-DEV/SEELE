@@ -241,6 +241,8 @@ function pintar(quadro) {
     if (tela.width !== quadro.displayWidth || tela.height !== quadro.displayHeight) {
       tela.width = quadro.displayWidth;
       tela.height = quadro.displayHeight;
+      // O palco em destaque toma a proporção do vídeo (`arrumarAGrade`).
+      if (typeof arrumarAGrade === "function") arrumarAGrade();
     }
     const pincel = tela.getContext("2d");
     if (pincel) pincel.drawImage(quadro, 0, 0);
