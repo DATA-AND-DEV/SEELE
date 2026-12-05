@@ -14,6 +14,11 @@
 
   const lista = document.getElementById("lista-roster");
 
+  // A tela tem o nome da aba que a abre (design-celular, D21): «Pessoas», e
+  // não «Membros», uma palavra para a mesma coisa.
+  const cartela = document.querySelector("#titulo-pessoas > span:first-child");
+  if (cartela) cartela.textContent = FRASES_DO_CELULAR.voz.abas.pessoas;
+
   // **O toque na linha abre a ficha da pessoa** (0.19, pedido do dono): a
   // mesma do desktop (`abrirFichaDaPessoa`, em `tela-sessao.js`), que no
   // celular sobe da borda — o perfil, o estado, o volume de quem está na sua

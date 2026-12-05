@@ -700,6 +700,31 @@
   // 10/10): uma instância só, com o `.wasm` e o `conectar` da sessão pelo
   // navegador. Enquanto ela não existe na `identidade-web.js`, a tela fica na de
   // início, e o COLAR diz que a entrada pelo navegador ainda não está pronta.
+  // **Remover um servidor da lista pede um segundo toque** (design-celular,
+  // D13). No desktop o REMOVER some com o servidor no primeiro clique; no
+  // celular ele fica colado ao cartão que entra, e um dedo que erra apaga o
+  // servidor. O primeiro toque troca a palavra; o segundo, em até 4 s, aperta
+  // o REMOVER do desktop de verdade. O cartão é redesenhado depois, e a troca
+  // não precisa ser desfeita.
+  document.getElementById("boot-servidores-lista")?.addEventListener("click", (evento) => {
+    const esquecer = evento.target.closest("button[data-esquecer]");
+    if (!esquecer || esquecer.dataset.celConfirmar === "sim") return;
+    evento.preventDefault();
+    evento.stopImmediatePropagation();
+    const nome = esquecer.closest("li")?.querySelector(".servidor-nome")?.textContent ?? "";
+    const palavra = esquecer.textContent;
+    const rotulo = esquecer.getAttribute("aria-label");
+    esquecer.dataset.celConfirmar = "sim";
+    esquecer.textContent = PALAVRAS.inicio.removerConfirmar;
+    esquecer.setAttribute("aria-label", PALAVRAS.inicio.removerConfirmarDe(nome));
+    setTimeout(() => {
+      if (!esquecer.isConnected) return;
+      delete esquecer.dataset.celConfirmar;
+      esquecer.textContent = palavra;
+      if (rotulo) esquecer.setAttribute("aria-label", rotulo);
+    }, 4000);
+  }, true);
+
   if (typeof identidadeDaPagina === "function") {
     identidadeDaPagina().then((daPagina) => CELULAR.ajudante("entrada").usar(daPagina))
       .catch((falha) => console.warn("celular-entrada, identidadeDaPagina:", falha));

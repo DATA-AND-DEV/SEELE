@@ -390,6 +390,14 @@
 
   const tecla = document.getElementById("server-modo-tecla");
   tecla.querySelector(".server-modo-nome").textContent = PALAVRAS.segurarParaFalar;
+  document.getElementById("server-modo-voz").querySelector(".server-modo-nome").textContent = PALAVRAS.aoFalar;
+  // A Aparência, com as palavras do celular (D16): os dois cartões fixos.
+  const [tema, contraste] = document.querySelectorAll("#painel-aparencia .aparencia-cartao");
+  if (tema) {
+    tema.querySelector(".aparencia-nome").textContent = PALAVRAS.temaNome;
+    tema.querySelector(".nota").textContent = PALAVRAS.temaNota;
+  }
+  if (contraste) contraste.querySelector(".nota").textContent = PALAVRAS.contrasteNota;
 
   CASCA.depoisDeDesenhar.push((snapshot) => {
     // O nome exibido do perfil oficial, quando há; o apelido segue o do operador.

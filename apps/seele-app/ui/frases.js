@@ -4125,6 +4125,12 @@ const FRASES_DO_CELULAR = Object.freeze({
     perfis: "Perfis",
     sairDoServidor: "Sair do servidor",
     segurarParaFalar: "Segurar para falar",
+    // O modo VOZ, dito pelo que acontece (design-celular, D17).
+    aoFalar: "Liga sozinho quando você fala",
+    // A Aparência dita sem jargão (design-celular, D16): o tema e o contraste.
+    temaNome: "Cores do SEELE",
+    temaNota: "Laranja sobre fundo escuro, fácil de ler.",
+    contrasteNota: "Liga junto com o «Aumentar contraste» dos ajustes do celular.",
     // Na faixa de contexto de CONFIGURAÇÕES, no lugar do «segura ESPAÇO».
     modoSegurar: "o microfone liga só enquanto o dedo está em «Segure para falar»",
   }),
@@ -4134,6 +4140,10 @@ const FRASES_DO_CELULAR = Object.freeze({
   // não cobria, da matriz (N-10, N-11, N-12 e a PA-53).
   entrada: Object.freeze({
     inicio: Object.freeze({
+      // Remover da lista pede um segundo toque (design-celular, D13): o
+      // primeiro troca a palavra, e ela volta sozinha se ninguém tocar.
+      removerConfirmar: "Tocar para confirmar",
+      removerConfirmarDe: (nome) => `Tocar de novo para tirar ${nome} da lista`,
       titulo: "Servidores deste aparelho",
       vazio: "Nenhum servidor salvo.",
       entrar: "Entrar",

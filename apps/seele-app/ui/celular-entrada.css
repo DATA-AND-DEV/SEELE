@@ -810,3 +810,54 @@
 :root[data-casca="celular"] .cel-entrada-aviso-da-aba .cel-entrada-copiar {
   margin-top: 8px;
 }
+
+/* ---- os servidores do início (design-celular, D13)
+   O nome inteiro, em até duas linhas: o «Abrir →» sai (o cartão inteiro é o
+   botão, e o nome dele já diz) e o REMOVER fica compacto, com 44 de alvo.
+   Armado (o primeiro toque), ele fica vermelho e diz «Tocar para confirmar». */
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-entrar {
+  display: none;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-nome {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer {
+  min-width: var(--cel-alvo);
+  min-height: var(--cel-alvo);
+  padding-inline: 10px;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer[data-cel-confirmar="sim"] {
+  max-width: 7.5em;
+  white-space: normal;
+  line-height: 1.2;
+  color: var(--seele-vermelho-claro);
+  background: var(--seele-vermelho-fraco);
+  border-color: color-mix(in srgb, var(--seele-vermelho-alerta) 45%, var(--seele-vermelho-fraco));
+  font-size: calc(12px * var(--cel-escala));
+}
+
+/* Onde o REMOVER é só o desenho (a letra zerada de `celular-texto.css`), o
+   armado diz a palavra no lugar do desenho. */
+:root[data-casca="celular"] #tela-boot .boot-esq .servidor-esquecer[data-cel-confirmar="sim"]::before {
+  content: none;
+}
+
+/* Os servidores antes dos amigos (design-celular, D14): é por eles que quem
+   volta ao início entra de novo. O CONECTAR continua em cima
+   (`visual-0174.css`, ordem 1). */
+:root[data-casca="celular"] #tela-boot .boot-esq > #boot-servidores {
+  order: 2;
+}
+
+:root[data-casca="celular"] #tela-boot .boot-esq > #boot-amigos {
+  order: 3;
+}

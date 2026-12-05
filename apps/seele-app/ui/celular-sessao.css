@@ -3482,3 +3482,28 @@
 :root[data-casca="celular"]:has(#tela-server[data-cel-pagina="secao"]:not([hidden])) #tela-sessao[data-aba="ajustes"] .cel-topo-titulo {
   display: none;
 }
+
+/* ---- Áudio no celular (design-celular, D17 e D28)
+   Com um microfone só, «Padrão do sistema · Microfone interno» e «Microfone
+   interno» eram o mesmo aparelho duas vezes e não havia o que escolher: a
+   lista só aparece quando há mais de um (um fone com microfone, por exemplo).
+   O aviso do campo, quando houver, continua. */
+:root[data-casca="celular"] #tela-server .server-campo:has(> #lista-microfones):not(:has(#lista-microfones > li:nth-child(3))) > :is(h4.rotulo, #lista-microfones) {
+  display: none;
+}
+
+/* A caixa de marcar: a linha inteira é o alvo (o rótulo é dela), com 44 de
+   altura, e a caixa em 24 (era 18). */
+:root[data-casca="celular"] #tela-server .server-marcar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--cel-alvo);
+}
+
+:root[data-casca="celular"] #tela-server .server-marcar > input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
