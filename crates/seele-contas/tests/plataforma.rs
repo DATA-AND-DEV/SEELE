@@ -1126,6 +1126,19 @@ async fn os_efeitos_do_dono_rebaixam_o_selo_do_servidor_e_andam_a_marca() {
         get(&ambiente, "/v1/efeitos/marca", None).await.corpo,
         json!({ "marca": 4 })
     );
+
+    // Um PUT só com um efeito não mexe nos outros.
+    let r = escolher(json!({ "carimbo": true })).await;
+    assert_eq!(
+        r.corpo,
+        json!({ "selo": false, "brilho": true, "carimbo": true, "escolhido": true, "marca": 5 })
+    );
+    let r = escolher(json!({ "selo": true, "brilho": false })).await;
+    assert_eq!(
+        r.corpo,
+        json!({ "selo": true, "brilho": false, "carimbo": true, "escolhido": true, "marca": 6 })
+    );
+    assert_eq!(tipo_do_servidor().await, Some(TipoDoSelo::Beta));
 }
 
 /// **Com duas contas ligadas ao mesmo servidor**, a escolha de uma não apaga o
