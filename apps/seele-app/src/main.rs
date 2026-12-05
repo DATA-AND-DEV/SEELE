@@ -14704,6 +14704,17 @@ fn link_do_convite_cego(
     )
 }
 
+/// **O link do navegador de um convite cego** (relato do dono, 05/12: «não
+/// consigo pegar o link de navegador»): o `seele://` que o
+/// [`link_do_convite_cego`] devolveu, na forma `https://seele.sh/#…`, para
+/// quem não tem o app. O convite de sempre vira o link completo, e o curto
+/// vira o link curto do navegador, os dois com o `cego=`. `None` para o que
+/// não é convite. Não depende da sessão: é só a escrita do link.
+#[tauri::command]
+fn link_do_navegador_do_convite_cego(link: String) -> Option<String> {
+    seele_ffi::uri::link_do_navegador_do_convite(&link)
+}
+
 /// O link curto de um convite cego completo: o código, o token e o segredo
 /// dele. `None` sem código ou com um convite que não se lê.
 fn link_curto_do_convite_cego(completo: &str, codigo: Option<&str>) -> Option<String> {
@@ -16545,6 +16556,7 @@ fn main() {
             prever_anexo,
             criar_convite_cego,
             link_do_convite_cego,
+            link_do_navegador_do_convite_cego,
             codigo_do_servidor_da_sessao,
             dispensar_aviso_cego,
             regras_de_previa,

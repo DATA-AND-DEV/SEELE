@@ -3024,7 +3024,9 @@ impl Connection {
     /// **O link de um convite cego** (`CegoConviteCriado` →
     /// [`Event::ConviteCegoCriado`]): o endereço por onde esta sessão entrou,
     /// a impressão do certificado, o token e o `cego=` com o segredo. O
-    /// segredo só existe neste link: o servidor nunca o viu.
+    /// segredo só existe neste link: o servidor nunca o viu. Quem entrou pelo
+    /// código (`#CÓDIGO`) recebe o link curto
+    /// ([`seele_core::uri::link_do_convite_cego`]).
     #[must_use]
     pub fn link_do_convite_cego(
         &self,
@@ -3032,13 +3034,12 @@ impl Connection {
         token: &str,
         segredo: Option<&str>,
     ) -> String {
-        let mut convite = seele_core::uri::Convite::novo(endereco);
-        convite.impressao_digital = self.impressao_do_servidor();
-        convite.token = Some(token.to_owned());
-        if let Some(segredo) = segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()) {
-            convite = convite.com_segredo_cego(segredo);
-        }
-        convite.to_string()
+        seele_core::uri::link_do_convite_cego(
+            endereco,
+            self.impressao_do_servidor(),
+            token,
+            segredo.and_then(|s| seele_core::cego::segredo_do_link(s).ok()),
+        )
     }
 
     /// O dono leu o aviso da primeira época («se todos os aparelhos com a

@@ -241,6 +241,7 @@ pub const COMANDOS_DA_SESSAO: &[&str] = &[
     "cego_canal_de",
     "cego_chaves",
     "cego_link_do_convite",
+    "cego_link_do_navegador",
     "cego_dispensar_aviso",
     "cego_esperar",
     "cego_lista",
@@ -856,18 +857,22 @@ fn atender_na_sessao(
         // O link de um convite com a chave (o `link_do_convite_cego` do app):
         // o endereço por onde a página entrou, a impressão, o token que o
         // servidor deu e o `cego=` que o chaveiro sorteou.
+        // Quem entrou pelo código (`#CÓDIGO`) recebe o link curto.
         "cego_link_do_convite" => {
-            let mut convite = seele_proto::uri::Convite::novo(a.texto("endereco")?);
-            convite.impressao_digital = Some(a.texto("impressao")?);
-            convite.token = Some(a.texto("token")?);
-            if let Some(segredo) = a
+            let segredo = a
                 .texto_opcional("segredo")?
-                .and_then(|s| seele_proto::cego::segredo_do_link(&s).ok())
-            {
-                convite = convite.com_segredo_cego(segredo);
-            }
-            Ok(json!(convite.to_string()))
+                .and_then(|s| seele_proto::cego::segredo_do_link(&s).ok());
+            Ok(json!(seele_proto::uri::link_do_convite_cego(
+                &a.texto("endereco")?,
+                a.texto_opcional("impressao")?,
+                &a.texto("token")?,
+                segredo,
+            )))
         }
+        // A forma do navegador de um convite do app (`seele://…`), ou `null`.
+        "cego_link_do_navegador" => Ok(json!(seele_proto::uri::link_do_navegador_do_convite(
+            &a.texto("link")?
+        ))),
         // O canal de uma mensagem conhecida: a edição cega cifra para ele.
         "cego_canal_de" => {
             let id = a.u64("message")?;
@@ -4365,6 +4370,35 @@ mod tests {
                     "segredo": seele_proto::cego::segredo_para_o_link(&[5; 32]) }),
         );
         let lido = seele_proto::uri::analisar(link.resposta.as_str().unwrap()).unwrap();
+        assert_eq!(lido.token.as_deref(), Some("TOK"));
+        assert_eq!(lido.segredo_cego.map(|s| s.0), Some([5; 32]));
+        // **Quem entrou pelo link curto** (`#CÓDIGO`): o convite é o curto, e
+        // se lê, e a forma do navegador dele também.
+        let curto = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_link_do_convite",
+            json!({ "endereco": "#7JYFP-0GJV9-SRZ2E-1AVFY", "impressao": "ab".repeat(32),
+                    "token": "TOK", "segredo": seele_proto::cego::segredo_para_o_link(&[5; 32]) }),
+        );
+        let curto = curto.resposta.as_str().unwrap().to_owned();
+        let lido = seele_proto::uri::convite_curto_do_texto(&curto)
+            .unwrap()
+            .unwrap();
+        assert_eq!(lido.segredo_cego.map(|s| s.0), Some([5; 32]));
+        let do_navegador = atender(
+            &mut ligacao,
+            &mut chaves,
+            "cego_link_do_navegador",
+            json!({ "link": curto }),
+        );
+        let do_navegador = do_navegador.resposta.as_str().unwrap().to_owned();
+        let lido = seele_proto::uri::link_curto_do_texto(
+            &do_navegador,
+            seele_proto::uri::ORIGEM_DO_NAVEGADOR,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(lido.token.as_deref(), Some("TOK"));
         assert_eq!(lido.segredo_cego.map(|s| s.0), Some([5; 32]));
         let canal = atender(

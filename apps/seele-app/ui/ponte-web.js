@@ -409,7 +409,7 @@ const COMANDOS_DA_PONTE = new Set([
   "diagnostico_da_ultima_chamada",
   // O servidor cego (ADR 0076, `cego-web.js`): o convite com a chave, o link
   // dele e o aviso ao dono, pelo chaveiro da sessão, como no app.
-  "criar_convite_cego", "link_do_convite_cego", "dispensar_aviso_cego",
+  "criar_convite_cego", "link_do_convite_cego", "link_do_navegador_do_convite_cego", "dispensar_aviso_cego",
   // O perfil público (0.19, `perfis.js`): a lista e os dois verbos pelo `.wasm`
   // da sessão; as imagens pelo fluxo bidirecional, como no desktop.
   "perfis", "gravar_perfil", "tirar_imagem_do_perfil", "enviar_imagem_do_perfil",
@@ -4131,6 +4131,9 @@ const ATENDIMENTOS_DA_PONTE = Object.freeze({
     comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_convite")({
       endereco: sessao.alvo?.endereco, impressao: sessao.alvo?.impressao, token, segredo,
     })),
+  // A forma do navegador do mesmo convite, pela mesma escrita do app.
+  link_do_navegador_do_convite_cego: ({ link } = {}) =>
+    comASessao((sessao) => pelaSessaoDe(sessao, "cego_link_do_navegador")({ link })),
   dispensar_aviso_cego: pelaSessao("cego_dispensar_aviso"),
   desbanir_pessoa: pelaSessao("desbanir_pessoa"),
   listar_banidos: pelaSessao("listar_banidos"),

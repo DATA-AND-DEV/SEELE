@@ -1529,6 +1529,59 @@ impl Convite {
     }
 }
 
+/// **O link de um convite com a chave de um servidor cego**: por onde a
+/// sessão entrou (`endereco`), a impressão do certificado, o token que o
+/// servidor deu e o `cego=` que o chaveiro sorteou. O segredo só existe neste
+/// link: o servidor nunca o viu.
+///
+/// Quem entrou **pelo código** (`#CÓDIGO`, ADR 0069: o `seele://nome`, o
+/// código colado, o link curto) não tem endereço para escrever, e o convite de
+/// sempre saía `seele://#CÓDIGO?fp=…`, que nenhuma leitura abre (relato do
+/// dono, 05/12). Para ele, o link é o **curto**, `seele://CÓDIGO?convite=…&
+/// cego=…`: quem o abre acha o servidor pelo código, como o dono achou. Os
+/// apps lêem o `cego=` do link curto desde a 2.0.3.
+#[must_use]
+pub fn link_do_convite_cego(
+    endereco: &str,
+    impressao: Option<String>,
+    token: &str,
+    segredo: Option<[u8; 32]>,
+) -> String {
+    let endereco = endereco.trim();
+    if let Some(codigo) = endereco
+        .strip_prefix('#')
+        .and_then(|codigo| crate::codigo_do_servidor::CodigoDoServidor::ler(codigo).ok())
+    {
+        let mut curto = LinkCurto::novo(codigo);
+        curto.token = Some(token.to_owned());
+        curto.segredo_cego = segredo.map(SegredoCego);
+        if let Ok(link) = curto.link_do_app() {
+            return link;
+        }
+    }
+    let mut convite = Convite::novo(endereco);
+    convite.impressao_digital = impressao;
+    convite.token = Some(token.to_owned());
+    if let Some(segredo) = segredo {
+        convite = convite.com_segredo_cego(segredo);
+    }
+    convite.to_string()
+}
+
+/// **A forma do navegador de um convite do app** (`seele://…`), para quem
+/// não tem o app (relato do dono, 05/12: «não consigo pegar o link de
+/// navegador»): o convite de sempre vira `https://<origem>/#<corpo>`, e o
+/// convite curto vira o link curto `https://<origem>/#CÓDIGO?convite=…`, com
+/// o `cego=` nos dois. `None` para o que não é convite, ou que a forma do
+/// navegador não aceita (sem `fp=`).
+#[must_use]
+pub fn link_do_navegador_do_convite(link: &str) -> Option<String> {
+    if let Some(curto) = convite_curto_do_texto(link) {
+        return curto.ok()?.link_do_navegador().ok();
+    }
+    analisar(link).ok()?.link_do_navegador().ok()
+}
+
 /// Um alvo já separado em máquina e porta.
 ///
 /// `maquina` vem **sem colchetes**: `[2001:db8::1]:8383` devolve
@@ -3780,5 +3833,75 @@ mod o_convite_por_nome {
         let lido = analisar("seele://serginho").unwrap();
         assert_eq!(lido.alvo, "serginho");
         assert_eq!(lido.impressao_digital, None);
+    }
+}
+
+#[cfg(test)]
+mod o_convite_cego_e_o_navegador {
+    use super::*;
+
+    const CODIGO: &str = "7JYFP-0GJV9-SRZ2E-1AVFY";
+    const FP: &str = "3cbcfb0212da738f89c156de86eb280adee30fd6b907523b898fedcb2b1de5b9";
+    const TOKEN: &str = "7K4MNPQRSTVWXYZ23456";
+
+    #[test]
+    fn quem_entrou_pelo_codigo_convida_pelo_link_curto_que_se_le() {
+        let link =
+            link_do_convite_cego(&format!("#{CODIGO}"), Some(FP.into()), TOKEN, Some([7; 32]));
+        assert!(!link.contains('#'), "{link}");
+        let lido = convite_curto_do_texto(&link)
+            .expect("é curto")
+            .expect("abre");
+        assert_eq!(lido.codigo.to_string(), CODIGO);
+        assert_eq!(lido.token.as_deref(), Some(TOKEN));
+        assert_eq!(lido.segredo_cego, Some(SegredoCego([7; 32])));
+
+        let do_navegador = link_do_navegador_do_convite(&link).expect("navegador");
+        assert!(
+            do_navegador.starts_with(&format!("https://{ORIGEM_DO_NAVEGADOR}/#{CODIGO}?")),
+            "{do_navegador}"
+        );
+        let lido = link_curto_do_texto(&do_navegador, ORIGEM_DO_NAVEGADOR)
+            .expect("é curto")
+            .expect("abre");
+        assert_eq!(lido.token.as_deref(), Some(TOKEN));
+        assert_eq!(lido.segredo_cego, Some(SegredoCego([7; 32])));
+    }
+
+    #[test]
+    fn quem_entrou_pelo_endereco_convida_pelo_convite_de_sempre() {
+        let link =
+            link_do_convite_cego("216.238.100.11:9000", Some(FP.into()), TOKEN, Some([7; 32]));
+        let lido = analisar(&link).expect("abre");
+        assert_eq!(lido.alvo, "216.238.100.11:9000");
+        assert_eq!(lido.token.as_deref(), Some(TOKEN));
+        assert_eq!(lido.segredo_cego, Some(SegredoCego([7; 32])));
+
+        let do_navegador = link_do_navegador_do_convite(&link).expect("navegador");
+        assert_eq!(
+            do_navegador,
+            format!(
+                "https://{ORIGEM_DO_NAVEGADOR}/#{}",
+                link.trim_start_matches(ESQUEMA)
+            )
+        );
+        let lido = analisar_no_navegador(&do_navegador, ORIGEM_DO_NAVEGADOR).expect("abre");
+        assert_eq!(lido.convite.segredo_cego, Some(SegredoCego([7; 32])));
+    }
+
+    #[test]
+    fn o_ipv6_e_o_que_nao_e_convite() {
+        let link = link_do_convite_cego("[2001:db8::1]:9000", Some(FP.into()), TOKEN, None);
+        let do_navegador = link_do_navegador_do_convite(&link).expect("navegador");
+        assert!(
+            do_navegador.contains("%5B2001:db8::1%5D:9000"),
+            "{do_navegador}"
+        );
+        assert_eq!(link_do_navegador_do_convite("isto não é convite"), None);
+        // Sem `fp=`, a forma do navegador não abre: nada de link torto.
+        assert_eq!(
+            link_do_navegador_do_convite("seele://216.238.100.11:9000?convite=7K4M"),
+            None
+        );
     }
 }
